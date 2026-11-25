@@ -157,8 +157,9 @@ entries:
       fallback: 'roce.*(link ?down|carrier lost)'   # 日志格式变化时的第二组正则
     symptoms_first: hicc 报 FLR，随后集合通信超时   # 读侧视图的 symptoms 首条来源
     platforms: [A3-910C]                     # 适用平台；缺省视为跨平台（沿用平台字段级差异的既定约定）
-    sample_log: |-                           # 必填：一条真实命中的日志原文（脱敏），供 CI 回放验证正则
-      [2026-11-18 03:12:44] hicc[0123] hcc interface flr start, dev 5, bdf 0000:C1:00.0
+    sample_log:                              # 必填，列表：一格式一样本，追加不删除（脱敏原值）
+      - |-                                   # CI 用每个样本回放：至少被 primary 或 fallback 之一命中
+        [2026-11-18 03:12:44] hicc[0123] hcc interface flr start, dev 5, bdf 0000:C1:00.0
     evidence_commands:                       # 请工程师贴回的命令，按层级聚合展示
       - cmd: 'hccn_tool -i {npu_id} -roce_signal'
         side_effect: none
@@ -181,7 +182,7 @@ entries:
 2. **读侧视图归一到公共最小字段**。`_index/hardware__link.list` 的行仍是 `id/category/title/symptoms 首条/sig/tok/compat/tags/score`，其中 `symptoms 首条` 取条目的 `symptoms_first`、`sig` 取 `signature.primary` 的字面分支——reader 一行不改，语义迁就发生在域包的写作约定里。
 3. **重场景仍走 case**。多步时序排障（如渐进劣化后掉卡）允许域包内放叙述式 case，本体用软件 schema、放同一 `knowledge_roots`；索引视图同列共存，groom 时再甄别。
 4. **微架构（A2/A3/A5）放条目字段，不拆目录**。多数硬件故障家族跨代存在（RoCE 链路误码三代都有），差异在寄存器名、命令参数、动作细节，用条目级 `platforms` 字段键控动作分支即可；按代拆 namespace 会把同一家族撕成多份，签名查重与家族聚合都变难。只有某代专属器件才值得单开家族表。这与仓里既定的「平台差异是字段级差异」决定同构。
-5. **`sample_log` 必填：每条签名附一条真实命中的日志原文**。签名正则错了不会报错，只会永远静默不命中——那条知识等于不存在，且无任何反馈。`sample_log` 让 CI 能在写入时做一次机械验证（拿样本 match 主正则，不中即红），把「这条签名将来真的能命中」从写的人有信心变成机器验证过；样本同时是评测（eval）的最小夹具，一个字段解决两件事。样本来源是定位现场贴回日志里剪的一段（脱敏后），写入者手里本来就有，成本几乎为零。注意它防的是「写入即死」；固件换代导致格式漂移的失配仍靠 5.5 的复核信号发现，两者不互相替代。
+5. **`sample_log` 必填且为列表：每条签名附真实命中的日志原文，一格式一样本、追加不删除**。签名正则错了不会报错，只会永远静默不命中——那条知识等于不存在，且无任何反馈。样本回放让 CI 在写入时做机械验证（每个样本至少被 primary 或 fallback 之一命中，不中即红），把「这条签名将来真的能命中」从写的人有信心变成机器验证过。列表化是为了跟随固件换代：格式漂移时不覆盖旧样本，追加新格式样本并让正则增加分支，新旧分支各有样本可回放，老固件客户的旧格式日志仍可命中。样本同时是评测（eval）的最小夹具。样本来源是定位现场贴回日志里剪的一段（脱敏后），写入者手里本来就有，成本几乎为零；列表不进读侧视图、不占检索 token 账。注意它防的是「写入即死」；固件换代后的失配发现靠 5.5 的复核信号，刷新靠沉淀管线（新案例来时追加样本、改正则、更新 `last_verified`），三者各管一段。
 
 ### 5.4 流程面（诊断侧）：域分派与回落
 
@@ -213,7 +214,7 @@ severity 闸门原样沿用：硬件动作同样分 `benign` / `service-affectin
 
 - **to-postmortem**：intake 时先判域（问一句，或复用路由契约的签名从内容自动判——同一张签名表两处消费，这是注册表最省的一处复用）；命中硬件域则换用域包的录入模板，字段为：现象签名 / 器件层级 / 贴回的日志摘录 / 命中的条目 id 或新签名 / 动作与结果 / 是否复发。草稿仍进 `postmortems/inbox/`，人审、PR、升格流程一行不动；升格目标由内容决定（签名条目或 references 词条）。图 3 是沉淀侧的数据流图：判域只影响用哪份模板，模板之后的闸门完全共用。
 - **to-reference**：不改动。硬件先验用现有 platform-fact / tool / error-code 词条类型，加域标签进 `tags`。
-- **evolve-check / self-evolve**：主干扫注册表各域的 `signals_file`。硬件域的信号声明样例：同一 `id` 命中 ≥3 次且事后确认动作无效 → 该条目标记退化；`last_verified` 超过阈值 → 提请复核。信号格式沿用 `proposals/signals/` 的记录格式，只增声明文件不增消费逻辑。
+- **evolve-check / self-evolve**：主干扫注册表各域的 `signals_file`。硬件域的信号声明样例：同一 `id` 命中 ≥3 次且事后确认动作无效 → 该条目标记退化；`last_verified` 超过阈值 → 提请复核；家族近期有同类工单但该条目无命中记录 → 提请复核（这条要 agent 把工单主题与条目关联，是语义判断，**强度为约定**，靠 groom 周期执行，不写成硬门——「该命中时没命中」无法被自动准确发现，是本方案的已知边界）。信号格式沿用 `proposals/signals/` 的记录格式，只增声明文件不增消费逻辑。
 
 ```mermaid
 flowchart LR
@@ -236,7 +237,7 @@ flowchart LR
 |---|---|---|
 | 域注册表校验 | `scripts/check_domains.py --check`（新）：default 唯一、路径存在、根目录互斥、分片格式合法 | 新增，进 kb-checks |
 | 签名查重 | `scripts/check_signature_dedup.py --check`（新）：新条目签名的规范化哈希与全库冲突即非零退出 | 新增，进 kb-checks |
-| 签名样本回放 | `scripts/check_signature_sample.py --check`（新）：每条签名的 `sample_log` 必填，且能被 `signature.primary` 命中，否则非零退出 | 新增，进 kb-checks |
+| 签名样本回放 | `scripts/check_signature_sample.py --check`（新）：每条签名的 `sample_log` 列表非空，且每个样本能被 `primary` 或 `fallback` 至少之一命中，否则非零退出 | 新增，进 kb-checks |
 | 域 schema 校验 | `rebuild_generated.py` 扩展：按注册表逐域加载 `entry_schemas` 校验本体字段 | 改造现有脚本 |
 | 读侧视图 | 重建 job 按注册表的 `knowledge_roots` 扫描，产物落 `knowledge/_index/hardware__<layer>.list` | 改造现有聚合，策略不变（生成物归主干） |
 | 路由聚合 | `triage-tree.d/40-hardware.yaml` 进现有 merge=union 聚合，产物重建方式不变 | 只加一个源文件 |
