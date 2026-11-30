@@ -4,7 +4,7 @@
 # fix 跟踪：无已合入修复；issue 给出独立 accepted-token buffer 的修复方案（先快照、再过 prev_positions 重映射、最后写回 InputBatch）
 # investigation_quality: medium（报告者用受控压力复现并给出状态映射机制；无维护者确认、无合并修复）
 # pre-triage: new_pattern —— 精度侧 MTP/async 族（VLLM-ASC-11127 接受率退化 / 7854 混部乱码 / 14265 buffer 溢出）根因而此条不同：InputBatch 行归属与 remap 时序
-# verification: investigation（报告者受控实验；上游未确认、无 fix PR）——按升格闸门会被拦下，留 inbox 等维护者确认或修复合入
+# verification: investigation（报告者受控实验；上游未确认、无 fix PR）——无 source_session 的管道 case 不走自诊升格闸门，按 pending-investigation 收录；上游确认或修复合入后改验证档
 # 导入管道：issue-ingest 批次（外部 skill 能力迁移，2026-11）
 
 

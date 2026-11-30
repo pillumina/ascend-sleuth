@@ -2442,6 +2442,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         }
         if (p['ending.handed_to']) body.handed_to = p['ending.handed_to']
         if (p['ending.duplicate_of']) body.duplicate_of = p['ending.duplicate_of']
+        if (p['ending.note']) body.note = p['ending.note']
         for (const k of ['summary', 'severity', 'fix_emitted']) if (p[k] !== undefined) body[k] = p[k]
         return payloadCmd(casHead(st), body)
       }
@@ -2882,7 +2883,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               style: tinyBadge('var(--d-purple)'),
             }, '已复核') : null,
             (st && st.ending && st.ending.kind && st.ending.kind !== 'root_cause') ? React.createElement('span', {
-              title: '本单的收尾方式（写入 trace 的 ending.kind）', style: tinyBadge('var(--d-amber)'),
+              title: '本单的收尾方式（写入 trace 的 ending.kind）'
+                + (st.ending.note ? '：' + String(st.ending.note) : ''), style: tinyBadge('var(--d-amber)'),
             }, ((VOCAB_CACHE && VOCAB_CACHE.endings) || []).reduce((acc, e2) => e2.value === st.ending.kind ? e2.label : acc, st.ending.kind)) : null,
             (st && st.provenance && st.provenance.at) ? React.createElement('span', { style: { color: T.text2, fontSize: 'var(--t-tiny)' } },
               '记录于 ' + String(st.provenance.at).slice(5, 16).replace('T', ' ') + ' · '

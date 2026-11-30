@@ -2368,6 +2368,14 @@ _MS._run_no_pipe = no_fallback`)
           expect('状态编辑器：选「规避已验证」时出现收尾说明输入位', /收尾说明/.test(ui.text()), ui.text().slice(-300))
           ui.clickExact('确认收尾'); await ui.pump(2)
           expect('状态编辑器：选「规避已验证」不填说明时被拦下', /需要填「收尾说明」/.test(ui.text()), ui.text().slice(-300))
+          // 说明要真的进得了写入口：面板两条写路径（RPC payload 与复制命令）都不能丢 ending.note
+          ui.setSelect('收尾说明', '关闭 MTP 后 0/1024；根因未定位'); await ui.pump(2)
+          const cmd = ui.text()
+          const tok = (cmd.match(/--payload-base64=([A-Za-z0-9+/=]+)/) || [])[1] || ''
+          let decoded = null
+          try { decoded = JSON.parse(Buffer.from(tok, 'base64').toString('utf8')) } catch (e) { decoded = null }
+          expect('命令兜底：规避已验证的收尾说明进 payload（ending.note 不被丢）',
+            !!decoded && decoded.kind === 'workaround' && /关闭 MTP/.test(String(decoded.note || '')), tok.slice(0, 64))
         }
         // 点复制必须当场有反馈。渲染检查里没有可用剪贴板（document 桩没有 createElement），
           // 所以断言的是失败那一支：它同样要出现在按钮旁边，而不是几步之外的提示位。

@@ -18,7 +18,8 @@ SSH 过去跑。`--dry-run` 只打印将要执行的命令、不碰目标环境�
 输出协议：stdout 只一行紧凑 JSON（摘要 + 漂移），完整快照写进 `--out` 文件。整份快照有几十
 KB，灌进上下文会把可用的推理预算挤掉；要读细节就按需读文件里的那一段。
 
-退出码：0 成功，1 采集受阻或发现漂移且带 --fail-on-drift，2 用法或读取错误。
+退出码：0 采集完整，1 采集受阻或采不全（`status: partial`，`missing` 列出缺哪一层）、
+或发现漂移且带 --fail-on-drift，2 用法或读取错误。
 """
 
 from __future__ import annotations
@@ -82,9 +83,11 @@ _SUMMARY_RE = re.compile(
     r"^\|\s*(?P<id>\d+)\s+(?P<name>[A-Za-z0-9][A-Za-z0-9_.\-]*)\s*\|\s*(?P<health>\S+)\s*\|"
     r"\s*(?P<power>-|\d+\.?\d*)\s+(?P<temp>-|\d+\.?\d*)\s"
 )
-# device 行：col2 必须是 bus-id 格式（这是与概要行、进程行的关键区分）
+# device 行：col2 必须是 bus-id 格式（这是与概要行、进程行的关键区分）。
+# 24.x 单 chip 的 device 行第二列是空的（`| 0                         | 0000:C1:00.0 | ...`），
+# 26.x 双 chip 才有 chip 号——所以那一列必须可选，写成必选会把整张 24.x 卡表解析成空。
 _DEVICE_RE = re.compile(
-    r"^\|\s*(?P<chip>\d+)\s+(?P<phy>\d+|NA)\s*\|"
+    r"^\|\s*(?P<chip>\d+)\s*(?:(?P<phy>\d+|NA)\s*)?\|"
     r"\s*(?P<bus>[\da-fA-F]{4}:[\da-fA-F]{2}:[\da-fA-F]{2}\.[\da-fA-F])\s*\|"
     r"\s*(?P<aicore>-|\d+)\s+(?P<rest>[\d\s/]+)\|"
 )
@@ -302,7 +305,10 @@ def collect_container(target: Target) -> dict[str, Any]:
         "sh -c " + shlex.quote("ls /usr/local/python*/bin/python3 2>/dev/null | sort -V | tail -1"),
         timeout=30,
     )
-    python_bin = (py_out or "").strip().splitlines()[-1].strip() if (py_out or "").strip() else "python3"
+    if target.dry_run:
+        python_bin = "<容器内python>"   # dry-run 没跑探测命令，标出这里是待解析的路径
+    else:
+        python_bin = (py_out or "").strip().splitlines()[-1].strip() if (py_out or "").strip() else "python3"
     pkg_code = (
         "import importlib.metadata as m\n"
         "for name in %r:\n"
@@ -345,6 +351,23 @@ def collect_container(target: Target) -> dict[str, Any]:
 # 漂移比对
 # ---------------------------------------------------------------------------
 
+def validate_snapshot(doc: Any) -> str | None:
+    """粗校验一份快照的形状。坏件返回原因，调用方按读取错误处理，不让它半路抛异常。"""
+    if not isinstance(doc, dict):
+        return "不是 JSON 对象"
+    if doc.get("action") != "env-snapshot":
+        return "缺少 action: env-snapshot（不是本脚本产出的快照）"
+    for key in ("host", "container"):
+        if key in doc and not isinstance(doc[key], dict):
+            return f"{key} 不是对象"
+    container = doc.get("container")
+    if isinstance(container, dict):
+        for key in ("packages", "runtime_env"):
+            if key in container and not isinstance(container[key], dict):
+                return f"container.{key} 不是对象"
+    return None
+
+
 def _dig(doc: Any, path: str) -> Any:
     cur = doc
     for part in path.split("."):
@@ -369,8 +392,10 @@ def diff_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, A
     for field in COMPARABLE_SCALARS:
         add(field, _dig(before, field), _dig(after, field))
     for prefix in COMPARABLE_DICTS:
-        old_map = _dig(before, prefix) or {}
-        new_map = _dig(after, prefix) or {}
+        # 坏形状按空映射处理：漂移比对不该因为一份手工编辑过的快照整段 traceback
+        old_raw, new_raw = _dig(before, prefix), _dig(after, prefix)
+        old_map = old_raw if isinstance(old_raw, dict) else {}
+        new_map = new_raw if isinstance(new_raw, dict) else {}
         for key in sorted(set(old_map) | set(new_map)):
             add(f"{prefix}.{key}", old_map.get(key), new_map.get(key))
     return {"field_count": len(changes), "changes": changes}
@@ -434,6 +459,12 @@ def cmd_diff(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": False, "status": "failed", "error": f"快照读取失败：{exc}"},
                          ensure_ascii=False))
         return EXIT_USAGE
+    for label, doc in (("基线", before), ("对比", after)):
+        reason = validate_snapshot(doc)
+        if reason:
+            print(json.dumps({"ok": False, "status": "failed",
+                              "error": f"{label}快照不可用：{reason}"}, ensure_ascii=False))
+            return EXIT_USAGE
     drift = diff_snapshots(before, after)
     payload = {"ok": True, "action": "env-snapshot-diff", "status": "compared", "drift": drift}
     print(json.dumps(payload, ensure_ascii=False))
@@ -496,18 +527,38 @@ def cmd_collect(args: argparse.Namespace) -> int:
                               "error": f"基线快照读取失败：{exc}",
                               "snapshot_path": str(out_path)}, ensure_ascii=False))
             return EXIT_USAGE
+        reason = validate_snapshot(before)
+        if reason:
+            print(json.dumps({**base, "ok": False, "status": "failed",
+                              "error": f"基线快照不可用：{reason}",
+                              "snapshot_path": str(out_path)}, ensure_ascii=False))
+            return EXIT_USAGE
         drift = diff_snapshots(before, snapshot)
 
+    coverage = {
+        "host": bool(snapshot["host"].get("hostname") or snapshot["host"].get("kernel")),
+        "npu": bool((snapshot["host"].get("npu") or {}).get("npu_count")),
+        "container": bool(snapshot.get("container")) and not (snapshot.get("container") or {}).get("error"),
+    }
+    missing = [name for name, ok in coverage.items()
+               if not ok and (name != "container" or target.container)]
+    status = "ready" if not missing else "partial"
     payload: dict[str, Any] = {
         **base,
-        "ok": True,
-        "status": "ready",
+        "ok": not missing,
+        "status": status,
         "snapshot_path": str(out_path),
         "version_matrix": build_summary(snapshot),
+        "coverage": coverage,
     }
+    if missing:
+        payload["missing"] = missing
     if drift is not None:
         payload["drift"] = drift
     print(json.dumps(payload, ensure_ascii=False))
+    if missing:
+        # 采不全就不报成功：读摘要的人要能分清「采到了但为空」与「一条都没采到」
+        return EXIT_FINDINGS
     if args.fail_on_drift and drift and drift["field_count"]:
         return EXIT_FINDINGS
     return EXIT_OK
