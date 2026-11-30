@@ -1,0 +1,77 @@
+# MSLLM-1927 —— fsdp2 mxfp8 量化接线两处缺陷：QuantizeConfig.get_key_dtype 把 @property 当方法调用抛 TypeError；引擎未注入 _recompute_aware，重计算下低精 all-gather 被强制改写为 'all' 双份收集（通信量翻倍）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1927（closed, resolved；修复 PR !5151 已合入 master，diff 已核对命中两处所述代码位）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，fsdp2 候选 MSLLM-1667（A2 不支持 FP8 权重格式，加载期报错）、MSLLM-1780（FSDP2 续训日志统计失真）已比对：均为模型加载/日志问题，与本条量化接线（property 误调用 + all-gather 注入缺口）root_cause 与 fix 无重叠
+# 目标升格路径：knowledge/training/mindspeed-llm/performance/MSLLM-1927.yaml（pre-triage 已过，groom 复核 novelty 标签即可）
+status: draft
+
+cases:
+  - id: MSLLM-1927
+    title: "fsdp2 mxfp8 量化：get_key_dtype 将 @property recipe 当方法调用抛 TypeError（dtype 查询不可用）；引擎未注入 _recompute_aware，重计算下低精 all-gather 被强制 mode='all' 双份收集、通信量翻倍；去掉调用括号并按 FSDPTurbo 4 条件注入修复"
+
+    category: performance
+    tags: [fsdp2, quantization, mxfp8, low-precision-all-gather, recompute, communication, property-misuse]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master@428f8347"]   # 触发于 master（issue 报告时 commit 428f8347 仍存在）；未绑定发布版本，发布版本号待补
+
+    investigation_quality: high      # issue 给出两处代码位与调用链；PR !5151 含逐条根因、20 个新增 ut 与变异验证
+    symptoms:
+      - "fsdp2 后端开启 mxfp8 量化时，dtype 查询链路报 TypeError: 'QuantRecipe' object is not callable"
+      - "开启重计算 + fsdp_low_precision_all_gather 时，用户设置的 fsdp_low_precision_all_gather_mode 被引擎静默改写为 'all'，每次 all-gather 同时收集 fwd/bwd 两份权重量化版本，通信量翻倍"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1927
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1927"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5151（merged 合入 master；diff 已核对：parallel_engine_config.py 删除强制 mode='all' 改为 4 条件与门注入 _recompute_aware，QuantizeConfig.get_key_dtype 去掉 recipe() 调用括号）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1927 closed(resolved)；修复 PR !5151 merged 到 master，变更文件与 issue 所述两处代码位一一对应"
+
+    quickly_check:
+      primary:
+        command_template: "grep -nE 'recipe\\(\\)\\.get_key_dtype|fsdp_low_precision_all_gather_mode = .all.' mindspeed_llm/fsdp2/distributed/parallel_engine_config.py"
+        rank_selector: any_matched
+        expected: "regex:recipe\\(\\)\\.get_key_dtype|_all_gather_mode = .all."
+      fallback:
+        command_template: "grep -n '_recompute_aware' mindspeed_llm/fsdp2/distributed/parallel_engine_config.py"
+        rank_selector: all_failed
+        expected: "regex:._recompute_aware = \\("
+
+    diagnosis:
+      - step: 1
+        check: "fsdp2 后端 + mxfp8 量化场景？dtype 查询是否报 TypeError: 'QuantRecipe' object is not callable？"
+        expected: "是 → 检查 QuantizeConfig.get_key_dtype 是否把 @property recipe 当方法调用"
+      - step: 2
+        check: "mindspeed_llm/fsdp2/distributed/parallel_engine_config.py 中 get_key_dtype 是否写作 self.recipe().get_key_dtype(key)？"
+        expected: "是 → property 被当方法调用，命中本 case 第一处缺陷"
+      - step: 3
+        check: "apply_quantization_modules 是否在 recompute 时强制 fsdp_low_precision_all_gather_mode='all'、且从未注入 quantization_plan._recompute_aware？"
+        expected: "是 → 重计算下按相位单份收集路径不可达，all-gather 双份收集，命中本 case 第二处缺陷"
+      - step: 4
+        check: "修复方向：get_key_dtype 改为 self.recipe.get_key_dtype(key)；按 FSDPTurbo 4 条件与门（recompute 且 mxfp8 且低精 all-gather 且 on-demand）注入 _recompute_aware，不再改写用户 mode？"
+        expected: "PR !5151 已按此修复并合入 master，升级即可"
+
+    severity: benign
+    fix_type: code-patch
+
+    root_cause: >
+      QuantizeConfig.recipe 是 @property（返回 QuantRecipe 实例），get_key_dtype 写成
+      self.recipe().get_key_dtype(key)，对 property 结果再调用必抛 TypeError，dtype
+      查询链路不可用。同时 LLM 侧引擎从未注入 quantization_plan._recompute_aware
+      （init=False，只能由引擎派生），用 recompute 时强制 mode='all' 绕开：每次
+      all-gather 同时收集 fwd/bwd 两份权重量化版本，通信量翻倍，FSDPTurbo 的按相位
+      选择性收集（register_recompute_aware_group 返回 False）在 LLM 路径不可达，
+      用户设置的 mode 被静默改写。
+
+    fix: >
+      升级到含 PR !5151 的 MindSpeed-LLM master：get_key_dtype 去掉调用括号改为
+      self.recipe.get_key_dtype(key)；apply_quantization_modules 删除强制 mode='all'
+      绕行，按 FSDPTurbo 同款 4 条件与门注入 _recompute_aware（注入时序与不改写 mode
+      均与 turbo 对齐），重计算下 on-demand 分支按相位只收集单份权重。
+    rollback: "关闭 fsdp 低精 all-gather（enable_fsdp_low_precision_all_gather）或关闭 mxfp8 量化"

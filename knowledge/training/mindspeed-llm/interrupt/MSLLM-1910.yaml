@@ -1,0 +1,73 @@
+# MSLLM-1910 —— A3 Qwen3-32B 开启 MC2 后采集 profiling 在线解析阶段报 507001/EI0002 通信超时：MC2 与在线解析组合下解析耗时超阈值，改 tensorboard_trace_handler(analyse_flag=False) 关闭在线解析、离线解析修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1910（4 评论；维护者给出规避写法，resolved 标签，无关联 fix PR）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，候选 MSLLM-1525（batch_p2p_comm 特性缺口）、MSLLM-1707（CANN 算子重复注册）、MSLLM-1707 同族 A3 环境类均比对：全库无 profiling 在线解析超时类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1910
+    title: "A3 Qwen3-32B 开启 MC2 后采集 profiling 报 AclrtSynchronizeStreamWithTimeout 507001 + EI0002 Notify Wait 超时：MC2 开启后在线解析耗时超阈值，改 on_trace_ready=torch_npu.profiler.tensorboard_trace_handler(path, analyse_flag=False) 关闭在线解析、改离线解析修复"
+
+    category: interrupt
+    tags: [profiling, mc2, parse-timeout, communication-timeout, ei0002, hccl]
+
+    platforms: ["A3-910C"]
+    compat:
+      - framework: mindspeed-llm
+        ranges: []             # master 分支（26.1.0 镜像），milestone MindSpeed 26.3.0；精确版本待补
+
+    investigation_quality: medium   # 维护者给出规避写法并关闭 issue，但未附复现记录
+    symptoms:
+      - "训练正常跑通（MC2 开与关均可），仅采集 profiling 时报 RuntimeError: NPU function error: c10_npu::acl::AclrtSynchronizeStreamWithTimeout(copy_stream), error code is 507001"
+      - "报错栈崩在 mindspeed_llm/training/utils.py get_batch_on_this_tp_rank → mindspeed/utils.py broadcast_dynamic 的 torch.empty([item_len.item()])，紧随 EI0002 Communication_Error_Timeout（Notify Wait 超时，HCCL_EXEC_TIMEOUT 1800s）"
+      - "关闭 MC2 时 profiling 采集正常，开启 MC2 才触发；报错时间点在 profiler.py 在线解析（Start parsing profiling data in sync mode）启动之后"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1910
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1910"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1910"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1910（维护者 2026-10-09 回复根因为开启 MC2 后在线解析超时，给出 analyse_flag=False 规避写法后关闭 issue；无 fix PR）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'AclrtSynchronizeStreamWithTimeout|EI0002' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*AclrtSynchronizeStreamWithTimeout.*error code is 507001"
+      fallback:
+        command_template: "grep -E 'Start parsing profiling data|tensorboard_trace_handler' {{log_path}} {{script_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*(Start parsing profiling data in sync mode|analyse_flag)"
+
+    diagnosis:
+      - step: 1
+        check: "训练不开 profiling 是否正常，仅采集 profiling 时报 507001 + EI0002（且此前有 Start parsing profiling data in sync mode 日志）？"
+        expected: "是 → 在线解析超时路径，非网络或集群故障"
+      - step: 2
+        check: "关闭 MC2 特性后采集 profiling 是否正常？"
+        expected: "是 → MC2 与在线解析组合触发，命中本 case"
+      - step: 3
+        check: "修复：mindspeed_llm/training/training.py 的 on_trace_ready 改为 torch_npu.profiler.tensorboard_trace_handler(args.profile_save_path, analyse_flag=False)，关闭在线解析后按昇腾 PyTorch Profiler 文档做离线解析？"
+        expected: "是（维护者确认的规避写法，代码位未随 fix PR 核实）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: config-change          # 改 trace_handler 参数关闭在线解析，配合离线解析
+
+    root_cause: >
+      开启 MC2 特性后采集 profiling 时，profiler 在线解析（tensorboard_trace_handler
+      默认 analyse_flag=True，同步模式解析）耗时超出阈值，训练流在
+      broadcast_dynamic 处等待超时，报 507001 与 EI0002 Notify Wait 超时。
+      维护者结论（issue #1910 评论，2026-10-09）：报错原因为开启 MC2 后在线解析
+      性能数据超时。该错误是解析耗时引发的级联通信超时，不是集群网络故障。
+
+    fix: >
+      改 mindspeed_llm/training/training.py 中 on_trace_ready 为
+      torch_npu.profiler.tensorboard_trace_handler(args.profile_save_path,
+      analyse_flag=False)，关闭在线解析；采集完成后按昇腾 PyTorch Profiler
+      用户指南做离线解析。
+    rollback: "关闭 MC2 后采集 profiling（改动 trace_handler 参数前）"

@@ -1,0 +1,78 @@
+# MSLLM-1764 —— schedules.py global_aux_loss_forward_step 硬编码 torch.autocast("cuda")：NPU 训练 autocast 不生效或告警致混合精度异常，按当前设备动态取 device_type 修复（上游未出修复，暂记 pending-investigation）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1764（1 评论；维护者答复不提供解决方案后关闭，无修复 MR）
+# 升格路径：postmortems/inbox/MSLLM-1764.case.yaml → knowledge/training/mindspeed-llm/precision/MSLLM-1764.yaml（pre-triage 见头注释；升格前需补强证据或 owner 双签）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list precision 候选 MSLLM-1437（LoRA+uniform 重计算致 grad norm 恒 0）、MSLLM-1532（convert_ckpt_v2 按 plain layout 拆 linear_qkv 致权重错位乱码）、MSLLM-1780（续训 _last_logged_step 恢复错误致日志失真）已比对：三者根因分别为特性组合未支持、权重转换拆分错误、日志统计 bug，本条根因是 pipeline 辅助 loss 的 autocast 设备类型硬编码，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1764
+    title: "NPU 开启 enable_autocast 后混合精度不生效或精度异常：schedules.py global_aux_loss_forward_step 硬编码 torch.autocast(\"cuda\")，按当前设备动态取 device_type 修复（上游暂无修复）"
+
+    category: precision
+    tags: [autocast, mixed-precision, device-hardcode, cuda-mixin, aux-loss, pipeline-parallel]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []                   # issue 未给 MindSpeed-LLM 版本/分支/milestone，待补；master@3a037acaf045 复核时代码仍在（schedules.py:171）
+
+    investigation_quality: medium    # issue 给出代码位置与机理分析，无实测精度对照数据
+    symptoms:
+      - "昇腾 NPU 训练开启 enable_autocast 后，autocast 策略落在 CUDA 设备而实际计算在 NPU，混合精度不生效或出现精度相关告警/数值异常"
+      - "对应代码位为 mindspeed_llm/core/pipeline_parallel/schedules.py 的 global_aux_loss_forward_step：if config.enable_autocast: context_manager = torch.autocast(\"cuda\", dtype=config.autocast_dtype)"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1764
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1764"
+
+    references:
+      - "master 分支 mindspeed_llm/core/pipeline_parallel/schedules.py:170-171（2026-11-30 复核：torch.autocast(\"cuda\", ...) 仍在，无修复 MR）"
+
+    source_ref:
+      repo: Ascend/MindSpeed-LLM
+      ref: master@3a037acaf045
+      file: mindspeed_llm/core/pipeline_parallel/schedules.py
+      line: 171
+
+    verification:
+      source: investigation
+      detail: "issue #1764 报告者代码分析 + 2026-11-30 对 master@3a037acaf045 的源码复核确认硬编码仍在（schedules.py:171）；维护者未确认，无修复 MR，autocast 在 NPU 不生效的行为未经独立实测"
+
+    quickly_check:
+      primary:
+        command_template: "grep -n 'torch.autocast(\"cuda\"' mindspeed_llm/core/pipeline_parallel/schedules.py"
+        rank_selector: all_failed
+        expected: "regex:.*torch.autocast.*cuda.*"
+      fallback:
+        command_template: "grep -n 'enable_autocast' mindspeed_llm/core/pipeline_parallel/schedules.py"
+        rank_selector: any_matched
+        expected: "regex:.*enable_autocast.*"
+
+    diagnosis:
+      - step: 1
+        check: "训练是否开启 config.enable_autocast，且存在精度类症状（混合精度不生效、数值精度异常）？"
+        expected: "是 → 进入下一步"
+      - step: 2
+        check: "对应版本源码 schedules.py 的 global_aux_loss_forward_step 是否仍是 torch.autocast(\"cuda\", dtype=config.autocast_dtype)？"
+        expected: "是 → autocast 设备类型硬编码命中本 case"
+      - step: 3
+        check: "环境是否 NPU（torch_npu 可用、张量与计算在 NPU）？CUDA 设备的 autocast 上下文对 NPU 计算无效？"
+        expected: "是 → 根因确认，非 autocast_dtype 配置问题"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: pending-investigation   # 上游无修复 MR，维护者答复不提供解决方案；报告者补丁方向（按 torch_npu 可用性动态取 device_type）未经独立实测验证，不记成既定修复
+
+    root_cause: >
+      mindspeed_llm/core/pipeline_parallel/schedules.py 的 global_aux_loss_forward_step
+      在 enable_autocast 分支硬编码 torch.autocast("cuda", ...)；NPU 训练的实际计算在
+      NPU 上，该 autocast 上下文不作用于 NPU，混合精度不生效或产生精度异常。
+      master@3a037acaf045 复核时该硬编码仍在（schedules.py:171）。
+
+    fix: >
+      方向（未验证，待补实测与上游修复）：按当前后端动态取 autocast 设备类型——
+      torch_npu 可用时取 "npu"，否则回退 "cuda"——用 torch.amp.autocast(device_type,
+      dtype=config.autocast_dtype) 构造上下文。临时规避：关闭 enable_autocast，
+      改用显式精度配置。
+    rollback: "保留开启 enable_autocast 的环境（症状复现）"

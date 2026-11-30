@@ -1,0 +1,73 @@
+# MSLLM-1827 —— convert_mg2hf.py 读 MHA/GQA/MQA 元数据只认 num_key_value_heads、不认 Megatron 的 num_query_groups，缺省回退 64 致 reshape 报错：回退该处代码（优先 num_query_groups）修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1827（2 评论；维护者 qyzqyz 确认"代码确实被错误的修改了"并给出回退实现，resolved/stale）
+# pre-triage: variant_of:MSLLM-1532 —— 同为 mindspeed_llm/tasks/checkpoint/convert_mg2hf.py 的 MCore→HF 转换缺陷（1532 是 set_model_layer_attn 的 QKV 拆分按 plain 而非 grouped layout，本条是 load_mg_args/set_model_layer_attn 的 KV head 元数据字段取错）；增量=报错形态（reshape RuntimeError 崩溃 vs 导出乱码）与缺陷位不同
+cases:
+  - id: MSLLM-1827
+    title: "MCore→HF 权重转换（convert_mg2hf.py）对 GQA checkpoint 报 RuntimeError: shape '[64, 3, 53, 8192]' is invalid for input of size：转换代码只读 num_key_value_heads、不读 Megatron checkpoint 的 num_query_groups，回退该处代码修复"
+
+    category: interrupt
+    tags: [checkpoint-convert, gqa, num-query-groups, reshape-error, code-bug, mha-gqa-mqa]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master"]           # issue 环境：master 分支 + CANN 8.5.1；无版本号
+
+    investigation_quality: high      # 用户附定位与修复实现，维护者确认根因
+    symptoms:
+      - "训练完的 Megatron checkpoint 转 HF 时，convert_mg2hf.py set_model_layer_attn 报 RuntimeError: shape '[64, 3, 53, 8192]' is invalid for input of size 83886080"
+      - "日志尾部 ERR99999 UNKNOWN application exception（Device:-1，转换进程崩溃，非训练侧报错）"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1827
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1827
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1827"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1827（维护者 qyzqyz 评论确认代码错误并给出回退实现；无关联 fix PR）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E \"shape '\\[64, 3, .*\\]' is invalid for input\" {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*is invalid for input of size"
+      fallback:
+        command_template: "grep -n 'num_query_groups\\|num_key_value_heads' {{convert_script_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*(num_query_groups|num_key_value_heads)"
+
+    diagnosis:
+      - step: 1
+        check: "convert_mg2hf.py 转换崩溃在 set_model_layer_attn 的 qkv_weight.reshape，报 shape '[ng, 3, head_dim...] is invalid for input of size'？"
+        expected: "是 → 指向 KV head 元数据读错（ng 被回退成缺省值 64）"
+      - step: 2
+        check: "checkpoint 的 args 里 KV head 字段是 num_query_groups（Megatron 训练侧字段）而转换代码只读 num_key_value_heads？"
+        expected: "是 → 确认 bug：mindspeed_llm/tasks/checkpoint/convert_mg2hf.py（set_model_layer_attn 附近 ng 推导 / model_builder.py load_mg_args 合并参数）不认 num_query_groups，错误回退到 64"
+      - step: 3
+        check: "修复：优先取 num_query_groups（if hasattr(load_model, 'num_query_groups'): ng = num_query_groups，else 再读 num_key_value_heads）后重转？"
+        expected: "是（维护者给出的回退实现；用户在 model_builder.py load_mg_args 的等价改法也已验证可转）"
+        fix_on_mismatch: "仍 reshape 报错 → 回 Tier 3：核对 checkpoint args 的 group_query_attention/num_query_groups 是否真实保存"
+        rollback: "用改动前的代码版本转换（错误复现）"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: code-patch             # convert_mg2hf.py / model_builder.py 的 ng 推导回退
+
+    root_cause: >
+      Megatron 训练 checkpoint 用 num_query_groups 表示 KV head 数，而转换代码
+      （mindspeed_llm/tasks/checkpoint/convert_mg2hf.py，ng 推导处；用户的临时修法在
+      model_builder.py load_mg_args 的参数合并处）只读 num_key_value_heads，读不到时
+      错误回退到 64，qkv_weight.reshape 按错误的 (ng, 3, ...) 形状切分崩溃。维护者
+      qyzqyz 确认此处代码被错误修改，修复方向是回退为优先读 num_query_groups。
+
+    fix: >
+      回退 convert_mg2hf.py 中的 ng 推导：if hasattr(self.load_model,
+      'num_query_groups'): ng = self.load_model.num_query_groups; else: ng =
+      self.load_model.num_key_value_heads（维护者评论给出的实现）。等价做法是在
+      model_builder.py load_mg_args 合并参数时，当 group_query_attention 且
+      num_query_groups 存在，把 num_key_value_heads 置为 num_query_groups。
+    rollback: "保留错误转换代码（转换崩溃复现）"

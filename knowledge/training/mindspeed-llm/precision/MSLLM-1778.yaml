@@ -1,0 +1,74 @@
+# MSLLM-1778 —— seq-aux 辅助损失算错：布尔 routing_map 被当专家 id 用 torch.histc 统计（只计 True/False），scores 又被 view(B,S,E) 破坏 [S,B,E] 序主布局
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1778（4 评论；PR !4986 描述含完整根因与修复方案，closed 未合入，维护者称修复由更早关联 PR 承担）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，precision 候选 MSLLM-FA-MASK-GRADNAN（FA sparsemode mask 退化致 GradNorm NaN）已全量比对：同为精度问题但根因在 MoE 辅助损失统计与张量布局，非 attention mask，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1778
+    title: "开启 seq_aux 时 MoE 序列级辅助损失算错：布尔 routing_map（[S*B, E]）被当专家 id 用 torch.histc 统计（只计 True/False 数而非每专家 token 数），routing scores 被 view(B,S,E) 破坏序主布局；按 routing_map.sum 统计并恢复 [B,S,E] 修复"
+
+    category: precision
+    tags: [moe, seq-aux-loss, routing-map, tensor-layout, moe-router]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master"]           # 触发于 master（父任务池 #1729）；未绑定发布版本
+
+    investigation_quality: high      # PR !4986 描述含逐条根因（histc 统计 + 布局破坏）与单测
+    symptoms:
+      - "开启 --seq-aux（args.seq_aux）且 routing_type=none 时，MoE 序列级辅助损失数值不对（每专家 token 统计只反映布尔 True/False 计数）"
+      - "routing scores 被整形为 [batch_size, sequence_length, num_experts]，原始序列主轴 token 布局被破坏"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1778
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1778"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/4986（closed 未合入；其描述为根因与修复方案的来源）"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1729（父任务池）"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1778（维护者确认已有对应 PR 修复并关单；报告者自述 PR !4986 closed 未合入，实际合入的修复 PR 未核实）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -rnE 'histc|seq_aux' mindspeed_llm/core/transformer/moe/ 2>/dev/null"
+        rank_selector: all_failed
+        expected: "regex:.*histc.*routing"
+      fallback:
+        command_template: "grep -E 'seq.aux|aux loss' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*(seq_aux|sequence.level.*aux).*"
+
+    diagnosis:
+      - step: 1
+        check: "是否开启 seq_aux 且 routing_type=none？MoE 辅助损失是否数值异常？"
+        expected: "是 → 进入 seq-aux 计算路径检查"
+      - step: 2
+        check: "apply_seq_aux_loss 是否对布尔 routing_map（[S*B, E]）调用 torch.histc？"
+        expected: "是 → histc 只统计 True/False 值个数，未得到每专家 token 数，命中本 case"
+      - step: 3
+        check: "routing scores 是否被 view(B, S, E) 整形，破坏 megatron [S, B, E] 序主布局？"
+        expected: "是 → 布局被破坏，统计与布局两处需同时修"
+      - step: 4
+        check: "修复方向：恢复 [B,S,E] 后用 routing_map.sum 统计每专家 token 数；真 top-k index 张量（[S*B, K]）保留 histc 路径？"
+        expected: "按此方向修复；实际合入 PR 未核实，落地代码待核（fix_type: pending-investigation）"
+
+    severity: service-affecting
+    fix_side_effects: [requires-config-change, requires-restart]
+    fix_type: pending-investigation   # 上游自述 PR !4986 与实际修复不符（closed 未合入），维护者称更早关联 PR 已修复但未核实到具体 PR
+
+    root_cause: >
+      apply_seq_aux_loss 收到形状 [S*B, E] 的布尔 routing_map，却把它当专家 id
+      张量用 torch.histc 统计，直方图只累计 True/False 数（0/1）而非每专家被路由
+      的 token 数；routing scores 又被 view 成 [B, S, E]，破坏 megatron 的
+      [S, B, E] 序主 token 布局，序列级辅助损失计算错误。
+
+    fix: >
+      升级到已修复该问题的 MindSpeed-LLM master（具体合入 PR 待核）；修复方向
+      （PR !4986 自述）：恢复 [B, S, E] 后用 routing_map.sum 统计每专家 token 数，
+      真 top-k index 张量保留 histc 路径，辅助函数抽到 seq_aux_utils.py 供单测。
+    rollback: "关闭 --seq-aux（改用其他负载均衡方式）"
