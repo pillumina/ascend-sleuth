@@ -8,6 +8,7 @@ evaluate（评草案），选择策略由 ``policy`` 决定。``ProposalEngine.r
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
 from .budget import Budget
@@ -151,7 +152,7 @@ class ProposalLoop:
         return {
             "state_schema": PROPOSAL_STATE_SCHEMA,
             "policy_id": getattr(self.policy, "id", None),
-            "policy_config": getattr(self.policy, "configuration", dict)(),
+            "policy_config": deepcopy(getattr(self.policy, "configuration", dict)()),
             "archive_next_id": self.engine._next,
             "samples": list(self.samples),
             "max_rounds": self.max_rounds,
@@ -161,11 +162,12 @@ class ProposalLoop:
             "rounds": self.rounds,
             "evaluations": self.evaluations,
             "tokens": self.tokens,
-            "pending": self.pending,
+            "pending": deepcopy(self.pending),
             "stop_reason": self.stop_reason,
             "budget": self.budget.to_dict(),
             "archive": str(self.engine.archive.path),
-            "proposals": [dict(proposal.to_dict(), draft=proposal.draft) for proposal in self.engine.proposals],
+            "proposals": [deepcopy(dict(proposal.to_dict(), draft=proposal.draft))
+                          for proposal in self.engine.proposals],
         }
 
     @classmethod
@@ -176,7 +178,8 @@ class ProposalLoop:
         if state.get("state_schema") != PROPOSAL_STATE_SCHEMA:
             raise LoopError("unsupported proposal checkpoint")
         engine = ProposalEngine(ProposalArchive(state["archive"]))
-        if state.get("policy_id", policy.id) != policy.id or (
+        policy_id = getattr(policy, "id", None)
+        if state.get("policy_id", policy_id) != policy_id or (
             state.get("policy_config", {}) != getattr(policy, "configuration", dict)()
         ):
             raise LoopError("policy differs from checkpoint")
@@ -187,14 +190,14 @@ class ProposalLoop:
             durable = latest.get(row["id"], {})
             if any(durable.get(k) != v for k, v in row.items() if k not in ("at", "draft")):
                 raise LoopError("proposal archive and checkpoint differ")
-            fields = {key: row[key] for key in Proposal.__dataclass_fields__ if key in row}
+            fields = {key: deepcopy(row[key]) for key in Proposal.__dataclass_fields__ if key in row}
             fields.setdefault("draft", {})
             engine.proposals.append(Proposal(**fields))
         loop = cls(engine, state["samples"], max_rounds=state["max_rounds"],
                    population=state["population"], max_tokens=state["max_tokens"], policy=policy)
         loop.budget = Budget.from_dict(state["budget"])
         for key in ("reflected", "rounds", "evaluations", "tokens", "pending", "stop_reason"):
-            setattr(loop, key, state[key])
+            setattr(loop, key, deepcopy(state[key]))
         engine.evaluations = loop.evaluations
         engine.tokens = loop.tokens
         return loop

@@ -1,10 +1,16 @@
+import json
+import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from pathlib import Path
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from evolve.alphaevolve import AlphaEvolvePolicy
+from evolve.loops.proposal import ProposalLoop
+from evolve.proposal_engine import ProposalArchive, ProposalEngine
+from tests.self_evolution.test_cli import run_cli
+from tests.self_evolution.test_proposal_engine import skill_draft
 
 
 class QualityDiversityTest(unittest.TestCase):
@@ -25,10 +31,6 @@ class QualityDiversityTest(unittest.TestCase):
         self.assertEqual({first[0].id, first[1][0].id}, {"b", "c"})
 
     def test_resume_pending_mutation_and_budget(self):
-        import tempfile
-        from evolve.proposal_engine import ProposalArchive, ProposalEngine
-        from evolve.loops.proposal import ProposalLoop
-        from test_proposal_engine import skill_draft
         with tempfile.TemporaryDirectory() as directory:
             engine = ProposalEngine(ProposalArchive(Path(directory) / "archive.jsonl"))
             policy = AlphaEvolvePolicy()
@@ -44,11 +46,38 @@ class QualityDiversityTest(unittest.TestCase):
             self.assertEqual(restored.next_action()["reason"], "evaluation_budget")
             self.assertEqual(restored.result()["selected"]["id"], action["parent"])
 
+    def test_restore_keeps_checkpoint_independent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = ProposalEngine(ProposalArchive(Path(directory) / "archive.jsonl"))
+            policy = AlphaEvolvePolicy(dimensions={"size": (10, 20)})
+            loop = ProposalLoop(engine, ["objective"], policy=policy)
+            proposal = engine.add(skill_draft())
+            loop.apply(loop.next_action(), {"scores": {"correct": 1, "objective": 1, "size": 5}})
+            state = loop.to_dict()
+            saved = json.loads(json.dumps(state))
+            restored = ProposalLoop.from_dict(state, policy=policy)
+            self.assertEqual(restored.next_action()["parent"], proposal.id)
+            restored.proposal(proposal.id).artifact["files"].clear()
+            self.assertEqual(state, saved)
+            proposal.artifact["files"].clear()
+            self.assertEqual(state, saved)
+            self.assertEqual(ProposalLoop.from_dict(saved, policy=policy).next_action()["parent"],
+                             proposal.id)
+
+    def test_restores_policy_without_id(self):
+        class ChooseOnly:
+            def choose(self, candidates, samples, reflected):
+                return None
+
+        with tempfile.TemporaryDirectory() as directory:
+            engine = ProposalEngine(ProposalArchive(Path(directory) / "archive.jsonl"))
+            policy = ChooseOnly()
+            loop = ProposalLoop(engine, ["objective"], policy=policy)
+            action = loop.next_action()
+            state = json.loads(json.dumps(loop.to_dict()))
+            self.assertEqual(ProposalLoop.from_dict(state, policy=policy).next_action(), action)
+
     def test_cli_uses_configured_metrics(self):
-        import json
-        import tempfile
-        from test_cli import run_cli
-        from test_proposal_engine import skill_draft
         with tempfile.TemporaryDirectory() as directory:
             scenario = Path(directory) / "scenario.json"
             scenario.write_text(json.dumps({
