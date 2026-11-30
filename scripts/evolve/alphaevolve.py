@@ -10,7 +10,8 @@ class AlphaEvolvePolicy:
     def __init__(self, objective="objective", correctness="correct", dimensions=None, seed=0):
         self.objective = objective
         self.correctness = correctness
-        self.dimensions = {} if dimensions is None else dict(dimensions)
+        dimensions = {} if dimensions is None else dict(dimensions)
+        self.dimensions = {name: list(edges) for name, edges in dimensions.items()}
         self.seed = int(seed)
         for edges in self.dimensions.values():
             if sorted(set(edges)) != list(edges) or not all(map(isfinite, edges)):
