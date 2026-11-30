@@ -2341,6 +2341,8 @@ _MS._run_no_pipe = no_fallback`)
           await ui.pump(6)
           ui.click('改状态'); await ui.pump(2)
           ui.clickExact('补记收尾方式'); await ui.pump(2)
+          // 「已定位」的收尾方式现在有根因明确与规避已验证两种，补记时要先选一种。
+          ui.setSelect('收尾方式', 'root_cause'); await ui.pump(2)
           const t1 = ui.text()
           expect('命令兜底：补记收尾方式给的是同一条写入口，payload 只带 kind、不带 to',
             /trace_transition\.py s-noend/.test(t1) && /--payload-base64=/.test(t1)
@@ -2355,7 +2357,31 @@ _MS._run_no_pipe = no_fallback`)
           try { decoded = JSON.parse(Buffer.from(tok, 'base64').toString('utf8')) } catch (e) { decoded = null }
           expect('命令兜底：命令里的 base64 解回的就是这份 payload（不是拼给人看的假 token）',
             !!decoded && decoded.kind === 'root_cause' && !decoded.to, tok.slice(0, 48))
-          // 点复制必须当场有反馈。渲染检查里没有可用剪贴板（document 桩没有 createElement），
+          // 「规避已验证」是结论成立、根因未定位的收尾档：必须写清规避措施与还缺的证据。
+        {
+          const st = byId['s-progress']
+          const ui = interactiveRender(ascSrc, { sessionId: 'sess-1' }, hostFor(st))
+          await ui.pump(6)
+          ui.click('改状态'); await ui.pump(2)
+          ui.clickExact('已定位'); await ui.pump(2)
+          ui.setSelect('收尾方式', 'workaround'); await ui.pump(2)
+          expect('状态编辑器：选「规避已验证」时出现收尾说明输入位', /收尾说明/.test(ui.text()), ui.text().slice(-300))
+          ui.clickExact('确认收尾'); await ui.pump(2)
+          expect('状态编辑器：选「规避已验证」不填说明时被拦下', /需要填「收尾说明」/.test(ui.text()), ui.text().slice(-300))
+          // 说明要真的进得了写入口：面板两条写路径（RPC payload 与复制命令）都不能丢 ending.note
+          ui.setSelect('收尾说明', '关闭 MTP 后 0/1024；根因未定位'); await ui.pump(2)
+          const cmd = ui.text()
+          const tok = (cmd.match(/--payload-base64=([A-Za-z0-9+/=]+)/) || [])[1] || ''
+          let decoded = null
+          try { decoded = JSON.parse(Buffer.from(tok, 'base64').toString('utf8')) } catch (e) { decoded = null }
+          expect('命令兜底：规避已验证的收尾说明进 payload（ending.note 不被丢）',
+            !!decoded && decoded.kind === 'workaround' && /关闭 MTP/.test(String(decoded.note || '')), tok.slice(0, 64))
+          // RPC 写路径在 host 侧，render check 渲染不到；用源码断言钉住字段清单，防它以后又被删掉
+          const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+          expect('面板 host 写入口透传 ending.note（否则规避已验证永远写不进去）',
+            /'ending\.note'/.test(hostSrc), 'panel-host.js 的 payload 字段清单里没有 ending.note')
+        }
+        // 点复制必须当场有反馈。渲染检查里没有可用剪贴板（document 桩没有 createElement），
           // 所以断言的是失败那一支：它同样要出现在按钮旁边，而不是几步之外的提示位。
           ui.clickExact('复制命令'); await ui.pump(3)
           expect('命令兜底：点复制就地给反馈（失败也写在按钮旁并带目录）',

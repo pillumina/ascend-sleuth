@@ -3261,7 +3261,7 @@ return {
         body.to = action.replace('close-', '')
         if (kind) body.kind = kind
       }
-      for (const key of ['ending.handed_to', 'ending.duplicate_of']) {
+      for (const key of ['ending.handed_to', 'ending.duplicate_of', 'ending.note']) {
         if (payload[key]) body[key.split('.')[1]] = String(payload[key])
       }
       for (const key of ['summary', 'severity', 'fix_emitted']) {

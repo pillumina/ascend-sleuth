@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:e4ebca267f65)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:d18ae2df25ca)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:c744cc8b9fcf)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:e4ebca267f65) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:d18ae2df25ca) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -2457,6 +2457,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         if (stEdit.kind) p['ending.kind'] = stEdit.kind
         if (stEdit.kind === 'handed_off' && stEdit.handed) p['ending.handed_to'] = stEdit.handed
         if (stEdit.kind === 'duplicate' && stEdit.dup) p['ending.duplicate_of'] = stEdit.dup
+        if (stEdit.kind === 'workaround' && stEdit.note) p['ending.note'] = stEdit.note
         for (const f of editableFields) {
           const v = fieldVal(f)
           if (v !== '') p[f] = (f === 'fix_emitted') ? (v === 'true') : v
@@ -2469,6 +2470,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         if (stKinds.length > 1 && !stEdit.kind) return { msg: '先选收尾方式', field: 'kind' }
         if (stEdit.kind === 'handed_off' && !String(stEdit.handed || '').trim()) return { msg: '需要填「转交给」', field: 'handed' }
         if (stEdit.kind === 'duplicate' && !String(stEdit.dup || '').trim()) return { msg: '需要填「已有单」', field: 'dup' }
+        if (stEdit.kind === 'workaround' && !String(stEdit.note || '').trim()) return { msg: '需要填「收尾说明」：规避措施与还缺的证据', field: 'note' }
         if (stMust.length) return { msg: '这单命中了案例：先在「回报结果」里记一条现场结果，再收尾' }
         if (stRisky && !stEdit.riskAck) return { msg: '先勾选「我已了解后果」，再写入', field: 'riskAck' }
         const missing = editableFields.filter(f => !String(fieldVal(f)).trim())
@@ -2513,6 +2515,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         }
         if (p['ending.handed_to']) body.handed_to = p['ending.handed_to']
         if (p['ending.duplicate_of']) body.duplicate_of = p['ending.duplicate_of']
+        if (p['ending.note']) body.note = p['ending.note']
         for (const k of ['summary', 'severity', 'fix_emitted']) if (p[k] !== undefined) body[k] = p[k]
         return payloadCmd(casHead(st), body)
       }
@@ -2666,7 +2669,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       }
       // 每个结局一句话：什么时候选它、写下去会发生什么。动作清单来自投影，这里只挂一句说明。
       const stActionNote = (a) => ({
-        'close-resolved': '根因清楚、能给出 fix 或明确的下一步；收尾方式记「根因明确」。',
+        'close-resolved': '根因清楚、能给出 fix 或明确的下一步，收尾方式记「根因明确」；只有规避已验证、根因仍未定位时才选「规避已验证」，并写清规避措施与还缺的证据。',
         'close-escalated': '本地不再跟进，交给厂商、技术支持或同事；要填「转交给」。',
         'close-archived': '没有人接手这单：问题消失、环境变了不复现、与已有单重复，或没走诊断就结束；要选收尾方式。',
         'correct-ending': '把收尾方式换成另一种（例如「根因明确」改成「问题未复现」），不重开。',
@@ -2719,7 +2722,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             }),
             React.createElement('button', {
               type: 'button', 'aria-pressed': selected ? 'true' : 'false',
-              onClick: () => setStEdit({ action: a.id, kind: (a.endingChoices && a.endingChoices.length === 1) ? a.endingChoices[0].value : '', to: (a.targets && a.targets[0] && a.targets[0].to) || '', handed: '', dup: '', fields: {}, msg: '', done: false, busy: false, riskAck: false }),
+              onClick: () => setStEdit({ action: a.id, kind: (a.endingChoices && a.endingChoices.length === 1) ? a.endingChoices[0].value : '', to: (a.targets && a.targets[0] && a.targets[0].to) || '', handed: '', dup: '', note: '', fields: {}, msg: '', done: false, busy: false, riskAck: false }),
               style: { background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 'var(--t-md)', fontWeight: 600, color: T.text, cursor: 'pointer', textAlign: 'left', lineHeight: 'var(--lh-tight)' },
             }, a.label),
             risky ? React.createElement('span', { style: tinyBadge('var(--d-amber)') }, '谨慎') : null,
@@ -2757,6 +2760,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             stChoices.map(c => React.createElement('option', { key: c.value, value: c.value }, c.label)))))
         if (stEdit.kind === 'handed_off') rows.push(React.createElement('label', { key: 'handed', style: stFieldLabel }, '转交给',
           React.createElement('input', { id: 'sleu-f-handed', 'aria-label': '转交给', 'aria-invalid': stEdit.errField === 'handed' ? 'true' : 'false', 'aria-describedby': 'sleu-state-msg', placeholder: '名字 · 团队 / issue 号', value: stEdit.handed, onChange: e => setStEdit(v => ({ ...v, handed: e.target.value })), style: { ...inputStyle, minWidth: 200 } })))
+        if (stEdit.kind === 'workaround') rows.push(React.createElement('label', { key: 'note', style: stFieldLabel }, '收尾说明',
+          React.createElement('textarea', { id: 'sleu-f-note', 'aria-label': '收尾说明', 'aria-invalid': stEdit.errField === 'note' ? 'true' : 'false', 'aria-describedby': 'sleu-state-msg', placeholder: '规避措施（关了哪个功能 / 回退到哪个版本）与还缺的证据', value: stEdit.note || '', rows: 2, onChange: e => setStEdit(v => ({ ...v, note: e.target.value })), style: { ...inputStyle, minWidth: 320, resize: 'vertical' } })))
         if (stEdit.kind === 'duplicate') rows.push(React.createElement('label', { key: 'dup', style: stFieldLabel }, '已有单',
           React.createElement('input', { id: 'sleu-f-dup', 'aria-label': '已有单', 'aria-invalid': stEdit.errField === 'dup' ? 'true' : 'false', 'aria-describedby': 'sleu-state-msg', placeholder: 'VLLM-ASC-11312 或 session:<id>', value: stEdit.dup, onChange: e => setStEdit(v => ({ ...v, dup: e.target.value })), style: { ...inputStyle, minWidth: 220 } })))
         // 短选项在前、长文本框在后：读表单是从左往右、从上往下，长段落放末位不会把上面挤成窄条。
@@ -2951,7 +2956,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               style: tinyBadge('var(--d-purple)'),
             }, '已复核') : null,
             (st && st.ending && st.ending.kind && st.ending.kind !== 'root_cause') ? React.createElement('span', {
-              title: '本单的收尾方式（写入 trace 的 ending.kind）', style: tinyBadge('var(--d-amber)'),
+              title: '本单的收尾方式（写入 trace 的 ending.kind）'
+                + (st.ending.note ? '：' + String(st.ending.note) : ''), style: tinyBadge('var(--d-amber)'),
             }, ((VOCAB_CACHE && VOCAB_CACHE.endings) || []).reduce((acc, e2) => e2.value === st.ending.kind ? e2.label : acc, st.ending.kind)) : null,
             (st && st.provenance && st.provenance.at) ? React.createElement('span', { style: { color: T.text2, fontSize: 'var(--t-tiny)' } },
               '记录于 ' + String(st.provenance.at).slice(5, 16).replace('T', ' ') + ' · '

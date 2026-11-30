@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:992cecb134da)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:eefb2b4fa998)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:992cecb134da) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:eefb2b4fa998) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -3369,7 +3369,7 @@ return {
         body.to = action.replace('close-', '')
         if (kind) body.kind = kind
       }
-      for (const key of ['ending.handed_to', 'ending.duplicate_of']) {
+      for (const key of ['ending.handed_to', 'ending.duplicate_of', 'ending.note']) {
         if (payload[key]) body[key.split('.')[1]] = String(payload[key])
       }
       for (const key of ['summary', 'severity', 'fix_emitted']) {

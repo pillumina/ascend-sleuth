@@ -90,6 +90,7 @@ def load_vocab(root: Path | str) -> dict:
             "actionLabel": str(entry.get("action_label") or entry.get("action") or ""),
             "ending": entry.get("ending"),
             "endingChoices": _as_list(entry.get("ending_choices")),
+            "endingDefault": entry.get("ending_default") or None,
             "requires": _as_list(entry.get("requires")),
             "fillable": _as_list(entry.get("fillable")),
             "mustExist": _as_list(entry.get("must_exist")),
@@ -467,6 +468,7 @@ def actions_for(doc: dict, vocab: dict, derived: dict) -> list[dict]:
                  "requires": next((e["requires"] for e in vocab["endings"] if e["value"] == k), [])}
                 for k in kinds
             ],
+            "endingDefault": t["endingDefault"],
             "expandsTo": list(t["expandsTo"]),
             "exceptSame": t["exceptSame"],
             "sameStatus": t["sameStatus"],
@@ -515,6 +517,7 @@ FIELD_FORM = {
                          "placeholder": "名字 · 团队，或厂商 / 技术支持 / issue 号"},
     "ending.duplicate_of": {"label": "已有单", "type": "text",
                             "placeholder": "case:<id> 或 session:<session_id>"},
+    "ending.note": {"label": "收尾说明（规避措施 / 仍缺的证据）", "type": "textarea"},
     "feedback.outcome": {"label": "现场回报", "type": "action",
                          "hint": "先去回报，再回来收尾"},
 }
@@ -770,6 +773,9 @@ def check_vocab(vocab: dict) -> list[str]:
         for kind in kinds:
             if kind and kind not in endings:
                 errs.append(f"{t['action']}: 收尾方式 {kind} 未在 ending_kinds 声明")
+        if t["endingDefault"] and t["endingDefault"] not in kinds:
+            errs.append(
+                f"{t['action']}: 缺省收尾方式 {t['endingDefault']} 不在该动作的候选里")
         if t["exceptSame"] and t["sameStatus"]:
             errs.append(f"{t['action']}: except_same 与 same_status 不能同时为真")
     seen = [t["action"] for t in vocab["transitions"]]
