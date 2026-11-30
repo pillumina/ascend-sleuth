@@ -1,0 +1,72 @@
+# MSLLM-1837 —— 推理 prompt 传 NPU LongTensor 报 TypeError: can't convert npu:0 device type tensor to numpy：_encode_no_template 对 1/2 维 Tensor 直接调 .numpy()，NPU 张量需先搬 CPU，MR !5026 改 .cpu().tolist() 修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1837（3 评论；contributor 报告 + 修复 MR !5026，维护者按流程关闭）
+# pre-triage: new_pattern —— training/mindspeed-llm 无推理 tokenization/NPU 张量输入类 case；最近的 MSLLM-1780（恢复后日志统计失真）与 MSLLM-1532（convert_ckpt_v2 QKV 拆分错位）模块、根因、修复均不同
+cases:
+  - id: MSLLM-1837
+    title: "推理接口传 NPU 上的 LongTensor prompt 在 tokenize 阶段报 TypeError: can't convert npu:0 device type tensor to numpy：_encode_no_template 对一维/二维 Tensor 直接调 .numpy()（tokenization.py），NPU 张量不支持 numpy 转换，先 .cpu() 再 tolist 修复（MR !5026）"
+
+    category: interrupt
+    tags: [inference, tokenization, npu-tensor, numpy-convert, startup-failure]
+
+    platforms: ["A2-910B"]
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master@fffc206f"]     # issue 验证版本；修复 MR !5026 基于 master
+
+    investigation_quality: high         # contributor 给最小复现、修复前后回归对照（4 failed/8 passed）、8 卡 32 项检查
+
+    symptoms:
+      - "推理 generate 传入 NPU 上的 LongTensor prompt（input_ids），模型 forward 之前即报 TypeError: can't convert npu:0 device type tensor to numpy. Use Tensor.cpu() to copy the tensor to host memory first."
+      - "一维与二维、连续与非连续 NPU Tensor 均触发；同形状 CPU 输入正常返回 [[1, 2, 3]]"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1837
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1837
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1837"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5026"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1837（issue 已 closed/resolved；修复 MR !5026 已核对变更文件 mindspeed_llm/inference/text_generation/tokenization.py，.cpu().tolist() 与 issue 所述代码位一致，但截至 2026-11-30 仍为 open 未合入——升格前需复核 MR 状态）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E \"can't convert npu:0 device type tensor to numpy\" {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*can't convert npu:0 device type tensor to numpy"
+      fallback:
+        command_template: "grep -nE '\\.numpy\\(\\)\\.tolist\\(\\)' mindspeed_llm/inference/text_generation/tokenization.py"
+        rank_selector: coordinator
+        expected: "regex:.*\\.numpy\\(\\)\\.tolist\\(\\)"
+
+    diagnosis:
+      - step: 1
+        check: "推理启动在 tokenize 阶段（_encode_no_template）报 TypeError: can't convert npu:0 device type tensor to numpy？"
+        expected: "是 → prompt 是 NPU 张量，tokenization 直接 .numpy() 不支持 NPU 设备"
+      - step: 2
+        check: "同样的 prompt 以 CPU 张量或 list 传入是否正常？"
+        expected: "是 → 确认只与 NPU 张量输入路径相关，模型与权重无关"
+      - step: 3
+        check: "修复：升级到含 MR !5026 的版本，或临时在调用侧先把 prompt 搬 CPU（prompt.cpu()）？"
+        expected: "是（MR !5026 将 .numpy().tolist() 改为 .cpu().tolist()，保留 batch 维）"
+        fix_on_mismatch: "升级后仍报错 → 回 Tier 3：核对版本是否含 !5026（截至 2026-11-30 未合入，需先确认 MR 状态）"
+        rollback: "调用侧传 CPU 张量或 list（无性能影响，tokenize 本就在 host 侧）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch                # tokenization.py .numpy().tolist() → .cpu().tolist()；MR !5026 尚未合入，修复方向已核对
+
+    root_cause: >
+      mindspeed_llm/inference/text_generation/tokenization.py 的 _encode_no_template
+      对一维/二维 Tensor prompt 直接调 .numpy().tolist()。PyTorch 不支持 NPU 设备
+      张量到 numpy 的转换，输入位于 NPU 时在模型 forward 前抛 TypeError。CPU 输入
+      不受影响，属设备无关性遗漏而非模型问题。MR !5026 已在变更文件中核对到对应
+      修改（.cpu().tolist()），但尚未合入主干。
+
+    fix: >
+      升级到含 MR !5026 的 MindSpeed-LLM 版本（tokenization.py 一维/二维分支改为
+      .cpu().tolist()）；MR 未合入前，临时在调用侧将 prompt 先搬 CPU 或改传 list。
+    rollback: "调用侧传 CPU 张量或 list；不改模型与权重"

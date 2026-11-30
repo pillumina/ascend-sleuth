@@ -1,0 +1,73 @@
+# MSLLM-1393 —— qwen3-32b LoRA 开 use-ascend-mc2 训练 loss NaN：MC 特性未正式发布、该场景仓库不支持，关闭 MC2 改用官方脚本消除 NaN
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1393（2 评论；assignee cjy840282 回复场景不支持并给官方脚本，closed/resolved）
+# groom variant 判定：与候选 MSLLM-1437 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: variant_of:MSLLM-1437 —— 同为 MindSpeed-LLM 26.0.0 上 qwen3 LoRA + 重计算组合的 feature-gap 精度问题（1437 是 uniform 重计算致 grad norm 恒 0，本条是未发布 MC2 特性致 npu_all_gather_base_mm 溢出 NaN）；增量=关闭的特性开关不同（--recompute-method uniform vs --use-ascend-mc2），共同结论都是"组合场景仓库未支持/未验证，改用官方脚本"
+cases:
+  - id: MSLLM-1393
+    title: "qwen3-32b-32k LoRA 训练开 --use-ascend-mc2 后 loss NaN：MC 特性未正式发布、该场景仓库不支持，关闭 MC2 并改用官方脚本消除 NaN"
+
+    category: precision
+    tags: [mc2, loss-nan, lora, feature-gap, overflow, qwen3]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.0.0"]           # issue 环境：MindSpeed-LLM 26.0.0 + CANN 8.5.2 + A3
+
+    investigation_quality: medium    # 用户附 msprobe 溢出检测结果，维护者回复场景不支持
+    symptoms:
+      - "qwen3-32b LoRA（--use-ascend-mc2 + recompute full/uniform + ulysses CP）训练 loss NaN，调整多数参数仍 NaN"
+      - "msprobe 溢出检测显示 NPU.npu_all_gather_base_mm forward 输出 bf16 张量（shape [4096, 75968]）Max/Min/Mean 全为 NaN"
+      - "溢出点调用栈在 mindspeed/core/tensor_parallel/mc2_feature/linear_function.py:264 的 torch_npu.npu_all_gather_base_mm"
+      - "关闭 --use-ascend-mc2 后无精度问题"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1393
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1393
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1393"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1393（assignee cjy840282 2026-06-12 回复：MC 特性尚未正式发布、当前仓库不支持该测试场景，给官方脚本 tune_qwen3_32b_4K_lora_ptd.sh；issue 已 closed/resolved）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'loss[^0-9]*(nan|NaN|NAN)' {{log_path}} | head -5"
+        rank_selector: all_failed
+        expected: "regex:.*(nan|NaN)"
+      fallback:
+        command_template: "grep -n 'use-ascend-mc2\\|npu_all_gather_base_mm' {{launch_script_path}}"
+        expected: "regex:.*use-ascend-mc2"
+
+    diagnosis:
+      - step: 1
+        check: "训练日志出现 loss NaN，且启动参数带 --use-ascend-mc2？"
+        expected: "是 → 指向 MC2 特性场景"
+      - step: 2
+        check: "用 msprobe 溢出检测确认首个溢出算子是 npu_all_gather_base_mm（mc2_feature/linear_function.py 路径）？"
+        expected: "是 → 确认溢出发生在 MC2 通讯线性层"
+      - step: 3
+        check: "关闭 --use-ascend-mc2 重训，loss 是否恢复正常？"
+        expected: "是 → 确认 MC2 特性问题；改用官方发布脚本训练（examples/mcore/qwen3/tune_qwen3_32b_4K_lora_ptd.sh）"
+        fix_on_mismatch: "关闭 MC2 后仍 NaN → 回 Tier 3：按其他精度类 case 排查（重计算组合、学习率、数据）"
+        rollback: "重新打开 --use-ascend-mc2（NaN 复现）"
+
+    severity: service-affecting
+    fix_side_effects: []             # 关闭 MC2 可能改变通信性能特征，精度路径回到已验证场景
+    fix_type: config-change             # 关闭 --use-ascend-mc2、改用官方脚本；无代码修复
+
+    root_cause: >
+      MC 特性（--use-ascend-mc2）尚未正式发布，用户测试的 qwen3-32b LoRA +
+      recompute + ulysses CP 组合场景当前仓库不支持。msprobe 溢出检测显示
+      mindspeed/core/tensor_parallel/mc2_feature/linear_function.py:264 处
+      torch_npu.npu_all_gather_base_mm 输出全 NaN，NaN 随训练传播致 loss NaN。
+      维护者 cjy840282 确认场景不支持，建议使用官方发布脚本训练。
+
+    fix: >
+      关闭 --use-ascend-mc2，改用仓库已验证的官方脚本训练（26.0.0 分支
+      examples/mcore/qwen3/tune_qwen3_32b_4K_lora_ptd.sh）。待 MC 特性正式
+      发布后再按发布文档启用。
+    rollback: "重新加回 --use-ascend-mc2（loss NaN 复现）"

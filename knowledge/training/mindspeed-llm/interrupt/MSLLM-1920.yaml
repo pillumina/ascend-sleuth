@@ -1,0 +1,74 @@
+# MSLLM-1920 —— 26.0.0 分支 requirements 依赖自冲突：datasets>=2.16.0 无上界拉入 pyarrow 26（首个强制 numpy>=2 的版本）与 numpy<2.0.0 pin 冲突，import datasets 即 ImportError、训练起不来；升级 26.1.0/26.2.0 分支或钉住 datasets/pyarrow 上界
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1920（3 评论；报告者给出引入 commit、依赖链与下游 nightly 影响面；维护者答复 26.0.0 分支 2026-09-30 起停止维护，无 fix PR）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，环境/依赖类候选 MSLLM-1459（bitsandbytes CUDA 混装）、MSLLM-1554/1555（mindspeed 版本不配套）均比对：全库无 pip 依赖范围自冲突类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1920
+    title: "26.0.0 分支按 requirements.txt 装依赖后 import datasets 报 ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.0、训练起不来：datasets>=2.16.0 无上界拉入 pyarrow 26（首个强制 numpy>=2 的版本）与 numpy<2.0.0 pin 冲突，升级 26.1.0/26.2.0 分支或钉住 datasets/pyarrow 上界"
+
+    category: interrupt
+    tags: [requirements, dependency-conflict, pyarrow, numpy, datasets, install, startup-failure]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.0.0"]       # 维护者确认 26.1.0 / 26.2.0 分支无此问题
+
+    investigation_quality: high   # 报告者给出三条引入 commit、依赖链、pyarrow 26 源码检查点与 PyPI 元数据证据
+    symptoms:
+      - "按 26.0.0 分支 requirements.txt 装依赖后，训练脚本 import 阶段报 ImportError: pyarrow requires NumPy 2.0 or newer, found 1.26.0（栈经 dataset_preprocess.py 的 from datasets import load_dataset → pyarrow/__init__.py）"
+      - "pip 安装不报冲突（pyarrow wheel 元数据无 numpy 依赖，requires_dist 为空），装出 pyarrow 26 + numpy 1.26 组合，import 时才失败"
+      - "所有 rank 进程以 ERR99999 UNKNOWN application exception 结束，训练一行未跑"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1920
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1920"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1920"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1920（resolved 标签；维护者答复 26.0.0 分支 2026-09-30 起无维护、26.1.0/26.2.0 分支无此问题，无 fix PR）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'pyarrow requires NumPy|ImportError.*pyarrow' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*pyarrow requires NumPy 2\\.0 or newer, found [0-9.]+"
+      fallback:
+        command_template: "pip show pyarrow numpy datasets 2>/dev/null | grep -E '^(Name|Version)'"
+        rank_selector: coordinator
+        expected: "regex:.*(pyarrow 2[0-9]\\.|numpy 1\\.)"
+
+    diagnosis:
+      - step: 1
+        check: "import datasets 是否报 pyarrow requires NumPy 2.0 or newer？"
+        expected: "是 → requirements 依赖自冲突，非网络或权限问题"
+      - step: 2
+        check: "pip show pyarrow numpy：pyarrow 是否 >=26 且 numpy <2？"
+        expected: "是 → pip 未报冲突（pyarrow 元数据缺 numpy 依赖），import 时 ABI 检查才拦截"
+      - step: 3
+        check: "修复：升级 MindSpeed-LLM 到 26.1.0 或 26.2.0 分支重测；或钉住依赖（datasets 加上界如 <5.0、或 pyarrow<26），放开 numpy<2 pin 前需确认 torch_npu 等二进制已支持 numpy 2？"
+        expected: "是（26.1.0/26.2.0 分支维护者确认无此问题）"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: config-change          # 升级分支或改 requirements 钉上界
+
+    root_cause: >
+      26.0.0 分支 requirements.txt 的 numpy>=1.19.2,<2.0.0（引入于 MR !2010）
+      与 datasets>=2.16.0 无上界（引入于 MR !1996）组合，datasets 拉入
+      pyarrow>=24，2026-10-09 发布的 pyarrow 26.0.0 是首个 import 时强制要求
+      numpy>=2 的版本（python/pyarrow/lib.pyx:41，25.0.1 及以前无此检查），
+      而 pyarrow wheel 元数据不含 numpy 依赖，pip 装出 pyarrow 26 + numpy 1.26
+      组合，import datasets 即 ImportError，训练启动失败。报告者证据链见
+      issue #1920 正文。
+
+    fix: >
+      升级 MindSpeed-LLM 到 26.1.0 或 26.2.0 分支（维护者确认无此问题）；
+      无法升级时钉住依赖：datasets 加上界（如 <5.0）或 pyarrow<26，或在确认
+      torch_npu 等二进制支持 numpy 2 后放开 numpy<2 pin。
+    rollback: "回退 pip 安装（pyarrow<26 + numpy 1.26 组合可继续运行）"

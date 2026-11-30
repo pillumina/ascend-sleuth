@@ -1,0 +1,68 @@
+# MSLLM-1401 —— DualPipeV 与 --moe-expert-capacity-factor 同开启动报 AssertionError：两特性经 --moe-permute-fusion 间接互斥（预期校验），负载均衡改走 aux_loss
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1401（2 评论；维护者定论「符合预期的约束」并给替代路线，resolved）
+# 目标路径（升格时）：knowledge/training/mindspeed-llm/interrupt/MSLLM-1401.yaml
+# pre-triage: new_pattern —— training/mindspeed-llm 读侧视图（24 条）无 MoE expert capacity / permute fusion / DualPipeV 相关条目（最近的是 MSLLM-1707 的 MoE 算子重复注册，根因为 CANN/版本不配套，与本条参数互斥约束不同）；增量 = 特性组合互斥的启动校验 + aux_loss 替代路线
+# created_at: 2026-11-30T14:10:00+08:00
+
+cases:
+  - id: MSLLM-1401
+    title: "DualPipeV 与 --moe-expert-capacity-factor 同时开启启动即报 AssertionError：--moe-permute-fusion 与 capacity 按设计互斥（capacity 改变 permute 输入 shape），负载均衡改用 aux_loss"
+
+    category: interrupt
+    tags: [moe, expert-capacity, dualpipev, permute-fusion, feature-conflict, startup-failure, validation]
+
+    platforms: ["A5-950"]
+    compat:
+      - framework: mindspeed-llm
+        ranges: []   # issue 未给 MindSpeed-LLM 自身版本号，待补；现场仅记 MindSpeed 2.3.0 / CANN 8.5.0
+
+    investigation_quality: medium
+    upstream:
+      - repo: "Ascend/MindSpeed-LLM"
+        issue: 1401
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1401"
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1401 维护者评论确认互斥为预期约束，非 bug；给 aux_loss 替代路线（无 fix PR）"
+
+    symptoms:
+      - "同时开启 DualPipeV 与 --moe-expert-capacity-factor，initialize_megatron 校验阶段抛 AssertionError: The --moe-permute-fusion can only be enabled if '--moe-expert-capacity-factor' is disabled"
+      - "报错位置 mindspeed/features_manager/fusions/fused_moe_permute.py:50 validate_args，训练无法启动"
+
+    quickly_check:
+      primary:
+        command_template: "grep -F 'The --moe-permute-fusion can only be enabled if' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.+"
+      fallback:
+        command_template: "grep -E 'AssertionError|moe-expert-capacity-factor' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.+"
+
+    diagnosis:
+      - step: 1
+        check: "启动日志出现 fused_moe_permute.py:50 的 AssertionError（permute fusion 与 capacity 互斥）？"
+        expected: "是 → 命中本条"
+      - step: 2
+        check: "确认同时开了 DualPipeV（依赖 --moe-permute-fusion 做通信/计算 overlap）？"
+        expected: "是 → 冲突链为 DualPipeV → permute fusion → 与 capacity 互斥"
+      - step: 3
+        check: "负载均衡是否必须用 capacity？可改 aux_loss 时换 aux_loss，保留 DualPipeV"
+        expected: "换 aux_loss 后启动成功"
+        fix_on_mismatch: "必须用 capacity → 关闭 DualPipeV 或等上游解耦方案"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: config-change
+
+    root_cause: >
+      该报错是预期校验，不是 bug：--moe-expert-capacity-factor 按 token 维度做截断/重路由，
+      改变 permute 操作的输入 shape 与语义，融合 permute 算子（--moe-permute-fusion）无法在该
+      场景保证正确性，校验阶段直接拒绝；DualPipeV 依赖 permute fusion 做 overlap，故两特性间接互斥。
+
+    fix: >
+      短期用 aux_loss 负载均衡替代 --moe-expert-capacity-factor（保留 DualPipeV）；必须用
+      capacity 时关闭 DualPipeV。维护者已认可补充报错信息（点明 DualPipeV 链路）与长期解耦
+      方向，均未落地，勿引用为已修复。
+
+    rollback: "恢复原参数组合（问题复现）"

@@ -1,0 +1,70 @@
+# MSLLM-1896 —— IndexerLossAutoScaler.set_loss_scale_from_batch_stats 对 num_items_in_batch=0 无除零保护：梯度累积窗口内全部 label 为 ignore_index 时 1.0/float(0) 抛 ZeroDivisionError；MR !5088 改真值判断回退 1/gradient_accumulation_steps
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1896（1 评论，仅机器人模板；结论在修复 MR，报告者即修复作者）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，候选 MSLLM-1780（FSDP2 续训日志统计失真，precision）、MSLLM-1437（LoRA+重计算梯度为零不收敛，precision）、MSLLM-1525（batch_p2p_comm 特性未适配崩溃，interrupt）均比对：全库无 loss scaler 除零类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1896
+    title: "DeepSeek-V4 indexer loss 训练报 ZeroDivisionError: float division by zero（IndexerLossAutoScaler.set_loss_scale_from_batch_stats 对 num_items_in_batch=0 无保护）：梯度累积窗口内所有 rank 的 label 全为 ignore_index，MR !5088 改真值判断回退 1/gradient_accumulation_steps"
+
+    category: interrupt
+    tags: [deepseek-v4, indexer-loss, division-by-zero, gradient-accumulation, fsdp2, code-bug]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []             # issue 仅写「012版本环境」，未给 MindSpeed-LLM 分支号或 milestone；精确版本待补
+
+    investigation_quality: medium   # issue 正文只有一行症状；结论依赖同作者合并的修复 MR 描述与补丁
+    symptoms:
+      - "DeepSeek-V4 训练启用 indexer loss 时崩溃，报 ZeroDivisionError: float division by zero，栈指向 IndexerLossAutoScaler.set_loss_scale_from_batch_stats"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1896
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1896"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1896"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/pulls/5088"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1896（resolved 标签）；修复 MR !5088（merge commit 40c9671920cc，2026-09-23 合入 master，报告者 Rostellaria 即修复作者），已核对变更文件 mindspeed_llm/fsdp2/models/common/indexer_loss.py 的补丁与 issue 描述一致"
+
+    quickly_check:
+      primary:
+        command_template: "grep -n 'if num_items_in_batch' mindspeed_llm/fsdp2/models/common/indexer_loss.py"
+        rank_selector: coordinator
+        expected: "regex:.*if num_items_in_batch\\s*:"
+      fallback:
+        command_template: "grep -E 'ZeroDivisionError|set_loss_scale_from_batch_stats' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*(ZeroDivisionError|set_loss_scale_from_batch_stats)"
+
+    diagnosis:
+      - step: 1
+        check: "训练是否报 ZeroDivisionError: float division by zero，且栈指向 set_loss_scale_from_batch_stats？"
+        expected: "是 → num_items_in_batch 为 0 进入 1.0/float(0)"
+      - step: 2
+        check: "indexer_loss.py 中该处判空写法是 `if num_items_in_batch is not None:`（含缺陷）还是 `if num_items_in_batch:`（已修）？"
+        expected: "仍是 is not None → 版本含缺陷；已是真值判断 → 新版已修，升级即可"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch   # MR !5088 补丁已核对：mindspeed_llm/fsdp2/models/common/indexer_loss.py，`if num_items_in_batch is not None:` 改为 `if num_items_in_batch:`，+3/-2 行
+
+    root_cause: >
+      mindspeed_llm/fsdp2/models/common/indexer_loss.py 的
+      IndexerLossAutoScaler.set_loss_scale_from_batch_stats 原写法为
+      `if num_items_in_batch is not None: scale = 1.0 / float(num_items_in_batch)`。
+      num_items_in_batch 非 None 但取值为 0（如梯度累积窗口内每个 microbatch 的
+      label 全为 ignore_index，且各 rank 均如此）时，除数为 0 直接抛
+      ZeroDivisionError（MR !5088 描述与补丁）。
+
+    fix: >
+      升级 MindSpeed-LLM master（含 MR !5088）：判空改为真值判断
+      `if num_items_in_batch:`，num_items_in_batch 为 0 或 None 时回退
+      1 / gradient_accumulation_steps，正常训练行为不变。仍在受影响版本时
+      本地按同改法修改 indexer_loss.py。
+    rollback: "调整数据管道保证梯度累积窗口内存在有效 label，或暂关 indexer loss 绕开"

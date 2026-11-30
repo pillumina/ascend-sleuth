@@ -1,0 +1,69 @@
+# MSLLM-1838 —— ckpt_dequant_deepseek4_fp8_to_bf16.sh 反量化后 config.json 残留 quantization_config，vllm-ascend 拉起报 tensor expanded size 不匹配：手动删除该键修复（脚本不负责 config.json）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1838（2 评论；维护者定论行为边界，resolved/stale）
+# pre-triage: new_pattern —— training/mindspeed-llm 无 quantization_config 残留类 case；最近的 inference/vllm-ascend 侧 VLLM-ASC-9719（config 带 quantization_config 但量化数据未加载）与 VLLM-ASC-12685（quant_method==fp8 自动触发 fp8 路径）讲的是推理侧量化配置误读，未覆盖「反量化转换脚本残留 quantization_config」这个源头，根因与修复不同
+# compat 待补：issue 环境信息只写 "MindSpeed-llm"，无自身版本号，升格时由人补
+cases:
+  - id: MSLLM-1838
+    title: "DeepSeek4 fp8→bf16 反量化（ckpt_dequant_deepseek4_fp8_to_bf16.sh）后用 vllm-ascend 拉起报 RuntimeError: The expanded size of the tensor (2048) must match the existing size (4096)：转换脚本不改 config.json，残留的 quantization_config 使 vllm-ascend 按 fp8 量化路径解读 bf16 权重，手动删除该键修复"
+
+    category: interrupt
+    tags: [checkpoint-convert, dequant, quantization-config, config-residue, startup-failure, deepseek]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["*"]                # issue 未给 MindSpeed-LLM 自身版本，待补
+
+    investigation_quality: medium    # 维护者定论行为边界，用户自述删除后恢复（未附回验日志）
+    symptoms:
+      - "fp8 权重经 ckpt_dequant_deepseek4_fp8_to_bf16.sh 转 bf16 后，用 vllm-ascend 直接拉起 bf16 模型报 RuntimeError: The expanded size of the tensor (2048) must match the existing size (4096) at non-singleton dimension 1. Target sizes: [2048, 2048]. Tensor sizes: [2048, 4096]"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1838
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1838
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1838"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1838（维护者 daixzh：权重转换脚本仅实现权重转换，config.json 需手动修改，config 同步功能需另提 feature）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -l 'quantization_config' {{model_dir}}/config.json"
+        rank_selector: all_failed
+        expected: "regex:.*quantization_config"
+      fallback:
+        command_template: "grep -E 'expanded size of the tensor|must match the existing size' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*expanded size of the tensor"
+
+    diagnosis:
+      - step: 1
+        check: "bf16 模型拉起报 expanded size 不匹配（如 [2048, 2048] vs [2048, 4096]，前后差一倍）？"
+        expected: "是 → 指向权重按错误量化路径被解读，先查 config.json"
+      - step: 2
+        check: "模型目录 config.json 是否残留 quantization_config 键？"
+        expected: "是 → 确认：fp8→bf16 反量化脚本只转权重，不清理 config.json，vllm-ascend 读到该键后按量化路径切分 bf16 权重，形状不匹配崩溃"
+      - step: 3
+        check: "修复：手动删除 config.json 中的 quantization_config 键后重拉？"
+        expected: "是（issue 作者实操路径）"
+        fix_on_mismatch: "删除后仍报 → 回 Tier 3：核对权重文件本身是否完整反量化（含 fp8 命名的 tensor）"
+        rollback: "保留残留键（错误复现）"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: config-change          # 删除 config.json 残留键
+
+    root_cause: >
+      ckpt_dequant_deepseek4_fp8_to_bf16.sh 只做权重的 fp8→bf16 反量化，不修改
+      config.json；转换产物里残留的 quantization_config 使 vllm-ascend 把已反量化的
+      bf16 权重按 fp8 量化路径解读，权重切分形状不匹配，拉起即崩。维护者确认这是
+      脚本的功能边界（只转权重），config.json 同步属 feature 而非 bug 修复。
+
+    fix: >
+      手动删除转换后模型目录 config.json 中的 "quantization_config" 键后重新拉起；
+      想要转换工具自动同步 config.json 需另提 feature issue 或自行开发（维护者口径）。
+    rollback: "保留残留键（错误复现）"
