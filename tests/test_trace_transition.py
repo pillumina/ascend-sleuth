@@ -41,6 +41,17 @@ trace:
   - {{step: 1, role: user, content: "贴了栈"}}
 """
 
+# 不带 note_block 的最小单：收尾自检会判顶层字段，测试夹具不该带真实 schema 之外的键。
+PLAIN = """session_id: "{sid}"
+status: in_progress
+summary: "训练挂起"
+severity: service-affecting
+fix_emitted: true
+updated_at: "2026-10-30T09:00:00+08:00"
+trace:
+  - {{step: 1, role: user, content: "贴了栈"}}
+"""
+
 
 def args(**kw):
     defaults = dict(reopen=False, correct_ending=False, backfill_ending=False, to=None, kind=None,
@@ -88,6 +99,11 @@ class _TraceCase(unittest.TestCase):
         if status != "in_progress":
             body = body.replace("status: in_progress", f"status: {status}")
         path.write_text(body + extra, encoding="utf-8")
+        return path
+
+    def make_plain(self, sid="s1", extra=""):
+        path = self.traces / (sid + ".yaml")
+        path.write_text(PLAIN.format(sid=sid) + extra, encoding="utf-8")
         return path
 
     def load(self, sid="s1"):
@@ -583,6 +599,78 @@ class CandidateWriteTest(_TraceCase):
         self.assertTrue(result["dryRun"])
         self.assertEqual(result["candidate"]["candidateIndex"], 0)
         self.assertEqual(path.read_bytes(), before)
+
+
+class SelfCheckTest(_TraceCase):
+    """收尾自检：进入终态时对当前单报字段问题，不阻止收尾。"""
+
+    def test_missing_output_is_reported(self):
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertTrue(any("没有 output" in w for w in result.get("warnings", [])), result)
+
+    def test_external_lookup_hit_without_output_is_reported(self):
+        self.make_plain(extra='  - {role: agent, step: 5, action: external_lookup, '
+                              'capability: vllm_code, outcome: hit, reason: "查了版本"}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertTrue(any("external_lookup" in w and "output 为空" in w
+                            for w in result.get("warnings", [])), result)
+
+    def test_unknown_top_level_field_is_reported(self):
+        self.make_plain(extra='root_cause_status: "机制已确认、根因未确认"\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertTrue(any("root_cause_status" in w for w in result.get("warnings", [])), result)
+
+    def test_clean_close_has_no_warnings(self):
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: "判断为训练中断"}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertNotIn("warnings", result)
+
+    def test_self_check_failure_does_not_fail_close(self):
+        import verify_trace_status as vt
+        self.make_plain()
+        with mock.patch.object(vt, "trace_field_warnings", side_effect=RuntimeError("boom")):
+            result = tt.apply_transition(ROOT, self.traces, "s1",
+                                         args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(result["to"], "resolved")
+        self.assertTrue(any("没跑成" in w for w in result.get("warnings", [])), result)
+
+    def test_self_check_import_failure_does_not_fail_close(self):
+        self.make_plain()
+        with mock.patch.dict(sys.modules, {"verify_trace_status": None}):
+            result = tt.apply_transition(ROOT, self.traces, "s1",
+                                         args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(result["to"], "resolved")
+        self.assertTrue(any("没跑成" in w for w in result.get("warnings", [])), result)
+
+    def test_report_write_does_not_trigger_self_check(self):
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(field="report", report_source="field",
+                                          report_result="from_report"))
+        self.assertNotIn("warnings", result)
+
+    def test_backfill_on_terminal_trace_skips_self_check(self):
+        self.make(status="resolved",
+                  extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(backfill_ending=True, kind="root_cause"))
+        self.assertNotIn("warnings", result)
+
+    def test_main_prints_the_warnings(self):
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = tt.main(["s1", "--root", str(ROOT), "--traces", str(self.traces),
+                          "--to", "resolved", "--kind", "root_cause",
+                          "--stop-reason", "resolved_confirmed", "--json"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("收尾自检", out.getvalue())
+        self.assertIn("没有 output", out.getvalue())
 
 
 if __name__ == "__main__":

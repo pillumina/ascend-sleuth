@@ -30,6 +30,9 @@ transition 事件；面板、skill、终端都调它。
 退出码：0 成功；2 参数/必填/转移不合法（E_SCHEMA）；3 状态已变（E_STATE_CHANGED）；
 4 写入后校验失败，已回滚（E_IO）；5 文件操作被系统拒绝（E_PERM，带路径与系统原因）；
 6 trace 不存在（E_NOT_FOUND）；7 脚本版本与词表不匹配（E_SCHEMA_VERSION）。
+
+状态进入终态时会对当前这一单跑一遍字段自检（事件 output/reason、顶层未登记字段）：
+不合格打到 stderr 并写进 `--json` 的 `warnings`，不改变退出码，也不阻止收尾。
 """
 
 from __future__ import annotations
@@ -793,6 +796,19 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
     if candidate_info is not None:
         result["changed"] = ["sediment_candidates", "updated_at"]
         result["candidate"] = candidate_info
+    # 收尾自检：状态刚进入终态时，对当前这一单跑一遍字段检查，把问题当场报出来。
+    # 不阻止收尾（写盘已经完成），也不改退出码；导入失败、清单读不到都只降级为警告。
+    # 只查「从非终态进入终态」：补记/改收尾在已终态老单上重跑时不重复警告历史缺口。
+    if (args.field is None
+            and not is_terminal(vocab, str(before.get("status") or ""))
+            and is_terminal(vocab, str(after.get("status") or ""))):
+        try:
+            from verify_trace_status import trace_field_warnings  # 收尾才用，避免常态加载校验链
+            warnings = trace_field_warnings(root, after, sid)
+        except Exception as exc:  # 自检坏了不能把一次已经写盘的成功收尾报成失败
+            warnings = [f"字段自检没跑成：{exc}"]
+        if warnings:
+            result["warnings"] = warnings
     return result
 
 
@@ -971,6 +987,10 @@ def main(argv=None) -> int:
             print(f"已回写：候选 #{c.get('candidateIndex')} → produced（{c.get('refId')}）")
         else:
             print(f"已记录：{result.get('from')} → {result.get('to')}（{args.session_id}）")
+        if result.get("warnings"):
+            print("收尾自检：以下字段不合格（不阻止收尾）", file=sys.stderr)
+            for message in result["warnings"]:
+                print("  - " + message, file=sys.stderr)
         return 0
     except Fail as exc:
         payload = {"ok": False, "code": exc.code, "message": exc.message, **exc.extra}
