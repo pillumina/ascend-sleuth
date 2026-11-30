@@ -76,6 +76,28 @@ def missing_output_events(doc: dict) -> list[int]:
             and not str(ev.get("output") or "").strip()]
 
 
+def trace_field_warnings(root: Path, doc: dict, sid: str) -> list[str]:
+    """收尾后对当前这一单跑一遍字段检查，返回人读警告（不判状态、不写盘）。
+
+    与 `--all` 用同一组检查，区别是只针对这一单；清单缺失或损坏也降级为警告，
+    因为此时状态已经写盘，自检不能把一次成功的收尾变成失败。
+    """
+    warnings: list[str] = []
+    try:
+        known = known_top_level(root)
+    except ValueError as exc:
+        return [f"顶层字段清单解析失败（diagnosis_state.yaml.example）：{exc}"] + \
+            check_events(doc, sid, True)
+    if not known:
+        warnings.append("顶层字段清单缺失（diagnosis_state.yaml.example）：未跑未登记字段检查")
+    else:
+        for key in sorted(set(doc) - known - LEGACY_TOP_LEVEL):
+            warnings.append(f"顶层字段 {key!r} 未登记（清单在 diagnosis_state.yaml.example；"
+                            "删掉它，或先登记再用）")
+    warnings.extend(check_events(doc, sid, True))
+    return warnings
+
+
 def check_events(doc: dict, sid: str, output_is_violation: bool) -> list[str]:
     """事件字段校验：external_lookup 的 outcome 与 output/reason；agent 事件的 output 按调用方给的强度判。"""
     errs: list[str] = []
