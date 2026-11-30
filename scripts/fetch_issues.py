@@ -12,8 +12,14 @@
 用法：
   python3 scripts/fetch_issues.py --repo vllm-project/vllm-ascend --state closed \
     --labels triaged --since 2026-08-27T00:00:00Z --output /tmp/issues.json
+  python3 scripts/fetch_issues.py --repo vllm-project/vllm-ascend \
+    --issues 2767,3444,8359 --output /tmp/picked.json
   python3 scripts/fetch_issues.py --host gitcode --repo cann/ops-nn --state closed \
     --labels bug-report --output /tmp/ops-nn-issues.json
+
+`--issues` 只取指定编号（迁移外部 skill、回访已知问题这类「人已经挑好」的场景），
+与 label / since 池过滤互斥；`--state` 对按编号取没有作用（编号本身决定 open/closed）。
+输出与池拉取同一份精简缓存，后续 issue_filter.py 照常过滤。
 """
 import argparse
 import json
@@ -29,6 +35,22 @@ def gh_api(url: str) -> list:
         capture_output=True, text=True, check=True,
         encoding="utf-8", errors="replace")
     return json.loads(out.stdout)
+
+
+def gh_api_one(url: str) -> dict:
+    """gh api 取单条 issue：失败时给出编号级提示，不静默退回空结果。"""
+    proc = subprocess.run(
+        ["gh", "api", url], capture_output=True, text=True,
+        encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        raise SystemExit(
+            f"gh api 取 {url} 失败（exit {proc.returncode}）：{tail[-1] if tail else '无输出'}；"
+            "核对编号是否正确、仓库是否可访问，不要据此认定「没有 issue」")
+    try:
+        return json.loads(proc.stdout)
+    except Exception:
+        raise SystemExit(f"gh api 返回的不是 JSON：{url}")
 
 
 def _gitcode_bin() -> str:
@@ -82,6 +104,33 @@ def gitcode_api(path: str) -> list:
     return items
 
 
+def gitcode_one(path: str) -> dict:
+    """GitCode CLI 取单条 issue（返回对象，不是数组）。错误提示与 gitcode_api 同一套。"""
+    bin_name = _gitcode_bin()
+    proc = subprocess.run([bin_name, "api", path], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        code = proc.returncode
+        if code == 3:
+            hint = "编号或仓库不存在（GitCode 的合并请求走 issues 端点会 404）——核对编号"
+        elif code == 4:
+            hint = "未登录或 token 无效——跑 gitcode auth login --web，或更新 GC_TOKEN / GITCODE_TOKEN"
+        elif code == 2:
+            hint = "命令用法错误——核对 --repo 与编号"
+        else:
+            hint = "API 或网络错误——看 stderr；不要据此认定「没有 issue」"
+        raise SystemExit(
+            f"GitCode CLI 取 {path} 失败（exit {code}）：{tail[-1] if tail else '无输出'}；{hint}")
+    try:
+        doc = json.loads(proc.stdout)
+    except Exception:
+        raise SystemExit("GitCode CLI 返回的不是 JSON——先跑 gitcode auth status 确认登录")
+    if not isinstance(doc, dict):
+        raise SystemExit(f"GitCode API 单条返回的不是对象：{str(doc)[:120]}")
+    return doc
+
+
 def slim_gitcode(item: dict) -> dict:
     """GitCode issue → 与 GitHub 同一份缓存字段（filter 不感知来源）。"""
     labels = [l.get("name") if isinstance(l, dict) else l
@@ -122,8 +171,49 @@ def main():
     ap.add_argument("--state", default="closed", choices=["open", "closed", "all"])
     ap.add_argument("--labels", help="逗号分隔，匹配含任一 label 的 issue（如 bug,triaged）")
     ap.add_argument("--since", help="ISO 时间，只拉该时间后更新的 issue（增量游标）")
+    ap.add_argument("--issues",
+                    help="逗号分隔的 issue 编号：只取这些（与 --labels / --since 互斥；--state 不起作用）")
     ap.add_argument("--output", required=True, help="缓存 JSON 输出路径")
     args = ap.parse_args()
+
+    # 用 is not None 判「给了这个参数」：--issues "" 要报错，不能静默退回池拉取
+    if args.issues is not None:
+        for flag, value in (("--labels", args.labels), ("--since", args.since)):
+            if value:
+                ap.error(f"--issues 只按编号取，不能与 {flag} 同用")
+        numbers: list[int] = []
+        for raw in args.issues.split(","):
+            token = raw.strip()
+            if not token:
+                continue
+            try:
+                number = int(token)
+            except ValueError:
+                ap.error(f"--issues 里有非数字编号：{token!r}")
+            if number not in numbers:
+                numbers.append(number)
+        if not numbers:
+            ap.error("--issues 为空")
+        picked, skipped = [], []
+        for number in numbers:
+            path = f"repos/{args.repo}/issues/{number}"
+            if args.host == "gitcode":
+                item = gitcode_one(path)
+                if "pull_request" in item:
+                    skipped.append(number)
+                    continue
+                picked.append(slim_gitcode(item))
+            else:
+                item = gh_api_one(path)
+                if "pull_request" in item:
+                    skipped.append(number)
+                    continue
+                picked.append(slim(item))
+        with open(args.output, "w", encoding="utf-8") as f:
+            json.dump(picked, f, ensure_ascii=False, indent=2)
+        note = f"；跳过 PR 编号 {skipped}" if skipped else ""
+        print(f"按编号拉取 {len(picked)} 条 issue（不含 PR）→ {args.output}{note}")
+        return 0
 
     url = f"repos/{args.repo}/issues?state={args.state}&per_page=100"
     if args.labels:
