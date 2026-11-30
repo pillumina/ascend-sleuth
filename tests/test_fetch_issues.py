@@ -4,8 +4,11 @@
 永远不命中；CLI 缺失时回退到空结果会让「没拉到」看起来像「没有 issue」。
 """
 
+import contextlib
+import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +34,135 @@ class SlimGitcodeTest(unittest.TestCase):
     def test_closed_at_prefers_explicit_field(self):
         got = F.slim_gitcode({"number": 1, "closed_at": "a", "finished_at": "b"})
         self.assertEqual(got["closed_at"], "a")
+
+
+class PickByNumberTest(unittest.TestCase):
+    """--issues：人已经挑好编号时的直取，输出要与池拉取同一份缓存形状。"""
+
+    def _run(self, argv, one):
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "picked.json"
+            with mock.patch.object(sys, "argv", ["fetch_issues.py"] + argv + ["--output", str(out)]), \
+                 mock.patch.object(F, "gh_api_one", side_effect=one), \
+                 contextlib.redirect_stdout(buf):
+                F.main()
+            return out, json.loads(out.read_text(encoding="utf-8")), buf.getvalue()
+
+    def test_fetches_each_number_once_and_slims(self):
+        calls = []
+
+        def one(url):
+            calls.append(url)
+            number = int(url.rsplit("/", 1)[1])
+            return {"number": number, "title": "t" + str(number), "comments": 1,
+                    "closed_at": None, "state_reason": None,
+                    "labels": [{"name": "bug"}]}
+
+        out, doc, stdout = self._run(["--issues", "7,7,9"], one)
+        self.assertEqual(calls, ["repos/vllm-project/vllm-ascend/issues/7",
+                                 "repos/vllm-project/vllm-ascend/issues/9"])
+        self.assertEqual([x["number"] for x in doc], [7, 9])
+        self.assertEqual(doc[0]["labels"], ["bug"])
+        self.assertIn("2 条 issue", stdout)
+
+    def test_pull_request_numbers_are_skipped(self):
+        def one(url):
+            number = int(url.rsplit("/", 1)[1])
+            item = {"number": number, "title": "pr", "comments": 0, "labels": []}
+            if number == 8:
+                item["pull_request"] = {"url": "x"}
+            return item
+
+        _out, doc, stdout = self._run(["--issues", "7,8"], one)
+        self.assertEqual([x["number"] for x in doc], [7])
+        self.assertIn("跳过 PR 编号 [8]", stdout)
+
+    def test_missing_number_fails_loudly(self):
+        def one(url):
+            raise SystemExit("gh api 取 ... 失败（exit 1）：Not Found")
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(["--issues", "404"], one)
+        self.assertIn("Not Found", str(ctx.exception))
+
+    def test_empty_issues_errors_instead_of_falling_back_to_pool(self):
+        with mock.patch.object(sys, "argv", ["fetch_issues.py", "--issues", "",
+                                             "--output", "x.json"]), \
+             mock.patch.object(F, "gh_api_one") as one, \
+             mock.patch.object(F, "gh_api") as pool:
+            with self.assertRaises(SystemExit) as ctx:
+                F.main()
+        self.assertEqual(ctx.exception.code, 2)
+        one.assert_not_called()
+        pool.assert_not_called()
+
+    def test_issues_cannot_combine_with_since(self):
+        with mock.patch.object(sys, "argv", ["fetch_issues.py", "--issues", "7",
+                                             "--since", "2026-01-01T00:00:00Z",
+                                             "--output", "x.json"]):
+            with self.assertRaises(SystemExit) as ctx:
+                F.main()
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_gitcode_host_uses_single_fetch(self):
+        def one(path):
+            return {"number": "7", "title": "t", "comments": 1,
+                    "labels": [{"name": "bug"}]}
+
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "picked.json"
+            with mock.patch.object(sys, "argv", ["fetch_issues.py", "--host", "gitcode",
+                                                 "--issues", "7", "--output", str(out)]), \
+                 mock.patch.object(F, "gitcode_one", side_effect=one), \
+                 contextlib.redirect_stdout(buf):
+                F.main()
+            doc = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(doc[0]["number"], 7)   # 字符串编号要转成整数
+        self.assertEqual(doc[0]["labels"], ["bug"])
+
+    def test_issues_cannot_combine_with_pool_filters(self):
+        with mock.patch.object(sys, "argv", ["fetch_issues.py", "--issues", "7",
+                                             "--labels", "triaged", "--output", "x.json"]):
+            with self.assertRaises(SystemExit) as ctx:
+                F.main()
+        self.assertEqual(ctx.exception.code, 2)
+
+
+class SingleFetchErrorsTest(unittest.TestCase):
+    """单条取回的错误分支：404、非 JSON、GitCode 未登录、返回不是对象。"""
+
+    def _proc(self, stdout="", stderr="", code=0):
+        return mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+
+    def test_gh_api_one_404_names_the_number(self):
+        with mock.patch.object(F.subprocess, "run",
+                               return_value=self._proc(stderr="gh: Not Found", code=1)):
+            with self.assertRaises(SystemExit) as ctx:
+                F.gh_api_one("repos/a/b/issues/404")
+        self.assertIn("Not Found", str(ctx.exception))
+        self.assertIn("repos/a/b/issues/404", str(ctx.exception))
+
+    def test_gh_api_one_non_json_raises(self):
+        with mock.patch.object(F.subprocess, "run", return_value=self._proc(stdout="not json")):
+            with self.assertRaises(SystemExit) as ctx:
+                F.gh_api_one("repos/a/b/issues/7")
+        self.assertIn("不是 JSON", str(ctx.exception))
+
+    def test_gitcode_one_auth_failure_points_to_login(self):
+        with mock.patch.object(F, "_gitcode_bin", return_value="gitcode"), \
+             mock.patch.object(F.subprocess, "run", return_value=self._proc(code=4)):
+            with self.assertRaises(SystemExit) as ctx:
+                F.gitcode_one("repos/a/b/issues/7")
+        self.assertIn("未登录", str(ctx.exception))
+
+    def test_gitcode_one_non_object_raises(self):
+        with mock.patch.object(F, "_gitcode_bin", return_value="gitcode"), \
+             mock.patch.object(F.subprocess, "run", return_value=self._proc(stdout="[]")):
+            with self.assertRaises(SystemExit) as ctx:
+                F.gitcode_one("repos/a/b/issues/7")
+        self.assertIn("不是对象", str(ctx.exception))
 
 
 class GitcodePagingTest(unittest.TestCase):
