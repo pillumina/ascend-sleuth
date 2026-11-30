@@ -474,8 +474,14 @@ def pick_action(doc: dict, vocab: dict, derived: dict, args, allowed: list | Non
     return candidates[0]
 
 
-def build_ending(choices: list[str], args) -> dict:
-    kind = args.kind
+def build_ending(choices: list[str], args, default: str | None = None) -> dict:
+    """收尾方式：显式 --kind 优先，其次动作声明的缺省值，最后单候选自动取。
+
+    缺省值的作用是保持「已定位」单条收尾命令的旧用法：`--to resolved` 不写 --kind 仍记
+    root_cause；要记「规避已验证」时显式 `--kind workaround`。多候选而没有缺省值的动作
+    （如补记收尾方式）仍然必须指定。
+    """
+    kind = args.kind or default
     if not kind and len(choices) == 1:
         kind = choices[0]
     if not kind:
@@ -495,6 +501,9 @@ def build_ending(choices: list[str], args) -> dict:
     if kind == "duplicate" and not (ending["duplicate_of"].startswith("case:")
                                     or ending["duplicate_of"].startswith("session:")):
         raise Fail("E_SCHEMA", "重复对象要写成 case:<id> 或 session:<id>", requirements=["ending.duplicate_of"])
+    if kind == "workaround" and not ending["note"].strip():
+        raise Fail("E_SCHEMA", "规避已验证需要填写收尾说明：规避措施与仍缺的证据",
+                   requirements=["ending.note"])
     return ending
 
 
@@ -647,11 +656,14 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
                       "mustExist": list(base["mustExist"]) + (
                           list(base["mustExistIfCase"]) if derived["caseKind"] == "case" else [])}
             choices = list(kinds)
+            default = base.get("endingDefault")
         elif action["id"] == "backfill-ending":
             choices = [e["value"] for e in vocab["endings"] if cur_status in e["statuses"]]
+            default = None
         else:
             choices = [c["value"] for c in action["endingChoices"]]
-        ending = build_ending(choices, args) if choices else None
+            default = action.get("endingDefault")
+        ending = build_ending(choices, args, default) if choices else None
         if ending:
             action = {**action,
                       "requires": list(action["requires"]) + kind_requires(vocab, ending["kind"])}

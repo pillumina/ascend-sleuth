@@ -354,6 +354,14 @@ class ActionsTest(unittest.TestCase):
         resolved = [a for a in actions if a["id"] == "close-resolved"][0]
         self.assertIn("feedback.outcome", resolved["mustExist"])
 
+    def test_workaround_is_offered_on_close_resolved(self):
+        actions = st.actions_for(doc(), self.vocab, st.derive(doc(), set()))
+        resolved = [a for a in actions if a["id"] == "close-resolved"][0]
+        kinds = {c["value"]: c for c in resolved["endingChoices"]}
+        self.assertEqual(set(kinds), {"root_cause", "workaround"})
+        self.assertIn("ending.note", kinds["workaround"]["requires"])
+        self.assertEqual(resolved["endingDefault"], "root_cause")
+
     def test_ending_choices_carry_required_fields(self):
         actions = st.actions_for(doc(), self.vocab, st.derive(doc(), set()))
         archived = [a for a in actions if a["id"] == "close-archived"][0]

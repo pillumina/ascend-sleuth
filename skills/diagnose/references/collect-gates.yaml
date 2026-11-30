@@ -58,6 +58,42 @@ gates:
     caveat_refs:
       - msprobe-tool-side-effect-fault-patterns   # 工具介入可能让同步/踩踏类问题消失——先排除再下结论
 
+  - id: vllm-infer-env-snapshot
+    category: precision
+    kind: probe
+    trigger: >-
+      推理精度问题、框架为 vllm-ascend，且"环境有没有被改动过"会改变结论——复现忽然失效、
+      镜像或版本说法与日志对不上、同一请求换一台机器结果不同，而手上没有诊断前后的版本矩阵
+    question: >-
+      这次要判断环境有没有被改动，但手上没有诊断前后的版本矩阵。要不要先拍一份环境快照
+      （版本矩阵 / 卡状态 / 容器配置 / 运行中进程实际用的库）？我可以先给 --dry-run 的命令
+      清单，你看过再决定在目标机上跑、还是从跳板机 SSH 跑；你自己跑完把 JSON 给我也行。
+    branches:
+      - when: want_snapshot
+        action: >-
+          先给 --dry-run 的命令清单（不碰环境），工程师确认后按部署形态给一条完整命令：
+          能在目标机上执行就用 --local（推荐），只能从跳板机到时用 --host --user。
+          快照 JSON 落 traces/evidence/<session_id>/env-before.json；诊断中途有人改过环境时
+          再拍一份 env-after.json，用 --baseline 出漂移。
+        refs:
+          - vllm-env-snapshot
+      - when: has_snapshot
+        action: >-
+          直接读两份快照跑 --baseline / --current 出漂移清单，按字段归因：版本矩阵、镜像、
+          容器关键配置、进程 pid 与加载的 CANN 库计数。只报白名单字段，卡的温度功耗不进漂移；
+          版本没变而 pid 变了，说明服务被重启过。
+        refs:
+          - vllm-env-snapshot
+      - when: no_access
+        action: >-
+          目标机不可连、或工程师不方便拷脚本时，退回手工采集清单：版本矩阵（vllm / vllm-ascend /
+          torch / torch_npu / CANN / driver）、npu-smi info、docker inspect 的镜像与挂载、
+          启动脚本与实际 argv。缺的列为待补，不按经验补值。
+        refs:
+          - vllm-env-snapshot
+    caveat_refs:
+      - vllm-env-snapshot
+
   - id: precision-analysis-tools
     category: precision
     kind: probe

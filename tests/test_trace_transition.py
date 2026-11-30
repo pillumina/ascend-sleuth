@@ -157,6 +157,36 @@ class WriterTest(_TraceCase):
         # 第二次 resolved 时原状态是 in_progress（重开过），按规则应更新
         self.assertTrue(self.load()["resolved_at"])
 
+    def test_resolved_defaults_to_root_cause(self):
+        self.make()
+        tt.apply_transition(ROOT, self.traces, "s1", args(to="resolved"))
+        self.assertEqual(self.load()["ending"]["kind"], "root_cause")
+
+    def test_workaround_requires_note(self):
+        self.make()
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1", args(to="resolved", kind="workaround"))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+        self.assertIn("ending.note", ctx.exception.extra["requirements"])
+
+    def test_workaround_close_records_kind_and_note(self):
+        self.make()
+        tt.apply_transition(
+            ROOT, self.traces, "s1",
+            args(to="resolved", kind="workaround", note="关闭 MTP 后 20/20 通过；根因未定位"))
+        doc = self.load()
+        self.assertEqual(doc["status"], "resolved")
+        self.assertEqual(doc["ending"]["kind"], "workaround")
+        self.assertIn("关闭 MTP", doc["ending"]["note"])
+
+    def test_correct_ending_can_switch_to_workaround(self):
+        self.make()
+        tt.apply_transition(ROOT, self.traces, "s1", args(to="resolved"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(correct_ending=True, to="resolved", kind="workaround",
+                                 note="改判为规避：根因未定位"))
+        self.assertEqual(self.load()["ending"]["kind"], "workaround")
+
     def test_summary_change_on_transition_gets_revision(self):
         # 状态转移顺带改结论也要留修订：否则面板上「结论改过没」不可见。
         self.make()
