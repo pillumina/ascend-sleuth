@@ -3431,6 +3431,56 @@ namespaces:
       - '5.2'
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13070.yaml
       hash: 767912a07ef6
+    - id: VLLM-ASC-13646
+      title: Qwen3-235B-A22B-Instruct-2507 + xgrammar 结构化输出：json_schema 里 array<string> 没有 maxItems 时模型持续扩写数组直到
+        max_tokens；同一权重在 Transformers+CPU / torch_npu 上同样复现、其他模型同 sch…
+      category: precision
+      tags:
+      - structured-output
+      - xgrammar
+      - unbounded-schema
+      - repetition
+      - model-capability
+      - qwen3
+      compat: vllm-ascend *
+      confidence:
+        score: 0.65
+      symptoms:
+      - '开启 response_format: json_schema（xgrammar 后端），schema 中 array<string> 字段没有 maxItems 时，回复以 finish_reason=length
+        结束，数组项被持续扩写…'
+      sig: []
+      tok: []
+      file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13646.yaml
+      hash: 4a33de1b21e5
+    - id: VLLM-ASC-13863
+      title: Qwen3.5/3.6 混合模型 + async scheduling + MTP + prefix caching 在高 batch churn 与 KV 压力下偶发复读、丢
+        token 或乱码：async condense() 用新请求覆盖 InputBatch 持久行，上一轮 accepted-token 计数被…
+      category: precision
+      tags:
+      - mtp
+      - async-scheduling
+      - prefix-caching
+      - kv-cache
+      - input-batch
+      - state-mapping
+      compat: vllm-ascend
+      confidence:
+        score: 0.3
+      symptoms:
+      - Qwen3.5/Qwen3.6 系模型在 async scheduling + MTP 投机解码 + prefix caching 同时开启、高并发与 KV 压力下，偶发返回重复、丢失或乱码
+        token
+      sig: []
+      tok:
+      - 0.23.0
+      - 0.23.0rc1
+      - '12255'
+      - 2.10.0
+      - '3.6'
+      - '32768'
+      - 9.0.1
+      - condense()
+      file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13863.yaml
+      hash: 1364f71320e2
     - id: VLLM-ASC-14265
       title: v0.26.0rc GLM-5.2+MTP 投机接受率相对 v0.23 大幅劣化：MegaMoe 对称通信 prefill buffer 按 decode graph 大小分配（enable_prefill_mc2
         关闭时）致大 prefill batch 容量溢出产生错误输出
@@ -3642,6 +3692,33 @@ namespaces:
       - '67.8'
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-8844.yaml
       hash: 9bbba93b6989
+    - id: VLLM-ASC-8863
+      title: --enable-lora（没挂任何 --lora-modules）开启后 Qwen3-32B 回复提前截断、stop token 错成 151643（<|endoftext|>）而非
+        151645（<|im_end|>）、单词复读与 reasoning parser 失效；去掉 --enable-lora 全部恢复 …
+      category: precision
+      tags:
+      - lora
+      - stop-token
+      - truncation
+      - repetition
+      - reasoning-parser
+      - qwen3
+      compat: vllm-ascend <0.18.0
+      confidence:
+        score: 0.5
+      symptoms:
+      - 启动参数加 --enable-lora（即使没有 --lora-modules），Qwen3-32B 流式与非流式 chat 回复都出现提前截断
+      sig: []
+      tok:
+      - 0.14.0rc1
+      - 0.14.1
+      - '151643'
+      - '151645'
+      - 2.9.0
+      - 8.5.0
+      - v0.18.0
+      file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-8863.yaml
+      hash: 43cb1489178f
     - id: VLLM-ASC-ALLREDUCE-NUMERIC-DRIFT
       title: CANN 升级到 9.1.0 后 vLLM 推理回复乱码（回退 9.0.0 即恢复正常）：all_reduce 算子数值偏差，升级到已修复的 9.1.0 B037 解决
       category: precision

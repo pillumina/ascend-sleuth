@@ -6,7 +6,7 @@
 #   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：
 #   references/_procedure-index.yaml
 #
-# 本片流程条数：20    本片加载成本：约 3132 token
+# 本片流程条数：21    本片加载成本：约 3297 token
 entries:
 - id: ascend-determinism-triage
   title: 确定性失效排查路径（开关被重置 / 算子内部竞争 / batch invariance 三路分流）
@@ -164,6 +164,14 @@ entries:
   platforms:
   - cross
   file: references/methodologies/train-infer-paired-collection.yaml
+- id: vllm-infer-precision-ablation-matrix
+  title: 推理精度消融定界（对齐输入与评测 → 首差异 token 收窄 → 11 维消融矩阵逐维开关 → 有界重复与实验记录 → 四条互斥假设 → 按已证实层选最小修复）
+  summary: 推理精度问题（乱码 / 复读 / 空输出 / 评测分不达标）进入数值比对前的定界路径：先对齐两侧输入与评测口径，再用首个差异 token 收窄，按 11 维消融矩阵一次恢复一个维度；概率问题用有界重复并记实验字段，收敛到四条互斥假设，最后按已证实层选最小修复。关闭功能或回退版本后不复现只算规避或关联，不等于根因。
+  categories:
+  - precision
+  platforms:
+  - cross
+  file: references/methodologies/vllm-infer-precision-ablation-matrix.yaml
 - id: vllm-infer-precision-triage
   title: vLLM 推理精度定位五步路径（前置对齐 → 首差异 token → dump → compare → 单算子确认）
   summary: vLLM 推理精度定位五步路径（单 case 可复现场景）：问题场景与标杆场景对齐（配置/超参/三方库/输入）并固定采样随机性（temperature=0）与算子确定性 → 打印输出 token_id 序列定位**首个差异 token**（把"整句不对"缩到"第 N 个 token 起不对"）→ 两侧使能 msprobe dump（推荐 mix+statistics）→ msprobe comp…
