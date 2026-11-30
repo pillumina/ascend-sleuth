@@ -2376,6 +2376,10 @@ _MS._run_no_pipe = no_fallback`)
           try { decoded = JSON.parse(Buffer.from(tok, 'base64').toString('utf8')) } catch (e) { decoded = null }
           expect('命令兜底：规避已验证的收尾说明进 payload（ending.note 不被丢）',
             !!decoded && decoded.kind === 'workaround' && /关闭 MTP/.test(String(decoded.note || '')), tok.slice(0, 64))
+          // RPC 写路径在 host 侧，render check 渲染不到；用源码断言钉住字段清单，防它以后又被删掉
+          const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+          expect('面板 host 写入口透传 ending.note（否则规避已验证永远写不进去）',
+            /'ending\.note'/.test(hostSrc), 'panel-host.js 的 payload 字段清单里没有 ending.note')
         }
         // 点复制必须当场有反馈。渲染检查里没有可用剪贴板（document 桩没有 createElement），
           // 所以断言的是失败那一支：它同样要出现在按钮旁边，而不是几步之外的提示位。

@@ -30,6 +30,11 @@ NPU_SMI_24X = """\
 +-------------------------------+-----------------+----------------------------------------------+
 """
 
+NPU_SMI_310P = """\
+| 2       310P3                 | OK              | NA           51                 13931 / 13931         |
+| 0       0                     | 0000:01:00.0    | 0            29461/ 44278                            |
+"""
+
 NPU_SMI_24X_REAL = """\
 | 0     910B2               | OK            | 96.4        37                0    / 0             |
 | 0                         | 0000:C1:00.0  | 0           0    / 0          3397 / 65536         |
@@ -109,6 +114,15 @@ class NpuSmiParseTest(unittest.TestCase):
         self.assertEqual(card["mem_total_mb"], 32000)
         self.assertEqual(card["processes"][0]["pid"], 1774110)
         self.assertEqual(card["processes"][0]["name"], "VLLMWorker_PP")
+
+    def test_310p_na_power_is_parsed(self):
+        """25.x 310P 的 Power(W) 列是 NA；把它当非法会让有卡的机器解析成 0 卡。"""
+        parsed = ES.parse_npu_smi_output(NPU_SMI_310P)
+        self.assertEqual(parsed["npu_count"], 1)
+        card = parsed["npus"][0]
+        self.assertEqual(card["name"], "310P3")
+        self.assertIsNone(card["power_w"])
+        self.assertEqual(card["temp_c"], 51.0)
 
     def test_real_24x_capture_with_blank_chip_column(self):
         """24.x 单 chip 的 device 行第二列是空的；把它写成必选会把整张卡表解析成空。"""
@@ -299,12 +313,35 @@ class CollectTest(unittest.TestCase):
         self.assertIn("npu", payload["missing"])
         self.assertFalse(payload["ok"])
 
+    def test_container_exec_failure_reports_partial(self):
+        class NoExecRun(FakeRun):
+            def __call__(self, argv, *, timeout=60.0, stdin_text=None):
+                if "docker exec" in str(argv[-1]):
+                    return 127, "", "exec denied"
+                return super().__call__(argv, timeout=timeout, stdin_text=stdin_text)
+
+        original = ES.run_command
+        ES.run_command = NoExecRun()
+        try:
+            buf = io.StringIO()
+            sys.argv = ["env_snapshot.py", "--local", "--container", "vllm",
+                        "--out", str(self.out)]
+            with contextlib.redirect_stdout(buf):
+                code = ES.main()
+        finally:
+            ES.run_command = original
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(code, ES.EXIT_FINDINGS)
+        self.assertEqual(payload["status"], "partial")
+        self.assertIn("container", payload["missing"])
+
     def test_bad_baseline_shape_is_a_usage_error(self):
         good = Path(self.tmp.name) / "good.json"
         bad = Path(self.tmp.name) / "bad.json"
         good.write_text(json.dumps({"action": "env-snapshot", "host": {}, "container": {}}),
                         encoding="utf-8")
-        bad.write_text(json.dumps({"container": {"packages": ["vllm 0.7.2"]}}), encoding="utf-8")
+        bad.write_text(json.dumps({"action": "env-snapshot", "host": {},
+                                   "container": {"packages": ["vllm 0.7.2"]}}), encoding="utf-8")
         buf = io.StringIO()
         sys.argv = ["env_snapshot.py", "--baseline", str(bad), "--current", str(good)]
         with contextlib.redirect_stdout(buf):
@@ -312,7 +349,7 @@ class CollectTest(unittest.TestCase):
         payload = json.loads(buf.getvalue().strip())
         self.assertEqual(code, ES.EXIT_USAGE)
         self.assertFalse(payload["ok"])
-        self.assertIn("不是本脚本产出", payload["error"])
+        self.assertIn("container.packages 不是对象", payload["error"])
 
     def test_requires_a_mode(self):
         buf = io.StringIO()

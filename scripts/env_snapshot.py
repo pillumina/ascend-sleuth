@@ -81,7 +81,7 @@ COMPARABLE_DICTS = [
 # 概要行：| 0     Ascend910  | OK  | 204.0   43   0/0 |
 _SUMMARY_RE = re.compile(
     r"^\|\s*(?P<id>\d+)\s+(?P<name>[A-Za-z0-9][A-Za-z0-9_.\-]*)\s*\|\s*(?P<health>\S+)\s*\|"
-    r"\s*(?P<power>-|\d+\.?\d*)\s+(?P<temp>-|\d+\.?\d*)\s"
+    r"\s*(?P<power>-|NA|\d+\.?\d*)\s+(?P<temp>-|NA|\d+\.?\d*)\s"
 )
 # device 行：col2 必须是 bus-id 格式（这是与概要行、进程行的关键区分）。
 # 24.x 单 chip 的 device 行第二列是空的（`| 0                         | 0000:C1:00.0 | ...`），
@@ -172,8 +172,8 @@ def parse_npu_smi_output(text: str) -> dict[str, Any]:
                 "id": int(matched.group("id")),
                 "name": matched.group("name"),
                 "health": matched.group("health"),
-                "power_w": None if matched.group("power") == "-" else float(matched.group("power")),
-                "temp_c": None if matched.group("temp") == "-" else float(matched.group("temp")),
+                "power_w": None if matched.group("power") in ("-", "NA") else float(matched.group("power")),
+                "temp_c": None if matched.group("temp") in ("-", "NA") else float(matched.group("temp")),
             }
     return {"npu_count": len(npus), "npus": [npus[k] for k in sorted(npus)]}
 
@@ -344,6 +344,13 @@ def collect_container(target: Target) -> dict[str, Any]:
             key, value = line.split("=", 1)
             vllm_proc[key] = value
     result["vllm_process"] = vllm_proc if vllm_proc else "not running"
+    # 三条 exec 探测各自是否拿到输出：inspect 成功但 exec 全失败（服务停了 / 无 exec 权限）时，
+    # 只看 inspect 会把「一条都没采到」报成 ready。
+    result["probes"] = {
+        "env": bool(env_out.strip()),
+        "packages": bool(pkg_out.strip()),
+        "process": bool(proc_out.strip()),
+    }
     return result
 
 
@@ -358,7 +365,7 @@ def validate_snapshot(doc: Any) -> str | None:
     if doc.get("action") != "env-snapshot":
         return "缺少 action: env-snapshot（不是本脚本产出的快照）"
     for key in ("host", "container"):
-        if key in doc and not isinstance(doc[key], dict):
+        if doc.get(key) is not None and not isinstance(doc[key], dict):
             return f"{key} 不是对象"
     container = doc.get("container")
     if isinstance(container, dict):
@@ -535,10 +542,14 @@ def cmd_collect(args: argparse.Namespace) -> int:
             return EXIT_USAGE
         drift = diff_snapshots(before, snapshot)
 
+    container = snapshot.get("container") or {}
+    probes = container.get("probes") or {}
     coverage = {
         "host": bool(snapshot["host"].get("hostname") or snapshot["host"].get("kernel")),
         "npu": bool((snapshot["host"].get("npu") or {}).get("npu_count")),
-        "container": bool(snapshot.get("container")) and not (snapshot.get("container") or {}).get("error"),
+        # inspect 只证明容器存在；连包版本与环境变量都读不到，等于容器层没采到
+        "container": bool(container) and not container.get("error")
+                     and (probes.get("env") or probes.get("packages")),
     }
     missing = [name for name, ok in coverage.items()
                if not ok and (name != "container" or target.container)]
