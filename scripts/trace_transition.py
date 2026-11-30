@@ -797,10 +797,13 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
         result["changed"] = ["sediment_candidates", "updated_at"]
         result["candidate"] = candidate_info
     # 收尾自检：状态刚进入终态时，对当前这一单跑一遍字段检查，把问题当场报出来。
-    # 不阻止收尾（写盘已经完成），也不改退出码；清单读不到时同样只警告。
-    if args.field is None and is_terminal(vocab, str(after.get("status") or "")):
-        from verify_trace_status import trace_field_warnings  # 收尾才用，避免常态加载校验链
+    # 不阻止收尾（写盘已经完成），也不改退出码；导入失败、清单读不到都只降级为警告。
+    # 只查「从非终态进入终态」：补记/改收尾在已终态老单上重跑时不重复警告历史缺口。
+    if (args.field is None
+            and not is_terminal(vocab, str(before.get("status") or ""))
+            and is_terminal(vocab, str(after.get("status") or ""))):
         try:
+            from verify_trace_status import trace_field_warnings  # 收尾才用，避免常态加载校验链
             warnings = trace_field_warnings(root, after, sid)
         except Exception as exc:  # 自检坏了不能把一次已经写盘的成功收尾报成失败
             warnings = [f"字段自检没跑成：{exc}"]

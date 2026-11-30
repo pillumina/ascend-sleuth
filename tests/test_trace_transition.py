@@ -639,6 +639,28 @@ class SelfCheckTest(_TraceCase):
         self.assertEqual(result["to"], "resolved")
         self.assertTrue(any("没跑成" in w for w in result.get("warnings", [])), result)
 
+    def test_self_check_import_failure_does_not_fail_close(self):
+        self.make_plain()
+        with mock.patch.dict(sys.modules, {"verify_trace_status": None}):
+            result = tt.apply_transition(ROOT, self.traces, "s1",
+                                         args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(result["to"], "resolved")
+        self.assertTrue(any("没跑成" in w for w in result.get("warnings", [])), result)
+
+    def test_report_write_does_not_trigger_self_check(self):
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(field="report", report_source="field",
+                                          report_result="from_report"))
+        self.assertNotIn("warnings", result)
+
+    def test_backfill_on_terminal_trace_skips_self_check(self):
+        self.make(status="resolved",
+                  extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                                     args(backfill_ending=True, kind="root_cause"))
+        self.assertNotIn("warnings", result)
+
     def test_main_prints_the_warnings(self):
         self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
         out = io.StringIO()
