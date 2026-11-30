@@ -93,7 +93,7 @@ def trace_field_warnings(root: Path, doc: dict, sid: str) -> list[str]:
     else:
         for key in sorted(set(doc) - known - LEGACY_TOP_LEVEL):
             warnings.append(f"顶层字段 {key!r} 未登记（清单在 diagnosis_state.yaml.example；"
-                            "删掉它，或先登记再用）")
+                            "删掉它，或另开 PR 登记后再用）")
     warnings.extend(check_events(doc, sid, True))
     return warnings
 
@@ -199,7 +199,7 @@ def check_trace(entry: dict, vocab: dict, strict: bool, imported: bool,
     if events and known:
         for key in sorted(set(doc) - known - LEGACY_TOP_LEVEL):
             errs.append(f"{sid}: 顶层字段 {key!r} 未登记（清单在 diagnosis_state.yaml.example；"
-                        "删掉它，或先登记再用）")
+                        "删掉它，或另开 PR 登记后再用）")
 
     # 四层时间线 + 修订记录（contract 第 1、2 节）。旧 trace 没有这些字段时这里返回空，
     # 不报错也不要求回填；字段内口径统一由 `_trace_content` 提供，和写入口共用一份。
