@@ -269,7 +269,14 @@ draft(inbox/) ─► triaged(三分类标签) ─► reviewed(人审) ─► mer
 
 高风险双签：
 
-高风险清单与 `skills/knowledge-groom/SKILL.md` 保持一致：新建 `common/` 权威记录、修改 `expected`、修改 `fix_on_mismatch`、修改 `compat` 区间、条目的排序分数被 `score_override` 手动覆盖。
+高风险清单与 `skills/knowledge-groom/SKILL.md` 保持一致：
+
+- 新建 `common/` 权威记录
+- 新建框架命名空间
+- 修改 `expected`
+- 修改 `fix_on_mismatch`
+- 修改 `compat` 区间
+- 条目的排序分数被 `score_override` 手动覆盖
 
 落地步骤：
 

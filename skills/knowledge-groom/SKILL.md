@@ -276,6 +276,20 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
      - `covered_by` → 建议关闭升格；postmortem 转正 `postmortems/YYYY-QN/`（Tier 3 语料，即 postmortem 层，**不是丢弃**）；开 PR，合入后跑 `groom_close_after_merge.py` 把草稿移出队列
      - `variant_of` → 用草稿**整篇替换**已有 case（先把要保留的内容合并进草稿，再评估；评估后不要再合并）；若要动 `expected`/`fix_on_mismatch` 按高风险变更走双签
      - `new_pattern` → 结构化 + 语义校验 → **过升格条件** → 升格 `knowledge/<ns>/`。写 case 时删掉草稿专用的 `created_at`（它不是 case schema 字段）。校验失败标 `needs-structurer-review`，语义不明标 `needs-human-review`
+     - **命名空间在升格时定**（草稿头的 `# 建议命名空间：<路径>`：库内框架兼作查索引用；库外框架只是升格去向，查索引用 `common/`）：
+       - 判据是这条 case 的正文写给谁看，不看根因在哪一层，也不看修复动作
+       - 正文引用该框架特有的标识物（日志行、配置键、命令里的路径、源码指针）→ 该框架的命名空间
+       - 只引用框架无关的物（`npu-smi`、`hccn_tool`、驱动 / 固件日志、profiling 指标）→ `common/`
+       - 修复是换 HDK、改环境，不改变落位，仍按正文里的框架走
+       - 正文同时引两个框架的物 → 按 `source_ref.repo` 判，没有就用 `upstream.repo`，两者都没有交 owner
+       - 判不了 → 留在 inbox 标 `needs-human-review` 交 owner
+       - 只管新 case 放哪，既有 case 不因此搬迁
+       - 框架名指 `knowledge/` 下的目录名，不照抄 `compat` 的取值（那里还有 CANN、`torch-npu` 这类基础组件）
+       - 框架名对不上目录时，先看是不是某个目录的上游框架或下游变体（`vllm`、`vllm-omni` 都归 `vllm-ascend`）；对不上才按库外框架新建，不设条数门槛
+       - 目录按 `knowledge/<负载类型>/<框架>/<性质>/` 建；缺性质层时 `route_check.py` 报 exit 2（`inference/sglang/` 是存量）
+       - 新建目录按高风险变更走双签；双组路径还没覆盖 `knowledge/<负载类型>/` 时靠 `kb/high-risk` 标签
+       - 同一轮补齐 README 目录树与 `NS_LABEL` 中文名
+       - 路由不用改，占位符就是 `<detected_framework>`；平台差异写 case 的 `platforms` 字段，不开平台目录
      - **升格条件（按来源分，不是一刀切）**：跑 `python3 scripts/verify_case_draft.py --gate <草稿路径>`。
        - **外部来源（issue-ingest / reference-ingest 管道、无 `source_session`）→ 跳过结单要求**。这类 case 的「结单」是维护者结论 / fix PR 已经替它确认过的（其 `verification` 档位即证明），现场没有 session 可结单；对它们要求现场结单等于把知识注入的主通道堵死。
        - **自诊断来源（带 `source_session`）→ 默认须结单**（两轴，与 `trace-status.yaml` 一致）：**命中单**看来源 trace 的 `feedback.outcome: resolved`（fix 被应用且问题消失）；**无命中单**没有 case 可归属，看来源 trace 的 `status: resolved`。没结单的不必进知识库，留在本地即可。
@@ -412,6 +426,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 ## 变更摘要里的高风险变更标记（强制深审，不走 30 秒快通道）
 
 - 新建 `common/` 权威记录
+- 新建框架命名空间（`knowledge/<负载类型>/<框架>/`；CODEOWNERS 双组路径未覆盖这里，双签靠 `kb/high-risk` 标签）
 - 改 `expected` 值
 - 改 `fix_on_mismatch`
 - 改 `compat` 区间

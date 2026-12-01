@@ -83,12 +83,19 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 症状、执行的命令和输出、排除的假设、root cause、fix
    - **级联噪声**：文档中标注了“次级现象”“不需要单独分析”“误导”的症状——提取为 case 的忽略项（diagnosis 里加一条“忽略 X 级联报错，都是根因后的 noise”）。昇腾调试里极常见——一个根因级联出几十条 secondary error
    - **code-patch 的 file:line**：如果 fix 涉及代码改动，提取精确的 file:line（如 `conn.py:31-41`）。code-patch 的 file:line = env-var fix 的 `export X=Y`——是 fix 的可执行部分
-2. **命名空间建议**：agent 检测或推断框架，给选项，人输入数字确认（约 5 秒）：
+2. **命名空间建议**（库内框架的目录兼作查索引的键；库外框架只是升格去向）：agent 检测或推断框架，给选项，人输入数字确认（约 5 秒）：
    ```
    [1] training/mindspeed-llm/   （检测到 mindspeed-llm）
    [2] training/verl/            （检测到 verl）
    [3] common/                   （跨框架，或不确定）
    ```
+   - 选项只从**库内已有目录**和 `common/` 里出
+   - 框架名与库内目录名不一致时，先看是不是某个目录的上游框架或下游变体（如 `vllm`、`vllm-omni` 都归 `vllm-ascend`）→ 用那个目录，不按字面判成库外框架
+   - 对不上任何目录（库外框架）→ 选 `common/`
+   - 草稿头记 `# 建议命名空间：<负载类型>/<框架>/<性质>/`；库外框架记它该去的路径，查索引仍用 `common/`
+   - 纯硬件 / CANN / 驱动这类没有框架的 case 记 `common/<性质>/`（两段，不带负载类型）
+   - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/skill:knowledge-groom`
+   - 命名空间第二段只放框架名。平台差异写 case 的 `platforms` 字段，不按平台、芯片型号或驱动版本开目录
    - 完全没涉及框架（纯硬件/CANN/驱动报错）→ 选项变为 `[1] common/`，人按回车
    - 检测到多个框架 → 按置信度排序，第一项标 `(most likely)`
    - 这个确认本身就是质量检查：人在 `mindspeed-llm` 和 `common` 间选，本质在自问“这问题是框架特有的还是通用的”
@@ -105,7 +112,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
      `detail` 记 issue/PR 号、文档路径或来源路径。无明确外部验证 → 不填 verification（如实：仅调查级）
    - **产出报告里写一行升格条件预判**（别让草稿静默积压）：来源 session 未结单且 `verification: investigation` → 明说「本单过不了 groom 的升格条件；出路三条：等结单 / 补强外部证据 / owner 双签」；已结单 → 写「可过」；强证据档但未结单 → 写「可过，但需 owner 双签」。groom 的升格条件见 `/skill:knowledge-groom`（自诊断来源默认须结单）。
    - **来源是上游 issue / PR 时，标 `upstream: [{repo, issue|pr, url}]`**（case 内字段，非注释）——它是外部对照自动查证（`python3 scripts/verify_upstream_outcomes.py`）的唯一分母：有锚点的 case 才靠上游状态自动确认「内容对不对」，没有锚点的客户侧现网问题只能等现场回报。`issue` 与 `pr` 二选一，`url` 写原址让人点开；**只写这条 case 的来源那个**，正文里顺带提到的同族 issue 不算锚点（写多个会让查证对上错的那一个）。它判断不了「现场是否解决」，那只有现场能给。
-   - 标 `novelty: new_pattern | variant | covered`（**pre-triage，对比现有 case 判定**）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位候选，再全量读候选 case 本体比对 root_cause/fix——无重叠 → `new_pattern`；同主题不同形态 → `variant`（注明 `variant_of:<case-id>`）；已有 case 覆盖 → `covered`（注明 `covered_by:<case-id>`）。**给出证据**（如"同算子×同网络，增量=升级修复"），groom 复核该标签而非重判
+   - 标 `novelty: new_pattern | variant | covered`（**pre-triage，对比现有 case 判定**）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定或该视图不存在，回退 `<ns>.list`，如 `common` 没有 interrupt 视图；已知 namespace 时不读全库总表）按 symptoms/tags 定位候选，再全量读候选 case 本体比对 root_cause/fix——无重叠 → `new_pattern`；同主题不同形态 → `variant`（注明 `variant_of:<case-id>`）；已有 case 覆盖 → `covered`（注明 `covered_by:<case-id>`）。**给出证据**（如"同算子×同网络，增量=升级修复"），groom 复核该标签而非重判
    - 标 `category: interrupt | precision | performance` **三选一，无 other**（按症状判断——interrupt 是 hang/crash/OOM/启动失败、precision 是 NaN/数值发散/输出错误/乱码、performance 是吞吐/延迟）。分不进去 → 由人确认归入最接近的分类，不设 other
    - 标 `tags`（sub-type，如 `oom`、`kv-cache`、`precision.convergence`）
    - 根因定位到源码时（如 vllm-ascend 某文件某行），标 `source_ref: {repo, ref, file, line}`——`repo` 写 `org/repo` 且要能在 `source-catalog.d/` 解析到；`ref` 用触发版本对应的 commit/tag，`line` 可选。源码不落库，只记代码指针（诊断按需取该版本片段）
