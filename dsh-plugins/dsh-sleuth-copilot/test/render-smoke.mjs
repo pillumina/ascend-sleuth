@@ -1920,8 +1920,16 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
 {
   const t = await mount('error')
   const view = t.view()
-  expect('不可用：给出原因', view.text.includes('没找到可用的 Python 3'))
+  expect('不可用：给出一句具体的原因', view.text.includes('取不到诊断数据：未找到可用的 Python 3'), view.text.slice(0, 300))
+  expect('不可用：原话仍可拿到（title）', view.text.includes('没找到可用的 Python 3'))
+  expect('不可用：给「复制详情」', !!findButton(view, '复制详情'), view.text.slice(0, 300))
+  expect('不可用：说明依赖关系', view.text.includes('状态条与诊断脚本都依赖它'), view.text.slice(0, 300))
   expect('不可用：给出重试', !!findButton(view, '重试'))
+  const before = copied.length
+  click(findButton(view, '复制详情'))
+  const afterCopy = await t.settle()
+  expect('不可用：复制详情写到剪贴板', copied.length === before + 1 && copied[copied.length - 1].includes('没找到可用的 Python 3'), copied[copied.length - 1])
+  expect('不可用：复制后有回执', afterCopy.text.includes('已复制'), afterCopy.text.slice(0, 400))
 }
 
 {
@@ -3744,6 +3752,7 @@ const KB_NOTICE = {
     view.text.includes('这批改动含面板代码：同步后重启 DSH 才能加载新面板。'), view.text.slice(0, 400))
   expect('知识库落后：带核对时刻', /核对/.test(view.text), view.text.slice(0, 400))
   expect('知识库落后：给「去同步」', !!findButton(view, '去同步'), view.text.slice(0, 400))
+  expect('知识库落后：提示行不说用时', !/十来秒|约 \d+ 秒/.test(view.text), view.text.slice(0, 400))
   expect('知识库落后：给「稍后」', !!findButton(view, '稍后'), view.text.slice(0, 400))
 
   // 去同步：切整页面板且不抛；替身没有标签 DOM，点标签那层走兜底。
@@ -3873,6 +3882,7 @@ const KB_NOTICE = {
   const view = t.view()
   expect('知识库落后：panel=0 仍有提示行', byClass(view, 'scp-kb-notice').length === 1)
   expect('知识库落后：panel=0 不提示重启', !view.text.includes('含面板代码'), view.text.slice(0, 400))
+  expect('知识库落后：说清同步换来什么', view.text.includes('同步后才能查到最近合入的 case'), view.text.slice(0, 400))
 }
 
 {
@@ -3903,8 +3913,35 @@ const KB_NOTICE = {
     prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} },
   })
   const view = t.view()
-  expect('知识库有更新：收起态 handle 带提示', view.text.includes('知识库有更新'), view.text.slice(0, 300))
-  expect('知识库有更新：收起态不渲染提示行', byClass(view, 'scp-kb-notice').length === 0)
+  expect('知识库落后：收起态带数字与主语',
+    byClass(view, 'scp-handle-kb').length === 1
+      && byClass(view, 'scp-handle-kb')[0].children.join('').includes('知识库落后 3'), view.text.slice(0, 300))
+  expect('知识库落后：收起态不渲染提示行', byClass(view, 'scp-kb-notice').length === 0)
+  const handle = byClass(view, 'scp-handle')[0]
+  expect('知识库落后：收起态读屏念完整一句',
+    String(handle.props['aria-label'] || '').includes('知识库落后 3 个提交'), handle.props['aria-label'])
+}
+
+{
+  // 收起态·面板代码：带数字，不说知识库。
+  const t = await mount('recent', {
+    kbNotice: { rev: 'abc1234', behind: 2, panel: 0, kind: 'panel', checkedAt: '2026-11-09T14:10:00+08:00' },
+    prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} },
+  })
+  const view = t.view()
+  const tag = byClass(view, 'scp-handle-kb')
+  expect('面板代码落后：收起态带数字', tag.length === 1 && tag[0].children.join('').includes('面板代码落后 2'), view.text.slice(0, 300))
+}
+
+{
+  // 收起态·落后数未知：没有数字可写，退回「知识库有更新」。
+  const t = await mount('recent', {
+    kbNotice: { rev: 'abc1234', behind: null, kind: 'knowledge', degraded: 'permission-denied', updateAvailable: true, checkedAt: '2026-11-09T14:10:00+08:00' },
+    prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} },
+  })
+  const view = t.view()
+  const tag = byClass(view, 'scp-handle-kb')
+  expect('落后数未知：收起态说「有更新」', tag.length === 1 && tag[0].children.join('').includes('知识库有更新'), view.text.slice(0, 300))
 }
 
 {
