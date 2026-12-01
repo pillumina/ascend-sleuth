@@ -459,9 +459,9 @@ def event_summary(row: Dict[str, Any]) -> str:
         return "提案 " + (text_of(dict_of(data.get("proposal")).get("id"))
                          or text_of(data.get("id")))
     if kind == "decision":
-        return "判定 " + (text_of(data.get("decision")) or "未记录")
+        return "判定 " + (decision_of(data) or text_of(data.get("decision")) or "未记录")
     if kind == "rollout":
-        return "执行记录 " + (text_of(data.get("decision")) or "未记录")
+        return "执行记录 " + (decision_of(data) or text_of(data.get("decision")) or "未记录")
     if kind == "archive":
         delivery = dict_of(data.get("delivery"))
         if delivery:

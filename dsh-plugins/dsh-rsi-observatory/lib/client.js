@@ -503,6 +503,7 @@ window.__ModuleLoader__.load({
       if (!baseline || !candidate) return null
       const ids = Object.keys(baseline)
       if (!ids.length) return null
+      const isOfflineTooling = record.execution === 'manual' && record.target_kind === 'tooling' && record.exploratory
       const context = {}
       for (const item of record.sample_context || []) {
         if (item && item.id) context[String(item.id)] = String(item.title || '')
@@ -510,8 +511,11 @@ window.__ModuleLoader__.load({
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '逐样本评分'),
         h('p', { class: 'rsi-explainer' },
-          '对照是没有改技能的原流程，候选是改了技能后的流程。',
-          '“正确”表示独立评审认为输出解决了样本问题；“变化”是候选相对对照的结果。',
+          isOfflineTooling
+            ? '对照与候选使用同一组用例。正确表示输出满足用例预期。'
+            : '对照是没有改技能的原流程，候选是改了技能后的流程。',
+          isOfflineTooling ? '' : '“正确”表示独立评审认为输出解决了样本问题；“变化”是候选相对对照的结果。',
+
         ),
         h('div', {
           class: 'rsi-table-wrap', tabIndex: 0, role: 'region',

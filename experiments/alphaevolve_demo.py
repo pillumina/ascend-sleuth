@@ -1,14 +1,17 @@
 """Offline script-search fixture. Run with python experiments/alphaevolve_demo.py."""
+import argparse
 import json
 import sys
 import tempfile
 from pathlib import Path
 from time import perf_counter
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 from evolve.alphaevolve import AlphaEvolvePolicy
 from evolve.proposal_engine import ProposalArchive, ProposalEngine, GepaPolicy
 from evolve.loops.proposal import ProposalLoop
+from recording import add_record_option, experiment_store, record_comparison
 
 # Execute only these immutable fixture expressions. Cost counts arithmetic operations.
 FORMS = {
@@ -20,10 +23,16 @@ TRAIN = (3, 8, 15)
 HOLDOUT = (0, 1, 57)
 
 
+def evaluate_input(source, n):
+    if source not in FORMS:
+        raise ValueError("unexpected expression")
+    return int(eval(source, {"__builtins__": {}, "sum": sum, "range": range}, {"n": n})
+               == sum(range(1, n + 1)))
+
+
 def evaluate(source, inputs):
     cost = FORMS[source]
-    correct = all(eval(source, {"__builtins__": {}, "sum": sum, "range": range}, {"n": n})
-                  == sum(range(1, n + 1)) for n in inputs)
+    correct = all(evaluate_input(source, n) for n in inputs)
     return {"correct": int(correct), "objective": 1 / sum(cost(n) for n in inputs),
             "size": len(source)}
 
@@ -71,6 +80,7 @@ def run(directory, arm, seed=None, budget=3):
     source = chosen["artifact"]["diff"]
     variants = sorted({p.artifact["diff"] for p in engine.proposals})
     return {
+        "selected": chosen,
         "draft": loop.proposal(chosen["id"]).draft,
         "arm": arm, "script": source, "variants": variants, "diversity": len(variants),
         "evaluations": loop.evaluations, "first_optimum": first_optimum,
@@ -78,7 +88,11 @@ def run(directory, arm, seed=None, budget=3):
     }
 
 
-if __name__ == "__main__":
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_record_option(parser)
+    args = parser.parse_args()
+    store = experiment_store(args.record, ROOT)
     with tempfile.TemporaryDirectory() as temp:
         for arm in ("repair", "alphaevolve", "repair-alphaevolve", "repair-gepa"):
             root = Path(temp) / arm
@@ -94,5 +108,28 @@ if __name__ == "__main__":
             else:
                 result = run(root, arm)
             result["heldout"] = evaluate(result["script"], HOLDOUT)
+            selected = result.pop("selected")
             del result["draft"], result["variants"]
+            if arm == "repair":
+                baseline = result
+            elif store is not None:
+                original, optimized = baseline["script"], result["script"]
+                result["experiment_id"] = record_comparison(
+                    store, selected, title=f"离线求和对照（{arm}）",
+                    algorithm="gepa" if arm.endswith("gepa") else "alphaevolve",
+                    version="offline-sum-v1", before=original, after=optimized,
+                    scores_before={f"n={n}": evaluate_input(original, n) for n in HOLDOUT},
+                    scores_after={f"n={n}": evaluate_input(optimized, n) for n in HOLDOUT},
+                    reason="提案脚本预先指定表达式。该试跑用于验证候选交接和预算计数。",
+                    costs={
+                        "估算运算次数": (sum(FORMS[original](n) for n in HOLDOUT),
+                                         sum(FORMS[optimized](n) for n in HOLDOUT)),
+                        "候选评估次数": (baseline["evaluations"], result["evaluations"]),
+                        "模拟提案次数": (baseline["mock_calls"], result["mock_calls"]),
+                    },
+                )
             print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

@@ -166,6 +166,8 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(detail["rollout"]["arms"], {"baseline": 2, "candidate": 2})
             self.assertEqual([item["kind"] for item in detail["history"]],
                              ["proposal", "decision", "rollout", "experiment"])
+            self.assertEqual(detail["history"][1]["summary"], "判定 insufficient")
+            self.assertEqual(detail["history"][2]["summary"], "执行记录 insufficient")
             stages = {item["id"]: item for item in detail["stages"]}
             self.assertEqual(stages["propose"]["state"], "evidence")
             self.assertEqual(stages["gate"]["state"], "evidence")

@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,27 @@ class QualityDiversityTest(unittest.TestCase):
             action = loop.next_action()
             state = json.loads(json.dumps(loop.to_dict()))
             self.assertEqual(ProposalLoop.from_dict(state, policy=policy).next_action(), action)
+
+    def test_offline_demo_records_results_for_observatory(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory:
+            demo = [sys.executable, "-X", "utf8", str(root / "experiments/alphaevolve_demo.py")]
+            bridge = [sys.executable, "-X", "utf8", str(root / "scripts/rsi_observatory.py")]
+            rows = subprocess.check_output(demo + ["--record", directory], encoding="utf-8").splitlines()
+            recorded_ids = [row["experiment_id"] for row in map(json.loads, rows)
+                            if "experiment_id" in row]
+            listing = json.loads(subprocess.check_output(
+                bridge + ["list", "--base", directory], encoding="utf-8"))
+            self.assertEqual(len(recorded_ids), 3)
+            self.assertEqual(set(recorded_ids), {row["experimentId"] for row in listing["experiments"]})
+            detail = json.loads(subprocess.check_output(
+                bridge + ["detail", "--base", directory, "--experiment", recorded_ids[0]], encoding="utf-8"))
+            self.assertEqual(detail["conclusion"]["decision"], "insufficient")
+            self.assertEqual(detail["record"]["baseline"]["per_sample"], {"n=0": 1, "n=1": 1, "n=57": 1})
+            self.assertEqual(detail["record"]["candidate"]["per_sample"], detail["record"]["baseline"]["per_sample"])
+            self.assertEqual(detail["conclusion"]["metrics"]["cost_dimensions"]["估算运算次数"],
+                             {"baseline": 61, "candidate": 9})
+            self.assertIn("--- a/scripts/sum_task.py", detail["proposal"]["artifact"]["diff"])
 
     def test_cli_uses_configured_metrics(self):
         with tempfile.TemporaryDirectory() as directory:

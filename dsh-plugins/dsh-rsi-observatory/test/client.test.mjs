@@ -345,6 +345,20 @@ test('逐样本评分解释判定标准并显示问题标题', () => {
   assert.match(text, /Cannot find option named/)
 })
 
+test('离线工具实验按用例结果解释逐样本评分', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.SampleScores({
+    record: {
+      target_kind: 'tooling', execution: 'manual', exploratory: true,
+      baseline: { per_sample: { timeout: 0 } },
+      candidate: { per_sample: { timeout: 1 } },
+    },
+  }))
+  assert.match(text, /满足用例预期/)
+  assert.doesNotMatch(text, /独立评审|技能/)
+  assert.match(text, /timeout 错误 正确 修好/)
+})
+
 test('提案面板给出改动文件、预期与回滚', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.ProposalPanel({ proposal: detailFixture.proposal }))
