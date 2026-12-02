@@ -238,6 +238,19 @@ class ExperimentSessionTest(unittest.TestCase):
         self.assertEqual(result["arms"][0]["stop_reason"], "budget")
         self.assertEqual(result["arms"][0]["calls"], 4)
 
+    def test_restore_old_state_counts_prior_actions_and_marks_missing_history(self):
+        session = ExperimentSession(spec(arms=[arm("control", "baseline")], primary_arm="control"))
+        first = session.next_action()
+        session.apply(first, {"score": 0.25})
+        state = session.to_dict()
+        state.pop("measurements")
+        resumed = ExperimentSession.from_dict(state)
+        drive(resumed)
+        result = resumed.result()["arms"][0]
+        self.assertEqual(result["measurements"]["evaluation_rollouts"], result["calls"])
+        self.assertTrue(result["measurements"]["partial_history"])
+        self.assertIsNone(result["measurements"]["tokens"])
+
     def test_roundtrip_keeps_pending_action(self):
         session = ExperimentSession(spec())
         pending = session.next_action()

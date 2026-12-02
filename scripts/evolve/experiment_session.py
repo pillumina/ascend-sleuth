@@ -18,6 +18,7 @@ from .experiment_spec import ExperimentSpec
 from .errors import EvolveError
 from .loops import Budget, LoopError, get_loop, restore_loop
 from .loops.baseline import BaselineLoop
+from .loops.measurements import Measurements, read_usage
 from .recipes import RecipeError, get_recipe
 from .store import sha256_text
 
@@ -45,6 +46,7 @@ class ExperimentSession:
         self.config_snapshot: Dict[str, Any] = {}
         self.record_source: Dict[str, Any] = {}
         self._arm_seed_text = ""
+        self.measurements = Measurements()
 
     # -- 状态推进 -------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
@@ -85,10 +87,12 @@ class ExperimentSession:
         if not isinstance(result, dict):
             raise ExperimentError("result must be an object")
         action = pending["action"]
+        usage = read_usage(result)
         if pending.get("eval"):
             self.eval_loop.apply(action, result)
         else:
             self.loop.apply(action, result)
+        self.measurements.record(action, usage)
         self.pending = None
 
     # -- 臂的起止 -------------------------------------------------------
@@ -119,10 +123,13 @@ class ExperimentSession:
         cfg["tokens"] = arm.budget.get("tokens")
         self._arm_seed_text = seed_text
         self.loop = spec.factory(cfg)
+        self.measurements = Measurements()
         self.phase = "arm"
 
     def _finish_loop(self, stop_reason: str = "") -> None:
+        self.measurements.finish()
         result = self.loop.result()
+        result.setdefault("measurements", self.measurements.result())
         result["arm"] = self.spec.arms[self.arm_index].name
         result["loop"] = self.spec.arms[self.arm_index].loop
         result["run_id"] = f"{self.spec.id}/{self.spec.arms[self.arm_index].name}"
@@ -150,6 +157,7 @@ class ExperimentSession:
             budget=Budget(target_runs=len(samples)),
         )
         self.phase = "eval"
+        self.measurements = Measurements()
 
     def _finish_eval(self) -> None:
         evaluated = self.eval_loop.result()
@@ -160,6 +168,8 @@ class ExperimentSession:
             self.arm_results[-1]["eval_scores"] = scores
             self.arm_results[-1]["eval_score"] = mean
             self.arm_results[-1]["eval_calls"] = evaluated.get("calls")
+            self.measurements.finish()
+            self.arm_results[-1]["eval_measurements"] = self.measurements.result()
         self.eval_loop = None
         self.eval_arm = ""
         self._advance_arm()
@@ -215,6 +225,7 @@ class ExperimentSession:
             "arm_results": list(self.arm_results),
             "pending": self.pending,
             "stop_reason": self.stop_reason,
+            "measurements": self.measurements.to_dict(),
             "decisions_path": self.decisions_path,
             "dataset": dict(self.dataset),
             "config_snapshot": dict(self.config_snapshot),
@@ -253,6 +264,16 @@ class ExperimentSession:
                 raise ExperimentError(f"experiment state {name} must be an object")
             setattr(session, name, dict(value or {}))
         session._arm_seed_text = str(data.get("arm_seed_text") or "")
+        if data.get("measurements"):
+            session.measurements = Measurements.from_dict(data["measurements"])
+        elif session.phase in ("arm", "eval"):
+            active = session.eval_loop if session.phase == "eval" else session.loop
+            if active is not None:
+                session.measurements = Measurements(
+                    evaluation_rollouts=active.budget.spent("target_runs"),
+                    optimizer_calls=active.budget.spent("worker_calls"),
+                    partial_history=True,
+                )
         return session
 
 
