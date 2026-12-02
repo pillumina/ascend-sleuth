@@ -1,0 +1,18 @@
+id: reapo-default
+version: 1
+loop: reapo
+description: 优化代理分析训练反馈，改写并评估单个活跃版本。
+use_when: 已准备独立训练集，需要由代理决定何时查看证据、评估与回退。
+roles:
+  train: train
+params:
+  rounds: 3
+  optimizer_model: ""       # 空串由驱动使用已配置的优化模型
+  failure_limit: 15
+  feedback_mode: full      # scores / feedback / full
+  rollback_policy: agent   # agent / on_regression
+  seed: 0                  # 驱动与模型支持时使用
+budget:
+  target_runs: 12
+  worker_calls: 24
+source: scripts/evolve/loops/reapo.py

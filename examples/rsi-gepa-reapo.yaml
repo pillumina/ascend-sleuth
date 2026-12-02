@@ -1,0 +1,26 @@
+# 占位样本为合成功能测试使用。正式对照前替换为独立划分后的样本 ID。
+id: gepa-vs-reapo
+target: skill
+component: diagnose.routing_hints
+composition: parallel
+primary_arm: reapo
+eval_role: dev
+seed: 0
+seed_text: "先核对报错和版本，再提出可验证的诊断假设。"
+samples:
+  train: [mock-train-a, mock-train-b, mock-train-c]
+  dev: [mock-dev-a, mock-dev-b]
+arms:
+  - name: control
+    recipe: control
+    roles: {eval: train}
+    budget: {target_runs: 12}
+  - name: gepa
+    recipe: gepa-default
+    roles: {eval: train}
+    budget: {target_runs: 12}
+  - name: reapo
+    recipe: reapo-default
+    roles: {train: train}
+    params: {feedback_mode: feedback, failure_limit: 3}
+    budget: {target_runs: 12, worker_calls: 24}
