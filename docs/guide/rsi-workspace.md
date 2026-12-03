@@ -1,0 +1,209 @@
+# RSI 实验工作台
+
+这篇写给要用 RSI 做自演进实验的工程师：怎么选算法、改配置、准备材料、生成执行包、看真实结果、比较多次实验。工作台是本地网页，读 `RSIStore` 与样本库，写配置、recipe、草稿与执行包；它不替代 `scripts/evolve.py` 的执行入口。
+
+![算法与目标](../screenshots/rsi-workspace/01-algorithm.png)
+
+## 1 它解决什么
+
+原先一次实验要在几处来回找：全局配置在 `sleuth.config.yaml`，算法参数在 `config/rsi/recipes/`，样本在 `eval/core/samples/` 与 `.s2-replay/evolve/samples/`，结果在 RSIStore，比较靠手工整理。工作台把这些收进一个页面，并把「这次实验要准备什么」按当前算法算出来，而不是给所有算法同一张表单。
+
+读者不需要先读完全部机制文档。改算法本身、加新算法时再读第 4 节与 `docs/mechanism/evolution-config.md`。
+
+## 2 启动
+
+```bash
+python3 scripts/rsi_workspace.py serve --port 8765
+```
+
+打开 `http://127.0.0.1:8765/`。服务只绑 `127.0.0.1`，不联网，不需要额外依赖（Python 3 + 本仓已有的 PyYAML）。
+
+- `--root` 指代码与配置所在的检出，默认当前目录。
+- `--base` 指运行时目录，默认锚到同一克隆的主检出 `.s2-replay/evolve`（与 `traces/` 的语义一致；从 worktree 启动也读同一份样本与实验记录）。
+- 端口被占用时换一个；页面顶部左侧会显示实际使用的检出与记录目录。
+
+截图与操作说明见第 7 节。演示数据与真实记录的区别见第 8 节。
+
+## 3 一次实验怎么走
+
+十个页面就是一条流程，顺序可以来回跳，右侧导航常驻：
+
+| 页面 | 做什么 | 落到哪里 |
+|---|---|---|
+| 算法与目标 | 选算法；看它支持的目标、参数与动作 | 只改本次草稿 |
+| 配置 | 看/改全局配置与算法 recipe；写本次覆盖；看生效值与来源链 | `sleuth.config.yaml`、`config/rsi/recipes/*.yaml`（保存时备份） |
+| 种子候选 | 从文件、git 提交、历史候选或内联文本取起点 | 草稿；执行包里的 `seed/` |
+| 实验材料 | 按算法动态列出材料与状态；选样本 | 草稿 |
+| 数据检查 | 格式、重复、角色重叠、答案与证据、泄露风险 | 只出检查结果，不改样本 |
+| 实验约束 | 程序强制 / Agent 遵守 / 人工审核三组约束 | 执行包的 `protocol.md` 与 `AGENT-TASK.md` |
+| 执行包 | 生成目录、看阻塞项、复制 Agent 指令 | `.s2-replay/evolve/workspace/packages/<id>/` |
+| 实验记录 | 读 RSIStore 的真实实验；逐样本分数、成本、原因 | 只读 |
+| 实验对比 | 两到六个实验的条件差异、分数、逐样本、资源与可比性 | 只读 |
+| 草稿 | 保存/载入条件；从历史实验复制下一轮 | `.s2-replay/evolve/workspace/drafts/` |
+
+切换算法时，每个算法未保存的 recipe 编辑留在浏览器缓存里；切回来还在。全局配置只有一份编辑缓存。
+
+### 3.1 配置的四个页签
+
+「全局配置」是 `sleuth.config.yaml` 原文，保存前跑 `sleuth_config.load_config` 与 `load_config_policy` 校验；保存时把旧文件备份到运行时目录。「算法配置」是当前 recipe 原文，校验走 `evolve.recipes`。「实验覆盖」只写参数与预算，不进全局配置与 recipe 原文。「生效值与差异」把每一层来源摊开：
+
+```text
+搜索循环默认值 · gepa → recipe · gepa-default → 本次实验覆盖 → 生效值
+```
+
+合并规则由后端 `scripts/evolve/workspace/config.py` 按 `loop init` 的同一顺序执行，前端不另算一套。
+
+### 3.2 材料状态
+
+每类材料给七件事：用途、是否必需、格式与字段、当前状态、可复用来源、怎么准备、怎么校验。状态只有这几种：
+
+- **已准备**：本次草稿里已经指定。
+- **需要人工确认**：程序判不了，例如优化模型能否被驱动会话调用、场景输入是否齐。
+- **缺失**：必需但没指定；执行包会把它列进阻塞项。
+- **可从已有材料转换**：运行时目录里有历史候选，或样本库里有同类样本。
+- **运行中自动生成**：反馈与逐样本结果，不需要提前准备成数据集。
+- **当前算法不支持**：对照臂不需要优化模型，就是这一类。
+
+样本角色按算法声明出现：GEPA 只有 `eval`，SkillOpt 要 `train` + `dev`，LOO 要 `audit`，ReAPO 要固定 `train` 加独立 `eval`。工作台不会为所有算法显示同一组角色。
+
+### 3.3 执行包
+
+包目录包含：
+
+```text
+package.yaml            实验身份、算法、材料、阻塞项、摘要
+experiment.yaml         ExperimentSpec（仅 loop 家族）
+effective-config.json   生效值与覆盖链
+protocol.md             三组约束
+materials.json          材料状态
+dataset-checks.json     数据检查结果
+samples.json            样本 id、角色与文件路径
+seed/                   种子内容与 seed.json
+config/                 全局配置与 recipe 快照
+AGENT-TASK.md           交给 Agent 的任务与结果回写要求
+results.template.json   逐样本结果模板
+run.md                  执行步骤
+```
+
+`experiment.yaml` 里 control 与 candidate 用同一组评估样本；`AGENT-TASK.md` 给出从仓库根执行的 `experiment arms init/next/apply/result` 命令，以及回写命令：
+
+```bash
+python3 scripts/rsi_workspace.py record --file results.json
+```
+
+`record` 用 `experiments.validate_experiment` 校验后写 RSIStore；逐样本只收 0/1，`baseline` 与 `candidate` 必须评同一组样本。没测到的值写 `null` 或省略，不要填 0。
+
+`ready: false` 的包不要交给 Agent：先照 `blocking` 补齐。
+
+## 4 算法适配层
+
+算法不是前端里的一串分支。每个算法由两处数据描述：
+
+1. **注册表**：`scripts/evolve/loops/registry.py` 的 `LoopSpec`，加 `config/rsi/recipes/*.yaml` 的 recipe。自动发现有 `LoopSpec` 的算法，能力、参数名、样本角色、动作、状态恢复、预算口径都从它读。
+2. **声明文件**：`config/rsi/algorithms/<id>.yaml`。补参数含义、材料要求、预算语义与不支持的能力。没有声明文件也能发现，只是描述较粗。
+
+声明文件的结构：
+
+```yaml
+schema: rsi-algorithm-v1
+id: gepa
+family: loop            # loop | policy
+loop: gepa              # loop 家族必填
+recipe: gepa-default
+targets: [skill, knowledge, tooling, harness]
+param_docs:
+  population: {type: integer, description: 候选池上限}
+material_docs:
+  eval: {required: true, description: 每个候选都在同一组样本上评分}
+budget:
+  defaults: {target_runs: 12}
+  semantics: {target_runs: 每个候选 × 每条样本算一次}
+unsupported: [不规定反思提示词怎么写]
+```
+
+- `family: loop` 的算法由 `loop` / `experiment arms` 通用驱动推进。
+- `family: policy` 的算法没有 `LoopSpec`（AlphaEvolve 走 `ProposalLoop` 与它自己的入口）。声明里写 `policy`、参数、`materials` 与 `execution`；工作台不会把它塞进 `experiment arms`，执行包只给它的入口命令。
+- `material_docs` 可以覆盖自动生成的材料，也可以补新类型（ReAPO 的 `feedback_mode`、AlphaEvolve 的 `correctness_check`）。
+- `capabilities.requiresSamples: false` 表示这类算法的样本由场景提供，执行包不强制选样本库样本。
+
+工作台里没有按算法名的分支。加算法时改的是声明文件与算法分支自己的注册项，不改 `scripts/evolve/workspace/`。
+
+### 4.1 已验证的接入
+
+- **ReAPO**（`rsi/reapo-integration`）：有 `LoopSpec` 与 `reapo-default` recipe，自动发现；声明文件补 `train` 固定角色、独立 `eval`、`feedback_mode`、`optimizer_model`、`rollback_policy`。执行包能生成，`experiment arms init/next` 能取到第一个动作。接入中发现并修了两处实验层限制（对照臂被算进训练集、对照臂的 eval 角色被判为搜索输入），改动在验证分支上。
+- **AlphaEvolve**（`codex/alphaevolve-native`）：没有 `LoopSpec`，用 `family: policy` 声明；材料列初始程序、场景评测器、正确性检查、目标分、特征维度、独立复评样本、提案模型与反馈；执行入口是 `experiments/alphaevolve_demo.py --record` 或 `experiment search --policy alphaevolve`。已有 6 条离线记录能被工作台读取与比较。
+
+两个验证分支由算法分支合并 `rsi/experiment-workspace` 得到，没有把算法分支合进开发分支。
+
+## 5 读取与写入边界
+
+工作台读：
+
+- `sleuth.config.yaml`、`config/rsi/recipes/*.yaml`、`config/rsi/algorithms/*.yaml`
+- 样本库：`.s2-replay/evolve/samples/` 与 `eval/core/samples/`
+- 实验记录：`open_store()`，默认 `.s2-replay/evolve/rsi-events.jsonl`
+- 运行时目录里的历史候选（`selected.py`、`candidate.patch`、`result.json`）
+
+工作台写：
+
+- 全局配置与 recipe 原文（保存时先备份旧内容）
+- 草稿：`.s2-replay/evolve/workspace/drafts/`
+- 执行包：`.s2-replay/evolve/workspace/packages/`
+- 备份：`.s2-replay/evolve/workspace/backups/`
+- 结果回写：只经 `record` 调 `RSIStore.record_experiment`
+
+不写 `knowledge/`、`postmortems/`、`proposals/`、`traces/`，也不改样本文件与评分器。服务的请求体上限 4 MB，只绑本机；路径逃出检出的读写会被拒。
+
+## 6 比较口径
+
+比较页只做确定性整理，不判断哪个算法更好。先看「可比性」再看分数：
+
+- 优化对象、评测面不同 → 不可直接比较。
+- 样本集不完全相同 → 配对表只覆盖交集，分数差混入样本构成差异。
+- 缺逐样本分数 → 不生成配对表，只比总体分与资源。
+- 没声明目标变量 → 无法区分研究变量与意外变化。
+- 预算或随机种子没记录 → 标为需人工确认，不补 0。
+- 不同算法的 `target_runs` 不等价，不能只按轮数或执行次数判定预算公平。
+
+逐样本分数只收 0/1（RSIStore 的 schema）。总体分是逐样本通过率的均值；配对检验只数方向不一致的样本对。柱状图给总体分，折线图给按共同样本序号累计的净改善，表格给逐样本对照。
+
+## 7 验证与截图
+
+```bash
+python3 -m unittest tests.self_evolution.test_workspace \
+  tests.self_evolution.test_rsi_observatory -v
+python3 scripts/rsi_workspace.py bootstrap --json
+python3 scripts/rsi_offline_probe.py --json
+node scripts/rsi_workspace_shots.mjs
+```
+
+- `test_workspace`：算法发现、覆盖优先级、材料状态、数据检查、种子、执行包、写回与比较。
+- `test_rsi_observatory`：只读桥的算法与逐样本字段。
+- `rsi_offline_probe.py`：GEPA 与对照在固定求和场景上的真实执行；`--record` 写回两条实验记录（`EX-OFFLINE-CONTROL-SUM`、`EX-OFFLINE-GEPA-SUM`），用于验证逐样本读数与比较。
+- `rsi_workspace_shots.mjs`：用 Chrome DevTools Protocol 驱动真实页面，产出 `docs/screenshots/rsi-workspace/` 下 14 张操作截图与 `manifest.json`。
+
+截图对应的操作：
+
+1. 切换算法：`01-algorithm`。
+2. 查看/编辑全局配置与算法配置：`02`、`03`。
+3. 修改实验覆盖：`04`。
+4. 生效值与差异：`05`。
+5. 选种子：`06`。
+6. 不同算法的材料要求：`07`（GEPA 的 `eval` 与 SkillOpt 的 `train/dev` 不同）。
+7. 材料检查与数据检查：`07`、`08`。
+8. 生成执行包：`10`。
+9. 真实运行结果：`11`。
+10. 比较多个实验：`12`、`13`。
+11. 从历史实验创建草稿：`11` 页的「从这条生成草稿」，结果在 `14`。
+
+## 8 已知限制
+
+- **逐样本分数只支持 0/1**。RSIStore 的 `per_sample` 校验只收 0/1；连续分数只能在总体分或成本维度里表达。
+- **事件里通常没有参数与预算**。旧记录没有 `budget` / `seed`，比较页把它们标为需人工确认，不做推测。新的执行包会在回写模板里要求填这两项。
+- **起点候选不在实验记录里**。事件记了候选 artifact，没有记基线内容；比较两个实验的改善幅度前，要从执行包的 `seed/` 或 git 提交核对它们是否从同一版本出发，比较页把这一项标为需人工确认。
+- **AlphaEvolve 没有 recipe 配置页**。它的配置在场景 JSON 与入口脚本里；工作台只展示声明与入口，不改场景。
+- **执行包不自动执行**。首版只导出目录与命令，由现有 CLI 或 Agent 执行；没有 Web 调度器。
+- **ReAPO 的完整评分运行未做**。验证跑到 `experiment arms init/next` 为止；完整运行需要判分模型与样本执行，未在本轮消耗。
+- **离线探针不是知识库改进**。`EX-OFFLINE-*` 是固定求和场景的确定性执行记录，标题以「离线探针」开头，结论为 `insufficient`；真实实验记录仍以 RSIStore 里其余记录为准。
+- **工作台不替代 DSH 插件页**。原「实验台」面板保持只读；本页的「实验记录 / 实验对比」是同一份 RSIStore 的更完整读数与比较，不写记录。
+- **配置保存没有多人锁**。保存带 sha 校验，检出被别人改过时拒绝覆盖；同一份文件同时用编辑器改仍可能冲突。

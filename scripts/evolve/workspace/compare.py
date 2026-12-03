@@ -194,7 +194,8 @@ def compare(ws: Workspace, keys: Iterable[str],
     score_rows = []
     for row in selected:
         score_rows.append({
-            "experiment": row["eventId"], "title": row["title"],
+            "experiment": row["experimentId"] or row["eventId"],
+            "eventId": row["eventId"], "title": row["title"],
             "algorithm": row["algorithm"], "decision": row["decision"],
             "baseline": row["baselineScore"], "candidate": row["candidateScore"],
             "delta": (None if row["baselineScore"] is None or row["candidateScore"] is None
@@ -321,6 +322,11 @@ def _comparability(selected: List[Dict[str, Any]], common: List[str],
         checks.append({"id": "seed", "level": "warn", "title": "随机种子不同",
                        "detail": "、".join(_stable(seed) for seed in seeds),
                        "advice": "种子不同会把随机波动混进比较；需要固定种子重跑。"})
+
+    checks.append({"id": "initial_candidate", "level": "manual",
+                   "title": "起点候选未记录",
+                   "detail": "事件记了候选 artifact，没有记基线起点内容；不同起点的改善幅度不可直接比。",
+                   "advice": "比较前从执行包的 seed/ 或 git 提交核对两个实验是否从同一版本出发。"})
     return checks
 
 

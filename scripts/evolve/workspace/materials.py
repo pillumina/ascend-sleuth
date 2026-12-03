@@ -84,8 +84,8 @@ def material_status(ws: Workspace, descriptor: Any, draft: Dict[str, Any],
                 detail = "没有选 target"
         elif material.id == "optimizer":
             status = "confirm"
-            detail = "由宿主会话的 worker 子代理执行"
-            next_action = "确认执行会话能起 worker 子代理；不能时搜索会停在评估动作。"
+            detail = "由驱动会话执行"
+            next_action = "确认执行会话能完成这类动作；不能时搜索会停在评估动作。"
         elif material.state == "generated":
             status = "generated"
             detail = "运行中产生"
@@ -118,13 +118,22 @@ def material_status(ws: Workspace, descriptor: Any, draft: Dict[str, Any],
 
     blocked = [row for row in rows
                if row["status"] in ("missing",) and row["state"] == "required"]
+    pending = counts.get("confirm", 0)
+    if blocked:
+        verdict = f"缺 {len(blocked)} 类必需材料"
+    elif pending:
+        verdict = f"{pending} 类需要人工确认"
+    elif counts.get("convertible"):
+        verdict = f"{counts['convertible']} 类可从已有材料转换"
+    else:
+        verdict = "没有缺失项"
     summary = {
         "total": len(rows),
         "counts": {key: count for key, count in counts.items() if count},
         "blocked": len(blocked),
+        "pending": pending,
         "ready": not blocked,
-        "verdict": ("材料齐全" if not blocked else
-                    f"缺 {len(blocked)} 类必需材料"),
+        "verdict": verdict,
     }
     return {"schema": "rsi-materials-v1", "materials": rows, "summary": summary,
             "notes": ["状态按本次草稿与当前检出计算；缺材料时不要生成执行包。",

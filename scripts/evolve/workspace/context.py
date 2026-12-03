@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """实验工作区的运行上下文：仓库检出、运行时目录与迟加载的读取器。
 
 工作区不复制后端的配置与算法逻辑：配置走 ``sleuth_config`` 与 ``evolve.policy``，
@@ -18,12 +18,13 @@ import yaml
 
 from exec_log_path import resolve_checkout_dir
 from ..adapters.catalog import discover_algorithms
+from ..errors import EvolveError
 
 RUNTIME_DIRNAME = "workspace"
 WORKSPACE_SCHEMA = "rsi-workspace-v1"
 
 
-class WorkspaceError(RuntimeError):
+class WorkspaceError(EvolveError, RuntimeError):
     """工作区取数失败；``code`` 供前端区分可照做的修法。"""
 
     def __init__(self, code: str, message: str, details: Optional[Dict[str, Any]] = None):
