@@ -214,8 +214,11 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
     if not component:
         raise WorkspaceError("E_ARGS", "draft.component is required")
     selection = draft.get("samples") or {}
-    if not isinstance(selection, dict) or not any(selection.values()):
+    requires_samples = bool(descriptor.capabilities.get("requiresSamples", True))
+    if requires_samples and (not isinstance(selection, dict) or not any(selection.values())):
         raise WorkspaceError("E_ARGS", "至少选择一组实验样本")
+    if not isinstance(selection, dict):
+        raise WorkspaceError("E_ARGS", "samples 必须是 角色→样本 id 列表 的对象")
 
     override = draft.get("override") or {}
     effective = effective_config(ws, algorithm_id, override=override,
