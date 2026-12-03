@@ -259,6 +259,14 @@ class HealthFieldTest(FieldTestBase):
         self.assertFalse(any("从没上报" in text for _l, _f, text, _a, _p in findings))
         self.assertTrue(any(d["id"] == "test-dep" and d["last_report"] for d in state["per_deployment"]))
 
+    def test_unregistered_report_is_warned(self):
+        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",
+                                                                encoding="utf-8")
+        findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
+        self.assertTrue(any("没有在 metrics/deployments.yaml 登记" in text
+                            for _l, _f, text, _a, _p in findings))
+
     def test_empty_roster_reports_disabled_channel(self):
         (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",
                                                                 encoding="utf-8")

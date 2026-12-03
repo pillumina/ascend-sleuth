@@ -303,6 +303,13 @@ def _compute_field(root: Path, field_gates: dict):
         findings.append(("warn", "现场读数",
                          f"登记了 {len(roster)} 台部署，没有任何现场报告",
                          "各自跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来", None))
+    roster_ids = {entry["id"] for entry in roster}
+    for dep in sorted(latest):
+        if dep not in roster_ids:
+            findings.append(("warn", "现场读数",
+                             f"报告里的部署 {dep} 没有在 metrics/deployments.yaml 登记",
+                             "在登记表加一行（id / owner / cadence_days）后重跑 python3 scripts/build_field.py",
+                             None))
     today = date.today()
     for entry in roster:
         stamp = latest.get(entry["id"])
