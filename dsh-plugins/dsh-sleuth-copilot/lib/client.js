@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.25.1'
+    const PLUGIN_VERSION = '0.26.0'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -118,6 +118,8 @@ window.__ModuleLoader__.load({
       'hint.unpinned': '状态条已恢复跟随本会话。',
       'title.empty': '诊断状态条',
       'title.error': '诊断状态条暂不可用',
+      'error.noPython': '取不到诊断数据：未找到可用的 Python 3',
+      'error.noPythonHint': '安装 Python 3 后重试。状态条与诊断脚本都依赖它。',
       'action.start': '开始诊断',
       'action.resume': '续接诊断',
       'action.material': '贴材料继续',
@@ -125,6 +127,7 @@ window.__ModuleLoader__.load({
       'action.feedback': '回报结果',
       'action.promote': '升格草稿',
       'action.retry': '重试',
+      'action.copyDetail': '复制详情',
       'action.refresh': '刷新',
       'action.expand': '展开状态条',
       'action.collapse': '收起状态条',
@@ -151,6 +154,7 @@ window.__ModuleLoader__.load({
       'waitingOn.upstream': '等上游',
       'waitingOn.ended': '已收尾',
       'steps': '第 {n}/{m} 步',
+      'stepsOver': '第 {n} 步',
       'stepsShort': '{n}/{m}',
       'chip.miss': '知识库未覆盖',
       'chip.excluded': '已排除 {n} 条',
@@ -204,7 +208,7 @@ window.__ModuleLoader__.load({
       'queue.open': '{n} 单进行中',
       'queue.pending': '{n} 单待回报',
       'queue.sediment': '{n} 单可沉淀',
-      'empty.body': '本会话还没有诊断轨迹。跑一次 /diagnose 后，这一行会显示本会话的第几步、在等什么、下一步做什么。',
+      'empty.body': '本会话还没有诊断轨迹。贴日志或点「开始诊断」后，这里显示第几步、在等什么与下一步。',
       'empty.collapsed': '本会话还没有诊断轨迹',
       'empty.meaning': '数据来自检出里的 traces/；状态判据在 scripts/_trace_state.py。',
       'error.reopen': '数据来自 traces/；判据在 scripts/_trace_state.py。',
@@ -691,6 +695,9 @@ window.__ModuleLoader__.load({
       'kb.laterUnavailable': '稍后没记上：状态条连不上后台，稍后再试。',
       'kb.missing': '没找到 Ascend Sleuth 整页；确认面板包已安装，或稍后再试。',
       'kb.collapsed': '知识库有更新',
+      'kb.collapsedN': '知识库落后 {n}',
+      'kb.panelCollapsedN': '面板代码落后 {n}',
+      'kb.why': '同步后才能查到最近合入的 case',
       'kb.panelCollapsed': '面板代码有更新',
       // 受限档位 fetch 被拒、退回只读探测：远端有新提交、落后数未知。
       'kb.degraded': '远端有新提交（落后数未知）',
@@ -718,6 +725,8 @@ window.__ModuleLoader__.load({
       'hint.unpinned': 'The status bar follows the session again.',
       'title.empty': 'Diagnosis status bar',
       'title.error': 'Diagnosis status bar unavailable',
+      'error.noPython': 'Cannot load diagnosis data: no usable Python 3',
+      'error.noPythonHint': 'Install Python 3, then retry. Both the status bar and the diagnosis scripts need it.',
       'action.start': 'Start diagnosis',
       'action.resume': 'Resume',
       'action.material': 'Continue with logs',
@@ -725,6 +734,7 @@ window.__ModuleLoader__.load({
       'action.feedback': 'Report outcome',
       'action.promote': 'Promote draft',
       'action.retry': 'Retry',
+      'action.copyDetail': 'Copy details',
       'action.refresh': 'Refresh',
       'action.expand': 'Expand status bar',
       'action.collapse': 'Collapse status bar',
@@ -751,6 +761,7 @@ window.__ModuleLoader__.load({
       'waitingOn.upstream': 'upstream',
       'waitingOn.ended': 'closed',
       'steps': 'Step {n}/{m}',
+      'stepsOver': 'Step {n}',
       'stepsShort': '{n}/{m}',
       'chip.miss': 'not in knowledge base',
       'chip.excluded': '{n} excluded',
@@ -804,7 +815,7 @@ window.__ModuleLoader__.load({
       'queue.open': '{n} open',
       'queue.pending': '{n} pending outcome',
       'queue.sediment': '{n} to sediment',
-      'empty.body': 'No diagnosis trace in this session yet. Run /diagnose and this bar shows the step, what it waits for, and what comes next.',
+      'empty.body': 'No diagnosis trace in this session yet. Paste logs or choose Start diagnosis, then this bar shows the step, what it waits for, and what comes next.',
       'empty.collapsed': 'No diagnosis trace in this session yet',
       'empty.meaning': 'Data comes from traces/; status rules live in scripts/_trace_state.py.',
       'error.reopen': 'Data comes from traces/; rules live in scripts/_trace_state.py.',
@@ -1290,6 +1301,9 @@ window.__ModuleLoader__.load({
       'kb.laterUnavailable': 'Could not record the later reminder: the status bar cannot reach the host. Try again later.',
       'kb.missing': 'Ascend Sleuth page not found. Check that the panel package is installed, or try again later.',
       'kb.collapsed': 'Knowledge base has updates',
+      'kb.collapsedN': 'Knowledge base is {n} behind',
+      'kb.panelCollapsedN': 'Panel code is {n} behind',
+      'kb.why': 'Syncing is what makes recently merged cases searchable',
       'kb.panelCollapsed': 'Panel code has updates',
       'kb.degraded': 'The remote has new commits (behind count unknown)',
       'kb.error': 'Background check failed: {time} {reason}',
@@ -1353,6 +1367,7 @@ window.__ModuleLoader__.load({
       '.scp-handle-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--scp-fw-medium);color:var(--scp-text);}',
       '.scp-handle-meta{flex:none;font-variant-numeric:tabular-nums;color:var(--scp-muted);}',
       '.scp-handle-pending{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
+      '.scp-handle-kb{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
       '.scp-handle .scp-chevron{opacity:.65;}',
       '.scp-surface{display:flex;flex-direction:column;gap:6px;padding:6px 10px;border:1px solid var(--scp-border);border-radius:12px;background:color-mix(in srgb, var(--scp-surface) 76%, transparent);transition:border-color 180ms ease,background-color 180ms ease;}',
       '.scp-root[data-mode="bound"] .scp-surface,.scp-root[data-mode="recent"] .scp-surface{padding:7px 10px;}',
@@ -2414,12 +2429,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     function stepsText(extra) {
       const current = Number(extra && extra.currentStep) || 0
       const max = Number(extra && extra.maxSteps) || 6
+      // 超过诊断流程的步数（续接、报告修订会把步号继续往上记）：分母不再表示进度，只报步号。
+      if (current > max) return tr('stepsOver', { n: current })
       return tr('steps', { n: current > 0 ? current : '—', m: max })
     }
 
     function stepsShort(extra) {
       const current = Number(extra && extra.currentStep) || 0
       const max = Number(extra && extra.maxSteps) || 6
+      if (current > max) return tr('stepsOver', { n: current })
       return tr('stepsShort', { n: current > 0 ? current : '—', m: max })
     }
 
@@ -2688,7 +2706,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         : ''
       return [
         '查 ' + row.activeCase + ' 的上游状态（只查上游，不续接诊断；来源 ' + traceSource(row) + '）。',
-        '1) 先跑 python3 scripts/doctor.py --json 确认 gh 已安装并登录' + gap
+        '1) 先跑 python3 scripts/doctor.py --json：GitHub 锚点需要 gh 已安装并登录；'
+          + 'GitCode 或其他主机的锚点不需要 gh（脚本会判「不可查证」，请人工打开 url 核对）' + gap
           + '；不可用就停并报缺口，不要猜。网络是否可用以第 2 步的「不可查证」结局为准。',
         '2) 跑 python3 scripts/verify_upstream_outcomes.py --case ' + row.activeCase
           + ' --dry-run --json 看结论' + known + verified + '。',
@@ -4280,7 +4299,16 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         const kbPanel = kbNotice ? Math.max(0, Number(kbNotice.panel) || 0) : 0
         // 只有面板代码的提交说「面板代码落后」；其余（含读不到改动面的旧状态）说知识库。
         const kbKind = kbNotice && kbNotice.kind === 'panel' ? 'panel' : 'knowledge'
-        const kbTagKey = kbKind === 'panel' ? 'kb.panelCollapsed' : 'kb.collapsed'
+        // 收起态只给短句：落后数未知时退回「知识库有更新」，否则写「知识库落后 N」。
+        const kbTagText = kbNotice
+          ? (kbDegraded
+            ? tr(kbKind === 'panel' ? 'kb.panelCollapsed' : 'kb.collapsed')
+            : tr(kbKind === 'panel' ? 'kb.panelCollapsedN' : 'kb.collapsedN', { n: kbBehind }))
+          : null
+        // 读屏要完整一句：视觉上短的「知识库落后 3」，念出来是「知识库落后 3 个提交」。
+        const kbTagLabel = kbTagText === null
+          ? null
+          : (kbDegraded ? kbTagText : tr(kbKind === 'panel' ? 'kb.panelBehind' : 'kb.behind', { n: kbBehind }))
         const kbWhen = kbNotice && !kbDegraded && kbNotice.checkedAt
           ? tr('kb.checked', { time: shortClock(String(kbNotice.checkedAt)) })
           : ''
@@ -4432,20 +4460,21 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           title: tr('region') + ' v' + PLUGIN_VERSION,
         }
 
-        function renderHandle(title, meta, pending) {
+        function renderHandle(title, meta, pending, kbTag, kbTagLabel) {
           return h('div', { className: 'scp-handle-wrap' },
             h('button', {
               ref: handleRef,
               type: 'button',
               className: 'scp-handle',
               'data-idle': idle ? 'true' : 'false',
-              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (pending ? '，' + tr('chip.feedback') : ''),
+              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (kbTag ? '，' + (kbTagLabel || kbTag) : '') + (pending ? '，' + tr('chip.feedback') : ''),
               title,
               onClick: toggleCollapsed,
             },
               h('span', { className: 'scp-ring', 'aria-hidden': 'true' }),
               h('span', { className: 'scp-handle-title' }, title),
               meta ? h('span', { className: 'scp-handle-meta' }, meta) : null,
+              kbTag ? h('span', { className: 'scp-handle-kb' }, kbTag) : null,
               pending ? h('span', { className: 'scp-handle-pending' }, tr('chip.feedback')) : null,
               IconChevron({ open: false })))
         }
@@ -4524,7 +4553,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                 kbDegraded ? tr('kb.degraded')
                   : tr(kbKind === 'panel' ? 'kb.panelBehind' : 'kb.behind', { n: kbBehind })
                     + (kbWhen ? ' ' + kbWhen : '')),
-              kbPanel > 0 ? h('span', { className: 'scp-kb-notice-note' }, tr('kb.panel')) : null),
+              kbPanel > 0
+                ? h('span', { className: 'scp-kb-notice-note' }, tr('kb.panel'))
+                : (!kbDegraded && kbKind !== 'panel'
+                  ? h('span', { className: 'scp-kb-notice-note' }, tr('kb.why'))
+                  : null)),
             h('span', { className: 'scp-spacer' }),
             h('button', {
               type: 'button',
@@ -4588,6 +4621,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         const failed = s.phase === 'error' || (data && data.ok === false)
         if (failed) {
           const message = s.phase === 'error' ? s.message : (data && data.message ? data.message : tr('title.error'))
+          // 没装 Python 时脚本原话很长，读者要的是「哪件事坏了、装好再重试」。
+          // 原话仍留在 title 与「复制详情」里，供排查与转给支持。
+          const noPython = !!(data && data.ok === false && data.code === 'E_NO_PYTHON')
           if (collapsed) {
             return h('section', Object.assign({}, rootProps, { className: 'scp-root', 'data-mode': 'error', 'data-tone': 'error' }),
               renderHandle(tr('title.error'), null, false))
@@ -4597,11 +4633,17 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               h('div', { className: 'scp-head' },
                 h('span', { className: 'scp-ring', 'aria-hidden': 'true' }),
                 h('span', { className: 'scp-badge' }, tr('title.error')),
-                h('span', { className: 'scp-wait', title: message }, message),
+                h('span', { className: 'scp-wait', title: message }, noPython ? tr('error.noPython') : message),
                 h('span', { className: 'scp-spacer' }),
+                noPython ? h('button', {
+                  type: 'button', className: 'scp-btn',
+                  onClick: () => copyAndFlash(message),
+                }, tr('action.copyDetail')) : null,
                 h('button', { type: 'button', className: 'scp-btn', onClick: () => refresh(true) }, tr('action.retry')),
                 renderKeepOpen(),
-                renderCollapse())))
+                renderCollapse()),
+              noPython ? h('div', { className: 'scp-hint' }, tr('error.noPythonHint')) : null,
+              hint ? h('div', { className: 'scp-hint' }, hint) : null))
         }
 
         const allRows = (data.all || [])
@@ -4612,7 +4654,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (!primary) {
           if (collapsed) {
             return h('section', Object.assign({}, rootProps, { className: 'scp-root', 'data-mode': 'empty', 'data-tone': 'idle' }),
-              renderHandle(tr('empty.collapsed'), kbNotice ? tr(kbTagKey) : null, false))
+              renderHandle(tr('empty.collapsed'), null, false, kbTagText, kbTagLabel))
           }
           return h('section', Object.assign({}, rootProps, { ref: rootRef, className: 'scp-root', 'data-mode': 'empty', 'data-tone': 'idle', onKeyDown: onRootKeyDown }),
             h('div', { className: 'scp-surface' },
@@ -4798,9 +4840,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             'data-flash': flashStep ? 'true' : 'false',
           }), renderHandle(
             caseTitle(primary),
-            (flashStep || stepsShort(extra)) + (s.stale ? ' · ' + tr('chip.stale') : '')
-              + (kbNotice ? ' · ' + tr(kbTagKey) : ''),
-            isPending(primary)))
+            (flashStep || stepsShort(extra)) + (s.stale ? ' · ' + tr('chip.stale') : ''),
+            isPending(primary),
+            kbTagText,
+            kbTagLabel))
         }
 
         return h('section', Object.assign({}, rootProps, {

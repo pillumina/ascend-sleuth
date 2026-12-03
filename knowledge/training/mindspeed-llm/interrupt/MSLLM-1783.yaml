@@ -1,0 +1,80 @@
+# MSLLM-1783 —— mxfp8 量化迁移到 FSDPTurbo 后本地 QuantizeConfig 字段名与上游不配套：量化配置整体传给 build_model_converter 触发 AttributeError、量化被静默跳过；QuantizeConfig 改为继承 FSDPTurbo 基类补齐字段（PR !4962 已合入）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1783（1 评论；resolved）
+# pre-triage: new_pattern —— MSLLM-1667 同为 FSDP2+FP8 主题，但根因是 A2 硬件不支持 FP8 权重格式（改 BF16 权重）；本条是 QuantizeConfig 字段名与 FSDPTurbo 上游不配套的代码 bug（PR !4962 补字段），根因与修复均不同
+cases:
+  - id: MSLLM-1783
+    title: "FSDP2 开 mxfp8 量化（--model.quant_recipe_name mxfp8）启动报 AttributeError：mxfp8 路径迁移到 FSDPTurbo 包后，本地 QuantizeConfig 字段名与上游不配套（recipe_name/quant_converters/apply_modules vs quant_recipe/converters/quant_apply_modules），量化配置整体传入 build_model_converter 后读 config.converters 崩溃、量化静默跳过——QuantizeConfig 改为继承 FSDPTurbo 基类并补齐 quant_format/block_size/fsdp_world_size（PR !4962）"
+
+    category: interrupt
+    tags: [fsdp2, mxfp8, quantization, fsdp-turbo, field-mismatch, code-bug, startup-failure]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []     # issue 与 PR 均只写 master 分支，未给 MindSpeed-LLM 自身版本号或 milestone，待补
+
+    investigation_quality: high          # 作者给出完整字段映射表、复现步骤与三个失效点
+
+    symptoms:
+      - "FSDP2 训练配置 mxfp8 量化（--model.quant_recipe_name mxfp8 --model.quant_converters quantize.linear.mx quantize.moe.mx）后启动报 AttributeError：ModelConvertersContainer.__init__ 读 config.converters 失败"
+      - "绕过崩溃点后量化被静默跳过：FSDPTurbo 门控读 config.quant_recipe 得 None，直接 return，量化从未生效"
+      - "get_mxfp8linear_config 读 quant_format、block_size、fsdp_world_size 字段失败，本地 QuantizeConfig 没有这三个字段"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1783
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1783
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1783"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/4962"
+
+    verification:
+      source: upstream-fix-merged
+      detail: 'issue #1783（resolved，2026-09-15 关闭）；修复 PR !4962 已合入 master（2026-09-15），变更文件 mindspeed_llm/fsdp2/distributed/parallel_engine_config.py、mindspeed_llm/fsdp2/distributed/mindspeed_parallel_engine.py、mindspeed_llm/fsdp2/models/model_factory.py、mindspeed_llm/fsdp2/utils/arguments.py 已核对到所述字段名改动'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'AttributeError|converters' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*(AttributeError|converters)"
+      fallback:
+        command_template: "grep -rE 'quant_recipe|recipe_name|_BaseQuantizeConfig' mindspeed_llm/fsdp2/distributed/parallel_engine_config.py | head -5"
+        rank_selector: coordinator
+        expected: "regex:.*(quant_recipe|recipe_name|_BaseQuantizeConfig)"
+
+    diagnosis:
+      - step: 1
+        check: "FSDP2 + mxfp8 量化启动时栈是否崩在 MindSpeedParallelEngine.apply_quantization_modules() → build_model_converter → ModelConvertersContainer.__init__ 的 AttributeError（读 config.converters）？"
+        expected: "是 → 本地 QuantizeConfig 字段 quant_converters 与 FSDPTurbo 期望的 converters 不配套"
+      - step: 2
+        check: "进程没崩但量化没生效？核对 quantization_plan.quant_recipe 是否为 None、字段是否仍叫 recipe_name？"
+        expected: "是 → 字段名不配套使 FSDPTurbo 门控提前返回，量化静默跳过"
+      - step: 3
+        check: "修复：升级到含 PR !4962 的版本（QuantizeConfig 继承 FSDPTurbo 基类，字段对齐 quant_recipe/converters/quant_apply_modules/quant_ignored_modules，新增 quant_format/block_size，fsdp_world_size 从 fully_shard_parallel_size 推导）？"
+        expected: "是（PR 已合入 master；CLI 参数名不变，新增 --model.quant_format 与 --model.quant_block_size 带默认值）"
+        fix_on_mismatch: "升级后仍复现 → 回 Tier 3：核对版本是否含 !4962，确认 3rdparty/FSDPTurbo 子模块与 MindSpeed-LLM 配套"
+        rollback: "无临时规避：字段名不配套属代码 bug，旧版本上关闭 mxfp8 量化参数可绕开崩溃（量化同样不生效）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch                 # parallel_engine_config.py/model_factory.py/mindspeed_parallel_engine.py/arguments.py，PR !4962 已合入
+
+    root_cause: >
+      mxfp8 量化路径迁移到消费 FSDPTurbo 包后，本地 QuantizeConfig
+      （mindspeed_llm/fsdp2/distributed/parallel_engine_config.py）的字段名
+      没有跟随上游改名：本地 recipe_name/quant_converters/apply_modules/
+      ignored_modules 对应 FSDPTurbo 的 quant_recipe/converters/
+      quant_apply_modules/quant_ignored_modules，且缺 quant_format、
+      block_size、fsdp_world_size 三个字段。该配置对象整体传给
+      build_model_converter 后，ModelConvertersContainer.__init__ 读
+      config.converters 抛 AttributeError；即使绕过，门控读 config.quant_recipe
+      恒为 None，量化被静默跳过。修复让本地 QuantizeConfig 继承 FSDPTurbo 的
+      QuantizeConfig 基类以随上游演进（PR !4962，变更文件已核对合入）。
+
+    fix: >
+      升级到含 PR !4962 的 MindSpeed-LLM master：QuantizeConfig 继承
+      FSDPTurbo 基类、字段名对齐，新增 CLI 参数 --model.quant_format
+      （默认 E4M3）与 --model.quant_block_size（默认 32），既有启动脚本
+      不需要改参数名。
+    rollback: "旧版本上从启动参数移除 mxfp8 量化相关参数（崩溃消失，但量化不生效）"

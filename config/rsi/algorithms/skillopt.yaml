@@ -1,0 +1,57 @@
+schema: rsi-algorithm-v1
+id: skillopt
+title: SkillOpt
+family: loop
+loop: skillopt
+recipe: skillopt-fast
+description: 批次分组反思 + 全量 dev 严格采纳；当前只含快更新。
+targets: [skill, knowledge, tooling, harness]
+param_docs:
+  epochs:
+    type: integer
+    description: 每个 epoch 遍历一遍训练样本；调大更稳但更慢。
+  batch_size:
+    type: integer
+    description: 每批样本数；上下文不够时调小。
+  reflection_minibatch:
+    type: integer
+    description: 每次反思分组的样本数；小样本建议 2。
+  success_threshold:
+    type: number
+    description: 高于该分数进成功组，其余进失败组。
+  rejected_memory:
+    type: integer
+    description: 被拒提案保留条数；0 表示不保留。
+  max_steps:
+    type: integer|null
+    description: 最多跑多少个批次；null 表示按 epochs 跑完。
+  seed:
+    type: integer
+    description: 打乱与选择的可复现种子；不是种子候选。
+material_docs:
+  seed:
+    required: true
+    description: 起点候选文本；每个 epoch 都从当前被采纳版本继续。
+  train:
+    required: true
+    description: 批次反思的输入样本；不参与最终判定。
+  dev:
+    required: true
+    description: 每批改动后全量复评；严格高于现任才采纳。与训练样本必须分开。
+  feedback:
+    required: false
+    state: generated
+    description: 成功组与失败组的逐样本结果；运行中产生。
+budget:
+  defaults:
+    target_runs: 30
+    worker_calls: 12
+  semantics:
+    target_runs: train 与 dev 的每次评分都计入。
+    worker_calls: 反思与合并调用次数。
+  fairness: 同一 train/dev 划分与相同 target_runs 下比较参数；换划分后分数不可直接比。
+feedback:
+  produces: [score, feedback]
+  consumes: [sample_result]
+unsupported:
+  - 当前只含快更新，慢更新与跨轮记忆不在本版范围。

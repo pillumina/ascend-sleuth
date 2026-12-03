@@ -30,6 +30,9 @@ transition 事件；面板、skill、终端都调它。
 退出码：0 成功；2 参数/必填/转移不合法（E_SCHEMA）；3 状态已变（E_STATE_CHANGED）；
 4 写入后校验失败，已回滚（E_IO）；5 文件操作被系统拒绝（E_PERM，带路径与系统原因）；
 6 trace 不存在（E_NOT_FOUND）；7 脚本版本与词表不匹配（E_SCHEMA_VERSION）。
+
+状态进入终态时会对当前这一单跑一遍字段自检（事件 output/reason、顶层未登记字段）：
+不合格打到 stderr 并写进 `--json` 的 `warnings`，不改变退出码，也不阻止收尾。
 """
 
 from __future__ import annotations
@@ -471,8 +474,14 @@ def pick_action(doc: dict, vocab: dict, derived: dict, args, allowed: list | Non
     return candidates[0]
 
 
-def build_ending(choices: list[str], args) -> dict:
-    kind = args.kind
+def build_ending(choices: list[str], args, default: str | None = None) -> dict:
+    """收尾方式：显式 --kind 优先，其次动作声明的缺省值，最后单候选自动取。
+
+    缺省值的作用是保持「已定位」单条收尾命令的旧用法：`--to resolved` 不写 --kind 仍记
+    root_cause；要记「规避已验证」时显式 `--kind workaround`。多候选而没有缺省值的动作
+    （如补记收尾方式）仍然必须指定。
+    """
+    kind = args.kind or default
     if not kind and len(choices) == 1:
         kind = choices[0]
     if not kind:
@@ -492,6 +501,9 @@ def build_ending(choices: list[str], args) -> dict:
     if kind == "duplicate" and not (ending["duplicate_of"].startswith("case:")
                                     or ending["duplicate_of"].startswith("session:")):
         raise Fail("E_SCHEMA", "重复对象要写成 case:<id> 或 session:<id>", requirements=["ending.duplicate_of"])
+    if kind == "workaround" and not ending["note"].strip():
+        raise Fail("E_SCHEMA", "规避已验证需要填写收尾说明：规避措施与仍缺的证据",
+                   requirements=["ending.note"])
     return ending
 
 
@@ -644,11 +656,14 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
                       "mustExist": list(base["mustExist"]) + (
                           list(base["mustExistIfCase"]) if derived["caseKind"] == "case" else [])}
             choices = list(kinds)
+            default = base.get("endingDefault")
         elif action["id"] == "backfill-ending":
             choices = [e["value"] for e in vocab["endings"] if cur_status in e["statuses"]]
+            default = None
         else:
             choices = [c["value"] for c in action["endingChoices"]]
-        ending = build_ending(choices, args) if choices else None
+            default = action.get("endingDefault")
+        ending = build_ending(choices, args, default) if choices else None
         if ending:
             action = {**action,
                       "requires": list(action["requires"]) + kind_requires(vocab, ending["kind"])}
@@ -793,6 +808,19 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
     if candidate_info is not None:
         result["changed"] = ["sediment_candidates", "updated_at"]
         result["candidate"] = candidate_info
+    # 收尾自检：状态刚进入终态时，对当前这一单跑一遍字段检查，把问题当场报出来。
+    # 不阻止收尾（写盘已经完成），也不改退出码；导入失败、清单读不到都只降级为警告。
+    # 只查「从非终态进入终态」：补记/改收尾在已终态老单上重跑时不重复警告历史缺口。
+    if (args.field is None
+            and not is_terminal(vocab, str(before.get("status") or ""))
+            and is_terminal(vocab, str(after.get("status") or ""))):
+        try:
+            from verify_trace_status import trace_field_warnings  # 收尾才用，避免常态加载校验链
+            warnings = trace_field_warnings(root, after, sid)
+        except Exception as exc:  # 自检坏了不能把一次已经写盘的成功收尾报成失败
+            warnings = [f"字段自检没跑成：{exc}"]
+        if warnings:
+            result["warnings"] = warnings
     return result
 
 
@@ -971,6 +999,10 @@ def main(argv=None) -> int:
             print(f"已回写：候选 #{c.get('candidateIndex')} → produced（{c.get('refId')}）")
         else:
             print(f"已记录：{result.get('from')} → {result.get('to')}（{args.session_id}）")
+        if result.get("warnings"):
+            print("收尾自检：以下字段不合格（不阻止收尾）", file=sys.stderr)
+            for message in result["warnings"]:
+                print("  - " + message, file=sys.stderr)
         return 0
     except Fail as exc:
         payload = {"ok": False, "code": exc.code, "message": exc.message, **exc.extra}

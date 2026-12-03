@@ -1,0 +1,75 @@
+# MSLLM-1911 —— TFT 回滚恢复偶发 DataLoader worker 异常退出（num_workers=2）：回滚重建 DataLoader 造成 worker 生命周期反复切换，开启高可用时启用 persistent_workers 并重置采样器复用 worker 修复（PR !5125/!5126 已合入）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1911（2 评论；Milestone MindSpeed 26.3.0，resolved）
+# pre-triage: new_pattern —— training/mindspeed-llm 无 TFT 回滚/DataLoader worker 类 case；最近的 MSLLM-1780（FSDP2 续训日志统计）与 MSLLM-1526（helpers_cpp 缓存）同涉恢复/重建，但根因与修复均不同
+cases:
+  - id: MSLLM-1911
+    title: "TFT 回滚恢复偶发 RuntimeError: DataLoader worker exited unexpectedly with exit code 1（num_workers=2，single/cyclic 采样器）：回滚重建 DataLoader 与迭代器造成 worker 生命周期反复切换，偶发 worker 退出；高可用场景启用 persistent_workers 并重置采样器复用现有 worker 修复（PR !5125/!5126）"
+
+    category: interrupt
+    tags: [tft, high-availability, rollback, dataloader-worker, num-workers, intermittent]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.2.0", "master"]     # issue 适用分支；修复 PR base 分别为 26.2.0 与 master，随 MindSpeed 26.3.0 发布
+
+    investigation_quality: medium        # 十余次运行出现一次、未取得 worker stderr；worker 首个故障原因未确认，机制层根因与修复方向明确
+
+    symptoms:
+      - "TFT 回滚恢复时父进程报 RuntimeError: DataLoader worker (pid xxx) exited unexpectedly with exit code 1. Details are lost due to multiprocessing，栈顶在 torch 的 signal_handling._error_if_any_worker_fails（gc.collect() 处触发检测）"
+      - "多进程数据加载（--num-workers 2）下偶发：约十余次运行出现一次；--dataloader-type single 下已观察到，--num-workers 0 未复现"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1911
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1911
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1911"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5126"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5125"
+
+    verification:
+      source: upstream-fix-merged
+      detail: 'issue #1911（Milestone 26.3.0）；修复 PR !5126（base 26.2.0）与 !5125（master）已合入（2026-09-30），变更文件 mindspeed_llm/core/high_availability/tft_rollback.py、mindspeed_llm/tasks/high_availability/dataloader_patch.py、mindspeed_llm/features_manager/high_availability/high_availability.py 已核对到所述 persistent_workers/采样器重置改动'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'DataLoader worker .* exited unexpectedly' {{log_path}}"
+        rank_selector: any
+        expected: "regex:.*DataLoader worker \\(pid [0-9]+\\) exited unexpectedly"
+      fallback:
+        command_template: "grep -E 'tft|rollback|num.workers' {{config_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*num.workers"
+
+    diagnosis:
+      - step: 1
+        check: "TFT 高可用训练回滚恢复阶段报 DataLoader worker exited unexpectedly（exit code 1），且仅在 num_workers>0 时偶发？"
+        expected: "是 → 回滚重建 DataLoader 的 worker 生命周期切换问题，不是数据集本身损坏"
+      - step: 2
+        check: "关掉多进程（--num-workers 0）是否能避开该偶发退出？"
+        expected: "是 → 进一步确认与 worker 进程生命周期相关"
+      - step: 3
+        check: "修复：升级到含 PR !5125/!5126 的版本（高可用时启用 persistent_workers、回滚重置 single/cyclic 采样器复用 worker）？"
+        expected: "是（PR 已合入 26.2.0 与 master，随 26.3.0 发布）"
+        fix_on_mismatch: "升级后仍偶发 → 回 Tier 3：issue 原文声明是否完全消除需 NPU/TFT 场景验证，按报错栈另查 worker stderr"
+        rollback: "临时用 --num-workers 0（单进程加载，吞吐有损）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch                 # tft_rollback.py/dataloader_patch.py/high_availability.py，PR !5125/!5126 已合入
+
+    root_cause: >
+      MindIO TFT 回滚恢复会重建 DataLoader 与数据迭代器。多进程加载下 worker
+      反复创建销毁，偶发 worker 异常退出（首个故障原因未确认，父进程只在
+      gc.collect() 处检测到退出码 1）。issue 作者的机制层结论与修复方案：仅在
+      开启高可用时给标准 map-style DataLoader 启用 persistent_workers，回滚时
+      重置 single/cyclic 采样器并复用现有 worker，减少 worker 生命周期切换；
+      PR !5125/!5126 已按此合入（变更文件已核对）。是否完全消除原始异常需
+      NPU/TFT 场景验证。
+
+    fix: >
+      升级到含 PR !5125（master）/!5126（26.2.0）的 MindSpeed-LLM 版本；
+      升级前临时用 --num-workers 0 规避偶发退出。
+    rollback: "--num-workers 0（单进程加载，吞吐下降）"

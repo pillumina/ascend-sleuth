@@ -507,11 +507,11 @@ async function main() {
   // 全 0 行由面板客户端按同一判据过滤（见 dsh-plugins/ev-panel/panel-client.js 的 TallySection）。
   // 源码层钉住 tally 渲染：全 0 行过滤与 mis 字段名只在有数据的分支才执行，CI 的干净检出
   // 走不到；用源文件断言防止回退成「按 tally.length 占位」或读不存在的 misdiagnoses 字段。
-  expect('tally 行按非零计数过滤，mis 读 trace_mis',
-    /const tallyRows = \(tally \|\| \[\]\)\.filter\(c => \(c\.trace_mis \|\| 0\) > 0 \|\| \(c\.s2_candidate \|\| 0\) > 0\)/.test(evSrc) &&
-    /'mis=' \+ \(c\.trace_mis \|\| 0\)/.test(evSrc))
+  expect('tally 行按非零计数过滤，mis 与先验两列都读',
+    /const tallyRows = \(tally \|\| \[\]\)\.filter\(c => \(c\.trace_mis \|\| 0\) > 0 \|\| \(c\.prior_basis \|\| 0\) > 0 \|\| \(c\.s2_candidate \|\| 0\) > 0/.test(evSrc) &&
+    /'mis=' \+ \(c\.trace_mis \|\| 0\)/.test(evSrc) && /先验=' \+ c\.prior_basis/.test(evSrc))
   const tallyRows = (board && board.tally) || []
-  const tallyHasSignal = tallyRows.some(r => (r.trace_mis || 0) > 0 || (r.s2_candidate || 0) > 0)
+  const tallyHasSignal = tallyRows.some(r => (r.trace_mis || 0) > 0 || (r.prior_basis || 0) > 0 || (r.s2_candidate || 0) > 0)
   if (tallyHasSignal) {
     expect('tally 有归因 → 渲染表格、不出现空态文案',
       !/尚无归因事件/.test(ev.text) && tallyRows.some(r => ev.text.includes(r.id)))
@@ -2341,6 +2341,8 @@ _MS._run_no_pipe = no_fallback`)
           await ui.pump(6)
           ui.click('改状态'); await ui.pump(2)
           ui.clickExact('补记收尾方式'); await ui.pump(2)
+          // 「已定位」的收尾方式现在有根因明确与规避已验证两种，补记时要先选一种。
+          ui.setSelect('收尾方式', 'root_cause'); await ui.pump(2)
           const t1 = ui.text()
           expect('命令兜底：补记收尾方式给的是同一条写入口，payload 只带 kind、不带 to',
             /trace_transition\.py s-noend/.test(t1) && /--payload-base64=/.test(t1)
@@ -2355,7 +2357,31 @@ _MS._run_no_pipe = no_fallback`)
           try { decoded = JSON.parse(Buffer.from(tok, 'base64').toString('utf8')) } catch (e) { decoded = null }
           expect('命令兜底：命令里的 base64 解回的就是这份 payload（不是拼给人看的假 token）',
             !!decoded && decoded.kind === 'root_cause' && !decoded.to, tok.slice(0, 48))
-          // 点复制必须当场有反馈。渲染检查里没有可用剪贴板（document 桩没有 createElement），
+          // 「规避已验证」是结论成立、根因未定位的收尾档：必须写清规避措施与还缺的证据。
+        {
+          const st = byId['s-progress']
+          const ui = interactiveRender(ascSrc, { sessionId: 'sess-1' }, hostFor(st))
+          await ui.pump(6)
+          ui.click('改状态'); await ui.pump(2)
+          ui.clickExact('已定位'); await ui.pump(2)
+          ui.setSelect('收尾方式', 'workaround'); await ui.pump(2)
+          expect('状态编辑器：选「规避已验证」时出现收尾说明输入位', /收尾说明/.test(ui.text()), ui.text().slice(-300))
+          ui.clickExact('确认收尾'); await ui.pump(2)
+          expect('状态编辑器：选「规避已验证」不填说明时被拦下', /需要填「收尾说明」/.test(ui.text()), ui.text().slice(-300))
+          // 说明要真的进得了写入口：面板两条写路径（RPC payload 与复制命令）都不能丢 ending.note
+          ui.setSelect('收尾说明', '关闭 MTP 后 0/1024；根因未定位'); await ui.pump(2)
+          const cmd = ui.text()
+          const tok = (cmd.match(/--payload-base64=([A-Za-z0-9+/=]+)/) || [])[1] || ''
+          let decoded = null
+          try { decoded = JSON.parse(Buffer.from(tok, 'base64').toString('utf8')) } catch (e) { decoded = null }
+          expect('命令兜底：规避已验证的收尾说明进 payload（ending.note 不被丢）',
+            !!decoded && decoded.kind === 'workaround' && /关闭 MTP/.test(String(decoded.note || '')), tok.slice(0, 64))
+          // RPC 写路径在 host 侧，render check 渲染不到；用源码断言钉住字段清单，防它以后又被删掉
+          const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+          expect('面板 host 写入口透传 ending.note（否则规避已验证永远写不进去）',
+            /'ending\.note'/.test(hostSrc), 'panel-host.js 的 payload 字段清单里没有 ending.note')
+        }
+        // 点复制必须当场有反馈。渲染检查里没有可用剪贴板（document 桩没有 createElement），
           // 所以断言的是失败那一支：它同样要出现在按钮旁边，而不是几步之外的提示位。
           ui.clickExact('复制命令'); await ui.pump(3)
           expect('命令兜底：点复制就地给反馈（失败也写在按钮旁并带目录）',
@@ -2581,9 +2607,40 @@ _MS._run_no_pipe = no_fallback`)
       // 计数落点从案例字段搬到条目使用记录之后，这句话的动词从「回写」变成了「记结算」。
       expect('占位串分支不做现场结算，且明确不是终态',
         /不要求记 (feedback )?结算|不要求回写 confidence/.test(resumeMd) && /不是终态/.test(resumeMd))
-      const procMd = fs.readFileSync(path.join(repo, 'skills/diagnose/references/diagnosis-procedure.md'), 'utf8')
+      const deliverMd = fs.readFileSync(path.join(repo, 'skills/diagnose/references/steps/6-deliver.md'), 'utf8')
+      // 取值一并钉住：消费端认的是字面量 `pending-investigation`（_trace_state / verify_case_draft / 面板 host），
+      // 只匹配到「→ 占位串」时，换成别的串仍会假绿。
       expect('diagnose 写明未命中时的 case 填占位串（不是 case id）',
-        /未命中但给了建议 → 占位串/.test(procMd))
+        /未命中但给了建议 → 占位串 `pending-investigation`/.test(deliverMd))
+      // 加载链本身要有门：SKILL 与入口页指向的步骤文件必须存在。没有这条时，把 steps 文件改名后
+      // 四条自检仍全绿，而 agent 按指针会读到不存在的路径。
+      const skillMd = fs.readFileSync(path.join(repo, 'skills/diagnose/SKILL.md'), 'utf8')
+      const procMd = fs.readFileSync(path.join(repo, 'skills/diagnose/references/diagnosis-procedure.md'), 'utf8')
+      const loadRefs = []
+      for (const [text, base] of [[skillMd, path.join(repo, 'skills/diagnose')],
+                                  [procMd, path.join(repo, 'skills/diagnose/references')]]) {
+        for (const m of text.matchAll(/`((?:references\/)?steps\/[^`]+\.md)`/g)) loadRefs.push([m[1], base])
+      }
+      const missingLoadRefs = loadRefs.filter(([rel, base]) => !fs.existsSync(path.join(base, rel))).map(([rel]) => rel)
+      expect('diagnose 的 SKILL / 入口页引用的步骤文件都存在',
+        loadRefs.length >= 6 && missingLoadRefs.length === 0, missingLoadRefs.join(', '))
+      // 步骤文件内部的同级引用（`../diagnosis-trace.md` 这类）同样要有门：它们指向步骤文件之外的
+      // 支撑文件，改名时同样会让 agent 读到不存在的路径。
+      const stepDir = path.join(repo, 'skills/diagnose/references/steps')
+      const stepRefs = []
+      for (const f of fs.readdirSync(stepDir).filter(n => n.endsWith('.md'))) {
+        const text = fs.readFileSync(path.join(stepDir, f), 'utf8')
+        for (const m of text.matchAll(/`(\.\.\/[^`]+\.md)`/g)) stepRefs.push(m[1])
+      }
+      const missingStepRefs = stepRefs.filter(rel => !fs.existsSync(path.join(stepDir, rel)))
+      expect('diagnose 步骤文件引用的支撑文件都存在',
+        stepRefs.length >= 5 && missingStepRefs.length === 0, missingStepRefs.join(', '))
+      // 入口页的 Markdown 链接目标（steps/ 与 emergency.md / reference-gaps.md 两类）同样进门：
+      // 这是 agent 按入口页跳转的实际路径，改名后不该静默 404。
+      const routerLinks = [...procMd.matchAll(/\]\(([^)\s]+\.md)\)/g)].map(m => m[1])
+      const missingRouterLinks = routerLinks.filter(rel => !fs.existsSync(path.join(repo, 'skills/diagnose/references', rel)))
+      expect('diagnose 入口页的链接目标都存在',
+        routerLinks.length >= 8 && missingRouterLinks.length === 0, missingRouterLinks.join(', '))
     }
     // 沉淀候选**展开即列出明细**（只给一个数字读者无从判断"为啥是 3 条"），
     // 且 **case 与先验候选分家**（2026-09 重做，起因是实测误读）。

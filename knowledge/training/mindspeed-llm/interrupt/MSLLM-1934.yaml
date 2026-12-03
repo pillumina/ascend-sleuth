@@ -1,0 +1,74 @@
+# MSLLM-1934 —— SFT 同时开启 MTP 与 reset_attention_mask 报 F.pad TypeError: argument 'input' must be Tensor, not list：DecoderPackedMTFDataset MTP 分支把 actual_seq_len 转 list 后仍无条件 F.pad，MTP 分支提前返回修复（关联第二处 sft_trainer 展平缺陷，见 postmortem）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1934（3 评论；报告者源码级定位并给出两处修复方案，社区邀请提 PR，无 fix PR，resolved 标签）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，数据集类候选 MSLLM-1465（--input 路径错）、MSLLM-1526（helpers_cpp 编译缓存）均比对：全库无 MTP/packed dataset 数据布局类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1934
+    title: "SFT 开启 --mtp-num-layers 与 --reset-attention-mask 后第一个 step 取数报 TypeError: pad(): argument 'input' must be Tensor, not list：DecoderPackedMTFDataset.__getitem__ MTP 分支把 actual_seq_len 转成 list 后仍无条件执行 F.pad，MTP 分支直接返回 mtp_res 修复"
+
+    category: interrupt
+    tags: [mtp, packed-dataset, reset-attention-mask, sft, type-error, data-loader]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master@1cb7af3b"]
+
+    investigation_quality: high   # 报告者给出精确 file:line、分支逻辑与两处修复方案，第二处已本地分支维度验证（未上 NPU 四机环境）
+    symptoms:
+      - "SFT 同时开启 --mtp-num-layers 1 与 --reset-attention-mask（常配 --reset-position-ids、packed 数据集）时，第一个训练 step DataLoader 取样阶段所有本地 rank 相同异常，任务被 elastic launcher 终止"
+      - "报错：TypeError: pad(): argument 'input' (position 1) must be Tensor, not list，栈在 mindspeed_llm/tasks/preprocess/decoder_packed_mtf_dataset.py __getitem__ 的 F.pad(actual_seq_len, ...) 一行"
+      - "不开 MTP（仅 reset_attention_mask）时取数正常；报错非 HCCL 超时、非 NPU OOM"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1934
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1934"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1934"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1934（resolved 标签；社区回复邀请提 PR，无 fix PR，修复代码未合入核实）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E \"must be Tensor, not list|decoder_packed_mtf_dataset\" {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*TypeError: pad\\(\\): argument 'input' \\(position 1\\) must be Tensor, not list"
+      fallback:
+        command_template: "grep -nE 'mtp_num_layers|F.pad\\(actual_seq_len' mindspeed_llm/tasks/preprocess/decoder_packed_mtf_dataset.py"
+        rank_selector: coordinator
+        expected: "regex:.*(mtp_num_layers|F\\.pad\\(actual_seq_len)"
+
+    diagnosis:
+      - step: 1
+        check: "报错是否为 F.pad input must be Tensor, not list，且栈指向 decoder_packed_mtf_dataset.py __getitem__？"
+        expected: "是 → MTP 分支把 actual_seq_len 转 list 后未跳过 F.pad"
+      - step: 2
+        check: "仅关闭 --mtp-num-layers（保留 reset_attention_mask）是否取数正常？"
+        expected: "是 → 组合触发，命中本 case"
+      - step: 3
+        check: "修复：仅在 mtp_res is None 时对 Tensor 类型的 actual_seq_len 执行 F.pad，MTP 分支直接返回已构造的 mtp_res？"
+        expected: "是（报告者验证 TypeError 消失；注意第二处缺陷——sft_trainer 取数展平 MTP 维度，修完本处可能接着报 'int' object is not subscriptable，见 postmortem）"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: code-patch            # 修复方向明确（分支内提前 return），上游无 fix PR，代码位以 issue 描述为准
+
+    root_cause: >
+      mindspeed_llm/tasks/preprocess/decoder_packed_mtf_dataset.py 的
+      __getitem__ 中，开启 mtp_num_layers 后分支把 actual_seq_len 由 Tensor
+      转成 Python list（actual_seq_len.tolist()）再构造 mtp_res；随后代码
+      无条件执行 F.pad(actual_seq_len, (0, pad_length), value=-1)，对 list
+      调 F.pad 抛 TypeError。MTP 分支最终返回 mtp_res，该 padding 结果实际
+      不会被使用。报告者源码级定位（issue #1934 正文，decoder_packed_mtf_dataset.py:235）。
+
+    fix: >
+      修改 decoder_packed_mtf_dataset.py：仅在 mtp_res is None 时对 Tensor
+      类型的 actual_seq_len 执行 F.pad，MTP 分支提前返回已构造的 mtp_res。
+      升级 MindSpeed-LLM 到已含该修复的版本；上游无 fix PR，本地可按此方向
+      自行改码。
+    rollback: "关闭 --mtp-num-layers（保留 reset_attention_mask 其余配置不变）"

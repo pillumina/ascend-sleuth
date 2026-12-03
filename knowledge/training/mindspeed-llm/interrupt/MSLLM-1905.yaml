@@ -1,0 +1,77 @@
+# MSLLM-1905 —— HA + reuse_fp32_param 场景 UCE clean 遗漏 residual 存储：clean 只覆盖主参数与 Adam 动量，repair 接收端读 residual 触发 unsafe data 报错
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1905（2 评论；报告者源码定位 + MR !5107 已合入并核对变更文件）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，interrupt 候选 MSLLM-1525（batch_p2p_comm 特性缺口崩溃）、MSLLM-1655（checkpoint 在线加载校验）、MSLLM-1667（A2 不支持 FP8）均读过/比对：全库无 HA 容错恢复（UCE clean/repair）类 case，root_cause 与 fix 均无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1905
+    title: "HA 场景开启 reuse_fp32_param 注入 UCE 后 clean 遗漏 shard_main_param_res_buffers：repair 接收端读 residual 做 BF16→FP32 转换报 RuntimeError: There is unsafe data in the input tensor，MR !5107 统一覆盖全部持久 NPU tensor 修复"
+
+    category: interrupt
+    tags: [high-availability, uce, fault-recovery, reuse-fp32-param, distributed-optimizer, unsafe-data]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.1.0"]           # 触发分支；修复 MR !5107 合入 26.1.0（milestone MindSpeed 26.3.0）
+
+    investigation_quality: high      # 报告者源码定位 residual 独立分配与清理遗漏，修复代码已合入
+    symptoms:
+      - "HA + distributed optimizer + reuse_fp32_param 场景注入 UCE 后，clean 阶段只更新主参数与 Adam 动量，repair 接收端报 RuntimeError: There is unsafe data in the input tensor"
+      - "堆栈：recv_and_load_optim_param_state -> fp16_tensor_to_fp32_tensor -> fp16_tensor_convert_to_fp32_tensor_dis -> workspace[:TRANSPOSE_BF16_BLOCK_SIZE].copy_(residual_space[copy_start:copy_end])"
+      - "check_uce_in_memory 返回 UCE_HIGH_LEVEL（训练 forward 的 query tensor 上注入 UCE）"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1905
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1905"
+
+    source_ref:
+      repo: Ascend/MindSpeed-LLM
+      ref: "accc8db"                 # MR !5107 变更 blob 所在 commit
+      file: mindspeed_llm/core/high_availability/tft_tensor_recovery.py
+      line: 6
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5107（已合入 26.1.0；变更文件 tft_replica_optimizer.py / tft_replica_optimizer_fp16.py / 新增 tft_tensor_recovery.py，与 issue 所述修复一致）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1905 + MR !5107（state: merged，目标分支 26.1.0；已核对变更文件确含 shard_main_param_res_buffers 与 residual buffers 覆盖逻辑）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'There is unsafe data in the input tensor' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*unsafe data in the input tensor"
+      fallback:
+        command_template: "grep -E 'recv_and_load_optim_param_state|UCE_HIGH_LEVEL' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*(recv_and_load_optim_param_state|UCE_HIGH_LEVEL)"
+
+    diagnosis:
+      - step: 1
+        check: "是否 HA 容错场景且开启 reuse_fp32_param？UCE 注入/发生后 clean 报 unsafe data？"
+        expected: "是 → 命中本 case 方向"
+      - step: 2
+        check: "堆栈是否落在 recv_and_load_optim_param_state -> fp16_tensor_to_fp32_tensor 读 residual_space 的转换？"
+        expected: "是 → clean 遗漏 residual/复用 buffer 的安全标记，非通信或数据损坏问题"
+      - step: 3
+        check: "MindSpeed-LLM 是否已含 MR !5107（26.1.0 分支，新增 tft_tensor_recovery.py）？"
+        expected: "含 → 升级后 clean 统一覆盖 original model buffers、residual storage、main params、optimizer state 与辅助设备 tensor（scale/scaler 等）"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: code-patch
+
+    root_cause: >
+      开启 reuse_fp32_param 后，分布式优化器为复用单独分配的 shard_main_param_res_buffers，
+      UCE clean 回调只对主参数与 Adam 动量（param/exp_avg/exp_avg_sq）调 update_npu_tensor_to_safe，
+      遗漏 residual 存储与 scale/scaler 等持久设备 tensor；repair 接收端在接收健康副本前先读
+      residual 做 BF16→FP32 转换，读到未标记安全的内存即报错。
+
+    fix: >
+      升级到含 MR !5107 的 MindSpeed-LLM 26.1.0：该 MR 新增 tft_tensor_recovery.py，
+      将 clean 的安全标记统一为遍历 optimizer buffers（param_data/grad_data）、
+      shard_main_param_res_buffers、optimizer param_groups/state 及 step tensor 与 scaler 字段。
+    rollback: "回退到未含 !5107 的版本（问题复现）"

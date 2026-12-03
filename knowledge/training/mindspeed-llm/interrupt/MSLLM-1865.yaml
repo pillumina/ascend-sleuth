@@ -1,0 +1,74 @@
+# MSLLM-1865 —— LoRA + TND + CP>1 训练失败：TP>1 SP 下 prefix KV 偏移/长度按本地 TP shard 误算（MR !5059 改按整 CP 窗口计算）+ 空 rank 无占位走不同 gather/fused 路径致 collective 顺序不一致，CP=8 报 EI0005、CP=4 hang（MR !5061 加空 rank 占位与排序 anchor）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1865（1 评论，仅机器人模板；结论在两个修复 MR，报告者即修复作者）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，候选 MSLLM-1437（LoRA+uniform 重计算组合未支持，grad norm 为 0 不收敛，precision）、MSLLM-1707（LoRA 启动算子重复注册，interrupt）、MSLLM-1780（FSDP2 续训日志失真，precision）均比对：全库无 TND+CP collective 顺序类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1865
+    title: "LoRA + TND + CP>1 训练报 EI0005（CP=8）或 hang（CP=4）：TP>1 SP 下 prefix KV 偏移按本地 TP shard 误算 + 空 rank 无占位与实 rank 走不同 gather/fused 路径致 collective 顺序不一致，MR !5059/!5061 修复"
+
+    category: interrupt
+    tags: [lora, context-parallel, tnd, sequence-parallel, ei0005, hang, deepseek-v4, code-bug]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []             # issue 未附环境版本与分支号；精确版本待补
+
+    investigation_quality: high   # 报告者即修复作者，两个 MR 给出复现用例（test_tnd_cp*_lora_loss_align）与修复前后对照
+    symptoms:
+      - "LoRA + TND packed sequence + CP=8 训练报 EI0005；CP=4 同配置训练 hang"
+      - "TP>1 sequence parallel + TND + CP + LoRA 下 loss 与单 TP 基线不对齐"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1865
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1865"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1865"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/pulls/5059"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/pulls/5061"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1865（resolved 标签）；两个修复 MR 均注明 fixes #1865 并已合入 master：!5059（merge commit 69cf8b50acf4，2026-09-17）、!5061（merge commit d5ae29e9dd2e，2026-09-21），报告者 isfrapples 即修复创建者，变更文件已核对"
+
+    quickly_check:
+      primary:
+        command_template: "grep -rn 'new_full\\|new_zeros' mindspeed_llm/tasks/models/transformer/deepseek4/csa.py | head -5"
+        rank_selector: coordinator
+        expected: "regex:.(new_full|new_zeros)"
+      fallback:
+        command_template: "grep -E 'EI0005|hang' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.(EI0005|hang)"
+
+    diagnosis:
+      - step: 1
+        check: "LoRA + TND + CP>1 训练是否报 EI0005 或 hang，TP>1 时 loss 与单 TP 基线不对齐？"
+        expected: "是 → 前缀 KV 计算与空 rank collective 顺序问题"
+      - step: 2
+        check: "csa.py 中空 rank 是否构造占位 key_index/weights 使其与实 rank 共用同一 gather/fused 路径？dsa_indexer.py 是否按整 CP 窗口计算 prefix KV 偏移？"
+        expected: "没有占位/仍按本地 TP shard 计算 → 版本含缺陷；已有 → 新版已修，升级即可"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch   # MR !5059（csa.py、dsa_indexer.py）与 !5061（compressor.py、csa.py、dsa_indexer.py + tests）变更文件已核对：!5061 补丁含空 rank 占位 new_full/new_zeros 与 4096-gather 后排序 anchor
+
+    root_cause: >
+      两处缺陷叠加。其一：TP>1 sequence parallel 下 prefix KV 的偏移与长度按
+      本地 TP shard 计算，实际应按整 CP 窗口计算（cu_seqlens_kv 保持全局，
+      SP 只切 hidden states），indexer q/weights 需 gather 到全局序列维
+      （MR !5059 描述）。其二：空 rank（本地无有效 KV）没有占位 key_index/
+      weights/topk，与实 rank 走不同 gather/fused 路径，reduce-scatter 顺序
+      不一致——CP=8 触发 EI0005，CP=4 直接 hang（MR !5061 描述）。
+
+    fix: >
+      升级 MindSpeed-LLM master（含 !5059 与 !5061）：prefix KV 偏移/长度改按
+      每 rank 整 CP 窗口计算并保持 cu_seqlens_kv 全局；空 rank 构造占位
+      key_index（无效索引）、零权重、topk 与 compressed KV，与实 rank 共用同一
+      gather/fused 路径，并把 kv backward anchor 到 4096-gather 之后保证
+      reduce-scatter 顺序一致。MR 测试用例 test_tnd_cp*_lora_loss_align 已验证
+      原 EI0005 与 hang 场景通过。
+    rollback: "该场景暂用 BSND 或 CP=1 跑 LoRA 微调"

@@ -48,6 +48,51 @@ class SaveStateTest(unittest.TestCase):
             self.assertEqual([p for p in Path(td).iterdir() if p.name.endswith(".tmp")], [])
 
 
+class NoCursorTest(unittest.TestCase):
+    """手挑编号的缓存不能写池游标：写进去会把增量/补拉边界挪坏。"""
+
+    def run_cli(self, state: Path, cache: Path, *extra: str):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "issue_filter.py"),
+             "--state", str(state), "--source", "github/x/y",
+             "--cached", str(cache), "--min-comments", "0", *extra],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
+        )
+
+    def _fixture(self, td):
+        state = Path(td) / "ingest-state.json"
+        cache = Path(td) / "picked.json"
+        issue_filter.save_state(state, {"sources": {"github/x/y": {
+            "processed": [],
+            "last_fetch_latest_closed": "2026-09-09T00:00:00Z",
+            "last_fetch_oldest_closed": "2026-08-28T00:00:00Z",
+        }}})
+        cache.write_text(json.dumps([{
+            "number": 1, "title": "t", "comments": 5,
+            "closed_at": "2026-09-01T00:00:00Z", "labels": [],
+        }]), encoding="utf-8")
+        return state, cache
+
+    def test_no_cursor_keeps_fetch_cursors(self):
+        with tempfile.TemporaryDirectory() as td:
+            state, cache = self._fixture(td)
+            proc = self.run_cli(state, cache, "--no-cursor")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            src = json.loads(state.read_text(encoding="utf-8"))["sources"]["github/x/y"]
+            self.assertEqual(src["last_fetch_latest_closed"], "2026-09-09T00:00:00Z")
+            self.assertEqual(src["last_fetch_oldest_closed"], "2026-08-28T00:00:00Z")
+            self.assertIn("游标未更新", proc.stdout)
+
+    def test_pool_fetch_still_updates_cursor(self):
+        with tempfile.TemporaryDirectory() as td:
+            state, cache = self._fixture(td)
+            proc = self.run_cli(state, cache)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            src = json.loads(state.read_text(encoding="utf-8"))["sources"]["github/x/y"]
+            self.assertEqual(src["last_fetch_latest_closed"], "2026-09-01T00:00:00Z")
+            self.assertIn("游标已更新", proc.stdout)
+
+
 class MarkImportedTest(unittest.TestCase):
     def run_cli(self, state: Path, nums: str):
         return subprocess.run(

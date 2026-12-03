@@ -1,0 +1,48 @@
+schema: rsi-algorithm-v1
+id: gepa
+title: GEPA
+family: loop
+loop: gepa
+recipe: gepa-default
+description: 候选池 + 反思变异 + Pareto 选择；按目标执行预算停。
+targets: [skill, knowledge, tooling, harness]
+param_docs:
+  population:
+    type: integer
+    description: 候选池上限。小池子建议 2–4；池子越大，每个候选分到的目标执行越少。
+  min_score:
+    type: number
+    description: 低于或等于该分数的样本进入失败反思；0 表示只把零分样本当失败。
+  seed:
+    type: integer
+    description: 打乱与选择的可复现种子。它不是种子候选，不影响起点内容。
+  select_stage:
+    type: string
+    description: 候选选择节点；默认 select.pareto，按多目标支配关系选。
+  propose_stage:
+    type: string
+    description: 提案节点；定向批评改成 propose.critique。
+material_docs:
+  seed:
+    required: true
+    description: 起点候选文本。GEPA 的所有子代都以它为祖先，所以它决定了可改进的起点。
+  eval:
+    required: true
+    description: 每个候选都要在同一组评估样本上评分；GEPA 用它决定谁进候选池。
+    fields: [id, input.phenomenon, expected.resolution]
+    validate: [样本 id 不重复, 每条样本有 expected.resolution, 样本角色为 eval]
+  feedback:
+    required: false
+    description: 逐样本 score 与反思使用的失败原因；运行中产生，不需要预先准备。
+    state: generated
+budget:
+  defaults:
+    target_runs: 12
+  semantics:
+    target_runs: 每个候选 × 每条样本评一次算一次；候选池越大，能跑的代数越少。
+  fairness: 只在相同样本集与相同 target_runs 下比较 GEPA 的不同参数；与其他算法比轮数没有意义。
+feedback:
+  produces: [score, feedback]
+  consumes: [sample_result]
+unsupported:
+  - 不规定反思提示词怎么写；那由 propose 节点或驱动会话决定。

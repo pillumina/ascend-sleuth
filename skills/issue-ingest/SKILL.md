@@ -3,7 +3,7 @@ name: issue-ingest
 description: >
   从外部 issue 源（GitHub 等）批量导入案例知识：用户说「把这批 issue 沉淀成 case /
   导入某仓的 issue」时用。拉取、过滤、评估后走 to-postmortem 产 case 草稿进 inbox 待审。
-  需要 gh CLI 已登录。
+  GitHub 源需要 gh CLI 已登录；GitCode 源需要 gitcode/gc CLI 已登录（或环境 token）。
 ---
 
 # Issue Ingest
@@ -18,12 +18,14 @@ description: >
 
 1. **gh CLI**：`gh --version` 检查；未安装 → 提示用户安装（`curl -fsSL https://cli.github.com/ | sh` 或包管理），装完重查；
 2. **gh 登录**：`gh auth status` 检查；未登录 → 引导用户 `gh auth login`（选 GitHub.com → HTTPS → **Login with a web browser**，用户浏览器完成授权）——不要替用户输入凭据，等 auth status 通过；
-3. 其他源（GitCode 等）：确认对应 CLI（如 `gitcode-cli`）已装已登录，本 skill 流程以 GitHub 为例，其他源换 CLI 命令即可（缓存格式保持一致：number/title/comments/closed_at/labels/state_reason）。
+3. **GitCode 源**：装 GitCode CLI（`npx -y atomgit-cli@latest install`）并登录（`gitcode auth login --web`，浏览器建 token 后在终端粘贴；也可用 `GITCODE_TOKEN` / `GC_TOKEN` 环境变量，优先级高于本地登录态）。未就绪时 `fetch_issues.py --host gitcode` 会直接报错并给修法，不回落到网页。GitCode 的缓存字段与 GitHub 一致：`number`（转整数）/`title`/`comments`/`closed_at`（取 `finished_at`）/`labels`（取 name）；没有 `state_reason`，filter 按未解析处理（只影响排序，不影响硬过滤）。
 
 ## 输入方式（按需交互：给得越全，问得越少）
 
 ```
 /skill:issue-ingest --repo vllm-project/vllm-ascend --labels triaged [--since <ISO时间>] [--min-comments 3] [--limit 20] [--mode auto|confirm]
+/skill:issue-ingest --repo vllm-project/vllm-ascend --issues 2767,3444,8359   # 只评估指定编号
+/skill:issue-ingest --host gitcode --repo cann/ops-nn --labels bug-report
 /skill:issue-ingest vllm-ascend                        # 半明确：调查后给建议
 /skill:issue-ingest "我想导入些昇腾训练框架的 issue"    # 不明确：引导问框架，再走半明确
 ```
@@ -36,6 +38,7 @@ description: >
 
 - `--repo`：上游仓库（必填；半明确时 agent 从框架名映射，映射不了就问）
 - `--labels`：issue 池（可覆盖 config / 映射表；默认按下表）
+- `--issues`：只取指定编号（逗号分隔），与 `--labels` / `--since` 互斥，`--state` 对它不起作用。用于「人已经挑好这批」的场景（迁移外部 skill、回访已知问题）；输出仍是同一份精简缓存，后续 `issue_filter.py` 加 `--no-cursor` 照常排除已处理编号
 - `--since`：增量游标（从 `ingest-state.json` 的 `last_fetch_oldest_closed` 续拉，或用户指定）
 - `--min-comments`：最少评论数（默认 3，有排查过程的信号）
 - `--limit`：候选上限（默认 20）
@@ -75,9 +78,16 @@ gh api "search/issues?q=repo:<repo>+is:issue+is:closed+label:<候选label>&per_p
 ```bash
 python3 scripts/fetch_issues.py --repo <repo> --state closed --labels <labels> \
   [--since <游标>] --output /tmp/issues-<repo>.json
+# 或：只取指定编号（GitHub 源的 PR 编号会被跳过并打印）
+python3 scripts/fetch_issues.py --repo <repo> --issues 2767,3444,8359 --output /tmp/picked.json
+# 按编号取时，下一步过滤加 --no-cursor（手挑编号不写池游标）
+python3 scripts/issue_filter.py --cached /tmp/picked.json --state ingest-state.json \
+  --source "github/<repo>" --no-cursor
 ```
 
-只拉元数据（不含 body）。输出重定向文件，不进 context。
+只拉元数据（不含 body）。输出重定向文件，不进 context。编号不存在时直接报错，不静默少一条；GitCode 的合并请求编号走 issues 端点会 404，报错会提示核对编号。
+
+`--no-cursor` 的理由：一小组指定编号的 `closed_at` 不代表池的时间边界，写进增量/补拉游标（`last_fetch_*`）会把它们挪坏。
 
 ### 2. 硬过滤 + 启发式排序（0 token）
 

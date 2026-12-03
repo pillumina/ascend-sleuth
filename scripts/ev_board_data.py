@@ -43,6 +43,12 @@ def capacity_cells(root: Path):
     原先这里解析 `knowledge/_index.yaml` 头注里的「容量(...)=N/30」行。那几个数字后来从生成物里
     拿掉了：它们是共享热点，两人并发改不同框架时会撞同一段、或写出漂移的数（根因见
     scripts/index_counts.py 头注）。现在数字从 case 文件现算，没有会腐烂的副本。
+
+    `soft` / `hard` 从 `metrics/gates.yaml` 读（cell_read_soft_tok / cell_read_hard_tok），
+    每格一份：消费方（panel_render_check 的"最贵格子"断言按 tok/hard 取比值）不再各自
+    猜线。此前这里不带阈值，比值全为 0、断言退化成"按插入序取第一格"——格子顺序随
+    入库变化后与面板的"绝对 tok 前 3"错位，CI 才红（2026-11-30 实测）。gates 缺失时
+    两字段缺省，消费方自行退化。
     """
     try:
         import index_counts
@@ -50,10 +56,34 @@ def capacity_cells(root: Path):
         caps = index_counts.capacity_by_ns(index_counts.counts(root))
         toks = {(c["namespace"], c["category"]): c["tok"]
                 for c in index_read_cost.cell_costs(root)["cells"]}
+        gates = _capacity_gate_lines(root)
         for ns_name, cs in caps.items():
             for cat, rec in cs.items():
                 rec["tok"] = toks.get((ns_name, cat))
+                rec["soft"] = gates.get("soft")
+                rec["hard"] = gates.get("hard")
         return caps
+    except Exception:
+        return {}
+
+
+def _capacity_gate_lines(root: Path) -> dict:
+    """从 metrics/gates.yaml 取容量两线（cell_read_soft_tok / cell_read_hard_tok）。
+
+    阈值的唯一数据源就是这份文件（原则二：不变量写进结构）；这里只做读取与
+    传递，不写死数值、不做越界判定——判定归「指标」tab 的体检判决。
+    """
+    try:
+        import yaml
+        doc = yaml.safe_load((root / "metrics" / "gates.yaml").read_text(encoding="utf-8"))
+        out = {}
+        for g in doc.get("gates") or []:
+            gid = str(g.get("id") or "")
+            if gid == "cell_read_soft_tok":
+                out["soft"] = g.get("value")
+            elif gid == "cell_read_hard_tok":
+                out["hard"] = g.get("value")
+        return out
     except Exception:
         return {}
 
@@ -850,7 +880,7 @@ def collect_tally(root):
     agg = component_tally.aggregate(entries)
     return [
         {"id": comp, **v, "traces": sorted(v["traces"])}
-        for comp, v in sorted(agg.items(), key=lambda x: -(x[1]["trace_mis"] + x[1]["s2_candidate"]))
+        for comp, v in sorted(agg.items(), key=lambda x: -(x[1]["trace_mis"] + x[1]["prior_basis"] + x[1]["s2_candidate"]))
     ]
 
 

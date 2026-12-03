@@ -1,0 +1,70 @@
+# MSLLM-1898 —— MoE checkpoint 转换 EP>1 分支 convert_param.py:549 写成 for ep_rank in range(ep_rank)：循环变量覆盖可迭代对象、ep_rank 未定义报 NameError；该代码仅服务 llama3 tp-2d 特性，新版本随 llama3 系列下架修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1898（3 评论；报告者对照同函数其他 range 写法定位；维护者确认笔误并答复随 llama3 下架，milestone MindSpeed 26.3.0，无 fix PR 号）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，checkpoint 类候选 MSLLM-1532（convert_ckpt_v2 GQA 权重错位，precision）、MSLLM-1655（HF 权重在线加载识别失败）均比对：全库无权重转换代码 NameError 类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1898
+    title: "MoE checkpoint 转换 EP>1 分支报 NameError: ep_rank（convert_param.py:549 写成 for ep_rank in range(ep_rank)，应为 range(self.ep_size)）：该代码仅服务 llama3 tp-2d 特性，新版本随 llama3 系列模型下架修复"
+
+    category: interrupt
+    tags: [checkpoint-convert, moe, ep, name-error, code-bug, llama3]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []             # 报告未附触发分支；milestone MindSpeed 26.3.0，精确版本待补
+
+    investigation_quality: medium   # 报告者静态对照同函数写法定位，未附复现日志
+    symptoms:
+      - "MoE 模型 checkpoint 权重转换走 EP>1 分支时一进入即 NameError: ep_rank（或上界取错），栈指向 mindspeed_llm/tasks/checkpoint/convert_param.py:549 的 for ep_rank in range(ep_rank)"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1898
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1898"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1898"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1898（resolved 标签；维护者确认笔误、答复该代码随 llama3 下架且里程碑已关联 PR 但未给 PR 号，代码位未核实）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -nE 'for ep_rank in range' mindspeed_llm/tasks/checkpoint/convert_param.py"
+        rank_selector: coordinator
+        expected: "regex:.*for ep_rank in range\\((ep_rank|self\\.ep_size)\\)"
+      fallback:
+        command_template: "grep -E 'NameError.*ep_rank' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*NameError.*ep_rank"
+
+    diagnosis:
+      - step: 1
+        check: "权重转换是否报 NameError: ep_rank，且栈指向 convert_param.py:549？"
+        expected: "是 → 循环上界写成未定义局部变量 ep_rank"
+      - step: 2
+        check: "convert_param.py:549 当前是 range(ep_rank) 还是 range(self.ep_size)？对照同函数 L523 range(self.pp_size)、L547/578 range(self.tp_size)"
+        expected: "仍是 range(ep_rank) → 版本含缺陷；已是 range(self.ep_size) → 新版已随 llama3 下架该代码，升级即可"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: pending-investigation   # 维护者答复随 llama3 下架并称里程碑已关联 PR，但 issue 未给 PR 号，变更内容未核
+
+    root_cause: >
+      mindspeed_llm/tasks/checkpoint/convert_param.py:549 把循环写成
+      for ep_rank in range(ep_rank)：ep_rank 既非局部变量（L147 self.ep_rank
+      是实例属性）也非已导入符号，应为专家并行规模 range(self.ep_size)
+      （对照 L116 self.ep_size = args_cmd.expert_model_parallel_size、同函数
+      L523 range(self.pp_size)、L547/578 range(self.tp_size)）。维护者确认
+      此为笔误（issue #1898 评论，2026-09-28），并说明该代码仅服务 llama3
+      tp-2d 特性、ep_rank 处无实际作用。
+
+    fix: >
+      升级 MindSpeed-LLM：新版本 llama3 系列模型全面下架，该权重转换代码随
+      之移除（milestone MindSpeed 26.3.0，维护者称里程碑已关联 PR，未给号，
+      待核）。仍在受影响版本时本地改 convert_param.py:549 为
+      for ep_rank in range(self.ep_size):。
+    rollback: "改用非 EP>1 路径做权重转换（或 TP/PP 维度先转换）"
