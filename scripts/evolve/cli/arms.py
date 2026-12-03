@@ -48,7 +48,13 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
         )
         spec = session.spec
         if any(get_loop(arm.loop).fixed_roles for arm in spec.arms):
-            training = {sid for arm in spec.arms for ids in spec.data_for(arm).values() for sid in ids}
+            # 只有固定角色的搜索臂才消耗训练样本；对照臂读 eval 不构成训练集。
+            training = {
+                sid
+                for arm in spec.arms if get_loop(arm.loop).fixed_roles
+                for ids in spec.data_for(arm).values()
+                for sid in ids
+            }
             guard_isolated_samples(args, sorted(training), spec.samples[spec.eval_role])
         _save(state, session)
     except (ExperimentSpecError, LoopError, PolicyError, RecipeError) as exc:
