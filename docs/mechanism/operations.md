@@ -136,7 +136,7 @@
 
 trace 归因的幂等状态在 `.s2-replay/evolve/trace-state.json`：键是 `(source_id, trace_id, content_sha256, attribution_schema)`；同内容同 schema 跳过，trace 内容变化或 schema 升级才重算。`snapshot_id` 由当前活跃 trace 集合再哈希，用来判断状态是否对应当前 trace 集。`traces sync` 会把归因组件映射到 `regions.py` 的可变异区；没有匹配就空，不猜。未来 collector 实现 `TraceSource` 并换 `source_id`，不复制归因/状态机。
 
-metrics 的消费分两跳。诊断只写本地 trace；`trace_entry_activity.py --apply` 把现场使用折成 `metrics/entry-activity.d/<周>.yaml` 并更新共享游标；`metrics_snapshot.py --kind live` 在周界组装 `metrics/timeline.d/<期号>.yaml`；`metrics_field.py --apply` 产出一份只带比率与分母的现场读数，供中心按部署看趋势。groom/PR 提交这些 tracked 源，原始 trace、`metrics/entry-activity.local/` 与 `.local/field-state.json` 不上仓。
+metrics 的消费分三步。诊断只写本地 trace；`trace_entry_activity.py --apply` 把现场使用折成 `metrics/entry-activity.d/<周>.yaml` 并更新共享游标；`metrics_snapshot.py --kind live` 在周界组装 `metrics/timeline.d/<期号>.yaml`；`metrics_field.py --apply` 产出一份只带比率与分母的现场读数，供中心按部署看趋势。groom/PR 提交这些 tracked 源，原始 trace、`metrics/entry-activity.local/` 与 `.local/field-state.json` 不上仓。
 
 `evolve run/brief` 只读 `metrics/timeline.yaml`、`gates.yaml`、`skill-exec-log.yaml` 和 `entry-activity/<部署>.yaml`。缺文件标 unavailable，不补零，也不把本地明细当中心数据。
 

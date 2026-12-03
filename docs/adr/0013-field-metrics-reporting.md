@@ -8,7 +8,7 @@
 
 诊断只写本机 `traces/`（gitignored）。条目使用记录按设计只在同一克隆内累积，跨克隆与跨机不聚合；唯一的跨机通道被写成"聚合值进 `metrics/timeline.d/`"，而路径归属又把 `timeline.d/` 定为每部署一份、不参与合并——"同期名的指标文件也按本仓处理，两份部署的读数混进一条趋势线本身不成立"（`docs/guide/git-workflow.md:136`）。两句话同时成立时，现场数据没有一条路能到中心。
 
-现场留下的三条证据：
+现场留下的三条证据（中心仓指接收各部署上报的仓库）：
 
 - 条目使用记录的源文件自己写着"本机运行行不进 PR"（`metrics/entry-activity.d/2026-W42.yaml:13`），提交 `6cb330f5` 照这条把 77 条本机行从 PR 里移出。历史上一共出现过 363 行，`deployment` 全是同一个值，HEAD 只剩 3 条搬运行。
 - 指南写着"工程师不必为此做额外动作……无需工程师提交"（`docs/guide/metrics.md:205`），与维护流程要求跑 `--apply` 并提交相反。
@@ -21,11 +21,11 @@
 新增**现场读数**通道：由每台部署自己产一份聚合报告，随知识整理的 PR 提交。
 
 - **部署标识**：首次上报时生成在 `.local/deployment-id`（gitignored，锚主检出），形如 `ascend-sleuth-1a2b3c4d`；环境变量 `ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可以显式覆盖。不再按目录名取名——所有 clone 的目录名都相同，分不开。
-- **上报单位**：每次知识整理跑一次 `python3 scripts/metrics_field.py --apply`，产出一份 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。一根报告是**截至此刻的全量累计**，不是增量。
+- **上报单位**：每次知识整理跑一次 `python3 scripts/metrics_field.py --apply`，产出一份 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。一份报告是**截至此刻的全量累计**，不是增量。
 - **上报内容**：只有白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）。带 id 的字段不进：`reference_detail`、`triage_miss_sessions` 留在本机。
 - **本机状态**：`.local/field-state.json` 按 session 保存指标。晚到的现场回报更新同一 session 的结论；`traces/` 被清理不丢历史。
 - **聚合**：`scripts/build_field.py` 每台部署取最新一份报告，再按周把各部署的计数相加（比率按 `ok` / `total` 加权），生成 `metrics/field.yaml`。趋势点是**累计**口径，不是当周增量。
-- **登记表**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at）。没有名册就判不出"该报没报"，只能看到"一份都没有"。
+- **登记表**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at）。没有登记表就判不出"该报没报"，只能看到"一份都没有"。
 - **缺失可见**：`metrics_health.py` 增加现场读数面，报三件事——登记了从没上报、超过约定间隔没上报、登记表长期没有新增。只出 warn，不出 fail：中心不能强迫另一台机器跑命令。
 - **读取边界**：`metrics/timeline.yaml` 的语义不变，仍是中心仓自己的事实快照；现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并；知识内容同样不回流。
 
@@ -45,6 +45,6 @@
 
 - 中心趋势从一条变成两条：中央事实（`timeline.yaml`）与现场读数（`field.yaml`）。报告里引用哪个数要说清楚。
 - 部署迁移到新机器就是新的部署标识，旧机器的历史留在旧标识下；交接时两台都可登记，计数不合并。
-- 登记表与字段白名单都需要人维护。白名单变化要同时改 `scripts/field_report.py`、`docs/mechanism/diagnosis-observability.md` 与本篇。
+- 登记表与字段白名单都需要人维护。白名单变化要同时改 `scripts/field_report.py`、`docs/mechanism/diagnosis-observability.md`、`docs/guide/metrics.md` 与本篇。
 - 体检只报 warn 意味着它不会挡 merge；中心侧真正能挡的是 `build_field.py --check`（源形状、是否登记、生成物一致）与生成物守卫。
 - 现场读数只覆盖诊断侧比率。条目排序分数仍只由本机记录决定，这是有意保留的边界：分数服务于本机检索，不需要跨部署可比。

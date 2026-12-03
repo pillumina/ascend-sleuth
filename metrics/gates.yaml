@@ -23,10 +23,10 @@ freshness:
 # 这三条只出 warn、不出 fail：中心不能强迫另一台机器跑命令，缺数据是事实而不是违规。
 # 判据的读端是 `scripts/metrics_health.py` 的 _compute_field。
 field:
-  # 一台部署超过这个天数没有新报告 = 断供（两个周批周期）。登记表里写了 cadence_days 的
+  # 一台部署超过这个天数没有新报告 = 超期未上报（两个周批周期）。登记表里写了 cadence_days 的
   # 按它自己的约定判；这条是没写时的缺省，也是本机视角（.local/deployment-id）的上限。
   report_stale_days: 14
-  # 登记表连续这么久没有新增部署：说明"开始上报"这一步没人走，或名册在腐烂。
+  # 登记表连续这么久没有新增部署：说明"开始上报"这一步没人走，或登记表长期不更新。
   roster_stale_days: 90
 
 gates:

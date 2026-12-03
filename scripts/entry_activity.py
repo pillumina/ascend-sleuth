@@ -196,21 +196,22 @@ def ensure_deployment_id(root: Path) -> str:
     existing = read_deployment_id(root)
     if existing:
         return existing
-    main = Path(main_checkout(Path(root)) or Path(root)).resolve()
-    base = re.sub(r"[^a-z0-9]+", "-", main.name.lower()).strip("-") or "sleuth"
-    new = f"{base}-{secrets.token_hex(4)}"
     path = deployment_id_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-    except FileExistsError:
-        # 另一个进程刚生成：以盘上那份为准（两个进程不得各用各的 id）
-        return read_deployment_id(root) or new
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(new + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
-    return new
+    with log_lock(path):
+        # 锁内重读：另一个进程可能刚写好；文件存在但为空/非法时（写到一半崩溃、手改），
+        # 不能返回一个没落盘的随机 id——那会让之后每次运行都换一个部署标识。
+        existing = read_deployment_id(root)
+        if existing:
+            return existing
+        main = Path(main_checkout(Path(root)) or Path(root)).resolve()
+        base = re.sub(r"[^a-z0-9]+", "-", main.name.lower()).strip("-") or "sleuth"
+        new = f"{base}-{secrets.token_hex(4)}"
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(new + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        return new
 
 
 def deployment(root: Path, create: bool = True) -> str:

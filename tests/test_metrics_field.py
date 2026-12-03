@@ -149,6 +149,15 @@ class WriterTest(FieldTestBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("不能相加", r.stderr)
 
+    def test_unparseable_trace_is_counted_in_the_report(self):
+        (self.root / "traces" / "bad.yaml").write_text("a: [1, 2\n", encoding="utf-8")
+        r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("跳过无法解析的 trace", r.stderr)
+        doc = self.latest_report()
+        self.assertEqual(doc["skipped_traces"], 1)
+        self.assertEqual(doc["metrics"]["sessions_total"], 2)   # 坏掉的那条不进分母，但缺口有记录
+
     def test_concurrent_applies_do_not_lose_sessions(self):
         """两个 worktree 同时上报：状态是共享运行时件，读-改-写必须互斥。
 
@@ -198,6 +207,18 @@ class IdentityTest(unittest.TestCase):
             self.assertEqual((root / ".local" / "deployment-id").read_text(
                 encoding="utf-8").strip(), first)
             self.assertEqual(ea.read_deployment_id(root), first)
+
+    def test_corrupt_id_file_is_replaced_once(self):
+        """文件存在但为空/非法时不能返回"没落盘的随机 id"，否则每次运行都换部署标识。"""
+        with tempfile.TemporaryDirectory(prefix="dep-id-") as tmp:
+            root = Path(tmp)
+            (root / ".local").mkdir()
+            (root / ".local" / "deployment-id").write_text("", encoding="utf-8")
+            first = ea.ensure_deployment_id(root)
+            second = ea.ensure_deployment_id(root)
+            self.assertEqual(first, second)
+            self.assertEqual(ea.read_deployment_id(root), first)
+            self.assertTrue((root / ".local" / "deployment-id").read_text(encoding="utf-8").strip())
 
     def test_env_beats_generated_id(self):
         with tempfile.TemporaryDirectory(prefix="dep-id-") as tmp:
@@ -258,6 +279,15 @@ class HealthFieldTest(FieldTestBase):
         self.assertEqual(state["reports"], 1)
         self.assertFalse(any("从没上报" in text for _l, _f, text, _a, _p in findings))
         self.assertTrue(any(d["id"] == "test-dep" and d["last_report"] for d in state["per_deployment"]))
+
+    def test_bad_joined_at_does_not_crash_health(self):
+        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        (self.root / "metrics" / "deployments.yaml").write_text(
+            "deployments:\n  - id: test-dep\n    owner: tester\n    joined_at: 2026/11/01\n",
+            encoding="utf-8")
+        findings, _state = mh._compute_field(self.root, {"report_stale_days": 14})
+        self.assertTrue(any("joined_at 不是 YYYY-MM-DD" in text
+                            for _l, _f, text, _a, _p in findings))
 
     def test_unregistered_report_is_warned(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")

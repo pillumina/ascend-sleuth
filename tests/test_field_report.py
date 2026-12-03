@@ -104,6 +104,23 @@ class BuildViewTest(unittest.TestCase):
         self.assertEqual(weeks["2026-W50"]["sessions_total"], 5)  # 累计：dep-a 2 + dep-b 3
         self.assertEqual(weeks["2026-W50"]["deployments"], ["dep-a", "dep-b"])
 
+    def test_earlier_report_is_not_dropped_by_a_later_one(self):
+        """周视图取"截至当周末的最新一份"，不是只看全局最新。
+
+        反例：dep-a 在 W49 与 W50 各一份，只看最新会让 W49 少掉 dep-a 的整份报告。
+        """
+        roster = [{"id": "dep-a", "owner": "a", "cadence_days": 14, "joined_at": None, "note": None},
+                  {"id": "dep-b", "owner": "b", "cadence_days": 14, "joined_at": None, "note": None}]
+        docs = [source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1)),
+                source("dep-b", "2026-12-03T10:00:00+08:00", metrics(sessions=3)),
+                source("dep-a", "2026-12-10T10:00:00+08:00", metrics(sessions=2))]
+        view, errors = fr.build_view(docs, roster)
+        self.assertEqual(errors, [])
+        weeks = {w["week"]: w for w in view["weeks"]}
+        self.assertEqual(weeks["2026-W49"]["sessions_total"], 4)   # 1 + 3，不是只剩 dep-b 的 3
+        self.assertEqual(weeks["2026-W49"]["deployments"], ["dep-a", "dep-b"])
+        self.assertEqual(weeks["2026-W50"]["sessions_total"], 5)   # 2 + 3
+
     def test_unregistered_deployment_is_an_error(self):
         view, errors = fr.build_view([source("ghost-1", "2026-12-01T10:00:00+08:00", metrics())],
                                      ROSTER)

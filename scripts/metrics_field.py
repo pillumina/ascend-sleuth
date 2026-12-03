@@ -163,6 +163,7 @@ def _run(root: Path, args, now: datetime):
         "deployment": dep_label,
         "generated_at": now.isoformat(timespec="seconds"),
         "metrics": metrics,
+        "skipped_traces": len(errors),
         "sources": {
             "traces": f"traces/*.yaml ← {_where(root)}（本机共 {total_sessions} 个 session）",
             "state": f"{fr.STATE_REL.as_posix()}（按 session 累积；最早一次见 updated_at）",
@@ -177,6 +178,7 @@ def _run(root: Path, args, now: datetime):
         "file": report_path.relative_to(root).as_posix() if report_path else None,
         "would_write": bool(report_path),
         "applied": False,
+        "skipped_traces": len(errors),
         "warnings": errors,
     }
 

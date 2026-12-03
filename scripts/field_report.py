@@ -51,7 +51,7 @@ FIELD_FIELDS = COUNT_FIELDS + RATIO_FIELDS + ("by_category_hit", "stop_reasons")
 FEEDBACK_KEYS = ("resolved", "not_resolved", "partial")
 MISS_KEYS = ("lexical_gap", "semantic_path", "routed_unrecorded", "no_triage_event")
 ROSTER_KEYS = ("id", "owner", "cadence_days", "joined_at", "note")
-SOURCE_KEYS = ("deployment", "generated_at", "metrics", "sources", "notes")
+SOURCE_KEYS = ("deployment", "generated_at", "metrics", "sources", "notes", "skipped_traces")
 
 
 # ---------------------------------------------------------------- 形状与求和
@@ -225,6 +225,7 @@ def load_roster(root: Path):
                 date.fromisoformat(str(joined))
             except ValueError:
                 errors.append(f"{ROSTER_REL} 里 {dep} 的 joined_at 不是 YYYY-MM-DD")
+                joined = None      # 坏值不留给读端：体检按它算登记表年龄，会整轮崩掉
         entries.append({"id": dep, "owner": owner, "cadence_days": cadence,
                         "joined_at": str(joined) if joined else None,
                         "note": str(item.get("note") or "").strip() or None})
@@ -271,6 +272,9 @@ def validate_source(doc: dict) -> list:
     if not isinstance(metrics, dict):
         errors.append(f"{rel}: metrics 应为映射")
         return errors
+    skipped = doc.get("skipped_traces", 0)
+    if not isinstance(skipped, int) or isinstance(skipped, bool) or skipped < 0:
+        errors.append(f"{rel}: skipped_traces 应为非负整数（解析失败、没进累计的 trace 数）")
     for key in FIELD_FIELDS:
         if key not in metrics:
             errors.append(f"{rel}: metrics 缺字段 {key}")
@@ -347,7 +351,10 @@ def build_view(sources: list, roster: list):
     """源 + 登记表 → 生成物视图。返回 (view, errors)。纯函数，不读盘。"""
     errors = []
     roster_ids = {r["id"] for r in roster}
-    latest = {}
+    # 每台部署保留**全部**报告（按时间升序）。周视图要取"截至当周结束的最新一份"，
+    # 只看全局最新会把更早那一周的报告丢光（实测：dep-a 在 W49 与 W50 各一份，
+    # W49 只剩别台部署的数，甚至整周消失）。
+    reports = {}
     for doc in sources:
         doc_errors = validate_source(doc)
         if doc_errors:
@@ -361,11 +368,12 @@ def build_view(sources: list, roster: list):
         stamp = parse_stamp(doc)
         if stamp is None:
             continue
-        cur = latest.get(dep)
-        if cur is None or (stamp, doc.get("_path")) > (cur[0], cur[1].get("_path")):
-            latest[dep] = (stamp, doc)
+        reports.setdefault(dep, []).append((stamp, doc.get("_path"), doc))
     if errors:
         return None, errors
+    for dep in reports:
+        reports[dep].sort(key=lambda item: (item[0], item[1]))
+    latest = {dep: items[-1] for dep, items in reports.items()}
 
     deployments = []
     for entry in sorted(roster, key=lambda r: r["id"]):
@@ -374,19 +382,24 @@ def build_view(sources: list, roster: list):
                "cadence_days": entry["cadence_days"],
                "last_report": got[0].isoformat() if got else None}
         if got:
-            row.update(_flatten(normalize_metrics(got[1].get("metrics") or {})))
+            row.update(_flatten(normalize_metrics(got[2].get("metrics") or {})))
         deployments.append(row)
 
     weeks = []
-    for week in sorted({_week_of(stamp) for stamp, _doc in latest.values()}):
+    for week in sorted({_week_of(stamp) for items in reports.values() for stamp, _p, _d in items}):
         end = _week_end(week)
-        picked = {dep: doc for dep, (stamp, doc) in latest.items() if stamp.date() <= end}
+        picked = {}
+        for dep, items in reports.items():
+            eligible = [item for item in items if item[0].date() <= end]
+            if eligible:
+                picked[dep] = eligible[-1][2]
         metrics = sum_metrics(normalize_metrics(d.get("metrics") or {}) for d in picked.values())
         row = {"week": week, "deployments": sorted(picked)}
         row.update(_flatten(metrics))
         weeks.append(row)
 
-    as_of = max((stamp for stamp, _doc in latest.values()), default=None)
+    all_items = [item for items in reports.values() for item in items]
+    as_of = max((item[0] for item in all_items), default=None)
     view = {"schema": SCHEMA,
             "as_of": as_of.isoformat() if as_of else None,
             "deployments": deployments,
