@@ -15,7 +15,7 @@ from evolve.recipes import RecipeError, get_recipe, load_recipes  # noqa: E402
 class RecipeLoadTest(unittest.TestCase):
     def test_shipped_recipes_load(self):
         recipes = load_recipes(ROOT)
-        self.assertEqual(sorted(recipes), ["control", "gepa-default", "skillopt-fast"])
+        self.assertEqual(sorted(recipes), ["control", "gepa-default", "reapo-default", "skillopt-fast"])
         self.assertEqual(recipes["control"].loop, "baseline")
         self.assertEqual(recipes["gepa-default"].loop, "gepa")
         self.assertEqual(recipes["skillopt-fast"].loop, "skillopt")

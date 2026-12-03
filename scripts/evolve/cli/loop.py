@@ -18,7 +18,8 @@ import yaml
 
 from ..loops import LoopError, get_loop, loop_ids, loop_table, restore_loop
 from ..recipes import RecipeError, get_recipe
-from .common import PolicyError, policy_for
+from .common import (PolicyError, action_result, add_action_result_args,
+                     guard_isolated_samples, policy_for, write_state_json)
 
 EXIT_STATE = 1
 EXIT_INPUT = 2
@@ -80,17 +81,15 @@ def _read_wrapper(path: Path) -> Dict[str, Any]:
     if isinstance(data.get("state"), dict) and data.get("loop"):
         return data
     schema = data.get("state_schema")
-    inferred = {"agent-gepa-v1": "gepa", "loo-audit-v1": "loo",
-                "baseline-control-v1": "baseline", "skillopt-fast-v1": "skillopt"}
+    inferred = {get_loop(name).state_schema: name for name in loop_ids()}
     if schema in inferred:
         return {"loop": inferred[schema], "state": data}
     raise LoopError("state is neither a loop wrapper nor a known loop schema")
 
 
 def _save_wrapper(path: Path, loop_id: str, loop: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"loop": loop_id, "state": loop.to_dict()},
-                               ensure_ascii=False, indent=2), encoding="utf-8")
+    data = {"loop": loop_id, "state": loop.to_dict()}
+    write_state_json(path, data)
 
 
 def cmd_loop_list(args: argparse.Namespace) -> int:
@@ -157,6 +156,8 @@ def cmd_loop_init(args: argparse.Namespace) -> int:
         _check_config(spec, cfg)
         cfg.setdefault("decision_log", args.records or (str(state) + ".decisions.jsonl"))
         loop = spec.factory(cfg)
+        if spec.fixed_roles:
+            guard_isolated_samples(args, (sid for role in spec.fixed_roles for sid in cfg["data"][role]))
         _save_wrapper(state, spec.id, loop)
     except (LoopError, PolicyError, RecipeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -178,8 +179,7 @@ def cmd_loop_next(args: argparse.Namespace) -> int:
         loop = restore_loop(str(wrapper["loop"]), wrapper["state"])
         action = loop.next_action()
         _save_wrapper(state, str(wrapper["loop"]), loop)
-        action_path.write_text(json.dumps(action, ensure_ascii=False, indent=2),
-                               encoding="utf-8")
+        write_state_json(action_path, action)
         print(json.dumps(action, ensure_ascii=False, indent=2))
     except LoopError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -201,18 +201,7 @@ def cmd_loop_apply(args: argparse.Namespace) -> int:
             raise LoopError(
                 f"pending action is {action['kind']!r}, not {args.kind!r}"
             )
-        result: Dict[str, Any] = {}
-        if action["kind"] == "evaluate":
-            if args.score is None:
-                raise LoopError("evaluate requires --score")
-            result["score"] = args.score
-            result["feedback"] = args.feedback or ""
-        elif action["kind"] in ("reflect", "merge"):
-            if not args.text_file:
-                raise LoopError(f"{action['kind']} requires --text-file")
-            result["text"] = Path(args.text_file).read_text(encoding="utf-8")
-        else:
-            raise LoopError(f"action {action['kind']!r} is not appliable")
+        result = action_result(args, action["kind"])
         wrapper = _read_wrapper(state)
         loop = restore_loop(str(wrapper["loop"]), wrapper["state"])
         loop.apply(action, result)
@@ -276,11 +265,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     apply_p = sub.add_parser("apply", help="按动作回写结果")
     apply_p.add_argument("--state", required=True)
     apply_p.add_argument("--action", default=None)
-    apply_p.add_argument("--kind", default=None,
-                         choices=["evaluate", "reflect", "merge"])
-    apply_p.add_argument("--score", type=float, default=None)
-    apply_p.add_argument("--feedback", default="")
-    apply_p.add_argument("--text-file", default=None)
+    add_action_result_args(apply_p)
     apply_p.set_defaults(func=cmd_loop_apply)
 
     result = sub.add_parser("result", help="输出循环结果")

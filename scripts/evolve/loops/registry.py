@@ -15,6 +15,7 @@ from .contract import ActionSpec, LoopError, LoopSpec
 from .decisions import DecisionLog
 from .gepa import GepaSession
 from .loo import AuditUnit, LooAudit
+from .reapo import REAPO_STATE_SCHEMA, ReapoLoop
 from .skillopt import SkillOptLoop
 from ..targets.registry import TARGETS
 
@@ -59,6 +60,21 @@ def _gepa_factory(cfg: Dict[str, Any]) -> GepaSession:
         propose_stage=str(cfg.get("propose_stage") or "propose.agent"),
         decision_log=log, run_id=str(cfg.get("run_id") or ""),
         budget=_budget(cfg, 12),
+    )
+
+
+def _reapo_factory(cfg: Dict[str, Any]) -> ReapoLoop:
+    data = cfg.get("data")
+    if not isinstance(data, dict) or set(data) != {"train"} or not isinstance(data["train"], list):
+        raise LoopError("ReAPO accepts only data.train")
+    params = {key: cfg.get(key, value) for key, value in REAPO_LOOP.params.items()}
+    return ReapoLoop(
+        cfg.get("seed_text"), data["train"], **params,
+        target=str(cfg.get("target") or "skill"),
+        component=str(cfg.get("component") or ""),
+        budget=_budget(cfg, 12),
+        decision_log=DecisionLog(cfg["decision_log"]) if cfg.get("decision_log") else None,
+        run_id=str(cfg.get("run_id") or ""),
     )
 
 
@@ -139,6 +155,27 @@ GEPA_LOOP = LoopSpec(
     restore=GepaSession.from_dict,
 )
 
+REAPO_LOOP = LoopSpec(
+    id="reapo",
+    version="v1",
+    kind="search",
+    targets=("skill",),
+    required_roles=("train",),
+    fixed_roles=("train",),
+    actions=(
+        ActionSpec("evaluate", "target", ("action_id", "candidate_id", "sample_id", "skill"),
+                   "评估一个训练样本，返回 score 与可选的训练证据"),
+        ActionSpec("optimize", "worker", ("action_id", "candidate_id", "tools", "observation"),
+                   "读取上一次工具结果，选择下一项优化工具"),
+    ),
+    factory=_reapo_factory,
+    params={"rounds": 3, "optimizer_model": "", "failure_limit": 15,
+            "feedback_mode": "full", "rollback_policy": "agent", "seed": 0},
+    description="由优化代理决定分析、改写、评估与回退，只维护一个活跃版本。",
+    state_schema=REAPO_STATE_SCHEMA,
+    restore=ReapoLoop.from_dict,
+)
+
 LOO_LOOP = LoopSpec(
     id="loo",
     version="v2",
@@ -198,7 +235,7 @@ BASELINE_LOOP = LoopSpec(
 
 LOOPS: Dict[str, LoopSpec] = {
     spec.id: spec.validate()
-    for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP)
+    for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP, REAPO_LOOP)
 }
 
 

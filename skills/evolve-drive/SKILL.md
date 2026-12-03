@@ -23,7 +23,7 @@ python3 scripts/evolve.py loop list
 python3 scripts/evolve.py loop show --loop <搜索循环名>
 ```
 
-当前登记 GEPA、LOO（留一审计）、baseline（对照）与 SkillOpt（快更新）。需要节点组合时另看 `python3 scripts/sleuth_config.py --pipelines`；搜索循环与预设互不替代。
+当前登记 GEPA、ReAPO、LOO（留一审计）、baseline（对照）与 SkillOpt（快更新）。需要节点组合时另看 `python3 scripts/sleuth_config.py --pipelines`；搜索循环与预设互不替代。
 未给 `--loop` 或 `--recipe` 时读 `evolution.policy.experiment.recipe`；recipe 的 `params` 与 `budget` 作为默认，CLI 或 spec 的显式值覆盖。参数与说明在 `config/rsi/recipes/<名>.yaml`。
 
 2. 状态与决策记录锚到主检出的运行时件，使用绝对路径：
@@ -44,7 +44,7 @@ python3 scripts/evolve.py loop init --loop <搜索循环名> --state "$STATE" \
   --config <配置.yaml> --records "$DECISIONS"
 ```
 
-配置是 YAML：`seed_text` 或 `seed_file`；`data` 按搜索循环要求的样本角色给 id 列表；`params` 放搜索循环参数；`target_runs` 与 `worker_calls` 是预算。角色要求随循环不同：GEPA 与 baseline 要 `eval`，SkillOpt 要 `train` 与 `dev`，LOO 要 `audit`。
+配置是 YAML：`seed_text` 或 `seed_file`；`data` 按搜索循环要求的样本角色给 id 列表；`params` 放搜索循环参数；`target_runs` 与 `worker_calls` 是预算。角色要求随循环不同：GEPA 与 baseline 要 `eval`，ReAPO 要 `train`，SkillOpt 要 `train` 与 `dev`，LOO 要 `audit`。
 
 每轮执行三步。
 
@@ -58,9 +58,11 @@ python3 scripts/evolve.py loop next --state "$STATE"
 
 - `target`：按样本输入运行动作里的 `skill`，按评分标准打分，回写 `score` 与 `feedback`。
   - GEPA：`evaluate` 一次一个样本。
+  - ReAPO：`evaluate` 一次跑一个训练样本。回传 `action_id` 与 `score`。按 `feedback_mode` 提供已脱敏的训练反馈。完整模式还可传文本字段 `expected`、`actual` 与 `trace`。
   - SkillOpt：`evaluate` 带 `phase`；`train` 用当前批次，`dev` 用全量验证集。
   - LOO：`evaluate` 带 `unit_id` 与 `variant`；按动作原值回写。
 - `worker`：按动作给的材料写提案。GEPA 的 `reflect` 用失败样例；SkillOpt 的 `reflect` 用 `group`（成功或失败）与 `items`，`merge` 用 `proposals`。需要 target 边界时先跑 `experiment request --target <t> --component <区>`，把 prompt 规则一并交给 subagent。只给完成该动作所需的材料，不要给整份状态或历史。
+  - ReAPO 的 `optimize` 按动作中的 `model` 分派。给优化模型动作与本臂的优化对话，文件、终端和网络工具保持关闭。模型返回一个 `tool` 及其参数。让运行时执行该工具，下一个动作会带回结果。
 
 3. 回写：
 
@@ -71,6 +73,12 @@ python3 scripts/evolve.py loop apply --state "$STATE" --kind reflect \
   --text-file <提案文本>
 python3 scripts/evolve.py loop apply --state "$STATE" --kind merge \
   --text-file <合并后的文本>
+```
+
+ReAPO 的 `evaluate` 与 `optimize` 用 `--result-file` 回写 JSON，结果带原动作的 `action_id`。训练评分仍用当前实验的评分标准。模型返回的命令只由 ReAPO 运行时解释。
+
+```bash
+python3 scripts/evolve.py loop apply --state "$STATE" --result-file <结果文件>
 ```
 
 动作是 `stop` 时结束，读取结果：

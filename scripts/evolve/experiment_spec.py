@@ -161,6 +161,18 @@ class ExperimentSpec:
                 if self.primary_arm:
                     raise ExperimentSpecError("audit arm cannot be primary")
 
+        if any(get_loop(arm.loop).fixed_roles for arm in self.arms):
+            for arm in self.arms:
+                arm_spec = get_loop(arm.loop)
+                if arm_spec.kind == "control":
+                    # 对照臂只用 eval 读同一组样本；它不搜索，不构成泄漏。
+                    continue
+                roles = arm.resolved_roles(list(arm_spec.required_roles))
+                if self.eval_role in roles.values():
+                    raise ExperimentSpecError(
+                        f"arm {arm.name!r}: shared eval_role cannot be search input"
+                    )
+
         if audit_only:
             return self
         if self.eval_role not in ("dev", "eval"):
@@ -184,6 +196,8 @@ class ExperimentSpec:
             )
         resolved = arm.resolved_roles(list(spec.required_roles))
         for role, mapped in resolved.items():
+            if role in spec.fixed_roles and mapped != role:
+                raise ExperimentSpecError(f"arm {arm.name!r}: {role} cannot map to {mapped!r}")
             if mapped not in self.samples:
                 raise ExperimentSpecError(
                     f"arm {arm.name!r}: role {role!r} maps to missing sample role "

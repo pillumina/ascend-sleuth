@@ -33,7 +33,7 @@ class LoopCliTest(unittest.TestCase):
         result = run_cli("loop", "list", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         ids = [item["id"] for item in json.loads(result.stdout)]
-        self.assertEqual(ids, ["baseline", "gepa", "loo", "skillopt"])
+        self.assertEqual(ids, ["baseline", "gepa", "loo", "reapo", "skillopt"])
         show = run_cli("loop", "show", "--loop", "skillopt")
         self.assertEqual(show.returncode, 0, show.stderr)
         data = json.loads(show.stdout)

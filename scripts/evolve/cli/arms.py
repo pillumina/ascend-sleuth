@@ -14,13 +14,13 @@ import sys
 from pathlib import Path
 
 import yaml
-from typing import Any, Dict
 
 from ..experiment_session import ExperimentError, ExperimentSession, init_session
 from ..experiment_spec import ExperimentSpecError
-from ..loops import LoopError
+from ..loops import LoopError, get_loop
 from ..recipes import RecipeError
-from .common import PolicyError, policy_for
+from .common import (PolicyError, action_result, add_action_result_args,
+                     guard_isolated_samples, policy_for, write_state_json)
 
 EXIT_STATE = 1
 EXIT_INPUT = 2
@@ -32,9 +32,7 @@ def _load(path: Path) -> ExperimentSession:
 
 
 def _save(path: Path, session: ExperimentSession) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+    write_state_json(path, session.to_dict())
 
 
 def cmd_arms_init(args: argparse.Namespace) -> int:
@@ -48,6 +46,16 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
             decisions_path=args.records or (str(state) + ".decisions.jsonl"),
             policy=policy_for(args), root=args.root,
         )
+        spec = session.spec
+        if any(get_loop(arm.loop).fixed_roles for arm in spec.arms):
+            # 只有固定角色的搜索臂才消耗训练样本；对照臂读 eval 不构成训练集。
+            training = {
+                sid
+                for arm in spec.arms if get_loop(arm.loop).fixed_roles
+                for ids in spec.data_for(arm).values()
+                for sid in ids
+            }
+            guard_isolated_samples(args, sorted(training), spec.samples[spec.eval_role])
         _save(state, session)
     except (ExperimentSpecError, LoopError, PolicyError, RecipeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -89,18 +97,7 @@ def cmd_arms_apply(args: argparse.Namespace) -> int:
         kind = pending["action"].get("kind")
         if args.kind and args.kind != kind:
             raise ExperimentError(f"pending action is {kind!r}, not {args.kind!r}")
-        result: Dict[str, Any] = {}
-        if kind == "evaluate":
-            if args.score is None:
-                raise ExperimentError("evaluate requires --score")
-            result["score"] = args.score
-            result["feedback"] = args.feedback or ""
-        elif kind in ("reflect", "merge"):
-            if not args.text_file:
-                raise ExperimentError(f"{kind} requires --text-file")
-            result["text"] = Path(args.text_file).read_text(encoding="utf-8")
-        else:
-            raise ExperimentError(f"action {kind!r} is not appliable")
+        result = action_result(args, kind)
         session.apply(pending, result)
         _save(state, session)
         print(json.dumps({"arm": pending["arm"], "applied": kind},
@@ -150,11 +147,7 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
 
     apply_p = sub.add_parser("apply", help="按动作回写结果")
     apply_p.add_argument("--state", required=True)
-    apply_p.add_argument("--kind", default=None,
-                         choices=["evaluate", "reflect", "merge"])
-    apply_p.add_argument("--score", type=float, default=None)
-    apply_p.add_argument("--feedback", default="")
-    apply_p.add_argument("--text-file", default=None)
+    add_action_result_args(apply_p)
     apply_p.set_defaults(func=cmd_arms_apply)
 
     result = sub.add_parser("result", help="输出每臂结果与主臂读数")
