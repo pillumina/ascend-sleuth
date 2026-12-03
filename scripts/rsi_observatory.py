@@ -143,6 +143,31 @@ def score_of(data: Dict[str, Any], side: str) -> Optional[float]:
     return number_of(item.get("score"))
 
 
+def per_sample_of(data: Dict[str, Any], side: str) -> Dict[str, Any]:
+    """逐样本分数只收 0/1；旧事件没有这一项时返回空对象，不补 0。"""
+    experiment = dict_of(data.get("experiment"))
+    row = dict_of(experiment.get(side))
+    per = row.get("per_sample")
+    if not isinstance(per, dict):
+        return {}
+    return {str(key): value for key, value in per.items() if value in (0, 1)}
+
+
+def algorithm_of(data: Dict[str, Any]) -> Dict[str, Any]:
+    experiment = dict_of(data.get("experiment"))
+    proposal = dict_of(data.get("proposal"))
+    return {
+        "id": text_of(experiment.get("algorithm")) or text_of(proposal.get("algorithm")),
+        "version": (text_of(experiment.get("algorithm_version"))
+                    or text_of(proposal.get("algorithm_version"))),
+        "evalProfile": text_of(experiment.get("eval_profile_id")),
+        "execution": text_of(experiment.get("execution")),
+        "exploratory": bool(experiment.get("exploratory")),
+        "budget": experiment.get("budget") if isinstance(experiment.get("budget"), dict) else None,
+        "seed": experiment.get("seed"),
+    }
+
+
 def row_gaps(data: Dict[str, Any]) -> List[str]:
     """列表行只放轻量缺口；完整缺口在 detail 里算。"""
     gaps: List[str] = []
@@ -340,8 +365,11 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
             "component": (text_of(proposal.get("component"))
                           or text_of(experiment.get("target_component"))),
             "decision": decision_of(data),
+            "algorithm": algorithm_of(data),
             "baselineScore": score_of(data, "baseline"),
             "candidateScore": score_of(data, "candidate"),
+            "perSample": {"baseline": per_sample_of(data, "baseline"),
+                          "candidate": per_sample_of(data, "candidate")},
             "paired": paired_of(data),
             "rolledBack": rolled_back_of(data),
             "gaps": row_gaps(data),
@@ -430,6 +458,9 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "record": record,
         "conclusion": conclusion,
         "rollout": rollout,
+        "algorithm": algorithm_of(data),
+        "perSample": {"baseline": per_sample_of(data, "baseline"),
+                      "candidate": per_sample_of(data, "candidate")},
         "stages": build_stages(data),
         "history": [event_row(row) for row in history],
         "gaps": build_gaps(data, history),

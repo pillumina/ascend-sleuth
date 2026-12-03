@@ -184,7 +184,7 @@ await record('11-experiments', '实验记录：真实 RSIStore 事件与逐样�
 
 await evaluate(`S.experiments = S.experiments || null; S.view='compare'; render()`)
 await sleep(1200)
-await evaluate(`S.compare.ids=['EX-P-OFFLINE-2214aee0eb4b','EX-P-OFFLINE-d6dd07f40502','EX-P-OFFLINE-bc3fddf25f1f'];
+await evaluate(`S.compare.ids=['EX-OFFLINE-GEPA-SUM','EX-OFFLINE-CONTROL-SUM','EX-P-OFFLINE-d6dd07f40502'];
   S.compare.goal='algorithm'; render()`)
 await sleep(500)
 await evaluate('runCompare()')
@@ -192,7 +192,7 @@ await waitFor(async () => (await evaluate('!!S.compare.result')), 20000)
 await sleep(900)
 await record('12-compare-algorithm', '实验对比：GEPA 与 AlphaEvolve 同场景')
 
-await evaluate(`S.compare.ids=['EX-P-OFFLINE-8ed910db73ea','EX-P-OFFLINE-2214aee0eb4b'];
+await evaluate(`S.compare.ids=['EX-P-OFFLINE-8ed910db73ea','EX-P-OFFLINE-e78df85bc7cd'];
   S.compare.goal='algorithm'; render()`)
 await sleep(400)
 await evaluate('runCompare()')

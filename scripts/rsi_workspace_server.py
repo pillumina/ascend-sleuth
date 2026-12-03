@@ -16,15 +16,16 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
-from .api import (api_algorithm_config, api_algorithm_save,
-                  api_algorithm_validate, api_bootstrap, api_compare, api_dataset,
-                  api_draft, api_drafts, api_effective, api_experiments,
-                  api_global_config, api_global_save, api_global_validate,
-                  api_materials, api_package, api_protocol, api_seed_candidates,
-                  api_seed_files, api_seed_inspect)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from evolve.workspace.api import (
+    api_algorithm_config, api_algorithm_save, api_algorithm_validate, api_bootstrap,
+    api_compare, api_dataset, api_draft, api_drafts, api_effective, api_experiments,
+    api_global_config, api_global_save, api_global_validate, api_materials,
+    api_package, api_protocol, api_seed_candidates, api_seed_files, api_seed_inspect)
 
 MAX_BODY = 4 * 1024 * 1024
-STATIC_DIR = Path(__file__).resolve().parents[3] / "web" / "rsi-workspace"
+STATIC_DIR = Path(__file__).resolve().parents[1] / "web" / "rsi-workspace"
 
 
 def _json_bytes(payload: Any) -> bytes:

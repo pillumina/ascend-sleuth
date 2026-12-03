@@ -130,7 +130,7 @@ def algorithm_config(ws: Workspace, algorithm_id: str, recipe: str = "") -> Dict
 
 def validate_recipe_text(ws: Workspace, algorithm_id: str, text: str,
                          recipe_id: str = "") -> Dict[str, Any]:
-    from ..recipes import RecipeError, _recipe_from_file
+    from ..recipes import RecipeError, load_recipes
 
     descriptor = ws.algorithm(algorithm_id)
     try:
@@ -148,11 +148,14 @@ def validate_recipe_text(ws: Workspace, algorithm_id: str, text: str,
             f"这个文件声明的 loop 是 {loop!r}，与当前算法 {descriptor.id!r} 的 "
             f"{descriptor.loop!r} 不一致；改算法或改 loop。")
     with tempfile.TemporaryDirectory(prefix="rsi-recipe-") as temp:
-        path = Path(temp) / (name + ".yaml")
-        path.write_text(text, encoding="utf-8")
+        # 用公开的加载器在临时根里校验，避免跨模块调用私有 helper。
+        root = Path(temp)
+        directory = root / "config" / "rsi" / "recipes"
+        directory.mkdir(parents=True)
+        (directory / (name + ".yaml")).write_text(text, encoding="utf-8")
         try:
-            recipe = _recipe_from_file(path)
-        except (RecipeError, ValueError) as exc:
+            recipe = load_recipes(root)[name]
+        except (RecipeError, KeyError, ValueError) as exc:
             return {"ok": False, "errors": [str(exc)], "warnings": warnings}
     budget = dict(recipe.budget)
     loop_params = {}

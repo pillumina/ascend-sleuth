@@ -19,6 +19,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..errors import EvolveError
+
 MATERIAL_STATES = ("required", "optional", "generated", "confirm", "unsupported")
 FAMILIES = ("loop", "policy")
 SCHEMA = "rsi-algorithm-v1"
@@ -26,7 +28,7 @@ SCHEMA = "rsi-algorithm-v1"
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,40}$")
 
 
-class AlgorithmSpecError(ValueError):
+class AlgorithmSpecError(EvolveError, ValueError):
     """算法声明缺字段、字段类型不对或 id 不合规。"""
 
 
