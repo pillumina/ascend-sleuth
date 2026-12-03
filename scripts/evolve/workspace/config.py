@@ -240,6 +240,10 @@ def effective_config(ws: Workspace, algorithm_id: str, override: Optional[Dict[s
             loop_defaults = (experiment.get("loops") or {}).get(descriptor.loop) or {}
             _merge_layer(layers, sources, dict(loop_defaults.get("params") or {}),
                          "sleuth.config.yaml · experiment.loops")
+    else:
+        declared = {param.name: param.default for param in descriptor.params
+                    if param.default is not None}
+        _merge_layer(layers, sources, declared, f"算法声明 · {descriptor.id}")
     _merge_layer(layers, sources, dict(override.get("params") or {}), "本次实验覆盖")
 
     params: Dict[str, Any] = {}
@@ -284,6 +288,10 @@ def effective_config(ws: Workspace, algorithm_id: str, override: Optional[Dict[s
                          "sleuth.config.yaml · experiment.loops")
         except Exception:
             pass
+    elif descriptor.family == "policy":
+        _merge_layer(budget_layers, budget_sources,
+                     dict(descriptor.budget.defaults or {}),
+                     f"算法声明 · {descriptor.id}")
     _merge_layer(budget_layers, budget_sources, dict(override.get("budget") or {}),
                  "本次实验覆盖")
     for key, per_layer in budget_layers.items():
