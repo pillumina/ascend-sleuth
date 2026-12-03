@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:eefb2b4fa998)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:d5afbee108fe)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:eefb2b4fa998) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:d5afbee108fe) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -2208,6 +2208,50 @@ return {
       }
     }
 
+    // ---- 现场读数（metrics/field.yaml）----
+    // 生成物把条目压成**行内流映射**（`- {id: …, routed_accuracy: {ok: 1, total: 2}}`），
+    // 所以逐行 `parseInlineMap` 就够，不必再写一层缩进状态机。
+    // 与 timeline 分开成两个独立结果：field.yaml 读不到不影响期次、累计读数与判决。
+    function parseFieldView(text) {
+      const out = { asOf: null, deployments: [], weeks: [] }
+      let section = null
+      for (const raw of String(text || '').split(/\r?\n/)) {
+        const line = raw.replace(/\s+#.*$/, '').trimEnd()
+        if (!line) continue
+        const body = line.trimStart()
+        if (body.startsWith('#')) continue
+        const indent = line.length - body.length
+        if (indent === 0) {
+          const m = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(body)
+          if (!m) { section = null; continue }
+          if (m[1] === 'as_of') { out.asOf = parseFlowValue(m[2]); section = null }
+          else if ((m[1] === 'deployments' || m[1] === 'weeks') && !m[2]) section = m[1]
+          else section = null
+          continue
+        }
+        if (!section) continue
+        const m = /^-\s*(\{.*\})\s*$/.exec(body)
+        if (m) out[section].push(parseFlowValue(parseInlineMap(m[1])))
+      }
+      // 声明了条目却一条都没解析出来 = 解析器与结构不符，不等于"没有数据"。
+      const hasItems = /^\s{2}-\s+/m.test(String(text || ''))
+      out.integrity = (hasItems && out.deployments.length + out.weeks.length === 0) ? 'unparsed' : 'ok'
+      return out
+    }
+    async function loadField(cwd) {
+      try {
+        const target = await fs.resolve('metrics/field.yaml', { cwd })
+        const text = await fs.readText(target)
+        return Object.assign({ ok: true }, parseFieldView(text))
+      } catch (e) {
+        return {
+          ok: false,
+          error: 'field.yaml 不可读: ' + String(e && e.message || e)
+            + '（跑 python3 scripts/build_field.py 重建）',
+        }
+      }
+    }
+
     // ---- 人读定位报告（这单要交付出去的那份东西）----
     // 只读文本，不改写；报告名取 trace 的 `report_file`（缺字段时按同名规则回退
     // `<trace 同名>.report.md`，与 diagnose 的产出规则一致）。限长避免把整份报告塞进 RPC
@@ -3230,7 +3274,8 @@ return {
     // 由 panel_render_check 按调用点核，新增一条就得多改两处契约）。
     //   `periods`       ← metrics/timeline.yaml（期次与趋势）
     //   `entryActivity` ← metrics/entry-activity/<部署>.yaml（条目使用、工具分布、冷条目）
-    // 两条各自成败：timeline 读不到不影响累计读数那一块，反之亦然。
+    //   `field`         ← metrics/field.yaml（各部署上报的现场读数，见 ADR-0013）
+    // 三条各自成败：一条读不到不影响另外两块。
     const metricsDisposer = harness.handle('ascend-metrics-load', async (args) => {
       if (!fs) return needFs()
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
@@ -3238,7 +3283,8 @@ return {
       const repoCwd = await resolveRepoCwd(sessionId)
       const tl = await loadTimeline(repoCwd)
       const ea = await loadEntryActivity(repoCwd, cwd)
-      return Object.assign({}, tl, { entryActivity: ea })
+      const field = await loadField(repoCwd)
+      return Object.assign({}, tl, { entryActivity: ea, field })
     })
 
     const autocloseDisposer = harness.handle('ascend-autoclose-state', async (args) => {

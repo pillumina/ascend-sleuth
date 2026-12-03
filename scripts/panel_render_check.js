@@ -1433,6 +1433,81 @@ async function main() {
     }
   }
 
+  // ================= 指标 tab · 现场读数（跨部署） =================
+  console.log('\n[ascend-panel 指标 · 现场读数]')
+  {
+    const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+    const sliceBetween = (startMarker, endMarker) => {
+      const a = hostSrc.indexOf(startMarker)
+      const b = hostSrc.indexOf(endMarker, a)
+      return (a >= 0 && b > a) ? hostSrc.slice(a, b) : ''
+    }
+    const fieldCode = sliceBetween('function parseFlowValue', 'function parseTimeline')
+      + sliceBetween('function yamlUnescapeDouble', 'const tool = harness.defineTool')
+      + sliceBetween('function parseFieldView', 'async function loadField')
+      + '\nreturn { parseFieldView: parseFieldView };'
+    expect('host 现场读数解析器可抽出（连同它用到的流解析 helper）', fieldCode.includes('function parseFieldView')
+      && fieldCode.includes('function parseInlineMap') && fieldCode.includes('function yamlScalar'))
+    const pf = new Function(fieldCode)()
+    const synthetic = 'as_of: "2026-12-03T10:00:00+08:00"\n'
+      + 'deployments:\n'
+      + '  - {id: dep-a, owner: alice, cadence_days: 14, last_report: "2026-12-01T10:00:00+08:00", sessions_total: 2, tier2_hit: 1, routed_accuracy: {ok: 1, total: 1}, misdiagnosis_rate: {ok: 0, total: 1}}\n'
+      + 'weeks:\n'
+      + '  - {week: 2026-W49, deployments: [dep-a], sessions_total: 2, tier2_hit: 1, routed_accuracy: {ok: 1, total: 1}, misdiagnosis_rate: {ok: 0, total: 1}}\n'
+    const view = pf.parseFieldView(synthetic)
+    expect('解析器读出部署与周两个列表', view.deployments.length === 1 && view.weeks.length === 1)
+    expect('嵌套的比率被展开成对象', view.deployments[0].routed_accuracy.ok === 1
+      && view.deployments[0].routed_accuracy.total === 1)
+    expect('周列表里的部署数组保留', JSON.stringify(view.weeks[0].deployments) === '["dep-a"]')
+    expect('有条目时解析完整性为 ok', view.integrity === 'ok')
+    const broken = pf.parseFieldView('deployments:\n  - id: dep-a\nweeks: []\n')
+    expect('有条目却一条没读出来 → 标 unparsed（不是"没有数据"）', broken.integrity === 'unparsed')
+
+    const fieldHost = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: true, asOf: '2026-12-03T10:00:00+08:00',
+          deployments: [{ id: 'dep-a', owner: 'alice', last_report: '2026-12-01T10:00:00+08:00',
+            sessions_total: 2, tier2_hit: 1, routed_accuracy: { ok: 1, total: 1 },
+            misdiagnosis_rate: { ok: 0, total: 1 }, skipped_traces: 2 }],
+          weeks: [{ week: '2026-W49', deployments: ['dep-a'], sessions_total: 2, tier2_hit: 1,
+            routed_accuracy: { ok: 1, total: 1 }, misdiagnosis_rate: { ok: 0, total: 1 } }] } }
+      : ascHost(m, a)
+    const ftext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldHost)).text
+    expect('现场读数卡出现', ftext.includes('现场读数'))
+    expect('列出部署与负责人', ftext.includes('dep-a') && ftext.includes('alice'))
+    expect('按周累计出现', ftext.includes('2026-W49'))
+    expect('比率按分母显示', ftext.includes('误诊 0 / 1') && ftext.includes('路由 1 / 1'))
+    expect('口径写明累计', ftext.includes('累计口径'))
+    expect('跳过数上屏（解析失败、没进分母）', ftext.includes('跳过 2 条'))
+
+    // 超期按登记表的 cadence_days 判，不写死 14 天：7 天约定期望 10 天前算超期，30 天约定 15 天前不算。
+    const dayMs = 86400000
+    const mkDep = (id, cadence, daysAgo) => ({ id, owner: 'o', cadence_days: cadence,
+      last_report: new Date(Date.now() - daysAgo * dayMs).toISOString(),
+      sessions_total: 1, tier2_hit: 0, routed_accuracy: null, misdiagnosis_rate: null })
+    const cadenceHost = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: true, deployments: [mkDep('dep-c7', 7, 10), mkDep('dep-c30', 30, 15)], weeks: [] } }
+      : ascHost(m, a)
+    const ctext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, cadenceHost)).text
+    expect('cadence 7 且 10 天前上报 → 标超期（1 条）', (ctext.match(/超期未上报/g) || []).length === 1)
+    expect('cadence 30 且 15 天前上报 → 不标超期', !ctext.includes('dep-c30 超期'))
+
+    const fieldMissing = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: false, error: 'field.yaml 不可读: 缺文件' } }
+      : ascHost(m, a)
+    const fm = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldMissing)).text
+    expect('读不到 field.yaml：给缺件卡与重建命令',
+      fm.includes('现场读数的生成物') && fm.includes('scripts/build_field.py'))
+    expect('读不到 field.yaml：期次与累计读数不受影响',
+      fm.includes('ascend-sleuth 指标') && !fm.includes('期次不可读'))
+
+    const fieldUnparsed = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: true, deployments: [], weeks: [], integrity: 'unparsed' } }
+      : ascHost(m, a)
+    const fu = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldUnparsed)).text
+    expect('现场读数解析不出：说清"不是没有数据"并给 --check 命令',
+      fu.includes('一条都没读出来') && fu.includes('build_field.py --check'))
+  }
+
   // ================= 指标 tab · 闭环判决（2026-09 重做） =================
   // 这一节钉住的是"聚焦"这件事本身：判据读 gates.yaml（面板不重算）、
   // 分母为 0 的指标被标成不可解读（不是 0）、容量按**格子**比（不是加总到 namespace）、
