@@ -38,7 +38,7 @@ from evolve.workspace import materials as materials_mod  # noqa: E402
 from evolve.workspace import package as package_mod  # noqa: E402
 from evolve.workspace import protocol as protocol_mod  # noqa: E402
 from evolve.workspace import seeds as seeds_mod  # noqa: E402
-from evolve.workspace.server import serve  # noqa: E402
+from rsi_workspace_server import serve  # noqa: E402
 
 
 def _load_object(value: str, name: str) -> dict:

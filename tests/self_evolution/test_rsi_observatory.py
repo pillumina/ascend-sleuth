@@ -185,5 +185,29 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertIn("id_collision", detail["gaps"])
 
 
+    def test_list_exposes_algorithm_and_per_sample(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            experiment = _experiment()
+            experiment["samples"] = ["S-1"]
+            experiment["algorithm_version"] = "v-test"
+            experiment["eval_profile_id"] = "subagent_judge"
+            experiment["baseline"] = {"score": 0.0, "samples": ["S-1"],
+                                      "per_sample": {"S-1": 0}}
+            experiment["candidate"] = {"score": 1.0, "samples": ["S-1"],
+                                       "per_sample": {"S-1": 1}}
+            RSIStore(base).record_experiment(
+                _proposal(), experiment, _conclusion(), {"samples": [{"short_id": "S-1"}]},
+                {"arms": {"baseline": [{}], "candidate": [{}]}}, "insufficient")
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            self.assertEqual(row["algorithm"]["id"], "agent_draft")
+            self.assertEqual(row["algorithm"]["version"], "v-test")
+            self.assertEqual(row["perSample"]["baseline"], {"S-1": 0})
+            self.assertEqual(row["perSample"]["candidate"], {"S-1": 1})
+            detail = json.loads(_run(base, "detail", "--experiment", row["eventId"]).stdout)
+            self.assertEqual(detail["algorithm"]["evalProfile"], "subagent_judge")
+            self.assertEqual(detail["perSample"]["candidate"], {"S-1": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
