@@ -22,10 +22,10 @@
 
 - **部署标识**：首次上报时生成在 `.local/deployment-id`（gitignored，锚主检出），形如 `ascend-sleuth-1a2b3c4d`；环境变量 `ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可以显式覆盖。不再按目录名取名——所有 clone 的目录名都相同，分不开。
 - **上报单位**：每次知识整理跑一次 `python3 scripts/metrics_field.py --apply`，产出一份 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。一份报告是**截至此刻的全量累计**，不是增量。
-- **上报内容**：只有白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）。带 id 的字段不进：`reference_detail`、`triage_miss_sessions` 留在本机。
+- **上报内容**：只有白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）让分母缺口可复核。带 id 的字段不进：`reference_detail`、`triage_miss_sessions` 留在本机。
 - **本机状态**：`.local/field-state.json` 按 session 保存指标。晚到的现场回报更新同一 session 的结论；`traces/` 被清理不丢历史。
 - **聚合**：`scripts/build_field.py` 每台部署取最新一份报告，再按周把各部署的计数相加（比率按 `ok` / `total` 加权），生成 `metrics/field.yaml`。趋势点是**累计**口径，不是当周增量。
-- **登记表**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at）。没有登记表就判不出"该报没报"，只能看到"一份都没有"。
+- **登记表**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at / 可选 left_at）。没有登记表就判不出"该报没报"，只能看到"一份都没有"。退场写 `left_at`：体检不再要求它上报，历史报告仍留在趋势里；直接删行会让既有报告变成未登记。
 - **缺失可见**：`metrics_health.py` 增加现场读数面，报三件事——登记了从没上报、超过约定间隔没上报、登记表长期没有新增。只出 warn，不出 fail：中心不能强迫另一台机器跑命令。
 - **读取边界**：`metrics/timeline.yaml` 的语义不变，仍是中心仓自己的事实快照；现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并；知识内容同样不回流。
 

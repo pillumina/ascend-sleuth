@@ -40,7 +40,6 @@ STATE_REL = Path(".local") / "field-state.json"
 
 SCHEMA = "ascend-sleuth-field/1"
 DEPLOYMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-SOURCE_NAME_RE = re.compile(r"^(?P<deployment>[A-Za-z0-9][A-Za-z0-9._-]{0,63})-(?P<stamp>\d{8}-\d{4})(?:-\d+)?\.yaml$")
 
 #: 跨部署可交的字段（白名单）。带 id 的字段一律不进：`reference_detail`（词条 id）、
 #: `triage_miss_sessions`（session id）留在本机；它们只服务本机排查与面板明细。
@@ -226,8 +225,16 @@ def load_roster(root: Path):
             except ValueError:
                 errors.append(f"{ROSTER_REL} 里 {dep} 的 joined_at 不是 YYYY-MM-DD")
                 joined = None      # 坏值不留给读端：体检按它算登记表年龄，会整轮崩掉
+        left = item.get("left_at")
+        if left is not None:
+            try:
+                date.fromisoformat(str(left))
+            except ValueError:
+                errors.append(f"{ROSTER_REL} 里 {dep} 的 left_at 不是 YYYY-MM-DD")
+                left = None
         entries.append({"id": dep, "owner": owner, "cadence_days": cadence,
                         "joined_at": str(joined) if joined else None,
+                        "left_at": str(left) if left else None,
                         "note": str(item.get("note") or "").strip() or None})
     return entries, errors
 
@@ -380,7 +387,10 @@ def build_view(sources: list, roster: list):
         got = latest.get(entry["id"])
         row = {"id": entry["id"], "owner": entry["owner"],
                "cadence_days": entry["cadence_days"],
-               "last_report": got[0].isoformat() if got else None}
+               "last_report": got[0].isoformat() if got else None,
+               "skipped_traces": int((got[2].get("skipped_traces") if got else 0) or 0)}
+        if entry.get("left_at"):
+            row["left_at"] = entry["left_at"]
         if got:
             row.update(_flatten(normalize_metrics(got[2].get("metrics") or {})))
         deployments.append(row)
@@ -394,7 +404,8 @@ def build_view(sources: list, roster: list):
             if eligible:
                 picked[dep] = eligible[-1][2]
         metrics = sum_metrics(normalize_metrics(d.get("metrics") or {}) for d in picked.values())
-        row = {"week": week, "deployments": sorted(picked)}
+        row = {"week": week, "deployments": sorted(picked),
+               "skipped_traces": sum(int(d.get("skipped_traces") or 0) for d in picked.values())}
         row.update(_flatten(metrics))
         weeks.append(row)
 

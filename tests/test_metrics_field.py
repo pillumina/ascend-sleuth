@@ -280,6 +280,27 @@ class HealthFieldTest(FieldTestBase):
         self.assertFalse(any("从没上报" in text for _l, _f, text, _a, _p in findings))
         self.assertTrue(any(d["id"] == "test-dep" and d["last_report"] for d in state["per_deployment"]))
 
+    def test_skipped_trace_is_warned_and_carried_into_the_view(self):
+        (self.root / "traces" / "bad.yaml").write_text("a: [1, 2\n", encoding="utf-8")
+        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        r = self.run_script("build_field.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        view = yaml.safe_load((self.root / "metrics" / "field.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(view["deployments"][0]["skipped_traces"], 1)
+        self.assertEqual(view["weeks"][0]["skipped_traces"], 1)
+        findings, _state = mh._compute_field(self.root, {"report_stale_days": 14})
+        self.assertTrue(any("解析失败" in text for _l, _f, text, _a, _p in findings))
+
+    def test_left_deployment_is_not_asked_to_report_again(self):
+        (self.root / "metrics" / "deployments.yaml").write_text(
+            "deployments:\n"
+            "  - id: test-dep\n    owner: tester\n    cadence_days: 14\n"
+            "    joined_at: 2026-11-01\n    left_at: 2026-11-20\n",
+            encoding="utf-8")
+        findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
+        self.assertFalse(any("从没上报" in text for _l, _f, text, _a, _p in findings))
+        self.assertEqual(state["deployments"], 1)
+
     def test_bad_joined_at_does_not_crash_health(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
         (self.root / "metrics" / "deployments.yaml").write_text(

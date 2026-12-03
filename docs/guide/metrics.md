@@ -144,10 +144,10 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 口径：
 
 - 每份报告是**全量累计**，不是增量。现场回报常在诊断收尾之后才到，增量会让这些结论永远进不了聚合。
-- 报告只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）；带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
+- 报告只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）；带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
 - 本机状态按 session 保存结论；`traces/` 被清理不丢历史，晚到的回报改同一 session。
 - 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
-- 没登记的部署进不了生成物：先在 `metrics/deployments.yaml` 加一行（id / owner / cadence_days）。登记表是"该报没报"的判据来源，`metrics_health.py` 会报"已登记但从没上报"与"超过约定间隔没上报"。
+- 没登记的部署进不了生成物：先在 `metrics/deployments.yaml` 加一行（id / owner / cadence_days）。退场写 `left_at`，不要删行——删行会让既有报告变成未登记。登记表是"该报没报"的判据来源，`metrics_health.py` 会报"已登记但从没上报"与"超过约定间隔没上报"。
 - 现场系列与 `metrics/timeline.yaml` 是两条：前者是各部署的观测，后者是中心仓自己的事实快照，两者不相加。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
 ### 快照 schema（`metrics/timeline.yaml`）

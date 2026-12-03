@@ -127,6 +127,21 @@ class BuildViewTest(unittest.TestCase):
         self.assertIsNone(view)
         self.assertTrue(any("没有在 metrics/deployments.yaml 登记" in e for e in errors))
 
+    def test_skipped_traces_are_carried_per_deployment_and_week(self):
+        doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1))
+        doc["skipped_traces"] = 2
+        view, errors = fr.build_view([doc], ROSTER)
+        self.assertEqual(errors, [])
+        self.assertEqual(view["deployments"][0]["skipped_traces"], 2)
+        self.assertEqual(view["weeks"][0]["skipped_traces"], 2)
+
+    def test_left_at_is_kept_in_the_view(self):
+        roster = [{"id": "dep-a", "owner": "a", "cadence_days": 14, "joined_at": "2026-11-01",
+                   "left_at": "2026-11-20", "note": None}]
+        view, errors = fr.build_view([], roster)
+        self.assertEqual(errors, [])
+        self.assertEqual(view["deployments"][0]["left_at"], "2026-11-20")
+
     def test_roster_entry_without_report_is_still_listed(self):
         view, errors = fr.build_view([], ROSTER)
         self.assertEqual(errors, [])

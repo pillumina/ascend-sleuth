@@ -279,6 +279,7 @@ def _compute_field(root: Path, field_gates: dict):
     sources, source_errors = fr.load_sources(root)
     findings = []
     latest = {}
+    latest_docs = {}
     for doc in sources:
         doc_errors = fr.validate_source(doc)
         if doc_errors:
@@ -290,9 +291,18 @@ def _compute_field(root: Path, field_gates: dict):
         stamp = fr.parse_stamp(doc)
         if dep and stamp and (dep not in latest or stamp > latest[dep]):
             latest[dep] = stamp
+            latest_docs[dep] = (stamp, doc)
     for err in (roster_errors + source_errors):
         findings.append(("warn", "现场读数", err,
                          "修好源或登记表后重跑 python3 scripts/build_field.py", None))
+    # 解析失败的 trace 不进分母，但缺口要能看见：取每台部署最新一份报告的 skipped_traces。
+    for dep, (_stamp, doc) in sorted(latest_docs.items()):
+        skipped = int(doc.get("skipped_traces") or 0)
+        if skipped > 0:
+            findings.append(("warn", "现场读数",
+                             f"部署 {dep} 有 {skipped} 条 trace 解析失败，没进分母",
+                             "看该部署 metrics_field.py 的 stderr；修好 trace 或删掉坏文件后重跑上报",
+                             None))
     stale = field_gates.get("report_stale_days", 14)
     if not roster and not sources:
         findings.append(("warn", "现场读数",
@@ -312,6 +322,8 @@ def _compute_field(root: Path, field_gates: dict):
                              None))
     today = date.today()
     for entry in roster:
+        if entry.get("left_at"):
+            continue                     # 已退场：不再要求上报，历史报告仍留在生成物里
         stamp = latest.get(entry["id"])
         if stamp is None:
             findings.append(("warn", "现场读数",

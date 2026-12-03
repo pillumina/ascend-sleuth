@@ -166,7 +166,7 @@ def _run(root: Path, args, now: datetime):
         "skipped_traces": len(errors),
         "sources": {
             "traces": f"traces/*.yaml ← {_where(root)}（本机共 {total_sessions} 个 session）",
-            "state": f"{fr.STATE_REL.as_posix()}（按 session 累积；最早一次见 updated_at）",
+            "state": f"{fr.STATE_REL.as_posix()}（按 session 累积；updated_at 是最近一次更新）",
         },
     }
     payload = {
