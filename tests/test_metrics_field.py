@@ -149,6 +149,35 @@ class WriterTest(FieldTestBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("不能相加", r.stderr)
 
+    def test_concurrent_applies_do_not_lose_sessions(self):
+        """两个 worktree 同时上报：状态是共享运行时件，读-改-写必须互斥。
+
+        无锁时后写覆盖先写，两台机器各看的会话只剩一边（同类共享件实测 16 次并发只剩 3 条）。
+        """
+        left = self.root / "traces-a"
+        right = self.root / "traces-b"
+        left.mkdir()
+        right.mkdir()
+        for i in range(8):
+            (left / f"sA{i}.yaml").write_text(S1.replace("session_id: s1", f"session_id: sA{i}"),
+                                              encoding="utf-8")
+            (right / f"sB{i}.yaml").write_text(S1.replace("session_id: s1", f"session_id: sB{i}"),
+                                               encoding="utf-8")
+        cmd = [sys.executable, str(ROOT / "scripts" / "metrics_field.py"), "--root", str(self.root),
+               "--apply", "--now", "2026-12-01T10:00:00+08:00"]
+        p1 = subprocess.Popen(cmd + ["--traces", str(left)], cwd=str(ROOT), env=self.env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        p2 = subprocess.Popen(cmd + ["--traces", str(right)], cwd=str(ROOT), env=self.env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        out1, err1 = p1.communicate()
+        out2, err2 = p2.communicate()
+        self.assertEqual((p1.returncode, p2.returncode), (0, 0), err1 + err2)
+        state = json.loads((self.root / ".local" / "field-state.json").read_text(encoding="utf-8"))
+        keys = set(state["sessions"])
+        self.assertEqual(len(keys), 16, sorted(keys))
+        self.assertTrue(all(f"sA{i}" in keys and f"sB{i}" in keys for i in range(8)))
+        self.assertEqual(sum(1 for r in self.reports()), 2)   # 各写各的报告，文件名不同
+
     def test_dry_run_does_not_create_identity_or_files(self):
         env = {k: v for k, v in self.env.items() if k != "ASCEND_SLEUTH_DEPLOYMENT"}
         r = self.run_script("metrics_field.py", "--json", "--now", "2026-12-01T10:00:00+08:00",

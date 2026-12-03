@@ -115,6 +115,16 @@ def main():
     args = ap.parse_args()
     root = args.root.resolve()
     now = _resolve_now(args.now)
+    if not args.apply:
+        return _run(root, args, now)
+    # 本机状态是**同一克隆共享**的运行时件：读-改-写必须持锁，否则两个 worktree 并发上报时
+    # 后写覆盖先写（实测同类共享件无锁 16 次并发只剩 3 条）。
+    from exec_log_path import log_lock
+    with log_lock(fr.state_path(root)):
+        return _run(root, args, now)
+
+
+def _run(root: Path, args, now: datetime):
 
     if args.apply:
         dep = ea.deployment(root)          # 首次上报时生成 .local/deployment-id
