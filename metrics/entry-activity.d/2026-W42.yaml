@@ -10,7 +10,9 @@
 #
 # 本文件进 PR 时只带**搬运行**（kind: baseline）：它们是本 PR 里三个案例失去 `confidence` 块后的
 # 迁移产物，丢掉就等于静默抹掉那三条的历史计数。
-# 本机运行行（kind: case / ref / tool）是这台机器的诊断数据，不进 PR——部署各自的记录在各自机器上积累。
+# 本机运行行（kind: case / ref / tool）是这台机器的诊断数据，**不进 PR**——部署各自的记录在各自机器上积累。
+# 跨部署的现场比率走另一条通道：`python3 scripts/metrics_field.py --apply` 产出的
+# `metrics/field.d/<部署>-<时间>.yaml`（只带比率与分母，不带 session id）。
 - {run: baseline-2026-10-17, deployment: ascend-sleuth, kind: baseline, id: VLLM-ASC-12430, resolved: 0, misdiagnosed: 0, self_resolved: 1, note: 搬自 confidence 块，2026-10-17}
 - {run: baseline-2026-10-17, deployment: ascend-sleuth, kind: baseline, id: VLLM-ASC-15087, resolved: 1, misdiagnosed: 0, self_resolved: 0, note: 搬自 confidence 块，2026-10-17}
 - {run: baseline-2026-10-17, deployment: ascend-sleuth, kind: baseline, id: VLLM-ASC-12723, resolved: 1, misdiagnosed: 0, self_resolved: 0, last_hit: 2026-W35, note: 搬自 confidence 块，2026-10-17}

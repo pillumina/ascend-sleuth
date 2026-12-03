@@ -16,6 +16,7 @@ GENERATED_FILES = (
     "references/errors/_code-gaps.yaml",
     "triage-tree.yaml",
     "metrics/timeline.yaml",
+    "metrics/field.yaml",
 )
 
 GENERATED_DIRS = (

@@ -42,10 +42,14 @@ SOURCE_DIR_REL = Path("metrics") / "entry-activity.d"
 GENERATED_DIR_REL = Path("metrics") / "entry-activity"
 # 本机明细（一次诊断一行，含逐次工具调用）：gitignored，锚主检出，供面板与汇总脚本读。
 LOCAL_DIR_REL = Path("metrics") / "entry-activity.local"
+# 本机部署标识（首次使用时生成、之后只读）：gitignored，锚主检出。见 deployment()。
+DEPLOYMENT_ID_REL = Path(".local") / "deployment-id"
 
 RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}$")
 BASELINE_RUN_RE = re.compile(r"^baseline-\d{4}-\d{2}-\d{2}$")
 WEEK_FILE_RE = re.compile(r"^(\d{4}-W\d{2})\.yaml$")
+# 部署标识同时用作文件名前缀（metrics/field.d/<部署>-<时间>.yaml），所以只允许文件名安全字符。
+DEPLOYMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 HEADER = (
     "# 条目使用记录的源：一周一个文件，一次运行追加若干行，一行一条自包含记录。\n"
@@ -54,6 +58,10 @@ HEADER = (
     "#       scripts/settle_trace_feedback.py（结算：现场确认解决/自证解决/误诊）\n"
     "#       scripts/migrate_confidence_baseline.py（搬运：案例文件里原有的累计值，kind: baseline）\n"
     "# 谁读：scripts/build_entry_activity.py 聚合成 metrics/entry-activity/<部署>.yaml，读端只读生成物。\n"
+    "#\n"
+    "# 本机运行行（kind: case / ref / tool）**不进 PR**：它们是这台机器的诊断数据，与所改内容无关，\n"
+    "# 跨部署的现场读数走另一条通道（scripts/metrics_field.py → metrics/field.d/，只带比率与分母）。\n"
+    "# 进 PR 的只有与该 PR 内容绑定的搬运行（kind: baseline）。\n"
     "#\n"
     "# 不要改已经写下的行：追加是唯一写动作。同一周多人各写各的行，配 merge=union（行级合并）两侧都留住。\n"
     "# 行的唯一键是 (run, kind, id)；同一行被重复保留只算一次，键相同而内容不同的两行判重复（校验脚本报红）。\n"
@@ -162,10 +170,59 @@ def now_run() -> str:
 # ---------------------------------------------------------------- 运行元信息
 
 
-def deployment(root: Path) -> str:
-    """本次运行的部署标识：先取 `ASCEND_SLEUTH_DEPLOYMENT`，其次
-    `sleuth.config.yaml` 的 `deployment.name`，最后**主检出**目录名。
+def deployment_id_path(root: Path) -> Path:
+    """部署标识文件的位置：**主检出**的 `.local/deployment-id`（gitignored，所有 worktree 共用）。"""
+    return Path(main_checkout(Path(root)) or Path(root)) / DEPLOYMENT_ID_REL
 
+
+def read_deployment_id(root: Path) -> str:
+    """读已生成的部署标识；没有或格式非法时返回空串。**不创建文件**（读侧无副作用）。"""
+    try:
+        text = deployment_id_path(root).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return text if DEPLOYMENT_ID_RE.match(text) else ""
+
+
+def ensure_deployment_id(root: Path) -> str:
+    """首次使用时生成部署标识并落盘，之后只读。
+
+    为什么按机器生成而不是按目录名：所有 clone 的目录名都叫 `ascend-sleuth`，按目录名取名
+    无法区分两台机器/两个人；而现场读数要按部署分开记。生成在 `.local/`（gitignored）里，
+    换机器就是新的部署——这与"一台机器的现场数据"这条边界一致。
+    """
+    import secrets
+
+    existing = read_deployment_id(root)
+    if existing:
+        return existing
+    path = deployment_id_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with log_lock(path):
+        # 锁内重读：另一个进程可能刚写好；文件存在但为空/非法时（写到一半崩溃、手改），
+        # 不能返回一个没落盘的随机 id——那会让之后每次运行都换一个部署标识。
+        existing = read_deployment_id(root)
+        if existing:
+            return existing
+        main = Path(main_checkout(Path(root)) or Path(root)).resolve()
+        base = re.sub(r"[^a-z0-9]+", "-", main.name.lower()).strip("-") or "sleuth"
+        new = f"{base}-{secrets.token_hex(4)}"
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(new + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        return new
+
+
+def deployment(root: Path, create: bool = True) -> str:
+    """本次运行的部署标识，按优先级取四处：
+
+    ① `ASCEND_SLEUTH_DEPLOYMENT`（显式指定，测试与交接用）
+    ② `sleuth.config.yaml` 的 `deployment.name`（人工命名，声明式）
+    ③ `.local/deployment-id`（首次写入时生成的 `目录名-随机后缀`，同机稳定）
+    ④ **主检出**目录名（`.local/` 不可写时的最后退化）
+
+    `create=False` 时不生成新标识（只读场景：dry-run、体检），拿不到就返回空串。
     不取当前 worktree 的目录名：本项目要求改动走 worktree，按 worktree 取名会把同一部署拆成
     多条排行（`docs/mechanism/diagnosis-observability.md` 3.3）。
     """
@@ -180,8 +237,13 @@ def deployment(root: Path) -> str:
             return name
     except (ImportError, Exception):
         pass
-    main = main_checkout(Path(root))
-    return Path(main or root).resolve().name
+    if not create:
+        return read_deployment_id(root)
+    try:
+        return ensure_deployment_id(root)
+    except OSError:
+        main = main_checkout(Path(root))
+        return Path(main or root).resolve().name
 
 
 def _git(root: Path, *args: str):

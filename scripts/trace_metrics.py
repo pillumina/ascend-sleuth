@@ -668,6 +668,30 @@ def _compute_metrics(states: list, by_case: dict):
     return m, detail
 
 
+def session_metrics(root: Path, traces_dir: Optional[Path] = None):
+    """逐 session 算指标（现场读数用）：复用 `_compute_metrics`，不另立一套口径。
+
+    为什么必须逐 session：现场读数要把每台部署的计数记在本地状态里——晚到的回报只改一个
+    session 的结论，删掉的 trace 不能把历史一起抹掉。跨 session 求和与状态管理由调用方
+    （`metrics_field.py`）负责，本函数只保证"每个 session 的指标与周批算出来的同一套"。
+
+    返回 `(rows, errors)`：`rows` 是 `[(session_file_stem, metrics)]`，`errors` 是解析失败的
+    如实记录（不静默丢单）。
+    """
+    base = Path(traces_dir) if traces_dir else resolve_traces(root)
+    by_case = ns_map_from_index(root)
+    rows, errors = [], []
+    for f in sorted(base.glob("*.yaml")):
+        try:
+            st = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{f.name}: {e}")
+            continue
+        m, _detail = _compute_metrics([st], by_case)
+        rows.append((f.stem, m))
+    return rows, errors
+
+
 def _compute_kb_baseline(kb_groups: dict, kb_merge_ff: int, kb_merge_total: int) -> dict:
     """算侧：知识基线切片（RFC #432）→ `--kb-baseline` 的 JSON 字段。"""
     return {
