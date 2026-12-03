@@ -166,6 +166,20 @@ class RenderTest(unittest.TestCase):
         self.assertLess(text.index("as_of:"), text.index("deployments:"))
         self.assertLess(text.index("deployments:"), text.index("weeks:"))
 
+    def test_items_are_one_line_flow_maps(self):
+        """面板的解析器逐行读；条目压成行内流映射，不依赖缩进状态机。"""
+        view = {"schema": fr.SCHEMA, "as_of": "2026-12-03T10:00:00+08:00",
+                "deployments": [{"id": "dep-a", "sessions_total": 2,
+                                 "routed_accuracy": {"ok": 1, "total": 1}}],
+                "weeks": [{"week": "2026-W49", "deployments": ["dep-a"], "sessions_total": 2}]}
+        text = fr.render_view(view)
+        item_lines = [l for l in text.splitlines() if l.startswith("  - ")]
+        self.assertEqual(len(item_lines), 2)
+        for line in item_lines:
+            self.assertTrue(line.strip().startswith("- {"))
+        self.assertIn("routed_accuracy: {ok: 1, total: 1}", text)
+        self.assertIn("deployments: [dep-a]", text)
+
 
 if __name__ == "__main__":
     unittest.main()

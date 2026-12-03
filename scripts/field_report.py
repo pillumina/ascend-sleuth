@@ -30,7 +30,7 @@ from pathlib import Path
 
 import yaml
 
-from _fs import atomic_write_text, dump_yaml
+from _fs import atomic_write_text
 from exec_log_path import main_checkout
 
 SOURCE_DIR_REL = Path("metrics") / "field.d"
@@ -405,7 +405,22 @@ HEADER = (
 
 
 def render_view(view: dict) -> str:
-    return HEADER + dump_yaml(view)
+    """一条一行：面板的解析器是手写的，嵌套块状 YAML 要再多一层状态机；条目压成行内流映射后，
+    读端只需逐行 `parseInlineMap`（与 `metrics/entry-activity.d/` 的「一行一条」同一个理由）。"""
+    lines = [HEADER.rstrip("\n")]
+    as_of = view.get("as_of")
+    lines.append("as_of: " + (json.dumps(as_of, ensure_ascii=False) if as_of else "null"))
+    for key, items in (("deployments", view.get("deployments") or []),
+                       ("weeks", view.get("weeks") or [])):
+        if not items:
+            lines.append(f"{key}: []")
+            continue
+        lines.append(f"{key}:")
+        for item in items:
+            flow = yaml.safe_dump(item, allow_unicode=True, sort_keys=False,
+                                  default_flow_style=True, width=10 ** 6).strip()
+            lines.append(f"  - {flow}")
+    return "\n".join(lines) + "\n"
 
 
 def write_view(root: Path, view: dict) -> Path:
