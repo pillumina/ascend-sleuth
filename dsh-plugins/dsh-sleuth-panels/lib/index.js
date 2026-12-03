@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:d5afbee108fe)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:058e3a775913)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:d5afbee108fe) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:058e3a775913) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -2213,7 +2213,8 @@ return {
     // 所以逐行 `parseInlineMap` 就够，不必再写一层缩进状态机。
     // 与 timeline 分开成两个独立结果：field.yaml 读不到不影响期次、累计读数与判决。
     function parseFieldView(text) {
-      const out = { asOf: null, deployments: [], weeks: [] }
+      const out = { asOf: null, reviewWindowDays: 90, deployments: [], weeks: [],
+                    entries: [], references: [] }
       let section = null
       for (const raw of String(text || '').split(/\r?\n/)) {
         const line = raw.replace(/\s+#.*$/, '').trimEnd()
@@ -2225,8 +2226,12 @@ return {
           const m = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(body)
           if (!m) { section = null; continue }
           if (m[1] === 'as_of') { out.asOf = parseFlowValue(m[2]); section = null }
-          else if ((m[1] === 'deployments' || m[1] === 'weeks') && !m[2]) section = m[1]
-          else section = null
+          else if (m[1] === 'review_window_days') {
+            out.reviewWindowDays = Number(parseFlowValue(m[2])) || 90
+            section = null
+          } else if (['deployments', 'weeks', 'entries', 'references'].indexOf(m[1]) >= 0 && !m[2]) {
+            section = m[1]
+          } else section = null
           continue
         }
         if (!section) continue
@@ -2235,7 +2240,9 @@ return {
       }
       // 声明了条目却一条都没解析出来 = 解析器与结构不符，不等于"没有数据"。
       const hasItems = /^\s{2}-\s+/m.test(String(text || ''))
-      out.integrity = (hasItems && out.deployments.length + out.weeks.length === 0) ? 'unparsed' : 'ok'
+      const parsed = out.deployments.length + out.weeks.length
+        + out.entries.length + out.references.length
+      out.integrity = (hasItems && parsed === 0) ? 'unparsed' : 'ok'
       return out
     }
     async function loadField(cwd) {

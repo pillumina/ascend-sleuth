@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import entry_activity as ea  # noqa: E402
+import trace_metrics as tm  # noqa: E402
 import field_report as fr  # noqa: E402
 import metrics_health as mh  # noqa: E402
 
@@ -141,6 +142,71 @@ class WriterTest(FieldTestBase):
         self.assertEqual(m["sessions_total"], 2)          # s1 的结论仍在状态里
         self.assertEqual(m["tier2_hit"], 1)
 
+    def test_report_carries_only_bad_entries_from_rows(self):
+        d = self.root / "metrics" / "entry-activity.d"
+        d.mkdir()
+        (d / "2026-W49.yaml").write_text("\n".join([
+            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
+            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1}",
+        ]) + "\n", encoding="utf-8")
+        (self.root / "traces" / "s4.yaml").write_text(
+            "session_id: s4\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
+            "  - {role: agent, action: hit, case: CASE-1, ref_ids: [ref-one]}\n"
+            "  - {role: user, action: feedback, case: CASE-1, outcome: not_resolved}\n"
+            "  - {role: agent, action: attribution, verdict: execution_error, "
+            "attribution_scope: fix_basis, component: \"reference:ref-one\"}\n",
+            encoding="utf-8")
+        r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = self.latest_report()
+        self.assertEqual(doc["entries"]["CASE-1"]["unattributed"], 1)
+        self.assertEqual(doc["entries"]["CASE-1"]["case_error"], 0)
+        self.assertEqual(doc["entries"]["CASE-1"]["selected"], 2)
+        self.assertEqual(doc["entries"]["CASE-1"]["last_bad_week"], "2026-W49")
+        self.assertEqual(doc["references"]["ref-one"]["fix_basis"], 1)
+
+    def test_entry_change_triggers_a_new_report_without_new_traces(self):
+        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.assertEqual(len(self.reports()), 1)
+        d = self.root / "metrics" / "entry-activity.d"
+        d.mkdir()
+        (d / "2026-W49.yaml").write_text(
+            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, "
+            "kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, "
+            "self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, "
+            "attribution_conflict: 0}\n", encoding="utf-8")
+        r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:05:00+08:00")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.reports()), 2)
+        self.assertIn("CASE-1", self.latest_report().get("entries") or {})
+
+    def test_bad_entry_row_is_counted_in_the_report(self):
+        d = self.root / "metrics" / "entry-activity.d"
+        d.mkdir()
+        (d / "2026-W49.yaml").write_text("not-valid: [\n", encoding="utf-8")
+        r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.latest_report()["skipped_entry_rows"], 1)
+
+    def test_attribution_exceeding_misdiagnosis_refuses_to_write(self):
+        d = self.root / "metrics" / "entry-activity.d"
+        d.mkdir()
+        (d / "2026-W49.yaml").write_text(
+            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, "
+            "kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, "
+            "self_resolved: 0, excluded: 0}\n", encoding="utf-8")
+        # 两个 session 都归因到 CASE-1，但源行只有 1 次误诊 → 不一致，拒写
+        for sid in ("s3", "s4"):
+            (self.root / "traces" / f"{sid}.yaml").write_text(
+                f"session_id: {sid}\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
+                "  - {role: user, action: feedback, case: CASE-1, outcome: not_resolved}\n"
+                "  - {role: agent, action: attribution, verdict: case_error}\n",
+                encoding="utf-8")
+        r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("归因数大于误诊数", r.stderr)
+        self.assertEqual(self.reports(), [])
+
     def test_deployment_mismatch_refuses_to_merge(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
         env = {**self.env, "ASCEND_SLEUTH_DEPLOYMENT": "other-dep"}
@@ -194,6 +260,40 @@ class WriterTest(FieldTestBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.root / ".local" / "deployment-id").exists())
         self.assertEqual(self.reports(), [])
+
+
+class AttributionMappingTest(unittest.TestCase):
+    """归因要绑到实际误诊的 case（feedback 指向的那个），不是第一条 hit。"""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "traces").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_multi_hit_uses_the_feedback_case(self):
+        (self.root / "traces" / "s1.yaml").write_text(
+            "session_id: s1\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
+            "  - {role: agent, action: hit, case: CASE-1}\n"
+            "  - {role: agent, action: hit, case: CASE-2}\n"
+            "  - {role: user, action: feedback, case: CASE-2, outcome: not_resolved}\n"
+            "  - {role: agent, action: attribution, verdict: case_error}\n",
+            encoding="utf-8")
+        attr = tm.session_attribution(self.root)
+        self.assertEqual(attr["s1"]["case"], "CASE-2")
+        self.assertEqual(attr["s1"]["verdict"], "case_error")
+
+    def test_resolved_session_does_not_produce_case_attribution(self):
+        (self.root / "traces" / "s1.yaml").write_text(
+            "session_id: s1\nstatus: resolved\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
+            "  - {role: agent, action: hit, case: CASE-1}\n"
+            "  - {role: user, action: feedback, case: CASE-1, outcome: resolved}\n"
+            "  - {role: agent, action: attribution, verdict: case_error}\n",
+            encoding="utf-8")
+        self.assertEqual(tm.session_attribution(self.root), {})
 
 
 class IdentityTest(unittest.TestCase):
@@ -317,6 +417,32 @@ class HealthFieldTest(FieldTestBase):
         findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertTrue(any("没有在 metrics/deployments.yaml 登记" in text
                             for _l, _f, text, _a, _p in findings))
+
+    def test_health_counts_recent_review_leads(self):
+        d = self.root / "metrics" / "entry-activity.d"
+        d.mkdir()
+        (d / "2026-W49.yaml").write_text("\n".join([
+            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
+            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1}",
+        ]) + "\n", encoding="utf-8")
+        (self.root / "traces" / "s4.yaml").write_text(
+            "session_id: s4\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
+            "  - {role: agent, action: hit, case: CASE-1, ref_ids: [ref-one]}\n"
+            "  - {role: user, action: feedback, case: CASE-1, outcome: not_resolved}\n"
+            "  - {role: agent, action: attribution, verdict: execution_error, "
+            "attribution_scope: fix_basis, component: \"reference:ref-one\"}\n",
+            encoding="utf-8")
+        (self.root / "traces" / "s3.yaml").write_text(
+            "session_id: s3\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
+            "  - {role: agent, action: hit, case: CASE-1}\n"
+            "  - {role: user, action: feedback, case: CASE-1, outcome: not_resolved}\n"
+            "  - {role: agent, action: attribution, verdict: case_error}\n",
+            encoding="utf-8")
+        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        findings, state = mh._compute_field(self.root, {"report_stale_days": 14,
+                                                       "review_window_days": 90})
+        self.assertEqual((state["case_review"], state["reference_leads"]), (1, 1))
+        self.assertTrue(any("case_error" in text for _l, _f, text, _a, _p in findings))
 
     def test_empty_roster_reports_disabled_channel(self):
         (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",

@@ -20,6 +20,7 @@
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -42,9 +43,10 @@ REPORT_HEADER = (
     "# 谁写：scripts/metrics_field.py --apply（知识整理收尾跑一次；数据源是本机 traces/）。\n"
     "# 谁读：scripts/build_field.py 聚合成 metrics/field.yaml；脚本与面板不读本文件。\n"
     "#\n"
-    "# 只带比率与分母，不带 session id、不带客户原文；带 id 的字段留在本机，白名单见\n"
-    "# scripts/field_report.py。每份是截至 generated_at 的全量累计，不是增量——晚到的现场回报\n"
-    "# 会改变同一 session 的结论，下一份报告覆盖它。追加是唯一写动作，不要改已写下的文件。\n"
+    "# 只带比率与分母，不带 session id、不带客户原文；`entries` / `references` 只收**有坏结局**\n"
+    "# 的条目（case misdiagnosed>0 / reference fix_basis>0），带分母与归因拆分；全量条目不进报告。\n"
+    "# 每份是截至 generated_at 的全量累计，不是增量——晚到的现场回报会改变同一 session 的结论，\n"
+    "# 下一份报告覆盖它。追加是唯一写动作，不要改已写下的文件。\n"
 )
 
 
@@ -64,6 +66,39 @@ def _where(root: Path) -> str:
     return "当前检出"
 
 
+def _latest_report(root: Path, dep: str):
+    """本部署最近一份报告：读文件里的 `deployment` 字段比对，不从文件名猜。
+
+    文件名是 `<部署>-<时间>`，而部署 id 是自由文本、可能以 `-YYYYMMDD-HHMM` 结尾；
+    从文件名反解会把另一台或同一部署的旧报告认错。直接看内容里的 `deployment` 与
+    `generated_at`，与 builder 的口径一致。
+    """
+    best = None
+    for f in fr.source_dir(root).glob("*.yaml"):
+        try:
+            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        if str(doc.get("deployment") or "") != dep:
+            continue
+        stamp = fr.parse_stamp(doc)
+        if stamp is not None and (best is None or stamp > best[0]):
+            best = (stamp, f)
+    return best[1] if best else None
+
+
+def _entries_changed(root: Path, dep: str, entries: dict, references: dict) -> bool:
+    """条目段变了也要写新报告：对话轨迹没变、但归因或条目计数变了时，会话指标检测不到。"""
+    path = _latest_report(root, dep)
+    if path is None:
+        return bool(entries or references)
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return True
+    return (doc.get("entries") or {}) != entries or (doc.get("references") or {}) != references
+
+
 def _next_report_path(root: Path, dep: str, now: datetime) -> Path:
     base = fr.source_dir(root) / f"{dep}-{now.strftime('%Y%m%d-%H%M')}"
     path = base.with_suffix(".yaml")
@@ -74,7 +109,7 @@ def _next_report_path(root: Path, dep: str, now: datetime) -> Path:
     return path
 
 
-def update_state(state: dict, dep: str, rows, now: datetime):
+def update_state(state: dict, dep: str, rows, attribution: dict, now: datetime):
     """把当前 session 的指标合并进状态。返回 (state, 新增数, 变化数)。"""
     if state is None:
         state = {"schema": fr.SCHEMA, "deployment": dep, "updated_at": None, "sessions": {}}
@@ -82,17 +117,21 @@ def update_state(state: dict, dep: str, rows, now: datetime):
     new = changed = 0
     for stem, metrics in rows:
         normalized = fr.normalize_metrics(metrics)
+        attr = attribution.get(stem) or {}
         old = sessions.get(stem)
         same = old is not None and (
             json.dumps(old.get("metrics"), sort_keys=True, ensure_ascii=False)
-            == json.dumps(normalized, sort_keys=True, ensure_ascii=False))
+            == json.dumps(normalized, sort_keys=True, ensure_ascii=False)
+            and json.dumps(old.get("attribution") or {}, sort_keys=True, ensure_ascii=False)
+            == json.dumps(attr, sort_keys=True, ensure_ascii=False))
         if same:
             continue                     # 没变化的 session 不刷新 seen_at：状态文件保持字节稳定
         if old is None:
             new += 1
         else:
             changed += 1
-        sessions[stem] = {"metrics": normalized, "seen_at": now.isoformat(timespec="seconds")}
+        sessions[stem] = {"metrics": normalized, "attribution": attr,
+                          "seen_at": now.isoformat(timespec="seconds")}
     if dep:
         state["deployment"] = dep
     if new or changed:
@@ -102,6 +141,30 @@ def update_state(state: dict, dep: str, rows, now: datetime):
 
 def cumulative(state: dict) -> dict:
     return fr.sum_metrics((entry.get("metrics") or {}) for entry in state.get("sessions", {}).values())
+
+
+def cumulative_attribution(state: dict) -> dict:
+    """本机状态的逐 session 归因 → 按 case / reference 聚合。
+
+    归因从 trace 现算（`trace_metrics.session_attribution`），不写进条目行：归因可能晚于
+    feedback 到达，行是追加式的、无法回写；放进状态后，晚到的结论下一轮覆盖。
+    """
+    cases, refs = {}, {}
+    for entry in (state.get("sessions") or {}).values():
+        attr = entry.get("attribution") or {}
+        week = str(attr.get("week") or "")
+        cid, verdict = attr.get("case"), attr.get("verdict")
+        if cid and verdict in ("case_error", "execution_error"):
+            slot = cases.setdefault(cid, {"case_error": 0, "execution_error": 0,
+                                          "attribution_conflict": 0, "last_week": ""})
+            slot[verdict] += 1
+            slot["attribution_conflict"] += int(attr.get("conflict") or 0)
+            slot["last_week"] = max(slot["last_week"], week)
+        for rid in (attr.get("fix_refs") or []):
+            slot = refs.setdefault(rid, {"fix_basis": 0, "last_week": ""})
+            slot["fix_basis"] += 1
+            slot["last_week"] = max(slot["last_week"], week)
+    return {"cases": cases, "refs": refs}
 
 
 def main():
@@ -143,6 +206,7 @@ def _run(root: Path, args, now: datetime):
               "或把 .local/field-state.json 移走后重跑。", file=sys.stderr)
         return 1
     rows, errors = tm.session_metrics(root, args.traces)
+    attribution = tm.session_attribution(root, args.traces)
     for err in errors:
         print(f"  ! 跳过无法解析的 trace：{err}", file=sys.stderr)
 
@@ -152,23 +216,46 @@ def _run(root: Path, args, now: datetime):
         return 1
     dep_label = dep or "（未生成）"
 
-    state, new, changed = update_state(state, dep, rows, now)
+    state, new, changed = update_state(state, dep, rows, attribution, now)
     metrics = cumulative(state)
+    attr_totals = cumulative_attribution(state)
     total_sessions = len(state.get("sessions") or {})
+    entry_dep = dep or (state.get("deployment") if state else "") or ""
+    entry_problems = []
+    entries, references = (fr.entry_sections(root, entry_dep, attr_totals, entry_problems)
+                           if entry_dep else ({}, {}))
+    for err in entry_problems:
+        print(f"  ! 条目记录有问题：{err}", file=sys.stderr)
+    inconsistent = [cid for cid, e in entries.items()
+                    if int(e.get("case_error", 0)) + int(e.get("execution_error", 0))
+                    > int(e.get("misdiagnosed", 0))]
+    if inconsistent:
+        print(f"✗ 条目归因数大于误诊数（{', '.join(sorted(inconsistent)[:5])}）——"
+              f"源行未结算或落后于 trace。", file=sys.stderr)
+        print("  → 先跑 settle_trace_feedback.py --apply 与 trace_entry_activity.py --apply，再重跑本命令。",
+              file=sys.stderr)
+        return 1
     changed_any = bool(new or changed)
-    report_path = (_next_report_path(root, dep, now)
-                   if (dep and (changed_any or args.force)) else None)
+    entries_changed = bool(dep) and _entries_changed(root, dep, entries, references)
+    write_report = bool(dep) and (changed_any or args.force or entries_changed)
+    report_path = _next_report_path(root, dep, now) if write_report else None
 
     doc = {
         "deployment": dep_label,
         "generated_at": now.isoformat(timespec="seconds"),
         "metrics": metrics,
         "skipped_traces": len(errors),
+        "skipped_entry_rows": len(entry_problems),
         "sources": {
             "traces": f"traces/*.yaml ← {_where(root)}（本机共 {total_sessions} 个 session）",
             "state": f"{fr.STATE_REL.as_posix()}（按 session 累积；updated_at 是最近一次更新）",
+            "entries": "metrics/entry-activity.d/（源行；只收有坏结局的条目）",
         },
     }
+    if entries:
+        doc["entries"] = entries
+    if references:
+        doc["references"] = references
     payload = {
         "deployment": dep_label,
         "sessions": total_sessions,
@@ -179,7 +266,12 @@ def _run(root: Path, args, now: datetime):
         "would_write": bool(report_path),
         "applied": False,
         "skipped_traces": len(errors),
-        "warnings": errors,
+        "skipped_entry_rows": len(entry_problems),
+        "entries": len(entries),
+        "references": len(references),
+        "attribution_cases": len(attr_totals["cases"]),
+        "attribution_refs": len(attr_totals["refs"]),
+        "warnings": errors + entry_problems,
     }
 
     if args.apply:
@@ -202,6 +294,10 @@ def _run(root: Path, args, now: datetime):
           f" · routed_accuracy={_ratio_text(metrics['routed_accuracy'])}"
           f" · misdiagnosis_rate={_ratio_text(metrics['misdiagnosis_rate'])}"
           f" · feedback_capture={_fb_text(metrics['feedback_capture'])}")
+    print(f"  条目段：case {len(entries)} 条 / reference {len(references)} 条（只收有坏结局的）")
+    if metrics["tier2_hit"] and not entries:
+        print("  提示：有命中但没有条目记录。先跑 settle_trace_feedback.py --apply 与 "
+              "trace_entry_activity.py --apply，再重跑本命令。")
     if report_path is None:
         print("  没有新诊断或结论变化，不写新报告（--force 强制写一份）")
     elif payload["applied"]:

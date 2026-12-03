@@ -1450,15 +1450,23 @@ async function main() {
       && fieldCode.includes('function parseInlineMap') && fieldCode.includes('function yamlScalar'))
     const pf = new Function(fieldCode)()
     const synthetic = 'as_of: "2026-12-03T10:00:00+08:00"\n'
+      + 'review_window_days: 90\n'
       + 'deployments:\n'
       + '  - {id: dep-a, owner: alice, cadence_days: 14, last_report: "2026-12-01T10:00:00+08:00", sessions_total: 2, tier2_hit: 1, routed_accuracy: {ok: 1, total: 1}, misdiagnosis_rate: {ok: 0, total: 1}}\n'
       + 'weeks:\n'
       + '  - {week: 2026-W49, deployments: [dep-a], sessions_total: 2, tier2_hit: 1, routed_accuracy: {ok: 1, total: 1}, misdiagnosis_rate: {ok: 0, total: 1}}\n'
+      + 'entries:\n'
+      + '  - {id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0, last_bad_week: 2026-W49, deployments: 1, title: demo}\n'
+      + 'references:\n'
+      + '  - {id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1, last_bad_week: 2026-W49, deployments: 1}\n'
     const view = pf.parseFieldView(synthetic)
     expect('解析器读出部署与周两个列表', view.deployments.length === 1 && view.weeks.length === 1)
     expect('嵌套的比率被展开成对象', view.deployments[0].routed_accuracy.ok === 1
       && view.deployments[0].routed_accuracy.total === 1)
     expect('周列表里的部署数组保留', JSON.stringify(view.weeks[0].deployments) === '["dep-a"]')
+    expect('条目段读出 case 与 reference', view.entries.length === 1 && view.references.length === 1)
+    expect('复审窗口随生成物带出', view.reviewWindowDays === 90)
+    expect('条目计数被展开成数字', view.entries[0].case_error === 1 && view.references[0].fix_basis === 1)
     expect('有条目时解析完整性为 ok', view.integrity === 'ok')
     const broken = pf.parseFieldView('deployments:\n  - id: dep-a\nweeks: []\n')
     expect('有条目却一条没读出来 → 标 unparsed（不是"没有数据"）', broken.integrity === 'unparsed')
@@ -1469,7 +1477,13 @@ async function main() {
             sessions_total: 2, tier2_hit: 1, routed_accuracy: { ok: 1, total: 1 },
             misdiagnosis_rate: { ok: 0, total: 1 }, skipped_traces: 2 }],
           weeks: [{ week: '2026-W49', deployments: ['dep-a'], sessions_total: 2, tier2_hit: 1,
-            routed_accuracy: { ok: 1, total: 1 }, misdiagnosis_rate: { ok: 0, total: 1 } }] } }
+            routed_accuracy: { ok: 1, total: 1 }, misdiagnosis_rate: { ok: 0, total: 1 } }],
+          reviewWindowDays: 90,
+          entries: [{ id: 'CASE-1', title: 'demo', category: 'interrupt', selected: 2, loaded: 2,
+            resolved: 1, misdiagnosed: 1, case_error: 1, execution_error: 0, unattributed: 0,
+            attribution_conflict: 0, last_bad_week: '2099-W01', deployments: 1 }],
+          references: [{ id: 'ref-one', lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1,
+            last_bad_week: '2099-W01', deployments: 1 }] } }
       : ascHost(m, a)
     const ftext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldHost)).text
     expect('现场读数卡出现', ftext.includes('现场读数'))
@@ -1478,6 +1492,10 @@ async function main() {
     expect('比率按分母显示', ftext.includes('误诊 0 / 1') && ftext.includes('路由 1 / 1'))
     expect('口径写明累计', ftext.includes('累计口径'))
     expect('跳过数上屏（解析失败、没进分母）', ftext.includes('跳过 2 条'))
+    expect('待复审列表出现 case 与 reference', ftext.includes('待复审') && ftext.includes('CASE-1')
+      && ftext.includes('ref-one'))
+    expect('case 显示误诊分母与归因', ftext.includes('误诊 1 / 已结局 2') && ftext.includes('case_error 1'))
+    expect('reference 标疑似失效且不算率', ftext.includes('疑似失效') && ftext.includes('fix_basis 1'))
 
     // 超期按登记表的 cadence_days 判，不写死 14 天：7 天约定期望 10 天前算超期，30 天约定 15 天前不算。
     const dayMs = 86400000

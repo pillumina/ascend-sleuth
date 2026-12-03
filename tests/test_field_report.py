@@ -121,6 +121,55 @@ class BuildViewTest(unittest.TestCase):
         self.assertEqual(weeks["2026-W49"]["deployments"], ["dep-a", "dep-b"])
         self.assertEqual(weeks["2026-W50"]["sessions_total"], 5)   # 2 + 3
 
+    def test_entry_sections_are_summed_across_deployments(self):
+        a = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
+        a["entries"] = {"CASE-1": {"selected": 2, "loaded": 2, "resolved": 1, "misdiagnosed": 1,
+                                   "case_error": 1, "execution_error": 0, "unattributed": 0,
+                                   "attribution_conflict": 0, "last_bad_week": "2026-W49"}}
+        a["references"] = {"ref-one": {"lookups": 3, "hit": 3, "miss": 0, "skipped": 0,
+                                       "fix_basis": 1, "last_bad_week": "2026-W49"}}
+        b = source("dep-b", "2026-12-02T10:00:00+08:00", metrics())
+        b["entries"] = {"CASE-1": {"selected": 1, "loaded": 1, "resolved": 0, "misdiagnosed": 1,
+                                   "case_error": 0, "execution_error": 1, "unattributed": 0,
+                                   "attribution_conflict": 0, "last_bad_week": "2026-W50"}}
+        view, errors = fr.build_view([a, b], ROSTER,
+                                     case_meta_map={"CASE-1": {"title": "示例", "category": "interrupt"}})
+        self.assertEqual(errors, [])
+        entry = view["entries"][0]
+        self.assertEqual(entry["id"], "CASE-1")
+        self.assertEqual((entry["selected"], entry["misdiagnosed"]), (3, 2))
+        self.assertEqual((entry["case_error"], entry["execution_error"]), (1, 1))
+        self.assertEqual(entry["deployments"], 2)
+        self.assertEqual(entry["last_bad_week"], "2026-W50")
+        self.assertEqual(entry["title"], "示例")
+        self.assertEqual(entry["category"], "interrupt")
+        self.assertEqual(view["references"][0]["fix_basis"], 1)
+        self.assertEqual(view["review_window_days"], 90)
+
+    def test_bad_entry_with_zero_misdiagnosis_is_rejected(self):
+        doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
+        doc["entries"] = {"CASE-1": {"selected": 1, "loaded": 1, "resolved": 1, "misdiagnosed": 0,
+                                     "case_error": 0, "execution_error": 0, "unattributed": 0,
+                                     "attribution_conflict": 0, "last_bad_week": None}}
+        errors = fr.validate_source(doc)
+        self.assertTrue(any("只收 misdiagnosed>0" in e for e in errors))
+
+    def test_entries_come_from_the_latest_report_per_deployment(self):
+        a1 = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
+        a1["entries"] = {"CASE-1": {"selected": 1, "loaded": 1, "resolved": 0, "misdiagnosed": 1,
+                                    "case_error": 1, "execution_error": 0, "unattributed": 0,
+                                    "attribution_conflict": 0, "last_bad_week": "2026-W49"}}
+        a2 = source("dep-a", "2026-12-03T10:00:00+08:00", metrics())
+        a2["entries"] = {"CASE-1": {"selected": 2, "loaded": 2, "resolved": 1, "misdiagnosed": 1,
+                                    "case_error": 1, "execution_error": 0, "unattributed": 0,
+                                    "attribution_conflict": 0, "last_bad_week": "2026-W49"}}
+        view, errors = fr.build_view([a1, a2], ROSTER)
+        self.assertEqual(errors, [])
+        entry = view["entries"][0]
+        self.assertEqual(entry["selected"], 2)      # 不是 1 + 2 = 3：每份报告本身是累计
+        self.assertEqual(entry["misdiagnosed"], 1)
+        self.assertEqual(entry["deployments"], 1)
+
     def test_unregistered_deployment_is_an_error(self):
         view, errors = fr.build_view([source("ghost-1", "2026-12-01T10:00:00+08:00", metrics())],
                                      ROSTER)
@@ -156,6 +205,61 @@ class BuildViewTest(unittest.TestCase):
         errors = fr.validate_source(doc)
         self.assertTrue(any("routed_accuracy" in e for e in errors))
         self.assertTrue(any("白名单外的顶层字段" in e for e in errors))
+
+
+class EntrySectionsTest(unittest.TestCase):
+    """源行 → 报告的条目段：只收坏条目、带分母与归因、旧行归入未归因。"""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "metrics" / "entry-activity.d").mkdir(parents=True)
+        self.path = self.root / "metrics" / "entry-activity.d" / "2026-W49.yaml"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_rows(self, rows):
+        self.path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    def test_only_bad_entries_are_kept_with_denominators(self):
+        self.write_rows([
+            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 2, kind: case, id: CASE-1, selected: 3, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
+            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 2, kind: case, id: CASE-2, selected: 1, loaded: 1, resolved: 1, misdiagnosed: 0, self_resolved: 0, excluded: 0, case_error: 0, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
+            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1}",
+            "- {run: 2026-12-01-1000, deployment: dep-b, checkout: b, kb_rev: b, sessions: 1, kind: case, id: CASE-1, selected: 9, loaded: 9, resolved: 0, misdiagnosed: 9, self_resolved: 0, excluded: 0, case_error: 9, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
+        ])
+        attribution = {"cases": {"CASE-1": {"case_error": 1, "execution_error": 0,
+                                            "attribution_conflict": 0, "last_week": "2026-W49"}},
+                       "refs": {"ref-one": {"fix_basis": 1, "last_week": "2026-W49"}}}
+        entries, refs = fr.entry_sections(self.root, "dep-a", attribution)
+        self.assertNotIn("CASE-2", entries)                 # 好条目不进报告
+        self.assertEqual(entries["CASE-1"]["misdiagnosed"], 1)
+        self.assertEqual(entries["CASE-1"]["selected"], 3)
+        self.assertEqual(entries["CASE-1"]["case_error"], 1)
+        self.assertEqual(entries["CASE-1"]["unattributed"], 0)
+        self.assertEqual(entries["CASE-1"]["last_bad_week"], "2026-W49")
+        self.assertEqual(refs["ref-one"]["fix_basis"], 1)
+
+    def test_last_bad_week_takes_the_later_of_row_and_attribution(self):
+        self.write_rows([
+            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+        ])
+        entries, _refs = fr.entry_sections(
+            self.root, "dep-a",
+            {"cases": {"CASE-1": {"case_error": 1, "execution_error": 0,
+                                  "attribution_conflict": 0, "last_week": "2026-W50"}}})
+        self.assertEqual(entries["CASE-1"]["last_bad_week"], "2026-W50")
+
+    def test_legacy_row_without_attribution_is_unattributed(self):
+        # 2026-12-04 之前写下的行没有归因字段；读取时归入 unattributed，不猜成 case_error。
+        self.write_rows([
+            "- {run: 2026-10-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+        ])
+        entries, _refs = fr.entry_sections(self.root, "dep-a", {})
+        self.assertEqual(entries["CASE-1"]["unattributed"], 1)
+        self.assertEqual(entries["CASE-1"]["case_error"], 0)
 
 
 class RosterTest(unittest.TestCase):

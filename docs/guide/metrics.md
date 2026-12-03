@@ -147,6 +147,7 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 - 报告只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）；带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
 - 本机状态按 session 保存结论；`traces/` 被清理不丢历史，晚到的回报改同一 session。
 - 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
+- 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
 - 没登记的部署进不了生成物：先在 `metrics/deployments.yaml` 加一行（id / owner / cadence_days）。退场写 `left_at`，不要删行——删行会让既有报告变成未登记。登记表是"该报没报"的判据来源，`metrics_health.py` 会报"已登记但从没上报"与"超过约定间隔没上报"。
 - 现场系列与 `metrics/timeline.yaml` 是两条：前者是各部署的观测，后者是中心仓自己的事实快照，两者不相加。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 

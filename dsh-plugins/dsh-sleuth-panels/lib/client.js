@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:86aa0949f801)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:59ddf03524f2)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:c744cc8b9fcf)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:86aa0949f801) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:59ddf03524f2) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -4204,6 +4204,9 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           Number(d.skipped_traces) > 0
             ? React.createElement('span', { style: tinyBadge('var(--d-gray)'), title: '解析失败、没进分母的 trace 数' }, '跳过 ' + d.skipped_traces + ' 条')
             : null,
+          Number(d.skipped_entry_rows) > 0
+            ? React.createElement('span', { style: tinyBadge('var(--d-gray)'), title: '解析失败、没进条目段的源行数' }, '条目缺口 ' + d.skipped_entry_rows + ' 条')
+            : null,
           React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
             '诊断 ' + nText(d.sessions_total) + ' 单 · 命中 ' + nText(d.tier2_hit) + ' · 误诊 ' + fmtRatio(d.misdiagnosis_rate) + ' · 路由 ' + fmtRatio(d.routed_accuracy)),
         )
@@ -4215,6 +4218,60 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           '诊断 ' + nText(w.sessions_total) + ' · 命中 ' + nText(w.tier2_hit) + ' · 误诊 ' + fmtRatio(w.misdiagnosis_rate)
           + ' · 路由 ' + fmtRatio(w.routed_accuracy)),
       )
+      const reviewWindow = Number(field.reviewWindowDays) || 90
+      const weekEnd = (week) => {
+        const m = /^(\d{4})-W(\d{2})$/.exec(String(week || ''))
+        if (!m) return null
+        const year = Number(m[1])
+        const num = Number(m[2])
+        // ISO 周：1 月 4 日所在周是第 1 周；周一为第 0 天。
+        const jan4 = new Date(Date.UTC(year, 0, 4))
+        const dow = (jan4.getUTCDay() + 6) % 7
+        const monday = new Date(jan4.getTime() - dow * 86400000 + (num - 1) * 7 * 86400000)
+        return new Date(monday.getTime() + 6 * 86400000)
+      }
+      const recent = (week) => {
+        const end = weekEnd(week)
+        return end ? (Date.now() - end.getTime()) <= reviewWindow * 86400000 : false
+      }
+      const entries = Array.isArray(field.entries) ? field.entries : []
+      const references = Array.isArray(field.references) ? field.references : []
+      const caseReview = entries.filter(e => Number(e.case_error) > 0 && recent(e.last_bad_week))
+      const execLeads = entries.filter(e => Number(e.case_error) === 0
+        && Number(e.execution_error) > 0 && recent(e.last_bad_week))
+      const refLeads = references.filter(r => Number(r.fix_basis) > 0 && recent(r.last_bad_week))
+      const reviewRow = (item, kind) => {
+        const title = item.title ? (item.id + ' · ' + item.title) : item.id
+        const denom = (Number(item.resolved) || 0) + (Number(item.misdiagnosed) || 0)
+        const detail = kind === 'ref'
+          ? 'fix_basis ' + nText(item.fix_basis) + ' 次 · 命中 ' + nText(item.hit) + ' / 查询 ' + nText(item.lookups)
+          : '误诊 ' + nText(item.misdiagnosed) + ' / 已结局 ' + denom
+            + ' · case_error ' + nText(item.case_error) + ' · execution_error ' + nText(item.execution_error)
+        return React.createElement('div', { key: kind + ':' + item.id, style: rowStyle },
+          React.createElement('code', { className: 'sleu-mono', title: item.id, style: { fontSize: 'var(--t-sm)', flexShrink: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, title),
+          item.category ? React.createElement('span', { style: muted }, item.category) : null,
+          kind === 'ref' ? React.createElement('span', { style: tinyBadge('var(--d-purple)'), title: 'fix 依据疑似失效：这是线索，不是 reference 错的判决；不自动退役' }, '疑似失效')
+            : (Number(item.case_error) === 0 ? React.createElement('span', { style: tinyBadge('var(--d-amber)'), title: '这些误诊归因为执行错：下一步改 skill 或流程，不要改 case' }, '执行错为主') : null),
+          React.createElement('span', { style: { fontSize: 'var(--t-sm)' } }, detail),
+          React.createElement('span', { style: { ...muted, flexShrink: 0 } },
+            '部署 ' + nText(item.deployments) + ' 台 · 最后 ' + (item.last_bad_week || '——')),
+        )
+      }
+      const reviewEmpty = (caseReview.length + execLeads.length + refLeads.length) === 0
+      const reviewBlock = (entries.length + references.length) > 0
+        ? React.createElement(React.Fragment, null,
+            React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 8 } },
+              '待复审（最近 ' + reviewWindow + ' 天；只列有坏结局的条目，计数累计）'),
+            reviewEmpty
+              ? React.createElement('div', { style: { ...muted, paddingTop: 2 } },
+                  '近期没有待复审条目；累计 ' + (entries.length + references.length) + ' 条坏条目已退出行动面。')
+              : React.createElement(React.Fragment, null,
+                  caseReview.map(e => reviewRow(e, 'case')),
+                  execLeads.map(e => reviewRow(e, 'exec')),
+                  refLeads.map(r => reviewRow(r, 'ref')),
+                ),
+          )
+        : null
       const asOf = fmtDate(field.asOf) || (field.asOf ? String(field.asOf) : null)
       return React.createElement(Block, {
         title,
@@ -4231,6 +4288,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 3 } }, '各部署（取最新一份报告）'),
               deployments.map(depRow),
             ),
+        reviewBlock,
         weeks.length
           ? React.createElement(React.Fragment, null,
               React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 8 } }, '按周累计（把截至当周各部署的最新计数相加）'),
@@ -4238,7 +4296,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             )
           : null,
         React.createElement('div', { style: { marginTop: 7, fontSize: 'var(--t-tiny)', color: T.text2, lineHeight: 'var(--lh-base)' } },
-          '口径：每台部署取最新一份全量累计，按周把各部署计数相加；比率按分母加权，缺分母写「缺分母」不写 0。趋势点是累计值，不是当周增量。来源 scripts/build_field.py（读 metrics/field.d/）。'),
+          '口径：每台部署取最新一份全量累计，按周把各部署计数相加；比率按分母加权，缺分母写「缺分母」不写 0。趋势点是累计值，不是当周增量。待复审列表只出跨部署合计，不出按部署的条目明细。来源 scripts/build_field.py（读 metrics/field.d/ 与 metrics/entry-activity.d/）。'),
       )
     }
 

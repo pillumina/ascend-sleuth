@@ -362,6 +362,43 @@ def _compute_field(root: Path, field_gates: dict):
             findings.append(("warn", "现场读数",
                              f"登记表 {age} 天没有新增部署（上限 {roster_stale} 天）",
                              "确认还有没有未登记的部署在用；没有就让它继续报着，别删判据", None))
+    # 条目级复审：只算窗口内有坏结局的条目；计数仍报累计，窗口只决定行动面。
+    window = int(field_gates.get("review_window_days", 90))
+    view, view_errors = fr.build_view(sources, roster, review_window_days=window)
+    entries = (view or {}).get("entries") or []
+    references = (view or {}).get("references") or []
+
+    def _recent(week) -> bool:
+        if not week:
+            return False
+        try:
+            end = fr.week_end(str(week))
+        except (ValueError, IndexError):
+            return False
+        return (today - end).days <= window
+
+    case_review = [e for e in entries
+                   if int(e.get("case_error", 0) or 0) > 0 and _recent(e.get("last_bad_week"))]
+    exec_leads = [e for e in entries
+                  if int(e.get("case_error", 0) or 0) == 0
+                  and int(e.get("execution_error", 0) or 0) > 0
+                  and _recent(e.get("last_bad_week"))]
+    ref_leads = [r for r in references
+                 if int(r.get("fix_basis", 0) or 0) > 0 and _recent(r.get("last_bad_week"))]
+    if case_review:
+        findings.append(("warn", "现场读数",
+                         f"{len(case_review)} 条 case 在最近 {window} 天内有 case_error 归因，待复审",
+                         "在指标页「现场读数」看明细；复审后改 case 或标 rejected，不自动退休",
+                         None))
+    if exec_leads:
+        findings.append(("warn", "现场读数",
+                         f"{len(exec_leads)} 条条目同期只有 execution_error 归因",
+                         "改 skill 或流程，不要改 case；明细里标了「执行错为主」", None))
+    if ref_leads:
+        findings.append(("warn", "现场读数",
+                         f"{len(ref_leads)} 条 reference 有 fix_basis 归因",
+                         "按词条复审；这是线索不是判决，不自动退役", None))
+
     state = {
         "enabled": bool(roster or sources),
         "deployments": len(roster),
@@ -374,6 +411,10 @@ def _compute_field(root: Path, field_gates: dict):
             for entry in roster
         ],
         "local_deployment": local or None,
+        "review_window_days": window,
+        "case_review": len(case_review),
+        "execution_leads": len(exec_leads),
+        "reference_leads": len(ref_leads),
     }
     return findings, state
 
