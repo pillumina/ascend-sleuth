@@ -22,7 +22,7 @@
 
 保留这些记录是为了说明这套机制为什么这样设计。
 
-本文不解决四件事：诊断流程内部的执行规则在 `skills/diagnose/` 正文里；检索不上向量库（[ADR-0002](../adr/0002-retrieval-no-rag-lightweight-index.md)）；阈值与可解读性下限只有人能改；读数不做跨部署合并。
+本文不解决四件事：诊断流程内部的执行规则在 `skills/diagnose/` 正文里；检索不上向量库（[ADR-0002](../adr/0002-retrieval-no-rag-lightweight-index.md)）；阈值与可解读性下限只有人能改；读数的逐会话明细不做跨部署合并（跨部署只走 3.3.1 的现场读数）。
 
 ## 2 最小可执行模型
 
@@ -33,6 +33,7 @@
 | 一次诊断 | 这次诊断的路由、行为、成本、结局、碰到的知识条目（下文叫触达），以及逐次工具调用与账单 | `session_id` | 收尾时由脚本从轨迹与会话日志汇总 | 否，含客户现场信息 |
 | 条目使用记录 | 某个案例或先验在一期内的使用增量 | 条目 id 与运行号 | 知识整理时由脚本追加 | 是 |
 | 期 | 一个部署在一期内的全部读数 | 期号，一期一个文件 | 组装脚本产出，维护者复核分母 | 是 |
+| 现场读数 | 一台部署截至某刻的诊断侧聚合（比率与分母，不带 id） | 部署标识与时间戳 | 知识整理收尾时由 `scripts/metrics_field.py` 产出 | 是 |
 
 ```mermaid
 flowchart LR
@@ -42,13 +43,16 @@ flowchart LR
     PF -->|"聚合"| EA["metrics/entry-activity/&lt;部署&gt;.yaml<br/>生成物"]
     EP -->|"周界那一次"| TD["metrics/timeline.d/&lt;期号&gt;.yaml<br/>源，进 git"]
     TD -->|"合并"| TI["metrics/timeline.yaml<br/>生成物"]
+    TR -->|"知识整理收尾"| FD["metrics/field.d/&lt;部署&gt;-&lt;时间&gt;.yaml<br/>源，进 git"]
+    FD -->|"每台取最新、按周相加"| FI["metrics/field.yaml<br/>生成物"]
     EA -->|"本期增量"| V["累计读数的面板"]
     TI -->|"趋势与体检"| V
+    FI -->|"现场趋势"| V
 ```
 
 图例：每个节点标了它的数据与归属；「知识整理时汇总」是一个动作，不是第四层记录。
 
-图里有两条边界：一次诊断的记录是派生出来的，不落轨迹；条目使用记录与本期读数分两种粒度写，前者每次运行增长，后者按周看趋势。
+图里有三条边界：一次诊断的记录是派生出来的，不落轨迹；条目使用记录与本期读数分两种粒度写，前者每次运行增长，后者按周看趋势；现场读数只带聚合值，session 明细留在本机。
 
 ## 3 完整机制
 
@@ -137,7 +141,7 @@ flowchart LR
 
 不合并的理由有三条：判据不同、失败代价不同（知识错了能退休与 revert，机制错了影响之后每一次诊断）、节律不同。因此不在知识整理里跑实验，两个 PR 也不合并——模板、评审人与回退粒度都不同。
 
-一次知识整理内部的顺序固定为七步（处理 inbox、结算现场回报、外部对照结算、汇总本机记录、算分、复审与退休、索引重建、周界组装本期读数）。第 3 步写条目使用记录，第 6 步写索引生成物，第 7 步写期文件；每步的入口与产物见 [operations.md](operations.md) 3.5。
+一次知识整理内部的顺序固定：处理 inbox、结算现场回报、外部对照结算、汇总本机记录、算分、复审与退休、索引重建、周界组装本期读数与现场读数。结算与汇总写条目使用记录，索引重建写生成物，期文件与现场读数在收尾那一次产出；每步的入口与产物见 [operations.md](operations.md) 3.5。
 
 ### 3.3 记录与生成物
 
@@ -149,6 +153,9 @@ flowchart LR
 | `metrics/timeline.d/<期号>.yaml` | 源：本期读数，一周一期 | 组装脚本产出，维护者复核分母 | 是 | 聚合脚本 |
 | `metrics/entry-activity/<deployment>.yaml` | 生成物：本部署按 id 汇总 | `scripts/build_entry_activity.py` | 是 | 面板、知识整理 |
 | `metrics/timeline.yaml` | 生成物：全部期文件合成一条时间线 | `scripts/build_timeline.py` | 是 | 面板、体检器、演进看板 |
+| `metrics/field.d/<部署>-<时间>.yaml` | 源：现场读数，一台部署一次一份全量累计快照 | `scripts/metrics_field.py --apply` | 是 | 聚合脚本 |
+| `metrics/field.yaml` | 生成物：各部署最新快照按周累计 | `scripts/build_field.py` | 是 | 面板、体检器 |
+| `metrics/deployments.yaml` | 登记表：哪些部署该上报、谁负责 | 人 | 是 | 聚合脚本、体检器 |
 | `metrics/gates.yaml` | 判据数值，不是指标 | 人 | 是 | 体检器（`scripts/metrics_health.py`） |
 
 记录必须一行一条。`merge=union` 是行级合并：嵌套结构里两人在同一处各插一段，会拼出非法 YAML。所以源文件压成一行一条自包含的记录，每行带 `run`、`kind` 与 `id`：
@@ -167,7 +174,23 @@ flowchart LR
 
 两份生成物进 git、也进 PR，但由脚本重建，人不手改。理由有三条：读端只有一个入口，不必知道源分了几个文件；源可以换形状而不改读端；合并时重跑一次重建命令就够。
 
-读数的部署边界：记录里带 `deployment`，汇总按它分组，一个部署出一份生成物，两个部署各自重建、互不覆盖；面板只读本部署那一份。`deployment` 优先取环境变量 `ASCEND_SLEUTH_DEPLOYMENT`，其次取主检出的目录名；同一克隆的所有 worktree 得到同一个值，不取当前 worktree 的目录名。
+读数的部署边界：记录里带 `deployment`，汇总按它分组，一个部署出一份生成物，两个部署各自重建、互不覆盖；面板只读本部署那一份。`deployment` 优先取环境变量 `ASCEND_SLEUTH_DEPLOYMENT`，其次取 `sleuth.config.yaml` 的 `deployment.name`，再次取 `.local/deployment-id`（首次使用时生成、之后只读，同机稳定），最后退回主检出目录名；同一克隆的所有 worktree 得到同一个值，不取当前 worktree 的目录名。
+
+本机运行行（`kind: case` / `ref` / `tool`）不进 PR：它们是这台机器的诊断数据，与所改内容无关。跨部署的比率走 3.3.1 的现场读数，不走这些行。
+
+### 3.3.1 现场读数（跨部署）
+
+中心仓要回答"命中率、误诊率、路由准确率在真实使用里是什么样"，这三个数只有跑了诊断的机器算得出来。本机运行行不进 PR，所以另开一条通道：每台部署在知识整理收尾时产一份聚合报告，随 PR 提交。
+
+- **标识**：`.local/deployment-id`（gitignored，锚主检出）首次生成，形如 `ascend-sleuth-1a2b3c4d`；`ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可覆盖。
+- **产出**：`python3 scripts/metrics_field.py --apply` 写 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。每份是**截至此刻的全量累计**，不是增量：现场回报常在诊断收尾之后才到，增量口径会让这些结论永远进不了聚合。
+- **内容**：只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）。带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
+- **本机状态**：`.local/field-state.json` 按 session 保存指标。晚到的回报改同一 session 的结论；`traces/` 被清理不丢历史。
+- **聚合**：`python3 scripts/build_field.py` 每台部署取最新一份，按周把各部署的计数相加（比率按 `ok` / `total` 加权），写 `metrics/field.yaml`。趋势点是累计口径，不是当周增量。
+- **登记**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at）。没登记的报告进不了生成物，`build_field.py --check` 报出 id 与下一步。
+- **缺数据可见**：`scripts/metrics_health.py` 报"登记了从没上报""超过约定间隔没上报""登记表长期没有新增"，只出 warn。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
+
+读完数的边界：`metrics/timeline.yaml` 仍是中心仓自己的事实快照，现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
 ### 3.4 与知识库解耦
 
@@ -215,6 +238,7 @@ flowchart LR
 | 指标 | 读它的人、决定 | 读数为坏时的下一步 | 分母与覆盖 | 强度 | 现状 |
 |---|---|---|---|---|---|
 | 路由准确率、候选召回与命中位次 | 维护者，改 triage 词法、补案例或改排序键 | 看漏检类别与漏检样本落在哪个格子 | 已判定路由的会话、有预期答案的回放样本 | 确定性 | 已落地 |
+| 跨部署现场读数（命中率、误诊率、路由准确率） | 维护者，判真实使用里的效果与哪台部署断供 | 找断供部署补上报；比率变差先看分母与平台、类别分布 | 各部署现场报告的全量累计（按部署分组、按周相加） | 确定性 | 已落地（`metrics/field.yaml`） |
 | 降级路径使用与挽救、先验读取三态 | 维护者与词条作者，判是覆盖缺口还是要新先验 | 缺口补案例，流程问题改正文；按三态分流 | 全部诊断会话、走先验读取步骤的会话 | 确定性 | 已落地 |
 | 漏检类别 | 维护者，补词法或挪类别 | 按类别补 triage 词 | 未路由命中的会话 | 确定性 | 蓝图：字段已有产出，指标无位置 |
 | 步数、分步成本与单次诊断成本 | skill 维护者与维护者，改哪一步、裁最贵的步骤、比较哪类问题贵 | 出现最多又不推进的动作优先改；定位最贵步骤看能否合并或跳过 | 全部诊断会话、有会话日志且轨迹带 `ts` 的会话 | 确定性（单次成本是下限） | 已落地 |
@@ -279,6 +303,8 @@ flowchart LR
 | 记录文件被手改、或某行的 `run` 落在文件名之外的周 | 手改：删掉被改的行，用同一批本机记录重跑该 `run` 的汇总；`run` 越界：`--check` 报出并按文件名归周 |
 | 跨时区部署、面板读不到生成物 | 按写入机器的本地 ISO 周归周、按 `deployment` 分组；读不到时显示缺哪个生成物与重建命令，不回退自行求和 |
 | 在 worktree 里跑整理、没有 git 环境 | 共享件锚回主检出；没有 git 时路径退回检出内并标出，不产出空指标 |
+| 现场报告里的部署没登记 | `build_field.py --check` 报出 id 与下一步（在 `metrics/deployments.yaml` 加一行）；生成物不重建 |
+| 本机清理了 `traces/` | 现场读数按 `.local/field-state.json` 的 session 历史累计，不缩水 |
 | 两个 worktree 同时写一期 | 期号冲突按现有后缀机制处理，不同期落在不同文件 |
 | 结论由来源会话自证或 agent 判定 | 强度档写进数据，面板标明「自证」，不与确定性读数同权 |
 | 观察窗没有回报 | 标存疑加提醒人；正式降级状态是待实现设计（[records.md](records.md)） |
@@ -294,6 +320,7 @@ flowchart LR
 - 历史累计值的搬运：`scripts/migrate_confidence_baseline.py`，`confidence` 块已从全库案例删除。
 - 算分与索引：`scripts/score_entries.py`；分数只落在 `knowledge/_index.yaml` 与 `knowledge/_index/*.list`。
 - 期文件组装、体检、字段白名单与生成物重建：`scripts/metrics_snapshot.py`、`scripts/metrics_health.py`、`scripts/build_timeline.py`、`scripts/verify_metrics.py`。
+- 现场读数（跨部署）：`scripts/metrics_field.py`、`metrics/field.d/`、`scripts/build_field.py`、`metrics/field.yaml`、`metrics/deployments.yaml`。
 - 指标强度档、读入账与外部对照：`metrics/gates.yaml` 的 `metric_strength` 段、`scripts/index_read_cost.py`、`scripts/verify_upstream_outcomes.py`。
 - 会话账单与本地件路径：`node scripts/session_cost.mjs --all`、`scripts/exec_log_path.py`、`python3 scripts/shared_dir.py`。
 

@@ -132,12 +132,12 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 追加型（一信号一文件，跨部署不冲突）：`proposals/signals/`（落在主检出，周批收进 PR）。
 文件名是内容哈希，不是序号——两个部署各写各的文件，不会撞号；同名文件表示同一条信号，只追加 `occurrences` 与 `last_seen`。`signal-only` 部署用它交接收尾信号；`maintainer` 也先写信号，再按分诊进入实验。本目录只放信号、证据与出处。
 
-每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
-冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的读数混进一条趋势线本身不成立。
+每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`metrics/deployments.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
+冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的读数混进一条趋势线本身不成立。现场读数同样按仓分家：fork 自己的 `metrics/field.d/` 与登记表不随上游合并，上游的报告也不进 fork 的现场趋势。
 `sleuth.config.yaml` 声明这个部署的演进角色（`evolution.role`：`maintainer` / `signal-only` / `off`），
 读端只有 `scripts/evolve_mode.py`；fork 与上游的取值不同，改它属于本仓的部署配置，不是机制改动。
 
-生成物（重新生成，不逐行解）：`knowledge/_index.yaml` 与 `knowledge/_index/`、`triage-tree.yaml`、`references/_summary-index.yaml`、`references/_procedure-index.yaml` 与 `references/_procedure-index/`、`metrics/entry-activity/`（一个部署一份，由 `scripts/build_entry_activity.py` 从源重建）。
+生成物（重新生成，不逐行解）：`knowledge/_index.yaml` 与 `knowledge/_index/`、`triage-tree.yaml`、`references/_summary-index.yaml`、`references/_procedure-index.yaml` 与 `references/_procedure-index/`、`metrics/entry-activity/`（一个部署一份，由 `scripts/build_entry_activity.py` 从源重建）、`metrics/field.yaml`（由 `scripts/build_field.py` 从现场报告重建）。
 
 本节没列到的路径按只接收处理；要写它就先在本节加一行。`metrics/entry-activity.d/` 属上面新增的「追加型共享源」一档，不适用只接收。
 

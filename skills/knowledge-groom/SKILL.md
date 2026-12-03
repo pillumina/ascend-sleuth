@@ -330,7 +330,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    - `kind: tool` —— 按工具的次数、p50 / p90 耗时、失败与超时数（来自会话日志，**按会话 id 关联**；关联不上就缺席，不补估值）；
    - 同时写本机明细 `metrics/entry-activity.local/<session_id>.yaml`（含逐次工具调用与 token 账单，gitignored、锚主检出——面板读它）。
 
-   增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。
+   增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。这些行只在本机累积，**不进 PR**（该目录随 PR 提交的只有与本次内容绑定的搬运行）；跨部署的比率走 8.5b 的现场读数。
 
 3.7. **外部对照查证（可选，只对有 `upstream` 锚点的 case）**：跑 `python3 scripts/verify_upstream_outcomes.py`（默认 dry-run，确认后 `--apply`）。它按案例的 `upstream` 锚点查上游 issue / PR 状态，把结局写进该 case 的 `validation_record`。**它判断不了「现场是否解决」**——那只有现场回报能给（3.5）。没有锚点的 case 如实报「不可对照」。
 4. **算分（脚本，全库一次）**：跑 `python3 scripts/score_entries.py`。分数**不再由 agent 判断重算、也不住在 case 文件里**——它是「条目使用记录的计数」与「冷启动先验」的派生值，只落在索引生成物里（统计规则与公式见 docs/mechanism/diagnosis-observability.md 3.4）。你做的是**读它的输出并核对**，不是逐条拍分：
@@ -362,6 +362,8 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 8.5. **周界：组装本期读数（一周一次）**：只有**周界那一次** groom 跑 `python3 scripts/metrics_snapshot.py`，把诊断侧 / 结构侧 / 内容流程侧拼成一份新期文件写进 `metrics/timeline.d/`，复核分母后随 PR 提交；`metrics/timeline.yaml` 由主干 job 重建（本地可跑 `python3 scripts/build_timeline.py` 预览，但不提交）。期文件一周一期，不跟着每次运行增长——日粒度里每次运行只有一两次诊断，比例读数全是 0/1 与 1/1，噪声盖过信号。
 
    条目使用记录与本期读数是**两个粒度**：记录每次运行都追加（一行一条，3.5 / 3.6 写），期文件只在周界组装（这一步）。读端读的是生成物（`metrics/entry-activity/<部署>.yaml` 与 `metrics/timeline.yaml`），不读源。
+
+8.5b. **现场读数上报（跨部署）**：跑 `python3 scripts/metrics_field.py` 看 dry-run，确认后加 `--apply` 写一份 `metrics/field.d/<部署>-<时间>.yaml`，随本次 PR 提交。它只带诊断侧的比率与分母，不带 session id；同一台部署再跑时写的是**全量累计**——晚到的现场回报会覆盖同一 session 的旧结论，不做增量减法。**第一次上报**会生成 `.local/deployment-id`，并要在 `metrics/deployments.yaml` 加一行（id / owner / cadence_days）：没登记的部署 `build_field.py --check` 判红。本机没有新诊断或结论没变时不写新报告（`--force` 才强制写）；生成物 `metrics/field.yaml` 由主干 job 重建。
 
 8.6. **收信号（提交前）**：跑 `python3 scripts/evolve_signals.py sweep --into .`，把主检出里还没进 git 的信号复制进本轮检出（原件移进 `.swept/`，避免合入时撞未跟踪文件）；变更摘要写「本轮带上 N 条信号」。信号落主检出是因为它不随修复 PR 入库（见 `proposals/signals/README.md`）；`pending` 子命令列未入库清单。
 

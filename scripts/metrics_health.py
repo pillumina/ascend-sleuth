@@ -23,7 +23,7 @@
 import argparse
 import json
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from datetime import date
 from pathlib import Path
 
@@ -216,6 +216,7 @@ class _Inputs:
     readability: list
     periods: list
     load_errors: list
+    field: dict = dc_field(default_factory=dict)
 
 
 @dataclass
@@ -250,17 +251,112 @@ def _load_inputs(root: Path) -> _Inputs:
         load_errors.append(f"gates.yaml 里判据 id 重复：{gid}——重复条目只取第一条的阈值，其余静默失效")
     fresh = gates_doc.get("freshness") or {}
     readability = gates_doc.get("readability") or []
+    field_gates = gates_doc.get("field") or {}
     timeline = load_yaml(root / "metrics" / "timeline.yaml", load_errors)
     periods = timeline.get("periods") or []
     if not gates and (root / "metrics" / "gates.yaml").exists() and not load_errors:
         load_errors.append("gates.yaml 里没有任何闸门条目（文件存在但 gates 为空）——判据全部缺席")
-    return _Inputs(gates, fresh, readability, periods, load_errors)
+    return _Inputs(gates, fresh, readability, periods, load_errors, field_gates)
 
 
 def _select_latest(periods):
     """取最新一期：诊断侧 live 快照与结构侧（容量/条数）快照各一条。"""
     return (latest_by(periods, lambda p: p.get("kind") == "live"),
             latest_by(periods, lambda p: "case_total" in (p.get("metrics") or {})))
+
+
+
+def _compute_field(root: Path, field_gates: dict):
+    """现场读数面：登记表与报告的新鲜度。只出 warn——中心不能强迫另一台机器跑命令。
+
+    三条判据的来历：没有名册就判不出"该报没报"（只能看到"一份报告都没有"）；有报告但断了
+    节律，说明汇总这一步没人在做；登记表长期不新增，说明"开始上报"这一步没人走。
+    判据数值在 `metrics/gates.yaml` 的 `field:` 段（登记表里写了 cadence_days 的按它判）。
+    """
+    import field_report as fr
+
+    roster, roster_errors = fr.load_roster(root)
+    sources, source_errors = fr.load_sources(root)
+    findings = []
+    latest = {}
+    for doc in sources:
+        doc_errors = fr.validate_source(doc)
+        if doc_errors:
+            for err in doc_errors:
+                findings.append(("warn", "现场读数", err,
+                                 "修好这份报告后重跑 python3 scripts/build_field.py", None))
+            continue
+        dep = str(doc.get("deployment") or "")
+        stamp = fr.parse_stamp(doc)
+        if dep and stamp and (dep not in latest or stamp > latest[dep]):
+            latest[dep] = stamp
+    for err in (roster_errors + source_errors):
+        findings.append(("warn", "现场读数", err,
+                         "修好源或登记表后重跑 python3 scripts/build_field.py", None))
+    stale = field_gates.get("report_stale_days", 14)
+    if not roster and not sources:
+        findings.append(("warn", "现场读数",
+                         "现场读数通道未启用：登记表为空，也没有任何部署报告",
+                         "有部署开始上报时，在 metrics/deployments.yaml 登记一行（id / owner / cadence_days）",
+                         None))
+    elif roster and not latest:
+        findings.append(("warn", "现场读数",
+                         f"登记了 {len(roster)} 台部署，没有任何现场报告",
+                         "各自跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来", None))
+    today = date.today()
+    for entry in roster:
+        stamp = latest.get(entry["id"])
+        if stamp is None:
+            findings.append(("warn", "现场读数",
+                             f"部署 {entry['id']}（owner {entry['owner']}）已登记但从没上报",
+                             "在这台部署上跑 python3 scripts/metrics_field.py --apply，报告随下一次 PR 提交",
+                             None))
+            continue
+        age = (today - stamp.date()).days
+        limit = int(entry.get("cadence_days") or stale)
+        if age > limit:
+            findings.append(("warn", "现场读数",
+                             f"部署 {entry['id']} 上次上报是 {age} 天前（约定 {limit} 天）",
+                             "在这台部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
+                             None))
+    # 本机视角：只有跑过上报的检出才有 .local/deployment-id（从没跑过的不出这条）
+    from entry_activity import read_deployment_id
+    local = read_deployment_id(root)
+    if local:
+        stamp = latest.get(local)
+        if stamp is None:
+            findings.append(("warn", "现场读数", f"本部署（{local}）还没有上报",
+                             "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交", None))
+        else:
+            age = (today - stamp.date()).days
+            if age > stale:
+                findings.append(("warn", "现场读数",
+                                 f"本部署（{local}）上次上报是 {age} 天前（上限 {stale} 天）",
+                                 "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交",
+                                 None))
+    roster_stale = field_gates.get("roster_stale_days", 90)
+    joined = [entry.get("joined_at") for entry in roster if entry.get("joined_at")]
+    if joined:
+        newest = max(date.fromisoformat(j) for j in joined)
+        age = (today - newest).days
+        if age > roster_stale:
+            findings.append(("warn", "现场读数",
+                             f"登记表 {age} 天没有新增部署（上限 {roster_stale} 天）",
+                             "确认还有没有未登记的部署在用；没有就让它继续报着，别删判据", None))
+    state = {
+        "enabled": bool(roster or sources),
+        "deployments": len(roster),
+        "reports": len(sources),
+        "last_report": max(latest.values()).isoformat() if latest else None,
+        "per_deployment": [
+            {"id": entry["id"], "owner": entry["owner"],
+             "last_report": latest[entry["id"]].isoformat() if entry["id"] in latest else None,
+             "age_days": (today - latest[entry["id"]].date()).days if entry["id"] in latest else None}
+            for entry in roster
+        ],
+        "local_deployment": local or None,
+    }
+    return findings, state
 
 
 def _render_no_data_findings(periods):
@@ -636,7 +732,7 @@ def _compute_audit(inputs: _Inputs, capacity: _Capacity, live_m: dict, fails: li
 
 def _build_payload(inputs: _Inputs, findings, fails, last_live, last_struct,
                    structural: dict, capacity: _Capacity, flow: dict,
-                   readability_state: dict, audit: _Audit) -> dict:
+                   readability_state: dict, audit: _Audit, field_state: dict) -> dict:
     """渲染侧：机器读 JSON 的完整 payload（面板/脚本共用）。"""
     gates = inputs.gates
     fresh = inputs.fresh
@@ -677,6 +773,7 @@ def _build_payload(inputs: _Inputs, findings, fails, last_live, last_struct,
              "hard": tok is not None and tok >= _line_tok(gates, "fallback", "hard")}
             for ns, _cat, n, tok in sorted(fallbacks, key=lambda x: (-(x[3] or 0), x[0]))
         ],
+        "field": field_state,
         "candidate_commands": _candidate_commands(),
         "current": {"case_total": structural.get("case_total"),
                     "reference_total": structural.get("reference_total"),
@@ -759,6 +856,10 @@ def main():
     last_live, last_struct = _select_latest(inputs.periods)
     findings.extend(_render_freshness_findings(last_live, last_struct, inputs.fresh))
 
+    # —— ②b 现场读数（各部署上报的覆盖率与新鲜度）——
+    field_findings, field_state = _compute_field(root, inputs.field)
+    findings.extend(field_findings)
+
     # —— ③ 越界（判据来自 gates.yaml；容量用**当前现实**，不是快照里的旧值）——
     # collect_structural 返回 (out, notes) 元组：原先漏了解包，structural 拿到的是整个
     # 元组 → `structural.get` 抛 AttributeError 被 except 吞掉（s_notes 恒为空），
@@ -786,7 +887,7 @@ def main():
     fails = [f for f in findings if f[0] == "fail"]
     audit = _compute_audit(inputs, capacity, live_m, fails)
     payload = _build_payload(inputs, findings, fails, last_live, last_struct, structural,
-                             capacity, flow, readability_state, audit)
+                             capacity, flow, readability_state, audit, field_state)
 
     if args.json:
         print(_render_json(payload))

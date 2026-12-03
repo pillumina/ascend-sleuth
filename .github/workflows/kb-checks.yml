@@ -289,6 +289,10 @@ jobs:
       # 只跑前者会把「源写错了但生成物忠实照搬」判绿。
       - run: python3 scripts/verify_entry_activity.py
       - run: python3 scripts/build_entry_activity.py --check
+      # 现场读数：源（metrics/field.d/，一台部署一份全量累计快照）与生成物
+      # （metrics/field.yaml）。同一个脚本里先验源再验生成物（行形状 / 部署是否登记 /
+      # 白名单字段 / 生成物与源一致），与上两条的分工同形。
+      - run: python3 scripts/build_field.py --check
 
   proposal-audit:
     needs: changes

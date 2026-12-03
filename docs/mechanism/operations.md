@@ -104,6 +104,7 @@
 |---|---|
 | 批处理、升格、去重、结算、算分、退休 | `/skill:knowledge-groom` |
 | 组装本期读数 | `python3 scripts/metrics_snapshot.py --kind live`，人复核后写 `metrics/timeline.d/` |
+| 产出现场读数 | `python3 scripts/metrics_field.py --apply`，写 `metrics/field.d/<部署>-<时间>.yaml` 并随 PR 提交 |
 | 批量拉取上游 issue | `/skill:issue-ingest` |
 | 补 issue 评测样本 | `/skill:eval-ingest`（底层 `sample ingest-issues`；补答案用 `sample set-answer`，审候选用 `sample review`） |
 | 跑一次体检 | `python3 scripts/evolution_health.py` |
@@ -135,7 +136,7 @@
 
 trace 归因的幂等状态在 `.s2-replay/evolve/trace-state.json`：键是 `(source_id, trace_id, content_sha256, attribution_schema)`；同内容同 schema 跳过，trace 内容变化或 schema 升级才重算。`snapshot_id` 由当前活跃 trace 集合再哈希，用来判断状态是否对应当前 trace 集。`traces sync` 会把归因组件映射到 `regions.py` 的可变异区；没有匹配就空，不猜。未来 collector 实现 `TraceSource` 并换 `source_id`，不复制归因/状态机。
 
-metrics 的消费分两跳。诊断只写本地 trace；`trace_entry_activity.py --apply` 把现场使用折成 `metrics/entry-activity.d/<周>.yaml` 并更新共享游标；`metrics_snapshot.py --kind live` 在周界组装 `metrics/timeline.d/<期号>.yaml`。groom/PR 提交这些 tracked 源和生成物，原始 trace 与 `metrics/entry-activity.local/` 不上仓。
+metrics 的消费分两跳。诊断只写本地 trace；`trace_entry_activity.py --apply` 把现场使用折成 `metrics/entry-activity.d/<周>.yaml` 并更新共享游标；`metrics_snapshot.py --kind live` 在周界组装 `metrics/timeline.d/<期号>.yaml`；`metrics_field.py --apply` 产出一份只带比率与分母的现场读数，供中心按部署看趋势。groom/PR 提交这些 tracked 源，原始 trace、`metrics/entry-activity.local/` 与 `.local/field-state.json` 不上仓。
 
 `evolve run/brief` 只读 `metrics/timeline.yaml`、`gates.yaml`、`skill-exec-log.yaml` 和 `entry-activity/<部署>.yaml`。缺文件标 unavailable，不补零，也不把本地明细当中心数据。
 
@@ -211,6 +212,7 @@ S2 校准集的 selection 与 test 分离是规模条件：池子撑不起两半
 | 5 复审与退休 | 按记录与分数改内容或存续 | `knowledge-groom` 的复审步骤 |
 | 6 索引重建 | 合入后由主干 job 重建；PR 不提交生成物 | `scripts/rebuild_generated.py`、`scripts/index_read_cost.py` |
 | 7 组装本期读数 | 只在周界那一次 | `scripts/metrics_snapshot.py` |
+| 8 现场读数上报 | 每次知识整理收尾 | `scripts/metrics_field.py --apply` |
 
 「降置信」不是单独一步：分数由第 4 步算出来，低分就是降置信的结果；第 5 步做内容层的事。
 
@@ -301,7 +303,7 @@ S2 校准集的 selection 与 test 分离是规模条件：池子撑不起两半
 | 每周批审 | `skills/knowledge-groom/SKILL.md` |
 | 演进角色 | `scripts/evolve_mode.py`、`sleuth.config.yaml` 的 `evolution.role` |
 | 积压水位与合入点 | `scripts/ev_proposal.py --waterline`、`--mark-merged --from-prs` |
-| 周读数 | `scripts/metrics_snapshot.py --kind live`、`scripts/build_timeline.py` |
+| 周读数 | `scripts/metrics_snapshot.py --kind live`、`scripts/build_timeline.py`；现场读数 `scripts/metrics_field.py --apply`、`scripts/build_field.py` |
 | 体检 | `scripts/evolution_health.py`、`proposals/gates.yaml` |
 | 评审把手 | `scripts/ev_measure.py --run --record`、`--audit` |
 | 执行记录 | `scripts/log_skill_exec.py`、`scripts/tail_exec_log.py` |
