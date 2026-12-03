@@ -163,9 +163,9 @@ def load_state(root: Path):
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        return None, f"{STATE_REL} 解析失败：{e}"
+        return None, f"{STATE_REL.as_posix()} 解析失败：{e}"
     if not isinstance(doc, dict) or not isinstance(doc.get("sessions"), dict):
-        return None, f"{STATE_REL} 形状不对（缺 sessions 映射）"
+        return None, f"{STATE_REL.as_posix()} 形状不对（缺 sessions 映射）"
     return doc, None
 
 
@@ -187,50 +187,50 @@ def load_roster(root: Path):
     """→ (entries, errors)。登记表必须有；空表是合法状态（通道未启用）。"""
     path = Path(root) / ROSTER_REL
     if not path.exists():
-        return [], [f"{ROSTER_REL} 不存在：现场读数的部署登记表缺位"]
+        return [], [f"{ROSTER_REL.as_posix()} 不存在：现场读数的部署登记表缺位"]
     try:
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError) as e:
-        return [], [f"{ROSTER_REL} 解析失败：{e}"]
+        return [], [f"{ROSTER_REL.as_posix()} 解析失败：{e}"]
     raw = doc.get("deployments") if isinstance(doc, dict) else None
     if raw is None:
         raw = []
     if not isinstance(raw, list):
-        return [], [f"{ROSTER_REL} 的 deployments 应为列表"]
+        return [], [f"{ROSTER_REL.as_posix()} 的 deployments 应为列表"]
     entries, errors, seen = [], [], set()
     for i, item in enumerate(raw):
         if not isinstance(item, dict):
-            errors.append(f"{ROSTER_REL} 第 {i + 1} 条不是映射")
+            errors.append(f"{ROSTER_REL.as_posix()} 第 {i + 1} 条不是映射")
             continue
         dep = str(item.get("id") or "").strip()
         if not DEPLOYMENT_ID_RE.match(dep):
-            errors.append(f"{ROSTER_REL} 第 {i + 1} 条 id 非法（{dep!r}）")
+            errors.append(f"{ROSTER_REL.as_posix()} 第 {i + 1} 条 id 非法（{dep!r}）")
             continue
         if dep in seen:
-            errors.append(f"{ROSTER_REL} 里部署 id 重复：{dep}")
+            errors.append(f"{ROSTER_REL.as_posix()} 里部署 id 重复：{dep}")
             continue
         seen.add(dep)
         owner = str(item.get("owner") or "").strip()
         if not owner:
-            errors.append(f"{ROSTER_REL} 里 {dep} 缺 owner（登记一行就要有能找的人）")
+            errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 缺 owner（登记一行就要有能找的人）")
             continue
         cadence = item.get("cadence_days", 14)
         if not isinstance(cadence, int) or isinstance(cadence, bool) or not 1 <= cadence <= 365:
-            errors.append(f"{ROSTER_REL} 里 {dep} 的 cadence_days 应为 1..365 的整数")
+            errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 的 cadence_days 应为 1..365 的整数")
             cadence = 14
         joined = item.get("joined_at")
         if joined is not None:
             try:
                 date.fromisoformat(str(joined))
             except ValueError:
-                errors.append(f"{ROSTER_REL} 里 {dep} 的 joined_at 不是 YYYY-MM-DD")
+                errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 的 joined_at 不是 YYYY-MM-DD")
                 joined = None      # 坏值不留给读端：体检按它算登记表年龄，会整轮崩掉
         left = item.get("left_at")
         if left is not None:
             try:
                 date.fromisoformat(str(left))
             except ValueError:
-                errors.append(f"{ROSTER_REL} 里 {dep} 的 left_at 不是 YYYY-MM-DD")
+                errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 的 left_at 不是 YYYY-MM-DD")
                 left = None
         entries.append({"id": dep, "owner": owner, "cadence_days": cadence,
                         "joined_at": str(joined) if joined else None,
@@ -369,7 +369,7 @@ def build_view(sources: list, roster: list):
             continue
         dep = str(doc["deployment"])
         if dep not in roster_ids:
-            errors.append(f"{doc.get('_path')}: 部署 {dep} 没有在 {ROSTER_REL} 登记——"
+            errors.append(f"{doc.get('_path')}: 部署 {dep} 没有在 {ROSTER_REL.as_posix()} 登记——"
                           f"先加一条（id / owner / cadence_days），否则这份报告进不了生成物")
             continue
         stamp = parse_stamp(doc)
