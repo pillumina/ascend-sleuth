@@ -113,7 +113,8 @@ python3 scripts/trace_entry_activity.py --local-only       # 只写本机明细�
 
 指标 tab 另有一块「现场读数」：读生成物 `metrics/field.yaml`（各部署上报的诊断侧聚合，口径见
 [diagnosis-observability.md](../../docs/mechanism/diagnosis-observability.md) 3.3.1），列出部署、负责人、
-上次上报与按周累计的命中、误诊、路由。读不到时只给缺件卡与 `python3 scripts/build_field.py`，
+上次上报与按周累计的命中、误诊、路由；有坏结局时另列「待复审」（case / 执行错线索 / reference
+疑似失效，按 `review_window_days` 取近期）。读不到时只给缺件卡与 `python3 scripts/build_field.py`，
 不解析 `metrics/field.d/` 自行求和。
 
 **日志找不到时不会覆盖已有明细。** 会话日志按几个候选目录逐个找：`DSH_HOME`、`~/.dsh`、桌面版

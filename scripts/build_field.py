@@ -15,6 +15,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import yaml
+
 import field_report as fr  # noqa: E402
 from _cli import main_entry  # noqa: E402
 from _stdio import write_text_lf  # noqa: E402
@@ -37,7 +39,13 @@ def main():
         print("  → 修好上列问题后重跑；生成物没有重建。", file=sys.stderr)
         return 1
 
-    view, build_errors = fr.build_view(sources, roster)
+    try:
+        gates = yaml.safe_load((Path(root) / "metrics" / "gates.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        gates = {}
+    window = int((gates.get("field") or {}).get("review_window_days", 90))
+    view, build_errors = fr.build_view(sources, roster, case_meta_map=fr.case_meta(root),
+                                       review_window_days=window)
     if build_errors:
         for err in build_errors:
             print(f"✗ {err}", file=sys.stderr)
@@ -62,13 +70,15 @@ def main():
                   f"跑 python3 scripts/build_field.py 重建（生成物不手改）", file=sys.stderr)
             return 1
         print(f"✓ {fr.GENERATED_REL.as_posix()} 与源一致"
-              f"（{len(view['deployments'])} 台部署，{len(view['weeks'])} 周）")
+              f"（{len(view['deployments'])} 台部署，{len(view['weeks'])} 周，"
+              f"case {len(view.get('entries') or [])} 条 / reference {len(view.get('references') or [])} 条）")
         return 0
 
     path.parent.mkdir(parents=True, exist_ok=True)
     write_text_lf(path, text, encoding="utf-8")
     print(f"已重建 {fr.GENERATED_REL.as_posix()}：{len(view['deployments'])} 台部署，"
-          f"{len(view['weeks'])} 周")
+          f"{len(view['weeks'])} 周，case {len(view.get('entries') or [])} 条 / "
+          f"reference {len(view.get('references') or [])} 条")
     return 0
 
 

@@ -50,7 +50,12 @@ FIELD_FIELDS = COUNT_FIELDS + RATIO_FIELDS + ("by_category_hit", "stop_reasons")
 FEEDBACK_KEYS = ("resolved", "not_resolved", "partial")
 MISS_KEYS = ("lexical_gap", "semantic_path", "routed_unrecorded", "no_triage_event")
 ROSTER_KEYS = ("id", "owner", "cadence_days", "joined_at", "note")
-SOURCE_KEYS = ("deployment", "generated_at", "metrics", "sources", "notes", "skipped_traces")
+SOURCE_KEYS = ("deployment", "generated_at", "metrics", "sources", "notes", "skipped_traces",
+               "skipped_entry_rows", "entries", "references")
+#: 条目段只收有坏结局的条目：case 收 misdiagnosed>0，reference 收 fix_basis>0。
+CASE_REVIEW_KEYS = ("selected", "loaded", "resolved", "misdiagnosed", "case_error",
+                    "execution_error", "unattributed", "attribution_conflict")
+REF_REVIEW_KEYS = ("lookups", "hit", "miss", "skipped", "fix_basis")
 
 
 # ---------------------------------------------------------------- 形状与求和
@@ -260,6 +265,40 @@ def load_sources(root: Path):
     return docs, errors
 
 
+def _validate_review_map(doc: dict, key: str, counters: tuple, rel: str) -> list:
+    errors = []
+    val = doc.get(key)
+    if val is None:
+        return errors
+    if not isinstance(val, dict):
+        return [f"{rel}: {key} 应为映射"]
+    allowed = set(counters) | {"last_bad_week"}
+    for eid, item in val.items():
+        if not isinstance(item, dict):
+            errors.append(f"{rel}: {key}.{eid} 应为映射")
+            continue
+        extra = sorted(set(item) - allowed)
+        if extra:
+            errors.append(f"{rel}: {key}.{eid} 有白名单外的键 {extra}")
+        for k in counters:
+            v = item.get(k)
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                errors.append(f"{rel}: {key}.{eid}.{k} 应为非负整数")
+        lbw = item.get("last_bad_week")
+        if lbw is not None and not re.match(r"^\d{4}-W\d{2}$", str(lbw)):
+            errors.append(f"{rel}: {key}.{eid}.last_bad_week 应为 YYYY-Www")
+        if key == "entries":
+            if int(item.get("misdiagnosed", 0) or 0) < 1:
+                errors.append(f"{rel}: entries.{eid} 只收 misdiagnosed>0 的条目")
+            if (int(item.get("case_error", 0) or 0) + int(item.get("execution_error", 0) or 0)
+                    > int(item.get("misdiagnosed", 0) or 0)):
+                errors.append(f"{rel}: entries.{eid} 的归因数大于误诊数——"
+                              f"先跑 settle_trace_feedback.py --apply 与 trace_entry_activity.py --apply")
+        if key == "references" and int(item.get("fix_basis", 0) or 0) < 1:
+            errors.append(f"{rel}: references.{eid} 只收 fix_basis>0 的条目")
+    return errors
+
+
 def validate_source(doc: dict) -> list:
     """一份现场报告的形状校验。报错要能让人知道改哪、下一步做什么。"""
     rel = doc.get("_path") or "现场报告"
@@ -282,6 +321,9 @@ def validate_source(doc: dict) -> list:
     skipped = doc.get("skipped_traces", 0)
     if not isinstance(skipped, int) or isinstance(skipped, bool) or skipped < 0:
         errors.append(f"{rel}: skipped_traces 应为非负整数（解析失败、没进累计的 trace 数）")
+    skipped_rows = doc.get("skipped_entry_rows", 0)
+    if not isinstance(skipped_rows, int) or isinstance(skipped_rows, bool) or skipped_rows < 0:
+        errors.append(f"{rel}: skipped_entry_rows 应为非负整数（解析失败、没进条目段的源行数）")
     for key in FIELD_FIELDS:
         if key not in metrics:
             errors.append(f"{rel}: metrics 缺字段 {key}")
@@ -324,6 +366,8 @@ def validate_source(doc: dict) -> list:
         for k, v in stops.items():
             if not isinstance(v, int) or isinstance(v, bool) or v < 0:
                 errors.append(f"{rel}: stop_reasons.{k} 应为非负整数")
+    errors.extend(_validate_review_map(doc, "entries", CASE_REVIEW_KEYS, rel))
+    errors.extend(_validate_review_map(doc, "references", REF_REVIEW_KEYS, rel))
     return errors
 
 
@@ -343,7 +387,7 @@ def _week_of(stamp: datetime) -> str:
     return f"{iso[0]}-W{iso[1]:02d}"
 
 
-def _week_end(week: str) -> date:
+def week_end(week: str) -> date:
     year, num = week.split("-W")
     monday = date.fromisocalendar(int(year), int(num), 1)
     return monday + timedelta(days=6)
@@ -354,7 +398,87 @@ def _flatten(metrics: dict) -> dict:
     return {key: metrics.get(key) for key in FIELD_FIELDS}
 
 
-def build_view(sources: list, roster: list):
+def case_meta(root: Path) -> dict:
+    """读索引，给条目段补标题与类别；读不到返回空表（面板显示 id）。"""
+    path = Path(root) / "knowledge" / "_index.yaml"
+    if not path.exists():
+        return {}
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    out = {}
+    for _ns, cells in (doc.get("namespaces") or {}).items():
+        for cat, cases in (cells or {}).items():
+            for case in cases or []:
+                if isinstance(case, dict) and case.get("id"):
+                    out[str(case["id"])] = {"title": case.get("title"), "category": cat}
+    return out
+
+
+def entry_sections(root: Path, deployment: str, attribution: dict = None, problems=None):
+    """本机条目记录 → 报告里的 `entries` / `references`（只收有坏结局的条目）。
+
+    数据源是**源行**，不是生成物：生成物可能旧，读旧版本不会报错，只会少算条目。
+    聚合调用 `entry_activity` 的同一套计数键，本机排行与中心复审因此同源。
+    """
+    import entry_activity as ea
+
+    rows, read_problems = ea.read_source(root)
+    if problems is not None:
+        problems.extend(read_problems)
+    cases, refs = {}, {}
+    for row in rows:
+        if str(row.get("deployment") or "") != deployment:
+            continue
+        week = row.get("_week") or ea.week_of_run(str(row.get("run") or ""))
+        kind = row.get("kind")
+        if kind == "case":
+            cid = str(row.get("id") or "")
+            if not cid:
+                continue
+            slot = cases.setdefault(cid, {"selected": 0, "loaded": 0, "resolved": 0,
+                                          "misdiagnosed": 0})
+            for k in ("selected", "loaded", "resolved", "misdiagnosed"):
+                slot[k] += int(row.get(k, 0) or 0)
+            if int(row.get("misdiagnosed", 0) or 0) > 0 and week:
+                slot["last_bad_week"] = max(str(slot.get("last_bad_week") or ""), str(week))
+        elif kind == "ref":
+            rid = str(row.get("id") or "")
+            if not rid:
+                continue
+            slot = refs.setdefault(rid, {"lookups": 0, "hit": 0, "miss": 0, "skipped": 0})
+            for k in ("lookups", "hit", "miss", "skipped"):
+                slot[k] += int(row.get(k, 0) or 0)
+
+    attr = attribution or {}
+    attr_cases = attr.get("cases") or {}
+    for cid, slot in cases.items():
+        got = attr_cases.get(cid) or {}
+        slot["case_error"] = int(got.get("case_error", 0) or 0)
+        slot["execution_error"] = int(got.get("execution_error", 0) or 0)
+        slot["attribution_conflict"] = int(got.get("attribution_conflict", 0) or 0)
+        # 未归因是派生量：误诊总数减去已知归因。晚到的归因会让它自然变小，不需要回写行。
+        slot["unattributed"] = max(0, slot["misdiagnosed"] - slot["case_error"]
+                                   - slot["execution_error"])
+        if got.get("last_week"):
+            slot["last_bad_week"] = max(str(slot.get("last_bad_week") or ""),
+                                        str(got["last_week"]))
+
+    for rid, got in (attr.get("refs") or {}).items():
+        slot = refs.setdefault(rid, {"lookups": 0, "hit": 0, "miss": 0, "skipped": 0})
+        slot["fix_basis"] = int(got.get("fix_basis", 0) or 0)
+        if got.get("last_week"):
+            slot["last_bad_week"] = max(str(slot.get("last_bad_week") or ""),
+                                        str(got["last_week"]))
+
+    entries = {cid: v for cid, v in cases.items() if v.get("misdiagnosed", 0) > 0}
+    references = {rid: v for rid, v in refs.items() if v.get("fix_basis", 0) > 0}
+    return entries, references
+
+
+def build_view(sources: list, roster: list, case_meta_map: dict = None,
+               review_window_days: int = 90):
     """源 + 登记表 → 生成物视图。返回 (view, errors)。纯函数，不读盘。"""
     errors = []
     roster_ids = {r["id"] for r in roster}
@@ -388,7 +512,8 @@ def build_view(sources: list, roster: list):
         row = {"id": entry["id"], "owner": entry["owner"],
                "cadence_days": entry["cadence_days"],
                "last_report": got[0].isoformat() if got else None,
-               "skipped_traces": int((got[2].get("skipped_traces") if got else 0) or 0)}
+               "skipped_traces": int((got[2].get("skipped_traces") if got else 0) or 0),
+               "skipped_entry_rows": int((got[2].get("skipped_entry_rows") if got else 0) or 0)}
         if entry.get("left_at"):
             row["left_at"] = entry["left_at"]
         if got:
@@ -397,7 +522,7 @@ def build_view(sources: list, roster: list):
 
     weeks = []
     for week in sorted({_week_of(stamp) for items in reports.values() for stamp, _p, _d in items}):
-        end = _week_end(week)
+        end = week_end(week)
         picked = {}
         for dep, items in reports.items():
             eligible = [item for item in items if item[0].date() <= end]
@@ -409,12 +534,62 @@ def build_view(sources: list, roster: list):
         row.update(_flatten(metrics))
         weeks.append(row)
 
+    # 条目级：只出跨部署合计，不出按部署明细；`deployments` 是"几台部署出过坏结局"的广度。
+    merged_entries, merged_refs = {}, {}
+
+    def _merge(target, doc_map, keys, dep):
+        for eid, item in (doc_map or {}).items():
+            slot = target.setdefault(str(eid), {k: 0 for k in keys})
+            for k in keys:
+                slot[k] += int(item.get(k, 0) or 0)
+            slot.setdefault("_deployments", set()).add(dep)
+            week = item.get("last_bad_week")
+            if week:
+                slot["last_bad_week"] = max(str(slot.get("last_bad_week") or ""), str(week))
+
+    # 每台部署只取最新一份报告：报告本身是累计快照，历次报告相加会把计数乘三。
+    for dep, (_stamp, _path, doc) in latest.items():
+        _merge(merged_entries, doc.get("entries"), CASE_REVIEW_KEYS, dep)
+        _merge(merged_refs, doc.get("references"), REF_REVIEW_KEYS, dep)
+
+    entries = []
+    meta = case_meta_map or {}
+    for cid, slot in merged_entries.items():
+        row = {"id": cid,
+               **{k: int(slot.get(k, 0) or 0) for k in CASE_REVIEW_KEYS},
+               "deployments": len(slot.get("_deployments") or ())}
+        if slot.get("last_bad_week"):
+            row["last_bad_week"] = slot["last_bad_week"]
+        meta_row = meta.get(cid) or {}
+        if meta_row.get("title"):
+            row["title"] = meta_row["title"]
+        if meta_row.get("category"):
+            row["category"] = meta_row["category"]
+        entries.append(row)
+    entries.sort(key=lambda r: (str(r.get("last_bad_week") or ""), r["case_error"],
+                                r["misdiagnosed"], r["id"]), reverse=True)
+    references = []
+    for rid, slot in merged_refs.items():
+        row = {"id": rid,
+               **{k: int(slot.get(k, 0) or 0) for k in REF_REVIEW_KEYS},
+               "deployments": len(slot.get("_deployments") or ())}
+        if slot.get("last_bad_week"):
+            row["last_bad_week"] = slot["last_bad_week"]
+        references.append(row)
+    references.sort(key=lambda r: (str(r.get("last_bad_week") or ""), r["fix_basis"], r["id"]),
+                    reverse=True)
+
     all_items = [item for items in reports.values() for item in items]
     as_of = max((item[0] for item in all_items), default=None)
     view = {"schema": SCHEMA,
             "as_of": as_of.isoformat() if as_of else None,
+            "review_window_days": int(review_window_days),
             "deployments": deployments,
             "weeks": weeks}
+    if entries:
+        view["entries"] = entries
+    if references:
+        view["references"] = references
     return view, []
 
 
@@ -434,10 +609,14 @@ def render_view(view: dict) -> str:
     lines = [HEADER.rstrip("\n")]
     as_of = view.get("as_of")
     lines.append("as_of: " + (json.dumps(as_of, ensure_ascii=False) if as_of else "null"))
+    lines.append(f"review_window_days: {int(view.get('review_window_days') or 90)}")
     for key, items in (("deployments", view.get("deployments") or []),
-                       ("weeks", view.get("weeks") or [])):
+                       ("weeks", view.get("weeks") or []),
+                       ("entries", view.get("entries") or []),
+                       ("references", view.get("references") or [])):
         if not items:
-            lines.append(f"{key}: []")
+            if key in ("deployments", "weeks"):
+                lines.append(f"{key}: []")
             continue
         lines.append(f"{key}:")
         for item in items:

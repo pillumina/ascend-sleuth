@@ -33,6 +33,16 @@
 
 现场回报通常在诊断收尾之后才到：`feedback.outcome` 先写 `pending`，人回报后才改成 `resolved` / `not_resolved`。增量口径下，这些晚到的结论永远不会进任何一份之后的报告，误诊率会恒为 0。全量累计让下一份报告覆盖旧结论，中心侧只需要"每台部署取最新一份"，不需要在脚本里做减法。代价是每份报告随历史增长，但它是聚合值，增长的量级是字段数，不是 session 数。
 
+## 条目级复审（2026-12 补充）
+
+聚合段回答「整体好不好」，不回答「哪条该复审」。条目段补这一层，范围刻意收窄：
+
+- **收什么**：只收有坏结局的条目（case `misdiagnosed > 0`，reference `fix_basis > 0`），带 `selected` / `loaded` / `resolved` / `misdiagnosed` 与归因拆分。全量已触达条目不进中心：好条目不产生动作，只会让报告随条目库线性增长。
+- **从哪来**：投影本机源行 `metrics/entry-activity.d/`，调用与 `build_entry_activity.py` 相同的聚合函数；不读生成物，避免旧版本静默少算。
+- **归因**：从 trace 现算，不写进条目行。每轮按 session 读 `attribution` 事件，误诊对象取 `feedback` 的 case（不是 hit），取最后一条非 `fix_basis` 结论；本机状态按 session 覆盖，晚到的结论在下一轮上报时生效。`unattributed` 是派生量：`misdiagnosed - case_error - execution_error`，不单独存储。结论冲突另记 `attribution_conflict`；reference 的 `fix_basis` 按 session × ref id 去重。
+- **怎么用**：中心按 id 跨部署求和，只出合计，不出按部署明细。主率 `misdiagnosed / (resolved + misdiagnosed)`；`selected` / `loaded` 只作上下文，不平均不同分母。复审列表按 `review_window_days`（初始 90 天）取近期；`case_error` 才算待复审 case，`execution_error` 单列线索，reference 只给次数与命中单数、不算率；不自动退休。
+- **不做什么**：条目段不进中心排序分数；排序仍只按本机记录算。
+
 ## 被否决的替代方案
 
 - **允许本机运行行进 PR**（现行条目的原路径）：每条行带 checkout、知识库版本与逐次工具调用，与所改内容无关；多人的行按 id 求和会把一台机器的表现混进另一台；而且行里没有路由与候选信息，算不出路由准确率。

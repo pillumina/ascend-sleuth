@@ -166,6 +166,8 @@ flowchart LR
 - {run: 2026-10-16-0920, deployment: local-a2, kind: tool, id: grep, calls: 41, p50_ms: 900, p90_ms: 9200, errors: 2, timeouts: 1}
 ```
 
+误诊归因不写进行：它从 trace 现算（`scripts/trace_metrics.py` 的 `session_attribution`），误诊对象取 `feedback` 的 case（不是 hit），按 session 取最后一条非 `fix_basis` 结论；报告的 `unattributed` 由 `misdiagnosed - case_error - execution_error` 派生。晚到的归因在下一次上报时生效，不需要回写行。
+
 `run` 指一次脚本运行，不是一次知识整理：汇总与结算各印自己的时间戳，所以同一个 case 在同一轮整理里可能有两行、字段互补。聚合按 id 求和，不按行取最后一条；行的唯一键 `(run, kind, id)` 由校验脚本判重。`run` 与期号无关：记录在每次运行写，期文件在周界那一次的第 7 步才写。例外是搬运行，它的 `run` 写 `baseline-<日期>`。
 
 **计数键全部写出（含 0）**：行是自包含的，缺键与 0 两种写法要求读端各判一次，而判错的那一次是静默的。例外是 `purpose`：它是五键的小映射，只写非零项。
@@ -184,11 +186,12 @@ flowchart LR
 
 - **标识**：`.local/deployment-id`（gitignored，锚主检出）首次生成，形如 `ascend-sleuth-1a2b3c4d`；`ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可覆盖。
 - **产出**：`python3 scripts/metrics_field.py --apply` 写 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。每份是**截至此刻的全量累计**，不是增量：现场回报常在诊断收尾之后才到，增量口径会让这些结论永远进不了聚合。
-- **内容**：只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）。带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
-- **本机状态**：`.local/field-state.json` 按 session 保存指标。晚到的回报改同一 session 的结论；`traces/` 被清理不丢历史。
+- **内容**：聚合段只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）；另有可选的 `entries` / `references` 两段，只收**有坏结局的条目**（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母、归因拆分与 `last_bad_week`。带 session id 的字段一律留在本机。
+- **本机状态**：`.local/field-state.json` 按 session 保存指标与归因。晚到的回报与归因改同一 session 的结论；`traces/` 被清理不丢历史。
 - **聚合**：`python3 scripts/build_field.py` 每台部署取最新一份，按周把各部署的计数相加（比率按 `ok` / `total` 加权），写 `metrics/field.yaml`。趋势点是累计口径，不是当周增量。
 - **登记**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at）。没登记的报告进不了生成物，`build_field.py --check` 报出 id 与下一步。
 - **缺数据可见**：`scripts/metrics_health.py` 报"登记了从没上报""超过约定间隔没上报""登记表长期没有新增"，只出 warn。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
+- **条目复审**：中心按 id 跨部署求和，只出合计、不出按部署的条目明细；`case_error` 进待复审 case，`execution_error` 单列线索，reference 的 `fix_basis` 只给次数、不算率；列表按 `gates.yaml` 的 `review_window_days` 取近期，累计计数保留；不自动退休。
 
 读完数的边界：`metrics/timeline.yaml` 仍是中心仓自己的事实快照，现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
@@ -239,6 +242,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | 路由准确率、候选召回与命中位次 | 维护者，改 triage 词法、补案例或改排序键 | 看漏检类别与漏检样本落在哪个格子 | 已判定路由的会话、有预期答案的回放样本 | 确定性 | 已落地 |
 | 跨部署现场读数（命中率、误诊率、路由准确率） | 维护者，判真实使用里的效果与哪台部署超期未上报 | 找超期部署补上报；比率变差先看分母与平台、类别分布 | 各部署现场报告的全量累计（按部署分组、按周相加） | 确定性 | 已落地（`metrics/field.yaml`） |
+| 条目级坏结局（case 归因 / reference `fix_basis`） | 维护者，复审条目 | 按 `review_window_days` 取近期；`case_error` 改 case，`execution_error` 改 skill 或流程，reference 只作线索 | 有坏结局的条目，分母是 `resolved + misdiagnosed` | 确定性（本机脚本） | 已落地（`metrics/field.yaml` 的 `entries` / `references`） |
 | 降级路径使用与挽救、先验读取三态 | 维护者与词条作者，判是覆盖缺口还是要新先验 | 缺口补案例，流程问题改正文；按三态分流 | 全部诊断会话、走先验读取步骤的会话 | 确定性 | 已落地 |
 | 漏检类别 | 维护者，补词法或挪类别 | 按类别补 triage 词 | 未路由命中的会话 | 确定性 | 蓝图：字段已有产出，指标无位置 |
 | 步数、分步成本与单次诊断成本 | skill 维护者与维护者，改哪一步、裁最贵的步骤、比较哪类问题贵 | 出现最多又不推进的动作优先改；定位最贵步骤看能否合并或跳过 | 全部诊断会话、有会话日志且轨迹带 `ts` 的会话 | 确定性（单次成本是下限） | 已落地 |
