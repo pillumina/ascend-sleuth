@@ -398,23 +398,36 @@ async function renderAlgorithmConfig(token) {
   if (!descriptor) { body.innerHTML = '<div class="notice">先选算法。</div>'; return; }
   try {
     if (!S.recipeEdits[descriptor.id]) {
-      const data = await api('config/algorithm', { algorithm: descriptor.id, recipe: S.draft.recipe || '' });
-      S.recipeEdits[descriptor.id] = { text: data.text || '', sha: data.sha256 || '', path: data.path || '',
-        recipe: data.recipe || '', exists: data.exists, dirty: false, error: data.error || '' };
+      const data = await api('config/algorithm', {
+        algorithm: descriptor.id, recipe: S.draft.recipe || '',
+      });
+      S.recipeEdits[descriptor.id] = {
+        text: data.text || '', sha: data.sha256 || '', path: data.path || '',
+        recipe: data.recipe || '', exists: data.exists, dirty: false,
+        error: data.error || '', configFile: !!data.configFile,
+        file: data.file || '', files: data.files || [],
+        options: data.options || [],
+      };
       saveRecipeCache();
     }
   } catch (err) { body.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; return; }
   if (token !== S.token) return;
   const edit = S.recipeEdits[descriptor.id];
   const options = descriptor.recipeOptions || [];
+  const fileOptions = edit.files || [];
   body.innerHTML = `
     <div class="grid two">
       <section class="card">
-        <div class="spread"><h2>${esc(edit.recipe || '算法配置')}</h2>
+        <div class="spread"><h2>${esc(edit.recipe || (edit.file ? edit.file.split('/').pop() : '算法配置'))}</h2>
           <span>${edit.dirty ? badge('有未保存修改', 'warn') : badge('与磁盘一致', 'ok')}</span></div>
         <p class="small muted">路径：<span class="mono">${esc(edit.path || '未定位')}</span>。
-          这里改的是算法 recipe；会影响所有选了这个 recipe 的实验。</p>
-        ${options.length > 1 ? `<label class="field" style="margin-bottom:8px">recipe
+          ${edit.configFile ? '这里改的是该算法声明的配置文件；保存后执行入口直接读它。'
+            : '这里改的是算法 recipe；会影响所有选了这个 recipe 的实验。'}</p>
+        ${edit.configFile && fileOptions.length > 1 ? `<label class="field" style="margin-bottom:8px">配置文件
+          <select data-act="pick-config-file">${fileOptions.map((item) =>
+            `<option value="${esc(item.path)}" ${item.path === edit.file ? 'selected' : ''}>${esc(item.label || item.path)}</option>`).join('')}
+          </select></label>` : ''}
+        ${!edit.configFile && options.length > 1 ? `<label class="field" style="margin-bottom:8px">recipe
           <select data-act="pick-recipe">${options.map((id) =>
             `<option value="${esc(id)}" ${id === S.draft.recipe ? 'selected' : ''}>${esc(id)}</option>`).join('')}
           </select></label>` : ''}
@@ -450,6 +463,7 @@ async function saveRecipe() {
   try {
     const result = await api('config/algorithm/save', {
       algorithm: descriptor.id, text: $('#recipeText').value, expectedSha: edit.sha,
+      file: edit.file || '',
     });
     if (!result.ok) {
       $('#recipeResult').innerHTML = `<div class="notice bad">${result.errors.map(esc).join('<br>')}</div>`;
@@ -954,6 +968,7 @@ async function renderExperiments(token) {
     const data = await api('experiments');
     if (token !== S.token) return;
     S.experiments = data;
+    if (S.expDetail && !S.expDetail.experiment) S.expDetail = null;
     if (S.expDetail && !data.experiments.find((e) => e.eventId === S.expDetail.experiment.eventId)) {
       S.expDetail = null;
     }
@@ -965,7 +980,7 @@ async function renderExperiments(token) {
           <p class="small muted">源：<span class="mono">${esc(data.source.path)}</span></p>
           <div class="list" style="max-height:560px;overflow:auto">
             ${data.experiments.map((e) => `
-              <div class="list-item ${S.expDetail?.experiment.eventId === e.eventId ? 'active' : ''}"
+              <div class="list-item ${S.expDetail?.experiment?.eventId === e.eventId ? 'active' : ''}"
                    data-act="open-experiment" data-id="${esc(e.eventId)}" style="cursor:pointer;align-items:flex-start">
                 <div class="grow" style="min-width:0">
                   <div class="spread"><b class="ellipsis">${esc(e.title)}</b>
@@ -1326,11 +1341,14 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'validate-recipe') {
     try {
+      const edit = S.recipeEdits[S.draft.algorithm] || {};
       const data = await api('config/algorithm/validate', {
-        algorithm: S.draft.algorithm, text: $('#recipeText').value, recipe: S.draft.recipe,
+        algorithm: S.draft.algorithm, text: $('#recipeText').value,
+        recipe: S.draft.recipe, file: edit.file || '',
       });
       $('#recipeResult').innerHTML = data.ok
-        ? `<div class="notice">校验通过。${(data.warnings || []).map(esc).join('<br>')}</div>`
+        ? `<div class="notice">校验通过。${data.file ? '文件：' + esc(data.file) : ''}
+            ${(data.warnings || []).map(esc).join('<br>')}</div>`
         : `<div class="notice bad">${data.errors.map(esc).join('<br>')}</div>`;
     } catch (err) { toast(err.message, 'bad'); }
   }
@@ -1421,6 +1439,18 @@ document.addEventListener('change', (event) => {
     S.draft.recipe = el.value;
     delete S.recipeEdits[S.draft.algorithm];
     saveDraft(); saveRecipeCache(); render();
+  } else if (el.dataset.act === 'pick-config-file') {
+    const algorithm = S.draft.algorithm;
+    api('config/algorithm', { algorithm, file: el.value }).then((data) => {
+      S.recipeEdits[algorithm] = {
+        text: data.text || '', sha: data.sha256 || '', path: data.path || '',
+        recipe: data.recipe || '', exists: data.exists, dirty: false,
+        error: data.error || '', configFile: !!data.configFile,
+        file: data.file || '', files: data.files || [],
+        options: data.options || [],
+      };
+      saveRecipeCache(); render();
+    }).catch((err) => toast(err.message, 'bad'));
   }
 });
 

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -100,17 +101,57 @@ def save_global_text(ws: Workspace, text: str, expected_sha: str = "") -> Dict[s
     return result
 
 
-def algorithm_config(ws: Workspace, algorithm_id: str, recipe: str = "") -> Dict[str, Any]:
+def _declared_config_files(descriptor) -> List[Dict[str, str]]:
+    raw = descriptor.execution.get("configFiles") if isinstance(
+        descriptor.execution, dict) else None
+    if not isinstance(raw, list):
+        return []
+    files = []
+    for item in raw:
+        if isinstance(item, dict) and isinstance(item.get("path"), str):
+            files.append({"path": item["path"],
+                          "label": str(item.get("label") or item["path"])})
+    return files
+
+
+def _declared_config_path(ws: Workspace, descriptor, wanted: str = "") -> Tuple[Dict[str, str], Path]:
+    files = _declared_config_files(descriptor)
+    if not files:
+        raise WorkspaceError("E_NO_CONFIG",
+                             f"算法 {descriptor.id} 没有声明可编辑的配置文件")
+    chosen = files[0]
+    if wanted:
+        chosen = next((item for item in files if item["path"] == wanted), None)
+        if chosen is None:
+            raise WorkspaceError("E_NO_CONFIG", f"{wanted!r} 不在该算法声明的配置文件里")
+    return chosen, ws.inside_root(chosen["path"])
+
+
+def algorithm_config(ws: Workspace, algorithm_id: str, recipe: str = "",
+                     config_file: str = "") -> Dict[str, Any]:
     descriptor = ws.algorithm(algorithm_id)
     recipes = ws.recipes()
     recipe_id = recipe or descriptor.recipe
     recipe_obj = recipes.get(recipe_id)
     if recipe_obj is None:
+        files = _declared_config_files(descriptor)
+        if files:
+            chosen, path = _declared_config_path(ws, descriptor, config_file)
+            text = read_text(path)
+            return {
+                "algorithm": descriptor.id,
+                "path": ws.rel(path), "absolute": str(path), "exists": True,
+                "sha256": sha256_text(text), "text": text,
+                "configFile": True, "file": chosen["path"],
+                "files": files, "options": [item["path"] for item in files],
+                "recipe": "",
+            }
         return {
             "algorithm": descriptor.id,
             "path": "", "text": "", "exists": False, "sha256": "",
             "recipe": recipe_id, "options": list(descriptor.recipe_options),
-            "error": (f"算法 {descriptor.id} 没有默认 recipe；"
+            "configFile": False,
+            "error": (f"算法 {descriptor.id} 没有默认 recipe，也没有声明配置文件；"
                       f"当前声明可选 {list(descriptor.recipe_options)}"),
         }
     path = Path(recipe_obj.path)
@@ -122,6 +163,7 @@ def algorithm_config(ws: Workspace, algorithm_id: str, recipe: str = "") -> Dict
         "exists": True,
         "sha256": sha256_text(text),
         "text": text,
+        "configFile": False,
         "recipe": recipe_obj.id,
         "loop": recipe_obj.loop,
         "options": list(descriptor.recipe_options),
@@ -192,6 +234,53 @@ def save_recipe_text(ws: Workspace, algorithm_id: str, text: str,
     backup = ws.backup(path, current["text"], Path(current["path"]).name)
     write_text_atomic(path, text)
     result.update({"saved": current["path"], "backup": ws.rel(backup),
+                   "sha256": sha256_text(text)})
+    return result
+
+
+def validate_config_file(ws: Workspace, algorithm_id: str, text: str,
+                         config_file: str = "") -> Dict[str, Any]:
+    """声明式配置文件的校验：YAML/JSON 语法与根节点；语义由算法入口再校验。"""
+    descriptor = ws.algorithm(algorithm_id)
+    chosen, _path = _declared_config_path(ws, descriptor, config_file)
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return {"ok": False, "errors": [f"YAML/JSON 语法错误：{exc}"],
+                "warnings": [], "file": chosen["path"]}
+    if not isinstance(raw, dict):
+        return {"ok": False, "errors": ["配置文件根节点必须是映射"],
+                "warnings": [], "file": chosen["path"]}
+    warnings = []
+    if chosen["path"].endswith(".json"):
+        try:
+            json.loads(text)
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "errors": [f"JSON 语法错误：{exc}"],
+                    "warnings": [], "file": chosen["path"]}
+    return {"ok": True, "errors": [], "warnings": warnings,
+            "file": chosen["path"], "keys": sorted(raw),
+            "summary": {key: raw[key] for key in sorted(raw)[:12]}}
+
+
+def save_config_file(ws: Workspace, algorithm_id: str, text: str,
+                     config_file: str = "", expected_sha: str = "") -> Dict[str, Any]:
+    descriptor = ws.algorithm(algorithm_id)
+    chosen, path = _declared_config_path(ws, descriptor, config_file)
+    current = read_text(path)
+    current_sha = sha256_text(current)
+    if expected_sha and current_sha != expected_sha:
+        raise WorkspaceError(
+            "E_CONFLICT",
+            "配置文件在打开后被其他进程改过；先刷新再保存。",
+            {"currentSha": current_sha, "expectedSha": expected_sha},
+        )
+    result = validate_config_file(ws, algorithm_id, text, config_file)
+    if not result["ok"]:
+        return result
+    backup = ws.backup(path, current, Path(chosen["path"]).name)
+    write_text_atomic(path, text)
+    result.update({"saved": ws.rel(path), "backup": ws.rel(backup),
                    "sha256": sha256_text(text)})
     return result
 

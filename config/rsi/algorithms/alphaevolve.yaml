@@ -1,4 +1,4 @@
-﻿schema: rsi-algorithm-v1
+schema: rsi-algorithm-v1
 id: alphaevolve
 title: AlphaEvolve
 family: policy
@@ -102,15 +102,17 @@ budget:
     tokens: 由调用方回写；缺失记未知。
   fairness: 与 GEPA 比较时按相同独立复评样本与相同评估次数对齐；格子数不同不代表搜索预算不同。
 execution:
-  run: python3 experiments/alphaevolve_demo.py --record
+  run: python3 experiments/alphaevolve_demo.py --scenario {config} --record --label {label}
   entry: python3 scripts/evolve.py experiment search --scenario <scenario.json> --policy alphaevolve
-  scenarioSchema: [candidates, alphaevolve, samples]
+  scenarioSchema: [expressions, train, holdout, dimensions, budget, arms]
   configFiles:
+    - path: config/rsi/algorithms/scenarios/alphaevolve-sum.yaml
+      label: 求和场景（表达式、训练/复评输入、分箱与预算）
     - path: experiments/alphaevolve_demo.py
-      label: 离线场景入口（固定表达式与输入）
+      label: 场景入口（同一算法的 ProposalLoop 执行）
     - path: experiments/alphaevolve.md
       label: 场景说明与结果解释
-  resultWriteback: python3 experiments/alphaevolve_demo.py --record（写回同一个 RSIStore）
+  resultWriteback: python3 experiments/alphaevolve_demo.py --scenario <config> --record（写回同一个 RSIStore）
 feedback:
   produces: [scores, correctness, objective, dimensions]
   consumes: [scenario_result]

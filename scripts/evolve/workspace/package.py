@@ -101,7 +101,8 @@ def _protocol_markdown(protocol: Dict[str, Any]) -> str:
 
 def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
                    spec: Optional[Dict[str, Any]], protocol: Dict[str, Any],
-                   sample_ids: Dict[str, List[str]], store_path: str = "") -> str:
+                   sample_ids: Dict[str, List[str]], store_path: str = "",
+                   config_files: Optional[Dict[str, str]] = None) -> str:
     commands = descriptor.execution
     lines = [
         "# 实验任务",
@@ -114,8 +115,10 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         f"- 优化对象：{draft.get('target')} · {draft.get('component')}",
         f"- 目标：{draft.get('goal') or '未填写'}",
         f"- 种子：`seed/`（摘要见 `seed/seed.json`）",
-        f"- 样本：`samples.json`（角色：" + "、".join(
-            f"{role} {len(ids)}" for role, ids in sample_ids.items() if ids) + "）",
+        f"- 样本：" + ("`samples.json`（角色：" + "、".join(
+            f"{role} {len(ids)}" for role, ids in sample_ids.items() if ids) + "）"
+            if any(sample_ids.values()) else
+            "由算法场景提供（见 `config/` 下的场景配置），不在样本库选择"),
         f"- 生效配置：`effective-config.json`；完整差异见 `package.yaml`",
         "",
         "## 执行入口",
@@ -149,14 +152,23 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
             "动作协议见 `scripts/evolve/experiment_session.py`。",
         ]
     else:
+        run_cmd = str(commands.get("run") or commands.get("init")
+                      or "# 见 package.yaml execution")
+        if config_files:
+            first = next(iter(config_files.values()), "")
+            if first:
+                run_cmd = run_cmd.replace(
+                    "{config}", str((pkg / first).resolve()).replace("\\", "/"))
+        run_cmd = run_cmd.replace("{label}", str(draft.get("id") or "workspace"))
         lines += [
             "这个算法不是 `LoopSpec`，不能写进 `experiment arms` 的臂。按它自己的入口执行：",
             "",
             "```bash",
-            str(commands.get("run") or commands.get("init") or "# 见 package.yaml execution"),
+            run_cmd,
             "```",
             "",
-            "它仍要把比较结果写回同一个 RSIStore。",
+            "它仍要把比较结果写回同一个 RSIStore；入口带 `--record` 时由它自己写回。",
+            "标题前缀是本次草稿 id，用来区分这次执行与历史导入；下面的 results 模板只用于手工补记录。",
         ]
     lines += [
         "",
@@ -272,6 +284,12 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
         "component": component,
         "goal": draft.get("goal") or "",
         "recipe": draft.get("recipe") or descriptor.recipe,
+        "configFiles": [
+            item["path"] for item in (
+                descriptor.execution.get("configFiles")
+                if isinstance(descriptor.execution, dict) else []) or []
+            if isinstance(item, dict) and isinstance(item.get("path"), str)
+        ],
         "seed": seed_meta,
         "samples": sample_rows,
         "selection": {role: list(ids) for role, ids in selection.items()},
@@ -302,12 +320,6 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
     write("materials.json", json.dumps(materials, ensure_ascii=False, indent=2) + "\n")
     write("dataset-checks.json", json.dumps(dataset, ensure_ascii=False, indent=2) + "\n")
     write("samples.json", json.dumps(sample_rows, ensure_ascii=False, indent=2) + "\n")
-    agent_task = _task_markdown(
-        draft, descriptor, pkg_dir, spec, protocol,
-        {role: ids for role, ids in selection.items()}, str(ws.store().path))
-    write("AGENT-TASK.md", agent_task)
-    if spec is not None:
-        write("experiment.yaml", dump_yaml(spec))
     global_cfg = ws.global_config_path
     if global_cfg.is_file():
         write("config/sleuth.config.yaml", global_cfg.read_text(encoding="utf-8"))
@@ -316,6 +328,25 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
         path = Path(recipe_cfg["path"])
         if path.is_file():
             write("config/recipe.yaml", path.read_text(encoding="utf-8"))
+    config_files: Dict[str, str] = {}
+    raw_config_files = (descriptor.execution.get("configFiles")
+                        if isinstance(descriptor.execution, dict) else None)
+    for item in raw_config_files or []:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            continue
+        source = ws.inside_root(item["path"])
+        if not source.is_file():
+            continue
+        rel = "config/" + source.name
+        write(rel, source.read_text(encoding="utf-8"))
+        config_files[item["path"]] = rel
+    agent_task = _task_markdown(
+        draft, descriptor, pkg_dir, spec, protocol,
+        {role: ids for role, ids in selection.items()}, str(ws.store().path),
+        config_files)
+    write("AGENT-TASK.md", agent_task)
+    if spec is not None:
+        write("experiment.yaml", dump_yaml(spec))
     write("results.template.json", _result_template(draft, descriptor, sample_rows) + "\n")
     write("run.md", _run_markdown(draft, descriptor, spec))
 

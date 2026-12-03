@@ -196,7 +196,25 @@ node scripts/rsi_workspace_shots.mjs
 10. 比较多个实验：`12`、`13`。
 11. 从历史实验创建草稿：`11` 页的「从这条生成草稿」，结果在 `14`。
 
-## 8 已知限制
+## 8 集成验证分支：六个算法
+
+`rsi/workspace-integration-demo` 从 `rsi/experiment-workspace` 出发，分别合并 ReAPO 与 AlphaEvolve 的验证分支。同一份工作台发现 Baseline、GEPA、LOO、SkillOpt、ReAPO、AlphaEvolve；后两者与主线算法走同一张算法表，没有为某个算法加页面。
+
+![六个算法](../screenshots/rsi-workspace-integration/01-algorithm.png)
+
+ReAPO 用 `reapo-default` recipe，参数与 `train`/`eval` 材料在配置页与材料页可改；执行包生成后 `experiment arms init/next` 能取到动作。AlphaEvolve 没有 recipe，配置页读它声明的场景文件 `config/rsi/algorithms/scenarios/alphaevolve-sum.yaml`，可改表达式、训练/复评输入、分箱与预算。
+
+![AlphaEvolve 配置](../screenshots/rsi-workspace-integration-alphaevolve/03-config-recipe.png)
+
+AlphaEvolve 的执行包把场景文件复制进 `config/`，运行命令是它自己的入口：
+
+```bash
+python3 experiments/alphaevolve_demo.py --scenario <包>/config/alphaevolve-sum.yaml --record --label <草稿 id>
+```
+
+`--scenario`、`--arm`、`--label` 是对原入口的最小扩展：只把输入与标签变成参数，选择仍由 `ProposalLoop` 与 `AlphaEvolvePolicy` 完成。一次实际执行写回了 `EX-P-OFFLINE-6c92102f9f50`，标题前缀 `alpha-workspace-run ·` 与历史导入的 `离线求和对照（…）` 区分；逐样本 1/1/1，估算运算次数 61 → 9，成本维度与历史记录并排可见。
+
+## 9 已知限制
 
 - **逐样本分数只支持 0/1**。RSIStore 的 `per_sample` 校验只收 0/1；连续分数只能在总体分或成本维度里表达。
 - **事件里通常没有参数与预算**。旧记录没有 `budget` / `seed`，比较页把它们标为需人工确认，不做推测。新的执行包会在回写模板里要求填这两项。

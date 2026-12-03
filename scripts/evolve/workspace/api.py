@@ -157,16 +157,26 @@ def api_global_save(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def api_algorithm_config(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     return config_mod.algorithm_config(
-        ws, _required(payload, "algorithm"), str(payload.get("recipe") or ""))
+        ws, _required(payload, "algorithm"), str(payload.get("recipe") or ""),
+        str(payload.get("file") or ""))
 
 
 def api_algorithm_validate(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    file = str(payload.get("file") or "")
+    if file:
+        return config_mod.validate_config_file(
+            ws, _required(payload, "algorithm"), str(payload.get("text") or ""), file)
     return config_mod.validate_recipe_text(
         ws, _required(payload, "algorithm"), str(payload.get("text") or ""),
         str(payload.get("recipe") or ""))
 
 
 def api_algorithm_save(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    file = str(payload.get("file") or "")
+    if file:
+        return config_mod.save_config_file(
+            ws, _required(payload, "algorithm"), str(payload.get("text") or ""),
+            file, str(payload.get("expectedSha") or ""))
     return config_mod.save_recipe_text(
         ws, _required(payload, "algorithm"), str(payload.get("text") or ""),
         str(payload.get("expectedSha") or ""))

@@ -116,7 +116,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "dataset/inspect": lambda w, p: api_dataset(w, p),
             "protocol": lambda w, p: api_protocol(w, p),
             "package": lambda w, p: api_package(w, p),
-            "experiments": lambda w, p: api_experiments(w),
+            "experiments": lambda w, p: api_experiments(w, p),
             "experiments/detail": lambda w, p: api_experiments(w, p),
             "experiments/compare": lambda w, p: api_compare(w, p),
             "experiments/draft": lambda w, p: api_draft(w, p),

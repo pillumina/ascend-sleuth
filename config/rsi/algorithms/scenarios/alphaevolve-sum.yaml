@@ -1,0 +1,18 @@
+schema: rsi-alphaevolve-scenario-v1
+label: 离线求和
+# 表达式按顺序进入搜索；第一条是起点，最后一条是已知最优形式。
+# ops 是该表达式在输入 n 上的运算次数，用来算 objective = 1 / 总运算次数。
+expressions:
+  - source: "sum(range(n))"
+    ops: "n"
+  - source: "sum(range(n + 1))"
+    ops: "n + 1"
+  - source: "n * (n + 1) // 2"
+    ops: "3"
+train: [3, 8, 15]
+holdout: [0, 1, 57]
+arm: alphaevolve
+arms: [alphaevolve]
+dimensions:
+  size: [17]
+budget: 3

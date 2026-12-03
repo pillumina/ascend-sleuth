@@ -207,7 +207,7 @@ await record('10-package', '执行包：阻塞项、文件、Agent 指令')
 
 await evaluate("S.view='experiments';render()")
 await sleep(1200)
-await evaluate(`openExperiment('EX-P-OFFLINE-2214aee0eb4b')`)
+await evaluate(`openExperiment('EX-P-OFFLINE-6c92102f9f50')`)
 await sleep(1200)
 await record('11-experiments', '实验记录：真实 RSIStore 事件与逐样本分数')
 
