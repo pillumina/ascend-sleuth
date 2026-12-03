@@ -4074,6 +4074,101 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 数据只有两个入口：生成物 `metrics/entry-activity/<部署>.yaml`（条目使用的读入口）与体检判决
     // （`metrics_health.py --json`）。读不到生成物时**只报缺件与重建命令**，不去解析源文件
     // `metrics/entry-activity.d/*.yaml` 自行求和。
+    // 现场读数（跨部署）：各部署上报的诊断侧比率。口径在
+    // docs/mechanism/diagnosis-observability.md 3.3.1，生成物是 metrics/field.yaml。
+    // 只渲染生成物；读不到时给缺件卡与重建命令，**不解析源文件自行求和**。
+    function FieldBoard({ field }) {
+      if (!field) return null
+      const title = '现场读数'
+      const fmtRatio = (r) => {
+        if (!r || typeof r !== 'object') return '缺分母'
+        const ok = Number(r.ok)
+        const total = Number(r.total)
+        if (!isFinite(ok) || !isFinite(total) || total <= 0) return '缺分母'
+        return ok + ' / ' + total
+      }
+      const fmtDate = (v) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''))
+        return m ? (m[2] + '-' + m[3]) : null
+      }
+      const ageDays = (v) => {
+        const t = Date.parse(String(v || ''))
+        return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
+      }
+      const nText = (v) => (v === null || v === undefined) ? NOT_RECORDED : String(v)
+      if (!field.ok) {
+        return React.createElement(Block, { title, accent: 'var(--acc-blue)' },
+          React.createElement(MissingProduct, {
+            what: '现场读数的生成物（metrics/field.yaml）',
+            path: 'metrics/field.yaml',
+            rebuild: 'python3 scripts/build_field.py',
+            detail: field.error,
+          }))
+      }
+      if (field.integrity === 'unparsed') {
+        return React.createElement(Block, { title, accent: 'var(--acc-amber)' },
+          React.createElement('div', { style: { fontSize: 'var(--t-md)', lineHeight: 'var(--lh-base)', color: T.text } },
+            'metrics/field.yaml 里有条目，解析器却一条都没读出来。这一块不可解读，不要把它读成「没有部署上报」。'),
+          React.createElement('code', { style: { display: 'block', marginTop: 5, userSelect: 'all', background: T.bg, border: '1px solid var(--hair)', borderRadius: 'var(--r-xs)', padding: '4px 7px', fontSize: 'var(--t-sm)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' } },
+            'python3 scripts/build_field.py --check'))
+      }
+      const deployments = Array.isArray(field.deployments) ? field.deployments : []
+      const weeks = Array.isArray(field.weeks) ? field.weeks : []
+      const rowStyle = { display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', borderTop: '1px solid var(--hair)', flexWrap: 'wrap', minWidth: 0 }
+      const muted = { fontSize: 'var(--t-sm)', color: T.text2 }
+      const depRow = (d) => {
+        const age = ageDays(d.last_report)
+        const limit = Number(d.cadence_days) || 14
+        const stale = age !== null && age > limit
+        return React.createElement('div', { key: 'dep:' + d.id, style: rowStyle },
+          React.createElement('code', { className: 'sleu-mono', title: d.id, style: { fontSize: 'var(--t-sm)', flexShrink: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, d.id),
+          React.createElement('span', { style: { ...muted, flexShrink: 0 } }, d.owner || '（缺 owner）'),
+          React.createElement('span', { style: { ...muted, flex: '1 1 150px' } },
+            d.last_report
+              ? ('上次上报 ' + (fmtDate(d.last_report) || d.last_report) + (age !== null ? '（' + age + ' 天前）' : ''))
+              : '从没上报'),
+          stale ? React.createElement('span', { style: tinyBadge('var(--d-amber)'), title: '超过约定 ' + limit + ' 天没有新报告' }, '超期未上报') : null,
+          Number(d.skipped_traces) > 0
+            ? React.createElement('span', { style: tinyBadge('var(--d-gray)'), title: '解析失败、没进分母的 trace 数' }, '跳过 ' + d.skipped_traces + ' 条')
+            : null,
+          React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
+            '诊断 ' + nText(d.sessions_total) + ' 单 · 命中 ' + nText(d.tier2_hit) + ' · 误诊 ' + fmtRatio(d.misdiagnosis_rate) + ' · 路由 ' + fmtRatio(d.routed_accuracy)),
+        )
+      }
+      const weekRow = (w) => React.createElement('div', { key: 'wk:' + w.week, style: rowStyle },
+        React.createElement('code', { className: 'sleu-mono', style: { fontSize: 'var(--t-sm)', flexShrink: 0 } }, w.week),
+        React.createElement('span', { style: muted }, (Array.isArray(w.deployments) ? w.deployments.length : 0) + ' 台部署'),
+        React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
+          '诊断 ' + nText(w.sessions_total) + ' · 命中 ' + nText(w.tier2_hit) + ' · 误诊 ' + fmtRatio(w.misdiagnosis_rate)
+          + ' · 路由 ' + fmtRatio(w.routed_accuracy)),
+      )
+      const asOf = fmtDate(field.asOf) || (field.asOf ? String(field.asOf) : null)
+      return React.createElement(Block, {
+        title,
+        accent: 'var(--acc-blue)',
+        right: React.createElement('span', { style: { fontSize: 'var(--t-tiny)', color: T.text2 } },
+          '累计口径' + (asOf ? ' · 截至 ' + asOf : '')),
+      },
+        deployments.length === 0
+          ? React.createElement('div', { style: { fontSize: 'var(--t-md)', lineHeight: 'var(--lh-base)', color: T.text2 } },
+              '还没有部署上报。先在 metrics/deployments.yaml 登记一台（id / owner / cadence_days），再在那台机器上跑 ',
+              React.createElement('code', { className: 'sleu-mono', style: { userSelect: 'all' } }, 'python3 scripts/metrics_field.py --apply'),
+              '。')
+          : React.createElement(React.Fragment, null,
+              React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 3 } }, '各部署（取最新一份报告）'),
+              deployments.map(depRow),
+            ),
+        weeks.length
+          ? React.createElement(React.Fragment, null,
+              React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 8 } }, '按周累计（把截至当周各部署的最新计数相加）'),
+              weeks.map(weekRow),
+            )
+          : null,
+        React.createElement('div', { style: { marginTop: 7, fontSize: 'var(--t-tiny)', color: T.text2, lineHeight: 'var(--lh-base)' } },
+          '口径：每台部署取最新一份全量累计，按周把各部署计数相加；比率按分母加权，缺分母写「缺分母」不写 0。趋势点是累计值，不是当周增量。来源 scripts/build_field.py（读 metrics/field.d/）。'),
+      )
+    }
+
     function EntryActivityBoard({ ea, health, verdict, onCopy, copied }) {
       if (!ea) return null
       const refTitles = (health && health.references && health.references.titles) || null
@@ -4618,6 +4713,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           ea: (r && r.entryActivity) || null, health: health, verdict: vd,
           onCopy: doCopy, copied: copied,
         }),
+        // ②' 现场读数（跨部署）：中心能看到的命中率/误诊率/路由准确率来自各部署自报的聚合。
+        React.createElement(FieldBoard, { field: (r && r.field) || null }),
         // ③ 闭环检验（判据全貌，含正常项）+ 容量视图（**逐格**，与判据同口径）
         // ③ 体检器失效时，判决条的"处置"含义完全不同——单独说清，不让读者把
         // "没有结论"读成"没有问题"（这一条正是假绿的反面：宁可吵，不可静默）

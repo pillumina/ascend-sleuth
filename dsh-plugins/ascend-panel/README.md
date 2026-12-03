@@ -108,7 +108,13 @@ python3 scripts/trace_entry_activity.py --local-only       # 只写本机明细�
 
 `--local-only` 与 `--apply` 的分界不是方便与否，而是写什么：前者只写 `metrics/entry-activity.local/`
 （运行时数据，不进 git）；后者还会往 `metrics/entry-activity.d/<周>.yaml` 追加增量行、更新共享游标。
+
 面板自动跑只能走前者——用后者会把用户当次聊天里的工具调用记进诊断指标，并与其他 session 抢游标。
+
+指标 tab 另有一块「现场读数」：读生成物 `metrics/field.yaml`（各部署上报的诊断侧聚合，口径见
+[diagnosis-observability.md](../../docs/mechanism/diagnosis-observability.md) 3.3.1），列出部署、负责人、
+上次上报与按周累计的命中、误诊、路由。读不到时只给缺件卡与 `python3 scripts/build_field.py`，
+不解析 `metrics/field.d/` 自行求和。
 
 **日志找不到时不会覆盖已有明细。** 会话日志按几个候选目录逐个找：`DSH_HOME`、`~/.dsh`、桌面版
 放数据的目录；面板调子进程时还会显式传 `DSH_HOME`。一个都找不到时，脚本保留原来的明细、不写空
