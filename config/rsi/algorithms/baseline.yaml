@@ -1,0 +1,31 @@
+schema: rsi-algorithm-v1
+id: baseline
+title: Baseline（control）
+family: loop
+loop: baseline
+recipe: control
+description: 对照臂：只把种子候选在样本上评一遍，不提案、不选新候选。
+targets: [skill, knowledge, tooling, harness]
+material_docs:
+  seed:
+    required: true
+    description: 对照臂的固定候选；同一实验里其他臂的改动都以它为比较基准。
+  eval:
+    required: true
+    description: 对照读数来源；必须与其他臂使用同一组样本。
+  optimizer:
+    state: unsupported
+    description: 对照臂不产生新候选，不需要 worker 或优化模型。
+budget:
+  defaults:
+    target_runs: 4
+  semantics:
+    target_runs: 等于评估样本数；每条样本评一次。
+  fairness: 对照臂的 target_runs 应覆盖与搜索臂相同的评估样本，否则读数不可比。
+feedback:
+  produces: [score]
+  consumes: [sample_result]
+capabilities:
+  multiArm: true
+unsupported:
+  - 不产出新候选，不能单独形成改善结论。

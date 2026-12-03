@@ -1,0 +1,1460 @@
+'use strict';
+
+/* ============================================================ 基础 */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+
+function fmt(value, digits = 3) {
+  if (value === null || value === undefined || value === '') return '未知';
+  if (typeof value === 'string') return value;
+  if (typeof value !== 'number' || !isFinite(value)) return '未知';
+  return String(Number(value.toFixed(digits)));
+}
+function pct(value) {
+  return value === null || value === undefined ? '未知' : (value * 100).toFixed(1) + '%';
+}
+function clone(value) { return JSON.parse(JSON.stringify(value)); }
+function getPath(obj, path) {
+  return path.split('.').reduce((acc, key) => (acc == null ? acc : acc[key]), obj);
+}
+function setPath(obj, path, value) {
+  const keys = path.split('.');
+  let cur = obj;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (cur[keys[i]] == null || typeof cur[keys[i]] !== 'object') cur[keys[i]] = {};
+    cur = cur[keys[i]];
+  }
+  cur[keys[keys.length - 1]] = value;
+}
+function saveJSON(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {} }
+function loadJSON(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { return null; } }
+
+class ApiError extends Error {
+  constructor(error) {
+    super((error && error.message) || '请求失败');
+    this.code = (error && error.code) || 'E_INTERNAL';
+    this.details = (error && error.details) || {};
+  }
+}
+
+async function api(endpoint, payload = {}) {
+  let res;
+  try {
+    res = await fetch('/api/' + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    throw new ApiError({ code: 'E_NETWORK', message: '连不上工作区服务：' + err.message });
+  }
+  let json;
+  try { json = await res.json(); } catch (_) {
+    throw new ApiError({ code: 'E_BODY', message: `服务返回 ${res.status}，不是 JSON` });
+  }
+  if (!json.ok) throw new ApiError(json.error);
+  return json.value;
+}
+
+function toast(message, kind = '') {
+  const wrap = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = message;
+  wrap.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .2s'; }, 4200);
+  setTimeout(() => el.remove(), 4600);
+}
+
+function badge(text, kind = 'plain') { return `<span class="badge ${kind}">${esc(text)}</span>`; }
+
+const STATUS_KIND = {
+  prepared: 'ok', generated: 'acc', confirm: 'manual', convertible: 'warn',
+  missing: 'bad', unsupported: 'plain', optional: 'plain',
+};
+const LEVEL_KIND = { error: 'bad', warn: 'warn', manual: 'manual', info: 'plain' };
+const LEVEL_LABEL = { error: '错误', warn: '警告', manual: '需人工确认', info: '信息' };
+const KIND_LABEL = { enforced: '程序强制', instruction: 'Agent 遵守', review: '人工审核' };
+
+/* ============================================================ 状态 */
+
+const EMPTY_DRAFT = () => ({
+  id: 'draft-' + Date.now().toString(36),
+  algorithm: '',
+  recipe: '',
+  target: 'skill',
+  component: '',
+  goal: '',
+  seed: {},
+  samples: {},
+  override: { params: {}, budget: {}, seed: 0, userRules: [] },
+  materials: {},
+});
+
+const S = {
+  boot: null,
+  draft: loadJSON('rsi-workspace-draft-v1') || EMPTY_DRAFT(),
+  recipeEdits: loadJSON('rsi-workspace-recipe-edits-v1') || {},
+  globalEdit: loadJSON('rsi-workspace-global-edit-v1') || null,
+  overrideCache: loadJSON('rsi-workspace-overrides-v1') || {},
+  view: 'algorithm',
+  configTab: 'global',
+  seedKind: 'file',
+  seedFiles: null,
+  candidates: null,
+  seedPreview: null,
+  materials: null,
+  dataset: null,
+  protocol: null,
+  pkg: null,
+  experiments: null,
+  expDetail: null,
+  compare: { ids: [], goal: 'param', result: null },
+  drafts: null,
+  sampleRole: 'eval',
+  sampleQuery: '',
+  busy: null,
+  token: 0,
+};
+
+function saveDraft() {
+  if (S.boot) S.overrideCache[S.draft.algorithm] = clone(S.draft.override);
+  saveJSON('rsi-workspace-draft-v1', S.draft);
+  saveJSON('rsi-workspace-overrides-v1', S.overrideCache);
+}
+function saveRecipeCache() { saveJSON('rsi-workspace-recipe-edits-v1', S.recipeEdits); }
+function saveGlobalCache() { saveJSON('rsi-workspace-global-edit-v1', S.globalEdit); }
+
+function alg() {
+  if (!S.boot) return null;
+  return S.boot.algorithms.find((item) => item.id === S.draft.algorithm) || null;
+}
+function targetInfo(id) {
+  return (S.boot?.targets || []).find((item) => item.id === id) || null;
+}
+function defaultTarget(descriptor) {
+  const targets = descriptor?.targets || [];
+  const ready = targets.find((id) => targetInfo(id)?.evalReady);
+  return ready || targets[0] || 'skill';
+}
+
+/* ============================================================ 导航 */
+
+const VIEWS = [
+  ['algorithm', '算法与目标', '选算法、看参数与材料要求'],
+  ['config', '配置', '全局、算法、覆盖与生效值'],
+  ['seed', '种子候选', '从文件、提交或历史候选取起点'],
+  ['materials', '实验材料', '按算法动态准备样本与评测'],
+  ['dataset', '数据检查', '格式、重叠、答案与泄露风险'],
+  ['protocol', '实验约束', '强制项、指令项与人工审核项'],
+  ['package', '执行包', '交给 Agent 或 CLI 的完整输入'],
+  ['experiments', '实验记录', '读取 RSIStore 的真实记录'],
+  ['compare', '实验对比', '条件差异、分数、逐样本与可比性'],
+  ['drafts', '草稿', '保存的条件与下一轮起点'],
+];
+
+function renderNav() {
+  $('#nav').innerHTML = VIEWS.map(([id, label], index) => `
+    <button class="nav-btn ${S.view === id ? 'active' : ''}" data-act="nav" data-view="${id}">
+      <span class="ix">${String(index + 1).padStart(2, '0')}</span>
+      <span class="label">${esc(label)}</span>
+    </button>`).join('');
+  if (S.boot) {
+    $('#sideFoot').innerHTML = `
+      检出：<span class="mono">${esc(S.boot.root)}</span><br>
+      记录：<span class="mono">${esc(S.boot.base)}</span><br>
+      HEAD：<span class="mono">${esc((S.boot.head || '').slice(0, 10))}</span>`;
+  } else {
+    $('#sideFoot').textContent = '连接工作区服务…';
+  }
+}
+
+function setPage(title, sub, actions = '') {
+  $('#pageTitle').textContent = title;
+  $('#pageSub').textContent = sub;
+  $('#pageActions').innerHTML = actions;
+}
+
+function loading() { return '<div class="loading"><span class="spinner"></span>读取中</div>'; }
+
+function render() {
+  renderNav();
+  const fn = VIEW_FNS[S.view];
+  S.token += 1;
+  fn(S.token);
+}
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === 'nav') { S.view = el.dataset.view; render(); }
+});
+
+/* ============================================================ 视图：算法 */
+
+function renderAlgorithm() {
+  const boot = S.boot;
+  setPage('算法与目标', '算法从搜索循环注册表、recipe 与 config/rsi/algorithms/ 发现；切换算法不会丢掉未保存的配置编辑。');
+  if (!boot) { $('#view').innerHTML = loading(); return; }
+  const current = alg();
+  const cards = boot.algorithms.map((item) => {
+    const materials = item.materials || [];
+    const required = materials.filter((m) => m.state === 'required').length;
+    const readyTargets = (item.targets || []).filter((id) => targetInfo(id)?.evalReady);
+    return `
+      <article class="card selectable ${current && current.id === item.id ? 'selected' : ''}"
+               data-act="pick-algorithm" data-id="${esc(item.id)}">
+        <div class="spread">
+          <div class="row" style="gap:8px">
+            <h2 style="margin:0">${esc(item.title || item.id)}</h2>
+            ${badge(item.family === 'loop' ? '搜索循环' : '提案策略', item.family === 'loop' ? 'acc' : 'manual')}
+            ${item.declared ? badge('已声明', 'plain') : badge('自动生成', 'warn')}
+          </div>
+          <span class="dim small">${esc(item.version || '')}</span>
+        </div>
+        <p class="muted small" style="margin:8px 0 10px">${esc(item.description || '没有描述')}</p>
+        <div class="row small">
+          <span class="chip">${materials.length} 类材料</span>
+          <span class="chip">${required} 类必需</span>
+          <span class="chip">${readyTargets.length}/${(item.targets || []).length} 个目标可评</span>
+        </div>
+        <div class="row small dim" style="margin-top:8px">
+          ${(item.targets || []).slice(0, 5).map((id) => `<span class="chip">${esc(id)}</span>`).join('')}
+        </div>
+      </article>`;
+  }).join('');
+
+  const detail = current ? `
+    <section class="card" style="margin-top:14px">
+      <div class="spread"><h2>${esc(current.title)} · 本次实验</h2>
+        <button class="btn primary" data-act="nav" data-view="config">去配置</button></div>
+      <div class="grid two">
+        <div>
+          <label class="field">优化对象（target）
+            <select data-change="target">
+              ${(current.targets || []).map((id) => {
+                const t = targetInfo(id);
+                return `<option value="${esc(id)}" ${S.draft.target === id ? 'selected' : ''}>
+                  ${esc(id)}${t && !t.evalReady ? '（评测面未实现）' : ''}</option>`;
+              }).join('')}
+            </select>
+          </label>
+          <label class="field" style="margin-top:10px">目标组件
+            <input data-bind="component" value="${esc(S.draft.component)}" placeholder="如 skills/diagnose/SKILL.md">
+          </label>
+          <label class="field" style="margin-top:10px">实验目标
+            <input data-bind="goal" value="${esc(S.draft.goal)}" placeholder="一句话：这次要验证什么">
+          </label>
+        </div>
+        <div>
+          <dl class="kv">
+            <dt>执行家族</dt><dd>${esc(current.family)}（${current.family === 'loop'
+              ? '由 loop / experiment arms 驱动' : '由提案策略入口执行'}）</dd>
+            <dt>动作</dt><dd>${(current.execution.actions || []).map((a) =>
+              `<span class="chip">${esc(a.kind)} · ${esc(a.actor)}</span>`).join(' ') || '未声明'}</dd>
+            <dt>可恢复</dt><dd>${current.capabilities.resume ? '是（有状态恢复）' : '未登记'}</dd>
+            <dt>逐样本分数</dt><dd>${esc(current.capabilities.perSampleScores || '未声明')}</dd>
+          </dl>
+        </div>
+      </div>
+      ${current.unsupported?.length ? `
+        <h3>当前不支持</h3>
+        <ul class="small muted">${current.unsupported.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+      <h3>参数（默认值来自 recipe 或搜索循环）</h3>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>参数</th><th>类型</th><th>默认</th><th>含义</th></tr></thead>
+        <tbody>${(current.params || []).map((p) => `
+          <tr><td class="mono">${esc(p.name)}</td><td>${esc(p.type)}</td>
+          <td class="mono">${esc(JSON.stringify(p.default))}</td>
+          <td class="muted">${esc(p.description || '—')}</td></tr>`).join('') ||
+          '<tr><td colspan="4" class="dim">这个算法没有可调参数。</td></tr>'}</tbody>
+      </table></div>
+    </section>` : '';
+
+  $('#view').innerHTML = `<div class="grid three">${cards}</div>${detail}
+    ${boot.warnings?.length ? `<div class="notice warn" style="margin-top:14px">
+      <b>发现告警</b>：${boot.warnings.map(esc).join('；')}</div>` : ''}`;
+}
+
+async function pickAlgorithm(id) {
+  if (S.draft.algorithm === id) return;
+  S.overrideCache[S.draft.algorithm] = clone(S.draft.override);
+  S.draft.algorithm = id;
+  const descriptor = alg();
+  S.draft.recipe = descriptor.recipe || '';
+  S.draft.override = S.overrideCache[id] ? clone(S.overrideCache[id])
+    : { params: {}, budget: {}, seed: 0, userRules: [] };
+  S.draft.target = defaultTarget(descriptor);
+  S.draft.component = '';
+  S.draft.seed = {};
+  S.draft.samples = {};
+  S.materials = null; S.dataset = null; S.protocol = null; S.pkg = null;
+  saveDraft();
+  render();
+}
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act="pick-algorithm"]');
+  if (el) pickAlgorithm(el.dataset.id);
+});
+
+/* ============================================================ 视图：配置 */
+
+function renderConfig(token) {
+  const tab = S.configTab;
+  const tabs = [['global', '全局配置'], ['algorithm', '算法配置'], ['override', '实验覆盖'], ['effective', '生效值与差异']];
+  setPage('配置', '全局配置是部署共用项；算法配置是当前 recipe 原文；覆盖只作用于本次实验。',
+    '<button class="btn" data-act="reload-config">从磁盘重读</button>');
+  $('#view').innerHTML = `
+    <div class="tabs">${tabs.map(([id, label]) => `
+      <button class="tab ${tab === id ? 'active' : ''}" data-act="config-tab" data-tab="${id}">${label}</button>`).join('')}
+    </div><div id="configBody">${loading()}</div>`;
+  if (tab === 'global') renderGlobalConfig(token);
+  else if (tab === 'algorithm') renderAlgorithmConfig(token);
+  else if (tab === 'override') renderOverride();
+  else renderEffective(token);
+}
+
+async function renderGlobalConfig(token) {
+  const body = $('#configBody');
+  try {
+    if (!S.globalEdit) {
+      const data = await api('config/global');
+      S.globalEdit = { text: data.text, sha: data.sha256, path: data.path, exists: data.exists, dirty: false };
+      saveGlobalCache();
+    }
+  } catch (err) { body.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; return; }
+  if (token !== S.token) return;
+  const edit = S.globalEdit;
+  body.innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <div class="spread"><h2>sleuth.config.yaml</h2>
+          <span>${edit.dirty ? badge('有未保存修改', 'warn') : badge('与磁盘一致', 'ok')}</span></div>
+        <p class="small muted">路径：<span class="mono">${esc(edit.path)}</span>。这里改的是共享部署配置，会影响本机所有会话。</p>
+        <textarea class="code" id="globalText" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" data-act="validate-global">校验</button>
+          <button class="btn primary" data-act="save-global">保存</button>
+          <button class="btn ghost" data-act="reset-global">恢复磁盘版本</button>
+          <span class="small dim" id="globalStatus"></span>
+        </div>
+      </section>
+      <section class="card">
+        <h2>校验结果</h2>
+        <div id="globalResult" class="small muted">点「校验」检查语法与策略；保存前会自动校验。</div>
+      </section>
+    </div>`;
+  $('#globalText').value = edit.text;
+  $('#globalText').addEventListener('input', (event) => {
+    edit.text = event.target.value; edit.dirty = true; saveGlobalCache();
+  });
+}
+
+async function validateGlobal() {
+  const text = $('#globalText')?.value ?? S.globalEdit?.text ?? '';
+  const result = await api('config/global/validate', { text });
+  S.globalEdit.text = text;
+  renderGlobalResult(result);
+  return result;
+}
+
+function renderGlobalResult(result) {
+  const box = $('#globalResult');
+  if (!box) return;
+  const errors = result.errors || [];
+  const warnings = result.warnings || [];
+  if (!errors.length) {
+    box.innerHTML = `<div class="notice">校验通过。</div>
+      ${warnings.length ? `<ul class="small" style="margin:10px 0 0">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      ${result.summary ? `<dl class="kv small" style="margin-top:12px">
+        ${Object.entries(result.summary).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(
+          typeof v === 'object' ? JSON.stringify(v) : v)}</dd>`).join('')}</dl>` : ''}`;
+  } else {
+    box.innerHTML = `<div class="notice bad"><b>校验失败</b><ul style="margin:6px 0 0">${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+  }
+}
+
+async function saveGlobal() {
+  try {
+    const result = await api('config/global/save', {
+      text: $('#globalText').value, expectedSha: S.globalEdit.sha,
+    });
+    if (!result.ok) { renderGlobalResult(result); toast('配置未保存：校验失败', 'bad'); return; }
+    S.globalEdit.sha = result.sha256; S.globalEdit.exists = true;
+    S.globalEdit.dirty = false; saveGlobalCache();
+    renderGlobalResult(result);
+    toast('已保存；原文件备份在 ' + (result.backup || '运行时目录'), 'ok');
+    renderConfig(S.token);
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+async function renderAlgorithmConfig(token) {
+  const body = $('#configBody');
+  const descriptor = alg();
+  if (!descriptor) { body.innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  try {
+    if (!S.recipeEdits[descriptor.id]) {
+      const data = await api('config/algorithm', { algorithm: descriptor.id, recipe: S.draft.recipe || '' });
+      S.recipeEdits[descriptor.id] = { text: data.text || '', sha: data.sha256 || '', path: data.path || '',
+        recipe: data.recipe || '', exists: data.exists, dirty: false, error: data.error || '' };
+      saveRecipeCache();
+    }
+  } catch (err) { body.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; return; }
+  if (token !== S.token) return;
+  const edit = S.recipeEdits[descriptor.id];
+  const options = descriptor.recipeOptions || [];
+  body.innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <div class="spread"><h2>${esc(edit.recipe || '算法配置')}</h2>
+          <span>${edit.dirty ? badge('有未保存修改', 'warn') : badge('与磁盘一致', 'ok')}</span></div>
+        <p class="small muted">路径：<span class="mono">${esc(edit.path || '未定位')}</span>。
+          这里改的是算法 recipe；会影响所有选了这个 recipe 的实验。</p>
+        ${options.length > 1 ? `<label class="field" style="margin-bottom:8px">recipe
+          <select data-act="pick-recipe">${options.map((id) =>
+            `<option value="${esc(id)}" ${id === S.draft.recipe ? 'selected' : ''}>${esc(id)}</option>`).join('')}
+          </select></label>` : ''}
+        ${edit.error ? `<div class="notice warn">${esc(edit.error)}</div>` : ''}
+        <textarea class="code" id="recipeText" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" data-act="validate-recipe">校验</button>
+          <button class="btn primary" data-act="save-recipe">保存</button>
+          <button class="btn ghost" data-act="reset-recipe">恢复磁盘版本</button>
+        </div>
+      </section>
+      <section class="card">
+        <h2>参数含义</h2>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>参数</th><th>默认</th><th>含义</th></tr></thead>
+          <tbody>${(descriptor.params || []).map((p) => `
+            <tr><td class="mono">${esc(p.name)}</td><td class="mono">${esc(JSON.stringify(p.default))}</td>
+            <td class="muted">${esc(p.description || '—')}</td></tr>`).join('') ||
+            '<tr><td colspan="3" class="dim">没有可调参数。</td></tr>'}</tbody></table></div>
+        <h3>校验结果</h3>
+        <div id="recipeResult" class="small muted">修改后点「校验」。</div>
+      </section>
+    </div>`;
+  $('#recipeText').value = edit.text;
+  $('#recipeText').addEventListener('input', (event) => {
+    edit.text = event.target.value; edit.dirty = true; saveRecipeCache();
+  });
+}
+
+async function saveRecipe() {
+  const descriptor = alg();
+  const edit = S.recipeEdits[descriptor.id];
+  try {
+    const result = await api('config/algorithm/save', {
+      algorithm: descriptor.id, text: $('#recipeText').value, expectedSha: edit.sha,
+    });
+    if (!result.ok) {
+      $('#recipeResult').innerHTML = `<div class="notice bad">${result.errors.map(esc).join('<br>')}</div>`;
+      toast('recipe 未保存：校验失败', 'bad'); return;
+    }
+    edit.text = $('#recipeText').value; edit.sha = result.sha256; edit.dirty = false;
+    saveRecipeCache();
+    $('#recipeResult').innerHTML = `<div class="notice">已保存。${result.warnings?.length
+      ? '<br>' + result.warnings.map(esc).join('<br>') : ''}</div>`;
+    toast('recipe 已保存', 'ok');
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+function renderOverride() {
+  const descriptor = alg();
+  if (!descriptor) { $('#configBody').innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  const override = S.draft.override;
+  const params = descriptor.params || [];
+  const budget = descriptor.budget || {};
+  const kinds = budget.kinds || ['target_runs', 'worker_calls', 'tokens'];
+  $('#configBody').innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <h2>算法参数覆盖</h2>
+        <p class="small muted">只写与默认值不同的项；不写就沿用 recipe/搜索循环的默认值。这里不改全局配置与 recipe 原文。</p>
+        <div class="grid two">
+          ${params.map((p) => {
+            const value = override.params?.[p.name];
+            const shown = value === undefined ? '' : (typeof value === 'object' ? JSON.stringify(value) : value);
+            return `<label class="field">${esc(p.name)}
+              <input data-param="${esc(p.name)}" value="${esc(shown)}"
+                placeholder="${esc(JSON.stringify(p.default))}">
+              <span class="dim">${esc(p.type)} · ${esc(p.description || '')}</span>
+            </label>`;
+          }).join('') || '<p class="dim small">这个算法没有可调参数。</p>'}
+        </div>
+      </section>
+      <section class="card">
+        <h2>预算</h2>
+        <div class="grid two">
+          ${kinds.map((kind) => `<label class="field">${esc(kind)}
+            <input type="number" min="1" data-budget="${esc(kind)}"
+              value="${override.budget?.[kind] ?? ''}" placeholder="留空用默认">
+            <span class="dim">${esc(budget.semantics?.[kind] || '')}</span></label>`).join('')}
+        </div>
+        <label class="field" style="margin-top:12px">随机种子（不是种子候选）
+          <input type="number" data-bind="override.seed" value="${override.seed ?? 0}">
+        </label>
+        <label class="field" style="margin-top:12px">用户补充要求（一行一条，写进执行包）
+          <textarea class="code" style="min-height:120px" data-lines="override.userRules">${esc((override.userRules || []).join('\n'))}</textarea>
+        </label>
+        <div class="notice" style="margin-top:12px">预算与参数只进本次执行包；保存全局或 recipe 要去对应页签。</div>
+      </section>
+    </div>
+    <section class="card" style="margin-top:14px">
+      <h2>种子候选与样本</h2>
+      <div class="row small">
+        种子：${S.draft.seed?.path ? badge(S.draft.seed.path, 'ok') : badge('未选', 'bad')}
+        <button class="btn ghost" data-act="nav" data-view="seed">去选种子</button>
+        样本：${Object.entries(S.draft.samples || {}).filter(([, v]) => v?.length)
+          .map(([k, v]) => `<span class="chip">${esc(k)} ${v.length}</span>`).join(' ') || badge('未选', 'bad')}
+        <button class="btn ghost" data-act="nav" data-view="materials">去选样本</button>
+      </div>
+    </section>`;
+}
+
+async function renderEffective(token) {
+  const body = $('#configBody');
+  const descriptor = alg();
+  if (!descriptor) { body.innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  body.innerHTML = loading();
+  try {
+    const data = await api('effective', {
+      algorithm: descriptor.id, recipe: S.draft.recipe || '',
+      target: S.draft.target, component: S.draft.component || '',
+      override: S.draft.override || {},
+    });
+    if (token !== S.token) return;
+    const v = data.validation;
+    body.innerHTML = `
+      <section class="card">
+        <div class="spread"><h2>生效配置</h2>
+          <span>${v.ok ? badge('校验通过', 'ok') : badge(`${v.errors.length} 个错误`, 'bad')}</span></div>
+        ${v.errors.length ? `<div class="notice bad"><ul style="margin:4px 0">${v.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
+        ${v.warnings.length ? `<div class="notice warn"><ul style="margin:4px 0">${v.warnings.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
+        <div class="table-wrap" style="margin-top:10px"><table class="data">
+          <thead><tr><th>键</th><th>生效值</th><th>来源</th><th>覆盖链</th></tr></thead>
+          <tbody>${(data.diff || []).map((row) => `
+            <tr><td class="mono">${esc(row.key)}</td>
+            <td class="mono ${row.changed ? 'cell-mid' : ''}">${esc(JSON.stringify(row.effective))}</td>
+            <td class="small">${esc(row.source)}</td>
+            <td class="small dim">${row.levels.map((l) => `${esc(l.source)}=${esc(JSON.stringify(l.value))}`).join(' → ')}</td>
+            </tr>`).join('') || '<tr><td colspan="4" class="dim">没有参数或预算。</td></tr>'}</tbody>
+        </table></div>
+      </section>
+      <div class="grid two" style="margin-top:14px">
+        <section class="card"><h2>目标与评测</h2>
+          <dl class="kv small">
+            <dt>target</dt><dd>${esc(data.target.id || S.draft.target)}</dd>
+            <dt>改动面</dt><dd>${esc(data.target.changeSurface || '')}</dd>
+            <dt>评测面</dt><dd>${esc(data.target.evalProfile || '')} ${data.target.evalReady ? badge('已实现', 'ok') : badge('未实现', 'bad')}</dd>
+            <dt>允许路径</dt><dd class="mono">${esc((data.target.allowedPaths || []).join('、'))}</dd>
+            <dt>禁止路径</dt><dd class="mono">${esc((data.target.forbiddenPaths || []).join('、'))}</dd>
+            <dt>必要检查</dt><dd>${esc((data.target.requiredChecks || []).join('、'))}</dd>
+          </dl>
+        </section>
+        <section class="card"><h2>策略读数</h2>
+          <dl class="kv small">
+            <dt>主指标</dt><dd>${esc(data.policy.primaryMetric || '未配置')}</dd>
+            <dt>主成本</dt><dd>${esc(data.policy.primaryCost || '未配置')}</dd>
+            <dt>显著性</dt><dd>${esc(data.policy.alpha ?? '未配置')}</dd>
+            <dt>评估样本</dt><dd>${esc(data.policy.fieldSamples ?? '未配置')}</dd>
+            <dt>硬约束</dt><dd>${esc((data.policy.hardConstraints || []).join('、') || '未配置')}</dd>
+          </dl>
+        </section>
+      </div>`;
+  } catch (err) {
+    body.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+  }
+}
+
+/* ============================================================ 视图：种子 */
+
+async function renderSeed(token) {
+  const descriptor = alg();
+  setPage('种子候选', '种子是起点内容；随机种子是打乱顺序的整数。两者分开设置。');
+  if (!descriptor) { $('#view').innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  $('#view').innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <div class="tabs" style="margin-bottom:10px">
+          ${[['file', '当前检出文件'], ['commit', '指定提交'], ['candidate', '历史候选'], ['inline', '内联文本']]
+            .map(([id, label]) => `<button class="tab ${S.seedKind === id ? 'active' : ''}"
+              data-act="seed-kind" data-kind="${id}">${label}</button>`).join('')}
+        </div>
+        <div id="seedPicker">${loading()}</div>
+      </section>
+      <section class="card">
+        <h2>预览</h2>
+        <div id="seedPreview" class="small muted">选一个来源查看内容与版本。</div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" data-act="use-seed" disabled>用这个作为种子</button>
+          <span class="dim small" id="seedMeta"></span>
+        </div>
+      </section>
+    </div>
+    ${S.draft.seed?.path || S.draft.seed?.text ? `<div class="notice" style="margin-top:14px">
+      当前种子：<span class="mono">${esc(S.draft.seed.path || '内联文本')}</span>
+      ${S.draft.seed.rev ? ' · 版本 ' + esc(S.draft.seed.rev.slice(0, 10)) : ''}
+      ${S.draft.seed.digest ? ' · ' + esc(S.draft.seed.digest.slice(0, 12)) : ''}</div>` : ''}`;
+  await loadSeedPicker(token);
+}
+
+async function loadSeedPicker(token) {
+  const box = $('#seedPicker');
+  try {
+    if (S.seedKind === 'file') {
+      const data = await api('seed/files', { target: S.draft.target });
+      if (token !== S.token) return;
+      S.seedFiles = data.files || [];
+      box.innerHTML = `<div class="row small" style="margin-bottom:8px">
+          ${esc(S.draft.target)} 下 ${S.seedFiles.length} 个候选文件，按路径排序。
+        </div>
+        <div class="list" style="max-height:420px;overflow:auto">${S.seedFiles.map((f) => `
+          <div class="list-item ${S.seedPreview?.path === f.path ? 'active' : ''}"
+               data-act="preview-file" data-path="${esc(f.path)}">
+            <div class="grow"><div class="mono ellipsis">${esc(f.path)}</div>
+              <div class="dim small">${f.bytes} 字节</div></div>
+            <span class="chip">选择</span>
+          </div>`).join('') || '<div class="empty"><b>没有候选文件</b>换一个目标或改用历史候选。</div>'}</div>`;
+    } else if (S.seedKind === 'candidate') {
+      const data = await api('seed/candidates');
+      if (token !== S.token) return;
+      S.candidates = data.candidates || [];
+      box.innerHTML = `<div class="small dim" style="margin-bottom:8px">运行时目录里的历史候选（selected.py / candidate.patch / result.json）。</div>
+        <div class="list" style="max-height:420px;overflow:auto">${S.candidates.map((f) => `
+          <div class="list-item ${S.seedPreview?.path === f.path ? 'active' : ''}"
+               data-act="preview-candidate" data-path="${esc(f.path)}">
+            <div class="grow"><div class="mono ellipsis">${esc(f.name)}</div>
+              <div class="dim small">${esc(f.summary || f.bytesLabel)}</div></div>
+            <span class="chip">选择</span>
+          </div>`).join('') || '<div class="empty"><b>还没有历史候选</b>先跑一次实验，或改用文件。</div>'}</div>`;
+    } else if (S.seedKind === 'commit') {
+      box.innerHTML = `
+        <label class="field">提交号
+          <input id="seedRev" placeholder="HEAD 或完整/短 sha" value="${esc(S.draft.seed?.rev || '')}">
+        </label>
+        <label class="field" style="margin-top:10px">文件路径
+          <input id="seedPath" placeholder="skills/diagnose/SKILL.md"
+            value="${esc(S.draft.seed?.path || '')}">
+        </label>
+        <button class="btn" style="margin-top:12px" data-act="preview-commit">读取该版本</button>`;
+    } else {
+      box.innerHTML = `
+        <label class="field">直接粘贴内容
+          <textarea class="code" id="seedInline" style="min-height:300px" placeholder="粘贴起点文本">${esc(S.draft.seed?.text || '')}</textarea>
+        </label>
+        <button class="btn" style="margin-top:12px" data-act="preview-inline">检查内容</button>`;
+    }
+  } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+async function previewSeed(spec) {
+  try {
+    const data = await api('seed/inspect', { seed: spec });
+    S.seedPreview = { ...data, spec };
+    renderSeedPreview();
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+function renderSeedPreview() {
+  const box = $('#seedPreview');
+  const data = S.seedPreview;
+  if (!box) return;
+  if (!data) { box.innerHTML = '<span class="small muted">选一个来源查看内容与版本。</span>'; return; }
+  box.innerHTML = `
+    <dl class="kv small" style="margin-bottom:8px">
+      <dt>来源</dt><dd class="mono">${esc(data.path || '内联文本')}</dd>
+      <dt>版本</dt><dd class="mono">${esc(data.rev || '未记录')}</dd>
+      <dt>摘要</dt><dd class="mono">${esc(data.digest.slice(0, 16))}…</dd>
+      <dt>大小</dt><dd>${data.bytes} 字节 · ${data.lines} 行</dd>
+    </dl>
+    ${data.warnings?.length ? `<div class="notice warn">${data.warnings.map(esc).join('<br>')}</div>` : ''}
+    <pre class="block" style="max-height:300px;margin-top:8px" id="seedText">${esc(data.preview)}</pre>`;
+  const button = $('[data-act="use-seed"]');
+  if (button) button.disabled = false;
+}
+
+async function useSeed() {
+  const data = S.seedPreview;
+  if (!data) return;
+  const spec = clone(data.spec);
+  if (spec.kind !== 'inline') delete spec.text;
+  S.draft.seed = { ...spec, digest: data.digest, rev: data.rev, path: data.path };
+  saveDraft();
+  toast('已设为本次种子', 'ok');
+  render();
+}
+
+/* ============================================================ 视图：材料 */
+
+async function renderMaterials(token) {
+  const descriptor = alg();
+  setPage('实验材料', '按当前算法声明动态展示；状态由本次草稿与检出计算，不是固定表单。');
+  if (!descriptor) { $('#view').innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  $('#view').innerHTML = loading();
+  try {
+    const data = await api('materials', {
+      algorithm: descriptor.id, target: S.draft.target,
+      seed: S.draft.seed, samples: S.draft.samples,
+      materials: S.draft.materials,
+    });
+    if (token !== S.token) return;
+    S.materials = data;
+    const roles = [...new Set((data.materials || []).map((m) => m.role || m.id)
+      .filter((r) => ['train', 'dev', 'eval', 'audit'].includes(r)))];
+    if (!roles.includes(S.sampleRole)) S.sampleRole = roles[0] || 'eval';
+    const samples = S.boot.samples || [];
+    const selected = (role) => new Set(S.draft.samples?.[role] || []);
+    const query = S.sampleQuery.trim().toLowerCase();
+    const visible = samples.filter((s) => !query
+      || s.id.toLowerCase().includes(query) || (s.title || '').toLowerCase().includes(query));
+    const mine = selected(S.sampleRole);
+
+    $('#view').innerHTML = `
+      <div class="grid three">
+        <div class="card stat"><b>${data.summary.total}</b><span>材料项</span></div>
+        <div class="card stat"><b class="${data.summary.blocked ? 'cell-bad' : 'cell-ok'}">${data.summary.blocked}</b><span>缺失的必需材料</span></div>
+        <div class="card stat"><b>${data.summary.verdict}</b><span>当前判断</span></div>
+      </div>
+      <div class="grid two" style="margin-top:14px">
+        <section>
+          ${data.materials.map((m) => `
+            <article class="card" style="margin-bottom:12px">
+              <div class="spread">
+                <div class="row" style="gap:8px"><h2 style="margin:0">${esc(m.label)}</h2>
+                  ${badge(m.statusLabel, STATUS_KIND[m.status] || 'plain')}</div>
+                <span class="dim small">${esc(m.role || m.id)}</span>
+              </div>
+              <p class="small muted" style="margin:8px 0">${esc(m.description || '')}</p>
+              ${m.statusDetail ? `<p class="small">当前：${esc(m.statusDetail)}</p>` : ''}
+              ${m.format ? `<p class="small"><span class="dim">格式：</span>${esc(m.format)}</p>` : ''}
+              ${m.fields?.length ? `<p class="small"><span class="dim">必要字段：</span><span class="mono">${esc(m.fields.join(', '))}</span></p>` : ''}
+              ${m.nextAction ? `<div class="notice warn small">${esc(m.nextAction)}</div>` : ''}
+              <div class="grid two" style="margin-top:8px">
+                ${m.prepare?.length ? `<div><div class="dim small">怎么准备</div><ul class="small muted">${m.prepare.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+                ${m.validate?.length ? `<div><div class="dim small">怎么校验</div><ul class="small muted">${m.validate.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+              </div>
+              ${m.reuse?.length ? `<p class="small dim" style="margin-top:6px">可复用：<span class="mono">${esc(m.reuse.join('、'))}</span></p>` : ''}
+            </article>`).join('')}
+        </section>
+        <section class="card" style="align-self:start;position:sticky;top:16px">
+          <h2>选择样本</h2>
+          <div class="tabs" style="margin-bottom:8px">
+            ${roles.map((role) => `<button class="tab ${S.sampleRole === role ? 'active' : ''}"
+              data-act="sample-role" data-role="${role}">${esc(role)} · ${(S.draft.samples?.[role] || []).length}</button>`).join('')}
+          </div>
+          <input class="input" style="width:100%" placeholder="按 id 或标题过滤"
+            data-act="sample-query" value="${esc(S.sampleQuery)}">
+          <div class="list" style="max-height:520px;overflow:auto;margin-top:10px">
+            ${visible.map((s) => `
+              <label class="list-item" style="cursor:pointer">
+                <div class="grow" style="min-width:0">
+                  <div class="mono ellipsis">${esc(s.id)}</div>
+                  <div class="dim small ellipsis">${esc(s.purpose)} · ${esc(s.status)}${s.hasGroundTruth ? ' · 有答案' : ' · 无答案'}</div>
+                  <div class="small muted ellipsis">${esc(s.title || '')}</div>
+                </div>
+                <input type="checkbox" data-sample="${esc(s.id)}" data-role="${esc(S.sampleRole)}"
+                  ${mine.has(s.id) ? 'checked' : ''}>
+              </label>`).join('') || '<div class="empty"><b>没有匹配的样本</b>换个过滤词。</div>'}
+          </div>
+          <p class="small dim" style="margin-top:8px">选中的样本只进本次实验；不会改样本状态或文件。</p>
+        </section>
+      </div>`;
+  } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+/* ============================================================ 视图：数据检查 */
+
+async function renderDataset(token) {
+  setPage('数据检查', '只做确定性可判的检查；判不了的标为需人工确认，不判定数据合格。');
+  const selection = S.draft.samples || {};
+  const total = Object.values(selection).reduce((sum, ids) => sum + (ids?.length || 0), 0);
+  if (!total) {
+    $('#view').innerHTML = `<div class="empty"><b>还没有选样本</b>
+      先在「实验材料」里选一组样本，再回来检查。</div>`;
+    return;
+  }
+  $('#view').innerHTML = loading();
+  try {
+    const data = await api('dataset/inspect', {
+      samples: selection, target: S.draft.target, algorithm: S.draft.algorithm,
+    });
+    if (token !== S.token) return;
+    S.dataset = data;
+    const summary = data.summary;
+    $('#view').innerHTML = `
+      <div class="grid three">
+        <div class="card stat"><b>${summary.total}</b><span>样本</span></div>
+        <div class="card stat"><b class="${summary.errors ? 'cell-bad' : 'cell-ok'}">${summary.errors}</b><span>错误</span></div>
+        <div class="card stat"><b>${summary.warnings} / ${summary.manual}</b><span>警告 / 需人工确认</span></div>
+      </div>
+      <div class="notice ${summary.errors ? 'bad' : 'warn'}" style="margin-top:14px">
+        <b>${esc(data.verdict)}</b>。${data.notes.map(esc).join(' ')}
+      </div>
+      <div class="grid two" style="margin-top:14px">
+        <section class="card">
+          <h2>检查项</h2>
+          ${data.checks.map((c) => `
+            <div class="check">
+              <div class="mark">${c.level === 'error' ? '✕' : c.level === 'warn' ? '!' : c.level === 'manual' ? '?' : '·'}</div>
+              <div>
+                <div class="spread"><b>${esc(c.title)}</b>${badge(LEVEL_LABEL[c.level], LEVEL_KIND[c.level])}</div>
+                <div class="detail small muted">${esc(c.detail)}</div>
+                ${c.advice ? `<div class="advice small">处理建议：${esc(c.advice)}</div>` : ''}
+                ${c.sampleIds?.length ? `<div class="small dim mono">${esc(c.sampleIds.join('、'))}</div>` : ''}
+              </div>
+            </div>`).join('')}
+        </section>
+        <section class="card">
+          <h2>样本明细</h2>
+          <div class="table-wrap"><table class="data">
+            <thead><tr><th>样本</th><th>角色</th><th>用途</th><th>答案</th><th>置信度</th></tr></thead>
+            <tbody>${data.items.map((item) => item.error ? `
+              <tr><td class="mono">${esc(item.id)}</td><td colspan="4" class="cell-bad">${esc(item.error)}</td></tr>` : `
+              <tr><td class="mono">${esc(item.id)}</td><td>${esc(item.roles.join('、'))}</td>
+                <td>${esc(item.purpose)}</td>
+                <td>${item.hasGroundTruth ? '有' : '<span class="cell-bad">无</span>'}</td>
+                <td class="small">${esc(item.groundTruthConfidence || '未标注')}</td></tr>`).join('')}</tbody>
+          </table></div>
+          <p class="small dim" style="margin-top:8px">样本内容预览与原始证据在样本文件里；工作区不改样本。</p>
+        </section>
+      </div>`;
+  } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+/* ============================================================ 视图：实验约束 */
+
+async function renderProtocol(token) {
+  const descriptor = alg();
+  setPage('实验约束', '约束来自 TargetSpec、Policy、评测面与本次覆盖；工作区不新增规则。');
+  if (!descriptor) { $('#view').innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  $('#view').innerHTML = loading();
+  try {
+    const data = await api('protocol', {
+      algorithm: descriptor.id, target: S.draft.target, component: S.draft.component,
+      recipe: S.draft.recipe, goal: S.draft.goal, samples: S.draft.samples,
+      override: S.draft.override,
+    });
+    if (token !== S.token) return;
+    S.protocol = data;
+    const groups = ['enforced', 'instruction', 'review'];
+    $('#view').innerHTML = `
+      <div class="grid three">
+        ${groups.map((kind) => `<div class="card stat"><b>${data.counts[kind] || 0}</b>
+          <span>${esc(KIND_LABEL[kind])}</span></div>`).join('')}
+      </div>
+      <div class="grid two" style="margin-top:14px">
+        ${groups.map((kind) => `
+          <section class="card">
+            <h2>${esc(KIND_LABEL[kind])}</h2>
+            <p class="small muted">${kind === 'enforced' ? '程序会在校验、路径或预算处拦下。'
+              : kind === 'instruction' ? '原样写进执行包，只有执行者遵守。'
+              : '实验跑完也不会自动通过，要人确认。'}</p>
+            ${data.items.filter((i) => i.kind === kind).map((item) => `
+              <div class="check"><div class="mark">${kind === 'enforced' ? '■' : kind === 'instruction' ? '→' : '?'}</div>
+                <div><b>${esc(item.title)}</b>
+                  <div class="detail small">${esc(item.detail)}</div>
+                  <div class="small dim mono">${esc(item.source)}</div>
+                  ${item.rule ? `<div class="advice small muted">${esc(item.rule)}</div>` : ''}
+                </div></div>`).join('') || '<p class="dim small">没有这一类条目。</p>'}
+          </section>`).join('')}
+      </div>
+      <p class="small dim" style="margin-top:12px">${data.notes.map(esc).join(' ')}</p>`;
+  } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+/* ============================================================ 视图：执行包 */
+
+function renderPackage() {
+  const descriptor = alg();
+  setPage('执行包', '把配置、种子、样本、约束与入口写成一个目录；交给 Agent 时只需引用这个包。');
+  if (!descriptor) { $('#view').innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  const pkg = S.pkg;
+  const selection = Object.entries(S.draft.samples || {}).filter(([, ids]) => ids?.length);
+  $('#view').innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <h2>本次输入</h2>
+        <dl class="kv small">
+          <dt>算法</dt><dd>${esc(descriptor.title)} · ${esc(descriptor.family)}</dd>
+          <dt>对象</dt><dd>${esc(S.draft.target)} · ${esc(S.draft.component || '未填组件')}</dd>
+          <dt>目标</dt><dd>${esc(S.draft.goal || '未填')}</dd>
+          <dt>种子</dt><dd class="mono">${esc(S.draft.seed?.path || (S.draft.seed?.text ? '内联文本' : '未选'))}</dd>
+          <dt>样本</dt><dd>${selection.map(([r, ids]) => `${esc(r)} ${ids.length}`).join('、') || '未选'}</dd>
+          <dt>覆盖</dt><dd class="mono">${esc(JSON.stringify(S.draft.override || {}))}</dd>
+        </dl>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" data-act="build-package">生成执行包</button>
+          <button class="btn" data-act="nav" data-view="protocol">先看约束</button>
+        </div>
+        <p class="small dim" style="margin-top:8px">生成前会跑配置、材料与数据检查；有错误时不建议交给 Agent。</p>
+      </section>
+      <section class="card">
+        <h2>执行包</h2>
+        <div id="packageBody" class="small muted">还没有生成。</div>
+      </section>
+    </div>
+    ${pkg ? renderPackageResult(pkg) : ''}`;
+  if (pkg) bindPackageResult(pkg);
+}
+
+function renderPackageResult(pkg) {
+  const blocking = pkg.blocking || [];
+  return `
+    <section class="card" style="margin-top:14px">
+      <div class="spread">
+        <h2>${esc(pkg.id)}</h2>
+        <span>${pkg.ready ? badge('就绪', 'ok') : badge('未就绪：不要执行', 'bad')}</span>
+      </div>
+      <p class="small muted">目录：<span class="mono">${esc(pkg.path)}</span> · 摘要 <span class="mono">${esc(pkg.digest.slice(0, 16))}</span></p>
+      ${blocking.length ? `<div class="notice bad"><b>阻塞项</b><ul style="margin:6px 0 0">${blocking.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
+      <div class="grid two" style="margin-top:12px">
+        <div>
+          <h3>文件</h3>
+          <ul class="small mono">${pkg.files.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+        </div>
+        <div>
+          <h3>Agent 指令</h3>
+          <pre class="block" style="max-height:360px" id="agentTaskText">${esc(pkg.agentTask || '（没有生成 AGENT-TASK.md）')}</pre>
+          <button class="btn" style="margin-top:8px" data-act="copy-agent-task">复制指令</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+function bindPackageResult(pkg) {
+  const box = $('#packageBody');
+  if (box) box.innerHTML = `<b>${esc(pkg.id)}</b><br>${esc(pkg.path)}`;
+}
+
+async function buildPackage() {
+  const button = $('[data-act="build-package"]');
+  if (button) button.disabled = true;
+  try {
+    const data = await api('package', { draft: S.draft });
+    S.pkg = data;
+    saveDraft();
+    renderPackage();
+    toast(data.ready ? '执行包已生成' : '执行包已生成，但有阻塞项', data.ready ? 'ok' : 'bad');
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally { if (button) button.disabled = false; }
+}
+
+/* ============================================================ 视图：实验记录 */
+
+async function renderExperiments(token) {
+  setPage('实验记录', '数据只来自 RSIStore；缺失信息显示为未知，不补 0。');
+  $('#view').innerHTML = loading();
+  try {
+    const data = await api('experiments');
+    if (token !== S.token) return;
+    S.experiments = data;
+    if (S.expDetail && !data.experiments.find((e) => e.eventId === S.expDetail.experiment.eventId)) {
+      S.expDetail = null;
+    }
+    $('#view').innerHTML = `
+      <div class="grid two">
+        <section class="card">
+          <div class="spread"><h2>实验（${data.count}）</h2>
+            <button class="btn ghost" data-act="refresh-experiments">刷新</button></div>
+          <p class="small muted">源：<span class="mono">${esc(data.source.path)}</span></p>
+          <div class="list" style="max-height:560px;overflow:auto">
+            ${data.experiments.map((e) => `
+              <div class="list-item ${S.expDetail?.experiment.eventId === e.eventId ? 'active' : ''}"
+                   data-act="open-experiment" data-id="${esc(e.eventId)}" style="cursor:pointer;align-items:flex-start">
+                <div class="grow" style="min-width:0">
+                  <div class="spread"><b class="ellipsis">${esc(e.title)}</b>
+                    ${badge(e.decision || '未知', e.decision === 'accept' ? 'ok' : e.decision === 'insufficient' ? 'warn' : 'plain')}</div>
+                  <div class="small dim mono">${esc(e.experimentId)} · ${esc(e.algorithm || '算法未知')}${e.algorithmVersion ? ' ' + esc(e.algorithmVersion) : ''}</div>
+                  <div class="small muted">${esc(e.target)} · ${esc(e.component || '组件未记录')} · ${esc(e.at)}</div>
+                  <div class="small">基线 ${fmt(e.baselineScore)} → 候选 ${fmt(e.candidateScore)}
+                    ${e.paired ? ` · 配对 b=${e.paired.b} c=${e.paired.c} n=${e.paired.n}` : ' · 配对未知'}</div>
+                </div>
+                <span class="chip">${e.samples.length} 样本</span>
+              </div>`).join('') || '<div class="empty"><b>还没有实验记录</b>先跑一个实验并写回 RSIStore。</div>'}
+          </div>
+        </section>
+        <section class="card">
+          <h2>明细</h2>
+          <div id="experimentDetail">${S.expDetail ? renderExperimentDetail(S.expDetail) : '<p class="small muted">点左侧一条实验看逐样本分数、成本与原因。</p>'}</div>
+        </section>
+      </div>`;
+  } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+function renderExperimentDetail(detail) {
+  const e = detail.experiment;
+  const ids = [...new Set([...Object.keys(e.perSample.baseline), ...Object.keys(e.perSample.candidate)])];
+  const costs = Object.entries(e.costs || {});
+  return `
+    <div class="spread"><b>${esc(e.title)}</b>
+      <button class="btn" data-act="draft-from-experiment" data-id="${esc(e.eventId)}">从这条生成草稿</button></div>
+    <dl class="kv small" style="margin-top:10px">
+      <dt>算法</dt><dd>${esc(e.algorithm || '未知')} ${esc(e.algorithmVersion || '')}</dd>
+      <dt>对象</dt><dd>${esc(e.target)} · ${esc(e.component || '未知')}</dd>
+      <dt>评测面</dt><dd>${esc(e.evalProfile || '未知')} · 执行 ${esc(e.execution || '未知')}${e.exploratory ? ' · 探索性' : ''}</dd>
+      <dt>判定</dt><dd>${esc(e.decision || '未知')}</dd>
+      <dt>原因</dt><dd>${esc(e.reason || '未记录')}</dd>
+      <dt>已知缺口</dt><dd>${e.gaps.length ? esc(e.gaps.join('、')) : '无'}</dd>
+    </dl>
+    <h3>逐样本</h3>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>样本</th><th class="num">基线</th><th class="num">候选</th><th class="num">变化</th></tr></thead>
+      <tbody>${ids.map((id) => {
+        const b = e.perSample.baseline[id]; const c = e.perSample.candidate[id];
+        const delta = b === undefined || c === undefined ? null : c - b;
+        return `<tr><td class="mono">${esc(id)}</td><td class="num">${b ?? '未知'}</td>
+          <td class="num">${c ?? '未知'}</td>
+          <td class="num ${delta > 0 ? 'cell-ok' : delta < 0 ? 'cell-bad' : ''}">${delta === null ? '未知' : (delta > 0 ? '+' : '') + delta}</td></tr>`;
+      }).join('') || '<tr><td colspan="4" class="dim">没有逐样本分数。</td></tr>'}</tbody></table></div>
+    <h3>成本</h3>
+    ${costs.length ? `<table class="data"><thead><tr><th>维度</th><th class="num">基线</th><th class="num">候选</th></tr></thead>
+      <tbody>${costs.map(([name, v]) => `<tr><td>${esc(name)}</td><td class="num">${fmt(v.baseline)}</td>
+        <td class="num">${fmt(v.candidate)}</td></tr>`).join('')}</tbody></table>` : '<p class="small dim">没有成本记录。</p>'}`;
+}
+
+async function openExperiment(id) {
+  try {
+    const data = await api('experiments', { id });
+    S.expDetail = data;
+    renderExperiments(S.token);
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+async function draftFromExperiment(id) {
+  try {
+    const draft = await api('experiments/draft', { id });
+    S.draft = { ...EMPTY_DRAFT(), ...draft };
+    if (S.draft.algorithm && !S.boot.algorithms.find((a) => a.id === S.draft.algorithm)) {
+      toast('这条记录的算法不在当前检出：草稿保留算法名，但配置页会报未知算法。', 'bad');
+    }
+    saveDraft();
+    await api('drafts', { action: 'save', draft: S.draft });
+    toast('已生成下一轮草稿', 'ok');
+    S.view = 'config'; S.configTab = 'override';
+    render();
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+/* ============================================================ 视图：对比 */
+
+function renderCompare(token) {
+  setPage('实验对比', '至少选两个实验；先看可比性，再看分数与逐样本。');
+  if (!S.experiments) {
+    $('#view').innerHTML = loading();
+    api('experiments').then((data) => {
+      S.experiments = data;
+      if (token === S.token) renderCompare(token);
+    }).catch((err) => { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; });
+    return;
+  }
+  const items = S.experiments.experiments;
+  const chosen = new Set(S.compare.ids);
+  $('#view').innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <h2>选择实验（${chosen.size}/6）</h2>
+        <div class="list" style="max-height:420px;overflow:auto">
+          ${items.map((e) => `
+            <label class="list-item" style="cursor:pointer;align-items:flex-start">
+              <div class="grow" style="min-width:0">
+                <div class="ellipsis"><b>${esc(e.title)}</b></div>
+                <div class="small dim mono">${esc(e.experimentId)} · ${esc(e.algorithm || '算法未知')}</div>
+                <div class="small muted">${esc(e.target)} · 基线 ${fmt(e.baselineScore)} → 候选 ${fmt(e.candidateScore)}</div>
+              </div>
+              <input type="checkbox" data-compare="${esc(e.eventId)}" ${chosen.has(e.eventId) ? 'checked' : ''}>
+            </label>`).join('') || '<div class="empty"><b>没有可比较的实验</b></div>'}
+        </div>
+      </section>
+      <section class="card">
+        <h2>研究问题</h2>
+        <label class="field">本次研究的目标变量
+          <select id="goalVariable">
+            <option value="algorithm" ${S.compare.goal === 'algorithm' ? 'selected' : ''}>算法（GEPA vs ReAPO 等）</option>
+            <option value="param" ${S.compare.goal === 'param' ? 'selected' : ''}>参数或预算</option>
+            <option value="ablation" ${S.compare.goal === 'ablation' ? 'selected' : ''}>消融 / 组件</option>
+            <option value="" ${S.compare.goal === '' ? 'selected' : ''}>不声明</option>
+          </select>
+        </label>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" data-act="run-compare" ${chosen.size < 2 ? 'disabled' : ''}>开始比较</button>
+          <span class="small dim">选中的实验会按条件表逐项对照；意外变化会被标出来。</span>
+        </div>
+        <div class="notice" style="margin-top:12px">不同算法的 rounds 与 target_runs 不等价；预算不同不能只归因于算法。</div>
+      </section>
+    </div>
+    <div id="compareResult">${S.compare.result ? renderCompareResult(S.compare.result) : ''}</div>`;
+}
+
+function renderCompareResult(result) {
+  const cmp = result.comparability;
+  const rows = result.perSample.rows || [];
+  return `
+    <div class="notice ${cmp.verdict === '不可直接比较' ? 'bad' : cmp.verdict === '条件一致，可直接比较' ? '' : 'warn'}"
+         style="margin-top:14px"><b>${esc(cmp.verdict)}</b></div>
+    <div class="grid two" style="margin-top:14px">
+      <section class="card">
+        <h2>条件差异</h2>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>条件</th>${result.experiments.map((e) => `<th>${esc(e.experimentId)}</th>`).join('')}</tr></thead>
+          <tbody>${result.conditions.rows.map((row) => `
+            <tr class="${row.differs ? '' : 'dim'}"><td>${esc(row.key)}</td>
+              ${row.values.map((v) => `<td class="small ${row.differs ? 'cell-mid' : ''}">${esc(
+                typeof v === 'object' ? JSON.stringify(v) : (v ?? '未知'))}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>
+        ${result.unexpectedDifferences.length ? `<div class="notice warn" style="margin-top:10px">
+          声明变量之外的差异：${result.unexpectedDifferences.map((d) => esc(d.key)).join('、')}</div>` : ''}
+      </section>
+      <section class="card">
+        <h2>可比性</h2>
+        ${cmp.checks.map((c) => `<div class="check"><div class="mark">${
+          c.level === 'error' ? '✕' : c.level === 'warn' ? '!' : c.level === 'manual' ? '?' : '·'}</div>
+          <div><div class="spread"><b>${esc(c.title)}</b>${badge(LEVEL_LABEL[c.level] || c.level, LEVEL_KIND[c.level] || 'plain')}</div>
+            <div class="detail small muted">${esc(c.detail)}</div>
+            ${c.advice ? `<div class="advice small">${esc(c.advice)}</div>` : ''}</div></div>`).join('')}
+      </section>
+    </div>
+    <section class="card" style="margin-top:14px">
+      <h2>总体结果</h2>
+      ${barChart(result.scores)}
+      <div class="legend" style="margin:6px 0 10px"><span><i class="bar-b" style="background:var(--ink-3)"></i>基线</span>
+        <span><i style="background:var(--acc)"></i>候选</span></div>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>实验</th><th>算法</th><th class="num">基线</th><th class="num">候选</th><th class="num">差值</th><th>配对 b/c/n</th></tr></thead>
+        <tbody>${result.scores.map((row) => `<tr><td class="mono">${esc(row.experiment)}</td>
+          <td>${esc(row.algorithm || '未知')}</td><td class="num">${fmt(row.baseline)}</td>
+          <td class="num">${fmt(row.candidate)}</td>
+          <td class="num ${row.delta > 0 ? 'cell-ok' : row.delta < 0 ? 'cell-bad' : ''}">${row.delta === null ? '未知' : (row.delta > 0 ? '+' : '') + fmt(row.delta)}</td>
+          <td>${row.paired ? `b=${row.paired.b} c=${row.paired.c} n=${row.paired.n}` : '未知'}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </section>
+    <div class="grid two" style="margin-top:14px">
+      <section class="card">
+        <h2>逐样本结果</h2>
+        ${result.perSample.available ? `
+          ${lineChart(result)}
+          <div class="table-wrap" style="margin-top:10px"><table class="data">
+            <thead><tr><th>样本</th>${result.experiments.map((e) => `<th class="num">${esc(e.experimentId)}</th>`).join('')}</tr></thead>
+            <tbody>${rows.map((row) => `<tr><td class="mono">${esc(row.sample)}</td>
+              ${row.cells.map((cell) => `<td class="num ${cell.delta > 0 ? 'cell-ok' : cell.delta < 0 ? 'cell-bad' : ''}">
+                ${cell.baseline ?? '?'}→${cell.candidate ?? '?'}</td>`).join('')}</tr>`).join('')}</tbody>
+          </table></div>` : `<p class="small muted">${esc(result.perSample.reason)}</p>`}
+      </section>
+      <section class="card">
+        <h2>资源消耗</h2>
+        ${result.resources.available ? `<div class="table-wrap"><table class="data">
+          <thead><tr><th>维度</th>${result.experiments.map((e) => `<th>${esc(e.experimentId)}</th>`).join('')}</tr></thead>
+          <tbody>${result.resources.rows.map((row) => `<tr><td>${esc(row.name)}</td>
+            ${row.values.map((v) => `<td class="small">${fmt(v.baseline)} → ${fmt(v.candidate)}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>` : `<p class="small muted">${esc(result.resources.reason)}</p>`}
+        <h3>回归与改善</h3>
+        ${result.regressions.rows.map((row) => `<div class="small" style="margin-bottom:6px">
+          <span class="mono">${esc(row.experiment)}</span>：
+          ${row.improvements ? badge(`改善 ${row.improvements}`, 'ok') : ''}
+          ${row.regressions ? badge(`回归 ${row.regressions}`, 'bad') : ''}
+          ${row.worse.length ? `<div class="dim mono">回归样本：${esc(row.worse.join('、'))}</div>` : ''}
+        </div>`).join('') || '<p class="small dim">没有逐样本回归数据。</p>'}
+      </section>
+    </div>
+    <p class="small dim" style="margin-top:12px">${result.notes.map(esc).join(' ')}</p>`;
+}
+
+function barChart(rows) {
+  const width = 760; const height = 240; const pad = { l: 42, r: 16, t: 16, b: 54 };
+  const innerW = width - pad.l - pad.r; const innerH = height - pad.t - pad.b;
+  const max = Math.max(0.001, ...rows.flatMap((r) => [r.baseline ?? 0, r.candidate ?? 0]));
+  const groupW = innerW / Math.max(1, rows.length);
+  const barW = Math.max(10, Math.min(34, groupW / 3));
+  const y = (v) => pad.t + innerH - (v / max) * innerH;
+  const parts = [];
+  for (let i = 0; i <= 4; i += 1) {
+    const value = (max / 4) * i; const yy = y(value);
+    parts.push(`<line class="grid-line" x1="${pad.l}" y1="${yy}" x2="${width - pad.r}" y2="${yy}"/>`);
+    parts.push(`<text x="${pad.l - 6}" y="${yy + 4}" text-anchor="end">${value.toFixed(2)}</text>`);
+  }
+  rows.forEach((row, i) => {
+    const cx = pad.l + groupW * i + groupW / 2;
+    const b = row.baseline; const c = row.candidate;
+    if (b !== null && b !== undefined) parts.push(`<rect class="bar-b" x="${cx - barW - 2}" y="${y(b)}" width="${barW}" height="${pad.t + innerH - y(b)}" rx="2"/>`);
+    if (c !== null && c !== undefined) parts.push(`<rect class="bar-c" x="${cx + 2}" y="${y(c)}" width="${barW}" height="${pad.t + innerH - y(c)}" rx="2"/>`);
+    const label = row.experiment.length > 14 ? row.experiment.slice(0, 12) + '…' : row.experiment;
+    parts.push(`<text x="${cx}" y="${height - 26}" text-anchor="middle">${esc(label)}</text>`);
+  });
+  parts.push(`<line class="axis" x1="${pad.l}" y1="${pad.t + innerH}" x2="${width - pad.r}" y2="${pad.t + innerH}"/>`);
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="基线候选分数柱状图">${parts.join('')}</svg>`;
+}
+
+function lineChart(result) {
+  const rows = result.perSample.rows || [];
+  if (!rows.length) return '';
+  const width = 760; const height = 220; const pad = { l: 36, r: 16, t: 16, b: 36 };
+  const innerW = width - pad.l - pad.r; const innerH = height - pad.t - pad.b;
+  const series = result.experiments.map((exp, index) => {
+    let cumulative = 0;
+    return {
+      name: exp.experimentId,
+      color: ['var(--acc)', 'var(--ok)', 'var(--manual)', 'var(--warn)'][index % 4],
+      values: rows.map((row) => {
+        const cell = row.cells[index];
+        cumulative += cell.delta || 0;
+        return cumulative;
+      }),
+    };
+  });
+  const all = series.flatMap((s) => s.values);
+  const min = Math.min(0, ...all); const max = Math.max(1, ...all);
+  const x = (i) => pad.l + (rows.length === 1 ? innerW / 2 : (innerW * i) / (rows.length - 1));
+  const y = (v) => pad.t + innerH - ((v - min) / (max - min)) * innerH;
+  const parts = [];
+  const zero = y(0);
+  parts.push(`<line class="axis" x1="${pad.l}" y1="${zero}" x2="${width - pad.r}" y2="${zero}"/>`);
+  series.forEach((s) => {
+    const points = s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+    parts.push(`<polyline fill="none" stroke="${s.color}" stroke-width="2" points="${points}"/>`);
+    s.values.forEach((v, i) => parts.push(`<circle cx="${x(i)}" cy="${y(v)}" r="2.6" fill="${s.color}"/>`));
+  });
+  parts.push(`<text x="${pad.l}" y="${height - 10}">按共同样本序号累计净改善（候选 - 基线）</text>`);
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="累计净改善折线图">${parts.join('')}</svg>
+    <div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>`;
+}
+
+async function runCompare() {
+  const goal = $('#goalVariable')?.value ?? '';
+  if (S.compare.ids.length < 2) return;
+  try {
+    const data = await api('experiments/compare', { ids: S.compare.ids, goalVariable: goal });
+    S.compare.result = data;
+    S.compare.goal = goal;
+    renderCompare(S.token);
+    toast('比较完成', 'ok');
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+/* ============================================================ 视图：草稿 */
+
+async function renderDrafts(token) {
+  setPage('草稿', '草稿只存条件，不跑实验；可从历史实验生成下一轮起点。');
+  $('#view').innerHTML = loading();
+  try {
+    const data = await api('drafts', { action: 'list' });
+    if (token !== S.token) return;
+    S.drafts = data.drafts || [];
+    $('#view').innerHTML = `
+      <section class="card">
+        <div class="spread"><h2>已保存草稿（${S.drafts.length}）</h2>
+          <button class="btn primary" data-act="save-draft">保存当前草稿</button></div>
+        <p class="small muted">运行时目录：<span class="mono">${esc(S.boot.base)}/workspace/drafts</span></p>
+        <div class="list">
+          ${S.drafts.map((d) => `
+            <div class="list-item" style="align-items:flex-start">
+              <div class="grow" style="min-width:0">
+                <div class="ellipsis"><b>${esc(d.id)}</b></div>
+                <div class="small dim mono">${esc(d.algorithm || '算法未填')} · ${esc(d.target || '目标未填')} · ${esc(d.component || '组件未填')}</div>
+                <div class="small muted ellipsis">${esc(d.goal || '没有目标说明')}</div>
+                <div class="small dim">更新 ${esc(d.updatedAt || d.createdAt || '')}${d.fromExperiment ? ' · 来自 ' + esc(d.fromExperiment) : ''}</div>
+              </div>
+              <div class="row">
+                <button class="btn" data-act="load-draft" data-id="${esc(d.id)}">载入</button>
+                <button class="btn ghost danger" data-act="delete-draft" data-id="${esc(d.id)}">删除</button>
+              </div>
+            </div>`).join('') || '<div class="empty"><b>还没有草稿</b>先在执行包页生成一次，或从实验记录里复制条件。</div>'}
+        </div>
+      </section>`;
+  } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+async function saveDraftServer() {
+  try {
+    await api('drafts', { action: 'save', draft: S.draft });
+    toast('草稿已保存', 'ok');
+    renderDrafts(S.token);
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+async function loadDraftServer(id) {
+  try {
+    const data = await api('drafts', { action: 'get', id });
+    S.draft = { ...EMPTY_DRAFT(), ...data.draft };
+    S.overrideCache[S.draft.algorithm] = clone(S.draft.override || {});
+    saveDraft();
+    toast('已载入草稿', 'ok');
+    S.view = 'config'; S.configTab = 'override';
+    render();
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+/* ============================================================ 事件绑定 */
+
+const VIEW_FNS = {
+  algorithm: renderAlgorithm,
+  config: renderConfig,
+  seed: renderSeed,
+  materials: renderMaterials,
+  dataset: renderDataset,
+  protocol: renderProtocol,
+  package: renderPackage,
+  experiments: renderExperiments,
+  compare: renderCompare,
+  drafts: renderDrafts,
+};
+
+document.addEventListener('click', async (event) => {
+  const tab = event.target.closest('[data-act="config-tab"]');
+  if (tab) { S.configTab = tab.dataset.tab; render(); return; }
+  const seedKind = event.target.closest('[data-act="seed-kind"]');
+  if (seedKind) { S.seedKind = seedKind.dataset.kind; S.seedPreview = null; render(); return; }
+  const role = event.target.closest('[data-act="sample-role"]');
+  if (role) { S.sampleRole = role.dataset.role; renderMaterials(S.token); return; }
+  const file = event.target.closest('[data-act="preview-file"]');
+  if (file) { previewSeed({ kind: 'file', path: file.dataset.path }); return; }
+  const cand = event.target.closest('[data-act="preview-candidate"]');
+  if (cand) { previewSeed({ kind: 'candidate', path: cand.dataset.path }); return; }
+  const action = event.target.closest('[data-act]');
+  if (!action) return;
+  const act = action.dataset.act;
+  if (act === 'validate-global') { try { await validateGlobal(); toast('校验完成', 'ok'); } catch (err) { toast(err.message, 'bad'); } }
+  else if (act === 'save-global') await saveGlobal();
+  else if (act === 'reset-global') { S.globalEdit = null; saveGlobalCache(); render(); }
+  else if (act === 'reload-config') {
+    S.globalEdit = null; S.recipeEdits = {}; saveGlobalCache(); saveRecipeCache();
+    toast('已从磁盘重读'); render();
+  }
+  else if (act === 'validate-recipe') {
+    try {
+      const data = await api('config/algorithm/validate', {
+        algorithm: S.draft.algorithm, text: $('#recipeText').value, recipe: S.draft.recipe,
+      });
+      $('#recipeResult').innerHTML = data.ok
+        ? `<div class="notice">校验通过。${(data.warnings || []).map(esc).join('<br>')}</div>`
+        : `<div class="notice bad">${data.errors.map(esc).join('<br>')}</div>`;
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'save-recipe') await saveRecipe();
+  else if (act === 'reset-recipe') {
+    delete S.recipeEdits[S.draft.algorithm]; saveRecipeCache(); render();
+  }
+  else if (act === 'preview-commit') {
+    previewSeed({ kind: 'commit', rev: $('#seedRev').value.trim(), path: $('#seedPath').value.trim() });
+  }
+  else if (act === 'preview-inline') {
+    previewSeed({ kind: 'inline', text: $('#seedInline').value });
+  }
+  else if (act === 'use-seed') await useSeed();
+  else if (act === 'build-package') await buildPackage();
+  else if (act === 'copy-agent-task') {
+    const text = $('#agentTaskText')?.textContent || '';
+    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制', 'ok'); }
+    else { toast('浏览器不允许剪贴板访问', 'bad'); }
+  }
+  else if (act === 'refresh-experiments') { S.expDetail = null; render(); }
+  else if (act === 'open-experiment') await openExperiment(action.dataset.id);
+  else if (act === 'draft-from-experiment') await draftFromExperiment(action.dataset.id);
+  else if (act === 'run-compare') await runCompare();
+  else if (act === 'save-draft') await saveDraftServer();
+  else if (act === 'load-draft') await loadDraftServer(action.dataset.id);
+  else if (act === 'delete-draft') {
+    try {
+      await api('drafts', { action: 'delete', id: action.dataset.id });
+      toast('已删除', 'ok'); renderDrafts(S.token);
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+});
+
+document.addEventListener('input', (event) => {
+  const el = event.target;
+  if (el.dataset.param !== undefined) {
+    if (!S.draft.override) S.draft.override = { params: {}, budget: {}, seed: 0, userRules: [] };
+    if (!S.draft.override.params) S.draft.override.params = {};
+    const value = el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value;
+    if (value === '' || value === null) delete S.draft.override.params[el.dataset.param];
+    else S.draft.override.params[el.dataset.param] = value;
+    saveDraft();
+  } else if (el.dataset.budget !== undefined) {
+    if (!S.draft.override) S.draft.override = { params: {}, budget: {}, seed: 0, userRules: [] };
+    if (!S.draft.override.budget) S.draft.override.budget = {};
+    if (el.value === '') delete S.draft.override.budget[el.dataset.budget];
+    else S.draft.override.budget[el.dataset.budget] = Number(el.value);
+    saveDraft();
+  } else if (el.dataset.bind) {
+    const value = el.type === 'number' ? Number(el.value || 0) : el.value;
+    setPath(S.draft, el.dataset.bind, value);
+    saveDraft();
+  } else if (el.dataset.lines) {
+    setPath(S.draft, el.dataset.lines, el.value.split('\n').map((s) => s.trim()).filter(Boolean));
+    saveDraft();
+  } else if (el.dataset.act === 'sample-query') {
+    S.sampleQuery = el.value;
+    clearTimeout(window.__sampleTimer);
+    window.__sampleTimer = setTimeout(() => renderMaterials(S.token), 200);
+  }
+});
+
+document.addEventListener('change', (event) => {
+  const el = event.target;
+  if (el.matches('[data-sample]')) {
+    const role = el.dataset.role;
+    const ids = new Set(S.draft.samples?.[role] || []);
+    if (el.checked) ids.add(el.dataset.sample); else ids.delete(el.dataset.sample);
+    S.draft.samples = S.draft.samples || {};
+    if (ids.size) S.draft.samples[role] = [...ids]; else delete S.draft.samples[role];
+    saveDraft();
+    renderMaterials(S.token);
+  } else if (el.matches('[data-compare]')) {
+    const ids = new Set(S.compare.ids);
+    if (el.checked) { if (ids.size >= 6) { el.checked = false; toast('最多选 6 个', 'bad'); return; } ids.add(el.dataset.compare); }
+    else ids.delete(el.dataset.compare);
+    S.compare.ids = [...ids];
+    S.compare.result = null;
+    renderCompare(S.token);
+  } else if (el.dataset.change === 'target') {
+    S.draft.target = el.value;
+    S.draft.component = '';
+    saveDraft();
+    S.materials = null; S.dataset = null; S.protocol = null; S.pkg = null;
+    render();
+  } else if (el.dataset.act === 'pick-recipe') {
+    S.draft.recipe = el.value;
+    delete S.recipeEdits[S.draft.algorithm];
+    saveDraft(); saveRecipeCache(); render();
+  }
+});
+
+/* ============================================================ 启动 */
+
+async function boot() {
+  renderNav();
+  $('#view').innerHTML = loading();
+  try {
+    S.boot = await api('bootstrap');
+  } catch (err) {
+    $('#view').innerHTML = `<div class="notice bad"><b>工作区服务不可用</b><br>${esc(err.message)}<br>
+      在仓库根执行 <span class="mono">python3 scripts/rsi_workspace.py serve</span> 后刷新。</div>`;
+    return;
+  }
+  const algorithms = S.boot.algorithms || [];
+  if (!algorithms.find((a) => a.id === S.draft.algorithm)) {
+    S.draft.algorithm = (algorithms.find((a) => a.id === 'gepa') || algorithms[0])?.id || '';
+  }
+  const descriptor = alg();
+  if (descriptor) {
+    if (!descriptor.targets.includes(S.draft.target)) S.draft.target = defaultTarget(descriptor);
+    if (!S.draft.recipe) S.draft.recipe = descriptor.recipe || '';
+    if (!S.draft.component) {
+      try {
+        const data = await api('seed/files', { target: S.draft.target });
+        const preferred = data.files.find((f) => f.path === 'skills/diagnose/SKILL.md');
+        S.draft.component = preferred?.path || data.files[0]?.path || '';
+      } catch (_) { /* 组件可留空 */ }
+    }
+  }
+  saveDraft();
+  $('#foot').textContent = `工作区 v1 · 检出 ${S.boot.root} · 运行时 ${S.boot.base}。本页只读 RSIStore 与样本，写入限于配置、recipe、草稿与执行包。`;
+  render();
+}
+
+boot();

@@ -1,0 +1,46 @@
+schema: rsi-algorithm-v1
+id: loo
+title: LOO（留一效用审计）
+family: loop
+loop: loo
+description: 逐单元消融，负效用进收缩队列；不产出新候选。
+targets: [skill, knowledge, tooling]
+param_docs:
+  units:
+    type: list
+    description: 审计单元列表；每项是一份可被移除的单元（case、reference 或工具）。
+  shrink_threshold:
+    type: number
+    description: 低于该值的效用视为负效用，进入收缩队列。
+  audit_set:
+    type: string
+    description: 审计集标识，写进结果便于跨轮比较。
+material_docs:
+  seed:
+    required: false
+    description: 审计不需要起点候选；保留它是为了让结果能指回被审计的版本。
+  audit:
+    required: true
+    description: 审计样本；每个单元至少覆盖一条。
+  evaluator:
+    required: true
+    description: 审计同样需要评测面；没有评分就无法计算留一效用。
+  feedback:
+    required: false
+    state: generated
+    description: 每个单元移除前后的分数差；运行中产生。
+budget:
+  defaults:
+    target_runs: 12
+  semantics:
+    target_runs: full 与 without:<unit> 两个变体各评一次算两次。
+  fairness: 审计集变化后效用不可直接比较。
+feedback:
+  produces: [score, utility]
+  consumes: [sample_result]
+capabilities:
+  multiArm: false
+  sequential: false
+unsupported:
+  - 审计循环不产出新候选，不能与搜索臂并行混跑。
+  - 目前没有 recipe，入口按 --loop loo 指定。
