@@ -65,6 +65,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | `DEEPSEEK_API_KEY` | headless 认证 | `agent_adapter.py` |
 | `SLEUTH_RSI_STORE_BACKEND` / `SLEUTH_RSI_STORE_PATH` | 实验事件存储后端与路径覆盖 | `evolve/store/config.py` |
 | `ASCEND_SLEUTH_DEPLOYMENT` | 部署标识（指标/条目使用记录/现场读数分组）；缺省取 `.local/deployment-id`（首次使用时生成） | `entry_activity.py`、`metrics_field.py` |
+| `ASCEND_SLEUTH_OWNER` | 首次上报自动登记时写入 `metrics/deployments.yaml` 的负责人；缺省取 git `user.name` / `user.email` | `metrics_field.py` |
 | `DSH_HOME` / `XDG_DATA_HOME` / `APPDATA` | DSH 会话与平台数据目录 | `harness_usage.py`、`trace_entry_activity.py` |
 
 ## 6 没有自动测试的脚本

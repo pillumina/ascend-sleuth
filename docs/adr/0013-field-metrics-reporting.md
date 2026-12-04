@@ -43,6 +43,13 @@
 - **怎么用**：中心按 id 跨部署求和，只出合计，不出按部署明细。主率 `misdiagnosed / (resolved + misdiagnosed)`；`selected` / `loaded` 只作上下文，不平均不同分母。复审列表按 `review_window_days`（初始 90 天）取近期；`case_error` 才算待复审 case，`execution_error` 单列线索，reference 只给次数与命中单数、不算率；不自动退休。
 - **不做什么**：条目段不进中心排序分数；排序仍只按本机记录算。
 
+## 面板可见性与自动登记（2026-12 补充）
+
+- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台登记 / M 台按约定上报 / K 台超期），不列每台部署的 id、owner 或指标；累计读数卡仍显示本部署标识（自己的）。逐人明细只在 `metrics_health.py` 的 CLI 与 `--json` 里，供维护者核对与催报。个人报告仍在 git 里、可按提交人审计，面板不是审计面。
+- 首次上报时 `metrics_field.py` 自动追加登记行，owner 取 `ASCEND_SLEUTH_OWNER` → git `user.name` → `user.email` → `unknown`；登记表一行一条并配 `merge=union`，两人各加一台不会冲突。用户不需要手工登记。
+- 面板的 `entry-activity` 生成物按环境变量 → `sleuth.config.yaml` → `.local/deployment-id` → 目录名解析，与 `entry_activity.deployment()` 同一套。
+- 代价：自动登记后，「已登记但从没上报」只对旧的手工登记行成立；新部署在首次上报前不可见，缺失判断降为覆盖计数，团队名单核对回到维护者手上。
+
 ## 被否决的替代方案
 
 - **允许本机运行行进 PR**（现行条目的原路径）：每条行带 checkout、知识库版本与逐次工具调用，与所改内容无关；多人的行按 id 求和会把一台机器的表现混进另一台；而且行里没有路由与候选信息，算不出路由准确率。

@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:59ddf03524f2)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:2cd691f7f2e5)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:c744cc8b9fcf)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:59ddf03524f2) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:2cd691f7f2e5) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -4185,35 +4185,20 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           React.createElement('code', { style: { display: 'block', marginTop: 5, userSelect: 'all', background: T.bg, border: '1px solid var(--hair)', borderRadius: 'var(--r-xs)', padding: '4px 7px', fontSize: 'var(--t-sm)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' } },
             'python3 scripts/build_field.py --check'))
       }
-      const deployments = Array.isArray(field.deployments) ? field.deployments : []
       const weeks = Array.isArray(field.weeks) ? field.weeks : []
+      const coverage = field.coverage || { registered: 0, recent: 0, stale: 0, left: 0 }
       const rowStyle = { display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', borderTop: '1px solid var(--hair)', flexWrap: 'wrap', minWidth: 0 }
       const muted = { fontSize: 'var(--t-sm)', color: T.text2 }
-      const depRow = (d) => {
-        const age = ageDays(d.last_report)
-        const limit = Number(d.cadence_days) || 14
-        const stale = age !== null && age > limit
-        return React.createElement('div', { key: 'dep:' + d.id, style: rowStyle },
-          React.createElement('code', { className: 'sleu-mono', title: d.id, style: { fontSize: 'var(--t-sm)', flexShrink: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, d.id),
-          React.createElement('span', { style: { ...muted, flexShrink: 0 } }, d.owner || '（缺 owner）'),
-          React.createElement('span', { style: { ...muted, flex: '1 1 150px' } },
-            d.last_report
-              ? ('上次上报 ' + (fmtDate(d.last_report) || d.last_report) + (age !== null ? '（' + age + ' 天前）' : ''))
-              : '从没上报'),
-          stale ? React.createElement('span', { style: tinyBadge('var(--d-amber)'), title: '超过约定 ' + limit + ' 天没有新报告' }, '超期未上报') : null,
-          Number(d.skipped_traces) > 0
-            ? React.createElement('span', { style: tinyBadge('var(--d-gray)'), title: '解析失败、没进分母的 trace 数' }, '跳过 ' + d.skipped_traces + ' 条')
-            : null,
-          Number(d.skipped_entry_rows) > 0
-            ? React.createElement('span', { style: tinyBadge('var(--d-gray)'), title: '解析失败、没进条目段的源行数' }, '条目缺口 ' + d.skipped_entry_rows + ' 条')
-            : null,
-          React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
-            '诊断 ' + nText(d.sessions_total) + ' 单 · 命中 ' + nText(d.tier2_hit) + ' · 误诊 ' + fmtRatio(d.misdiagnosis_rate) + ' · 路由 ' + fmtRatio(d.routed_accuracy)),
-        )
-      }
+      // host 已经把逐部署的 id / owner / 指标剥掉；这里只拿到覆盖计数。
+      const coverageBlock = coverage.registered
+        ? React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 3 } },
+            '覆盖：' + coverage.registered + ' 台登记 · ' + coverage.recent + ' 台按约定上报'
+            + (coverage.stale ? ' · ' + coverage.stale + ' 台超期' : '')
+            + (coverage.left ? ' · ' + coverage.left + ' 台已退场' : ''))
+        : null
       const weekRow = (w) => React.createElement('div', { key: 'wk:' + w.week, style: rowStyle },
         React.createElement('code', { className: 'sleu-mono', style: { fontSize: 'var(--t-sm)', flexShrink: 0 } }, w.week),
-        React.createElement('span', { style: muted }, (Array.isArray(w.deployments) ? w.deployments.length : 0) + ' 台部署'),
+        React.createElement('span', { style: muted }, (Number(w.deployment_count) || 0) + ' 台部署'),
         React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
           '诊断 ' + nText(w.sessions_total) + ' · 命中 ' + nText(w.tier2_hit) + ' · 误诊 ' + fmtRatio(w.misdiagnosis_rate)
           + ' · 路由 ' + fmtRatio(w.routed_accuracy)),
@@ -4279,15 +4264,14 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         right: React.createElement('span', { style: { fontSize: 'var(--t-tiny)', color: T.text2 } },
           '累计口径' + (asOf ? ' · 截至 ' + asOf : '')),
       },
-        deployments.length === 0
+        !coverage.registered
           ? React.createElement('div', { style: { fontSize: 'var(--t-md)', lineHeight: 'var(--lh-base)', color: T.text2 } },
-              '还没有部署上报。先在 metrics/deployments.yaml 登记一台（id / owner / cadence_days），再在那台机器上跑 ',
-              React.createElement('code', { className: 'sleu-mono', style: { userSelect: 'all' } }, 'python3 scripts/metrics_field.py --apply'),
-              '。')
-          : React.createElement(React.Fragment, null,
-              React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 3 } }, '各部署（取最新一份报告）'),
-              deployments.map(depRow),
-            ),
+              coverage.left
+                ? ('只有 ' + coverage.left + ' 台已退场的部署，没有在用的部署在上报。')
+                : '还没有部署上报。知识整理收尾跑一次 ',
+              coverage.left ? null : React.createElement('code', { className: 'sleu-mono', style: { userSelect: 'all' } }, 'python3 scripts/metrics_field.py --apply'),
+              coverage.left ? null : ' 即可，首次会自动登记。')
+          : coverageBlock,
         reviewBlock,
         weeks.length
           ? React.createElement(React.Fragment, null,

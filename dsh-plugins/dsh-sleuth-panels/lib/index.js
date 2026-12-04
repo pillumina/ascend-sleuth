@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:058e3a775913)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:a0fff24284dc)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:058e3a775913) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:a0fff24284dc) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -1766,13 +1766,31 @@ return {
         })
       }
       const main = await mainCheckoutOf(cwd)
-      const dep = String(main || cwd || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()
+      // 与 scripts/entry_activity.deployment() 同一套优先级：环境变量 → sleuth.config.yaml
+      // 的 deployment.name → .local/deployment-id → 主检出目录名。此前只认目录名，升级后
+      // 每人一个新标识，面板会一直读旧的 <目录名>.yaml。
+      let dep = String(process.env.ASCEND_SLEUTH_DEPLOYMENT || '').trim()
+      if (!dep) {
+        try {
+          const cfgText = await fs.readText(await fs.resolve('sleuth.config.yaml', { cwd: cwd || main }))
+          const cfg = parseYaml(cfgText) || {}
+          const name = String((cfg.deployment || {}).name || '').trim()
+          if (name) dep = name
+        } catch (e) { /* 没配置就继续 */ }
+      }
+      if (!dep) {
+        try {
+          const id = String(await fs.readText(await fs.resolve('.local/deployment-id', { cwd: main || cwd }))).trim()
+          if (id) dep = id
+        } catch (e) { /* 没生成过就回退目录名 */ }
+      }
+      if (!dep) dep = String(main || cwd || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()
       let file = (dep && names.indexOf(dep + '.yaml') >= 0) ? (dep + '.yaml') : null
       if (!file && names.length === 1) file = names[0]
       if (!file) {
         return Object.assign(out, {
           ok: false, missingProduct: true, files: names,
-          error: '目录里没有与主检出目录名同名的生成物（期望 ' + (dep || '?') + '.yaml），'
+          error: '目录里没有与当前部署标识同名的生成物（期望 ' + (dep || '?') + '.yaml），'
             + '现有 ' + names.join('、') + '：部署改名或换了机器时，面板不替读者挑一份来显示',
         })
       }
@@ -2245,11 +2263,47 @@ return {
       out.integrity = (hasItems && parsed === 0) ? 'unparsed' : 'ok'
       return out
     }
+    // 面板只需要团队合计与覆盖计数；逐部署的 id / owner / 指标不出 host。
+    // 数据最小化放在这一层：客户端、devtools 或后续组件拿到的都只是聚合。
+    function _ageDaysOf(value) {
+      const t = Date.parse(String(value || ''))
+      return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
+    }
+    function sanitizeField(view) {
+      const deps = Array.isArray(view.deployments) ? view.deployments : []
+      const active = deps.filter(d => !d.left_at)
+      const within = active.filter((d) => {
+        const age = _ageDaysOf(d.last_report)
+        const limit = Number(d.cadence_days) || 14
+        return age !== null && age <= limit
+      }).length
+      const stale = active.filter((d) => {
+        const age = _ageDaysOf(d.last_report)
+        const limit = Number(d.cadence_days) || 14
+        return age !== null && age > limit
+      }).length
+      const weeks = (view.weeks || []).map((w) => {
+        const out = Object.assign({}, w)
+        const n = Array.isArray(out.deployments) ? out.deployments.length : (out.deployment_count || 0)
+        delete out.deployments
+        out.deployment_count = n
+        return out
+      })
+      return {
+        asOf: view.asOf,
+        reviewWindowDays: view.reviewWindowDays,
+        coverage: { registered: active.length, recent: within, stale: stale,
+                    left: deps.length - active.length },
+        weeks: weeks,
+        entries: view.entries || [],
+        references: view.references || [],
+      }
+    }
     async function loadField(cwd) {
       try {
         const target = await fs.resolve('metrics/field.yaml', { cwd })
         const text = await fs.readText(target)
-        return Object.assign({ ok: true }, parseFieldView(text))
+        return Object.assign({ ok: true }, sanitizeField(parseFieldView(text)))
       } catch (e) {
         return {
           ok: false,
@@ -2374,6 +2428,12 @@ return {
       const res = await runMetricsHealth(cwd, policy)
       if (!res.ok) return res
       const v = res.verdict
+      // 面板只拿合计与线索；逐人明细留在 CLI 的 --json 里，不出 host。
+      if (v && v.field) {
+        delete v.field.per_deployment
+        delete v.field.local_deployment
+        delete v.field.unregistered
+      }
       try {
         v.drift = { declared: await countIndexEntries(cwd), disk: await countCaseFiles(cwd) }
       } catch (e) {
