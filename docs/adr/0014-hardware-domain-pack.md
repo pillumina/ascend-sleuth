@@ -1,0 +1,65 @@
+# 硬件问题域：注册表加签名条目，检索按表优先
+
+## 状态
+
+提议（随 issue #643 的提案评审；提案批准后随同一 PR 合入生效）。本记录不改变软件域 case 的 schema 与检索路径。
+
+## 背景
+
+硬件问题的证据是 `npu-smi`、`ascend-dmi`、BMC/OS/device 日志与错误码，定位方式以「证据签名、器件层级、动作表」为主。软件 case 的字段面向假设检验（症状、快速自检、按负载与平台分支的诊断），装不下签名与采集命令清单；路由层按中断、精度、性能三种性质分片，硬件签名混在中断词表里与软件问题抢分支；to-postmortem 的叙述模板会让「新签名行与动作有效性」这类信息埋没；evolve-check 的触发条件没有按域声明的位置，硬件表的退化只能靠人记。
+
+提案与原评审在 issue #643 上，讨论过程不在本记录重复。这里记决定、被否决的路，以及它对现有约定提出的改动。
+
+## 决定
+
+**一、域注册表放仓库根，只登记 P0 用得上的五个字段**
+
+`domains.yaml` 登记 `name`、`default`、`knowledge_roots`、`entry_schema`、`dispatch_signatures`。主流程只在这份文件里感知域的存在。
+
+判域签名放注册表，不放 `triage-tree.d/`。理由：判域判归属、症状词判性质，混进同一个聚合产物后，改症状词的人要同时维护域识别，还会出现「域识别命中、性质词表不认」的半匹配。代价是每次诊断多读约 20 行。
+
+`dispatch_priority`、`retrieval_profile`、`signals_file`、`derivation_rules` 等字段等有第二个消费者再加；现在只有一个非默认域。
+
+**二、数据面一条目一文件，复用 `cases:` 信封**
+
+目录 `knowledge/hardware/<layer>/<id>.yaml`，条目 id 等于文件名，`category` 装层级，`family` 是字段。生成视图里的「家族表」不是手改的文件。
+
+复用 `cases:` 信封的直接收益是零改动三处按 `doc["cases"][0]` 读的代码：id 唯一性检查、结算查找、使用计数。代价是 `verify_case_draft.py` 要跳过域根（它按软件 schema 的必填字段校验），硬件条目由域校验脚本负责。
+
+**三、检索两段式，层级是展示轴不是过滤轴**
+
+先读读侧视图里每一行的签名正则，对粘贴内容跑 `re.search`，命中后只读条目本体取命令与动作。层级不参与过滤：定错层级时过滤的失败方向是必然未命中、然后静默回落，用户读到的是「硬件已排除」，实际只是表选错了。层级保留采集命令分组与推导提名两个用途。
+
+**四、观测落在现有两套机制上**
+
+trace 顶层加可选 `domain`（会话最终归属，缺省不写），`action: triage` 事件带 `domain` 与 `domain_source`（`signature`、`user`、`corrected`、`fallback`），每次判域与改判各一条。查表命中后写 `feedback.case` 为条目 id，使用记录复用 `kind: case`。退化信号（同一 id 命中多次且动作无效）由此有数据源。
+
+**五、既有约定只动两处共享脚本**
+
+- `scripts/_entry.py` 的命名空间折叠：域根下第一层是索引轴，`hardware/link/x.yaml` 折成 ns `hardware`、层级 `link`。
+- `scripts/build_index.py`：`collect()` 按域分支出硬件行（`sig` 取正则原文、`category` 取层级、`tags` 取家族、未 verified 不入视图），`dir_category_problems()` 按域声明的层级集校验目录与字段对齐。
+- `scripts/verify_case_draft.py`：`--all` 跳过非默认域的根。
+- `scripts/settle_trace_feedback.py` 不动：信封复用时已能扫到硬件条目。
+
+路由聚合（`triage-tree.d/`、`scripts/build_triage_tree.py`）不动。
+
+**六、校验一个脚本，门分级**
+
+`scripts/check_signature_entry.py` 校验注册表形状（恰好一个默认域、根目录存在且互不重叠、签名可编译）、条目 schema、`verified` 与样本回放。`verified: true` 要求 `sample_log` 非空且 `primary`、`fallback` 各有命中样本；`verified: false` 允许空样本并报 warn，但条目不出现在视图里。同形签名报 warn，不作硬门。
+
+## 被否决的替代方案
+
+- **另起 diagnose-hardware skill**：流程可以完全按硬件形态写，但诊断、trace 归因、severity 闸门、沉淀与演进要复制一份；两侧漂移后误诊归因（case 错还是执行错）失去共同参照。
+- **签名表放 `references/`**：不动索引与候选机制，error-code 表类型现成；但先验层不参与路由，签名表失去候选地位、使用记录与评测入口，表退化无人观测。
+- **扩展软件 case schema**：只有一个 schema；但核心 schema 被单个域的语义撑大，`evidence_commands` 与层级字段对软件域是永久噪声。
+- **把硬件做成第四个性质**：零新文件、复用现有聚合；但性质层不知道自己在哪种负载类型下，硬件表会被训练与推理各扫一遍，判域没有声明处，第二个域出现时还要再拆一次。
+- **硬件走不进路由、不进索引、不进结算的独立通道**：改动最小；但硬件条目永远不进使用记录与退化信号，动机第 4 条（表的退化有负反馈）随之作废。
+
+## 影响
+
+- 新增两个文件约定：仓库根的 `domains.yaml`、`knowledge/hardware/<layer>/<id>.yaml`。后者复用 `cases:` 信封，但字段按域声明校验。
+- 判域是每次诊断多出的一步：读注册表、跑一组正则、可能改判。软件域不命中时行为与现状一致。
+- 「软件域零感知」只能验到生成物与 top-3 命中位置：生成物 diff 只新增 hardware 视图，现有视图逐字节不变；诊断输出是 LLM 生成的，replay 不保证逐字节一致。
+- 容量账（整表扫描的 token 线）放 P1；P0 先量三条真实案例的读入量。
+- 回滚：删 `domains.yaml` 的 hardware 一项与 skill 的判域段，软件域回到现状；`knowledge/hardware/` 成为无人读的目录，需人工删或留。
+- P0 期间硬件目录单签，`domains.yaml`、`scripts/`、`knowledge/common/` 沿用现有高风险双签。双签等有第二个懂硬件的人再定。
