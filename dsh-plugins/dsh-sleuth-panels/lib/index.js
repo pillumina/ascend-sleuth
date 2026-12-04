@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:a0fff24284dc)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:908bcc9f79b6)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:a0fff24284dc) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:908bcc9f79b6) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -1766,10 +1766,22 @@ return {
         })
       }
       const main = await mainCheckoutOf(cwd)
-      // 与 scripts/entry_activity.deployment() 同一套优先级：环境变量 → sleuth.config.yaml
-      // 的 deployment.name → .local/deployment-id → 主检出目录名。此前只认目录名，升级后
-      // 每人一个新标识，面板会一直读旧的 <目录名>.yaml。
+      // 与 scripts/entry_activity.deployment() 同一套优先级：环境变量 → 用户配置
+      // ~/.config/ascend-sleuth/deployment-id → sleuth.config.yaml → 旧 .local → 目录名。
       let dep = String(process.env.ASCEND_SLEUTH_DEPLOYMENT || '').trim()
+      if (!dep) {
+        try {
+          const base = String(process.env.ASCEND_SLEUTH_CONFIG_DIR || '').trim()
+            || (process.platform === 'win32'
+              ? String(process.env.APPDATA || '')
+              : String(process.env.XDG_CONFIG_HOME || '')
+                || ((process.env.HOME || process.env.USERPROFILE || '') + '/.config'))
+          if (base) {
+            const id = String(await fs.readText(base.replace(/\\/g, '/').replace(/\/+$/, '') + '/ascend-sleuth/deployment-id')).trim()
+            if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) dep = id
+          }
+        } catch (e) { /* 没配置就继续 */ }
+      }
       if (!dep) {
         try {
           const cfgText = await fs.readText(await fs.resolve('sleuth.config.yaml', { cwd: cwd || main }))
@@ -2231,7 +2243,7 @@ return {
     // 所以逐行 `parseInlineMap` 就够，不必再写一层缩进状态机。
     // 与 timeline 分开成两个独立结果：field.yaml 读不到不影响期次、累计读数与判决。
     function parseFieldView(text) {
-      const out = { asOf: null, reviewWindowDays: 90, deployments: [], weeks: [],
+      const out = { asOf: null, reviewWindowDays: 90, stale_days: 14, deployments: [], weeks: [],
                     entries: [], references: [] }
       let section = null
       for (const raw of String(text || '').split(/\r?\n/)) {
@@ -2246,6 +2258,9 @@ return {
           if (m[1] === 'as_of') { out.asOf = parseFlowValue(m[2]); section = null }
           else if (m[1] === 'review_window_days') {
             out.reviewWindowDays = Number(parseFlowValue(m[2])) || 90
+            section = null
+          } else if (m[1] === 'stale_days') {
+            out.stale_days = Number(parseFlowValue(m[2])) || 14
             section = null
           } else if (['deployments', 'weeks', 'entries', 'references'].indexOf(m[1]) >= 0 && !m[2]) {
             section = m[1]
@@ -2271,15 +2286,13 @@ return {
     }
     function sanitizeField(view) {
       const deps = Array.isArray(view.deployments) ? view.deployments : []
-      const active = deps.filter(d => !d.left_at)
-      const within = active.filter((d) => {
+      const limit = Number(view.stale_days) || 14
+      const within = deps.filter((d) => {
         const age = _ageDaysOf(d.last_report)
-        const limit = Number(d.cadence_days) || 14
         return age !== null && age <= limit
       }).length
-      const stale = active.filter((d) => {
+      const stale = deps.filter((d) => {
         const age = _ageDaysOf(d.last_report)
-        const limit = Number(d.cadence_days) || 14
         return age !== null && age > limit
       }).length
       const weeks = (view.weeks || []).map((w) => {
@@ -2292,8 +2305,7 @@ return {
       return {
         asOf: view.asOf,
         reviewWindowDays: view.reviewWindowDays,
-        coverage: { registered: active.length, recent: within, stale: stale,
-                    left: deps.length - active.length },
+        coverage: { registered: deps.length, recent: within, stale: stale, left: 0 },
         weeks: weeks,
         entries: view.entries || [],
         references: view.references || [],

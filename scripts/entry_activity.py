@@ -42,8 +42,11 @@ SOURCE_DIR_REL = Path("metrics") / "entry-activity.d"
 GENERATED_DIR_REL = Path("metrics") / "entry-activity"
 # 本机明细（一次诊断一行，含逐次工具调用）：gitignored，锚主检出，供面板与汇总脚本读。
 LOCAL_DIR_REL = Path("metrics") / "entry-activity.local"
-# 本机部署标识（首次使用时生成、之后只读）：gitignored，锚主检出。见 deployment()。
+# 本机部署标识（旧位置：gitignored，锚主检出；只读，用于迁移到用户配置）。
 DEPLOYMENT_ID_REL = Path(".local") / "deployment-id"
+# 部署标识的常驻位置：用户配置目录，一台机器一份，不进仓。见 deployment()。
+USER_CONFIG_DIRNAME = "ascend-sleuth"
+USER_CONFIG_FILE = "deployment-id"
 
 RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}$")
 BASELINE_RUN_RE = re.compile(r"^baseline-\d{4}-\d{2}-\d{2}$")
@@ -184,43 +187,74 @@ def read_deployment_id(root: Path) -> str:
     return text if DEPLOYMENT_ID_RE.match(text) else ""
 
 
-def ensure_deployment_id(root: Path) -> str:
-    """首次使用时生成部署标识并落盘，之后只读。
+def user_config_dir() -> Path:
+    """部署标识的用户配置目录：`ASCEND_SLEUTH_CONFIG_DIR` → XDG → `~/.config`；Windows 用 APPDATA。"""
+    override = (os.environ.get("ASCEND_SLEUTH_CONFIG_DIR") or "").strip()
+    if override:
+        base = Path(override)
+    elif os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return base / USER_CONFIG_DIRNAME
 
-    为什么按机器生成而不是按目录名：所有 clone 的目录名都叫 `ascend-sleuth`，按目录名取名
-    无法区分两台机器/两个人；而现场读数要按部署分开记。生成在 `.local/`（gitignored）里，
-    换机器就是新的部署——这与"一台机器的现场数据"这条边界一致。
+
+def user_deployment_id_path() -> Path:
+    return user_config_dir() / USER_CONFIG_FILE
+
+
+def read_user_deployment_id() -> str:
+    """读用户配置里的部署标识；没有或格式非法时返回空串。不创建文件。"""
+    try:
+        text = user_deployment_id_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return text if DEPLOYMENT_ID_RE.match(text) else ""
+
+
+def ensure_user_deployment_id(root: Path, seed: str = "") -> str:
+    """首次写入时把部署标识落到用户配置，之后只读。
+
+    优先沿用 `.local/deployment-id` 的旧值（迁移，不换 id），没有才生成
+    `<主检出目录名>-<随机后缀>`。写用户目录而不是仓库：一台机器一份，重 clone 不丢，
+    也不会把个人状态写进 git。
     """
     import secrets
 
-    existing = read_deployment_id(root)
+    existing = read_user_deployment_id()
     if existing:
         return existing
-    path = deployment_id_path(root)
+    if not seed:
+        seed = read_deployment_id(root)
+    path = user_deployment_id_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with log_lock(path):
-        # 锁内重读：另一个进程可能刚写好；文件存在但为空/非法时（写到一半崩溃、手改），
-        # 不能返回一个没落盘的随机 id——那会让之后每次运行都换一个部署标识。
-        existing = read_deployment_id(root)
+        existing = read_user_deployment_id()
         if existing:
             return existing
-        main = Path(main_checkout(Path(root)) or Path(root)).resolve()
-        base = re.sub(r"[^a-z0-9]+", "-", main.name.lower()).strip("-") or "sleuth"
-        new = f"{base}-{secrets.token_hex(4)}"
+        if not seed:
+            base = re.sub(r"[^a-z0-9]+", "-",
+                          (Path(main_checkout(Path(root)) or Path(root)).resolve().name).lower()).strip("-")
+            seed = f"{base or 'sleuth'}-{secrets.token_hex(4)}"
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(new + "\n")
+            fh.write(seed + "\n")
             fh.flush()
             os.fsync(fh.fileno())
-        return new
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return seed
 
 
 def deployment(root: Path, create: bool = True) -> str:
     """本次运行的部署标识，按优先级取四处：
 
     ① `ASCEND_SLEUTH_DEPLOYMENT`（显式指定，测试与交接用）
-    ② `sleuth.config.yaml` 的 `deployment.name`（人工命名，声明式）
-    ③ `.local/deployment-id`（首次写入时生成的 `目录名-随机后缀`，同机稳定）
-    ④ **主检出**目录名（`.local/` 不可写时的最后退化）
+    ② 用户配置 `~/.config/ascend-sleuth/deployment-id`（首次写入时生成/迁移，一台机器一份）
+    ③ `sleuth.config.yaml` 的 `deployment.name`（人工命名，声明式；多机共享的仓不要用它区分机器）
+    ④ 旧 `.local/deployment-id`（只读；首次写入时迁移到用户配置）
+    ⑤ **主检出**目录名（用户配置不可写时的最后退化）
 
     `create=False` 时不生成新标识（只读场景：dry-run、体检），拿不到就返回空串。
     不取当前 worktree 的目录名：本项目要求改动走 worktree，按 worktree 取名会把同一部署拆成
@@ -229,6 +263,9 @@ def deployment(root: Path, create: bool = True) -> str:
     env = (os.environ.get("ASCEND_SLEUTH_DEPLOYMENT") or "").strip()
     if env:
         return env
+    user = read_user_deployment_id()
+    if user:
+        return user
     try:
         import sleuth_config as SC
         config = SC.load_config(Path(root))
@@ -237,10 +274,18 @@ def deployment(root: Path, create: bool = True) -> str:
             return name
     except (ImportError, Exception):
         pass
+    legacy = read_deployment_id(root)
+    if legacy:
+        if create:
+            try:
+                ensure_user_deployment_id(root, seed=legacy)
+            except OSError:
+                pass
+        return legacy
     if not create:
-        return read_deployment_id(root)
+        return ""
     try:
-        return ensure_deployment_id(root)
+        return ensure_user_deployment_id(root)
     except OSError:
         main = main_checkout(Path(root))
         return Path(main or root).resolve().name

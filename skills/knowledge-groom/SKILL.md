@@ -363,7 +363,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
    条目使用记录与本期读数是**两个粒度**：记录每次运行都追加（一行一条，3.5 / 3.6 写），期文件只在周界组装（这一步）。读端读的是生成物（`metrics/entry-activity/<部署>.yaml` 与 `metrics/timeline.yaml`），不读源。
 
-8.5b. **现场读数上报（跨部署）**：跑 `python3 scripts/metrics_field.py` 看 dry-run，确认后加 `--apply` 写一份 `metrics/field.d/<部署>-<时间>.yaml`，随本次 PR 提交。它只带诊断侧的比率与分母，不带 session id；同一台部署再跑时写的是**全量累计**——晚到的现场回报会覆盖同一 session 的旧结论，不做增量减法。**第一次上报**会生成 `.local/deployment-id`，并要在 `metrics/deployments.yaml` 加一行（id / owner / cadence_days）：没登记的部署 `build_field.py --check` 判红。本机没有新诊断或结论没变时不写新报告（`--force` 才强制写）；生成物 `metrics/field.yaml` 由主干 job 重建。
+8.5b. **现场读数上报（跨部署）**：跑 `python3 scripts/metrics_field.py` 看 dry-run，确认后加 `--apply` 写一份 `metrics/field.d/<部署>-<时间>.yaml`，随本次 PR 提交。它只带诊断侧的比率与分母，不带 session id；同一台部署再跑时写的是**全量累计**——晚到的现场回报会覆盖同一 session 的旧结论，不做增量减法。**第一次写入**会把部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`；旧 `.local/deployment-id` 自动迁移），不需要手工登记。本机没有新诊断或结论没变时不写新报告（`--force` 才强制写）；生成物 `metrics/field.yaml` 由主干 job 重建。
 
 8.6. **收信号（提交前）**：跑 `python3 scripts/evolve_signals.py sweep --into .`，把主检出里还没进 git 的信号复制进本轮检出（原件移进 `.swept/`，避免合入时撞未跟踪文件）；变更摘要写「本轮带上 N 条信号」。信号落主检出是因为它不随修复 PR 入库（见 `proposals/signals/README.md`）；`pending` 子命令列未入库清单。
 

@@ -1474,7 +1474,7 @@ async function main() {
     const sanTo = hostSrc.indexOf('async function loadField')
     expect('host 现场读数脱敏函数可抽出', sanFrom > 0 && sanTo > sanFrom)
     const san = new Function(hostSrc.slice(sanFrom, sanTo) + '\nreturn { sanitizeField: sanitizeField };')()
-    const raw = { asOf: '2026-12-03T10:00:00+08:00', reviewWindowDays: 90,
+    const raw = { asOf: '2026-12-03T10:00:00+08:00', reviewWindowDays: 90, stale_days: 14,
       deployments: [
         { id: 'dep-a', owner: 'alice', cadence_days: 14, last_report: '2026-12-01T10:00:00+08:00', sessions_total: 2 },
         { id: 'dep-b', owner: 'bob', cadence_days: 14, last_report: '2026-11-01T10:00:00+08:00', sessions_total: 1 },
@@ -1482,9 +1482,9 @@ async function main() {
       weeks: [{ week: '2026-W49', deployments: ['dep-a'], sessions_total: 2 }], entries: [], references: [] }
     const clean = san.sanitizeField(raw)
     expect('脱敏后不含 deployments', clean.deployments === undefined)
-    expect('脱敏后覆盖计数正确（登记 2 / 按约定 1 / 超期 1 / 已退场 1）',
-      clean.coverage.registered === 2 && clean.coverage.recent === 1
-      && clean.coverage.stale === 1 && clean.coverage.left === 1)
+    expect('脱敏后覆盖计数正确（报过 3 / 近期 1 / 超期 1）',
+      clean.coverage.registered === 3 && clean.coverage.recent === 1
+      && clean.coverage.stale === 1)
     expect('周行不带部署 id，只带台数', !('deployments' in clean.weeks[0]) && clean.weeks[0].deployment_count === 1)
     expect('脱敏结果里不出现 id/owner', !JSON.stringify(clean).includes('dep-a')
       && !JSON.stringify(clean).includes('alice'))
@@ -1505,7 +1505,7 @@ async function main() {
       : ascHost(m, a)
     const ftext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldHost)).text
     expect('现场读数卡出现', ftext.includes('现场读数'))
-    expect('只出覆盖计数，不列部署与负责人', ftext.includes('台登记') && ftext.includes('台按约定上报')
+    expect('只出覆盖计数，不列部署与负责人', ftext.includes('台报过') && ftext.includes('台近期上报')
       && !ftext.includes('dep-a') && !ftext.includes('alice'))
     expect('按周累计出现', ftext.includes('2026-W49'))
     expect('比率按分母显示', ftext.includes('误诊 0 / 1') && ftext.includes('路由 1 / 1'))
@@ -1515,21 +1515,14 @@ async function main() {
     expect('case 显示误诊分母与归因', ftext.includes('误诊 1 / 已结局 2') && ftext.includes('case_error 1'))
     expect('reference 标疑似失效且不算率', ftext.includes('疑似失效') && ftext.includes('fix_basis 1'))
 
-    // 超期按登记表的 cadence_days 判，不写死 14 天：7 天约定期望 10 天前算超期，30 天约定 15 天前不算。
-    const dayMs = 86400000
+    // 没有登记表：超期按全局 stale_days 判。
     const cadenceHost = (m, a) => m === 'ascend-metrics-load'
       ? { ok: true, periods, field: { ok: true, coverage: { registered: 2, recent: 1, stale: 1, left: 0 }, weeks: [] } }
       : ascHost(m, a)
     const ctext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, cadenceHost)).text
-    expect('覆盖计数区分按约定与超期（2 台登记 / 1 台按约定 / 1 台超期）',
-      ctext.includes('2 台登记') && ctext.includes('1 台按约定上报') && ctext.includes('1 台超期'))
+    expect('覆盖计数区分近期与超期（2 台报过 / 1 台近期上报 / 1 台超期）',
+      ctext.includes('2 台报过') && ctext.includes('1 台近期上报') && ctext.includes('1 台超期'))
     expect('覆盖计数不出现部署 id 与负责人', !ctext.includes('dep-c7') && !ctext.includes('dep-c30'))
-
-    const leftOnly = (m, a) => m === 'ascend-metrics-load'
-      ? { ok: true, periods, field: { ok: true, coverage: { registered: 0, recent: 0, stale: 0, left: 2 }, weeks: [] } }
-      : ascHost(m, a)
-    const lo = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, leftOnly)).text
-    expect('只有已退场部署时说明不清空', lo.includes('只有 2 台已退场的部署') && !lo.includes('还没有部署上报'))
 
     const fieldMissing = (m, a) => m === 'ascend-metrics-load'
       ? { ok: true, periods, field: { ok: false, error: 'field.yaml 不可读: 缺文件' } }

@@ -31,11 +31,10 @@ from pathlib import Path
 import yaml
 
 from _fs import atomic_write_text
-from exec_log_path import log_lock, main_checkout
+from exec_log_path import main_checkout
 
 SOURCE_DIR_REL = Path("metrics") / "field.d"
 GENERATED_REL = Path("metrics") / "field.yaml"
-ROSTER_REL = Path("metrics") / "deployments.yaml"
 STATE_REL = Path(".local") / "field-state.json"
 
 SCHEMA = "ascend-sleuth-field/1"
@@ -49,8 +48,7 @@ MAP_COUNT_FIELDS = ("feedback_capture", "triage_miss_classes")
 FIELD_FIELDS = COUNT_FIELDS + RATIO_FIELDS + ("by_category_hit", "stop_reasons") + MAP_COUNT_FIELDS
 FEEDBACK_KEYS = ("resolved", "not_resolved", "partial")
 MISS_KEYS = ("lexical_gap", "semantic_path", "routed_unrecorded", "no_triage_event")
-ROSTER_KEYS = ("id", "owner", "cadence_days", "joined_at", "note")
-SOURCE_KEYS = ("deployment", "generated_at", "metrics", "sources", "notes", "skipped_traces",
+SOURCE_KEYS = ("deployment", "mode", "generated_at", "metrics", "sources", "notes", "skipped_traces",
                "skipped_entry_rows", "entries", "references")
 #: 条目段只收有坏结局的条目：case 收 misdiagnosed>0，reference 收 fix_basis>0。
 CASE_REVIEW_KEYS = ("selected", "loaded", "resolved", "misdiagnosed", "case_error",
@@ -181,134 +179,11 @@ def save_state(root: Path, doc: dict) -> Path:
     return path
 
 
-# ---------------------------------------------------------------- 源与登记表
+# ---------------------------------------------------------------- 源与生成物
 
 
 def source_dir(root: Path) -> Path:
     return Path(root) / SOURCE_DIR_REL
-
-
-def load_roster(root: Path):
-    """→ (entries, errors)。登记表必须有；空表是合法状态（通道未启用）。"""
-    path = Path(root) / ROSTER_REL
-    if not path.exists():
-        return [], [f"{ROSTER_REL.as_posix()} 不存在：现场读数的部署登记表缺位"]
-    try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as e:
-        return [], [f"{ROSTER_REL.as_posix()} 解析失败：{e}"]
-    raw = doc.get("deployments") if isinstance(doc, dict) else None
-    if raw is None:
-        raw = []
-    if not isinstance(raw, list):
-        return [], [f"{ROSTER_REL.as_posix()} 的 deployments 应为列表"]
-    entries, errors, seen = [], [], set()
-    for i, item in enumerate(raw):
-        if not isinstance(item, dict):
-            errors.append(f"{ROSTER_REL.as_posix()} 第 {i + 1} 条不是映射")
-            continue
-        dep = str(item.get("id") or "").strip()
-        if not DEPLOYMENT_ID_RE.match(dep):
-            errors.append(f"{ROSTER_REL.as_posix()} 第 {i + 1} 条 id 非法（{dep!r}）")
-            continue
-        if dep in seen:
-            errors.append(f"{ROSTER_REL.as_posix()} 里部署 id 重复：{dep}")
-            continue
-        seen.add(dep)
-        owner = str(item.get("owner") or "").strip()
-        if not owner:
-            errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 缺 owner（登记一行就要有能找的人）")
-            continue
-        cadence = item.get("cadence_days", 14)
-        if not isinstance(cadence, int) or isinstance(cadence, bool) or not 1 <= cadence <= 365:
-            errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 的 cadence_days 应为 1..365 的整数")
-            cadence = 14
-        joined = item.get("joined_at")
-        if joined is not None:
-            try:
-                date.fromisoformat(str(joined))
-            except ValueError:
-                errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 的 joined_at 不是 YYYY-MM-DD")
-                joined = None      # 坏值不留给读端：体检按它算登记表年龄，会整轮崩掉
-        left = item.get("left_at")
-        if left is not None:
-            try:
-                date.fromisoformat(str(left))
-            except ValueError:
-                errors.append(f"{ROSTER_REL.as_posix()} 里 {dep} 的 left_at 不是 YYYY-MM-DD")
-                left = None
-        entries.append({"id": dep, "owner": owner, "cadence_days": cadence,
-                        "joined_at": str(joined) if joined else None,
-                        "left_at": str(left) if left else None,
-                        "note": str(item.get("note") or "").strip() or None})
-    return entries, errors
-
-
-ROSTER_HEADER = (
-    "# 现场读数的部署登记表：一行一台部署，追加式。\n"
-    "# 首次上报时由 scripts/metrics_field.py 自动追加；也可以手工加行。\n"
-    "deployments:\n"
-)
-
-
-def register_deployment(root: Path, dep: str, owner: str, cadence_days: int = 14,
-                        today=None) -> bool:
-    """首次上报时把部署追加进登记表（一行一条，配 merge=union）。
-
-    返回 True 表示这次新增了；已存在返回 False。写前在锁内重读，避免两个进程各加一行。
-    已有块状条目与 `deployments: []` 都能接：自动写入统一用一行流映射。
-    """
-    path = Path(root) / ROSTER_REL
-    existing, existing_errors = ((load_roster(root)) if path.exists() else ([], []))
-    if existing_errors:
-        raise ValueError("登记表有问题，自动登记不重写：" + "；".join(existing_errors[:3])
-                         + "——先修好 metrics/deployments.yaml 再重跑（不会覆盖现有条目；已有登记不受影响）")
-    if any(entry["id"] == dep for entry in existing):
-        return False
-    joined = (today or date.today()).isoformat()
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    def _line(entry):
-        data = {"id": entry["id"], "owner": entry.get("owner") or "unknown",
-                "cadence_days": int(entry.get("cadence_days") or 14)}
-        if entry.get("joined_at"):
-            data["joined_at"] = entry["joined_at"]
-        if entry.get("left_at"):
-            data["left_at"] = entry["left_at"]
-        if entry.get("note"):
-            data["note"] = entry["note"]
-        return "- " + yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
-                                     default_flow_style=True, width=10 ** 6).strip()
-
-    with log_lock(path):
-        existing, existing_errors = ((load_roster(root)) if path.exists() else ([], []))
-        if existing_errors:
-            raise ValueError("登记表有问题，自动登记不重写：" + "；".join(existing_errors[:3])
-                             + "——先修好 metrics/deployments.yaml 再重跑（不会覆盖现有条目）")
-        if any(entry["id"] == dep for entry in existing):
-            return False
-        if path.exists():
-            text0 = path.read_text(encoding="utf-8")
-            if re.search(r"(?m)^\s*deployments:\s*\[(?!\s*\]).+\]\s*(?:#.*)?$", text0):
-                raise ValueError("登记表用的是行内列表（deployments: [{…}]），自动登记不改写；"
-                                 "先改成一行一条或块状再重跑（已有登记不受影响）")
-        entries = list(existing) + [{"id": dep, "owner": owner or "unknown",
-                                     "cadence_days": int(cadence_days or 14),
-                                     "joined_at": joined, "left_at": None, "note": None}]
-        # 整表重写成一行一条：块状旧条目 + 顶格追加会拼出非法 YAML。`deployments:` 之前的
-        # 注释头保留；条目区统一重建，两种旧格式都能读进来。行内注释也兼容。
-        if path.exists():
-            text = path.read_text(encoding="utf-8")
-            lines = text.splitlines()
-            idx = next((i for i, line in enumerate(lines)
-                        if re.match(r"^\s*deployments:\s*(?:\[\])?\s*(?:#.*)?$", line)), None)
-            prefix = ("\n".join(lines[:idx]) + "\n") if idx is not None else (
-                text if text.endswith("\n") else text + "\n")
-        else:
-            prefix = ROSTER_HEADER.split("deployments:")[0]
-        body = "deployments:\n" + "\n".join(_line(e) for e in entries) + "\n"
-        atomic_write_text(path, prefix + body)
-    return True
 
 
 def load_sources(root: Path):
@@ -376,6 +251,11 @@ def validate_source(doc: dict) -> list:
     dep = str(doc.get("deployment") or "").strip()
     if not DEPLOYMENT_ID_RE.match(dep):
         errors.append(f"{rel}: deployment 非法（{dep!r}）")
+    mode = str(doc.get("mode") or "snapshot")
+    if mode not in ("snapshot", "run"):
+        errors.append(f"{rel}: mode 应为 snapshot 或 run（{mode!r}）")
+    elif mode == "run":
+        errors.append(f"{rel}: run 模式尚未实现（见 #677）；当前只接受 mode: snapshot")
     stamp = doc.get("generated_at")
     try:
         datetime.fromisoformat(str(stamp))
@@ -544,11 +424,13 @@ def entry_sections(root: Path, deployment: str, attribution: dict = None, proble
     return entries, references
 
 
-def build_view(sources: list, roster: list, case_meta_map: dict = None,
-               review_window_days: int = 90):
-    """源 + 登记表 → 生成物视图。返回 (view, errors)。纯函数，不读盘。"""
+def build_view(sources: list, case_meta_map: dict = None,
+               review_window_days: int = 90, stale_days: int = 14):
+    """源 → 生成物视图。返回 (view, errors)。纯函数，不读盘。
+
+    没有登记表：部署集合来自报告本身；`mode` 由每份报告自带，默认 snapshot。
+    """
     errors = []
-    roster_ids = {r["id"] for r in roster}
     # 每台部署保留**全部**报告（按时间升序）。周视图要取"截至当周结束的最新一份"，
     # 只看全局最新会把更早那一周的报告丢光（实测：dep-a 在 W49 与 W50 各一份，
     # W49 只剩别台部署的数，甚至整周消失）。
@@ -559,10 +441,6 @@ def build_view(sources: list, roster: list, case_meta_map: dict = None,
             errors.extend(doc_errors)
             continue
         dep = str(doc["deployment"])
-        if dep not in roster_ids:
-            errors.append(f"{doc.get('_path')}: 部署 {dep} 没有在 {ROSTER_REL.as_posix()} 登记——"
-                          f"先加一条（id / owner / cadence_days），否则这份报告进不了生成物")
-            continue
         stamp = parse_stamp(doc)
         if stamp is None:
             continue
@@ -574,17 +452,15 @@ def build_view(sources: list, roster: list, case_meta_map: dict = None,
     latest = {dep: items[-1] for dep, items in reports.items()}
 
     deployments = []
-    for entry in sorted(roster, key=lambda r: r["id"]):
-        got = latest.get(entry["id"])
-        row = {"id": entry["id"], "owner": entry["owner"],
-               "cadence_days": entry["cadence_days"],
-               "last_report": got[0].isoformat() if got else None,
-               "skipped_traces": int((got[2].get("skipped_traces") if got else 0) or 0),
-               "skipped_entry_rows": int((got[2].get("skipped_entry_rows") if got else 0) or 0)}
-        if entry.get("left_at"):
-            row["left_at"] = entry["left_at"]
-        if got:
-            row.update(_flatten(normalize_metrics(got[2].get("metrics") or {})))
+    for dep in sorted(latest):
+        got = latest[dep]
+        doc = got[2]
+        row = {"id": dep,
+               "mode": str(doc.get("mode") or "snapshot"),
+               "last_report": got[0].isoformat(),
+               "skipped_traces": int(doc.get("skipped_traces") or 0),
+               "skipped_entry_rows": int(doc.get("skipped_entry_rows") or 0)}
+        row.update(_flatten(normalize_metrics(doc.get("metrics") or {})))
         deployments.append(row)
 
     weeks = []
@@ -651,6 +527,7 @@ def build_view(sources: list, roster: list, case_meta_map: dict = None,
     view = {"schema": SCHEMA,
             "as_of": as_of.isoformat() if as_of else None,
             "review_window_days": int(review_window_days),
+            "stale_days": int(stale_days),
             "deployments": deployments,
             "weeks": weeks}
     if entries:
@@ -677,6 +554,7 @@ def render_view(view: dict) -> str:
     as_of = view.get("as_of")
     lines.append("as_of: " + (json.dumps(as_of, ensure_ascii=False) if as_of else "null"))
     lines.append(f"review_window_days: {int(view.get('review_window_days') or 90)}")
+    lines.append(f"stale_days: {int(view.get('stale_days') or 14)}")
     for key, items in (("deployments", view.get("deployments") or []),
                        ("weeks", view.get("weeks") or []),
                        ("entries", view.get("entries") or []),

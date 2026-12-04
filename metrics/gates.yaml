@@ -20,14 +20,12 @@ freshness:
   structural_max_age_days: 7
 
 # 现场读数（各部署上报，见 docs/mechanism/diagnosis-observability.md 的「现场读数」节）。
-# 这三条只出 warn、不出 fail：中心不能强迫另一台机器跑命令，缺数据是事实而不是违规。
+# 这两条只出 warn、不出 fail：中心不能强迫另一台机器跑命令，缺数据是事实而不是违规。
 # 判据的读端是 `scripts/metrics_health.py` 的 _compute_field。
 field:
-  # 一台部署超过这个天数没有新报告 = 超期未上报（两个周批周期）。登记表里写了 cadence_days 的
-  # 按它自己的约定判；这条是没写时的缺省，也是本机视角（.local/deployment-id）的上限。
+  # 一台部署最近一份报告超过这个天数 = 超期未上报（两个周批周期）。部署集合来自报告本身，
+  # 没有登记表，所以只能发现「已有报告、后来断了」，发现不了「从没报过」。
   report_stale_days: 14
-  # 登记表连续这么久没有新增部署：说明"开始上报"这一步没人走，或登记表长期不更新。
-  roster_stale_days: 90
   # 复审列表的"近期"窗口：计数仍报累计，但待复审列表只列这个窗口内有坏结局的条目。
   # 旧账留在数据里、退出行动面；初始参数，随后校准。
   review_window_days: 90

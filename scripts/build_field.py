@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# build_field.py —— 重建 metrics/field.yaml（生成物）← metrics/field.d/*.yaml（源）+ 登记表
+# build_field.py —— 重建 metrics/field.yaml（生成物）← metrics/field.d/*.yaml（源）
 #
 # 读侧只有一个入口：`metrics/field.yaml`。本脚本负责三件事：
-#   ① 校验源（字段白名单、比率形状、时间戳、部署是否已登记）；
+#   ① 校验源（字段白名单、比率形状、时间戳、部署标识）；
 #   ② 每台部署取最新一份报告（全量累计，后到的覆盖先到的）；
 #   ③ 按周把各部署的计数相加，产出一条**累计**口径的趋势。
 #
@@ -30,9 +30,8 @@ def main():
     args = ap.parse_args()
     root = args.root.resolve()
 
-    roster, roster_errors = fr.load_roster(root)
     sources, source_errors = fr.load_sources(root)
-    errors = roster_errors + source_errors
+    errors = list(source_errors)
     if errors:
         for err in errors:
             print(f"✗ {err}", file=sys.stderr)
@@ -43,13 +42,15 @@ def main():
         gates = yaml.safe_load((Path(root) / "metrics" / "gates.yaml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         gates = {}
-    window = int((gates.get("field") or {}).get("review_window_days", 90))
-    view, build_errors = fr.build_view(sources, roster, case_meta_map=fr.case_meta(root),
-                                       review_window_days=window)
+    field_gates = gates.get("field") or {}
+    window = int(field_gates.get("review_window_days", 90))
+    stale = int(field_gates.get("report_stale_days", 14))
+    view, build_errors = fr.build_view(sources, case_meta_map=fr.case_meta(root),
+                                       review_window_days=window, stale_days=stale)
     if build_errors:
         for err in build_errors:
             print(f"✗ {err}", file=sys.stderr)
-        print(f"  → 源与登记表（{fr.ROSTER_REL.as_posix()}）对上之后重跑。", file=sys.stderr)
+        print("  → 修好源文件后重跑；生成物没有重建。", file=sys.stderr)
         return 1
 
     text = fr.render_view(view)

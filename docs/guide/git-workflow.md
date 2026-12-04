@@ -132,8 +132,8 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 追加型（一信号一文件，跨部署不冲突）：`proposals/signals/`（落在主检出，周批收进 PR）。
 文件名是内容哈希，不是序号——两个部署各写各的文件，不会撞号；同名文件表示同一条信号，只追加 `occurrences` 与 `last_seen`。`signal-only` 部署用它交接收尾信号；`maintainer` 也先写信号，再按分诊进入实验。本目录只放信号、证据与出处。
 
-每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`metrics/deployments.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
-冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的读数混进一条趋势线本身不成立。现场读数同样按仓分家：fork 自己的 `metrics/field.d/` 与登记表不随上游合并，上游的报告也不进 fork 的现场趋势。登记表在同一个仓内是追加源（首次上报自动加一行、`merge=union`），跨仓同步时保留本仓那份。中心仓与 fork 的差别在累积面：中心仓在同一个仓里累积各部署的报告与登记行（各 PR 各加各的），fork 只在同步时保留本仓那份。
+每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
+冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的读数混进一条趋势线本身不成立。现场读数同样按仓分家：fork 自己的 `metrics/field.d/` 不随上游合并，上游的报告也不进 fork 的现场趋势。没有部署登记表；部署集合来自报告本身。中心仓与 fork 的差别在累积面：中心仓在同一个仓里累积各部署的报告（各 PR 各加各的），fork 只在同步时保留本仓那份。部署标识在用户配置 `~/.config/ascend-sleuth/deployment-id`，不进 git。
 `sleuth.config.yaml` 声明这个部署的演进角色（`evolution.role`：`maintainer` / `signal-only` / `off`），
 读端只有 `scripts/evolve_mode.py`；fork 与上游的取值不同，改它属于本仓的部署配置，不是机制改动。
 

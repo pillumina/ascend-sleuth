@@ -47,6 +47,3 @@ source-catalog.d/*.yaml merge=union
 #   现在生成物不随 PR 提交，由主干 job 重建（有 CI 的部署）；无 CI 的部署若仍让 PR 带生成物，
 #   冲突动作是先还原到基线，再跑 `python3 scripts/rebuild_generated.py --check`。
 # 想彻底消掉它得把总表也压成一层平铺条目（自带 ns/category）——那是另一件事（要同时改面板与排序器）。
-# 部署登记表：自动追加的一行一条记录（writer 首次上报时写），配 union 让两人各加一台时
-# 两边都留住。块状条目仍可读（load_roster 两种都收），但自动写入只用一行一条。
-metrics/deployments.yaml merge=union

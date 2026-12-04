@@ -267,15 +267,13 @@ def _select_latest(periods):
 
 
 def _compute_field(root: Path, field_gates: dict):
-    """现场读数面：登记表与报告的新鲜度。只出 warn——中心不能强迫另一台机器跑命令。
+    """现场读数面：报告的新鲜度与解析缺口。只出 warn——中心不能强迫另一台机器跑命令。
 
-    三条判据的来历：没有登记表就判不出"该报没报"（只能看到"一份报告都没有"）；有报告但断了
-    节律，说明汇总这一步没人在做；登记表长期不新增，说明"开始上报"这一步没人走。
-    判据数值在 `metrics/gates.yaml` 的 `field:` 段（登记表里写了 cadence_days 的按它判）。
+    没有登记表：部署集合来自报告本身，所以只能发现「已有报告、后来断了」，发现不了
+    「从没报过」。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
     """
     import field_report as fr
 
-    roster, roster_errors = fr.load_roster(root)
     sources, source_errors = fr.load_sources(root)
     findings = []
     latest = {}
@@ -292,61 +290,35 @@ def _compute_field(root: Path, field_gates: dict):
         if dep and stamp and (dep not in latest or stamp > latest[dep]):
             latest[dep] = stamp
             latest_docs[dep] = (stamp, doc)
-    for err in (roster_errors + source_errors):
+    for err in source_errors:
         findings.append(("warn", "现场读数", err,
-                         "修好源或登记表后重跑 python3 scripts/build_field.py", None))
-    # 解析失败的 trace 不进分母，但缺口要能看见：取每台部署最新一份报告的 skipped_traces。
-    for dep, (_stamp, doc) in sorted(latest_docs.items()):
-        skipped = int(doc.get("skipped_traces") or 0)
-        if skipped > 0:
-            findings.append(("warn", "现场读数",
-                             f"部署 {dep} 有 {skipped} 条 trace 解析失败，没进分母",
-                             "看该部署 metrics_field.py 的 stderr；修好 trace 或删掉坏文件后重跑上报",
-                             None))
-    stale = field_gates.get("report_stale_days", 14)
-    if not roster and not sources:
+                         "修好源后重跑 python3 scripts/build_field.py", None))
+    skipped = sum(int(doc.get("skipped_traces") or 0) for _s, doc in latest_docs.values())
+    if skipped:
         findings.append(("warn", "现场读数",
-                         "现场读数通道未启用：登记表为空，也没有任何部署报告",
-                         "有部署开始上报时，在 metrics/deployments.yaml 登记一行（id / owner / cadence_days）",
+                         f"现场报告里有 {skipped} 条 trace 解析失败，没进分母",
+                         "看该部署 metrics_field.py 的 stderr；修好 trace 或删掉坏文件后重跑上报",
                          None))
-    elif roster and not latest:
-        findings.append(("warn", "现场读数",
-                         f"登记了 {len(roster)} 台部署，没有任何现场报告",
-                         "各自跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来", None))
-    roster_ids = {entry["id"] for entry in roster}
-    unregistered = sorted(dep for dep in latest if dep not in roster_ids)
-    if unregistered:
-        findings.append(("warn", "现场读数",
-                         f"{len(unregistered)} 台部署的报告没有在 metrics/deployments.yaml 登记",
-                         "在登记表加一行（id / owner / cadence_days）后重跑 python3 scripts/build_field.py",
-                         None))
+    stale = int(field_gates.get("report_stale_days", 14))
     today = date.today()
-    never, overdue = [], []
-    for entry in roster:
-        if entry.get("left_at"):
-            continue                     # 已退场：不再要求上报，历史报告仍留在生成物里
-        stamp = latest.get(entry["id"])
-        if stamp is None:
-            never.append(entry)
-            continue
-        age = (today - stamp.date()).days
-        limit = int(entry.get("cadence_days") or stale)
-        if age > limit:
-            overdue.append((entry, age, limit))
-    # 面板会渲染 findings：这里只报合计，不点名；逐人明细走 CLI 的「现场读数明细」。
-    if never:
+    if not sources:
         findings.append(("warn", "现场读数",
-                         f"{len(never)} 台部署已登记但从没上报",
-                         "在这些部署上跑 python3 scripts/metrics_field.py --apply，报告随下一次 PR 提交",
+                         "现场读数通道未启用：还没有任何部署报告",
+                         "知识整理收尾跑 python3 scripts/metrics_field.py --apply，报告随 PR 提交",
                          None))
+    overdue = []
+    for dep, stamp in sorted(latest.items()):
+        age = (today - stamp.date()).days
+        if age > stale:
+            overdue.append((dep, age))
     if overdue:
         findings.append(("warn", "现场读数",
-                         f"{len(overdue)} 台部署超过约定间隔没上报",
+                         f"{len(overdue)} 台部署最近一份报告超过 {stale} 天",
                          "在这些部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
                          None))
-    # 本机视角：只有跑过上报的检出才有 .local/deployment-id（从没跑过的不出这条）
-    from entry_activity import read_deployment_id
-    local = read_deployment_id(root)
+    # 本机视角：用户配置或旧 .local 里有标识才出这条；只提示自己，不点名别人。
+    from entry_activity import deployment as deployment_id
+    local = deployment_id(root, create=False)
     if local:
         stamp = latest.get(local)
         if stamp is None:
@@ -359,18 +331,13 @@ def _compute_field(root: Path, field_gates: dict):
                                  f"本部署上次上报是 {age} 天前（上限 {stale} 天）",
                                  "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交",
                                  None))
-    roster_stale = field_gates.get("roster_stale_days", 90)
-    joined = [entry.get("joined_at") for entry in roster if entry.get("joined_at")]
-    if joined:
-        newest = max(date.fromisoformat(j) for j in joined)
-        age = (today - newest).days
-        if age > roster_stale:
-            findings.append(("warn", "现场读数",
-                             f"登记表 {age} 天没有新增部署（上限 {roster_stale} 天）",
-                             "确认还有没有未登记的部署在用；没有就让它继续报着，别删判据", None))
     # 条目级复审：只算窗口内有坏结局的条目；计数仍报累计，窗口只决定行动面。
     window = int(field_gates.get("review_window_days", 90))
-    view, view_errors = fr.build_view(sources, roster, review_window_days=window)
+    view, view_errors = fr.build_view(sources, review_window_days=window, stale_days=stale)
+    if view_errors:
+        for err in view_errors:
+            findings.append(("warn", "现场读数", err,
+                             "修好源后重跑 python3 scripts/build_field.py", None))
     entries = (view or {}).get("entries") or []
     references = (view or {}).get("references") or []
 
@@ -406,20 +373,19 @@ def _compute_field(root: Path, field_gates: dict):
                          "按词条复审；这是线索不是判决，不自动退役", None))
 
     state = {
-        "enabled": bool(roster or sources),
-        "deployments": len(roster),
+        "enabled": bool(sources),
+        "deployments": len(latest),
         "reports": len(sources),
         "last_report": max(latest.values()).isoformat() if latest else None,
         "per_deployment": [
-            {"id": entry["id"], "owner": entry["owner"],
-             "last_report": latest[entry["id"]].isoformat() if entry["id"] in latest else None,
-             "age_days": (today - latest[entry["id"]].date()).days if entry["id"] in latest else None}
-            for entry in roster
+            {"id": dep,
+             "last_report": stamp.isoformat(),
+             "age_days": (today - stamp.date()).days}
+            for dep, stamp in sorted(latest.items())
         ],
         "local_deployment": local or None,
         "review_window_days": window,
-        "unregistered": unregistered,
-        "never_reported": len(never),
+        "stale_days": stale,
         "overdue": len(overdue),
         "case_review": len(case_review),
         "execution_leads": len(exec_leads),
@@ -890,8 +856,7 @@ def _render_text(payload: dict, findings, broken) -> str:
         lines.append("\n[现场读数明细]（仅 CLI；面板只显示团队合计与覆盖计数）")
         for d in per:
             age = d.get("age_days")
-            lines.append(f"  - {d.get('id')}（{d.get('owner') or '缺 owner'}）："
-                         f"上次上报 {d.get('last_report') or '无'}"
+            lines.append(f"  - {d.get('id')}：上次上报 {d.get('last_report') or '无'}"
                          + (f"（{age} 天前）" if age is not None else ""))
     cov = payload["coverage"]
     lines.append(f"\n[判据覆盖面] 闸门 {cov['gates_evaluated']}/{cov['gates_total']} 条已评估"
