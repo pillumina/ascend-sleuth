@@ -1,0 +1,49 @@
+# 现场读数（部署上报）：一台部署一次上报一份**全量累计**快照。
+#
+# 谁写：scripts/metrics_field.py --apply（知识整理收尾跑一次；数据源是本机 traces/）。
+# 谁读：scripts/build_field.py 聚合成 metrics/field.yaml；脚本与面板不读本文件。
+#
+# 只带比率与分母，不带 session id、不带客户原文；`entries` / `references` 只收**有坏结局**
+# 的条目（case misdiagnosed>0 / reference fix_basis>0），带分母与归因拆分；全量条目不进报告。
+# 每份是截至 generated_at 的全量累计，不是增量——晚到的现场回报会改变同一 session 的结论，
+# 下一份报告覆盖它。追加是唯一写动作，不要改已写下的文件。
+deployment: ascend-sleuth
+generated_at: '2026-12-04T09:16:09+08:00'
+metrics:
+  sessions_total: 6
+  tier2_hit: 1
+  routed_accuracy: null
+  misdiagnosis_rate:
+    ok: 0
+    total: 1
+  by_category_hit:
+    precision:
+      hit: 1
+      total: 1
+    interrupt:
+      hit: 0
+      total: 3
+    performance:
+      hit: 0
+      total: 1
+  feedback_capture:
+    resolved: 1
+    not_resolved: 0
+    partial: 0
+  trace_completeness:
+    ok: 6
+    total: 6
+  triage_miss_classes:
+    lexical_gap: 0
+    semantic_path: 0
+    routed_unrecorded: 0
+    no_triage_event: 0
+  stop_reasons:
+    halted_ask_user: 2
+    resolved_confirmed: 1
+skipped_traces: 0
+skipped_entry_rows: 0
+sources:
+  traces: traces/*.yaml ← 主检出（同一克隆共享侧）（本机共 6 个 session）
+  state: .local/field-state.json（按 session 累积；updated_at 是最近一次更新）
+  entries: metrics/entry-activity.d/（源行；只收有坏结局的条目）

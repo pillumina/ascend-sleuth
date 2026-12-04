@@ -23,5 +23,6 @@
 #       cadence_days: 14
 #       joined_at: 2026-12-03
 #       note: 训练组日常诊断机
-deployments:
 # 一行一台部署，追加式；writer 首次上报时自动追加，配 merge=union 两边都留住。
+deployments:
+- {id: ascend-sleuth, owner: pillumina, cadence_days: 14, joined_at: '2026-12-04'}
