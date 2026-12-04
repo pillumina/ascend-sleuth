@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:4d9c3270e03e)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:0226a42574d6)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:4dd930afcc28)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:342f3dd341cb)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:4d9c3270e03e) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:0226a42574d6) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -474,7 +474,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.6'
+    const PANEL_VERSION = '0.11.7'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7070,7 +7070,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:4dd930afcc28) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:342f3dd341cb) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7456,7 +7456,8 @@ return {
     }
 
     function KbBanner(props) {
-      // key 从 props 透到根节点：两条提示条同屏时它们是同一个数组里的元素，真实 React 要求带 key。
+      // key 从 props 透到根节点：KbBanner 是直接调用的函数，props.key 原样传进来，createElement
+      // 把它取作根元素的 key。两条提示条同屏时它们是同一个数组里的元素，真实 React 要求数组元素带 key。
       return React.createElement('div', { key: props.key, className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
         props.pending
           ? React.createElement('span', { className: 'sleu-kb-bspin', 'aria-hidden': 'true' })
@@ -7687,8 +7688,9 @@ return {
         ? [React.createElement('span', { key: 'spin', className: 'sleu-kb-spin', 'aria-hidden': 'true' }), '同步中']
         : '立即同步')
 
+      // 「重试」与「立即同步」同一做法：动作进行中不消失，置灰不可点。
       const retryAction = () => React.createElement('button', {
-        type: 'button', style: KB_BTN, onClick: () => load(),
+        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(),
       }, '重试')
 
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
@@ -7826,17 +7828,18 @@ return {
       // 加载中那条提示条不带动作：读数还没核对完，「立即同步」与「重试」都不该出现在它旁边。
       if (banner && !banner.action && !loading && canSync) {
         banner.action = syncAction('quiet')
-      } else if (banner && !banner.action && banner.kind === 'err' && !busy) {
+      } else if (banner && !banner.action && banner.kind === 'err' && !loadError) {
+        // 这次读取已经失败时「重试」在上面那条，这里不再重复一颗。
         banner.action = retryAction()
       }
-      // 读取本身失败（调用不到端点）与读到的状态是两件事，分两条说：这次失败单独一条，
-      // 状态照上次读到的分段结果说，不让这次的失败顶掉分段原因与原文。
+      // 读取本身失败（调用不到端点）与读到的状态是两件事，分两条提示条说：这次失败单独一条
+      // 放在最上面，状态照上次读到的分段结果说，不让这次的失败顶掉分段原因与原文。
       let readFailure = null
       if (loadError && !loading) {
         readFailure = status
           ? { kind: 'err', text: '重读失败：' + loadError + '。', hint: '下面仍是上次读到的状态。' }
           : { kind: 'err', text: '读取失败：' + loadError + '。', hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
-        if (!busy) readFailure.action = retryAction()
+        readFailure.action = retryAction()
       }
       const bannerNode = readFailure
         ? [KbBanner(Object.assign({ key: 'read-failure' }, readFailure)),
@@ -7950,7 +7953,7 @@ return {
       )
 
       // 页脚常驻的归属仓一行：读事实；「修改」在同排展开远端下拉，写入走新端点。
-      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（提示条只留一条）。
+      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（同源分歧的提示只留一条）。
       let identityText = readFailed ? '归属仓：读不到（这次读取失败）' : '归属仓：读不到'
       if (data) {
         if (identityRemote) {

@@ -184,6 +184,16 @@ function countClass(tree, cls) {
   })
   return n
 }
+// 提示条按版面顺序取：两条同屏时要能断言谁在上、谁带动作。
+function bannersOf(tree) {
+  const out = []
+  walk(tree, el => {
+    if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes('sleu-kb-banner')) {
+      out.push({ cls: el.props.className, text: textOf(el) })
+    }
+  })
+  return out
+}
 
 // ── 客户端：装配整页并渲染知识库子页 ────────────────────────────────────────
 const styleTags = []
@@ -684,18 +694,69 @@ section('[知识库 · 客户端] 已有读数时重读失败：这次的失败�
   clickButton(tree, '重试')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const text = textOf(tree)
+  const banners = bannersOf(tree)
   check(text.indexOf('重读失败：重读也失败') >= 0 && text.indexOf('下面仍是上次读到的状态。') >= 0,
     '重读失败单独一条，并说明下面是上次读到的', text.slice(0, 400))
   check(text.indexOf('读不到远端列表：本机脚本报错。') >= 0 && text.indexOf('raw detail') >= 0
     && text.indexOf('先更新检出；脚本到位后重开本页。') >= 0,
     '上次读到的分段原因、下一步与原文 detail 仍在', text.slice(0, 600))
-  check(countClass(tree, 'sleu-kb-banner') === 2, '两条提示条：这次失败一条、上次状态一条',
-    String(countClass(tree, 'sleu-kb-banner')))
+  check(banners.length === 2, '两条提示条：这次失败一条、上次状态一条', String(banners.length))
+  check(banners.length === 2 && banners[0].text.indexOf('重读失败：重读也失败') >= 0
+    && banners[0].text.indexOf('重试') >= 0 && /is-err/.test(banners[0].cls),
+    '这次失败那条在最上面、按错误样式显示，并带「重试」', JSON.stringify(banners).slice(0, 360))
+  check(banners.length === 2 && banners[1].text.indexOf('读不到远端列表：本机脚本报错。') >= 0
+    && banners[1].text.indexOf('raw detail') >= 0 && banners[1].text.indexOf('重试') < 0,
+    '下面那条是上次读到的分段原因与原文，不再重复一颗「重试」', JSON.stringify(banners).slice(0, 360))
   check(text.indexOf('读取失败：') < 0 && text.indexOf('检查本页所在目录是不是仓库根') < 0,
     '不再用首屏那条泛化提示顶掉分段原因')
   check(text.indexOf('v1a2b3c') >= 0 && text.indexOf('来源：个人设置') >= 0,
     '读数与开关来源仍是上次读到的')
-  check(!!findButton(tree, '重试'), '这次的失败给「重试」')
+}
+
+section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
+{
+  // 端点可达但报失败：与首屏整条读取失败同一套说法，提示条给端点自己的原因与原文。
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => ({ ok: false, code: 'E_NOT_GIT', message: '当前目录不是 git 检出', detail: 'raw detail' }),
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('读取失败：当前目录不是 git 检出。') >= 0 && text.indexOf('raw detail') >= 0
+    && !!findButton(tree, '重试'), '提示条给端点的原因、原文与「重试」', text.slice(0, 240))
+  const BAD = ['从未核对', '未记录', '未核对', '读不出', '未读到配置', '读不到远端列表',
+    '本机没有配置远端', '同步源无处可选']
+  const bad = BAD.filter(word => text.indexOf(word) >= 0)
+  check(bad.length === 0, '不冒充「没核对 / 没记录 / 没有远端」', bad.join('、') + ' | ' + text.slice(0, 400))
+  check((text.match(/读不到/g) || []).length === 5 && (text.match(/来源：这次没读到/g) || []).length === 5
+    && text.indexOf('这次没读到本机状态') >= 0 && text.indexOf('归属仓：读不到（这次读取失败）') >= 0,
+    '四个读数、五行来源、同步源卡片与归属仓一行说法一致', text.slice(0, 600))
+  check(countClass(tree, 'sleu-kb-banner') === 1, '只有一条提示条', String(countClass(tree, 'sleu-kb-banner')))
+}
+
+section('[知识库 · 客户端] 重读失败后状态提示条照常带动作；动作进行中「重试」置灰')
+{
+  // 已有读数（落后 12、可同步）时换会话重读失败：这次失败一条在上，状态提示条在下并带
+  // 「立即同步」。同步进行中「重试」置灰，不会再起一次读取。
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': (args) => (args && args.sessionId === 's2'
+      ? Promise.reject(new Error('重读也失败'))
+      : showPayload()),
+    'ascend-kb-sync-merge': () => new Promise(() => {}),
+  })
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  const banners = bannersOf(tree)
+  check(banners.length === 2 && banners[0].text.indexOf('重读失败：重读也失败') >= 0
+    && banners[1].text.indexOf('落后 12 个提交') >= 0 && banners[1].text.indexOf('立即同步') >= 0,
+    '这次失败一条在上，状态提示条在下并带「立即同步」', JSON.stringify(banners).slice(0, 400))
+  const retry = findButton(tree, '重试')
+  check(!!retry && retry.props.disabled === false, '没有动作进行时「重试」可点')
+  clickButton(tree, '立即同步')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  const busyRetry = findButton(tree, '重试')
+  check(!!busyRetry && busyRetry.props.disabled === true, '同步进行中「重试」置灰')
+  check(calls.filter(c => c.endpoint === 'ascend-kb-sync-show').length === 2, '没有再起一次读取',
+    String(calls.filter(c => c.endpoint === 'ascend-kb-sync-show').length))
 }
 
 section('[知识库 · 客户端] 换会话重读：提示条只有进行中；上一条先回来不放开锁')

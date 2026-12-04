@@ -383,7 +383,8 @@ return {
     }
 
     function KbBanner(props) {
-      // key 从 props 透到根节点：两条提示条同屏时它们是同一个数组里的元素，真实 React 要求带 key。
+      // key 从 props 透到根节点：KbBanner 是直接调用的函数，props.key 原样传进来，createElement
+      // 把它取作根元素的 key。两条提示条同屏时它们是同一个数组里的元素，真实 React 要求数组元素带 key。
       return React.createElement('div', { key: props.key, className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
         props.pending
           ? React.createElement('span', { className: 'sleu-kb-bspin', 'aria-hidden': 'true' })
@@ -614,8 +615,9 @@ return {
         ? [React.createElement('span', { key: 'spin', className: 'sleu-kb-spin', 'aria-hidden': 'true' }), '同步中']
         : '立即同步')
 
+      // 「重试」与「立即同步」同一做法：动作进行中不消失，置灰不可点。
       const retryAction = () => React.createElement('button', {
-        type: 'button', style: KB_BTN, onClick: () => load(),
+        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(),
       }, '重试')
 
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
@@ -753,17 +755,18 @@ return {
       // 加载中那条提示条不带动作：读数还没核对完，「立即同步」与「重试」都不该出现在它旁边。
       if (banner && !banner.action && !loading && canSync) {
         banner.action = syncAction('quiet')
-      } else if (banner && !banner.action && banner.kind === 'err' && !busy) {
+      } else if (banner && !banner.action && banner.kind === 'err' && !loadError) {
+        // 这次读取已经失败时「重试」在上面那条，这里不再重复一颗。
         banner.action = retryAction()
       }
-      // 读取本身失败（调用不到端点）与读到的状态是两件事，分两条说：这次失败单独一条，
-      // 状态照上次读到的分段结果说，不让这次的失败顶掉分段原因与原文。
+      // 读取本身失败（调用不到端点）与读到的状态是两件事，分两条提示条说：这次失败单独一条
+      // 放在最上面，状态照上次读到的分段结果说，不让这次的失败顶掉分段原因与原文。
       let readFailure = null
       if (loadError && !loading) {
         readFailure = status
           ? { kind: 'err', text: '重读失败：' + loadError + '。', hint: '下面仍是上次读到的状态。' }
           : { kind: 'err', text: '读取失败：' + loadError + '。', hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
-        if (!busy) readFailure.action = retryAction()
+        readFailure.action = retryAction()
       }
       const bannerNode = readFailure
         ? [KbBanner(Object.assign({ key: 'read-failure' }, readFailure)),
@@ -877,7 +880,7 @@ return {
       )
 
       // 页脚常驻的归属仓一行：读事实；「修改」在同排展开远端下拉，写入走新端点。
-      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（提示条只留一条）。
+      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（同源分歧的提示只留一条）。
       let identityText = readFailed ? '归属仓：读不到（这次读取失败）' : '归属仓：读不到'
       if (data) {
         if (identityRemote) {
