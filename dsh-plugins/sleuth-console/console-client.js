@@ -125,7 +125,16 @@ return {
         border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
         vertical-align:-1px;animation:sleu-kb-rot .9s linear infinite}
       @keyframes sleu-kb-rot{to{transform:rotate(360deg)}}
-      .sleu-kb-skel{height:52px;border-radius:var(--r-md)}
+      /* 状态位里的 spinner：与按钮里的 .sleu-kb-spin 同一圈线，只是按提示条的基线对齐。 */
+      .sleu-kb-bspin{width:10px;height:10px;margin-top:5px;flex:0 0 auto;box-sizing:border-box;
+        border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
+        animation:sleu-kb-rot .9s linear infinite}
+      /* 加载中：页面结构照常出，只有读数是占位条。占位条沿用两个面板的 .sleu-skel（同一套微光），
+         这里只定对齐，不另起一套动效。 */
+      .sleu-kb-bar{display:inline-block;vertical-align:middle}
+      /* 读数到位时淡入一次：只在「加载中 → 有数据」那一次触发，动作后的刷新不重播。 */
+      .sleu-kb.is-ready .sleu-kb-v,.sleu-kb.is-ready .sleu-kb-banner{animation:sleu-kb-in var(--m-base) var(--e-out)}
+      @keyframes sleu-kb-in{from{opacity:0}to{opacity:1}}
       @media (prefers-reduced-motion: reduce){
         .sleu-console,.sleu-console *{transition-duration:.001ms !important;animation-duration:.001ms !important;animation-delay:0ms !important}
       }
@@ -365,9 +374,19 @@ return {
       )
     }
 
+    // 加载中的占位条：顶替读数的位置，尺寸照真读数给，数据到位时不跳版。
+    function KbBar(props) {
+      return React.createElement('span', {
+        className: 'sleu-kb-bar sleu-skel', 'aria-hidden': 'true',
+        style: { width: props.width, height: props.height },
+      })
+    }
+
     function KbBanner(props) {
       return React.createElement('div', { className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
-        React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
+        props.pending
+          ? React.createElement('span', { className: 'sleu-kb-bspin', 'aria-hidden': 'true' })
+          : React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
         React.createElement('div', { className: 'sleu-kb-bmain' },
           React.createElement('div', null, props.text),
           props.hint ? React.createElement('div', { className: 'sleu-kb-bhint' }, props.hint) : null,
@@ -404,8 +423,9 @@ return {
       const [identityEdit, setIdentityEdit] = React.useState(false)
       const [identityPick, setIdentityPick] = React.useState('')
 
-      // 首屏挂载才显示骨架屏；动作之后的刷新都走 silent：保留已有读数、结果提示与卡片，
-      // 原地换新。同步进行中也不换骨架屏——按钮与 aria-busy 表达"正在做"。
+      // 首屏读数回来之前不换整页：页面结构照常出，只有读数是占位条，状态位说「正在读取」。
+      // 动作之后的刷新都走 silent：保留已有读数、结果提示与卡片，原地换新。同步进行中也不回占位——
+      // 按钮与 aria-busy 表达"正在做"。
       const adopt = React.useCallback((payload, keepDraft) => {
         setStatus(payload)
         setDraft((prev) => (keepDraft && prev ? prev : kbDraftOf(payload)))
@@ -421,6 +441,8 @@ return {
           })
       }, [sessionId, adopt])
       React.useEffect(() => { load() }, [load])
+      // 只有"还没有任何读数"才算加载中：读数一旦到手，后面的刷新都不退回占位。
+      const pending = loading && !status
 
       const sync = status && status.sync ? status.sync : null
       const data = sync && sync.ok === true ? sync.data : null
@@ -566,16 +588,6 @@ return {
         setDirty(true)
       }
 
-      if (loading) {
-        return React.createElement('div', { className: 'sleu-kb' },
-          React.createElement('div', { className: 'sleu-kb-grid' },
-            React.createElement('div', { key: 's1', className: 'sleu-kb-skel sleu-skel' }),
-            React.createElement('div', { key: 's2', className: 'sleu-kb-skel sleu-skel' }),
-            React.createElement('div', { key: 's3', className: 'sleu-kb-skel sleu-skel' }),
-            React.createElement('div', { key: 's4', className: 'sleu-kb-skel sleu-skel' })),
-          React.createElement('div', { className: 'sleu-kb-hint', style: { paddingTop: 12 } }, '读取本机状态……'))
-      }
-
       const syncAction = (kind) => React.createElement('button', {
         type: 'button',
         style: kind === 'primary' ? KB_BTN_PRIMARY : KB_BTN,
@@ -588,7 +600,10 @@ return {
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
       // 动作位单独算：同步可做时任何一条提示都带着它，做完一次动作不必先关掉提示才能再做。
       let banner = null
-      if (flash) {
+      if (pending) {
+        // 状态位加载中就说加载中：读数回来后同一条位置换成真实状态，读者不必重新找。
+        banner = { kind: 'muted', pending: true, text: '正在读取本机状态' }
+      } else if (flash) {
         // 同源分歧只出一条：结果提示若是这类原因，直接换成带按钮的那条，不再另起一行。
         banner = flash.code === 'E_SAME_REPO' ? identityPrompt('same')
           : (flash.code === 'E_IDENTITY' ? identityPrompt('reset') : Object.assign({}, flash))
@@ -726,9 +741,11 @@ return {
       const bannerNode = banner ? KbBanner(banner) : null
 
       const remoteValue = draft ? draft.remote : ''
-      const remoteOptions = remotes.map(r => React.createElement('option', { key: 'r-' + r.name, value: r.name },
-        r.name + (r.host ? ' · ' + r.host : '') + (r.last_used ? ' · 上次使用 ' + kbStamp(r.last_used) : '')))
-      if (remoteValue && !remotes.some(r => r && r.name === remoteValue)) {
+      const remoteOptions = pending
+        ? [React.createElement('option', { key: 'r-pending', value: '' }, '读取中')]
+        : remotes.map(r => React.createElement('option', { key: 'r-' + r.name, value: r.name },
+          r.name + (r.host ? ' · ' + r.host : '') + (r.last_used ? ' · 上次使用 ' + kbStamp(r.last_used) : '')))
+      if (!pending && remoteValue && !remotes.some(r => r && r.name === remoteValue)) {
         remoteOptions.unshift(React.createElement('option', { key: 'r-stale', value: remoteValue },
           remoteValue + ' · 本机没有这个远端'))
       }
@@ -752,7 +769,7 @@ return {
             disabled: !canSave || !dirty,
             onClick: doSave,
           }, busy === 'save' ? '保存中' : '保存')),
-        remotes.length === 0
+        remotes.length === 0 && !pending
           ? React.createElement('div', { className: 'sleu-kb-empty' },
             offline
               ? '离线部署：不读同步源。'
@@ -767,7 +784,7 @@ return {
                 className: 'sleu-kb-select',
                 'aria-label': '同步源远端',
                 value: remoteValue,
-                disabled: offline || !!busy,
+                disabled: pending || offline || !!busy,
                 onChange: (e) => setRemote(e.target.value),
               }, remoteOptions)),
             React.createElement('div', { className: 'sleu-kb-field' },
@@ -777,21 +794,28 @@ return {
                 className: 'sleu-kb-select',
                 'aria-label': '同步源分支',
                 value: draft ? draft.branch : '',
-                disabled: offline || !!busy || branchList.length === 0,
+                disabled: pending || offline || !!busy || branchList.length === 0,
                 onChange: (e) => setBranch(e.target.value),
-              }, branchList.length
-                ? branchList.map(b => React.createElement('option', { key: 'b-' + b, value: b }, b))
-                : React.createElement('option', { value: '' }, '远端没给分支'))),
+              }, pending
+                ? React.createElement('option', { key: 'b-pending', value: '' }, '读取中')
+                : (branchList.length
+                  ? branchList.map(b => React.createElement('option', { key: 'b-' + b, value: b }, b))
+                  : React.createElement('option', { value: '' }, '远端没给分支')))),
             lastUsed ? React.createElement('div', { className: 'sleu-kb-hint' }, '上次使用：' + lastUsed) : null),
         dirty ? React.createElement('div', { className: 'sleu-kb-dirty' },
           '有未保存的改动。点「保存」写进 ' + KB_SETTINGS_PATH + '。') : null,
       )
 
+      // 「来源：」这一行加载中是占位条：有读数前不写「未读到配置」，那会被读成读失败。
+      const sourceLine = () => React.createElement('div', { className: 'sleu-kb-switch-src' },
+        pending ? '来源：' : '来源：' + cfgSource,
+        pending ? React.createElement(KbBar, { width: 96, height: 10 }) : null)
+
       const switchRow = (title, desc, key) => React.createElement('div', { className: 'sleu-kb-switch-row', key: key },
         React.createElement('div', { className: 'sleu-kb-switch-main' },
           React.createElement('div', { className: 'sleu-kb-switch-t' }, title),
           React.createElement('div', { className: 'sleu-kb-switch-d' }, desc),
-          React.createElement('div', { className: 'sleu-kb-switch-src' }, '来源：' + cfgSource)),
+          sourceLine()),
         React.createElement(KbSwitch, {
           label: title,
           checked: !!(draft && draft[key]),
@@ -810,7 +834,7 @@ return {
           React.createElement('div', { className: 'sleu-kb-switch-main' },
             React.createElement('div', { className: 'sleu-kb-switch-t' }, '检查间隔'),
             React.createElement('div', { className: 'sleu-kb-switch-d' }, '「提醒检查」打开时按这个间隔检查一次。'),
-            React.createElement('div', { className: 'sleu-kb-switch-src' }, '来源：' + cfgSource)),
+            sourceLine()),
           React.createElement('select', {
             className: 'sleu-kb-select',
             'aria-label': '检查间隔',
@@ -838,7 +862,9 @@ return {
       const identityRow = React.createElement('div', {
         className: 'sleu-kb-idrow' + (identityIssue ? ' is-warn' : ''),
       },
-        React.createElement('span', { className: 'sleu-kb-id' }, identityText),
+        React.createElement('span', { className: 'sleu-kb-id' },
+          pending ? '归属仓：' : identityText,
+          pending ? React.createElement(KbBar, { width: 180, height: 11 }) : null),
         data ? React.createElement('button', {
           type: 'button', style: KB_BTN, disabled: !!busy,
           onClick: () => {
@@ -876,22 +902,29 @@ return {
       const remoteRev = data && data.remote_rev ? data.remote_rev : ''
       const lastChecked = data && data.last_checked ? data.last_checked : ''
 
-      return React.createElement('div', { className: 'sleu-kb', 'aria-busy': busy ? 'true' : 'false' },
+      return React.createElement('div', {
+        className: 'sleu-kb' + (pending ? '' : ' is-ready'),
+        'aria-busy': (busy || pending) ? 'true' : 'false',
+      },
         React.createElement('div', { className: 'sleu-kb-grid' },
           React.createElement(KbStat, { key: 'local', label: '本机版本',
-            value: localRev ? 'v' + kbShortRev(localRev) : '未记录',
-            tone: localRev ? '' : 'muted' }),
+            value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
+              : (localRev ? 'v' + kbShortRev(localRev) : '未记录'),
+            tone: pending ? '' : (localRev ? '' : 'muted') }),
           React.createElement(KbStat, { key: 'remote', label: '远端版本',
-            value: remoteRev ? 'v' + kbShortRev(remoteRev) : (offline ? '不检查' : '未核对'),
-            tone: remoteRev ? '' : 'muted' }),
+            value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
+              : (remoteRev ? 'v' + kbShortRev(remoteRev) : (offline ? '不检查' : '未核对')),
+            tone: pending ? '' : (remoteRev ? '' : 'muted') }),
           React.createElement(KbStat, { key: 'behind', label: '落后',
-            value: behindKnown ? String(data.behind) : (lastChecked ? '读不出' : '未核对'),
-            unit: behindKnown ? '个提交' : '',
-            tone: behindTone,
-            note: behindNote }),
+            value: pending ? React.createElement(KbBar, { width: 44, height: 18 })
+              : (behindKnown ? String(data.behind) : (lastChecked ? '读不出' : '未核对')),
+            unit: !pending && behindKnown ? '个提交' : '',
+            tone: pending ? '' : behindTone,
+            note: pending ? '' : behindNote }),
           React.createElement(KbStat, { key: 'checked', label: '上次核对',
-            value: lastChecked ? kbAgo(lastChecked) : '从未核对',
-            tone: lastChecked ? '' : 'muted' })),
+            value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
+              : (lastChecked ? kbAgo(lastChecked) : '从未核对'),
+            tone: pending ? '' : (lastChecked ? '' : 'muted') })),
         bannerNode,
         sourceCard,
         switches,

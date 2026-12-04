@@ -4,7 +4,7 @@
 // 跑法：node dsh-plugins/dsh-sleuth-panels/test/knowledge-tab-smoke.mjs
 //
 // 它证明不了真实页面的排版与点击：
-//   客户端：默认态 / 落后态 / 开关关闭 / 空态（无远端）/ 失败态（超时、非检出、
+//   客户端：加载中（结构先出、读数占位）/ 默认态 / 落后态 / 开关关闭 / 空态（无远端）/ 失败态（超时、非检出、
 //           脚本缺失、远端列表读不到）/ 离线授权与已关闭 / 从未核对 / 未拉取 / 合并结果三种 /
 //           保存与同步发出的 RPC 与参数 / 有未保存改动时的按钮态；
 //   宿主半：三条 ascend-kb-sync-* 端点的 JSON 形状（对齐 scripts/kb_sync.py 与
@@ -519,7 +519,39 @@ section('[知识库 · 客户端] 默认 origin 不存在：不误报解析不�
   check(text.indexOf('本机与远端一致') >= 0, '其余状态照常显示', text.slice(0, 200))
 }
 
-section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架屏')
+section('[知识库 · 客户端] 加载中：结构先出，读数占位')
+{
+  // 首屏读数没回来之前：页面结构照常出，读数位是占位条，状态位说「正在读取」。
+  // 加载中不写「没有远端」「未记录」这类结论——那会被读成读到了坏结果。
+  let resolveShow = null
+  const pendingShow = new Promise((resolve) => { resolveShow = resolve })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => pendingShow })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0, '状态位说正在读取', text.slice(0, 200))
+  check(text.indexOf('本机版本') >= 0 && text.indexOf('同步源') >= 0 && text.indexOf('自动检查更新') >= 0,
+    '结构先出：读数标签、同步源卡片与开关都在', text.slice(0, 400))
+  check(text.indexOf('本机没有配置远端') < 0 && text.indexOf('未记录') < 0
+    && text.indexOf('从未核对') < 0 && text.indexOf('归属仓：读不到') < 0
+    && text.indexOf('未读到配置') < 0, '加载中不冒充没数据', text.slice(0, 400))
+  check(hasClass(tree, 'sleu-kb-bar') && hasClass(tree, 'sleu-kb-bspin'),
+    '读数位是占位条，状态位带 spinner')
+  check(!hasClass(tree, 'sleu-kb-skel'), '不再有整块的旧骨架屏')
+  check(!!findByProp(tree, 'aria-busy', 'true'), '加载中整块标 aria-busy')
+  check(switchesOf(tree).every(el => el.props.disabled === true), '加载中禁用开关')
+  check(selectsOf(tree).every(el => el.props.disabled === true), '加载中禁用下拉')
+  check(!findButton(tree, '重试') && !findButton(tree, '立即同步'), '加载中不给动作按钮')
+
+  resolveShow(showPayload())
+  const done = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const doneText = textOf(done)
+  check(doneText.indexOf('正在读取本机状态') < 0 && doneText.indexOf('v1a2b3c') >= 0,
+    '读数到位后占位换成真值', doneText.slice(0, 240))
+  check(!hasClass(done, 'sleu-kb-bar') && !hasClass(done, 'sleu-kb-bspin'), '到位后没有占位条与 spinner')
+  check(!findByProp(done, 'aria-busy', 'true'), '到位后不再标 aria-busy')
+}
+
+section('[知识库 · 客户端] 同步进行中：保留页面，不回占位')
 {
   let resolveMerge = null
   const mergePromise = new Promise((resolve) => { resolveMerge = resolve })
@@ -531,7 +563,7 @@ section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架�
   clickButton(tree, '立即同步')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const busyText = textOf(tree)
-  check(busyText.indexOf('读取本机状态') < 0, '同步进行中不显示骨架屏', busyText.slice(0, 200))
+  check(busyText.indexOf('读取本机状态') < 0, '同步进行中不回占位', busyText.slice(0, 200))
   check(busyText.indexOf('本机版本') >= 0 && busyText.indexOf('v1a2b3c') >= 0,
     '同步进行中已有读数还在', busyText.slice(0, 240))
   check(busyText.indexOf('同步中') >= 0, '进行中按钮文案为「同步中」', busyText.slice(-320))
@@ -548,7 +580,7 @@ section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架�
   check(doneText.indexOf('已经是最新，没有要合并的提交') >= 0, '动作结束后结果提示落到页面上',
     doneText.slice(0, 240))
   check(doneText.indexOf('v1a2b3c') >= 0 && doneText.indexOf('读取本机状态') < 0,
-    '动作后的刷新不再闪骨架屏')
+    '动作后的刷新不再闪占位')
 }
 
 section('[知识库 · 客户端] 空态：没有远端')
