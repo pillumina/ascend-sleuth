@@ -179,6 +179,17 @@ def _merge_next_step(result: dict) -> str:
                 f"先 rebase 或另开分支处理")
     if reason == "merge-in-progress":
         return "有进行中的 merge/rebase/cherry-pick，未自动合并；先结束它再试"
+    if reason == "untracked-collision":
+        if result.get("collisions_truncated"):
+            return ("未跟踪同名文件超过上限，未自动合并；"
+                    "先跑 python3 scripts/kb_sync.py --show 看清单")
+        if result.get("archive_error"):
+            return (f"归档本地未入库信号失败（{result['archive_error']}），未自动合并；"
+                    f"检查 .local/kb-sync-archive 的写权限后重试")
+        blocked = result.get("collisions_block") or []
+        listing = "、".join(str(p) for p in blocked[:3]) or "未跟踪文件"
+        return (f"本地有未跟踪的同名文件或目录会挡住合并：{listing}；"
+                f"移走或提交后再 git merge --ff-only {remote_ref}")
     if reason == "auto-merge-off":
         return f"自动合并已关闭（sync.auto_merge = false）；要同步：git merge --ff-only {remote_ref}"
     if reason == "same-repo":
@@ -200,6 +211,10 @@ def sync_hint(result: dict) -> str:
         behind_text = behind if isinstance(behind, int) else 0
         hint = (f"已同步知识库到 {local_rev}（原 {before}，落后 {behind_text} 个提交）。"
                 f"本会话的流程文件仍是旧版，下次会话生效。")
+        rescued = result.get("rescued") or []
+        if rescued:
+            hint += (f" 已把 {len(rescued)} 个本地未入库信号归档到 "
+                     f"{result.get('archive_dir')}。")
         surface = result.get("surface")
         if isinstance(surface, dict) and isinstance(surface.get("panel"), int) \
                 and surface["panel"] > 0:

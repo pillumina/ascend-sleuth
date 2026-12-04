@@ -661,6 +661,103 @@ section('[知识库 · 客户端] 状态：离线授权 / 已关闭 / 从未核�
   }
 }
 
+section('[知识库 · 客户端] 合并前同名文件：预告与归档回执')
+{
+  const payload = showPayload()
+  Object.assign(payload.sync.data, {
+    collisions: ['proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: [],
+  })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('这次同步会先把 1 个本地未入库信号归档到 .local/kb-sync-archive/') >= 0,
+    '同名文件在信号目录：横幅预告会归档', text.slice(0, 400))
+
+  const blockedPayload = showPayload()
+  Object.assign(blockedPayload.sync.data, {
+    collisions: ['knowledge/a.yaml'],
+    collisions_archive: [],
+    collisions_block: ['knowledge/a.yaml'],
+  })
+  const blocked = await bootClient({ 'ascend-kb-sync-show': () => blockedPayload })
+  const blockedText = textOf(await blocked.runtime.render(blocked.main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(blockedText.indexOf('会挡住合并：knowledge/a.yaml') >= 0,
+    '自动归档目录以外的同名文件：横幅预告会挡住合并', blockedText.slice(0, 400))
+
+  const rescued = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: true, merged_rev: '9f8e7d', previous_rev: '1a2b3c', behind: 12,
+      rescued: ['proposals/signals/a.yaml'], archive_dir: '.local/kb-sync-archive/20261204-112712',
+    }),
+  })
+  let mergedTree = await rescued.runtime.render(rescued.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(mergedTree, '立即同步')
+  mergedTree = await rescued.runtime.render(rescued.main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(mergedTree).indexOf('已归档 1 个本地未入库信号到 .local/kb-sync-archive/20261204-112712') >= 0,
+    '合并回执说清归档数量与目录', textOf(mergedTree).slice(0, 400))
+
+  const blockedMerge = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: false, reason_code: 'E_UNTRACKED',
+      blocking_paths: ['knowledge/a.yaml'],
+    }),
+  })
+  let blockedTree = await blockedMerge.runtime.render(blockedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(blockedTree, '立即同步')
+  blockedTree = await blockedMerge.runtime.render(blockedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  const blockedMergeText = textOf(blockedTree)
+  check(blockedMergeText.indexOf('本地有 1 个未跟踪的同名文件或目录会挡住合并') >= 0,
+    '会挡住合并时把文件数量说出来', blockedMergeText.slice(0, 400))
+  check(blockedMergeText.indexOf('knowledge/a.yaml') >= 0 && blockedMergeText.indexOf('移走或提交') >= 0,
+    '会挡住合并时给文件名与下一步', blockedMergeText.slice(0, 500))
+
+  const truncatedPayload = showPayload()
+  Object.assign(truncatedPayload.sync.data, {
+    collisions: ['proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: [],
+    collisions_truncated: true,
+  })
+  const truncatedShow = await bootClient({ 'ascend-kb-sync-show': () => truncatedPayload })
+  const truncatedText = textOf(await truncatedShow.runtime.render(truncatedShow.main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(truncatedText.indexOf('未跟踪同名文件超过上限，本次不会自动合并') >= 0,
+    '清单超限：横幅只说超限', truncatedText.slice(0, 400))
+  check(truncatedText.indexOf('会先把 1 个') < 0,
+    '清单超限：横幅不再预告归档', truncatedText.slice(0, 400))
+
+  const truncatedMerge = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({ ok: true, merged: false, reason_code: 'E_UNTRACKED', collisions_truncated: true }),
+  })
+  let truncatedTree = await truncatedMerge.runtime.render(truncatedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(truncatedTree, '立即同步')
+  truncatedTree = await truncatedMerge.runtime.render(truncatedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(truncatedTree).indexOf('未跟踪同名文件超过上限') >= 0
+    && textOf(truncatedTree).indexOf('kb_sync.py --show') >= 0,
+    '清单超限：给查看清单的命令', textOf(truncatedTree).slice(0, 400))
+
+  const archiveFailed = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: false, reason_code: 'E_UNTRACKED',
+      archive_error: 'Permission denied',
+      rescued: ['proposals/signals/a.yaml'],
+      archive_dir: '.local/kb-sync-archive/20261204-112712',
+    }),
+  })
+  let failedTree = await archiveFailed.runtime.render(archiveFailed.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(failedTree, '立即同步')
+  failedTree = await archiveFailed.runtime.render(archiveFailed.main.component, { view: 'knowledge', sessionId: 's1' })
+  const failedText = textOf(failedTree)
+  check(failedText.indexOf('归档本地未入库信号失败') >= 0
+    && failedText.indexOf('已归档 1 个本地未入库信号') >= 0,
+    '归档失败：说清失败并报出已归档数量', failedText.slice(0, 400))
+}
+
 section('[知识库 · 客户端] 同步结果：成功 / 未自动合并 / 失败')
 {
   const { runtime, main } = await bootClient({
@@ -1254,6 +1351,50 @@ section('[知识库 · host] 状态与失败分类')
     const value = valueOf(await host.call('ascend-kb-sync-show', {}))
     check(!!value && value.sync.ok === true && value.sync.data.same_repo === false,
       '同源校验不一致：same_repo=false 原样带出', JSON.stringify(value && value.sync).slice(0, 200))
+  }
+
+  const collisionDoc = Object.assign({}, showDoc, {
+    collisions: ['proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: [],
+    collisions_truncated: false,
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --show': () => okStdout(JSON.stringify(collisionDoc)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-show', {}))
+    check(!!value && Array.isArray(value.sync.data.collisions_archive)
+      && value.sync.data.collisions_archive[0] === 'proposals/signals/a.yaml'
+      && Array.isArray(value.sync.data.collisions_block)
+      && value.sync.data.collisions_block.length === 0,
+      'show：同名文件名清单与自动归档分档原样带出', JSON.stringify(value && value.sync.data).slice(0, 320))
+  }
+
+  const untrackedMerge = Object.assign({}, showDoc, {
+    ok: true, merge: 'none', reason: 'untracked-collision',
+    collisions: ['knowledge/a.yaml', 'proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: ['knowledge/a.yaml'],
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --merge': () => okStdout(JSON.stringify(untrackedMerge)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-merge', {}))
+    check(!!value && value.ok === true && value.merged === false && value.reason_code === 'E_UNTRACKED'
+      && Array.isArray(value.blocking_paths) && value.blocking_paths[0] === 'knowledge/a.yaml',
+      '未跟踪文件会挡住合并：归到 E_UNTRACKED 并带清单', JSON.stringify(value))
+  }
+
+  const rescuedMerge = Object.assign({}, showDoc, {
+    ok: true, merge: 'ff-only', local_rev: '9f8e7d', local_rev_before: '1a2b3c',
+    behind: 0, behind_before: 12, reason: '',
+    rescued: ['proposals/signals/a.yaml'],
+    archive_dir: '.local/kb-sync-archive/20261204-112712',
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --merge': () => okStdout(JSON.stringify(rescuedMerge)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-merge', {}))
+    check(!!value && value.merged === true && Array.isArray(value.rescued)
+      && value.rescued.length === 1 && value.archive_dir.indexOf('kb-sync-archive') >= 0,
+      '合并前归档：rescued 与 archive_dir 带出', JSON.stringify(value))
   }
 
   const dirtyMerge = Object.assign({}, showDoc, { ok: false, reason: 'dirty' })

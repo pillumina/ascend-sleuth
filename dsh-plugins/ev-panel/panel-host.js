@@ -404,6 +404,9 @@ return {
       if (r === 'disabled') return { code: 'E_DISABLED', message: '同步已关闭（个人设置）' }
       if (r === 'offline') return { code: 'E_OFFLINE', message: '离线部署（deployment.yaml）' }
       if (r === 'dirty') return { code: 'E_DIRTY', message: '工作区有未提交改动' }
+      if (r === 'untracked-collision') {
+        return { code: 'E_UNTRACKED', message: '本地有未跟踪的同名文件或目录会挡住合并' }
+      }
       if (r === 'not-ff' || r === 'not-ancestor') return { code: 'E_NOT_FF', message: '本地提交不能快进' }
       if (r === 'branch-mismatch') return { code: 'E_BRANCH', message: '当前不在配置分支上' }
       if (r === 'merge-in-progress') return { code: 'E_MERGE_IN_PROGRESS', message: '上一次合并还没结束' }
@@ -476,6 +479,14 @@ return {
         // 改动面计数（含 dsh-plugins/ 的 panel）：面板据此在「落后 N 个提交」里预告这次合并
         // 会带进面板代码、要重启 DSH。旧脚本没有这一项时给 null，面板不说。
         surface: doc.surface && typeof doc.surface === 'object' ? doc.surface : null,
+        // 合并前同名文件：上游会带上、本机同名的未跟踪文件。proposals/signals/ 下的
+        // 点同步时会被归档；其余会挡住合并。旧脚本没有这些字段时给 null/空，面板不预告。
+        collisions: Array.isArray(doc.collisions) ? doc.collisions.map(v => String(v)) : null,
+        collisions_archive: Array.isArray(doc.collisions_archive)
+          ? doc.collisions_archive.map(v => String(v)) : [],
+        collisions_block: Array.isArray(doc.collisions_block)
+          ? doc.collisions_block.map(v => String(v)) : [],
+        collisions_truncated: doc.collisions_truncated === true,
         config: null,
       }
       // 上一次 fetch 的失败（脚本从状态文件读出 last_reason / last_error）：页面重新打开后
@@ -693,6 +704,14 @@ return {
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,
+        // 合并前归档了哪些文件（自动归档目录内的同名文件）与归档目录；没有归档时为空。
+        rescued: Array.isArray(doc.rescued) ? doc.rescued.map(v => String(v)) : [],
+        archive_dir: syncStr(doc.archive_dir),
+        archive_error: syncStr(doc.archive_error),
+        // 会挡住合并的未跟踪文件（自动归档目录以外）：面板报清单与下一步，不把文件名丢在这里。
+        blocking_paths: Array.isArray(doc.collisions_block)
+          ? doc.collisions_block.map(v => String(v)) : [],
+        collisions_truncated: doc.collisions_truncated === true,
       }
     })
 

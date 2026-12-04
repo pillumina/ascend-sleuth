@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:908bcc9f79b6)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:3232d12fd6fe)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:908bcc9f79b6) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:3232d12fd6fe) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.2'
+    const PANEL_VERSION = '0.11.3'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3556,7 +3556,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:717410b650e4) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b66d7e2f47af) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -3963,6 +3963,9 @@ return {
       if (r === 'disabled') return { code: 'E_DISABLED', message: '同步已关闭（个人设置）' }
       if (r === 'offline') return { code: 'E_OFFLINE', message: '离线部署（deployment.yaml）' }
       if (r === 'dirty') return { code: 'E_DIRTY', message: '工作区有未提交改动' }
+      if (r === 'untracked-collision') {
+        return { code: 'E_UNTRACKED', message: '本地有未跟踪的同名文件或目录会挡住合并' }
+      }
       if (r === 'not-ff' || r === 'not-ancestor') return { code: 'E_NOT_FF', message: '本地提交不能快进' }
       if (r === 'branch-mismatch') return { code: 'E_BRANCH', message: '当前不在配置分支上' }
       if (r === 'merge-in-progress') return { code: 'E_MERGE_IN_PROGRESS', message: '上一次合并还没结束' }
@@ -4035,6 +4038,14 @@ return {
         // 改动面计数（含 dsh-plugins/ 的 panel）：面板据此在「落后 N 个提交」里预告这次合并
         // 会带进面板代码、要重启 DSH。旧脚本没有这一项时给 null，面板不说。
         surface: doc.surface && typeof doc.surface === 'object' ? doc.surface : null,
+        // 合并前同名文件：上游会带上、本机同名的未跟踪文件。proposals/signals/ 下的
+        // 点同步时会被归档；其余会挡住合并。旧脚本没有这些字段时给 null/空，面板不预告。
+        collisions: Array.isArray(doc.collisions) ? doc.collisions.map(v => String(v)) : null,
+        collisions_archive: Array.isArray(doc.collisions_archive)
+          ? doc.collisions_archive.map(v => String(v)) : [],
+        collisions_block: Array.isArray(doc.collisions_block)
+          ? doc.collisions_block.map(v => String(v)) : [],
+        collisions_truncated: doc.collisions_truncated === true,
         config: null,
       }
       // 上一次 fetch 的失败（脚本从状态文件读出 last_reason / last_error）：页面重新打开后
@@ -4252,6 +4263,14 @@ return {
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,
+        // 合并前归档了哪些文件（自动归档目录内的同名文件）与归档目录；没有归档时为空。
+        rescued: Array.isArray(doc.rescued) ? doc.rescued.map(v => String(v)) : [],
+        archive_dir: syncStr(doc.archive_dir),
+        archive_error: syncStr(doc.archive_error),
+        // 会挡住合并的未跟踪文件（自动归档目录以外）：面板报清单与下一步，不把文件名丢在这里。
+        blocking_paths: Array.isArray(doc.collisions_block)
+          ? doc.collisions_block.map(v => String(v)) : [],
+        collisions_truncated: doc.collisions_truncated === true,
       }
     })
 

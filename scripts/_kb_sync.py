@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,14 @@ FAILURE_COOLDOWN_S = 600
 # fetch 失败时保留的 git 原始输出上限（字符）。状态文件与面板都读这一份。
 FETCH_ERROR_LIMIT = 300
 SURFACE_KEYS = ("knowledge", "routing", "reference", "methodology", "panel", "other")
+
+# 合并前归档本地未跟踪文件的位置（主检出、gitignored）。与 signals 的 `.swept/` 分开：
+# 那边是「周批 PR 被丢弃时可取回」，这边是「上游已经带上同名文件，本地这份只是撞名」。
+ARCHIVE_REL = Path(".local") / "kb-sync-archive"
+# 允许自动归档的目录：本地运行时件，之后会被上游跟踪。不在这些目录里的同名文件只报不挪。
+AUTO_ARCHIVE_DIRS = ("proposals/signals/",)
+# 面板与 trace 一次最多显示这么多路径；超过就不自动合并（截断的清单不足以判断）。
+COLLISION_LIMIT = 50
 
 
 def state_path(root: Path) -> Path:
@@ -392,6 +401,148 @@ def classify_surface(path: str) -> str:
     return "other"
 
 
+# ---------------------------------------------------------------- 合并前同名文件
+#
+# `git merge --ff-only` 遇到「上游本次新增或修改、本机同名且未跟踪」的文件会整次中止：
+#   error: The following untracked working tree files would be overwritten by merge
+# 这类文件只有本地运行时件会有（现在只有 `proposals/signals/`：写时未跟踪，周批 sweep 后
+# 变成上游跟踪文件），下称「同名文件」。同名文件必须在合并前处理：合并失败之后只能从 git
+# 原文反推路径，而那段原文没有留在结果里。
+
+def _norm_repo_path(path: str) -> str:
+    """git 输出的路径 → 仓库相对路径（统一正斜杠、去掉开头的 ./）。"""
+    text = str(path or "").replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text
+
+
+def _safe_rel(rel: str) -> bool:
+    """仓库相对路径、且不含 `..`：git 输出的路径只做词法判断，不解析符号链接。"""
+    path = Path(rel)
+    return not path.is_absolute() and ".." not in path.parts
+
+
+def _untracked_set(root: Path, timeout: float):
+    """本机未跟踪、且不被 gitignore 覆盖的文件集合；取不到返回 None。
+
+    被 gitignore 覆盖的文件不算同名文件：实测 `git merge --ff-only` 会直接覆盖它们
+    （不报错），把它们归档反而改了 .gitignore 的语义。
+    """
+    text = _git_text(root, ["ls-files", "--others", "--exclude-standard", "-z"], timeout)
+    if text is None:
+        return None
+    return {p for p in text.split("\0") if p}
+
+
+def collision_paths(root: Path, remote_ref: str, timeout: float):
+    """上游本次新增或修改、本机同名且未跟踪的路径（会挡住 ff-only 合并的那些）。
+
+    只读。取不到时返回 None——调用方按未知处理。
+    """
+    if not remote_ref:
+        return None
+    text = _git_text(
+        root, ["diff", "--name-only", "--no-renames", "-z", "--diff-filter=AM",
+               f"HEAD..{remote_ref}"], timeout)
+    if text is None:
+        return None
+    untracked = _untracked_set(root, timeout)
+    if untracked is None:
+        return None
+    out = []
+    for rel in text.split("\0"):
+        rel = _norm_repo_path(rel)
+        if not rel or not _safe_rel(rel):
+            continue
+        full = Path(root) / rel
+        if not full.exists() and not full.is_symlink():
+            continue
+        # 未跟踪的文件与非空目录都会让 merge 中止；空目录 git 自己能替换成文件，不算。
+        # `ls-files --others` 只列目录里的文件，目录本身要按形态单独收。
+        # 目录只在里面有「未被忽略的未跟踪文件」时才会挡 merge；空目录或内容全被忽略时
+        # git 能直接替换成文件（实测 rc 0）。用未跟踪文件集合判目录内容，省掉读目录。
+        if rel in untracked or (full.is_dir()
+                               and any(item.startswith(rel + "/") for item in untracked)):
+            out.append(rel)
+    return out
+
+
+def auto_archive_path(path: str) -> bool:
+    """这个路径是否在自动归档目录内（本地运行时件，之后会被上游跟踪）。"""
+    rel = _norm_repo_path(path)
+    return any(rel.startswith(prefix) for prefix in AUTO_ARCHIVE_DIRS)
+
+
+def _archive_dest(root: Path, stamp: str) -> Path:
+    """本次归档的目录；同一秒内跑两次时加序号。创建用独占模式，不覆盖已有的。
+
+    `FileExistsError` 只有「时间戳目录已经存在」才能重试。父级不是目录时，Windows 上
+    `Path.mkdir(parents=True)` 也会抛 `FileExistsError`（从父级带上来），当成重号会无限重试。
+    """
+    base = repo_root(Path(root)) / ARCHIVE_REL
+    n = 1
+    while n <= 1000:
+        dest = base / (stamp if n == 1 else f"{stamp}-{n}")
+        try:
+            dest.mkdir(parents=True, exist_ok=False)
+            return dest
+        except FileExistsError:
+            if dest.is_dir():
+                n += 1
+                continue
+            raise
+    raise OSError(f"归档目录建不出来：{base} 下重号超过上限")
+
+
+def archive_collisions(root: Path, paths) -> tuple:
+    """把同名文件按相对路径移进 `.local/kb-sync-archive/<时间戳>/`。
+
+    → (moved, dest_dir, error)。error 非空时 moved 里是已经移走的那些，调用方按返回值处理。
+    """
+    root = Path(root)
+    if not paths:
+        return [], Path(""), ""
+    try:
+        dest_root = _archive_dest(root, datetime.now().astimezone().strftime("%Y%m%d-%H%M%S"))
+    except OSError as exc:
+        return [], Path(""), str(exc)
+    moved = []
+    for rel in paths:
+        try:
+            dst = dest_root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(root / rel), str(dst))
+        except OSError as exc:
+            return moved, dest_root, str(exc)
+        moved.append(rel)
+    return moved, dest_root, ""
+
+
+def _fill_collisions(result: dict, root: Path) -> None:
+    """把同名文件分成「可自动归档」与「会挡住合并」两档；目录只报不挪。
+
+    文件与符号链接可以整体移走；目录移走等于搬用户的数据，交给读者处理。
+    """
+    collisions = result.get("collisions")
+    if not isinstance(collisions, list):
+        result["collisions_archive"] = []
+        result["collisions_block"] = []
+        result["collisions_truncated"] = False
+        return
+    archiveable, blocked = [], []
+    for rel in collisions:
+        full = Path(root) / rel
+        if auto_archive_path(rel) and (full.is_file() or full.is_symlink()):
+            archiveable.append(rel)
+        else:
+            blocked.append(rel)
+    result["collisions_archive"] = archiveable[:COLLISION_LIMIT]
+    result["collisions_block"] = blocked[:COLLISION_LIMIT]
+    result["collisions_truncated"] = len(collisions) > COLLISION_LIMIT
+    result["collisions"] = collisions[:COLLISION_LIMIT]
+
+
 def _empty_base(remote: str, branch: str, config: str, config_error: str = "") -> dict:
     return {
         "ok": False,
@@ -402,6 +553,15 @@ def _empty_base(remote: str, branch: str, config: str, config_error: str = "") -
         "behind": "unknown",
         "ahead": "unknown",
         "surface": {key: 0 for key in SURFACE_KEYS},
+        # 合并前同名文件：上游本次新增/修改、本机同名的未跟踪文件（含非空目录）。None = 还没算或算不出。
+        "collisions": None,
+        "collisions_archive": [],
+        "collisions_block": [],
+        "collisions_truncated": False,
+        # 本次合并前归档掉的文件与目录（只在合并路径上非空）。
+        "rescued": [],
+        "archive_dir": "",
+        "archive_error": "",
         "merge": "none",
         "reason": "",
         "skipped": False,
@@ -489,6 +649,10 @@ def local_snapshot(root: Path, remote: str, branch: str, *, timeout: float = DEF
         if line.strip():
             counts[classify_surface(line)] += 1
     result["surface"] = counts
+    # 上游这次会带上、而本机同名且未跟踪的文件：它们会挡住 ff-only 合并（见 collision_paths）。
+    # `--show` 不联网也算得出来，面板据此在点同步之前预告会发生什么。
+    result["collisions"] = collision_paths(root, remote_ref, timeout)
+    _fill_collisions(result, root)
     result["ok"] = True
     return finish(result)
 
@@ -591,6 +755,22 @@ def sync(root: Path, *, do_fetch: bool = True, do_merge: bool = False,
         result["reason"] = reason
         return result
 
+    # 上游这次带上的文件里，本机有同名未跟踪副本的：先归档 `proposals/signals/` 里的那些，
+    # 再合并。其余同名文件或目录一个都不挪——自动搬走用户自己放的文件比这次失败更糟。
+    collisions = result.get("collisions")
+    if collisions:
+        blocked = result.get("collisions_block") or []
+        archiveable = result.get("collisions_archive") or []
+        if blocked or result.get("collisions_truncated"):
+            result["reason"] = "untracked-collision"
+            return result
+        moved, dest, error = archive_collisions(root, archiveable)
+        result["rescued"] = moved
+        result["archive_dir"] = str(dest) if moved else ""
+        if error:
+            result.update(reason="untracked-collision", archive_error=error)
+            return result
+
     result["local_rev_before"] = fresh["local_rev"]
     result["behind_before"] = fresh["behind"]
     # 合并后 HEAD 已前移，after 的改动面是合并后 HEAD..远端（恒为 0）；本次合并带进来的
@@ -613,10 +793,12 @@ def sync(root: Path, *, do_fetch: bool = True, do_merge: bool = False,
                            config_error=config_error, enabled=sync_cfg["enabled"],
                            identity=identity, ignore_disabled=ignore_disabled)
     before_rev, before_behind = result["local_rev_before"], result["behind_before"]
+    # 归档发生在合并之前，after 的快照会把这两项重置成空；本次带进来的值要留到回执里。
+    rescued, archive_dir = list(result.get("rescued") or []), str(result.get("archive_dir") or "")
     result.update(after)
     result.update(ok=True, reason="", merge="ff-only",
                   local_rev_before=before_rev, behind_before=before_behind,
-                  surface=incoming_surface)
+                  surface=incoming_surface, rescued=rescued, archive_dir=archive_dir)
     return result
 
 
@@ -764,6 +946,7 @@ MERGE_REASONS = {
     "branch-mismatch": "当前分支与配置分支不一致",
     "not-ancestor": "HEAD 不是远端分支的祖先",
     "dirty": "工作区有未提交改动",
+    "untracked-collision": "本地有未跟踪的同名文件或目录会挡住合并",
     "merge-in-progress": "有进行中的 merge/rebase/cherry-pick",
     "auto-merge-off": "自动合并已关闭",
     "same-repo": "同步源与归属仓不同源，只拉不合并",
@@ -825,6 +1008,23 @@ def render_show(result: dict) -> str:
         changed = "、".join(f"{key} {counts[key]}" for key in SURFACE_KEYS if counts.get(key))
         if changed:
             lines.append(f"  改动面    {changed}")
+        collisions = result.get("collisions")
+        if isinstance(collisions, list) and collisions:
+            if result.get("collisions_truncated"):
+                lines.append(f"  未跟踪的同名文件或目录  {len(collisions)} 个以上，超过上限，本次不会自动合并")
+            else:
+                archiveable = result.get("collisions_archive") or []
+                blocked = result.get("collisions_block") or []
+                parts = []
+                if archiveable:
+                    parts.append(f"{len(archiveable)} 个在 proposals/signals/，合并前归档")
+                if blocked:
+                    parts.append(f"{len(blocked)} 个不会自动处置，合并会被挡下")
+                lines.append(f"  未跟踪的同名文件或目录  {'；'.join(parts)}")
+            for path in collisions[:5]:
+                lines.append(f"            {path}")
+            if len(collisions) > 5:
+                lines.append(f"            …另有 {len(collisions) - 5} 个，见 --json 的 collisions")
     else:
         lines.append(f"  {remote_ref} 本机没有这个 ref（先跑 --sync）")
     last_ok = result.get("last_ok_at") or "从未"
@@ -879,14 +1079,38 @@ def render_sync(result: dict) -> str:
         lines.append(f"已快进合并到 {result['local_rev']}"
                      f"（原 {result.get('local_rev_before')}，"
                      f"落后 {result.get('behind_before')} 个提交）。")
+        rescued = result.get("rescued") or []
+        if rescued:
+            lines.append(f"已归档 {len(rescued)} 个本地未入库信号到 {result.get('archive_dir')}。")
     elif isinstance(result.get("behind"), int) and result["behind"] > 0:
         lines.append(f"已 fetch {remote_ref} {result.get('remote_rev')}"
                      f"（本机落后 {result['behind']} 个提交）。")
         # fetch-only（--sync / --check）时 reason 为空：不写成「未合并（未合并）」。
         if result.get("reason"):
-            lines.append(f"未合并（{merge_reason_text(result['reason'])}）。")
+            if result.get("reason") == "untracked-collision":
+                blocked = result.get("collisions_block") or []
+                if result.get("collisions_truncated"):
+                    lines.append(f"未合并（未跟踪的同名文件或目录超过 {COLLISION_LIMIT} 个）。")
+                    lines.append("  本次没有处理这些文件；先跑 --show 看清单。")
+                elif result.get("archive_error"):
+                    lines.append(f"未合并（归档失败：{result['archive_error']}）。")
+                elif blocked:
+                    lines.append("未合并（本地有未跟踪的同名文件或目录会挡住合并）。")
+                    for path in blocked[:10]:
+                        lines.append(f"  会挡住合并：{path}")
+                    if len(blocked) > 10:
+                        lines.append(f"  …另有 {len(blocked) - 10} 条")
+                    lines.append("  移走或提交这些文件后，再跑 --merge --force。")
+                else:
+                    lines.append(f"未合并（{merge_reason_text(result['reason'])}）。")
+            else:
+                lines.append(f"未合并（{merge_reason_text(result['reason'])}）。")
         else:
             lines.append("未合并。")
+        rescued = result.get("rescued") or []
+        if rescued:
+            lines.append(f"已归档 {len(rescued)} 个本地未入库信号到 {result.get('archive_dir')}。")
+            lines.append("  需要取回：把归档目录里的文件移回原路径。")
     else:
         lines.append(f"知识库已是 {remote_ref} {result.get('remote_rev')}。")
     if result.get("identity_explicit") and not result.get("identity_resolved"):
