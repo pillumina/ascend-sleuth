@@ -207,6 +207,19 @@ class WriterTest(FieldTestBase):
         self.assertIn("归因数大于误诊数", r.stderr)
         self.assertEqual(self.reports(), [])
 
+    def test_first_report_auto_registers_the_deployment(self):
+        (self.root / "metrics" / "deployments.yaml").unlink()
+        env = {**self.env, "ASCEND_SLEUTH_OWNER": "alice"}
+        r = self.run_script("metrics_field.py", "--apply", "--json",
+                            "--now", "2026-12-01T10:00:00+08:00", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(json.loads(r.stdout)["registered"])
+        roster = yaml.safe_load((self.root / "metrics" / "deployments.yaml").read_text(encoding="utf-8"))
+        self.assertEqual([d["id"] for d in roster["deployments"]], ["test-dep"])
+        self.assertEqual(roster["deployments"][0]["owner"], "alice")
+        r = self.run_script("build_field.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_deployment_mismatch_refuses_to_merge(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
         env = {**self.env, "ASCEND_SLEUTH_DEPLOYMENT": "other-dep"}

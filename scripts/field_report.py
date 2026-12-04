@@ -31,7 +31,7 @@ from pathlib import Path
 import yaml
 
 from _fs import atomic_write_text
-from exec_log_path import main_checkout
+from exec_log_path import log_lock, main_checkout
 
 SOURCE_DIR_REL = Path("metrics") / "field.d"
 GENERATED_REL = Path("metrics") / "field.yaml"
@@ -242,6 +242,73 @@ def load_roster(root: Path):
                         "left_at": str(left) if left else None,
                         "note": str(item.get("note") or "").strip() or None})
     return entries, errors
+
+
+ROSTER_HEADER = (
+    "# 现场读数的部署登记表：一行一台部署，追加式。\n"
+    "# 首次上报时由 scripts/metrics_field.py 自动追加；也可以手工加行。\n"
+    "deployments:\n"
+)
+
+
+def register_deployment(root: Path, dep: str, owner: str, cadence_days: int = 14,
+                        today=None) -> bool:
+    """首次上报时把部署追加进登记表（一行一条，配 merge=union）。
+
+    返回 True 表示这次新增了；已存在返回 False。写前在锁内重读，避免两个进程各加一行。
+    已有块状条目与 `deployments: []` 都能接：自动写入统一用一行流映射。
+    """
+    path = Path(root) / ROSTER_REL
+    existing, existing_errors = ((load_roster(root)) if path.exists() else ([], []))
+    if existing_errors:
+        raise ValueError("登记表有问题，自动登记不重写：" + "；".join(existing_errors[:3])
+                         + "——先修好 metrics/deployments.yaml 再重跑（不会覆盖现有条目；已有登记不受影响）")
+    if any(entry["id"] == dep for entry in existing):
+        return False
+    joined = (today or date.today()).isoformat()
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _line(entry):
+        data = {"id": entry["id"], "owner": entry.get("owner") or "unknown",
+                "cadence_days": int(entry.get("cadence_days") or 14)}
+        if entry.get("joined_at"):
+            data["joined_at"] = entry["joined_at"]
+        if entry.get("left_at"):
+            data["left_at"] = entry["left_at"]
+        if entry.get("note"):
+            data["note"] = entry["note"]
+        return "- " + yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
+                                     default_flow_style=True, width=10 ** 6).strip()
+
+    with log_lock(path):
+        existing, existing_errors = ((load_roster(root)) if path.exists() else ([], []))
+        if existing_errors:
+            raise ValueError("登记表有问题，自动登记不重写：" + "；".join(existing_errors[:3])
+                             + "——先修好 metrics/deployments.yaml 再重跑（不会覆盖现有条目）")
+        if any(entry["id"] == dep for entry in existing):
+            return False
+        if path.exists():
+            text0 = path.read_text(encoding="utf-8")
+            if re.search(r"(?m)^\s*deployments:\s*\[(?!\s*\]).+\]\s*(?:#.*)?$", text0):
+                raise ValueError("登记表用的是行内列表（deployments: [{…}]），自动登记不改写；"
+                                 "先改成一行一条或块状再重跑（已有登记不受影响）")
+        entries = list(existing) + [{"id": dep, "owner": owner or "unknown",
+                                     "cadence_days": int(cadence_days or 14),
+                                     "joined_at": joined, "left_at": None, "note": None}]
+        # 整表重写成一行一条：块状旧条目 + 顶格追加会拼出非法 YAML。`deployments:` 之前的
+        # 注释头保留；条目区统一重建，两种旧格式都能读进来。行内注释也兼容。
+        if path.exists():
+            text = path.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            idx = next((i for i, line in enumerate(lines)
+                        if re.match(r"^\s*deployments:\s*(?:\[\])?\s*(?:#.*)?$", line)), None)
+            prefix = ("\n".join(lines[:idx]) + "\n") if idx is not None else (
+                text if text.endswith("\n") else text + "\n")
+        else:
+            prefix = ROSTER_HEADER.split("deployments:")[0]
+        body = "deployments:\n" + "\n".join(_line(e) for e in entries) + "\n"
+        atomic_write_text(path, prefix + body)
+    return True
 
 
 def load_sources(root: Path):

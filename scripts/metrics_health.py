@@ -314,43 +314,49 @@ def _compute_field(root: Path, field_gates: dict):
                          f"登记了 {len(roster)} 台部署，没有任何现场报告",
                          "各自跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来", None))
     roster_ids = {entry["id"] for entry in roster}
-    for dep in sorted(latest):
-        if dep not in roster_ids:
-            findings.append(("warn", "现场读数",
-                             f"报告里的部署 {dep} 没有在 metrics/deployments.yaml 登记",
-                             "在登记表加一行（id / owner / cadence_days）后重跑 python3 scripts/build_field.py",
-                             None))
+    unregistered = sorted(dep for dep in latest if dep not in roster_ids)
+    if unregistered:
+        findings.append(("warn", "现场读数",
+                         f"{len(unregistered)} 台部署的报告没有在 metrics/deployments.yaml 登记",
+                         "在登记表加一行（id / owner / cadence_days）后重跑 python3 scripts/build_field.py",
+                         None))
     today = date.today()
+    never, overdue = [], []
     for entry in roster:
         if entry.get("left_at"):
             continue                     # 已退场：不再要求上报，历史报告仍留在生成物里
         stamp = latest.get(entry["id"])
         if stamp is None:
-            findings.append(("warn", "现场读数",
-                             f"部署 {entry['id']}（owner {entry['owner']}）已登记但从没上报",
-                             "在这台部署上跑 python3 scripts/metrics_field.py --apply，报告随下一次 PR 提交",
-                             None))
+            never.append(entry)
             continue
         age = (today - stamp.date()).days
         limit = int(entry.get("cadence_days") or stale)
         if age > limit:
-            findings.append(("warn", "现场读数",
-                             f"部署 {entry['id']} 上次上报是 {age} 天前（约定 {limit} 天）",
-                             "在这台部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
-                             None))
+            overdue.append((entry, age, limit))
+    # 面板会渲染 findings：这里只报合计，不点名；逐人明细走 CLI 的「现场读数明细」。
+    if never:
+        findings.append(("warn", "现场读数",
+                         f"{len(never)} 台部署已登记但从没上报",
+                         "在这些部署上跑 python3 scripts/metrics_field.py --apply，报告随下一次 PR 提交",
+                         None))
+    if overdue:
+        findings.append(("warn", "现场读数",
+                         f"{len(overdue)} 台部署超过约定间隔没上报",
+                         "在这些部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
+                         None))
     # 本机视角：只有跑过上报的检出才有 .local/deployment-id（从没跑过的不出这条）
     from entry_activity import read_deployment_id
     local = read_deployment_id(root)
     if local:
         stamp = latest.get(local)
         if stamp is None:
-            findings.append(("warn", "现场读数", f"本部署（{local}）还没有上报",
+            findings.append(("warn", "现场读数", "本部署还没有上报",
                              "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交", None))
         else:
             age = (today - stamp.date()).days
             if age > stale:
                 findings.append(("warn", "现场读数",
-                                 f"本部署（{local}）上次上报是 {age} 天前（上限 {stale} 天）",
+                                 f"本部署上次上报是 {age} 天前（上限 {stale} 天）",
                                  "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交",
                                  None))
     roster_stale = field_gates.get("roster_stale_days", 90)
@@ -412,6 +418,9 @@ def _compute_field(root: Path, field_gates: dict):
         ],
         "local_deployment": local or None,
         "review_window_days": window,
+        "unregistered": unregistered,
+        "never_reported": len(never),
+        "overdue": len(overdue),
         "case_review": len(case_review),
         "execution_leads": len(exec_leads),
         "reference_leads": len(ref_leads),
@@ -875,6 +884,15 @@ def _render_text(payload: dict, findings, broken) -> str:
             lines.append(f"      说人话：{plain}")
         if action and level != "ok":
             lines.append(f"      → {action}")
+    field = payload.get("field") or {}
+    per = field.get("per_deployment") or []
+    if per:
+        lines.append("\n[现场读数明细]（仅 CLI；面板只显示团队合计与覆盖计数）")
+        for d in per:
+            age = d.get("age_days")
+            lines.append(f"  - {d.get('id')}（{d.get('owner') or '缺 owner'}）："
+                         f"上次上报 {d.get('last_report') or '无'}"
+                         + (f"（{age} 天前）" if age is not None else ""))
     cov = payload["coverage"]
     lines.append(f"\n[判据覆盖面] 闸门 {cov['gates_evaluated']}/{cov['gates_total']} 条已评估"
                  f" · 数字可信度规则 {cov['readability_evaluated']}/{cov['readability_total']} 条已评估")

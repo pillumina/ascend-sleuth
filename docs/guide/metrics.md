@@ -148,7 +148,8 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 - 本机状态按 session 保存结论；`traces/` 被清理不丢历史，晚到的回报改同一 session。
 - 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
 - 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
-- 没登记的部署进不了生成物：先在 `metrics/deployments.yaml` 加一行（id / owner / cadence_days）。退场写 `left_at`，不要删行——删行会让既有报告变成未登记。登记表是"该报没报"的判据来源，`metrics_health.py` 会报"已登记但从没上报"与"超过约定间隔没上报"。
+- 首次上报会自动把部署追加进 `metrics/deployments.yaml`（owner 取 `ASCEND_SLEUTH_OWNER` 或 git 配置；一行一条、`merge=union`），不需要手工登记。退场写 `left_at`，不要删行——删行会让既有报告变成未登记。登记表是"该报没报"的判据来源，`metrics_health.py` 会报"已登记但从没上报"与"超过约定间隔没上报"。
+- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台登记 / M 台按约定上报 / K 台超期），不列每台部署的 id、owner 或指标；累计读数卡仍显示本部署标识（自己的，不是别人的）。逐人明细用 `python3 scripts/metrics_health.py` 的 CLI 看。
 - 现场系列与 `metrics/timeline.yaml` 是两条：前者是各部署的观测，后者是中心仓自己的事实快照，两者不相加。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
 ### 快照 schema（`metrics/timeline.yaml`）

@@ -9,6 +9,7 @@
 
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -287,6 +288,62 @@ class RosterTest(unittest.TestCase):
             "  - id: dep-a\n    owner: b\n", encoding="utf-8")
         entries, errors = fr.load_roster(self.root)
         self.assertTrue(any("重复" in e for e in errors))
+
+    def test_auto_registration_appends_one_line_and_is_idempotent(self):
+        self.path.write_text("deployments: []\n", encoding="utf-8")
+        added = fr.register_deployment(self.root, "dep-x", "alice", today=date(2026, 12, 4))
+        self.assertTrue(added)
+        added_again = fr.register_deployment(self.root, "dep-x", "alice", today=date(2026, 12, 4))
+        self.assertFalse(added_again)
+        entries, errors = fr.load_roster(self.root)
+        self.assertEqual(errors, [])
+        self.assertEqual([e["id"] for e in entries], ["dep-x"])
+        self.assertEqual(entries[0]["owner"], "alice")
+        self.assertIn("deployments:", self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("deployments: []", self.path.read_text(encoding="utf-8"))
+
+    def test_auto_registration_normalizes_block_entries(self):
+        self.path.write_text(
+            "deployments:\n"
+            "  - id: dep-a\n    owner: a\n    cadence_days: 14\n", encoding="utf-8")
+        added = fr.register_deployment(self.root, "dep-b", "b", today=date(2026, 12, 4))
+        self.assertTrue(added)
+        entries, errors = fr.load_roster(self.root)
+        self.assertEqual(errors, [])
+        self.assertEqual([e["id"] for e in entries], ["dep-a", "dep-b"])
+
+    def test_auto_registration_refuses_a_malformed_roster(self):
+        original = "deployments:\n  - id: old-dep\n    owner: [\n"
+        self.path.write_text(original, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            fr.register_deployment(self.root, "new-dep", "alice")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+    def test_auto_registration_refuses_a_row_without_owner(self):
+        original = "deployments:\n  - id: old-dep\n    cadence_days: 14\n"
+        self.path.write_text(original, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            fr.register_deployment(self.root, "new-dep", "alice")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+    def test_auto_registration_refuses_a_nonempty_inline_list(self):
+        original = "deployments: [{id: old-dep, owner: a, cadence_days: 14}]\n"
+        self.path.write_text(original, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            fr.register_deployment(self.root, "new-dep", "alice")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+    def test_inline_comment_on_empty_section_is_supported(self):
+        self.path.write_text("deployments: []  # 自动追加\n", encoding="utf-8")
+        self.assertTrue(fr.register_deployment(self.root, "dep-x", "alice"))
+        entries, errors = fr.load_roster(self.root)
+        self.assertEqual(errors, [])
+        self.assertEqual([e["id"] for e in entries], ["dep-x"])
+
+    def test_empty_section_is_legal(self):
+        self.path.write_text("deployments:\n# 还没有部署\n", encoding="utf-8")
+        entries, errors = fr.load_roster(self.root)
+        self.assertEqual((entries, errors), ([], []))
 
     def test_empty_roster_is_legal(self):
         self.path.write_text("deployments: []\n", encoding="utf-8")

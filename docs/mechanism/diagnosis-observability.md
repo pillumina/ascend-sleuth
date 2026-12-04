@@ -184,14 +184,14 @@ flowchart LR
 
 中心仓（接收各部署上报的仓库）要回答"命中率、误诊率、路由准确率在真实使用里是什么样"，这三个数只有跑了诊断的机器算得出来。本机运行行不进 PR，所以另开一条通道：每台部署在知识整理收尾时产一份聚合报告，随 PR 提交。
 
-- **标识**：`.local/deployment-id`（gitignored，锚主检出）首次生成，形如 `ascend-sleuth-1a2b3c4d`；`ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可覆盖。
+- **标识**：`.local/deployment-id`（gitignored，锚主检出）首次生成，形如 `ascend-sleuth-1a2b3c4d`；`ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可覆盖。首次上报时由 `metrics_field.py` 自动把该标识追加进 `metrics/deployments.yaml`（一行一条、`merge=union`），不需要手工登记。
 - **产出**：`python3 scripts/metrics_field.py --apply` 写 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。每份是**截至此刻的全量累计**，不是增量：现场回报常在诊断收尾之后才到，增量口径会让这些结论永远进不了聚合。
 - **内容**：聚合段只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`）；另有可选的 `entries` / `references` 两段，只收**有坏结局的条目**（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母、归因拆分与 `last_bad_week`。带 session id 的字段一律留在本机。
 - **本机状态**：`.local/field-state.json` 按 session 保存指标与归因。晚到的回报与归因改同一 session 的结论；`traces/` 被清理不丢历史。
 - **聚合**：`python3 scripts/build_field.py` 每台部署取最新一份，按周把各部署的计数相加（比率按 `ok` / `total` 加权），写 `metrics/field.yaml`。趋势点是累计口径，不是当周增量。
 - **登记**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at）。没登记的报告进不了生成物，`build_field.py --check` 报出 id 与下一步。
-- **缺数据可见**：`scripts/metrics_health.py` 报"登记了从没上报""超过约定间隔没上报""登记表长期没有新增"，只出 warn。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
-- **条目复审**：中心按 id 跨部署求和，只出合计、不出按部署的条目明细；`case_error` 进待复审 case，`execution_error` 单列线索，reference 的 `fix_basis` 只给次数、不算率；列表按 `gates.yaml` 的 `review_window_days` 取近期，累计计数保留；不自动退休。
+- **缺数据可见**：`scripts/metrics_health.py` 报"N 台登记了从没上报""N 台超过约定间隔没上报""登记表长期没有新增"，只出 warn；逐人明细只在 CLI 输出里，面板不显示。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
+- **条目复审**：中心按 id 跨部署求和，只出合计、不出按部署的条目明细；面板只显示团队合计与覆盖计数，不列每台部署的 id、owner 或指标；`case_error` 进待复审 case，`execution_error` 单列线索，reference 的 `fix_basis` 只给次数、不算率；列表按 `gates.yaml` 的 `review_window_days` 取近期，累计计数保留；不自动退休。
 
 读完数的边界：`metrics/timeline.yaml` 仍是中心仓自己的事实快照，现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 

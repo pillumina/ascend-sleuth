@@ -1,6 +1,6 @@
 # 现场读数的部署登记表（数据，不是散文）
 #
-# 谁写：开始上报现场读数的人 / 这个仓的维护者。一行一台部署。
+# 谁写：scripts/metrics_field.py 首次上报时自动追加；这个仓的维护者也可以手工加行。一行一台部署。
 # 谁读：scripts/build_field.py（只收登记过的部署的报告）、scripts/metrics_health.py
 #       （报「已登记但从没上报」「超过节律没上报」）。
 #
@@ -23,4 +23,5 @@
 #       cadence_days: 14
 #       joined_at: 2026-12-03
 #       note: 训练组日常诊断机
-deployments: []
+deployments:
+# 一行一台部署，追加式；writer 首次上报时自动追加，配 merge=union 两边都留住。
