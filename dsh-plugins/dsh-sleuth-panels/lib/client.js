@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:087b0b70b129)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:0226a42574d6)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:941cc5a8da91)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:342f3dd341cb)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:087b0b70b129) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:0226a42574d6) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -474,7 +474,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.5'
+    const PANEL_VERSION = '0.11.7'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7070,7 +7070,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:941cc5a8da91) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:342f3dd341cb) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7456,7 +7456,9 @@ return {
     }
 
     function KbBanner(props) {
-      return React.createElement('div', { className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
+      // key 从 props 透到根节点：KbBanner 是直接调用的函数，props.key 原样传进来，createElement
+      // 把它取作根元素的 key。两条提示条同屏时它们是同一个数组里的元素，真实 React 要求数组元素带 key。
+      return React.createElement('div', { key: props.key, className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
         props.pending
           ? React.createElement('span', { className: 'sleu-kb-bspin', 'aria-hidden': 'true' })
           : React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
@@ -7526,6 +7528,10 @@ return {
       // 一次重读在宿主起三个 Python 子进程，连点会重复起。
       const pending = loading && !status
       const locked = loading || !!busy
+      // 整条读取失败、没有任何读数可看（调用不到端点，或端点报失败）：各槽位统一说「读不到」，
+      // 不写「从未核对」「未记录」这类没读到就下的结论。已有读数时重读失败不算：那时读数与
+      // 开关仍是上次读到的，来源照那次说。
+      const readFailed = status ? status.ok === false : !!loadError
 
       const sync = status && status.sync ? status.sync : null
       const data = sync && sync.ok === true ? sync.data : null
@@ -7540,9 +7546,11 @@ return {
       const disabled = !!(data && data.enabled === false)
       const sameRepoMismatch = !!(data && data.same_repo === false)
       const config = data && data.config ? data.config : null
-      const cfgSource = offline
-        ? '部署声明（offline）'
-        : (config ? (config.source === 'default' ? '默认值（未写入 .local/settings.json）' : '个人设置') : '未读到配置')
+      const cfgSource = readFailed
+        ? '这次没读到'
+        : offline
+          ? '部署声明（offline）'
+          : (config ? (config.source === 'default' ? '默认值（未写入 .local/settings.json）' : '个人设置') : '未读到配置')
       // 归属仓：脚本给 identity_* 四项。旧脚本没有这四项时如实说读不到，不拿同步源冒充。
       const identityRemote = data ? String(data.identity_remote || '') : ''
       const identityUrl = data ? String(data.identity_url || '') : ''
@@ -7680,6 +7688,11 @@ return {
         ? [React.createElement('span', { key: 'spin', className: 'sleu-kb-spin', 'aria-hidden': 'true' }), '同步中']
         : '立即同步')
 
+      // 「重试」与「立即同步」同一做法：动作进行中不消失，置灰不可点。
+      const retryAction = () => React.createElement('button', {
+        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(),
+      }, '重试')
+
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
       // 动作位单独算：同步可做时任何一条提示都带着它，做完一次动作不必先关掉提示才能再做。
       let banner = null
@@ -7691,9 +7704,6 @@ return {
         // 同源分歧只出一条：结果提示若是这类原因，直接换成带按钮的那条，不再另起一行。
         banner = flash.code === 'E_SAME_REPO' ? identityPrompt('same')
           : (flash.code === 'E_IDENTITY' ? identityPrompt('reset') : Object.assign({}, flash))
-      } else if (loadError) {
-        banner = { kind: 'err', text: '读取失败：' + loadError + '。',
-          hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
       } else if (status && status.ok === false) {
         banner = { kind: 'err', text: '读取失败：' + kbReasonOf(status) + '。',
           hint: kbHintFor(status.code), detail: status.detail ? String(status.detail) : '' }
@@ -7818,12 +7828,23 @@ return {
       // 加载中那条提示条不带动作：读数还没核对完，「立即同步」与「重试」都不该出现在它旁边。
       if (banner && !banner.action && !loading && canSync) {
         banner.action = syncAction('quiet')
-      } else if (banner && !banner.action && banner.kind === 'err' && !busy) {
-        banner.action = React.createElement('button', {
-          type: 'button', style: KB_BTN, onClick: () => load(),
-        }, '重试')
+      } else if (banner && !banner.action && banner.kind === 'err' && !loadError) {
+        // 这次读取已经失败时「重试」在上面那条，这里不再重复一颗。
+        banner.action = retryAction()
       }
-      const bannerNode = banner ? KbBanner(banner) : null
+      // 读取本身失败（调用不到端点）与读到的状态是两件事，分两条提示条说：这次失败单独一条
+      // 放在最上面，状态照上次读到的分段结果说，不让这次的失败顶掉分段原因与原文。
+      let readFailure = null
+      if (loadError && !loading) {
+        readFailure = status
+          ? { kind: 'err', text: '重读失败：' + loadError + '。', hint: '下面仍是上次读到的状态。' }
+          : { kind: 'err', text: '读取失败：' + loadError + '。', hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
+        readFailure.action = retryAction()
+      }
+      const bannerNode = readFailure
+        ? [KbBanner(Object.assign({ key: 'read-failure' }, readFailure)),
+          banner ? KbBanner(Object.assign({ key: 'status' }, banner)) : null]
+        : (banner ? KbBanner(banner) : null)
 
       const remoteValue = draft ? draft.remote : ''
       const remoteOptions = pending
@@ -7856,11 +7877,13 @@ return {
           }, busy === 'save' ? '保存中' : '保存')),
         remotes.length === 0 && !pending
           ? React.createElement('div', { className: 'sleu-kb-empty' },
-            offline
-              ? '离线部署：不读同步源。'
-              : (!targetsPart || targetsPart.ok !== true)
-                ? '读不到远端列表。先修好 scripts/pr_status.py 的调用，再刷新本页。'
-                : '本机没有配置远端。先在仓库根目录执行 git remote add <名字> <地址>，再刷新本页。')
+            readFailed
+              ? '这次没读到本机状态。按提示条里的原因处理后，点「重试」。'
+              : offline
+                ? '离线部署：不读同步源。'
+                : (!targetsPart || targetsPart.ok !== true)
+                  ? '读不到远端列表。先修好 scripts/pr_status.py 的调用，再刷新本页。'
+                  : '本机没有配置远端。先在仓库根目录执行 git remote add <名字> <地址>，再刷新本页。')
           : React.createElement('div', { className: 'sleu-kb-row' },
             React.createElement('div', { className: 'sleu-kb-field' },
               React.createElement('label', { htmlFor: 'sleu-kb-remote' }, '远端'),
@@ -7930,8 +7953,8 @@ return {
       )
 
       // 页脚常驻的归属仓一行：读事实；「修改」在同排展开远端下拉，写入走新端点。
-      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（提示条只留一条）。
-      let identityText = '归属仓：读不到'
+      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（同源分歧的提示只留一条）。
+      let identityText = readFailed ? '归属仓：读不到（这次读取失败）' : '归属仓：读不到'
       if (data) {
         if (identityRemote) {
           identityText = '归属仓：' + identityRemote + '（' + (identityWhere || '地址未知') + '）'
@@ -7983,6 +8006,8 @@ return {
       const behindNote = data && typeof data.skipped === 'number' && data.skipped > 0
         ? '另有 ' + data.skipped + ' 个提交跳过'
         : ''
+      // 同步状态这一段没读到时，四个读数统一说「读不到」：「未记录」「从未核对」是读到之后的结论。
+      const unread = !data
       const localRev = data && data.local_rev ? data.local_rev : ''
       const remoteRev = data && data.remote_rev ? data.remote_rev : ''
       const lastChecked = data && data.last_checked ? data.last_checked : ''
@@ -7994,22 +8019,22 @@ return {
         React.createElement('div', { className: 'sleu-kb-grid' },
           React.createElement(KbStat, { key: 'local', label: '本机版本',
             value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
-              : (localRev ? 'v' + kbShortRev(localRev) : '未记录'),
-            tone: pending ? '' : (localRev ? '' : 'muted') }),
+              : (unread ? '读不到' : (localRev ? 'v' + kbShortRev(localRev) : '未记录')),
+            tone: pending ? '' : (unread || !localRev ? 'muted' : '') }),
           React.createElement(KbStat, { key: 'remote', label: '远端版本',
             value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
-              : (remoteRev ? 'v' + kbShortRev(remoteRev) : (offline ? '不检查' : '未核对')),
-            tone: pending ? '' : (remoteRev ? '' : 'muted') }),
+              : (unread ? '读不到' : (remoteRev ? 'v' + kbShortRev(remoteRev) : (offline ? '不检查' : '未核对'))),
+            tone: pending ? '' : (unread || !remoteRev ? 'muted' : '') }),
           React.createElement(KbStat, { key: 'behind', label: '落后',
             value: pending ? React.createElement(KbBar, { width: 44, height: 18 })
-              : (behindKnown ? String(data.behind) : (lastChecked ? '读不出' : '未核对')),
+              : (unread ? '读不到' : (behindKnown ? String(data.behind) : (lastChecked ? '读不出' : '未核对'))),
             unit: !pending && behindKnown ? '个提交' : '',
             tone: pending ? '' : behindTone,
             note: pending ? '' : behindNote }),
           React.createElement(KbStat, { key: 'checked', label: '上次核对',
             value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
-              : (lastChecked ? kbAgo(lastChecked) : '从未核对'),
-            tone: pending ? '' : (lastChecked ? '' : 'muted') })),
+              : (unread ? '读不到' : (lastChecked ? kbAgo(lastChecked) : '从未核对')),
+            tone: pending ? '' : (unread || !lastChecked ? 'muted' : '') })),
         bannerNode,
         sourceCard,
         switches,
