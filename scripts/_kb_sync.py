@@ -475,16 +475,24 @@ def auto_archive_path(path: str) -> bool:
 
 
 def _archive_dest(root: Path, stamp: str) -> Path:
-    """本次归档的目录；同一秒内跑两次时加序号。创建用独占模式，不覆盖已有的。"""
+    """本次归档的目录；同一秒内跑两次时加序号。创建用独占模式，不覆盖已有的。
+
+    `FileExistsError` 只有「时间戳目录已经存在」才能重试。父级不是目录时，Windows 上
+    `Path.mkdir(parents=True)` 也会抛 `FileExistsError`（从父级带上来），当成重号会无限重试。
+    """
     base = repo_root(Path(root)) / ARCHIVE_REL
     n = 1
-    while True:
+    while n <= 1000:
         dest = base / (stamp if n == 1 else f"{stamp}-{n}")
         try:
             dest.mkdir(parents=True, exist_ok=False)
             return dest
         except FileExistsError:
-            n += 1
+            if dest.is_dir():
+                n += 1
+                continue
+            raise
+    raise OSError(f"归档目录建不出来：{base} 下重号超过上限")
 
 
 def archive_collisions(root: Path, paths) -> tuple:

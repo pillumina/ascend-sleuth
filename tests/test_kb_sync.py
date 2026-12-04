@@ -1198,6 +1198,15 @@ class CollisionTest(ConfiguredCase):
         self.assertEqual(doc["rescued"], [])
         self.assertTrue((self.repo / "proposals/signals/x.yaml").is_file())
 
+    def test_archive_dest_does_not_retry_when_parent_is_a_file(self):
+        # Windows 上 `Path.mkdir(parents=True)` 会从父级抛 FileExistsError；当成重号会无限重试。
+        blocked = self.repo / ".local" / "blocked"
+        blocked.parent.mkdir(parents=True, exist_ok=True)
+        blocked.write_text("x", encoding="utf-8")
+        with mock.patch.object(kb_sync, "ARCHIVE_REL", Path(".local") / "blocked"):
+            with self.assertRaises(OSError):
+                kb_sync._archive_dest(self.repo, "20260101-000000")
+
     def test_archive_dir_unavailable_stays_failure(self):
         # 归档目录建不出来（`.local/kb-sync-archive` 是个文件）：返回失败，不把异常抛给调用方。
         self.upstream({self.SIGNAL: "id: abc12345\n"})
