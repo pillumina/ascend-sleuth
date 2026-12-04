@@ -6,5 +6,6 @@
 #       python3 scripts/build_field.py；CI 用 `--check` 校验生成物与源一致。
 as_of: null
 review_window_days: 90
+stale_days: 14
 deployments: []
 weeks: []
