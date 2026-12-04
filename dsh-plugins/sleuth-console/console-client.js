@@ -423,6 +423,9 @@ return {
       const [identityEdit, setIdentityEdit] = React.useState(false)
       const [identityPick, setIdentityPick] = React.useState('')
 
+      // 重读请求的序号：只有最后发出的那一条能结束加载中。两条重读叠在一起（换会话时上一条
+      // 还没回）时，先回来的那条不能提前放开锁，也不能把旧读数写回页面。
+      const [seq] = React.useState(() => ({ n: 0 }))
       // 首屏读数回来之前不换整页：页面结构照常出，只有读数是占位条，提示条说「正在读取」。
       // 动作之后的刷新都走 silent：保留已有读数、结果提示与卡片，原地换新。同步进行中也不回占位——
       // 按钮与 aria-busy 表达"正在做"。
@@ -432,14 +435,18 @@ return {
         setDirty((prev) => (keepDraft ? prev : false))
       }, [])
       const load = React.useCallback((silent) => {
+        const id = ++seq.n
         if (!silent) setLoading(true)
         host.call('ascend-kb-sync-show', { sessionId })
-          .then((payload) => { adopt(payload, !!silent); setLoading(false); setLoadError(null) })
+          .then((payload) => {
+            if (id !== seq.n) return
+            adopt(payload, !!silent); setLoading(false); setLoadError(null)
+          })
           .catch((e) => {
             // 静默刷新失败不清空页面：手上那份读数比空白更有用。
-            if (!silent) { setLoadError(String((e && e.message) || e)); setLoading(false) }
+            if (!silent && id === seq.n) { setLoadError(String((e && e.message) || e)); setLoading(false) }
           })
-      }, [sessionId, adopt])
+      }, [sessionId, adopt, seq])
       React.useEffect(() => { load() }, [load])
       // 两种加载中：还没有任何读数（读数位用占位条），与已有读数正在重读（读数留着）。
       // 后者只从「重试」和换会话进来。两者都要在提示条上给进行中反馈并锁住动作：
@@ -735,7 +742,8 @@ return {
       // 手动同步走 `--merge --force`，不受「自动检查更新」（sync.enabled）拦：关着也给按钮。
       const canSync = !offline && remotes.length > 0 && sync && sync.ok === true
       // 同步进行中也保留这颗按钮（文案变「同步中」+ spinner，禁用），页面不换骨架屏。
-      if (banner && !banner.action && canSync) {
+      // 加载中那条提示条不带动作：读数还没核对完，「立即同步」与「重试」都不该出现在它旁边。
+      if (banner && !banner.action && !loading && canSync) {
         banner.action = syncAction('quiet')
       } else if (banner && !banner.action && banner.kind === 'err' && !busy) {
         banner.action = React.createElement('button', {

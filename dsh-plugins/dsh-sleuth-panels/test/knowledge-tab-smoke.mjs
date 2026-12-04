@@ -609,6 +609,88 @@ section('[知识库 · 客户端] 已有读数时点「重试」：提示条给�
     '重读完成后动作解锁')
 }
 
+section('[知识库 · 客户端] 首屏读取失败后点「重试」：回到加载中')
+{
+  // 首屏整条读取失败（调用不到端点）：提示条给原因与「重试」，不留占位条；点「重试」回到加载中。
+  let resolveRetry = null
+  const retryShow = new Promise((resolve) => { resolveRetry = resolve })
+  let shown = 0
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      return shown > 1 ? retryShow : Promise.reject(new Error('调用不到读取端点'))
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(text.indexOf('读取失败：调用不到读取端点') >= 0 && !!findButton(tree, '重试'),
+    '首屏读取失败：提示条给原因与「重试」', text.slice(0, 240))
+  check(countClass(tree, 'sleu-kb-bar') === 0, '失败态不留占位条', String(countClass(tree, 'sleu-kb-bar')))
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && countClass(tree, 'sleu-kb-bar') === 10,
+    '点「重试」回到加载中：提示条说正在读取，读数位回到占位条', text.slice(0, 240))
+  check(!findButton(tree, '重试') && switchesOf(tree).every(el => el.props.disabled === true),
+    '重读期间「重试」让位，动作锁住')
+  resolveRetry(showPayload())
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('v1a2b3c') >= 0 && !findByProp(tree, 'aria-busy', 'true'),
+    '重读成功后读数到位、动作解锁')
+}
+
+section('[知识库 · 客户端] 换会话重读：提示条只有进行中；上一条先回来不放开锁')
+{
+  // 换会话时组件不重挂载 → load 换身份 → 重读：读数留着、动作锁住，提示条不带动作按钮。
+  // 上一条重读还没回时又换一次：先回来的那条不能提前放开锁，也不能把旧读数写回页面。
+  let resolveS2 = null
+  let resolveS3 = null
+  const p2 = new Promise((resolve) => { resolveS2 = resolve })
+  const p3 = new Promise((resolve) => { resolveS3 = resolve })
+  const rev = (local, behind) => {
+    const payload = showPayload()
+    payload.sync.data.local_rev = local
+    payload.sync.data.behind = behind
+    return payload
+  }
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': (args) => {
+      const sid = args && args.sessionId
+      if (sid === 's2') return p2
+      if (sid === 's3') return p3
+      return rev('1a2b3c4d5e6f', 12)
+    },
+  })
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  let text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && text.indexOf('v1a2b3c') >= 0,
+    '换会话重读：提示条说正在读取，已有读数留着', text.slice(0, 240))
+  check(!findButton(tree, '立即同步') && !findButton(tree, '重试'), '重读中的提示条不带动作按钮')
+  check(!!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === true),
+    '重读中整块标 aria-busy，开关锁住')
+
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  resolveS2(rev('bbbbbbb1234', 0))
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && text.indexOf('v1a2b3c') >= 0 && text.indexOf('vbbbbbb') < 0,
+    '上一条先回来：不放开锁，也不把旧读数写回页面', text.slice(0, 240))
+  check(!!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === true),
+    '上一条先回来后仍锁住')
+
+  resolveS3(rev('ccccccc1234', 0))
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') < 0 && text.indexOf('vccccccc') >= 0
+    && text.indexOf('本机与远端一致') >= 0, '最后一条回来：读数换成新会话的，提示条换成真实状态',
+    text.slice(0, 240))
+  check(!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === false),
+    '最后一条回来后动作解锁')
+  const showCalls = calls.filter(c => c.endpoint === 'ascend-kb-sync-show').map(c => c.payload.sessionId)
+  check(showCalls.join(',') === 's1,s2,s3', '三次会话各发一次读取', showCalls.join(','))
+}
+
 section('[知识库 · 客户端] 同步进行中：保留页面，不回占位')
 {
   let resolveMerge = null
