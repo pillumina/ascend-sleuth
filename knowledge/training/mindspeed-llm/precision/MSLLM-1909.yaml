@@ -1,0 +1,77 @@
+# MSLLM-1909 —— TFT 回滚补记训练日志时各 rank 按 args.iteration 与 loss 缓存独立判定， Collective 调用不一致：改为输出 rank 一次判定并广播、training_log() 返回后才标记该步（PR !5119/!5120 已合入）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1909（2 评论；Milestone MindSpeed 26.3.0，resolved）
+# pre-triage: new_pattern —— 最近的 MSLLM-1780 同为恢复后日志异常，但根因是 trainer.py _last_logged_step 恢复错误（纯显示缩放，FSDP2 续训），本条是 TFT 回滚补记的跨 rank 分支分歧 + 补记时序，根因与修复均不同
+cases:
+  - id: MSLLM-1909
+    title: "MindIO TFT 快速恢复 rollback 阶段补记训练日志时各 rank 按本地 args.iteration 与 loss 缓存独立判定：同一步各 rank 停点不同则一部分进日志修复、一部分跳过，模型并行 collective 不一致；或输出 rank 已打印 loss 但未更新 args.iteration 时回滚重复补记该步——改为输出 rank 一次判定并广播、training_log() 返回后才标记该步（PR !5119/!5120）"
+
+    category: precision
+    tags: [tft, high-availability, rollback, training-log, collective-consistency, loss-replay]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.2.0", "master"]     # issue 适用分支；修复 PR !5119（26.2.0）/!5120（master）
+
+    investigation_quality: high          # 作者给出完整触发时序与预期行为定义，两情形分离明确
+
+    symptoms:
+      - "TFT 高可用训练 rollback 恢复后，某一步 loss 被重复打印（输出 rank 已正常 training_log() 但 args.iteration 未赋值时回滚补记同一步）"
+      - "同一步各 rank 本地迭代进度不同，一部分 rank 进 training_log 修复分支、另一部分跳过——其中的模型并行 collective 各 rank 不一致，可能引发集合通信挂起或报错"
+      - "正常 training_log() 打印与回滚补记交错出现，日志中同一步 loss 出现两次或部分 rank 缺失"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1909
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1909
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1909"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5120"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5119"
+
+    verification:
+      source: upstream-fix-merged
+      detail: 'issue #1909（Milestone 26.3.0）；修复 PR !5120（base master）与 !5119（base 26.2.0）已合入（2026-09-30），变更文件 mindspeed_llm/core/high_availability/tft_optimizer_data_repair.py、mindspeed_llm/core/high_availability/tft_rollback.py、mindspeed_llm/training/training.py 已核对到所述广播判定与标记时序改动'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'lm loss' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*lm loss"
+      fallback:
+        command_template: "grep -rE 'tft_rollback|training_log|replay' mindspeed_llm/core/high_availability/ | head -5"
+        rank_selector: coordinator
+        expected: "regex:.*(tft_rollback|training_log|replay)"
+
+    diagnosis:
+      - step: 1
+        check: "TFT 回滚恢复后日志里同一步 lm loss 出现两次，或部分 rank 缺该步日志？"
+        expected: "是 → 回滚补记判定按本地状态分裂，属日志一致性问题"
+      - step: 2
+        check: "是否伴随集合通信挂起/报错，且各 rank 栈落在 training_log 附近的模型并行 collective？"
+        expected: "是 → 各 rank 走了不同 collective 路径（一部分补记、一部分跳过）"
+      - step: 3
+        check: "修复：升级到含 PR !5119/!5120 的版本（输出 rank 一次判定并广播，training_log() 返回后才标记该步）？"
+        expected: "是（PR 已合入 master 与 26.2.0，随 26.3.0 发布；极端中断时允许重复打印）"
+        fix_on_mismatch: "升级后仍复现 → 回 Tier 3：核对版本是否含 !5119/!5120，按具体 rank 栈另查"
+        rollback: "临时关闭 TFT 日志修复路径（接受不补记该步 loss 日志）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch                 # tft_optimizer_data_repair.py/tft_rollback.py/training.py，PR !5119/!5120 已合入
+
+    root_cause: >
+      MindIO TFT 快速恢复的 rollback 阶段，各 rank 原先按本地 args.iteration 和
+      loss 缓存独立决定是否进入 training_log()。同一步各 rank 停在不同位置时，
+      一部分 rank 进日志修复、另一部分跳过，其中的模型并行 collective 各 rank
+      不一致；输出 rank 已完成正常 loss 打印但尚未给 args.iteration 赋值时，回滚
+      会重复补记该步（所有 rank 都停在该位置也触发）。修复改为由实际输出训练日志
+      的 rank 对该步是否补记作一次判定并同步给所有 rank，正常打印或补记调用完成
+      后才标记该步（PR !5119/!5120 变更文件已核对合入）。
+
+    fix: >
+      升级到含 PR !5120（master）/!5119（26.2.0）的 MindSpeed-LLM 版本：输出
+      rank 一次判定补记并广播，training_log() 返回后才标记该步；极端中断时允许
+      重复打印（不影响训练正确性）。输出 rank 无 loss 缓存时全 rank 一致跳过。
+    rollback: "临时关闭 TFT 日志修复路径（接受该步 loss 日志缺失）"

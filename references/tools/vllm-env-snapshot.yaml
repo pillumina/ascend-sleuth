@@ -1,0 +1,53 @@
+id: vllm-env-snapshot
+type: tool
+title: env_snapshot 推理环境快照（版本矩阵 / 卡状态 / 容器配置 / 运行进程实际环境；前后两份 diff 出漂移）
+summary: env_snapshot 一键冻结一次推理诊断的环境面并落 JSON：容器内 vllm / vllm-ascend / torch / torch_npu 包版本、镜像与 docker 关键配置、宿主 driver 与 npu-smi 卡状态（24.x 单 chip 与 26.x 双 chip 两套格式）、容器运行时 ASCEND 环境变量、运行中 vllm 进程的启动时环境与已加载的 CANN 库计数；诊断前后各拍一份用 --baseline 比出漂移。两种跑法：--local 在目标机上直接跑（推荐，由工程师自己执行），--host 从跳板机 SSH 过去跑；只走密钥认证，不弹密码。--dry-run 先列出将执行的命令、不碰目标环境。
+
+sources:
+  - type: engineer-input
+    engineer: "zhaochuang001（公开 GitHub 仓库 awesome-agent-skills 的作者，匿名工程师）"
+    document: "vllm-ascend-accuracy skill 的 scripts/env_snapshot.py 与 references/remote-container-workflow.md「验证目标并冻结快照」一节；本仓版本在此基础上改写：增加本地模式、dry-run、快照漂移比对，去掉硬编码的内网库路径，stdout 改为只输出紧凑摘要"
+    url: "https://github.com/zhaochuang001/awesome-agent-skills/tree/main/vllm-ascend-accuracy"
+    input_session: "本地会话：vllm-ascend-accuracy skill 能力迁移到 ascend-sleuth"
+    confirmed_at: 2026-11-30
+    verification: auto-extracted
+
+applies_to:
+  platforms: [cross]
+  frameworks: [vllm-ascend]
+  categories: [precision]
+
+related_references: [vllm-infer-precision-ablation-matrix, npu-smi-950-device-ops]
+
+status: active
+last_verified: 2026-11-30
+
+content:
+  tool_name: "env_snapshot.py（本仓 scripts/ 下的环境快照脚本）"
+  invocation: >-
+    python3 scripts/env_snapshot.py --local --container <容器名> --out before.json
+    （在目标机上跑，推荐）；或 python3 scripts/env_snapshot.py --host <IP> --user <用户>
+    --container <容器名> --out after.json（从跳板机 SSH 跑，只走密钥认证）。
+    先加 --dry-run 只看命令。两次采集后用 --baseline before.json --current after.json
+    只比两份文件、不再碰环境；采集时直接带 --baseline 也能一次出漂移。
+  commands:
+    dry_run: python3 scripts/env_snapshot.py --local --container vllm --dry-run
+    collect_local: python3 scripts/env_snapshot.py --local --container vllm --out before.json
+    collect_ssh: python3 scripts/env_snapshot.py --host <目标IP> --user root --container vllm --out after.json
+    diff: python3 scripts/env_snapshot.py --baseline before.json --current after.json
+    collect_with_baseline: python3 scripts/env_snapshot.py --local --container vllm --baseline before.json --out after.json
+  output_meaning:
+    - stdout 只有一行 JSON 摘要：status（ready / partial / dry-run / blocked / failed）、snapshot_path、version_matrix（driver / 卡数与卡名 / 镜像 / vllm 与 vllm-ascend 版本 / torch 与 torch_npu / 容器 ASCEND_TOOLKIT_HOME）、coverage 与 missing（哪一层没采到）、可选 drift
+    - 退出码：0 采集完整；1 采集受阻或采不全（status: partial）或带 --fail-on-drift 时发现漂移；2 用法错误或快照文件读不了
+    - 完整快照在 snapshot_path 指向的文件里：host（hostname / kernel / driver_version / npu 卡与进程 / npu_raw_output）与 container（image / cmd / shm_size / ipc_mode / privileged / network_mode / binds / packages / runtime_env / vllm_process / probes）
+    - probes 记容器内三条 exec 探测（env / packages / process）各自是否拿到输出；inspect 成功而 exec 全失败（服务停了或没有 exec 权限）时容器层按没采到算
+    - drift 只比白名单字段（版本、镜像、容器关键配置、进程 pid 与加载的 CANN 库计数、包版本、运行时环境变量）；卡的温度、功耗、AICore 利用率不进漂移——它们每拍一次都不一样
+    - vllm_process 为 not running 表示容器里没有 cmdline 同时含 vllm 与 serve 的进程（启动方式改过，或服务没起）；这一项不是错误
+  pitfalls:
+    - 快照含主机名、IP、容器挂载路径与内网库路径。它作为证据落 traces/evidence/<session_id>/，外发前按证据脱敏规则处理。
+    - 只走密钥认证（BatchMode）。需要密码时脚本直接 blocked，不要改成传密码——密码不写进命令、文件与报告。
+    - npu-smi 的表格格式随版本变；解析器认 24.x / 25.x（含 310P 的 NA 功耗列）/ 26.x。认不出的格式按没采到处理：status 变 partial、退出 1，npu_raw_output 仍保留原始输出，按原始输出读，不要把它当采集成功。
+    - --dry-run 的命令清单里解释器写作 <容器内python>（真跑时才解析绝对路径），这是占位符，不能直接复制执行。
+    - 容器内进程探测按 cmdline 里同时含 vllm 与 serve 定位。PD 分离或换过启动器的部署可能探不到，此时用 runtime_env 与包版本判断，不要把它当采集失败。
+    - 默认只读、不改环境。--local 之外要 SSH 到目标机，属于跨机器访问：先跑 --dry-run 把命令清单给工程师看，由他决定在哪台机器上跑，或他自己跑完把 JSON 给你。
+    - 采集本身不会让问题消失，但两次采集之间有人重启服务或改环境，drift 里的 pid 与库计数会同时变——那恰好是"环境被谁动过"的证据，不要只看版本没变就判环境没变。

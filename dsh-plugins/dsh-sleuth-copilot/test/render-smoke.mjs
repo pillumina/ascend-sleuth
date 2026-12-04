@@ -780,6 +780,15 @@ function makeState(mode) {
       capabilities: { canWrite: false, reasonCode: 'E_PERM', reason: '当前会话没有写权限' },
     }
   }
+  if (mode === 'overstep') {
+    // 续接与报告修订会把步号记到诊断流程的 6 步之后：分母不再表示进度，进度轨格数不跟着涨。
+    const overRow = makeRow()
+    overRow.extra = Object.assign({}, overRow.extra, { currentStep: 12, maxSteps: 6 })
+    return {
+      ok: true, tracesDir: '/repo/traces', bound: null, recent: [overRow], all: [overRow],
+      counts: { open: 1, pendingFeedback: 1, toSediment: 0 }, vocab: VOCAB, capabilities: CAPS,
+    }
+  }
   if (mode === 'recent') {
     row.extra.sample = { id: '13934', state: 'ready', reasons: [], duplicates: [] }
   }
@@ -1309,6 +1318,41 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   const after = await t.settle()
   const prefs = JSON.parse(storage.get(PREFS_KEY))
   expect('展开后：偏好记住', byClass(after, 'scp-foot').length === 1 && prefs.dockCollapsed === false, JSON.stringify(prefs))
+}
+
+{
+  // 步号超过诊断流程的 6 步（续接、报告修订会继续递增）：只报「第 12 步」，进度轨仍 6 格且已走完。
+  // 收起胶囊与轨道读数走 stepsShort，轨道 aria-label 走 stepsText——两条路各钉一条，改任一条都会红。
+  const t = await mount('overstep', { prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} } })
+  const view = t.view()
+  expect('超步：收起态不带分母', view.text.includes('第 12 步') && !view.text.includes('12/6'), view.text.slice(0, 240))
+  click(findAriaPrefix(view, '展开状态条'))
+  const after = await t.settle()
+  const ticks = byClass(after, 'scp-tick')
+  expect('超步：进度轨仍是 6 格', ticks.length === 6, String(ticks.length))
+  expect('超步：6 格全按已完成', ticks.every((tick) => tick.props['data-state'] === 'done'),
+    ticks.map((tick) => tick.props['data-state']).join(','))
+  expect('超步：轨道读数不带分母', byClass(after, 'scp-now').length === 1
+    && nodeText(byClass(after, 'scp-now')[0]) === '第 12 步',
+  nodeText(byClass(after, 'scp-now')[0] || {}))
+  const track = byClass(after, 'scp-track')
+  expect('超步：轨道 aria-label 不带分母', track.length === 1 && track[0].props['aria-label'] === '第 12 步',
+    String(track[0] && track[0].props['aria-label']))
+}
+
+{
+  // 诊断流程走满 6 步（6/6）仍给分母、末格是当前步：`>` 写成 `>=` 时这两条会先红。
+  const t = await mount('closed', { prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} } })
+  const view = t.view()
+  expect('满步：收起态仍是 6/6', view.text.includes('6/6') && !view.text.includes('第 6 步'), view.text.slice(0, 240))
+  click(findAriaPrefix(view, '展开状态条'))
+  const after = await t.settle()
+  const track = byClass(after, 'scp-track')
+  expect('满步：轨道 aria-label 仍是第 6/6 步', track.length === 1 && track[0].props['aria-label'] === '第 6/6 步',
+    String(track[0] && track[0].props['aria-label']))
+  const ticks = byClass(after, 'scp-tick')
+  expect('满步：末格是当前步', ticks.length === 6 && ticks[5].props['data-state'] === 'now',
+    ticks.map((tick) => tick.props['data-state']).join(','))
 }
 
 {
@@ -1876,8 +1920,16 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
 {
   const t = await mount('error')
   const view = t.view()
-  expect('不可用：给出原因', view.text.includes('没找到可用的 Python 3'))
+  expect('不可用：给出一句具体的原因', view.text.includes('取不到诊断数据：未找到可用的 Python 3'), view.text.slice(0, 300))
+  expect('不可用：原话仍可拿到（title）', view.text.includes('没找到可用的 Python 3'))
+  expect('不可用：给「复制详情」', !!findButton(view, '复制详情'), view.text.slice(0, 300))
+  expect('不可用：说明依赖关系', view.text.includes('状态条与诊断脚本都依赖它'), view.text.slice(0, 300))
   expect('不可用：给出重试', !!findButton(view, '重试'))
+  const before = copied.length
+  click(findButton(view, '复制详情'))
+  const afterCopy = await t.settle()
+  expect('不可用：复制详情写到剪贴板', copied.length === before + 1 && copied[copied.length - 1].includes('没找到可用的 Python 3'), copied[copied.length - 1])
+  expect('不可用：复制后有回执', afterCopy.text.includes('已复制'), afterCopy.text.slice(0, 400))
 }
 
 {
@@ -3700,6 +3752,7 @@ const KB_NOTICE = {
     view.text.includes('这批改动含面板代码：同步后重启 DSH 才能加载新面板。'), view.text.slice(0, 400))
   expect('知识库落后：带核对时刻', /核对/.test(view.text), view.text.slice(0, 400))
   expect('知识库落后：给「去同步」', !!findButton(view, '去同步'), view.text.slice(0, 400))
+  expect('知识库落后：提示行不说用时', !/十来秒|约 \d+ 秒/.test(view.text), view.text.slice(0, 400))
   expect('知识库落后：给「稍后」', !!findButton(view, '稍后'), view.text.slice(0, 400))
 
   // 去同步：切整页面板且不抛；替身没有标签 DOM，点标签那层走兜底。
@@ -3829,6 +3882,7 @@ const KB_NOTICE = {
   const view = t.view()
   expect('知识库落后：panel=0 仍有提示行', byClass(view, 'scp-kb-notice').length === 1)
   expect('知识库落后：panel=0 不提示重启', !view.text.includes('含面板代码'), view.text.slice(0, 400))
+  expect('知识库落后：说清同步换来什么', view.text.includes('同步后才能查到最近合入的 case'), view.text.slice(0, 400))
 }
 
 {
@@ -3859,8 +3913,35 @@ const KB_NOTICE = {
     prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} },
   })
   const view = t.view()
-  expect('知识库有更新：收起态 handle 带提示', view.text.includes('知识库有更新'), view.text.slice(0, 300))
-  expect('知识库有更新：收起态不渲染提示行', byClass(view, 'scp-kb-notice').length === 0)
+  expect('知识库落后：收起态带数字与主语',
+    byClass(view, 'scp-handle-kb').length === 1
+      && byClass(view, 'scp-handle-kb')[0].children.join('').includes('知识库落后 3'), view.text.slice(0, 300))
+  expect('知识库落后：收起态不渲染提示行', byClass(view, 'scp-kb-notice').length === 0)
+  const handle = byClass(view, 'scp-handle')[0]
+  expect('知识库落后：收起态读屏念完整一句',
+    String(handle.props['aria-label'] || '').includes('知识库落后 3 个提交'), handle.props['aria-label'])
+}
+
+{
+  // 收起态·面板代码：带数字，不说知识库。
+  const t = await mount('recent', {
+    kbNotice: { rev: 'abc1234', behind: 2, panel: 0, kind: 'panel', checkedAt: '2026-11-09T14:10:00+08:00' },
+    prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} },
+  })
+  const view = t.view()
+  const tag = byClass(view, 'scp-handle-kb')
+  expect('面板代码落后：收起态带数字', tag.length === 1 && tag[0].children.join('').includes('面板代码落后 2'), view.text.slice(0, 300))
+}
+
+{
+  // 收起态·落后数未知：没有数字可写，退回「知识库有更新」。
+  const t = await mount('recent', {
+    kbNotice: { rev: 'abc1234', behind: null, kind: 'knowledge', degraded: 'permission-denied', updateAvailable: true, checkedAt: '2026-11-09T14:10:00+08:00' },
+    prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} },
+  })
+  const view = t.view()
+  const tag = byClass(view, 'scp-handle-kb')
+  expect('落后数未知：收起态说「有更新」', tag.length === 1 && tag[0].children.join('').includes('知识库有更新'), view.text.slice(0, 300))
 }
 
 {

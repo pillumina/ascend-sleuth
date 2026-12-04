@@ -33,10 +33,13 @@ status:
     resumable: false
     terminal: true
     meaning: >-
-      诊断已给出结论（根因定位明确，fix 或明确的下一步已给出）并收尾。
-      **不表示 fix 在用户环境里生效**——那件事由 `feedback.outcome` 记（见本文件 `outcome:` 段）。
+      诊断已给出结论并收尾：根因定位明确，或规避方案已由工程师验证、根因仍未定位（收尾方式记
+      `workaround`）。**不表示 fix 在用户环境里生效**——那件事由 `feedback.outcome` 记
+      （见本文件 `outcome:` 段）。
     when_to_set: >-
       诊断走到结论即可写：根因定位明确、给了 fix 或明确的下一步（**有无命中 case 均可**）。
+      收尾方式缺省为 `root_cause`；只有「关闭某功能或回退版本后不复现、而根因未定位」用
+      `workaround`，并在 `ending.note` 写明规避措施与仍缺的证据。
       fix 是否生效不写这里：命中单在给 fix 时写 `feedback.outcome: pending`，有人回报结果时
       再追加 `feedback` 事件把它改成 `resolved` / `not_resolved` / `partial`；
       无命中单没有 case 可归属，结果只落在 status，不写 feedback 事件
@@ -162,6 +165,9 @@ severity:
 
 ending_kinds:
   - { value: root_cause,       label: 根因明确,     statuses: [resolved] }
+  # 规避已验证是「结论成立、根因未定位」的收尾档：关闭某功能/回退版本后不复现属于关联或规避，
+  # 不写成根因修复。ending.note 必填，写清规避措施与还缺哪条证据。
+  - { value: workaround,       label: 规避已验证（根因未定位）, statuses: [resolved], requires: [ending.note] }
   - { value: handed_off,       label: 转交他人跟进, statuses: [escalated], requires: [ending.handed_to] }
   - { value: not_reproducible, label: 问题未复现,   statuses: [archived] }
   - { value: duplicate,        label: 与已有单重复, statuses: [archived], requires: [ending.duplicate_of] }
@@ -171,8 +177,10 @@ ending_kinds:
 # 后者是「从未开始诊断」。两者都不下 fix 是否有效的判断。
 
 transitions:
+  # 缺省 root_cause 保持旧用法（--to resolved 不带 --kind 仍记根因）；规避已验证要显式 --kind。
   - { from: [in_progress, unknown], to: resolved, action: close-resolved, action_label: 已定位,
-      ending: root_cause, requires: [resolved_at], fillable: [summary, severity, fix_emitted],
+      ending_choices: [root_cause, workaround], ending_default: root_cause,
+      requires: [resolved_at], fillable: [summary, severity, fix_emitted],
       must_exist_if_case: [feedback.outcome], expands_to: [] }
   - { from: [in_progress, unknown], to: escalated, action: close-escalated, action_label: 转交他人跟进,
       ending: handed_off, requires: [ending.handed_to], fillable: [summary], expands_to: [] }

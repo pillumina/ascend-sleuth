@@ -49,6 +49,7 @@ PR body 正文从首个 "## " 区块开始。
 
 ## 迁移完整性检查单（目录变更必勾）
 
+- [ ] 新建命名空间时补齐两处展示：README 目录树一行、`scripts/metrics_health.py` 的 `NS_LABEL` 中文名
 - [ ] case 文件迁移完成，`_archive/` 处置明确
 - [ ] 路由 `search_namespaces` 同步（改的是 `triage-tree.d/<族>.yaml`，不是生成的 `triage-tree.yaml`）
 - [ ] 生成物不随本 PR 提交：只改源文件；索引、路由聚合由主干 job 重建（本地可跑 `python3 scripts/rebuild_generated.py --check` 预览；它会写工作区，看完 `git checkout -- <生成物>` 还原，不要提交结果）

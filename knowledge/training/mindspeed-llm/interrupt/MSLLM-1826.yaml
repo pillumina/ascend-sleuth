@@ -1,0 +1,71 @@
+# MSLLM-1826 —— convert_ckpt.py（v1）校验 transformers <= 4.57 而 requirements 钉 5.2.0，报版本不兼容：v1 为下架而刻意限制、不兼容 transformers>=5，改用 convert_ckpt_v2.py
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1826（2 评论；维护者 daixzh 定论：v1 特意限制、便于下架，现已下架，全部转换走 v2，resolved/stale）
+# groom variant 判定：与候选 VLLM-ASC-13086 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: new_pattern —— training/mindspeed-llm 无 convert_ckpt v1 与 transformers 版本上限类 case；最近的 MSLLM-1532 讲 convert_ckpt_v2.py 的 QKV 拆分 bug（precision），MSLLM-1667 讲 transformers 5.2.0 环境下 fp8 权重不被支持，根因与修复均不同
+cases:
+  - id: MSLLM-1826
+    title: "convert_ckpt.py 因 verify_transformers_version(max_version=(4, 57)) 拒绝在 transformers 5.2.0 环境运行：v1 转换脚本为下架而刻意限制、不支持 transformers>=5，已从仓内下架，权重转换统一用 convert_ckpt_v2.py"
+
+    category: interrupt
+    tags: [checkpoint-convert, transformers-version, deprecated-tool, version-check, startup-failure]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.1.0"]           # issue 环境信息：26.1.0 版本
+      - framework: transformers
+        ranges: [">=5.0.0"]
+
+    investigation_quality: medium    # 维护者定论设计意图与现状，无独立回验记录
+    symptoms:
+      - "运行 convert_ckpt.py 时被 version_utils.verify_transformers_version(max_version=(4, 57)) 拦下（convert_ckpt.py:48），版本校验报错退出，转换无法进行"
+      - "同级 requirements 要求 transformers==5.2.0，两个约束直接冲突，装哪个版本都过不了另一边"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1826
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1826
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1826"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1826（维护者 daixzh：convert_ckpt.py 不在 transformer>=5 版本中使用，requirements 特意限制便于后续下架，现已完成下架，权重转换全部采用 convert_ckpt_v2.py）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'verify_transformers_version|max_version' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*verify_transformers_version"
+      fallback:
+        command_template: "python3 -c \"import transformers; print(transformers.__version__)\""
+        rank_selector: coordinator
+        expected: "regex:5\\."
+
+    diagnosis:
+      - step: 1
+        check: "convert_ckpt.py 启动即被版本校验拦下，报 transformers 版本超过 max_version=(4, 57)？"
+        expected: "是 → 不是环境装错，是 v1 脚本的设计限制"
+      - step: 2
+        check: "当前环境的 transformers 是否 >= 5（如 requirements 钉的 5.2.0）？"
+        expected: "是 → 确认：convert_ckpt.py（v1）不支持 transformers>=5，维护者已将其下架，属有意退役而非 bug"
+      - step: 3
+        check: "修复：改用 convert_ckpt_v2.py 做权重转换（不要为 v1 降级 transformers）？"
+        expected: "是（维护者定论：权重转换全部采用 convert_ckpt_v2.py）"
+        fix_on_mismatch: "v2 不可用 → 回 Tier 3：按目标模型查 v2 的参数与模型支持列表（参考 MSLLM-1532 的 v2 使用现场）"
+        rollback: "为跑 v1 降级 transformers（不推荐：与仓内 requirements 冲突）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: config-change          # 更换转换工具入口（v1 → v2），不改环境版本
+
+    root_cause: >
+      convert_ckpt.py:48 的 verify_transformers_version(max_version=(4, 57)) 是维护者
+      为下架 v1 而刻意加的版本上限，与仓内 requirements 的 transformers==5.2.0 冲突
+      并非 bug；v1 已完成下架，权重转换统一收敛到 convert_ckpt_v2.py。
+
+    fix: >
+      权重转换改用 convert_ckpt_v2.py；不要为运行 convert_ckpt.py 降级 transformers
+      （与仓内 requirements 冲突，且 v1 已退役）。
+    rollback: "降级 transformers 运行 v1（不推荐，环境与仓内依赖冲突）"

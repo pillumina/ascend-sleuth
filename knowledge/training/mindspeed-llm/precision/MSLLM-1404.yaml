@@ -1,0 +1,71 @@
+# MSLLM-1404 —— qwen3-4b 32k LoRA SFT（CP4）开启 reuse-fp32-param 后精度溢出 NaN：LoRA 与 reuse-fp32-param 组合仓库未支持，关闭该特性修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1404（2 评论；msprobe dump 定位到 mindspeed/core/memory/reuse_param/reuse_distrib_optimizer.py:348，维护者定论不支持该 case，resolved）
+# 目标路径（升格时）：knowledge/training/mindspeed-llm/precision/MSLLM-1404.yaml
+# groom variant 判定：与候选 MSLLM-1437 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: variant_of:MSLLM-1437 —— 同为「LoRA 微调 × 省显存特性组合仓库未支持，关闭特性/换官方脚本修复」（1437=uniform 重计算，grad norm 恒 0；本条=reuse-fp32-param，fp32→fp16 转换路径数值溢出 NaN）；增量 = 特性换成 reuse-fp32-param、现象换成 NaN 溢出，定位手段为 msprobe dump
+# created_at: 2026-11-30T14:10:00+08:00
+
+cases:
+  - id: MSLLM-1404
+    title: "qwen3-4b 32k LoRA SFT（CP4 + reuse-fp32-param）精度溢出 NaN：reuse_param 的 fp32→fp16 转换路径不支持该组合，关闭 reuse-fp32-param 修复"
+
+    category: precision
+    tags: [lora, reuse-fp32-param, nan, overflow, feature-gap, qwen3, cp]
+
+    platforms: ["A3-910C"]
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["26.0.0"]
+      - framework: cann
+        ranges: ["8.5.2"]
+
+    investigation_quality: high
+    upstream:
+      - repo: "Ascend/MindSpeed-LLM"
+        issue: 1404
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1404"
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1404 维护者评论确认当前仓库不支持该 case，建议关闭 reuse-fp32-param 并用官方脚本（无 fix PR）"
+
+    symptoms:
+      - "qwen3-4b 32k LoRA SFT，4 卡 CP4（ulysses 与 megatron cp algo 均复现），step0 即精度溢出，dump 数据 NaN"
+      - "换 TP4 后不溢出；msprobe stack 指向 mindspeed/core/memory/reuse_param/reuse_distrib_optimizer.py:348 fp32_tensor_convert_to_fp16_tensor_dis 内 Tensor.transpose 产生 NaN"
+      - "环境：A3、cann_8.5.2、mindspeed-llm 26.0.0、--reuse-fp32-param --distributed-optimizer 开启"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'NaN|Inf' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.+"
+      fallback:
+        command_template: "grep -F -- '--reuse-fp32-param' {{log_path}} || true; grep -E 'loss scale|overflow' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.+"
+
+    diagnosis:
+      - step: 1
+        check: "LoRA 微调 + --reuse-fp32-param 开启，训练早期（step0 即可）出现 NaN/精度溢出？"
+        expected: "是 → 命中本条"
+      - step: 2
+        check: "msprobe dump/stack 是否指向 mindspeed/core/memory/reuse_param/reuse_distrib_optimizer.py 的 fp32_tensor_convert_to_fp16_tensor_dis？"
+        expected: "是 → 溢出发生在 reuse_param 的 fp32→fp16 转换路径"
+      - step: 3
+        check: "关闭 --reuse-fp32-param（LoRA 显存占用不高）后精度是否恢复？"
+        expected: "是（维护者方案）；可对照官方脚本 examples/mcore/qwen3/tune_qwen3_4b_4K_lora_ptd.sh"
+        fix_on_mismatch: "关闭后仍溢出 → 回 Tier 3：查 CP/TP 切分与 loss scale"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: config-change
+
+    root_cause: >
+      当前仓库不支持 LoRA 微调 + --reuse-fp32-param 的组合：reuse_param 的
+      fp32_tensor_convert_to_fp16_tensor_dis 转换路径在该场景产生数值溢出（msprobe 定位到
+      mindspeed/core/memory/reuse_param/reuse_distrib_optimizer.py:348），属特性组合未支持/未验证。
+
+    fix: >
+      关闭 --reuse-fp32-param 做 LoRA 微调（LoRA 显存占用不高，不需要该省显存特性）；
+      或改用仓库已验证脚本 examples/mcore/qwen3/tune_qwen3_4b_4K_lora_ptd.sh。
+
+    rollback: "重新加回 --reuse-fp32-param（问题复现）"

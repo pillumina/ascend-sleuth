@@ -1,0 +1,92 @@
+# VLLM-ASC-8863 —— --enable-lora（未挂 lora 模块）导致 Qwen3-32B 回复提前截断、stop token 错成 <|endoftext|>、
+#   复读与 reasoning parser 失效；去掉 --enable-lora 即恢复 → LoRA 路径缺陷，v0.18.0（含 PR #6958）修复
+# 来源：https://github.com/vllm-project/vllm-ascend/issues/8863
+# fix 跟踪：PR #6958（[bugfix][LoRA] Fix the lora accuracy issue introduced by the upstream vLLM changed，merged 2026-03-10，
+#   改 vllm_ascend/worker/model_runner_v1.py + LoRA e2e 测试）；维护者建议 vllm 与 vllm-ascend 同时用 v0.18.0 tag
+# investigation_quality: medium（维护者定位到 LoRA 路径并给出修复 PR；stop token 151643 的选择路径未逐行复核）
+# pre-triage: new_pattern —— 精度侧现有 case 无 LoRA 形态（interrupt 侧有 lora 关键词，机制不同）
+# verification: upstream-maintainer-confirmed（维护者给出 v0.18.0 + PR #6958 的修复方向，issue 仍未关单）
+# 导入管道：issue-ingest 批次（外部 skill 能力迁移，2026-11）
+
+# 转正：issue-ingest 批次（外部 skill 能力迁移 2026-11）；维护者确认档，PR 需 owner 双签
+cases:
+  - id: VLLM-ASC-8863
+    upstream:
+      - repo: vllm-project/vllm-ascend
+        issue: 8863
+        url: https://github.com/vllm-project/vllm-ascend/issues/8863
+    title: "--enable-lora（没挂任何 --lora-modules）开启后 Qwen3-32B 回复提前截断、stop token 错成 151643（<|endoftext|>）而非 151645（<|im_end|>）、单词复读与 reasoning parser 失效；去掉 --enable-lora 全部恢复 → LoRA 路径缺陷，升级到 v0.18.0（含 PR #6958）修复"
+
+    category: precision
+    tags: [lora, stop-token, truncation, repetition, reasoning-parser, qwen3]
+
+    platforms: ["A2-910B"]
+    compat:
+      - framework: vllm-ascend
+        ranges: ["<0.18.0"]     # 现场 vllm-ascend 0.14.0rc1 + vllm 0.14.1；fix PR #6958 merged 2026-03-10，维护者建议 v0.18.0
+
+    investigation_quality: medium
+    validation_record:
+      consistent: 0
+      inconsistent: 0
+      self_consistent: 0
+      last_verified: 2026-W48
+    symptoms:
+      - "启动参数加 --enable-lora（即使没有 --lora-modules），Qwen3-32B 流式与非流式 chat 回复都出现提前截断"
+      - "出错响应的 stop_reason 为 151643（<|endoftext|>）；Qwen3 chat 期望 151645（<|im_end|>）"
+      - "同一请求出现单词复读（如 `重要重要`、`出现在出现在`、`性质的性质`）与 reasoning parser 失效（<think> 标签漏进 message.content）"
+      - "去掉 --enable-lora 后截断、stop token、复读与 parser 行为全部恢复正常"
+      - "现场环境：vllm-ascend 0.14.0rc1 镜像（vllm 0.14.1 + torch 2.9.0 / torch_npu 2.9.0 + CANN 8.5.0），A2 910B3 8 卡，TP=2"
+
+    references:
+      - "https://github.com/vllm-project/vllm-ascend/issues/8863"
+      - "https://github.com/vllm-project/vllm-ascend/pull/6958"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "维护者指出上游 vllm 与 vllm-ascend 在 max_loras / num_active_lora 附近有 bugfix（PR #6958 merged 2026-03-10，改 vllm_ascend/worker/model_runner_v1.py），建议两份都用 v0.18.0"
+
+    quickly_check:
+      primary:
+        command_template: "grep -cE -- '--enable-lora|enable_lora' {{launch_script_path}}"
+        rank_selector: coordinator
+        expected: "regex:^[1-9]"
+      fallback:
+        command_template: "grep -cE '151643|<\\|endoftext\\|>' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:^[1-9]"
+
+    diagnosis:
+      - step: 1
+        check: "启动参数里是否启用了 --enable-lora（可能并没有挂任何 --lora-modules）？"
+        expected: "是——本 case 的前提；LoRA 路径被启用后才会改变采样终止与解析行为"
+        fix_on_mismatch: "未启用 LoRA → 转 VLLM-ASC-12030（流式 tool-call 解析器重复字符）或 VLLM-ASC-13070（reasoning 计数路径）"
+      - step: 2
+        check: "出错请求的 stop_reason 是否为 151643（<|endoftext|>）而模型 chat 模板期望 151645（<|im_end|>）？"
+        expected: "是——stop token 被选错，回复在句中提前结束"
+      - step: 3
+        check: "去掉 --enable-lora 重启后，同一请求是否恢复正常（finish_reason=stop、stop_reason=151645、reasoning_content 正常）？"
+        expected: "是——问题属于 LoRA 路径"
+      - step: 4
+        check: "升级到 v0.18.0 及以上（含 PR #6958）后复测同一请求"
+        expected: "stop token、截断、复读与 parser 行为恢复；回复内容与不带 --enable-lora 时一致"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: code-patch
+
+    ref_knowledge:
+      - ref: vllm-infer-precision-ablation-matrix
+        role: root-cause-context
+
+    root_cause: >
+      vllm-ascend 的 LoRA 路径（max_loras / num_active_lora 附近的实现，见 PR #6958）
+      在启用 --enable-lora 后影响了采样终止与解析环节：stop token 被选成 151643
+      （<|endoftext|>）而不是 chat 模板的 151645（<|im_end|>），同时 reasoning parser
+      拿到错位的输入。维护者给出的修复方向是升级到含 PR #6958 的 v0.18.0；stop token
+      选择路径本身未逐行复核。
+
+    fix: >
+      升级到 v0.18.0 及以上版本（含 PR #6958；维护者要求 vllm 与 vllm-ascend 同时用
+      v0.18.0 tag）。临时规避：去掉 --enable-lora 启动参数。
+    rollback: "回退镜像与 vllm / vllm-ascend 版本；或恢复 --enable-lora 前的启动脚本"

@@ -346,7 +346,16 @@
         const kbPanel = kbNotice ? Math.max(0, Number(kbNotice.panel) || 0) : 0
         // 只有面板代码的提交说「面板代码落后」；其余（含读不到改动面的旧状态）说知识库。
         const kbKind = kbNotice && kbNotice.kind === 'panel' ? 'panel' : 'knowledge'
-        const kbTagKey = kbKind === 'panel' ? 'kb.panelCollapsed' : 'kb.collapsed'
+        // 收起态只给短句：落后数未知时退回「知识库有更新」，否则写「知识库落后 N」。
+        const kbTagText = kbNotice
+          ? (kbDegraded
+            ? tr(kbKind === 'panel' ? 'kb.panelCollapsed' : 'kb.collapsed')
+            : tr(kbKind === 'panel' ? 'kb.panelCollapsedN' : 'kb.collapsedN', { n: kbBehind }))
+          : null
+        // 读屏要完整一句：视觉上短的「知识库落后 3」，念出来是「知识库落后 3 个提交」。
+        const kbTagLabel = kbTagText === null
+          ? null
+          : (kbDegraded ? kbTagText : tr(kbKind === 'panel' ? 'kb.panelBehind' : 'kb.behind', { n: kbBehind }))
         const kbWhen = kbNotice && !kbDegraded && kbNotice.checkedAt
           ? tr('kb.checked', { time: shortClock(String(kbNotice.checkedAt)) })
           : ''
@@ -498,20 +507,21 @@
           title: tr('region') + ' v' + PLUGIN_VERSION,
         }
 
-        function renderHandle(title, meta, pending) {
+        function renderHandle(title, meta, pending, kbTag, kbTagLabel) {
           return h('div', { className: 'scp-handle-wrap' },
             h('button', {
               ref: handleRef,
               type: 'button',
               className: 'scp-handle',
               'data-idle': idle ? 'true' : 'false',
-              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (pending ? '，' + tr('chip.feedback') : ''),
+              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (kbTag ? '，' + (kbTagLabel || kbTag) : '') + (pending ? '，' + tr('chip.feedback') : ''),
               title,
               onClick: toggleCollapsed,
             },
               h('span', { className: 'scp-ring', 'aria-hidden': 'true' }),
               h('span', { className: 'scp-handle-title' }, title),
               meta ? h('span', { className: 'scp-handle-meta' }, meta) : null,
+              kbTag ? h('span', { className: 'scp-handle-kb' }, kbTag) : null,
               pending ? h('span', { className: 'scp-handle-pending' }, tr('chip.feedback')) : null,
               IconChevron({ open: false })))
         }
@@ -590,7 +600,11 @@
                 kbDegraded ? tr('kb.degraded')
                   : tr(kbKind === 'panel' ? 'kb.panelBehind' : 'kb.behind', { n: kbBehind })
                     + (kbWhen ? ' ' + kbWhen : '')),
-              kbPanel > 0 ? h('span', { className: 'scp-kb-notice-note' }, tr('kb.panel')) : null),
+              kbPanel > 0
+                ? h('span', { className: 'scp-kb-notice-note' }, tr('kb.panel'))
+                : (!kbDegraded && kbKind !== 'panel'
+                  ? h('span', { className: 'scp-kb-notice-note' }, tr('kb.why'))
+                  : null)),
             h('span', { className: 'scp-spacer' }),
             h('button', {
               type: 'button',
@@ -654,6 +668,9 @@
         const failed = s.phase === 'error' || (data && data.ok === false)
         if (failed) {
           const message = s.phase === 'error' ? s.message : (data && data.message ? data.message : tr('title.error'))
+          // 没装 Python 时脚本原话很长，读者要的是「哪件事坏了、装好再重试」。
+          // 原话仍留在 title 与「复制详情」里，供排查与转给支持。
+          const noPython = !!(data && data.ok === false && data.code === 'E_NO_PYTHON')
           if (collapsed) {
             return h('section', Object.assign({}, rootProps, { className: 'scp-root', 'data-mode': 'error', 'data-tone': 'error' }),
               renderHandle(tr('title.error'), null, false))
@@ -663,11 +680,17 @@
               h('div', { className: 'scp-head' },
                 h('span', { className: 'scp-ring', 'aria-hidden': 'true' }),
                 h('span', { className: 'scp-badge' }, tr('title.error')),
-                h('span', { className: 'scp-wait', title: message }, message),
+                h('span', { className: 'scp-wait', title: message }, noPython ? tr('error.noPython') : message),
                 h('span', { className: 'scp-spacer' }),
+                noPython ? h('button', {
+                  type: 'button', className: 'scp-btn',
+                  onClick: () => copyAndFlash(message),
+                }, tr('action.copyDetail')) : null,
                 h('button', { type: 'button', className: 'scp-btn', onClick: () => refresh(true) }, tr('action.retry')),
                 renderKeepOpen(),
-                renderCollapse())))
+                renderCollapse()),
+              noPython ? h('div', { className: 'scp-hint' }, tr('error.noPythonHint')) : null,
+              hint ? h('div', { className: 'scp-hint' }, hint) : null))
         }
 
         const allRows = (data.all || [])
@@ -678,7 +701,7 @@
         if (!primary) {
           if (collapsed) {
             return h('section', Object.assign({}, rootProps, { className: 'scp-root', 'data-mode': 'empty', 'data-tone': 'idle' }),
-              renderHandle(tr('empty.collapsed'), kbNotice ? tr(kbTagKey) : null, false))
+              renderHandle(tr('empty.collapsed'), null, false, kbTagText, kbTagLabel))
           }
           return h('section', Object.assign({}, rootProps, { ref: rootRef, className: 'scp-root', 'data-mode': 'empty', 'data-tone': 'idle', onKeyDown: onRootKeyDown }),
             h('div', { className: 'scp-surface' },
@@ -864,9 +887,10 @@
             'data-flash': flashStep ? 'true' : 'false',
           }), renderHandle(
             caseTitle(primary),
-            (flashStep || stepsShort(extra)) + (s.stale ? ' · ' + tr('chip.stale') : '')
-              + (kbNotice ? ' · ' + tr(kbTagKey) : ''),
-            isPending(primary)))
+            (flashStep || stepsShort(extra)) + (s.stale ? ' · ' + tr('chip.stale') : ''),
+            isPending(primary),
+            kbTagText,
+            kbTagLabel))
         }
 
         return h('section', Object.assign({}, rootProps, {

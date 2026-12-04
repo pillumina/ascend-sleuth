@@ -30,6 +30,7 @@
 | 成本的分子统计单一实现 `has_merge_pointer` | [operations.md](operations.md) 3.2 | 已落地 | `grep -n "has_merge_pointer" scripts/ev_proposal.py` |
 | 会话状态文件的保存位置与 gitignore 规则 | [operations.md](operations.md) 3.2 | 已落地 | `grep -n "proposals/sessions" .gitignore` |
 | 长期保护判据、元层判决器与四层指标校验 | [operations.md](operations.md) 3.2、3.3 | 已落地 | `ls proposals/gates.yaml scripts/evolution_health.py`；`python3 scripts/verify_metrics.py --check` |
+| 现场读数：跨部署的命中率、误诊率、路由准确率 | [diagnosis-observability.md](diagnosis-observability.md) 3.3.1 | 已落地 | `python3 scripts/build_field.py --check`；`python3 scripts/build_field.py --print` |
 | 体检器三态退出码：`--check` 时 0 全评过无越界、1 有违反、2 结构坏了或只有数据缺口（结论不可用）；`--usable` 只问结论可不可用 | [evaluation.md](evaluation.md) 3.5 | 已落地 | `grep -n "verdict = \"incomplete\"" scripts/evolution_health.py` |
 | 记录不陈旧（观测记录进 CI）与硬性检查的负例断言 | [evaluation.md](evaluation.md) 3.5 | 已落地 | `python3 scripts/eval_scorecard.py --check`；`grep -n "负例" scripts/rehearse_evolve_loop.py` |
 | 冻结对照样本按内容哈希固定 | [evaluation.md](evaluation.md) 5.1 | 已落地 | `python3 scripts/holdout.py --check` |

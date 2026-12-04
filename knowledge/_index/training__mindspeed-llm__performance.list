@@ -1,0 +1,10 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 条目所在目录：knowledge/training/mindspeed-llm/performance/（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：training/mindspeed-llm__performance
+id: MSLLM-1927 | category: performance | title: fsdp2 mxfp8 量化：get_key_dtype 将 @property recipe 当方法调用抛 TypeError（dtype 查询不可用）；引擎未注入 _recompute_aware，重计算下低精 all-gather 被强制 mode='all' 双份收集、通信量翻倍；去掉调用括号并按 FSDPTu… | symptoms: fsdp2 后端开启 mxfp8 量化时，dtype 查询链路报 TypeError: 'QuantRecipe' object is not callable | compat: mindspeed-llm master@428f8347 | tags: fsdp2; quantization; mxfp8; low-precision-all-gather; recompute; communication | score: 0.75

@@ -42,10 +42,17 @@ SOURCE_DIR_REL = Path("metrics") / "entry-activity.d"
 GENERATED_DIR_REL = Path("metrics") / "entry-activity"
 # 本机明细（一次诊断一行，含逐次工具调用）：gitignored，锚主检出，供面板与汇总脚本读。
 LOCAL_DIR_REL = Path("metrics") / "entry-activity.local"
+# 本机部署标识（旧位置：gitignored，锚主检出；只读，用于迁移到用户配置）。
+DEPLOYMENT_ID_REL = Path(".local") / "deployment-id"
+# 部署标识的常驻位置：用户配置目录，一台机器一份，不进仓。见 deployment()。
+USER_CONFIG_DIRNAME = "ascend-sleuth"
+USER_CONFIG_FILE = "deployment-id"
 
 RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}$")
 BASELINE_RUN_RE = re.compile(r"^baseline-\d{4}-\d{2}-\d{2}$")
 WEEK_FILE_RE = re.compile(r"^(\d{4}-W\d{2})\.yaml$")
+# 部署标识同时用作文件名前缀（metrics/field.d/<部署>-<时间>.yaml），所以只允许文件名安全字符。
+DEPLOYMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 HEADER = (
     "# 条目使用记录的源：一周一个文件，一次运行追加若干行，一行一条自包含记录。\n"
@@ -54,6 +61,10 @@ HEADER = (
     "#       scripts/settle_trace_feedback.py（结算：现场确认解决/自证解决/误诊）\n"
     "#       scripts/migrate_confidence_baseline.py（搬运：案例文件里原有的累计值，kind: baseline）\n"
     "# 谁读：scripts/build_entry_activity.py 聚合成 metrics/entry-activity/<部署>.yaml，读端只读生成物。\n"
+    "#\n"
+    "# 本机运行行（kind: case / ref / tool）**不进 PR**：它们是这台机器的诊断数据，与所改内容无关，\n"
+    "# 跨部署的现场读数走另一条通道（scripts/metrics_field.py → metrics/field.d/，只带比率与分母）。\n"
+    "# 进 PR 的只有与该 PR 内容绑定的搬运行（kind: baseline）。\n"
     "#\n"
     "# 不要改已经写下的行：追加是唯一写动作。同一周多人各写各的行，配 merge=union（行级合并）两侧都留住。\n"
     "# 行的唯一键是 (run, kind, id)；同一行被重复保留只算一次，键相同而内容不同的两行判重复（校验脚本报红）。\n"
@@ -162,16 +173,99 @@ def now_run() -> str:
 # ---------------------------------------------------------------- 运行元信息
 
 
-def deployment(root: Path) -> str:
-    """本次运行的部署标识：先取 `ASCEND_SLEUTH_DEPLOYMENT`，其次
-    `sleuth.config.yaml` 的 `deployment.name`，最后**主检出**目录名。
+def deployment_id_path(root: Path) -> Path:
+    """部署标识文件的位置：**主检出**的 `.local/deployment-id`（gitignored，所有 worktree 共用）。"""
+    return Path(main_checkout(Path(root)) or Path(root)) / DEPLOYMENT_ID_REL
 
+
+def read_deployment_id(root: Path) -> str:
+    """读已生成的部署标识；没有或格式非法时返回空串。**不创建文件**（读侧无副作用）。"""
+    try:
+        text = deployment_id_path(root).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return text if DEPLOYMENT_ID_RE.match(text) else ""
+
+
+def user_config_dir() -> Path:
+    """部署标识的用户配置目录：`ASCEND_SLEUTH_CONFIG_DIR` → XDG → `~/.config`；Windows 用 APPDATA。"""
+    override = (os.environ.get("ASCEND_SLEUTH_CONFIG_DIR") or "").strip()
+    if override:
+        base = Path(override)
+    elif os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return base / USER_CONFIG_DIRNAME
+
+
+def user_deployment_id_path() -> Path:
+    return user_config_dir() / USER_CONFIG_FILE
+
+
+def read_user_deployment_id() -> str:
+    """读用户配置里的部署标识；没有或格式非法时返回空串。不创建文件。"""
+    try:
+        text = user_deployment_id_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return text if DEPLOYMENT_ID_RE.match(text) else ""
+
+
+def ensure_user_deployment_id(root: Path, seed: str = "") -> str:
+    """首次写入时把部署标识落到用户配置，之后只读。
+
+    优先沿用 `.local/deployment-id` 的旧值（迁移，不换 id），没有才生成
+    `<主检出目录名>-<随机后缀>`。写用户目录而不是仓库：一台机器一份，重 clone 不丢，
+    也不会把个人状态写进 git。
+    """
+    import secrets
+
+    existing = read_user_deployment_id()
+    if existing:
+        return existing
+    if not seed:
+        seed = read_deployment_id(root)
+    path = user_deployment_id_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with log_lock(path):
+        existing = read_user_deployment_id()
+        if existing:
+            return existing
+        if not seed:
+            base = re.sub(r"[^a-z0-9]+", "-",
+                          (Path(main_checkout(Path(root)) or Path(root)).resolve().name).lower()).strip("-")
+            seed = f"{base or 'sleuth'}-{secrets.token_hex(4)}"
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(seed + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return seed
+
+
+def deployment(root: Path, create: bool = True) -> str:
+    """本次运行的部署标识，按优先级取四处：
+
+    ① `ASCEND_SLEUTH_DEPLOYMENT`（显式指定，测试与交接用）
+    ② 用户配置 `~/.config/ascend-sleuth/deployment-id`（首次写入时生成/迁移，一台机器一份）
+    ③ `sleuth.config.yaml` 的 `deployment.name`（人工命名，声明式；多机共享的仓不要用它区分机器）
+    ④ 旧 `.local/deployment-id`（只读；首次写入时迁移到用户配置）
+    ⑤ **主检出**目录名（用户配置不可写时的最后退化）
+
+    `create=False` 时不生成新标识（只读场景：dry-run、体检），拿不到就返回空串。
     不取当前 worktree 的目录名：本项目要求改动走 worktree，按 worktree 取名会把同一部署拆成
     多条排行（`docs/mechanism/diagnosis-observability.md` 3.3）。
     """
     env = (os.environ.get("ASCEND_SLEUTH_DEPLOYMENT") or "").strip()
     if env:
         return env
+    user = read_user_deployment_id()
+    if user:
+        return user
     try:
         import sleuth_config as SC
         config = SC.load_config(Path(root))
@@ -180,8 +274,21 @@ def deployment(root: Path) -> str:
             return name
     except (ImportError, Exception):
         pass
-    main = main_checkout(Path(root))
-    return Path(main or root).resolve().name
+    legacy = read_deployment_id(root)
+    if legacy:
+        if create:
+            try:
+                ensure_user_deployment_id(root, seed=legacy)
+            except OSError:
+                pass
+        return legacy
+    if not create:
+        return ""
+    try:
+        return ensure_user_deployment_id(root)
+    except OSError:
+        main = main_checkout(Path(root))
+        return Path(main or root).resolve().name
 
 
 def _git(root: Path, *args: str):

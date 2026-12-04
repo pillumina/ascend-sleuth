@@ -1,0 +1,73 @@
+# MSLLM-1818 —— DSv4 fused indexer 梯度缩放错：loss_coeff 只进了 loss 日志没进 backward 缩放、fused 路径不消费 schedule 的 microbatch loss scale（默认 1.0），gnorm 不随 loss_coeff 变化：PR #4993（merged）修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1818（2 评论；作者 lihaozhe777 自报 + 维护者 wxy1105 确认关联 PR 已合入，resolved/stale）
+# pre-triage: new_pattern —— training/mindspeed-llm 无 DSv4 indexer loss / 梯度缩放类 case（precision 下现有 1437 LoRA×recompute、1532 checkpoint 转换、1780 续训日志失真、FA-MASK-GRADNAN sparsemode 掩码，根因均不同）；inference/vllm-ascend 侧的 DSA indexer case 是推理侧，不覆盖训练 backward 缩放
+cases:
+  - id: MSLLM-1818
+    title: "DSv4 fused indexer 训练调 --indexer-loss-coeff 无效（日志 dsa_indexer_loss 降 10x 但 gnorm 不变）：loss_coeff 只用于 loss 记录未用于 backward 梯度缩放，且 fused 路径不消费 schedule 的 microbatch loss scale，PR #4993 修复"
+
+    category: precision
+    tags: [deepseek-v4, dsa-indexer, loss-coeff, gradient-scaling, code-bug, moe]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master@f685ac71"]  # issue 环境：master commit f685ac7164f3 + MindSpeed v0.12.1；修复 PR #4993 合入前
+
+    investigation_quality: high      # 作者附两处根因分析与修复实现，PR 合入并由维护者确认
+    symptoms:
+      - "DSv4 训练把 --indexer-loss-coeff 从 1.0 调到 0.1，日志 dsa_indexer_loss 同比缩小 10x，但 gnorm 不变；只有 loss_coeff=0.0 关掉 fused indexer-loss 分支时 gnorm 才明显下降"
+      - "fused 路径下 indexer 辅助梯度相对主 loss 偏大（当前配置 num_microbatches=8，约 8x）"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1818
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1818
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1818"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/pull/4993（merged：+18/-8，2 文件）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: 'issue #1818 + PR #4993 已合入 master；PR 变更文件（npu_sparse_flash_mla_with_indexer_loss.py、dsa_indexer.py）与 issue 所述修复位一致，维护者 wxy1105 确认合入'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'dsa_indexer_loss|indexer.*loss.*coeff' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*dsa_indexer_loss"
+      fallback:
+        command_template: "grep -n 'loss_coeff\\|indexer_scale\\|set_loss_scale' {{mindspeed_llm}}/transformer/transformer_layer.py {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:.*(loss_coeff|indexer_scale|set_loss_scale)"
+
+    diagnosis:
+      - step: 1
+        check: "DSv4 训练调整 indexer-loss-coeff 后，dsa_indexer_loss 日志值同步变化但 gnorm 纹丝不动？"
+        expected: "是 → loss_coeff 只进了 loss 记录，没进 backward 梯度缩放，调参无效"
+      - step: 2
+        check: "是否启用 fused indexer loss（use_fused_lightning_indexer_loss），且 num_microbatches > 1？"
+        expected: "是 → fused 路径（SparseFlashMlaWithIndexerLossFunction）不消费 schedule 设置的 microbatch loss scale，梯度缩放停在默认 1.0，辅助梯度偏大约 num_microbatches 倍"
+      - step: 3
+        check: "升级到含 PR #4993 的 master（backward 内动态算 indexer_scale = grad_scale * loss_coeff / num_seqs，并给 fused 函数统一 set_loss_scale）？"
+        expected: "是——核对 npu_sparse_flash_mla_with_indexer_loss.py 与 dsa_indexer.py 是否含该改动；旧版本需回退该 commit 或自行 patch"
+        fix_on_mismatch: "升级后 gnorm 仍不随 coeff 变化 → 回 Tier 3：确认训练实际走的是 fused 分支且参数已透传"
+        rollback: "回退到 PR #4993 之前的代码（错误缩放复现）"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: code-patch             # PR #4993：npu_sparse_flash_mla_with_indexer_loss.py + dsa_indexer.py
+
+    root_cause: >
+      DSv4 fused indexer loss 路径两处缺陷叠加：①loss_coeff 只用于 loss 日志，backward
+      的梯度缩放公式不含该系数，任意正的 indexer-loss-coeff 产生相同的实际梯度；②fused
+      的 SparseFlashMlaWithIndexerLossFunction 不消费 MCore schedule 设置的 microbatch
+      loss scale（非 fused 路径有 set_loss_scale(loss_scale/num_microbatches)），梯度
+      缩放停在默认 1.0，num_microbatches=8 时 indexer 辅助梯度约偏大 8 倍。
+
+    fix: >
+      PR #4993（已合入 master）：npu_sparse_flash_mla_with_indexer_loss.py 在 backward
+      内动态计算 indexer_scale = grad_scale * loss_coeff / num_seqs（去掉跨 step 的
+      ctx 状态）；dsa_indexer.py 统一 indexer_loss_scale 配置，fused 启用时也给
+      SparseFlashMlaWithIndexerLossFunction 设置 loss scale。升级到含该 PR 的版本。
+    rollback: "回退 PR #4993 对应 commit（错误缩放复现）"

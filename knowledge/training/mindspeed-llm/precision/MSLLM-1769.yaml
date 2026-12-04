@@ -1,0 +1,82 @@
+# MSLLM-1769 —— DeepSeek-V4-Flash LoRA（PP2 TP1 EP8）PP0 分片 LoRA B 矩阵梯度恒为 0：embedding 输出 requires_grad 钩子只在 recompute_method=block 时注册，uniform 全重计算下冻结 embedding 的输出不进计算图，PP0 的 LoRA 分支收不到梯度
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1769（2 评论；PR !4921 描述含根因与修复，已合入 master，另有 !4936/!4937 回补 26.1.0）
+# 升格路径：postmortems/inbox/MSLLM-1769.case.yaml → knowledge/training/mindspeed-llm/precision/MSLLM-1769.yaml（groom 周审确认 novelty 后转正）
+# groom variant 判定：与候选 MSLLM-1437 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list 候选 MSLLM-1437（qwen3 LoRA×uniform 重计算 grad norm 恒 0、loss 不收敛）已全量比对：同为 LoRA+重计算精度类症状，但 1437 的定论是「组合未支持/未验证」，fix 是关重计算；本条根因是 hook 注册条件缺陷（training.py 只在 recompute_method=block 时挂 embedding 输出钩子），fix 是放宽注册条件，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1769
+    title: "DeepSeek-V4-Flash LoRA 全重计算下 PP0 分片 LoRA B 矩阵梯度恒为 0：embedding 输出 requires_grad 钩子只在 recompute_method=block 时注册，放宽为 recompute_granularity=full 即注册修复（PR !4921）"
+
+    category: precision
+    tags: [lora, recompute, pipeline-parallel, grad-zero, embedding-hook, deepseek-v4]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master@1ed31e0e（触发版本，报告者 commit）"]   # 修复合入 master（PR !4921）并回补 26.1.0（!4936/!4937）；无 milestone
+
+    investigation_quality: high      # PR !4921 描述含逐条根因（PP0 输入来自冻结 embedding、钩子注册条件）与修复后验证配置
+    symptoms:
+      - "DeepSeek-V4-Flash LoRA 微调（PP2 TP1 EP8、recompute-granularity=full + recompute-method=uniform）训练正常推进，但 PP0 分片上 LoRA B 矩阵梯度全为 0、权重不更新"
+      - "PP1 分片的 LoRA A/B 矩阵更新正常，仅 PP 首分片不更新"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1769
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1769"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/4921（merged，fix 来源）"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/4936（26.1.0 回补，linear_o_down_proj 同族问题归 issue #1772）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1769 + PR !4921（2026-08-14 merged；变更 mindspeed_llm/training/training.py，钩子注册条件由 recompute_method==block && recompute_granularity==full 放宽为 recompute_granularity==full）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -n \"recompute_method == 'block'\" mindspeed_llm/training/training.py"
+        rank_selector: all_failed
+        expected: "regex:.*recompute_method.*block.*lora_register_forward_hook|.*_create_hooks"
+      fallback:
+        command_template: "grep -E 'lora_register_forward_hook|_create_hooks' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*(lora_register_forward_hook|_create_hooks).*"
+
+    diagnosis:
+      - step: 1
+        check: "LoRA 微调 + recompute-granularity=full，PP 首分片 LoRA B 矩阵梯度全为 0、其余分片正常？"
+        expected: "是 → 进入 embedding 输出梯度链路检查"
+      - step: 2
+        check: "PP0 的输入是否来自冻结的 embedding 层（LoRA 场景 embedding 不参与训练，其输出 requires_grad=False）？"
+        expected: "是 → 冻结 embedding 输出不进计算图，下游 LoRA 分支收不到梯度，命中本 case"
+      - step: 3
+        check: "mindspeed_llm/training/training.py 中 LoRA embedding 输出钩子（_create_hooks / lora_register_forward_hook）的注册条件是否含 recompute_method == 'block'？"
+        expected: "是 → uniform 全重计算下钩子未注册，PP1 因 pipeline 通信张量自带 requires_grad=True 不受影响，解释只有 PP0 不更新"
+      - step: 4
+        check: "修复：升级到含 PR !4921 的 master 或 26.1.0（注册条件放宽为 recompute_granularity == 'full'）；临时规避可改用 recompute-method=block 触发钩子注册？"
+        expected: "升级为既定修复；改 block 为未验证的规避路径，仅作降级参考"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: code-patch             # PR !4921 已合入 master，!4936/!4937 回补 26.1.0
+
+    root_cause: >
+      LoRA 场景下 embedding 层冻结，其输出 requires_grad=False；PP0 的输入正来自
+      embedding，若不给 embedding 输出挂 requires_grad=True 钩子，下游 LoRA 分支不进
+      计算图、收不到梯度。该钩子（lora_register_forward_hook）的注册条件原本写成
+      recompute_method == 'block' 且 recompute_granularity == 'full'
+      （mindspeed_llm/training/training.py），用户配置为 uniform 全重计算，钩子未注册，
+      PP0 上 LoRA B 矩阵梯度恒为 0。PP1 不受影响：pipeline 通信收到的张量显式带
+      requires_grad=True（根因链出自 PR !4921 描述）。
+
+    fix: >
+      升级到含 PR !4921 的 master，或 26.1.0（!4936/!4937 回补）；修复内容为把钩子
+      注册条件放宽为 recompute_granularity == 'full'，使 uniform 全重计算下 embedding
+      输出同样能进入梯度链路。
+    rollback: "改用 recompute-method=block（可触发旧注册条件，未经上游验证）"
+
+    # 注意：linear_o_down_proj 层的 LoRA A/B 不更新是另一个独立缺陷（issue #1772 / PR !4922，
+    # g2_attention.py 直接读原权重未加 LoRA 分支），与本条 hook 注册条件缺陷不同 case。

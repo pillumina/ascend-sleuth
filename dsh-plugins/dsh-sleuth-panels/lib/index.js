@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:e35190945cbf)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:717410b650e4)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:d351b28d502c)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:e35190945cbf) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:d351b28d502c) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.2'
+    const PANEL_VERSION = '0.11.7'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -1766,13 +1766,43 @@ return {
         })
       }
       const main = await mainCheckoutOf(cwd)
-      const dep = String(main || cwd || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()
+      // 与 scripts/entry_activity.deployment() 同一套优先级：环境变量 → 用户配置
+      // ~/.config/ascend-sleuth/deployment-id → sleuth.config.yaml → 旧 .local → 目录名。
+      let dep = String(process.env.ASCEND_SLEUTH_DEPLOYMENT || '').trim()
+      if (!dep) {
+        try {
+          const base = String(process.env.ASCEND_SLEUTH_CONFIG_DIR || '').trim()
+            || (process.platform === 'win32'
+              ? String(process.env.APPDATA || '')
+              : String(process.env.XDG_CONFIG_HOME || '')
+                || ((process.env.HOME || process.env.USERPROFILE || '') + '/.config'))
+          if (base) {
+            const id = String(await fs.readText(base.replace(/\\/g, '/').replace(/\/+$/, '') + '/ascend-sleuth/deployment-id')).trim()
+            if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) dep = id
+          }
+        } catch (e) { /* 没配置就继续 */ }
+      }
+      if (!dep) {
+        try {
+          const cfgText = await fs.readText(await fs.resolve('sleuth.config.yaml', { cwd: cwd || main }))
+          const cfg = parseYaml(cfgText) || {}
+          const name = String((cfg.deployment || {}).name || '').trim()
+          if (name) dep = name
+        } catch (e) { /* 没配置就继续 */ }
+      }
+      if (!dep) {
+        try {
+          const id = String(await fs.readText(await fs.resolve('.local/deployment-id', { cwd: main || cwd }))).trim()
+          if (id) dep = id
+        } catch (e) { /* 没生成过就回退目录名 */ }
+      }
+      if (!dep) dep = String(main || cwd || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()
       let file = (dep && names.indexOf(dep + '.yaml') >= 0) ? (dep + '.yaml') : null
       if (!file && names.length === 1) file = names[0]
       if (!file) {
         return Object.assign(out, {
           ok: false, missingProduct: true, files: names,
-          error: '目录里没有与主检出目录名同名的生成物（期望 ' + (dep || '?') + '.yaml），'
+          error: '目录里没有与当前部署标识同名的生成物（期望 ' + (dep || '?') + '.yaml），'
             + '现有 ' + names.join('、') + '：部署改名或换了机器时，面板不替读者挑一份来显示',
         })
       }
@@ -1972,6 +2002,9 @@ return {
           // 排除多少条、被排除的是哪些"。三个字段在 trace 里各写各的，读数不是一个量。
           considered: eventList(t && t.considered_candidates),
           excluded: eventList(t && t.excluded_cases),
+          // 被先验事实否决的候选（run_check.candidate）：不写 excluded_cases 是为了不混进 case 记账，
+          // 这里单独带出，面板/画布才能显示"哪个候选被哪条事实挡住"。
+          candidate: eventStr(t && t.candidate, 80),
           // 同批并发的分组标记（同一个值 = 同时展开的那几个动作）。各步那一块要按它分组。
           parallelGroup: eventStr(t && t.parallel_group, 60),
           refs: eventList(t && (t.ref_ids !== undefined ? t.ref_ids : t.ref_id)),
@@ -2205,6 +2238,93 @@ return {
       }
     }
 
+    // ---- 现场读数（metrics/field.yaml）----
+    // 生成物把条目压成**行内流映射**（`- {id: …, routed_accuracy: {ok: 1, total: 2}}`），
+    // 所以逐行 `parseInlineMap` 就够，不必再写一层缩进状态机。
+    // 与 timeline 分开成两个独立结果：field.yaml 读不到不影响期次、累计读数与判决。
+    function parseFieldView(text) {
+      const out = { asOf: null, reviewWindowDays: 90, stale_days: 14, deployments: [], weeks: [],
+                    entries: [], references: [] }
+      let section = null
+      for (const raw of String(text || '').split(/\r?\n/)) {
+        const line = raw.replace(/\s+#.*$/, '').trimEnd()
+        if (!line) continue
+        const body = line.trimStart()
+        if (body.startsWith('#')) continue
+        const indent = line.length - body.length
+        if (indent === 0) {
+          const m = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(body)
+          if (!m) { section = null; continue }
+          if (m[1] === 'as_of') { out.asOf = parseFlowValue(m[2]); section = null }
+          else if (m[1] === 'review_window_days') {
+            out.reviewWindowDays = Number(parseFlowValue(m[2])) || 90
+            section = null
+          } else if (m[1] === 'stale_days') {
+            out.stale_days = Number(parseFlowValue(m[2])) || 14
+            section = null
+          } else if (['deployments', 'weeks', 'entries', 'references'].indexOf(m[1]) >= 0 && !m[2]) {
+            section = m[1]
+          } else section = null
+          continue
+        }
+        if (!section) continue
+        const m = /^-\s*(\{.*\})\s*$/.exec(body)
+        if (m) out[section].push(parseFlowValue(parseInlineMap(m[1])))
+      }
+      // 声明了条目却一条都没解析出来 = 解析器与结构不符，不等于"没有数据"。
+      const hasItems = /^\s{2}-\s+/m.test(String(text || ''))
+      const parsed = out.deployments.length + out.weeks.length
+        + out.entries.length + out.references.length
+      out.integrity = (hasItems && parsed === 0) ? 'unparsed' : 'ok'
+      return out
+    }
+    // 面板只需要团队合计与覆盖计数；逐部署的 id / owner / 指标不出 host。
+    // 数据最小化放在这一层：客户端、devtools 或后续组件拿到的都只是聚合。
+    function _ageDaysOf(value) {
+      const t = Date.parse(String(value || ''))
+      return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
+    }
+    function sanitizeField(view) {
+      const deps = Array.isArray(view.deployments) ? view.deployments : []
+      const limit = Number(view.stale_days) || 14
+      const within = deps.filter((d) => {
+        const age = _ageDaysOf(d.last_report)
+        return age !== null && age <= limit
+      }).length
+      const stale = deps.filter((d) => {
+        const age = _ageDaysOf(d.last_report)
+        return age !== null && age > limit
+      }).length
+      const weeks = (view.weeks || []).map((w) => {
+        const out = Object.assign({}, w)
+        const n = Array.isArray(out.deployments) ? out.deployments.length : (out.deployment_count || 0)
+        delete out.deployments
+        out.deployment_count = n
+        return out
+      })
+      return {
+        asOf: view.asOf,
+        reviewWindowDays: view.reviewWindowDays,
+        coverage: { registered: deps.length, recent: within, stale: stale, left: 0 },
+        weeks: weeks,
+        entries: view.entries || [],
+        references: view.references || [],
+      }
+    }
+    async function loadField(cwd) {
+      try {
+        const target = await fs.resolve('metrics/field.yaml', { cwd })
+        const text = await fs.readText(target)
+        return Object.assign({ ok: true }, sanitizeField(parseFieldView(text)))
+      } catch (e) {
+        return {
+          ok: false,
+          error: 'field.yaml 不可读: ' + String(e && e.message || e)
+            + '（跑 python3 scripts/build_field.py 重建）',
+        }
+      }
+    }
+
     // ---- 人读定位报告（这单要交付出去的那份东西）----
     // 只读文本，不改写；报告名取 trace 的 `report_file`（缺字段时按同名规则回退
     // `<trace 同名>.report.md`，与 diagnose 的产出规则一致）。限长避免把整份报告塞进 RPC
@@ -2320,6 +2440,12 @@ return {
       const res = await runMetricsHealth(cwd, policy)
       if (!res.ok) return res
       const v = res.verdict
+      // 面板只拿合计与线索；逐人明细留在 CLI 的 --json 里，不出 host。
+      if (v && v.field) {
+        delete v.field.per_deployment
+        delete v.field.local_deployment
+        delete v.field.unregistered
+      }
       try {
         v.drift = { declared: await countIndexEntries(cwd), disk: await countCaseFiles(cwd) }
       } catch (e) {
@@ -3227,7 +3353,8 @@ return {
     // 由 panel_render_check 按调用点核，新增一条就得多改两处契约）。
     //   `periods`       ← metrics/timeline.yaml（期次与趋势）
     //   `entryActivity` ← metrics/entry-activity/<部署>.yaml（条目使用、工具分布、冷条目）
-    // 两条各自成败：timeline 读不到不影响累计读数那一块，反之亦然。
+    //   `field`         ← metrics/field.yaml（各部署上报的现场读数，见 ADR-0013）
+    // 三条各自成败：一条读不到不影响另外两块。
     const metricsDisposer = harness.handle('ascend-metrics-load', async (args) => {
       if (!fs) return needFs()
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
@@ -3235,7 +3362,8 @@ return {
       const repoCwd = await resolveRepoCwd(sessionId)
       const tl = await loadTimeline(repoCwd)
       const ea = await loadEntryActivity(repoCwd, cwd)
-      return Object.assign({}, tl, { entryActivity: ea })
+      const field = await loadField(repoCwd)
+      return Object.assign({}, tl, { entryActivity: ea, field })
     })
 
     const autocloseDisposer = harness.handle('ascend-autoclose-state', async (args) => {
@@ -3366,7 +3494,7 @@ return {
         body.to = action.replace('close-', '')
         if (kind) body.kind = kind
       }
-      for (const key of ['ending.handed_to', 'ending.duplicate_of']) {
+      for (const key of ['ending.handed_to', 'ending.duplicate_of', 'ending.note']) {
         if (payload[key]) body[key.split('.')[1]] = String(payload[key])
       }
       for (const key of ['summary', 'severity', 'fix_emitted']) {
@@ -3428,7 +3556,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:717410b650e4) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b66d7e2f47af) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -3835,6 +3963,9 @@ return {
       if (r === 'disabled') return { code: 'E_DISABLED', message: '同步已关闭（个人设置）' }
       if (r === 'offline') return { code: 'E_OFFLINE', message: '离线部署（deployment.yaml）' }
       if (r === 'dirty') return { code: 'E_DIRTY', message: '工作区有未提交改动' }
+      if (r === 'untracked-collision') {
+        return { code: 'E_UNTRACKED', message: '本地有未跟踪的同名文件或目录会挡住合并' }
+      }
       if (r === 'not-ff' || r === 'not-ancestor') return { code: 'E_NOT_FF', message: '本地提交不能快进' }
       if (r === 'branch-mismatch') return { code: 'E_BRANCH', message: '当前不在配置分支上' }
       if (r === 'merge-in-progress') return { code: 'E_MERGE_IN_PROGRESS', message: '上一次合并还没结束' }
@@ -3907,6 +4038,14 @@ return {
         // 改动面计数（含 dsh-plugins/ 的 panel）：面板据此在「落后 N 个提交」里预告这次合并
         // 会带进面板代码、要重启 DSH。旧脚本没有这一项时给 null，面板不说。
         surface: doc.surface && typeof doc.surface === 'object' ? doc.surface : null,
+        // 合并前同名文件：上游会带上、本机同名的未跟踪文件。proposals/signals/ 下的
+        // 点同步时会被归档；其余会挡住合并。旧脚本没有这些字段时给 null/空，面板不预告。
+        collisions: Array.isArray(doc.collisions) ? doc.collisions.map(v => String(v)) : null,
+        collisions_archive: Array.isArray(doc.collisions_archive)
+          ? doc.collisions_archive.map(v => String(v)) : [],
+        collisions_block: Array.isArray(doc.collisions_block)
+          ? doc.collisions_block.map(v => String(v)) : [],
+        collisions_truncated: doc.collisions_truncated === true,
         config: null,
       }
       // 上一次 fetch 的失败（脚本从状态文件读出 last_reason / last_error）：页面重新打开后
@@ -4124,6 +4263,14 @@ return {
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,
+        // 合并前归档了哪些文件（自动归档目录内的同名文件）与归档目录；没有归档时为空。
+        rescued: Array.isArray(doc.rescued) ? doc.rescued.map(v => String(v)) : [],
+        archive_dir: syncStr(doc.archive_dir),
+        archive_error: syncStr(doc.archive_error),
+        // 会挡住合并的未跟踪文件（自动归档目录以外）：面板报清单与下一步，不把文件名丢在这里。
+        blocking_paths: Array.isArray(doc.collisions_block)
+          ? doc.collisions_block.map(v => String(v)) : [],
+        collisions_truncated: doc.collisions_truncated === true,
       }
     })
 

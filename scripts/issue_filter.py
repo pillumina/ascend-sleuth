@@ -16,6 +16,8 @@
 #     [--labels triaged] [--min-comments 3] [--limit 50] [--report <候选.json>]
 #   python3 scripts/issue_filter.py --cached <缓存> --state ingest-state.json \
 #     --source ... --mark-imported 12345,12346
+#   python3 scripts/issue_filter.py --cached <按编号取的缓存> --state ingest-state.json \
+#     --source ... --no-cursor      # 手挑编号不写池游标
 
 import argparse
 import json
@@ -85,6 +87,9 @@ def main():
     ap.add_argument("--limit", type=int, default=50, help="候选数量上限")
     ap.add_argument("--report", help="候选列表写 JSON（管道产物，供评估阶段消费）")
     ap.add_argument("--mark-imported", help="逗号分隔的 issue 编号：沉淀完成后追加 processed（幂等）")
+    ap.add_argument("--no-cursor", action="store_true",
+                    help="不更新 ingest-state 的 last_fetch 游标：手挑编号（fetch_issues --issues）"
+                         "的缓存不代表池的最新/最旧时间，更新会把增量/补拉游标写坏")
     ap.add_argument("--deprioritize-labels", default="stale,wait-feedback",
                     help="逗号分隔：含任一 label 的 issue 排序降到最后（**不排除**）。"
                          "stale/wait-feedback = 机器人按无活动自动关单——多数是「缺信息未复现」，"
@@ -159,12 +164,16 @@ def main():
         print(f"候选已写 → {args.report}")
 
     # 更新游标（拉取见过的最新/最旧 closed 时间，供增量参考；不自动改 processed）
+    # 手挑编号的缓存要加 --no-cursor：一小组指定 issue 的时间不代表池的边界，写进去会把增量往前挪、
+    # 或把补拉游标往前挪（后者会让更早的 issue 永远不再被拉到）。
     closes = sorted(it.get("closed_at") for it in issues if it.get("closed_at"))
-    if closes:
+    if closes and not args.no_cursor:
         src["last_fetch_latest_closed"] = closes[-1]
         src["last_fetch_oldest_closed"] = closes[0]
         save_state(state_path, state)
         print(f"游标已更新 → {state_path}")
+    elif closes:
+        print("游标未更新（--no-cursor）")
 
 
 if __name__ == "__main__":

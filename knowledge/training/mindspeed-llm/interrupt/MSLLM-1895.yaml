@@ -1,0 +1,76 @@
+# MSLLM-1895 —— DeepSeek-V4 CSA TND + Context Parallel 下空 rank（有效 KV segment 短于 compress_ratio）跳过 indexer/compressor backward，各 rank autograd graph 与 collective 顺序不一致导致训练 hang；MR !5086 用 _ZeroGradientAnchor / _EmptyIndexerLossCommunicationAnchor / gather_tnd_local_num 对齐
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1895（1 评论，仅机器人模板；结论在修复 MR，报告者即修复作者）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，候选 MSLLM-FA-MASK-GRADNAN（长序列 mask 退化致 NaN，precision）、MSLLM-1437（LoRA+重计算不收敛，precision）、MSLLM-1525（batch_p2p_comm 特性崩溃，interrupt）均比对：全库无 CP 空 rank collective 不一致 hang 类 case，root_cause 与 fix 无重叠（同日的 MSLLM-1866/1865 为 LoRA+CP>1 前缀 KV 偏移与空 rank 占位分支，另立 case，见 MSLLM-1865 草稿）
+status: draft
+
+cases:
+  - id: MSLLM-1895
+    title: "DeepSeek-V4 CSA TND + Context Parallel 训练部分 rank 无法生成有效 compressed KV 时不参与 backward collective，训练 hang（MR !5086 以 _ZeroGradientAnchor/_EmptyIndexerLossCommunicationAnchor/gather_tnd_local_num 对齐空 rank 与非空 rank）"
+
+    category: interrupt
+    tags: [deepseek-v4, context-parallel, tnd, hang, collective-mismatch, indexer-loss, code-bug]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []             # issue 环境信息只给 CANN 9.1.0，未给 MindSpeed-LLM 分支号或 milestone；精确版本待补
+
+    investigation_quality: high   # issue 完整给出触发条件、逐条现象与修复方案；修复 MR 由报告者本人提交并合入
+    symptoms:
+      - "DeepSeek-V4 CSA 训练启用 TND packed sequence + Context Parallel + indexer loss 时训练 hang：当前 rank 所有有效 KV segment 均短于 compress_ratio，非空 rank 在 fused indexer-loss backward 中执行 CP all_gather，空 rank 未参与"
+      - "同场景各 rank autograd graph 不一致，空 rank 不触发 indexer/compressor 参数的 gradient hook 与 distributed gradient bucket；activation recompute 或 distributed optimizer 会放大 collective 顺序不一致"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1895
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1895"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1895"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/pulls/5086"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1895（resolved 标签）；修复 MR !5086（merge commit 6698873754e0，2026-09-24 合入 master，报告者 lihaozhe777 即修复创建者），已核对变更文件补丁含 issue 修复方案所述 gather_tnd_local_num、_ZeroGradientAnchor、_EmptyIndexerLossCommunicationAnchor"
+
+    quickly_check:
+      primary:
+        command_template: "grep -n '_ZeroGradientAnchor\\|_EmptyIndexerLossCommunicationAnchor\\|gather_tnd_local_num' mindspeed_llm/tasks/models/transformer/deepseek4/csa.py"
+        rank_selector: coordinator
+        expected: "regex:.(_ZeroGradientAnchor|_EmptyIndexerLossCommunicationAnchor|gather_tnd_local_num)"
+      fallback:
+        command_template: "grep -rE 'EI0005|hang|all_gather' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.(EI0005|hang|all_gather)"
+
+    diagnosis:
+      - step: 1
+        check: "训练是否在 DeepSeek-V4 CSA + TND + CP>1 + indexer loss 场景 hang，且卡住的 rank 对应所有有效 KV segment 短于 compress_ratio？"
+        expected: "是 → 空 rank 跳过 indexer/compressor backward，CP collective 顺序不一致"
+      - step: 2
+        check: "csa.py 是否已定义 _ZeroGradientAnchor 与 _EmptyIndexerLossCommunicationAnchor、ops 层是否已有 gather_tnd_local_num？"
+        expected: "没有 → 版本含缺陷；已有 → 新版已修，升级即可"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch   # MR !5086 补丁已核对：csa.py 新增 _ZeroGradientAnchor/_EmptyIndexerLossCommunicationAnchor，npu_sparse_flash_mla_with_indexer_loss.py 新增 gather_tnd_local_num；变更文件 csa.py/deepseek_utils.py/npu_sparse_flash_mla_with_indexer_loss.py + tests 镜像
+
+    root_cause: >
+      DeepSeek-V4 CSA 的 TND + Context Parallel 训练中，某 rank 的全部有效 KV
+      segment 短于 compress_ratio 时该 rank 无法生成有效 compressed KV。原实现
+      里空 rank 提前跳过 indexer、compressor 与 fused indexer-loss backward：
+      各 rank autograd graph 不一致，空 rank 不触发部分参数的 gradient hook 与
+      distributed gradient bucket，非空 rank 在 fused indexer-loss backward 中
+      执行 CP all_gather 而空 rank 未参与，collective 顺序不一致导致 hang。
+      activation recompute 与 distributed optimizer 放大不一致（issue #1895
+      触发条件段，与 MR !5086 描述一致）。
+
+    fix: >
+      升级 MindSpeed-LLM master（含 MR !5086）：按 packed sequence 元数据提前
+      判断空 rank；空 rank 不再构造 dummy KV/top-k/weights，用
+      _ZeroGradientAnchor 为 indexer/compressor 参数生成显式零梯度保持
+      autograd graph 与 gradient bucket 对齐，用
+      _EmptyIndexerLossCommunicationAnchor 让空 rank 在 backward 中参与 fused
+      indexer-loss 的 CP collective，TND token 数收集统一走 gather_tnd_local_num
+      保证 dtype/shape/process group 一致；空 rank 记零 loss 进 tracker。
+    rollback: "规避数据切分使各 rank 均含长于 compress_ratio 的 document segment，或该场景暂不用 TND+CP 组合"

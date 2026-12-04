@@ -8,7 +8,7 @@
 
 读者是要改演进、评估、记录或流程的人。第一次接触这套系统的人先读 [demo-walkthrough.md](../demo-walkthrough.md)；只跑日常诊断与沉淀的人不必读本文。
 
-本文不写会过期的数字，需要时现算：知识库条数 `python3 scripts/index_counts.py`；改进项状态 `python3 scripts/ev_measure.py --audit`；指标读 `metrics/timeline.yaml`；判据阈值读 `proposals/gates.yaml` 与 `metrics/gates.yaml`。
+本文不写会过期的数字，需要时现算：知识库条数 `python3 scripts/index_counts.py`；改进项状态 `python3 scripts/ev_measure.py --audit`；指标读 `metrics/timeline.yaml` 与 `metrics/field.yaml`；判据阈值读 `proposals/gates.yaml` 与 `metrics/gates.yaml`。
 
 ## 1 这是什么
 

@@ -1,0 +1,76 @@
+# MSLLM-1761 —— clip_grads.py get_grad_norm_fp32_scale_in_running 硬编码 device='cuda'：NPU 上弹性（scale-in）训练梯度裁剪时跨设备 all_reduce 报错中断，动态取当前设备修复（上游未出修复，暂记 pending-investigation）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1761（1 评论；维护者答复不提供解决方案后关闭，无修复 MR）
+# 升格路径：postmortems/inbox/MSLLM-1761.case.yaml → knowledge/training/mindspeed-llm/interrupt/MSLLM-1761.yaml（pre-triage 见头注释；升格前需补强证据或 owner 双签）
+# groom variant 判定：与候选 VERL-6756 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list 候选 MSLLM-1525（batch_p2p_comm 特性未适配致 pipeline recv 崩溃）、MSLLM-1707（CANN 版本不配套致算子重复注册）、MSLLM-FA-MASK-GRADNAN（sparse-mode 退化致 gradnorm NaN）已比对：三者根因分别为特性缺口、版本不配套、attention mask 退化，本条根因是梯度裁剪代码硬编码 CUDA 设备，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1761
+    title: "NPU 弹性训练（scale-in）梯度裁剪报跨设备张量错误并中断：clip_grads.py get_grad_norm_fp32_scale_in_running 硬编码 device='cuda'，按当前设备动态取 device 修复（上游暂无修复）"
+
+    category: interrupt
+    tags: [clip-grad, elastic-training, scale-in, device-hardcode, cuda-mixin, grad-norm, all-reduce]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []                   # issue 未给 MindSpeed-LLM 版本/分支/milestone，待补；master@3a037acaf045 复核时代码仍在
+
+    investigation_quality: medium    # issue 给出代码位置与报错形态，无完整复现日志
+    symptoms:
+      - "昇腾 NPU 环境开启弹性训练（scale-in）后，梯度裁剪阶段报 RuntimeError: Tensor for 'out' is on CPU, but Tensor for 'arg' is on NPU（或同类跨设备错误），训练中断"
+      - "报错栈指向 mindspeed_llm/core/optimizer/clip_grads.py 的 get_grad_norm_fp32_scale_in_running，该函数内 torch.tensor(..., device='cuda') 创建的范数张量随后进入 torch.distributed.all_reduce"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1761
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1761"
+
+    references:
+      - "master 分支 mindspeed_llm/core/optimizer/clip_grads.py get_grad_norm_fp32_scale_in_running 函数体（2026-11-30 复核：device='cuda' 硬编码仍在，无修复 MR）"
+
+    source_ref:
+      repo: Ascend/MindSpeed-LLM
+      ref: master@3a037acaf045
+
+    verification:
+      source: investigation
+      detail: "issue #1761 报告者代码分析 + 2026-11-30 对 master@3a037acaf045 的源码复核确认硬编码仍在；维护者未确认，无修复 MR，报告者的报错形态未经独立复现"
+
+    quickly_check:
+      primary:
+        command_template: "grep -n \"device='cuda'\" mindspeed_llm/core/optimizer/clip_grads.py"
+        rank_selector: all_failed
+        expected: "regex:.*device='cuda'.*"
+      fallback:
+        command_template: "grep -E \"Tensor for 'out' is on CPU.*Tensor for 'arg' is on NPU\" {{log_path}}"
+        rank_selector: any_matched
+        expected: "regex:.*Tensor for 'arg' is on NPU.*"
+
+    diagnosis:
+      - step: 1
+        check: "训练是否开启弹性训练（scale-in），且中断发生在梯度裁剪阶段、栈指向 clip_grads.py 的 get_grad_norm_fp32_scale_in_running？"
+        expected: "是 → 进入下一步"
+      - step: 2
+        check: "对应版本源码中该函数是否仍有 torch.tensor([float(total_norm)], dtype=torch.float, device='cuda')？"
+        expected: "是 → CUDA 设备硬编码命中本 case"
+      - step: 3
+        check: "环境是否 NPU（torch_npu 可用、模型与梯度均在 NPU）？CUDA 设备上创建的张量参与 all_reduce 即跨设备报错？"
+        expected: "是 → 根因确认，非通信组配置问题"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: pending-investigation   # 上游无修复 MR，维护者答复不提供解决方案；报告者补丁方向（按 torch_npu 可用性动态取 device）未经独立复现验证，不记成既定修复
+
+    root_cause: >
+      mindspeed_llm/core/optimizer/clip_grads.py 的 get_grad_norm_fp32_scale_in_running
+      在创建梯度范数张量时硬编码 device='cuda'；NPU 训练中模型与梯度均在 NPU，
+      该 CUDA 张量随后的 torch.distributed.all_reduce 因跨设备而失败，scale-in（弹性）训练
+      路径每次裁剪都会走到这里，训练中断。master@3a037acaf045 复核时该硬编码仍在。
+
+    fix: >
+      方向（未验证，待补复现与上游修复）：把 device 改为按当前后端动态取值——
+      torch_npu 可用时取 npu 当前设备，否则回退 cuda——再创建 total_norm_tensor
+      与其 clone。临时规避：环境内屏蔽 scale-in 路径（关闭弹性训练开关）绕开该函数。
+    rollback: "保留开启弹性训练的环境（错误复现）"

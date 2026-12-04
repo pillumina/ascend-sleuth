@@ -4,7 +4,7 @@
 
 ## 1 做完得到什么
 
-把上游 GitHub issue（如 vllm-ascend 的 closed bug）筛选、评估、沉淀为 case。自动化止步于产 draft，升格分场景（原则五：自动化产出建议，人做决定）。draft 默认进 inbox 批量审；owner 预授权的自动化源（本管道即配置的持续管道）产出的草稿 verification 链完整，可直接调 groom 升格，不等周批。知识生效点（draft → active）默认由人，自动化源的直接升格是 owner 预授权的例外。
+把上游 issue（GitHub 的 vllm-ascend、GitCode 的 cann 各仓等 closed issue）筛选、评估、沉淀为 case。自动化止步于产 draft，升格分场景（原则五：自动化产出建议，人做决定）。draft 默认进 inbox 批量审；owner 预授权的自动化源（本管道即配置的持续管道）产出的草稿 verification 链完整，可直接调 groom 升格，不等周批。知识生效点（draft → active）默认由人，自动化源的直接升格是 owner 预授权的例外。
 
 管道流程是已落地部分；定时任务自动化是蓝图，见「定时任务设计（未落地，方案）」。
 
@@ -26,13 +26,24 @@ config 固化：首次确认过的源配置写入 `ingest-state.json` 的 `sourc
 
 ## 3 步骤
 
-1. 拉取。跑 `scripts/fetch_issues.py`（GitHub 专用，精简字段），缓存 JSON（`number`/`title`/`comments`/`closed_at`/`labels`/`state_reason`，不含 body）。
+1. 拉取。跑 `scripts/fetch_issues.py`：GitHub 源走 `gh api`，GitCode 源走 `gitcode api`（`--host gitcode`）；输出同一份精简缓存（`number`/`title`/`comments`/`closed_at`/`labels`/`state_reason`，不含 body）。GitCode 没有 `state_reason`，该字段为空，filter 只把它用于排序。
 
 ```bash
 # 拉取 triaged 池（增量：--since 用上次游标）
 python3 scripts/fetch_issues.py --repo vllm-project/vllm-ascend --state closed \
   --labels triaged --since 2026-08-27T00:00:00Z --output /tmp/issues.json
+# 或只取指定编号（人已挑好的批次）
+python3 scripts/fetch_issues.py --repo vllm-project/vllm-ascend \
+  --issues 2767,3444,8359 --output /tmp/picked.json
 ```
+
+两条路径的差别只有取哪些编号：
+
+- 输出与池拉取同一份精简缓存（字段同上），后续过滤与幂等照常。
+- `--issues` 与 `--labels` / `--since` 互斥；`--state` 对按编号取不起作用。
+- GitHub 源的 PR 编号会被跳过并打印；GitCode 的合并请求编号走 issues 端点会 404，脚本按「编号或仓库不存在」报错。
+- 编号不存在时直接报错，不静默少一条。
+- 按编号取时，下一步 `issue_filter.py` 要加 `--no-cursor`。一小组指定编号的 `closed_at` 不代表池的时间边界，写进增量/补拉游标（`last_fetch_*`，分别记往新取与往早取的时间边界）会把它们挪坏。
 
 2. 硬过滤 + 启发式排序。跑 `scripts/issue_filter.py`，产出候选 JSON（`--report`）。
 

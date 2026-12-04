@@ -1,0 +1,89 @@
+# VLLM-ASC-13646 —— Qwen3-235B-A22B-Instruct-2507 + xgrammar：schema 的 array<string> 无 maxItems 时模型把数组扩写到 max_tokens，
+#   同一权重在 Transformers+CPU 与 torch_npu 上也同样复现 → 模型能力问题，不是 NPU / vllm-ascend 缺陷
+# 来源：https://github.com/vllm-project/vllm-ascend/issues/13646
+# 结论：issue 以 wontfix 关闭（2026-09-01）；客户 GPU 上同样复现，作为已知问题转业务方，业务侧在链路层规避
+# investigation_quality: high（同 prompt/tokenizer/schema/greedy 下三层对照：transformers+CPU、transformers+torch_npu、vllm-ascend TP16）
+# pre-triage: variant_of VLLM-ASC-XGRAMMAR-REPEAT（同族：结构化输出约束下的复读/不终止；增量=判为模型能力、CPU/GPU 同复现、规避在业务侧）
+# verification: upstream-maintainer-confirmed（issue 结论与关闭原因：模型能力，非框架缺陷）
+# 导入管道：issue-ingest 批次（外部 skill 能力迁移，2026-11）
+
+# 转正：issue-ingest 批次（外部 skill 能力迁移 2026-11）；维护者确认档，PR 需 owner 双签
+cases:
+  - id: VLLM-ASC-13646
+    upstream:
+      - repo: vllm-project/vllm-ascend
+        issue: 13646
+        url: https://github.com/vllm-project/vllm-ascend/issues/13646
+    title: "Qwen3-235B-A22B-Instruct-2507 + xgrammar 结构化输出：json_schema 里 array<string> 没有 maxItems 时模型持续扩写数组直到 max_tokens；同一权重在 Transformers+CPU / torch_npu 上同样复现、其他模型同 schema 正常 → 模型能力问题，不是 NPU 或 vllm-ascend 精度缺陷"
+
+    category: precision
+    tags: [structured-output, xgrammar, unbounded-schema, repetition, model-capability, qwen3]
+
+    platforms: []
+    compat:
+      - framework: vllm-ascend
+        ranges: ["*"]     # 结论是模型能力问题：w8a8（vllm 0.24.0）与 BF16（vllm 0.26.0 nightly）都复现
+
+    investigation_quality: high
+    validation_record:
+      consistent: 0
+      inconsistent: 0
+      self_consistent: 0
+      last_verified: 2026-W48
+    symptoms:
+      - "开启 response_format: json_schema（xgrammar 后端），schema 中 array<string> 字段没有 maxItems 时，回复以 finish_reason=length 结束，数组项被持续扩写或重复"
+      - "同一 300-token 截断点上三层对照：Transformers+CPU 输出 63 个标签（63 个唯一）、Transformers+torch_npu EP16 输出 69 个（69 个唯一）、vllm-ascend TP16 输出 92 个（只有 17 个唯一）"
+      - "CPU 与 NPU 在冻结边界处的原始 top-5 候选相同，都偏好继续生成而不是闭合数组；vllm-ascend 掩码后做出同样选择"
+      - "其他模型或 thinking 变体在同一个无界 schema 下能正常闭合，指向该模型在约束解码下的行为"
+      - "最终结论：模型能力问题；客户在 GPU 上也复现，业务侧在链路层规避（截获结构化输出、在 prompt 内 pad 相关描述）"
+
+    references:
+      - "https://github.com/vllm-project/vllm-ascend/issues/13646"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue 结论与关闭原因（wontfix）：无界 schema 是使能条件而非充分原因，CPU/GPU 端到端同样复现，不构成昇腾硬件、torch_npu 或 vllm-ascend 推理引擎问题"
+
+    quickly_check:
+      primary:
+        command_template: "grep -cE 'xgrammar|guided_json|response_format' {{launch_script_path}}"
+        rank_selector: coordinator
+        expected: "regex:^[1-9]"
+      fallback:
+        command_template: "grep -cE 'finish_reason.*length|\"max_tokens\"|maxItems' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:^[1-9]"
+
+    diagnosis:
+      - step: 1
+        check: "是否开启了结构化输出（xgrammar / guided_json / response_format），且 schema 里有不带 maxItems 的 array 或无长度上界的 string？"
+        expected: "是——先确认这是无界 schema 场景"
+        fix_on_mismatch: "schema 已限界 → 转 VLLM-ASC-XGRAMMAR-REPEAT（转义引号导致约束解码提前闭合）或按算子数值方向排查"
+      - step: 2
+        check: "回复是否以 finish_reason=length 结束、数组项或字符串持续扩写/重复（而不是报错或乱码）？"
+        expected: "是——症状形态与模型在约束解码下偏好继续生成一致"
+      - step: 3
+        check: "用同一权重、同一 prompt/tokenizer/chat template/schema/greedy 参数，在 Transformers + CPU（或 GPU 的 vLLM）上复现"
+        expected: "同样扩写到 max_tokens——判模型能力问题，不是 NPU 或 vllm-ascend 缺陷"
+      - step: 4
+        check: "修复：给 schema 加 maxItems 或长度上界，或在 prompt 内约束输出条数，再复测"
+        expected: "回复能正常闭合；升级 vllm-ascend 无效"
+
+    severity: service-affecting
+    fix_side_effects: [requires-prompt-change]
+    fix_type: config-change
+
+    ref_knowledge:
+      - ref: vllm-infer-precision-ablation-matrix
+        role: root-cause-context
+
+    root_cause: >
+      Qwen3-235B-A22B-Instruct-2507 在 xgrammar 约束解码下偏好继续生成而不是闭合无界数组：
+      array<string> 没有 maxItems 时，模型把每一项都当成合法续写，直到 max_tokens。
+      CPU 与 NPU 在冻结边界处的 top-5 候选一致，说明不是算子数值或推理引擎差异；
+      无界 schema 是使能条件，不是充分原因（其他模型同 schema 下能正常闭合）。
+
+    fix: >
+      业务侧约束输出上界：给 schema 的 array 加 maxItems、string 加长度上界，或在 prompt 内
+      pad 输出条数的描述；客户现场在链路层截获结构化输出后修正。升级 vllm-ascend 不解决。
+    rollback: "撤销 schema / prompt 改动即可回到原行为"

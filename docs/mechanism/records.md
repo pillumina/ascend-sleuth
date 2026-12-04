@@ -198,7 +198,7 @@ conclusion:
 2. 一行一条自包含。按周或按期的源文件配 `merge=union`，它是行级合并：嵌套结构里两人在同一处各插一段会拼出非法 YAML，所以每行带 `run`、`kind`、`id` 三个键，读端按三元组去重。
 3. 加锁。同一克隆内共享的运行时件（执行记录、结算进度）由写侧持 flock；无锁并发实测里 16 次写入只剩 3 条。读取一律走封装好的入口，不在别处重新实现解析。
 
-存储边界是同一克隆内共享，跨克隆与跨机不聚合。跨机的数据走聚合值进 `metrics/timeline.d/`；运行时件的路径用 `python3 scripts/shared_dir.py <名字>` 解析到主检出，不写相对路径。部署标识取环境变量 `ASCEND_SLEUTH_DEPLOYMENT`，缺省取主检出的目录名；同一克隆的所有 worktree 得到同一个值，面板只读本部署那一份。
+存储边界是同一克隆内共享，跨克隆与跨机不聚合。跨机的现场比率走部署上报（`metrics/field.d/`，见 `docs/mechanism/diagnosis-observability.md` 3.3.1）；`metrics/timeline.d/` 仍按部署分开、不跨部署合并。运行时件的路径用 `python3 scripts/shared_dir.py <名字>` 解析到主检出，不写相对路径。部署标识按 `ASCEND_SLEUTH_DEPLOYMENT` → `sleuth.config.yaml` 的 `deployment.name` → `.local/deployment-id`（首次生成）→ 主检出目录名的顺序取；同一克隆的所有 worktree 得到同一个值，面板只读本部署那一份。
 
 ### 3.6 记录之间的接口
 

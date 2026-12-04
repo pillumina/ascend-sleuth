@@ -1,0 +1,73 @@
+# MSLLM-1928 —— 启动建通信域时 HcclAllgather 报 Communication_Error_Bind_IP_Port(EI0020) 端口 16666 已被绑定：上次训练进程残留占着 NPU HBM 与 HCCL 监听端口，清理残留进程后重跑
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1928（2 评论；维护者 Rostellaria 依日志定论，无 fix PR，属环境残留问题）
+# groom variant 判定：与候选 VLLM-ASC-8938 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: new_pattern —— training/mindspeed-llm 无 HCCL 端口占用/进程残留类 case；最近的 MSLLM-1459（bitsandbytes CUDA 依赖环境问题）与 MSLLM-1550（多版本算子重复注册）同为环境类，但根因与修复不同：本条是清现场而非换包/清多版本
+cases:
+  - id: MSLLM-1928
+    title: "预训练启动在建通信域的第一个集合通信算子 HcclAllgather 处全 rank 报 ERR00100 + Communication_Error_Bind_IP_Port(EI0020)：HCCL 要在 NPU 网络适配器上绑定监听端口 16666 但已被占用——上次训练进程（或其他任务）没退干净，占着 NPU HBM 与监听端口，清理残留进程后重跑"
+
+    category: interrupt
+    tags: [hccl, port-conflict, EI0020, process-residue, environment, startup-failure]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []                       # issue 日志未给 MindSpeed-LLM 版本，待补
+
+    investigation_quality: medium        # 维护者按日志证据定论（npu-smi 显示 HBM 86% 占用、利用率 0%），无现场回验记录
+
+    symptoms:
+      - "torchrun 拉起 pretrain_gpt.py，数据预处理阶段首个集合通信（is_shared_path 的 dist.all_gather_object → HcclAllgather）失败，各 rank 报 ERR00100 PTA call acl api failed"
+      - "日志内有 Communication_Error_Bind_IP_Port(EI0020): Failed to enable listening for the NPU network adapter socket，端口 16666 have already been bound"
+      - "npu-smi info 显示 NPU HBM 已占用约 86%（如 85964/98304 MB）而 NPU 利用率为 0%——有进程残留迹象"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1928
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1928
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1928"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1928（维护者 Rostellaria 2026-10-20 依日志与 npu-smi 证据定论：残留进程占 HCCL 监听端口与 HBM，清理后重跑即可）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'EI0020|16666 have already been bound' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*Communication_Error_Bind_IP_Port\\(EI0020\\)"
+      fallback:
+        command_template: "npu-smi info"
+        rank_selector: coordinator
+        expected: "regex:.*(HBM|已占用)"
+
+    diagnosis:
+      - step: 1
+        check: "启动在建通信域首个集合通信算子处报 ERR00100，日志含 Communication_Error_Bind_IP_Port(EI0020) 与端口 16666 已绑定？"
+        expected: "是 → 不是框架/脚本问题，是 HCCL 监听端口被占用"
+      - step: 2
+        check: "npu-smi info 是否显示 HBM 被占用而 NPU 利用率为 0%（进程残留）？"
+        expected: "是 → 确认上次训练进程（或其他任务）未退干净"
+      - step: 3
+        check: "清理残留进程（kill 占卡进程，确认 npu-smi 中 HBM 释放）后重跑？"
+        expected: "是（维护者定论：清理干净后重跑即可）"
+        fix_on_mismatch: "确认无残留仍报 EI0020 → 回 Tier 3：单机多进程场景可用环境变量 HCCL_NPU_SOCKET_PORT_RANGE 配置端口段（报错 Solution 原文）"
+        rollback: "不适用（无代码/配置变更）"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: env-var                    # 清理残留进程；必要时 HCCL_NPU_SOCKET_PORT_RANGE 配置端口段
+
+    root_cause: >
+      HCCL 初始化通信域时要在 NPU 网络适配器上绑定监听 socket（本例端口 16666）。
+      上次训练进程或别的任务没退干净，同时占着 NPU HBM（npu-smi 显示 86% 占用、
+      利用率 0%）与监听端口，本次任务建通信域的第一个集合通信算子 HcclAllgather
+      即报 EI0020 端口绑定失败，各 rank 退出。属环境残留，非 MindSpeed-LLM 代码缺陷。
+
+    fix: >
+      清理残留进程后重跑：按 npu-smi 找到占卡进程并结束，确认 HBM 释放。
+      单机多进程场景可用环境变量 HCCL_NPU_SOCKET_PORT_RANGE 配置端口段（日志
+      Solution 原文）。
+    rollback: "不适用（无代码/配置变更）"

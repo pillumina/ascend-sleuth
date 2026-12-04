@@ -1,0 +1,96 @@
+# VLLM-ASC-13863 —— Qwen3.5/3.6 混合模型 + async scheduling + MTP + prefix caching：async condense 先把 InputBatch 持久行
+#   改写成默认值 1，prev_positions 重映射时读到旧的 accepted-token 计数 → Mamba/GDN 状态拷贝偏移，偶发复读/丢 token/乱码
+# 来源：https://github.com/vllm-project/vllm-ascend/issues/13863（open，triaged）
+# fix 跟踪：无已合入修复；issue 给出独立 accepted-token buffer 的修复方案（先快照、再过 prev_positions 重映射、最后写回 InputBatch）
+# investigation_quality: medium（报告者用受控压力复现并给出状态映射机制；无维护者确认、无合并修复）
+# pre-triage: new_pattern —— 精度侧 MTP/async 族（VLLM-ASC-11127 接受率退化 / 7854 混部乱码 / 14265 buffer 溢出）根因而此条不同：InputBatch 行归属与 remap 时序
+# verification: investigation（报告者受控实验；上游未确认、无 fix PR）——无 source_session 的管道 case 不走自诊升格闸门，按 pending-investigation 收录；上游确认或修复合入后改验证档
+# 导入管道：issue-ingest 批次（外部 skill 能力迁移，2026-11）
+
+
+# 转正：issue-ingest 批次（外部 skill 能力迁移 2026-11）；investigation 档（上游未确认、无 fix PR），按 pending-investigation 收录，PR 需 owner 双签
+cases:
+  - id: VLLM-ASC-13863
+    upstream:
+      - repo: vllm-project/vllm-ascend
+        issue: 13863
+        url: https://github.com/vllm-project/vllm-ascend/issues/13863
+    title: "Qwen3.5/3.6 混合模型 + async scheduling + MTP + prefix caching 在高 batch churn 与 KV 压力下偶发复读、丢 token 或乱码：async condense() 用新请求覆盖 InputBatch 持久行，上一轮 accepted-token 计数被读成默认值 1 → Mamba/GDN 状态拷贝偏移（软件状态映射缺陷，非硬件或数值精度问题）"
+
+    category: precision
+    tags: [mtp, async-scheduling, prefix-caching, kv-cache, input-batch, state-mapping, qwen3.5, intermittent]
+
+    platforms: ["A3-910C"]
+    compat:
+      - framework: vllm-ascend
+        # 无修复版本：现场 0.23.0rc1 + #12255；#12255 只降低发生率（512 请求里仍有 2 条坏输出）
+        # 报告者判断同样的脆弱读取在 vLLM 核心实现里也存在
+
+    investigation_quality: medium
+    validation_record:
+      consistent: 0
+      inconsistent: 0
+      self_consistent: 0
+      last_verified: 2026-W48
+    symptoms:
+      - "Qwen3.5/Qwen3.6 系模型在 async scheduling + MTP 投机解码 + prefix caching 同时开启、高并发与 KV 压力下，偶发返回重复、丢失或乱码 token"
+      - "受控复现：固定 8192-token 前台请求 + 16 条 32768 输入 / 2048 输出的后台长请求制造 batch 压缩与 KV 压力；应用 #12255 后仍有 2/512 前台输出不一致（KV 峰值 100%）"
+      - "关闭 async scheduling：0/1024 前台输出不一致；改用 accepted-count 快照方案：0/2048"
+      - "现场环境：Ascend A3 2 卡（TP2），Qwen3.6-35B-A3B-w8a8，vLLM 0.23.0 + vllm-ascend 0.23.0rc1（含 #12255），torch-npu 2.10.0.post2，CANN 9.0.1"
+      - "无报错、无 HCCL 超时；进程健康、人工 curl 复现时输出错误"
+
+    references:
+      - "https://github.com/vllm-project/vllm-ascend/issues/13863"
+      - "https://github.com/vllm-project/vllm-ascend/pull/12255"
+
+    verification:
+      source: investigation
+      detail: "报告者受控压力复现 + 状态映射代码分析；上游未确认，无 fix PR"
+
+    quickly_check:
+      primary:
+        command_template: "grep -cE -- '--async-scheduling|async_scheduling' {{launch_script_path}}"
+        rank_selector: coordinator
+        expected: "regex:^[1-9]"
+      fallback:
+        command_template: "grep -cE 'speculative|MTP|accepted' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:^[1-9]"
+
+    diagnosis:
+      - step: 1
+        check: "是否同时开启 async scheduling、MTP 投机解码与 prefix caching，且高并发/长上下文下才偶发复读或乱码？"
+        expected: "是——三者组合是本 case 的前提；单请求、低并发下通常不复现"
+        fix_on_mismatch: "未开 async → 转 VLLM-ASC-11127（MTP 接受率退化）或 VLLM-ASC-7854（混部乱码）；有报错栈 → 按中断路径处理"
+      - step: 2
+        check: "是否出现无报错的输出错误（复读、丢 token、乱码），且并发/上下文降低后消失？"
+        expected: "是——按概率问题处理，记录失败数/总数与 KV 峰值，不做单次判定"
+      - step: 3
+        check: "关闭 async scheduling 后同一压力脚本是否不再复现？"
+        expected: "是——关联成立（报告者实测 0/1024）"
+      - step: 4
+        check: "是否已有维护者确认修复版本或合并 PR？"
+        expected: "否——本 case 是 pending investigation：按 issue 提出的独立 accepted-token buffer 方案修复，勿把规避当根因"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: pending-investigation
+
+    ref_knowledge:
+      - ref: vllm-infer-precision-ablation-matrix
+        role: root-cause-context
+
+    root_cause: >
+      异步调度下，上一轮的 accepted-token 计数被复制进 InputBatch.num_accepted_tokens_cpu；
+      在下一次 _prepare_inputs 用 prev_positions 重映射之前，async condense() 已经把持久
+      InputBatch 行改写成新请求（新请求的行初始化为默认值 1）。重映射于是读到 1 而不是上一轮的
+      实际计数，错误的计数改变 Mamba/GDN 状态拷贝偏移，请求就会重放或丢失固定 token。
+      属于软件状态映射缺陷，不是 NPU 硬件或数值精度问题；同样的脆弱读取在 vLLM 核心实现里也存在。
+
+    fix: >
+      workaround（报告者实测）：关闭 async scheduling（0/1024 前台输出不一致），代价是失去
+      异步调度带来的吞吐优化。根治方案（issue 提出、未合入）：用模型 runner 独立的 CPU/GPU
+      accepted-token buffer 作为上一轮快照——先把后处理后的计数写进独立 buffer，等 async
+      事件完成后再按 prev_positions 重映射，最后才写回 InputBatch 的当前行；回归测试要覆盖
+      「持久行已被改写为 1、上一轮计数为 4」的场景。
+    rollback: "恢复 --async-scheduling 启动参数；或回退到不含相关改动的版本"

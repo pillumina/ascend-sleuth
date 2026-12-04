@@ -1,0 +1,73 @@
+# MSLLM-1933 —— 018 版 DeepSeek-V4 compressor（--kv-compress）dtype 错误：Float16Module.__init__ 把整个 wrapped module 铸成 bf16，把本应 fp32 的 compressor wkv/wgate 权重一并降精，PR #5176 在 Float16Module 构造后把 wkv/wgate 重铸回 fp32（已合入）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1933（1 评论，仅机器人欢迎帖；issue 正文自带根因，修复由关联 PR #5176 确认）
+# 升格路径：postmortems/inbox/MSLLM-1933.case.yaml → knowledge/training/mindspeed-llm/precision/MSLLM-1933.yaml（groom 周审确认 novelty 后转正）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list 候选 MSLLM-1667（FP8 权重在 A2 不支持：硬件精度能力缺口）、MSLLM-1532（权重转换布局错位致乱码）、MSLLM-1437（LoRA×重计算 grad norm 恒 0）已比对：三者根因分别为硬件精度支持、转换布局、特性组合；本条根因是 Float16Module 全模块 bf16 铸造覆盖 compressor fp32 权重，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1933
+    title: "018 版 DeepSeek-V4 开 --kv-compress 报 compressor dtype 错误：Float16Module.__init__ 全模块铸 bf16 连带把 fp32 的 wkv/wgate 降精，PR #5176 构造后重铸回 fp32"
+
+    category: precision
+    tags: [kv-compress, compressor, float16-module, dtype-cast, deepseek-v4, megatron-core-018]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []                   # issue 未给 MindSpeed-LLM 自身版本/milestone（标题「018 version」指 Megatron-Core 0.18 适配分支）；修复合入 master（PR #5176，2026-10-21），待补
+
+    investigation_quality: medium    # issue 正文给出明确根因链，但未附报错栈与复现环境
+    symptoms:
+      - "DeepSeek-V4 训练开 --kv-compress，compressor 的 wkv/wgate 权重被降为 bf16，触发 dtype 错误（权重构造为 fp32、checkpoint 存 bf16、计算保持 fp32，铸造后精度被破坏）"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1933
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1933"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5176（merged 2026-10-21；fix(pytorch): keep DeepSeek-V4 compressor wkv/wgate in fp32 after Float16Module cast，+24/-0）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1933 + PR #5176（merged；变更文件核对：新增 compressor2fp32_fp16module_init_wrapper 于 tests/mindspeed_llm/tasks/models/transformer/deepseek4/compressor.py，并在 tests/mindspeed_llm/features_manager/transformer/multi_latent_attention/csa_feature.py 的 register_patches 里按 --kv-compress 门控注册到 megatron.core.transformer.module.Float16Module.__init__，与 issue 所述根因位置一致）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E \"--kv-compress|kv_compress\" {{args_file}}; grep -rn \"Float16Module\" megatron/core/transformer/module.py | head -3"
+        rank_selector: coordinator
+        expected: "regex:.*kv.?compress.*"
+      fallback:
+        command_template: "grep -rE \"compressor|wkv|wgate\" {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*(dtype|float16|bf16|compressor).*"
+
+    diagnosis:
+      - step: 1
+        check: "DeepSeek-V4 训练且开启 --kv-compress，报 compressor wkv/wgate 相关 dtype 错误？"
+        expected: "是 → 进入本 case 排查路径"
+      - step: 2
+        check: "是否走 Float16Module（bf16 训练），compressor 的 wkv/wgate 构造为 fp32？"
+        expected: "是 → Float16Module.__init__ 把整个 wrapped module 铸成 bf16，wkv/wgate 的 fp32 权重被连带降精，命中本 case"
+        fix_on_mismatch: "不开 --kv-compress 也报 dtype 错 → 回 Tier 3：查其他模块的 dtype 铸造路径"
+        rollback: "不降精度（保持报错）"
+      - step: 3
+        check: "修复：升级到含 PR #5176 的 master（2026-10-21 合入），Float16Module 构造后把 compressor wkv/wgate 重铸回 fp32？"
+        expected: "是。旧版本规避：模型构造后手动把 compressor 的 wkv/wgate 权重 to(torch.float32)，或暂关 --kv-compress"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch             # PR #5176 已合入 master：Float16Module 构造后重铸 wkv/wgate 为 fp32（经 patch 机制注册）
+
+    root_cause: >
+      开 --kv-compress 时，DeepSeek-V4 compressor 的 wkv/wgate 用 TELinear 类实现、
+      构造为 fp32（checkpoint 存 bf16、计算保持 fp32）；Float16Module.__init__
+      把整个 wrapped module 统一铸成 bf16，wkv/wgate 权重被连带降精，精度被破坏，
+      触发 dtype 错误（issue #1933 正文与 PR #5176 描述一致）。
+
+    fix: >
+      升级到含 PR #5176 的 master（2026-10-21 合入）：新增
+      compressor2fp32_fp16module_init_wrapper，Float16Module.__init__ 之后把
+      compressor 的 wkv/wgate 权重重铸回 fp32（按 --kv-compress 门控注册）。
+      旧版本规避：模型构造后手动把这两块权重 to(torch.float32)，或暂关 --kv-compress。
+    rollback: "不降精度（保持报错）"

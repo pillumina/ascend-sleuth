@@ -1,0 +1,69 @@
+# MSLLM-1899 —— 开启 optimizer_cpu_offload 即 NameError：core/optimizer/__init__.py 未导入 warnings/CPUAdam/CPUSGD/HybridDeviceOptimizer，补齐导入修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1899（4 评论；报告者 ruff F821 证据，resolved + stale 标签，无关联 fix PR）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list，环境/特性类候选 MSLLM-1459（bitsandbytes CUDA 依赖）、MSLLM-1525（batch_p2p_comm 特性缺口）均比对：全库无优化器 CPU offload 缺导入类 case，root_cause 与 fix 无重叠
+status: draft
+
+cases:
+  - id: MSLLM-1899
+    title: "开启 optimizer_cpu_offload 即 NameError：mindspeed_llm/core/optimizer/__init__.py 分支引用 warnings/CPUAdam/CPUSGD/HybridDeviceOptimizer 但均未导入（ruff F821 共 6 处），补齐导入修复"
+
+    category: interrupt
+    tags: [optimizer-cpu-offload, name-error, missing-import, feature-unavailable]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master"]           # 触发于 master；milestone MindSpeed 26.3.0
+
+    investigation_quality: high      # 报告者给出逐行引用（L63/L68/L73/L84/L88）与 ruff F821 静态证据
+    symptoms:
+      - "config.optimizer_cpu_offload=True 开启即 NameError，功能不可用（训练启动/优化器构建阶段报未定义名）"
+      - "对 mindspeed_llm/core/optimizer/__init__.py 跑 ruff 报 6 处 F821 undefined name（warnings、CPUAdam、CPUSGD、HybridDeviceOptimizer）"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1899
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1899"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1899"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1899（resolved 标签；维护者未给 fix PR，修复代码未核实）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'NameError' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*NameError.*name '(CPUAdam|CPUSGD|HybridDeviceOptimizer|warnings)' is not defined"
+      fallback:
+        command_template: "grep -nE 'CPUAdam|HybridDeviceOptimizer' mindspeed_llm/core/optimizer/__init__.py"
+        rank_selector: all_failed
+        expected: "regex:.*(CPUAdam|CPUSGD|HybridDeviceOptimizer).*"
+
+    diagnosis:
+      - step: 1
+        check: "开启 optimizer_cpu_offload 后是否 NameError（CPUAdam/CPUSGD/HybridDeviceOptimizer/warnings 未定义）？"
+        expected: "是 → 命中本 case，非依赖缺失或环境问题"
+      - step: 2
+        check: "ruff check mindspeed_llm/core/optimizer/__init__.py 是否报 F821？"
+        expected: "是 → 文件内缺 import，属框架代码缺陷"
+      - step: 3
+        check: "修复：补 import warnings + 条件导入 CPUAdam/CPUSGD（apex.optimizers）与 HybridDeviceOptimizer（megatron.core.optimizer.cpu_offloading / emerging_optimizers），与上游 megatron 写法一致？"
+        expected: "补齐后 NameError 消失，特性可用（上游 resolved，代码位未核）"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: pending-investigation   # 上游 resolved 但未给 fix PR；修复方向明确（补导入），落地代码待核
+
+    root_cause: >
+      mindspeed_llm/core/optimizer/__init__.py 的 optimizer_cpu_offload 分支
+      （L61-88）使用 warnings、CPUAdam、CPUSGD、HybridDeviceOptimizer，
+      但文件顶部未导入这些符号，开启该特性即 NameError。
+
+    fix: >
+      升级 MindSpeed-LLM 到已补齐导入的版本；临时规避可在本地源码为
+      mindspeed_llm/core/optimizer/__init__.py 补 import warnings 与条件导入
+      CPUAdam/CPUSGD/HybridDeviceOptimizer（对齐上游 megatron 对应写法）。
+    rollback: "关闭 optimizer_cpu_offload 配置（不触发该分支）"

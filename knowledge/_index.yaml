@@ -3431,6 +3431,56 @@ namespaces:
       - '5.2'
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13070.yaml
       hash: 767912a07ef6
+    - id: VLLM-ASC-13646
+      title: Qwen3-235B-A22B-Instruct-2507 + xgrammar 结构化输出：json_schema 里 array<string> 没有 maxItems 时模型持续扩写数组直到
+        max_tokens；同一权重在 Transformers+CPU / torch_npu 上同样复现、其他模型同 sch…
+      category: precision
+      tags:
+      - structured-output
+      - xgrammar
+      - unbounded-schema
+      - repetition
+      - model-capability
+      - qwen3
+      compat: vllm-ascend *
+      confidence:
+        score: 0.65
+      symptoms:
+      - '开启 response_format: json_schema（xgrammar 后端），schema 中 array<string> 字段没有 maxItems 时，回复以 finish_reason=length
+        结束，数组项被持续扩写…'
+      sig: []
+      tok: []
+      file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13646.yaml
+      hash: 4a33de1b21e5
+    - id: VLLM-ASC-13863
+      title: Qwen3.5/3.6 混合模型 + async scheduling + MTP + prefix caching 在高 batch churn 与 KV 压力下偶发复读、丢
+        token 或乱码：async condense() 用新请求覆盖 InputBatch 持久行，上一轮 accepted-token 计数被…
+      category: precision
+      tags:
+      - mtp
+      - async-scheduling
+      - prefix-caching
+      - kv-cache
+      - input-batch
+      - state-mapping
+      compat: vllm-ascend
+      confidence:
+        score: 0.3
+      symptoms:
+      - Qwen3.5/Qwen3.6 系模型在 async scheduling + MTP 投机解码 + prefix caching 同时开启、高并发与 KV 压力下，偶发返回重复、丢失或乱码
+        token
+      sig: []
+      tok:
+      - 0.23.0
+      - 0.23.0rc1
+      - '12255'
+      - 2.10.0
+      - '3.6'
+      - '32768'
+      - 9.0.1
+      - condense()
+      file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13863.yaml
+      hash: 1364f71320e2
     - id: VLLM-ASC-14265
       title: v0.26.0rc GLM-5.2+MTP 投机接受率相对 v0.23 大幅劣化：MegaMoe 对称通信 prefill buffer 按 decode graph 大小分配（enable_prefill_mc2
         关闭时）致大 prefill batch 容量溢出产生错误输出
@@ -3642,6 +3692,33 @@ namespaces:
       - '67.8'
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-8844.yaml
       hash: 9bbba93b6989
+    - id: VLLM-ASC-8863
+      title: --enable-lora（没挂任何 --lora-modules）开启后 Qwen3-32B 回复提前截断、stop token 错成 151643（<|endoftext|>）而非
+        151645（<|im_end|>）、单词复读与 reasoning parser 失效；去掉 --enable-lora 全部恢复 …
+      category: precision
+      tags:
+      - lora
+      - stop-token
+      - truncation
+      - repetition
+      - reasoning-parser
+      - qwen3
+      compat: vllm-ascend <0.18.0
+      confidence:
+        score: 0.5
+      symptoms:
+      - 启动参数加 --enable-lora（即使没有 --lora-modules），Qwen3-32B 流式与非流式 chat 回复都出现提前截断
+      sig: []
+      tok:
+      - 0.14.0rc1
+      - 0.14.1
+      - '151643'
+      - '151645'
+      - 2.9.0
+      - 8.5.0
+      - v0.18.0
+      file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-8863.yaml
+      hash: 43cb1489178f
     - id: VLLM-ASC-ALLREDUCE-NUMERIC-DRIFT
       title: CANN 升级到 9.1.0 后 vLLM 推理回复乱码（回退 9.0.0 即恢复正常）：all_reduce 算子数值偏差，升级到已修复的 9.1.0 B037 解决
       category: precision
@@ -3751,6 +3828,53 @@ namespaces:
       hash: 20566d220e51
   training/mindspeed-llm:
     interrupt:
+    - id: MSLLM-1323
+      title: 'MindSpore 后端（MindSpeed-Core-MS r0.3.0 装 MindSpeed-LLM 2.1.0）跑 Qwen2.5-7B 预训练报 ImportError:
+        cannot import name ''helpers'' from ''megatron.core.datasets''：Megatron d…'
+      category: interrupt
+      tags:
+      - dataset
+      - cpp-compile
+      - helpers
+      - import-error
+      - install
+      - mindspore
+      compat: mindspeed-llm 2.1.0
+      confidence:
+        score: 0.5
+      symptoms:
+      - '按 MindSpeed-Core-MS 流程装完环境后执行预训练，gpt_dataset 构建阶段报 ImportError: cannot import name ''helpers''
+        from ''megatron.core.dataset…'
+      sig:
+      - helpers_cpp
+      tok:
+      - 2.1.0
+      - '3.0'
+      - gpt_dataset.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1323.yaml
+      hash: 15d3d8e6445a
+    - id: MSLLM-1401
+      title: DualPipeV 与 --moe-expert-capacity-factor 同时开启启动即报 AssertionError：--moe-permute-fusion 与 capacity
+        按设计互斥（capacity 改变 permute 输入 shape），负载均衡改用 aux_loss
+      category: interrupt
+      tags:
+      - moe
+      - expert-capacity
+      - dualpipev
+      - permute-fusion
+      - feature-conflict
+      - startup-failure
+      compat: mindspeed-llm
+      confidence:
+        score: 0.5
+      symptoms:
+      - '同时开启 DualPipeV 与 --moe-expert-capacity-factor，initialize_megatron 校验阶段抛 AssertionError: The --moe-permute-fusion
+        can onl…'
+      sig: []
+      tok:
+      - fused_moe_permute.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1401.yaml
+      hash: b8c6f3b17f99
     - id: MSLLM-1459
       title: '昇腾环境执行 MindSpeed-LLM 训练脚本启动报 /opt/conda/.../bitsandbytes/libbitsandbytes_cpu.so: cannot
         open shared object file：bitsandbytes 为 CUDA 依赖、NPU 环境不支持，清理环境/用昇腾原生镜像修复'
@@ -3980,6 +4104,51 @@ namespaces:
       - posttrain_gpt.py
       file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1707.yaml
       hash: 714f4c742a36
+    - id: MSLLM-1761
+      title: NPU 弹性训练（scale-in）梯度裁剪报跨设备张量错误并中断：clip_grads.py get_grad_norm_fp32_scale_in_running 硬编码 device='cuda'，按当前设备动态取
+        device 修复（上游暂无修复）
+      category: interrupt
+      tags:
+      - clip-grad
+      - elastic-training
+      - scale-in
+      - device-hardcode
+      - cuda-mixin
+      - grad-norm
+      compat: mindspeed-llm
+      confidence:
+        score: 0.3
+      symptoms:
+      - '昇腾 NPU 环境开启弹性训练（scale-in）后，梯度裁剪阶段报 RuntimeError: Tensor for ''out'' is on CPU, but Tensor for
+        ''arg'' is on NPU（或同类跨设备错误），训练…'
+      sig: []
+      tok:
+      - clip_grads.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1761.yaml
+      hash: 0e24742710da
+    - id: MSLLM-1783
+      title: FSDP2 开 mxfp8 量化（--model.quant_recipe_name mxfp8）启动报 AttributeError：mxfp8 路径迁移到 FSDPTurbo
+        包后，本地 QuantizeConfig 字段名与上游不配套（recipe_name/quant_converters/apply_modu…
+      category: interrupt
+      tags:
+      - fsdp2
+      - mxfp8
+      - quantization
+      - fsdp-turbo
+      - field-mismatch
+      - code-bug
+      compat: mindspeed-llm
+      confidence:
+        score: 0.75
+      symptoms:
+      - FSDP2 训练配置 mxfp8 量化（--model.quant_recipe_name mxfp8 --model.quant_converters quantize.linear.mx
+        quantize.moe.mx）后启动报 Att…
+      sig:
+      - recipe_name
+      tok:
+      - FSDP2
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1783.yaml
+      hash: 7f6c2faa2519
     - id: MSLLM-1805
       title: 'master 分支 --ai-framework mindspore 启动失败：ModuleNotFoundError: No module named ''mindspeed_llm.tasks.checkpoint.models''——上游
         commit f107818 删除 ckpt-v1 但 MindSpore 侧…'
@@ -4008,7 +4177,422 @@ namespaces:
       - pretrain_gpt.py
       file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1805.yaml
       hash: 27983143799b
+    - id: MSLLM-1826
+      title: convert_ckpt.py 因 verify_transformers_version(max_version=(4, 57)) 拒绝在 transformers 5.2.0
+        环境运行：v1 转换脚本为下架而刻意限制、不支持 transformers>=5，已从仓内下架，权重转换统一用 convert_ckpt_v…
+      category: interrupt
+      tags:
+      - checkpoint-convert
+      - transformers-version
+      - deprecated-tool
+      - version-check
+      - startup-failure
+      compat: mindspeed-llm 26.1.0; transformers >=5.0.0
+      confidence:
+        score: 0.5
+      symptoms:
+      - 运行 convert_ckpt.py 时被 version_utils.verify_transformers_version(max_version=(4, 57)) 拦下（convert_ckpt.py:48），版本校验报错退出，转换无…
+      sig: []
+      tok:
+      - 5.2.0
+      - convert_ckpt.py
+      - convert_ckpt_v2.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1826.yaml
+      hash: a7723d33a0ac
+    - id: MSLLM-1827
+      title: 'MCore→HF 权重转换（convert_mg2hf.py）对 GQA checkpoint 报 RuntimeError: shape ''[64, 3, 53, 8192]''
+        is invalid for input of size：转换代码只读 num_key_value_heads、不读 Megatron ch…'
+      category: interrupt
+      tags:
+      - checkpoint-convert
+      - gqa
+      - num-query-groups
+      - reshape-error
+      - code-bug
+      - mha-gqa-mqa
+      compat: mindspeed-llm master
+      confidence:
+        score: 0.65
+      symptoms:
+      - '训练完的 Megatron checkpoint 转 HF 时，convert_mg2hf.py set_model_layer_attn 报 RuntimeError: shape ''[64,
+        3, 53, 8192]'' is inval…'
+      sig: []
+      tok:
+      - ERR99999
+      - UNKNOWN
+      - convert_mg2hf.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1827.yaml
+      hash: e832ce815852
+    - id: MSLLM-1837
+      title: '推理接口传 NPU 上的 LongTensor prompt 在 tokenize 阶段报 TypeError: can''t convert npu:0 device type
+        tensor to numpy：_encode_no_template 对一维/二维 Tensor 直接调 .numpy()（tokeniza…'
+      category: interrupt
+      tags:
+      - inference
+      - tokenization
+      - npu-tensor
+      - numpy-convert
+      - startup-failure
+      compat: mindspeed-llm master@fffc206f
+      confidence:
+        score: 0.65
+      symptoms:
+      - '推理 generate 传入 NPU 上的 LongTensor prompt（input_ids），模型 forward 之前即报 TypeError: can''t convert
+        npu:0 device type tensor to …'
+      sig: []
+      tok:
+      - cpu()
+      - numpy()
+      - tokenization.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1837.yaml
+      hash: 369b50b69fec
+    - id: MSLLM-1838
+      title: 'DeepSeek4 fp8→bf16 反量化（ckpt_dequant_deepseek4_fp8_to_bf16.sh）后用 vllm-ascend 拉起报 RuntimeError:
+        The expanded size of the tensor (2048) must match the existing siz…'
+      category: interrupt
+      tags:
+      - checkpoint-convert
+      - dequant
+      - quantization-config
+      - config-residue
+      - startup-failure
+      - deepseek
+      compat: mindspeed-llm *
+      confidence:
+        score: 0.5
+      symptoms:
+      - 'fp8 权重经 ckpt_dequant_deepseek4_fp8_to_bf16.sh 转 bf16 后，用 vllm-ascend 直接拉起 bf16 模型报 RuntimeError:
+        The expanded size of th…'
+      sig: []
+      tok: []
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1838.yaml
+      hash: 20510b7cff18
+    - id: MSLLM-1865
+      title: LoRA + TND + CP>1 训练报 EI0005（CP=8）或 hang（CP=4）：TP>1 SP 下 prefix KV 偏移按本地 TP shard 误算 + 空
+        rank 无占位与实 rank 走不同 gather/fused 路径致 collective 顺序不一致，MR !5059/!5061 修复
+      category: interrupt
+      tags:
+      - lora
+      - context-parallel
+      - tnd
+      - sequence-parallel
+      - ei0005
+      - hang
+      compat: mindspeed-llm
+      confidence:
+        score: 0.75
+      symptoms:
+      - LoRA + TND packed sequence + CP=8 训练报 EI0005；CP=4 同配置训练 hang
+      sig: []
+      tok:
+      - EI0005
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1865.yaml
+      hash: c734fc8642b9
+    - id: MSLLM-1895
+      title: DeepSeek-V4 CSA TND + Context Parallel 训练部分 rank 无法生成有效 compressed KV 时不参与 backward collective，训练
+        hang（MR !5086 以 _ZeroGradientAnchor/_EmptyIndexerLossCommunica…
+      category: interrupt
+      tags:
+      - deepseek-v4
+      - context-parallel
+      - tnd
+      - hang
+      - collective-mismatch
+      - indexer-loss
+      compat: mindspeed-llm
+      confidence:
+        score: 0.75
+      symptoms:
+      - DeepSeek-V4 CSA 训练启用 TND packed sequence + Context Parallel + indexer loss 时训练 hang：当前 rank 所有有效
+        KV segment 均短于 compress…
+      sig: []
+      tok: []
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1895.yaml
+      hash: a4fd6125a0d7
+    - id: MSLLM-1896
+      title: 'DeepSeek-V4 indexer loss 训练报 ZeroDivisionError: float division by zero（IndexerLossAutoScaler.set_loss_scale_from_batch_stats
+        对 num_items_in_batch=0 无保护）：梯度累积窗口内…'
+      category: interrupt
+      tags:
+      - deepseek-v4
+      - indexer-loss
+      - division-by-zero
+      - gradient-accumulation
+      - fsdp2
+      - code-bug
+      compat: mindspeed-llm
+      confidence:
+        score: 0.6
+      symptoms:
+      - 'DeepSeek-V4 训练启用 indexer loss 时崩溃，报 ZeroDivisionError: float division by zero，栈指向 IndexerLossAutoScaler.set_loss_scale_f…'
+      sig: []
+      tok: []
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1896.yaml
+      hash: 7452ad6882f8
+    - id: MSLLM-1898
+      title: 'MoE checkpoint 转换 EP>1 分支报 NameError: ep_rank（convert_param.py:549 写成 for ep_rank in range(ep_rank)，应为
+        range(self.ep_size)）：该代码仅服务 llama3 tp-2d 特性，新版本随 llama3 系…'
+      category: interrupt
+      tags:
+      - checkpoint-convert
+      - moe
+      - ep
+      - name-error
+      - code-bug
+      - llama3
+      compat: mindspeed-llm
+      confidence:
+        score: 0.5
+      symptoms:
+      - 'MoE 模型 checkpoint 权重转换走 EP>1 分支时一进入即 NameError: ep_rank（或上界取错），栈指向 mindspeed_llm/tasks/checkpoint/convert_param.py:549
+        的…'
+      sig: []
+      tok:
+      - convert_param.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1898.yaml
+      hash: 416928eb9d64
+    - id: MSLLM-1899
+      title: 开启 optimizer_cpu_offload 即 NameError：mindspeed_llm/core/optimizer/__init__.py 分支引用 warnings/CPUAdam/CPUSGD/HybridDeviceOptimizer
+        但均未导入（ruff F821 共 6 处），补齐导入修复
+      category: interrupt
+      tags:
+      - optimizer-cpu-offload
+      - name-error
+      - missing-import
+      - feature-unavailable
+      compat: mindspeed-llm master
+      confidence:
+        score: 0.65
+      symptoms:
+      - config.optimizer_cpu_offload=True 开启即 NameError，功能不可用（训练启动/优化器构建阶段报未定义名）
+      sig:
+      - CPUSGD
+      - HybridDeviceOptimizer
+      tok:
+      - CPUSGD
+      - __init__.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1899.yaml
+      hash: e4b179005d65
+    - id: MSLLM-1905
+      title: 'HA 场景开启 reuse_fp32_param 注入 UCE 后 clean 遗漏 shard_main_param_res_buffers：repair 接收端读 residual
+        做 BF16→FP32 转换报 RuntimeError: There is unsafe data in the input ten…'
+      category: interrupt
+      tags:
+      - high-availability
+      - uce
+      - fault-recovery
+      - reuse-fp32-param
+      - distributed-optimizer
+      - unsafe-data
+      compat: mindspeed-llm 26.1.0
+      confidence:
+        score: 0.75
+      symptoms:
+      - 'HA + distributed optimizer + reuse_fp32_param 场景注入 UCE 后，clean 阶段只更新主参数与 Adam 动量，repair 接收端报
+        RuntimeError: There is unsa…'
+      sig: []
+      tok:
+      - TRANSPOSE_BF16_BLOCK_SIZE
+      - UCE_HIGH_LEVEL
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1905.yaml
+      hash: dcc0769fa1ca
+    - id: MSLLM-1910
+      title: A3 Qwen3-32B 开启 MC2 后采集 profiling 报 AclrtSynchronizeStreamWithTimeout 507001 + EI0002 Notify
+        Wait 超时：MC2 开启后在线解析耗时超阈值，改 on_trace_ready=torch_npu.profiler.tensor…
+      category: interrupt
+      tags:
+      - profiling
+      - mc2
+      - parse-timeout
+      - communication-timeout
+      - ei0002
+      - hccl
+      compat: mindspeed-llm
+      confidence:
+        score: 0.5
+      symptoms:
+      - '训练正常跑通（MC2 开与关均可），仅采集 profiling 时报 RuntimeError: NPU function error: c10_npu::acl::AclrtSynchronizeStreamWithTimeout(cop…'
+      sig: []
+      tok:
+      - '507001'
+      - EI0002
+      - HCCL_EXEC_TIMEOUT
+      - item()
+      - profiler.py
+      - utils.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1910.yaml
+      hash: afa021090ada
+    - id: MSLLM-1911
+      title: 'TFT 回滚恢复偶发 RuntimeError: DataLoader worker exited unexpectedly with exit code 1（num_workers=2，single/cyclic
+        采样器）：回滚重建 DataLoader 与迭代器造成 worker 生命周期反复切换，偶发 worke…'
+      category: interrupt
+      tags:
+      - tft
+      - high-availability
+      - rollback
+      - dataloader-worker
+      - num-workers
+      - intermittent
+      compat: mindspeed-llm 26.2.0,master
+      confidence:
+        score: 0.6
+      symptoms:
+      - 'TFT 回滚恢复时父进程报 RuntimeError: DataLoader worker (pid xxx) exited unexpectedly with exit code 1.
+        Details are lost due to mu…'
+      sig: []
+      tok:
+      - collect()
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1911.yaml
+      hash: 2c392bc59ae5
+    - id: MSLLM-1920
+      title: '26.0.0 分支按 requirements.txt 装依赖后 import datasets 报 ImportError: pyarrow requires NumPy 2.0
+        or newer, found 1.26.0、训练起不来：datasets>=2.16.0 无上界拉入 pyarrow 26（首个强制 n…'
+      category: interrupt
+      tags:
+      - requirements
+      - dependency-conflict
+      - pyarrow
+      - numpy
+      - datasets
+      - install
+      compat: mindspeed-llm 26.0.0
+      confidence:
+        score: 0.65
+      symptoms:
+      - '按 26.0.0 分支 requirements.txt 装依赖后，训练脚本 import 阶段报 ImportError: pyarrow requires NumPy 2.0 or
+        newer, found 1.26.0（栈经 data…'
+      sig: []
+      tok:
+      - '1.26'
+      - 1.26.0
+      - '2.0'
+      - 2.0.0
+      - 2.16.0
+      - 26.0.0
+      - 26.1.0
+      - 26.2.0
+      - ERR99999
+      - UNKNOWN
+      - __init__.py
+      - dataset_preprocess.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1920.yaml
+      hash: 4fb32f787fc3
+    - id: MSLLM-1928
+      title: 预训练启动在建通信域的第一个集合通信算子 HcclAllgather 处全 rank 报 ERR00100 + Communication_Error_Bind_IP_Port(EI0020)：HCCL
+        要在 NPU 网络适配器上绑定监听端口 16666 但已被占用——上次训练进程（或其他任务）没退干净，占着 NPU …
+      category: interrupt
+      tags:
+      - hccl
+      - port-conflict
+      - EI0020
+      - process-residue
+      - environment
+      - startup-failure
+      compat: mindspeed-llm
+      confidence:
+        score: 0.5
+      symptoms:
+      - torchrun 拉起 pretrain_gpt.py，数据预处理阶段首个集合通信（is_shared_path 的 dist.all_gather_object → HcclAllgather）失败，各
+        rank 报 ERR00100 P…
+      sig: []
+      tok:
+      - '16666'
+      - '85964'
+      - '98304'
+      - EI0020
+      - ERR00100
+      - pretrain_gpt.py
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1928.yaml
+      hash: ac145b17407a
+    - id: MSLLM-1934
+      title: 'SFT 开启 --mtp-num-layers 与 --reset-attention-mask 后第一个 step 取数报 TypeError: pad(): argument
+        ''input'' must be Tensor, not list：DecoderPackedMTFDataset.__getitem__ M…'
+      category: interrupt
+      tags:
+      - mtp
+      - packed-dataset
+      - reset-attention-mask
+      - sft
+      - type-error
+      - data-loader
+      compat: mindspeed-llm master@1cb7af3b
+      confidence:
+        score: 0.65
+      symptoms:
+      - SFT 同时开启 --mtp-num-layers 1 与 --reset-attention-mask（常配 --reset-position-ids、packed 数据集）时，第一个训练
+        step DataLoader 取样阶段所有本地…
+      sig: []
+      tok:
+      - decoder_packed_mtf_dataset.py
+      - pad()
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1934.yaml
+      hash: 758169981f0c
+    performance:
+    - id: MSLLM-1927
+      title: fsdp2 mxfp8 量化：get_key_dtype 将 @property recipe 当方法调用抛 TypeError（dtype 查询不可用）；引擎未注入 _recompute_aware，重计算下低精
+        all-gather 被强制 mode='all' 双份收集、通信量翻倍；去掉调用括号并按 FSDPTu…
+      category: performance
+      tags:
+      - fsdp2
+      - quantization
+      - mxfp8
+      - low-precision-all-gather
+      - recompute
+      - communication
+      compat: mindspeed-llm master@428f8347
+      confidence:
+        score: 0.75
+      symptoms:
+      - 'fsdp2 后端开启 mxfp8 量化时，dtype 查询链路报 TypeError: ''QuantRecipe'' object is not callable'
+      sig: []
+      tok: []
+      file: knowledge/training/mindspeed-llm/performance/MSLLM-1927.yaml
+      hash: d6f78a6db082
     precision:
+    - id: MSLLM-1393
+      title: qwen3-32b-32k LoRA 训练开 --use-ascend-mc2 后 loss NaN：MC 特性未正式发布、该场景仓库不支持，关闭 MC2 并改用官方脚本消除 NaN
+      category: precision
+      tags:
+      - mc2
+      - loss-nan
+      - lora
+      - feature-gap
+      - overflow
+      - qwen3
+      compat: mindspeed-llm 26.0.0
+      confidence:
+        score: 0.5
+      symptoms:
+      - qwen3-32b LoRA（--use-ascend-mc2 + recompute full/uniform + ulysses CP）训练 loss NaN，调整多数参数仍 NaN
+      sig: []
+      tok:
+      - '75968'
+      - linear_function.py
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1393.yaml
+      hash: a27efce0c171
+    - id: MSLLM-1404
+      title: qwen3-4b 32k LoRA SFT（CP4 + reuse-fp32-param）精度溢出 NaN：reuse_param 的 fp32→fp16 转换路径不支持该组合，关闭
+        reuse-fp32-param 修复
+      category: precision
+      tags:
+      - lora
+      - reuse-fp32-param
+      - nan
+      - overflow
+      - feature-gap
+      - qwen3
+      compat: mindspeed-llm 26.0.0; cann 8.5.2
+      confidence:
+        score: 0.65
+      symptoms:
+      - qwen3-4b 32k LoRA SFT，4 卡 CP4（ulysses 与 megatron cp algo 均复现），step0 即精度溢出，dump 数据 NaN
+      sig: []
+      tok:
+      - 26.0.0
+      - '5.2'
+      - reuse_distrib_optimizer.py
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1404.yaml
+      hash: ea9219538792
     - id: MSLLM-1437
       title: qwen3-14b-64k-lora 微调开启 uniform 重计算时 grad norm 恒为 0、loss 不收敛：LoRA 微调与 uniform 重计算组合仓库未支持/未验证，关闭重计算或改用官方脚本修复
       category: precision
@@ -4053,6 +4637,67 @@ namespaces:
       - convert_ckpt_v2.py
       file: knowledge/training/mindspeed-llm/precision/MSLLM-1532.yaml
       hash: 541c06ff7c8e
+    - id: MSLLM-1764
+      title: NPU 开启 enable_autocast 后混合精度不生效或精度异常：schedules.py global_aux_loss_forward_step 硬编码 torch.autocast("cuda")，按当前设备动态取
+        device_type 修复（上游暂无修复）
+      category: precision
+      tags:
+      - autocast
+      - mixed-precision
+      - device-hardcode
+      - cuda-mixin
+      - aux-loss
+      - pipeline-parallel
+      compat: mindspeed-llm
+      confidence:
+        score: 0.3
+      symptoms:
+      - 昇腾 NPU 训练开启 enable_autocast 后，autocast 策略落在 CUDA 设备而实际计算在 NPU，混合精度不生效或出现精度相关告警/数值异常
+      sig: []
+      tok:
+      - schedules.py
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1764.yaml
+      hash: 7d6a67569976
+    - id: MSLLM-1769
+      title: DeepSeek-V4-Flash LoRA 全重计算下 PP0 分片 LoRA B 矩阵梯度恒为 0：embedding 输出 requires_grad 钩子只在 recompute_method=block
+        时注册，放宽为 recompute_granularity=full 即注册修复（PR !4921）
+      category: precision
+      tags:
+      - lora
+      - recompute
+      - pipeline-parallel
+      - grad-zero
+      - embedding-hook
+      - deepseek-v4
+      compat: mindspeed-llm master@1ed31e0e（触发版本，报告者 commit）
+      confidence:
+        score: 0.75
+      symptoms:
+      - DeepSeek-V4-Flash LoRA 微调（PP2 TP1 EP8、recompute-granularity=full + recompute-method=uniform）训练正常推进，但
+        PP0 分片上 LoRA B 矩阵梯度…
+      sig: []
+      tok: []
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1769.yaml
+      hash: 8c34b0e8a20f
+    - id: MSLLM-1778
+      title: 开启 seq_aux 时 MoE 序列级辅助损失算错：布尔 routing_map（[S*B, E]）被当专家 id 用 torch.histc 统计（只计 True/False
+        数而非每专家 token 数），routing scores 被 view(B,S,E) 破坏序主布局；按 routing_map.sum …
+      category: precision
+      tags:
+      - moe
+      - seq-aux-loss
+      - routing-map
+      - tensor-layout
+      - moe-router
+      compat: mindspeed-llm master
+      confidence:
+        score: 0.65
+      symptoms:
+      - 开启 --seq-aux（args.seq_aux）且 routing_type=none 时，MoE 序列级辅助损失数值不对（每专家 token 统计只反映布尔 True/False 计数）
+      sig: []
+      tok: []
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1778.yaml
+      hash: 7ae25e202c37
     - id: MSLLM-1780
       title: FSDP2 断点续训后第一步日志异常：lm loss 被错误除以 global_step（0.247×31=7.66 与相邻步一致）、elapsed/tokens/s 同步失真：trainer.py
         续训时 _last_logged_step 从 _global_step_last_logged（常为 0）恢复，纯日志…
@@ -4080,6 +4725,75 @@ namespaces:
       - trainer.py
       file: knowledge/training/mindspeed-llm/precision/MSLLM-1780.yaml
       hash: d39751b7d84c
+    - id: MSLLM-1818
+      title: DSv4 fused indexer 训练调 --indexer-loss-coeff 无效（日志 dsa_indexer_loss 降 10x 但 gnorm 不变）：loss_coeff
+        只用于 loss 记录未用于 backward 梯度缩放，且 fused 路径不消费 schedule 的 microbatch…
+      category: precision
+      tags:
+      - deepseek-v4
+      - dsa-indexer
+      - loss-coeff
+      - gradient-scaling
+      - code-bug
+      - moe
+      compat: mindspeed-llm master@f685ac71
+      confidence:
+        score: 0.75
+      symptoms:
+      - DSv4 训练把 --indexer-loss-coeff 从 1.0 调到 0.1，日志 dsa_indexer_loss 同比缩小 10x，但 gnorm 不变；只有 loss_coeff=0.0
+        关掉 fused indexer-lo…
+      sig:
+      - indexer_scale
+      tok:
+      - '0.0'
+      - '0.1'
+      - '1.0'
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1818.yaml
+      hash: b930887f5373
+    - id: MSLLM-1909
+      title: MindIO TFT 快速恢复 rollback 阶段补记训练日志时各 rank 按本地 args.iteration 与 loss 缓存独立判定：同一步各 rank 停点不同则一部分进日志修复、一部分跳过，模型并行
+        collective 不一致；或输出 rank 已打印 loss 但未更新 args.iteratio…
+      category: precision
+      tags:
+      - tft
+      - high-availability
+      - rollback
+      - training-log
+      - collective-consistency
+      - loss-replay
+      compat: mindspeed-llm 26.2.0,master
+      confidence:
+        score: 0.75
+      symptoms:
+      - TFT 高可用训练 rollback 恢复后，某一步 loss 被重复打印（输出 rank 已正常 training_log() 但 args.iteration 未赋值时回滚补记同一步）
+      sig:
+      - training_log
+      tok:
+      - training_log()
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1909.yaml
+      hash: 7c00001fa4b8
+    - id: MSLLM-1933
+      title: '018 版 DeepSeek-V4 开 --kv-compress 报 compressor dtype 错误：Float16Module.__init__ 全模块铸 bf16
+        连带把 fp32 的 wkv/wgate 降精，PR #5176 构造后重铸回 fp32'
+      category: precision
+      tags:
+      - kv-compress
+      - compressor
+      - float16-module
+      - dtype-cast
+      - deepseek-v4
+      - megatron-core-018
+      compat: mindspeed-llm
+      confidence:
+        score: 0.6
+      symptoms:
+      - DeepSeek-V4 训练开 --kv-compress，compressor 的 wkv/wgate 权重被降为 bf16，触发 dtype 错误（权重构造为 fp32、checkpoint
+        存 bf16、计算保持 fp32，铸造后精度…
+      sig:
+      - float16
+      tok: []
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1933.yaml
+      hash: 7ba152e47302
     - id: MSLLM-FA-MASK-GRADNAN
       title: 256卡 Qwen3-235B 长序列 SFT GradNorm 出现 NaN/Inf：sparsemode=0 下 pre_tockens 默认值 65536 小于序列长度 131072，causal
         mask 由三角下全计算退化为 band、attention 只能看到有限数据，反向逐层放大

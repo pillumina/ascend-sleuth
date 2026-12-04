@@ -23,7 +23,7 @@
 import argparse
 import json
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from datetime import date
 from pathlib import Path
 
@@ -216,6 +216,7 @@ class _Inputs:
     readability: list
     periods: list
     load_errors: list
+    field: dict = dc_field(default_factory=dict)
 
 
 @dataclass
@@ -250,17 +251,147 @@ def _load_inputs(root: Path) -> _Inputs:
         load_errors.append(f"gates.yaml 里判据 id 重复：{gid}——重复条目只取第一条的阈值，其余静默失效")
     fresh = gates_doc.get("freshness") or {}
     readability = gates_doc.get("readability") or []
+    field_gates = gates_doc.get("field") or {}
     timeline = load_yaml(root / "metrics" / "timeline.yaml", load_errors)
     periods = timeline.get("periods") or []
     if not gates and (root / "metrics" / "gates.yaml").exists() and not load_errors:
         load_errors.append("gates.yaml 里没有任何闸门条目（文件存在但 gates 为空）——判据全部缺席")
-    return _Inputs(gates, fresh, readability, periods, load_errors)
+    return _Inputs(gates, fresh, readability, periods, load_errors, field_gates)
 
 
 def _select_latest(periods):
     """取最新一期：诊断侧 live 快照与结构侧（容量/条数）快照各一条。"""
     return (latest_by(periods, lambda p: p.get("kind") == "live"),
             latest_by(periods, lambda p: "case_total" in (p.get("metrics") or {})))
+
+
+
+def _compute_field(root: Path, field_gates: dict):
+    """现场读数面：报告的新鲜度与解析缺口。只出 warn——中心不能强迫另一台机器跑命令。
+
+    没有登记表：部署集合来自报告本身，所以只能发现「已有报告、后来断了」，发现不了
+    「从没报过」。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
+    """
+    import field_report as fr
+
+    sources, source_errors = fr.load_sources(root)
+    findings = []
+    latest = {}
+    latest_docs = {}
+    for doc in sources:
+        doc_errors = fr.validate_source(doc)
+        if doc_errors:
+            for err in doc_errors:
+                findings.append(("warn", "现场读数", err,
+                                 "修好这份报告后重跑 python3 scripts/build_field.py", None))
+            continue
+        dep = str(doc.get("deployment") or "")
+        stamp = fr.parse_stamp(doc)
+        if dep and stamp and (dep not in latest or stamp > latest[dep]):
+            latest[dep] = stamp
+            latest_docs[dep] = (stamp, doc)
+    for err in source_errors:
+        findings.append(("warn", "现场读数", err,
+                         "修好源后重跑 python3 scripts/build_field.py", None))
+    skipped = sum(int(doc.get("skipped_traces") or 0) for _s, doc in latest_docs.values())
+    if skipped:
+        findings.append(("warn", "现场读数",
+                         f"现场报告里有 {skipped} 条 trace 解析失败，没进分母",
+                         "看该部署 metrics_field.py 的 stderr；修好 trace 或删掉坏文件后重跑上报",
+                         None))
+    stale = int(field_gates.get("report_stale_days", 14))
+    today = date.today()
+    if not sources:
+        findings.append(("warn", "现场读数",
+                         "现场读数通道未启用：还没有任何部署报告",
+                         "知识整理收尾跑 python3 scripts/metrics_field.py --apply，报告随 PR 提交",
+                         None))
+    overdue = []
+    for dep, stamp in sorted(latest.items()):
+        age = (today - stamp.date()).days
+        if age > stale:
+            overdue.append((dep, age))
+    if overdue:
+        findings.append(("warn", "现场读数",
+                         f"{len(overdue)} 台部署最近一份报告超过 {stale} 天",
+                         "在这些部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
+                         None))
+    # 本机视角：用户配置或旧 .local 里有标识才出这条；只提示自己，不点名别人。
+    from entry_activity import deployment as deployment_id
+    local = deployment_id(root, create=False)
+    if local:
+        stamp = latest.get(local)
+        if stamp is None:
+            findings.append(("warn", "现场读数", "本部署还没有上报",
+                             "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交", None))
+        else:
+            age = (today - stamp.date()).days
+            if age > stale:
+                findings.append(("warn", "现场读数",
+                                 f"本部署上次上报是 {age} 天前（上限 {stale} 天）",
+                                 "跑 python3 scripts/metrics_field.py --apply，把新生成的报告随 PR 提交",
+                                 None))
+    # 条目级复审：只算窗口内有坏结局的条目；计数仍报累计，窗口只决定行动面。
+    window = int(field_gates.get("review_window_days", 90))
+    view, view_errors = fr.build_view(sources, review_window_days=window, stale_days=stale)
+    if view_errors:
+        for err in view_errors:
+            findings.append(("warn", "现场读数", err,
+                             "修好源后重跑 python3 scripts/build_field.py", None))
+    entries = (view or {}).get("entries") or []
+    references = (view or {}).get("references") or []
+
+    def _recent(week) -> bool:
+        if not week:
+            return False
+        try:
+            end = fr.week_end(str(week))
+        except (ValueError, IndexError):
+            return False
+        return (today - end).days <= window
+
+    case_review = [e for e in entries
+                   if int(e.get("case_error", 0) or 0) > 0 and _recent(e.get("last_bad_week"))]
+    exec_leads = [e for e in entries
+                  if int(e.get("case_error", 0) or 0) == 0
+                  and int(e.get("execution_error", 0) or 0) > 0
+                  and _recent(e.get("last_bad_week"))]
+    ref_leads = [r for r in references
+                 if int(r.get("fix_basis", 0) or 0) > 0 and _recent(r.get("last_bad_week"))]
+    if case_review:
+        findings.append(("warn", "现场读数",
+                         f"{len(case_review)} 条 case 在最近 {window} 天内有 case_error 归因，待复审",
+                         "在指标页「现场读数」看明细；复审后改 case 或标 rejected，不自动退休",
+                         None))
+    if exec_leads:
+        findings.append(("warn", "现场读数",
+                         f"{len(exec_leads)} 条条目同期只有 execution_error 归因",
+                         "改 skill 或流程，不要改 case；明细里标了「执行错为主」", None))
+    if ref_leads:
+        findings.append(("warn", "现场读数",
+                         f"{len(ref_leads)} 条 reference 有 fix_basis 归因",
+                         "按词条复审；这是线索不是判决，不自动退役", None))
+
+    state = {
+        "enabled": bool(sources),
+        "deployments": len(latest),
+        "reports": len(sources),
+        "last_report": max(latest.values()).isoformat() if latest else None,
+        "per_deployment": [
+            {"id": dep,
+             "last_report": stamp.isoformat(),
+             "age_days": (today - stamp.date()).days}
+            for dep, stamp in sorted(latest.items())
+        ],
+        "local_deployment": local or None,
+        "review_window_days": window,
+        "stale_days": stale,
+        "overdue": len(overdue),
+        "case_review": len(case_review),
+        "execution_leads": len(exec_leads),
+        "reference_leads": len(ref_leads),
+    }
+    return findings, state
 
 
 def _render_no_data_findings(periods):
@@ -636,7 +767,7 @@ def _compute_audit(inputs: _Inputs, capacity: _Capacity, live_m: dict, fails: li
 
 def _build_payload(inputs: _Inputs, findings, fails, last_live, last_struct,
                    structural: dict, capacity: _Capacity, flow: dict,
-                   readability_state: dict, audit: _Audit) -> dict:
+                   readability_state: dict, audit: _Audit, field_state: dict) -> dict:
     """渲染侧：机器读 JSON 的完整 payload（面板/脚本共用）。"""
     gates = inputs.gates
     fresh = inputs.fresh
@@ -677,6 +808,7 @@ def _build_payload(inputs: _Inputs, findings, fails, last_live, last_struct,
              "hard": tok is not None and tok >= _line_tok(gates, "fallback", "hard")}
             for ns, _cat, n, tok in sorted(fallbacks, key=lambda x: (-(x[3] or 0), x[0]))
         ],
+        "field": field_state,
         "candidate_commands": _candidate_commands(),
         "current": {"case_total": structural.get("case_total"),
                     "reference_total": structural.get("reference_total"),
@@ -718,6 +850,14 @@ def _render_text(payload: dict, findings, broken) -> str:
             lines.append(f"      说人话：{plain}")
         if action and level != "ok":
             lines.append(f"      → {action}")
+    field = payload.get("field") or {}
+    per = field.get("per_deployment") or []
+    if per:
+        lines.append("\n[现场读数明细]（仅 CLI；面板只显示团队合计与覆盖计数）")
+        for d in per:
+            age = d.get("age_days")
+            lines.append(f"  - {d.get('id')}：上次上报 {d.get('last_report') or '无'}"
+                         + (f"（{age} 天前）" if age is not None else ""))
     cov = payload["coverage"]
     lines.append(f"\n[判据覆盖面] 闸门 {cov['gates_evaluated']}/{cov['gates_total']} 条已评估"
                  f" · 数字可信度规则 {cov['readability_evaluated']}/{cov['readability_total']} 条已评估")
@@ -759,6 +899,10 @@ def main():
     last_live, last_struct = _select_latest(inputs.periods)
     findings.extend(_render_freshness_findings(last_live, last_struct, inputs.fresh))
 
+    # —— ②b 现场读数（各部署上报的覆盖率与新鲜度）——
+    field_findings, field_state = _compute_field(root, inputs.field)
+    findings.extend(field_findings)
+
     # —— ③ 越界（判据来自 gates.yaml；容量用**当前现实**，不是快照里的旧值）——
     # collect_structural 返回 (out, notes) 元组：原先漏了解包，structural 拿到的是整个
     # 元组 → `structural.get` 抛 AttributeError 被 except 吞掉（s_notes 恒为空），
@@ -786,7 +930,7 @@ def main():
     fails = [f for f in findings if f[0] == "fail"]
     audit = _compute_audit(inputs, capacity, live_m, fails)
     payload = _build_payload(inputs, findings, fails, last_live, last_struct, structural,
-                             capacity, flow, readability_state, audit)
+                             capacity, flow, readability_state, audit, field_state)
 
     if args.json:
         print(_render_json(payload))

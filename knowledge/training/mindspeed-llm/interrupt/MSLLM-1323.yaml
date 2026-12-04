@@ -1,0 +1,74 @@
+# MSLLM-1323 —— MindSpeed-Core-MS（MindSpore 后端）装完直接跑 Qwen2.5-7B 预训练报 ImportError: cannot import name 'helpers' from 'megatron.core.datasets'：Megatron datasets 的 helpers C++ 扩展未编译，进 datasets 目录 make 修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1323（12 评论；维护者给出根因与修复步骤，报告者按步骤操作，resolved 关单）
+# 目标升格路径：groom 复核 pre-triage（variant_of MSLLM-1526）后升格 knowledge/training/mindspeed-llm/interrupt/MSLLM-1323.yaml；postmortem.md 转正 ../2026-Q4/
+# groom variant 判定：与候选 MSLLM-1526 同根因族但触发/修复不同，owner 决定保留独立（互引见本行）；候选 case 未改动
+# pre-triage: variant_of:MSLLM-1526 —— 同为 helpers_cpp 编译产物缺失/失配致数据集构建失败、修复同为 make 重新编译；差异在触发条件（1526 是数据总量变化后旧编译缓存未删，本条是从未编译过、装完即跑报 ImportError），症状字面量不同（ImportError vs 数据集构建异常），quickly_check 需各自分支
+status: draft
+
+cases:
+  - id: MSLLM-1323
+    title: "MindSpore 后端（MindSpeed-Core-MS r0.3.0 装 MindSpeed-LLM 2.1.0）跑 Qwen2.5-7B 预训练报 ImportError: cannot import name 'helpers' from 'megatron.core.datasets'：Megatron datasets 的 helpers C++ 扩展未编译，进 Megatron-LM/megatron/core/datasets 执行 make 修复"
+
+    category: interrupt
+    tags: [dataset, cpp-compile, helpers, import-error, install, mindspore, qwen]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["2.1.0"]            # 报告环境 MindSpeed-LLM 2.1.0 + MindSpeed-Core-MS r0.3.0；维护者另提示该组合已过维护期，配套关系以最新分支 install_guide.md 为准
+
+    investigation_quality: medium    # 维护者定位根因并给修复步骤，报告者按步骤操作后问题未再出现
+    symptoms:
+      - "按 MindSpeed-Core-MS 流程装完环境后执行预训练，gpt_dataset 构建阶段报 ImportError: cannot import name 'helpers' from 'megatron.core.datasets'"
+      - "栈落在 gpt_dataset.py 的 _build_document_sample_shuffle_indices 内 from megatron.core.datasets import helpers 一行"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1323
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1323"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1323（维护者评论给出 make 修复步骤与版本维护策略提示）"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: "issue #1323：维护者给出根因（helpers C++ 扩展未编译）与修复步骤，issue 带 resolved 标签关单；无关联 fix MR（属环境安装问题，非代码缺陷）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E \"cannot import name 'helpers' from 'megatron.core.datasets'\" {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:cannot import name 'helpers'"
+      fallback:
+        command_template: "ls {{repo_path}}/Megatron-LM/megatron/core/datasets/helpers_cpp*"
+        rank_selector: coordinator
+        expected: "regex:helpers_cpp"   # 无编译产物 = 命中
+
+    diagnosis:
+      - step: 1
+        check: "MindSpore 后端安装流程（MindSpeed-Core-MS）装完直接跑预训练，数据集构建阶段报 ImportError cannot import name 'helpers'？"
+        expected: "是 → 指向 helpers C++ 扩展未编译"
+      - step: 2
+        check: "Megatron-LM/megatron/core/datasets 下是否存在 helpers_cpp*.so 编译产物？"
+        expected: "否 → 确认未编译"
+        fix_on_mismatch: "存在旧产物 → 对照 MSLLM-1526（数据配置变化后旧缓存失配），删缓存重编"
+        rollback: "保持未编译状态（错误复现）"
+      - step: 3
+        check: "修复：cd Megatron-LM/megatron/core/datasets 后执行 make（缺 pybind11 时先 pip install pybind11）？"
+        expected: "是（维护者给出，目录下生成 helpers_cpp*.so 后重跑预训练不再报错）"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: config-change          # 环境安装步骤补齐，无代码改动
+
+    root_cause: >
+      Megatron 的 datasets helpers C++ 扩展没有编译，gpt_dataset 运行时
+      from megatron.core.datasets import helpers 找不到该模块（维护者定位，issue #1323 评论）。
+
+    fix: >
+      cd Megatron-LM/megatron/core/datasets 后执行 make；
+      若 make 报缺 pybind11，先 pip install pybind11 再编译。
+      编译完成后该目录生成 helpers_cpp*.so，重跑预训练不再报错。
+      另按维护者提示：MindSpeed-LLM 2.1.0 + MindSpeed-Core-MS r0.3.0 已过维护期，
+      建议切换最新维护分支并按其 install_guide.md 对齐配套版本。
+    rollback: "保持未编译状态（错误复现）"
