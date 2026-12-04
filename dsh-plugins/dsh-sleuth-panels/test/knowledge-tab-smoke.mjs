@@ -4,7 +4,7 @@
 // 跑法：node dsh-plugins/dsh-sleuth-panels/test/knowledge-tab-smoke.mjs
 //
 // 它证明不了真实页面的排版与点击：
-//   客户端：默认态 / 落后态 / 开关关闭 / 空态（无远端）/ 失败态（超时、非检出、
+//   客户端：加载中（结构先出、读数占位、重读期间锁动作）/ 默认态 / 落后态 / 开关关闭 / 空态（无远端）/ 失败态（超时、非检出、
 //           脚本缺失、远端列表读不到）/ 离线授权与已关闭 / 从未核对 / 未拉取 / 合并结果三种 /
 //           保存与同步发出的 RPC 与参数 / 有未保存改动时的按钮态；
 //   宿主半：三条 ascend-kb-sync-* 端点的 JSON 形状（对齐 scripts/kb_sync.py 与
@@ -176,6 +176,13 @@ function hasClass(tree, cls) {
     if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes(cls)) hit = true
   })
   return hit
+}
+function countClass(tree, cls) {
+  let n = 0
+  walk(tree, el => {
+    if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes(cls)) n += 1
+  })
+  return n
 }
 
 // ── 客户端：装配整页并渲染知识库子页 ────────────────────────────────────────
@@ -519,7 +526,172 @@ section('[知识库 · 客户端] 默认 origin 不存在：不误报解析不�
   check(text.indexOf('本机与远端一致') >= 0, '其余状态照常显示', text.slice(0, 200))
 }
 
-section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架屏')
+section('[知识库 · 客户端] 加载中：结构先出，读数占位')
+{
+  // 首屏读数没回来之前：页面结构照常出，读数位是占位条，提示条说「正在读取」。
+  // 加载中不写「没有远端」「未记录」这类结论——那会被读成读到了坏结果。
+  // 占位条按条数钉：四个读数 + 五行「来源：」+ 归属仓一行 = 10 条，少一条就是某一处漏了 pending 分支。
+  let resolveShow = null
+  const pendingShow = new Promise((resolve) => { resolveShow = resolve })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => pendingShow })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0, '提示条说正在读取', text.slice(0, 200))
+  check(text.indexOf('本机版本') >= 0 && text.indexOf('同步源') >= 0 && text.indexOf('自动检查更新') >= 0,
+    '结构先出：读数标签、同步源卡片与开关都在', text.slice(0, 400))
+  const BAD = ['本机没有配置远端', '读不到远端列表', '同步源无处可选', '未记录', '未核对', '读不出',
+    '从未核对', '归属仓：读不到', '未读到配置', '读取失败', '离线部署', '读不到同步状态']
+  const bad = BAD.filter(word => text.indexOf(word) >= 0)
+  check(bad.length === 0, '加载中不冒充坏结论', bad.join('、') + ' | ' + text.slice(0, 400))
+  check(countClass(tree, 'sleu-kb-bar') === 10, '占位条 10 条（四个读数、五行「来源：」、归属仓一行）',
+    String(countClass(tree, 'sleu-kb-bar')))
+  check(countClass(tree, 'sleu-kb-bspin') === 1, '提示条带一个 spinner', String(countClass(tree, 'sleu-kb-bspin')))
+  check(!hasClass(tree, 'sleu-kb-skel') && !hasClass(tree, 'is-ready'),
+    '不再有整块的旧骨架屏，也还没进入淡入态')
+  check(!!selectByLabel(tree, '同步源远端') && !!selectByLabel(tree, '同步源分支'),
+    '同步源卡片是表单态（两个下拉都在），不是空态文案')
+  check(optionsOf(tree).filter(t => t === '读取中').length === 2, '两个下拉都显示「读取中」',
+    JSON.stringify(optionsOf(tree)))
+  check(!!findByProp(tree, 'aria-busy', 'true'), '加载中整块标 aria-busy')
+  check(switchesOf(tree).every(el => el.props.disabled === true), '加载中禁用开关')
+  check(selectsOf(tree).every(el => el.props.disabled === true), '加载中禁用下拉')
+  check(!findButton(tree, '重试') && !findButton(tree, '立即同步'), '加载中不给动作按钮')
+
+  resolveShow(showPayload())
+  const done = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const doneText = textOf(done)
+  check(doneText.indexOf('正在读取本机状态') < 0 && doneText.indexOf('v1a2b3c') >= 0,
+    '读数到位后占位换成真值', doneText.slice(0, 240))
+  check(countClass(done, 'sleu-kb-bar') === 0 && countClass(done, 'sleu-kb-bspin') === 0,
+    '到位后没有占位条与 spinner', String(countClass(done, 'sleu-kb-bar')))
+  check(hasClass(done, 'is-ready'), '到位后整块进入淡入态（is-ready）')
+  check(!findByProp(done, 'aria-busy', 'true'), '到位后不再标 aria-busy')
+}
+
+section('[知识库 · 客户端] 已有读数时点「重试」：提示条给进行中反馈，动作锁住')
+{
+  // 远端列表读不到 → 提示条给「重试」。一次重读在宿主起三个 Python 子进程：
+  // 重读期间提示条要说正在读取、已有读数留着、动作锁住，连点不到第二次。
+  let resolveRetry = null
+  const retryShow = new Promise((resolve) => { resolveRetry = resolve })
+  let shown = 0
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      if (shown > 1) return retryShow
+      const payload = showPayload()
+      payload.targets = { ok: false, code: 'E_NO_SCRIPT', message: '脚本 scripts/pr_status.py 不存在' }
+      return payload
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(!!findButton(tree, '重试'), '读不到远端列表时给「重试」')
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0, '重读期间提示条说正在读取', text.slice(0, 200))
+  check(text.indexOf('v1a2b3c') >= 0 && countClass(tree, 'sleu-kb-bar') === 0,
+    '重读期间已有读数留着，不回占位', text.slice(0, 240))
+  check(countClass(tree, 'sleu-kb-bspin') === 1 && !!findByProp(tree, 'aria-busy', 'true'),
+    '重读期间带 spinner 并标 aria-busy')
+  check(!findButton(tree, '重试'), '重读期间「重试」让位，连点不到')
+  check(switchesOf(tree).every(el => el.props.disabled === true)
+    && selectsOf(tree).every(el => el.props.disabled === true), '重读期间开关与下拉锁住')
+  const showCalls = calls.filter(c => c.endpoint === 'ascend-kb-sync-show').length
+  check(showCalls === 2, '只发出一次重读', String(showCalls))
+
+  resolveRetry(showPayload())
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const doneText = textOf(tree)
+  check(doneText.indexOf('正在读取本机状态') < 0 && doneText.indexOf('落后 12 个提交') >= 0,
+    '重读完成后提示条换成真实状态', doneText.slice(0, 240))
+  check(!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === false),
+    '重读完成后动作解锁')
+}
+
+section('[知识库 · 客户端] 首屏读取失败后点「重试」：回到加载中')
+{
+  // 首屏整条读取失败（调用不到端点）：提示条给原因与「重试」，不留占位条；点「重试」回到加载中。
+  let resolveRetry = null
+  const retryShow = new Promise((resolve) => { resolveRetry = resolve })
+  let shown = 0
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      return shown > 1 ? retryShow : Promise.reject(new Error('调用不到读取端点'))
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(text.indexOf('读取失败：调用不到读取端点') >= 0 && !!findButton(tree, '重试'),
+    '首屏读取失败：提示条给原因与「重试」', text.slice(0, 240))
+  check(countClass(tree, 'sleu-kb-bar') === 0, '失败态不留占位条', String(countClass(tree, 'sleu-kb-bar')))
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && countClass(tree, 'sleu-kb-bar') === 10,
+    '点「重试」回到加载中：提示条说正在读取，读数位回到占位条', text.slice(0, 240))
+  check(!findButton(tree, '重试') && switchesOf(tree).every(el => el.props.disabled === true),
+    '重读期间「重试」让位，动作锁住')
+  resolveRetry(showPayload())
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('v1a2b3c') >= 0 && !findByProp(tree, 'aria-busy', 'true'),
+    '重读成功后读数到位、动作解锁')
+}
+
+section('[知识库 · 客户端] 换会话重读：提示条只有进行中；上一条先回来不放开锁')
+{
+  // 换会话时组件不重挂载 → load 换身份 → 重读：读数留着、动作锁住，提示条不带动作按钮。
+  // 上一条重读还没回时又换一次：先回来的那条不能提前放开锁，也不能把旧读数写回页面。
+  let resolveS2 = null
+  let resolveS3 = null
+  const p2 = new Promise((resolve) => { resolveS2 = resolve })
+  const p3 = new Promise((resolve) => { resolveS3 = resolve })
+  const rev = (local, behind) => {
+    const payload = showPayload()
+    payload.sync.data.local_rev = local
+    payload.sync.data.behind = behind
+    return payload
+  }
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': (args) => {
+      const sid = args && args.sessionId
+      if (sid === 's2') return p2
+      if (sid === 's3') return p3
+      return rev('1a2b3c4d5e6f', 12)
+    },
+  })
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  let text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && text.indexOf('v1a2b3c') >= 0,
+    '换会话重读：提示条说正在读取，已有读数留着', text.slice(0, 240))
+  check(!findButton(tree, '立即同步') && !findButton(tree, '重试'), '重读中的提示条不带动作按钮')
+  check(!!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === true),
+    '重读中整块标 aria-busy，开关锁住')
+
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  resolveS2(rev('bbbbbbb1234', 0))
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && text.indexOf('v1a2b3c') >= 0 && text.indexOf('vbbbbbb') < 0,
+    '上一条先回来：不放开锁，也不把旧读数写回页面', text.slice(0, 240))
+  check(!!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === true),
+    '上一条先回来后仍锁住')
+
+  resolveS3(rev('ccccccc1234', 0))
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') < 0 && text.indexOf('vccccccc') >= 0
+    && text.indexOf('本机与远端一致') >= 0, '最后一条回来：读数换成新会话的，提示条换成真实状态',
+    text.slice(0, 240))
+  check(!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === false),
+    '最后一条回来后动作解锁')
+  const showCalls = calls.filter(c => c.endpoint === 'ascend-kb-sync-show').map(c => c.payload.sessionId)
+  check(showCalls.join(',') === 's1,s2,s3', '三次会话各发一次读取', showCalls.join(','))
+}
+
+section('[知识库 · 客户端] 同步进行中：保留页面，不回占位')
 {
   let resolveMerge = null
   const mergePromise = new Promise((resolve) => { resolveMerge = resolve })
@@ -531,7 +703,7 @@ section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架�
   clickButton(tree, '立即同步')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const busyText = textOf(tree)
-  check(busyText.indexOf('读取本机状态') < 0, '同步进行中不显示骨架屏', busyText.slice(0, 200))
+  check(busyText.indexOf('读取本机状态') < 0, '同步进行中不回占位', busyText.slice(0, 200))
   check(busyText.indexOf('本机版本') >= 0 && busyText.indexOf('v1a2b3c') >= 0,
     '同步进行中已有读数还在', busyText.slice(0, 240))
   check(busyText.indexOf('同步中') >= 0, '进行中按钮文案为「同步中」', busyText.slice(-320))
@@ -548,7 +720,7 @@ section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架�
   check(doneText.indexOf('已经是最新，没有要合并的提交') >= 0, '动作结束后结果提示落到页面上',
     doneText.slice(0, 240))
   check(doneText.indexOf('v1a2b3c') >= 0 && doneText.indexOf('读取本机状态') < 0,
-    '动作后的刷新不再闪骨架屏')
+    '动作后的刷新不再闪占位')
 }
 
 section('[知识库 · 客户端] 空态：没有远端')
