@@ -219,9 +219,31 @@ python3 experiments/alphaevolve_demo.py --scenario <包>/config/alphaevolve-sum.
 - **逐样本分数只支持 0/1**。RSIStore 的 `per_sample` 校验只收 0/1；连续分数只能在总体分或成本维度里表达。
 - **事件里通常没有参数与预算**。旧记录没有 `budget` / `seed`，比较页把它们标为需人工确认，不做推测。新的执行包会在回写模板里要求填这两项。
 - **起点候选不在实验记录里**。事件记了候选 artifact，没有记基线内容；比较两个实验的改善幅度前，要从执行包的 `seed/` 或 git 提交核对它们是否从同一版本出发，比较页把这一项标为需人工确认。
-- **AlphaEvolve 没有 recipe 配置页**。它的配置在场景 JSON 与入口脚本里；工作台只展示声明与入口，不改场景。
+- **AlphaEvolve 没有 recipe**。它的配置在场景文件 `config/rsi/algorithms/scenarios/alphaevolve-sum.yaml` 与入口脚本里；配置页可改场景，但仍由它自己的 `ProposalLoop` 执行，不写进 `experiment arms`。
 - **执行包不自动执行**。首版只导出目录与命令，由现有 CLI 或 Agent 执行；没有 Web 调度器。
 - **ReAPO 的完整评分运行未做**。验证跑到 `experiment arms init/next` 为止；完整运行需要判分模型与样本执行，未在本轮消耗。
 - **离线探针不是知识库改进**。`EX-OFFLINE-*` 是固定求和场景的确定性执行记录，标题以「离线探针」开头，结论为 `insufficient`；真实实验记录仍以 RSIStore 里其余记录为准。
 - **工作台不替代 DSH 插件页**。原「实验台」面板保持只读；本页的「实验记录 / 实验对比」是同一份 RSIStore 的更完整读数与比较，不写记录。
 - **配置保存没有多人锁**。保存带 sha 校验，检出被别人改过时拒绝覆盖；同一份文件同时用编辑器改仍可能冲突。
+
+## 10 在另一台机器上从零开始
+
+```bash
+git clone --branch rsi/workspace-integration-demo https://github.com/stfdtj/ascend-sleuth.git
+cd ascend-sleuth
+python3 -m pip install -r requirements.txt
+python3 scripts/rsi_workspace_demo_data.py
+python3 scripts/rsi_workspace.py serve --port 8765
+```
+
+打开 `http://127.0.0.1:8765/`。`rsi_workspace_demo_data.py` 只写运行时目录 `.s2-replay/evolve/samples/`，创建 `VAL-RSI-01..04` 四条合成样本，供 ReAPO 演示选 `train`/`eval`；它不是知识库数据，删掉运行时目录即可重来。
+
+首次实验建议：
+
+1. 算法页选 GEPA，看参数与材料要求；配置页看全局配置与 `gepa-default` recipe。
+2. 种子页选 `skills/diagnose/SKILL.md`；材料页选 3 条 `eval` 样本（`REG-COMMON-*`）。
+3. 约束页确认允许/禁止路径与评测面；执行包页生成，复制 Agent 指令。
+4. 想跑 AlphaEvolve：算法页选 AlphaEvolve，配置页改 `config/rsi/algorithms/scenarios/alphaevolve-sum.yaml`，执行包页生成后按 `AGENT-TASK.md` 的命令运行，结果标题会带草稿 id。
+5. 想走 ReAPO：先跑 `scripts/rsi_workspace_demo_data.py`，算法页选 ReAPO，材料页把 `VAL-RSI-01/02` 放 `train`、`VAL-RSI-03/04` 放 `eval`，生成执行包后用 `experiment arms init/next` 取动作。
+
+工作台的实验记录与比较只读 RSIStore（`.s2-replay/evolve/rsi-events.jsonl`）；新机器没有这份文件时列表为空，跑一次带 `--record` 的执行或导入历史后才有内容。运行时目录不进 git。

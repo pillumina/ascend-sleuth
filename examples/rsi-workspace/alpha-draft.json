@@ -1,0 +1,16 @@
+{
+  "id": "alpha-demo",
+  "algorithm": "alphaevolve",
+  "recipe": "",
+  "target": "tooling",
+  "component": "experiments/alphaevolve_demo.py",
+  "goal": "AlphaEvolve 演示：跑一次数学表达式优化并写回结果",
+  "seed": {"kind": "file", "path": "experiments/alphaevolve_demo.py"},
+  "samples": {},
+  "override": {
+    "params": {"dimensions": {"size": [17]}, "max_evaluations": 3},
+    "budget": {"target_runs": 3},
+    "seed": 0,
+    "userRules": []
+  }
+}
