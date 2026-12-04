@@ -189,7 +189,7 @@ function bannersOf(tree) {
   const out = []
   walk(tree, el => {
     if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes('sleu-kb-banner')) {
-      out.push({ cls: el.props.className, text: textOf(el) })
+      out.push({ key: el.props.key, cls: el.props.className, text: textOf(el) })
     }
   })
   return out
@@ -707,6 +707,8 @@ section('[知识库 · 客户端] 已有读数时重读失败：这次的失败�
   check(banners.length === 2 && banners[1].text.indexOf('读不到远端列表：本机脚本报错。') >= 0
     && banners[1].text.indexOf('raw detail') >= 0 && banners[1].text.indexOf('重试') < 0,
     '下面那条是上次读到的分段原因与原文，不再重复一颗「重试」', JSON.stringify(banners).slice(0, 360))
+  check(banners.length === 2 && banners[0].key === 'read-failure' && banners[1].key === 'status',
+    '两条提示条各带 key（真实 React 要求数组元素带 key）', JSON.stringify(banners.map(b => b.key)))
   check(text.indexOf('读取失败：') < 0 && text.indexOf('检查本页所在目录是不是仓库根') < 0,
     '不再用首屏那条泛化提示顶掉分段原因')
   check(text.indexOf('v1a2b3c') >= 0 && text.indexOf('来源：个人设置') >= 0,
