@@ -2,7 +2,7 @@
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
 //   dsh-plugins/ascend-panel/panel-client.js  (sha256:30e51295cf27)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:68618a4f8f37)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:243fc34f3c80)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -7070,7 +7070,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:68618a4f8f37) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:243fc34f3c80) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7198,7 +7198,7 @@ return {
         border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
         vertical-align:-1px;animation:sleu-kb-rot .9s linear infinite}
       @keyframes sleu-kb-rot{to{transform:rotate(360deg)}}
-      /* 状态位里的 spinner：与按钮里的 .sleu-kb-spin 同一圈线，只是按提示条的基线对齐。 */
+      /* 提示条里的 spinner：与按钮里的 .sleu-kb-spin 同一圈线，只是按提示条的基线对齐。 */
       .sleu-kb-bspin{width:10px;height:10px;margin-top:5px;flex:0 0 auto;box-sizing:border-box;
         border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
         animation:sleu-kb-rot .9s linear infinite}
@@ -7496,7 +7496,7 @@ return {
       const [identityEdit, setIdentityEdit] = React.useState(false)
       const [identityPick, setIdentityPick] = React.useState('')
 
-      // 首屏读数回来之前不换整页：页面结构照常出，只有读数是占位条，状态位说「正在读取」。
+      // 首屏读数回来之前不换整页：页面结构照常出，只有读数是占位条，提示条说「正在读取」。
       // 动作之后的刷新都走 silent：保留已有读数、结果提示与卡片，原地换新。同步进行中也不回占位——
       // 按钮与 aria-busy 表达"正在做"。
       const adopt = React.useCallback((payload, keepDraft) => {
@@ -7514,8 +7514,11 @@ return {
           })
       }, [sessionId, adopt])
       React.useEffect(() => { load() }, [load])
-      // 只有"还没有任何读数"才算加载中：读数一旦到手，后面的刷新都不退回占位。
+      // 两种加载中：还没有任何读数（读数位用占位条），与已有读数正在重读（读数留着）。
+      // 后者只从「重试」和换会话进来。两者都要在提示条上给进行中反馈并锁住动作：
+      // 一次重读在宿主起三个 Python 子进程，连点会重复起。
       const pending = loading && !status
+      const locked = loading || !!busy
 
       const sync = status && status.sync ? status.sync : null
       const data = sync && sync.ok === true ? sync.data : null
@@ -7639,7 +7642,7 @@ return {
           hint: reset ? '改回 origin（默认），或把该远端补回来。'
             : '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。',
           action: target ? React.createElement('button', {
-            type: 'button', style: KB_BTN, disabled: !!busy, onClick: () => doIdentity(target),
+            type: 'button', style: KB_BTN, disabled: locked, onClick: () => doIdentity(target),
           }, busy === 'identity' ? '设置中' : (reset ? '改回 origin' : '把 ' + target + ' 设为归属仓')) : null,
         }
       }
@@ -7664,7 +7667,7 @@ return {
       const syncAction = (kind) => React.createElement('button', {
         type: 'button',
         style: kind === 'primary' ? KB_BTN_PRIMARY : KB_BTN,
-        disabled: !!busy,
+        disabled: locked,
         onClick: doMerge,
       }, busy === 'merge'
         ? [React.createElement('span', { key: 'spin', className: 'sleu-kb-spin', 'aria-hidden': 'true' }), '同步中']
@@ -7673,8 +7676,9 @@ return {
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
       // 动作位单独算：同步可做时任何一条提示都带着它，做完一次动作不必先关掉提示才能再做。
       let banner = null
-      if (pending) {
-        // 状态位加载中就说加载中：读数回来后同一条位置换成真实状态，读者不必重新找。
+      if (loading) {
+        // 提示条加载中就说加载中：读数回来后同一条位置换成真实状态，读者不必重新找。
+        // 重读时也走这一条：「重试」按钮随提示条一起让位，连点不到。
         banner = { kind: 'muted', pending: true, text: '正在读取本机状态' }
       } else if (flash) {
         // 同源分歧只出一条：结果提示若是这类原因，直接换成带按钮的那条，不再另起一行。
@@ -7829,7 +7833,7 @@ return {
       if (targets && targets.target && targets.target.base) branches.push(targets.target.base)
       const branchList = branches.filter((b, i) => b && branches.indexOf(b) === i)
       const lastUsed = selected && selected.last_used ? kbStamp(selected.last_used) : ''
-      const canSave = !offline && remotes.length > 0 && !!draft && !!draft.remote && !busy
+      const canSave = !offline && remotes.length > 0 && !!draft && !!draft.remote && !locked
 
       const sourceCard = React.createElement('div', { className: 'sleu-kb-card' },
         React.createElement('div', { className: 'sleu-kb-card-head' },
@@ -7857,7 +7861,7 @@ return {
                 className: 'sleu-kb-select',
                 'aria-label': '同步源远端',
                 value: remoteValue,
-                disabled: pending || offline || !!busy,
+                disabled: offline || locked,
                 onChange: (e) => setRemote(e.target.value),
               }, remoteOptions)),
             React.createElement('div', { className: 'sleu-kb-field' },
@@ -7867,7 +7871,7 @@ return {
                 className: 'sleu-kb-select',
                 'aria-label': '同步源分支',
                 value: draft ? draft.branch : '',
-                disabled: pending || offline || !!busy || branchList.length === 0,
+                disabled: offline || locked || branchList.length === 0,
                 onChange: (e) => setBranch(e.target.value),
               }, pending
                 ? React.createElement('option', { key: 'b-pending', value: '' }, '读取中')
@@ -7892,7 +7896,7 @@ return {
         React.createElement(KbSwitch, {
           label: title,
           checked: !!(draft && draft[key]),
-          disabled: offline || !draft || !!busy,
+          disabled: offline || !draft || locked,
           onChange: (v) => setSwitch(key, v),
         }))
 
@@ -7912,7 +7916,7 @@ return {
             className: 'sleu-kb-select',
             'aria-label': '检查间隔',
             value: draft ? String(draft.checkMinutes) : '30',
-            disabled: offline || !draft || !!busy || !(draft && draft.checkEnabled),
+            disabled: offline || !draft || locked || !(draft && draft.checkEnabled),
             onChange: (e) => setCheckMinutes(e.target.value),
           }, checkChoices.map(n => React.createElement('option', { key: 'm-' + n, value: String(n) }, n + ' 分钟')))),
       )
@@ -7939,7 +7943,7 @@ return {
           pending ? '归属仓：' : identityText,
           pending ? React.createElement(KbBar, { width: 180, height: 11 }) : null),
         data ? React.createElement('button', {
-          type: 'button', style: KB_BTN, disabled: !!busy,
+          type: 'button', style: KB_BTN, disabled: locked,
           onClick: () => {
             if (identityEdit) { setIdentityEdit(false); return }
             setIdentityPick(identityRemote || (remotes[0] && remotes[0].name) || '')
@@ -7951,13 +7955,13 @@ return {
             className: 'sleu-kb-select',
             'aria-label': '归属仓远端',
             value: identityPick,
-            disabled: !!busy,
+            disabled: locked,
             onChange: (e) => setIdentityPick(e.target.value),
           }, identityOptions)
           : null,
         identityEdit && remotes.length
           ? React.createElement('button', {
-            type: 'button', style: KB_BTN, disabled: !!busy || !identityPick,
+            type: 'button', style: KB_BTN, disabled: locked || !identityPick,
             onClick: () => doIdentity(identityPick),
           }, busy === 'identity' ? '设置中' : '设为归属仓')
           : null,
@@ -7977,7 +7981,7 @@ return {
 
       return React.createElement('div', {
         className: 'sleu-kb' + (pending ? '' : ' is-ready'),
-        'aria-busy': (busy || pending) ? 'true' : 'false',
+        'aria-busy': locked ? 'true' : 'false',
       },
         React.createElement('div', { className: 'sleu-kb-grid' },
           React.createElement(KbStat, { key: 'local', label: '本机版本',

@@ -5006,6 +5006,11 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     const paths = [...svg.matchAll(/d="([^"]+)"/g)].map(m => m[1])
     expect('图标 path 数据与 icon.svg 一致（' + paths.length + ' 条）',
       paths.length > 0 && paths.every(d => consoleSrc.includes(d)), paths.join(' | '))
+
+    // 整页的占位条沿用诊断面板样式表里的 .sleu-skel（微光只定义这一处）：两处各改一半会变成
+    // 两套微光，整页悄悄失去占位条时也没有别的门会红。
+    expect('整页占位条沿用的 .sleu-skel 定义在诊断面板样式表里（只此一处）',
+      /\.sleu-skel\{/.test(ascSrc) && /sleu-kb-bar sleu-skel/.test(consoleSrc))
   }
 
   // ================= 本脚本自己起 Python 的编码（Windows 中文区域的复发点）=================
