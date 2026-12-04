@@ -20,9 +20,7 @@
 
 import argparse
 import json
-import os
 import re
-import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -50,22 +48,6 @@ REPORT_HEADER = (
     "# 每份是截至 generated_at 的全量累计，不是增量——晚到的现场回报会改变同一 session 的结论，\n"
     "# 下一份报告覆盖它。追加是唯一写动作，不要改已写下的文件。\n"
 )
-
-
-def _owner(root: Path) -> str:
-    """自动登记用的负责人：环境变量 → git user.name → user.email → unknown。"""
-    env = (os.environ.get("ASCEND_SLEUTH_OWNER") or "").strip()
-    if env:
-        return env
-    for key in ("user.name", "user.email"):
-        try:
-            r = subprocess.run(["git", "-C", str(root), "config", "--get", key],
-                               capture_output=True, text=True, encoding="utf-8", timeout=10)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
-    return "unknown"
 
 
 def _resolve_now(text):
@@ -208,7 +190,7 @@ def main():
 def _run(root: Path, args, now: datetime):
 
     if args.apply:
-        dep = ea.deployment(root)          # 首次上报时生成 .local/deployment-id
+        dep = ea.deployment(root)          # 首次写入时落用户配置的 deployment-id
     else:
         dep = ea.deployment(root, create=False)
 
@@ -220,7 +202,7 @@ def _run(root: Path, args, now: datetime):
         return 1
     if state and state.get("deployment") and dep and state["deployment"] != dep:
         print(f"✗ 本机状态属于部署 {state['deployment']}，当前解析出的部署是 {dep}", file=sys.stderr)
-        print("  → 两台的计数不能相加：改回原来的 ASCEND_SLEUTH_DEPLOYMENT / deployment.name，"
+        print("  → 两台的计数不能相加：改回原来的 ASCEND_SLEUTH_DEPLOYMENT / 用户配置的 deployment-id，"
               "或把 .local/field-state.json 移走后重跑。", file=sys.stderr)
         return 1
     rows, errors = tm.session_metrics(root, args.traces)
@@ -230,7 +212,7 @@ def _run(root: Path, args, now: datetime):
 
     if not dep and args.apply:
         print("✗ 还解析不出部署标识。", file=sys.stderr)
-        print("  → 检查 .local/ 是否可写，或显式设 ASCEND_SLEUTH_DEPLOYMENT。", file=sys.stderr)
+        print("  → 检查用户配置目录是否可写，或显式设 ASCEND_SLEUTH_DEPLOYMENT。", file=sys.stderr)
         return 1
     dep_label = dep or "（未生成）"
 
@@ -274,7 +256,6 @@ def _run(root: Path, args, now: datetime):
         doc["entries"] = entries
     if references:
         doc["references"] = references
-    registered = False
     payload = {
         "deployment": dep_label,
         "sessions": total_sessions,
@@ -288,7 +269,6 @@ def _run(root: Path, args, now: datetime):
         "skipped_entry_rows": len(entry_problems),
         "entries": len(entries),
         "references": len(references),
-        "registered": registered,
         "attribution_cases": len(attr_totals["cases"]),
         "attribution_refs": len(attr_totals["refs"]),
         "warnings": errors + entry_problems,
@@ -300,20 +280,8 @@ def _run(root: Path, args, now: datetime):
             atomic_write_text(report_path, REPORT_HEADER + yaml.safe_dump(
                 doc, allow_unicode=True, sort_keys=False, default_flow_style=False))
             payload["applied"] = True
-            # 报告落盘之后再登记：反过来会留下「登记了但没报告」的状态。
-            owner = _owner(root)
-            try:
-                registered = fr.register_deployment(root, dep, owner)
-            except (OSError, ValueError) as e:
-                print(f"  ! 自动登记没有完成：{e}", file=sys.stderr)
-                print("  → 手工加一行（id / owner / cadence_days），否则 build_field.py --check 会红",
-                      file=sys.stderr)
-            if registered:
-                print(f"  已自动登记部署 {dep}（owner: {owner}）",
-                      file=sys.stderr if args.json else sys.stdout)
         if changed_any or report_path is not None:
             fr.save_state(root, state)
-    payload["registered"] = registered
 
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, default=str))

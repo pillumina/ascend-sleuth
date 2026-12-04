@@ -53,10 +53,9 @@ python3 scripts/build_entry_activity.py             # 重建生成物 metrics/en
 | `metrics/timeline.yaml` | 生成物：由源重建的聚合（`periods:` 列表，读侧的唯一入口） | 每次源变化后重建（不要手改） |
 | `metrics/field.d/<部署>-<时间>.yaml` | 现场读数的源：一台部署一次一份全量累计快照（只带比率与分母，不带 session id） | 每次知识整理收尾（`scripts/metrics_field.py --apply`） |
 | `metrics/field.yaml` | 现场读数的生成物：各部署最新快照按周累计 | 每次源变化后重建（`scripts/build_field.py`） |
-| `metrics/deployments.yaml` | 部署登记表：哪些部署该上报、谁负责 | 有部署开始上报时 |
 | `scripts/build_timeline.py` | 聚合重建 / `--check` 校验生成物与源一致（CI 强制） | 随机制 |
 | `scripts/metrics_field.py` | 现场读数的产出命令：本机 `traces/` → 一份部署报告（默认 dry-run，`--apply` 写源并更新本机状态） | 随机制 |
-| `scripts/build_field.py` | 现场读数生成物重建 / `--check`（源形状、部署是否登记、生成物与源一致） | 随机制 |
+| `scripts/build_field.py` | 现场读数生成物重建 / `--check`（源形状、部署集合、生成物与源一致） | 随机制 |
 | `docs/guide/metrics.md`（本文） | 机制文档：指标定义、口径、汇总流程、示例 | 机制变化时 |
 | `metrics/gates.yaml` | 阈值与可解读性下限（数据）：新鲜度上限、读入成本线（类视图 `cell_read_soft_tok` / `cell_read_hard_tok`，兜底视图 `fallback_read_soft_tok` / `fallback_read_hard_tok`）、反馈下限、哪些指标分母为 0 即"不可解读" | 判据变化时 |
 | `scripts/metrics_snapshot.py` | 一期快照的单一产出命令：组装诊断侧 + 结构侧 + 内容流程侧（逐块标 `sources`）；撞号自动加后缀 | 随机制 |
@@ -148,8 +147,8 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 - 本机状态按 session 保存结论；`traces/` 被清理不丢历史，晚到的回报改同一 session。
 - 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
 - 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
-- 首次上报会自动把部署追加进 `metrics/deployments.yaml`（owner 取 `ASCEND_SLEUTH_OWNER` 或 git 配置；一行一条、`merge=union`），不需要手工登记。退场写 `left_at`，不要删行——删行会让既有报告变成未登记。登记表是"该报没报"的判据来源，`metrics_health.py` 会报"已登记但从没上报"与"超过约定间隔没上报"。
-- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台登记 / M 台按约定上报 / K 台超期），不列每台部署的 id、owner 或指标；累计读数卡仍显示本部署标识（自己的，不是别人的）。逐人明细用 `python3 scripts/metrics_health.py` 的 CLI 看。
+- 没有部署登记表：部署集合来自报告本身。首次写入时部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`），一台机器一份，重 clone 不丢；旧 `.local/deployment-id` 只读并自动迁移。体检只报「已有报告的部署超期」与「一份报告都没有」，从没交过的部署不可见。
+- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台报过 / M 台近期上报 / K 台超期），不列每台部署的 id 或指标；累计读数卡仍显示本部署标识（自己的，不是别人的）。逐部署明细用 `python3 scripts/metrics_health.py` 的 CLI 看。
 - 现场系列与 `metrics/timeline.yaml` 是两条：前者是各部署的观测，后者是中心仓自己的事实快照，两者不相加。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
 ### 快照 schema（`metrics/timeline.yaml`）

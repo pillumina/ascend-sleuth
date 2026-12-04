@@ -4,7 +4,7 @@
   ① 跨 session / 跨部署的求和是**按分母加权**的，不是把比率平均；
   ② 分母为 0 的比率写 None，不写 0 冒充（与 timeline 同一条约定）；
   ③ 生成物里每台部署只取最新一份报告，周视图是**累计**口径；
-  ④ 未登记 / 字段越界 / 比率越界都要报得能让人知道下一步做什么。
+  ④ 字段越界 / 比率越界 / 未知模式都要报得能让人知道下一步做什么。
 """
 
 import sys
@@ -35,12 +35,6 @@ def metrics(sessions=1, tier2=0, routed=None, misdiag=None, cats=None, fb=None):
 def source(dep, stamp, m):
     return {"deployment": dep, "generated_at": stamp, "metrics": fr.normalize_metrics(m),
             "sources": {"traces": "t", "state": "s"}, "_path": f"metrics/field.d/{dep}.yaml"}
-
-
-ROSTER = [
-    {"id": "dep-a", "owner": "alice", "cadence_days": 14, "joined_at": "2026-11-01", "note": None},
-    {"id": "dep-b", "owner": "bob", "cadence_days": 7, "joined_at": "2026-11-01", "note": None},
-]
 
 
 class SumTest(unittest.TestCase):
@@ -91,7 +85,7 @@ class BuildViewTest(unittest.TestCase):
         a1 = source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1, tier2=1))
         a2 = source("dep-a", "2026-12-03T10:00:00+08:00", metrics(sessions=2, tier2=1))
         b1 = source("dep-b", "2026-12-08T10:00:00+08:00", metrics(sessions=3, tier2=2))
-        view, errors = fr.build_view([a1, a2, b1], ROSTER)
+        view, errors = fr.build_view([a1, a2, b1])
         self.assertEqual(errors, [])
         deps = {d["id"]: d for d in view["deployments"]}
         self.assertEqual(deps["dep-a"]["sessions_total"], 2)     # 取最新一份，不相加
@@ -110,12 +104,10 @@ class BuildViewTest(unittest.TestCase):
 
         反例：dep-a 在 W49 与 W50 各一份，只看最新会让 W49 少掉 dep-a 的整份报告。
         """
-        roster = [{"id": "dep-a", "owner": "a", "cadence_days": 14, "joined_at": None, "note": None},
-                  {"id": "dep-b", "owner": "b", "cadence_days": 14, "joined_at": None, "note": None}]
         docs = [source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1)),
                 source("dep-b", "2026-12-03T10:00:00+08:00", metrics(sessions=3)),
                 source("dep-a", "2026-12-10T10:00:00+08:00", metrics(sessions=2))]
-        view, errors = fr.build_view(docs, roster)
+        view, errors = fr.build_view(docs)
         self.assertEqual(errors, [])
         weeks = {w["week"]: w for w in view["weeks"]}
         self.assertEqual(weeks["2026-W49"]["sessions_total"], 4)   # 1 + 3，不是只剩 dep-b 的 3
@@ -133,7 +125,7 @@ class BuildViewTest(unittest.TestCase):
         b["entries"] = {"CASE-1": {"selected": 1, "loaded": 1, "resolved": 0, "misdiagnosed": 1,
                                    "case_error": 0, "execution_error": 1, "unattributed": 0,
                                    "attribution_conflict": 0, "last_bad_week": "2026-W50"}}
-        view, errors = fr.build_view([a, b], ROSTER,
+        view, errors = fr.build_view([a, b],
                                      case_meta_map={"CASE-1": {"title": "示例", "category": "interrupt"}})
         self.assertEqual(errors, [])
         entry = view["entries"][0]
@@ -164,40 +156,20 @@ class BuildViewTest(unittest.TestCase):
         a2["entries"] = {"CASE-1": {"selected": 2, "loaded": 2, "resolved": 1, "misdiagnosed": 1,
                                     "case_error": 1, "execution_error": 0, "unattributed": 0,
                                     "attribution_conflict": 0, "last_bad_week": "2026-W49"}}
-        view, errors = fr.build_view([a1, a2], ROSTER)
+        view, errors = fr.build_view([a1, a2])
         self.assertEqual(errors, [])
         entry = view["entries"][0]
         self.assertEqual(entry["selected"], 2)      # 不是 1 + 2 = 3：每份报告本身是累计
         self.assertEqual(entry["misdiagnosed"], 1)
         self.assertEqual(entry["deployments"], 1)
 
-    def test_unregistered_deployment_is_an_error(self):
-        view, errors = fr.build_view([source("ghost-1", "2026-12-01T10:00:00+08:00", metrics())],
-                                     ROSTER)
-        self.assertIsNone(view)
-        self.assertTrue(any("没有在 metrics/deployments.yaml 登记" in e for e in errors))
-
     def test_skipped_traces_are_carried_per_deployment_and_week(self):
         doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1))
         doc["skipped_traces"] = 2
-        view, errors = fr.build_view([doc], ROSTER)
+        view, errors = fr.build_view([doc])
         self.assertEqual(errors, [])
         self.assertEqual(view["deployments"][0]["skipped_traces"], 2)
         self.assertEqual(view["weeks"][0]["skipped_traces"], 2)
-
-    def test_left_at_is_kept_in_the_view(self):
-        roster = [{"id": "dep-a", "owner": "a", "cadence_days": 14, "joined_at": "2026-11-01",
-                   "left_at": "2026-11-20", "note": None}]
-        view, errors = fr.build_view([], roster)
-        self.assertEqual(errors, [])
-        self.assertEqual(view["deployments"][0]["left_at"], "2026-11-20")
-
-    def test_roster_entry_without_report_is_still_listed(self):
-        view, errors = fr.build_view([], ROSTER)
-        self.assertEqual(errors, [])
-        self.assertEqual([d["id"] for d in view["deployments"]], ["dep-a", "dep-b"])
-        self.assertIsNone(view["deployments"][0]["last_report"])
-        self.assertEqual(view["weeks"], [])
 
     def test_source_validation_catches_shape_drift(self):
         doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
@@ -206,6 +178,29 @@ class BuildViewTest(unittest.TestCase):
         errors = fr.validate_source(doc)
         self.assertTrue(any("routed_accuracy" in e for e in errors))
         self.assertTrue(any("白名单外的顶层字段" in e for e in errors))
+
+
+class DeploymentSetTest(unittest.TestCase):
+    def test_deployments_come_from_reports(self):
+        view, errors = fr.build_view([
+            source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1)),
+            source("dep-b", "2026-12-02T10:00:00+08:00", metrics(sessions=2)),
+        ])
+        self.assertEqual(errors, [])
+        self.assertEqual([d["id"] for d in view["deployments"]], ["dep-a", "dep-b"])
+        self.assertEqual(view["deployments"][0]["mode"], "snapshot")
+        self.assertNotIn("owner", view["deployments"][0])
+        self.assertEqual(view["stale_days"], 14)
+
+    def test_run_mode_is_rejected_until_implemented(self):
+        doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
+        doc["mode"] = "run"
+        self.assertTrue(any("run 模式尚未实现" in e for e in fr.validate_source(doc)))
+
+    def test_unknown_mode_is_rejected(self):
+        doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
+        doc["mode"] = "delta"
+        self.assertTrue(any("mode 应为 snapshot 或 run" in e for e in fr.validate_source(doc)))
 
 
 class EntrySectionsTest(unittest.TestCase):
@@ -261,94 +256,6 @@ class EntrySectionsTest(unittest.TestCase):
         entries, _refs = fr.entry_sections(self.root, "dep-a", {})
         self.assertEqual(entries["CASE-1"]["unattributed"], 1)
         self.assertEqual(entries["CASE-1"]["case_error"], 0)
-
-
-class RosterTest(unittest.TestCase):
-    def setUp(self):
-        import tempfile
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        (self.root / "metrics").mkdir()
-        self.path = self.root / "metrics" / "deployments.yaml"
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_missing_owner_is_an_error(self):
-        self.path.write_text(
-            "deployments:\n  - id: dep-a\n    cadence_days: 14\n", encoding="utf-8")
-        entries, errors = fr.load_roster(self.root)
-        self.assertEqual(entries, [])
-        self.assertTrue(any("缺 owner" in e for e in errors))
-
-    def test_duplicate_id_is_an_error(self):
-        self.path.write_text(
-            "deployments:\n"
-            "  - id: dep-a\n    owner: a\n"
-            "  - id: dep-a\n    owner: b\n", encoding="utf-8")
-        entries, errors = fr.load_roster(self.root)
-        self.assertTrue(any("重复" in e for e in errors))
-
-    def test_auto_registration_appends_one_line_and_is_idempotent(self):
-        self.path.write_text("deployments: []\n", encoding="utf-8")
-        added = fr.register_deployment(self.root, "dep-x", "alice", today=date(2026, 12, 4))
-        self.assertTrue(added)
-        added_again = fr.register_deployment(self.root, "dep-x", "alice", today=date(2026, 12, 4))
-        self.assertFalse(added_again)
-        entries, errors = fr.load_roster(self.root)
-        self.assertEqual(errors, [])
-        self.assertEqual([e["id"] for e in entries], ["dep-x"])
-        self.assertEqual(entries[0]["owner"], "alice")
-        self.assertIn("deployments:", self.path.read_text(encoding="utf-8"))
-        self.assertNotIn("deployments: []", self.path.read_text(encoding="utf-8"))
-
-    def test_auto_registration_normalizes_block_entries(self):
-        self.path.write_text(
-            "deployments:\n"
-            "  - id: dep-a\n    owner: a\n    cadence_days: 14\n", encoding="utf-8")
-        added = fr.register_deployment(self.root, "dep-b", "b", today=date(2026, 12, 4))
-        self.assertTrue(added)
-        entries, errors = fr.load_roster(self.root)
-        self.assertEqual(errors, [])
-        self.assertEqual([e["id"] for e in entries], ["dep-a", "dep-b"])
-
-    def test_auto_registration_refuses_a_malformed_roster(self):
-        original = "deployments:\n  - id: old-dep\n    owner: [\n"
-        self.path.write_text(original, encoding="utf-8")
-        with self.assertRaises(ValueError):
-            fr.register_deployment(self.root, "new-dep", "alice")
-        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
-
-    def test_auto_registration_refuses_a_row_without_owner(self):
-        original = "deployments:\n  - id: old-dep\n    cadence_days: 14\n"
-        self.path.write_text(original, encoding="utf-8")
-        with self.assertRaises(ValueError):
-            fr.register_deployment(self.root, "new-dep", "alice")
-        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
-
-    def test_auto_registration_refuses_a_nonempty_inline_list(self):
-        original = "deployments: [{id: old-dep, owner: a, cadence_days: 14}]\n"
-        self.path.write_text(original, encoding="utf-8")
-        with self.assertRaises(ValueError):
-            fr.register_deployment(self.root, "new-dep", "alice")
-        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
-
-    def test_inline_comment_on_empty_section_is_supported(self):
-        self.path.write_text("deployments: []  # 自动追加\n", encoding="utf-8")
-        self.assertTrue(fr.register_deployment(self.root, "dep-x", "alice"))
-        entries, errors = fr.load_roster(self.root)
-        self.assertEqual(errors, [])
-        self.assertEqual([e["id"] for e in entries], ["dep-x"])
-
-    def test_empty_section_is_legal(self):
-        self.path.write_text("deployments:\n# 还没有部署\n", encoding="utf-8")
-        entries, errors = fr.load_roster(self.root)
-        self.assertEqual((entries, errors), ([], []))
-
-    def test_empty_roster_is_legal(self):
-        self.path.write_text("deployments: []\n", encoding="utf-8")
-        entries, errors = fr.load_roster(self.root)
-        self.assertEqual((entries, errors), ([], []))
 
 
 class RenderTest(unittest.TestCase):

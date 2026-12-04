@@ -4,7 +4,7 @@
   ① 报告是**全量累计**，晚到的现场回报改同一 session 的结论（增量口径会让误诊率恒为 0）；
   ② 本机状态按 session 保存，trace 被清理不丢历史；
   ③ 没有变化不重复写报告（省掉一堆只差时间戳的文件）；
-  ④ 没登记的部署进不了生成物，体检能报「已登记但从没上报」。
+  ④ 没有登记表：部署集合来自报告，体检只报已出现部署的超期。
 """
 
 import json
@@ -62,19 +62,19 @@ class FieldTestBase(unittest.TestCase):
         (self.root / "metrics").mkdir()
         (self.root / "traces").mkdir()
         (self.root / "knowledge" / "_index.yaml").write_text(INDEX, encoding="utf-8")
-        (self.root / "metrics" / "deployments.yaml").write_text(
-            "deployments:\n"
-            "  - id: test-dep\n"
-            "    owner: tester\n"
-            "    cadence_days: 14\n"
-            "    joined_at: 2026-11-01\n",
-            encoding="utf-8")
         (self.root / "traces" / "s1.yaml").write_text(S1, encoding="utf-8")
         (self.root / "traces" / "s2.yaml").write_text(S2, encoding="utf-8")
         self.env = {**os.environ, "ASCEND_SLEUTH_DEPLOYMENT": "test-dep",
+                    "ASCEND_SLEUTH_CONFIG_DIR": str(self.root / "user-config"),
                     "PYTHONIOENCODING": "utf-8"}
+        self._old_config_dir = os.environ.get("ASCEND_SLEUTH_CONFIG_DIR")
+        os.environ["ASCEND_SLEUTH_CONFIG_DIR"] = str(self.root / "user-config")
 
     def tearDown(self):
+        if self._old_config_dir is None:
+            os.environ.pop("ASCEND_SLEUTH_CONFIG_DIR", None)
+        else:
+            os.environ["ASCEND_SLEUTH_CONFIG_DIR"] = self._old_config_dir
         self.tmp.cleanup()
 
     def run_script(self, name, *args, env=None):
@@ -207,19 +207,6 @@ class WriterTest(FieldTestBase):
         self.assertIn("归因数大于误诊数", r.stderr)
         self.assertEqual(self.reports(), [])
 
-    def test_first_report_auto_registers_the_deployment(self):
-        (self.root / "metrics" / "deployments.yaml").unlink()
-        env = {**self.env, "ASCEND_SLEUTH_OWNER": "alice"}
-        r = self.run_script("metrics_field.py", "--apply", "--json",
-                            "--now", "2026-12-01T10:00:00+08:00", env=env)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(json.loads(r.stdout)["registered"])
-        roster = yaml.safe_load((self.root / "metrics" / "deployments.yaml").read_text(encoding="utf-8"))
-        self.assertEqual([d["id"] for d in roster["deployments"]], ["test-dep"])
-        self.assertEqual(roster["deployments"][0]["owner"], "alice")
-        r = self.run_script("build_field.py")
-        self.assertEqual(r.returncode, 0, r.stderr)
-
     def test_deployment_mismatch_refuses_to_merge(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
         env = {**self.env, "ASCEND_SLEUTH_DEPLOYMENT": "other-dep"}
@@ -272,6 +259,7 @@ class WriterTest(FieldTestBase):
                             env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.root / ".local" / "deployment-id").exists())
+        self.assertFalse((self.root / "user-config" / "ascend-sleuth" / "deployment-id").exists())
         self.assertEqual(self.reports(), [])
 
 
@@ -310,28 +298,32 @@ class AttributionMappingTest(unittest.TestCase):
 
 
 class IdentityTest(unittest.TestCase):
-    def test_generated_id_is_stable_and_valid(self):
+    def test_user_config_is_created_once_and_stable(self):
         with tempfile.TemporaryDirectory(prefix="dep-id-") as tmp:
             root = Path(tmp)
-            first = ea.ensure_deployment_id(root)
-            second = ea.ensure_deployment_id(root)
-            self.assertEqual(first, second)
-            self.assertRegex(first, r"^[a-z0-9][a-z0-9._-]{0,63}$")
-            self.assertEqual((root / ".local" / "deployment-id").read_text(
-                encoding="utf-8").strip(), first)
-            self.assertEqual(ea.read_deployment_id(root), first)
+            cfg = Path(tmp) / "config"
+            os.environ["ASCEND_SLEUTH_CONFIG_DIR"] = str(cfg)
+            try:
+                first = ea.deployment(root)
+                second = ea.deployment(root)
+                self.assertEqual(first, second)
+                self.assertTrue((cfg / "ascend-sleuth" / "deployment-id").is_file())
+                self.assertEqual(ea.read_user_deployment_id(), first)
+            finally:
+                os.environ.pop("ASCEND_SLEUTH_CONFIG_DIR", None)
 
-    def test_corrupt_id_file_is_replaced_once(self):
-        """文件存在但为空/非法时不能返回"没落盘的随机 id"，否则每次运行都换部署标识。"""
+    def test_user_config_migrates_legacy_local_id(self):
         with tempfile.TemporaryDirectory(prefix="dep-id-") as tmp:
             root = Path(tmp)
+            cfg = Path(tmp) / "config"
             (root / ".local").mkdir()
-            (root / ".local" / "deployment-id").write_text("", encoding="utf-8")
-            first = ea.ensure_deployment_id(root)
-            second = ea.ensure_deployment_id(root)
-            self.assertEqual(first, second)
-            self.assertEqual(ea.read_deployment_id(root), first)
-            self.assertTrue((root / ".local" / "deployment-id").read_text(encoding="utf-8").strip())
+            (root / ".local" / "deployment-id").write_text("old-dep\n", encoding="utf-8")
+            os.environ["ASCEND_SLEUTH_CONFIG_DIR"] = str(cfg)
+            try:
+                self.assertEqual(ea.deployment(root), "old-dep")
+                self.assertEqual(ea.read_user_deployment_id(), "old-dep")
+            finally:
+                os.environ.pop("ASCEND_SLEUTH_CONFIG_DIR", None)
 
     def test_env_beats_generated_id(self):
         with tempfile.TemporaryDirectory(prefix="dep-id-") as tmp:
@@ -360,17 +352,7 @@ class BuilderTest(FieldTestBase):
         self.assertEqual(view["weeks"][0]["week"], "2026-W49")
         self.assertEqual(view["weeks"][0]["sessions_total"], 2)
 
-    def test_unregistered_deployment_blocks_the_build(self):
-        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
-        (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",
-                                                                encoding="utf-8")
-        r = self.run_script("build_field.py")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("没有在 metrics/deployments.yaml 登记", r.stderr)
-
-    def test_empty_roster_and_no_sources_builds_empty_view(self):
-        (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",
-                                                                encoding="utf-8")
+    def test_no_sources_builds_empty_view(self):
         for f in (self.root / "traces").glob("*.yaml"):
             f.unlink()
         r = self.run_script("build_field.py")
@@ -380,12 +362,6 @@ class BuilderTest(FieldTestBase):
 
 
 class HealthFieldTest(FieldTestBase):
-    def test_registered_but_never_reported_is_warned(self):
-        findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
-        self.assertEqual(state["deployments"], 1)
-        self.assertEqual(state["reports"], 0)
-        self.assertTrue(any("从没上报" in text for _l, _f, text, _a, _p in findings))
-
     def test_report_makes_the_deployment_clean(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
         findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
@@ -403,33 +379,6 @@ class HealthFieldTest(FieldTestBase):
         self.assertEqual(view["weeks"][0]["skipped_traces"], 1)
         findings, _state = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertTrue(any("解析失败" in text for _l, _f, text, _a, _p in findings))
-
-    def test_left_deployment_is_not_asked_to_report_again(self):
-        (self.root / "metrics" / "deployments.yaml").write_text(
-            "deployments:\n"
-            "  - id: test-dep\n    owner: tester\n    cadence_days: 14\n"
-            "    joined_at: 2026-11-01\n    left_at: 2026-11-20\n",
-            encoding="utf-8")
-        findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
-        self.assertFalse(any("从没上报" in text for _l, _f, text, _a, _p in findings))
-        self.assertEqual(state["deployments"], 1)
-
-    def test_bad_joined_at_does_not_crash_health(self):
-        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
-        (self.root / "metrics" / "deployments.yaml").write_text(
-            "deployments:\n  - id: test-dep\n    owner: tester\n    joined_at: 2026/11/01\n",
-            encoding="utf-8")
-        findings, _state = mh._compute_field(self.root, {"report_stale_days": 14})
-        self.assertTrue(any("joined_at 不是 YYYY-MM-DD" in text
-                            for _l, _f, text, _a, _p in findings))
-
-    def test_unregistered_report_is_warned(self):
-        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
-        (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",
-                                                                encoding="utf-8")
-        findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
-        self.assertTrue(any("没有在 metrics/deployments.yaml 登记" in text
-                            for _l, _f, text, _a, _p in findings))
 
     def test_health_counts_recent_review_leads(self):
         d = self.root / "metrics" / "entry-activity.d"
@@ -457,9 +406,7 @@ class HealthFieldTest(FieldTestBase):
         self.assertEqual((state["case_review"], state["reference_leads"]), (1, 1))
         self.assertTrue(any("case_error" in text for _l, _f, text, _a, _p in findings))
 
-    def test_empty_roster_reports_disabled_channel(self):
-        (self.root / "metrics" / "deployments.yaml").write_text("deployments: []\n",
-                                                                encoding="utf-8")
+    def test_no_sources_reports_disabled_channel(self):
         findings, state = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertFalse(state["enabled"])
         self.assertTrue(any("通道未启用" in text for _l, _f, text, _a, _p in findings))

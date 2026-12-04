@@ -20,13 +20,13 @@
 
 新增**现场读数**通道：由每台部署自己产一份聚合报告，随知识整理的 PR 提交。
 
-- **部署标识**：首次上报时生成在 `.local/deployment-id`（gitignored，锚主检出），形如 `ascend-sleuth-1a2b3c4d`；环境变量 `ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可以显式覆盖。不再按目录名取名——所有 clone 的目录名都相同，分不开。
+- **部署标识**：首次写入时生成在用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`），一台机器一份，不进仓；环境变量 `ASCEND_SLEUTH_DEPLOYMENT` 与 `sleuth.config.yaml` 的 `deployment.name` 可以显式覆盖，旧 `.local/deployment-id` 只读并自动迁移。不再按目录名取名——所有 clone 的目录名都相同，分不开。
 - **上报单位**：每次知识整理跑一次 `python3 scripts/metrics_field.py --apply`，产出一份 `metrics/field.d/<部署>-<YYYYMMDD-HHMM>.yaml`。一份报告是**截至此刻的全量累计**，不是增量。
 - **上报内容**：只有白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）让分母缺口可复核。带 id 的字段不进：`reference_detail`、`triage_miss_sessions` 留在本机。
 - **本机状态**：`.local/field-state.json` 按 session 保存指标。晚到的现场回报更新同一 session 的结论；`traces/` 被清理不丢历史。
 - **聚合**：`scripts/build_field.py` 每台部署取最新一份报告，再按周把各部署的计数相加（比率按 `ok` / `total` 加权），生成 `metrics/field.yaml`。趋势点是**累计**口径，不是当周增量。
-- **登记表**：`metrics/deployments.yaml` 一行一台部署（id / owner / cadence_days / joined_at / 可选 left_at）。没有登记表就判不出"该报没报"，只能看到"一份都没有"。退场写 `left_at`：体检不再要求它上报，历史报告仍留在趋势里；直接删行会让既有报告变成未登记。
-- **缺失可见**：`metrics_health.py` 增加现场读数面，报三件事——登记了从没上报、超过约定间隔没上报、登记表长期没有新增。只出 warn，不出 fail：中心不能强迫另一台机器跑命令。
+- **没有登记表**：部署集合来自报告本身，不再有预期集合。报告带 `deployment`；中心按它分组、求和，不要求预先登记，也不在报告未登记时拒收。
+- **缺失可见（弱化）**：`metrics_health.py` 只报「已有报告的部署最近一份超过全局 `report_stale_days`」，以及「一份现场报告都没有」。从没交过的部署不可见；`id` 写错或机器改名会静默变成新部署。这是去掉预期集合的代价。
 - **读取边界**：`metrics/timeline.yaml` 的语义不变，仍是中心仓自己的事实快照；现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并；知识内容同样不回流。
 
 ## 为什么是全量累计，不是增量
@@ -43,12 +43,12 @@
 - **怎么用**：中心按 id 跨部署求和，只出合计，不出按部署明细。主率 `misdiagnosed / (resolved + misdiagnosed)`；`selected` / `loaded` 只作上下文，不平均不同分母。复审列表按 `review_window_days`（初始 90 天）取近期；`case_error` 才算待复审 case，`execution_error` 单列线索，reference 只给次数与命中单数、不算率；不自动退休。
 - **不做什么**：条目段不进中心排序分数；排序仍只按本机记录算。
 
-## 面板可见性与自动登记（2026-12 补充）
+## 面板可见性与部署标识（2026-12 补充）
 
-- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台登记 / M 台按约定上报 / K 台超期），不列每台部署的 id、owner 或指标；累计读数卡仍显示本部署标识（自己的）。逐人明细只在 `metrics_health.py` 的 CLI 与 `--json` 里，供维护者核对与催报。个人报告仍在 git 里、可按提交人审计，面板不是审计面。
-- 首次上报时 `metrics_field.py` 自动追加登记行，owner 取 `ASCEND_SLEUTH_OWNER` → git `user.name` → `user.email` → `unknown`；登记表一行一条并配 `merge=union`，两人各加一台不会冲突。用户不需要手工登记。
-- 面板的 `entry-activity` 生成物按环境变量 → `sleuth.config.yaml` → `.local/deployment-id` → 目录名解析，与 `entry_activity.deployment()` 同一套。
-- 代价：自动登记后，「已登记但从没上报」只对旧的手工登记行成立；新部署在首次上报前不可见，缺失判断降为覆盖计数，团队名单核对回到维护者手上。
+- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台报过 / M 台近期上报 / K 台超期），不列每台部署的 id 或指标；累计读数卡仍显示本部署标识（自己的）。逐部署明细只在 `metrics_health.py` 的 CLI 与 `--json` 里，供维护者核对。个人报告仍在 git 里、可按提交人审计，面板不是审计面。
+- 部署标识由用户配置自动生成，首次写入时落 `~/.config/ascend-sleuth/deployment-id`；没有 owner、没有手工登记，也没有按部署的 cadence。
+- 面板的 `entry-activity` 生成物按环境变量 → 用户配置 `~/.config/ascend-sleuth/deployment-id` → `sleuth.config.yaml` → 旧 `.local/deployment-id` → 目录名解析，与 `entry_activity.deployment()` 同一套。
+- 代价：没有预期集合，从没上报的部署不可见；`id` 写错或机器改名会静默变成新部署，只能靠覆盖数发现。
 
 ## 被否决的替代方案
 
@@ -61,7 +61,7 @@
 ## 影响
 
 - 中心趋势从一条变成两条：中央事实（`timeline.yaml`）与现场读数（`field.yaml`）。报告里引用哪个数要说清楚。
-- 部署迁移到新机器就是新的部署标识，旧机器的历史留在旧标识下；交接时两台都可登记，计数不合并。
-- 登记表与字段白名单都需要人维护。白名单变化要同时改 `scripts/field_report.py`、`docs/mechanism/diagnosis-observability.md`、`docs/guide/metrics.md` 与本篇。
-- 体检只报 warn 意味着它不会挡 merge；中心侧真正能挡的是 `build_field.py --check`（源形状、是否登记、生成物一致）与生成物守卫。
+- 部署迁移到新机器就是新的部署标识，旧机器的历史留在旧标识下；交接时两台各用各的标识，计数不合并。
+- 字段白名单与用户配置路径需要人维护。白名单变化要同时改 `scripts/field_report.py`、`docs/mechanism/diagnosis-observability.md`、`docs/guide/metrics.md` 与本篇。
+- 体检只报 warn 意味着它不会挡 merge；中心侧真正能挡的是 `build_field.py --check`（源形状、生成物一致）与生成物守卫。
 - 现场读数只覆盖诊断侧比率。条目排序分数仍只由本机记录决定，这是有意保留的边界：分数服务于本机检索，不需要跨部署可比。

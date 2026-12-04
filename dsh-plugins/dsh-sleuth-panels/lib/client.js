@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:2cd691f7f2e5)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:1d8a92b029c4)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:c744cc8b9fcf)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:2cd691f7f2e5) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:1d8a92b029c4) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -4192,9 +4192,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // host 已经把逐部署的 id / owner / 指标剥掉；这里只拿到覆盖计数。
       const coverageBlock = coverage.registered
         ? React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 3 } },
-            '覆盖：' + coverage.registered + ' 台登记 · ' + coverage.recent + ' 台按约定上报'
-            + (coverage.stale ? ' · ' + coverage.stale + ' 台超期' : '')
-            + (coverage.left ? ' · ' + coverage.left + ' 台已退场' : ''))
+            '覆盖：' + coverage.registered + ' 台报过 · ' + coverage.recent + ' 台近期上报'
+            + (coverage.stale ? ' · ' + coverage.stale + ' 台超期' : ''))
         : null
       const weekRow = (w) => React.createElement('div', { key: 'wk:' + w.week, style: rowStyle },
         React.createElement('code', { className: 'sleu-mono', style: { fontSize: 'var(--t-sm)', flexShrink: 0 } }, w.week),
@@ -4266,11 +4265,9 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       },
         !coverage.registered
           ? React.createElement('div', { style: { fontSize: 'var(--t-md)', lineHeight: 'var(--lh-base)', color: T.text2 } },
-              coverage.left
-                ? ('只有 ' + coverage.left + ' 台已退场的部署，没有在用的部署在上报。')
-                : '还没有部署上报。知识整理收尾跑一次 ',
-              coverage.left ? null : React.createElement('code', { className: 'sleu-mono', style: { userSelect: 'all' } }, 'python3 scripts/metrics_field.py --apply'),
-              coverage.left ? null : ' 即可，首次会自动登记。')
+              '还没有部署上报。知识整理收尾跑一次 ',
+              React.createElement('code', { className: 'sleu-mono', style: { userSelect: 'all' } }, 'python3 scripts/metrics_field.py --apply'),
+              ' 即可。')
           : coverageBlock,
         reviewBlock,
         weeks.length
