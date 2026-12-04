@@ -51,6 +51,11 @@ detached HEAD 不自动合并——合并会改当前检出的 HEAD，而 worktr
 同步源与归属仓不同源时同样只 fetch、不合并（reason `same-repo`）：合并会把另一个仓的
 提交带进当前检出。归属仓显式配置却解析不到时也不合并（reason `identity-unresolved`）。
 
+上游会带上、本机同名且未跟踪的文件或非空目录（下称同名文件）会让 `git merge --ff-only` 整次中止。
+合并前先算这批路径（结果里的 `collisions`）：`proposals/signals/` 下的按相对路径移进主检出的
+`.local/kb-sync-archive/<时间戳>/`，再合并；回执带 `rescued` 与 `archive_dir`。其余同名文件或目录
+不挪动，记 reason `untracked-collision`，清单在 `collisions_block`。
+
 用法：
   python3 scripts/kb_sync.py --show          # 只读，不联网：配置、HEAD、本地远端 ref、上次核对
   python3 scripts/kb_sync.py --sync          # fetch；不合并
@@ -65,7 +70,7 @@ detached HEAD 不自动合并——合并会改当前检出的 HEAD，而 worktr
   reason   "" | timeout | network | credential | permission-denied | no-remote |
            not-a-repo | lock | exit-<n> | offline | disabled | dirty |
            branch-mismatch | not-ancestor | merge-in-progress | auto-merge-off |
-           not-ff | same-repo | identity-unresolved
+           not-ff | untracked-collision | same-repo | identity-unresolved
            credential = 认不出凭据：https 的 401/403 / Authentication failed、
            SSH 的 `Permission denied (publickey)` / `Host key verification failed.`
   fetch_error  本次 fetch 失败时 git 原始输出的一行（凭据类取 ssh / git 的原因行，其余取末条
@@ -78,6 +83,14 @@ detached HEAD 不自动合并——合并会改当前检出的 HEAD，而 worktr
   surface  各键计数：knowledge / routing / reference / methodology / panel / other；
            ff-only 合并成功时表示本次合并带进来的改动面，没有合并时表示本地落后于远端的改动面
   surface_known  false 表示 surface 计数不可用（只在 degraded 时出现）
+  collisions   上游本次新增或修改、本机同名且未跟踪的路径（会挡住 ff-only 合并）；
+           取不到时为 null。`--show` 不联网也算，用本机已有的远端 ref
+  collisions_archive  其中在 `proposals/signals/` 下、合并前会被归档的路径（目录除外）
+  collisions_block    其余同名文件（含目录）；非空时本次不合并，也不挪任何文件
+  collisions_truncated true 表示清单超过上限，本次不做自动合并
+  rescued  本次合并前归档掉的文件（路径列表）；没有归档时为空
+  archive_dir  归档目录（主检出 `.local/kb-sync-archive/<时间戳>/`）；没有归档时为空串
+  archive_error  归档失败时的原因；没有失败时为空串
   degraded  "" | permission-denied；--check 的 fetch 被权限拒绝并完成只读探测时非空
   degraded_error  fetch 的原始一行错误（degraded 非空时）
   update_available  true / false（degraded 时只读探测的结论：远端有没有本地 HEAD 未包含的提交）

@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:1d8a92b029c4)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:becf9fa935a9)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:c744cc8b9fcf)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:53d168abdc61)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:1d8a92b029c4) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:becf9fa935a9) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -474,7 +474,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.2'
+    const PANEL_VERSION = '0.11.3'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7070,7 +7070,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c744cc8b9fcf) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:53d168abdc61) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7236,6 +7236,7 @@ return {
       E_CREDENTIAL: '拿不到 git 凭据（SSH 主机密钥校验失败或密钥不可用，或 https 认证失败）',
       E_TIMEOUT: '请求超时',
       E_DIRTY: '工作区有未提交改动',
+      E_UNTRACKED: '本地有未跟踪的同名文件或目录会挡住合并',
       E_NOT_FF: '本地提交不能快进',
       E_WORKTREE: '当前在 worktree 里',
       E_PERM: '当前会话不能写仓库',
@@ -7279,6 +7280,7 @@ return {
       if (code === 'E_SKIPPED') return '过一会儿再点「立即同步」。'
       if (code === 'E_NO_REMOTE') return '在仓库根目录执行 git remote add <名字> <地址>，再刷新本页。'
       if (code === 'E_DIRTY') return '先提交或 git stash，再点「立即同步」。'
+      if (code === 'E_UNTRACKED') return '把这些文件移走或提交后，再点「立即同步」。'
       if (code === 'E_NOT_FF') return '本地提交不能快进；处理后再同步。'
       if (code === 'E_WORKTREE') return '在 worktree 里不自动合并；回主检出再试。'
       if (code === 'E_SAME_REPO') return '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。'
@@ -7365,8 +7367,31 @@ return {
         if (!r.reason_code && !r.reason_text) {
           return { kind: 'ok', code: '', text: '已经是最新，没有要合并的提交。' }
         }
+        // 来源有三种：自动归档目录以外的同名文件、清单超限、归档失败。下一步不同，分开说。
+        if (r.reason_code === 'E_UNTRACKED') {
+          const blockedPaths = Array.isArray(r.blocking_paths) ? r.blocking_paths : []
+          const moved = Array.isArray(r.rescued) && r.rescued.length
+            ? ' 已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。' : ''
+          if (r.archive_error) {
+            return { kind: 'warn', code: 'E_UNTRACKED',
+              text: '没有自动合并：归档本地未入库信号失败。' + moved,
+              hint: '检查 .local/kb-sync-archive 的写权限后重试。',
+              detail: '归档失败：' + String(r.archive_error) }
+          }
+          if (r.collisions_truncated) {
+            return { kind: 'warn', code: 'E_UNTRACKED',
+              text: '没有自动合并：未跟踪同名文件超过上限。',
+              hint: '先在终端跑 python3 scripts/kb_sync.py --show 看清单。' }
+          }
+          return { kind: 'warn', code: 'E_UNTRACKED',
+            text: '没有自动合并：本地有' + (blockedPaths.length ? ' ' + blockedPaths.length + ' 个' : '')
+              + '未跟踪的同名文件或目录会挡住合并。',
+            hint: kbHintFor('E_UNTRACKED'), detail: blockedPaths.join('\n') }
+        }
+        const moved = Array.isArray(r.rescued) && r.rescued.length
+          ? ' 已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。' : ''
         return { kind: 'warn', code: r.reason_code ? String(r.reason_code) : '',
-          text: '没有自动合并：' + why + '。',
+          text: '没有自动合并：' + why + '。' + moved,
           hint: '处理工作区或本地提交后，再点「立即同步」。' }
       }
       const to = kbShortRev(r.merged_rev)
@@ -7384,6 +7409,10 @@ return {
       // 面板代码也是这份检出的一部分：同步带进来时，正在运行的旧面板要重启 DSH 才换。
       // 从插件页装的那一份不是仓库副本，重启不会换版本，要先重装。
       if (r.surface && Number(r.surface.panel) > 0) text += '面板代码也更新了：重启 DSH 后生效；从插件页装的要先重装再重启。'
+      // 合并前归档掉的本机文件：回执里说清数量与目录，读者知道去哪找。
+      if (Array.isArray(r.rescued) && r.rescued.length) {
+        text += '已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。'
+      }
       return { kind: 'ok', code: '', text: text, hint: '回滚：git reset --hard ORIG_HEAD' }
     }
 
@@ -7725,6 +7754,25 @@ return {
             .some((key) => Number(surface[key]) > 0)
           : true
         const panelIncoming = !!(surface && Number(surface.panel) > 0)
+        // 合并前同名文件：本地已有、上游这次会带上的未跟踪文件。proposals/signals/ 下的
+        // 点同步时归档，其余会挡住合并；提前说清，用户不用点一次才知道。
+        const archiveSoon = Array.isArray(data.collisions_archive) ? data.collisions_archive : []
+        const blockNow = Array.isArray(data.collisions_block) ? data.collisions_block : []
+        let collisionNote = ''
+        if (Number(data.ahead) === 0) {
+          if (data.collisions_truncated) {
+            collisionNote = ' 未跟踪同名文件超过上限，本次不会自动合并。'
+          } else {
+            if (archiveSoon.length) {
+              collisionNote += ' 这次同步会先把 ' + archiveSoon.length
+                + ' 个本地未入库信号归档到 .local/kb-sync-archive/<时间戳>/，再合并。'
+            }
+            if (blockNow.length) {
+              collisionNote += ' 本地还有 ' + blockNow.length + ' 个未跟踪的同名文件或目录会挡住合并：'
+                + blockNow.slice(0, 3).join('、') + (blockNow.length > 3 ? ' 等' : '') + '。'
+            }
+          }
+        }
         banner = {
           kind: 'warn',
           text: '落后 ' + data.behind + ' 个提交。'
@@ -7732,7 +7780,8 @@ return {
               ? '本次合并会带进：' + incoming.join('、') + '。'
               : '本次合并会把 knowledge/、references/ 与 skills/ 一起更新。')
             + (knowledgeish ? '知识立即生效，流程文件下次会话生效。' : '')
-            + (panelIncoming ? '面板代码也会更新：重启 DSH 后生效；从插件页装的要先重装。' : ''),
+            + (panelIncoming ? '面板代码也会更新：重启 DSH 后生效；从插件页装的要先重装。' : '')
+            + collisionNote,
         }
       } else {
         banner = { kind: 'ok', text: '本机与远端一致。' }

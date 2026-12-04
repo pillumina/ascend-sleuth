@@ -50,6 +50,10 @@ git worktree remove ../ascend-sleuth-s<session>
 
 worktree 与 detached HEAD 不自动合并。worktree 里通常在做提 PR 的分支改动，合入 `main` 会把它带进提交。
 
+上游会带上、本机同名且未跟踪的文件或目录会让 `git merge --ff-only` 整次中止。同步在合并前先算出这批路径。`proposals/signals/` 下的文件按相对路径移进主检出的 `.local/kb-sync-archive/<时间戳>/`，再合并；回执给出归档文件数与目录。
+
+这批以外的同名文件或目录不挪动，本次不合并，结果里报 `untracked-collision` 与文件名。`--show` 不联网也能算出这批路径，面板据此在点同步前预告。
+
 续接只 fetch、不合并：诊断正在进行，合并会改当前工作区，可能换掉结论所在的那一版。要看远端有没有合入这单用过的 case，用续接里的漂移检查（`kb_drift.py`，它先让 `kb_sync.py` fetch 一次）或 `python3 scripts/kb_sync.py --show`（只读，不联网）。
 
 同源校验比较 host 与 path：`git remote get-url <sync.remote>` 要与归属仓（`identity.remote`，默认 `origin`）一致。`--show` 打出「归属仓 <名字>（<URL>）· 解析：是 / 否 · 同源：是 / 否」。

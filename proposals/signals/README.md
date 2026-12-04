@@ -25,6 +25,10 @@ python3 scripts/evolve_signals.py add --signal T10 --signal-text "自审发现�
 
 周批：`python3 scripts/evolve_signals.py sweep --into .` 把主检出里未入库的文件复制进本轮检出，**原件移进 `.swept/`**（gitignored，PR 被丢弃时可手工取回），随周批 PR 提交，变更摘要写「本轮带上 N 条信号」。`pending` 子命令列未入库清单。
 
+合并前还会处理一种情况：上游这次会带上、本机同名且未跟踪的文件或目录。`proposals/signals/` 下的文件按相对路径移进主检出的 `.local/kb-sync-archive/<时间戳>/`，再合并；回执给出归档文件数与目录。
+
+归档副本不折叠 `occurrences` / `last_seen` / `trajectory`，上游那份的次数可能少记，需要时从归档目录取回。`proposals/signals/` 以外的同名文件或目录不会被挪动，同步报 `untracked-collision` 并列出文件名。
+
 ## 谁读
 
 - 上游维护者：`python3 scripts/evolve_signals.py export` 生成可粘贴的 issue / MR 描述；批到之后产卡。

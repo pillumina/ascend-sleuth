@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1069,6 +1070,236 @@ class MergeTest(ConfiguredCase):
         self.assertEqual(result["merge"], "none")
         self.assertEqual(result["reason"], "auto-merge-off")
         self.assertEqual(result["behind"], 1)
+
+
+class CollisionTest(ConfiguredCase):
+    """合并前同名文件：上游新增、本机同名的未跟踪文件。
+
+    这一类文件会让 `git merge --ff-only` 整次中止（untracked working tree files would be
+    overwritten by merge）。`proposals/signals/` 下的先归档再合并；其余一个文件都不挪。
+    """
+
+    SIGNAL = "proposals/signals/ascend-sleuth-abc12345.yaml"
+
+    def write_local(self, rel, body):
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def test_signal_collision_is_archived_then_merged(self):
+        self.upstream({self.SIGNAL: "id: abc12345\noccurrences: 2\n"})
+        pending = self.write_local(self.SIGNAL, "id: abc12345\noccurrences: 5\n")
+
+        code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(code, 0)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["merge"], "ff-only")
+        self.assertEqual(doc["behind"], 0)
+        self.assertEqual(doc["rescued"], [self.SIGNAL])
+        archive_dir = Path(doc["archive_dir"])
+        self.assertTrue(archive_dir.is_absolute())
+        self.assertTrue(str(archive_dir.resolve()).startswith(str(self.repo.resolve())))
+        # 本地那份原样留在归档里；合入的是上游那份。
+        archived = archive_dir / self.SIGNAL
+        self.assertEqual(archived.read_text(encoding="utf-8"),
+                         "id: abc12345\noccurrences: 5\n")
+        self.assertEqual(pending.read_text(encoding="utf-8"),
+                         "id: abc12345\noccurrences: 2\n")
+
+    def test_other_collision_blocks_without_moving_anything(self):
+        self.upstream({"knowledge/a.yaml": "cases: []\n"})
+        local = self.write_local("knowledge/a.yaml", "cases: local\n")
+        before = git(self.repo, "rev-parse", "--short", "HEAD")
+
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["merge"], "none")
+        self.assertEqual(doc["reason"], "untracked-collision")
+        self.assertEqual(doc["collisions_block"], ["knowledge/a.yaml"])
+        self.assertEqual(doc["rescued"], [])
+        self.assertEqual(local.read_text(encoding="utf-8"), "cases: local\n")
+        self.assertEqual(git(self.repo, "rev-parse", "--short", "HEAD"), before)
+        self.assertFalse((self.repo / ".local" / "kb-sync-archive").exists())
+
+    def test_mixed_collision_keeps_signal_file_in_place(self):
+        # 只要有一个自动归档目录以外的同名文件，就不动任何文件：半套动作会让用户更难收拾。
+        self.upstream({self.SIGNAL: "id: abc12345\n", "knowledge/a.yaml": "cases: []\n"})
+        signal = self.write_local(self.SIGNAL, "id: abc12345\noccurrences: 5\n")
+        blocked = self.write_local("knowledge/a.yaml", "cases: local\n")
+
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["reason"], "untracked-collision")
+        self.assertTrue(signal.is_file())
+        self.assertTrue(blocked.is_file())
+        self.assertFalse((self.repo / ".local" / "kb-sync-archive").exists())
+
+    def test_collision_list_over_limit_blocks_without_moving(self):
+        files = {f"proposals/signals/s{n:02d}.yaml": f"id: s{n}\n" for n in range(51)}
+        self.upstream(files)
+        for rel in files:
+            self.write_local(rel, "local: 1\n")
+        git(self.repo, "fetch", "-q", "origin")
+
+        _code, show = self.run_cli("--show", "--json")
+        self.assertTrue(show["collisions_truncated"])
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["reason"], "untracked-collision")
+        self.assertEqual(doc["rescued"], [])
+        self.assertFalse((self.repo / ".local" / "kb-sync-archive").exists())
+        text = kb_sync.render_sync(doc)
+        self.assertIn("超过", text)
+        self.assertNotIn("移走或提交", text)
+        self.assertIn("另有", kb_sync.render_show(show))
+
+    def test_limit_files_are_archived(self):
+        files = {f"proposals/signals/s{n:02d}.yaml": f"id: s{n}\n" for n in range(50)}
+        self.upstream(files)
+        for rel in files:
+            self.write_local(rel, "local: 1\n")
+
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertFalse(doc["collisions_truncated"])
+        self.assertEqual(doc["merge"], "ff-only")
+        self.assertEqual(len(doc["rescued"]), 50)
+
+    def test_empty_directory_is_not_a_collision(self):
+        # 空目录 git 自己能替换成文件（实测 rc 0），不该被当成会挡住合并的目录。
+        rel = "proposals/signals/empty.yaml"
+        self.upstream({rel: "id: x\n"})
+        (self.repo / rel).mkdir(parents=True)
+
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["merge"], "ff-only")
+        self.assertEqual(doc["rescued"], [])
+        self.assertTrue((self.repo / rel).is_file())
+
+    def test_directory_with_only_ignored_files_is_not_a_collision(self):
+        # 目录里的文件全被忽略时，git 能直接替换成文件（实测 rc 0），与「忽略的文件不算」一致。
+        (self.repo / ".gitignore").write_text(
+            "proposals/signals/x.yaml/ignored.txt\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "ignore")
+        git(self.repo, "push", "-q", "origin", "main")
+        self.upstream({"proposals/signals/x.yaml": "id: x\n"})
+        local = self.repo / "proposals/signals/x.yaml"
+        local.mkdir(parents=True)
+        (local / "ignored.txt").write_text("i\n", encoding="utf-8")
+
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["merge"], "ff-only")
+        self.assertEqual(doc["rescued"], [])
+        self.assertTrue((self.repo / "proposals/signals/x.yaml").is_file())
+
+    def test_archive_dir_unavailable_stays_failure(self):
+        # 归档目录建不出来（`.local/kb-sync-archive` 是个文件）：返回失败，不把异常抛给调用方。
+        self.upstream({self.SIGNAL: "id: abc12345\n"})
+        self.write_local(self.SIGNAL, "local: 1\n")
+        archive = self.repo / ".local" / "kb-sync-archive"
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archive.write_text("stray\n", encoding="utf-8")
+
+        _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["reason"], "untracked-collision")
+        self.assertEqual(doc["rescued"], [])
+        self.assertTrue(doc["archive_error"])
+        self.assertTrue((self.repo / self.SIGNAL).is_file())
+
+    def test_directory_collision_is_reported_not_moved(self):
+        # `ls-files --others` 只列目录里的文件，目录本身要按形态单独识别；
+        # 目录不自动归档（搬目录等于搬用户的数据），只报出来。
+        rel = "proposals/signals/dir-name.yaml"
+        self.upstream({rel: "id: x\n"})
+        local = self.repo / rel
+        local.mkdir(parents=True)
+        (local / "inner.txt").write_text("hi\n", encoding="utf-8")
+        git(self.repo, "fetch", "-q", "origin")
+
+        _code, show = self.run_cli("--show", "--json")
+        self.assertEqual(show["collisions"], [rel])
+        self.assertEqual(show["collisions_block"], [rel])
+        self.assertEqual(show["collisions_archive"], [])
+
+        _code, doc = self.run_cli("--merge", "--json")
+        self.assertEqual(doc["reason"], "untracked-collision")
+        self.assertTrue(local.is_dir())
+
+    def test_archive_failure_reports_error_and_moved_files(self):
+        files = {f"proposals/signals/s{n}.yaml": f"id: s{n}\n" for n in (0, 1)}
+        self.upstream(files)
+        for rel in files:
+            self.write_local(rel, "local: 1\n")
+        real_move = shutil.move
+        calls = []
+
+        def flaky(src, dst):
+            calls.append(str(src))
+            if len(calls) == 2:
+                raise OSError("disk full")
+            return real_move(src, dst)
+
+        with mock.patch.object(kb_sync.shutil, "move", side_effect=flaky):
+            _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["reason"], "untracked-collision")
+        self.assertEqual(len(doc["rescued"]), 1)
+        self.assertIn("disk full", doc["archive_error"])
+        self.assertTrue((self.repo / "proposals" / "signals" / "s0.yaml").is_file() is False)
+        self.assertTrue((self.repo / "proposals" / "signals" / "s1.yaml").is_file())
+
+    def test_archive_then_merge_failure_keeps_rescued_in_result(self):
+        self.upstream({self.SIGNAL: "id: abc12345\n"})
+        self.write_local(self.SIGNAL, "id: abc12345\noccurrences: 5\n")
+        real = kb_sync.run_git
+
+        def fake(args, cwd, timeout):
+            if args and args[0] == "merge":
+                return subprocess.CompletedProcess(args=["git", *args], returncode=1,
+                                                   stdout="", stderr="fatal: merge failed\n")
+            return real(args, cwd, timeout)
+
+        with mock.patch.object(kb_sync, "run_git", side_effect=fake):
+            _code, doc = self.run_cli("--merge", "--json")
+
+        self.assertEqual(doc["reason"], "not-ff")
+        self.assertEqual(doc["rescued"], [self.SIGNAL])
+        self.assertIn("已归档", kb_sync.render_sync(doc))
+
+    def test_show_reports_collisions_before_sync(self):
+        # 后台提醒检查每 30 分钟 fetch 一次；`--show` 拿它留下的远端 ref 算同名文件，不联网。
+        self.upstream({self.SIGNAL: "id: abc12345\n"})
+        self.write_local(self.SIGNAL, "id: abc12345\noccurrences: 5\n")
+        git(self.repo, "fetch", "-q", "origin")
+
+        _code, doc = self.run_cli("--show", "--json")
+
+        self.assertEqual(doc["behind"], 1)
+        self.assertEqual(doc["collisions"], [self.SIGNAL])
+        self.assertEqual(doc["collisions_archive"], [self.SIGNAL])
+        self.assertEqual(doc["collisions_block"], [])
+        self.assertFalse(doc["collisions_truncated"])
+
+    def test_ignored_local_file_is_not_a_collision(self):
+        # gitignore 覆盖的文件，git 会直接覆盖、不报错；把它当同名文件归档会改 .gitignore 的语义。
+        self.upstream({"knowledge/a.yaml": "cases: []\n"})
+        (self.repo / ".gitignore").write_text("knowledge/a.yaml\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "ignore local")
+        self.write_local("knowledge/a.yaml", "cases: local\n")
+        git(self.repo, "fetch", "-q", "origin")
+
+        _code, doc = self.run_cli("--show", "--json")
+
+        self.assertEqual(doc["collisions"], [])
+        self.assertEqual(doc["collisions_block"], [])
 
 
 class CheckModeTest(ConfiguredCase):
