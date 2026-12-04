@@ -136,7 +136,9 @@ def cmd_package(args) -> int:
 def cmd_record(args) -> int:
     ws = Workspace(args.root, args.base)
     payload = _load_object(args.file, "--file")
-    return _print(package_mod.record_result(ws, payload), True)
+    return _print(package_mod.record_result(
+        ws, payload, origin=args.origin, package_id=args.package or "",
+        evidence=args.evidence or ""), True)
 
 
 def cmd_experiments(args) -> int:
@@ -236,6 +238,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     rec = sub.add_parser("record", help="把结果写回 RSIStore", parents=[common])
     rec.add_argument("--file", required=True)
+    rec.add_argument("--origin", required=True,
+                     choices=["execution", "manual", "import", "probe"],
+                     help="记录来源：执行包运行 / 人工补录 / 历史导入 / 离线探针")
+    rec.add_argument("--package", default=None,
+                     help="origin=execution 时的执行包 id（运行时目录里必须存在）")
+    rec.add_argument("--evidence", default="",
+                     help="manual/import/probe 的证据说明；execution 可留空")
     rec.set_defaults(func=cmd_record)
 
     exps = sub.add_parser("experiments", help="实验列表或明细", parents=[common])

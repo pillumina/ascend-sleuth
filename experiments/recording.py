@@ -28,11 +28,15 @@ def experiment_store(record, root):
 
 
 def record_comparison(store, proposal, *, title, algorithm, version, before, after,
-                      scores_before, scores_after, reason, costs):
+                      scores_before, scores_after, reason, costs,
+                      origin="probe", package_id="", package_digest="", run_id="", inputs=None):
     """Record a comparison for inspection with its measured evidence and scope."""
     ids = list(scores_before)
     if not ids or scores_before.keys() != scores_after.keys():
         raise ValueError("both sides must score the same non-empty sample set")
+    if origin not in ("execution", "manual", "import", "probe"):
+        raise ValueError("origin must be execution/manual/import/probe")
+    run_id = run_id or f"{package_id or origin}-{uuid4().hex[:8]}"
     files = proposal["artifact"]["files"]
     path, = files
     diff = "\n".join(unified_diff(
@@ -47,8 +51,15 @@ def record_comparison(store, proposal, *, title, algorithm, version, before, aft
     display_proposal.update(
         id=f"P-OFFLINE-{uuid4().hex[:12]}", summary=title, status="evaluated",
         artifact={"files": files, "diff": diff},
+        record_origin=origin, run_id=run_id,
     )
+    if package_id:
+        display_proposal["package_id"] = package_id
+        display_proposal["package_digest"] = package_digest
     decision = "insufficient"
+    binding = {"origin": origin, "runId": run_id, "packageId": package_id,
+               "packageDigest": package_digest,
+               "evidence": reason, "recordedAt": now_iso()}
     conclusion = {
         "decision": decision, "reason": reason,
         "b": sum(scores_before[s] < scores_after[s] for s in ids),
@@ -57,7 +68,7 @@ def record_comparison(store, proposal, *, title, algorithm, version, before, aft
         "metrics": {"cost_dimensions": {
             name: {"baseline": values[0], "candidate": values[1]}
             for name, values in costs.items()
-        }},
+        }, "record_origin": origin, "run_id": run_id},
     }
     experiment = validate_experiment({
         "target_kind": proposal["target"], "target_component": proposal["component"],
@@ -69,6 +80,7 @@ def record_comparison(store, proposal, *, title, algorithm, version, before, aft
         "candidate": {"score": sum(scores_after.values()) / len(scores_after),
                       "samples": list(scores_after), "per_sample": scores_after},
         "proposal": display_proposal["id"],
+        "proposal_snapshot": {"binding": binding, "inputs": inputs or {}},
     })
     experiment["at"] = now_iso()
     samples = [{"id": sample} for sample in ids]

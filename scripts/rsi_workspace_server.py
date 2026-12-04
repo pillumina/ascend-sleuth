@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import secrets
 import sys
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,9 +21,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from evolve.workspace.api import (
     api_algorithm_config, api_algorithm_save, api_algorithm_validate, api_bootstrap,
-    api_compare, api_dataset, api_draft, api_drafts, api_effective, api_experiments,
-    api_global_config, api_global_save, api_global_validate, api_materials,
-    api_package, api_protocol, api_seed_candidates, api_seed_files, api_seed_inspect)
+    api_compare, api_dataflow, api_dataset, api_dataset_preview, api_datasets,
+    api_draft, api_drafts, api_effective, api_experiments, api_global_config,
+    api_global_save, api_global_validate, api_materials, api_package, api_pipeline,
+    api_protocol, api_seed_candidates, api_seed_files, api_seed_inspect)
 
 MAX_BODY = 4 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parents[1] / "web" / "rsi-workspace"
@@ -38,6 +40,7 @@ class WorkspaceServer(ThreadingHTTPServer):
 
     def __init__(self, address: Tuple[str, int], workspace: Any):
         self.workspace = workspace
+        self.token = secrets.token_urlsafe(24)
         super().__init__(address, WorkspaceHandler)
 
 
@@ -54,6 +57,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data:; "
+                         "style-src 'self' 'unsafe-inline'; script-src 'self'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -67,6 +76,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     # --------------------------------------------------------------- 读取体
     def _body(self) -> Dict[str, Any]:
+        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            raise ValueError("POST 只接受 application/json")
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
             raise ValueError("请求体超过 4 MB")
@@ -76,11 +88,31 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             raise ValueError("请求体必须是 JSON 对象")
         return data
 
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0].strip().lower()
+        return host in ("127.0.0.1", "localhost", "::1", "[::1]")
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True  # 非浏览器客户端没有 Origin；仍要过 token
+        port = self.server.server_address[1]
+        allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}",
+                   f"http://[::1]:{port}"}
+        return origin.rstrip("/") in allowed
+
+    def _authorized(self) -> bool:
+        return secrets.compare_digest(
+            str(self.headers.get("X-RSI-Token") or ""), self.server.token)
+
     # --------------------------------------------------------------- GET
     def do_GET(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            self._error("E_HOST", "只接受本机 Host", status=403)
+            return
         path = urlparse(self.path).path
         if path.startswith("/api/"):
-            self._api(path[len("/api/"):], {})
+            self._error("E_METHOD", "API 只接受 POST", status=405)
             return
         self._static(path)
 
@@ -89,6 +121,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if not path.startswith("/api/"):
             self._error("E_ROUTE", "只接受 /api/ 下的 POST", status=404)
+            return
+        if not self._host_ok():
+            self._error("E_HOST", "只接受本机 Host", status=403)
+            return
+        if not self._origin_ok():
+            self._error("E_ORIGIN", "跨源请求被拒绝", status=403)
+            return
+        if not self._authorized():
+            self._error("E_TOKEN", "缺少或错误的 X-RSI-Token；刷新页面后重试", status=403)
             return
         try:
             payload = self._body()
@@ -114,6 +155,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "seed/candidates": lambda w, p: api_seed_candidates(w, p),
             "seed/inspect": lambda w, p: api_seed_inspect(w, p),
             "dataset/inspect": lambda w, p: api_dataset(w, p),
+            "datasets": lambda w, p: api_datasets(w, p),
+            "datasets/preview": lambda w, p: api_dataset_preview(w, p),
+            "dataflow": lambda w, p: api_dataflow(w, p),
+            "pipeline": lambda w, p: api_pipeline(w, p),
             "protocol": lambda w, p: api_protocol(w, p),
             "package": lambda w, p: api_package(w, p),
             "experiments": lambda w, p: api_experiments(w, p),
@@ -152,7 +197,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
         if content_type.startswith("text/") or content_type.endswith("javascript"):
             content_type += "; charset=utf-8"
-        self._send(200, target.read_bytes(), content_type)
+        if target.name == "index.html":
+            text = target.read_text(encoding="utf-8")
+            body = text.replace("__RSI_TOKEN__", self.server.token).encode("utf-8")
+        else:
+            body = target.read_bytes()
+        self._send(200, body, content_type)
 
 
 def serve(workspace: Any, host: str = "127.0.0.1", port: int = 8765) -> None:

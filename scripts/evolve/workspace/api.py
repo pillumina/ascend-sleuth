@@ -13,6 +13,8 @@ from .context import Workspace, WorkspaceError
 from . import compare as compare_mod
 from . import config as config_mod
 from .dataset import inspect_dataset
+from .datasets import algorithm_data_flow, inspect_datasets, preview_dataset
+from .pipeline import inspect_pipeline
 from .materials import material_status
 from .package import build_package, record_result
 from .protocol import build_protocol
@@ -225,6 +227,22 @@ def api_dataset(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     selection = payload.get("samples") or {}
     return inspect_dataset(ws, selection, target=str(payload.get("target") or ""),
                            algorithm=str(payload.get("algorithm") or ""))
+
+
+def api_datasets(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return inspect_datasets(ws, str(payload.get("algorithm") or ""))
+
+
+def api_dataset_preview(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return preview_dataset(ws, _required(payload, "source"))
+
+
+def api_dataflow(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return algorithm_data_flow(ws, _required(payload, "algorithm"))
+
+
+def api_pipeline(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return inspect_pipeline(ws, str(payload.get("algorithm") or ""))
 
 
 def api_protocol(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:

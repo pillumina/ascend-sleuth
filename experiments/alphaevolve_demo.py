@@ -159,6 +159,11 @@ def main():
                         help="只跑指定臂，可重复；默认跑对照与三个优化臂")
     parser.add_argument("--label", default="",
                         help="写进实验标题的前缀，用于区分本次执行与历史导入")
+    parser.add_argument("--origin", default="probe",
+                        choices=["execution", "manual", "import", "probe"],
+                        help="记录来源；通过执行包运行时用 execution")
+    parser.add_argument("--package-id", default="",
+                        help="执行包 id；origin=execution 时用于绑定")
     args = parser.parse_args()
 
     arms = list(ARMS)
@@ -176,6 +181,16 @@ def main():
         label = args.label
     else:
         label = ""
+    package_digest = ""
+    package_snapshot = {}
+    if args.origin == "execution":
+        if not args.package_id:
+            parser.error("--origin execution requires --package-id")
+        from evolve.workspace import Workspace
+        from evolve.workspace.package import verify_package
+        verified = verify_package(Workspace(str(ROOT)), args.package_id)
+        package_digest = verified["digest"]
+        package_snapshot = verified["manifest"].get("snapshot") or {}
 
     store = experiment_store(args.record, ROOT)
     baseline = None
@@ -217,6 +232,12 @@ def main():
                     scores_after={f"n={n}": evaluate_input(optimized, n) for n in HOLDOUT},
                     reason=("提案脚本预先指定表达式。该试跑用于验证候选交接和预算计数。"
                             + (f" 本次执行标签：{label}。" if label else "")),
+                    origin=args.origin, package_id=args.package_id,
+                    package_digest=package_digest,
+                    inputs={"draft": package_snapshot.get("draft") or {},
+                            "scenario": args.scenario or "builtin",
+                            "train": list(TRAIN), "holdout": list(HOLDOUT),
+                            "expressions": list(FORMS), "label": label},
                     costs={
                         "估算运算次数": (sum(FORMS[original](n) for n in HOLDOUT),
                                          sum(FORMS[optimized](n) for n in HOLDOUT)),

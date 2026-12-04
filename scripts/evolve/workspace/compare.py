@@ -66,11 +66,26 @@ def summarize_event(event: Dict[str, Any]) -> Dict[str, Any]:
         gaps.append("no_cost")
     if not (experiment.get("algorithm") or proposal.get("algorithm")):
         gaps.append("unknown_algorithm")
+    snapshot = _dict(experiment.get("proposal_snapshot"))
+    binding = _dict(snapshot.get("binding"))
+    metrics = _dict(conclusion.get("metrics"))
+    origin = (str(binding.get("origin") or metrics.get("record_origin")
+                  or proposal.get("record_origin") or ""))
+    run_id = str(binding.get("runId") or metrics.get("run_id")
+                 or proposal.get("run_id") or "")
+    package_id = str(binding.get("packageId") or proposal.get("package_id") or "")
+    package_digest = str(binding.get("packageDigest")
+                         or proposal.get("package_digest") or "")
     return {
         "eventId": str(event.get("event_id") or ""),
         "experimentId": str(event.get("experiment_id") or ""),
         "at": str(event.get("at") or experiment.get("at") or ""),
         "title": str(experiment.get("summary") or proposal.get("summary") or "(未命名实验)"),
+        "origin": origin,
+        "runId": run_id,
+        "packageId": package_id,
+        "packageDigest": package_digest,
+        "inputs": _dict(snapshot.get("inputs")),
         "algorithm": str(experiment.get("algorithm") or proposal.get("algorithm") or ""),
         "algorithmVersion": str(experiment.get("algorithm_version")
                                 or proposal.get("algorithm_version") or ""),
@@ -366,25 +381,40 @@ def draft_from_experiment(ws: Workspace, key: str) -> Dict[str, Any]:
     detail = experiment_detail(ws, key)
     row = detail["experiment"]
     known = {field: row[field] for field in
-             ("algorithm", "target", "component", "evalProfile", "samples")}
-    warnings = []
+             ("algorithm", "target", "component", "evalProfile", "samples",
+              "origin", "packageId", "runId")}
+    inputs = dict(row.get("inputs") or {})
+    draft_inputs = dict(inputs.get("draft") or {})
+    warnings: List[str] = []
     if not row["algorithm"]:
         warnings.append("事件没记算法；草稿里的算法要重新选。")
     if not row["samples"]:
         warnings.append("事件没记样本；草稿里的样本要重新选。")
-    warnings.append("事件通常不记 params/budget；草稿保留空覆盖，不做推测。")
-    return {
+    if not draft_inputs:
+        warnings.append("这条记录没有输入快照（旧记录）：recipe、seed、参数、预算与样本角色无法恢复。")
+    else:
+        if not draft_inputs.get("seed"):
+            warnings.append("输入快照里没有种子候选；草稿需要重新选。")
+    base = {
         "schema": "rsi-workspace-draft-v1",
         "id": "draft-from-" + (row["experimentId"] or row["eventId"]),
         "fromExperiment": row["eventId"],
-        "algorithm": row["algorithm"],
-        "target": row["target"],
-        "component": row["component"],
-        "goal": "复现并比较：" + row["title"],
-        "recipe": "",
-        "seed": {},
-        "samples": {"eval": list(row["samples"])},
-        "override": {"params": {}, "budget": {}, "seed": 0, "userRules": []},
+        "fromPackage": row.get("packageId") or "",
+        "algorithm": draft_inputs.get("algorithm") or row["algorithm"],
+        "target": draft_inputs.get("target") or row["target"],
+        "component": draft_inputs.get("component") or row["component"],
+        "goal": draft_inputs.get("goal") or ("复现并比较：" + row["title"]),
+        "recipe": draft_inputs.get("recipe") or "",
+        "seed": draft_inputs.get("seed") or {},
+        "samples": (draft_inputs["samples"] if "samples" in draft_inputs
+                    else {"eval": list(row["samples"])}),
+        "override": draft_inputs.get("override") or {
+            "params": {}, "budget": {}, "seed": 0, "userRules": []},
         "known": known,
         "warnings": warnings,
     }
+    if not draft_inputs:
+        base["recovered"] = False
+    else:
+        base["recovered"] = True
+    return base

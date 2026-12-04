@@ -46,7 +46,10 @@ async function api(endpoint, payload = {}) {
   try {
     res = await fetch('/api/' + endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-RSI-Token': document.querySelector('meta[name="rsi-token"]')?.content || '',
+      },
       body: JSON.stringify(payload),
     });
   } catch (err) {
@@ -117,6 +120,12 @@ const S = {
   drafts: null,
   sampleRole: 'eval',
   sampleQuery: '',
+  materialTab: 'requirements',
+  datasetSource: '',
+  datasets: null,
+  datasetPreview: null,
+  dataflow: null,
+  pipeline: null,
   busy: null,
   token: 0,
 };
@@ -150,6 +159,7 @@ const VIEWS = [
   ['seed', '种子候选', '从文件、提交或历史候选取起点'],
   ['materials', '实验材料', '按算法动态准备样本与评测'],
   ['dataset', '数据检查', '格式、重叠、答案与泄露风险'],
+  ['pipeline', 'Pipeline', '六点流水线、实现与数据流'],
   ['protocol', '实验约束', '强制项、指令项与人工审核项'],
   ['package', '执行包', '交给 Agent 或 CLI 的完整输入'],
   ['experiments', '实验记录', '读取 RSIStore 的真实记录'],
@@ -293,6 +303,7 @@ async function pickAlgorithm(id) {
   S.draft.seed = {};
   S.draft.samples = {};
   S.materials = null; S.dataset = null; S.protocol = null; S.pkg = null;
+  S.datasetSource = ''; S.datasetPreview = null; S.materialTab = 'requirements';
   saveDraft();
   render();
 }
@@ -707,8 +718,15 @@ async function useSeed() {
 
 async function renderMaterials(token) {
   const descriptor = alg();
-  setPage('实验材料', '按当前算法声明动态展示；状态由本次草稿与检出计算，不是固定表单。');
+  setPage('实验材料', '先看仓库里有什么数据，再看当前算法需要什么，最后绑定到本次实验。');
   if (!descriptor) { $('#view').innerHTML = '<div class="notice">先选算法。</div>'; return; }
+  if (S.materialTab !== 'requirements') {
+    $('#view').innerHTML = materialTabs() + '<div id="materialsAlt">' + loading() + '</div>';
+    if (S.materialTab === 'explorer') await renderDatasetExplorer(token);
+    else if (S.materialTab === 'roles') await renderDataRoles(token);
+    else await renderDataFlow(token);
+    return;
+  }
   $('#view').innerHTML = loading();
   try {
     const data = await api('materials', {
@@ -728,7 +746,7 @@ async function renderMaterials(token) {
       || s.id.toLowerCase().includes(query) || (s.title || '').toLowerCase().includes(query));
     const mine = selected(S.sampleRole);
 
-    $('#view').innerHTML = `
+    $('#view').innerHTML = materialTabs() + `
       <div class="grid three">
         <div class="card stat"><b>${data.summary.total}</b><span>材料项</span></div>
         <div class="card stat"><b class="${data.summary.blocked ? 'cell-bad' : 'cell-ok'}">${data.summary.blocked}</b><span>缺失的必需材料</span></div>
@@ -778,6 +796,211 @@ async function renderMaterials(token) {
           <p class="small dim" style="margin-top:8px">选中的样本只进本次实验；不会改样本状态或文件。</p>
         </section>
       </div>`;
+  } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+/* ============================================================ 数据浏览器（材料页签） */
+
+function materialTabs() {
+  const tabs = [['requirements', '算法需求与绑定'], ['explorer', '数据来源'],
+                ['roles', '数据角色说明'], ['flow', '数据流']];
+  return `<div class="tabs">${tabs.map(([id, label]) => `
+    <button class="tab ${S.materialTab === id ? 'active' : ''}"
+      data-act="material-tab" data-tab="${id}">${esc(label)}</button>`).join('')}</div>`;
+}
+
+async function renderDatasetExplorer(token) {
+  const box = $('#materialsAlt');
+  if (!box) return;
+  try {
+    const data = await api('datasets', { algorithm: S.draft.algorithm });
+    if (token !== S.token) return;
+    S.datasets = data;
+    if (!S.datasetSource) S.datasetSource = data.sources.find((s) => s.exists)?.id || '';
+    const selected = data.sources.find((s) => s.id === S.datasetSource) || data.sources[0];
+    box.innerHTML = `
+      <div class="grid two">
+        <section class="card">
+          <h2>仓库与本地数据来源（${data.sources.filter((s) => s.exists).length}/${data.sources.length} 存在）</h2>
+          <p class="small muted">存在不等于可用。兼容性按治理用途、SampleStore、Evaluator 与隔离规则判断。</p>
+          <div class="list" style="max-height:620px;overflow:auto">
+            ${data.sources.map((source) => `
+              <div class="list-item ${selected && selected.id === source.id ? 'active' : ''}"
+                   data-act="dataset-source" data-id="${esc(source.id)}" style="cursor:pointer;align-items:flex-start">
+                <div class="grow" style="min-width:0">
+                  <div class="spread"><b class="ellipsis">${esc(source.label)}</b>
+                    ${badge(source.compatibility.level, source.compatibility.level === 'direct' ? 'ok'
+                      : source.compatibility.level === 'conditional' ? 'warn'
+                      : source.compatibility.level === 'convert' ? 'manual' : 'plain')}</div>
+                  <div class="small dim mono ellipsis">${esc(source.path)}${source.exists ? '' : ' · 不存在'}</div>
+                  <div class="small muted">${source.exists ? `${source.fileCount} 个文件 · ${source.validCount} 条有效` : '未检出'} · ${esc(source.format)}</div>
+                </div>
+              </div>`).join('')}
+          </div>
+        </section>
+        <section class="card" id="datasetDetail">${renderDatasetDetail(selected)}</section>
+      </div>`;
+  } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+function renderDatasetDetail(source) {
+  if (!source) return '<p class="small muted">选一个来源。</p>';
+  return `
+    <div class="spread"><h2>${esc(source.label)}</h2>
+      ${badge(source.compatibility.level, source.compatibility.level === 'direct' ? 'ok' : 'warn')}</div>
+    <p class="small muted">${esc(source.compatibility.reason)}</p>
+    <dl class="kv small">
+      <dt>用途</dt><dd>${esc(source.purpose)}</dd>
+      <dt>路径</dt><dd class="mono">${esc(source.path)}<br>${esc(source.absolute)}</dd>
+      <dt>存在</dt><dd>${source.exists ? '是' : '否'} · ${source.fileCount} 个文件 · ${source.validCount} 条有效</dd>
+      <dt>格式与结构</dt><dd>${esc(source.format)}<br><span class="muted">${esc(source.structure)}</span></dd>
+      <dt>来源与生产</dt><dd>${esc(source.origin)}</dd>
+      <dt>消费者</dt><dd class="mono">${esc(source.consumers.join('、'))}</dd>
+      <dt>已用于 RSI</dt><dd>${source.usedInRsi ? `是（${source.usedSamples} 条样本出现在实验记录）` : '未发现'}</dd>
+      <dt>隔离与限制</dt><dd>${esc(source.limits)}</dd>
+    </dl>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" data-act="dataset-preview" data-id="${esc(source.id)}">查看真实样本</button>
+      <button class="btn ghost" data-act="copy-path" data-path="${esc(source.absolute)}">复制绝对路径</button>
+    </div>
+    <div id="datasetPreview" style="margin-top:12px">${S.datasetPreview && S.datasetPreview.source === source.id
+      ? renderDatasetPreview(S.datasetPreview) : ''}</div>`;
+}
+
+function renderDatasetPreview(preview) {
+  if (!preview.available) return `<div class="notice warn">${esc(preview.reason)}</div>`;
+  const structured = preview.structured
+    ? `<pre class="block" style="max-height:220px">${esc(JSON.stringify(preview.structured, null, 2))}</pre>` : '';
+  return `
+    <div class="tabs">
+      <button class="tab active">原始文件</button>
+    </div>
+    <p class="small dim mono">${esc(preview.path)} · ${preview.bytes} 字节</p>
+    ${preview.exposure ? `<div class="notice small"><b>暴露边界</b>：给 Agent ${esc(preview.exposure.agent)}；给 Evaluator ${esc(preview.exposure.evaluator)}；${esc(preview.exposure.protected)}</div>` : ''}
+    <pre class="block" style="max-height:320px">${esc(preview.raw)}</pre>
+    ${preview.truncated ? '<p class="small dim">预览已截断。</p>' : ''}
+    <h3>结构化字段</h3>${structured || '<p class="small dim">该文件不是结构化 YAML/JSON。</p>'}`;
+}
+
+async function loadDatasetPreview(id) {
+  try {
+    S.datasetPreview = await api('datasets/preview', { source: id });
+    renderDatasetExplorer(S.token);
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+async function renderDataRoles(token) {
+  const box = $('#materialsAlt');
+  if (!box) return;
+  try {
+    const data = await api('datasets', { algorithm: S.draft.algorithm });
+    if (token !== S.token) return;
+    box.innerHTML = `
+      <div class="notice">同一个词在三个层面含义不同：物理位置（目录）、治理用途（purpose/status）、当前算法消费角色（train/eval/...）。下表分开写。</div>
+      <div class="grid two" style="margin-top:12px">
+        ${data.roles.map((role) => `<section class="card">
+          <div class="spread"><h2>${esc(role.label)}</h2>
+            ${role.requiredByAlgorithm ? badge('当前算法需要', 'ok') : badge(role.isDataset ? '数据集' : '运行产物', 'plain')}</div>
+          <p class="small muted">${esc(role.what)}</p>
+          <dl class="kv small">
+            <dt>为什么需要</dt><dd>${esc(role.why)}</dd>
+            <dt>产生</dt><dd>${esc(role.produced)}</dd>
+            <dt>消费</dt><dd>${esc(role.consumed)}</dd>
+            <dt>读取者</dt><dd class="mono">${esc(role.readers.join('、') || '—')}</dd>
+            <dt>仓库例子</dt><dd class="mono">${esc(role.examples.join('、'))}</dd>
+            <dt>可获取样本</dt><dd>${role.available} 条</dd>
+            <dt>区别</dt><dd>${esc(role.distinction)}</dd>
+          </dl>
+        </section>`).join('')}
+      </div>`;
+  } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+async function renderDataFlow(token) {
+  const box = $('#materialsAlt');
+  if (!box) return;
+  try {
+    const data = await api('dataflow', { algorithm: S.draft.algorithm });
+    if (token !== S.token) return;
+    S.dataflow = data;
+    box.innerHTML = `
+      <section class="card">
+        <h2>${esc(data.algorithm)} 的数据流</h2>
+        <p class="small muted">按当前算法声明的角色与动作生成，不是统一流程图。</p>
+        <div class="row" style="align-items:stretch;gap:6px;flex-wrap:wrap">
+          ${data.nodes.map((node, index) => `
+            <div class="card" style="min-width:150px;flex:1;padding:10px">
+              <div class="small dim">${String(index + 1).padStart(2, '0')}</div>
+              <b class="small">${esc(node.label)}</b>
+              <div class="small muted">${esc(node.detail)}</div>
+            </div>${index < data.nodes.length - 1 ? '<div style="align-self:center" class="dim">→</div>' : ''}`).join('')}
+        </div>
+        <div class="grid three" style="margin-top:14px">
+          <div class="card"><h3>运行前</h3><div class="small">${data.beforeRun.map(esc).join('、') || '无'}</div></div>
+          <div class="card"><h3>运行中</h3><div class="small">${data.duringRun.map(esc).join('、') || '无'}</div></div>
+          <div class="card"><h3>运行后</h3><div class="small">${data.afterRun.map(esc).join('、') || '无'}</div></div>
+        </div>
+        <p class="small dim" style="margin-top:10px">${data.notes.map(esc).join(' ')}</p>
+      </section>`;
+  } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+/* ============================================================ 视图：Pipeline */
+
+async function renderPipeline(token) {
+  setPage('Pipeline 与 Stage', '只读展示当前六点流水线、实现、输入输出与算法的关系。');
+  $('#view').innerHTML = loading();
+  try {
+    const data = await api('pipeline', { algorithm: S.draft.algorithm });
+    if (token !== S.token) return;
+    S.pipeline = data;
+    $('#view').innerHTML = `
+      <div class="grid two">
+        <section class="card">
+          <div class="spread"><h2>当前 Pipeline：${esc(data.active)}</h2>
+            <button class="btn ghost" data-act="nav" data-view="pipeline">刷新</button></div>
+          <p class="small muted">${esc(data.description)}</p>
+          <dl class="kv small">
+            <dt>来源</dt><dd class="mono">${esc(data.sources.pipeline)}</dd>
+            <dt>配置文件</dt><dd class="mono">${esc((data.sources.pipelineConfig || []).join('、') || '未声明')}</dd>
+            <dt>算法</dt><dd>${esc(data.algorithm?.id || '未选')} · ${esc(data.algorithm?.family || '')}</dd>
+            <dt>Loop / State</dt><dd>${esc(data.algorithm?.loop || '—')} · ${esc(data.algorithm?.stateSchema || '—')}</dd>
+          </dl>
+        </section>
+        <section class="card">
+          <h2>Policy 与约束</h2>
+          <dl class="kv small">
+            <dt>主指标</dt><dd>${esc(data.policy.primaryMetric || '未配置')}</dd>
+            <dt>主成本</dt><dd>${esc(data.policy.primaryCost || '未配置')}</dd>
+            <dt>自动化档位</dt><dd>${esc(data.policy.autonomy || '未配置')}</dd>
+            <dt>硬约束</dt><dd>${esc((data.policy.hardConstraints || []).join('、') || '无')}</dd>
+          </dl>
+          ${data.algorithm ? `<h3>算法动作</h3><div class="row small">${(data.algorithm.actions || []).map((a) =>
+            `<span class="chip">${esc(a.kind)} · ${esc(a.actor)}</span>`).join('') || '—'}</div>` : ''}
+        </section>
+      </div>
+      <section class="card" style="margin-top:14px">
+        <h2>六个 Stage（按执行顺序）</h2>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>#</th><th>点</th><th>实现</th><th>执行者</th><th>职责</th><th>输入</th><th>输出</th><th>消费者</th></tr></thead>
+          <tbody>${data.stages.map((stage, index) => `<tr>
+            <td class="num">${index + 1}</td><td class="mono">${esc(stage.point)}</td>
+            <td class="mono">${esc(stage.stageId)}<br><span class="dim small">${esc(stage.source)}</span></td>
+            <td>${esc(stage.execution)}</td><td class="small muted">${esc(stage.description)}</td>
+            <td class="small">${esc(stage.inputs.join('；'))}</td>
+            <td class="small">${esc(stage.outputs.join('；'))}</td>
+            <td class="small">${esc(stage.consumers.join('、'))}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </section>
+      <section class="card" style="margin-top:14px">
+        <h2>可选预设</h2>
+        <div class="grid three">${data.presets.map((preset) => `<div class="card">
+          <div class="spread"><b>${esc(preset.name)}</b>${preset.name === data.active ? badge('当前', 'acc') : ''}</div>
+          <p class="small muted">${esc(preset.description)}</p>
+          <div class="small mono">${Object.entries(preset.stages || {}).map(([k, v]) => `${esc(k)}=${esc(v)}`).join('<br>')}</div>
+        </div>`).join('')}</div>
+      </section>
+      <p class="small dim" style="margin-top:10px">${data.notes.map(esc).join(' ')}</p>`;
   } catch (err) { $('#view').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
 }
 
@@ -1311,6 +1534,7 @@ const VIEW_FNS = {
   seed: renderSeed,
   materials: renderMaterials,
   dataset: renderDataset,
+  pipeline: renderPipeline,
   protocol: renderProtocol,
   package: renderPackage,
   experiments: renderExperiments,
@@ -1321,6 +1545,19 @@ const VIEW_FNS = {
 document.addEventListener('click', async (event) => {
   const tab = event.target.closest('[data-act="config-tab"]');
   if (tab) { S.configTab = tab.dataset.tab; render(); return; }
+  const mtab = event.target.closest('[data-act="material-tab"]');
+  if (mtab) { S.materialTab = mtab.dataset.tab; S.datasetPreview = null; render(); return; }
+  const dsource = event.target.closest('[data-act="dataset-source"]');
+  if (dsource) { S.datasetSource = dsource.dataset.id; S.datasetPreview = null; renderMaterials(S.token); return; }
+  const dpreview = event.target.closest('[data-act="dataset-preview"]');
+  if (dpreview) { await loadDatasetPreview(dpreview.dataset.id); return; }
+  const copyPath = event.target.closest('[data-act="copy-path"]');
+  if (copyPath) {
+    const text = copyPath.dataset.path || '';
+    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制路径', 'ok'); }
+    else toast('浏览器不允许剪贴板访问', 'bad');
+    return;
+  }
   const seedKind = event.target.closest('[data-act="seed-kind"]');
   if (seedKind) { S.seedKind = seedKind.dataset.kind; S.seedPreview = null; render(); return; }
   const role = event.target.closest('[data-act="sample-role"]');

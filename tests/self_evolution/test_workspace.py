@@ -160,7 +160,7 @@ class WorkspaceTest(unittest.TestCase):
                 "tasks": {"samples": [{"id": sid} for sid in ids]},
                 "collected": {"arms": {"baseline": ids, "candidate": ids}},
                 "decision": "insufficient",
-            })
+            }, origin="probe", evidence="workspace test fixture")
         listing = compare_mod.list_experiments(self.ws)
         self.assertEqual(listing["count"], 2)
         keys = [row["eventId"] for row in listing["experiments"]]

@@ -102,9 +102,15 @@ budget:
     tokens: 由调用方回写；缺失记未知。
   fairness: 与 GEPA 比较时按相同独立复评样本与相同评估次数对齐；格子数不同不代表搜索预算不同。
 execution:
-  run: python3 experiments/alphaevolve_demo.py --scenario {config} --record --label {label}
+  run: python3 experiments/alphaevolve_demo.py --scenario {config} --record --label {label} --origin execution --package-id {package}
   entry: python3 scripts/evolve.py experiment search --scenario <scenario.json> --policy alphaevolve
   scenarioSchema: [expressions, train, holdout, dimensions, budget, arms]
+  paramMap:
+    objective: objective
+    correctness: correctness
+    dimensions: dimensions
+    seed: seed
+    max_evaluations: budget
   configFiles:
     - path: config/rsi/algorithms/scenarios/alphaevolve-sum.yaml
       label: 求和场景（表达式、训练/复评输入、分箱与预算）

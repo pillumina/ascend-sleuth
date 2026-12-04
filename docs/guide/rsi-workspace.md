@@ -247,3 +247,20 @@ python3 scripts/rsi_workspace.py serve --port 8765
 5. 想走 ReAPO：先跑 `scripts/rsi_workspace_demo_data.py`，算法页选 ReAPO，材料页把 `VAL-RSI-01/02` 放 `train`、`VAL-RSI-03/04` 放 `eval`，生成执行包后用 `experiment arms init/next` 取动作。
 
 工作台的实验记录与比较只读 RSIStore（`.s2-replay/evolve/rsi-events.jsonl`）；新机器没有这份文件时列表为空，跑一次带 `--record` 的执行或导入历史后才有内容。运行时目录不进 git。
+
+## 11 一致性、来源与数据浏览（review 修复）
+
+- **生效值进入执行**：执行包的 arm 参数与预算取 `effective_config` 的合并结果，不再只写覆盖项；recipe 用草稿选择的 recipe。AlphaEvolve 的场景文件按 `execution.paramMap` 合并覆盖（`max_evaluations → budget`、`dimensions → dimensions`），执行入口读合并后的快照。
+- **包与运行分离**：`draftId` 是草稿，`packageId = draftId + 输入摘要`，`runId` 在记录时生成。输入不变时同一包可复用；输入变化生成新包，不覆盖旧包。包清单含 seed / 配置 / 样本 / HEAD / effective / policy 的摘要。
+- **记录绑定**：`rsi_workspace.py record --origin execution|manual|import|probe`；`execution` 必须给存在的 `--package` 并校验清单摘要，`manual/import/probe` 必须给 `--evidence`。来源、runId、packageId、packageDigest 写进记录；AlphaEvolve 入口带 `--origin execution --package-id` 时同样校验包。
+- **历史复用**：新执行的输入快照随记录保存；从实验生成草稿会恢复 recipe、seed、样本角色、参数与预算。旧记录没有快照时标 `recovered: false` 并提示缺什么，不猜。
+- **本地 HTTP**：只接受本机 Host；POST 必须是 `application/json`；页面从 `<meta name="rsi-token">` 取一次性 token 放 `X-RSI-Token`；带 `Origin` 时必须与当前端口一致；`GET /api/*` 返回 405；静态页带 CSP 与 nosniff。
+- **Pipeline**：`Pipeline` 页面读 `sleuth_config` 的 pipeline 解析与 `evolve.stages` 注册表，展示六个 stage 的实现、执行者、输入输出、消费者与预设；不执行 stage。
+- **数据来源**：材料页四个页签——算法需求与绑定、数据来源、角色说明、数据流。数据来源列出路径、存在性、文件/有效数、格式、结构、消费者、是否用于 RSI 与兼容性；可查看真实样本原始视图与暴露边界。角色说明区分物理位置、治理用途与算法消费角色。数据流按当前算法声明生成，不套统一模板。
+
+审查复现与验证命令：
+
+```bash
+python3 -m unittest tests.self_evolution.test_workspace_review -v
+python3 -m unittest tests.self_evolution.test_workspace tests.self_evolution.test_architecture -v
+```
