@@ -639,6 +639,65 @@ section('[知识库 · 客户端] 首屏读取失败后点「重试」：回到�
     '重读成功后读数到位、动作解锁')
 }
 
+section('[知识库 · 客户端] 首屏整条读取失败：各槽位统一说「读不到」')
+{
+  // 调用不到读取端点时没有任何读数可看：四个读数、来源一行、同步源卡片与归属仓一行都说
+  // 「读不到」，不写「从未核对」「未记录」「读不到远端列表」这类没读到就下的结论。
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => Promise.reject(new Error('调用不到读取端点')),
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('读取失败：调用不到读取端点') >= 0 && !!findButton(tree, '重试'),
+    '提示条给这次失败的原因与「重试」', text.slice(0, 240))
+  const BAD = ['从未核对', '未记录', '未核对', '读不出', '未读到配置', '读不到远端列表',
+    '本机没有配置远端', '同步源无处可选']
+  const bad = BAD.filter(word => text.indexOf(word) >= 0)
+  check(bad.length === 0, '失败态不冒充「没核对 / 没记录 / 没有远端」', bad.join('、') + ' | ' + text.slice(0, 400))
+  const unreadCount = (text.match(/读不到/g) || []).length
+  check(unreadCount === 5, '四个读数与归属仓一行共 5 处说「读不到」', String(unreadCount))
+  check(text.indexOf('这次没读到本机状态') >= 0, '同步源卡片说这次没读到，不指到 pr_status.py')
+  const srcCount = (text.match(/来源：这次没读到/g) || []).length
+  check(srcCount === 5, '五行「来源：」都说这次没读到', String(srcCount))
+  check(text.indexOf('归属仓：读不到（这次读取失败）') >= 0, '归属仓一行点明这次读取失败')
+  check(countClass(tree, 'sleu-kb-banner') === 1 && countClass(tree, 'sleu-kb-bar') === 0,
+    '只有一条提示条，且不留占位条')
+}
+
+section('[知识库 · 客户端] 已有读数时重读失败：这次的失败单独一条，分段原因与原文留着')
+{
+  // 上次读到「远端列表读不到」（分段原因 + 原文 detail），点「重试」后整条读取失败：
+  // 这次的失败单独一条提示条，上次读到的分段原因、下一步与原文 detail 仍在页面上。
+  let shown = 0
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      if (shown > 1) return Promise.reject(new Error('重读也失败'))
+      const payload = showPayload()
+      payload.targets = { ok: false, code: 'E_NO_SCRIPT', message: '脚本 scripts/pr_status.py 不存在', detail: 'raw detail' }
+      return payload
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('读不到远端列表') >= 0 && textOf(tree).indexOf('raw detail') >= 0,
+    '重读前：分段原因与原文 detail 在页面上')
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('重读失败：重读也失败') >= 0 && text.indexOf('下面仍是上次读到的状态。') >= 0,
+    '重读失败单独一条，并说明下面是上次读到的', text.slice(0, 400))
+  check(text.indexOf('读不到远端列表：本机脚本报错。') >= 0 && text.indexOf('raw detail') >= 0
+    && text.indexOf('先更新检出；脚本到位后重开本页。') >= 0,
+    '上次读到的分段原因、下一步与原文 detail 仍在', text.slice(0, 600))
+  check(countClass(tree, 'sleu-kb-banner') === 2, '两条提示条：这次失败一条、上次状态一条',
+    String(countClass(tree, 'sleu-kb-banner')))
+  check(text.indexOf('读取失败：') < 0 && text.indexOf('检查本页所在目录是不是仓库根') < 0,
+    '不再用首屏那条泛化提示顶掉分段原因')
+  check(text.indexOf('v1a2b3c') >= 0 && text.indexOf('来源：个人设置') >= 0,
+    '读数与开关来源仍是上次读到的')
+  check(!!findButton(tree, '重试'), '这次的失败给「重试」')
+}
+
 section('[知识库 · 客户端] 换会话重读：提示条只有进行中；上一条先回来不放开锁')
 {
   // 换会话时组件不重挂载 → load 换身份 → 重读：读数留着、动作锁住，提示条不带动作按钮。
