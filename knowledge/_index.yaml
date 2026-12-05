@@ -506,7 +506,40 @@ namespaces:
       platforms: []
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
       hash: 6b9b2e9afb80
+    power:
+    - id: hw-temp-over-limit-001
+      title: NPU 温度超过阈值（TemperatureOverUpperLimit）
+      category: power
+      tags:
+      - 供电-过温
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 云监控出现 TemperatureOverUpperLimit 事件
+      sig:
+      - (?i)TemperatureOverUpperLimit
+      tok: []
+      platforms: []
+      file: knowledge/hardware/power/hw-temp-over-limit-001.yaml
+      hash: 912b079567fa
     server:
+    - id: hw-driver-abnormal-001
+      title: NPU 驱动异常（NpuDriverAbnormalWarning）
+      category: server
+      tags:
+      - 整机-驱动异常
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 云监控出现 NpuDriverAbnormalWarning 事件
+      sig:
+      - (?i)NpuDriverAbnormalWarning
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-driver-abnormal-001.yaml
+      hash: a54c01d201c4
     - id: hw-drv-boot-8010-001
       title: npu-smi 报 -8010 且 boot status 16：设备未 boot
       category: server
@@ -537,11 +570,12 @@ namespaces:
       - npu-smi info 取不到设备信息
       sig:
       - (?i)dcmi module initialize failed
+      - (?i)NpuDriverFirmwareMismatch
       tok: []
       platforms:
       - A2-910B
       file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
-      hash: 5c62b46f5ba6
+      hash: 6b7b23e3b2f5
     - id: hw-fw-order-install-001
       title: 先升级驱动再装固件失败：none of the chips are up
       category: server
@@ -560,6 +594,38 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/server/hw-fw-order-install-001.yaml
       hash: 911bbfc0c4ad
+    - id: hw-npu-smi-card-not-found-001
+      title: npu-smi 查询缺少设备（NPUSMICardNotFound）
+      category: server
+      tags:
+      - 整机-设备枚举
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 云监控出现 NPUSMICardNotFound 事件
+      sig:
+      - (?i)NPUSMICardNotFound
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-npu-smi-card-not-found-001.yaml
+      hash: 9983766ce51e
+    - id: hw-tools-warning-001
+      title: NPU 工具不可用（NpuToolsWarning）：npu-smi / hccn_tool / ascend-dmi
+      category: server
+      tags:
+      - 整机-工具不可用
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 云监控出现 NpuToolsWarning 事件
+      sig:
+      - (?i)NpuToolsWarning
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-tools-warning-001.yaml
+      hash: 0a8bb48fa7ba
   inference/sglang:
     interrupt:
     - id: SGL-PD-HEAP-001
