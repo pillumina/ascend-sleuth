@@ -1,0 +1,37 @@
+# 整机：EI0008 本端与对端 HCCL 版本不一致
+# 来源：https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0008-Package_Error_Incorrect_HCCL_Version.md
+family: 整机-HCCL版本
+cases:
+  - id: hw-hccl-version-mismatch-001
+    category: server
+    title: HCCL 版本不一致：local 与 remote 的 toolkit/ops 版本对不上
+    verified: true
+    signature:
+      primary: '(?i)versions are inconsistent'
+      fallback: '(?i)cann-hccl'
+    symptoms:
+      - 报错 The <module> versions are inconsistent. The local ... while the remote ...
+      - 同一通信域内不同节点的 toolkit/ops 版本不一致
+    cause: 本端与对端的 toolkit（cann-hcomm）或 ops（cann-hccl）版本不一致
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'cat /usr/local/Ascend/cann/share/info/hccl/version.info'
+      expect: '与对端版本一致'
+    differential: 版本号相同但 timestamp 不同时也可能不兼容，按完整 version.info 比对；不要只比主版本。
+    platforms: []
+    sample_log:
+      - 'The ops (cann-hccl) versions are inconsistent. The local version is 9.2.0, while the remote version is 9.1.0.'
+      - 'cann-hccl'
+    evidence_commands:
+      - cmd: 'cat /usr/local/Ascend/cann/share/info/hccl/version.info'
+        side_effect: none
+      - cmd: 'cat /usr/local/Ascend/driver/version.info'
+        side_effect: none
+    actions:
+      - do: 把所有节点的 toolkit 与 ops 对齐到同一版本后重启业务
+        severity: service-affecting
+        fix_side_effects: 升级/回退版本需要停机，业务中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0008-Package_Error_Incorrect_HCCL_Version.md
+    last_verified: 2026-12-05

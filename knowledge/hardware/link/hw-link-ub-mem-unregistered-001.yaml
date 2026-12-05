@@ -1,0 +1,39 @@
+# 链路：UB 传输本端内存未在连接前注册（103900）
+# 来源：cann/oam-tools UB 案例集 CASE-UB-001
+# https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-ub.md
+family: 链路-UB传输
+cases:
+  - id: hw-link-ub-mem-unregistered-001
+    category: link
+    title: UB 传输报 103900：本端内存未在连接前注册
+    verified: true
+    signature:
+      primary: '(?i)Local memory range does not register before connection'
+      fallback: '(?i)ErrorNo: 103900'
+    symptoms:
+      - ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册
+      - TransferSync 失败并断连，上抛 E19999
+      - 多卡 UB put/get 用例必现
+    cause: 本端内存在连接建立前没有完成注册，hixl UB 客户端校验失败
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'grep -n "103900\|Local memory range does not register" {log_file} | head'
+      expect: 'ClassifyTransfers 报 103900'
+    differential: 只有 103900 时先查内存注册时序，不要扩散到网络/链路；出现 CQE 或端口 down 才按链路硬件面查。
+    platforms: [A5-950]
+    sample_log:
+      - '[HIXL]Local memory range does not register before connection: start x100064494000, end x1000644b4000'
+      - 'ClassifyTransfers: ErrorNo: 103900'
+    evidence_commands:
+      - cmd: 'grep -n "103900\|HIXL\|register" {log_file} | head -20'
+        side_effect: none
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 核对 put/get 各卡本端内存是否在连接建立前完成注册；按 HIXL 注册路径修缺陷后回归同用例
+        severity: service-affecting
+        fix_side_effects: 需要重启业务进程验证
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-ub.md
+    last_verified: 2026-12-05

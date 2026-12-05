@@ -1,0 +1,39 @@
+# 整机：A2 单机容器数超过 128 时无法枚举设备（Alloc ns id fail）
+# 来源：cann/driver GitCode issue #226
+# https://gitcode.com/cann/driver/issues/226
+family: 整机-容器并发
+cases:
+  - id: hw-server-container-ns-limit-001
+    category: server
+    title: '容器数超过 128 后设备枚举失败（Alloc ns id fail）'
+    verified: true
+    signature:
+      primary: '(?i)Alloc ns id fail'
+      fallback: "(?i)Can't get ascend_hal device count"
+    symptoms:
+      - 同时使用 NPU 的容器超过 128 后，第 129 个及以后无法枚举设备
+      - 框架类应用打印 Can't get ascend_hal device count 后静默回退 CPU
+      - 直接调 ACL 的应用报 acl.init failed: 500000
+    cause: 驱动用定长数组 UDA_NS_NUM=128 管理非特权 mount namespace，名额与卡数无关
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'grep -c "Alloc ns id fail" {log_file}'
+      expect: '出现 Alloc ns id fail'
+    differential: 先核对同时打开设备的容器数；未超过 128 仍失败时查驱动版本与容器插件。
+    platforms: [A2-910B]
+    sample_log:
+      - 'Alloc ns id fail.'
+      - "Can't get ascend_hal device count"
+    evidence_commands:
+      - cmd: 'grep -n "Alloc ns id fail\|Can.t get ascend_hal" {log_file} | head'
+        side_effect: none
+      - cmd: 'ps -ef | grep -c "[c]ontainerd-shim"'
+        side_effect: none
+    actions:
+      - do: 把同时打开设备的容器数控制在 128 以内，或升级修复该限制的驱动版本
+        severity: service-affecting
+        fix_side_effects: 减少容器数或升级驱动需要停机调整
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/driver/issues/226
+    last_verified: 2026-12-05

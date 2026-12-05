@@ -1,0 +1,35 @@
+# 集群：EI0004 ranktable 文件解析失败
+# 来源：https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0004-File_Operation_Error_Parse.md
+family: 集群-ranktable
+cases:
+  - id: hw-cluster-ranktable-parse-001
+    category: cluster
+    title: ranktable 文件解析失败
+    verified: true
+    signature:
+      primary: '(?i)Failed to parse the ranktable file'
+    symptoms:
+      - 报错 Failed to parse the ranktable file ... Reason: ...
+      - 通信域初始化前失败
+    cause: ranktable 文件路径不存在、权限不足或 JSON 格式不正确
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ls -l {ranktable_file} && python3 -m json.tool {ranktable_file} >/dev/null'
+      expect: '文件存在且 JSON 合法'
+    differential: 文件可读但内容与设备信息不一致时，先对照 ranktable 的 server/device 配置，再查 MGMT_IP。
+    platforms: []
+    sample_log:
+      - 'Failed to parse the ranktable file /home/HCCL_TEST/sess_run/rankta/intra_rank_table_2rank_v1.json. Reason: The rankTable file path does not exist, the permission is insufficient, or the JSON format is incorrect.'
+    evidence_commands:
+      - cmd: 'ls -l {ranktable_file}'
+        side_effect: none
+      - cmd: 'python3 -m json.tool {ranktable_file} >/dev/null'
+        side_effect: none
+    actions:
+      - do: 按 Reason 修正 ranktable 路径、权限或 JSON 格式后重试
+        severity: service-affecting
+        fix_side_effects: 重试需要重新拉起业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0004-File_Operation_Error_Parse.md
+    last_verified: 2026-12-05

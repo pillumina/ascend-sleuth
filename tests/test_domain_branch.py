@@ -52,7 +52,7 @@ def _write(root: Path, rel: str, text: str) -> Path:
     return path
 
 
-def _entry(cid: str, verified: bool) -> str:
+def _entry(cid: str, verified: bool, platforms=None) -> str:
     doc = {
         "family": "测试家族",
         "cases": [{
@@ -63,7 +63,7 @@ def _entry(cid: str, verified: bool) -> str:
             "signature": {"primary": "(?i)EI0002"},
             "symptoms": ["日志报 EI0002"],
             "cause": "测试",
-            "platforms": [],
+            "platforms": platforms or [],
             "sample_log": ["EI0002"],
             "evidence_commands": [{"cmd": "npu-smi info", "side_effect": "none"}],
             "actions": [{"do": "复位", "severity": "service-affecting"}],
@@ -84,7 +84,8 @@ class DomainBranchTest(unittest.TestCase):
         _write(self.root, "knowledge/hardware/_meta/entry-schema.yaml",
                yaml.safe_dump(SCHEMA, allow_unicode=True))
         _write(self.root, "knowledge/common/interrupt/COMMON-1.yaml", SOFTWARE_CASE)
-        _write(self.root, "knowledge/hardware/link/hw-a-001.yaml", _entry("hw-a-001", True))
+        _write(self.root, "knowledge/hardware/link/hw-a-001.yaml",
+               _entry("hw-a-001", True, ["A2-910B"]))
         _write(self.root, "knowledge/hardware/link/hw-b-002.yaml", _entry("hw-b-002", False))
 
     def tearDown(self):
@@ -99,6 +100,11 @@ class DomainBranchTest(unittest.TestCase):
         self.assertIn("(?i)EI0002", rows[0]["sig"])
         self.assertEqual(rows[0]["category"], "link")
         self.assertEqual(rows[0]["file"], "knowledge/hardware/link/hw-a-001.yaml")
+        self.assertEqual(rows[0]["platforms"], ["A2-910B"])
+        # 代际视图：同一行按 platforms 派生一份（消费方已知平台时直读），不进总表
+        derived = bi.derived_views(ns, __import__("_domains").load_registry(self.root))
+        self.assertIn("hardware__a2", derived)
+        self.assertEqual([r["id"] for r in derived["hardware__a2"]["link"]], ["hw-a-001"])
 
     def test_dir_check_is_quiet_for_domain_root(self):
         self.assertEqual(bi.dir_category_problems(self.root), [])

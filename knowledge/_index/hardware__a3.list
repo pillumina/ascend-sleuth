@@ -1,0 +1,20 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 本视图条目路径不统一：每行都带 file 字段（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：hardware__a3
+id: hw-board-cpu-mcu-001 | category: board | title: CPU 板 MCU 自检异常（ALM-0x24000029） | symptoms: iBMC 上报 ALM-0x24000029 | sig: (?i)ALM-0x24000029; (?i)MCU.*self-test is abnormal | tok: 0x24000029 | tags: 单板-CPU板 | platforms: A3-910C | file: knowledge/hardware/board/hw-board-cpu-mcu-001.yaml
+id: hw-board-l1-linkdown-001 | category: board | title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic | symptoms: 作业拉起报 E3005，HCCL 初始化 error code 4 | sig: (?i)INT_SRC: Bit\(13\)link_down; (?i)HDLC3.*Fatal Error | tok: E3005; error code 4 | tags: 单板-L1链路 | platforms: A3-910C | file: knowledge/hardware/board/hw-board-l1-linkdown-001.yaml
+id: hw-chip-disp-ras-81338002-001 | category: chip | title: A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002） | symptoms: npu-smi -t health 显示 Alarm，Error Code 81338002 | sig: (?i)81338002; (?i)TS subsys disp | tags: 芯片-RAS不可纠正 | platforms: A3-910C | file: knowledge/hardware/chip/hw-chip-disp-ras-81338002-001.yaml
+id: hw-chip-health-degraded-001 | category: chip | title: NPU 芯片健康状态降级（ALM-0x56000007） | symptoms: iBMC 上报 ALM-0x56000007 | sig: (?i)ALM-0x56000007; (?i)health state is degraded | tok: 0x56000007 | tags: 芯片-健康降级 | platforms: A3-910C | file: knowledge/hardware/chip/hw-chip-health-degraded-001.yaml
+id: hw-link-alltoallv-aiv-001 | category: link | title: A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出 | symptoms: 16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成 | sig: (?i)AivAllToAllVSoleMesh; (?i)ERR00100 | tok: AICPU; EI0006; ERR00100 | tags: 链路-AIV模式 | platforms: A3-910C | file: knowledge/hardware/link/hw-link-alltoallv-aiv-001.yaml
+id: hw-link-mooncake-transfer-001 | category: link | title: A3 两机 P/D 分离：Mooncake transfer failed, ret: -1 | symptoms: {'vLLM 发送请求时报 Mooncake transfer failed, ret': -1} | sig: (?i)Mooncake transfer failed | tok: HCCL_INTRA_ROCE_ENABLE | tags: 链路-跨机传输 | platforms: A3-910C | file: knowledge/hardware/link/hw-link-mooncake-transfer-001.yaml
+id: hw-link-optical-access-fail-001 | category: link | title: 光模块访问失败（ALM-0x29000023） | symptoms: iBMC 上报 ALM-0x29000023（Minor） | sig: (?i)ALM-0x29000023; (?i)Failed to access the internal register of the .* optical module | tok: 0x29000023 | tags: 硬件告警 | platforms: A3-910C | file: knowledge/hardware/link/hw-link-optical-access-fail-001.yaml
+id: hw-link-roce-qp-oom-001 | category: link | title: HIXL RoCE QP 分配失败：先查 NPU 内存耗尽，不是网络不通 | symptoms: HIXL 与远端引擎 RoCE 建链失败，客户端等待 10000 ms 后超时 | sig: (?i)Failed to allocate resource qp; (?i)Wait channel connected timeout | tok: 10000; EI0011 | tags: 链路-RoCE资源 | platforms: A3-910C | file: knowledge/hardware/link/hw-link-roce-qp-oom-001.yaml
+id: hw-power-adapter-cpld-001 | category: power | title: 电源转接板 CPLD 自检异常（ALM-0x1900000D） | symptoms: iBMC 上报 ALM-0x1900000D（Major） | sig: (?i)ALM-0x1900000D; (?i)Power supply Expansion board CPLD self-test | tok: 0x1900000D | tags: 硬件告警 | platforms: A3-910C | file: knowledge/hardware/power/hw-power-adapter-cpld-001.yaml
+id: hw-power-hiam-overvoltage-001 | category: power | title: HiAM 过压（ALM-0x5E000007） | symptoms: iBMC 上报 ALM-0x5E000007 | sig: (?i)ALM-0x5E000007; (?i)HiAM .* voltage is too high | tok: 0x5E000007 | tags: 硬件告警 | platforms: A3-910C | file: knowledge/hardware/power/hw-power-hiam-overvoltage-001.yaml
+id: hw-power-hiam-voltage-001 | category: power | title: HiAM 电压获取失败（ALM-0x5E000001） | symptoms: iBMC 上报 ALM-0x5E000001 | sig: (?i)ALM-0x5E000001; (?i)Failed to obtain voltage on the HiAM | tok: 0x5E000001 | tags: 供电-HiAM电压 | platforms: A3-910C | file: knowledge/hardware/power/hw-power-hiam-voltage-001.yaml

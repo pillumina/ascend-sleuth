@@ -1,0 +1,16 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 本视图条目路径不统一：每行都带 file 字段（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：hardware__a5
+id: hw-chip-critical-80f38003-001 | category: chip | title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0 | symptoms: npu-smi 显示 Health 为 Critical | sig: (?i)80F38003; (?i)TaiShan Core Hang Critical Alarm | tags: 芯片底层故障 | platforms: A5-950 | file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
+id: hw-link-allgather-solemesh-001 | category: link | title: A5 950DT 两卡 AllGather：SoleMeshConcur 建链超时，强制 Mesh 正常 | symptoms: vLLM TP=2 在 HcclAllGather 阶段失败 | sig: (?i)SoleMeshConcur; (?i)EI0006 | tok: EI0006; HCCL_ALGO | tags: 链路-建链超时 | platforms: A5-950 | file: knowledge/hardware/link/hw-link-allgather-solemesh-001.yaml
+id: hw-link-allgather-timeout-950-001 | category: link | title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout | symptoms: vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout | sig: (?i)ALLGATHER dispatch timeout; (?i)HCOMM_AICPU_TASK_CACHE | tok: AICPU; ALLGATHER | tags: 链路-UB超时 | platforms: A5-950 | file: knowledge/hardware/link/hw-link-allgather-timeout-950-001.yaml
+id: hw-link-ndr-align-001 | category: link | title: NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查 | symptoms: nixl register_memory 抛 NIXL_ERR_BACKEND | sig: (?i)Failed to register memory.*Invalid argument \[22\]; (?i)pma_get_dev_pa_seg_page_size | tok: NIXL_ERR_BACKEND | tags: 链路-RDMA注册 | platforms: A5-950 | file: knowledge/hardware/link/hw-link-ndr-align-001.yaml
+id: hw-link-reducescatter-701-001 | category: link | title: A5 950DT 两卡 ReduceScatter 8MiB 失败：SoleMeshConcur 资源不匹配 | symptoms: 两卡 ReduceScatter 1/2/4MiB 通过，8MiB 失败 | sig: (?i)AicpuReduceScatterSoleMeshConcur | tok: 507018 | tags: 链路-ReduceScatter | platforms: A5-950 | file: knowledge/hardware/link/hw-link-reducescatter-701-001.yaml
+id: hw-link-ub-mem-unregistered-001 | category: link | title: UB 传输报 103900：本端内存未在连接前注册 | symptoms: ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册 | sig: (?i)Local memory range does not register before connection; (?i)ErrorNo: 103900 | tok: 103900; E19999 | tags: 链路-UB传输 | platforms: A5-950 | file: knowledge/hardware/link/hw-link-ub-mem-unregistered-001.yaml
+id: hw-link-ubx-plane-down-001 | category: link | title: UBX 单平面下电：ub port link down，HCCL 建链超时 | symptoms: UB 端口 link_status down，端口表显示 DOWN | sig: (?i)ub port link down; (?i)ras_code=0x81b18603 | tok: 0x81b18603 | tags: 链路-UB平面 | platforms: A5-950 | file: knowledge/hardware/link/hw-link-ubx-plane-down-001.yaml

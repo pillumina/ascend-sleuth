@@ -1,0 +1,24 @@
+id: a5-950-topology
+type: platform-fact
+title: A5（950）产品形态与组网：超节点 8K 卡、HiLink/UB2 与 UBoE
+summary: 单芯片 HiLink 112Gbps（18 Port）、互联带宽 2TB/s；超节点 8K 卡、集群 128K+、nD-Mesh/Clos；2×400G UBoE
+
+sources:
+  - type: official-doc
+    url: "昇腾950 NPU 架构白皮书（华为技术有限公司）"
+    version: "2026-06-04（PDF metadata creationDate）§3 互联组网（p.11-12）、§3 完整规格（p.13）、§4.7 超节点能力（p.32-34）"
+    fetched_at: 2026-12-05
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [A5-950]
+  categories: [interrupt, performance]
+
+status: active
+last_verified: 2026-12-05
+
+related_references: [a5-interconnect-ub2, a5-supernode-scale]
+
+content:
+  claim: "昇腾 950：单芯片 72×HiLink（最高 112Gbps，分 18 个 Port）、单芯片互联带宽 2TB/s；支持 PCIe 5.0 x16 与 2×400Gbps UBoE；超节点规模 8K（8192）卡，整体集群 128K+ 卡，支持 nD-Mesh、Clos 等多种组网。诊断含义：超节点内走 UB/灵衢总线，跨超节点走 RoCE/UBoE；950 的 `hccn_tool` 是三段式（`-g|-s|-t <命令> -i -u -p`），照抄旧版写法会报参数错误；集群规模上限远超 A2/A3，超时阈值与对端定位要按 8K 级规模考虑。"
+  evidence: "白皮书 §3 互联组网（p.11-12）与 §3 完整规格（p.13）：『72x 最高支持112Gbps 速率的HiLink，分为18 个Port』『单芯片互联带宽高达2TB/s』『支持PCIe 5.0 x16（兼容EP/RC 双模式）』『支持2*400Gbps UBoE』；§4.7 超节点能力（p.32-34）：『超节点规模从上一代的384 卡提升至8K（8192）卡，整体集群支持规模超过128K 卡』；§3：『支持 nD-Mesh、Clos 等多种灵活组网』。"
