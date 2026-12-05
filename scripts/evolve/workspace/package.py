@@ -335,6 +335,19 @@ def _sample_digests(ws: Workspace, selection: Dict[str, List[str]]) -> List[Dict
     return rows
 
 
+def _evaluator_binding(ws: Workspace, effective: Dict[str, Any]) -> Dict[str, Any]:
+    profile = str((effective.get("target") or {}).get("evalProfile") or "")
+    files = {}
+    for rel in ("scripts/evolve/evaluations/registry.py",
+                "scripts/evolve/evaluations/gates.py",
+                "scripts/eval_arena.py"):
+        path = ws.root / rel
+        if path.is_file():
+            files[rel] = sha256_text(path.read_text(encoding="utf-8"))
+    return {"profile": profile, "files": files,
+            "sha256": sha256_text(json.dumps(files, sort_keys=True)) if files else ""}
+
+
 def _input_digest(snapshot: Dict[str, Any]) -> str:
     return sha256_text(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
 
@@ -359,9 +372,11 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
         raise WorkspaceError("E_ARGS", "samples 必须是 角色→样本 id 列表 的对象")
 
     override = draft.get("override") or {}
-    effective = effective_config(ws, algorithm_id, override=override,
-                                 recipe=str(draft.get("recipe") or ""),
-                                 target=target, component=component)
+    effective = draft.get("frozenEffective")
+    if not isinstance(effective, dict):
+        effective = effective_config(ws, algorithm_id, override=override,
+                                     recipe=str(draft.get("recipe") or ""),
+                                     target=target, component=component)
     dataset = inspect_dataset(ws, selection, target=target, algorithm=algorithm_id)
     materials = material_status(ws, descriptor, draft, dataset)
     protocol = build_protocol(ws, algorithm_id, target, component, effective, override)
@@ -425,6 +440,7 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
                                                ensure_ascii=False)),
         "policySha": sha256_text(json.dumps(policy_snapshot, sort_keys=True,
                                             ensure_ascii=False)),
+        "evaluatorSha": _evaluator_binding(ws, effective),
     }
     input_digest = _input_digest(snapshot)
     pkg_id = f"{pkg_draft_id}-{input_digest[:8]}"
@@ -635,6 +651,30 @@ def verify_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
     return {"manifest": data, "digest": claimed, "path": str(path)}
 
 
+def _record_digest(payload: Dict[str, Any]) -> str:
+    """结果摘要只覆盖实验内容，不含记录时回填的 at/proposal_snapshot 等字段。"""
+    import copy
+    value = copy.deepcopy(payload)
+    experiment = value.get("experiment")
+    if isinstance(experiment, dict):
+        for key in ("at", "proposal_snapshot", "proposal"):
+            experiment.pop(key, None)
+    proposal = value.get("proposal")
+    if isinstance(proposal, dict):
+        for key in ("record_origin", "run_id", "package_id", "package_digest"):
+            proposal.pop(key, None)
+    conclusion = value.get("conclusion")
+    if isinstance(conclusion, dict):
+        metrics = conclusion.get("metrics")
+        if isinstance(metrics, dict):
+            for key in ("record_origin", "run_id"):
+                metrics.pop(key, None)
+            if not metrics:
+                conclusion.pop("metrics", None)
+    value.pop("runId", None)
+    return sha256_text(json.dumps(value, sort_keys=True, ensure_ascii=False))
+
+
 def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual",
                   package_id: str = "", evidence: str = "",
                   candidate_source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -698,6 +738,7 @@ def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual"
         "packageDigest": package["digest"] if package else "",
         "evidence": str(evidence or ""),
         "recordedAt": contract_now(),
+        "resultDigest": _record_digest(payload),
     }
     proposal["record_origin"] = origin
     proposal["run_id"] = run_id
@@ -721,6 +762,10 @@ def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual"
                         or {}).get("binding") or {}
             if previous.get("runId") == run_id and previous.get("packageId") == (package_id or "") \
                     and previous.get("origin") == origin:
+                if previous.get("resultDigest") != binding["resultDigest"]:
+                    raise WorkspaceError(
+                        "E_RUN_CONFLICT",
+                        "相同 runId 已提交过不同结果，或旧记录没有结果摘要；拒绝静默复用。")
                 return {"recorded": False, "reused": True,
                         "eventId": existing.get("event_id"),
                         "experimentId": existing.get("experiment_id"),
@@ -729,6 +774,17 @@ def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual"
                         "packageDigest": previous.get("packageDigest") or "",
                         "path": str(store.path)}
     event = store.record_experiment(proposal, experiment, conclusion, tasks, collected, decision)
+    run_dir = ws.runtime_path("runs", run_id)
+    run_meta = run_dir / "run.yaml"
+    if run_meta.is_file():
+        try:
+            meta = yaml.safe_load(run_meta.read_text(encoding="utf-8")) or {}
+            meta["status"] = "recorded"
+            meta["recordedEventId"] = event.get("event_id")
+            run_meta.write_text(yaml.safe_dump(meta, allow_unicode=True, sort_keys=False),
+                                encoding="utf-8")
+        except (OSError, yaml.YAMLError):
+            pass
     return {"recorded": True, "eventId": event.get("event_id"),
             "experimentId": event.get("experiment_id"), "origin": origin,
             "runId": run_id, "packageId": package_id or "",

@@ -37,6 +37,7 @@ from evolve.workspace import dataset as dataset_mod  # noqa: E402
 from evolve.workspace import materials as materials_mod  # noqa: E402
 from evolve.workspace import package as package_mod  # noqa: E402
 from evolve.workspace import package_lifecycle as lifecycle_mod  # noqa: E402
+from evolve.workspace import package_migrate as migrate_mod  # noqa: E402
 from evolve.workspace import protocol as protocol_mod  # noqa: E402
 from evolve.workspace import seeds as seeds_mod  # noqa: E402
 from evolve.workspace import changes as changes_mod  # noqa: E402
@@ -156,6 +157,8 @@ def cmd_packages(args) -> int:
         return _print(lifecycle_mod.export_package(ws, args.id, args.path), True)
     if action == "import":
         return _print(lifecycle_mod.import_package(ws, args.path), True)
+    if action == "migrate":
+        return _print(migrate_mod.migrate(ws, args.id, apply=args.apply), True)
     raise WorkspaceError("E_ARGS", f"未知 packages 动作：{action}")
 
 
@@ -291,8 +294,9 @@ def build_parser() -> argparse.ArgumentParser:
     pkgs = sub.add_parser("packages", help="执行包生命周期：扫描/恢复/派生/重跑/导入导出",
                           parents=[common])
     pkgs.add_argument("action", choices=["list", "detail", "restore", "rerun",
-                                         "derive", "export", "import"])
+                                         "derive", "export", "import", "migrate"])
     pkgs.add_argument("--id", default=None)
+    pkgs.add_argument("--apply", action="store_true", help="迁移默认 dry-run；显式确认才写新包")
     pkgs.add_argument("--changes", default=None, help="派生变量 JSON 文件")
     pkgs.add_argument("--path", default=None, help="导出 zip / 导入 zip")
     pkgs.set_defaults(func=cmd_packages)

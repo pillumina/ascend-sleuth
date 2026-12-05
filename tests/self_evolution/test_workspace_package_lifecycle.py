@@ -2,6 +2,7 @@
 """Package lifecycle closed loop: build -> scan -> restore -> derive -> rerun -> export/import."""
 
 import tempfile
+import copy
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from evolve.samples import SampleStore  # noqa: E402
 from evolve.workspace import Workspace, package, package_lifecycle  # noqa: E402
+from evolve.workspace import package_migrate  # noqa: E402
 
 
 class PackageLifecycleTest(unittest.TestCase):
@@ -54,6 +56,8 @@ class PackageLifecycleTest(unittest.TestCase):
         self.assertEqual(derived["provenance"]["parentPackageId"], built["id"])
         self.assertEqual(derived["provenance"]["changedVariables"],
                          ["override.params.population"])
+        derived_manifest = package_lifecycle._load(self.ws, derived["id"])
+        self.assertEqual(derived_manifest["effective"]["params"]["population"], 8)
         self.assertEqual(package_lifecycle.inspect_package(
             self.ws, derived["id"])["runs"], [])
 
@@ -88,6 +92,12 @@ class PackageLifecycleTest(unittest.TestCase):
         self.assertTrue(second.get("reused"))
         self.assertEqual(len(package_lifecycle.inspect_package(
             self.ws, built["id"])["runs"]), 1)
+        conflict = copy.deepcopy(payload)
+        conflict["experiment"]["candidate"]["score"] = 0.9
+        with self.assertRaises(Exception) as error:
+            package.record_result(self.ws, conflict, origin="manual",
+                                  package_id=built["id"], evidence="lifecycle")
+        self.assertEqual(error.exception.code, "E_RUN_CONFLICT")
         self.assertEqual(package_lifecycle.inspect_package(
             self.ws, built["id"])["integrity"]["status"], "reproducible")
 
@@ -108,6 +118,29 @@ class PackageLifecycleTest(unittest.TestCase):
         self.assertEqual(info["integrity"]["status"], "inconsistent")
         with self.assertRaises(Exception):
             package_lifecycle.rerun_plan(self.ws, built["id"])
+        self.assertFalse(package_migrate.detect(self.ws, built["id"])["migratable"])
+
+    def test_crlf_only_migration_preserves_original(self):
+        built = package.build_package(self.ws, self.draft)
+        pkg = self.ws.runtime_path("packages", built["id"])
+        seed = pkg / "seed" / "candidate.md"
+        text = seed.read_text(encoding="utf-8")
+        seed.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+        before = seed.read_bytes()
+        found = package_migrate.detect(self.ws, built["id"])
+        self.assertTrue(found["migratable"])
+        self.assertEqual(found["reason"], "seed_crlf_only")
+        dry = package_migrate.migrate(self.ws, built["id"])
+        self.assertFalse(dry["applied"])
+        self.assertEqual(seed.read_bytes(), before)
+        migrated = package_migrate.migrate(self.ws, built["id"], apply=True)
+        self.assertTrue(migrated["applied"])
+        self.assertEqual(seed.read_bytes(), before)
+        self.assertEqual(migrated["parentPackageId"], built["id"])
+        self.assertEqual(migrated["integrity"]["status"], "reproducible")
+        self.assertEqual(package_lifecycle.inspect_package(
+            self.ws, migrated["packageId"])["provenance"]["migration"]["reason"],
+            "seed_crlf_only")
 
 
 if __name__ == "__main__":

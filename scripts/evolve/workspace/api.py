@@ -18,6 +18,7 @@ from .datasets import (algorithm_data_flow, inspect_datasets, preview_dataset,
 from .changes import build_view, diff_view, node_detail
 from .delivery import delivery_for, link_delivery, refresh_delivery
 from . import package_lifecycle as lifecycle
+from . import package_migrate as migration
 from .pipeline import inspect_pipeline
 from .materials import material_status
 from .package import build_package, record_result
@@ -334,6 +335,11 @@ def api_package_export(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]
 def api_package_import(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     return lifecycle.import_package(ws, _required(payload, "path"),
                                     root=payload.get("root"), base=payload.get("base"))
+
+
+def api_package_migrate(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return migration.migrate(ws, _required(payload, "package"),
+                             apply=bool(payload.get("apply")))
 
 
 def api_protocol(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
