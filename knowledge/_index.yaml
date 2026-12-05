@@ -527,6 +527,25 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/chip/hw-chip-disp-ras-81338002-001.yaml
       hash: b962cf9f4c04
+    - id: hw-chip-health-degraded-001
+      title: NPU 芯片健康状态降级（ALM-0x56000007）
+      category: chip
+      tags:
+      - 芯片-健康降级
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x56000007
+      sig:
+      - (?i)ALM-0x56000007
+      - (?i)health state is degraded
+      tok:
+      - '0x56000007'
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/chip/hw-chip-health-degraded-001.yaml
+      hash: c32963e9bce4
     - id: hw-chip-ub-ecc-vec-001
       title: UB 读 ECC 校验失败：VEC instruction error，device 硬件故障
       category: chip
@@ -581,6 +600,26 @@ namespaces:
       file: knowledge/hardware/cluster/hw-cluster-rootinfo-001.yaml
       hash: f65891e90f8f
     link:
+    - id: hw-link-allgather-timeout-950-001
+      title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout
+      category: link
+      tags:
+      - 链路-UB超时
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout
+      sig:
+      - (?i)ALLGATHER dispatch timeout
+      - (?i)HCOMM_AICPU_TASK_CACHE
+      tok:
+      - AICPU
+      - ALLGATHER
+      platforms:
+      - A5-950
+      file: knowledge/hardware/link/hw-link-allgather-timeout-950-001.yaml
+      hash: 94b5e556fed8
     - id: hw-link-cqe-error-001
       title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB
       category: link
@@ -593,10 +632,29 @@ namespaces:
       - '{''报错 An error CQE occurred during operator execution. Local information'': ''...''}'
       sig:
       - '(?i)An error CQE occurred during operator execution\.\s*Local information:'
+      - (?i)TASK_UB_INLINE_WRITE
       tok: []
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
-      hash: c72a6c7a3602
+      hash: 3caacd54efcb
+    - id: hw-link-mooncake-transfer-001
+      title: 'A3 两机 P/D 分离：Mooncake transfer failed, ret: -1'
+      category: link
+      tags:
+      - 链路-跨机传输
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''vLLM 发送请求时报 Mooncake transfer failed, ret'': -1}'
+      sig:
+      - (?i)Mooncake transfer failed
+      tok:
+      - HCCL_INTRA_ROCE_ENABLE
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/link/hw-link-mooncake-transfer-001.yaml
+      hash: 5690473866f3
     - id: hw-link-ndr-align-001
       title: NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查
       category: link
@@ -720,6 +778,25 @@ namespaces:
       file: knowledge/hardware/link/hw-link-ubx-plane-down-001.yaml
       hash: 34ce088d62e7
     power:
+    - id: hw-power-hiam-voltage-001
+      title: HiAM 电压获取失败（ALM-0x5E000001）
+      category: power
+      tags:
+      - 供电-HiAM电压
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5E000001
+      sig:
+      - (?i)ALM-0x5E000001
+      - (?i)Failed to obtain voltage on the HiAM
+      tok:
+      - '0x5E000001'
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/power/hw-power-hiam-voltage-001.yaml
+      hash: 518eaeb94d37
     - id: hw-temp-over-limit-001
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
       category: power

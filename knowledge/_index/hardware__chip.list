@@ -9,5 +9,6 @@
 # 本分片：hardware__chip
 id: hw-chip-critical-80f38003-001 | category: chip | title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0 | symptoms: npu-smi 显示 Health 为 Critical | sig: (?i)80F38003; (?i)TaiShan Core Hang Critical Alarm | tags: 芯片底层故障 | platforms: A5-950
 id: hw-chip-disp-ras-81338002-001 | category: chip | title: A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002） | symptoms: npu-smi -t health 显示 Alarm，Error Code 81338002 | sig: (?i)81338002; (?i)TS subsys disp | tags: 芯片-RAS不可纠正 | platforms: A3-910C
+id: hw-chip-health-degraded-001 | category: chip | title: NPU 芯片健康状态降级（ALM-0x56000007） | symptoms: iBMC 上报 ALM-0x56000007 | sig: (?i)ALM-0x56000007; (?i)health state is degraded | tok: 0x56000007 | tags: 芯片-健康降级 | platforms: A3-910C
 id: hw-chip-ub-ecc-vec-001 | category: chip | title: UB 读 ECC 校验失败：VEC instruction error，device 硬件故障 | symptoms: {'算子执行报 VEC instruction error': 'ECC verification failed when the UB is read'} | sig: (?i)VEC instruction error: ECC verification failed when the UB is read; (?i)0xe36300 | tok: 507015; ERROR | tags: 芯片-UB读ECC
 id: hw-ecc-uncorrectable-001 | category: chip | title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断 | symptoms: npu-smi 的 ECC 计数里双比特（Double Bit）错误非 0 | sig: (?i)UncorrectableEccErrorCount; (?i)Uncorrectable \(Fatal\) error | tags: 芯片-ECC

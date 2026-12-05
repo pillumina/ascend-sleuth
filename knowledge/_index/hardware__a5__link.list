@@ -7,6 +7,7 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a5__link
+id: hw-link-allgather-timeout-950-001 | category: link | title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout | symptoms: vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout | sig: (?i)ALLGATHER dispatch timeout; (?i)HCOMM_AICPU_TASK_CACHE | tok: AICPU; ALLGATHER | tags: 链路-UB超时 | platforms: A5-950
 id: hw-link-ndr-align-001 | category: link | title: NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查 | symptoms: nixl register_memory 抛 NIXL_ERR_BACKEND | sig: (?i)Failed to register memory.*Invalid argument \[22\]; (?i)pma_get_dev_pa_seg_page_size | tok: NIXL_ERR_BACKEND | tags: 链路-RDMA注册 | platforms: A5-950
 id: hw-link-ub-mem-unregistered-001 | category: link | title: UB 传输报 103900：本端内存未在连接前注册 | symptoms: ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册 | sig: (?i)Local memory range does not register before connection; (?i)ErrorNo: 103900 | tok: 103900; E19999 | tags: 链路-UB传输 | platforms: A5-950
 id: hw-link-ubx-plane-down-001 | category: link | title: UBX 单平面下电：ub port link down，HCCL 建链超时 | symptoms: UB 端口 link_status down，端口表显示 DOWN | sig: (?i)ub port link down; (?i)ras_code=0x81b18603 | tok: 0x81b18603 | tags: 链路-UB平面 | platforms: A5-950
