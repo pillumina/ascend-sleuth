@@ -1,6 +1,6 @@
 # ascend-sleuth Metrics
 
-本文是 metrics 机制的文档化解释（人读理解用），不是数据存储。指标数据在 [`metrics/timeline.yaml`](../../metrics/timeline.yaml)（生成物；源是 `metrics/timeline.d/<期号>.yaml`，一期一个文件）；机制文档只在机制变化时更新（指标定义、口径、流程），不随每期数据变动。
+本文是 metrics 机制的文档化解释（人读理解用），不是数据存储。中心仓自己的指标数据在 [`metrics/timeline.yaml`](../../metrics/timeline.yaml)（生成物；源是 `metrics/timeline.d/<期号>.yaml`，一期一个文件）；跨部署的现场读数在 [`metrics/field.yaml`](../../metrics/field.yaml)（生成物；源是 `metrics/field.d/<部署>-<时间>.yaml`）。机制文档只在机制变化时更新（指标定义、口径、流程），不随每期数据变动。
 
 读者是跑知识整理收尾、校准闸门、或要引用指标口径的人。只看面板趋势的人不必读。
 
@@ -51,7 +51,11 @@ python3 scripts/build_entry_activity.py             # 重建生成物 metrics/en
 |---|---|---|
 | `metrics/timeline.d/<期号>.yaml` | 时序数据的源：一期一个文件（period / kind / metrics / sources / notes） | 每期（谁做知识整理收尾谁写一个） |
 | `metrics/timeline.yaml` | 生成物：由源重建的聚合（`periods:` 列表，读侧的唯一入口） | 每次源变化后重建（不要手改） |
+| `metrics/field.d/<部署>-<时间>.yaml` | 现场读数的源：一台部署一次一份全量累计快照（只带比率与分母，不带 session id） | 每次知识整理收尾（`scripts/metrics_field.py --apply`） |
+| `metrics/field.yaml` | 现场读数的生成物：各部署最新快照按周累计 | 每次源变化后重建（`scripts/build_field.py`） |
 | `scripts/build_timeline.py` | 聚合重建 / `--check` 校验生成物与源一致（CI 强制） | 随机制 |
+| `scripts/metrics_field.py` | 现场读数的产出命令：本机 `traces/` → 一份部署报告（默认 dry-run，`--apply` 写源并更新本机状态） | 随机制 |
+| `scripts/build_field.py` | 现场读数生成物重建 / `--check`（源形状、部署集合、生成物与源一致） | 随机制 |
 | `docs/guide/metrics.md`（本文） | 机制文档：指标定义、口径、汇总流程、示例 | 机制变化时 |
 | `metrics/gates.yaml` | 阈值与可解读性下限（数据）：新鲜度上限、读入成本线（类视图 `cell_read_soft_tok` / `cell_read_hard_tok`，兜底视图 `fallback_read_soft_tok` / `fallback_read_hard_tok`）、反馈下限、哪些指标分母为 0 即"不可解读" | 判据变化时 |
 | `scripts/metrics_snapshot.py` | 一期快照的单一产出命令：组装诊断侧 + 结构侧 + 内容流程侧（逐块标 `sources`）；撞号自动加后缀 | 随机制 |
@@ -76,6 +80,7 @@ python3 scripts/build_entry_activity.py             # 重建生成物 metrics/en
 | 诊断侧 | `trace_metrics.py`（读 `traces/*.yaml`） | 命中率、误诊率、路由准确率、归因比、按类命中、置信度分布、trace 完整性、Tier 3、反馈捕获、reference 引用/消费点、流程加载与跟随 |
 | 结构侧 | `index_counts.py`（条数，现算）+ `index_read_cost.py`（读入成本，现算）+ `verify_references.py` | `case_total`、`reference_total`、`capacity_by_ns`（每格 `count` + `tok`；成本才是被治理的量）。一次诊断的读入账另有三个分项由 `index_read_cost.py` 现算（兜底视图 / 先验层 / 阶段二候选全文），体检的 `capacity_fallbacks` 取自它 |
 | 内容流程侧 | `log_skill_exec.py` → `tail_exec_log.py --summary` | `content_flow_runs`、`evolve_check_runs`、`evolve_check_no_signal` |
+| 现场读数 | `metrics_field.py`（读本机 `traces/`，按 session 汇成一台部署的全量累计快照）→ `build_field.py` 聚合 | 跨部署的命中率、误诊率、路由准确率（按部署分组、按周累计） |
 | 评测侧 | 交互回放 / golden / issue 回放等按需 | `ixn_*`、`golden_suite`、issue 回放内容验证（口径见下） |
 | 条目使用记录 | `trace_entry_activity.py`（汇总本机诊断，追加 `kind: case` / `kind: ref` / `kind: tool` 行，另写本机明细 `metrics/entry-activity.local/`）+ `settle_trace_feedback.py`（结算现场回报，追加 `resolved` / `misdiagnosed` / `self_resolved` 计数行）；读端是生成物，由 `build_entry_activity.py` 重建 | 条目使用增量（被选中、被加载、解决、误诊、自证解决）、先验三态与消费点 |
 | 工具分布 | 会话日志 → `trace_entry_activity.py` 的 `kind: tool` 行 → `build_entry_activity.py` 生成物的 `tools` 段 | 按工具的次数、耗时 p50/p90、失败与超时数 |
@@ -124,6 +129,27 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 
 案例文件里因此不再有 `confidence` 块：计数搬进记录（历史累计值由 `scripts/migrate_confidence_baseline.py` 搬成 `kind: baseline` 行），分数搬进索引。
 一个量在两处表达时，对不上没有判据说该信哪一处（口径与取舍见 [diagnosis-observability.md](../mechanism/diagnosis-observability.md) 3.4）。
+
+### 现场读数（跨部署）
+
+中心仓（接收各部署上报的仓库）要回答"命中率、误诊率、路由准确率在真实使用里是什么样"，这三个数只有跑过诊断的机器算得出来。做法是让每台部署产一份聚合报告，随知识整理的 PR 提交；明细仍留本机。
+
+```bash
+python3 scripts/metrics_field.py            # dry-run：读本机 traces/，打印这一份会写什么
+python3 scripts/metrics_field.py --apply    # 写 metrics/field.d/<部署>-<时间>.yaml，并更新 .local/field-state.json
+python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干 job 也会重建）
+```
+
+口径：
+
+- 每份报告是**全量累计**，不是增量。现场回报常在诊断收尾之后才到，增量会让这些结论永远进不了聚合。
+- 报告只带白名单字段（`sessions_total`、`tier2_hit`、`routed_accuracy`、`misdiagnosis_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）；带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
+- 本机状态按 session 保存结论；`traces/` 被清理不丢历史，晚到的回报改同一 session。
+- 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
+- 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
+- 没有部署登记表：部署集合来自报告本身。首次写入时部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`），一台机器一份，重 clone 不丢；旧 `.local/deployment-id` 只读并自动迁移。体检只报「已有报告的部署超期」与「一份报告都没有」，从没交过的部署不可见。
+- 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台报过 / M 台近期上报 / K 台超期），不列每台部署的 id 或指标；累计读数卡仍显示本部署标识（自己的，不是别人的）。逐部署明细用 `python3 scripts/metrics_health.py` 的 CLI 看。
+- 现场系列与 `metrics/timeline.yaml` 是两条：前者是各部署的观测，后者是中心仓自己的事实快照，两者不相加。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
 ### 快照 schema（`metrics/timeline.yaml`）
 
@@ -202,8 +228,7 @@ periods:
 （CLAUDE.md「多 agent 协作」：各 worktree 是各自分支副本，合流时显式合并），
 期号唯一性、命名规则与生成物一致性由 `verify_metrics.py --check`、`build_timeline.py --check` 兜底。
 
-工程师不必为此做额外动作：他们只做诊断（本地 trace）+ 回报 fix 结果（结算成条目使用记录的计数行，走知识变更 PR）；
-中心化指标直接从仓库 case 统计，无需工程师提交。
+现场数据分两条路出去，都不要求工程师在诊断时做额外动作：本机运行行留在本机，服务本机评分；跨部署的比率由知识整理收尾那一步产出（`scripts/metrics_field.py --apply`），随同一次 PR 提交。条目使用记录的行**不**进 PR——2026-10 的提交 `6cb330f5` 已按这条把 77 条本机行移出，文件头注也写着同一条。
 
 ```
 0. 记录层（条目使用记录这一层）先落定（同一个知识整理里的结算、汇总、算分与索引重建，组期之前跑完）：
@@ -229,6 +254,7 @@ periods:
    → 不要直接编辑 `metrics/timeline.yaml`（生成物，重建会覆盖；`--check` 会红）
    → 同一天已有同期时生成器会自动加后缀（`…-0913-2`），照它给的期号写
 5. python3 scripts/verify_metrics.py --check 通过后随 PR 提交
+5.5. python3 scripts/metrics_field.py --apply   # 现场读数（跨部署）：写 metrics/field.d/<部署>-<时间>.yaml，随同一个 PR 提交
 ```
 
 ### 季度回顾（固定动作）

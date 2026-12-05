@@ -79,6 +79,8 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 
 ## 流程
 
+> **纯硬件问题不按本节的 case 流程**：证据是 `npu-smi`、BMC/OS/device 日志、错误码时走「硬件域：产条目草案」——产出是签名条目，不是叙述式 case。判域看来源 trace 的 `domain`，没有就问一句。
+
 1. **提取**：从输入中抽出——
    - 症状、执行的命令和输出、排除的假设、root cause、fix
    - **级联噪声**：文档中标注了“次级现象”“不需要单独分析”“误导”的症状——提取为 case 的忽略项（diagnosis 里加一条“忽略 X 级联报错，都是根因后的 noise”）。昇腾调试里极常见——一个根因级联出几十条 secondary error
@@ -93,7 +95,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 框架名与库内目录名不一致时，先看是不是某个目录的上游框架或下游变体（如 `vllm`、`vllm-omni` 都归 `vllm-ascend`）→ 用那个目录，不按字面判成库外框架
    - 对不上任何目录（库外框架）→ 选 `common/`
    - 草稿头记 `# 建议命名空间：<负载类型>/<框架>/<性质>/`；库外框架记它该去的路径，查索引仍用 `common/`
-   - 纯硬件 / CANN / 驱动这类没有框架的 case 记 `common/<性质>/`（两段，不带负载类型）
+   - 主证据在设备面（`npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路计数器）的问题走条目草案；框架栈里报设备错误码的仍落软件 case，用 `related_entries` 链接条目
    - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/skill:knowledge-groom`
    - 命名空间第二段只放框架名。平台差异写 case 的 `platforms` 字段，不按平台、芯片型号或驱动版本开目录
    - 完全没涉及框架（纯硬件/CANN/驱动报错）→ 选项变为 `[1] common/`，人按回车
@@ -128,6 +130,46 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 校验失败 → 标 `needs-structurer-review`（与 `needs-human-review` 区分：前者是格式/语义可疑，后者是语义不明）
 5. **脱敏**：扫描 `Bearer ...`、`sk-...`、`password=`、内网 IP 段 → 替换 `[REDACTED]`。在人确认前，不是事后补救。这是 KB 进私有的第二道防线，第一道是 repo 可见性（见 README）
 6. 人扫一眼确认 root cause 和 fix → done（30 秒内）
+
+## 硬件域：产条目草案
+
+命中硬件域的沉淀**不产 case 草稿**，产条目草案——硬件知识是一条签名对应一张动作表。
+
+**先问两件事**：这个问题的观测面在哪（软件面产 case，设备面产条目）？根因跨面了吗（跨了就查库里有没有能命中的条目）？
+
+| 沉淀时的现场 | 产 case | 产条目 | 链接 |
+|---|---|---|---|
+| 观测面软件，根因也在软件 | 是 | 否 | 否 |
+| 观测面软件，根因设备面，库里已有条目 | 是 | 否 | `related_entries` 指过去 |
+| 观测面软件，根因设备面，没有条目但有设备面签名与真实样本 | 是 | 是（条目草案） | 是 |
+| 观测面软件，根因设备面，只有「升级/换件后好了」 | 是 | 否（根因写进 case） | 否 |
+| 观测面设备面 | 否 | 是 | 否 |
+
+判据是条目的契约：**签名唯一决定动作 + 有可回放的样本**。凑不齐就不写条目——「升级后好了」是根因结论，
+不是可检索的签名，硬写成条目会造出一条永远不命中或乱命中的规则。
+
+case 与条目同一次沉淀产出时放**同一个 PR**；只有 case 时，`root_cause` 里写清跨面结论。
+没有条目又该有的，记一条「缺条目」信号（evolve-check）。
+
+产出两份，落共享 inbox：
+
+- `postmortems/inbox/<id>.entry.yaml`：条目本体（`family` + `cases:`，字段见
+  `knowledge/hardware/_meta/entry-schema.yaml`），可带一个 `draft:` 块记出处；升格时剥掉。
+- `postmortems/inbox/<id>-postmortem.md`：现象、日志摘录、动作与结果；只作证据，不进库。
+
+条目要现填的六项：现象签名（正则可回放）、层级、日志摘录、命中条目或在库里的新签名、动作与结果、是否复发。
+`verified: true` 要求 `sample_log` 至少一个真实日志片段能命中签名；拿不到日志就标 `verified: false`，
+它进复核队列而不是被拒。
+
+校验与升格是确定性脚本，不走 groom 的 case 评估：
+
+```
+python3 scripts/promote_entry_draft.py postmortems/inbox/<id>.entry.yaml --check
+python3 scripts/promote_entry_draft.py postmortems/inbox/<id>.entry.yaml
+```
+
+`--check` 只校验；去掉后写入 `knowledge/hardware/<层级>/<id>.yaml`。与既有条目同签名会被拒绝，先合并；
+目标已存在时加 `--update` 修订。写完按知识修改流程开 PR，索引由主干重建 job 生成。
 
 ## 产出位置
 

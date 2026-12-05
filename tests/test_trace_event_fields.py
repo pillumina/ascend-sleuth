@@ -78,6 +78,56 @@ class EventFieldTest(unittest.TestCase):
                             for e in vt.check_trace(entry, vocab, True, False)))
 
 
+class SourceAnalysisFieldTest(unittest.TestCase):
+    """source_analysis 的取码字段：verify 恒必填，跳过要写理由，取过码要留证。"""
+
+    def check(self, *events, strict=False):
+        entry = {"sessionId": "s1", "doc": make_doc(trace=list(events)), "error": None}
+        return vt.check_trace(entry, load_vocab(ROOT), strict, False)
+
+    def event(self, **kw):
+        base = {"role": "agent", "step": 5, "action": "source_analysis",
+                "output": "源码分析：本机无缓存，先取回再核签名"}
+        base.update(kw)
+        return base
+
+    def test_missing_verify_is_reported(self):
+        errs = self.check(self.event(tool_calls=["log-stack"]))
+        self.assertTrue(any("缺 verify" in e for e in errs), errs)
+
+    def test_skipped_requires_reason(self):
+        errs = self.check(self.event(verify="skipped"))
+        self.assertTrue(any("verify=skipped 但 reason 为空" in e for e in errs), errs)
+
+    def test_skipped_with_reason_passes(self):
+        errs = self.check(self.event(verify="skipped",
+                                     reason="签名只命中公共前缀，没定到仓"))
+        self.assertFalse(any("source_analysis" in e for e in errs), errs)
+
+    def test_invalid_verify_is_reported(self):
+        errs = self.check(self.event(verify="hitt", repo="r/x", ref="main", fetch_exit=0))
+        self.assertTrue(any("不在 hit / miss / skipped 词表" in e for e in errs), errs)
+
+    def test_fetch_requires_repo_ref_and_exit(self):
+        errs = self.check(self.event(verify="miss"))
+        self.assertTrue(any("缺 repo、ref、fetch_exit" in e for e in errs), errs)
+
+    def test_fetch_with_fields_passes(self):
+        errs = self.check(self.event(verify="hit", repo="Ascend/MindSpeed-MM",
+                                     ref="master", fetch_exit=0))
+        self.assertFalse(any("source_analysis" in e for e in errs), errs)
+
+    def test_legacy_trace_is_only_strict(self):
+        entry_doc = make_doc(trace=[self.event(tool_calls=["log-stack"])])
+        entry_doc.pop("transitions")
+        entry = {"sessionId": "s1", "doc": entry_doc, "error": None}
+        vocab = load_vocab(ROOT)
+        self.assertFalse(any("缺 verify" in e
+                             for e in vt.check_trace(entry, vocab, False, False)))
+        self.assertTrue(any("缺 verify" in e
+                            for e in vt.check_trace(entry, vocab, True, False)))
+
+
 class TopLevelFieldTest(unittest.TestCase):
     def check(self, doc, known=None):
         entry = {"sessionId": "s1", "doc": doc, "error": None}

@@ -6,7 +6,7 @@
 
 | 形态 | 命令 | 用在什么时候 |
 |---|---|---|
-| 已知仓 | `python3 scripts/src_fetch.py <repo> --ref <tag\|commit>` | 报错已经指向具体仓（`--list` 看已知表） |
+| 已知仓 | `python3 scripts/src_fetch.py <repo> --ref <tag\|commit>`（省略 `--ref` 取默认分支） | 报错已经指向具体仓（`--list` 看已知表） |
 | 不知道仓 | `python3 scripts/src_fetch.py --find "<报错签名>" --ref <版本>` | 只知道接口前缀与算子名（`aclnn*`、`Hccl*`、`ge::`、`aclrt*`…） |
 
 辅助开关：`--offline`（`--find` 只给候选、不联网）、`--self-test`（校验数据目录与真实签名用例）、`--list-versions`（本地已有版本，命中即复用）、`--prune`（按 `--ref` 手工删版本目录，无自动 GC）、`--url`（私有/内网仓）、`--dest`（换缓存根，默认主检出 `src-code/`）。
@@ -61,7 +61,7 @@ exit 3 之后按这个顺序继续，前四步都不需要工程师：
 2. **再看可枚举组织**：`--list-orgs` 看有哪些组织、哪个可枚举；`--list-org-repos cann` 现枚举该组织的仓与说明。GitCode 组织匿名可枚举，这一步不需要账号。断网时加 `--offline`，只列目录里登记过的仓。
 3. **再搜仓名**：上面两步都没有目标仓时，用 `gh search repos <关键词>` 或 web 搜索报错里的接口名、算子名、库名，得到 `org/repo` 形态的仓名。
 4. **取回并验证**：`python3 scripts/src_fetch.py <org/repo> --ref <版本> --verify "<签名>"`。exit 0 才算拿到证据。直接给 `org/repo` 取源码时先试 GitHub、再试 GitCode；走 `--find` 且带 `--org` 时先按该组织的 host 试，再试另一个。只在 GitCode 上有的仓因此不用另找地址；只有私有仓或两个 host 都取不到时，才从仓页面取克隆地址配 `--url`。
-5. **最后才问工程师**：验证不过、或版本定不下来时，问一句。
+5. **最后才问工程师**：验证不过、或要判部署版本而版本定不下来时，问一句。
 
 **定不下来时问的那一句**（绑定在 `collect-gates.yaml` 的 `source-location` 闸门，探询纪律同其它闸门：只问一次、只问一句）：
 「这个报错在你们那的 CANN 安装目录里落在哪个子目录？」附上候选表让他回编号。安装目录的子目录名就是仓名，比任何描述都准。

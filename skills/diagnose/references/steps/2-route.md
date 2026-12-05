@@ -4,6 +4,34 @@
 > **完成判据**：`triage` 事件写了 `workload_type` / `workload_type_source` / `routed`；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。
 > **本步产出**：`triage` / `triage_semantic` 事件、两条 `reference_lookup` 事件。
 
+## 先判归属：硬件还是软件
+
+加载 `triage-tree.yaml` 之前，先读仓库根的 `domains.yaml`（域注册表）。它登记非默认域与各自的知识根；
+判域用的签名在条目里，经索引读：对每个非默认域，读 `knowledge/_index/<域名>.list`（一行一条，
+`sig` 列是条目 `signature` 的正则，`file` 列是条目路径）。
+
+对工程师粘贴的内容逐条 `re.search`（整段文本、`re.S`）。命中即该域：一句话说明归属与判据，
+读该域在 `domains.yaml` 里 `flow_appendix` 指向的流程附录，**跳过本步后面的负载类型与性质判断**。
+
+没有命中 → 落默认域，按下面原有的两步走；这种情况不写 `domain` 与 `domain_source`（缺省即软件域）。
+
+**命中前提是主证据在设备面**：贴的是 `npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路/供电计数器，
+才按设备面走。框架栈里出现设备错误码不换域——同一签名（如 `EI0002`）在软件面可能对应多种根因，
+它是软件 case 的线索，不是换域的理由。
+
+不确定视图新不新时，跑 `python3 scripts/build_index.py --check`（只读，不写文件）看覆盖是否完整；
+报不完整、或视图读不到，就直接读该域知识根下的条目文件，按 `signature` 匹配——**只读，不要跑重建**：
+重建会改工作区里的生成物，而生成物归主干重建 job 管；没有重建 job 的部署由人在 main 上跑
+`rebuild_generated.py --sync`，也不在诊断会话里做。这一窗口与软件 case 的「新 case 还没进索引」
+是同一类，不是硬件域独有的失效。
+
+为什么读视图而不另立一张签名清单：签名只写在条目里，视图是它的生成物。两张手写清单会漂移——
+实现时链路的 fallback 签名就漏在旧清单外，只贴心跳丢失行时该域不会被判到。
+
+判归属是声明不是锁定：证据与判断冲突时以证据为准并改判。`triage` 事件加两个字段：
+`domain`（`hardware` / `software`）、`domain_source`（`signature` / `user` / `corrected` / `fallback`）与 `layer`（硬件域的 chip / board / server / link / power / cluster；`category` 留空）；
+顶层 `domain` 记会话最终归属，缺省不写。
+
 加载 `triage-tree.yaml`。它给两样东西：`workload_types:`（合法负载类型 + 每种负载类型的目录面与检索顺序）与
 `natures:`（三个性质分支：`interrupt` / `precision` / `performance`，各带 `category` 与症状正则）。
 **负载类型与性质不互相竞争**：负载类型由步骤 1 的负载类型那一行确定（材料 / 问他 / 框架名，四档见步骤 1），

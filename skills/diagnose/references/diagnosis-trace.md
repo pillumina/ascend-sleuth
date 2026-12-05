@@ -16,12 +16,16 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 ### `triage` 事件（Tier-1 路由决策）
 
-字段 `{action: triage, workload_type, workload_type_source, branch, category, routed, output, reason}`：
+字段 `{action: triage, domain, domain_source, layer, workload_type, workload_type_source, branch, category, routed, output, reason}`：
 
 - **`routed` 必写**，值是被路由到的 namespace 列表（按该负载类型 `search_namespaces` 的顺序，如 `["inference/vllm-ascend", "common"]`）。负载类型必须在 `routed` 的目录前缀里看得到。
 - **没命中任何分支也要写 `routed: []`，不要省略这个字段**——省略会被结算读成「未记录」，而「未记录」与「没错」在数据上同形（路由准确率的分母与 router 错例池都取这个字段）。
 - 命中分支后走了语义兜底，另记 `triage_semantic`（带 `namespace` + `category`）：它同样计入路由准确率，**不要只留 triage 而不带 routed**。
 - 完全无法分类时写 `routed: []`，并在 `reason` 里写明「无可用 namespace（原因）」，然后按流程走 Tier 3。
+
+**`domain` 与 `domain_source`**：判域发生时写。硬件域同时写 `layer`（chip / board / server / link / power / cluster），`category` 留空——它只装软件性质（interrupt / precision / performance），混进层级会让软件侧的统计不可比。`domain` 取 `hardware` / `software`；`domain_source` 取 `signature`（日志签名命中）/ `user`（工程师指定）/ `corrected`（证据反转后改判）/ `fallback`（硬件表未命中，回落软件域）。软件域未发生判域时不写这两个字段。
+
+**`root_cause_domain` 与 `root_cause_layer`**：收尾时根因跨面才写——观测面是软件、根因在设备面时写 `root_cause_domain: hardware` 与对应的 `root_cause_layer`；缺省即同面，不写。它只用于统计与面板，不参与路由。
 
 **`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace——它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
 
@@ -204,7 +208,9 @@ sediment_candidates:
 
 记一条 `source_analysis` 时，除 `tool_calls` 外，把这次取源码的事实写进同一事件：`repo`（`org/repo`，与 `source-catalog.d` 同一写法）、`ref`（版本）、`fetch_exit`（`src_fetch.py` 的退出码整数）、`verify`（hit / miss / skipped）。
 
-`fetch_exit` 与 `verify` 不写时读数按"未记录"分字段计，不回填；两值越界由 `trace_metrics.py` 报违规，不中断整张表。仓与版本按原值计数，别名不合并：同一仓写成两种名字就算两种写法，要合并先在 `source_catalog` 统一写法再记。汇总入口：`python3 scripts/trace_metrics.py --source-usage`（只进人读输出与 `--json`，不进 `--emit-yaml` 快照）。
+`verify` 必填。跳过取源码（`verify: skipped`）在 `reason` 写为什么没取；取过源码（`verify` 为 `hit` 或 `miss`）时 `repo`、`ref`、`fetch_exit` 必填。`skipped` 缺 `reason`、取过源码缺三项，收尾自检报出；没有 `transitions` 的旧单不回填。
+
+旧单不写 `fetch_exit` 与 `verify` 时，读数按"未记录"分字段计，不回填；`verify` 越界由收尾自检报出，两值越界另由 `trace_metrics.py` 报违规，不中断整张表。仓与版本按原值计数，别名不合并：同一仓写成两种名字就算两种写法，要合并先在 `source_catalog` 统一写法再记。汇总入口：`python3 scripts/trace_metrics.py --source-usage`（只进人读输出与 `--json`，不进 `--emit-yaml` 快照）。
 
 ## agent 事件分两层（output 给用户 / reason 记决策依据，缺一不可）
 

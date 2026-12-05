@@ -44,7 +44,9 @@ try:
 except ImportError:
     sys.exit("需要 PyYAML：pip install pyyaml")
 
+import _domains
 from _cli import main_entry
+from _entry import iter_case_files
 from _yaml import load_file  # noqa: E402  （解析后端单一事实源）
 from exec_log_path import resolve_traces
 from _trace_state import case_kind, derive, is_terminal, load_vocab  # noqa: E402  （traces/ 锚主检出，worktree 里没有）
@@ -54,6 +56,37 @@ VALID_ROLES = {"signature-source", "fix-methodology", "root-cause-context"}
 VALID_CATEGORIES = {"interrupt", "precision", "performance"}
 VALID_SEVERITIES = {"benign", "service-affecting", "data-loss-risk"}
 VALID_FIX_TYPES = {"env-var", "config-change", "code-patch", "pending-investigation"}
+
+_ENTRY_ID_CACHE = {}
+
+
+def entry_ids(root: Path | None) -> set:
+    """非默认域的条目 id；`related_entries` 的校验分母。"""
+    if root is None:
+        return set()
+    key = str(root.resolve())
+    if key in _ENTRY_ID_CACHE:
+        return _ENTRY_ID_CACHE[key]
+    ids = set()
+    domains = _domains.load_registry(root)
+    default = _domains.default_domain(domains)
+    prefixes = _domains.root_prefixes(domains)
+    for path, rel in iter_case_files(root):
+        name = _domains.domain_of(rel, prefixes)
+        if not name or name == default:
+            continue
+        if any(part.startswith("_") for part in Path(rel).parts):
+            continue
+        try:
+            doc = load_file(path) or {}
+        except yaml.YAMLError:
+            continue
+        for case in doc.get("cases") or []:
+            if isinstance(case, dict) and case.get("id"):
+                ids.add(str(case["id"]))
+    _ENTRY_ID_CACHE[key] = ids
+    return ids
+
 
 REQUIRED_FIELDS = ("id", "title", "category", "symptoms", "quickly_check",
                    "diagnosis", "root_cause", "fix", "severity", "fix_type")
@@ -123,6 +156,15 @@ def check_case(case, path: Path, ref_index: dict, fail, warn, root: Path | None 
         fail(f"{where}: category 非法 `{case.get('category')}`（合法：{sorted(VALID_CATEGORIES)}）")
     if case.get("severity") not in VALID_SEVERITIES:
         fail(f"{where}: severity 非法 `{case.get('severity')}`（合法：{sorted(VALID_SEVERITIES)}）")
+    related = case.get("related_entries")
+    if related is not None:
+        if not isinstance(related, list) or not all(isinstance(x, str) and x for x in related):
+            fail(f"{where}: related_entries 应为非空字符串组成的列表")
+        else:
+            known = entry_ids(root)
+            for rid in related:
+                if rid not in known:
+                    fail(f"{where}: related_entries 指向不存在的条目 `{rid}`（只认非默认域的条目 id）")
     if case.get("fix_type") not in VALID_FIX_TYPES:
         fail(f"{where}: fix_type 非法 `{case.get('fix_type')}`（合法：{sorted(VALID_FIX_TYPES)}）")
 
@@ -348,7 +390,22 @@ def collect_targets(root: Path, args):
     def is_view(p: Path) -> bool:
         return p.name.startswith("_") or any(part.startswith("_index") for part in p.parts)
 
-    return [p for p in paths if not is_view(p)]
+    # 非默认域的条目按域声明校验（scripts/check_signature_entry.py），不走软件 case 的
+    # 必填字段与三个枚举——两套字段不同，混在一处会把硬件条目判成缺 quickly_check。
+    domains = _domains.load_registry(root)
+    default = _domains.default_domain(domains)
+    prefixes = _domains.root_prefixes(domains)
+    skip_heads = {head for head, name in prefixes.items() if name != default}
+    kb_root = (root / "knowledge").resolve()
+
+    def under_other_domain(p: Path) -> bool:
+        try:
+            rel = p.resolve().relative_to(kb_root)
+        except ValueError:
+            return False
+        return bool(rel.parts) and rel.parts[0] in skip_heads
+
+    return [p for p in paths if not is_view(p) and not under_other_domain(p)]
 
 
 def main():

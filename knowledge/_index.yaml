@@ -434,6 +434,40 @@ namespaces:
       tok: []
       file: knowledge/common/precision/COMMON-TP-SEED-UNSYNCED.yaml
       hash: 2adab28a8711
+  hardware:
+    chip:
+    - id: hw-chip-critical-80f38003-001
+      title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0
+      category: chip
+      tags:
+      - 芯片底层故障
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - npu-smi 显示 Health 为 Critical
+      sig:
+      - (?i)80F38003
+      - (?i)TaiShan Core Hang Critical Alarm
+      tok: []
+      file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
+      hash: 7d387cc88e80
+    server:
+    - id: hw-drvfw-mismatch-001
+      title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败
+      category: server
+      tags:
+      - 整机-驱动与固件配套
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - npu-smi info 取不到设备信息
+      sig:
+      - (?i)dcmi module initialize failed
+      tok: []
+      file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
+      hash: 7ee10b5dbfca
   inference/sglang:
     interrupt:
     - id: SGL-PD-HEAP-001

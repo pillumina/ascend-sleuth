@@ -1658,13 +1658,43 @@ return {
         })
       }
       const main = await mainCheckoutOf(cwd)
-      const dep = String(main || cwd || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()
+      // 与 scripts/entry_activity.deployment() 同一套优先级：环境变量 → 用户配置
+      // ~/.config/ascend-sleuth/deployment-id → sleuth.config.yaml → 旧 .local → 目录名。
+      let dep = String(process.env.ASCEND_SLEUTH_DEPLOYMENT || '').trim()
+      if (!dep) {
+        try {
+          const base = String(process.env.ASCEND_SLEUTH_CONFIG_DIR || '').trim()
+            || (process.platform === 'win32'
+              ? String(process.env.APPDATA || '')
+              : String(process.env.XDG_CONFIG_HOME || '')
+                || ((process.env.HOME || process.env.USERPROFILE || '') + '/.config'))
+          if (base) {
+            const id = String(await fs.readText(base.replace(/\\/g, '/').replace(/\/+$/, '') + '/ascend-sleuth/deployment-id')).trim()
+            if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) dep = id
+          }
+        } catch (e) { /* 没配置就继续 */ }
+      }
+      if (!dep) {
+        try {
+          const cfgText = await fs.readText(await fs.resolve('sleuth.config.yaml', { cwd: cwd || main }))
+          const cfg = parseYaml(cfgText) || {}
+          const name = String((cfg.deployment || {}).name || '').trim()
+          if (name) dep = name
+        } catch (e) { /* 没配置就继续 */ }
+      }
+      if (!dep) {
+        try {
+          const id = String(await fs.readText(await fs.resolve('.local/deployment-id', { cwd: main || cwd }))).trim()
+          if (id) dep = id
+        } catch (e) { /* 没生成过就回退目录名 */ }
+      }
+      if (!dep) dep = String(main || cwd || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()
       let file = (dep && names.indexOf(dep + '.yaml') >= 0) ? (dep + '.yaml') : null
       if (!file && names.length === 1) file = names[0]
       if (!file) {
         return Object.assign(out, {
           ok: false, missingProduct: true, files: names,
-          error: '目录里没有与主检出目录名同名的生成物（期望 ' + (dep || '?') + '.yaml），'
+          error: '目录里没有与当前部署标识同名的生成物（期望 ' + (dep || '?') + '.yaml），'
             + '现有 ' + names.join('、') + '：部署改名或换了机器时，面板不替读者挑一份来显示',
         })
       }
@@ -2100,6 +2130,93 @@ return {
       }
     }
 
+    // ---- 现场读数（metrics/field.yaml）----
+    // 生成物把条目压成**行内流映射**（`- {id: …, routed_accuracy: {ok: 1, total: 2}}`），
+    // 所以逐行 `parseInlineMap` 就够，不必再写一层缩进状态机。
+    // 与 timeline 分开成两个独立结果：field.yaml 读不到不影响期次、累计读数与判决。
+    function parseFieldView(text) {
+      const out = { asOf: null, reviewWindowDays: 90, stale_days: 14, deployments: [], weeks: [],
+                    entries: [], references: [] }
+      let section = null
+      for (const raw of String(text || '').split(/\r?\n/)) {
+        const line = raw.replace(/\s+#.*$/, '').trimEnd()
+        if (!line) continue
+        const body = line.trimStart()
+        if (body.startsWith('#')) continue
+        const indent = line.length - body.length
+        if (indent === 0) {
+          const m = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(body)
+          if (!m) { section = null; continue }
+          if (m[1] === 'as_of') { out.asOf = parseFlowValue(m[2]); section = null }
+          else if (m[1] === 'review_window_days') {
+            out.reviewWindowDays = Number(parseFlowValue(m[2])) || 90
+            section = null
+          } else if (m[1] === 'stale_days') {
+            out.stale_days = Number(parseFlowValue(m[2])) || 14
+            section = null
+          } else if (['deployments', 'weeks', 'entries', 'references'].indexOf(m[1]) >= 0 && !m[2]) {
+            section = m[1]
+          } else section = null
+          continue
+        }
+        if (!section) continue
+        const m = /^-\s*(\{.*\})\s*$/.exec(body)
+        if (m) out[section].push(parseFlowValue(parseInlineMap(m[1])))
+      }
+      // 声明了条目却一条都没解析出来 = 解析器与结构不符，不等于"没有数据"。
+      const hasItems = /^\s{2}-\s+/m.test(String(text || ''))
+      const parsed = out.deployments.length + out.weeks.length
+        + out.entries.length + out.references.length
+      out.integrity = (hasItems && parsed === 0) ? 'unparsed' : 'ok'
+      return out
+    }
+    // 面板只需要团队合计与覆盖计数；逐部署的 id / owner / 指标不出 host。
+    // 数据最小化放在这一层：客户端、devtools 或后续组件拿到的都只是聚合。
+    function _ageDaysOf(value) {
+      const t = Date.parse(String(value || ''))
+      return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
+    }
+    function sanitizeField(view) {
+      const deps = Array.isArray(view.deployments) ? view.deployments : []
+      const limit = Number(view.stale_days) || 14
+      const within = deps.filter((d) => {
+        const age = _ageDaysOf(d.last_report)
+        return age !== null && age <= limit
+      }).length
+      const stale = deps.filter((d) => {
+        const age = _ageDaysOf(d.last_report)
+        return age !== null && age > limit
+      }).length
+      const weeks = (view.weeks || []).map((w) => {
+        const out = Object.assign({}, w)
+        const n = Array.isArray(out.deployments) ? out.deployments.length : (out.deployment_count || 0)
+        delete out.deployments
+        out.deployment_count = n
+        return out
+      })
+      return {
+        asOf: view.asOf,
+        reviewWindowDays: view.reviewWindowDays,
+        coverage: { registered: deps.length, recent: within, stale: stale, left: 0 },
+        weeks: weeks,
+        entries: view.entries || [],
+        references: view.references || [],
+      }
+    }
+    async function loadField(cwd) {
+      try {
+        const target = await fs.resolve('metrics/field.yaml', { cwd })
+        const text = await fs.readText(target)
+        return Object.assign({ ok: true }, sanitizeField(parseFieldView(text)))
+      } catch (e) {
+        return {
+          ok: false,
+          error: 'field.yaml 不可读: ' + String(e && e.message || e)
+            + '（跑 python3 scripts/build_field.py 重建）',
+        }
+      }
+    }
+
     // ---- 人读定位报告（这单要交付出去的那份东西）----
     // 只读文本，不改写；报告名取 trace 的 `report_file`（缺字段时按同名规则回退
     // `<trace 同名>.report.md`，与 diagnose 的产出规则一致）。限长避免把整份报告塞进 RPC
@@ -2215,6 +2332,12 @@ return {
       const res = await runMetricsHealth(cwd, policy)
       if (!res.ok) return res
       const v = res.verdict
+      // 面板只拿合计与线索；逐人明细留在 CLI 的 --json 里，不出 host。
+      if (v && v.field) {
+        delete v.field.per_deployment
+        delete v.field.local_deployment
+        delete v.field.unregistered
+      }
       try {
         v.drift = { declared: await countIndexEntries(cwd), disk: await countCaseFiles(cwd) }
       } catch (e) {
@@ -3122,7 +3245,8 @@ return {
     // 由 panel_render_check 按调用点核，新增一条就得多改两处契约）。
     //   `periods`       ← metrics/timeline.yaml（期次与趋势）
     //   `entryActivity` ← metrics/entry-activity/<部署>.yaml（条目使用、工具分布、冷条目）
-    // 两条各自成败：timeline 读不到不影响累计读数那一块，反之亦然。
+    //   `field`         ← metrics/field.yaml（各部署上报的现场读数，见 ADR-0013）
+    // 三条各自成败：一条读不到不影响另外两块。
     const metricsDisposer = harness.handle('ascend-metrics-load', async (args) => {
       if (!fs) return needFs()
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
@@ -3130,7 +3254,8 @@ return {
       const repoCwd = await resolveRepoCwd(sessionId)
       const tl = await loadTimeline(repoCwd)
       const ea = await loadEntryActivity(repoCwd, cwd)
-      return Object.assign({}, tl, { entryActivity: ea })
+      const field = await loadField(repoCwd)
+      return Object.assign({}, tl, { entryActivity: ea, field })
     })
 
     const autocloseDisposer = harness.handle('ascend-autoclose-state', async (args) => {

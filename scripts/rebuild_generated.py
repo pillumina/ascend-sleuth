@@ -33,6 +33,7 @@ BUILDERS = (
     "scripts/build_triage_tree.py",
     "scripts/build_timeline.py",
     "scripts/build_entry_activity.py",
+    "scripts/build_field.py",
 )
 
 CHECKS = (
@@ -45,6 +46,7 @@ CHECKS = (
     ("scripts/build_triage_tree.py", ("--check",)),
     ("scripts/build_timeline.py", ("--check",)),
     ("scripts/build_entry_activity.py", ("--check",)),
+    ("scripts/build_field.py", ("--check",)),
 )
 
 COMMIT_MESSAGE = "chore: rebuild generated views"

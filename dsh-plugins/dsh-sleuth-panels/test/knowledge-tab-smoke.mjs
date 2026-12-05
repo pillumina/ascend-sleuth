@@ -4,7 +4,7 @@
 // 跑法：node dsh-plugins/dsh-sleuth-panels/test/knowledge-tab-smoke.mjs
 //
 // 它证明不了真实页面的排版与点击：
-//   客户端：默认态 / 落后态 / 开关关闭 / 空态（无远端）/ 失败态（超时、非检出、
+//   客户端：加载中（结构先出、读数占位、重读期间锁动作）/ 默认态 / 落后态 / 开关关闭 / 空态（无远端）/ 失败态（超时、非检出、
 //           脚本缺失、远端列表读不到）/ 离线授权与已关闭 / 从未核对 / 未拉取 / 合并结果三种 /
 //           保存与同步发出的 RPC 与参数 / 有未保存改动时的按钮态；
 //   宿主半：三条 ascend-kb-sync-* 端点的 JSON 形状（对齐 scripts/kb_sync.py 与
@@ -176,6 +176,23 @@ function hasClass(tree, cls) {
     if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes(cls)) hit = true
   })
   return hit
+}
+function countClass(tree, cls) {
+  let n = 0
+  walk(tree, el => {
+    if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes(cls)) n += 1
+  })
+  return n
+}
+// 提示条按版面顺序取：两条同屏时要能断言谁在上、谁带动作。
+function bannersOf(tree) {
+  const out = []
+  walk(tree, el => {
+    if (el.props && typeof el.props.className === 'string' && el.props.className.split(/\s+/).includes('sleu-kb-banner')) {
+      out.push({ key: el.props.key, cls: el.props.className, text: textOf(el) })
+    }
+  })
+  return out
 }
 
 // ── 客户端：装配整页并渲染知识库子页 ────────────────────────────────────────
@@ -519,7 +536,284 @@ section('[知识库 · 客户端] 默认 origin 不存在：不误报解析不�
   check(text.indexOf('本机与远端一致') >= 0, '其余状态照常显示', text.slice(0, 200))
 }
 
-section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架屏')
+section('[知识库 · 客户端] 加载中：结构先出，读数占位')
+{
+  // 首屏读数没回来之前：页面结构照常出，读数位是占位条，提示条说「正在读取」。
+  // 加载中不写「没有远端」「未记录」这类结论——那会被读成读到了坏结果。
+  // 占位条按条数钉：四个读数 + 五行「来源：」+ 归属仓一行 = 10 条，少一条就是某一处漏了 pending 分支。
+  let resolveShow = null
+  const pendingShow = new Promise((resolve) => { resolveShow = resolve })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => pendingShow })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0, '提示条说正在读取', text.slice(0, 200))
+  check(text.indexOf('本机版本') >= 0 && text.indexOf('同步源') >= 0 && text.indexOf('自动检查更新') >= 0,
+    '结构先出：读数标签、同步源卡片与开关都在', text.slice(0, 400))
+  const BAD = ['本机没有配置远端', '读不到远端列表', '同步源无处可选', '未记录', '未核对', '读不出',
+    '从未核对', '归属仓：读不到', '未读到配置', '读取失败', '离线部署', '读不到同步状态']
+  const bad = BAD.filter(word => text.indexOf(word) >= 0)
+  check(bad.length === 0, '加载中不冒充坏结论', bad.join('、') + ' | ' + text.slice(0, 400))
+  check(countClass(tree, 'sleu-kb-bar') === 10, '占位条 10 条（四个读数、五行「来源：」、归属仓一行）',
+    String(countClass(tree, 'sleu-kb-bar')))
+  check(countClass(tree, 'sleu-kb-bspin') === 1, '提示条带一个 spinner', String(countClass(tree, 'sleu-kb-bspin')))
+  check(!hasClass(tree, 'sleu-kb-skel') && !hasClass(tree, 'is-ready'),
+    '不再有整块的旧骨架屏，也还没进入淡入态')
+  check(!!selectByLabel(tree, '同步源远端') && !!selectByLabel(tree, '同步源分支'),
+    '同步源卡片是表单态（两个下拉都在），不是空态文案')
+  check(optionsOf(tree).filter(t => t === '读取中').length === 2, '两个下拉都显示「读取中」',
+    JSON.stringify(optionsOf(tree)))
+  check(!!findByProp(tree, 'aria-busy', 'true'), '加载中整块标 aria-busy')
+  check(switchesOf(tree).every(el => el.props.disabled === true), '加载中禁用开关')
+  check(selectsOf(tree).every(el => el.props.disabled === true), '加载中禁用下拉')
+  check(!findButton(tree, '重试') && !findButton(tree, '立即同步'), '加载中不给动作按钮')
+
+  resolveShow(showPayload())
+  const done = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const doneText = textOf(done)
+  check(doneText.indexOf('正在读取本机状态') < 0 && doneText.indexOf('v1a2b3c') >= 0,
+    '读数到位后占位换成真值', doneText.slice(0, 240))
+  check(countClass(done, 'sleu-kb-bar') === 0 && countClass(done, 'sleu-kb-bspin') === 0,
+    '到位后没有占位条与 spinner', String(countClass(done, 'sleu-kb-bar')))
+  check(hasClass(done, 'is-ready'), '到位后整块进入淡入态（is-ready）')
+  check(!findByProp(done, 'aria-busy', 'true'), '到位后不再标 aria-busy')
+}
+
+section('[知识库 · 客户端] 已有读数时点「重试」：提示条给进行中反馈，动作锁住')
+{
+  // 远端列表读不到 → 提示条给「重试」。一次重读在宿主起三个 Python 子进程：
+  // 重读期间提示条要说正在读取、已有读数留着、动作锁住，连点不到第二次。
+  let resolveRetry = null
+  const retryShow = new Promise((resolve) => { resolveRetry = resolve })
+  let shown = 0
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      if (shown > 1) return retryShow
+      const payload = showPayload()
+      payload.targets = { ok: false, code: 'E_NO_SCRIPT', message: '脚本 scripts/pr_status.py 不存在' }
+      return payload
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(!!findButton(tree, '重试'), '读不到远端列表时给「重试」')
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0, '重读期间提示条说正在读取', text.slice(0, 200))
+  check(text.indexOf('v1a2b3c') >= 0 && countClass(tree, 'sleu-kb-bar') === 0,
+    '重读期间已有读数留着，不回占位', text.slice(0, 240))
+  check(countClass(tree, 'sleu-kb-bspin') === 1 && !!findByProp(tree, 'aria-busy', 'true'),
+    '重读期间带 spinner 并标 aria-busy')
+  check(!findButton(tree, '重试'), '重读期间「重试」让位，连点不到')
+  check(switchesOf(tree).every(el => el.props.disabled === true)
+    && selectsOf(tree).every(el => el.props.disabled === true), '重读期间开关与下拉锁住')
+  const showCalls = calls.filter(c => c.endpoint === 'ascend-kb-sync-show').length
+  check(showCalls === 2, '只发出一次重读', String(showCalls))
+
+  resolveRetry(showPayload())
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const doneText = textOf(tree)
+  check(doneText.indexOf('正在读取本机状态') < 0 && doneText.indexOf('落后 12 个提交') >= 0,
+    '重读完成后提示条换成真实状态', doneText.slice(0, 240))
+  check(!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === false),
+    '重读完成后动作解锁')
+}
+
+section('[知识库 · 客户端] 首屏读取失败后点「重试」：回到加载中')
+{
+  // 首屏整条读取失败（调用不到端点）：提示条给原因与「重试」，不留占位条；点「重试」回到加载中。
+  let resolveRetry = null
+  const retryShow = new Promise((resolve) => { resolveRetry = resolve })
+  let shown = 0
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      return shown > 1 ? retryShow : Promise.reject(new Error('调用不到读取端点'))
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(text.indexOf('读取失败：调用不到读取端点') >= 0 && !!findButton(tree, '重试'),
+    '首屏读取失败：提示条给原因与「重试」', text.slice(0, 240))
+  check(countClass(tree, 'sleu-kb-bar') === 0, '失败态不留占位条', String(countClass(tree, 'sleu-kb-bar')))
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && countClass(tree, 'sleu-kb-bar') === 10,
+    '点「重试」回到加载中：提示条说正在读取，读数位回到占位条', text.slice(0, 240))
+  check(!findButton(tree, '重试') && switchesOf(tree).every(el => el.props.disabled === true),
+    '重读期间「重试」让位，动作锁住')
+  resolveRetry(showPayload())
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('v1a2b3c') >= 0 && !findByProp(tree, 'aria-busy', 'true'),
+    '重读成功后读数到位、动作解锁')
+}
+
+section('[知识库 · 客户端] 首屏整条读取失败：各槽位统一说「读不到」')
+{
+  // 调用不到读取端点时没有任何读数可看：四个读数、来源一行、同步源卡片与归属仓一行都说
+  // 「读不到」，不写「从未核对」「未记录」「读不到远端列表」这类没读到就下的结论。
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => Promise.reject(new Error('调用不到读取端点')),
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('读取失败：调用不到读取端点') >= 0 && !!findButton(tree, '重试'),
+    '提示条给这次失败的原因与「重试」', text.slice(0, 240))
+  const BAD = ['从未核对', '未记录', '未核对', '读不出', '未读到配置', '读不到远端列表',
+    '本机没有配置远端', '同步源无处可选']
+  const bad = BAD.filter(word => text.indexOf(word) >= 0)
+  check(bad.length === 0, '失败态不冒充「没核对 / 没记录 / 没有远端」', bad.join('、') + ' | ' + text.slice(0, 400))
+  const unreadCount = (text.match(/读不到/g) || []).length
+  check(unreadCount === 5, '四个读数与归属仓一行共 5 处说「读不到」', String(unreadCount))
+  check(text.indexOf('这次没读到本机状态') >= 0, '同步源卡片说这次没读到，不指到 pr_status.py')
+  const srcCount = (text.match(/来源：这次没读到/g) || []).length
+  check(srcCount === 5, '五行「来源：」都说这次没读到', String(srcCount))
+  check(text.indexOf('归属仓：读不到（这次读取失败）') >= 0, '归属仓一行点明这次读取失败')
+  check(countClass(tree, 'sleu-kb-banner') === 1 && countClass(tree, 'sleu-kb-bar') === 0,
+    '只有一条提示条，且不留占位条')
+}
+
+section('[知识库 · 客户端] 已有读数时重读失败：这次的失败单独一条，分段原因与原文留着')
+{
+  // 上次读到「远端列表读不到」（分段原因 + 原文 detail），点「重试」后整条读取失败：
+  // 这次的失败单独一条提示条，上次读到的分段原因、下一步与原文 detail 仍在页面上。
+  let shown = 0
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => {
+      shown += 1
+      if (shown > 1) return Promise.reject(new Error('重读也失败'))
+      const payload = showPayload()
+      payload.targets = { ok: false, code: 'E_NO_SCRIPT', message: '脚本 scripts/pr_status.py 不存在', detail: 'raw detail' }
+      return payload
+    },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('读不到远端列表') >= 0 && textOf(tree).indexOf('raw detail') >= 0,
+    '重读前：分段原因与原文 detail 在页面上')
+  clickButton(tree, '重试')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  const banners = bannersOf(tree)
+  check(text.indexOf('重读失败：重读也失败') >= 0 && text.indexOf('下面仍是上次读到的状态。') >= 0,
+    '重读失败单独一条，并说明下面是上次读到的', text.slice(0, 400))
+  check(text.indexOf('读不到远端列表：本机脚本报错。') >= 0 && text.indexOf('raw detail') >= 0
+    && text.indexOf('先更新检出；脚本到位后重开本页。') >= 0,
+    '上次读到的分段原因、下一步与原文 detail 仍在', text.slice(0, 600))
+  check(banners.length === 2, '两条提示条：这次失败一条、上次状态一条', String(banners.length))
+  check(banners.length === 2 && banners[0].text.indexOf('重读失败：重读也失败') >= 0
+    && banners[0].text.indexOf('重试') >= 0 && /is-err/.test(banners[0].cls),
+    '这次失败那条在最上面、按错误样式显示，并带「重试」', JSON.stringify(banners).slice(0, 360))
+  check(banners.length === 2 && banners[1].text.indexOf('读不到远端列表：本机脚本报错。') >= 0
+    && banners[1].text.indexOf('raw detail') >= 0 && banners[1].text.indexOf('重试') < 0,
+    '下面那条是上次读到的分段原因与原文，不再重复一颗「重试」', JSON.stringify(banners).slice(0, 360))
+  check(banners.length === 2 && banners[0].key === 'read-failure' && banners[1].key === 'status',
+    '两条提示条各带 key（真实 React 要求数组元素带 key）', JSON.stringify(banners.map(b => b.key)))
+  check(text.indexOf('读取失败：') < 0 && text.indexOf('检查本页所在目录是不是仓库根') < 0,
+    '不再用首屏那条泛化提示顶掉分段原因')
+  check(text.indexOf('v1a2b3c') >= 0 && text.indexOf('来源：个人设置') >= 0,
+    '读数与开关来源仍是上次读到的')
+}
+
+section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
+{
+  // 端点可达但报失败：与首屏整条读取失败同一套说法，提示条给端点自己的原因与原文。
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => ({ ok: false, code: 'E_NOT_GIT', message: '当前目录不是 git 检出', detail: 'raw detail' }),
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('读取失败：当前目录不是 git 检出。') >= 0 && text.indexOf('raw detail') >= 0
+    && !!findButton(tree, '重试'), '提示条给端点的原因、原文与「重试」', text.slice(0, 240))
+  const BAD = ['从未核对', '未记录', '未核对', '读不出', '未读到配置', '读不到远端列表',
+    '本机没有配置远端', '同步源无处可选']
+  const bad = BAD.filter(word => text.indexOf(word) >= 0)
+  check(bad.length === 0, '不冒充「没核对 / 没记录 / 没有远端」', bad.join('、') + ' | ' + text.slice(0, 400))
+  check((text.match(/读不到/g) || []).length === 5 && (text.match(/来源：这次没读到/g) || []).length === 5
+    && text.indexOf('这次没读到本机状态') >= 0 && text.indexOf('归属仓：读不到（这次读取失败）') >= 0,
+    '四个读数、五行来源、同步源卡片与归属仓一行说法一致', text.slice(0, 600))
+  check(countClass(tree, 'sleu-kb-banner') === 1, '只有一条提示条', String(countClass(tree, 'sleu-kb-banner')))
+}
+
+section('[知识库 · 客户端] 重读失败后状态提示条照常带动作；动作进行中「重试」置灰')
+{
+  // 已有读数（落后 12、可同步）时换会话重读失败：这次失败一条在上，状态提示条在下并带
+  // 「立即同步」。同步进行中「重试」置灰，不会再起一次读取。
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': (args) => (args && args.sessionId === 's2'
+      ? Promise.reject(new Error('重读也失败'))
+      : showPayload()),
+    'ascend-kb-sync-merge': () => new Promise(() => {}),
+  })
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  const banners = bannersOf(tree)
+  check(banners.length === 2 && banners[0].text.indexOf('重读失败：重读也失败') >= 0
+    && banners[1].text.indexOf('落后 12 个提交') >= 0 && banners[1].text.indexOf('立即同步') >= 0,
+    '这次失败一条在上，状态提示条在下并带「立即同步」', JSON.stringify(banners).slice(0, 400))
+  const retry = findButton(tree, '重试')
+  check(!!retry && retry.props.disabled === false, '没有动作进行时「重试」可点')
+  clickButton(tree, '立即同步')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  const busyRetry = findButton(tree, '重试')
+  check(!!busyRetry && busyRetry.props.disabled === true, '同步进行中「重试」置灰')
+  check(calls.filter(c => c.endpoint === 'ascend-kb-sync-show').length === 2, '没有再起一次读取',
+    String(calls.filter(c => c.endpoint === 'ascend-kb-sync-show').length))
+}
+
+section('[知识库 · 客户端] 换会话重读：提示条只有进行中；上一条先回来不放开锁')
+{
+  // 换会话时组件不重挂载 → load 换身份 → 重读：读数留着、动作锁住，提示条不带动作按钮。
+  // 上一条重读还没回时又换一次：先回来的那条不能提前放开锁，也不能把旧读数写回页面。
+  let resolveS2 = null
+  let resolveS3 = null
+  const p2 = new Promise((resolve) => { resolveS2 = resolve })
+  const p3 = new Promise((resolve) => { resolveS3 = resolve })
+  const rev = (local, behind) => {
+    const payload = showPayload()
+    payload.sync.data.local_rev = local
+    payload.sync.data.behind = behind
+    return payload
+  }
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': (args) => {
+      const sid = args && args.sessionId
+      if (sid === 's2') return p2
+      if (sid === 's3') return p3
+      return rev('1a2b3c4d5e6f', 12)
+    },
+  })
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's2' })
+  let text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && text.indexOf('v1a2b3c') >= 0,
+    '换会话重读：提示条说正在读取，已有读数留着', text.slice(0, 240))
+  check(!findButton(tree, '立即同步') && !findButton(tree, '重试'), '重读中的提示条不带动作按钮')
+  check(!!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === true),
+    '重读中整块标 aria-busy，开关锁住')
+
+  await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  resolveS2(rev('bbbbbbb1234', 0))
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0 && text.indexOf('v1a2b3c') >= 0 && text.indexOf('vbbbbbb') < 0,
+    '上一条先回来：不放开锁，也不把旧读数写回页面', text.slice(0, 240))
+  check(!!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === true),
+    '上一条先回来后仍锁住')
+
+  resolveS3(rev('ccccccc1234', 0))
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's3' })
+  text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') < 0 && text.indexOf('vccccccc') >= 0
+    && text.indexOf('本机与远端一致') >= 0, '最后一条回来：读数换成新会话的，提示条换成真实状态',
+    text.slice(0, 240))
+  check(!findByProp(tree, 'aria-busy', 'true') && switchesOf(tree).every(el => el.props.disabled === false),
+    '最后一条回来后动作解锁')
+  const showCalls = calls.filter(c => c.endpoint === 'ascend-kb-sync-show').map(c => c.payload.sessionId)
+  check(showCalls.join(',') === 's1,s2,s3', '三次会话各发一次读取', showCalls.join(','))
+}
+
+section('[知识库 · 客户端] 同步进行中：保留页面，不回占位')
 {
   let resolveMerge = null
   const mergePromise = new Promise((resolve) => { resolveMerge = resolve })
@@ -531,7 +825,7 @@ section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架�
   clickButton(tree, '立即同步')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const busyText = textOf(tree)
-  check(busyText.indexOf('读取本机状态') < 0, '同步进行中不显示骨架屏', busyText.slice(0, 200))
+  check(busyText.indexOf('读取本机状态') < 0, '同步进行中不回占位', busyText.slice(0, 200))
   check(busyText.indexOf('本机版本') >= 0 && busyText.indexOf('v1a2b3c') >= 0,
     '同步进行中已有读数还在', busyText.slice(0, 240))
   check(busyText.indexOf('同步中') >= 0, '进行中按钮文案为「同步中」', busyText.slice(-320))
@@ -548,7 +842,7 @@ section('[知识库 · 客户端] 同步进行中：保留页面，不换骨架�
   check(doneText.indexOf('已经是最新，没有要合并的提交') >= 0, '动作结束后结果提示落到页面上',
     doneText.slice(0, 240))
   check(doneText.indexOf('v1a2b3c') >= 0 && doneText.indexOf('读取本机状态') < 0,
-    '动作后的刷新不再闪骨架屏')
+    '动作后的刷新不再闪占位')
 }
 
 section('[知识库 · 客户端] 空态：没有远端')
@@ -659,6 +953,103 @@ section('[知识库 · 客户端] 状态：离线授权 / 已关闭 / 从未核�
     const text = textOf(tree)
     check(text.indexOf('远端分支还没拉取过（origin/main）') >= 0, '还没拉取过远端时给一句状态', text.slice(0, 200))
   }
+}
+
+section('[知识库 · 客户端] 合并前同名文件：预告与归档回执')
+{
+  const payload = showPayload()
+  Object.assign(payload.sync.data, {
+    collisions: ['proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: [],
+  })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('这次同步会先把 1 个本地未入库信号归档到 .local/kb-sync-archive/') >= 0,
+    '同名文件在信号目录：横幅预告会归档', text.slice(0, 400))
+
+  const blockedPayload = showPayload()
+  Object.assign(blockedPayload.sync.data, {
+    collisions: ['knowledge/a.yaml'],
+    collisions_archive: [],
+    collisions_block: ['knowledge/a.yaml'],
+  })
+  const blocked = await bootClient({ 'ascend-kb-sync-show': () => blockedPayload })
+  const blockedText = textOf(await blocked.runtime.render(blocked.main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(blockedText.indexOf('会挡住合并：knowledge/a.yaml') >= 0,
+    '自动归档目录以外的同名文件：横幅预告会挡住合并', blockedText.slice(0, 400))
+
+  const rescued = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: true, merged_rev: '9f8e7d', previous_rev: '1a2b3c', behind: 12,
+      rescued: ['proposals/signals/a.yaml'], archive_dir: '.local/kb-sync-archive/20261204-112712',
+    }),
+  })
+  let mergedTree = await rescued.runtime.render(rescued.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(mergedTree, '立即同步')
+  mergedTree = await rescued.runtime.render(rescued.main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(mergedTree).indexOf('已归档 1 个本地未入库信号到 .local/kb-sync-archive/20261204-112712') >= 0,
+    '合并回执说清归档数量与目录', textOf(mergedTree).slice(0, 400))
+
+  const blockedMerge = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: false, reason_code: 'E_UNTRACKED',
+      blocking_paths: ['knowledge/a.yaml'],
+    }),
+  })
+  let blockedTree = await blockedMerge.runtime.render(blockedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(blockedTree, '立即同步')
+  blockedTree = await blockedMerge.runtime.render(blockedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  const blockedMergeText = textOf(blockedTree)
+  check(blockedMergeText.indexOf('本地有 1 个未跟踪的同名文件或目录会挡住合并') >= 0,
+    '会挡住合并时把文件数量说出来', blockedMergeText.slice(0, 400))
+  check(blockedMergeText.indexOf('knowledge/a.yaml') >= 0 && blockedMergeText.indexOf('移走或提交') >= 0,
+    '会挡住合并时给文件名与下一步', blockedMergeText.slice(0, 500))
+
+  const truncatedPayload = showPayload()
+  Object.assign(truncatedPayload.sync.data, {
+    collisions: ['proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: [],
+    collisions_truncated: true,
+  })
+  const truncatedShow = await bootClient({ 'ascend-kb-sync-show': () => truncatedPayload })
+  const truncatedText = textOf(await truncatedShow.runtime.render(truncatedShow.main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(truncatedText.indexOf('未跟踪同名文件超过上限，本次不会自动合并') >= 0,
+    '清单超限：横幅只说超限', truncatedText.slice(0, 400))
+  check(truncatedText.indexOf('会先把 1 个') < 0,
+    '清单超限：横幅不再预告归档', truncatedText.slice(0, 400))
+
+  const truncatedMerge = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({ ok: true, merged: false, reason_code: 'E_UNTRACKED', collisions_truncated: true }),
+  })
+  let truncatedTree = await truncatedMerge.runtime.render(truncatedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(truncatedTree, '立即同步')
+  truncatedTree = await truncatedMerge.runtime.render(truncatedMerge.main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(truncatedTree).indexOf('未跟踪同名文件超过上限') >= 0
+    && textOf(truncatedTree).indexOf('kb_sync.py --show') >= 0,
+    '清单超限：给查看清单的命令', textOf(truncatedTree).slice(0, 400))
+
+  const archiveFailed = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: false, reason_code: 'E_UNTRACKED',
+      archive_error: 'Permission denied',
+      rescued: ['proposals/signals/a.yaml'],
+      archive_dir: '.local/kb-sync-archive/20261204-112712',
+    }),
+  })
+  let failedTree = await archiveFailed.runtime.render(archiveFailed.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(failedTree, '立即同步')
+  failedTree = await archiveFailed.runtime.render(archiveFailed.main.component, { view: 'knowledge', sessionId: 's1' })
+  const failedText = textOf(failedTree)
+  check(failedText.indexOf('归档本地未入库信号失败') >= 0
+    && failedText.indexOf('已归档 1 个本地未入库信号') >= 0,
+    '归档失败：说清失败并报出已归档数量', failedText.slice(0, 400))
 }
 
 section('[知识库 · 客户端] 同步结果：成功 / 未自动合并 / 失败')
@@ -1254,6 +1645,50 @@ section('[知识库 · host] 状态与失败分类')
     const value = valueOf(await host.call('ascend-kb-sync-show', {}))
     check(!!value && value.sync.ok === true && value.sync.data.same_repo === false,
       '同源校验不一致：same_repo=false 原样带出', JSON.stringify(value && value.sync).slice(0, 200))
+  }
+
+  const collisionDoc = Object.assign({}, showDoc, {
+    collisions: ['proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: [],
+    collisions_truncated: false,
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --show': () => okStdout(JSON.stringify(collisionDoc)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-show', {}))
+    check(!!value && Array.isArray(value.sync.data.collisions_archive)
+      && value.sync.data.collisions_archive[0] === 'proposals/signals/a.yaml'
+      && Array.isArray(value.sync.data.collisions_block)
+      && value.sync.data.collisions_block.length === 0,
+      'show：同名文件名清单与自动归档分档原样带出', JSON.stringify(value && value.sync.data).slice(0, 320))
+  }
+
+  const untrackedMerge = Object.assign({}, showDoc, {
+    ok: true, merge: 'none', reason: 'untracked-collision',
+    collisions: ['knowledge/a.yaml', 'proposals/signals/a.yaml'],
+    collisions_archive: ['proposals/signals/a.yaml'],
+    collisions_block: ['knowledge/a.yaml'],
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --merge': () => okStdout(JSON.stringify(untrackedMerge)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-merge', {}))
+    check(!!value && value.ok === true && value.merged === false && value.reason_code === 'E_UNTRACKED'
+      && Array.isArray(value.blocking_paths) && value.blocking_paths[0] === 'knowledge/a.yaml',
+      '未跟踪文件会挡住合并：归到 E_UNTRACKED 并带清单', JSON.stringify(value))
+  }
+
+  const rescuedMerge = Object.assign({}, showDoc, {
+    ok: true, merge: 'ff-only', local_rev: '9f8e7d', local_rev_before: '1a2b3c',
+    behind: 0, behind_before: 12, reason: '',
+    rescued: ['proposals/signals/a.yaml'],
+    archive_dir: '.local/kb-sync-archive/20261204-112712',
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --merge': () => okStdout(JSON.stringify(rescuedMerge)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-merge', {}))
+    check(!!value && value.merged === true && Array.isArray(value.rescued)
+      && value.rescued.length === 1 && value.archive_dir.indexOf('kb-sync-archive') >= 0,
+      '合并前归档：rescued 与 archive_dir 带出', JSON.stringify(value))
   }
 
   const dirtyMerge = Object.assign({}, showDoc, { ok: false, reason: 'dirty' })

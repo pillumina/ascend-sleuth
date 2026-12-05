@@ -17,6 +17,7 @@
 import json
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -666,6 +667,112 @@ def _compute_metrics(states: list, by_case: dict):
         "kb_merge_total": kb_merge_total,
     }
     return m, detail
+
+
+def _attribution_ref_ids(ev: dict) -> list:
+    out = []
+    for key in ("ref_ids", "ref_id", "ref"):
+        val = ev.get(key)
+        if isinstance(val, str) and val.strip():
+            out.append(val.strip())
+        elif isinstance(val, list):
+            out.extend(str(x).strip() for x in val if str(x).strip())
+    return out
+
+
+def _iso_week_of(value) -> str:
+    """trace 的 updated_at/ended_at/created_at → ISO 周；解析不出返回空串。"""
+    text = str(value or "")
+    if not text:
+        return ""
+    try:
+        d = datetime.strptime(text[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return ""
+    iso = d.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def session_attribution(root: Path, traces_dir: Optional[Path] = None):
+    """逐 session 的误诊归因（现场读数用）。
+
+    现场报告里的条目归因**从 trace 现算**，不写进条目行：归因事件可能晚于 feedback 到达，
+    而行是追加式的、无法回写；把归因放进每轮的现算状态，晚到的结论下一轮自然覆盖。
+    `fix_basis` 按 session 去重（同一 ref 在一个 session 里只算一次）。
+
+    返回 `{session_file_stem: {case, verdict, conflict, fix_refs, week}}`。
+    """
+    base = Path(traces_dir) if traces_dir else resolve_traces(Path(root))
+    out = {}
+    for f in sorted(base.glob("*.yaml")):
+        try:
+            st = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except Exception:  # noqa: BLE001
+            continue
+        # 归因对象是**实际误诊的那个 case**：从 `feedback` 的 outcome 取，不是从 hit 取。
+        # hit 只说明这一单命中了哪个 case；同一个 session 里可能有多次 hit，而误诊的对象
+        # 以 feedback 事件为准。没有 not_resolved / partial 的 session 不产生归因。
+        misdiag_cases = []
+        for ev in (st.get("trace") or []):
+            if not isinstance(ev, dict):
+                continue
+            if (ev.get("action") == "feedback"
+                    and ev.get("outcome") in ("not_resolved", "partial")
+                    and ev.get("case")):
+                misdiag_cases.append(str(ev["case"]))
+        if not misdiag_cases:
+            continue
+        case_id = misdiag_cases[-1]
+        verdicts = []
+        fix_refs = set()
+        for ev in (st.get("trace") or []):
+            if not isinstance(ev, dict) or ev.get("action") != "attribution":
+                continue
+            if ev.get("attribution_scope") == "fix_basis":
+                comp = str(ev.get("component") or "")
+                if comp.startswith("reference:"):
+                    rid = comp.split(":", 1)[1].strip()
+                    if rid:
+                        fix_refs.add(rid)
+                fix_refs.update(_attribution_ref_ids(ev))
+                continue
+            v = ev.get("verdict") or ATTRIBUTION_KIND_MAP.get(ev.get("attribution_kind"))
+            if v in ("case_error", "execution_error"):
+                verdicts.append(v)
+        week = (_iso_week_of(st.get("updated_at")) or _iso_week_of(st.get("ended_at"))
+                or _iso_week_of(st.get("created_at")))
+        out[f.stem] = {
+            "case": case_id,
+            "verdict": verdicts[-1] if verdicts else None,
+            "conflict": 1 if len(set(verdicts)) > 1 else 0,
+            "fix_refs": sorted(fix_refs),
+            "week": week,
+        }
+    return out
+
+
+def session_metrics(root: Path, traces_dir: Optional[Path] = None):
+    """逐 session 算指标（现场读数用）：复用 `_compute_metrics`，不另立一套口径。
+
+    为什么必须逐 session：现场读数要把每台部署的计数记在本地状态里——晚到的回报只改一个
+    session 的结论，删掉的 trace 不能把历史一起抹掉。跨 session 求和与状态管理由调用方
+    （`metrics_field.py`）负责，本函数只保证"每个 session 的指标与周批算出来的同一套"。
+
+    返回 `(rows, errors)`：`rows` 是 `[(session_file_stem, metrics)]`，`errors` 是解析失败的
+    如实记录（不静默丢单）。
+    """
+    base = Path(traces_dir) if traces_dir else resolve_traces(root)
+    by_case = ns_map_from_index(root)
+    rows, errors = [], []
+    for f in sorted(base.glob("*.yaml")):
+        try:
+            st = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{f.name}: {e}")
+            continue
+        m, _detail = _compute_metrics([st], by_case)
+        rows.append((f.stem, m))
+    return rows, errors
 
 
 def _compute_kb_baseline(kb_groups: dict, kb_merge_ff: int, kb_merge_total: int) -> dict:

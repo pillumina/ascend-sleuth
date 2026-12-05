@@ -179,6 +179,17 @@ def _merge_next_step(result: dict) -> str:
                 f"先 rebase 或另开分支处理")
     if reason == "merge-in-progress":
         return "有进行中的 merge/rebase/cherry-pick，未自动合并；先结束它再试"
+    if reason == "untracked-collision":
+        if result.get("collisions_truncated"):
+            return ("未跟踪同名文件超过上限，未自动合并；"
+                    "先跑 python3 scripts/kb_sync.py --show 看清单")
+        if result.get("archive_error"):
+            return (f"归档本地未入库信号失败（{result['archive_error']}），未自动合并；"
+                    f"检查 .local/kb-sync-archive 的写权限后重试")
+        blocked = result.get("collisions_block") or []
+        listing = "、".join(str(p) for p in blocked[:3]) or "未跟踪文件"
+        return (f"本地有未跟踪的同名文件或目录会挡住合并：{listing}；"
+                f"移走或提交后再 git merge --ff-only {remote_ref}")
     if reason == "auto-merge-off":
         return f"自动合并已关闭（sync.auto_merge = false）；要同步：git merge --ff-only {remote_ref}"
     if reason == "same-repo":
@@ -200,6 +211,10 @@ def sync_hint(result: dict) -> str:
         behind_text = behind if isinstance(behind, int) else 0
         hint = (f"已同步知识库到 {local_rev}（原 {before}，落后 {behind_text} 个提交）。"
                 f"本会话的流程文件仍是旧版，下次会话生效。")
+        rescued = result.get("rescued") or []
+        if rescued:
+            hint += (f" 已把 {len(rescued)} 个本地未入库信号归档到 "
+                     f"{result.get('archive_dir')}。")
         surface = result.get("surface")
         if isinstance(surface, dict) and isinstance(surface.get("panel"), int) \
                 and surface["panel"] > 0:
@@ -245,6 +260,7 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
                  kb_behind: int | str = "unknown", kb_sync_state: str = "off",
                  kb_sync_reason: str = "", kb_merge: str = "none",
                  framework: str = "", platform: str = "", category: str = "",
+                 domain: str = "", layer: str = "",
                  summary: str = "", model: str = "",
                  tokens_start: int | None = None) -> str:
     """顶层 header → YAML 文本。纯函数：给定输入就有确定输出（测试直接打它）。
@@ -277,6 +293,8 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
         "detected_framework: " + q(framework),
         "detected_platform: " + q(platform),
         "detected_category: " + q(category),
+        "domain: " + q(domain) + "   # hardware | software；仅判归属发生时写入",
+        "layer: " + q(layer) + "   # chip | board | server | link | power | cluster；硬件域专用",
         "workload_type: \"\"         # training | inference（来自工程师的事实，不由症状词判）",
         "workload_type_source: \"\"   # evidence | user | framework | unknown",
         "resolved_at: \"\"",
@@ -308,7 +326,9 @@ def main() -> int:
     ap.add_argument("--slug", help="会话名，形如 2026-10-30-<issue 号>-<短名>（= 文件名）")
     ap.add_argument("--framework", default="", help="detected_framework（材料里有就填）")
     ap.add_argument("--platform", default="", help="detected_platform（如 A2-910B）")
-    ap.add_argument("--category", default="", help="detected_category（interrupt | precision | performance）")
+    ap.add_argument("--category", default="", help="detected_category（interrupt | precision | performance；硬件域留空）")
+    ap.add_argument("--domain", default="", help="domain（hardware | software；仅判归属时填）")
+    ap.add_argument("--layer", default="", help="layer（chip | board | server | link | power | cluster；硬件域专用）")
     ap.add_argument("--summary", default="", help="问题背景一段（可后补，别留空到收尾）")
     ap.add_argument("--harness-session", default="", help="非 DSH agent 显式给会话号；DSH 下省略，取 $DSH_SESSION_ID")
     ap.add_argument("--model", default="", help="非 DSH agent 显式给模型名；DSH 下省略，从会话记录取")
@@ -380,7 +400,8 @@ def main() -> int:
     text = build_header(slug=args.slug, harness_session=session, created_at=now_stamp(),
                         kb_rev=kb, kb_rev_dirty=kb_dirty, **kb_fields(result),
                         framework=args.framework, platform=args.platform,
-                        category=args.category, summary=args.summary,
+                        category=args.category, domain=args.domain, layer=args.layer,
+                        summary=args.summary,
                         model=model, tokens_start=tokens_start)
 
     if args.print_only:

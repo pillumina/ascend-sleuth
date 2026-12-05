@@ -1,0 +1,39 @@
+# 硬件域条目 schema（域声明文件）
+#
+# 读它的：scripts/check_signature_entry.py（字段与取值校验）、
+# scripts/build_index.py（category 的取值集，即索引按哪一列分片）。
+# 核心字段（id、title、symptoms、severity）沿用软件 case；下面只声明硬件域本地的部分。
+#
+# 条目文件放在 knowledge/hardware/<category>/<id>.yaml，一个文件一条；
+# 文件内沿用 case 文件的 `cases:` 列表结构，让 id 唯一性检查、结算查找、使用计数三处不用改读法。
+domain: hardware
+
+category:                 # 索引轴：器件层级。取值即索引分片的列名。
+  field: category
+  values: [chip, board, server, link, power, cluster]
+
+file_required:           # 文件顶层必填（条目本体之外）
+  - family
+
+required:                # 条目本体必填
+  - id
+  - title
+  - category
+  - verified
+  - signature
+  - symptoms
+  - cause
+  - platforms
+  - sample_log
+  - evidence_commands
+  - actions
+  - source
+  - last_verified
+
+index_projection:        # 条目 → 索引行的字段来源（点号路径；先查条目本体，再查文件顶层）。
+  sig:                   # 索引行 sig 列取哪些字段（正则原文）
+    - signature.primary
+    - signature.fallback
+  tags:                  # 索引行 tags 列取哪些字段（家族等）
+    - family
+  symptoms: symptoms

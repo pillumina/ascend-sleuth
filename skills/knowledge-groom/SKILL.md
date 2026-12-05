@@ -330,7 +330,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    - `kind: tool` —— 按工具的次数、p50 / p90 耗时、失败与超时数（来自会话日志，**按会话 id 关联**；关联不上就缺席，不补估值）；
    - 同时写本机明细 `metrics/entry-activity.local/<session_id>.yaml`（含逐次工具调用与 token 账单，gitignored、锚主检出——面板读它）。
 
-   增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。
+   增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。这些行只在本机累积，**不进 PR**（该目录随 PR 提交的只有与本次内容绑定的搬运行）；跨部署的比率走 8.5b 的现场读数。
 
 3.7. **外部对照查证（可选，只对有 `upstream` 锚点的 case）**：跑 `python3 scripts/verify_upstream_outcomes.py`（默认 dry-run，确认后 `--apply`）。它按案例的 `upstream` 锚点查上游 issue / PR 状态，把结局写进该 case 的 `validation_record`。**它判断不了「现场是否解决」**——那只有现场回报能给（3.5）。没有锚点的 case 如实报「不可对照」。
 4. **算分（脚本，全库一次）**：跑 `python3 scripts/score_entries.py`。分数**不再由 agent 判断重算、也不住在 case 文件里**——它是「条目使用记录的计数」与「冷启动先验」的派生值，只落在索引生成物里（统计规则与公式见 docs/mechanism/diagnosis-observability.md 3.4）。你做的是**读它的输出并核对**，不是逐条拍分：
@@ -363,7 +363,22 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
    条目使用记录与本期读数是**两个粒度**：记录每次运行都追加（一行一条，3.5 / 3.6 写），期文件只在周界组装（这一步）。读端读的是生成物（`metrics/entry-activity/<部署>.yaml` 与 `metrics/timeline.yaml`），不读源。
 
+8.5b. **现场读数上报（跨部署）**：跑 `python3 scripts/metrics_field.py` 看 dry-run，确认后加 `--apply` 写一份 `metrics/field.d/<部署>-<时间>.yaml`，随本次 PR 提交。它只带诊断侧的比率与分母，不带 session id；同一台部署再跑时写的是**全量累计**——晚到的现场回报会覆盖同一 session 的旧结论，不做增量减法。**第一次写入**会把部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`；旧 `.local/deployment-id` 自动迁移），不需要手工登记。本机没有新诊断或结论没变时不写新报告（`--force` 才强制写）；生成物 `metrics/field.yaml` 由主干 job 重建。
+
 8.6. **收信号（提交前）**：跑 `python3 scripts/evolve_signals.py sweep --into .`，把主检出里还没进 git 的信号复制进本轮检出（原件移进 `.swept/`，避免合入时撞未跟踪文件）；变更摘要写「本轮带上 N 条信号」。信号落主检出是因为它不随修复 PR 入库（见 `proposals/signals/README.md`）；`pending` 子命令列未入库清单。
+
+## 硬件条目（域包，与 case 流程并行）
+
+两条命令，不改 case 的三分类与升格判断：
+
+1. **健康检查**（周批跑一次）：`python3 scripts/hardware_health.py`
+   输出每条条目的命中、回报与过期。标志三态：`退化候选`（loaded ≥3 且 resolved=0，还要人看 trace
+   判断动作是否真的无效）、`过期待复核`（`last_verified` 超 90 天）、`待核实`（`verified: false`）。
+   处置三选一：合并到同族、改动作、退休。
+2. **条目草案升格**：草案只从两种沉淀里来——观测面在设备面，或软件 case 已确认根因在设备面且有签名与可回放样本；只有「升级/换件后好了」这类根因结论时记「缺条目」信号，不产草案。人审后跑
+   `python3 scripts/promote_entry_draft.py postmortems/inbox/<id>.entry.yaml`（先 `--check`）。
+   它不走 `groom_decide`/assessment：条目没有 namespace、pre-triage、variant 判定，校验项是
+   域 schema、样本回放与同签名冲突。写完按知识修改流程开 PR。
 
 ## 先验知识层（`references/`——与 case 流程并行）
 

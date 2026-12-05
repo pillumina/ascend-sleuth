@@ -1433,6 +1433,114 @@ async function main() {
     }
   }
 
+  // ================= 指标 tab · 现场读数（跨部署） =================
+  console.log('\n[ascend-panel 指标 · 现场读数]')
+  {
+    const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+    const sliceBetween = (startMarker, endMarker) => {
+      const a = hostSrc.indexOf(startMarker)
+      const b = hostSrc.indexOf(endMarker, a)
+      return (a >= 0 && b > a) ? hostSrc.slice(a, b) : ''
+    }
+    const fieldCode = sliceBetween('function parseFlowValue', 'function parseTimeline')
+      + sliceBetween('function yamlUnescapeDouble', 'const tool = harness.defineTool')
+      + sliceBetween('function parseFieldView', 'async function loadField')
+      + '\nreturn { parseFieldView: parseFieldView };'
+    expect('host 现场读数解析器可抽出（连同它用到的流解析 helper）', fieldCode.includes('function parseFieldView')
+      && fieldCode.includes('function parseInlineMap') && fieldCode.includes('function yamlScalar'))
+    const pf = new Function(fieldCode)()
+    const synthetic = 'as_of: "2026-12-03T10:00:00+08:00"\n'
+      + 'review_window_days: 90\n'
+      + 'deployments:\n'
+      + '  - {id: dep-a, owner: alice, cadence_days: 14, last_report: "2026-12-01T10:00:00+08:00", sessions_total: 2, tier2_hit: 1, routed_accuracy: {ok: 1, total: 1}, misdiagnosis_rate: {ok: 0, total: 1}}\n'
+      + 'weeks:\n'
+      + '  - {week: 2026-W49, deployments: [dep-a], sessions_total: 2, tier2_hit: 1, routed_accuracy: {ok: 1, total: 1}, misdiagnosis_rate: {ok: 0, total: 1}}\n'
+      + 'entries:\n'
+      + '  - {id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0, last_bad_week: 2026-W49, deployments: 1, title: demo}\n'
+      + 'references:\n'
+      + '  - {id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1, last_bad_week: 2026-W49, deployments: 1}\n'
+    const view = pf.parseFieldView(synthetic)
+    expect('解析器读出部署与周两个列表', view.deployments.length === 1 && view.weeks.length === 1)
+    expect('嵌套的比率被展开成对象', view.deployments[0].routed_accuracy.ok === 1
+      && view.deployments[0].routed_accuracy.total === 1)
+    expect('周列表里的部署数组保留', JSON.stringify(view.weeks[0].deployments) === '["dep-a"]')
+    expect('条目段读出 case 与 reference', view.entries.length === 1 && view.references.length === 1)
+    expect('复审窗口随生成物带出', view.reviewWindowDays === 90)
+    expect('条目计数被展开成数字', view.entries[0].case_error === 1 && view.references[0].fix_basis === 1)
+    expect('有条目时解析完整性为 ok', view.integrity === 'ok')
+
+    // host 侧数据最小化：逐部署的 id / owner / 指标不出 host。
+    const sanFrom = hostSrc.indexOf('function _ageDaysOf')
+    const sanTo = hostSrc.indexOf('async function loadField')
+    expect('host 现场读数脱敏函数可抽出', sanFrom > 0 && sanTo > sanFrom)
+    const san = new Function(hostSrc.slice(sanFrom, sanTo) + '\nreturn { sanitizeField: sanitizeField };')()
+    const raw = { asOf: '2026-12-03T10:00:00+08:00', reviewWindowDays: 90, stale_days: 14,
+      deployments: [
+        { id: 'dep-a', owner: 'alice', cadence_days: 14, last_report: '2026-12-01T10:00:00+08:00', sessions_total: 2 },
+        { id: 'dep-b', owner: 'bob', cadence_days: 14, last_report: '2026-11-01T10:00:00+08:00', sessions_total: 1 },
+        { id: 'dep-c', owner: 'carol', cadence_days: 14, left_at: '2026-11-01', last_report: null }],
+      weeks: [{ week: '2026-W49', deployments: ['dep-a'], sessions_total: 2 }], entries: [], references: [] }
+    const clean = san.sanitizeField(raw)
+    expect('脱敏后不含 deployments', clean.deployments === undefined)
+    expect('脱敏后覆盖计数正确（报过 3 / 近期 1 / 超期 1）',
+      clean.coverage.registered === 3 && clean.coverage.recent === 1
+      && clean.coverage.stale === 1)
+    expect('周行不带部署 id，只带台数', !('deployments' in clean.weeks[0]) && clean.weeks[0].deployment_count === 1)
+    expect('脱敏结果里不出现 id/owner', !JSON.stringify(clean).includes('dep-a')
+      && !JSON.stringify(clean).includes('alice'))
+    const broken = pf.parseFieldView('deployments:\n  - id: dep-a\nweeks: []\n')
+    expect('有条目却一条没读出来 → 标 unparsed（不是"没有数据"）', broken.integrity === 'unparsed')
+
+    const fieldHost = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: true, asOf: '2026-12-03T10:00:00+08:00',
+          coverage: { registered: 1, recent: 1, stale: 0, left: 0 },
+          weeks: [{ week: '2026-W49', deployment_count: 1, sessions_total: 2, tier2_hit: 1,
+            routed_accuracy: { ok: 1, total: 1 }, misdiagnosis_rate: { ok: 0, total: 1 } }],
+          reviewWindowDays: 90,
+          entries: [{ id: 'CASE-1', title: 'demo', category: 'interrupt', selected: 2, loaded: 2,
+            resolved: 1, misdiagnosed: 1, case_error: 1, execution_error: 0, unattributed: 0,
+            attribution_conflict: 0, last_bad_week: '2099-W01', deployments: 1 }],
+          references: [{ id: 'ref-one', lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1,
+            last_bad_week: '2099-W01', deployments: 1 }] } }
+      : ascHost(m, a)
+    const ftext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldHost)).text
+    expect('现场读数卡出现', ftext.includes('现场读数'))
+    expect('只出覆盖计数，不列部署与负责人', ftext.includes('台报过') && ftext.includes('台近期上报')
+      && !ftext.includes('dep-a') && !ftext.includes('alice'))
+    expect('按周累计出现', ftext.includes('2026-W49'))
+    expect('比率按分母显示', ftext.includes('误诊 0 / 1') && ftext.includes('路由 1 / 1'))
+    expect('口径写明累计', ftext.includes('累计口径'))
+    expect('待复审列表出现 case 与 reference', ftext.includes('待复审') && ftext.includes('CASE-1')
+      && ftext.includes('ref-one'))
+    expect('case 显示误诊分母与归因', ftext.includes('误诊 1 / 已结局 2') && ftext.includes('case_error 1'))
+    expect('reference 标疑似失效且不算率', ftext.includes('疑似失效') && ftext.includes('fix_basis 1'))
+
+    // 没有登记表：超期按全局 stale_days 判。
+    const cadenceHost = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: true, coverage: { registered: 2, recent: 1, stale: 1, left: 0 }, weeks: [] } }
+      : ascHost(m, a)
+    const ctext = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, cadenceHost)).text
+    expect('覆盖计数区分近期与超期（2 台报过 / 1 台近期上报 / 1 台超期）',
+      ctext.includes('2 台报过') && ctext.includes('1 台近期上报') && ctext.includes('1 台超期'))
+    expect('覆盖计数不出现部署 id 与负责人', !ctext.includes('dep-c7') && !ctext.includes('dep-c30'))
+
+    const fieldMissing = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: false, error: 'field.yaml 不可读: 缺文件' } }
+      : ascHost(m, a)
+    const fm = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldMissing)).text
+    expect('读不到 field.yaml：给缺件卡与重建命令',
+      fm.includes('现场读数的生成物') && fm.includes('scripts/build_field.py'))
+    expect('读不到 field.yaml：期次与累计读数不受影响',
+      fm.includes('ascend-sleuth 指标') && !fm.includes('期次不可读'))
+
+    const fieldUnparsed = (m, a) => m === 'ascend-metrics-load'
+      ? { ok: true, periods, field: { ok: true, deployments: [], weeks: [], integrity: 'unparsed' } }
+      : ascHost(m, a)
+    const fu = (await renderAsync(ascSrc, { sessionId: 'sess-1' }, fieldUnparsed)).text
+    expect('现场读数解析不出：说清"不是没有数据"并给 --check 命令',
+      fu.includes('一条都没读出来') && fu.includes('build_field.py --check'))
+  }
+
   // ================= 指标 tab · 闭环判决（2026-09 重做） =================
   // 这一节钉住的是"聚焦"这件事本身：判据读 gates.yaml（面板不重算）、
   // 分母为 0 的指标被标成不可解读（不是 0）、容量按**格子**比（不是加总到 namespace）、
@@ -4898,6 +5006,11 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     const paths = [...svg.matchAll(/d="([^"]+)"/g)].map(m => m[1])
     expect('图标 path 数据与 icon.svg 一致（' + paths.length + ' 条）',
       paths.length > 0 && paths.every(d => consoleSrc.includes(d)), paths.join(' | '))
+
+    // 整页的占位条沿用诊断面板样式表里的 .sleu-skel（微光只定义这一处）：两处各改一半会变成
+    // 两套微光，整页悄悄失去占位条时也没有别的门会红。
+    expect('整页占位条沿用的 .sleu-skel 定义在诊断面板样式表里，整页只引用、不自己再定义一份',
+      /\.sleu-skel\{/.test(ascSrc) && /sleu-kb-bar sleu-skel/.test(consoleSrc) && !/\.sleu-skel\{/.test(consoleSrc))
   }
 
   // ================= 本脚本自己起 Python 的编码（Windows 中文区域的复发点）=================

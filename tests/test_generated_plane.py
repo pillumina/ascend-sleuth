@@ -46,7 +46,7 @@ class GeneratedPlaneTest(unittest.TestCase):
         shutil.copytree(ROOT / "scripts", r / "scripts",
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(ROOT / "triage-tree.d", r / "triage-tree.d")
-        for name in (".gitattributes", "triage-tree.yaml"):
+        for name in (".gitattributes", "triage-tree.yaml", "domains.yaml"):
             shutil.copy2(ROOT / name, r / name)
         sh(r, "git", "init", "-q", "-b", "main")
         sh(r, "git", "config", "user.email", "t@example.com")

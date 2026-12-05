@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:d18ae2df25ca)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:0226a42574d6)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:c744cc8b9fcf)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:342f3dd341cb)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:d18ae2df25ca) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:0226a42574d6) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -474,7 +474,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.2'
+    const PANEL_VERSION = '0.11.7'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -4147,6 +4147,140 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 数据只有两个入口：生成物 `metrics/entry-activity/<部署>.yaml`（条目使用的读入口）与体检判决
     // （`metrics_health.py --json`）。读不到生成物时**只报缺件与重建命令**，不去解析源文件
     // `metrics/entry-activity.d/*.yaml` 自行求和。
+    // 现场读数（跨部署）：各部署上报的诊断侧比率。口径在
+    // docs/mechanism/diagnosis-observability.md 3.3.1，生成物是 metrics/field.yaml。
+    // 只渲染生成物；读不到时给缺件卡与重建命令，**不解析源文件自行求和**。
+    function FieldBoard({ field }) {
+      if (!field) return null
+      const title = '现场读数'
+      const fmtRatio = (r) => {
+        if (!r || typeof r !== 'object') return '缺分母'
+        const ok = Number(r.ok)
+        const total = Number(r.total)
+        if (!isFinite(ok) || !isFinite(total) || total <= 0) return '缺分母'
+        return ok + ' / ' + total
+      }
+      const fmtDate = (v) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''))
+        return m ? (m[2] + '-' + m[3]) : null
+      }
+      const ageDays = (v) => {
+        const t = Date.parse(String(v || ''))
+        return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
+      }
+      const nText = (v) => (v === null || v === undefined) ? NOT_RECORDED : String(v)
+      if (!field.ok) {
+        return React.createElement(Block, { title, accent: 'var(--acc-blue)' },
+          React.createElement(MissingProduct, {
+            what: '现场读数的生成物（metrics/field.yaml）',
+            path: 'metrics/field.yaml',
+            rebuild: 'python3 scripts/build_field.py',
+            detail: field.error,
+          }))
+      }
+      if (field.integrity === 'unparsed') {
+        return React.createElement(Block, { title, accent: 'var(--acc-amber)' },
+          React.createElement('div', { style: { fontSize: 'var(--t-md)', lineHeight: 'var(--lh-base)', color: T.text } },
+            'metrics/field.yaml 里有条目，解析器却一条都没读出来。这一块不可解读，不要把它读成「没有部署上报」。'),
+          React.createElement('code', { style: { display: 'block', marginTop: 5, userSelect: 'all', background: T.bg, border: '1px solid var(--hair)', borderRadius: 'var(--r-xs)', padding: '4px 7px', fontSize: 'var(--t-sm)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' } },
+            'python3 scripts/build_field.py --check'))
+      }
+      const weeks = Array.isArray(field.weeks) ? field.weeks : []
+      const coverage = field.coverage || { registered: 0, recent: 0, stale: 0, left: 0 }
+      const rowStyle = { display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', borderTop: '1px solid var(--hair)', flexWrap: 'wrap', minWidth: 0 }
+      const muted = { fontSize: 'var(--t-sm)', color: T.text2 }
+      // host 已经把逐部署的 id / owner / 指标剥掉；这里只拿到覆盖计数。
+      const coverageBlock = coverage.registered
+        ? React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 3 } },
+            '覆盖：' + coverage.registered + ' 台报过 · ' + coverage.recent + ' 台近期上报'
+            + (coverage.stale ? ' · ' + coverage.stale + ' 台超期' : ''))
+        : null
+      const weekRow = (w) => React.createElement('div', { key: 'wk:' + w.week, style: rowStyle },
+        React.createElement('code', { className: 'sleu-mono', style: { fontSize: 'var(--t-sm)', flexShrink: 0 } }, w.week),
+        React.createElement('span', { style: muted }, (Number(w.deployment_count) || 0) + ' 台部署'),
+        React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
+          '诊断 ' + nText(w.sessions_total) + ' · 命中 ' + nText(w.tier2_hit) + ' · 误诊 ' + fmtRatio(w.misdiagnosis_rate)
+          + ' · 路由 ' + fmtRatio(w.routed_accuracy)),
+      )
+      const reviewWindow = Number(field.reviewWindowDays) || 90
+      const weekEnd = (week) => {
+        const m = /^(\d{4})-W(\d{2})$/.exec(String(week || ''))
+        if (!m) return null
+        const year = Number(m[1])
+        const num = Number(m[2])
+        // ISO 周：1 月 4 日所在周是第 1 周；周一为第 0 天。
+        const jan4 = new Date(Date.UTC(year, 0, 4))
+        const dow = (jan4.getUTCDay() + 6) % 7
+        const monday = new Date(jan4.getTime() - dow * 86400000 + (num - 1) * 7 * 86400000)
+        return new Date(monday.getTime() + 6 * 86400000)
+      }
+      const recent = (week) => {
+        const end = weekEnd(week)
+        return end ? (Date.now() - end.getTime()) <= reviewWindow * 86400000 : false
+      }
+      const entries = Array.isArray(field.entries) ? field.entries : []
+      const references = Array.isArray(field.references) ? field.references : []
+      const caseReview = entries.filter(e => Number(e.case_error) > 0 && recent(e.last_bad_week))
+      const execLeads = entries.filter(e => Number(e.case_error) === 0
+        && Number(e.execution_error) > 0 && recent(e.last_bad_week))
+      const refLeads = references.filter(r => Number(r.fix_basis) > 0 && recent(r.last_bad_week))
+      const reviewRow = (item, kind) => {
+        const title = item.title ? (item.id + ' · ' + item.title) : item.id
+        const denom = (Number(item.resolved) || 0) + (Number(item.misdiagnosed) || 0)
+        const detail = kind === 'ref'
+          ? 'fix_basis ' + nText(item.fix_basis) + ' 次 · 命中 ' + nText(item.hit) + ' / 查询 ' + nText(item.lookups)
+          : '误诊 ' + nText(item.misdiagnosed) + ' / 已结局 ' + denom
+            + ' · case_error ' + nText(item.case_error) + ' · execution_error ' + nText(item.execution_error)
+        return React.createElement('div', { key: kind + ':' + item.id, style: rowStyle },
+          React.createElement('code', { className: 'sleu-mono', title: item.id, style: { fontSize: 'var(--t-sm)', flexShrink: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, title),
+          item.category ? React.createElement('span', { style: muted }, item.category) : null,
+          kind === 'ref' ? React.createElement('span', { style: tinyBadge('var(--d-purple)'), title: 'fix 依据疑似失效：这是线索，不是 reference 错的判决；不自动退役' }, '疑似失效')
+            : (Number(item.case_error) === 0 ? React.createElement('span', { style: tinyBadge('var(--d-amber)'), title: '这些误诊归因为执行错：下一步改 skill 或流程，不要改 case' }, '执行错为主') : null),
+          React.createElement('span', { style: { fontSize: 'var(--t-sm)' } }, detail),
+          React.createElement('span', { style: { ...muted, flexShrink: 0 } },
+            '部署 ' + nText(item.deployments) + ' 台 · 最后 ' + (item.last_bad_week || '——')),
+        )
+      }
+      const reviewEmpty = (caseReview.length + execLeads.length + refLeads.length) === 0
+      const reviewBlock = (entries.length + references.length) > 0
+        ? React.createElement(React.Fragment, null,
+            React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 8 } },
+              '待复审（最近 ' + reviewWindow + ' 天；只列有坏结局的条目，计数累计）'),
+            reviewEmpty
+              ? React.createElement('div', { style: { ...muted, paddingTop: 2 } },
+                  '近期没有待复审条目；累计 ' + (entries.length + references.length) + ' 条坏条目已退出行动面。')
+              : React.createElement(React.Fragment, null,
+                  caseReview.map(e => reviewRow(e, 'case')),
+                  execLeads.map(e => reviewRow(e, 'exec')),
+                  refLeads.map(r => reviewRow(r, 'ref')),
+                ),
+          )
+        : null
+      const asOf = fmtDate(field.asOf) || (field.asOf ? String(field.asOf) : null)
+      return React.createElement(Block, {
+        title,
+        accent: 'var(--acc-blue)',
+        right: React.createElement('span', { style: { fontSize: 'var(--t-tiny)', color: T.text2 } },
+          '累计口径' + (asOf ? ' · 截至 ' + asOf : '')),
+      },
+        !coverage.registered
+          ? React.createElement('div', { style: { fontSize: 'var(--t-md)', lineHeight: 'var(--lh-base)', color: T.text2 } },
+              '还没有部署上报。知识整理收尾跑一次 ',
+              React.createElement('code', { className: 'sleu-mono', style: { userSelect: 'all' } }, 'python3 scripts/metrics_field.py --apply'),
+              ' 即可。')
+          : coverageBlock,
+        reviewBlock,
+        weeks.length
+          ? React.createElement(React.Fragment, null,
+              React.createElement('div', { style: { fontSize: 'var(--t-tiny)', color: T.text2, paddingTop: 8 } }, '按周累计（把截至当周各部署的最新计数相加）'),
+              weeks.map(weekRow),
+            )
+          : null,
+        React.createElement('div', { style: { marginTop: 7, fontSize: 'var(--t-tiny)', color: T.text2, lineHeight: 'var(--lh-base)' } },
+          '口径：每台部署取最新一份全量累计，按周把各部署计数相加；比率按分母加权，缺分母写「缺分母」不写 0。趋势点是累计值，不是当周增量。待复审列表只出跨部署合计，不出按部署的条目明细。来源 scripts/build_field.py（读 metrics/field.d/ 与 metrics/entry-activity.d/）。'),
+      )
+    }
+
     function EntryActivityBoard({ ea, health, verdict, onCopy, copied }) {
       if (!ea) return null
       const refTitles = (health && health.references && health.references.titles) || null
@@ -4691,6 +4825,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           ea: (r && r.entryActivity) || null, health: health, verdict: vd,
           onCopy: doCopy, copied: copied,
         }),
+        // ②' 现场读数（跨部署）：中心能看到的命中率/误诊率/路由准确率来自各部署自报的聚合。
+        React.createElement(FieldBoard, { field: (r && r.field) || null }),
         // ③ 闭环检验（判据全貌，含正常项）+ 容量视图（**逐格**，与判据同口径）
         // ③ 体检器失效时，判决条的"处置"含义完全不同——单独说清，不让读者把
         // "没有结论"读成"没有问题"（这一条正是假绿的反面：宁可吵，不可静默）
@@ -6934,7 +7070,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c744cc8b9fcf) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:342f3dd341cb) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7062,7 +7198,16 @@ return {
         border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
         vertical-align:-1px;animation:sleu-kb-rot .9s linear infinite}
       @keyframes sleu-kb-rot{to{transform:rotate(360deg)}}
-      .sleu-kb-skel{height:52px;border-radius:var(--r-md)}
+      /* 提示条里的 spinner：与按钮里的 .sleu-kb-spin 同一圈线，只是按提示条的基线对齐。 */
+      .sleu-kb-bspin{width:10px;height:10px;margin-top:5px;flex:0 0 auto;box-sizing:border-box;
+        border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
+        animation:sleu-kb-rot .9s linear infinite}
+      /* 加载中：页面结构照常出，只有读数是占位条。占位条沿用两个面板的 .sleu-skel（同一套微光），
+         这里只定对齐，不另起一套动效。 */
+      .sleu-kb-bar{display:inline-block;vertical-align:middle}
+      /* 读数到位时淡入一次：只在「加载中 → 有数据」那一次触发，动作后的刷新不重播。 */
+      .sleu-kb.is-ready .sleu-kb-v,.sleu-kb.is-ready .sleu-kb-banner{animation:sleu-kb-in var(--m-base) var(--e-out)}
+      @keyframes sleu-kb-in{from{opacity:0}to{opacity:1}}
       @media (prefers-reduced-motion: reduce){
         .sleu-console,.sleu-console *{transition-duration:.001ms !important;animation-duration:.001ms !important;animation-delay:0ms !important}
       }
@@ -7100,6 +7245,7 @@ return {
       E_CREDENTIAL: '拿不到 git 凭据（SSH 主机密钥校验失败或密钥不可用，或 https 认证失败）',
       E_TIMEOUT: '请求超时',
       E_DIRTY: '工作区有未提交改动',
+      E_UNTRACKED: '本地有未跟踪的同名文件或目录会挡住合并',
       E_NOT_FF: '本地提交不能快进',
       E_WORKTREE: '当前在 worktree 里',
       E_PERM: '当前会话不能写仓库',
@@ -7143,6 +7289,7 @@ return {
       if (code === 'E_SKIPPED') return '过一会儿再点「立即同步」。'
       if (code === 'E_NO_REMOTE') return '在仓库根目录执行 git remote add <名字> <地址>，再刷新本页。'
       if (code === 'E_DIRTY') return '先提交或 git stash，再点「立即同步」。'
+      if (code === 'E_UNTRACKED') return '把这些文件移走或提交后，再点「立即同步」。'
       if (code === 'E_NOT_FF') return '本地提交不能快进；处理后再同步。'
       if (code === 'E_WORKTREE') return '在 worktree 里不自动合并；回主检出再试。'
       if (code === 'E_SAME_REPO') return '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。'
@@ -7229,8 +7376,31 @@ return {
         if (!r.reason_code && !r.reason_text) {
           return { kind: 'ok', code: '', text: '已经是最新，没有要合并的提交。' }
         }
+        // 来源有三种：自动归档目录以外的同名文件、清单超限、归档失败。下一步不同，分开说。
+        if (r.reason_code === 'E_UNTRACKED') {
+          const blockedPaths = Array.isArray(r.blocking_paths) ? r.blocking_paths : []
+          const moved = Array.isArray(r.rescued) && r.rescued.length
+            ? ' 已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。' : ''
+          if (r.archive_error) {
+            return { kind: 'warn', code: 'E_UNTRACKED',
+              text: '没有自动合并：归档本地未入库信号失败。' + moved,
+              hint: '检查 .local/kb-sync-archive 的写权限后重试。',
+              detail: '归档失败：' + String(r.archive_error) }
+          }
+          if (r.collisions_truncated) {
+            return { kind: 'warn', code: 'E_UNTRACKED',
+              text: '没有自动合并：未跟踪同名文件超过上限。',
+              hint: '先在终端跑 python3 scripts/kb_sync.py --show 看清单。' }
+          }
+          return { kind: 'warn', code: 'E_UNTRACKED',
+            text: '没有自动合并：本地有' + (blockedPaths.length ? ' ' + blockedPaths.length + ' 个' : '')
+              + '未跟踪的同名文件或目录会挡住合并。',
+            hint: kbHintFor('E_UNTRACKED'), detail: blockedPaths.join('\n') }
+        }
+        const moved = Array.isArray(r.rescued) && r.rescued.length
+          ? ' 已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。' : ''
         return { kind: 'warn', code: r.reason_code ? String(r.reason_code) : '',
-          text: '没有自动合并：' + why + '。',
+          text: '没有自动合并：' + why + '。' + moved,
           hint: '处理工作区或本地提交后，再点「立即同步」。' }
       }
       const to = kbShortRev(r.merged_rev)
@@ -7248,6 +7418,10 @@ return {
       // 面板代码也是这份检出的一部分：同步带进来时，正在运行的旧面板要重启 DSH 才换。
       // 从插件页装的那一份不是仓库副本，重启不会换版本，要先重装。
       if (r.surface && Number(r.surface.panel) > 0) text += '面板代码也更新了：重启 DSH 后生效；从插件页装的要先重装再重启。'
+      // 合并前归档掉的本机文件：回执里说清数量与目录，读者知道去哪找。
+      if (Array.isArray(r.rescued) && r.rescued.length) {
+        text += '已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。'
+      }
       return { kind: 'ok', code: '', text: text, hint: '回滚：git reset --hard ORIG_HEAD' }
     }
 
@@ -7273,9 +7447,21 @@ return {
       )
     }
 
+    // 加载中的占位条：顶替读数的位置，尺寸照真读数给，数据到位时不跳版。
+    function KbBar(props) {
+      return React.createElement('span', {
+        className: 'sleu-kb-bar sleu-skel', 'aria-hidden': 'true',
+        style: { width: props.width, height: props.height },
+      })
+    }
+
     function KbBanner(props) {
-      return React.createElement('div', { className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
-        React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
+      // key 从 props 透到根节点：KbBanner 是直接调用的函数，props.key 原样传进来，createElement
+      // 把它取作根元素的 key。两条提示条同屏时它们是同一个数组里的元素，真实 React 要求数组元素带 key。
+      return React.createElement('div', { key: props.key, className: 'sleu-kb-banner is-' + (props.kind || 'muted'), role: 'status' },
+        props.pending
+          ? React.createElement('span', { className: 'sleu-kb-bspin', 'aria-hidden': 'true' })
+          : React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
         React.createElement('div', { className: 'sleu-kb-bmain' },
           React.createElement('div', null, props.text),
           props.hint ? React.createElement('div', { className: 'sleu-kb-bhint' }, props.hint) : null,
@@ -7312,23 +7498,40 @@ return {
       const [identityEdit, setIdentityEdit] = React.useState(false)
       const [identityPick, setIdentityPick] = React.useState('')
 
-      // 首屏挂载才显示骨架屏；动作之后的刷新都走 silent：保留已有读数、结果提示与卡片，
-      // 原地换新。同步进行中也不换骨架屏——按钮与 aria-busy 表达"正在做"。
+      // 重读请求的序号：只有最后发出的那一条能结束加载中。两条重读叠在一起（换会话时上一条
+      // 还没回）时，先回来的那条不能提前放开锁，也不能把旧读数写回页面。
+      const [seq] = React.useState(() => ({ n: 0 }))
+      // 首屏读数回来之前不换整页：页面结构照常出，只有读数是占位条，提示条说「正在读取」。
+      // 动作之后的刷新都走 silent：保留已有读数、结果提示与卡片，原地换新。同步进行中也不回占位——
+      // 按钮与 aria-busy 表达"正在做"。
       const adopt = React.useCallback((payload, keepDraft) => {
         setStatus(payload)
         setDraft((prev) => (keepDraft && prev ? prev : kbDraftOf(payload)))
         setDirty((prev) => (keepDraft ? prev : false))
       }, [])
       const load = React.useCallback((silent) => {
+        const id = ++seq.n
         if (!silent) setLoading(true)
         host.call('ascend-kb-sync-show', { sessionId })
-          .then((payload) => { adopt(payload, !!silent); setLoading(false); setLoadError(null) })
+          .then((payload) => {
+            if (id !== seq.n) return
+            adopt(payload, !!silent); setLoading(false); setLoadError(null)
+          })
           .catch((e) => {
             // 静默刷新失败不清空页面：手上那份读数比空白更有用。
-            if (!silent) { setLoadError(String((e && e.message) || e)); setLoading(false) }
+            if (!silent && id === seq.n) { setLoadError(String((e && e.message) || e)); setLoading(false) }
           })
-      }, [sessionId, adopt])
+      }, [sessionId, adopt, seq])
       React.useEffect(() => { load() }, [load])
+      // 两种加载中：还没有任何读数（读数位用占位条），与已有读数正在重读（读数留着）。
+      // 后者只从「重试」和换会话进来。两者都要在提示条上给进行中反馈并锁住动作：
+      // 一次重读在宿主起三个 Python 子进程，连点会重复起。
+      const pending = loading && !status
+      const locked = loading || !!busy
+      // 整条读取失败、没有任何读数可看（调用不到端点，或端点报失败）：各槽位统一说「读不到」，
+      // 不写「从未核对」「未记录」这类没读到就下的结论。已有读数时重读失败不算：那时读数与
+      // 开关仍是上次读到的，来源照那次说。
+      const readFailed = status ? status.ok === false : !!loadError
 
       const sync = status && status.sync ? status.sync : null
       const data = sync && sync.ok === true ? sync.data : null
@@ -7343,9 +7546,11 @@ return {
       const disabled = !!(data && data.enabled === false)
       const sameRepoMismatch = !!(data && data.same_repo === false)
       const config = data && data.config ? data.config : null
-      const cfgSource = offline
-        ? '部署声明（offline）'
-        : (config ? (config.source === 'default' ? '默认值（未写入 .local/settings.json）' : '个人设置') : '未读到配置')
+      const cfgSource = readFailed
+        ? '这次没读到'
+        : offline
+          ? '部署声明（offline）'
+          : (config ? (config.source === 'default' ? '默认值（未写入 .local/settings.json）' : '个人设置') : '未读到配置')
       // 归属仓：脚本给 identity_* 四项。旧脚本没有这四项时如实说读不到，不拿同步源冒充。
       const identityRemote = data ? String(data.identity_remote || '') : ''
       const identityUrl = data ? String(data.identity_url || '') : ''
@@ -7452,7 +7657,7 @@ return {
           hint: reset ? '改回 origin（默认），或把该远端补回来。'
             : '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。',
           action: target ? React.createElement('button', {
-            type: 'button', style: KB_BTN, disabled: !!busy, onClick: () => doIdentity(target),
+            type: 'button', style: KB_BTN, disabled: locked, onClick: () => doIdentity(target),
           }, busy === 'identity' ? '设置中' : (reset ? '改回 origin' : '把 ' + target + ' 设为归属仓')) : null,
         }
       }
@@ -7474,35 +7679,31 @@ return {
         setDirty(true)
       }
 
-      if (loading) {
-        return React.createElement('div', { className: 'sleu-kb' },
-          React.createElement('div', { className: 'sleu-kb-grid' },
-            React.createElement('div', { key: 's1', className: 'sleu-kb-skel sleu-skel' }),
-            React.createElement('div', { key: 's2', className: 'sleu-kb-skel sleu-skel' }),
-            React.createElement('div', { key: 's3', className: 'sleu-kb-skel sleu-skel' }),
-            React.createElement('div', { key: 's4', className: 'sleu-kb-skel sleu-skel' })),
-          React.createElement('div', { className: 'sleu-kb-hint', style: { paddingTop: 12 } }, '读取本机状态……'))
-      }
-
       const syncAction = (kind) => React.createElement('button', {
         type: 'button',
         style: kind === 'primary' ? KB_BTN_PRIMARY : KB_BTN,
-        disabled: !!busy,
+        disabled: locked,
         onClick: doMerge,
       }, busy === 'merge'
         ? [React.createElement('span', { key: 'spin', className: 'sleu-kb-spin', 'aria-hidden': 'true' }), '同步中']
         : '立即同步')
 
+      // 「重试」与「立即同步」同一做法：动作进行中不消失，置灰不可点。
+      const retryAction = () => React.createElement('button', {
+        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(),
+      }, '重试')
+
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
       // 动作位单独算：同步可做时任何一条提示都带着它，做完一次动作不必先关掉提示才能再做。
       let banner = null
-      if (flash) {
+      if (loading) {
+        // 提示条加载中就说加载中：读数回来后同一条位置换成真实状态，读者不必重新找。
+        // 重读时也走这一条：「重试」按钮随提示条一起让位，连点不到。
+        banner = { kind: 'muted', pending: true, text: '正在读取本机状态' }
+      } else if (flash) {
         // 同源分歧只出一条：结果提示若是这类原因，直接换成带按钮的那条，不再另起一行。
         banner = flash.code === 'E_SAME_REPO' ? identityPrompt('same')
           : (flash.code === 'E_IDENTITY' ? identityPrompt('reset') : Object.assign({}, flash))
-      } else if (loadError) {
-        banner = { kind: 'err', text: '读取失败：' + loadError + '。',
-          hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
       } else if (status && status.ok === false) {
         banner = { kind: 'err', text: '读取失败：' + kbReasonOf(status) + '。',
           hint: kbHintFor(status.code), detail: status.detail ? String(status.detail) : '' }
@@ -7589,6 +7790,25 @@ return {
             .some((key) => Number(surface[key]) > 0)
           : true
         const panelIncoming = !!(surface && Number(surface.panel) > 0)
+        // 合并前同名文件：本地已有、上游这次会带上的未跟踪文件。proposals/signals/ 下的
+        // 点同步时归档，其余会挡住合并；提前说清，用户不用点一次才知道。
+        const archiveSoon = Array.isArray(data.collisions_archive) ? data.collisions_archive : []
+        const blockNow = Array.isArray(data.collisions_block) ? data.collisions_block : []
+        let collisionNote = ''
+        if (Number(data.ahead) === 0) {
+          if (data.collisions_truncated) {
+            collisionNote = ' 未跟踪同名文件超过上限，本次不会自动合并。'
+          } else {
+            if (archiveSoon.length) {
+              collisionNote += ' 这次同步会先把 ' + archiveSoon.length
+                + ' 个本地未入库信号归档到 .local/kb-sync-archive/<时间戳>/，再合并。'
+            }
+            if (blockNow.length) {
+              collisionNote += ' 本地还有 ' + blockNow.length + ' 个未跟踪的同名文件或目录会挡住合并：'
+                + blockNow.slice(0, 3).join('、') + (blockNow.length > 3 ? ' 等' : '') + '。'
+            }
+          }
+        }
         banner = {
           kind: 'warn',
           text: '落后 ' + data.behind + ' 个提交。'
@@ -7596,7 +7816,8 @@ return {
               ? '本次合并会带进：' + incoming.join('、') + '。'
               : '本次合并会把 knowledge/、references/ 与 skills/ 一起更新。')
             + (knowledgeish ? '知识立即生效，流程文件下次会话生效。' : '')
-            + (panelIncoming ? '面板代码也会更新：重启 DSH 后生效；从插件页装的要先重装。' : ''),
+            + (panelIncoming ? '面板代码也会更新：重启 DSH 后生效；从插件页装的要先重装。' : '')
+            + collisionNote,
         }
       } else {
         banner = { kind: 'ok', text: '本机与远端一致。' }
@@ -7604,19 +7825,33 @@ return {
       // 手动同步走 `--merge --force`，不受「自动检查更新」（sync.enabled）拦：关着也给按钮。
       const canSync = !offline && remotes.length > 0 && sync && sync.ok === true
       // 同步进行中也保留这颗按钮（文案变「同步中」+ spinner，禁用），页面不换骨架屏。
-      if (banner && !banner.action && canSync) {
+      // 加载中那条提示条不带动作：读数还没核对完，「立即同步」与「重试」都不该出现在它旁边。
+      if (banner && !banner.action && !loading && canSync) {
         banner.action = syncAction('quiet')
-      } else if (banner && !banner.action && banner.kind === 'err' && !busy) {
-        banner.action = React.createElement('button', {
-          type: 'button', style: KB_BTN, onClick: () => load(),
-        }, '重试')
+      } else if (banner && !banner.action && banner.kind === 'err' && !loadError) {
+        // 这次读取已经失败时「重试」在上面那条，这里不再重复一颗。
+        banner.action = retryAction()
       }
-      const bannerNode = banner ? KbBanner(banner) : null
+      // 读取本身失败（调用不到端点）与读到的状态是两件事，分两条提示条说：这次失败单独一条
+      // 放在最上面，状态照上次读到的分段结果说，不让这次的失败顶掉分段原因与原文。
+      let readFailure = null
+      if (loadError && !loading) {
+        readFailure = status
+          ? { kind: 'err', text: '重读失败：' + loadError + '。', hint: '下面仍是上次读到的状态。' }
+          : { kind: 'err', text: '读取失败：' + loadError + '。', hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
+        readFailure.action = retryAction()
+      }
+      const bannerNode = readFailure
+        ? [KbBanner(Object.assign({ key: 'read-failure' }, readFailure)),
+          banner ? KbBanner(Object.assign({ key: 'status' }, banner)) : null]
+        : (banner ? KbBanner(banner) : null)
 
       const remoteValue = draft ? draft.remote : ''
-      const remoteOptions = remotes.map(r => React.createElement('option', { key: 'r-' + r.name, value: r.name },
-        r.name + (r.host ? ' · ' + r.host : '') + (r.last_used ? ' · 上次使用 ' + kbStamp(r.last_used) : '')))
-      if (remoteValue && !remotes.some(r => r && r.name === remoteValue)) {
+      const remoteOptions = pending
+        ? [React.createElement('option', { key: 'r-pending', value: '' }, '读取中')]
+        : remotes.map(r => React.createElement('option', { key: 'r-' + r.name, value: r.name },
+          r.name + (r.host ? ' · ' + r.host : '') + (r.last_used ? ' · 上次使用 ' + kbStamp(r.last_used) : '')))
+      if (!pending && remoteValue && !remotes.some(r => r && r.name === remoteValue)) {
         remoteOptions.unshift(React.createElement('option', { key: 'r-stale', value: remoteValue },
           remoteValue + ' · 本机没有这个远端'))
       }
@@ -7627,7 +7862,7 @@ return {
       if (targets && targets.target && targets.target.base) branches.push(targets.target.base)
       const branchList = branches.filter((b, i) => b && branches.indexOf(b) === i)
       const lastUsed = selected && selected.last_used ? kbStamp(selected.last_used) : ''
-      const canSave = !offline && remotes.length > 0 && !!draft && !!draft.remote && !busy
+      const canSave = !offline && remotes.length > 0 && !!draft && !!draft.remote && !locked
 
       const sourceCard = React.createElement('div', { className: 'sleu-kb-card' },
         React.createElement('div', { className: 'sleu-kb-card-head' },
@@ -7640,13 +7875,15 @@ return {
             disabled: !canSave || !dirty,
             onClick: doSave,
           }, busy === 'save' ? '保存中' : '保存')),
-        remotes.length === 0
+        remotes.length === 0 && !pending
           ? React.createElement('div', { className: 'sleu-kb-empty' },
-            offline
-              ? '离线部署：不读同步源。'
-              : (!targetsPart || targetsPart.ok !== true)
-                ? '读不到远端列表。先修好 scripts/pr_status.py 的调用，再刷新本页。'
-                : '本机没有配置远端。先在仓库根目录执行 git remote add <名字> <地址>，再刷新本页。')
+            readFailed
+              ? '这次没读到本机状态。按提示条里的原因处理后，点「重试」。'
+              : offline
+                ? '离线部署：不读同步源。'
+                : (!targetsPart || targetsPart.ok !== true)
+                  ? '读不到远端列表。先修好 scripts/pr_status.py 的调用，再刷新本页。'
+                  : '本机没有配置远端。先在仓库根目录执行 git remote add <名字> <地址>，再刷新本页。')
           : React.createElement('div', { className: 'sleu-kb-row' },
             React.createElement('div', { className: 'sleu-kb-field' },
               React.createElement('label', { htmlFor: 'sleu-kb-remote' }, '远端'),
@@ -7655,7 +7892,7 @@ return {
                 className: 'sleu-kb-select',
                 'aria-label': '同步源远端',
                 value: remoteValue,
-                disabled: offline || !!busy,
+                disabled: offline || locked,
                 onChange: (e) => setRemote(e.target.value),
               }, remoteOptions)),
             React.createElement('div', { className: 'sleu-kb-field' },
@@ -7665,25 +7902,32 @@ return {
                 className: 'sleu-kb-select',
                 'aria-label': '同步源分支',
                 value: draft ? draft.branch : '',
-                disabled: offline || !!busy || branchList.length === 0,
+                disabled: offline || locked || branchList.length === 0,
                 onChange: (e) => setBranch(e.target.value),
-              }, branchList.length
-                ? branchList.map(b => React.createElement('option', { key: 'b-' + b, value: b }, b))
-                : React.createElement('option', { value: '' }, '远端没给分支'))),
+              }, pending
+                ? React.createElement('option', { key: 'b-pending', value: '' }, '读取中')
+                : (branchList.length
+                  ? branchList.map(b => React.createElement('option', { key: 'b-' + b, value: b }, b))
+                  : React.createElement('option', { value: '' }, '远端没给分支')))),
             lastUsed ? React.createElement('div', { className: 'sleu-kb-hint' }, '上次使用：' + lastUsed) : null),
         dirty ? React.createElement('div', { className: 'sleu-kb-dirty' },
           '有未保存的改动。点「保存」写进 ' + KB_SETTINGS_PATH + '。') : null,
       )
 
+      // 「来源：」这一行加载中是占位条：有读数前不写「未读到配置」，那会被读成读失败。
+      const sourceLine = () => React.createElement('div', { className: 'sleu-kb-switch-src' },
+        pending ? '来源：' : '来源：' + cfgSource,
+        pending ? React.createElement(KbBar, { width: 96, height: 10 }) : null)
+
       const switchRow = (title, desc, key) => React.createElement('div', { className: 'sleu-kb-switch-row', key: key },
         React.createElement('div', { className: 'sleu-kb-switch-main' },
           React.createElement('div', { className: 'sleu-kb-switch-t' }, title),
           React.createElement('div', { className: 'sleu-kb-switch-d' }, desc),
-          React.createElement('div', { className: 'sleu-kb-switch-src' }, '来源：' + cfgSource)),
+          sourceLine()),
         React.createElement(KbSwitch, {
           label: title,
           checked: !!(draft && draft[key]),
-          disabled: offline || !draft || !!busy,
+          disabled: offline || !draft || locked,
           onChange: (v) => setSwitch(key, v),
         }))
 
@@ -7698,19 +7942,19 @@ return {
           React.createElement('div', { className: 'sleu-kb-switch-main' },
             React.createElement('div', { className: 'sleu-kb-switch-t' }, '检查间隔'),
             React.createElement('div', { className: 'sleu-kb-switch-d' }, '「提醒检查」打开时按这个间隔检查一次。'),
-            React.createElement('div', { className: 'sleu-kb-switch-src' }, '来源：' + cfgSource)),
+            sourceLine()),
           React.createElement('select', {
             className: 'sleu-kb-select',
             'aria-label': '检查间隔',
             value: draft ? String(draft.checkMinutes) : '30',
-            disabled: offline || !draft || !!busy || !(draft && draft.checkEnabled),
+            disabled: offline || !draft || locked || !(draft && draft.checkEnabled),
             onChange: (e) => setCheckMinutes(e.target.value),
           }, checkChoices.map(n => React.createElement('option', { key: 'm-' + n, value: String(n) }, n + ' 分钟')))),
       )
 
       // 页脚常驻的归属仓一行：读事实；「修改」在同排展开远端下拉，写入走新端点。
-      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（提示条只留一条）。
-      let identityText = '归属仓：读不到'
+      // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（同源分歧的提示只留一条）。
+      let identityText = readFailed ? '归属仓：读不到（这次读取失败）' : '归属仓：读不到'
       if (data) {
         if (identityRemote) {
           identityText = '归属仓：' + identityRemote + '（' + (identityWhere || '地址未知') + '）'
@@ -7726,9 +7970,11 @@ return {
       const identityRow = React.createElement('div', {
         className: 'sleu-kb-idrow' + (identityIssue ? ' is-warn' : ''),
       },
-        React.createElement('span', { className: 'sleu-kb-id' }, identityText),
+        React.createElement('span', { className: 'sleu-kb-id' },
+          pending ? '归属仓：' : identityText,
+          pending ? React.createElement(KbBar, { width: 180, height: 11 }) : null),
         data ? React.createElement('button', {
-          type: 'button', style: KB_BTN, disabled: !!busy,
+          type: 'button', style: KB_BTN, disabled: locked,
           onClick: () => {
             if (identityEdit) { setIdentityEdit(false); return }
             setIdentityPick(identityRemote || (remotes[0] && remotes[0].name) || '')
@@ -7740,13 +7986,13 @@ return {
             className: 'sleu-kb-select',
             'aria-label': '归属仓远端',
             value: identityPick,
-            disabled: !!busy,
+            disabled: locked,
             onChange: (e) => setIdentityPick(e.target.value),
           }, identityOptions)
           : null,
         identityEdit && remotes.length
           ? React.createElement('button', {
-            type: 'button', style: KB_BTN, disabled: !!busy || !identityPick,
+            type: 'button', style: KB_BTN, disabled: locked || !identityPick,
             onClick: () => doIdentity(identityPick),
           }, busy === 'identity' ? '设置中' : '设为归属仓')
           : null,
@@ -7760,26 +8006,35 @@ return {
       const behindNote = data && typeof data.skipped === 'number' && data.skipped > 0
         ? '另有 ' + data.skipped + ' 个提交跳过'
         : ''
+      // 同步状态这一段没读到时，四个读数统一说「读不到」：「未记录」「从未核对」是读到之后的结论。
+      const unread = !data
       const localRev = data && data.local_rev ? data.local_rev : ''
       const remoteRev = data && data.remote_rev ? data.remote_rev : ''
       const lastChecked = data && data.last_checked ? data.last_checked : ''
 
-      return React.createElement('div', { className: 'sleu-kb', 'aria-busy': busy ? 'true' : 'false' },
+      return React.createElement('div', {
+        className: 'sleu-kb' + (pending ? '' : ' is-ready'),
+        'aria-busy': locked ? 'true' : 'false',
+      },
         React.createElement('div', { className: 'sleu-kb-grid' },
           React.createElement(KbStat, { key: 'local', label: '本机版本',
-            value: localRev ? 'v' + kbShortRev(localRev) : '未记录',
-            tone: localRev ? '' : 'muted' }),
+            value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
+              : (unread ? '读不到' : (localRev ? 'v' + kbShortRev(localRev) : '未记录')),
+            tone: pending ? '' : (unread || !localRev ? 'muted' : '') }),
           React.createElement(KbStat, { key: 'remote', label: '远端版本',
-            value: remoteRev ? 'v' + kbShortRev(remoteRev) : (offline ? '不检查' : '未核对'),
-            tone: remoteRev ? '' : 'muted' }),
+            value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
+              : (unread ? '读不到' : (remoteRev ? 'v' + kbShortRev(remoteRev) : (offline ? '不检查' : '未核对'))),
+            tone: pending ? '' : (unread || !remoteRev ? 'muted' : '') }),
           React.createElement(KbStat, { key: 'behind', label: '落后',
-            value: behindKnown ? String(data.behind) : (lastChecked ? '读不出' : '未核对'),
-            unit: behindKnown ? '个提交' : '',
-            tone: behindTone,
-            note: behindNote }),
+            value: pending ? React.createElement(KbBar, { width: 44, height: 18 })
+              : (unread ? '读不到' : (behindKnown ? String(data.behind) : (lastChecked ? '读不出' : '未核对'))),
+            unit: !pending && behindKnown ? '个提交' : '',
+            tone: pending ? '' : behindTone,
+            note: pending ? '' : behindNote }),
           React.createElement(KbStat, { key: 'checked', label: '上次核对',
-            value: lastChecked ? kbAgo(lastChecked) : '从未核对',
-            tone: lastChecked ? '' : 'muted' })),
+            value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
+              : (unread ? '读不到' : (lastChecked ? kbAgo(lastChecked) : '从未核对')),
+            tone: pending ? '' : (unread || !lastChecked ? 'muted' : '') })),
         bannerNode,
         sourceCard,
         switches,

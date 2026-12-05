@@ -2,6 +2,10 @@
 # triage-tree.yaml 是生成物（scripts/build_triage_tree.py 拼出来），**不要直接编辑它**——
 # 改负载类型或改词请改 triage-tree.d/ 下的对应文件，然后跑一次：
 #   python3 scripts/build_triage_tree.py
+# **判域在两层之前**：诊断流程第 2 步（路由之前）先读仓库根 `domains.yaml` 的域列表，对每个非默认域读 `knowledge/_index/<域名>.list` 并匹配条目签名，判断这段证据属于硬件还是软件；
+# 命中硬件域时不进本文件的两层路由，走该域在 `domains.yaml` 里 `flow_appendix` 指向的流程附录。
+# 未命中任何域、或硬件表未命中，才落回下面的负载类型与性质。
+#
 # Tier 1: 症状 → namespace 路由
 #
 # 路由分两步，**负载类型与性质互不竞争**：
@@ -20,7 +24,7 @@
 #     「同一正则写在两个分支里、靠分支顺序决定谁先接住」。
 #     性质判不了 → 该负载类型三个性质的索引一起加载（优雅退化）。
 #
-# 组合出检索面：`knowledge/<side>/<框架>/<性质>/`（`<side>` 是记号，取值为 training / inference），外加框架无关的 `knowledge/common/`（必拉）。
+# 组合出检索面：`knowledge/<side>/<框架>/<性质>/`（`<side>` 是记号，取值为 training / inference），外加框架无关的 `knowledge/common/`（必拉；它只表示诊断不依赖具体框架，与根因在哪一面无关——根因跨面用 `related_entries` 链接）。
 #
 # <detected_framework>：工程师提供的框架（/diagnose 从客户提供的信息/报错判断，不跑 pip list）。
 # common/：只引用框架无关物的共性 case 落入此处（`compat` 写 `framework: cross`）。落位判据见
