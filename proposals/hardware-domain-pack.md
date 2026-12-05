@@ -30,7 +30,7 @@
 
 | 变化 | 确认方式 |
 |---|---|
-| 硬件证据进会话即按硬件域走 | 粘贴一段含 `hicc` FLR 报错的日志：agent 第一步输出「已按硬件域继续，层级判断为链路」，候选全部来自 `knowledge/hardware/`。粘贴普通框架报错则输出与现状一致 |
+| 硬件证据进会话即按硬件域走 | 粘贴一段含 `EI0002` 与 `Heartbeat Lost Occurred` 的日志：agent 第一步输出「已按硬件域继续，层级判断为链路」，候选全部来自 `knowledge/hardware/`。粘贴普通框架报错则输出与现状一致 |
 | 硬件知识按签名查表组织 | 条目一条一文件 `knowledge/hardware/<layer>/<id>.yaml`；索引文件 `knowledge/_index/hardware.list` 与 `hardware__<layer>.list` 由重建产出；命中后只读命中条目的本体 |
 | 签名附真实样本且可回放 | `python3 scripts/check_signature_entry.py --check`：`verified: true` 的条目缺样本、或样本不被 `signature` 的正则命中时非零退出 |
 | 命中与结果可结算 | 三条验收案例各产生一条 `feedback.case`（值为条目 id）；`python3 scripts/settle_trace_feedback.py` 能结算到条目，`kind: case` 的使用计数增加 |
@@ -208,7 +208,18 @@ severity 闸门原样沿用，并补一条：条目有多个动作时取最严�
 
 改造清单里没有 `triage-tree.d/` 与 `build_triage_tree.py`：判域签名在注册表，路由聚合不动。
 
-### 5.8 分阶段与回滚
+### 5.8 三条验收案例与分阶段
+
+P0 的验收跑三条真实案例，各覆盖一个层级，来源都是官方文档或官方仓库里的真实工单。
+
+| 案例 | 层级 | 来源 | 要验的日志特征 | 命中后给的动作 |
+|---|---|---|---|---|
+| EI0002 通知等待超时、对端心跳丢失 | link | [ascend/pytorch 官方排障文档](https://github.com/ascend/pytorch/blob/master/docs/zh/user_guide/troubleshooting/troubleshooting_cases/HCCL_timeout.md) | `EI0002 ... Notify register times out`、`Heartbeat Lost Occurred` | 先判对端进程退出还是链路断链，再复位网口 |
+| 驱动与固件版本不配套，`npu-smi` 取不到设备 | server | [昇腾官方故障案例库](https://www.hiascend.com/document/caselibrary/detail/topic_0000002234570040)、[ModelArts 事件处理建议](https://support.huaweicloud.com/trouble-modelarts/modelarts_13_0325.html)、[CCE NPU 故障处理](https://support.huaweicloud.com/usermanual-cce/cce_10_10181.html) | `init devmanager failed`、`DCMI API failed`、`NpuDriverFirmwareMismatch` | 查 `npu-smi info -t board -i 0` 的 Compatibility，按配套关系重装 |
+| 芯片持续 Critical（80F38003、8F19800C） | chip | [CANN 仓库 issue #473](https://gitcode.com/cann/infrastructure/issues/473) | `80F38003`、`TaiShan Core Hang Critical Alarm` | 隔离该卡、保留现场、申请检修 |
+
+三条都满足「日志原文可剪录、来源可核对、覆盖不同层级」。第二条把三份官方文档合成一条：案例库给现象与命令，ModelArts 文档给告警名与处理步骤，CCE 文档给驱动异常的具体日志关键字。
+
 
 | 阶段 | 内容 | 完成判据 |
 |---|---|---|
@@ -242,7 +253,7 @@ severity 闸门原样沿用，并补一条：条目有多个动作时取最严�
 1. **推导规则的预算线**（P2）：规则数上限放 `metrics/gates.yaml` 还是域包文档作约定。等有第一批规则再定。
 2. **指标与趋势型硬件场景的数据面形态**：训练渐进变慢、降频、温度爬升没有日志签名，签名条目对它们无对象。预计需要第二种条目类型（指标断言加阈值判据），本次不预先设计；等回落样本里趋势类成簇再立型。
 3. **硬件 golden 进 holdout 的时机**：某层签名稳定 3 个月后挑 3–5 条，触发条件与数量届时候选。
-4. **三个具名角色**：P0 验收人（跑三条案例、贴日志与输出）、维护负责人（刷 `last_verified`）、第二个硬件评审（P1 后升双签用）。提案批准前填上。
+4. **角色归属**：P0 的验收人与维护负责人由提案作者担任（当前唯一维护者），不另设人名；硬件目录 P1 前单签，第二个硬件评审等有第二个人再定。
 
 ## 先例
 
