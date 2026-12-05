@@ -1,0 +1,35 @@
+# PCIe 标卡 CPU 过温（ALM-0x0800000F）
+# 来源：https://support.huawei.com/enterprise/zh/doc/DOC1000054719/d6e6102d
+family: 硬件告警
+cases:
+  - id: hw-power-pcie-cpu-overtemp
+    category: power
+    title: 'PCIe 标卡 CPU 过温（ALM-0x0800000F）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x0800000F'
+      fallback: '(?i)PCIe标卡CPU温度过高'
+    symptoms:
+      - iBMC 上报 ALM-0x0800000F
+      - 告警信息为 PCIe标卡CPU温度过高
+    cause: PCIe 标卡 CPU 温度过高，散热不足
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0800000f'
+      expect: 'ALM-0x0800000F'
+    differential: 先查风扇低转速告警与进出风口堵塞；仍报查标卡散热。
+    platforms: []
+    sample_log:
+      - 'ALM-0x0800000F'
+      - 'PCIe标卡CPU温度过高'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0800000f'
+        side_effect: none
+    actions:
+      - do: 检查风扇低转速告警并更换异常风扇，清理进出风口
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/DOC1000054719/d6e6102d
+    last_verified: 2026-12-05

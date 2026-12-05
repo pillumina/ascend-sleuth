@@ -1,0 +1,41 @@
+# 芯片：A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002）
+# 来源：cann/oam-tools 掉卡案例集 CASE-DROP-001
+# https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-card-drop.md
+family: 芯片-RAS不可纠正
+cases:
+  - id: hw-chip-disp-ras-81338002
+    category: chip
+    title: A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002）
+    verified: true
+    signature:
+      primary: '(?i)81338002'
+      fallback: '(?i)TS subsys disp'
+    symptoms:
+      - npu-smi -t health 显示 Alarm，Error Code 81338002
+      - Error Information 为 node type=TS subsys disp, sensor type=RAS State
+      - 压测期间出现 HCCS link_down 与 Device OS panic
+    cause: DISP 模块 slave 端口返回 error response（硬件 RAS 不可纠正错误），HCCS 互连随之异常
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: 'Error Code 81338002'
+    differential: 若 health 正常但作业报 HDC connect 失败，先查 L1/链路；81338002 出现时按 NPU 硬件 RAS 不可纠正处理，不要只重启业务。
+    platforms: [A3-910C]
+    sample_log:
+      - 'npu-smi info -t health -i 3 -c 1: Health Status Alarm, Error Code 81338002'
+      - 'Error Information: node type=TS subsys disp, sensor type=RAS State, event state=input error'
+    evidence_commands:
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "Hardware Error|link_down|hdc" | tail -20'
+        side_effect: none
+      - cmd: 'ipmitool sel list 2>/dev/null | tail -20'
+        side_effect: none
+    actions:
+      - do: 隔离或更换故障板卡，检查 DISP slave 端口与 HCCS 互连；修复后复查 health 恢复 OK 并重跑压测
+        severity: service-affecting
+        fix_side_effects: 需要隔离/更换板卡，业务中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-card-drop.md
+    last_verified: 2026-12-05

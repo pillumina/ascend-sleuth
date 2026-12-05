@@ -1,0 +1,20 @@
+id: ascend-driver-container-ns-limit
+type: software-fact
+title: 驱动对非特权 mount namespace 的容器设备访问上限（UDA_NS_NUM=128）
+summary: 单机同时使用 NPU 的非特权容器超过 128 个后，第 129 个及以后无法枚举设备；名额与卡数无关，容器退出后释放。
+sources:
+- type: official-doc
+  url: https://gitcode.com/cann/driver/blob/master/src/sdk_driver/inc/pbl/pbl_uda.h
+  version: cann/driver master：UDA_NS_NUM=128U；issue #226 复现 151 个容器中 128 成功、23 失败
+  fetched_at: 2026-12-06
+  verification: cross-checked-source
+applies_to:
+  platforms:
+  - A2-910B
+  categories:
+  - interrupt
+status: active
+last_verified: 2026-12-06
+content:
+  claim: 驱动的非特权 mount namespace 名额是定长数组 UDA_NS_NUM=128；单机同时打开设备的非特权容器超过 128 个后，后续容器枚举设备失败（Alloc ns id fail），框架类应用可能打印 Can't get ascend_hal device count 后静默回退 CPU。名额与卡数、每卡进程数无关，容器退出后释放；host 与特权容器使用哨兵值，不占该池。
+  evidence: cann/driver issue #226：8 卡 910B1 上同时请求设备的容器 151 个，128 个成功、23 个失败；源码 dev_inc/inc/dbl/uda.h:289 `#define UDA_NS_NUM 128U`，dbl/uda/uda_access.c 分配不到时打印 `Alloc ns id fail.`。

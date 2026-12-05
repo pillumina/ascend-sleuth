@@ -1,0 +1,37 @@
+# 供电/散热：事件 TemperatureOverUpperLimit，温度超过阈值
+# 来源：华为云 AICS 事件说明 https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+family: 供电-过温
+cases:
+  - id: hw-temp-over-limit
+    category: power
+    title: NPU 温度超过阈值（TemperatureOverUpperLimit）
+    verified: true
+    signature:
+      primary: '(?i)TemperatureOverUpperLimit'
+    symptoms:
+      - 云监控出现 TemperatureOverUpperLimit 事件
+      - npu-smi 的温度读数接近或超过告警阈值
+    cause: DDR 颗粒温度过高或过温软件预警，继续运行可能触发过温下电与 device 丢失
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t temp -i {npu_id}'
+      expect: '温度接近或超过告警阈值'
+    differential: 若单卡温度高、同机其它卡正常，先查该卡散热与风道；若多卡同时高，查机柜环境温度与风扇。
+    platforms: []
+    sample_log:
+      - 'TemperatureOverUpperLimit'
+    evidence_commands:
+      - cmd: 'npu-smi info -t temp -i {npu_id}'
+        side_effect: none
+      - cmd: 'npu-smi info -t power -i {npu_id}'
+        side_effect: none
+      - cmd: 'ipmitool sensor 2>/dev/null | grep -i temp || true'
+        side_effect: none
+    actions:
+      - do: 停止任务并检查散热（风扇、风道、机柜温度），保留现场后提工单
+        severity: data-loss-risk
+        fix_side_effects: 任务中断；高温下继续运行可能触发下电
+    refs: []
+    related: []
+    source: https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+    last_verified: 2026-12-05

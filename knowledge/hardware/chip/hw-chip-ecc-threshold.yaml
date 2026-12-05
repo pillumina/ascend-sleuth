@@ -1,0 +1,35 @@
+# NPU ECC 历史计数超门限（ALM-0x5600001B）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100461233/c490129a
+family: 硬件告警
+cases:
+  - id: hw-chip-ecc-threshold
+    category: chip
+    title: 'NPU ECC 历史计数超门限（ALM-0x5600001B）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5600001B'
+      fallback: '(?i)historical ECC count .* reaches the threshold'
+    symptoms:
+      - iBMC 上报 ALM-0x5600001B（严重）
+      - npu_ecc_info.json 中 MultiBitEcc count 达到门限
+    cause: HBM 多比特 ECC 历史计数达到门限，需按硬件故障处理
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'grep -i MultiBitEcc /var/log/dump_info/AppDump/CpuMem/npu_ecc_info.json 2>/dev/null | head'
+      expect: 'MultiBitEcc count 达到 64 页'
+    differential: 先看 MultiBitEcc count 是否达到 64 页；达到则换卡，未达到按预警跟踪。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x5600001B'
+      - 'The historical ECC count of NPU Board0 NPU0 reaches the threshold.'
+    evidence_commands:
+      - cmd: 'grep -i MultiBitEcc /var/log/dump_info/AppDump/CpuMem/npu_ecc_info.json 2>/dev/null | head'
+        side_effect: none
+    actions:
+      - do: 收集 iBMC 日志确认 MultiBitEcc 计数，达到门限则按 ECC 硬件故障换卡
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100461233/c490129a
+    last_verified: 2026-12-05

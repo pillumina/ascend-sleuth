@@ -1,0 +1,35 @@
+# PSU 通信失败（ALM-0x03000013）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100517975/33632170/alm-0x03000013-communication-with-psu-failed-psu-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-psu-comm-fail
+    category: power
+    title: 'PSU 通信失败（ALM-0x03000013）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x03000013'
+      fallback: '(?i)Communication with PSU Failed'
+    symptoms:
+      - iBMC 上报 ALM-0x03000013
+      - 告警信息为 Communication with PSU Failed
+    cause: PSU 与背板/扩展板通信异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x03000013'
+      expect: 'ALM-0x03000013'
+    differential: 先查 PSU 背板到扩展板线缆；重插 PSU 后仍报更换 PSU。
+    platforms: []
+    sample_log:
+      - 'ALM-0x03000013'
+      - 'Communication with PSU Failed'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x03000013'
+        side_effect: none
+    actions:
+      - do: 检查线缆并重插 PSU；仍报更换 PSU
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517975/33632170/alm-0x03000013-communication-with-psu-failed-psu-minor-alarm
+    last_verified: 2026-12-05

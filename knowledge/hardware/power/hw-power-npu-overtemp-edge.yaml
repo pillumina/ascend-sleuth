@@ -1,0 +1,35 @@
+# 边缘 NPU 过温（ALM 0x000E003B）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100351673/e26c9a70/alm-0x000e003b-npu-overtemperature-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-npu-overtemp-edge
+    category: power
+    title: '边缘 NPU 过温（ALM 0x000E003B）'
+    verified: true
+    signature:
+      primary: '(?i)0x000E003B'
+      fallback: '(?i)NPU Overtemperature'
+    symptoms:
+      - iBMC 上报 ALM 0x000E003B
+      - 告警信息为 NPU Overtemperature
+    cause: NPU 温度高于告警阈值
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm 0x000e003b'
+      expect: 'ALM 0x000E003B'
+    differential: 先查风扇/环境温度；单卡高温且散热正常时查该卡散热。
+    platforms: []
+    sample_log:
+      - 'ALM 0x000E003B'
+      - 'NPU Overtemperature'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm 0x000e003b'
+        side_effect: none
+    actions:
+      - do: 降低负载并检查散热；温度恢复后复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100351673/e26c9a70/alm-0x000e003b-npu-overtemperature-major-alarm
+    last_verified: 2026-12-05

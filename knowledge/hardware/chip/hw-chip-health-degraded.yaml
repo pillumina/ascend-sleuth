@@ -1,0 +1,39 @@
+# 芯片：ALM-0x56000007 NPU 芯片健康状态降级（A3 iBMC 告警）
+# 来源：Atlas 800T A3 iBMC 告警处理 ALM-0x56000007
+# https://support.huawei.com/enterprise/en/doc/EDOC1100517976/9fda1131/alm-0x56000007-npu-chip-health-status-degraded-npu-minor-alarm
+family: 芯片-健康降级
+cases:
+  - id: hw-chip-health-degraded
+    category: chip
+    title: NPU 芯片健康状态降级（ALM-0x56000007）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x56000007'
+      fallback: '(?i)health state is degraded'
+    symptoms:
+      - iBMC 上报 ALM-0x56000007
+      - 告警信息为 NPU Board... NPU[...] health state is degraded
+      - 系统仍可运行，但可靠性下降
+    cause: NPU 芯片健康状态降级，可能继续恶化
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: 'Health Status 非 OK 或 Error Code 非 NA'
+    differential: 健康降级但无具体错误码时，先记录 SN 与告警时间，按计划更换；有具体错误码按对应条目处理。
+    platforms: [A3-910C]
+    sample_log:
+      - 'ALM-0x56000007'
+      - 'NPU Board0 NPU[0] health state is degraded.'
+    evidence_commands:
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 56000007'
+        side_effect: none
+    actions:
+      - do: 记录 SN 与告警时间，安排计划内更换；不要在降级卡上继续跑长任务
+        severity: service-affecting
+        fix_side_effects: 更换芯片/板卡需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517976/9fda1131/alm-0x56000007-npu-chip-health-status-degraded-npu-minor-alarm
+    last_verified: 2026-12-05

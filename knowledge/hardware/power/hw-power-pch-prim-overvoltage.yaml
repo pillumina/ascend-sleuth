@@ -1,0 +1,35 @@
+# PCH PRIM 1.05V 过压（ALM-0x27000015）
+# 来源：https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+family: 硬件告警
+cases:
+  - id: hw-power-pch-prim-overvoltage
+    category: power
+    title: 'PCH PRIM 1.05V 过压（ALM-0x27000015）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x27000015'
+      fallback: '(?i)PCH PRIM 1.05 V Overvoltage'
+    symptoms:
+      - iBMC 上报 ALM-0x27000015
+      - 告警信息为 PCH PRIM 1.05 V Overvoltage
+    cause: PCH 供电过压，可能主板供电故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x27000015'
+      expect: 'ALM-0x27000015'
+    differential: 重启 iBMC 后仍报，更换主板；伴随其它 PCH 告警时一并处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x27000015'
+      - 'PCH PRIM 1.05 V Overvoltage'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x27000015'
+        side_effect: none
+    actions:
+      - do: 重启 iBMC 复看；仍报更换主板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+    last_verified: 2026-12-05

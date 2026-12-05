@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check_signature_entry as cse  # noqa: E402
 
 CASE = {
-    "id": "hw-ei0002-heartbeat-001",
+    "id": "hw-ei0002-heartbeat",
     "title": "EI0002 通知等待超时",
     "category": "link",
     "verified": True,
@@ -92,7 +92,7 @@ class SignatureEntryTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def _write_entry(self, case=None, family="集合通信链路超时"):
-        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml",
+        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat.yaml",
                {"family": family, "cases": [case or copy.deepcopy(CASE)]})
 
     def _problems(self):
@@ -263,13 +263,13 @@ class SignatureEntryTest(unittest.TestCase):
 
     def test_id_must_match_filename(self):
         case = copy.deepcopy(CASE)
-        case["id"] = "hw-other-001"
+        case["id"] = "hw-other"
         self._write_entry(case)
         problems, _ = self._problems()
         self.assertTrue(any("与文件名" in p for p in problems))
 
     def test_file_family_required(self):
-        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml",
+        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat.yaml",
                {"cases": [copy.deepcopy(CASE)]})
         problems, _ = self._problems()
         self.assertTrue(any("文件级必填字段 family" in p for p in problems))

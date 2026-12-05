@@ -1,0 +1,35 @@
+# 主板 5V 过压（ALM-0x10000007）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100317322/151cbcdf/alm-0x10000007-system-5-v-overvoltage-mainboard-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-mainboard-5v
+    category: power
+    title: '主板 5V 过压（ALM-0x10000007）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x10000007'
+      fallback: '(?i)System 5 V Overvoltage'
+    symptoms:
+      - iBMC 上报 ALM-0x10000007
+      - 告警信息为 System 5 V Overvoltage
+    cause: 主板 5V 电压过压，可能主板供电故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 10000007'
+      expect: 'ALM-0x10000007'
+    differential: 先换主板验证；换主板仍报，查 PSU 与背板。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x10000007'
+      - 'System 5 V Overvoltage'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 10000007'
+        side_effect: none
+    actions:
+      - do: 更换主板并复看告警；仍报联系技术支持
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100317322/151cbcdf/alm-0x10000007-system-5-v-overvoltage-mainboard-major-alarm
+    last_verified: 2026-12-05

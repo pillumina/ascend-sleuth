@@ -1,0 +1,35 @@
+# NPU 核心温度过高（ALM-0x56000001）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/30dfa13f
+family: 硬件告警
+cases:
+  - id: hw-power-npu-core-temp
+    category: power
+    title: 'NPU 核心温度过高（ALM-0x56000001）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x56000001'
+      fallback: '(?i)NPU核心温度过高'
+    symptoms:
+      - iBMC 上报 ALM-0x56000001（轻微）
+      - NPU 温度接近上限
+    cause: NPU 散热不足或环境温度过高
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t temp -i {npu_id}'
+      expect: '温度接近或超过阈值'
+    differential: 先查风扇与环境温度；单卡高温且散热正常时查该卡散热与风道。
+    platforms: []
+    sample_log:
+      - 'ALM-0x56000001'
+      - 'NPU核心温度过高'
+    evidence_commands:
+      - cmd: 'npu-smi info -t temp -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 检查风扇模块与环境温度；仍报则按散热/单卡硬件处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/30dfa13f
+    last_verified: 2026-12-05

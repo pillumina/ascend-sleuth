@@ -1,0 +1,35 @@
+# 扩展板 retimer 温度读取失败（ALM-0x5D00001D）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100517975/d1632f8b/alm-0x5d00001d-failed-to-obtain-the-temperature-of-the-retimer-chip-on-the-expansion-board-expand-board-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-expand-retimer-temp
+    category: link
+    title: '扩展板 retimer 温度读取失败（ALM-0x5D00001D）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5D00001D'
+      fallback: '(?i)temperature of the retimer chip'
+    symptoms:
+      - iBMC/事件上报 ALM-0x5D00001D
+      - 告警/事件信息为 Failed to obtain the temperature of the retimer chip on the expansion board.
+    cause: 扩展板 retimer 温度读取失败，可能板卡或 I2C 异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5d00001d'
+      expect: 'ALM-0x5D00001D'
+    differential: 重插电源线缆/单板后仍报，更换扩展板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x5D00001D'
+      - 'Failed to obtain the temperature of the retimer chip on the expansion board.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5d00001d'
+        side_effect: none
+    actions:
+      - do: 重插电源线缆或单板；仍报更换扩展板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517975/d1632f8b/alm-0x5d00001d-failed-to-obtain-the-temperature-of-the-retimer-chip-on-the-expansion-board-expand-board-major-alarm
+    last_verified: 2026-12-05

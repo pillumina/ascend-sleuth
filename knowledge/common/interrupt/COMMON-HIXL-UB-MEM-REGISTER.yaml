@@ -1,0 +1,40 @@
+cases:
+  - id: COMMON-HIXL-UB-MEM-REGISTER
+    title: "A5 UB 传输报 103900：本端内存未在连接前注册"
+    category: interrupt
+    tags: [hixl, ub, 103900, memory-registration, a5, transfer]
+    platforms: [A5-950]
+    compat:
+      - framework: hixl
+        ranges: ["*"]
+    investigation_quality: high
+    symptoms:
+      - "ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册"
+      - "TransferSync 失败并断连，上抛 E19999"
+      - "多卡 UB put/get 用例必现"
+    quickly_check:
+      primary:
+        command_template: "grep -F 'Local memory range does not register' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:Local memory range does not register'
+      fallback:
+        command_template: "grep -E 'ErrorNo: 103900|HIXL' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(ErrorNo: 103900|HIXL)'
+    diagnosis:
+      - step: 1
+        check: "是否只有 103900，且 ErrorStr 指向本端内存范围未注册？"
+        expected: "是——先查内存注册时序，不要扩散到网络/链路"
+      - step: 2
+        check: "put/get 各卡本端内存是否在连接建立前完成注册？"
+        expected: "否——按 HIXL 注册路径修缺陷；是——查注册区间与连接建立顺序"
+      - step: 3
+        check: "是否出现 CQE 或端口 down？"
+        expected: "是——按链路硬件面查；否——仍是注册时序问题"
+    severity: service-affecting
+    fix_type: code-patch
+    fix_side_effects: [requires-restart]
+    root_cause: "本端内存在连接建立前没有完成注册，hixl UB 客户端校验失败。"
+    fix: "核对 put/get 各卡本端内存是否在连接建立前完成注册；按 HIXL 注册路径修缺陷后回归同用例。"
+    rollback: null
+    source_session: null

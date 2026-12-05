@@ -1,0 +1,35 @@
+# 供电：ALM-0x1A000041 BMC 核心温度过高
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/6853063d
+family: 硬件告警
+cases:
+  - id: hw-power-bmc-overtemp
+    category: power
+    title: 'BMC 核心温度过高（ALM-0x1A000041）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A000041'
+      fallback: '(?i)BMC核心温度过高'
+    symptoms:
+      - iBMC 上报 ALM-0x1A000041（轻微）
+      - 告警信息为 BMC 核心温度过高
+    cause: BMC 核心温度偏高，机箱散热不足
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 1a000041'
+      expect: 'ALM-0x1A000041'
+    differential: 先查风扇与环境温度；单 BMC 高温且散热正常时查主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A000041'
+      - 'BMC核心温度过高'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 1a000041'
+        side_effect: none
+    actions:
+      - do: 检查风扇与环境温度，清理风道；持续升温按主板处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/6853063d
+    last_verified: 2026-12-05

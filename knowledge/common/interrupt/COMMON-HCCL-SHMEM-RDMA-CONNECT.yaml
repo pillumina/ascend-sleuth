@@ -1,0 +1,39 @@
+cases:
+  - id: COMMON-HCCL-SHMEM-RDMA-CONNECT
+    title: "A2 SHMEM RDMA fixed-rank 建链等待无超时：程序无响应、不退出"
+    category: interrupt
+    tags: [hccl, shmem, rdma, hang, a2, socket]
+    platforms: [A2-910B]
+    compat:
+      - ranges: ["*"]
+    investigation_quality: high
+    symptoms:
+      - "设备初始化、内存注册、Barrier 均成功"
+      - "fixed-rank QP 管理器进入连接等待，无后续完成或失败日志"
+      - "进程持续等待不退出"
+    quickly_check:
+      primary:
+        command_template: "grep -E 'begin wait connections|ConnectWithOptions' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(begin wait connections|ConnectWithOptions)'
+      fallback:
+        command_template: "grep -F 'fixed_ranks_qp_manager' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:fixed_ranks_qp_manager'
+    diagnosis:
+      - step: 1
+        check: "是否设备初始化/内存注册/Barrier 均成功，但 fixed-rank QP 建链无后续日志？"
+        expected: "是——建链等待路径卡住，不是设备初始化失败"
+      - step: 2
+        check: "对端进程与网络是否正常？"
+        expected: "正常——按建链超时缺失处理；异常——先查对端进程与网络"
+      - step: 3
+        check: "当前版本是否为含超时修复的版本？"
+        expected: "否——重启业务并升级修复版本；是——按超时错误继续查对端"
+    severity: service-affecting
+    fix_type: code-patch
+    fix_side_effects: [requires-restart]
+    root_cause: "fixed-rank RDMA socket 建链等待未设置有效 timeout，底层连接异常时永久等待。"
+    fix: "为建链设置可配置超时；当前版本无超时时不要无限等待，重启业务并升级修复版本。"
+    rollback: null
+    source_session: null

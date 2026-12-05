@@ -1,0 +1,37 @@
+# 整机：事件 NPUSMICardNotFound，npu-smi 查询缺少设备
+# 来源：华为云 AICS 事件说明 https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+family: 整机-设备枚举
+cases:
+  - id: hw-npu-smi-card-not-found
+    category: server
+    title: npu-smi 查询缺少设备（NPUSMICardNotFound）
+    verified: true
+    signature:
+      primary: '(?i)NPUSMICardNotFound'
+    symptoms:
+      - 云监控出现 NPUSMICardNotFound 事件
+      - npu-smi info 看不到预期数量的设备
+    cause: 可能是昇腾驱动异常，也可能是 NPU 掉卡（设备从 PCIe 总线上消失）
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -l && lspci -nn | grep -i 19e5'
+      expect: '设备数量少于预期或 PCIe 上看不到 19e5 设备'
+    differential: 若设备在 PCIe 上但 npu-smi 不显示，先查驱动加载与 /dev/davinci*；若 PCIe 上也消失，按掉卡查链路/供电。
+    platforms: []
+    sample_log:
+      - 'NPUSMICardNotFound'
+    evidence_commands:
+      - cmd: 'npu-smi info -l'
+        side_effect: none
+      - cmd: 'lspci -nn | grep -i 19e5 || true'
+        side_effect: none
+      - cmd: 'lsmod | grep -i davinci || true'
+        side_effect: none
+    actions:
+      - do: 先确认是驱动没加载还是设备掉卡；掉卡按单板/链路的采集面查，联系运维处理
+        severity: service-affecting
+        fix_side_effects: 可能需要重载驱动或重启主机，业务中断
+    refs: []
+    related: []
+    source: https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+    last_verified: 2026-12-05

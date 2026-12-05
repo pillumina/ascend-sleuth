@@ -1,0 +1,35 @@
+# Fabric 平面 LSW 芯片过温（轻微，ALM-0x1E000009）
+# 来源：https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_concept_0000001962020866.html
+family: 硬件告警
+cases:
+  - id: hw-cluster-fabric-lsw-temp-minor
+    category: cluster
+    title: 'Fabric 平面 LSW 芯片过温（轻微，ALM-0x1E000009）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1E000009'
+      fallback: '(?i)Fabric Plane LSW Chip Overtemperature'
+    symptoms:
+      - iBMC 上报 ALM-0x1E000009
+      - 告警信息为 Fabric Plane LSW Chip Overtemperature
+    cause: Fabric 平面 LSW 芯片温度偏高
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1e000009'
+      expect: 'ALM-0x1E000009'
+    differential: 先查风扇与风道；轻微告警可跟踪温度曲线，持续升高按严重处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1E000009'
+      - 'Fabric Plane LSW Chip Overtemperature'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1e000009'
+        side_effect: none
+    actions:
+      - do: 检查风扇与风道，持续升温时更换交换板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_concept_0000001962020866.html
+    last_verified: 2026-12-05

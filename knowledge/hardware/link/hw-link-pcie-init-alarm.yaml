@@ -1,0 +1,35 @@
+# PCIe 卡初始化错误（ALM-0x080000A5）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100317322/a37ae477/alm-0x080000a5-pcie-card-initialization-error-pcie-card-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-pcie-init-alarm
+    category: link
+    title: 'PCIe 卡初始化错误（ALM-0x080000A5）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x080000A5'
+      fallback: '(?i)PCIe Card Initialization Error'
+    symptoms:
+      - iBMC 上报 ALM-0x080000A5
+      - 告警信息为 PCIe Card Initialization Error
+    cause: PCIe 卡线缆接触不良或扩展卡故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 080000A5'
+      expect: 'ALM-0x080000A5'
+    differential: 先查线缆接触，重插后仍报再换卡；多卡同时报先查转接卡/主板。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x080000A5'
+      - 'PCIe Card Initialization Error'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 080000A5'
+        side_effect: none
+    actions:
+      - do: 检查并重插 PCIe 卡线缆；仍报则更换 PCIe 卡
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100317322/a37ae477/alm-0x080000a5-pcie-card-initialization-error-pcie-card-major-alarm
+    last_verified: 2026-12-05

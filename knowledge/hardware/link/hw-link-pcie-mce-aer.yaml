@@ -1,0 +1,37 @@
+# 链路：ALM-0x08000001 PCIe 卡 MCE/AER 故障
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/2e910046
+family: 硬件告警
+cases:
+  - id: hw-link-pcie-mce-aer
+    category: link
+    title: 'PCIe 卡 MCE/AER 故障（ALM-0x08000001）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x08000001'
+      fallback: '(?i)PCIe Card MCE/AER Fault'
+    symptoms:
+      - iBMC 上报 ALM-0x08000001（紧急）
+      - 告警信息为 PCIe Card MCE/AER Fault
+    cause: PCIe 卡或其插槽/转接卡出现 MCE/AER 故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 08000001'
+      expect: 'ALM-0x08000001'
+    differential: 先下电检查插槽接触；换卡后仍报换转接卡/主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x08000001'
+      - 'PCIe Card MCE/AER Fault'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 08000001'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "AER|MCE" | tail'
+        side_effect: none
+    actions:
+      - do: 下电检查卡与插槽接触，重插后复看；仍报更换 PCIe 卡/转接卡/主板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/2e910046
+    last_verified: 2026-12-05
