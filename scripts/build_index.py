@@ -752,18 +752,22 @@ def coverage_problems(root: Path, namespaces):
     derived = derived_views(namespaces, _domains.load_registry(root))
     for key, cells in derived.items():
         rows = by_file.get(shard_slug(key))
-        if rows is not None:
-            for cat, cases in cells.items():
-                d = view_dir(cases)
-                for c in cases:
-                    got = rows.get(c["id"])
-                    if got is None:
-                        problems.append(f"{shard_slug(key)} 里缺 {c['id']}——跑 `python3 scripts/build_index.py`")
-                        continue
-                    want = compact_line(c, with_file=(not d or _dir_of(c) != d))
-                    if got != want:
-                        problems.append(f"{shard_slug(key)} 里 {c['id']} 这一行与 case 内容对不上"
-                                        "——重跑 `python3 scripts/build_index.py`")
+        if rows is None:
+            continue
+        # 派生视图按整份 payload 决定是否逐行带 file（与 render_shard 一致）；按格判会在
+        # 同代际跨层（如 hardware__a2 同时有 board 与 server）时误报行不一致。
+        all_cases = [c for cases in cells.values() for c in cases]
+        d = view_dir(all_cases)
+        for cat, cases in cells.items():
+            for c in cases:
+                got = rows.get(c["id"])
+                if got is None:
+                    problems.append(f"{shard_slug(key)} 里缺 {c['id']}——跑 `python3 scripts/build_index.py`")
+                    continue
+                want = compact_line(c, with_file=(not d or _dir_of(c) != d))
+                if got != want:
+                    problems.append(f"{shard_slug(key)} 里 {c['id']} 这一行与 case 内容对不上"
+                                    "——重跑 `python3 scripts/build_index.py`")
     # 文件本身的在场与回收：少一份 = 阶段一在某条路径上读不到（退化），多一份 = 退休格子没清
     want_files = set()
     for ns_name, cells in namespaces.items():
