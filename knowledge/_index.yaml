@@ -621,6 +621,54 @@ namespaces:
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
       hash: 6b9b2e9afb80
     cluster:
+    - id: hw-cluster-ranktable-invalid-001
+      title: ranktable 变量取值非法：IP 或配置项不合法
+      category: cluster
+      tags:
+      - 集群-ranktable
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Value ... for ranktable variable ... is invalid. Expected value'': ''...''}'
+      sig:
+      - (?i)for ranktable variable .* is invalid
+      tok: []
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-ranktable-invalid-001.yaml
+      hash: b10e7f3c3205
+    - id: hw-cluster-ranktable-missing-001
+      title: ranktable 缺少配置项（Config ... is missing）
+      category: cluster
+      tags:
+      - 集群-ranktable
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 报错 Config <name> is missing in the ranktable file.
+      sig:
+      - (?i)is missing in the ranktable file
+      tok: []
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-ranktable-missing-001.yaml
+      hash: fc6f097d8a34
+    - id: hw-cluster-ranktable-parse-001
+      title: ranktable 文件解析失败
+      category: cluster
+      tags:
+      - 集群-ranktable
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Failed to parse the ranktable file ... Reason'': ''...''}'
+      sig:
+      - (?i)Failed to parse the ranktable file
+      tok: []
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-ranktable-parse-001.yaml
+      hash: c1f66a1cd4e1
     - id: hw-cluster-rootinfo-001
       title: rootInfo 探测失败：有 rank 在超时内连不上 root 节点
       category: cluster
@@ -712,6 +760,22 @@ namespaces:
       - A5-950
       file: knowledge/hardware/link/hw-link-ndr-align-001.yaml
       hash: f618510e433f
+    - id: hw-link-notify-timeout-001
+      title: Notify 等待执行超时：对端 rank 未完成回执
+      category: link
+      tags:
+      - 链路-Notify超时
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 A timeout occurs when the Notify register waits for execution. Waiting peer rank'': ''...''}'
+      sig:
+      - (?i)A timeout occurs when the Notify register waits for execution
+      tok: []
+      platforms: []
+      file: knowledge/hardware/link/hw-link-notify-timeout-001.yaml
+      hash: 4e30ab7c25ec
     - id: hw-link-p2p-plane-001
       title: P2P 通信失败：两端不在同一平面（not on the same plane）
       category: link
@@ -1100,6 +1164,22 @@ namespaces:
       platforms: []
       file: knowledge/hardware/server/hw-npu-socket-bind-001.yaml
       hash: 5a38d95afcdc
+    - id: hw-server-resource-exhausted-001
+      title: 资源分配失败：Resources are exhausted
+      category: server
+      tags:
+      - 整机-资源耗尽
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Failed to allocate resource <type> with info ... Reason'': ''Resources are exhausted.''}'
+      sig:
+      - (?i)Failed to allocate resource .* Resources are exhausted
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-server-resource-exhausted-001.yaml
+      hash: ced73f25cf0e
     - id: hw-tools-warning-001
       title: NPU 工具不可用（NpuToolsWarning）：npu-smi / hccn_tool / ascend-dmi
       category: server

@@ -7,4 +7,7 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__cluster
+id: hw-cluster-ranktable-invalid-001 | category: cluster | title: ranktable 变量取值非法：IP 或配置项不合法 | symptoms: {'报错 Value ... for ranktable variable ... is invalid. Expected value': '...'} | sig: (?i)for ranktable variable .* is invalid | tags: 集群-ranktable
+id: hw-cluster-ranktable-missing-001 | category: cluster | title: ranktable 缺少配置项（Config ... is missing） | symptoms: 报错 Config <name> is missing in the ranktable file. | sig: (?i)is missing in the ranktable file | tags: 集群-ranktable
+id: hw-cluster-ranktable-parse-001 | category: cluster | title: ranktable 文件解析失败 | symptoms: {'报错 Failed to parse the ranktable file ... Reason': '...'} | sig: (?i)Failed to parse the ranktable file | tags: 集群-ranktable
 id: hw-cluster-rootinfo-001 | category: cluster | title: rootInfo 探测失败：有 rank 在超时内连不上 root 节点 | symptoms: 报错 Failed to collect cluster information of the communicator based on rootInfo detection. | sig: (?i)Failed to collect cluster information.*rootInfo detection | tags: 集群-通信域建立
