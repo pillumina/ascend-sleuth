@@ -13,9 +13,9 @@
 
 ## 查表
 
-判域时已经从 `knowledge/_index/hardware.list` 找到命中的行，`file` 列就是条目路径（视图缺失时直接读条目文件，见步骤 2）。读该行的条目本体，
+判域时已经从 `knowledge/_index/hardware.list`（或已知平台时的 `hardware__<代>.list`）找到命中的行，`file` 列就是条目路径（视图缺失时直接读条目文件，见步骤 2）。读该行的条目本体，
 取 `evidence_commands`、`actions`、`symptoms`、`platforms`。命中多行时按层级与症状吻合度排，
-输出时说明为什么选这一条。
+输出时说明为什么选这一条。条目的 `platforms` 不含现场平台时，输出里写明「该条目未在你的平台验证」；平台专属的动作与命令在条目的 `variants` 里，按现场平台取，取不到就用默认动作。
 
 整读这张 ns 兜底视图是有意的：层级不参与过滤，签名要在全部条目上扫；表很小，成本用
 `python3 scripts/index_read_cost.py` 现算。`verified: false` 的条目不在视图里，也不参与匹配——

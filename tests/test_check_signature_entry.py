@@ -178,6 +178,32 @@ class SignatureEntryTest(unittest.TestCase):
         problems, _ = self._problems()
         self.assertTrue(any("缺 index_projection.sig" in p for p in problems))
 
+    def test_variants_valid(self):
+        case = copy.deepcopy(CASE)
+        case["variants"] = [{
+            "platforms": ["A5-950"],
+            "actions": [{"do": "用 950 三段式命令", "severity": "service-affecting"}],
+            "evidence_commands": [{"cmd": "hccn_tool -g -link_stat -i {npu_id} -u {unit} -p {port}",
+                                   "side_effect": "none"}],
+        }]
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertEqual([p for p in problems if "variants" in p], [])
+
+    def test_variants_need_platforms(self):
+        case = copy.deepcopy(CASE)
+        case["variants"] = [{"actions": [{"do": "x", "severity": "benign"}]}]
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertTrue(any("platforms 应为非空字符串列表" in p for p in problems))
+
+    def test_variants_cannot_carry_signature(self):
+        case = copy.deepcopy(CASE)
+        case["variants"] = [{"platforms": ["A5-950"], "signature": {"primary": "(?i)X"}}]
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertTrue(any("不允许的字段" in p for p in problems))
+
     def test_flow_appendix_must_exist(self):
         reg = _registry()
         reg["domains"][1]["flow_appendix"] = "skills/diagnose/references/missing.md"

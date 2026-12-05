@@ -105,6 +105,30 @@ def registry_problems(root: Path, domains) -> list:
     return problems
 
 
+def _check_actions(actions, where, problems):
+    if not isinstance(actions, list) or not actions:
+        problems.append(f"{where}: actions 应为非空列表")
+        return
+    for i, action in enumerate(actions, 1):
+        if not isinstance(action, dict) or not action.get("do"):
+            problems.append(f"{where}: actions 第 {i} 条缺 do")
+            continue
+        if action.get("severity") not in SEVERITIES:
+            problems.append(
+                f"{where}: actions 第 {i} 条 severity {action.get('severity')!r} 非法"
+                f"（合法：{sorted(SEVERITIES)}）"
+            )
+
+
+def _check_commands(commands, where, problems):
+    if not isinstance(commands, list) or not commands:
+        problems.append(f"{where}: evidence_commands 应为非空列表")
+        return
+    for i, cmd in enumerate(commands, 1):
+        if not isinstance(cmd, dict) or not cmd.get("cmd"):
+            problems.append(f"{where}: evidence_commands 第 {i} 条缺 cmd")
+
+
 def _check_entry(case, path, where, doc, schema, problems, warnings, seen):
     cid = case.get("id")
     if not cid:
@@ -164,27 +188,30 @@ def _check_entry(case, path, where, doc, schema, problems, warnings, seen):
                     "fallback 等于没被验证（补一个只含 fallback 特征的样本）"
                 )
 
-    actions = case.get("actions")
-    if not isinstance(actions, list) or not actions:
-        problems.append(f"{where}#{cid}: actions 应为非空列表")
-    else:
-        for i, action in enumerate(actions, 1):
-            if not isinstance(action, dict) or not action.get("do"):
-                problems.append(f"{where}#{cid}: actions 第 {i} 条缺 do")
-                continue
-            if action.get("severity") not in SEVERITIES:
-                problems.append(
-                    f"{where}#{cid}: actions 第 {i} 条 severity {action.get('severity')!r} 非法"
-                    f"（合法：{sorted(SEVERITIES)}）"
-                )
+    _check_actions(case.get("actions"), f"{where}#{cid}", problems)
+    _check_commands(case.get("evidence_commands"), f"{where}#{cid}", problems)
 
-    commands = case.get("evidence_commands")
-    if not isinstance(commands, list) or not commands:
-        problems.append(f"{where}#{cid}: evidence_commands 应为非空列表")
-    else:
-        for i, cmd in enumerate(commands, 1):
-            if not isinstance(cmd, dict) or not cmd.get("cmd"):
-                problems.append(f"{where}#{cid}: evidence_commands 第 {i} 条缺 cmd")
+    variants = case.get("variants")
+    if variants is not None:
+        if not isinstance(variants, list) or not variants:
+            problems.append(f"{where}#{cid}: variants 应为非空列表")
+        else:
+            for i, variant in enumerate(variants, 1):
+                vwhere = f"{where}#{cid}: variants 第 {i} 条"
+                if not isinstance(variant, dict):
+                    problems.append(f"{vwhere}: 不是映射")
+                    continue
+                plats = variant.get("platforms")
+                if not isinstance(plats, list) or not plats or not all(
+                        isinstance(x, str) and x for x in plats):
+                    problems.append(f"{vwhere}: platforms 应为非空字符串列表")
+                extra = set(variant) - {"platforms", "actions", "evidence_commands", "symptoms", "cause"}
+                if extra:
+                    problems.append(f"{vwhere}: 不允许的字段 {sorted(extra)}（只写平台专属的动作与命令）")
+                if "actions" in variant:
+                    _check_actions(variant["actions"], vwhere, problems)
+                if "evidence_commands" in variant:
+                    _check_commands(variant["evidence_commands"], vwhere, problems)
 
     if not case.get("source"):
         problems.append(f"{where}#{cid}: source 必填")
