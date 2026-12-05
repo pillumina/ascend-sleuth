@@ -335,6 +335,6 @@ python3 scripts/rsi_workspace.py packages export --id <pkg> --path /tmp/pkg.zip
 python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
 ```
 
-已知边界：导出/导入首版只重映射 manifest 的 root/base 与路径，不自动重写所有外部依赖；导入后应看完整性状态并重新绑定。Evaluator 没有独立摘要时状态仍是 `reproducible`，但检查里明确写 `evaluator: unknown`。
+已知边界：导出/导入首版只重映射 manifest 的 root/base 与路径，不自动重写所有外部依赖；导入后应看完整性状态并重新绑定。缺少 Evaluator 摘要或 Gate 源码已变化时，状态降为 `needs_rebind`，不再宣称完全可复现。
 
 ![执行包生命周期](../screenshots/rsi-workspace-v2/05-packages.png)

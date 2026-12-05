@@ -169,19 +169,33 @@ const VIEWS = [
   ['dataset', '数据检查', '格式、重叠、答案与泄露风险'],
   ['pipeline', 'Pipeline', '六点流水线、实现与数据流'],
   ['protocol', '实验约束', '强制项、指令项与人工审核项'],
-  ['package', '执行包', '交给 Agent 或 CLI 的完整输入'],
+  ['package', '执行包', '生成新的执行包'],
+  ['packages', '执行包管理', '读取、恢复、派生、重跑与导入导出'],
   ['experiments', '实验记录', '读取 RSIStore 的真实记录'],
   ['compare', '实验对比', '条件差异、分数、逐样本与可比性'],
   ['drafts', '草稿', '保存的条件与下一轮起点'],
   ['architecture', '理解 RSI', '概念、数据流与当前实验实际使用'],
 ];
 
+const NAV_GROUPS = [
+  ['设计实验', ['algorithm', 'config', 'seed', 'protocol', 'package', 'pipeline']],
+  ['材料浏览', ['materials', 'dataset']],
+  ['实验记录', ['experiments', 'compare', 'drafts', 'packages']],
+  ['理解 RSI', ['architecture']],
+];
+
 function renderNav() {
-  $('#nav').innerHTML = VIEWS.map(([id, label], index) => `
-    <button class="nav-btn ${S.view === id ? 'active' : ''}" data-act="nav" data-view="${id}">
-      <span class="ix">${String(index + 1).padStart(2, '0')}</span>
-      <span class="label">${esc(label)}</span>
-    </button>`).join('');
+  let index = 0;
+  const labelOf = Object.fromEntries(VIEWS.map(([id, label]) => [id, label]));
+  $('#nav').innerHTML = NAV_GROUPS.map(([group, ids]) => {
+    const rows = ids.map((id) => {
+      index += 1;
+      return `<button class="nav-btn ${S.view === id ? 'active' : ''}" data-act="nav" data-view="${id}">
+        <span class="ix">${String(index).padStart(2, '0')}</span>
+        <span class="label">${esc(labelOf[id] || id)}</span></button>`;
+    }).join('');
+    return `<div class="nav-group"><div class="nav-group-label">${esc(group)}</div>${rows}</div>`;
+  }).join('');
   if (S.boot) {
     $('#sideFoot').innerHTML = `
       检出：<span class="mono">${esc(S.boot.root)}</span><br>
@@ -1228,10 +1242,14 @@ function renderPackage() {
         <div id="packageBody" class="small muted">还没有生成。</div>
       </section>
     </div>
-    ${pkg ? renderPackageResult(pkg) : ''}
-    <div id="packagesPanel" style="margin-top:14px"></div>`;
+    ${pkg ? renderPackageResult(pkg) : ''}`;
   if (pkg) bindPackageResult(pkg);
-  loadPackages();
+}
+
+async function renderPackagesPage() {
+  setPage('执行包管理', '读取、恢复、派生、重跑、导入导出；原始包只读。');
+  $('#view').innerHTML = '<div id="packagesPanel">' + loading() + '</div>';
+  await loadPackages();
 }
 
 async function loadPackages() {
@@ -1270,6 +1288,7 @@ async function openPackageLifecycle(id) {
         <dt>创建时间</dt><dd>${esc(detail.createdAt || '未知')}</dd>
         <dt>算法 / 组件</dt><dd>${esc(detail.algorithm?.id || '未知')} · ${esc(detail.component || '')}</dd>
         <dt>Runs</dt><dd>${(detail.runs || []).map((run) => esc(run.runId || run.experimentId || '')).join('、') || '没有记录'}</dd>
+        <dt>Run 计划</dt><dd>${(detail.runPlans || []).map((run) => esc((run.runId || '') + ' · ' + (run.status || 'prepared'))).join('、') || '没有独立 Run 副本'}</dd>
         <dt>完整性</dt><dd>${(detail.integrity.checks || []).map((check) => esc(check.id + ': ' + check.status)).join(' · ')}</dd>
         <dt>派生来源</dt><dd class="mono">${esc(detail.provenance?.parentPackageId || '无')}</dd>
       </dl>
@@ -1278,6 +1297,7 @@ async function openPackageLifecycle(id) {
         <button class="btn" data-act="package-rerun" data-id="${esc(id)}">生成独立 Run</button>
         <button class="btn ghost" data-act="package-derive" data-id="${esc(id)}">派生新包</button>
         <button class="btn ghost" data-act="package-export" data-id="${esc(id)}">导出 zip</button>
+        <button class="btn ghost" data-act="package-migrate" data-id="${esc(id)}">检查换行迁移</button>
       </div>
       <details style="margin-top:8px"><summary class="small">文件与原始条件</summary>
         <p class="small mono">${(detail.files || []).map((file) => esc(file.path)).join(' · ')}</p>
@@ -1993,6 +2013,7 @@ const VIEW_FNS = {
   pipeline: renderPipeline,
   protocol: renderProtocol,
   package: renderPackage,
+  packages: renderPackagesPage,
   experiments: renderExperiments,
   compare: renderCompare,
   drafts: renderDrafts,
@@ -2106,6 +2127,16 @@ document.addEventListener('click', async (event) => {
     try {
       const data = await api('packages/export', { package: action.dataset.id, path });
       toast(`已导出 ${data.path}`, 'ok');
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'package-migrate') {
+    try {
+      const found = await api('packages/migrate', { package: action.dataset.id });
+      if (!found.migratable) { toast('不可迁移：' + found.reason, 'bad'); return; }
+      if (!confirm('仅换行符差异。生成迁移包？原包不会被修改。')) return;
+      const data = await api('packages/migrate', { package: action.dataset.id, apply: true });
+      toast(`已生成迁移包 ${data.packageId}`, 'ok');
+      await loadPackages();
     } catch (err) { toast(err.message, 'bad'); }
   }
   else if (act === 'packages-import') {

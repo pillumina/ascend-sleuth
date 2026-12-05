@@ -82,6 +82,8 @@ a { color: var(--acc); }
 .nav-btn.active { background: var(--acc-soft); color: var(--acc); font-weight: 600; }
 .nav-btn .ix { width: 18px; text-align: center; color: var(--ink-3); font-size: 12px; }
 .nav-btn.active .ix { color: var(--acc); }
+.nav-group { margin-bottom: 10px; }
+.nav-group-label { padding: 6px 10px 3px; color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
 .side-foot {
   margin-top: 18px; padding: 10px 8px 0; border-top: 1px solid var(--line);
   color: var(--ink-3); font-size: 12px; line-height: 1.5; word-break: break-all;
