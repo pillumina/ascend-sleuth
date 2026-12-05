@@ -450,8 +450,27 @@ namespaces:
       - (?i)80F38003
       - (?i)TaiShan Core Hang Critical Alarm
       tok: []
+      platforms:
+      - A5-950
       file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
       hash: 7d387cc88e80
+    - id: hw-ecc-uncorrectable-001
+      title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断
+      category: chip
+      tags:
+      - 芯片-ECC
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - npu-smi 的 ECC 计数里双比特（Double Bit）错误非 0
+      sig:
+      - (?i)UncorrectableEccErrorCount
+      - (?i)Uncorrectable \(Fatal\) error
+      tok: []
+      platforms: []
+      file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
+      hash: 7209c9869477
     server:
     - id: hw-drvfw-mismatch-001
       title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败
@@ -466,6 +485,8 @@ namespaces:
       sig:
       - (?i)dcmi module initialize failed
       tok: []
+      platforms:
+      - A2-910B
       file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
       hash: 7ee10b5dbfca
   inference/sglang:

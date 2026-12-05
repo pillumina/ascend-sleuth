@@ -5,9 +5,12 @@
 #   一次 grep 命中即整条；先按 applies_to 收窄，再在命中的行上按组件/工具词挑，每轮 ≤5 条。
 #   整读等于注入全库背景（索引随词条数增长），别整读。
 # applies_to.categories 缺省 = 不限定问题类别（照常加载）；有值则按本轮 category 收窄。
-# 词条数：149
+# 词条数：152
 # 不写生成日期：日期进 git 会让每次重建都改同一行，并发合并时必撞（口径同 build_index.py）。
 entries:
+- {id: a2-910b-topology, type: platform-fact, title: A2（910B）产品形态与组网, summary: 单机 8×910B，节点内 HCCS 全互联；节点间 RoCE v2（Spine+Leaf）；服务器内也可用 HCCL_INTRA_ROCE_ENABLE 走 RoCE, applies_to: {platforms: [A2-910B], categories: [interrupt, performance]}}
+- {id: a3-910c-topology, type: platform-fact, title: A3（910C）产品形态与组网：单机 8 卡、超节点 384 卡, summary: '单机 8×910，最大 384 卡超节点；8×400GE RoCE 直出 + 56×400GE 灵衢总线；超节点内统一编址、1:1 无收敛', applies_to: {platforms: [A3-910C], categories: [interrupt, performance]}}
+- {id: a5-950-topology, type: platform-fact, title: A5（950）产品形态与组网：超节点 8K 卡、HiLink/UB2 与 UBoE, summary: 单芯片 HiLink 112Gbps（18 Port）、互联带宽 2TB/s；超节点 8K 卡、集群 128K+、nD-Mesh/Clos；2×400G UBoE, applies_to: {platforms: [A5-950], categories: [interrupt, performance]}}
 - {id: a5-950dt-memory-spec, type: platform-fact, title: A5 950DT 片上内存规格（144GB / 4TB/s）, summary: 昇腾950DT 单芯片最高 144GB / 4TB/s 高速片上内存，覆盖大模型全生命周期, applies_to: {platforms: [A5-950DT], categories: [interrupt, performance]}}
 - {id: a5-950pr-memory-spec, type: platform-fact, title: A5 950PR 片上内存规格（128GB / 1.6TB/s）, summary: 昇腾950PR 单芯片最高 128GB / 1.6TB/s 高速片上内存，面向推荐、LLM Prefill、多模态推理, applies_to: {platforms: [A5-950PR], categories: [interrupt, performance]}}
 - {id: a5-ai-subsystem-compute-spec, type: platform-fact, title: A5 AI 子系统数量与算力规格（Cube/Vector 数量 + TFLOPS 表）, summary: 昇腾950 共 36 个 AI 子系统（各 1 Cube + 2 Vector）；Cube 数量 950PR 32/28、950DT 36/32/28；算力随精度格式分级, applies_to: {platforms: [A5-950], categories: [performance]}}

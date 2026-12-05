@@ -7,4 +7,5 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__chip
-id: hw-chip-critical-80f38003-001 | category: chip | title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0 | symptoms: npu-smi 显示 Health 为 Critical | sig: (?i)80F38003; (?i)TaiShan Core Hang Critical Alarm | tags: 芯片底层故障
+id: hw-chip-critical-80f38003-001 | category: chip | title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0 | symptoms: npu-smi 显示 Health 为 Critical | sig: (?i)80F38003; (?i)TaiShan Core Hang Critical Alarm | tags: 芯片底层故障 | platforms: A5-950
+id: hw-ecc-uncorrectable-001 | category: chip | title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断 | symptoms: npu-smi 的 ECC 计数里双比特（Double Bit）错误非 0 | sig: (?i)UncorrectableEccErrorCount; (?i)Uncorrectable \(Fatal\) error | tags: 芯片-ECC
