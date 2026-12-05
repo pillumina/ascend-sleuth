@@ -1,0 +1,12 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 条目所在目录：knowledge/hardware/link/（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：hardware__link
+id: hw-link-cqe-error-001 | category: link | title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB | symptoms: {'报错 An error CQE occurred during operator execution. Local information': '...'} | sig: (?i)An error CQE occurred during operator execution\.\s*Local information: | tags: 链路-CQE错误
+id: hw-link-p2p-plane-001 | category: link | title: P2P 通信失败：两端不在同一平面（not on the same plane） | symptoms: {'报错 P2P communication failed. Reason': '... are not on the same plane.'} | sig: (?i)P2P communication failed\.\s*Reason:.*not on the same plane | tags: 链路-拓扑与平面
+id: hw-link-port-down-001 | category: link | title: transport 初始化失败：The network port is down | symptoms: {'报错 Device <id> transport init error. Reason': 'The network port is down.'} | sig: (?i)transport init error\.\s*Reason:\s*The network port is down | tags: 链路-端口与光模块

@@ -506,6 +506,72 @@ namespaces:
       platforms: []
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
       hash: 6b9b2e9afb80
+    cluster:
+    - id: hw-cluster-rootinfo-001
+      title: rootInfo 探测失败：有 rank 在超时内连不上 root 节点
+      category: cluster
+      tags:
+      - 集群-通信域建立
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 报错 Failed to collect cluster information of the communicator based on rootInfo detection.
+      sig:
+      - (?i)Failed to collect cluster information.*rootInfo detection
+      tok: []
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-rootinfo-001.yaml
+      hash: f65891e90f8f
+    link:
+    - id: hw-link-cqe-error-001
+      title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB
+      category: link
+      tags:
+      - 链路-CQE错误
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 An error CQE occurred during operator execution. Local information'': ''...''}'
+      sig:
+      - '(?i)An error CQE occurred during operator execution\.\s*Local information:'
+      tok: []
+      platforms: []
+      file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
+      hash: c72a6c7a3602
+    - id: hw-link-p2p-plane-001
+      title: P2P 通信失败：两端不在同一平面（not on the same plane）
+      category: link
+      tags:
+      - 链路-拓扑与平面
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 P2P communication failed. Reason'': ''... are not on the same plane.''}'
+      sig:
+      - (?i)P2P communication failed\.\s*Reason:.*not on the same plane
+      tok: []
+      platforms: []
+      file: knowledge/hardware/link/hw-link-p2p-plane-001.yaml
+      hash: 48e0d1b9c43f
+    - id: hw-link-port-down-001
+      title: transport 初始化失败：The network port is down
+      category: link
+      tags:
+      - 链路-端口与光模块
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Device <id> transport init error. Reason'': ''The network port is down.''}'
+      sig:
+      - (?i)transport init error\.\s*Reason:\s*The network port is down
+      tok: []
+      platforms: []
+      file: knowledge/hardware/link/hw-link-port-down-001.yaml
+      hash: b1699df47452
     power:
     - id: hw-temp-over-limit-001
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
