@@ -338,3 +338,13 @@ python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
 已知边界：导出/导入首版只重映射 manifest 的 root/base 与路径，不自动重写所有外部依赖；导入后应看完整性状态并重新绑定。缺少 Evaluator 摘要或 Gate 源码已变化时，状态降为 `needs_rebind`，不再宣称完全可复现。
 
 ![执行包生命周期](../screenshots/rsi-workspace-v2/05-packages.png)
+
+## 15 Proposal 追踪独立页
+
+「实验记录」下新增 `Proposal 追踪`。左栏列实验与 Run，中栏按记录里的 Parent 画树（没有 Parent 不补），右栏显示 Candidate/Proposal、评分 Feedback、回归、Parent/Seed/Recorded Diff、Side-by-side/Unified 与 PR 交付。数据仍来自 `workspace/changes.py` 与 changes API，不新建候选系统。
+
+实验详情保留「候选与交付」，并增加跳转；执行包详情的 Runs 可跳实验记录；候选可用作新草稿 Seed；Architecture 页面可跳到真实候选实例。
+
+![Proposal 追踪](../screenshots/rsi-workspace-v2/06-proposals.png)
+
+![Seed Diff](../screenshots/rsi-workspace-v2/07-seed-diff.png)

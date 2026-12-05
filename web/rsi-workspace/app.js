@@ -173,6 +173,7 @@ const VIEWS = [
   ['packages', '执行包管理', '读取、恢复、派生、重跑与导入导出'],
   ['experiments', '实验记录', '读取 RSIStore 的真实记录'],
   ['compare', '实验对比', '条件差异、分数、逐样本与可比性'],
+  ['proposals', 'Proposal 追踪', '所有实验的候选树、Diff 与 PR'],
   ['drafts', '草稿', '保存的条件与下一轮起点'],
   ['architecture', '理解 RSI', '概念、数据流与当前实验实际使用'],
 ];
@@ -180,7 +181,7 @@ const VIEWS = [
 const NAV_GROUPS = [
   ['设计实验', ['algorithm', 'config', 'seed', 'protocol', 'package', 'pipeline']],
   ['材料浏览', ['materials', 'dataset']],
-  ['实验记录', ['experiments', 'compare', 'drafts', 'packages']],
+  ['实验记录', ['experiments', 'compare', 'proposals', 'packages', 'drafts']],
   ['理解 RSI', ['architecture']],
 ];
 
@@ -1287,7 +1288,9 @@ async function openPackageLifecycle(id) {
         <dt>路径</dt><dd class="mono">${esc(detail.path)}</dd>
         <dt>创建时间</dt><dd>${esc(detail.createdAt || '未知')}</dd>
         <dt>算法 / 组件</dt><dd>${esc(detail.algorithm?.id || '未知')} · ${esc(detail.component || '')}</dd>
-        <dt>Runs</dt><dd>${(detail.runs || []).map((run) => esc(run.runId || run.experimentId || '')).join('、') || '没有记录'}</dd>
+        <dt>Runs</dt><dd>${(detail.runs || []).map((run) => run.eventId
+          ? `<button class="btn ghost" data-act="open-experiment" data-id="${esc(run.eventId)}">${esc(run.runId || run.experimentId || '记录')}</button>`
+          : esc(run.runId || run.experimentId || '')).join(' ') || '没有记录'}</dd>
         <dt>Run 计划</dt><dd>${(detail.runPlans || []).map((run) => esc((run.runId || '') + ' · ' + (run.status || 'prepared'))).join('、') || '没有独立 Run 副本'}</dd>
         <dt>完整性</dt><dd>${(detail.integrity.checks || []).map((check) => esc(check.id + ': ' + check.status)).join(' · ')}</dd>
         <dt>派生来源</dt><dd class="mono">${esc(detail.provenance?.parentPackageId || '无')}</dd>
@@ -1399,6 +1402,7 @@ function renderExperimentDetail(detail) {
   const costs = Object.entries(e.costs || {});
   return `
     <div class="spread"><b>${esc(e.title)}</b>
+      <button class="btn ghost" data-act="open-proposal-page" data-experiment="${esc(e.experimentId || '')}">Proposal 追踪</button>
       <button class="btn" data-act="draft-from-experiment" data-id="${esc(e.eventId)}">从这条生成草稿</button></div>
     <dl class="kv small" style="margin-top:10px">
       <dt>算法</dt><dd>${esc(e.algorithm || '未知')} ${esc(e.algorithmVersion || '')}</dd>
@@ -1427,6 +1431,7 @@ function renderExperimentDetail(detail) {
 }
 
 async function openExperiment(id) {
+  S.view = 'experiments';
   try {
     const data = await api('experiments', { id });
     S.expDetail = data;
@@ -1979,7 +1984,8 @@ async function renderArchitecture() {
           <dt>评估角色</dt><dd>${esc(Object.entries(d.samples || {}).filter(([, v]) => v?.length)
             .map(([k, v]) => k + '=' + v.length).join(' · ') || '未绑定')}</dd>
         </dl>
-        <div class="notice small">Registry 声明、执行入口绑定、本次运行证据是三件事；这里展示的是前两件与当前草稿，不宣称已经执行。</div>
+        <div class="notice small">Registry 声明、执行入口绑定、本次运行证据是三件事；这里展示的是前两件与当前草稿，不宣称已经执行。
+          <button class="btn ghost" data-act="open-proposal-page">看真实候选实例</button></div>
       </section>
       <section class="card">
         <h2>数据流</h2>
@@ -2004,6 +2010,142 @@ async function renderArchitecture() {
   setPage('理解 RSI', '从当前草稿出发理解概念；这里只读，不修改实验。');
 }
 
+async function renderProposals() {
+  setPage('Proposal 追踪', '直接浏览所有有真实记录的候选；树只按记录里的 Parent 连接，不补造关系。');
+  $('#view').innerHTML = `<div class="grid three">
+    <section class="card"><h2>实验与 Run</h2>
+      <input class="input" data-proposal-search placeholder="搜索实验、Target、Algorithm">
+      <div id="proposalExperiments" class="list" style="max-height:620px;overflow:auto;margin-top:8px">${loading()}</div>
+    </section>
+    <section class="card"><h2>Candidate Evolution Tree</h2>
+      <div id="proposalTree" class="small muted">选左侧一条实验。</div></section>
+    <section class="card"><h2>候选与提案</h2>
+      <div id="proposalDetailBody" class="small muted">选一个候选。</div></section>
+  </div>`;
+  try {
+    const data = await api('experiments');
+    S.proposalExperiments = data.experiments || [];
+    renderProposalExperimentList();
+    const target = S.proposalExperiments.find((item) => item.experimentId === S.proposalExperiment)
+      || S.proposalExperiments[0];
+    if (target) await loadProposalExperiment(target.experimentId);
+  } catch (err) { $('#proposalExperiments').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+function renderProposalExperimentList() {
+  const box = $('#proposalExperiments');
+  if (!box) return;
+  const query = (S.proposalQuery || '').toLowerCase();
+  const rows = (S.proposalExperiments || []).filter((item) => !query ||
+    [item.title, item.algorithm, item.target, item.component, item.experimentId]
+      .join(' ').toLowerCase().includes(query));
+  box.innerHTML = rows.map((item) => `<div class="list-item ${S.proposalExperiment === item.experimentId ? 'active' : ''}"
+    data-act="proposal-experiment" data-id="${esc(item.experimentId)}" style="cursor:pointer">
+    <div class="grow"><div class="spread"><b class="ellipsis">${esc(item.title)}</b>
+      ${badge(item.decision || '未知', item.decision === 'accept' ? 'ok' : 'warn')}</div>
+      <div class="small dim mono">${esc(item.experimentId)} · ${esc(item.algorithm || '算法未知')}</div>
+      <div class="small muted">${esc(item.target)} · ${esc(item.component || '组件未记录')} · ${esc(item.at || '')}</div>
+      <div class="small">${S.proposalChanges?.experimentId === item.experimentId
+        ? `${S.proposalChanges.coverage.nodes} 个候选 · ${S.proposalChanges.coverage.runs} 个 Run`
+        : '点开读取候选'}</div></div></div>`).join('') ||
+    '<div class="empty">没有匹配的实验记录。</div>';
+}
+
+async function loadProposalExperiment(experimentId) {
+  S.proposalExperiment = experimentId;
+  S.proposalChanges = null; S.proposalNode = null;
+  renderProposalExperimentList();
+  $('#proposalTree').innerHTML = loading();
+  try {
+    S.proposalChanges = await api('experiments/changes', { experiment: experimentId });
+    renderProposalTree();
+  } catch (err) { $('#proposalTree').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+function renderProposalTree() {
+  const box = $('#proposalTree');
+  if (!box || !S.proposalChanges) return;
+  const view = S.proposalChanges;
+  if (!view.runs.length) {
+    box.innerHTML = `<div class="notice warn">${esc((view.gaps || []).map((g) => g.detail).join('；') || '没有可读取的候选')}</div>`;
+    return;
+  }
+  box.innerHTML = view.runs.map((run) => {
+    const byParent = {};
+    run.nodes.forEach((node) => (byParent[node.parentId || '__root__'] ||= []).push(node));
+    const ordered = [];
+    const visit = (parent, depth) => (byParent[parent] || []).forEach((node) => {
+      ordered.push({ node, depth }); visit(node.nativeId, depth + 1);
+    });
+    visit('__root__', 0);
+    run.nodes.forEach((node) => { if (!ordered.some((x) => x.node.nodeId === node.nodeId)) ordered.push({ node, depth: 0 }); });
+    return `<div class="small dim mono" style="margin:6px 0">${esc(run.runId)} · ${run.source}</div>
+      ${ordered.map(({ node, depth }) => `<div class="list-item ${S.proposalNode?.node.nodeId === node.nodeId ? 'active' : ''}"
+        data-act="proposal-node" data-id="${esc(node.nodeId)}" data-experiment="${esc(view.experimentId || '')}"
+        style="cursor:pointer;padding-left:${10 + depth * 18}px">
+        <div class="grow"><div class="row" style="gap:6px"><span class="mono">${esc(node.nativeId)}</span>
+          ${node.isSeed ? badge('Seed', 'acc') : ''} ${badge(node.status || '未记录', 'plain')}
+          ${node.decision ? badge('Gate ' + node.decision, node.decision === 'accept' ? 'ok' : 'warn') : ''}</div>
+          <div class="small muted ellipsis">${esc(node.summary || '无摘要')} · ${esc((node.files || []).join('、') || '文件未知')}</div>
+          <div class="small dim">${node.scores && Object.keys(node.scores).length
+            ? esc(Object.entries(node.scores).map(([k, v]) => k + '=' + fmt(v)).join(' · ')) : '无评分'}
+            ${node.parentId ? ' · parent ' + esc(node.parentId) : ''}</div></div></div>`).join('')}`;
+  }).join('');
+}
+
+async function openProposalNode(nodeId, experimentId) {
+  try {
+    S.proposalNode = await api('experiments/changes/detail', { node: nodeId, experiment: experimentId });
+    S.proposalDiff = await api('experiments/changes/diff', { node: nodeId, against: 'parent',
+      mode: 'unified', experiment: experimentId });
+    S.delivery = await api('experiments/changes/delivery', { node: nodeId });
+    renderProposalDetail();
+    renderProposalTree();
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+function renderProposalDetail() {
+  const box = $('#proposalDetailBody');
+  const d = S.proposalNode;
+  if (!box || !d) return;
+  const n = d.node;
+  const scores = Object.entries(n.scores || {});
+  const feedback = Object.entries(n.feedback || {});
+  const regression = Object.entries(n.regression || {});
+  box.innerHTML = `<div class="spread"><b class="mono">${esc(n.nativeId)}</b>
+    ${badge((d.statuses.search || '未记录'), 'plain')} ${badge('Gate ' + (d.statuses.gate || '未判定'),
+      d.statuses.gate === 'accept' ? 'ok' : 'warn')}</div>
+    <dl class="kv small">
+      <dt>Candidate</dt><dd class="mono">${esc(n.nodeId)}</dd>
+      <dt>Parent</dt><dd class="mono">${esc(n.parentId || '无（Seed/根）')}</dd>
+      <dt>Proposal</dt><dd class="mono">${esc(n.nativeKind)} · ${esc(n.nativeId)}</dd>
+      <dt>目标 / 文件</dt><dd>${esc(n.target || '未知')} · ${esc((n.files || []).join('、') || '未知')}</dd>
+      <dt>修改原因</dt><dd>${esc(n.summary || '未记录')}</dd>
+      <dt>预期 / 证据</dt><dd>${esc(n.expected || '未记录')} · ${esc((n.evidence || []).join('、') || '无')}</dd>
+      <dt>时间 / Base</dt><dd>${esc(n.at || '未知')} · <span class="mono">${esc(n.baseRev || '未记录')}</span></dd>
+      <dt>发布授权</dt><dd>未记录（Gate accept 不等于发布授权）</dd>
+    </dl>
+    ${n.gaps?.length ? `<div class="notice warn small">${n.gaps.map((g) => esc(g.detail)).join('；')}</div>` : ''}
+    <h3>评分与 Feedback</h3>
+    ${scores.length ? `<table class="data"><tbody>${scores.map(([k, v]) =>
+      `<tr><td class="mono">${esc(k)}</td><td class="num">${fmt(v, 6)}</td></tr>`).join('')}</tbody></table>` : '<p class="small dim">无评分</p>'}
+    ${feedback.length ? `<p class="small">${feedback.map(([k, v]) => esc(k + '=' + String(v))).join(' · ')}</p>` : ''}
+    ${regression.length ? `<p class="small">回归：${regression.map(([k, v]) => esc(k + '=' + String(v))).join(' · ')}</p>` : ''}
+    <div class="row" style="margin-top:8px">
+      <button class="btn" data-act="proposal-diff" data-against="parent">Parent Diff</button>
+      <button class="btn" data-act="proposal-diff" data-against="seed">Seed Diff</button>
+      <button class="btn ghost" data-act="proposal-diff" data-against="recorded">Recorded</button>
+      <button class="btn ghost" data-act="proposal-mode" data-mode="side">Side-by-side</button>
+      <button class="btn ghost" data-act="proposal-mode" data-mode="unified">Unified</button>
+    </div>
+    <div id="proposalDiffBox" style="margin-top:8px">${renderChangeDiff(S.proposalDiff)}</div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn ghost" data-act="proposal-experiment-open" data-experiment="${esc(S.proposalChanges?.experimentId || '')}">查看实验记录</button>
+      <button class="btn ghost" data-act="proposal-use-seed" data-id="${esc(n.nodeId)}">用此候选作新 Seed</button>
+    </div>
+    <h3>PR 交付</h3><div id="proposalDelivery">${renderDelivery(S.delivery)}</div>`;
+}
+
 const VIEW_FNS = {
   algorithm: renderAlgorithm,
   config: renderConfig,
@@ -2016,6 +2158,7 @@ const VIEW_FNS = {
   packages: renderPackagesPage,
   experiments: renderExperiments,
   compare: renderCompare,
+  proposals: renderProposals,
   drafts: renderDrafts,
   architecture: renderArchitecture,
 };
@@ -2095,6 +2238,43 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'refresh-experiments') { S.expDetail = null; render(); }
   else if (act === 'open-experiment') await openExperiment(action.dataset.id);
+  else if (act === 'proposal-experiment') await loadProposalExperiment(action.dataset.id);
+  else if (act === 'proposal-node') await openProposalNode(action.dataset.id, action.dataset.experiment);
+  else if (act === 'proposal-diff') {
+    try {
+      S.proposalDiff = await api('experiments/changes/diff', { node: S.proposalNode.node.nodeId,
+        against: action.dataset.against, mode: S.proposalDiff?.mode || 'unified',
+        experiment: S.proposalChanges?.experimentId || '' });
+      $('#proposalDiffBox').innerHTML = renderChangeDiff(S.proposalDiff);
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'proposal-mode') {
+    try {
+      S.proposalDiff = await api('experiments/changes/diff', { node: S.proposalNode.node.nodeId,
+        against: S.proposalDiff?.against || 'parent', mode: action.dataset.mode,
+        experiment: S.proposalChanges?.experimentId || '' });
+      $('#proposalDiffBox').innerHTML = renderChangeDiff(S.proposalDiff);
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'proposal-experiment-open') {
+    const id = action.dataset.experiment;
+    S.view = 'experiments'; S.expDetail = null; render();
+    if (id) { try { await openExperiment(id); } catch (_) {} }
+  }
+  else if (act === 'proposal-use-seed') {
+    try {
+      const detail = await api('experiments/changes/detail', { node: action.dataset.id });
+      S.draft.seed = { kind: 'inline', text: detail.node.content || '', target: S.draft.target,
+        region: S.draft.seed?.region || '', restoredFrom: detail.node.nodeId };
+      S.draft.seed.digest = detail.node.contentSha256 || '';
+      saveDraft(); toast('已把该候选内容设为草稿 Seed；原文件以包/历史为准', 'ok');
+      S.view = 'seed'; render();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'open-proposal-page') {
+    S.proposalExperiment = action.dataset.experiment || '';
+    S.view = 'proposals'; render();
+  }
   else if (act === 'package-open') await openPackageLifecycle(action.dataset.id);
   else if (act === 'package-restore') {
     try {
@@ -2201,6 +2381,11 @@ document.addEventListener('click', async (event) => {
 
 document.addEventListener('input', (event) => {
   const el = event.target;
+  if (el.dataset.proposalSearch !== undefined) {
+    S.proposalQuery = el.value;
+    renderProposalExperimentList();
+    return;
+  }
   if (el.dataset.armField) {
     const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
     if (arm) { arm[el.dataset.armField] = el.value; saveDraft(); }
