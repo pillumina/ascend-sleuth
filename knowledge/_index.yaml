@@ -1286,6 +1286,26 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-dimm-vpp-overvoltage-001.yaml
       hash: 3f9307771fca
+    - id: hw-power-dimm-vpp-under-001
+      title: DIMM VPP1 欠压（ALM-0x01000019）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x01000019
+      sig:
+      - (?i)ALM-0x01000019
+      - (?i)DIMM VPP 1 voltage .* lower than the undervoltage threshold
+      tok:
+      - '0.9'
+      - '0x01000019'
+      - '1.2'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-dimm-vpp-under-001.yaml
+      hash: 1d1377b601c8
     - id: hw-power-hiam-overvoltage-001
       title: HiAM 过压（ALM-0x5E000007）
       category: power
@@ -1362,6 +1382,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-mainboard-standby-under-001.yaml
       hash: 0a50cea581e4
+    - id: hw-power-memory-overtemp-001
+      title: 内存过温（ALM-0x01000001）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x01000001
+      sig:
+      - (?i)ALM-0x01000001
+      - (?i)Memory Overtemperature
+      tok:
+      - '0x01000001'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-memory-overtemp-001.yaml
+      hash: c05cd61d4251
     - id: hw-power-npu-core-temp-001
       title: NPU 核心温度过高（ALM-0x56000001）
       category: power
@@ -1398,6 +1436,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-npu-overheat-shutdown-001.yaml
       hash: 13f61174d2ac
+    - id: hw-power-npu-overtemp-edge-001
+      title: 边缘 NPU 过温（ALM 0x000E003B）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM 0x000E003B
+      sig:
+      - (?i)0x000E003B
+      - (?i)NPU Overtemperature
+      tok:
+      - '0x000E003B'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-npu-overtemp-edge-001.yaml
+      hash: 7a4137bf4608
     - id: hw-power-npu-pmu-panic-001
       title: NPU 主 PMU Panic 错误（ALM 0x000E0010）
       category: power
@@ -1452,6 +1508,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-pcie-card-overtemp-001.yaml
       hash: 77aa05a6bce3
+    - id: hw-power-pcie-card-temp-minor-001
+      title: PCIe 卡温度过高（ALM-0x08000003）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x08000003
+      sig:
+      - (?i)ALM-0x08000003
+      - (?i)PCIe卡温度过高
+      tok:
+      - '0x08000003'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pcie-card-temp-minor-001.yaml
+      hash: 917f91a9f0b2
     - id: hw-power-pcie-cpu-overtemp-001
       title: PCIe 标卡 CPU 过温（ALM-0x0800000F）
       category: power
@@ -1470,6 +1544,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-pcie-cpu-overtemp-001.yaml
       hash: ebabc6d224f6
+    - id: hw-power-psu-comm-fail-001
+      title: PSU 通信失败（ALM-0x03000013）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x03000013
+      sig:
+      - (?i)ALM-0x03000013
+      - (?i)Communication with PSU Failed
+      tok:
+      - '0x03000013'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-psu-comm-fail-001.yaml
+      hash: b76949bae975
     - id: hw-power-psu-contact-001
       title: 电源模块接触不良（ALM-0x0300004D）
       category: power
