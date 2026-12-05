@@ -453,7 +453,7 @@ namespaces:
       platforms:
       - A5-950
       file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
-      hash: 7d387cc88e80
+      hash: 4f2aca7f8e4b
     - id: hw-ecc-uncorrectable-001
       title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断
       category: chip
@@ -470,7 +470,7 @@ namespaces:
       tok: []
       platforms: []
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
-      hash: 7209c9869477
+      hash: 6b9b2e9afb80
     server:
     - id: hw-drvfw-mismatch-001
       title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败
@@ -488,7 +488,7 @@ namespaces:
       platforms:
       - A2-910B
       file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
-      hash: 7ee10b5dbfca
+      hash: 5c62b46f5ba6
   inference/sglang:
     interrupt:
     - id: SGL-PD-HEAP-001
