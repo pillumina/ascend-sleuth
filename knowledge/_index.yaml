@@ -452,24 +452,6 @@ namespaces:
       tok: []
       file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
       hash: 7d387cc88e80
-    link:
-    - id: hw-ei0002-heartbeat-001
-      title: EI0002 通知等待超时：对端心跳丢失或链路断链
-      category: link
-      tags:
-      - 集合通信链路超时
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 多卡训练中断，日志报 EI0002
-      sig:
-      - (?i)EI0002.*Notify register times out
-      - (?i)Heartbeat Lost Occurred
-      tok:
-      - EI0002
-      file: knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml
-      hash: 4d54ea8e214b
     server:
     - id: hw-drvfw-mismatch-001
       title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败

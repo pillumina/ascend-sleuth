@@ -24,7 +24,7 @@
 #     「同一正则写在两个分支里、靠分支顺序决定谁先接住」。
 #     性质判不了 → 该负载类型三个性质的索引一起加载（优雅退化）。
 #
-# 组合出检索面：`knowledge/<side>/<框架>/<性质>/`（`<side>` 是记号，取值为 training / inference），外加框架无关的 `knowledge/common/`（必拉）。
+# 组合出检索面：`knowledge/<side>/<框架>/<性质>/`（`<side>` 是记号，取值为 training / inference），外加框架无关的 `knowledge/common/`（必拉；它只表示诊断不依赖具体框架，与根因在哪一面无关——根因跨面用 `related_entries` 链接）。
 #
 # <detected_framework>：工程师提供的框架（/diagnose 从客户提供的信息/报错判断，不跑 pip list）。
 # common/：只引用框架无关物的共性 case 落入此处（`compat` 写 `framework: cross`）。落位判据见

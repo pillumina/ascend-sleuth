@@ -8,5 +8,4 @@
 # 阶段一加载协议（F1 EV-2026-022）：category 未定 / 类分片缺失时 diagnose 回退读本 namespace 分片，不读整库总表。
 # 本分片：hardware
 id: hw-chip-critical-80f38003-001 | category: chip | title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0 | symptoms: npu-smi 显示 Health 为 Critical | sig: (?i)80F38003; (?i)TaiShan Core Hang Critical Alarm | tags: 芯片底层故障 | file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
-id: hw-ei0002-heartbeat-001 | category: link | title: EI0002 通知等待超时：对端心跳丢失或链路断链 | symptoms: 多卡训练中断，日志报 EI0002 | sig: (?i)EI0002.*Notify register times out; (?i)Heartbeat Lost Occurred | tok: EI0002 | tags: 集合通信链路超时 | file: knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml
 id: hw-drvfw-mismatch-001 | category: server | title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败 | symptoms: npu-smi info 取不到设备信息 | sig: (?i)dcmi module initialize failed | tags: 整机-驱动与固件配套 | file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
