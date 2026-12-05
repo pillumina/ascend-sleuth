@@ -15,9 +15,9 @@ name: kb-checks
 on:
   push:
     branches: [main]
-    paths: ["knowledge/**", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", ".github/actions/**"]
+    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", ".github/actions/**"]
   pull_request:
-    paths: ["knowledge/**", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", ".github/actions/**"]
+    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", ".github/actions/**"]
 
 jobs:
   # ── 细网：这次改了哪一面 ──────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ jobs:
             echo "$name=$v" >> "$OUT"
           }
           emit docs       '^docs/|^README\.md$'
-          emit knowledge  '^knowledge/|^triage-tree\.yaml$|^triage-tree\.d/|^\.gitattributes$'
+          emit knowledge  '^knowledge/|^domains\.yaml$|^triage-tree\.yaml$|^triage-tree\.d/|^\.gitattributes$'
           emit references '^references/'
           emit metrics    '^metrics/'
           emit proposals  '^proposals/'
@@ -230,6 +230,8 @@ jobs:
       # `expected` 的 regex 可编译且无空分支（空分支恒真，会让该 case 对任何输入都成为候选）。
       # 准入判据（机械可判 + 确定性后果 + 复发）：三类都满足。
       - run: python3 scripts/verify_case_draft.py --all
+      # 硬件域注册表与签名条目：样本回放、必填字段、同形签名提醒（只提醒不让 CI 红）。
+      - run: python3 scripts/check_signature_entry.py --check
       # `score_override` 的判据：字段只有一个可选用途——人工覆盖排序分数，而覆盖必须带理由
       # （不带 reason 的覆盖在半年后无法判断该不该撤）。它不进 `verify_case_draft`：
       # 那个脚本判的是「必需字段与枚举」，这一条判的是「可选字段填了就得填对」。

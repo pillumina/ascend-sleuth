@@ -1,0 +1,26 @@
+# domains.yaml —— 域注册表；主流程感知域存在的唯一入口
+#
+# 只登记第一阶段用得上的字段。主流程的接入点：判断归属（各域条目的签名，经生成的索引视图读取）、
+# 索引按哪一列分组（knowledge_roots + 条目 category 的取值集）。
+#
+# **判域签名不写在这份文件里**：它是条目 `signature` 的派生值，写两处就会漂移
+# （实现时链路的 fallback 签名就漏在旧的一份 dispatch 清单外）。加一条知识只改条目文件。
+# 沉淀模板与退化提醒在第二阶段接入，届时再加字段；字段含义见 docs/adr/0014-hardware-domain-pack.md。
+#
+# 读这份文件的：skills/diagnose/references/steps/2-route.md（判断归属）、
+# scripts/build_index.py（按域分支出索引行）、scripts/verify_case_draft.py（跳过非默认域）、
+# scripts/check_signature_entry.py（形状校验）。
+domains:
+  - name: software
+    default: true
+    knowledge_roots:
+      - knowledge/training/
+      - knowledge/inference/
+      - knowledge/common/
+    entry_schema: docs/spec/case-schema.md
+
+  - name: hardware
+    knowledge_roots:
+      - knowledge/hardware/
+    entry_schema: knowledge/hardware/_meta/entry-schema.yaml
+    flow_appendix: skills/diagnose/references/hardware-flow.md

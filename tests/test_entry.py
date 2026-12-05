@@ -38,6 +38,12 @@ class NamespaceTest(unittest.TestCase):
     def test_root_level_file_has_empty_namespace(self):
         self.assertEqual(_entry.namespace_of(Path("x.yaml")), "")
 
+    def test_domain_root_folds_to_domain(self):
+        # 域根下的第一层是索引轴，不折进 ns；不传 domain_roots 时行为不变。
+        self.assertEqual(_entry.namespace_of(Path("hardware/link/x.yaml"), ("hardware",)),
+                         "hardware")
+        self.assertEqual(_entry.namespace_of(Path("hardware/link/x.yaml")), "hardware/link")
+
     def test_framework_leaf_is_separate_from_namespace(self):
         self.assertEqual(_entry.framework_of(Path("training/verl/interrupt/x.yaml")), "verl")
         self.assertEqual(_entry.framework_of(Path("common/precision/x.yaml")), "common")
@@ -50,6 +56,12 @@ class NamespaceTest(unittest.TestCase):
                          "precision")
         self.assertEqual(_entry.category_dir_of(Path("training/verl/platforms/x.yaml"), cats), "")
         self.assertEqual(_entry.category_dir_of(Path("x.yaml"), cats), "")
+
+    def test_category_dir_of_domain_root(self):
+        cats = ("link", "chip")
+        self.assertEqual(
+            _entry.category_dir_of(Path("hardware/link/x.yaml"), cats, ("hardware",)), "link")
+        self.assertEqual(_entry.category_dir_of(Path("hardware/link/x.yaml"), cats), "")
 
 
 class EnumerateTest(unittest.TestCase):

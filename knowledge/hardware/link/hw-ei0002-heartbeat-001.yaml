@@ -1,0 +1,39 @@
+# 集合通信链路超时：对端 rank 退出或链路断链，本端等 Notify 记录超时。
+# 日志原文剪录自 ascend/pytorch 官方排障文档的 HCCL 超时章节。
+family: 集合通信链路超时
+cases:
+  - id: hw-ei0002-heartbeat-001
+    category: link
+    title: EI0002 通知等待超时：对端心跳丢失或链路断链
+    verified: true
+    signature:
+      primary: '(?i)EI0002.*Notify register times out'
+      fallback: '(?i)Heartbeat Lost Occurred'
+    symptoms:
+      - 多卡训练中断，日志报 EI0002
+      - 对端心跳丢失（Heartbeat Lost Occurred）
+      - 本端各卡 npu-smi 状态正常，异常在对端或链路
+    cause: 对端 rank 异常退出，或链路断链、丢包，本端等待 Notify 记录超时
+    platforms: []              # 官方文档未标注代际，视为跨平台
+    sample_log:
+      - |-
+        EI0002: [PID: 7277] 2024-11-28-11:59:30.645.648 The wait execution of the Notify register times out. Reason: The Notify register has not received the Notify record from remote rank [unknown].
+        there are(is) 1 abnormal device(s):
+            Cluster Exception Location[IP/ID]:[90.90.92.240/1], Arrival Time:[Thu Nov 28 11:56:34 2024], Discoverer:[90.90.92.240/0], ExceptionType:[Heartbeat Lost Occurred], Possible Reason:1. Process has exited, 2. Network Disconnected
+      - |-
+        Cluster Exception Location[IP/ID]:[90.90.92.240/1], ExceptionType:[Heartbeat Lost Occurred]
+    evidence_commands:
+      - cmd: 'hccn_tool -i {npu_id} -link_status -s {peer_id}'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -roce_signal'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "roce|netdev|link down"'
+        side_effect: none
+    actions:
+      - do: 先看对端 rank 是否异常退出（查对端 plog），再查本端链路状态与 RoCE 误码计数；确认断链后复位对应网口
+        severity: service-affecting
+        fix_side_effects: 复位网口会短暂中断训练任务
+    refs: []
+    related: []
+    source: https://github.com/ascend/pytorch/blob/master/docs/zh/user_guide/troubleshooting/troubleshooting_cases/HCCL_timeout.md
+    last_verified: 2026-12-05

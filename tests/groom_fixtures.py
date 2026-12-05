@@ -73,6 +73,9 @@ def init_repo(repo: Path, cases=None):
     # 收尾回写 trace 要经 trace_transition.py，它读 trace-status.yaml 校验状态词表；
     # 临时仓库少了这份会 E_SCHEMA，测出来的失败与收尾逻辑无关。
     shutil.copy2(ROOT / "trace-status.yaml", repo / "trace-status.yaml")
+    # 域注册表：build_index 按它分域；临时仓库缺了会把 knowledge/hardware/ 当软件 case。
+    if (ROOT / "domains.yaml").is_file():
+        shutil.copy2(ROOT / "domains.yaml", repo / "domains.yaml")
     # 用真实 .gitignore：inbox 草稿、groom sidecar、traces 等运行时件不该被测试的
     # `git add -A` 扫进提交（否则 reset 会把"本地草稿"一起抹掉，测出一个假缺陷）。
     shutil.copy2(ROOT / ".gitignore", repo / ".gitignore")

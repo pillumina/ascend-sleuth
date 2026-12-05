@@ -42,6 +42,7 @@ import re
 import sys
 from pathlib import Path
 
+import _domains
 from _entry import category_dir_of, iter_case_docs, iter_case_files, namespace_of
 from _lexical import tokens_of
 from _stdio import write_text_lf
@@ -138,6 +139,54 @@ def quickly_check_summary(qc) -> dict:
     return out
 
 
+def _collect_domain_rows(root, path, rel, doc, ns, domain_name, domains, namespaces):
+    """非默认域的条目 → 索引行。
+
+    与软件 case 的差别只有两处：索引轴（`category`）的取值集与索引字段的来源（`index_projection`）
+    都来自域声明。生成端不写死 `signature` / `family` 这类字段名，换一个同形态的域只改声明。
+    """
+    schema = _domains.load_entry_schema(root, _domains.lookup(domains, domain_name))
+    values = (schema.get("category") or {}).get("values") or []
+    projection = schema.get("index_projection") or {}
+
+    def mapped(paths):
+        out = []
+        for path_expr in paths or []:
+            value = _domains.resolve_path(case, doc, path_expr)
+            if isinstance(value, list):
+                out.extend(str(v) for v in value if v)
+            elif value:
+                out.append(str(value))
+        return out
+
+    for case in doc.get("cases", []):
+        category = case.get("category", "")
+        if values and category not in values:
+            raise ValueError(
+                f"{path}: 条目 {case.get('id', '?')} category {category!r} 非法"
+                f"（{domain_name} 声明的取值：{values}）"
+            )
+        if case.get("verified") is not True:
+            continue              # 未验证条目不进视图：不判归属、不查表
+        title = case.get("title", "") or ""
+        symptoms = _domains.resolve_path(case, doc, projection.get("symptoms") or "symptoms") or []
+        if not isinstance(symptoms, list):
+            symptoms = [symptoms]
+        namespaces.setdefault(ns, {}).setdefault(category, []).append({
+            "id": case.get("id", ""),
+            "title": title[:160] + ("…" if len(title) > 160 else ""),
+            "category": category,
+            "tags": mapped(projection.get("tags")),
+            "compat": "",
+            "confidence": {"score": None},
+            "symptoms": [(str(s)[:120] + ("…" if len(str(s)) > 120 else "")) for s in symptoms[:1]],
+            "sig": mapped(projection.get("sig")),
+            "tok": sorted(tokens_of(title + " " + " ".join(str(x) for x in symptoms)))[:12],
+            "file": (Path("knowledge") / rel).as_posix(),
+            "hash": case_hash(path),
+        })
+
+
 def collect(root: Path, scores=None):
     """扫 knowledge/**/*.yaml → {namespace: {category: [索引条目, ...]}}
     ADR-0004：目录按 (framework × category) 分层；索引按格子分组，
@@ -151,9 +200,20 @@ def collect(root: Path, scores=None):
     if scores is None:
         import score_entries
         scores = score_entries.compute(root)["cases"]
+    domains = _domains.load_registry(root)
+    default = _domains.default_domain(domains)
+    prefixes = _domains.root_prefixes(domains)
+    # 只有非默认域的根会改变命名空间折叠；默认域的三个根（training / inference / common）
+    # 仍按原规则折进 ns。
+    domain_roots = tuple(head for head, name in prefixes.items() if name != default)
     for path, rel, doc in iter_case_docs(root):
         # 命名空间折叠规则只在 _entry 一处；这里只消费结果。
-        ns = namespace_of(rel)
+        ns = namespace_of(rel, domain_roots)
+        domain_name = _domains.domain_of(rel, prefixes)
+        if domain_name and domain_name != default:
+            # 非默认域：索引轴取值由域声明给出，未验证的条目不进视图。
+            _collect_domain_rows(root, path, rel, doc, ns, domain_name, domains, namespaces)
+            continue
         for case in doc.get("cases", []):
             category = case.get("category", "")
             # 三分类强制（废弃 other）：非法 category 直接红——路由层依赖 category 分发，
@@ -556,8 +616,24 @@ def dir_category_problems(root: Path):
     为了下一个改这道门的人知道边界在哪，而不是以为漏了。
     """
     problems = []
+    domains = _domains.load_registry(root)
+    default = _domains.default_domain(domains)
+    prefixes = _domains.root_prefixes(domains)
+    domain_roots = tuple(head for head, name in prefixes.items() if name != default)
+    domain_axes = {}
+    for d in domains:
+        if d.get("name") == default:
+            continue
+        schema = _domains.load_entry_schema(root, d)
+        domain_axes[str(d.get("name"))] = set((schema.get("category") or {}).get("values") or [])
     for path, rel in iter_case_files(root):
-        want = category_dir_of(rel, CATEGORIES)
+        domain_name = _domains.domain_of(rel, prefixes)
+        if domain_name and domain_name != default:
+            parts = Path(rel).parts
+            axes = domain_axes.get(domain_name) or set()
+            want = parts[1] if len(parts) >= 3 and parts[1] in axes else ""
+        else:
+            want = category_dir_of(rel, CATEGORIES, domain_roots)
         if not want:
             continue
         try:

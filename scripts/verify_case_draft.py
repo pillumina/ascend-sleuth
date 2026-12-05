@@ -44,6 +44,7 @@ try:
 except ImportError:
     sys.exit("需要 PyYAML：pip install pyyaml")
 
+import _domains
 from _cli import main_entry
 from _yaml import load_file  # noqa: E402  （解析后端单一事实源）
 from exec_log_path import resolve_traces
@@ -348,7 +349,22 @@ def collect_targets(root: Path, args):
     def is_view(p: Path) -> bool:
         return p.name.startswith("_") or any(part.startswith("_index") for part in p.parts)
 
-    return [p for p in paths if not is_view(p)]
+    # 非默认域的条目按域声明校验（scripts/check_signature_entry.py），不走软件 case 的
+    # 必填字段与三个枚举——两套字段不同，混在一处会把硬件条目判成缺 quickly_check。
+    domains = _domains.load_registry(root)
+    default = _domains.default_domain(domains)
+    prefixes = _domains.root_prefixes(domains)
+    skip_heads = {head for head, name in prefixes.items() if name != default}
+    kb_root = (root / "knowledge").resolve()
+
+    def under_other_domain(p: Path) -> bool:
+        try:
+            rel = p.resolve().relative_to(kb_root)
+        except ValueError:
+            return False
+        return bool(rel.parts) and rel.parts[0] in skip_heads
+
+    return [p for p in paths if not is_view(p) and not under_other_domain(p)]
 
 
 def main():
