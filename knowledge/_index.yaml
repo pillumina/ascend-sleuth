@@ -469,7 +469,7 @@ namespaces:
       tok:
       - EI0002
       file: knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml
-      hash: 67d8b652e57a
+      hash: 4d54ea8e214b
     server:
     - id: hw-drvfw-mismatch-001
       title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败
