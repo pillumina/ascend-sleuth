@@ -29,6 +29,8 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 **`root_cause_domain` 与 `root_cause_layer`**：收尾时根因跨面才写——观测面是软件、根因在设备面时写 `root_cause_domain: hardware` 与对应的 `root_cause_layer`；缺省即同面，不写。它只用于统计与面板，不参与路由。
 
+**`conclusion` / `basis` / `missing`（硬件域收尾时写）**：结论状态与证据强度。`conclusion` 取 `confirmed` / `provisional` / `stop-only`；`basis` 写条目 id + 决定性证据（命令输出或证据文件）；`missing` 写还缺什么才能确认（`stop-only` 也写，用于复盘）。写在收尾那条 agent 事件上；软件域不强制。
+
 **`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace——它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
 
 ```yaml

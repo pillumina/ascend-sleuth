@@ -27,6 +27,7 @@ from _domains import (default_domain, domain_of, load_entry_schema, load_registr
                       lookup, resolve_path, root_prefixes)
 from _entry import iter_case_files
 
+EVIDENCE_LEVELS = {"device-observed", "official-doc", "community-case", "inferred"}
 SEVERITIES = {"benign", "service-affecting", "data-loss-risk"}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -190,6 +191,23 @@ def _check_entry(case, path, where, doc, schema, problems, warnings, seen):
 
     _check_actions(case.get("actions"), f"{where}#{cid}", problems)
     _check_commands(case.get("evidence_commands"), f"{where}#{cid}", problems)
+
+    evidence_level = case.get("evidence_level")
+    if evidence_level is not None and evidence_level not in EVIDENCE_LEVELS:
+        problems.append(f"{where}#{cid}: evidence_level {evidence_level!r} 非法（合法：{sorted(EVIDENCE_LEVELS)}）")
+    if case.get("verified") and evidence_level is None:
+        warnings.append(f"{where}#{cid}: 缺 evidence_level，按 inferred 处理（只能到待确认）")
+    confirm = case.get("confirm_with")
+    if confirm is not None:
+        if (not isinstance(confirm, dict) or not confirm.get("cmd")
+                or not isinstance(confirm.get("expect"), str) or not confirm.get("expect")):
+            problems.append(f"{where}#{cid}: confirm_with 应含 cmd 与 expect（expect 为非空字符串）")
+    differential = case.get("differential")
+    if differential is not None and not isinstance(differential, str):
+        problems.append(f"{where}#{cid}: differential 应为字符串")
+    severities = {a.get("severity") for a in (case.get("actions") or []) if isinstance(a, dict)}
+    if "service-affecting" in severities and confirm is None:
+        warnings.append(f"{where}#{cid}: service-affecting 条目没有 confirm_with，只能到待确认")
 
     variants = case.get("variants")
     if variants is not None:
