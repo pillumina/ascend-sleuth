@@ -1,0 +1,27 @@
+id: a2-910b-topology
+type: platform-fact
+title: A2（910B）产品形态与组网
+summary: 单机 8×910B，节点内 HCCS 全互联；节点间 RoCE v2（Spine+Leaf）；服务器内也可用 HCCL_INTRA_ROCE_ENABLE 走 RoCE
+
+sources:
+  - type: official-doc
+    url: "https://www.hiascend.com/document/detail/zh/canncommercial/latest/API/hcclug/hcclenvref_07_0013.html"
+    version: "CANN 商用版 HCCL 环境变量参考：HCCL_INTRA_ROCE_ENABLE（Server 内是否使用 RoCE 链路，默认 0）"
+    fetched_at: 2026-12-05
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://www.hiascend.com/developer/blog/details/02137206296835134162"
+    version: "昇腾社区：HCCS / RoCE v2 / PCIe 三级互联，单机 8 卡全互联、跨机微秒级通信"
+    fetched_at: 2026-12-05
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [A2-910B]
+  categories: [interrupt, performance]
+
+status: active
+last_verified: 2026-12-05
+
+content:
+  claim: "Atlas 800T A2 / Atlas 900 A2 PoD 一代：单机 8 张 910B，节点内用 HCCS 全互联；节点间走 RoCE v2（Spine+Leaf 组网）。服务器内默认走 PCIe/HCCS，可用 HCCL_INTRA_ROCE_ENABLE 切到 RoCE。诊断含义：对端同节点时查 HCCS 与节点内链路，跨节点时查 RoCE 与交换平面；`hccn_tool` 按 device 逻辑 ID 逐卡查。"
+  evidence: "CANN HCCL 环境变量参考：HCCL_INTRA_ROCE_ENABLE『用于配置 Server 内或超节点内是否使用 RoCE 链路进行通信；针对 Atlas 训练系列产品与 Atlas A2 训练系列产品/Atlas A2 推理系列产品，该环境变量用于配置 Server 内是否使用 RoCE 链路，默认值 0』；昇腾社区博客：三级互联 HCCS / RoCE v2 / PCIe 4.0，『单机 8 卡全互联、跨机微秒级通信』，Atlas 900 为例。"
