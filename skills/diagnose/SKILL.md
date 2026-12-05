@@ -56,7 +56,7 @@ description: >
 1. **收集症状 + 确认框架 + 落负载类型**：从材料里提取覆盖表的十行与环境变量，提取不到的行留空；缺口一次问全、逐值标来源；同时把现场事实按发生顺序写进 `incident_timeline`、环境一行写 `incident_env`。
    **完成判据**：覆盖表每行有值或列为待问项；现场时间线已写进 trace。
    → **必读** `references/steps/1-collect.md`
-2. **分类 → `triage-tree.yaml`（Tier 1，路由树）**：先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。
+2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `references/hardware-flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。
    **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。
    → **必读** `references/steps/2-route.md`
 3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`；阶段 2.5 候选命中后读 `ref_knowledge` 取修复依据。

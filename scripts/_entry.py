@@ -62,16 +62,22 @@ def iter_case_docs(root: Path, skip_bad: bool = False,
         yield path, rel, doc
 
 
-def namespace_of(rel: Path) -> str:
+def namespace_of(rel: Path, domain_roots=()) -> str:
     """相对 knowledge/ 的路径 → 命名空间。
 
     规则（与 build_index 的原实现逐字一致）：
+    - ``<域根>/<索引轴>/<条目>.yaml`` → ``<域根>``（域根下的第一层是索引轴，不折进 ns）；
     - ``<负载类型>/<框架>/<类别>/<case>.yaml`` → ``<负载类型>/<框架>``；
     - ``<负载类型>/<框架>/platforms/...`` 不折，整段留作 ns（平台分支不是类别层）；
     - ``common/<类别>/<case>.yaml`` → ``common``；
     - 其余按去掉文件名的目录串。
+
+    ``domain_roots`` 是 ``domains.yaml`` 里各域知识根的顶层目录名（如 ``hardware``）。
+    不传时行为与加域之前相同。
     """
     parts = Path(rel).parts
+    if parts and parts[0] in domain_roots:
+        return parts[0]
     if len(parts) >= 3 and parts[0] in WORKLOAD_DIRS and parts[2] != "platforms":
         return "/".join(parts[:2])
     if len(parts) >= 2 and parts[0] == "common":
@@ -94,12 +100,15 @@ def framework_of(rel: Path) -> str:
     return parts[0] if parts else ""
 
 
-def category_dir_of(rel: Path, categories) -> str:
-    """相对 knowledge/ 的路径里表达性质的那一层；没有则返回空串。
+def category_dir_of(rel: Path, categories, domain_roots=()) -> str:
+    """相对 knowledge/ 的路径里表达索引轴的那一层；没有则返回空串。
 
-    ``common/<性质>/`` 与 ``<负载类型>/<框架>/<性质>/`` 两种；``platforms`` 支不判。
+    ``<域根>/<索引轴>/``、``common/<性质>/`` 与 ``<负载类型>/<框架>/<性质>/`` 三种；
+    ``platforms`` 支不判。``domain_roots`` 与 :func:`namespace_of` 同一份。
     """
     parts = Path(rel).parts
+    if len(parts) >= 3 and parts[0] in domain_roots and parts[1] in categories:
+        return parts[1]
     if len(parts) >= 3 and parts[0] == "common" and parts[1] in categories:
         return parts[1]
     if len(parts) >= 4 and parts[0] in WORKLOAD_DIRS and parts[2] in categories:

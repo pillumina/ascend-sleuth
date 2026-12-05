@@ -116,6 +116,8 @@ class Experiment:
         shutil.copytree(ROOT / "scripts", r / "scripts",
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "triage-tree.yaml", r / "triage-tree.yaml")
+        # 域注册表：knowledge/hardware/ 的条目要按它分域，缺了会把硬件条目当软件 case。
+        shutil.copy2(ROOT / "domains.yaml", r / "domains.yaml")
         if self.policy == "before":
             # 「现状」= 今天仓库的真实状态，两样都要还原（不还原就是把自己的收益记进基线，
             # 对比就没有意义；也**不能**用 `git show HEAD:` 取历史版本——本次改动合并进主干后

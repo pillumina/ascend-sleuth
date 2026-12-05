@@ -188,7 +188,9 @@ def stage2_costs(root: Path) -> dict:
     kdir = root / "knowledge"
     if not kdir.is_dir():
         return None
-    files = [x for x in kdir.rglob("*.yaml") if not x.name.startswith("_")]
+    files = [x for x in kdir.rglob("*.yaml")
+             if not x.name.startswith("_")
+             and not any(part.startswith("_") for part in x.relative_to(kdir).parts[:-1])]
     if not files:
         return None
     toks = sorted((tok(x.read_text(encoding="utf-8")) for x in files), reverse=True)
