@@ -491,6 +491,25 @@ namespaces:
       file: knowledge/hardware/board/hw-pcie-aer-drop-001.yaml
       hash: f71cf7f5980e
     chip:
+    - id: hw-chip-alm-critical-001
+      title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003）
+      category: chip
+      tags:
+      - 芯片-Critical
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x56000003
+      sig:
+      - (?i)ALM-0x56000003
+      - (?i)has critical alarm
+      tok:
+      - '0x56000003'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/chip/hw-chip-alm-critical-001.yaml
+      hash: 2f9d6da4d386
     - id: hw-chip-critical-80f38003-001
       title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0
       category: chip
@@ -706,6 +725,45 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-port-down-001.yaml
       hash: b1699df47452
+    - id: hw-link-rdma-connect-wait-001
+      title: A2 SHMEM RDMA 建链等待无超时：程序无响应、不退出
+      category: link
+      tags:
+      - 链路-RDMA建链
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 设备初始化、内存注册、Barrier 均成功
+      sig:
+      - (?i)fixed_ranks_qp_manager.*begin wait connections
+      - (?i)ConnectWithOptions now connected=0
+      tok:
+      - SHMEM
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/link/hw-link-rdma-connect-wait-001.yaml
+      hash: 6b1f20da5289
+    - id: hw-link-roce-qp-oom-001
+      title: HIXL RoCE QP 分配失败：先查 NPU 内存耗尽，不是网络不通
+      category: link
+      tags:
+      - 链路-RoCE资源
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - HIXL 与远端引擎 RoCE 建链失败，客户端等待 10000 ms 后超时
+      sig:
+      - (?i)Failed to allocate resource qp
+      - (?i)Wait channel connected timeout
+      tok:
+      - '10000'
+      - EI0011
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/link/hw-link-roce-qp-oom-001.yaml
+      hash: 0a2e7f6f8288
     - id: hw-link-sdma-exception-001
       title: SDMA 内存拷贝任务异常：先查链路、对端进程与内存释放
       category: link

@@ -8,3 +8,4 @@
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a3__link
 id: hw-link-mooncake-transfer-001 | category: link | title: A3 两机 P/D 分离：Mooncake transfer failed, ret: -1 | symptoms: {'vLLM 发送请求时报 Mooncake transfer failed, ret': -1} | sig: (?i)Mooncake transfer failed | tok: HCCL_INTRA_ROCE_ENABLE | tags: 链路-跨机传输 | platforms: A3-910C
+id: hw-link-roce-qp-oom-001 | category: link | title: HIXL RoCE QP 分配失败：先查 NPU 内存耗尽，不是网络不通 | symptoms: HIXL 与远端引擎 RoCE 建链失败，客户端等待 10000 ms 后超时 | sig: (?i)Failed to allocate resource qp; (?i)Wait channel connected timeout | tok: 10000; EI0011 | tags: 链路-RoCE资源 | platforms: A3-910C

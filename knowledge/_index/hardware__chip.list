@@ -7,6 +7,7 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__chip
+id: hw-chip-alm-critical-001 | category: chip | title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003） | symptoms: iBMC 上报 ALM-0x56000003 | sig: (?i)ALM-0x56000003; (?i)has critical alarm | tok: 0x56000003 | tags: 芯片-Critical | platforms: A2-910B
 id: hw-chip-critical-80f38003-001 | category: chip | title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0 | symptoms: npu-smi 显示 Health 为 Critical | sig: (?i)80F38003; (?i)TaiShan Core Hang Critical Alarm | tags: 芯片底层故障 | platforms: A5-950
 id: hw-chip-disp-ras-81338002-001 | category: chip | title: A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002） | symptoms: npu-smi -t health 显示 Alarm，Error Code 81338002 | sig: (?i)81338002; (?i)TS subsys disp | tags: 芯片-RAS不可纠正 | platforms: A3-910C
 id: hw-chip-health-degraded-001 | category: chip | title: NPU 芯片健康状态降级（ALM-0x56000007） | symptoms: iBMC 上报 ALM-0x56000007 | sig: (?i)ALM-0x56000007; (?i)health state is degraded | tok: 0x56000007 | tags: 芯片-健康降级 | platforms: A3-910C
