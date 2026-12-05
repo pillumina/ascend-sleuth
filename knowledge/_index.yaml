@@ -597,6 +597,25 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
       hash: c72a6c7a3602
+    - id: hw-link-ndr-align-001
+      title: NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查
+      category: link
+      tags:
+      - 链路-RDMA注册
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - nixl register_memory 抛 NIXL_ERR_BACKEND
+      sig:
+      - (?i)Failed to register memory.*Invalid argument \[22\]
+      - (?i)pma_get_dev_pa_seg_page_size
+      tok:
+      - NIXL_ERR_BACKEND
+      platforms:
+      - A5-950
+      file: knowledge/hardware/link/hw-link-ndr-align-001.yaml
+      hash: f618510e433f
     - id: hw-link-p2p-plane-001
       title: P2P 通信失败：两端不在同一平面（not on the same plane）
       category: link
@@ -629,6 +648,45 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-port-down-001.yaml
       hash: b1699df47452
+    - id: hw-link-ub-mem-unregistered-001
+      title: UB 传输报 103900：本端内存未在连接前注册
+      category: link
+      tags:
+      - 链路-UB传输
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册
+      sig:
+      - (?i)Local memory range does not register before connection
+      - '(?i)ErrorNo: 103900'
+      tok:
+      - '103900'
+      - E19999
+      platforms:
+      - A5-950
+      file: knowledge/hardware/link/hw-link-ub-mem-unregistered-001.yaml
+      hash: db781f6317fd
+    - id: hw-link-ubx-plane-down-001
+      title: UBX 单平面下电：ub port link down，HCCL 建链超时
+      category: link
+      tags:
+      - 链路-UB平面
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - UB 端口 link_status down，端口表显示 DOWN
+      sig:
+      - (?i)ub port link down
+      - (?i)ras_code=0x81b18603
+      tok:
+      - '0x81b18603'
+      platforms:
+      - A5-950
+      file: knowledge/hardware/link/hw-link-ubx-plane-down-001.yaml
+      hash: 34ce088d62e7
     power:
     - id: hw-temp-over-limit-001
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
