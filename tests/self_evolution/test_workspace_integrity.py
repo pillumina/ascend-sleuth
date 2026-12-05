@@ -52,3 +52,36 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         with self.assertRaises(Exception) as error:
             package.record_result(self.ws, {'runId': 'never'}, origin='execution', package_id=built['id'])
         self.assertEqual(error.exception.code, 'E_EXECUTION_EVIDENCE')
+
+    def test_unlisted_and_missing_seed_do_not_restore_live_source(self):
+        built = package.build_package(self.ws, self.draft)
+        extra = Path(built['path'], 'seed/candidate.aaa')
+        extra.write_text('injected', encoding='utf-8')
+        with self.assertRaises(Exception):
+            lifecycle.restore_draft(self.ws, built['id'])
+        extra.unlink()
+        Path(built['path'], 'seed/candidate.md').unlink()
+        with self.assertRaises(Exception):
+            lifecycle.restore_draft(self.ws, built['id'])
+
+    def test_entry_dependencies_are_bound(self):
+        from evolve.workspace.integrity import dependencies
+        files = dependencies(self.ws.root)
+        for name in ('scripts/evolve.py', 'scripts/rsi_workspace.py', 'scripts/_cli.py', 'scripts/_fs.py'):
+            self.assertIn(name, files)
+
+    def test_zip_manifest_id_cannot_escape(self):
+        import zipfile
+        from evolve.workspace.integrity import digest
+        built = package.build_package(self.ws, self.draft)
+        raw = copy.deepcopy(built['manifest'])
+        raw['id'] = '../../escape'
+        raw['digest'] = digest({k: v for k, v in raw.items() if k != 'digest'})
+        body = yaml.safe_dump(raw).encode()
+        archive = Path(self.temp.name, 'bad.zip')
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('package.yaml', body)
+            z.writestr('export.yaml', yaml.safe_dump({'files': [{'path': 'package.yaml', 'sha256': hashlib.sha256(body).hexdigest()}]}))
+        with self.assertRaises(Exception):
+            lifecycle.import_package(self.ws, str(archive))
+        self.assertEqual(list(self.ws.base.glob('escape*')), [])

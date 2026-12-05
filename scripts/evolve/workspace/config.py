@@ -288,8 +288,6 @@ def save_config_file(ws: Workspace, algorithm_id: str, text: str,
 def _merge_layer(values: Dict[str, Dict[str, Any]], sources: Dict[str, str],
                  layer: Dict[str, Any], source: str) -> None:
     for key, value in (layer or {}).items():
-        if value is None:
-            continue
         values.setdefault(key, {})[source] = value
         sources[key] = source
 

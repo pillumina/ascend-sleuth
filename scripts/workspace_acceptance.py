@@ -1,122 +1,37 @@
 # -*- coding: utf-8 -*-
-"""Deterministic Workspace V2 acceptance run.
-
-This is a functional harness, not a model-driven research experiment. It uses the
-real GEPA state machine and real audited sample IDs, with a deterministic
-proposer/evaluator so the full tree and record path can be exercised offline.
-"""
-
-from __future__ import annotations
-
+"""准备显式功能材料；实际实验由工作台生成包，再通过 run CLI 执行。"""
+import argparse
 import json
-import os
-import sys
 from pathlib import Path
-
+import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-
-from evolve.loops.registry import get_loop  # noqa: E402
-from evolve.store import open_store  # noqa: E402
-from evolve.workspace import Workspace  # noqa: E402
-from evolve.workspace.package import record_result  # noqa: E402
-
-BASE = ROOT / ".s2-replay" / "evolve-v2-acceptance"
-EXPERIMENT = "EX-ACCEPTANCE-GEPA"
-SEED = ROOT / "skills/diagnose/SKILL.md"
+from evolve.workspace import Workspace
+from evolve.samples import SampleStore
 
 
-def selected_seed() -> str:
-    return "".join(SEED.read_text(encoding="utf-8").splitlines(keepends=True)[:20])
-
-
-def run_arm(name: str, population: int, seed: int = 7):
-    samples = ["13934", "16446"]
-    loop = get_loop("gepa").factory({
-        "seed_text": selected_seed(), "data": {"eval": samples}, "target": "skill",
-        "component": "skills/diagnose/SKILL.md", "seed": seed,
-        "target_runs": 12, "worker_calls": 4, "population": population,
-        "min_score": 0.0,
-    })
-    counter = 0
-    while True:
-        action = loop.next_action()
-        if action["kind"] == "stop":
-            break
-        if action["kind"] == "evaluate":
-            text = action["skill"]
-            # Functional contract: later deterministic variants score higher.
-            score = 0.25
-            if "ACCEPTANCE-2" in text:
-                score = 1.0
-            elif "ACCEPTANCE-1" in text:
-                score = 0.75
-            loop.apply(action, {"score": score,
-                                "feedback": "deterministic acceptance " + str(score)})
-            continue
-        counter += 1
-        parent = action["skill"]
-        marker = f"\n<!-- ACCEPTANCE-{min(counter, 2)} -->\n"
-        loop.apply(action, {"text": parent + marker})
-    return loop
-
-
-def main() -> int:
-    BASE.mkdir(parents=True, exist_ok=True)
-    os.environ["SLEUTH_RSI_STORE_PATH"] = str(BASE / "rsi-events.jsonl")
-    ws = Workspace(ROOT, BASE)
-    loops = {"A": run_arm("A", 2), "B": run_arm("B", 4)}
-    for arm, loop in loops.items():
-        run_dir = BASE / f"acceptance-{arm.lower()}"
-        run_dir.mkdir(exist_ok=True)
-        (run_dir / "state.json").write_text(
-            json.dumps(loop.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    best = loops["B"].best()
-    proposal = {
-        "id": "P-ACCEPTANCE-GEPA",
-        "target": "skill", "component": "skills/diagnose/SKILL.md",
-        "summary": "Deterministic functional acceptance candidate",
-        "artifact": {"files": ["skills/diagnose/SKILL.md"],
-                     "diff": best.skill, "captured": False},
-        "scores": dict(best.scores),
-        "status": "evaluated", "decision": "insufficient",
-    }
-    experiment = {
-        "target_kind": "skill", "target_component": "skills/diagnose/SKILL.md",
-        "algorithm": "gepa", "algorithm_version": "functional-acceptance",
-        "execution": "manual", "eval_profile_id": "arena", "eval_ready": True,
-        "decision": "insufficient", "summary": "Workspace V2 deterministic acceptance",
-        "samples": ["13934", "16446"],
-        "baseline": {"score": 0.25, "samples": ["13934", "16446"],
-                     "per_sample": {"13934": 1, "16446": 0}},
-        "candidate": {"score": sum(best.scores.values()) / len(best.scores),
-                      "samples": ["13934", "16446"],
-                      "per_sample": {k: int(v) for k, v in best.scores.items()}},
-    }
-    payload = {
-        "runId": "RUN-ACCEPTANCE-GEPA",
-        "proposal": proposal,
-        "experiment": experiment,
-        "conclusion": {"decision": "insufficient",
-                       "reason": "Deterministic functional acceptance only; not a performance experiment."},
-        "tasks": {"samples": [{"id": "13934"}, {"id": "16446"}]},
-        "collected": {"arms": {"baseline": ["13934", "16446"],
-                               "candidate": ["13934", "16446"]}},
-        "decision": "insufficient",
-    }
-    recorded = record_result(ws, payload, origin="manual", evidence="deterministic acceptance")
-    experiment_id = recorded.get("experimentId") or EXPERIMENT
-    for arm in ("a", "b"):
-        (BASE / f"acceptance-{arm}" / "recorded.json").write_text(
-            json.dumps({"experiment_id": experiment_id}), encoding="utf-8")
-    print(json.dumps({"base": str(BASE), "experiment": EXPERIMENT,
-                      "recorded": recorded, "arms": {
-                          arm: {"population": loop.population,
-                                "candidates": len(loop.candidates),
-                                "state": str(BASE / f"acceptance-{arm.lower()}" / "state.json")}
-                          for arm, loop in loops.items()}}, ensure_ascii=False, indent=2))
-    return 0
+def prepare(base):
+    ws = Workspace(ROOT, base)
+    store = ws.sample_store()
+    rows = []
+    for group in ("SEARCH", "REVIEW"):
+        for threshold in (3, 7):
+            sid = f"FUNCTIONAL-{group}-{threshold}"
+            if not store.path_for(sid).exists():
+                store.new(id=sid, object_type="diagnosis", purpose="evaluation",
+                          source="functional-count-v1/" + sid,
+                          input={"title": "功能夹具 " + sid,
+                                 "phenomenon": "检查候选中明确的功能标记数量；不评估诊断质量",
+                                 "functional": {"schema": "rsi-functional-count-v1", "requiredGeneration": threshold}},
+                          expected={"resolution": f"候选至少含 {threshold} 个功能标记", "confidence": "deterministic-fixture"},
+                          notes="只用于功能验收；不是人工确认的业务 Ground Truth，不得并入正式评估集")
+            rows.append({"id": sid, "path": str(store.path_for(sid)), "role": "搜索" if group == "SEARCH" else "独立复评"})
+    return {"functional": True, "base": str(ws.base), "samples": rows,
+            "next": "浏览器新建GEPA草稿，选真实Seed和材料，设A/B population4/8，再按包页CLI命令执行。"}
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", required=True)
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.base), ensure_ascii=False, indent=2))

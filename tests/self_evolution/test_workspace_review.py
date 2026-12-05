@@ -40,7 +40,8 @@ class ReviewTest(unittest.TestCase):
         return {
             "id": "review-draft", "algorithm": algorithm, "recipe": recipe,
             "target": "skill", "component": "skills/diagnose/SKILL.md",
-            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md"},
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "region": "diagnose.routing_hints", "selection": {"startLine": 1, "endLine": 20}},
             "samples": samples or {"train": ["T-001"], "dev": ["T-002"]},
             "override": override or {"params": {}, "budget": {}, "seed": 0},
         }
@@ -110,11 +111,14 @@ class ReviewTest(unittest.TestCase):
             package.record_result(self.ws, payload)
         with self.assertRaises(Exception):
             package.record_result(self.ws, payload, origin="execution")
+        with self.assertRaises(Exception) as error:
+            package.record_result(self.ws, payload, origin="execution", package_id=built["id"])
+        self.assertEqual(error.exception.code, "E_ARGS")  # 缺少真实 runId
         recorded = package.record_result(
-            self.ws, payload, origin="execution", package_id=built["id"])
-        self.assertEqual(recorded["origin"], "execution")
+            self.ws, payload, origin="manual", package_id=built["id"], evidence="人工补录测试")
+        self.assertEqual(recorded["origin"], "manual")
         row = compare.list_experiments(self.ws)["experiments"][0]
-        self.assertEqual(row["origin"], "execution")
+        self.assertEqual(row["origin"], "manual")
         self.assertEqual(row["packageId"], built["id"])
         self.assertTrue(row["runId"])
         draft_copy = compare.draft_from_experiment(self.ws, row["experimentId"])
@@ -149,9 +153,11 @@ class ReviewTest(unittest.TestCase):
     def test_package_policy_snapshot_is_used_by_command(self):
         built = package.build_package(self.ws, self._draft())
         task = (Path(built["path"]) / "AGENT-TASK.md").read_text(encoding="utf-8")
-        self.assertIn("--policy", task)
-        self.assertIn("config/policy.yaml", task)
-        self.assertIn("--score <该样本实际评估结果", task)
+        self.assertIn("run --package " + built["id"], task)
+        self.assertIn("config/policy.yaml", built["manifest"]["files"])
+        frozen_policy = yaml.safe_load((Path(built["path"]) / "config/policy.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(frozen_policy, self.ws.policy())
+        self.assertNotIn("record --file results.json", task)
         self.assertNotIn("--score 1", task)
 
     def _result_payload(self):

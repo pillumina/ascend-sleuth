@@ -22,7 +22,7 @@ import yaml
 
 from .context import RUNTIME_DIRNAME, Workspace, WorkspaceError, sha256_text
 from . import package as package_mod
-from .integrity import exclusive, file_sha, digest, dependencies
+from .integrity import exclusive, file_sha, digest, dependencies, execution_files
 from .seeds import head_rev
 
 SCHEMA = "rsi-package-lifecycle-v1"
@@ -120,6 +120,8 @@ def inspect_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
             checks.append({"id": "files", "status": "inconsistent", "detail": "包文件路径越界"})
         elif not path.is_file() or file_sha(path) != expected:
             checks.append({"id": "files", "status": "inconsistent", "detail": "执行文件缺失或变化：" + rel})
+    if raw.get("files") and set(execution_files(pkg_dir)) != set(raw["files"]):
+        checks.append({"id": "files", "status": "inconsistent", "detail": "包包含清单外文件或缺文件"})
     if not raw.get("files"):
         checks.append({"id": "files", "status": "needs_rebind", "detail": "历史包没有执行文件摘要清单"})
     recorded_dependencies = (raw.get("snapshot") or {}).get("dependencies")
@@ -274,6 +276,8 @@ def package_detail(ws: Workspace, package_id: str) -> Dict[str, Any]:
 
 def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
     raw = _load(ws, package_id)
+    if inspect_package(ws, package_id)["integrity"]["status"] == "inconsistent":
+        raise WorkspaceError("E_PACKAGE_TAMPERED", "历史包内容缺失或变化，不能从当前文件补历史")
     snapshot = raw.get("snapshot") or {}
     draft = copy.deepcopy(snapshot.get("draft") or {})
     spec = raw.get("experimentSpec") or {}
@@ -291,7 +295,9 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
     draft["id"] = str(draft.get("id") or raw.get("draftId") or package_id) + "-restored"
     seed = dict(draft.get("seed") or {})
     seed_path = _package_dir(ws, package_id) / "seed"
-    candidate = next(iter(sorted(seed_path.glob("candidate.*"))), None) if seed_path.is_dir() else None
+    candidate = (_package_dir(ws, package_id) / str((raw.get("seed") or {}).get("file"))) if (raw.get("seed") or {}).get("file") else None
+    if raw.get("seed") and (not candidate or not candidate.is_file()):
+        raise WorkspaceError("E_FROZEN_SEED", "缺少冻结 Seed，不能恢复为活文件引用")
     if candidate and candidate.is_file():
         text = candidate.read_text(encoding="utf-8")
         original = seed.get("path")

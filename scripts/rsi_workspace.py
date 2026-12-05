@@ -236,11 +236,23 @@ def _common(parser: argparse.ArgumentParser) -> None:
                         help="运行时目录（默认锚到同一克隆的主检出 .s2-replay/evolve）")
 
 
+def cmd_run(args):
+    from evolve.workspace.execution import execute
+    return _print(execute(Workspace(args.root, args.base), args.package or "", args.run or "", args.driver), args.json)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="RSI 实验工作区")
     common = argparse.ArgumentParser(add_help=False)
     _common(common)
     sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="执行冻结包的显式功能驱动", parents=[common])
+    source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument("--package")
+    source.add_argument("--run")
+    run.add_argument("--driver", choices=["functional"], required=True)
+    run.set_defaults(func=cmd_run)
 
     serve_p = sub.add_parser("serve", help="启动本地工作台", parents=[common])
     serve_p.add_argument("--host", default="127.0.0.1")

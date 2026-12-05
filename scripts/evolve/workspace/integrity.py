@@ -58,7 +58,8 @@ def execution_files(directory):
 def dependencies(root):
     root = Path(root)
     paths = set((root / "scripts" / "evolve").rglob("*.py"))
-    paths.update((root / "scripts").glob("*eval*.py"))
+    paths.update((root / "scripts").glob("*.py"))
+    paths.update((root / "experiments").glob("*.py"))
     paths.update((root / "config" / "rsi").rglob("*.yaml"))
     paths.add(root / "scripts" / "sleuth_config.py")
     return {p.relative_to(root).as_posix(): file_sha(p)

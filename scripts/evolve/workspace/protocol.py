@@ -18,7 +18,7 @@ from .context import Workspace, WorkspaceError
 
 
 def build_protocol(ws: Workspace, algorithm_id: str, target: str, component: str,
-                   effective: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+                   effective: Dict[str, Any], override: Dict[str, Any], policy_override=None) -> Dict[str, Any]:
     from ..evaluations.registry import get_eval_profile
     from ..targets.registry import TARGETS
 
@@ -27,7 +27,7 @@ def build_protocol(ws: Workspace, algorithm_id: str, target: str, component: str
     if spec is None:
         raise WorkspaceError("E_UNKNOWN_TARGET", f"未知优化对象 {target!r}")
     profile = get_eval_profile(spec.eval_profile_id)
-    policy = ws.policy()
+    policy = policy_override if policy_override is not None else ws.policy()
     objective = policy.get("objective") or {}
     cost = policy.get("cost") or {}
     autonomy = policy.get("autonomy") or {}
@@ -67,8 +67,8 @@ def build_protocol(ws: Workspace, algorithm_id: str, target: str, component: str
     hard = objective.get("hard_constraints") or []
     add("hard", "硬约束",
         "、".join(str(item) for item in hard) or "未配置",
-        "enforced", "sleuth.config.yaml · evolution.policy.objective.hard_constraints",
-        "任一硬约束不通过即拒绝，不看分数。")
+        "review", "sleuth.config.yaml · evolution.policy.objective.hard_constraints",
+        "正式 Gate 验收时逐项验证；功能驱动完成不代表这些语义要求已通过。")
 
     add("regression", "回归要求",
         f"core 回归目标 {samples_policy.get('core_regression', '未配置')} 条；"

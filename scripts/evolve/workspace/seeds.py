@@ -147,7 +147,7 @@ def _selection(spec: Dict[str, Any], lines: int) -> Optional[Dict[str, int]]:
     return {"startLine": start, "endLine": end}
 
 
-def _slice(text: str, selection: Optional[Dict[str, int]]) -> str:
+def slice_seed(text: str, selection: Optional[Dict[str, int]]) -> str:
     if selection is None:
         return text
     rows = text.splitlines(keepends=True)
@@ -226,7 +226,7 @@ def inspect_seed(ws: Workspace, spec: Dict[str, Any]) -> Dict[str, Any]:
     full_text = text
     full_lines = full_text.count("\n") + (0 if full_text.endswith("\n") else 1)
     selection = _selection(spec, full_lines)
-    text = _slice(full_text, selection)
+    text = slice_seed(full_text, selection)
     if not text.strip():
         raise WorkspaceError("E_EMPTY_SEED", "选区内容为空")
     region_id = str(spec.get("region") or "").strip()
@@ -263,25 +263,17 @@ def inspect_seed(ws: Workspace, spec: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def materialize_seed(ws: Workspace, spec: Dict[str, Any], directory: Path) -> Dict[str, Any]:
-    """把种子写成执行包里的固定文件，并返回元数据（含摘要）。"""
-    info = inspect_seed(ws, spec)
+def materialize_seed(ws: Workspace, spec: Dict[str, Any], directory: Path,
+                     info=None) -> Dict[str, Any]:
+    """同一次读取完成切片、摘要与写入，禁止再次读取活文件。"""
+    info = dict(info if info is not None else inspect_seed(ws, spec))
     spec_dir = directory / "seed"
     spec_dir.mkdir(parents=True, exist_ok=True)
-    text = ""
-    if info["kind"] == "file":
-        text = ws.inside_root(info["path"]).read_text(encoding="utf-8")
-    elif info["kind"] == "commit":
-        text = _git(ws, ["show", f"{info['rev']}:{info['path']}"])
-    elif info["kind"] == "candidate":
-        text = _candidate_path(ws, info["path"]).read_text(encoding="utf-8")
-    else:
-        text = str(spec.get("text") or "")
-    text = _slice(text, info.get("selection"))
+    text = slice_seed(info["sourceText"], info.get("selection"))
     suffix = Path(info["path"]).suffix or ".txt"
     target = spec_dir / ("candidate" + suffix)
     target.write_text(text, encoding="utf-8", newline="")
     meta = dict(info, file=target.relative_to(directory).as_posix())
     (spec_dir / "seed.json").write_text(
-        yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding="utf-8", newline="")
     return meta

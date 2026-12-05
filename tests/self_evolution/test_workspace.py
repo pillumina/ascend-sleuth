@@ -86,7 +86,8 @@ class WorkspaceTest(unittest.TestCase):
     def test_materials_are_algorithm_specific(self):
         gepa = self.ws.algorithm("gepa")
         status = material_status(self.ws, gepa, {
-            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md"},
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "region": "diagnose.routing_hints", "selection": {"startLine": 1, "endLine": 20}},
             "samples": {"eval": ["T-001"]},
         }, {"checks": []})
         by_id = {row["id"]: row for row in status["materials"]}
@@ -94,7 +95,8 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(by_id["eval"]["status"], "prepared")
         skillopt = self.ws.algorithm("skillopt")
         status = material_status(self.ws, skillopt, {
-            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md"},
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "region": "diagnose.routing_hints", "selection": {"startLine": 1, "endLine": 20}},
             "samples": {"train": ["T-001"]},
             "target": "skill",
         }, {"checks": []})
@@ -119,7 +121,8 @@ class WorkspaceTest(unittest.TestCase):
             "algorithm": "gepa", "recipe": "gepa-default",
             "target": "skill", "component": "skills/diagnose/SKILL.md",
             "goal": "测试执行包",
-            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md"},
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "region": "diagnose.routing_hints", "selection": {"startLine": 1, "endLine": 20}},
             "samples": {"eval": ["T-001", "T-002"]},
             "override": {"params": {"population": 2},
                          "budget": {"target_runs": 4}, "seed": 0},

@@ -579,6 +579,8 @@ function renderOverride() {
             <option value="parallel" ${S.draft.composition === 'parallel' ? 'selected' : ''}>parallel（并列比较）</option>
             <option value="sequential" ${S.draft.composition === 'sequential' ? 'selected' : ''}>sequential（前一组最佳文本传给后一组）</option>
           </select></label>
+        <label class="field">最终复评样本角色
+          <select data-bind="evalRole"><option value="">按已选样本默认（可能重复评估）</option><option value="dev" ${S.draft.evalRole === 'dev' ? 'selected' : ''}>dev（GEPA 搜索 eval 之外的独立复评）</option><option value="eval" ${S.draft.evalRole === 'eval' ? 'selected' : ''}>eval（GEPA 搜索集重复评估）</option></select></label>
         <label class="field">Primary Arm（预先指定的主要结果）
           <select data-bind="primaryArm"><option value="">使用编译器默认</option>${(S.draft.arms?.length ? S.draft.arms.filter((a) => a.enabled !== false).map((a) => a.name) : ['control', 'candidate']).map((name) => `<option value="${esc(name)}" ${S.draft.primaryArm === name ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>
         </label>
@@ -814,6 +816,7 @@ async function useSeed() {
   if (!data) return;
   const spec = clone(data.spec);
   if (spec.kind !== 'inline') delete spec.text;
+  delete S.draft.mutationScope;
   S.draft.seed = { ...spec, digest: data.digest, rev: data.rev, path: data.path,
     region: data.region || spec.region || '',
     selection: data.selection || spec.selection || null,
@@ -847,6 +850,7 @@ async function renderMaterials(token) {
     S.materials = data;
     const roles = [...new Set((data.materials || []).map((m) => m.role || m.id)
       .filter((r) => ['train', 'dev', 'eval', 'audit'].includes(r)))];
+    if (descriptor.id === "gepa" && !roles.includes("dev")) roles.push("dev");
     if (!roles.includes(S.sampleRole)) S.sampleRole = roles[0] || 'eval';
     const samples = S.boot.samples || [];
     const selected = (role) => new Set(S.draft.samples?.[role] || []);
@@ -1506,6 +1510,17 @@ async function loadChanges(experimentId) {
   }
 }
 
+function candidateOrder(nodes) {
+  const ordered = []; const seen = new Set();
+  const visit = (arm, parent, depth) => nodes.filter((n) => n.arm === arm && (n.parentId || '') === parent).forEach((node) => {
+    if (seen.has(node.nodeId)) return;
+    seen.add(node.nodeId); ordered.push({ node, depth }); visit(arm, node.nativeId, depth + 1);
+  });
+  [...new Set(nodes.map((n) => n.arm))].forEach((arm) => visit(arm, '', 0));
+  nodes.forEach((node) => { if (!seen.has(node.nodeId)) ordered.push({ node, depth: 0 }); });
+  return ordered;
+}
+
 function changeBadge(node) {
   const gate = node.decision || '未判定';
   const search = node.status || '未记录';
@@ -1523,20 +1538,7 @@ function renderChangesPanel() {
     return;
   }
   const runs = view.runs.map((run) => {
-    const byParent = {};
-    run.nodes.forEach((node) => {
-      const key = node.parentId || '__root__';
-      (byParent[key] = byParent[key] || []).push(node);
-    });
-    const ordered = [];
-    const visit = (parent, depth) => {
-      (byParent[parent] || []).forEach((node) => {
-        ordered.push({ node, depth });
-        visit(node.nativeId, depth + 1);
-      });
-    };
-    visit('__root__', 0);
-    run.nodes.forEach((node) => { if (!ordered.some((item) => item.node.nodeId === node.nodeId)) ordered.push({ node, depth: 0 }); });
+    const ordered = candidateOrder(run.nodes);
     return `<div class="card" style="margin-bottom:10px">
       <div class="spread"><b>${esc(run.runId)}</b>
         ${badge(run.source, 'plain')} ${badge(run.nodes.length + ' 个节点', 'plain')}</div>
@@ -1545,7 +1547,7 @@ function renderChangesPanel() {
           data-act="change-node" data-id="${esc(node.nodeId)}"
           data-experiment="${esc(view.experimentId || '')}" style="cursor:pointer;padding-left:${12 + depth * 18}px">
           <div class="grow" style="min-width:0">
-            <div class="row" style="gap:6px"><span class="mono">${esc(node.nativeId)}</span>
+            <div class="row" style="gap:6px"><span class="mono">${esc(node.arm ? node.arm + " / " + node.nativeId : node.nativeId)}</span>
               ${node.isSeed ? badge('Seed', 'acc') : ''} ${changeBadge(node)}</div>
             <div class="small muted ellipsis">${esc(node.summary || '无摘要')} · ${esc(
               node.files.join('、') || '文件未知')}</div>
@@ -2148,19 +2150,12 @@ function renderProposalTree() {
     ${view.coverage.bound ? '· 已绑定实验' : '· 未确认绑定'}
     ${(view.gaps || []).length ? '· ' + view.gaps.map((g) => esc(g.detail)).join('；') : ''}</div>` +
     view.runs.map((run) => {
-    const byParent = {};
-    run.nodes.forEach((node) => (byParent[node.parentId || '__root__'] ||= []).push(node));
-    const ordered = [];
-    const visit = (parent, depth) => (byParent[parent] || []).forEach((node) => {
-      ordered.push({ node, depth }); visit(node.nativeId, depth + 1);
-    });
-    visit('__root__', 0);
-    run.nodes.forEach((node) => { if (!ordered.some((x) => x.node.nodeId === node.nodeId)) ordered.push({ node, depth: 0 }); });
+    const ordered = candidateOrder(run.nodes);
     return `<div class="small dim mono" style="margin:6px 0">${esc(run.runId)} · ${run.source}</div>
       ${ordered.map(({ node, depth }) => `<div class="list-item ${S.proposalNode?.node.nodeId === node.nodeId ? 'active' : ''}"
         data-act="proposal-node" data-id="${esc(node.nodeId)}" data-experiment="${esc(view.experimentId || '')}"
         style="cursor:pointer;padding-left:${10 + depth * 18}px">
-        <div class="grow"><div class="row" style="gap:6px"><span class="mono">${esc(node.nativeId)}</span>
+        <div class="grow"><div class="row" style="gap:6px"><span class="mono">${esc(node.arm ? node.arm + " / " + node.nativeId : node.nativeId)}</span>
           ${node.isSeed ? badge('Seed', 'acc') : ''} ${badge(node.status || '未记录', 'plain')}
           ${node.decision ? badge('Gate ' + node.decision, node.decision === 'accept' ? 'ok' : 'warn') : ''}</div>
           <div class="small muted ellipsis">${esc(node.summary || '无摘要')} · ${esc((node.files || []).join('、') || '文件未知')}</div>

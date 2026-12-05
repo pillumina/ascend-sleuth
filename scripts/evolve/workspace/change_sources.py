@@ -191,15 +191,29 @@ def _proposal_nodes(ws: Workspace, run_dir: Path) -> List[Dict[str, Any]]:
     return nodes
 
 
-def _loop_nodes(ws: Workspace, state_path: Path) -> List[Dict[str, Any]]:
-    raw = _read_json(state_path)
+def _loop_nodes(ws: Workspace, state_path: Path, _raw=None, _arm="", _run="") -> List[Dict[str, Any]]:
+    raw = _read_json(state_path) if _raw is None else _raw
     if not isinstance(raw, dict):
         return []
+    if raw.get("state_schema") == "rsi-experiment-v1":
+        nodes = []
+        run_id = str(raw.get("run_id") or state_path.parent.name)
+        for result in raw.get("arm_results") or []:
+            native = result.get("loop_state")
+            if isinstance(native, dict):
+                nodes.extend(_loop_nodes(ws, state_path, native, result.get("arm") or "", run_id))
+        active = raw.get("loop")
+        if isinstance(active, dict):
+            arms = (raw.get("spec") or {}).get("arms") or []
+            index = raw.get("arm_index", 0)
+            arm = arms[index].get("name", "") if index < len(arms) else ""
+            nodes.extend(_loop_nodes(ws, state_path, active.get("state"), arm, run_id))
+        return nodes
     state = raw.get("loop", {}).get("state") if isinstance(raw.get("loop"), dict) else raw
     if not isinstance(state, dict):
         return []
     schema = str(state.get("state_schema") or "")
-    run_id = state_path.parent.name
+    run_id = _run or state_path.parent.name
     candidates = state.get("candidates")
     rows: List[Dict[str, Any]] = []
     kind = "candidate"
@@ -234,7 +248,7 @@ def _loop_nodes(ws: Workspace, state_path: Path) -> List[Dict[str, Any]]:
         if not files and row.get("component"):
             files = [str(row["component"])]
         parent = str(row.get("parent") or "") or None
-        node = _node(run_id, "", kind, native_id, row, content, files,
+        node = _node(run_id, _arm, kind, native_id, row, content, files or ([row["component"]] if row.get("component") else []),
                      {"kind": "loop_state", "schema": schema,
                       "file": str(state_path.relative_to(ws.base)) if state_path.is_relative_to(ws.base) else str(state_path)},
                      parent=parent, is_seed=not parent)
@@ -279,7 +293,7 @@ def _store_nodes(ws: Workspace) -> List[Dict[str, Any]]:
 
 def _run_bindings(ws: Workspace) -> Dict[str, List[str]]:
     bindings: Dict[str, List[str]] = {}
-    for path in sorted(ws.base.glob("*/recorded.json")):
+    for path in sorted([*ws.base.glob("*/recorded.json"), *ws.base.glob("workspace/runs/*/recorded.json")]):
         data = _read_json(path)
         if not isinstance(data, dict):
             continue
@@ -314,12 +328,12 @@ def discover_changes(ws: Workspace, experiment_id: str = "") -> Dict[str, Any]:
             runs.append(run)
             seen.add(state_path.parent.name)
 
-    for state_path in sorted(ws.base.glob("workspace/packages/*/state.json")):
+    for state_path in sorted([*ws.base.glob("workspace/packages/*/state.json"), *ws.base.glob("workspace/runs/*/state.json")]):
         if state_path.parent.name in seen:
             continue
         nodes = _loop_nodes(ws, state_path)
         if nodes:
-            runs.append({"runId": state_path.parent.name, "source": "loop_state",
+            runs.append({"runId": nodes[0]["runId"], "source": "loop_state",
                          "nodes": nodes, "gaps": []})
             seen.add(state_path.parent.name)
 

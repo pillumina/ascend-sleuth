@@ -14,7 +14,7 @@ from .context import Workspace, WorkspaceError
 
 CONDITION_KEYS = ("algorithm", "algorithmVersion", "target", "component",
                   "evalProfile", "sampleCount", "execution", "exploratory",
-                  "budget", "seed")
+                  "budget", "seed", "arms", "initialSeedDigest", "sampleDigests", "evaluatorDigest")
 
 
 def _dict(value: Any) -> Dict[str, Any]:
@@ -86,6 +86,10 @@ def summarize_event(event: Dict[str, Any]) -> Dict[str, Any]:
         "packageId": package_id,
         "packageDigest": package_digest,
         "inputs": _dict(snapshot.get("inputs")),
+        "arms": (_dict(_dict(snapshot.get("inputs")).get("experimentSpec")).get("arms")),
+        "initialSeedDigest": _dict(_dict(snapshot.get("inputs")).get("seed")).get("sha256"),
+        "sampleDigests": _dict(snapshot.get("inputs")).get("samples"),
+        "evaluatorDigest": _dict(_dict(snapshot.get("inputs")).get("evaluatorSha")).get("sha256"),
         "algorithm": str(experiment.get("algorithm") or proposal.get("algorithm") or ""),
         "algorithmVersion": str(experiment.get("algorithm_version")
                                 or proposal.get("algorithm_version") or ""),
@@ -299,7 +303,7 @@ def _comparability(selected: List[Dict[str, Any]], common: List[str],
                        "detail": "、".join(sorted(algorithms)),
                        "advice": "这是算法比较；预算口径不同，不能按轮数判定公平。"})
     if declared:
-        expected = {"algorithm": "algorithm", "param": "budget",
+        expected = {"algorithm": "algorithm", "param": "arms",
                     "ablation": "component"}.get(declared, declared)
         unknown = [row["key"] for row in differences if row["key"] != expected]
         if unknown:

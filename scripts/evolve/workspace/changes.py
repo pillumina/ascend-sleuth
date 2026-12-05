@@ -28,7 +28,7 @@ def _find(view: Dict[str, Any], node_id: str) -> Dict[str, Any]:
 def _run_of(view: Dict[str, Any], node: Dict[str, Any]) -> Dict[str, Any]:
     for run in view["runs"]:
         if run["runId"] == node["runId"]:
-            return run
+            return {**run, "nodes": [n for n in run["nodes"] if n.get("arm") == node.get("arm")]}
     raise WorkspaceError("E_NODE", "候选所属运行不存在")
 
 

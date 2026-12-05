@@ -95,8 +95,8 @@ def _arm_spec(draft: Dict[str, Any], descriptor: Any,
     is_control = descriptor.kind == "control"
     if not is_control:
         # 对照臂用 evaluate 角色；算法没有 eval 时退到 dev，仍保持同一组样本。
-        control_role = "eval" if eval_ids else (
-            "dev" if selection.get("dev") else "eval")
+        control_role = draft.get("evalRole") or ("eval" if eval_ids else (
+            "dev" if selection.get("dev") else "eval"))
         control: Dict[str, Any] = {
             "name": "control",
             "loop": "baseline",
@@ -132,7 +132,9 @@ def _arm_spec(draft: Dict[str, Any], descriptor: Any,
     }
     if not is_control:
         spec["primary_arm"] = "candidate"
-    if eval_ids:
+    if draft.get("evalRole"):
+        spec["eval_role"] = draft["evalRole"]
+    elif eval_ids:
         spec["eval_role"] = "eval"
     elif selection.get("dev"):
         spec["eval_role"] = "dev"
@@ -192,7 +194,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         "",
     ]
     spec_path = str((pkg / "experiment.yaml").resolve()).replace("\\", "/")
-    state_path = str((pkg / "state.json").resolve()).replace("\\", "/")
+    state_path = "<独立 Run 目录>/state.json"
     seed_path = str((pkg / "seed" / ("candidate" + (Path(str((draft.get("seed") or {}).get("path") or "")).suffix or ".txt"))).resolve()).replace("\\", "/") if draft.get("seed") else ""
     if descriptor.family == "loop" and spec is not None:
         init = (commands["multiArm"]
@@ -256,7 +258,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         "把结果填进 `results.template.json`，再执行：",
         "",
         "```bash",
-        "python3 scripts/rsi_workspace.py record --file results.json",
+        "python3 scripts/rsi_workspace.py record --file <Run目录>/results.json --origin execution --package " + pkg.name,
         "```",
         "",
         "要求：",
@@ -272,6 +274,12 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         f"- 包摘要：`{sha256_text(json.dumps(draft, sort_keys=True, ensure_ascii=False))[:16]}`",
         "",
     ]
+    if descriptor.family == "loop":
+        lines = ["# 冻结包执行", "", "从当前仓库根执行。功能驱动只接受明确的功能材料，不给业务样本伪评分。", "",
+                 "```bash", f'python scripts/rsi_workspace.py run --package {pkg.name} --driver functional', "```", "",
+                 "该入口验证输入并生成独立 Run，保存每个动作、各 Arm 状态和实际参数，完成后自动回写。",
+                 "真实模型搜索继续使用 experiment arms init/next/apply/result；从独立 Run 副本执行。",
+                 "Gate/发布/PR 均需独立证据；功能验收只记 insufficient。"]
     return "\n".join(lines)
 
 
@@ -352,6 +360,10 @@ def _input_digest(snapshot: Dict[str, Any]) -> str:
     return sha256_text(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
 
 
+def compile_design(ws: Workspace, draft: Dict[str, Any]):
+    return _build_package(ws, copy.deepcopy(draft), dry_run=True)
+
+
 def build_package(ws: Workspace, draft: Dict[str, Any], provenance=None):
     with exclusive(ws.runtime_path("locks", "package-" + _draft_id(draft) + ".lock")):
         return _build_package(ws, copy.deepcopy(draft), provenance)
@@ -389,7 +401,7 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
         policy_snapshot = ws.policy()
     dataset = inspect_dataset(ws, selection, target=target, algorithm=algorithm_id)
     materials = material_status(ws, descriptor, draft, dataset)
-    protocol = build_protocol(ws, algorithm_id, target, component, effective, override)
+    protocol = build_protocol(ws, algorithm_id, target, component, effective, override, policy_override=policy_snapshot)
 
     blocking: List[str] = []
     blocking.extend(effective["validation"]["errors"])
@@ -411,10 +423,17 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
     spec_errors: List[str] = []
     if descriptor.family == "loop":
         spec = _arm_spec(draft, descriptor, effective, selection)
-        spec_errors = _validate_spec(spec)
-        if spec_errors:
-            blocking.extend(spec_errors)
 
+    material_bindings = []
+    for name, supplied in (draft.get("materials") or {}).items():
+        path = supplied.get("path") if isinstance(supplied, dict) else None
+        if path:
+            resolved = Path(path) if Path(path).is_absolute() else ws.root / path
+            resolved = resolved.resolve()
+            if not (resolved.is_relative_to(ws.root) or resolved.is_relative_to(ws.base)) or not resolved.is_file() or resolved.is_symlink():
+                raise WorkspaceError("E_MATERIAL", "材料路径不存在或越界：" + str(path))
+            from .integrity import file_sha
+            material_bindings.append({"id": name, "path": str(resolved), "sha256": file_sha(resolved)})
     config_snapshots = _config_snapshots(ws, descriptor, override)
     sample_rows = _sample_digests(ws, selection)
     seed_info = inspect_seed(ws, seed) if seed else None
@@ -422,6 +441,8 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
         from ..experiment_spec import ExperimentSpec
         from ..loops import get_loop
         for arm in spec["arms"]:
+            if (draft.get("arms") or "seed" in (override.get("params") or {})) and "seed" in arm.get("params", {}) and arm["params"]["seed"] != spec["seed"]:
+                raise WorkspaceError("E_ARMS", "Arm seed 与共享随机种子冲突")
             defaults = dict(get_loop(arm["loop"]).params)
             recipe = ws.recipes().get(arm.get("recipe"))
             if recipe and not draft.get("frozenEffective"):
@@ -444,11 +465,20 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
                  "region": seed.get("region"), "selection": seed.get("selection"),
                  "context_text": (seed_info or {}).get("sourceText")}
         spec["mutation_scope"] = copy.deepcopy(draft.get("mutationScope") or scope)
+        if seed_info:
+            from .seeds import slice_seed
+            spec["seed_text"] = slice_seed(seed_info["sourceText"], seed_info.get("selection"))
         effective["arms"] = copy.deepcopy(spec["arms"])
         effective["randomSeed"] = spec["seed"]
+        try:
+            ExperimentSpec.from_dict(spec).validate()
+        except ValueError as exc:
+            if str(exc) not in blocking:
+                blocking.append(str(exc))
     snapshot = {
         "head": head_rev(ws),
         "dependencies": dependencies(ws.root),
+        "materialBindings": material_bindings,
         "experimentSpec": spec,
         "materials": draft.get("materials") or {},
         "draft": {
@@ -512,7 +542,7 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
     final_dir = pkg_dir
     pkg_dir = final_dir.with_name(".build-" + final_dir.name + "-" + uuid.uuid4().hex)
     pkg_dir.mkdir(parents=True, exist_ok=False)
-    seed_meta = materialize_seed(ws, seed, pkg_dir) if seed else None
+    seed_meta = materialize_seed(ws, seed, pkg_dir, info=seed_info) if seed else None
     if seed_info and (seed_meta["digest"] != seed_info["digest"] or
                       (seed.get("digest") and seed["digest"] != seed_info["digest"])):
         raise WorkspaceError("E_SEED_CHANGED", "Seed 在预览后已变化，请重新选择")
@@ -781,6 +811,8 @@ def _record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual
                 meta.get("parentPackageDigest") != package["digest"] or
                 meta.get("resultDigest") != _record_digest(payload)):
             raise WorkspaceError("E_EXECUTION_EVIDENCE", "缺少已完成 Run 或结果/输入绑定不一致")
+        from .execution import verify_run
+        meta = verify_run(ws, run_id, package_id, package["digest"], payload)
         if meta.get("functional") and (payload.get("decision") != "insufficient"):
             raise WorkspaceError("E_EXECUTION_EVIDENCE", "功能验收不得写成正式 Gate accept")
         snapshot = payload.get("inputs") or package["manifest"].get("snapshot") or {}
@@ -792,6 +824,7 @@ def _record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual
         snapshot = {**snapshot, "candidateSource": candidate_source}
     if package_id and package is None:
         package = verify_package(ws, package_id)
+        snapshot = payload.get("inputs") or package["manifest"].get("snapshot") or {}
     proposal = payload.get("proposal")
     experiment = payload.get("experiment")
     conclusion = payload.get("conclusion")
