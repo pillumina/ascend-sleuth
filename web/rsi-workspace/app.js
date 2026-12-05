@@ -1228,8 +1228,63 @@ function renderPackage() {
         <div id="packageBody" class="small muted">还没有生成。</div>
       </section>
     </div>
-    ${pkg ? renderPackageResult(pkg) : ''}`;
+    ${pkg ? renderPackageResult(pkg) : ''}
+    <div id="packagesPanel" style="margin-top:14px"></div>`;
   if (pkg) bindPackageResult(pkg);
+  loadPackages();
+}
+
+async function loadPackages() {
+  const box = $('#packagesPanel');
+  if (!box) return;
+  try {
+    const data = await api('packages');
+    S.packages = data;
+    box.innerHTML = `<section class="card"><div class="spread"><h2>历史执行包（${data.count}）</h2>
+      <button class="btn ghost" data-act="packages-import">导入 zip</button></div>
+      <p class="small muted">原始包只读；恢复/派生都会生成新草稿，不改历史包。路径：<span class="mono">${esc(data.root)}</span></p>
+      <div class="list" style="max-height:320px;overflow:auto">${(data.packages || []).map((item) => `
+        <div class="list-item" data-act="package-open" data-id="${esc(item.packageId)}" style="cursor:pointer">
+          <div class="grow"><div class="spread"><b class="mono">${esc(item.packageId)}</b>
+            ${badge(item.integrity?.status || 'unknown', item.integrity?.status === 'reproducible' ? 'ok' : 'warn')}</div>
+            <div class="small muted">${esc(item.createdAt || '时间未知')} · ${esc(item.algorithm?.id || '算法未知')} ·
+              ${(item.arms || []).map((a) => esc(a.name)).join('、') || 'Arms 未知'} ·
+              ${item.runCount || 0} 个 Runs</div>
+            <div class="small dim mono ellipsis">${esc(item.relativePath || item.path)}</div>
+          </div></div>`).join('') || '<div class="empty">还没有执行包。</div>'}</div>
+      <div id="packageDetail"></div></section>`;
+  } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
+}
+
+async function openPackageLifecycle(id) {
+  try {
+    const detail = await api('packages/detail', { package: id });
+    S.packageDetail = detail;
+    const box = $('#packageDetail');
+    if (!box) return;
+    box.innerHTML = `<div class="card" style="margin-top:10px">
+      <div class="spread"><h3 class="mono">${esc(detail.packageId)}</h3>
+        ${badge(detail.integrity.status, detail.integrity.status === 'reproducible' ? 'ok' : 'warn')}</div>
+      <dl class="kv small">
+        <dt>路径</dt><dd class="mono">${esc(detail.path)}</dd>
+        <dt>创建时间</dt><dd>${esc(detail.createdAt || '未知')}</dd>
+        <dt>算法 / 组件</dt><dd>${esc(detail.algorithm?.id || '未知')} · ${esc(detail.component || '')}</dd>
+        <dt>Runs</dt><dd>${(detail.runs || []).map((run) => esc(run.runId || run.experimentId || '')).join('、') || '没有记录'}</dd>
+        <dt>完整性</dt><dd>${(detail.integrity.checks || []).map((check) => esc(check.id + ': ' + check.status)).join(' · ')}</dd>
+        <dt>派生来源</dt><dd class="mono">${esc(detail.provenance?.parentPackageId || '无')}</dd>
+      </dl>
+      <div class="row">
+        <button class="btn" data-act="package-restore" data-id="${esc(id)}">恢复为草稿</button>
+        <button class="btn" data-act="package-rerun" data-id="${esc(id)}">生成独立 Run</button>
+        <button class="btn ghost" data-act="package-derive" data-id="${esc(id)}">派生新包</button>
+        <button class="btn ghost" data-act="package-export" data-id="${esc(id)}">导出 zip</button>
+      </div>
+      <details style="margin-top:8px"><summary class="small">文件与原始条件</summary>
+        <p class="small mono">${(detail.files || []).map((file) => esc(file.path)).join(' · ')}</p>
+        <pre class="block small">${esc(JSON.stringify(detail.conditions || {}, null, 2))}</pre>
+        <pre class="block small">${esc(detail.agentTask || '')}</pre>
+      </details></div>`;
+  } catch (err) { toast(err.message, 'bad'); }
 }
 
 function renderPackageResult(pkg) {
@@ -2019,6 +2074,49 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'refresh-experiments') { S.expDetail = null; render(); }
   else if (act === 'open-experiment') await openExperiment(action.dataset.id);
+  else if (act === 'package-open') await openPackageLifecycle(action.dataset.id);
+  else if (act === 'package-restore') {
+    try {
+      const data = await api('packages/restore', { package: action.dataset.id });
+      S.draft = { ...EMPTY_DRAFT(), ...data.draft };
+      saveDraft();
+      toast('已从执行包恢复为草稿；原包未修改', 'ok');
+      S.view = 'seed'; render();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'package-rerun') {
+    try {
+      const data = await api('packages/rerun', { package: action.dataset.id });
+      alert(`已生成独立 Run 副本：\n${data.runId}\n${data.packagePath}\n\n原包未修改。`);
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'package-derive') {
+    const raw = prompt('输入要改的变量 JSON，例如 {"override.params.population": 8}');
+    if (!raw) return;
+    try {
+      const changes = JSON.parse(raw);
+      const data = await api('packages/derive', { package: action.dataset.id, changes });
+      toast(`已派生 ${data.id}`, 'ok');
+      await loadPackages();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'package-export') {
+    const path = prompt('导出 zip 的绝对路径');
+    if (!path) return;
+    try {
+      const data = await api('packages/export', { package: action.dataset.id, path });
+      toast(`已导出 ${data.path}`, 'ok');
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  else if (act === 'packages-import') {
+    const path = prompt('要导入的 zip 绝对路径');
+    if (!path) return;
+    try {
+      const data = await api('packages/import', { path });
+      toast(`已导入 ${data.packageId}`, 'ok');
+      await loadPackages();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
   else if (act === 'arm-add') {
     S.draft.arms = S.draft.arms || [];
     const name = `arm${S.draft.arms.length + 1}`;

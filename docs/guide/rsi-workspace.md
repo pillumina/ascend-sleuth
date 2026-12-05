@@ -311,3 +311,30 @@ V2 先修“设置了但没被消费”，再开放表单。
 ![理解 RSI](../screenshots/rsi-workspace-v2/03-architecture.png)
 
 真实边界：顺序优化会使用上一 Arm 的 `best_skill`，但只在同一 Loop 家族内；多文件/目录 Seed 尚未接通；AlphaEvolve 真实程序入口未实现；材料详情仍以现有 Dataset Explorer 为主，目录导航不是完整文件管理器。
+
+## 14 执行包生命周期
+
+执行包不再只是生成结果；`packages` 读侧复用 `verify_package`、RSIStore 与包内 `snapshot`，不新建持久化系统。
+
+- **扫描**：列出 `workspace/packages/*` 的真实路径、Package ID、创建时间、算法、Arms、Seed、关联 Runs、完整性。原始包标记 `immutable`。
+- **完整性**：分别检查 manifest 摘要、`seed/seed.json` 与候选内容摘要、配置快照、样本当前内容、包生成时的 HEAD、Evaluator 摘要。状态为 `reproducible` / `needs_rebind` / `inconsistent` / `blocked`；没有 Runs 不等于不可读，详情里显示 0 个 Runs。
+- **读取**：详情返回原始条件、ExperimentSpec、Effective Config、Protocol、样本、材料、命令与 `AGENT-TASK.md`，不执行任何入口。
+- **恢复**：从包恢复草稿，即使没有实验记录；Seed 源文件缺失时用包内 `seed/candidate.*` 作为内联内容，并保留 `sourcePackage`。
+- **重跑**：复制包到 `workspace/runs/<runId>`，生成 `run.yaml` 与改写过路径的 `RUN-TASK.md`；原包不变。`record_result` 支持显式 `runId`，同一 `runId + packageId + origin` 重试会返回已有记录。
+- **派生**：`changes` 用点路径改草稿（如 `override.params.population`），生成新包并写 `provenance.parentPackageId / parentPackageDigest / changedVariables`；原包不改。
+- **导出/导入**：导出 zip 带每个文件摘要与源 root/base；导入先校验 `export.yaml` 与包清单，再重映射 root/base、重算清单摘要，生成 `-imported-<digest>` 新包。样本/代码变化仍由完整性检查标出，不静默替换。
+- **联动**：`runs` 来自 RSIStore 的 `proposal_snapshot.binding`；实验比较、历史草稿和候选追踪继续使用同一套记录。
+
+```bash
+python3 scripts/rsi_workspace.py packages list
+python3 scripts/rsi_workspace.py packages detail --id <pkg>
+python3 scripts/rsi_workspace.py packages restore --id <pkg>
+python3 scripts/rsi_workspace.py packages rerun --id <pkg>
+python3 scripts/rsi_workspace.py packages derive --id <pkg> --changes changes.json
+python3 scripts/rsi_workspace.py packages export --id <pkg> --path /tmp/pkg.zip
+python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
+```
+
+已知边界：导出/导入首版只重映射 manifest 的 root/base 与路径，不自动重写所有外部依赖；导入后应看完整性状态并重新绑定。Evaluator 没有独立摘要时状态仍是 `reproducible`，但检查里明确写 `evaluator: unknown`。
+
+![执行包生命周期](../screenshots/rsi-workspace-v2/05-packages.png)
