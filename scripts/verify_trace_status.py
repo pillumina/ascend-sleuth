@@ -35,7 +35,7 @@ from _trace_content import validate_content  # noqa: E402
 from _cli import main_entry
 from _trace_state import check_vocab, is_terminal, load_vocab, load_traces  # noqa: E402
 from exec_log_path import resolve_traces  # noqa: E402
-from trace_metrics import KNOWN_OUTCOMES  # noqa: E402
+from trace_metrics import KNOWN_OUTCOMES, KNOWN_VERIFY  # noqa: E402
 
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)$")
 # 面板源码里不许再出现的旧常量与旧文案：这些是「面板自己实现判据」的痕迹。
@@ -99,7 +99,8 @@ def trace_field_warnings(root: Path, doc: dict, sid: str) -> list[str]:
 
 
 def check_events(doc: dict, sid: str, output_is_violation: bool) -> list[str]:
-    """事件字段校验：external_lookup 的 outcome 与 output/reason；agent 事件的 output 按调用方给的强度判。"""
+    """事件字段校验：external_lookup 的 outcome 与 output/reason；source_analysis 的取码字段；
+    agent 事件的 output 按调用方给的强度判。"""
     errs: list[str] = []
     trace = doc.get("trace")
     if not isinstance(trace, list):
@@ -113,7 +114,27 @@ def check_events(doc: dict, sid: str, output_is_violation: bool) -> list[str]:
     for i, ev in enumerate(trace):
         if not isinstance(ev, dict) or ev.get("role") != "agent":
             continue
-        if str(ev.get("action") or "") != "external_lookup":
+        action = str(ev.get("action") or "")
+        if action == "source_analysis" and output_is_violation:
+            verify = str(ev.get("verify") or "").strip()
+            if not verify:
+                errs.append(f"{sid}: trace[{i}] source_analysis 缺 verify（hit / miss / skipped）")
+                continue
+            if verify not in KNOWN_VERIFY:
+                errs.append(f"{sid}: trace[{i}] source_analysis 的 verify={verify!r} "
+                            "不在 hit / miss / skipped 词表")
+                continue
+            if verify == "skipped":
+                if not str(ev.get("reason") or "").strip():
+                    errs.append(f"{sid}: trace[{i}] source_analysis 的 verify=skipped 但 reason 为空")
+                continue
+            missing = [k for k in ("repo", "ref", "fetch_exit")
+                       if ev.get(k) is None or str(ev.get(k)).strip() == ""]
+            if missing:
+                errs.append(f"{sid}: trace[{i}] source_analysis 取过码（verify={verify}）"
+                            f"但缺 {'、'.join(missing)}")
+            continue
+        if action != "external_lookup":
             continue
         outcome = str(ev.get("outcome") or "")
         if outcome not in KNOWN_OUTCOMES:
