@@ -22,8 +22,7 @@ REGISTRY = {
          "knowledge_roots": ["knowledge/training/", "knowledge/inference/", "knowledge/common/"],
          "entry_schema": "docs/spec/case-schema.md"},
         {"name": "hardware", "knowledge_roots": ["knowledge/hardware/"],
-         "entry_schema": "knowledge/hardware/_meta/entry-schema.yaml",
-         "flow_appendix": "skills/diagnose/references/hardware-flow.md"},
+         "pack": "domain-packs/hardware/"},
     ]
 }
 
@@ -68,8 +67,9 @@ class Base(unittest.TestCase):
         self.root = Path(self._tmp.name)
         _write(self.root, "domains.yaml", REGISTRY)
         _write(self.root, "docs/spec/case-schema.md", {"note": "stub"})
-        _write(self.root, "skills/diagnose/references/hardware-flow.md", {"note": "stub"})
-        _write(self.root, "knowledge/hardware/_meta/entry-schema.yaml", SCHEMA)
+        _write(self.root, "domain-packs/hardware/flow.md", "x")
+        _write(self.root, "domain-packs/hardware/sedimentation.md", "x")
+        _write(self.root, "domain-packs/hardware/entry-schema.yaml", SCHEMA)
         _write(self.root, "knowledge/hardware/link/hw-base-001.yaml", entry("hw-base-001"))
         for name in ("training", "inference", "common"):
             (self.root / "knowledge" / name).mkdir(parents=True, exist_ok=True)

@@ -131,47 +131,9 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 5. **脱敏**：扫描 `Bearer ...`、`sk-...`、`password=`、内网 IP 段 → 替换 `[REDACTED]`。在人确认前，不是事后补救。这是 KB 进私有的第二道防线，第一道是 repo 可见性（见 README）
 6. 人扫一眼确认 root cause 和 fix → done（30 秒内）
 
-## 硬件域：产条目草案
+## 非默认域：按域包沉淀
 
-命中硬件域的沉淀**不产 case 草稿**，产条目草案——硬件知识是一条签名对应一张动作表。
-
-**先问两件事**：这个问题的观测面在哪（软件面产 case，设备面产条目）？根因跨面了吗（跨了就查库里有没有能命中的条目）？
-
-| 沉淀时的现场 | 产 case | 产条目 | 链接 |
-|---|---|---|---|
-| 观测面软件，根因也在软件 | 是 | 否 | 否 |
-| 观测面软件，根因设备面，库里已有条目 | 是 | 否 | `related_entries` 指过去 |
-| 观测面软件，根因设备面，没有条目但有设备面签名与真实样本 | 是 | 是（条目草案） | 是 |
-| 观测面软件，根因设备面，只有「升级/换件后好了」 | 是 | 否（根因写进 case） | 否 |
-| 观测面设备面 | 否 | 是 | 否 |
-
-判据是条目的契约：**签名唯一决定动作 + 有可回放的样本**。凑不齐就不写条目——「升级后好了」是根因结论，
-不是可检索的签名，硬写成条目会造出一条永远不命中或乱命中的规则。
-
-case 与条目同一次沉淀产出时放**同一个 PR**；只有 case 时，`root_cause` 里写清跨面结论。
-
-**采集命令以 `references/tools/` 为权威**：平台语法差异（如 950 的 `hccn_tool` 三段式）写进工具词条；条目只在要跑的命令清单本身不同时用 `variants`，同一命令的不同写法不要每个条目抄一份。
-没有条目又该有的，记一条「缺条目」信号（evolve-check）。
-
-产出两份，落共享 inbox：
-
-- `postmortems/inbox/<id>.entry.yaml`：条目本体（`family` + `cases:`，字段见
-  `knowledge/hardware/_meta/entry-schema.yaml`），可带一个 `draft:` 块记出处；升格时剥掉。
-- `postmortems/inbox/<id>-postmortem.md`：现象、日志摘录、动作与结果；只作证据，不进库。
-
-条目要现填的六项：现象签名（正则可回放）、层级、日志摘录、命中条目或在库里的新签名、动作与结果、是否复发。
-`verified: true` 要求 `sample_log` 至少一个真实日志片段能命中签名；拿不到日志就标 `verified: false`，
-它进复核队列而不是被拒。
-
-校验与升格是确定性脚本，不走 groom 的 case 评估：
-
-```
-python3 scripts/promote_entry_draft.py postmortems/inbox/<id>.entry.yaml --check
-python3 scripts/promote_entry_draft.py postmortems/inbox/<id>.entry.yaml
-```
-
-`--check` 只校验；去掉后写入 `knowledge/hardware/<层级>/<id>.yaml`。与既有条目同签名会被拒绝，先合并；
-目标已存在时加 `--update` 修订。写完按知识修改流程开 PR，索引由主干重建 job 生成。
+默认域（`domains.yaml` 里 `default: true`）按上面的 case 流程。命中非默认域时，按该域在 `domains.yaml` 声明的 `pack` 读 `sedimentation.md`，按里面的契约、准入与产出格式产草案；规则不在本文件复述。起草前仍先分清观测面与根因面；case 与条目同一次沉淀产出时放同一个 PR。
 
 ## 产出位置
 

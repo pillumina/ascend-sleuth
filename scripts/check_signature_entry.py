@@ -88,14 +88,23 @@ def registry_problems(root: Path, domains) -> list:
                     f"{name}: 域名与知识根的顶层目录不一致（{sorted(heads)[0]}）——"
                     "判域读的是 knowledge/_index/<域名>.list，名字对不上会读不到视图"
                 )
-        appendix = d.get("flow_appendix")
-        if appendix and not (Path(root) / str(appendix)).is_file():
-            problems.append(f"{name}: flow_appendix 指向的文件不存在：{appendix}")
-        schema = d.get("entry_schema")
-        if not schema:
-            problems.append(f"{name}: 缺 entry_schema")
-        elif not (Path(root) / str(schema)).is_file():
-            problems.append(f"{name}: entry_schema 指向的文件不存在：{schema}")
+        if d.get("default") is not True:
+            pack = d.get("pack")
+            if not pack:
+                problems.append(f"{name}: 非默认域缺 pack（域包目录）")
+            elif not (Path(root) / str(pack)).is_dir():
+                problems.append(f"{name}: pack 指向的目录不存在：{pack}")
+            else:
+                pack_dir = Path(root) / str(pack)
+                for fn in ("flow.md", "sedimentation.md", "entry-schema.yaml"):
+                    if not (pack_dir / fn).is_file():
+                        problems.append(f"{name}: 域包缺 {fn}（{pack}）")
+        else:
+            schema = d.get("entry_schema")
+            if not schema:
+                problems.append(f"{name}: 缺 entry_schema")
+            elif not (Path(root) / str(schema)).is_file():
+                problems.append(f"{name}: entry_schema 指向的文件不存在：{schema}")
 
     for i, (a, an) in enumerate(roots):
         for b, bn in roots[i + 1:]:

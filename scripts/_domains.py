@@ -66,9 +66,17 @@ def lookup(domains, name) -> dict:
     return {}
 
 
+def pack_dir(root: Path, domain: dict):
+    """非默认域的域包目录；没有声明 pack 时返回 None。"""
+    rel = domain.get("pack")
+    return Path(root) / str(rel) if rel else None
+
+
 def load_entry_schema(root: Path, domain: dict) -> dict:
-    """域声明的条目 schema；缺文件时返回空字典（校验脚本会把它报成问题）。"""
+    """域声明的条目 schema；非默认域从 pack 的 entry-schema.yaml 读，缺文件返回空字典。"""
     rel = domain.get("entry_schema")
+    if not rel and domain.get("pack"):
+        rel = Path(str(domain["pack"])) / "entry-schema.yaml"
     if not rel:
         return {}
     path = Path(root) / str(rel)

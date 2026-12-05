@@ -1,7 +1,7 @@
 # 步骤 6：产出
 
 > **何时读**：命中候选要给结论、或深度排查出结果收尾时（必读）。
-> **完成判据**：`status` / `summary` / 报告（全路；域流程附录声明不出报告的域跳过，见 `../hardware-flow.md`）/ `feedback` / `severity` / `fix_emitted` / `sediment_candidates` 齐；有日志材料时 `failure_process` 已写（无日志不写）；报告前源码分析已走完或写明拿不到的原因；trace 收尾字段（`ended_at` / `stop_reason`）写齐。
+> **完成判据**：`status` / `summary` / 报告（全路；域流程附录声明不出报告的域跳过，见域包 `flow.md`）/ `feedback` / `severity` / `fix_emitted` / `sediment_candidates` 齐；有日志材料时 `failure_process` 已写（无日志不写）；报告前源码分析已走完或写明拿不到的原因；trace 收尾字段（`ended_at` / `stop_reason`）写齐。
 > **本步产出**：定位报告、`feedback` 债与回报指令、`sediment_candidates`、收尾后的 trace。
 
 - `status: resolved`（**含义是"已收尾"，不是"已修好"**：根因定位明确、fix 或明确的下一步已给出）`| escalated | unknown`；收尾方式缺省记 `root_cause`，只有规避已验证、根因未定位时用 `--kind workaround` 并写 `ending.note`（规避措施与仍缺的证据）；fix 是否在用户环境生效不写 status，写 `feedback.outcome`（词表见 `trace-status.yaml`；命中单由给 fix 时挂的 `pending` 起，有人回报后再追加 `feedback` 事件改值）

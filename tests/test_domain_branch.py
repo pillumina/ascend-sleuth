@@ -22,8 +22,7 @@ REGISTRY = {
          "entry_schema": "docs/spec/case-schema.md"},
         {"name": "hardware",
          "knowledge_roots": ["knowledge/hardware/"],
-         "entry_schema": "knowledge/hardware/_meta/entry-schema.yaml",
-         "flow_appendix": "skills/diagnose/references/hardware-flow.md"},
+         "pack": "domain-packs/hardware/"},
     ]
 }
 
@@ -79,9 +78,10 @@ class DomainBranchTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         _write(self.root, "docs/spec/case-schema.md", "x")
-        _write(self.root, "skills/diagnose/references/hardware-flow.md", "x")
+        _write(self.root, "domain-packs/hardware/flow.md", "x")
+        _write(self.root, "domain-packs/hardware/sedimentation.md", "x")
         _write(self.root, "domains.yaml", yaml.safe_dump(REGISTRY, allow_unicode=True))
-        _write(self.root, "knowledge/hardware/_meta/entry-schema.yaml",
+        _write(self.root, "domain-packs/hardware/entry-schema.yaml",
                yaml.safe_dump(SCHEMA, allow_unicode=True))
         _write(self.root, "knowledge/common/interrupt/COMMON-1.yaml", SOFTWARE_CASE)
         _write(self.root, "knowledge/hardware/link/hw-a-001.yaml",
