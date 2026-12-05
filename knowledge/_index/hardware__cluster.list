@@ -8,6 +8,7 @@
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__cluster
 id: hw-cluster-fabric-heartbeat-001 | category: cluster | title: iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017） | symptoms: iBMC 上报 ALM-0x1A000017 | sig: (?i)ALM-0x1A000017; (?i)Abnormal Heartbeat Between iBMC and Fabric Plane | tok: 0x1A000017 | tags: 硬件告警
+id: hw-cluster-fabric-overtemp-001 | category: cluster | title: Fabric 平面 LSW 芯片过温（ALM-0x1E00000D） | symptoms: iBMC 上报 ALM-0x1E00000D | sig: (?i)ALM-0x1E00000D; (?i)Fabric Plane LSW Chip Overtemperature | tok: 0x1E00000D | tags: 硬件告警
 id: hw-cluster-fabric-plane-chip-001 | category: cluster | title: Fabric Plane LSW 芯片故障（ALM-0x1E000015） | symptoms: iBMC 上报 ALM-0x1E000015 | sig: (?i)ALM-0x1E000015; (?i)Fabric Plane LSW Chip Fault | tok: 0x1E000015 | tags: 硬件告警
 id: hw-cluster-ranktable-invalid-001 | category: cluster | title: ranktable 变量取值非法：IP 或配置项不合法 | symptoms: {'报错 Value ... for ranktable variable ... is invalid. Expected value': '...'} | sig: (?i)for ranktable variable .* is invalid | tags: 集群-ranktable
 id: hw-cluster-ranktable-missing-001 | category: cluster | title: ranktable 缺少配置项（Config ... is missing） | symptoms: 报错 Config <name> is missing in the ranktable file. | sig: (?i)is missing in the ranktable file | tags: 集群-ranktable

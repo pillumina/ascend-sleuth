@@ -676,6 +676,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/cluster/hw-cluster-fabric-heartbeat-001.yaml
       hash: 6c9fa32ae9bd
+    - id: hw-cluster-fabric-overtemp-001
+      title: Fabric 平面 LSW 芯片过温（ALM-0x1E00000D）
+      category: cluster
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1E00000D
+      sig:
+      - (?i)ALM-0x1E00000D
+      - (?i)Fabric Plane LSW Chip Overtemperature
+      tok:
+      - '0x1E00000D'
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-fabric-overtemp-001.yaml
+      hash: defe24a2f90a
     - id: hw-cluster-fabric-plane-chip-001
       title: Fabric Plane LSW 芯片故障（ALM-0x1E000015）
       category: cluster
@@ -796,6 +814,42 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
       hash: 3caacd54efcb
+    - id: hw-link-hiam-bandwidth-001
+      title: HiAM 带宽下降（ALM-0x5E00000D）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5E00000D
+      sig:
+      - (?i)ALM-0x5E00000D
+      - (?i)bandwidth decreased
+      tok:
+      - '0x5E00000D'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-hiam-bandwidth-001.yaml
+      hash: e821c3052b69
+    - id: hw-link-hiam-link-speed-001
+      title: HiAM 模组链路降速（ALM-0x5E00000B）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5E00000B
+      sig:
+      - (?i)ALM-0x5E00000B
+      - (?i)link speed decreased
+      tok:
+      - '0x5E00000B'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-hiam-link-speed-001.yaml
+      hash: 9b46d2999342
     - id: hw-link-mainboard-optical-read-fail-001
       title: 主板光模块温度读取失败（ALM-0x100000ED）
       category: link
@@ -1214,6 +1268,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-cable-connect-001.yaml
       hash: 418059d5c802
+    - id: hw-power-dimm-vpp-overvoltage-001
+      title: DIMM VPP1 过压（ALM-0x0100001B）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0100001B
+      sig:
+      - (?i)ALM-0x0100001B
+      - (?i)DIMM VPP1 Overvoltage
+      tok:
+      - '0x0100001B'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-dimm-vpp-overvoltage-001.yaml
+      hash: 3f9307771fca
     - id: hw-power-hiam-overvoltage-001
       title: HiAM 过压（ALM-0x5E000007）
       category: power
@@ -1271,6 +1343,25 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/power/hw-power-mainboard-5v-001.yaml
       hash: 25ff08159c6e
+    - id: hw-power-mainboard-standby-under-001
+      title: 主板待机 1.8V 欠压（ALM-0x100000A1）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100000A1
+      sig:
+      - (?i)ALM-0x100000A1
+      - (?i)Mainboard Standby 1.8 V Undervoltage
+      tok:
+      - '0x100000A1'
+      - '1.8'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-mainboard-standby-under-001.yaml
+      hash: 0a50cea581e4
     - id: hw-power-npu-core-temp-001
       title: NPU 核心温度过高（ALM-0x56000001）
       category: power
@@ -1343,6 +1434,42 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-npu-vrd-temp-001.yaml
       hash: b77f09484b83
+    - id: hw-power-pcie-card-overtemp-001
+      title: PCIe 卡过温（ALM-0x0800000B）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0800000B
+      sig:
+      - (?i)ALM-0x0800000B
+      - (?i)PCIe Card Overtemperature
+      tok:
+      - '0x0800000B'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pcie-card-overtemp-001.yaml
+      hash: 77aa05a6bce3
+    - id: hw-power-pcie-cpu-overtemp-001
+      title: PCIe 标卡 CPU 过温（ALM-0x0800000F）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0800000F
+      sig:
+      - (?i)ALM-0x0800000F
+      - (?i)PCIe标卡CPU温度过高
+      tok:
+      - '0x0800000F'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pcie-cpu-overtemp-001.yaml
+      hash: ebabc6d224f6
     - id: hw-power-psu-contact-001
       title: 电源模块接触不良（ALM-0x0300004D）
       category: power
