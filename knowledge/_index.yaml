@@ -436,6 +436,22 @@ namespaces:
       hash: 2adab28a8711
   hardware:
     board:
+    - id: hw-ipmi-si-fail-001
+      title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用
+      category: board
+      tags:
+      - 单板-BMC与IPMI
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 'dmesg 出现 IPMI message handler: device id demangle failed: -22'
+      sig:
+      - '(?i)IPMI message handler: device id demangle failed'
+      tok: []
+      platforms: []
+      file: knowledge/hardware/board/hw-ipmi-si-fail-001.yaml
+      hash: bacd490b17cb
     - id: hw-pcie-aer-drop-001
       title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障
       category: board
@@ -526,6 +542,24 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
       hash: 5c62b46f5ba6
+    - id: hw-fw-order-install-001
+      title: 先升级驱动再装固件失败：none of the chips are up
+      category: server
+      tags:
+      - 整机-驱动与固件配套
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 覆盖安装或升级时先升级驱动，再安装固件失败
+      sig:
+      - (?i)none of the chips are up
+      - (?i)firmwareDeviceReady failed
+      tok: []
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/server/hw-fw-order-install-001.yaml
+      hash: 911bbfc0c4ad
   inference/sglang:
     interrupt:
     - id: SGL-PD-HEAP-001

@@ -9,3 +9,4 @@
 # 本分片：hardware__server
 id: hw-drv-boot-8010-001 | category: server | title: npu-smi 报 -8010 且 boot status 16：设备未 boot | symptoms: npu-smi info 报 -8010（设备未就绪） | sig: (?i)npu-smi.*-8010; (?i)boot status\s*:?\s*16 | tok: 0x19e5 | tags: 驱动-设备未启动
 id: hw-drvfw-mismatch-001 | category: server | title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败 | symptoms: npu-smi info 取不到设备信息 | sig: (?i)dcmi module initialize failed | tags: 整机-驱动与固件配套 | platforms: A2-910B
+id: hw-fw-order-install-001 | category: server | title: 先升级驱动再装固件失败：none of the chips are up | symptoms: 覆盖安装或升级时先升级驱动，再安装固件失败 | sig: (?i)none of the chips are up; (?i)firmwareDeviceReady failed | tags: 整机-驱动与固件配套 | platforms: A2-910B
