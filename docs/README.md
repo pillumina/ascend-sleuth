@@ -79,6 +79,9 @@
 **计划与就绪度（想知道"下一步做什么"时读）**
 *你要排下一步工作，或评估能不能推广给一个团队时*
 
+- [DESIGN.md](../docs/plan/rsi-workspace-v2/DESIGN.md) — RSI Workspace V2 交付架构与边界
+- [IMPLEMENTATION_PLAN.md](../docs/plan/rsi-workspace-v2/IMPLEMENTATION_PLAN.md) — RSI Workspace V2 任务与依赖
+- [ACCEPTANCE_PROTOCOL.md](../docs/plan/rsi-workspace-v2/ACCEPTANCE_PROTOCOL.md) — RSI Workspace V2 强制验收标准
 - [roadmap.md](../docs/plan/roadmap.md) — 闸门驱动的演进计划（每个事项的入口条件与验收标准）
 - [rollout-assessment.md](../docs/plan/rollout-assessment.md) — 对照原则的四层就绪度评估与推广动作清单
 

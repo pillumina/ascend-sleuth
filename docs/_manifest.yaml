@@ -140,6 +140,15 @@ docs:
   - path: docs/guide/handoff.md
     layer: guide
     purpose: 把一单诊断交到另一台机器继续（交接包的布局、交接单字段、两条命令的契约与强度边界）
+  - path: docs/plan/rsi-workspace-v2/DESIGN.md
+    layer: plan
+    purpose: RSI Workspace V2 交付架构与边界
+  - path: docs/plan/rsi-workspace-v2/IMPLEMENTATION_PLAN.md
+    layer: plan
+    purpose: RSI Workspace V2 任务与依赖
+  - path: docs/plan/rsi-workspace-v2/ACCEPTANCE_PROTOCOL.md
+    layer: plan
+    purpose: RSI Workspace V2 强制验收标准
   - path: docs/plan/roadmap.md
     layer: plan
     purpose: 闸门驱动的演进计划（每个事项的入口条件与验收标准）
