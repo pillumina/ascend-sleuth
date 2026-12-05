@@ -25,8 +25,10 @@ id: hw-power-npu-vrd-temp-001 | category: power | title: NPU VRD 温度过高（
 id: hw-power-pcie-card-overtemp-001 | category: power | title: PCIe 卡过温（ALM-0x0800000B） | symptoms: iBMC 上报 ALM-0x0800000B | sig: (?i)ALM-0x0800000B; (?i)PCIe Card Overtemperature | tok: 0x0800000B | tags: 硬件告警
 id: hw-power-pcie-card-temp-minor-001 | category: power | title: PCIe 卡温度过高（ALM-0x08000003） | symptoms: iBMC 上报 ALM-0x08000003 | sig: (?i)ALM-0x08000003; (?i)PCIe卡温度过高 | tok: 0x08000003 | tags: 硬件告警
 id: hw-power-pcie-cpu-overtemp-001 | category: power | title: PCIe 标卡 CPU 过温（ALM-0x0800000F） | symptoms: iBMC 上报 ALM-0x0800000F | sig: (?i)ALM-0x0800000F; (?i)PCIe标卡CPU温度过高 | tok: 0x0800000F | tags: 硬件告警
+id: hw-power-pcie-temp-read-fail-001 | category: power | title: PCIe 标卡温度读取失败（ALM-0x08000005） | symptoms: iBMC/事件上报 ALM-0x08000005 | sig: (?i)ALM-0x08000005; (?i)PCIe标卡温度读取失败 | tok: 0x08000005 | tags: 硬件告警
 id: hw-power-psu-comm-fail-001 | category: power | title: PSU 通信失败（ALM-0x03000013） | symptoms: iBMC 上报 ALM-0x03000013 | sig: (?i)ALM-0x03000013; (?i)Communication with PSU Failed | tok: 0x03000013 | tags: 硬件告警
 id: hw-power-psu-contact-001 | category: power | title: 电源模块接触不良（ALM-0x0300004D） | symptoms: iBMC 上报 ALM-0x0300004D | sig: (?i)ALM-0x0300004D; (?i)电源模块接触不良 | tok: 0x0300004D | tags: 硬件告警 | platforms: A2-910B
 id: hw-power-psu-undervoltage-001 | category: power | title: PSU 输出欠压或无输出（ALM-0x03000017） | symptoms: iBMC 上报 ALM-0x03000017 | sig: (?i)ALM-0x03000017; (?i)Power Output Undervoltage or No Output | tok: 0x03000017 | tags: 硬件告警 | platforms: A2-910B
 id: hw-power-standby-1v8-001 | category: power | title: 待机 1.8V 读取失败（ALM-0x100000A5） | symptoms: iBMC 上报 ALM-0x100000A5 | sig: (?i)ALM-0x100000A5; (?i)STANDBY 1.8V电压读取失败 | tok: 0x100000A5; STANDBY | tags: 硬件告警
+id: hw-power-switch-mezz-12v-001 | category: power | title: 交换扣卡 12V 电压过低（ALM-0x1F00000F） | symptoms: iBMC/事件上报 ALM-0x1F00000F | sig: (?i)ALM-0x1F00000F; (?i)交换扣卡12V电压过低 | tok: 0x1F00000F | tags: 硬件告警
 id: hw-temp-over-limit-001 | category: power | title: NPU 温度超过阈值（TemperatureOverUpperLimit） | symptoms: 云监控出现 TemperatureOverUpperLimit 事件 | sig: (?i)TemperatureOverUpperLimit | tags: 供电-过温

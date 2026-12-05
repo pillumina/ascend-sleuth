@@ -9,6 +9,7 @@
 # 本分片：hardware__link
 id: hw-link-allgather-timeout-950-001 | category: link | title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout | symptoms: vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout | sig: (?i)ALLGATHER dispatch timeout; (?i)HCOMM_AICPU_TASK_CACHE | tok: AICPU; ALLGATHER | tags: 链路-UB超时 | platforms: A5-950
 id: hw-link-cqe-error-001 | category: link | title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB | symptoms: {'报错 An error CQE occurred during operator execution. Local information': '...'} | sig: (?i)An error CQE occurred during operator execution\.\s*Local information:; (?i)TASK_UB_INLINE_WRITE | tags: 链路-CQE错误
+id: hw-link-expand-retimer-temp-001 | category: link | title: 扩展板 retimer 温度读取失败（ALM-0x5D00001D） | symptoms: iBMC/事件上报 ALM-0x5D00001D | sig: (?i)ALM-0x5D00001D; (?i)temperature of the retimer chip | tok: 0x5D00001D | tags: 硬件告警
 id: hw-link-hiam-bandwidth-001 | category: link | title: HiAM 带宽下降（ALM-0x5E00000D） | symptoms: iBMC 上报 ALM-0x5E00000D | sig: (?i)ALM-0x5E00000D; (?i)bandwidth decreased | tok: 0x5E00000D | tags: 硬件告警
 id: hw-link-hiam-link-speed-001 | category: link | title: HiAM 模组链路降速（ALM-0x5E00000B） | symptoms: iBMC 上报 ALM-0x5E00000B | sig: (?i)ALM-0x5E00000B; (?i)link speed decreased | tok: 0x5E00000B | tags: 硬件告警
 id: hw-link-mainboard-optical-read-fail-001 | category: link | title: 主板光模块温度读取失败（ALM-0x100000ED） | symptoms: iBMC 上报 ALM-0x100000ED | sig: (?i)ALM-0x100000ED; (?i)Failed to Read the Optical Module Temperature on the Mainboard | tok: 0x100000ED | tags: 硬件告警

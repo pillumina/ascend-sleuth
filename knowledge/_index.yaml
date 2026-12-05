@@ -547,6 +547,24 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/chip/hw-chip-alm-critical-001.yaml
       hash: 2f9d6da4d386
+    - id: hw-chip-alm-major-001
+      title: NPU 芯片 Major 告警（ALM-0x56000005）
+      category: chip
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC/事件上报 ALM-0x56000005
+      sig:
+      - (?i)ALM-0x56000005
+      - (?i)has major alarm
+      tok:
+      - '0x56000005'
+      platforms: []
+      file: knowledge/hardware/chip/hw-chip-alm-major-001.yaml
+      hash: bef4cee87128
     - id: hw-chip-critical-80f38003-001
       title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0
       category: chip
@@ -621,6 +639,24 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/chip/hw-chip-health-degraded-001.yaml
       hash: c32963e9bce4
+    - id: hw-chip-pfae-degraded-001
+      title: PFAE 检测到 NPU 健康降级（0x5600001D）
+      category: chip
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC/事件上报 0x5600001D
+      sig:
+      - (?i)0x5600001D
+      - (?i)PFAE
+      tok:
+      - '0x5600001D'
+      platforms: []
+      file: knowledge/hardware/chip/hw-chip-pfae-degraded-001.yaml
+      hash: 7ebbdb848464
     - id: hw-chip-ub-ecc-vec-001
       title: UB 读 ECC 校验失败：VEC instruction error，device 硬件故障
       category: chip
@@ -658,6 +694,24 @@ namespaces:
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
       hash: 6b9b2e9afb80
     cluster:
+    - id: hw-cluster-fabric-cpu-overtemp-001
+      title: Fabric 平面 CPU 过温（ALM-0x1E000011）
+      category: cluster
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC/事件上报 ALM-0x1E000011
+      sig:
+      - (?i)ALM-0x1E000011
+      - (?i)Fabric Plane CPU Overtemperature
+      tok:
+      - '0x1E000011'
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-fabric-cpu-overtemp-001.yaml
+      hash: d4cb7b324af3
     - id: hw-cluster-fabric-heartbeat-001
       title: iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017）
       category: cluster
@@ -814,6 +868,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
       hash: 3caacd54efcb
+    - id: hw-link-expand-retimer-temp-001
+      title: 扩展板 retimer 温度读取失败（ALM-0x5D00001D）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC/事件上报 ALM-0x5D00001D
+      sig:
+      - (?i)ALM-0x5D00001D
+      - (?i)temperature of the retimer chip
+      tok:
+      - '0x5D00001D'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-expand-retimer-temp-001.yaml
+      hash: 5298d13d6013
     - id: hw-link-hiam-bandwidth-001
       title: HiAM 带宽下降（ALM-0x5E00000D）
       category: link
@@ -1544,6 +1616,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-pcie-cpu-overtemp-001.yaml
       hash: ebabc6d224f6
+    - id: hw-power-pcie-temp-read-fail-001
+      title: PCIe 标卡温度读取失败（ALM-0x08000005）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC/事件上报 ALM-0x08000005
+      sig:
+      - (?i)ALM-0x08000005
+      - (?i)PCIe标卡温度读取失败
+      tok:
+      - '0x08000005'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pcie-temp-read-fail-001.yaml
+      hash: 022003dc5828
     - id: hw-power-psu-comm-fail-001
       title: PSU 通信失败（ALM-0x03000013）
       category: power
@@ -1619,6 +1709,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-standby-1v8-001.yaml
       hash: d83673f6f21c
+    - id: hw-power-switch-mezz-12v-001
+      title: 交换扣卡 12V 电压过低（ALM-0x1F00000F）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC/事件上报 ALM-0x1F00000F
+      sig:
+      - (?i)ALM-0x1F00000F
+      - (?i)交换扣卡12V电压过低
+      tok:
+      - '0x1F00000F'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-switch-mezz-12v-001.yaml
+      hash: 236fbd38f423
     - id: hw-temp-over-limit-001
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
       category: power
