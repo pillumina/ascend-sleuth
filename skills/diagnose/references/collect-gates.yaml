@@ -276,7 +276,7 @@ gates:
           只有一个候选能解析就自动取回，多个或只命中兜底则 exit 3）；②组织枚举
           `--list-orgs` 与 `--list-org-repos <组织>`（GitCode 组织匿名可枚举）；③搜仓名，
           用 gh 或 web 搜报错里的接口名、算子名、库名，得到 org/repo；④取回并验证
-          `src_fetch.py <org/repo> --ref <版本> --verify "<签名>"`。验证不过或版本定不下来时，
+          `src_fetch.py <org/repo> --ref <版本> --verify "<签名>"`。验证不过、或要判部署版本而版本定不下来时，
           按 question 问一句并要求他回候选编号。**不许猜仓**：取错仓会产出错版本的证据，
           比不取更糟（与"没拿到该版本"等价）。私有仓/内网镜像才直接要 clone 地址（`--url`），
           镜像内代码按冻结 commit 取，不能按 tag 推断

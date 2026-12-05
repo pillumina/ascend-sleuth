@@ -206,7 +206,7 @@ sediment_candidates:
 
 `verify` 必填。跳过取源码（`verify: skipped`）在 `reason` 写为什么没取；取过源码（`verify` 为 `hit` 或 `miss`）时 `repo`、`ref`、`fetch_exit` 必填。`skipped` 缺 `reason`、取过源码缺三项，收尾自检报出；没有 `transitions` 的旧单不回填。
 
-旧单不写 `fetch_exit` 与 `verify` 时，读数按"未记录"分字段计，不回填；两值越界由 `trace_metrics.py` 报违规，不中断整张表。仓与版本按原值计数，别名不合并：同一仓写成两种名字就算两种写法，要合并先在 `source_catalog` 统一写法再记。汇总入口：`python3 scripts/trace_metrics.py --source-usage`（只进人读输出与 `--json`，不进 `--emit-yaml` 快照）。
+旧单不写 `fetch_exit` 与 `verify` 时，读数按"未记录"分字段计，不回填；`verify` 越界由收尾自检报出，两值越界另由 `trace_metrics.py` 报违规，不中断整张表。仓与版本按原值计数，别名不合并：同一仓写成两种名字就算两种写法，要合并先在 `source_catalog` 统一写法再记。汇总入口：`python3 scripts/trace_metrics.py --source-usage`（只进人读输出与 `--json`，不进 `--emit-yaml` 快照）。
 
 ## agent 事件分两层（output 给用户 / reason 记决策依据，缺一不可）
 

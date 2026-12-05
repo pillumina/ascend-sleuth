@@ -6,7 +6,7 @@
 
 | 形态 | 命令 | 用在什么时候 |
 |---|---|---|
-| 已知仓 | `python3 scripts/src_fetch.py <repo> --ref <tag\|commit>` | 报错已经指向具体仓（`--list` 看已知表） |
+| 已知仓 | `python3 scripts/src_fetch.py <repo> --ref <tag\|commit>`（省略 `--ref` 取默认分支） | 报错已经指向具体仓（`--list` 看已知表） |
 | 不知道仓 | `python3 scripts/src_fetch.py --find "<报错签名>" --ref <版本>` | 只知道接口前缀与算子名（`aclnn*`、`Hccl*`、`ge::`、`aclrt*`…） |
 
 辅助开关：`--offline`（`--find` 只给候选、不联网）、`--self-test`（校验数据目录与真实签名用例）、`--list-versions`（本地已有版本，命中即复用）、`--prune`（按 `--ref` 手工删版本目录，无自动 GC）、`--url`（私有/内网仓）、`--dest`（换缓存根，默认主检出 `src-code/`）。
