@@ -7,6 +7,7 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a3__link
+id: hw-link-alltoallv-aiv-001 | category: link | title: A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出 | symptoms: 16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成 | sig: (?i)AivAllToAllVSoleMesh; (?i)ERR00100 | tok: AICPU; EI0006; ERR00100 | tags: 链路-AIV模式 | platforms: A3-910C
 id: hw-link-mooncake-transfer-001 | category: link | title: A3 两机 P/D 分离：Mooncake transfer failed, ret: -1 | symptoms: {'vLLM 发送请求时报 Mooncake transfer failed, ret': -1} | sig: (?i)Mooncake transfer failed | tok: HCCL_INTRA_ROCE_ENABLE | tags: 链路-跨机传输 | platforms: A3-910C
 id: hw-link-optical-access-fail-001 | category: link | title: 光模块访问失败（ALM-0x29000023） | symptoms: iBMC 上报 ALM-0x29000023（Minor） | sig: (?i)ALM-0x29000023; (?i)Failed to access the internal register of the .* optical module | tok: 0x29000023 | tags: 硬件告警 | platforms: A3-910C
 id: hw-link-roce-qp-oom-001 | category: link | title: HIXL RoCE QP 分配失败：先查 NPU 内存耗尽，不是网络不通 | symptoms: HIXL 与远端引擎 RoCE 建链失败，客户端等待 10000 ms 后超时 | sig: (?i)Failed to allocate resource qp; (?i)Wait channel connected timeout | tok: 10000; EI0011 | tags: 链路-RoCE资源 | platforms: A3-910C

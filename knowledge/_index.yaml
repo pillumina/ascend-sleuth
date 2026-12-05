@@ -730,6 +730,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/cluster/hw-cluster-fabric-heartbeat-001.yaml
       hash: 6c9fa32ae9bd
+    - id: hw-cluster-fabric-lsw-temp-minor-001
+      title: Fabric 平面 LSW 芯片过温（轻微，ALM-0x1E000009）
+      category: cluster
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1E000009
+      sig:
+      - (?i)ALM-0x1E000009
+      - (?i)Fabric Plane LSW Chip Overtemperature
+      tok:
+      - '0x1E000009'
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-fabric-lsw-temp-minor-001.yaml
+      hash: b1bcc6b47796
     - id: hw-cluster-fabric-overtemp-001
       title: Fabric 平面 LSW 芯片过温（ALM-0x1E00000D）
       category: cluster
@@ -766,6 +784,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/cluster/hw-cluster-fabric-plane-chip-001.yaml
       hash: 4a7539f4c968
+    - id: hw-cluster-fabric-switch-overtemp-001
+      title: Fabric 平面交换芯片过温（ALM-0x1E000035）
+      category: cluster
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1E000035
+      sig:
+      - (?i)ALM-0x1E000035
+      - (?i)Fabric Plane Switch Chip Overtemperature
+      tok:
+      - '0x1E000035'
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-fabric-switch-overtemp-001.yaml
+      hash: 289a801d5e52
     - id: hw-cluster-ranktable-invalid-001
       title: ranktable 变量取值非法：IP 或配置项不合法
       category: cluster
@@ -831,6 +867,26 @@ namespaces:
       file: knowledge/hardware/cluster/hw-cluster-rootinfo-001.yaml
       hash: f65891e90f8f
     link:
+    - id: hw-link-allgather-solemesh-001
+      title: A5 950DT 两卡 AllGather：SoleMeshConcur 建链超时，强制 Mesh 正常
+      category: link
+      tags:
+      - 链路-建链超时
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - vLLM TP=2 在 HcclAllGather 阶段失败
+      sig:
+      - (?i)SoleMeshConcur
+      - (?i)EI0006
+      tok:
+      - EI0006
+      - HCCL_ALGO
+      platforms:
+      - A5-950
+      file: knowledge/hardware/link/hw-link-allgather-solemesh-001.yaml
+      hash: 6419c956d628
     - id: hw-link-allgather-timeout-950-001
       title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout
       category: link
@@ -851,6 +907,27 @@ namespaces:
       - A5-950
       file: knowledge/hardware/link/hw-link-allgather-timeout-950-001.yaml
       hash: 94b5e556fed8
+    - id: hw-link-alltoallv-aiv-001
+      title: A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出
+      category: link
+      tags:
+      - 链路-AIV模式
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成
+      sig:
+      - (?i)AivAllToAllVSoleMesh
+      - (?i)ERR00100
+      tok:
+      - AICPU
+      - EI0006
+      - ERR00100
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/link/hw-link-alltoallv-aiv-001.yaml
+      hash: 563ce7edfabe
     - id: hw-link-cqe-error-001
       title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB
       category: link
@@ -922,6 +999,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-hiam-link-speed-001.yaml
       hash: 9b46d2999342
+    - id: hw-link-mainboard-optical-high-temp-001
+      title: 主板光模块温度过高（ALM-0x100000EB）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100000EB
+      sig:
+      - (?i)ALM-0x100000EB
+      - (?i)主板光模块温度过高
+      tok:
+      - '0x100000EB'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-mainboard-optical-high-temp-001.yaml
+      hash: 38429aea2975
     - id: hw-link-mainboard-optical-read-fail-001
       title: 主板光模块温度读取失败（ALM-0x100000ED）
       category: link
@@ -1562,6 +1657,43 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-npu-vrd-temp-001.yaml
       hash: b77f09484b83
+    - id: hw-power-pch-prim-overvoltage-001
+      title: PCH PRIM 1.05V 过压（ALM-0x27000015）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x27000015
+      sig:
+      - (?i)ALM-0x27000015
+      - (?i)PCH PRIM 1.05 V Overvoltage
+      tok:
+      - '0x27000015'
+      - '1.05'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pch-prim-overvoltage-001.yaml
+      hash: 71c65795529a
+    - id: hw-power-pch-vpvnn-read-fail-001
+      title: PCH VPvNN 电压读取失败（ALM-0x27000013）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x27000013
+      sig:
+      - (?i)ALM-0x27000013
+      - (?i)Failed to Read PCH VPvNN Voltage
+      tok:
+      - '0x27000013'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pch-vpvnn-read-fail-001.yaml
+      hash: 56ce148dfdb2
     - id: hw-power-pcie-card-overtemp-001
       title: PCIe 卡过温（ALM-0x0800000B）
       category: power
