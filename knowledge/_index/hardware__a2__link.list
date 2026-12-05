@@ -8,3 +8,4 @@
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a2__link
 id: hw-link-rdma-connect-wait-001 | category: link | title: A2 SHMEM RDMA 建链等待无超时：程序无响应、不退出 | symptoms: 设备初始化、内存注册、Barrier 均成功 | sig: (?i)fixed_ranks_qp_manager.*begin wait connections; (?i)ConnectWithOptions now connected=0 | tok: SHMEM | tags: 链路-RDMA建链 | platforms: A2-910B
+id: hw-link-switch-module-001 | category: link | title: NPU 与交换板器件链路异常（ALM-0x14000011） | symptoms: iBMC 上报 ALM-0x14000011 | sig: (?i)ALM-0x14000011; (?i)NPU与交换板器件链路异常 | tok: 0x14000011 | tags: 链路-交换板 | platforms: A2-910B

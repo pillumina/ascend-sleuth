@@ -436,6 +436,25 @@ namespaces:
       hash: 2adab28a8711
   hardware:
     board:
+    - id: hw-board-cpu-mcu-001
+      title: CPU 板 MCU 自检异常（ALM-0x24000029）
+      category: board
+      tags:
+      - 单板-CPU板
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x24000029
+      sig:
+      - (?i)ALM-0x24000029
+      - (?i)MCU.*self-test is abnormal
+      tok:
+      - '0x24000029'
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/board/hw-board-cpu-mcu-001.yaml
+      hash: afed2564d950
     - id: hw-board-l1-linkdown-001
       title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic
       category: board
@@ -796,6 +815,25 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-socket-timeout-001.yaml
       hash: 8905a425b1d8
+    - id: hw-link-switch-module-001
+      title: NPU 与交换板器件链路异常（ALM-0x14000011）
+      category: link
+      tags:
+      - 链路-交换板
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x14000011
+      sig:
+      - (?i)ALM-0x14000011
+      - (?i)NPU与交换板器件链路异常
+      tok:
+      - '0x14000011'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/link/hw-link-switch-module-001.yaml
+      hash: 090b706e7195
     - id: hw-link-ub-mem-unregistered-001
       title: UB 传输报 103900：本端内存未在连接前注册
       category: link
@@ -836,6 +874,42 @@ namespaces:
       file: knowledge/hardware/link/hw-link-ubx-plane-down-001.yaml
       hash: 34ce088d62e7
     power:
+    - id: hw-power-12v-overvoltage-001
+      title: NPU 12V 过压（ALM-0x5600000B）
+      category: power
+      tags:
+      - 供电-过压
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5600000B
+      sig:
+      - (?i)ALM-0x5600000B
+      - (?i)12V voltage.*exceeds the overvoltage threshold
+      tok:
+      - '0x5600000B'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-12v-overvoltage-001.yaml
+      hash: 7af5697ac871
+    - id: hw-power-cable-connect-001
+      title: 电源线缆连接错误（ALM-0x28000017）
+      category: power
+      tags:
+      - 供电-线缆
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x28000017
+      sig:
+      - (?i)ALM-0x28000017
+      - (?i)电源线缆连接错误
+      tok:
+      - '0x28000017'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-cable-connect-001.yaml
+      hash: 418059d5c802
     - id: hw-power-hiam-voltage-001
       title: HiAM 电压获取失败（ALM-0x5E000001）
       category: power
@@ -872,6 +946,23 @@ namespaces:
       file: knowledge/hardware/power/hw-temp-over-limit-001.yaml
       hash: 912b079567fa
     server:
+    - id: hw-device-memory-short-001
+      title: 设备内存不足：Failed to allocate ... bytes of NPU memory
+      category: server
+      tags:
+      - 整机-设备内存
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 报错 Failed to allocate <n> bytes of NPU memory
+      sig:
+      - (?i)Failed to allocate .* bytes of NPU memory
+      - (?i)Resource_Error_Insufficient_Device_Memory
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-device-memory-short-001.yaml
+      hash: a83c4dc1062b
     - id: hw-driver-abnormal-001
       title: NPU 驱动异常（NpuDriverAbnormalWarning）
       category: server

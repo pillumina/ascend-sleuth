@@ -7,6 +7,7 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__server
+id: hw-device-memory-short-001 | category: server | title: 设备内存不足：Failed to allocate ... bytes of NPU memory | symptoms: 报错 Failed to allocate <n> bytes of NPU memory | sig: (?i)Failed to allocate .* bytes of NPU memory; (?i)Resource_Error_Insufficient_Device_Memory | tags: 整机-设备内存
 id: hw-driver-abnormal-001 | category: server | title: NPU 驱动异常（NpuDriverAbnormalWarning） | symptoms: 云监控出现 NpuDriverAbnormalWarning 事件 | sig: (?i)NpuDriverAbnormalWarning | tags: 整机-驱动异常
 id: hw-drv-boot-8010-001 | category: server | title: npu-smi 报 -8010 且 boot status 16：设备未 boot | symptoms: npu-smi info 报 -8010（设备未就绪） | sig: (?i)npu-smi.*-8010; (?i)boot status\s*:?\s*16 | tok: 0x19e5 | tags: 驱动-设备未启动
 id: hw-drvfw-mismatch-001 | category: server | title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败 | symptoms: npu-smi info 取不到设备信息 | sig: (?i)dcmi module initialize failed; (?i)NpuDriverFirmwareMismatch | tags: 整机-驱动与固件配套 | platforms: A2-910B
