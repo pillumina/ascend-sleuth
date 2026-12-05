@@ -62,4 +62,4 @@ trace 顶层加可选 `domain`（会话最终归属，缺省不写），`action:
 - 「软件域零感知」只能验到生成物与 top-3 命中位置：生成物 diff 只新增 hardware 视图，现有视图逐字节不变；诊断输出是 LLM 生成的，replay 不保证逐字节一致。
 - 容量统计（全量扫描的 token 线）放 P1；P0 先量三条真实案例的读入量。
 - 回滚：删 `domains.yaml` 的 hardware 一项与 skill 的判域段，软件域回到现状；`knowledge/hardware/` 成为无人读的目录，需人工删或留。
-- P0 期间硬件目录单签，`domains.yaml`、`scripts/`、`knowledge/common/` 沿用现有高风险双签。双签等有第二个懂硬件的人再定。
+- 硬件目录的审阅强度沿用现有规则，不新增档位；双签等有第二个硬件评审人再启用。
