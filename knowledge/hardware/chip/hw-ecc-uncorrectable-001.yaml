@@ -18,6 +18,11 @@ cases:
       - 驱动日志报 Uncorrectable (Fatal) error
       - 云监控出现 UncorrectableEccErrorCount 事件
     cause: HBM 出现不可纠正（双比特）ECC 错误，数据已损坏；超出纠错阈值后需要换卡
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t ecc -i {npu_id}'
+      expect: 'HBM Double Bit Error Count 非 0'
+    differential: 双比特为 0 但事件仍在时，可能是历史计数或隔离页；先看当前计数与 health，再决定是否按换卡处理。
     platforms: []              # 事件与论坛帖覆盖不同型号，按跨平台处理；动作按平台确认
     sample_log:
       - 'UncorrectableEccErrorCount'

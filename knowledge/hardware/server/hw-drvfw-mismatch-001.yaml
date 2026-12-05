@@ -14,6 +14,11 @@ cases:
       - 近期升级过驱动或固件
       - 安装日志或现场可见 DCMI 初始化失败
     cause: 升级时未按「先固件、后驱动」的顺序，驱动与固件版本不配套
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'cat /usr/local/Ascend/driver/version.info'
+      expect: '驱动与固件版本不在兼容表内'
+    differential: 同签名也可能是固件包损坏或加载失败；先看 version.info 与 npu-smi info -t board 的版本是否自洽。
     platforms: [A2-910B]       # 案例库标注 Atlas 800 训练系列；其它代际动作照给并提示未验证
     sample_log:
       - |-

@@ -15,6 +15,11 @@ cases:
       - HBM ECC 各计数为 0
       - NPU 利用率为 0，未发现运行中的 NPU 进程
     cause: 芯片底层故障（RAS 状态 internal config error、TaiShan Core Hang），不是可纠正 ECC 错误累积
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: '80F38003'
+    differential: 同机其它卡也 Critical 或 ECC 双比特非 0 时，先查供电与板卡的共享面；只有单卡 Critical 才按芯片处理。
     platforms: [A5-950]       # 报障设备为 Ascend950PR
     sample_log:
       - |-
