@@ -84,6 +84,8 @@ a { color: var(--acc); }
 .nav-btn.active .ix { color: var(--acc); }
 .nav-group { margin-bottom: 10px; }
 .nav-group-label { padding: 6px 10px 3px; color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
+.proposal-grid { display: grid; grid-template-columns: 360px minmax(340px, 1fr) minmax(420px, 1.35fr); gap: 14px; align-items: start; }
+@media (max-width: 1180px) { .proposal-grid { grid-template-columns: 1fr; } }
 .side-foot {
   margin-top: 18px; padding: 10px 8px 0; border-top: 1px solid var(--line);
   color: var(--ink-3); font-size: 12px; line-height: 1.5; word-break: break-all;

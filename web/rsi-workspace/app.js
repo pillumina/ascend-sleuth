@@ -2012,9 +2012,14 @@ async function renderArchitecture() {
 
 async function renderProposals() {
   setPage('Proposal 追踪', '直接浏览所有有真实记录的候选；树只按记录里的 Parent 连接，不补造关系。');
-  $('#view').innerHTML = `<div class="grid three">
+  $('#view').innerHTML = `<div class="proposal-grid">
     <section class="card"><h2>实验与 Run</h2>
       <input class="input" data-proposal-search placeholder="搜索实验、Target、Algorithm">
+      <select class="input" data-proposal-origin style="margin-top:6px">
+        <option value="">全部来源</option><option value="execution">execution</option>
+        <option value="probe">probe</option><option value="manual">manual</option>
+        <option value="import">import</option><option value="unknown">unknown</option>
+      </select>
       <div id="proposalExperiments" class="list" style="max-height:620px;overflow:auto;margin-top:8px">${loading()}</div>
     </section>
     <section class="card"><h2>Candidate Evolution Tree</h2>
@@ -2036,29 +2041,43 @@ function renderProposalExperimentList() {
   const box = $('#proposalExperiments');
   if (!box) return;
   const query = (S.proposalQuery || '').toLowerCase();
-  const rows = (S.proposalExperiments || []).filter((item) => !query ||
-    [item.title, item.algorithm, item.target, item.component, item.experimentId]
-      .join(' ').toLowerCase().includes(query));
+  const origin = S.proposalOrigin || '';
+  const rows = (S.proposalExperiments || []).filter((item) => (!origin || (item.origin || 'unknown') === origin)
+    && (!query || [item.title, item.algorithm, item.target, item.component, item.experimentId]
+      .join(' ').toLowerCase().includes(query)));
   box.innerHTML = rows.map((item) => `<div class="list-item ${S.proposalExperiment === item.experimentId ? 'active' : ''}"
     data-act="proposal-experiment" data-id="${esc(item.experimentId)}" style="cursor:pointer">
-    <div class="grow"><div class="spread"><b class="ellipsis">${esc(item.title)}</b>
+    <div class="grow"><div class="spread"><b style="white-space:normal" title="${esc(item.title)}">${esc(item.title)}</b>
       ${badge(item.decision || '未知', item.decision === 'accept' ? 'ok' : 'warn')}</div>
       <div class="small dim mono">${esc(item.experimentId)} · ${esc(item.algorithm || '算法未知')}</div>
       <div class="small muted">${esc(item.target)} · ${esc(item.component || '组件未记录')} · ${esc(item.at || '')}</div>
-      <div class="small">${S.proposalChanges?.experimentId === item.experimentId
-        ? `${S.proposalChanges.coverage.nodes} 个候选 · ${S.proposalChanges.coverage.runs} 个 Run`
-        : '点开读取候选'}</div></div></div>`).join('') ||
+      <div class="small">${badge('origin ' + (item.origin || 'unknown'), 'plain')}
+        ${item.exploratory ? badge('探索/探针', 'warn') : ''}
+        ${S.proposalChanges?.experimentId === item.experimentId
+          ? `${S.proposalChanges.coverage.nodes} 个候选 · ${S.proposalChanges.coverage.runs} 个 Run`
+          : '点开读取候选'}</div></div></div>`).join('') ||
     '<div class="empty">没有匹配的实验记录。</div>';
 }
 
 async function loadProposalExperiment(experimentId) {
   S.proposalExperiment = experimentId;
-  S.proposalChanges = null; S.proposalNode = null;
+  S.proposalChanges = null; S.proposalNode = null; S.proposalDiff = null;
+  $('#proposalDetailBody').innerHTML = '<span class="small muted">读取中…</span>';
   renderProposalExperimentList();
   $('#proposalTree').innerHTML = loading();
   try {
     S.proposalChanges = await api('experiments/changes', { experiment: experimentId });
+    const meta = S.proposalChanges.experiment;
+    const head = $('#proposalTree');
+    if (head) head.insertAdjacentHTML('beforebegin', `<div id="proposalMeta" class="notice small">
+      <b>${esc(meta?.title || experimentId)}</b> · origin ${esc(meta?.origin || 'unknown')} ·
+      ${esc(meta?.runId || 'Run 未知')} · ${esc(meta?.packageId || 'Package 未知')} ·
+      记录：<span class="mono">${esc(S.proposalChanges.recordPath || '未知')}</span></div>`);
+    document.querySelectorAll('#proposalMeta').forEach((el, index, all) => { if (index < all.length - 1) el.remove(); });
     renderProposalTree();
+    const all = (S.proposalChanges.runs || []).flatMap((run) => run.nodes || []);
+    const first = all.find((node) => !node.isSeed) || all[0];
+    if (first) await openProposalNode(first.nodeId, experimentId);
   } catch (err) { $('#proposalTree').innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
 }
 
@@ -2070,7 +2089,11 @@ function renderProposalTree() {
     box.innerHTML = `<div class="notice warn">${esc((view.gaps || []).map((g) => g.detail).join('；') || '没有可读取的候选')}</div>`;
     return;
   }
-  box.innerHTML = view.runs.map((run) => {
+  box.innerHTML = `<div class="small muted" style="margin-bottom:6px">
+    coverage: ${view.coverage.nodes} nodes / ${view.coverage.withContent} 有内容 / ${view.coverage.withParent} 有 Parent
+    ${view.coverage.bound ? '· 已绑定实验' : '· 未确认绑定'}
+    ${(view.gaps || []).length ? '· ' + view.gaps.map((g) => esc(g.detail)).join('；') : ''}</div>` +
+    view.runs.map((run) => {
     const byParent = {};
     run.nodes.forEach((node) => (byParent[node.parentId || '__root__'] ||= []).push(node));
     const ordered = [];
@@ -2432,6 +2455,11 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const el = event.target;
+  if (el.dataset.proposalOrigin !== undefined) {
+    S.proposalOrigin = el.value;
+    renderProposalExperimentList();
+    return;
+  }
   if (el.matches('[data-sample]')) {
     const role = el.dataset.role;
     const ids = new Set(S.draft.samples?.[role] || []);

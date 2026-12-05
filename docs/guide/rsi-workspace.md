@@ -348,3 +348,51 @@ python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
 ![Proposal 追踪](../screenshots/rsi-workspace-v2/06-proposals.png)
 
 ![Seed Diff](../screenshots/rsi-workspace-v2/07-seed-diff.png)
+
+## 16 从首页完成一次功能验收实验
+
+下面的实验是**确定性的功能验收**，不是模型驱动的算法效果实验。它使用真实 GEPA 状态机、真实样本 ID 和真实 Seed，但 Proposer/Evaluator 是预设的。
+
+启动隔离环境：
+
+```bash
+export SLEUTH_RSI_STORE_PATH="$PWD/.s2-replay/evolve-v2-acceptance/rsi-events.jsonl"
+python3 scripts/workspace_acceptance.py
+python3 scripts/rsi_workspace.py serve --port 8799 --base "$PWD/.s2-replay/evolve-v2-acceptance"
+```
+
+Windows PowerShell：
+
+```powershell
+$env:SLEUTH_RSI_STORE_PATH="$PWD\.s2-replay\evolve-v2-acceptance\rsi-events.jsonl"
+python scripts/workspace_acceptance.py
+python scripts/rsi_workspace.py serve --port 8799 --base "$PWD\.s2-replay\evolve-v2-acceptance"
+```
+
+浏览器打开 `http://127.0.0.1:8799/`。
+
+1. 左侧点「实验记录」，能看到 `Workspace V2 deterministic acceptance`；`origin=manual`，不是正式研究。
+2. 点「Proposal 追踪」；左栏只有这条验收实验，中栏应出现 `acceptance-a` 与 `acceptance-b` 两个 Run。
+3. 中栏 `acceptance-a` 的 `seed → c1`、`acceptance-b` 的 `seed → c1 → c2` 就是真实 Parent 关系；没有记录的边不会显示。
+4. 点 `c2`：右侧 Candidate 为 `acceptance-b/gepa_candidate/c2`，Parent 为 `c1`，评分两个样本均为 1。
+5. 点 `Parent Diff` 看本次修改，点 `Seed Diff` 看相对初始 Seed 的累计修改；`Unified`/`Side-by-side` 切换。
+6. 点「查看实验记录」回到原实验；点「用此候选作新 Seed」生成新草稿，原历史不改。
+7. 左栏筛选 `origin`、搜索标题或 Target，确认能区分 execution/probe/manual。
+8. 切到「执行包管理」，打开包详情，Runs 处可回到实验记录；无关联时明确显示“没有记录”。
+9. 切到「理解 RSI」，点「看真实候选实例」回到同一棵树。
+10. Seed 页选择 `skills/diagnose/SKILL.md` 第 1–20 行，Region 选 `diagnose.routing_hints`；预览会显示选区与完整上下文。
+11. 配置页创建 Arms：`A population=2`、`B population=4`；随机种子是共享的，不是每 Arm 独立。
+12. 材料页选择 `eval` 样本；材料详情能看到真实路径、文件数、有效样本数和文件列表。
+13. 生成执行包；`package.yaml` 的 `arms` 应包含 A/B 和 `population`，`seed/seed.json` 的 `selection` 应与页面一致。
+14. 把 `AGENT-TASK.md` 交给 Agent/CLI；本轮验收使用的是 `workspace_acceptance.py`，不是 Agent。
+15. 记录写回后用「实验记录 → Proposal 追踪」查看候选；Gate 仍是 `insufficient`，不要读成算法失败或成功。
+16. 历史包在「执行包管理」读取、恢复、派生；原包只读。
+17. 换行不一致的旧包点「检查换行迁移」，先 dry-run，再确认生成新包。
+
+常见错误：切实验后右侧仍显示旧详情（应清空重新选）；把 `origin=execution` 当成正式实验（执行包也可能只是开发验证）；把 Store proposal 当成完整搜索树（只有最终 Proposal 时树就是单节点）。
+
+验收树：
+
+![验收 Candidate Tree](../screenshots/rsi-workspace-v2/08-acceptance-tree.png)
+
+![验收 Seed Diff](../screenshots/rsi-workspace-v2/09-acceptance-seed-diff.png)

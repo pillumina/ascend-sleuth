@@ -262,7 +262,15 @@ def api_pipeline(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def api_experiments_changes(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
-    return build_view(ws, str(payload.get("experiment") or ""))
+    experiment_id = str(payload.get("experiment") or "")
+    view = build_view(ws, experiment_id)
+    if experiment_id:
+        try:
+            view["experiment"] = compare_mod.experiment_detail(ws, experiment_id)["experiment"]
+            view["recordPath"] = str(ws.store().path)
+        except Exception:
+            view["experiment"] = None
+    return view
 
 
 def api_changes_detail(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:

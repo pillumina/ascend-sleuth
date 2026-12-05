@@ -231,6 +231,8 @@ def _loop_nodes(ws: Workspace, state_path: Path) -> List[Dict[str, Any]]:
             continue
         seen.add(native_id)
         content, files = _snapshot_content(row)
+        if not files and row.get("component"):
+            files = [str(row["component"])]
         parent = str(row.get("parent") or "") or None
         node = _node(run_id, "", kind, native_id, row, content, files,
                      {"kind": "loop_state", "schema": schema,
