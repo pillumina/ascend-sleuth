@@ -268,3 +268,21 @@ pre.block {
   .main { padding: 18px 14px 50px; }
   .topbar { flex-direction: column; }
 }
+
+/* Keep configuration and candidate panels usable within the remaining viewport. */
+.main, .card, .grid > *, .proposal-grid > * { min-width: 0; }
+.main { width: 100%; }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.grid.three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+input, select, textarea { max-width: 100%; }
+.card { overflow-wrap: anywhere; }
+@media (max-width: 1420px) { .proposal-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .spread, .list-item { flex-wrap: wrap; }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .kv dd { margin-bottom: 8px; }
+  label.field input, label.field select, .input { min-width: 0; width: 100%; }
+  button.btn { white-space: normal; }
+  .toast-wrap { left: 10px; right: 10px; }
+  .toast { max-width: 100%; }
+}

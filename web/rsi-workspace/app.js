@@ -135,10 +135,21 @@ const S = {
   dataflow: null,
   pipeline: null,
   busy: null,
+  invalidDraftInputs: new Set(),
   token: 0,
 };
 
+function invalidatePackage() {
+  S.designRevision = (S.designRevision || 0) + 1;
+  if (S.pkg) S.stalePackage = S.pkg.id;
+  S.pkg = null;
+  S.materials = null; S.dataset = null; S.protocol = null;
+}
+
 function saveDraft() {
+  const fingerprint = JSON.stringify(S.draft);
+  if (S.draftFingerprint !== undefined && S.draftFingerprint !== fingerprint) invalidatePackage();
+  S.draftFingerprint = fingerprint;
   if (S.boot) S.overrideCache[S.draft.algorithm] = clone(S.draft.override);
   saveJSON('rsi-workspace-draft-v1', S.draft);
   saveJSON('rsi-workspace-overrides-v1', S.overrideCache);
@@ -388,7 +399,7 @@ async function renderGlobalConfig(token) {
     </div>`;
   $('#globalText').value = edit.text;
   $('#globalText').addEventListener('input', (event) => {
-    edit.text = event.target.value; edit.dirty = true; saveGlobalCache();
+    edit.text = event.target.value; edit.dirty = true; invalidatePackage(); saveGlobalCache();
   });
 }
 
@@ -491,7 +502,7 @@ async function renderAlgorithmConfig(token) {
     </div>`;
   $('#recipeText').value = edit.text;
   $('#recipeText').addEventListener('input', (event) => {
-    edit.text = event.target.value; edit.dirty = true; saveRecipeCache();
+    edit.text = event.target.value; edit.dirty = true; invalidatePackage(); saveRecipeCache();
   });
 }
 
@@ -519,7 +530,7 @@ function renderOverride() {
   const descriptor = alg();
   if (!descriptor) { $('#configBody').innerHTML = '<div class="notice">先选算法。</div>'; return; }
   const override = S.draft.override;
-  const params = descriptor.params || [];
+  const params = (descriptor.params || []).filter((p) => p.name !== 'seed');
   const budget = descriptor.budget || {};
   const kinds = budget.kinds || ['target_runs', 'worker_calls', 'tokens'];
   $('#configBody').innerHTML = `
@@ -527,6 +538,7 @@ function renderOverride() {
       <section class="card">
         <h2>算法参数覆盖</h2>
         <p class="small muted">只写与默认值不同的项；不写就沿用 recipe/搜索循环的默认值。这里不改全局配置与 recipe 原文。</p>
+        ${Object.hasOwn(override.params || {}, 'seed') ? '<div class="notice bad">params.seed 无效。<button class="btn" data-act="clear-param-seed">删除旧参数，使用共享随机种子</button></div>' : ''}
         <div class="grid two">
           ${params.map((p) => {
             const value = override.params?.[p.name];
@@ -547,7 +559,7 @@ function renderOverride() {
               value="${override.budget?.[kind] ?? ''}" placeholder="留空用默认">
             <span class="dim">${esc(budget.semantics?.[kind] || '')}</span></label>`).join('')}
         </div>
-        <label class="field" style="margin-top:12px">随机种子（不是种子候选）
+        <label class="field" style="margin-top:12px">共享随机种子（所有 Arm 使用同一整数）
           <input type="number" data-bind="override.seed" value="${override.seed ?? 0}">
         </label>
         <label class="field" style="margin-top:12px">用户补充要求（一行一条，写进执行包）
@@ -559,20 +571,8 @@ function renderOverride() {
     <section class="card" style="margin-top:14px">
       <div class="spread"><h2>实验设计：Arms</h2>
         <button class="btn ghost" data-act="arm-add">新增 Arm</button></div>
-      <p class="small muted">不填 Arms 时沿用“control + candidate”。自定义后按这里的顺序编译成现有 ExperimentSpec；参数 JSON 用原生 Loop 参数名。</p>
-      <div class="table-wrap"><table class="data">
-        <thead><tr><th>启用</th><th>Name</th><th>Loop</th><th>Recipe</th><th>Params JSON</th><th>Budget JSON</th><th></th></tr></thead>
-        <tbody>${(S.draft.arms || []).map((arm, index) => `<tr>
-          <td><input type="checkbox" data-arm-enabled="${index}" ${arm.enabled === false ? '' : 'checked'}></td>
-          <td><input data-arm-field="name" data-arm-index="${index}" value="${esc(arm.name || '')}"></td>
-          <td><input data-arm-field="loop" data-arm-index="${index}" value="${esc(arm.loop || '')}" placeholder="gepa"></td>
-          <td><input data-arm-field="recipe" data-arm-index="${index}" value="${esc(arm.recipe || '')}" placeholder="gepa-default"></td>
-          <td><textarea class="code" data-arm-json="params" data-arm-index="${index}" style="min-height:55px">${esc(JSON.stringify(arm.params || {}))}</textarea></td>
-          <td><textarea class="code" data-arm-json="budget" data-arm-index="${index}" style="min-height:55px">${esc(JSON.stringify(arm.budget || {}))}</textarea></td>
-          <td><button class="btn ghost" data-act="arm-copy" data-index="${index}">复制</button>
-            <button class="btn ghost" data-act="arm-del" data-index="${index}">删除</button></td>
-        </tr>`).join('') || '<tr><td colspan="7" class="dim">当前使用默认双 Arm。</td></tr>'}</tbody>
-      </table></div>
+      <p class="small muted">不填 Arms 时沿用 control + candidate。参数字段来自注册表；留空沿用默认值。随机种子统一在上方设置，Arm 的 params.seed 不生效且禁止填写。</p>
+      <div class="list">${(S.draft.arms || []).map((arm, index) => renderArmEditor(arm, index)).join('') || '<p class="dim">当前使用默认 control + candidate。</p>'}</div>
       <div class="grid two" style="margin-top:10px">
         <label class="field">组合方式
           <select data-bind="composition">
@@ -580,7 +580,7 @@ function renderOverride() {
             <option value="sequential" ${S.draft.composition === 'sequential' ? 'selected' : ''}>sequential（前一组最佳文本传给后一组）</option>
           </select></label>
         <label class="field">Primary Arm（预先指定的主要结果）
-          <input data-bind="primaryArm" value="${esc(S.draft.primaryArm || '')}" placeholder="例如 candidate">
+          <select data-bind="primaryArm"><option value="">使用编译器默认</option>${(S.draft.arms?.length ? S.draft.arms.filter((a) => a.enabled !== false).map((a) => a.name) : ['control', 'candidate']).map((name) => `<option value="${esc(name)}" ${S.draft.primaryArm === name ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>
         </label>
       </div>
     </section>
@@ -596,64 +596,41 @@ function renderOverride() {
     </section>`;
 }
 
+function renderArmEditor(arm, index) {
+  const descriptor = (S.boot.algorithms || []).find((a) => a.loop === arm.loop || a.id === arm.loop) || alg();
+  const loops = [...new Set((S.boot.algorithms || []).filter((a) => a.family === 'loop').map((a) => a.loop || a.id))];
+  if (arm.loop && !loops.includes(arm.loop)) loops.push(arm.loop);
+  const recipes = [...new Set(['', ...(descriptor?.recipeOptions || []), arm.recipe || ''])];
+  const field = (group, p) => `<label class="field">${esc(p.name)}<input data-arm-param="${esc(p.name)}" data-arm-group="${group}" data-arm-index="${index}" data-value-type="${esc(p.type || 'number')}" value="${esc(typeof arm[group]?.[p.name] === 'object' ? JSON.stringify(arm[group][p.name]) : arm[group]?.[p.name] ?? '')}" placeholder="${esc(JSON.stringify(p.default) ?? '默认')}"><span class="dim">${esc(p.description || '')}</span></label>`;
+  return `<article class="card"><div class="spread"><label><input type="checkbox" data-arm-enabled="${index}" ${arm.enabled === false ? '' : 'checked'}>启用 Arm</label><div class="row"><button class="btn ghost" data-act="arm-copy" data-index="${index}">复制</button><button class="btn ghost" data-act="arm-del" data-index="${index}">删除</button></div></div>
+    <div class="grid three"><label class="field">Name<input data-arm-field="name" data-arm-index="${index}" value="${esc(arm.name || '')}"></label>
+    <label class="field">Loop<select data-arm-field="loop" data-arm-index="${index}">${loops.map((v) => `<option ${v === arm.loop ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+    <label class="field">Recipe<select data-arm-field="recipe" data-arm-index="${index}">${recipes.map((v) => `<option value="${esc(v)}" ${v === (arm.recipe || '') ? 'selected' : ''}>${esc(v || '使用默认')}</option>`).join('')}</select></label></div>
+    <h3>搜索参数</h3><div class="grid three">${(descriptor?.params || []).filter((p) => p.name !== 'seed').map((p) => field('params', p)).join('')}</div>
+    <h3>预算覆盖</h3><div class="grid three">${(descriptor?.budget?.kinds || ['target_runs', 'worker_calls', 'tokens']).map((name) => field('budget', {name, type:'number', description:descriptor?.budget?.semantics?.[name]})).join('')}</div>
+    ${Object.hasOwn(arm.params || {}, 'seed') ? '<div class="notice bad">params.seed 无效，请在高级 JSON 中删除，改用共享随机种子。</div>' : ''}
+    <details><summary>高级 JSON（保留未列出的原生参数）</summary><div class="grid two">${['params', 'budget'].map((key) => `<label class="field">${key}<textarea class="code" data-arm-json="${key}" data-arm-index="${index}" style="min-height:90px">${esc(JSON.stringify(arm[key] || {}, null, 2))}</textarea></label>`).join('')}</div></details></article>`;
+}
+
 async function renderEffective(token) {
   const body = $('#configBody');
-  const descriptor = alg();
-  if (!descriptor) { body.innerHTML = '<div class="notice">先选算法。</div>'; return; }
   body.innerHTML = loading();
+  const fingerprint = JSON.stringify(S.draft);
   try {
-    const data = await api('effective', {
-      algorithm: descriptor.id, recipe: S.draft.recipe || '',
-      target: S.draft.target, component: S.draft.component || '',
-      override: S.draft.override || {},
-    });
-    if (token !== S.token) return;
-    const v = data.validation;
-    body.innerHTML = `
-      <section class="card">
-        <div class="spread"><h2>生效配置</h2>
-          <span>${v.ok ? badge('校验通过', 'ok') : badge(`${v.errors.length} 个错误`, 'bad')}</span></div>
-        ${v.errors.length ? `<div class="notice bad"><ul style="margin:4px 0">${v.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
-        ${v.warnings.length ? `<div class="notice warn"><ul style="margin:4px 0">${v.warnings.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
-        <div class="table-wrap" style="margin-top:10px"><table class="data">
-          <thead><tr><th>键</th><th>生效值</th><th>来源</th><th>覆盖链</th></tr></thead>
-          <tbody>${(data.diff || []).map((row) => `
-            <tr><td class="mono">${esc(row.key)}</td>
-            <td class="mono ${row.changed ? 'cell-mid' : ''}">${esc(JSON.stringify(row.effective))}</td>
-            <td class="small">${esc(row.source)}</td>
-            <td class="small dim">${row.levels.map((l) => `${esc(l.source)}=${esc(JSON.stringify(l.value))}`).join(' → ')}</td>
-            </tr>`).join('') || '<tr><td colspan="4" class="dim">没有参数或预算。</td></tr>'}</tbody>
-        </table></div>
-      </section>
-      <div class="grid two" style="margin-top:14px">
-        <section class="card"><h2>目标与评测</h2>
-          <dl class="kv small">
-            <dt>target</dt><dd>${esc(data.target.id || S.draft.target)}</dd>
-            <dt>改动面</dt><dd>${esc(data.target.changeSurface || '')}</dd>
-            <dt>评测面</dt><dd>${esc(data.target.evalProfile || '')} ${data.target.evalReady ? badge('已实现', 'ok') : badge('未实现', 'bad')}</dd>
-            <dt>允许路径</dt><dd class="mono">${esc((data.target.allowedPaths || []).join('、'))}</dd>
-            <dt>禁止路径</dt><dd class="mono">${esc((data.target.forbiddenPaths || []).join('、'))}</dd>
-            <dt>必要检查</dt><dd>${esc((data.target.requiredChecks || []).join('、'))}</dd>
-          </dl>
-        </section>
-        <section class="card"><h2>策略读数</h2>
-          <dl class="kv small">
-            <dt>主指标</dt><dd>${esc(data.policy.primaryMetric || '未配置')}</dd>
-            <dt>主成本</dt><dd>${esc(data.policy.primaryCost || '未配置')}</dd>
-            <dt>显著性</dt><dd>${esc(data.policy.alpha ?? '未配置')}</dd>
-            <dt>评估样本</dt><dd>${esc(data.policy.fieldSamples ?? '未配置')}</dd>
-            <dt>硬约束</dt><dd>${esc((data.policy.hardConstraints || []).join('、') || '未配置')}</dd>
-          </dl>
-        </section>
-      </div>`;
-  } catch (err) {
-    body.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
-  }
+    const data = await api('design/compile', { draft: clone(S.draft) });
+    if (token !== S.token || fingerprint !== JSON.stringify(S.draft)) return;
+    if (S.invalidDraftInputs.size) throw new Error('有未保存的无效参数，请返回覆盖页修正。');
+    const effective = data.effective;
+    if (data.blocking?.length) throw new Error(data.blocking.join('；'));
+    if (!effective || !Array.isArray(effective.arms)) throw new Error('编译接口没有返回有效 Arms；不能据此判断执行参数。');
+    body.innerHTML = `<section class="card"><h2>编译后的实际执行条件</h2><p>共享随机种子：<b class="mono">${esc(effective.randomSeed)}</b> · 组合：${esc(data.composition || S.draft.composition)} · Primary：${esc(data.spec?.primary_arm || S.draft.primaryArm || '编译器默认')}</p><p class="small muted">下列值来自生成执行包使用的同一编译器。</p></section><div class="grid two" style="margin-top:14px">${effective.arms.map((arm) => `<section class="card"><h2>${esc(arm.name)} · ${esc(arm.loop)}</h2><dl class="kv"><dt>Recipe</dt><dd>${esc(arm.recipe || '默认')}</dd><dt>参数</dt><dd><pre class="block">${esc(JSON.stringify(arm.params || {}, null, 2))}</pre></dd><dt>预算</dt><dd><pre class="block">${esc(JSON.stringify(arm.budget || {}, null, 2))}</pre></dd></dl></section>`).join('')}</div>`;
+  } catch (err) { if (token === S.token) body.innerHTML = `<div class="notice bad">无法编译当前草稿：${esc(err.message)}</div>`; }
 }
 
 /* ============================================================ 视图：种子 */
 
 async function renderSeed(token) {
+  invalidateSeedPreview();
   const descriptor = alg();
   setPage('种子候选', '种子是起点内容；随机种子是打乱顺序的整数。两者分开设置。');
   if (!descriptor) { $('#view').innerHTML = '<div class="notice">先选算法。</div>'; return; }
@@ -690,7 +667,7 @@ async function renderSeed(token) {
       </section>
     </div>
     ${S.draft.seed?.path || S.draft.seed?.text ? `<div class="notice" style="margin-top:14px">
-      当前种子：<span class="mono">${esc(S.draft.seed.path || '内联文本')}</span>
+      当前种子范围：${S.draft.seed.selection ? `第 ${S.draft.seed.selection.startLine}–${S.draft.seed.selection.endLine} 行` : '全文'} · ${esc(S.draft.seed.region || '未指定 Region')}<br>来源：<span class="mono">${esc(S.draft.seed.path || '内联文本')}</span>
       ${S.draft.seed.rev ? ' · 版本 ' + esc(S.draft.seed.rev.slice(0, 10)) : ''}
       ${S.draft.seed.digest ? ' · ' + esc(S.draft.seed.digest.slice(0, 12)) : ''}</div>` : ''}`;
   await loadSeedPicker(token);
@@ -762,17 +739,45 @@ async function loadSeedPicker(token) {
   } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
 }
 
+function invalidateSeedPreview() {
+  S.seedRequest = (S.seedRequest || 0) + 1;
+  S.seedPreview = null;
+  const meta = $('#seedMeta');
+  if (meta) meta.textContent = '输入已变更；采用时将重新检查当前内容与范围。';
+  const button = $('[data-act="use-seed"]');
+  if (button) button.disabled = !S.seedSource && S.seedKind !== 'inline' && S.seedKind !== 'commit';
+}
+
+function currentSeedSpec() {
+  let spec;
+  if (S.seedKind === 'inline') spec = { kind: 'inline', text: $('#seedInline')?.value || '' };
+  else if (S.seedKind === 'commit') spec = { kind: 'commit', rev: $('#seedRev')?.value.trim(), path: $('#seedPath')?.value.trim() };
+  else spec = clone(S.seedSource || {});
+  if (!spec.kind) throw new Error('先选一个来源。');
+  const startText = $('#seedStart')?.value || '';
+  const endText = $('#seedEnd')?.value || '';
+  delete spec.selection;
+  if (startText || endText) {
+    const start = Number(startText), end = Number(endText);
+    if (!startText || !endText || !Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) throw new Error('请填写完整行范围，要求 1 ≤ 起始行 ≤ 结束行。');
+    spec.selection = { startLine: start, endLine: end };
+  }
+  return { ...spec, target: S.draft.target, region: $('#seedRegion')?.value || '' };
+}
+
 async function previewSeed(spec) {
+  if (spec) S.seedSource = clone(spec);
+  invalidateSeedPreview();
+  const request = S.seedRequest;
+  const token = S.token;
   try {
-    const region = $('#seedRegion')?.value || '';
-    const start = Number($('#seedStart')?.value || 0);
-    const end = Number($('#seedEnd')?.value || 0);
-    const scoped = { ...spec, target: S.draft.target, region };
-    if (start > 0 && end >= start) scoped.selection = { startLine: start, endLine: end };
+    const scoped = currentSeedSpec();
     const data = await api('seed/inspect', { seed: scoped });
+    if (request !== S.seedRequest || token !== S.token) return null;
     S.seedPreview = { ...data, spec: scoped };
     renderSeedPreview();
-  } catch (err) { toast(err.message, 'bad'); }
+    return S.seedPreview;
+  } catch (err) { if (request === S.seedRequest) { const button = $('[data-act="use-seed"]'); if (button) button.disabled = true; } toast(err.message, 'bad'); return null; }
 }
 
 function renderSeedPreview() {
@@ -794,13 +799,18 @@ function renderSeedPreview() {
     ${data.warnings?.length ? `<div class="notice warn">${data.warnings.map(esc).join('<br>')}</div>` : ''}
     <details style="margin-top:8px"><summary class="small">完整上下文（选区外只读）</summary>
       <pre class="block" style="max-height:240px">${esc(data.contextPreview || data.preview)}</pre></details>
-    <pre class="block" style="max-height:300px;margin-top:8px" id="seedText">${esc(data.preview)}</pre>`;
+    <p class="small">当前采用范围：${data.selection ? `第 ${data.selection.startLine}–${data.selection.endLine} 行（行号含首尾）` : '全文'}。选区外上下文保留为只读。</p>
+    <label class="field">原文（可选择文本后取行范围）<textarea class="code" id="seedSourceText" readonly style="min-height:240px">${esc(data.sourceText ?? data.fullText ?? data.contextPreview ?? data.preview)}</textarea></label>
+    <button class="btn" data-act="seed-selection-lines" ${!data.sourceText && !data.fullText && data.truncated ? 'disabled' : ''}>将原文选区设为行范围</button>
+    <details><summary>将采用的文本</summary><pre class="block" id="seedText">${esc(data.preview)}</pre></details>`;
+  const meta = $('#seedMeta');
+  if (meta) meta.textContent = '预览已更新；采用前会再次检查。';
   const button = $('[data-act="use-seed"]');
   if (button) button.disabled = false;
 }
 
 async function useSeed() {
-  const data = S.seedPreview;
+  const data = await previewSeed();
   if (!data) return;
   const spec = clone(data.spec);
   if (spec.kind !== 'inline') delete spec.text;
@@ -862,6 +872,9 @@ async function renderMaterials(token) {
               </div>
               <p class="small muted" style="margin:8px 0">${esc(m.description || '')}</p>
               ${m.statusDetail ? `<p class="small">当前：${esc(m.statusDetail)}</p>` : ''}
+              <p class="small">用途：${esc(m.description || m.label)}。${m.role ? '数据角色：' + esc(m.role) + '。' : ''}</p>
+              ${!['seed', 'optimizer'].includes(m.id) && !['generated', 'unsupported'].includes(m.status) && !['train', 'dev', 'eval', 'audit'].includes(m.role || m.id) ? `<label class="field">本次材料路径（填写实际文件；生成包时检查）<input data-bind="materials.${esc(m.id)}.path" value="${esc(S.draft.materials?.[m.id]?.path || '')}" placeholder="本机绝对路径或仓库相对路径"></label><button class="btn ghost" data-act="check-materials">刷新材料检查</button>` : ''}
+              ${m.reuse?.length ? `<p class="small">现有材料路径：${m.reuse.map((path) => `<span class="mono">${esc(path)}</span>`).join('、')}</p>` : ''}
               ${m.format ? `<p class="small"><span class="dim">格式：</span>${esc(m.format)}</p>` : ''}
               ${m.fields?.length ? `<p class="small"><span class="dim">必要字段：</span><span class="mono">${esc(m.fields.join(', '))}</span></p>` : ''}
               ${m.nextAction ? `<div class="notice warn small">${esc(m.nextAction)}</div>` : ''}
@@ -1240,7 +1253,7 @@ function renderPackage() {
       </section>
       <section class="card">
         <h2>执行包</h2>
-        <div id="packageBody" class="small muted">还没有生成。</div>
+        <div id="packageBody" class="small muted">${S.stalePackage ? `草稿条件已更改，旧包 ${esc(S.stalePackage)} 需重新生成；历史包仍可在管理页查看。` : '还没有生成。'}</div>
       </section>
     </div>
     ${pkg ? renderPackageResult(pkg) : ''}`;
@@ -1302,11 +1315,46 @@ async function openPackageLifecycle(id) {
         <button class="btn ghost" data-act="package-export" data-id="${esc(id)}">导出 zip</button>
         <button class="btn ghost" data-act="package-migrate" data-id="${esc(id)}">检查换行迁移</button>
       </div>
+      ${renderRunCommand(detail)}
+      <div id="deriveEditor"></div>
       <details style="margin-top:8px"><summary class="small">文件与原始条件</summary>
         <p class="small mono">${(detail.files || []).map((file) => esc(file.path)).join(' · ')}</p>
         <pre class="block small">${esc(JSON.stringify(detail.conditions || {}, null, 2))}</pre>
         <pre class="block small">${esc(detail.agentTask || '')}</pre>
       </details></div>`;
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+function runCommand(pkg) {
+  if (pkg.runCommand) return pkg.runCommand;
+  const quote = (v) => "'" + String(v).replaceAll("'", "''") + "'";
+  return `python ${quote(S.boot.root.replaceAll('\\', '/') + '/scripts/rsi_workspace.py')} run --package ${quote(pkg.id || pkg.packageId)} --driver functional --root ${quote(S.boot.root)} --base ${quote(S.boot.base)}`;
+}
+
+function renderRunCommand(pkg) {
+  const command = runCommand(pkg);
+  return `<h3>从终端完整执行</h3><p class="small muted">在 PowerShell 中运行下列命令。每次创建独立 Run，通过现有实验状态机执行；functional 为确定性功能驱动，不代表模型收益或研究结论。页面不调度任务。</p><pre class="block">${esc(command)}</pre><button class="btn" data-act="copy-run-command" data-command="${esc(command)}" style="margin-top:8px">复制命令</button>`;
+}
+
+async function openDeriveEditor(id) {
+  try {
+    const restored = await api('packages/restore', {package:id});
+    const parent = restored.draft;
+    S.derivation = {id, parent:clone(parent), changes:{}};
+    const box = $('#deriveEditor');
+    if (!box) return;
+    const field = (path, label, type = 'text') => `<label class="field">${esc(label)}<input type="${type}" data-derive-path="${esc(path)}" value="${esc(getPath(parent, path) ?? '')}"></label>`;
+    const numeric = (p) => /^(int|integer|float|number)/.test(p.type || '');
+    box.innerHTML = `<section class="card" style="margin-top:14px"><h3>从 ${esc(id)} 派生</h3><p class="small muted">表单值来自父包冻结条件；只提交与父条件不同的字段。未编辑字段保留父包值。</p>
+      <div class="grid three">${field('goal', '目标')}${field('override.seed', '共享随机种子', 'number')}${field('primaryArm', 'Primary Arm')}
+      <label class="field">组合方式<select data-derive-path="composition">${['parallel', 'sequential'].map((v) => `<option ${v === parent.composition ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      ${(parent.arms || []).map((arm, i) => {
+        const desc = S.boot.algorithms.find((a) => a.id === arm.loop || a.loop === arm.loop) || alg();
+        const params = [...new Set([...(desc?.params || []).filter((p) => p.name !== 'seed' && numeric(p)).map((p) => p.name), ...Object.keys(arm.params || {}).filter((k) => typeof arm.params[k] === 'number' && k !== 'seed')])];
+        return `<h3>Arm ${esc(arm.name)} · ${esc(arm.loop)} · ${esc(arm.recipe || '默认')}</h3><div class="grid three">${params.map((name) => field(`arms.${i}.params.${name}`, name, 'number')).join('')}${Object.keys(arm.budget || {}).map((name) => field(`arms.${i}.budget.${name}`, '预算 ' + name, 'number')).join('')}</div>`;
+      }).join('')}
+      ${!parent.arms?.length ? `<div class="grid three">${(alg()?.params || []).filter((p) => p.name !== 'seed' && numeric(p)).map((p) => field('override.params.' + p.name, p.name, 'number')).join('')}</div>` : ''}
+      <details><summary>父包完整条件（只读）</summary><pre class="block">${esc(JSON.stringify(parent, null, 2))}</pre></details><h3>待提交差异</h3><pre class="block" id="deriveDiff">没有修改</pre><button class="btn primary" data-act="derive-build" disabled style="margin-top:10px">生成派生包</button></section>`;
   } catch (err) { toast(err.message, 'bad'); }
 }
 
@@ -1320,6 +1368,7 @@ function renderPackageResult(pkg) {
       </div>
       <p class="small muted">目录：<span class="mono">${esc(pkg.path)}</span> · 摘要 <span class="mono">${esc(pkg.digest.slice(0, 16))}</span></p>
       ${blocking.length ? `<div class="notice bad"><b>阻塞项</b><ul style="margin:6px 0 0">${blocking.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
+      ${renderRunCommand(pkg)}
       <div class="grid two" style="margin-top:12px">
         <div>
           <h3>文件</h3>
@@ -1343,9 +1392,14 @@ async function buildPackage() {
   const button = $('[data-act="build-package"]');
   if (button) button.disabled = true;
   try {
-    const data = await api('package', { draft: S.draft });
-    S.pkg = data;
+    if (S.invalidDraftInputs.size || $('input:invalid,textarea.bad')) throw new Error('有尚未保存的无效输入；修正后再生成。');
+    const draft = clone(S.draft);
+    const fingerprint = JSON.stringify(draft);
+    const revision = S.designRevision || 0;
+    const data = await api('package', { draft });
+    if (fingerprint !== JSON.stringify(S.draft) || revision !== (S.designRevision || 0)) { S.stalePackage = data.id; toast('生成期间草稿已变化，请重新生成。', 'bad'); return; }
     saveDraft();
+    S.pkg = data; S.stalePackage = null;
     renderPackage();
     toast(data.ready ? '执行包已生成' : '执行包已生成，但有阻塞项', data.ready ? 'ok' : 'bad');
   } catch (err) {
@@ -2212,7 +2266,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
   const seedKind = event.target.closest('[data-act="seed-kind"]');
-  if (seedKind) { S.seedKind = seedKind.dataset.kind; S.seedPreview = null; render(); return; }
+  if (seedKind) { S.seedKind = seedKind.dataset.kind; S.seedSource = null; invalidateSeedPreview(); render(); return; }
   const role = event.target.closest('[data-act="sample-role"]');
   if (role) { S.sampleRole = role.dataset.role; renderMaterials(S.token); return; }
   const file = event.target.closest('[data-act="preview-file"]');
@@ -2251,6 +2305,13 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'preview-inline') {
     previewSeed({ kind: 'inline', text: $('#seedInline').value });
+  }
+  else if (act === 'seed-selection-lines') {
+    const text = $('#seedSourceText');
+    if (!text || text.selectionStart === text.selectionEnd) { toast('先在原文中选中要采用的文本。', 'bad'); return; }
+    $('#seedStart').value = text.value.slice(0, text.selectionStart).split('\n').length;
+    $('#seedEnd').value = text.value.slice(0, text.selectionEnd - (text.value[text.selectionEnd - 1] === '\n' ? 1 : 0)).split('\n').length;
+    invalidateSeedPreview();
   }
   else if (act === 'use-seed') await useSeed();
   else if (act === 'build-package') await buildPackage();
@@ -2314,16 +2375,21 @@ document.addEventListener('click', async (event) => {
       alert(`已生成独立 Run 副本：\n${data.runId}\n${data.packagePath}\n\n原包未修改。`);
     } catch (err) { toast(err.message, 'bad'); }
   }
-  else if (act === 'package-derive') {
-    const raw = prompt('输入要改的变量 JSON，例如 {"override.params.population": 8}');
-    if (!raw) return;
+  else if (act === 'package-derive') await openDeriveEditor(action.dataset.id);
+  else if (act === 'derive-build') {
     try {
-      const changes = JSON.parse(raw);
-      const data = await api('packages/derive', { package: action.dataset.id, changes });
+      const data = await api('packages/derive', { package: S.derivation.id, changes: S.derivation.changes });
       toast(`已派生 ${data.id}`, 'ok');
-      await loadPackages();
+      await loadPackages(); await openPackageLifecycle(data.id);
+      const box = $('#deriveEditor');
+      if (box) box.innerHTML = `<h3>实际条件差异</h3><pre class="block">${esc(JSON.stringify(data.provenance?.changes || data.draftDiff || [], null, 2))}</pre>`;
     } catch (err) { toast(err.message, 'bad'); }
   }
+  else if (act === 'copy-run-command') {
+    try { await navigator.clipboard.writeText(action.dataset.command); toast('已复制执行命令', 'ok'); }
+    catch (_) { toast('请从命令框手动复制。', 'bad'); }
+  }
+  else if (act === 'check-materials') renderMaterials(S.token);
   else if (act === 'package-export') {
     const path = prompt('导出 zip 的绝对路径');
     if (!path) return;
@@ -2351,6 +2417,7 @@ document.addEventListener('click', async (event) => {
       await loadPackages();
     } catch (err) { toast(err.message, 'bad'); }
   }
+  else if (act === 'clear-param-seed') { delete S.draft.override.params.seed; saveDraft(); renderOverride(); }
   else if (act === 'arm-add') {
     S.draft.arms = S.draft.arms || [];
     const name = `arm${S.draft.arms.length + 1}`;
@@ -2367,6 +2434,7 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'arm-del') {
     S.draft.arms.splice(Number(action.dataset.index), 1);
+    S.invalidDraftInputs.clear();
     saveDraft(); renderConfig(S.token);
   }
   else if (act === 'change-node') await openChangeNode(action.dataset.id, action.dataset.experiment);
@@ -2404,24 +2472,58 @@ document.addEventListener('click', async (event) => {
 
 document.addEventListener('input', (event) => {
   const el = event.target;
+  if (['seedInline', 'seedRev', 'seedPath', 'seedRegion', 'seedStart', 'seedEnd'].includes(el.id)) invalidateSeedPreview();
+  if (el.dataset.derivePath) {
+    const path = el.dataset.derivePath;
+    const before = getPath(S.derivation.parent, path);
+    const after = el.type === 'number' ? Number(el.value) : el.value;
+    if (el.value === '' || JSON.stringify(before) === JSON.stringify(after)) delete S.derivation.changes[path];
+    else S.derivation.changes[path] = after;
+    $('#deriveDiff').textContent = Object.entries(S.derivation.changes).map(([key, value]) => `${key}: ${JSON.stringify(getPath(S.derivation.parent, key)) ?? '未设置'} → ${JSON.stringify(value)}`).join('\n') || '没有修改';
+    $('[data-act="derive-build"]').disabled = !Object.keys(S.derivation.changes).length;
+    return;
+  }
   if (el.dataset.proposalSearch !== undefined) {
     S.proposalQuery = el.value;
     renderProposalExperimentList();
     return;
   }
-  if (el.dataset.armField) {
+  if (el.dataset.armParam) {
     const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
-    if (arm) { arm[el.dataset.armField] = el.value; saveDraft(); }
+    if (!arm) return;
+    const group = el.dataset.armGroup;
+    const inputKey = `arm-${el.dataset.armIndex}-${group}-${el.dataset.armParam}`;
+    S.invalidDraftInputs.delete(inputKey);
+    arm[group] ||= {};
+    el.setCustomValidity('');
+    if (!el.value) delete arm[group][el.dataset.armParam];
+    else {
+      let value = el.value;
+      if (/^(int|integer|float|number|bool|boolean|array|object|list)/.test(el.dataset.valueType || '')) {
+        try { value = JSON.parse(value); } catch (_) { el.setCustomValidity('请填写对应类型的 JSON 值'); S.invalidDraftInputs.add(inputKey); invalidatePackage(); return; }
+      }
+      el.setCustomValidity(''); arm[group][el.dataset.armParam] = value;
+    }
+    saveDraft();
+  } else if (el.dataset.armField) {
+    const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
+    if (arm) { arm[el.dataset.armField] = el.value; if (el.dataset.armField === 'loop') arm.recipe = ''; saveDraft(); }
   } else if (el.dataset.armJson) {
     const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
     if (!arm) return;
     try {
-      arm[el.dataset.armJson] = JSON.parse(el.value || '{}');
+      const parsed = JSON.parse(el.value || '{}');
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('需要 JSON 对象');
+      if (el.dataset.armJson === 'params' && Object.hasOwn(parsed, 'seed')) throw new Error('params.seed 禁止填写');
+      arm[el.dataset.armJson] = parsed;
+      S.invalidDraftInputs.delete(`arm-${el.dataset.armIndex}-${el.dataset.armJson}`);
       el.classList.remove('bad');
       saveDraft();
     } catch (_) {
+      S.invalidDraftInputs.add(`arm-${el.dataset.armIndex}-${el.dataset.armJson}`);
       el.classList.add('bad');
-      toast('Arm 的 JSON 格式不对，暂未保存', 'bad');
+      invalidatePackage();
+      toast('Arm 需要 JSON 对象，且禁止 params.seed；修改未保存', 'bad');
     }
   } else if (el.dataset.armEnabled !== undefined) {
     const arm = S.draft.arms?.[Number(el.dataset.armEnabled)];
@@ -2429,7 +2531,11 @@ document.addEventListener('input', (event) => {
   } else if (el.dataset.param !== undefined) {
     if (!S.draft.override) S.draft.override = { params: {}, budget: {}, seed: 0, userRules: [] };
     if (!S.draft.override.params) S.draft.override.params = {};
-    const value = el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value;
+    S.invalidDraftInputs.delete('param-' + el.dataset.param);
+    const parameter = (alg()?.params || []).find((p) => p.name === el.dataset.param);
+    let value = el.value;
+    if (value && /^(int|integer|float|number|bool|boolean|array|object|list)/.test(parameter?.type || '')) { try { value = JSON.parse(value); } catch (_) { S.invalidDraftInputs.add('param-' + el.dataset.param); invalidatePackage(); el.setCustomValidity('请填写对应类型的 JSON 值'); return; } }
+    el.setCustomValidity('');
     if (value === '' || value === null) delete S.draft.override.params[el.dataset.param];
     else S.draft.override.params[el.dataset.param] = value;
     saveDraft();
@@ -2460,6 +2566,9 @@ document.addEventListener('change', (event) => {
     renderProposalExperimentList();
     return;
   }
+  if (el.id === 'seedRegion') invalidateSeedPreview();
+  if (el.dataset.armField === 'loop') { renderOverride(); return; }
+  if (el.dataset.armJson) { if (!el.classList.contains('bad')) renderOverride(); return; }
   if (el.matches('[data-sample]')) {
     const role = el.dataset.role;
     const ids = new Set(S.draft.samples?.[role] || []);
