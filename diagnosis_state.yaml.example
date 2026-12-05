@@ -76,6 +76,7 @@ detected_category: interrupt           # triage 路由到的 category
 workload_type: ""                      # training | inference | unknown（来自工程师的事实，不由症状词判）
 workload_type_source: ""               # evidence | user | framework | unknown
 domain: ""                              # hardware / software；会话最终归属，仅判归属发生时写入（缺省即软件域）
+layer: ""                               # chip / board / server / link / power / cluster；硬件域专用，软件域留空
 resolved_at: ""                        # status=resolved 时填 ISO 日期
 report_file: ""                        # 人读定位报告文件名（与 trace 同目录、同名不同后缀）；结构见
                                        # skills/diagnose/references/report-template.md。步骤 6 产出必填。

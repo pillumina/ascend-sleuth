@@ -25,7 +25,7 @@
 实现时链路的 fallback 签名就漏在旧清单外，只贴心跳丢失行时该域不会被判到。
 
 判归属是声明不是锁定：证据与判断冲突时以证据为准并改判。`triage` 事件加两个字段：
-`domain`（`hardware` / `software`）与 `domain_source`（`signature` / `user` / `corrected` / `fallback`）；
+`domain`（`hardware` / `software`）、`domain_source`（`signature` / `user` / `corrected` / `fallback`）与 `layer`（硬件域的 chip / board / server / link / power / cluster；`category` 留空）；
 顶层 `domain` 记会话最终归属，缺省不写。
 
 加载 `triage-tree.yaml`。它给两样东西：`workload_types:`（合法负载类型 + 每种负载类型的目录面与检索顺序）与

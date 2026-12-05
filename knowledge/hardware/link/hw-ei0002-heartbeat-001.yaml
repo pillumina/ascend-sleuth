@@ -22,10 +22,8 @@ cases:
             Cluster Exception Location[IP/ID]:[90.90.92.240/1], Arrival Time:[Thu Nov 28 11:56:34 2024], Discoverer:[90.90.92.240/0], ExceptionType:[Heartbeat Lost Occurred], Possible Reason:1. Process has exited, 2. Network Disconnected
       - |-
         Cluster Exception Location[IP/ID]:[90.90.92.240/1], ExceptionType:[Heartbeat Lost Occurred]
-    evidence_commands:
-      - cmd: 'hccn_tool -i {npu_id} -link_status -s {peer_id}'
-        side_effect: none
-      - cmd: 'hccn_tool -i {npu_id} -roce_signal'
+    evidence_commands:        # 命令语法以 references/tools/hccn-tool-network-diagnosis.yaml 为准；950 是 -g <命令> -i -u -p
+      - cmd: 'hccn_tool -i {npu_id} -link_stat -g'
         side_effect: none
       - cmd: 'dmesg -T | grep -iE "roce|netdev|link down"'
         side_effect: none
