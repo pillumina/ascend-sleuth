@@ -41,3 +41,12 @@ index_projection:        # 条目 → 索引行的字段来源（点号路径；
 variants:                # 可选：平台分支；只写与默认不同的字段，不允许 id / signature / verified
   key: platforms
   allowed_fields: [actions, evidence_commands, symptoms, cause]
+
+evidence_level:          # 可选：证据等级，决定结论上限。缺省按 inferred（最保守）
+  values: [device-observed, official-doc, community-case, inferred]
+
+confirm_with:            # 可选：确认动作所需的决定性证据（命令 + 期望输出）
+  fields: [cmd, expect]
+
+differential:            # 可选：最大替代原因与区分方法（一句散文）
+  type: string

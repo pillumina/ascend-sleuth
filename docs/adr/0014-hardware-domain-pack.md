@@ -55,6 +55,10 @@ trace 顶层加可选 `domain`（会话最终归属，缺省不写），`action:
 
 按这条，原先的链路条目（EI0002 心跳丢失）已从硬件域删除：同一签名在软件 case 里已有三种根因（profiling 干扰、懒初始化、链路断链），签名不能唯一决定动作；链路动作本来就在先验层 `references/fault-patterns/hccl-op-exec-and-cluster-event-faults.yaml`。`common/` 只表示框架无关，不表示根因不在框架。
 
+**九、结论强度：证据等级与 severity 分级，不按「像不像」**
+
+硬件结论可能导向换件，结论分 `confirmed` / `provisional` / `stop-only`。流程按 severity 定门槛：`data-loss-risk` 立即停、结论只能是 `stop-only`；`service-affecting` 需决定性证据（条目 `confirm_with`）与对最大替代原因有说法，缺任何一项则 `provisional` 并只给一条确认命令；`benign` 可凭签名确认。条目 `evidence_level`（device-observed / official-doc / community-case / inferred）定上限。结论状态、依据与缺项写进 trace 的 `conclusion` / `basis` / `missing`。
+
 ## 被否决的替代方案
 
 - **另起 diagnose-hardware skill**：流程可以完全按硬件形态写，但诊断、trace 归因、severity 闸门、沉淀与演进要复制一份；两侧漂移后误诊归因（case 错还是执行错）失去共同参照。

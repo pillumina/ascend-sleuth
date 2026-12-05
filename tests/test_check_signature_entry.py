@@ -32,6 +32,9 @@ CASE = {
     ],
     "evidence_commands": [{"cmd": "npu-smi info", "side_effect": "none"}],
     "actions": [{"do": "复位网口", "severity": "service-affecting"}],
+    "evidence_level": "official-doc",
+    "confirm_with": {"cmd": "npu-smi info -t health -i 0", "expect": "Health Status : OK"},
+    "differential": "若对端也丢心跳，先查对端与交换平面",
     "source": "https://example.invalid/doc",
     "last_verified": "2026-12-05",
 }
@@ -203,6 +206,38 @@ class SignatureEntryTest(unittest.TestCase):
         self._write_entry(case)
         problems, _ = self._problems()
         self.assertTrue(any("不允许的字段" in p for p in problems))
+
+    def test_evidence_level_enum(self):
+        case = copy.deepcopy(CASE)
+        case["evidence_level"] = "device-observed"
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertEqual([p for p in problems if "evidence_level" in p], [])
+        case["evidence_level"] = "looks-good"
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertTrue(any("evidence_level" in p for p in problems))
+
+    def test_confirm_with_needs_expect(self):
+        case = copy.deepcopy(CASE)
+        case["confirm_with"] = {"cmd": "npu-smi info -t health -i 0"}
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertTrue(any("confirm_with" in p for p in problems))
+
+    def test_differential_must_be_string(self):
+        case = copy.deepcopy(CASE)
+        case["differential"] = ["a", "b"]
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertTrue(any("differential" in p for p in problems))
+
+    def test_missing_evidence_level_warns(self):
+        case = copy.deepcopy(CASE)
+        case.pop("evidence_level", None)
+        self._write_entry(case)
+        _, warnings = self._problems()
+        self.assertTrue(any("缺 evidence_level" in w for w in warnings))
 
     def test_flow_appendix_must_exist(self):
         reg = _registry()
