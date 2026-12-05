@@ -648,6 +648,38 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-port-down-001.yaml
       hash: b1699df47452
+    - id: hw-link-sdma-exception-001
+      title: SDMA 内存拷贝任务异常：先查链路、对端进程与内存释放
+      category: link
+      tags:
+      - 链路-SDMA
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 SDMA memory copy task exception occurred. Remote rank'': ''...''}'
+      sig:
+      - (?i)SDMA memory copy task exception occurred
+      tok: []
+      platforms: []
+      file: knowledge/hardware/link/hw-link-sdma-exception-001.yaml
+      hash: d3c6631695c8
+    - id: hw-link-socket-timeout-001
+      title: 建链超时：Getting socket times out
+      category: link
+      tags:
+      - 链路-建链超时
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Getting socket times out. Reason'': ''...''}'
+      sig:
+      - (?i)Getting socket times out
+      tok: []
+      platforms: []
+      file: knowledge/hardware/link/hw-link-socket-timeout-001.yaml
+      hash: 8905a425b1d8
     - id: hw-link-ub-mem-unregistered-001
       title: UB 传输报 103900：本端内存未在连接前注册
       category: link
@@ -775,6 +807,40 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/server/hw-fw-order-install-001.yaml
       hash: 911bbfc0c4ad
+    - id: hw-hccl-version-mismatch-001
+      title: HCCL 版本不一致：local 与 remote 的 toolkit/ops 版本对不上
+      category: server
+      tags:
+      - 整机-HCCL版本
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 报错 The <module> versions are inconsistent. The local ... while the remote ...
+      sig:
+      - (?i)versions are inconsistent
+      - (?i)cann-hccl
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-hccl-version-mismatch-001.yaml
+      hash: 26fc1860a714
+    - id: hw-host-socket-bind-001
+      title: host 网卡监听失败：端口已被占用
+      category: server
+      tags:
+      - 整机-端口占用
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Failed to enable listening for the host network adapter socket. Reason'': ''The IP address
+        ... add port ... have alre…'
+      sig:
+      - (?i)Failed to enable listening for the host network adapter socket
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-host-socket-bind-001.yaml
+      hash: 0aaa615b4c74
     - id: hw-npu-smi-card-not-found-001
       title: npu-smi 查询缺少设备（NPUSMICardNotFound）
       category: server
@@ -791,6 +857,23 @@ namespaces:
       platforms: []
       file: knowledge/hardware/server/hw-npu-smi-card-not-found-001.yaml
       hash: 9983766ce51e
+    - id: hw-npu-socket-bind-001
+      title: NPU 网卡监听失败：单卡多进程端口冲突
+      category: server
+      tags:
+      - 整机-端口占用
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Failed to enable listening for the NPU network adapter socket. Reason'': ''The IP address
+        ... add port ... have alrea…'
+      sig:
+      - (?i)Failed to enable listening for the NPU network adapter socket
+      tok: []
+      platforms: []
+      file: knowledge/hardware/server/hw-npu-socket-bind-001.yaml
+      hash: 5a38d95afcdc
     - id: hw-tools-warning-001
       title: NPU 工具不可用（NpuToolsWarning）：npu-smi / hccn_tool / ascend-dmi
       category: server
