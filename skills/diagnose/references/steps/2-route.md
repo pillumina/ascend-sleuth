@@ -8,7 +8,9 @@
 
 加载 `triage-tree.yaml` 之前，先读仓库根的 `domains.yaml`（域注册表）。它登记非默认域与各自的知识根；
 判域用的签名在条目里，经索引读：对每个非默认域，读 `knowledge/_index/<域名>.list`（一行一条，
-`sig` 列是条目 `signature` 的正则，`file` 列是条目路径）。
+`sig` 列是条目 `signature` 的正则，`platforms` 列是适用平台，`file` 列是条目路径）。
+已知现场平台时优先读该代际的视图 `knowledge/_index/<域名>__<代>.list`（如 `hardware__a5.list`），
+读不到再回退平铺视图。
 
 对工程师粘贴的内容逐条 `re.search`（整段文本、`re.S`）。命中即该域：一句话说明归属与判据，
 读该域在 `domains.yaml` 里 `flow_appendix` 指向的流程附录，**跳过本步后面的负载类型与性质判断**。

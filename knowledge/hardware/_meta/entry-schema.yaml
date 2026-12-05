@@ -37,3 +37,7 @@ index_projection:        # 条目 → 索引行的字段来源（点号路径；
   tags:                  # 索引行 tags 列取哪些字段（家族等）
     - family
   symptoms: symptoms
+
+variants:                # 可选：平台分支；只写与默认不同的字段，不允许 id / signature / verified
+  key: platforms
+  allowed_fields: [actions, evidence_commands, symptoms, cause]
