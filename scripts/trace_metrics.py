@@ -61,6 +61,7 @@ KNOWN_ACTIONS = {
     "procedure_follow",   # 按流程执行（方法缺口消费点，EV-2026-038）：记 ref_id/steps_executed/branch_taken
     "report",             # 人读定位报告产出（diagnose 步骤 6）：记 report_file/sediment_candidates
     "external_lookup",    # 外部查证（可选插件能力）：记 capability/outcome；不带服务名与端点地址
+    "check",              # 命中后的伴生检查（硬件域 checks.yaml）：记 check_id/outcome；只读判据
 }
 
 # reference_lookup 的 purpose 固定词表（与 skills/diagnose/references/diagnosis-trace.md 一致）：

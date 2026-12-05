@@ -204,6 +204,27 @@ class SignatureEntryTest(unittest.TestCase):
         problems, _ = self._problems()
         self.assertTrue(any("不允许的字段" in p for p in problems))
 
+    def test_entry_checks_must_exist_in_checks_file(self):
+        _write(self.root, "knowledge/hardware/_meta/checks.yaml", {"checks": [{
+            "id": "hw-chip-sibling-health",
+            "title": "同机其它卡",
+            "when": {"layer": "link"},
+            "commands": [{"cmd": "npu-smi info -t health -i 1", "side_effect": "none"}],
+            "facts": [{"name": "x", "pattern": "Critical"}],
+            "samples": [{"input": "Critical", "expected": {"x": True}}],
+            "source": "https://example.invalid",
+            "last_verified": "2026-12-05",
+        }]})
+        case = copy.deepcopy(CASE)
+        case["checks"] = ["hw-chip-sibling-health"]
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertEqual([p for p in problems if "checks 指向" in p], [])
+        case["checks"] = ["no-such-check"]
+        self._write_entry(case)
+        problems, _ = self._problems()
+        self.assertTrue(any("checks 指向不存在的检查 id" in p for p in problems))
+
     def test_flow_appendix_must_exist(self):
         reg = _registry()
         reg["domains"][1]["flow_appendix"] = "skills/diagnose/references/missing.md"

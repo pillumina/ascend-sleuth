@@ -7,12 +7,21 @@
 trace 的 agent 事件 `action` 必须落在词表内（词表外 action 会被 `trace_metrics.py` 报为纪律违规）：
 
 ```
-triage | load_index | quickly_check | load_full | run_check | hit | miss | tier3
+triage | load_index | quickly_check | load_full | run_check | hit | miss | tier3 | check
 | feedback | reference_lookup | triage_semantic | source_analysis | attribution | resume
 | procedure_follow | report | external_lookup
 ```
 
 user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `trace_metrics.py` 的 `KNOWN_ACTIONS` 与本文**（单一数据源纪律）。
+
+### `check` 事件（命中后的伴生检查）
+
+字段 `{action: check, check_id, outcome, output, reason}`：
+
+- `check_id` 指向域包 `knowledge/<域>/_meta/checks.yaml` 里的检查；
+- `outcome` 取 `hit`（判据命中，发现了额外证据）/ `miss`（跑了没命中）/ `skipped`（证据已足够或没跑，**必须写 `reason`**）；
+- 检查不产出动作、不改 severity；facts 命中时按它提名别的条目，是否改判由 agent 决定；
+- 一条检查一个事件；`skipped` 也要记——「没查」与「查了没有」在数据上必须可分。
 
 ### `triage` 事件（Tier-1 路由决策）
 

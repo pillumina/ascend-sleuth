@@ -232,6 +232,8 @@ jobs:
       - run: python3 scripts/verify_case_draft.py --all
       # 硬件域注册表与签名条目：样本回放、必填字段、同形签名提醒（只提醒不让 CI 红）。
       - run: python3 scripts/check_signature_entry.py --check
+      # 硬件检查库：形状、只读命令、facts 判据与样本回放（检查库是证据生成器，不是规则引擎）。
+      - run: python3 scripts/check_evidence.py --check
       # `score_override` 的判据：字段只有一个可选用途——人工覆盖排序分数，而覆盖必须带理由
       # （不带 reason 的覆盖在半年后无法判断该不该撤）。它不进 `verify_case_draft`：
       # 那个脚本判的是「必需字段与枚举」，这一条判的是「可选字段填了就得填对」。

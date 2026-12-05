@@ -1,0 +1,43 @@
+# 硬件域检查库：命中条目后的伴生检查。
+#
+# 每条检查是「只读命令请求 + 对贴回证据的判据 + 产出的 facts」，不产出动作、不改 severity。
+# 执行者：诊断 agent 请工程师贴回命令输出，然后跑
+#   python3 scripts/check_evidence.py --run <check-id> --input <证据文件>
+# 由脚本对文本跑判据、输出 facts；**脚本不执行命令**——诊断不接触客户环境。
+checks:
+  - id: hw-chip-sibling-health
+    title: 同机其它卡的 health 与 ECC 计数
+    when:
+      layer: chip
+      platforms: []          # 跨平台
+    commands:
+      - cmd: 'npu-smi info -t health -i {other_npu_id}'
+        side_effect: none
+      - cmd: 'npu-smi info -t ecc -i {other_npu_id}'
+        side_effect: none
+    facts:
+      - name: sibling_critical
+        pattern: '(?i)Health Status\s*:\s*Critical'
+      - name: sibling_double_bit
+        pattern: '(?i)HBM Double Bit Error Count\s*:\s*(?!0\b)\d+'
+    samples:
+      - input: |-
+          NPU ID : 1
+          Health Status : Critical
+          Error Code : 80F38003 8F19800C
+          Error Information : node type=HBMA, sensor type=RAS State, event state=internal config error
+          HBM Single Bit Error Count : 0
+          HBM Double Bit Error Count : 0
+        expected:
+          sibling_critical: true
+          sibling_double_bit: false
+      - input: |-
+          NPU ID : 2
+          Health Status : OK
+          Error Code : NA
+          HBM Double Bit Error Count : 3
+        expected:
+          sibling_critical: false
+          sibling_double_bit: true
+    source: https://gitcode.com/cann/infrastructure/issues/473
+    last_verified: 2026-12-05

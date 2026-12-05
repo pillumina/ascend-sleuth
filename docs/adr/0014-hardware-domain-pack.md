@@ -55,6 +55,10 @@ trace 顶层加可选 `domain`（会话最终归属，缺省不写），`action:
 
 按这条，原先的链路条目（EI0002 心跳丢失）已从硬件域删除：同一签名在软件 case 里已有三种根因（profiling 干扰、懒初始化、链路断链），签名不能唯一决定动作；链路动作本来就在先验层 `references/fault-patterns/hccl-op-exec-and-cluster-event-faults.yaml`。`common/` 只表示框架无关，不表示根因不在框架。
 
+**八、命中后的伴生检查是「证据判据」，不是规则引擎**
+
+域包在 `knowledge/<域>/_meta/checks.yaml` 声明检查：只读命令请求 + 对贴回证据的正则判据 + facts。`scripts/check_evidence.py` 只对文本跑判据，**不执行命令**——诊断不接触客户环境，命令执行留给部署机上的工具层。检查不改动作与 severity；facts 只用于提名别的条目，是否改判由 agent 决定。每条检查带样本回放并进 CI。
+
 ## 被否决的替代方案
 
 - **另起 diagnose-hardware skill**：流程可以完全按硬件形态写，但诊断、trace 归因、severity 闸门、沉淀与演进要复制一份；两侧漂移后误诊归因（case 错还是执行错）失去共同参照。

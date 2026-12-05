@@ -129,6 +129,19 @@ def _check_commands(commands, where, problems):
             problems.append(f"{where}: evidence_commands 第 {i} 条缺 cmd")
 
 
+def _domain_check_ids(root: Path, domain: dict) -> set:
+    roots = domain.get("knowledge_roots") or []
+    base = Path(str(roots[0])) if roots else Path("knowledge") / str(domain.get("name"))
+    path = root / base / "_meta" / "checks.yaml"
+    if not path.is_file():
+        return set()
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        return set()
+    return {str(c.get("id")) for c in doc.get("checks") or [] if isinstance(c, dict) and c.get("id")}
+
+
 def _check_entry(case, path, where, doc, schema, problems, warnings, seen):
     cid = case.get("id")
     if not cid:
@@ -282,6 +295,9 @@ def entry_problems(root: Path, domains, warnings) -> list:
                 problems.append(f"{where}: cases 条目不是映射")
                 continue
             _check_entry(case, path, where, doc, schema, problems, warnings, seen)
+            for cid in case.get("checks") or []:
+                if cid not in _domain_check_ids(root, domain):
+                    problems.append(f"{where}#{case.get('id', '?')}: checks 指向不存在的检查 id {cid!r}")
     return problems
 
 

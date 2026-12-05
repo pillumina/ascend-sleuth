@@ -30,6 +30,18 @@
   同条目其它动作不输出。
 - `platforms` 不匹配不排除：动作照给，附一句「该动作仅在 X 验证过，你的平台先确认命令取值」。
 
+## 伴生检查（命中后）
+
+按域包 `knowledge/<域>/_meta/checks.yaml` 取 `when.layer` 等于命中条目层级的检查，再加上条目 `checks` 引用的；
+去重、最多 3 条。把命令按层分组、一次请工程师贴回，贴回后跑：
+
+```
+python3 scripts/check_evidence.py --run <check-id> --input <证据文件>
+```
+
+把 facts 写进 `action: check` 事件。facts 命中时按它提名别的条目（如 `sibling_double_bit` 指向 ECC 条目），
+是否改判由你判断，不改 severity。检查只读，脚本不执行命令。
+
 ## 未命中与回落
 
 判域已命中条目，正常情况下不会走到这里。若条目本体读不到、或视图与条目不一致（索引过期，以条目为准再判一次），
