@@ -10,6 +10,7 @@ cases:
     verified: true
     signature:
       primary: '(?i)An error CQE occurred during operator execution\.\s*Local information:'
+      fallback: '(?i)TASK_UB_INLINE_WRITE'
     symptoms:
       - 报错 An error CQE occurred during operator execution. Local information: ...
       - 通信算子执行中途失败，业务中断
@@ -22,6 +23,7 @@ cases:
     platforms: []
     sample_log:
       - 'An error CQE occurred during operator execution. Local information: server 10.78.106.107, device ID 0, device IP 192.168.200.100. Peer information: server 10.78.106.111, device ID 0, device IP 192.168.200.101.'
+      - 'RT_CQ_ERROR: TASK_UB_INLINE_WRITE, rtCqErrorCode[196610]'
     evidence_commands:
       - cmd: 'npu-smi info -t health -i {npu_id}'
         side_effect: none

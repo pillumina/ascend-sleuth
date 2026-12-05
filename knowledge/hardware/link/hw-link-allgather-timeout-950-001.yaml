@@ -1,0 +1,39 @@
+# 链路：A5 950DT ACLGraph 两次 AllGather 缓冲区重叠，UB CQE 错误与 dispatch 超时
+# 来源：cann/hccl GitCode issue #1101
+# https://gitcode.com/cann/hccl/issues/1101
+family: 链路-UB超时
+cases:
+  - id: hw-link-allgather-timeout-950-001
+    category: link
+    title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout
+    verified: true
+    signature:
+      primary: '(?i)ALLGATHER dispatch timeout'
+      fallback: '(?i)HCOMM_AICPU_TASK_CACHE'
+    symptoms:
+      - vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout
+      - 单机四卡可复现，两次 AllGather 输出/输入区间部分重叠
+      - 关闭 AICPU 任务缓存后两轮回放通过
+    cause: ACLGraph 内两次 AllGather 的缓冲区部分重叠，叠加 AICPU 任务缓存，触发 UB CQE 错误与 dispatch 超时
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'grep -n "ALLGATHER dispatch timeout\|UB CQE\|HCOMM_AICPU_TASK_CACHE" {log_file} | head'
+      expect: 'ALLGATHER dispatch timeout 或 UB CQE'
+    differential: 若关闭 AICPU 任务缓存后仍超时，按 UB 链路与对端进程查；缓冲区不重叠时不应触发，先核对两次 AllGather 的地址区间。
+    platforms: [A5-950]
+    sample_log:
+      - 'ALLGATHER dispatch timeout'
+      - 'HCOMM_AICPU_TASK_CACHE_ENABLE=0'
+    evidence_commands:
+      - cmd: 'grep -n "ALLGATHER dispatch timeout\|UB CQE" {log_file} | head'
+        side_effect: none
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 设置 HCOMM_AICPU_TASK_CACHE_ENABLE=0 复跑；确认是缓冲区重叠导致后升级 CANN 修复版本
+        severity: service-affecting
+        fix_side_effects: 改环境变量需要重启业务进程
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hccl/issues/1101
+    last_verified: 2026-12-05
