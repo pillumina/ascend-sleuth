@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:d351b28d502c)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:86907edb6f03)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:d351b28d502c) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:86907edb6f03) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -739,6 +739,8 @@ return {
         framework: doc.detected_framework ? String(doc.detected_framework) : '',
         platform: doc.detected_platform ? String(doc.detected_platform) : '',
         category: doc.detected_category ? String(doc.detected_category) : '',
+        domain: doc.domain ? String(doc.domain) : '',
+        layer: doc.layer ? String(doc.layer) : '',
         activeCase: activeCase,
         summarySnippet: doc.summary ? String(doc.summary).replace(/\s+/g, ' ').trim().slice(0, 140) : null,
         excludedCount: Array.isArray(doc.excluded_cases) ? doc.excluded_cases.length : 0,

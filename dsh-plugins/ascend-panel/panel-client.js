@@ -437,6 +437,17 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       capacity_by_ns: '容量（按命名空间）', case_total: 'case 总数', reference_total: 'reference 总数',
     }
     const CATEGORY_LABELS = { interrupt: 'interrupt', precision: 'precision', performance: 'performance' }
+    // 域与层级：枚举名不上屏，按中文标签展示；未知取值原样透出，别把它藏成「—」。
+    const DOMAIN_LABELS = { hardware: '硬件', software: '软件' }
+    const LAYER_LABELS = { chip: '芯片', board: '单板', server: '整机', link: '链路', power: '供电', cluster: '集群' }
+    function deviceLabel(s) {
+      const domain = s.domain ? (DOMAIN_LABELS[s.domain] || s.domain) : ''
+      const layer = s.layer ? (LAYER_LABELS[s.layer] || s.layer) : ''
+      return [domain, layer].filter(Boolean).join(' ')
+    }
+    function scopeLabel(s) {
+      return [s.framework, s.platform, deviceLabel(s), s.category].filter(Boolean).join(' · ')
+    }
 
     function copyText(text) {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
@@ -2840,8 +2851,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               React.createElement(Dot, { color: meta.color, hollow: (s.state && s.state.displayTone) ? !!s.state.displayTone.hollow : s.status === 'unknown' }),
               meta.label),
             React.createElement('span', { className: 'sleu-mono', title: s.sessionId, style: { fontWeight: 500, fontSize: 'var(--t-tiny)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s.sessionId),
-            React.createElement('span', { className: 'sleu-c-fw', title: [s.framework, s.platform, s.category].filter(Boolean).join(' · '), style: { color: T.text2, fontSize: 'var(--t-tiny)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
-              [s.framework, s.platform].filter(Boolean).join(' · ') || '—'),
+            React.createElement('span', { className: 'sleu-c-fw', title: scopeLabel(s), style: { color: T.text2, fontSize: 'var(--t-tiny)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+              [s.framework, s.platform].filter(Boolean).join(' · ') || deviceLabel(s) || '—'),
             React.createElement('span', { title: '用户事件 / Agent 事件', className: 'sleu-num sleu-c-events', style: { color: T.text2, fontSize: 'var(--t-tiny)', textAlign: 'right', whiteSpace: 'nowrap', minWidth: 0 } },
               s.userSteps + ' / ' + s.agentSteps),
             // 两列只读诊断窗口内的数。旧格式的明细只有本会话累计（同会话做过两单时两单一样），
@@ -2974,7 +2985,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                   React.createElement('span', { style: { color: T.text2, flexShrink: 0 } }, s.summarySnippet ? '背景' : '末条记录'),
                   React.createElement('span', { title: s.summarySnippet || s.lastOutput, style: { color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } }, s.summarySnippet || s.lastOutput),
                 )
-              : React.createElement('span', null, [s.framework, s.platform, s.category].filter(Boolean).join(' · ') || '—'),
+              : React.createElement('span', null, scopeLabel(s) || '—'),
           ),
           (s.excludedCount || s.sedimentCandidates)
             ? React.createElement('div', { style: { color: T.text2, fontSize: 'var(--t-tiny)', marginTop: 3, display: 'flex', gap: 12, flexWrap: 'wrap' } },
@@ -3143,6 +3154,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           (s.framework || '').toLowerCase().includes(q) ||
           (s.platform || '').toLowerCase().includes(q) ||
           (s.category || '').toLowerCase().includes(q) ||
+          (deviceLabel(s) || '').toLowerCase().includes(q) ||
           (s.activeCase || '').toLowerCase().includes(q) ||
           // 工程师的第一动作是搜症状（报错词、算子名、平台）。问题背景就是那句话，
           // 它在副行显示却搜不到时，人会读成"没有同类案例"。
@@ -4997,7 +5009,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const KW_LIMIT = 40
       const kw = qText.trim().toLowerCase()
       const searched = kw
-        ? all.filter(s => [s.sessionId, s.summarySnippet, s.activeCase, s.framework, s.platform, s.status]
+        ? all.filter(s => [s.sessionId, s.summarySnippet, s.activeCase, s.framework, s.platform, s.domain, s.layer, s.status]
             .filter(Boolean).join(' ').toLowerCase().includes(kw))
         : all
       const activeFilter = LEDGER_FILTERS.filter(f => f.id === filter)[0] || LEDGER_FILTERS[0]
