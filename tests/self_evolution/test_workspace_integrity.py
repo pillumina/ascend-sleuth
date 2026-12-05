@@ -1,0 +1,54 @@
+"""执行包完整性回归；所有生成数据在临时目录中。"""
+import copy
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+import yaml
+
+from tests.self_evolution import test_workspace_package_lifecycle as fixtures
+from evolve.workspace import package, package_lifecycle as lifecycle
+
+
+class IntegrityTest(fixtures.PackageLifecycleTest):
+    # 仅复用准备材料，不继承旧的生命周期断言。
+    test_full_lifecycle = None
+    test_tampered_seed_is_inconsistent = None
+    test_crlf_only_migration_preserves_original = None
+
+    def test_arms_identity_and_concurrent_reuse(self):
+        draft = copy.deepcopy(self.draft)
+        draft['arms'] = [{'name': 'A', 'loop': 'gepa', 'params': {'population': 4}}]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: package.build_package(self.ws, draft), range(4)))
+        self.assertEqual(len({x['id'] for x in results}), 1)
+        draft['arms'][0]['params']['population'] = 8
+        changed = package.build_package(self.ws, draft)
+        self.assertNotEqual(changed['id'], results[0]['id'])
+        self.assertEqual(changed['manifest']['experimentSpec']['arms'][0]['params']['population'], 8)
+
+    def test_executable_tamper_rejected(self):
+        built = package.build_package(self.ws, self.draft)
+        Path(built['path'], 'experiment.yaml').write_text('id: changed', encoding='utf-8')
+        self.assertEqual(lifecycle.inspect_package(self.ws, built['id'])['integrity']['status'], 'inconsistent')
+        with self.assertRaises(Exception):
+            lifecycle.rerun_plan(self.ws, built['id'])
+        with self.assertRaises(Exception):
+            package.verify_package(self.ws, built['id'])
+
+    def test_restore_uses_frozen_content_and_diff(self):
+        built = package.build_package(self.ws, self.draft)
+        frozen = Path(built['path'], 'seed/candidate.md').read_text(encoding='utf-8')
+        restored = lifecycle.restore_draft(self.ws, built['id'])['draft']
+        self.assertEqual(restored['seed']['kind'], 'inline')
+        self.assertEqual(restored['seed']['text'], frozen)
+        diff = lifecycle.derive_draft(self.ws, built['id'], {'override.params.population': 8})['draftDiff']
+        self.assertEqual(diff[0]['after'], 8)
+        self.assertTrue(diff[0]['changed'])
+
+    def test_no_unexecuted_record(self):
+        built = package.build_package(self.ws, self.draft)
+        with self.assertRaises(Exception) as error:
+            package.record_result(self.ws, {'runId': 'never'}, origin='execution', package_id=built['id'])
+        self.assertEqual(error.exception.code, 'E_EXECUTION_EVIDENCE')

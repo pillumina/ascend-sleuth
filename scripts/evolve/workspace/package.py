@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import copy
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -23,6 +25,8 @@ from .protocol import build_protocol
 from .seeds import head_rev, inspect_seed, materialize_seed
 
 PACKAGE_SCHEMA = "rsi-experiment-package-v1"
+from .integrity import exclusive, execution_files, dependencies, digest as content_digest
+
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
 
@@ -77,8 +81,11 @@ def _arm_spec(draft: Dict[str, Any], descriptor: Any,
             "seed": int((draft.get("override") or {}).get("seed") or 0),
             "arms": custom,
         }
-        spec["primary_arm"] = str(draft.get("primaryArm") or custom[0]["name"])
-        if selection.get("eval"):
+        if spec["composition"] != "sequential":
+            spec["primary_arm"] = str(draft.get("primaryArm") or custom[0]["name"])
+        if draft.get("evalRole"):
+            spec["eval_role"] = draft["evalRole"]
+        elif selection.get("eval"):
             spec["eval_role"] = "eval"
         elif selection.get("dev"):
             spec["eval_role"] = "dev"
@@ -186,7 +193,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
     ]
     spec_path = str((pkg / "experiment.yaml").resolve()).replace("\\", "/")
     state_path = str((pkg / "state.json").resolve()).replace("\\", "/")
-    seed_path = _seed_path(pkg)
+    seed_path = str((pkg / "seed" / ("candidate" + (Path(str((draft.get("seed") or {}).get("path") or "")).suffix or ".txt"))).resolve()).replace("\\", "/") if draft.get("seed") else ""
     if descriptor.family == "loop" and spec is not None:
         init = (commands["multiArm"]
                 .replace("<spec.yaml>", spec_path)
@@ -273,7 +280,7 @@ def _seed_path(pkg: Path) -> str:
     if seed_dir.is_dir():
         for path in sorted(seed_dir.glob("candidate.*")):
             return str(path.resolve()).replace("\\", "/")
-    return ""
+    return str((pkg / "seed" / "candidate.md").resolve()).replace("\\", "/")
 
 
 def _config_snapshots(ws: Workspace, descriptor: Any,
@@ -337,23 +344,21 @@ def _sample_digests(ws: Workspace, selection: Dict[str, List[str]]) -> List[Dict
 
 def _evaluator_binding(ws: Workspace, effective: Dict[str, Any]) -> Dict[str, Any]:
     profile = str((effective.get("target") or {}).get("evalProfile") or "")
-    files = {}
-    for rel in ("scripts/evolve/evaluations/registry.py",
-                "scripts/evolve/evaluations/gates.py",
-                "scripts/eval_arena.py"):
-        path = ws.root / rel
-        if path.is_file():
-            files[rel] = sha256_text(path.read_text(encoding="utf-8"))
-    return {"profile": profile, "files": files,
-            "sha256": sha256_text(json.dumps(files, sort_keys=True)) if files else ""}
+    files = dependencies(ws.root)
+    return {"profile": profile, "files": files, "sha256": content_digest(files)}
 
 
 def _input_digest(snapshot: Dict[str, Any]) -> str:
     return sha256_text(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
 
 
-def build_package(ws: Workspace, draft: Dict[str, Any],
-                  provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def build_package(ws: Workspace, draft: Dict[str, Any], provenance=None):
+    with exclusive(ws.runtime_path("locks", "package-" + _draft_id(draft) + ".lock")):
+        return _build_package(ws, copy.deepcopy(draft), provenance)
+
+
+def _build_package(ws: Workspace, draft: Dict[str, Any],
+                  provenance: Optional[Dict[str, Any]] = None, dry_run=False) -> Dict[str, Any]:
     algorithm_id = str(draft.get("algorithm") or "").strip()
     if not algorithm_id:
         raise WorkspaceError("E_ARGS", "draft.algorithm is required")
@@ -377,6 +382,11 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
         effective = effective_config(ws, algorithm_id, override=override,
                                      recipe=str(draft.get("recipe") or ""),
                                      target=target, component=component)
+    if draft.get("frozenPolicy") is not None:
+        # 派生包继续使用父包的策略；不以当前部署默认值替换。
+        policy_snapshot = copy.deepcopy(draft["frozenPolicy"])
+    else:
+        policy_snapshot = ws.policy()
     dataset = inspect_dataset(ws, selection, target=target, algorithm=algorithm_id)
     materials = material_status(ws, descriptor, draft, dataset)
     protocol = build_protocol(ws, algorithm_id, target, component, effective, override)
@@ -408,9 +418,39 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
     config_snapshots = _config_snapshots(ws, descriptor, override)
     sample_rows = _sample_digests(ws, selection)
     seed_info = inspect_seed(ws, seed) if seed else None
-    policy_snapshot = ws.policy()
+    if spec is not None:
+        from ..experiment_spec import ExperimentSpec
+        from ..loops import get_loop
+        for arm in spec["arms"]:
+            defaults = dict(get_loop(arm["loop"]).params)
+            recipe = ws.recipes().get(arm.get("recipe"))
+            if recipe and not draft.get("frozenEffective"):
+                if recipe.loop != arm["loop"]:
+                    raise WorkspaceError("E_ARMS", "Recipe 与 Loop 不匹配")
+                defaults.update(recipe.params)
+                arm["budget"] = {**recipe.budget, **arm.get("budget", {})}
+                arm["roles"] = {**recipe.roles, **arm.get("roles", {})}
+            defaults.update(arm.get("params", {}))
+            if "seed" in defaults:
+                defaults["seed"] = spec["seed"]
+            arm["params"] = defaults
+        try:
+            spec = ExperimentSpec.from_dict(spec).validate().to_dict()
+        except ValueError as exc:
+            if str(exc) not in blocking:
+                blocking.append(str(exc))
+        spec["frozen"] = True
+        scope = {"target": target, "component": component,
+                 "region": seed.get("region"), "selection": seed.get("selection"),
+                 "context_text": (seed_info or {}).get("sourceText")}
+        spec["mutation_scope"] = copy.deepcopy(draft.get("mutationScope") or scope)
+        effective["arms"] = copy.deepcopy(spec["arms"])
+        effective["randomSeed"] = spec["seed"]
     snapshot = {
         "head": head_rev(ws),
+        "dependencies": dependencies(ws.root),
+        "experimentSpec": spec,
+        "materials": draft.get("materials") or {},
         "draft": {
             "algorithm": descriptor.id,
             "recipe": draft.get("recipe") or descriptor.recipe,
@@ -419,6 +459,11 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
             "seed": draft.get("seed") or {},
             "samples": {role: list(ids) for role, ids in selection.items()},
             "override": override,
+            "arms": copy.deepcopy(draft.get("arms") or []),
+            "composition": draft.get("composition") or "parallel",
+            "primaryArm": draft.get("primaryArm") or "",
+            "evalRole": draft.get("evalRole") or "",
+            "materials": draft.get("materials") or {},
         },
         "algorithm": {"id": descriptor.id, "version": descriptor.version,
                       "source": descriptor.source},
@@ -442,6 +487,8 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
                                             ensure_ascii=False)),
         "evaluatorSha": _evaluator_binding(ws, effective),
     }
+    if dry_run:
+        return {"effective": effective, "spec": spec, "blocking": blocking}
     input_digest = _input_digest(snapshot)
     pkg_id = f"{pkg_draft_id}-{input_digest[:8]}"
     pkg_dir = ws.runtime_path("packages", pkg_id)
@@ -450,6 +497,9 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
         # 相同输入重放：不覆盖既有包，直接复用它的清单与文件列表。
         existing = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
         if isinstance(existing, dict) and existing.get("inputDigest") == input_digest:
+            from .package_lifecycle import inspect_package
+            if inspect_package(ws, pkg_id)["integrity"]["status"] not in ("reproducible", "blocked"):
+                raise WorkspaceError("E_PACKAGE_TAMPERED", "既有包不完整，不能复用")
             return {
                 "schema": PACKAGE_SCHEMA, "id": pkg_id, "path": str(pkg_dir),
                 "relative": ws.rel(pkg_dir), "digest": existing.get("digest", ""),
@@ -459,8 +509,13 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
                 if (pkg_dir / "AGENT-TASK.md").is_file() else "",
                 "manifest": existing, "reused": True,
             }
-    pkg_dir.mkdir(parents=True, exist_ok=True)
+    final_dir = pkg_dir
+    pkg_dir = final_dir.with_name(".build-" + final_dir.name + "-" + uuid.uuid4().hex)
+    pkg_dir.mkdir(parents=True, exist_ok=False)
     seed_meta = materialize_seed(ws, seed, pkg_dir) if seed else None
+    if seed_info and (seed_meta["digest"] != seed_info["digest"] or
+                      (seed.get("digest") and seed["digest"] != seed_info["digest"])):
+        raise WorkspaceError("E_SEED_CHANGED", "Seed 在预览后已变化，请重新选择")
 
     manifest = {
         "schema": PACKAGE_SCHEMA,
@@ -493,6 +548,7 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
         "experimentSpec": spec,
         "blocking": blocking,
         "ready": not blocking,
+        "functional": False,
         "commands": {
             "init": "python3 scripts/rsi_workspace.py package --draft <draft.json>",
             "record": "python3 scripts/rsi_workspace.py record --file results.json",
@@ -507,12 +563,18 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
         write_text_atomic(path, text)
         files.append(rel)
 
-    write("package.yaml", dump_yaml(manifest))
     write("effective-config.json", json.dumps(effective, ensure_ascii=False, indent=2) + "\n")
     write("protocol.md", _protocol_markdown(protocol))
     write("materials.json", json.dumps(materials, ensure_ascii=False, indent=2) + "\n")
     write("dataset-checks.json", json.dumps(dataset, ensure_ascii=False, indent=2) + "\n")
     write("samples.json", json.dumps(sample_rows, ensure_ascii=False, indent=2) + "\n")
+    for row in sample_rows:
+        store = ws.sample_store()
+        source = store.path_for(row["id"])
+        if not source.is_file():
+            source = store.core_path_for(row["id"])
+        if source.is_file():
+            write("samples/" + row["id"] + ".yaml", source.read_text(encoding="utf-8"))
     global_cfg = ws.global_config_path
     if global_cfg.is_file():
         write("config/sleuth.config.yaml", global_cfg.read_text(encoding="utf-8"))
@@ -529,7 +591,7 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
         config_files[item["path"]] = rel
     write("config/policy.yaml", dump_yaml(policy_snapshot))
     agent_task = _task_markdown(
-        draft, descriptor, pkg_dir, spec, protocol,
+        draft, descriptor, final_dir, spec, protocol,
         {role: ids for role, ids in selection.items()}, str(ws.store().path),
         config_files)
     write("AGENT-TASK.md", agent_task)
@@ -538,6 +600,11 @@ def build_package(ws: Workspace, draft: Dict[str, Any],
     write("results.template.json", _result_template(draft, descriptor, sample_rows) + "\n")
     write("run.md", _run_markdown(draft, descriptor, spec))
 
+    manifest["files"] = execution_files(pkg_dir)
+    manifest["digest"] = content_digest({k: v for k, v in manifest.items() if k != "digest"})
+    write("package.yaml", dump_yaml(manifest))
+    pkg_dir.rename(final_dir)
+    pkg_dir = final_dir
     return {
         "schema": PACKAGE_SCHEMA,
         "id": pkg_id,
@@ -648,6 +715,9 @@ def verify_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
             "执行包清单的摘要与内容不一致；包可能在生成后被改过。",
             {"claimed": claimed, "actual": actual},
         )
+    info = __import__("evolve.workspace.package_lifecycle", fromlist=["inspect_package"]).inspect_package(ws, package_id)
+    if info["integrity"]["status"] != "reproducible":
+        raise WorkspaceError("E_PACKAGE_TAMPERED", "包完整性检查失败：" + info["integrity"]["status"])
     return {"manifest": data, "digest": claimed, "path": str(path)}
 
 
@@ -675,7 +745,13 @@ def _record_digest(payload: Dict[str, Any]) -> str:
     return sha256_text(json.dumps(value, sort_keys=True, ensure_ascii=False))
 
 
-def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual",
+def record_result(ws: Workspace, payload: Dict[str, Any], origin="manual",
+                  package_id="", evidence="", candidate_source=None):
+    with exclusive(ws.runtime_path("locks", "record.lock")):
+        return _record_result(ws, copy.deepcopy(payload), origin, package_id, evidence, candidate_source)
+
+
+def _record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual",
                   package_id: str = "", evidence: str = "",
                   candidate_source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """把一份结果写回 RSIStore，并把来源、执行包与证据绑定到记录上。
@@ -696,6 +772,17 @@ def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual"
         if not package_id:
             raise WorkspaceError("E_ARGS", "origin=execution 必须给 package_id")
         package = verify_package(ws, package_id)
+        run_id = str(payload.get("runId") or "")
+        run_path = ws.runtime_path("runs", run_id)
+        run_meta = run_path / "run.yaml"
+        meta = yaml.safe_load(run_meta.read_text(encoding="utf-8")) if run_meta.is_file() else {}
+        if (meta.get("status") not in ("completed", "recorded") or
+                meta.get("parentPackageId") != package_id or
+                meta.get("parentPackageDigest") != package["digest"] or
+                meta.get("resultDigest") != _record_digest(payload)):
+            raise WorkspaceError("E_EXECUTION_EVIDENCE", "缺少已完成 Run 或结果/输入绑定不一致")
+        if meta.get("functional") and (payload.get("decision") != "insufficient"):
+            raise WorkspaceError("E_EXECUTION_EVIDENCE", "功能验收不得写成正式 Gate accept")
         snapshot = payload.get("inputs") or package["manifest"].get("snapshot") or {}
     else:
         if not str(evidence).strip():

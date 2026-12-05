@@ -255,6 +255,7 @@ def inspect_seed(ws: Workspace, spec: Dict[str, Any]) -> Dict[str, Any]:
         "scope": scope,
         "target": target_id,
         "preview": text if len(text) <= 8000 else text[:8000] + "\n…（预览已截断）",
+        "sourceText": full_text,
         "contextPreview": (full_text if len(full_text) <= 12000
                            else full_text[:12000] + "\n…（上下文预览已截断）"),
         "truncated": len(text) > 8000,

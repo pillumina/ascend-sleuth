@@ -408,3 +408,12 @@ def api_drafts(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
         path.unlink(missing_ok=True)
         return {"deleted": True}
     raise WorkspaceError("E_ARGS", "action 必须是 list/get/save/delete")
+
+
+def api_compile(ws, payload):
+    from .package import _build_package
+    import copy
+    draft = payload.get("draft")
+    if not isinstance(draft, dict):
+        raise WorkspaceError("E_ARGS", "draft 必须是对象")
+    return _build_package(ws, copy.deepcopy(draft), dry_run=True)

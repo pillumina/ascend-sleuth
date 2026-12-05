@@ -47,15 +47,15 @@ class PackageLifecycleTest(unittest.TestCase):
 
         restored = package_lifecycle.restore_draft(self.ws, built["id"])
         self.assertEqual(restored["draft"]["algorithm"], "gepa")
-        self.assertEqual(restored["draft"]["seed"]["selection"],
+        self.assertEqual(restored["draft"]["seed"]["originalSelection"],
                          {"startLine": 1, "endLine": 20})
 
         derived = package_lifecycle.build_derived(
             self.ws, built["id"], {"override.params.population": 8})
         self.assertNotEqual(derived["id"], built["id"])
         self.assertEqual(derived["provenance"]["parentPackageId"], built["id"])
-        self.assertEqual(derived["provenance"]["changedVariables"],
-                         ["override.params.population"])
+        self.assertIn("override.params.population", derived["provenance"]["changedVariables"])
+        self.assertIn("arms.1.params.population", derived["provenance"]["changedVariables"])
         derived_manifest = package_lifecycle._load(self.ws, derived["id"])
         self.assertEqual(derived_manifest["effective"]["params"]["population"], 8)
         self.assertEqual(package_lifecycle.inspect_package(

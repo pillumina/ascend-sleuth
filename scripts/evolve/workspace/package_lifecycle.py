@@ -8,6 +8,9 @@
 from __future__ import annotations
 
 import hashlib
+import copy
+import re
+import uuid
 import json
 import shutil
 import zipfile
@@ -19,6 +22,7 @@ import yaml
 
 from .context import RUNTIME_DIRNAME, Workspace, WorkspaceError, sha256_text
 from . import package as package_mod
+from .integrity import exclusive, file_sha, digest, dependencies
 from .seeds import head_rev
 
 SCHEMA = "rsi-package-lifecycle-v1"
@@ -110,13 +114,27 @@ def inspect_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
     else:
         checks.append({"id": "manifest", "status": "ok", "detail": "package.yaml 摘要一致"})
 
+    for rel, expected in (raw.get("files") or {}).items():
+        path = (pkg_dir / rel).resolve()
+        if not path.is_relative_to(pkg_dir.resolve()) or path.is_symlink():
+            checks.append({"id": "files", "status": "inconsistent", "detail": "包文件路径越界"})
+        elif not path.is_file() or file_sha(path) != expected:
+            checks.append({"id": "files", "status": "inconsistent", "detail": "执行文件缺失或变化：" + rel})
+    if not raw.get("files"):
+        checks.append({"id": "files", "status": "needs_rebind", "detail": "历史包没有执行文件摘要清单"})
+    recorded_dependencies = (raw.get("snapshot") or {}).get("dependencies")
+    if recorded_dependencies != dependencies(ws.root):
+        checks.append({"id": "dependencies", "status": "needs_rebind", "detail": "代码或评测依赖已变化/未记录"})
     seed = raw.get("seed") or {}
     seed_path = pkg_dir / "seed" / "seed.json"
     if seed_path.is_file():
         try:
             meta = yaml.safe_load(seed_path.read_text(encoding="utf-8")) or {}
             candidate = meta.get("file")
-            content = (pkg_dir / candidate).read_bytes() if candidate else b""
+            candidate_path = (pkg_dir / str(candidate or "")).resolve()
+            if not candidate_path.is_relative_to(pkg_dir.resolve()):
+                raise ValueError("Seed path outside package")
+            content = candidate_path.read_bytes() if candidate else b""
             got = hashlib.sha256(content).hexdigest()
             expected = seed.get("sha256") or seed.get("digest")
             if expected and got == expected:
@@ -257,7 +275,7 @@ def package_detail(ws: Workspace, package_id: str) -> Dict[str, Any]:
 def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
     raw = _load(ws, package_id)
     snapshot = raw.get("snapshot") or {}
-    draft = dict(snapshot.get("draft") or {})
+    draft = copy.deepcopy(snapshot.get("draft") or {})
     spec = raw.get("experimentSpec") or {}
     if spec.get("arms"):
         arms = []
@@ -267,8 +285,7 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
                          "params": dict(arm.get("params") or {}),
                          "budget": dict(arm.get("budget") or {}),
                          "roles": dict(arm.get("roles") or {})})
-        if not (len(arms) == 2 and {a["name"] for a in arms} == {"control", "candidate"}):
-            draft["arms"] = arms
+        draft["arms"] = arms
         draft["primaryArm"] = spec.get("primary_arm") or ""
         draft["composition"] = spec.get("composition") or "parallel"
     draft["id"] = str(draft.get("id") or raw.get("draftId") or package_id) + "-restored"
@@ -278,17 +295,16 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
     if candidate and candidate.is_file():
         text = candidate.read_text(encoding="utf-8")
         original = seed.get("path")
-        if not original or not (ws.root / original).is_file():
-            seed = {"kind": "inline", "text": text,
-                    "target": seed.get("target") or draft.get("target"),
-                    "region": seed.get("region"),
-                    "originalPath": original,
-                    "originalRev": seed.get("rev"),
-                    "originalSelection": seed.get("selection"),
-                    "selection": None,
-                    "scope": seed.get("scope") or raw.get("seed", {}).get("scope"),
-                    "restoredFrom": str(original or "")}
-            draft["seed"] = seed
+        seed = {"kind": "inline", "text": text,
+                "target": seed.get("target") or draft.get("target"),
+                "region": seed.get("region"),
+                "originalPath": original,
+                "originalRev": seed.get("rev"),
+                "originalSelection": seed.get("selection"),
+                "selection": None,
+                "scope": seed.get("scope") or raw.get("seed", {}).get("scope"),
+                "restoredFrom": str(original or "")}
+        draft["seed"] = seed
     draft["seedSource"] = {
         "path": seed.get("path") or seed.get("originalPath"),
         "rev": seed.get("rev") or seed.get("originalRev"),
@@ -299,6 +315,11 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
         "component": draft.get("component"),
         "mutationScope": (seed.get("scope") or {}).get("mutationScope"),
     }
+    draft["mutationScope"] = copy.deepcopy(spec.get("mutation_scope") or {})
+    draft["frozenEffective"] = copy.deepcopy(raw.get("effective") or {})
+    policy_file = _package_dir(ws, package_id) / "config" / "policy.yaml"
+    if policy_file.is_file():
+        draft["frozenPolicy"] = yaml.safe_load(policy_file.read_text(encoding="utf-8"))
     draft["sourcePackage"] = {
         "packageId": package_id, "packageDigest": raw.get("digest"),
         "restoredAt": _now(),
@@ -335,14 +356,14 @@ def _set_path(target: Any, path: str, value: Any) -> None:
 
 def derive_draft(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
     restored = restore_draft(ws, package_id)
-    draft = restored["draft"]
+    draft = copy.deepcopy(restored["draft"])
     before = {}
     applied = []
     for path, value in (changes or {}).items():
         before[path] = _read_path(draft, str(path))
         _set_path(draft, str(path), value)
         applied.append({"path": path, "before": before[path], "after": value})
-    draft["id"] = f"{package_id}-derived-{sha256_text(json.dumps(changes, sort_keys=True))[:8]}"
+    draft["id"] = "derived-" + sha256_text(package_id + json.dumps(changes, sort_keys=True))[:24]
     return {"schema": SCHEMA, "draft": draft, "changes": applied,
             "source": restored["source"], "before": before,
             "draftDiff": _diff_paths(restored["draft"], draft, [c["path"] for c in applied])}
@@ -395,6 +416,8 @@ def _deep_diff(before: Any, after: Any, path: str = "") -> List[Dict[str, Any]]:
 
 def build_derived(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
     raw = _load(ws, package_id)
+    if inspect_package(ws, package_id)["integrity"]["status"] != "reproducible":
+        raise WorkspaceError("E_PACKAGE_NOT_RUNNABLE", "父包需要重新绑定，拒绝隐式改变派生条件")
     derived = derive_draft(ws, package_id, changes)
     # 冻结原包的有效配置与样本条件，派生不重新读当前工作区默认值。
     if isinstance(raw.get("effective"), dict):
@@ -402,8 +425,14 @@ def build_derived(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Di
         for path, value in (changes or {}).items():
             if path.startswith("override.params."):
                 frozen.setdefault("params", {})[path.rsplit(".", 1)[-1]] = value
+                for arm in derived["draft"].get("arms") or []:
+                    if arm["name"] == derived["draft"].get("primaryArm") or len(derived["draft"]["arms"]) == 1:
+                        arm.setdefault("params", {})[path.rsplit(".", 1)[-1]] = value
             elif path.startswith("override.budget."):
                 frozen.setdefault("budget", {})[path.rsplit(".", 1)[-1]] = value
+                for arm in derived["draft"].get("arms") or []:
+                    if arm["name"] == derived["draft"].get("primaryArm"):
+                        arm.setdefault("budget", {})[path.rsplit(".", 1)[-1]] = value
         derived["draft"]["frozenEffective"] = frozen
     if isinstance(raw.get("experimentSpec"), dict):
         derived["draft"]["samples"] = dict(raw["experimentSpec"].get("samples") or
@@ -427,12 +456,12 @@ def build_derived(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Di
 
 def rerun_plan(ws: Workspace, package_id: str) -> Dict[str, Any]:
     info = inspect_package(ws, package_id)
-    if info["integrity"]["status"] in ("inconsistent", "blocked"):
+    if info["integrity"]["status"] != "reproducible":
         raise WorkspaceError("E_PACKAGE_NOT_RUNNABLE",
                              "执行包完整性/准备状态不允许重跑：" +
                              info["integrity"]["status"])
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    run_id = f"R-{package_id}-{stamp}"
+    run_id = f"R-{stamp}-{uuid.uuid4().hex[:12]}"
     target = ws.runtime_path("runs", run_id)
     if target.exists():
         raise WorkspaceError("E_RUN_EXISTS", f"Run 目录已存在：{run_id}")
@@ -449,13 +478,17 @@ def rerun_plan(ws: Workspace, package_id: str) -> Dict[str, Any]:
     meta = {"schema": SCHEMA, "runId": run_id, "parentPackageId": package_id,
             "parentPackageDigest": info["digest"], "createdAt": _now(),
             "status": "prepared",
-            "packagePath": str(target), "originalPackagePath": str(source)}
+            "packagePath": str(target), "originalPackagePath": str(source),
+            "functional": False}
     (target / "run.yaml").write_text(yaml.safe_dump(meta, allow_unicode=True,
                                                     sort_keys=False), encoding="utf-8")
     task = ""
     if (source / "AGENT-TASK.md").is_file():
         task = (source / "AGENT-TASK.md").read_text(encoding="utf-8").replace(
             source.as_posix(), target.as_posix()).replace(str(source), str(target))
+        task = (f'python scripts/rsi_workspace.py run --run {run_id} '
+                f'--driver functional --root "{ws.root}" --base "{ws.base}"\n'
+                '确定性功能验证；不代表模型效果，不产生发布授权。\n')
         (target / "RUN-TASK.md").write_text(task, encoding="utf-8")
     return {"schema": SCHEMA, **meta, "task": task,
             "note": "这是独立 Run 副本；原包不变。结果记录时用 runId 绑定。"}
@@ -527,7 +560,13 @@ def import_package(ws: Workspace, archive_path: str,
             raise WorkspaceError("E_EXPORT", f"压缩包含清单外文件：{name}")
         target_root = Path(root).expanduser().resolve() if root else ws.root
         target_base = Path(base).expanduser().resolve() if base else ws.base
-        tmp = target_base / RUNTIME_DIRNAME / "packages" / (".import-" + source.stem)
+        manifest_bytes = archive.read("package.yaml")
+        candidate_manifest = yaml.safe_load(manifest_bytes.decode("utf-8"))
+        if not isinstance(candidate_manifest, dict) or not package_mod.NAME_RE.fullmatch(str(candidate_manifest.get("id") or "")):
+            raise WorkspaceError("E_EXPORT", "不合法的 Package ID")
+        if not candidate_manifest.get("digest") or _manifest_digest(candidate_manifest) != candidate_manifest["digest"]:
+            raise WorkspaceError("E_PACKAGE_TAMPERED", "导入清单摘要无效")
+        tmp = target_base / RUNTIME_DIRNAME / "packages" / (".import-" + uuid.uuid4().hex)
         tmp.parent.mkdir(parents=True, exist_ok=True)
         if tmp.exists():
             shutil.rmtree(tmp)
@@ -555,9 +594,11 @@ def import_package(ws: Workspace, archive_path: str,
                            "packageDigest": export.get("packageDigest"),
                            "sourceRoot": export.get("sourceRoot"),
                            "sourceBase": export.get("sourceBase")}
-    raw["id"] = new_id = f"{raw.get('id')}-imported-{_manifest_digest(raw)[:8]}"
+    raw["id"] = new_id = "imported-" + _manifest_digest(raw)[:24]
     raw["digest"] = _manifest_digest(raw)
     final = target_base / RUNTIME_DIRNAME / "packages" / new_id
+    if not final.resolve().is_relative_to((target_base / RUNTIME_DIRNAME / "packages").resolve()):
+        raise WorkspaceError("E_EXPORT", "导入目标越界")
     if final.exists():
         shutil.rmtree(tmp)
         raise WorkspaceError("E_PACKAGE_EXISTS", f"导入目标已存在：{new_id}")
@@ -566,5 +607,5 @@ def import_package(ws: Workspace, archive_path: str,
                                                        sort_keys=False), encoding="utf-8")
     return {"schema": SCHEMA, "packageId": new_id,
             "path": str(final), "remapped": {"root": str(target_root), "base": str(target_base)},
-            "source": export, "integrity": inspect_package(ws, new_id)["integrity"],
+            "source": export, "integrity": inspect_package(Workspace(target_root, target_base), new_id)["integrity"],
             "note": "导入包按新路径重算清单摘要；仍可能因样本/代码变化需要重新绑定。"}
