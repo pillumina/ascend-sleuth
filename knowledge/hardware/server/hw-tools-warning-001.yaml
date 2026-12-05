@@ -1,0 +1,37 @@
+# 整机：事件 NpuToolsWarning，npu-smi / hccn_tool / ascend-dmi 不可用
+# 来源：华为云 AICS 事件说明 https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+family: 整机-工具不可用
+cases:
+  - id: hw-tools-warning-001
+    category: server
+    title: NPU 工具不可用（NpuToolsWarning）：npu-smi / hccn_tool / ascend-dmi
+    verified: true
+    signature:
+      primary: '(?i)NpuToolsWarning'
+    symptoms:
+      - 云监控出现 NpuToolsWarning 事件
+      - npu-smi、hccn_tool 或 ascend-dmi 不可用
+    cause: NPU 驱动异常或 ToolBox 未正确安装，导致工具无法使用
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info; hccn_tool -h; ascend-dmi -h'
+      expect: '至少一个工具报不可用'
+    differential: 先分清是驱动问题（npu-smi 也不可用）还是只有 ascend-dmi 不可用（查 ToolBox 安装）。
+    platforms: []
+    sample_log:
+      - 'NpuToolsWarning'
+    evidence_commands:
+      - cmd: 'npu-smi info'
+        side_effect: none
+      - cmd: 'hccn_tool -h 2>&1 | head'
+        side_effect: none
+      - cmd: 'ascend-dmi -h 2>&1 | head'
+        side_effect: none
+    actions:
+      - do: 检查驱动是否正常；驱动正常时重装 ToolBox，再复验三个工具
+        severity: service-affecting
+        fix_side_effects: 重装工具包可能需要停机，业务短暂中断
+    refs: []
+    related: []
+    source: https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+    last_verified: 2026-12-05
