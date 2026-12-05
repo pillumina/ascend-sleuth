@@ -9,3 +9,4 @@
 # 本分片：hardware__a2__server
 id: hw-drvfw-mismatch-001 | category: server | title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败 | symptoms: npu-smi info 取不到设备信息 | sig: (?i)dcmi module initialize failed; (?i)NpuDriverFirmwareMismatch | tags: 整机-驱动与固件配套 | platforms: A2-910B
 id: hw-fw-order-install-001 | category: server | title: 先升级驱动再装固件失败：none of the chips are up | symptoms: 覆盖安装或升级时先升级驱动，再安装固件失败 | sig: (?i)none of the chips are up; (?i)firmwareDeviceReady failed | tags: 整机-驱动与固件配套 | platforms: A2-910B
+id: hw-server-container-ns-limit-001 | category: server | title: 容器数超过 128 后设备枚举失败（Alloc ns id fail） | symptoms: 同时使用 NPU 的容器超过 128 后，第 129 个及以后无法枚举设备 | sig: (?i)Alloc ns id fail; (?i)Can't get ascend_hal device count | tok: 500000 | tags: 整机-容器并发 | platforms: A2-910B

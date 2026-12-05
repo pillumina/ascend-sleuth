@@ -802,6 +802,23 @@ namespaces:
       platforms: []
       file: knowledge/hardware/cluster/hw-cluster-fabric-switch-overtemp-001.yaml
       hash: 289a801d5e52
+    - id: hw-cluster-rank-params-001
+      title: 各 rank 算子参数不一致（EI0005）
+      category: cluster
+      tags:
+      - 集群-参数一致性
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 报错 The parameters of operator ... are inconsistent between ranks
+      sig:
+      - (?i)parameters of operator .* are inconsistent between ranks
+      tok:
+      - EI0005
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-rank-params-001.yaml
+      hash: 7b0308563190
     - id: hw-cluster-ranktable-invalid-001
       title: ranktable 变量取值非法：IP 或配置项不合法
       category: cluster
@@ -1215,6 +1232,42 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/link/hw-link-pcie-init-alarm-001.yaml
       hash: d77713d229f7
+    - id: hw-link-pcie-label-fail-001
+      title: PCIe 卡电子标签读取失败（ALM-0x08000007）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x08000007（轻微）
+      sig:
+      - (?i)ALM-0x08000007
+      - (?i)Failed to obtain electronic label data
+      tok:
+      - '0x08000007'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-pcie-label-fail-001.yaml
+      hash: 14e43c5b3c85
+    - id: hw-link-pcie-mce-aer-001
+      title: PCIe 卡 MCE/AER 故障（ALM-0x08000001）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x08000001（紧急）
+      sig:
+      - (?i)ALM-0x08000001
+      - (?i)PCIe Card MCE/AER Fault
+      tok:
+      - '0x08000001'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-pcie-mce-aer-001.yaml
+      hash: 43307f1b1426
     - id: hw-link-port-down-001
       title: transport 初始化失败：The network port is down
       category: link
@@ -1250,6 +1303,24 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/link/hw-link-rdma-connect-wait-001.yaml
       hash: 6b1f20da5289
+    - id: hw-link-reducescatter-701-001
+      title: A5 950DT 两卡 ReduceScatter 8MiB 失败：SoleMeshConcur 资源不匹配
+      category: link
+      tags:
+      - 链路-ReduceScatter
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 两卡 ReduceScatter 1/2/4MiB 通过，8MiB 失败
+      sig:
+      - (?i)AicpuReduceScatterSoleMeshConcur
+      tok:
+      - '507018'
+      platforms:
+      - A5-950
+      file: knowledge/hardware/link/hw-link-reducescatter-701-001.yaml
+      hash: cd6bf7afd512
     - id: hw-link-roce-qp-oom-001
       title: HIXL RoCE QP 分配失败：先查 NPU 内存耗尽，不是网络不通
       category: link
@@ -1417,6 +1488,24 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/power/hw-power-adapter-cpld-001.yaml
       hash: 5d1d10e583bb
+    - id: hw-power-bmc-overtemp-001
+      title: BMC 核心温度过高（ALM-0x1A000041）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A000041（轻微）
+      sig:
+      - (?i)ALM-0x1A000041
+      - (?i)BMC核心温度过高
+      tok:
+      - '0x1A000041'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-bmc-overtemp-001.yaml
+      hash: 89d74e686c40
     - id: hw-power-cable-connect-001
       title: 电源线缆连接错误（ALM-0x28000017）
       category: power
@@ -1803,6 +1892,24 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/power/hw-power-psu-contact-001.yaml
       hash: 2952a2566b56
+    - id: hw-power-psu-prewarning-001
+      title: PSU 预警（ALM-0x0300000B）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0300000B
+      sig:
+      - (?i)ALM-0x0300000B
+      - (?i)Power Supply Prewarning
+      tok:
+      - '0x0300000B'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-psu-prewarning-001.yaml
+      hash: 7cad47a440dc
     - id: hw-power-psu-undervoltage-001
       title: PSU 输出欠压或无输出（ALM-0x03000017）
       category: power
@@ -2030,6 +2137,76 @@ namespaces:
       platforms: []
       file: knowledge/hardware/server/hw-npu-socket-bind-001.yaml
       hash: 5a38d95afcdc
+    - id: hw-server-config-invalid-001
+      title: 配置项取值非法（EI0016）
+      category: server
+      tags:
+      - 整机-HCCL配置
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Value ... for config ... is invalid. Expected value'': ''...''}'
+      sig:
+      - (?i)for config .* is invalid
+      tok:
+      - EI0016
+      platforms: []
+      file: knowledge/hardware/server/hw-server-config-invalid-001.yaml
+      hash: 3dcb5d91be71
+    - id: hw-server-container-ns-limit-001
+      title: 容器数超过 128 后设备枚举失败（Alloc ns id fail）
+      category: server
+      tags:
+      - 整机-容器并发
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 同时使用 NPU 的容器超过 128 后，第 129 个及以后无法枚举设备
+      sig:
+      - (?i)Alloc ns id fail
+      - (?i)Can't get ascend_hal device count
+      tok:
+      - '500000'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/server/hw-server-container-ns-limit-001.yaml
+      hash: 5c80f46e4abc
+    - id: hw-server-env-var-invalid-001
+      title: 环境变量取值非法（EI0001）
+      category: server
+      tags:
+      - 整机-HCCL配置
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''报错 Value ... for environment variable ... is invalid. Expected value'': ''...''}'
+      sig:
+      - (?i)for environment variable .* is invalid
+      tok:
+      - EI0001
+      platforms: []
+      file: knowledge/hardware/server/hw-server-env-var-invalid-001.yaml
+      hash: aa7e9aabbb26
+    - id: hw-server-operator-params-001
+      title: 集合通信算子参数非法（EI0003）
+      category: server
+      tags:
+      - 整机-HCCL参数
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 报错 Failed to verify parameters of operator ... Value ... is invalid.
+      sig:
+      - (?i)Failed to verify parameters of operator
+      tok:
+      - EI0003
+      platforms: []
+      file: knowledge/hardware/server/hw-server-operator-params-001.yaml
+      hash: aba3662a2715
     - id: hw-server-resource-exhausted-001
       title: 资源分配失败：Resources are exhausted
       category: server

@@ -9,6 +9,7 @@
 # 本分片：hardware__power
 id: hw-power-12v-overvoltage-001 | category: power | title: NPU 12V 过压（ALM-0x5600000B） | symptoms: iBMC 上报 ALM-0x5600000B | sig: (?i)ALM-0x5600000B; (?i)12V voltage.*exceeds the overvoltage threshold | tok: 0x5600000B | tags: 供电-过压
 id: hw-power-adapter-cpld-001 | category: power | title: 电源转接板 CPLD 自检异常（ALM-0x1900000D） | symptoms: iBMC 上报 ALM-0x1900000D（Major） | sig: (?i)ALM-0x1900000D; (?i)Power supply Expansion board CPLD self-test | tok: 0x1900000D | tags: 硬件告警 | platforms: A3-910C
+id: hw-power-bmc-overtemp-001 | category: power | title: BMC 核心温度过高（ALM-0x1A000041） | symptoms: iBMC 上报 ALM-0x1A000041（轻微） | sig: (?i)ALM-0x1A000041; (?i)BMC核心温度过高 | tok: 0x1A000041 | tags: 硬件告警
 id: hw-power-cable-connect-001 | category: power | title: 电源线缆连接错误（ALM-0x28000017） | symptoms: iBMC 上报 ALM-0x28000017 | sig: (?i)ALM-0x28000017; (?i)电源线缆连接错误 | tok: 0x28000017 | tags: 供电-线缆
 id: hw-power-dimm-vpp-overvoltage-001 | category: power | title: DIMM VPP1 过压（ALM-0x0100001B） | symptoms: iBMC 上报 ALM-0x0100001B | sig: (?i)ALM-0x0100001B; (?i)DIMM VPP1 Overvoltage | tok: 0x0100001B | tags: 硬件告警
 id: hw-power-dimm-vpp-under-001 | category: power | title: DIMM VPP1 欠压（ALM-0x01000019） | symptoms: iBMC 上报 ALM-0x01000019 | sig: (?i)ALM-0x01000019; (?i)DIMM VPP 1 voltage .* lower than the undervoltage threshold | tok: 0.9; 0x01000019; 1.2 | tags: 硬件告警
@@ -30,6 +31,7 @@ id: hw-power-pcie-cpu-overtemp-001 | category: power | title: PCIe 标卡 CPU �
 id: hw-power-pcie-temp-read-fail-001 | category: power | title: PCIe 标卡温度读取失败（ALM-0x08000005） | symptoms: iBMC/事件上报 ALM-0x08000005 | sig: (?i)ALM-0x08000005; (?i)PCIe标卡温度读取失败 | tok: 0x08000005 | tags: 硬件告警
 id: hw-power-psu-comm-fail-001 | category: power | title: PSU 通信失败（ALM-0x03000013） | symptoms: iBMC 上报 ALM-0x03000013 | sig: (?i)ALM-0x03000013; (?i)Communication with PSU Failed | tok: 0x03000013 | tags: 硬件告警
 id: hw-power-psu-contact-001 | category: power | title: 电源模块接触不良（ALM-0x0300004D） | symptoms: iBMC 上报 ALM-0x0300004D | sig: (?i)ALM-0x0300004D; (?i)电源模块接触不良 | tok: 0x0300004D | tags: 硬件告警 | platforms: A2-910B
+id: hw-power-psu-prewarning-001 | category: power | title: PSU 预警（ALM-0x0300000B） | symptoms: iBMC 上报 ALM-0x0300000B | sig: (?i)ALM-0x0300000B; (?i)Power Supply Prewarning | tok: 0x0300000B | tags: 硬件告警
 id: hw-power-psu-undervoltage-001 | category: power | title: PSU 输出欠压或无输出（ALM-0x03000017） | symptoms: iBMC 上报 ALM-0x03000017 | sig: (?i)ALM-0x03000017; (?i)Power Output Undervoltage or No Output | tok: 0x03000017 | tags: 硬件告警 | platforms: A2-910B
 id: hw-power-standby-1v8-001 | category: power | title: 待机 1.8V 读取失败（ALM-0x100000A5） | symptoms: iBMC 上报 ALM-0x100000A5 | sig: (?i)ALM-0x100000A5; (?i)STANDBY 1.8V电压读取失败 | tok: 0x100000A5; STANDBY | tags: 硬件告警
 id: hw-power-switch-mezz-12v-001 | category: power | title: 交换扣卡 12V 电压过低（ALM-0x1F00000F） | symptoms: iBMC/事件上报 ALM-0x1F00000F | sig: (?i)ALM-0x1F00000F; (?i)交换扣卡12V电压过低 | tok: 0x1F00000F | tags: 硬件告警
