@@ -565,6 +565,25 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/chip/hw-chip-disp-ras-81338002-001.yaml
       hash: b962cf9f4c04
+    - id: hw-chip-ecc-threshold-001
+      title: NPU ECC 历史计数超门限（ALM-0x5600001B）
+      category: chip
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5600001B（严重）
+      sig:
+      - (?i)ALM-0x5600001B
+      - (?i)historical ECC count .* reaches the threshold
+      tok:
+      - '0x5600001B'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/chip/hw-chip-ecc-threshold-001.yaml
+      hash: 9c9e24b032f0
     - id: hw-chip-health-degraded-001
       title: NPU 芯片健康状态降级（ALM-0x56000007）
       category: chip
@@ -776,6 +795,44 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-notify-timeout-001.yaml
       hash: 4e30ab7c25ec
+    - id: hw-link-onboard-optical-temp-001
+      title: 板载光模块高温严重告警（ALM-0x100F0027）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100F0027
+      sig:
+      - (?i)ALM-0x100F0027
+      - (?i)optical module .* temperature .* exceeds
+      tok:
+      - '0x100F0027'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/link/hw-link-onboard-optical-temp-001.yaml
+      hash: 222267eb128c
+    - id: hw-link-optical-access-fail-001
+      title: 光模块访问失败（ALM-0x29000023）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x29000023（Minor）
+      sig:
+      - (?i)ALM-0x29000023
+      - (?i)Failed to access the internal register of the .* optical module
+      tok:
+      - '0x29000023'
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/link/hw-link-optical-access-fail-001.yaml
+      hash: 632bb59cfccf
     - id: hw-link-p2p-plane-001
       title: P2P 通信失败：两端不在同一平面（not on the same plane）
       category: link
@@ -792,6 +849,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-p2p-plane-001.yaml
       hash: 48e0d1b9c43f
+    - id: hw-link-pcie-aer-alarm-001
+      title: NPU PCIe 链路 AER 错误（ALM 0x000E002D）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 告警说明 PCIe 链路状态存在 AER 错误
+      sig:
+      - (?i)0x000E002D
+      - (?i)NPU PCIe链路状态存在AER错误
+      tok:
+      - '0x000E002D'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-pcie-aer-alarm-001.yaml
+      hash: 421921ab8b89
     - id: hw-link-port-down-001
       title: transport 初始化失败：The network port is down
       category: link
@@ -956,6 +1031,25 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-12v-overvoltage-001.yaml
       hash: 7af5697ac871
+    - id: hw-power-adapter-cpld-001
+      title: 电源转接板 CPLD 自检异常（ALM-0x1900000D）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1900000D（Major）
+      sig:
+      - (?i)ALM-0x1900000D
+      - (?i)Power supply Expansion board CPLD self-test
+      tok:
+      - '0x1900000D'
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/power/hw-power-adapter-cpld-001.yaml
+      hash: 5d1d10e583bb
     - id: hw-power-cable-connect-001
       title: 电源线缆连接错误（ALM-0x28000017）
       category: power
@@ -993,6 +1087,79 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/power/hw-power-hiam-voltage-001.yaml
       hash: 518eaeb94d37
+    - id: hw-power-npu-core-temp-001
+      title: NPU 核心温度过高（ALM-0x56000001）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x56000001（轻微）
+      sig:
+      - (?i)ALM-0x56000001
+      - (?i)NPU核心温度过高
+      tok:
+      - '0x56000001'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-npu-core-temp-001.yaml
+      hash: 57f45e9d4b9b
+    - id: hw-power-npu-overheat-shutdown-001
+      title: NPU 过热关机（ALM-0x56000009）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x56000009（紧急）
+      sig:
+      - (?i)ALM-0x56000009
+      - (?i)NPU过热关机
+      tok:
+      - '0x56000009'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-npu-overheat-shutdown-001.yaml
+      hash: 13f61174d2ac
+    - id: hw-power-npu-vrd-temp-001
+      title: NPU VRD 温度过高（ALM-0x56000015）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x56000015（轻微）
+      sig:
+      - (?i)ALM-0x56000015
+      - (?i)NPU VRD温度过高
+      tok:
+      - '0x56000015'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-npu-vrd-temp-001.yaml
+      hash: b77f09484b83
+    - id: hw-power-psu-contact-001
+      title: 电源模块接触不良（ALM-0x0300004D）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0300004D
+      sig:
+      - (?i)ALM-0x0300004D
+      - (?i)电源模块接触不良
+      tok:
+      - '0x0300004D'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/power/hw-power-psu-contact-001.yaml
+      hash: 2952a2566b56
     - id: hw-temp-over-limit-001
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
       category: power
