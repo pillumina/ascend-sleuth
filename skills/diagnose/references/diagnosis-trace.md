@@ -16,14 +16,14 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 ### `triage` 事件（Tier-1 路由决策）
 
-字段 `{action: triage, domain, domain_source, workload_type, workload_type_source, branch, category, routed, output, reason}`：
+字段 `{action: triage, domain, domain_source, layer, workload_type, workload_type_source, branch, category, routed, output, reason}`：
 
 - **`routed` 必写**，值是被路由到的 namespace 列表（按该负载类型 `search_namespaces` 的顺序，如 `["inference/vllm-ascend", "common"]`）。负载类型必须在 `routed` 的目录前缀里看得到。
 - **没命中任何分支也要写 `routed: []`，不要省略这个字段**——省略会被结算读成「未记录」，而「未记录」与「没错」在数据上同形（路由准确率的分母与 router 错例池都取这个字段）。
 - 命中分支后走了语义兜底，另记 `triage_semantic`（带 `namespace` + `category`）：它同样计入路由准确率，**不要只留 triage 而不带 routed**。
 - 完全无法分类时写 `routed: []`，并在 `reason` 里写明「无可用 namespace（原因）」，然后按流程走 Tier 3。
 
-**`domain` 与 `domain_source`**：判域发生时写。`domain` 取 `hardware` / `software`；`domain_source` 取 `signature`（日志签名命中）/ `user`（工程师指定）/ `corrected`（证据反转后改判）/ `fallback`（硬件表未命中，回落软件域）。软件域未发生判域时不写这两个字段。
+**`domain` 与 `domain_source`**：判域发生时写。硬件域同时写 `layer`（chip / board / server / link / power / cluster），`category` 留空——它只装软件性质（interrupt / precision / performance），混进层级会让软件侧的统计不可比。`domain` 取 `hardware` / `software`；`domain_source` 取 `signature`（日志签名命中）/ `user`（工程师指定）/ `corrected`（证据反转后改判）/ `fallback`（硬件表未命中，回落软件域）。软件域未发生判域时不写这两个字段。
 
 **`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace——它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
 

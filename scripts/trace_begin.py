@@ -260,6 +260,7 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
                  kb_behind: int | str = "unknown", kb_sync_state: str = "off",
                  kb_sync_reason: str = "", kb_merge: str = "none",
                  framework: str = "", platform: str = "", category: str = "",
+                 domain: str = "", layer: str = "",
                  summary: str = "", model: str = "",
                  tokens_start: int | None = None) -> str:
     """顶层 header → YAML 文本。纯函数：给定输入就有确定输出（测试直接打它）。
@@ -292,6 +293,8 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
         "detected_framework: " + q(framework),
         "detected_platform: " + q(platform),
         "detected_category: " + q(category),
+        "domain: " + q(domain) + "   # hardware | software；仅判归属发生时写入",
+        "layer: " + q(layer) + "   # chip | board | server | link | power | cluster；硬件域专用",
         "workload_type: \"\"         # training | inference（来自工程师的事实，不由症状词判）",
         "workload_type_source: \"\"   # evidence | user | framework | unknown",
         "resolved_at: \"\"",
@@ -323,7 +326,9 @@ def main() -> int:
     ap.add_argument("--slug", help="会话名，形如 2026-10-30-<issue 号>-<短名>（= 文件名）")
     ap.add_argument("--framework", default="", help="detected_framework（材料里有就填）")
     ap.add_argument("--platform", default="", help="detected_platform（如 A2-910B）")
-    ap.add_argument("--category", default="", help="detected_category（interrupt | precision | performance）")
+    ap.add_argument("--category", default="", help="detected_category（interrupt | precision | performance；硬件域留空）")
+    ap.add_argument("--domain", default="", help="domain（hardware | software；仅判归属时填）")
+    ap.add_argument("--layer", default="", help="layer（chip | board | server | link | power | cluster；硬件域专用）")
     ap.add_argument("--summary", default="", help="问题背景一段（可后补，别留空到收尾）")
     ap.add_argument("--harness-session", default="", help="非 DSH agent 显式给会话号；DSH 下省略，取 $DSH_SESSION_ID")
     ap.add_argument("--model", default="", help="非 DSH agent 显式给模型名；DSH 下省略，从会话记录取")
@@ -395,7 +400,8 @@ def main() -> int:
     text = build_header(slug=args.slug, harness_session=session, created_at=now_stamp(),
                         kb_rev=kb, kb_rev_dirty=kb_dirty, **kb_fields(result),
                         framework=args.framework, platform=args.platform,
-                        category=args.category, summary=args.summary,
+                        category=args.category, domain=args.domain, layer=args.layer,
+                        summary=args.summary,
                         model=model, tokens_start=tokens_start)
 
     if args.print_only:

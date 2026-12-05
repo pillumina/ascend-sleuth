@@ -2,7 +2,8 @@
 
 > **何时读**：步骤 2 判归属命中硬件域之后（`knowledge/_index/hardware.list` 的 `sig` 列命中）。
 > **完成判据**：层级已定；签名已在硬件条目上扫过；命中条目的动作与 severity 已按闸门输出，或已明确回落软件域。
-> **本步产出**：`triage` 事件（带 `domain` 与 `domain_source`）；命中时在收尾写 `feedback.case`（条目 id）。
+> **本步产出**：`triage` 事件（带 `domain`、`domain_source`、`layer`）；命中时在收尾写 `feedback.case`（条目 id）。
+> **不出定位报告**：表查命中的「排查路径」就是命中的条目本身，报告只会复述它。收尾只写对话输出 + trace；未命中回落软件域时按软件全路走，报告照旧。
 
 ## 定层级
 
@@ -36,6 +37,11 @@
 不要把回落说成「硬件已排除」：那是查表没命中，不是排除结论。
 
 trace 记一条 `triage`：`domain: software`、`domain_source: fallback`。
+
+## trace 写法
+
+顶层 `domain: hardware`、`layer: <层级>`（`trace_begin.py --domain hardware --layer link` 可一次写入）；
+`triage` 事件写 `domain`、`domain_source`、`layer`；`category` 留空。
 
 ## 反馈
 
