@@ -14,6 +14,8 @@ from . import compare as compare_mod
 from . import config as config_mod
 from .dataset import inspect_dataset
 from .datasets import algorithm_data_flow, inspect_datasets, preview_dataset
+from .changes import build_view, diff_view, node_detail
+from .delivery import delivery_for, link_delivery, refresh_delivery
 from .pipeline import inspect_pipeline
 from .materials import material_status
 from .package import build_package, record_result
@@ -243,6 +245,49 @@ def api_dataflow(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def api_pipeline(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     return inspect_pipeline(ws, str(payload.get("algorithm") or ""))
+
+
+def api_experiments_changes(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return build_view(ws, str(payload.get("experiment") or ""))
+
+
+def api_changes_detail(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return node_detail(ws, _required(payload, "node"),
+                       str(payload.get("experiment") or ""))
+
+
+def api_changes_diff(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    against = str(payload.get("against") or "parent")
+    mode = str(payload.get("mode") or "unified")
+    return diff_view(ws, _required(payload, "node"), against=against, mode=mode,
+                     experiment_id=str(payload.get("experiment") or ""))
+
+
+def api_changes_delivery(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    node = _required(payload, "node")
+    value = delivery_for(ws, node)
+    snapshot = value.get("snapshot")
+    if snapshot:
+        from .delivery import consistency
+        detail = node_detail(ws, node, str(payload.get("experiment") or ""))
+        value["consistency"] = consistency(detail["node"], snapshot,
+                                          value.get("link") or {})
+    return value
+
+
+def api_delivery_link(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    number = payload.get("number")
+    if isinstance(number, str) and number.isdigit():
+        number = int(number)
+    return link_delivery(ws, _required(payload, "node"),
+                         _required(payload, "repo"), number,
+                         experiment_id=str(payload.get("experiment") or ""),
+                         url=str(payload.get("url") or ""))
+
+
+def api_delivery_refresh(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return refresh_delivery(ws, _required(payload, "node"),
+                            fetch_contents=payload.get("fetchContents") is not False)
 
 
 def api_protocol(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:

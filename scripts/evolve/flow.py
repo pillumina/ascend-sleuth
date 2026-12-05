@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -55,10 +57,19 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
                                  if line.startswith("-") and not line.startswith("---")),
             }
             proposal.artifact["base_rev"] = (proposal.candidate or {}).get("base_rev")
+            proposal.artifact["capture"] = _capture_binding(
+                Path(root), proposal, Path(workspace), diff, samples, policy)
+            proposal.artifact["verified_diff"] = True
             if card:
                 proposal.artifact["ev_card"] = str(card)
-        except Exception:
-            pass
+        except Exception as exc:
+            # 记录捕获失败本身；不要把声明内容或旧 diff 说成实际验证 diff。
+            proposal.artifact["capture"] = {
+                "status": "failed", "error": f"{type(exc).__name__}: {exc}",
+                "captured_at": datetime.now(timezone.utc).replace(
+                    microsecond=0).isoformat(),
+            }
+            proposal.artifact["verified_diff"] = False
     if dry_run:
         return {"dry_run": True, "candidate": proposal.candidate, "tasks": tasks,
                 "workspace": tasks.get("workspace"), "output": str(output)}
@@ -78,6 +89,14 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
     proposal.decision = decision
     proposal.conclusion_ref = str(output.parent / "conclusions.jsonl")
     proposal.workspace = str(tasks.get("workspace") or "")
+    capture = proposal.artifact.get("capture")
+    if isinstance(capture, dict):
+        capture["gate"] = decision
+        capture["conclusionRef"] = proposal.conclusion_ref
+        try:
+            capture["evaluatorSha256"] = _sha_bytes(Path(judge).read_bytes())
+        except (OSError, TypeError):
+            capture["evaluatorSha256"] = None
     if decision != "accept" and proposal.workspace:
         rollback_workspace(Path(root), Path(proposal.workspace))
         proposal.rolled_back = True
@@ -92,6 +111,68 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
     return {"candidate": proposal.candidate, "tasks": tasks, "collected": collected,
             "conclusion": result.get("conclusion"), "decision": decision,
             "experiment": experiment, "event": event}
+
+
+def _sha_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _git_capture(root: Path, args: List[str]) -> bytes:
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                          timeout=20, check=False)
+    if proc.returncode != 0:
+        raise FlowError(f"git {' '.join(args)} failed: {proc.stderr.decode('utf-8', 'replace')[:200]}")
+    return proc.stdout
+
+
+def _capture_binding(root: Path, proposal: Proposal, workspace: Path,
+                     diff: str, samples: List[str], policy: Dict[str, Any]) -> Dict[str, Any]:
+    """记录实际捕获的 Diff、base、文件前后摘要与协议摘要；失败由调用方标记。"""
+    candidate = proposal.candidate or {}
+    base = str(candidate.get("base_rev") or "").strip()
+    if not base:
+        base = _git_capture(root, ["rev-parse", "HEAD"]).decode("utf-8", "replace").strip()
+    repository = ""
+    try:
+        repository = _git_capture(root, ["config", "--get", "remote.origin.url"]).decode(
+            "utf-8", "replace").strip()
+    except FlowError:
+        repository = ""
+    files = []
+    for path in (proposal.artifact.get("files") or [])[:10]:
+        if not isinstance(path, str) or not path:
+            continue
+        before: Optional[bytes] = None
+        try:
+            before = _git_capture(root, ["show", f"{base}:{path}"])
+        except FlowError:
+            before = None
+        after_path = workspace / path
+        after = after_path.read_bytes() if after_path.is_file() else None
+        files.append({
+            "path": path,
+            "beforeSha256": _sha_bytes(before) if before is not None else None,
+            "afterSha256": _sha_bytes(after) if after is not None else None,
+            "beforeBytes": len(before) if before is not None else None,
+            "afterBytes": len(after) if after is not None else None,
+        })
+    return {
+        "schema": "rsi-change-capture-v1",
+        "status": "captured",
+        "repository": repository,
+        "baseCommit": base,
+        "diffDigest": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
+        "diffKind": "unified",
+        "contentDigest": hashlib.sha256(
+            json.dumps(files, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+        "files": files,
+        "sampleIdsSha256": hashlib.sha256(
+            json.dumps(samples, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+        "policySha256": hashlib.sha256(
+            json.dumps(policy, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+        "evaluatorSha256": None,
+        "capturedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+    }
 
 
 def _side_scores(judge: Dict[str, Any], side: str, samples: List[str]) -> Dict[str, float]:

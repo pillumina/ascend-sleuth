@@ -116,6 +116,10 @@ const S = {
   pkg: null,
   experiments: null,
   expDetail: null,
+  changes: null,
+  changeDetail: null,
+  changeDiff: null,
+  delivery: null,
   compare: { ids: [], goal: 'param', result: null },
   drafts: null,
   sampleRole: 'eval',
@@ -1253,15 +1257,251 @@ function renderExperimentDetail(detail) {
     <h3>成本</h3>
     ${costs.length ? `<table class="data"><thead><tr><th>维度</th><th class="num">基线</th><th class="num">候选</th></tr></thead>
       <tbody>${costs.map(([name, v]) => `<tr><td>${esc(name)}</td><td class="num">${fmt(v.baseline)}</td>
-        <td class="num">${fmt(v.candidate)}</td></tr>`).join('')}</tbody></table>` : '<p class="small dim">没有成本记录。</p>'}`;
+        <td class="num">${fmt(v.candidate)}</td></tr>`).join('')}</tbody></table>` : '<p class="small dim">没有成本记录。</p>'}
+    <h3>候选与交付</h3>
+    <div id="changesPanel" class="small muted">读取候选…</div>`;
 }
 
 async function openExperiment(id) {
   try {
     const data = await api('experiments', { id });
     S.expDetail = data;
-    renderExperiments(S.token);
+    S.changes = null; S.changeDetail = null; S.changeDiff = null; S.delivery = null;
+    await renderExperiments(S.token);
+    await loadChanges(data.experiment.experimentId);
   } catch (err) { toast(err.message, 'bad'); }
+}
+
+async function loadChanges(experimentId) {
+  const box = $('#changesPanel');
+  if (!box) return;
+  try {
+    S.changes = await api('experiments/changes', { experiment: experimentId });
+    renderChangesPanel();
+  } catch (err) {
+    box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+  }
+}
+
+function changeBadge(node) {
+  const gate = node.decision || '未判定';
+  const search = node.status || '未记录';
+  return `${badge('搜索 ' + search, 'plain')} ${badge('Gate ' + gate,
+    gate === 'accept' ? 'ok' : gate === 'reject' ? 'bad' : 'warn')}`;
+}
+
+function renderChangesPanel() {
+  const box = $('#changesPanel');
+  if (!box || !S.changes) return;
+  const view = S.changes;
+  if (!view.runs.length) {
+    box.innerHTML = `<div class="notice warn">没有可读取的候选记录。${esc(
+      (view.gaps || []).map((gap) => gap.detail).join('；'))}</div>`;
+    return;
+  }
+  const runs = view.runs.map((run) => {
+    const byParent = {};
+    run.nodes.forEach((node) => {
+      const key = node.parentId || '__root__';
+      (byParent[key] = byParent[key] || []).push(node);
+    });
+    const ordered = [];
+    const visit = (parent, depth) => {
+      (byParent[parent] || []).forEach((node) => {
+        ordered.push({ node, depth });
+        visit(node.nativeId, depth + 1);
+      });
+    };
+    visit('__root__', 0);
+    run.nodes.forEach((node) => { if (!ordered.some((item) => item.node.nodeId === node.nodeId)) ordered.push({ node, depth: 0 }); });
+    return `<div class="card" style="margin-bottom:10px">
+      <div class="spread"><b>${esc(run.runId)}</b>
+        ${badge(run.source, 'plain')} ${badge(run.nodes.length + ' 个节点', 'plain')}</div>
+      <div class="list" style="margin-top:8px">
+        ${ordered.map(({ node, depth }) => `<div class="list-item"
+          data-act="change-node" data-id="${esc(node.nodeId)}"
+          data-experiment="${esc(view.experimentId || '')}" style="cursor:pointer;padding-left:${12 + depth * 18}px">
+          <div class="grow" style="min-width:0">
+            <div class="row" style="gap:6px"><span class="mono">${esc(node.nativeId)}</span>
+              ${node.isSeed ? badge('Seed', 'acc') : ''} ${changeBadge(node)}</div>
+            <div class="small muted ellipsis">${esc(node.summary || '无摘要')} · ${esc(
+              node.files.join('、') || '文件未知')}</div>
+            <div class="small dim">${node.parentId ? 'parent ' + esc(node.parentId) : '根节点'} ·
+              ${node.scores && Object.keys(node.scores).length ? esc(Object.entries(node.scores).map(([k, v]) => k + '=' + fmt(v)).join(' · ')) : '无评分'} ·
+              ${esc(node.at || '时间未知')}</div>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+  const gaps = (view.gaps || []).concat(...view.runs.map((run) => run.gaps || []));
+  box.innerHTML = `
+    <div class="row" style="margin-bottom:8px">
+      ${badge(`${view.coverage.nodes} 个可读节点`, 'plain')}
+      ${badge(`${view.coverage.withContent} 个有完整内容`, view.coverage.withContent ? 'ok' : 'warn')}
+      ${badge(`${view.coverage.withParent} 个有父节点`, 'plain')}
+      ${view.coverage.bound ? badge('已绑定本次实验', 'ok') : badge('未确认运行绑定', 'warn')}
+    </div>
+    ${gaps.length ? `<div class="notice warn small">${gaps.map((gap) => esc(gap.detail)).join('；')}</div>` : ''}
+    ${runs}
+    <div id="changeNodePanel" style="margin-top:10px"></div>`;
+}
+
+async function openChangeNode(nodeId, experimentId) {
+  try {
+    S.changeDetail = await api('experiments/changes/detail', {
+      node: nodeId, experiment: experimentId || '',
+    });
+    S.changeDiff = null; S.delivery = null;
+    renderChangeNode();
+    await loadChangeDiff(S.changeDetail.node.recordedDiffKind === 'unified' ? 'recorded' : 'parent');
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+function renderChangeNode() {
+  const box = $('#changeNodePanel');
+  if (!box || !S.changeDetail) return;
+  const d = S.changeDetail;
+  const node = d.node;
+  const scores = Object.entries(node.scores || {});
+  const feedback = Object.entries(node.feedback || {});
+  box.innerHTML = `
+    <div class="card">
+      <div class="spread"><b>${esc(node.nativeId)}</b>
+        <span>${changeBadge(node)}</span></div>
+      <dl class="kv small">
+        <dt>Node</dt><dd class="mono">${esc(node.nodeId)}</dd>
+        <dt>Parent</dt><dd class="mono">${esc(node.parentId || '无（根/Seed）')}</dd>
+        <dt>目标 / 文件</dt><dd>${esc(node.target || '未知')} · <span class="mono">${esc(node.files.join('、') || '未知')}</span></dd>
+        <dt>摘要</dt><dd>${esc(node.summary || '未记录')}</dd>
+        <dt>预期 / 证据</dt><dd>${esc(node.expected || '未记录')} · ${esc((node.evidence || []).join('、') || '无证据引用')}</dd>
+        <dt>来源</dt><dd class="mono">${esc(node.source.kind)} · ${esc(node.source.file || '')}${node.snapshotCount ? ' · ' + node.snapshotCount + ' 份快照' : ''}</dd>
+        <dt>时间</dt><dd>${esc(node.at || '未记录')}</dd>
+        <dt>Base Rev</dt><dd class="mono">${esc(node.baseRev || '未记录')}</dd>
+        <dt>Diff 捕获</dt><dd>${node.capture ? esc(node.capture.status + (node.capture.error ? ' · ' + node.capture.error : '')) : '未记录'} ${node.verifiedDiff === false ? '（声明 Diff 未经捕获验证）' : ''}</dd>
+        <dt>搜索状态</dt><dd>${esc(node.status || '未记录')}</dd>
+        <dt>Gate 判定</dt><dd>${esc(node.decision || '未记录')} ${esc(node.conclusionRef || '')}</dd>
+        <dt>发布授权</dt><dd>未记录（Gate accept 不等于发布授权）</dd>
+      </dl>
+      ${node.gaps?.length ? `<div class="notice warn small">${node.gaps.map((gap) => esc(gap.detail)).join('；')}</div>` : ''}
+      <h3>评分（连续值原样保留）</h3>
+      ${scores.length ? `<table class="data"><tbody>${scores.map(([k, v]) =>
+        `<tr><td class="mono">${esc(k)}</td><td class="num">${fmt(v, 6)}</td></tr>`).join('')}</tbody></table>` :
+        '<p class="small dim">没有评分记录。</p>'}
+      <h3>Feedback</h3>
+      ${feedback.length ? `<table class="data"><tbody>${feedback.map(([k, v]) =>
+        `<tr><td class="mono">${esc(k)}</td><td class="small">${esc(String(v))}</td></tr>`).join('')}</tbody></table>` :
+        '<p class="small dim">没有反馈记录。</p>'}
+      ${Object.keys(node.feedbackDetails || {}).length ? `<details><summary class="small">反馈细节</summary>
+        <table class="data"><tbody>${Object.entries(node.feedbackDetails).map(([k, v]) =>
+          `<tr><td class="mono">${esc(k)}</td><td class="small">${esc(String(v))}</td></tr>`).join('')}</tbody></table></details>` : ''}
+      <h3>回归</h3>
+      ${Object.keys(node.regression || {}).length ? `<table class="data"><tbody>${Object.entries(node.regression).map(([k, v]) =>
+        `<tr><td class="mono">${esc(k)}</td><td class="small">${esc(String(v))}</td></tr>`).join('')}</tbody></table>` :
+        '<p class="small dim">没有回归记录。</p>'}
+      <h3>成本</h3>
+      ${Object.keys(node.costs || {}).length ? `<table class="data"><tbody>${Object.entries(node.costs).map(([k, v]) =>
+        `<tr><td class="mono">${esc(k)}</td><td class="num">${fmt(v, 6)}</td></tr>`).join('')}</tbody></table>` :
+        '<p class="small dim">没有成本记录。</p>'}
+      <h3>Diff</h3>
+      <div class="row">
+        <button class="btn" data-act="change-diff" data-against="parent">与 Parent</button>
+        <button class="btn" data-act="change-diff" data-against="seed">与 Seed</button>
+        <button class="btn" data-act="change-diff" data-against="recorded">原始记录</button>
+        <button class="btn ghost" data-act="change-mode" data-mode="side">并排视图</button>
+        <button class="btn ghost" data-act="change-mode" data-mode="unified">统一视图</button>
+      </div>
+      <div id="changeDiffBox" style="margin-top:8px">${S.changeDiff ? renderChangeDiff(S.changeDiff) : '<p class="small dim">选择一种 Diff。</p>'}</div>
+      <h3>PR 交付</h3>
+      <div id="changeDeliveryBox">${S.delivery ? renderDelivery(S.delivery) : '<p class="small dim">读取中…</p>'}</div>
+    </div>`;
+  loadDelivery(node.nodeId, d.run.runId);
+}
+
+async function loadChangeDiff(against, mode) {
+  const detail = S.changeDetail;
+  if (!detail) return;
+  try {
+    S.changeDiff = await api('experiments/changes/diff', {
+      node: detail.node.nodeId, against,
+      mode: mode || (S.changeDiff?.mode || 'unified'),
+      experiment: S.changes?.experimentId || '',
+    });
+    const box = $('#changeDiffBox');
+    if (box) box.innerHTML = renderChangeDiff(S.changeDiff);
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
+function renderChangeDiff(diff) {
+  if (!diff.available) {
+    return `<div class="notice warn small">${esc(diff.reason || 'Diff 不可用')}
+      ${(diff.gaps || []).map((gap) => '<br>' + esc(gap.detail)).join('')}</div>`;
+  }
+  if (diff.mode === 'side') {
+    return `<div class="table-wrap"><table class="data"><thead><tr><th class="num">左</th><th>Parent</th>
+      <th class="num">右</th><th>候选</th></tr></thead><tbody>${(diff.rows || []).map((row) =>
+        `<tr class="${row.kind === 'insert' ? 'cell-ok' : row.kind === 'delete' ? 'cell-bad' : ''}">
+          <td class="num">${row.leftNo ?? ''}</td><td class="mono">${esc(row.left ?? '')}</td>
+          <td class="num">${row.rightNo ?? ''}</td><td class="mono">${esc(row.right ?? '')}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  const text = diff.unified || (diff.files || []).map((file) => file.unified).join('\n');
+  return `<pre class="block" style="max-height:480px">${esc(text || '（空 Diff）')}</pre>
+    ${diff.truncated ? '<p class="small dim">Diff 已截断。</p>' : ''}`;
+}
+
+async function loadDelivery(nodeId, runId) {
+  const box = $('#changeDeliveryBox');
+  if (!box) return;
+  try {
+    S.delivery = await api('experiments/changes/delivery', { node: nodeId });
+    box.innerHTML = renderDelivery(S.delivery, nodeId, runId);
+  } catch (err) {
+    box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`;
+  }
+}
+
+function renderDelivery(delivery) {
+  if (!delivery.linked) {
+    return `<div class="notice small">${esc(delivery.reason)}</div>
+      <div class="row" style="margin-top:8px">
+        <input class="input" data-delivery="repo" placeholder="owner/repo">
+        <input class="input" data-delivery="number" placeholder="PR number" style="max-width:120px">
+        <button class="btn" data-act="delivery-link">关联已有 PR</button>
+      </div>`;
+  }
+  const s = delivery.snapshot;
+  if (!s) {
+    return `<div class="notice small">已关联 ${esc(delivery.link.url)}，尚未查询状态。
+      <button class="btn" data-act="delivery-refresh">查询</button></div>`;
+  }
+  const cons = delivery.consistency || {};
+  return `
+    <div class="row"><b>${esc(delivery.link.repo)}#${esc(delivery.link.number)}</b>
+      ${badge(s.merged ? '已合入' : s.state || '未知', s.merged ? 'ok' : 'plain')}
+      ${badge('验证 ' + (cons.level || 'unknown'),
+        cons.level === 'verified' ? 'ok' : cons.level === 'error' ? 'bad' : 'manual')}
+      ${s.stale ? badge('查询失败，快照过期', 'warn') : ''}</div>
+    <p class="small"><a href="${esc(s.url || delivery.link.url)}" target="_blank" rel="noreferrer">${esc(s.title || 'PR')}</a></p>
+    <dl class="kv small">
+      <dt>Base</dt><dd class="mono">${esc(s.base?.ref || '')} ${esc(s.base?.sha || '')}</dd>
+      <dt>Head</dt><dd class="mono">${esc(s.head?.ref || '')} ${esc(s.head?.sha || '')}</dd>
+      <dt>Merge SHA</dt><dd class="mono">${esc(s.merge_commit_sha || '未合入/未知')}</dd>
+      <dt>查询时间</dt><dd>${esc(s.fetched_at || '未知')}</dd>
+      <dt>文件</dt><dd>${(s.files || []).map((f) => esc(f.filename) + (f.patchTruncated ? '（patch 截断）' : '')).join('、') || '未知'}</dd>
+      <dt>Review</dt><dd>${(s.reviews || []).map((r) => esc(r.state + ' @' + (r.commit_id || 'commit?') + ' ' + (r.submitted_at || ''))).join('<br>') || '无记录'}</dd>
+      <dt>CI</dt><dd>${(s.checks || []).map((c) => esc(c.name + ' ' + (c.conclusion || c.status || '') + ' @' + (c.head_sha || ''))).join('<br>') || '无记录'}</dd>
+      <dt>一致性</dt><dd>${esc(cons.reason || '未判断')}</dd>
+      <dt>合入后验证</dt><dd>${esc(s.postMerge || '未记录')}</dd>
+    </dl>
+    ${(cons.checks || []).length ? `<div class="notice warn small">${cons.checks.map((c) => esc(c.detail)).join('；')}</div>` : ''}
+    ${(s.errors || []).length ? `<div class="notice warn small">查询问题：${s.errors.map((e) => esc(e)).join('；')}</div>` : ''}
+    ${(s.files || []).length ? `<details><summary class="small">PR 实际修改文件与 patch</summary>
+      ${(s.files || []).map((f) => `<div class="small" style="margin-top:6px"><b class="mono">${esc(f.filename)}</b>
+        ${f.patchTruncated ? '（patch 截断/未提供）' : ''}
+        ${f.patch ? `<pre class="block" style="max-height:220px">${esc(f.patch)}</pre>` : ''}</div>`).join('')}
+      </details>` : ''}
+    <button class="btn" data-act="delivery-refresh">重新查询</button>`;
 }
 
 async function draftFromExperiment(id) {
@@ -1608,6 +1848,27 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'refresh-experiments') { S.expDetail = null; render(); }
   else if (act === 'open-experiment') await openExperiment(action.dataset.id);
+  else if (act === 'change-node') await openChangeNode(action.dataset.id, action.dataset.experiment);
+  else if (act === 'change-diff') await loadChangeDiff(action.dataset.against);
+  else if (act === 'change-mode') await loadChangeDiff(S.changeDiff?.against || 'recorded', action.dataset.mode);
+  else if (act === 'delivery-link') {
+    const repo = document.querySelector('[data-delivery="repo"]')?.value.trim();
+    const number = document.querySelector('[data-delivery="number"]')?.value.trim();
+    if (!repo || !number) { toast('填 PR 的 owner/repo 与编号', 'bad'); return; }
+    try {
+      await api('delivery/link', { node: S.changeDetail.node.nodeId, repo, number,
+        experiment: S.changes?.experimentId || '' });
+      toast('已关联；点“查询”获取平台状态', 'ok');
+      await loadDelivery(S.changeDetail.node.nodeId);
+    } catch (err) { toast(err.message, 'bad'); }
+  } else if (act === 'delivery-refresh') {
+    try {
+      toast('查询平台状态…');
+      await api('delivery/refresh', { node: S.changeDetail.node.nodeId });
+      await loadDelivery(S.changeDetail.node.nodeId);
+      toast('状态已更新', 'ok');
+    } catch (err) { toast(err.message, 'bad'); }
+  }
   else if (act === 'draft-from-experiment') await draftFromExperiment(action.dataset.id);
   else if (act === 'run-compare') await runCompare();
   else if (act === 'save-draft') await saveDraftServer();

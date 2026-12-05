@@ -264,3 +264,30 @@ python3 scripts/rsi_workspace.py serve --port 8765
 python3 -m unittest tests.self_evolution.test_workspace_review -v
 python3 -m unittest tests.self_evolution.test_workspace tests.self_evolution.test_architecture -v
 ```
+
+## 12 候选追踪与 PR 交付（Proposal Traceability）
+
+实验详情新增“候选与交付”区域，读侧不执行算法、不调用模型、不联网刷新。
+
+![候选树与节点详情](../screenshots/rsi-workspace-changes/02-change-detail.png)
+
+- **节点身份**：`runId/arm/nativeKind/nativeId`。原生 ID 原样保留；Parent 只在同一运行内解析，跨运行不猜。Archive 同一 ID 的多条快照保留在 `snapshots`，最新一条作详情；`coverage` 只表示本次能读到的记录，不代表算法曾产生的全部候选。
+- **来源适配**：`ProposalArchive`（`proposals*.jsonl`）、GEPA/SkillOpt/ReAPO 的 `state.json`、RSIStore 的 proposal 事件、AlphaEvolve 归档。`baseline` 没有优化 Proposal、`LOO` 是消融审计，不伪造发布候选。State 种群可能被裁剪、SkillOpt rejected memory 有上限，节点上标 `history_may_be_bounded`。
+- **字段**：原始 ID、Parent、目标、文件、摘要、预期、证据、Base Rev、搜索状态、Gate 判定、评分（连续值原样保留）、逐项反馈、回归、成本、原始记录 Diff 与捕获状态。缺失字段为 `null`，并写入 `gaps`；不用当前工作树补历史内容。
+- **Diff**：只有拿到完整前后内容才计算 Parent Diff 与 Seed 累计 Diff；原始 patch 单独展示并标 `captured` / `declared`。支持新增、删除、二进制、模式与超大内容截断；并排视图按行对齐。没有父/种/内容时返回不可用与原因。
+- **PR 关联**：`delivery link` 要显式给 `repo` 与 PR number，按节点绑定；`delivery refresh` 只调用 GitHub 只读 API，查询 PR、分页文件、Review、当前 head 的 check-runs，并把快照写入 RSIStore 的 `archive` 事件。查询失败保留最后成功快照并标 `stale`。不按标题、分支名或时间猜关联。
+- **一致性**：候选完整内容摘要与 PR head 文件内容一致才算 `verified`；PR base 或 head 变化标 `revalidate`；额外文件标 `pr_extra_files`；内容不一致标 `error`；未取到内容标 `manual`。Review/CI 只统计绑定到当前 head 的记录，旧 head 通过不算当前通过。squash/rebase 用内容比较，不靠 SHA；patch-id 只作辅助。合入后验证没有数据时显示“未记录”。
+- **四种状态分开**：搜索 `status`、Gate `decision`、发布授权（当前没有记录）、平台 `state/merged`。Gate accept 不显示成发布授权或 PR approval。
+- **接口**：`experiments/changes`、`experiments/changes/detail`、`experiments/changes/diff`、`experiments/changes/delivery`、`delivery/link`、`delivery/refresh`。CLI 为 `rsi_workspace.py changes ...` 与 `delivery show|link|refresh`。路径只来自运行绑定，不接受任意本地文件。
+- **Observatory**：detail 返回同一读侧的 `changes` 摘要与缓存 PR 状态，不联网、不写记录。
+
+已知边界：真实 GEPA 检出只有 baseline control state，没有候选；SkillOpt/ReAPO 没有完整跑完；历史 Alpha 归档有的只有统一 diff、没有完整内容，Parent/Seed Diff 会显示 `content_missing`；PR 关联需要用户给真实 PR，当前没有已关联的实验；合入后专项验证没有存储字段。
+
+验证命令：
+
+```bash
+python3 -m unittest tests.self_evolution.test_workspace_changes -v
+python3 -m unittest tests.self_evolution.test_workspace tests.self_evolution.test_workspace_review \
+  tests.self_evolution.test_architecture tests.self_evolution.test_flow \
+  tests.self_evolution.test_rsi_observatory tests.self_evolution.test_rsi_store -v
+```

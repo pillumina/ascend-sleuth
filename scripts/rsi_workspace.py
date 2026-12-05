@@ -38,6 +38,8 @@ from evolve.workspace import materials as materials_mod  # noqa: E402
 from evolve.workspace import package as package_mod  # noqa: E402
 from evolve.workspace import protocol as protocol_mod  # noqa: E402
 from evolve.workspace import seeds as seeds_mod  # noqa: E402
+from evolve.workspace import changes as changes_mod  # noqa: E402
+from evolve.workspace import delivery as delivery_mod  # noqa: E402
 from rsi_workspace_server import serve  # noqa: E402
 
 
@@ -138,7 +140,9 @@ def cmd_record(args) -> int:
     payload = _load_object(args.file, "--file")
     return _print(package_mod.record_result(
         ws, payload, origin=args.origin, package_id=args.package or "",
-        evidence=args.evidence or ""), True)
+        evidence=args.evidence or "",
+        candidate_source=(_load_object(args.candidate_source, "--candidate-source")
+                          if getattr(args, "candidate_source", None) else None)), True)
 
 
 def cmd_experiments(args) -> int:
@@ -152,6 +156,30 @@ def cmd_compare(args) -> int:
     ws = Workspace(args.root, args.base)
     keys = [item.strip() for item in args.ids.split(",") if item.strip()]
     return _print(compare_mod.compare(ws, keys, goal_variable=args.goal or ""), True)
+
+
+def cmd_changes(args) -> int:
+    ws = Workspace(args.root, args.base)
+    if args.node:
+        if args.diff:
+            return _print(changes_mod.diff_view(
+                ws, args.node, against=args.against, mode=args.mode,
+                experiment_id=args.experiment or ""), True)
+        return _print(changes_mod.node_detail(ws, args.node,
+                                              args.experiment or ""), True)
+    return _print(changes_mod.build_view(ws, args.experiment or ""), True)
+
+
+def cmd_delivery(args) -> int:
+    ws = Workspace(args.root, args.base)
+    if args.action == "link":
+        return _print(delivery_mod.link_delivery(
+            ws, args.node, args.repo, int(args.number),
+            experiment_id=args.experiment or ""), True)
+    if args.action == "refresh":
+        return _print(delivery_mod.refresh_delivery(
+            ws, args.node, fetch_contents=not args.no_contents), True)
+    return _print(delivery_mod.delivery_for(ws, args.node), True)
 
 
 def cmd_draft(args) -> int:
@@ -245,6 +273,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="origin=execution 时的执行包 id（运行时目录里必须存在）")
     rec.add_argument("--evidence", default="",
                      help="manual/import/probe 的证据说明；execution 可留空")
+    rec.add_argument("--candidate-source", default=None,
+                     help="候选来源绑定 JSON：run/arm/nativeKind/nativeId/diffDigest")
     rec.set_defaults(func=cmd_record)
 
     exps = sub.add_parser("experiments", help="实验列表或明细", parents=[common])
@@ -266,6 +296,23 @@ def build_parser() -> argparse.ArgumentParser:
     seed_p.add_argument("--target", default=None)
     seed_p.add_argument("--seed", default="{}", help="inspect 的 JSON")
     seed_p.set_defaults(func=cmd_seeds)
+
+    ch = sub.add_parser("changes", help="候选节点、详情与 Diff", parents=[common])
+    ch.add_argument("--experiment", default=None)
+    ch.add_argument("--node", default=None)
+    ch.add_argument("--diff", action="store_true")
+    ch.add_argument("--against", default="parent", choices=["parent", "seed", "recorded"])
+    ch.add_argument("--mode", default="unified", choices=["unified", "side"])
+    ch.set_defaults(func=cmd_changes)
+
+    dl = sub.add_parser("delivery", help="显式 PR 关联与只读状态", parents=[common])
+    dl.add_argument("action", choices=["show", "link", "refresh"])
+    dl.add_argument("--node", required=True)
+    dl.add_argument("--repo", default=None)
+    dl.add_argument("--number", default=None)
+    dl.add_argument("--experiment", default=None)
+    dl.add_argument("--no-contents", action="store_true")
+    dl.set_defaults(func=cmd_delivery)
     return parser
 
 

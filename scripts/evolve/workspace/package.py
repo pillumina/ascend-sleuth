@@ -576,7 +576,8 @@ def verify_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
 
 
 def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual",
-                  package_id: str = "", evidence: str = "") -> Dict[str, Any]:
+                  package_id: str = "", evidence: str = "",
+                  candidate_source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """把一份结果写回 RSIStore，并把来源、执行包与证据绑定到记录上。
 
     ``origin`` 必填：execution（执行包真实运行）、manual（人工补录）、
@@ -600,6 +601,8 @@ def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual"
         if not str(evidence).strip():
             raise WorkspaceError("E_EVIDENCE", f"origin={origin} 必须给出证据说明")
         snapshot = payload.get("inputs") or {}
+    if candidate_source is not None:
+        snapshot = {**snapshot, "candidateSource": candidate_source}
     if package_id and package is None:
         package = verify_package(ws, package_id)
     proposal = payload.get("proposal")

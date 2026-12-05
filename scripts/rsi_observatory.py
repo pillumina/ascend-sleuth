@@ -30,6 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import main_entry  # noqa: E402
 from exec_log_path import resolve_checkout_dir  # noqa: E402
 from evolve.store import KINDS, SCHEMA as STORE_SCHEMA, open_store  # noqa: E402
+from evolve.workspace import Workspace  # noqa: E402
+from evolve.workspace.changes import summary_view  # noqa: E402
+from evolve.workspace.delivery import delivery_for  # noqa: E402
 
 VIEW_SCHEMA = "rsi-observatory-v1"
 STRING_LIMIT = 4000
@@ -443,6 +446,18 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
     record, record_truncated = clip_text(dict_of(data.get("experiment")))
     conclusion, conclusion_truncated = clip_text(dict_of(data.get("conclusion")))
     rollout, rollout_truncated = clip_text(dict_of(data.get("rollout")))
+    changes = None
+    try:
+        ws = Workspace(store.base.parent.parent, store.base)
+        changes = summary_view(ws, experiment_id)
+        for run in changes.get("runs", []):
+            for node in run.get("nodes", []):
+                cached = delivery_for(ws, node["nodeId"])
+                if cached.get("linked"):
+                    node["delivery"] = cached
+    except Exception:
+        changes = {"coverage": {}, "runs": [], "gaps": [
+            {"code": "changes_unavailable", "detail": "候选读侧不可用"}]}
 
     return {
         "schema": VIEW_SCHEMA,
@@ -458,6 +473,7 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "record": record,
         "conclusion": conclusion,
         "rollout": rollout,
+        "changes": changes,
         "algorithm": algorithm_of(data),
         "perSample": {"baseline": per_sample_of(data, "baseline"),
                       "candidate": per_sample_of(data, "candidate")},
