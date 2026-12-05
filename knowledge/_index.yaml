@@ -867,6 +867,25 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-pcie-aer-alarm-001.yaml
       hash: 421921ab8b89
+    - id: hw-link-pcie-init-alarm-001
+      title: PCIe 卡初始化错误（ALM-0x080000A5）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x080000A5
+      sig:
+      - (?i)ALM-0x080000A5
+      - (?i)PCIe Card Initialization Error
+      tok:
+      - '0x080000A5'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/link/hw-link-pcie-init-alarm-001.yaml
+      hash: d77713d229f7
     - id: hw-link-port-down-001
       title: transport 初始化失败：The network port is down
       category: link
@@ -938,6 +957,25 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-sdma-exception-001.yaml
       hash: d3c6631695c8
+    - id: hw-link-slim-cable-001
+      title: SLIM 线缆连接错误（ALM-0x28000013）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x28000013
+      sig:
+      - (?i)ALM-0x28000013
+      - (?i)Incorrect Connection of the SLIM Cable
+      tok:
+      - '0x28000013'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/link/hw-link-slim-cable-001.yaml
+      hash: d209282372f3
     - id: hw-link-socket-timeout-001
       title: 建链超时：Getting socket times out
       category: link
@@ -1068,6 +1106,25 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-cable-connect-001.yaml
       hash: 418059d5c802
+    - id: hw-power-hiam-overvoltage-001
+      title: HiAM 过压（ALM-0x5E000007）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5E000007
+      sig:
+      - (?i)ALM-0x5E000007
+      - (?i)HiAM .* voltage is too high
+      tok:
+      - '0x5E000007'
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/power/hw-power-hiam-overvoltage-001.yaml
+      hash: b712dceb93d4
     - id: hw-power-hiam-voltage-001
       title: HiAM 电压获取失败（ALM-0x5E000001）
       category: power
@@ -1087,6 +1144,25 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/power/hw-power-hiam-voltage-001.yaml
       hash: 518eaeb94d37
+    - id: hw-power-mainboard-5v-001
+      title: 主板 5V 过压（ALM-0x10000007）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x10000007
+      sig:
+      - (?i)ALM-0x10000007
+      - (?i)System 5 V Overvoltage
+      tok:
+      - '0x10000007'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/power/hw-power-mainboard-5v-001.yaml
+      hash: 25ff08159c6e
     - id: hw-power-npu-core-temp-001
       title: NPU 核心温度过高（ALM-0x56000001）
       category: power
@@ -1123,6 +1199,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-npu-overheat-shutdown-001.yaml
       hash: 13f61174d2ac
+    - id: hw-power-npu-pmu-panic-001
+      title: NPU 主 PMU Panic 错误（ALM 0x000E0010）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM 0x000E0010
+      sig:
+      - (?i)0x000E0010
+      - (?i)NPU主PMU Panic错误
+      tok:
+      - '0x000E0010'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-npu-pmu-panic-001.yaml
+      hash: 402b0e69cfce
     - id: hw-power-npu-vrd-temp-001
       title: NPU VRD 温度过高（ALM-0x56000015）
       category: power
@@ -1160,6 +1254,44 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/power/hw-power-psu-contact-001.yaml
       hash: 2952a2566b56
+    - id: hw-power-psu-undervoltage-001
+      title: PSU 输出欠压或无输出（ALM-0x03000017）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x03000017
+      sig:
+      - (?i)ALM-0x03000017
+      - (?i)Power Output Undervoltage or No Output
+      tok:
+      - '0x03000017'
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/power/hw-power-psu-undervoltage-001.yaml
+      hash: 0d70ae49e901
+    - id: hw-power-standby-1v8-001
+      title: 待机 1.8V 读取失败（ALM-0x100000A5）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100000A5
+      sig:
+      - (?i)ALM-0x100000A5
+      - (?i)STANDBY 1.8V电压读取失败
+      tok:
+      - '0x100000A5'
+      - STANDBY
+      platforms: []
+      file: knowledge/hardware/power/hw-power-standby-1v8-001.yaml
+      hash: d83673f6f21c
     - id: hw-temp-over-limit-001
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
       category: power
