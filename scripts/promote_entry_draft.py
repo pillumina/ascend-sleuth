@@ -44,7 +44,15 @@ def _prepare_temp(root: Path, domain_name: str, draft_doc: dict, target_rel: str
     tmp = Path(tempfile.mkdtemp(prefix="entry-draft-"))
     shutil.copy2(root / "domains.yaml", tmp / "domains.yaml")
     dom = _domains.lookup(_domains.load_registry(root), domain_name)
-    for rel in (dom.get("entry_schema"), dom.get("flow_appendix"), "docs/spec/case-schema.md"):
+    pack = dom.get("pack")
+    if pack:
+        for fn in ("flow.md", "sedimentation.md", "entry-schema.yaml"):
+            src = root / str(pack) / fn
+            if src.is_file():
+                dest = tmp / str(pack) / fn
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+    for rel in (dom.get("entry_schema"), "docs/spec/case-schema.md"):
         if rel and (root / rel).is_file():
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / rel, tmp / rel)

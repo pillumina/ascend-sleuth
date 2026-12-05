@@ -7,7 +7,7 @@
 
 ## 定层级
 
-取值 chip、board、server、link、power、cluster（`knowledge/hardware/_meta/entry-schema.yaml` 的 `category.values`）。
+取值 chip、board、server、link、power、cluster（`domain-packs/hardware/entry-schema.yaml` 的 `category.values`）。
 从证据与工程师回答里定；证据判不出就问一句。层级只决定采集命令怎么分组，**不决定查哪张表**——
 定错层级只影响附带的采集项，不会让整次匹配落空。
 
@@ -20,6 +20,10 @@
 整读这张 ns 兜底视图是有意的：层级不参与过滤，签名要在全部条目上扫；表很小，成本用
 `python3 scripts/index_read_cost.py` 现算。`verified: false` 的条目不在视图里，也不参与匹配——
 它们还没被真实样本验证过。
+
+## 准入分层（只列诊断侧后果）
+
+硬件表只应命中动作落在设备面的条目（隔离、更换、重插、停机、保留现场）。若命中条目的动作是环境变量、配置、版本或参数修改，它不是设备故障知识：按软件面继续，不要把它当硬件结论。写条目时的三层准入规则见 `domain-packs/hardware/sedimentation.md` 与 ADR 0014 决定十；准入分层不在诊断流程里复述。
 
 ## 结论强度
 

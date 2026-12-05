@@ -32,7 +32,7 @@ class RelatedEntriesTest(unittest.TestCase):
              "knowledge_roots": ["knowledge/common/"],
              "entry_schema": "docs/spec/case-schema.md"},
             {"name": "hardware", "knowledge_roots": ["knowledge/hardware/"],
-             "entry_schema": "knowledge/hardware/_meta/entry-schema.yaml"},
+             "pack": "domain-packs/hardware/"},
         ]}
         (self.root / "domains.yaml").write_text(
             yaml.safe_dump(registry, allow_unicode=True), encoding="utf-8")

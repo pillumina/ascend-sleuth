@@ -3,7 +3,7 @@ triage-tree.yaml 是生成物（scripts/build_triage_tree.py 拼出来），**�
 改负载类型或改词请改 triage-tree.d/ 下的对应文件，然后跑一次：
   python3 scripts/build_triage_tree.py
 **判域在两层之前**：诊断流程第 2 步（路由之前）先读仓库根 `domains.yaml` 的域列表，对每个非默认域读 `knowledge/_index/<域名>.list` 并匹配条目签名，判断这段证据属于硬件还是软件；
-命中硬件域时不进本文件的两层路由，走该域在 `domains.yaml` 里 `flow_appendix` 指向的流程附录。
+命中硬件域时不进本文件的两层路由，走该域在 `domains.yaml` 里 `pack` 下的 `flow.md`。
 未命中任何域、或硬件表未命中，才落回下面的负载类型与性质。
 
 Tier 1: 症状 → namespace 路由
