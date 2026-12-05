@@ -436,6 +436,26 @@ namespaces:
       hash: 2adab28a8711
   hardware:
     board:
+    - id: hw-board-l1-linkdown-001
+      title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic
+      category: board
+      tags:
+      - 单板-L1链路
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - 作业拉起报 E3005，HCCL 初始化 error code 4
+      sig:
+      - '(?i)INT_SRC: Bit\(13\)link_down'
+      - (?i)HDLC3.*Fatal Error
+      tok:
+      - E3005
+      - error code 4
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/board/hw-board-l1-linkdown-001.yaml
+      hash: d007ae14154f
     - id: hw-ipmi-si-fail-001
       title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用
       category: board
@@ -489,6 +509,43 @@ namespaces:
       - A5-950
       file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
       hash: 4f2aca7f8e4b
+    - id: hw-chip-disp-ras-81338002-001
+      title: A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002）
+      category: chip
+      tags:
+      - 芯片-RAS不可纠正
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - npu-smi -t health 显示 Alarm，Error Code 81338002
+      sig:
+      - (?i)81338002
+      - (?i)TS subsys disp
+      tok: []
+      platforms:
+      - A3-910C
+      file: knowledge/hardware/chip/hw-chip-disp-ras-81338002-001.yaml
+      hash: b962cf9f4c04
+    - id: hw-chip-ub-ecc-vec-001
+      title: UB 读 ECC 校验失败：VEC instruction error，device 硬件故障
+      category: chip
+      tags:
+      - 芯片-UB读ECC
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - '{''算子执行报 VEC instruction error'': ''ECC verification failed when the UB is read''}'
+      sig:
+      - '(?i)VEC instruction error: ECC verification failed when the UB is read'
+      - (?i)0xe36300
+      tok:
+      - '507015'
+      - ERROR
+      platforms: []
+      file: knowledge/hardware/chip/hw-chip-ub-ecc-vec-001.yaml
+      hash: 83ea9d4d22d7
     - id: hw-ecc-uncorrectable-001
       title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断
       category: chip
