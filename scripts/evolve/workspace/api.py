@@ -13,14 +13,16 @@ from .context import Workspace, WorkspaceError
 from . import compare as compare_mod
 from . import config as config_mod
 from .dataset import inspect_dataset
-from .datasets import algorithm_data_flow, inspect_datasets, preview_dataset
+from .datasets import (algorithm_data_flow, inspect_datasets, preview_dataset,
+                       read_dataset_file)
 from .changes import build_view, diff_view, node_detail
 from .delivery import delivery_for, link_delivery, refresh_delivery
 from .pipeline import inspect_pipeline
 from .materials import material_status
 from .package import build_package, record_result
 from .protocol import build_protocol
-from .seeds import (head_rev, inspect_seed, list_candidates, list_target_files)
+from .seeds import (head_rev, inspect_seed, list_candidates, list_target_files,
+                    list_regions)
 
 
 def _required(payload: Dict[str, Any], key: str) -> str:
@@ -218,6 +220,11 @@ def api_seed_candidates(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any
     return {"candidates": list_candidates(ws)}
 
 
+def api_seed_regions(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return {"regions": list_regions(str(payload.get("target") or ""),
+                                    str(payload.get("path") or ""))}
+
+
 def api_seed_inspect(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     spec = payload.get("seed") or payload
     if not isinstance(spec, dict):
@@ -237,6 +244,11 @@ def api_datasets(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def api_dataset_preview(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     return preview_dataset(ws, _required(payload, "source"))
+
+
+def api_dataset_file(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return read_dataset_file(ws, _required(payload, "source"),
+                             _required(payload, "path"))
 
 
 def api_dataflow(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:

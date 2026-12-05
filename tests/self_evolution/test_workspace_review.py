@@ -74,7 +74,7 @@ class ReviewTest(unittest.TestCase):
         draft = {
             "id": "alpha-review", "algorithm": "alphaevolve", "recipe": "",
             "target": "tooling", "component": "experiments/alphaevolve_demo.py",
-            "seed": {"kind": "file", "path": "experiments/alphaevolve_demo.py"},
+            "seed": {},
             "samples": {},
             "override": {"params": {"dimensions": {"size": [20]},
                                     "max_evaluations": 1},
@@ -89,6 +89,18 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("--origin execution", task)
         self.assertIn(result["id"], task)
         self.assertNotIn("--score 1", task)
+
+    def test_alpha_custom_seed_is_blocked_until_entry_consumes_it(self):
+        draft = {
+            "id": "alpha-seed-block", "algorithm": "alphaevolve", "recipe": "",
+            "target": "tooling", "component": "experiments/alphaevolve_demo.py",
+            "seed": {"kind": "file", "path": "experiments/alphaevolve_demo.py"},
+            "samples": {},
+            "override": {"params": {}, "budget": {}, "seed": 0},
+        }
+        with self.assertRaises(Exception) as error:
+            package.build_package(self.ws, draft)
+        self.assertIn("未消费自定义 Seed", str(error.exception))
 
     def test_record_requires_origin_and_binds_package(self):
         draft = self._draft()

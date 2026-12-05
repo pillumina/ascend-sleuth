@@ -22,9 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evolve.workspace.api import (
     api_algorithm_config, api_algorithm_save, api_algorithm_validate, api_bootstrap,
     api_compare, api_dataflow, api_dataset, api_dataset_preview, api_datasets,
-    api_draft, api_drafts, api_effective, api_experiments, api_global_config,
+    api_dataset_file,    api_draft, api_drafts, api_effective, api_experiments, api_global_config,
     api_global_save, api_global_validate, api_materials, api_package, api_pipeline,
     api_protocol, api_seed_candidates, api_seed_files, api_seed_inspect,
+    api_seed_regions,
     api_experiments_changes, api_changes_detail, api_changes_diff,
     api_changes_delivery, api_delivery_link, api_delivery_refresh)
 
@@ -154,11 +155,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "effective": lambda w, p: api_effective(w, p),
             "materials": lambda w, p: api_materials(w, p),
             "seed/files": lambda w, p: api_seed_files(w, p),
+            "seed/regions": lambda w, p: api_seed_regions(w, p),
             "seed/candidates": lambda w, p: api_seed_candidates(w, p),
             "seed/inspect": lambda w, p: api_seed_inspect(w, p),
             "dataset/inspect": lambda w, p: api_dataset(w, p),
             "datasets": lambda w, p: api_datasets(w, p),
             "datasets/preview": lambda w, p: api_dataset_preview(w, p),
+            "datasets/file": lambda w, p: api_dataset_file(w, p),
             "dataflow": lambda w, p: api_dataflow(w, p),
             "pipeline": lambda w, p: api_pipeline(w, p),
             "protocol": lambda w, p: api_protocol(w, p),

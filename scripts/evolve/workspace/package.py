@@ -36,8 +36,53 @@ def _draft_id(draft: Dict[str, Any]) -> str:
     return "pkg-" + sha256_text(payload)[:12]
 
 
+def _custom_arms(draft: Dict[str, Any]) -> List[Dict[str, Any]]:
+    raw = draft.get("arms")
+    if not isinstance(raw, list) or not raw:
+        return []
+    arms = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise WorkspaceError("E_ARMS", f"arms[{index}] 必须是对象")
+        if item.get("enabled") is False:
+            continue
+        name = str(item.get("name") or "").strip()
+        loop = str(item.get("loop") or "").strip()
+        if not name or not loop:
+            raise WorkspaceError("E_ARMS", f"arms[{index}] 缺 name 或 loop")
+        arm = {"name": name, "loop": loop}
+        if item.get("recipe"):
+            arm["recipe"] = str(item["recipe"])
+        if isinstance(item.get("params"), dict):
+            arm["params"] = dict(item["params"])
+        if isinstance(item.get("budget"), dict):
+            arm["budget"] = dict(item["budget"])
+        if isinstance(item.get("roles"), dict):
+            arm["roles"] = dict(item["roles"])
+        arms.append(arm)
+    return arms
+
+
 def _arm_spec(draft: Dict[str, Any], descriptor: Any,
               effective: Dict[str, Any], selection: Dict[str, List[str]]) -> Dict[str, Any]:
+    custom = _custom_arms(draft)
+    if custom:
+        spec = {
+            "id": _draft_id(draft),
+            "target": draft.get("target"),
+            "component": draft.get("component"),
+            "composition": str(draft.get("composition") or "parallel"),
+            "samples": {role: list(ids) for role, ids in selection.items() if ids},
+            "seed_text": "",
+            "seed": int((draft.get("override") or {}).get("seed") or 0),
+            "arms": custom,
+        }
+        spec["primary_arm"] = str(draft.get("primaryArm") or custom[0]["name"])
+        if selection.get("eval"):
+            spec["eval_role"] = "eval"
+        elif selection.get("dev"):
+            spec["eval_role"] = "dev"
+        return spec
     arms: List[Dict[str, Any]] = []
     eval_ids = selection.get("eval") or []
     is_control = descriptor.kind == "control"
@@ -152,7 +197,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         lines += [
             "```bash",
             "# 从仓库根执行，命令里的 Python 入口按仓库根解析。",
-            "# 1. 建多臂实验状态（control 与 candidate 用同一组评估样本）",
+            f"# 1. 建多臂实验状态（{len((spec or {}).get('arms') or [])} 个 Arm 共用同一组评估样本）",
             init,
             "",
             "# 2. 反复取动作；evaluate 用同一评测面评分，reflect 由 worker 子代理完成",
@@ -327,6 +372,11 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
     blocking.extend(row["label"] + "：" + (row["statusDetail"] or row["nextAction"])
                     for row in materials["materials"] if row["status"] == "missing")
     seed = draft.get("seed") or {}
+    if descriptor.family == "policy" and seed:
+        raise WorkspaceError(
+            "E_SEED_UNCONSUMED",
+            "AlphaEvolve 当前入口从场景构造初始表达式，未消费自定义 Seed；"
+            "自定义 Seed 的真实程序入口尚未接通，不能生成可运行包。")
     if not seed and descriptor.material("seed") and descriptor.material("seed").state == "required":
         blocking.append("没有选种子候选")
 
@@ -358,6 +408,14 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
                       "source": descriptor.source},
         "seed": ({"path": seed_info.get("path"), "rev": seed_info.get("rev"),
                   "sha256": seed_info.get("digest")} if seed_info else None),
+        "seedBinding": {
+            "consumed": bool(seed_info) and descriptor.family == "loop",
+            "mode": ("loop_seed_file" if descriptor.family == "loop" else
+                     "alpha_scenario" if descriptor.id == "alphaevolve" else "unknown"),
+            "reason": (None if descriptor.family == "loop" else
+                       "AlphaEvolve 演示入口不读 seed 文件" if descriptor.id == "alphaevolve"
+                       else "该入口未声明 Seed 消费"),
+        },
         "config": [{"path": item["path"], "sha256": item["sha256"],
                     "applied": item["applied"]} for item in config_snapshots],
         "samples": [{"id": row["id"], "role": row["role"], "sha256": row["sha256"]}

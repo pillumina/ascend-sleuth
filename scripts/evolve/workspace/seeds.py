@@ -16,6 +16,9 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 from .context import Workspace, WorkspaceError, sha256_text
+from ..regions import REGIONS
+from ..targets.base import DEFAULT_TARGET
+from ..targets.registry import get_target
 
 REV_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
 TARGET_GLOBS = {
@@ -113,6 +116,73 @@ def _candidate_path(ws: Workspace, raw: str) -> Path:
     return path
 
 
+def list_regions(target: str = "", path: str = "") -> List[Dict[str, Any]]:
+    rows = []
+    for region in REGIONS.values():
+        if target and region.target_kind != target:
+            continue
+        if path and region.paths and not any(path.startswith(prefix) for prefix in region.paths):
+            continue
+        rows.append({"id": region.id, "description": region.description,
+                     "targetKind": region.target_kind, "paths": list(region.paths),
+                     "markers": list(region.markers)})
+    return sorted(rows, key=lambda item: item["id"])
+
+
+def _selection(spec: Dict[str, Any], lines: int) -> Optional[Dict[str, int]]:
+    raw = spec.get("selection")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise WorkspaceError("E_ARGS", "selection 必须是 {startLine,endLine}")
+    start = raw.get("startLine")
+    end = raw.get("endLine")
+    if not isinstance(start, int) or isinstance(start, bool) or \
+            not isinstance(end, int) or isinstance(end, bool):
+        raise WorkspaceError("E_ARGS", "选区行号必须是整数")
+    if start < 1 or end < start:
+        raise WorkspaceError("E_ARGS", "选区行号越界：要求 1 <= startLine <= endLine")
+    if end > lines:
+        raise WorkspaceError("E_ARGS", f"选区超出文件行数（{lines} 行）")
+    return {"startLine": start, "endLine": end}
+
+
+def _slice(text: str, selection: Optional[Dict[str, int]]) -> str:
+    if selection is None:
+        return text
+    rows = text.splitlines(keepends=True)
+    return "".join(rows[selection["startLine"] - 1:selection["endLine"]])
+
+
+def _scope(ws: Workspace, spec: Dict[str, Any], path: str,
+           region_id: str) -> Dict[str, Any]:
+    target_id = str(spec.get("target") or DEFAULT_TARGET)
+    scope: Dict[str, Any] = {
+        "target": target_id, "region": region_id or None,
+        "pathAllowed": None, "maxText": None,
+        "mutationScope": None, "wholeFileReplace": "unverified",
+    }
+    try:
+        target = get_target(target_id)
+    except Exception:
+        scope["warning"] = f"未知 target：{target_id}"
+        return scope
+    scope["maxText"] = target.artifact.max_text
+    if region_id:
+        region = REGIONS.get(region_id)
+        if region is None:
+            raise WorkspaceError("E_REGION", f"未登记的 Region：{region_id}")
+        if region.target_kind != target_id:
+            raise WorkspaceError("E_REGION", f"Region {region_id} 属于 {region.target_kind}，不是 {target_id}")
+        scope["mutationScope"] = region.description
+    if path:
+        try:
+            scope["pathAllowed"] = bool(target.artifact.allowed(path, region_id or ""))
+        except Exception:
+            scope["pathAllowed"] = False
+    return scope
+
+
 def inspect_seed(ws: Workspace, spec: Dict[str, Any]) -> Dict[str, Any]:
     kind = str(spec.get("kind") or "").strip()
     warnings: List[str] = []
@@ -152,10 +222,23 @@ def inspect_seed(ws: Workspace, spec: Dict[str, Any]) -> Dict[str, Any]:
 
     if not text.strip():
         raise WorkspaceError("E_EMPTY_SEED", "种子内容为空")
+    full_text = text
+    full_lines = full_text.count("\n") + (0 if full_text.endswith("\n") else 1)
+    selection = _selection(spec, full_lines)
+    text = _slice(full_text, selection)
+    if not text.strip():
+        raise WorkspaceError("E_EMPTY_SEED", "选区内容为空")
+    region_id = str(spec.get("region") or "").strip()
+    target_id = str(spec.get("target") or DEFAULT_TARGET).strip() or DEFAULT_TARGET
+    scope = _scope(ws, {**spec, "target": target_id}, path, region_id)
     digest = sha256_text(text)
-    lines = text.count("\n") + 1
+    lines = text.count("\n") + (0 if text.endswith("\n") else 1)
     if len(text) > 200_000:
         warnings.append(f"种子有 {len(text)} 字符；多数算法会把它整段放进上下文。")
+    if selection is None and kind in ("file", "commit"):
+        warnings.append("整文件 Seed：读取全文不等于允许整文件替换；修改范围仍由 Target/Region/ArtifactRule 决定。")
+    if kind == "candidate" and path.endswith(".json"):
+        warnings.append("历史 JSON 不是源码候选；需要内容提取器，不能直接把整个对象当 Seed。")
     return {
         "kind": kind,
         "path": path,
@@ -163,7 +246,16 @@ def inspect_seed(ws: Workspace, spec: Dict[str, Any]) -> Dict[str, Any]:
         "digest": digest,
         "bytes": len(text.encode("utf-8")),
         "lines": lines,
+        "fullBytes": len(full_text.encode("utf-8")),
+        "fullLines": full_lines,
+        "selection": selection,
+        "wholeFile": selection is None and kind in ("file", "commit"),
+        "region": region_id or None,
+        "scope": scope,
+        "target": target_id,
         "preview": text if len(text) <= 8000 else text[:8000] + "\n…（预览已截断）",
+        "contextPreview": (full_text if len(full_text) <= 12000
+                           else full_text[:12000] + "\n…（上下文预览已截断）"),
         "truncated": len(text) > 8000,
         "warnings": warnings,
     }
@@ -183,6 +275,7 @@ def materialize_seed(ws: Workspace, spec: Dict[str, Any], directory: Path) -> Di
         text = _candidate_path(ws, info["path"]).read_text(encoding="utf-8")
     else:
         text = str(spec.get("text") or "")
+    text = _slice(text, info.get("selection"))
     suffix = Path(info["path"]).suffix or ".txt"
     target = spec_dir / ("candidate" + suffix)
     target.write_text(text, encoding="utf-8")

@@ -296,14 +296,30 @@ def _sample_index(ws: Workspace) -> List[Dict[str, Any]]:
     return rows
 
 
-def _preview(ws: Workspace, source: Dict[str, Any]) -> Dict[str, Any]:
-    path = (ws.base / "samples" if source["id"] == "runtime-samples"
+def _source_root(ws: Workspace, source: Dict[str, Any]) -> Path:
+    return (ws.base / "samples" if source["id"] == "runtime-samples"
             else ws.root / source["path"])
+
+
+def _file_rows(ws: Workspace, path: Path, limit: int = 200) -> List[Dict[str, Any]]:
+    if path.is_file():
+        rows = [path]
+    elif path.is_dir():
+        rows = sorted(item for item in path.rglob("*") if item.is_file())[:limit]
+    else:
+        rows = []
+    base = path if path.is_dir() else path.parent
+    return [{"path": item.relative_to(base).as_posix(), "bytes": item.stat().st_size,
+             "name": item.name} for item in rows]
+
+
+def _preview(ws: Workspace, source: Dict[str, Any]) -> Dict[str, Any]:
+    path = _source_root(ws, source)
     if not path.exists():
         return {"available": False, "reason": "路径不存在"}
     if source["sensitive"]:
         return {"available": False, "reason": "该来源含客户数据，页面只展示元数据，不预览正文。",
-                "restricted": True}
+                "restricted": True, "files": _file_rows(ws, path, 50)}
     files = [path] if path.is_file() else sorted(
         item for item in path.rglob("*.yaml") if item.is_file())[:1]
     if not files:
@@ -325,7 +341,37 @@ def _preview(ws: Workspace, source: Dict[str, Any]) -> Dict[str, Any]:
     return {"available": True, "path": ws.rel(file), "bytes": len(text.encode("utf-8")),
             "raw": raw, "truncated": len(text) > MAX_PREVIEW,
             "structured": structured, "protected": bool(source.get("protected")),
+            "files": _file_rows(ws, path),
             "exposure": _exposure(source)}
+
+
+def read_dataset_file(ws: Workspace, source_id: str, rel: str) -> Dict[str, Any]:
+    source = next((item for item in SOURCES if item["id"] == source_id), None)
+    if source is None:
+        raise WorkspaceError("E_NOT_FOUND", f"未知数据来源 {source_id!r}")
+    if source["sensitive"]:
+        raise WorkspaceError("E_RESTRICTED", "该来源含客户数据，正文不通过通用文件接口读取")
+    root = _source_root(ws, source)
+    if not root.exists() or not root.is_dir():
+        raise WorkspaceError("E_NOT_FOUND", "来源目录不存在")
+    raw_target = root / rel
+    current = raw_target
+    while current != root:
+        if current.is_symlink():
+            raise WorkspaceError("E_SYMLINK", "不读取符号链接")
+        current = current.parent
+    target = raw_target.resolve()
+    try:
+        target.relative_to(root.resolve())
+    except ValueError as exc:
+        raise WorkspaceError("E_OUTSIDE_SOURCE", "文件不在该来源目录内") from exc
+    if not target.is_file():
+        raise WorkspaceError("E_NOT_FOUND", "文件不存在")
+    if target.stat().st_size > MAX_PREVIEW:
+        raise WorkspaceError("E_TOO_LARGE", f"文件超过 {MAX_PREVIEW} 字节")
+    text = target.read_text(encoding="utf-8", errors="replace")
+    return {"source": source_id, "path": ws.rel(target), "bytes": len(text.encode("utf-8")),
+            "raw": text, "truncated": False, "exposure": _exposure(source)}
 
 
 def _shape(value: Any, depth: int = 0) -> Any:
