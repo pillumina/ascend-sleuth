@@ -27,7 +27,9 @@ from evolve.workspace.api import (
     api_protocol, api_seed_candidates, api_seed_files, api_seed_inspect,
     api_seed_regions,
     api_experiments_changes, api_changes_detail, api_changes_diff,
-    api_changes_delivery, api_delivery_link, api_delivery_refresh)
+    api_changes_delivery, api_delivery_link, api_delivery_refresh,
+    api_packages, api_package_detail, api_package_restore, api_package_rerun,
+    api_package_derive, api_package_export, api_package_import)
 
 MAX_BODY = 4 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parents[1] / "web" / "rsi-workspace"
@@ -173,6 +175,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "experiments/changes/delivery": lambda w, p: api_changes_delivery(w, p),
             "delivery/link": lambda w, p: api_delivery_link(w, p),
             "delivery/refresh": lambda w, p: api_delivery_refresh(w, p),
+            "packages": lambda w, p: api_packages(w, p),
+            "packages/detail": lambda w, p: api_package_detail(w, p),
+            "packages/restore": lambda w, p: api_package_restore(w, p),
+            "packages/rerun": lambda w, p: api_package_rerun(w, p),
+            "packages/derive": lambda w, p: api_package_derive(w, p),
+            "packages/export": lambda w, p: api_package_export(w, p),
+            "packages/import": lambda w, p: api_package_import(w, p),
             "experiments/detail": lambda w, p: api_experiments(w, p),
             "experiments/compare": lambda w, p: api_compare(w, p),
             "experiments/draft": lambda w, p: api_draft(w, p),

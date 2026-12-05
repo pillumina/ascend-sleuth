@@ -1,0 +1,114 @@
+# -*- coding: utf-8 -*-
+"""Package lifecycle closed loop: build -> scan -> restore -> derive -> rerun -> export/import."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from evolve.samples import SampleStore  # noqa: E402
+from evolve.workspace import Workspace, package, package_lifecycle  # noqa: E402
+
+
+class PackageLifecycleTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name) / ".s2-replay" / "evolve"
+        self.ws = Workspace(ROOT, self.base)
+        store = SampleStore(base=self.base)
+        for index in (1, 2):
+            store.new(id=f"L-{index}", object_type="diagnosis",
+                      source=f"local/lifecycle/{index}", purpose="evaluation",
+                      input={"title": f"L-{index}", "phenomenon": "p"},
+                      expected={"resolution": "r"})
+        self.draft = {
+            "id": "lifecycle-pkg", "algorithm": "gepa", "recipe": "gepa-default",
+            "target": "skill", "component": "skills/diagnose/SKILL.md",
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "target": "skill", "region": "diagnose.routing_hints",
+                     "selection": {"startLine": 1, "endLine": 20}},
+            "samples": {"eval": ["L-1", "L-2"]},
+            "override": {"params": {}, "budget": {}, "seed": 7},
+        }
+
+    def test_full_lifecycle(self):
+        built = package.build_package(self.ws, self.draft)
+        self.assertTrue(built["ready"])
+        info = package_lifecycle.inspect_package(self.ws, built["id"])
+        self.assertEqual(info["integrity"]["status"], "reproducible")
+        self.assertEqual(info["runCount"], 0)
+
+        restored = package_lifecycle.restore_draft(self.ws, built["id"])
+        self.assertEqual(restored["draft"]["algorithm"], "gepa")
+        self.assertEqual(restored["draft"]["seed"]["selection"],
+                         {"startLine": 1, "endLine": 20})
+
+        derived = package_lifecycle.build_derived(
+            self.ws, built["id"], {"override.params.population": 8})
+        self.assertNotEqual(derived["id"], built["id"])
+        self.assertEqual(derived["provenance"]["parentPackageId"], built["id"])
+        self.assertEqual(derived["provenance"]["changedVariables"],
+                         ["override.params.population"])
+        self.assertEqual(package_lifecycle.inspect_package(
+            self.ws, derived["id"])["runs"], [])
+
+        run = package_lifecycle.rerun_plan(self.ws, built["id"])
+        self.assertTrue(Path(run["packagePath"], "run.yaml").is_file())
+        self.assertEqual(run["parentPackageId"], built["id"])
+        payload = {
+            "runId": run["runId"],
+            "proposal": {"id": "P-LIFE", "target": "skill",
+                         "component": "skills/diagnose/SKILL.md"},
+            "experiment": {"target_kind": "skill",
+                           "target_component": "skills/diagnose/SKILL.md",
+                           "algorithm": "gepa", "algorithm_version": "v2",
+                           "execution": "manual", "eval_profile_id": "arena",
+                           "eval_ready": True, "decision": "insufficient",
+                           "summary": "lifecycle", "samples": ["L-1", "L-2"],
+                           "baseline": {"score": 0.5, "samples": ["L-1", "L-2"],
+                                        "per_sample": {"L-1": 1, "L-2": 0}},
+                           "candidate": {"score": 0.5, "samples": ["L-1", "L-2"],
+                                         "per_sample": {"L-1": 1, "L-2": 0}}},
+            "conclusion": {"decision": "insufficient", "reason": "lifecycle"},
+            "tasks": {"samples": [{"id": "L-1"}, {"id": "L-2"}]},
+            "collected": {"arms": {"baseline": ["L-1", "L-2"],
+                                   "candidate": ["L-1", "L-2"]}},
+            "decision": "insufficient",
+        }
+        first = package.record_result(self.ws, payload, origin="manual",
+                                      package_id=built["id"], evidence="lifecycle")
+        second = package.record_result(self.ws, payload, origin="manual",
+                                       package_id=built["id"], evidence="lifecycle")
+        self.assertTrue(first["recorded"])
+        self.assertTrue(second.get("reused"))
+        self.assertEqual(len(package_lifecycle.inspect_package(
+            self.ws, built["id"])["runs"]), 1)
+        self.assertEqual(package_lifecycle.inspect_package(
+            self.ws, built["id"])["integrity"]["status"], "reproducible")
+
+        archive = Path(self.temp.name) / "pkg.zip"
+        exported = package_lifecycle.export_package(self.ws, built["id"], str(archive))
+        self.assertEqual(exported["packageDigest"], built["digest"])
+        imported = package_lifecycle.import_package(self.ws, str(archive))
+        self.assertNotEqual(imported["packageId"], built["id"])
+        self.assertEqual(imported["source"]["packageId"], built["id"])
+        self.assertTrue(Path(imported["path"], "package.yaml").is_file())
+
+    def test_tampered_seed_is_inconsistent(self):
+        built = package.build_package(self.ws, self.draft)
+        pkg = self.ws.runtime_path("packages", built["id"])
+        seed = pkg / "seed" / "candidate.md"
+        seed.write_text("tampered\n", encoding="utf-8")
+        info = package_lifecycle.inspect_package(self.ws, built["id"])
+        self.assertEqual(info["integrity"]["status"], "inconsistent")
+        with self.assertRaises(Exception):
+            package_lifecycle.rerun_plan(self.ws, built["id"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -36,6 +36,7 @@ from evolve.workspace import compare as compare_mod  # noqa: E402
 from evolve.workspace import dataset as dataset_mod  # noqa: E402
 from evolve.workspace import materials as materials_mod  # noqa: E402
 from evolve.workspace import package as package_mod  # noqa: E402
+from evolve.workspace import package_lifecycle as lifecycle_mod  # noqa: E402
 from evolve.workspace import protocol as protocol_mod  # noqa: E402
 from evolve.workspace import seeds as seeds_mod  # noqa: E402
 from evolve.workspace import changes as changes_mod  # noqa: E402
@@ -133,6 +134,29 @@ def cmd_package(args) -> int:
     ws = Workspace(args.root, args.base)
     draft = _load_object(args.draft_file, "--draft-file")
     return _print(package_mod.build_package(ws, draft), True)
+
+
+def cmd_packages(args) -> int:
+    ws = Workspace(args.root, args.base)
+    action = args.action
+    if action == "list":
+        return _print(lifecycle_mod.scan_packages(ws), True)
+    if not args.id and action != "import":
+        raise WorkspaceError("E_ARGS", "该动作需要 --id")
+    if action == "detail":
+        return _print(lifecycle_mod.package_detail(ws, args.id), True)
+    if action == "restore":
+        return _print(lifecycle_mod.restore_draft(ws, args.id), True)
+    if action == "rerun":
+        return _print(lifecycle_mod.rerun_plan(ws, args.id), True)
+    if action == "derive":
+        changes = _load_object(args.changes, "--changes") if args.changes else {}
+        return _print(lifecycle_mod.build_derived(ws, args.id, changes), True)
+    if action == "export":
+        return _print(lifecycle_mod.export_package(ws, args.id, args.path), True)
+    if action == "import":
+        return _print(lifecycle_mod.import_package(ws, args.path), True)
+    raise WorkspaceError("E_ARGS", f"未知 packages 动作：{action}")
 
 
 def cmd_record(args) -> int:
@@ -263,6 +287,15 @@ def build_parser() -> argparse.ArgumentParser:
     pkg = sub.add_parser("package", help="生成执行包", parents=[common])
     pkg.add_argument("--draft-file", required=True)
     pkg.set_defaults(func=cmd_package)
+
+    pkgs = sub.add_parser("packages", help="执行包生命周期：扫描/恢复/派生/重跑/导入导出",
+                          parents=[common])
+    pkgs.add_argument("action", choices=["list", "detail", "restore", "rerun",
+                                         "derive", "export", "import"])
+    pkgs.add_argument("--id", default=None)
+    pkgs.add_argument("--changes", default=None, help="派生变量 JSON 文件")
+    pkgs.add_argument("--path", default=None, help="导出 zip / 导入 zip")
+    pkgs.set_defaults(func=cmd_packages)
 
     rec = sub.add_parser("record", help="把结果写回 RSIStore", parents=[common])
     rec.add_argument("--file", required=True)

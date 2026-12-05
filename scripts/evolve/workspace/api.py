@@ -17,6 +17,7 @@ from .datasets import (algorithm_data_flow, inspect_datasets, preview_dataset,
                        read_dataset_file)
 from .changes import build_view, diff_view, node_detail
 from .delivery import delivery_for, link_delivery, refresh_delivery
+from . import package_lifecycle as lifecycle
 from .pipeline import inspect_pipeline
 from .materials import material_status
 from .package import build_package, record_result
@@ -300,6 +301,39 @@ def api_delivery_link(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
 def api_delivery_refresh(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     return refresh_delivery(ws, _required(payload, "node"),
                             fetch_contents=payload.get("fetchContents") is not False)
+
+
+def api_packages(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.scan_packages(ws)
+
+
+def api_package_detail(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.package_detail(ws, _required(payload, "package"))
+
+
+def api_package_restore(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.restore_draft(ws, _required(payload, "package"))
+
+
+def api_package_rerun(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.rerun_plan(ws, _required(payload, "package"))
+
+
+def api_package_derive(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    changes = payload.get("changes")
+    if not isinstance(changes, dict) or not changes:
+        raise WorkspaceError("E_ARGS", "派生需要 changes 对象")
+    return lifecycle.build_derived(ws, _required(payload, "package"), changes)
+
+
+def api_package_export(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.export_package(ws, _required(payload, "package"),
+                                    _required(payload, "path"))
+
+
+def api_package_import(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.import_package(ws, _required(payload, "path"),
+                                    root=payload.get("root"), base=payload.get("base"))
 
 
 def api_protocol(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:

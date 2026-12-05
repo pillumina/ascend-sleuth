@@ -279,7 +279,7 @@ def materialize_seed(ws: Workspace, spec: Dict[str, Any], directory: Path) -> Di
     text = _slice(text, info.get("selection"))
     suffix = Path(info["path"]).suffix or ".txt"
     target = spec_dir / ("candidate" + suffix)
-    target.write_text(text, encoding="utf-8")
+    target.write_text(text, encoding="utf-8", newline="")
     meta = dict(info, file=target.relative_to(directory).as_posix())
     (spec_dir / "seed.json").write_text(
         yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding="utf-8")

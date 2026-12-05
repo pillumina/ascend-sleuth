@@ -339,7 +339,8 @@ def _input_digest(snapshot: Dict[str, Any]) -> str:
     return sha256_text(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
 
 
-def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
+def build_package(ws: Workspace, draft: Dict[str, Any],
+                  provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     algorithm_id = str(draft.get("algorithm") or "").strip()
     if not algorithm_id:
         raise WorkspaceError("E_ARGS", "draft.algorithm is required")
@@ -455,6 +456,7 @@ def build_package(ws: Workspace, draft: Dict[str, Any]) -> Dict[str, Any]:
         "createdAt": now_iso(),
         "root": str(ws.root),
         "base": str(ws.base),
+        **({"provenance": provenance} if provenance else {}),
         "algorithm": descriptor.to_dict(),
         "target": target,
         "component": component,
@@ -712,6 +714,20 @@ def record_result(ws: Workspace, payload: Dict[str, Any], origin: str = "manual"
         "inputs": snapshot,
     }
     store = ws.store()
+    if str(payload.get("runId") or "").strip():
+        for existing in store.read(kind="experiment"):
+            data = existing.get("data") or {}
+            previous = ((data.get("experiment") or {}).get("proposal_snapshot")
+                        or {}).get("binding") or {}
+            if previous.get("runId") == run_id and previous.get("packageId") == (package_id or "") \
+                    and previous.get("origin") == origin:
+                return {"recorded": False, "reused": True,
+                        "eventId": existing.get("event_id"),
+                        "experimentId": existing.get("experiment_id"),
+                        "origin": origin, "runId": run_id,
+                        "packageId": package_id or "",
+                        "packageDigest": previous.get("packageDigest") or "",
+                        "path": str(store.path)}
     event = store.record_experiment(proposal, experiment, conclusion, tasks, collected, decision)
     return {"recorded": True, "eventId": event.get("event_id"),
             "experimentId": event.get("experiment_id"), "origin": origin,
