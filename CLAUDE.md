@@ -44,7 +44,7 @@ This is a **knowledge/skills repo** — there is no build, no lint, no test suit
 
 ### Two orthogonal problem dimensions
 
-下面是软件域内的两个维度。域的判断在它们之前：诊断流程第 2 步（路由之前）按仓库根 `domains.yaml` 的域列表，读各域的索引视图 `knowledge/_index/<域名>.list`，用条目的签名匹配；命中硬件域就按该域的流程附录（`domains.yaml` 的 `flow_appendix`，即 `skills/diagnose/references/hardware-flow.md`）查表（条目在 `knowledge/hardware/`，按层级分片），不命中落软件域；硬件表未命中退回软件流程。域与这两个维度正交。
+下面是软件域内的两个维度。域的判断在它们之前：诊断流程第 2 步（路由之前）按仓库根 `domains.yaml` 的域列表，读各域的索引视图 `knowledge/_index/<域名>.list`，用条目的签名匹配；命中的前提是主证据在设备面（`npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路/供电计数器），框架日志里的设备错误码不换域；命中后按该域的流程附录（`domains.yaml` 的 `flow_appendix`，即 `skills/diagnose/references/hardware-flow.md`）查表（条目在 `knowledge/hardware/`，按层级分片），不命中落软件域；硬件表未命中退回软件流程。域与这两个维度正交。
 
 - **Where** (training vs inference × framework) — determines which namespace directory to search. **负载类型不由症状词判，由工程师的事实确定**（材料里写着→直接用；没写→第 1 步问一句；给了框架名→对到库里目录；一时不答→训练与推理都查并记 `workload_type: unknown`）。落在 `triage-tree.yaml` 的 `workload_types:`，与 trace 的 `workload_type` / `workload_type_source` 一起可观测（早期 trace 里这两个字段叫 `side` / `side_source`；当前还没有读端，将来接入时两种都取）。
 - **What** (interrupt / precision / performance) — determines the diagnosis path and `quickly_check` shape. Interrupt uses error-signature grep, precision uses numeric threshold assertions, performance uses profiler metric comparisons. **Do not mix these.** 这三个性质就是 `triage-tree.yaml` 的 `natures:` 分支：症状匹配只判性质，词表训推共用一份，所以同一个宽词不再需要在两侧各写一遍、也不用靠分支顺序决定谁先接住。

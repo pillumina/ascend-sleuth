@@ -367,6 +367,19 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 8.6. **收信号（提交前）**：跑 `python3 scripts/evolve_signals.py sweep --into .`，把主检出里还没进 git 的信号复制进本轮检出（原件移进 `.swept/`，避免合入时撞未跟踪文件）；变更摘要写「本轮带上 N 条信号」。信号落主检出是因为它不随修复 PR 入库（见 `proposals/signals/README.md`）；`pending` 子命令列未入库清单。
 
+## 硬件条目（域包，与 case 流程并行）
+
+两条命令，不改 case 的三分类与升格判断：
+
+1. **健康检查**（周批跑一次）：`python3 scripts/hardware_health.py`
+   输出每条条目的命中、回报与过期。标志三态：`退化候选`（loaded ≥3 且 resolved=0，还要人看 trace
+   判断动作是否真的无效）、`过期待复核`（`last_verified` 超 90 天）、`待核实`（`verified: false`）。
+   处置三选一：合并到同族、改动作、退休。
+2. **条目草案升格**：草案只从两种沉淀里来——观测面在设备面，或软件 case 已确认根因在设备面且有签名与可回放样本；只有「升级/换件后好了」这类根因结论时记「缺条目」信号，不产草案。人审后跑
+   `python3 scripts/promote_entry_draft.py postmortems/inbox/<id>.entry.yaml`（先 `--check`）。
+   它不走 `groom_decide`/assessment：条目没有 namespace、pre-triage、variant 判定，校验项是
+   域 schema、样本回放与同签名冲突。写完按知识修改流程开 PR。
+
 ## 先验知识层（`references/`——与 case 流程并行）
 
 先验知识层是独立资产，维护动作与 case 平行。哪些条目每轮跑、哪些在本轮有变更时跑，见「groom 成本预算与脚本先行」第 2 条；本节写各条的动作细则。

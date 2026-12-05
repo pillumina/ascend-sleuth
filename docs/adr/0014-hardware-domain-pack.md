@@ -49,6 +49,12 @@ trace 顶层加可选 `domain`（会话最终归属，缺省不写），`action:
 
 `scripts/check_signature_entry.py` 校验注册表形状（恰好一个默认域、根目录存在且互不重叠、非默认域的根与域名一致）、条目 schema（含签名可编译）、`verified` 与样本回放。`verified: true` 要求 `sample_log` 非空且 `primary`、`fallback` 各有命中样本；`verified: false` 允许空样本，只提醒，但条目不出现在索引里。两条记录特征相同时只提醒，不让 CI 变红。
 
+**七、域按观测面分，根因是字段，跨面用链接**
+
+一个问题可以同时在两个面留证据。存储按**观测面**定：工程师被卡住、拿主证据的那一面。框架栈里出现设备错误码不换域；`npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路/供电计数器主导时才是设备面。根因跨面时用 `related_entries` 单向指向设备条目，跨面不复制知识。
+
+按这条，原先的链路条目（EI0002 心跳丢失）已从硬件域删除：同一签名在软件 case 里已有三种根因（profiling 干扰、懒初始化、链路断链），签名不能唯一决定动作；链路动作本来就在先验层 `references/fault-patterns/hccl-op-exec-and-cluster-event-faults.yaml`。`common/` 只表示框架无关，不表示根因不在框架。
+
 ## 被否决的替代方案
 
 - **另起 diagnose-hardware skill**：流程可以完全按硬件形态写，但诊断、trace 归因、severity 闸门、沉淀与演进要复制一份；两侧漂移后误诊归因（case 错还是执行错）失去共同参照。

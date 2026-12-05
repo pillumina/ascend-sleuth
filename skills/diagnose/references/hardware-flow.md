@@ -43,6 +43,11 @@ trace 记一条 `triage`：`domain: software`、`domain_source: fallback`。
 顶层 `domain: hardware`、`layer: <层级>`（`trace_begin.py --domain hardware --layer link` 可一次写入）；
 `triage` 事件写 `domain`、`domain_source`、`layer`；`category` 留空。
 
+## 新签名与动作无效
+
+库里没有的新签名、或命中后发现动作无效：走 `to-postmortem` 的硬件条目草案
+（`postmortems/inbox/<id>.entry.yaml`），不当场改条目；条目改动走 PR。
+
 ## 反馈
 
 命中并给出动作后，按步骤 6 的规则写 `feedback: {case: <条目 id>, outcome: pending}` 与
