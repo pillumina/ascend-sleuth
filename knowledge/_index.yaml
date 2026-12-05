@@ -435,6 +435,25 @@ namespaces:
       file: knowledge/common/precision/COMMON-TP-SEED-UNSYNCED.yaml
       hash: 2adab28a8711
   hardware:
+    board:
+    - id: hw-pcie-aer-drop-001
+      title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障
+      category: board
+      tags:
+      - 单板-PCIe链路
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - dmesg 出现 [Hardware Error] APEI Generic Hardware Error Source
+      sig:
+      - (?i)Hardware error from APEI
+      - (?i)\[14\]\s*CmpltTO
+      tok: []
+      platforms:
+      - A2-910B
+      file: knowledge/hardware/board/hw-pcie-aer-drop-001.yaml
+      hash: f71cf7f5980e
     chip:
     - id: hw-chip-critical-80f38003-001
       title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0
@@ -472,6 +491,24 @@ namespaces:
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
       hash: 6b9b2e9afb80
     server:
+    - id: hw-drv-boot-8010-001
+      title: npu-smi 报 -8010 且 boot status 16：设备未 boot
+      category: server
+      tags:
+      - 驱动-设备未启动
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - npu-smi info 报 -8010（设备未就绪）
+      sig:
+      - (?i)npu-smi.*-8010
+      - (?i)boot status\s*:?\s*16
+      tok:
+      - '0x19e5'
+      platforms: []
+      file: knowledge/hardware/server/hw-drv-boot-8010-001.yaml
+      hash: d4982617e402
     - id: hw-drvfw-mismatch-001
       title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败
       category: server
