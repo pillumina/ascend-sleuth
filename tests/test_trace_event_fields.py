@@ -104,6 +104,10 @@ class SourceAnalysisFieldTest(unittest.TestCase):
                                      reason="签名只命中公共前缀，没定到仓"))
         self.assertFalse(any("source_analysis" in e for e in errs), errs)
 
+    def test_invalid_verify_is_reported(self):
+        errs = self.check(self.event(verify="hitt", repo="r/x", ref="main", fetch_exit=0))
+        self.assertTrue(any("不在 hit / miss / skipped 词表" in e for e in errs), errs)
+
     def test_fetch_requires_repo_ref_and_exit(self):
         errs = self.check(self.event(verify="miss"))
         self.assertTrue(any("缺 repo、ref、fetch_exit" in e for e in errs), errs)

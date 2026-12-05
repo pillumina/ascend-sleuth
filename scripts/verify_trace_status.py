@@ -121,7 +121,9 @@ def check_events(doc: dict, sid: str, output_is_violation: bool) -> list[str]:
                 errs.append(f"{sid}: trace[{i}] source_analysis 缺 verify（hit / miss / skipped）")
                 continue
             if verify not in KNOWN_VERIFY:
-                continue  # 取值合法性由 trace_metrics.py 报，这里只判必填关系
+                errs.append(f"{sid}: trace[{i}] source_analysis 的 verify={verify!r} "
+                            "不在 hit / miss / skipped 词表")
+                continue
             if verify == "skipped":
                 if not str(ev.get("reason") or "").strip():
                     errs.append(f"{sid}: trace[{i}] source_analysis 的 verify=skipped 但 reason 为空")
