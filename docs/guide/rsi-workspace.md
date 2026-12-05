@@ -291,3 +291,23 @@ python3 -m unittest tests.self_evolution.test_workspace tests.self_evolution.tes
   tests.self_evolution.test_architecture tests.self_evolution.test_flow \
   tests.self_evolution.test_rsi_observatory tests.self_evolution.test_rsi_store -v
 ```
+
+## 13 V2：Seed、Arm 与架构解释
+
+V2 先修“设置了但没被消费”，再开放表单。
+
+- **Seed 选区**：`seed` 支持 `selection.startLine/endLine` 与 `region`；`inspect_seed` 返回选区摘要、完整上下文、整文件标记、Region、Path 许可、`maxText` 与修改范围说明。`materialize_seed` 只写选区内容，执行包 `seed/candidate.*` 与摘要一致。Path 许可只说明 Target 允许路径，不把“能读”升级成“能整文件替换”。
+- **Region**：只接受 `REGIONS` 已登记项，且 target_kind 必须匹配；用户只能在 Target/ArtifactRule 内进一步收窄。
+- **AlphaEvolve**：求和示例不带自定义 Seed；带自定义 Seed 时 `build_package` 直接报 `E_SEED_UNCONSUMED`，因为当前入口从场景构造初始表达式，不读 Seed 文件。
+- **Arms**：实验覆盖页可新增、复制、删除 Arm，设置 name/loop/recipe/params/budget，选择 parallel/sequential 与 Primary Arm；保存后编译为现有 `ExperimentSpec.arms`，不新增执行引擎。未填 Arms 时仍生成默认 control + candidate。
+- **随机种子**：仍为实验级共享值；Arm 参数里的 `seed` 不会被当作每 Arm 独立种子。`_start_arm` 始终使用 `spec.seed`。
+- **材料浏览**：Dataset Explorer 的来源详情增加真实文件列表与单文件读取；越界、符号链接、敏感来源、超大文件由后端拒绝。
+- **理解 RSI**：新增只读页，展示本次草稿的算法/Target/Region/Seed/Arms/角色、概念与源码位置；Pipeline Stage 只在读取到注册表后显示。
+
+![Arms 编辑](../screenshots/rsi-workspace-v2/01-arms.png)
+
+![Seed 选区与 Region](../screenshots/rsi-workspace-v2/02-seed-selection.png)
+
+![理解 RSI](../screenshots/rsi-workspace-v2/03-architecture.png)
+
+真实边界：顺序优化会使用上一 Arm 的 `best_skill`，但只在同一 Loop 家族内；多文件/目录 Seed 尚未接通；AlphaEvolve 真实程序入口未实现；材料详情仍以现有 Dataset Explorer 为主，目录导航不是完整文件管理器。

@@ -93,6 +93,9 @@ const EMPTY_DRAFT = () => ({
   component: '',
   goal: '',
   seed: {},
+  arms: [],
+  composition: 'parallel',
+  primaryArm: '',
   samples: {},
   override: { params: {}, budget: {}, seed: 0, userRules: [] },
   materials: {},
@@ -128,6 +131,7 @@ const S = {
   datasetSource: '',
   datasets: null,
   datasetPreview: null,
+  datasetFile: null,
   dataflow: null,
   pipeline: null,
   busy: null,
@@ -169,6 +173,7 @@ const VIEWS = [
   ['experiments', '实验记录', '读取 RSIStore 的真实记录'],
   ['compare', '实验对比', '条件差异、分数、逐样本与可比性'],
   ['drafts', '草稿', '保存的条件与下一轮起点'],
+  ['architecture', '理解 RSI', '概念、数据流与当前实验实际使用'],
 ];
 
 function renderNav() {
@@ -305,6 +310,9 @@ async function pickAlgorithm(id) {
   S.draft.target = defaultTarget(descriptor);
   S.draft.component = '';
   S.draft.seed = {};
+  S.draft.arms = [];
+  S.draft.composition = 'parallel';
+  S.draft.primaryArm = '';
   S.draft.samples = {};
   S.materials = null; S.dataset = null; S.protocol = null; S.pkg = null;
   S.datasetSource = ''; S.datasetPreview = null; S.materialTab = 'requirements';
@@ -534,6 +542,34 @@ function renderOverride() {
       </section>
     </div>
     <section class="card" style="margin-top:14px">
+      <div class="spread"><h2>实验设计：Arms</h2>
+        <button class="btn ghost" data-act="arm-add">新增 Arm</button></div>
+      <p class="small muted">不填 Arms 时沿用“control + candidate”。自定义后按这里的顺序编译成现有 ExperimentSpec；参数 JSON 用原生 Loop 参数名。</p>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>启用</th><th>Name</th><th>Loop</th><th>Recipe</th><th>Params JSON</th><th>Budget JSON</th><th></th></tr></thead>
+        <tbody>${(S.draft.arms || []).map((arm, index) => `<tr>
+          <td><input type="checkbox" data-arm-enabled="${index}" ${arm.enabled === false ? '' : 'checked'}></td>
+          <td><input data-arm-field="name" data-arm-index="${index}" value="${esc(arm.name || '')}"></td>
+          <td><input data-arm-field="loop" data-arm-index="${index}" value="${esc(arm.loop || '')}" placeholder="gepa"></td>
+          <td><input data-arm-field="recipe" data-arm-index="${index}" value="${esc(arm.recipe || '')}" placeholder="gepa-default"></td>
+          <td><textarea class="code" data-arm-json="params" data-arm-index="${index}" style="min-height:55px">${esc(JSON.stringify(arm.params || {}))}</textarea></td>
+          <td><textarea class="code" data-arm-json="budget" data-arm-index="${index}" style="min-height:55px">${esc(JSON.stringify(arm.budget || {}))}</textarea></td>
+          <td><button class="btn ghost" data-act="arm-copy" data-index="${index}">复制</button>
+            <button class="btn ghost" data-act="arm-del" data-index="${index}">删除</button></td>
+        </tr>`).join('') || '<tr><td colspan="7" class="dim">当前使用默认双 Arm。</td></tr>'}</tbody>
+      </table></div>
+      <div class="grid two" style="margin-top:10px">
+        <label class="field">组合方式
+          <select data-bind="composition">
+            <option value="parallel" ${S.draft.composition === 'parallel' ? 'selected' : ''}>parallel（并列比较）</option>
+            <option value="sequential" ${S.draft.composition === 'sequential' ? 'selected' : ''}>sequential（前一组最佳文本传给后一组）</option>
+          </select></label>
+        <label class="field">Primary Arm（预先指定的主要结果）
+          <input data-bind="primaryArm" value="${esc(S.draft.primaryArm || '')}" placeholder="例如 candidate">
+        </label>
+      </div>
+    </section>
+    <section class="card" style="margin-top:14px">
       <h2>种子候选与样本</h2>
       <div class="row small">
         种子：${S.draft.seed?.path ? badge(S.draft.seed.path, 'ok') : badge('未选', 'bad')}
@@ -618,6 +654,19 @@ async function renderSeed(token) {
       </section>
       <section class="card">
         <h2>预览</h2>
+        <div class="row" style="margin-bottom:8px">
+          <label class="field grow">Region（可修改范围）
+            <select id="seedRegion"><option value="">未指定（按 Target 规则）</option></select>
+          </label>
+          <label class="field" style="max-width:100px">起始行
+            <input type="number" id="seedStart" min="1" placeholder="1"
+              value="${S.draft.seed?.selection?.startLine || ''}">
+          </label>
+          <label class="field" style="max-width:100px">结束行
+            <input type="number" id="seedEnd" min="1" placeholder="末行"
+              value="${S.draft.seed?.selection?.endLine || ''}">
+          </label>
+        </div>
         <div id="seedPreview" class="small muted">选一个来源查看内容与版本。</div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary" data-act="use-seed" disabled>用这个作为种子</button>
@@ -630,6 +679,23 @@ async function renderSeed(token) {
       ${S.draft.seed.rev ? ' · 版本 ' + esc(S.draft.seed.rev.slice(0, 10)) : ''}
       ${S.draft.seed.digest ? ' · ' + esc(S.draft.seed.digest.slice(0, 12)) : ''}</div>` : ''}`;
   await loadSeedPicker(token);
+  await loadSeedRegions(token);
+}
+
+async function loadSeedRegions(token) {
+  const select = $('#seedRegion');
+  if (!select) return;
+  try {
+    const data = await api('seed/regions', { target: S.draft.target });
+    if (token !== S.token || !$('#seedRegion')) return;
+    for (const region of data.regions || []) {
+      const option = document.createElement('option');
+      option.value = region.id;
+      option.textContent = `${region.id} — ${region.description}`;
+      select.appendChild(option);
+    }
+    if (S.draft.seed?.region) select.value = S.draft.seed.region;
+  } catch (_) { /* region 只是收窄，不阻塞种子 */ }
 }
 
 async function loadSeedPicker(token) {
@@ -683,8 +749,13 @@ async function loadSeedPicker(token) {
 
 async function previewSeed(spec) {
   try {
-    const data = await api('seed/inspect', { seed: spec });
-    S.seedPreview = { ...data, spec };
+    const region = $('#seedRegion')?.value || '';
+    const start = Number($('#seedStart')?.value || 0);
+    const end = Number($('#seedEnd')?.value || 0);
+    const scoped = { ...spec, target: S.draft.target, region };
+    if (start > 0 && end >= start) scoped.selection = { startLine: start, endLine: end };
+    const data = await api('seed/inspect', { seed: scoped });
+    S.seedPreview = { ...data, spec: scoped };
     renderSeedPreview();
   } catch (err) { toast(err.message, 'bad'); }
 }
@@ -699,9 +770,15 @@ function renderSeedPreview() {
       <dt>来源</dt><dd class="mono">${esc(data.path || '内联文本')}</dd>
       <dt>版本</dt><dd class="mono">${esc(data.rev || '未记录')}</dd>
       <dt>摘要</dt><dd class="mono">${esc(data.digest.slice(0, 16))}…</dd>
-      <dt>大小</dt><dd>${data.bytes} 字节 · ${data.lines} 行</dd>
+      <dt>大小</dt><dd>${data.bytes} 字节 · ${data.lines} 行${data.wholeFile ? ' · 整文件' : ''}</dd>
+      <dt>Region</dt><dd>${esc(data.region || '未指定')} · ${esc(data.scope?.mutationScope || '按 Target/ArtifactRule 收窄')}</dd>
+      <dt>Path 许可</dt><dd>${data.scope?.pathAllowed === true ? '在 Target 允许路径内' :
+        data.scope?.pathAllowed === false ? '不在 Target 允许路径内' : '未判断'}</dd>
+      <dt>整文件替换</dt><dd>${esc(data.scope?.wholeFileReplace || 'unverified')}（整文件读取不等于允许整文件替换）</dd>
     </dl>
     ${data.warnings?.length ? `<div class="notice warn">${data.warnings.map(esc).join('<br>')}</div>` : ''}
+    <details style="margin-top:8px"><summary class="small">完整上下文（选区外只读）</summary>
+      <pre class="block" style="max-height:240px">${esc(data.contextPreview || data.preview)}</pre></details>
     <pre class="block" style="max-height:300px;margin-top:8px" id="seedText">${esc(data.preview)}</pre>`;
   const button = $('[data-act="use-seed"]');
   if (button) button.disabled = false;
@@ -712,7 +789,10 @@ async function useSeed() {
   if (!data) return;
   const spec = clone(data.spec);
   if (spec.kind !== 'inline') delete spec.text;
-  S.draft.seed = { ...spec, digest: data.digest, rev: data.rev, path: data.path };
+  S.draft.seed = { ...spec, digest: data.digest, rev: data.rev, path: data.path,
+    region: data.region || spec.region || '',
+    selection: data.selection || spec.selection || null,
+    scope: data.scope || null, target: data.target || S.draft.target };
   saveDraft();
   toast('已设为本次种子', 'ok');
   render();
@@ -880,6 +960,15 @@ function renderDatasetPreview(preview) {
       <button class="tab active">原始文件</button>
     </div>
     <p class="small dim mono">${esc(preview.path)} · ${preview.bytes} 字节</p>
+    ${(preview.files || []).length ? `<details><summary class="small">目录文件（${preview.files.length}）</summary>
+      <div class="list" style="max-height:180px;overflow:auto">${(preview.files || []).map((file) =>
+        `<div class="list-item" data-act="dataset-file" data-source="${esc(preview.source)}"
+          data-path="${esc(file.path)}" style="cursor:pointer">
+          <span class="mono grow ellipsis">${esc(file.path)}</span><span class="dim small">${file.bytes} B</span></div>`).join('')}
+      </div></details>` : ''}
+    ${S.datasetFile?.source === preview.source ? `<div class="notice small" style="margin-top:8px">
+      <b class="mono">${esc(S.datasetFile.path)}</b><br>${S.datasetFile.restricted ? esc(S.datasetFile.reason) :
+      `<pre class="block" style="max-height:220px">${esc(S.datasetFile.raw || '')}</pre>`}</div>` : ''}
     ${preview.exposure ? `<div class="notice small"><b>暴露边界</b>：给 Agent ${esc(preview.exposure.agent)}；给 Evaluator ${esc(preview.exposure.evaluator)}；${esc(preview.exposure.protected)}</div>` : ''}
     <pre class="block" style="max-height:320px">${esc(preview.raw)}</pre>
     ${preview.truncated ? '<p class="small dim">预览已截断。</p>' : ''}
@@ -1768,6 +1857,78 @@ async function loadDraftServer(id) {
 
 /* ============================================================ 事件绑定 */
 
+async function renderArchitecture() {
+  if (!S.pipeline && S.draft?.algorithm) {
+    try { S.pipeline = await api('pipeline', { algorithm: S.draft.algorithm }); }
+    catch (_) { /* 读不到时下面显示声明缺失 */ }
+  }
+  const d = S.draft || {};
+  const descriptor = alg();
+  const concepts = [
+    ['TargetSpec', '改哪一类对象；固定权限与工件规则', 'scripts/evolve/targets/base.py'],
+    ['RegionSpec', '已登记的可修改区域；工作台只能收窄', 'scripts/evolve/regions.py'],
+    ['ArtifactRule', '路径许可、体积上限与写前检查', 'scripts/evolve/targets/artifacts.py'],
+    ['Object Type', '评估对象（diagnosis/case/...），不等于 Target', 'scripts/evolve/object_types.py'],
+    ['ExperimentSpec', '一次多臂实验的描述', 'scripts/evolve/experiment_spec.py'],
+    ['ArmSpec', '一组算法/recipe/参数/预算/角色', 'scripts/evolve/experiment_spec.py'],
+    ['LoopSpec', '搜索循环注册项与参数默认值', 'scripts/evolve/loops/registry.py'],
+    ['Pipeline / Stage', '一组 Stage 选择，不等于搜索循环', 'scripts/evolve/stages.py'],
+    ['SearchLoop / State', '算法状态机与可恢复状态', 'scripts/evolve/loops/'],
+    ['Candidate / Snapshot', '待评估版本；不必有 Proposal', 'scripts/evolve/loops/contract.py'],
+    ['Proposal', '带修改说明、工件与证据的提案', 'scripts/evolve/proposal_engine.py'],
+    ['Gate / Decision', '按证据与 Policy 作正式判定', 'scripts/evolve/decision.py'],
+    ['RSIStore', '实验与关联事件持久记录', 'scripts/evolve/store/'],
+    ['Proposal Traceability', '候选、Diff、PR 的只读追踪', 'scripts/evolve/workspace/changes.py'],
+  ];
+  const rows = concepts.map(([name, what, source]) => `<tr>
+    <td class="mono">${esc(name)}</td><td>${esc(what)}</td>
+    <td class="mono small">${esc(source)}</td></tr>`).join('');
+  const stages = (S.pipeline?.stages || []).map((stage) => `<li>
+    <b>${esc(stage.stageId)}</b> · ${esc(stage.execution || '')} · ${esc(stage.description || '')}
+    <span class="dim small">— ${esc(stage.source || '')}</span></li>`).join('') ||
+    '<li class="dim">未读取 Pipeline；到 Pipeline 页查看实际注册项。</li>';
+  const state = descriptor?.family === 'policy' ? 'Policy / 原生脚本入口' :
+    descriptor?.loop ? `Loop: ${descriptor.loop}` : '未选择';
+  const arms = (d.arms || []).filter((arm) => arm.enabled !== false);
+  $('#view').innerHTML = `
+    <div class="grid two">
+      <section class="card">
+        <h2>本次实验</h2>
+        <dl class="kv small">
+          <dt>算法</dt><dd>${esc(descriptor?.label || d.algorithm || '未选')} · ${esc(state)}</dd>
+          <dt>Target / Component</dt><dd>${esc(d.target || '未选')} · ${esc(d.component || '未填')}</dd>
+          <dt>Region</dt><dd>${esc(d.seed?.region || '未指定')} · ${esc(d.seed?.scope?.mutationScope || '按规则')}</dd>
+          <dt>Seed</dt><dd class="mono">${esc(d.seed?.path || (d.seed?.text ? '内联文本' : '未选'))}</dd>
+          <dt>Composition</dt><dd>${esc(d.composition || 'parallel')} · Primary ${esc(d.primaryArm || '未指定')}</dd>
+          <dt>Arms</dt><dd>${arms.length ? arms.map((a) => esc(a.name)).join('、') : '默认 control + candidate'}</dd>
+          <dt>评估角色</dt><dd>${esc(Object.entries(d.samples || {}).filter(([, v]) => v?.length)
+            .map(([k, v]) => k + '=' + v.length).join(' · ') || '未绑定')}</dd>
+        </dl>
+        <div class="notice small">Registry 声明、执行入口绑定、本次运行证据是三件事；这里展示的是前两件与当前草稿，不宣称已经执行。</div>
+      </section>
+      <section class="card">
+        <h2>数据流</h2>
+        <pre class="block small">Seed → Arm/Loop(spec, params, budget)
+     → State/Action → Candidate
+     → Evaluator 评分 → Gate 判定
+     → Proposal/候选记录 → PR（显式关联）
+     → RSIStore / 实验记录</pre>
+        <p class="small muted">搜索内 selected、Gate accept、发布授权、PR merge 是四种状态，不能合并展示。</p>
+      </section>
+    </div>
+    <section class="card" style="margin-top:14px">
+      <h2>概念与源码位置</h2>
+      <div class="table-wrap"><table class="data"><thead><tr><th>概念</th><th>边界</th><th>源码</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+    </section>
+    <section class="card" style="margin-top:14px">
+      <h2>当前 Pipeline Stage（声明）</h2>
+      <ul class="small">${stages}</ul>
+      <p class="small dim">Stage 只有出现在运行事件里才算执行证据；未运行时不标“已使用”。</p>
+    </section>`;
+  setPage('理解 RSI', '从当前草稿出发理解概念；这里只读，不修改实验。');
+}
+
 const VIEW_FNS = {
   algorithm: renderAlgorithm,
   config: renderConfig,
@@ -1780,6 +1941,7 @@ const VIEW_FNS = {
   experiments: renderExperiments,
   compare: renderCompare,
   drafts: renderDrafts,
+  architecture: renderArchitecture,
 };
 
 document.addEventListener('click', async (event) => {
@@ -1791,6 +1953,15 @@ document.addEventListener('click', async (event) => {
   if (dsource) { S.datasetSource = dsource.dataset.id; S.datasetPreview = null; renderMaterials(S.token); return; }
   const dpreview = event.target.closest('[data-act="dataset-preview"]');
   if (dpreview) { await loadDatasetPreview(dpreview.dataset.id); return; }
+  const dfile = event.target.closest('[data-act="dataset-file"]');
+  if (dfile) {
+    try {
+      S.datasetFile = await api('datasets/file', { source: dfile.dataset.source,
+        path: dfile.dataset.path });
+      renderDatasetExplorer(S.token);
+    } catch (err) { toast(err.message, 'bad'); }
+    return;
+  }
   const copyPath = event.target.closest('[data-act="copy-path"]');
   if (copyPath) {
     const text = copyPath.dataset.path || '';
@@ -1848,6 +2019,24 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'refresh-experiments') { S.expDetail = null; render(); }
   else if (act === 'open-experiment') await openExperiment(action.dataset.id);
+  else if (act === 'arm-add') {
+    S.draft.arms = S.draft.arms || [];
+    const name = `arm${S.draft.arms.length + 1}`;
+    S.draft.arms.push({ name, loop: alg()?.loop || 'gepa', recipe: S.draft.recipe || '',
+      params: {}, budget: {} });
+    saveDraft(); renderConfig(S.token);
+  }
+  else if (act === 'arm-copy') {
+    const index = Number(action.dataset.index);
+    const copy = clone(S.draft.arms[index]);
+    copy.name = `${copy.name}-copy`;
+    S.draft.arms.splice(index + 1, 0, copy);
+    saveDraft(); renderConfig(S.token);
+  }
+  else if (act === 'arm-del') {
+    S.draft.arms.splice(Number(action.dataset.index), 1);
+    saveDraft(); renderConfig(S.token);
+  }
   else if (act === 'change-node') await openChangeNode(action.dataset.id, action.dataset.experiment);
   else if (act === 'change-diff') await loadChangeDiff(action.dataset.against);
   else if (act === 'change-mode') await loadChangeDiff(S.changeDiff?.against || 'recorded', action.dataset.mode);
@@ -1883,7 +2072,24 @@ document.addEventListener('click', async (event) => {
 
 document.addEventListener('input', (event) => {
   const el = event.target;
-  if (el.dataset.param !== undefined) {
+  if (el.dataset.armField) {
+    const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
+    if (arm) { arm[el.dataset.armField] = el.value; saveDraft(); }
+  } else if (el.dataset.armJson) {
+    const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
+    if (!arm) return;
+    try {
+      arm[el.dataset.armJson] = JSON.parse(el.value || '{}');
+      el.classList.remove('bad');
+      saveDraft();
+    } catch (_) {
+      el.classList.add('bad');
+      toast('Arm 的 JSON 格式不对，暂未保存', 'bad');
+    }
+  } else if (el.dataset.armEnabled !== undefined) {
+    const arm = S.draft.arms?.[Number(el.dataset.armEnabled)];
+    if (arm) { arm.enabled = el.checked; saveDraft(); }
+  } else if (el.dataset.param !== undefined) {
     if (!S.draft.override) S.draft.override = { params: {}, budget: {}, seed: 0, userRules: [] };
     if (!S.draft.override.params) S.draft.override.params = {};
     const value = el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value;
