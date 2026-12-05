@@ -168,6 +168,7 @@ def _scope(ws: Workspace, spec: Dict[str, Any], path: str,
         scope["warning"] = f"未知 target：{target_id}"
         return scope
     scope["maxText"] = target.artifact.max_text
+    region = None
     if region_id:
         region = REGIONS.get(region_id)
         if region is None:
@@ -177,7 +178,7 @@ def _scope(ws: Workspace, spec: Dict[str, Any], path: str,
         scope["mutationScope"] = region.description
     if path:
         try:
-            scope["pathAllowed"] = bool(target.artifact.allowed(path, region_id or ""))
+            scope["pathAllowed"] = bool(target.artifact.allowed(path, region))
         except Exception:
             scope["pathAllowed"] = False
     return scope

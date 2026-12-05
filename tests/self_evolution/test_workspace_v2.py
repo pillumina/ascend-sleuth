@@ -109,17 +109,12 @@ class ArmCompileTest(unittest.TestCase):
             "seed_text": "original", "seed": 3,
             "arms": [{"name": "A", "loop": "gepa"}, {"name": "B", "loop": "gepa"}],
         })
-        seen = []
-        class Loop:
-            def __init__(self, cfg): seen.append(cfg)
-        class Descriptor:
-            factory = Loop
-        with mock.patch("evolve.experiment_session.get_loop", return_value=Descriptor()):
-            session = ExperimentSession(spec)
-            session.arm_results = [{"best_skill": "best-from-A"}]
-            session.arm_index = 1
-            session._start_arm()
-        self.assertEqual(seen[-1]["seed_text"], "best-from-A")
+        session = ExperimentSession(spec)
+        session.arm_results = [{"best_skill": "best-from-A"}]
+        session.arm_index = 1
+        session._start_arm()
+        self.assertEqual(session.loop.candidates[0].skill, "best-from-A")
+        self.assertEqual(session.loop.seed, 3)
 
 
 class ArmSeedTest(unittest.TestCase):
