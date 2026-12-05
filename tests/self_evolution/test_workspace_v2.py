@@ -15,7 +15,7 @@ from evolve.workspace import Workspace, WorkspaceError  # noqa: E402
 from evolve.workspace import package as package_mod  # noqa: E402
 from evolve.workspace import seeds as seeds_mod  # noqa: E402
 from evolve.workspace import datasets as datasets_mod  # noqa: E402
-from evolve.experiment_spec import ExperimentSpec  # noqa: E402
+from evolve.experiment_spec import ExperimentSpec, ExperimentSpecError  # noqa: E402
 from evolve.experiment_session import ExperimentSession  # noqa: E402
 
 
@@ -128,6 +128,9 @@ class ArmSeedTest(unittest.TestCase):
                 {"name": "B", "loop": "gepa", "params": {"population": 4, "seed": 11}},
             ],
         })
+        with self.assertRaises(ExperimentSpecError):
+            ExperimentSession(spec)
+        spec.arms[1].params["seed"] = spec.seed
         seen = []
         class Loop:
             def __init__(self, cfg): seen.append(cfg)

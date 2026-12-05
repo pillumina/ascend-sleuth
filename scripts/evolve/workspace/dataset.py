@@ -184,13 +184,13 @@ def inspect_dataset(ws: Workspace, selection: Dict[str, List[str]],
     for role, ids in roles.items():
         for sample_id in ids:
             item = next((row for row in items if row["id"] == sample_id), None)
-            if item and item.get("purpose") == "test":
+            if role not in ("independent_eval", "audit") and item and item.get("purpose") in ("test", "regression"):
                 test_used.append(sample_id)
     if test_used:
         checks.append(_check(
-            "dataset.test_exposure", "error", "test 样本进入搜索角色",
-            "以下 test 用途样本被选进实验：" + "、".join(test_used),
-            "loops 的 spec 校验禁止读取 test 角色。把它们从本实验移除，或改成 evaluation 并确认可以曝光。",
+            "dataset.test_exposure", "error", "受保护样本进入搜索角色",
+            "以下 test/regression 用途样本被选进搜索：" + "、".join(test_used),
+            "将受保护样本从搜索角色移除；独立复评应使用单独的复评入口，不修改用途来解除保护。",
             test_used))
 
     gt_rows = [row for row in items if "error" not in row]

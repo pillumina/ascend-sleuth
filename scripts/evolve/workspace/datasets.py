@@ -9,7 +9,9 @@ SampleStore / Evaluator / Pipeline 与少量人工标注。不把“仓库里有
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import os
+import fnmatch
+from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -203,22 +205,33 @@ ROLE_INFO: List[Dict[str, Any]] = [
 ]
 
 
-def _count_files(path: Path, patterns=("*.yaml", "*.yml", "*.json", "*.md")) -> int:
-    if not path.exists():
-        return 0
+def _linked(path: Path) -> bool:
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+
+def _safe_files(path: Path) -> List[Path]:
+    """Never traverse links, including directory junctions and cyclic links."""
+    if _linked(path) or not path.exists():
+        return []
     if path.is_file():
-        return 1
-    total = 0
-    for pattern in patterns:
-        total += sum(1 for item in path.rglob(pattern) if item.is_file())
-    return total
+        return [path]
+    rows = []
+    for directory, dirs, files in os.walk(path, followlinks=False):
+        base = Path(directory)
+        dirs[:] = [name for name in dirs if not _linked(base / name)]
+        rows.extend(base / name for name in files if not _linked(base / name))
+    return sorted(rows)
+
+
+def _count_files(path: Path, patterns=("*.yaml", "*.yml", "*.json", "*.md")) -> int:
+    return sum(1 for item in _safe_files(path)
+               if path.is_file() or any(fnmatch.fnmatch(item.name, pattern) for pattern in patterns))
 
 
 def _valid_samples(path: Path, kind: str) -> int:
     if not path.exists():
         return 0
-    files = [path] if path.is_file() else sorted(
-        item for item in path.rglob("*.yaml") if item.is_file())
+    files = [item for item in _safe_files(path) if path.is_file() or item.suffix == ".yaml"]
     valid = 0
     for file in files:
         try:
@@ -297,17 +310,18 @@ def _sample_index(ws: Workspace) -> List[Dict[str, Any]]:
 
 
 def _source_root(ws: Workspace, source: Dict[str, Any]) -> Path:
-    return (ws.base / "samples" if source["id"] == "runtime-samples"
-            else ws.root / source["path"])
+    anchor = ws.base if source["id"] == "runtime-samples" else ws.root
+    rel = "samples" if source["id"] == "runtime-samples" else source["path"]
+    current = anchor
+    for part in Path(rel).parts:
+        current = current / part
+        if _linked(current):
+            raise WorkspaceError("E_SYMLINK", "数据来源不允许经过符号链接")
+    return current
 
 
 def _file_rows(ws: Workspace, path: Path, limit: int = 200) -> List[Dict[str, Any]]:
-    if path.is_file():
-        rows = [path]
-    elif path.is_dir():
-        rows = sorted(item for item in path.rglob("*") if item.is_file())[:limit]
-    else:
-        rows = []
+    rows = _safe_files(path)[:limit]
     base = path if path.is_dir() else path.parent
     return [{"path": item.relative_to(base).as_posix(), "bytes": item.stat().st_size,
              "name": item.name} for item in rows]
@@ -320,10 +334,10 @@ def _preview(ws: Workspace, source: Dict[str, Any]) -> Dict[str, Any]:
     if source["sensitive"]:
         return {"available": False, "reason": "该来源含客户数据，页面只展示元数据，不预览正文。",
                 "restricted": True, "files": _file_rows(ws, path, 50)}
-    files = [path] if path.is_file() else sorted(
-        item for item in path.rglob("*.yaml") if item.is_file())[:1]
+    safe_files = _safe_files(path)
+    files = [item for item in safe_files if path.is_file() or item.suffix == ".yaml"][:1]
     if not files:
-        files = sorted(item for item in path.rglob("*") if item.is_file())[:1] if path.is_dir() else []
+        files = safe_files[:1]
     if not files:
         return {"available": False, "reason": "没有可预览的文件"}
     file = files[0]
@@ -354,12 +368,18 @@ def read_dataset_file(ws: Workspace, source_id: str, rel: str) -> Dict[str, Any]
     root = _source_root(ws, source)
     if not root.exists() or not root.is_dir():
         raise WorkspaceError("E_NOT_FOUND", "来源目录不存在")
+    if (not isinstance(rel, str) or not rel or Path(rel).is_absolute()
+            or PureWindowsPath(rel).drive or "\\" in rel
+            or any(part in ("", ".", "..") for part in rel.split("/"))):
+        raise WorkspaceError("E_OUTSIDE_SOURCE", "文件路径必须是来源目录内的相对路径")
+    if _linked(root):
+        raise WorkspaceError("E_SYMLINK", "不读取符号链接")
     raw_target = root / rel
-    current = raw_target
-    while current != root:
-        if current.is_symlink():
+    current = root
+    for part in Path(rel).parts:
+        current = current / part
+        if _linked(current):
             raise WorkspaceError("E_SYMLINK", "不读取符号链接")
-        current = current.parent
     target = raw_target.resolve()
     try:
         target.relative_to(root.resolve())

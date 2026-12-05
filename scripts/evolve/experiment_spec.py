@@ -8,8 +8,9 @@ spec 里的 ``arms[].loop`` 指向那张表。
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -74,8 +75,13 @@ class ExperimentSpec:
     eval_role: str = "dev"
     seed_text: str = ""
     seed: int = 0
+    mutation_scope: Optional[Dict[str, Any]] = None
+    frozen: bool = False
 
     def validate(self) -> "ExperimentSpec":
+        if type(self.seed) is not int:
+            raise ExperimentSpecError("seed must be an integer")
+        self._validate_scope()
         if not self.id.strip():
             raise ExperimentSpecError("experiment id is required")
         if self.target not in TARGETS:
@@ -207,6 +213,8 @@ class ExperimentSpec:
                 raise ExperimentSpecError(
                     f"arm {arm.name!r}: sample role {mapped!r} is empty"
                 )
+        if "seed" in arm.params and (type(arm.params["seed"]) is not int or arm.params["seed"] != self.seed):
+            raise ExperimentSpecError(f"arm {arm.name!r}: seed conflicts with experiment seed")
         errors = param_errors(spec, arm.params)
         if errors:
             raise ExperimentSpecError(
@@ -232,6 +240,62 @@ class ExperimentSpec:
         if arm.budget.get("target_runs") is None:
             arm.budget["target_runs"] = 12
 
+    def _validate_scope(self) -> None:
+        if self.mutation_scope is None:
+            return  # Legacy experiments did not bind an artifact path.
+        from .regions import REGIONS
+        scope = self.mutation_scope
+        if not isinstance(scope, dict):
+            raise ExperimentSpecError("mutation_scope must be an object")
+        if scope.get("target") != self.target or scope.get("component") != self.component:
+            raise ExperimentSpecError("mutation_scope target/component mismatch")
+        path = self.component
+        if ("\\" in path or ":" in path or PurePosixPath(path).is_absolute()
+                or any(part in ("", ".", "..") for part in path.split("/"))):
+            raise ExperimentSpecError("mutation_scope component must be a relative artifact path")
+        region_id = scope.get("region")
+        region = REGIONS.get(region_id) if isinstance(region_id, str) else None
+        if region is None or region.target_kind != self.target:
+            raise ExperimentSpecError("mutation_scope requires a registered region for target")
+        if not TARGETS[self.target].artifact.allowed(path, region):
+            raise ExperimentSpecError("mutation_scope artifact path is forbidden")
+        selection = scope.get("selection")
+        if selection is not None:
+            if not isinstance(selection, dict):
+                raise ExperimentSpecError("mutation_scope selection must be an object")
+            start, end = selection.get("startLine"), selection.get("endLine")
+            context = scope.get("context_text")
+            if type(start) is not int or type(end) is not int or start < 1 or end < start:
+                raise ExperimentSpecError("mutation_scope selection range is invalid")
+            if not isinstance(context, str) or end > len(context.splitlines(keepends=True)):
+                raise ExperimentSpecError("mutation_scope selection requires frozen context_text within range")
+            if "".join(context.splitlines(keepends=True)[start - 1:end]) != self.seed_text:
+                raise ExperimentSpecError("mutation_scope selection does not match seed_text")
+        self.validate_candidate(self.seed_text)
+
+    def validate_candidate(self, text: str) -> str:
+        """Check path, size and structure; Region meaning remains an agent instruction.
+
+        Candidates remain selected text. Reconstruct with frozen surrounding text;
+        no candidate can supply replacement content outside that selection.
+        """
+        scope = self.mutation_scope
+        if scope is None:
+            return text
+        rule = TARGETS[self.target].artifact
+        if not isinstance(text, str) or not text.strip() or len(text) > rule.max_text:
+            raise ExperimentSpecError("candidate text is empty or exceeds ArtifactRule.max_text")
+        full = text
+        selection = scope.get("selection")
+        if selection is not None:
+            lines = scope["context_text"].splitlines(keepends=True)
+            full = "".join(lines[:selection["startLine"] - 1]) + text + "".join(lines[selection["endLine"]:])
+        try:
+            rule.check(self.component, full)
+        except ValueError as exc:
+            raise ExperimentSpecError(f"candidate fails ArtifactRule: {exc}") from exc
+        return full
+
     def arm(self, name: str) -> ArmSpec:
         for arm in self.arms:
             if arm.name == name:
@@ -250,7 +314,8 @@ class ExperimentSpec:
             "id": self.id, "target": self.target, "component": self.component,
             "composition": self.composition, "primary_arm": self.primary_arm,
             "eval_role": self.eval_role, "seed_text": self.seed_text,
-            "seed": self.seed,
+            "seed": self.seed, "frozen": self.frozen,
+            **({"mutation_scope": deepcopy(self.mutation_scope)} if self.mutation_scope is not None else {}),
             "samples": {key: list(value) for key, value in self.samples.items()},
             "arms": [arm.to_dict() for arm in self.arms],
         }
@@ -280,7 +345,9 @@ class ExperimentSpec:
             primary_arm=str(data.get("primary_arm") or ""),
             eval_role=str(data.get("eval_role") or "dev"),
             seed_text=str(data.get("seed_text") or ""),
-            seed=int(data.get("seed") or 0),
+            seed=data.get("seed", 0),
+            mutation_scope=deepcopy(data.get("mutation_scope")),
+            frozen=data.get("frozen") is True,
         )
 
 
