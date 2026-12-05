@@ -1,0 +1,35 @@
+# 链路：EI0012 SDMA 内存拷贝任务异常
+# 来源：https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0012-Execution_Error_SDMA.md
+family: 链路-SDMA
+cases:
+  - id: hw-link-sdma-exception-001
+    category: link
+    title: SDMA 内存拷贝任务异常：先查链路、对端进程与内存释放
+    verified: true
+    signature:
+      primary: '(?i)SDMA memory copy task exception occurred'
+    symptoms:
+      - 报错 SDMA memory copy task exception occurred. Remote rank: ...
+      - 任务信息含 streamID/taskID/link type
+    cause: SDMA 拷贝任务异常；可能是网络链路异常、对端进程先退出，或输入/输出内存大小不正确、通信域提前释放
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'dmesg -T | grep -iE "SDMA|CQE|timeout" | tail'
+      expect: 'SDMA 或链路异常'
+    differential: 先排除对端进程先退出与内存释放；两者都正常时再查链路硬件面。
+    platforms: []
+    sample_log:
+      - 'SDMA memory copy task exception occurred. Remote rank: [4800]. Base information: [streamID:[44], taskID[2], taskType[Memcpy]].'
+    evidence_commands:
+      - cmd: 'dmesg -T | grep -iE "SDMA|CQE" | tail -20'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -link_stat -g'
+        side_effect: none
+    actions:
+      - do: 依次查链路、对端进程与内存释放；确认不是内存/通信域提前释放后再按链路硬件排查
+        severity: service-affecting
+        fix_side_effects: 重启业务或更换链路部件需要停机
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0012-Execution_Error_SDMA.md
+    last_verified: 2026-12-05
