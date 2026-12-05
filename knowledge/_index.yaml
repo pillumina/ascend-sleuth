@@ -475,6 +475,24 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/board/hw-board-l1-linkdown-001.yaml
       hash: d007ae14154f
+    - id: hw-board-mezzanine-fault-001
+      title: Mezzanine 卡故障（ALM-0x1F000005）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1F000005
+      sig:
+      - (?i)ALM-0x1F000005
+      - (?i)Mezzanine Card Fault
+      tok:
+      - '0x1F000005'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-mezzanine-fault-001.yaml
+      hash: d0246e38a684
     - id: hw-ipmi-si-fail-001
       title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用
       category: board
@@ -640,6 +658,42 @@ namespaces:
       file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
       hash: 6b9b2e9afb80
     cluster:
+    - id: hw-cluster-fabric-heartbeat-001
+      title: iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017）
+      category: cluster
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A000017
+      sig:
+      - (?i)ALM-0x1A000017
+      - (?i)Abnormal Heartbeat Between iBMC and Fabric Plane
+      tok:
+      - '0x1A000017'
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-fabric-heartbeat-001.yaml
+      hash: 6c9fa32ae9bd
+    - id: hw-cluster-fabric-plane-chip-001
+      title: Fabric Plane LSW 芯片故障（ALM-0x1E000015）
+      category: cluster
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1E000015
+      sig:
+      - (?i)ALM-0x1E000015
+      - (?i)Fabric Plane LSW Chip Fault
+      tok:
+      - '0x1E000015'
+      platforms: []
+      file: knowledge/hardware/cluster/hw-cluster-fabric-plane-chip-001.yaml
+      hash: 4a7539f4c968
     - id: hw-cluster-ranktable-invalid-001
       title: ranktable 变量取值非法：IP 或配置项不合法
       category: cluster
@@ -742,6 +796,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
       hash: 3caacd54efcb
+    - id: hw-link-mainboard-optical-read-fail-001
+      title: 主板光模块温度读取失败（ALM-0x100000ED）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100000ED
+      sig:
+      - (?i)ALM-0x100000ED
+      - (?i)Failed to Read the Optical Module Temperature on the Mainboard
+      tok:
+      - '0x100000ED'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-mainboard-optical-read-fail-001.yaml
+      hash: 23d275ab900b
     - id: hw-link-mooncake-transfer-001
       title: 'A3 两机 P/D 分离：Mooncake transfer failed, ret: -1'
       category: link
@@ -833,6 +905,42 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/link/hw-link-optical-access-fail-001.yaml
       hash: 632bb59cfccf
+    - id: hw-link-optical-temp-low-001
+      title: 网卡光模块温度过低（ALM-0x29000015）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x29000015
+      sig:
+      - (?i)ALM-0x29000015
+      - (?i)optical module .* temperature .* below threshold
+      tok:
+      - '0x29000015'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-optical-temp-low-001.yaml
+      hash: 3beb2317196a
+    - id: hw-link-optical-temp-read-fail-001
+      title: 光模块温度读取失败（ALM-0x0D000019）
+      category: link
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0D000019
+      sig:
+      - (?i)ALM-0x0D000019
+      - (?i)光模块温度读取失败
+      tok:
+      - '0x0D000019'
+      platforms: []
+      file: knowledge/hardware/link/hw-link-optical-temp-read-fail-001.yaml
+      hash: 504268c62b37
     - id: hw-link-p2p-plane-001
       title: P2P 通信失败：两端不在同一平面（not on the same plane）
       category: link
