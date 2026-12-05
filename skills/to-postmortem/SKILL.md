@@ -149,6 +149,8 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 不是可检索的签名，硬写成条目会造出一条永远不命中或乱命中的规则。
 
 case 与条目同一次沉淀产出时放**同一个 PR**；只有 case 时，`root_cause` 里写清跨面结论。
+
+**采集命令以 `references/tools/` 为权威**：平台语法差异（如 950 的 `hccn_tool` 三段式）写进工具词条；条目只在要跑的命令清单本身不同时用 `variants`，同一命令的不同写法不要每个条目抄一份。
 没有条目又该有的，记一条「缺条目」信号（evolve-check）。
 
 产出两份，落共享 inbox：
