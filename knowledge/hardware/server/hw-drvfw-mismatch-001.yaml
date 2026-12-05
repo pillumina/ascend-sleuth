@@ -9,6 +9,7 @@ cases:
     verified: true
     signature:
       primary: '(?i)dcmi module initialize failed'
+      fallback: '(?i)NpuDriverFirmwareMismatch'
     symptoms:
       - npu-smi info 取不到设备信息
       - 近期升级过驱动或固件
@@ -23,6 +24,7 @@ cases:
     sample_log:
       - |-
         npu-smi info报错：dcmi module initialize failed ret is -8005
+      - 'NpuDriverFirmwareMismatch'
     evidence_commands:
       - cmd: 'cat /usr/local/Ascend/driver/version.info'
         side_effect: none
