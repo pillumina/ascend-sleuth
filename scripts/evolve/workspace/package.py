@@ -228,7 +228,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         lines += [
             "```bash",
             "# 从仓库根执行，命令里的 Python 入口按仓库根解析。",
-            f'mkdir -p "{run_dir_text}"',
+            f'python -c "from pathlib import Path; Path(r\'{run_dir_text}\').mkdir(parents=True, exist_ok=True)"',
             f"# 1. 建多臂实验状态（{len((spec or {}).get('arms') or [])} 个 Arm 共用同一组评估样本）",
             init,
             "",
