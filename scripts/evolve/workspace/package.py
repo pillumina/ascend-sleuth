@@ -544,7 +544,7 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
                 "manifest": existing, "reused": True,
             }
     final_dir = pkg_dir
-    pkg_dir = final_dir.with_name(".build-" + final_dir.name + "-" + uuid.uuid4().hex)
+    pkg_dir = final_dir.with_name(".build-" + uuid.uuid4().hex)
     pkg_dir.mkdir(parents=True, exist_ok=False)
     seed_meta = materialize_seed(ws, seed, pkg_dir, info=seed_info) if seed else None
     if seed_info and (seed_meta["digest"] != seed_info["digest"] or

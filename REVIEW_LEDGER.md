@@ -103,3 +103,5 @@ Architecture 在 rename 边界独立确认 AR11 关闭，正常导入并实际�
 51f5b56c 独立 Integrity 26 项测试通过，IR01/02、完整 sequential、实际原 Seed 基线复评、预算/范围/protected 数据再次通过。主 Agent 相关测试 157 项通过。新建独立 UX Reviewer 的隐藏 IAB 标签成功，工具权限阻断已恢复；已实际验证粘贴改文采用、内联 Seed 配置显示和越界选区，UX01 可关闭。最终包恢复/派生仍待新冻结提交实页复验；测试时因主 Agent 修改 Python 依赖产生的 needs_rebind 已明确标注，不作为额外产品问题。
 
 AR12 独立证据：C:/Temp/ar51-75343e/alias-evidence.log。最终代码冻结后继续四角色复核；不把这些阶段结论提前记为整体 PASS。
+
+AR12 首个修复提交 2c853273 的最大 ID 回归在 Windows 失败：.build- 目录把完整 Package ID 与 UUID 同时拼入路径，原子文件临时后缀使路径超过宿主可打开长度。该提交不能计为验收通过。后续修复将暂存目录命名缩为 .build-UUID，保持正式 ID、输入摘要和清单语义不变；最大 ID 的完整恢复/Run/导出导入测试实际通过。待新冻结提交独立复核，未通过前不推送。
