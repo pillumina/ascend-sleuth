@@ -115,3 +115,51 @@ AR12 首个修复提交 2c853273 的最大 ID 回归在 Windows 失败：.build-
 主 Agent 从该父包通过浏览器生成独立 Run R-20261206122709-90f2554aec89，随后按正常 --run CLI 完整执行并自动回写 EX-P-R-20261206122709-90f2554aec89，phase=done。不是只创建目录或手工回写。
 
 AR13修复候选等待独立复核。代码冻结后补最终四角色确认与交付commit验收；不提前推送。
+
+## 收尾复核与当前 Finding 状态
+
+以下为当前关闭状态；前文保留各冻结轮次当时的失败结论，不以历史未关闭行代表当前状态。源码冻结 e85f9087 的 Architecture、Integrity、E2E 独立复核均无未关闭阻塞；UX 对056b的真实浏览器验收通过，后续产品仅修改迁移 ID 父包绑定，前端、实验配置和执行状态机无变化。交付提交还需最后四角色确认，结果保存到主检出运行目录 final-acceptance.json。
+
+| Finding | 修复提交 | 独立关闭证据 |
+|---|---|---|
+| AR01 Arms身份 | 9e1d1b97 | Architecture e85，改Arm不复用错误包 |
+| AR02 完成/重跑候选缺失 | 89d7e178 | E2E e85，各Arm原生候选和Diff保留 |
+| AR03 派生差异别名 | 60a7a6bc | Architecture e85，实际before/after正确 |
+| IR01 初始包篡改 | 9e1d1b97、89d7e178 | Integrity e85，执行文件与依赖篡改阻断 |
+| IR02 初始token预算 | d0b380d8 | Integrity e85，限1实际用100后停止且记100 |
+| IR03 Scope不进入执行 | d0b380d8 | Integrity e85，越界/超长/多文件拒绝 |
+| IR04 sequential默认Primary | 89d7e178 | E2E e85，两种复评完整执行 |
+| UX01 旧预览/选区 | b1d8de41 | 独立UX056b，改文后直接采用当前摘要 |
+| UX02 旧就绪包未失效 | b1d8de41 | Node UI state回归；最终浏览器再复核 |
+| AR-T01-01–04 | 89d7e178 | Architecture e85，四项原反例关闭 |
+| AR-T01-05 嵌套清单遗漏 | 60a7a6bc | Architecture e85，清单外文件拒绝 |
+| AR-T01-06 共享seed派生 | 521c35d4 | Architecture e85，baseline无未知参数、共享seed更新 |
+| AR-T01-07 样本变化丢失 | 60a7a6bc | Architecture e85，明确拒绝空搜索样本 |
+| IR-V2-01 伪完成Run | 60a7a6bc | Integrity e85，Spec/Seed/零动作/伪输出全部拒绝 |
+| IR-V2-02 元数据篡改 | 9e9711a8 | Integrity e85，首次回写前12类篡改拒绝 |
+| E2E-V2-01–03 CLI/目录/编码 | 60a7a6bc | E2E e85，原命令与CP1252通过 |
+| E2E-V2-04 Windows占用 | 9e9711a8 | E2E e85，短占用成功、长占用有界失败可重试 |
+| AR-ZIP-01 别名/发布 | 9e9711a8 | Architecture e85，路径与原子发布反例关闭 |
+| AR10 sequential基线 | 29d389e8 | Architecture/Integrity/E2E e85，原Seed基线与后臂继承一致 |
+| AR11 暂存包可运行 | 51f5b56c | Architecture e85，扫描及直接调用均拒绝 |
+| AR12 ID长度 | 2c853273、056b7033 | Architecture/E2E e85，最大合法输入全链通过 |
+| AR13 迁移ID碰撞 | e85f9087 | Architecture e85，两父同Seed各自迁移、来源正确 |
+| UX-V2-01 内联Seed误未选 | 60a7a6bc | 独立UX056b实际浏览器关闭 |
+| UX-V2-02 / P2 | 未修 | 非阻塞后续：Architecture Explorer停止条件、消费者细节 |
+
+| Task ID | 实施状态 | 验证 |
+|---|---|---|
+| T01 | 已实施，已知阻塞关闭 | 身份/库存/篡改/导入/并发/迁移独立反例 |
+| T02 | 已实施，已知阻塞关闭 | 真实Session完整Run、动作重放、自动回写 |
+| T03 | 已实施，已知阻塞关闭 | Scope/protected/token/sequential/冻结恢复派生 |
+| T04 | 已实施，保留P2 | 原文/粘贴/Arms/生效配置/材料/恢复/派生实页 |
+| T05 | 已实施，已知阻塞关闭 | 每Arm树、逐样本、Feedback、Parent与SeedDiff |
+| T06 | 收尾复核 | 159项测试通过；交付commit复核及最终实跑后才可推送 |
+
+## 远端基线合流
+
+推送前发现 fork/rsi/proposal-traceability 已到5b89dddb，父提交为本次起点6cf2e8f7及main的72adf531。相对起点远端新增77个提交，主要是硬件知识与面板，Python变更为build_index.py、check_signature_entry.py。普通Git pack接收未完成时，已接收对象仍保留；从GitHub官方API补齐缺少的4个tree，逐对象hash-object验证与声明SHA相同，rev-list --objects --missing=error验证19,585个对象无缺失，才更新本地远端追踪引用。
+
+61939011正常合并该远端提交，无冲突；main未修改，未force push。与e85f9087相比，scripts/evolve、Workspace CLI/server、web/rsi-workspace、config/rsi、sleuth.config.yaml及实际Seed文件内容无差异。另bd54bbd9只显式规范测试夹具换行，通过可移植性检查。最终验证将基于合流后的交付commit，重新生成冻结包；旧包仍保留原始绑定，不覆盖历史。
+
+完整教程在docs/guide/rsi-workspace.md第16节。基线bundle、测试日志、独立审核脚本路径与浏览器证据均保留在主检出运行目录，客户Trace没有上传或复制入Git。
