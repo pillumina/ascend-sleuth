@@ -1,0 +1,35 @@
+# 主从 iBMC 心跳异常（ALM-0x1A000019）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100023844/a2cf12ec
+family: 硬件告警
+cases:
+  - id: hw-board-bmc-heartbeat
+    category: board
+    title: '主从 iBMC 心跳异常（ALM-0x1A000019）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A000019'
+      fallback: '(?i)Abnormal heartbeat signal between the active and standby iBMCs'
+    symptoms:
+      - iBMC 上报 ALM-0x1A000019
+      - 告警信息为 Abnormal heartbeat signal between the active and standby iBMCs.
+    cause: 主从 iBMC 之间心跳异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a000019'
+      expect: 'ALM-0x1A000019'
+    differential: 先重启 active/standby iBMC；仍报更换 HFC 或按 iBMC 硬件故障处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A000019'
+      - 'Abnormal heartbeat signal between the active and standby iBMCs.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a000019'
+        side_effect: none
+    actions:
+      - do: 重启 active/standby iBMC 复看；仍报更换 HFC/联系技术支持
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100023844/a2cf12ec
+    last_verified: 2026-12-06

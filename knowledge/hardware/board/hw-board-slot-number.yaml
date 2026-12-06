@@ -1,0 +1,35 @@
+# 单板槽位号错误（ALM-0x10000019）
+# 来源：https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_concept_0000002530718697.html
+family: 硬件告警
+cases:
+  - id: hw-board-slot-number
+    category: board
+    title: '单板槽位号错误（ALM-0x10000019）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x10000019'
+      fallback: '(?i)Incorrect Slot Number'
+    symptoms:
+      - iBMC 上报 ALM-0x10000019
+      - '告警信息为 Incorrect Slot Number'
+    cause: 单板插在错误槽位，槽位号与配置不匹配
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x10000019'
+      expect: 'ALM-0x10000019'
+    differential: 按机型槽位规则重新安装；槽位正确仍报查背板/主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x10000019'
+      - 'Incorrect Slot Number'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x10000019'
+        side_effect: none
+    actions:
+      - do: 按机型槽位规则重新安装单板并复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_concept_0000002530718697.html
+    last_verified: 2026-12-06

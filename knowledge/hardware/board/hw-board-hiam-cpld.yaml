@@ -1,0 +1,35 @@
+# HiAM 模组 CPLD 自检异常（ALM-0x5E000003）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100317322/89f6a9f6/alm-0x5e000003-hiam-cpld-self-test-failed-hiam-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-board-hiam-cpld
+    category: board
+    title: 'HiAM 模组 CPLD 自检异常（ALM-0x5E000003）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5E000003'
+      fallback: '(?i)CPLD self-check fails'
+    symptoms:
+      - iBMC 上报 ALM-0x5E000003
+      - '告警信息为 The HiAM CPLD self-check fails.'
+    cause: HiAM 模组 CPLD 自检失败，模组故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5e000003'
+      expect: 'ALM-0x5E000003'
+    differential: 换 HiAM 后仍报，查载板与供电；不要只重启整机。
+    platforms: []
+    sample_log:
+      - 'ALM-0x5E000003'
+      - 'The HiAM CPLD self-check fails.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5e000003'
+        side_effect: none
+    actions:
+      - do: 更换 HiAM 模组并复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100317322/89f6a9f6/alm-0x5e000003-hiam-cpld-self-test-failed-hiam-major-alarm
+    last_verified: 2026-12-06

@@ -1,0 +1,35 @@
+# Nand Flash 预留块低于阈值（ALM-0x1A000031）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/86f03217
+family: 硬件告警
+cases:
+  - id: hw-board-nand-reserved-blocks
+    category: board
+    title: 'Nand Flash 预留块低于阈值（ALM-0x1A000031）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A000031'
+      fallback: '(?i)Nand Flash预留块低于阈值'
+    symptoms:
+      - iBMC 上报 ALM-0x1A000031
+      - '告警信息为 Nand Flash预留块低于阈值'
+    cause: Nand Flash 预留块不足，iBMC 可能无法启动或记日志
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a000031'
+      expect: 'ALM-0x1A000031'
+    differential: 换主板后仍报，联系技术支持。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A000031'
+      - 'Nand Flash预留块低于阈值'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a000031'
+        side_effect: none
+    actions:
+      - do: 更换服务器主板并复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/86f03217
+    last_verified: 2026-12-06

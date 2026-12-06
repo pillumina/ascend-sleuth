@@ -1,0 +1,35 @@
+# NAND Flash 寿命低于阈值（ALM-0x1A00002F）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100115196/518ae7c9/alm-0x1a00002f-nand-flash-endurance-lower-than-threshold-bmc-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-board-nand-endurance
+    category: board
+    title: 'NAND Flash 寿命低于阈值（ALM-0x1A00002F）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A00002F'
+      fallback: '(?i)NAND Flash endurance lower than threshold'
+    symptoms:
+      - iBMC 上报 ALM-0x1A00002F
+      - '告警信息为 NAND Flash endurance lower than threshold'
+    cause: NAND Flash 擦写寿命低于阈值
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a00002f'
+      expect: 'ALM-0x1A00002F'
+    differential: 换主板后仍报，联系技术支持；不要只清告警。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A00002F'
+      - 'NAND Flash endurance lower than threshold'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a00002f'
+        side_effect: none
+    actions:
+      - do: 更换服务器主板并复看告警；仍报联系技术支持
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100115196/518ae7c9/alm-0x1a00002f-nand-flash-endurance-lower-than-threshold-bmc-major-alarm
+    last_verified: 2026-12-06

@@ -1,0 +1,35 @@
+# NPU MCE/AER 不可纠正错误（ALM-0x5600001F）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100313925/254626b6/alm-0x5600001f-npu-mce-aer-error-npu-critical
+family: 硬件告警
+cases:
+  - id: hw-chip-npu-mce-aer
+    category: chip
+    title: 'NPU MCE/AER 不可纠正错误（ALM-0x5600001F）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5600001F'
+      fallback: '(?i)has triggered an uncorrectable error'
+    symptoms:
+      - iBMC 上报 ALM-0x5600001F
+      - '告警信息为 NPU 0 on NPU Board 0 has triggered an uncorrectable error.'
+    cause: NPU 触发不可纠正的 MCE/AER 错误，可能影响业务数据
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5600001f'
+      expect: 'ALM-0x5600001F'
+    differential: 多条日志/多卡同时报先查供电与链路；单卡单次报保留现场并换 NPU 板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x5600001F'
+      - 'NPU 0 on NPU Board 0 has triggered an uncorrectable error.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5600001f'
+        side_effect: none
+    actions:
+      - do: 停机保留现场，通知 owner，联系硬件更换 NPU 板
+        severity: data-loss-risk
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100313925/254626b6/alm-0x5600001f-npu-mce-aer-error-npu-critical
+    last_verified: 2026-12-06

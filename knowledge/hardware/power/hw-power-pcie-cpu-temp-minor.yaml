@@ -1,0 +1,35 @@
+# PCIe 标卡 CPU 温度过高（轻微，ALM-0x0800000D）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1000054719/38e87101
+family: 硬件告警
+cases:
+  - id: hw-power-pcie-cpu-temp-minor
+    category: power
+    title: 'PCIe 标卡 CPU 温度过高（轻微，ALM-0x0800000D）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x0800000D'
+      fallback: '(?i)PCIe标卡CPU温度过高'
+    symptoms:
+      - iBMC 上报 ALM-0x0800000D
+      - '告警信息为 PCIe标卡CPU温度过高'
+    cause: PCIe 标卡 CPU 温度偏高，散热不足
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0800000d'
+      expect: 'ALM-0x0800000D'
+    differential: 先查风扇低转速与风道；单卡高温且散热正常时查该卡。
+    platforms: []
+    sample_log:
+      - 'ALM-0x0800000D'
+      - 'PCIe标卡CPU温度过高'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0800000d'
+        side_effect: none
+    actions:
+      - do: 检查并更换异常风扇，清理进风口/出风口
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1000054719/38e87101
+    last_verified: 2026-12-06
