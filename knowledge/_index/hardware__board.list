@@ -1,0 +1,14 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 条目所在目录：knowledge/hardware/board/（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：hardware__board
+id: hw-board-cpu-mcu-001 | category: board | title: CPU 板 MCU 自检异常（ALM-0x24000029） | symptoms: iBMC 上报 ALM-0x24000029 | sig: (?i)ALM-0x24000029; (?i)MCU.*self-test is abnormal | tok: 0x24000029 | tags: 单板-CPU板 | platforms: A3-910C
+id: hw-board-l1-linkdown-001 | category: board | title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic | symptoms: 作业拉起报 E3005，HCCL 初始化 error code 4 | sig: (?i)INT_SRC: Bit\(13\)link_down; (?i)HDLC3.*Fatal Error | tok: E3005; error code 4 | tags: 单板-L1链路 | platforms: A3-910C
+id: hw-board-mezzanine-fault-001 | category: board | title: Mezzanine 卡故障（ALM-0x1F000005） | symptoms: iBMC 上报 ALM-0x1F000005 | sig: (?i)ALM-0x1F000005; (?i)Mezzanine Card Fault | tok: 0x1F000005 | tags: 硬件告警
+id: hw-ipmi-si-fail-001 | category: board | title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用 | symptoms: dmesg 出现 IPMI message handler: device id demangle failed: -22 | sig: (?i)IPMI message handler: device id demangle failed | tags: 单板-BMC与IPMI
+id: hw-pcie-aer-drop-001 | category: board | title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障 | symptoms: dmesg 出现 [Hardware Error] APEI Generic Hardware Error Source | sig: (?i)Hardware error from APEI; (?i)\[14\]\s*CmpltTO | tags: 单板-PCIe链路 | platforms: A2-910B

@@ -1,0 +1,33 @@
+# 整机：EI0016 配置项取值非法
+# 来源：https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0016-Config_Error.md
+family: 整机-HCCL配置
+cases:
+  - id: hw-server-config-invalid-001
+    category: server
+    title: '配置项取值非法（EI0016）'
+    verified: true
+    signature:
+      primary: '(?i)for config .* is invalid'
+    symptoms:
+      - 报错 Value ... for config ... is invalid. Expected value: ...
+      - 通信初始化失败
+    cause: HCCL 配置项取值非法或各 rank 不一致
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'env | grep -E "HCCL_|TLS"'
+      expect: '配置项一致且取值合法'
+    differential: TLS 等配置要求所有 rank 一致；只有个别 rank 不同时先对齐该 rank。
+    platforms: []
+    sample_log:
+      - 'Value Disable for config "tls" is invalid. Expected value: "All ranks are consistent."'
+    evidence_commands:
+      - cmd: 'env | grep -E "HCCL_|TLS"'
+        side_effect: none
+    actions:
+      - do: 按报错对齐配置项并重启业务
+        severity: service-affecting
+        fix_side_effects: 改配置需要重启业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0016-Config_Error.md
+    last_verified: 2026-12-05

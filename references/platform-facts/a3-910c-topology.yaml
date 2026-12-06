@@ -1,0 +1,27 @@
+id: a3-910c-topology
+type: platform-fact
+title: A3（910C）产品形态与组网：单机 8 卡、超节点 384 卡
+summary: 单机 8×910，最大 384 卡超节点；8×400GE RoCE 直出 + 56×400GE 灵衢总线；超节点内统一编址、1:1 无收敛
+
+sources:
+  - type: official-doc
+    url: "https://e.huawei.com/cn/products/computing/ascend/atlas-800t-a3"
+    version: "华为企业业务 Atlas 800T A3 产品页：最大 384 NPU 高速互联、8×400GE RoCE、56×400GE 总线"
+    fetched_at: 2026-12-05
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://e.huawei.com/marketingcloud/pep/asset/20000001/Material/60d705434c01491f94dad153fab71db7/M3T1A669N1253094282109296691/Atlas 800T A3硬件彩页-互联网后训练-彩页_26H1_.pdf"
+    version: "Atlas 800T A3 硬件彩页 26H1：超节点架构、内存统一编址、总线带宽 1:1 无收敛、400G RoCE 无收敛组网"
+    fetched_at: 2026-12-05
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [A3-910C]
+  categories: [interrupt, performance]
+
+status: active
+last_verified: 2026-12-05
+
+content:
+  claim: "Atlas 800T A3：单机 8 张昇腾 910，多机可组成最大 384 卡超节点；超节点内走灵衢总线（56×400GE，统一编址、1:1 无收敛），跨超节点走 RoCE（8×400GE 直出、无收敛组网）。诊断含义：先判对端在同一超节点还是跨超节点——前者查灵衢/总线与超节点拓扑，后者查 RoCE 与交换平面；rank 表与对端映射按超节点看。"
+  evidence: "Atlas 800T A3 产品页：『超节点架构：最大支持 384*NPU 高速互联；单机 8 * 昇腾 910，多机可组成最大 384 卡超节点；网络：8 * 400GE QSFP-DD 接口直出，RoCE 协议；56 * 400GE QSFP-DD 接口直出，总线协议』。硬件彩页：『最大支持 384 NPU 高速互联、支持内存统一编址、总线带宽 1:1 无收敛、400G RoCE 无收敛组网』。"

@@ -1,0 +1,39 @@
+# 链路：A5 950DT 两卡 AllGather 默认 SoleMeshConcur 建链超时（EI0006）
+# 来源：cann/hccl GitCode issue #861
+# https://gitcode.com/cann/hccl/issues/861
+family: 链路-建链超时
+cases:
+  - id: hw-link-allgather-solemesh-001
+    category: link
+    title: A5 950DT 两卡 AllGather：SoleMeshConcur 建链超时，强制 Mesh 正常
+    verified: true
+    signature:
+      primary: '(?i)SoleMeshConcur'
+      fallback: '(?i)EI0006'
+    symptoms:
+      - vLLM TP=2 在 HcclAllGather 阶段失败
+      - 默认 AicpuAllGatherSoleMeshConcur 建链超时，报 EI0006/Getting socket times out
+      - 设置 HCCL_ALGO 为 mesh 后建链与推理成功
+    cause: 默认 SoleMeshConcur 算法在 950DT 两卡场景建链超时；与 HCCL/驱动拓扑上报或组网配置相关
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'env | grep HCCL_ALGO'
+      expect: 'allgather:sole{level0=mesh}'
+    differential: 若指定 mesh 后仍超时，按普通 socket 超时查网络与对端；同机多卡正常、仅两卡异常时先查算法选择。
+    platforms: [A5-950]
+    sample_log:
+      - 'AicpuAllGatherSoleMeshConcur'
+      - 'Getting socket times out. Reason: EI0006'
+    evidence_commands:
+      - cmd: 'env | grep HCCL_ALGO'
+        side_effect: none
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 设置 HCCL_ALGO='allgather:sole{level0=mesh};reducescatter:sole{level0=mesh}' 复跑；再按 HCCL/驱动版本升级
+        severity: service-affecting
+        fix_side_effects: 改环境变量需要重启业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hccl/issues/861
+    last_verified: 2026-12-05

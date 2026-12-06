@@ -1,0 +1,39 @@
+# 链路：NDR 注册显存失败，4KB 对齐要求
+# 来源：cann/oam-tools UB 案例集 CASE-UB-004
+# https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-ub.md
+family: 链路-RDMA注册
+cases:
+  - id: hw-link-ndr-align-001
+    category: link
+    title: NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查
+    verified: true
+    signature:
+      primary: '(?i)Failed to register memory.*Invalid argument \[22\]'
+      fallback: '(?i)pma_get_dev_pa_seg_page_size'
+    symptoms:
+      - nixl register_memory 抛 NIXL_ERR_BACKEND
+      - mooncake rdma_context 报 Failed to register memory ... Invalid argument [22]
+      - dmesg 出现 svm pma / ascend_mem npu_acquire 报错
+    cause: 注册的显存区间未按 NDR 的 4KB 对齐要求处理，页表翻译失败
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'dmesg -T | grep -i "pma_get_dev_pa_seg_page_size\|npu_acquire" | tail'
+      expect: 'Get dev pa seg page_size failed'
+    differential: 若对齐后仍失败，查 HDK 版本与 NDR 驱动支持；同一节点多 Worker 同时失败时先看注册时序，不要先换卡。
+    platforms: [A5-950]
+    sample_log:
+      - 'Failed to register memory 0x1200c0000000: Invalid argument [22]'
+      - '[ascend] [ERROR] [svm] [pma_get_dev_pa_seg_page_size] Get dev pa seg page_size failed.'
+    evidence_commands:
+      - cmd: 'dmesg -T | grep -i "pma_get_dev_pa_seg_page_size\|npu_acquire" | tail -20'
+        side_effect: none
+      - cmd: 'cat /usr/local/Ascend/driver/version.info'
+        side_effect: none
+    actions:
+      - do: 按 4KB 对齐注册区间（或改用 mooncake te 注册）后复现；确认 HDK 版本支持 NDR
+        severity: service-affecting
+        fix_side_effects: 需要调整注册代码并重启业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-ub.md
+    last_verified: 2026-12-05

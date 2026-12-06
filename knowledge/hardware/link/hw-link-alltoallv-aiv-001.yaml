@@ -1,0 +1,39 @@
+# 链路：A3 单机 16 卡 AIV 模式 AllToAllV 卡死（EI0006/ERR00100）
+# 来源：cann/hcomm GitCode issue #1278
+# https://gitcode.com/cann/hcomm/issues/1278
+family: 链路-AIV模式
+cases:
+  - id: hw-link-alltoallv-aiv-001
+    category: link
+    title: A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出
+    verified: true
+    signature:
+      primary: '(?i)AivAllToAllVSoleMesh'
+      fallback: '(?i)ERR00100'
+    symptoms:
+      - 16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成
+      - 其余 rank 的 AICore 持续 100%，600s 后报 EI0006/ERR00100
+      - 关闭 AIV（默认 AICPU 展开）后 16/16 正常
+    cause: HCCL_OP_EXPANSION_MODE=AIV 下 AIV AllToAllV 展开异常，部分 rank kernel 不退出
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'env | grep HCCL_OP_EXPANSION_MODE'
+      expect: 'AIV'
+    differential: 若关闭 AIV 后正常，按 AIV 展开问题处理；同版本在另一台 driver/firmware 正常的机器上对照，优先查驱动/固件版本。
+    platforms: [A3-910C]
+    sample_log:
+      - 'AivAllToAllVSoleMesh'
+      - 'ERR00100 PTA call acl api failed'
+    evidence_commands:
+      - cmd: 'env | grep HCCL_OP_EXPANSION_MODE'
+        side_effect: none
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 关闭 HCCL_OP_EXPANSION_MODE=AIV（改回 AICPU 展开）复跑；再按驱动/固件版本对比排查
+        severity: service-affecting
+        fix_side_effects: 改环境变量需要重启业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/issues/1278
+    last_verified: 2026-12-05

@@ -1,0 +1,35 @@
+# 链路：EI0002 Notify 等待执行超时
+# 来源：https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0002-Communication_Error_Timeout.md
+family: 链路-Notify超时
+cases:
+  - id: hw-link-notify-timeout-001
+    category: link
+    title: Notify 等待执行超时：对端 rank 未完成回执
+    verified: true
+    signature:
+      primary: '(?i)A timeout occurs when the Notify register waits for execution'
+    symptoms:
+      - 报错 A timeout occurs when the Notify register waits for execution. Waiting peer rank: ...
+      - 任务信息含 streamID/taskID/taskType/tag，通信域信息含 notify id 与 remote rank
+    cause: 本端等待对端 Notify 回执超时；可能对端忙、进程异常或链路异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'grep -n "Waiting peer rank\|notify id" {log_file} | tail'
+      expect: 'Waiting peer rank 明确'
+    differential: 对端日志是否有异常或先退出；两端时间戳咬合时按对端处理，否则查网络与链路。
+    platforms: []
+    sample_log:
+      - 'A timeout occurs when the Notify register waits for execution. Waiting peer rank: 4; task information: streamID:[90], taskID[686], taskType[Notify Wait].'
+    evidence_commands:
+      - cmd: 'grep -n "Waiting peer rank\|notify id" {log_file} | tail'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -link_stat -g'
+        side_effect: none
+    actions:
+      - do: 按 Reason 定位对端 rank 与任务，查对端进程与链路；排除后再调大超时
+        severity: service-affecting
+        fix_side_effects: 重启业务或调大超时需要停机
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0002-Communication_Error_Timeout.md
+    last_verified: 2026-12-05

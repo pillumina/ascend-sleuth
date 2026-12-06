@@ -1,0 +1,37 @@
+# 链路：A3 两机 P/D 分离，Mooncake 传输失败（ret: -1）
+# 来源：cann/hixl GitCode issue #413
+# https://gitcode.com/cann/hixl/issues/413
+family: 链路-跨机传输
+cases:
+  - id: hw-link-mooncake-transfer-001
+    category: link
+    title: 'A3 两机 P/D 分离：Mooncake transfer failed, ret: -1'
+    verified: true
+    signature:
+      primary: '(?i)Mooncake transfer failed'
+    symptoms:
+      - vLLM 发送请求时报 Mooncake transfer failed, ret: -1
+      - P 与 D 各自拉起，跨机 KV 传输失败
+      - 设置 HCCL_INTRA_ROCE_ENABLE=1 后建链与通信恢复
+    cause: 跨机通信路径未按 RoCE 建链，KV 传输失败
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'env | grep HCCL_INTRA_ROCE_ENABLE'
+      expect: 'HCCL_INTRA_ROCE_ENABLE=1'
+    differential: 若设置后仍失败，查两端 RoCE IP 与交换平面；只有单方向失败时先查对端进程与网口。
+    platforms: [A3-910C]
+    sample_log:
+      - 'Failed to transfer KV cache for request chatcmpl-warm_up_prompt_0_0_1: Mooncake transfer failed, ret: -1'
+    evidence_commands:
+      - cmd: 'env | grep -E "HCCL_INTRA_ROCE_ENABLE|HCCL_SOCKET_IFNAME"'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -ip -g'
+        side_effect: none
+    actions:
+      - do: 设置 HCCL_INTRA_ROCE_ENABLE=1 后重启 P/D 进程，复验跨机 KV 传输
+        severity: service-affecting
+        fix_side_effects: 改环境变量需要重启 P/D 业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hixl/issues/413
+    last_verified: 2026-12-05

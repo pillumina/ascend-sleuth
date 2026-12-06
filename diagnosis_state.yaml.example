@@ -77,6 +77,8 @@ workload_type: ""                      # training | inference | unknown（来自
 workload_type_source: ""               # evidence | user | framework | unknown
 domain: ""                              # hardware / software；会话最终归属，仅判归属发生时写入（缺省即软件域）
 layer: ""                               # chip / board / server / link / power / cluster；硬件域专用，软件域留空
+topology: ""                            # roce / hccs / supernode / pcie；工程师给了就写，不主动问
+nodes: null                            # 集群节点数；给了就写
 root_cause_domain: ""                  # 根因跨面时写（hardware / software）；缺省即同观测面
 root_cause_layer: ""                   # 根因在设备面时写层级；与 root_cause_domain 一起用
 resolved_at: ""                        # status=resolved 时填 ISO 日期

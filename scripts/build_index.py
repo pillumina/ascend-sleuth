@@ -172,7 +172,7 @@ def _collect_domain_rows(root, path, rel, doc, ns, domain_name, domains, namespa
         symptoms = _domains.resolve_path(case, doc, projection.get("symptoms") or "symptoms") or []
         if not isinstance(symptoms, list):
             symptoms = [symptoms]
-        namespaces.setdefault(ns, {}).setdefault(category, []).append({
+        row = {
             "id": case.get("id", ""),
             "title": title[:160] + ("…" if len(title) > 160 else ""),
             "category": category,
@@ -182,9 +182,33 @@ def _collect_domain_rows(root, path, rel, doc, ns, domain_name, domains, namespa
             "symptoms": [(str(s)[:120] + ("…" if len(str(s)) > 120 else "")) for s in symptoms[:1]],
             "sig": mapped(projection.get("sig")),
             "tok": sorted(tokens_of(title + " " + " ".join(str(x) for x in symptoms)))[:12],
+            "platforms": [str(p) for p in (case.get("platforms") or [])],
             "file": (Path("knowledge") / rel).as_posix(),
             "hash": case_hash(path),
-        })
+        }
+        namespaces.setdefault(ns, {}).setdefault(category, []).append(row)
+
+
+def derived_views(ns, domains) -> dict:
+    """非默认域的代际视图：按条目的 `platforms` 派生，不进 `_index.yaml`（总表仍一条条目一行）。"""
+    default = _domains.default_domain(domains)
+    out = {}
+    for d in domains:
+        name = str(d.get("name") or "")
+        if not name or name == default:
+            continue
+        by_gen = {}
+        for cat, rows in (ns.get(name) or {}).items():
+            for row in rows:
+                for platform in row.get("platforms") or []:
+                    gen = str(platform).split("-")[0].strip().lower()
+                    if gen:
+                        by_gen.setdefault(gen, {}).setdefault(cat, []).append(row)
+        for gen, gcells in sorted(by_gen.items()):
+            out[f"{name}__{gen}"] = gcells
+            for cat, rows in gcells.items():
+                out[f"{name}__{gen}__{cat}"] = {cat: rows}
+    return out
 
 
 def collect(root: Path, scores=None):
@@ -280,7 +304,7 @@ def shard_path(root: Path, ns: str) -> Path:
 # 前者可由 id 推出（`knowledge/<ns>/<category>/<id>.yaml`，全库实测零例外），后者只服务新鲜度门。
 READ_FIELDS = ("id", "category", "title", "symptoms", "sig", "tok", "compat", "tags", "score")
 # 只在"这一份视图的条目路径不统一"时才出现的字段（正常情况由头注给目录，见 view_dir）
-OPTIONAL_FIELDS = ("file",)
+OPTIONAL_FIELDS = ("file", "platforms")
 SEP = " | "
 
 
@@ -332,6 +356,7 @@ def compact_line(row, with_file: bool = False) -> str:
         ("compat", _cell(row.get("compat"))),
         ("tags", _cell("; ".join(map(str, row.get("tags") or [])))),
         ("score", "" if score is None else str(score)),
+        ("platforms", _cell("; ".join(map(str, row.get("platforms") or [])))),
         ("file", _cell(row.get("file")) if with_file else ""),
     ]
     return SEP.join(f"{k}: {v}" for k, v in fields if v)
@@ -723,11 +748,32 @@ def coverage_problems(root: Path, namespaces):
             seen_ids.add(cid)
             if cid not in expected:
                 problems.append(f"{name} 里有、库里没有：{cid}——case 被删/移走了没重建，跑 `python3 scripts/build_index.py`")
+    # 代际视图：由 platforms 派生，行内容与基础行一致；这里核对在场与行原文
+    derived = derived_views(namespaces, _domains.load_registry(root))
+    for key, cells in derived.items():
+        rows = by_file.get(shard_slug(key))
+        if rows is None:
+            continue
+        # 派生视图按整份 payload 决定是否逐行带 file（与 render_shard 一致）；按格判会在
+        # 同代际跨层（如 hardware__a2 同时有 board 与 server）时误报行不一致。
+        all_cases = [c for cases in cells.values() for c in cases]
+        d = view_dir(all_cases)
+        for cat, cases in cells.items():
+            for c in cases:
+                got = rows.get(c["id"])
+                if got is None:
+                    problems.append(f"{shard_slug(key)} 里缺 {c['id']}——跑 `python3 scripts/build_index.py`")
+                    continue
+                want = compact_line(c, with_file=(not d or _dir_of(c) != d))
+                if got != want:
+                    problems.append(f"{shard_slug(key)} 里 {c['id']} 这一行与 case 内容对不上"
+                                    "——重跑 `python3 scripts/build_index.py`")
     # 文件本身的在场与回收：少一份 = 阶段一在某条路径上读不到（退化），多一份 = 退休格子没清
     want_files = set()
     for ns_name, cells in namespaces.items():
         want_files.add(shard_slug(ns_name))
         want_files.update(shard_slug(f"{ns_name}__{cat}") for cat in cells)
+    want_files.update(shard_slug(key) for key in derived)
     have_files = {p.name for p in shard_dir.glob(f"*{SHARD_SUFFIX}")}
     for name in sorted(want_files - have_files):
         problems.append(f"读侧视图缺失：knowledge/_index/{name}——跑 `python3 scripts/build_index.py`")
@@ -826,7 +872,8 @@ def main():
                 print("归一化（可选，随时可跑）：python3 scripts/build_index.py")
                 sys.exit(1)
         n_cases = sum(len(cases) for cells in ns.values() for cases in cells.values())
-        n_shards = len(ns) + sum(len(c) for c in ns.values())
+        n_shards = (len(ns) + sum(len(c) for c in ns.values())
+                    + len(derived_views(ns, _domains.load_registry(root))))
         tail = "，且与重新生成一遍逐字节相同" if args.canonical else ""
         print(f"索引覆盖完整：{n_cases} 条 case 的读侧行与总表条目都在（读侧视图 {n_shards} 个）{tail}。")
         return
@@ -847,13 +894,19 @@ def main():
             cp = shard_path(root, f"{nsk}__{cat}")
             write_text_lf(cp, render_shard(f"{nsk}__{cat}", {cat: cases}))
             expected.add(cp.name)
+    # 代际视图：按 platforms 派生（已知平台时直读）；不进总表，避免同一 id 在机器面出现两次。
+    for key, payload in derived_views(ns, _domains.load_registry(root)).items():
+        p = shard_path(root, key)
+        write_text_lf(p, render_shard(key, payload))
+        expected.add(p.name)
     # 回收：① 格子退休后的旧读侧视图；② 2026-09-29 前那一代 `.yaml` 分片（形态已换成文本行）
     for pattern in (f"*{SHARD_SUFFIX}", f"*{LEGACY_SHARD_SUFFIX}"):
         for old in shard_dir.glob(pattern):
             if old.name not in expected:
                 old.unlink()
     n_cases = sum(len(cases) for cells in ns.values() for cases in cells.values())
-    n_shards = len(ns) + sum(len(c) for c in ns.values())
+    derived_count = len(derived_views(ns, _domains.load_registry(root)))
+    n_shards = len(ns) + sum(len(c) for c in ns.values()) + derived_count
     print(f"已生成 {out} + {n_shards} 个读侧视图（{n_cases} 条 case）")
     print("读入成本现算：python3 scripts/index_read_cost.py（改上限前先看它）")
 

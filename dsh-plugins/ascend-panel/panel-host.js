@@ -517,10 +517,10 @@ return {
     // 缓存是派生物：读不到/损坏/版本不一致就整份重建，删掉也不影响正确性。
     // 存量不需要迁移——第一次刷新全量解析一遍并写缓存，之后都是增量。
     const INDEX_CACHE_FILE = '.panel-index.json'
-    const INDEX_SCHEMA = 7   // v7: 列表带先验候选产出数（referenceCandidates / producedReferenceCandidates）；v6: harnessSession；v5: feedbackPendingSince；v4: 成本带 scope；v3: severity 与 fixEmitted
+    const INDEX_SCHEMA = 8   // v8: 列表带 domain / layer；v7: 先验候选产出数；v6: harnessSession；v5: feedbackPendingSince；v4: 成本带 scope；v3: severity 与 fixEmitted
     // 改 `buildCoreItem` 的字段必须同步这份清单：形状不符的缓存条目会被丢弃并重解析，
     // 避免"旧缓存把新字段喂成 undefined"在列表上静默少一列。
-    const INDEX_CORE_FIELDS = ['sessionId', 'file', 'status', 'framework', 'platform', 'category', 'activeCase',
+    const INDEX_CORE_FIELDS = ['sessionId', 'file', 'status', 'framework', 'platform', 'category', 'domain', 'layer', 'activeCase',
       'summarySnippet', 'excludedCount', 'feedbackPending', 'feedback', 'feedbackKind', 'feedbackCase',
       'feedbackPendingSince', 'harnessSession',
       'waitingFor', 'userSteps', 'agentSteps', 'lastAction', 'lastRole', 'lastOutput', 'createdAt', 'updatedAt',
@@ -631,6 +631,8 @@ return {
         framework: doc.detected_framework ? String(doc.detected_framework) : '',
         platform: doc.detected_platform ? String(doc.detected_platform) : '',
         category: doc.detected_category ? String(doc.detected_category) : '',
+        domain: doc.domain ? String(doc.domain) : '',
+        layer: doc.layer ? String(doc.layer) : '',
         activeCase: activeCase,
         summarySnippet: doc.summary ? String(doc.summary).replace(/\s+/g, ' ').trim().slice(0, 140) : null,
         excludedCount: Array.isArray(doc.excluded_cases) ? doc.excluded_cases.length : 0,

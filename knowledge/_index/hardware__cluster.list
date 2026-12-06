@@ -1,0 +1,20 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 条目所在目录：knowledge/hardware/cluster/（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：hardware__cluster
+id: hw-cluster-fabric-cpu-overtemp-001 | category: cluster | title: Fabric 平面 CPU 过温（ALM-0x1E000011） | symptoms: iBMC/事件上报 ALM-0x1E000011 | sig: (?i)ALM-0x1E000011; (?i)Fabric Plane CPU Overtemperature | tok: 0x1E000011 | tags: 硬件告警
+id: hw-cluster-fabric-heartbeat-001 | category: cluster | title: iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017） | symptoms: iBMC 上报 ALM-0x1A000017 | sig: (?i)ALM-0x1A000017; (?i)Abnormal Heartbeat Between iBMC and Fabric Plane | tok: 0x1A000017 | tags: 硬件告警
+id: hw-cluster-fabric-lsw-temp-minor-001 | category: cluster | title: Fabric 平面 LSW 芯片过温（轻微，ALM-0x1E000009） | symptoms: iBMC 上报 ALM-0x1E000009 | sig: (?i)ALM-0x1E000009; (?i)Fabric Plane LSW Chip Overtemperature | tok: 0x1E000009 | tags: 硬件告警
+id: hw-cluster-fabric-overtemp-001 | category: cluster | title: Fabric 平面 LSW 芯片过温（ALM-0x1E00000D） | symptoms: iBMC 上报 ALM-0x1E00000D | sig: (?i)ALM-0x1E00000D; (?i)Fabric Plane LSW Chip Overtemperature | tok: 0x1E00000D | tags: 硬件告警
+id: hw-cluster-fabric-plane-chip-001 | category: cluster | title: Fabric Plane LSW 芯片故障（ALM-0x1E000015） | symptoms: iBMC 上报 ALM-0x1E000015 | sig: (?i)ALM-0x1E000015; (?i)Fabric Plane LSW Chip Fault | tok: 0x1E000015 | tags: 硬件告警
+id: hw-cluster-fabric-switch-overtemp-001 | category: cluster | title: Fabric 平面交换芯片过温（ALM-0x1E000035） | symptoms: iBMC 上报 ALM-0x1E000035 | sig: (?i)ALM-0x1E000035; (?i)Fabric Plane Switch Chip Overtemperature | tok: 0x1E000035 | tags: 硬件告警
+id: hw-cluster-rank-params-001 | category: cluster | title: 各 rank 算子参数不一致（EI0005） | symptoms: 报错 The parameters of operator ... are inconsistent between ranks | sig: (?i)parameters of operator .* are inconsistent between ranks | tok: EI0005 | tags: 集群-参数一致性
+id: hw-cluster-ranktable-invalid-001 | category: cluster | title: ranktable 变量取值非法：IP 或配置项不合法 | symptoms: {'报错 Value ... for ranktable variable ... is invalid. Expected value': '...'} | sig: (?i)for ranktable variable .* is invalid | tags: 集群-ranktable
+id: hw-cluster-ranktable-missing-001 | category: cluster | title: ranktable 缺少配置项（Config ... is missing） | symptoms: 报错 Config <name> is missing in the ranktable file. | sig: (?i)is missing in the ranktable file | tags: 集群-ranktable
+id: hw-cluster-ranktable-parse-001 | category: cluster | title: ranktable 文件解析失败 | symptoms: {'报错 Failed to parse the ranktable file ... Reason': '...'} | sig: (?i)Failed to parse the ranktable file | tags: 集群-ranktable
+id: hw-cluster-rootinfo-001 | category: cluster | title: rootInfo 探测失败：有 rank 在超时内连不上 root 节点 | symptoms: 报错 Failed to collect cluster information of the communicator based on rootInfo detection. | sig: (?i)Failed to collect cluster information.*rootInfo detection | tags: 集群-通信域建立

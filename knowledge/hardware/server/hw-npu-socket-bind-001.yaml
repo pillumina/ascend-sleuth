@@ -1,0 +1,35 @@
+# 整机：EI0020 NPU 网卡 socket 端口冲突
+# 来源：https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0020-Communication_Error_Bind_IP_Port.md
+family: 整机-端口占用
+cases:
+  - id: hw-npu-socket-bind-001
+    category: server
+    title: NPU 网卡监听失败：单卡多进程端口冲突
+    verified: true
+    signature:
+      primary: '(?i)Failed to enable listening for the NPU network adapter socket'
+    symptoms:
+      - 报错 Failed to enable listening for the NPU network adapter socket. Reason: The IP address ... add port ... have already been bound.
+      - 同一 device 上拉起多个业务进程
+    cause: 单卡多进程时多个进程使用同一默认端口（16666），或 rank table 中同一 device_ip 的端口未区分
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'env | grep HCCL_NPU_SOCKET_PORT_RANGE'
+      expect: '单卡多进程已配置端口范围或 rank table 端口'
+    differential: rootInfo 方式用 HCCL_NPU_SOCKET_PORT_RANGE；rank table 方式该变量不生效，要逐进程配置不同端口。
+    platforms: []
+    sample_log:
+      - 'Failed to enable listening for the NPU network adapter socket. Reason: The IP address 192.1.3.198 add port 16666 have already been bound.'
+    evidence_commands:
+      - cmd: 'env | grep HCCL_NPU_SOCKET_PORT_RANGE'
+        side_effect: none
+      - cmd: 'ss -lntp | grep 16666'
+        side_effect: none
+    actions:
+      - do: 单卡多进程按初始化方式配置端口范围或 rank table 端口，避免多个进程用 16666
+        severity: service-affecting
+        fix_side_effects: 调整端口配置需要重启业务
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0020-Communication_Error_Bind_IP_Port.md
+    last_verified: 2026-12-05

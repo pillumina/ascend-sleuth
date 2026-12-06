@@ -1,0 +1,12 @@
+# GENERATED FILE —— 阶段一读侧视图（一行一条 case），不要手改。
+# 由 scripts/build_index.py 生成、随 PR 提交；字段顺序：id / category / title / symptoms / sig / tok / compat / tags / score
+# 为什么不是 YAML：这份东西由人/agent 读，缩进/引号/字段名/嵌套要多花三成 token（同信息）。
+# 条目所在目录：knowledge/hardware/power/（阶段二按它定位 case 本体）
+# hash 不在读侧（只服务新鲜度门，在总表里）。
+# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。
+# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
+# 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
+# 本分片：hardware__a2__power
+id: hw-power-mainboard-5v-001 | category: power | title: 主板 5V 过压（ALM-0x10000007） | symptoms: iBMC 上报 ALM-0x10000007 | sig: (?i)ALM-0x10000007; (?i)System 5 V Overvoltage | tok: 0x10000007 | tags: 硬件告警 | platforms: A2-910B
+id: hw-power-psu-contact-001 | category: power | title: 电源模块接触不良（ALM-0x0300004D） | symptoms: iBMC 上报 ALM-0x0300004D | sig: (?i)ALM-0x0300004D; (?i)电源模块接触不良 | tok: 0x0300004D | tags: 硬件告警 | platforms: A2-910B
+id: hw-power-psu-undervoltage-001 | category: power | title: PSU 输出欠压或无输出（ALM-0x03000017） | symptoms: iBMC 上报 ALM-0x03000017 | sig: (?i)ALM-0x03000017; (?i)Power Output Undervoltage or No Output | tok: 0x03000017 | tags: 硬件告警 | platforms: A2-910B
