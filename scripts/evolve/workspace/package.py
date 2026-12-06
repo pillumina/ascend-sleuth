@@ -28,6 +28,9 @@ PACKAGE_SCHEMA = "rsi-experiment-package-v1"
 from .integrity import exclusive, execution_files, dependencies, digest as content_digest
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+# Published IDs include the input digest and may include legacy migration suffixes.
+# Leave room below filesystem component limits for lock/export suffixes.
+PACKAGE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 
 
 def _draft_id(draft: Dict[str, Any]) -> str:

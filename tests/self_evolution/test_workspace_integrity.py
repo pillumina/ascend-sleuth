@@ -143,3 +143,19 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         listed = lifecycle.scan_packages(self.ws)['packages']
         self.assertFalse(any(p['packageId'].startswith('.') for p in listed))
         self.assertEqual(next(p for p in listed if p['packageId'] == 'valid-alias')['integrity']['status'], 'inconsistent')
+
+    def test_maximum_draft_id_remains_readable_restorable_and_exportable(self):
+        draft = copy.deepcopy(self.draft)
+        draft['id'] = 'a' * 81
+        built = package.build_package(self.ws, draft)
+        self.assertEqual(len(built['id']), 90)
+        self.assertEqual(lifecycle.inspect_package(self.ws, built['id'])['integrity']['status'], 'reproducible')
+        self.assertIn(built['id'], [p['packageId'] for p in lifecycle.scan_packages(self.ws)['packages']])
+        restored = lifecycle.restore_draft(self.ws, built['id'])['draft']
+        self.assertTrue(package.NAME_RE.fullmatch(restored['id']))
+        self.assertTrue(package.build_package(self.ws, restored)['ready'])
+        self.assertEqual(lifecycle.rerun_plan(self.ws, built['id'])['parentPackageId'], built['id'])
+        archive = Path(self.temp.name, 'long.zip')
+        lifecycle.export_package(self.ws, built['id'], str(archive))
+        imported = lifecycle.import_package(self.ws, str(archive))
+        self.assertEqual(imported['integrity']['status'], 'reproducible')

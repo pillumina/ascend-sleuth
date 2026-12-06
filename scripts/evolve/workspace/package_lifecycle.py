@@ -40,7 +40,7 @@ def _manifest_digest(body: Dict[str, Any]) -> str:
 
 
 def _package_dir(ws: Workspace, package_id: str) -> Path:
-    if not package_mod.NAME_RE.fullmatch(str(package_id)):
+    if not package_mod.PACKAGE_ID_RE.fullmatch(str(package_id)):
         raise WorkspaceError("E_PACKAGE", "不合法或未发布的 Package ID")
     return ws.runtime_path("packages", package_id)
 
@@ -241,7 +241,7 @@ def scan_packages(ws: Workspace) -> Dict[str, Any]:
     rows = []
     if root.is_dir():
         for item in sorted(root.iterdir()):
-            if (package_mod.NAME_RE.fullmatch(item.name) and item.is_dir()
+            if (package_mod.PACKAGE_ID_RE.fullmatch(item.name) and item.is_dir()
                     and (item / "package.yaml").is_file()):
                 try:
                     rows.append(inspect_package(ws, item.name))
@@ -297,7 +297,9 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
         draft["arms"] = arms
         draft["primaryArm"] = spec.get("primary_arm") or ""
         draft["composition"] = spec.get("composition") or "parallel"
-    draft["id"] = str(draft.get("id") or raw.get("draftId") or package_id) + "-restored"
+    restored_id = str(draft.get("id") or raw.get("draftId") or package_id) + "-restored"
+    draft["id"] = (restored_id if package_mod.NAME_RE.fullmatch(restored_id)
+                   else "restored-" + sha256_text(package_id)[:24])
     seed = dict(draft.get("seed") or {})
     seed_path = _package_dir(ws, package_id) / "seed"
     candidate = (_package_dir(ws, package_id) / str((raw.get("seed") or {}).get("file"))) if (raw.get("seed") or {}).get("file") else None
@@ -578,7 +580,7 @@ def import_package(ws: Workspace, archive_path: str,
         target_base = Path(base).expanduser().resolve() if base else ws.base
         manifest_bytes = archive.read("package.yaml")
         candidate_manifest = yaml.safe_load(manifest_bytes.decode("utf-8"))
-        if not isinstance(candidate_manifest, dict) or not package_mod.NAME_RE.fullmatch(str(candidate_manifest.get("id") or "")):
+        if not isinstance(candidate_manifest, dict) or not package_mod.PACKAGE_ID_RE.fullmatch(str(candidate_manifest.get("id") or "")):
             raise WorkspaceError("E_EXPORT", "不合法的 Package ID")
         if not candidate_manifest.get("digest") or _manifest_digest(candidate_manifest) != candidate_manifest["digest"]:
             raise WorkspaceError("E_PACKAGE_TAMPERED", "导入清单摘要无效")

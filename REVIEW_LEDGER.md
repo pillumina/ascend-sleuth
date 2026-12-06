@@ -95,3 +95,11 @@ Architecture 新发现 AR11：导入 rename 前的 .import-* 暂存目录会被 
 Integrity 对 29d389e8 的追加审核因工具返回 usage limit 中断，不能记为已完成。9e9711a8 的独立 Integrity 结论保持其已验证范围；不外推为最终 commit 的通过。
 
 原始证据：Architecture C:/Temp/ar29-final/staging-evidence.log；E2E %TEMP%/rsi-e2e-29d3-4ae41c05/FINAL.json。主 Agent 实际浏览器实验 EX-P-R-20261206121151-2accf91167e7，包 draft-mxbavjxk-48932093，输入与动作在专用运行目录内。下一提交及独立审核完成前不推送，不宣称 PASS。
+
+## 轮次 6：冻结 51f5b56c 的复核
+
+Architecture 在 rename 边界独立确认 AR11 关闭，正常导入并实际执行/记录也通过。新增 AR12：合法长 draft ID 追加摘要后超过读取端长度上限，包已生成却不可读。修复分开 draft ID（81 字符）与已发布 Package ID（200 字符有界，给摘要/历史迁移后缀留空间），恢复与迁移生成的 ID 超过相应边界时改用内容摘要命名。新增 81 字符最大草稿的读取、扫描、恢复重建、Run、导出导入回归；不缩减已有草稿输入范围。
+
+51f5b56c 独立 Integrity 26 项测试通过，IR01/02、完整 sequential、实际原 Seed 基线复评、预算/范围/protected 数据再次通过。主 Agent 相关测试 157 项通过。新建独立 UX Reviewer 的隐藏 IAB 标签成功，工具权限阻断已恢复；已实际验证粘贴改文采用、内联 Seed 配置显示和越界选区，UX01 可关闭。最终包恢复/派生仍待新冻结提交实页复验；测试时因主 Agent 修改 Python 依赖产生的 needs_rebind 已明确标注，不作为额外产品问题。
+
+AR12 独立证据：C:/Temp/ar51-75343e/alias-evidence.log。最终代码冻结后继续四角色复核；不把这些阶段结论提前记为整体 PASS。

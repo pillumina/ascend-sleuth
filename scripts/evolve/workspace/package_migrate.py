@@ -16,6 +16,7 @@ import yaml
 
 from .context import Workspace, WorkspaceError, sha256_text
 from . import package_lifecycle as lifecycle
+from . import package as packages
 
 SCHEMA = "rsi-package-migration-v1"
 
@@ -68,6 +69,8 @@ def migrate(ws: Workspace, package_id: str, apply: bool = False) -> Dict[str, An
     raw = lifecycle._load(ws, package_id)
     original_digest = raw.get("digest")
     new_id = f"{package_id}-migrated-{found['normalizedDigest'][:8]}"
+    if not packages.PACKAGE_ID_RE.fullmatch(new_id):
+        new_id = "migrated-" + found["normalizedDigest"][:24]
     target = ws.runtime_path("packages", new_id)
     if target.exists():
         raise WorkspaceError("E_PACKAGE_EXISTS", f"迁移目标已存在：{new_id}")
