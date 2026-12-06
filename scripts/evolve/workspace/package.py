@@ -430,6 +430,9 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
     protocol = build_protocol(ws, algorithm_id, target, component, effective, override, policy_override=policy_snapshot)
 
     blocking: List[str] = []
+    if (str(draft.get("experimentKind") or "real") == "functional"
+            and descriptor.family != "loop"):
+        blocking.append("functional 驱动只支持 LoopSpec；该算法必须按真实入口执行")
     blocking.extend(effective["validation"]["errors"])
     blocking.extend(f"{row['id']}: {row['detail']}" for row in dataset["checks"]
                     if row["level"] == "error")
@@ -509,6 +512,8 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
         "materials": draft.get("materials") or {},
         "draft": {
             "algorithm": descriptor.id,
+            "experimentName": _experiment_name(draft),
+            "experimentKind": str(draft.get("experimentKind") or "real"),
             "recipe": draft.get("recipe") or descriptor.recipe,
             "target": target, "component": component,
             "goal": draft.get("goal") or "",

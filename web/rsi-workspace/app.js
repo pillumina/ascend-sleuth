@@ -1249,8 +1249,9 @@ function renderPackage() {
           </label>
           <label class="field">实验类型
             <select data-bind="experimentKind">
-              <option value="real" ${S.draft.experimentKind !== 'functional' ? 'selected' : ''}>真实模型实验</option>
+              <option value="real" ${S.draft.experimentKind === 'real' || !S.draft.experimentKind ? 'selected' : ''}>真实模型实验</option>
               <option value="functional" ${S.draft.experimentKind === 'functional' ? 'selected' : ''}>functional 功能验收</option>
+              <option value="unknown" ${S.draft.experimentKind === 'unknown' ? 'selected' : ''}>unknown（历史包，请重选）</option>
             </select>
           </label>
         </div>
@@ -2635,7 +2636,7 @@ document.addEventListener('change', (event) => {
     loadPackages();
     return;
   }
-  if (el.dataset.bind) {
+  if (el.dataset.bind && el.tagName === 'SELECT') {
     setPath(S.draft, el.dataset.bind, el.value);
     saveDraft();
     return;

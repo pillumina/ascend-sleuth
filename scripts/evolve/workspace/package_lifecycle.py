@@ -106,6 +106,13 @@ def _run_plans(ws: Workspace, package_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
+def _readable_name(raw: Dict[str, Any], package_id: str) -> str:
+    goal = " ".join(str(raw.get("goal") or "").split())
+    algorithm = str((raw.get("algorithm") or {}).get("id") or "")
+    return (str(raw.get("experimentName") or "").strip()
+            or goal[:80] or algorithm or str(raw.get("draftId") or package_id))
+
+
 def inspect_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
     raw = _load(ws, package_id)
     claimed = str(raw.get("digest") or "")
@@ -218,8 +225,8 @@ def inspect_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
         "path": str(pkg_dir),
         "relativePath": ws.rel(pkg_dir),
         "createdAt": raw.get("createdAt"),
-        "experimentName": raw.get("experimentName") or raw.get("draftId") or package_id,
-        "displayName": raw.get("displayName") or raw.get("experimentName") or package_id,
+        "experimentName": _readable_name(raw, package_id),
+        "displayName": raw.get("displayName") or _readable_name(raw, package_id),
         "experimentKind": raw.get("experimentKind") or "unknown",
         "agentTaskPath": str(pkg_dir / "AGENT-TASK.md"),
         "algorithm": raw.get("algorithm"),
@@ -272,8 +279,8 @@ def package_detail(ws: Workspace, package_id: str) -> Dict[str, Any]:
         **info,
         "files": files,
         "conditions": raw.get("snapshot", {}).get("draft") or {},
-        "experimentName": raw.get("experimentName") or raw.get("draftId") or package_id,
-        "displayName": raw.get("displayName") or raw.get("experimentName") or package_id,
+        "experimentName": _readable_name(raw, package_id),
+        "displayName": raw.get("displayName") or _readable_name(raw, package_id),
         "experimentKind": raw.get("experimentKind") or "unknown",
         "agentTaskPath": str(pkg_dir / "AGENT-TASK.md"),
         "experimentSpec": raw.get("experimentSpec"),
@@ -309,7 +316,12 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
     draft["id"] = (restored_id if package_mod.NAME_RE.fullmatch(restored_id)
                    else "restored-" + sha256_text(package_id)[:24])
     draft["experimentName"] = raw.get("experimentName") or draft.get("experimentName") or ""
-    draft["experimentKind"] = raw.get("experimentKind") or draft.get("experimentKind") or "real"
+    kind = raw.get("experimentKind") or draft.get("experimentKind")
+    if not kind:
+        task_path = _package_dir(ws, package_id) / "AGENT-TASK.md"
+        kind = "functional" if task_path.is_file() and "--driver functional" in task_path.read_text(
+            encoding="utf-8") else "unknown"
+    draft["experimentKind"] = kind
     seed = dict(draft.get("seed") or {})
     seed_path = _package_dir(ws, package_id) / "seed"
     candidate = (_package_dir(ws, package_id) / str((raw.get("seed") or {}).get("file"))) if (raw.get("seed") or {}).get("file") else None
