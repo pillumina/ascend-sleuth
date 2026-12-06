@@ -1,0 +1,41 @@
+# 芯片：FlashAttentionScore 执行时 UB 读 ECC 校验失败（device 硬件故障）
+# 来源：cann/oam-tools 掉卡案例集 CASE-DROP-005
+# https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-card-drop.md
+family: 芯片-UB读ECC
+cases:
+  - id: hw-chip-ub-ecc-vec
+    category: chip
+    title: UB 读 ECC 校验失败：VEC instruction error，device 硬件故障
+    verified: true
+    signature:
+      primary: '(?i)VEC instruction error: ECC verification failed when the UB is read'
+      fallback: '(?i)0xe36300'
+    symptoms:
+      - 算子执行报 VEC instruction error: ECC verification failed when the UB is read
+      - 报错带 device_id、aicore exception、rtKernelLaunch 507015
+      - 同任务其它卡报 EOF ERROR，进程中断
+    cause: 单卡 UB 读出现 ECC 校验失败，属 device 侧硬件故障，不是算子逻辑问题
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: '该卡健康状态异常或 ECC 计数变化'
+    differential: 只有该 device 报错、其它卡正常时按单卡硬件故障；多卡同时报 ECC 时先查供电/内存共享面。
+    platforms: []
+    sample_log:
+      - 'The extend info: errcode x1000000000000000, 0, 0, errorStr:"VEC instruction error: ECC verification failed when the UB is read", xp_error info: 0xe36300'
+      - 'xp_error info: 0xe36300'
+    evidence_commands:
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'npu-smi info -t ecc -i {npu_id}'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "ECC|davinci" | tail -20'
+        side_effect: none
+    actions:
+      - do: 隔离该 device，按硬件故障保留现场并更换；不要只重跑任务
+        severity: service-affecting
+        fix_side_effects: 需要隔离或更换设备，业务中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-card-drop.md
+    last_verified: 2026-12-05

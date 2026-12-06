@@ -1,0 +1,35 @@
+# DIMM VPP1 过压（ALM-0x0100001B）
+# 来源：https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+family: 硬件告警
+cases:
+  - id: hw-power-dimm-vpp-overvoltage
+    category: power
+    title: 'DIMM VPP1 过压（ALM-0x0100001B）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x0100001B'
+      fallback: '(?i)DIMM VPP1 Overvoltage'
+    symptoms:
+      - iBMC 上报 ALM-0x0100001B
+      - 告警信息为 DIMM VPP1 Overvoltage
+    cause: 内存 VPP 供电过压，可能 DIMM 或主板供电故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0100001b'
+      expect: 'ALM-0x0100001B'
+    differential: 换 DIMM 后仍报，查主板供电；多 DIMM 同时报先查主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x0100001B'
+      - 'DIMM VPP1 Overvoltage'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0100001b'
+        side_effect: none
+    actions:
+      - do: 更换 DIMM 并复看；仍报按主板供电处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+    last_verified: 2026-12-05

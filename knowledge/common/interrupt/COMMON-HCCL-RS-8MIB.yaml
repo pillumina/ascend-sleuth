@@ -1,0 +1,43 @@
+cases:
+  - id: COMMON-HCCL-RS-8MIB
+    title: "A5 950DT 两卡 ReduceScatter 8MiB 失败：SoleMeshConcur 资源不匹配"
+    category: interrupt
+    tags: [hccl, reducescatter, solemesh, a5, 950dt, algorithm]
+    platforms: [A5-950]
+    compat:
+      - cann: ["9.2.0"]
+    investigation_quality: high
+    upstream:
+      - repo: cann/hccl
+        issue: 701
+        url: https://gitcode.com/cann/hccl/issues/701
+    symptoms:
+      - "两卡 ReduceScatter 1/2/4MiB 通过，8MiB 失败"
+      - "device 侧报 PreSyncInterThreads 长度不等，hcclRet -> 4"
+      - "host 侧 AclrtSynchronizeDeviceWithTimeout 507018"
+    quickly_check:
+      primary:
+        command_template: "grep -F 'AicpuReduceScatterSoleMeshConcur' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:AicpuReduceScatterSoleMeshConcur'
+      fallback:
+        command_template: "grep -E 'PreSyncInterThreads|SoleMeshConcur' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(PreSyncInterThreads|SoleMeshConcur)'
+    diagnosis:
+      - step: 1
+        check: "是否小消息正常、8MiB 级 ReduceScatter 失败，且日志出现 SoleMeshConcur/PreSyncInterThreads？"
+        expected: "是——按算法通道配置问题处理；不是链路或算子计算错误"
+      - step: 2
+        check: "是否 isPod=0 且失败算法为 AicpuReduceScatterSoleMeshConcur？"
+        expected: "是——SoleMeshConcur 未按资源设置 channelsPerRank，模板与资源线程数不匹配"
+      - step: 3
+        check: "升级到包含修复的 CANN 版本后是否恢复？"
+        expected: "是——按版本修复；临时避开 8MiB 级 ReduceScatter 或改算法"
+    severity: service-affecting
+    fix_type: code-patch
+    fix_side_effects: [requires-restart]
+    root_cause: "SoleMeshConcur 在 isPod=0 时未按资源设置 channelsPerRank，模板与资源线程数不匹配；小消息走其他算法时正常。"
+    fix: "升级到包含修复的 CANN 版本后复测；临时避免 8MiB 级 ReduceScatter 或改用其他算法。"
+    rollback: null
+    source_session: null

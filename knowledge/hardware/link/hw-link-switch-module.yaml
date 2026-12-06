@@ -1,0 +1,39 @@
+# 链路：ALM-0x14000011 NPU 与交换板器件链路异常
+# 来源：Atlas 800I A2 iBMC 告警处理 ALM-0x14000011
+# https://support.huawei.com/enterprise/zh/doc/EDOC1100461233/59b6ca34
+family: 链路-交换板
+cases:
+  - id: hw-link-switch-module
+    category: link
+    title: NPU 与交换板器件链路异常（ALM-0x14000011）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x14000011'
+      fallback: '(?i)NPU与交换板器件链路异常'
+    symptoms:
+      - iBMC 上报 ALM-0x14000011
+      - 告警信息为 NPU 与交换板器件链路异常
+      - 可能伴随链路 down 或通信超时
+    cause: NPU 与交换板之间的器件链路异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 14000011'
+      expect: 'ALM-0x14000011'
+    differential: 若告警对应端口同时 link down，按光模块/线缆查；只有链路异常告警时按交换板/背板器件查。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x14000011'
+      - 'NPU与交换板器件链路异常'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 14000011'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -link_stat -g'
+        side_effect: none
+    actions:
+      - do: 检查对应端口的光模块/线缆与交换板；按告警处理流程更换异常部件
+        severity: service-affecting
+        fix_side_effects: 更换光模块/交换板需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100461233/59b6ca34
+    last_verified: 2026-12-05

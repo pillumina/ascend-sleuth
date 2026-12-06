@@ -1,0 +1,20 @@
+id: ascend-aics-npu-tools-warning
+type: software-fact
+title: AICS 事件 NpuToolsWarning：npu-smi / hccn_tool / ascend-dmi 至少一个不可用
+summary: 云监控出现 NpuToolsWarning 时，先分清是驱动异常（npu-smi 也不可用）还是只有 ascend-dmi 不可用（ToolBox 安装问题）。
+sources:
+- type: official-doc
+  url: https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+  version: 华为云 AICS 事件说明（2026-11-17）：NpuToolsWarning 的处理建议为检查 NPU 驱动与 ToolBox
+  fetched_at: 2026-12-06
+  verification: cross-checked-source
+applies_to:
+  platforms:
+  - cross
+  categories:
+  - interrupt
+status: active
+last_verified: 2026-12-06
+content:
+  claim: AICS 事件 NpuToolsWarning 表示 npu-smi、hccn_tool 或 ascend-dmi 至少一个不可用；处理建议是检查 NPU 驱动是否正常（npu-smi 也不可用时）或检查 ToolBox 是否安装（只有 ascend-dmi 不可用时）。
+  evidence: AICS 事件表：事件 NpuToolsWarning，级别重要，说明为「NPU 环境相关命令检测」，处理建议「请检查 NPU 驱动是否正常 / 检查工具包 ToolBox 是否正常安装」。

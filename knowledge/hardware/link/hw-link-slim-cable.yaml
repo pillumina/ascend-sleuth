@@ -1,0 +1,35 @@
+# SLIM 线缆连接错误（ALM-0x28000013）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100317322/adb7a3a2/alm-0x28000013-incorrect-connection-of-the-slim-cable-cable-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-slim-cable
+    category: link
+    title: 'SLIM 线缆连接错误（ALM-0x28000013）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x28000013'
+      fallback: '(?i)Incorrect Connection of the SLIM Cable'
+    symptoms:
+      - iBMC 上报 ALM-0x28000013
+      - 告警信息为 Incorrect Connection of the SLIM Cable
+    cause: SLIM 线缆连接错误或接触不良
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 28000013'
+      expect: 'ALM-0x28000013'
+    differential: 按服务器连线图重接；重接无效换线缆，再无效查转接卡。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x28000013'
+      - 'Incorrect Connection of the SLIM Cable'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 28000013'
+        side_effect: none
+    actions:
+      - do: 按连线图重新连接 SLIM 线缆；仍报更换线缆或联系支持
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100317322/adb7a3a2/alm-0x28000013-incorrect-connection-of-the-slim-cable-cable-major-alarm
+    last_verified: 2026-12-05

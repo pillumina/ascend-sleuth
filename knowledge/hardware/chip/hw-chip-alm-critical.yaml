@@ -1,0 +1,39 @@
+# 芯片：A2 iBMC 告警 ALM-0x56000003，NPU 芯片 Critical
+# 来源：Atlas 800I A2 推理服务器 iBMC 告警处理 ALM-0x56000003
+# https://support.huawei.com/enterprise/en/doc/EDOC1100517975/8b08d255/alm-0x56000003-npu-chip-critical-alarm-npu-critical-alarm
+family: 芯片-Critical
+cases:
+  - id: hw-chip-alm-critical
+    category: chip
+    title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x56000003'
+      fallback: '(?i)has critical alarm'
+    symptoms:
+      - iBMC 上报 ALM-0x56000003
+      - 告警信息为 NPU Board... NPU[...] has critical alarm
+      - 设备可能不可用或业务中断
+    cause: NPU 芯片检测到严重问题，芯片进入 Critical 状态
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: 'Health Status Critical'
+    differential: 与 80F38003 同属芯片 Critical；有具体 Error Code 时按对应错误码查，没有时按 ALM 告警处置。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x56000003'
+      - 'NPU Board0 NPU[0] has critical alarm. NPU Board0 SN: ...'
+    evidence_commands:
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 56000003'
+        side_effect: none
+    actions:
+      - do: 隔离该卡并保留现场，按芯片 Critical 处理；确认需更换时走硬件维修
+        severity: service-affecting
+        fix_side_effects: 隔离/更换芯片需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517975/8b08d255/alm-0x56000003-npu-chip-critical-alarm-npu-critical-alarm
+    last_verified: 2026-12-05

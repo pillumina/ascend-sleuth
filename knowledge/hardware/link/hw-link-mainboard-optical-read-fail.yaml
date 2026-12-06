@@ -1,0 +1,35 @@
+# 主板光模块温度读取失败（ALM-0x100000ED）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100288479/4d9a9b9c/alm-0x100000ed-failed-to-read-the-optical-module-temperature-on-the-mainboard-mainboard-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-mainboard-optical-read-fail
+    category: link
+    title: '主板光模块温度读取失败（ALM-0x100000ED）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x100000ED'
+      fallback: '(?i)Failed to Read the Optical Module Temperature on the Mainboard'
+    symptoms:
+      - iBMC 上报 ALM-0x100000ED
+      - 告警信息为 Failed to Read the Optical Module Temperature on the Mainboard
+    cause: 主板光模块温度读取失败，可能模块或 I2C 链路异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 100000ED'
+      expect: 'ALM-0x100000ED'
+    differential: OS 下电再上电后仍报，拔插电源线缆/单板；仍报换光模块。
+    platforms: []
+    sample_log:
+      - 'ALM-0x100000ED'
+      - 'Failed to Read the Optical Module Temperature on the Mainboard'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 100000ED'
+        side_effect: none
+    actions:
+      - do: OS 下电再上电、拔插线缆/单板；仍报更换光模块
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100288479/4d9a9b9c/alm-0x100000ed-failed-to-read-the-optical-module-temperature-on-the-mainboard-mainboard-minor-alarm
+    last_verified: 2026-12-05

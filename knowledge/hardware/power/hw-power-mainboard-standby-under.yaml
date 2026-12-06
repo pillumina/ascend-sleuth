@@ -1,0 +1,35 @@
+# 主板待机 1.8V 欠压（ALM-0x100000A1）
+# 来源：https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+family: 硬件告警
+cases:
+  - id: hw-power-mainboard-standby-under
+    category: power
+    title: '主板待机 1.8V 欠压（ALM-0x100000A1）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x100000A1'
+      fallback: '(?i)Mainboard Standby 1.8 V Undervoltage'
+    symptoms:
+      - iBMC 上报 ALM-0x100000A1
+      - 告警信息为 Mainboard Standby 1.8 V Undervoltage
+    cause: 主板待机 1.8V 欠压，可能主板供电故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x100000a1'
+      expect: 'ALM-0x100000A1'
+    differential: 重启 iBMC 后仍报，拔插电源线缆/单板；仍报更换主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x100000A1'
+      - 'Mainboard Standby 1.8 V Undervoltage'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x100000a1'
+        side_effect: none
+    actions:
+      - do: 重启 iBMC、拔插电源线缆；仍报更换主板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+    last_verified: 2026-12-05

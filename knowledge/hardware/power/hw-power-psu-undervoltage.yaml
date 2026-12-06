@@ -1,0 +1,35 @@
+# PSU 输出欠压或无输出（ALM-0x03000017）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100317322/eaf8343c/alm-0x03000017-power-output-undervoltage-or-no-output-psu-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-psu-undervoltage
+    category: power
+    title: 'PSU 输出欠压或无输出（ALM-0x03000017）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x03000017'
+      fallback: '(?i)Power Output Undervoltage or No Output'
+    symptoms:
+      - iBMC 上报 ALM-0x03000017
+      - 告警信息为 Power Output Undervoltage or No Output
+    cause: PSU 输出欠压或无输出
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 03000017'
+      expect: 'ALM-0x03000017'
+    differential: 先换 PSU；换后仍报，查背板与电源线缆。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x03000017'
+      - 'Power Output Undervoltage or No Output'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 03000017'
+        side_effect: none
+    actions:
+      - do: 更换 PSU 并复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100317322/eaf8343c/alm-0x03000017-power-output-undervoltage-or-no-output-psu-major-alarm
+    last_verified: 2026-12-05

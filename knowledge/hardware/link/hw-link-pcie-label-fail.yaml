@@ -1,0 +1,35 @@
+# 链路：ALM-0x08000007 PCIe 卡电子标签读取失败
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100023838/b755653b/alm-0x08000007-failed-to-obtain-pcie-card-electronic-label-data-pcie-card-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-pcie-label-fail
+    category: link
+    title: 'PCIe 卡电子标签读取失败（ALM-0x08000007）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x08000007'
+      fallback: '(?i)Failed to obtain electronic label data'
+    symptoms:
+      - iBMC 上报 ALM-0x08000007（轻微）
+      - 告警信息为 Failed to obtain electronic label data
+    cause: PCIe 卡电子标签读取异常，可能卡或 I2C 链路异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 08000007'
+      expect: 'ALM-0x08000007'
+    differential: 重插卡后仍报则更换 PCIe 卡；多卡同时报查转接卡/主板 I2C。
+    platforms: []
+    sample_log:
+      - 'ALM-0x08000007'
+      - 'Failed to obtain electronic label data of the PCIe card 0 (Riser).'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 08000007'
+        side_effect: none
+    actions:
+      - do: 重插 PCIe 卡；仍报更换该卡
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100023838/b755653b/alm-0x08000007-failed-to-obtain-pcie-card-electronic-label-data-pcie-card-minor-alarm
+    last_verified: 2026-12-05

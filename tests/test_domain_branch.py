@@ -84,8 +84,8 @@ class DomainBranchTest(unittest.TestCase):
         _write(self.root, "domain-packs/hardware/entry-schema.yaml",
                yaml.safe_dump(SCHEMA, allow_unicode=True))
         _write(self.root, "knowledge/common/interrupt/COMMON-1.yaml", SOFTWARE_CASE)
-        _write(self.root, "knowledge/hardware/link/hw-a-001.yaml",
-               _entry("hw-a-001", True, ["A2-910B"]))
+        _write(self.root, "knowledge/hardware/link/hw-a.yaml",
+               _entry("hw-a", True, ["A2-910B"]))
         _write(self.root, "knowledge/hardware/link/hw-b-002.yaml", _entry("hw-b-002", False))
 
     def tearDown(self):
@@ -96,15 +96,15 @@ class DomainBranchTest(unittest.TestCase):
         self.assertIn("common", ns)
         self.assertIn("hardware", ns)
         rows = ns["hardware"]["link"]
-        self.assertEqual([r["id"] for r in rows], ["hw-a-001"])
+        self.assertEqual([r["id"] for r in rows], ["hw-a"])
         self.assertIn("(?i)EI0002", rows[0]["sig"])
         self.assertEqual(rows[0]["category"], "link")
-        self.assertEqual(rows[0]["file"], "knowledge/hardware/link/hw-a-001.yaml")
+        self.assertEqual(rows[0]["file"], "knowledge/hardware/link/hw-a.yaml")
         self.assertEqual(rows[0]["platforms"], ["A2-910B"])
         # 代际视图：同一行按 platforms 派生一份（消费方已知平台时直读），不进总表
         derived = bi.derived_views(ns, __import__("_domains").load_registry(self.root))
         self.assertIn("hardware__a2", derived)
-        self.assertEqual([r["id"] for r in derived["hardware__a2"]["link"]], ["hw-a-001"])
+        self.assertEqual([r["id"] for r in derived["hardware__a2"]["link"]], ["hw-a"])
 
     def test_dir_check_is_quiet_for_domain_root(self):
         self.assertEqual(bi.dir_category_problems(self.root), [])

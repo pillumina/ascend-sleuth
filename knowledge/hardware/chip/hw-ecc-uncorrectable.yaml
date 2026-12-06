@@ -1,0 +1,44 @@
+# 芯片：HBM 不可纠正（双比特）ECC。证据形态是 npu-smi 的 ECC 计数、驱动日志的 Uncorrectable (Fatal) error，
+# 或云监控的 UncorrectableEccErrorCount 事件——三种都落在设备面。
+# 事件口径：https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+# 论坛真实报障帖（310P，Uncorrectable (Fatal) error）：https://developer.huawei.com/home/forum/ascend/thread-02209229935774105140-1-1.html
+# 命令核对：A2/A3 的 HDK 文档与 950 的 tools/npu-smi-950-device-ops 都是 `npu-smi info -t ecc -i <dev>`；
+# `-c <chip_id>` 是 A2/A3 的按芯片查询形态，950 词条未列，暂不进通用命令。
+family: 芯片-ECC
+cases:
+  - id: hw-ecc-uncorrectable
+    category: chip
+    title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断
+    verified: true
+    signature:               # 正则里不要用 `|`：读侧视图用 `|` 分隔字段，alternation 会被转义成 `¦`
+      primary: '(?i)UncorrectableEccErrorCount'
+      fallback: '(?i)Uncorrectable \(Fatal\) error'
+    symptoms:
+      - npu-smi 的 ECC 计数里双比特（Double Bit）错误非 0
+      - 驱动日志报 Uncorrectable (Fatal) error
+      - 云监控出现 UncorrectableEccErrorCount 事件
+    cause: HBM 出现不可纠正（双比特）ECC 错误，数据已损坏；超出纠错阈值后需要换卡
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t ecc -i {npu_id}'
+      expect: 'HBM Double Bit Error Count 非 0'
+    differential: 双比特为 0 但事件仍在时，可能是历史计数或隔离页；先看当前计数与 health，再决定是否按换卡处理。
+    platforms: []              # 事件与论坛帖覆盖不同型号，按跨平台处理；动作按平台确认
+    sample_log:
+      - 'UncorrectableEccErrorCount'
+      - 'Uncorrectable (Fatal) error'
+    evidence_commands:
+      - cmd: 'npu-smi info -t ecc -i {npu_id}'
+        side_effect: none
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "ecc|uncorrectable|hiai"'
+        side_effect: none
+    actions:
+      - do: 停训练、隔离该卡、保留现场，按 ECC 计数与健康信息提工单换卡；不要清 ECC 计数后继续跑
+        severity: data-loss-risk
+        fix_side_effects: 该卡需从训练任务中摘除，业务中断
+    refs: []
+    related: []
+    source: https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+    last_verified: 2026-12-05

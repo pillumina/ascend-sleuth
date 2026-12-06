@@ -1,0 +1,38 @@
+# 单板：ALM-0x24000029 CPU 板 MCU 自检异常
+# 来源：Atlas 800T A3 iBMC 告警处理 ALM-0x24000029
+# https://support.huawei.com/enterprise/en/doc/EDOC1100517976/8f070a9/alm-0x24000029-cpu-board-mcu-self-test-is-abnormal-cpu-board-major-alarm
+family: 单板-CPU板
+cases:
+  - id: hw-board-cpu-mcu
+    category: board
+    title: CPU 板 MCU 自检异常（ALM-0x24000029）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x24000029'
+      fallback: '(?i)MCU.*self-test is abnormal'
+    symptoms:
+      - iBMC 上报 ALM-0x24000029
+      - 告警信息为 CPU board MCU self-test is abnormal
+      - 服务器可能无法正常工作
+    cause: CPU 板 MCU 自检异常，可能为 CPU 板硬件故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 24000029'
+      expect: 'ALM-0x24000029'
+    differential: 重启 BMC 后仍报时按 CPU 板硬件故障处理；伴随其它板卡告警时先查供电/背板共享面。
+    platforms: [A3-910C]
+    sample_log:
+      - 'ALM-0x24000029'
+      - 'Self-check result of MCU 0 on CPU board 0 is abnormal.'
+      - 'MCU 0 self-test is abnormal'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 24000029'
+        side_effect: none
+    actions:
+      - do: 重启 BMC 复看告警；仍报则按 CPU 板硬件故障更换
+        severity: service-affecting
+        fix_side_effects: 更换 CPU 板需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517976/8f070a9/alm-0x24000029-cpu-board-mcu-self-test-is-abnormal-cpu-board-major-alarm
+    last_verified: 2026-12-05

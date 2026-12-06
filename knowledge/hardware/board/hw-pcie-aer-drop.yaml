@@ -1,0 +1,43 @@
+# 单板/整机：PCIe AER 报错后 NPU 掉卡
+# 来源：CANN GitCode 真实工单 https://gitcode.com/cann/driver/issues/58
+# 证据：dmesg 里 [Hardware Error] APEI / PCIe error / AER CmpltTO，随后 NPU 掉卡；HDK 25.5.0 正常、25.5.1 出现。
+family: 单板-PCIe链路
+cases:
+  - id: hw-pcie-aer-drop
+    category: board
+    title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障
+    verified: true
+    signature:
+      primary: '(?i)Hardware error from APEI'
+      fallback: '(?i)\[14\]\s*CmpltTO'
+    symptoms:
+      - dmesg 出现 [Hardware Error] APEI Generic Hardware Error Source
+      - AER 报 PCIe error，aer_status 含 CmpltTO
+      - NPU 掉卡，npu-smi 看不到对应设备
+    cause: PCIe 链路错误导致设备掉卡；可能是 HDK/驱动版本回归，也可能是插槽、转接卡或主板链路问题
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'dmesg -T | grep -iE "Hardware Error|AER"'
+      expect: 'PCIe error 与 AER CmpltTO'
+    differential: 若回退/对齐 HDK 版本后 AER 仍出现，查插槽与转接卡（换槽、换卡对照）；同机多卡同时报错时先查主板与供电共享面。
+    platforms: [A2-910B]       # 工单为 300IA2 + 910B4 标卡
+    sample_log:
+      - |-
+        [Hardware Error]: Hardware error from APEI Generic Hardware Error Source: 0
+        [Hardware Error]: section_type: PCIe error
+      - 'pcieport 0000:80:08.0:    [14] CmpltTO                (First)'
+    evidence_commands:
+      - cmd: 'dmesg -T | grep -iE "Hardware Error|AER|19e5"'
+        side_effect: none
+      - cmd: 'npu-smi info'
+        side_effect: none
+      - cmd: 'cat /usr/local/Ascend/driver/version.info'
+        side_effect: none
+    actions:
+      - do: 对齐或回退 HDK/驱动版本后复测；仍出现则换槽或换卡对照，确认是链路还是卡
+        severity: service-affecting
+        fix_side_effects: 需要停机维护；换槽/换卡会造成业务中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/driver/issues/58
+    last_verified: 2026-12-05

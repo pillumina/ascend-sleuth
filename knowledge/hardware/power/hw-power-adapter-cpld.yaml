@@ -1,0 +1,35 @@
+# 电源转接板 CPLD 自检异常（ALM-0x1900000D）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100517976/372a7de0/alm-0x1900000d-power-supply-expansion-board-cpld-self-test-is-abnormal-pwr-board-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-adapter-cpld
+    category: power
+    title: '电源转接板 CPLD 自检异常（ALM-0x1900000D）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1900000D'
+      fallback: '(?i)Power supply Expansion board CPLD self-test'
+    symptoms:
+      - iBMC 上报 ALM-0x1900000D（Major）
+      - 电源转接板可能故障
+    cause: 电源异常或电源转接板故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 1900000D'
+      expect: 'ALM-0x1900000D'
+    differential: 重插转接板后仍报，更换转接板；伴随 PSU 告警时先查 PSU。
+    platforms: [A3-910C]
+    sample_log:
+      - 'ALM-0x1900000D'
+      - 'Power supply Expansion board CPLD self-test is abnormal'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 1900000D'
+        side_effect: none
+    actions:
+      - do: 检查并重新连接电源转接板；仍报则更换电源转接板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517976/372a7de0/alm-0x1900000d-power-supply-expansion-board-cpld-self-test-is-abnormal-pwr-board-major-alarm
+    last_verified: 2026-12-05

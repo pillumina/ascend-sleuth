@@ -1,0 +1,39 @@
+# 供电：ALM-0x5600000B NPU 12V 过压
+# 来源：Atlas 900T RAK iBMC 告警处理 ALM-0x5600000B
+# https://support.huawei.com/enterprise/en/doc/EDOC1100288479/3408d01c/alm-0x5600000b-npu-12-v-overvoltage-npu-major-alarm
+family: 供电-过压
+cases:
+  - id: hw-power-12v-overvoltage
+    category: power
+    title: NPU 12V 过压（ALM-0x5600000B）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5600000B'
+      fallback: '(?i)12V voltage.*exceeds the overvoltage threshold'
+    symptoms:
+      - iBMC 上报 ALM-0x5600000B
+      - 告警信息为 NPU Board... 12V voltage exceeds the overvoltage threshold
+      - 可能伴随掉卡或业务异常
+    cause: NPU 供电异常，12V 电压超过过压阈值
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 5600000B'
+      expect: 'ALM-0x5600000B'
+    differential: 若电压读数正常但告警仍在，按 iBMC 传感器/线缆排查；多卡同时报先查 PSU 与背板供电。
+    platforms: []
+    sample_log:
+      - 'ALM-0x5600000B'
+      - 'NPU Board0 NPU0 12V voltage (12.6 V) exceeds the overvoltage threshold (12.5 V).'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 5600000B'
+        side_effect: none
+      - cmd: 'npu-smi info -t power -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 检查 PSU、背板供电与线缆；按 iBMC 告警处理流程更换异常供电部件
+        severity: service-affecting
+        fix_side_effects: 更换供电部件需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100288479/3408d01c/alm-0x5600000b-npu-12-v-overvoltage-npu-major-alarm
+    last_verified: 2026-12-05

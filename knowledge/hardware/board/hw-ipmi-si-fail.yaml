@@ -1,0 +1,38 @@
+# 单板：ipmi_si 加载失败导致 BMC 相关操作不可用
+# 来源：昇腾社区故障案例库 https://www.hiascend.com/document/caselibrary/detail/zh_cn_Atlas_800_3000_00070.xml
+family: 单板-BMC与IPMI
+cases:
+  - id: hw-ipmi-si-fail
+    category: board
+    title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用
+    verified: true
+    signature:
+      primary: '(?i)IPMI message handler: device id demangle failed'
+    symptoms:
+      - 'dmesg 出现 IPMI message handler: device id demangle failed: -22'
+      - /dev 下没有创建 ipmi 设备，ipmitool 不可用
+      - power cycle 测试中断，无法继续
+    cause: ipmi_si 初始化时读取 BMC device id 与 BT 通道 capabilities 冲突，IPMI 设备注册失败
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'dmesg -T | grep -i "ipmi"'
+      expect: 'IPMI message handler: device id demangle failed'
+    differential: 若 dmesg 无该行但 ipmitool 仍不可用，先查 /dev/ipmi* 是否存在与 BMC 服务状态，再查 BIOS/iBMC 版本。
+    platforms: []              # 工单为 Atlas 800-3000，未归入 A2/A3/A5 代际
+    sample_log:
+      - '[ 1234.567890] IPMI message handler: device id demangle failed: -22'
+    evidence_commands:
+      - cmd: 'dmesg -T | grep -i ipmi'
+        side_effect: none
+      - cmd: 'ls -l /dev/ipmi* 2>/dev/null || true'
+        side_effect: none
+      - cmd: 'ipmitool mc info 2>&1 | head'
+        side_effect: none
+    actions:
+      - do: 对齐 BIOS / iBMC / CPLD 版本并重启 BMC 与主机；必要时按官方版本配套表升级
+        severity: service-affecting
+        fix_side_effects: 需要重启 BMC 或主机，带外管理会短时中断
+    refs: []
+    related: []
+    source: https://www.hiascend.com/document/caselibrary/detail/zh_cn_Atlas_800_3000_00070.xml
+    last_verified: 2026-12-05

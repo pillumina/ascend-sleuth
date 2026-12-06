@@ -1,0 +1,35 @@
+# 板载光模块高温严重告警（ALM-0x100F0027）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/f5fc93d0
+family: 硬件告警
+cases:
+  - id: hw-link-onboard-optical-temp
+    category: link
+    title: '板载光模块高温严重告警（ALM-0x100F0027）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x100F0027'
+      fallback: '(?i)optical module .* temperature .* exceeds'
+    symptoms:
+      - iBMC 上报 ALM-0x100F0027
+      - 板载光模块温度超过阈值
+    cause: 板载光模块温度过高
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 100F0027'
+      expect: 'ALM-0x100F0027'
+    differential: 先查风扇/风道与环境温度；单模块高温且散热正常时更换模块。
+    platforms: [A2-910B]
+    sample_log:
+      - 'ALM-0x100F0027'
+      - 'The onboard optical module 0 temperature (95 degrees C) exceeds the overtemperature threshold.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 100F0027'
+        side_effect: none
+    actions:
+      - do: 检查风扇与风道，降低环境温度；仍报则更换高温光模块
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/f5fc93d0
+    last_verified: 2026-12-05

@@ -1,0 +1,35 @@
+# NPU 主 PMU Panic 错误（ALM 0x000E0010）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100290070/d726b2ac
+family: 硬件告警
+cases:
+  - id: hw-power-npu-pmu-panic
+    category: power
+    title: 'NPU 主 PMU Panic 错误（ALM 0x000E0010）'
+    verified: true
+    signature:
+      primary: '(?i)0x000E0010'
+      fallback: '(?i)NPU主PMU Panic错误'
+    symptoms:
+      - iBMC 上报 ALM 0x000E0010
+      - 告警信息为 NPU主PMU Panic错误
+    cause: PMU 供电电压过低或 PMU 异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 000E0010'
+      expect: 'ALM 0x000E0010'
+    differential: 先查 NPU 供电电压；电压正常仍 panic 时按 PMU/单板故障处理。
+    platforms: []
+    sample_log:
+      - 'ALM 0x000E0010'
+      - 'NPU主PMU Panic错误'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 000E0010'
+        side_effect: none
+    actions:
+      - do: 检查 NPU 供电电压，按告警流程重启/更换异常部件
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100290070/d726b2ac
+    last_verified: 2026-12-05

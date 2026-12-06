@@ -1,0 +1,35 @@
+# HiAM 过压（ALM-0x5E000007）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100517975/f7508ea6/alm-0x5e000007-hiam-overvoltage-hiam-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-hiam-overvoltage
+    category: power
+    title: 'HiAM 过压（ALM-0x5E000007）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5E000007'
+      fallback: '(?i)HiAM .* voltage is too high'
+    symptoms:
+      - iBMC 上报 ALM-0x5E000007
+      - 告警信息为 The HiAM 0 (12.6V) voltage is too high.
+    cause: HiAM 供电过压，可能电源/背板或 HiAM 故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 5E000007'
+      expect: 'ALM-0x5E000007'
+    differential: 先查 PSU/背板供电；电压正常但告警仍在时按 HiAM/单板故障更换。
+    platforms: [A3-910C]
+    sample_log:
+      - 'ALM-0x5E000007'
+      - 'The HiAM 0 (12.6V) voltage is too high.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 5E000007'
+        side_effect: none
+    actions:
+      - do: 检查 PSU 与背板供电，必要时更换 HiAM/单板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517975/f7508ea6/alm-0x5e000007-hiam-overvoltage-hiam-major-alarm
+    last_verified: 2026-12-05

@@ -1,0 +1,51 @@
+# 芯片：健康状态持续 Critical，HBM ECC 计数为 0，属芯片底层故障（RAS 状态异常、TaiShan Core Hang）。
+# 日志与错误码取自 CANN 官方仓库的真实设备工单，处理结论为「NPU 卡底层故障，已经修复」。
+family: 芯片底层故障
+cases:
+  - id: hw-chip-critical-80f38003
+    category: chip
+    title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0
+    verified: true
+    signature:
+      primary: '(?i)80F38003'
+      fallback: '(?i)TaiShan Core Hang Critical Alarm'
+    symptoms:
+      - npu-smi 显示 Health 为 Critical
+      - Error Code 为 80F38003、8F19800C
+      - HBM ECC 各计数为 0
+      - NPU 利用率为 0，未发现运行中的 NPU 进程
+    cause: 芯片底层故障（RAS 状态 internal config error、TaiShan Core Hang），不是可纠正 ECC 错误累积
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: '80F38003'
+    differential: 同机其它卡也 Critical 或 ECC 双比特非 0 时，先查供电与板卡的共享面；只有单卡 Critical 才按芯片处理。
+    platforms: [A5-950]       # 报障设备为 Ascend950PR
+    sample_log:
+      - |-
+        | 0 | Ascend950PR | Critical | 190.6 53 0 / 0 |
+        | | | 0000:11:00.0 | 0 0 / 0 5245 / 131072 |
+        NPU ID : 0
+        Health Status : Critical
+        Error Code : 80F38003 8F19800C
+        Error Information : node type=HBMA, sensor type=RAS State, event state=internal config error
+        : TaiShan Core Hang Critical Alarm
+        HBM Single Bit Error Count               : 0
+        HBM Double Bit Error Count               : 0
+      - |-
+        TaiShan Core Hang Critical Alarm
+    evidence_commands:
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'npu-smi info -t ecc -i {npu_id}'
+        side_effect: none
+      - cmd: 'npu-smi info -v'
+        side_effect: none
+    actions:
+      - do: 隔离该卡并保留现场，按错误码与健康信息申请检修或换卡；不要尝试清 ECC 计数或重启后继续训练
+        severity: service-affecting
+        fix_side_effects: 该卡需从训练任务中摘除
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/infrastructure/issues/473
+    last_verified: 2026-12-05

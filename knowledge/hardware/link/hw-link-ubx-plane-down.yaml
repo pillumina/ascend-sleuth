@@ -1,0 +1,42 @@
+# 链路：UBX 单平面下电后 UB 端口 link down，HCCL 建链超时
+# 来源：cann/oam-tools UB 案例集 CASE-UB-003
+# https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-ub.md
+family: 链路-UB平面
+cases:
+  - id: hw-link-ubx-plane-down
+    category: link
+    title: UBX 单平面下电：ub port link down，HCCL 建链超时
+    verified: true
+    signature:
+      primary: '(?i)ub port link down'
+      fallback: '(?i)ras_code=0x81b18603'
+    symptoms:
+      - UB 端口 link_status down，端口表显示 DOWN
+      - device 侧 module UB 报 ras_code=0x81b18603，desc="ub port link down"
+      - HCCL alltoall 建链等待对端超时（120008ms），业务拉起失败
+    cause: UBX 的某个 CLOS 平面因下电子卡不可用，UB 端口 link down，HCCL 建链没有按可用平面容错
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'for i in {0..7}; do hccn_tool -i $i -link_stat -g; done | grep -i down'
+      expect: '存在 link down 的 UB 端口'
+    differential: 先确认是单平面下电还是端口/模块故障；故障不解除时不要反复拉起业务，应按可用平面降级或恢复平面。
+    platforms: [A5-950]
+    sample_log:
+      - '[module UB] ras_code=0x81b18603; sensor_type=0xc3; err_type=0x3; desc="ub port link down"'
+      - 'port_id: 0x6; link_status: down'
+      - '[module UB] ras_code=0x81b18603; sensor_type=0xc3; err_type=0x3'
+    evidence_commands:
+      - cmd: 'for i in {0..7}; do hccn_tool -i $i -link_stat -g; done'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -optical -g'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -i "ub port link down\|0x81b18603" | tail'
+        side_effect: none
+    actions:
+      - do: 恢复被下电的平面或子卡；故障未解除时按可用平面降级业务规模，不要反复拉起全量作业
+        severity: service-affecting
+        fix_side_effects: 恢复平面/降级规模需要停机调整，业务中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-ub.md
+    last_verified: 2026-12-05

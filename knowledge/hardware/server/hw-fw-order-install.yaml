@@ -1,0 +1,41 @@
+# 整机：未按「固件→驱动」顺序覆盖安装，固件安装失败
+# 来源：昇腾社区故障案例库 https://www.hiascend.com/document/caselibrary/detail/topic_0000002223946562
+family: 整机-驱动与固件配套
+cases:
+  - id: hw-fw-order-install
+    category: server
+    title: 先升级驱动再装固件失败：none of the chips are up
+    verified: true
+    signature:
+      primary: '(?i)none of the chips are up'
+      fallback: '(?i)firmwareDeviceReady failed'
+    symptoms:
+      - 覆盖安装或升级时先升级驱动，再安装固件失败
+      - 固件安装日志出现 none of the chips are up / firmwareDeviceReady failed
+    cause: 覆盖安装或升级没有按「固件 → 驱动」的顺序，固件与驱动的版本不配套
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'cat /usr/local/Ascend/driver/version.info && cat /etc/ascend_install.info'
+      expect: '驱动版本与固件版本不配套'
+    differential: 若版本配套仍失败，先看固件包是否完整、芯片是否 ready（npu-smi info -t board），再排除安装脚本中途失败。
+    platforms: [A2-910B]       # 案例库列出 Atlas 800T A2 / 800I A2 / 900 A2 PoD / 200T A2 Box16
+    sample_log:
+      - |-
+        [ERROR]none of the chips are up.
+        [ERROR]firmwareDeviceReady failed.
+      - '[ERROR]firmwareDeviceReady failed.'
+    evidence_commands:
+      - cmd: 'cat /usr/local/Ascend/driver/version.info'
+        side_effect: none
+      - cmd: 'cat /etc/ascend_install.info'
+        side_effect: none
+      - cmd: 'npu-smi info -t board -i 0'
+        side_effect: none
+    actions:
+      - do: 回退驱动到固件对应版本并重启，然后按「固件 → 驱动」顺序重装，每步后重启 Host
+        severity: service-affecting
+        fix_side_effects: 需要停机与重启 Host，业务中断
+    refs: []
+    related: []
+    source: https://www.hiascend.com/document/caselibrary/detail/topic_0000002223946562
+    last_verified: 2026-12-05

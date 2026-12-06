@@ -1,0 +1,43 @@
+cases:
+  - id: COMMON-HCCL-SOLEMESH-950
+    title: "A5 950DT 两卡 AllGather 默认 SoleMeshConcur 建链超时（EI0006）"
+    category: interrupt
+    tags: [hccl, allgather, ei0006, a5, 950dt, solemesh, socket-timeout, vllm]
+    platforms: [A5-950]
+    compat:
+      - cann: [">=9.2.0"]
+    investigation_quality: high
+    upstream:
+      - repo: cann/hccl
+        issue: 861
+        url: https://gitcode.com/cann/hccl/issues/861
+    symptoms:
+      - "vLLM TP=2 在视觉编码器 profiling 的 HcclAllGather 阶段失败"
+      - "默认 AicpuAllGatherSoleMeshConcur 申请 2 条 channel 时建链超时，报 EI0006 / Getting socket times out"
+      - "同一机器、同一镜像设置 HCCL_ALGO 强制 mesh 后建链与推理成功"
+    quickly_check:
+      primary:
+        command_template: "grep -F 'SoleMeshConcur' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:SoleMeshConcur'
+      fallback:
+        command_template: "grep -E 'Getting socket times out|EI0006' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(Getting socket times out|EI0006)'
+    diagnosis:
+      - step: 1
+        check: "日志是否出现 AicpuAllGatherSoleMeshConcur 与 EI0006/Getting socket times out？"
+        expected: "是——默认算法 SoleMeshConcur 在建链阶段超时，不是算子计算结果错误"
+      - step: 2
+        check: "设置 HCCL_ALGO='allgather:sole{level0=mesh};reducescatter:sole{level0=mesh}' 后是否恢复？"
+        expected: "是——算法选择路径导致；仍超时则按 EI0006 查两端网络与对端进程"
+      - step: 3
+        check: "HCCL/驱动版本是否为已知问题版本？"
+        expected: "是——升级到包含修复的 HCCL/驱动版本后复测"
+    severity: service-affecting
+    fix_type: env-var
+    fix_side_effects: [requires-restart]
+    root_cause: "950DT 两卡场景默认选 AicpuAllGatherSoleMeshConcur，申请 2 条 channel 时建链超时；与 HCCL/驱动拓扑上报或组网配置相关，尚未确定是 HCCL、驱动还是受支持组网的问题。"
+    fix: "设置 HCCL_ALGO='allgather:sole{level0=mesh};reducescatter:sole{level0=mesh}' 后重启业务复跑；仍超时按 EI0006 查两端网络与对端进程；升级包含修复的 HCCL/驱动版本。"
+    rollback: "unset HCCL_ALGO 后重启业务"
+    source_session: null

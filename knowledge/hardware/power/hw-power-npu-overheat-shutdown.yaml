@@ -1,0 +1,35 @@
+# NPU 过热关机（ALM-0x56000009）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/30dfa13f
+family: 硬件告警
+cases:
+  - id: hw-power-npu-overheat-shutdown
+    category: power
+    title: 'NPU 过热关机（ALM-0x56000009）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x56000009'
+      fallback: '(?i)NPU过热关机'
+    symptoms:
+      - iBMC 上报 ALM-0x56000009（紧急）
+      - NPU 因过热关机，业务可能已中断
+    cause: NPU 温度超过关机阈值
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t temp -i {npu_id}'
+      expect: '温度超过关机阈值'
+    differential: 先查风扇/机柜温度与风道；恢复后复看温度曲线，排除单卡散热故障。
+    platforms: []
+    sample_log:
+      - 'ALM-0x56000009'
+      - 'NPU过热关机'
+    evidence_commands:
+      - cmd: 'npu-smi info -t temp -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 停止任务并检查散热（风扇、风道、机柜温度），保留现场后提工单
+        severity: data-loss-risk
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/30dfa13f
+    last_verified: 2026-12-05

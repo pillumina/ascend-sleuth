@@ -70,7 +70,7 @@ class Base(unittest.TestCase):
         _write(self.root, "domain-packs/hardware/flow.md", "x")
         _write(self.root, "domain-packs/hardware/sedimentation.md", "x")
         _write(self.root, "domain-packs/hardware/entry-schema.yaml", SCHEMA)
-        _write(self.root, "knowledge/hardware/link/hw-base-001.yaml", entry("hw-base-001"))
+        _write(self.root, "knowledge/hardware/link/hw-base.yaml", entry("hw-base"))
         for name in ("training", "inference", "common"):
             (self.root / "knowledge" / name).mkdir(parents=True, exist_ok=True)
 
@@ -88,13 +88,13 @@ class HealthTest(Base):
         _write(self.root, "knowledge/hardware/link/hw-new-003.yaml",
                entry("hw-new-003", last_verified=date.today().isoformat()))
         self._activity({
-            "hw-base-001": {"totals": {"loaded": 4, "resolved": 0, "misdiagnosed": 1},
+            "hw-base": {"totals": {"loaded": 4, "resolved": 0, "misdiagnosed": 1},
                             "last_hit": "2026-W48"},
             "hw-old-002": {"totals": {"loaded": 1, "resolved": 1}},
             "hw-new-003": {"totals": {"loaded": 1, "resolved": 1}},
         })
         rows = {r["id"]: r for r in hh.collect(self.root, 90)}
-        self.assertIn("退化候选", rows["hw-base-001"]["flags"])
+        self.assertIn("退化候选", rows["hw-base"]["flags"])
         self.assertIn("过期待复核", rows["hw-old-002"]["flags"])
         self.assertEqual(rows["hw-new-003"]["flags"], [])
 
@@ -107,7 +107,7 @@ class HealthTest(Base):
 
 
 class PromoteTest(Base):
-    def _draft(self, cid="hw-draft-001", **overrides):
+    def _draft(self, cid="hw-draft", **overrides):
         overrides.setdefault("sig", "(?i)EI0002")
         overrides.setdefault("sample", "EI0002 Notify register times out")
         doc = entry(cid, **overrides)
@@ -117,16 +117,16 @@ class PromoteTest(Base):
     def test_promote_valid_draft(self):
         draft = self._draft()
         self.assertEqual(ped.promote(draft, self.root, "hardware"), 0)
-        target = self.root / "knowledge/hardware/link/hw-draft-001.yaml"
+        target = self.root / "knowledge/hardware/link/hw-draft.yaml"
         self.assertTrue(target.is_file())
         doc = yaml.safe_load(target.read_text(encoding="utf-8"))
         self.assertNotIn("draft", doc)
-        self.assertEqual(doc["cases"][0]["id"], "hw-draft-001")
+        self.assertEqual(doc["cases"][0]["id"], "hw-draft")
 
     def test_sample_must_match(self):
         draft = self._draft(sample="完全不相干的日志")
         self.assertEqual(ped.promote(draft, self.root, "hardware"), 1)
-        self.assertFalse((self.root / "knowledge/hardware/link/hw-draft-001.yaml").exists())
+        self.assertFalse((self.root / "knowledge/hardware/link/hw-draft.yaml").exists())
 
     def test_duplicate_signature_refused(self):
         _write(self.root, "knowledge/hardware/link/hw-same-002.yaml",
@@ -137,13 +137,13 @@ class PromoteTest(Base):
             ped.promote(draft, self.root, "hardware", allow_duplicate=True), 0)
 
     def test_id_must_match_filename(self):
-        path = _write(self.root, "postmortems/inbox/hw-other.entry.yaml", entry("hw-draft-001"))
+        path = _write(self.root, "postmortems/inbox/hw-other.entry.yaml", entry("hw-draft"))
         self.assertEqual(ped.promote(path, self.root, "hardware"), 1)
 
     def test_check_only_does_not_write(self):
         draft = self._draft()
         self.assertEqual(ped.promote(draft, self.root, "hardware", check_only=True), 0)
-        self.assertFalse((self.root / "knowledge/hardware/link/hw-draft-001.yaml").exists())
+        self.assertFalse((self.root / "knowledge/hardware/link/hw-draft.yaml").exists())
 
     def test_update_requires_flag(self):
         draft = self._draft()

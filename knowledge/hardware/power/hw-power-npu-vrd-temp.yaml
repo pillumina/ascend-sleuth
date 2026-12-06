@@ -1,0 +1,35 @@
+# NPU VRD 温度过高（ALM-0x56000015）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/30dfa13f
+family: 硬件告警
+cases:
+  - id: hw-power-npu-vrd-temp
+    category: power
+    title: 'NPU VRD 温度过高（ALM-0x56000015）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x56000015'
+      fallback: '(?i)NPU VRD温度过高'
+    symptoms:
+      - iBMC 上报 ALM-0x56000015（轻微）
+      - NPU 供电 VRD 温度偏高
+    cause: VRD 散热不足或风扇故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sensor 2>/dev/null | grep -i vrd'
+      expect: 'VRD 温度超过阈值'
+    differential: 先查风扇告警；更换风扇后仍报，查 VRD/单板供电。
+    platforms: []
+    sample_log:
+      - 'ALM-0x56000015'
+      - 'NPU VRD温度过高'
+    evidence_commands:
+      - cmd: 'ipmitool sensor 2>/dev/null | grep -i vrd'
+        side_effect: none
+    actions:
+      - do: 检查并更换产生告警的风扇模块，复看 VRD 温度
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100551552/30dfa13f
+    last_verified: 2026-12-05

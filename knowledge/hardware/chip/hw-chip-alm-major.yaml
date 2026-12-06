@@ -1,0 +1,35 @@
+# NPU 芯片 Major 告警（ALM-0x56000005）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100517975/3bc5f062/alm-0x56000005-npu-chip-major-alarm-npu-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-chip-alm-major
+    category: chip
+    title: 'NPU 芯片 Major 告警（ALM-0x56000005）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x56000005'
+      fallback: '(?i)has major alarm'
+    symptoms:
+      - iBMC/事件上报 ALM-0x56000005
+      - 告警/事件信息为 NPU Board0 NPU[0] has major alarm.
+    cause: NPU 芯片检测到严重问题，进入 Major 状态
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x56000005'
+      expect: 'ALM-0x56000005'
+    differential: 有具体 Error Code 时按错误码查；没有时按芯片 Major 告警隔离处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x56000005'
+      - 'NPU Board0 NPU[0] has major alarm.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x56000005'
+        side_effect: none
+    actions:
+      - do: 隔离该卡并保留现场，按芯片硬件故障处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517975/3bc5f062/alm-0x56000005-npu-chip-major-alarm-npu-major-alarm
+    last_verified: 2026-12-05

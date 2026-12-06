@@ -1,0 +1,37 @@
+# 供电：ALM-0x28000017 电源线缆连接错误
+# 来源：Atlas 800 推理服务器 iBMC 告警处理 ALM-0x28000017
+# https://support.huawei.com/enterprise/zh/doc/EDOC1100115208/aada67bb
+family: 供电-线缆
+cases:
+  - id: hw-power-cable-connect
+    category: power
+    title: 电源线缆连接错误（ALM-0x28000017）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x28000017'
+      fallback: '(?i)电源线缆连接错误'
+    symptoms:
+      - iBMC 上报 ALM-0x28000017
+      - 告警信息为电源线缆连接错误
+      - 可能伴随掉电或供电不稳
+    cause: 电源线缆连接错误或松动
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 28000017'
+      expect: 'ALM-0x28000017'
+    differential: 重插线缆后仍报，换线缆；换线缆仍报，查电源模块与背板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x28000017'
+      - '电源线缆连接错误'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 28000017'
+        side_effect: none
+    actions:
+      - do: 检查并重新拔插电源线缆；无效时更换线缆，再无效联系硬件支持
+        severity: service-affecting
+        fix_side_effects: 拔插电源线缆需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100115208/aada67bb
+    last_verified: 2026-12-05
