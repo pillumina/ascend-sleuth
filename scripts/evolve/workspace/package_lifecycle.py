@@ -432,7 +432,8 @@ def build_derived(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Di
             if path == "override.seed":
                 frozen["randomSeed"] = value
                 for arm in derived["draft"].get("arms") or []:
-                    arm.setdefault("params", {})["seed"] = value
+                    if "seed" in arm.get("params", {}):
+                        arm["params"]["seed"] = value
             elif path.startswith("override.params."):
                 frozen.setdefault("params", {})[path.rsplit(".", 1)[-1]] = value
                 for arm in derived["draft"].get("arms") or []:

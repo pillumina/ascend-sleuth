@@ -79,8 +79,10 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         built = package.build_package(self.ws, self.draft)
         derived = lifecycle.build_derived(self.ws, built['id'], {'override.seed': 8})
         spec = derived['manifest']['experimentSpec']
+        self.assertTrue(derived['ready'], derived['blocking'])
         self.assertEqual(spec['seed'], 8)
-        self.assertTrue(all(a['params']['seed'] == 8 for a in spec['arms']))
+        self.assertTrue(all(a['params']['seed'] == 8 for a in spec['arms'] if 'seed' in a['params']))
+        self.assertNotIn('seed', next(a['params'] for a in spec['arms'] if a['loop'] == 'baseline'))
         with self.assertRaises(Exception) as error:
             lifecycle.build_derived(self.ws, built['id'], {'samples.eval': []})
         self.assertEqual(error.exception.code, 'E_ARGS')
