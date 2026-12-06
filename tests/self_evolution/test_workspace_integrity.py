@@ -170,7 +170,7 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
             draft['id'] = prefix + 'a' * 28
             built = package.build_package(self.ws, draft)
             seed = Path(built['path'], 'seed/candidate.md')
-            seed.write_bytes(seed.read_bytes().replace(b'\n', b'\r\n'))
+            seed.write_bytes(seed.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
             parents.append(built['id'])
         # Exercise the real fallback with a smaller component limit, keeping
         # temporary absolute paths portable on Windows without long-path setup.
