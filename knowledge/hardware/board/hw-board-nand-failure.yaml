@@ -1,0 +1,35 @@
+# NandFlash 故障（ALM-0x1A00005B）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100048787/94755318/alm-0x1a00005b-nandflash-failure-bmc-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-board-nand-failure
+    category: board
+    title: 'NandFlash 故障（ALM-0x1A00005B）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A00005B'
+      fallback: '(?i)NandFlash failure'
+    symptoms:
+      - iBMC 上报 ALM-0x1A00005B
+      - 告警信息为 NandFlash failure
+    cause: NandFlash 保留块不足 10%，iBMC 可能无法启动或记日志
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a00005b'
+      expect: 'ALM-0x1A00005B'
+    differential: 换主板或 iBMC 卡后仍报，联系技术支持；不要只清日志。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A00005B'
+      - 'NandFlash failure'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a00005b'
+        side_effect: none
+    actions:
+      - do: 更换主板或 iBMC 卡并复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100048787/94755318/alm-0x1a00005b-nandflash-failure-bmc-major-alarm
+    last_verified: 2026-12-06

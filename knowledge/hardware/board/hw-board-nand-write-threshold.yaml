@@ -1,0 +1,35 @@
+# NAND Flash 写入量超阈值（ALM-0x1A000043）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100048787/c99616b0/alm-0x1a000043-data-written-into-nand-flash-exceeds-threshold-bmc-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-board-nand-write-threshold
+    category: board
+    title: 'NAND Flash 写入量超阈值（ALM-0x1A000043）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A000043'
+      fallback: '(?i)Data Written into NAND Flash Exceeds Threshold'
+    symptoms:
+      - iBMC 上报 ALM-0x1A000043
+      - '告警信息为 Data Written into NAND Flash Exceeds Threshold'
+    cause: NAND Flash 写入量超过阈值，影响使用寿命
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a000043'
+      expect: 'ALM-0x1A000043'
+    differential: 重启 iBMC 并收集日志；仍报按 NAND/主板故障处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A000043'
+      - 'Data Written into NAND Flash Exceeds Threshold'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1a000043'
+        side_effect: none
+    actions:
+      - do: 重启 iBMC 并一键收集日志；仍报按 NAND/主板故障处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100048787/c99616b0/alm-0x1a000043-data-written-into-nand-flash-exceeds-threshold-bmc-minor-alarm
+    last_verified: 2026-12-06

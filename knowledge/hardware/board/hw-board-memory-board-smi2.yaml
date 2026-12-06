@@ -1,0 +1,35 @@
+# 内存板 SMI2 链路初始化错误（ALM-0x0E000005）
+# 来源：https://support.huawei.com/enterprise/tr/doc/EDOC1000054724/1a08ccea/alm-0x0e000005-memory-board-smi2-link-initialization-error-memory-board-critical-alarm
+family: 硬件告警
+cases:
+  - id: hw-board-memory-board-smi2
+    category: board
+    title: '内存板 SMI2 链路初始化错误（ALM-0x0E000005）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x0E000005'
+      fallback: '(?i)SMI2 training error'
+    symptoms:
+      - iBMC 上报 ALM-0x0E000005
+      - '告警信息为 Memory board 0 [VMSECH 0] SMI2 training error. Error code: 0x1'
+    cause: 内存板 SMI2 链路初始化失败，内存板或主板故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0e000005'
+      expect: 'ALM-0x0E000005'
+    differential: 重新插拔内存板后仍报，换内存板；再报换主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x0E000005'
+      - 'Memory board 0 [VMSECH 0] SMI2 training error. Error code: 0x1'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0e000005'
+        side_effect: none
+    actions:
+      - do: 重新插拔内存板并复看；仍报更换内存板，再报更换主板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/tr/doc/EDOC1000054724/1a08ccea/alm-0x0e000005-memory-board-smi2-link-initialization-error-memory-board-critical-alarm
+    last_verified: 2026-12-06

@@ -1,0 +1,35 @@
+# RAID 控制器卡初始化异常（ALM-0x06000027）
+# 来源：https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_concept_0000002530718697.html
+family: 硬件告警
+cases:
+  - id: hw-board-raid-init-abnormal
+    category: board
+    title: 'RAID 控制器卡初始化异常（ALM-0x06000027）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x06000027'
+      fallback: '(?i)Initialization of the RAID Controller Card Abnormal'
+    symptoms:
+      - iBMC 上报 ALM-0x06000027
+      - 告警信息为 Initialization of the RAID Controller Card Abnormal
+    cause: RAID 控制器卡初始化失败
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x06000027'
+      expect: 'ALM-0x06000027'
+    differential: 先修复整机平台；仍报更换 RAID 卡或转接卡。
+    platforms: []
+    sample_log:
+      - 'ALM-0x06000027'
+      - 'Initialization of the RAID Controller Card Abnormal'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x06000027'
+        side_effect: none
+    actions:
+      - do: 在 Driver Health 修复整机平台；仍报更换 RAID 卡/转接卡
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_concept_0000002530718697.html
+    last_verified: 2026-12-06
