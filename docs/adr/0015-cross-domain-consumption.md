@@ -14,7 +14,7 @@
 
 写侧同样为空：`knowledge/` 下没有任何 case 写过这个字段（`grep -rl related_entries knowledge/` 无命中）。trace 里的 `root_cause_domain` 注明「只用于统计与面板，不参与路由」（`skills/diagnose/references/diagnosis-trace.md:30`），而它在 `scripts/` 与 `site/` 里没有读端。
 
-跨面单因此断了三处：知识读不到、失败归不了因、数量看不见。
+跨面单（软件面观测、根因在设备面的单）因此断了三处：知识读不到、失败归不了因、数量看不见。
 
 ## 决定
 
@@ -34,7 +34,11 @@
 
 `feedback` 加 `entries` 字段，形态是 `{id, outcome}` 列表；`case` 保持字符串，面板 `active_case` 与升格闸门仍按单 case 读。
 
-`outcome` 扩第四个取值 `not_applied`：读了条目、动作没执行时记它，不计 `resolved`、不计 `misdiagnosed`，只记使用次数。结算脚本把 `case` 与 `entries` 都写进 `metrics/entry-activity`，硬件条目因此进 `hardware_health.py` 的退化统计。
+`outcome` 扩第五个取值 `not_applied`：读了条目、动作没执行时记它。它和 `pending` 不是一回事——`pending` 是还没回报，`not_applied` 是回报到位、动作没执行；两者计数都记 `counts_as: none`，但不能合并。
+
+取值与 `counts_as` 要同时写进 `trace-status.yaml` 的 `outcome:` 段、诊断 trace 的词表与结算脚本的计数分支，三处同步的纪律见 `skills/diagnose/references/diagnosis-trace.md:543`。
+
+结算脚本把 `case` 与 `entries` 都写进 `metrics/entry-activity`，硬件条目因此进 `hardware_health.py` 的退化统计。
 
 跨面单的 trace 顶层 `domain` 仍是 `software`（观测面），`root_cause_domain: hardware` 在链接被读到、证据支持时写。收尾按硬件域那套填 `conclusion`、`basis`、`missing`。改判后 `category` 保留，它是步骤 2 观测面的事实；硬件域独有的 `layer` 另写。
 
@@ -52,7 +56,9 @@ attribution 加 `component: entry:<id>` 与 `attribution_scope: entry_action`，
 
 **七、周报与面板都看得到。**
 
-`reference_lookup` 的 `purpose` 词表加 `cross_domain`（`scripts/trace_metrics.py:73` 现在固定五个值，词表外会被报出）。`trace_metrics.py` 出两列：跨面单数、根因跨面但无链接可循的单数，经 `metrics_snapshot.py` 进周报。面板展示同一份数据。
+`reference_lookup` 的 `purpose` 词表加 `cross_domain`（`scripts/trace_metrics.py:74` 现在固定五个值，词表外会被报出；诊断 trace 的 `reference_lookup` 表在 `skills/diagnose/references/diagnosis-trace.md:59`，按 `:543` 的三处同步纪律一起改）。
+
+`trace_metrics.py` 出两列：跨面单数、根因跨面但无链接可循的单数，经 `metrics_snapshot.py` 进周报。面板展示同一份数据。
 
 **八、链接是沉淀时的产出。**
 
@@ -60,11 +66,11 @@ attribution 加 `component: entry:<id>` 与 `attribution_scope: entry_action`，
 
 **九、机械可判的进检查，判断性的留人审。**
 
-进 CI 的四样：`related_entries` 与 `feedback.entries` 的 id 必须存在于非默认域的条目、`purpose` 词表、一条跨面构造示例能跑。留 `knowledge-groom` 与独立预核的两样：根因跨设备面但没写链接、链接指得对不对。
+进 CI 的四样：`related_entries` 的 id 校验沿用已有检查（`scripts/verify_case_draft.py:159`），`feedback.entries` 的 id 校验照它补，另加 `purpose` 词表与一条跨面构造示例。留 `knowledge-groom` 与独立预核的两样：根因跨设备面但没写链接、链接指得对不对。
 
 ## 被否决的替代方案
 
-- **软件全路都扫硬件表。** 好在不需要任何人写链接，未命中单也能命中设备面条目。代价是每次软件诊断多读整张硬件表（写这份记录时 `python3 scripts/index_read_cost.py` 的整表视图实测 8,592 token），而硬件签名多是设备日志的字面量，软件面材料多半不命中。判域已按观测面分，再扫一遍等于把判域的结论推翻一次，不选。
+- **软件全路都扫硬件表。** 好在不需要任何人写链接，未命中单也能命中设备面条目。代价是每次软件诊断多读整张硬件表（写这份记录时 `python3 scripts/index_read_cost.py` 的硬件域兜底视图实测 8,592 token），而硬件签名多是设备日志的字面量，软件面材料多半不命中。判域已按观测面分，再扫一遍等于把判域的结论推翻一次，不选。
 - **反向也通：硬件命中后回看软件 case。** 好在两个方向对称。代价是硬件命中时动作已经在设备面，回看软件 case 不改变动作。不选，方向保持单向。
 - **把 `feedback.case` 改成列表。** 好在记账只有一处。代价是面板 `active_case` 与升格闸门按「一单一 case」读，改成列表要同时改两处语义；设备面条目不是主 case，是动作来源。改用 `feedback.entries`。
 - **不做，接受这条断点。** 好在零改动。代价是软件观测单的设备面根因走不到条目动作，只能靠工程师自己想到去查硬件表；条目也拿不到使用记录与退化信号。不选。
