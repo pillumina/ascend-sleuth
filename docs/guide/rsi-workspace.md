@@ -317,6 +317,7 @@ V2 先修“设置了但没被消费”，再开放表单。
 执行包不再只是生成结果；`packages` 读侧复用 `verify_package`、RSIStore 与包内 `snapshot`，不新建持久化系统。
 
 - **扫描**：列出 `workspace/packages/*` 的真实路径、Package ID、创建时间、算法、Arms、Seed、关联 Runs、完整性。原始包标记 `immutable`。
+- **可读名称**：新包在清单写 `experimentName`、`experimentKind`（real/functional）与 `displayName`（日期 · 算法 · 实验名称 · 输入摘要）；历史列表按名称/算法/Package ID 搜索。目录与内部 Package ID 保持稳定，不重命名旧包。
 - **完整性**：分别检查 manifest 摘要、`seed/seed.json` 与候选内容摘要、配置快照、样本当前内容、包生成时的 HEAD、Evaluator 摘要。状态为 `reproducible` / `needs_rebind` / `inconsistent` / `blocked`；没有 Runs 不等于不可读，详情里显示 0 个 Runs。
 - **读取**：详情返回原始条件、ExperimentSpec、Effective Config、Protocol、样本、材料、命令与 `AGENT-TASK.md`，不执行任何入口。
 - **恢复**：从包恢复草稿，即使没有实验记录；Seed 源文件缺失时用包内 `seed/candidate.*` 作为内联内容，并保留 `sourcePackage`。

@@ -153,7 +153,8 @@ class ReviewTest(unittest.TestCase):
     def test_package_policy_snapshot_is_used_by_command(self):
         built = package.build_package(self.ws, self._draft())
         task = (Path(built["path"]) / "AGENT-TASK.md").read_text(encoding="utf-8")
-        self.assertIn("run --package " + built["id"], task)
+        self.assertIn("experiment arms init", task)
+        self.assertIn("--policy", task)
         self.assertIn("config/policy.yaml", built["manifest"]["files"])
         frozen_policy = yaml.safe_load((Path(built["path"]) / "config/policy.yaml").read_text(encoding="utf-8"))
         self.assertEqual(frozen_policy, self.ws.policy())

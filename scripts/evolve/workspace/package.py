@@ -171,6 +171,18 @@ def _protocol_markdown(protocol: Dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _experiment_name(draft: Dict[str, Any]) -> str:
+    name = str(draft.get("experimentName") or draft.get("goal") or "").strip()
+    if not name:
+        name = str(draft.get("id") or "experiment").strip()
+    return " ".join(name.split())[:80]
+
+
+def _display_name(draft: Dict[str, Any], descriptor: Any, digest: str) -> str:
+    return (f"{now_iso()[:10]} · {descriptor.id} · "
+            f"{_experiment_name(draft)} · {digest[:8]}")
+
+
 def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
                    spec: Optional[Dict[str, Any]], protocol: Dict[str, Any],
                    sample_ids: Dict[str, List[str]], store_path: str = "",
@@ -178,7 +190,11 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
                    root: str = "", base: str = "") -> str:
     commands = descriptor.execution
     lines = [
-        "# 实验任务",
+        f"# 实验任务：{_experiment_name(draft)}",
+        "",
+        f"> 实验类型：{'functional 功能验收（不证明算法效果）' if str(draft.get('experimentKind') or 'real') == 'functional' else '真实模型实验'}",
+        f"> Package ID：`{pkg.name}`",
+        f"> 执行包目录：`{pkg}`",
         "",
         f"执行 {descriptor.title} 的一次小规模实验，遵守本包内的约束，把结果写回 RSIStore。",
         "",
@@ -198,7 +214,9 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         "",
     ]
     spec_path = str((pkg / "experiment.yaml").resolve()).replace("\\", "/")
-    state_path = "<独立 Run 目录>/state.json"
+    run_dir = (pkg.parent.parent / "runs" / pkg.name).resolve()
+    state_path = str(run_dir / "state.json").replace("\\", "/")
+    run_dir_text = str(run_dir).replace("\\", "/")
     seed_path = str((pkg / "seed" / ("candidate" + (Path(str((draft.get("seed") or {}).get("path") or "")).suffix or ".txt"))).resolve()).replace("\\", "/") if draft.get("seed") else ""
     if descriptor.family == "loop" and spec is not None:
         init = (commands["multiArm"]
@@ -210,6 +228,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         lines += [
             "```bash",
             "# 从仓库根执行，命令里的 Python 入口按仓库根解析。",
+            f'mkdir -p "{run_dir_text}"',
             f"# 1. 建多臂实验状态（{len((spec or {}).get('arms') or [])} 个 Arm 共用同一组评估样本）",
             init,
             "",
@@ -278,8 +297,11 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
         f"- 包摘要：`{sha256_text(json.dumps(draft, sort_keys=True, ensure_ascii=False))[:16]}`",
         "",
     ]
-    if descriptor.family == "loop":
-        lines = ["# 冻结包执行", "", "从当前仓库根执行。功能驱动只接受明确的功能材料，不给业务样本伪评分。", "",
+    if descriptor.family == "loop" and str(draft.get("experimentKind") or "real") == "functional":
+        lines = [f"# 实验任务：{_experiment_name(draft)}", "",
+                 "> 实验类型：functional 功能验收（不证明算法效果）" if str(draft.get("experimentKind") or "real") == "functional" else "> 实验类型：真实模型实验",
+                 f"> Package ID：`{pkg.name}`", f"> 执行包目录：`{pkg}`", "",
+                 "从当前仓库根执行。功能驱动只接受明确的功能材料，不给业务样本伪评分。", "",
                  "```bash", f'python scripts/rsi_workspace.py run --package {pkg.name} --driver functional --root "{root}" --base "{base}"', "```", "",
                  "该入口验证输入并生成独立 Run，保存每个动作、各 Arm 状态和实际参数，完成后自动回写。",
                  "真实模型搜索继续使用 experiment arms init/next/apply/result；从独立 Run 副本执行。",
@@ -541,6 +563,9 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
                 "files": sorted(path.name for path in pkg_dir.rglob("*") if path.is_file()),
                 "agentTask": (pkg_dir / "AGENT-TASK.md").read_text(encoding="utf-8")
                 if (pkg_dir / "AGENT-TASK.md").is_file() else "",
+                "agentTaskPath": str(pkg_dir / "AGENT-TASK.md"),
+                "experimentName": existing.get("experimentName") or existing.get("draftId") or pkg_id,
+                "displayName": existing.get("displayName") or existing.get("draftId") or pkg_id,
                 "manifest": existing, "reused": True,
             }
     final_dir = pkg_dir
@@ -556,6 +581,10 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
         "id": pkg_id,
         "draftId": pkg_draft_id,
         "suggestedRunId": pkg_id,
+        "experimentName": _experiment_name(draft),
+        "displayName": _display_name(draft, descriptor, input_digest),
+        "experimentKind": str(draft.get("experimentKind") or "real"),
+        "agentTaskPath": str(final_dir / "AGENT-TASK.md"),
         "inputDigest": input_digest,
         "snapshot": snapshot,
         "createdAt": now_iso(),
@@ -582,7 +611,7 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
         "experimentSpec": spec,
         "blocking": blocking,
         "ready": not blocking,
-        "functional": False,
+        "functional": str(draft.get("experimentKind") or "real") == "functional",
         "commands": {
             "init": "python3 scripts/rsi_workspace.py package --draft <draft.json>",
             "record": "python3 scripts/rsi_workspace.py record --file results.json",
@@ -649,6 +678,9 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
         "blocking": blocking,
         "files": files,
         "agentTask": agent_task,
+        "agentTaskPath": str(pkg_dir / "AGENT-TASK.md"),
+        "experimentName": manifest["experimentName"],
+        "displayName": manifest["displayName"],
         "manifest": manifest,
     }
 

@@ -92,6 +92,8 @@ const EMPTY_DRAFT = () => ({
   target: 'skill',
   component: '',
   goal: '',
+  experimentName: '',
+  experimentKind: 'real',
   seed: {},
   arms: [],
   composition: 'parallel',
@@ -1241,6 +1243,17 @@ function renderPackage() {
     <div class="grid two">
       <section class="card">
         <h2>本次输入</h2>
+        <div class="grid two" style="margin-bottom:8px">
+          <label class="field">实验名称
+            <input data-bind="experimentName" value="${esc(S.draft.experimentName || '')}" placeholder="例如 GEPA 4/8 参数对照">
+          </label>
+          <label class="field">实验类型
+            <select data-bind="experimentKind">
+              <option value="real" ${S.draft.experimentKind !== 'functional' ? 'selected' : ''}>真实模型实验</option>
+              <option value="functional" ${S.draft.experimentKind === 'functional' ? 'selected' : ''}>functional 功能验收</option>
+            </select>
+          </label>
+        </div>
         <dl class="kv small">
           <dt>算法</dt><dd>${esc(descriptor.title)} · ${esc(descriptor.family)}</dd>
           <dt>对象</dt><dd>${esc(S.draft.target)} · ${esc(S.draft.component || '未填组件')}</dd>
@@ -1276,18 +1289,24 @@ async function loadPackages() {
   try {
     const data = await api('packages');
     S.packages = data;
+    const q = (S.packageQuery || '').toLowerCase();
+    const rows = (data.packages || []).filter((item) => !q ||
+      [item.displayName, item.experimentName, item.packageId, item.algorithm?.id]
+        .join(' ').toLowerCase().includes(q));
     box.innerHTML = `<section class="card"><div class="spread"><h2>历史执行包（${data.count}）</h2>
       <button class="btn ghost" data-act="packages-import">导入 zip</button></div>
       <p class="small muted">原始包只读；恢复/派生都会生成新草稿，不改历史包。路径：<span class="mono">${esc(data.root)}</span></p>
-      <div class="list" style="max-height:320px;overflow:auto">${(data.packages || []).map((item) => `
+      <input class="input" data-package-search value="${esc(S.packageQuery || '')}" placeholder="按实验名称、算法或 Package ID 搜索" style="margin-bottom:8px">
+      <div class="list" style="max-height:320px;overflow:auto">${rows.map((item) => `
         <div class="list-item" data-act="package-open" data-id="${esc(item.packageId)}" style="cursor:pointer">
-          <div class="grow"><div class="spread"><b class="mono">${esc(item.packageId)}</b>
+          <div class="grow"><div class="spread"><b title="${esc(item.displayName || item.packageId)}">${esc(item.displayName || item.experimentName || item.packageId)}</b>
             ${badge(item.integrity?.status || 'unknown', item.integrity?.status === 'reproducible' ? 'ok' : 'warn')}</div>
+            <div class="small dim mono">${esc(item.packageId)}</div>
             <div class="small muted">${esc(item.createdAt || '时间未知')} · ${esc(item.algorithm?.id || '算法未知')} ·
               ${(item.arms || []).map((a) => esc(a.name)).join('、') || 'Arms 未知'} ·
-              ${item.runCount || 0} 个 Runs</div>
+              ${item.runCount || 0} 个 Runs · ${esc(item.experimentKind || 'unknown')}</div>
             <div class="small dim mono ellipsis">${esc(item.relativePath || item.path)}</div>
-          </div></div>`).join('') || '<div class="empty">还没有执行包。</div>'}</div>
+          </div></div>`).join('') || '<div class="empty">没有匹配的执行包。</div>'}</div>
       <div id="packageDetail"></div></section>`;
   } catch (err) { box.innerHTML = `<div class="notice bad">${esc(err.message)}</div>`; }
 }
@@ -1299,12 +1318,19 @@ async function openPackageLifecycle(id) {
     const box = $('#packageDetail');
     if (!box) return;
     box.innerHTML = `<div class="card" style="margin-top:10px">
-      <div class="spread"><h3 class="mono">${esc(detail.packageId)}</h3>
+      <div class="spread"><div><h3>${esc(detail.displayName || detail.experimentName || detail.packageId)}</h3>
+        <div class="mono small">${esc(detail.packageId)}</div></div>
         ${badge(detail.integrity.status, detail.integrity.status === 'reproducible' ? 'ok' : 'warn')}</div>
       <dl class="kv small">
-        <dt>路径</dt><dd class="mono">${esc(detail.path)}</dd>
+        <dt>实验名称</dt><dd>${esc(detail.experimentName || '未知')} · ${esc(detail.experimentKind || 'unknown')}</dd>
+        <dt>Package ID</dt><dd class="mono">${esc(detail.packageId)}</dd>
+        <dt>目录</dt><dd class="mono">${esc(detail.path)} <button class="btn ghost" data-act="copy-text" data-value="${esc(detail.path)}">复制目录</button></dd>
+        <dt>AGENT-TASK</dt><dd class="mono">${esc(detail.agentTaskPath || '')} <button class="btn ghost" data-act="copy-text" data-value="${esc(detail.agentTaskPath || '')}">复制路径</button></dd>
         <dt>创建时间</dt><dd>${esc(detail.createdAt || '未知')}</dd>
         <dt>算法 / 组件</dt><dd>${esc(detail.algorithm?.id || '未知')} · ${esc(detail.component || '')}</dd>
+        <dt>主要生效配置</dt><dd class="small">${esc(((detail.experimentSpec || {}).arms || []).length
+          ? detail.experimentSpec.arms.map((a) => `${a.name}: ${JSON.stringify(a.params || {})}`).join(' · ')
+          : JSON.stringify((detail.effective || {}).params || {}))}</dd>
         <dt>Runs</dt><dd>${(detail.runs || []).map((run) => run.eventId
           ? `<button class="btn ghost" data-act="open-experiment" data-id="${esc(run.eventId)}">${esc(run.runId || run.experimentId || '记录')}</button>`
           : esc(run.runId || run.experimentId || '')).join(' ') || '没有记录'}</dd>
@@ -1318,6 +1344,7 @@ async function openPackageLifecycle(id) {
         <button class="btn ghost" data-act="package-derive" data-id="${esc(id)}">派生新包</button>
         <button class="btn ghost" data-act="package-export" data-id="${esc(id)}">导出 zip</button>
         <button class="btn ghost" data-act="package-migrate" data-id="${esc(id)}">检查换行迁移</button>
+        <button class="btn ghost" data-act="copy-detail-task" data-id="${esc(id)}">复制完整 Agent 指令</button>
       </div>
       ${renderRunCommand(detail)}
       <div id="deriveEditor"></div>
@@ -1364,13 +1391,26 @@ async function openDeriveEditor(id) {
 
 function renderPackageResult(pkg) {
   const blocking = pkg.blocking || [];
+  const manifest = pkg.manifest || {};
+  const name = pkg.experimentName || manifest.experimentName || manifest.draftId || pkg.id;
+  const display = pkg.displayName || manifest.displayName || name;
+  const taskPath = pkg.agentTaskPath || `${pkg.path}/AGENT-TASK.md`;
+  const eff = manifest.effective || {};
+  const effArms = (manifest.experimentSpec || {}).arms || [];
   return `
     <section class="card" style="margin-top:14px">
       <div class="spread">
-        <h2>${esc(pkg.id)}</h2>
+        <div><div class="small dim">实验名称</div><h2>${esc(name)}</h2>
+          <div class="mono small">${esc(display)}</div></div>
         <span>${pkg.ready ? badge('就绪', 'ok') : badge('未就绪：不要执行', 'bad')}</span>
       </div>
-      <p class="small muted">目录：<span class="mono">${esc(pkg.path)}</span> · 摘要 <span class="mono">${esc(pkg.digest.slice(0, 16))}</span></p>
+      <dl class="kv small" style="margin-top:10px">
+        <dt>Package ID</dt><dd class="mono">${esc(pkg.id)}</dd>
+        <dt>目录</dt><dd class="mono">${esc(pkg.path)} <button class="btn ghost" data-act="copy-package-dir">复制</button></dd>
+        <dt>AGENT-TASK</dt><dd class="mono">${esc(taskPath)} <button class="btn ghost" data-act="copy-agent-task-path">复制路径</button></dd>
+        <dt>主要生效配置</dt><dd class="small">${esc(effArms.length ? effArms.map((a) => `${a.name}: ${JSON.stringify(a.params || {})}`).join(' · ') : JSON.stringify(eff.params || {}))}</dd>
+        <dt>摘要</dt><dd class="mono">${esc(pkg.digest.slice(0, 16))}</dd>
+      </dl>
       ${blocking.length ? `<div class="notice bad"><b>阻塞项</b><ul style="margin:6px 0 0">${blocking.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
       ${renderRunCommand(pkg)}
       <div class="grid two" style="margin-top:12px">
@@ -1381,7 +1421,9 @@ function renderPackageResult(pkg) {
         <div>
           <h3>Agent 指令</h3>
           <pre class="block" style="max-height:360px" id="agentTaskText">${esc(pkg.agentTask || '（没有生成 AGENT-TASK.md）')}</pre>
-          <button class="btn" style="margin-top:8px" data-act="copy-agent-task">复制指令</button>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" data-act="copy-agent-task">复制完整 Agent 指令</button>
+          </div>
         </div>
       </div>
     </section>`;
@@ -2310,6 +2352,26 @@ document.addEventListener('click', async (event) => {
   }
   else if (act === 'use-seed') await useSeed();
   else if (act === 'build-package') await buildPackage();
+  else if (act === 'copy-detail-task') {
+    const text = S.packageDetail?.agentTask || '';
+    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制完整 Agent 指令', 'ok'); }
+    else { toast('没有可复制的 AGENT-TASK 或浏览器拒绝访问', 'bad'); }
+  }
+  else if (act === 'copy-text') {
+    const text = action.dataset.value || '';
+    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制', 'ok'); }
+    else { toast('浏览器不允许剪贴板访问', 'bad'); }
+  }
+  else if (act === 'copy-package-dir') {
+    const text = S.pkg?.path || '';
+    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制执行包目录', 'ok'); }
+    else { toast('浏览器不允许剪贴板访问', 'bad'); }
+  }
+  else if (act === 'copy-agent-task-path') {
+    const text = S.pkg?.agentTaskPath || (S.pkg?.path ? `${S.pkg.path}/AGENT-TASK.md` : '');
+    if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制 AGENT-TASK 路径', 'ok'); }
+    else { toast('浏览器不允许剪贴板访问', 'bad'); }
+  }
   else if (act === 'copy-agent-task') {
     const text = $('#agentTaskText')?.textContent || '';
     if (navigator.clipboard && text) { await navigator.clipboard.writeText(text); toast('已复制', 'ok'); }
@@ -2568,6 +2630,16 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const el = event.target;
+  if (el.dataset.packageSearch !== undefined) {
+    S.packageQuery = el.value;
+    loadPackages();
+    return;
+  }
+  if (el.dataset.bind) {
+    setPath(S.draft, el.dataset.bind, el.value);
+    saveDraft();
+    return;
+  }
   if (el.dataset.proposalOrigin !== undefined) {
     S.proposalOrigin = el.value;
     renderProposalExperimentList();

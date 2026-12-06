@@ -218,6 +218,10 @@ def inspect_package(ws: Workspace, package_id: str) -> Dict[str, Any]:
         "path": str(pkg_dir),
         "relativePath": ws.rel(pkg_dir),
         "createdAt": raw.get("createdAt"),
+        "experimentName": raw.get("experimentName") or raw.get("draftId") or package_id,
+        "displayName": raw.get("displayName") or raw.get("experimentName") or package_id,
+        "experimentKind": raw.get("experimentKind") or "unknown",
+        "agentTaskPath": str(pkg_dir / "AGENT-TASK.md"),
         "algorithm": raw.get("algorithm"),
         "target": raw.get("target"),
         "component": raw.get("component"),
@@ -268,6 +272,10 @@ def package_detail(ws: Workspace, package_id: str) -> Dict[str, Any]:
         **info,
         "files": files,
         "conditions": raw.get("snapshot", {}).get("draft") or {},
+        "experimentName": raw.get("experimentName") or raw.get("draftId") or package_id,
+        "displayName": raw.get("displayName") or raw.get("experimentName") or package_id,
+        "experimentKind": raw.get("experimentKind") or "unknown",
+        "agentTaskPath": str(pkg_dir / "AGENT-TASK.md"),
         "experimentSpec": raw.get("experimentSpec"),
         "effective": raw.get("effective"),
         "protocol": raw.get("protocol"),
@@ -300,6 +308,8 @@ def restore_draft(ws: Workspace, package_id: str) -> Dict[str, Any]:
     restored_id = str(draft.get("id") or raw.get("draftId") or package_id) + "-restored"
     draft["id"] = (restored_id if package_mod.NAME_RE.fullmatch(restored_id)
                    else "restored-" + sha256_text(package_id)[:24])
+    draft["experimentName"] = raw.get("experimentName") or draft.get("experimentName") or ""
+    draft["experimentKind"] = raw.get("experimentKind") or draft.get("experimentKind") or "real"
     seed = dict(draft.get("seed") or {})
     seed_path = _package_dir(ws, package_id) / "seed"
     candidate = (_package_dir(ws, package_id) / str((raw.get("seed") or {}).get("file"))) if (raw.get("seed") or {}).get("file") else None

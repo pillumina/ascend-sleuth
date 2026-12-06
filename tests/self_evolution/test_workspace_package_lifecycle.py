@@ -38,6 +38,31 @@ class PackageLifecycleTest(unittest.TestCase):
             "override": {"params": {}, "budget": {}, "seed": 7},
         }
 
+    def test_experiment_name_and_package_identity(self):
+        draft = dict(self.draft, experimentName="同名实验", experimentKind="functional")
+        first = package.build_package(self.ws, draft)
+        again = package.build_package(self.ws, draft)
+        self.assertEqual(first["id"], again["id"])
+        self.assertTrue(again.get("reused"))
+        self.assertEqual(first["experimentName"], "同名实验")
+        self.assertIn("gepa", first["displayName"])
+        self.assertIn("同名实验", first["displayName"])
+        self.assertTrue(Path(first["path"]).is_dir())
+        self.assertEqual(Path(first["agentTaskPath"]).name, "AGENT-TASK.md")
+        self.assertIn("实验类型：functional",
+                      Path(first["agentTaskPath"]).read_text(encoding="utf-8"))
+        changed = dict(draft, override={"params": {"population": 9}, "budget": {}, "seed": 7})
+        second = package.build_package(self.ws, changed)
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(second["experimentName"], "同名实验")
+        restored = package_lifecycle.restore_draft(self.ws, first["id"])
+        self.assertEqual(restored["draft"]["experimentName"], "同名实验")
+        self.assertEqual(restored["draft"]["experimentKind"], "functional")
+        real = package.build_package(self.ws, dict(self.draft, id="real-draft"))
+        task = Path(real["agentTaskPath"]).read_text(encoding="utf-8")
+        self.assertNotIn("<独立 Run", task)
+        self.assertIn("/runs/", task.replace("\\", "/"))
+
     def test_full_lifecycle(self):
         built = package.build_package(self.ws, self.draft)
         self.assertTrue(built["ready"])
