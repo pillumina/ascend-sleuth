@@ -5,7 +5,7 @@
 #   一次 grep 命中即整条；先按 applies_to 收窄，再在命中的行上按组件/工具词挑，每轮 ≤5 条。
 #   整读等于注入全库背景（索引随词条数增长），别整读。
 # applies_to.categories 缺省 = 不限定问题类别（照常加载）；有值则按本轮 category 收窄。
-# 词条数：152
+# 词条数：154
 # 不写生成日期：日期进 git 会让每次重建都改同一行，并发合并时必撞（口径同 build_index.py）。
 entries:
 - {id: a2-910b-topology, type: platform-fact, title: A2（910B）产品形态与组网, summary: 单机 8×910B，节点内 HCCS 全互联；节点间 RoCE v2（Spine+Leaf）；服务器内也可用 HCCL_INTRA_ROCE_ENABLE 走 RoCE, applies_to: {platforms: [A2-910B], categories: [interrupt, performance]}}
@@ -42,9 +42,11 @@ entries:
 - {id: aoe-model-tuning, type: tool, title: AOE 模型调优（aoe 命令：先子图调优再算子调优 → 知识库/om/效果文件 → TUNE_BANK_PATH 指定后推理）, summary: AOE 模型调优：先子图调优再算子调优的流程，以及知识库 / om / 效果文件的产物形态。, applies_to: {platforms: [cross], categories: [performance]}}
 - {id: asc-tools-ascendc-debug-suite, type: tool, title: Ascend C 算子调试工具集（cpu_debug 的 CPU 域编译 + npu_check 的 Error* 判据表 + msobjdump 的 ELF 字段 + show_kernel_debug_data + optype_collector）, summary: 昇腾算子调试与精度比对工具套件（ASC 工具集）的命令与解读：仿真、dump、比对各自的入口与结果字段。, applies_to: {platforms: [A2-910B, A3-910C, A5-950, cross], categories: [interrupt, precision, performance]}}
 - {id: ascend-310p-known-limits, type: platform-fact, title: 310P（Atlas 300I Duo）平台已知限制, summary: 310P 平台特有限制：event 资源有限（cudagraph 捕获超限）、aicpu IndexPut 异常（驱动版本相关）、MTP 与图模式不可同时开启（缺 free-mask 算子）, applies_to: {platforms: [310P], categories: [interrupt]}}
+- {id: ascend-aics-npu-tools-warning, type: software-fact, title: AICS 事件 NpuToolsWarning：npu-smi / hccn_tool / ascend-dmi 至少一个不可用, summary: 云监控出现 NpuToolsWarning 时，先分清是驱动异常（npu-smi 也不可用）还是只有 ascend-dmi 不可用（ToolBox 安装问题）。, applies_to: {platforms: [cross], categories: [interrupt]}}
 - {id: ascend-app-process-and-resource-constraints, type: software-fact, title: 应用侧进程与资源硬约束（单 Device 进程数上限 63/64、不支持 fork 后调 acl 接口、创建销毁配对、休眠前置）, summary: 应用侧进程与资源的硬约束：单 Device 进程数上限、不支持 fork 一类限制及其报错形态。, applies_to: {platforms: [A2-910B, A3-910C, A5-950, cross], categories: [interrupt, performance]}}
 - {id: ascend-asys, type: tool, title: asys 故障信息收集与解析工具（仅 Ascend EP 形态；含收集面/约束/五类解析/四类检测的完整口径）, summary: asys 故障信息收集与解析（仅 Ascend EP 形态）：收集面、约束与产物解读。, applies_to: {platforms: [cross], categories: [interrupt]}}
 - {id: ascend-device-log-ops, type: tool, title: Device 日志排查操作（RAS 故障 ID / 资源占用 / 进程拉起与结束时间）, summary: 三组 Device 日志操作：①msnpureport -f 导出后 event_*.log 搜 event_id 取 RAS 故障码（npu-smi info -t health 兜底 8 次）；, applies_to: {platforms: [cross], categories: [interrupt]}}
+- {id: ascend-driver-container-ns-limit, type: software-fact, title: 驱动对非特权 mount namespace 的容器设备访问上限（UDA_NS_NUM=128）, summary: 单机同时使用 NPU 的非特权容器超过 128 个后，第 129 个及以后无法枚举设备；名额与卡数无关，容器退出后释放。, applies_to: {platforms: [A2-910B], categories: [interrupt]}}
 - {id: ascend-error-code-structure, type: software-fact, title: 昇腾 6 位错误码结构（级别位 + 模块位 + 内部码规则）, summary: 昇腾 6 位错误码的结构（级别位 + 模块位 + 内部码规则），用于从码反推责任组件。, applies_to: {platforms: [cross], categories: [interrupt, precision, performance]}}
 - {id: ascend-inference-multistream-and-graph-mode, type: software-fact, title: 推理侧多流并行与 NPU 图模式（两种并行的成立条件、三模式接口不可混用、Guards 命中是收益前提、9 条图模式高频问题）, summary: 推理侧多流与图模式的语义差异：流与事件的约束、图捕获的支持边界与失败形态。, applies_to: {platforms: [A2-910B, A3-910C, A5-950, cross], categories: [performance]}}
 - {id: ascend-log-classification, type: software-fact, title: 昇腾日志分类与统一格式, summary: 昇腾日志分系统类（Device 侧）/ 应用类（Host+Device）/ trace（内存记录、出错或退出才落盘）三类；, applies_to: {platforms: [cross], categories: [interrupt]}}

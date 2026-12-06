@@ -7,5 +7,5 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a2__chip
-id: hw-chip-alm-critical-001 | category: chip | title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003） | symptoms: iBMC 上报 ALM-0x56000003 | sig: (?i)ALM-0x56000003; (?i)has critical alarm | tok: 0x56000003 | tags: 芯片-Critical | platforms: A2-910B
-id: hw-chip-ecc-threshold-001 | category: chip | title: NPU ECC 历史计数超门限（ALM-0x5600001B） | symptoms: iBMC 上报 ALM-0x5600001B（严重） | sig: (?i)ALM-0x5600001B; (?i)historical ECC count .* reaches the threshold | tok: 0x5600001B | tags: 硬件告警 | platforms: A2-910B
+id: hw-chip-alm-critical | category: chip | title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003） | symptoms: iBMC 上报 ALM-0x56000003 | sig: (?i)ALM-0x56000003; (?i)has critical alarm | tok: 0x56000003 | tags: 芯片-Critical | platforms: A2-910B
+id: hw-chip-ecc-threshold | category: chip | title: NPU ECC 历史计数超门限（ALM-0x5600001B） | symptoms: iBMC 上报 ALM-0x5600001B（严重） | sig: (?i)ALM-0x5600001B; (?i)historical ECC count .* reaches the threshold | tok: 0x5600001B | tags: 硬件告警 | platforms: A2-910B

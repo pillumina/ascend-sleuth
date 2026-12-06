@@ -13,6 +13,200 @@
 # 分数的来源（score_entries.py：记录计数 + 冷启动先验 + 可选 score_override）：部分条目有记录、部分退回冷启动先验（体检器会报出这一项）
 namespaces:
   common:
+    interrupt:
+    - id: COMMON-DRIVER-CONTAINER-NS-LIMIT
+      title: 单机非特权容器超过 128 个：设备枚举失败，框架静默回退 CPU
+      category: interrupt
+      tags:
+      - driver
+      - container
+      - namespace
+      - 128
+      - a2
+      - device-enumeration
+      compat: '? *'
+      confidence:
+        score: 0.6
+      symptoms:
+      - 同时使用 NPU 的非特权容器超过 128 个后，第 129 个及以后无法枚举设备
+      sig:
+      - Alloc ns id fail
+      tok:
+      - '500000'
+      file: knowledge/common/interrupt/COMMON-DRIVER-CONTAINER-NS-LIMIT.yaml
+      hash: d29e87d2f904
+    - id: COMMON-HCCL-ACLGRAPH-OVERLAP
+      title: A5 950DT ACLGraph 两次 AllGather 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout
+      category: interrupt
+      tags:
+      - hccl
+      - allgather
+      - aclgraph
+      - ub
+      - cqe
+      - a5
+      compat: '? (cann:>=9.3.0)'
+      confidence:
+        score: 0.6
+      symptoms:
+      - vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout
+      sig:
+      - ALLGATHER dispatch timeout
+      tok:
+      - AICPU
+      - ALLGATHER
+      - HCOMM_AICPU_TASK_CACHE_ENABLE
+      file: knowledge/common/interrupt/COMMON-HCCL-ACLGRAPH-OVERLAP.yaml
+      hash: c0ca7778a5df
+    - id: COMMON-HCCL-AIV-ALLTOALLV
+      title: A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出
+      category: interrupt
+      tags:
+      - hccl
+      - aiv
+      - alltoallv
+      - hang
+      - a3
+      - kernel-hang
+      compat: '? (cann:>=9.2.1)'
+      confidence:
+        score: 0.6
+      symptoms:
+      - 16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成
+      sig:
+      - AivAllToAllVSoleMesh
+      tok:
+      - AICPU
+      - EI0006
+      - ERR00100
+      file: knowledge/common/interrupt/COMMON-HCCL-AIV-ALLTOALLV.yaml
+      hash: 365c9fa082ed
+    - id: COMMON-HCCL-RS-8MIB
+      title: A5 950DT 两卡 ReduceScatter 8MiB 失败：SoleMeshConcur 资源不匹配
+      category: interrupt
+      tags:
+      - hccl
+      - reducescatter
+      - solemesh
+      - a5
+      - 950dt
+      - algorithm
+      compat: '? (cann:9.2.0)'
+      confidence:
+        score: 0.6
+      symptoms:
+      - 两卡 ReduceScatter 1/2/4MiB 通过，8MiB 失败
+      sig:
+      - AicpuReduceScatterSoleMeshConcur
+      tok:
+      - '507018'
+      file: knowledge/common/interrupt/COMMON-HCCL-RS-8MIB.yaml
+      hash: d197ed44c7cd
+    - id: COMMON-HCCL-SHMEM-RDMA-CONNECT
+      title: A2 SHMEM RDMA fixed-rank 建链等待无超时：程序无响应、不退出
+      category: interrupt
+      tags:
+      - hccl
+      - shmem
+      - rdma
+      - hang
+      - a2
+      - socket
+      compat: '? *'
+      confidence:
+        score: 0.6
+      symptoms:
+      - 设备初始化、内存注册、Barrier 均成功
+      sig:
+      - fixed_ranks_qp_manager
+      tok:
+      - SHMEM
+      file: knowledge/common/interrupt/COMMON-HCCL-SHMEM-RDMA-CONNECT.yaml
+      hash: 7182043e58fa
+    - id: COMMON-HCCL-SOLEMESH-950
+      title: A5 950DT 两卡 AllGather 默认 SoleMeshConcur 建链超时（EI0006）
+      category: interrupt
+      tags:
+      - hccl
+      - allgather
+      - ei0006
+      - a5
+      - 950dt
+      - solemesh
+      compat: '? (cann:>=9.2.0)'
+      confidence:
+        score: 0.6
+      symptoms:
+      - vLLM TP=2 在视觉编码器 profiling 的 HcclAllGather 阶段失败
+      sig:
+      - SoleMeshConcur
+      tok:
+      - EI0006
+      - HCCL_ALGO
+      file: knowledge/common/interrupt/COMMON-HCCL-SOLEMESH-950.yaml
+      hash: 1346e330cdd5
+    - id: COMMON-HIXL-UB-MEM-REGISTER
+      title: A5 UB 传输报 103900：本端内存未在连接前注册
+      category: interrupt
+      tags:
+      - hixl
+      - ub
+      - 103900
+      - memory-registration
+      - a5
+      - transfer
+      compat: hixl *
+      confidence:
+        score: 0.6
+      symptoms:
+      - ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册
+      sig: []
+      tok:
+      - '103900'
+      - E19999
+      file: knowledge/common/interrupt/COMMON-HIXL-UB-MEM-REGISTER.yaml
+      hash: 2696d74d75b1
+    - id: COMMON-MOONCAKE-NDR-ALIGN
+      title: A5 950DT NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查
+      category: interrupt
+      tags:
+      - mooncake
+      - nixl
+      - ndr
+      - rdma
+      - a5
+      - 950dt
+      compat: '? (hdk:25.5.T6)'
+      confidence:
+        score: 0.6
+      symptoms:
+      - nixl register_memory 抛 NIXL_ERR_BACKEND
+      sig: []
+      tok:
+      - NIXL_ERR_BACKEND
+      file: knowledge/common/interrupt/COMMON-MOONCAKE-NDR-ALIGN.yaml
+      hash: 3dd0d85ee2db
+    - id: COMMON-MOONCAKE-TRANSFER
+      title: 'A3 两机 P/D 分离：Mooncake 传输失败（ret: -1），设 HCCL_INTRA_ROCE_ENABLE=1 恢复'
+      category: interrupt
+      tags:
+      - hccl
+      - mooncake
+      - roce
+      - pd
+      - a3
+      - kv-transfer
+      compat: '? (cann:>=9.2.0)'
+      confidence:
+        score: 0.6
+      symptoms:
+      - 'vLLM 发送请求时报 Mooncake transfer failed, ret: -1'
+      sig:
+      - Mooncake transfer failed
+      tok:
+      - HCCL_INTRA_ROCE_ENABLE
+      file: knowledge/common/interrupt/COMMON-MOONCAKE-TRANSFER.yaml
+      hash: 911e63b665d6
     performance:
     - id: COMMON-CPU-CACHE-MISS
       title: Ascend+Kunpeng 平台核心性能指标全面落后于 Ascend+X86（TPOT/TTFT 劣化、吞吐偏低、延迟抖动），但无算子报错、无 NPU 计算异常、无通信报错：未做
@@ -436,7 +630,7 @@ namespaces:
       hash: 2adab28a8711
   hardware:
     board:
-    - id: hw-board-cpu-mcu-001
+    - id: hw-board-cpu-mcu
       title: CPU 板 MCU 自检异常（ALM-0x24000029）
       category: board
       tags:
@@ -453,9 +647,9 @@ namespaces:
       - '0x24000029'
       platforms:
       - A3-910C
-      file: knowledge/hardware/board/hw-board-cpu-mcu-001.yaml
-      hash: afed2564d950
-    - id: hw-board-l1-linkdown-001
+      file: knowledge/hardware/board/hw-board-cpu-mcu.yaml
+      hash: 44f8bb0cbd1e
+    - id: hw-board-l1-linkdown
       title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic
       category: board
       tags:
@@ -473,9 +667,9 @@ namespaces:
       - error code 4
       platforms:
       - A3-910C
-      file: knowledge/hardware/board/hw-board-l1-linkdown-001.yaml
-      hash: d007ae14154f
-    - id: hw-board-mezzanine-fault-001
+      file: knowledge/hardware/board/hw-board-l1-linkdown.yaml
+      hash: 6d6ab0d76a1c
+    - id: hw-board-mezzanine-fault
       title: Mezzanine 卡故障（ALM-0x1F000005）
       category: board
       tags:
@@ -491,9 +685,9 @@ namespaces:
       tok:
       - '0x1F000005'
       platforms: []
-      file: knowledge/hardware/board/hw-board-mezzanine-fault-001.yaml
-      hash: d0246e38a684
-    - id: hw-ipmi-si-fail-001
+      file: knowledge/hardware/board/hw-board-mezzanine-fault.yaml
+      hash: c596ed92b31c
+    - id: hw-ipmi-si-fail
       title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用
       category: board
       tags:
@@ -507,9 +701,9 @@ namespaces:
       - '(?i)IPMI message handler: device id demangle failed'
       tok: []
       platforms: []
-      file: knowledge/hardware/board/hw-ipmi-si-fail-001.yaml
-      hash: bacd490b17cb
-    - id: hw-pcie-aer-drop-001
+      file: knowledge/hardware/board/hw-ipmi-si-fail.yaml
+      hash: cd24119583ed
+    - id: hw-pcie-aer-drop
       title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障
       category: board
       tags:
@@ -525,10 +719,10 @@ namespaces:
       tok: []
       platforms:
       - A2-910B
-      file: knowledge/hardware/board/hw-pcie-aer-drop-001.yaml
-      hash: f71cf7f5980e
+      file: knowledge/hardware/board/hw-pcie-aer-drop.yaml
+      hash: 9f81194e8203
     chip:
-    - id: hw-chip-alm-critical-001
+    - id: hw-chip-alm-critical
       title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003）
       category: chip
       tags:
@@ -545,9 +739,9 @@ namespaces:
       - '0x56000003'
       platforms:
       - A2-910B
-      file: knowledge/hardware/chip/hw-chip-alm-critical-001.yaml
-      hash: 2f9d6da4d386
-    - id: hw-chip-alm-major-001
+      file: knowledge/hardware/chip/hw-chip-alm-critical.yaml
+      hash: aea3bc9c003e
+    - id: hw-chip-alm-major
       title: NPU 芯片 Major 告警（ALM-0x56000005）
       category: chip
       tags:
@@ -563,9 +757,9 @@ namespaces:
       tok:
       - '0x56000005'
       platforms: []
-      file: knowledge/hardware/chip/hw-chip-alm-major-001.yaml
-      hash: bef4cee87128
-    - id: hw-chip-critical-80f38003-001
+      file: knowledge/hardware/chip/hw-chip-alm-major.yaml
+      hash: 390fc21b62b3
+    - id: hw-chip-critical-80f38003
       title: 芯片持续 Critical（80F38003、8F19800C）：HBM ECC 计数为 0
       category: chip
       tags:
@@ -581,9 +775,9 @@ namespaces:
       tok: []
       platforms:
       - A5-950
-      file: knowledge/hardware/chip/hw-chip-critical-80f38003-001.yaml
-      hash: 4f2aca7f8e4b
-    - id: hw-chip-disp-ras-81338002-001
+      file: knowledge/hardware/chip/hw-chip-critical-80f38003.yaml
+      hash: ac50f66beee4
+    - id: hw-chip-disp-ras-81338002
       title: A3 SuperPod DISP 模块 RAS 不可纠正错误（81338002）
       category: chip
       tags:
@@ -599,9 +793,9 @@ namespaces:
       tok: []
       platforms:
       - A3-910C
-      file: knowledge/hardware/chip/hw-chip-disp-ras-81338002-001.yaml
-      hash: b962cf9f4c04
-    - id: hw-chip-ecc-threshold-001
+      file: knowledge/hardware/chip/hw-chip-disp-ras-81338002.yaml
+      hash: 8d5f6ed19772
+    - id: hw-chip-ecc-threshold
       title: NPU ECC 历史计数超门限（ALM-0x5600001B）
       category: chip
       tags:
@@ -618,9 +812,9 @@ namespaces:
       - '0x5600001B'
       platforms:
       - A2-910B
-      file: knowledge/hardware/chip/hw-chip-ecc-threshold-001.yaml
-      hash: 9c9e24b032f0
-    - id: hw-chip-health-degraded-001
+      file: knowledge/hardware/chip/hw-chip-ecc-threshold.yaml
+      hash: c545efd294e0
+    - id: hw-chip-health-degraded
       title: NPU 芯片健康状态降级（ALM-0x56000007）
       category: chip
       tags:
@@ -637,9 +831,9 @@ namespaces:
       - '0x56000007'
       platforms:
       - A3-910C
-      file: knowledge/hardware/chip/hw-chip-health-degraded-001.yaml
-      hash: c32963e9bce4
-    - id: hw-chip-pfae-degraded-001
+      file: knowledge/hardware/chip/hw-chip-health-degraded.yaml
+      hash: baedd0353b5b
+    - id: hw-chip-pfae-degraded
       title: PFAE 检测到 NPU 健康降级（0x5600001D）
       category: chip
       tags:
@@ -655,9 +849,9 @@ namespaces:
       tok:
       - '0x5600001D'
       platforms: []
-      file: knowledge/hardware/chip/hw-chip-pfae-degraded-001.yaml
-      hash: 7ebbdb848464
-    - id: hw-chip-ub-ecc-vec-001
+      file: knowledge/hardware/chip/hw-chip-pfae-degraded.yaml
+      hash: 91a8658d60fb
+    - id: hw-chip-ub-ecc-vec
       title: UB 读 ECC 校验失败：VEC instruction error，device 硬件故障
       category: chip
       tags:
@@ -674,9 +868,9 @@ namespaces:
       - '507015'
       - ERROR
       platforms: []
-      file: knowledge/hardware/chip/hw-chip-ub-ecc-vec-001.yaml
-      hash: 83ea9d4d22d7
-    - id: hw-ecc-uncorrectable-001
+      file: knowledge/hardware/chip/hw-chip-ub-ecc-vec.yaml
+      hash: 361a941442fd
+    - id: hw-ecc-uncorrectable
       title: 不可纠正 ECC（Uncorrectable ECC）：HBM 双比特错误，业务可能中断
       category: chip
       tags:
@@ -691,10 +885,10 @@ namespaces:
       - (?i)Uncorrectable \(Fatal\) error
       tok: []
       platforms: []
-      file: knowledge/hardware/chip/hw-ecc-uncorrectable-001.yaml
-      hash: 6b9b2e9afb80
+      file: knowledge/hardware/chip/hw-ecc-uncorrectable.yaml
+      hash: da70486afd1f
     cluster:
-    - id: hw-cluster-fabric-cpu-overtemp-001
+    - id: hw-cluster-fabric-cpu-overtemp
       title: Fabric 平面 CPU 过温（ALM-0x1E000011）
       category: cluster
       tags:
@@ -710,9 +904,9 @@ namespaces:
       tok:
       - '0x1E000011'
       platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-fabric-cpu-overtemp-001.yaml
-      hash: d4cb7b324af3
-    - id: hw-cluster-fabric-heartbeat-001
+      file: knowledge/hardware/cluster/hw-cluster-fabric-cpu-overtemp.yaml
+      hash: 50f07c551d4e
+    - id: hw-cluster-fabric-heartbeat
       title: iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017）
       category: cluster
       tags:
@@ -728,9 +922,9 @@ namespaces:
       tok:
       - '0x1A000017'
       platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-fabric-heartbeat-001.yaml
-      hash: 6c9fa32ae9bd
-    - id: hw-cluster-fabric-lsw-temp-minor-001
+      file: knowledge/hardware/cluster/hw-cluster-fabric-heartbeat.yaml
+      hash: f6072c04cf64
+    - id: hw-cluster-fabric-lsw-temp-minor
       title: Fabric 平面 LSW 芯片过温（轻微，ALM-0x1E000009）
       category: cluster
       tags:
@@ -746,9 +940,9 @@ namespaces:
       tok:
       - '0x1E000009'
       platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-fabric-lsw-temp-minor-001.yaml
-      hash: b1bcc6b47796
-    - id: hw-cluster-fabric-overtemp-001
+      file: knowledge/hardware/cluster/hw-cluster-fabric-lsw-temp-minor.yaml
+      hash: c2a1f7c9bdcd
+    - id: hw-cluster-fabric-overtemp
       title: Fabric 平面 LSW 芯片过温（ALM-0x1E00000D）
       category: cluster
       tags:
@@ -764,9 +958,9 @@ namespaces:
       tok:
       - '0x1E00000D'
       platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-fabric-overtemp-001.yaml
-      hash: defe24a2f90a
-    - id: hw-cluster-fabric-plane-chip-001
+      file: knowledge/hardware/cluster/hw-cluster-fabric-overtemp.yaml
+      hash: 22be37cb0104
+    - id: hw-cluster-fabric-plane-chip
       title: Fabric Plane LSW 芯片故障（ALM-0x1E000015）
       category: cluster
       tags:
@@ -782,9 +976,9 @@ namespaces:
       tok:
       - '0x1E000015'
       platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-fabric-plane-chip-001.yaml
-      hash: 4a7539f4c968
-    - id: hw-cluster-fabric-switch-overtemp-001
+      file: knowledge/hardware/cluster/hw-cluster-fabric-plane-chip.yaml
+      hash: a8b459d1271e
+    - id: hw-cluster-fabric-switch-overtemp
       title: Fabric 平面交换芯片过温（ALM-0x1E000035）
       category: cluster
       tags:
@@ -800,152 +994,10 @@ namespaces:
       tok:
       - '0x1E000035'
       platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-fabric-switch-overtemp-001.yaml
-      hash: 289a801d5e52
-    - id: hw-cluster-rank-params-001
-      title: 各 rank 算子参数不一致（EI0005）
-      category: cluster
-      tags:
-      - 集群-参数一致性
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 报错 The parameters of operator ... are inconsistent between ranks
-      sig:
-      - (?i)parameters of operator .* are inconsistent between ranks
-      tok:
-      - EI0005
-      platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-rank-params-001.yaml
-      hash: 7b0308563190
-    - id: hw-cluster-ranktable-invalid-001
-      title: ranktable 变量取值非法：IP 或配置项不合法
-      category: cluster
-      tags:
-      - 集群-ranktable
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Value ... for ranktable variable ... is invalid. Expected value'': ''...''}'
-      sig:
-      - (?i)for ranktable variable .* is invalid
-      tok: []
-      platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-ranktable-invalid-001.yaml
-      hash: b10e7f3c3205
-    - id: hw-cluster-ranktable-missing-001
-      title: ranktable 缺少配置项（Config ... is missing）
-      category: cluster
-      tags:
-      - 集群-ranktable
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 报错 Config <name> is missing in the ranktable file.
-      sig:
-      - (?i)is missing in the ranktable file
-      tok: []
-      platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-ranktable-missing-001.yaml
-      hash: fc6f097d8a34
-    - id: hw-cluster-ranktable-parse-001
-      title: ranktable 文件解析失败
-      category: cluster
-      tags:
-      - 集群-ranktable
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Failed to parse the ranktable file ... Reason'': ''...''}'
-      sig:
-      - (?i)Failed to parse the ranktable file
-      tok: []
-      platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-ranktable-parse-001.yaml
-      hash: c1f66a1cd4e1
-    - id: hw-cluster-rootinfo-001
-      title: rootInfo 探测失败：有 rank 在超时内连不上 root 节点
-      category: cluster
-      tags:
-      - 集群-通信域建立
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 报错 Failed to collect cluster information of the communicator based on rootInfo detection.
-      sig:
-      - (?i)Failed to collect cluster information.*rootInfo detection
-      tok: []
-      platforms: []
-      file: knowledge/hardware/cluster/hw-cluster-rootinfo-001.yaml
-      hash: f65891e90f8f
+      file: knowledge/hardware/cluster/hw-cluster-fabric-switch-overtemp.yaml
+      hash: 26a53b55b059
     link:
-    - id: hw-link-allgather-solemesh-001
-      title: A5 950DT 两卡 AllGather：SoleMeshConcur 建链超时，强制 Mesh 正常
-      category: link
-      tags:
-      - 链路-建链超时
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - vLLM TP=2 在 HcclAllGather 阶段失败
-      sig:
-      - (?i)SoleMeshConcur
-      - (?i)EI0006
-      tok:
-      - EI0006
-      - HCCL_ALGO
-      platforms:
-      - A5-950
-      file: knowledge/hardware/link/hw-link-allgather-solemesh-001.yaml
-      hash: 6419c956d628
-    - id: hw-link-allgather-timeout-950-001
-      title: A5 950DT ACLGraph 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout
-      category: link
-      tags:
-      - 链路-UB超时
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout
-      sig:
-      - (?i)ALLGATHER dispatch timeout
-      - (?i)HCOMM_AICPU_TASK_CACHE
-      tok:
-      - AICPU
-      - ALLGATHER
-      platforms:
-      - A5-950
-      file: knowledge/hardware/link/hw-link-allgather-timeout-950-001.yaml
-      hash: 94b5e556fed8
-    - id: hw-link-alltoallv-aiv-001
-      title: A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出
-      category: link
-      tags:
-      - 链路-AIV模式
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成
-      sig:
-      - (?i)AivAllToAllVSoleMesh
-      - (?i)ERR00100
-      tok:
-      - AICPU
-      - EI0006
-      - ERR00100
-      platforms:
-      - A3-910C
-      file: knowledge/hardware/link/hw-link-alltoallv-aiv-001.yaml
-      hash: 563ce7edfabe
-    - id: hw-link-cqe-error-001
+    - id: hw-link-cqe-error
       title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB
       category: link
       tags:
@@ -960,9 +1012,9 @@ namespaces:
       - (?i)TASK_UB_INLINE_WRITE
       tok: []
       platforms: []
-      file: knowledge/hardware/link/hw-link-cqe-error-001.yaml
-      hash: 3caacd54efcb
-    - id: hw-link-expand-retimer-temp-001
+      file: knowledge/hardware/link/hw-link-cqe-error.yaml
+      hash: 5ef78232bf6e
+    - id: hw-link-expand-retimer-temp
       title: 扩展板 retimer 温度读取失败（ALM-0x5D00001D）
       category: link
       tags:
@@ -978,9 +1030,9 @@ namespaces:
       tok:
       - '0x5D00001D'
       platforms: []
-      file: knowledge/hardware/link/hw-link-expand-retimer-temp-001.yaml
-      hash: 5298d13d6013
-    - id: hw-link-hiam-bandwidth-001
+      file: knowledge/hardware/link/hw-link-expand-retimer-temp.yaml
+      hash: 5ec2c37cfbd5
+    - id: hw-link-hiam-bandwidth
       title: HiAM 带宽下降（ALM-0x5E00000D）
       category: link
       tags:
@@ -996,9 +1048,9 @@ namespaces:
       tok:
       - '0x5E00000D'
       platforms: []
-      file: knowledge/hardware/link/hw-link-hiam-bandwidth-001.yaml
-      hash: e821c3052b69
-    - id: hw-link-hiam-link-speed-001
+      file: knowledge/hardware/link/hw-link-hiam-bandwidth.yaml
+      hash: cbefc12b0667
+    - id: hw-link-hiam-link-speed
       title: HiAM 模组链路降速（ALM-0x5E00000B）
       category: link
       tags:
@@ -1014,9 +1066,9 @@ namespaces:
       tok:
       - '0x5E00000B'
       platforms: []
-      file: knowledge/hardware/link/hw-link-hiam-link-speed-001.yaml
-      hash: 9b46d2999342
-    - id: hw-link-mainboard-optical-high-temp-001
+      file: knowledge/hardware/link/hw-link-hiam-link-speed.yaml
+      hash: 00070a0ce79a
+    - id: hw-link-mainboard-optical-high-temp
       title: 主板光模块温度过高（ALM-0x100000EB）
       category: link
       tags:
@@ -1032,9 +1084,9 @@ namespaces:
       tok:
       - '0x100000EB'
       platforms: []
-      file: knowledge/hardware/link/hw-link-mainboard-optical-high-temp-001.yaml
-      hash: 38429aea2975
-    - id: hw-link-mainboard-optical-read-fail-001
+      file: knowledge/hardware/link/hw-link-mainboard-optical-high-temp.yaml
+      hash: 986321a51c4a
+    - id: hw-link-mainboard-optical-read-fail
       title: 主板光模块温度读取失败（ALM-0x100000ED）
       category: link
       tags:
@@ -1050,62 +1102,9 @@ namespaces:
       tok:
       - '0x100000ED'
       platforms: []
-      file: knowledge/hardware/link/hw-link-mainboard-optical-read-fail-001.yaml
-      hash: 23d275ab900b
-    - id: hw-link-mooncake-transfer-001
-      title: 'A3 两机 P/D 分离：Mooncake transfer failed, ret: -1'
-      category: link
-      tags:
-      - 链路-跨机传输
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''vLLM 发送请求时报 Mooncake transfer failed, ret'': -1}'
-      sig:
-      - (?i)Mooncake transfer failed
-      tok:
-      - HCCL_INTRA_ROCE_ENABLE
-      platforms:
-      - A3-910C
-      file: knowledge/hardware/link/hw-link-mooncake-transfer-001.yaml
-      hash: 5690473866f3
-    - id: hw-link-ndr-align-001
-      title: NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查
-      category: link
-      tags:
-      - 链路-RDMA注册
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - nixl register_memory 抛 NIXL_ERR_BACKEND
-      sig:
-      - (?i)Failed to register memory.*Invalid argument \[22\]
-      - (?i)pma_get_dev_pa_seg_page_size
-      tok:
-      - NIXL_ERR_BACKEND
-      platforms:
-      - A5-950
-      file: knowledge/hardware/link/hw-link-ndr-align-001.yaml
-      hash: f618510e433f
-    - id: hw-link-notify-timeout-001
-      title: Notify 等待执行超时：对端 rank 未完成回执
-      category: link
-      tags:
-      - 链路-Notify超时
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 A timeout occurs when the Notify register waits for execution. Waiting peer rank'': ''...''}'
-      sig:
-      - (?i)A timeout occurs when the Notify register waits for execution
-      tok: []
-      platforms: []
-      file: knowledge/hardware/link/hw-link-notify-timeout-001.yaml
-      hash: 4e30ab7c25ec
-    - id: hw-link-onboard-optical-temp-001
+      file: knowledge/hardware/link/hw-link-mainboard-optical-read-fail.yaml
+      hash: 11ce05d0730a
+    - id: hw-link-onboard-optical-temp
       title: 板载光模块高温严重告警（ALM-0x100F0027）
       category: link
       tags:
@@ -1122,9 +1121,9 @@ namespaces:
       - '0x100F0027'
       platforms:
       - A2-910B
-      file: knowledge/hardware/link/hw-link-onboard-optical-temp-001.yaml
-      hash: 222267eb128c
-    - id: hw-link-optical-access-fail-001
+      file: knowledge/hardware/link/hw-link-onboard-optical-temp.yaml
+      hash: 8593d7361fa9
+    - id: hw-link-optical-access-fail
       title: 光模块访问失败（ALM-0x29000023）
       category: link
       tags:
@@ -1141,9 +1140,9 @@ namespaces:
       - '0x29000023'
       platforms:
       - A3-910C
-      file: knowledge/hardware/link/hw-link-optical-access-fail-001.yaml
-      hash: 632bb59cfccf
-    - id: hw-link-optical-temp-low-001
+      file: knowledge/hardware/link/hw-link-optical-access-fail.yaml
+      hash: ba5f00c06fe8
+    - id: hw-link-optical-temp-low
       title: 网卡光模块温度过低（ALM-0x29000015）
       category: link
       tags:
@@ -1159,9 +1158,9 @@ namespaces:
       tok:
       - '0x29000015'
       platforms: []
-      file: knowledge/hardware/link/hw-link-optical-temp-low-001.yaml
-      hash: 3beb2317196a
-    - id: hw-link-optical-temp-read-fail-001
+      file: knowledge/hardware/link/hw-link-optical-temp-low.yaml
+      hash: 19f1b6c1c2cb
+    - id: hw-link-optical-temp-read-fail
       title: 光模块温度读取失败（ALM-0x0D000019）
       category: link
       tags:
@@ -1177,25 +1176,9 @@ namespaces:
       tok:
       - '0x0D000019'
       platforms: []
-      file: knowledge/hardware/link/hw-link-optical-temp-read-fail-001.yaml
-      hash: 504268c62b37
-    - id: hw-link-p2p-plane-001
-      title: P2P 通信失败：两端不在同一平面（not on the same plane）
-      category: link
-      tags:
-      - 链路-拓扑与平面
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 P2P communication failed. Reason'': ''... are not on the same plane.''}'
-      sig:
-      - (?i)P2P communication failed\.\s*Reason:.*not on the same plane
-      tok: []
-      platforms: []
-      file: knowledge/hardware/link/hw-link-p2p-plane-001.yaml
-      hash: 48e0d1b9c43f
-    - id: hw-link-pcie-aer-alarm-001
+      file: knowledge/hardware/link/hw-link-optical-temp-read-fail.yaml
+      hash: 2ba99d402f60
+    - id: hw-link-pcie-aer-alarm
       title: NPU PCIe 链路 AER 错误（ALM 0x000E002D）
       category: link
       tags:
@@ -1211,9 +1194,9 @@ namespaces:
       tok:
       - '0x000E002D'
       platforms: []
-      file: knowledge/hardware/link/hw-link-pcie-aer-alarm-001.yaml
-      hash: 421921ab8b89
-    - id: hw-link-pcie-init-alarm-001
+      file: knowledge/hardware/link/hw-link-pcie-aer-alarm.yaml
+      hash: 0d8602a5064e
+    - id: hw-link-pcie-init-alarm
       title: PCIe 卡初始化错误（ALM-0x080000A5）
       category: link
       tags:
@@ -1230,9 +1213,9 @@ namespaces:
       - '0x080000A5'
       platforms:
       - A2-910B
-      file: knowledge/hardware/link/hw-link-pcie-init-alarm-001.yaml
-      hash: d77713d229f7
-    - id: hw-link-pcie-label-fail-001
+      file: knowledge/hardware/link/hw-link-pcie-init-alarm.yaml
+      hash: 7ced9ff57f4e
+    - id: hw-link-pcie-label-fail
       title: PCIe 卡电子标签读取失败（ALM-0x08000007）
       category: link
       tags:
@@ -1248,9 +1231,9 @@ namespaces:
       tok:
       - '0x08000007'
       platforms: []
-      file: knowledge/hardware/link/hw-link-pcie-label-fail-001.yaml
-      hash: 14e43c5b3c85
-    - id: hw-link-pcie-mce-aer-001
+      file: knowledge/hardware/link/hw-link-pcie-label-fail.yaml
+      hash: 7b468ed3a704
+    - id: hw-link-pcie-mce-aer
       title: PCIe 卡 MCE/AER 故障（ALM-0x08000001）
       category: link
       tags:
@@ -1266,9 +1249,9 @@ namespaces:
       tok:
       - '0x08000001'
       platforms: []
-      file: knowledge/hardware/link/hw-link-pcie-mce-aer-001.yaml
-      hash: 43307f1b1426
-    - id: hw-link-port-down-001
+      file: knowledge/hardware/link/hw-link-pcie-mce-aer.yaml
+      hash: 210247c24be7
+    - id: hw-link-port-down
       title: transport 初始化失败：The network port is down
       category: link
       tags:
@@ -1282,82 +1265,9 @@ namespaces:
       - (?i)transport init error\.\s*Reason:\s*The network port is down
       tok: []
       platforms: []
-      file: knowledge/hardware/link/hw-link-port-down-001.yaml
-      hash: b1699df47452
-    - id: hw-link-rdma-connect-wait-001
-      title: A2 SHMEM RDMA 建链等待无超时：程序无响应、不退出
-      category: link
-      tags:
-      - 链路-RDMA建链
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 设备初始化、内存注册、Barrier 均成功
-      sig:
-      - (?i)fixed_ranks_qp_manager.*begin wait connections
-      - (?i)ConnectWithOptions now connected=0
-      tok:
-      - SHMEM
-      platforms:
-      - A2-910B
-      file: knowledge/hardware/link/hw-link-rdma-connect-wait-001.yaml
-      hash: 6b1f20da5289
-    - id: hw-link-reducescatter-701-001
-      title: A5 950DT 两卡 ReduceScatter 8MiB 失败：SoleMeshConcur 资源不匹配
-      category: link
-      tags:
-      - 链路-ReduceScatter
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 两卡 ReduceScatter 1/2/4MiB 通过，8MiB 失败
-      sig:
-      - (?i)AicpuReduceScatterSoleMeshConcur
-      tok:
-      - '507018'
-      platforms:
-      - A5-950
-      file: knowledge/hardware/link/hw-link-reducescatter-701-001.yaml
-      hash: cd6bf7afd512
-    - id: hw-link-roce-qp-oom-001
-      title: HIXL RoCE QP 分配失败：先查 NPU 内存耗尽，不是网络不通
-      category: link
-      tags:
-      - 链路-RoCE资源
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - HIXL 与远端引擎 RoCE 建链失败，客户端等待 10000 ms 后超时
-      sig:
-      - (?i)Failed to allocate resource qp
-      - (?i)Wait channel connected timeout
-      tok:
-      - '10000'
-      - EI0011
-      platforms:
-      - A3-910C
-      file: knowledge/hardware/link/hw-link-roce-qp-oom-001.yaml
-      hash: 0a2e7f6f8288
-    - id: hw-link-sdma-exception-001
-      title: SDMA 内存拷贝任务异常：先查链路、对端进程与内存释放
-      category: link
-      tags:
-      - 链路-SDMA
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 SDMA memory copy task exception occurred. Remote rank'': ''...''}'
-      sig:
-      - (?i)SDMA memory copy task exception occurred
-      tok: []
-      platforms: []
-      file: knowledge/hardware/link/hw-link-sdma-exception-001.yaml
-      hash: d3c6631695c8
-    - id: hw-link-slim-cable-001
+      file: knowledge/hardware/link/hw-link-port-down.yaml
+      hash: 0cf63dc6787b
+    - id: hw-link-slim-cable
       title: SLIM 线缆连接错误（ALM-0x28000013）
       category: link
       tags:
@@ -1374,25 +1284,9 @@ namespaces:
       - '0x28000013'
       platforms:
       - A2-910B
-      file: knowledge/hardware/link/hw-link-slim-cable-001.yaml
-      hash: d209282372f3
-    - id: hw-link-socket-timeout-001
-      title: 建链超时：Getting socket times out
-      category: link
-      tags:
-      - 链路-建链超时
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Getting socket times out. Reason'': ''...''}'
-      sig:
-      - (?i)Getting socket times out
-      tok: []
-      platforms: []
-      file: knowledge/hardware/link/hw-link-socket-timeout-001.yaml
-      hash: 8905a425b1d8
-    - id: hw-link-switch-module-001
+      file: knowledge/hardware/link/hw-link-slim-cable.yaml
+      hash: 05cada3e37a4
+    - id: hw-link-switch-module
       title: NPU 与交换板器件链路异常（ALM-0x14000011）
       category: link
       tags:
@@ -1409,29 +1303,9 @@ namespaces:
       - '0x14000011'
       platforms:
       - A2-910B
-      file: knowledge/hardware/link/hw-link-switch-module-001.yaml
-      hash: 090b706e7195
-    - id: hw-link-ub-mem-unregistered-001
-      title: UB 传输报 103900：本端内存未在连接前注册
-      category: link
-      tags:
-      - 链路-UB传输
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - ClassifyTransfers 报 ErrorNo 103900，ErrorStr 指向本端内存范围未注册
-      sig:
-      - (?i)Local memory range does not register before connection
-      - '(?i)ErrorNo: 103900'
-      tok:
-      - '103900'
-      - E19999
-      platforms:
-      - A5-950
-      file: knowledge/hardware/link/hw-link-ub-mem-unregistered-001.yaml
-      hash: db781f6317fd
-    - id: hw-link-ubx-plane-down-001
+      file: knowledge/hardware/link/hw-link-switch-module.yaml
+      hash: 50b05749276d
+    - id: hw-link-ubx-plane-down
       title: UBX 单平面下电：ub port link down，HCCL 建链超时
       category: link
       tags:
@@ -1448,10 +1322,10 @@ namespaces:
       - '0x81b18603'
       platforms:
       - A5-950
-      file: knowledge/hardware/link/hw-link-ubx-plane-down-001.yaml
-      hash: 34ce088d62e7
+      file: knowledge/hardware/link/hw-link-ubx-plane-down.yaml
+      hash: 6fa9288f6d43
     power:
-    - id: hw-power-12v-overvoltage-001
+    - id: hw-power-12v-overvoltage
       title: NPU 12V 过压（ALM-0x5600000B）
       category: power
       tags:
@@ -1467,9 +1341,9 @@ namespaces:
       tok:
       - '0x5600000B'
       platforms: []
-      file: knowledge/hardware/power/hw-power-12v-overvoltage-001.yaml
-      hash: 7af5697ac871
-    - id: hw-power-adapter-cpld-001
+      file: knowledge/hardware/power/hw-power-12v-overvoltage.yaml
+      hash: 7e046f72737d
+    - id: hw-power-adapter-cpld
       title: 电源转接板 CPLD 自检异常（ALM-0x1900000D）
       category: power
       tags:
@@ -1486,9 +1360,9 @@ namespaces:
       - '0x1900000D'
       platforms:
       - A3-910C
-      file: knowledge/hardware/power/hw-power-adapter-cpld-001.yaml
-      hash: 5d1d10e583bb
-    - id: hw-power-bmc-overtemp-001
+      file: knowledge/hardware/power/hw-power-adapter-cpld.yaml
+      hash: dec2229e7f6a
+    - id: hw-power-bmc-overtemp
       title: BMC 核心温度过高（ALM-0x1A000041）
       category: power
       tags:
@@ -1504,9 +1378,9 @@ namespaces:
       tok:
       - '0x1A000041'
       platforms: []
-      file: knowledge/hardware/power/hw-power-bmc-overtemp-001.yaml
-      hash: 89d74e686c40
-    - id: hw-power-cable-connect-001
+      file: knowledge/hardware/power/hw-power-bmc-overtemp.yaml
+      hash: c919116a6029
+    - id: hw-power-cable-connect
       title: 电源线缆连接错误（ALM-0x28000017）
       category: power
       tags:
@@ -1522,9 +1396,9 @@ namespaces:
       tok:
       - '0x28000017'
       platforms: []
-      file: knowledge/hardware/power/hw-power-cable-connect-001.yaml
-      hash: 418059d5c802
-    - id: hw-power-dimm-vpp-overvoltage-001
+      file: knowledge/hardware/power/hw-power-cable-connect.yaml
+      hash: d74c756bc543
+    - id: hw-power-dimm-vpp-overvoltage
       title: DIMM VPP1 过压（ALM-0x0100001B）
       category: power
       tags:
@@ -1540,9 +1414,9 @@ namespaces:
       tok:
       - '0x0100001B'
       platforms: []
-      file: knowledge/hardware/power/hw-power-dimm-vpp-overvoltage-001.yaml
-      hash: 3f9307771fca
-    - id: hw-power-dimm-vpp-under-001
+      file: knowledge/hardware/power/hw-power-dimm-vpp-overvoltage.yaml
+      hash: c6cae2a3d6ae
+    - id: hw-power-dimm-vpp-under
       title: DIMM VPP1 欠压（ALM-0x01000019）
       category: power
       tags:
@@ -1560,9 +1434,9 @@ namespaces:
       - '0x01000019'
       - '1.2'
       platforms: []
-      file: knowledge/hardware/power/hw-power-dimm-vpp-under-001.yaml
-      hash: 1d1377b601c8
-    - id: hw-power-hiam-overvoltage-001
+      file: knowledge/hardware/power/hw-power-dimm-vpp-under.yaml
+      hash: 890eceedcdc5
+    - id: hw-power-hiam-overvoltage
       title: HiAM 过压（ALM-0x5E000007）
       category: power
       tags:
@@ -1579,9 +1453,9 @@ namespaces:
       - '0x5E000007'
       platforms:
       - A3-910C
-      file: knowledge/hardware/power/hw-power-hiam-overvoltage-001.yaml
-      hash: b712dceb93d4
-    - id: hw-power-hiam-voltage-001
+      file: knowledge/hardware/power/hw-power-hiam-overvoltage.yaml
+      hash: 7b08bff79e67
+    - id: hw-power-hiam-voltage
       title: HiAM 电压获取失败（ALM-0x5E000001）
       category: power
       tags:
@@ -1598,9 +1472,9 @@ namespaces:
       - '0x5E000001'
       platforms:
       - A3-910C
-      file: knowledge/hardware/power/hw-power-hiam-voltage-001.yaml
-      hash: 518eaeb94d37
-    - id: hw-power-mainboard-5v-001
+      file: knowledge/hardware/power/hw-power-hiam-voltage.yaml
+      hash: 8ca65ad9c6e0
+    - id: hw-power-mainboard-5v
       title: 主板 5V 过压（ALM-0x10000007）
       category: power
       tags:
@@ -1617,9 +1491,9 @@ namespaces:
       - '0x10000007'
       platforms:
       - A2-910B
-      file: knowledge/hardware/power/hw-power-mainboard-5v-001.yaml
-      hash: 25ff08159c6e
-    - id: hw-power-mainboard-standby-under-001
+      file: knowledge/hardware/power/hw-power-mainboard-5v.yaml
+      hash: 6bb9f5cd7f6c
+    - id: hw-power-mainboard-standby-under
       title: 主板待机 1.8V 欠压（ALM-0x100000A1）
       category: power
       tags:
@@ -1636,9 +1510,9 @@ namespaces:
       - '0x100000A1'
       - '1.8'
       platforms: []
-      file: knowledge/hardware/power/hw-power-mainboard-standby-under-001.yaml
-      hash: 0a50cea581e4
-    - id: hw-power-memory-overtemp-001
+      file: knowledge/hardware/power/hw-power-mainboard-standby-under.yaml
+      hash: 8452c3ea69e1
+    - id: hw-power-memory-overtemp
       title: 内存过温（ALM-0x01000001）
       category: power
       tags:
@@ -1654,9 +1528,9 @@ namespaces:
       tok:
       - '0x01000001'
       platforms: []
-      file: knowledge/hardware/power/hw-power-memory-overtemp-001.yaml
-      hash: c05cd61d4251
-    - id: hw-power-npu-core-temp-001
+      file: knowledge/hardware/power/hw-power-memory-overtemp.yaml
+      hash: 6ac57bbf9a24
+    - id: hw-power-npu-core-temp
       title: NPU 核心温度过高（ALM-0x56000001）
       category: power
       tags:
@@ -1672,9 +1546,9 @@ namespaces:
       tok:
       - '0x56000001'
       platforms: []
-      file: knowledge/hardware/power/hw-power-npu-core-temp-001.yaml
-      hash: 57f45e9d4b9b
-    - id: hw-power-npu-overheat-shutdown-001
+      file: knowledge/hardware/power/hw-power-npu-core-temp.yaml
+      hash: 3d8b7b3c9e33
+    - id: hw-power-npu-overheat-shutdown
       title: NPU 过热关机（ALM-0x56000009）
       category: power
       tags:
@@ -1690,9 +1564,9 @@ namespaces:
       tok:
       - '0x56000009'
       platforms: []
-      file: knowledge/hardware/power/hw-power-npu-overheat-shutdown-001.yaml
-      hash: 13f61174d2ac
-    - id: hw-power-npu-overtemp-edge-001
+      file: knowledge/hardware/power/hw-power-npu-overheat-shutdown.yaml
+      hash: d6887006be13
+    - id: hw-power-npu-overtemp-edge
       title: 边缘 NPU 过温（ALM 0x000E003B）
       category: power
       tags:
@@ -1708,9 +1582,9 @@ namespaces:
       tok:
       - '0x000E003B'
       platforms: []
-      file: knowledge/hardware/power/hw-power-npu-overtemp-edge-001.yaml
-      hash: 7a4137bf4608
-    - id: hw-power-npu-pmu-panic-001
+      file: knowledge/hardware/power/hw-power-npu-overtemp-edge.yaml
+      hash: 61043464bedc
+    - id: hw-power-npu-pmu-panic
       title: NPU 主 PMU Panic 错误（ALM 0x000E0010）
       category: power
       tags:
@@ -1726,9 +1600,9 @@ namespaces:
       tok:
       - '0x000E0010'
       platforms: []
-      file: knowledge/hardware/power/hw-power-npu-pmu-panic-001.yaml
-      hash: 402b0e69cfce
-    - id: hw-power-npu-vrd-temp-001
+      file: knowledge/hardware/power/hw-power-npu-pmu-panic.yaml
+      hash: b130f7d3c3bf
+    - id: hw-power-npu-vrd-temp
       title: NPU VRD 温度过高（ALM-0x56000015）
       category: power
       tags:
@@ -1744,9 +1618,9 @@ namespaces:
       tok:
       - '0x56000015'
       platforms: []
-      file: knowledge/hardware/power/hw-power-npu-vrd-temp-001.yaml
-      hash: b77f09484b83
-    - id: hw-power-pch-prim-overvoltage-001
+      file: knowledge/hardware/power/hw-power-npu-vrd-temp.yaml
+      hash: 75861199b064
+    - id: hw-power-pch-prim-overvoltage
       title: PCH PRIM 1.05V 过压（ALM-0x27000015）
       category: power
       tags:
@@ -1763,9 +1637,9 @@ namespaces:
       - '0x27000015'
       - '1.05'
       platforms: []
-      file: knowledge/hardware/power/hw-power-pch-prim-overvoltage-001.yaml
-      hash: 71c65795529a
-    - id: hw-power-pch-vpvnn-read-fail-001
+      file: knowledge/hardware/power/hw-power-pch-prim-overvoltage.yaml
+      hash: 570470bc026f
+    - id: hw-power-pch-vpvnn-read-fail
       title: PCH VPvNN 电压读取失败（ALM-0x27000013）
       category: power
       tags:
@@ -1781,9 +1655,9 @@ namespaces:
       tok:
       - '0x27000013'
       platforms: []
-      file: knowledge/hardware/power/hw-power-pch-vpvnn-read-fail-001.yaml
-      hash: 56ce148dfdb2
-    - id: hw-power-pcie-card-overtemp-001
+      file: knowledge/hardware/power/hw-power-pch-vpvnn-read-fail.yaml
+      hash: 9754d2c26d02
+    - id: hw-power-pcie-card-overtemp
       title: PCIe 卡过温（ALM-0x0800000B）
       category: power
       tags:
@@ -1799,9 +1673,9 @@ namespaces:
       tok:
       - '0x0800000B'
       platforms: []
-      file: knowledge/hardware/power/hw-power-pcie-card-overtemp-001.yaml
-      hash: 77aa05a6bce3
-    - id: hw-power-pcie-card-temp-minor-001
+      file: knowledge/hardware/power/hw-power-pcie-card-overtemp.yaml
+      hash: 126f0329402c
+    - id: hw-power-pcie-card-temp-minor
       title: PCIe 卡温度过高（ALM-0x08000003）
       category: power
       tags:
@@ -1817,9 +1691,9 @@ namespaces:
       tok:
       - '0x08000003'
       platforms: []
-      file: knowledge/hardware/power/hw-power-pcie-card-temp-minor-001.yaml
-      hash: 917f91a9f0b2
-    - id: hw-power-pcie-cpu-overtemp-001
+      file: knowledge/hardware/power/hw-power-pcie-card-temp-minor.yaml
+      hash: a422aed1c174
+    - id: hw-power-pcie-cpu-overtemp
       title: PCIe 标卡 CPU 过温（ALM-0x0800000F）
       category: power
       tags:
@@ -1835,9 +1709,9 @@ namespaces:
       tok:
       - '0x0800000F'
       platforms: []
-      file: knowledge/hardware/power/hw-power-pcie-cpu-overtemp-001.yaml
-      hash: ebabc6d224f6
-    - id: hw-power-pcie-temp-read-fail-001
+      file: knowledge/hardware/power/hw-power-pcie-cpu-overtemp.yaml
+      hash: d842e5510b93
+    - id: hw-power-pcie-temp-read-fail
       title: PCIe 标卡温度读取失败（ALM-0x08000005）
       category: power
       tags:
@@ -1853,9 +1727,9 @@ namespaces:
       tok:
       - '0x08000005'
       platforms: []
-      file: knowledge/hardware/power/hw-power-pcie-temp-read-fail-001.yaml
-      hash: 022003dc5828
-    - id: hw-power-psu-comm-fail-001
+      file: knowledge/hardware/power/hw-power-pcie-temp-read-fail.yaml
+      hash: 02c94f13e152
+    - id: hw-power-psu-comm-fail
       title: PSU 通信失败（ALM-0x03000013）
       category: power
       tags:
@@ -1871,9 +1745,9 @@ namespaces:
       tok:
       - '0x03000013'
       platforms: []
-      file: knowledge/hardware/power/hw-power-psu-comm-fail-001.yaml
-      hash: b76949bae975
-    - id: hw-power-psu-contact-001
+      file: knowledge/hardware/power/hw-power-psu-comm-fail.yaml
+      hash: 407c586d23ac
+    - id: hw-power-psu-contact
       title: 电源模块接触不良（ALM-0x0300004D）
       category: power
       tags:
@@ -1890,9 +1764,9 @@ namespaces:
       - '0x0300004D'
       platforms:
       - A2-910B
-      file: knowledge/hardware/power/hw-power-psu-contact-001.yaml
-      hash: 2952a2566b56
-    - id: hw-power-psu-prewarning-001
+      file: knowledge/hardware/power/hw-power-psu-contact.yaml
+      hash: d65b1d43e7fd
+    - id: hw-power-psu-prewarning
       title: PSU 预警（ALM-0x0300000B）
       category: power
       tags:
@@ -1908,9 +1782,9 @@ namespaces:
       tok:
       - '0x0300000B'
       platforms: []
-      file: knowledge/hardware/power/hw-power-psu-prewarning-001.yaml
-      hash: 7cad47a440dc
-    - id: hw-power-psu-undervoltage-001
+      file: knowledge/hardware/power/hw-power-psu-prewarning.yaml
+      hash: 3a31369ba2a8
+    - id: hw-power-psu-undervoltage
       title: PSU 输出欠压或无输出（ALM-0x03000017）
       category: power
       tags:
@@ -1927,9 +1801,9 @@ namespaces:
       - '0x03000017'
       platforms:
       - A2-910B
-      file: knowledge/hardware/power/hw-power-psu-undervoltage-001.yaml
-      hash: 0d70ae49e901
-    - id: hw-power-standby-1v8-001
+      file: knowledge/hardware/power/hw-power-psu-undervoltage.yaml
+      hash: efbf3070e9ee
+    - id: hw-power-standby-1v8
       title: 待机 1.8V 读取失败（ALM-0x100000A5）
       category: power
       tags:
@@ -1946,9 +1820,9 @@ namespaces:
       - '0x100000A5'
       - STANDBY
       platforms: []
-      file: knowledge/hardware/power/hw-power-standby-1v8-001.yaml
-      hash: d83673f6f21c
-    - id: hw-power-switch-mezz-12v-001
+      file: knowledge/hardware/power/hw-power-standby-1v8.yaml
+      hash: 3aa211abc84c
+    - id: hw-power-switch-mezz-12v
       title: 交换扣卡 12V 电压过低（ALM-0x1F00000F）
       category: power
       tags:
@@ -1964,9 +1838,9 @@ namespaces:
       tok:
       - '0x1F00000F'
       platforms: []
-      file: knowledge/hardware/power/hw-power-switch-mezz-12v-001.yaml
-      hash: 236fbd38f423
-    - id: hw-temp-over-limit-001
+      file: knowledge/hardware/power/hw-power-switch-mezz-12v.yaml
+      hash: fcf0d25b9b2b
+    - id: hw-temp-over-limit
       title: NPU 温度超过阈值（TemperatureOverUpperLimit）
       category: power
       tags:
@@ -1980,27 +1854,10 @@ namespaces:
       - (?i)TemperatureOverUpperLimit
       tok: []
       platforms: []
-      file: knowledge/hardware/power/hw-temp-over-limit-001.yaml
-      hash: 912b079567fa
+      file: knowledge/hardware/power/hw-temp-over-limit.yaml
+      hash: f5ae2c92ea92
     server:
-    - id: hw-device-memory-short-001
-      title: 设备内存不足：Failed to allocate ... bytes of NPU memory
-      category: server
-      tags:
-      - 整机-设备内存
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 报错 Failed to allocate <n> bytes of NPU memory
-      sig:
-      - (?i)Failed to allocate .* bytes of NPU memory
-      - (?i)Resource_Error_Insufficient_Device_Memory
-      tok: []
-      platforms: []
-      file: knowledge/hardware/server/hw-device-memory-short-001.yaml
-      hash: a83c4dc1062b
-    - id: hw-driver-abnormal-001
+    - id: hw-driver-abnormal
       title: NPU 驱动异常（NpuDriverAbnormalWarning）
       category: server
       tags:
@@ -2014,9 +1871,9 @@ namespaces:
       - (?i)NpuDriverAbnormalWarning
       tok: []
       platforms: []
-      file: knowledge/hardware/server/hw-driver-abnormal-001.yaml
-      hash: a54c01d201c4
-    - id: hw-drv-boot-8010-001
+      file: knowledge/hardware/server/hw-driver-abnormal.yaml
+      hash: d32819f7d99f
+    - id: hw-drv-boot-8010
       title: npu-smi 报 -8010 且 boot status 16：设备未 boot
       category: server
       tags:
@@ -2032,9 +1889,9 @@ namespaces:
       tok:
       - '0x19e5'
       platforms: []
-      file: knowledge/hardware/server/hw-drv-boot-8010-001.yaml
-      hash: d4982617e402
-    - id: hw-drvfw-mismatch-001
+      file: knowledge/hardware/server/hw-drv-boot-8010.yaml
+      hash: 58c696d48787
+    - id: hw-drvfw-mismatch
       title: 驱动与固件版本不配套：npu-smi 取不到设备信息，DCMI 初始化失败
       category: server
       tags:
@@ -2050,9 +1907,9 @@ namespaces:
       tok: []
       platforms:
       - A2-910B
-      file: knowledge/hardware/server/hw-drvfw-mismatch-001.yaml
-      hash: 6b7b23e3b2f5
-    - id: hw-fw-order-install-001
+      file: knowledge/hardware/server/hw-drvfw-mismatch.yaml
+      hash: 5b1fd57942b2
+    - id: hw-fw-order-install
       title: 先升级驱动再装固件失败：none of the chips are up
       category: server
       tags:
@@ -2068,43 +1925,9 @@ namespaces:
       tok: []
       platforms:
       - A2-910B
-      file: knowledge/hardware/server/hw-fw-order-install-001.yaml
-      hash: 911bbfc0c4ad
-    - id: hw-hccl-version-mismatch-001
-      title: HCCL 版本不一致：local 与 remote 的 toolkit/ops 版本对不上
-      category: server
-      tags:
-      - 整机-HCCL版本
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 报错 The <module> versions are inconsistent. The local ... while the remote ...
-      sig:
-      - (?i)versions are inconsistent
-      - (?i)cann-hccl
-      tok: []
-      platforms: []
-      file: knowledge/hardware/server/hw-hccl-version-mismatch-001.yaml
-      hash: 26fc1860a714
-    - id: hw-host-socket-bind-001
-      title: host 网卡监听失败：端口已被占用
-      category: server
-      tags:
-      - 整机-端口占用
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Failed to enable listening for the host network adapter socket. Reason'': ''The IP address
-        ... add port ... have alre…'
-      sig:
-      - (?i)Failed to enable listening for the host network adapter socket
-      tok: []
-      platforms: []
-      file: knowledge/hardware/server/hw-host-socket-bind-001.yaml
-      hash: 0aaa615b4c74
-    - id: hw-npu-smi-card-not-found-001
+      file: knowledge/hardware/server/hw-fw-order-install.yaml
+      hash: 82a30855f114
+    - id: hw-npu-smi-card-not-found
       title: npu-smi 查询缺少设备（NPUSMICardNotFound）
       category: server
       tags:
@@ -2118,127 +1941,8 @@ namespaces:
       - (?i)NPUSMICardNotFound
       tok: []
       platforms: []
-      file: knowledge/hardware/server/hw-npu-smi-card-not-found-001.yaml
-      hash: 9983766ce51e
-    - id: hw-npu-socket-bind-001
-      title: NPU 网卡监听失败：单卡多进程端口冲突
-      category: server
-      tags:
-      - 整机-端口占用
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Failed to enable listening for the NPU network adapter socket. Reason'': ''The IP address
-        ... add port ... have alrea…'
-      sig:
-      - (?i)Failed to enable listening for the NPU network adapter socket
-      tok: []
-      platforms: []
-      file: knowledge/hardware/server/hw-npu-socket-bind-001.yaml
-      hash: 5a38d95afcdc
-    - id: hw-server-config-invalid-001
-      title: 配置项取值非法（EI0016）
-      category: server
-      tags:
-      - 整机-HCCL配置
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Value ... for config ... is invalid. Expected value'': ''...''}'
-      sig:
-      - (?i)for config .* is invalid
-      tok:
-      - EI0016
-      platforms: []
-      file: knowledge/hardware/server/hw-server-config-invalid-001.yaml
-      hash: 3dcb5d91be71
-    - id: hw-server-container-ns-limit-001
-      title: 容器数超过 128 后设备枚举失败（Alloc ns id fail）
-      category: server
-      tags:
-      - 整机-容器并发
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 同时使用 NPU 的容器超过 128 后，第 129 个及以后无法枚举设备
-      sig:
-      - (?i)Alloc ns id fail
-      - (?i)Can't get ascend_hal device count
-      tok:
-      - '500000'
-      platforms:
-      - A2-910B
-      file: knowledge/hardware/server/hw-server-container-ns-limit-001.yaml
-      hash: 5c80f46e4abc
-    - id: hw-server-env-var-invalid-001
-      title: 环境变量取值非法（EI0001）
-      category: server
-      tags:
-      - 整机-HCCL配置
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Value ... for environment variable ... is invalid. Expected value'': ''...''}'
-      sig:
-      - (?i)for environment variable .* is invalid
-      tok:
-      - EI0001
-      platforms: []
-      file: knowledge/hardware/server/hw-server-env-var-invalid-001.yaml
-      hash: aa7e9aabbb26
-    - id: hw-server-operator-params-001
-      title: 集合通信算子参数非法（EI0003）
-      category: server
-      tags:
-      - 整机-HCCL参数
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 报错 Failed to verify parameters of operator ... Value ... is invalid.
-      sig:
-      - (?i)Failed to verify parameters of operator
-      tok:
-      - EI0003
-      platforms: []
-      file: knowledge/hardware/server/hw-server-operator-params-001.yaml
-      hash: aba3662a2715
-    - id: hw-server-resource-exhausted-001
-      title: 资源分配失败：Resources are exhausted
-      category: server
-      tags:
-      - 整机-资源耗尽
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - '{''报错 Failed to allocate resource <type> with info ... Reason'': ''Resources are exhausted.''}'
-      sig:
-      - (?i)Failed to allocate resource .* Resources are exhausted
-      tok: []
-      platforms: []
-      file: knowledge/hardware/server/hw-server-resource-exhausted-001.yaml
-      hash: ced73f25cf0e
-    - id: hw-tools-warning-001
-      title: NPU 工具不可用（NpuToolsWarning）：npu-smi / hccn_tool / ascend-dmi
-      category: server
-      tags:
-      - 整机-工具不可用
-      compat: ''
-      confidence:
-        score: null
-      symptoms:
-      - 云监控出现 NpuToolsWarning 事件
-      sig:
-      - (?i)NpuToolsWarning
-      tok: []
-      platforms: []
-      file: knowledge/hardware/server/hw-tools-warning-001.yaml
-      hash: 0a8bb48fa7ba
+      file: knowledge/hardware/server/hw-npu-smi-card-not-found.yaml
+      hash: 6d7219bed3bc
   inference/sglang:
     interrupt:
     - id: SGL-PD-HEAP-001

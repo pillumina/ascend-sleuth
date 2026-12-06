@@ -24,7 +24,7 @@ references:
   {}
 tools:
   {}
-cold: {cases: 303}
+cold: {cases: 284}
 cold_never_looked_up:
 - a2-910b-topology
 - a3-910c-topology
@@ -70,10 +70,12 @@ cold_never_looked_up:
 - asc-tools-ascendc-debug-suite
 - ascend-310p-known-limits
 - ascend-aicore-error-triage
+- ascend-aics-npu-tools-warning
 - ascend-app-process-and-resource-constraints
 - ascend-asys
 - ascend-determinism-triage
 - ascend-device-log-ops
+- ascend-driver-container-ns-limit
 - ascend-error-code-structure
 - ascend-garbled-output-triage
 - ascend-hardware-detect-triage
