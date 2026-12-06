@@ -1,22 +1,27 @@
 id: ai-cpu-error-codes
 type: error-code
-title: AI CPU 错误码（E3，15 条）
-summary: CANN 商用版 9.0.0《错误码参考》AI CPU族 15 条；meaning 取官方 symptom 原文模板（含 %s 占位符），solution 为官方处理建议；码结构与族文件定位见 ascend-error-code-structure
+title: AI CPU 错误码（E3，17 条）
+summary: CANN《错误码参考》AI CPU 族 17 条（9.0.0 的 15 条 + 社区版补录的 E30009、E39011）；meaning 取官方 symptom 原文模板（含 %s 占位符），solution 为官方处理建议；码结构与族文件定位见 ascend-error-code-structure
 sources:
 - type: official-doc
   url: https://www.hiascend.com/document/detail/zh/canncommercial/900/maintenref/troubleshooting/atlaserrorcode_15_0001.html
   version: CANN 商用版 9.0.0（错误码参考，atlaserrorcode_15_* 全量 307 页）
   fetched_at: '2026-08-28'
   verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/cann/docs/tree/master/docs/zh/troubleshooting/error-codes/AI-CPU-Errors
+  version: cann/docs master（ae5be62，抓取 2026-12-06）——社区版《错误码参考》AI CPU 族逐码页；这两个码建页早于 2026-08-28 的商用版抓取
+  fetched_at: '2026-12-06'
+  verification: cross-checked-source
 applies_to:
   platforms:
   - cross
   versions:
-    cann: 9.0.0
+    cann: ['9.0.0', 'latest']
 related_references:
 - ascend-error-code-structure
 status: active
-last_verified: '2026-08-28'
+last_verified: '2026-12-06'
 content:
   errors:
   - code: E30003
@@ -42,6 +47,10 @@ content:
   - code: E30008
     meaning: Execution_Error_AICPU_Operator_Timeout：AI CPU operator execution timed out.
     solution: '- For a GetNext operator, check its preprocessing or use the aclrtSetOpExecuteTimeOut interface to adjust the timeout. - For a custom operator, ensure that the logic design is proper or modify the shape. - If the input and output shapes are too large, modify the shape or use the aclrtSetOpExecuteTimeOut interface to adjust the timeout.'
+    module: AI CPU Errors
+  - code: E30009
+    meaning: 'Package_Error_Verify_Package：Failed to verify the signature of package %s on the device. Reason: %s.'
+    solution: 根据 Reason 中的提示使用正确的软件包。
     module: AI CPU Errors
   - code: E39001
     meaning: Invalid_Argument（已废弃）：The argument is invalid.
@@ -78,4 +87,8 @@ content:
   - code: E39010
     meaning: Inner_Error_Cgroup_Add_Failed：Failed to add the AI CPU scheduler to the Cgroup.
     solution: Obtain the device log and contact technical support at https://www.hiascend.com/support.
+    module: AI CPU Errors
+  - code: E39011
+    meaning: 'Inner_Error_Failed_Load_Package_To_Device：Failed to load the package %s on the device.'
+    solution: 获取Host侧和Device侧日志，在 https://www.hiascend.com/support 页面反馈问题。
     module: AI CPU Errors

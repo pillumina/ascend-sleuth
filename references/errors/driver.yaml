@@ -1,22 +1,27 @@
 id: driver-error-codes
 type: error-code
-title: Driver（驱动） 错误码（EL，15 条）
-summary: CANN 商用版 9.0.0《错误码参考》Driver（驱动）族 15 条；meaning 取官方 symptom 原文模板（含 %s 占位符），solution 为官方处理建议；码结构与族文件定位见 ascend-error-code-structure
+title: Driver（驱动） 错误码（EL，24 条）
+summary: CANN《错误码参考》Driver 族 24 条（9.0.0 的 15 条 + 社区版补录的 EL0016–EL0024）；meaning 取官方 symptom 原文模板（含 %s 占位符），solution 为官方处理建议；码结构与族文件定位见 ascend-error-code-structure
 sources:
 - type: official-doc
   url: https://www.hiascend.com/document/detail/zh/canncommercial/900/maintenref/troubleshooting/atlaserrorcode_15_0001.html
   version: CANN 商用版 9.0.0（错误码参考，atlaserrorcode_15_* 全量 307 页）
   fetched_at: '2026-08-28'
   verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/cann/docs/tree/master/docs/zh/troubleshooting/error-codes/Driver-Errors
+  version: cann/docs master（ae5be62，抓取 2026-12-06）——社区版《错误码参考》Driver 族逐码页；EL0023、EL0024 为该仓 2026-09-08 新增，其余 9 个码建页早于 2026-08-28 的商用版抓取
+  fetched_at: '2026-12-06'
+  verification: cross-checked-source
 applies_to:
   platforms:
   - cross
   versions:
-    cann: 9.0.0
+    cann: ['9.0.0', 'latest']
 related_references:
 - ascend-error-code-structure
 status: active
-last_verified: '2026-08-28'
+last_verified: '2026-12-06'
 content:
   errors:
   - code: EL0001
@@ -76,4 +81,40 @@ content:
   - code: EL0015
     meaning: Invalid_Device_Access：The device access is invalid.
     solution: '- Check your configurations. - Check whether there are residual container processes.'
+    module: Driver Errors
+  - code: EL0016
+    meaning: 'Invalid_Argument：%s failed. Value %s for parameter %s is invalid. Reason: %s.'
+    solution: 检查接口的输入参数范围。
+    module: Driver Errors
+  - code: EL0017
+    meaning: 'Invalid_Argument_Null_Pointer：%s failed because %s cannot be a null pointer.'
+    solution: 检查接口的输入参数取值。
+    module: Driver Errors
+  - code: EL0018
+    meaning: 'Resource_Error_Insufficient_Host_Memory：%s failed. Failed to allocate %s host memory requested by the %s module.'
+    solution: 确保所需内存可用，采取措施（如停止不必要的进程）以释放内存。
+    module: Driver Errors
+  - code: EL0019
+    meaning: 'Resource_Error_Insufficient_Device_Memory：%s failed. Failed to allocate %s device memory requested by the %s module.'
+    solution: 停止不必要的进程，并确保所需内存可用。
+    module: Driver Errors
+  - code: EL0020
+    meaning: 'Resource_Busy：Device %s is occupied by multiple containers.'
+    solution: '- 检查设备是否被多容器共享。 - 如果需要多容器共享，通过 npu-smi set -t device-share -i id -c chip_id -d value 开启单机多容器功能。'
+    module: Driver Errors
+  - code: EL0021
+    meaning: 'Not_Supported：The %s operation is not supported. Reason: %s.'
+    solution: 根据报错提示调整代码。
+    module: Driver Errors
+  - code: EL0022
+    meaning: 'Resource_Error_Insufficient_SQCQ：The number of SQ and CQ resources exceeds the upper limit. The maximum number of resources is %s.'
+    solution: 检查 SQ 和 CQ 申请和释放情况，不要超过资源上限。
+    module: Driver Errors
+  - code: EL0023
+    meaning: 'Resource_Error：%s failed. Reason: %s.'
+    solution: 请检查灵衢UBM包是否正确安装，并且可以在管控节点内通过 gmsysview 工具检查UB Decoder是否配置正确。
+    module: Driver Errors
+  - code: EL0024
+    meaning: 'Resource_Busy_Memory_In_Use：%s failed. Reason: The memory corresponding to address %s is still in use.'
+    solution: 释放该内存前，请确保所有涉及该内存的操作均已完成，并且与该内存关联的资源均已释放，然后重试。
     module: Driver Errors
