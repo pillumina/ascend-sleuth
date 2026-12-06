@@ -2,7 +2,6 @@
 
 这篇写给要用 RSI 做自演进实验的工程师：怎么选算法、改配置、准备材料、生成执行包、看真实结果、比较多次实验。工作台是本地网页，读 `RSIStore` 与样本库，写配置、recipe、草稿与执行包；它不替代 `scripts/evolve.py` 的执行入口。
 
-![算法与目标](../screenshots/rsi-workspace/01-algorithm.png)
 
 ## 1 它解决什么
 
@@ -180,7 +179,7 @@ node scripts/rsi_workspace_shots.mjs
 - `test_workspace`：算法发现、覆盖优先级、材料状态、数据检查、种子、执行包、写回与比较。
 - `test_rsi_observatory`：只读桥的算法与逐样本字段。
 - `rsi_offline_probe.py`：GEPA 与对照在固定求和场景上的真实执行；`--record` 写回两条实验记录（`EX-OFFLINE-CONTROL-SUM`、`EX-OFFLINE-GEPA-SUM`），用于验证逐样本读数与比较。
-- `rsi_workspace_shots.mjs`：用 Chrome DevTools Protocol 驱动真实页面，产出 `docs/screenshots/rsi-workspace/` 下 14 张操作截图与 `manifest.json`。
+- `rsi_workspace_shots.mjs`：用 Chrome DevTools Protocol 驱动真实页面，产出本地操作截图与 `manifest.json`；运行材料不纳入 PR。
 
 截图对应的操作：
 
@@ -200,11 +199,9 @@ node scripts/rsi_workspace_shots.mjs
 
 `rsi/workspace-integration-demo` 从 `rsi/experiment-workspace` 出发，分别合并 ReAPO 与 AlphaEvolve 的验证分支。同一份工作台发现 Baseline、GEPA、LOO、SkillOpt、ReAPO、AlphaEvolve；后两者与主线算法走同一张算法表，没有为某个算法加页面。
 
-![六个算法](../screenshots/rsi-workspace-integration/01-algorithm.png)
 
 ReAPO 用 `reapo-default` recipe，参数与 `train`/`eval` 材料在配置页与材料页可改；执行包生成后 `experiment arms init/next` 能取到动作。AlphaEvolve 没有 recipe，配置页读它声明的场景文件 `config/rsi/algorithms/scenarios/alphaevolve-sum.yaml`，可改表达式、训练/复评输入、分箱与预算。
 
-![AlphaEvolve 配置](../screenshots/rsi-workspace-integration-alphaevolve/03-config-recipe.png)
 
 AlphaEvolve 的执行包把场景文件复制进 `config/`，运行命令是它自己的入口：
 
@@ -269,7 +266,6 @@ python3 -m unittest tests.self_evolution.test_workspace tests.self_evolution.tes
 
 实验详情新增“候选与交付”区域，读侧不执行算法、不调用模型、不联网刷新。
 
-![候选树与节点详情](../screenshots/rsi-workspace-changes/02-change-detail.png)
 
 - **节点身份**：`runId/arm/nativeKind/nativeId`。原生 ID 原样保留；Parent 只在同一运行内解析，跨运行不猜。Archive 同一 ID 的多条快照保留在 `snapshots`，最新一条作详情；`coverage` 只表示本次能读到的记录，不代表算法曾产生的全部候选。
 - **来源适配**：`ProposalArchive`（`proposals*.jsonl`）、GEPA/SkillOpt/ReAPO 的 `state.json`、RSIStore 的 proposal 事件、AlphaEvolve 归档。`baseline` 没有优化 Proposal、`LOO` 是消融审计，不伪造发布候选。State 种群可能被裁剪、SkillOpt rejected memory 有上限，节点上标 `history_may_be_bounded`。
@@ -304,11 +300,8 @@ V2 先修“设置了但没被消费”，再开放表单。
 - **材料浏览**：Dataset Explorer 的来源详情增加真实文件列表与单文件读取；越界、符号链接、敏感来源、超大文件由后端拒绝。
 - **理解 RSI**：新增只读页，展示本次草稿的算法/Target/Region/Seed/Arms/角色、概念与源码位置；Pipeline Stage 只在读取到注册表后显示。
 
-![Arms 编辑](../screenshots/rsi-workspace-v2/01-arms.png)
 
-![Seed 选区与 Region](../screenshots/rsi-workspace-v2/02-seed-selection.png)
 
-![理解 RSI](../screenshots/rsi-workspace-v2/03-architecture.png)
 
 真实边界：顺序优化会使用上一 Arm 的 `best_skill`，但只在同一 Loop 家族内；多文件/目录 Seed 尚未接通；AlphaEvolve 真实程序入口未实现；材料详情仍以现有 Dataset Explorer 为主，目录导航不是完整文件管理器。
 
@@ -339,7 +332,6 @@ python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
 
 已知边界：导出/导入首版只重映射 manifest 的 root/base 与路径，不自动重写所有外部依赖；导入后应看完整性状态并重新绑定。缺少 Evaluator 摘要或 Gate 源码已变化时，状态降为 `needs_rebind`，不再宣称完全可复现。
 
-![执行包生命周期](../screenshots/rsi-workspace-v2/05-packages.png)
 
 ## 15 Proposal 追踪独立页
 
@@ -347,9 +339,7 @@ python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
 
 实验详情保留「候选与交付」，并增加跳转；执行包详情的 Runs 可跳实验记录；候选可用作新草稿 Seed；Architecture 页面可跳到真实候选实例。
 
-![Proposal 追踪](../screenshots/rsi-workspace-v2/06-proposals.png)
 
-![Seed Diff](../screenshots/rsi-workspace-v2/07-seed-diff.png)
 
 ## 16 从首页完成一次功能验收实验
 

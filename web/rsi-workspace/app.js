@@ -705,24 +705,24 @@ async function loadSeedPicker(token) {
           ${esc(S.draft.target)} 下 ${S.seedFiles.length} 个候选文件，按路径排序。
         </div>
         <div class="list" style="max-height:420px;overflow:auto">${S.seedFiles.map((f) => `
-          <div class="list-item ${S.seedPreview?.path === f.path ? 'active' : ''}"
+          <button type="button" class="list-item ${S.seedPreview?.path === f.path ? 'active' : ''}"
                data-act="preview-file" data-path="${esc(f.path)}">
             <div class="grow"><div class="mono ellipsis">${esc(f.path)}</div>
               <div class="dim small">${f.bytes} 字节</div></div>
             <span class="chip">选择</span>
-          </div>`).join('') || '<div class="empty"><b>没有候选文件</b>换一个目标或改用历史候选。</div>'}</div>`;
+          </button>`).join('') || '<div class="empty"><b>没有候选文件</b>换一个目标或改用历史候选。</div>'}</div>`;
     } else if (S.seedKind === 'candidate') {
       const data = await api('seed/candidates');
       if (token !== S.token) return;
       S.candidates = data.candidates || [];
       box.innerHTML = `<div class="small dim" style="margin-bottom:8px">运行时目录里的历史候选（selected.py / candidate.patch / result.json）。</div>
         <div class="list" style="max-height:420px;overflow:auto">${S.candidates.map((f) => `
-          <div class="list-item ${S.seedPreview?.path === f.path ? 'active' : ''}"
+          <button type="button" class="list-item ${S.seedPreview?.path === f.path ? 'active' : ''}"
                data-act="preview-candidate" data-path="${esc(f.path)}">
             <div class="grow"><div class="mono ellipsis">${esc(f.name)}</div>
               <div class="dim small">${esc(f.summary || f.bytesLabel)}</div></div>
             <span class="chip">选择</span>
-          </div>`).join('') || '<div class="empty"><b>还没有历史候选</b>先跑一次实验，或改用文件。</div>'}</div>`;
+          </button>`).join('') || '<div class="empty"><b>还没有历史候选</b>先跑一次实验，或改用文件。</div>'}</div>`;
     } else if (S.seedKind === 'commit') {
       box.innerHTML = `
         <label class="field">提交号

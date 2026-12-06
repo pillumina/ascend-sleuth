@@ -151,6 +151,32 @@ class PackageLifecycleTest(unittest.TestCase):
         again = package_lifecycle.import_directory(self.ws, str(source))
         self.assertTrue(again["reused"])
 
+    def test_directory_import_validates_content_and_concurrent_identity(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from evolve.workspace.context import WorkspaceError
+        built = package.build_package(self.ws, dict(self.draft, id="x" * 80))
+        self.assertGreater(len(built["id"]), 81)
+        source = Path(self.temp.name) / "handoff"
+        shutil.copytree(built["path"], source)
+        shutil.rmtree(built["path"])
+        extra = source / "private-log.txt"
+        extra.write_text("not in manifest", encoding="utf-8")
+        with self.assertRaises(WorkspaceError):
+            package_lifecycle.import_directory(self.ws, str(source))
+        self.assertFalse(Path(built["path"]).exists())
+        extra.unlink()
+        seed = source / "seed" / "candidate.md"
+        original = seed.read_bytes()
+        seed.write_bytes(b"changed")
+        with self.assertRaises(WorkspaceError):
+            package_lifecycle.import_directory(self.ws, str(source))
+        seed.write_bytes(original)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: package_lifecycle.import_directory(
+                self.ws, str(source)), range(2)))
+        self.assertEqual(sorted(r["reused"] for r in results), [False, True])
+        self.assertFalse(list(Path(built["path"]).parent.glob(".import-*")))
+
     def test_tampered_seed_is_inconsistent(self):
         built = package.build_package(self.ws, self.draft)
         pkg = self.ws.runtime_path("packages", built["id"])

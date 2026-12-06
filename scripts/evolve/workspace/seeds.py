@@ -21,12 +21,11 @@ from ..targets.base import DEFAULT_TARGET
 from ..targets.registry import get_target
 
 REV_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
-TARGET_GLOBS = {
-    "skill": ("skills/*/SKILL.md", "skills/**/*.md"),
-    "knowledge": ("knowledge/**/*.yaml", "references/**/*.yaml"),
-    "tooling": ("scripts/*.py", "scripts/**/*.py"),
-    "harness": ("scripts/evolve/**/*.py", "scripts/*.py"),
-}
+def _target_globs(target: str) -> tuple:
+    from ..targets.registry import TARGETS
+    spec = TARGETS.get(target)
+    return tuple(spec.seed_globs) if spec else ()
+
 
 
 def _git(ws: Workspace, args: List[str]) -> str:
@@ -53,8 +52,8 @@ def head_rev(ws: Workspace) -> str:
 
 
 def list_target_files(ws: Workspace, target: str, limit: int = 200) -> List[Dict[str, Any]]:
-    patterns = TARGET_GLOBS.get(target)
-    if patterns is None:
+    patterns = _target_globs(target)
+    if not patterns:
         return []
     seen: Dict[str, Path] = {}
     for pattern in patterns:

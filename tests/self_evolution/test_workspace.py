@@ -42,6 +42,24 @@ class WorkspaceTest(unittest.TestCase):
         _sample(self.store, "T-001")
         _sample(self.store, "T-002")
 
+    def test_audit_compiler_uses_only_audit_arm(self):
+        descriptor = self.ws.algorithm("loo")
+        spec = package_mod._arm_spec(
+            {"id": "audit-compile", "target": "skill", "component": "skills/diagnose/SKILL.md"},
+            descriptor, {"params": {}, "budget": {}}, {"audit": ["T-001"]})
+        self.assertEqual([a["loop"] for a in spec["arms"]], ["loo"])
+        self.assertNotIn("primary_arm", spec)
+        self.assertNotIn("eval_role", spec)
+
+    def test_comparison_missing_conditions_are_not_equal(self):
+        row = {"target": "skill", "component": "c", "evalProfile": "arena", "algorithm": "gepa", "samples": []}
+        checks = compare_mod._comparability([row, row], [], [], [], "seed", False)
+        self.assertEqual(next(c for c in checks if c["id"] == "declared")["level"], "manual")
+        checks = compare_mod._comparability([dict(row, seed=0), dict(row, seed=0)], [], [], [], "seed", False)
+        self.assertEqual(next(c for c in checks if c["id"] == "declared")["level"], "info")
+        event = {"data": {"conclusion": {"metrics": {"cost_dimensions": {"calls": 0}}}}}
+        self.assertNotIn("no_cost", compare_mod.summarize_event(event)["gaps"])
+
     def test_discovers_mainline_algorithms(self):
         algorithms, warnings = self.ws.algorithms()
         ids = {item.id for item in algorithms}

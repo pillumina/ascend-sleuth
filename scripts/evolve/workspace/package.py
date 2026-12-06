@@ -96,7 +96,8 @@ def _arm_spec(draft: Dict[str, Any], descriptor: Any,
     arms: List[Dict[str, Any]] = []
     eval_ids = selection.get("eval") or []
     is_control = descriptor.kind == "control"
-    if not is_control:
+    is_audit = descriptor.kind == "audit"
+    if not is_control and not is_audit:
         # 对照臂用 evaluate 角色；算法没有 eval 时退到 dev，仍保持同一组样本。
         control_role = draft.get("evalRole") or ("eval" if eval_ids else (
             "dev" if selection.get("dev") else "eval"))
@@ -133,6 +134,8 @@ def _arm_spec(draft: Dict[str, Any], descriptor: Any,
         "seed": int((draft.get("override") or {}).get("seed") or 0),
         "arms": arms,
     }
+    if is_audit:
+        return spec
     if not is_control:
         spec["primary_arm"] = "candidate"
     if draft.get("evalRole"):

@@ -26,6 +26,7 @@ TARGETS: Dict[str, TargetSpec] = {
                       "输出文本 diff，并写预期、风险、回滚"),
         required_checks=("区域在 REGIONS 内", "diff 可应用"),
         description="改 skill 的文本、步骤与流程；评测走 golden/S2/rubric",
+        seed_globs=("skills/*/SKILL.md", "skills/**/*.md"),
     ),
     "knowledge": TargetSpec(
         id="knowledge", change_surface="case / reference 内容",
@@ -39,6 +40,7 @@ TARGETS: Dict[str, TargetSpec] = {
                       "输出 YAML 变更片段，并写预期、风险、回滚"),
         required_checks=("YAML 可解析", "来源/预期可核对"),
         description="改知识条目内容；评测走 rubric，效用审计可后置",
+        seed_globs=("knowledge/**/*.yaml", "references/**/*.yaml"),
     ),
     "tooling": TargetSpec(
         id="tooling", change_surface="工具路由 / 重试 / 缓存 / 目录",
@@ -52,6 +54,7 @@ TARGETS: Dict[str, TargetSpec] = {
                       "必须写回滚路径；不能改诊断结论"),
         required_checks=("py_compile", "定向 benchmark 或测试"),
         description="改工具选择、分支、重试；评测看 replay/trace",
+        seed_globs=("scripts/*.py", "scripts/**/*.py"),
     ),
     "harness": TargetSpec(
         id="harness", change_surface="调度 / 控制流 / 预算与停止条件",
@@ -66,6 +69,7 @@ TARGETS: Dict[str, TargetSpec] = {
                       "输出 code/config diff，并写预期、风险、回滚"),
         required_checks=("evaluator 已就绪", "end-to-end 回归"),
         description="改调度与控制流；高风险，默认人工逐次审",
+        seed_globs=("scripts/evolve/**/*.py", "scripts/*.py"),
     ),
 }
 

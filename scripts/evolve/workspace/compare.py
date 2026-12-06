@@ -62,7 +62,8 @@ def summarize_event(event: Dict[str, Any]) -> Dict[str, Any]:
         gaps.append("no_per_sample")
     if not conclusion:
         gaps.append("no_conclusion")
-    elif not conclusion.get("cost"):
+    elif not (conclusion.get("cost") or
+              _dict(conclusion.get("metrics")).get("cost_dimensions")):
         gaps.append("no_cost")
     if not (experiment.get("algorithm") or proposal.get("algorithm")):
         gaps.append("unknown_algorithm")
@@ -306,7 +307,14 @@ def _comparability(selected: List[Dict[str, Any]], common: List[str],
         expected = {"algorithm": "algorithm", "param": "arms",
                     "ablation": "component"}.get(declared, declared)
         unknown = [row["key"] for row in differences if row["key"] != expected]
-        if unknown:
+        recorded = all(row.get(expected) is not None and row.get(expected) != {}
+                       for row in selected)
+        if not recorded:
+            checks.append({"id": "declared", "level": "manual",
+                           "title": "声明变量没有完整记录",
+                           "detail": f"至少一个实验未记录 {expected}。",
+                           "advice": "从原执行包核对，不能用缺失值证明条件一致。"})
+        elif unknown:
             checks.append({"id": "declared", "level": "warn", "title": "声明变量之外还有差异",
                            "detail": "、".join(unknown),
                            "advice": "这些差异会混进结论；把它们固定住，或在报告里声明为混杂因素。"})
