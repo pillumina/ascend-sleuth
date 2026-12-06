@@ -393,3 +393,13 @@ python scripts/rsi_workspace.py run --package <实际包ID> --driver functional 
 包完整性包含实际文件集合、样本、RSI Python 依赖和配置。代码版本或依赖变化时显示 `needs_rebind`；内容变化显示 `inconsistent`。原包继续可读，但不能直接重跑。缺失记录显示未记录，不能按时间或标题补造 PR、Diff 或评分。
 
 AlphaEvolve 自定义程序 Seed 仍报 `E_SEED_UNCONSUMED`；多文件 Seed 未开放。完整材料仓库、Web 调度器和自动 PR 操作不在此次范围。Architecture Explorer 的消费者说明及停止条件还有补充空间，详见根目录 `REVIEW_LEDGER.md`。
+
+
+## 当前 Draft 的使用边界
+
+本分支仍有合入阻塞项，详见根目录 REVIEW_LEDGER.md 的 Pre-PR 检视。首次测试请从同一干净检出启动代码和实验（`--root` 指当前检出），使用独立 `--base`，不要把旧进程显示的 HEAD 当实际加载代码版本；更新后重启服务。
+
+- `--driver functional` 只评显式功能材料，不能评业务诊断质量；当前自动驱动并不覆盖所有算法动作。
+- rubric 样本、整文件 Baseline 的 Region/长度、baseline-only 记录仍存在限制，不能为通过检查而补造答案或候选。
+- 跨检出的 Code Root/Experiment Root 尚未完整绑定；目录导入保留原身份，旧命令仍需核对路径，不保证异机复制后即可运行。
+- 原始客户日志、真实样本与答案、运行产物、验收截图留在本地，不提交到 Git。

@@ -185,12 +185,13 @@ class PackageLifecycleTest(unittest.TestCase):
         shutil.copytree(built["path"], source)
         shutil.rmtree(built["path"])
         original_copy = shutil.copytree
-        def changed_copy(src, dst, **kwargs):
+        def changed_copy(src, dst, *args, **kwargs):
             manifest = Path(src) / "package.yaml"
-            value = yaml.safe_load(manifest.read_text(encoding="utf-8"))
-            value["digest"] = "0" * 64
-            manifest.write_text(yaml.safe_dump(value), encoding="utf-8")
-            return original_copy(src, dst, **kwargs)
+            if manifest.is_file():
+                value = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+                value["digest"] = "0" * 64
+                manifest.write_text(yaml.safe_dump(value), encoding="utf-8")
+            return original_copy(src, dst, *args, **kwargs)
         with mock.patch.object(package_lifecycle.shutil, "copytree", side_effect=changed_copy):
             with self.assertRaises(WorkspaceError) as error:
                 package_lifecycle.import_directory(self.ws, str(source))

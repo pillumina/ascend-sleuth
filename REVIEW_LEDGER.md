@@ -163,3 +163,52 @@ AR13修复候选等待独立复核。代码冻结后补最终四角色确认与�
 61939011正常合并该远端提交，无冲突；main未修改，未force push。与e85f9087相比，scripts/evolve、Workspace CLI/server、web/rsi-workspace、config/rsi、sleuth.config.yaml及实际Seed文件内容无差异。另bd54bbd9只显式规范测试夹具换行，通过可移植性检查。最终验证将基于合流后的交付commit，重新生成冻结包；旧包仍保留原始绑定，不覆盖历史。
 
 完整教程在docs/guide/rsi-workspace.md第16节。基线bundle、测试日志、独立审核脚本路径与浏览器证据均保留在主检出运行目录，客户Trace没有上传或复制入Git。
+
+
+## Pre-PR 检视（2026-12-07）
+
+本轮目标是可供用户测试的 Draft PR，结论为 **MERGE_READY: no**。此前 functional 验收不代表真实模型与真实 Baseline 的完整路径通过。本节是当前限制的说明，历史记录保留。
+
+### 版本与范围
+
+起始分支 `rsi/proposal-traceability`，HEAD `03079444` 与 Fork 一致，开发 worktree 无未提交改动。已无冲突合并上游 `1dc88965`，合流提交 `ce7ef68b`；上游近期变化主要是硬件域包拆分、知识迁移及诊断 skill，未更换 RSI 执行契约。主检出的其他工作、audit worktree 的原始修复和临时 JSON、真实实验材料均保留。
+
+旧 audit worktree 基于 `0285960f`，不能整文件覆盖当前实现：
+
+| 旧修复 | 处理 |
+|---|---|
+| Target Seed 文件范围 | 迁移到 TargetSpec.seed_globs，文件发现复用注册信息 |
+| LOO 单审计臂 | 迁移；不再隐式加 control/primary。仅验证编译结构，不宣称 LOO 全链验收 |
+| SkillOpt dev 角色映射、参数类型、Host 防护 | 当前已有对应实现，未重复覆盖 |
+| compare 成本与缺失条件 | 迁移适用逻辑，seed=0 不按缺失处理；当前参数比较保留 arms 条件 |
+| 旧包覆盖警告、旧 record 绑定 | 不迁移：会退化不可变包、输入摘要、Run 验证和持久化来源 |
+| regression 只警告/允许 eval 的策略 | 不迁移，保持现有数据隔离限制，交维护者决定 |
+| 材料准备任务按钮、最新同名事件选择 | 保留原始未提交补丁，后续独立整理；不声称全部修复已纳入 |
+
+106 个已有验收截图与清单从最终 PR 文件差异移除，原件仍在本地。它们此前已在远端提交历史中，本次无 force push，未清除历史。新增差异未包含客户日志、真实答案、运行时 JSONL 或临时 JSON；凭据特征扫描无命中，不等同于历史内容已全面脱敏。
+
+### 独立审核与修复
+
+架构、代码正确性、数据契约、实际 UX 分别由独立 Subagent 检查；先读源码，未把实施报告当通过依据。
+
+| 问题 | 级别 | 证据与影响 | 处置 |
+|---|---|---|---|
+| G6：实际加载的 Code Root 未独立绑定 | P1 | server 从自身检出导入；Workspace.root 可指向另一检出；package_lifecycle 主要绑定该 root；execution._initial_session 使用已加载实现。A 运行 --root B 时不能证明实际实现版本相同 | 未修；合入前必须明确双根契约或限制使用范围。不能删掉 rebind 来绕过 |
+| G1：rubric 被当作缺 resolution | P1 | dataset.py 的 hasGroundTruth/required_fields 仅看 resolution。真实 rubric 样本重新检查仍阻塞 | 未修；需按既有 expected_kind 校验，不给样本编造 resolution |
+| G2/G3：只读 Baseline 套用修改范围与候选长度 | P1 | package.py 构造 scope，ExperimentSpec._validate_scope/validate_candidate 对完整 Seed 要求 Region/max_text。真实材料先报缺 Region，指定后报超长 | 未修；需区分只读 Seed 与可变 Candidate，保持搜索约束 |
+| G4/G5：单侧 Baseline 无法记录与展示 | P2 | experiments.py 的两侧必填；真实 baseline-only 校验报 candidate must be an object；Workspace/Observatory 主要读 RSIStore | 维护者确认 baseline-only 扩展；本轮不复制基线伪造 Candidate、不改 Store/Gate 协议 |
+| 真实 Agent 交付与 functional Run 证据不一致 | P1 | package._task_markdown 的真实分支使用 arms CLI 与 record --origin execution；execution.verify_run 目前重放 functional 动作，不能宣称支持任意真实模型结果回写 | 未修；真实模型仍需原有入口及维护者确认的记录方式。禁止把 functional 当模型效果 |
+| 目录导入短 ID、共享暂存目录、缺内容验证 | P2 | import_directory 原用 NAME_RE、固定 .import-ID，未在发布前验证实际文件清单 | d1fc92cc 修复；长 ID、并发、额外文件与内容篡改测试 |
+| 导入复制期间清单变动 | P2 | 独立 reviewer 在 copytree 前改变 digest，旧逻辑发布 inconsistent 包 | d982c281 保存初始字节快照。独立复测确认 E_PACKAGE_TAMPERED、不发布、不残留暂存；测试 mock 递归签名已修正 |
+| Seed 选择项无键盘语义 | P2 | 独立浏览器发现 div/span 不在 AX button 列表 | d1fc92cc 改原生 button；主 Agent 在新进程实际 Enter 后加载源文。独立复查源码完成，浏览器复测因会话不可用未完成 |
+| 缺失条件被宣称一致、成本已记录却报缺失 | P2 | compare._comparability 与 summarize_event；未记录 arms/seed 不代表条件相同 | d1fc92cc 修复；含 seed=0 与 cost_dimensions 回归 |
+
+没有确认的 P0。G6 由架构 reviewer 判 P1，契约 reviewer 判 P2；本节按复现可信度影响采用 P1。旧 audit 绑定弱化仅是移植风险，已排除，不作为已交付缺陷。
+
+### 验收证据与边界
+
+真实材料只读检查复现 G1、G2/G3、G4，生成新的 blocked 包而未执行；原冻结 Baseline、样本与答案未改。没有调用新模型实验，也没有把功能分数写入真实材料。
+
+浏览器检查了当前源码进程的算法页、Seed 原文与键盘按钮、实验记录空态；旧标签页曾有历史功能候选缓存，但新进程对应旧验收目录没有事件文件，因此不将旧缓存当本次 Candidate 验收。真实多代 GEPA、Parent/Seed Diff 的本轮证据来自正常状态机执行测试，属于功能测试，不是业务收益证明。
+
+尚未完成真实模型完整回写、跨机器双根重跑及全部浏览器用户旅程。继续保留 Draft，不宣称总体 PASS。后续先确认版本绑定及 baseline-only 契约，再修 G1–G3、真实交付入口和历史结果读取，最后完成真实模型端到端复验。
