@@ -252,6 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--package")
     source.add_argument("--run")
     run.add_argument("--driver", choices=["functional"], required=True)
+    run.add_argument("--json", action="store_true", help="输出完整 JSON 运行证据")
     run.set_defaults(func=cmd_run)
 
     serve_p = sub.add_parser("serve", help="启动本地工作台", parents=[common])

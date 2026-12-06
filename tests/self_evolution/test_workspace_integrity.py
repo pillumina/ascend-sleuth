@@ -60,6 +60,11 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         with self.assertRaises(Exception):
             lifecycle.restore_draft(self.ws, built['id'])
         extra.unlink()
+        extra = Path(built['path'], 'seed/package.yaml')
+        extra.write_text('nested manifest injection', encoding='utf-8')
+        with self.assertRaises(Exception):
+            lifecycle.restore_draft(self.ws, built['id'])
+        extra.unlink()
         Path(built['path'], 'seed/candidate.md').unlink()
         with self.assertRaises(Exception):
             lifecycle.restore_draft(self.ws, built['id'])
@@ -69,6 +74,16 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         files = dependencies(self.ws.root)
         for name in ('scripts/evolve.py', 'scripts/rsi_workspace.py', 'scripts/_cli.py', 'scripts/_fs.py'):
             self.assertIn(name, files)
+
+    def test_derived_shared_seed_and_explicit_samples(self):
+        built = package.build_package(self.ws, self.draft)
+        derived = lifecycle.build_derived(self.ws, built['id'], {'override.seed': 8})
+        spec = derived['manifest']['experimentSpec']
+        self.assertEqual(spec['seed'], 8)
+        self.assertTrue(all(a['params']['seed'] == 8 for a in spec['arms']))
+        with self.assertRaises(Exception) as error:
+            lifecycle.build_derived(self.ws, built['id'], {'samples.eval': []})
+        self.assertEqual(error.exception.code, 'E_ARGS')
 
     def test_zip_manifest_id_cannot_escape(self):
         import zipfile

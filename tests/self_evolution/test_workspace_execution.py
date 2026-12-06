@@ -1,6 +1,8 @@
 """真实 Session 完成后自动生成结果和候选读取，不手拼候选记录。"""
 import copy
 import json
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -14,6 +16,19 @@ class ExecutionTest(fixtures.PackageLifecycleTest):
     test_full_lifecycle = None
     test_tampered_seed_is_inconsistent = None
     test_crlf_only_migration_preserves_original = None
+
+    def test_handwritten_done_resume_is_not_execution(self):
+        from evolve.experiment_session import init_session
+        built = package.build_package(self.ws, self.draft)
+        run = lifecycle.rerun_plan(self.ws, built['id'])
+        directory = Path(run['packagePath'])
+        state = init_session(str(directory / 'experiment.yaml'), run_id=run['runId'], root=str(self.ws.root)).to_dict()
+        state.update(phase='done', arm_index=len(state['spec']['arms']))
+        (directory / 'state.json').write_text(json.dumps(state), encoding='utf-8')
+        (directory / 'actions.json').write_text('[]', encoding='utf-8')
+        with self.assertRaises(Exception) as error:
+            execute(self.ws, run_id=run['runId'])
+        self.assertEqual(error.exception.code, 'E_EXECUTION_EVIDENCE')
 
     def test_complete_run_tree_and_rerun(self):
         for sid, threshold in [('L-1', 3), ('L-2', 7)]:
@@ -32,7 +47,13 @@ class ExecutionTest(fixtures.PackageLifecycleTest):
                           'budget': {'target_runs': 40}} for name, pop in [('A', 4), ('B', 8)]]
         built = package.build_package(self.ws, draft)
         self.assertTrue(built['ready'], built['blocking'])
-        first = execute(self.ws, built['id'])
+        command = [sys.executable, str(self.ws.root / 'scripts/rsi_workspace.py'), 'run',
+                   '--package', built['id'], '--driver', 'functional', '--json',
+                   '--root', str(self.ws.root), '--base', str(self.ws.base)]
+        completed = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        first = json.loads(completed.stdout)
+        self.assertIn(str(self.ws.base), built['agentTask'])
         self.assertTrue(first['result']['done'])
         self.assertEqual([len(a['loop_state']['candidates']) for a in first['result']['arms']], [4, 8])
         view = build_view(self.ws, first['experimentId'])
@@ -49,3 +70,13 @@ class ExecutionTest(fixtures.PackageLifecycleTest):
         self.assertEqual(lifecycle.inspect_package(self.ws, built['id'])['integrity']['status'], 'reproducible')
         payload = json.loads(Path(first['runPath'], 'results.json').read_text(encoding='utf-8'))
         self.assertTrue(package.record_result(self.ws, payload, origin='execution', package_id=built['id'])['reused'])
+        repeated = execute(self.ws, run_id=first['runId'])
+        self.assertTrue(repeated['reused'])
+        self.assertEqual(repeated['experimentId'], first['experimentId'])
+        state_path = Path(first['runPath'], 'state.json')
+        state = json.loads(state_path.read_text(encoding='utf-8'))
+        state['arm_results'][0]['best_skill'] = 'handwritten replacement'
+        state_path.write_text(json.dumps(state), encoding='utf-8')
+        with self.assertRaises(Exception) as error:
+            execute(self.ws, run_id=first['runId'])
+        self.assertEqual(error.exception.code, 'E_EXECUTION_EVIDENCE')

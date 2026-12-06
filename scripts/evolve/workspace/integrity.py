@@ -52,7 +52,7 @@ def file_sha(path):
 def execution_files(directory):
     return {p.relative_to(directory).as_posix(): file_sha(p)
             for p in sorted(Path(directory).rglob("*"))
-            if p.is_file() and p.name != "package.yaml"}
+            if p.is_file() and p != Path(directory) / "package.yaml"}
 
 
 def dependencies(root):

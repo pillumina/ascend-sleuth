@@ -301,7 +301,7 @@ class CaptureTest(unittest.TestCase):
             subprocess.run(["git", "add", "x.txt"], cwd=root, check=True)
             subprocess.run(["git", "commit", "-qm", "base"], cwd=root, check=True)
             base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
-                                  capture_output=True, text=True).stdout.strip()
+                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
             workspace = Path(temp) / "ws"
             workspace.mkdir()
             (workspace / "x.txt").write_text("after\n", encoding="utf-8")

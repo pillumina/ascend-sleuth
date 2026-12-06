@@ -589,7 +589,7 @@ function renderOverride() {
     <section class="card" style="margin-top:14px">
       <h2>种子候选与样本</h2>
       <div class="row small">
-        种子：${S.draft.seed?.path ? badge(S.draft.seed.path, 'ok') : badge('未选', 'bad')}
+        种子：${S.draft.seed?.path ? badge(S.draft.seed.path, 'ok') : S.draft.seed?.text ? badge(`内联文本 · ${S.draft.seed.text.length} 字符`, 'ok') : badge('未选', 'bad')}
         <button class="btn ghost" data-act="nav" data-view="seed">去选种子</button>
         样本：${Object.entries(S.draft.samples || {}).filter(([, v]) => v?.length)
           .map(([k, v]) => `<span class="chip">${esc(k)} ${v.length}</span>`).join(' ') || badge('未选', 'bad')}
@@ -2502,7 +2502,19 @@ document.addEventListener('input', (event) => {
     saveDraft();
   } else if (el.dataset.armField) {
     const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
-    if (arm) { arm[el.dataset.armField] = el.value; if (el.dataset.armField === 'loop') arm.recipe = ''; saveDraft(); }
+    if (arm) {
+      const oldName = arm.name;
+      arm[el.dataset.armField] = el.value;
+      if (el.dataset.armField === 'loop') arm.recipe = '';
+      if (el.dataset.armField === 'name') {
+        if (S.draft.primaryArm === oldName) S.draft.primaryArm = arm.name;
+        const primary = document.querySelector('[data-bind="primaryArm"]');
+        if (primary) primary.innerHTML = '<option value="">使用编译器默认</option>' +
+          S.draft.arms.filter((a) => a.enabled !== false).map((a) =>
+            `<option value="${esc(a.name)}" ${S.draft.primaryArm === a.name ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+      }
+      saveDraft();
+    }
   } else if (el.dataset.armJson) {
     const arm = S.draft.arms?.[Number(el.dataset.armIndex)];
     if (!arm) return;

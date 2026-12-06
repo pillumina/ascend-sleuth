@@ -429,7 +429,11 @@ def build_derived(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Di
     if isinstance(raw.get("effective"), dict):
         frozen = json.loads(json.dumps(raw["effective"]))
         for path, value in (changes or {}).items():
-            if path.startswith("override.params."):
+            if path == "override.seed":
+                frozen["randomSeed"] = value
+                for arm in derived["draft"].get("arms") or []:
+                    arm.setdefault("params", {})["seed"] = value
+            elif path.startswith("override.params."):
                 frozen.setdefault("params", {})[path.rsplit(".", 1)[-1]] = value
                 for arm in derived["draft"].get("arms") or []:
                     if arm["name"] == derived["draft"].get("primaryArm") or len(derived["draft"]["arms"]) == 1:
@@ -440,9 +444,6 @@ def build_derived(ws: Workspace, package_id: str, changes: Dict[str, Any]) -> Di
                     if arm["name"] == derived["draft"].get("primaryArm"):
                         arm.setdefault("budget", {})[path.rsplit(".", 1)[-1]] = value
         derived["draft"]["frozenEffective"] = frozen
-    if isinstance(raw.get("experimentSpec"), dict):
-        derived["draft"]["samples"] = dict(raw["experimentSpec"].get("samples") or
-                                           derived["draft"].get("samples") or {})
     changed = [item for item in _deep_diff(
         derive_draft(ws, package_id, {})["draft"], derived["draft"])
         if item["path"] not in ("id", "frozenEffective", "seedSource")

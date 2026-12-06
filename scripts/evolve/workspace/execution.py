@@ -18,6 +18,61 @@ from . import package_lifecycle as lifecycle
 MARKER = "<!-- RSI-FUNCTIONAL-STEP -->"
 
 
+def _semantic_state(value):
+    """只排除计量中的墙钟；算法输入、状态、用量及动作必须逐项一致。"""
+    if isinstance(value, list):
+        return [_semantic_state(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _semantic_state(item) for key, item in value.items()
+                if key not in ("started", "finished", "wall_clock_ms")}
+    return value
+
+
+def _initial_session(ws, directory, manifest, run_id):
+    seed = (manifest.get("seed") or {}).get("file")
+    return init_session(str(directory / "experiment.yaml"),
+                        seed_file=str(directory / seed) if seed else None,
+                        run_id=run_id, root=str(ws.root))
+
+
+def _sample(directory, action):
+    if action["kind"] != "evaluate":
+        return {}
+    path = directory / "samples" / (str(action["sample_id"]) + ".yaml")
+    if not path.resolve().is_relative_to((directory / "samples").resolve()):
+        raise WorkspaceError("E_SAMPLE", "样本路径越界")
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _replay(ws, directory, manifest, run_id, stored):
+    """从冻结输入重放功能动作；不把可编辑的 State 当成执行证据。"""
+    replay = _initial_session(ws, directory, manifest, run_id)
+    history = stored.get("action_history") or []
+    actions_path = directory / "actions.json"
+    if actions_path.is_file() and json.loads(actions_path.read_text(encoding="utf-8")) != history:
+        raise WorkspaceError("E_EXECUTION_EVIDENCE", "动作日志与状态不一致")
+    try:
+        for entry in history:
+            pending = replay.next_action()
+            if pending.get("kind") == "stop" or pending != entry["pending"]:
+                raise ValueError("动作与冻结状态机不一致")
+            measured = functional_action(pending["action"], _sample(directory, pending["action"]))
+            if measured != entry["result"]:
+                raise ValueError("动作输出与功能 Evaluator/Proposer 不一致")
+            replay.apply(pending, measured)
+            if _semantic_state(replay.action_history[-1]) != _semantic_state(entry):
+                raise ValueError("候选状态与动作输出不一致")
+        if stored.get("pending") is not None or stored.get("phase") == "done":
+            replay.next_action()
+        if _semantic_state(replay.to_dict()) != _semantic_state(stored):
+            raise ValueError("恢复状态不是冻结输入与动作的推导结果")
+        if stored.get("phase") == "done" and not history:
+            raise ValueError("缺少实验执行动作")
+    except (KeyError, ValueError, TypeError) as exc:
+        raise WorkspaceError("E_EXECUTION_EVIDENCE", str(exc)) from exc
+    return ExperimentSession.from_dict(stored)
+
+
 def functional_action(action, sample):
     """公开的确定性功能驱动；不读取或推测业务 Ground Truth。"""
     if action["kind"] == "evaluate":
@@ -58,6 +113,31 @@ def verify_run(ws, run_id, package_id, package_digest, payload):
     state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
     if state.get("phase") != "done" or state.get("run_id") != run_id:
         raise WorkspaceError("E_EXECUTION_EVIDENCE", "状态未完成或 Run ID 不符")
+    checked = packages.verify_package(ws, package_id)
+    manifest = checked["manifest"]
+    for rel, expected in manifest["files"].items():
+        if not (directory / rel).is_file() or file_sha(directory / rel) != expected:
+            raise WorkspaceError("E_EXECUTION_EVIDENCE", "运行冻结输入已变化：" + rel)
+    session = _replay(ws, directory, manifest, run_id, state)
+    arms = session.result()["arms"]
+    if not arms or len(arms) != len(session.spec.arms):
+        raise WorkspaceError("E_EXECUTION_EVIDENCE", "完成状态缺少 Arm")
+    metrics = ((payload.get("conclusion") or {}).get("metrics") or {})
+    if (_semantic_state(metrics.get("arms")) != _semantic_state(arms) or
+            payload.get("decision") != "insufficient" or not meta.get("functional")):
+        raise WorkspaceError("E_EXECUTION_EVIDENCE", "结果与已重放状态不一致")
+    primary = next((a for a in arms if a["arm"] == session.spec.primary_arm), arms[-1])
+    after = primary.get("eval_scores") or primary.get("scores") or {}
+    before = {sid: functional_action({"kind": "evaluate", "skill": session.spec.seed_text},
+                                    _sample(directory, {"kind": "evaluate", "sample_id": sid}))["score"]
+              for sid in after}
+    experiment = payload.get("experiment") or {}
+    for key, expected in (("baseline", before), ("candidate", after)):
+        actual = experiment.get(key) or {}
+        if not expected or actual.get("per_sample") != expected or actual.get("score") != sum(expected.values()) / len(expected):
+            raise WorkspaceError("E_EXECUTION_EVIDENCE", "逐样本结果与实际动作不一致")
+    if experiment.get("seed") != session.spec.seed or payload.get("inputs") != manifest["snapshot"]:
+        raise WorkspaceError("E_EXECUTION_EVIDENCE", "结果输入与冻结包不一致")
     return meta
 
 
@@ -82,16 +162,21 @@ def execute(ws: Workspace, package_id="", run_id="", driver="functional"):
             path = directory / rel
             if not path.is_file() or file_sha(path) != expected:
                 raise WorkspaceError("E_RUN", "Run 输入已变化：" + rel)
+        if meta.get("status") in ("completed", "recorded"):
+            payload = json.loads((directory / "results.json").read_text(encoding="utf-8"))
+            verify_run(ws, run_id, package_id, checked["digest"], payload)
+            recorded = packages.record_result(ws, payload, origin="execution", package_id=package_id)
+            state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+            return {**recorded, "runPath": str(directory),
+                    "result": ExperimentSession.from_dict(state).result(), "functional": True}
         state_path = directory / "state.json"
         if state_path.is_file():
-            session = ExperimentSession.from_dict(json.loads(state_path.read_text(encoding="utf-8")))
+            session = _replay(ws, directory, manifest, run_id,
+                              json.loads(state_path.read_text(encoding="utf-8")))
             if session.run_id != run_id:
                 raise WorkspaceError("E_RUN", "恢复状态属于其他 Run")
         else:
-            seed = (manifest.get("seed") or {}).get("file")
-            session = init_session(str(directory / "experiment.yaml"),
-                                   seed_file=str(directory / seed) if seed else None,
-                                   run_id=run_id, root=str(ws.root))
+            session = _initial_session(ws, directory, manifest, run_id)
         meta.update(status="running", functional=True, driver=driver)
         write_text_atomic(meta_path, dump_yaml(meta))
         try:
@@ -144,7 +229,7 @@ def execute(ws: Workspace, package_id="", run_id="", driver="functional"):
             after = {sid: candidate_scores[sid] for sid in ids}
             experiment = validate_experiment({
                 "target_kind": session.spec.target, "target_component": session.spec.component,
-                "algorithm": "gepa", "algorithm_version": "functional-driver-v1",
+                "algorithm": primary["loop"], "algorithm_version": "functional-driver-v1",
                 "execution": "library", "eval_profile_id": "arena", "eval_ready": True,
                 "exploratory": True, "decision": "insufficient", "samples": ids,
                 "summary": "确定性功能验收 · " + run_id,

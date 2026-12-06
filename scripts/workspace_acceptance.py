@@ -34,4 +34,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     args = parser.parse_args()
-    print(json.dumps(prepare(args.base), ensure_ascii=False, indent=2))
+    print(json.dumps(prepare(args.base), ensure_ascii=True, indent=2))

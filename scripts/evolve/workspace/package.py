@@ -171,7 +171,8 @@ def _protocol_markdown(protocol: Dict[str, Any]) -> str:
 def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
                    spec: Optional[Dict[str, Any]], protocol: Dict[str, Any],
                    sample_ids: Dict[str, List[str]], store_path: str = "",
-                   config_files: Optional[Dict[str, str]] = None) -> str:
+                   config_files: Optional[Dict[str, str]] = None,
+                   root: str = "", base: str = "") -> str:
     commands = descriptor.execution
     lines = [
         "# 实验任务",
@@ -276,7 +277,7 @@ def _task_markdown(draft: Dict[str, Any], descriptor: Any, pkg: Path,
     ]
     if descriptor.family == "loop":
         lines = ["# 冻结包执行", "", "从当前仓库根执行。功能驱动只接受明确的功能材料，不给业务样本伪评分。", "",
-                 "```bash", f'python scripts/rsi_workspace.py run --package {pkg.name} --driver functional', "```", "",
+                 "```bash", f'python scripts/rsi_workspace.py run --package {pkg.name} --driver functional --root "{root}" --base "{base}"', "```", "",
                  "该入口验证输入并生成独立 Run，保存每个动作、各 Arm 状态和实际参数，完成后自动回写。",
                  "真实模型搜索继续使用 experiment arms init/next/apply/result；从独立 Run 副本执行。",
                  "Gate/发布/PR 均需独立证据；功能验收只记 insufficient。"]
@@ -623,7 +624,7 @@ def _build_package(ws: Workspace, draft: Dict[str, Any],
     agent_task = _task_markdown(
         draft, descriptor, final_dir, spec, protocol,
         {role: ids for role, ids in selection.items()}, str(ws.store().path),
-        config_files)
+        config_files, str(ws.root), str(ws.base))
     write("AGENT-TASK.md", agent_task)
     if spec is not None:
         write("experiment.yaml", dump_yaml(spec))
