@@ -83,3 +83,15 @@ Integrity 复跑 12 类完整结果篡改、Spec/Seed/零动作及预算/范围/
 AR10：sequential 的 State 已完成，但结果基线取了最后 Arm 的继承 Seed，验证器重评原始 Seed，导致 E_EXECUTION_EVIDENCE。修复统一整个实验的对照为原始冻结 Seed，在实际 BaselineLoop 中复评；后臂的搜索初始候选仍继承前臂最佳。新增完整 sequential 执行及自动回写回归。待下一冻结提交独立复测；没有删弱验证规则。
 
 复核证据：Architecture `C:/Temp/ar9e-21e2ea/`，Integrity `%TEMP%/rsi-integrity-final-9e9711a8.py`，E2E `%TEMP%/rsi-e2e-9e97-ffa0c76e/FINAL.json`。证据由各独立 Reviewer 产生。
+
+## 轮次 5：冻结 29d389e8 的复核
+
+E2E 再次用独立 clone 完成 parallel 19 项、两种 sequential 完整执行及回写、12 个并发进程和 Windows 读句柄占用，指定范围 PASS。Architecture 独立关闭 AR10：后臂继承最佳内容，整体原始 Seed 基线 0、候选 1，正常记录成功；全部既有反例串行复跑关闭。主 Agent 完整相关测试 156 项通过，日志 tests-29d389e8.log。
+
+Architecture 新发现 AR11：导入 rename 前的 .import-* 暂存目录会被 scan_packages 列为可复现，rerun_plan 可创建绑定临时父包的 Run；发布后父引用失效。修复扫描过滤暂存 ID，并在统一加载入口检查合法 ID 及目录名=manifest.id；新增暂存/合法别名直接调用拒绝回归。本提交为修复候选，等待独立复核。
+
+最终 UX 浏览器复核遇环境阻断：Reviewer 的 CUA browsers=[]，IAB 新建及绑定主 Chat 提供的 tab3 均报 Browser is not available；native Chrome AX 可读，但新标签输入报 GetCursorPos Access denied。主 Agent 的浏览器旅程正常，不能替代此独立复核。UX01 源码及独立 Node 回归已验证，最终浏览器关闭状态仍待复验。UX02 保持 P2 后续项。
+
+Integrity 对 29d389e8 的追加审核因工具返回 usage limit 中断，不能记为已完成。9e9711a8 的独立 Integrity 结论保持其已验证范围；不外推为最终 commit 的通过。
+
+原始证据：Architecture C:/Temp/ar29-final/staging-evidence.log；E2E %TEMP%/rsi-e2e-29d3-4ae41c05/FINAL.json。主 Agent 实际浏览器实验 EX-P-R-20261206121151-2accf91167e7，包 draft-mxbavjxk-48932093，输入与动作在专用运行目录内。下一提交及独立审核完成前不推送，不宣称 PASS。

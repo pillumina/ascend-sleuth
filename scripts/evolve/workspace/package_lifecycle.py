@@ -40,6 +40,8 @@ def _manifest_digest(body: Dict[str, Any]) -> str:
 
 
 def _package_dir(ws: Workspace, package_id: str) -> Path:
+    if not package_mod.NAME_RE.fullmatch(str(package_id)):
+        raise WorkspaceError("E_PACKAGE", "不合法或未发布的 Package ID")
     return ws.runtime_path("packages", package_id)
 
 
@@ -50,6 +52,8 @@ def _load(ws: Workspace, package_id: str) -> Dict[str, Any]:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise WorkspaceError("E_PACKAGE", "执行包清单不是对象")
+    if data.get("id") != package_id:
+        raise WorkspaceError("E_PACKAGE", "请求 ID 与已发布执行包清单不一致")
     return data
 
 
@@ -237,7 +241,8 @@ def scan_packages(ws: Workspace) -> Dict[str, Any]:
     rows = []
     if root.is_dir():
         for item in sorted(root.iterdir()):
-            if item.is_dir() and (item / "package.yaml").is_file():
+            if (package_mod.NAME_RE.fullmatch(item.name) and item.is_dir()
+                    and (item / "package.yaml").is_file()):
                 try:
                     rows.append(inspect_package(ws, item.name))
                 except Exception as exc:

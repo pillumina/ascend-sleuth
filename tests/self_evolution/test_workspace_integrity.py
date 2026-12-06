@@ -129,3 +129,17 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         self.assertEqual(path.read_text(encoding='utf-8'), 'complete')
         self.assertEqual(len(calls), 2)
         self.assertEqual(list(path.parent.glob('record.json.*.tmp')), [])
+
+    def test_staging_and_alias_directories_cannot_be_run(self):
+        import shutil
+        built = package.build_package(self.ws, self.draft)
+        parent = Path(built['path']).parent
+        for alias in ('.import-test', '.build-test', 'valid-alias'):
+            shutil.copytree(built['path'], parent / alias)
+            with self.assertRaises(Exception):
+                lifecycle.rerun_plan(self.ws, alias)
+            with self.assertRaises(Exception):
+                package.verify_package(self.ws, alias)
+        listed = lifecycle.scan_packages(self.ws)['packages']
+        self.assertFalse(any(p['packageId'].startswith('.') for p in listed))
+        self.assertEqual(next(p for p in listed if p['packageId'] == 'valid-alias')['integrity']['status'], 'inconsistent')
