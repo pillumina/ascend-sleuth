@@ -159,3 +159,26 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         lifecycle.export_package(self.ws, built['id'], str(archive))
         imported = lifecycle.import_package(self.ws, str(archive))
         self.assertEqual(imported['integrity']['status'], 'reproducible')
+
+    def test_bounded_migration_id_preserves_each_parent(self):
+        import re
+        from unittest import mock
+        from evolve.workspace import package_migrate
+        parents = []
+        for prefix in ('first', 'other'):
+            draft = copy.deepcopy(self.draft)
+            draft['id'] = prefix + 'a' * 28
+            built = package.build_package(self.ws, draft)
+            seed = Path(built['path'], 'seed/candidate.md')
+            seed.write_bytes(seed.read_bytes().replace(b'\n', b'\r\n'))
+            parents.append(built['id'])
+        # Exercise the real fallback with a smaller component limit, keeping
+        # temporary absolute paths portable on Windows without long-path setup.
+        with mock.patch.object(package, 'PACKAGE_ID_RE', re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$')):
+            migrated = [package_migrate.migrate(self.ws, parent, apply=True) for parent in parents]
+            self.assertEqual(len({item['packageId'] for item in migrated}), 2)
+            for parent, item in zip(parents, migrated):
+                self.assertTrue(item['applied'])
+                self.assertEqual(item['parentPackageId'], parent)
+                self.assertEqual(lifecycle.inspect_package(self.ws, item['packageId'])['provenance']['parentPackageId'], parent)
+                self.assertEqual(item['integrity']['status'], 'reproducible')

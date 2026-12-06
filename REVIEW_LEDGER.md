@@ -105,3 +105,13 @@ Architecture 在 rename 边界独立确认 AR11 关闭，正常导入并实际�
 AR12 独立证据：C:/Temp/ar51-75343e/alias-evidence.log。最终代码冻结后继续四角色复核；不把这些阶段结论提前记为整体 PASS。
 
 AR12 首个修复提交 2c853273 的最大 ID 回归在 Windows 失败：.build- 目录把完整 Package ID 与 UUID 同时拼入路径，原子文件临时后缀使路径超过宿主可打开长度。该提交不能计为验收通过。后续修复将暂存目录命名缩为 .build-UUID，保持正式 ID、输入摘要和清单语义不变；最大 ID 的完整恢复/Run/导出导入测试实际通过。待新冻结提交独立复核，未通过前不推送。
+
+## 轮次 7：冻结 056b7033 的复核
+
+主 Agent 相关测试 158 项通过。独立 E2E 再次完成 parallel、两种 sequential、并发/读占用、最长 ID 完整 Run；Architecture 关闭 AR12、AR11，另发现 AR13：不同200字符父 ID、相同 Seed 的迁移回退 ID 相同，第二个迁移报 E_PACKAGE_EXISTS。修复将父 Package ID 与规范化 Seed 摘要一起计入回退 ID，保留冲突保护。新增两父同 Seed 的实际迁移与来源回归；测试缩小命名上限以避免依赖 Windows Temp 长路径设置，Architecture 的独立反例覆盖真实200字符边界。
+
+独立 UX 已完成实际浏览器旅程：粘贴预览后改文直接采用、越界拒绝、材料绝对路径、恢复父包、生效4/8、仅B8→6派生，再恢复派生得到4/6；provenance.changedVariables只有arms.1.params.population。真实实验 EX-P-R-20261206122604-e51eb8f1e6a3 的13节点/12完整/10Parent及B/c3双Diff、评分、Feedback与原生State一致。UX01关闭，UX02为非阻塞P2，指定UX路径无新增阻塞。
+
+主 Agent 从该父包通过浏览器生成独立 Run R-20261206122709-90f2554aec89，随后按正常 --run CLI 完整执行并自动回写 EX-P-R-20261206122709-90f2554aec89，phase=done。不是只创建目录或手工回写。
+
+AR13修复候选等待独立复核。代码冻结后补最终四角色确认与交付commit验收；不提前推送。

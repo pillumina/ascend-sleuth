@@ -70,7 +70,7 @@ def migrate(ws: Workspace, package_id: str, apply: bool = False) -> Dict[str, An
     original_digest = raw.get("digest")
     new_id = f"{package_id}-migrated-{found['normalizedDigest'][:8]}"
     if not packages.PACKAGE_ID_RE.fullmatch(new_id):
-        new_id = "migrated-" + found["normalizedDigest"][:24]
+        new_id = "migrated-" + sha256_text(package_id + ":" + found["normalizedDigest"])[:24]
     target = ws.runtime_path("packages", new_id)
     if target.exists():
         raise WorkspaceError("E_PACKAGE_EXISTS", f"迁移目标已存在：{new_id}")
