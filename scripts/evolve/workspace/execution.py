@@ -237,12 +237,12 @@ def execute(ws: Workspace, package_id="", run_id="", driver="functional"):
             if not arms:
                 raise WorkspaceError("E_RUN", "没有已完成 Arm")
             primary = next((a for a in arms if a["arm"] == result.get("primary_arm")), arms[-1])
-            native = primary.get("loop_state") or {}
-            candidates = native.get("candidates") or []
-            baseline_scores = (candidates[0].get("scores") if candidates else {}) or {}
             candidate_scores = primary.get("eval_scores") or primary.get("scores") or {}
             ids = sorted(candidate_scores)
-            if ids and not all(sid in baseline_scores for sid in ids):
+            baseline_scores = {}
+            # Overall experiment comparison is against its original frozen Seed.
+            # A sequential arm's candidate[0] is the previous arm's best text.
+            if ids:
                 baseline = BaselineLoop(seed_skill=session.spec.seed_text, samples=ids,
                                         target=session.spec.target, component=session.spec.component)
                 review_actions = []

@@ -75,3 +75,11 @@ Architecture 用 git archive，E2E 用临时 clone，Integrity 用独立 git arc
 开发阶段实际浏览器实验：`EX-P-R-20261206115939-f6962ce9a765`，Package `draft-mxbavjxk-3185dba2`。A 有 4 个候选、B 有 8 个候选，含初始 Seed；B/c3 的 Parent=c2，SEARCH-3=1、SEARCH-7=0，Feedback generation=3。派生 B population 8→6 的实际差异只有 arms.1.params.population。运行时证据在主检出 `.s2-replay/evolve/workspace-v2-implementation/`，不是手拼候选记录。
 
 该实验生成于 60a7a6bc。后续提交改变检出版本后旧包应 needs_rebind；历史仍绑定原包。最终验收将重新生成包并执行，不覆盖旧记录。
+
+## 轮次 4：冻结 9e9711a8 的独立复核
+
+Integrity 复跑 12 类完整结果篡改、Spec/Seed/零动作及预算/范围/数据反例，24 项测试通过，IR01/02 均关闭。E2E 在独立 clone 复跑 19 项、追加 12 个并发进程及只读句柄占用，指定范围 PASS。300 ms 占用后恢复执行；持续占用约 1.078 s 后有界失败，释放后重试成功。Architecture 关闭 AR06、ZIP 别名及原子发布反例，并继续发现 AR10。
+
+AR10：sequential 的 State 已完成，但结果基线取了最后 Arm 的继承 Seed，验证器重评原始 Seed，导致 E_EXECUTION_EVIDENCE。修复统一整个实验的对照为原始冻结 Seed，在实际 BaselineLoop 中复评；后臂的搜索初始候选仍继承前臂最佳。新增完整 sequential 执行及自动回写回归。待下一冻结提交独立复测；没有删弱验证规则。
+
+复核证据：Architecture `C:/Temp/ar9e-21e2ea/`，Integrity `%TEMP%/rsi-integrity-final-9e9711a8.py`，E2E `%TEMP%/rsi-e2e-9e97-ffa0c76e/FINAL.json`。证据由各独立 Reviewer 产生。

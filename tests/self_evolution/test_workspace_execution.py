@@ -30,6 +30,26 @@ class ExecutionTest(fixtures.PackageLifecycleTest):
             execute(self.ws, run_id=run['runId'])
         self.assertEqual(error.exception.code, 'E_EXECUTION_EVIDENCE')
 
+    def test_sequential_result_compares_original_frozen_seed(self):
+        import yaml
+        for sid in ('L-1', 'L-2'):
+            path = self.ws.sample_store().path_for(sid)
+            sample = yaml.safe_load(path.read_text(encoding='utf-8'))
+            sample['input']['functional'] = {'schema': 'rsi-functional-count-v1', 'requiredGeneration': 3}
+            path.write_text(yaml.safe_dump(sample), encoding='utf-8')
+        draft = copy.deepcopy(self.draft)
+        draft['composition'] = 'sequential'
+        draft['arms'] = [{'name': name, 'loop': 'gepa', 'params': {'population': 4},
+                          'budget': {'target_runs': 20}} for name in ('A', 'B')]
+        built = package.build_package(self.ws, draft)
+        self.assertTrue(built['ready'], built['blocking'])
+        completed = execute(self.ws, built['id'])
+        arms = completed['result']['arms']
+        self.assertEqual(arms[1]['loop_state']['candidates'][0]['skill'], arms[0]['best_skill'])
+        payload = json.loads(Path(completed['runPath'], 'results.json').read_text(encoding='utf-8'))
+        self.assertEqual(payload['experiment']['baseline']['score'], 0)
+        self.assertEqual(payload['experiment']['candidate']['score'], 1)
+
     def test_complete_run_tree_and_rerun(self):
         for sid, threshold in [('L-1', 3), ('L-2', 7)]:
             p = self.ws.sample_store().path_for(sid)
