@@ -630,6 +630,24 @@ namespaces:
       hash: 2adab28a8711
   hardware:
     board:
+    - id: hw-board-bmc-heartbeat
+      title: 主从 iBMC 心跳异常（ALM-0x1A000019）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A000019
+      sig:
+      - (?i)ALM-0x1A000019
+      - (?i)Abnormal heartbeat signal between the active and standby iBMCs
+      tok:
+      - '0x1A000019'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-bmc-heartbeat.yaml
+      hash: dc52235b4ebc
     - id: hw-board-cpu-mcu
       title: CPU 板 MCU 自检异常（ALM-0x24000029）
       category: board
@@ -649,6 +667,42 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/board/hw-board-cpu-mcu.yaml
       hash: 44f8bb0cbd1e
+    - id: hw-board-hiam-cpld
+      title: HiAM 模组 CPLD 自检异常（ALM-0x5E000003）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5E000003
+      sig:
+      - (?i)ALM-0x5E000003
+      - (?i)CPLD self-check fails
+      tok:
+      - '0x5E000003'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-hiam-cpld.yaml
+      hash: fe8bd9228dff
+    - id: hw-board-i2c-access
+      title: I2C 器件访问失败（ALM-0x100000C9）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100000C9
+      sig:
+      - (?i)ALM-0x100000C9
+      - (?i)Failed to Access the I2C Device
+      tok:
+      - '0x100000C9'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-i2c-access.yaml
+      hash: 74ab37c56edd
     - id: hw-board-l1-linkdown
       title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic
       category: board
@@ -669,6 +723,43 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/board/hw-board-l1-linkdown.yaml
       hash: 6d6ab0d76a1c
+    - id: hw-board-mainboard-fault
+      title: 主板故障（ALM-0x100000AD）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x100000AD
+      sig:
+      - (?i)ALM-0x100000AD
+      - (?i)Mainboard Fault
+      tok:
+      - '0x100000AD'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-mainboard-fault.yaml
+      hash: 817b515a016c
+    - id: hw-board-memory-board-smi2
+      title: 内存板 SMI2 链路初始化错误（ALM-0x0E000005）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0E000005
+      sig:
+      - (?i)ALM-0x0E000005
+      - (?i)SMI2 training error
+      tok:
+      - '0x0E000005'
+      - VMSECH
+      platforms: []
+      file: knowledge/hardware/board/hw-board-memory-board-smi2.yaml
+      hash: 8aee35e45121
     - id: hw-board-mezzanine-fault
       title: Mezzanine 卡故障（ALM-0x1F000005）
       category: board
@@ -687,6 +778,186 @@ namespaces:
       platforms: []
       file: knowledge/hardware/board/hw-board-mezzanine-fault.yaml
       hash: c596ed92b31c
+    - id: hw-board-nand-endurance
+      title: NAND Flash 寿命低于阈值（ALM-0x1A00002F）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A00002F
+      sig:
+      - (?i)ALM-0x1A00002F
+      - (?i)NAND Flash endurance lower than threshold
+      tok:
+      - '0x1A00002F'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-nand-endurance.yaml
+      hash: b4f5ecf7b903
+    - id: hw-board-nand-failure
+      title: NandFlash 故障（ALM-0x1A00005B）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A00005B
+      sig:
+      - (?i)ALM-0x1A00005B
+      - (?i)NandFlash failure
+      tok:
+      - '0x1A00005B'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-nand-failure.yaml
+      hash: 55f733c9ea74
+    - id: hw-board-nand-predictive
+      title: NandFlash 预测性故障（ALM-0x1A000059）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A000059
+      sig:
+      - (?i)ALM-0x1A000059
+      - (?i)NandFlash Predictive failure
+      tok:
+      - '0x1A000059'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-nand-predictive.yaml
+      hash: 3a44ac46e618
+    - id: hw-board-nand-reserved-blocks
+      title: Nand Flash 预留块低于阈值（ALM-0x1A000031）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A000031
+      sig:
+      - (?i)ALM-0x1A000031
+      - (?i)Nand Flash预留块低于阈值
+      tok:
+      - '0x1A000031'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-nand-reserved-blocks.yaml
+      hash: aed52aac8e38
+    - id: hw-board-nand-write-threshold
+      title: NAND Flash 写入量超阈值（ALM-0x1A000043）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1A000043
+      sig:
+      - (?i)ALM-0x1A000043
+      - (?i)Data Written into NAND Flash Exceeds Threshold
+      tok:
+      - '0x1A000043'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-nand-write-threshold.yaml
+      hash: 1c30e73b9766
+    - id: hw-board-not-seated
+      title: 单板未插紧（ALM-0x1000001B）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x1000001B
+      sig:
+      - (?i)ALM-0x1000001B
+      - (?i)Board Not Firmly Seated
+      tok:
+      - '0x1000001B'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-not-seated.yaml
+      hash: 581cf64a7ea8
+    - id: hw-board-raid-comm-lost
+      title: RAID 扣卡控制器通信丢失（ALM-0x06000025）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x06000025
+      sig:
+      - (?i)ALM-0x06000025
+      - (?i)Communication with the RAID Controller Card Lost
+      tok:
+      - '0x06000025'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-raid-comm-lost.yaml
+      hash: 1b1d0d2e2e49
+    - id: hw-board-raid-fault
+      title: RAID 控制器卡故障（ALM-0x06000005）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x06000005
+      sig:
+      - (?i)ALM-0x06000005
+      - (?i)RAID controller card .* failure
+      tok:
+      - '0x06000005'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-raid-fault.yaml
+      hash: 334e8efbd8f0
+    - id: hw-board-raid-init-abnormal
+      title: RAID 控制器卡初始化异常（ALM-0x06000027）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x06000027
+      sig:
+      - (?i)ALM-0x06000027
+      - (?i)Initialization of the RAID Controller Card Abnormal
+      tok:
+      - '0x06000027'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-raid-init-abnormal.yaml
+      hash: 1f24294698d7
+    - id: hw-board-slot-number
+      title: 单板槽位号错误（ALM-0x10000019）
+      category: board
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x10000019
+      sig:
+      - (?i)ALM-0x10000019
+      - (?i)Incorrect Slot Number
+      tok:
+      - '0x10000019'
+      platforms: []
+      file: knowledge/hardware/board/hw-board-slot-number.yaml
+      hash: c89dd2cb6cbc
     - id: hw-ipmi-si-fail
       title: ipmi_si 驱动失败：device id demangle failed，ipmitool 不可用
       category: board
@@ -833,6 +1104,24 @@ namespaces:
       - A3-910C
       file: knowledge/hardware/chip/hw-chip-health-degraded.yaml
       hash: baedd0353b5b
+    - id: hw-chip-npu-mce-aer
+      title: NPU MCE/AER 不可纠正错误（ALM-0x5600001F）
+      category: chip
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x5600001F
+      sig:
+      - (?i)ALM-0x5600001F
+      - (?i)has triggered an uncorrectable error
+      tok:
+      - '0x5600001F'
+      platforms: []
+      file: knowledge/hardware/chip/hw-chip-npu-mce-aer.yaml
+      hash: 14a5ac6e3042
     - id: hw-chip-pfae-degraded
       title: PFAE 检测到 NPU 健康降级（0x5600001D）
       category: chip
@@ -1436,6 +1725,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-dimm-vpp-under.yaml
       hash: 890eceedcdc5
+    - id: hw-power-fan-backplane
+      title: 风扇背板电源故障（ALM-0x18000003）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x18000003
+      sig:
+      - (?i)ALM-0x18000003
+      - (?i)风扇背板电源故障
+      tok:
+      - '0x18000003'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-fan-backplane.yaml
+      hash: 8a9d4c2a8f74
     - id: hw-power-hiam-overvoltage
       title: HiAM 过压（ALM-0x5E000007）
       category: power
@@ -1711,6 +2018,24 @@ namespaces:
       platforms: []
       file: knowledge/hardware/power/hw-power-pcie-cpu-overtemp.yaml
       hash: d842e5510b93
+    - id: hw-power-pcie-cpu-temp-minor
+      title: PCIe 标卡 CPU 温度过高（轻微，ALM-0x0800000D）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-0x0800000D
+      sig:
+      - (?i)ALM-0x0800000D
+      - (?i)PCIe标卡CPU温度过高
+      tok:
+      - '0x0800000D'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-pcie-cpu-temp-minor.yaml
+      hash: ea37c0d3402b
     - id: hw-power-pcie-temp-read-fail
       title: PCIe 标卡温度读取失败（ALM-0x08000005）
       category: power
@@ -1766,6 +2091,24 @@ namespaces:
       - A2-910B
       file: knowledge/hardware/power/hw-power-psu-contact.yaml
       hash: d65b1d43e7fd
+    - id: hw-power-psu-fan-fault
+      title: 电源模块风扇故障（ALM-101228）
+      category: power
+      tags:
+      - 硬件告警
+      compat: ''
+      confidence:
+        score: null
+      symptoms:
+      - iBMC 上报 ALM-101228
+      sig:
+      - (?i)ALM-101228|101228
+      - (?i)The fan of PSU .* is faulty
+      tok:
+      - '101228'
+      platforms: []
+      file: knowledge/hardware/power/hw-power-psu-fan-fault.yaml
+      hash: 9002cc76f0e2
     - id: hw-power-psu-prewarning
       title: PSU 预警（ALM-0x0300000B）
       category: power
