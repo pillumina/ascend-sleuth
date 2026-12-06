@@ -1294,9 +1294,20 @@ async function loadPackages() {
     const rows = (data.packages || []).filter((item) => !q ||
       [item.displayName, item.experimentName, item.packageId, item.algorithm?.id]
         .join(' ').toLowerCase().includes(q));
-    box.innerHTML = `<section class="card"><div class="spread"><h2>历史执行包（${data.count}）</h2>
-      <button class="btn ghost" data-act="packages-import">导入 zip</button></div>
-      <p class="small muted">原始包只读；恢复/派生都会生成新草稿，不改历史包。路径：<span class="mono">${esc(data.root)}</span></p>
+    box.innerHTML = `<section class="card"><div class="spread"><h2>执行包管理（${data.count}）</h2>
+      <div class="row"><button class="btn ghost" data-act="packages-refresh">刷新扫描</button>
+        <button class="btn ghost" data-act="copy-text" data-value="${esc(data.root)}">复制存储目录</button></div></div>
+      <p class="small muted">统一存储目录：<span class="mono">${esc(data.root)}</span></p>
+      <p class="small dim">每个执行包是独立文件夹；原始包只读，恢复/派生生成新草稿，不改历史包。</p>
+      <div class="row" style="margin:10px 0">
+        <input class="input grow" id="packageDirImport" placeholder="粘贴包含 package.yaml 的绝对目录路径">
+        <button class="btn primary" data-act="packages-import-dir">从目录导入</button>
+      </div>
+      <details class="small" style="margin-bottom:8px"><summary>高级迁移：ZIP 导入/导出</summary>
+        <div class="row" style="margin-top:6px"><input class="input grow" id="packageZipImport" placeholder="zip 绝对路径">
+          <button class="btn ghost" data-act="packages-import">导入 zip</button></div>
+        <p class="dim">ZIP 仅用于跨机迁移；同机交付优先直接使用目录。</p>
+      </details>
       <input class="input" data-package-search value="${esc(S.packageQuery || '')}" placeholder="按实验名称、算法或 Package ID 搜索" style="margin-bottom:8px">
       <div class="list" style="max-height:320px;overflow:auto">${rows.map((item) => `
         <div class="list-item" data-act="package-open" data-id="${esc(item.packageId)}" style="cursor:pointer">
@@ -1343,10 +1354,14 @@ async function openPackageLifecycle(id) {
         <button class="btn" data-act="package-restore" data-id="${esc(id)}">恢复为草稿</button>
         <button class="btn" data-act="package-rerun" data-id="${esc(id)}">生成独立 Run</button>
         <button class="btn ghost" data-act="package-derive" data-id="${esc(id)}">派生新包</button>
-        <button class="btn ghost" data-act="package-export" data-id="${esc(id)}">导出 zip</button>
-        <button class="btn ghost" data-act="package-migrate" data-id="${esc(id)}">检查换行迁移</button>
         <button class="btn ghost" data-act="copy-detail-task" data-id="${esc(id)}">复制完整 Agent 指令</button>
       </div>
+      <details class="small" style="margin-top:8px"><summary>高级迁移：ZIP 导出 / 换行迁移</summary>
+        <div class="row" style="margin-top:6px">
+          <button class="btn ghost" data-act="package-export" data-id="${esc(id)}">导出 zip</button>
+          <button class="btn ghost" data-act="package-migrate" data-id="${esc(id)}">检查换行迁移</button>
+        </div>
+      </details>
       ${renderRunCommand(detail)}
       <div id="deriveEditor"></div>
       <details style="margin-top:8px"><summary class="small">文件与原始条件</summary>
@@ -1359,12 +1374,22 @@ async function openPackageLifecycle(id) {
 
 function runCommand(pkg) {
   if (pkg.runCommand) return pkg.runCommand;
+  if (!(pkg.functional || pkg.experimentKind === 'functional' || pkg.manifest?.functional)) return '';
   const quote = (v) => "'" + String(v).replaceAll("'", "''") + "'";
   return `python ${quote(S.boot.root.replaceAll('\\', '/') + '/scripts/rsi_workspace.py')} run --package ${quote(pkg.id || pkg.packageId)} --driver functional --root ${quote(S.boot.root)} --base ${quote(S.boot.base)}`;
 }
 
 function renderRunCommand(pkg) {
   const command = runCommand(pkg);
+  if (!command) {
+    if (pkg.experimentKind === 'unknown') {
+      return '<h3>执行类型未知</h3><p class="small muted">这是旧包，无法可靠区分真实实验与 functional 验收。先恢复为草稿并重新选择类型，再生成新包；不要直接执行旧命令。</p>';
+    }
+    const task = pkg.agentTask || '';
+    const match = task.match(/```bash\n([\s\S]*?)```/);
+    return `<h3>真实模型实验执行</h3><p class="small muted">按 AGENT-TASK.md 的真实入口执行；不要使用 functional 命令。页面不调度任务。</p>
+      ${match ? `<pre class="block">${esc(match[1].trim())}</pre><button class="btn" data-act="copy-agent-task">复制完整 Agent 指令</button>` : '<p class="small dim">AGENT-TASK.md 没有可展示的命令。</p>'}`;
+  }
   return `<h3>从终端完整执行</h3><p class="small muted">在 PowerShell 中运行下列命令。每次创建独立 Run，通过现有实验状态机执行；functional 为确定性功能驱动，不代表模型收益或研究结论。页面不调度任务。</p><pre class="block">${esc(command)}</pre><button class="btn" data-act="copy-run-command" data-command="${esc(command)}" style="margin-top:8px">复制命令</button>`;
 }
 
@@ -2448,6 +2473,16 @@ document.addEventListener('click', async (event) => {
     catch (_) { toast('请从命令框手动复制。', 'bad'); }
   }
   else if (act === 'check-materials') renderMaterials(S.token);
+  else if (act === 'packages-refresh') { await loadPackages(); }
+  else if (act === 'packages-import-dir') {
+    const path = $('#packageDirImport')?.value.trim();
+    if (!path) { toast('粘贴包含 package.yaml 的绝对目录路径', 'bad'); return; }
+    try {
+      const data = await api('packages/import-dir', { path });
+      toast(`已${data.reused ? '复用' : '导入'} ${data.packageId}`, 'ok');
+      await loadPackages();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
   else if (act === 'package-export') {
     const path = prompt('导出 zip 的绝对路径');
     if (!path) return;
@@ -2467,8 +2502,8 @@ document.addEventListener('click', async (event) => {
     } catch (err) { toast(err.message, 'bad'); }
   }
   else if (act === 'packages-import') {
-    const path = prompt('要导入的 zip 绝对路径');
-    if (!path) return;
+    const path = $('#packageZipImport')?.value.trim();
+    if (!path) { toast('粘贴 zip 绝对路径', 'bad'); return; }
     try {
       const data = await api('packages/import', { path });
       toast(`已导入 ${data.packageId}`, 'ok');

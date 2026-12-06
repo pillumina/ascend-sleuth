@@ -340,6 +340,10 @@ def api_package_export(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]
                                     _required(payload, "path"))
 
 
+def api_package_import_directory(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return lifecycle.import_directory(ws, _required(payload, "path"))
+
+
 def api_package_import(ws: Workspace, payload: Dict[str, Any]) -> Dict[str, Any]:
     return lifecycle.import_package(ws, _required(payload, "path"),
                                     root=payload.get("root"), base=payload.get("base"))

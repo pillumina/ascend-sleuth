@@ -556,6 +556,52 @@ def export_package(ws: Workspace, package_id: str, destination: str) -> Dict[str
             "status": info["integrity"]["status"]}
 
 
+def import_directory(ws: Workspace, source_dir: str) -> Dict[str, Any]:
+    """把一个包含 package.yaml 的本地目录纳入统一 packages 存储。
+
+    不改清单内容，因此 Package ID、摘要和历史绑定保持不变；只拒绝符号链接、
+    清单外路径和摘要不一致，复制后仍由 inspect_package 判断是否可复现。
+    """
+    source = Path(source_dir).expanduser().resolve()
+    manifest_path = source / "package.yaml"
+    if not source.is_dir() or not manifest_path.is_file():
+        raise WorkspaceError("E_NO_PACKAGE", "目录不存在或缺少 package.yaml")
+    for item in source.rglob("*"):
+        if item.is_symlink():
+            raise WorkspaceError("E_SYMLINK", f"目录包含符号链接：{item}")
+    raw = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise WorkspaceError("E_PACKAGE", "package.yaml 不是对象")
+    claimed = str(raw.pop("digest", ""))
+    actual = _manifest_digest(raw)
+    if not claimed or claimed != actual:
+        raise WorkspaceError("E_PACKAGE_TAMPERED", "目录包清单摘要与内容不一致")
+    package_id = str(raw.get("id") or source.name)
+    if not package_mod.NAME_RE.fullmatch(package_id):
+        raise WorkspaceError("E_ARGS", "package.yaml 的 id 不是合法 Package ID")
+    target = _package_dir(ws, package_id)
+    if target.exists():
+        existing = _load(ws, package_id)
+        if existing.get("digest") == claimed:
+            return {"schema": SCHEMA, "packageId": package_id, "path": str(target),
+                    "reused": True, "integrity": inspect_package(ws, package_id)["integrity"]}
+        raise WorkspaceError("E_PACKAGE_EXISTS", "同名 Package ID 已存在且摘要不同")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = target.with_name(".import-" + package_id)
+    if staging.exists():
+        shutil.rmtree(staging)
+    ignore = shutil.ignore_patterns("state.json", "state.json.lock", "run.yaml",
+                                    "RUN-TASK.md", "results.json", "*.lock")
+    shutil.copytree(source, staging, ignore=ignore, symlinks=False)
+    if target.exists():
+        shutil.rmtree(staging)
+        raise WorkspaceError("E_PACKAGE_EXISTS", "导入目标已存在")
+    staging.rename(target)
+    return {"schema": SCHEMA, "packageId": package_id, "path": str(target),
+            "reused": False, "integrity": inspect_package(ws, package_id)["integrity"],
+            "note": "目录包已复制到统一 packages 目录；原目录未修改。"}
+
+
 def import_package(ws: Workspace, archive_path: str,
                    root: Optional[str] = None, base: Optional[str] = None) -> Dict[str, Any]:
     source = Path(archive_path).expanduser().resolve()

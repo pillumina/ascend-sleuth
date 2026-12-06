@@ -3,6 +3,7 @@
 
 import tempfile
 import copy
+import shutil
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -137,6 +138,18 @@ class PackageLifecycleTest(unittest.TestCase):
         self.assertNotEqual(imported["packageId"], built["id"])
         self.assertEqual(imported["source"]["packageId"], built["id"])
         self.assertTrue(Path(imported["path"], "package.yaml").is_file())
+
+    def test_directory_import_keeps_identity(self):
+        built = package.build_package(self.ws, self.draft)
+        source = Path(self.temp.name) / "handoff" / built["id"]
+        shutil.copytree(built["path"], source)
+        shutil.rmtree(built["path"])
+        imported = package_lifecycle.import_directory(self.ws, str(source))
+        self.assertEqual(imported["packageId"], built["id"])
+        self.assertFalse(imported["reused"])
+        self.assertEqual(imported["integrity"]["status"], "reproducible")
+        again = package_lifecycle.import_directory(self.ws, str(source))
+        self.assertTrue(again["reused"])
 
     def test_tampered_seed_is_inconsistent(self):
         built = package.build_package(self.ws, self.draft)

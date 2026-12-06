@@ -323,7 +323,8 @@ V2 先修“设置了但没被消费”，再开放表单。
 - **恢复**：从包恢复草稿，即使没有实验记录；Seed 源文件缺失时用包内 `seed/candidate.*` 作为内联内容，并保留 `sourcePackage`。
 - **重跑**：复制包到 `workspace/runs/<runId>`，生成 `run.yaml` 与改写过路径的 `RUN-TASK.md`；原包不变。`record_result` 支持显式 `runId`，同一 `runId + packageId + origin` 重试会返回已有记录。
 - **派生**：`changes` 用点路径改草稿（如 `override.params.population`），生成新包并写 `provenance.parentPackageId / parentPackageDigest / changedVariables`；原包不改。
-- **导出/导入**：导出 zip 带每个文件摘要与源 root/base；导入先校验 `export.yaml` 与包清单，再重映射 root/base、重算清单摘要，生成 `-imported-<digest>` 新包。样本/代码变化仍由完整性检查标出，不静默替换。
+- **默认交付**：执行包以本地独立文件夹交付；执行包页提供“从目录导入”，粘贴含 `package.yaml` 的绝对路径，校验清单摘要后复制到统一 `workspace/packages`，不改原目录。
+- **ZIP 迁移**：导出/导入放在默认折叠的高级迁移区。导出 zip 带每个文件摘要与源 root/base；导入先校验 `export.yaml` 与包清单，再重映射 root/base、重算清单摘要，生成 `-imported-<digest>` 新包。样本/代码变化仍由完整性检查标出，不静默替换。
 - **联动**：`runs` 来自 RSIStore 的 `proposal_snapshot.binding`；实验比较、历史草稿和候选追踪继续使用同一套记录。
 
 ```bash

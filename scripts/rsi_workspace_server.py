@@ -29,7 +29,8 @@ from evolve.workspace.api import (
     api_experiments_changes, api_changes_detail, api_changes_diff,
     api_changes_delivery, api_delivery_link, api_delivery_refresh,
     api_packages, api_package_detail, api_package_restore, api_package_rerun,
-    api_package_derive, api_package_export, api_package_import, api_package_migrate)
+    api_package_derive, api_package_export, api_package_import,
+    api_package_import_directory, api_package_migrate)
 
 MAX_BODY = 4 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parents[1] / "web" / "rsi-workspace"
@@ -183,6 +184,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             "packages/derive": lambda w, p: api_package_derive(w, p),
             "packages/export": lambda w, p: api_package_export(w, p),
             "packages/import": lambda w, p: api_package_import(w, p),
+            "packages/import-dir": lambda w, p: api_package_import_directory(w, p),
             "packages/migrate": lambda w, p: api_package_migrate(w, p),
             "experiments/detail": lambda w, p: api_experiments(w, p),
             "experiments/compare": lambda w, p: api_compare(w, p),

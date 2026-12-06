@@ -157,6 +157,8 @@ def cmd_packages(args) -> int:
         return _print(lifecycle_mod.export_package(ws, args.id, args.path), True)
     if action == "import":
         return _print(lifecycle_mod.import_package(ws, args.path), True)
+    if action == "import-dir":
+        return _print(lifecycle_mod.import_directory(ws, args.path), True)
     if action == "migrate":
         return _print(migrate_mod.migrate(ws, args.id, apply=args.apply), True)
     raise WorkspaceError("E_ARGS", f"未知 packages 动作：{action}")
@@ -307,7 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
     pkgs = sub.add_parser("packages", help="执行包生命周期：扫描/恢复/派生/重跑/导入导出",
                           parents=[common])
     pkgs.add_argument("action", choices=["list", "detail", "restore", "rerun",
-                                         "derive", "export", "import", "migrate"])
+                                         "derive", "export", "import", "import-dir", "migrate"])
     pkgs.add_argument("--id", default=None)
     pkgs.add_argument("--apply", action="store_true", help="迁移默认 dry-run；显式确认才写新包")
     pkgs.add_argument("--changes", default=None, help="派生变量 JSON 文件")
