@@ -351,48 +351,53 @@ python3 scripts/rsi_workspace.py packages import --path /tmp/pkg.zip
 
 ## 16 从首页完成一次功能验收实验
 
-下面的实验是**确定性的功能验收**，不是模型驱动的算法效果实验。它使用真实 GEPA 状态机、真实样本 ID 和真实 Seed，但 Proposer/Evaluator 是预设的。
+本教程使用真实 GEPA 状态机，Proposer/Evaluator 使用显式的确定性功能驱动。评分只检查候选中的功能标记数量，不评价诊断质量。结果自动记为 `origin=execution / decision=insufficient`；不产生 Gate accept 或发布授权。
 
-启动隔离环境：
+### 准备与启动
 
-```bash
-export SLEUTH_RSI_STORE_PATH="$PWD/.s2-replay/evolve-v2-acceptance/rsi-events.jsonl"
-python3 scripts/workspace_acceptance.py
-python3 scripts/rsi_workspace.py serve --port 8799 --base "$PWD/.s2-replay/evolve-v2-acceptance"
-```
-
-Windows PowerShell：
+从当前开发检出的根目录运行。先设专用运行目录，避免把功能样本放进业务评估记录。PowerShell：
 
 ```powershell
-$env:SLEUTH_RSI_STORE_PATH="$PWD\.s2-replay\evolve-v2-acceptance\rsi-events.jsonl"
-python scripts/workspace_acceptance.py
-python scripts/rsi_workspace.py serve --port 8799 --base "$PWD\.s2-replay\evolve-v2-acceptance"
+$acceptanceBase = 'D:/working/ascend-sleuth/.s2-replay/evolve/workspace-v2-implementation/acceptance'
+python scripts/workspace_acceptance.py --base $acceptanceBase
+python scripts/rsi_workspace.py serve --port 18898 --base $acceptanceBase
 ```
 
-浏览器打开 `http://127.0.0.1:8799/`。
+Linux 的命令相同，把目录换成本机绝对路径。浏览器打开 `http://127.0.0.1:18898/`。材料准备入口只创建 4 个明确标记的功能样本，不创建候选、实验或结果。执行后应在材料页看见它们的真实绝对路径。
 
-1. 左侧点「实验记录」，能看到 `Workspace V2 deterministic acceptance`；`origin=manual`，不是正式研究。
-2. 点「Proposal 追踪」；左栏只有这条验收实验，中栏应出现 `acceptance-a` 与 `acceptance-b` 两个 Run。
-3. 中栏 `acceptance-a` 的 `seed → c1`、`acceptance-b` 的 `seed → c1 → c2` 就是真实 Parent 关系；没有记录的边不会显示。
-4. 点 `c2`：右侧 Candidate 为 `acceptance-b/gepa_candidate/c2`，Parent 为 `c1`，评分两个样本均为 1。
-5. 点 `Parent Diff` 看本次修改，点 `Seed Diff` 看相对初始 Seed 的累计修改；`Unified`/`Side-by-side` 切换。
-6. 点「查看实验记录」回到原实验；点「用此候选作新 Seed」生成新草稿，原历史不改。
-7. 左栏筛选 `origin`、搜索标题或 Target，确认能区分 execution/probe/manual。
-8. 切到「执行包管理」，打开包详情，Runs 处可回到实验记录；无关联时明确显示“没有记录”。
-9. 切到「理解 RSI」，点「看真实候选实例」回到同一棵树。
-10. Seed 页选择 `skills/diagnose/SKILL.md` 第 1–20 行，Region 选 `diagnose.routing_hints`；预览会显示选区与完整上下文。
-11. 配置页创建 Arms：`A population=2`、`B population=4`；随机种子是共享的，不是每 Arm 独立。
-12. 材料页选择 `eval` 样本；材料详情能看到真实路径、文件数、有效样本数和文件列表。
-13. 生成执行包；`package.yaml` 的 `arms` 应包含 A/B 和 `population`，`seed/seed.json` 的 `selection` 应与页面一致。
-14. 把 `AGENT-TASK.md` 交给 Agent/CLI；本轮验收使用的是 `workspace_acceptance.py`，不是 Agent。
-15. 记录写回后用「实验记录 → Proposal 追踪」查看候选；Gate 仍是 `insufficient`，不要读成算法失败或成功。
-16. 历史包在「执行包管理」读取、恢复、派生；原包只读。
-17. 换行不一致的旧包点「检查换行迁移」，先 dry-run，再确认生成新包。
+### 选择 Seed、材料与变量
 
-常见错误：切实验后右侧仍显示旧详情（应清空重新选）；把 `origin=execution` 当成正式实验（执行包也可能只是开发验证）；把 Store proposal 当成完整搜索树（只有最终 Proposal 时树就是单节点）。
+1. 在「算法与目标」选 GEPA、skill，目标组件填写 `skills/diagnose/SKILL.md`。
+2. 在「种子候选」选同名文件。可在原文选中文字后点「将原文选区设为行范围」，或直接填起止行。本教程采用第 1–20 行，Region 选 `diagnose.routing_hints`。点「用这个作为种子」。也可用「内联文本」粘贴内容；更改文本后，采用时会检查当前内容。
+3. 在「配置 → 实验覆盖」设共享随机种子 7，新增 A/B 两个 GEPA Arm，population 分别设为 4/8，各自 target_runs 设为 40。Primary Arm 选 B，组合用 parallel，最终复评角色选 dev。
+4. 在「实验材料 → 算法需求与绑定」将 `FUNCTIONAL-SEARCH-3/7` 绑定到 eval，将 `FUNCTIONAL-REVIEW-3/7` 绑定到 dev。这里 eval 是 GEPA 搜索样本；dev 是本实验另选的独立复评样本。test/regression 不允许进入这些搜索角色。
+5. 在「数据来源」点「运行时样本队列」，查看绝对路径、用途、格式和限制。点「查看真实样本」可看内容。功能样本不能作为业务 Ground Truth。
+6. 在「生效值与差异」确认编译值 A=4、B=8、seed=7、两臂预算=40。编译器与执行包共用实现。
+7. 在「实验约束」查看 Target 路径、选区及 Policy。路径、大小和文本语法进入执行校验；Region 的语义限制仍需执行 Agent/人工评审。
 
-验收树：
+### 生成并完整执行
 
-![验收 Candidate Tree](../screenshots/rsi-workspace-v2/08-acceptance-tree.png)
+在「执行包」点「生成执行包」。就绪后复制「从终端完整执行」中的命令。命令包含当前检出、运行目录和包 ID；应使用页面中的实际值。
 
-![验收 Seed Diff](../screenshots/rsi-workspace-v2/09-acceptance-seed-diff.png)
+```powershell
+python scripts/rsi_workspace.py run --package <实际包ID> --driver functional --root <当前检出绝对路径> --base <运行目录绝对路径> --json
+```
+
+此命令创建独立 Run，依次调用现有 `ExperimentSession.next_action/apply`，保存原生状态及动作，完成后自动回写。无需手填 `results.template.json`。业务模型仍使用原有 `experiment arms init/next/apply/result` 驱动，不使用 functional 评分器。
+
+运行返回 `runId`、`experimentId`、`runPath`。包在 `<base>/workspace/packages/<packageId>`，Run 在 `<base>/workspace/runs/<runId>`；样本在 `<base>/samples`，记录在 `<base>/rsi-events.jsonl`。`state.json` 保存每臂原生候选；`actions.json` 保存动作及输出；`results.json` 由状态生成。恢复及回写会重放功能动作，校验结果身份、配置、预算和评分。
+
+### 查看结果、恢复及派生
+
+1. 打开「Proposal 追踪」，选择返回的实验。A 应有 seed→c1→c2→c3，B 应有 seed→c1→…→c7；节点数含初始 Seed。
+2. 选 B/c3，核对 Parent=c2、SEARCH-3=1、SEARCH-7=0，Feedback 中 generation=3。Parent Diff 是本次新增标记；Seed Diff 是累计 3 个标记。可切 Unified/Side-by-side。
+3. 打开「执行包管理」，选择原包。「恢复为草稿」会使用包内冻结文本及条件，不重新读取当前 Seed 文件。有效配置仍为 4/8、共享 seed=7。
+4. 回原包点「派生新包」，只将 B population 从 8 改为 6。待提交及实际差异都应只有 `arms.1.params.population: 8 → 6`。原包与旧 Run 绑定不变。
+5. 点「生成独立 Run」只准备副本；按显示的 `--run` 命令执行，才会产生完成状态。同一 Run 重试复用结果；再次以 `--package` 执行创建新的独立 Run。
+6. 有两次完成实验后，在「实验对比」选择记录，查看逐样本评分及条件差异。确定性程序生成对比；解释不替代测量。
+
+### 边界与排错
+
+包完整性包含实际文件集合、样本、RSI Python 依赖和配置。代码版本或依赖变化时显示 `needs_rebind`；内容变化显示 `inconsistent`。原包继续可读，但不能直接重跑。缺失记录显示未记录，不能按时间或标题补造 PR、Diff 或评分。
+
+AlphaEvolve 自定义程序 Seed 仍报 `E_SEED_UNCONSUMED`；多文件 Seed 未开放。完整材料仓库、Web 调度器和自动 PR 操作不在此次范围。Architecture Explorer 的消费者说明及停止条件还有补充空间，详见根目录 `REVIEW_LEDGER.md`。

@@ -50,7 +50,20 @@ def write_text_atomic(path: Path, text: str) -> None:
     import uuid
     tmp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     tmp.write_text(text, encoding="utf-8", newline="")
-    tmp.replace(path)
+    # Windows readers may briefly hold a handle without FILE_SHARE_DELETE.
+    import time
+    try:
+        for attempt in range(40):
+            try:
+                tmp.replace(path)
+                return
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.025)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def dump_yaml(data: Any) -> str:

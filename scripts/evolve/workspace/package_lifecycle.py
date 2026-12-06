@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
-from .context import RUNTIME_DIRNAME, Workspace, WorkspaceError, sha256_text
+from .context import RUNTIME_DIRNAME, Workspace, WorkspaceError, sha256_text, write_text_atomic
 from . import package as package_mod
 from .integrity import exclusive, file_sha, digest, dependencies, execution_files
 from .seeds import head_rev
@@ -535,7 +535,7 @@ def import_package(ws: Workspace, archive_path: str,
     with zipfile.ZipFile(source) as archive:
         infos = archive.infolist()
         names = [item.filename for item in infos]
-        if len(names) != len(set(names)):
+        if len(names) != len({name.casefold() for name in names}):
             raise WorkspaceError("E_EXPORT", "压缩包含重复文件")
         total = sum(max(0, item.file_size) for item in infos)
         if total > 200 * 1024 * 1024:
@@ -553,7 +553,10 @@ def import_package(ws: Workspace, archive_path: str,
         for name in names_set:
             win = PureWindowsPath(name)
             if (name.startswith("/") or ".." in Path(name).parts or "\\" in name
-                    or win.drive or win.is_absolute()):
+                    or win.drive or win.is_absolute() or ":" in name
+                    or any(part.endswith((".", " ")) or
+                           part.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *[f"COM{i}" for i in range(1, 10)], *[f"LPT{i}" for i in range(1, 10)]}
+                           for part in name.split("/"))):
                 raise WorkspaceError("E_EXPORT", f"压缩包含不安全路径：{name}")
         allowed = {"export.yaml", *[str(item.get("path") or "")
                                     for item in export.get("files") or []]}
@@ -607,12 +610,12 @@ def import_package(ws: Workspace, archive_path: str,
     final = target_base / RUNTIME_DIRNAME / "packages" / new_id
     if not final.resolve().is_relative_to((target_base / RUNTIME_DIRNAME / "packages").resolve()):
         raise WorkspaceError("E_EXPORT", "导入目标越界")
-    if final.exists():
-        shutil.rmtree(tmp)
-        raise WorkspaceError("E_PACKAGE_EXISTS", f"导入目标已存在：{new_id}")
-    tmp.rename(final)
-    (final / "package.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True,
-                                                       sort_keys=False), encoding="utf-8")
+    write_text_atomic(tmp / "package.yaml", yaml.safe_dump(raw, allow_unicode=True, sort_keys=False))
+    with exclusive(target_base / RUNTIME_DIRNAME / "locks" / ("import-" + new_id + ".lock")):
+        if final.exists():
+            shutil.rmtree(tmp)
+            raise WorkspaceError("E_PACKAGE_EXISTS", f"导入目标已存在：{new_id}")
+        tmp.rename(final)
     return {"schema": SCHEMA, "packageId": new_id,
             "path": str(final), "remapped": {"root": str(target_root), "base": str(target_base)},
             "source": export, "integrity": inspect_package(Workspace(target_root, target_base), new_id)["integrity"],

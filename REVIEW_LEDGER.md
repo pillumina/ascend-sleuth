@@ -31,3 +31,47 @@
 | T04前端 | b1d8de41 | 已实施，等待浏览器验收 |
 
 T02/T05集成新增正常run CLI，直接使用ExperimentSession的动作，不手拼候选。完成后保留各Arm原生State、实际动作及输入消费证据，结果自动从状态生成并绑定Run；功能材料与业务评估分离。
+
+## 轮次 2：冻结 89d7e178 的四角色独立审核
+
+Architecture、Integrity、UX、E2E 均为实际独立 Subagent。前三轮曾遇审核额度限制；本轮重新调用独立审核者，不沿用未完成审核作为通过证据。审核者在外部临时目录复跑反例。主 Agent 依据证据修复，未调整 AC。
+
+| Finding | 证据 | 修复 | 独立结论 |
+|---|---|---|---|
+| AR-T01-01–04 | 清单外 Seed、缺 Seed、遗漏入口依赖、多次读 Seed | 89d7e178 | Architecture 在 89d、60a 均关闭 |
+| AR-T01-05 | 嵌套 seed/package.yaml 未入集合 | 60a7a6bc | 60a 独立关闭 |
+| AR-T01-06 | 共享 seed 派生冲突，首修给 baseline 加未知参数 | 60a7a6bc、521c35d4 | 等待最新冻结复核 |
+| AR-T01-07 | samples.eval 修改被静默覆盖 | 60a7a6bc | 空 eval 明确 E_ARGS，独立关闭 |
+| IR-V2-01 | 零动作 done、手填 State 可作为 execution 回写 | 60a7a6bc | 零动作、Spec/Seed、动作输出篡改均独立拒绝，关闭 |
+| E2E-V2-01 | run 完成后 args.json 缺失而退出 1 | 60a7a6bc | CLI/--json 正常，独立关闭 |
+| E2E-V2-02 | AGENT-TASK 缺 root/base，复制后找不到包 | 60a7a6bc | 复制命令完整执行，独立关闭 |
+| E2E-V2-03 | CP1252 输出中文报错 | 60a7a6bc | 准备入口 CP1252 实测关闭 |
+| UX-V2-01 | 内联 Seed 在配置页误报未选 | 60a7a6bc | 待最新浏览器复核 |
+| UX-V2-02 / P2 | 架构页缺当前算法停止条件、消费者引用细节 | 未修 | 非阻塞；保留后续独立任务，不据此声称全部 UX 需求完成 |
+
+## 轮次 3：冻结 60a7a6bc 的独立复核
+
+Architecture 用 git archive，E2E 用临时 clone，Integrity 用独立 git archive 复跑。期间开发检出 HEAD 改变造成的 needs_rebind 已明确排除，不当作产品失败，也不把漂移版本算冻结测试。
+
+| Finding | 证据 | 修复措施 | 独立复测状态 |
+|---|---|---|---|
+| IR-V2-02（Architecture 同时复现） | 真动作完成后篡改 algorithm/target_component/budget，重算公开摘要仍能首次写 execution | 从同一结果构造函数生成预期完整 payload，逐项比较；不只核对分数 | 待最新冻结复核 |
+| E2E-V2-04 | Windows 两 Run 两派生并发偶发 WinError5；持有 run.yaml 读句柄可复现 | 原子替换对暂时 PermissionError 有界重试，保留写入完整性 | 待最新冻结并发复核 |
+| AR-ZIP-01 | 大小写别名 ZIP 入口接收后标 inconsistent | 解压前拒绝大小写别名、Windows 特殊路径；导入清单先写入暂存目录再互斥发布 | 待最新冻结复核 |
+
+60a7a6bc 相关测试 153 项通过；独立 Reviewer 仍判 FAIL，原因已列。测试全通过没有覆盖上述新反例。新增回归覆盖完整结果元数据、文件名别名和短暂读占用。
+
+## 实施任务与验收证据
+
+| Task | 交付 | 当前状态 |
+|---|---|---|
+| T01 | 9e1d1b97、89d7e178、60a7a6bc 及后续修复 | 代码已实现，等待最终冻结审核 |
+| T02 | d0b380d8、89d7e178、60a7a6bc | 正常 Run 实际动作、恢复、自动回写已执行 |
+| T03 | d0b380d8、60a7a6bc、521c35d4 | scope/token/protected/sequential 已独立反例验证，派生修复待复核 |
+| T04 | b1d8de41、60a7a6bc | 浏览器原文、Arms、生效值、材料及派生已操作；UX02 后续 |
+| T05 | 89d7e178 | 浏览器实际 13 节点、12 完整、10 Parent，双 Diff 对应原生 State |
+| T06 | 本文件、教程第 16 节、运行时审核与浏览器证据 | 最终 commit 验收待执行，尚未推送 |
+
+开发阶段实际浏览器实验：`EX-P-R-20261206115939-f6962ce9a765`，Package `draft-mxbavjxk-3185dba2`。A 有 4 个候选、B 有 8 个候选，含初始 Seed；B/c3 的 Parent=c2，SEARCH-3=1、SEARCH-7=0，Feedback generation=3。派生 B population 8→6 的实际差异只有 arms.1.params.population。运行时证据在主检出 `.s2-replay/evolve/workspace-v2-implementation/`，不是手拼候选记录。
+
+该实验生成于 60a7a6bc。后续提交改变检出版本后旧包应 needs_rebind；历史仍绑定原包。最终验收将重新生成包并执行，不覆盖旧记录。

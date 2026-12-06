@@ -92,6 +92,39 @@ def functional_action(action, sample):
     raise WorkspaceError("E_FUNCTIONAL_ACTION", "功能驱动不支持动作：" + str(action.get("kind")))
 
 
+def _result_payload(session, manifest, before, after):
+    run_id = session.run_id
+    arms = session.result()["arms"]
+    primary = next((a for a in arms if a["arm"] == session.spec.primary_arm), arms[-1])
+    ids = sorted(after)
+    experiment = validate_experiment({
+        "target_kind": session.spec.target, "target_component": session.spec.component,
+        "algorithm": primary["loop"], "algorithm_version": "functional-driver-v1",
+        "execution": "library", "eval_profile_id": "arena", "eval_ready": True,
+        "exploratory": True, "decision": "insufficient", "samples": ids,
+        "summary": "确定性功能验收 · " + run_id,
+        "baseline": {"score": sum(before.values()) / len(ids), "samples": ids, "per_sample": before},
+        "candidate": {"score": sum(after.values()) / len(ids), "samples": ids, "per_sample": after},
+        "seed": session.spec.seed, "budget": {a.name: a.budget for a in session.spec.arms},
+    })
+    payload = {
+        "runId": run_id,
+        "proposal": {"id": "P-" + run_id, "target": session.spec.target,
+                     "component": session.spec.component, "status": "evaluated",
+                     "summary": "Functional run output; no release authorization"},
+        "experiment": experiment,
+        "conclusion": {"decision": "insufficient", "reason": "确定性功能验收，不证明模型效果或正式 Gate 通过",
+                       "cost": {"functional": True},
+                       "metrics": {"functional": True, "arms": arms,
+                                   "cost_dimensions": {"tokens": {"baseline": 0, "candidate": sum((a.get("measurements") or {}).get("tokens") or 0 for a in arms)}}}},
+        "tasks": {"samples": [{"id": sid} for sid in ids]},
+        "collected": {"arms": {"baseline": ids, "candidate": ids}},
+        "decision": "insufficient",
+        "inputs": copy.deepcopy(manifest["snapshot"]),
+    }
+    return payload
+
+
 def verify_run(ws, run_id, package_id, package_digest, payload):
     directory = ws.runtime_path("runs", run_id)
     path = directory / "run.yaml"
@@ -136,8 +169,8 @@ def verify_run(ws, run_id, package_id, package_digest, payload):
         actual = experiment.get(key) or {}
         if not expected or actual.get("per_sample") != expected or actual.get("score") != sum(expected.values()) / len(expected):
             raise WorkspaceError("E_EXECUTION_EVIDENCE", "逐样本结果与实际动作不一致")
-    if experiment.get("seed") != session.spec.seed or payload.get("inputs") != manifest["snapshot"]:
-        raise WorkspaceError("E_EXECUTION_EVIDENCE", "结果输入与冻结包不一致")
+    if payload != _result_payload(session, manifest, before, after):
+        raise WorkspaceError("E_EXECUTION_EVIDENCE", "结果身份、配置、预算或证据与实际运行不一致")
     return meta
 
 
@@ -227,31 +260,7 @@ def execute(ws: Workspace, package_id="", run_id="", driver="functional"):
                 raise WorkspaceError("E_RESULT", "缺少同样本基线评分")
             before = {sid: baseline_scores[sid] for sid in ids}
             after = {sid: candidate_scores[sid] for sid in ids}
-            experiment = validate_experiment({
-                "target_kind": session.spec.target, "target_component": session.spec.component,
-                "algorithm": primary["loop"], "algorithm_version": "functional-driver-v1",
-                "execution": "library", "eval_profile_id": "arena", "eval_ready": True,
-                "exploratory": True, "decision": "insufficient", "samples": ids,
-                "summary": "确定性功能验收 · " + run_id,
-                "baseline": {"score": sum(before.values()) / len(ids), "samples": ids, "per_sample": before},
-                "candidate": {"score": sum(after.values()) / len(ids), "samples": ids, "per_sample": after},
-                "seed": session.spec.seed, "budget": {a.name: a.budget for a in session.spec.arms},
-            })
-            payload = {
-                "runId": run_id,
-                "proposal": {"id": "P-" + run_id, "target": session.spec.target,
-                             "component": session.spec.component, "status": "evaluated",
-                             "summary": "Functional run output; no release authorization"},
-                "experiment": experiment,
-                "conclusion": {"decision": "insufficient", "reason": "确定性功能验收，不证明模型效果或正式 Gate 通过",
-                               "cost": {"functional": True},
-                               "metrics": {"functional": True, "arms": arms,
-                                           "cost_dimensions": {"tokens": {"baseline": 0, "candidate": sum((a.get("measurements") or {}).get("tokens") or 0 for a in arms)}}}},
-                "tasks": {"samples": [{"id": sid} for sid in ids]},
-                "collected": {"arms": {"baseline": ids, "candidate": ids}},
-                "decision": "insufficient",
-                "inputs": copy.deepcopy(manifest["snapshot"]),
-            }
+            payload = _result_payload(session, manifest, before, after)
             write_text_atomic(directory / "results.json", json.dumps(payload, ensure_ascii=False, indent=2))
             meta.update(status="completed", resultDigest=packages._record_digest(payload),
                         consumed={"packageDigest": checked["digest"], "spec": session.spec.to_dict(),

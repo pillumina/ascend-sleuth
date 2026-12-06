@@ -102,3 +102,30 @@ class IntegrityTest(fixtures.PackageLifecycleTest):
         with self.assertRaises(Exception):
             lifecycle.import_package(self.ws, str(archive))
         self.assertEqual(list(self.ws.base.glob('escape*')), [])
+
+    def test_zip_case_alias_rejected_before_extraction(self):
+        import zipfile
+        archive = Path(self.temp.name, 'alias.zip')
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('package.yaml', 'a')
+            z.writestr('PACKAGE.yaml', 'b')
+        with self.assertRaises(Exception) as error:
+            lifecycle.import_package(self.ws, str(archive))
+        self.assertEqual(error.exception.code, 'E_EXPORT')
+
+    def test_atomic_replace_retries_transient_reader(self):
+        from unittest import mock
+        from evolve.workspace.context import write_text_atomic
+        path = Path(self.temp.name, 'record.json')
+        replace = Path.replace
+        calls = []
+        def flaky(source, destination):
+            calls.append(source)
+            if len(calls) == 1:
+                raise PermissionError('reader holds Windows handle')
+            return replace(source, destination)
+        with mock.patch.object(Path, 'replace', flaky):
+            write_text_atomic(path, 'complete')
+        self.assertEqual(path.read_text(encoding='utf-8'), 'complete')
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(list(path.parent.glob('record.json.*.tmp')), [])

@@ -73,6 +73,27 @@ class ExecutionTest(fixtures.PackageLifecycleTest):
         repeated = execute(self.ws, run_id=first['runId'])
         self.assertTrue(repeated['reused'])
         self.assertEqual(repeated['experimentId'], first['experimentId'])
+        import yaml
+        from evolve.workspace.execution import verify_run
+        from evolve.workspace.integrity import file_sha
+        meta_path = Path(first['runPath'], 'run.yaml')
+        original_meta = yaml.safe_load(meta_path.read_text(encoding='utf-8'))
+        result_path = Path(first['runPath'], 'results.json')
+        for field, value in [('algorithm', 'fake'), ('target_component', 'skills/ask/SKILL.md'),
+                             ('budget', {'fake': {'tokens': 99999}})]:
+            fake = copy.deepcopy(payload)
+            fake['experiment'][field] = value
+            result_path.write_text(json.dumps(fake), encoding='utf-8')
+            meta = copy.deepcopy(original_meta)
+            meta['resultDigest'] = package._record_digest(fake)
+            meta['evidence']['results.json'] = file_sha(result_path)
+            meta_path.write_text(yaml.safe_dump(meta), encoding='utf-8')
+            with self.assertRaises(Exception) as error:
+                verify_run(self.ws, first['runId'], built['id'], built['manifest']['digest'], fake)
+            self.assertEqual(error.exception.code, 'E_EXECUTION_EVIDENCE')
+        result_path.write_text(json.dumps(payload), encoding='utf-8')
+        original_meta['evidence']['results.json'] = file_sha(result_path)
+        meta_path.write_text(yaml.safe_dump(original_meta), encoding='utf-8')
         state_path = Path(first['runPath'], 'state.json')
         state = json.loads(state_path.read_text(encoding='utf-8'))
         state['arm_results'][0]['best_skill'] = 'handwritten replacement'
