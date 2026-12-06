@@ -582,7 +582,8 @@ def import_directory(ws: Workspace, source_dir: str) -> Dict[str, Any]:
                 total += size
                 if size > 20 * 1024 * 1024 or total > 200 * 1024 * 1024:
                     raise WorkspaceError("E_EXPORT", "目录包超过导入大小限制")
-    raw = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest_bytes = manifest_path.read_bytes()
+    raw = yaml.safe_load(manifest_bytes.decode("utf-8"))
     if not isinstance(raw, dict):
         raise WorkspaceError("E_PACKAGE", "package.yaml 不是对象")
     claimed = str(raw.get("digest") or "")
@@ -601,7 +602,7 @@ def import_directory(ws: Workspace, source_dir: str) -> Dict[str, Any]:
                for p in staging.rglob("*")):
             raise WorkspaceError("E_SYMLINK", "复制期间出现链接")
         if (execution_files(staging) != expected or
-                (staging / "package.yaml").read_bytes() != manifest_path.read_bytes()):
+                (staging / "package.yaml").read_bytes() != manifest_bytes):
             raise WorkspaceError("E_PACKAGE_TAMPERED", "复制期间目录包发生变化")
         with exclusive(ws.runtime_path("locks", "package.lock")):
             if target.exists():

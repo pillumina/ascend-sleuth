@@ -177,6 +177,27 @@ class PackageLifecycleTest(unittest.TestCase):
         self.assertEqual(sorted(r["reused"] for r in results), [False, True])
         self.assertFalse(list(Path(built["path"]).parent.glob(".import-*")))
 
+    def test_directory_import_rejects_manifest_changed_during_copy(self):
+        import yaml
+        from evolve.workspace.context import WorkspaceError
+        built = package.build_package(self.ws, self.draft)
+        source = Path(self.temp.name) / "changing-source"
+        shutil.copytree(built["path"], source)
+        shutil.rmtree(built["path"])
+        original_copy = shutil.copytree
+        def changed_copy(src, dst, **kwargs):
+            manifest = Path(src) / "package.yaml"
+            value = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+            value["digest"] = "0" * 64
+            manifest.write_text(yaml.safe_dump(value), encoding="utf-8")
+            return original_copy(src, dst, **kwargs)
+        with mock.patch.object(package_lifecycle.shutil, "copytree", side_effect=changed_copy):
+            with self.assertRaises(WorkspaceError) as error:
+                package_lifecycle.import_directory(self.ws, str(source))
+        self.assertEqual(error.exception.code, "E_PACKAGE_TAMPERED")
+        self.assertFalse(Path(built["path"]).exists())
+        self.assertFalse(list(Path(built["path"]).parent.glob(".import-*")))
+
     def test_tampered_seed_is_inconsistent(self):
         built = package.build_package(self.ws, self.draft)
         pkg = self.ws.runtime_path("packages", built["id"])
