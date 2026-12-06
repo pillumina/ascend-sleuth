@@ -1,0 +1,35 @@
+# 网卡光模块温度过低（ALM-0x29000015）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/6d05687e
+family: 硬件告警
+cases:
+  - id: hw-link-optical-temp-low
+    category: link
+    title: '网卡光模块温度过低（ALM-0x29000015）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x29000015'
+      fallback: '(?i)optical module .* temperature .* below threshold'
+    symptoms:
+      - iBMC 上报 ALM-0x29000015
+      - 告警信息为 The 0 optical module [2] temperature (-20 °C) below threshold (-10 °C).
+    cause: 光模块温度低于阈值，可能环境温度过低或模块异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 29000015'
+      expect: 'ALM-0x29000015'
+    differential: 先查机柜环境温度；环境正常时换光模块对照。
+    platforms: []
+    sample_log:
+      - 'ALM-0x29000015'
+      - 'The 0 optical module [2] temperature (-20 °C) below threshold (-10 °C).'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 29000015'
+        side_effect: none
+    actions:
+      - do: 检查环境温度与光模块状态；必要时更换光模块
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100360511/6d05687e
+    last_verified: 2026-12-05

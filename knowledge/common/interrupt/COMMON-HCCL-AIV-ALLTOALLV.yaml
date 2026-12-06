@@ -1,0 +1,43 @@
+cases:
+  - id: COMMON-HCCL-AIV-ALLTOALLV
+    title: "A3 单机 16 卡 AIV 模式 AllToAllV 卡死：14/16 rank kernel 不退出"
+    category: interrupt
+    tags: [hccl, aiv, alltoallv, hang, a3, kernel-hang]
+    platforms: [A3-910C]
+    compat:
+      - cann: [">=9.2.1"]
+    investigation_quality: high
+    upstream:
+      - repo: cann/hcomm
+        issue: 1278
+        url: https://gitcode.com/cann/hcomm/issues/1278
+    symptoms:
+      - "16 rank 均进入 AllToAllV 且 API 返回，但只有 2 个 rank 完成"
+      - "其余 rank 的 AICore 持续 100%，600s 后报 EI0006/ERR00100"
+      - "关闭 AIV（默认 AICPU 展开）后 16/16 正常"
+    quickly_check:
+      primary:
+        command_template: "grep -F 'AivAllToAllVSoleMesh' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:AivAllToAllVSoleMesh'
+      fallback:
+        command_template: "grep -E 'ERR00100|HCCL_OP_EXPANSION_MODE=AIV' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(ERR00100|HCCL_OP_EXPANSION_MODE)'
+    diagnosis:
+      - step: 1
+        check: "是否设置了 HCCL_OP_EXPANSION_MODE=AIV，且部分 rank 的 AICore 持续 100%？"
+        expected: "是——按 AIV 展开问题处理；关闭 AIV 复跑"
+      - step: 2
+        check: "关闭 AIV 后是否恢复？"
+        expected: "是——AIV AllToAllV 展开缺陷；仍失败按 EI0006 查对端与网络"
+      - step: 3
+        check: "同版本在另一台驱动/固件正常的机器上是否正常？"
+        expected: "是——优先对比驱动/固件版本，升级修复版本"
+    severity: service-affecting
+    fix_type: env-var
+    fix_side_effects: [requires-restart]
+    root_cause: "HCCL_OP_EXPANSION_MODE=AIV 下 AIV AllToAllV 部分 rank 的 kernel 不退出，其余 rank 在后续 barrier 等到 EI0006/ERR00100。"
+    fix: "关闭 HCCL_OP_EXPANSION_MODE=AIV（改回 AICPU 展开）后重启业务复跑；再按驱动/固件版本对比排查，升级修复版本。"
+    rollback: "恢复原 HCCL_OP_EXPANSION_MODE 设置后重启业务"
+    source_session: null

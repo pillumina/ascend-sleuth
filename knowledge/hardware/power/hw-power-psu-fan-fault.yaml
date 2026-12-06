@@ -1,0 +1,35 @@
+# 电源模块风扇故障（ALM-101228）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100466639/3d8677e7
+family: 硬件告警
+cases:
+  - id: hw-power-psu-fan-fault
+    category: power
+    title: '电源模块风扇故障（ALM-101228）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-101228|101228'
+      fallback: '(?i)The fan of PSU .* is faulty'
+    symptoms:
+      - iBMC 上报 ALM-101228
+      - '告警信息为 The fan of PSU 0 is faulty (SN: ..., PN: ...).'
+    cause: 电源模块风扇故障，影响 PSU 散热，可能异常下电
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-101228'
+      expect: 'ALM-101228'
+    differential: 换 PSU 后仍报查电源框/背板；不要只清告警。
+    platforms: []
+    sample_log:
+      - 'ALM-101228'
+      - 'The fan of PSU 0 is faulty (SN: ..., PN: ...).'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-101228'
+        side_effect: none
+    actions:
+      - do: 更换风扇故障的电源模块并复看告警
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100466639/3d8677e7
+    last_verified: 2026-12-06

@@ -1,0 +1,35 @@
+# PCH VPvNN 电压读取失败（ALM-0x27000013）
+# 来源：https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+family: 硬件告警
+cases:
+  - id: hw-power-pch-vpvnn-read-fail
+    category: power
+    title: 'PCH VPvNN 电压读取失败（ALM-0x27000013）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x27000013'
+      fallback: '(?i)Failed to Read PCH VPvNN Voltage'
+    symptoms:
+      - iBMC 上报 ALM-0x27000013
+      - 告警信息为 Failed to Read PCH VPvNN Voltage
+    cause: PCH VPvNN 电压读取失败，可能 iBMC 或主板异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x27000013'
+      expect: 'ALM-0x27000013'
+    differential: 重启 iBMC、拔插电源线缆；仍报更换主板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x27000013'
+      - 'Failed to Read PCH VPvNN Voltage'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x27000013'
+        side_effect: none
+    actions:
+      - do: 重启 iBMC、拔插电源线缆；仍报更换主板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/ru/doc/DOC1100011054?currentPartNo=k001&togo=content
+    last_verified: 2026-12-05

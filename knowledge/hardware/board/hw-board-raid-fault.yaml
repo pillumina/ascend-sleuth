@@ -1,0 +1,35 @@
+# RAID 控制器卡故障（ALM-0x06000005）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100023838/43610583/alm-0x06000005-raid-controller-card-fault-raid-card-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-board-raid-fault
+    category: board
+    title: 'RAID 控制器卡故障（ALM-0x06000005）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x06000005'
+      fallback: '(?i)RAID controller card .* failure'
+    symptoms:
+      - iBMC 上报 ALM-0x06000005
+      - 告警信息为 RAID controller card 0 failure.
+    cause: RAID 控制器卡或承载它的转接卡故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x06000005'
+      expect: 'ALM-0x06000005'
+    differential: 先在 Driver Health 修复整机平台；仍报更换 RAID 卡或转接卡。
+    platforms: []
+    sample_log:
+      - 'ALM-0x06000005'
+      - 'RAID controller card 0 failure.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x06000005'
+        side_effect: none
+    actions:
+      - do: 在 Driver Health 选择 Repair the whole platform；仍报更换 RAID 卡/转接卡
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100023838/43610583/alm-0x06000005-raid-controller-card-fault-raid-card-major-alarm
+    last_verified: 2026-12-06

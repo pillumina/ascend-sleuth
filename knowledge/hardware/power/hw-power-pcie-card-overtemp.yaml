@@ -1,0 +1,35 @@
+# PCIe 卡过温（ALM-0x0800000B）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100048787/d18bd434/alm-0x0800000b-pcie-card-overtemperature-pcie-card-major-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-pcie-card-overtemp
+    category: power
+    title: 'PCIe 卡过温（ALM-0x0800000B）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x0800000B'
+      fallback: '(?i)PCIe Card Overtemperature'
+    symptoms:
+      - iBMC 上报 ALM-0x0800000B
+      - 告警信息为 PCIe Card Overtemperature
+    cause: PCIe 卡温度过高，可能风扇/风道/环境温度异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0800000b'
+      expect: 'ALM-0x0800000B'
+    differential: 先查风扇告警与风道堵塞；单卡高温且散热正常时查该卡。
+    platforms: []
+    sample_log:
+      - 'ALM-0x0800000B'
+      - 'PCIe Card Overtemperature'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x0800000b'
+        side_effect: none
+    actions:
+      - do: 检查并更换异常风扇，清理风道；仍报按 PCIe 卡散热处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100048787/d18bd434/alm-0x0800000b-pcie-card-overtemperature-pcie-card-major-alarm
+    last_verified: 2026-12-05

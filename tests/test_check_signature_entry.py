@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check_signature_entry as cse  # noqa: E402
 
 CASE = {
-    "id": "hw-ei0002-heartbeat-001",
+    "id": "hw-ei0002-heartbeat",
     "title": "EI0002 通知等待超时",
     "category": "link",
     "verified": True,
@@ -66,7 +66,7 @@ def _registry(**overrides):
              "entry_schema": "docs/spec/case-schema.md"},
             {"name": "hardware",
              "knowledge_roots": ["knowledge/hardware/"],
-             "entry_schema": "knowledge/hardware/_meta/entry-schema.yaml"},
+             "pack": "domain-packs/hardware/"},
         ]
     }
     for key, value in overrides.items():
@@ -83,14 +83,16 @@ class SignatureEntryTest(unittest.TestCase):
         (self.root / "knowledge" / "common").mkdir(parents=True)
         (self.root / "docs" / "spec").mkdir(parents=True)
         (self.root / "docs" / "spec" / "case-schema.md").write_text("x", encoding="utf-8")
-        _write(self.root, "knowledge/hardware/_meta/entry-schema.yaml", SCHEMA)
+        _write(self.root, "domain-packs/hardware/entry-schema.yaml", SCHEMA)
+        _write(self.root, "domain-packs/hardware/flow.md", "x")
+        _write(self.root, "domain-packs/hardware/sedimentation.md", "x")
         _write(self.root, "domains.yaml", _registry())
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def _write_entry(self, case=None, family="集合通信链路超时"):
-        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml",
+        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat.yaml",
                {"family": family, "cases": [case or copy.deepcopy(CASE)]})
 
     def _problems(self):
@@ -168,7 +170,7 @@ class SignatureEntryTest(unittest.TestCase):
     def test_projection_paths_must_resolve(self):
         schema = copy.deepcopy(SCHEMA)
         schema["index_projection"] = {"sig": ["signature.missing"]}
-        _write(self.root, "knowledge/hardware/_meta/entry-schema.yaml", schema)
+        _write(self.root, "domain-packs/hardware/entry-schema.yaml", schema)
         self._write_entry()
         problems, _ = self._problems()
         self.assertTrue(any("都取不到值" in p for p in problems))
@@ -176,7 +178,7 @@ class SignatureEntryTest(unittest.TestCase):
     def test_schema_requires_projection(self):
         schema = copy.deepcopy(SCHEMA)
         del schema["index_projection"]
-        _write(self.root, "knowledge/hardware/_meta/entry-schema.yaml", schema)
+        _write(self.root, "domain-packs/hardware/entry-schema.yaml", schema)
         self._write_entry()
         problems, _ = self._problems()
         self.assertTrue(any("缺 index_projection.sig" in p for p in problems))
@@ -239,12 +241,17 @@ class SignatureEntryTest(unittest.TestCase):
         _, warnings = self._problems()
         self.assertTrue(any("缺 evidence_level" in w for w in warnings))
 
-    def test_flow_appendix_must_exist(self):
+    def test_pack_dir_must_exist(self):
         reg = _registry()
-        reg["domains"][1]["flow_appendix"] = "skills/diagnose/references/missing.md"
+        reg["domains"][1]["pack"] = "domain-packs/missing/"
         _write(self.root, "domains.yaml", reg)
         problems, _ = self._problems()
-        self.assertTrue(any("flow_appendix 指向的文件不存在" in p for p in problems))
+        self.assertTrue(any("pack 指向的目录不存在" in p for p in problems))
+
+    def test_pack_needs_core_files(self):
+        (self.root / "domain-packs/hardware/flow.md").unlink()
+        problems, _ = self._problems()
+        self.assertTrue(any("域包缺 flow.md" in p for p in problems))
 
     def test_domain_name_must_match_root_dir(self):
         reg = _registry()
@@ -256,13 +263,13 @@ class SignatureEntryTest(unittest.TestCase):
 
     def test_id_must_match_filename(self):
         case = copy.deepcopy(CASE)
-        case["id"] = "hw-other-001"
+        case["id"] = "hw-other"
         self._write_entry(case)
         problems, _ = self._problems()
         self.assertTrue(any("与文件名" in p for p in problems))
 
     def test_file_family_required(self):
-        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat-001.yaml",
+        _write(self.root, "knowledge/hardware/link/hw-ei0002-heartbeat.yaml",
                {"cases": [copy.deepcopy(CASE)]})
         problems, _ = self._problems()
         self.assertTrue(any("文件级必填字段 family" in p for p in problems))

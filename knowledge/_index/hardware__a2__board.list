@@ -7,4 +7,4 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a2__board
-id: hw-pcie-aer-drop-001 | category: board | title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障 | symptoms: dmesg 出现 [Hardware Error] APEI Generic Hardware Error Source | sig: (?i)Hardware error from APEI; (?i)\[14\]\s*CmpltTO | tags: 单板-PCIe链路 | platforms: A2-910B
+id: hw-pcie-aer-drop | category: board | title: PCIe AER 报错后 NPU 掉卡：先分版本回归与链路故障 | symptoms: dmesg 出现 [Hardware Error] APEI Generic Hardware Error Source | sig: (?i)Hardware error from APEI; (?i)\[14\]\s*CmpltTO | tags: 单板-PCIe链路 | platforms: A2-910B

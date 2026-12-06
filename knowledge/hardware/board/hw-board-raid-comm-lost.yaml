@@ -1,0 +1,35 @@
+# RAID 扣卡控制器通信丢失（ALM-0x06000025）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1000157046/7de32974
+family: 硬件告警
+cases:
+  - id: hw-board-raid-comm-lost
+    category: board
+    title: 'RAID 扣卡控制器通信丢失（ALM-0x06000025）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x06000025'
+      fallback: '(?i)Communication with the RAID Controller Card Lost'
+    symptoms:
+      - iBMC 上报 ALM-0x06000025
+      - 告警信息为 Communication with the RAID Controller Card Lost
+    cause: RAID 扣卡控制器通信中断
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x06000025'
+      expect: 'ALM-0x06000025'
+    differential: 先修复整机平台；仍报更换 RAID 扣卡或转接卡。
+    platforms: []
+    sample_log:
+      - 'ALM-0x06000025'
+      - 'Communication with the RAID Controller Card Lost'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x06000025'
+        side_effect: none
+    actions:
+      - do: 在 Device Manager 修复整机平台；仍报联系技术支持处理
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1000157046/7de32974
+    last_verified: 2026-12-06

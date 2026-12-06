@@ -1,0 +1,42 @@
+# 单板：L1 子板故障致 HCCS link_down，Device OS panic
+# 来源：cann/oam-tools 掉卡案例集 CASE-DROP-003
+# https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-card-drop.md
+family: 单板-L1链路
+cases:
+  - id: hw-board-l1-linkdown
+    category: board
+    title: L1 子板故障：HCCS link_down fatal RAS 触发 Device OS panic
+    verified: true
+    signature:
+      primary: '(?i)INT_SRC: Bit\(13\)link_down'
+      fallback: '(?i)HDLC3.*Fatal Error'
+    symptoms:
+      - 作业拉起报 E3005，HCCL 初始化 error code 4
+      - dmesg 出现 Hardware Error、Device is disconnected、link_down
+      - BMC 日志 HDLC 模块 Fatal Error，L1 端口先 down
+    cause: L1 子板故障导致 HCCS 链路上报 fatal RAS，触发 Device OS panic
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'dmesg -T | grep -iE "link_down|HDLC|Hardware Error" | tail -20'
+      expect: 'link_down 与 HDLC Fatal Error'
+    differential: 若 L1 端口正常而 NPU 侧先报错，按芯片/板卡 RAS 查；L1 端口先 down 时优先定界 L1 子板。
+    platforms: [A3-910C]
+    sample_log:
+      - 'Socket: NPU1 DIE: Virtuvian1 Module: HDLC3, Error Type: Fatal Error, INT_SRC: Bit(13)link_down'
+      - '200GHL1/1/1 current state : DOWN'
+      - 'Socket: NPU1 DIE: Virtuvian1 Module: HDLC3, Error Type: Fatal Error'
+    evidence_commands:
+      - cmd: 'dmesg -T | grep -iE "link_down|HDLC|Hardware Error" | tail -20'
+        side_effect: none
+      - cmd: 'ipmitool sel list 2>/dev/null | tail -20'
+        side_effect: none
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 定位故障 L1 子板（PIC-1(2)）并更换 L1 灵衢总线板；修复后按原场景复测
+        severity: service-affecting
+        fix_side_effects: 需要更换单板，业务中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/oam-tools/blob/master/skills/tool-fault-diagnosis/eval-skill/references/cases-card-drop.md
+    last_verified: 2026-12-05

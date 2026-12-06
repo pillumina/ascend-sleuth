@@ -1,0 +1,35 @@
+# NPU PCIe 链路 AER 错误（ALM 0x000E002D）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100290070/9c8cb310
+family: 硬件告警
+cases:
+  - id: hw-link-pcie-aer-alarm
+    category: link
+    title: 'NPU PCIe 链路 AER 错误（ALM 0x000E002D）'
+    verified: true
+    signature:
+      primary: '(?i)0x000E002D'
+      fallback: '(?i)NPU PCIe链路状态存在AER错误'
+    symptoms:
+      - 告警说明 PCIe 链路状态存在 AER 错误
+      - 链路恢复后告警消失
+    cause: PCIe 链路不稳定
+    evidence_level: official-doc
+    confirm_with:
+      cmd: "dmesg -T | grep -iE 'AER|PCIe' | tail"
+      expect: 'AER 错误'
+    differential: 先按告警流程重启/复位；仍报则查插槽、转接卡与主板链路。
+    platforms: []
+    sample_log:
+      - 'ALM 0x000E002D'
+      - 'NPU PCIe链路状态存在AER错误'
+    evidence_commands:
+      - cmd: "dmesg -T | grep -iE 'AER|PCIe' | tail"
+        side_effect: none
+    actions:
+      - do: 按告警流程重启设备复看；仍报则查插槽/转接卡/主板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100290070/9c8cb310
+    last_verified: 2026-12-05

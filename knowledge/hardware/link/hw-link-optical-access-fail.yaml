@@ -1,0 +1,35 @@
+# 光模块访问失败（ALM-0x29000023）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100517976/1b5077e9/alm-0x29000023-optical-module-access-failure-port-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-optical-access-fail
+    category: link
+    title: '光模块访问失败（ALM-0x29000023）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x29000023'
+      fallback: '(?i)Failed to access the internal register of the .* optical module'
+    symptoms:
+      - iBMC 上报 ALM-0x29000023（Minor）
+      - 光模块内部寄存器访问失败
+    cause: 光模块访问异常，可能模块故障或接触不良
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 29000023'
+      expect: 'ALM-0x29000023'
+    differential: 重插后仍报，更换光模块；同一端口多模块异常时查端口/交换板。
+    platforms: [A3-910C]
+    sample_log:
+      - 'ALM-0x29000023'
+      - 'Failed to access the internal register of the 0 optical module.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 29000023'
+        side_effect: none
+    actions:
+      - do: 重新拔插光模块；仍报则更换光模块
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517976/1b5077e9/alm-0x29000023-optical-module-access-failure-port-minor-alarm
+    last_verified: 2026-12-05

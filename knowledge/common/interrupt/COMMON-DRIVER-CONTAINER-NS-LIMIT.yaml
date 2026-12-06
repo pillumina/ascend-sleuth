@@ -1,0 +1,43 @@
+cases:
+  - id: COMMON-DRIVER-CONTAINER-NS-LIMIT
+    title: "单机非特权容器超过 128 个：设备枚举失败，框架静默回退 CPU"
+    category: interrupt
+    tags: [driver, container, namespace, 128, a2, device-enumeration]
+    platforms: [A2-910B]
+    compat:
+      - ranges: ["*"]
+    investigation_quality: high
+    symptoms:
+      - "同时使用 NPU 的非特权容器超过 128 个后，第 129 个及以后无法枚举设备"
+      - "torch_npu 打印 Can't get ascend_hal device count，随后静默回退 CPU"
+      - "直接调 ACL 的应用报 acl.init failed: 500000，容器反复重启"
+    quickly_check:
+      primary:
+        command_template: "grep -E 'Alloc ns id fail|Can.t get ascend_hal device count' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(Alloc ns id fail|ascend_hal device count)'
+      fallback:
+        command_template: "grep -F 'Alloc ns id fail' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:Alloc ns id fail'
+    diagnosis:
+      - step: 1
+        check: "同时打开设备的非特权容器数是否超过 128？"
+        expected: "是——按驱动 namespace 名额上限处理；未超过则查驱动版本与容器插件"
+      - step: 2
+        check: "失败的是非特权容器，host 与特权容器是否正常？"
+        expected: "是——名额只作用于非特权 mount namespace，host/特权容器不占该池"
+      - step: 3
+        check: "减少容器数或升级驱动后是否恢复枚举？"
+        expected: "是——按 128 上限规避或升级修复版本"
+    severity: service-affecting
+    fix_type: config-change
+    fix_side_effects: [requires-restart]
+    root_cause: "驱动用定长数组 UDA_NS_NUM=128 管理非特权 mount namespace；名额与卡数、每卡进程数无关，容器退出后释放，host 与特权容器使用哨兵值不占该池。"
+    fix: "把同时打开设备的非特权容器数控制在 128 以内，或升级修复该限制的驱动版本；排查时注意框架静默回退 CPU 不是硬件故障。"
+    rollback: null
+    upstream:
+      - repo: cann/driver
+        issue: 226
+        url: https://gitcode.com/cann/driver/issues/226
+    source_session: null

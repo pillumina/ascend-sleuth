@@ -1,0 +1,39 @@
+cases:
+  - id: COMMON-MOONCAKE-NDR-ALIGN
+    title: "A5 950DT NDR 注册显存失败：Invalid argument [22]，按 4KB 对齐排查"
+    category: interrupt
+    tags: [mooncake, nixl, ndr, rdma, a5, 950dt, memory-registration, vllm]
+    platforms: [A5-950]
+    compat:
+      - hdk: ["25.5.T6"]
+    investigation_quality: high
+    symptoms:
+      - "nixl register_memory 抛 NIXL_ERR_BACKEND"
+      - "mooncake rdma_context 报 Failed to register memory ... Invalid argument [22]"
+      - "dmesg 出现 svm pma / ascend_mem npu_acquire 报错"
+    quickly_check:
+      primary:
+        command_template: "grep -F 'Failed to register memory' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:Failed to register memory.*Invalid argument'
+      fallback:
+        command_template: "grep -E 'pma_get_dev_pa_seg_page_size|npu_acquire' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(pma_get_dev_pa_seg_page_size|npu_acquire)'
+    diagnosis:
+      - step: 1
+        check: "注册失败是否集中在 NDR/Mooncake 的 device 显存注册链路，且 dmesg 有 pma 页表报错？"
+        expected: "是——按 4KB 对齐要求查，不要先换卡"
+      - step: 2
+        check: "注册区间是否按 4KB 对齐（或改用 mooncake te 注册）？"
+        expected: "是——对齐后复现；仍失败查 HDK 版本与 NDR 驱动支持"
+      - step: 3
+        check: "同一节点多 Worker 是否同时失败？"
+        expected: "是——先看注册时序与共享内存布局，排除并发注册冲突"
+    severity: service-affecting
+    fix_type: code-patch
+    fix_side_effects: [requires-restart]
+    root_cause: "注册的显存区间未按 NDR 的 4KB 对齐要求处理，页表翻译失败。"
+    fix: "按 4KB 对齐注册区间（或改用 mooncake te 注册）后复现；确认 HDK 版本支持 NDR。"
+    rollback: null
+    source_session: null

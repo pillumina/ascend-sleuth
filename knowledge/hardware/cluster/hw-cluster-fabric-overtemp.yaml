@@ -1,0 +1,35 @@
+# Fabric 平面 LSW 芯片过温（ALM-0x1E00000D）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1000157051/79fdc074/alm-0x1e00000d-fabric-plane-lsw-chip-overtemperature-fabric-plane-critical-alarm
+family: 硬件告警
+cases:
+  - id: hw-cluster-fabric-overtemp
+    category: cluster
+    title: 'Fabric 平面 LSW 芯片过温（ALM-0x1E00000D）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1E00000D'
+      fallback: '(?i)Fabric Plane LSW Chip Overtemperature'
+    symptoms:
+      - iBMC 上报 ALM-0x1E00000D
+      - 告警信息为 Fabric Plane LSW Chip Overtemperature
+    cause: Fabric 平面 LSW 芯片温度过高，可能风扇/机房温度/风道异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1e00000d'
+      expect: 'ALM-0x1E00000D'
+    differential: 先查风扇与机房温度；单芯片高温且散热正常时更换交换板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1E00000D'
+      - 'Fabric Plane LSW Chip Overtemperature'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1e00000d'
+        side_effect: none
+    actions:
+      - do: 检查并更换风扇、检查机房温度与风道；仍报更换交换板
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1000157051/79fdc074/alm-0x1e00000d-fabric-plane-lsw-chip-overtemperature-fabric-plane-critical-alarm
+    last_verified: 2026-12-05

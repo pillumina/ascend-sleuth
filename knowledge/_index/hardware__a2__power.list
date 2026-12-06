@@ -7,6 +7,6 @@
 # 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。
 # 阶段一加载协议（F1 EV-2026-022 + F4 EV-2026-025）：category 已定时 diagnose 只读命中 (namespace×category) 的类分片，不读整库总表。
 # 本分片：hardware__a2__power
-id: hw-power-mainboard-5v-001 | category: power | title: 主板 5V 过压（ALM-0x10000007） | symptoms: iBMC 上报 ALM-0x10000007 | sig: (?i)ALM-0x10000007; (?i)System 5 V Overvoltage | tok: 0x10000007 | tags: 硬件告警 | platforms: A2-910B
-id: hw-power-psu-contact-001 | category: power | title: 电源模块接触不良（ALM-0x0300004D） | symptoms: iBMC 上报 ALM-0x0300004D | sig: (?i)ALM-0x0300004D; (?i)电源模块接触不良 | tok: 0x0300004D | tags: 硬件告警 | platforms: A2-910B
-id: hw-power-psu-undervoltage-001 | category: power | title: PSU 输出欠压或无输出（ALM-0x03000017） | symptoms: iBMC 上报 ALM-0x03000017 | sig: (?i)ALM-0x03000017; (?i)Power Output Undervoltage or No Output | tok: 0x03000017 | tags: 硬件告警 | platforms: A2-910B
+id: hw-power-mainboard-5v | category: power | title: 主板 5V 过压（ALM-0x10000007） | symptoms: iBMC 上报 ALM-0x10000007 | sig: (?i)ALM-0x10000007; (?i)System 5 V Overvoltage | tok: 0x10000007 | tags: 硬件告警 | platforms: A2-910B
+id: hw-power-psu-contact | category: power | title: 电源模块接触不良（ALM-0x0300004D） | symptoms: iBMC 上报 ALM-0x0300004D | sig: (?i)ALM-0x0300004D; (?i)电源模块接触不良 | tok: 0x0300004D | tags: 硬件告警 | platforms: A2-910B
+id: hw-power-psu-undervoltage | category: power | title: PSU 输出欠压或无输出（ALM-0x03000017） | symptoms: iBMC 上报 ALM-0x03000017 | sig: (?i)ALM-0x03000017; (?i)Power Output Undervoltage or No Output | tok: 0x03000017 | tags: 硬件告警 | platforms: A2-910B

@@ -1,0 +1,43 @@
+cases:
+  - id: COMMON-HCCL-ACLGRAPH-OVERLAP
+    title: "A5 950DT ACLGraph 两次 AllGather 缓冲区重叠：UB CQE 错误 + ALLGATHER dispatch timeout"
+    category: interrupt
+    tags: [hccl, allgather, aclgraph, ub, cqe, a5, 950dt, vllm]
+    platforms: [A5-950]
+    compat:
+      - cann: [">=9.3.0"]
+    investigation_quality: high
+    symptoms:
+      - "vLLM-Ascend Decode 全图执行卡住，随后报 ALLGATHER dispatch timeout"
+      - "单机四卡可复现，两次 AllGather 的输出/输入区间部分重叠"
+      - "关闭 AICPU 任务缓存（HCOMM_AICPU_TASK_CACHE_ENABLE=0）后两轮回放通过"
+    quickly_check:
+      primary:
+        command_template: "grep -F 'ALLGATHER dispatch timeout' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:ALLGATHER dispatch timeout'
+      fallback:
+        command_template: "grep -E 'HCOMM_AICPU_TASK_CACHE|UB CQE' {{log_path}}"
+        rank_selector: all_failed
+        expected: 'regex:(HCOMM_AICPU_TASK_CACHE|UB CQE)'
+    diagnosis:
+      - step: 1
+        check: "是否 ACLGraph 内连续两次 AllGather，且第二次输出与第一次输入区间部分重叠？"
+        expected: "是——按缓冲区重叠处理；两次区间都不重叠时不应触发"
+      - step: 2
+        check: "关闭 AICPU 任务缓存后是否恢复？"
+        expected: "是——AICPU 任务缓存 + 重叠布局触发 UB CQE；仍失败按 UB 链路与对端进程查"
+      - step: 3
+        check: "CANN 版本是否包含该修复？"
+        expected: "升级到含修复的 CANN 版本后复测；暂不能升级时保持 HCOMM_AICPU_TASK_CACHE_ENABLE=0"
+    severity: service-affecting
+    fix_type: env-var
+    fix_side_effects: [requires-restart]
+    root_cause: "ACLGraph 内两次 AllGather 的缓冲区部分重叠，叠加 AICPU 任务缓存，触发 UB CQE 错误与 dispatch 超时。"
+    fix: "设置 HCOMM_AICPU_TASK_CACHE_ENABLE=0 后重启业务复跑；确认是缓冲区重叠导致后升级 CANN 修复版本。"
+    rollback: "恢复原 HCOMM_AICPU_TASK_CACHE_ENABLE 设置后重启业务"
+    upstream:
+      - repo: cann/hccl
+        issue: 1101
+        url: https://gitcode.com/cann/hccl/issues/1101
+    source_session: null

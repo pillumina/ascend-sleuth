@@ -1,0 +1,35 @@
+# 交换扣卡 12V 电压过低（ALM-0x1F00000F）
+# 来源：https://support.huawei.com/enterprise/zh/doc/DOC1000157046/9d759b0d
+family: 硬件告警
+cases:
+  - id: hw-power-switch-mezz-12v
+    category: power
+    title: '交换扣卡 12V 电压过低（ALM-0x1F00000F）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1F00000F'
+      fallback: '(?i)交换扣卡12V电压过低'
+    symptoms:
+      - iBMC/事件上报 ALM-0x1F00000F
+      - 告警/事件信息为 交换扣卡12V电压过低
+    cause: 交换扣卡 12V 供电欠压
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1f00000f'
+      expect: 'ALM-0x1F00000F'
+    differential: 先切备用网络；换扣卡后仍报换交换模块。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1F00000F'
+      - '交换扣卡12V电压过低'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x1f00000f'
+        side_effect: none
+    actions:
+      - do: 切备用网络后更换交换扣卡；仍报更换交换模块
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/DOC1000157046/9d759b0d
+    last_verified: 2026-12-05

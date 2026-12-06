@@ -1,0 +1,41 @@
+# 链路：执行期 CQE 错误（EI0013 RoCE / EI0018 UB），按 IP 族分两条排查路径
+# 来源：cann/hcomm 错误码文档 EI0013 与 EI0018
+# https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0013-Execution_Error_ROCE_CQE.md
+# https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0018-Execution_Error_UB_CQE.md
+family: 链路-CQE错误
+cases:
+  - id: hw-link-cqe-error
+    category: link
+    title: 执行期 CQE 错误：先按 IPv4/IPv6 区分 RoCE 与 UB
+    verified: true
+    signature:
+      primary: '(?i)An error CQE occurred during operator execution\.\s*Local information:'
+      fallback: '(?i)TASK_UB_INLINE_WRITE'
+    symptoms:
+      - 报错 An error CQE occurred during operator execution. Local information: ...
+      - 通信算子执行中途失败，业务中断
+    cause: 两端之间网络异常（网口闪断）或对端进程提前退出；UB 场景还可能是片上内存/UB 芯片硬件异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info -t health -i {npu_id}'
+      expect: '健康状态异常或 CQE 计数增长'
+    differential: 本端/对端 IP 是 IPv4（如 192.168.x.x）按 RoCE 查交换机与网口；是 IPv6（如 0000:...:df00）按 UB 查片上链路与对端进程。若对端进程先退出，先查退出原因，不要先换硬件。
+    platforms: []
+    sample_log:
+      - 'An error CQE occurred during operator execution. Local information: server 10.78.106.107, device ID 0, device IP 192.168.200.100. Peer information: server 10.78.106.111, device ID 0, device IP 192.168.200.101.'
+      - 'RT_CQ_ERROR: TASK_UB_INLINE_WRITE, rtCqErrorCode[196610]'
+    evidence_commands:
+      - cmd: 'npu-smi info -t health -i {npu_id}'
+        side_effect: none
+      - cmd: 'hccn_tool -i {npu_id} -link_stat -g'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "CQE|UB|RoCE" | tail -20'
+        side_effect: none
+    actions:
+      - do: 先查两端网络与对端进程是否先退出；排除后按 RoCE 或 UB 的硬件面继续（光模块/交换机或 UB 链路/片上内存）
+        severity: service-affecting
+        fix_side_effects: 换模块/线缆或重启业务需要停机
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0013-Execution_Error_ROCE_CQE.md
+    last_verified: 2026-12-05

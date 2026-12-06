@@ -1,0 +1,39 @@
+# 供电：ALM-0x5E000001 HiAM 电压获取失败（A3 iBMC 告警）
+# 来源：Atlas 800T A3 iBMC 告警处理 ALM-0x5E000001
+# https://support.huawei.com/enterprise/en/doc/EDOC1100517976/22b7c657/alm-0x5e000001-failed-to-obtain-the-hiam-voltage-hiam-major-alarm
+family: 供电-HiAM电压
+cases:
+  - id: hw-power-hiam-voltage
+    category: power
+    title: HiAM 电压获取失败（ALM-0x5E000001）
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5E000001'
+      fallback: '(?i)Failed to obtain voltage on the HiAM'
+    symptoms:
+      - iBMC 上报 ALM-0x5E000001
+      - 告警信息为 Failed to obtain voltage on the HiAM...
+      - 可能伴随掉卡或业务异常
+    cause: I2C 通道异常或 HiAM 故障，导致电压读取失败
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 5E000001'
+      expect: 'ALM-0x5E000001'
+    differential: 先重新拔插电源线缆并复看告警；仍报则按 HiAM/单板故障更换，不要反复上电。
+    platforms: [A3-910C]
+    sample_log:
+      - 'ALM-0x5E000001'
+      - 'Failed to obtain voltage on the HiAM (0).'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 5E000001'
+        side_effect: none
+      - cmd: 'npu-smi info -t power -i {npu_id}'
+        side_effect: none
+    actions:
+      - do: 重新拔插电源线缆后复看告警；仍报则按 HiAM/单板故障更换
+        severity: service-affecting
+        fix_side_effects: 拔插电源线缆或更换单板需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100517976/22b7c657/alm-0x5e000001-failed-to-obtain-the-hiam-voltage-hiam-major-alarm
+    last_verified: 2026-12-05

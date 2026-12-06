@@ -1,0 +1,35 @@
+# 供电：ALM-0x0300000B PSU 预警
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1000157054/4c526b6c/alm-0x0300000b-power-supply-prewarning-psu-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-power-psu-prewarning
+    category: power
+    title: 'PSU 预警（ALM-0x0300000B）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x0300000B'
+      fallback: '(?i)Power Supply Prewarning'
+    symptoms:
+      - iBMC 上报 ALM-0x0300000B
+      - 告警信息为 Power Supply Prewarning
+    cause: PSU 健康度下降，提前预警
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 0300000b'
+      expect: 'ALM-0x0300000B'
+    differential: 先更换 PSU；换后仍报查背板供电。
+    platforms: []
+    sample_log:
+      - 'ALM-0x0300000B'
+      - 'Power Supply Prewarning'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 0300000b'
+        side_effect: none
+    actions:
+      - do: 更换 PSU 并复看告警；仍报联系技术支持
+        severity: service-affecting
+        fix_side_effects: 更换 PSU 需要停机，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1000157054/4c526b6c/alm-0x0300000b-power-supply-prewarning-psu-minor-alarm
+    last_verified: 2026-12-05

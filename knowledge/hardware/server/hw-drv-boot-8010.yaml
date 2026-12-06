@@ -1,0 +1,45 @@
+# 驱动/整机：npu-smi 报 -8010，设备 boot status 16（设备未 boot）
+# 来源：CANN GitCode 真实工单 https://gitcode.com/cann/driver/issues/137
+# 证据：容器内 npu-smi 报 -8010，upgrade-tool --boot_status 显示 16，容器内扫不到 PCI 设备。
+family: 驱动-设备未启动
+cases:
+  - id: hw-drv-boot-8010
+    category: server
+    title: npu-smi 报 -8010 且 boot status 16：设备未 boot
+    verified: true
+    signature:
+      primary: '(?i)npu-smi.*-8010'
+      fallback: '(?i)boot status\s*:?\s*16'
+    symptoms:
+      - npu-smi info 报 -8010（设备未就绪）
+      - upgrade-tool --boot_status 显示 device 0 boot status:16
+      - 容器内 /sys/bus/pci/devices 扫不到 vendor 0x19e5 的 Ascend 设备
+    cause: 设备没有完成 boot；容器内没有 modprobe、也扫不到 PCI 设备，根因在宿主机或平台侧
+    evidence_level: device-observed
+    confirm_with:
+      cmd: 'upgrade-tool --boot_status'
+      expect: 'boot status:16'
+    differential: 若 boot status 正常但 npu-smi 仍报 -8010，先看容器是否透传了 /dev/davinci* 与 /dev/davinci_manager，再查驱动是否加载。
+    platforms: []              # 工单未写代际；动作按宿主机侧处理
+    sample_log:
+      - |-
+        npu-smi info 报错 -8010（设备未就绪）
+        upgrade-tool --boot_status 显示 device 0 boot status:16（设备未 boot）
+      - 'device 0 boot status:16'
+    evidence_commands:
+      - cmd: 'npu-smi info'
+        side_effect: none
+      - cmd: 'upgrade-tool --boot_status'
+        side_effect: none
+      - cmd: 'lspci -nn | grep -i 19e5 || true'
+        side_effect: none
+      - cmd: 'lsmod | grep -i davinci || true'
+        side_effect: none
+    actions:
+      - do: 到宿主机确认设备已上电并完成 boot；容器内无法解决，按平台侧处理
+        severity: service-affecting
+        fix_side_effects: 需要宿主机重载驱动或重启，容器内业务会中断
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/driver/issues/137
+    last_verified: 2026-12-05

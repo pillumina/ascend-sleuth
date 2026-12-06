@@ -1,0 +1,37 @@
+# 链路：EI0009 transport 初始化失败，网口 down
+# 来源：cann/hcomm 错误码文档 https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0009-Communication_Error_Initialize_Transport.md
+family: 链路-端口与光模块
+cases:
+  - id: hw-link-port-down
+    category: link
+    title: transport 初始化失败：The network port is down
+    verified: true
+    signature:
+      primary: '(?i)transport init error\.\s*Reason:\s*The network port is down'
+    symptoms:
+      - 报错 Device <id> transport init error. Reason: The network port is down.
+      - 通信建链失败，业务起不来
+    cause: 节点间网络端口 down（光模块不在位、网口未 up、IP 未配置或交换机未连接）
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'hccn_tool -i {npu_id} -optical -g'
+      expect: 'present'
+    differential: 光模块在位但端口仍 down 时，查 IP 配置（-ip -g）与交换机 LLDP（-lldp -g）；多卡同时 down 先查交换机与光模块批次。
+    platforms: []
+    sample_log:
+      - 'Device 0 transport init error. Reason: The network port is down.'
+    evidence_commands:
+      - cmd: 'for i in {0..7}; do hccn_tool -i $i -optical -g; done | grep present'
+        side_effect: none
+      - cmd: 'for i in {0..7}; do hccn_tool -i $i -ip -g; done'
+        side_effect: none
+      - cmd: 'for i in {0..7}; do hccn_tool -i $i -lldp -g; done'
+        side_effect: none
+    actions:
+      - do: 按光模块在位、IP 配置、LLDP 三步排查；确认是模块/线缆还是交换机端口，必要时更换
+        severity: service-affecting
+        fix_side_effects: 更换光模块或线缆需要停机维护
+    refs: []
+    related: []
+    source: https://gitcode.com/cann/hcomm/blob/master/docs/zh/error_codes/EI0009-Communication_Error_Initialize_Transport.md
+    last_verified: 2026-12-05

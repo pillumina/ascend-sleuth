@@ -1,0 +1,35 @@
+# HiAM 模组链路降速（ALM-0x5E00000B）
+# 来源：https://support.huawei.com/enterprise/zh/doc/EDOC1100317321/398b9bbe
+family: 硬件告警
+cases:
+  - id: hw-link-hiam-link-speed
+    category: link
+    title: 'HiAM 模组链路降速（ALM-0x5E00000B）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5E00000B'
+      fallback: '(?i)link speed decreased'
+    symptoms:
+      - iBMC 上报 ALM-0x5E00000B
+      - 告警信息为 The HiAM link speed decreased.
+    cause: HiAM 模组链路降速，可能链路质量下降或模块异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5e00000b'
+      expect: 'ALM-0x5E00000B'
+    differential: 先查链路误码/闪断计数；单模组降速且链路正常时按 HiAM 模组处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x5E00000B'
+      - 'The HiAM link speed decreased.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5e00000b'
+        side_effect: none
+    actions:
+      - do: 检查 HiAM 链路误码与连接，必要时更换模组
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/zh/doc/EDOC1100317321/398b9bbe
+    last_verified: 2026-12-05

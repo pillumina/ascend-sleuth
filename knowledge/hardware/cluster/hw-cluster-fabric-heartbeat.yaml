@@ -1,0 +1,35 @@
+# iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017）
+# 来源：https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_topic_0000001998531737.html
+family: 硬件告警
+cases:
+  - id: hw-cluster-fabric-heartbeat
+    category: cluster
+    title: 'iBMC 与 Fabric Plane 心跳异常（ALM-0x1A000017）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1A000017'
+      fallback: '(?i)Abnormal Heartbeat Between iBMC and Fabric Plane'
+    symptoms:
+      - iBMC 上报 ALM-0x1A000017
+      - 告警信息为 Abnormal Heartbeat Between iBMC and Fabric Plane
+    cause: iBMC 与 Fabric Plane 之间心跳异常
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 1A000017'
+      expect: 'ALM-0x1A000017'
+    differential: 先重启 iBMC 复看；仍报查 Fabric Plane 管理链路与交换板。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1A000017'
+      - 'Abnormal Heartbeat Between iBMC and Fabric Plane'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 1A000017'
+        side_effect: none
+    actions:
+      - do: 重启 iBMC 复看；仍报检查 Fabric Plane 管理链路
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_topic_0000001998531737.html
+    last_verified: 2026-12-05

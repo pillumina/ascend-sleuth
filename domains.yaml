@@ -22,5 +22,4 @@ domains:
   - name: hardware
     knowledge_roots:
       - knowledge/hardware/
-    entry_schema: knowledge/hardware/_meta/entry-schema.yaml
-    flow_appendix: skills/diagnose/references/hardware-flow.md
+    pack: domain-packs/hardware/

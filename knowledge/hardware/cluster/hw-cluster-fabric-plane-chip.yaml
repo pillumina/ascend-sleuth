@@ -1,0 +1,35 @@
+# Fabric Plane LSW 芯片故障（ALM-0x1E000015）
+# 来源：https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_topic_0000001998531737.html
+family: 硬件告警
+cases:
+  - id: hw-cluster-fabric-plane-chip
+    category: cluster
+    title: 'Fabric Plane LSW 芯片故障（ALM-0x1E000015）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x1E000015'
+      fallback: '(?i)Fabric Plane LSW Chip Fault'
+    symptoms:
+      - iBMC 上报 ALM-0x1E000015
+      - 告警信息为 Fabric Plane LSW Chip Fault
+    cause: Fabric Plane 的 LSW 芯片故障
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 1E000015'
+      expect: 'ALM-0x1E000015'
+    differential: 先看对应平面链路是否 down；多平面同时故障先查交换板供电。
+    platforms: []
+    sample_log:
+      - 'ALM-0x1E000015'
+      - 'Fabric Plane LSW Chip Fault'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 1E000015'
+        side_effect: none
+    actions:
+      - do: 按告警定位故障平面并更换交换板/芯片
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/hedex/api/pages/EDOC1000053358/YEF0907R/25/resources/en-us_topic_0000001998531737.html
+    last_verified: 2026-12-05

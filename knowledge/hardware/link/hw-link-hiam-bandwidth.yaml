@@ -1,0 +1,35 @@
+# HiAM 带宽下降（ALM-0x5E00000D）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100317322/a90bcc31/alm-0x5e00000d-hiam-bandwidth-decreased-hiam-minor-alarm
+family: 硬件告警
+cases:
+  - id: hw-link-hiam-bandwidth
+    category: link
+    title: 'HiAM 带宽下降（ALM-0x5E00000D）'
+    verified: true
+    signature:
+      primary: '(?i)ALM-0x5E00000D'
+      fallback: '(?i)bandwidth decreased'
+    symptoms:
+      - iBMC 上报 ALM-0x5E00000D
+      - 告警信息为 The HiAM bandwidth decreased.
+    cause: HiAM 带宽下降，可能链路降速或链路质量下降
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5e00000d'
+      expect: 'ALM-0x5E00000D'
+    differential: 先查链路速率与误码；伴随降速告警时按链路/HiAM 处理。
+    platforms: []
+    sample_log:
+      - 'ALM-0x5E00000D'
+      - 'The HiAM bandwidth decreased.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i alm-0x5e00000d'
+        side_effect: none
+    actions:
+      - do: 检查 HiAM 链路速率与误码，必要时更换模组
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100317322/a90bcc31/alm-0x5e00000d-hiam-bandwidth-decreased-hiam-minor-alarm
+    last_verified: 2026-12-05

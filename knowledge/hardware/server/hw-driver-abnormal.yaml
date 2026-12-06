@@ -1,0 +1,37 @@
+# 整机：事件 NpuDriverAbnormalWarning，NPU 驱动异常
+# 来源：华为云 AICS 事件说明 https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+family: 整机-驱动异常
+cases:
+  - id: hw-driver-abnormal
+    category: server
+    title: NPU 驱动异常（NpuDriverAbnormalWarning）
+    verified: true
+    signature:
+      primary: '(?i)NpuDriverAbnormalWarning'
+    symptoms:
+      - 云监控出现 NpuDriverAbnormalWarning 事件
+      - npu-smi 或业务侧报驱动相关错误
+    cause: NPU 驱动异常，设备无法正常使用
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'npu-smi info'
+      expect: 'npu-smi 不可用或报驱动错误'
+    differential: 若 npu-smi 可用但业务报错，先看 CANN 版本与业务日志；驱动异常才按重装处理。
+    platforms: []
+    sample_log:
+      - 'NpuDriverAbnormalWarning'
+    evidence_commands:
+      - cmd: 'npu-smi info'
+        side_effect: none
+      - cmd: 'cat /usr/local/Ascend/driver/version.info'
+        side_effect: none
+      - cmd: 'dmesg -T | grep -iE "davinci|hiai" | tail -20'
+        side_effect: none
+    actions:
+      - do: 重装 NPU 驱动并重启；重装前记录版本与现场日志
+        severity: service-affecting
+        fix_side_effects: 需要停机重装并重启，业务中断
+    refs: []
+    related: []
+    source: https://support.huaweicloud.com/intl/zh-cn/usermanual-aics/aics_03_0615.html
+    last_verified: 2026-12-05

@@ -1,0 +1,35 @@
+# PFAE 检测到 NPU 健康降级（0x5600001D）
+# 来源：https://support.huawei.com/enterprise/en/doc/EDOC1100288479/9de40508/event-alarms
+family: 硬件告警
+cases:
+  - id: hw-chip-pfae-degraded
+    category: chip
+    title: 'PFAE 检测到 NPU 健康降级（0x5600001D）'
+    verified: true
+    signature:
+      primary: '(?i)0x5600001D'
+      fallback: '(?i)PFAE'
+    symptoms:
+      - iBMC/事件上报 0x5600001D
+      - 告警/事件信息为 NPU0 on NPU Board0 health status degradation detected by PFAE.
+    cause: PFAE 预测性故障分析检测到 NPU 健康降级
+    evidence_level: official-doc
+    confirm_with:
+      cmd: 'ipmitool sel list 2>/dev/null | grep -i 0x5600001d'
+      expect: '0x5600001D'
+    differential: 先看 PFAE 具体指标与健康状态；确认降级后按计划更换。
+    platforms: []
+    sample_log:
+      - '0x5600001D'
+      - 'NPU0 on NPU Board0 health status degradation detected by PFAE.'
+    evidence_commands:
+      - cmd: 'ipmitool sel list 2>/dev/null | grep -i 0x5600001d'
+        side_effect: none
+    actions:
+      - do: 记录 PFAE 指标并安排计划内更换，不在降级卡上跑长任务
+        severity: service-affecting
+        fix_side_effects: 需要停机维护，业务中断
+    refs: []
+    related: []
+    source: https://support.huawei.com/enterprise/en/doc/EDOC1100288479/9de40508/event-alarms
+    last_verified: 2026-12-05

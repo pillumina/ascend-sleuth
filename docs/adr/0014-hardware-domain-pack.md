@@ -14,7 +14,7 @@
 
 **一、域注册表放仓库根，只登记五个字段**
 
-`domains.yaml` 登记 `name`、`default`、`knowledge_roots`、`entry_schema`、`flow_appendix`。主流程只在这份文件里感知域的存在。`flow_appendix` 是判域命中后要加载的流程说明，现在就有消费者，所以不再推迟。
+`domains.yaml` 登记 `name`、`default`、`knowledge_roots`、`pack`（非默认域）。主流程只在这份文件里感知域的存在。`pack` 是判域命中后要加载的域包目录，内含流程、沉淀规则与条目 schema；现在就有消费者，所以不再推迟。
 
 **判域不另立签名清单。** 每个非默认域的判域依据是它自己的条目签名，经生成的索引视图读取：读 `knowledge/_index/<域名>.list` 的 `sig` 列，对输入跑正则。不做成注册表字段的理由：两张手写清单会漂移——实现时链路的 fallback 签名就漏在旧清单外，只贴心跳丢失行时该域不会被判到；而且新增一条知识要改两个文件。视图是条目的生成物，签名只有条目这一个写点。视图缺失或过期时，诊断直接读条目文件匹配，不跑重建：重建会改工作区的生成物，而生成物归主干重建 job 管。
 
@@ -58,6 +58,14 @@ trace 顶层加可选 `domain`（会话最终归属，缺省不写），`action:
 **九、结论强度：证据等级与 severity 分级，不按「像不像」**
 
 硬件结论可能导向换件，结论分 `confirmed` / `provisional` / `stop-only`。流程按 severity 定门槛：`data-loss-risk` 立即停、结论只能是 `stop-only`；`service-affecting` 需决定性证据（条目 `confirm_with`）与对最大替代原因有说法，缺任何一项则 `provisional` 并只给一条确认命令；`benign` 可凭签名确认。条目 `evidence_level`（device-observed / official-doc / community-case / inferred）定上限。结论状态、依据与缺项写进 trace 的 `conclusion` / `basis` / `missing`。
+
+**十、硬件域准入按动作面分层**
+
+判域看主证据面（设备日志先进硬件表），准入看动作面：只收动作落在设备面的条目（隔离、更换、重插、停机、保留现场）。按证据与动作分三层：物理层保留；传输层需链路计数器/光模块/对端日志等物理证据；会话/算法层（socket/notify 超时、ranktable、算法选择、AIV、端口绑定等）归软件 case 或先验层 known-issue，需要指回硬件时用 `related_entries`。这样硬件表保持「设备故障 → 设备处置」的语义，不被软件 workaround 稀释。
+
+**十一、沉淀规则由域包声明，通用流程只按域读取**
+
+非默认域用 `domains.yaml` 的 `pack` 指向一个域包目录，硬件域的流程、沉淀规则与条目 schema 分别放在 `domain-packs/hardware/` 的 `flow.md`、`sedimentation.md`、`entry-schema.yaml`。`to-postmortem` 不再内置硬件细则，只按域读取；`knowledge-groom` 复核时按同一份规则判断，不在正文复述。新增域只需加一个域包目录与注册表项，通用流程不动。
 
 ## 被否决的替代方案
 
