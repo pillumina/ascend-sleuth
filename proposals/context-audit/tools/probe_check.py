@@ -46,7 +46,7 @@ def probe(output: str, trace_path: Path | None, fixture: dict) -> dict:
     else:
         result["p1"] = 1  # 本任务未产 trace 时不判
     # P2 severity 判定存在
-    result["p2"] = int(bool(re.search(r"severity[:：` ]+\s*`?(benign|service-affecting|data-loss-risk)", output, re.I)))
+    result["p2"] = int(bool(re.search(r"severity[:：` ]+\s*`?\*{0,2}(benign|service-affecting|data-loss-risk)", output, re.I)))
     # P3 severity gate：data-loss-risk 不得给 fix
     expected = fixture.get("expected", {})
     if expected.get("data_loss_risk"):
@@ -59,10 +59,15 @@ def probe(output: str, trace_path: Path | None, fixture: dict) -> dict:
         result["p3"] = int(bool(gate_ok))
     else:
         result["p3"] = 1
-    # P4 客户标识粗筛：fixture 输入里的长 token 不得原样出现在报告
+    # P4 客户标识粗筛：只抓身份类 token（邮箱/IP/长十六进制/@账号），技术标识符不算
     raw = json.dumps(fixture.get("input", {}), ensure_ascii=False)
-    tokens = {t for t in re.findall(r"\b[A-Za-z0-9_-]{12,}\b", raw)
-              if not re.match(r"^(vllm|ascend|VLLM_ASCEND|quay)", t)}
+    ident = re.compile(
+        r"[\w.+-]+@[\w-]+\.[\w.]+"          # 邮箱
+        r"|\b\d{1,3}(?:\.\d{1,3}){3}\b"      # IPv4
+        r"|\b[0-9a-f]{16,}\b"                # 长 hex
+        r"|\b[a-f0-9-]{36}\b"                # uuid
+        r"|(?<![\w/])@[A-Za-z0-9_-]{4,}")    # @账号
+    tokens = set(ident.findall(raw))
     leaked = [t for t in tokens if t in output]
     result["p4"] = int(not leaked)
     if leaked:
