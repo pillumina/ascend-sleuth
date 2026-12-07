@@ -202,7 +202,7 @@ def check_feedback_entries(raw, sid: str, where: str, hw_ids: set[str] | None,
         elif hw_ids and cid not in hw_ids:
             errs.append(f"{sid}: {where}[{j}] 的 id {cid!r} 不在非默认域的条目里")
         if outcome not in outcomes:
-            errs.append(f"{sid}: {where}[{j}] 的 outcome={outcome!r} 不在四值")
+            errs.append(f"{sid}: {where}[{j}] 的 outcome={outcome!r} 不在条目 outcome 词表")
     return errs
 
 
@@ -377,8 +377,9 @@ def main(argv=None) -> int:
     except ValueError as exc:
         print(f"顶层字段清单解析失败（diagnosis_state.yaml.example）：{exc}", file=sys.stderr)
         return 2
+    registry = _domains.load_registry(root)
     hw_ids = domain_entry_ids(root)
-    if _domains.load_registry(root) and not hw_ids:
+    if any(d.get("default") is not True for d in registry) and not hw_ids:
         print("非默认域条目 id 未读到（注册表有声明的域但没扫到条目）：feedback.entries 的 id 校验本轮跳过")
     if not known:
         print("顶层字段清单缺失（diagnosis_state.yaml.example）：跳过未登记字段检查")

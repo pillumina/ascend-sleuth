@@ -81,6 +81,8 @@ def entry_ids(root: Path | None) -> set:
             doc = load_file(path) or {}
         except yaml.YAMLError:
             continue
+        if not isinstance(doc, dict):     # 顶层是列表或标量的坏文件：跳过，不中断整轮枚举
+            continue
         for case in doc.get("cases") or []:
             if isinstance(case, dict) and case.get("id"):
                 ids.add(str(case["id"]))

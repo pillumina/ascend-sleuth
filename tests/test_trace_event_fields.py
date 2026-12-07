@@ -199,6 +199,12 @@ class DomainEntryIdsTest(unittest.TestCase):
         self.assertIn("hw-x", ids)        # verified:false 也算存在（ADR 只要求 id 存在）
         self.assertNotIn("SW-1", ids)     # 默认域条目不做校验分母
 
+    def test_non_mapping_entry_file_is_skipped(self):
+        root = self.root()
+        (root / "knowledge" / "hardware" / "board" / "bad.yaml").write_text(
+            "- id: hw-bad\n", encoding="utf-8")
+        self.assertIn("hw-x", vt.domain_entry_ids(root))
+
     def test_registry_missing_returns_empty(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -227,7 +233,12 @@ class FeedbackEntriesTest(unittest.TestCase):
                                              {"id": "hw-x", "outcome": "done"}]})
         errs = self.errs(doc, {"hw-x"})
         self.assertTrue(any("缺 id" in e for e in errs))
-        self.assertTrue(any("不在四值" in e for e in errs))
+        self.assertTrue(any("条目 outcome 词表" in e for e in errs))
+
+    def test_pending_is_not_a_valid_entry_outcome(self):
+        doc = make_doc(feedback={"entries": [{"id": "hw-x", "outcome": "pending"}]})
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("条目 outcome 词表" in e for e in errs))
 
     def test_feedback_event_entries_are_checked(self):
         doc = make_doc(trace=[{"role": "agent", "step": 6, "action": "feedback",

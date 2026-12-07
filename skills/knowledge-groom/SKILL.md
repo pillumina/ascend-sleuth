@@ -161,7 +161,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 python3 scripts/groom_status.py --decision-prompt
 ```
 
-草稿的根因有设备面签名（ECC / 链路 / 供电 / 掉卡）、库里也有对应条目，而 case 没写 `related_entries` → 标出来让人判：该写链接，或根因其实在软件面。
+草稿的根因有设备面签名（ECC / 链路 / 供电 / 掉卡）而 case 没写 `related_entries` → 标出来让人判：该写链接，或该产条目草案（库里没有可指条目时），或根因其实在软件面。
 
 只有「换件或升级后好了」而不带签名的，按 `sedimentation.md` 判，不要求链接。
 
