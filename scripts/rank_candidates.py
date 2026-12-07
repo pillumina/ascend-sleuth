@@ -269,9 +269,9 @@ def cmd_write_baseline(root: Path, path: Path, top_k: int) -> int:
     items, skipped = _fixture_items(root, rows)
     if not items:
         if skipped:
-            print("没有可写的基线：eval/golden 下的夹具与索引对不上"
-                  "（夹具改名或删除、夹具里的 expected.case_id 缺失、或知识库没重建过）——先跑 python3 scripts/build_index.py，"
-                  "再确认 eval/golden 下还有与索引同名的夹具", file=sys.stderr)
+            print("没有可写的基线：eval/golden 下的固定回归样例与索引对不上"
+                  "（固定回归样例改名或删除、固定回归样例里的 expected.case_id 缺失、或知识库没重建过）——先跑 python3 scripts/build_index.py，"
+                  "再确认 eval/golden 下还有与索引同名的固定回归样例", file=sys.stderr)
         else:
             print("没有可写的基线：eval/golden 下没有可评的 fixture", file=sys.stderr)
         return 2
@@ -356,9 +356,9 @@ def cmd_compare_baseline(root: Path, path: Path, top_k: int) -> int:
     items, skipped = _fixture_items(root, rows)
     if not items:
         if skipped:
-            print("现状一条 fixture 都评不了：eval/golden 下的夹具与索引对不上"
-                  "（夹具改名或删除、夹具里的 expected.case_id 缺失、或知识库没重建过）——先跑 python3 scripts/build_index.py，"
-                  "再确认 eval/golden 下还有与索引同名的夹具", file=sys.stderr)
+            print("现状一条 fixture 都评不了：eval/golden 下的固定回归样例与索引对不上"
+                  "（固定回归样例改名或删除、固定回归样例里的 expected.case_id 缺失、或知识库没重建过）——先跑 python3 scripts/build_index.py，"
+                  "再确认 eval/golden 下还有与索引同名的固定回归样例", file=sys.stderr)
         else:
             print("eval/golden 下没有可评的 fixture——不可比，没有读数", file=sys.stderr)
         return 2
@@ -380,7 +380,7 @@ def cmd_compare_baseline(root: Path, path: Path, top_k: int) -> int:
     gone_case = [n for n in gone if n in set(skipped)]
     gone_fixture = [n for n in gone if n not in set(skipped)]
     if not (set(b_fx) & set(now)):
-        print(f"基线里的 fixture 名与现状一个都对不上：{path}——两份覆盖的不是同一批夹具，"
+        print(f"基线里的 fixture 名与现状一个都对不上：{path}——两份覆盖的不是同一批固定回归样例，"
               f"不可比，没有读数", file=sys.stderr)
         print(rewrite, file=sys.stderr)
         return 2

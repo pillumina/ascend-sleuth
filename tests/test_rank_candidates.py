@@ -284,7 +284,7 @@ class RankBaselineCompareTest(unittest.TestCase):
         self.base.write_text("old-baseline: keep-me\n", encoding="utf-8")
         code, out, err = self._run(rc.cmd_write_baseline, self.root, self.base, 5)
         self.assertEqual(code, 2)
-        self.assertIn("夹具与索引对不上", err)
+        self.assertIn("固定回归样例与索引对不上", err)
         self.assertIn("build_index.py", err)
         self.assertEqual(self.base.read_text(encoding="utf-8"), "old-baseline: keep-me\n")
         self.assertNotIn("基线已写入", out)

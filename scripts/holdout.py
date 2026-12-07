@@ -140,7 +140,7 @@ def cmd_check(root: Path) -> int:
     if doc is None:
         fixtures = sorted((root / GOLDEN).glob("*.fixture.yaml"))
         if fixtures:
-            print(f"holdout --check: 未找到 {MANIFEST}，但 {GOLDEN}/ 有 {len(fixtures)} 条夹具——"
+            print(f"holdout --check: 未找到 {MANIFEST}，但 {GOLDEN}/ 有 {len(fixtures)} 条固定回归样例——"
                   "对照集没有封存清单，无法判断量尺有没有被改过")
             print("  → 由维护者执行 python3 scripts/holdout.py --reseal --all 建立清单；"
                   "没有清单时 --check 不得静默通过。")
@@ -157,7 +157,7 @@ def cmd_check(root: Path) -> int:
         fx = root / GOLDEN / str(e["fixture"])
         want = str(e.get("sha256") or "")
         if not fx.exists():
-            bad.append(f"{e['fixture']}: 文件不存在（封存的对照夹具被删除）")
+            bad.append(f"{e['fixture']}: 文件不存在（封存的对照固定回归样例被删除）")
             continue
         got = sha256_of(fx)
         if got != want:
@@ -171,7 +171,7 @@ def cmd_check(root: Path) -> int:
               "若这是 case 内容变更带来的合法同步，请由维护者执行 "
               "`python3 scripts/holdout.py --reseal --all`；否则说明被测行为已改变。")
         return 1
-    print(f"holdout --check: OK（{len(entries)} 条封存夹具内容未被改动）")
+    print(f"holdout --check: OK（{len(entries)} 条封存固定回归样例内容未被改动）")
     return 0
 
 
@@ -181,7 +181,7 @@ def cmd_reseal(root: Path, all_: bool, fixture: Optional[str]) -> int:
         doc = {"version": 1, "entries": []}
     entries = entries_of(doc)
     if not entries:
-        print("对照集为空——请先手工建 eval/holdout.yaml 的 entries（选哪些夹具封存是你的决定）")
+        print("对照集为空——请先手工建 eval/holdout.yaml 的 entries（选哪些固定回归样例封存是你的决定）")
         return 2
 
     changed = []
@@ -189,7 +189,7 @@ def cmd_reseal(root: Path, all_: bool, fixture: Optional[str]) -> int:
         if not all_ and fixture and str(e["fixture"]) != fixture:
             continue
         if not all_ and not fixture:
-            print("需要 --all 或 --id <夹具文件名>")
+            print("需要 --all 或 --id <固定回归样例文件名>")
             return 2
         fx = root / GOLDEN / str(e["fixture"])
         if not fx.exists():
@@ -233,14 +233,14 @@ def cmd_list(root: Path, as_json: bool) -> int:
         print(f"  {e['fixture']:36s} {e.get('covers', '-'):34s} {str(e.get('why') or '')[:44]}")
     if not entries:
         print("  （空——对照集未建立）")
-    print(f"\n夹具覆盖的格子（{len(cov)}）: " + "、".join(sorted("/".join(c) for c in cov)))
+    print(f"\n固定回归样例覆盖的格子（{len(cov)}）: " + "、".join(sorted("/".join(c) for c in cov)))
     if orphans:
-        print(f"引用了未入库 case 的夹具: " + "、".join(orphans))
+        print(f"引用了未入库 case 的固定回归样例: " + "、".join(orphans))
     if gaps:
-        print(f"\n⚠ 有 case 但没有夹具的格子（{len(gaps)}）——这段知识没有任何回归保护:")
+        print(f"\n⚠ 有 case 但没有固定回归样例的格子（{len(gaps)}）——这段知识没有任何回归保护:")
         for g in sorted("/".join(c) for c in gaps):
             print(f"    {g}")
-        print("  （软信号：补夹具需要真实数据，不能凭空造；本项不改 CI 结论）")
+        print("  （软信号：补固定回归样例需要真实数据，不能凭空造；本项不改 CI 结论）")
     return 0
 
 

@@ -172,7 +172,7 @@ class EvalSideCoverageTest(unittest.TestCase):
         self.seed_both_workload_types_covered()
         r = self.run_cli("--check", "--check-cells")
         self.assertEqual(r.returncode, 0)
-        self.assertIn("负载类型层：每个已声明的负载类型都有真实夹具", r.stdout)
+        self.assertIn("负载类型层：每个已声明的负载类型都有真实固定回归样例", r.stdout)
         self.assertNotIn("默认只报不拦", r.stdout)
 
     def test_require_workload_type_limits_the_workload_type_layer(self):
@@ -353,7 +353,7 @@ natures:
         r = subprocess.run([sys.executable, str(ROOT / "scripts" / "eval_workload_type_coverage.py"),
                             "--nature-evidence"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0)
-        self.assertIn("带性质段的夹具", r.stdout)
+        self.assertIn("带性质段的固定回归样例", r.stdout)
         self.assertIn("不参与本栏的", r.stdout)
         self.assertIn("←", r.stdout)          # 命中的正则与性质一起印（性质←正则）
 

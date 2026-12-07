@@ -227,7 +227,7 @@ def main() -> int:
     R = report(root)
     lib, covered = R["lib"], R["covered"]
 
-    print(f"夹具总表：{len(R['rows'])} 条"
+    print(f"固定回归样例总表：{len(R['rows'])} 条"
           f"（真实投影 {len(R['real'])}／构造示例或指向未入库 case {len(R['rows']) - len(R['real'])}）")
     for r in R["rows"]:
         if r["constructed"]:
@@ -239,7 +239,7 @@ def main() -> int:
     print()
 
     gaps = []
-    print(f"{'负载类型':10s} {'性质':12s} {'库里 case':>9s} {'有夹具':>7s}  覆盖")
+    print(f"{'负载类型':10s} {'性质':12s} {'库里 case':>9s} {'有固定回归样例':>7s}  覆盖")
     print("-" * 62)
     for workload_type in WORKLOAD_TYPES:
         natures = sorted({k[1] for k in lib if k[0] == workload_type})
@@ -272,7 +272,7 @@ def main() -> int:
         if ev:
             lex = [e for e in ev if e["lexical"]]
             skipped = [r for r in R["rows"] if not r["workload_type"] or not r["nature"]]
-            print(f"\n性质证据（分母 = {len(ev)} 条 `expected.namespace` 带性质段的夹具；"
+            print(f"\n性质证据（分母 = {len(ev)} 条 `expected.namespace` 带性质段的固定回归样例；"
                   f"其中词法上命中期望性质的有 {len(lex)} 条）：")
             for e in ev:
                 mark = "词法命中" if e["lexical"] else "仅语义兜底（改坏词表本条也照样通过）"
@@ -284,9 +284,9 @@ def main() -> int:
                 names = "、".join(r["fixture"] for r in skipped)
                 print(f"  · 不参与本栏的 {len(skipped)} 条（`expected.namespace` 没有性质段）：{names}")
             print("  · 强度说明：词法命中只覆盖它输入里命中的那几个正则——同一形态的词若在多个"
-                  "症状组里重复出现，夹具是被这**几处共同**锚定的（实测 `RuntimeError` 在 interrupt 的"
-                  "两个症状组各出现一次，只挪走一处，夹具照样是「词法命中」）。"
-                  "所以这一栏读作「这条夹具此刻钉着哪几个词」，不读作「改哪一处会被抓到」，"
+                  "症状组里重复出现，固定回归样例是被这**几处共同**锚定的（实测 `RuntimeError` 在 interrupt 的"
+                  "两个症状组各出现一次，只挪走一处，固定回归样例照样是「词法命中」）。"
+                  "所以这一栏读作「这条固定回归样例此刻钉着哪几个词」，不读作「改哪一处会被抓到」，"
                   "也不读作「这一侧的词表被守住了」。")
 
     # 两层判据分开算、分开报：读者要能一眼看出"红的是哪一层"
@@ -303,17 +303,17 @@ def main() -> int:
     cell_gaps = list(gaps)
 
     if args.check and workload_type_lacking:
-        print(f"\n✗ 负载类型层：{len(workload_type_lacking)} 个负载类型一条真实夹具都没有——{', '.join(workload_type_lacking)}")
-        print("  （该负载类型下的所有 case 都没有回归保护；补真实来源的夹具，构造示例不算覆盖）")
+        print(f"\n✗ 负载类型层：{len(workload_type_lacking)} 个负载类型一条真实固定回归样例都没有——{', '.join(workload_type_lacking)}")
+        print("  （该负载类型下的所有 case 都没有回归保护；补真实来源的固定回归样例，构造示例不算覆盖）")
     if args.check_cells and cell_gaps:
-        print(f"\n✗ 格层：{len(cell_gaps)} 个 (负载类型 × 性质) 格子有 case 却没有夹具：")
+        print(f"\n✗ 格层：{len(cell_gaps)} 个 (负载类型 × 性质) 格子有 case 却没有固定回归样例：")
         for workload_type, nature in cell_gaps:
             print(f"   - {workload_type} / {nature}")
     if args.check and not workload_type_lacking:
-        print("\n✓ 负载类型层：每个已声明的负载类型都有真实夹具")
+        print("\n✓ 负载类型层：每个已声明的负载类型都有真实固定回归样例")
     if cell_gaps and not args.check_cells:
         # 这一行是"默认只报不拦"的可执行指引：要说清怎么把它变成门，不能只印一个缺口数。
-        print(f"  · 上面 {len(cell_gaps)} 个格级缺口**默认只报不拦**（补夹具需要真实来源）；"
+        print(f"  · 上面 {len(cell_gaps)} 个格级缺口**默认只报不拦**（补固定回归样例需要真实来源）；"
               f"要把它当门就加 `--check-cells`")
     # 未点名 `--check` / `--check-cells` 时一律不拦；两层各自独立判定，互不掩盖。
     return 1 if (args.check and workload_type_lacking) or (args.check_cells and cell_gaps) else 0
