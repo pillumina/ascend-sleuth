@@ -6,6 +6,7 @@
 """
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -172,6 +173,79 @@ class TopLevelFieldTest(unittest.TestCase):
         doc.pop("transitions")
         self.assertFalse(any("未登记" in e for e in self.check(doc, known)))
 
+
+class DomainEntryIdsTest(unittest.TestCase):
+    """`domain_entry_ids()` 的分母：只收非默认域，`verified: false` 也算存在。"""
+
+    def root(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "knowledge" / "hardware" / "board").mkdir(parents=True)
+        (root / "knowledge" / "training" / "x").mkdir(parents=True)
+        (root / "domains.yaml").write_text(
+            "domains:\n"
+            "  - {name: software, default: true, knowledge_roots: [knowledge/training/]}\n"
+            "  - {name: hardware, knowledge_roots: [knowledge/hardware/]}\n",
+            encoding="utf-8")
+        (root / "knowledge" / "hardware" / "board" / "hw-x.yaml").write_text(
+            "cases:\n  - id: hw-x\n    verified: false\n", encoding="utf-8")
+        (root / "knowledge" / "training" / "x" / "c.yaml").write_text(
+            "cases:\n  - id: SW-1\n", encoding="utf-8")
+        return root
+
+    def test_non_default_ids_only(self):
+        ids = vt.domain_entry_ids(self.root())
+        self.assertIn("hw-x", ids)        # verified:false 也算存在（ADR 只要求 id 存在）
+        self.assertNotIn("SW-1", ids)     # 默认域条目不做校验分母
+
+    def test_non_mapping_entry_file_is_skipped(self):
+        root = self.root()
+        (root / "knowledge" / "hardware" / "board" / "bad.yaml").write_text(
+            "- id: hw-bad\n", encoding="utf-8")
+        self.assertIn("hw-x", vt.domain_entry_ids(root))
+
+    def test_registry_missing_returns_empty(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.assertEqual(vt.domain_entry_ids(Path(tmp.name)), set())
+
+
+class FeedbackEntriesTest(unittest.TestCase):
+    """`feedback.entries` 的形状、outcome 词表与 id 存在性（ADR 0015 决定九）。"""
+
+    def errs(self, doc, hw_ids=None):
+        entry = {"sessionId": "s1", "doc": doc}
+        return vt.check_trace(entry, load_vocab(ROOT), False, False, None, hw_ids)
+
+    def test_valid_entries_pass(self):
+        doc = make_doc(feedback={"case": "C1", "outcome": "resolved",
+                                 "entries": [{"id": "hw-x", "outcome": "not_applied"}]})
+        self.assertEqual(self.errs(doc, {"hw-x"}), [])
+
+    def test_unknown_entry_id_is_flagged(self):
+        doc = make_doc(feedback={"entries": [{"id": "hw-nope", "outcome": "resolved"}]})
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("不在非默认域的条目里" in e for e in errs))
+
+    def test_bad_shape_and_outcome_are_flagged(self):
+        doc = make_doc(feedback={"entries": [{"outcome": "resolved"},
+                                             {"id": "hw-x", "outcome": "done"}]})
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("缺 id" in e for e in errs))
+        self.assertTrue(any("条目 outcome 词表" in e for e in errs))
+
+    def test_pending_is_not_a_valid_entry_outcome(self):
+        doc = make_doc(feedback={"entries": [{"id": "hw-x", "outcome": "pending"}]})
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("条目 outcome 词表" in e for e in errs))
+
+    def test_feedback_event_entries_are_checked(self):
+        doc = make_doc(trace=[{"role": "agent", "step": 6, "action": "feedback",
+                               "output": "回报", "case": "C1", "outcome": "resolved",
+                               "entries": [{"id": "hw-nope", "outcome": "resolved"}]}])
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("trace[0].entries" in e for e in errs))
 
 if __name__ == "__main__":
     unittest.main()

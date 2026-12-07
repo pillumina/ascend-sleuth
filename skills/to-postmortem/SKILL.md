@@ -96,6 +96,9 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 对不上任何目录（库外框架）→ 选 `common/`
    - 草稿头记 `# 建议命名空间：<负载类型>/<框架>/<性质>/`；库外框架记它该去的路径，查索引仍用 `common/`
    - 主证据在设备面（`npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路计数器）的问题走条目草案；框架栈里报设备错误码的仍落软件 case，用 `related_entries` 链接条目
+   - 根因在设备面、库里也有签名与样本齐的条目时，case 写 `related_entries: [<条目 id>]`
+   - 根因在设备面、本次证据有设备面签名与真实样本、库里没有可指条目时，按域包的条目契约产条目草案（case 与条目同一 PR）
+   - 只有「换件或升级后好了」而没有签名的，不产条目、也不写链接，根因写进 case（见 `sedimentation.md`）
    - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/skill:knowledge-groom`
    - 命名空间第二段只放框架名。平台差异写 case 的 `platforms` 字段，不按平台、芯片型号或驱动版本开目录
    - 完全没涉及框架（纯硬件/CANN/驱动报错）→ 选项变为 `[1] common/`，人按回车

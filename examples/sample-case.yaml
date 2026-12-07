@@ -8,6 +8,8 @@ cases:
     # 轴 2（问题性质）：什么性质的问题。驱动 quickly_check 形态 + 默认工具 + CHEATSHEET 分组
     category: interrupt                  # interrupt | precision | performance
     tags: [hang, ep, hccl]               # sub-type；收敛问题用 precision.convergence
+    # 可选：根因跨到设备面时单向指到条目（id 必须存在于非默认域的条目里，写侧规则见 to-postmortem）
+    # related_entries: [hw-drvfw-mismatch]
 
     platforms: ["A5-950", "A3-910C"]    # 平台差异用 platforms 字段的独立 diagnosis 分支表达（ADR-0008：不再有平台背景文档）
     compat:                              # 版本兼容——多维度，每维可选，只填真判别的
