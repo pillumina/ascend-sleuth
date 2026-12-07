@@ -172,7 +172,7 @@ flowchart LR
 | [status.md](status.md) | 机制状态表、未建与空转、代码与文件入口 | 要查某条机制落地没有、代码在哪 |
 | [diagnosis-observability.md](diagnosis-observability.md) | 一次诊断记什么、怎么汇总上仓、面板 | 要改 trace 字段、汇总脚本或面板 |
 | [agent-groom.md](agent-groom.md) | 内容维护用的知识快照、语义比对、合入前复核 | 要改 groom 流程或审这类 PR |
-| [ixn-replay.md](ixn-replay.md) | 交互面评测：追问、信息充分性、过早结论 | 要改交互面评测（延后项） |
+| [interaction-replay.md](interaction-replay.md) | 交互面评测：追问、信息充分性、过早结论 | 要改交互面评测（延后项） |
 
 旧路径已删除，不再保留指路页；内容按下表并入：
 

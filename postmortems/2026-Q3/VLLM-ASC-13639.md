@@ -5,7 +5,7 @@
 - https://github.com/vllm-project/vllm-ascend/issues/13639（[Bug]: Speculative decoding hangs in FullGraph mode (MRV2)，state=COMPLETED）
 - 修复：https://github.com/vllm-project/vllm-ascend/pull/13600（[BugFix][MRV2] Unify update_stream across main and draft to fix fullgraph deadlock，merged）
 - S2 replay 素材（本地留存，不随 repo 提交）：`.s2-replay/13639.md`（issue 现象）、`.s2-replay/13639.result.yaml`（subagent 盲测）
-- 校准 ground truth：`eval/s2/vllm-ascend.yaml` issue 13639 `expected.resolution`
+- 校准 ground truth：`eval/issue-replay/vllm-ascend.yaml` issue 13639 `expected.resolution`
 
 ## 根因摘要
 

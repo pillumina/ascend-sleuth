@@ -4,7 +4,7 @@
 # 为什么需要它：本仓 3.6 指标表里「外部对照闭环」那一行（docs/mechanism/diagnosis-observability.md）
 #   的分母是「有上游关联的案例」，分子要有一处去上游查一次并把结局写回；蓝图项「外部对照自动查证」
 #   在同一文档的 5.2（改哪里：新增脚本，复用 gh api 外壳与结算回写通道）。此前 4 处 gh 调用
-#   （scripts/auto_fetch.py:56、scripts/fetch_issues.py:50、scripts/s2_calibration.py:274、
+#   （scripts/auto_fetch.py:56、scripts/fetch_issues.py:50、scripts/issue_replay_calibration.py:274、
 #   scripts/ev_proposal.py:334）都读 state，但它们分别服务于拉取、建池与改进项指针，没有一处把
 #   上游状态写成诊断结局。
 #

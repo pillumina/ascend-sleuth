@@ -53,7 +53,7 @@
 | A2 加载协议子流（F1–F5 + 读侧换形态） | 索引分片、行瘦身、category 分片 + 阶段二 top-2、行宽压缩；YAML 分片 → 一行一条的读侧视图（该格 23449 → 16442 tok）；容量线由条数改为读入 token | EV-2026-022/023/024/025/029/030/160/161/162，2026-09 | A2 整体未完成：拆分裁决转观察窗（阈值已按实测固化，见 A2 行与 ADR-0004 读侧一节） |
 | M5 | groom token 治理落地（脚本先行 + 信号触发；~129K → 目标 <30K） | EV-2026-028，2026-09 | 真实 groom 单次 token 实测待首次真实 groom（观察窗：.s2-replay/arena/groom-m5-pending.md） |
 | E8 | arena 元层台 + 端到端门控首跑（见 E8 行数据） | EV-2026-013/014，2026-09-04 | test/selection 分离（按判定池＝未吸收样本的条数触发，见 `docs/mechanism/evaluation.md` §3.7） |
-| O8 首级 | ixn-replay harness v1 + 首批 staged n=10 出分进 timeline（见 O8 行数据） | EV-2026-012/016/017/018，2026-09-04 | 常态化（held_out ≥10 单列 trend）；timeline 行分母/小样本标注待按 O1 补正 |
+| O8 首级 | interaction-replay harness v1 + 首批 staged n=10 出分进 timeline（见 O8 行数据） | EV-2026-012/016/017/018，2026-09-04 | 常态化（held_out ≥10 单列 trend）；timeline 行分母/小样本标注待按 O1 补正 |
 | A2 读入账 + 兜底视图接线 | `index_read_cost.py` 报"一次诊断的读入账"四分项（类视图 / 兜底视图判线；先验层 / 阶段二只量不判）；ns 兜底视图接上同一条容量线（`fallback_read_soft_tok` / `fallback_read_hard_tok`，现读数 24270 tok 超硬线） | EV-2026-163，2026-09-29 | 兜底视图的"窄列两步法"未做（下一杠杆）；先验层/阶段二的线待攒到期数（准入判据第三条） |
 | L2 先验层消费点（背景） | 背景层解绑"候选命中"：时点提前到步骤 2 收尾、先于候选加载，命中与未命中两条路径都到（未命中路径可达先验 43 → 184 条）；`background` 与 `fix` 拆成两个 purpose；`reference_purposes` 进 live 快照 | EV-2026-164，2026-09-29 | 效果观察窗：`reference_purposes.background` 在未命中单上的占比（需下几期数据）；`ref_knowledge` 回链覆盖率 12/168 属沉淀侧债 |
 
@@ -140,7 +140,7 @@
 | O5 | 容量趋势预测 | 容量表增加近 4 周增速与"预计达 80% 日期"，拆分预告由数据给出而非事后发现 | A2 首次触发前后 | v1.5 |
 | O6 | 诊断报告（trace 派生视图） | diagnose 收尾渲染人读报告：症状→路由→候选→验证→根因→fix 的推理叙事 + 证据回溯（每判断指回 trace step）+ 强度标注（已验证/推测/未知）。trace 为唯一数据源、零数据模型改动；默认本地留档，分享前脱敏；1-2 分钟读完（证据链折叠可展开）。质量基准见历史讨论 | 首次真实诊断后 | v1.5 |
 | O7 | 健康报表（groom R10 标准产出） | groom 产出自包含 HTML 数据报表（离线生成，`health_report.py` 脚本 + 必要时 agent 美化样式，数据不变）：①知识库结构视图（容量/覆盖/缺口，git 数据，本地=中心一致；知识结构图可用 archify）②系统运作视图（命中/误诊/趋势，traces 汇总，头部诚实标注〔中心全量 N sessions〕或〔本地视角 M sessions〕）。**只读聚合数据**（timeline.yaml + _index 头注 + trace_metrics/replay 脚本输出），不读 case 全文（token 预算，呼应 M5）。**职责划分**：本地 groom 也产（个人视角），中心 owner groom 产全量，同一指令、数据范围不同，如实标注。服务"改进知识库/改进系统流程"的决策（原则八决策端） | 任一 live 指标期积累后 | v1.5 |
-| O8 | 交互型 replay 评测（ixn-replay） | 分期披露脚本驱动 diagnose 交互，按"追问召回 + 决定性字段在链 + 过早结论"评分（机制决议 EV-2026-012；设计 docs/mechanism/ixn-replay.md；工具 `scripts/ixn_replay.py`）。落地形态分两级：harness v1（prepare/score/aggregate + 样本库筛选制入库）→ 常态化（评分阈值固化、交互面分数进 timeline，须分母标注）。**归因型 replay（PR 引用为 gold）为兄弟维度，蓝图** | **首级已达成（2026-09-04）**：harness v1（EV-2026-012/016/017）+ 首批 staged n=10（held_out 8 + self 2）出分并经人复核进 timeline（2026-W37 行，EV-2026-018）。残余：常态化前提 held_out ≥10 未达（现 8）；该 timeline 行 heldout 0.975 / self 1.0 为裸比例缺分母、held_out n=8 属小样本未标注——未满足本行「带分母」前提，按 O1 补正后视为常态化首行 | v1.5 · 首级达成 |
+| O8 | 交互型 replay 评测（interaction-replay） | 分期披露脚本驱动 diagnose 交互，按"追问召回 + 决定性字段在链 + 过早结论"评分（机制决议 EV-2026-012；设计 docs/mechanism/interaction-replay.md；工具 `scripts/interaction_replay.py`）。落地形态分两级：harness v1（prepare/score/aggregate + 样本库筛选制入库）→ 常态化（评分阈值固化、交互面分数进 timeline，须分母标注）。**归因型 replay（PR 引用为 gold）为兄弟维度，蓝图** | **首级已达成（2026-09-04）**：harness v1（EV-2026-012/016/017）+ 首批 staged n=10（held_out 8 + self 2）出分并经人复核进 timeline（2026-W37 行，EV-2026-018）。残余：常态化前提 held_out ≥10 未达（现 8）；该 timeline 行 heldout 0.975 / self 1.0 为裸比例缺分母、held_out n=8 属小样本未标注——未满足本行「带分母」前提，按 O1 补正后视为常态化首行 | v1.5 · 首级达成 |
 
 ### 3.5 流程合理性
 

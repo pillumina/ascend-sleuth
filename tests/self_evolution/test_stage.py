@@ -36,14 +36,14 @@ def _sample(sid, purpose):
 class StageTest(unittest.TestCase):
     def _root(self, td, stage="regression", count=1):
         root = Path(td) / "repo"
-        core = root / "eval" / "core" / "samples"
+        core = root / "eval" / "samples"
         core.mkdir(parents=True)
         for index in range(count):
             sid = f"{stage.upper()}-{1001 + index}"
             (core / f"{sid}.yaml").write_text(
                 yaml.safe_dump(_sample(sid, stage)), encoding="utf-8")
         if stage == "test":
-            (root / "eval" / "core" / "test-stage.yaml").write_text(
+            (root / "eval" / "test-stage.yaml").write_text(
                 yaml.safe_dump({"selected": [str(1001 + i) for i in range(count)]}),
                 encoding="utf-8")
         return root
@@ -133,7 +133,7 @@ class StageTest(unittest.TestCase):
     def test_test_stage_rejects_changed_seal(self):
         with tempfile.TemporaryDirectory() as td:
             root = self._root(td, stage="test", count=4)
-            path = root / "eval" / "core" / "test-stage.yaml"
+            path = root / "eval" / "test-stage.yaml"
             doc = yaml.safe_load(path.read_text(encoding="utf-8"))
             doc["sealed_sha256"] = {str(1001 + i): "0" * 64 for i in range(4)}
             path.write_text(yaml.safe_dump(doc), encoding="utf-8")
@@ -174,7 +174,7 @@ class StageTest(unittest.TestCase):
             reported = report(out, "test", judge, policy, update_stage=True)
             self.assertEqual(reported["decision"]["conclusion"]["decision"], "accept")
             stage = yaml.safe_load(
-                (root / "eval" / "core" / "test-stage.yaml").read_text(encoding="utf-8"))
+                (root / "eval" / "test-stage.yaml").read_text(encoding="utf-8"))
             self.assertEqual(stage["status"], "complete")
             self.assertEqual(stage["decision"], "accept")
 
@@ -194,7 +194,7 @@ class StageTest(unittest.TestCase):
     def test_regression_where_filter(self):
         with tempfile.TemporaryDirectory() as td:
             root = self._root(td, stage="regression", count=4)
-            sample = root / "eval" / "core" / "samples" / "REGRESSION-1001.yaml"
+            sample = root / "eval" / "samples" / "REGRESSION-1001.yaml"
             data = yaml.safe_load(sample.read_text(encoding="utf-8"))
             data["input"] = {"environment": "310P"}
             sample.write_text(yaml.safe_dump(data), encoding="utf-8")
@@ -219,7 +219,7 @@ class StageTest(unittest.TestCase):
             (root / "eval" / "holdout.yaml").write_text(
                 yaml.safe_dump({"entries": [{"fixture": "VLLM-ASC-12345.fixture.yaml"}]}),
                 encoding="utf-8")
-            sample = next((root / "eval" / "core" / "samples").glob("*.yaml"))
+            sample = next((root / "eval" / "samples").glob("*.yaml"))
             data = yaml.safe_load(sample.read_text(encoding="utf-8"))
             data["source"] = "https://github.com/x/y/issues/12345"
             sample.write_text(yaml.safe_dump(data), encoding="utf-8")
@@ -257,7 +257,7 @@ class StageTest(unittest.TestCase):
 class AdmissionScopeTest(unittest.TestCase):
     def _root(self, td, count=2):
         root = Path(td) / "repo"
-        core = root / "eval" / "core" / "samples"
+        core = root / "eval" / "samples"
         core.mkdir(parents=True)
         for index in range(count):
             sid = f"REGRESSION-{2001 + index}"
@@ -267,7 +267,7 @@ class AdmissionScopeTest(unittest.TestCase):
 
     def _break(self, root, sid):
         """active 样本缺 answer：admission_errors 的唯一实现会拒绝它。"""
-        path = root / "eval" / "core" / "samples" / f"{sid}.yaml"
+        path = root / "eval" / "samples" / f"{sid}.yaml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         data.pop("expected")
         path.write_text(yaml.safe_dump(data), encoding="utf-8")

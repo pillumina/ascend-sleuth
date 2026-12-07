@@ -105,7 +105,7 @@ python3 scripts/evolve_signals.py mark <id> --status triaged|dropped|promoted \
 
 固定样本回放不需要提案与判分器：一条 issue 跑一次诊断、写结果、汇总评分。这条通道现在能不能跑，只看有没有待回放的 issue。
 
-要让外部 issue 进行为对照，先 `evolve.py sample import-s2 --source eval/s2/<文件>.yaml` 导进候选队列，复核成 active 后再走行为对照。
+要让外部 issue 进行为对照，先 `evolve.py sample import-s2 --source eval/issue-replay/<文件>.yaml` 导进候选队列，复核成 active 后再走行为对照。
 
 选错入口会白跑：先看要回答的是「没改坏」「更好」还是「终判」，再对到上表那一行。
 

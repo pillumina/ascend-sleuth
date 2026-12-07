@@ -1003,7 +1003,7 @@ calibration:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        path = self.root / "eval" / "s2" / "vllm-ascend.yaml"
+        path = self.root / "eval" / "issue-replay" / "vllm-ascend.yaml"
         path.parent.mkdir(parents=True)
         path.write_text(self.FIXTURE, encoding="utf-8")
 
@@ -1011,31 +1011,31 @@ calibration:
         return run_cli(*args, "--root", str(self.root))
 
     def test_import_creates_candidates_and_skips_second_time(self):
-        first = self.cli("sample", "import-s2", "--source", "eval/s2/vllm-ascend.yaml")
+        first = self.cli("sample", "import-s2", "--source", "eval/issue-replay/vllm-ascend.yaml")
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("created: 2", first.stdout)
         self.assertIn("non_diagnostic=1", first.stdout)
         sample_path = self.root / ".s2-replay" / "evolve" / "samples" / "VLLM-ASC-111.yaml"
         self.assertTrue(sample_path.exists())
         raw = yaml.safe_load(sample_path.read_text(encoding="utf-8"))
-        self.assertEqual(raw["source"], "eval/s2/vllm-ascend.yaml#111")
+        self.assertEqual(raw["source"], "eval/issue-replay/vllm-ascend.yaml#111")
         self.assertEqual(raw["expected"]["fix_commit"], "PR #1")
 
-        second = self.cli("sample", "import-s2", "--source", "eval/s2/vllm-ascend.yaml")
+        second = self.cli("sample", "import-s2", "--source", "eval/issue-replay/vllm-ascend.yaml")
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("created: 0", second.stdout)
         self.assertIn("duplicate_source=2", second.stdout)
 
     def test_import_honours_limit(self):
         result = self.cli(
-            "sample", "import-s2", "--source", "eval/s2/vllm-ascend.yaml", "--limit", "1"
+            "sample", "import-s2", "--source", "eval/issue-replay/vllm-ascend.yaml", "--limit", "1"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("created: 1", result.stdout)
         self.assertIn("limit reached: 1", result.stdout)
 
     def test_missing_source_exits_2(self):
-        result = self.cli("sample", "import-s2", "--source", "eval/s2/nope.yaml")
+        result = self.cli("sample", "import-s2", "--source", "eval/issue-replay/nope.yaml")
         self.assertEqual(result.returncode, 2)
         self.assertIn("cannot read S2 calibration", result.stderr)
 
@@ -1107,7 +1107,7 @@ calibration:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        path = self.root / "eval" / "s2" / "vllm-ascend.yaml"
+        path = self.root / "eval" / "issue-replay" / "vllm-ascend.yaml"
         path.parent.mkdir(parents=True)
         path.write_text(self.FIXTURE, encoding="utf-8")
 

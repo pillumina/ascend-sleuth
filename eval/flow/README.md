@@ -4,7 +4,7 @@
 对应决策卡 [EV-2026-038](../../proposals/ideas/EV-2026-038.yaml)；实验结论见
 `proposals/experiments/flow-form/SCORE.md`（第一轮：形态无关）与 `SCORE-2.md`（第二轮：加载深度决定性）。
 
-与 `eval/s2/` 的区别：issue 回放校准集的 ground truth 是 issue 的 resolution（PR 号），
+与 `eval/issue-replay/` 的区别：issue 回放校准集的 ground truth 是 issue 的 resolution（PR 号），
 本池的 ground truth 是**对应 KB case 的 root_cause**——因为要判的不是"找到哪个修复 PR"，
 而是"有没有按方法定到正确的根因"。
 
@@ -59,7 +59,7 @@ python3 scripts/flow_pool.py --prepare --with-flow   # 附上流程词条全文�
 
 因此：
 
-- `eval/golden/*.fixture.yaml` 头部的 `candidates=Y/N`、`eval/s2` 的 `tier2_hit` —— **都是历史记录，不是当前状态**；
+- `eval/golden/*.fixture.yaml` 头部的 `candidates=Y/N`、`eval/issue-replay` 的 `tier2_hit` —— **都是历史记录，不是当前状态**；
   要判"这条现在会不会命中"，**必须当场重跑**（或直接读 `knowledge/_index/` 分片核对签名）；
 - 任何以「候选未命中」为前提的实验（流程加载、深度排查、Tier 3 兜底）**不能沿用旧记录选样本**，
   应改用**尚未沉淀 case 的新 issue**（判据：`knowledge/` 下无对应 id 文件）；
@@ -87,5 +87,5 @@ python3 scripts/flow_pool.py --prepare --with-flow   # 附上流程词条全文�
 - **held-out 检索开关**：长期指标（跟随后 resolve 率）需要 diagnose 支持排除指定 case。
 - **跨框架**：目前只有 vllm-ascend；mindspeed / verl / msprof(COMMON-*) 类需另建源。
 - **脱敏**：本池已对内网 IP（→ `<内网IP>`）与个人家目录（→ `/home/<user>`）做替换；
-  `127.0.0.1` / `0.0.0.0` 保留（非敏感）。注意 `eval/s2/` 与 `eval/golden/` 现存文件未做此处理——
+  `127.0.0.1` / `0.0.0.0` 保留（非敏感）。注意 `eval/issue-replay/` 与 `eval/golden/` 现存文件未做此处理——
   属历史状态，不在本池范围内修。

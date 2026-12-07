@@ -41,7 +41,7 @@ STAGE_KINDS = {
 
 
 def _read_stage_config(root: Path) -> Dict[str, Any]:
-    path = Path(root) / "eval" / "core" / "test-stage.yaml"
+    path = Path(root) / "eval" / "test-stage.yaml"
     if not path.exists():
         return {}
     try:
@@ -106,7 +106,7 @@ def _select_samples(root: Path, stage: str, policy: Dict[str, Any],
         rows.append({
             "id": sample.id,
             "short_id": short_id(sample.id),
-            "path": str((Path(root) / "eval" / "core" / "samples" / f"{sample.id}.yaml")),
+            "path": str((Path(root) / "eval" / "samples" / f"{sample.id}.yaml")),
             "purpose": sample.purpose,
             "source": sample.source,
             "input": sample.input,
@@ -437,7 +437,7 @@ def report(output: Path, stage: str, judge_path: Path,
             raise StageError("test evidence incomplete: judge scores missing")
         result = pilot_decide(output, Path(judge_path), policy, pool="test", card=card)
         if update_stage:
-            path = Path(tasks.get("root") or ".") / "eval" / "core" / "test-stage.yaml"
+            path = Path(tasks.get("root") or ".") / "eval" / "test-stage.yaml"
             if path.exists():
                 doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
                 doc["status"] = "complete"

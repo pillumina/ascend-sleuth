@@ -68,7 +68,7 @@ class SampleStore:
         else:
             raise StoreError("SampleStore requires root or base")
         self.samples_dir = self.base / SAMPLES_DIRNAME
-        self.core_dir = self.root / "eval" / "core" / "samples"
+        self.core_dir = self.root / "eval" / "samples"
 
     # ---------------------------------------------------------------- 读取
     def path_for(self, id: str) -> Path:
@@ -131,7 +131,7 @@ class SampleStore:
         for sample in local + core:
             if sample.id in seen and strict:
                 raise StoreError(
-                    f"duplicate sample id across local and eval/core: {sample.id}"
+                    f"duplicate sample id across local and eval/samples: {sample.id}"
                 )
             seen.add(sample.id)
             out.append(sample)
@@ -164,7 +164,7 @@ class SampleStore:
         sample.validate()
         if not self.path_for(sample.id).exists() and self.core_path_for(sample.id).exists():
             raise StoreError(
-                f"{sample.id} is a tracked eval/core sample; edit it via PR, not the local store"
+                f"{sample.id} is a tracked eval/samples sample; edit it via PR, not the local store"
             )
         path = self.path_for(sample.id)
         text = yaml.safe_dump(
@@ -549,7 +549,7 @@ class SampleStore:
         return sorted(existing + drawn, key=lambda sample: sample.id)
 
     def export_core(self, id: str) -> Path:
-        """把本地 active/core 样本写入 tracked eval/core/samples/，并移除本地副本。"""
+        """把本地 active/core 样本写入 tracked eval/samples/，并移除本地副本。"""
         sample = self.require(id)
         if sample.status != "active":
             raise StoreError("export-core requires an active sample")

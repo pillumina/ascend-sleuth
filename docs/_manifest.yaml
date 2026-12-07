@@ -91,7 +91,7 @@ docs:
   - path: docs/mechanism/operations.md
     layer: mechanism
     purpose: 运行节奏：触发入口、运行模式与授权、停止条件、每周流程、采样、内容维护、长期任务
-  - path: docs/mechanism/ixn-replay.md
+  - path: docs/mechanism/interaction-replay.md
     layer: mechanism
     purpose: "交互面评测（延后项）：追问、信息充分性、过早结论的样本、评分与门槛"
   - path: docs/mechanism/diagnosis-observability.md

@@ -114,7 +114,7 @@ sample:
 - `active → retired`：重复、来源失效、版本过期。
 - `retired → candidate`：复活重审，不直接回 active。
 
-不允许候选直接以 core 入场、core 退回 field、active 样本被标 rejected。状态与 origin 的变化都记时间、原因与操作人；旧结论随状态、origin 或用途变化作废。候选与 field 样本放本地运行件，core 样本放 tracked `eval/core/`；客户数据或未脱敏 trace 不升 core。
+不允许候选直接以 core 入场、core 退回 field、active 样本被标 rejected。状态与 origin 的变化都记时间、原因与操作人；旧结论随状态、origin 或用途变化作废。候选与 field 样本放本地运行件，core 样本放 tracked `eval/samples/`；客户数据或未脱敏 trace 不升 core。
 
 ### 3.3 执行与结论
 
@@ -180,7 +180,7 @@ conclusion:
 | 数据 | 位置 | 进 git | 写入方 |
 |---|---|---|---|
 | 改进项卡 | `proposals/ideas/<EV-YYYY-NNN>.yaml` | 是 | agent，随 PR |
-| core 样本 | `eval/core/` | 是 | 维护者，随 PR |
+| core 样本 | `eval/samples/` | 是 | 维护者，随 PR |
 | 候选与 field 样本 | 本地运行件（gitignored） | 否 | `evolve.py sample` |
 | 判定池与回归池 | `.s2-replay/arena/pool-*.yaml` | 否 | `eval_arena.py --build-pool` |
 | 评估台影响记录 | `.s2-replay/arena/impact.yaml` | 否 | `eval_arena.py --gate` |
@@ -268,8 +268,8 @@ schema 在 `metrics/skill-exec-log.yaml`，只追加；`scripts/log_skill_exec.p
 
 - 适配器层与旧脚本薄壳：`scripts/evolve/adapters/` 与 `s2_replay.py`、`eval_arena.py` 的薄壳化；当前旧脚本仍是完整实现，v1 只覆盖诊断对象的二元配对判定。
 - 知识、先验、过程三类对象的评分器与 rubric：`object_types.py` 有描述表，评分器未实现。
-- core 样本与 `eval/core/`：目录不存在，core 样本仍是目标形态。
-- 旧数据迁移：现有样本散在 `eval/s2/`、`eval/golden/`、`eval/holdout.yaml` 与池文件里，尚未迁进样本队列。
+- core 样本与 `eval/samples/`：目录不存在，core 样本仍是目标形态。
+- 旧数据迁移：现有样本散在 `eval/issue-replay/`、`eval/golden/`、`eval/holdout.yaml` 与池文件里，尚未迁进样本队列。
 - 观察窗超时降级的正式状态（`unconfirmed_valid` / `unconfirmed` / `rolled_back`）：现场反馈断供持续两期以上再实现，此前用「标存疑加提醒人」；候选过期态 `stale` 参数待校准。
 - 内容流程执行记录的服务化：目前是同一克隆内共享的本地文件。
 

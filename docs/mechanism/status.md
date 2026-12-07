@@ -34,7 +34,7 @@
 | 体检器三态退出码：`--check` 时 0 全评过无越界、1 有违反、2 结构坏了或只有数据缺口（结论不可用）；`--usable` 只问结论可不可用 | [evaluation.md](evaluation.md) 3.5 | 已落地 | `grep -n "verdict = \"incomplete\"" scripts/evolution_health.py` |
 | 记录不陈旧（观测记录进 CI）与硬性检查的负例断言 | [evaluation.md](evaluation.md) 3.5 | 已落地 | `python3 scripts/eval_scorecard.py --check`；`grep -n "负例" scripts/rehearse_evolve_loop.py` |
 | 冻结对照样本按内容哈希固定 | [evaluation.md](evaluation.md) 5.1 | 已落地 | `python3 scripts/holdout.py --check` |
-| issue 回放校准集、判定池吸收分流与运行期重判 | [evaluation.md](evaluation.md) 3.7 | 已落地 | `ls eval/s2/vllm-ascend.yaml`；`grep -n "absorption_rev" scripts/eval_arena.py` |
+| issue 回放校准集、判定池吸收分流与运行期重判 | [evaluation.md](evaluation.md) 3.7 | 已落地 | `ls eval/issue-replay/vllm-ascend.yaml`；`grep -n "absorption_rev" scripts/eval_arena.py` |
 | arena 设计文档与 `scripts/eval_arena.py` 的子命令 | [evaluation.md](evaluation.md) 3.7 | 已落地 | `python3 scripts/eval_arena.py --help` |
 | arena 接受判据（配对检验、复用折减、三态结论） | [evaluation.md](evaluation.md) 3.5、3.7 | 已落地 | `grep -n "exact_mcnemar_ge\|ALPHA_DEFAULT\|reuse_index" scripts/eval_arena.py` |
 | arena `--self-test` 进 CI | [evaluation.md](evaluation.md) 3.7 | 已落地 | `grep -n "arena-gate-rule" .github/workflows/kb-checks.yml` |
@@ -45,7 +45,7 @@
 | 非诊断样本剔出命中率分母与配对 | [evaluation.md](evaluation.md) 3.7 | 已落地 | `grep -n "non_diagnostic" scripts/eval_arena.py scripts/s2_replay.py` |
 | 无回归范围写进影响记录（`arena-pool-only`） | [evaluation.md](evaluation.md) 3.7 | 已落地 | `grep -n "no_regression_scope" scripts/eval_arena.py` |
 | 证据面记录（`ground_truth: none` 剔出分母，`kb_rev` 进 `replay_revs`） | [evaluation.md](evaluation.md) 3.7 | 已落地 | `grep -n "ground_truth\|replay_revs" scripts/eval_arena.py` |
-| 选样的机械判据：流程与文档类前缀硬拒，弱信号默认不收 | [evaluation.md](evaluation.md) 3.7 | 已落地 | `grep -n "include-weak" scripts/s2_calibration.py` |
+| 选样的机械判据：流程与文档类前缀硬拒，弱信号默认不收 | [evaluation.md](evaluation.md) 3.7 | 已落地 | `grep -n "include-weak" scripts/issue_replay_calibration.py` |
 | 统一执行记录：schema、脚本、收尾接入与聚合 | [records.md](records.md) 3.7 | 已落地 | `python3 scripts/verify_exec_log.py`；`grep -rl "log_skill_exec" skills/`；`grep -n "evolve_check_runs" scripts/metrics_snapshot.py` |
 | issue 回放结算 `validation_record` | [operations.md](operations.md) 3.4 | 已落地 | `grep -n "validation_record" scripts/settle_s2_feedback.py` |
 | 现场置信只由现场回报写入 | [operations.md](operations.md) 3.4 | 已落地 | `python3 scripts/settle_trace_feedback.py --help` |
@@ -58,8 +58,8 @@
 | 合入后自动收尾的后台轮次 | [agent-groom.md](agent-groom.md) 3.7 | 已落地 | `python3 scripts/groom_sweep.py --help`；`node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs` |
 | 面板先例 `dsh-plugins/ascend-panel` | [operations.md](operations.md) 3.6 | 已落地 | `node scripts/build_panel_bundle.js --check` |
 | 任务状态目录 | [operations.md](operations.md) 3.6 | 已落地 | `python3 scripts/shared_dir.py proposals-tasks` |
-| 交互型 replay 机制、工具 v1、规格入库与路线图条目 | [ixn-replay.md](ixn-replay.md) 2、5 | 已落地 | `python3 scripts/ixn_replay.py --help`；`ls eval/ixn-arena/` |
-| 交互面验收接线（交互与追问面改动走对口样本） | [ixn-replay.md](ixn-replay.md) 8 | 已落地 | `grep -n 'ixn' docs/guide/eval.md` |
+| 交互型 replay 机制、工具 v1、规格入库与路线图条目 | [interaction-replay.md](interaction-replay.md) 2、5 | 已落地 | `python3 scripts/interaction_replay.py --help`；`ls eval/interaction/` |
+| 交互面验收接线（交互与追问面改动走对口样本） | [interaction-replay.md](interaction-replay.md) 8 | 已落地 | `grep -n 'ixn' docs/guide/eval.md` |
 | arena 判定池的 expected 标注与基线回放 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 继续扩样本；基线已出、逐条向量见 `python3 scripts/eval_arena.py --stats` |
 | arena 端到端运转一次（真实 miss → 候选 → 结论 → 合入） | [evaluation.md](evaluation.md) 5.2 | 蓝图 | baseline 可用之后 |
 | arena test 分离 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 池子撑得起两半 |
@@ -101,7 +101,7 @@
 | 版本坐标用 `knowledge/` 内容哈希 | [records.md](records.md) 3.4 | 已落地 | `python3 scripts/kb_rev.py --content`；`grep -n "content_rev" scripts/evolve/pilot.py` |
 | `exploratory` 不把小池提升成 accept；未校准 judge 不 accept | [evaluation.md](evaluation.md) 3.8 | 已落地 | `grep -n "acceptance_scope" scripts/evolve/pilot.py` |
 | 适配器层与旧脚本薄壳 | [records.md](records.md) 3.6 | 已落地 | `ls scripts/evolve/adapters`；`python3 scripts/evolve.py replay --help`；`python3 scripts/evolve.py sample import-s2 --help` |
-| core 样本与 `eval/core/samples/`（test + regression） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `ls eval/core/samples`；`python3 scripts/evolve.py sample export-core --help` |
+| core 样本与 `eval/samples/`（test + regression） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `ls eval/samples`；`python3 scripts/evolve.py sample export-core --help` |
 | 观察窗超时降级态 `unconfirmed_valid` / `unconfirmed` | [operations.md](operations.md) 5.2 | 蓝图 | 现场反馈断供真实持续两期以上；此前用「标存疑加提醒人」 |
 | 候选过期态 `stale` | [records.md](records.md) 5.2 | 蓝图 | 候选停留超过八周且从未被采纳；此前用 inbox 式标红 |
 | 策略记忆独立文件 `strategy-memory.yaml` | [operations.md](operations.md) 5.2 | 蓝图 | 季度自评跑通至少一轮后 |
@@ -127,10 +127,10 @@
 | 用 token 换质量 | [operations.md](operations.md) 5.3 | 已否决 | 把成本转移到没有预算科目的地方，违反原则九 |
 | 靠无限扩池消化候选 | [operations.md](operations.md) 5.3 | 已否决 | 积压率高说明产卡速度超过消化能力，动作是下调信号权重 |
 | 把 `steady` 当永久关闭 | [operations.md](operations.md) 5.2 | 已否决 | 稳态是数据触发的暂停，新信号或新存疑卡出现即解除 |
-| 交互型 replay 全池选样 | [ixn-replay.md](ixn-replay.md) 9 | 已否决 | 多数 issue 属详尽型或归因型，追问测不出差别 |
-| 把交互型 replay 评测规格放在临时检出 | [ixn-replay.md](ixn-replay.md) 5.3 | 已否决 | `git worktree remove` 会连规格一起删除，已实际发生一次 |
-| 把归因型 issue 并入交互型 replay 的样本池 | [ixn-replay.md](ixn-replay.md) 12.4 | 已否决 | 决定性信息来自源码调查而不是追问 |
-| 把评测反馈送回知识侧 | [ixn-replay.md](ixn-replay.md) 12.4 | 已否决 | 等于从评测中学习，验证集被自己扰动 |
+| 交互型 replay 全池选样 | [interaction-replay.md](interaction-replay.md) 9 | 已否决 | 多数 issue 属详尽型或归因型，追问测不出差别 |
+| 把交互型 replay 评测规格放在临时检出 | [interaction-replay.md](interaction-replay.md) 5.3 | 已否决 | `git worktree remove` 会连规格一起删除，已实际发生一次 |
+| 把归因型 issue 并入交互型 replay 的样本池 | [interaction-replay.md](interaction-replay.md) 12.4 | 已否决 | 决定性信息来自源码调查而不是追问 |
+| 把评测反馈送回知识侧 | [interaction-replay.md](interaction-replay.md) 12.4 | 已否决 | 等于从评测中学习，验证集被自己扰动 |
 
 ## 2 未建与空转（含已知缺口）
 
@@ -166,7 +166,7 @@
 | 候选水位读数 | `scripts/ev_proposal.py --waterline` |
 | 回写合入指针 | `scripts/ev_proposal.py --mark-merged`、`--mark-merged --from-prs` |
 | 分子统计 | `scripts/ev_proposal.py` 的 `has_merge_pointer` |
-| 回归样本、冻结对照样本、校准集与用历史问题重跑 | `eval/golden/` 与 `scripts/replay_golden.py`；`eval/holdout.yaml` 与 `scripts/holdout.py --check`；`eval/s2/`、`scripts/eval_arena.py --stats/--gate`、`scripts/s2_replay.py` |
+| 回归样本、冻结对照样本、校准集与用历史问题重跑 | `eval/golden/` 与 `scripts/replay_golden.py`；`eval/holdout.yaml` 与 `scripts/holdout.py --check`；`eval/issue-replay/`、`scripts/eval_arena.py --stats/--gate`、`scripts/s2_replay.py` |
 | 预期可复现 | `predicted_effect.measure`、`scripts/ev_measure.py` |
 | 诊断记录、执行记录与观测记录 | `traces/<session>.yaml`；`metrics/skill-exec-log.yaml`（运行时件）；`eval/scorecard.yaml` 与 `scripts/eval_scorecard.py --check` |
 | 现场反馈回报、内容与外部结论对照 | 反馈通道：现场反馈与 issue 回放：条目使用记录（`metrics/entry-activity.d/`）、`case.validation_record` |
@@ -192,7 +192,7 @@
 | 授权分级 | `auto`、`review`、`dual` |
 | 自指隔离样本 | `self_consistent` |
 | 四层视图 | 面板视图，数据源为 `proposals/`、`metrics/timeline.yaml` 与 `traces/` |
-| 长期任务层与执行记录的关键脚本 | `scripts/log_skill_exec.py`、`verify_exec_log.py`、`tail_exec_log.py`、`exec_log_path.py`、`metrics_snapshot.py`、`build_timeline.py`、`settle_s2_feedback.py`、`s2_calibration.py`、`s2_replay.py`、`verify_proposals.py` |
+| 长期任务层与执行记录的关键脚本 | `scripts/log_skill_exec.py`、`verify_exec_log.py`、`tail_exec_log.py`、`exec_log_path.py`、`metrics_snapshot.py`、`build_timeline.py`、`settle_s2_feedback.py`、`issue_replay_calibration.py`、`s2_replay.py`、`verify_proposals.py` |
 | 评估台、arena | `scripts/eval_arena.py` |
 | 样本队列、判定与读数（v1） | `scripts/evolve.py`（`policy` / `sample` / `judge` / `brief`）、`scripts/evolve/`、`sleuth.config.yaml 的 evolution.policy` |
 | 搜索循环、组合实验与决策记录 | `scripts/evolve/loops/`、`scripts/evolve/experiment_spec.py`、`scripts/evolve/experiment_session.py`；CLI `loop`、`experiment arms` |
@@ -208,10 +208,10 @@
 | 池内容哈希 | `pool_hash` |
 | 逐条判决向量 | stats 的 `issues`、`vectors()` |
 | 重放版本 | `kb_rev`、`replay_revs`、`scripts/kb_rev.py` |
-| 收样判据 | `scripts/s2_calibration.py`、`NON_DIAGNOSTIC_PREFIXES` |
-| 交互型 replay 工具 | `scripts/ixn_replay.py`（`cmd_prepare`、`cmd_score`、`cmd_aggregate`） |
-| 交互型 replay 对照答案与分期输入 | `eval/ixn-arena/<issue>/gold.yaml`、`stage-k.md` |
-| 交互型 replay 样本清单 | `eval/ixn-arena/registry.yaml` |
+| 收样判据 | `scripts/issue_replay_calibration.py`、`NON_DIAGNOSTIC_PREFIXES` |
+| 交互型 replay 工具 | `scripts/interaction_replay.py`（`cmd_prepare`、`cmd_score`、`cmd_aggregate`） |
+| 交互型 replay 对照答案与分期输入 | `eval/interaction/<issue>/gold.yaml`、`stage-k.md` |
+| 交互型 replay 样本清单 | `eval/interaction/registry.yaml` |
 | 交互回放本地正文与运行件 | `.ixn-replay/<issue>/` |
 | 交互面改动检查 | [eval.md](../guide/eval.md) 的交互面对口样本一节 |
 

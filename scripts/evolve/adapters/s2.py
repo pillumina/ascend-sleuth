@@ -1,6 +1,6 @@
 """S2 校准集 → 候选样本。
 
-读 ``eval/s2/*.yaml`` 的 ``calibration``（兼容旧的 ``issues`` 键），把每一条可诊断
+读 ``eval/issue-replay/*.yaml`` 的 ``calibration``（兼容旧的 ``issues`` 键），把每一条可诊断
 的 issue 转成一条候选样本。只做格式转换，不判答案、不改状态；写库走调用方传入的
 ``SampleStore``，重复来源跳过而不是覆盖。
 

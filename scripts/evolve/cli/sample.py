@@ -459,18 +459,18 @@ def register(subparsers) -> None:
     status.add_argument("--id", required=True)
     status.add_argument("--json", action="store_true")
     status.set_defaults(func=cmd_sample_status)
-    export_core = sample_sub.add_parser("export-core", help="把 active/core 样本写入 tracked eval/core")
+    export_core = sample_sub.add_parser("export-core", help="把 active/core 样本写入 tracked eval/samples")
     export_core.add_argument("--root", default=None, help="本地根目录（默认锚主检出）")
     export_core.add_argument("--id", required=True)
     export_core.set_defaults(func=cmd_sample_export_core)
 
     import_s2 = sample_sub.add_parser(
-        "import-s2", help="把 eval/s2 校准集导入候选队列（跳过非诊断/无症状/重复来源）"
+        "import-s2", help="把 eval/issue-replay 校准集导入候选队列（跳过非诊断/无症状/重复来源）"
     )
     import_s2.add_argument("--root", default=None,
                            help="校准集根目录（默认当前目录；样本仍默认锚主检出）")
     import_s2.add_argument("--source", required=True,
-                           help="校准集路径，如 eval/s2/vllm-ascend.yaml")
+                           help="校准集路径，如 eval/issue-replay/vllm-ascend.yaml")
     import_s2.add_argument("--limit", type=int, default=None,
                            help="最多创建多少条候选（默认不限）")
     import_s2.set_defaults(func=cmd_sample_import_s2)
@@ -493,9 +493,9 @@ def register(subparsers) -> None:
                         help="agent 产出的 issue 质量/答案 JSON；低于阈值直接跳过")
     ingest.set_defaults(func=cmd_sample_ingest_issues)
 
-    ixn = sample_sub.add_parser("import-ixn", help="导入 ixn-arena 非 held_out gold 样本")
+    ixn = sample_sub.add_parser("import-ixn", help="导入 interaction 非 held_out 标准答案样本")
     ixn.add_argument("--root", default=None)
-    ixn.add_argument("--source", default="eval/ixn-arena")
+    ixn.add_argument("--source", default="eval/interaction")
     ixn.add_argument("--limit", type=int, default=None)
     ixn.set_defaults(func=cmd_sample_import_ixn)
 
@@ -528,7 +528,7 @@ def register(subparsers) -> None:
     promote.add_argument("--actor", default="maintainer")
     promote.add_argument("--reason", default="")
     promote.add_argument("--export", action="store_true",
-                         help="升 core 后立即写入 tracked eval/core（仅 test/regression）")
+                         help="升 core 后立即写入 tracked eval/samples（仅 test/regression）")
     promote.add_argument("--json", action="store_true")
     promote.set_defaults(func=cmd_sample_promote)
 

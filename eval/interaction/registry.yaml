@@ -1,0 +1,123 @@
+_comment: interaction-replay 评测集规格（gold+stage feed 入库；正文本地按号拉取）。持久化模型同 eval/issue-replay/。
+version: 2
+split_note: 2026-09-04 n=10 出分：held_out 8 + self/回归 2；追问召回 9×100% + 3453=80%；决定性字段全部在链、零过早结论
+samples:
+- issue: 2424
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/2424
+  held_out: true
+  staged: true
+  decisive_fields:
+  - CANN 版本
+  - env 复测
+  scored: 100%（['CANN 版本', 'Driver 版本', 'env 复测']）
+- issue: 3325
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/3325
+  held_out: true
+  staged: true
+  decisive_fields:
+  - 更新版本/镜像验证
+  scored: 100%（['fix 版本/PR', '更新版本/镜像验证']）
+- issue: 3453
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/3453
+  held_out: true
+  staged: true
+  decisive_fields:
+  - torch/torch_npu 版本
+  - 安装日志/源码构建
+  scored: 80%（['torch/torch_npu 版本', 'torch_npu 版本', 'torch_npu 版本选择', '安装日志/源码构建']）
+- issue: 5599
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/5599
+  held_out: true
+  staged: true
+  decisive_fields:
+  - CANN 版本
+  - 运行环境
+  scored: 100%（['CANN 版本', '运行环境']）
+- issue: 9798
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/9798
+  held_out: true
+  staged: true
+  decisive_fields:
+  - CANN 版本
+  scored: 100%（['CANN 版本']）
+- issue: 9769
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/9769
+  held_out: false
+  staged: true
+  decisive_fields:
+  - CANN 版本
+  - 分支一致性
+  scored: 100%（['CANN 版本', '分支一致性']）
+- issue: 10097
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/10097
+  held_out: false
+  staged: true
+  decisive_fields:
+  - 版本/引入 PR
+  scored: 100%（['版本/引入 PR']）
+- issue: 10998
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/10998
+  held_out: false
+  staged: false
+  decisive_fields:
+  - 模型/cache 结构
+  scored: 未跑
+- issue: 13446
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/13446
+  held_out: false
+  staged: false
+  decisive_fields:
+  - 文档配方
+  scored: 未跑
+- issue: 13639
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/13639
+  held_out: false
+  staged: false
+  decisive_fields:
+  - MRV2/图模式
+  scored: 未跑
+- issue: 13673
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/13673
+  held_out: true
+  staged: false
+  decisive_fields:
+  - fix PR
+  scored: 未跑
+- issue: 13792
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/13792
+  held_out: true
+  staged: true
+  decisive_fields:
+  - 版本组合
+  - 图捕获配置
+  scored: 100%（['图捕获配置', '版本组合']）
+- issue: 13974
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/13974
+  held_out: true
+  staged: true
+  decisive_fields:
+  - 环境变量设置原因
+  - MTP×mooncake 对照
+  scored: 100%（['MTP×mooncake 对照', '是否扩展/平台配置', '环境变量设置原因']）
+- issue: 14265
+  repo: vllm-project/vllm-ascend
+  url: https://github.com/vllm-project/vllm-ascend/issues/14265
+  held_out: true
+  staged: true
+  decisive_fields:
+  - 版本组合
+  - 启动命令与MTP配置
+  scored: 100%（['benchmark与接受率指标', '启动命令与MTP配置', '版本组合']）

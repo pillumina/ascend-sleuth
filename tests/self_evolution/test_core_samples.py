@@ -1,4 +1,4 @@
-"""eval/core 样本：读取、导出与本地/核心重复检测。"""
+"""eval/samples 样本：读取、导出与本地/核心重复检测。"""
 
 import sys
 import tempfile
@@ -31,7 +31,7 @@ class CoreSampleTest(unittest.TestCase):
             sample = self._sample(store)
             path = store.export_core(sample.id)
             self.assertTrue(path.is_file())
-            self.assertIn("eval/core/samples", path.as_posix())
+            self.assertIn("eval/samples", path.as_posix())
             self.assertFalse(store.path_for(sample.id).exists())
             self.assertEqual(store.load(sample.id).purpose, "regression")
             self.assertEqual([s.id for s in store.read_all()], [sample.id])

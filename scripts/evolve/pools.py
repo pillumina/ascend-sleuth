@@ -102,7 +102,7 @@ def _issue_key(source: str):
     if repo_match:
         repo = repo_match.group(1).strip().split("/")[-1]
     else:
-        s2_match = re.match(r"eval/s2/([^#]+)", source, re.IGNORECASE)
+        s2_match = re.match(r"eval/issue-replay/([^#]+)", source, re.IGNORECASE)
         if s2_match:
             repo = s2_match.group(1).strip().rsplit(".", 1)[0].split("/")[-1]
     return f"issue:{repo.lower()}:{match.group(1)}"

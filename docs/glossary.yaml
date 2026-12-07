@@ -389,9 +389,9 @@ entries:
   - token: O8
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
-    short: roadmap 事项：交互型 replay 评测（ixn-replay）
+    short: roadmap 事项：交互型 replay 评测（interaction-replay）
     meaning: roadmap 可观测性事项：分期披露驱动 diagnose 交互评分（追问召回/决定性字段在链/过早结论），机制决议 EV-2026-012，设计
-      docs/mechanism/ixn-replay.md
+      docs/mechanism/interaction-replay.md
     see: roadmap.md
   - token: E8
     family: roadmap 可演进性

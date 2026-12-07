@@ -22,7 +22,7 @@ TOOLING_SUFFIXES = (".py", ".yaml", ".yml", ".json")
 
 # harness 不能改演化包自身、封存样本、测试、部署配置与默认流水线
 # （两个清单合起来就是这五类）；改了这些路径，实验无法用同一套判据复核。
-HARNESS_FORBIDDEN_PREFIXES = ("scripts/evolve/", "eval/core/", "tests/")
+HARNESS_FORBIDDEN_PREFIXES = ("scripts/evolve/", "eval/samples/", "tests/")
 HARNESS_FORBIDDEN_FILES = ("eval/holdout.yaml", "sleuth.config.yaml",
                            "config/rsi/pipelines.yaml")
 

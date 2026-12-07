@@ -113,7 +113,7 @@ class ArenaPoolBuildTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        d = self.root / "eval" / "s2"
+        d = self.root / "eval" / "issue-replay"
         d.mkdir(parents=True)
         (d / "pool.yaml").write_text("""\
 calibration:
@@ -130,7 +130,7 @@ calibration:
 
     def test_builds_selection_pool_and_excludes_test(self):
         out = self.root / ".s2-replay" / "arena" / "pool-val.yaml"
-        rc = ea.build_pool(self.root, "eval/s2/pool.yaml", "val", "selection", False, str(out))
+        rc = ea.build_pool(self.root, "eval/issue-replay/pool.yaml", "val", "selection", False, str(out))
         self.assertEqual(rc, 0)
         pool = yaml.safe_load(out.read_text(encoding="utf-8"))
         ids = [it["id"] for it in pool["issues"]]
@@ -142,12 +142,12 @@ calibration:
         (self.root / ".s2-replay").mkdir(parents=True, exist_ok=True)
         (self.root / ".s2-replay" / "111.result.yaml").write_text("namespace: x\n", encoding="utf-8")
         out = self.root / ".s2-replay" / "arena" / "pool-s.yaml"
-        self.assertEqual(ea.build_pool(self.root, "eval/s2/pool.yaml", "s", "selection", True, str(out)), 0)
+        self.assertEqual(ea.build_pool(self.root, "eval/issue-replay/pool.yaml", "s", "selection", True, str(out)), 0)
         pool = yaml.safe_load(out.read_text(encoding="utf-8"))
         self.assertEqual([it["id"] for it in pool["issues"]], ["111"])
 
     def test_missing_source_exits_2(self):
-        self.assertEqual(ea.build_pool(self.root, "eval/s2/nope.yaml", "x", "selection", False,
+        self.assertEqual(ea.build_pool(self.root, "eval/issue-replay/nope.yaml", "x", "selection", False,
                                        str(self.root / "o.yaml")), 2)
 
 
@@ -193,7 +193,7 @@ class AbsorbedRoutingTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        d = self.root / "eval" / "s2"
+        d = self.root / "eval" / "issue-replay"
         d.mkdir(parents=True)
         (d / "pool.yaml").write_text("""\
 calibration:
@@ -217,7 +217,7 @@ calibration:
         # 打印里有非 GBK 字符（既有行为），Windows 控制台编码下会抛 UnicodeEncodeError；
         # 断言与打印无关，这里把输出吞掉，测试只在 Linux 与 Windows 上同样成立。
         with contextlib.redirect_stdout(io.StringIO()):
-            rc = ea.build_pool(self.root, "eval/s2/pool.yaml", "val", "selection", False, str(out))
+            rc = ea.build_pool(self.root, "eval/issue-replay/pool.yaml", "val", "selection", False, str(out))
         self.assertEqual(rc, 0)
         return (yaml.safe_load(out.read_text(encoding="utf-8")),
                 yaml.safe_load(out.with_name("pool-val-absorbed.yaml").read_text(encoding="utf-8")))
@@ -240,7 +240,7 @@ calibration:
         out = self.root / ".s2-replay" / "arena" / "pool-nope.yaml"
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            rc = ea.build_pool(self.root, "eval/s2/pool.yaml", "nope", "selection", False, str(out),
+            rc = ea.build_pool(self.root, "eval/issue-replay/pool.yaml", "nope", "selection", False, str(out),
                                case_prefix="ZZZ-NOPE")
         self.assertEqual(rc, 0)
         self.assertIn("没有匹配到任何 case 文件", err.getvalue(),
@@ -282,7 +282,7 @@ class AbsorptionRuntimeRecheckTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        d = self.root / "eval" / "s2"
+        d = self.root / "eval" / "issue-replay"
         d.mkdir(parents=True)
         (d / "pool.yaml").write_text("""\
 calibration:
@@ -302,7 +302,7 @@ calibration:
     def _build(self):
         out = self.root / ".s2-replay" / "arena" / "pool-r.yaml"
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(ea.build_pool(self.root, "eval/s2/pool.yaml", "r", "selection",
+            self.assertEqual(ea.build_pool(self.root, "eval/issue-replay/pool.yaml", "r", "selection",
                                            False, str(out)), 0)
         return out
 
@@ -534,7 +534,7 @@ class NonDiagnosticRowTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        d = root / "eval" / "s2"
+        d = root / "eval" / "issue-replay"
         d.mkdir(parents=True)
         (d / "pool.yaml").write_text("""\
 calibration:
@@ -548,7 +548,7 @@ calibration:
 """, encoding="utf-8")
         out = root / ".s2-replay" / "arena" / "pool-val.yaml"
         self.assertEqual(
-            ea.build_pool(root, "eval/s2/pool.yaml", "val", "selection", False, str(out)), 0)
+            ea.build_pool(root, "eval/issue-replay/pool.yaml", "val", "selection", False, str(out)), 0)
         pool = yaml.safe_load(out.read_text(encoding="utf-8"))
         rows = {it["id"]: it for it in pool["issues"]}
         self.assertIn("环境信息", str(rows["111"].get("non_diagnostic")))

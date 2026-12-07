@@ -4,7 +4,7 @@
 # 来源：https://github.com/vllm-project/vllm-ascend/issues/10097
 # fix 跟踪：PR #10188（merged，移除重复实参；issue closed state_reason=COMPLETED）
 # investigation_quality: high（源码级定位——issue 首帖调用代码即 bug 本体、重复实参可静态读出；
-#   S2 replay root_cause_ok=true 与校准集 eval/s2/vllm-ascend.yaml #10097 expected.resolution 一致）
+#   S2 replay root_cause_ok=true 与校准集 eval/issue-replay/vllm-ascend.yaml #10097 expected.resolution 一致）
 # pre-triage: new_pattern（全库仅 VLLM-ASC-9024 涉 preprocess_mamba 路径；9024=MTP×prefix-caching →
 #   get_temporal_copy_spec IndexError v0.19.1rc1，触发组合/错误签名/版本/根因全异；本 case=align 模式
 #   重复传参 TypeError v0.20.2 回归——9024 quickly_check（IndexError/get_temporal_copy_spec）不命中）
@@ -46,7 +46,7 @@ cases:
 
     verification:
       source: upstream-fix-merged
-      detail: 'fix PR #10188（merged；移除 model_runner_v1.py align 分支 preprocess_mamba 调用中重复的 self._get_mamba_copy_bufs() 实参）；与校准集 eval/s2/vllm-ascend.yaml #10097 expected.resolution 一致'
+      detail: 'fix PR #10188（merged；移除 model_runner_v1.py align 分支 preprocess_mamba 调用中重复的 self._get_mamba_copy_bufs() 实参）；与校准集 eval/issue-replay/vllm-ascend.yaml #10097 expected.resolution 一致'
 
     quickly_check:
       primary:
