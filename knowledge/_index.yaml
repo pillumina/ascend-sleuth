@@ -2335,7 +2335,7 @@ namespaces:
       - model_runner_v1.py
       - v0.20.2
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10097.yaml
-      hash: 5de09146bacf
+      hash: b367aa122c22
     - id: VLLM-ASC-10122
       title: 310P（Qwen3.6-27B-W8A8 serve）推理报 507015 aicore exception：fault kernel_name=QuantBatchMatMulV3
         量化算子在该 CANN 版本有 bug，升级到 ≥9.1.0.beta2 修复
@@ -2706,7 +2706,7 @@ namespaces:
       - mooncake_backend.py
       - v0.21.0rc1
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10998.yaml
-      hash: 68f4c60ce51c
+      hash: fb837c60465b
     - id: VLLM-ASC-11208
       title: '双机 A2 按官方教程部署 GLM5.2 启动报 ModuleNotFoundError: No module named ''vllm.model_executor.layers.fused_moe.expert_map_manager''（v0.22.1rc
         未适配 GLM5.2）'
@@ -3279,7 +3279,7 @@ namespaces:
       - qwen3_vl.py
       - v0.24
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-13446.yaml
-      hash: d57209d69a20
+      hash: 0bdb1a29e527
     - id: VLLM-ASC-13508
       title: main2main Gluon 兼容 stub 只把 triton.experimental.gluon 叶子模块塞入 sys.modules，父模块 triton.experimental
         缺失，x86_64 导入即 ModuleNotFoundError
@@ -3327,7 +3327,7 @@ namespaces:
       - '13600'
       - core.py
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-13639.yaml
-      hash: c928474ffe44
+      hash: 168a40589c5c
     - id: VLLM-ASC-13688
       title: AIV 模式下 torch.npu.graph_task_group_begin 包 HCCL all_reduce 导致 graph capture 失败 + 首请求死锁（507009/507903，AIV+RIC
         task_group 组合冲突）
