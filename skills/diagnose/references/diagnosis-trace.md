@@ -31,6 +31,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 **`root_cause_domain` 与 `root_cause_layer`**：收尾时根因跨面才写——观测面是软件、根因在设备面时写 `root_cause_domain: hardware` 与对应的 `root_cause_layer`；缺省即同面，不写。它只用于统计与面板，不参与路由。
 
 **`conclusion` / `basis` / `missing`（硬件域收尾时写）**：结论状态与证据强度。`conclusion` 取 `confirmed` / `provisional` / `stop-only`；`basis` 写条目 id + 决定性证据（命令输出或证据文件）；`missing` 写还缺什么才能确认（`stop-only` 也写，用于复盘）。写在收尾那条 agent 事件上；软件域不强制。
+
 软件面观测、按 `related_entries` 读了设备面条目的单，收尾同样写这三个字段——它的结论强度与硬件域单是同一套。
 
 **`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace——它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
@@ -172,6 +173,10 @@ sediment_candidates:
 两种被引用的先验各有一条失败通道，用 `attribution_scope` 区分；两者都进 `component_tally.py`，但不混算。
 
 **跟随流程失败（`procedure`）**：流程走完后 fix 没解决 → `component: reference:<ref_id>`，`attribution_scope: procedure`（verdict 照旧按 case 错 / 执行错判）。没有它，流程层只有加载率、没有失败率，错流程会被稳定注入而无人察觉。
+
+**跨面条目动作失败（`entry_action`）**：读了条目、给了动作后回报没解决的，记 `{action: attribution, component: "entry:<id>", attribution_scope: entry_action, verdict: case_error|execution_error, evidence}`，进 `component_tally.py`，与先验失败分开计数。
+
+条目自己的失败率是它退化信号的来源：没有这条归因，条目只有使用次数、没有失败次数。
 
 **修复依据失败（`fix_basis`）**：命中事件的 `ref_ids` 记支撑这条 fix 的词条 id（`fix` / `background` 两类，没有写空列表）。回报 `not_resolved` / `partial` 时对每个 id 记 `{action: attribution, component: "reference:<id>", attribution_scope: fix_basis, verdict: case_error, evidence}`。它进 `component_tally.py` 的 `prior_basis` 计数，**不进**执行-误诊归因比（那是 `execution_error` 的口径）——先验错与执行错分开统计，才不会互相污染。
 
@@ -527,6 +532,10 @@ harness 侧的会话号（DSH 里是 `$DSH_SESSION_ID`）。**用途有两个**�
 ## 反馈记录词表
 
 反馈确认后，顶层 `feedback: {case, outcome, confirmed_at}` 要填——`status=resolved 且 feedback.outcome=resolved` 是该 trace 升格为 fixture（强断言基准）的资格条件（`scripts/replay_trace.py --emit-fixtures` 只看这种）。
+
+读了设备面条目的单另写 `feedback.entries: [{id, outcome}]`：每条给这次一并回报的条目结果，`outcome` 取 `resolved` / `not_resolved` / `partial` / `not_applied`（读了条目、动作没执行）。没读条目就不写这个字段——空列表与「没读」在数据上同形。
+
+结算读的是 `feedback` 事件里的 `entries`，顶层这份是给人与面板看的汇总。
 
 **终态的收尾方式（`ending`）由写入口写**：`status` 进入终态时必须同时有 `ending`（`{kind, handed_to, duplicate_of, note}`，取值见 `trace-status.yaml` 的 `ending_kinds:`），并追加一条 `transitions` 事件（从什么到什么、收尾方式、谁、何时、来源）。收尾走 `python3 scripts/trace_transition.py`，不要手改 YAML——手改没有校验、没有事件，`verify_trace_status.py` 事后才能发现。
 
