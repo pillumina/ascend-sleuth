@@ -1,6 +1,6 @@
 # Platform Dispatch（case 的 platforms 字段分发机制）
 
-`platforms` 字段分发机制的完整定义——字段级差异、按 `platforms` 键控的 `diagnosis` 分支、无字段视为跨平台、平台先验承载在 `references/platform-facts/`——见 CLAUDE.md「Platform dispatch」条，此处不重复；平台背景知识文档已废弃，也不在此展开。
+机制要点（权威承载即此处）：平台差异是 case 内的字段级差异——一个 case 可有多段按 `platforms` 键控的 `diagnosis` 分支，无 `platforms` 字段视为跨平台；诊断 phase 2.5 只注入匹配平台的背景摘要，未匹配平台不给先验。平台先验词条在 `references/platform-facts/`（经 to-reference 沉淀）；平台背景知识文档已废弃，不在此展开。
 
 ## 检测当前平台
 

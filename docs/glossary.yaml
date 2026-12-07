@@ -41,6 +41,24 @@ version: 1
 #              不在此列的文件里出现即"越界用途"，扫描器会报（约定强度，不进 CI）
 #   see     —— 定义处文档指针
 entries:
+  - token: 类视图
+    short: category 读侧视图
+    family: 容量与读侧
+    scope: ["*"]
+    meaning: (namespace × category) 的读侧一行一条视图 knowledge/_index/<ns>__<category>.list，容量判线的读入单元之一
+    see: adr/0004-capacity-governance.md
+  - token: 读入账
+    short: 一次诊断实读 token 账
+    family: 容量与读侧
+    scope: ["*"]
+    meaning: 一次诊断会话实读 token 的账，index_read_cost.py 现算；类视图与 ns 兜底视图两项判线，先验层与阶段二候选全文只量不判
+    see: guide/metrics.md
+  - token: 格子
+    short: 容量治理单元
+    family: 容量与读侧
+    scope: ["CONTEXT.md", "docs/plan/roadmap.md", "docs/adr/0004-capacity-governance.md", "docs/guide/metrics.md", "metrics/gates.yaml"]
+    meaning: (namespace × category) 容量治理单元，容量线按其读入 token 判
+    see: adr/0004-capacity-governance.md
   - token: L1
     short: 知识内容层
     family: 演进对象层
