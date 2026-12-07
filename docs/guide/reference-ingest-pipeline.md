@@ -83,7 +83,7 @@
 
 - `head_sha` 必须是 commit：GitCode 的 trees API 顶层 `sha` 字段返回的是 ref 名（实测 `{"sha": "master"}`），照抄会让「扫的是哪一版」不可判定、抓取缓存目录随分支漂移。取 commit 走 `/repos/{owner}/{repo}/commits?sha=<ref>`。
 - 完整性判据是 git blob sha，不是目录树的 `md5`：树的 `md5` 字段与文件内容对不上（同一文件三个 md5 互不相等），拿它校验会把每一篇都判成「抓到了页壳」。blob sha 可在本地重算（`sha1("blob <len>\0" + content)`），对「上游改过」与「抓到 HTML 页壳」两种真实事故都敏感。
-- 写侧收口：条目只保留 `sha/decision/at/refs/note` 五个字段；早期版本写过的废弃字段（如 `md5`）在下次写入时被自动清掉——让「状态里出现的字段」恒等于「当前有语义的字段」。
+- 写侧收尾：条目只保留 `sha/decision/at/refs/note` 五个字段；早期版本写过的废弃字段（如 `md5`）在下次写入时被自动清掉——让「状态里出现的字段」恒等于「当前有语义的字段」。
 - 写入用临时文件 + `os.replace` 原子替换；`fetch`/`mark` 是 read-modify-write，同一克隆内必须串行（与 `ingest-state.json` 同一纪律）。
 
 ### 成本结构（token 节省是设计目标）

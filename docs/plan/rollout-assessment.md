@@ -31,12 +31,12 @@
 | 三 底座保持词法 | 无向量检索（ADR-0002）、YAML/git 底座、quickly_check 双 regex、**不引入图存储（ADR-0008 §1.6 明确否决）** | ✅ 完整 |
 | 四 知识库有界 | soft_cap 30 / hard_cap 60 + 容量表、`_archive/` 软退休复活、方法论/资产分目录、聚类规则（追加不新建、关联不合并） | ⚠️ case 层完整；**reference 层容量治理参数仍是开放项**（ADR-0008 Open Question） |
 | 五 建议与决定分离 | 预分诊三分类 + 人审、高风险双签 + 随机审序、to-reference grill→active 直进→**PR review 即审核闸门（合入即生效）** | ✅ 完整 |
-| 六 闸门硬度匹配 | compat 软匹配（ADR-0001）、severity 硬闸、CI 硬门、语义闸门保持约定强度 | ✅ 完整 |
+| 六 闸门硬度匹配 | compat 软匹配（ADR-0001）、severity 硬闸、CI 强制检查、语义闸门保持约定强度 | ✅ 完整 |
 | 七 变更可逆 | fix 带 rollback、`_archive/` 可复活、索引可重建 | ⚠️ case 层完整；自动变更可逆性在 roadmap v2 未实现 |
 | 八 可观测先于改进 | trace 硬要求 + 固定词表（含 reference_lookup）、`trace_metrics.py`（case + reference 指标）、`metrics/timeline.yaml` 数据 + `docs/guide/metrics.md` 机制文档 | ⚠️ **机制完整（reference 观测管道已通）但数据只有 W35 一期** |
 | 九 稀缺资源显式预算 | 三层加载 + 日志裁剪、inbox 批处理 30 秒/条、reference summary 层先于全文、词条零注释、skill 去 ADR 锚定 | ✅ 完整且精细 |
 | 十 诚实退化 | 空库提示三出路、Script 未接明说、机制强度如实标注、reference 只读 active、verification 状态、来源链诚实、无数据如实显示 | ✅ **体系最强项** |
-| 十一 数据触发演进 | roadmap 闸门驱动、8 个 ADR 留痕、索引触发检测（groom R7）、参考线留待实测 | ⚠️ 机制完整，**实测数据不足以支撑闸门** |
+| 十一 数据触发演进 | roadmap 闸门驱动、8 个 ADR 可追溯、索引触发检测（groom R7）、参考线留待实测 | ⚠️ 机制完整，**实测数据不足以支撑闸门** |
 
 机制层的判断：原则一~十的实现基本完整，十一的机制完整。在"结构承载规则"（二）、"诚实退化"（十）、"资源预算"（九）上尤其扎实，这是区别于一般知识库的核心竞争力。
 

@@ -147,7 +147,7 @@ python3 scripts/import_trace.py <包> --dry-run     # 只校验，不落位
 
 - 产出侧：产出树、zip、md 都出现；落盘后校验「交接单清单 == 树」，不一致就直接失败。
 - 接收侧：打印一屏接手简报；缺件分三类点出；版本比对先 fetch 再比本机远端分支，得到一致 / 不一致 / 无法比对三态。
-- `python3 scripts/check_handoff.py` 用合成夹具把 zip 通道、md 通道、改名、重复、`--no-rename`、非法包、版本一致/不一致、全新机器（`traces/` 还不存在）、文件名与 `session_id` 不同的历史单逐条真跑，并另跑一段本机真 trace 的端到端（CI 检出里没有 `traces/`，那一段会如实跳过）。判据是末行「全部通过」，不是断言条数。
+- `python3 scripts/check_handoff.py` 用合成测试样例把 zip 通道、md 通道、改名、重复、`--no-rename`、非法包、版本一致/不一致、全新机器（`traces/` 还不存在）、文件名与 `session_id` 不同的历史单逐条真跑，并另跑一段本机真 trace 的端到端（CI 检出里没有 `traces/`，那一段会如实跳过）。判据是末行「全部通过」，不是断言条数。
 - `check_handoff.py` 目前不进 CI：它是一次性写就的往返自检，还没有两次以上真实复发的记录；进 CI 的判据见 `CLAUDE.md` 的「Check-admission criterion」。
 
 ## 5 出错了怎么办
