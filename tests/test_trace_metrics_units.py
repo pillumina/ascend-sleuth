@@ -139,7 +139,7 @@ EXPECTED_ROWS = [
     "| reference 消费点分布（collect/signature/background/fix/procedure） | fix 1、background 1 |",
     "|   REF-A | hits 1，引用后 resolved 1/1 (100%) |",
     "| reference 平台分布 | A2-910B 1 |",
-    "| 跨面读取（读条目 / 根因跨面无链接） | 0 / 0 |",
+    "| 跨面读取（读条目 / 根因跨面未读条目） | 0 / 0 |",
 ]
 
 
@@ -460,12 +460,13 @@ class CrossDomainMetricsTest(unittest.TestCase):
     def test_counts_linked_and_unlinked_sessions(self):
         states = [
             # 同一单两条跨面事件仍按 session 只算一次；root_cause_domain 归一后再判
-            {"session_id": "a", "root_cause_domain": " Hardware ",
+            {"session_id": "a", "root_cause_domain": "hardware",
              "trace": [{"action": "reference_lookup", "ref_id": "hw-a",
                         "purpose": "cross_domain", "outcome": "hit"},
                        {"action": "reference_lookup", "ref_id": "hw-b",
                         "purpose": "cross_domain", "outcome": "miss"}]},
-            {"session_id": "b", "root_cause_domain": "hardware",
+            # 大小写与空格要先归一：去掉归一化，这一单会掉出右列，测试因此变红
+            {"session_id": "b", "root_cause_domain": " Hardware ",
              "trace": [{"action": "triage"}]},
             {"session_id": "c", "trace": [{"action": "triage"}]},
             # skipped 是"没查"，不算读过：根因跨面的这单进右列

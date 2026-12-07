@@ -985,7 +985,7 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
         rows.append("| reference 引用 | 0——先验知识层刚建立（ADR-0008），trace 尚未积累 reference_lookup 事件 |")
     # 跨面读取（ADR 0015）：两个数都按 session 计；没有样本时如实写 0，不隐去这一行
     rows.append(
-        "| 跨面读取（读条目 / 根因跨面无链接） | "
+        "| 跨面读取（读条目 / 根因跨面未读条目） | "
         f"{cross_domain_sessions} / {cross_domain_unlinked} |")
     if show_source_usage:
         if source_events:

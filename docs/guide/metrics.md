@@ -99,7 +99,7 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 | 误诊率 | 命中了但 fix 没有解决问题的比例 | hit + feedback `not_resolved`/`partial` |
 | 路由准确率 | 最终 root cause 所在 namespace 是否在被加载集合内 | triage `routed` / triage_semantic `namespace` vs hit case 实际 namespace |
 | 执行-误诊归因比 | 误诊中 case 错与执行错的比例 | trace `attribution` 事件 verdict（diagnose 反馈 not_resolved 后自动归因） |
-| 跨面读取 | 读了设备面条目的 session 数 / 根因在设备面但没有读到条目的 session 数 | trace `reference_lookup` 的 `purpose: cross_domain`（前者）与顶层 `root_cause_domain: hardware`（后者，且本单没有读到条目的 cross_domain 事件；`skipped` 不算读过）。前者看链接有没有被用上，后者看写侧缺口——链接没写与写了没被读在这一列里合在一起；两个都是按 session 的确定性计数 |
+| 跨面读取 | 读了设备面条目的 session 数 / 根因在设备面但没有读到条目的 session 数 | trace `reference_lookup` 的 `purpose: cross_domain`（前者）与顶层 `root_cause_domain: hardware`（后者，且本单没有读到条目的 cross_domain 事件；`skipped` 不算读过）。前者看链接有没有被用上，后者看链接没写或写了没被读（本列不分这两种）；两个都是按 session 的确定性计数 |
 | 按类命中 | interrupt / precision / performance 各自的命中率 | trace triage/triage_semantic 的 category vs hit |
 | triage miss 归类 | 未命中里「token 在场而词法层没接住」（真缺陷，进 E2 错例池）/「本来无 token」（级联换挡）/「routed 未记录」（取数字段缺口）各多少 | 每个 session 的 user 文本是否含 token 类信号（错误码/环境变量名/算子名/文件名/版本）与 triage / triage_semantic 事件形态 |
 | 置信度分布 | 低置信（score<0.5）case 占比 | `knowledge/_index.yaml` score 统计（该 score 由 `scripts/score_entries.py` 从条目使用记录加冷启动先验算出，不落在案例里） |

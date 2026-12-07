@@ -436,7 +436,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       candidate_recall: '候选覆盖', rank_distribution: '命中排名',
       cross_replay_rank1: '交叉回放 rank1', golden_suite: '黄金套件',
       capacity_by_ns: '容量（按命名空间）', case_total: 'case 总数', reference_total: 'reference 总数',
-      cross_domain_sessions: '跨面读取', cross_domain_unlinked: '根因跨面无链接',
+      cross_domain_sessions: '跨面读取', cross_domain_unlinked: '根因跨面未读条目',
     }
     const CATEGORY_LABELS = { interrupt: 'interrupt', precision: 'precision', performance: 'performance' }
     // 域与层级：枚举名不上屏，按中文标签展示；未知取值原样透出，别把它藏成「—」。
@@ -1976,7 +1976,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                   // 引用计数归这里：它是 trace 事件的统计（reference_lookup 的条数），
                   // 与卡上任何一块"沉淀"都不是一回事——放沉淀块旁边会被读成"reference 也沉淀了"。
                   steps.refCount > 0 ? React.createElement('span', {
-                    title: 'trace 里取用先验知识的次数（reference_lookup 事件条数）——这是"用了几次"，不是"沉淀了几条"',
+                    title: 'trace 里取用先验知识的次数（reference_lookup 事件条数，不含跨面读取与未查）——这是"用了几次"，不是"沉淀了几条"',
                     style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--t-tiny)', color: T.text2 },
                   },
                     React.createElement(Dot, { color: 'var(--acc-purple)' }),

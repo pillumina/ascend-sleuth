@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:07b087a954ee)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:edebcc1c4157)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:07b087a954ee) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:edebcc1c4157) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -2035,7 +2035,7 @@ return {
         }))
         // 跨面读取读的是知识层条目，不是先验引用：与 trace_metrics 的引用次数保持一致
         const refCount = trace.filter(t => t && t.action === 'reference_lookup'
-          && t.purpose !== 'cross_domain').length
+          && t.purpose !== 'cross_domain' && t.outcome !== 'skipped').length
         const sed = readSedimented(doc)
         const cands = Array.isArray(doc.sediment_candidates) ? doc.sediment_candidates : []
         // 定位结论的落点：`conclusion: true` 是显式标记；否则退到一条约定——**人读视图里可见的最后一条**
