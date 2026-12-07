@@ -90,7 +90,7 @@ def _record(base, experiment_id=None):
 
 
 def _record_scored(base, experiment_id, *, baseline, candidate, scoring=None,
-                   per_sample=None, summary=None, model=None):
+                   per_sample=None, summary=None, model=None, judge=None):
     """直接写一条带逐样本分数的验证记录（不经过 pilot，测试只关心读侧）。"""
     proposal = _proposal()
     if summary is not None:
@@ -109,6 +109,8 @@ def _record_scored(base, experiment_id, *, baseline, candidate, scoring=None,
         experiment["scoring"] = scoring
     if model is not None:
         experiment["model"] = model
+    if judge is not None:
+        experiment["judge_sha256"] = judge
     store = RSIStore(base)
     store.record_experiment(proposal, experiment, _conclusion(), _tasks(), _collected(),
                             "insufficient", experiment_id=experiment_id)
@@ -384,6 +386,23 @@ class RsiObservatoryCompareTest(unittest.TestCase):
             self.assertEqual(levels.get("model"), "warn")
             self.assertEqual(payload["comparability"]["verdict"], "有条件可比")
 
+    def test_different_judge_files_have_no_delta(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_scored(base, "EX-A", baseline=0.0, candidate=1.0, scoring=SCORING,
+                           judge="a" * 64)
+            _record_scored(base, "EX-B", baseline=0.0, candidate=1.0, scoring=SCORING,
+                           judge="b" * 64)
+            proc, payload = self._compare(base, "EX-A", "EX-B")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            levels = {check["id"]: check["level"]
+                      for check in payload["comparability"]["checks"]}
+            self.assertEqual(levels.get("judge"), "error")
+            self.assertTrue(all(row["delta"] is None for row in payload["scores"]))
+            self.assertTrue(all(cell["delta"] is None
+                                for row in payload["perSample"]["rows"]
+                                for cell in row["cells"]))
+
     def test_search_and_validation_cannot_be_mixed(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"
@@ -461,6 +480,11 @@ class RsiObservatoryExportTest(unittest.TestCase):
     def test_export_rejects_embedded_paths_and_file_urls(self):
         cases = [
             "see D:\\working\\ascend-sleuth\\traces\\a.yaml",
+            "日志在D:\\working\\ascend-sleuth\\traces\\a.yaml",
+            "路径是“D:\\ws\\a”",
+            "see /usr/local/Ascend/log",
+            "see /srv/customer/secret.log",
+            "//server/share/x",
             "file:///D:/working/ws/secret.md",
             ".s2-replay/evolve/rsi-events.jsonl",
         ]
@@ -494,8 +518,20 @@ class RsiObservatoryExportTest(unittest.TestCase):
             base = Path(td) / "evolve"
             store = RSIStore(base)
             store.record_experiment(
-                _proposal(diff="+ path = /home/customer/secret\n"), _experiment(),
-                _conclusion(), _tasks(), _collected(), "insufficient")
+                _proposal(diff="+ path = /home/customer/secret\n"),
+                _experiment(), _conclusion(), _tasks(), _collected(), "insufficient")
+            out = Path(td) / "publish"
+            proc = self._export(base, out, "--include-diff")
+            self.assertEqual(proc.returncode, 5, proc.stderr)
+            self.assertIn("本机路径", proc.stderr)
+
+    def test_export_rejects_path_at_diff_line_start(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_experiment(
+                _proposal(diff="+/home/customer/x\n-D:\\ws\\a\n"),
+                _experiment(), _conclusion(), _tasks(), _collected(), "insufficient")
             out = Path(td) / "publish"
             proc = self._export(base, out, "--include-diff")
             self.assertEqual(proc.returncode, 5, proc.stderr)

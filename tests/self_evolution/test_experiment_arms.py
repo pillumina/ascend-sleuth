@@ -636,12 +636,13 @@ class HandoffProvenanceTest(unittest.TestCase):
             draft_path = Path(td) / "draft.json"
             draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
             base = root / ".s2-replay" / "evolve"
+            # 匹配的候选写在第一条，干扰记录写在最后：只取最后一条的实现会找不到。
+            _write_search_candidate(base, draft["candidate"]["new_text"])
             open_store(base).record_search({
                 "candidates": [{"arm": "gepa", "run_id": "EX-SRC/old",
                                 "candidate_id": "c1",
                                 "text_digest": sha256_text("old text")}],
             }, experiment_id="EX-SRC", run_id="EX-SRC/search-old")
-            _write_search_candidate(base, draft["candidate"]["new_text"])
             sample = _samples(Path(td), 1)[0]
             result = run_cli(
                 "experiment", "flow", "--root", str(root),

@@ -17,6 +17,13 @@ const SOURCE_LABEL = {
   actor: "执行者",
   purpose: "目的",
 };
+const MISSING_LABEL = {
+  model: "模型",
+  tokens: "token 数",
+  actor: "执行者",
+  purpose: "目的",
+  source_revision: "原始提交",
+};
 const recordCache = new Map();
 
 function node(tag, className, text) {
@@ -110,7 +117,8 @@ function renderScores(body, record) {
     ["基线分", scores.baseline],
     ["候选分", scores.candidate],
     ["主臂分", scores.primary],
-    ["配对 b/c/n", scores.paired ? scores.paired.b + "/" + scores.paired.c + "/" + scores.paired.n : ""],
+    ["配对（变好/变差/总数）",
+     scores.paired ? scores.paired.b + "/" + scores.paired.c + "/" + scores.paired.n : ""],
   ]);
 }
 
@@ -153,7 +161,7 @@ function renderUsage(body, record) {
     chips(section, missing.map((key) => USAGE_LABEL[key] || key), "warn");
   }
   if (arms.length) {
-    table(section, ["臂", "目标执行上限", "已用"],
+    table(section, ["臂", "目标执行上限", "循环内已用"],
           arms.map((arm) => {
             const item = budget[arm] || {};
             const used = item.used || {};
@@ -229,7 +237,7 @@ function renderSource(body, record) {
 function renderMissing(body, record) {
   const missing = record.missing || [];
   const section = block(body, "缺口");
-  chips(section, missing, missing.length ? "warn" : "ok");
+  chips(section, missing.map((key) => MISSING_LABEL[key] || key), "warn");
 }
 
 function renderConfig(body, record) {
@@ -298,7 +306,7 @@ function renderList(baseUrl, entries) {
     button.addEventListener("click", () => openRecord(baseUrl, entry, button));
     buttons.push({ entry, button });
   }
-  add(list, "p", "hint", "共 " + entries.length + " 条记录；按导出时间倒序。");
+  add(list, "p", "hint", "共 " + entries.length + " 条记录；按记录时间倒序。");
   return buttons;
 }
 

@@ -488,13 +488,13 @@ def event_row(row: Dict[str, Any]) -> Dict[str, Any]:
 def search_row(row: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """搜索记录单独成列：dsh 面板只读 experiments 列表，不认识这一列也不会坏。"""
     data = dict_of(row.get("data"))
-    data["phase"] = "search"
     experiment_id = str(row.get("experiment_id") or "")
     candidates = [item for item in (data.get("candidates") or []) if isinstance(item, dict)]
     return {
         "eventId": str(row.get("event_id") or ""),
         "at": str(row.get("at") or ""),
         "experimentId": experiment_id,
+        "phase": "search",
         "runId": run_id_of(data),
         "title": (text_of(data.get("purpose")) or text_of(data.get("component"))
                   or "(未命名搜索)"),
@@ -812,6 +812,17 @@ def _score_row(item: Dict[str, Any], same_scoring: bool) -> Dict[str, Any]:
     }
 
 
+def _scoring_compatible(selected: List[Dict[str, Any]]) -> bool:
+    """评分定义一致且判定文件相同，才允许计算差值。"""
+    keys = {_scoring_key(item["scoring"]) for item in selected}
+    if len(keys) != 1 or None in keys:
+        return False
+    judges = [text_of(item.get("judgeSha256")) for item in selected]
+    if any(judges) and not all(judges):
+        return False
+    return len({judge for judge in judges if judge}) <= 1
+
+
 def _per_sample_table(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
     if any(not item["perSample"]["baseline"] or not item["perSample"]["candidate"]
            for item in selected):
@@ -822,8 +833,7 @@ def _per_sample_table(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not common:
         return {"available": False, "samples": [], "rows": [],
                 "reason": "这些实验没有共同样本；不生成逐样本表。"}
-    scoring_keys = {_scoring_key(item["scoring"]) for item in selected}
-    comparable = len(scoring_keys) == 1 and None not in scoring_keys
+    comparable = _scoring_compatible(selected)
     rows = []
     for sample_id in common:
         cells = []
@@ -840,7 +850,8 @@ def _per_sample_table(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
             })
         rows.append({"sample": sample_id, "cells": cells})
     return {"available": True, "samples": common, "rows": rows,
-            "reason": "" if comparable else "评分定义不同；只并列展示数值，不计算差值。"}
+            "reason": ("" if comparable
+                       else "评分定义未记录或不同；只并列展示数值，不计算差值。")}
 
 
 def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -871,7 +882,7 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "同一组里有的记录写了评分定义、有的没写；无法确认分数按同一个定义计算。")
     elif len(keys) > 1:
         add("scoring", "error", "评分定义不同",
-            "评分 id、版本、量尺或方向不一致；不计算差值。")
+            "评分 id、版本、计分方式或方向不一致；不计算差值。")
 
     profiles = {item["evalProfile"] for item in selected if item["evalProfile"]}
     if len(profiles) > 1:
@@ -882,7 +893,7 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     common = set.intersection(*sample_sets) if sample_sets else set()
     if len(union) != len(common):
         add("samples", "warn", "样本集不完全相同",
-            "并集 {} 条，交集 {} 条；分数差里混入了样本构成差异。".format(
+            "并集 {} 条，交集 {} 条；两次的样本构成不同。".format(
                 len(union), len(common)))
 
     algorithms = {_stable(item["algorithm"]) for item in selected}
@@ -900,11 +911,13 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         add("model", "warn", "模型不同",
             "模型不同时，分数差不能全部归因于改动或算法。")
 
-    judges = {text_of(item.get("judgeSha256")) for item in selected}
-    judges.discard("")
-    if len(judges) > 1:
-        add("judge", "warn", "判定文件不同",
-            "这几次实验用的 judge 文件摘要不同；评分可能不是同一套标准。")
+    judges = [text_of(item.get("judgeSha256")) for item in selected]
+    if any(judges) and not all(judges):
+        add("judge", "manual", "部分记录没有判定文件摘要",
+            "同一组里有的记录写了 judge 文件摘要、有的没写；无法确认是否同一套判定。")
+    elif len({judge for judge in judges if judge}) > 1:
+        add("judge", "error", "判定文件不同",
+            "这几次实验用的 judge 文件摘要不同；不计算差值。")
 
     budgets = [item["budget"] for item in selected]
     if all(not budget for budget in budgets):
@@ -947,8 +960,7 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
         verdict = "有条件可比"
     else:
         verdict = "条件一致，可直接比较"
-    scoring_keys = {_scoring_key(item["scoring"]) for item in selected}
-    same_scoring = len(scoring_keys) == 1 and None not in scoring_keys
+    same_scoring = _scoring_compatible(selected)
     return {
         "schema": "rsi-observatory-compare-v1",
         "generatedAt": now_iso(),
@@ -1086,17 +1098,26 @@ def export_record(row: Dict[str, Any], include_diff: bool,
     return record
 
 
+# 先去掉 URL，再找路径：http(s)://host/path 里的 /path 不算本机路径。
+URL_PATTERN = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+")
 LOCAL_PATH_PATTERNS = (
-    re.compile(r"(?i)\bfile://"),
-    re.compile(r"(?i)(^|[\s(（\"'=:,;/])([a-z]:[\\/]|\\\\)"),
-    re.compile(r"(^|[\s(（\"'=:,;/])/(home|tmp|root|Users|mnt|data|var|opt|etc|workspace)/"),
-    re.compile(r"(?i)(^|[\s(（\"'=:,;/])\.s2-replay[\\/]"),
-    re.compile(r"(?i)(^|[\s(（\"'=:,;/])~[\\/]|%userprofile%|\$home\b"),
+    re.compile(r"[A-Za-z]:[\\/]"),          # C:\ 或 C:/，可以紧贴中文或字母
+    re.compile(r"\\\\"),                     # \\server\share
+    re.compile(r"//[A-Za-z0-9_.-]+[/\\]"),   # //server/share
+    re.compile(r"^/"),                       # 整条值以 / 开头
+    re.compile(r"(^|[^\w])/(?:[A-Za-z0-9_.-]+/)+"),  # 嵌在文本里的 /a/b/
+    re.compile(r"(?i)(^|[^\w])/(home|tmp|root|users|srv|usr|private|volumes|"
+               r"mnt|data|var|opt|etc|workspace)(\b|/)"),
+    re.compile(r"(?i)\.s2-replay[\\/]"),
+    re.compile(r"(?i)%userprofile%|\$home\b|(^|[^\w])~[\\/]"),
 )
 
 
 def _local_path_match(text: str) -> bool:
-    return any(pattern.search(text) for pattern in LOCAL_PATH_PATTERNS)
+    if "file://" in text.lower():
+        return True
+    stripped = URL_PATTERN.sub(" ", text)
+    return any(pattern.search(stripped) for pattern in LOCAL_PATH_PATTERNS)
 
 
 def _reject_local_paths(value: Any, where: str) -> None:

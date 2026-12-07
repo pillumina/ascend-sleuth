@@ -563,7 +563,8 @@ def register(subparsers) -> None:
     exp_flow.add_argument("--dry-run", action="store_true",
                           help="只准备 candidate/pilot tasks，不跑 runner/judge")
     exp_flow.add_argument("--baseline-traces", default=None)
-    exp_flow.add_argument("--archive", default=None)
+    exp_flow.add_argument("--archive", default=None,
+                          help="提案归档路径；来源搜索记录也要在同一个 store 目录")
     exp_flow.add_argument("--policy", default=None)
     exp_flow.add_argument("--profile", default=None, help="sleuth.config.yaml 的成本 profile")
     exp_flow.add_argument("--pipeline", default=None,
