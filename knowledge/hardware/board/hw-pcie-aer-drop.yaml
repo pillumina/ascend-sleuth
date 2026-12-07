@@ -19,7 +19,7 @@ cases:
     confirm_with:
       cmd: 'dmesg -T | grep -iE "Hardware Error|AER"'
       expect: 'PCIe error 与 AER CmpltTO'
-    differential: 若回退/对齐 HDK 版本后 AER 仍出现，查插槽与转接卡（换槽、换卡对照）；同机多卡同时报错时先查主板与供电共享面。
+    differential: 若换槽/换卡对照后掉卡仍随特定驱动版本出现，查 HDK/驱动版本回归，版本配套对照 references/compat-matrices/cann-hdk.yaml；同机多卡同时报错时先查主板与供电共享面。
     platforms: [A2-910B]       # 工单为 300IA2 + 910B4 标卡
     sample_log:
       - |-
@@ -34,9 +34,9 @@ cases:
       - cmd: 'cat /usr/local/Ascend/driver/version.info'
         side_effect: none
     actions:
-      - do: 对齐或回退 HDK/驱动版本后复测；仍出现则换槽或换卡对照，确认是链路还是卡
+      - do: 停机保留现场后换槽或换卡对照，确认是链路还是卡
         severity: service-affecting
-        fix_side_effects: 需要停机维护；换槽/换卡会造成业务中断
+        fix_side_effects: 换槽/换卡会造成业务中断
     refs: []
     related: []
     source: https://gitcode.com/cann/driver/issues/58
