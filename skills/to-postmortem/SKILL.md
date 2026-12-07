@@ -96,6 +96,8 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 对不上任何目录（库外框架）→ 选 `common/`
    - 草稿头记 `# 建议命名空间：<负载类型>/<框架>/<性质>/`；库外框架记它该去的路径，查索引仍用 `common/`
    - 主证据在设备面（`npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路计数器）的问题走条目草案；框架栈里报设备错误码的仍落软件 case，用 `related_entries` 链接条目
+   - 根因在设备面、库里也有签名与样本齐的条目时，case 写 `related_entries: [<条目 id>]`
+   - 只有「换件或升级后好了」而没有签名的，不产条目、也不写链接，根因写进 case（见 `sedimentation.md`）
    - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/skill:knowledge-groom`
    - 命名空间第二段只放框架名。平台差异写 case 的 `platforms` 字段，不按平台、芯片型号或驱动版本开目录
    - 完全没涉及框架（纯硬件/CANN/驱动报错）→ 选项变为 `[1] common/`，人按回车
@@ -134,8 +136,6 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 ## 非默认域：按域包沉淀
 
 默认域（`domains.yaml` 里 `default: true`）按上面的 case 流程。命中非默认域时，按该域在 `domains.yaml` 声明的 `pack` 读 `sedimentation.md`，按里面的契约、准入与产出格式产草案；规则不在本文件复述。起草前仍先分清观测面与根因面；case 与条目同一次沉淀产出时放同一个 PR。
-
-**写软件 case 时判一次跨面链接**：`root_cause` 落在设备面（ECC / 链路 / 供电 / 掉卡 / 换卡 / 升级后好）时，先查 `knowledge/hardware/` 有没有可指条目——有就写 `related_entries: [<条目 id>]`，没有就按上面的条目契约产条目草案。只写链接，不复制条目内容。
 
 ## 产出位置
 

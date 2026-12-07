@@ -175,39 +175,19 @@ def check_vocab_file(root: Path, panel_gate: bool = False) -> int:
     return 0
 
 
-ENTRY_OUTCOMES = {"resolved", "not_resolved", "partial", "not_applied"}
-
-
 def domain_entry_ids(root: Path) -> set[str]:
     """非默认域的条目 id：`feedback.entries` 的校验分母（ADR 0015 决定九）。
 
-    只读注册表登记的非默认域知识根；注册表缺失时返回空集，调用方按「不校验 id」处理。
+    复用 `verify_case_draft.entry_ids`（它按注册表与 `_entry.iter_case_files` 枚举，
+    不在这里再写一份）。注册表缺失时返回空集，调用方按「不校验 id」处理。
     """
-    domains = _domains.load_registry(root)
-    default = _domains.default_domain(domains)
-    ids: set[str] = set()
-    for d in domains:
-        if d.get("default") is True or str(d.get("name") or "") == default:
-            continue
-        for rel in (d.get("knowledge_roots") or []):
-            base = Path(root) / str(rel)
-            if not base.is_dir():
-                continue
-            for f in sorted(base.rglob("*.yaml")):
-                if f.name.startswith("_") or "_archive" in f.parts:
-                    continue
-                try:
-                    doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-                except yaml.YAMLError:
-                    continue
-                for c in (doc.get("cases") or []):
-                    if isinstance(c, dict) and c.get("id"):
-                        ids.add(str(c["id"]))
-    return ids
+    from verify_case_draft import entry_ids  # 延迟导入：本脚本 --check 模式不读 knowledge/
+    return entry_ids(Path(root))
 
 
-def check_feedback_entries(raw, sid: str, where: str, hw_ids: set[str] | None) -> list[str]:
-    """`feedback.entries` 的形状与 id 存在性；hw_ids 为空集时只查形状。"""
+def check_feedback_entries(raw, sid: str, where: str, hw_ids: set[str] | None,
+                           outcomes: set[str]) -> list[str]:
+    """`feedback.entries` 的形状、outcome 词表与 id 存在性；hw_ids 为空集时只查形状。"""
     errs: list[str] = []
     if not isinstance(raw, list):
         return [f"{sid}: {where} 应为列表（[{{id, outcome}}]）"]
@@ -221,7 +201,7 @@ def check_feedback_entries(raw, sid: str, where: str, hw_ids: set[str] | None) -
             errs.append(f"{sid}: {where}[{j}] 缺 id")
         elif hw_ids and cid not in hw_ids:
             errs.append(f"{sid}: {where}[{j}] 的 id {cid!r} 不在非默认域的条目里")
-        if outcome not in ENTRY_OUTCOMES:
+        if outcome not in outcomes:
             errs.append(f"{sid}: {where}[{j}] 的 outcome={outcome!r} 不在四值")
     return errs
 
@@ -303,13 +283,19 @@ def check_trace(entry: dict, vocab: dict, strict: bool, imported: bool,
         if not ISO.match(str(rev.get("at") or "")):
             errs.append(f"{where}: at 不是 ISO 8601")
 
-    # 跨面条目回报（ADR 0015 决定三）：形状与 id 存在性。只对写了这个字段的单判。
+    # 跨面条目回报（ADR 0015 决定三）：形状、词表与 id 存在性。只对写了这个字段的单判。
+    # outcome 取值从 trace-status.yaml 派生（去掉 pending），不在这里再抄一份枚举。
+    entry_outcomes = {o["value"] for o in vocab.get("outcomes") or []} - {"pending"}
     fb = doc.get("feedback")
     if isinstance(fb, dict) and fb.get("entries") is not None:
-        errs.extend(check_feedback_entries(fb.get("entries"), sid, "feedback.entries", hw_ids))
-    for i, ev in enumerate(doc.get("trace") or []):
-        if isinstance(ev, dict) and ev.get("action") == "feedback" and ev.get("entries") is not None:
-            errs.extend(check_feedback_entries(ev.get("entries"), sid, f"trace[{i}].entries", hw_ids))
+        errs.extend(check_feedback_entries(fb.get("entries"), sid, "feedback.entries",
+                                           hw_ids, entry_outcomes))
+    trace_events = doc.get("trace")
+    if isinstance(trace_events, list):
+        for i, ev in enumerate(trace_events):
+            if isinstance(ev, dict) and ev.get("action") == "feedback" and ev.get("entries") is not None:
+                errs.extend(check_feedback_entries(ev.get("entries"), sid, f"trace[{i}].entries",
+                                                   hw_ids, entry_outcomes))
 
     prev_to = None
     for i, ev in enumerate(events):
@@ -392,6 +378,8 @@ def main(argv=None) -> int:
         print(f"顶层字段清单解析失败（diagnosis_state.yaml.example）：{exc}", file=sys.stderr)
         return 2
     hw_ids = domain_entry_ids(root)
+    if _domains.load_registry(root) and not hw_ids:
+        print("非默认域条目 id 未读到（注册表有声明的域但没扫到条目）：feedback.entries 的 id 校验本轮跳过")
     if not known:
         print("顶层字段清单缺失（diagnosis_state.yaml.example）：跳过未登记字段检查")
     violations = []
