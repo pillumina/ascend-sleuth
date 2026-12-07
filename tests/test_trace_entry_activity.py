@@ -179,6 +179,18 @@ class FactsTest(Fixture):
         self.assertEqual(facts["refs"]["ref-no-outcome"]["lookups"], 1)
         self.assertEqual(sum(facts["refs"]["ref-no-outcome"][k] for k in ("hit", "miss", "skipped")), 0)
 
+    def test_cross_domain_lookup_is_not_counted_as_reference(self):
+        """跨面读取读的是知识层条目：不建 ref 行，也不进 ref_ids。
+
+        进了 ref_ids 会被 normalize 报成「归不到任何词条 id」，让周批多出无意义的告警。
+        """
+        facts = tea.trace_facts({"trace": [
+            {"role": "agent", "action": "reference_lookup", "ref_id": "hw-drvfw-mismatch",
+             "purpose": "cross_domain", "outcome": "hit"},
+        ]})
+        self.assertEqual(facts["refs"], {})
+        self.assertEqual(facts["ref_ids"], [])
+
     def test_strength_self_report_when_source_session_settled_it(self):
         facts = tea.trace_facts(TRACE)
         facts["case_verification_source"] = None

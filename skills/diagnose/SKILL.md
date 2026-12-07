@@ -56,7 +56,7 @@ description: >
 1. **收集症状 + 确认框架 + 落负载类型**：从材料里提取覆盖表的十行与环境变量，提取不到的行留空；缺口一次问全、逐值标来源；同时把现场事实按发生顺序写进 `incident_timeline`、环境一行写 `incident_env`。
    **完成判据**：覆盖表每行有值或列为待问项；现场时间线已写进 trace。
    → **必读** `references/steps/1-collect.md`
-2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。
+2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。步骤 3、4、5 拿到设备面决定性证据时可改判（`domain_source: corrected`，规则在步骤 2 那份文件）。
    **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。
    → **必读** `references/steps/2-route.md`
 3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`；阶段 2.5 候选命中后读 `ref_knowledge` 取修复依据。
@@ -64,9 +64,10 @@ description: >
    → **必读** `references/steps/3-cases.md`
 4. **验证 diagnosis checks**：对照已提供信息顺序验证；mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）；无 `fix_on_mismatch` → 标 `excluded_cases` 试下一个；版本按软匹配，不硬排除。
    命中前用已查到的背景事实反证一次修复前提：事实明确排除前提才否决，适用面对不上记 `unknown` 并写进第 0 步核验。`hit` 事件记支撑 fix 的 `ref_ids`。
+   命中后若 case 带 `related_entries`，按链接读设备面条目；severity 取最严，缺决定性证据只给 `provisional` 与一条确认命令。
    **完成判据**：命中进入步骤 6，全部排除进入步骤 5。
    → 读 `references/steps/4-verify.md`
-5. **深度排查（未命中）**：**先取方法流程**（默认一条），并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；都没有 → 诚实说「知识库未覆盖」并建议 `/skill:to-postmortem`。
+5. **深度排查（未命中）**：**先取方法流程**（默认一条），并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；证据里有设备面线索时给一句采集面（不读硬件表）；都没有 → 诚实说「知识库未覆盖」并建议 `/skill:to-postmortem`。
    **完成判据**：流程取用与 Tier 3 各留事件（含 `miss` 理由）；结论能指回证据或明确未覆盖。
    → 读 `references/steps/5-deep-dive.md`
 6. **产出**：`status` + 顶层 `summary` + 定位报告（**全路**）+ `sediment_candidates`（**全路**）+ `feedback` 挂账与回报指令 + `severity` / `fix_emitted`；`summary` 与三段内容字段走 content 写入口，报告同步修订。

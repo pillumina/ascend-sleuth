@@ -453,3 +453,24 @@ class ExternalCapabilityRegistryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CrossDomainLookupTest(unittest.TestCase):
+    """跨面读取不属于先验引用：不进 reference 的引用次数 / 三态 / 消费点 / ref 表。"""
+
+    def test_cross_domain_lookup_is_not_a_reference_hit(self):
+        state = {
+            "session_id": "x1", "status": "resolved",
+            "trace": [
+                {"action": "triage", "routed": ["inference/vllm-ascend"],
+                 "category": "interrupt"},
+                {"action": "hit", "case": "CASE-A"},
+                {"action": "reference_lookup", "ref_id": "hw-drvfw-mismatch",
+                 "outcome": "hit", "purpose": "cross_domain"},
+            ],
+        }
+        m, detail = TM._compute_metrics([state], {})
+        self.assertIsNone(m["reference"])
+        self.assertIsNone(m["reference_detail"])
+        self.assertIsNone(m["reference_purposes"])
+        self.assertEqual(detail["ref_hits"], {})

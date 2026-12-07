@@ -1,6 +1,6 @@
 # 硬件域流程附录
 
-> **何时读**：步骤 2 判归属命中硬件域之后（`knowledge/_index/hardware.list` 的 `sig` 列命中）。
+> **何时读**：步骤 2 判归属命中硬件域之后（`knowledge/_index/hardware.list` 的 `sig` 列命中）；步骤 3、4、5 拿到设备面决定性证据改判进来的单同样读本流程。
 > **完成判据**：层级已定；签名已在硬件条目上扫过；命中条目的动作与 severity 已按闸门输出，或已明确回落软件域。
 > **本步产出**：`triage` 事件（带 `domain`、`domain_source`、`layer`）；命中时在收尾写 `feedback.case`（条目 id）。
 > **不出定位报告**：表查命中的「排查路径」就是命中的条目本身，报告只会复述它。收尾只写对话输出 + trace；未命中回落软件域时按软件全路走，报告照旧。
@@ -63,6 +63,9 @@ trace 记一条 `triage`：`domain: software`、`domain_source: fallback`。
 
 库里没有的新签名、或命中后发现动作无效：走 `to-postmortem` 的硬件条目草案
 （`postmortems/inbox/<id>.entry.yaml`），不当场改条目；条目改动走 PR。
+
+动作无效还要回落软件流程：换件或条目动作执行后问题仍在，按软件流程重走步骤 2 之后的路径，
+判域不追溯改写；trace 记 `attribution`，那条条目进退化信号。
 
 ## 反馈
 

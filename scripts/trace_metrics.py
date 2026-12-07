@@ -70,8 +70,11 @@ KNOWN_ACTIONS = {
 #   background 平台 / 软件背景 summary（步骤 2 收尾，先于候选加载——与键触发同一时点；
 #              未命中路径同样要记，所以它与 fix 分开两个 purpose）
 #   procedure  方法缺口的流程加载（步骤 5，EV-2026-038）——**只读全文**，摘要行不算加载
+#   cross_domain 跨面读取：软件 case 命中后按 related_entries 读硬件条目（步骤 4）。
+#              读的是知识层条目，不是先验词条——不计入 reference 指标（引用次数 / 三态 / 平台 / ref 表），
+#              跨面单数另行统计，避免硬件条目 id 混进 ref 表。
 # 词表外的 purpose → 消费点分布指标（docs/guide/metrics.md）不可算，此处确定性检出。
-KNOWN_PURPOSES = {"collect", "signature", "fix", "background", "procedure"}
+KNOWN_PURPOSES = {"collect", "signature", "fix", "background", "procedure", "cross_domain"}
 
 # reference_lookup 的 outcome 三态（词表与 skills/diagnose/references/diagnosis-trace.md 一致）：
 #   hit      查到并用于本次推理
@@ -394,6 +397,10 @@ def _compute_metrics(states: list, by_case: dict):
             if a not in KNOWN_ACTIONS:
                 vocab_bad.append(f"{st.get('session_id', '?')}: {a!r}")
             elif a == "reference_lookup":
+                # 跨面读取读的是知识层条目，不属于先验引用：整条跳过 reference 指标，
+                # 否则硬件条目 id 会进 ref_hits 与 ref 表（见 KNOWN_PURPOSES 的注释）。
+                if t.get("purpose") == "cross_domain":
+                    continue
                 rid = t.get("ref_id") or t.get("ref") or "?"
                 out = t.get("outcome")
                 if out:
