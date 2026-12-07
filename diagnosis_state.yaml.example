@@ -17,7 +17,7 @@
 #
 # **状态与反馈词表在 `trace-status.yaml`**（数据文件，别在这里另抄一份）：
 #   status  ∈ in_progress | resolved | escalated | archived | unknown
-#   outcome ∈ pending | resolved | not_resolved | partial
+#   outcome ∈ pending | resolved | not_resolved | partial（条目级另见 feedback.entries，多一个 not_applied）
 # 两条轴各管一件事，别混：status 说"这单还管不管"（`resolved` = 诊断已收尾、根因定位明确，
 # **不代表 fix 生效**）；outcome 说"给出去的那个 fix 到底行不行"（只对命中单成立）。
 # **顶层字段清单以本文件为准**：新增顶层字段先写进这里。
@@ -157,6 +157,7 @@ feedback:                             # 反馈闭环结果（fixture 资格判�
                                       # outcome=pending 却没填 case 时，续接（resume-diagnosis）与面板都无从判断
                                       # 你在等什么（面板按"等现场补材料"处理）。要么清掉 pending，要么补成上面两者之一。
   outcome: ""                         # pending | resolved | not_resolved | partial（见 trace-status.yaml）
+  entries: []                         # 可选：读了设备面条目时逐条回报 {id, outcome}；outcome 多 not_applied
   confirmed_at: ""                    # 反馈确认日期
 feedback_pending_since: ""            # outcome=pending 时填给出 fix 的日期（反馈债账龄，可空）
 

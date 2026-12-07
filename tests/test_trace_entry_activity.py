@@ -192,6 +192,9 @@ class FactsTest(Fixture):
         ]})
         self.assertEqual(list(facts["refs"]), ["ref-normal"])
         self.assertEqual(facts["ref_ids"], ["ref-normal"])
+        # 但它是**条目的使用记录**：读一次正文记一次 loaded，硬件健康检查读这一行
+        self.assertEqual(facts["cases"]["hw-drvfw-mismatch"]["loaded"], 1)
+        self.assertEqual(facts["cases"]["hw-drvfw-mismatch"]["selected"], 1)
 
     def test_strength_self_report_when_source_session_settled_it(self):
         facts = tea.trace_facts(TRACE)

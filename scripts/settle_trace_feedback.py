@@ -23,6 +23,11 @@
 #   （本机运行时件，锚主检出、gitignored——进 git 会让每次结算都变成一次 PR）。
 #   已结算的 session_id + feedback 事件列表 hash 不再重复累积。
 #
+# 跨面条目回报（`feedback.entries`）：同一事件里的条目 id 一并结算成 `kind: case` 行；
+#   `not_applied` 不计 resolved / misdiagnosed，只由轨迹侧的 `cross_domain` 读取记使用次数。
+#   升级窗口：旧版本会忽略 entries 直接结算三态事件，升级后 hash 里多了 entries，
+#   这些 session 会被判「序列被改写」——**跑结算前先更新检出**。
+#
 # 用法（groom 周批，串行）：
 #   python3 scripts/settle_trace_feedback.py [--dry-run] [--apply]
 #   --dry-run（默认）：只输出将要写的行，不写任何文件
@@ -119,6 +124,23 @@ def is_self_settle(doc, case_id, sid, traces_dir: Path):
 CURSOR_SCHEMA = 3   # v3：逐事件落地记录 + 落地去向；v2 = 整段索引，v1 = 整段 hash
 
 
+def _norm_entries(raw):
+    """`feedback.entries` → [{id, outcome}]，只留合法项（顺序照原文）。
+
+    合法 outcome 与顶层同一套，另加 `not_applied`：读了条目、动作没执行。
+    """
+    allowed = ("resolved", "not_resolved", "partial", "not_applied")
+    out = []
+    for item in (raw or []):
+        if not isinstance(item, dict):
+            continue
+        cid = item.get("id")
+        outcome = item.get("outcome")
+        if isinstance(cid, str) and cid and outcome in allowed:
+            out.append({"id": cid, "outcome": outcome})
+    return out
+
+
 def _ev_hash(ev) -> str:
     return hashlib.sha256(json.dumps(ev, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -159,6 +181,9 @@ def _case_rows_from_cursor(cursor: dict):
             r = out.setdefault(d["case"], {"resolved": 0, "misdiagnosed": 0, "self_resolved": 0})
             if d.get("self"):
                 r["self_resolved"] += 1
+            elif d.get("outcome") == "not_applied":
+                # 读了条目、动作没执行：不计 resolved 也不计误诊（使用次数由轨迹侧记）
+                continue
             elif d.get("outcome") == "resolved":
                 r["resolved"] += 1
             else:
@@ -200,8 +225,18 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
         for ev in st.get("trace", []):
             if ev.get("action") == "feedback":
                 out = ev.get("outcome")
-                if out in ("resolved", "not_resolved", "partial"):
-                    events.append({"case": ev.get("case"), "outcome": out})
+                raw_entries = ev.get("entries")
+                raw_n = len(raw_entries) if isinstance(raw_entries, list) else (1 if raw_entries else 0)
+                entries = _norm_entries(raw_entries)
+                if out in ("resolved", "not_resolved", "partial") or raw_n:
+                    e = {"case": ev.get("case"), "outcome": out}
+                    # 只在有条目回报时加 `entries`：旧事件的 hash 里没有这个键，
+                    # 无条件加会让所有历史 session 被当成「序列被改写」。
+                    if entries:
+                        e["entries"] = entries
+                    if raw_n:
+                        e["_raw_entries"] = raw_n
+                    events.append(e)
         if not events:
             continue
         cur_hashes = [_ev_hash(e) for e in events]
@@ -246,35 +281,85 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
             ev = events[i]
             case_id = ev["case"]
             outcome = ev["outcome"]
-            if not case_id:
+            entries = ev.get("entries") or []
+            raw_n = ev.get("_raw_entries")
+            if raw_n and raw_n != len(entries):
+                print(f"[warn] {sid}: feedback.entries 有 {raw_n - len(entries)} 条不合法"
+                      f"（缺 id、不是列表项，或 outcome 不在四值）——本次不落地、保持待结算；"
+                      f"改正后若报「序列被改写」，删掉 .settle-state.json 里该 session 的游标条目再重跑")
+                continue
+
+            # 先解析全部目标再落地：任一目标找不到就整条事件保持待结算，
+            # 避免「case 已计数、条目没落地」之后重跑时把 case 再计一次。
+            case_target = None
+            if case_id:
+                case_target = _find_case(kb_root, case_id)
+                if not case_target:
+                    print(f"[warn] {sid}: case {case_id} 未在 knowledge/ 找到——本次不落地、保持待结算"
+                          f"（case 落库后重跑本脚本即会补上）")
+                    continue
+            entry_targets = []
+            missing = None
+            for ent in entries:
+                tgt = _find_case(kb_root, ent["id"])
+                if not tgt:
+                    missing = ent["id"]
+                    break
+                entry_targets.append((ent, tgt))
+            if missing:
+                print(f"[warn] {sid}: 条目 {missing} 未在 knowledge/ 找到——本次不落地、保持待结算"
+                      f"（条目落库后重跑本脚本即会补上）")
+                continue
+            if not case_id and not entry_targets:
                 print(f"[warn] {sid}: feedback 事件缺 case 字段——本次不落地，保持待结算"
                       f"（outcome={outcome}）")
                 continue
-            target = _find_case(kb_root, case_id)
-            if not target:
-                # 不推进该事件：case 可能稍后才落 knowledge/，下次重试才拿得到
-                print(f"[warn] {sid}: case {case_id} 未在 knowledge/ 找到——本次不落地、保持待结算"
-                      f"（case 落库后重跑本脚本即会补上）")
-                continue
 
-            _case_f, doc, _c, rel = target
-            is_self = outcome == "resolved" and is_self_settle(doc, case_id, sid, traces_dir)
-            slot = counts.setdefault(case_id, {"resolved": 0, "misdiagnosed": 0, "self_resolved": 0})
-            if is_self:
-                slot["self_resolved"] += 1
-                print(f"  [self] {sid} → {rel}: self_resolved += 1（来源 session 自证），"
-                      f"resolved 不变，outcome={outcome}")
-            elif outcome == "resolved":
-                slot["resolved"] += 1
-                print(f"  [diff] {sid} → {rel}: resolved += 1，outcome={outcome}")
-            else:
-                slot["misdiagnosed"] += 1
-                print(f"  [diff] {sid} → {rel}: misdiagnosed += 1，outcome={outcome}")
-            landed_notes.append((sid, case_id, outcome, is_self))
-            rec["landed"].append({"case": case_id, "outcome": outcome, "self": is_self,
-                                  "run": run_id})
+            if case_target and outcome not in ("resolved", "not_resolved", "partial"):
+                # 非三态（如 pending）：case 不计数，等它自己的回报事件；条目结果照常落地。
+                print(f"  [skip] {sid}: case {case_id} 的 outcome={outcome!r} 不是三态，"
+                      f"不计 resolved / misdiagnosed")
+            if case_target and outcome in ("resolved", "not_resolved", "partial"):
+                _case_f, doc, _c, rel = case_target
+                is_self = outcome == "resolved" and is_self_settle(doc, case_id, sid, traces_dir)
+                slot = counts.setdefault(case_id, {"resolved": 0, "misdiagnosed": 0,
+                                                   "self_resolved": 0})
+                if is_self:
+                    slot["self_resolved"] += 1
+                    print(f"  [self] {sid} → {rel}: self_resolved += 1（来源 session 自证），"
+                          f"resolved 不变，outcome={outcome}")
+                elif outcome == "resolved":
+                    slot["resolved"] += 1
+                    print(f"  [diff] {sid} → {rel}: resolved += 1，outcome={outcome}")
+                else:
+                    slot["misdiagnosed"] += 1
+                    print(f"  [diff] {sid} → {rel}: misdiagnosed += 1，outcome={outcome}")
+                landed_notes.append((sid, case_id, outcome, is_self))
+                rec["landed"].append({"case": case_id, "outcome": outcome, "self": is_self,
+                                      "run": run_id})
+                sessions_touched.add(sid)
+
+            for ent, tgt in entry_targets:
+                eid = ent["id"]
+                eout = ent["outcome"]
+                _ef, _edoc, _ec, erel = tgt
+                if eout == "not_applied":
+                    print(f"  [entry] {sid} → {erel}: 读了条目、动作没执行（not_applied），"
+                          f"不计 resolved / misdiagnosed")
+                else:
+                    slot = counts.setdefault(eid, {"resolved": 0, "misdiagnosed": 0,
+                                                   "self_resolved": 0})
+                    if eout == "resolved":
+                        slot["resolved"] += 1
+                        print(f"  [entry] {sid} → {erel}: resolved += 1，outcome={eout}")
+                    else:
+                        slot["misdiagnosed"] += 1
+                        print(f"  [entry] {sid} → {erel}: misdiagnosed += 1，outcome={eout}")
+                rec["landed"].append({"case": eid, "outcome": eout, "self": False,
+                                      "run": run_id, "kind": "entry"})
+                landed_notes.append((sid, eid, eout, False))
+                sessions_touched.add(sid)
             landed.add(i)
-            sessions_touched.add(sid)
 
         if apply:
             settled[sid] = {"schema": CURSOR_SCHEMA, "events": cur_hashes,

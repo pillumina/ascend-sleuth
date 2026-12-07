@@ -82,6 +82,7 @@ status:
 
 # 反馈结果（命中 case 的 fix 是否生效）。**与 status 正交**：
 # status 说"这单结束了没"，outcome 说"那个 case 给的 fix 到底行不行"。
+# `not_applied` 只用于 `feedback.entries` 里逐条目的结果；顶层 `feedback.outcome` 用前四个值。
 outcome:
   - value: pending
     label: 待回报
@@ -99,6 +100,13 @@ outcome:
     label: 部分生效
     counts_as: misdiagnosis  # 命中的 case 给出的 fix 不完整
     meaning: 症状缓解但未根治
+  - value: not_applied
+    label: 未执行
+    counts_as: none          # 读了条目、动作没执行：不计 hit 也不计误诊
+    meaning: >-
+      跨面读取时读了设备面条目、但条目动作没有执行（只给了规避方案，或动作在现场不适用）。
+      用于 `feedback.entries` 里逐条目的结果；顶层 `feedback.outcome` 记的是软件 case 的 fix，
+      不用这个值——「fix 没应用」用 `pending`。
 
 # 知识沉淀状态（trace 顶层 `sedimented`）——**第三条轴**，与上面两条不是同一件事：
 #   status    说"这单还管不管"（诊断收尾）；

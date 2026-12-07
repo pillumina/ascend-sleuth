@@ -126,6 +126,86 @@ class SettleTest(unittest.TestCase):
         self.run_settle(apply=True)
         self.assertEqual(self.counts("SETTLE-1")["misdiagnosed"], 1)
 
+    # ---------------------------------------------------------------- 跨面条目回报
+    def write_entry(self, cid="hw-test-entry", layer="board"):
+        p = self.kb / "hardware" / layer / f"{cid}.yaml"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"cases:\n  - id: {cid}\n    title: \"结算测试条目\"\n", encoding="utf-8")
+        return p
+
+    def write_trace_with_entries(self, sid, entries, cid="SETTLE-1", outcome="resolved"):
+        body = "\n".join(f"    - {{id: {i}, outcome: {o}}}" for i, o in entries)
+        (self.traces / f"{sid}.yaml").write_text(
+            f"session_id: {sid}\nstatus: resolved\ntrace:\n"
+            f"  - role: agent\n    action: feedback\n    case: {cid}\n"
+            f"    outcome: {outcome}\n    entries:\n{body}\n", encoding="utf-8")
+
+    def test_entry_resolved_counts_for_entry(self):
+        self.write_case()
+        self.write_entry("hw-test-entry")
+        self.write_trace_with_entries("2026-09-16-10004-consumer",
+                                      [("hw-test-entry", "resolved")])
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
+        self.assertEqual(self.counts("hw-test-entry")["resolved"], 1)
+
+    def test_entry_not_applied_is_not_counted(self):
+        """读了条目、动作没执行：不计 resolved 也不计误诊（使用次数由轨迹侧记）。"""
+        self.write_case()
+        self.write_entry("hw-test-entry")
+        self.write_trace_with_entries("2026-09-16-10005-consumer",
+                                      [("hw-test-entry", "not_applied")])
+        self.run_settle(apply=True)
+        c = self.counts("hw-test-entry")
+        self.assertEqual((c["resolved"], c["misdiagnosed"]), (0, 0))
+
+    def test_missing_entry_keeps_whole_event_pending(self):
+        """任一目标找不到，整条事件保持待结算——否则重跑会把 case 已计的数再计一次。"""
+        self.write_case()
+        self.write_trace_with_entries("2026-09-16-10006-consumer",
+                                      [("hw-not-yet", "resolved")])
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        self.write_entry("hw-not-yet")
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
+        self.assertEqual(self.counts("hw-not-yet")["resolved"], 1)
+
+    def test_pending_case_outcome_not_counted_but_entries_are(self):
+        """case 的 outcome 停在 pending：case 不计数，条目结果照常落地。"""
+        self.write_case()
+        self.write_entry("hw-test-entry")
+        self.write_trace_with_entries("2026-09-16-10009-consumer",
+                                      [("hw-test-entry", "resolved")], outcome="pending")
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        self.assertEqual(self.counts("SETTLE-1")["misdiagnosed"], 0)
+        self.assertEqual(self.counts("hw-test-entry")["resolved"], 1)
+
+    def test_invalid_entry_keeps_event_pending(self):
+        """entries 里有非法项：整条事件不落地并告警，不静默丢。"""
+        self.write_case()
+        (self.traces / "2026-09-16-10010-consumer.yaml").write_text(
+            "session_id: x\nstatus: resolved\ntrace:\n  - role: agent\n"
+            "    action: feedback\n    case: SETTLE-1\n    outcome: resolved\n"
+            "    entries:\n    - {id: hw-test-entry, outcome: not_aplied}\n",
+            encoding="utf-8")
+        out = self.run_settle(apply=True)
+        self.assertIn("不合法", out)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+
+    def test_cursor_rebuild_ignores_not_applied(self):
+        """游标复核路径同样不能把 not_applied 算成误诊。"""
+        self.write_case()
+        self.write_entry("hw-test-entry")
+        self.write_trace_with_entries("2026-09-16-10011-consumer",
+                                      [("hw-test-entry", "not_applied")])
+        self.run_settle(apply=True)
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        rows = stf._case_rows_from_cursor(state.get("_trace_feedback") or {})
+        self.assertEqual(rows["hw-test-entry"]["misdiagnosed"], 0)
+        self.assertEqual(rows["hw-test-entry"]["resolved"], 0)
+
     # ---------------------------------------------------------------- 自证口径
     def test_source_session_self_resolved_does_not_touch_resolved(self):
         """来源 session 自己的 resolve = 自证：记 self_resolved，resolved 保持不动。"""

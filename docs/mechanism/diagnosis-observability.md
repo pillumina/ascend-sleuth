@@ -103,7 +103,8 @@ flowchart LR
 |---|---|---|
 | `strength` | `upstream-fix-merged`、`upstream-official-doc`、`upstream-maintainer-confirmed`、`engineer-report`、`investigation`、`self-report` | 结论靠什么证据站住。命中案例时取该案例的 `verification.source`；靠源码分析或现场推理取 `investigation`；来源会话自证解决取 `self-report` |
 | `outcome.status` | `in_progress`、`resolved`、`escalated`、`archived`、`unknown` | `resolved` 表示诊断已收尾，不表示 fix 在用户环境生效；后者只看 `feedback.outcome` |
-| `feedback.outcome` | `pending`、`resolved`、`not_resolved`、`partial` | `pending` 表示还没回报 |
+| `feedback.outcome` | `pending`、`resolved`、`not_resolved`、`partial` | `pending` 表示还没回报；读了设备面条目的单，逐条目的结果另写 `feedback.entries` |
+| `feedback.entries[].outcome` | `resolved`、`not_resolved`、`partial`、`not_applied` | 逐条目的回报；`not_applied` 表示读了条目、动作没执行 |
 | `sedimented.state` | `none`、`submitted`、`knowledge`、`archived` | 只记 case 的位置；先验词条的产出另记 |
 | `sediment_candidates[].status` | `proposed`、`drafted`、`produced` | `produced` 只用于 reference，必须带 `ref_id` |
 
@@ -111,15 +112,15 @@ flowchart LR
 
 | 计数 | 含义 | 什么事件算一次 |
 |---|---|---|
-| `selected` | 这个条目进了候选集 | 案例出现在 `considered_candidates`、`load_index` 或 `load_full` 的候选里；`hit` 与 `quickly_check` 点名的也计 |
-| `loaded` | 读了它的正文 | `load_full` 的 `candidates` 含它，或 `quickly_check` 点了它 |
-| `resolved` | 用它解决了问题 | 出现 `{action: feedback, case, outcome: resolved}` 事件；顶层 `feedback` 字段是当前状态，不是结算输入 |
-| `misdiagnosed` | 用了它但没解决 | 同上的事件里 `outcome` 是 `not_resolved` 或 `partial` |
+| `selected` | 这个条目进了候选集 | 案例出现在 `considered_candidates`、`load_index` 或 `load_full` 的候选里；`hit`、`quickly_check` 点名的、跨面读取（`purpose: cross_domain`）的也计 |
+| `loaded` | 读了它的正文 | `load_full` 的 `candidates` 含它、`quickly_check` 点了它，或条目的跨面读取（`reference_lookup` 的 `purpose: cross_domain`） |
+| `resolved` | 用它解决了问题 | 出现 `{action: feedback, case, outcome: resolved}` 事件；`entries` 里 outcome 为 `resolved` 的条目同计。顶层 `feedback` 字段是当前状态，不是结算输入 |
+| `misdiagnosed` | 用了它但没解决 | 同上的事件里 `outcome` 是 `not_resolved` 或 `partial`；`entries` 里同值 outcome 的条目同计 |
 | `self_resolved` | 来源会话自己回报解决（自证） | 与 `resolved` 分开计 |
-| `lookups` | 查了一条先验 | 一次 `reference_lookup` 事件 |
+| `lookups` | 查了一条先验 | 一次 `reference_lookup` 事件；`purpose: cross_domain` 的除外——它记条目的 `loaded`，不进先验计数 |
 | `hit` / `miss` / `skipped` | 查到 / 查了没命中 / 没查并写了理由 | `reference_lookup.outcome` 的三种取值 |
 | `excluded` | 候选被排除 | 出现在 `excluded_cases` 或 `miss` 的 `excluded_cases` 里 |
-| `purpose` | 为什么查这条先验 | `reference_lookup.purpose`：`collect`、`signature`、`background`、`fix`、`procedure` |
+| `purpose` | 为什么查这条先验 | `reference_lookup.purpose`：`collect`、`signature`、`background`、`fix`、`procedure`；`cross_domain` 是跨面读取知识层条目，不计入先验计数 |
 
 工具调用按次记，不合成一个总耗时。一次诊断的工具调用几十次，单次耗时从几十毫秒到几万毫秒都有，失败与重试也各占一部分；要判「哪个工具该设硬超时」「失败集中在哪一步」「哪些调用读了却没被引用」，总耗时答不了。
 
