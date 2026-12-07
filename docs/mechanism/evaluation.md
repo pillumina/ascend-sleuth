@@ -6,7 +6,7 @@
 
 范围：评估对象、评估集的构建与分层、rubric、判定、成本、版本，以及评估台（`scripts/eval_arena.py`）的池与结论。不含记录的存储与接口（[records.md](records.md)）、运行节奏（[operations.md](operations.md)）、诊断侧的字段（[diagnosis-observability.md](diagnosis-observability.md)）。
 
-本文不写会过期的数字。样本条数、已吸收条数、已评分条数由 `python3 scripts/eval_arena.py --stats` 的「N/M 条已评分」与 `held_out_skipped` 现算；issue 回放校准集的条数与强度分布读 `eval/s2/vllm-ascend.yaml`。
+本文不写会过期的数字。样本条数、已吸收条数、已评分条数由 `python3 scripts/eval_arena.py --stats` 的「N/M 条已评分」与 `held_out_skipped` 现算；issue 回放校准集的条数与强度分布读 `eval/issue-replay/vllm-ascend.yaml`。
 
 ## 1 解决什么问题
 
@@ -35,7 +35,7 @@
 
 | 维度 | 在线评估 | 离线评估 |
 |---|---|---|
-| 数据 | 本地 trace、现场反馈、entry activity、timeline | `eval/core`、field 候选、issue 回放、golden、holdout |
+| 数据 | 本地 trace、现场反馈、entry activity、timeline | `eval/samples`、field 候选、issue 回放、golden、holdout |
 | 触发 | 每次诊断或内容流程 | 维护者发起 experiment / replay / stage |
 | 答案 | 多数没有，只有现场回报 | 必须有 `expected` 或 rubric |
 | 用途 | 发现信号、监控、补样候选 | 判定、回归、终判 |
@@ -171,7 +171,7 @@ flowchart TD
 | active/field 的 evaluation 样本 | 行为质量对照 | `experiment flow` 的 `--samples`，或 `pilot prepare --samples` 后接 runner / judge / `pilot decide` |
 | active/core 的 test 样本 | 终判 | `stage plan --stage test` → `stage run` → `stage judge` → `stage report` |
 | active/core 的 regression 样本 | 不回归 | `stage plan --stage regression` → `stage run` → `stage judge` → `stage report` |
-| `eval/s2` 校准集 | issue 回放与门控 | `s2_replay` 或 `eval_arena --build-pool/--stats/--gate` |
+| `eval/issue-replay` 校准集 | issue 回放与门控 | `s2_replay` 或 `eval_arena --build-pool/--stats/--gate` |
 | golden / holdout | 回归与封存对照 | `eval_scorecard.py`、`holdout.py` |
 
 知识库里的 case 不是评估样本。case 要变成样本，走 `sample new --from postmortem --case <path>`；诊断 trace 走 `sample new --from trace`；issue 走 `eval-ingest` / `sample ingest-issues`。它们都先产生 candidate，补 `expected`、脱敏并 `review` 后才成为 active/field；只有 `active/evaluation` 才能进 experiment，`test` 只从 core 抽。
@@ -210,7 +210,7 @@ $$
 
 补充样本按固定流程走，不让用户额外写提示词：诊断结束、case 沉淀、issue 关闭或导入、groom 改 case 四个触发点都调用 `python3 scripts/evolve.py sample new`，候选生成、查重与状态转换在 `samples` 一处。候选可以缺答案，`review` 前必须补。
 
-候选与 field 样本放本地运行件，不进公开仓；core 样本放 tracked `eval/core/samples/`，通过 PR 入库。`sample export-core --id <id>` 把本地 active/core 样本写进该目录并移除本地副本；`SampleStore` 同时读本地队列与 `eval/core/samples/`，同一 id 两边都有会报重复。
+候选与 field 样本放本地运行件，不进公开仓；core 样本放 tracked `eval/samples/`，通过 PR 入库。`sample export-core --id <id>` 把本地 active/core 样本写进该目录并移除本地副本；`SampleStore` 同时读本地队列与 `eval/samples/`，同一 id 两边都有会报重复。
 
 已闭环案例也可以直接回流：走过 sleuth 的用 `sample new --from trace --trace <path>`；没走 sleuth 的先走 `to-postmortem` 产出 case YAML，再用 `sample new --from postmortem --case <path>`。先跑 `--dry-run` 看完整性。
 
@@ -218,7 +218,7 @@ $$
 
 来源信息（`provenance`）记触发点、trace/report 引用、时间、`kb_rev`、是否脱敏、脱敏项、置信度与抽取方式。`sample status` 现算完整性；`sample set-answer --resolution` 补根因与修复，`--sanitized true` 确认可共享，之后去掉 `--dry-run` 写入本地队列。
 
-查重同时看本地队列、`eval/s2`、`eval/holdout.yaml` 与 `knowledge/`（按来源 issue 号，不按 case 前缀）；重复只提示，不静默丢弃。
+查重同时看本地队列、`eval/issue-replay`、`eval/holdout.yaml` 与 `knowledge/`（按来源 issue 号，不按 case 前缀）；重复只提示，不静默丢弃。
 
 复核清单固定为六项：来源可追、输入已脱敏、expected 或 rubric 完整、对象类型与 origin 正确、无重复、未吸收。任一项不过就退回。
 
@@ -423,7 +423,7 @@ test 门禁：`stage report --stage test` 要求 `candidate_id` 不是 `HEAD`、
 
 regression 预算：`cost.runs.regression_pairs` 默认 6，`regression_full_pairs` 默认 30；常规候选先跑受影响子集，高风险或发版前才跑满。
 
-test / regression runner：`stage plan --stage test|regression` 生成任务，`stage run` 按外部 command 执行每个样本/arm，`stage report` 对 test 走 exact gate、对 regression 走硬失败。`--update-stage` 在 test 报告后把 `eval/core/test-stage.yaml` 标成 `complete`；`--record` 在 regression 报告后写一条 `insufficient` 结论（`pool=regression-smoke`），供 readback 与零数据冒烟使用。
+test / regression runner：`stage plan --stage test|regression` 生成任务，`stage run` 按外部 command 执行每个样本/arm，`stage report` 对 test 走 exact gate、对 regression 走硬失败。`--update-stage` 在 test 报告后把 `eval/test-stage.yaml` 标成 `complete`；`--record` 在 regression 报告后写一条 `insufficient` 结论（`pool=regression-smoke`），供 readback 与零数据冒烟使用。
 
 执行方从 `tasks.json` 只拿到输入，样本路径也不进任务文件；答案在 `judge-input.json`，运行环境应只让 judge 读输出目录。test 只用 `test-stage.yaml` 的 `selected`，regression 默认取 `regression_pairs` 条，`--full` 取全量。command 通过环境变量拿到 `SLEUTH_TRACE` / `SLEUTH_OUT` 等路径，必须写出这两个文件；runner 本身不调用模型。
 
@@ -570,7 +570,7 @@ python3 scripts/evolve.py experiment arms init --spec <spec.yaml> --state <state
 - 池按吸收状态分流、吸收状态在运行期重判：`--build-pool` 与 `absorption_rev`；非诊断样本剔出命中率、结论一致率与配对。
 - 适配器层与旧脚本薄壳：`scripts/evolve/adapters/` 已落地；旧脚本仍是实现源，适配器只做包装，不复制评分与派发规则；`judge-stats` 对跨池和吸收失效有守卫。
 - 无回归范围、`ground_truth` 与重放版本写进影响记录。
-- issue 回放校准集、交叉验证样本与保留测试集：`eval/s2/`；`eval/holdout.yaml` 按内容哈希封存（`scripts/holdout.py --check`）。
+- issue 回放校准集、交叉验证样本与保留测试集：`eval/issue-replay/`；`eval/holdout.yaml` 按内容哈希封存（`scripts/holdout.py --check`）。
 
 ### 5.2 蓝图
 
@@ -593,8 +593,8 @@ python3 scripts/evolve.py experiment arms init --spec <spec.yaml> --state <state
 
 | 用途 | 入口 |
 |---|---|
-| 回放与对照评分 | `scripts/s2_replay.py`、`eval/s2/` |
-| 校准集生成 | `scripts/s2_calibration.py`、`NON_DIAGNOSTIC_PREFIXES` |
+| 回放与对照评分 | `scripts/s2_replay.py`、`eval/issue-replay/` |
+| 校准集生成 | `scripts/issue_replay_calibration.py`、`NON_DIAGNOSTIC_PREFIXES` |
 | 评估台（池、出分、结论、影响记录） | `scripts/eval_arena.py`（`--build-pool` / `--pool` / `--stats` / `--gate` / `--rc-check` / `--self-test`） |
 | issue 回放结算进 case | `scripts/settle_s2_feedback.py` |
 | 保留测试集与 golden 全量回归 | `eval/holdout.yaml`、`scripts/holdout.py --check`；`scripts/replay_golden.py` |

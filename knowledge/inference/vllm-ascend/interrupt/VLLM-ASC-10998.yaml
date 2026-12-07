@@ -3,7 +3,7 @@
 #   group 0 的 key 正常（'Failed to get 3 keys out of 6. error_codes=[-704]. Check key existence and memory state.'）
 # 来源：https://github.com/vllm-project/vllm-ascend/issues/10998
 # fix 跟踪：PR #11131（merged main；layerwise connector + mooncake store 下按组命中集合取块修复——
-#   校准集 eval/s2/vllm-ascend.yaml issue 10998 expected.resolution 确认）
+#   校准集 eval/issue-replay/vllm-ascend.yaml issue 10998 expected.resolution 确认）
 # investigation_quality: medium（S2 replay root_cause_ok=true，根因方向与 resolution 一致；replay 禁查
 #   issue 评论/fix PR，code 级缺陷语句未独立逐行钉死——evidence_gap_class B）
 # pre-triage: new_pattern —— 全库无 get-key 失败/-704 签名 case，无 layerwise connector + mooncake store
@@ -52,7 +52,7 @@ cases:
 
     verification:
       source: upstream-fix-merged
-      detail: "校准集 eval/s2/vllm-ascend.yaml issue 10998 expected.resolution='layerwise connector + mooncake store 下按组命中集合取块修复——PR #11131 merged'；S2 replay root_cause_ok=true（tier2_hit=false 覆盖缺口）"
+      detail: "校准集 eval/issue-replay/vllm-ascend.yaml issue 10998 expected.resolution='layerwise connector + mooncake store 下按组命中集合取块修复——PR #11131 merged'；S2 replay root_cause_ok=true（tier2_hit=false 覆盖缺口）"
 
     quickly_check:
       primary:

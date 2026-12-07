@@ -212,7 +212,7 @@ class IntakeTest(unittest.TestCase):
     def test_duplicate_from_eval_s2(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            s2 = root / "eval" / "s2"
+            s2 = root / "eval" / "issue-replay"
             s2.mkdir(parents=True)
             (s2 / "pool.yaml").write_text(
                 yaml.safe_dump({"calibration": [{"issue": 12345}]}), encoding="utf-8")

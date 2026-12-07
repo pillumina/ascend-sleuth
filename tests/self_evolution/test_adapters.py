@@ -67,11 +67,11 @@ calibration:
 class S2PureTest(unittest.TestCase):
     def test_sample_id_uses_case_prefix_for_vllm_ascend(self):
         self.assertEqual(
-            s2.sample_id_for(Path("eval/s2/vllm-ascend.yaml"), 14871),
+            s2.sample_id_for(Path("eval/issue-replay/vllm-ascend.yaml"), 14871),
             "VLLM-ASC-14871",
         )
         self.assertEqual(
-            s2.sample_id_for(Path("eval/s2/vllm-ascend-cross.yaml"), 14871),
+            s2.sample_id_for(Path("eval/issue-replay/vllm-ascend-cross.yaml"), 14871),
             "S2-VLLM-ASCEND-CROSS-14871",
         )
 
@@ -108,12 +108,12 @@ class S2PureTest(unittest.TestCase):
             "input": {"symptoms": "s"},
             "expected": {"namespace": "ns"},
         }
-        kwargs = s2.candidate_kwargs(row, "eval/s2/pool.yaml#111", "S2-111")
+        kwargs = s2.candidate_kwargs(row, "eval/issue-replay/pool.yaml#111", "S2-111")
         self.assertEqual(kwargs["id"], "S2-111")
         self.assertEqual(kwargs["object_type"], "diagnosis")
         self.assertEqual(kwargs["origin"], "field")
         self.assertEqual(kwargs["purpose"], "evaluation")
-        self.assertEqual(kwargs["source"], "eval/s2/pool.yaml#111")
+        self.assertEqual(kwargs["source"], "eval/issue-replay/pool.yaml#111")
         self.assertEqual(kwargs["input"], {"title": "T1", "symptoms": "s"})
         self.assertEqual(kwargs["expected_kind"], "resolution")
 
@@ -123,14 +123,14 @@ class S2ImportTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.path = self.root / "eval" / "s2" / "vllm-ascend.yaml"
+        self.path = self.root / "eval" / "issue-replay" / "vllm-ascend.yaml"
         self.path.parent.mkdir(parents=True)
         self.path.write_text(S2_FIXTURE, encoding="utf-8")
         self.store = SampleStore(self.root)
 
     def import_samples(self, limit=None):
         return s2.import_s2_samples(
-            self.root, "eval/s2/vllm-ascend.yaml", self.store, limit=limit,
+            self.root, "eval/issue-replay/vllm-ascend.yaml", self.store, limit=limit,
         )
 
     def test_imports_only_diagnosable_rows_and_reports_skips(self):
@@ -143,7 +143,7 @@ class S2ImportTest(unittest.TestCase):
         self.assertEqual(stats["skipped_no_answer"], 1)
         self.assertEqual(stats["skipped_split"], 2)
         self.assertEqual(stats["skipped_duplicate_source"], 0)
-        self.assertEqual(stats["source"], "eval/s2/vllm-ascend.yaml")
+        self.assertEqual(stats["source"], "eval/issue-replay/vllm-ascend.yaml")
 
     def test_candidate_fields_follow_the_contract(self):
         self.import_samples()
@@ -153,7 +153,7 @@ class S2ImportTest(unittest.TestCase):
         self.assertEqual(sample.object_type, "diagnosis")
         self.assertEqual(sample.origin, "field")
         self.assertEqual(sample.purpose, "evaluation")
-        self.assertEqual(sample.source, "eval/s2/vllm-ascend.yaml#111")
+        self.assertEqual(sample.source, "eval/issue-replay/vllm-ascend.yaml#111")
         self.assertEqual(sample.input["title"], "T1: first")
         self.assertIn("traceback line 1", sample.input["symptoms"])
         self.assertEqual(sample.expected, {
@@ -180,15 +180,15 @@ class S2ImportTest(unittest.TestCase):
     def test_missing_source_is_a_clear_adapter_error(self):
         with self.assertRaises(AdapterError) as ctx:
             s2.import_s2_samples(
-                self.root, "eval/s2/nope.yaml", self.store,
+                self.root, "eval/issue-replay/nope.yaml", self.store,
             )
         self.assertIn("cannot read S2 calibration", str(ctx.exception))
 
     def test_bad_calibration_shape_is_reported(self):
-        bad = self.root / "eval" / "s2" / "bad.yaml"
+        bad = self.root / "eval" / "issue-replay" / "bad.yaml"
         bad.write_text("calibration: not-a-list\n", encoding="utf-8")
         with self.assertRaises(AdapterError) as ctx:
-            s2.import_s2_samples(self.root, "eval/s2/bad.yaml", self.store)
+            s2.import_s2_samples(self.root, "eval/issue-replay/bad.yaml", self.store)
         self.assertIn("no calibration/issues list", str(ctx.exception))
 
 
@@ -271,7 +271,7 @@ class LegacyWrapperTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.path = self.root / "eval" / "s2" / "vllm-ascend.yaml"
+        self.path = self.root / "eval" / "issue-replay" / "vllm-ascend.yaml"
         self.path.parent.mkdir(parents=True)
         self.path.write_text(S2_FIXTURE, encoding="utf-8")
 

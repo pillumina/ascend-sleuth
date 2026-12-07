@@ -285,7 +285,7 @@ def test_inputs(root):
         text = "\n".join(str(inp.get(k) or "") for k in ("symptoms", "log_snippet")).strip()
         if text:
             inputs.append((f"golden/{f.name}", text))
-    for f in sorted((root / "eval" / "s2").glob("*.yaml")):
+    for f in sorted((root / "eval" / "issue-replay").glob("*.yaml")):
         for e in (load_yaml(f).get("calibration") or []):
             inp = (e.get("input") or {})
             text = "\n".join(str(inp.get(k) or "") for k in ("symptoms", "log_snippet")).strip()

@@ -1,8 +1,8 @@
 period: 2026-W37
 kind: replay
-title: 交互面评测首批 n=10（ixn-replay staged，held_out 8 + self 2）
+title: 交互面评测首批 n=10（interaction-replay staged，held_out 8 + self 2）
 recorded_at: '2026-09-04'
-source: ixn-replay（EV-2026-018）：追问召回 9×100% + 3453=80%；决定性字段全在链、零过早结论。人复核后 append。
+source: interaction-replay（EV-2026-018）：追问召回 9×100% + 3453=80%；决定性字段全在链、零过早结论。人复核后 append。
 metrics:
   ixn_question_recall_heldout: 0.975
   ixn_question_recall_self: 1.0

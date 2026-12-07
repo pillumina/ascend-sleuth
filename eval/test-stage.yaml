@@ -1,0 +1,14 @@
+status: not_started
+pool: ["19562", "19498", "13478", "19298", "21558", "22015"]
+sealed_sha256:
+  "19562": "23f38680e8893f65bf89908d7dc86c6e9302fde4f7097f289f293dfe3641a8ef"
+  "19498": "b4e8626ee1d6deac19f8372ceb5277a714ad07963a9f05a03b67cc9b47949cb4"
+  "13478": "67588bf6552a729fb7c761763cc57374e5372c90588d55b6bb7d8635ff6f3e39"
+  "19298": "5b5d58156885c049dbbd3fda6b03fe26f5c1a415fd34c8f55895bb7ef5b8210d"
+  "21558": "e3092b35e8a17dcfca324131fc9c8e0c68a0e509c32e139ea787bcb86e543a1d"
+  "22015": "e25aba2bce24ec479d0504ccf7a6875d37074f409f765ea61f0ff8e65df441ad"
+selected: ["19562", "19498", "13478", "19298"]
+planned: 4
+required: ["baseline_trace", "candidate_trace"]
+reason: "先按 4 条跑终判，另 2 条留作扩展；pilot 只消费外部 trace，6 条 test 都还没有 baseline/candidate 诊断输出。"
+at: "2026-11-20"

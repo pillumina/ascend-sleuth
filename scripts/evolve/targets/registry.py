@@ -59,7 +59,7 @@ TARGETS: Dict[str, TargetSpec] = {
         allowed_algorithms=("baseline", "harness-evolve"), default_algorithm="baseline",
         artifact=HARNESS_ARTIFACT,
         allowed_paths=("scripts/", "eval/"),
-        forbidden_paths=("knowledge/", "scripts/evolve/", "eval/core/",
+        forbidden_paths=("knowledge/", "scripts/evolve/", "eval/samples/",
                          "eval/holdout.yaml", "sleuth.config.yaml", "config/rsi/", "tests/"),
         prompt_rules=("只改调度/控制流；不改知识内容与评分规则",
                       "高风险 A1：必须写回归范围、回滚和人工审原因",

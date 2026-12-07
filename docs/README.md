@@ -55,7 +55,7 @@
 - [evaluation.md](../docs/mechanism/evaluation.md) — 评估对象与评估集、rubric、配对判定、成本、版本，以及评估台（arena）的池与结论
 - [records.md](../docs/mechanism/records.md) — 记录与数据契约：改进项卡 schema、样本、执行、结论、接口、存储归属、版本坐标
 - [operations.md](../docs/mechanism/operations.md) — 运行节奏：触发入口、运行模式与授权、停止条件、每周流程、采样、内容维护、长期任务
-- [ixn-replay.md](../docs/mechanism/ixn-replay.md) — 交互面评测（延后项）：追问、信息充分性、过早结论的样本、评分与门槛
+- [interaction-replay.md](../docs/mechanism/interaction-replay.md) — 交互面评测（延后项）：追问、信息充分性、过早结论的样本、评分与门槛
 - [diagnosis-observability.md](../docs/mechanism/diagnosis-observability.md) — 一次诊断记什么字段、怎么汇总上仓、与知识库的解耦、反馈联动、指标清单与面板；取舍在 ADR-0011
 - [status.md](../docs/mechanism/status.md) — 机制状态总表、未建与空转、代码与文件入口对照、相邻文档分工（全库唯一一份）
 - [agent-groom.md](../docs/mechanism/agent-groom.md) — Agent Groom 的知识快照、有界语义比对、证据绑定、合入前复核与收尾撤销

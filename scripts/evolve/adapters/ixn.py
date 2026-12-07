@@ -1,4 +1,4 @@
-"""ixn-arena gold 样本导入：开源 issue 的 curated 首报 + resolution。"""
+"""interaction 样本导入：开源 issue 的 curated 首报 + resolution。"""
 
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -55,7 +55,7 @@ def import_ixn(store: SampleStore, root: Path, source: Path,
                 provenance={"trigger": "issue_import", "sanitized": True,
                             "redactions": [], "confidence": "issue-verified",
                             "extraction": "auto"},
-                proposed={"repo": repo, "issue": issue, "source": "ixn-arena"},
+                proposed={"repo": repo, "issue": issue, "source": "interaction"},
             )
         except StoreError as exc:
             if "duplicate" in str(exc):

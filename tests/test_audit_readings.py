@@ -286,14 +286,14 @@ class S2ClipKeepsTriggerParamsTest(unittest.TestCase):
     """夹具裁剪不得吃掉触发参数（实测：guided_decoding 落在被裁中段 → 触发证据不可见）。"""
 
     def test_middle_trigger_params_are_preserved(self):
-        import s2_calibration as sc
+        import issue_replay_calibration as sc
         body = "A" * 3000 + "\nguided_decoding=GuidedDecodingParams(json_object=True)\n" + "x" * 5000
         out = sc.clip_text(body, 900)
         self.assertIn("guided_decoding=GuidedDecodingParams", out)
         self.assertLess(len(out), len(body))          # 仍然裁了，不是全量塞回
 
     def test_short_body_untouched(self):
-        import s2_calibration as sc
+        import issue_replay_calibration as sc
         self.assertEqual(sc.clip_text("短正文", 900), "短正文")
 
 
@@ -313,7 +313,7 @@ class S2CandidateScreenTest(unittest.TestCase):
         return {"number": 1, "title": title, "labels": [{"name": l} for l in labels]}
 
     def test_process_and_doc_prefixes_are_hard_rejected(self):
-        import s2_calibration as sc
+        import issue_replay_calibration as sc
         for title in ("[Misc]: Close cherry-pick PR #12265", "[Doc]: 更新部署文档",
                       "[Documentation] 章节错字", "[Build] 构建失败",
                       "[Feature] 支持新模型", "[Question] 怎么配", "[CI] flaky",
@@ -323,7 +323,7 @@ class S2CandidateScreenTest(unittest.TestCase):
             self.assertFalse(sc.is_bug_candidate(issue, include_weak=True), f"{title}（弱信号通道也不收）")
 
     def test_bug_signal_is_kept_with_and_without_prefix(self):
-        import s2_calibration as sc
+        import issue_replay_calibration as sc
         kept = (
             ("[Bug]: 随机采样在高并发下可能存在正确性问题", ["bug", "triaged"]),
             ("[BugFix] 修一处崩溃", []),                       # 无标签靠前缀
@@ -337,7 +337,7 @@ class S2CandidateScreenTest(unittest.TestCase):
 
     def test_weak_signal_is_held_back_by_default(self):
         """无前缀 / 只有 triaged 标签 / [Performance] 这类：默认拒、显式开启才收（判断留给人）。"""
-        import s2_calibration as sc
+        import issue_replay_calibration as sc
         for title, labels in (("Gemma4 31B EAGLE3 speculative decoding on Ascend", ["triaged"]),
                               ("Bug: NPU Graph crash with aclnnScatterNdUpdate", ["triaged"]),
                               ("[Performance]: IndexCache 写入变慢", ["glm5", "triaged"]),

@@ -6,7 +6,7 @@
 # investigation_quality: high（上游 fix 合入 + S2 校准集 ground-truth resolution 对照）
 # pre-triage: new_pattern（knowledge 全库无 update_stream / fullgraph / sample_tokens-RPC-timeout 签名；
 #   近邻 14871/13710/9507/11312/7310/13688 的机制与错误签名均不同，root_cause/fix 无重叠）
-# verification: upstream-fix-merged（fix PR #13600 merged；校准集 eval/s2/vllm-ascend.yaml issue 13639 resolution 为证）
+# verification: upstream-fix-merged（fix PR #13600 merged；校准集 eval/issue-replay/vllm-ascend.yaml issue 13639 resolution 为证）
 # 导入管道：S2 replay 覆盖缺口（issue 13639 盲测 tier2_hit=false、误判"FULL×spec 不支持组合"
 #   root_cause_ok=false——对照 resolution 证明是 update_stream 未统一的流同步缺陷）→ groom 升格
 # 判别要点（防盲测误判）：FULL×spec 是**受支持组合**（9507 型 PCP×FULL 官方功能限制是另一码事）——
@@ -48,7 +48,7 @@ cases:
 
     verification:
       source: upstream-fix-merged
-      detail: 'fix PR #13600（[BugFix][MRV2] Unify update_stream across main and draft to fix fullgraph deadlock，merged；校准集 eval/s2/vllm-ascend.yaml issue 13639 expected.resolution 一致）'
+      detail: 'fix PR #13600（[BugFix][MRV2] Unify update_stream across main and draft to fix fullgraph deadlock，merged；校准集 eval/issue-replay/vllm-ascend.yaml issue 13639 expected.resolution 一致）'
 
     quickly_check:
       primary:

@@ -72,7 +72,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 
 这些脚本当前没有单测、也没有对应 CI job，改动后只能在真实部署或本机手工验证。新增测试成本高于收益时，改动说明里写明验证方式。
 
-`audit_skill_cost`、`auto_fetch`、`bench_sediment_queue`、`build_kb_explorer`、`capacity_health`、`fetch_issues`、`flow_pool`、`ixn_replay`、`migrate_upstream_anchors`、`replay_prep`、`validate_rsi_full_flow`、`validate_rsi_gepa`、`validate_rsi_replay`。
+`audit_skill_cost`、`auto_fetch`、`bench_sediment_queue`、`build_kb_explorer`、`capacity_health`、`fetch_issues`、`flow_pool`、`interaction_replay`、`migrate_upstream_anchors`、`replay_prep`、`validate_rsi_full_flow`、`validate_rsi_gepa`、`validate_rsi_replay`。
 
 ## 7 加一个脚本的检查单
 

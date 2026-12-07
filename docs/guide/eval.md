@@ -242,7 +242,7 @@ python3 scripts/holdout.py --reseal --all   # 维护者：重新封存
 
 ### 记录的时效性：回放结果会腐烂，不等于当前状态
 
-fixture 头部的 `candidates=Y/N`、`eval/s2` 的 `tier2_hit` 记的是那一次回放当时的结果。而回放本身会改变知识库：一条 miss 被诊断清楚后沉淀成 case，同一个 issue 下次就变成 hit。实测（2026-09）：`.s2-replay` 里记为 miss 的样本，其 case 在该次回放当天或之后入库，重跑时 6/6 全部命中；`VLLM-ASC-13973` 的 fixture 记 `path=semantic-obs`（未命中），其 case 入库后四个盲测格子全部命中。
+fixture 头部的 `candidates=Y/N`、`eval/issue-replay` 的 `tier2_hit` 记的是那一次回放当时的结果。而回放本身会改变知识库：一条 miss 被诊断清楚后沉淀成 case，同一个 issue 下次就变成 hit。实测（2026-09）：`.s2-replay` 里记为 miss 的样本，其 case 在该次回放当天或之后入库，重跑时 6/6 全部命中；`VLLM-ASC-13973` 的 fixture 记 `path=semantic-obs`（未命中），其 case 入库后四个盲测格子全部命中。
 
 因此：
 

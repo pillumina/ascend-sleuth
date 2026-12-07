@@ -121,10 +121,10 @@ def pool_path(root, arg):
 # 为什么需要它：池原本是"手工建、放本地"的（.s2-replay/ 是 gitignore 运行件），于是出现
 # 一种最尴尬的状态——**门控规则在跑、判据层却报"数据源缺失"，"已达成"那套读数在干净克隆上
 # 无法复核**（实测：声明里的池文件、stats、影响账本在检出里全都不存在，且与盘上的 result 零交集）。
-# 修法不是把本地件塞进仓，而是让池**可从已跟踪的数据机械重建**：S2 校准集（eval/s2/*.yaml）
+# 修法不是把本地件塞进仓，而是让池**可从已跟踪的数据机械重建**：S2 校准集（eval/issue-replay/*.yaml）
 # 本身带 issue/expected.namespace/category/fix_commit，正是池需要的字段。一条命令重建池 →
 # `--stats` 出分 → `--gate` 可用；且重建是确定性的，谁都能复核。
-S2_CALIBRATION_DEFAULT = "eval/s2/vllm-ascend.yaml"
+S2_CALIBRATION_DEFAULT = "eval/issue-replay/vllm-ascend.yaml"
 
 
 CASE_FILE_RE = re.compile(r"^(?P<cid>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+)$")
@@ -966,7 +966,7 @@ def main():
     ap.add_argument("--alpha", type=float, default=ALPHA_DEFAULT,
                     help=f"--gate: 每个接受决定的假接受预算（默认 {ALPHA_DEFAULT}）")
     ap.add_argument("--source", default=S2_CALIBRATION_DEFAULT,
-                    help="--build-pool: 源校准集（默认 eval/s2/vllm-ascend.yaml）")
+                    help="--build-pool: 源校准集（默认 eval/issue-replay/vllm-ascend.yaml）")
     ap.add_argument("--name", default="val", help="--build-pool: 池名（文件名 pool-<name>.yaml）")
     ap.add_argument("--split", default="selection",
                     help="--build-pool: 只取哪个 split（selection|test|all，默认 selection——test 不参与 gate）")

@@ -6,7 +6,7 @@
 # 与 issue 实际 resolution（维护者 fix PR/结论）对照评分。
 #
 # 本脚本做**记录与评分框架**，不做诊断本身（诊断由 agent 按 diagnose skill 执行）：
-#   1. 读 eval/s2/<repo>.yaml 校准集，产 replay 工作清单（.s2-replay/<issue>.md 输入文件）
+#   1. 读 eval/issue-replay/<repo>.yaml 校准集，产 replay 工作清单（.s2-replay/<issue>.md 输入文件）
 #   2. agent 对每条做 diagnose（单发），把结论写 .s2-replay/<issue>.result.yaml
 #   3. 本脚本 collect：读结果，与 expected.resolution 自动对照（PR 引用匹配 + 关键词），
 #      产评分报告（hit/miss/partial + 路由对错 + 缺口信号）
@@ -31,7 +31,7 @@ from pathlib import Path
 import yaml
 from _cli import main_entry
 
-S2_DIR = "eval/s2"
+S2_DIR = "eval/issue-replay"
 REPLAY_DIR = ".s2-replay"
 
 

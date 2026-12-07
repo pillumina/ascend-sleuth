@@ -122,7 +122,7 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 
 同步时要回答的问题只有一个：这个冲突按哪条规则处理。所以分档判据是 fork 会不会写它。
 
-只接收（fork 不写，改进以 PR 反提上游）：`skills/ scripts/ docs/ examples/ tests/ dsh-plugins/`、`.github/workflows/ .github/PULL_REQUEST_TEMPLATE/`、根人读文档（`README.md CLAUDE.md AGENTS.md CONTEXT.md LICENSE CODEOWNERS.example diagnosis_state.yaml.example`）、机制账本（`proposals/ideas/ proposals/gates.yaml proposals/component-aliases.yaml`）、评测夹具与账本（`eval/holdout.yaml eval/flow/ eval/ixn-arena/ eval/s2/`）。
+只接收（fork 不写，改进以 PR 反提上游）：`skills/ scripts/ docs/ examples/ tests/ dsh-plugins/`、`.github/workflows/ .github/PULL_REQUEST_TEMPLATE/`、根人读文档（`README.md CLAUDE.md AGENTS.md CONTEXT.md LICENSE CODEOWNERS.example diagnosis_state.yaml.example`）、机制账本（`proposals/ideas/ proposals/gates.yaml proposals/component-aliases.yaml`）、评测夹具与账本（`eval/holdout.yaml eval/flow/ eval/interaction/ eval/issue-replay/`）。
 出现冲突说明 fork 改过只接收面：还原上游那份，把改动挪进反提 PR。
 
 只在本仓（上游不合并）：`knowledge/ postmortems/`（含 `inbox/` 草稿）、`eval/golden/` 里的真实夹具、`traces/`。

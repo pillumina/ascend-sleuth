@@ -214,7 +214,7 @@ def _repo_index(root: Path) -> Dict[str, Any]:
     holdout_issues = set()
     knowledge_issues = set()
     cases = set()
-    s2 = root / "eval" / "s2"
+    s2 = root / "eval" / "issue-replay"
     for path in sorted(s2.glob("*.yaml")) if s2.exists() else []:
         try:
             doc = yaml.safe_load(path.read_text(encoding="utf-8"))

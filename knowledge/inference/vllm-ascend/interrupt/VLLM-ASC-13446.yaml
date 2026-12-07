@@ -5,7 +5,7 @@
 # 来源：https://github.com/vllm-project/vllm-ascend/issues/13446
 # fix 跟踪：PR #13510 [Doc][BugFix] Fix Qwen3-Reranker deploy guide（merged；issue closed state_reason=COMPLETED）
 # investigation_quality: high（真实报错 + 完整启动配方 + 用户实测 0.18 配方可正常启动 + 上游 doc fix PR merged；
-#   S2 replay root_cause_ok=true 与校准集 eval/s2/vllm-ascend.yaml #13446 expected.resolution 一致；
+#   S2 replay root_cause_ok=true 与校准集 eval/issue-replay/vllm-ascend.yaml #13446 expected.resolution 一致；
 #   S2 未读 PR #13510 diff——doc 具体改哪几行未逐字确认，落地方案以 issue 内用户实测配方为准）
 # pre-triage: new_pattern（全库无 reranker / hf_overrides / Qwen3VLForSequenceClassification / 本 TypeError
 #   签名 case；最近邻 9593+1991=310P pooling 平台缺口 NotImplementedError→升级修复、5725=pooling 精度
@@ -50,7 +50,7 @@ cases:
 
     verification:
       source: upstream-fix-merged
-      detail: 'fix PR #13510 [Doc][BugFix] Fix Qwen3-Reranker deploy guide（merged；issue closed COMPLETED）——上游按 doc 修 guide 而非改引擎代码，与根因判定一致；与校准集 eval/s2/vllm-ascend.yaml #13446 expected.resolution 一致'
+      detail: 'fix PR #13510 [Doc][BugFix] Fix Qwen3-Reranker deploy guide（merged；issue closed COMPLETED）——上游按 doc 修 guide 而非改引擎代码，与根因判定一致；与校准集 eval/issue-replay/vllm-ascend.yaml #13446 expected.resolution 一致'
 
     quickly_check:
       primary:

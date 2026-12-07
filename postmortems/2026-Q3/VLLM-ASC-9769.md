@@ -7,7 +7,7 @@
 - **原文见**（结构化源，不重写）：
   - `.s2-replay/9769.md`（issue 完整现象/日志栈尾）
   - `.s2-replay/9769.result.yaml`（subagent 分层归因：root_cause_ok=true，evidence_gap_class=B）
-  - 校准 resolution：`eval/s2/vllm-ascend.yaml` #9769 `expected.resolution` = "310P 图模式缺 fused ops 支持——cherry-pick PR #9104 或换 POC 镜像"
+  - 校准 resolution：`eval/issue-replay/vllm-ascend.yaml` #9769 `expected.resolution` = "310P 图模式缺 fused ops 支持——cherry-pick PR #9104 或换 POC 镜像"
 
 ## 根因摘要
 

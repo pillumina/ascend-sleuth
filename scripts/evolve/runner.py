@@ -155,7 +155,7 @@ def issue_plan(root: Any, base: Any, policy: Dict[str, Any],
         # test 池可以有迁移带来的超额；真正跑的是 test-stage.yaml 的 selected。只对“实际计划”
         # 报警，避免把 6 条存量误读成策略要求 6 条。
         planned = core_test
-        stage_path = root_path / "eval" / "core" / "test-stage.yaml"
+        stage_path = root_path / "eval" / "test-stage.yaml"
         if stage_path.is_file():
             try:
                 stage_doc = yaml.safe_load(stage_path.read_text(encoding="utf-8")) or {}
@@ -206,7 +206,7 @@ def issue_plan(root: Any, base: Any, policy: Dict[str, Any],
                 for key in strata_short
             )
         )
-    stage = root_path / "eval" / "core" / "test-stage.yaml"
+    stage = root_path / "eval" / "test-stage.yaml"
     if stage.is_file():
         try:
             doc = yaml.safe_load(stage.read_text(encoding="utf-8")) or {}
