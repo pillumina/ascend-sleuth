@@ -851,7 +851,7 @@ def _per_sample_table(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
         rows.append({"sample": sample_id, "cells": cells})
     return {"available": True, "samples": common, "rows": rows,
             "reason": ("" if comparable
-                       else "评分定义未记录或不同；只并列展示数值，不计算差值。")}
+                       else "评分定义或判定文件不一致；只并列展示数值，不计算差值。")}
 
 
 def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1101,15 +1101,15 @@ def export_record(row: Dict[str, Any], include_diff: bool,
 # 先去掉 URL，再找路径：http(s)://host/path 里的 /path 不算本机路径。
 URL_PATTERN = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+")
 LOCAL_PATH_PATTERNS = (
-    re.compile(r"[A-Za-z]:[\\/]"),          # C:\ 或 C:/，可以紧贴中文或字母
-    re.compile(r"\\\\"),                     # \\server\share
-    re.compile(r"//[A-Za-z0-9_.-]+[/\\]"),   # //server/share
-    re.compile(r"^/"),                       # 整条值以 / 开头
-    re.compile(r"(^|[^\w])/(?:[A-Za-z0-9_.-]+/)+"),  # 嵌在文本里的 /a/b/
-    re.compile(r"(?i)(^|[^\w])/(home|tmp|root|users|srv|usr|private|volumes|"
-               r"mnt|data|var|opt|etc|workspace)(\b|/)"),
+    re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]"),       # C:\ 或 C:/，可以紧贴中文
+    re.compile(r"\\\\[A-Za-z0-9_.-]+[\\/]"),          # \\server\share
+    re.compile(r"//[A-Za-z0-9_.-]+[/\\]"),            # //server/share
+    re.compile(r"^/"),                                # 整条值以 / 开头
+    re.compile(r"(^|[^A-Za-z0-9_.-])/(?:[A-Za-z0-9_.-]+/)+"),  # 嵌在文本里的 /a/b/
+    re.compile(r"(?i)(^|[^A-Za-z0-9_.-])/(home|tmp|root|users|srv|usr|private|"
+               r"volumes|mnt|data|var|opt|etc|workspace)(?=/|[^A-Za-z0-9_.-]|$)"),
     re.compile(r"(?i)\.s2-replay[\\/]"),
-    re.compile(r"(?i)%userprofile%|\$home\b|(^|[^\w])~[\\/]"),
+    re.compile(r"(?i)%userprofile%|\$home\b|(^|[^A-Za-z0-9_.-])~[\\/]"),
 )
 
 

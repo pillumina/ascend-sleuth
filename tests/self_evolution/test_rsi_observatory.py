@@ -482,6 +482,8 @@ class RsiObservatoryExportTest(unittest.TestCase):
             "see D:\\working\\ascend-sleuth\\traces\\a.yaml",
             "日志在D:\\working\\ascend-sleuth\\traces\\a.yaml",
             "路径是“D:\\ws\\a”",
+            "日志在/home/customer/x",
+            "日志在/var/log/npu/slog/debug 里",
             "see /usr/local/Ascend/log",
             "see /srv/customer/secret.log",
             "//server/share/x",
@@ -505,7 +507,7 @@ class RsiObservatoryExportTest(unittest.TestCase):
             store = RSIStore(base)
             store.record_search({
                 "dataset": {"roles": {"eval": ["S-1"]},
-                            "sample_digests": {"/home/customer/S-1.yaml": "abc"},
+                            "sample_digests": {"日志在/home/customer/S-1.yaml": "abc"},
                             "missing": []},
             }, experiment_id="x1", run_id="x1/search")
             out = Path(td) / "publish"
