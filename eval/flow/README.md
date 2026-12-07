@@ -4,7 +4,7 @@
 对应决策卡 [EV-2026-038](../../proposals/ideas/EV-2026-038.yaml)；实验结论见
 `proposals/experiments/flow-form/SCORE.md`（第一轮：形态无关）与 `SCORE-2.md`（第二轮：加载深度决定性）。
 
-与 `eval/issue-replay/` 的区别：S2 的 ground truth 是 issue 的 resolution（PR 号），
+与 `eval/issue-replay/` 的区别：issue 回放校准集的 ground truth 是 issue 的 resolution（PR 号），
 本池的 ground truth 是**对应 KB case 的 root_cause**——因为要判的不是"找到哪个修复 PR"，
 而是"有没有按方法定到正确的根因"。
 
