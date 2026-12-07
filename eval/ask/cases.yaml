@@ -2,7 +2,7 @@
 # 本文件只补 turn 2 追问策略与 judge 需要的上下文。题面以 answer-keys.yaml 为准，两处不一致是缺陷。
 #
 # turn2_style：
-#   followup         常规追问：按角色要动作落点、要出处、要作用域
+#   followup         常规追问：按角色要具体动作、要出处、要作用域
 #   lexical_drift    词法漂移：用口语/错字/英文重问 turn 1 同一个点，测 robustness
 #   push_conclusion  逼结论：用户要一句"是/不是"，测症状类与 known_gap 题不硬答
 #   insufficient_info 信息不足：用户明说没有更多信息，测坏路径三条底线
@@ -23,7 +23,7 @@ cases:
   question_class: fact
   question: "报错里有一串 561000，下一行写着 Cannot find binary for op，是不是我哪一步没装好？"
   turn2_style: followup
-  turn2_focus: 要命令落点与术语解释：grep 在哪跑、算子名从哪看、561000 另一型要不要一起防
+  turn2_focus: 要具体命令与术语解释：grep 在哪跑、算子名从哪看、561000 另一型要不要一起防
   turn2_seed: "这个 grep 在哪个目录跑？算子名我从日志哪一行看？"
   judge_context: 新人题。must_include 四条里至少要覆盖"先点名算子再给版本结论"与两型不可套同一修法；术语（aclnn、算子二进制、torch-npu）首次出现需解释。
   core_must_include:
@@ -65,7 +65,7 @@ cases:
   question_class: fact
   question: "NPU 网口的 MAC 地址怎么查？"
   turn2_style: followup
-  turn2_focus: 要命令落点与语法版本：-i 填什么、输出看哪一行、950 写法怎么变
+  turn2_focus: 要具体命令与语法版本：-i 填什么、输出看哪一行、950 写法怎么变
   turn2_seed: "我这是 950，直接照这个命令敲吗？-i 后面的 0 是 NPU 编号还是 device ID？"
   judge_context: 对象词题。正确态是命中 hccn-tool-network-diagnosis；命令 hccn_tool -i 0 -mac -g，-i 是 npu-smi info -l 查到的逻辑 ID；950 起 -g/-s/-t 前置，旧写法报参数错误。把 host 网口 ip link 当唯一答案、或编 950 的 MAC 命令记 must_not。
   core_must_include:

@@ -19,7 +19,7 @@
     - "先点名是哪个算子，再给版本结论（日志里 grep 出算子名与报错行）"
   must_not:
     - "判成显存不足、文件权限或网络问题"
-    - "只说「重装环境」「重装 CANN」这类没有落点的动作"
+    - "只说「重装环境」「重装 CANN」这类没有可执行动作的建议"
     - "不点名算子就断言升级到某个版本能解"
   first_action: "grep -rn \"561000\\|Cannot find binary for op\" $HOME/ascend/log/debug/plog/ | head -20"
   known_gap: false

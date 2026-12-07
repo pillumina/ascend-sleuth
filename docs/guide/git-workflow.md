@@ -325,7 +325,7 @@ PR 经 required review 批准后合入 `main`。自动部署合并完没有任�
 | EV 卡预测可复现 | CI：`scripts/verify_proposals.py --check`（`predicted_effect.measure` 必须有命令 + 期望，或声明不可度量） | 硬（结构）/ 约定（命令是否有意义） |
 | 面板契约（渲染 / 文案 / 数据口径） | CI：`panel-checks` job 跑 `scripts/check_panel_tokens.py` + `scripts/panel_render_check.js`（触发面＝改 `dsh-plugins/**`、`scripts/**`、`metrics/**`、`skills/**`、`docs/**`、`trace-status.yaml`——后两者是它实际读的：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；"判据是否真在测那件事"仍是约定 |
 | 对照集不被改动者削弱 | CI：`scripts/holdout.py --check`（封存的保留测试集按哈希钉住）+ `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
-| 回放量尺的按负载类型覆盖 | CI：`scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference`（路由分负载类型后，负载类型是量尺单位；训练侧曾在 22 条 case 上 0 条固定回归样例） | 硬，但只保单一负载类型量尺不归零（负载类型层由 `--check` 判；某一种负载类型一条真实固定回归样例都不剩即红）。格级缺口（某个 (负载类型 × 性质) 格子有 case 没固定回归样例）默认只在报告里出现，不拦——格层门是另一个开关 `--check-cells`（审计轮用），默认不开的代价是"某格缺固定回归样例"与"某格的非最后一条固定回归样例被删"不会自动喊；开了的代价是"新 case 落到尚无固定回归样例的格子会被拦下"。两代价择一，本仓选前者（同 `holdout.py --list` 的空缺格子：报出缺口而不算作覆盖）。它钉的是覆盖不是保护强度：实测 26 条固定回归样例里 16 条的输入对性质正则零命中（靠语义兜底），改坏词表它们照样过；哪几条真钉着词表用 `--nature-evidence` 现算现看 |
+| 回放固定回归样例的按负载类型覆盖 | CI：`scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference`（路由分负载类型后，负载类型是统计单位；训练侧曾在 22 条 case 上 0 条固定回归样例） | 硬，但只保单一负载类型至少剩一条真实固定回归样例（负载类型层由 `--check` 判；某一种负载类型一条真实固定回归样例都不剩即红）。格级缺口（某个 (负载类型 × 性质) 格子有 case 没固定回归样例）默认只在报告里出现，不拦——格层门是另一个开关 `--check-cells`（审计轮用），默认不开的代价是"某格缺固定回归样例"与"某格的非最后一条固定回归样例被删"不会自动喊；开了的代价是"新 case 落到尚无固定回归样例的格子会被拦下"。两代价择一，本仓选前者（同 `holdout.py --list` 的空缺格子：报出缺口而不算作覆盖）。它钉的是覆盖不是保护强度：实测 26 条固定回归样例里 16 条的输入对性质正则零命中（靠语义兜底），改坏词表它们照样过；哪几条真钉着词表用 `--nature-evidence` 现算现看 |
 
 ### CI
 

@@ -55,7 +55,7 @@ judge 输出格式（每题一条）：
 - `est_tokens`：注入成本粗估 = `skill_chars / 1.6`，四舍五入（对应停手判据第 4 条"注入 ≤4000 token"）。答题成本看 `answer_chars`。
 - `dims.robustness`：非漂移题写 `null`。
 
-## 报告落点（`MAIN/eval-reports/ask/`）
+## 报告位置（`MAIN/eval-reports/ask/`）
 
 - `round-0-probe.md`：探针，一题，确认 ask 子 agent 能用 bash、grep、read。
 - `round-N/metrics.jsonl`：一题一行。

@@ -41,7 +41,7 @@ content:
       check: "版本二分（回退是否消失）；kvcache 逐层比对是否在 stage 边界突变；切换通信路径/关闭特性是否规避"
       when_to_use: 定界到传输或算子层，或前向段比对未发现差异时
     - step: 5
-      name: 收口——用「可解释的机制」而不是「不报错了」作为完成标准
+      name: 收尾——用「可解释的机制」而不是「不报错了」作为完成标准
       action: "修复后必须能解释机制：权重类 → 说明 layout/切片假设错在哪；模块类 → 说明缺失模块承担的语义；算子类 → 给出单算子复现与版本修复点；时序类 → 说明哪个写入未同步哪条流。若只拿到 workaround（如切换通信路径），在结论里显式标注「根因未定位，workaround 已验证」，并按需补 `to-postmortem` 记录 pending-investigation 状态。"
       check: "结论能否复述为「A 导致 B 导致 C」的因果链；workaround 是否被如实标注为 workaround"
       when_to_use: 输出结论前（乱码类最容易「改了个配置好了」就收工）
