@@ -1,0 +1,34 @@
+id: hccl-timeout-report-absent-host-not-issued
+type: software-fact
+title: 用超时报告的有无判 Host 未下发还是 device 等待（runtime 组件的 report three minutes timeout，同域其他卡有、某卡没有）
+summary: run/plog 里 runtime 组件每 3 分钟打印一次 `report three minutes timeout`（窗口固定、不可配）；同域其他卡有这行、某卡没有，说明该卡停在 Host 没下发。
+
+sources:
+  - type: engineer-input
+    engineer: "本仓维护者（补充超时报告有无的判定）"
+    document: "2026-12-07 补充的判定：通信域内其余卡在 run/plog 下记录有 `report three minutes timeout`、其中一张卡没有，说明该卡在 Host 没有下发；该行由 runtime 组件记录，3 分钟窗口不可配置"
+    input_session: "2026-12-07 通信场景能力需求会话"
+    confirmed_at: 2026-12-07
+
+applies_to:
+  platforms: [cross]
+  frameworks: [hccl]
+  categories: [interrupt]
+
+related_references: [ascend-hccl-partial-timeout-missing-rank, ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-log-key-info-fields, ascend-process-hang-triage]
+
+status: active
+last_verified: 2026-12-07
+
+content:
+  claim: >-
+    超时上报由 device 侧等待超时的通信任务触发：任务已下发到 device 的 rank 才会在 run/plog 里留下 runtime 组件打印的 `report three minutes timeout`。
+    同通信域其他卡都有这行记录、某张卡没有时，这张卡的集合通信没有下发到 device，停在 Host 侧（脚本、数据加载、进程阻塞、锁或调试断点），不是在 device 上等对端。
+    这行的窗口固定 3 分钟且不可配置，每 3 分钟重复打印一次：同一个等待窗口内出现的多行是同一次等待，按 rank 去重，不按行数算卡数，时间对齐取该窗口内第一次出现的时间，不按 `HCCL_EXEC_TIMEOUT` 的默认 1836 秒推算。
+    改超时配置不能让它不出现，想避免触发只能让通信任务正常下发并完成。
+    先排除该卡进程已退出（心跳 `LOST`、退出码非 0、节点重启）——进程在超时前被杀同样不会有上报，那种情况属进程退出，不适用本判据。
+    排除之后再取一次 `asys collect -r=stacktrace`：栈里没有 CANN 内部函数，与该卡停在 Host 的结论一致；栈里有 `SendTask` 或 `Synchronize` 时说明任务已下发，回到 device 侧等待的路径。
+  evidence: >-
+    本仓维护者补充的判定：通信域内其他卡在 run/plog 下记录有 `report three minutes timeout`、其中一张卡没有，说明卡在 Host 没下发；该行由 runtime 组件记录，3 分钟窗口不可配置，每 3 分钟重复打印。
+    机制：超时由 device 侧任务等待触发并回传；Host 侧没有下发时，本卡没有被等待的通信任务，因此既没有 ERROR 也没有这行超时上报。
+    它是 `ascend-hccl-partial-timeout-missing-rank` 第 4 步「没下发」与「卡在执行」两类之间的分界证据。

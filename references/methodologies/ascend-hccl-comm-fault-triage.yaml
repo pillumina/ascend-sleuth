@@ -49,7 +49,7 @@ content:
       when_to_use: 阶段已判定
     - step: 5
       name: 找到根节点（报错点通常不是根节点）
-      action: 建链阶段：从 `LINK_ERROR_INFO` 取 `dest_ip` 找到对端日志，按「对端无任何 ERROR → 业务侧未下发算子；对端首报错是别的错 → 先解对端首报错；对端在与第三方建链超时 → 继续递归」向前追踪，直到最早失败的那一对 rank；HCCL 的建链故障探测链路会把探测失败事件扩散到已建链成功的链路，可据此直接定位故障点。执行阶段：在**任意**节点的 CANN 日志中检索集群心跳事件（`HeartbeatAbnormal`、`Cluster Exception Location`），按 `ExceptionType` 与 `Possible Reason` 定位异常节点。机制细节见 `hccl-cluster-heartbeat-and-link-probe`。
+      action: 建链阶段：从 `LINK_ERROR_INFO` 取 `dest_ip` 找到对端日志，按「对端无任何 ERROR → 业务侧未下发算子；对端首报错是别的错 → 先解对端首报错；对端在与第三方建链超时 → 继续递归」向前追踪，直到最早失败的那一对 rank；HCCL 的建链故障探测链路会把探测失败事件扩散到已建链成功的链路，可据此直接定位故障点。执行阶段：在**任意**节点的 CANN 日志中检索集群心跳事件（`HeartbeatAbnormal`、`Cluster Exception Location`），按 `ExceptionType` 与 `Possible Reason` 定位异常节点。机制细节见 `hccl-cluster-heartbeat-and-link-probe`。非全量超时（通信域内只有一张卡缺席）时，先用 `ascend-hccl-partial-timeout-missing-rank` 求出缺席卡并分级，再回本步做递归追踪。
       check: "grep -rn \"LINK_ERROR_INFO\" <CANN日志>/debug；grep -rn \"HeartbeatAbnormal\" <CANN日志>/run"
       when_to_use: 报错 rank 有多个、或报错内容互相指向
     - step: 6
