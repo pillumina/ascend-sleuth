@@ -40,7 +40,7 @@ content:
     - pattern: 通信算子执行超时且为**非全量超时**（EI0002）
       symptoms: ["Task run failed", "task_exception_handler.cc", "EI0002"]
       cause: 通信双方同步关系失配——某 rank 未下发该通信算子，或该 rank 的首报错是另一个错误（其余 rank 的超时都是连带现象）
-      fix: 检查通信域内所有 rank 的 debug 日志：某个 rank 没有 debug 日志或其中无 ERROR → 该 rank 未下发通信算子，非 HCCL 问题，回业务侧排查未下发原因；某个 rank 的首报错是其他错误 → 优先分析该 rank 的首报错
+      fix: 检查通信域内所有 rank 的 debug 日志：某个 rank 没有 debug 日志或其中无 ERROR → 该 rank 未下发通信算子，非 HCCL 问题，回业务侧排查未下发原因；同域其他 rank 的 run/plog 有 `report three minutes timeout` 而它没有 → 它是停在 Host 没下发（判据见 `hccl-timeout-report-absent-host-not-issued`）；某个 rank 的首报错是其他错误 → 优先分析该 rank 的首报错。缺席的那张卡按 `ascend-hccl-partial-timeout-missing-rank` 分级后再给处置建议
     - pattern: 通信算子执行超时且为**全量超时**（EI0002）
       symptoms: ["Task run failed", "task_exception_handler.cc", "EI0002"]
       cause: 通信域内所有 rank 都报执行超时，常见为各 rank 下发的算子参数不一致，或算子下发时间差超过 HCCL_EXEC_TIMEOUT

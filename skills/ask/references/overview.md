@@ -11,6 +11,7 @@
 - 命令刚起来就挂：import 报错、模块找不到、算子重复注册 → 先分「版本与安装面」还是「代码漂移面」，别直接升级 → `msllm-startup-version-env-triage`（推理侧量化模型拉不起来另见 `glm-quantized-startup-triage`）
 - 被系统杀掉，或明确报内存不足（out of memory / 207001）→ 先看是谁申请的：C 标准接口、CANN Host 内存还是 Device 内存，再按 mem_stats 统计核对 → `ascend-oom-triage`
 - 多机任务里出现 EI/EJ 开头的故障码，或某个 rank 一直在等对端 → 先确认是不是通信的问题，再收全量节点日志找根节点（报错 rank 常常只是在等）→ `ascend-hccl-comm-fault-triage`
+- 大部分卡同时报通信超时、只剩一张卡没有报错（如 64 卡里 63 卡报错）→ 按通信域求缺席卡，再判它是进程退出、卡死、没下发还是链路 → `ascend-hccl-partial-timeout-missing-rank`
 - 报错里有 AI Core Error / EZ9999 / fault kernel_name，或怀疑卡本身坏了 → 按 RAS 硬件 → NPU 硬件 → 软件越界 → msaicerr 分析四层分流 → `ascend-aicore-error-triage`
 
 判不出属于哪支时问：**进程还在吗？在的话把 PID 给我；已经退出了就把第一行报错贴出来。**

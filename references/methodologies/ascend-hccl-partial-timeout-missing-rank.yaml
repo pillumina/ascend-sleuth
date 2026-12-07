@@ -1,0 +1,118 @@
+id: ascend-hccl-partial-timeout-missing-rank
+type: methodology
+title: 非全量通信超时的缺席 rank 定位（按通信域求差集 → 缺席卡分级 → 单卡处置建议）
+summary: 通信等待超时只出现在部分卡上时（如 64 卡任务里 63 卡报错），按通信域用「期望 rank 集合减报错集合」求出缺席的那张卡，再按日志未采、未下发、进程退出、卡死、链路、硬件六类分级，给出这张卡的采集与处置建议；缺席卡是根因候选，反向验证后才进结论。
+
+sources:
+  - type: official-doc
+    url: "https://gitcode.com/cann/hccl/blob/master/docs/zh/user_guide/fault_diagnosis/notify_wait_timeout_EI0002.md"
+    version: "hccl master（commit 8cbf54d3，2026-09-15 抓取）：非全量超时的分流条件（看哪个 rank 没有 debug 日志或其中无 ERROR）、HCCL_EXEC_TIMEOUT 默认 1836 秒"
+    fetched_at: 2026-09-15
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://gitcode.com/cann/hccl/blob/master/docs/zh/user_guide/fault_diagnosis/cluster_heartbeat_mechanism_troubleshooting.md"
+    version: "hccl master（commit 8cbf54d3，2026-09-15 抓取）：心跳三类事件判据（LOST 30 秒、STUCK 为 (1/3~2/3) × HCCL_EXEC_TIMEOUT、ERROR CQE）与优先级 ERROR CQE > STUCK > LOST"
+    fetched_at: 2026-09-15
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://gitcode.com/cann/hccl/blob/master/docs/zh/user_guide/fault_diagnosis/topo_detect_timeout_EI0015.md"
+    version: "hccl master（commit 8cbf54d3，2026-09-15 抓取）：用 server 侧已连接 rankinfo 与 [0, rankSize-1] 求差集反推未连接 rank，再查该 rank 的通信域创建下发记录"
+    fetched_at: 2026-09-15
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://gitcode.com/cann/hccl/blob/master/docs/zh/user_guide/fault_diagnosis/link_timeout_EI0006.md"
+    version: "hccl master（commit 8cbf54d3，2026-09-15 抓取）：LINK_ERROR_INFO 的 dest_ip 追踪与五个排查点、HCCL_CONNECT_TIMEOUT 默认 120 秒"
+    fetched_at: 2026-09-15
+    verification: cross-checked-source
+  - type: engineer-input
+    engineer: "本仓维护者（提出按卡数求缺席卡、把缺席卡当根因候选的定位约定）"
+    document: "2026-12-07 通信场景诊断能力需求：64 卡任务中 63 卡报通信错误时，先找没有参与通信的那张卡"
+    input_session: "2026-12-07 通信场景能力需求会话"
+    confirmed_at: 2026-12-07
+
+applies_to:
+  platforms: [cross]
+  frameworks: [hccl]
+  categories: [interrupt]
+
+related_references: [ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-cluster-heartbeat-and-link-probe, hccl-log-key-info-fields, hccl-timeout-report-absent-host-not-issued, hccl-comm-init-and-link-faults, ascend-process-hang-triage, ascend-hardware-detect-triage, hccn-tool-network-diagnosis, ascend-asys]
+
+status: active
+last_verified: 2026-12-07
+
+content:
+  flow:
+    - step: 1
+      name: 确认是「非全量超时」
+      action: >-
+        认签名：EI0002（`Task run failed` 与 `task_exception_handler.cc`，notify 等待超时，默认 `HCCL_EXEC_TIMEOUT` 1836 秒）、
+        EI0006（`wait socket establish timeout`，建链超时，默认 `HCCL_CONNECT_TIMEOUT` 120 秒）；框架侧常见 `all_to_all timeout` 一类打屏。
+        现场也可能按更短窗口上报：run/plog 里 runtime 组件的 `report three minutes timeout` 是 3 分钟固定窗口、不可配置，与 `HCCL_EXEC_TIMEOUT` 不是同一计时，时间对齐用它自己的时间戳。
+        数清报错 rank 数与任务期望卡数：两者相等是全量超时，转 `hccl-op-exec-and-cluster-event-faults` 的全量分支；少于期望才走本流程。
+      check: 报错 rank 数小于期望 rank 数；期望数取通信域 `rankSize`，或节点数乘每节点卡数后与 ranktable 核对
+      when_to_use: 通信等待超时只出现在部分卡上（例如 64 卡任务里 63 卡报错、1 卡没有报错）
+
+    - step: 2
+      name: 按通信域分组，不用整任务卡数当分母
+      action: >-
+        一个 64 卡任务里 TP、PP、DP、EP 各是独立通信域，单个集合通信可能只在子集上执行。用 `Communicator Key Info` 的 `identifier`、`rankSize`
+        与 `LocalRank Key Info` 的 `userRank` 建「通信域 × rank」表，每个通信域各自求差集。
+        报错卡分属多个通信域、缺席的还不是同一张卡时，不是同一根因，按通信域分别定位。
+        缺席卡本来就不在这个集合通信里（只有子集参与的算子、异构并行、CPU-only rank）时，它不算缺席，回第 1 步换算子或换通信域。
+      check: 报错卡是否同一 `identifier`、同一算子 `tag`、同一时间窗（跨度不超过一个超时周期）
+      when_to_use: 第 1 步已确认非全量
+
+    - step: 3
+      name: 求缺席 rank，落到节点与物理卡
+      action: >-
+        期望集合 `[0, rankSize-1]` 减报错集合得到缺口。报错集合按日志检索：`grep -rlE "EI0002|EI0006|wait socket establish timeout|Task run failed" <日志根>/debug <日志根>/run/plog`，
+        再按 `LocalRank Key Info` 的 `userRank` 把每个日志目录归属到 rank，不要用目录名或 device 编号猜。
+        同一 rank 的 `report three minutes timeout` 每 3 分钟重复打印，按 rank 去重后再算集合与卡数，不按行数算。
+        节点多时让每台机器只回传两列（rank、是否命中），命中后再取该 rank 的日志片段，不要求回传全量日志。
+        缺口多于一个时，取该通信域所有算子、所有报错卡上都缺席的那张；缺口分散时先按时间窗取最早的首报错。
+        然后用 `hostIp`、`devicePhyId`、`deviceIp` 把 rank 落到节点与卡。先确认这张卡的日志采到了：目录缺失或为空是采集缺口，不能记成「没报错」。
+      check: 缺口 rank、`hostIp`、`devicePhyId` 三项齐全；该 rank 的 debug 与 run 日志存在且非空
+      when_to_use: 缺口已求出
+
+    - step: 4
+      name: 缺席卡分级，按顺序判六类
+      action: >-
+        归入第一个命中项，每类都要写下支撑的日志行或命令输出。①日志未采到（目录缺失、为空）→ 补采后重判，不出结论。
+        ②心跳事件 `HeartbeatAbnormal`：`LOST`（30 秒未收到心跳）是进程退出，`STUCK`（检测窗口 (1/3~2/3) × `HCCL_EXEC_TIMEOUT`）是进程卡死，`Error cqe Occurred` 指向网络；同一时刻多条时按 ERROR CQE > STUCK > LOST 取。
+        ③日志有更早的首报错 → 以该首报错为根因，其余卡的超时是连带现象。
+        ④日志在、心跳无事件、也没有更早报错 → 先看超时报告：同域其他卡 run/plog 有 `report three minutes timeout`、本卡没有，说明本卡停在 Host 没下发（机制见 `hccl-timeout-report-absent-host-not-issued`），取 `asys collect -r=stacktrace` 印证，栈里没有 CANN 内部函数即成立。
+        本卡也有这行上报时才是 device 侧等待，按栈里的 `SendTask`（卡在下发）与 `Synchronize`（卡在执行）分界。
+        ⑤`hccn_tool -i <id> -link_stat -g` 有 down 记录，或 `-down_data` 显示链路 down，是链路问题。
+        ⑥`npu-smi info` 或 event 日志有 ECC、掉卡、复位，是硬件问题。
+      check: 归入其中的一类；该类有具体证据（日志行、命令输出或调用栈片段）
+      when_to_use: 缺席卡已定位、准备解释「它为什么没参与通信」
+
+    - step: 5
+      name: 反向验证缺席卡就是根节点
+      action: >-
+        建链阶段看报错卡 `LINK_ERROR_INFO` 的 `dest_ip` 是否等于缺席卡 IP，或 `localIp[<ip>]` 是否命中它。
+        执行阶段看其余卡的算子 `tag` 与 `timeStamp` 是否一致（一致说明都在等同一个对象），再比缺席卡 plog 最后一条记录的时间是否早于报错卡第一次出现这行的时间。
+        `dest_ip` 指向别的节点时，缺席卡只是日志缺失，根节点是那个对端，按 EI0006 的五个排查点继续向前追。
+      check: 报错卡的 `dest_ip` 集合是否等于缺席卡 IP；缺席卡最后一条日志时间早于报错卡超时时间
+      when_to_use: 分级完成、准备下结论
+
+    - step: 6
+      name: 按分级给这张卡的建议
+      action: >-
+        每条建议写四段：现象、要采的证据、处置动作、severity。进程退出查 `dmesg -T`、journalctl、`npu-smi info` 与进程退出码，
+        疑似数据风险时先停任务保现场。进程卡死用 `asys collect -r=stacktrace` 取栈；栈落在业务侧时查该卡的数据分片与条件分支。
+        链路用 `-ping`（NIC）或 `-hccs_ping`（VNIC）验通，`-optical` 与 `-lldp` 看光模块与交换机端口。
+        硬件走 `ascend-dmi` 压测并报修。日志未采到时先给采集命令。证据不足的条目写「待验证」，并列出还缺哪一项。
+      check: 每条建议都带证据与缺口；没有只有结论、没有证据的条目
+      when_to_use: 分级与反向验证都完成
+
+    - step: 7
+      name: 同形态复发的收敛与沉淀
+      action: >-
+        同一台机器反复缺席，优先硬件与链路；同一 rank 位置反复缺席，优先切分与布局；
+        每次缺席的 rank 集合不重叠，更像调度或资源竞争。把缺席 rank、分级结论与证据记进 trace；
+        命中既有 case 时记 `variant_of`，并在 case 的 `ref_knowledge` 指回本流程。
+      check: 近几次缺席卡是否同一台机器、同一 rank 位置
+      when_to_use: 问题重复出现或需要沉淀
+
+  verified_by_testing: false
