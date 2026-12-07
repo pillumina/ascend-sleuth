@@ -70,8 +70,11 @@ KNOWN_ACTIONS = {
 #   background 平台 / 软件背景 summary（步骤 2 收尾，先于候选加载——与键触发同一时点；
 #              未命中路径同样要记，所以它与 fix 分开两个 purpose）
 #   procedure  方法缺口的流程加载（步骤 5，EV-2026-038）——**只读全文**，摘要行不算加载
+#   cross_domain 跨面读取：软件 case 命中后按 related_entries 读硬件条目（步骤 4）。
+#              读的是知识层条目，不是先验词条——不计入 reference 指标（引用次数 / 三态 / 平台 / ref 表），
+#              只为记账留同一事件形态；不统计在这里，避免硬件条目 id 混进 ref 表。
 # 词表外的 purpose → 消费点分布指标（docs/guide/metrics.md）不可算，此处确定性检出。
-KNOWN_PURPOSES = {"collect", "signature", "fix", "background", "procedure"}
+KNOWN_PURPOSES = {"collect", "signature", "fix", "background", "procedure", "cross_domain"}
 
 # reference_lookup 的 outcome 三态（词表与 skills/diagnose/references/diagnosis-trace.md 一致）：
 #   hit      查到并用于本次推理
@@ -396,10 +399,19 @@ def _compute_metrics(states: list, by_case: dict):
             elif a == "reference_lookup":
                 rid = t.get("ref_id") or t.get("ref") or "?"
                 out = t.get("outcome")
+                pur = t.get("purpose")
+                # 词表检查放在跳过之前：跨面读取的 outcome / purpose 写错同样要报出来，
+                # 否则 skip 会把一整类事件的违规静默放过。
+                if out and out not in KNOWN_OUTCOMES:
+                    outcome_bad.append(f"{st.get('session_id', '?')}: {out!r}")
+                if pur and pur not in KNOWN_PURPOSES:
+                    purpose_bad.append(f"{st.get('session_id', '?')}: {pur!r}")
+                # 跨面读取读的是知识层条目，不属于先验引用：跳过 reference 指标，
+                # 否则硬件条目 id 会进 ref_hits 与 ref 表（见 KNOWN_PURPOSES 的注释）。
+                if pur == "cross_domain":
+                    continue
                 if out:
                     ref_outcomes[out] = ref_outcomes.get(out, 0) + 1
-                    if out not in KNOWN_OUTCOMES:
-                        outcome_bad.append(f"{st.get('session_id', '?')}: {out!r}")
                 # skipped = 本触发点没有查 → 不计入引用次数（"没查"不得读成"查了没命中"）。
                 # 旧 trace 无 outcome 字段（out is None）→ 照旧计入，不追溯改写历史记录的读法。
                 if out != "skipped":
@@ -409,11 +421,8 @@ def _compute_metrics(states: list, by_case: dict):
                 plat = t.get("platform")
                 if plat:
                     ref_platforms[plat] = ref_platforms.get(plat, 0) + 1
-                pur = t.get("purpose")
                 if pur:
                     ref_purposes[pur] = ref_purposes.get(pur, 0) + 1
-                    if pur not in KNOWN_PURPOSES:
-                        purpose_bad.append(f"{st.get('session_id', '?')}: {pur!r}")
             elif a == "source_analysis":
                 source_events += 1
                 repo = t.get("repo")

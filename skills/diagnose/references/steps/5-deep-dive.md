@@ -84,6 +84,14 @@ trace 记 `{action: external_lookup, capability: <能力名>, outcome: hit|miss|
 
 trace 记 `{action: run_check, check: cross_host_clock, verdict: aligned|drifted|unknown, evidence: <基准事件 + 时间差>}`；现场根本没给多机日志时记 `unknown` 并写明缺什么——"没核"与"核过、对齐"不能同形。
 
+**证据里有设备面线索时，先给一句采集面**：软件候选全未命中，且证据里出现掉卡、降频、重启、ECC、链路或供电这类设备面词时，收尾前给一句采集建议。
+
+按 `../collect-gates.yaml` 给采集面：`interrupt-deep-debug-gap` 闸门的 `gap` 分支绑了 `npu-smi` 工具词条；需要设备日志或内核日志时，按同表的 `interrupt-evidence-gap` 闸门补。
+
+记一条 `reference_lookup`：`purpose: collect`、`ref_id` 写给出采集面的词条 id、`outcome` 按步骤 3 的同一套写 `hit`（给了采集指引）或 `miss`（对方已有设备面数据，不需要采集面），`reason` 写「步骤 5 设备面线索」。
+
+这里不读硬件表：设备面证据拿回来命中条目签名，才按 `2-route.md` 的改判规则转硬件域。
+
 Tier 3 关键词检索（骨架阶段真正能用的兜底）：
 ```bash
 rg -l '<症状关键词>' postmortems/    # top-3，读片段；含 inbox/ 未审草稿（标注未经人审）

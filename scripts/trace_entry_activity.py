@@ -392,6 +392,10 @@ def trace_facts(st) -> dict:
             case(cid)["excluded"] += 1
             excluded_from_events.add(cid)
         if a == "reference_lookup":
+            # 跨面读取（purpose: cross_domain）读的是知识层硬件条目，不是先验词条：
+            # 不计入 reference 使用记录，避免条目 id 被当成归不到词条的 ref 报出来。
+            if ev.get("purpose") == "cross_domain":
+                continue
             # `lookups` 记「查了一条先验」——事件在就算查过，与三态是否记录无关。三态缺记录的
             # 事件因此表现为 `lookups > hit+miss+skipped`，这个差本身就是记账缺口的读数。
             purpose = ev.get("purpose")
@@ -413,7 +417,7 @@ def trace_facts(st) -> dict:
 
     ref_ids_all = []
     for ev in trace:
-        if ev.get("action") == "reference_lookup":
+        if ev.get("action") == "reference_lookup" and ev.get("purpose") != "cross_domain":
             for rid in _ref_ids(ev):
                 if rid not in ref_ids_all:
                     ref_ids_all.append(rid)

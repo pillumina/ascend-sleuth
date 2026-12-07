@@ -24,12 +24,14 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 - 完全无法分类时写 `routed: []`，并在 `reason` 里写明「无可用 namespace（原因）」，然后按流程走 Tier 3。
 
 **`domain` 与 `domain_source`**：判域发生时写。硬件域同时写 `layer`（chip / board / server / link / power / cluster），`category` 留空——它只装软件性质（interrupt / precision / performance），混进层级会让软件侧的统计不可比。`domain` 取 `hardware` / `software`；`domain_source` 取 `signature`（日志签名命中）/ `user`（工程师指定）/ `corrected`（证据反转后改判）/ `fallback`（硬件表未命中，回落软件域）。软件域未发生判域时不写这两个字段。
+步骤 3、4、5 改判到硬件域时，`category` 保留（它是步骤 2 判出的观测面性质），`layer` 另写。
 
 **`topology` 与 `nodes`**：部署形态与规模，可选。工程师主动提到（RoCE / HCCS / 超节点 / 节点数）时才写，不为它多问一句；没给就留空。它的用途是让使用记录与复核能按组网分段。
 
 **`root_cause_domain` 与 `root_cause_layer`**：收尾时根因跨面才写——观测面是软件、根因在设备面时写 `root_cause_domain: hardware` 与对应的 `root_cause_layer`；缺省即同面，不写。它只用于统计与面板，不参与路由。
 
 **`conclusion` / `basis` / `missing`（硬件域收尾时写）**：结论状态与证据强度。`conclusion` 取 `confirmed` / `provisional` / `stop-only`；`basis` 写条目 id + 决定性证据（命令输出或证据文件）；`missing` 写还缺什么才能确认（`stop-only` 也写，用于复盘）。写在收尾那条 agent 事件上；软件域不强制。
+软件面观测、按 `related_entries` 读了设备面条目的单，收尾同样写这三个字段——它的结论强度与硬件域单是同一套。
 
 **`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace——它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
 
@@ -54,17 +56,21 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 **`workload_type: unknown` 的占比是这一层的体检读数**：它按设计是保底路径（训练与推理都查），占比持续偏高说明步骤 1 那句问话没问出去，而不是"负载类型判不出来"——那时的修法是改流程，不是加词。
 
-### `reference_lookup` 事件（五触发点 + 三态）
+### `reference_lookup` 事件（五个先验触发点 + 跨面读取 + 三态）
 
 先验层的五个触发点各记一条，字段 `{action, purpose, outcome, ref_id, platform, output, reason}`；背景层允许多记一条 `new-evidence` 补查（这一次诊断上限一次，规则见 `steps/4-verify.md`）：
 
 | `purpose` | 触发点（时点） | `ref_id` |
 |---|---|---|
-| `collect` | 数据缺口：采集面（**步骤 3 候选加载后**，精度 / 性能单必留一条） | 采集面词条 id，或 `null` |
+| `collect` | 数据缺口：采集面（**步骤 3 候选加载后**，精度 / 性能单必留一条；步骤 5 未命中单发现设备面线索时也走这里） | 采集面词条 id，或 `null` |
 | `signature` | 键触发：证据里的错误码 / 故障签名 / 环境变量名 / 版本组合（步骤 2 收尾，**先于候选加载**） | 命中的族表 / 词条 id |
 | `background` | 背景层：平台 / 软件 / 工具事实（**步骤 2 收尾，与键触发同一时点，先于候选加载**；**与候选是否命中无关**；验证中出现新检索键时可补查一次） | 读到的背景词条 id，或 `null` |
 | `fix` | 修复依据：候选命中后按 `ref_knowledge.role` 或工具名取修复路径的依据（步骤 3 阶段 2.5） | 读到的词条 id，或 `null` |
 | `procedure` | 方法缺口：候选全未命中后的流程取用（步骤 5，与 `procedure_follow` 成对） | 流程词条 id |
+| `cross_domain` | 跨面读取：软件 case 确认命中后按 `related_entries` 读设备面条目（步骤 4） | 硬件条目 id |
+
+**`cross_domain` 不是先验层触发点**：它读的是知识层的硬件条目，只为记账留同一个事件形态。
+它不计入 reference 引用次数（那个数是先验词条的引用），跨面单数不在本行统计。
 
 **`background` 与 `fix` 分开记**：前者不依赖候选（未命中单同样要记），后者依赖候选（无候选即不适用）——两条合记会让"未命中单有没有读背景"这件事在数据上消失，而它是这条流程改动要检验的量。
 

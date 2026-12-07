@@ -27,6 +27,26 @@ trace 记 `{step: 4, action: run_check, check: prior_constraint, verdict: consis
 
 **`hit` 事件记 `ref_ids`**：把支撑这条 fix 的 `fix` / `background` 词条 id 写进 hit 事件的 `ref_ids`（没有就写空列表）。误诊归因按它落到具体词条；不写，这条 fix 的依据就断了线，先验层的问题也记不成 `fix_basis`。
 
+**命中后读跨面条目（`related_entries`）**：确认命中后，若该 case 带 `related_entries`，按列表读 `knowledge/hardware/` 的条目本体。
+
+取 `actions`、`evidence_commands`、`severity`、`platforms`、`variants`、`confirm_with`、`differential` 与 `evidence_level`。这是一条沉淀时写下的链接，**不要求本次材料命中条目的签名**——条目签名多是设备日志的字面量，软件面观测单本来就没有。
+
+条目的动作落在软件面（环境变量、配置、版本、参数）时，它不是设备故障知识：按软件 case 的 fix 继续，不把条目动作当硬件结论。
+
+输出语义沿用硬件域流程：
+
+- `severity` 取软件 case 与条目的最严一条。
+- 条目是 `data-loss-risk` 时整单只输出停训练、保留现场、通知 owner，软件 case 的 fix 不输出。
+- 其余情况软件 fix 在前（已验证、可逆），条目动作在后；条目缺 `confirm_with` 的决定性证据时结论状态写 `provisional`，只给一条确认命令。
+- 条目 `verified: false` 时只当线索：结论写 `provisional`、先给 `confirm_with` 的确认命令，确认后再谈动作。
+- 条目 `platforms` 与现场不匹配时动作照给，标注「该条目未在你的平台验证」，不排除。
+
+记一条 `reference_lookup`：`purpose: cross_domain`、`ref_id` 是条目 id、`outcome` 取 `hit`（读到并用了）或 `miss`（条目读不到，`reason` 写原因）。
+
+收尾时按硬件域那套写 `conclusion` / `basis` / `missing`，证据支持根因在设备面时另写 `root_cause_domain: hardware` 与 `root_cause_layer`。
+
+验证中拿到设备面决定性证据（`npu-smi` 健康 / ECC / 板卡、BMC 或 OS 设备日志、链路与供电计数器）时，按 `2-route.md` 的改判规则转硬件域。
+
 **出现新检索键时补查一次背景**：验证中看到步骤 2 时还不存在的检索键（新组件名 / 新版本 / 新平台词），且这个词在这一次诊断此前的查询里没用过 → 补查一次背景层，记一条 `reference_lookup`，`purpose: background`，`reason: "new-evidence: <新词>"`。这一次诊断最多补查一次；同一个词不重复查。
 
 **命中时的输出**：按 `6-deliver.md` 的「命中时的输出格式」给结果，别只甩 fix。

@@ -34,6 +34,10 @@
 `domain`（`hardware` / `software`）、`domain_source`（`signature` / `user` / `corrected` / `fallback`）与 `layer`（硬件域的 chip / board / server / link / power / cluster；`category` 留空）；
 顶层 `domain` 记会话最终归属，缺省不写。
 
+**改判的入口不止这一步**：步骤 3、4、5 拿到设备面决定性证据（`npu-smi` 健康 / ECC / 板卡、BMC 或 OS 设备日志、链路与供电计数器）时同样改判——`domain: hardware`、`domain_source: corrected`，读硬件域流程按命中条目给动作，并补写一条 `triage` 事件（`reason` 写改判依据）。
+被设备面证据否决的软件候选记 `run_check` 的 `prior_constraint: contradicted`，不写进 `excluded_cases`。
+改判不追溯改写步骤 2 那条 `triage`：`category` 保留（它是观测面性质），硬件域独有的 `layer` 另写。
+
 加载 `triage-tree.yaml`。它给两样东西：`workload_types:`（合法负载类型 + 每种负载类型的目录面与检索顺序）与
 `natures:`（三个性质分支：`interrupt` / `precision` / `performance`，各带 `category` 与症状正则）。
 **负载类型与性质不互相竞争**：负载类型由步骤 1 的负载类型那一行确定（材料 / 问他 / 框架名，四档见步骤 1），

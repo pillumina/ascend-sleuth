@@ -101,6 +101,8 @@ case 文件，结算就变成每次改知识条目，观测与知识本体也就
 
 同类的跨面关联还有 `related_entries`（可选）：软件 case 指向设备面条目（如 `hw-drvfw-mismatch`），表示「根因在这一层，动作看这条目」。只在根因跨到设备面、且库里**已有**对应条目时写；没有条目不要为了链接而造条目——条目要「签名唯一决定动作 + 可回放样本」两样齐。单向：条目侧不存反向字段。`id` 必须存在于非默认域的条目里，由 `verify_case_draft.py` 校验。
 
+诊断侧在候选确认命中后按它读条目（`skills/diagnose/references/steps/4-verify.md`），条目动作按硬件流程的 severity 规则输出。写侧见 `skills/to-postmortem/SKILL.md`。
+
 ### 3.7 `score_override`：{score, reason, by}
 
 要求：人工覆盖这条 case 的排序分数。三个子字段都必填——`score` 在 `[0, 1]`、`reason` 写清为什么覆盖、`by` 写谁覆盖的。
