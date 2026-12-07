@@ -24,6 +24,12 @@
 #   已结算的 session_id + feedback 事件列表 hash 不再重复累积。
 #
 # 用法（groom 周批，串行）：
+# 跨面条目回报（`feedback.entries`）：同一事件里的条目 id 一并结算成 `kind: case` 行；
+#   `not_applied` 不计 resolved / misdiagnosed，只由轨迹侧的 `cross_domain` 读取记使用次数。
+#   升级前后的窗口：带 entries 的事件 hash 含 entries，旧版本跑过的 session 若在旧版本上
+#   补过 entries，会被判「序列被改写」——**跑结算前先更新检出**。
+#
+# 用法（groom 周批，串行）：
 #   python3 scripts/settle_trace_feedback.py [--dry-run] [--apply]
 #   --dry-run（默认）：只输出将要写的行，不写任何文件
 #   --apply：追加进记录源文件 + 更新游标
@@ -220,13 +226,17 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
         for ev in st.get("trace", []):
             if ev.get("action") == "feedback":
                 out = ev.get("outcome")
-                entries = _norm_entries(ev.get("entries"))
-                if out in ("resolved", "not_resolved", "partial") or entries:
+                raw_entries = ev.get("entries")
+                raw_n = len(raw_entries) if isinstance(raw_entries, list) else 0
+                entries = _norm_entries(raw_entries)
+                if out in ("resolved", "not_resolved", "partial") or raw_n:
                     e = {"case": ev.get("case"), "outcome": out}
                     # 只在有条目回报时加 `entries`：旧事件的 hash 里没有这个键，
                     # 无条件加会让所有历史 session 被当成「序列被改写」。
                     if entries:
                         e["entries"] = entries
+                    if raw_n:
+                        e["_raw_entries"] = raw_n
                     events.append(e)
         if not events:
             continue
@@ -273,6 +283,11 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
             case_id = ev["case"]
             outcome = ev["outcome"]
             entries = ev.get("entries") or []
+            raw_n = ev.get("_raw_entries")
+            if raw_n and raw_n != len(entries):
+                print(f"[warn] {sid}: feedback.entries 有 {raw_n - len(entries)} 条不合法"
+                      f"（缺 id 或 outcome 不在四值）——本次不落地、保持待结算")
+                continue
 
             # 先解析全部目标再落地：任一目标找不到就整条事件保持待结算，
             # 避免「case 已计数、条目没落地」之后重跑时把 case 再计一次。
@@ -300,7 +315,11 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
                       f"（outcome={outcome}）")
                 continue
 
-            if case_target:
+            if case_target and outcome not in ("resolved", "not_resolved", "partial"):
+                # 非三态（如 pending）：case 不计数，等它自己的回报事件；条目结果照常落地。
+                print(f"  [skip] {sid}: case {case_id} 的 outcome={outcome!r} 不是三态，"
+                      f"不计 resolved / misdiagnosed")
+            if case_target and outcome in ("resolved", "not_resolved", "partial"):
                 _case_f, doc, _c, rel = case_target
                 is_self = outcome == "resolved" and is_self_settle(doc, case_id, sid, traces_dir)
                 slot = counts.setdefault(case_id, {"resolved": 0, "misdiagnosed": 0,

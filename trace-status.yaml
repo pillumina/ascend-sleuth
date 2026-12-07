@@ -82,6 +82,7 @@ status:
 
 # 反馈结果（命中 case 的 fix 是否生效）。**与 status 正交**：
 # status 说"这单结束了没"，outcome 说"那个 case 给的 fix 到底行不行"。
+# `not_applied` 只用于 `feedback.entries` 里逐条目的结果；顶层 `feedback.outcome` 用前四个值。
 outcome:
   - value: pending
     label: 待回报

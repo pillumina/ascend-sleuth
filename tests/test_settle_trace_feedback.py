@@ -171,6 +171,41 @@ class SettleTest(unittest.TestCase):
         self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
         self.assertEqual(self.counts("hw-not-yet")["resolved"], 1)
 
+    def test_pending_case_outcome_not_counted_but_entries_are(self):
+        """case 的 outcome 停在 pending：case 不计数，条目结果照常落地。"""
+        self.write_case()
+        self.write_entry("hw-test-entry")
+        self.write_trace_with_entries("2026-09-16-10009-consumer",
+                                      [("hw-test-entry", "resolved")], outcome="pending")
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        self.assertEqual(self.counts("SETTLE-1")["misdiagnosed"], 0)
+        self.assertEqual(self.counts("hw-test-entry")["resolved"], 1)
+
+    def test_invalid_entry_keeps_event_pending(self):
+        """entries 里有非法项：整条事件不落地并告警，不静默丢。"""
+        self.write_case()
+        (self.traces / "2026-09-16-10010-consumer.yaml").write_text(
+            "session_id: x\nstatus: resolved\ntrace:\n  - role: agent\n"
+            "    action: feedback\n    case: SETTLE-1\n    outcome: resolved\n"
+            "    entries:\n    - {id: hw-test-entry, outcome: not_aplied}\n",
+            encoding="utf-8")
+        out = self.run_settle(apply=True)
+        self.assertIn("不合法", out)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+
+    def test_cursor_rebuild_ignores_not_applied(self):
+        """游标复核路径同样不能把 not_applied 算成误诊。"""
+        self.write_case()
+        self.write_entry("hw-test-entry")
+        self.write_trace_with_entries("2026-09-16-10011-consumer",
+                                      [("hw-test-entry", "not_applied")])
+        self.run_settle(apply=True)
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        rows = stf._case_rows_from_cursor(state.get("_trace_feedback") or {})
+        self.assertEqual(rows["hw-test-entry"]["misdiagnosed"], 0)
+        self.assertEqual(rows["hw-test-entry"]["resolved"], 0)
+
     # ---------------------------------------------------------------- 自证口径
     def test_source_session_self_resolved_does_not_touch_resolved(self):
         """来源 session 自己的 resolve = 自证：记 self_resolved，resolved 保持不动。"""
