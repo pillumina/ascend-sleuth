@@ -39,6 +39,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from typing import Optional
 
 import yaml
 
@@ -205,7 +206,7 @@ def _find_case(kb_root: Path, case_id: str):
 
 
 def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
-           kb_root: Path = Path("knowledge"), migrate_from=None, run: str | None = None) -> int:
+           kb_root: Path = Path("knowledge"), migrate_from=None, run: Optional[str] = None) -> int:
     state, migrated = load_cursors(state_path, migrate_from)
     # 结算游标 v3：{session_id: {"events": [hash...], "applied": [下标...],
     #                            "landed": [{case, outcome, self}...], "settled_at": iso}}

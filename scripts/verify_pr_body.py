@@ -18,6 +18,8 @@
 
 import re
 from _cli import main_entry
+from typing import Optional
+
 import sys
 
 # 模板 → 必含的"## "区块锚点（流程完整性的最小集；Agent 意见区块不在此列）
@@ -39,7 +41,7 @@ TEMPLATE_HINTS = {
 }
 
 
-def detect_template(body: str) -> str | None:
+def detect_template(body: str) -> Optional[str]:
     best, best_score = None, 0
     for tpl, hints in TEMPLATE_HINTS.items():
         score = sum(1 for h in hints if h in body)

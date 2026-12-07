@@ -52,6 +52,7 @@ import sys
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Dict, Optional, Set
 
 import yaml
 
@@ -168,10 +169,10 @@ def local_src_cache(traces_root: Path, item: dict):
     return d.is_dir()
 
 
-_TERMINAL_CACHE: dict[Path, set[str] | None] = {}
+_TERMINAL_CACHE: Dict[Path, Optional[Set[str]]] = {}
 
 
-def terminal_statuses(root: Path | None = None) -> set[str] | None:
+def terminal_statuses(root: Optional[Path] = None) -> Optional[Set[str]]:
     """终态集合读 `trace-status.yaml`，不在代码里另写一份词表；读不到返回 None。
 
     `root` 由调用方给（`traces_root.parent`，即主检出）；缺省用脚本所在检出。
@@ -188,7 +189,7 @@ def terminal_statuses(root: Path | None = None) -> set[str] | None:
     return _TERMINAL_CACHE[key]
 
 
-def derive_needs(doc: dict, root: Path | None = None) -> list:
+def derive_needs(doc: dict, root: Optional[Path] = None) -> list:
     """接手方"该先问什么"：只取当前这一次提问，不把历史缺口全倒出来。
 
     终态单没有"接着问"这件事，返回空——`resolved` 单里那些 `evidence.missing` 是当时提过、
@@ -235,7 +236,7 @@ def derive_intent(doc: dict, cli_intent: str):
 
 
 def build_manifest(doc, sid, traces_root, args, included, omitted, report_rel, current_rev, src_refs,
-                   kb_root: Path | None = None):
+                   kb_root: Optional[Path] = None):
     notes = []
     redaction_state = "none"
     if any(f["kind"] == "evidence" for f in included):
