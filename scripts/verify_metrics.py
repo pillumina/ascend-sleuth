@@ -51,6 +51,8 @@ LIVE_FIELDS = {
     # 消费点分布不进快照时，「未命中单有没有读背景」这类流程改动的效果没有周期读端。
     # 下面 triage_miss_* 与本行两个 reference_* 都属白名单没跟上——补上，否则下一期快照被本脚本拦下。
     "reference_outcomes", "reference_purposes",
+    # 跨面读取（trace_metrics.py，ADR 0015）：链接被用上的 session 数、根因跨面但无链接的 session 数。
+    "cross_domain_sessions", "cross_domain_unlinked",
     "triage_miss_classes", "triage_miss_sessions",
     # 零执行评估所需的记录（trace_metrics.py，EV-2026-168）：停止原因分布、未记录数、
     # 同批并发标记与候选全集的事件计数、字段违规。白名单没跟上 = 下一期快照被本脚本拦下。

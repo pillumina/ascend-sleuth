@@ -1925,7 +1925,9 @@ return {
             return top.concat(inner).filter((u, k, a) => a.indexOf(u) === k)
           })(),
         }))
-        const refCount = trace.filter(t => t && t.action === 'reference_lookup').length
+        // 跨面读取读的是知识层条目，不是先验引用：与 trace_metrics 的引用次数保持一致
+        const refCount = trace.filter(t => t && t.action === 'reference_lookup'
+          && t.purpose !== 'cross_domain' && t.outcome !== 'skipped').length
         const sed = readSedimented(doc)
         const cands = Array.isArray(doc.sediment_candidates) ? doc.sediment_candidates : []
         // 定位结论的落点：`conclusion: true` 是显式标记；否则退到一条约定——**人读视图里可见的最后一条**

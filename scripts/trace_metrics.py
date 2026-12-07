@@ -302,6 +302,11 @@ def _compute_metrics(states: list, by_case: dict):
     ref_outcomes = {}
     outcome_bad = []
 
+    # 跨面读取（ADR 0015 决定七）：读了设备面条目的 session 数 / 根因在设备面但没有链接可循的
+    # session 数。前者看链接有没有被用上，后者看写侧有没有缺口；都按 session 计。
+    cross_domain_sessions = 0
+    cross_domain_unlinked = 0
+
     # 外部查证（可选插件能力）：事件按 capability 计数；顶层 external_evidence 记工具在不在。
     # 没有这一层时，"没有 external_lookup 事件"分不清是没开还是没用到。
     external_calls = []
@@ -381,6 +386,25 @@ def _compute_metrics(states: list, by_case: dict):
                 kb_merge_ff += 1
             elif not (isinstance(kb_merge, str) and kb_merge in KNOWN_KB_MERGE):
                 record_bad.append(f"{sid}: kb_merge 应为 'ff-only' 或 'none'（{kb_merge!r}）")
+        # 根因跨面只在顶层写两种取值；大写、空格、非字符串归一后仍不合法记违规，
+        # 不让写侧错误在两列里静默消失（右列本来就是为暴露写侧缺口建的）。
+        rc_domain = st.get("root_cause_domain")
+        rc_norm = None
+        if rc_domain not in (None, ""):
+            rc_norm = rc_domain.strip().lower() if isinstance(rc_domain, str) else None
+            if rc_norm not in ("hardware", "software"):
+                record_bad.append(f"{sid}: root_cause_domain 应为 hardware / software（{rc_domain!r}）")
+                rc_norm = None
+        # skipped 是"没查"，不是"读过了"：它不能把这一单算成读了条目。
+        has_cross = any(t.get("action") == "reference_lookup"
+                        and t.get("purpose") == "cross_domain"
+                        and t.get("outcome") != "skipped" for t in trace)
+        if has_cross:
+            cross_domain_sessions += 1
+        elif rc_norm == "hardware":
+            # 根因跨面、本单又没有读到条目：链接没写，或写了但诊断没走到（本列不分这两种）
+            cross_domain_unlinked += 1
+
         # category 归属：首个 triage / triage_semantic 事件的 category（该 session 路由结果）
         cat = next(
             (t.get("category") for t in trace
@@ -612,6 +636,9 @@ def _compute_metrics(states: list, by_case: dict):
         # 挪到"步骤 2 收尾（先于候选加载）"之后，**未命中路径有没有读背景**只能靠这个分布看——
         # 它此前只进人读 markdown、没进快照，于是流程改动的效果没有周期读端。
         "reference_purposes": ref_purposes or None,
+        # 跨面读取（ADR 0015 决定七）：链接被用上的 session 数 / 根因跨面但无链接的 session 数
+        "cross_domain_sessions": cross_domain_sessions,
+        "cross_domain_unlinked": cross_domain_unlinked,
         "reference_detail": {rid: {"hits": h, "resolved": ref_resolved.get(rid, 0)}
                              for rid, h in sorted(ref_hits.items(), key=lambda x: -x[1])} or None,
         # 零执行评估所需的记录（EV-2026-168）：停止原因分布、两类事件计数与字段违规。
@@ -661,6 +688,8 @@ def _compute_metrics(states: list, by_case: dict):
         "ref_purposes": ref_purposes,
         "purpose_bad": purpose_bad,
         "ref_outcomes": ref_outcomes,
+        "cross_domain_sessions": cross_domain_sessions,
+        "cross_domain_unlinked": cross_domain_unlinked,
         "outcome_bad": outcome_bad,
         "external_framework_bad": external_framework_bad,
         "source_events": source_events,
@@ -849,6 +878,8 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
     ref_purposes = detail["ref_purposes"]
     purpose_bad = detail["purpose_bad"]
     ref_outcomes = detail["ref_outcomes"]
+    cross_domain_sessions = detail["cross_domain_sessions"]
+    cross_domain_unlinked = detail["cross_domain_unlinked"]
     outcome_bad = detail["outcome_bad"]
     source_events = detail["source_events"]
     source_repos = detail["source_repos"]
@@ -952,6 +983,10 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
             )
     else:
         rows.append("| reference 引用 | 0——先验知识层刚建立（ADR-0008），trace 尚未积累 reference_lookup 事件 |")
+    # 跨面读取（ADR 0015）：两个数都按 session 计；没有样本时如实写 0，不隐去这一行
+    rows.append(
+        "| 跨面读取（读条目 / 根因跨面未读条目） | "
+        f"{cross_domain_sessions} / {cross_domain_unlinked} |")
     if show_source_usage:
         if source_events:
             repo_summary = "、".join(f"{repo} {count}" for repo, count in

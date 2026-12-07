@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:ce2acf3b6045)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:edebcc1c4157)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:ce2acf3b6045) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:edebcc1c4157) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.7'
+    const PANEL_VERSION = '0.11.8'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -2033,7 +2033,9 @@ return {
             return top.concat(inner).filter((u, k, a) => a.indexOf(u) === k)
           })(),
         }))
-        const refCount = trace.filter(t => t && t.action === 'reference_lookup').length
+        // 跨面读取读的是知识层条目，不是先验引用：与 trace_metrics 的引用次数保持一致
+        const refCount = trace.filter(t => t && t.action === 'reference_lookup'
+          && t.purpose !== 'cross_domain' && t.outcome !== 'skipped').length
         const sed = readSedimented(doc)
         const cands = Array.isArray(doc.sediment_candidates) ? doc.sediment_candidates : []
         // 定位结论的落点：`conclusion: true` 是显式标记；否则退到一条约定——**人读视图里可见的最后一条**

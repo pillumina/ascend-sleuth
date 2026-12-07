@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:c70051c0210f)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:7e058b7df92c)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:342f3dd341cb)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:c70051c0210f) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:7e058b7df92c) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -459,6 +459,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 它回答"为什么要查这条"，是判断检索是否对路的一半信息，所以给人读名而不是原词。
     const PURPOSE_LABELS = {
       collect: '采集面', signature: '签名触发', fix: '修复依据', background: '背景', procedure: '流程',
+      cross_domain: '跨面读取',
     }
     // 先验引用的**三态**（trace 的 `reference_lookup.outcome`）：命中 / 查了没命中 / 没查（并写了理由）。
     // 三态是这块界面的主角——"查了没命中"与"根本没查"在纯列表里同形，而它们指向完全不同的改进动作
@@ -474,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.7'
+    const PANEL_VERSION = '0.11.8'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -508,6 +509,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       candidate_recall: '候选覆盖', rank_distribution: '命中排名',
       cross_replay_rank1: '交叉回放 rank1', golden_suite: '黄金套件',
       capacity_by_ns: '容量（按命名空间）', case_total: 'case 总数', reference_total: 'reference 总数',
+      cross_domain_sessions: '跨面读取', cross_domain_unlinked: '根因跨面未读条目',
     }
     const CATEGORY_LABELS = { interrupt: 'interrupt', precision: 'precision', performance: 'performance' }
     // 域与层级：枚举名不上屏，按中文标签展示；未知取值原样透出，别把它藏成「—」。
@@ -2047,7 +2049,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                   // 引用计数归这里：它是 trace 事件的统计（reference_lookup 的条数），
                   // 与卡上任何一块"沉淀"都不是一回事——放沉淀块旁边会被读成"reference 也沉淀了"。
                   steps.refCount > 0 ? React.createElement('span', {
-                    title: 'trace 里取用先验知识的次数（reference_lookup 事件条数）——这是"用了几次"，不是"沉淀了几条"',
+                    title: 'trace 里取用先验知识的次数（reference_lookup 事件条数，不含跨面读取与未查）——这是"用了几次"，不是"沉淀了几条"',
                     style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--t-tiny)', color: T.text2 },
                   },
                     React.createElement(Dot, { color: 'var(--acc-purple)' }),
