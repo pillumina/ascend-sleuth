@@ -185,11 +185,13 @@ class FactsTest(Fixture):
         进了 ref_ids 会被 normalize 报成「归不到任何词条 id」，让周批多出无意义的告警。
         """
         facts = tea.trace_facts({"trace": [
+            {"role": "agent", "action": "reference_lookup", "ref_id": "ref-normal",
+             "purpose": "fix", "outcome": "hit"},
             {"role": "agent", "action": "reference_lookup", "ref_id": "hw-drvfw-mismatch",
              "purpose": "cross_domain", "outcome": "hit"},
         ]})
-        self.assertEqual(facts["refs"], {})
-        self.assertEqual(facts["ref_ids"], [])
+        self.assertEqual(list(facts["refs"]), ["ref-normal"])
+        self.assertEqual(facts["ref_ids"], ["ref-normal"])
 
     def test_strength_self_report_when_source_session_settled_it(self):
         facts = tea.trace_facts(TRACE)

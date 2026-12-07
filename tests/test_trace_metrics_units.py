@@ -451,12 +451,11 @@ class ExternalCapabilityRegistryTest(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CrossDomainLookupTest(unittest.TestCase):
-    """跨面读取不属于先验引用：不进 reference 的引用次数 / 三态 / 消费点 / ref 表。"""
+    """跨面读取不属于先验引用：不进 reference 的引用次数 / 三态 / 消费点 / ref 表。
+
+    同一单里放一条普通先验引用作对照——只断言「没有数据」的测试在实现整体失效时也会通过。
+    """
 
     def test_cross_domain_lookup_is_not_a_reference_hit(self):
         state = {
@@ -465,12 +464,32 @@ class CrossDomainLookupTest(unittest.TestCase):
                 {"action": "triage", "routed": ["inference/vllm-ascend"],
                  "category": "interrupt"},
                 {"action": "hit", "case": "CASE-A"},
+                {"action": "reference_lookup", "ref_id": "REF-NORMAL",
+                 "outcome": "hit", "purpose": "fix"},
                 {"action": "reference_lookup", "ref_id": "hw-drvfw-mismatch",
                  "outcome": "hit", "purpose": "cross_domain"},
             ],
         }
         m, detail = TM._compute_metrics([state], {})
-        self.assertIsNone(m["reference"])
-        self.assertIsNone(m["reference_detail"])
-        self.assertIsNone(m["reference_purposes"])
-        self.assertEqual(detail["ref_hits"], {})
+        self.assertEqual(m["reference"], {"hits": 1, "refs": 1})
+        self.assertEqual(m["reference_detail"], {"REF-NORMAL": {"hits": 1, "resolved": 1}})
+        self.assertEqual(m["reference_purposes"], {"fix": 1})
+        self.assertEqual(detail["ref_hits"], {"REF-NORMAL": 1})
+
+    def test_cross_domain_outcome_and_purpose_still_checked(self):
+        """跳过的只是统计，不是词表检查：写错的 outcome / purpose 仍要报违规。"""
+        state = {"session_id": "x2", "trace": [
+            {"action": "reference_lookup", "ref_id": "hw-a",
+             "purpose": "cross_domain", "outcome": "used"},
+            {"action": "reference_lookup", "ref_id": "hw-b",
+             "purpose": "Cross_Domain", "outcome": "hit"},
+        ]}
+        m, detail = TM._compute_metrics([state], {})
+        # outcome 写错的 cross_domain 仍然跳过；purpose 写错的不是 cross_domain，按普通引用计入
+        self.assertEqual(m["reference"], {"hits": 1, "refs": 1})
+        self.assertTrue(any("used" in b for b in detail["outcome_bad"]))
+        self.assertTrue(any("Cross_Domain" in b for b in detail["purpose_bad"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

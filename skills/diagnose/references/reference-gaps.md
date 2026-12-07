@@ -12,6 +12,8 @@
 | 判断缺口（修复依据） | 候选命中，要给修复路径的依据 | 步骤 3 阶段 2.5 | `purpose: fix` |
 | 方法缺口 | 候选全未命中、需要"这类问题怎么查" | 步骤 5 | `purpose: procedure` |
 
+跨面读取（`purpose: cross_domain`）不在本表：它读的是知识层硬件条目，不是先验词条；消费点在步骤 4 的 `related_entries`（见 `steps/4-verify.md`）。
+
 **每个触发点都留 `outcome: hit|miss|skipped` 三态**（`skipped` 必须写理由）——不查不记录时，"查了没有"与"根本没查"在数据上同形，消费率无法归因。背景层允许一次 `new-evidence` 补查（规则见 `steps/4-verify.md`），它在消费点分布里同样计一条 `background`。时点为什么定在这里见 `steps/2-route.md` 的「为什么提前到这里」。
 
 ## 数据缺口（探询）
