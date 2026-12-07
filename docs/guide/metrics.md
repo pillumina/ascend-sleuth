@@ -154,41 +154,14 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 
 ### 快照 schema（`metrics/timeline.yaml`）
 
-每个 period 条目结构固定（由 `trace_metrics.py --emit-yaml` 生成骨架，人复核后 append）：
+每个 period 条目结构固定，字段清单与形状不在本文抄示例，现查：
 
-```yaml
-periods:
-  - period: "2026-W36-live-0829"      # 趋势锚点，必须全局唯一；live 期号规则见下
-    kind: live                      # live（活诊断周期快照）| replay（回放评估）| example（示例）
-    title: "本期诊断指标"
-    recorded_at: "2026-08-29"       # 人复核日期（不可自动戳）
-    source: "metrics_snapshot.py 组装（诊断侧+结构侧+内容流程侧）"
-    sources:                        # 逐块出处（组装命令写入；手写快照可省）
-      diagnose_side: "trace_metrics.py（traces/*.yaml ← 主检出，12 个 session）"
-      structural_side: "index_counts.py 现算 + verify_references.py"
-      content_flow_side: "log_skill_exec.py → tail_exec_log.py"
-    metrics:
-      sessions_total: 12
-      tier2_hit: 3
-      routed_accuracy: {ok: 2, total: 3}
-      misdiagnosis_rate: {ok: 1, total: 3}
-      by_category_hit: {interrupt: {hit: 1, total: 1}}
-      attribution_ratio: {case_error: 1, execution_error: 0}
-      confidence_distribution: {low: 19, total: 42}
-      feedback_capture: {resolved: 1, not_resolved: 1, partial: 0}
-      trace_completeness: {ok: 2, total: 3}
-      vocab_compliance: {ok: 22, total: 22}
-      tier3: {used: 0, saved: 0}
-      reference: {hits: 1, refs: 1}
-      case_total: 158                        # 结构侧
-      reference_total: 130
-      capacity_by_ns: {inference/vllm-ascend: {interrupt: {count: 85, cap: 30}}}
-      content_flow_runs: 4                   # 内容流程侧
-      evolve_check_runs: 1
-      evolve_check_no_signal: 1
-    notes: |
-      # 人复核时补充本期解读（miss 归因、异常说明、非指标信息），可多行
+```bash
+python3 scripts/metrics_snapshot.py --kind live   # 实产一份新快照骨架（字段、结构以它为准，生成 metrics/timeline.d/ 源文件）
+python3 scripts/build_timeline.py --check          # 源与生成物 metrics/timeline.yaml 一致性（CI 同款）
+grep -n "白名单" scripts/verify_metrics.py   # live 指标字段白名单与结构校验规则的实现处
 ```
+
 
 规则：
 - 源与生成物：`metrics/timeline.d/<期号>.yaml` 是源（一期一个文件，各人各写一个不互相覆盖）；
@@ -274,7 +247,7 @@ periods:
 | 面 | 判据（gates.yaml） | 说明 |
 |---|---|---|
 | 新鲜度 | `live_snapshot_max_age_days` / `structural_max_age_days` / `entry_activity_stale_days` | 超期 = 趋势断档（实测：结构侧 10 天没进快照）。`entry_activity_stale_days`（dimension `entry_activity_age_days`）判的是条目使用记录的新鲜度：记录越旧，排序越像在按很久以前的表现排，体检输出里的「记录层」一行报出它 |
-| 越界 | `cell_read_soft_tok`(>8000) / `cell_read_hard_tok`(>=20000) / `fallback_read_soft_tok`(>8000) / `fallback_read_hard_tok`(>=20000) / `feedback_capture_floor`(<=0) | 每条带 `meaning` 与 `action`，报告直接给下一步。容量线按实读 token 判（现算 `scripts/index_read_cost.py`），不按条数——条数只是代理量，实测每条 177 token 而旧政策按 70 估。两条读取路径各判一条线：类视图（category 已定）与 ns 兜底视图（category 未定才读）；先验层与阶段二候选全文只量不判（见下） |
+| 越界 | dimension 清单与阈值现查：`grep -B1 -A4 "dimension:" metrics/gates.yaml`（数值与比较符以该文件为准，本文不抄） | 每条带 `meaning` 与 `action`，报告直接给下一步。容量线按实读 token 判（现算 `scripts/index_read_cost.py`），不按条数——条数只是代理量，实测每条 177 token 而旧政策按 70 估。两条读取路径各判一条线：类视图（category 已定）与 ns 兜底视图（category 未定才读）；先验层与阶段二候选全文只量不判（见下） |
 | 可解读性 | `readability` 规则（如 `source_nonzero`） | 分母/来源无数据时把指标标成不可解读，禁止把 `0/N` 读成"零问题" |
 
 ### 一次诊断的读入账：四个分项，线只加在有证据的地方
@@ -283,8 +256,8 @@ periods:
 
 | 分项 | 何时读 | 判线 |
 |---|---|---|
-| 类视图 `knowledge/_index/<ns>__<category>.list` | category 判出来时（命中路径） | 软 8000 / 硬 20000 |
-| 兜底视图 `knowledge/_index/<ns>.list` | category 没判出来时 | 同一条线（数值同一套推导，单列 dimension 让"哪条路径越线"看得出来） |
+| 类视图 `knowledge/_index/<ns>__<category>.list` | category 判出来时（命中路径） | 现查 `metrics/gates.yaml` 的 `cell_read_soft_tok` / `cell_read_hard_tok` |
+| 兜底视图 `knowledge/_index/<ns>.list` | category 没判出来时 | 同一条线（`fallback_read_soft_tok` / `fallback_read_hard_tok`；单列 dimension 让"哪条路径越线"看得出来，数值现查 `metrics/gates.yaml`） |
 | 先验层（背景索引整读 / 流程选择器 / 分片 / 错误族表） | 步骤 2 收尾与步骤 5 | 不判：检索式读取（一次 grep + ≤5 行），成本不随库大小线性涨 |
 | 阶段二候选全文（≤5 条） | 候选验证 | 不判：上限是"读几条候选"，压低字数等于压低证据量 |
 
