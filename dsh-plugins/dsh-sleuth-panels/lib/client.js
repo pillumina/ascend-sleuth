@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:abf94d7eea66)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:de33f0347f38)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:342f3dd341cb)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:abf94d7eea66) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:de33f0347f38) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -509,7 +509,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       candidate_recall: '候选覆盖', rank_distribution: '命中排名',
       cross_replay_rank1: '交叉回放 rank1', golden_suite: '黄金套件',
       capacity_by_ns: '容量（按命名空间）', case_total: 'case 总数', reference_total: 'reference 总数',
-      cross_domain_sessions: '跨面读取（读条目）', cross_domain_unlinked: '根因跨面·无链接',
+      cross_domain_sessions: '跨面读取', cross_domain_unlinked: '根因跨面无链接',
     }
     const CATEGORY_LABELS = { interrupt: 'interrupt', precision: 'precision', performance: 'performance' }
     // 域与层级：枚举名不上屏，按中文标签展示；未知取值原样透出，别把它藏成「—」。

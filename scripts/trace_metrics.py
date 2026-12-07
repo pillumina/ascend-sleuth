@@ -386,12 +386,23 @@ def _compute_metrics(states: list, by_case: dict):
                 kb_merge_ff += 1
             elif not (isinstance(kb_merge, str) and kb_merge in KNOWN_KB_MERGE):
                 record_bad.append(f"{sid}: kb_merge 应为 'ff-only' 或 'none'（{kb_merge!r}）")
+        # 根因跨面只在顶层写两种取值；大写、空格、非字符串归一后仍不合法记违规，
+        # 不让写侧错误在两列里静默消失（右列本来就是为暴露写侧缺口建的）。
+        rc_domain = st.get("root_cause_domain")
+        rc_norm = None
+        if rc_domain not in (None, ""):
+            rc_norm = rc_domain.strip().lower() if isinstance(rc_domain, str) else None
+            if rc_norm not in ("hardware", "software"):
+                record_bad.append(f"{sid}: root_cause_domain 应为 hardware / software（{rc_domain!r}）")
+                rc_norm = None
+        # skipped 是"没查"，不是"读过了"：它不能把这一单算成读了条目。
         has_cross = any(t.get("action") == "reference_lookup"
-                        and t.get("purpose") == "cross_domain" for t in trace)
+                        and t.get("purpose") == "cross_domain"
+                        and t.get("outcome") != "skipped" for t in trace)
         if has_cross:
             cross_domain_sessions += 1
-        elif st.get("root_cause_domain") == "hardware":
-            # 根因跨面、但本单没有跨面读取：写侧缺链接（或诊断没走到链接那一步）
+        elif rc_norm == "hardware":
+            # 根因跨面、本单又没有读到条目：链接没写，或写了但诊断没走到（本列不分这两种）
             cross_domain_unlinked += 1
 
         # category 归属：首个 triage / triage_semantic 事件的 category（该 session 路由结果）
@@ -974,7 +985,7 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
         rows.append("| reference 引用 | 0——先验知识层刚建立（ADR-0008），trace 尚未积累 reference_lookup 事件 |")
     # 跨面读取（ADR 0015）：两个数都按 session 计；没有样本时如实写 0，不隐去这一行
     rows.append(
-        "| 跨面单（读了设备面条目 / 根因跨面但无链接） | "
+        "| 跨面读取（读条目 / 根因跨面无链接） | "
         f"{cross_domain_sessions} / {cross_domain_unlinked} |")
     if show_source_usage:
         if source_events:
