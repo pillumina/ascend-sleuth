@@ -23,11 +23,10 @@
 #   （本机运行时件，锚主检出、gitignored——进 git 会让每次结算都变成一次 PR）。
 #   已结算的 session_id + feedback 事件列表 hash 不再重复累积。
 #
-# 用法（groom 周批，串行）：
 # 跨面条目回报（`feedback.entries`）：同一事件里的条目 id 一并结算成 `kind: case` 行；
 #   `not_applied` 不计 resolved / misdiagnosed，只由轨迹侧的 `cross_domain` 读取记使用次数。
-#   升级前后的窗口：带 entries 的事件 hash 含 entries，旧版本跑过的 session 若在旧版本上
-#   补过 entries，会被判「序列被改写」——**跑结算前先更新检出**。
+#   升级窗口：旧版本会忽略 entries 直接结算三态事件，升级后 hash 里多了 entries，
+#   这些 session 会被判「序列被改写」——**跑结算前先更新检出**。
 #
 # 用法（groom 周批，串行）：
 #   python3 scripts/settle_trace_feedback.py [--dry-run] [--apply]
@@ -227,7 +226,7 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
             if ev.get("action") == "feedback":
                 out = ev.get("outcome")
                 raw_entries = ev.get("entries")
-                raw_n = len(raw_entries) if isinstance(raw_entries, list) else 0
+                raw_n = len(raw_entries) if isinstance(raw_entries, list) else (1 if raw_entries else 0)
                 entries = _norm_entries(raw_entries)
                 if out in ("resolved", "not_resolved", "partial") or raw_n:
                     e = {"case": ev.get("case"), "outcome": out}
@@ -286,7 +285,8 @@ def settle(traces_dir: Path, state_path: Path, apply: bool, root: Path,
             raw_n = ev.get("_raw_entries")
             if raw_n and raw_n != len(entries):
                 print(f"[warn] {sid}: feedback.entries 有 {raw_n - len(entries)} 条不合法"
-                      f"（缺 id 或 outcome 不在四值）——本次不落地、保持待结算")
+                      f"（缺 id、不是列表项，或 outcome 不在四值）——本次不落地、保持待结算；"
+                      f"改正后若报「序列被改写」，删掉 .settle-state.json 里该 session 的游标条目再重跑")
                 continue
 
             # 先解析全部目标再落地：任一目标找不到就整条事件保持待结算，
