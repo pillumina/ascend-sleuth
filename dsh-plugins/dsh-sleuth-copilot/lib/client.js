@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.26.0'
+    const PLUGIN_VERSION = '0.27.0'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -1351,8 +1351,9 @@ window.__ModuleLoader__.load({
 
     // ── 样式 ────────────────────────────────────────────────────────────────
     const CSS = [
-      '.scp-root,.scp-pal,.scp-tool-btn{--scp-surface:#ffffff;--scp-surface-2:#f6f7f9;--scp-surface-3:#eceff4;--scp-border:#e5e8ee;--scp-border-strong:#d7dce5;--scp-text:#1a1f29;--scp-muted:#647082;--scp-faint:#98a2b3;--scp-accent:#3b63e0;--scp-accent-soft:#eef2fe;--scp-accent-line:#c9d5fb;--scp-on-accent:#ffffff;--scp-ok:#0e8a5f;--scp-ok-soft:#e7f6ef;--scp-warn:#b25e09;--scp-warn-soft:#fdf2e4;--scp-bad:#c42b1c;--scp-bad-soft:#fdecea;--scp-idle:#647082;--scp-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 30px -20px rgba(16,24,40,.22);--scp-fs-cap:10.5px;--scp-fs-meta:11px;--scp-fs-label:11.5px;--scp-fs-sm:12px;--scp-fs-body:12.5px;--scp-fs-row:13px;--scp-fs-title:15px;--scp-fw-regular:400;--scp-fw-medium:500;--scp-fw-semi:600;--scp-fw-bold:650;--scp-lh-tight:1.35;--scp-lh-base:1.55;--scp-lh-prose:1.75;--scp-sp-1:4px;--scp-sp-2:8px;--scp-sp-3:12px;--scp-sp-4:16px;--scp-sp-5:20px;--scp-sp-6:24px;}',
-      'body[data-ds-dark-theme] .scp-root,body[data-ds-dark-theme] .scp-pal,body[data-ds-dark-theme] .scp-tool-btn,[data-theme="dark"] .scp-root,[data-theme="dark"] .scp-pal,[data-theme="dark"] .scp-tool-btn{--scp-surface:#1c1f26;--scp-surface-2:#242832;--scp-surface-3:#2e333e;--scp-border:#2e3441;--scp-border-strong:#3d4553;--scp-text:#eaedf3;--scp-muted:#a6afbd;--scp-faint:#7a8494;--scp-accent:#8aa5ff;--scp-accent-soft:rgba(138,165,255,.14);--scp-accent-line:rgba(138,165,255,.3);--scp-on-accent:#10131a;--scp-ok:#45d08a;--scp-ok-soft:rgba(69,208,138,.12);--scp-warn:#f5b34a;--scp-warn-soft:rgba(245,179,74,.12);--scp-bad:#f0796e;--scp-bad-soft:rgba(240,121,110,.12);--scp-idle:#6f7886;--scp-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 36px -20px rgba(0,0,0,.7);}',
+      // 中性色跟随宿主主题变量（dsw alias），宿主没定义时退回本插件字面量；语义 tone 色保持自有。
+      '.scp-root,.scp-pal,.scp-tool-btn{--scp-surface:var(--dsw-alias-bg-l1,#ffffff);--scp-surface-2:var(--dsw-alias-bg-l2,#f6f7f9);--scp-surface-3:var(--dsw-alias-bg-l3,#eceff4);--scp-border:var(--dsw-alias-border-l2,#e5e8ee);--scp-border-strong:var(--dsw-alias-border-l3,#d7dce5);--scp-text:var(--dsw-alias-label-primary,#1a1f29);--scp-muted:var(--dsw-alias-label-secondary,#647082);--scp-faint:var(--dsw-alias-label-tertiary,#7f8ba0);--scp-idle:var(--dsw-alias-label-secondary,#647082);--scp-accent:#3b63e0;--scp-accent-soft:#eef2fe;--scp-accent-line:#c9d5fb;--scp-on-accent:#ffffff;--scp-ok:#0e8a5f;--scp-ok-soft:#e7f6ef;--scp-warn:#b25e09;--scp-warn-soft:#fdf2e4;--scp-bad:#c42b1c;--scp-bad-soft:#fdecea;--scp-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 30px -20px rgba(16,24,40,.22);--scp-fs-cap:10.5px;--scp-fs-meta:11px;--scp-fs-label:11.5px;--scp-fs-sm:12px;--scp-fs-body:12.5px;--scp-fs-row:13px;--scp-fs-title:15px;--scp-fw-regular:400;--scp-fw-medium:500;--scp-fw-semi:600;--scp-fw-bold:650;--scp-lh-tight:1.35;--scp-lh-base:1.55;--scp-lh-prose:1.75;--scp-sp-1:4px;--scp-sp-2:8px;--scp-sp-3:12px;--scp-sp-4:16px;--scp-sp-5:20px;--scp-sp-6:24px;}',
+      'body[data-ds-dark-theme] .scp-root,body[data-ds-dark-theme] .scp-pal,body[data-ds-dark-theme] .scp-tool-btn,[data-theme="dark"] .scp-root,[data-theme="dark"] .scp-pal,[data-theme="dark"] .scp-tool-btn{--scp-surface:var(--dsw-alias-bg-l1,#1c1f26);--scp-surface-2:var(--dsw-alias-bg-l2,#242832);--scp-surface-3:var(--dsw-alias-bg-l3,#2e333e);--scp-border:var(--dsw-alias-border-l2,#2e3441);--scp-border-strong:var(--dsw-alias-border-l3,#3d4553);--scp-text:var(--dsw-alias-label-primary,#eaedf3);--scp-muted:var(--dsw-alias-label-secondary,#a6afbd);--scp-faint:var(--dsw-alias-label-tertiary,#8d97a7);--scp-idle:var(--dsw-alias-label-secondary,#6f7886);--scp-accent:#8aa5ff;--scp-accent-soft:rgba(138,165,255,.14);--scp-accent-line:rgba(138,165,255,.3);--scp-on-accent:#10131a;--scp-ok:#45d08a;--scp-ok-soft:rgba(69,208,138,.12);--scp-warn:#f5b34a;--scp-warn-soft:rgba(245,179,74,.12);--scp-bad:#f0796e;--scp-bad-soft:rgba(240,121,110,.12);--scp-idle:#6f7886;--scp-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 36px -20px rgba(0,0,0,.7);}',
       '.scp-root{position:relative;container-type:inline-size;width:calc(100% - 2 * var(--dsh-composer-side-clearance, 0px));max-width:var(--dsh-composer-card-max-width, 100%);margin:0 auto;box-sizing:border-box;font-family:inherit;color:var(--scp-text);--scp-tone:var(--scp-accent);}',
       // 浮层改成向下展开时会盖到输入卡上；状态条是输入卡前面的兄弟节点，抬一层才点得到。
       '.scp-root[data-popover-down="true"]{z-index:9;}',
@@ -1747,6 +1748,9 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
 .scp-sed-step[data-state="blocked"] .scp-sed-step-dot{border-color:var(--scp-bad);background:var(--scp-bad-soft);}
 .scp-sed-step[data-state="unknown"] .scp-sed-step-dot{border-style:dashed;border-color:var(--scp-border-strong);background:var(--scp-surface-2);}
 .scp-sed-step-label{font-size:var(--scp-fs-label);font-weight:var(--scp-fw-medium);line-height:var(--scp-lh-tight);color:var(--scp-muted);text-align:center;white-space:nowrap;}
+/* 沉淀五步轨的节点可聚焦：hover/title 之外，键盘 Tab 上来也读得到每步的时间与凭据。 */
+.scp-sed-step{cursor:default;border-radius:6px;}
+.scp-sed-step:focus-visible{outline:2px solid var(--scp-accent);outline-offset:2px;}
 .scp-sed-step[data-state="done"] .scp-sed-step-label,.scp-sed-step[data-state="current"] .scp-sed-step-label{color:var(--scp-text);}
 .scp-sed-step[data-state="current"] .scp-sed-step-label{font-weight:var(--scp-fw-semi);}
 .scp-sed-step-note{font-size:var(--scp-fs-cap);line-height:var(--scp-lh-tight);color:var(--scp-muted);text-align:center;white-space:nowrap;}
@@ -2528,7 +2532,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       }
     }
 
-    // 案例标题：状态条与总览显示给人看的一句话；单号只进 tooltip 与详情。
+    // dock 标题维持案例一句话（截断交给 CSS）：短标题「负载 · 平台」试过一轮，扫读面
+    // 认不出是哪一单，撤回；平台 / 框架已在第二行 meta 里。
     // 案例标题：状态条与工作台显示给人看的一句话；单号只进 tooltip 与详情。
     // 取 summary 第一句（到第一个句读），截断交给 CSS——不手写省略号，也不把内部单号当标题。
     function caseTitle(row) {
@@ -2593,6 +2598,27 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         chips.push({ key: 'excluded', tone: 'idle', text: tr('chip.excluded', { n: extra.excludedCases.length }) })
       }
       return chips
+    }
+
+    // dock 只留一个状态 chip：一次只回答「现在最要紧的一件事」。
+    // 优先级：待回报 > 数据过期 > 升格 / 报告复审 > 沉淀 / 复审 > 样本 > 未覆盖 / 命中
+    //（未覆盖与命中互斥，同一单只会出现其中之一）；
+    // 错误态不经过这里——dock 的 error 分支整卡换 error tone，不走 chip。
+    function dockChip(row, stale, onSample) {
+      const chips = identityChips(row, onSample).filter((chip) => chip.key !== 'excluded')
+      if (stale) chips.push({ key: 'stale', tone: 'warn', text: tr('chip.stale') })
+      const order = ['feedback', 'stale', 'promote', 'reportReview', 'sediment', 'review', 'sample', 'miss', 'hit']
+      for (const key of order) {
+        const chip = chips.find((item) => item.key === key)
+        if (chip) return chip
+      }
+      return chips[0] || null
+    }
+
+    // 样本 chip 是「候选样本」弹层的唯一入口，不只是状态显示：状态 chip 只留一个，
+    // 样本 chip 若在但没被选中，仍单独保留，弹层入口不随优先级被藏掉。
+    function dockSampleChip(row, onSample) {
+      return identityChips(row, onSample).find((chip) => chip.key === 'sample') || null
     }
 
     function chipsFor(row) {
@@ -4685,8 +4711,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         const derived = primary.derived || {}
         const waiting = derived.waitingFor || extra.evidenceMissing || ''
         const action = primaryFor(primary, bound)
-        const chips = identityChips(primary, (sample) => setSamplePop(sample)).filter((chip) => chip.key !== 'excluded').slice(0, 3)
-        if (s.stale) chips.push({ key: 'stale', tone: 'warn', text: tr('chip.stale') })
+        const chip = dockChip(primary, s.stale, (sample) => setSamplePop(sample))
+        const sampleChip = dockSampleChip(primary, (sample) => setSamplePop(sample))
+        const chips = !chip ? (sampleChip ? [sampleChip] : [])
+          : (sampleChip && sampleChip.key !== chip.key ? [chip, sampleChip] : [chip])
         const metaBits = []
         if (status && status.label) metaBits.push(status.label)
         if (extra.platform) metaBits.push(extra.platform)
@@ -6342,8 +6370,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (diagSed) {
           const steps = sedSteps(diagSed)
           const mismatch = diagSed.source && diagSed.source.mismatch ? String(diagSed.source.mismatch) : 'none'
+          // 每个节点补上时间与凭据（PR 号、pattern 名）：悬浮或 Tab 聚焦都读得到，
+          // 不常显，省下详情区的行数。
+          const stepTip = (step) => [step.label, step.note].filter(Boolean).join('：')
           children.push(h('div', { key: 'block', className: 'scp-list-block' },
-            h('div', { className: 'scp-stepper' }, steps.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state },
+            h('div', { className: 'scp-stepper' }, steps.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state, role: 'img', tabIndex: 0, title: stepTip(step), 'aria-label': stepTip(step) },
               h('span', { className: 'scp-sed-step-dot', 'aria-hidden': 'true' }, '✓'),
               h('span', { className: 'scp-sed-step-label' }, step.label),
               step.note ? h('span', { className: 'scp-sed-step-note', 'data-bad': step.state === 'blocked' ? 'true' : 'false' }, step.note) : null))),
@@ -6573,7 +6604,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                   className: rowAction.key === 'copy' ? 'scp-btn' : 'scp-btn scp-btn--primary',
                   onClick: () => runPrimary(row),
                 }, rowAction.label),
-                rowAction.key === 'copy' ? null : h('button', { type: 'button', className: 'scp-btn', onClick: () => copyAndFlash(summaryText(row, data)) }, tr('action.copySummary')),
+                // 复制结论摘要只留主按钮与「更多操作」菜单两条路；终态时主按钮本身就是它，
+                // 非终态时它进了菜单——底部不再放第二颗同名按钮，避免两个入口抢「主操作」。
                 h('button', {
                   type: 'button', className: 'scp-btn scp-btn--ghost',
                   ref: moreBtnRef,
@@ -7756,7 +7788,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           const blocks = []
           blocks.push(h('div', { className: 'scp-list-block' },
             h('div', { className: 'scp-stepper' },
-              sedStepsOf.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state },
+              sedStepsOf.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state, role: 'img', tabIndex: 0, title: [step.label, step.note].filter(Boolean).join('：'), 'aria-label': [step.label, step.note].filter(Boolean).join('：') },
                 h('span', { className: 'scp-sed-step-dot', 'aria-hidden': 'true' }, '✓'),
                 h('span', { className: 'scp-sed-step-label' }, step.label),
                 step.note ? h('span', { className: 'scp-sed-step-note', 'data-bad': step.state === 'blocked' ? 'true' : 'false' }, step.note) : null)))))

@@ -586,7 +586,7 @@
           const blocks = []
           blocks.push(h('div', { className: 'scp-list-block' },
             h('div', { className: 'scp-stepper' },
-              sedStepsOf.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state },
+              sedStepsOf.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state, role: 'img', tabIndex: 0, title: [step.label, step.note].filter(Boolean).join('：'), 'aria-label': [step.label, step.note].filter(Boolean).join('：') },
                 h('span', { className: 'scp-sed-step-dot', 'aria-hidden': 'true' }, '✓'),
                 h('span', { className: 'scp-sed-step-label' }, step.label),
                 step.note ? h('span', { className: 'scp-sed-step-note', 'data-bad': step.state === 'blocked' ? 'true' : 'false' }, step.note) : null)))))
