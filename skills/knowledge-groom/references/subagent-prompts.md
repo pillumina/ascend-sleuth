@@ -59,7 +59,7 @@ trigger、symptoms、fix、environment constraints、verification evidence、exi
         "environment": "same|different|unknown",
         "verification": "same|different|unknown"
       },
-      "rationale": "<一句话，引用具体证据；不要写“看起来像”>",
+      "rationale": "<一句话，引用具体证据；不要写「看起来像」>",
       "review_required": true
     }
   ],
@@ -99,7 +99,7 @@ trigger、symptoms、fix、environment constraints、verification evidence、exi
 
 判据：
 - challenge：结论把不同根因/不同机制/不同物理实例合并了，或证据只够 variant/ambiguous。
-- insufficient：关键证据缺失，无法确认；不要用“可能”“大概”补足。
+- insufficient：关键证据缺失，无法确认；不要用「可能」「大概」补足。
 - confirm：证据链成立，且没有发现误合并风险。
 - 你只能把结论往保守方向拉，不能把 ambiguous 改成 covered/duplicate。
 ```

@@ -202,7 +202,7 @@ fork 负载类型的机制缺口写进 MR 描述或 issue，由维护者拿到�
 | 路由聚合 `triage-tree.yaml` | 主干 job（自动部署）/ 人（手工部署） | `build_triage_tree.py` | `build_triage_tree.py --check-coverage`（源里每条症状组、负载类型层每个字段都在聚合里） |
 | reference 索引 / timeline / 条目使用记录 | 主干 job（自动部署）/ 人（手工部署） | `rebuild_generated.py` | 各自 `--check` |
 
-自动部署合并不需要任何人再跑命令；手工部署必须有人跑 `rebuild_generated.py --sync`，或者保留“PR 带生成物”的旧纪律。两种纪律不要混用：混用时生成物守卫会把带生成物的 PR 判红，而人工重建又没人负责。
+自动部署合并不需要任何人再跑命令；手工部署必须有人跑 `rebuild_generated.py --sync`，或者保留「PR 带生成物」的旧纪律。两种纪律不要混用：混用时生成物守卫会把带生成物的 PR 判红，而人工重建又没人负责。
 
 #### 手动同步（没有合入后 job）
 
@@ -226,7 +226,7 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 
 失败时按命令打印的下一步做；不要在旧生成物上 rebase。
 
-覆盖检查问的是“条目都在吗、与内容对得上吗”，不问“是否与重新生成一遍逐字节相同”。想归一化（顺序/注释回到生成器口径）随时跑一次生成器，那是可选的：`build_index.py --check --canonical` 与 `build_triage_tree.py --check` 是那两个自检，不作门。
+覆盖检查问的是「条目都在吗、与内容对得上吗」，不问「是否与重新生成一遍逐字节相同」。想归一化（顺序/注释回到生成器口径）随时跑一次生成器，那是可选的：`build_index.py --check --canonical` 与 `build_triage_tree.py --check` 是那两个自检，不作门。
 
 ### 3 人读性与代号约定（审读面 / 存储面分离）
 
@@ -404,6 +404,8 @@ python3 scripts/ev_measure.py --audit            # 全库盘点：可复现 / �
 
 ```bash
 python3 scripts/precheck.py policy --base origin/main   # 改动面 → 档位 → 轮数/条数/字数上限，逐条现查
+
+主要触发面（全表以 policy 输出为准）：`scripts/**`、`dsh-plugins/**`、`.github/workflows/**`、`eval/**`、`tests/**`、`proposals/**`、`docs/spec/**`、`docs/mechanism/**`、`docs/guide/git-workflow.md`、`metrics/gates.yaml`、`triage-tree*`、根人读文档（`AGENTS.md` 等）与配置类（`sleuth.config.yaml`、`.gitignore`）。
 ```
 
 一个 PR 同时碰到多档时按最高一档做。路径判不准时按脚本/机制档做（`precheck.py` 的默认）。
@@ -466,7 +468,7 @@ skill 自包含（`skill-self-contained`）。代号未登记与越界的 `pytho
 
 ### 合并冲突：生成物与源
 
-按文件类型处理，不需要判断“留哪份”：
+按文件类型处理，不需要判断「留哪份」：
 
 | 冲突文件 | 动作 |
 |---|---|
@@ -474,7 +476,7 @@ skill 自包含（`skill-self-contained`）。代号未登记与越界的 `pytho
 | 生成物（总表 / 读侧视图 / 路由聚合 / reference 索引） | 正常不会冲突：生成物不进 PR。旧分支若还带着生成物，把它还原到基线（`git checkout origin/main -- knowledge/_index.yaml knowledge/_index triage-tree.yaml …`），不要逐行解；自动部署由主干 job 重建；手工部署本地跑 `python3 scripts/rebuild_generated.py --check` 后提交。 |
 | case 本体 | 真正需要人判断的只剩这里（同一 case 两人改）——按内容合。 |
 
-自动部署建议开启“合并前分支必须最新到主干”：它不会再把索引冲突丢给提交者（生成物已不在 PR 里），只会让内容冲突在合入前暴露。
+自动部署建议开启「合并前分支必须最新到主干」：它不会再把索引冲突丢给提交者（生成物已不在 PR 里），只会让内容冲突在合入前暴露。
 
 为什么这么做（可复跑的实验在 `tests/test_concurrent_submit.py`，`python3 tests/test_concurrent_submit.py`
 会打印一张对比表）：三人并发、同一个框架时，改前冲突在总表 + 分片 + 路由单文件上，其中路由文件的冲突

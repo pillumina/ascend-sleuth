@@ -102,7 +102,7 @@ pipelines:
     description: 六个环节全开
     stages: { attribute: attribute.trace_rule, ... }
   no_proposal:
-    description: 消融“提案”环节
+    description: 消融「提案」环节
     extends: default
     stages: { propose: propose.none }
 ```
@@ -164,7 +164,7 @@ flowchart TD
 不能复现 → signal + 环境诊断/防御性报错，不写 validated
 ```
 
-只有“没有确定 oracle、需要样本对照”的行为质量改动才走实验。
+只有「没有确定 oracle、需要样本对照」的行为质量改动才走实验。
 
 ## 5 配置组合，不做迁移
 

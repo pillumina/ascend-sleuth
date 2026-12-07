@@ -38,6 +38,7 @@
 
 **信念（belief）用概率表示。** 诊断是一个假设集上的推断：候选根因 $h$ 构成假设集，工程师提供的症状、日志和版本信息构成证据（evidence） $e$ 。贝叶斯规则给出证据如何修正信念：
 
+<!-- norms-allow:32 LaTeX 公式原值 -->
 $$P(h \mid e) \;\propto\; P(e \mid h)\cdot P(h)$$
 
 其中 $P(h)$ 是先验（prior），证据到来前对该根因的预期； $P(e \mid h)$ 是似然（likelihood），若此根因成立，看到眼前这些症状的可能性。两者相乘再归一化，得到后验（posterior） $P(h \mid e)$。

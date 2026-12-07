@@ -40,7 +40,7 @@ Windows 上 Git 默认不还原 symlink，`.dsh/skills` 会落成文本文件，
 
 ### 在 DeepSeek Harness 中加载面板
 
-推荐用官方的 [DeepSeek Harness Desktop](https://www.deepseek.com/harness/)：它支持各类插件，把诊断、知识库与演进状态放进同一个界面，工作流的日常操作都在这里完成。
+推荐用官方的 [DeepSeek Harness Desktop](https://www.deepseek.com/harness/)：诊断、知识库与演进状态在同一界面，日常操作都在这里完成。
 
 在 DSH 会话里调用 `/preload-panel`，面板插件随之装入，重启 DSH 生效。装好后界面多了三处：
 

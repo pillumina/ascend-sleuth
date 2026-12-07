@@ -69,7 +69,7 @@ CAPS = {
 CHECKLISTS = {
     "docs": [
         "可读性 / 逻辑性 / 黑话三项各给一行结论",
-        "对照 writing-norms §1 逐条过改动段落，报命中项与行号",
+        "对照 writing-norms §1 逐条过改动段落，报命中项与行号；机械条目先跑 python3 scripts/check_writing_norms.py --strict <改动文件>",
         "文中路径、命令、字段名、代号、数字逐个核对",
         "新增代号登记 docs/glossary.yaml，scope 写对",
     ],

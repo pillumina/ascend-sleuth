@@ -42,7 +42,7 @@
 | 结论 | 只记读数与信号，不判 accept | conclusion 四值 |
 | 入口 | `diagnose`、`evolve-check`、`self-evolve` 归类与候选 | `experiment flow`、`pilot`、`stage`、`eval_arena`、`s2_replay` |
 
-`self-evolve` 是跨轮观测与候选入口，不是离线评估。这里的“分诊”只指归类、排优先级、产出候选，不执行实验、不写 conclusion。真正跑对照的是 `experiment flow`、`pilot`、`stage`、`eval_arena` 或 `s2_replay`。
+`self-evolve` 是跨轮观测与候选入口，不是离线评估。这里的「分诊」只指归类、排优先级、产出候选，不执行实验、不写 conclusion。真正跑对照的是 `experiment flow`、`pilot`、`stage`、`eval_arena` 或 `s2_replay`。
 
 在线到离线只走一条晋升路径：现场 trace 或 issue 先成为候选样本（`sample new --from trace`、`sample import-s2`、`eval-ingest`），补来源、脱敏、`expected` 或 rubric，经维护者复核后才进入评估池。没有复核的现场数据不能直接当评估样本，也不能用评估集的答案反写改动。
 
