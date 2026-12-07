@@ -24,6 +24,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
+from typing import Optional
 
 import yaml
 
@@ -58,8 +59,8 @@ def case_text(case: dict) -> str:
     return " ".join(parts)
 
 
-def effective_branches(branches: list, workload_type: str | None, framework: str | None = None,
-                       workload_types: list | None = None):
+def effective_branches(branches: list, workload_type: Optional[str], framework: Optional[str] = None,
+                       workload_types: Optional[list] = None):
     """给定负载类型，返回**实际参与判定**的性质分支（`<side>/`（记号）按该负载类型展开成具体目录）。
 
     这是分层之后"跨负载类型碰撞不可能发生"的机制所在：某一种负载类型的诊断只拿该负载类型的目录面，

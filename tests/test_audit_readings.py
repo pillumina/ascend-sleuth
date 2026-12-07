@@ -8,6 +8,7 @@
 import sys
 import tempfile
 import unittest
+from typing import Optional
 
 import yaml
 from pathlib import Path
@@ -393,7 +394,7 @@ class S2SettleGatesTest(unittest.TestCase):
     一跑就 UnboundLocalError（diff 的"改前"值那行在目标里引用了未赋值的 field）。
     """
 
-    def _fixture(self, result: dict, case_extra: dict | None = None):
+    def _fixture(self, result: dict, case_extra: Optional[dict] = None):
         import yaml
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

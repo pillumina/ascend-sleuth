@@ -37,6 +37,7 @@
 # diagnose 按顺序匹配，先命中先路由。新性质加在末尾，不要改已有文件的编号。
 
 import argparse
+import sys
 from pathlib import Path
 
 import yaml
@@ -466,7 +467,11 @@ def main() -> int:
                 print(f"  源  性质：{src_ids}")
         return 1
 
-    out_path.write_text(wanted, encoding="utf-8", newline="\n")
+    if sys.version_info >= (3, 10):
+        out_path.write_text(wanted, encoding="utf-8", newline="\n")
+    else:
+        with out_path.open("w", encoding="utf-8", newline="\n") as f:
+            f.write(wanted)
     print(f"已重建 {OUT_REL}（{len(blocks)} 个性质 × {len(workload_types)} 个负载类型 ← {SRC_DIR_REL}/）")
     for wt in workload_types:
         print(f"  负载类型 {wt.get('id'):<12} {wt.get('namespaces')}")
