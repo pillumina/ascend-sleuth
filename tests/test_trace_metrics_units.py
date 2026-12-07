@@ -101,6 +101,8 @@ EXPECTED_METRICS = {
     "reference": {"hits": 1, "refs": 1},
     "reference_outcomes": {"hit": 1, "skipped": 1},
     "reference_purposes": {"fix": 1, "background": 1},
+    "cross_domain_sessions": 0,
+    "cross_domain_unlinked": 0,
     "reference_detail": {"REF-A": {"hits": 1, "resolved": 1}},
     "stop_reasons": {"resolved_confirmed": 1, "halted_ask_user": 1},
     "stop_reason_unrecorded": 1,
@@ -137,6 +139,7 @@ EXPECTED_ROWS = [
     "| reference 消费点分布（collect/signature/background/fix/procedure） | fix 1、background 1 |",
     "|   REF-A | hits 1，引用后 resolved 1/1 (100%) |",
     "| reference 平台分布 | A2-910B 1 |",
+    "| 跨面单（读了设备面条目 / 根因跨面但无链接） | 0 / 0 |",
 ]
 
 
@@ -449,6 +452,24 @@ class ExternalCapabilityRegistryTest(unittest.TestCase):
         self.assertEqual(TM.KNOWN_CAPABILITIES, set(doc["external_capabilities"]))
         self.assertTrue(TM.KNOWN_CAPABILITIES)
 
+
+
+class CrossDomainMetricsTest(unittest.TestCase):
+    """跨面两列：读了设备面条目的 session 数 / 根因跨面但无链接的 session 数。"""
+
+    def test_counts_linked_and_unlinked_sessions(self):
+        states = [
+            {"session_id": "a", "root_cause_domain": "hardware",
+             "trace": [{"action": "reference_lookup", "ref_id": "hw-a",
+                        "purpose": "cross_domain", "outcome": "hit"}]},
+            {"session_id": "b", "root_cause_domain": "hardware",
+             "trace": [{"action": "triage"}]},
+            {"session_id": "c", "trace": [{"action": "triage"}]},
+        ]
+        m, _ = TM._compute_metrics(states, {})
+        # 读了条目的单只进左边；根因跨面但没有 cross_domain 事件的单进右边
+        self.assertEqual(m["cross_domain_sessions"], 1)
+        self.assertEqual(m["cross_domain_unlinked"], 1)
 
 
 class CrossDomainLookupTest(unittest.TestCase):

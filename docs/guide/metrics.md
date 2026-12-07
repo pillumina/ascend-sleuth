@@ -99,6 +99,7 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 | 误诊率 | 命中了但 fix 没有解决问题的比例 | hit + feedback `not_resolved`/`partial` |
 | 路由准确率 | 最终 root cause 所在 namespace 是否在被加载集合内 | triage `routed` / triage_semantic `namespace` vs hit case 实际 namespace |
 | 执行-误诊归因比 | 误诊中 case 错与执行错的比例 | trace `attribution` 事件 verdict（diagnose 反馈 not_resolved 后自动归因） |
+| 跨面读取 | 读了设备面条目的 session 数 / 根因在设备面但没有链接可循的 session 数 | trace `reference_lookup` 的 `purpose: cross_domain`（前者）与顶层 `root_cause_domain: hardware`（后者，且本单没有 cross_domain 事件）。前者看链接有没有被用上，后者看写侧有没有缺口；两个都是按 session 的确定性计数 |
 | 按类命中 | interrupt / precision / performance 各自的命中率 | trace triage/triage_semantic 的 category vs hit |
 | triage miss 归类 | 未命中里「token 在场而词法层没接住」（真缺陷，进 E2 错例池）/「本来无 token」（级联换挡）/「routed 未记录」（取数字段缺口）各多少 | 每个 session 的 user 文本是否含 token 类信号（错误码/环境变量名/算子名/文件名/版本）与 triage / triage_semantic 事件形态 |
 | 置信度分布 | 低置信（score<0.5）case 占比 | `knowledge/_index.yaml` score 统计（该 score 由 `scripts/score_entries.py` 从条目使用记录加冷启动先验算出，不落在案例里） |
@@ -106,7 +107,7 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 | trace 完整性 | 有 trace 记录的 step / 实际执行 step | proxy：含 triage + 过滤步 |
 | Tier 3 挽救率 | 走 Tier 3 兜底检索且最终 resolved 的比例 | trace `tier3` action |
 | 反馈捕获率 | 回报 fix 结果的 session / 给出 fix 的 session | trace `feedback` action |
-| reference 引用 | 引用次数 / 引用后 resolve 率 / 平台分布 / 消费点分布（`reference_purposes`：collect / signature / background / fix / procedure，进 live 快照；`cross_domain` 也记 `reference_lookup`，但它读的是知识层硬件条目，不计入本行指标，跨面单数不在本行统计）/ 触发三态分布（hit / miss / skipped） | trace `reference_lookup` 事件（引用后 outcome 从 session 最终 status 派生；消费点看 `purpose`——`collect` 是数据缺口的采集面，此前无该值可记，等于零观测）。触发三态（EV-2026-093）看 `outcome`：`hit` 用到、`miss` 查了没命中（指向知识库覆盖缺口）、`skipped` 没查且写了理由（指向流程执行）。三态缺一，"没查"与"查了没命中"同形，消费率无法归因。`skipped` 不计入「引用次数」——那个口径是"查过" |
+| reference 引用 | 引用次数 / 引用后 resolve 率 / 平台分布 / 消费点分布（`reference_purposes`：collect / signature / background / fix / procedure，进 live 快照；`cross_domain` 也记 `reference_lookup`，但它读的是知识层硬件条目，不计入本行指标，跨面单数见「跨面读取」一行）/ 触发三态分布（hit / miss / skipped） | trace `reference_lookup` 事件（引用后 outcome 从 session 最终 status 派生；消费点看 `purpose`——`collect` 是数据缺口的采集面，此前无该值可记，等于零观测）。触发三态（EV-2026-093）看 `outcome`：`hit` 用到、`miss` 查了没命中（指向知识库覆盖缺口）、`skipped` 没查且写了理由（指向流程执行）。三态缺一，"没查"与"查了没命中"同形，消费率无法归因。`skipped` 不计入「引用次数」——那个口径是"查过" |
 | 流程加载与跟随 | 流程加载率（`purpose: procedure` 的会话占比）/ 每条流程的加载次数与跟随深度（`procedure_follow` 的 `steps_executed` 长度 / `branch_taken` 分布）/ 跟随后 resolve 率 | trace `reference_lookup`（purpose=procedure）+ `procedure_follow` 事件。这是流程层唯一的可观测面——没有它就无法判断某条流程该留、该改、该摘（EV-2026-038）。注意：加载率是活动度量不是价值度量（加了触发点必然接近 100%），必须与"跟随后 resolve 率"配对读。注意 `purpose: procedure` 也会计入上表的"reference 引用次数"——该口径自此混装五个消费点（collect / signature / background / fix / procedure），看消费点构成请用 `purpose` 分布，不要只看总数。强度标注（原则十）：加载率是确定性的（来自 `reference_lookup` 事件）；
 跟随深度（`steps_executed` / `branch_taken` / `conflict`）是 agent 自报——属弱观测，只可作趋势与异常信号，
 不可当验收证据；跟随后 resolve 率来自工程师反馈闭环（S1），是本行唯一较强的效果信号 |

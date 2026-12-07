@@ -128,6 +128,8 @@ metric_strength:
   tier3: 确定性
   reference: 确定性
   reference_detail: 确定性
+  cross_domain_sessions: 确定性
+  cross_domain_unlinked: 确定性
   candidate_recall: 确定性
   rank_distribution: 确定性
   cross_replay_rank1: 确定性
