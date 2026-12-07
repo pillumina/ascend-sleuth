@@ -1,0 +1,17 @@
+{
+  "baseline_commit": "1341f4d7",
+  "frozen_at": "2026-12-07",
+  "t1_fixture": "eval/golden/VLLM-ASC-12723.fixture.yaml",
+  "t1_nature": "precision",
+  "t1_expected": {"namespace": "inference/vllm-ascend/precision/", "case_id": "VLLM-ASC-12723", "assertion": "top-3"},
+  "t2_input": "proposals/context-audit/run/t2-input.md",
+  "t2_expected": {"schema_check": "scripts/verify_case_draft.py", "required_fields": ["symptoms", "quickly_check", "compat", "source_ref"]},
+  "conditions": {
+    "A": {"worktree": "/tmp/cond-A", "desc": "当前全部文本（baseline 原样）"},
+    "B": {"worktree": "/tmp/cond-B", "desc": "domain-only：按已批准剪枝清单裁根指令，保留任务权威（case-schema、diagnose 正文、severity gate/soft-compat/日志裁剪）", "status": "blocked-on-proposal-approval"},
+    "C": {"worktree": "/tmp/cond-C", "desc": "minimal：根指令仅一行指路 skills/diagnose/SKILL.md，无其他文档"}
+  },
+  "replicates": "3 per condition × 2 tasks = 18",
+  "budget": {"input_cap_tokens": 120000, "timeout_min": 30, "total_cap_tokens": 6000000},
+  "judge": {"primary": "dsh headless（盲评：只见去标识 diff/产物）", "dispute": "deepseek-flash 复核分歧样本"}
+}
