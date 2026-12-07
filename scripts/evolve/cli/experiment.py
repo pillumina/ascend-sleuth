@@ -365,6 +365,54 @@ def cmd_experiment_show(args: argparse.Namespace) -> int:
     return 0
 
 
+DELIVERY_IDENTITY = ("proposal_id", "repo", "number", "head_sha",
+                     "source_experiment_id", "source_run_id", "source_candidate_id")
+
+
+def cmd_experiment_delivery(args: argparse.Namespace) -> int:
+    """把一次 PR 快照追加成 archive 事件；不发网络请求，快照由调用方给出。"""
+    try:
+        proposal_id = str(getattr(args, "proposal", "") or "").strip()
+        repo = str(getattr(args, "repo", "") or "").strip()
+        head_sha = str(getattr(args, "head_sha", "") or "").strip()
+        if not proposal_id:
+            raise FlowError("--proposal is required")
+        if "/" not in repo:
+            raise FlowError("--repo must look like owner/name")
+        if not isinstance(args.number, int) or args.number < 1:
+            raise FlowError("--number must be a positive integer")
+        if not head_sha:
+            raise FlowError("--head-sha is required")
+        delivery: Dict[str, Any] = {
+            "proposal_id": proposal_id, "repo": repo, "number": args.number,
+            "head_sha": head_sha, "fetched_at": now_iso(),
+            "url": f"https://github.com/{repo}/pull/{args.number}",
+        }
+        for key in ("source_experiment_id", "source_run_id", "source_candidate_id"):
+            value = getattr(args, key, None)
+            if value:
+                delivery[key] = str(value)
+        identity = json.dumps({key: delivery.get(key) for key in DELIVERY_IDENTITY
+                               if delivery.get(key)},
+                              ensure_ascii=False, sort_keys=True)
+        event_id = "E-delivery-" + sha256_text(identity)[:12]
+        store = RSIStore(evolve_base(args))
+        existing = [row for row in store.read("archive")
+                    if str(row.get("event_id") or "") == event_id]
+        if existing:
+            print(json.dumps({"event": existing[-1], "created": False},
+                             ensure_ascii=False, indent=2))
+            return 0
+        event = store.append("archive", {"delivery": delivery},
+                             proposal_id=proposal_id, event_id=event_id,
+                             experiment_id=delivery.get("source_experiment_id"))
+    except (FlowError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps({"event": event, "created": True}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_experiment_records(args: argparse.Namespace) -> int:
     try:
         records = ExperimentStore.for_base(evolve_base(args)).read()
@@ -464,6 +512,18 @@ def register(subparsers) -> None:
     exp_show.add_argument("--root", default=None)
     exp_show.add_argument("--proposal", required=True)
     exp_show.set_defaults(func=cmd_experiment_show)
+
+    exp_delivery = experiment_sub.add_parser(
+        "delivery", help="记录一次 PR 关联快照（只写 archive 事件，不发网络请求）")
+    exp_delivery.add_argument("--root", default=None)
+    exp_delivery.add_argument("--proposal", required=True, help="提案 id")
+    exp_delivery.add_argument("--repo", required=True, help="owner/name")
+    exp_delivery.add_argument("--number", type=int, required=True, help="PR 编号")
+    exp_delivery.add_argument("--head-sha", required=True, help="快照时的 head sha")
+    exp_delivery.add_argument("--source-experiment-id", default=None)
+    exp_delivery.add_argument("--source-run-id", default=None)
+    exp_delivery.add_argument("--source-candidate-id", default=None)
+    exp_delivery.set_defaults(func=cmd_experiment_delivery)
 
     exp_records = experiment_sub.add_parser("records", help="列出本地实验记录")
     exp_records.add_argument("--root", default=None)
