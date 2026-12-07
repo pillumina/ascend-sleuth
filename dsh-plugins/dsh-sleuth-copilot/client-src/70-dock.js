@@ -732,8 +732,10 @@
         const derived = primary.derived || {}
         const waiting = derived.waitingFor || extra.evidenceMissing || ''
         const action = primaryFor(primary, bound)
-        const chips = identityChips(primary, (sample) => setSamplePop(sample)).filter((chip) => chip.key !== 'excluded').slice(0, 3)
-        if (s.stale) chips.push({ key: 'stale', tone: 'warn', text: tr('chip.stale') })
+        const chip = dockChip(primary, s.stale, (sample) => setSamplePop(sample))
+        const sampleChip = dockSampleChip(primary, (sample) => setSamplePop(sample))
+        const chips = !chip ? (sampleChip ? [sampleChip] : [])
+          : (sampleChip && sampleChip.key !== chip.key ? [chip, sampleChip] : [chip])
         const metaBits = []
         if (status && status.label) metaBits.push(status.label)
         if (extra.platform) metaBits.push(extra.platform)

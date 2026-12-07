@@ -4,7 +4,8 @@
 // 它证明不了真实页面的排版与点击，只证明：状态分支不抛、文案在、按钮发出的 RPC 与指令对。
 // 每个用例用带 query 的模块 URL 重新导入一次，拿到干净的模块级 store 与偏好。
 
-import { readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -13,7 +14,7 @@ const ROOT = join(HERE, '..')
 // 版本串两处（package.json 与 client 的 PLUGIN_VERSION）必须同步；用包里的版本做期望值，
 // 免得每次 bump 都要改断言。
 const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
-const CLIENT_URL = pathToFileURL(join(ROOT, 'lib', 'client.js')).href
+const CLIENT_URL = process.env.SCP_CLIENT_URL || pathToFileURL(join(ROOT, 'lib', 'client.js')).href
 
 // ── 最小浏览器环境 ──────────────────────────────────────────────────────────
 const storage = new Map()
@@ -22,6 +23,8 @@ const copied = []
 const keyHandlers = new Set()
 const documentHandlers = new Map()
 const styleTags = []
+const SVG_ATTR = { strokeWidth: 'stroke-width', strokeLinecap: 'stroke-linecap', strokeLinejoin: 'stroke-linejoin', fillRule: 'fill-rule', clipRule: 'clip-rule' }
+const SKIP_PROPS = new Set(['onClick', 'onChange', 'onKeyDown', 'onInput', 'onMouseDown', 'onBlur', 'onFocus', 'onDoubleClick', 'ref', 'children', 'key', 'dangerouslySetInnerHTML'])
 const PREFS_KEY = 'dsh-sleuth-copilot.prefs.v2'
 
 globalThis.window = {
@@ -274,6 +277,8 @@ function createRenderer() {
   let dom = null
   return {
     React,
+    // 最近一次渲染的树：rerender 每轮都整棵重建，快照引用会过期。
+    get currentTree() { return tree },
     async mount(Root, props) {
       dom = { type: 'div', props: { id: 'root' }, children: [React.createElement(Root, props || {})] }
       return settle()
@@ -1052,7 +1057,15 @@ async function mount(mode, options) {
   }
 
   moduleDefs.length = 0
-  await import(CLIENT_URL + '?case=' + encodeURIComponent(mode + '-' + Math.random()))
+  // 对照旧版 client（SCP_CLIENT_URL 指向）时，Node 会按文件路径缓存 ESM，query 救不了；
+  // 每次复制成唯一临时文件，保证每个 mount 都真执行一遍模块顶层。
+  let importSrc = CLIENT_URL
+  if (process.env.SCP_CLIENT_URL) {
+    const tmp = join(tmpdir(), 'scp-client-' + Math.random().toString(36).slice(2) + '.js')
+    copyFileSync(fileURLToPath(CLIENT_URL), tmp)
+    importSrc = pathToFileURL(tmp).href
+  }
+  await import(importSrc + '?case=' + encodeURIComponent(mode + '-' + Math.random()))
   const def = moduleDefs[moduleDefs.length - 1]
   const factoryResult = def.factory((name) => {
     if (name === 'react') return renderer.React
@@ -1084,6 +1097,8 @@ async function mount(mode, options) {
 
   const api = {
     registry,
+    // getter：走 renderer 的活引用，rerender 每轮整棵重建树，快照会停在挂载那一刻。
+    get tree() { return renderer.currentTree },
     inject: factoryResult.inject,
     rpcCalls,
     drafts,
@@ -1173,7 +1188,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('最近一单：显示在等什么', view.text.includes('缺 device-side plog'))
   expect('最近一单：进度轨显示 5/6', view.text.includes('5/6'))
   expect('最近一单：主按钮是回报结果', !!findButton(view, '回报结果'))
-  expect('最近一单：显示身份标签（知识库未覆盖）', view.text.includes('知识库未覆盖'))
+  expect('最近一单：状态条只留最高优先标签（待回报）', view.text.includes('待回报'))
+  expect('最近一单：低优先标签不上状态条', !view.text.includes('知识库未覆盖'))
   expect('最近一单：状态条不显示计数类标签', !view.text.includes('已排除 3 条'))
   expect('最近一单：版本串与 package.json 一致', view.nodes.some((node) => node.props && node.props['data-version'] === PKG_VERSION), PKG_VERSION)
   expect('工具条：带待回报角标', view.text.includes('1 单待回报'), view.text.slice(0, 400))
@@ -2145,7 +2161,12 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
 {
   const t = await mount('recent')
   click(findToolbar(t.view()))
-  const view = await t.settle()
+  let view = await t.settle()
+  // 底部操作区去重后，非终态单的「复制结论摘要」只在「更多操作」菜单里。
+  const noDup = byClass(view, 'scp-actions').every((bar) => (nodeText(bar).match(/复制结论摘要/g) || []).length === 0)
+  expect('操作区：非终态单底部无复制摘要按钮', noDup)
+  click(findButton(view, '更多操作'))
+  view = await t.settle()
   const before = copied.length
   click(findButton(view, '复制结论摘要'))
   await t.settle()
@@ -2158,16 +2179,28 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   const view = await t.settle()
   const actionBar = byClass(view, 'scp-actions')[0]
   const copyCount = ((actionBar && nodeText(actionBar)) || '').match(/复制结论摘要/g) || []
-  expect('终态单：底部只有一个复制摘要按钮', copyCount.length === 1, String(copyCount.length))
   const primaryBtn = view.nodes.find((node) => node.type === 'button'
     && String((node.props && node.props.className) || '').includes('scp-btn--primary'))
-  expect('终态单：复制摘要不作蓝色主按钮', !primaryBtn || !nodeText(primaryBtn).includes('复制结论摘要'))
+  // 去重后底部至多一颗复制摘要：终态单它就是主按钮（非蓝色样式），非终态单只在菜单里。
+  const isCopyPrimary = primaryBtn && nodeText(primaryBtn).includes('复制结论摘要')
+  expect('终态单：底部至多一颗复制摘要按钮', copyCount.length === (isCopyPrimary ? 1 : 0), String(copyCount.length))
+  expect('终态单：主按钮是复制摘要时不作蓝色样式', !primaryBtn || !isCopyPrimary
+    || !String((primaryBtn.props && primaryBtn.props.className) || '').includes('scp-btn--primary'))
 }
 
 {
   const t = await mount('recent')
   click(findToolbar(t.view()))
+  await t.settle()
   let view = await t.settle()
+  // 截图导出挂钩：工作台在这一步已确认入树，env 控制时顺带落盘。
+  if (process.env.SCP_HTML_OUT) {
+    const OUT = process.env.SCP_HTML_OUT
+    mkdirSync(OUT, { recursive: true })
+    for (const dark of [false, true]) {
+      writeFileSync(join(OUT, 'palette-overview-' + (dark ? 'dark' : 'light') + '.html'), page(toHTML(t.tree), dark))
+    }
+  }
   click(findButton(view, '更多操作'))
   view = await t.settle()
   expect('更多操作：打开浮层', byClass(view, 'scp-actions-menu').length === 1,
@@ -4787,6 +4820,81 @@ function clickWith(node, extra) {
     view = await t.settle()
     expect('状态条：候选样本浮层显示 id 与原因', view.text.includes('ID：13934') && view.text.includes('候选样本'))
   }
+}
+
+// ── 截图导出（SCP_HTML_OUT=<目录> 时启用）────────────────────────────────
+// 把渲染树序列化成 HTML + 真实 CSS 落盘，供无头浏览器截图做前后对比。
+// SCP_CLIENT_URL 可指向旧版 client.js，导出「改前」的一面。
+if (process.env.SCP_HTML_OUT) {
+  const OUT = process.env.SCP_HTML_OUT
+  mkdirSync(OUT, { recursive: true })
+}
+
+function esc(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+function styleText(style) {
+  if (!style || typeof style !== 'object') return ''
+  return Object.entries(style).map(([k, v]) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()) + ':' + v).join(';')
+}
+function toHTML(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (Array.isArray(node)) return node.map(toHTML).join('')
+  if (typeof node === 'string' || typeof node === 'number') return esc(node)
+  const props = node.props || {}
+  let attrs = ''
+  for (const [key, value] of Object.entries(props)) {
+    if (SKIP_PROPS.has(key) || value === null || value === undefined || value === false) continue
+    if (key === 'className') { attrs += ' class="' + esc(value) + '"'; continue }
+    if (key === 'style') { const text = styleText(value); if (text) attrs += ' style="' + esc(text) + '"'; continue }
+    if (key === 'tabIndex') { attrs += ' tabindex="' + esc(value) + '"'; continue }
+    attrs += ' ' + (SVG_ATTR[key] || key) + '="' + esc(value === true ? '' : value) + '"'
+  }
+  const tag = String(node.type)
+  const inner = (node.children || []).map(toHTML).join('')
+  if (tag === 'input' || tag === 'br' || tag === 'img' || tag === 'hr') return '<' + tag + attrs + '/>'
+  return '<' + tag + attrs + '>' + inner + '</' + tag + '>'
+}
+
+function page(bodyHTML, dark) {
+  const css = styleTags.map((tag) => tag.textContent).join('\n')
+  return '<!doctype html><html><head><meta charset="utf-8"><style>' + css
+    + 'body{margin:0;padding:70px 90px;font-family:-apple-system,"PingFang SC",sans-serif;'
+    + (dark ? 'background:#14161c;' : 'background:#f3f4f8;') + '}</style></head><body'
+    + (dark ? ' data-ds-dark-theme="1"' : '') + '>' + bodyHTML + '</body></html>'
+}
+
+if (process.env.SCP_HTML_OUT) {
+  const OUT = process.env.SCP_HTML_OUT
+  mkdirSync(OUT, { recursive: true })
+  async function shot(name, prepare) {
+    const context = await prepare()
+    for (const dark of [false, true]) {
+      writeFileSync(join(OUT, name + (dark ? '-dark' : '-light') + '.html'), page(toHTML(context.tree), dark))
+    }
+  }
+
+  // 旧版 client 在同一进程里第二次 import 不会再执行（Node 按路径缓存），
+  // 所以导出「改前」的一面时用 SCP_SHOT 每次只跑一个场景、每场景一个进程。
+  const only = process.env.SCP_SHOT
+  const scenarios = {
+    'dock-expanded': async () => {
+      const t = await mount('recent')
+      await t.settle()
+      return t
+    },
+    'dock-collapsed': async () => {
+      const t = await mount('recent', { prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} } })
+      await t.settle()
+      return t
+    },
+    // 工作台一面不在末尾导出：末尾的模块状态下点不开它，改挂在「更多操作：打开浮层」用例里。
+  }
+  for (const [name, prepare] of Object.entries(scenarios)) {
+    if (only && name !== only) continue
+    await shot(name, prepare)
+  }
+  console.error('截图 HTML 已写入 ' + OUT)
 }
 
 process.stdout.write('\n' + checks + ' 条断言，' + failures + ' 条失败\n')

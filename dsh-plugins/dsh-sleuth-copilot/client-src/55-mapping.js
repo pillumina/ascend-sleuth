@@ -186,7 +186,8 @@
       }
     }
 
-    // 案例标题：状态条与总览显示给人看的一句话；单号只进 tooltip 与详情。
+    // dock 标题维持案例一句话（截断交给 CSS）：短标题「负载 · 平台」试过一轮，扫读面
+    // 认不出是哪一单，撤回；平台 / 框架已在第二行 meta 里。
     // 案例标题：状态条与工作台显示给人看的一句话；单号只进 tooltip 与详情。
     // 取 summary 第一句（到第一个句读），截断交给 CSS——不手写省略号，也不把内部单号当标题。
     function caseTitle(row) {
@@ -251,6 +252,27 @@
         chips.push({ key: 'excluded', tone: 'idle', text: tr('chip.excluded', { n: extra.excludedCases.length }) })
       }
       return chips
+    }
+
+    // dock 只留一个状态 chip：一次只回答「现在最要紧的一件事」。
+    // 优先级：待回报 > 数据过期 > 升格 / 报告复审 > 沉淀 / 复审 > 样本 > 未覆盖 / 命中
+    //（未覆盖与命中互斥，同一单只会出现其中之一）；
+    // 错误态不经过这里——dock 的 error 分支整卡换 error tone，不走 chip。
+    function dockChip(row, stale, onSample) {
+      const chips = identityChips(row, onSample).filter((chip) => chip.key !== 'excluded')
+      if (stale) chips.push({ key: 'stale', tone: 'warn', text: tr('chip.stale') })
+      const order = ['feedback', 'stale', 'promote', 'reportReview', 'sediment', 'review', 'sample', 'miss', 'hit']
+      for (const key of order) {
+        const chip = chips.find((item) => item.key === key)
+        if (chip) return chip
+      }
+      return chips[0] || null
+    }
+
+    // 样本 chip 是「候选样本」弹层的唯一入口，不只是状态显示：状态 chip 只留一个，
+    // 样本 chip 若在但没被选中，仍单独保留，弹层入口不随优先级被藏掉。
+    function dockSampleChip(row, onSample) {
+      return identityChips(row, onSample).find((chip) => chip.key === 'sample') || null
     }
 
     function chipsFor(row) {

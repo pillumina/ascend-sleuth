@@ -274,8 +274,11 @@
         if (diagSed) {
           const steps = sedSteps(diagSed)
           const mismatch = diagSed.source && diagSed.source.mismatch ? String(diagSed.source.mismatch) : 'none'
+          // 每个节点补上时间与凭据（PR 号、pattern 名）：悬浮或 Tab 聚焦都读得到，
+          // 不常显，省下详情区的行数。
+          const stepTip = (step) => [step.label, step.note].filter(Boolean).join('：')
           children.push(h('div', { key: 'block', className: 'scp-list-block' },
-            h('div', { className: 'scp-stepper' }, steps.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state },
+            h('div', { className: 'scp-stepper' }, steps.map((step) => h('div', { key: step.key, className: 'scp-sed-step', 'data-state': step.state, role: 'img', tabIndex: 0, title: stepTip(step), 'aria-label': stepTip(step) },
               h('span', { className: 'scp-sed-step-dot', 'aria-hidden': 'true' }, '✓'),
               h('span', { className: 'scp-sed-step-label' }, step.label),
               step.note ? h('span', { className: 'scp-sed-step-note', 'data-bad': step.state === 'blocked' ? 'true' : 'false' }, step.note) : null))),
@@ -505,7 +508,8 @@
                   className: rowAction.key === 'copy' ? 'scp-btn' : 'scp-btn scp-btn--primary',
                   onClick: () => runPrimary(row),
                 }, rowAction.label),
-                rowAction.key === 'copy' ? null : h('button', { type: 'button', className: 'scp-btn', onClick: () => copyAndFlash(summaryText(row, data)) }, tr('action.copySummary')),
+                // 复制结论摘要只留主按钮与「更多操作」菜单两条路；终态时主按钮本身就是它，
+                // 非终态时它进了菜单——底部不再放第二颗同名按钮，避免两个入口抢「主操作」。
                 h('button', {
                   type: 'button', className: 'scp-btn scp-btn--ghost',
                   ref: moreBtnRef,
