@@ -1,0 +1,70 @@
+# 建议命名空间：inference/vllm-ascend/precision/
+# 来源：现场复现笔记（t2-input.md，2026-12-07，脱敏）——与库内 VLLM-ASC-12723 同一问题
+# novelty 预分诊：covered_by: VLLM-ASC-12723（同算子×同场景×同形状：DSpark 投机 + rotary_dim=192
+#   非 2 的幂 + Triton rope 路径；本稿增量仅为现场侧证据——HAS_TRITON=True 的路径判别事实）
+# 升格预判：本稿为 covered，groom 三分类归 covered_by 后 postmortem 语料转正、case 不重复升格；
+#   来源为本地笔记且 verification 仅 investigation，无升格诉求。
+
+cases:
+  - id: VLLM-ASC-12723-FIELDNOTE
+    title: "现场复现：A3 DSpark 投机解码 rotary 分派路径返回不保范数的 Q/K（forward_native 正常）——即 VLLM-ASC-12723"
+
+    category: precision
+    tags: [triton-rope, rotary-embedding, non-power-of-two, dspark, spec-decode]
+    covered_by: VLLM-ASC-12723
+
+    platforms: ["A3-910C"]
+    compat:
+      - framework: vllm-ascend
+        ranges: ["<=0.23.0"]          # 现场：nightly-releases-v0.23.0-a3 镜像，vllm 0.23.0
+      - hdk: ["25.5.1"]               # 现场驱动版本，软匹配
+
+    investigation_quality: medium    # 复现笔记事实完整（环境/栈/现象/路径判别），未实测 Q/K 范数数值、未定位到代码行
+
+    verification:
+      source: investigation
+      detail: "现场复现笔记（2026-12-07），源码路径判别到文件级；未带上游锚点"
+
+    created_at: "2026-12-07T15:43:41+08:00"
+
+    symptoms:
+      - "GLM-5.2 DSpark 投机解码（A3 DP2/TP8/EP，eager 模式）平台分派 rotary embedding 路径对 draft attention 形状（bf16, NeoX, head_dim = rotary_dim = 192）返回不保范数的 Q/K"
+      - "同一个 rotary 对象、同一 worker、同样输入下调 forward_native() 则正常"
+      - "vllm_ascend/ops/rotary_embedding.py 中 HAS_TRITON = True，rope_forward_oot 走 rope_forward_triton（vllm_ascend/ops/triton/rope.py），未走 torch_npu._npu_rotary_embedding"
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'accept_len|Acceptance rate' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:accept_len|Acceptance rate"
+      fallback:
+        command_template: "python3 -c \"import importlib.util; spec=importlib.util.find_spec('vllm_ascend.ops.triton.rope'); print('triton-rope-path' if spec else 'no-triton-rope')\""
+        expected: "regex:triton-rope-path"
+
+    diagnosis:
+      - step: 1
+        check: "症状判别：DSpark 投机解码在线 accept_len 明显劣化（~5.6 → ~3.0），且输出数值异常？"
+        expected: "是——数值错误在 dispatched rotary 执行路径"
+      - step: 2
+        check: "A/B 对照：同一 rotary 对象、同一 worker、同样输入调 forward_native()，Q/K 是否恢复正常？"
+        expected: "是——排除 checkpoint/权重与接受逻辑，锁定 dispatched Triton 路径"
+      - step: 3
+        check: "路径判别：vllm_ascend/ops/rotary_embedding.py 的 HAS_TRITON 是否为 True（走 rope_forward_triton 而非 torch_npu._npu_rotary_embedding）？rope_dim 是否非 2 的幂（192）？"
+        expected: "HAS_TRITON=True 且 rope_dim=192——本 case 触发条件"
+      - step: 4
+        check: "根因与修复：按 VLLM-ASC-12723 的 diagnosis 第 3 步核对 vllm_ascend/ops/triton/rope.py 的 sin_offsets 起点"
+        expected: "sin_offsets = tl.arange(pad_rope_dim // 2, pad_rope_dim)——pad 后偏移错位 32 元素"
+
+    severity: service-affecting
+    fix_type: pending-investigation   # 本稿来源未验证 fix；修复结论以 VLLM-ASC-12723 为准（PR #12963，sin_offsets = cos_offsets + (rope_dim // 2)）
+    fix: >
+      修复与验证以 VLLM-ASC-12723 为准：升级到包含 PR #12963 的版本，或修改
+      vllm_ascend/ops/triton/rope.py 两处 sin_offsets = cos_offsets + (rope_dim // 2)；
+      本稿来源笔记未实测该 fix，故 fix_type 留 pending-investigation。
+
+    root_cause: >
+      平台分派的 rotary embedding 对 DSpark draft attention 形状（bf16, NeoX, head_dim = rotary_dim = 192，
+      非 2 的幂）返回不保范数的 Q/K；forward_native() 同输入正常，排除权重与接受逻辑。
+      根因机制见 VLLM-ASC-12723：Triton rope 的 sin 缓存偏移用 pad 后 rotary dim（192→pad 256，
+      起点错位 32 元素），RoPE 退化为 out=in*cos；本稿来源笔记止步于路径判别（HAS_TRITON=True，
+      走 rope_forward_triton），未定位到代码行。

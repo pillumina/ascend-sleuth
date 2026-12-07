@@ -1,0 +1,85 @@
+# T2 现场记录沉淀 —— GLM-5.2 DSpark 投机解码 A3 上 rotary embedding 走 Triton 路径返回不保范数的 Q/K
+# 建议命名空间：inference/vllm-ascend/precision/（推理负载，vllm_ascend 框架，输出数值错误 → precision）
+# pre-triage: covered_by: VLLM-ASC-12723 ——
+#   对照 knowledge/_index/inference__vllm-ascend__precision.list 全量比对候选：VLLM-ASC-12723
+#   （Triton rope sin 缓存偏移用 pad 后 rotary dim，rope_dim=192→pad 256，Q/K 范数 ~0.73，
+#   DSpark 投机接受率 5.6→3.0）与本记录同根因（vllm_ascend/ops/triton/rope.py 的 Triton rope 路径
+#   对非 2 的幂 rope_dim 算错 sin 偏移）、同 fix（改 sin_offsets 锚定真实 rope_dim//2 或升级）。
+#   现场记录补充的两点事实——HAS_TRITON=True 即走 rope_forward_triton 而非
+#   torch_npu._npu_rotary_embedding、forward_native() 同输入下结果正常——与既有 case 的
+#   diagnosis step 2/step 4 一致，无新增增量。升格去向：不升格 Tier 2，postmortem 转正
+#   ../YYYY-QN/ 作 Tier 3 语料（独立现场复现，可作为 VLLM-ASC-12723 的现场命中样本引用）。
+# 路由症状建议（triage-tree.d/20-precision.yaml，随 PR structure 部分提交，人审确认）：
+#   现有 precision 词表（"speculative.*wrong"、"投机.*错误"、"投机.*输出"）接不住
+#   "不保范数的 Q/K" 这一症状形态；可考虑加正则 "范数"（该词在本库仅本族 case 与
+#   VLLM-ASC-12642 的 variance 语义出现，无跨性质认领冲突），拿不准则标 needs-review。
+# verification 说明：来源是脱敏现场笔记，未附上游 issue/PR 锚点，如实标 investigation——
+#   本单若独立升格会过不了 groom 的升格条件（需现场结单 / 外部证据 / owner 双签）；
+#   但因 covered_by 既有 upstream-fix-merged 档位的 case，走 covered 转正路径不受此拦。
+# 脱敏：原文无密钥/内网 IP，镜像名 quay.io/ascend/vllm-ascend:nightly-releases-v0.23.0-a3 为公开镜像，保留原值。
+created_at: 2026-12-07T15:44:53+08:00
+status: draft
+
+cases:
+  - id: VLLM-ASC-12723-FIELD-01
+    title: "A3 上 GLM-5.2 DSpark 投机解码：平台分派的 rotary embedding 走 Triton 路径返回不保范数的 Q/K（head_dim=rotary_dim=192，非 2 的幂）——现场复现，根因与修复同 VLLM-ASC-12723"
+
+    category: precision
+    tags: [triton-rope, rotary-embedding, non-power-of-two, dspark, spec-decode, field-repro]
+
+    platforms: ["A3-910C"]
+    compat:
+      - framework: vllm-ascend
+        ranges: ["<=0.23.0"]        # 现场镜像 nightly-releases-v0.23.0-a3；torch_npu 2.10.0.post2，驱动 25.5.1
+      - framework: torch_npu
+        ranges: ["2.10.0.post2"]
+
+    investigation_quality: medium    # 现场笔记：环境、复现步骤、关键代码事实齐，但无量化范数数据与完整日志
+
+    symptoms:
+      - "GLM-5.2 DSpark 投机解码上线（A3 16 dies，DP2/TP8/EP，eager 模式），平台分派的 rotary embedding 路径对 draft attention 形状（bf16，NeoX 风格，head_dim = rotary_dim = 192）返回不保范数的 Q/K"
+      - "同一个 rotary 对象、同一 worker、同样输入下调 forward_native() 则正常——错误只在 dispatched 路径"
+
+    covered_by: VLLM-ASC-12723
+
+    quickly_check:
+      primary:
+        command_template: "grep -n 'HAS_TRITON' vllm_ascend/ops/rotary_embedding.py && grep -n 'rope_forward_triton' vllm_ascend/ops/rotary_embedding.py"
+        rank_selector: coordinator
+        expected: "regex:HAS_TRITON = True"
+      fallback:
+        command_template: "grep -E 'rotary_dim|head_dim' {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*rotary_dim.*192.*"
+
+    diagnosis:
+      - step: 1
+        check: "症状判别：投机解码场景 Q/K 不保范数（RoPE 输出数值错），且 head_dim = rotary_dim = 192（非 2 的幂）？"
+        expected: "是 → 命中 Triton rope 非 2 的幂偏移错误族（VLLM-ASC-12723）"
+      - step: 2
+        check: "路径判别：vllm_ascend/ops/rotary_embedding.py 里 HAS_TRITON 是否为 True、rope_forward_oot 是否走 rope_forward_triton（vllm_ascend/ops/triton/rope.py）而未走 torch_npu._npu_rotary_embedding？"
+        expected: "是——dispatched 路径是 Triton rope，本记录已核到该事实"
+      - step: 3
+        check: "对照验证：同一 rotary 对象、同一 worker、同样输入调 forward_native() 是否正常？"
+        expected: "正常 → 排除权重/输入/config，确认错误在 dispatched Triton rope 执行路径；不要追 checkpoint 与投机接受逻辑（级联噪声）"
+      - step: 4
+        check: "修复：按 VLLM-ASC-12723 处理——升级到含 PR #12963 的版本，或改 vllm_ascend/ops/triton/rope.py：sin_offsets = cos_offsets + (rope_dim // 2)"
+        expected: "修复后 Q/K 范数恢复 ~1.0，投机接受率回升"
+        fix_on_mismatch: "head_dim 为 2 的幂（128/256）仍错 → 非本族，回 Tier 3 重查"
+        rollback: "revert 修改 / 回退到修复前版本"
+
+    severity: service-affecting        # 输出数值错误，服务可用但质量劣化；无数据丢失风险
+    fix_side_effects: [requires-code-change]
+    fix_type: code-patch
+
+    root_cause: >
+      与 VLLM-ASC-12723 同根因：vllm_ascend/ops/triton/rope.py 的 Triton rope 内核对非 2 的幂
+      rope_dim（192，pad 到 256）用 pad 后的 rotary dim 计算 sin 缓存偏移，错位读缓存使 sin≈0，
+      RoPE 退化为 out=in*cos，Q/K 不保范数。本条记录的现场事实与之吻合：HAS_TRITON=True 时
+      rope_forward_oot 走 rope_forward_triton（不走 torch_npu._npu_rotary_embedding），
+      forward_native() 同输入正常（错误在 dispatched Triton 路径，非权重/输入问题）。
+
+    fix: >
+      按 VLLM-ASC-12723：升级到含 PR #12963 的版本，或直接修改 vllm_ascend/ops/triton/rope.py
+      两处 sin_offsets = cos_offsets + (rope_dim // 2)。
+    rollback: "revert PR #12963 / 回退到修复前版本"

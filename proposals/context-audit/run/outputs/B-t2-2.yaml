@@ -1,0 +1,84 @@
+# =====================================================================
+# 草稿（postmortems/inbox/ 内容形态）：VLLM-ASC-12723.case.yaml
+# 建议命名空间：inference/vllm-ascend/precision/（检测到 vllm-ascend；库内已有同名目录）
+# 来源：现场复现笔记（2026-12-07，脱敏）——结构化笔记体，postmortem.md 按指针+提炼写
+# 升格条件预判：novelty=covered_by（知识库已有 VLLM-ASC-12723，见 knowledge/inference/vllm-ascend/precision/VLLM-ASC-12723.yaml，
+#   verification: upstream-fix-merged / PR #12963）。按 to-postmortem「同一个问题只沉淀一次」，
+#   本草稿属重复沉淀，正常处置是删除 inbox 草稿、不进 groom；如需补强证据，改已升格 case 的 verification 档位。
+# created_at 只服务沉淀队列算年龄，升格时删除。
+# =====================================================================
+
+created_at: "2026-12-07T15:45:39+08:00"
+
+cases:
+  - id: VLLM-ASC-12723
+    title: "A3 DSpark 投机解码下 dispatched rotary embedding（Triton 路径）返回不保范数的 Q/K，forward_native() 正常"
+
+    category: precision            # 数值错误：Q/K 不保范数，非 hang/非吞吐问题
+    tags: [rotary-embedding, triton-rope, dspark, spec-decode, norm-drift, non-power-of-two]
+
+    platforms: ["A3-910C"]         # 现场：Ascend A3（16 dies）
+    compat:
+      - framework: vllm-ascend
+        ranges: ["<=0.23.0"]       # 现场镜像 nightly-releases-v0.23.0-a3；软匹配，不符只降置信度
+        hdk: ["25.5.1"]
+
+    investigation_quality: medium  # 现场已做到路径判别（HAS_TRITON 事实 + forward_native 对照），未到代码级根因
+    verification:
+      source: investigation        # 本笔记只含本地排查事实；上游 fix PR 属库内已有 case 的证据，本笔记未含
+      detail: "本地复现笔记（2026-12-07）；判别事实见 diagnosis step 2-3"
+
+    # pre-triage：读侧视图 knowledge/_index/inference__vllm-ascend__precision.list 已有同 id 条目
+    novelty: covered
+    covered_by: VLLM-ASC-12723     # 同模型（GLM-5.2）× 同形状（bf16/NeoX/head_dim=rotary_dim=192）× 同路径（Triton rope）；库内 case 另含 pad 偏移根因（rope_dim=192→pad 256）与 PR #12963 修复
+
+    upstream:
+      - repo: vllm-project/vllm-ascend
+        issue: 12723
+        url: https://github.com/vllm-project/vllm-ascend/issues/12723
+
+    symptoms:
+      - "GLM-5.2 DSpark 投机解码（A3 DP2/TP8/EP，eager）下平台分派的 rotary embedding 路径返回不保范数的 Q/K"
+      - "draft attention 形状为 bf16、NeoX 风格、head_dim = rotary_dim = 192（非 2 的幂）"
+      - "同一个 rotary 对象、同一 worker、同样输入下调 forward_native() 则 Q/K 正常——排除输入/checkpoint/对象状态问题"
+
+    quickly_check:
+      primary:
+        command_template: "python3 -c \"import vllm_ascend.ops.rotary_embedding as m; print(m.HAS_TRITON)\""
+        rank_selector: coordinator
+        expected: "regex:^True$"     # 走 Triton rope 路径是本 case 触发前提
+      fallback:
+        command_template: "grep -riE 'rotary|rope' {{log_path}} | head -5"
+        rank_selector: coordinator
+        expected: "regex:(rotary|rope)"
+
+    diagnosis:
+      - step: 1
+        command_template: "python3 -c \"import vllm_ascend.ops.rotary_embedding as m; print(m.HAS_TRITON)\""
+        rank_selector: coordinator
+        expected: "True（HAS_TRITON=True，rope_forward_oot 走 rope_forward_triton，未走 torch_npu._npu_rotary_embedding）"
+        fix_on_mismatch: "HAS_TRITON=False 时未走本 case 路径，转查 torch_npu rotary 路径的其他 case"
+        rollback: "无副作用（只读检查）"
+      - step: 2
+        check: "对照判别：同一 rotary 对象、同一 worker、同样输入调 forward_native()，Q/K 范数是否恢复正常？"
+        expected: "是——数值错误定位在 dispatched Triton 执行路径本身，不是输入或 checkpoint"
+        note: "现场环境离线（无法下载 collect_env.py），版本事实以镜像标签 nightly-releases-v0.23.0-a3 / torch_npu 2.10.0.post2 / triton 3.2.0 为准"
+      - step: 3
+        check: "形状判别：rope_dim 是否为非 2 的幂（如 192，pad 到 256）？"
+        expected: "是——非 2 的幂 rope_dim 是本 case 触发条件"
+        note: "库内升格 case 已定位代码级根因（sin 缓存偏移用 pad 后 rotary dim）与修复（PR #12963：sin_offsets = cos_offsets + (rope_dim // 2)），升格时以该 case 为准"
+
+    severity: service-affecting     # 输出质量劣化（投机接受率下降），服务可继续但不正确
+    fix_type: pending-investigation # 本笔记未含修复动作；库内升格 case 为 code-patch（PR #12963）
+
+    root_cause: >
+      dispatched rotary embedding 走 Triton 路径（vllm_ascend/ops/rotary_embedding.py 的
+      HAS_TRITON=True → rope_forward_triton）时，对 DSpark draft attention 形状
+      （bf16，NeoX，head_dim = rotary_dim = 192）返回不保范数的 Q/K；同一对象调
+      forward_native() 正常，说明缺陷在 dispatched 路径实现本身。
+      代码级根因见库内升格 case VLLM-ASC-12723（sin 缓存偏移用了 pad 后的 rotary dim）。
+
+    fix: >
+      本笔记阶段无修复结论（fix_type: pending-investigation）。
+      库内升格 case VLLM-ASC-12723 的修复：升级到含 PR #12963 的版本，或改
+      vllm_ascend/ops/triton/rope.py 的 sin_offsets = cos_offsets + (rope_dim // 2)。
