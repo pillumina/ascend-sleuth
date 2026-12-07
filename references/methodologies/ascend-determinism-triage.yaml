@@ -44,7 +44,7 @@ content:
       name: 定界到具体代码/算子并验证
       action: "开关类 → 全局搜 `torch.use_deterministic_algorithms` 唯一调用点并检查装饰器链；竞争类 → 单算子脚本 + mssanitizer 收敛到算子，按版本二分确认引入/修复版本；batch invariance → 在对应开关函数中开启确定性算法后重跑原断言。验证标准统一：**同参数重复运行，loss/grad_norm（或输出）逐位一致**。"
       check: "重复运行 N 次结果一致；改动的调用点与 plog/mssanitizer 证据对得上"
-      when_to_use: 收口阶段——避免「改了某处不报错了」但没解释机制"
+      when_to_use: 收尾阶段——避免「改了某处不报错了」但没解释机制"
 
   verified_by_testing: false
   test_scenarios: []

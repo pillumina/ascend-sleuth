@@ -123,21 +123,21 @@ python3 scripts/eval_scorecard.py --build   # 重建记录（写文件）
 
 强度分层（同 holdout 的写法）：
 
-- 强制检查（CI `eval-scorecard`）：①每条 fixture 必须入记录（新固定回归样例没跑过就记 `not_recorded`，别空着）；②固定回归样例字节哈希与记录不符 → 红——固定回归样例就是量尺，被改过就该重跑一次；③`assertion` 要求命中（不含 `or-miss-documented`）而记录记着 miss → 红（这是固定回归样例自述期望与观测的矛盾，放宽哪一侧都要人决定）。过期由 `--build` 一条自动命令修，不需重跑回放。
+- 强制检查（CI `eval-scorecard`）：①每条 fixture 必须入记录（新固定回归样例没跑过就记 `not_recorded`，别空着）；②固定回归样例字节哈希与记录不符 → 红——固定回归样例是度量改动用的固定输入，被改过就该重跑一次；③`assertion` 要求命中（不含 `or-miss-documented`）而记录记着 miss → 红（这是固定回归样例自述期望与观测的矛盾，放宽哪一侧都要人决定）。过期由 `--build` 一条自动命令修，不需重跑回放。
 - 软信号（不红）：目标 case 的内容哈希变了 → 进「待复核」清单。case 的合法内容变更不该阻塞无关 PR（改 `fix`/`symptoms` 是 groom 的日常动作）。
 - 不判准确率：记录记的是上次观测到什么，不是现在能不能命中。准确率仍要 agent 跑回放——本门不是准确率门（不确定的东西不设为强制检查）。
 - 已知上界：记录读的是 fixture 头注与 `expected` 块。重跑了回放却没更新头注，记录发现不了——观测与现实的差在头注那一层就丢了。这是「先更新头注、再 `--build`」这条流程存在的原因。
 
-### 按负载类型覆盖：路由分负载类型之后，"哪一种负载类型没有量尺"要能现算
+### 按负载类型覆盖：路由分负载类型之后，"哪一种负载类型没有固定回归样例"要能现算
 
 路由从"一个分支同时记住哪一种负载类型与什么性质"拆成两层之后（负载类型由工程师的事实确定、性质在负载类型内判），
-负载类型成了量尺单位：固定回归样例的 `expected.namespace` 第一段就是负载类型。此前这件事只能靠人肉数，
+负载类型成了统计单位：固定回归样例的 `expected.namespace` 第一段就是负载类型。此前这件事只能靠人肉数，
 而读出来的结论容易被误读——`scripts/holdout.py --list` 报的"有 case 却没有固定回归样例的格子"是
-(namespace × 性质) 的结果格子，读不出"训练侧 0 条"（量尺单位）。数字一律现算，别在文档里写死。
+(namespace × 性质) 的结果格子，读不出"训练侧 0 条"（统计单位）。数字一律现算，别在文档里写死。
 
 ```
 python3 scripts/eval_workload_type_coverage.py                  # 按负载类型覆盖报告（人读）
-python3 scripts/eval_workload_type_coverage.py --check          # 负载类型层：某一种负载类型量尺归零即红
+python3 scripts/eval_workload_type_coverage.py --check          # 负载类型层：某一种负载类型一条真实固定回归样例都不剩即红
 python3 scripts/eval_workload_type_coverage.py --check-cells    # 格层：任一格缺固定回归样例也当门（默认只报）
 python3 scripts/eval_workload_type_coverage.py --check --require-workload-type training   # 只要求点名的负载类型不归零
 python3 scripts/eval_workload_type_coverage.py --nature-evidence                 # 附加：哪几条固定回归样例钉着词表
@@ -155,7 +155,7 @@ python3 scripts/eval_workload_type_coverage.py --nature-evidence                
 强度分层（同 holdout 的写法）——两层判据，两个开关各管一层：
 
 - 负载类型层（`--check`，CI 跑的就是这一层）：库里有 case 的某一种负载类型一条真实固定回归样例都不剩 → 红。
-  它防的是"整条负载类型量尺归零"。`--require-workload-type <负载类型>` 把这一层限定到点名的负载类型。
+  它防的是"某一种负载类型一条真实固定回归样例都不剩"。`--require-workload-type <负载类型>` 把这一层限定到点名的负载类型。
   只对"库里有 case 的负载类型"要求固定回归样例：新负载类型先在后端声明、下一条 PR 才补 case 与固定回归样例是正常顺序
   （路由协议文件写明负载类型列表可扩张），那时没有"需要保护的东西"，不该被拦。
 - 格层（`--check-cells`，默认只报不拦）：某个 (负载类型 × 性质) 格子有 case、没有任何真实固定回归样例 → 红。
@@ -186,9 +186,9 @@ python3 scripts/eval_workload_type_coverage.py --nature-evidence                
   不是"负载类型是怎么判出来的"。后者只能由 trace 的 `workload_type` / `workload_type_source` 回答（早期 trace 里叫 `side` / `side_source`；当前还没有读端，将来接入时两种都取）——而这两个字段
   当前没有任何代码在读（只有 skill 正文要求写进 trace），所以那件观测暂时算不出来。
 
-### 排序/筛选类改动的量尺（必须与管线同构）
+### 排序/筛选类改动的评测方法（必须与管线同构）
 
-管线是「按相关性筛 ≤5 候选 → 只加载这 5 条 → `quickly_check` 验证」。所以量尺也必须两步：
+管线是「按相关性筛 ≤5 候选 → 只加载这 5 条 → `quickly_check` 验证」。所以评测方法也必须两步：
 recall@5（期望 case 有没有进候选）与 top3|≤5（进去之后排第几）——两件事、两种修法。
 
 ```
@@ -225,7 +225,7 @@ python3 scripts/holdout.py --reseal --all   # 维护者：重新封存
 ```
 
 - 强制检查：封存的保留测试集内容变了、或被删除 → CI 红。哈希就是判据，不必看 diff。
-- 需人工确认的检查：改 `eval/holdout.yaml`（含 reseal）须带 `holdout-change` 标签，使"改量尺"在
+- 需人工确认的检查：改 `eval/holdout.yaml`（含 reseal）须带 `holdout-change` 标签，使"改保留测试集"在
   评审面上可见。但在 CODEOWNERS / 分支保护落实前，有写权限者仍可自行打标签——独立性由 `CODEOWNERS.example` 的 `eval/holdout.yaml` 条目提供。在那之前，请把 holdout
   读成"标记可见"，不是"已有人把关"（原则十）。
 - 软信号：`--list` 报出"有 case 却没有固定回归样例"的格子（本项不改 CI 结论——补固定回归样例需要真实
@@ -236,7 +236,7 @@ python3 scripts/holdout.py --reseal --all   # 维护者：重新封存
 频率加权；保留困难路径（多候选、排名非第一）。增删条目是维护者的动作。
 
 已知代价：case 内容合法变更导致固定回归样例期望需同步时，CI 会因哈希不符而红，
-需要维护者 reseal 一次。这是设计上的摩擦——量尺被动过就该被人看见一次。
+需要维护者 reseal 一次。这是设计上的摩擦——固定回归样例被动过就该被人看见一次。
 
 ## 5 出错了怎么办
 
@@ -281,7 +281,7 @@ performance 与 precision——这两类按设计就不靠报错字面量判别�
 与「行内有什么」的交集，给能提炼出字面量的高价值 case 补行内证据。
 
 上限是结构性的（实测，别再审第三遍）：提高行内 token 上限（12/20/30）、改 token 优先级（非版本号优先）、
-用全症状 token 不设上限——四组变体的 recall@5 停在同一个值，没有差别（一次性实测，没有可重跑的命令；变体定义见上一句）。超出这部分由 agent 的语义阅读承担（同子集读数见上面的量尺一节），
+用全症状 token 不设上限——四组变体的 recall@5 停在同一个值，没有差别（一次性实测，没有可重跑的命令；变体定义见上一句）。超出这部分由 agent 的语义阅读承担（同子集读数见上面的评测方法一节），
 这与设计原则三一致：字面量面拿不到的东西不该由它负责。可行且不批量做的只有一条：groom 逐案判断时，
 若 case 证据里有可提炼的报错字面量（错误码/算子名/函数名/`file:line`），让它进 `quickly_check` 或症状首条；
 不做批量补齐——审计显示输入侧字面量以环境模板噪声（版本号/OS/CPU/环境变量清单）为主，补进去是稀释。

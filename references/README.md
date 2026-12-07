@@ -64,7 +64,7 @@ status: active | pending-review | deprecated | draft   # 新产出即 active（P
 
 平台背景知识文档（`knowledge/platforms/*.md`）已按 ADR-0008 废弃且**未转化**入库（内容为 agent 生成、零外部源）——reference 词条从第一天带权威来源。
 
-**词条数量是运行时状态**，不写进本 README（会随导入/转正腐烂）——用 `python3 scripts/verify_references.py` 实时查。
+**词条数量是运行时状态**，不写进本 README（会随导入/转正过期）——用 `python3 scripts/verify_references.py` 实时查。
 
 ## 产出处
 
@@ -83,7 +83,7 @@ status: active | pending-review | deprecated | draft   # 新产出即 active（P
 - 按来源类型强校验子字段；`sources[].verification`（可选）填了必须合法（`auto-extracted` / `cross-checked-source`，ADR-0008 §4.2）；
 - **case 来源必须已升格**：`sources[].cases` 与 `content.*.source_cases` 里的 id 必须存在于 `knowledge/`（含 `_archive/`）；引用 `postmortems/inbox/` 草稿 id 一律红（草稿可能被 groom 拒掉，发布出去的 reference 会指空）。`knowledge/` 不存在（只装 skill、无知识仓的部署）时跳过这一条；
 - 深审：case-derived + methodology 的提炼来源 case 数（`sources[].cases` 长度）<3 不允许 `status: active`；
-- **skill 侧绑定**：skill 支撑文件里引用的 ref-id（`skills/diagnose/references/collect-gates.yaml` 的采集闸门表）必须存在且 `status: active`——散文里硬编码 ref-id 会静默腐化（曾把不存在的 `profiling-performance-fault-patterns` 当已有落点写进 SKILL），绑定落成数据后由 CI 兜住。
+- **skill 侧绑定**：skill 支撑文件里引用的 ref-id（`skills/diagnose/references/collect-gates.yaml` 的采集闸门表）必须存在且 `status: active`——散文里硬编码 ref-id 会静默腐化（曾把不存在的 `profiling-performance-fault-patterns` 当已有位置写进 SKILL），绑定落成数据后由 CI 兜住。
 - **工具词条的覆盖环**（反方向的那一半）：每条声明了 category 的 active `tool` 词条**必须被某个闸门绑定**——tool 不进候选路由、背景层也不按工具名收窄到具体命令，**闸门是它进诊断上下文的唯一入口**，未绑定等于永不加载且无任何信号。实测 38 条 tool 里 24 条未绑定（含取调用栈、看日志配置、多机网络诊断）。
 - **互链不悬挂**：`related_references` 必须指向存在的词条 id（实测 6 处悬挂 + 5 处指向已归档的 deprecated 词条——链接不报错，只是点不动）。
 - **错误码缺口的两个视图一致**：族文件里的 `content.code_gaps`（节选）必须都在 `_code-gaps.yaml`（生成的记录文件）里。
@@ -112,7 +112,7 @@ status: active | pending-review | deprecated | draft   # 新产出即 active（P
 生成：`python3 scripts/build_procedure_index.py`（`--check` 校验新鲜度、可解析、**分片与词条集合一一对应**
 ——"某条流程既不在这片也不在那片"是分片最危险的失败模式：索引全绿而流程静默消失）。
 
-**三个缺口、五个触发点**：reference 不参与候选路由/排序（不是第四检索层），但按流程里的**缺口**在五个确定的时点被消费——**数据缺口**（缺测量数据 → tool 的采集面，`skills/diagnose/references/collect-gates.yaml` 绑定，诊断步骤 1）、**判断缺口的理解侧**（证据里有错误码 / 故障签名 / 环境变量名 / 版本组合 → 查表族，诊断步骤 2 收尾，**先于候选加载**）、**判断缺口的背景侧**（证据里有平台 / 组件 / 版本词 → 背景层 ≤5 行，**步骤 2 收尾，与候选是否命中无关**）、**修复依据**（候选命中 → 带 `ref_knowledge` 的候选按 role 必读，诊断步骤 3 阶段 2.5）、**方法缺口**（候选全未命中 → 流程选择器，诊断步骤 5）。四处都只读 `active`，且每次触发都留 `hit|miss|skipped` 三态（`skipped` 写理由）——不查不留痕时，消费率无法归因。
+**三个缺口、五个触发点**：reference 不参与候选路由/排序（不是第四检索层），但按流程里的**缺口**在五个确定的时点被消费——**数据缺口**（缺测量数据 → tool 的采集面，`skills/diagnose/references/collect-gates.yaml` 绑定，诊断步骤 1）、**判断缺口的理解侧**（证据里有错误码 / 故障签名 / 环境变量名 / 版本组合 → 查表族，诊断步骤 2 收尾，**先于候选加载**）、**判断缺口的背景侧**（证据里有平台 / 组件 / 版本词 → 背景层 ≤5 行，**步骤 2 收尾，与候选是否命中无关**）、**修复依据**（候选命中 → 带 `ref_knowledge` 的候选按 role 必读，诊断步骤 3 阶段 2.5）、**方法缺口**（候选全未命中 → 流程选择器，诊断步骤 5）。四处都只读 `active`，且每次触发都留 `hit|miss|skipped` 三态（`skipped` 写理由）——不查不记录时，消费率无法归因。
 
 生成物校验（CI）：`build_ref_summary_index.py --check`（背景索引新鲜度）+
 `build_procedure_index.py --check`（流程索引新鲜度 **且可解析**——只比文本的自证式校验发现不了结构损坏，已踩过）+
