@@ -14,7 +14,7 @@
 ### 分支模型
 
 - `main` 应开启保护、禁止直接 push；当前仓库尚未开启（冷启动可先不开，见下条）。所有知识库变更（包括 groom 的周批次）都走 PR。**开启保护后，把 `DEPLOY_KEY` 对应的 deploy key 加进 ruleset 的 bypass 列表**；`GITHUB_TOKEN` 不能直接绕过。没配好时生成物只能靠人工重建。
-- 冷启动或单人阶段可先不开保护；kb-checks CI 从第一天就启用，它是唯一不依赖人的硬门。
+- 冷启动或单人阶段可先不开保护；kb-checks CI 从第一天就启用，它是唯一不依赖人的强制检查。
 
 ### 多 agent 并行（worktree 约束）
 
@@ -114,7 +114,7 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 | 模式 | 形态 | 适用场景 |
 |---|---|---|
 | 集中式 | 训练与推理团队共用一个仓库，`CODEOWNERS` 按命名空间划分审批权 | 团队规模小，问题域重叠多 |
-| 框架式（fork） | 团队 fork 本仓库，自行积累或导入知识；方法论与机制账本随上游同步，少数共享文件两边都写 | 团队自治，知识含敏感数据 |
+| 框架式（fork） | 团队 fork 本仓库，自行积累或导入知识；方法论与机制记录随上游同步，少数共享文件两边都写 | 团队自治，知识含敏感数据 |
 
 同步方式为 `git fetch upstream && git merge upstream/main`。对框架的改进以 PR 形式反提上游；知识内容不回流，脱敏后的构造示例除外。
 
@@ -122,10 +122,10 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 
 同步时要回答的问题只有一个：这个冲突按哪条规则处理。所以分档判据是 fork 会不会写它。
 
-只接收（fork 不写，改进以 PR 反提上游）：`skills/ scripts/ docs/ examples/ tests/ dsh-plugins/`、`.github/workflows/ .github/PULL_REQUEST_TEMPLATE/`、根人读文档（`README.md CLAUDE.md AGENTS.md CONTEXT.md LICENSE CODEOWNERS.example diagnosis_state.yaml.example`）、机制账本（`proposals/ideas/ proposals/gates.yaml proposals/component-aliases.yaml`）、评测夹具与账本（`eval/holdout.yaml eval/flow/ eval/interaction/ eval/issue-replay/`）。
+只接收（fork 不写，改进以 PR 反提上游）：`skills/ scripts/ docs/ examples/ tests/ dsh-plugins/`、`.github/workflows/ .github/PULL_REQUEST_TEMPLATE/`、根人读文档（`README.md CLAUDE.md AGENTS.md CONTEXT.md LICENSE CODEOWNERS.example diagnosis_state.yaml.example`）、机制记录（`proposals/ideas/ proposals/gates.yaml proposals/component-aliases.yaml`）、评测样例与记录（`eval/holdout.yaml eval/flow/ eval/interaction/ eval/issue-replay/`）。
 出现冲突说明 fork 改过只接收面：还原上游那份，把改动挪进反提 PR。
 
-只在本仓（上游不合并）：`knowledge/ postmortems/`（含 `inbox/` 草稿）、`eval/golden/` 里的真实夹具、`traces/`。
+只在本仓（上游不合并）：`knowledge/ postmortems/`（含 `inbox/` 草稿）、`eval/golden/` 里的真实固定回归样例、`traces/`。
 
 两边都写（正常合并）：`triage-tree.d/`、`references/`、`metrics/gates.yaml`、`trace-status.yaml`。
 这四个路径 fork 会因为自己的知识面、阈值与词表去改，上游也在改。冲突按文件类型处理：追加型（`references/` 下的家族表、`trace-status.yaml` 的词表、`triage-tree.d/` 的性质文件——后者还配了 `merge=union`，两边新增的词自动都留住）两边都保留；键控结构（性质文件与 `00-protocol.md` 里 `id` / `category` / `sources:` 这类字段）按语义合，不机械取一边。
@@ -145,11 +145,11 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 
 本节没列到的路径按只接收处理；要写它就先在本节加一行。`metrics/entry-activity.d/` 属上面新增的「追加型共享源」一档，不适用只接收。
 
-仍混装两边内容的文件（靠合并策略只能缓解，按来源拆文件才根治）：`ingest-state.json` 一个文件装所有来源的游标、`eval/scorecard.yaml` 一个账本装两边夹具的哈希、`metrics/timeline.d/` 按自然周命名。这三件属机制改动，等第二个部署真实摄取数据时再做。
+仍混装两边内容的文件（靠合并策略只能缓解，按来源拆文件才根治）：`ingest-state.json` 一个文件装所有来源的游标、`eval/scorecard.yaml` 一个记录装两边固定回归样例的哈希、`metrics/timeline.d/` 按自然周命名。这三件属机制改动，等第二个部署真实摄取数据时再做。
 
 ### fork 侧不产 EV 卡
 
-idea 卡（`proposals/ideas/`）是机制账本，归上游。两条原因：
+idea 卡（`proposals/ideas/`）是机制记录，归上游。两条原因：
 
 - 卡号在本地递增分配（`scripts/ev_proposal.py` 只扫自己检出里的卡），两个仓库各产各的必然重号；重号后同一个文件路径两边内容不同，冲突无法机械解决；
 - 上游 `docs/mechanism/`、`docs/plan/` 里引用的卡号会随合并落进 fork，在那里指向另一张卡——这种错不报错。
@@ -240,8 +240,8 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 4. 新增代号先登记，并同时定它的生存范围：`docs/glossary.yaml`（机器数据，唯一权威）里每条带 `scope` 字段——`["*"]` 只给领域语汇（分层 L1–L3、反馈通道 S1–S3、平台与 skill 名）；记账号（roadmap 事项 A/E/M/O/P、治理缺口 G、触发信号 T、落地阶段 Phase）只在各自的计划文档里裸用，机制文档 / PR body / EV 卡 prose 要引用就写中文含义。旧做法要求在机制入口页顶部维护指代速查表——那张表已删（它把术语表变成了代号登记处，且把"起新代号"从需要理由变成需要登记）；
 5. 越界用途可查：`python3 scripts/render_review_summary.py --scan docs/ README.md CONTEXT.md`（可传目录）会报三类——未登记代号、越界用途（新人可见面单列并优先清理，其余按文件计数可增量清理）、以及词表冲突。`docs/adr/` 与 `proposals/` 是只追加的档案，豁免越界检查（不追溯改历史）；
 6. 同形冲突登记而不改名：`A1/A2/A3` 同时是设计公理、roadmap 事项与平台代号前缀，`P0` 同时是优先级与（易混的）流程事项族——这类冲突在词表里各自登记、用 `scope` 消歧，不靠改历史编号（改编号会打烂只追加档案里的引用）。新增代号前先查是否已有同形；
-7. 跨文档引用不写裸小节号：引用别处的小节写 `文件名 §N` 或直接写小节标题，不写裸 `§N`（读者不知道是哪篇；且小节号会随文档重排失效——仓库里现存约 100 处这类引用，属历史欠账，见 EV-2026-052 残留）。不硬门化：无"复发 ≥2 次"的证据，不满足检查准入三条件；
-8. 不进 CI：prose 可读性是判断性规范（检查准入三条件不满足），由独立预核的黑话判定（见本文件「独立预核」节的文档档）+ reviewer 抽审保证，不硬门化。唯一例外是机械可判的部分——名单/数字是否与 `docs/_manifest.yaml` 一致、`docs/` 有无未登记文档，由 `build_docs_index.py --check` 硬门（那是"生成物与清单一致性"，不是可读性判断）。
+7. 跨文档引用不写裸小节号：引用别处的小节写 `文件名 §N` 或直接写小节标题，不写裸 `§N`（读者不知道是哪篇；且小节号会随文档重排失效——仓库里现存约 100 处这类引用，属历史欠账，见 EV-2026-052 残留）。不设强制检查：无"复发 ≥2 次"的证据，不满足检查准入三条件；
+8. 不进 CI：prose 可读性是判断性规范（检查准入三条件不满足），由独立预核的黑话判定（见本文件「独立预核」节的文档档）+ reviewer 抽审保证，不设强制检查。唯一例外是机械可判的部分——名单/数字是否与 `docs/_manifest.yaml` 一致、`docs/` 有无未登记文档，由 `build_docs_index.py --check` 做强制检查（那是"生成物与清单一致性"，不是可读性判断）。
 
 ### 4 开 PR 与选模板
 
@@ -257,7 +257,7 @@ frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（n
 
 ```
 draft(inbox/) ─► triaged(三分类标签) ─► reviewed(人审) ─► merged(升格/转正)
-                                          └► rejected(关闭，留痕)
+                                          └► rejected(关闭，有记录)
 ```
 
 | 标签 | 打在哪 | 含义 |
@@ -288,7 +288,7 @@ draft(inbox/) ─► triaged(三分类标签) ─► reviewed(人审) ─► mer
 2. `CODEOWNERS` 将 `knowledge/common/` 与 `triage-tree.d/` 指向两组评审人（领域 owner 组与体系维护人组），配合分支保护的 required review，使两组各至少一人批准；
 3. 平台限制：GitHub 与 GitLab 原生不强制"批准者来自不同小组"。CODEOWNERS 的多组配置可以逼近这一要求，最终的数量核验写入 groom-report 检查单，由开 PR 的人自查勾选。
 
-owner 尚未确定时，`CODEOWNERS.example` 保留 TODO 占位，CI 与标签流程照常运转；owner 落实后将占位文件复制为 `.github/CODEOWNERS` 并填入真实账号，硬门随即生效。
+owner 尚未确定时，`CODEOWNERS.example` 保留 TODO 占位，CI 与标签流程照常运转；owner 落实后将占位文件复制为 `.github/CODEOWNERS` 并填入真实账号，强制检查随即生效。
 
 ### 6 合入
 
@@ -317,20 +317,20 @@ PR 经 required review 批准后合入 `main`。自动部署合并完没有任�
 |---|---|---|
 | YAML 语法 + 生成物新鲜度 | CI：PR 先跑 `rebuild_generated.py` 再跑各 `--check`；main 由 `rebuild-generated` job 重建并提交 | 硬（自动部署）；手工部署降为约定，靠人工重建 |
 | 命名空间变更审批 | `CODEOWNERS` + 分支保护 required review | 硬（开启保护后） |
-| 高风险双签 | `kb/high-risk` 标签 + CODEOWNERS 双组路径（每组至少一人批） | 半硬（两个 approval 是否来自两组需人核验，见下） |
+| 高风险双签 | `kb/high-risk` 标签 + CODEOWNERS 双组路径（每组至少一人批） | 需人工确认（两个 approval 是否来自两组需人核验，见下） |
 | 脱敏 / severity 纪律 | to-postmortem 流程 + groom 周批审抽查 | 约定 |
-| eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照（同问题新旧输出各一份、交不知情者判）；replay 脚本化后并入 CI（属 roadmap 里「fixture replay 半自动化」一项） | 约定 → 半硬 |
-| eval 观测不陈旧 | CI：`scripts/eval_scorecard.py --check`（`eval/scorecard.yaml` 记"上次回放观测到什么"；夹具字节哈希变了而账本没重建即红） | 硬（夹具哈希）/ 软（目标 case 内容变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
-| 口径脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（`scripts/select_unit_tests.py` 从 tests 的 import 与脚本名引用、scripts 间的 import 反向闭包算对应测试；子包按点分模块名解析，改包 `__init__.py` 时包内模块一并算受影响，importlib 动态加载的目录按脚本里的 `DIR_CONSUMERS` 登记消费方；`.github/**`、tests 的共享助手/夹具、基线不可比、脚本解析失败、未登记的动态目录回退全量——`build_index` / `trace_metrics` / `settle_trace_feedback` / `build_timeline` 的口径与边界）；触发面＝改 `scripts/**` 或 `tests/**`（只改 case / 文档的 PR 不跑这道） | 硬（红即挡 merge）；"断言是否真打在口径上"仍是约定；"选中的测试覆盖了改动"也是约定——测试用动态表达式拼脚本路径时静态扫描会漏，残余与修法见脚本头注 |
+| eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照（同问题新旧输出各一份、交不知情者判）；replay 脚本化后并入 CI（属 roadmap 里「fixture replay 半自动化」一项） | 约定 → 需人工确认 |
+| eval 观测不陈旧 | CI：`scripts/eval_scorecard.py --check`（`eval/scorecard.yaml` 记"上次回放观测到什么"；固定回归样例字节哈希变了而记录没重建即红） | 硬（固定回归样例哈希）/ 软（目标 case 内容变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
+| 口径脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（`scripts/select_unit_tests.py` 从 tests 的 import 与脚本名引用、scripts 间的 import 反向闭包算对应测试；子包按点分模块名解析，改包 `__init__.py` 时包内模块一并算受影响，importlib 动态加载的目录按脚本里的 `DIR_CONSUMERS` 登记消费方；`.github/**`、tests 的共享助手/测试样例、基线不可比、脚本解析失败、未登记的动态目录回退全量——`build_index` / `trace_metrics` / `settle_trace_feedback` / `build_timeline` 的口径与边界）；触发面＝改 `scripts/**` 或 `tests/**`（只改 case / 文档的 PR 不跑这道） | 硬（红即挡 merge）；"断言是否真打在口径上"仍是约定；"选中的测试覆盖了改动"也是约定——测试用动态表达式拼脚本路径时静态扫描会漏，残余与修法见脚本头注 |
 | EV 卡预测可复现 | CI：`scripts/verify_proposals.py --check`（`predicted_effect.measure` 必须有命令 + 期望，或声明不可度量） | 硬（结构）/ 约定（命令是否有意义） |
 | 面板契约（渲染 / 文案 / 数据口径） | CI：`panel-checks` job 跑 `scripts/check_panel_tokens.py` + `scripts/panel_render_check.js`（触发面＝改 `dsh-plugins/**`、`scripts/**`、`metrics/**`、`skills/**`、`docs/**`、`trace-status.yaml`——后两者是它实际读的：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；"判据是否真在测那件事"仍是约定 |
-| 对照集不被改动者削弱 | CI：`scripts/holdout.py --check`（封存夹具按哈希钉住）+ `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 半硬（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
-| 回放量尺的按负载类型覆盖 | CI：`scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference`（路由分负载类型后，负载类型是量尺单位；训练侧曾在 22 条 case 上 0 条夹具） | 硬，但只保单一负载类型量尺不归零（负载类型层由 `--check` 判；某一种负载类型一条真实夹具都不剩即红）。格级缺口（某个 (负载类型 × 性质) 格子有 case 没夹具）默认只在报告里出现，不拦——格层门是另一个开关 `--check-cells`（审计轮用），默认不开的代价是"某格缺夹具"与"某格的非最后一条夹具被删"不会自动喊；开了的代价是"新 case 落到尚无夹具的格子会被拦下"。两代价择一，本仓选前者（同 `holdout.py --list` 的空缺格子：报出缺口而不算作覆盖）。它钉的是覆盖不是保护强度：实测 26 条夹具里 16 条的输入对性质正则零命中（靠语义兜底），改坏词表它们照样过；哪几条真钉着词表用 `--nature-evidence` 现算现看 |
+| 对照集不被改动者削弱 | CI：`scripts/holdout.py --check`（封存的保留测试集按哈希钉住）+ `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
+| 回放量尺的按负载类型覆盖 | CI：`scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference`（路由分负载类型后，负载类型是量尺单位；训练侧曾在 22 条 case 上 0 条固定回归样例） | 硬，但只保单一负载类型量尺不归零（负载类型层由 `--check` 判；某一种负载类型一条真实固定回归样例都不剩即红）。格级缺口（某个 (负载类型 × 性质) 格子有 case 没固定回归样例）默认只在报告里出现，不拦——格层门是另一个开关 `--check-cells`（审计轮用），默认不开的代价是"某格缺固定回归样例"与"某格的非最后一条固定回归样例被删"不会自动喊；开了的代价是"新 case 落到尚无固定回归样例的格子会被拦下"。两代价择一，本仓选前者（同 `holdout.py --list` 的空缺格子：报出缺口而不算作覆盖）。它钉的是覆盖不是保护强度：实测 26 条固定回归样例里 16 条的输入对性质正则零命中（靠语义兜底），改坏词表它们照样过；哪几条真钉着词表用 `--nature-evidence` 现算现看 |
 
 ### CI
 
 `.github/workflows/kb-checks.yml` 已提供，job 清单以该文件为准（数量与名字随机制增长而变，
-不在本文抄一份——抄了就会腐烂且不报错）。本地等价复跑的唯一可靠方式是逐条读那里的 `run:`；
+不在本文抄一份——抄了就会过期且不报错）。本地等价复跑的唯一可靠方式是逐条读那里的 `run:`；
 更重的端到端演练见 `python3 scripts/rehearse_evolve_loop.py`（它会把 kb-checks 的每条命令逐条复跑，
 但不走 pr-template 那条）。至少要跑的一条起手式：
 

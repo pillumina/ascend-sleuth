@@ -129,7 +129,7 @@ python3 -c "import re,pathlib;pat=re.compile(r'[\u4e00-\u9fff]\(');[print(f'{p}:
 | 诊断对话输出 | `skills/diagnose/SKILL.md` 的「命中时的输出格式」一节 |
 | 对话回复 | `CLAUDE.md` 的「回复口吻」条（每个会话整份注入，会话开始即读到；本面不另设文件） |
 | 设计 / 方案文档 | `proposals/README.md` 的「方案文档怎么写」一节（四件事的骨架）；目录与 git 归属同在该文件；idea 卡的结构由 `scripts/verify_proposals.py` 校验 |
-| case 词条 / postmortem | `skills/to-postmortem/SKILL.md` 的「产出落点」一节 |
+| case 词条 / postmortem | `skills/to-postmortem/SKILL.md` 的「产出位置」一节 |
 | reference 词条 | `skills/to-reference/SKILL.md` 的「产出词条」一节 |
 | EV 卡 | `docs/mechanism/records.md` §3.1「改进项卡」 |
 | 面板文案 | `dsh-plugins/README.md` 的「面板文案的定制条款」一节 |

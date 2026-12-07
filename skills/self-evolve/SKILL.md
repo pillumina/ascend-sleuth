@@ -91,7 +91,7 @@ python3 scripts/evolve_signals.py mark <id> --status triaged|dropped|promoted \
 
 | 入口 | 用什么样本 | 现在能跑的条件 | 命令 |
 |---|---|---|---|
-| 固定样本回放 | 外部 issue 回放集（S2 校准集）或基准样本（golden） | 有现成 issue 或夹具，不需要提案与判分器 | S2：`scripts/s2_replay.py`、`scripts/eval_arena.py`；golden：`scripts/replay_golden.py`（账本 `scripts/eval_scorecard.py`） |
+| 固定样本回放 | 外部 issue 回放集（S2 校准集）或基准样本（golden） | 有现成 issue 或固定回归样例，不需要提案与判分器 | S2：`scripts/s2_replay.py`、`scripts/eval_arena.py`；golden：`scripts/replay_golden.py`（记录 `scripts/eval_scorecard.py`） |
 | 终判/回归 | 终判样本（core test / regression） | 样本已抽好 | `evolve.py stage plan` → `run` → `judge` → `report` |
 | 行为对照 | 内部诊断样本（active/field evaluation） | 有复核过的样本、提案、执行器、判分器 | `evolve.py experiment request` → 写 draft → `evolve.py experiment flow --proposal <draft.json>` |
 

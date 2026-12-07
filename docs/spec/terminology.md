@@ -23,7 +23,7 @@
 - 一句话怎么写、标题怎么起、标点怎么排：在 [writing-norms.md](writing-norms.md) §1。
 - 一篇文档该有哪些节、按什么顺序：在 `skills/doc-standards/`。
 - 字段名、状态值、枚举、路径、命令与报错原文：照原样保留，不替换正文用词。
-- 历史档案：`docs/adr/`、`postmortems/`、`proposals/` 的既有文本不追溯；新写的文本按本表。
+- 历史档案：`docs/adr/`、`postmortems/`、`proposals/` 的既有文本不追溯；`research/` 是一次性研究稿，同样不追溯；新写的文本按本表。
 
 ## 3 条目
 
@@ -78,7 +78,7 @@
 - **状态值**：「蓝图」「已落地」「已否决」「未建」是状态字段的取值，不是比喻，照原样写。
 - **代码标识符**：`gate`、`holdout`、`verdict`、`ledger`、`fixture` 出现在字段名、文件名、路径与命令里时照原样；需要解释时在展开的技术视图里给中文，不改正文用词。
 - **已成术语的比喻**：「体检」在 `metrics_health.py`、`evolution_health.py` 的输出与面板正文里都在用，改它要连脚本输出一起动，收益为零。
-- **历史档案**：`docs/adr/` 与 `postmortems/` 的既有文本不追溯；`proposals/` 是只追加档案，也不改。
+- **历史档案**：`docs/adr/` 与 `postmortems/` 的既有文本不追溯；`proposals/` 是只追加档案，`research/` 是一次性研究稿，也不改。
 
 ## 5 哪几条能机检
 

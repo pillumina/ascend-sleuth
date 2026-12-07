@@ -24,7 +24,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 |---|---|---|
 | `_cli.py` | `main_entry`、`fail`、`emit`、`base_parser`/`add_common_args` | 所有入口的收尾；新脚本用 `base_parser` 拿 `--root`/`--json` |
 | `_stdio.py` | UTF-8 标准流、`write_text_lf` | 入口由 `main_entry` 统一处理；写固定 LF 文本时用 |
-| `_fs.py` | 原子写、YAML 读写 | 写共享账本、生成物、状态文件 |
+| `_fs.py` | 原子写、YAML 读写 | 写共享记录、生成物、状态文件 |
 | `_yaml.py` | YAML 解析后端（`load_file`） | 读 YAML 文件优先走它，不直接 `yaml.safe_load(read_text())` |
 | `exec_log_path.py` | 运行时件的路径解析（执行记录、`evolve`、`traces`…） | 读或写跨 worktree 共享的运行时件 |
 | `shared_dir.py` | agent 侧的同一件事的 CLI 入口 | agent 需要问「这份记录该落哪」时 |
@@ -48,7 +48,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 
 - 运行时件（`traces/`、执行记录、`evolve` 队列与结论、`proposals/` 草稿）锚到主检出，用 `exec_log_path` / `shared_dir` 解析；不要写相对路径。
 - `.s2-replay/`、`.ixn-replay/`、`eval-reports/` 是开发期产物，随 worktree 消失属正常；要长期保留的记录不放在这里。
-- 写共享账本、生成物、状态文件用 `_fs.atomic_write_text`；只写临时文件或测试夹具可以直接 `write_text`。
+- 写共享记录、生成物、状态文件用 `_fs.atomic_write_text`；只写临时文件或测试样例可以直接 `write_text`。
 - 读 YAML 文件走 `_yaml.load_file`（或 `_fs.load_yaml`）；直接 `yaml.safe_load(path.read_text())` 只在需要自定义错误包装时使用。
 
 ## 5 环境变量

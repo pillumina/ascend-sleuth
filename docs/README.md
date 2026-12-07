@@ -6,7 +6,7 @@
 
 ## 1 这是什么
 
-`docs/` 是这套系统的文档层，按"什么时候读"分五层：规范、演进机制、操作指南、计划与就绪度、决策留痕。目录名就是层次名，路径里就能看出这篇是给谁的。
+`docs/` 是这套系统的文档层，按"什么时候读"分五层：规范、演进机制、操作指南、计划与就绪度、决策记录。目录名就是层次名，路径里就能看出这篇是给谁的。
 
 ## 2 它解决什么问题
 
@@ -44,7 +44,7 @@
 - [design-principles.md](../docs/spec/design-principles.md) — 十一条规范性条文——一切设计、实现、修复与演进的依据
 - [design-theory.md](../docs/spec/design-theory.md) — 四公理 → 公式 → 原则的完整推导链（原则的生成处）
 - [writing-norms.md](../docs/spec/writing-norms.md) — 人读/审阅文本的行文规范（词句层：口径以本文件为准）：共用条目、必须保留的原值、各面的共用与定制判定、哪些能硬化；篇章结构口径见 skills/doc-standards/
-- [test-portability.md](../docs/spec/test-portability.md) — 测试在 Windows/Linux/macOS 上同一结论的判定口径（编码、路径、字节夹具、平台 API、外网用例），以及哪几条已进 CI、哪几条只能人审
+- [test-portability.md](../docs/spec/test-portability.md) — 测试在 Windows/Linux/macOS 上同一结论的判定口径（编码、路径、字节级样例、平台 API、外网用例），以及哪几条已进 CI、哪几条只能人审
 - [terminology.md](../docs/spec/terminology.md) — 内部行话、易混词与禁用词：禁用词改写、五个英文词的一译一义、六个多义词按语境改；业界通用词不进表
 
 **演进机制（改机制本身才读；日常不必读）**
@@ -81,7 +81,7 @@
 - [roadmap.md](../docs/plan/roadmap.md) — 闸门驱动的演进计划（每个事项的入口条件与验收标准）
 - [rollout-assessment.md](../docs/plan/rollout-assessment.md) — 对照原则的四层就绪度评估与推广动作清单
 
-**决策留痕（查"当初为什么这样选"时读）**
+**决策记录（查"当初为什么这样选"时读）**
 *你想推翻某个既有选择，需要先看它当时的论证与重评条件*
 
 - `docs/adr/` — 架构决策记录（软版本匹配 / 不引入 RAG / 容量治理 / 先验知识层等）
