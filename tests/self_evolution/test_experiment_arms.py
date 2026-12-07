@@ -14,9 +14,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from evolve.experiment_session import ExperimentSession  # noqa: E402
 from evolve.experiment_spec import (ArmSpec, ExperimentSpec,  # noqa: E402
                                     ExperimentSpecError)
-from evolve.store import sha256_text  # noqa: E402
+from evolve.flow import run_proposal  # noqa: E402
+from evolve.proposal_engine import ProposalArchive, ProposalEngine  # noqa: E402
+from evolve.store import open_store, sha256_text  # noqa: E402
+from tests.self_evolution.test_cli import run_cli  # noqa: E402
+from tests.self_evolution.test_flow import _draft, _policy, _repo  # noqa: E402
 
 SCRIPT = ROOT / "scripts" / "evolve.py"
+SOURCE_RUN = "EX-SRC/gepa"
 
 
 def arm(name, loop, **kwargs):
@@ -439,6 +444,151 @@ class ArmsRecordCliTest(unittest.TestCase):
         self.assertFalse(json.loads(read.stdout)["done"])
         self.assertFalse((self.root / ".s2-replay" / "evolve"
                           / "rsi-events.jsonl").exists())
+
+
+def _write_search_candidate(base, new_text, candidate_id="C-SRC-1", run_id=SOURCE_RUN):
+    store = open_store(base)
+    store.record_search({
+        "target": "skill",
+        "component": "diagnose.verification_checklist",
+        "candidates": [{
+            "arm": "gepa", "run_id": run_id, "candidate_id": candidate_id,
+            "parent": "seed", "scores": {"S-1000": 1.0}, "mean_score": 1.0,
+            "text_digest": sha256_text(new_text),
+        }],
+    }, experiment_id="EX-SRC", run_id="EX-SRC/search")
+    return store
+
+
+def _judge(path, count=4):
+    path.write_text(json.dumps({
+        "baseline": {str(1000 + i): 0 for i in range(count)},
+        "candidate": {str(1000 + i): 1 for i in range(count)},
+        "meta": {"agent": "test", "calibration": {"passed": True}},
+    }), encoding="utf-8")
+
+
+def _runner(tasks):
+    for arm in ("baseline", "candidate"):
+        for sample in tasks["samples"]:
+            sid = sample["short_id"]
+            (Path(tasks["arms"][arm]["trace_dir"]) / f"{sid}.yaml").write_text(
+                "session_id: {}\ntrace: []\n".format(sid), encoding="utf-8")
+            (Path(tasks["arms"][arm]["out_dir"]) / f"{sid}.out.md").write_text(
+                "ok", encoding="utf-8")
+
+
+def _samples(root, count=4):
+    paths = []
+    for i in range(count):
+        path = root / f"S-{1000 + i}.yaml"
+        path.write_text(
+            "id: S-{}\nsource: github/x/{}\ninput:\n  title: S-{}\n"
+            "expected:\n  resolution: ok\n".format(1000 + i, i, i), encoding="utf-8")
+        paths.append(str(path))
+    return paths
+
+
+class HandoffProvenanceTest(unittest.TestCase):
+    """搜索候选 → 验证实验：来源三元组、候选摘要一致性与记录字段。"""
+
+    def test_validation_record_carries_source_and_scoring(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            _repo(root)
+            archive = ProposalArchive(Path(td) / "proposals.jsonl")
+            proposal = ProposalEngine(archive).add(_draft())
+            _write_search_candidate(Path(td), proposal.candidate["new_text"])
+            samples = _samples(Path(td))
+            judge = Path(td) / "judge.json"
+            _judge(judge)
+            result = run_proposal(
+                root, proposal, samples, Path(td) / "pilot", _policy(), judge, archive,
+                runner=_runner,
+                provenance={
+                    "source_experiment_id": "EX-SRC",
+                    "source_run_id": SOURCE_RUN,
+                    "source_candidate_id": "C-SRC-1",
+                    "source_revision": "abc1234",
+                    "actor": "alice",
+                    "purpose": "validate candidate",
+                },
+            )
+            experiment = result["experiment"]
+            event = result["event"]
+            self.assertEqual(event["data"]["phase"], "validation")
+            self.assertTrue(event["data"]["run_id"].startswith("EX-P-"))
+            self.assertEqual(experiment["source_experiment_id"], "EX-SRC")
+            self.assertEqual(experiment["source_run_id"], SOURCE_RUN)
+            self.assertEqual(experiment["source_candidate_id"], "C-SRC-1")
+            self.assertEqual(experiment["source_revision"], "abc1234")
+            self.assertEqual(experiment["actor"], "alice")
+            self.assertEqual(experiment["purpose"], "validate candidate")
+            self.assertEqual(experiment["scoring"]["direction"], "higher_is_better")
+            self.assertFalse(experiment["diff_public"])
+            self.assertEqual(experiment["diff_sha256"],
+                             sha256_text(event["data"]["proposal"]["artifact"]["diff"]))
+            self.assertEqual(experiment["missing"], ["model"])
+
+    def test_flow_rejects_source_candidate_mismatch(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            _repo(root)
+            draft = _draft()
+            draft_path = Path(td) / "draft.json"
+            draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+            _write_search_candidate(root / ".s2-replay" / "evolve",
+                                    "a different candidate text\n")
+            sample = _samples(Path(td), 1)[0]
+            result = run_cli(
+                "experiment", "flow", "--root", str(root),
+                "--proposal", str(draft_path), "--samples", sample,
+                "--output", str(Path(td) / "pilot"), "--dry-run",
+                "--source-experiment-id", "EX-SRC", "--source-run-id", SOURCE_RUN,
+                "--source-candidate-id", "C-SRC-1",
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("does not match", result.stderr)
+
+    def test_flow_accepts_matching_source_candidate(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            _repo(root)
+            draft = _draft()
+            draft_path = Path(td) / "draft.json"
+            draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+            _write_search_candidate(root / ".s2-replay" / "evolve",
+                                    draft["candidate"]["new_text"])
+            sample = _samples(Path(td), 1)[0]
+            result = run_cli(
+                "experiment", "flow", "--root", str(root),
+                "--proposal", str(draft_path), "--samples", sample,
+                "--output", str(Path(td) / "pilot"), "--dry-run",
+                "--source-experiment-id", "EX-SRC", "--source-run-id", SOURCE_RUN,
+                "--source-candidate-id", "C-SRC-1",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(result.stdout)["dry_run"])
+
+    def test_flow_requires_complete_source_triple(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            _repo(root)
+            draft_path = Path(td) / "draft.json"
+            draft_path.write_text(json.dumps(_draft(), ensure_ascii=False), encoding="utf-8")
+            sample = _samples(Path(td), 1)[0]
+            result = run_cli(
+                "experiment", "flow", "--root", str(root),
+                "--proposal", str(draft_path), "--samples", sample,
+                "--output", str(Path(td) / "pilot"), "--dry-run",
+                "--source-experiment-id", "EX-SRC",
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("must be given together", result.stderr)
 
 
 if __name__ == "__main__":

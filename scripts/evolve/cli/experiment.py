@@ -5,6 +5,7 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any, Dict
 
 from ..adapters import AdapterError
 from ..algorithms.registry import algorithm_ids, get_algorithm
@@ -22,12 +23,12 @@ from ..records import ExperimentStore, RecordError
 from ..samples import StoreError
 from ..scoring import RubricError
 from ..stage_runner import (load_argv as stage_load_argv, run as stage_run)
-from ..store import RSIStore
+from ..store import RSIStore, sha256_text
 from ..targets.base import DEFAULT_TARGET
 from ..targets.registry import (get_target, resolve_evaluator, resolve_optimizer,
                                 target_ids)
 from .arms import register as register_arms
-from .common import (CliError, evolve_base, json_object_arg, policy_for,
+from .common import (CliError, evolve_base, git_revision, json_object_arg, policy_for,
                      sample_store, yaml_or_json_object)
 
 
@@ -70,6 +71,63 @@ def _agent_draft_patch(path: str, target_override=None, component_override=None,
     return patch
 
 
+def _search_candidate(store: RSIStore, experiment_id: str, run_id: str,
+                      candidate_id: str) -> Dict[str, Any]:
+    """在搜索记录里按 (实验, 运行, 候选) 三元组取候选；取不到就是错误。"""
+    records = [row for row in store.read("experiment")
+               if row.get("experiment_id") == experiment_id
+               and (row.get("data") or {}).get("phase") == "search"]
+    if not records:
+        raise FlowError(f"no search record for experiment {experiment_id!r}")
+    search = records[-1].get("data") or {}
+    for item in search.get("candidates") or []:
+        if (isinstance(item, dict) and item.get("candidate_id") == candidate_id
+                and item.get("run_id") == run_id):
+            return item
+    raise FlowError(
+        f"candidate {candidate_id!r} is not recorded under {experiment_id}/{run_id}"
+    )
+
+
+def _provenance(args: argparse.Namespace, proposal: Any) -> Dict[str, Any]:
+    """验证实验的来源：可选的三元组（要求内容一致）+ 提交、执行者与目的。"""
+    source: Dict[str, Any] = {}
+    triple = (args.source_experiment_id, args.source_run_id, args.source_candidate_id)
+    if any(triple):
+        if not all(triple):
+            raise FlowError(
+                "--source-experiment-id / --source-run-id / --source-candidate-id "
+                "must be given together"
+            )
+        store = RSIStore(evolve_base(args))
+        item = _search_candidate(store, args.source_experiment_id,
+                                 args.source_run_id, args.source_candidate_id)
+        digest = item.get("text_digest")
+        if not digest:
+            raise FlowError(
+                "source search record has no candidate text digest; "
+                "cannot verify that draft.candidate matches it"
+            )
+        payload = proposal.candidate if isinstance(proposal.candidate, dict) else {}
+        if sha256_text(str(payload.get("new_text") or "")) != digest:
+            raise FlowError(
+                "draft.candidate content does not match the source search candidate"
+            )
+        source.update({
+            "source_experiment_id": args.source_experiment_id,
+            "source_run_id": args.source_run_id,
+            "source_candidate_id": args.source_candidate_id,
+        })
+    revision = args.source_revision or git_revision(Path(args.root))
+    if revision:
+        source["source_revision"] = revision
+    for key in ("actor", "purpose"):
+        value = getattr(args, key, None)
+        if value:
+            source[key] = str(value)
+    return source
+
+
 def cmd_experiment_flow(args: argparse.Namespace) -> int:
     try:
         policy = policy_for(args)
@@ -82,6 +140,7 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
             raise FlowError("; ".join(proposal.errors))
         if not args.dry_run and not args.judge:
             raise FlowError("--judge is required unless --dry-run")
+        provenance = _provenance(args, proposal)
         command = stage_load_argv(args.runner_command) if args.runner_command else None
         result = run_proposal(
             Path(args.root), proposal, args.samples, Path(args.output), policy,
@@ -93,6 +152,7 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
             exploratory=args.exploratory,
             card=args.card,
             dry_run=args.dry_run,
+            provenance=provenance,
         )
     except (FlowError, ProposalError, OSError, ValueError, PolicyError, PilotError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -445,6 +505,15 @@ def register(subparsers) -> None:
     exp_flow.add_argument("--pipeline", default=None,
                           help="流水线预设名（config/rsi/pipelines.yaml），优先于全局默认与 profile")
     exp_flow.add_argument("--reuse-index", type=int, default=None)
+    exp_flow.add_argument("--source-experiment-id", default=None,
+                          help="来源搜索实验 id（与 run/candidate 三项同时给）")
+    exp_flow.add_argument("--source-run-id", default=None, help="来源搜索运行的 run_id")
+    exp_flow.add_argument("--source-candidate-id", default=None,
+                          help="来源搜索候选 id；内容摘要须与 draft.candidate 一致")
+    exp_flow.add_argument("--source-revision", default=None,
+                          help="原始提交（默认取 --root 的 HEAD；取不到就不记）")
+    exp_flow.add_argument("--actor", default=None, help="执行者（写进验证记录）")
+    exp_flow.add_argument("--purpose", default=None, help="本次验证目的（写进验证记录）")
     exp_flow.set_defaults(func=cmd_experiment_flow)
 
     exp_search = experiment_sub.add_parser(

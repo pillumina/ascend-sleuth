@@ -15,7 +15,7 @@ from .candidate import diff_workspace, rollback_workspace
 from .usage_dimensions import DIMENSIONS
 from .pilot import collect as pilot_collect, decide as pilot_decide, prepare as pilot_prepare
 from .records import ExperimentStore
-from .store import RSIStore
+from .store import RSIStore, sha256_text
 from .proposal_engine import Proposal, ProposalArchive, ProposalEngine
 from .errors import EvolveError
 
@@ -32,7 +32,8 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
                  reuse_index: Optional[int] = None,
                  exploratory: bool = False,
                  card: Optional[str] = None,
-                 dry_run: bool = False) -> Dict[str, Any]:
+                 dry_run: bool = False,
+                 provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if not proposal.candidate:
         raise FlowError("proposal has no candidate; provide draft.candidate")
     root, output = Path(root), Path(output)
@@ -84,7 +85,8 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
     archive.append(proposal)
     experiment = _experiment_record(proposal, tasks, judge, decision,
                                     result.get("conclusion") or {}, collected,
-                                    exploratory=exploratory, card=card)
+                                    exploratory=exploratory, card=card,
+                                    provenance=provenance)
     ExperimentStore.for_base(archive.path.parent).append(experiment)
     event = RSIStore(archive.path.parent).record_experiment(
         proposal.to_dict(), experiment, result.get("conclusion") or {},
@@ -209,7 +211,8 @@ def _sample_context(tasks: Dict[str, Any]) -> List[Dict[str, Any]]:
 def _experiment_record(proposal: Proposal, tasks: Dict[str, Any], judge: Path,
                        decision: str, conclusion: Dict[str, Any],
                        collected: Dict[str, Any], *, exploratory: bool = False,
-                       card: Optional[str] = None) -> Dict[str, Any]:
+                       card: Optional[str] = None,
+                       provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     data = json.loads(Path(judge).read_text(encoding="utf-8"))
     samples = [str(row.get("short_id") or row.get("id")) for row in tasks.get("samples") or []]
     baseline = _side_scores(data, "baseline", samples)
@@ -251,6 +254,36 @@ def _experiment_record(proposal: Proposal, tasks: Dict[str, Any], judge: Path,
                             "n": conclusion["n"],
                             "alpha_eff": conclusion.get("alpha_eff", 0.1)}
     try:
-        return validate_experiment(record)
+        validated = validate_experiment(record)
     except ExperimentError as exc:
         raise FlowError(f"experiment record invalid: {exc}") from exc
+    return _attach_provenance(validated, proposal, provenance)
+
+
+SCORING = {"id": "subagent_judge", "version": "v1",
+           "scale": "binary_0_1", "direction": "higher_is_better"}
+
+
+def _attach_provenance(record: Dict[str, Any], proposal: Proposal,
+                       provenance: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """补评审字段：来源三元组、评分定义、Diff 摘要与缺失项。
+
+    ``validate_experiment`` 只保留它认识的字段，所以这些键在它之后挂上；它们不改变
+    判定结果，只回答「这条验证实验从哪来、分数按什么定义比、Diff 是哪一份」。
+    """
+    source = provenance or {}
+    for key in ("source_experiment_id", "source_run_id", "source_candidate_id",
+                "source_revision", "actor", "purpose"):
+        value = source.get(key)
+        if value:
+            record[key] = str(value)
+    record["scoring"] = dict(SCORING)
+    diff = str((proposal.artifact or {}).get("diff") or "")
+    record["diff_sha256"] = sha256_text(diff) if diff else None
+    record["diff_public"] = False
+    missing = ["model"]
+    for key in ("source_revision", "actor", "purpose"):
+        if key not in record:
+            missing.append(key)
+    record["missing"] = missing
+    return record

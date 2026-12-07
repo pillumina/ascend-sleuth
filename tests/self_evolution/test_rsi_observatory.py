@@ -169,6 +169,84 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertTrue(diff.endswith("已截断）"))
             self.assertTrue(detail["truncated"])
 
+    def test_validation_detail_shows_provenance_and_scoring(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            experiment = dict(_experiment(), **{
+                "source_experiment_id": "EX-SRC",
+                "source_run_id": "EX-SRC/gepa",
+                "source_candidate_id": "c1",
+                "source_revision": "abc1234",
+                "actor": "alice",
+                "purpose": "validate",
+                "scoring": {"id": "subagent_judge", "version": "v1",
+                            "scale": "binary_0_1", "direction": "higher_is_better"},
+                "diff_sha256": "d" * 64,
+                "diff_public": False,
+                "missing": ["model"],
+            })
+            store = RSIStore(base)
+            store.record_experiment(_proposal(), experiment, _conclusion(), _tasks(),
+                                    _collected(), "insufficient")
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            self.assertEqual(row["phase"], "validation")
+            self.assertTrue(row["runId"].startswith("EX-P-1/run-"))
+            self.assertEqual(row["source"]["source_candidate_id"], "c1")
+            self.assertEqual(row["scoring"]["direction"], "higher_is_better")
+            detail = json.loads(_run(base, "detail",
+                                     "--experiment", row["eventId"]).stdout)
+            self.assertEqual(detail["experiment"]["phase"], "validation")
+            self.assertEqual(detail["sourceRefs"]["source_experiment_id"], "EX-SRC")
+            self.assertIn("missing_model", detail["gaps"])
+            self.assertNotIn("no_scoring", detail["gaps"])
+
+    def test_search_record_lists_and_renders_search_stages(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_search({
+                "target": "skill", "component": "diagnose.routing_hints",
+                "primary_arm": "gepa", "stop_reason": "population",
+                "dataset": {"roles": {"eval": ["s1"]},
+                            "sample_digests": {"s1": "abc"}, "missing": []},
+                "usage": {"values": {"target_runs": 6}, "missing": ["tokens"]},
+                "budget": {"gepa": {"target_runs": 6}},
+                "rounds": [{"arm": "gepa", "stop_reason": "population",
+                            "eval_score": 0.6, "best_score": 0.6}],
+                "candidates": [{"arm": "gepa", "run_id": "x1/gepa",
+                                "candidate_id": "seed", "mean_score": 0.6,
+                                "text_digest": "seed-digest"}],
+                "missing": ["model", "tokens", "actor"],
+            }, experiment_id="x1", run_id="x1/search")
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            self.assertEqual(row["phase"], "search")
+            self.assertEqual(row["stopReason"], "population")
+            self.assertEqual(row["primaryScore"], 0.6)
+            self.assertNotIn("no_conclusion", row["gaps"])
+            self.assertIn("missing_actor", row["gaps"])
+            detail = json.loads(_run(base, "detail",
+                                     "--experiment", row["eventId"]).stdout)
+            self.assertEqual([item["id"] for item in detail["stages"]],
+                             ["dataset", "budget", "candidates", "stop"])
+            self.assertEqual(detail["search"]["stop_reason"], "population")
+            self.assertIn("missing_tokens", detail["gaps"])
+            self.assertNotIn("candidate_without_digest", detail["gaps"])
+            self.assertEqual(len(detail["history"]), 1)
+
+    def test_search_candidate_without_digest_is_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_search({
+                "candidates": [{"arm": "skillopt", "run_id": "x2/skillopt",
+                                "candidate_id": "c1", "text_digest": None}],
+                "dataset": {"roles": {"train": ["s1"]}},
+            }, experiment_id="x2", run_id="x2/search")
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            detail = json.loads(_run(base, "detail",
+                                     "--experiment", row["eventId"]).stdout)
+            self.assertIn("candidate_without_digest", detail["gaps"])
+
     def test_reused_experiment_id_is_flagged(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"

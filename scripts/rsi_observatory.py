@@ -143,9 +143,71 @@ def score_of(data: Dict[str, Any], side: str) -> Optional[float]:
     return number_of(item.get("score"))
 
 
+def phase_of(data: Dict[str, Any]) -> str:
+    """事件阶段：搜索记录是 ``search``，旧记录没有该字段，按验证记录处理。"""
+    return text_of(data.get("phase")) or "validation"
+
+
+def run_id_of(data: Dict[str, Any]) -> str:
+    return text_of(data.get("run_id"))
+
+
+def source_of(data: Dict[str, Any]) -> Dict[str, str]:
+    """来源字段：验证记录放在 experiment 里，搜索记录放在事件顶层。两处都读。"""
+    experiment = dict_of(data.get("experiment"))
+    out: Dict[str, str] = {}
+    for key in ("source_experiment_id", "source_run_id", "source_candidate_id",
+                "source_revision", "actor", "purpose"):
+        value = text_of(experiment.get(key)) or text_of(data.get(key))
+        if value:
+            out[key] = value
+    return out
+
+
+def missing_of(data: Dict[str, Any]) -> List[str]:
+    experiment = dict_of(data.get("experiment"))
+    raw = experiment.get("missing")
+    if not isinstance(raw, list):
+        raw = data.get("missing")
+    return [str(item) for item in (raw or []) if str(item).strip()]
+
+
+def scoring_of(data: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    experiment = dict_of(data.get("experiment"))
+    raw = experiment.get("scoring")
+    if not isinstance(raw, dict):
+        raw = data.get("scoring")
+    if not isinstance(raw, dict):
+        return None
+    fields = {key: text_of(raw.get(key)) for key in ("id", "version", "scale", "direction")}
+    if not fields["id"]:
+        return None
+    return {key: value for key, value in fields.items() if value}
+
+
+def primary_score_of(data: Dict[str, Any]) -> Optional[float]:
+    """搜索记录的主臂读数：优先用实验级 eval 均分，缺失则取主臂 best_score。"""
+    search = dict_of(data)
+    primary = text_of(search.get("primary_arm"))
+    rounds = search.get("rounds") if isinstance(search.get("rounds"), list) else []
+    for item in rounds:
+        if not isinstance(item, dict) or text_of(item.get("arm")) != primary:
+            continue
+        score = number_of(item.get("eval_score"))
+        return score if score is not None else number_of(item.get("best_score"))
+    return None
+
+
 def row_gaps(data: Dict[str, Any]) -> List[str]:
     """列表行只放轻量缺口；完整缺口在 detail 里算。"""
-    gaps: List[str] = []
+    if phase_of(data) == "search":
+        gaps: List[str] = []
+        if not text_of(data.get("stop_reason")):
+            gaps.append("unknown_stop_reason")
+        for name in missing_of(data):
+            gaps.append("missing_" + name)
+        return gaps
+    gaps = []
     if not dict_of(data.get("conclusion")):
         gaps.append("no_conclusion")
     if not decision_of(data):
@@ -259,7 +321,99 @@ def build_stages(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     return stages
 
 
+def build_search_stages(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """搜索记录的四段：数据集、预算与消耗、候选、停止原因。"""
+    dataset = dict_of(data.get("dataset"))
+    roles = dict_of(dataset.get("roles"))
+    digests = dict_of(dataset.get("sample_digests"))
+    sample_ids = sorted(digests)
+    missing_samples = [str(item) for item in (dataset.get("missing") or [])]
+    dataset_fields = [
+        "{}：{}".format(role, "、".join(str(item) for item in ids or []))
+        for role, ids in roles.items()
+    ]
+    if missing_samples:
+        dataset_fields.append("缺内容摘要：" + "、".join(missing_samples))
+    dataset_summary = "{} 个样本 · {} 个角色".format(len(sample_ids), len(roles)) \
+        if roles else "没有记录样本角色"
+
+    usage = dict_of(data.get("usage"))
+    values = dict_of(usage.get("values"))
+    usage_missing = [str(item) for item in (usage.get("missing") or [])]
+    usage_fields = ["{}：{}".format(key, value) for key, value in values.items()]
+    if usage_missing:
+        usage_fields.append("未知：" + "、".join(usage_missing))
+    budget = dict_of(data.get("budget"))
+    usage_summary = " · ".join(
+        "{} {}".format(key, value) for key, value in values.items()
+    ) or "没有消耗记录"
+    usage_summary += "（{} 个臂各自预算见事件）".format(len(budget)) if budget else ""
+
+    candidates = [item for item in (data.get("candidates") or [])
+                  if isinstance(item, dict)]
+    scored = [item for item in candidates if number_of(item.get("mean_score")) is not None]
+    best = max(scored, key=lambda item: number_of(item.get("mean_score")) or 0.0) \
+        if scored else {}
+    candidate_fields = [
+        "{} @ {}：{}".format(text_of(item.get("candidate_id")),
+                             text_of(item.get("run_id")),
+                             "—" if number_of(item.get("mean_score")) is None
+                             else "{:.4f}".format(number_of(item.get("mean_score")) or 0.0))
+        for item in candidates[:12]
+    ]
+    candidate_summary = "{} 个候选".format(len(candidates))
+    if best:
+        candidate_summary += " · 最高 {}（{}）".format(
+            "{:.4f}".format(number_of(best.get("mean_score")) or 0.0),
+            text_of(best.get("candidate_id")))
+
+    rounds = [item for item in (data.get("rounds") or []) if isinstance(item, dict)]
+    stop_fields = [
+        "{}：{}".format(text_of(item.get("arm")), text_of(item.get("stop_reason")) or "未记录")
+        for item in rounds
+    ]
+    stop_summary = text_of(data.get("stop_reason")) or "未记录停止原因"
+
+    return [
+        {"id": "dataset", "label": "数据集",
+         "state": "recorded" if dataset_fields else "empty",
+         "summary": dataset_summary, "fields": dataset_fields},
+        {"id": "budget", "label": "预算与消耗",
+         "state": "recorded" if values else "empty",
+         "summary": usage_summary, "fields": usage_fields},
+        {"id": "candidates", "label": "候选",
+         "state": "recorded" if candidates else "empty",
+         "summary": candidate_summary, "fields": candidate_fields},
+        {"id": "stop", "label": "停止",
+         "state": "recorded" if stop_summary != "未记录停止原因" else "empty",
+         "summary": stop_summary, "fields": stop_fields},
+    ]
+
+
+def _search_gaps(data: Dict[str, Any], history: List[Dict[str, Any]]) -> List[str]:
+    gaps: List[str] = []
+    if not text_of(data.get("stop_reason")):
+        gaps.append("unknown_stop_reason")
+    candidates = [item for item in (data.get("candidates") or []) if isinstance(item, dict)]
+    if not candidates:
+        gaps.append("no_candidates")
+    if any(not text_of(item.get("text_digest")) for item in candidates):
+        gaps.append("candidate_without_digest")
+    if not dict_of(data.get("dataset")):
+        gaps.append("no_dataset")
+    for name in missing_of(data):
+        gaps.append("missing_" + name)
+    search_events = [row for row in history
+                     if row.get("kind") == "experiment"
+                     and phase_of(dict_of(row.get("data"))) == "search"]
+    if len(search_events) > 1:
+        gaps.append("id_collision")
+    return gaps
+
+
 def build_gaps(data: Dict[str, Any], history: List[Dict[str, Any]]) -> List[str]:
+    if phase_of(data) == "search":
+        return _search_gaps(data, history)
     gaps: List[str] = []
     conclusion = dict_of(data.get("conclusion"))
     if not conclusion:
@@ -272,6 +426,12 @@ def build_gaps(data: Dict[str, Any], history: List[Dict[str, Any]]) -> List[str]
         gaps.append("no_rollout")
     if rolled_back_of(data):
         gaps.append("rolled_back")
+    if not scoring_of(data):
+        gaps.append("no_scoring")
+    if not dict_of(data.get("experiment")).get("diff_sha256"):
+        gaps.append("no_diff")
+    for name in missing_of(data):
+        gaps.append("missing_" + name)
     experiment_events = [row for row in history if row.get("kind") == "experiment"]
     if len(experiment_events) > 1:
         gaps.append("id_collision")
@@ -282,6 +442,8 @@ def event_summary(row: Dict[str, Any]) -> str:
     kind = text_of(row.get("kind"))
     data = dict_of(row.get("data"))
     if kind == "experiment":
+        if phase_of(data) == "search":
+            return "搜索记录 · " + (text_of(data.get("stop_reason")) or "停止原因未记录")
         return "实验记录 · " + (decision_of(data) or "未判定")
     if kind == "proposal":
         return "提案 " + (text_of(dict_of(data.get("proposal")).get("id"))
@@ -327,21 +489,31 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
             if isinstance(item, dict) and text_of(item.get("title")):
                 problem = text_of(item.get("title"))
                 break
+        phase = phase_of(data)
         experiments.append({
             "eventId": str(row.get("event_id") or ""),
             "at": at,
             "experimentId": experiment_id,
             "proposalId": proposal_id,
+            "phase": phase,
+            "runId": run_id_of(data),
             "title": (text_of(proposal.get("summary")) or text_of(experiment.get("summary"))
-                      or "(未命名实验)"),
+                      or text_of(data.get("component")) or "(未命名实验)"),
             "problem": problem,
             "sampleContext": context,
-            "target": text_of(proposal.get("target")) or text_of(experiment.get("target_kind")),
+            "target": (text_of(proposal.get("target"))
+                       or text_of(experiment.get("target_kind"))
+                       or text_of(data.get("target"))),
             "component": (text_of(proposal.get("component"))
-                          or text_of(experiment.get("target_component"))),
+                          or text_of(experiment.get("target_component"))
+                          or text_of(data.get("component"))),
             "decision": decision_of(data),
             "baselineScore": score_of(data, "baseline"),
             "candidateScore": score_of(data, "candidate"),
+            "primaryScore": primary_score_of(data) if phase == "search" else None,
+            "stopReason": text_of(data.get("stop_reason")) if phase == "search" else "",
+            "scoring": scoring_of(data),
+            "source": source_of(data),
             "paired": paired_of(data),
             "rolledBack": rolled_back_of(data),
             "gaps": row_gaps(data),
@@ -416,6 +588,7 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
     conclusion, conclusion_truncated = clip_text(dict_of(data.get("conclusion")))
     rollout, rollout_truncated = clip_text(dict_of(data.get("rollout")))
 
+    phase = phase_of(data)
     return {
         "schema": VIEW_SCHEMA,
         "generatedAt": now_iso(),
@@ -425,17 +598,23 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
             "at": str(target.get("at") or ""),
             "experimentId": experiment_id,
             "proposalId": str(target.get("proposal_id") or ""),
+            "phase": phase,
+            "runId": run_id_of(data),
         },
         "proposal": proposal,
         "record": record,
         "conclusion": conclusion,
         "rollout": rollout,
-        "stages": build_stages(data),
+        "search": clip_text(data)[0] if phase == "search" else None,
+        "sourceRefs": source_of(data),
+        "scoring": scoring_of(data),
+        "stages": (build_search_stages(data) if phase == "search"
+                   else build_stages(data)),
         "history": [event_row(row) for row in history],
         "gaps": build_gaps(data, history),
         "truncated": any((proposal_truncated, record_truncated,
                           conclusion_truncated, rollout_truncated)),
-        "notes": ["七个环节按实验执行顺序排列；没有记录的环节会显示为空。",
+        "notes": ["验证记录按七个环节排列；搜索记录按数据集、消耗、候选与停止排列。",
                   "数据只来自实验记录库（RSIStore），不读派生文件。"],
     }
 
