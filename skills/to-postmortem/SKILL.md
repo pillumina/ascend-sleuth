@@ -135,6 +135,8 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 
 默认域（`domains.yaml` 里 `default: true`）按上面的 case 流程。命中非默认域时，按该域在 `domains.yaml` 声明的 `pack` 读 `sedimentation.md`，按里面的契约、准入与产出格式产草案；规则不在本文件复述。起草前仍先分清观测面与根因面；case 与条目同一次沉淀产出时放同一个 PR。
 
+**写软件 case 时判一次跨面链接**：`root_cause` 落在设备面（ECC / 链路 / 供电 / 掉卡 / 换卡 / 升级后好）时，先查 `knowledge/hardware/` 有没有可指条目——有就写 `related_entries: [<条目 id>]`，没有就按上面的条目契约产条目草案。只写链接，不复制条目内容。
+
 ## 产出位置
 
 **草稿落在哪个 inbox**：先 `python3 scripts/shared_dir.py inbox` 取绝对路径（锚在**主检出**、跨 worktree 共写；写相对 `postmortems/inbox/` 的草稿，转正时在 worktree 里读不到、清 worktree 就丢）。下面是相对仓库根的写法：

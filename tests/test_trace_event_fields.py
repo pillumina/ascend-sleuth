@@ -175,3 +175,35 @@ class TopLevelFieldTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedbackEntriesTest(unittest.TestCase):
+    """`feedback.entries` 的形状、outcome 词表与 id 存在性（ADR 0015 决定九）。"""
+
+    def errs(self, doc, hw_ids=None):
+        entry = {"sessionId": "s1", "doc": doc}
+        return vt.check_trace(entry, load_vocab(ROOT), False, False, None, hw_ids)
+
+    def test_valid_entries_pass(self):
+        doc = make_doc(feedback={"case": "C1", "outcome": "resolved",
+                                 "entries": [{"id": "hw-x", "outcome": "not_applied"}]})
+        self.assertEqual(self.errs(doc, {"hw-x"}), [])
+
+    def test_unknown_entry_id_is_flagged(self):
+        doc = make_doc(feedback={"entries": [{"id": "hw-nope", "outcome": "resolved"}]})
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("不在非默认域的条目里" in e for e in errs))
+
+    def test_bad_shape_and_outcome_are_flagged(self):
+        doc = make_doc(feedback={"entries": [{"outcome": "resolved"},
+                                             {"id": "hw-x", "outcome": "done"}]})
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("缺 id" in e for e in errs))
+        self.assertTrue(any("不在四值" in e for e in errs))
+
+    def test_feedback_event_entries_are_checked(self):
+        doc = make_doc(trace=[{"role": "agent", "step": 6, "action": "feedback",
+                               "output": "回报", "case": "C1", "outcome": "resolved",
+                               "entries": [{"id": "hw-nope", "outcome": "resolved"}]}])
+        errs = self.errs(doc, {"hw-x"})
+        self.assertTrue(any("trace[0].entries" in e for e in errs))

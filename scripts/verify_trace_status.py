@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _trace_content import validate_content  # noqa: E402
 from _cli import main_entry
 from _trace_state import check_vocab, is_terminal, load_vocab, load_traces  # noqa: E402
+import _domains  # noqa: E402
 from exec_log_path import resolve_traces  # noqa: E402
 from trace_metrics import KNOWN_OUTCOMES, KNOWN_VERIFY  # noqa: E402
 
@@ -174,8 +175,59 @@ def check_vocab_file(root: Path, panel_gate: bool = False) -> int:
     return 0
 
 
+ENTRY_OUTCOMES = {"resolved", "not_resolved", "partial", "not_applied"}
+
+
+def domain_entry_ids(root: Path) -> set[str]:
+    """非默认域的条目 id：`feedback.entries` 的校验分母（ADR 0015 决定九）。
+
+    只读注册表登记的非默认域知识根；注册表缺失时返回空集，调用方按「不校验 id」处理。
+    """
+    domains = _domains.load_registry(root)
+    default = _domains.default_domain(domains)
+    ids: set[str] = set()
+    for d in domains:
+        if d.get("default") is True or str(d.get("name") or "") == default:
+            continue
+        for rel in (d.get("knowledge_roots") or []):
+            base = Path(root) / str(rel)
+            if not base.is_dir():
+                continue
+            for f in sorted(base.rglob("*.yaml")):
+                if f.name.startswith("_") or "_archive" in f.parts:
+                    continue
+                try:
+                    doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                except yaml.YAMLError:
+                    continue
+                for c in (doc.get("cases") or []):
+                    if isinstance(c, dict) and c.get("id"):
+                        ids.add(str(c["id"]))
+    return ids
+
+
+def check_feedback_entries(raw, sid: str, where: str, hw_ids: set[str] | None) -> list[str]:
+    """`feedback.entries` 的形状与 id 存在性；hw_ids 为空集时只查形状。"""
+    errs: list[str] = []
+    if not isinstance(raw, list):
+        return [f"{sid}: {where} 应为列表（[{{id, outcome}}]）"]
+    for j, item in enumerate(raw):
+        if not isinstance(item, dict):
+            errs.append(f"{sid}: {where}[{j}] 应为 {{id, outcome}} 的映射")
+            continue
+        cid = item.get("id")
+        outcome = item.get("outcome")
+        if not (isinstance(cid, str) and cid.strip()):
+            errs.append(f"{sid}: {where}[{j}] 缺 id")
+        elif hw_ids and cid not in hw_ids:
+            errs.append(f"{sid}: {where}[{j}] 的 id {cid!r} 不在非默认域的条目里")
+        if outcome not in ENTRY_OUTCOMES:
+            errs.append(f"{sid}: {where}[{j}] 的 outcome={outcome!r} 不在四值")
+    return errs
+
+
 def check_trace(entry: dict, vocab: dict, strict: bool, imported: bool,
-                known: set[str] | None = None) -> list[str]:
+                known: set[str] | None = None, hw_ids: set[str] | None = None) -> list[str]:
     errs = []
     doc = entry["doc"]
     sid = entry["sessionId"]
@@ -250,6 +302,14 @@ def check_trace(entry: dict, vocab: dict, strict: bool, imported: bool,
             errs.append(f"{where}: verdict={rev.get('verdict')!r} 不在词表里")
         if not ISO.match(str(rev.get("at") or "")):
             errs.append(f"{where}: at 不是 ISO 8601")
+
+    # 跨面条目回报（ADR 0015 决定三）：形状与 id 存在性。只对写了这个字段的单判。
+    fb = doc.get("feedback")
+    if isinstance(fb, dict) and fb.get("entries") is not None:
+        errs.extend(check_feedback_entries(fb.get("entries"), sid, "feedback.entries", hw_ids))
+    for i, ev in enumerate(doc.get("trace") or []):
+        if isinstance(ev, dict) and ev.get("action") == "feedback" and ev.get("entries") is not None:
+            errs.extend(check_feedback_entries(ev.get("entries"), sid, f"trace[{i}].entries", hw_ids))
 
     prev_to = None
     for i, ev in enumerate(events):
@@ -331,6 +391,7 @@ def main(argv=None) -> int:
     except ValueError as exc:
         print(f"顶层字段清单解析失败（diagnosis_state.yaml.example）：{exc}", file=sys.stderr)
         return 2
+    hw_ids = domain_entry_ids(root)
     if not known:
         print("顶层字段清单缺失（diagnosis_state.yaml.example）：跳过未登记字段检查")
     violations = []
@@ -342,7 +403,7 @@ def main(argv=None) -> int:
         if not events and is_terminal(vocab, str(doc.get("status") or "")):
             legacy_terminal += 1
         violations.extend(check_trace(entry, vocab, args.strict, entry["sessionId"] in imported,
-                                      known))
+                                      known, hw_ids))
         if not args.strict and not events:
             missing_output += len(missing_output_events(doc))
 

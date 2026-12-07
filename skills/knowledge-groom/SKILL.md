@@ -221,6 +221,7 @@ python3 scripts/groom_recheck.py --pr-body-file <pr-body.md> \
 - PR 新增 case 与 base 前进期间新增 case 有共同字面量 → `possible-duplicate-after-merge`，要求人复核。
   这是**提示**，不是语义判重；它拦的是"看都没看"。
 - 缺标记默认 warning，加 `--enforce` 时变 error；`human_decision: pending`、`reject`、`defer` 不授权内容，始终 error。
+- 改动或新增的 case 里，`root_cause` 写了设备面结论（ECC / 链路 / 供电 / 掉卡 / 换卡 / 升级后好）而 `related_entries` 为空 → 标出来让人判：可能该写链接，也可能根因其实在软件面。这一条是判断，不写进 `groom_recheck.py`。
 - 升格时 final Case ID 与草稿建议 id 不同，`groom_record.py --pr-marker --submitted-case-id <final-id>`
   把最终 id 写进标记；不要事后手改。
 
