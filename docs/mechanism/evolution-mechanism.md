@@ -94,7 +94,7 @@ flowchart LR
 
 部署 owner 只维护 `sleuth.config.yaml` 与同步模式，不参与每次判定，不算日常使用者。
 
-`self-evolve` 里的“分诊”只指三件事：归类、排优先级、产出候选。它不跑 experiment，不写 conclusion，不产 EV 卡，也不改知识。用户从它那里拿到的是“这一轮有哪些可做的事、建议先做哪条”，不是“哪条改动已经通过”。
+`self-evolve` 里的「分诊」只指三件事：归类、排优先级、产出候选。它不跑 experiment，不写 conclusion，不产 EV 卡，也不改知识。用户从它那里拿到的是「这一轮有哪些可做的事、建议先做哪条」，不是「哪条改动已经通过」。
 
 ```mermaid
 flowchart LR

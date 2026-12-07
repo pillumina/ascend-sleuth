@@ -12,7 +12,7 @@ description: >
 
 ## 触发
 
-- 用户说“补评测集”“从 issue 补些评估样本”“field 样本不够”“把已结单的案例回流成样本”；
+- 用户说「补评测集」「从 issue 补些评估样本」「field 样本不够」「把已结单的案例回流成样本」；
 - `python3 scripts/evolve.py run` 的 `next_actions` 出现 `field_eval_short`；
 - 已有样本被吸收、test 失效或目标族缺口，需要补 field/core。
 
@@ -24,10 +24,10 @@ description: >
 
 | 用户说 | 默认解释 |
 |---|---|
-| “把这条诊断加入评测集” | 当前/指定 trace，`object_type=diagnosis`、`origin=field`、`purpose=evaluation`；source 取 trace 路径 |
-| “把这个 case 加入评测集” | case YAML，`--from postmortem`；source 取 case id / 来源 trace |
-| “补 20 条 field 样本，repo=...，labels=...” | issue 导入，先 dry-run；只问缺的 repo/labels/limit |
-| “把这条候选补答案并复核” | 对指定 candidate 做 `set-answer`、`check`、`review` |
+| 「把这条诊断加入评测集」 | 当前/指定 trace，`object_type=diagnosis`、`origin=field`、`purpose=evaluation`；source 取 trace 路径 |
+| 「把这个 case 加入评测集」 | case YAML，`--from postmortem`；source 取 case id / 来源 trace |
+| 「补 20 条 field 样本，repo=...，labels=...」 | issue 导入，先 dry-run；只问缺的 repo/labels/limit |
+| 「把这条候选补答案并复核」 | 对指定 candidate 做 `set-answer`、`check`、`review` |
 
 只问三类缺失信息：来源路径（或 repo/labels）、根因与修复、是否已脱敏。三项已有就不重复问；不要求用户写 `--from`、`--dry-run` 这类命令，agent 自己按本 skill 组装。
 
@@ -80,7 +80,7 @@ python3 scripts/evolve.py sample new --from postmortem \
 3. 逐条 `set-answer`、`check`、`review`，不因为批量就跳过复核；`review` 仍逐条通过或拒绝。
 4. 报告总数、通过数、拒绝数与原因；没有通过的候选不算入 field。
 
-批量只省重复输入，不省复核；`review` 不会因为“批量”自动 approve。
+批量只省重复输入，不省复核；`review` 不会因为「批量」自动 approve。
 
 补答案只问两个问题：**根因和修复，与现场一致吗？这条能共享吗？**
 

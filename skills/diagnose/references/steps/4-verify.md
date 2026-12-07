@@ -5,7 +5,7 @@
 > **本步产出**：`run_check` / `hit` / `miss` 事件与 `excluded_cases`。
 
 顺序验证候选 case 的 `diagnosis` 检查项（**对照已提供的信息**，不跳步）。每步：
-- 把 `command_template`（按 `rank_selector` 指的 rank）当作“要确认的检查”——在已提供的日志/输出里找；没有就让客户跑这条 command 并贴回输出
+- 把 `command_template`（按 `rank_selector` 指的 rank）当作「要确认的检查」——在已提供的日志/输出里找；没有就让客户跑这条 command 并贴回输出
 - 比对 `expected`
 - mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）
 - mismatch 且无 `fix_on_mismatch` → 该 case 不匹配，标 `excluded_cases`，试下一个

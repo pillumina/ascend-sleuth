@@ -1,6 +1,6 @@
 # Ascend Sleuth 术语表
 
-本文件是项目的领域术语表（ubiquitous language）：文档、skill、issue、PR 中的用词以此为准，避免同义漂移。本表只回答"这个词是什么意思"；机制怎么运作、由谁裁决，按"你要做什么"查 [docs/mechanism/evolution-mechanism.md](docs/mechanism/evolution-mechanism.md) 的权威归属表。
+本文件是项目的领域术语表（ubiquitous language）：文档、skill、issue、PR 中的用词以此为准，避免同义漂移。本表只回答"这个词是什么意思"。机制怎么运作、由谁裁决，按"你要做什么"查[权威归属表](docs/mechanism/evolution-mechanism.md)。
 
 ## Language
 

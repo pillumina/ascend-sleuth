@@ -68,7 +68,7 @@ python3 scripts/groom_snapshot.py --list-remotes
 它只列本机已经配置的远端**名字**，不判断托管平台、不预设任何地址。
 
 - **只有一个远端**：直接用它，不再问用户；快照命令省略 `--remote`，脚本会自动选它。
-- **多个远端**：把名字给用户，问“这次从哪个远端更新？”，再用 `--remote <名字>`；不要替用户选。
+- **多个远端**：把名字给用户，问「这次从哪个远端更新？」，再用 `--remote <名字>`；不要替用户选。
 - **没有远端**：问用户要用的名字和地址，由用户执行 `git remote add <name> <url>`；agent 不猜地址，也不写死任何平台或仓库端点。
 
 `--list-remotes` 只读，不改仓库。
@@ -189,7 +189,7 @@ python3 scripts/groom_decide.py --draft-key <key> --decision <choice> \
 ```
 
 - `duplicate` / `covered` / `variant` 必须由人确认；agent 建议不等于决定。
-- 不要只甩一段“下一步 1. python... 2. 升格...”的命令列表；先问清楚选项。
+- 不要只甩一段「下一步 1. python... 2. 升格...」的命令列表；先问清楚选项。
 - `new_pattern` 且 high 置信度、无复核项、快照权威 → 可进入**既有升格条件**（仍按第 1 步人审批审）。
 - 评估后知识前进或草稿被改 → `groom_status.py` 标 `STALE`；重跑本轮，**不得拿旧结论升格**。评估是目标祖先且 `knowledge/` 真有前进才报「前进」；目标 ref 不可用、与当前目标不一致、目标落后或无法比较也会标 `STALE`，原因分别写明，先修目标或基准再决定是否重跑。
 - 旧批准失效但评估本身未过期（`revalidation-needed`）→ 仍用 `--decision-prompt` 重新确认；只有评估过期才重跑 groom。
@@ -317,7 +317,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    - inbox 停留 >2 周的条目在摘要里标红（队列不是档案）
    - **建议与决定分离**：预分诊只排序注意力，accept / adjust / reject 由人
 1.5. **case 分类校验（三分类强制，废弃 other）**：审核/升格 case 时校验 `category` ∈ {interrupt, precision, performance}——**不存在 other**。发现 other 的 case → 重新分类（按症状性质归入三分类：启动失败/崩溃/资源→interrupt，输出错误/乱码/数值异常→precision，吞吐/延迟→performance）；分不进去 → 标 `needs-human-review`，由 owner 定夺，不静默保留 other。reason：other 是分类残余，实践表明残余全部可归入三分类（曾重分类 5 条全部归入，无一条真属"其他"）；保留 other 会让路由层永远无法到达这些 case（triage-tree 无 other 分支）。
-2. **引用完整性校验**:扫所有 case 的 `references`,检查指向真实存在的文件和锚点。悬挂引用进变更摘要（自演化系统的“坏账”，不校验会静默累积）。
+2. **引用完整性校验**:扫所有 case 的 `references`,检查指向真实存在的文件和锚点。悬挂引用进变更摘要（自演化系统的「坏账」，不校验会静默累积）。
 2.5. **先验缺口检查（每轮必跑，只读脚本）**：跑 `python3 scripts/ref_gap_index.py` 与 `python3 scripts/tag_hygiene.py`。前者按 case 的 `title`/`symptoms` 聚合，给提炼、回链、复审三种动作；后者按 tag 聚类，标注机制、模型名、环境特性三类。两个脚本都不写文件，也不改知识库。
 
    变更摘要固定一行：提炼 X 组 / 回链 Y 组 / 复审 Z 组（`ref_gap_index` 可处理 ≥3 的行）；本轮提炼 N 条，待 owner 定 M 组；tag 维度：机制族候选 K 组，模型名族与环境特性族合计 L 组（只计数，不进候选）。三档都没到阈值时写 0，不省略；脚本跑失败时写失败原因，不拿 0 顶替。

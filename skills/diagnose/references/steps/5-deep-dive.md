@@ -99,7 +99,7 @@ rg -l '<症状关键词>' postmortems/    # top-3，读片段；含 inbox/ 未�
 
 trace 记 `{action: tier3, keyword: <kw>, files_read: [...]}`——Tier 3 挽救率（docs/guide/metrics.md）靠这条统计。
 
-都没有 → 诚实说“知识库没覆盖，需手动排查；定位完用 `/skill:to-postmortem` 沉淀”。人 + agent 联合分析。
+都没有 → 诚实说「知识库没覆盖，需手动排查；定位完用 `/skill:to-postmortem` 沉淀」。人 + agent 联合分析。
 
 ### 源码分析（深度排查的子步骤）
 

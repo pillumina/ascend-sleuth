@@ -10,11 +10,11 @@
 内容流程完成
   → evolve-check 扫一遍现场
   → 有信号写主检出的 proposals/signals/
-  → 报告一行“信号 N 条 / 无信号”
+  → 报告一行「信号 N 条 / 无信号」
   → 结束
 ```
 
-不产 EV 卡，不跑受控实验，不跑验证门。这是默认行为，不需要你额外说“别跑重的”。
+不产 EV 卡，不跑受控实验，不跑验证门。这是默认行为，不需要你额外说「别跑重的」。
 
 真正会改系统行为的三条路是分开的：
 
@@ -55,7 +55,7 @@ python3 scripts/evolve_signals.py mark <id> --status triaged|dropped|promoted --
 
 ## 3 深度轮：只归类与候选，不执行
 
-你说“跑一轮自演进 / 看看有什么可改进的”，进入 `self-evolve`。深度轮做观测与归类，不自动跑实验：
+你说「跑一轮自演进 / 看看有什么可改进的」，进入 `self-evolve`。深度轮做观测与归类，不自动跑实验：
 
 ```text
 聚合信号
@@ -70,7 +70,7 @@ python3 scripts/evolve_signals.py mark <id> --status triaged|dropped|promoted --
 source_signal
 target_component
 hypothesis
-measure（命令 + 期望，或“暂不可度量”）
+measure（命令 + 期望，或「暂不可度量」）
 risk
 samples（够不够）
 ```
@@ -154,7 +154,7 @@ python3 scripts/evolve_mode.py --set signal-only
 
 ## 8 常见误解
 
-- “收尾没产卡 = 演进失败”：不是，收尾只记录信号。
-- “深度轮会自动改系统”：不会，只给候选。
-- “行为改动必须先产 EV 卡”：不是，行为质量走实验；EV 卡只用于高风险授权。
-- “EV 卡就是实验结论”：不是，EV 卡是授权/历史记录，实验结论在 RSIStore。
+- 「收尾没产卡 = 演进失败」：不是，收尾只记录信号。
+- 「深度轮会自动改系统」：不会，只给候选。
+- 「行为改动必须先产 EV 卡」：不是，行为质量走实验；EV 卡只用于高风险授权。
+- 「EV 卡就是实验结论」：不是，EV 卡是授权/历史记录，实验结论在 RSIStore。
