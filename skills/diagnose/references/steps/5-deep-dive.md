@@ -88,7 +88,7 @@ trace 记 `{action: run_check, check: cross_host_clock, verdict: aligned|drifted
 
 按 `../collect-gates.yaml` 给采集面：`interrupt-deep-debug-gap` 闸门的 `gap` 分支绑了 `npu-smi` 工具词条；需要设备日志或内核日志时，按同表的 `interrupt-evidence-gap` 闸门补。
 
-记一条 `reference_lookup`：`purpose: collect`、`ref_id` 写给出采集面的词条 id、`outcome` 按是否给了采集指引写 `hit` 或 `skipped`（没给写原因），`reason` 写「步骤 5 设备面线索」。
+记一条 `reference_lookup`：`purpose: collect`、`ref_id` 写给出采集面的词条 id、`outcome` 按步骤 3 的同一套写 `hit`（给了采集指引）或 `miss`（对方已有设备面数据，不需要采集面），`reason` 写「步骤 5 设备面线索」。
 
 这里不读硬件表：设备面证据拿回来命中条目签名，才按 `2-route.md` 的改判规则转硬件域。
 
