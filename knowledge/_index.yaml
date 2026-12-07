@@ -991,7 +991,7 @@ namespaces:
       platforms:
       - A2-910B
       file: knowledge/hardware/board/hw-pcie-aer-drop.yaml
-      hash: 9f81194e8203
+      hash: d084f61084a9
     chip:
     - id: hw-chip-alm-critical
       title: iBMC 报 NPU 芯片 Critical（ALM-0x56000003）
