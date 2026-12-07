@@ -90,7 +90,7 @@ def _record(base, experiment_id=None):
 
 
 def _record_scored(base, experiment_id, *, baseline, candidate, scoring=None,
-                   per_sample=None, summary=None):
+                   per_sample=None, summary=None, model=None):
     """直接写一条带逐样本分数的验证记录（不经过 pilot，测试只关心读侧）。"""
     proposal = _proposal()
     if summary is not None:
@@ -107,6 +107,8 @@ def _record_scored(base, experiment_id, *, baseline, candidate, scoring=None,
     }
     if scoring is not None:
         experiment["scoring"] = scoring
+    if model is not None:
+        experiment["model"] = model
     store = RSIStore(base)
     store.record_experiment(proposal, experiment, _conclusion(), _tasks(), _collected(),
                             "insufficient", experiment_id=experiment_id)
@@ -128,7 +130,9 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             payload = json.loads(proc.stdout)
             self.assertEqual(payload["schema"], "rsi-observatory-v1")
-            self.assertEqual(payload["counts"], {"events": 0, "experiments": 0, "proposals": 0})
+            self.assertEqual(payload["counts"],
+                             {"events": 0, "experiments": 0, "proposals": 0,
+                              "searches": 0})
             self.assertEqual(payload["experiments"], [])
             self.assertEqual(payload["source"]["backend"], "local")
 
@@ -225,7 +229,10 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
                                      "--experiment", row["eventId"]).stdout)
             self.assertEqual(detail["experiment"]["phase"], "validation")
             self.assertEqual(detail["sourceRefs"]["source_experiment_id"], "EX-SRC")
-            self.assertIn("missing_model", detail["gaps"])
+            self.assertIn("model", detail["missing"])
+            self.assertEqual(detail["scoring"]["direction"], "higher_is_better")
+            # 旧缺口词表不变，面板不用认识新代码。
+            self.assertNotIn("missing_model", detail["gaps"])
             self.assertNotIn("no_scoring", detail["gaps"])
 
     def test_search_record_lists_and_renders_search_stages(self):
@@ -246,8 +253,10 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
                                 "text_digest": "seed-digest"}],
                 "missing": ["model", "tokens", "actor"],
             }, experiment_id="x1", run_id="x1/search")
-            row = json.loads(_run(base, "list").stdout)["experiments"][0]
-            self.assertEqual(row["phase"], "search")
+            payload = json.loads(_run(base, "list").stdout)
+            self.assertEqual(payload["experiments"], [])
+            self.assertEqual(payload["counts"]["searches"], 1)
+            row = payload["searches"][0]
             self.assertEqual(row["stopReason"], "population")
             self.assertEqual(row["primaryScore"], 0.6)
             self.assertNotIn("no_conclusion", row["gaps"])
@@ -261,6 +270,18 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertNotIn("candidate_without_digest", detail["gaps"])
             self.assertEqual(len(detail["history"]), 1)
 
+    def test_long_search_field_is_truncated(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_search({"purpose": "x" * 9000, "component": "c"},
+                                experiment_id="x3", run_id="x3/search")
+            row = json.loads(_run(base, "list").stdout)["searches"][0]
+            detail = json.loads(_run(base, "detail",
+                                     "--experiment", row["eventId"]).stdout)
+            self.assertTrue(detail["truncated"])
+            self.assertTrue(detail["search"]["purpose"].endswith("已截断）"))
+
     def test_search_candidate_without_digest_is_flagged(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"
@@ -270,7 +291,7 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
                                 "candidate_id": "c1", "text_digest": None}],
                 "dataset": {"roles": {"train": ["s1"]}},
             }, experiment_id="x2", run_id="x2/search")
-            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            row = json.loads(_run(base, "list").stdout)["searches"][0]
             detail = json.loads(_run(base, "detail",
                                      "--experiment", row["eventId"]).stdout)
             self.assertIn("candidate_without_digest", detail["gaps"])
@@ -331,6 +352,38 @@ class RsiObservatoryCompareTest(unittest.TestCase):
                                 for row in payload["perSample"]["rows"]
                                 for cell in row["cells"]))
 
+    def test_missing_scoring_has_no_delta(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_scored(base, "EX-A", baseline=0.0, candidate=1.0,
+                           per_sample={"baseline": {"S-1": 0},
+                                       "candidate": {"S-1": 1}})
+            _record_scored(base, "EX-B", baseline=0.0, candidate=1.0,
+                           per_sample={"baseline": {"S-1": 0},
+                                       "candidate": {"S-1": 1}})
+            proc, payload = self._compare(base, "EX-A", "EX-B")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(payload["perSample"]["available"])
+            self.assertTrue(all(cell["delta"] is None
+                                for row in payload["perSample"]["rows"]
+                                for cell in row["cells"]))
+            self.assertTrue(all(row["delta"] is None for row in payload["scores"]))
+            self.assertIn("评分定义", payload["perSample"]["reason"])
+
+    def test_different_models_are_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_scored(base, "EX-A", baseline=0.5, candidate=0.7, scoring=SCORING,
+                           model="model-a")
+            _record_scored(base, "EX-B", baseline=0.5, candidate=0.7, scoring=SCORING,
+                           model="model-b")
+            proc, payload = self._compare(base, "EX-A", "EX-B")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            levels = {check["id"]: check["level"]
+                      for check in payload["comparability"]["checks"]}
+            self.assertEqual(levels.get("model"), "warn")
+            self.assertEqual(payload["comparability"]["verdict"], "有条件可比")
+
     def test_search_and_validation_cannot_be_mixed(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"
@@ -370,10 +423,11 @@ class RsiObservatoryExportTest(unittest.TestCase):
             self.assertEqual(len(manifest["records"]), 1)
             entry = manifest["records"][0]
             self.assertEqual(entry["namespace"], "alice")
+            self.assertTrue(entry["at"])
             record = json.loads((out / entry["path"]).read_text(encoding="utf-8"))
             self.assertEqual(record["schema"], "rsi-observatory-export-v1")
             self.assertIsNone(record["diff"]["text"])
-            self.assertFalse(record["diff"]["public"])
+            self.assertFalse(record["diff"]["included"])
             text = json.dumps(record, ensure_ascii=False)
             self.assertNotIn("/tmp/ws", text)
             self.assertNotIn("workspace", text)
@@ -404,6 +458,87 @@ class RsiObservatoryExportTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 5, proc.stderr)
             self.assertIn("本机路径", proc.stderr)
 
+    def test_export_rejects_embedded_paths_and_file_urls(self):
+        cases = [
+            "see D:\\working\\ascend-sleuth\\traces\\a.yaml",
+            "file:///D:/working/ws/secret.md",
+            ".s2-replay/evolve/rsi-events.jsonl",
+        ]
+        for summary in cases:
+            with self.subTest(summary=summary):
+                with tempfile.TemporaryDirectory() as td:
+                    base = Path(td) / "evolve"
+                    _record_scored(base, "EX-A", baseline=0.5, candidate=0.5,
+                                   scoring=SCORING, summary=summary)
+                    out = Path(td) / "publish"
+                    proc = self._export(base, out)
+                    self.assertEqual(proc.returncode, 5, proc.stderr)
+                    self.assertIn("本机路径", proc.stderr)
+
+    def test_export_rejects_path_in_sample_digest_key(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_search({
+                "dataset": {"roles": {"eval": ["S-1"]},
+                            "sample_digests": {"/home/customer/S-1.yaml": "abc"},
+                            "missing": []},
+            }, experiment_id="x1", run_id="x1/search")
+            out = Path(td) / "publish"
+            proc = self._export(base, out)
+            self.assertEqual(proc.returncode, 5, proc.stderr)
+            self.assertIn("字段名", proc.stderr)
+
+    def test_export_rejects_path_inside_included_diff(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_experiment(
+                _proposal(diff="+ path = /home/customer/secret\n"), _experiment(),
+                _conclusion(), _tasks(), _collected(), "insufficient")
+            out = Path(td) / "publish"
+            proc = self._export(base, out, "--include-diff")
+            self.assertEqual(proc.returncode, 5, proc.stderr)
+            self.assertIn("本机路径", proc.stderr)
+
+    def test_pr_refresh_can_be_republished(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            _record(base)
+            out = Path(td) / "publish"
+            self.assertEqual(self._export(base, out).returncode, 0)
+            store.append("archive", {"delivery": {
+                "proposal_id": "P-1", "repo": "pillumina/ascend-sleuth",
+                "number": 720, "head_sha": "abc1234",
+                "fetched_at": "2026-12-07T10:00:00+00:00",
+                "url": "https://github.com/pillumina/ascend-sleuth/pull/720",
+            }}, proposal_id="P-1")
+            refreshed = self._export(base, out)
+            self.assertEqual(refreshed.returncode, 0, refreshed.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(manifest["records"]), 1)
+            record = json.loads((out / manifest["records"][0]["path"])
+                                .read_text(encoding="utf-8"))
+            self.assertEqual(record["delivery"]["head_sha"], "abc1234")
+
+    def test_export_keeps_duplicate_old_experiment_ids_apart(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            for index in range(2):
+                store.append("experiment", {
+                    "proposal": {"id": "P-OLD"}, "conclusion": {},
+                    "experiment": {"summary": "old {}".format(index)},
+                    "rollout": {},
+                }, experiment_id="EX-OLD")
+            out = Path(td) / "publish"
+            proc = self._export(base, out)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(manifest["records"]), 2)
+            self.assertEqual(len({item["path"] for item in manifest["records"]}), 2)
+
     def test_export_keeps_other_namespaces(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"
@@ -420,6 +555,23 @@ class RsiObservatoryExportTest(unittest.TestCase):
 
 
 class RsiObservatoryDeliveryTest(unittest.TestCase):
+    def test_delivery_with_source_experiment_is_shown_on_validation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base = root / ".s2-replay" / "evolve"
+            _record(base)
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            created = run_cli(
+                "experiment", "delivery", "--root", str(root),
+                "--proposal", "P-1", "--repo", "pillumina/ascend-sleuth",
+                "--number", "720", "--head-sha", "abc1234",
+                "--source-experiment-id", "x1")
+            self.assertEqual(created.returncode, 0, created.stderr)
+            detail = json.loads(_run(base, "detail",
+                                     "--experiment", row["eventId"]).stdout)
+            self.assertEqual(detail["delivery"]["number"], 720)
+            self.assertEqual(detail["delivery"]["source_experiment_id"], "x1")
+
     def test_delivery_snapshot_is_append_only_and_idempotent(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

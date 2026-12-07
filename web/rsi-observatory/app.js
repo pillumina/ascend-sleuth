@@ -4,6 +4,19 @@
 // 所有文本都走 textContent，不拼 HTML；页面不发 POST 请求。
 
 const PHASE_LABEL = { search: "搜索", validation: "验证" };
+const USAGE_LABEL = {
+  target_runs: "目标执行次数",
+  worker_calls: "worker 调用次数",
+  tokens: "token 数",
+};
+const SOURCE_LABEL = {
+  source_experiment_id: "来源实验",
+  source_run_id: "来源运行",
+  source_candidate_id: "来源候选",
+  source_revision: "原始提交",
+  actor: "执行者",
+  purpose: "目的",
+};
 const recordCache = new Map();
 
 function node(tag, className, text) {
@@ -132,14 +145,15 @@ function renderUsage(body, record) {
   const arms = Object.keys(budget);
   if (Object.keys(values).length === 0 && arms.length === 0) return;
   const section = block(body, "预算与消耗");
-  definitionList(section, Object.keys(values).map((key) => [key, values[key]]));
+  definitionList(section, Object.keys(values).map(
+    (key) => [USAGE_LABEL[key] || key, values[key]]));
   const missing = usage.missing || [];
   if (missing.length) {
     add(section, "p", "hint", "未记录的消耗项：");
-    chips(section, missing, "warn");
+    chips(section, missing.map((key) => USAGE_LABEL[key] || key), "warn");
   }
   if (arms.length) {
-    table(section, ["臂", "target_runs 上限", "已用"],
+    table(section, ["臂", "目标执行上限", "已用"],
           arms.map((arm) => {
             const item = budget[arm] || {};
             const used = item.used || {};
@@ -164,10 +178,11 @@ function renderDiff(body, record) {
   const stats = diff.stats || {};
   definitionList(section, [
     ["摘要", diff.sha256],
+    ["基线提交", diff.baseRev],
     ["文件数", stats.files],
     ["新增行", stats.additions],
     ["删除行", stats.deletions],
-    ["可公开", diff.public ? "是（导出时显式包含）" : "否（只发布摘要）"],
+    ["Diff 文本", diff.included ? "已附带（导出时显式包含）" : "未附带（只发布摘要）"],
   ]);
   if (diff.text) add(section, "pre", "diff", diff.text);
 }
@@ -186,10 +201,19 @@ function renderDelivery(body, record) {
     ["来源候选", delivery.source_candidate_id],
   ]);
   if (delivery.url) {
-    const link = add(section, "a", "", delivery.repo + "#" + delivery.number);
-    link.href = String(delivery.url);
-    link.target = "_blank";
-    link.rel = "noreferrer";
+    // 只放行 http/https：导出 JSON 可能被手工改过，不能让它塞进 javascript: 链接。
+    let url = null;
+    try {
+      url = new URL(String(delivery.url));
+    } catch (error) {
+      url = null;
+    }
+    if (url && (url.protocol === "http:" || url.protocol === "https:")) {
+      const link = add(section, "a", "", delivery.repo + "#" + delivery.number);
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+    }
     add(section, "p", "hint", "链接只是关联快照，不代表已合入。");
   }
 }
@@ -199,7 +223,7 @@ function renderSource(body, record) {
   const keys = Object.keys(source);
   if (keys.length === 0) return;
   const section = block(body, "来源");
-  definitionList(section, keys.map((key) => [key, source[key]]));
+  definitionList(section, keys.map((key) => [SOURCE_LABEL[key] || key, source[key]]));
 }
 
 function renderMissing(body, record) {
@@ -214,8 +238,8 @@ function renderConfig(body, record) {
   const section = block(body, "有效配置");
   definitionList(section, [
     ["配置摘要", config.policyHash],
-    ["profile", config.profile],
-    ["pipeline", config.pipeline],
+    ["配置 profile", config.profile],
+    ["流水线预设", config.pipeline],
   ]);
 }
 

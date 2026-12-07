@@ -21,8 +21,9 @@ from ..experiment_spec import ExperimentSpecError
 from ..loops import LoopError, get_loop
 from ..policy import policy_hash
 from ..recipes import RecipeError
+from ..records import RecordError
 from ..samples import SampleStore, StoreError
-from ..store import RSIStore, open_store, sha256_text
+from ..store import RSIStoreError, open_store, sha256_text
 from .common import PolicyError, evolve_base, git_revision, policy_for
 
 EXIT_STATE = 1
@@ -74,7 +75,7 @@ def _config_snapshot(policy: Dict[str, Any], args: argparse.Namespace) -> Dict[s
     """把 init 时解析出的有效策略与选择来源一起记下，供事后核对。"""
     snapshot: Dict[str, Any] = {"policy_hash": policy_hash(policy), "policy": policy}
     for key, name in (("profile", "profile"), ("pipeline", "pipeline"),
-                      ("policy", "policy_file")):
+                      ("policy_file", "policy")):
         value = getattr(args, name, None)
         if value:
             snapshot[key] = str(value)
@@ -82,7 +83,7 @@ def _config_snapshot(policy: Dict[str, Any], args: argparse.Namespace) -> Dict[s
 
 
 def _record_source(args: argparse.Namespace) -> Dict[str, Any]:
-    """执行者、目的与起始提交：识别不到的字段不编造，留给 missing。"""
+    """执行者、目的与起始提交：识别不到的字段留空，并写进 missing。"""
     source: Dict[str, Any] = {}
     for key in ("actor", "purpose"):
         value = getattr(args, key, None)
@@ -239,12 +240,17 @@ def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
         return rows
     history = arm.get("history")
     if isinstance(history, list) and history:
+        # 这类循环的 result() 只给 id/parent/分数；选中候选的文本仍可从
+        # best_skill 取到，其余候选的摘要留空，交接校验会因此拒绝关联。
+        best_id = str(arm.get("best_id") or "")
+        best_skill = str(arm.get("best_skill") or "")
         for item in history:
             if not isinstance(item, dict):
                 continue
+            candidate_id = str(item.get("id") or "")
+            text = best_skill if candidate_id and candidate_id == best_id else ""
             rows.append(_candidate_entry(
-                arm, str(item.get("id") or ""), item.get("parent"),
-                {}, item.get("score"), ""))
+                arm, candidate_id, item.get("parent"), {}, item.get("score"), text))
         return rows
     best_id = str(arm.get("best_id") or "")
     if best_id:
@@ -260,7 +266,9 @@ def _usage(arms: List[Dict[str, Any]]) -> Dict[str, Any]:
     tokens_known = bool(arms)
     for arm in arms:
         used = (arm.get("budget") or {}).get("used") or {}
+        # 每臂跑完后在 dev/eval 上补评一遍，这项执行不在循环预算里，另加。
         values["target_runs"] += int(used.get("target_runs") or 0)
+        values["target_runs"] += int(arm.get("eval_calls") or 0)
         values["worker_calls"] += int(used.get("worker_calls") or 0)
         if "tokens" in used:
             tokens += int(used.get("tokens") or 0)
@@ -275,8 +283,8 @@ def _usage(arms: List[Dict[str, Any]]) -> Dict[str, Any]:
 def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[str, Any]:
     """把一次已完成的搜索实验整理成一条 Store 记录的主体。
 
-    只做搬运与摘要：预算、用量、候选与停止原因都来自 ``result()``，不在展示层
-    重算分数。模型由外部驱动调用，记录里留空并标进 missing。
+    预算、用量、候选与停止原因都从 ``result()`` 原样取，不重算分数。模型由外部
+    驱动调用，记录里留空并标进 missing。
     """
     spec = session.spec
     arms = [arm for arm in (result.get("arms") or []) if isinstance(arm, dict)]
@@ -332,7 +340,7 @@ def cmd_arms_result(args: argparse.Namespace) -> int:
             )
             print(f"search record: {event.get('event_id')}", file=sys.stderr)
         print(json.dumps(result, ensure_ascii=False, indent=2))
-    except (ExperimentError, LoopError) as exc:
+    except (ExperimentError, LoopError, RSIStoreError, RecordError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_STATE
     except (OSError, ValueError, json.JSONDecodeError) as exc:
@@ -358,7 +366,7 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     init.add_argument("--actor", default=None, help="执行者（写进搜索记录，必填才记）")
     init.add_argument("--purpose", default=None, help="本次搜索目的（写进搜索记录）")
     init.add_argument("--source-revision", default=None,
-                      help="起始提交（默认不推断；由调用方给出）")
+                      help="起始提交（默认取 --root 或当前目录的 HEAD；取不到就不记）")
     init.add_argument("--overwrite", action="store_true")
     init.set_defaults(func=cmd_arms_init)
 

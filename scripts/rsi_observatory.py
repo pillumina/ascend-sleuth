@@ -440,12 +440,8 @@ def build_gaps(data: Dict[str, Any], history: List[Dict[str, Any]]) -> List[str]
         gaps.append("no_rollout")
     if rolled_back_of(data):
         gaps.append("rolled_back")
-    if not scoring_of(data):
-        gaps.append("no_scoring")
-    if not dict_of(data.get("experiment")).get("diff_sha256"):
-        gaps.append("no_diff")
-    for name in missing_of(data):
-        gaps.append("missing_" + name)
+    # 新增的评分定义、Diff 摘要与 missing 只作为 detail 的独立字段返回，不改旧缺口词表：
+    # dsh 面板按已知词表翻译，未知词会原样显示成英文代码。
     experiment_events = [row for row in history if row.get("kind") == "experiment"]
     if len(experiment_events) > 1:
         gaps.append("id_collision")
@@ -489,12 +485,42 @@ def event_row(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def search_row(row: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """搜索记录单独成列：dsh 面板只读 experiments 列表，不认识这一列也不会坏。"""
+    data = dict_of(row.get("data"))
+    data["phase"] = "search"
+    experiment_id = str(row.get("experiment_id") or "")
+    candidates = [item for item in (data.get("candidates") or []) if isinstance(item, dict)]
+    return {
+        "eventId": str(row.get("event_id") or ""),
+        "at": str(row.get("at") or ""),
+        "experimentId": experiment_id,
+        "runId": run_id_of(data),
+        "title": (text_of(data.get("purpose")) or text_of(data.get("component"))
+                  or "(未命名搜索)"),
+        "target": text_of(data.get("target")),
+        "component": text_of(data.get("component")),
+        "primaryScore": primary_score_of(data),
+        "stopReason": text_of(data.get("stop_reason")),
+        "algorithm": dict_of(data.get("algorithm")),
+        "candidates": len(candidates),
+        "missing": missing_of(data),
+        "source": source_of(data),
+        "delivery": delivery_for(rows, str(row.get("proposal_id") or ""), experiment_id),
+        "gaps": row_gaps(data),
+    }
+
+
 def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, Any]:
     experiments: List[Dict[str, Any]] = []
+    searches: List[Dict[str, Any]] = []
     proposals: Dict[str, Dict[str, Any]] = {}
     events = experiment_rows(rows)
     for row in events:
         data = dict_of(row.get("data"))
+        if phase_of(data) == "search":
+            searches.append(search_row(row, rows))
+            continue
         proposal = dict_of(data.get("proposal"))
         experiment = dict_of(data.get("experiment"))
         experiment_id = str(row.get("experiment_id") or "")
@@ -507,13 +533,12 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
             if isinstance(item, dict) and text_of(item.get("title")):
                 problem = text_of(item.get("title"))
                 break
-        phase = phase_of(data)
         experiments.append({
             "eventId": str(row.get("event_id") or ""),
             "at": at,
             "experimentId": experiment_id,
             "proposalId": proposal_id,
-            "phase": phase,
+            "phase": phase_of(data),
             "runId": run_id_of(data),
             "title": (text_of(proposal.get("summary")) or text_of(experiment.get("summary"))
                       or text_of(data.get("purpose"))
@@ -529,9 +554,8 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
             "decision": decision_of(data),
             "baselineScore": score_of(data, "baseline"),
             "candidateScore": score_of(data, "candidate"),
-            "primaryScore": primary_score_of(data) if phase == "search" else None,
-            "stopReason": text_of(data.get("stop_reason")) if phase == "search" else "",
             "scoring": scoring_of(data),
+            "missing": missing_of(data),
             "source": source_of(data),
             "delivery": delivery_for(rows, proposal_id, experiment_id),
             "paired": paired_of(data),
@@ -574,8 +598,9 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
         "generatedAt": now_iso(),
         "source": source,
         "counts": {"events": len(rows), "experiments": len(experiments),
-                   "proposals": len(proposal_list)},
+                   "proposals": len(proposal_list), "searches": len(searches)},
         "experiments": experiments,
+        "searches": searches,
         "proposals": proposal_list,
         "warnings": ([f"有 {other_events} 条非 experiment 事件不在列表里（history 里仍可查看）"]
                      if other_events else []),
@@ -609,6 +634,7 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
     rollout, rollout_truncated = clip_text(dict_of(data.get("rollout")))
 
     phase = phase_of(data)
+    search, search_truncated = clip_text(data) if phase == "search" else (None, False)
     return {
         "schema": VIEW_SCHEMA,
         "generatedAt": now_iso(),
@@ -625,9 +651,10 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "record": record,
         "conclusion": conclusion,
         "rollout": rollout,
-        "search": clip_text(data)[0] if phase == "search" else None,
+        "search": search,
         "sourceRefs": source_of(data),
         "scoring": scoring_of(data),
+        "missing": missing_of(data),
         "delivery": delivery_for(rows, str(target.get("proposal_id") or ""),
                                  experiment_id),
         "stages": (build_search_stages(data) if phase == "search"
@@ -635,7 +662,7 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "history": [event_row(row) for row in history],
         "gaps": build_gaps(data, history),
         "truncated": any((proposal_truncated, record_truncated,
-                          conclusion_truncated, rollout_truncated)),
+                          conclusion_truncated, rollout_truncated, search_truncated)),
         "notes": ["验证记录按七个环节排列；搜索记录按数据集、消耗、候选与停止排列。",
                   "数据只来自实验记录库（RSIStore），不读派生文件。"],
     }
@@ -730,6 +757,7 @@ def summarize_event(row: Dict[str, Any]) -> Dict[str, Any]:
         "decision": decision_of(data),
         "stopReason": text_of(data.get("stop_reason")),
         "scoring": scoring_of(data),
+        "judgeSha256": text_of(experiment.get("judge_sha256")),
         "samples": samples_of(data),
         "algorithm": algorithm_of(data),
         "model": model_of(data),
@@ -794,7 +822,8 @@ def _per_sample_table(selected: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not common:
         return {"available": False, "samples": [], "rows": [],
                 "reason": "这些实验没有共同样本；不生成逐样本表。"}
-    comparable = len({_scoring_key(item["scoring"]) for item in selected}) == 1
+    scoring_keys = {_scoring_key(item["scoring"]) for item in selected}
+    comparable = len(scoring_keys) == 1 and None not in scoring_keys
     rows = []
     for sample_id in common:
         cells = []
@@ -839,10 +868,10 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "不判断哪次更好。")
     elif None in keys:
         add("scoring", "error", "部分记录没有评分定义",
-            "同一组里有的记录写了评分定义、有的没写；无法确认分数按同一把尺子量。")
+            "同一组里有的记录写了评分定义、有的没写；无法确认分数按同一个定义计算。")
     elif len(keys) > 1:
         add("scoring", "error", "评分定义不同",
-            "评分 id/版本/量尺/方向不一致；拒绝计算差值。")
+            "评分 id、版本、量尺或方向不一致；不计算差值。")
 
     profiles = {item["evalProfile"] for item in selected if item["evalProfile"]}
     if len(profiles) > 1:
@@ -858,11 +887,24 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
     algorithms = {_stable(item["algorithm"]) for item in selected}
     if len(algorithms) > 1:
-        add("algorithm", "info", "算法不同", "这是算法对照；不同算法的预算口径不同。")
+        add("algorithm", "info", "算法不同", "这是算法对照；不同算法的预算统计方式不同。")
 
-    if any(not item["model"]["id"] for item in selected):
+    models = {_stable(item["model"]) for item in selected}
+    if all(not item["model"]["id"] for item in selected):
         add("model", "manual", "模型未记录",
-            "至少一条记录没有记实际调用的模型；不能把它当成同一模型下的对照。")
+            "这些记录都没有记实际调用的模型；不能把它当成同一模型下的对照。")
+    elif any(not item["model"]["id"] for item in selected):
+        add("model", "manual", "部分记录没有模型",
+            "同一组里有的记录写了模型、有的没写；无法确认是否同一模型。")
+    elif len(models) > 1:
+        add("model", "warn", "模型不同",
+            "模型不同时，分数差不能全部归因于改动或算法。")
+
+    judges = {text_of(item.get("judgeSha256")) for item in selected}
+    judges.discard("")
+    if len(judges) > 1:
+        add("judge", "warn", "判定文件不同",
+            "这几次实验用的 judge 文件摘要不同；评分可能不是同一套标准。")
 
     budgets = [item["budget"] for item in selected]
     if all(not budget for budget in budgets):
@@ -892,7 +934,7 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
         raise ObservatoryArgs("compare 至少需要两个 --experiment")
     selected = [summarize_event(find_target(rows, key)) for key in keys]
     condition_names = ("phase", "target", "component", "evalProfile", "scoring",
-                       "algorithm", "model", "budget", "randomSeed")
+                       "judgeSha256", "algorithm", "model", "budget", "randomSeed")
     conditions = []
     for name in condition_names:
         values = [item.get(name) for item in selected]
@@ -931,10 +973,16 @@ def delivery_for(rows: List[Dict[str, Any]], proposal_id: str,
         delivery = dict_of(dict_of(row.get("data")).get("delivery"))
         if not delivery:
             continue
-        if proposal_id and str(row.get("proposal_id") or "") != proposal_id:
-            continue
-        if experiment_id and str(row.get("experiment_id") or "") not in ("", experiment_id):
-            continue
+        if proposal_id:
+            # 验证记录按提案关联；archive 的 experiment_id 记的是来源搜索实验，
+            # 与验证实验 id 不同，不能拿来过滤。
+            if str(row.get("proposal_id") or "") != proposal_id:
+                continue
+        elif experiment_id:
+            related = str(row.get("experiment_id") or "") in ("", experiment_id)
+            related = related or delivery.get("source_experiment_id") == experiment_id
+            if not related:
+                continue
         snapshot = {key: delivery.get(key) for key in
                     ("repo", "number", "head_sha", "fetched_at", "url",
                      "source_experiment_id", "source_run_id", "source_candidate_id")}
@@ -1028,7 +1076,8 @@ def export_record(row: Dict[str, Any], include_diff: bool,
                                  summary["experimentId"]),
         "diff": {
             "sha256": text_of(experiment.get("diff_sha256")) or None,
-            "public": bool(include_diff),
+            "baseRev": text_of(artifact.get("base_rev")) or None,
+            "included": bool(include_diff),
             "stats": _diff_stats(artifact),
             "text": diff if include_diff and diff else None,
         },
@@ -1037,19 +1086,25 @@ def export_record(row: Dict[str, Any], include_diff: bool,
     return record
 
 
+LOCAL_PATH_PATTERNS = (
+    re.compile(r"(?i)\bfile://"),
+    re.compile(r"(?i)(^|[\s(（\"'=:,;/])([a-z]:[\\/]|\\\\)"),
+    re.compile(r"(^|[\s(（\"'=:,;/])/(home|tmp|root|Users|mnt|data|var|opt|etc|workspace)/"),
+    re.compile(r"(?i)(^|[\s(（\"'=:,;/])\.s2-replay[\\/]"),
+    re.compile(r"(?i)(^|[\s(（\"'=:,;/])~[\\/]|%userprofile%|\$home\b"),
+)
+
+
+def _local_path_match(text: str) -> bool:
+    return any(pattern.search(text) for pattern in LOCAL_PATH_PATTERNS)
+
+
 def _reject_local_paths(value: Any, where: str) -> None:
-    """导出面的兜底：出现本机绝对路径或运行目录就拒绝，不静默改写。"""
+    """检查导出内容：字符串任意位置出现本机路径或运行目录就拒绝导出。"""
     if isinstance(value, str):
-        text = value.strip()
-        looks_local = (
-            text.startswith("/") or text.startswith("\\\\")
-            or re.match(r"^[A-Za-z]:[\\/]", text) is not None
-            or "/.s2-replay/" in text or "\\.s2-replay\\" in text
-        )
-        if looks_local:
+        if _local_path_match(value):
             raise ObservatoryConflict(
-                "导出内容在 {} 处包含本机路径，拒绝发布；"
-                "请检查记录或改用 --include-diff 前先人工确认。".format(where))
+                "导出内容在 {} 处包含本机路径或运行目录；已拒绝导出。".format(where))
         return
     if isinstance(value, list):
         for index, item in enumerate(value):
@@ -1057,6 +1112,9 @@ def _reject_local_paths(value: Any, where: str) -> None:
         return
     if isinstance(value, dict):
         for key, item in value.items():
+            if isinstance(key, str) and _local_path_match(key):
+                raise ObservatoryConflict(
+                    "导出内容在 {} 的字段名处包含本机路径；已拒绝导出。".format(where))
             _reject_local_paths(item, "{}.{}".format(where, key))
 
 
@@ -1078,12 +1136,18 @@ def _read_manifest(path: Path) -> Dict[str, Any]:
     return data
 
 
+def _record_digest(record: Dict[str, Any]) -> str:
+    """发布内容的摘要；PR 快照单独更新，不参与冲突判断。"""
+    content = {key: value for key, value in record.items() if key != "delivery"}
+    return sha256_text(json.dumps(content, ensure_ascii=False, sort_keys=True))
+
+
 def export_records(rows: List[Dict[str, Any]], *, out: Path, actor: str,
                    include_diff: bool) -> Dict[str, Any]:
     """把记录的允许字段写到 ``<out>/<actor>/``，并合并 manifest。
 
     同一发布者、同一 (experimentId, runId) 的内容摘要必须一致：一致则视为重跑，
-    不一致就报错，不覆盖已发布的记录。
+    PR 快照刷新后可以重导；其余字段不一致就报错，不覆盖已发布的记录。
     """
     actor = str(actor or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", actor) or actor in (".", ".."):
@@ -1095,24 +1159,37 @@ def export_records(rows: List[Dict[str, Any]], *, out: Path, actor: str,
     written: List[str] = []
     for record_event in experiment_rows(rows):
         record = export_record(record_event, include_diff, rows)
-        digest = sha256_text(json.dumps(record, ensure_ascii=False, sort_keys=True))
-        identity = (record["experimentId"] or record["eventId"], record["runId"])
+        digest = _record_digest(record)
+        # 旧记录可能没有 run_id，同一实验 id 还被复用；此时用事件 id 作运行身份，
+        # 让每条旧事件各自成文件，不因编号重复而无法导出。
+        run_identity = record["runId"] or record["eventId"]
+        identity = (record["experimentId"] or record["eventId"], run_identity)
         for existing in manifest["records"]:
+            existing_identity = (existing.get("experimentId"),
+                                 existing.get("runId") or existing.get("eventId")) \
+                if isinstance(existing, dict) else None
             if (isinstance(existing, dict)
                     and existing.get("namespace") == actor
-                    and (existing.get("experimentId"), existing.get("runId")) == identity
+                    and existing_identity == identity
                     and existing.get("digest") != digest):
                 raise ObservatoryConflict(
                     "{} 下已发布过 {}/{} 的另一份内容；不覆盖，请人工确认后再导出。".format(
                         actor, identity[0] or "(无实验 id)", identity[1] or "(无 run id)"))
-        name = _safe_name("{}__{}".format(*identity), "record") + ".json"
+        # 文件名带身份摘要：长 id 截断后仍不会落到同一个文件。
+        name = "{}-{}.json".format(
+            _safe_name("{}__{}".format(*identity), "record")[:64],
+            sha256_text("{}__{}".format(*identity))[:8])
         relative = "{}/{}".format(actor, name)
         target = out / relative
         payload = json.dumps(record, ensure_ascii=False, indent=2,
                              sort_keys=True) + "\n"
         if target.exists():
-            current = sha256_text(target.read_text(encoding="utf-8"))
-            if current != sha256_text(payload):
+            try:
+                current = json.loads(target.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ObservatoryConflict(
+                    "{} 读不出来（{}）；不覆盖，请人工处理。".format(relative, exc))
+            if not isinstance(current, dict) or _record_digest(current) != digest:
                 raise ObservatoryConflict(
                     "{} 已存在且内容不同；不覆盖，请人工确认后再导出。".format(relative))
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1126,6 +1203,7 @@ def export_records(rows: List[Dict[str, Any]], *, out: Path, actor: str,
             "runId": record["runId"],
             "phase": record["phase"],
             "title": record["title"],
+            "at": record["at"],
             "digest": digest,
             "exportedAt": now_iso(),
         })

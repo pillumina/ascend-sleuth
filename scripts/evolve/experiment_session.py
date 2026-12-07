@@ -126,7 +126,9 @@ class ExperimentSession:
         result["arm"] = self.spec.arms[self.arm_index].name
         result["loop"] = self.spec.arms[self.arm_index].loop
         result["run_id"] = f"{self.spec.id}/{self.spec.arms[self.arm_index].name}"
-        result["seed_digest"] = sha256_text(self._arm_seed_text)
+        if self._arm_seed_text:
+            # 旧状态文件没有保存本臂的起始文本；拿不到就不写摘要，不拿空串冒充。
+            result["seed_digest"] = sha256_text(self._arm_seed_text)
         result["stop_reason"] = stop_reason or str(result.get("stop_reason") or "")
         self.arm_results.append(result)
         if self._wants_eval(result):
@@ -217,6 +219,7 @@ class ExperimentSession:
             "dataset": dict(self.dataset),
             "config_snapshot": dict(self.config_snapshot),
             "record_source": dict(self.record_source),
+            "arm_seed_text": self._arm_seed_text,
         }
 
     @classmethod
@@ -249,6 +252,7 @@ class ExperimentSession:
             if value is not None and not isinstance(value, dict):
                 raise ExperimentError(f"experiment state {name} must be an object")
             setattr(session, name, dict(value or {}))
+        session._arm_seed_text = str(data.get("arm_seed_text") or "")
         return session
 
 

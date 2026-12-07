@@ -79,17 +79,20 @@ def _search_candidate(store: RSIStore, experiment_id: str, run_id: str,
                and (row.get("data") or {}).get("phase") == "search"]
     if not records:
         raise FlowError(f"no search record for experiment {experiment_id!r}")
-    search = records[-1].get("data") or {}
-    for item in search.get("candidates") or []:
-        if (isinstance(item, dict) and item.get("candidate_id") == candidate_id
-                and item.get("run_id") == run_id):
-            return item
+    # 同一实验可能有多次搜索（不同 run_id）；按候选的运行身份找，不默认取最后一条。
+    for row in records:
+        search = row.get("data") or {}
+        for item in search.get("candidates") or []:
+            if (isinstance(item, dict) and item.get("candidate_id") == candidate_id
+                    and item.get("run_id") == run_id):
+                return item
     raise FlowError(
         f"candidate {candidate_id!r} is not recorded under {experiment_id}/{run_id}"
     )
 
 
-def _provenance(args: argparse.Namespace, proposal: Any) -> Dict[str, Any]:
+def _provenance(args: argparse.Namespace, proposal: Any,
+                store_base: Path) -> Dict[str, Any]:
     """验证实验的来源：可选的三元组（要求内容一致）+ 提交、执行者与目的。"""
     source: Dict[str, Any] = {}
     triple = (args.source_experiment_id, args.source_run_id, args.source_candidate_id)
@@ -99,7 +102,7 @@ def _provenance(args: argparse.Namespace, proposal: Any) -> Dict[str, Any]:
                 "--source-experiment-id / --source-run-id / --source-candidate-id "
                 "must be given together"
             )
-        store = RSIStore(evolve_base(args))
+        store = RSIStore(store_base)
         item = _search_candidate(store, args.source_experiment_id,
                                  args.source_run_id, args.source_candidate_id)
         digest = item.get("text_digest")
@@ -140,7 +143,7 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
             raise FlowError("; ".join(proposal.errors))
         if not args.dry_run and not args.judge:
             raise FlowError("--judge is required unless --dry-run")
-        provenance = _provenance(args, proposal)
+        provenance = _provenance(args, proposal, archive_path.parent)
         command = stage_load_argv(args.runner_command) if args.runner_command else None
         result = run_proposal(
             Path(args.root), proposal, args.samples, Path(args.output), policy,
@@ -154,7 +157,8 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
             dry_run=args.dry_run,
             provenance=provenance,
         )
-    except (FlowError, ProposalError, OSError, ValueError, PolicyError, PilotError) as exc:
+    except (FlowError, ProposalError, OSError, ValueError, PolicyError, PilotError,
+            RecordError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if args.dry_run:

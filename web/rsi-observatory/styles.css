@@ -86,7 +86,6 @@ button.close {
   font-size: 13px;
 }
 .chip.warn { color: var(--amber); border-color: var(--amber); }
-.chip.ok { color: var(--green); border-color: var(--green); }
 pre.diff {
   max-height: 320px;
   overflow: auto;
@@ -98,4 +97,3 @@ pre.diff {
   font-size: 12px;
   white-space: pre;
 }
-.mono { font-family: var(--mono); font-size: 13px; }

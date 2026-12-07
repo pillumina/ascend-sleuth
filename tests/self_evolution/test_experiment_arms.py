@@ -281,6 +281,32 @@ class ExperimentSessionTest(unittest.TestCase):
         self.assertEqual(result["arms"][0]["run_id"], "x1/control")
         self.assertEqual(result["arms"][0]["seed_digest"], sha256_text("seed text"))
 
+    def test_seed_digest_survives_state_roundtrip(self):
+        session = ExperimentSession(spec())
+        for _ in range(3):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            session.apply(pending, scorer(pending["action"]))
+        restored = ExperimentSession.from_dict(session.to_dict())
+        drive(restored)
+        first, second = restored.result()["arms"]
+        # 并行组合：两臂都从 spec 的 seed_text 起跑。
+        self.assertEqual(first["seed_digest"], sha256_text("seed text"))
+        self.assertEqual(second["seed_digest"], sha256_text("seed text"))
+
+    def test_history_candidates_use_best_skill_digest(self):
+        from evolve.cli.arms import _arm_candidates  # noqa: E402
+        arm = {
+            "arm": "skillopt", "run_id": "x1/skillopt", "best_id": "c1",
+            "best_skill": "better text",
+            "history": [{"id": "seed", "parent": None, "score": 0.2},
+                        {"id": "c1", "parent": "seed", "score": 0.9}],
+        }
+        rows = {row["candidate_id"]: row for row in _arm_candidates(arm)}
+        self.assertEqual(rows["c1"]["text_digest"], sha256_text("better text"))
+        self.assertIsNone(rows["seed"]["text_digest"])
+
     def test_sequential_arm_seed_digest_follows_previous_best(self):
         session = ExperimentSession(spec(
             composition="sequential", primary_arm="",
@@ -385,7 +411,8 @@ class ArmsRecordCliTest(unittest.TestCase):
         self.assertEqual(data["source_revision"], "abc1234")
         self.assertEqual(data["missing"], ["model", "tokens"])
         self.assertEqual(data["usage"]["missing"], ["tokens"])
-        self.assertEqual(data["usage"]["values"]["target_runs"], 6)
+        # 6 次循环内评估 + 两个臂各 1 次 dev 补评。
+        self.assertEqual(data["usage"]["values"]["target_runs"], 8)
         self.assertEqual(data["initial_candidate_digest"], sha256_text("seed text"))
         self.assertEqual(data["dataset"]["missing"], ["d1", "s2"])
         self.assertEqual(data["algorithm"], {"id": "gepa", "version": "v2"})
@@ -432,6 +459,33 @@ class ArmsRecordCliTest(unittest.TestCase):
         self.assertEqual(read.returncode, 0, read.stderr)
         self.assertFalse((self.root / ".s2-replay" / "evolve"
                           / "rsi-events.jsonl").exists())
+
+    def test_policy_file_is_recorded_with_policy_snapshot(self):
+        policy = self.root / "policy.yaml"
+        policy.write_text("samples:\n  field_eval: 4\n", encoding="utf-8")
+        state = self.root / "policy-state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root),
+                         "--policy", str(policy))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        snapshot = json.loads(state.read_text(encoding="utf-8"))["config_snapshot"]
+        self.assertIsInstance(snapshot["policy"], dict)
+        self.assertEqual(snapshot["policy_file"], str(policy))
+
+    def test_corrupt_store_reports_error_without_traceback(self):
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self._drive_state(state)
+        base = self.root / ".s2-replay" / "evolve"
+        base.mkdir(parents=True, exist_ok=True)
+        (base / "rsi-events.jsonl").write_text("{not json\n", encoding="utf-8")
+        read = self._run("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root))
+        self.assertEqual(read.returncode, 1, read.stderr)
+        self.assertIn("invalid JSON", read.stderr)
+        self.assertNotIn("Traceback", read.stderr)
 
     def test_unfinished_experiment_is_not_recorded(self):
         state = self.root / "state.json"
@@ -562,6 +616,32 @@ class HandoffProvenanceTest(unittest.TestCase):
             draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
             _write_search_candidate(root / ".s2-replay" / "evolve",
                                     draft["candidate"]["new_text"])
+            sample = _samples(Path(td), 1)[0]
+            result = run_cli(
+                "experiment", "flow", "--root", str(root),
+                "--proposal", str(draft_path), "--samples", sample,
+                "--output", str(Path(td) / "pilot"), "--dry-run",
+                "--source-experiment-id", "EX-SRC", "--source-run-id", SOURCE_RUN,
+                "--source-candidate-id", "C-SRC-1",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(result.stdout)["dry_run"])
+
+    def test_flow_finds_candidate_across_multiple_search_records(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            _repo(root)
+            draft = _draft()
+            draft_path = Path(td) / "draft.json"
+            draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+            base = root / ".s2-replay" / "evolve"
+            open_store(base).record_search({
+                "candidates": [{"arm": "gepa", "run_id": "EX-SRC/old",
+                                "candidate_id": "c1",
+                                "text_digest": sha256_text("old text")}],
+            }, experiment_id="EX-SRC", run_id="EX-SRC/search-old")
+            _write_search_candidate(base, draft["candidate"]["new_text"])
             sample = _samples(Path(td), 1)[0]
             result = run_cli(
                 "experiment", "flow", "--root", str(root),
