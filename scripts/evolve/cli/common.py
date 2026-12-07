@@ -7,6 +7,7 @@
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -77,6 +78,19 @@ def evolve_base(args: argparse.Namespace) -> Path:
 
 def sample_store(args: argparse.Namespace) -> SampleStore:
     return SampleStore(base=evolve_base(args))
+
+
+def git_revision(root: Optional[Path] = None) -> str:
+    """检出 HEAD 的短提交；拿不到（非检出 / 无 git）返回空串，不编造版本。"""
+    path = Path(root) if root else Path.cwd()
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
 def guard_holdout(args: argparse.Namespace, source: str) -> None:

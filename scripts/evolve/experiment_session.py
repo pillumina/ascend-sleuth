@@ -19,6 +19,7 @@ from .errors import EvolveError
 from .loops import Budget, LoopError, get_loop, restore_loop
 from .loops.baseline import BaselineLoop
 from .recipes import RecipeError, get_recipe
+from .store import sha256_text
 
 EXPERIMENT_STATE_SCHEMA = "rsi-experiment-v1"
 
@@ -39,6 +40,11 @@ class ExperimentSession:
         self.arm_results: List[Dict[str, Any]] = []
         self.pending: Optional[Dict[str, Any]] = None
         self.stop_reason: Optional[str] = None
+        # 记录来源：搜索实验写进 Store 时用得到；旧状态文件没有这三项。
+        self.dataset: Dict[str, Any] = {}
+        self.config_snapshot: Dict[str, Any] = {}
+        self.record_source: Dict[str, Any] = {}
+        self._arm_seed_text = ""
 
     # -- 状态推进 -------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
@@ -111,6 +117,7 @@ class ExperimentSession:
         cfg["target_runs"] = int(arm.budget.get("target_runs") or 12)
         cfg["worker_calls"] = arm.budget.get("worker_calls")
         cfg["tokens"] = arm.budget.get("tokens")
+        self._arm_seed_text = seed_text
         self.loop = spec.factory(cfg)
         self.phase = "arm"
 
@@ -118,6 +125,8 @@ class ExperimentSession:
         result = self.loop.result()
         result["arm"] = self.spec.arms[self.arm_index].name
         result["loop"] = self.spec.arms[self.arm_index].loop
+        result["run_id"] = f"{self.spec.id}/{self.spec.arms[self.arm_index].name}"
+        result["seed_digest"] = sha256_text(self._arm_seed_text)
         result["stop_reason"] = stop_reason or str(result.get("stop_reason") or "")
         self.arm_results.append(result)
         if self._wants_eval(result):
@@ -173,6 +182,7 @@ class ExperimentSession:
                     break
         return {
             "experiment": self.spec.id,
+            "run_id": f"{self.spec.id}/search",
             "target": self.spec.target,
             "component": self.spec.component,
             "composition": self.spec.composition,
@@ -183,6 +193,8 @@ class ExperimentSession:
             "done": self.phase == "done",
             "stop_reason": self.stop_reason,
             "remaining": [arm.name for arm in self.spec.arms[self.arm_index:]],
+            "dataset": dict(self.dataset),
+            "record_source": dict(self.record_source),
         }
 
     # -- 持久化 ---------------------------------------------------------
@@ -202,6 +214,9 @@ class ExperimentSession:
             "pending": self.pending,
             "stop_reason": self.stop_reason,
             "decisions_path": self.decisions_path,
+            "dataset": dict(self.dataset),
+            "config_snapshot": dict(self.config_snapshot),
+            "record_source": dict(self.record_source),
         }
 
     @classmethod
@@ -229,6 +244,11 @@ class ExperimentSession:
         session.arm_results = list(data.get("arm_results") or [])
         session.pending = data.get("pending")
         session.stop_reason = data.get("stop_reason")
+        for name in ("dataset", "config_snapshot", "record_source"):
+            value = data.get(name)
+            if value is not None and not isinstance(value, dict):
+                raise ExperimentError(f"experiment state {name} must be an object")
+            setattr(session, name, dict(value or {}))
         return session
 
 

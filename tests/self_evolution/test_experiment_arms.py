@@ -2,6 +2,7 @@
 """组合实验：spec 校验、多臂比较、顺序链交接与断点续跑。"""
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from evolve.experiment_session import ExperimentSession  # noqa: E402
 from evolve.experiment_spec import (ArmSpec, ExperimentSpec,  # noqa: E402
                                     ExperimentSpecError)
+from evolve.store import sha256_text  # noqa: E402
+
+SCRIPT = ROOT / "scripts" / "evolve.py"
 
 
 def arm(name, loop, **kwargs):
@@ -250,6 +254,191 @@ class ExperimentSessionTest(unittest.TestCase):
         self.assertEqual(result["reason"], "complete")
         arm_result = session.result()["arms"][0]
         self.assertNotIn("eval_score", arm_result)
+
+    def test_record_metadata_roundtrip(self):
+        session = ExperimentSession(spec())
+        session.dataset = {"roles": {"eval": ["s1"]}, "sample_digests": {"s1": "abc"},
+                           "missing": []}
+        session.config_snapshot = {"policy_hash": "h", "policy": {"decision": {}}}
+        session.record_source = {"actor": "alice", "purpose": "compare"}
+        restored = ExperimentSession.from_dict(session.to_dict())
+        self.assertEqual(restored.dataset, session.dataset)
+        self.assertEqual(restored.config_snapshot, session.config_snapshot)
+        self.assertEqual(restored.record_source, session.record_source)
+        self.assertEqual(restored.result()["record_source"], {"actor": "alice",
+                                                              "purpose": "compare"})
+
+    def test_arm_result_carries_run_id_and_seed_digest(self):
+        session = ExperimentSession(spec())
+        drive(session)
+        result = session.result()
+        self.assertEqual(result["run_id"], "x1/search")
+        self.assertEqual(result["arms"][0]["run_id"], "x1/control")
+        self.assertEqual(result["arms"][0]["seed_digest"], sha256_text("seed text"))
+
+    def test_sequential_arm_seed_digest_follows_previous_best(self):
+        session = ExperimentSession(spec(
+            composition="sequential", primary_arm="",
+            arms=[arm("first", "gepa", budget={"target_runs": 4}),
+                  arm("second", "gepa", budget={"target_runs": 4})],
+        ))
+
+        def scorer_for_sequential(action):
+            if action["kind"] == "evaluate":
+                return {"score": 0.9 if action["candidate_id"] != "seed" else 0.2}
+            if action["kind"] == "reflect":
+                return {"text": "better text"}
+            raise AssertionError(action["kind"])
+
+        for _ in range(100):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            session.apply(pending, scorer_for_sequential(pending["action"]))
+        first, second = session.result()["arms"]
+        self.assertEqual(first["seed_digest"], sha256_text("seed text"))
+        self.assertEqual(second["seed_digest"], sha256_text("better text"))
+
+
+def _write_sample(root, sample_id):
+    path = root / ".s2-replay" / "evolve" / "samples" / f"{sample_id}.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "id: {}\nstatus: active\nobject_type: diagnosis\norigin: core\n"
+        "purpose: regression\nsource: github/example/repo#1\n"
+        "input:\n  title: sample {}\nexpected:\n  resolution: fix it\n".format(sample_id, sample_id),
+        encoding="utf-8",
+    )
+
+
+class ArmsRecordCliTest(unittest.TestCase):
+    """``arms result`` 写搜索记录：只写一次，重复查询不追加。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        _write_sample(self.root, "s1")
+
+    def _spec(self):
+        path = self.root / "spec.yaml"
+        path.write_text(
+            "id: cli1\ntarget: skill\ncomponent: diagnose.routing_hints\n"
+            "composition: parallel\nprimary_arm: gepa\neval_role: dev\n"
+            "seed_text: seed text\nsamples:\n  eval: [s1, s2]\n  dev: [d1]\n"
+            "arms:\n"
+            "  - name: gepa\n    loop: gepa\n    params: {population: 2}\n"
+            "    budget: {target_runs: 6}\n"
+            "  - name: control\n    loop: baseline\n    budget: {target_runs: 4}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def _run(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args],
+                              capture_output=True, text=True, encoding="utf-8",
+                              cwd=str(ROOT))
+
+    def _drive_state(self, state):
+        data = json.loads(state.read_text(encoding="utf-8"))
+        session = ExperimentSession.from_dict(data)
+        drive(session)
+        state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+
+    def test_result_writes_search_record_once(self):
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root),
+                         "--actor", "alice", "--purpose", "compare arms",
+                         "--source-revision", "abc1234")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        loaded = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(loaded["dataset"]["roles"]["eval"], ["s1", "s2"])
+        self.assertIsNotNone(loaded["dataset"]["sample_digests"]["s1"])
+        self.assertEqual(loaded["dataset"]["missing"], ["d1", "s2"])
+        self.assertIn("policy_hash", loaded["config_snapshot"])
+        self._drive_state(state)
+
+        first = self._run("experiment", "arms", "result", "--state", str(state),
+                          "--root", str(self.root))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        result = json.loads(first.stdout)
+        self.assertTrue(result["done"])
+        self.assertEqual(result["run_id"], "cli1/search")
+
+        events = [json.loads(line) for line in
+                  (self.root / ".s2-replay" / "evolve" / "rsi-events.jsonl")
+                  .read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(events), 1)
+        data = events[0]["data"]
+        self.assertEqual(data["phase"], "search")
+        self.assertEqual(data["run_id"], "cli1/search")
+        self.assertEqual(events[0]["experiment_id"], "cli1")
+        self.assertEqual(data["actor"], "alice")
+        self.assertEqual(data["purpose"], "compare arms")
+        self.assertEqual(data["source_revision"], "abc1234")
+        self.assertEqual(data["missing"], ["model", "tokens"])
+        self.assertEqual(data["usage"]["missing"], ["tokens"])
+        self.assertEqual(data["usage"]["values"]["target_runs"], 6)
+        self.assertEqual(data["initial_candidate_digest"], sha256_text("seed text"))
+        self.assertEqual(data["dataset"]["missing"], ["d1", "s2"])
+        self.assertEqual(data["algorithm"], {"id": "gepa", "version": "v2"})
+        seed = [item for item in data["candidates"]
+                if item["candidate_id"] == "seed" and item["arm"] == "gepa"][0]
+        self.assertEqual(seed["text_digest"], sha256_text("seed text"))
+        self.assertTrue(all("stop_reason" in item for item in data["rounds"]))
+
+        second = self._run("experiment", "arms", "result", "--state", str(state),
+                           "--root", str(self.root))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        events = [json.loads(line) for line in
+                  (self.root / ".s2-replay" / "evolve" / "rsi-events.jsonl")
+                  .read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(events), 1)
+
+    def test_missing_source_fields_are_marked_not_invented(self):
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self._drive_state(state)
+        read = self._run("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root))
+        self.assertEqual(read.returncode, 0, read.stderr)
+        events = [json.loads(line) for line in
+                  (self.root / ".s2-replay" / "evolve" / "rsi-events.jsonl")
+                  .read_text(encoding="utf-8").splitlines()]
+        data = events[0]["data"]
+        for key in ("actor", "purpose", "source_revision"):
+            self.assertIn(key, data["missing"])
+            self.assertNotIn(key, data)
+        self.assertEqual(data["model"], {"id": "", "revision": ""})
+        self.assertIn("model", data["missing"])
+
+    def test_result_no_record_skips_store(self):
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self._drive_state(state)
+        read = self._run("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root), "--no-record")
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertFalse((self.root / ".s2-replay" / "evolve"
+                          / "rsi-events.jsonl").exists())
+
+    def test_unfinished_experiment_is_not_recorded(self):
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        read = self._run("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root))
+        self.assertEqual(read.returncode, 0, read.stderr)
+        self.assertFalse(json.loads(read.stdout)["done"])
+        self.assertFalse((self.root / ".s2-replay" / "evolve"
+                          / "rsi-events.jsonl").exists())
 
 
 if __name__ == "__main__":

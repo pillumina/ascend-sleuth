@@ -14,13 +14,16 @@ import sys
 from pathlib import Path
 
 import yaml
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from ..experiment_session import ExperimentError, ExperimentSession, init_session
 from ..experiment_spec import ExperimentSpecError
-from ..loops import LoopError
+from ..loops import LoopError, get_loop
+from ..policy import policy_hash
 from ..recipes import RecipeError
-from .common import PolicyError, policy_for
+from ..samples import SampleStore, StoreError
+from ..store import RSIStore, open_store, sha256_text
+from .common import PolicyError, evolve_base, git_revision, policy_for
 
 EXIT_STATE = 1
 EXIT_INPUT = 2
@@ -37,17 +40,75 @@ def _save(path: Path, session: ExperimentSession) -> None:
                     encoding="utf-8")
 
 
+def _sample_digest(sample: Any) -> str:
+    """样本内容摘要：只覆盖评测会用到的字段，不含状态与历史时间戳。"""
+    content = {
+        "object_type": sample.object_type,
+        "input": sample.input,
+        "expected": sample.expected,
+        "expected_kind": sample.expected_kind,
+        "rubric": sample.rubric,
+        "non_diagnostic": sample.non_diagnostic,
+    }
+    return sha256_text(json.dumps(content, ensure_ascii=False, sort_keys=True))
+
+
+def _dataset(spec: Any, store: SampleStore) -> Dict[str, Any]:
+    """按 spec 的角色记录样本 id 与内容摘要；本地找不到的样本记为 missing。"""
+    roles = {role: list(ids) for role, ids in spec.samples.items()}
+    digests: Dict[str, Optional[str]] = {}
+    missing: List[str] = []
+    for ids in roles.values():
+        for sample_id in ids:
+            try:
+                sample = store.require(sample_id)
+            except StoreError:
+                digests[sample_id] = None
+                missing.append(sample_id)
+                continue
+            digests[sample_id] = _sample_digest(sample)
+    return {"roles": roles, "sample_digests": digests, "missing": sorted(missing)}
+
+
+def _config_snapshot(policy: Dict[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
+    """把 init 时解析出的有效策略与选择来源一起记下，供事后核对。"""
+    snapshot: Dict[str, Any] = {"policy_hash": policy_hash(policy), "policy": policy}
+    for key, name in (("profile", "profile"), ("pipeline", "pipeline"),
+                      ("policy", "policy_file")):
+        value = getattr(args, name, None)
+        if value:
+            snapshot[key] = str(value)
+    return snapshot
+
+
+def _record_source(args: argparse.Namespace) -> Dict[str, Any]:
+    """执行者、目的与起始提交：识别不到的字段不编造，留给 missing。"""
+    source: Dict[str, Any] = {}
+    for key in ("actor", "purpose"):
+        value = getattr(args, key, None)
+        if value:
+            source[key] = str(value)
+    revision = args.source_revision or git_revision(Path(args.root or "."))
+    if revision:
+        source["source_revision"] = revision
+    return source
+
+
 def cmd_arms_init(args: argparse.Namespace) -> int:
     state = Path(args.state)
     if state.exists() and not args.overwrite:
         print(f"error: state exists (use --overwrite): {state}", file=sys.stderr)
         return EXIT_INPUT
     try:
+        policy = policy_for(args)
         session = init_session(
             args.spec, seed_file=args.seed_file,
             decisions_path=args.records or (str(state) + ".decisions.jsonl"),
-            policy=policy_for(args), root=args.root,
+            policy=policy, root=args.root,
         )
+        session.dataset = _dataset(session.spec, SampleStore(base=evolve_base(args)))
+        session.config_snapshot = _config_snapshot(policy, args)
+        session.record_source = _record_source(args)
         _save(state, session)
     except (ExperimentSpecError, LoopError, PolicyError, RecipeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -114,10 +175,163 @@ def cmd_arms_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mean(scores: Dict[str, Any]) -> Optional[float]:
+    values = [float(value) for value in scores.values()
+              if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    if not values:
+        return None
+    return round(sum(values) / len(values), 9)
+
+
+def _loop_version(loop_id: str) -> str:
+    try:
+        return get_loop(loop_id).version
+    except LoopError:
+        return ""
+
+
+def _arm_round(arm: Dict[str, Any]) -> Dict[str, Any]:
+    """每臂一行：算法、预算、停止原因与选中候选。逐动作日志留在 decisions.jsonl。"""
+    loop_id = str(arm.get("loop") or "")
+    return {
+        "arm": str(arm.get("arm") or ""),
+        "loop": loop_id,
+        "run_id": str(arm.get("run_id") or ""),
+        "algorithm_version": _loop_version(loop_id),
+        "calls": arm.get("calls"),
+        "worker_calls": arm.get("worker_calls"),
+        "budget": dict(arm.get("budget") or {}),
+        "stop_reason": str(arm.get("stop_reason") or ""),
+        "best_id": arm.get("best_id"),
+        "best_score": arm.get("best_score"),
+        "eval_score": arm.get("eval_score"),
+        "seed_digest": arm.get("seed_digest"),
+    }
+
+
+def _candidate_entry(arm: Dict[str, Any], candidate_id: str, parent: Any,
+                     scores: Dict[str, Any], mean: Any, text: str) -> Dict[str, Any]:
+    return {
+        "arm": str(arm.get("arm") or ""),
+        "run_id": str(arm.get("run_id") or ""),
+        "candidate_id": candidate_id,
+        "parent": parent,
+        "scores": dict(scores),
+        "mean_score": mean,
+        "text_digest": sha256_text(text) if text else None,
+    }
+
+
+def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """列出该臂可交接的候选；没有文本的循环只记身份与分数，摘要留空。"""
+    rows: List[Dict[str, Any]] = []
+    raw = arm.get("candidates")
+    if isinstance(raw, list) and raw:
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            scores = {str(key): float(value)
+                      for key, value in (item.get("scores") or {}).items()
+                      if isinstance(value, (int, float)) and not isinstance(value, bool)}
+            rows.append(_candidate_entry(
+                arm, str(item.get("id") or ""), item.get("parent"),
+                scores, _mean(scores), str(item.get("text") or "")))
+        return rows
+    history = arm.get("history")
+    if isinstance(history, list) and history:
+        for item in history:
+            if not isinstance(item, dict):
+                continue
+            rows.append(_candidate_entry(
+                arm, str(item.get("id") or ""), item.get("parent"),
+                {}, item.get("score"), ""))
+        return rows
+    best_id = str(arm.get("best_id") or "")
+    if best_id:
+        rows.append(_candidate_entry(arm, best_id, None, {},
+                                     arm.get("best_score"),
+                                     str(arm.get("best_skill") or "")))
+    return rows
+
+
+def _usage(arms: List[Dict[str, Any]]) -> Dict[str, Any]:
+    values: Dict[str, Any] = {"target_runs": 0, "worker_calls": 0}
+    tokens = 0
+    tokens_known = bool(arms)
+    for arm in arms:
+        used = (arm.get("budget") or {}).get("used") or {}
+        values["target_runs"] += int(used.get("target_runs") or 0)
+        values["worker_calls"] += int(used.get("worker_calls") or 0)
+        if "tokens" in used:
+            tokens += int(used.get("tokens") or 0)
+        else:
+            tokens_known = False
+    if tokens_known:
+        values["tokens"] = tokens
+    missing = [] if tokens_known else ["tokens"]
+    return {"values": values, "missing": missing}
+
+
+def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[str, Any]:
+    """把一次已完成的搜索实验整理成一条 Store 记录的主体。
+
+    只做搬运与摘要：预算、用量、候选与停止原因都来自 ``result()``，不在展示层
+    重算分数。模型由外部驱动调用，记录里留空并标进 missing。
+    """
+    spec = session.spec
+    arms = [arm for arm in (result.get("arms") or []) if isinstance(arm, dict)]
+    rounds = [_arm_round(arm) for arm in arms]
+    candidates: List[Dict[str, Any]] = []
+    for arm in arms:
+        candidates.extend(_arm_candidates(arm))
+    usage = _usage(arms)
+    primary = str(result.get("primary_arm") or "")
+    primary_arm = next((arm for arm in arms if arm.get("arm") == primary),
+                       arms[0] if arms else {})
+    loop_id = str(primary_arm.get("loop") or "")
+    record_source = dict(session.record_source)
+    missing = ["model"] + list(usage.get("missing") or [])
+    for key in ("actor", "purpose", "source_revision"):
+        if not record_source.get(key):
+            missing.append(key)
+    record = {
+        "target": spec.target,
+        "component": spec.component,
+        "composition": spec.composition,
+        "primary_arm": primary,
+        "stop_reason": str(result.get("stop_reason") or ""),
+        "spec_snapshot": spec.to_dict(),
+        "config_snapshot": dict(session.config_snapshot),
+        "dataset": dict(session.dataset),
+        "random_seed": spec.seed,
+        "initial_candidate_digest": sha256_text(spec.seed_text),
+        "algorithm": {"id": loop_id, "version": _loop_version(loop_id)},
+        "model": {"id": "", "revision": ""},
+        "budget": {str(arm.get("arm") or ""): dict(arm.get("budget") or {})
+                   for arm in arms},
+        "usage": usage,
+        "rounds": rounds,
+        "candidates": candidates,
+        "missing": missing,
+    }
+    for key in ("actor", "purpose", "source_revision"):
+        if record_source.get(key):
+            record[key] = str(record_source[key])
+    return record
+
+
 def cmd_arms_result(args: argparse.Namespace) -> int:
     try:
         session = _load(Path(args.state))
-        print(json.dumps(session.result(), ensure_ascii=False, indent=2))
+        result = session.result()
+        if result.get("done") and not args.no_record:
+            event = open_store(evolve_base(args)).record_search(
+                _search_record(session, result),
+                experiment_id=session.spec.id,
+                run_id=str(result.get("run_id") or ""),
+            )
+            print(f"search record: {event.get('event_id')}", file=sys.stderr)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ExperimentError, LoopError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_STATE
@@ -141,6 +355,10 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     init.add_argument("--policy", default=None, help="显式策略文件")
     init.add_argument("--profile", default=None)
     init.add_argument("--pipeline", default=None)
+    init.add_argument("--actor", default=None, help="执行者（写进搜索记录，必填才记）")
+    init.add_argument("--purpose", default=None, help="本次搜索目的（写进搜索记录）")
+    init.add_argument("--source-revision", default=None,
+                      help="起始提交（默认不推断；由调用方给出）")
     init.add_argument("--overwrite", action="store_true")
     init.set_defaults(func=cmd_arms_init)
 
@@ -159,4 +377,8 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
 
     result = sub.add_parser("result", help="输出每臂结果与主臂读数")
     result.add_argument("--state", required=True)
+    result.add_argument("--root", default=None,
+                        help="检出根（默认当前目录；决定搜索记录写进哪个 store）")
+    result.add_argument("--no-record", action="store_true",
+                        help="只读结果，不写搜索实验记录")
     result.set_defaults(func=cmd_arms_result)
