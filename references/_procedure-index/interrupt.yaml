@@ -6,7 +6,7 @@
 #   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：
 #   references/_procedure-index.yaml
 #
-# 本片流程条数：13    本片加载成本：约 1992 token
+# 本片流程条数：14    本片加载成本：约 2134 token
 entries:
 - id: ascend-aicore-error-triage
   title: AI Core Error 问题定位（RAS → NPU 硬件 → 软件 → msaicerr 分析）
@@ -35,6 +35,14 @@ entries:
   platforms:
   - cross
   file: references/methodologies/ascend-hccl-comm-fault-triage.yaml
+- id: ascend-hccl-partial-timeout-missing-rank
+  title: 非全量通信超时的缺席 rank 定位（按通信域求差集 → 缺席卡分级 → 单卡处置建议）
+  summary: 通信等待超时只出现在部分卡上时（如 64 卡任务里 63 卡报错），按通信域用「期望 rank 集合减报错集合」求出缺席的那张卡，再按日志未采、未下发、进程退出、卡死、链路、硬件六类分级，给出这张卡的采集与处置建议；缺席卡是根因候选，反向验证后才进结论。
+  categories:
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/ascend-hccl-partial-timeout-missing-rank.yaml
 - id: ascend-log-troubleshooting
   title: 日志异常排查（不落盘 / 时间戳不对 / 多余打屏）
   summary: 日志故障按现象分流：不落盘按部署形态分支排查（EP/RC/Control CPU × 应用/系统：系统日志报错 → df -h 磁盘 → ldd 动态库 → ps 查 slogd → 重启日志进程）；时间戳不对是 AI 任务启动后改系统时区所致（重启任务或 timedatectl 改回）；多余打屏是日志模块与 slogd 建 Socket 失败降级打屏（fd 超限用 ulimit -n 调大）
