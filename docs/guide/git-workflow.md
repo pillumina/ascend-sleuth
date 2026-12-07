@@ -315,17 +315,18 @@ PR 经 required review 批准后合入 `main`。自动部署合并完没有任�
 
 | 闸门 | 机制 | 强度 |
 |---|---|---|
-| YAML 语法 + 生成物新鲜度 | CI：PR 先跑 `rebuild_generated.py` 再跑各 `--check`；main 由 `rebuild-generated` job 重建并提交 | 硬（自动部署）；手工部署降为约定，靠人工重建 |
+| YAML 语法 + 生成物新鲜度 | CI：PR 先重建生成物再跑各 `--check`；main 由 `rebuild-generated` job 重建并提交 | 硬（自动部署）；手工部署降为约定，靠人工重建 |
 | 命名空间变更审批 | `CODEOWNERS` + 分支保护 required review | 硬（开启保护后） |
 | 高风险双签 | `kb/high-risk` 标签 + CODEOWNERS 双组路径（每组至少一人批） | 需人工确认（两个 approval 是否来自两组需人核验，见下） |
 | 脱敏 / severity 纪律 | to-postmortem 流程 + groom 周批审抽查 | 约定 |
-| eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照（同问题新旧输出各一份、交不知情者判）；replay 脚本化后并入 CI（属 roadmap 里「fixture replay 半自动化」一项） | 约定 → 需人工确认 |
-| eval 观测不陈旧 | CI：`scripts/eval_scorecard.py --check`（`eval/scorecard.yaml` 记"上次回放观测到什么"；固定回归样例字节哈希变了而记录没重建即红） | 硬（固定回归样例哈希）/ 软（目标 case 内容变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
-| 口径脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（`scripts/select_unit_tests.py` 从 tests 的 import 与脚本名引用、scripts 间的 import 反向闭包算对应测试；子包按点分模块名解析，改包 `__init__.py` 时包内模块一并算受影响，importlib 动态加载的目录按脚本里的 `DIR_CONSUMERS` 登记消费方；`.github/**`、tests 的共享助手/测试样例、基线不可比、脚本解析失败、未登记的动态目录回退全量——`build_index` / `trace_metrics` / `settle_trace_feedback` / `build_timeline` 的口径与边界）；触发面＝改 `scripts/**` 或 `tests/**`（只改 case / 文档的 PR 不跑这道） | 硬（红即挡 merge）；"断言是否真打在口径上"仍是约定；"选中的测试覆盖了改动"也是约定——测试用动态表达式拼脚本路径时静态扫描会漏，残余与修法见脚本头注 |
-| EV 卡预测可复现 | CI：`scripts/verify_proposals.py --check`（`predicted_effect.measure` 必须有命令 + 期望，或声明不可度量） | 硬（结构）/ 约定（命令是否有意义） |
-| 面板契约（渲染 / 文案 / 数据口径） | CI：`panel-checks` job 跑 `scripts/check_panel_tokens.py` + `scripts/panel_render_check.js`（触发面＝改 `dsh-plugins/**`、`scripts/**`、`metrics/**`、`skills/**`、`docs/**`、`trace-status.yaml`——后两者是它实际读的：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；"判据是否真在测那件事"仍是约定 |
-| 对照集不被改动者削弱 | CI：`scripts/holdout.py --check`（封存的保留测试集按哈希钉住）+ `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
-| 回放固定回归样例的按负载类型覆盖 | CI：`scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference`（路由分负载类型后，负载类型是统计单位；训练侧曾在 22 条 case 上 0 条固定回归样例） | 硬，但只保单一负载类型至少剩一条真实固定回归样例（负载类型层由 `--check` 判；某一种负载类型一条真实固定回归样例都不剩即红）。格级缺口（某个 (负载类型 × 性质) 格子有 case 没固定回归样例）默认只在报告里出现，不拦——格层门是另一个开关 `--check-cells`（审计轮用），默认不开的代价是"某格缺固定回归样例"与"某格的非最后一条固定回归样例被删"不会自动喊；开了的代价是"新 case 落到尚无固定回归样例的格子会被拦下"。两代价择一，本仓选前者（同 `holdout.py --list` 的空缺格子：报出缺口而不算作覆盖）。它钉的是覆盖不是保护强度：实测 26 条固定回归样例里 16 条的输入对性质正则零命中（靠语义兜底），改坏词表它们照样过；哪几条真钉着词表用 `--nature-evidence` 现算现看 |
+| eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照；replay 脚本化后并入 CI 属 roadmap 事项 | 约定 → 需人工确认 |
+| eval 观测不陈旧 | CI：`eval-scorecard` job（`eval/scorecard.yaml` 记「上次回放观测到什么」；固定回归样例哈希变了而记录没重建即红） | 硬（固定回归样例哈希）/ 软（目标 case 变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
+| 口径脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（选择逻辑见 `scripts/select_unit_tests.py` 头注）；触发面＝改 `scripts/**` 或 `tests/**` | 硬（红即挡 merge）；断言是否真打在口径上、选中的测试是否覆盖改动，仍是约定 |
+| EV 卡预测可复现 | CI：`proposal-audit` job（`predicted_effect.measure` 必须有命令 + 期望，或声明不可度量） | 硬（结构）/ 约定（命令是否有意义） |
+| 面板契约（渲染 / 文案 / 数据口径） | CI：`panel-checks` job（触发面含它实际读的 `skills/**`、`docs/**`：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；「判据是否真在测那件事」仍是约定 |
+| 对照集不被改动者削弱 | CI：`holdout-integrity` job 哈希钉住 + `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
+| 回放固定回归样例的按负载类型覆盖 | CI：`eval-scorecard` job 内的 coverage 步（完整开关现查 yml） | 硬（某一种负载类型一条真实固定回归样例都不剩即红）；格级缺口默认只报不拦，取舍与实测用 `scripts/eval_workload_type_coverage.py --help` 与 `--nature-evidence` 现查现看 |
+每道门的命令、开关与触发面现查：`grep -n -B2 "run:" .github/workflows/kb-checks.yml`（job 名与 `run:` 一一对应）。本表只保留机制与强度标注，不再抄命令串——抄了会过期且不报错。
 
 ### CI
 
@@ -393,7 +394,7 @@ python3 scripts/ev_measure.py --audit            # 全库盘点：可复现 / �
 
 默认只跑机器自检。判断性预核（另一个会话读 diff、给结论）只在改动落到判断面时做。
 是否触发、哪一档、上限多少，由 `python3 scripts/precheck.py policy --base origin/main` 判定；
-同一套规则写在下面，脚本只是让它可复跑。
+规则唯一写点在脚本（`scripts/precheck.py` 的 policy 表），本文不再抄一份——抄了会过期且不报错。
 
 作者自评不算：PR #282 的预核段由作者填写，独立预核在同一分支上又抓到 3 条（1 条阻断级）。
 差别不在模型，在两件事：另一次会话，以及被要求构造反例并跑出来。
@@ -401,14 +402,9 @@ python3 scripts/ev_measure.py --audit            # 全库盘点：可复现 / �
 
 #### 触发与上限
 
-| 改动面 | 模式与档 | 上限 |
-|---|---|---|
-| `scripts/**`、`dsh-plugins/**`、`.github/workflows/**`、`metrics/gates.yaml`、`eval/**`、`tests/**`、`proposals/**`（`proposals/signals/` 除外，见机器自检行）、`triage-tree*`、`docs/guide/git-workflow.md`、`docs/spec/**`、`docs/mechanism/**` | 判断性预核，脚本/机制档 | 1 轮对抗 + 1 轮回应；最多 5 条；正文 ≤ 6000 字符 |
-| `knowledge/**`、`references/**` | 判断性预核，内容档 | 1 轮；最多 3 条；正文 ≤ 3000 字符 |
-| `docs/**`（除上一行）、`skills/**`、五类 PR 模板、`README.md`、`CLAUDE.md`、`AGENTS.md`、`CONTEXT.md` | 判断性预核，文档档 | 1 轮；最多 3 条；正文 ≤ 3000 字符 |
-| 带 `kb/high-risk` 标签 | 按脚本/机制档 | 同第 1 行 |
-| `metrics/timeline.d/`、`metrics/entry-activity.d/`、`assets/`、`proposals/signals/`、`sleuth.config.yaml`、`.gitignore` | 机器自检，不派会话 | 只跑该面的 `--check` |
-| 其余路径（含 `.github/CODEOWNERS`、根目录未列出的文件） | 按脚本/机制档兜底 | 同第 1 行 |
+```bash
+python3 scripts/precheck.py policy --base origin/main   # 改动面 → 档位 → 轮数/条数/字数上限，逐条现查
+```
 
 一个 PR 同时碰到多档时按最高一档做。路径判不准时按脚本/机制档做（`precheck.py` 的默认）。
 预核不重复跑 CI 已经跑的：门清单以 `.github/workflows/` 下两个工作流为准。
