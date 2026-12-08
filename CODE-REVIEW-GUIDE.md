@@ -376,6 +376,7 @@ node --check dsh-plugins/dsh-rsi-observatory/host/index.js
 
 `test_rsi_prep.py::test_generate_and_record_chain` 从生成的 spec 建状态、用固定 scorer 驱动、写搜索记录并读回，覆盖后续记录链路；没有真实模型调用。
 真实仓库上另做了一次 `ui-gepa-accept`：control+gepa 两臂、`policy.yaml` 快照、`arms init` 带 `--policy`、确定性驱动、`arms result` 写搜索记录；`rsi_observatory.py list` 里该实验停止原因 `complete`、候选 3。没有调模型。
+真机重载后打开「实验台 → 准备」，截图确认 0.10.0、五步与算法/区域/recipe/种子表单可见；界面内点「生成实验配置」这一步用户暂缓，未作为已验收项。
 
 ### 16.7 已知限制
 
