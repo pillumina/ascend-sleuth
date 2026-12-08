@@ -129,6 +129,32 @@ class GeneratedViewsBotTest(unittest.TestCase):
         self.assertIn("botWordB", triage)
         yaml.safe_load(triage)
 
+    def test_rebuild_uses_fresh_usage_records_for_index_scores(self):
+        """使用记录变了，重建一遍索引就吃到新记录（生成器顺序不能倒）。
+
+        索引行里的 score 由 score_entries.py 从生成物 metrics/entry-activity/<部署>.yaml 派生，
+        那份文件由 build_entry_activity.py 写。谁先谁后只有在"记录这次改了分"时才看得出来：
+        顺序倒过来时索引拿上一版记录算分，随后记录被更新，紧跟的 --check 用新记录重算就对不上。
+        2026-12-08 合入带 self_resolved/misdiagnosed 的 MR 时主干写回 job 就挂在这里。
+        """
+        self.branch("kb/record")
+        p = self.repo / "metrics" / "entry-activity.d" / "2026-W48.yaml"
+        # 本机运行行不进 PR，干净检出里没有这一周的文件：没有就新建，有就接着追加。
+        p.write_text(
+            (p.read_text(encoding="utf-8") if p.exists() else "")
+            + "- {run: 2026-11-26-1200, deployment: ascend-sleuth, checkout: deadbee1, "
+            "kb_rev: deadbee1, sessions: 1, kind: case, id: COMMON-HCCL-ADDR-ALIGN, "
+            "selected: 1, loaded: 1, resolved: 1, misdiagnosed: 0, self_resolved: 0, excluded: 0}\n",
+            encoding="utf-8",
+        )
+        self.commit("record: one resolved run for COMMON-HCCL-ADDR-ALIGN")
+
+        sh(self.repo, "git", "checkout", "-q", "main")
+        p = sh(self.repo, "git", "merge", "--no-ff", "-m", "merge kb/record", "kb/record")
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+        self.rebuild()
+
     # ---------------------------------------------------------------- ③
     def test_guard_rejects_hand_edited_generated_file(self):
         self.branch("kb/hand")

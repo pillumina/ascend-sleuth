@@ -24,15 +24,19 @@ from generated_plane import GENERATED_PATHS, is_generated
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 顺序按依赖从少到多：索引与 reference 索引互相独立，路由聚合最后。
+# 顺序按依赖从少到多。**entry-activity 必须排在索引前面**：索引行里的 score 由
+# score_entries.py 从它的生成物 `metrics/entry-activity/<部署>.yaml` 派生（记录计数 + 冷启动先验），
+# 而那份文件由这里的 build_entry_activity.py 写。反过来排，索引会拿上一版的记录算分，
+# 随后 build_entry_activity 更新记录，紧跟的 `--check` 用新记录重算就对不上——
+# 2026-12-08 合入使用记录带 self_resolved/misdiagnosed 的 MR 时，主干写回 job 就卡在这里。
 BUILDERS = (
+    "scripts/build_entry_activity.py",
     "scripts/build_index.py",
     "scripts/build_ref_summary_index.py",
     "scripts/build_procedure_index.py",
     "scripts/build_error_gap_index.py",
     "scripts/build_triage_tree.py",
     "scripts/build_timeline.py",
-    "scripts/build_entry_activity.py",
     "scripts/build_field.py",
 )
 
