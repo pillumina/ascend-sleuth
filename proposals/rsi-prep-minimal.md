@@ -36,13 +36,13 @@ Package 里真正必需的：draft→ExperimentSpec 编译、Seed 冻结与摘�
 
 ## 3 最小增量
 
-新增 `scripts/rsi_prep.py`（约 1250 行，含 10 个动作与校验辅助）作为本地准备桥，动作：
+新增 `scripts/rsi_prep.py`（1354 行，含 10 个动作与校验辅助）作为本地准备桥，动作：
 `bootstrap`、`read`（global/recipe/pipelines/seed/sample）、`validate`、`save`、`seed-files`、`effective`、`materials`、`protocol`、`generate`。
 所有写操作限制在：`sleuth.config.yaml`、既有 `config/rsi/recipes/<id>.yaml`、运行时 `.s2-replay/evolve/workspace/prep|backups`。
 
 改 `dsh-plugins/dsh-rsi-observatory/host/index.js`（约 +70 行）：新增一个 `rsi-prep` RPC，把 payload 写临时文件后调用 `scripts/rsi_prep.py <action>`；不改现有 list/detail。
 
-改 `dsh-plugins/dsh-rsi-observatory/lib/client.js`（约 +1080 行）：左栏新增「准备」模式，五段式页面：
+改 `dsh-plugins/dsh-rsi-observatory/lib/client.js`（+1068 行）：左栏新增「准备」模式，五段式页面：
 1. 算法与目标（Loop/Recipe/Target/Region/名称/Goal/User Rules/对照臂）
 2. 配置（全局 / 算法 recipe / 实验覆盖 / 生效值）
 3. 种子（文件/内联、预览、行截取、摘要）

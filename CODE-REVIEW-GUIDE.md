@@ -324,11 +324,11 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 
 | 文件 | 作用 | 行数（新增/删除） |
 |---|---|---|
-| `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增约 1250 行 |
-| `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +91 / -9 |
-| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1080 / -5 |
+| `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增 1354 行 |
+| `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +91 / -16 |
+| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1068 / -16 |
 | `dsh-plugins/dsh-rsi-observatory/package.json` | 0.9.0 → 0.10.0 | +1 / -1 |
-| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | 新增约 286 行 |
+| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | 新增 317 行 |
 | `tests/self_evolution/test_samples.py` | 数字形态样本 id 回归 | +14 |
 | `scripts/evolve/contracts.py` / `samples.py` | 样本 id 统一成字符串，混合 id 不再读崩 | +7 / -3 |
 | `proposals/rsi-prep-minimal.md` | 盘点与最小增量清单 | 新增约 50 行 |
@@ -371,6 +371,7 @@ node --check dsh-plugins/dsh-rsi-observatory/host/index.js
 ```
 
 `test_rsi_prep.py::test_generate_and_record_chain` 从生成的 spec 建状态、用固定 scorer 驱动、写搜索记录并读回，覆盖后续记录链路；没有真实模型调用。
+真实仓库上另做了一次 `ui-gepa-accept`：control+gepa 两臂、`policy.yaml` 快照、`arms init` 带 `--policy`、确定性驱动、`arms result` 写搜索记录；`rsi_observatory.py list` 里该实验停止原因 `complete`、候选 3。没有调模型。
 
 ### 16.7 已知限制
 
