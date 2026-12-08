@@ -1,0 +1,100 @@
+id: ascend-hccl-op-mismatch-triage
+type: methodology
+title: 通信等待中的算子不一致判定（TaskExceptionHandler 取 tag 算子名 → 比 count/dtype → 复现取栈定位业务分支分叉）
+summary: 通信等待类问题里，各 rank 互相等、迟迟不返回，可能不是某张卡坏了，而是各 rank 下发的集合通信算子对不上（tag 里的算子名、count、dtype 不一致），彼此在等不同的算子。本流程在报错日志里检索 `TaskExceptionHandler`，取 `tag[` 后第一个下划线前的算子名，逐 rank 比对，再比 opData 的 count、dataType、reduceType；AllToAllV 的 count 允许不同，不作判据。判定成立后复现卡死现场、采集上层堆栈，按栈上的分叉点回业务代码找走不同分支的原因。
+
+sources:
+  - type: engineer-input
+    engineer: "本仓维护者（提出通信等待类问题补充算子不一致场景判断）"
+    document: "2026-12-08 通信场景诊断能力需求：查报错日志中的 tag、count、dtype 是否一致，AllToAllV 允许 count 不一致；算子不一致一般通过复现卡死现场采集上层堆栈，分析业务代码为什么走不同的分支"
+    input_session: "2026-12-08 通信场景能力需求会话"
+    confirmed_at: 2026-12-08
+  - type: official-doc
+    url: "https://gitcode.com/cann/hccl/blob/master/docs/zh/user_guide/fault_diagnosis/task_exception_mechanism_troubleshooting.md"
+    version: "hccl master（commit e2a8e165，2026-12-08 抓取）：task exception 三段日志样例，base information 的 tag 形如 `AllReduce_<通信域标识>`，后半段与 groupRank information 的 group 相同；A3/A2 跟踪 task 级信息需开 HCCL_DIAGNOSE_ENABLE"
+    fetched_at: 2026-12-08
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://raw.gitcode.com/cann/hcomm/raw/master/src/legacy/ascend910/common/debug/profiling/task_exception_handler.cc"
+    version: "hcomm master（2026-12-08 抓取）：TaskInfo::GetBaseInfoStr / FFTSOpInfo::GetBaseInfoStr 拼出 base information 的 streamID、taskID、taskType、tag 字段"
+    fetched_at: 2026-12-08
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [cross]
+  frameworks: [hccl]
+  categories: [interrupt]
+
+related_references: [ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-comm-init-and-link-faults, hccl-log-key-info-fields, ascend-process-hang-triage, ascend-asys]
+
+status: active
+last_verified: 2026-12-08
+
+content:
+  flow:
+    - step: 1
+      name: 确认是通信等待，收集通信域内所有 rank 的日志
+      action: >-
+        认签名：各 rank 都在等对端、报 EI0002 与 `Task run failed`，或框架侧打 `all_to_all timeout` 一类；
+        也有进程不报错、长时间不再推进的卡死形态。日志要收通信域内所有 rank 的 run/plog 与打屏日志——
+        单张卡的日志里只有本 rank 下发的算子，看不出与别人是否一致。通信域用 `Communicator Key Info` 的 `identifier` 与 `rankSize` 认，见 `hccl-log-key-info-fields`。
+      check: 收集范围覆盖报错与未报错的所有 rank；能定位到卡住或超时的那一次集合通信调用
+      when_to_use: 通信等待类问题里怀疑各 rank 下发的算子不一致
+
+    - step: 2
+      name: 从 TaskExceptionHandler 日志取各 rank 的算子名
+      action: >-
+        在报错 rank 的 run/plog 与 debug 日志里检索 `TaskExceptionHandler`，取 base information 那一行：
+        `[task_exception_handler.cc:908] [2111665][TaskExceptionHandler][DealExceptionOp]FFTS+ run failed, base information is streamID:[2], taskID[21], tag[AllReduce_127.10.0.1%enp_60000_0_1761275812718970], AlgType(level 0-1-2):[fullmesh-ring-NHR].`
+        不同版本的关键字段不一样：一部分打 `[TaskExceptionHandler][DealExceptionOp]`，另一部分打 `[TaskExecStage][Timeout]`，稳定锚点是文件名 `task_exception_handler.cc`。
+        `tag` 是「算子名_通信域标识」，下划线后那段与同一通信域 groupRank information 里的 `group` 相同，第一个下划线前就是本次报错的通信算子名。
+        抽算子名（每个 rank 各跑一遍，目录归属按 `LocalRank Key Info` 的 `userRank`）：
+        `grep -rhE "TaskExceptionHandler|TaskExecStage|task_exception_handler\.cc" <日志根>/run <日志根>/debug | grep -o 'tag\[[^]]*\]' | sed -E 's/^tag\[([^_]+)_.*/\1/' | sort | uniq -c`
+        日志里只有 `Task run failed`、没有带 tag 的行时：A3/A2 上先确认复现时开了 `HCCL_DIAGNOSE_ENABLE=1`（默认 0，开启后缓存任务详情，影响性能）；
+        仍未打印就开 `HCCL_ENTRY_LOG_ENABLE=1` 复现一次，取每次下发的 `tag`（字段含义与检索方式见 `hccl-log-key-info-fields`）。
+        建链期参数校验失败时也可用 EI0005 的 `Transport init error! createLink para:` 里的 `tag` 交叉核对。
+      check: 每个报错 rank 都取到算子名；取不到时写清缺的是哪种日志、哪个开关没开
+      when_to_use: 第 1 步确认了通信等待、日志已收齐
+
+    - step: 3
+      name: 跨 rank 比算子名与 count、dtype
+      action: >-
+        把各 rank 在同一时间窗内的算子名对齐比对：算子名不同（一端 `AllReduce`、另一端 `AllGather`）即算子不一致成立。
+        再取同一通信域、同一时间窗的 opData information 行比 `count`、`dataType`、`reduceType`，任一不同也是算子参数不一致；
+        `index`（该通信域内第几个算子）对不上时，两端停在该通信域不同次下发上，按序列分叉继续追前一次下发。
+        AllToAllV 例外：每个 rank 发给各目的 rank 的数据量本来就不相同，count 不一致属正常，按各目的 rank 的发送量与该 rank 的接收量逐项核对；
+        其他集合通信算子的 count 必须一致。
+      check: 给出两端 rank 各自的算子名与 opData 字段；不一致项能落到具体算子与具体字段
+      when_to_use: 第 2 步已拿到各 rank 的算子名
+
+    - step: 4
+      name: 复现卡死现场并采集上层堆栈
+      action: >-
+        保持现场、先不杀进程，按进程卡住的方法取栈：`asys collect -r=stacktrace`；
+        Python 业务再加 `py-spy dump` 取解释器栈（用法见 `ascend-process-hang-triage` 与 `ascend-asys`）。
+        栈里是 HCCL 或 CANN 内部函数，说明该 rank 已进入通信、卡在等待；栈落在业务代码里，说明它没走到这次通信。
+        同一时间点各 rank 的栈按调用层对齐，找第一个出现差异的调用点。
+      check: 拿到至少两张卡的栈；能指出同一个 collective 调用有的 rank 进了、有的没进
+      when_to_use: 第 2、3 步判定算子不一致成立，需要定位业务侧原因
+
+    - step: 5
+      name: 按栈上的分叉点回读业务代码
+      action: >-
+        分叉点就是各 rank 栈上出现差异的那个调用层。回到代码确认：决定是否调用该 collective 的条件，
+        在这两个 rank 上取值不同。常见形态有三类——数据分片长度或空 batch 让部分 rank 跳过通信；
+        条件里用了张量值（如按 loss 判断）；某个 rank 捕获异常后继续，其他 rank 还在等它。
+        这不是全集，按栈上实际分叉点查。
+      check: 找到一个条件，在两 rank 上取值不同且直接决定是否下发该 collective；能给出代码行
+      when_to_use: 第 4 步已拿到栈并找到分叉点
+
+    - step: 6
+      name: 给修复建议并留证
+      action: >-
+        修法是让所有 rank 无条件走同一 collective 序列：空输入也调一次（用占位数据）；
+        把条件判断移到通信之外；对齐各 rank 的数据加载与丢弃策略（如丢尾批）。
+        每条建议写清现象、证据、处置与 `severity`。trace 里留三样证据——各 rank 的算子名与 opData 字段、
+        栈上的分叉点、业务代码行号；改动后的验证方式写明（如复跑原卡死用例）。
+      check: 每条建议都能指回第 2、3、4、5 步的证据；修复后的验证方式可执行
+      when_to_use: 根因已定位、准备给建议
+
+  verified_by_testing: false

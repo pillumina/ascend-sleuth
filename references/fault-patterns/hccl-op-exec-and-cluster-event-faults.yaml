@@ -44,7 +44,7 @@ content:
     - pattern: 通信算子执行超时且为**全量超时**（EI0002）
       symptoms: ["Task run failed", "task_exception_handler.cc", "EI0002"]
       cause: 通信域内所有 rank 都报执行超时，常见为各 rank 下发的算子参数不一致，或算子下发时间差超过 HCCL_EXEC_TIMEOUT
-      fix: 先比对所有 rank 报错日志中的算子参数（通信算子、count、dataType、reduceType、通信域名）是否完全一致——不一致即非 HCCL 问题，回业务侧查下发不一致的根因；一致则比较各 rank 报错日志的 timeStamp，下发时间间隔超过 HCCL_EXEC_TIMEOUT（默认 1836 秒）时确认业务上该间隔是否符合预期，符合预期可用该环境变量调大超时时间
+      fix: 先比对所有 rank 报错日志中的算子参数（通信算子、count、dataType、reduceType、通信域名）是否完全一致——不一致即非 HCCL 问题，回业务侧查下发不一致的根因；一致则比较各 rank 报错日志的 timeStamp，下发时间间隔超过 HCCL_EXEC_TIMEOUT（默认 1836 秒）时确认业务上该间隔是否符合预期，符合预期可用该环境变量调大超时时间。判据细化见 `ascend-hccl-op-mismatch-triage`：`tag`、`count`、dtype 任一不一致即算子不一致，AllToAllV 的 count 允许不一致、不作判据
     - pattern: 同一通信域的通信算子被下发到不同 stream 并发执行
       symptoms: ["HCCL_ENTRY_LOG_ENABLE", "streamId[", "Task run failed", "精度异常"]
       cause: 同一通信域下的两个算子下发在两条 stream 上（如 streamId[7] 与 streamId[2]），NPU 多流并发执行时通信域内资源复用，notify 等资源被错误消耗，产生无法预期的报错（执行超时）或精度异常

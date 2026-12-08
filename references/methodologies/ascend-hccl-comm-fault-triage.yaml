@@ -54,7 +54,7 @@ content:
       when_to_use: 报错 rank 有多个、或报错内容互相指向
     - step: 6
       name: 排查各 rank 行为不一致
-      action: 若各 rank 都在等彼此、且无心跳异常事件，多为**行为一致性问题**（脚本/环境/版本/数据集差异导致 rank 间下发不一致）。先看参数一致性校验结果（tag/cmdType/op/count/cclbufferSize/dataType 不一致会报 EI0005，用 `Transport init error! createLink para:` 定位不一致的两端）；仍无法锁定就开启 `HCCL_ENTRY_LOG_ENABLE` 复现一次，逐 rank 比对算子下发顺序、count、dataType、reduceType 与 streamId（同一通信域的两个算子被下发到不同 stream 并发执行，会因资源复用产生 notify 错误消耗，表现为执行超时或精度异常）。
+      action: 若各 rank 都在等彼此、且无心跳异常事件，多为**行为一致性问题**（脚本/环境/版本/数据集差异导致 rank 间下发不一致）。先看参数一致性校验结果（tag/cmdType/op/count/cclbufferSize/dataType 不一致会报 EI0005，用 `Transport init error! createLink para:` 定位不一致的两端）；仍无法锁定就开启 `HCCL_ENTRY_LOG_ENABLE` 复现一次，逐 rank 比对算子下发顺序、count、dataType、reduceType 与 streamId（同一通信域的两个算子被下发到不同 stream 并发执行，会因资源复用产生 notify 错误消耗，表现为执行超时或精度异常）。比对结果里 `tag`、`count`、`dataType` 有任一项对不上的，按 `ascend-hccl-op-mismatch-triage` 判算子不一致——该流程给出 AllToAllV 的 count 例外，并说明如何复现卡死取栈、定位业务侧分支。
       check: "grep -rn \"Transport init error! createLink para:\" <CANN日志>；开 HCCL_ENTRY_LOG_ENABLE 后 grep -rn \"Entry-\" run/plog"
       when_to_use: 全量超时、且心跳无异常事件
     - step: 7
