@@ -107,7 +107,7 @@ def cmd_gepa_apply(args: argparse.Namespace) -> int:
         session = _load_session(Path(args.state))
         if args.kind == "evaluate":
             session.record_evaluation(args.candidate_id, args.sample_id,
-                                      args.score, args.feedback or "")
+                                      args.score, args.feedback or "", args.tokens)
         else:
             session.record_candidate(_read_text(args.skill_file, "skill"))
         _save_session(Path(args.state), session)
@@ -166,6 +166,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     apply_p.add_argument("--candidate-id", default=None)
     apply_p.add_argument("--sample-id", default=None)
     apply_p.add_argument("--score", type=float, default=None)
+    apply_p.add_argument("--tokens", type=int, default=None,
+                         help="evaluate：本次执行的 token 用量")
     apply_p.add_argument("--feedback", default="")
     apply_p.add_argument("--skill-file", default=None,
                          help="reflect：变异后的区域文本文件")

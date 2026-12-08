@@ -141,6 +141,9 @@ def cmd_loop_init(args: argparse.Namespace) -> int:
             )
         spec = get_loop(loop_id)
         cfg = _factory_config(_load_config(args.config))
+        if spec.id == "gepa":
+            cfg.setdefault("cost_increase_ratio", (policy.get("cost") or {}).get(
+                "maximum_cost_increase_ratio", 0.10))
         if recipe is not None:
             for key, value in recipe.params.items():
                 cfg.setdefault(key, value)
@@ -206,6 +209,7 @@ def cmd_loop_apply(args: argparse.Namespace) -> int:
             if args.score is None:
                 raise LoopError("evaluate requires --score")
             result["score"] = args.score
+            result["tokens"] = args.tokens
             result["feedback"] = args.feedback or ""
         elif action["kind"] in ("reflect", "merge"):
             if not args.text_file:
@@ -279,6 +283,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     apply_p.add_argument("--kind", default=None,
                          choices=["evaluate", "reflect", "merge"])
     apply_p.add_argument("--score", type=float, default=None)
+    apply_p.add_argument("--tokens", type=int, default=None)
     apply_p.add_argument("--feedback", default="")
     apply_p.add_argument("--text-file", default=None)
     apply_p.set_defaults(func=cmd_loop_apply)

@@ -66,7 +66,7 @@ python3 scripts/evolve.py loop next --state "$STATE"
 
 ```bash
 python3 scripts/evolve.py loop apply --state "$STATE" --kind evaluate \
-  --score <0..1> --feedback "<失败反馈>"
+  --score <0..1> --feedback "<失败反馈>" --tokens <本次执行的实际 token 数>
 python3 scripts/evolve.py loop apply --state "$STATE" --kind reflect \
   --text-file <提案文本>
 python3 scripts/evolve.py loop apply --state "$STATE" --kind merge \

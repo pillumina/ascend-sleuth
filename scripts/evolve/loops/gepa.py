@@ -41,7 +41,7 @@ class AgentRsiSession:
                  selector: Any = None,
                  budget: Optional[Budget] = None,
                  decision_log: Optional[DecisionLog] = None,
-                 run_id: str = ""):
+                 run_id: str = "", cost_increase_ratio: float = 0.10):
         if not isinstance(seed_skill, str) or not seed_skill.strip():
             raise GepaError("seed_skill is required")
         if not samples or not all(isinstance(s, str) and s.strip() for s in samples):
@@ -58,6 +58,9 @@ class AgentRsiSession:
         self.population = population
         self.seed = seed
         self.min_score = min_score
+        if not isinstance(cost_increase_ratio, (int, float)) or not 0 <= cost_increase_ratio:
+            raise GepaError("cost_increase_ratio must be non-negative")
+        self.cost_increase_ratio = float(cost_increase_ratio)
         self.target_skill = str(target_skill or "")
         self.mutable_region = str(mutable_region or "")
         self.budget = budget or Budget(target_runs=max_metric_calls)
@@ -149,13 +152,11 @@ class AgentRsiSession:
             raise GepaError("score must be between 0 and 1")
         if tokens is not None and (not isinstance(tokens, int) or isinstance(tokens, bool) or tokens < 0):
             raise GepaError("tokens must be a non-negative integer")
-        if tokens is not None and not self.budget.can_spend("tokens", tokens):
-            raise GepaError("tokens budget exhausted")
         candidate.scores[sample_id] = float(score)
         candidate.feedback[sample_id] = str(feedback or "")
         self.budget.spend("target_runs")
         if tokens is not None:
-            self.budget.spend("tokens", tokens)
+            self.budget.used["tokens"] = self.budget.spent("tokens") + tokens
             self.token_usage.setdefault(candidate_id, {})[sample_id] = tokens
 
     def _cost_failures(self, candidate: Snapshot) -> List[Dict[str, Any]]:
@@ -169,7 +170,7 @@ class AgentRsiSession:
             for sid in self.samples
             if sid in baseline and sid in current and baseline[sid] > 0
             and candidate.scores[sid] >= 1.0
-            and current[sid] > baseline[sid] * 1.10
+            and current[sid] > baseline[sid] * (1 + self.cost_increase_ratio)
         ]
 
     def record_candidate(self, skill: str) -> Snapshot:
@@ -269,6 +270,7 @@ class AgentRsiSession:
             "max_metric_calls": self.max_metric_calls,
             "budget": self.budget.to_dict(),
             "token_usage": self.token_usage,
+            "cost_increase_ratio": self.cost_increase_ratio,
             "population": len(self.candidates),
             "pareto": self.pareto_ids(),
             "candidates": [c.to_dict() for c in self.candidates],
@@ -298,6 +300,7 @@ class AgentRsiSession:
             "calls": self.calls,
             "budget": self.budget.to_dict(),
             "token_usage": self.token_usage,
+            "cost_increase_ratio": self.cost_increase_ratio,
             "decision_log": str(self.decision_log.path) if self.decision_log else None,
             "run_id": self.run_id,
         }
@@ -328,6 +331,7 @@ class AgentRsiSession:
             max_metric_calls=int(data["max_metric_calls"]),
             population=int(data["population"]), seed=int(data.get("seed", 0)),
             min_score=float(data.get("min_score", 0.0)),
+            cost_increase_ratio=float(data.get("cost_increase_ratio", 0.10)),
             target_skill=str(data.get("target_skill") or ""),
             mutable_region=str(data.get("mutable_region") or ""),
             select_stage=str(data.get("select_stage") or "select.best"),
