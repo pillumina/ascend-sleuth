@@ -1,0 +1,64 @@
+id: runtime-timeout-report-lines
+type: software-fact
+title: runtime 两条超时上报日志的产生路径（report three minutes timeout / report timeout）
+summary: run/plog 里 `report three minutes timeout` 与 `report timeout` 是两条不同的上报：等待对象、字段、周期与能推出的结论都不同，按字段即可区分。
+sources:
+- type: official-doc
+  url: https://gitcode.com/cann/runtime/blob/master/src/runtime/core/src/stream/stream.cc
+  version: runtime master（commit e8aaaa9，npu-runtime 9.2.0，2026-12-08 读取）：SyncWaitPolling 的 180 秒上报、进入条件与打印字段
+  fetched_at: 2026-12-08
+  verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/cann/runtime/blob/master/src/runtime/core/src/engine/engine.cc
+  version: 同 commit：Engine::ReportTimeoutProc 的连续超时计数、触发阈值与打印字段
+  fetched_at: 2026-12-08
+  verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/cann/runtime/blob/master/src/runtime/core/src/task/task_recycle/v200/task_recycle_send_sync.cc
+  version: 同 commit：非分离收发流的回收同步路径打印 `report timeout! streamId=..., pos=..., curSec=...`（9.0.0 起，9.2.0 起改 `curMs=`）
+  fetched_at: 2026-12-08
+  verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/cann/runtime/blob/master/src/dfx/log/liblog/slog/dlog_core.c
+  version: 同 commit：DLOG_EVENT 只受 ASCEND_GLOBAL_EVENT_ENABLE 门控，不参与 ASCEND_GLOBAL_LOG_LEVEL 阈值过滤
+  fetched_at: 2026-12-08
+  verification: cross-checked-source
+applies_to:
+  platforms:
+  - cross
+  frameworks:
+  - ascendcl
+  - hccl
+  versions:
+    cann: ">=8.5.0（字段格式随版本变化，见 content.details）"
+  categories:
+  - interrupt
+related_references:
+- hccl-timeout-report-absent-host-not-issued
+- ascend-process-hang-triage
+- runtime-stream-event-device-semantics
+- runtime-plog-failure-task-fields
+status: active
+last_verified: 2026-12-08
+content:
+  claim: >-
+    ① 产生者。`report three minutes timeout! stream_id=%d, sq_id=%u, task_id=%u, sqHead=%u, flip_num=%u, pendingNum=%u.`
+    由 `Stream::SyncWaitPolling` 打印（stream.cc:2230-2234，入口链 SynchronizeImpl → SynchronizeExecutedTask → SyncWaitPolling，stream.cc:2280-2287、2320-2325）。
+    `report timeout!streamId=%u,taskId=%u,execId=%u,pendingNum=%u,reportCount=%" PRIu64 ",parseTaskCount=%" PRIu64 ",msec=%" PRIu64 ",curMsec=%" PRIu64 ",model=%s,modelId=%d`
+    由 `Engine::ReportTimeoutProc` 打印（engine.cc:887-892），调用点在 StarsEngine::SyncTask（stars_engine.cc:1207）、DirectHwtsEngine（direct_hwts_engine.cc:476）、AsyncHwtsEngine（async_hwts_engine.cc:288）。
+    `report timeout! streamId=%u, pos=%u, curMs=%llu.` 是第三条变体，位于非分离收发（`IsSeparateSendAndRecycle()` 为 false）的流回收同步路径（task_recycle_send_sync.cc:54）。
+    ② 等待对象。前者等本 stream 已下发任务完成（executeEndTaskid 大于等于 taskId，或 sqHead 等于 posTail，stream.cc:2250-2253）。
+    后者等驱动返回完成队列回报（CQ 回报）：`halCqReportRecv` 以引擎的单次等待时长为上限，超时返回 DRV_ERROR_WAIT_TIMEOUT 并映射为 RT_ERROR_REPORT_TIMEOUT（npu_driver_res.cc:2668-2673）。单次等待时长按引擎取：stars 引擎用 cqeWaitTimeout（`RT_REPORT_STARS_TIMEOUT_TIME`，500 毫秒，base_info.hpp:40；stars_engine.cc:121-122），DirectHwtsEngine 用 reportWaitTimeout（`RT_REPORT_TIMEOUT_TIME`，5000 毫秒，base_info.hpp:39；direct_hwts_engine.cc:95），AsyncHwtsEngine 不设 waitTimeout_，其单次等待是驱动 ReportWait 里的 5000 毫秒常量（npu_driver_res.cc:2779）。
+    ③ 周期与窗口。前者从同步开始按累计等待时长每 180 秒打印一次（180、360、540 秒，stream.cc:2209-2229），窗口硬编码、不可配，与同步接口的 timeout 参数无关；timeout 小于 0（默认 -1）时永不超时（thread_local_container.cc:165-172）。
+    后者按连续超时次数计数，连续 maxReportTimeoutCnt 次才打印一次并清零（engine.cc:872-878）。窗口等于 maxReportTimeoutCnt 乘以单次等待：stars 引擎（910_B_93、arch5162、arch9201、arch9202、950、350）单次等待 500 毫秒，360 次约 180 秒、36 次约 18 秒；非 stars 的 cloud、dc 走 DirectHwtsEngine，单次等待 5000 毫秒，36 次约 180 秒。其余芯片的取值见 `config/*/dev_info_reg.cc`（mini_v3、tiny 为 360，610_lite、adc、as31xm1、mc32dm11a、mc62cm12a 为 1）。
+    ④ 落盘级别。两者都走 RT_LOG_EVENT → DlogRecord(RUNTIME, DLOG_EVENT)（log_inner.h:60-65）；DLOG_EVENT=0x10 只受 ASCEND_GLOBAL_EVENT_ENABLE 开关控制（默认开），不受 ASCEND_GLOBAL_LOG_LEVEL 过滤（dlog_core.c:279-283、dlog_level_env.c:39）。
+    ⑤ 判读。前者出现说明该 stream 已下发任务，且有 Host 线程在同步里等它完成；同域其他卡有这行、某卡没有，说明该卡 Host 没有在等自己的任务（未下发方向，判据见 hccl-timeout-report-absent-host-not-issued）。
+    后者出现说明 device 侧连 CQ 回报都没有，方向转设备、驱动或链路。两条打印时都调用 excptCallBack_(RT_EXCEPTION_TASK_TIMEOUT)（stream.cc:2235-2237、engine.cc:894-896），不能用该回调反推是哪一条。
+  evidence: >-
+    逐行核对 runtime 源码（commit e8aaaa9，行号对应此提交）。`report three minutes timeout` 在 Stream::SyncWaitPolling 的循环里，报告检查在超时检查之后，reportTime 初值 180000 毫秒、每次命中自增 180000（stream.cc:2209-2238）；该函数只在 SynchronizeExecutedTask 的非阻塞同步模式分支被调用（stream.cc:2283-2287）。
+    `report timeout` 在 Engine::ReportTimeoutProc：error 不等于 RT_ERROR_REPORT_TIMEOUT 时计数清零，等于时自增，达到 device 属性 maxReportTimeoutCnt 时打印并把计数清零（engine.cc:858-891，打印在 887-892）；单次等待长度是引擎的 waitTimeout_，由 RtCqRecv 转给驱动 halCqReportRecv 的 timeout 决定（npu_driver_res.cc:2651-2674）：stars 引擎在 Init 里把它设为 cqeWaitTimeout（stars_engine.cc:117-123），hwts 引擎设为 reportWaitTimeout（direct_hwts_engine.cc:95）。maxReportTimeoutCnt 的取值见各 config/*/dev_info_reg.cc：36（arch9201、arch9202、950、350、cloud、dc 等）、360（910_B_93、arch5162、mini_v3、tiny）、1（610_lite、adc、as31xm1、mc32dm11a、mc62cm12a）。
+    DLOG_EVENT 的级别判定在 CheckLogLevelInner 里单独分支：level 等于 DLOG_EVENT 时只看 GetGlobalEnableEventVar()（dlog_core.c:279-283），该开关默认 true（dlog_level_env.c:39）。
+  details: >-
+    不打印这两种行的路径（判读「缺这行」时先排除）：`report three minutes timeout` 在 core 实现里只在 stars 平台且 IsSeparateSendAndRecycle() 成立的流上打印（stream.cc:4872-4876，需芯片特性 RT_FEATURE_TASK_RECYCLE_THREAD 且进程为 Host 运行模式，stars_engine.cc:189-192）；阻塞同步模式走 SynchronizeBlocking（stream.cc:2283-2286）、非 stars 芯片走 Event 同步（stream.cc:2389-2397）、无回收线程的芯片走 StarsWaitForTask（stream.cc:4292），这三条路径都不打印；XPU 芯片由 stream_xpu.cc 的实现打印。`report timeout` 在 910B 一类分离收发流的常规同步路径上不出现。ASCEND_GLOBAL_EVENT_ENABLE=0 时两条都不落盘。
+    字段随版本的差异：core 的 3 分钟行在 9.0.x 及以前只有 stream_id/task_id/pendingNum，9.1.0 起增加 sq_id/sqHead/flip_num（stream_id 变 %d，引入提交 b85183f02、6c53da2b4）；engine 行的 curSec= 在 9.3.0 起改为 curMsec=（引入提交 dae460b78）；task_recycle 变体 8.5.0 没有，9.0.0 起有且用 curSec=，9.2.0 起改为 curMs=。XPU 芯片的 3 分钟行字段固定为 stream_id/task_id/pendingNum，报告间隔按倍增推进（3、6、12 分钟，stream_xpu.cc:432-442）。
+    支持算子 ms 超时的芯片把 engine 侧单次回报等待置为 1 毫秒（stars_engine.cc:1135-1137），同一 maxReportTimeoutCnt 下的窗口随之缩短；按时间对齐时以日志自身时间戳为准，不按 5 秒乘次数推算。
