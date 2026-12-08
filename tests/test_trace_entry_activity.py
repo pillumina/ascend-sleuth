@@ -273,9 +273,9 @@ class StepCostTest(Fixture):
     def test_calls_and_tokens_are_folded_into_their_window(self):
         log = {
             "tool_calls": [
-                {"tool": "read", "t": 1000, "ms": 100, "step": 1},
-                {"tool": "grep", "t": 2500, "ms": 300, "step": 1},
-                {"tool": "bash", "t": 4000, "ms": 50, "step": 2},
+                {"tool": "read", "t": 1000, "ms": 100, "turn": 1, "step": 1},
+                {"tool": "grep", "t": 2500, "ms": 300, "turn": 2, "step": 1},
+                {"tool": "bash", "t": 4000, "ms": 50, "turn": 3, "step": 2},
             ],
             "usage_points": [
                 {"t": 1100, "uncached": 10, "cache_read": 5, "cache_write": 0, "out": 2},
@@ -290,6 +290,42 @@ class StepCostTest(Fixture):
         self.assertEqual(out[1]["tokens"]["uncached"], 17)
         self.assertEqual(out[2]["tokens"]["out"], 9)
         self.assertEqual(out[1]["tools"], ["grep", "read"])
+        self.assertEqual(out[1]["turns"], 2)
+        self.assertEqual(out[2]["turns"], 1)
+
+    def test_calls_per_turn_counts_each_batch(self):
+        """同一 (turn, step) 的调用算一批；分布用来看纪律有没有被执行。"""
+        log = {
+            "tool_calls": [
+                {"tool": "read", "t": 1000, "ms": 1, "turn": 1, "step": 1},
+                {"tool": "grep", "t": 1050, "ms": 1, "turn": 1, "step": 1},
+                {"tool": "glob", "t": 1100, "ms": 1, "turn": 1, "step": 1},
+                {"tool": "read", "t": 3000, "ms": 1, "turn": 2, "step": 1},
+            ],
+            "usage_points": [
+                {"t": 1200, "uncached": 10, "cache_read": 0, "cache_write": 0, "out": 1},
+                {"t": 3100, "uncached": 10, "cache_read": 0, "cache_write": 0, "out": 1},
+            ],
+        }
+        trace = [{"step": 1, "ts": 900}, {"step": 2, "ts": 5000}]
+        out = {r["step"]: r for r in tea.step_cost(trace, log)}
+        self.assertEqual(out[1]["turns"], 2)
+        self.assertEqual(out[1]["calls_per_turn"], {"1": 1, "3": 1})
+
+    def test_calls_per_turn_falls_back_to_step_without_turn(self):
+        """旧日志没有 turn：同 step 的调用归一批，不因为缺字段退回逐条计数。"""
+        log = {
+            "tool_calls": [
+                {"tool": "read", "t": 1000, "ms": 1, "step": 1},
+                {"tool": "grep", "t": 1100, "ms": 1, "step": 1},
+            ],
+            "usage_points": [
+                {"t": 1050, "uncached": 10, "cache_read": 0, "cache_write": 0, "out": 1},
+            ],
+        }
+        trace = [{"step": 1, "ts": 900}, {"step": 2, "ts": 2000}]
+        out = {r["step"]: r for r in tea.step_cost(trace, log)}
+        self.assertEqual(out[1]["calls_per_turn"], {"2": 1})
 
     def test_ts_accepts_epoch_ms_seconds_and_iso(self):
         self.assertEqual(tea._epoch_ms(1792222333444), 1792222333444)

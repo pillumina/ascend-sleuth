@@ -234,7 +234,8 @@ def read_session_log(path: Path):
                 attempts[key] = (d["chunk"]["usage"], "stream", ev.get("time") or 0)
         elif t == "tool/call":
             calls[d.get("callId")] = {"name": d.get("name") or "?", "t": ev.get("time") or 0,
-                                      "step": d.get("step"), "args": d.get("arguments") or ""}
+                                      "turn": d.get("turn"), "step": d.get("step"),
+                                      "args": d.get("arguments") or ""}
         elif t == "tool/result":
             src = ((d.get("message") or {}).get("source") or {})
             cid = src.get("callId")
@@ -264,7 +265,7 @@ def read_session_log(path: Path):
         err = bool(r and r["error"])
         code = (r or {}).get("code") or ""
         timeout = err and "timeout" in code.lower()
-        tool_calls.append({"tool": c["name"], "step": c["step"], "ms": ms,
+        tool_calls.append({"tool": c["name"], "step": c["step"], "turn": c.get("turn"), "ms": ms,
                            "t": int(c["t"] or 0), "end": int(r["t"]) if (r and r.get("t")) else None,
                            "ok": not err, "args": _brief_args(c["name"], c["args"]),
                            **({"error": code or "error"} if err else {})})
@@ -487,6 +488,10 @@ def step_cost(trace, log, trace_doc=None):
 
     轨迹没有 `ts` 时返回 None（那一格显示「本次没记」）——不按顺序猜，猜错会把耗时挂到
     相邻步上，比没有更坏。
+
+    `turns` 是窗口内的模型请求数；`calls_per_turn` 是「一条消息里发出几次调用」的分布
+    （键是调用数，值是这样的回合数）。同一 `(turn, step)` 的调用算一批；会话日志缺 `turn`
+    时退化为按 `step` 分组，旧日志只能到这个粒度。
     """
     if not log:
         return None
@@ -539,12 +544,23 @@ def step_cost(trace, log, trace_doc=None):
                 e["pending"] += 1
             else:
                 e["ms"] += c["ms"]
+        # 每回合调用数：同一 (turn, step) 的调用是同一条消息里发出的一批。缺 turn 的旧日志
+        # 只能按 step 归组——这一步的分布用来看「纪律有没有被执行」，不参与耗时与 token。
+        batches = {}
+        for c in calls:
+            key = (c.get("turn"), c.get("step"))
+            batches[key] = batches.get(key, 0) + 1
+        hist = {}
+        for n in batches.values():
+            hist[str(n)] = hist.get(str(n), 0) + 1
         out.append({
             "step": st,
             "from": lo,
             "to": (hi if hi is not None else max([(c.get("t") or 0) + (c.get("ms") or 0) for c in calls]
                                                 + [u.get("t") or 0 for u in ups] + [lo])),
             "calls": len(calls),
+            "turns": len(ups),
+            "calls_per_turn": {k: hist[k] for k in sorted(hist, key=int)},
             "ms": sum((c.get("ms") or 0) for c in calls),
             "ms_complete": all(c.get("ms") is not None for c in calls),
             # 收尾段没有结束标记、窗口又长到不合理（>30 分钟）时，这一段混进了诊断之外的活。
