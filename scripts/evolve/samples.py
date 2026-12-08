@@ -7,6 +7,8 @@
 带来变化的操作都记时间、原因与操作人。
 """
 
+import hashlib
+import json
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
@@ -47,6 +49,21 @@ class StoreError(EvolveError, RuntimeError):
 
 def _atomic_write(path: Path, text: str) -> None:
     atomic_write_text(path, text)
+
+
+def sample_digest(sample: Sample) -> str:
+    """样本内容摘要：只覆盖评测会用到的字段，不含状态与历史时间戳。"""
+    content = {
+        "object_type": sample.object_type,
+        "input": sample.input,
+        "expected": sample.expected,
+        "expected_kind": sample.expected_kind,
+        "rubric": sample.rubric,
+        "non_diagnostic": sample.non_diagnostic,
+    }
+    return hashlib.sha256(
+        json.dumps(content, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
 
 
 class SampleStore:

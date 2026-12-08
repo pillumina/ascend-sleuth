@@ -869,20 +869,24 @@ window.__ModuleLoader__.load({
       return PREP_STATUS_LABEL[String(value || '')] || String(value || '')
     }
 
-    function loadPrepDraft() {
+    function prepDraftKey(root) {
+      return 'rsi-prep-draft-v1:' + String(root || '')
+    }
+
+    function loadPrepDraft(root) {
       try {
         if (typeof localStorage === 'undefined') return null
-        const raw = localStorage.getItem('rsi-prep-draft-v1')
+        const raw = localStorage.getItem(prepDraftKey(root))
         return raw ? JSON.parse(raw) : null
       } catch (error) {
         return null
       }
     }
 
-    function savePrepDraft(draft) {
+    function savePrepDraft(draft, root) {
       try {
         if (typeof localStorage !== 'undefined' && draft) {
-          localStorage.setItem('rsi-prep-draft-v1', JSON.stringify(draft))
+          localStorage.setItem(prepDraftKey(root), JSON.stringify(draft))
         }
       } catch (error) {
         // 存不下不影响准备
@@ -929,6 +933,10 @@ window.__ModuleLoader__.load({
     function PrepMaterials(props) {
       const data = props.materials
       if (!data) return h('p', { class: 'rsi-hint' }, '还没有检查材料。')
+      if (data.ok === false) {
+        return h('p', { class: 'rsi-bad' },
+          String((data.error && data.error.message) || (data.errors || []).join('；')))
+      }
       const summary = data.summary || {}
       return h('div', { class: 'rsi-prep-block' },
         h('p', { class: 'rsi-prep-verdict' }, String(summary.verdict || '')),
@@ -954,6 +962,10 @@ window.__ModuleLoader__.load({
     function PrepProtocol(props) {
       const data = props.protocol
       if (!data) return h('p', { class: 'rsi-hint' }, '还没有读取实验约束。')
+      if (data.ok === false) {
+        return h('p', { class: 'rsi-bad' },
+          String((data.error && data.error.message) || (data.errors || []).join('；')))
+      }
       const groups = [
         ['enforced', '程序强制执行'],
         ['instruction', '执行者需要遵守'],
@@ -1000,7 +1012,9 @@ window.__ModuleLoader__.load({
             return h('tr', { key: row.key },
               h('td', null, String(row.key)),
               h('td', null, JSON.stringify(row.effective)),
-              h('td', null, String(row.source || '')),
+              h('td', null, (row.layers || []).map(function (layer) {
+                return String(layer.source || '')
+              }).join(' → ') || String(row.source || '')),
             )
           })),
         ),
@@ -1026,7 +1040,7 @@ window.__ModuleLoader__.load({
             h('th', { scope: 'col' }, '选择'),
             h('th', { scope: 'col' }, '样本'),
             h('th', { scope: 'col' }, '用途 / 状态'),
-            h('th', { scope: 'col' }, '来源'),
+            h('th', { scope: 'col' }, '类型 / 来源'),
           )),
           h('tbody', null, rows.map(function (item) {
             return h('tr', { key: item.id },
@@ -1041,7 +1055,8 @@ window.__ModuleLoader__.load({
                   String(item.id) + ' · ' + String(item.title || '')),
               ),
               h('td', null, String(item.purpose || '') + ' / ' + String(item.status || '')),
-              h('td', null, String(item.sourceKind || '') + ' · ' + String(item.path || '')),
+              h('td', null, String(item.objectType || '')
+                + ' · ' + String(item.sourceKind || '') + ' · ' + String(item.path || '')),
             )
           })),
         ),
@@ -1051,7 +1066,9 @@ window.__ModuleLoader__.load({
     function PrepCommands(props) {
       const commands = props.commands || {}
       const order = [['init', '建实验状态'], ['next', '取下一个动作'],
-                     ['apply', '回写动作结果'], ['result', '读结果并写搜索记录'],
+                     ['apply', '回写 evaluate 结果'],
+                     ['applyReflect', '回写 reflect/merge 文本'],
+                     ['result', '读结果并写搜索记录'],
                      ['handoff', '验证交接（可选）']]
       return h('div', { class: 'rsi-prep-block' },
         h('pre', { class: 'rsi-pre' }, order.map(function (item) {
@@ -1063,13 +1080,15 @@ window.__ModuleLoader__.load({
 
     function PrepPanel(props) {
       const sessionId = props && props.sessionId ? String(props.sessionId) : ''
-      const [boot, setBoot] = React.useState(null)
-      const [draft, setDraft] = React.useState(null)
-      const [step, setStep] = React.useState('algorithm')
+      // initial* 只给测试静态渲染用；宿主里不传，仍走 bootstrap。
+      const [boot, setBoot] = React.useState((props && props.initialBoot) || null)
+      const [draft, setDraft] = React.useState((props && props.initialDraft) || null)
+      const [step, setStep] = React.useState((props && props.initialStep) || 'algorithm')
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState(null)
       const [busy, setBusy] = React.useState('')
       const [configKind, setConfigKind] = React.useState('global')
+      const [configTab, setConfigTab] = React.useState('global')
       const [configRecipe, setConfigRecipe] = React.useState('gepa-default')
       const [configText, setConfigText] = React.useState('')
       const [configMeta, setConfigMeta] = React.useState(null)
@@ -1103,7 +1122,7 @@ window.__ModuleLoader__.load({
       function patch(update) {
         setDraft(function (current) {
           const next = Object.assign({}, current || {}, update)
-          savePrepDraft(next)
+          savePrepDraft(next, boot && boot.root)
           return next
         })
       }
@@ -1114,7 +1133,7 @@ window.__ModuleLoader__.load({
           const next = Object.assign({}, base, {
             override: Object.assign({}, base.override || {}, update),
           })
-          savePrepDraft(next)
+          savePrepDraft(next, boot && boot.root)
           return next
         })
       }
@@ -1128,7 +1147,7 @@ window.__ModuleLoader__.load({
             return
           }
           setBoot(data)
-          const initial = loadPrepDraft() || prepDefaultDraft(data)
+          const initial = loadPrepDraft(data.root) || prepDefaultDraft(data)
           setDraft(initial)
           setConfigRecipe(String(initial.recipe || ((data.recipes || [])[0] || {}).id || ''))
           setOverrideText(JSON.stringify((initial.override || {}).params || {}, null, 2))
@@ -1283,6 +1302,7 @@ window.__ModuleLoader__.load({
         setBusy('seed')
         prepRpc(sessionId, 'seed-slice', {
           path: seedFile, start: seedStart, end: seedEnd,
+          target: draft.target, component: draft.component,
         }).then(function (data) {
           if (!data.ok) {
             say('bad', (data.error && data.error.message) || '截取失败')
@@ -1367,6 +1387,7 @@ window.__ModuleLoader__.load({
 
       function renderAlgorithm() {
         const current = loops.find(function (loop) { return loop.id === draft.loop })
+        const canControl = Boolean(current && current.kind === 'search')
         const target = boot.targets.find(function (item) { return item.id === draft.target })
         const region = boot.regions.find(function (item) { return item.id === draft.component })
         return h('div', null,
@@ -1441,7 +1462,9 @@ window.__ModuleLoader__.load({
                 class: 'rsi-select', value: draft.evalRole,
                 onChange: function (event) { patch({ evalRole: event.target.value }) },
               }, h('option', { value: '' }, '（自动：优先 eval/dev）'),
-                roles.map(function (role) {
+                roles.filter(function (role) {
+                  return role === 'dev' || role === 'eval'
+                }).map(function (role) {
                   return h('option', { key: role, value: role }, role)
                 })),
             ),
@@ -1469,11 +1492,12 @@ window.__ModuleLoader__.load({
           ),
           h('label', { class: 'rsi-check' },
             h('input', {
-              type: 'checkbox', checked: Boolean(draft.control),
-              disabled: draft.loop === 'baseline',
+              type: 'checkbox', checked: Boolean(draft.control && canControl),
+              disabled: !canControl,
               onChange: function (event) { patch({ control: event.target.checked }) },
             }),
-            '同时跑一个 baseline 对照臂',
+            '同时跑一个 baseline 对照臂'
+            + (canControl ? '' : '（只有搜索循环可用）'),
           ),
         )
       }
@@ -1735,6 +1759,13 @@ window.__ModuleLoader__.load({
                           disabled: busy !== '', onClick: generate },
               '生成实验配置'),
           ),
+          h('label', { class: 'rsi-check' },
+            h('input', {
+              type: 'checkbox', checked: Boolean(draft.overwrite),
+              onChange: function (event) { patch({ overwrite: event.target.checked }) },
+            }),
+            '覆盖同名准备包',
+          ),
           h('div', { class: 'rsi-two' },
             h('div', null,
               h('h4', { class: 'rsi-h4' }, '材料状态'),
@@ -1781,6 +1812,10 @@ window.__ModuleLoader__.load({
         ),
         h('p', { class: 'rsi-scope' },
           '准备页只写当前授权检出：sleuth.config.yaml、既有 recipe 与运行时准备包；不改 main，也不调用模型。'),
+        (boot.warnings || []).length ? h('ul', { class: 'rsi-list-plain rsi-warn' },
+          boot.warnings.map(function (item, index) {
+            return h('li', { key: 'w' + index }, String(item))
+          })) : null,
         notice ? h('p', { class: 'rsi-notice ' + String(notice.kind || '') }, notice.text) : null,
         h('nav', { class: 'rsi-steps', 'aria-label': '实验准备步骤' },
           PREP_STEPS.map(function (item) {
@@ -1913,7 +1948,7 @@ window.__ModuleLoader__.load({
           h('header', { class: 'rsi-head' },
             h('div', null,
               h('h1', { class: 'rsi-title' }, '实验台'),
-              h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 受控实验记录', ' · ', PLUGIN_VERSION),
+              h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 实验记录与准备', ' · ', PLUGIN_VERSION),
             ),
           ),
           h(ErrorState, { message: error, onRefresh: refresh }),
@@ -1940,7 +1975,7 @@ window.__ModuleLoader__.load({
         h('header', { class: 'rsi-head' },
           h('div', null,
             h('h1', { class: 'rsi-title' }, '实验台'),
-            h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 受控实验记录', ' · ', PLUGIN_VERSION),
+            h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 实验记录与准备', ' · ', PLUGIN_VERSION),
           ),
           h('div', { class: 'rsi-head-actions' },
             h(SourceBar, { source: source, generatedAt: list && list.generatedAt }),

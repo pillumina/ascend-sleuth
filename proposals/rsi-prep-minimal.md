@@ -1,15 +1,15 @@
 # 本地实验准备：源码盘点与最小增量清单
 
-状态：实施中。目标是把「实验准备」放回 DSH 实验台，把公共静态页保持为只读展示。
-分支 `rsi/migrate-proposal-traceability`，基线 `origin/main` 的 `e7bbbe18`；本文先记录盘点与范围，再按清单实施。
+状态：已实施，待真机验收。目标是把「实验准备」放回 DSH 实验台，把公共静态页保持为只读展示。
+分支 `rsi/migrate-proposal-traceability`，基线 `origin/main` 的 `e7bbbe18`；盘点与范围见下，实施差异见 `CODE-REVIEW-GUIDE.md` 第 16 节。
 
 ## 1 实际部署核对
 
 | 项 | 事实 |
 |---|---|
 | DSH profile | `C:\Users\15344\.dsh\profiles\desktop` |
-| 插件链接 | `dsh-rsi-observatory` → 面板分支 worktree（2026-12-08 改），版本 0.9.0 |
-| 迁移分支版本 | 面板提交合入前是 0.8.0；`89df8e8b` 之后是 0.9.0 |
+| 插件链接 | `dsh-rsi-observatory` → 迁移分支 worktree，版本 0.10.0（准备页） |
+| 迁移分支版本 | 面板提交合入前是 0.8.0；`89df8e8b` 后是 0.9.0；准备页提交后是 0.10.0 |
 | 版本差异来源 | 截图里的 0.9.0 来自面板接入提交，不是原迁移分支 0.8.0；两者不是同一份文件 |
 | 插件与公共页关系 | 插件经 host 跑 `scripts/rsi_observatory.py` 读 RSIStore；公共页 `web/rsi-observatory` 只读导出的静态 JSON，两者不共享前端代码 |
 | 重启与应用更新 | 重启只重载进程；插件代码要重新安装/链接后才会换产物，host 改动要重启 |
@@ -36,13 +36,13 @@ Package 里真正必需的：draft→ExperimentSpec 编译、Seed 冻结与摘�
 
 ## 3 最小增量
 
-新增 `scripts/rsi_prep.py`（约 500 行）作为本地准备桥，动作：
+新增 `scripts/rsi_prep.py`（约 1250 行，含 10 个动作与校验辅助）作为本地准备桥，动作：
 `bootstrap`、`read`（global/recipe/pipelines/seed/sample）、`validate`、`save`、`seed-files`、`effective`、`materials`、`protocol`、`generate`。
 所有写操作限制在：`sleuth.config.yaml`、既有 `config/rsi/recipes/<id>.yaml`、运行时 `.s2-replay/evolve/workspace/prep|backups`。
 
 改 `dsh-plugins/dsh-rsi-observatory/host/index.js`（约 +70 行）：新增一个 `rsi-prep` RPC，把 payload 写临时文件后调用 `scripts/rsi_prep.py <action>`；不改现有 list/detail。
 
-改 `dsh-plugins/dsh-rsi-observatory/lib/client.js`（约 +600 行）：左栏新增「准备」模式，五段式页面：
+改 `dsh-plugins/dsh-rsi-observatory/lib/client.js`（约 +1080 行）：左栏新增「准备」模式，五段式页面：
 1. 算法与目标（Loop/Recipe/Target/Region/名称/Goal/User Rules/对照臂）
 2. 配置（全局 / 算法 recipe / 实验覆盖 / 生效值）
 3. 种子（文件/内联、预览、行截取、摘要）
@@ -64,3 +64,4 @@ Package 里真正必需的：draft→ExperimentSpec 编译、Seed 冻结与摘�
 - 只编辑既有 recipe，不新建 recipe；新建 recipe 走仓库文件与 PR。
 - 只支持单臂 GEPA 或「GEPA + baseline 对照」；自定义多臂留在 `experiment arms` 的 spec 手写路径。
 - 其他数据来源（trace/case/ixn）不直接当 Dataset；先经 `evolve sample` 导入 SampleStore。
+- 面板的查看与准备都绑定 `config.repo` 检出的 `.s2-replay/evolve`；这与 `exec_log_path` 的「主检出锚点」不同，是有意的本地工作区边界。换检出或合并后，旧准备包与本地搜索记录不会自动合并，需要重跑或复制 store。

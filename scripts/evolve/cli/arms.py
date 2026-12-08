@@ -22,7 +22,7 @@ from ..loops import LoopError, get_loop
 from ..policy import policy_hash
 from ..recipes import RecipeError
 from ..records import RecordError
-from ..samples import SampleStore, StoreError
+from ..samples import SampleStore, StoreError, sample_digest
 from ..store import RSIStoreError, open_store, sha256_text
 from .common import PolicyError, evolve_base, git_revision, policy_for
 
@@ -42,16 +42,8 @@ def _save(path: Path, session: ExperimentSession) -> None:
 
 
 def _sample_digest(sample: Any) -> str:
-    """样本内容摘要：只覆盖评测会用到的字段，不含状态与历史时间戳。"""
-    content = {
-        "object_type": sample.object_type,
-        "input": sample.input,
-        "expected": sample.expected,
-        "expected_kind": sample.expected_kind,
-        "rubric": sample.rubric,
-        "non_diagnostic": sample.non_diagnostic,
-    }
-    return sha256_text(json.dumps(content, ensure_ascii=False, sort_keys=True))
+    """兼容旧调用点；内容摘要的唯一定义在 ``evolve.samples.sample_digest``。"""
+    return sample_digest(sample)
 
 
 def _dataset(spec: Any, store: SampleStore) -> Dict[str, Any]:

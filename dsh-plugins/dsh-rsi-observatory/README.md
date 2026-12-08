@@ -21,7 +21,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 | 搜索 | 停止原因、候选池（臂、父候选、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 提案 | target、范围、改动类型、状态、预期、风险、回滚、改动文件与 diff |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
-| 准备 | 五步：算法与目标、配置、种子、样本、检查与生成。配置可读/校验/保存全局与既有 recipe；种子按行截取；样本按角色绑定；最后生成 `experiment.yaml`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与执行命令 |
+| 准备 | 五步：算法与目标、配置、种子、样本、检查与生成。配置可读/校验/保存全局与既有 recipe；种子按行截取；样本按角色绑定；最后生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与执行命令 |
 
 阶段是**派生视图**：验证记录是 `attribute` / `select_region` / `select_candidate` / `propose` /
 `execute` / `judge` / `gate` 七段；搜索记录是 `dataset` / `budget` / `candidates` / `stop` 四段。
@@ -90,7 +90,7 @@ python3 -m unittest tests.self_evolution.test_rsi_observatory tests.self_evoluti
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
 python3 scripts/rsi_observatory.py list --json
-python3 scripts/rsi_prep.py bootstrap --json
+python3 scripts/rsi_prep.py bootstrap
 ```
 
 前三条不需要 DSH；后两条在真实仓库上跑一次，确认本机 store、配置与准备桥可用。浏览器里的排版、
@@ -117,6 +117,8 @@ python3 scripts/rsi_prep.py bootstrap --json
 - 只编辑既有 recipe，不新建 recipe；新 recipe 走仓库文件与 PR。
 - 材料状态按 LoopSpec 与 Spec 校验推导，不是 Workspace 的算法材料声明，粒度更粗。
 - 样本来源只列运行时库与 `eval/samples`；trace/case/ixn 要先经 `evolve sample` 导入。
+- 交接命令的 `--samples` 是样本文件路径；pilot 只接受 `purpose: evaluation`，core 里的 regression 样本不能直接交接。
+- 生成包写当前检出的运行时目录；换检出或换 `repo` 后，旧准备包的记录不会自动合并。
 
 ## 界面目标
 

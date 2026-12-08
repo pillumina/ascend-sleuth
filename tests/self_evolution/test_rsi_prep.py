@@ -114,6 +114,9 @@ class PrepTest(unittest.TestCase):
             "kind": "global", "text": text, "expectedSha": "stale"})
         self.assertFalse(conflict["ok"])
         self.assertTrue(conflict["conflict"])
+        blind = prep.action_save(self.root, self.base, {"kind": "global", "text": text})
+        self.assertFalse(blind["ok"])
+        self.assertTrue(blind["conflict"])
         saved = prep.action_save(self.root, self.base, {
             "kind": "global", "text": text, "expectedSha": current["sha256"]})
         self.assertTrue(saved["ok"])
@@ -139,6 +142,20 @@ class PrepTest(unittest.TestCase):
             "text": "id: gepa-default\nloop: nope\n"})
         self.assertFalse(bad["ok"])
 
+    def test_validate_recipe_rejects_path_like_id(self):
+        config = self.root / "sleuth.config.yaml"
+        before = config.read_text(encoding="utf-8")
+        bad = prep.action_validate(self.root, self.base, {
+            "kind": "recipe", "id": "../sleuth.config",
+            "text": "id: x\nloop: gepa\n"})
+        self.assertFalse(bad["ok"])
+        self.assertEqual(config.read_text(encoding="utf-8"), before)
+        bad_abs = prep.action_validate(self.root, self.base, {
+            "kind": "recipe", "id": str(self.root / "evil"),
+            "text": "id: evil\nloop: gepa\n"})
+        self.assertFalse(bad_abs["ok"])
+        self.assertFalse((self.root / "evil.yaml").exists())
+
     def test_seed_read_slice_and_outside_root(self):
         data = prep.action_read(self.root, self.base, {
             "kind": "seed", "path": "skills/diagnose/SKILL.md",
@@ -146,7 +163,8 @@ class PrepTest(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertTrue(data["allowed"])
         sliced = prep.action_seed_slice(self.root, self.base, {
-            "path": "skills/diagnose/SKILL.md", "start": 1, "end": 3})
+            "path": "skills/diagnose/SKILL.md", "start": 1, "end": 3,
+            "target": "skill", "component": "diagnose.routing_hints"})
         self.assertEqual(sliced["start"], 1)
         self.assertIn("name: diagnose", sliced["text"])
         with self.assertRaises(prep.PrepError):
@@ -162,6 +180,24 @@ class PrepTest(unittest.TestCase):
         self.assertEqual(data["budget"]["target_runs"], 4)
         sources = {row["key"]: row["source"] for row in data["paramDetail"]}
         self.assertEqual(sources["population"], "本次实验覆盖")
+        # recipe 优先：显式 recipe 时 policy.experiment.loops 不再叠加；不用 recipe 才读它。
+        config = yaml.safe_load((self.root / "sleuth.config.yaml")
+                                .read_text(encoding="utf-8"))
+        config["evolution"]["policy"]["experiment"]["loops"] = {
+            "gepa": {"params": {"population": 9}, "budget": {"target_runs": 9}},
+        }
+        (self.root / "sleuth.config.yaml").write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8")
+        no_override = self.draft(override={"params": {}, "budget": {}, "seed": 0})
+        with_recipe = prep.action_effective(self.root, self.base,
+                                            {"draft": no_override})
+        self.assertEqual(with_recipe["params"]["population"], 4)
+        without_recipe = prep.action_effective(
+            self.root, self.base, {"draft": self.draft(
+                recipe="", override={"params": {}, "budget": {}, "seed": 0})})
+        self.assertEqual(without_recipe["params"]["population"], 9)
+        self.assertEqual(without_recipe["budget"]["target_runs"], 9)
         bad = prep.action_effective(self.root, self.base, {
             "draft": self.draft(override={"params": {"nope": 1}})})
         self.assertFalse(bad["ok"])
@@ -204,6 +240,31 @@ class PrepTest(unittest.TestCase):
         self.assertIn("实验任务", data["task"])
         self.assertIn("arms init", data["commands"]["init"])
 
+    def test_generate_policy_snapshot_commands_and_no_overwrite(self):
+        first = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(first["ok"], first.get("errors"))
+        bundle = self.root / first["dir"]
+        self.assertTrue((bundle / "policy.yaml").is_file())
+        self.assertIn("--policy", first["commands"]["init"])
+        self.assertIn("--kind reflect", first["commands"]["applyReflect"])
+        self.assertIn("--samples <样本文件路径>", first["commands"]["handoff"])
+        again = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertFalse(again["ok"])
+        self.assertTrue(again.get("exists"))
+        forced = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(overwrite=True)})
+        self.assertTrue(forced["ok"], forced.get("errors"))
+
+    def test_generate_rejects_test_purpose_sample(self):
+        path = self.root / "eval" / "samples" / "T-9.yaml"
+        path.write_text(SAMPLE.replace("id: S-1", "id: T-9")
+                        .replace("purpose: regression", "purpose: test"),
+                        encoding="utf-8")
+        draft = self.draft(samples={"eval": ["T-9"]})
+        result = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("test" in item for item in result["errors"]))
+
     def test_generate_rejects_missing_materials(self):
         data = prep.action_generate(self.root, self.base, {
             "draft": self.draft(seed={}, samples={})})
@@ -217,8 +278,10 @@ class PrepTest(unittest.TestCase):
         self.assertTrue(generated["ok"], generated.get("errors"))
         spec_path = self.root / generated["files"]["experiment"]
         state = self.root / "chain-state.json"
+        policy_path = self.root / generated["files"]["policy"]
         init = run_cli("experiment", "arms", "init", "--spec", str(spec_path),
-                       "--state", str(state), "--root", str(self.root))
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(policy_path))
         self.assertEqual(init.returncode, 0, init.stderr)
         data = json.loads(state.read_text(encoding="utf-8"))
         session = ExperimentSession.from_dict(data)

@@ -323,11 +323,11 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 
 | 文件 | 作用 | 行数（新增/删除） |
 |---|---|---|
-| `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增约 1130 行 |
+| `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增约 1250 行 |
 | `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +91 / -9 |
-| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1017 / -3 |
+| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1080 / -5 |
 | `dsh-plugins/dsh-rsi-observatory/package.json` | 0.9.0 → 0.10.0 | +1 / -1 |
-| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | 新增约 226 行 |
+| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | 新增约 286 行 |
 | `tests/self_evolution/test_samples.py` | 数字形态样本 id 回归 | +14 |
 | `scripts/evolve/contracts.py` / `samples.py` | 样本 id 统一成字符串，混合 id 不再读崩 | +7 / -3 |
 | `proposals/rsi-prep-minimal.md` | 盘点与最小增量清单 | 新增约 50 行 |
@@ -336,10 +336,13 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 
 ### 16.4 写入边界
 
-- 配置只允许 `sleuth.config.yaml` 与已存在的 `config/rsi/recipes/<id>.yaml`；保存前校验，sha 冲突拒绝，旧文备份到 `.s2-replay/evolve/workspace/backups`。
-- 准备包只写 `.s2-replay/evolve/workspace/prep/<id>/`：`experiment.yaml`、`seed.txt`、`effective-config.json`、`protocol.md`、`AGENT-TASK.md`、`manifest.json`。
-- 样本只读运行时库与 `eval/samples`；不改 store、知识库、提案、trace 与公共页。
-- 面板的查看与准备都绑定 `config.repo` 检出的 `.s2-replay/evolve`；生成命令带 `--root <检出>`，记录与面板读到同一份。
+- 配置只允许 `sleuth.config.yaml` 与已存在的 `config/rsi/recipes/<id>.yaml`；保存前校验，必须带打开时的 sha，旧文备份到 `.s2-replay/evolve/workspace/backups`，读-比较-备份-写在 `.s2-replay/evolve/workspace/locks` 的锁内完成。
+- `validate` 的 recipe id 先过 `NAME_RE`，不允许绝对路径、`..` 或任意文件名；校验只在系统临时目录的固定 `recipes/<id>.yaml` 上写。
+- 准备包只写 `.s2-replay/evolve/workspace/prep/<id>/`：`experiment.yaml`、`seed.txt`、`policy.yaml`、`effective-config.json`、`protocol.md`、`AGENT-TASK.md`、`manifest.json`。同名包已存在时要求显式覆盖。
+- `--base` 必须等于该检出的 `.s2-replay/evolve`，且拒绝 `.s2-replay`/`evolve` 是符号链接。
+- 样本只读运行时库与 `eval/samples`；test/holdout 用途样本不能进入搜索角色；种子只读选定 target/region 的允许文件。
+- 不改 store、知识库、提案、trace 与公共页。
+- 面板的查看与准备都绑定 `config.repo` 检出的 `.s2-replay/evolve`；生成命令带 `--root <检出>` 与 `--policy <包内 policy.yaml>`，记录与面板读到同一份。
 
 ### 16.5 手工验收
 
@@ -351,14 +354,14 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 2. 点「准备」：默认 target=skill、loop=gepa、recipe=gepa-default；选 region `diagnose.routing_hints`，填目标，User Rules 一行一条。
 3. 配置：全局/recipe 读取、改一行、校验、保存；覆盖页填 `{"population":2}` 与 `{"target_runs":6}`，点「应用到草稿」；生效值页应显示两层来源。
 4. 种子：列出文件 → `skills/diagnose/SKILL.md` → 截取行区间 → 显示摘要；样本：`eval` 选至少一条 core 样本，点标题看输入预览。
-5. 检查与生成：材料应为「没有缺失项」或只剩驱动确认；生成后出现 `experiment.yaml` 与命令。
-6. 命令验收：执行 `arms init`，用测试 scorer 驱动状态（不调模型），再执行 `arms result`；面板「搜索」应出现该实验，导出 JSON 也能读到。
+5. 检查与生成：材料应为「没有缺失项」或只剩驱动确认；生成后出现 `experiment.yaml`、`policy.yaml` 与命令。再次同名生成应先报「已存在」，勾选「覆盖同名准备包」后才覆盖。
+6. 命令验收：执行 `arms init`（带 `--policy`），按 `next` 的动作种类分别回写 `evaluate` 与 `reflect`（不调模型），再执行 `arms result`；面板「搜索」应出现该实验，导出 JSON 也能读到。交接的 `--samples` 要传样本文件路径，pilot 只接受 `purpose: evaluation`。
 7. 公共页回归：打开 `web/rsi-observatory` 静态页，确认仍只有 GET 与只读展示。
 
 ### 16.6 自动化验证
 
 ```
-python3 -m unittest tests.self_evolution.test_rsi_prep tests.self_evolution.test_samples -v
+python3 -m unittest tests.self_evolution.test_rsi_prep tests.self_evolution.test_samples tests.self_evolution.test_experiment_arms -v
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
 python3 -m py_compile scripts/rsi_prep.py scripts/evolve/samples.py scripts/evolve/contracts.py

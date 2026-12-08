@@ -430,6 +430,44 @@ test('准备页的材料、约束、命令与生效值直接取自桥返回值',
   assert.match(effectiveText, /本次实验覆盖/)
 })
 
+test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
+  const { plugin } = loadPlugin()
+  const boot = {
+    root: '/repo', head: 'abc', warnings: [],
+    config: { path: 'sleuth.config.yaml' },
+    defaults: { target: 'skill', loop: 'gepa', recipe: 'gepa-default' },
+    loops: [{ id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
+              params: { population: 4 }, description: 'GEPA' }],
+    recipes: [{ id: 'gepa-default', loop: 'gepa', description: 'default' }],
+    targets: [{ id: 'skill', description: 'skill 文本', evalProfile: 'arena',
+                evalReady: true, authority: 'A2' }],
+    regions: [{ id: 'diagnose.routing_hints', targetKind: 'skill',
+                description: '路由提示', markers: [] }],
+    samples: [{ id: 'S-1', title: '样本', purpose: 'evaluation', status: 'active',
+                objectType: 'diagnosis', sourceKind: 'core',
+                path: 'eval/samples/S-1.yaml' }],
+    sampleSources: [{ id: 'core', label: 'core', path: 'eval/samples', count: 1 }],
+  }
+  const draft = {
+    experimentName: 'x', target: 'skill', component: 'diagnose.routing_hints',
+    loop: 'gepa', recipe: 'gepa-default', goal: 'g', userRules: [],
+    seed: { text: '路由' }, samples: { eval: ['S-1'] },
+    override: { params: {}, budget: {}, seed: 0 },
+  }
+  const expected = {
+    config: /全局配置/,
+    seed: /从文件/,
+    samples: /S-1/,
+    check: /检查材料/,
+  }
+  for (const [step, pattern] of Object.entries(expected)) {
+    const text = textOf(plugin.__test.PrepPanel({
+      sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: step,
+    }))
+    assert.match(text, pattern, step + ' 步骤应渲染')
+  }
+})
+
 test('准备页初次挂载显示读取中，不抛错', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.PrepPanel({ sessionId: 's1' }))
