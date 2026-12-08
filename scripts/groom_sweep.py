@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,10 +31,14 @@ from _cli import main_entry
 from groom_common import dump_json, now_iso, repo_root, shared_inbox
 import pr_status
 
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_SUBPROCESS_WIN_KWARGS = {"creationflags": _NO_WINDOW} if _NO_WINDOW else {}
+
 
 def _run(cmd, root: Path, timeout: int = 300):
     return subprocess.run(cmd, cwd=str(root), capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout)
+                          encoding="utf-8", errors="replace", timeout=timeout,
+                          **_SUBPROCESS_WIN_KWARGS)
 
 
 def _check_all(root: Path) -> dict:

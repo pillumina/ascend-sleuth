@@ -49,6 +49,8 @@ from pathlib import Path
 from _cli import main_entry
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_SUBPROCESS_WIN_KWARGS = {"creationflags": _NO_WINDOW} if _NO_WINDOW else {}
 
 # import 名与发行包名不同的几个。**只登记差异**，同名的不写——写全表就是第二份依赖清单。
 # 名称不在表里的包按 import 名作 pip 名尝试，装法文案里写明这一层假定。
@@ -250,7 +252,7 @@ def tool_version(cmd, args=("--version",)):
         return None
     try:
         r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=20,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace", **_SUBPROCESS_WIN_KWARGS)
     except (OSError, subprocess.SubprocessError):
         return UNKNOWN_VERSION
     line = (r.stdout or r.stderr or "").strip().splitlines()
@@ -390,7 +392,8 @@ def check_gitcode():
                 "fix_kind": "install-cli", "fix_auto": True}
     try:
         proc = subprocess.run([bin_name, "auth", "status", "--json"], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=10)
+                              text=True, encoding="utf-8", errors="replace", timeout=10,
+                              **_SUBPROCESS_WIN_KWARGS)
     except Exception as exc:  # noqa: BLE001 - 体检器把异常折成一行原因
         return {"id": "gitcode", "label": "GitCode CLI", "kind": "tool", "state": DEGRADE,
                 "detail": f"{version}；登录状态读不出来（{type(exc).__name__}）",
@@ -507,7 +510,7 @@ def check_pr_platforms(root):
         proc = subprocess.run(
             [sys.executable, str(script), "--root", str(root), "--list-platforms", "--json"],
             cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=15,
+            timeout=15, **_SUBPROCESS_WIN_KWARGS,
         )
     except Exception as exc:  # noqa: BLE001 - 体检器把异常折成一行原因
         return {"id": "pr-platforms", "label": "PR 平台适配器", "kind": "data", "state": DEGRADE,
@@ -528,7 +531,7 @@ def check_pr_platforms(root):
         ledger_proc = subprocess.run(
             [sys.executable, str(script), "--root", str(root), "--json"],
             cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=15,
+            timeout=15, **_SUBPROCESS_WIN_KWARGS,
         )
         ledger = json.loads(ledger_proc.stdout.strip() or "{}")
         target = ((ledger.get("ledger") or {}).get("target") or {})
