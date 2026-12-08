@@ -5,7 +5,7 @@
 #   一次 grep 命中即整条；先按 applies_to 收窄，再在命中的行上按组件/工具词挑，每轮 ≤5 条。
 #   整读等于注入全库背景（索引随词条数增长），别整读。
 # applies_to.categories 缺省 = 不限定问题类别（照常加载）；有值则按本轮 category 收窄。
-# 词条数：155
+# 词条数：156
 # 不写生成日期：日期进 git 会让每次重建都改同一行，并发合并时必撞（口径同 build_index.py）。
 entries:
 - {id: a2-910b-topology, type: platform-fact, title: A2（910B）产品形态与组网, summary: 单机 8×910B，节点内 HCCS 全互联；节点间 RoCE v2（Spine+Leaf）；服务器内也可用 HCCL_INTRA_ROCE_ENABLE 走 RoCE, applies_to: {platforms: [A2-910B], categories: [interrupt, performance]}}
@@ -138,6 +138,7 @@ entries:
 - {id: runtime-memory-allocation-strategies, type: software-fact, title: Runtime 内存分配策略与页类型（4K/2M/1G、≤1M 时 HUGE_FIRST 退化普通页、P2P 后缀策略、IPC 页表对齐）, summary: Runtime 内存分配策略与页类型（4K/2M/1G、大页触发条件）对性能与碎片的影响。, applies_to: {platforms: [cross], categories: [performance, interrupt]}}
 - {id: runtime-plog-failure-task-fields, type: software-fact, title: 从 plog 提取失败 task / 内核 / Device 异常的检索关键字与字段含义（Task run failed、fault kernel_name、The error from device）, summary: 从 plog 提取失败 task / 内核 / Device 异常的检索关键字与字段含义。, applies_to: {platforms: [cross], categories: [interrupt, precision]}}
 - {id: runtime-stream-event-device-semantics, type: software-fact, title: Runtime 的 Stream / Event / Device 语义（Device 归属、默认 Device 与默认 Stream 的创建销毁时机、同步范围与传参规则）, summary: Runtime 的 Stream / Event / Device 三层语义：哪些行为是异步的、同步点在哪里、多流与事件配合的约束。, applies_to: {platforms: [cross], categories: [interrupt, performance, precision]}}
+- {id: runtime-timeout-report-lines, type: software-fact, title: runtime 两条超时上报日志的产生路径（report three minutes timeout / report timeout）, summary: run/plog 里 `report three minutes timeout` 与 `report timeout` 是两条不同的上报：等待对象、字段、周期与能推出的结论都不同，按字段即可区分。, applies_to: {platforms: [cross], categories: [interrupt]}}
 - {id: scatter-write-conflict, type: software-fact, title: Scatter 并发写同址的覆盖语义（last-writer-wins，结果随调度顺序变化）, summary: '`Scatter` 的并发写是**覆盖语义**（last-writer-wins），不是可交换归约——多个 lane/线程命中同一目标地址时，最终值取决于执行顺序，**同输入多次运行结果可以不同**。修法是把写操作按 (目标地址, 组内位置) 排序后**只让组尾写**，把不确定的并发覆盖变成确定的单写', applies_to: {platforms: [A5-950], categories: [precision]}}
 - {id: shmem-usage-limits-and-troubleshooting, type: software-fact, title: SHMEM 使用限制与常见问题（对称内存分配、UB Buffer 预留、A2 16 卡跨组禁 MTE、端口桥、QP 建链超时、卡间同步须在 AIV）, summary: SHMEM（多机多卡内存通信库）的七条使用限制与典型问题判据：RMA 并发、barrier 使用位置、RDMA/SDMA/UDMA 预留量、A2 跨组搬运限制、A3 Host DRAM 交集，以及「精度异常但无 error 日志」这类形态。, applies_to: {platforms: [A2-910B, A3-910C, A5-950, cross], categories: [interrupt, precision, performance]}}
 - {id: simd-vf-programming-constraints, type: software-fact, title: SIMD Vector Function 约束集（入参白名单 / 硬循环退化 / Aux Scalar 仅整数 / UnalignReg ≤4）, summary: SIMD Vector Function 的约束集（入参白名单、硬循环退化条件等）与违反时的表现。, applies_to: {platforms: [A5-950], categories: [interrupt, performance]}}
