@@ -1,0 +1,155 @@
+{
+  "schema": "rsi-observatory-v1",
+  "generatedAt": "2026-11-20T13:05:54+00:00",
+  "source": {
+    "base": "/tmp/rsiobs-fix/.s2-replay/evolve",
+    "backend": "local",
+    "path": "/tmp/rsiobs-fix/.s2-replay/evolve/rsi-events.jsonl",
+    "storeSchema": "rsi-store-v1",
+    "kinds": [
+      "experiment",
+      "proposal",
+      "decision",
+      "rollout",
+      "archive"
+    ]
+  },
+  "experiment": {
+    "eventId": "E-search-9504d673001f",
+    "at": "2026-11-20T13:05:45+00:00",
+    "experimentId": "x1",
+    "proposalId": "",
+    "phase": "search",
+    "runId": "x1/search"
+  },
+  "proposal": {},
+  "record": {},
+  "conclusion": {},
+  "rollout": {},
+  "search": {
+    "phase": "search",
+    "run_id": "x1/search",
+    "target": "skill",
+    "component": "diagnose.routing_hints",
+    "primary_arm": "gepa",
+    "stop_reason": "population",
+    "dataset": {
+      "roles": {
+        "eval": [
+          "S-1",
+          "S-2"
+        ]
+      },
+      "sample_digests": {
+        "S-1": "aaaa",
+        "S-2": "bbbb"
+      },
+      "missing": []
+    },
+    "config_snapshot": {
+      "policy_hash": "pppppppppppppppp",
+      "profile": "fast",
+      "policy": {}
+    },
+    "usage": {
+      "values": {
+        "target_runs": 6,
+        "worker_calls": 1
+      },
+      "missing": [
+        "tokens"
+      ]
+    },
+    "candidates": [
+      {
+        "arm": "gepa",
+        "run_id": "x1/gepa",
+        "candidate_id": "seed",
+        "parent": null,
+        "mean_score": 0.5,
+        "text_digest": "aaaa"
+      },
+      {
+        "arm": "gepa",
+        "run_id": "x1/gepa",
+        "candidate_id": "c1",
+        "parent": "seed",
+        "mean_score": 0.75,
+        "text_digest": "cccc"
+      }
+    ],
+    "actor": "alice",
+    "purpose": "compare arms",
+    "missing": [
+      "model",
+      "tokens"
+    ]
+  },
+  "sourceRefs": {
+    "actor": "alice",
+    "purpose": "compare arms"
+  },
+  "scoring": null,
+  "missing": [
+    "model",
+    "tokens"
+  ],
+  "delivery": null,
+  "stages": [
+    {
+      "id": "dataset",
+      "label": "数据集",
+      "state": "recorded",
+      "summary": "2 个样本 · 1 个角色",
+      "fields": [
+        "eval：S-1、S-2"
+      ]
+    },
+    {
+      "id": "budget",
+      "label": "预算与消耗",
+      "state": "recorded",
+      "summary": "target_runs 6 · worker_calls 1",
+      "fields": [
+        "target_runs：6",
+        "worker_calls：1"
+      ]
+    },
+    {
+      "id": "candidates",
+      "label": "候选",
+      "state": "recorded",
+      "summary": "2 个候选 · 最高 0.7500（c1）",
+      "fields": [
+        "seed @ x1/gepa：0.5000",
+        "c1 @ x1/gepa：0.7500"
+      ]
+    },
+    {
+      "id": "stop",
+      "label": "停止",
+      "state": "recorded",
+      "summary": "population",
+      "fields": [
+        "gepa：population"
+      ]
+    }
+  ],
+  "history": [
+    {
+      "eventId": "E-search-9504d673001f",
+      "kind": "experiment",
+      "at": "2026-11-20T13:05:45+00:00",
+      "proposalId": null,
+      "experimentId": "x1",
+      "summary": "搜索记录 · population",
+      "data": {},
+      "truncated": false
+    }
+  ],
+  "gaps": [
+    "missing_model",
+    "missing_tokens"
+  ],
+  "truncated": false
+}

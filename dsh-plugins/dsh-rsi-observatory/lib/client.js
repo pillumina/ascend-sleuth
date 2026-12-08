@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.8.0'
+    const PLUGIN_VERSION = '0.9.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -43,7 +43,43 @@ window.__ModuleLoader__.load({
       no_rollout: '缺少执行记录',
       rolled_back: '已回滚',
       id_collision: '实验编号重复',
+      unknown_stop_reason: '停止原因未记录',
+      no_candidates: '没有候选',
+      candidate_without_digest: '候选缺文本摘要',
+      no_dataset: '没有样本记录',
+      missing_model: '模型未记录',
+      missing_tokens: '词元消耗未记录',
+      missing_actor: '执行者未记录',
+      missing_purpose: '目的未记录',
+      missing_source_revision: '原始提交未记录',
     }
+    // 搜索与验证记录里「未记录」的字段名；和缺口共用 gapLabel，避免两套词表。
+    const MISSING_LABEL = {
+      model: '模型',
+      tokens: '词元消耗',
+      actor: '执行者',
+      purpose: '目的',
+      source_revision: '原始提交',
+    }
+    const SOURCE_LABEL = {
+      source_experiment_id: '来源实验',
+      source_run_id: '来源运行',
+      source_candidate_id: '来源候选',
+      source_revision: '原始提交',
+      actor: '执行者',
+      purpose: '目的',
+    }
+    const STOP_LABEL = {
+      budget: '预算用尽',
+      worker_calls_budget: 'worker 调用用尽',
+      population: '候选池已满',
+      perfect_score: '满分停止',
+      no_unreflected_pareto: '没有待反射的候选',
+      baseline_control: '对照基线不产候选',
+      complete: '跑完',
+    }
+    const SCALE_LABEL = { binary_0_1: '0/1 二元' }
+    const DIRECTION_LABEL = { higher_is_better: '越高越好', lower_is_better: '越低越好' }
     const KIND_LABEL = {
       experiment: '实验',
       proposal: '提案',
@@ -60,11 +96,17 @@ window.__ModuleLoader__.load({
       refresh: '刷新',
       readOnly: '只读浏览',
       experiments: '实验',
+      searches: '搜索',
       proposals: '提案',
       noDetail: '从左侧选一条实验查看明细。',
+      noSearchDetail: '从左侧选一条搜索记录查看候选与停止原因。',
       noProposal: '这条实验没有保存改动提案。',
       noEvents: '这条实验还没有操作记录。',
       noStageFields: '这个环节没有留下记录。',
+      searchScope: '搜索记录 = 候选池与停止原因。它不是配对判定，结论仍由验证实验给出。',
+      sourceTitle: '来源与评分',
+      candidatesTitle: '候选',
+      noCandidates: '这条搜索记录没有候选。',
       unknownTime: '时间未记录',
     }
 
@@ -81,7 +123,25 @@ window.__ModuleLoader__.load({
     }
 
     function gapLabel(value) {
-      return GAP_LABEL[String(value || '')] || String(value || '')
+      const key = String(value || '')
+      return GAP_LABEL[key] || MISSING_LABEL[key] || key
+    }
+
+    function stopLabel(value) {
+      const key = String(value || '')
+      if (!key) return '未记录'
+      return STOP_LABEL[key] || key
+    }
+
+    function scoringText(scoring) {
+      if (!scoring || typeof scoring !== 'object') return '未记录'
+      const parts = [
+        scoring.id,
+        scoring.version,
+        SCALE_LABEL[String(scoring.scale || '')] || scoring.scale,
+        DIRECTION_LABEL[String(scoring.direction || '')] || scoring.direction,
+      ]
+      return parts.filter(Boolean).join(' · ') || '未记录'
     }
 
     function formatScore(value) {
@@ -224,10 +284,16 @@ window.__ModuleLoader__.load({
       const mode = props.mode
       const experiments = props.experiments || []
       const proposals = props.proposals || []
+      const searches = props.searches || []
       const selectedKey = props.selectedKey || ''
       const onSelect = props.onSelect || function () {}
-      const rows = mode === 'proposals'
-        ? proposals.map(function (item) {
+      let rows = []
+      let emptyText = '还没有实验记录。'
+      let ariaLabel = '实验列表'
+      if (mode === 'proposals') {
+        emptyText = '还没有提案快照（提案只在进入实验后才可见）。'
+        ariaLabel = '提案列表'
+        rows = proposals.map(function (item) {
           const tone = decisionTone(item.decision)
           return h('li', { key: item.proposalId },
             h('button', {
@@ -249,7 +315,34 @@ window.__ModuleLoader__.load({
             ),
           )
         })
-        : experiments.map(function (item) {
+      } else if (mode === 'searches') {
+        emptyText = '还没有搜索记录。'
+        ariaLabel = '搜索列表'
+        rows = searches.map(function (item) {
+          const gaps = item.gaps || []
+          return h('li', { key: item.eventId },
+            h('button', {
+              class: 'rsi-row', type: 'button',
+              'aria-current': String(selectedKey) === String(item.eventId) ? 'true' : 'false',
+              onClick: function () { onSelect(String(item.eventId || '')) },
+            },
+            h('span', { class: 'rsi-row-line' },
+              h(Dot, { tone: gaps.length ? 'warn' : 'ok' }),
+              h('span', { class: 'rsi-row-title' }, String(item.title || '(未命名搜索)')),
+            ),
+            h('span', { class: 'rsi-row-meta' },
+              String(item.runId || '—'),
+              item.component ? ' · ' + String(item.component) : '',
+              ' · 停止：' + stopLabel(item.stopReason),
+            ),
+            h('span', { class: 'rsi-row-meta' },
+              '主臂分 ' + formatScore(item.primaryScore)
+                + ' · 候选 ' + String(item.candidates || 0) + ' 个 · ' + formatAt(item.at)),
+            ),
+          )
+        })
+      } else {
+        rows = experiments.map(function (item) {
           const tone = decisionTone(item.decision)
           return h('li', { key: item.eventId },
             h('button', {
@@ -271,11 +364,9 @@ window.__ModuleLoader__.load({
             ),
           )
         })
-      if (!rows.length) {
-        return h('div', { class: 'rsi-list-empty' },
-          mode === 'proposals' ? '还没有提案快照（提案只在进入实验后才可见）。' : '还没有实验记录。')
       }
-      return h('ul', { class: 'rsi-list', 'aria-label': mode === 'proposals' ? '提案列表' : '实验列表' }, rows)
+      if (!rows.length) return h('div', { class: 'rsi-list-empty' }, emptyText)
+      return h('ul', { class: 'rsi-list', 'aria-label': ariaLabel }, rows)
     }
 
     function SummaryStrip(props) {
@@ -603,6 +694,162 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // 三种目录共用一个选中键；切模式时回落到当前目录第一条，避免拿实验 id 去取搜索明细。
+    function activeKeyFor(mode, selectedKey, experiments, searches) {
+      if (mode === 'proposals') return ''
+      const pool = mode === 'searches' ? (searches || []) : (experiments || [])
+      const matched = pool.some(function (item) {
+        return String(item.eventId) === String(selectedKey)
+      })
+      if (matched) return String(selectedKey || '')
+      return String((pool[0] && pool[0].eventId) || '')
+    }
+
+    function SummaryCells(props) {
+      const cells = props.cells || []
+      return h('div', { class: 'rsi-strip' }, cells.map(function (cell) {
+        return h('div', { class: 'rsi-strip-cell', key: cell.key },
+          h('div', { class: 'rsi-k' }, cell.key),
+          h('div', { class: 'rsi-v' }, h(Dot, { tone: cell.tone || 'muted' }), String(cell.value)),
+        )
+      }))
+    }
+
+    // 搜索记录：候选池与停止原因；没有配对判定，也不该出现「结论」卡。
+    function SearchDetail(props) {
+      const detail = props.detail || {}
+      const fallback = props.search || {}
+      const search = detail.search && typeof detail.search === 'object' ? detail.search : {}
+      const data = Object.keys(search).length ? search : fallback
+      const missing = Array.isArray(detail.missing) && detail.missing.length
+        ? detail.missing : (fallback.missing || [])
+      const sourceRefs = detail.sourceRefs || fallback.source || {}
+      const stages = Array.isArray(detail.stages) ? detail.stages : []
+      const candidates = Array.isArray(data.candidates) ? data.candidates : []
+      const usage = data.usage && typeof data.usage === 'object' ? data.usage : {}
+      const values = usage.values && typeof usage.values === 'object' ? usage.values : {}
+      const usageMissing = Array.isArray(usage.missing) ? usage.missing : []
+      const config = data.config_snapshot && typeof data.config_snapshot === 'object'
+        ? data.config_snapshot : {}
+      const dataset = data.dataset && typeof data.dataset === 'object' ? data.dataset : {}
+      const roles = dataset.roles && typeof dataset.roles === 'object' ? dataset.roles : {}
+      const stopReason = String(data.stop_reason || fallback.stopReason || '')
+      const candidateCount = candidates.length || Number(fallback.candidates || 0)
+      const sourceKeys = Object.keys(sourceRefs)
+      const cells = [
+        { key: '停止原因', value: stopLabel(stopReason), tone: stopReason ? 'muted' : 'warn' },
+        { key: '候选', value: String(candidateCount) + ' 个', tone: 'muted' },
+        { key: '主臂分', value: formatScore(fallback.primaryScore), tone: 'muted' },
+        { key: '目标执行', value: values.target_runs === undefined ? '—' : String(values.target_runs), tone: 'muted' },
+      ]
+      return h('div', null,
+        h('div', { class: 'rsi-exp-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2' }, String(fallback.title || data.purpose || '(未命名搜索)')),
+            h('p', { class: 'rsi-meta' },
+              String(fallback.runId || data.run_id || '—'),
+              ' · ',
+              String(fallback.experimentId || '—'),
+              fallback.component ? ' · ' + String(fallback.component) : '',
+            ),
+          ),
+          h('div', { class: 'rsi-verdict' }, h(Dot, { tone: 'muted' }), '只读搜索'),
+        ),
+        h('p', { class: 'rsi-scope' }, COPY.searchScope),
+        detail.truncated ? h('p', { class: 'rsi-hint' }, '内容超过 4KB，长字符串已截断。') : null,
+        h(Gaps, { gaps: (detail && detail.gaps) || fallback.gaps || [] }),
+        h(SummaryCells, { cells: cells }),
+        h(StageTrack, { stages: stages, openId: props.openStage, onToggle: props.onStage }),
+        h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, COPY.candidatesTitle),
+          candidates.length
+            ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region', 'aria-label': '候选列表' },
+              h('table', { class: 'rsi-table' },
+                h('thead', null, h('tr', null,
+                  h('th', { scope: 'col' }, '臂'),
+                  h('th', { scope: 'col' }, '候选'),
+                  h('th', { scope: 'col' }, '父候选'),
+                  h('th', { scope: 'col' }, '均分'),
+                  h('th', { scope: 'col' }, '文本摘要'),
+                )),
+                h('tbody', null, candidates.slice(0, 12).map(function (item) {
+                  const digest = String(item.text_digest || '')
+                  return h('tr', { key: String(item.run_id) + '/' + String(item.candidate_id) },
+                    h('td', null, String(item.arm || '—')),
+                    h('td', null, String(item.candidate_id || '—')),
+                    h('td', null, String(item.parent || '—')),
+                    h('td', null, formatScore(item.mean_score)),
+                    h('td', null, digest ? digest.slice(0, 12) + '…' : '未记录'),
+                  )
+                })),
+              ),
+            )
+            : h('p', { class: 'rsi-hint' }, COPY.noCandidates),
+          candidates.length > 12
+            ? h('p', { class: 'rsi-hint' }, '还有 ' + String(candidates.length - 12) + ' 个候选未显示。')
+            : null,
+        ),
+        h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '数据集与消耗'),
+          h('dl', { class: 'rsi-kv' }, Object.keys(roles).map(function (role) {
+            return h('div', { class: 'rsi-kv-row', key: role },
+              h('dt', null, String(role)),
+              h('dd', null, (roles[role] || []).map(String).join('、') || '—'))
+          })),
+          h('p', { class: 'rsi-hint' },
+            '目标执行 ' + String(values.target_runs === undefined ? '—' : values.target_runs)
+              + ' · worker 调用 ' + String(values.worker_calls === undefined ? '—' : values.worker_calls)
+              + ' · 样本内容摘要 ' + String(Object.keys(dataset.sample_digests || {}).length) + ' 条'),
+          h(Gaps, { gaps: Array.from(new Set(usageMissing.concat(missing))) }),
+        ),
+        sourceKeys.length || config.policy_hash
+          ? h('div', { class: 'rsi-card' },
+            h('h3', { class: 'rsi-h3' }, COPY.sourceTitle),
+            h('dl', { class: 'rsi-kv' },
+              sourceKeys.map(function (key) {
+                return h('div', { class: 'rsi-kv-row', key: key },
+                  h('dt', null, SOURCE_LABEL[key] || key),
+                  h('dd', null, String(sourceRefs[key])))
+              }),
+              config.policy_hash
+                ? h('div', { class: 'rsi-kv-row' },
+                  h('dt', null, '配置摘要'), h('dd', null, String(config.policy_hash).slice(0, 12) + '…'))
+                : null,
+            ),
+          )
+          : null,
+      )
+    }
+
+    // 验证记录新增的来源、评分定义、PR 快照与缺失项；旧记录没有这些字段时不渲染。
+    function ProvenancePanel(props) {
+      const detail = props.detail || {}
+      const scoring = detail.scoring
+      const source = detail.sourceRefs || {}
+      const delivery = detail.delivery
+      const missing = Array.isArray(detail.missing) ? detail.missing : []
+      const sourceKeys = Object.keys(source)
+      if (!scoring && !sourceKeys.length && !delivery && !missing.length) return null
+      const rows = []
+      if (scoring) rows.push(['评分定义', scoringText(scoring)])
+      for (const key of sourceKeys) rows.push([SOURCE_LABEL[key] || key, String(source[key])])
+      if (delivery) {
+        rows.push(['PR 关联', String(delivery.repo || '—') + ' #' + String(delivery.number || '—')])
+        rows.push(['PR head', String(delivery.head_sha || '—')])
+      }
+      return h('div', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, COPY.sourceTitle),
+        rows.length ? h('dl', { class: 'rsi-kv' }, rows.map(function (row) {
+          return h('div', { class: 'rsi-kv-row', key: row[0] },
+            h('dt', null, row[0]), h('dd', null, row[1]))
+        })) : null,
+        missing.length ? h('div', { class: 'rsi-sub' },
+          h('h4', { class: 'rsi-h4' }, '未记录项'),
+          h(Gaps, { gaps: missing }),
+        ) : null,
+      )
+    }
+
     // ---- 整页 ------------------------------------------------------------------
 
     function ProposalDetail(props) {
@@ -656,6 +903,17 @@ window.__ModuleLoader__.load({
 
       const rpc = React.useMemo(function () { return makeRpc() }, [])
 
+      const source = list && list.source
+      const experiments = (list && list.experiments) || []
+      const searches = (list && list.searches) || []
+      const proposals = (list && list.proposals) || []
+      const counts = (list && list.counts) || {}
+      // 三种模式各自的选中项：选中键不属于当前模式时回落到该模式第一条。
+      const matchesKey = function (item, key) {
+        return String(item.eventId) === String(key)
+      }
+      const activeKey = activeKeyFor(mode, selectedKey, experiments, searches)
+
       React.useEffect(function () {
         let alive = true
         setPhase('loading')
@@ -665,10 +923,6 @@ window.__ModuleLoader__.load({
             if (!alive) return
             setList(data)
             setPhase('ready')
-            const first = data && data.experiments && data.experiments[0]
-            if (first && first.eventId) {
-              setSelectedKey(function (current) { return current || String(first.eventId) })
-            }
           })
           .catch(function (failure) {
             if (!alive) return
@@ -679,19 +933,17 @@ window.__ModuleLoader__.load({
       }, [sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (mode === 'proposals') {
-          setDetailPhase('ready')
-          return undefined
-        }
-        if (!selectedKey) {
-          setDetail(null)
-          setDetailPhase('idle')
+        if (mode === 'proposals' || !activeKey) {
+          setDetailPhase(mode === 'proposals' ? 'ready' : 'idle')
+          if (mode === 'proposals') setDetail(null)
           return undefined
         }
         let alive = true
         setDetailPhase('loading')
         setDetailError('')
-        rpc('rsi-detail', { sessionId: sessionId, experimentId: selectedKey, refresh: refreshTick > 0 })
+        // 换目录或换记录时先清掉旧明细：搜索页不能拿上一条验证明细的来源与阶段来渲染。
+        setDetail(null)
+        rpc('rsi-detail', { sessionId: sessionId, experimentId: activeKey, refresh: refreshTick > 0 })
           .then(function (data) {
             if (!alive) return
             setDetail(data)
@@ -703,16 +955,11 @@ window.__ModuleLoader__.load({
             setDetailError(String((failure && failure.message) || failure))
           })
         return function () { alive = false }
-      }, [selectedKey, sessionId, refreshTick, mode])
+      }, [activeKey, sessionId, refreshTick, mode])
 
       function refresh() {
         setRefreshTick(function (value) { return value + 1 })
       }
-
-      const source = list && list.source
-      const experiments = (list && list.experiments) || []
-      const proposals = (list && list.proposals) || []
-      const counts = (list && list.counts) || {}
 
       if (phase === 'error') {
         return h('div', { class: 'rsi-page' }, h('div', { class: 'rsi-inner' },
@@ -726,9 +973,12 @@ window.__ModuleLoader__.load({
         ))
       }
 
-      const empty = phase === 'ready' && experiments.length === 0 && proposals.length === 0
-      const active = experiments.find(function (item) { return String(item.eventId) === String(selectedKey) })
+      const empty = phase === 'ready' && experiments.length === 0
+        && searches.length === 0 && proposals.length === 0
+      const active = experiments.find(function (item) { return matchesKey(item, activeKey) })
         || experiments[0]
+      const activeSearch = searches.find(function (item) { return matchesKey(item, activeKey) })
+        || searches[0]
       const activeProposal = proposals.find(function (item) { return String(item.proposalId) === String(selectedKey) })
         || proposals[0]
       const linkedExperiments = activeProposal
@@ -760,17 +1010,23 @@ window.__ModuleLoader__.load({
               }, COPY.experiments + ' ' + String(counts.experiments || 0)),
               h('button', {
                 class: 'rsi-mode-btn', type: 'button',
+                'aria-pressed': mode === 'searches' ? 'true' : 'false',
+                onClick: function () { setMode('searches') },
+              }, COPY.searches + ' ' + String(counts.searches || 0)),
+              h('button', {
+                class: 'rsi-mode-btn', type: 'button',
                 'aria-pressed': mode === 'proposals' ? 'true' : 'false',
                 onClick: function () { setMode('proposals') },
               }, COPY.proposals + ' ' + String(counts.proposals || 0)),
             ),
             h(CatalogList, {
-              mode: mode, experiments: experiments, proposals: proposals,
-              selectedKey: selectedKey,
+              mode: mode, experiments: experiments, searches: searches, proposals: proposals,
+              selectedKey: activeKey,
               onSelect: function (key) {
                 setSelectedKey(key)
                 setTab('overview')
                 setOpenEvent('')
+                setOpenStage('')
               },
             }),
           ),
@@ -784,6 +1040,18 @@ window.__ModuleLoader__.load({
                 })
                 : h('div', { class: 'rsi-text' }, COPY.noProposal))
               : null,
+            mode === 'searches' && !activeSearch
+              ? h('div', { class: 'rsi-text' }, COPY.noSearchDetail) : null,
+            mode === 'searches' && activeSearch ? h('div', null,
+              detailPhase === 'error'
+                ? h(ErrorState, { message: detailError, onRefresh: refresh })
+                : detailPhase === 'loading' && !detail
+                  ? h('div', { class: 'rsi-text' }, COPY.loading)
+                  : h(SearchDetail, {
+                    detail: detail, search: activeSearch,
+                    openStage: openStage, onStage: setOpenStage,
+                  }),
+            ) : null,
             mode === 'experiments' && !active ? h('div', { class: 'rsi-text' }, COPY.noDetail) : null,
             mode === 'experiments' && active ? h('div', null,
               h('div', { class: 'rsi-exp-head' },
@@ -839,6 +1107,7 @@ window.__ModuleLoader__.load({
                           },
                           conclusion: conclusion,
                         }),
+                        h(ProvenancePanel, { detail: detail }),
                         h(RolloutBlock, { rollout: rollout, record: record }),
                         h(SampleScores, { record: record }),
                       ) : null,
@@ -1190,8 +1459,9 @@ window.__ModuleLoader__.load({
     plugin.__test = {
       Page, ProposalDetail, CatalogList, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
-      decisionLabel, decisionTone, gapLabel, formatScore, formatCost, formatAt, pairedText,
-      stageSummary, eventKinds,
+      SearchDetail, ProvenancePanel, SummaryCells, activeKeyFor,
+      decisionLabel, decisionTone, gapLabel, stopLabel, scoringText,
+      formatScore, formatCost, formatAt, pairedText, stageSummary, eventKinds,
     }
 
     return plugin

@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 const listFixture = JSON.parse(readFileSync(new URL('./fixtures/list.json', import.meta.url), 'utf8'))
 const detailFixture = JSON.parse(readFileSync(new URL('./fixtures/detail.json', import.meta.url), 'utf8'))
+const searchDetailFixture = JSON.parse(readFileSync(new URL('./fixtures/search-detail.json', import.meta.url), 'utf8'))
 
 function makeReact() {
   return {
@@ -116,6 +117,16 @@ test('判定与缺口的文案映射保留未知枚举原值', () => {
   assert.equal(t.decisionTone('weird'), 'muted')
   assert.equal(t.gapLabel('no_cost'), '缺少成本数据')
   assert.equal(t.gapLabel('custom_gap'), 'custom_gap')
+  assert.equal(t.gapLabel('missing_model'), '模型未记录')
+  assert.equal(t.gapLabel('model'), '模型')
+  assert.equal(t.stopLabel('population'), '候选池已满')
+  assert.equal(t.stopLabel(''), '未记录')
+  assert.equal(t.stopLabel('custom_stop'), 'custom_stop')
+  assert.equal(
+    t.scoringText({ id: 'subagent_judge', version: 'v1', scale: 'binary_0_1', direction: 'higher_is_better' }),
+    'subagent_judge · v1 · 0/1 二元 · 越高越好',
+  )
+  assert.equal(t.scoringText(null), '未记录')
   assert.equal(t.formatScore(0.3333), '0.33')
   assert.equal(t.formatScore(null), '—')
   assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), '候选胜 1 · 对照胜 0 · 样本 9')
@@ -166,6 +177,19 @@ test('目录列表跑实验与提案两种模式', () => {
   assert.match(proposals, new RegExp(listFixture.proposals[0].proposalId))
 })
 
+test('目录列表新增搜索模式：运行身份、停止原因与候选数', () => {
+  const { plugin } = loadPlugin()
+  const row = listFixture.searches[0]
+  const text = textOf(plugin.__test.CatalogList({
+    mode: 'searches', experiments: [], searches: listFixture.searches, proposals: [],
+    selectedKey: row.eventId, onSelect() {},
+  }))
+  assert.match(text, new RegExp(row.title))
+  assert.match(text, new RegExp(row.runId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(text, /停止：候选池已满/)
+  assert.match(text, /候选 2 个/)
+})
+
 test('阶段派生视图区分有记录与无记录，展开给字段名', () => {
   const { plugin } = loadPlugin()
   const stages = detailFixture.stages
@@ -209,6 +233,64 @@ test('概览的摘要、判定与执行块', () => {
   const rollout = textOf(plugin.__test.RolloutBlock({ rollout: detailFixture.rollout }))
   assert.match(rollout, /对照 9 条/)
   assert.match(rollout, /执行情况/)
+})
+
+test('整页初次渲染不报错', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.Page({ sessionId: 'session-1' }))
+  assert.match(text, /实验台/)
+})
+
+test('切换目录时选中键按模式回落', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const experiments = listFixture.experiments
+  const searches = listFixture.searches
+  assert.equal(t.activeKeyFor('experiments', searches[0].eventId, experiments, searches), experiments[0].eventId)
+  assert.equal(t.activeKeyFor('searches', experiments[0].eventId, experiments, searches), searches[0].eventId)
+  assert.equal(t.activeKeyFor('searches', searches[0].eventId, experiments, searches), searches[0].eventId)
+  assert.equal(t.activeKeyFor('proposals', experiments[0].eventId, experiments, searches), '')
+  assert.equal(t.activeKeyFor('experiments', '', experiments, searches), experiments[0].eventId)
+  assert.equal(t.activeKeyFor('experiments', '', [], []), '')
+})
+
+test('搜索明细显示停止原因、候选与数据集，不出现判定卡', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.SearchDetail({
+    detail: searchDetailFixture,
+    search: listFixture.searches[0],
+    openStage: '', onStage() {},
+  }))
+  assert.match(text, /只读搜索/)
+  assert.match(text, /候选池与停止原因/)
+  assert.match(text, /候选池已满/)
+  assert.match(text, /目标执行 6/)
+  assert.match(text, /seed/)
+  assert.match(text, /c1/)
+  assert.match(text, /数据集与消耗/)
+  assert.match(text, /模型/)
+  assert.ok(!text.includes('逐样本评分'), '搜索记录不应渲染配对评分表')
+})
+
+test('验证记录新增来源、评分、PR 与缺失项；旧记录不渲染空卡', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.ProvenancePanel({
+    detail: {
+      scoring: { id: 'subagent_judge', version: 'v1', scale: 'binary_0_1', direction: 'higher_is_better' },
+      sourceRefs: { source_experiment_id: 'x1', source_run_id: 'x1/gepa', source_candidate_id: 'c1' },
+      delivery: {
+        repo: 'pillumina/ascend-sleuth', number: 720, head_sha: '77c23dfa',
+      },
+      missing: ['model', 'actor'],
+    },
+  }))
+  assert.match(text, /来源与评分/)
+  assert.match(text, /subagent_judge/)
+  assert.match(text, /来源候选/)
+  assert.match(text, /PR 关联/)
+  assert.match(text, /pillumina\/ascend-sleuth #720/)
+  assert.match(text, /模型/)
+  assert.equal(plugin.__test.ProvenancePanel({ detail: {} }), null)
 })
 
 test('逐样本评分与已记录环节直接来自实验记录', () => {
