@@ -135,7 +135,9 @@ class SampleStore:
                 )
             seen.add(sample.id)
             out.append(sample)
-        return sorted(out, key=lambda item: item.id)
+        # 样本 id 允许数字形态（YAML 里 ``id: 13934`` 会读成 int）；排序统一按字符串，
+        # 否则本地库与 core 库混放时 ``read_all`` 会因 int/str 不可比而整份读不出。
+        return sorted(out, key=lambda item: str(item.id))
 
     def list(
         self,
