@@ -114,6 +114,7 @@ python3 scripts/rsi_prep.py bootstrap
 - 事件里嵌着完整 proposal，`artifact.diff` 可能很大；桥脚本把单字符串截到 4000 字符并标
   `truncated`，详情页没有分页。
 - 准备页生成单臂（可选加 baseline 对照）`ExperimentSpec`；自定义多臂仍要手写 spec。
+- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；AlphaEvolve 是提案搜索策略，不是 arms 臂，准备页只显示 `experiment search --policy alphaevolve` 入口。
 - 只编辑既有 recipe，不新建 recipe；新 recipe 走仓库文件与 PR。
 - 材料状态按 LoopSpec 与 Spec 校验推导，不是 Workspace 的算法材料声明，粒度更粗。
 - 样本来源只列运行时库与 `eval/samples`；trace/case/ixn 要先经 `evolve sample` 导入。

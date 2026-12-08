@@ -327,7 +327,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 | `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增 1354 行 |
 | `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +84 / -7 |
 | `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1357 / -37 |
-| `dsh-plugins/dsh-rsi-observatory/package.json` | 0.9.0 → 0.10.0 | +1 / -1 |
+| `dsh-plugins/dsh-rsi-observatory/package.json` | 0.9.0 → 0.11.0 | +1 / -1 |
 | `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | +317 |
 | `tests/self_evolution/test_samples.py` | 数字形态样本 id 回归 | +14 |
 | `dsh-plugins/.../test/client.test.mjs` / `host.test.mjs` | 准备页静态渲染、五步与 RPC 转发 | +182 / +37 |
@@ -387,3 +387,27 @@ node --check dsh-plugins/dsh-rsi-observatory/host/index.js
 5. 准备页写配置会改当前检出文件；没有二次人工确认，只靠校验、冲突检测与备份。
 6. `PrepPanel` 仍是单组件（约 750 行、多个状态与请求函数），后续按五步拆成子组件与 `usePrepDraft`；当前先保证行为可用。
 7. 界面在 DSH 真机的排版与交互仍需逐屏检查；client 测试已覆盖五步静态渲染，但不覆盖点击后的请求。
+
+## 17 AlphaEvolve 与 ReAPO 接入
+
+### 17.1 fork 上的实现分支
+
+| 分支 | 实现 | 基线 |
+|---|---|---|
+| `fork/codex/alphaevolve-native` | `scripts/evolve/alphaevolve.py` 的 MAP-Elites 提案策略、`experiment search --policy alphaevolve`、离线实验与 observatory 记录 | `3b5518ab`（当前分支祖先） |
+| `fork/rsi/reapo-integration` | `scripts/evolve/loops/reapo.py`、`config/rsi/recipes/reapo-default.yaml`、`fixed_roles`、measurements、隔离样本守卫 | `2b74b299`（旧 main） |
+| `fork/rsi/proposal-traceability` | Workspace 版两份算法 descriptor 与 UI；只作参考，不整支合并 | 旧 Workspace 分支 |
+
+### 17.2 已接入
+
+- ReAPO 作为原生 `LoopSpec` 注册：准备页的「搜索循环」会列出 `reapo`，recipe 列出 `reapo-default`；材料检查要求 `train` 角色，并补一个共享 `eval` 角色。
+- ReAPO 的 `optimize` 动作需要 `--result-file`，生成包的命令清单已加入 `applyOptimize`。
+- AlphaEvolve 作为提案搜索策略接入 `experiment search --policy alphaevolve`；准备页「算法与目标」会显示它的入口命令，但它不是 `LoopSpec`，不能写进 `experiment arms` 的臂。
+- 相关提交：`4bfb75e6`（ReAPO）、`dd12b0d6`、`307018d8`、`b45709f8`、`9f09dfa7`（AlphaEvolve）。
+
+### 17.3 边界
+
+1. AlphaEvolve 读的是候选与分数已存在的场景文件，准备页不生成场景内容，只给命令入口。
+2. ReAPO 的准备需要 `train` 与 `eval`（或 `dev`）两组样本；只选训练集时材料检查会拦。
+3. ReAPO 的 `fixed_roles` 校验、measurements 与隔离样本守卫来自其分支；本轮已与 GEPA token 记录合并，冲突解析见提交 `4bfb75e6`。
+4. 集成测试：`tests/self_evolution/test_reapo.py`、`test_alphaevolve.py`、`test_experiment_arms.py`、`test_rsi_prep.py`。

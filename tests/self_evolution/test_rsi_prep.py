@@ -92,8 +92,10 @@ class PrepTest(unittest.TestCase):
         data = prep.action_bootstrap(self.root, self.base)
         self.assertTrue(data["ok"])
         self.assertEqual([item["id"] for item in data["loops"]],
-                         ["baseline", "gepa", "loo", "skillopt"])
+                         ["baseline", "gepa", "loo", "reapo", "skillopt"])
         self.assertIn("gepa-default", [item["id"] for item in data["recipes"]])
+        self.assertIn("reapo-default", [item["id"] for item in data["recipes"]])
+        self.assertEqual(data["proposalPolicies"][0]["id"], "alphaevolve")
         self.assertIn("skill", [item["id"] for item in data["targets"]])
         self.assertIn("diagnose.routing_hints",
                       [item["id"] for item in data["regions"]])
@@ -242,6 +244,29 @@ class PrepTest(unittest.TestCase):
         self.assertTrue((bundle / "AGENT-TASK.md").is_file())
         self.assertIn("实验任务", data["task"])
         self.assertIn("arms init", data["commands"]["init"])
+
+    def test_reapo_prep_adds_eval_role_and_recipe(self):
+        sample = self.root / "eval" / "samples" / "S-2.yaml"
+        sample.write_text(SAMPLE.replace("id: S-1", "id: S-2"), encoding="utf-8")
+        draft = self.draft(loop="reapo", recipe="reapo-default",
+                           samples={"train": ["S-1"], "eval": ["S-2"]},
+                           override={"params": {}, "budget": {"target_runs": 3},
+                                     "seed": 0})
+        effective = prep.action_effective(self.root, self.base, {"draft": draft})
+        self.assertTrue(effective["ok"], effective.get("errors"))
+        self.assertEqual(effective["loop"], "reapo")
+        self.assertEqual(effective["params"]["rounds"], 3)
+        materials = prep.action_materials(self.root, self.base, {"draft": draft})
+        ids = {row["id"]: row["status"] for row in materials["materials"]}
+        self.assertEqual(ids["train"], "prepared")
+        self.assertEqual(ids["eval"], "prepared")
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        spec = yaml.safe_load((self.root / generated["files"]["experiment"])
+                              .read_text(encoding="utf-8"))
+        self.assertEqual(spec["arms"][0]["loop"], "reapo")
+        self.assertEqual(spec["arms"][0]["recipe"], "reapo-default")
+        self.assertIn("--kind optimize", generated["commands"]["applyOptimize"])
 
     def test_generate_policy_snapshot_commands_and_no_overwrite(self):
         first = prep.action_generate(self.root, self.base, {"draft": self.draft()})

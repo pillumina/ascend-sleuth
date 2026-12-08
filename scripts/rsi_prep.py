@@ -260,6 +260,14 @@ def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
         "head": _git_head(root),
         "loops": loops,
         "recipes": recipes,
+        # 提案搜索策略不是 LoopSpec，不能写进 arms 臂；这里只给入口与命令。
+        "proposalPolicies": [{
+            "id": "alphaevolve",
+            "label": "AlphaEvolve 提案选择",
+            "description": "按正确性与目标分箱保留精英提案；用 experiment search 读场景文件。",
+            "command": "python scripts/evolve.py experiment search "
+                       "--root <检出> --scenario <scenario.json> --policy alphaevolve",
+        }],
         "targets": targets,
         "regions": regions,
         "defaults": {
@@ -756,6 +764,9 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             f"{len(files)} 个可选文件" if files else "",
             "" if files else "在「种子」页选文件或粘贴文本。")
     roles = sorted({role for loop in loops for role in loop.required_roles})
+    # 搜索臂还需要一个共享评估角色（dev/eval）；ReAPO 只声明 train，准备页要补出来。
+    if any(loop.kind == "search" for loop in loops) and not (set(roles) & {"dev", "eval"}):
+        roles.append("eval")
     for role in roles:
         ids = selection.get(role) or []
         add(role, f"样本角色 {role}", "required",
@@ -1167,6 +1178,10 @@ def _commands(root: Path, spec_file: Path, state: Path,
         python + " scripts/evolve.py experiment arms apply --state " + state_q
         + " --kind reflect --text-file <worker 输出文件>"
     )
+    apply_optimize = (
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --kind optimize --result-file <worker 输出 JSON>"
+    )
     result = (
         python + " scripts/evolve.py experiment arms result --state " + state_q
         + " --root " + root_q
@@ -1183,7 +1198,8 @@ def _commands(root: Path, spec_file: Path, state: Path,
         + " --source-candidate-id <候选 id>"
     )
     return {"init": init, "next": next_cmd, "apply": apply_eval,
-            "applyReflect": apply_reflect, "result": result, "handoff": handoff}
+            "applyReflect": apply_reflect, "applyOptimize": apply_optimize,
+            "result": result, "handoff": handoff}
 
 
 def _protocol_markdown(protocol: Dict[str, Any]) -> str:
@@ -1237,6 +1253,7 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         commands["next"],
         commands["apply"],
         commands["applyReflect"],
+        commands["applyOptimize"],
         "",
         "# 3. 读结果并写搜索记录",
         commands["result"],

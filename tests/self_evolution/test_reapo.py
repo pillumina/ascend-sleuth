@@ -7,6 +7,9 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from uuid import uuid4
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -222,8 +225,15 @@ class ReapoCliTest(unittest.TestCase):
     def test_three_arm_fixture_uses_common_holdback_without_feedback_to_optimizer(self):
         state = self.path / "arms.json"
         base = ("experiment", "arms")
+        # 每轮换 id：搜索记录按 (experiment_id, run_id) 去重，固定 id 会撞上一次测试的记录。
+        raw = yaml.safe_load((ROOT / "examples" / "rsi-gepa-reapo.yaml")
+                             .read_text(encoding="utf-8"))
+        raw["id"] = "gepa-vs-reapo-" + uuid4().hex[:8]
+        spec_path = self.path / "spec.yaml"
+        spec_path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+                             encoding="utf-8")
         self.run_cli(*base, "init", "--state", state, "--root", ROOT,
-                     "--spec", ROOT / "examples" / "rsi-gepa-reapo.yaml")
+                     "--spec", spec_path)
         worker_tools = iter([
             {"tool": "failures"},
             {"tool": "revise", "text": "ReAPO revision", "reason": "general correction"},

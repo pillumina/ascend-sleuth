@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.10.0'
+    const PLUGIN_VERSION = '0.11.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -933,12 +933,17 @@ window.__ModuleLoader__.load({
       const ids = [draft.loop]
       if (draft.control) ids.push('baseline')
       const roles = []
+      let search = false
       for (const id of ids) {
         const loop = (boot.loops || []).find(function (item) { return item.id === id })
         if (!loop) continue
+        if (loop.kind === 'search') search = true
         for (const role of loop.roles || []) {
           if (roles.indexOf(role) < 0) roles.push(role)
         }
+      }
+      if (search && roles.indexOf('dev') < 0 && roles.indexOf('eval') < 0) {
+        roles.push('eval')
       }
       return roles.length ? roles : ['eval']
     }
@@ -1091,6 +1096,7 @@ window.__ModuleLoader__.load({
       const order = [['init', '建实验状态'], ['next', '取下一个动作'],
                      ['apply', '回写 evaluate 结果'],
                      ['applyReflect', '回写 reflect/merge 文本'],
+                     ['applyOptimize', '回写 optimize 工具结果'],
                      ['result', '读结果并写搜索记录'],
                      ['handoff', '验证交接（可选）']]
       return h('div', { class: 'rsi-prep-block' },
@@ -1523,6 +1529,16 @@ window.__ModuleLoader__.load({
             '同时跑一个对照臂（baseline）'
             + (canControl ? '' : '（只有搜索循环可用）'),
           ),
+          (boot.proposalPolicies || []).length ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' }, '提案搜索策略（不能作 arms 臂）'),
+            boot.proposalPolicies.map(function (item) {
+              return h('div', { key: item.id, class: 'rsi-hint' },
+                h('strong', null, String(item.label)),
+                '：' + String(item.description),
+                h('pre', { class: 'rsi-pre rsi-pre-sm' }, String(item.command)),
+              )
+            }),
+          ) : null,
         )
       }
 

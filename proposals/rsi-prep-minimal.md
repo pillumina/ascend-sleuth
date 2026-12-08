@@ -8,8 +8,8 @@
 | 项 | 事实 |
 |---|---|
 | DSH profile | `C:\Users\15344\.dsh\profiles\desktop` |
-| 插件链接 | `dsh-rsi-observatory` → 迁移分支 worktree，版本 0.10.0（准备页） |
-| 迁移分支版本 | 面板提交合入前是 0.8.0；`89df8e8b` 后是 0.9.0；准备页提交后是 0.10.0 |
+| 插件链接 | `dsh-rsi-observatory` → 迁移分支 worktree，版本 0.11.0（准备页 + AlphaEvolve/ReAPO） |
+| 迁移分支版本 | 面板提交合入前是 0.8.0；`89df8e8b` 后是 0.9.0；准备页提交后是 0.10.0，AlphaEvolve/ReAPO 接入后是 0.11.0 |
 | 版本差异来源 | 截图里的 0.9.0 来自面板接入提交，不是原迁移分支 0.8.0；两者不是同一份文件 |
 | 插件与公共页关系 | 插件经 host 跑 `scripts/rsi_observatory.py` 读 RSIStore；公共页 `web/rsi-observatory` 只读导出的静态 JSON，两者不共享前端代码 |
 | 重启与应用更新 | 重启只重载进程；插件代码要重新安装/链接后才会换产物，host 改动要重启。只关窗口再开新窗口时 host 可能仍是旧进程；实际重载用 `plugin_manager` disable/enable 或彻底退出全部 DSH 进程 |
