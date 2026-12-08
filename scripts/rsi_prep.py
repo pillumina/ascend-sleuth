@@ -1,0 +1,1255 @@
+#!/usr/bin/env python3
+"""rsi_prep.py —— DSH 实验台的本地准备桥。
+
+只做三件事：读仓库里的配置、种子与样本，按原生契约校验，写出一份准备包。
+写操作只有两类：``sleuth.config.yaml`` 与既有 ``config/rsi/recipes/*.yaml``；
+准备包写在运行时 ``.s2-replay/evolve/workspace/prep``。它不写 RSIStore，也不调用模型。
+
+动作（host 经 ``rsi-prep`` RPC 调用）：
+  bootstrap                       算法/目标/区域/recipe/样本/配置索引
+  read        {kind,id,path}      配置文件、种子文件、样本预览
+  validate    {kind,id,text}      配置校验（不落盘）
+  save        {kind,id,text,...}  校验后原子写，带 sha 冲突检测与备份
+  seed-files  {target,component}  可作为种子的文件
+  seed-slice  {path,start,end}    按行截取种子
+  effective   {draft}             分层生效值与来源
+  materials   {draft}             材料准备状态
+  protocol    {draft}             实验约束
+  generate    {draft}             生成 ExperimentSpec、简报与命令
+
+退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _cli import main_entry  # noqa: E402
+from _fs import atomic_write_text  # noqa: E402
+from evolve.evaluations.registry import get_eval_profile  # noqa: E402
+from evolve.experiment_spec import ExperimentSpec  # noqa: E402
+from evolve.loops import BUDGET_KINDS, get_loop, loop_ids, param_errors  # noqa: E402
+from evolve.policy import load_config_policy  # noqa: E402
+from evolve.recipes import load_recipes  # noqa: E402
+from evolve.regions import REGIONS  # noqa: E402
+from evolve.samples import SampleStore, StoreError  # noqa: E402
+from evolve.targets.registry import TARGETS, get_target  # noqa: E402
+
+import sleuth_config as SC  # noqa: E402
+
+PREP_SCHEMA = "rsi-prep-v1"
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+TEXT_LIMIT = 4000
+SEED_LIMIT = 300_000
+SAMPLE_ROLES = ("train", "dev", "eval", "audit", "feedback")
+CONFIG_KINDS = ("global", "recipe")
+
+
+class PrepError(Exception):
+    def __init__(self, code: str, message: str,
+                 details: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.code = code
+        self.details = details or {}
+
+
+# ---------------------------------------------------------------- 基础工具
+
+def sha256_text(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def clip(value: Any, limit: int = TEXT_LIMIT) -> str:
+    text = str(value or "")
+    return text if len(text) <= limit else text[:limit] + "…（已截断）"
+
+
+def rel_path(root: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def inside(root: Path, raw: str) -> Path:
+    path = Path(raw)
+    if not path.is_absolute():
+        path = root / path
+    path = path.resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as exc:
+        raise PrepError("E_OUTSIDE_ROOT", f"{raw!r} 不在检出 {root} 内") from exc
+    return path
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise PrepError("E_READ", f"读不出 {path}: {exc}") from exc
+
+
+def global_path(root: Path) -> Path:
+    return root / "sleuth.config.yaml"
+
+
+def recipe_dir(root: Path) -> Path:
+    return root / "config" / "rsi" / "recipes"
+
+
+def recipe_path(root: Path, recipe_id: str) -> Path:
+    if not NAME_RE.match(recipe_id):
+        raise PrepError("E_ARGS", "recipe id 只接受字母、数字与 . _ -")
+    path = recipe_dir(root) / (recipe_id + ".yaml")
+    if not path.is_file():
+        raise PrepError("E_NOT_FOUND", f"没有 recipe {recipe_id!r}")
+    return path
+
+
+def config_root(root: Path, args: argparse.Namespace) -> Path:
+    """准备页与生成命令绑定同一个检出：默认用该检出自己的运行时目录。
+
+    这样样本、状态、搜索结果与 `experiment arms --root <检出>` 完全一致；
+    主检出与 worktree 各自独立，不和面板的展示来源错位。
+    """
+    explicit = getattr(args, "base", None)
+    if explicit:
+        return Path(explicit).resolve()
+    return root / ".s2-replay" / "evolve"
+
+
+def _dump_yaml(data: Any) -> str:
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True,
+                          default_flow_style=False)
+
+
+def _json_file(path: Optional[str]) -> Dict[str, Any]:
+    if not path:
+        return {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PrepError("E_ARGS", f"payload 读不出：{exc}") from exc
+    if not isinstance(data, dict):
+        raise PrepError("E_ARGS", "payload 必须是 JSON 对象")
+    return data
+
+
+def _git_head(root: Path) -> str:
+    from evolve.cli.common import git_revision
+    return git_revision(root)
+
+
+# ---------------------------------------------------------------- bootstrap
+
+def _loop_row(loop_id: str) -> Dict[str, Any]:
+    spec = get_loop(loop_id)
+    return {
+        "id": spec.id,
+        "version": spec.version,
+        "kind": spec.kind,
+        "targets": list(spec.targets),
+        "roles": list(spec.required_roles),
+        "params": dict(spec.params),
+        "actions": [action.to_dict() for action in spec.actions],
+        "description": spec.description,
+    }
+
+
+def _target_row(target_id: str) -> Dict[str, Any]:
+    spec = TARGETS[target_id]
+    try:
+        profile = get_eval_profile(spec.eval_profile_id)
+        eval_ready = bool(profile.implemented)
+        eval_label = profile.label
+    except Exception:
+        eval_ready = False
+        eval_label = spec.eval_profile_id
+    return {
+        "id": spec.id,
+        "description": spec.description,
+        "changeSurface": spec.change_surface,
+        "evalProfile": spec.eval_profile_id,
+        "evalLabel": eval_label,
+        "evalReady": eval_ready,
+        "authority": spec.authority,
+        "allowedPaths": list(spec.allowed_paths),
+        "forbiddenPaths": list(spec.forbidden_paths),
+        "requiredChecks": list(spec.required_checks),
+        "defaultAlgorithm": spec.default_algorithm,
+    }
+
+
+def _sample_row(root: Path, store: SampleStore, sample: Any) -> Dict[str, Any]:
+    local = store.path_for(sample.id)
+    core = store.core_path_for(sample.id)
+    source = "runtime" if local.is_file() else ("core" if core.is_file() else "unknown")
+    path = local if source == "runtime" else core
+    expected = sample.expected or {}
+    title = str((sample.input or {}).get("title")
+                or (sample.input or {}).get("phenomenon") or "")
+    return {
+        "id": sample.id,
+        "status": sample.status,
+        "origin": sample.origin,
+        "purpose": sample.purpose,
+        "objectType": sample.object_type,
+        "source": sample.source,
+        "sourceKind": source,
+        "path": rel_path(root, path) if path.is_file() else "",
+        "title": clip(title, 160),
+        "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()),
+        "rubricKeys": sorted((sample.rubric or {}).keys()) if isinstance(sample.rubric, dict) else [],
+        "expectedKind": sample.expected_kind,
+        "nonDiagnostic": bool(sample.non_diagnostic),
+    }
+
+
+def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
+    warnings: List[str] = []
+    config: Dict[str, Any] = {}
+    try:
+        config = SC.load_config(root)
+    except Exception as exc:
+        warnings.append(f"配置读不出：{exc}")
+    policy: Dict[str, Any] = {}
+    try:
+        policy = load_config_policy(config) if config else {}
+    except Exception as exc:
+        warnings.append(f"策略解析失败：{exc}")
+
+    loops = []
+    for loop_id in loop_ids():
+        try:
+            loops.append(_loop_row(loop_id))
+        except Exception as exc:
+            warnings.append(f"loop {loop_id}: {exc}")
+    recipes = []
+    try:
+        recipes = [recipe.to_dict() for recipe in load_recipes(root).values()]
+    except Exception as exc:
+        warnings.append(f"recipe 读不出：{exc}")
+    targets = [_target_row(target_id) for target_id in sorted(TARGETS)]
+    regions = [
+        {"id": region.id, "skill": region.skill, "targetKind": region.target_kind,
+         "components": list(region.components), "paths": list(region.paths),
+         "markers": list(region.markers), "description": region.description}
+        for region in REGIONS.values()
+    ]
+    pipelines = {}
+    try:
+        for name in SC.pipeline_names(config):
+            pipelines[name] = SC.pipeline_for(config, name)
+    except Exception as exc:
+        warnings.append(f"pipeline 读不出：{exc}")
+
+    samples: List[Dict[str, Any]] = []
+    try:
+        store = SampleStore(base=base)
+        for sample in store.read_all():
+            samples.append(_sample_row(root, store, sample))
+    except (StoreError, OSError) as exc:
+        warnings.append(f"样本库读不出：{exc}")
+
+    cpath = global_path(root)
+    return {
+        "ok": True,
+        "schema": PREP_SCHEMA,
+        "root": str(root),
+        "base": str(base),
+        "head": _git_head(root),
+        "loops": loops,
+        "recipes": recipes,
+        "targets": targets,
+        "regions": regions,
+        "pipelines": pipelines,
+        "policy": _policy_summary(policy),
+        "defaults": {
+            "target": (policy.get("experiment") or {}).get("target") or "skill",
+            "loop": (policy.get("experiment") or {}).get("loop") or "",
+            "recipe": (policy.get("experiment") or {}).get("recipe") or "",
+        },
+        "config": {
+            "path": rel_path(root, cpath),
+            "absolute": str(cpath),
+            "exists": cpath.is_file(),
+            "sha256": sha256_text(read_text(cpath)) if cpath.is_file() else "",
+            "text": read_text(cpath) if cpath.is_file() else "",
+        },
+        "paths": {
+            "recipes": rel_path(root, recipe_dir(root)),
+            "pipelines": "config/rsi/pipelines.yaml",
+        },
+        "sampleSources": _sample_sources(root, base),
+        "samples": samples,
+        "sampleRoles": list(SAMPLE_ROLES),
+        "warnings": warnings,
+    }
+
+
+def _policy_summary(policy: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "experiment": policy.get("experiment") or {},
+        "objective": policy.get("objective") or {},
+        "decision": policy.get("decision") or {},
+        "samples": policy.get("samples") or {},
+        "cost": policy.get("cost") or {},
+        "autonomy": policy.get("autonomy") or {},
+        "rubrics": policy.get("rubrics") or {},
+    }
+
+
+def _sample_sources(root: Path, base: Path) -> List[Dict[str, Any]]:
+    runtime = base / "samples"
+    core = root / "eval" / "samples"
+    return [
+        {"id": "runtime", "label": "运行时样本库", "path": rel_path(root, runtime),
+         "exists": runtime.is_dir(),
+         "count": len(list(runtime.glob("*.yaml"))) if runtime.is_dir() else 0},
+        {"id": "core", "label": "仓库 core 样本", "path": rel_path(root, core),
+         "exists": core.is_dir(),
+         "count": len(list(core.glob("*.yaml"))) if core.is_dir() else 0},
+    ]
+
+
+# ---------------------------------------------------------------- 读文件
+
+def action_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(payload.get("kind") or "")
+    if kind == "global":
+        path = global_path(root)
+        text = read_text(path) if path.is_file() else ""
+        return {"ok": True, "kind": kind, "path": rel_path(root, path),
+                "exists": path.is_file(), "text": text, "sha256": sha256_text(text)}
+    if kind == "recipe":
+        path = recipe_path(root, str(payload.get("id") or ""))
+        text = read_text(path)
+        return {"ok": True, "kind": kind, "id": payload.get("id"),
+                "path": rel_path(root, path), "exists": True,
+                "text": text, "sha256": sha256_text(text)}
+    if kind == "pipelines":
+        path = root / "config" / "rsi" / "pipelines.yaml"
+        text = read_text(path) if path.is_file() else ""
+        return {"ok": True, "kind": kind, "path": rel_path(root, path),
+                "exists": path.is_file(), "text": text, "sha256": sha256_text(text)}
+    if kind == "seed":
+        path = inside(root, str(payload.get("path") or ""))
+        if not path.is_file():
+            raise PrepError("E_NOT_FOUND", f"没有这个文件：{payload.get('path')}")
+        text = read_text(path)
+        if len(text) > SEED_LIMIT:
+            raise PrepError("E_TOO_LARGE",
+                            f"种子文件超过 {SEED_LIMIT} 字节；先截取需要的行区间")
+        lines = text.splitlines()
+        target = str(payload.get("target") or "")
+        component = str(payload.get("component") or "")
+        allowed, why = _seed_allowed(root, target, component, path)
+        return {"ok": True, "kind": kind, "path": rel_path(root, path),
+                "text": text, "lines": len(lines), "bytes": len(text.encode("utf-8")),
+                "sha256": sha256_text(text), "allowed": allowed, "why": why}
+    if kind == "sample":
+        store = SampleStore(base=base)
+        try:
+            sample = store.require(str(payload.get("id") or ""))
+        except StoreError as exc:
+            raise PrepError("E_NOT_FOUND", str(exc)) from exc
+        data = sample.to_dict()
+        expected = data.get("expected") or {}
+        return {"ok": True, "kind": kind, "sample": {
+            "id": sample.id, "status": sample.status, "purpose": sample.purpose,
+            "objectType": sample.object_type, "origin": sample.origin,
+            "source": sample.source,
+            "input": {key: clip(value, TEXT_LIMIT)
+                      for key, value in (sample.input or {}).items()},
+            "expectedKeys": sorted(expected) if isinstance(expected, dict) else [],
+            "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()),
+            "rubric": sample.rubric or {},
+            "nonDiagnostic": bool(sample.non_diagnostic),
+        }}
+    raise PrepError("E_ARGS", f"未知的读取类型 {kind!r}")
+
+
+def _seed_allowed(root: Path, target_id: str, component: str,
+                   path: Path) -> Tuple[bool, str]:
+    region = REGIONS.get(component)
+    if not target_id:
+        return True, "未选 target"
+    if not region:
+        return True, "未选区域；生成前请确认改动面"
+    if region.target_kind != target_id:
+        return False, f"区域属于 {region.target_kind}，不是 {target_id}"
+    try:
+        spec = get_target(target_id)
+    except ValueError as exc:
+        return False, str(exc)
+    relative = rel_path(root, path)
+    if spec.artifact.allowed(relative, region):
+        return True, ""
+    return False, f"路径不在 {target_id} 的允许改动面内"
+
+
+def action_seed_files(root: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    target_id = str(payload.get("target") or "")
+    component = str(payload.get("component") or "")
+    region = REGIONS.get(component)
+    rows: List[Dict[str, Any]] = []
+    seen: set = set()
+    candidates: List[Path] = []
+    if region is not None:
+        if region.paths:
+            for raw in region.paths:
+                path = root / raw
+                if path.is_file():
+                    candidates.append(path)
+                elif path.is_dir():
+                    candidates.extend(sorted(path.rglob("*"))[:200])
+        elif region.target_kind == "knowledge":
+            # 知识区改的是 case/reference 文件，不是 skill 正文。
+            base_dir = root / ("references" if "reference" in region.id else "knowledge")
+            candidates.extend(sorted(base_dir.rglob("*.yaml"))[:200])
+        else:
+            candidates.append(root / "skills" / region.skill / "SKILL.md")
+    if not candidates and target_id in TARGETS:
+        spec = TARGETS[target_id]
+        for raw in spec.allowed_paths:
+            path = root / raw.rstrip("/")
+            if path.is_file():
+                candidates.append(path)
+            elif path.is_dir():
+                candidates.extend(sorted(path.rglob("*"))[:200])
+    for path in candidates:
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        relative = rel_path(root, path)
+        if relative in seen:
+            continue
+        seen.add(relative)
+        allowed, why = _seed_allowed(root, target_id, component, path)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        rows.append({"path": relative, "bytes": size, "allowed": allowed, "why": why})
+        if len(rows) >= 200:
+            break
+    return {"ok": True, "files": rows, "region": component, "target": target_id}
+
+
+def action_seed_slice(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    path = inside(root, str(payload.get("path") or ""))
+    text = read_text(path)
+    lines = text.splitlines()
+    start = _int(payload.get("start"), 1, minimum=1)
+    end = _int(payload.get("end"), len(lines), minimum=1)
+    if start > end:
+        raise PrepError("E_ARGS", "起始行不能大于结束行")
+    if end > len(lines):
+        raise PrepError("E_ARGS", f"结束行超过文件行数（{len(lines)}）")
+    chosen = "\n".join(lines[start - 1:end])
+    if text.endswith("\n") and end == len(lines):
+        chosen += "\n"
+    return {"ok": True, "text": chosen, "start": start, "end": end,
+            "lines": len(lines), "sha256": sha256_text(chosen),
+            "bytes": len(chosen.encode("utf-8"))}
+
+
+def _int(value: Any, default: int, minimum: int = 0) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, number)
+
+
+# ---------------------------------------------------------------- 配置校验与保存
+
+def _validate_global(root: Path, text: str) -> Dict[str, Any]:
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return {"ok": False, "errors": [f"YAML 语法错误：{exc}"], "warnings": []}
+    if not isinstance(raw, dict):
+        return {"ok": False, "errors": ["配置根节点必须是映射"], "warnings": []}
+    warnings: List[str] = []
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", prefix="sleuth-config-",
+                                     delete=False, encoding="utf-8") as handle:
+        handle.write(text)
+        temp_path = Path(handle.name)
+    try:
+        try:
+            config = SC.load_config(root, temp_path)
+            policy = load_config_policy(config)
+        except Exception as exc:
+            return {"ok": False, "errors": [str(exc)], "warnings": warnings}
+        if not (config.get("deployment") or {}).get("name"):
+            warnings.append("deployment.name 为空；记录来源会用检出目录名。")
+        return {"ok": True, "errors": [], "warnings": warnings,
+                "summary": {
+                    "role": (config.get("evolution") or {}).get("role"),
+                    "pipeline": (config.get("evolution") or {}).get("pipeline"),
+                    "recipe": (policy.get("experiment") or {}).get("recipe", ""),
+                    "loop": (policy.get("experiment") or {}).get("loop", ""),
+                    "target": (policy.get("experiment") or {}).get("target", ""),
+                    "policy": _policy_summary(policy),
+                }}
+    finally:
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _validate_recipe(root: Path, recipe_id: str, text: str) -> Dict[str, Any]:
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return {"ok": False, "errors": [f"YAML 语法错误：{exc}"], "warnings": []}
+    if not isinstance(raw, dict):
+        return {"ok": False, "errors": ["recipe 根节点必须是映射"], "warnings": []}
+    with tempfile.TemporaryDirectory(prefix="rsi-recipe-") as temp:
+        root_temp = Path(temp)
+        directory = root_temp / "config" / "rsi" / "recipes"
+        directory.mkdir(parents=True)
+        (directory / (recipe_id + ".yaml")).write_text(text, encoding="utf-8")
+        try:
+            recipes = load_recipes(root_temp)
+            recipe = recipes[recipe_id]
+        except Exception as exc:
+            return {"ok": False, "errors": [str(exc)], "warnings": []}
+        warnings: List[str] = []
+        loop = get_loop(recipe.loop)
+        missing = [key for key in loop.params if key not in recipe.params]
+        if missing:
+            warnings.append(f"recipe 没写 {missing}；生效值会回落到循环默认值。")
+        return {"ok": True, "errors": [], "warnings": warnings,
+                "recipe": recipe.to_dict(), "loopParams": dict(loop.params),
+                "budget": dict(recipe.budget)}
+
+
+def action_validate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(payload.get("kind") or "")
+    text = str(payload.get("text") or "")
+    if kind == "global":
+        result = _validate_global(root, text)
+    elif kind == "recipe":
+        result = _validate_recipe(root, str(payload.get("id") or ""), text)
+    else:
+        raise PrepError("E_ARGS", f"未知的校验类型 {kind!r}")
+    result["kind"] = kind
+    return result
+
+
+def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(payload.get("kind") or "")
+    if kind not in CONFIG_KINDS:
+        raise PrepError("E_ARGS", f"只能保存 {list(CONFIG_KINDS)}，收到 {kind!r}")
+    text = str(payload.get("text") or "")
+    if kind == "global":
+        path = global_path(root)
+    else:
+        path = recipe_path(root, str(payload.get("id") or ""))
+    current = read_text(path) if path.is_file() else ""
+    current_sha = sha256_text(current)
+    expected = str(payload.get("expectedSha") or "")
+    if expected and expected != current_sha:
+        return {"ok": False, "conflict": True,
+                "errors": ["文件在打开后被其他进程改过；先刷新再保存。"],
+                "currentSha": current_sha, "expectedSha": expected}
+    result = action_validate(root, base, {"kind": kind, "id": payload.get("id"),
+                                          "text": text})
+    if not result.get("ok"):
+        return result
+    backup = _backup(base, path, current)
+    atomic_write_text(path, text)
+    result.update({"saved": rel_path(root, path), "sha256": sha256_text(text),
+                   "backup": rel_path(root, backup) if backup else ""})
+    return result
+
+
+def _backup(base: Path, path: Path, text: str) -> Optional[Path]:
+    if not text:
+        return None
+    stamp = __import__("datetime").datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    target = base / "workspace" / "backups" / f"{stamp}-{path.name}"
+    atomic_write_text(target, text)
+    return target
+
+
+# ---------------------------------------------------------------- 生效配置
+
+def _layers(values: Dict[str, Dict[str, Any]], sources: Dict[str, str],
+            layer: Dict[str, Any], source: str) -> None:
+    for key, value in (layer or {}).items():
+        values[key] = {"value": value, "source": source}
+        sources[key] = source
+
+
+def _detail(values: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [{"key": key, "effective": item["value"], "source": item["source"],
+             "layers": [{"source": item["source"], "value": item["value"]}]}
+            for key, item in sorted(values.items())]
+
+
+def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    recipe_id = str(draft.get("recipe") or "")
+    loop_id = str(draft.get("loop") or "")
+    override = draft.get("override") if isinstance(draft.get("override"), dict) else {}
+    override_params = override.get("params") if isinstance(override.get("params"), dict) else {}
+    override_budget = override.get("budget") if isinstance(override.get("budget"), dict) else {}
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    config: Dict[str, Any] = {}
+    policy: Dict[str, Any] = {}
+    try:
+        config = SC.load_config(root)
+        policy = load_config_policy(config)
+    except Exception as exc:
+        errors.append(str(exc))
+    experiment = policy.get("experiment") or {}
+    recipe = None
+    if recipe_id:
+        try:
+            recipes = load_recipes(root)
+            recipe = recipes.get(recipe_id)
+            if recipe is None:
+                errors.append(f"未知 recipe {recipe_id!r}")
+        except Exception as exc:
+            errors.append(str(exc))
+    if not loop_id:
+        loop_id = (recipe.loop if recipe else "") or str(experiment.get("loop") or "")
+    loop = None
+    if loop_id:
+        try:
+            loop = get_loop(loop_id)
+        except ValueError as exc:
+            errors.append(str(exc))
+    if loop is not None and target_id and target_id not in loop.targets:
+        errors.append(f"loop {loop.id} 不支持 target {target_id}")
+    params: Dict[str, Dict[str, Any]] = {}
+    budget: Dict[str, Dict[str, Any]] = {}
+    if loop is not None:
+        _layers(params, {}, loop.params, "loops.registry 默认")
+        if recipe is not None:
+            if loop_id and recipe.loop != loop_id:
+                errors.append(f"recipe {recipe.id} 的 loop 是 {recipe.loop}，不是 {loop_id}")
+            _layers(params, {}, recipe.params, f"recipe:{recipe.id}")
+            _layers(budget, {}, recipe.budget, f"recipe:{recipe.id}")
+        loops_cfg = experiment.get("loops") if isinstance(experiment.get("loops"), dict) else {}
+        loop_cfg = loops_cfg.get(loop_id) if isinstance(loops_cfg.get(loop_id), dict) else {}
+        if loop_cfg:
+            _layers(params, {}, loop_cfg.get("params") or {},
+                    f"policy.experiment.loops.{loop_id}.params")
+            _layers(budget, {}, loop_cfg.get("budget") or {},
+                    f"policy.experiment.loops.{loop_id}.budget")
+        if override_params:
+            _layers(params, {}, override_params, "本次实验覆盖")
+        if override_budget:
+            _layers(budget, {}, override_budget, "本次实验覆盖")
+        for key in param_errors(loop, {key: item["value"] for key, item in params.items()}):
+            errors.append(f"params: {key}")
+        if not budget:
+            _layers(budget, {}, {"target_runs": 12}, "循环默认（未显式配置）")
+        for key, item in budget.items():
+            if key not in BUDGET_KINDS:
+                errors.append(f"budget.{key} 不是 {list(BUDGET_KINDS)}")
+            elif item["value"] is not None and (
+                    not isinstance(item["value"], int) or isinstance(item["value"], bool)
+                    or item["value"] < 1):
+                errors.append(f"budget.{key} 必须是正整数或 null")
+    effective_params = {key: item["value"] for key, item in params.items()}
+    effective_budget = {key: item["value"] for key, item in budget.items()}
+    recipes_rows = []
+    try:
+        recipes_rows = [item.to_dict() for item in load_recipes(root).values()]
+    except Exception:
+        pass
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "loop": loop_id,
+        "target": target_id,
+        "component": component,
+        "recipe": recipe_id,
+        "params": effective_params,
+        "budget": effective_budget,
+        "paramDetail": _detail(params),
+        "budgetDetail": _detail(budget),
+        "policy": _policy_summary(policy),
+        "recipes": recipes_rows,
+    }
+
+
+# ---------------------------------------------------------------- 材料与约束
+
+def _loop_rows_for_draft(root: Path, draft: Dict[str, Any]) -> List[Any]:
+    rows = []
+    recipe_id = str(draft.get("recipe") or "")
+    loop_id = str(draft.get("loop") or "")
+    if recipe_id:
+        try:
+            recipe = load_recipes(root).get(recipe_id)
+        except Exception:
+            recipe = None
+        if recipe is not None:
+            loop_id = recipe.loop
+    if loop_id:
+        try:
+            rows.append(get_loop(loop_id))
+        except ValueError:
+            pass
+    if draft.get("control") and not any(item.id == "baseline" for item in rows):
+        rows.append(get_loop("baseline"))
+    return rows
+
+
+def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    loops = _loop_rows_for_draft(root, draft)
+    selection = draft.get("samples") if isinstance(draft.get("samples"), dict) else {}
+    seed = draft.get("seed") if isinstance(draft.get("seed"), dict) else {}
+    seed_text = str(seed.get("text") or "")
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    effective = action_effective(root, base, {"draft": draft})
+    rows: List[Dict[str, Any]] = []
+
+    def add(material_id: str, label: str, state: str, status: str,
+            detail: str = "", next_action: str = "") -> None:
+        rows.append({"id": material_id, "label": label, "state": state,
+                     "status": status, "detail": detail,
+                     "nextAction": next_action})
+
+    if seed_text.strip():
+        add("seed", "初始候选文本", "required", "prepared",
+            f"{len(seed_text)} 字符 · {sha256_text(seed_text)[:12]}…")
+    else:
+        files = action_seed_files(root, {"target": target_id, "component": component})["files"]
+        add("seed", "初始候选文本", "required", "convertible" if files else "missing",
+            f"{len(files)} 个可选文件" if files else "",
+            "" if files else "在「种子」页选文件或粘贴文本。")
+    roles = sorted({role for loop in loops for role in loop.required_roles})
+    for role in roles:
+        ids = selection.get(role) or []
+        add(role, f"样本角色 {role}", "required",
+            "prepared" if ids else "missing", f"{len(ids)} 条" if ids else "",
+            "" if ids else f"在「样本」页为 {role} 选择样本。")
+    if target_id and component:
+        spec = TARGETS.get(target_id)
+        region = REGIONS.get(component)
+        if spec is not None and region is not None and region.target_kind == target_id:
+            add("scope", "改动面", "required", "prepared",
+                f"{target_id} · {component}")
+        else:
+            add("scope", "改动面", "required", "missing", "",
+                "target 与区域缺失或不属于同一 target。")
+    else:
+        add("scope", "改动面", "required", "missing", "", "先选 target 与区域。")
+    if target_id in TARGETS:
+        spec = TARGETS[target_id]
+        try:
+            profile = get_eval_profile(spec.eval_profile_id)
+            if profile.implemented:
+                add("evaluator", "评测面", "required", "prepared",
+                    f"{profile.id} · {profile.label}")
+            else:
+                add("evaluator", "评测面", "confirm", "confirm",
+                    f"{profile.id} 未实现",
+                    "运行时由执行会话判分，并在结论里标 exploratory。")
+        except Exception as exc:
+            add("evaluator", "评测面", "required", "missing", str(exc), "换 target。")
+    add("driver", "执行驱动", "confirm", "confirm", "由会话/subagent 执行动作",
+        "确认驱动能完成 evaluate/reflect；不能时搜索会停在评估动作。")
+    if effective.get("budget", {}).get("target_runs"):
+        add("budget", "执行预算", "required", "prepared",
+            f"target_runs={effective['budget']['target_runs']}")
+    else:
+        add("budget", "执行预算", "required", "missing", "", "在「配置」页设置预算。")
+    for warning in effective.get("errors") or []:
+        add("effective", "生效配置校验", "required", "missing", warning, "修正配置。")
+    counts: Dict[str, int] = {}
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    blocked = [row for row in rows if row["state"] == "required"
+               and row["status"] == "missing"]
+    if blocked:
+        verdict = f"缺 {len(blocked)} 类必需材料"
+    elif counts.get("confirm"):
+        verdict = f"{counts['confirm']} 类需要人工确认"
+    elif counts.get("convertible"):
+        verdict = f"{counts['convertible']} 类可从已有文件转换"
+    else:
+        verdict = "没有缺失项"
+    return {"ok": True, "schema": "rsi-materials-v1", "materials": rows,
+            "summary": {"total": len(rows), "counts": counts, "blocked": len(blocked),
+                        "ready": not blocked, "verdict": verdict},
+            "effective": effective,
+            "notes": ["状态按本次草稿与当前检出计算；缺材料时不要生成执行包。"]}
+
+
+def action_protocol(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    if target_id not in TARGETS:
+        raise PrepError("E_ARGS", f"未知 target {target_id!r}")
+    spec = TARGETS[target_id]
+    effective = action_effective(root, base, {"draft": draft})
+    config = SC.load_config(root)
+    policy = load_config_policy(config)
+    objective = policy.get("objective") or {}
+    samples_policy = policy.get("samples") or {}
+    autonomy = policy.get("autonomy") or {}
+    cost = policy.get("cost") or {}
+    profile = get_eval_profile(spec.eval_profile_id)
+    items: List[Dict[str, Any]] = []
+
+    def add(item_id: str, title: str, detail: str, kind: str, source: str) -> None:
+        items.append({"id": item_id, "title": title, "detail": detail,
+                      "kind": kind, "source": source,
+                      "summary": detail if len(detail) <= 80 else detail[:80] + "…"})
+
+    goal = str(draft.get("goal") or "").strip()
+    add("goal", "实验目标", goal or "未填写",
+        "instruction" if goal else "review", "本次实验")
+    add("object", "优化对象",
+        f"{spec.id} · {spec.change_surface}；目标组件：{component or '未填写'}",
+        "enforced" if component else "review", f"TargetSpec({spec.id})")
+    add("allowed", "允许修改范围", "、".join(spec.allowed_paths) or "未登记",
+        "enforced", f"TargetSpec({spec.id}).allowed_paths")
+    add("forbidden", "禁止修改范围", "、".join(spec.forbidden_paths) or "未登记",
+        "enforced", f"TargetSpec({spec.id}).forbidden_paths")
+    add("checks", "正确性要求", "、".join(spec.required_checks) or "未登记",
+        "enforced", f"TargetSpec({spec.id}).required_checks")
+    hard = objective.get("hard_constraints") or []
+    add("hard", "硬约束", "、".join(str(item) for item in hard) or "未配置",
+        "review", "sleuth.config.yaml · evolution.policy.objective")
+    add("regression", "回归要求",
+        f"core 回归目标 {samples_policy.get('core_regression', '未配置')} 条；"
+        f"test 目标 {samples_policy.get('test', '未配置')} 条（搜索不可读 test）。",
+        "review", "sleuth.config.yaml · evolution.policy.samples")
+    add("scoring", "评分方式",
+        f"主指标 {objective.get('primary_metric') or '未配置'}；评测面 {profile.id}"
+        f"（{'已实现' if profile.implemented else '未实现'}）；主成本维度 "
+        f"{cost.get('primary_metric') or '未配置'}。",
+        "enforced" if profile.implemented else "review",
+        f"evaluator({profile.id}) + policy")
+    budget = effective.get("budget") or {}
+    add("budget", "预算约束",
+        "、".join(f"{key}={value}" for key, value in sorted(budget.items())) or "未设置",
+        "enforced", "recipe / policy / 本次覆盖")
+    roles = sorted((draft.get("samples") or {}).keys())
+    add("visibility", "数据可见范围",
+        f"本次声明的样本角色：{'、'.join(roles) or '未选择'}；test 不在搜索可见范围内。",
+        "enforced", "ExperimentSpec.samples + loops.contract")
+    add("isolation", "判定隔离",
+        "程序只能确认 test 用途样本没有进入搜索角色，不能确认执行时是否读过测试答案。",
+        "review", "实验流程约定")
+    add("autonomy", "审批档位",
+        f"{autonomy.get('default') or '未配置'}"
+        f"（auto_merge={'开' if (autonomy.get('auto_merge') or {}).get('enabled') else '关'}）。",
+        "review", "sleuth.config.yaml · evolution.policy.autonomy")
+    for index, rule in enumerate(draft.get("userRules") or []):
+        text = str(rule).strip()
+        if text:
+            add(f"user-{index}", "用户补充要求", text, "instruction", "本次实验")
+    counts = {kind: sum(1 for item in items if item["kind"] == kind)
+              for kind in ("enforced", "instruction", "review")}
+    return {"ok": True, "schema": "rsi-protocol-v1", "items": items,
+            "counts": counts,
+            "notes": ["程序可强制的约束由现有校验与预算执行；准备页不新增门禁。",
+                      "instruction 项会原样写进 AGENT-TASK.md。"]}
+
+
+# ---------------------------------------------------------------- 生成准备包
+
+def _safe_id(name: str, draft: Dict[str, Any]) -> str:
+    raw = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "")).strip("-._")
+    if not raw or not NAME_RE.match(raw):
+        raw = "prep-" + sha256_text(json.dumps(draft, ensure_ascii=False,
+                                               sort_keys=True))[:12]
+    return raw[:64]
+
+
+def _eval_role(selection: Dict[str, List[str]], requested: str) -> str:
+    if requested:
+        return requested
+    if selection.get("eval"):
+        return "eval"
+    if selection.get("dev"):
+        return "dev"
+    for role in ("train", "audit"):
+        if selection.get(role):
+            return role
+    return "eval"
+
+
+def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    from evolve.cli.arms import _sample_digest
+
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    errors: List[str] = []
+    warnings: List[str] = []
+    if target_id not in TARGETS:
+        errors.append(f"未知 target {target_id!r}")
+    region = REGIONS.get(component)
+    if region is None:
+        errors.append(f"未知区域 {component!r}")
+    elif region.target_kind != target_id:
+        errors.append(f"区域 {component} 属于 {region.target_kind}，不是 {target_id}")
+    effective = action_effective(root, base, {"draft": draft})
+    errors.extend(effective.get("errors") or [])
+    warnings.extend(effective.get("warnings") or [])
+    if not effective.get("loop"):
+        errors.append("没有选择搜索循环")
+    selection = draft.get("samples") if isinstance(draft.get("samples"), dict) else {}
+    selection = {role: [str(item) for item in ids]
+                 for role, ids in selection.items() if ids}
+    roles = {role for role, ids in selection.items() if ids}
+    if not roles:
+        errors.append("至少选择一组实验样本")
+    for role in roles:
+        if role not in SAMPLE_ROLES:
+            errors.append(f"未知样本角色 {role!r}")
+    loops = _loop_rows_for_draft(root, draft)
+    required = {role for loop in loops for role in loop.required_roles}
+    for role in sorted(required - roles):
+        errors.append(f"缺少 {role} 角色样本")
+    seed = draft.get("seed") if isinstance(draft.get("seed"), dict) else {}
+    seed_text = str(seed.get("text") or "")
+    if not seed_text.strip():
+        errors.append("没有初始候选文本")
+    if seed.get("path"):
+        try:
+            allowed, why = _seed_allowed(root, target_id, component,
+                                         inside(root, str(seed["path"])))
+            if not allowed:
+                errors.append(f"种子路径：{why}")
+        except PrepError as exc:
+            errors.append(str(exc))
+    if region is not None and seed_text:
+        markers = [marker for marker in region.markers if marker]
+        if markers and not any(marker in seed_text for marker in markers):
+            warnings.append("种子文本没有出现区域标记；确认改动面是否选对。")
+    try:
+        store = SampleStore(base=base)
+        for ids in selection.values():
+            for sample_id in ids:
+                store.require(sample_id)
+    except StoreError as exc:
+        errors.append(f"样本不存在：{exc}")
+
+    eval_role = _eval_role(selection, str(draft.get("evalRole") or ""))
+    if eval_role not in selection:
+        errors.append(f"eval_role {eval_role} 没有对应样本")
+    loop_id = str(effective.get("loop") or "")
+    arm_name = str(draft.get("armName") or loop_id or "candidate")
+    if not NAME_RE.match(arm_name):
+        errors.append("臂名只接受字母、数字与 . _ -")
+    arms: List[Dict[str, Any]] = []
+    if draft.get("control") and loop_id != "baseline":
+        control_role = eval_role
+        arms.append({
+            "name": "control", "loop": "baseline",
+            "budget": {"target_runs": max(1, len(selection.get(control_role) or []))},
+            **({"roles": {"eval": control_role}} if control_role != "eval" else {}),
+        })
+    arms.append({
+        "name": arm_name, "loop": loop_id,
+        "params": dict(effective.get("params") or {}),
+        "budget": dict(effective.get("budget") or {}),
+    })
+    spec: Dict[str, Any] = {
+        "id": _safe_id(str(draft.get("experimentName") or ""), draft),
+        "target": target_id,
+        "component": component,
+        "composition": "parallel",
+        "primary_arm": arm_name,
+        "eval_role": eval_role,
+        "seed_text": seed_text,
+        "seed": int((draft.get("override") or {}).get("seed") or 0),
+        "samples": selection,
+        "arms": arms,
+    }
+    try:
+        ExperimentSpec.from_dict(spec).validate()
+    except Exception as exc:
+        errors.append(f"ExperimentSpec 校验失败：{exc}")
+    if errors:
+        return {"ok": False, "errors": errors, "warnings": warnings}
+
+    prep_id = spec["id"]
+    bundle = base / "workspace" / "prep" / prep_id
+    protocol = action_protocol(root, base, {"draft": draft})
+    materials = action_materials(root, base, {"draft": draft})
+    sample_digests = {}
+    try:
+        store = SampleStore(base=base)
+        for ids in selection.values():
+            for sample_id in ids:
+                try:
+                    sample_digests[sample_id] = _sample_digest(store.require(sample_id))
+                except StoreError:
+                    sample_digests[sample_id] = None
+    except StoreError:
+        pass
+    created = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)\
+        .replace(microsecond=0).isoformat()
+    head = _git_head(root)
+    spec_text = _dump_yaml(spec)
+    seed_sha = sha256_text(seed_text)
+    files = {
+        "experiment": bundle / "experiment.yaml",
+        "seed": bundle / "seed.txt",
+        "effective": bundle / "effective-config.json",
+        "protocol": bundle / "protocol.md",
+        "task": bundle / "AGENT-TASK.md",
+        "manifest": bundle / "manifest.json",
+    }
+    state = bundle / "state.json"
+    commands = _commands(root, files["experiment"], state)
+    task = _task_markdown(draft, spec, protocol, materials, commands,
+                          seed_sha, sample_digests, head)
+    manifest = {
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "createdAt": created,
+        "root": str(root),
+        "head": head,
+        "specSha256": sha256_text(spec_text),
+        "seedSha256": seed_sha,
+        "samples": sample_digests,
+        "configSha256": sha256_text(read_text(global_path(root)))
+        if global_path(root).is_file() else "",
+        "files": {key: rel_path(root, path) for key, path in files.items()},
+    }
+    atomic_write_text(files["experiment"], spec_text)
+    atomic_write_text(files["seed"], seed_text)
+    atomic_write_text(files["effective"],
+                      json.dumps(effective, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(files["protocol"], _protocol_markdown(protocol))
+    atomic_write_text(files["task"], task)
+    atomic_write_text(files["manifest"],
+                      json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    return {
+        "ok": True,
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "dir": rel_path(root, bundle),
+        "absolute": str(bundle),
+        "files": {key: rel_path(root, path) for key, path in files.items()},
+        "spec": spec,
+        "commands": commands,
+        "materials": materials["summary"],
+        "protocol": protocol["counts"],
+        "warnings": warnings,
+        "task": task,
+        "manifest": manifest,
+    }
+
+
+def _q(raw: Any) -> str:
+    return '"' + str(raw).replace("\\", "/") + '"'
+
+
+def _python_cmd() -> str:
+    return "python" if sys.platform.startswith("win") else "python3"
+
+
+def _commands(root: Path, spec_file: Path, state: Path) -> Dict[str, str]:
+    python = _python_cmd()
+    root_q = _q(root)
+    spec_q = _q(spec_file)
+    state_q = _q(state)
+    base = [
+        python + " scripts/evolve.py experiment arms init --spec " + spec_q
+        + " --state " + state_q + " --root " + root_q,
+        python + " scripts/evolve.py experiment arms next --state " + state_q,
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --score <0 或 1> --feedback \"<失败原因或空>\"",
+        python + " scripts/evolve.py experiment arms result --state " + state_q
+        + " --root " + root_q,
+    ]
+    handoff = (
+        python + " scripts/evolve.py experiment flow --root " + root_q
+        + " --proposal <proposal.json> --samples <样本 id，逗号分隔>"
+        + " --output <输出目录> --judge <judge.json>"
+        + " --runner-command '<runner argv JSON>'"
+        + " --source-experiment-id <arms result 的 experiment>"
+        + " --source-run-id <候选所在 run_id>"
+        + " --source-candidate-id <候选 id>"
+    )
+    return {"init": base[0], "next": base[1], "apply": base[2],
+            "result": base[3], "handoff": handoff}
+
+
+def _protocol_markdown(protocol: Dict[str, Any]) -> str:
+    lines = ["# 实验约束", ""]
+    for kind, title in (("enforced", "程序强制执行"),
+                        ("instruction", "执行者需要遵守"),
+                        ("review", "需要人工审核")):
+        rows = [item for item in protocol["items"] if item["kind"] == kind]
+        lines.append(f"## {title}")
+        lines.append("")
+        if not rows:
+            lines.append("（没有这一类条目）")
+            lines.append("")
+            continue
+        for item in rows:
+            lines.append(f"- {item['title']}：{item['detail']}")
+            lines.append(f"  来源：`{item['source']}`")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
+                   protocol: Dict[str, Any], materials: Dict[str, Any],
+                   commands: Dict[str, str], seed_sha: str,
+                   sample_digests: Dict[str, Optional[str]], head: str) -> str:
+    goal = str(draft.get("goal") or "").strip() or "未填写"
+    rules = [str(item).strip() for item in draft.get("userRules") or []
+             if str(item).strip()]
+    lines = [
+        f"# 实验任务：{spec['id']}",
+        "",
+        f"> 目标：{goal}",
+        f"> 优化对象：{spec['target']} · {spec['component']}",
+        f"> 运行身份：{spec['id']} · 起始提交 {head or 'unknown'}",
+        f"> 种子摘要：{seed_sha[:12]}…",
+        "",
+        "## 输入",
+        "",
+        f"- 搜索循环：{spec['arms'][-1]['loop']}（主臂 {spec['primary_arm']}）",
+        f"- 样本角色：" + "、".join(
+            f"{role} {len(ids)}" for role, ids in (spec.get("samples") or {}).items()),
+        f"- 生效配置：`effective-config.json`；约束：`protocol.md`",
+        "",
+        "## 执行入口",
+        "",
+        "```bash",
+        "# 1. 建实验状态（在仓库根执行；Python 入口按仓库解析）",
+        commands["init"],
+        "",
+        "# 2. 反复取动作：evaluate 用同一评测面评分，reflect 由 worker 子代理完成",
+        commands["next"],
+        commands["apply"],
+        "",
+        "# 3. 读结果并写搜索记录",
+        commands["result"],
+        "```",
+        "",
+        "动作字段以 `next` 返回为准；`apply` 按该动作的 required 字段回写。"
+        "动作协议见 `scripts/evolve/experiment_session.py`。",
+        "",
+        "## 交接验证",
+        "",
+        "从 `arms result` 取主臂候选，按 `ProposalEngine.add` 的 draft 结构准备"
+        " `proposal.json`，再执行：",
+        "",
+        "```bash",
+        commands["handoff"],
+        "```",
+        "",
+        "`--source-*` 三项要一起给；候选文本必须与搜索记录里的摘要一致。",
+        "",
+        "## 材料状态",
+        "",
+        "- " + str(materials["summary"].get("verdict") or ""),
+    ]
+    for row in materials.get("materials") or []:
+        if row["status"] in ("missing", "confirm"):
+            lines.append(f"- {row['label']}：{row['detail'] or row['nextAction']}")
+    instruction = [item for item in protocol["items"] if item["kind"] == "instruction"]
+    if instruction:
+        lines += ["", "## 执行者要求", ""]
+        for item in instruction:
+            lines.append(f"- {item['title']}：{item['detail']}")
+    review = [item for item in protocol["items"] if item["kind"] == "review"]
+    if review:
+        lines += ["", "## 需要人工确认", ""]
+        for item in review:
+            lines.append(f"- {item['title']}：{item['detail']}")
+    if rules:
+        lines += ["", "## 用户补充要求", ""]
+        for rule in rules:
+            lines.append(f"- {rule}")
+    lines += [
+        "",
+        "## 边界",
+        "",
+        "- 本准备包不调用模型；执行动作由驱动会话或 subagent 完成。",
+        "- 不要把 test 角色样本放进搜索；不要改评分器或样本取得更好读数。",
+        "- 结果写回同一个 RSIStore；缺样本、缺成本或没跑完时 decision 用 insufficient。",
+        "",
+        f"样本摘要：`{json.dumps(sample_digests, ensure_ascii=False)}`",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- 入口
+
+ACTIONS = {
+    "bootstrap": lambda root, base, payload: action_bootstrap(root, base),
+    "read": action_read,
+    "validate": action_validate,
+    "save": action_save,
+    "seed-files": lambda root, base, payload: action_seed_files(root, payload),
+    "seed-slice": action_seed_slice,
+    "effective": action_effective,
+    "materials": action_materials,
+    "protocol": action_protocol,
+    "generate": action_generate,
+}
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="DSH 实验台本地准备桥")
+    parser.add_argument("action", choices=sorted(ACTIONS))
+    parser.add_argument("--payload-file", default=None)
+    parser.add_argument("--root", default=None)
+    parser.add_argument("--base", default=None)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    root = Path(args.root).resolve() if args.root else Path.cwd().resolve()
+    base = config_root(root, args)
+    payload = _json_file(args.payload_file)
+    try:
+        result = ACTIONS[args.action](root, base, payload)
+    except PrepError as exc:
+        # 可照做的业务错误也走 0：host 把 JSON 原样交给面板，界面显示原因；
+        # 只有参数错/未预期异常才是 2。
+        print(json.dumps({"ok": False, "error": {"code": exc.code,
+                                                 "message": str(exc),
+                                                 "details": exc.details}},
+                         ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": {"code": "E_INTERNAL",
+                                                 "message": str(exc)}},
+                         ensure_ascii=False))
+        return 2
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main_entry(main))

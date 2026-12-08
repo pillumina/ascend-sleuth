@@ -1,0 +1,254 @@
+# -*- coding: utf-8 -*-
+"""本地实验准备桥：配置读写校验、Seed、样本、材料、生效值、生成与记录链路。"""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import rsi_prep as prep  # noqa: E402
+from evolve.experiment_session import ExperimentSession  # noqa: E402
+from evolve.experiment_spec import ExperimentSpec  # noqa: E402
+from evolve.store import open_store  # noqa: E402
+
+SAMPLE = """\
+id: S-1
+status: active
+object_type: diagnosis
+origin: core
+purpose: regression
+source: github/example/repo#1
+input:
+  title: 路由命中测试样本
+expected:
+  resolution: 修复路由
+"""
+
+SKILL = """\
+---
+name: diagnose
+description: 诊断
+---
+
+# Diagnose
+
+## 路由
+
+路由提示与追问顺序。
+"""
+
+
+def run_cli(*args):
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / "evolve.py"), *args],
+                          capture_output=True, text=True, encoding="utf-8",
+                          cwd=str(ROOT))
+
+
+class PrepTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.base = self.root / ".s2-replay" / "evolve"
+        self.base.mkdir(parents=True)
+        shutil.copy(ROOT / "sleuth.config.yaml", self.root / "sleuth.config.yaml")
+        shutil.copytree(ROOT / "config" / "rsi", self.root / "config" / "rsi")
+        skill = self.root / "skills" / "diagnose" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(SKILL, encoding="utf-8")
+        sample = self.root / "eval" / "samples" / "S-1.yaml"
+        sample.parent.mkdir(parents=True)
+        sample.write_text(SAMPLE, encoding="utf-8")
+
+    def draft(self, **overrides):
+        data = {
+            "experimentName": "prep-gepa-test",
+            "target": "skill",
+            "component": "diagnose.routing_hints",
+            "loop": "gepa",
+            "recipe": "gepa-default",
+            "control": False,
+            "evalRole": "eval",
+            "goal": "验证路由提示改写",
+            "userRules": ["不修改 phase 与工具"],
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "start": 1, "end": 6, "text": SKILL},
+            "samples": {"eval": ["S-1"]},
+            "override": {"params": {"population": 2},
+                         "budget": {"target_runs": 4}, "seed": 0},
+        }
+        data.update(overrides)
+        return data
+
+    def test_bootstrap_lists_native_surfaces(self):
+        data = prep.action_bootstrap(self.root, self.base)
+        self.assertTrue(data["ok"])
+        self.assertEqual([item["id"] for item in data["loops"]],
+                         ["baseline", "gepa", "loo", "skillopt"])
+        self.assertIn("gepa-default", [item["id"] for item in data["recipes"]])
+        self.assertIn("skill", [item["id"] for item in data["targets"]])
+        self.assertIn("diagnose.routing_hints",
+                      [item["id"] for item in data["regions"]])
+        self.assertEqual([item["id"] for item in data["samples"]], ["S-1"])
+        self.assertEqual(data["defaults"]["target"], "skill")
+
+    def test_global_validate_save_conflict_and_backup(self):
+        current = prep.action_read(self.root, self.base, {"kind": "global"})
+        self.assertTrue(current["exists"])
+        bad = prep.action_validate(self.root, self.base,
+                                   {"kind": "global", "text": "schema: ["})
+        self.assertFalse(bad["ok"])
+        text = current["text"] + "\n# prep 测试注释\n"
+        good = prep.action_validate(self.root, self.base,
+                                    {"kind": "global", "text": text})
+        self.assertTrue(good["ok"])
+        conflict = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": text, "expectedSha": "stale"})
+        self.assertFalse(conflict["ok"])
+        self.assertTrue(conflict["conflict"])
+        saved = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": text, "expectedSha": current["sha256"]})
+        self.assertTrue(saved["ok"])
+        self.assertEqual((self.root / "sleuth.config.yaml")
+                         .read_text(encoding="utf-8"), text)
+        self.assertTrue(saved["backup"])
+        self.assertTrue((self.root / saved["backup"]).is_file())
+
+    def test_recipe_validate_save_and_backup(self):
+        current = prep.action_read(self.root, self.base,
+                                   {"kind": "recipe", "id": "gepa-default"})
+        text = current["text"].replace("population: 4", "population: 2")
+        self.assertNotEqual(text, current["text"])
+        result = prep.action_save(self.root, self.base, {
+            "kind": "recipe", "id": "gepa-default",
+            "text": text, "expectedSha": current["sha256"]})
+        self.assertTrue(result["ok"])
+        self.assertIn("population: 2",
+                      (self.root / "config" / "rsi" / "recipes"
+                       / "gepa-default.yaml").read_text(encoding="utf-8"))
+        bad = prep.action_validate(self.root, self.base, {
+            "kind": "recipe", "id": "gepa-default",
+            "text": "id: gepa-default\nloop: nope\n"})
+        self.assertFalse(bad["ok"])
+
+    def test_seed_read_slice_and_outside_root(self):
+        data = prep.action_read(self.root, self.base, {
+            "kind": "seed", "path": "skills/diagnose/SKILL.md",
+            "target": "skill", "component": "diagnose.routing_hints"})
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["allowed"])
+        sliced = prep.action_seed_slice(self.root, self.base, {
+            "path": "skills/diagnose/SKILL.md", "start": 1, "end": 3})
+        self.assertEqual(sliced["start"], 1)
+        self.assertIn("name: diagnose", sliced["text"])
+        with self.assertRaises(prep.PrepError):
+            prep.action_read(self.root, self.base,
+                             {"kind": "seed", "path": "../outside.md"})
+
+    def test_effective_layers_and_override(self):
+        data = prep.action_effective(self.root, self.base,
+                                     {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["loop"], "gepa")
+        self.assertEqual(data["params"]["population"], 2)
+        self.assertEqual(data["budget"]["target_runs"], 4)
+        sources = {row["key"]: row["source"] for row in data["paramDetail"]}
+        self.assertEqual(sources["population"], "本次实验覆盖")
+        bad = prep.action_effective(self.root, self.base, {
+            "draft": self.draft(override={"params": {"nope": 1}})})
+        self.assertFalse(bad["ok"])
+
+    def test_materials_ready_and_missing(self):
+        data = prep.action_materials(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["summary"]["blocked"], 0)
+        self.assertTrue(data["summary"]["ready"])
+        missing = prep.action_materials(self.root, self.base, {
+            "draft": self.draft(seed={}, samples={})})
+        ids = {row["id"]: row["status"] for row in missing["materials"]}
+        # 种子还能从现有文件选，因此是 convertible 而不是 missing。
+        self.assertEqual(ids["seed"], "convertible")
+        self.assertEqual(ids["eval"], "missing")
+
+    def test_protocol_items(self):
+        data = prep.action_protocol(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        ids = {item["id"] for item in data["items"]}
+        self.assertIn("goal", ids)
+        self.assertIn("object", ids)
+        self.assertIn("user-0", ids)
+        self.assertGreater(data["counts"]["enforced"], 0)
+
+    def test_generate_bundle_and_spec(self):
+        data = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"], data.get("errors"))
+        bundle = self.root / data["dir"]
+        spec = yaml.safe_load((bundle / "experiment.yaml").read_text(encoding="utf-8"))
+        ExperimentSpec.from_dict(spec).validate()
+        self.assertEqual(spec["target"], "skill")
+        self.assertEqual(spec["component"], "diagnose.routing_hints")
+        self.assertEqual(spec["arms"][0]["loop"], "gepa")
+        self.assertEqual(spec["samples"]["eval"], ["S-1"])
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema"], "rsi-prep-v1")
+        self.assertEqual(manifest["seedSha256"], prep.sha256_text(SKILL))
+        self.assertTrue((bundle / "AGENT-TASK.md").is_file())
+        self.assertIn("实验任务", data["task"])
+        self.assertIn("arms init", data["commands"]["init"])
+
+    def test_generate_rejects_missing_materials(self):
+        data = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(seed={}, samples={})})
+        self.assertFalse(data["ok"])
+        self.assertTrue(any("样本" in item or "候选文本" in item
+                            for item in data["errors"]))
+
+    def test_generate_and_record_chain(self):
+        """从生成的 spec 建状态、确定性驱动、写搜索记录，再经 observatory 读出。"""
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        spec_path = self.root / generated["files"]["experiment"]
+        state = self.root / "chain-state.json"
+        init = run_cli("experiment", "arms", "init", "--spec", str(spec_path),
+                       "--state", str(state), "--root", str(self.root))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        data = json.loads(state.read_text(encoding="utf-8"))
+        session = ExperimentSession.from_dict(data)
+
+        def scorer(action):
+            if action["kind"] == "evaluate":
+                return {"score": 0.2, "feedback": ""}
+            if action["kind"] == "reflect":
+                return {"text": "better routing text"}
+            if action["kind"] == "merge":
+                return {"text": action["proposals"][0]}
+            raise AssertionError(action["kind"])
+
+        for _ in range(500):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            session.apply(pending, scorer(pending["action"]))
+        state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+        result = run_cli("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        store = open_store(self.base)
+        events = [row for row in store.read("experiment")
+                  if (row.get("data") or {}).get("phase") == "search"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["experiment_id"], "prep-gepa-test")
+        self.assertTrue(events[0]["data"]["candidates"])
+
+
+if __name__ == "__main__":
+    unittest.main()

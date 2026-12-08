@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.9.0'
+    const PLUGIN_VERSION = '0.10.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -696,7 +696,7 @@ window.__ModuleLoader__.load({
 
     // 三种目录共用一个选中键；切模式时回落到当前目录第一条，避免拿实验 id 去取搜索明细。
     function activeKeyFor(mode, selectedKey, experiments, searches) {
-      if (mode === 'proposals') return ''
+      if (mode === 'proposals' || mode === 'prepare') return ''
       const pool = mode === 'searches' ? (searches || []) : (experiments || [])
       const matched = pool.some(function (item) {
         return String(item.eventId) === String(selectedKey)
@@ -850,6 +850,953 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---- 本地实验准备 ------------------------------------------------------------
+
+    const PREP_STEPS = [
+      ['algorithm', '1 算法与目标', '选搜索循环、target、区域与目标'],
+      ['config', '2 配置', '全局 / recipe / 覆盖 / 生效值'],
+      ['seed', '3 种子', '文件或文本，按行截取'],
+      ['samples', '4 样本', '按角色绑定样本，预览内容'],
+      ['check', '5 检查与生成', '材料、约束、生成配置与命令'],
+    ]
+    const PREP_STATUS_LABEL = {
+      prepared: '已准备', confirm: '需人工确认', missing: '缺失',
+      convertible: '可转换', optional: '可选', unsupported: '不支持',
+      generated: '运行中生成',
+    }
+
+    function prepStatusLabel(value) {
+      return PREP_STATUS_LABEL[String(value || '')] || String(value || '')
+    }
+
+    function loadPrepDraft() {
+      try {
+        if (typeof localStorage === 'undefined') return null
+        const raw = localStorage.getItem('rsi-prep-draft-v1')
+        return raw ? JSON.parse(raw) : null
+      } catch (error) {
+        return null
+      }
+    }
+
+    function savePrepDraft(draft) {
+      try {
+        if (typeof localStorage !== 'undefined' && draft) {
+          localStorage.setItem('rsi-prep-draft-v1', JSON.stringify(draft))
+        }
+      } catch (error) {
+        // 存不下不影响准备
+      }
+    }
+
+    function prepDefaultDraft(boot) {
+      const target = (boot.defaults && boot.defaults.target) || 'skill'
+      const loops = (boot.loops || []).filter(function (loop) {
+        return loop.targets.indexOf(target) >= 0
+      })
+      const gepa = loops.find(function (loop) { return loop.id === 'gepa' })
+      const loop = (boot.defaults && boot.defaults.loop) || (gepa ? 'gepa' : (loops[0] && loops[0].id) || '')
+      const recipe = (boot.defaults && boot.defaults.recipe)
+        || ((boot.recipes || []).find(function (item) { return item.loop === loop }) || {}).id
+        || ''
+      return {
+        experimentName: '', target: target, component: '', loop: loop,
+        recipe: recipe, control: false, evalRole: '', goal: '', userRules: [],
+        seed: {}, samples: {}, override: { params: {}, budget: {}, seed: 0 },
+      }
+    }
+
+    function prepRoles(boot, draft) {
+      const ids = [draft.loop]
+      if (draft.control) ids.push('baseline')
+      const roles = []
+      for (const id of ids) {
+        const loop = (boot.loops || []).find(function (item) { return item.id === id })
+        if (!loop) continue
+        for (const role of loop.roles || []) {
+          if (roles.indexOf(role) < 0) roles.push(role)
+        }
+      }
+      return roles.length ? roles : ['eval']
+    }
+
+    function prepRpc(sessionId, action, payload) {
+      return makeRpc()('rsi-prep', {
+        sessionId: sessionId, action: action, payload: payload || {},
+      })
+    }
+
+    function PrepMaterials(props) {
+      const data = props.materials
+      if (!data) return h('p', { class: 'rsi-hint' }, '还没有检查材料。')
+      const summary = data.summary || {}
+      return h('div', { class: 'rsi-prep-block' },
+        h('p', { class: 'rsi-prep-verdict' }, String(summary.verdict || '')),
+        h('table', { class: 'rsi-table' },
+          h('thead', null, h('tr', null,
+            h('th', { scope: 'col' }, '材料'),
+            h('th', { scope: 'col' }, '状态'),
+            h('th', { scope: 'col' }, '说明'),
+            h('th', { scope: 'col' }, '下一步'),
+          )),
+          h('tbody', null, (data.materials || []).map(function (row) {
+            return h('tr', { key: row.id },
+              h('td', null, String(row.label || row.id)),
+              h('td', null, prepStatusLabel(row.status)),
+              h('td', null, String(row.detail || '—')),
+              h('td', null, String(row.nextAction || '—')),
+            )
+          })),
+        ),
+      )
+    }
+
+    function PrepProtocol(props) {
+      const data = props.protocol
+      if (!data) return h('p', { class: 'rsi-hint' }, '还没有读取实验约束。')
+      const groups = [
+        ['enforced', '程序强制执行'],
+        ['instruction', '执行者需要遵守'],
+        ['review', '需要人工审核'],
+      ]
+      return h('div', { class: 'rsi-prep-block' },
+        h('p', { class: 'rsi-hint' },
+          '强制 ' + String((data.counts || {}).enforced || 0)
+          + ' · 指令 ' + String((data.counts || {}).instruction || 0)
+          + ' · 人工 ' + String((data.counts || {}).review || 0)),
+        groups.map(function (group) {
+          const rows = (data.items || []).filter(function (item) {
+            return item.kind === group[0]
+          })
+          if (!rows.length) return null
+          return h('div', { class: 'rsi-sub', key: group[0] },
+            h('h4', { class: 'rsi-h4' }, group[1]),
+            h('ul', { class: 'rsi-list-plain' }, rows.map(function (item) {
+              return h('li', { key: item.id },
+                String(item.title) + '：' + String(item.detail))
+            })),
+          )
+        }),
+      )
+    }
+
+    function PrepEffective(props) {
+      const data = props.effective
+      if (!data) return h('p', { class: 'rsi-hint' }, '还没有计算生效值。')
+      const rows = (data.paramDetail || []).concat(data.budgetDetail || [])
+      return h('div', { class: 'rsi-prep-block' },
+        (data.errors || []).length
+          ? h('ul', { class: 'rsi-list-plain' }, data.errors.map(function (item, index) {
+            return h('li', { key: 'e' + index, class: 'rsi-bad' }, String(item))
+          }))
+          : h('p', { class: 'rsi-good' }, '生效值没有校验错误'),
+        h('table', { class: 'rsi-table' },
+          h('thead', null, h('tr', null,
+            h('th', { scope: 'col' }, '键'),
+            h('th', { scope: 'col' }, '生效值'),
+            h('th', { scope: 'col' }, '来源'),
+          )),
+          h('tbody', null, rows.map(function (row) {
+            return h('tr', { key: row.key },
+              h('td', null, String(row.key)),
+              h('td', null, JSON.stringify(row.effective)),
+              h('td', null, String(row.source || '')),
+            )
+          })),
+        ),
+        h('p', { class: 'rsi-hint' },
+          '算法 ' + String(data.loop || '—') + ' · recipe ' + String(data.recipe || '—')),
+      )
+    }
+
+    function PrepSamples(props) {
+      const samples = props.samples || []
+      const role = props.role || 'eval'
+      const selected = (props.selected && props.selected[role]) || []
+      const query = String(props.query || '').toLowerCase()
+      const rows = samples.filter(function (item) {
+        if (!query) return true
+        return (String(item.id) + ' ' + String(item.title)).toLowerCase().indexOf(query) >= 0
+      }).slice(0, 80)
+      if (!rows.length) return h('p', { class: 'rsi-hint' }, '没有匹配的样本。')
+      return h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                        'aria-label': '样本列表' },
+        h('table', { class: 'rsi-table' },
+          h('thead', null, h('tr', null,
+            h('th', { scope: 'col' }, '选择'),
+            h('th', { scope: 'col' }, '样本'),
+            h('th', { scope: 'col' }, '用途 / 状态'),
+            h('th', { scope: 'col' }, '来源'),
+          )),
+          h('tbody', null, rows.map(function (item) {
+            return h('tr', { key: item.id },
+              h('td', null, h('input', {
+                type: 'checkbox',
+                checked: selected.indexOf(String(item.id)) >= 0,
+                onChange: function () { props.onToggle(String(item.id)) },
+              })),
+              h('td', null,
+                h('button', { class: 'rsi-link', type: 'button',
+                              onClick: function () { props.onPreview(String(item.id)) } },
+                  String(item.id) + ' · ' + String(item.title || '')),
+              ),
+              h('td', null, String(item.purpose || '') + ' / ' + String(item.status || '')),
+              h('td', null, String(item.sourceKind || '') + ' · ' + String(item.path || '')),
+            )
+          })),
+        ),
+      )
+    }
+
+    function PrepCommands(props) {
+      const commands = props.commands || {}
+      const order = [['init', '建实验状态'], ['next', '取下一个动作'],
+                     ['apply', '回写动作结果'], ['result', '读结果并写搜索记录'],
+                     ['handoff', '验证交接（可选）']]
+      return h('div', { class: 'rsi-prep-block' },
+        h('pre', { class: 'rsi-pre' }, order.map(function (item) {
+          const value = commands[item[0]]
+          return value ? '# ' + item[1] + '\n' + String(value) : ''
+        }).filter(Boolean).join('\n\n')),
+      )
+    }
+
+    function PrepPanel(props) {
+      const sessionId = props && props.sessionId ? String(props.sessionId) : ''
+      const [boot, setBoot] = React.useState(null)
+      const [draft, setDraft] = React.useState(null)
+      const [step, setStep] = React.useState('algorithm')
+      const [error, setError] = React.useState('')
+      const [notice, setNotice] = React.useState(null)
+      const [busy, setBusy] = React.useState('')
+      const [configKind, setConfigKind] = React.useState('global')
+      const [configRecipe, setConfigRecipe] = React.useState('gepa-default')
+      const [configText, setConfigText] = React.useState('')
+      const [configMeta, setConfigMeta] = React.useState(null)
+      const [configResult, setConfigResult] = React.useState(null)
+      const [overrideText, setOverrideText] = React.useState('{}')
+      const [overrideBudget, setOverrideBudget] = React.useState('{}')
+      const [overrideSeed, setOverrideSeed] = React.useState(0)
+      const [seedMode, setSeedMode] = React.useState('file')
+      const [seedFiles, setSeedFiles] = React.useState([])
+      const [seedFile, setSeedFile] = React.useState('')
+      const [seedPreview, setSeedPreview] = React.useState(null)
+      const [seedStart, setSeedStart] = React.useState(1)
+      const [seedEnd, setSeedEnd] = React.useState(0)
+      const [seedInline, setSeedInline] = React.useState('')
+      const [sampleRole, setSampleRole] = React.useState('eval')
+      const [sampleQuery, setSampleQuery] = React.useState('')
+      const [samplePreview, setSamplePreview] = React.useState(null)
+      const [effective, setEffective] = React.useState(null)
+      const [materials, setMaterials] = React.useState(null)
+      const [protocol, setProtocol] = React.useState(null)
+      const [generated, setGenerated] = React.useState(null)
+
+      function say(kind, text) {
+        setNotice({ kind: kind, text: String(text || '') })
+      }
+
+      function fail(failure) {
+        setNotice({ kind: 'bad', text: String((failure && failure.message) || failure) })
+      }
+
+      function patch(update) {
+        setDraft(function (current) {
+          const next = Object.assign({}, current || {}, update)
+          savePrepDraft(next)
+          return next
+        })
+      }
+
+      function patchOverride(update) {
+        setDraft(function (current) {
+          const base = current || {}
+          const next = Object.assign({}, base, {
+            override: Object.assign({}, base.override || {}, update),
+          })
+          savePrepDraft(next)
+          return next
+        })
+      }
+
+      React.useEffect(function () {
+        let alive = true
+        prepRpc(sessionId, 'bootstrap').then(function (data) {
+          if (!alive) return
+          if (!data.ok) {
+            setError(String((data.error && data.error.message) || '准备数据读取失败'))
+            return
+          }
+          setBoot(data)
+          const initial = loadPrepDraft() || prepDefaultDraft(data)
+          setDraft(initial)
+          setConfigRecipe(String(initial.recipe || ((data.recipes || [])[0] || {}).id || ''))
+          setOverrideText(JSON.stringify((initial.override || {}).params || {}, null, 2))
+          setOverrideBudget(JSON.stringify((initial.override || {}).budget || {}, null, 2))
+          setOverrideSeed(Number((initial.override || {}).seed || 0))
+          setSampleRole((prepRoles(data, initial))[0] || 'eval')
+        }).catch(function (failure) {
+          if (alive) setError(String((failure && failure.message) || failure))
+        })
+        return function () { alive = false }
+      }, [sessionId])
+
+      if (error) {
+        return h('div', { class: 'rsi-prep' },
+          h('div', { class: 'rsi-error', role: 'alert' },
+            h('div', { class: 'rsi-error-title' }, '实验准备读取失败'),
+            h('pre', { class: 'rsi-pre' }, error)))
+      }
+      if (!boot || !draft) {
+        return h('div', { class: 'rsi-prep' }, h('p', { class: 'rsi-text' }, '正在读取准备数据…'))
+      }
+
+      const loops = boot.loops.filter(function (loop) {
+        return loop.targets.indexOf(draft.target) >= 0
+      })
+      const regions = boot.regions.filter(function (region) {
+        return region.targetKind === draft.target
+      })
+      const recipes = boot.recipes.filter(function (recipe) {
+        return !draft.loop || recipe.loop === draft.loop
+      })
+      const roles = prepRoles(boot, draft)
+      const selectedCount = function (role) {
+        return ((draft.samples || {})[role] || []).length
+      }
+
+      function setTarget(target) {
+        const region = (boot.regions || []).find(function (item) {
+          return item.id === draft.component
+        })
+        const keepRegion = region && region.targetKind === target ? draft.component : ''
+        const loop = loops.find(function (item) { return item.id === draft.loop })
+        const nextLoop = loop || (boot.loops.find(function (item) {
+          return item.targets.indexOf(target) >= 0
+        }) || {}).id || ''
+        patch({ target: target, component: keepRegion, loop: nextLoop, recipe: '' })
+      }
+
+      function setLoop(loopId) {
+        const recipe = draft.recipe && (boot.recipes.find(function (item) {
+          return item.id === draft.recipe && item.loop === loopId
+        })) ? draft.recipe : ''
+        const nextRecipe = recipe || ((boot.recipes.find(function (item) {
+          return item.loop === loopId
+        }) || {}).id || '')
+        setConfigRecipe(nextRecipe)
+        patch({ loop: loopId, recipe: nextRecipe })
+      }
+
+      function loadConfig(kind, recipeId) {
+        setBusy('config')
+        setConfigResult(null)
+        const payload = kind === 'recipe'
+          ? { kind: 'recipe', id: recipeId || configRecipe }
+          : { kind: 'global' }
+        prepRpc(sessionId, 'read', payload).then(function (data) {
+          if (!data.ok) {
+            say('bad', (data.error && data.error.message) || '读取失败')
+            return
+          }
+          setConfigMeta(data)
+          setConfigText(String(data.text || ''))
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function validateConfig() {
+        setBusy('validate')
+        prepRpc(sessionId, 'validate', {
+          kind: configKind, id: configRecipe, text: configText,
+        }).then(function (data) {
+          setConfigResult(data)
+          say(data.ok ? 'ok' : 'bad', data.ok ? '校验通过' : '校验未通过')
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function saveConfig() {
+        setBusy('save')
+        prepRpc(sessionId, 'save', {
+          kind: configKind, id: configRecipe, text: configText,
+          expectedSha: configMeta ? String(configMeta.sha256 || '') : '',
+        }).then(function (data) {
+          setConfigResult(data)
+          if (data.ok) {
+            setConfigMeta(function (current) {
+              return Object.assign({}, current || {}, { sha256: data.sha256 })
+            })
+            say('ok', '已保存 ' + String(data.saved || '') + '，备份 ' + String(data.backup || '无'))
+          } else {
+            say('bad', (data.errors || []).join('；') || '保存被拒绝')
+          }
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function applyOverride() {
+        let params
+        let budget
+        try {
+          params = JSON.parse(overrideText || '{}')
+          budget = JSON.parse(overrideBudget || '{}')
+        } catch (failure) {
+          say('bad', '覆盖值不是合法 JSON：' + String((failure && failure.message) || failure))
+          return
+        }
+        if (!params || typeof params !== 'object' || Array.isArray(params)
+            || !budget || typeof budget !== 'object' || Array.isArray(budget)) {
+          say('bad', '覆盖值必须是 JSON 对象')
+          return
+        }
+        patchOverride({ params: params, budget: budget, seed: Number(overrideSeed) || 0 })
+        say('ok', '覆盖已应用到草稿')
+      }
+
+      function loadSeedFiles() {
+        setBusy('seed-files')
+        prepRpc(sessionId, 'seed-files', {
+          target: draft.target, component: draft.component,
+        }).then(function (data) {
+          setSeedFiles(data.files || [])
+          if (!(data.files || []).length) say('bad', '没有找到可用的种子文件')
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function readSeed(path) {
+        if (!path) return
+        setBusy('seed')
+        prepRpc(sessionId, 'read', {
+          kind: 'seed', path: path, target: draft.target, component: draft.component,
+        }).then(function (data) {
+          if (!data.ok) {
+            say('bad', (data.error && data.error.message) || '读取种子失败')
+            return
+          }
+          setSeedFile(path)
+          setSeedPreview(data)
+          setSeedStart(1)
+          setSeedEnd(data.lines || 0)
+          if (!data.allowed) say('bad', String(data.why || '种子路径不在允许改动面'))
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function sliceSeed() {
+        setBusy('seed')
+        prepRpc(sessionId, 'seed-slice', {
+          path: seedFile, start: seedStart, end: seedEnd,
+        }).then(function (data) {
+          if (!data.ok) {
+            say('bad', (data.error && data.error.message) || '截取失败')
+            return
+          }
+          patch({ seed: {
+            kind: 'file', path: seedFile, start: seedStart, end: seedEnd,
+            text: data.text, sha256: data.sha256,
+          } })
+          say('ok', '已截取 ' + String(data.start) + '–' + String(data.end)
+            + ' 行，' + String(data.bytes) + ' 字节')
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function useInlineSeed() {
+        if (!seedInline.trim()) {
+          say('bad', '先粘贴种子文本')
+          return
+        }
+        patch({ seed: { kind: 'inline', text: seedInline } })
+        say('ok', '已使用内联种子文本')
+      }
+
+      function activeSampleRole() {
+        return roles.indexOf(sampleRole) >= 0 ? sampleRole : (roles[0] || 'eval')
+      }
+
+      function toggleSample(sampleId) {
+        const role = activeSampleRole()
+        const current = (draft.samples || {})[role] || []
+        const ids = current.indexOf(sampleId) >= 0
+          ? current.filter(function (item) { return item !== sampleId })
+          : current.concat(sampleId)
+        patch({ samples: Object.assign({}, draft.samples || {}, {
+          [role]: ids,
+        }) })
+      }
+
+      function previewSample(sampleId) {
+        setBusy('sample')
+        prepRpc(sessionId, 'read', { kind: 'sample', id: sampleId })
+          .then(function (data) { setSamplePreview(data) })
+          .catch(fail).finally(function () { setBusy('') })
+      }
+
+      function computeEffective() {
+        setBusy('effective')
+        prepRpc(sessionId, 'effective', { draft: draft }).then(function (data) {
+          setEffective(data)
+          if (!data.ok) say('bad', '生效值有错误')
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function checkMaterials() {
+        setBusy('materials')
+        prepRpc(sessionId, 'materials', { draft: draft }).then(function (data) {
+          setMaterials(data)
+          if (!data.ok) say('bad', (data.error && data.error.message) || '材料检查失败')
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function loadProtocol() {
+        setBusy('protocol')
+        prepRpc(sessionId, 'protocol', { draft: draft }).then(function (data) {
+          setProtocol(data)
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function generate() {
+        setBusy('generate')
+        prepRpc(sessionId, 'generate', { draft: draft }).then(function (data) {
+          if (!data.ok) {
+            setGenerated(null)
+            say('bad', (data.errors || []).join('；') || (data.error && data.error.message)
+              || '生成失败')
+            return
+          }
+          setGenerated(data)
+          say('ok', '已生成准备包：' + String(data.dir))
+        }).catch(fail).finally(function () { setBusy('') })
+      }
+
+      function renderAlgorithm() {
+        const current = loops.find(function (loop) { return loop.id === draft.loop })
+        const target = boot.targets.find(function (item) { return item.id === draft.target })
+        const region = boot.regions.find(function (item) { return item.id === draft.component })
+        return h('div', null,
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '目标 target'),
+              h('select', {
+                class: 'rsi-select', value: draft.target,
+                onChange: function (event) { setTarget(event.target.value) },
+              }, boot.targets.map(function (item) {
+                return h('option', { key: item.id, value: item.id }, item.id)
+              })),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '区域 Region'),
+              h('select', {
+                class: 'rsi-select', value: draft.component,
+                onChange: function (event) { patch({ component: event.target.value }) },
+              }, h('option', { value: '' }, '（先选区域）'),
+                regions.map(function (item) {
+                  return h('option', { key: item.id, value: item.id }, item.id)
+                })),
+            ),
+          ),
+          target ? h('p', { class: 'rsi-hint' },
+            String(target.description || '') + ' · 评测面 ' + String(target.evalProfile)
+            + (target.evalReady ? '（已实现）' : '（未实现，标 exploratory）')
+            + ' · 权级 ' + String(target.authority)) : null,
+          region ? h('p', { class: 'rsi-hint' }, String(region.description || '')) : null,
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '搜索循环 / 算法'),
+              h('select', {
+                class: 'rsi-select', value: draft.loop,
+                onChange: function (event) { setLoop(event.target.value) },
+              }, h('option', { value: '' }, '（先选循环）'),
+                loops.map(function (item) {
+                  return h('option', { key: item.id, value: item.id },
+                    item.id + ' · ' + item.kind + ' · v' + item.version)
+                })),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'recipe'),
+              h('select', {
+                class: 'rsi-select', value: draft.recipe,
+                onChange: function (event) {
+                  setConfigRecipe(event.target.value)
+                  patch({ recipe: event.target.value })
+                },
+              }, h('option', { value: '' }, '（不用 recipe）'),
+                recipes.map(function (item) {
+                  return h('option', { key: item.id, value: item.id },
+                    item.id + ' · ' + String(item.description || ''))
+                })),
+            ),
+          ),
+          current ? h('p', { class: 'rsi-hint' },
+            '需要的样本角色：' + (current.roles || []).join('、')
+            + ' · 默认参数：' + JSON.stringify(current.params || {})) : null,
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '实验名'),
+              h('input', {
+                class: 'rsi-input', value: draft.experimentName,
+                placeholder: '留空则按草稿摘要生成 id',
+                onChange: function (event) { patch({ experimentName: event.target.value }) },
+              }),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '评估角色'),
+              h('select', {
+                class: 'rsi-select', value: draft.evalRole,
+                onChange: function (event) { patch({ evalRole: event.target.value }) },
+              }, h('option', { value: '' }, '（自动：优先 eval/dev）'),
+                roles.map(function (role) {
+                  return h('option', { key: role, value: role }, role)
+                })),
+            ),
+          ),
+          h('label', { class: 'rsi-field' },
+            h('span', null, '实验目标'),
+            h('textarea', {
+              class: 'rsi-textarea rsi-textarea-sm', value: draft.goal,
+              placeholder: '这次实验要验证什么；会写进 AGENT-TASK.md',
+              onChange: function (event) { patch({ goal: event.target.value }) },
+            }),
+          ),
+          h('label', { class: 'rsi-field' },
+            h('span', null, 'User Rules（一行一条）'),
+            h('textarea', {
+              class: 'rsi-textarea rsi-textarea-sm',
+              value: (draft.userRules || []).join('\n'),
+              placeholder: '执行者必须遵守的补充要求',
+              onChange: function (event) {
+                patch({ userRules: event.target.value.split('\n')
+                  .map(function (item) { return item.trim() })
+                  .filter(Boolean) })
+              },
+            }),
+          ),
+          h('label', { class: 'rsi-check' },
+            h('input', {
+              type: 'checkbox', checked: Boolean(draft.control),
+              disabled: draft.loop === 'baseline',
+              onChange: function (event) { patch({ control: event.target.checked }) },
+            }),
+            '同时跑一个 baseline 对照臂',
+          ),
+        )
+      }
+
+      function renderConfig() {
+        const tabs = [
+          ['global', '全局配置'], ['recipe', '算法 recipe'],
+          ['override', '实验覆盖'], ['effective', '生效值'],
+        ]
+        return h('div', null,
+          h('div', { class: 'rsi-prep-tabs' }, tabs.map(function (item) {
+            return h('button', {
+              key: item[0], type: 'button', class: 'rsi-tab',
+              'aria-selected': configTab === item[0] ? 'true' : 'false',
+              onClick: function () {
+                setConfigTab(item[0])
+                setConfigResult(null)
+                setConfigMeta(null)
+                setConfigText('')
+                if (item[0] === 'global' || item[0] === 'recipe') {
+                  setConfigKind(item[0])
+                  loadConfig(item[0], configRecipe)
+                }
+              },
+            }, item[1])
+          })),
+          configTab === 'global' || configTab === 'recipe' ? h('div', null,
+            configTab === 'recipe' ? h('label', { class: 'rsi-field' },
+              h('span', null, 'recipe 文件'),
+              h('select', {
+                class: 'rsi-select', value: configRecipe,
+                onChange: function (event) {
+                  setConfigRecipe(event.target.value)
+                  setConfigResult(null)
+                  setConfigKind('recipe')
+                  loadConfig('recipe', event.target.value)
+                },
+              }, boot.recipes.map(function (item) {
+                return h('option', { key: item.id, value: item.id },
+                  item.id + ' · ' + String(item.loop || ''))
+              })),
+            ) : h('p', { class: 'rsi-hint' },
+              '文件：' + String((boot.config || {}).path || 'sleuth.config.yaml')
+              + (configMeta ? ' · sha ' + String(configMeta.sha256).slice(0, 12) + '…' : '')),
+            h('div', { class: 'rsi-actions' },
+              h('button', {
+                class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                onClick: function () { loadConfig(configTab, configRecipe) },
+              }, '读取'),
+              h('button', {
+                class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                onClick: validateConfig,
+              }, '校验'),
+              h('button', {
+                class: 'rsi-btn rsi-btn-primary', type: 'button', disabled: busy !== '',
+                onClick: saveConfig,
+              }, '保存'),
+            ),
+            h('textarea', {
+              class: 'rsi-textarea', value: configText, spellCheck: false,
+              onChange: function (event) { setConfigText(event.target.value) },
+            }),
+            configResult ? h('div', { class: 'rsi-prep-result' },
+              (configResult.errors || []).map(function (item, index) {
+                return h('p', { key: 'e' + index, class: 'rsi-bad' }, String(item))
+              }),
+              (configResult.warnings || []).map(function (item, index) {
+                return h('p', { key: 'w' + index, class: 'rsi-warn' }, String(item))
+              }),
+              configResult.ok ? h('p', { class: 'rsi-good' },
+                '校验通过' + (configResult.saved ? ' · 已保存 ' + configResult.saved : '')) : null,
+            ) : null,
+            configTab === 'global'
+              ? h('p', { class: 'rsi-hint' }, '保存会写 sleuth.config.yaml；先校验，冲突时要求刷新。')
+              : h('p', { class: 'rsi-hint' }, '保存只允许已存在的 recipe 文件；新 recipe 走仓库 PR。'),
+          ) : null,
+          configTab === 'override' ? h('div', null,
+            h('div', { class: 'rsi-two' },
+              h('label', { class: 'rsi-field' },
+                h('span', null, 'params 覆盖（JSON）'),
+                h('textarea', {
+                  class: 'rsi-textarea rsi-textarea-sm', value: overrideText,
+                  onChange: function (event) { setOverrideText(event.target.value) },
+                }),
+              ),
+              h('label', { class: 'rsi-field' },
+                h('span', null, 'budget 覆盖（JSON）'),
+                h('textarea', {
+                  class: 'rsi-textarea rsi-textarea-sm', value: overrideBudget,
+                  onChange: function (event) { setOverrideBudget(event.target.value) },
+                }),
+              ),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '随机种子'),
+              h('input', {
+                class: 'rsi-input', type: 'number', value: overrideSeed,
+                onChange: function (event) { setOverrideSeed(Number(event.target.value) || 0) },
+              }),
+            ),
+            h('div', { class: 'rsi-actions' },
+              h('button', { class: 'rsi-btn', type: 'button', onClick: applyOverride },
+                '应用到草稿'),
+            ),
+            h('p', { class: 'rsi-hint' },
+              '覆盖值只影响生成时写进 ExperimentSpec 的 params/budget/seed；不改全局配置。'),
+          ) : null,
+          configTab === 'effective' ? h('div', null,
+            h('div', { class: 'rsi-actions' },
+              h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                            onClick: computeEffective }, '计算生效值'),
+            ),
+            h(PrepEffective, { effective: effective }),
+          ) : null,
+        )
+      }
+
+      function renderSeed() {
+        const seed = draft.seed || {}
+        return h('div', null,
+          h('div', { class: 'rsi-prep-tabs' },
+            h('button', {
+              type: 'button', class: 'rsi-tab',
+              'aria-selected': seedMode === 'file' ? 'true' : 'false',
+              onClick: function () { setSeedMode('file') },
+            }, '从文件'),
+            h('button', {
+              type: 'button', class: 'rsi-tab',
+              'aria-selected': seedMode === 'inline' ? 'true' : 'false',
+              onClick: function () { setSeedMode('inline') },
+            }, '内联文本'),
+          ),
+          seedMode === 'file' ? h('div', null,
+            h('div', { class: 'rsi-actions' },
+              h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                            onClick: loadSeedFiles }, '列出区域内的种子文件'),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '文件'),
+              h('select', {
+                class: 'rsi-select', value: seedFile,
+                onChange: function (event) { readSeed(event.target.value) },
+              }, h('option', { value: '' }, '（选一个文件）'),
+                seedFiles.map(function (item) {
+                  return h('option', { key: item.path, value: item.path },
+                    item.path + (item.allowed ? '' : ' · 不在允许改动面'))
+                })),
+            ),
+            seedPreview ? h('div', null,
+              h('p', { class: 'rsi-hint' },
+                String(seedPreview.path) + ' · ' + String(seedPreview.lines)
+                + ' 行 · ' + String(seedPreview.bytes) + ' 字节'
+                + (seedPreview.allowed ? '' : ' · ' + String(seedPreview.why || ''))),
+              h('textarea', {
+                class: 'rsi-textarea rsi-textarea-preview', readOnly: true,
+                value: String(seedPreview.text || ''),
+              }),
+              h('div', { class: 'rsi-two' },
+                h('label', { class: 'rsi-field' },
+                  h('span', null, '起始行'),
+                  h('input', {
+                    class: 'rsi-input', type: 'number', min: 1, value: seedStart,
+                    onChange: function (event) { setSeedStart(Number(event.target.value) || 1) },
+                  }),
+                ),
+                h('label', { class: 'rsi-field' },
+                  h('span', null, '结束行'),
+                  h('input', {
+                    class: 'rsi-input', type: 'number', min: 1, value: seedEnd,
+                    onChange: function (event) { setSeedEnd(Number(event.target.value) || 0) },
+                  }),
+                ),
+              ),
+              h('div', { class: 'rsi-actions' },
+                h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
+                              disabled: busy !== '', onClick: sliceSeed },
+                  '截取并使用'),
+              ),
+            ) : null,
+          ) : h('div', null,
+            h('textarea', {
+              class: 'rsi-textarea', value: seedInline,
+              placeholder: '粘贴初始候选文本',
+              onChange: function (event) { setSeedInline(event.target.value) },
+            }),
+            h('div', { class: 'rsi-actions' },
+              h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
+                            onClick: useInlineSeed }, '使用这段文本'),
+            ),
+          ),
+          h('p', { class: 'rsi-hint' },
+            seed.text
+              ? '当前种子：' + String(seed.text.length) + ' 字符 · '
+                + (seed.sha256 || '') + (seed.path ? ' · ' + seed.path : '')
+              : '还没有选种子；GEPA 必须有初始候选文本。'),
+        )
+      }
+
+      function renderSamples() {
+        const activeRole = activeSampleRole()
+        return h('div', null,
+          h('div', { class: 'rsi-prep-tabs' }, roles.map(function (role) {
+            return h('button', {
+              key: role, type: 'button', class: 'rsi-tab',
+              'aria-selected': activeRole === role ? 'true' : 'false',
+              onClick: function () { setSampleRole(role) },
+            }, role + ' ' + String(selectedCount(role)))
+          })),
+          h('table', { class: 'rsi-table rsi-prep-table' },
+            h('thead', null, h('tr', null,
+              h('th', { scope: 'col' }, '样本库'),
+              h('th', { scope: 'col' }, '路径'),
+              h('th', { scope: 'col' }, '条数'),
+            )),
+            h('tbody', null, (boot.sampleSources || []).map(function (item) {
+              return h('tr', { key: item.id },
+                h('td', null, String(item.label)),
+                h('td', null, String(item.path)),
+                h('td', null, String(item.count)),
+              )
+            })),
+          ),
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '搜索样本'),
+              h('input', {
+                class: 'rsi-input', value: sampleQuery,
+                onChange: function (event) { setSampleQuery(event.target.value) },
+              }),
+            ),
+            h('p', { class: 'rsi-hint' },
+              '其他来源（trace / case / ixn）先经 evolve sample 导入 SampleStore，不能直接当实验样本。'),
+          ),
+          h(PrepSamples, {
+            samples: boot.samples || [], role: activeRole, selected: draft.samples,
+            query: sampleQuery, onToggle: toggleSample, onPreview: previewSample,
+          }),
+          samplePreview && samplePreview.ok ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' },
+              '样本 ' + String(samplePreview.sample.id) + ' 预览'),
+            h('p', { class: 'rsi-hint' },
+              String(samplePreview.sample.purpose)
+              + ' · ' + String(samplePreview.sample.objectType)
+              + ' · 有标准答案：' + (samplePreview.sample.hasGroundTruth ? '是' : '否')),
+            h('pre', { class: 'rsi-pre rsi-pre-sm' },
+              JSON.stringify(samplePreview.sample.input, null, 2)),
+          ) : null,
+        )
+      }
+
+      function renderCheck() {
+        return h('div', null,
+          h('div', { class: 'rsi-actions' },
+            h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                          onClick: checkMaterials }, '检查材料'),
+            h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                          onClick: loadProtocol }, '查看约束'),
+            h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
+                          disabled: busy !== '', onClick: generate },
+              '生成实验配置'),
+          ),
+          h('div', { class: 'rsi-two' },
+            h('div', null,
+              h('h4', { class: 'rsi-h4' }, '材料状态'),
+              h(PrepMaterials, { materials: materials })),
+            h('div', null,
+              h('h4', { class: 'rsi-h4' }, '实验约束'),
+              h(PrepProtocol, { protocol: protocol })),
+          ),
+          generated ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' }, '已生成准备包'),
+            h('p', { class: 'rsi-hint' },
+              String(generated.dir) + ' · 材料：'
+              + String((generated.materials || {}).verdict || '')),
+            h('ul', { class: 'rsi-list-plain' },
+              Object.keys(generated.files || {}).map(function (key) {
+                return h('li', { key: key }, key + '：' + String(generated.files[key]))
+              })),
+            h('h4', { class: 'rsi-h4' }, '执行命令'),
+            h(PrepCommands, { commands: generated.commands }),
+            h('h4', { class: 'rsi-h4' }, '任务指导'),
+            h('pre', { class: 'rsi-pre' }, String(generated.task || '')),
+          ) : null,
+        )
+      }
+
+      const bodyByStep = {
+        algorithm: renderAlgorithm,
+        config: renderConfig,
+        seed: renderSeed,
+        samples: renderSamples,
+        check: renderCheck,
+      }
+      const currentStep = PREP_STEPS.find(function (item) { return item[0] === step })
+        || PREP_STEPS[0]
+
+      return h('div', { class: 'rsi-prep' },
+        h('div', { class: 'rsi-prep-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2' }, '实验准备'),
+            h('p', { class: 'rsi-meta' },
+              '检出 ' + String(boot.root) + ' · 起始提交 ' + String(boot.head || 'unknown')
+              + ' · 配置 ' + String((boot.config || {}).path || '')),
+          ),
+        ),
+        h('p', { class: 'rsi-scope' },
+          '准备页只写当前授权检出：sleuth.config.yaml、既有 recipe 与运行时准备包；不改 main，也不调用模型。'),
+        notice ? h('p', { class: 'rsi-notice ' + String(notice.kind || '') }, notice.text) : null,
+        h('nav', { class: 'rsi-steps', 'aria-label': '实验准备步骤' },
+          PREP_STEPS.map(function (item) {
+            return h('button', {
+              key: item[0], type: 'button', class: 'rsi-step-btn',
+              'aria-pressed': step === item[0] ? 'true' : 'false',
+              onClick: function () { setStep(item[0]) },
+            },
+            h('span', { class: 'rsi-step-label' }, item[1]),
+            h('span', { class: 'rsi-step-desc' }, item[2]))
+          })),
+        h('p', { class: 'rsi-hint' }, currentStep[2]),
+        h('section', { class: 'rsi-card rsi-prep-card' }, bodyByStep[step]()),
+      )
+    }
+
     // ---- 整页 ------------------------------------------------------------------
 
     function ProposalDetail(props) {
@@ -933,7 +1880,7 @@ window.__ModuleLoader__.load({
       }, [sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (mode === 'proposals' || !activeKey) {
+        if (mode === 'proposals' || mode === 'prepare' || !activeKey) {
           setDetailPhase(mode === 'proposals' ? 'ready' : 'idle')
           if (mode === 'proposals') setDetail(null)
           return undefined
@@ -973,8 +1920,8 @@ window.__ModuleLoader__.load({
         ))
       }
 
-      const empty = phase === 'ready' && experiments.length === 0
-        && searches.length === 0 && proposals.length === 0
+      const empty = phase === 'ready' && mode !== 'prepare'
+        && experiments.length === 0 && searches.length === 0 && proposals.length === 0
       const active = experiments.find(function (item) { return matchesKey(item, activeKey) })
         || experiments[0]
       const activeSearch = searches.find(function (item) { return matchesKey(item, activeKey) })
@@ -997,6 +1944,10 @@ window.__ModuleLoader__.load({
           ),
           h('div', { class: 'rsi-head-actions' },
             h(SourceBar, { source: source, generatedAt: list && list.generatedAt }),
+            mode === 'prepare' ? null : h('button', {
+              class: 'rsi-btn rsi-btn-primary', type: 'button',
+              onClick: function () { setMode('prepare') },
+            }, '准备实验'),
             h('button', { class: 'rsi-btn', type: 'button', onClick: refresh }, COPY.refresh),
           ),
         ),
@@ -1018,8 +1969,20 @@ window.__ModuleLoader__.load({
                 'aria-pressed': mode === 'proposals' ? 'true' : 'false',
                 onClick: function () { setMode('proposals') },
               }, COPY.proposals + ' ' + String(counts.proposals || 0)),
+              h('button', {
+                class: 'rsi-mode-btn', type: 'button',
+                'aria-pressed': mode === 'prepare' ? 'true' : 'false',
+                onClick: function () { setMode('prepare') },
+              }, '准备'),
             ),
-            h(CatalogList, {
+            mode === 'prepare' ? h('div', { class: 'rsi-prep-side' },
+              h('p', { class: 'rsi-hint' },
+                '在这份检出里准备实验：选算法、目标与区域，调整配置，绑定种子与样本，检查材料后生成配置和命令。'),
+              h('ul', { class: 'rsi-list-plain' },
+                PREP_STEPS.map(function (item) {
+                  return h('li', { key: item[0] }, item[1])
+                })),
+            ) : h(CatalogList, {
               mode: mode, experiments: experiments, searches: searches, proposals: proposals,
               selectedKey: activeKey,
               onSelect: function (key) {
@@ -1032,6 +1995,7 @@ window.__ModuleLoader__.load({
           ),
           h('main', { class: 'rsi-main' },
             phase === 'loading' ? h('div', { class: 'rsi-text' }, COPY.loading) : null,
+            mode === 'prepare' ? h(PrepPanel, { sessionId: sessionId }) : null,
             mode === 'proposals'
               ? (activeProposal
                 ? h(ProposalDetail, {
@@ -1390,6 +2354,7 @@ window.__ModuleLoader__.load({
         .rsi-table td:nth-child(2)::before{content:"对照"}
         .rsi-table td:nth-child(3)::before{content:"候选"}
         .rsi-table td:nth-child(4)::before{content:"变化"}
+        .rsi-prep-table td::before{content:none}
         .rsi-stage-btn{grid-template-columns:28px minmax(0,1fr);align-items:start}
         .rsi-state-pill{grid-column:2;justify-self:start;margin-top:4px}
         .rsi-stage-copy{min-width:0}
@@ -1400,8 +2365,56 @@ window.__ModuleLoader__.load({
       @container (max-width:420px){
         .rsi-strip{grid-template-columns:1fr}
       }
+      .rsi-prep{display:grid;gap:14px;min-width:0}
+      .rsi-prep-head{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+      .rsi-h2{margin:0;font-size:18px;line-height:1.25;font-weight:700}
+      .rsi-scope{margin:0;padding:9px 11px;border:1px solid var(--rsi-border);border-radius:8px;
+        background:var(--rsi-surface);font-size:12px;color:var(--dsw-alias-label-secondary)}
+      .rsi-notice{margin:0;padding:8px 11px;border-radius:8px;font-size:12.5px;
+        border:1px solid var(--rsi-border);background:var(--rsi-surface)}
+      .rsi-notice.ok{color:var(--rsi-ok);border-color:color-mix(in srgb,var(--rsi-ok) 40%,transparent)}
+      .rsi-notice.bad{color:var(--rsi-bad);border-color:color-mix(in srgb,var(--rsi-bad) 40%,transparent)}
+      .rsi-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+      .rsi-step-btn{display:grid;gap:3px;text-align:left;padding:9px 10px;border:1px solid var(--rsi-border);
+        border-radius:9px;background:var(--rsi-surface);color:inherit;font:inherit;cursor:pointer;min-width:0}
+      .rsi-step-btn[aria-pressed="true"]{border-color:color-mix(in srgb,var(--rsi-run) 55%,transparent);
+        background:color-mix(in srgb,var(--rsi-run) 10%,var(--rsi-surface))}
+      .rsi-step-label{font-size:12.5px;font-weight:650}
+      .rsi-step-desc{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary)}
+      .rsi-prep-card{padding:16px}
+      .rsi-prep-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0 12px;
+        border-bottom:1px solid var(--rsi-border)}
+      .rsi-prep-tabs .rsi-tab{padding:7px 10px}
+      .rsi-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+      .rsi-field{display:grid;gap:5px;margin:9px 0;font-size:12.5px;
+        color:var(--dsw-alias-label-secondary);min-width:0}
+      .rsi-input,.rsi-select,.rsi-textarea{width:100%;box-sizing:border-box;border:1px solid var(--rsi-border-strong);
+        border-radius:8px;background:var(--rsi-surface-raised);color:var(--dsw-alias-label-primary);
+        padding:7px 9px;font:inherit;font-size:12.5px}
+      .rsi-input:focus-visible,.rsi-select:focus-visible,.rsi-textarea:focus-visible{
+        outline:2px solid var(--rsi-run);outline-offset:1px}
+      .rsi-textarea{min-height:180px;font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
+        line-height:1.5;resize:vertical}
+      .rsi-textarea-sm{min-height:92px}
+      .rsi-textarea-preview{min-height:220px}
+      .rsi-check{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:12.5px}
+      .rsi-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+      .rsi-prep-block{margin-top:12px;min-width:0}
+      .rsi-prep-verdict{margin:6px 0;font-size:13px;font-weight:650}
+      .rsi-list-plain{margin:6px 0;padding-left:18px;font-size:12.5px;line-height:1.6}
+      .rsi-pre-sm{max-height:220px;overflow:auto;font-size:12px}
+      .rsi-prep-result{margin-top:10px;padding:9px 11px;border:1px solid var(--rsi-border);
+        border-radius:8px;background:var(--rsi-surface)}
+      .rsi-prep-result p{margin:3px 0}
+      .rsi-warn{color:var(--rsi-warn);font-weight:600}
+      .rsi-prep-side{display:grid;gap:8px}
+      .rsi-prep-table{min-width:420px}
+      @media (max-width:820px){
+        .rsi-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .rsi-two{grid-template-columns:1fr}
+      }
       @media (prefers-reduced-motion:no-preference){
-        .rsi-row,.rsi-btn,.rsi-tab,.rsi-stage-btn,.rsi-event-btn,.rsi-fchip,.rsi-mode-btn{
+        .rsi-row,.rsi-btn,.rsi-tab,.rsi-stage-btn,.rsi-event-btn,.rsi-fchip,.rsi-mode-btn,.rsi-step-btn{
           transition:background-color .16s ease,color .16s ease,border-color .16s ease}
       }
     `
@@ -1460,6 +2473,8 @@ window.__ModuleLoader__.load({
       Page, ProposalDetail, CatalogList, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
       SearchDetail, ProvenancePanel, SummaryCells, activeKeyFor,
+      PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, PrepCommands,
+      PREP_STEPS, prepDefaultDraft, prepRoles,
       decisionLabel, decisionTone, gapLabel, stopLabel, scoringText,
       formatScore, formatCost, formatAt, pairedText, stageSummary, eventKinds,
     }

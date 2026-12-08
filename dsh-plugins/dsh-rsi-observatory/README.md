@@ -1,8 +1,12 @@
 # 实验台（dsh-rsi-observatory）
 
-DSH 插件：左侧栏一个「实验台」图标，主区一整页，只读查看受控实验、提案与判定历史。
+DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取受控实验、提案与判定历史，
+并提供本地实验准备入口。
 
-- **只读**：不写仓库、不联网、不改实验记录。
+- **查看只读**：实验、搜索、提案与事件只从 RSIStore 读，不改实验记录。
+- **准备写在授权检出内**：只写 `sleuth.config.yaml`、既有 `config/rsi/recipes/*.yaml`
+  与运行时 `.s2-replay/evolve/workspace/prep|backups`。不写 `knowledge/`、`proposals/`、
+  `traces/`，也不写公共静态页。
 - **数据只来自 RSIStore**：host 经 shell 跑 `scripts/rsi_observatory.py`，脚本只用
   `open_store()` / `read()` / `history()`；插件不读 `rsi-events.jsonl`，也不读
   `proposals.jsonl` / `conclusions.jsonl` / `experiments.jsonl` 这些投影。
@@ -17,6 +21,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页，只读查�
 | 搜索 | 停止原因、候选池（臂、父候选、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 提案 | target、范围、改动类型、状态、预期、风险、回滚、改动文件与 diff |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
+| 准备 | 五步：算法与目标、配置、种子、样本、检查与生成。配置可读/校验/保存全局与既有 recipe；种子按行截取；样本按角色绑定；最后生成 `experiment.yaml`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与执行命令 |
 
 阶段是**派生视图**：验证记录是 `attribute` / `select_region` / `select_candidate` / `propose` /
 `execute` / `judge` / `gate` 七段；搜索记录是 `dataset` / `budget` / `candidates` / `stop` 四段。
@@ -34,6 +39,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页，只读查�
 | 缺 PyYAML | `E_PYTHON_DEPS`：给安装命令 |
 | JSONL 有一行坏 / 未知后端 | `E_STORE`：保留路径与 `RecordError` 原文，整页错误态 |
 | 找不到某条实验 | `E_NOT_FOUND`（桥脚本退出码 4） |
+| 准备脚本失败 | `E_PREP`：保留 stdout/stderr 原文；业务错误在返回 JSON 的 `ok:false` 与 `errors` 里 |
 
 `read()` 是全量读取并逐条校验事件，一行坏就整份读不出；此时不渲染半份数据，避免把缺行读成「没有这条」。
 
@@ -59,7 +65,7 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
 
 | 键 | 默认 | 用途 |
 |---|---|---|
-| `repo` | 会话工作区候选里第一个含桥脚本的检出 | 直接指定仓库根 |
+| `repo` | 会话工作区候选里第一个含桥脚本的检出 | 直接指定仓库根；查看与准备都绑定该检出的 `.s2-replay/evolve` |
 | `python` | 自动探测 `python3` / `python` / `py -3` | 指定解释器 |
 | `cacheTtlMs` | `30000` | 结果复用窗口；界面「刷新」带 `refresh:true` 绕过 |
 
@@ -67,22 +73,28 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
 
 ## 只读边界
 
-- host 只注册 `/rsi-observatory` 的 prefix RPC 路由，客户端只调用 `rsi-list` / `rsi-detail`。
-- 桥脚本只接受 `list` 与 `detail`，`experimentId` 在 host 先按 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`
-  校验，再以固定参数拼进命令行。
-- 不写 `knowledge/`、`postmortems/`、`proposals/`、`traces/`，也不写 store。
+- host 只注册 `/rsi-observatory` 的 prefix RPC 路由，客户端只调用 `rsi-list`、`rsi-detail` 与 `rsi-prep`。
+- 查看桥脚本只接受 `list` 与 `detail`，`experimentId` 在 host 先按
+  `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 校验，再以固定参数拼进命令行。
+- 准备动作在 host 先过白名单（`bootstrap` / `read` / `validate` / `save` / `seed-files` /
+  `seed-slice` / `effective` / `materials` / `protocol` / `generate`），payload 写临时文件后交给
+  `scripts/rsi_prep.py`，不把多行配置拼进命令行。
+- 保存只接受 `sleuth.config.yaml` 与已存在的 recipe 文件；服务端校验、sha 冲突检测与备份都在
+  `scripts/rsi_prep.py` 里，host 不做第二套校验。
+- 不写 `knowledge/`、`postmortems/`、`proposals/`、`traces/`，也不写 store 与公共静态页。
 
 ## 验证
 
 ```
-python3 -m unittest tests.self_evolution.test_rsi_observatory -v
+python3 -m unittest tests.self_evolution.test_rsi_observatory tests.self_evolution.test_rsi_prep -v
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
 python3 scripts/rsi_observatory.py list --json
+python3 scripts/rsi_prep.py bootstrap --json
 ```
 
-前三条不需要 DSH；第四条在真实仓库上跑一次，确认本机 store 与脚本可用。浏览器里的排版、亮暗主题
-与交互仍要在真机看一眼，测试只覆盖加载、注册、渲染文本与失败路径。
+前三条不需要 DSH；后两条在真实仓库上跑一次，确认本机 store、配置与准备桥可用。浏览器里的排版、
+亮暗主题与交互仍要在真机看一眼，测试只覆盖加载、注册、渲染文本与失败路径。
 
 ## 版本迭代
 
@@ -101,6 +113,10 @@ python3 scripts/rsi_observatory.py list --json
   `gaps` 里标 `id_collision`。
 - 事件里嵌着完整 proposal，`artifact.diff` 可能很大；桥脚本把单字符串截到 4000 字符并标
   `truncated`，详情页没有分页。
+- 准备页生成单臂（可选加 baseline 对照）`ExperimentSpec`；自定义多臂仍要手写 spec。
+- 只编辑既有 recipe，不新建 recipe；新 recipe 走仓库文件与 PR。
+- 材料状态按 LoopSpec 与 Spec 校验推导，不是 Workspace 的算法材料声明，粒度更粗。
+- 样本来源只列运行时库与 `eval/samples`；trace/case/ixn 要先经 `evolve sample` 导入。
 
 ## 界面目标
 

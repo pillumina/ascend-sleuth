@@ -374,6 +374,68 @@ test('事件流按 kind 过滤并提示截断', () => {
   assert.match(opened, /"rolled_back": true/)
 })
 
+test('准备页的默认草稿与角色来自原生注册表', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const boot = {
+    defaults: { target: 'skill', loop: '', recipe: '' },
+    loops: [
+      { id: 'baseline', targets: ['skill'], roles: ['eval'] },
+      { id: 'gepa', targets: ['skill'], roles: ['eval'] },
+      { id: 'skillopt', targets: ['skill'], roles: ['train', 'dev'] },
+    ],
+  }
+  const draft = t.prepDefaultDraft(boot)
+  assert.equal(draft.target, 'skill')
+  assert.equal(draft.loop, 'gepa')
+  // vm 另一 realm 的数组原型不同，比较序列化结果。
+  assert.equal(JSON.stringify(t.prepRoles(boot, draft)), '["eval"]')
+  assert.equal(JSON.stringify(t.prepRoles(boot, { loop: 'skillopt', control: true })),
+    '["train","dev","eval"]')
+})
+
+test('准备页的材料、约束、命令与生效值直接取自桥返回值', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const materials = {
+    summary: { verdict: '缺 1 类必需材料' },
+    materials: [{ id: 'seed', label: '初始候选文本', status: 'missing', detail: '', nextAction: '选种子' }],
+  }
+  const materialText = textOf(plugin.__test.PrepMaterials({ materials }))
+  assert.match(materialText, /缺 1 类必需材料/)
+  assert.match(materialText, /初始候选文本/)
+  assert.match(materialText, /缺失/)
+
+  const protocol = {
+    counts: { enforced: 1, instruction: 1, review: 0 },
+    items: [
+      { id: 'a', kind: 'enforced', title: '范围', detail: 'skills/' },
+      { id: 'b', kind: 'instruction', title: '目标', detail: '验证路由' },
+    ],
+  }
+  const protocolText = textOf(t.PrepProtocol({ protocol }))
+  assert.match(protocolText, /程序强制执行/)
+  assert.match(protocolText, /验证路由/)
+
+  const commands = { init: 'python scripts/evolve.py experiment arms init', result: 'result' }
+  assert.match(textOf(t.PrepCommands({ commands })), /arms init/)
+
+  const effective = {
+    loop: 'gepa', recipe: 'gepa-default', errors: [],
+    paramDetail: [{ key: 'population', effective: 2, source: '本次实验覆盖' }],
+    budgetDetail: [{ key: 'target_runs', effective: 4, source: '本次实验覆盖' }],
+  }
+  const effectiveText = textOf(t.PrepEffective({ effective }))
+  assert.match(effectiveText, /population/)
+  assert.match(effectiveText, /本次实验覆盖/)
+})
+
+test('准备页初次挂载显示读取中，不抛错', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.PrepPanel({ sessionId: 's1' }))
+  assert.match(text, /正在读取准备数据/)
+})
+
 test('缺口列表可读', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.Gaps({ gaps: ['rolled_back', 'id_collision'] }))

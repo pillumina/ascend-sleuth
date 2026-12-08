@@ -308,3 +308,71 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 9. 页面资源不随 export 自动复制；浏览前把 `web/rsi-observatory/` 三个文件复制到导出目录，页面页脚也写了这一步。
 10. 页面不内置比较结论；比较在 `compare` 子命令，页面只展示单条记录。
 11. 不处理 Fitness、Reflection、Progressive Evaluation 等独立问题。
+
+## 16 本地实验准备（需求修正后追加）
+
+### 16.1 部署核对
+
+截图里的插件版本 0.9.0 来自面板提交 `89df8e8b`（合入迁移分支后），原迁移提交是 0.8.0；两者不是同一份文件。插件由 host 跑 `scripts/rsi_observatory.py` 读 store；公共页 `web/rsi-observatory/` 只读导出的静态 JSON，两边不共享前端代码。重启 DSH 只重载进程，插件代码要重装/重链后才会换产物。
+
+### 16.2 范围修正
+
+原方案只做记录与只读展示，漏掉「实验准备」；公共页只读的要求被误读成取消本地配置能力。本次补回本地准备，公共页保持只读。准备写成一次性包，不恢复 Package 生命周期；恢复/重跑仍由 `experiment arms` 状态文件与 RSIStore 承担。
+
+### 16.3 新增与改动
+
+| 文件 | 作用 | 行数（新增/删除） |
+|---|---|---|
+| `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增约 1130 行 |
+| `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +91 / -9 |
+| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1017 / -3 |
+| `dsh-plugins/dsh-rsi-observatory/package.json` | 0.9.0 → 0.10.0 | +1 / -1 |
+| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | 新增约 226 行 |
+| `tests/self_evolution/test_samples.py` | 数字形态样本 id 回归 | +14 |
+| `scripts/evolve/contracts.py` / `samples.py` | 样本 id 统一成字符串，混合 id 不再读崩 | +7 / -3 |
+| `proposals/rsi-prep-minimal.md` | 盘点与最小增量清单 | 新增约 50 行 |
+
+复用：`ExperimentSpec`、`loops.registry`、`targets.registry`、`regions.REGIONS`、`recipes`、`policy`、`SampleStore`、`ExperimentSession`。没有新增 Store、Spec、状态机、算法注册表或第二套配置解析器。
+
+### 16.4 写入边界
+
+- 配置只允许 `sleuth.config.yaml` 与已存在的 `config/rsi/recipes/<id>.yaml`；保存前校验，sha 冲突拒绝，旧文备份到 `.s2-replay/evolve/workspace/backups`。
+- 准备包只写 `.s2-replay/evolve/workspace/prep/<id>/`：`experiment.yaml`、`seed.txt`、`effective-config.json`、`protocol.md`、`AGENT-TASK.md`、`manifest.json`。
+- 样本只读运行时库与 `eval/samples`；不改 store、知识库、提案、trace 与公共页。
+- 面板的查看与准备都绑定 `config.repo` 检出的 `.s2-replay/evolve`；生成命令带 `--root <检出>`，记录与面板读到同一份。
+
+### 16.5 手工验收
+
+1. 重装并重启：
+   ```
+   <DSH>/runtime/cli/bin/dsh plugin --profile desktop install
+   ```
+   重启 DSH Desktop 后打开「实验台」，左栏出现「准备 0」。
+2. 点「准备」：默认 target=skill、loop=gepa、recipe=gepa-default；选 region `diagnose.routing_hints`，填目标，User Rules 一行一条。
+3. 配置：全局/recipe 读取、改一行、校验、保存；覆盖页填 `{"population":2}` 与 `{"target_runs":6}`，点「应用到草稿」；生效值页应显示两层来源。
+4. 种子：列出文件 → `skills/diagnose/SKILL.md` → 截取行区间 → 显示摘要；样本：`eval` 选至少一条 core 样本，点标题看输入预览。
+5. 检查与生成：材料应为「没有缺失项」或只剩驱动确认；生成后出现 `experiment.yaml` 与命令。
+6. 命令验收：执行 `arms init`，用测试 scorer 驱动状态（不调模型），再执行 `arms result`；面板「搜索」应出现该实验，导出 JSON 也能读到。
+7. 公共页回归：打开 `web/rsi-observatory` 静态页，确认仍只有 GET 与只读展示。
+
+### 16.6 自动化验证
+
+```
+python3 -m unittest tests.self_evolution.test_rsi_prep tests.self_evolution.test_samples -v
+node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
+node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
+python3 -m py_compile scripts/rsi_prep.py scripts/evolve/samples.py scripts/evolve/contracts.py
+node --check dsh-plugins/dsh-rsi-observatory/lib/client.js
+node --check dsh-plugins/dsh-rsi-observatory/host/index.js
+```
+
+`test_rsi_prep.py::test_generate_and_record_chain` 从生成的 spec 建状态、用固定 scorer 驱动、写搜索记录并读回，覆盖后续记录链路；没有真实模型调用。
+
+### 16.7 已知限制
+
+1. 只生成单臂（可选 baseline 对照），自定义多臂仍手写 spec。
+2. 只编辑既有 recipe，不新建 recipe。
+3. 材料状态由 LoopSpec 与 Spec 校验推导，粒度比原 Workspace 的算法材料声明粗。
+4. 样本只列运行时库与 `eval/samples`；trace/case/ixn 需先导入。
+5. 准备页写配置会改当前检出文件；没有二次人工确认，只靠校验、冲突检测与备份。
+6. 界面在 DSH 真机的排版与交互仍需重启后逐屏检查；mock client 测试只覆盖文案与初始挂载。
