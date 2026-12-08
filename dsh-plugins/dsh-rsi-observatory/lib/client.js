@@ -2214,16 +2214,23 @@ window.__ModuleLoader__.load({
       .rsi-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
       .rsi-title{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
       .rsi-sub{margin:4px 0 0;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
-      .rsi-body{display:grid;grid-template-columns:286px minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
-      .rsi-side{position:sticky;top:88px;min-width:0;border:1px solid var(--rsi-border);
-        border-radius:var(--rsi-radius);padding:12px;background:var(--rsi-surface);box-shadow:var(--rsi-shadow)}
-      .rsi-mode{display:flex;gap:4px;padding:3px;margin-bottom:10px;border-radius:999px;
+      .rsi-body{display:flex;flex-direction:column;gap:14px;margin-top:14px;align-items:stretch}
+      .rsi-side{position:static;display:grid;grid-template-columns:minmax(320px,auto) minmax(0,1fr);
+        align-items:center;gap:12px;min-width:0;border:1px solid var(--rsi-border);
+        border-radius:10px;padding:8px 10px;background:var(--rsi-surface);box-shadow:none}
+      .rsi-mode{display:flex;gap:4px;padding:3px;margin:0;border-radius:999px;min-width:340px;
         background:color-mix(in srgb,currentColor 5%,transparent)}
       .rsi-mode-btn{flex:1;min-height:30px;padding:4px 10px;border:0;border-radius:999px;background:none;
-        color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
+        color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
       .rsi-mode-btn[aria-pressed="true"]{background:var(--rsi-surface-raised);color:var(--dsw-alias-label-primary);
         box-shadow:0 1px 3px color-mix(in srgb,currentColor 12%,transparent)}
-      .rsi-list{list-style:none;margin:0;padding:0;max-height:calc(100vh - 190px);overflow:auto;overscroll-behavior:contain}
+      .rsi-list{list-style:none;margin:0;padding:0;display:flex;gap:6px;flex-direction:row;
+        max-height:none;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;
+        scroll-snap-type:x proximity}
+      .rsi-list li{min-width:220px;max-width:300px;scroll-snap-align:start}
+      .rsi-side .rsi-row{padding:6px 9px}
+      .rsi-side .rsi-row-problem{display:none}
+      .rsi-side .rsi-row-meta{margin-top:2px}
       .rsi-row{display:block;width:100%;text-align:left;border:0;border-radius:9px;background:none;
         padding:10px 10px 9px;cursor:pointer;color:inherit}
       .rsi-row:hover{background:color-mix(in srgb,currentColor 5%,transparent)}
@@ -2236,7 +2243,8 @@ window.__ModuleLoader__.load({
         white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .rsi-row-problem{display:block;margin-top:4px;font-size:10.5px;line-height:1.4;
         color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .rsi-list-empty{padding:16px 8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+      .rsi-list-empty{padding:4px 8px;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;
+        overflow:hidden;text-overflow:ellipsis}
       .rsi-main{min-width:0}
       .rsi-exp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
       .rsi-h2{margin:0;font-size:18px;line-height:1.35;font-weight:680;letter-spacing:-.015em}
@@ -2380,10 +2388,9 @@ window.__ModuleLoader__.load({
       .rsi-event-btn:focus-visible,.rsi-mode-btn:focus-visible,.rsi-fchip:focus-visible{
         outline:2px solid var(--rsi-run);outline-offset:2px}
       @container (max-width:860px){
-        .rsi-body{grid-template-columns:1fr}
-        .rsi-side{position:static;max-height:none}
-        .rsi-list{max-height:240px;display:flex;gap:6px;overflow:auto;scroll-snap-type:x mandatory}
-        .rsi-list li{min-width:230px;scroll-snap-align:start}
+        .rsi-side{grid-template-columns:1fr;gap:6px}
+        .rsi-mode{min-width:0;overflow-x:auto}
+        .rsi-list li{min-width:200px}
         .rsi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
         .rsi-event-btn{grid-template-columns:104px 60px minmax(0,1fr)}
         .rsi-event-body{padding-left:6px}
