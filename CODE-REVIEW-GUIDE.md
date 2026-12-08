@@ -313,7 +313,8 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 
 ### 16.1 部署核对
 
-截图里的插件版本 0.9.0 来自面板提交 `89df8e8b`（合入迁移分支后），原迁移提交是 0.8.0；两者不是同一份文件。插件由 host 跑 `scripts/rsi_observatory.py` 读 store；公共页 `web/rsi-observatory/` 只读导出的静态 JSON，两边不共享前端代码。重启 DSH 只重载进程，插件代码要重装/重链后才会换产物。
+截图里的插件版本 0.9.0 来自面板提交 `89df8e8b`（合入迁移分支后），原迁移提交是 0.8.0；两者不是同一份文件。插件由 host 跑 `scripts/rsi_observatory.py` 读 store；公共页 `web/rsi-observatory/` 只读导出的静态 JSON，两边不共享前端代码。
+重装后要用 `plugin_manager` 的 disable/enable 或彻底退出 DSH Desktop；只关窗口再开新窗口时 host 进程可能仍是旧的。实际重载记录：`plugin-operations/operations.jsonl` 显示 disable 时 0.9.0、enable 时 0.10.0。
 
 ### 16.2 范围修正
 

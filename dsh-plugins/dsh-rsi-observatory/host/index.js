@@ -255,7 +255,7 @@ export function apply(ctx, config) {
     const cwd = await pickRepo(sessionId)
     if (!cwd) {
       throw codedError('E_NO_REPO',
-        '定位不到含 ' + PREP_SCRIPT + ' 的检出：请在 Config.repo 填绝对路径，或从该检出开一个会话。')
+        '定位不到含 ' + SCRIPT_REL + ' 的检出：请在 Config.repo 填绝对路径，或从该检出开一个会话。')
     }
     const policy = readPolicy(sessionId)
     const python = await resolvePython(shell, cwd, policy)
