@@ -9,20 +9,26 @@ sources:
     document: "2026-12-07 补充的判定：通信域内其余卡在 run/plog 下记录有 `report three minutes timeout`、其中一张卡没有，说明该卡在 Host 没有下发；该行由 runtime 组件记录，3 分钟窗口不可配置"
     input_session: "2026-12-07 通信场景能力需求会话"
     confirmed_at: 2026-12-07
+  - type: official-doc
+    url: https://gitcode.com/cann/runtime/blob/master/src/runtime/core/src/stream/stream.cc
+    version: runtime master（commit e8aaaa9，npu-runtime 9.2.0，2026-12-08 读取）：SyncWaitPolling 打印该行的条件与周期
+    fetched_at: 2026-12-08
+    verification: cross-checked-source
 
 applies_to:
   platforms: [cross]
   frameworks: [hccl]
   categories: [interrupt]
 
-related_references: [ascend-hccl-partial-timeout-missing-rank, ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-log-key-info-fields, ascend-process-hang-triage]
+related_references: [ascend-hccl-partial-timeout-missing-rank, ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-log-key-info-fields, ascend-process-hang-triage, runtime-timeout-report-lines]
 
 status: active
-last_verified: 2026-12-07
+last_verified: 2026-12-08
 
 content:
   claim: >-
-    超时上报由 device 侧等待超时的通信任务触发：任务已下发到 device 的 rank 才会在 run/plog 里留下 runtime 组件打印的 `report three minutes timeout`。
+    这行由 Host 侧调用 stream 同步接口的线程打印：线程在同步里等自己已下发的任务满 180 秒时打一次（产生路径与字段见 `runtime-timeout-report-lines`）。
+    因此只有任务已下发、且 Host 正在同步等它的 rank 才会在 run/plog 里留下这行；停在 Host 没下发的卡没有可等的任务，也没有这行。
     同通信域其他卡都有这行记录、某张卡没有时，这张卡的集合通信没有下发到 device，停在 Host 侧（脚本、数据加载、进程阻塞、锁或调试断点），不是在 device 上等对端。
     这行的窗口固定 3 分钟且不可配置，每 3 分钟重复打印一次：同一个等待窗口内出现的多行是同一次等待，按 rank 去重，不按行数算卡数，时间对齐取该窗口内第一次出现的时间，不按 `HCCL_EXEC_TIMEOUT` 的默认 1836 秒推算。
     改超时配置不能让它不出现，想避免触发只能让通信任务正常下发并完成。
@@ -30,5 +36,6 @@ content:
     排除之后再取一次 `asys collect -r=stacktrace`：栈里没有 CANN 内部函数，与该卡停在 Host 的结论一致；栈里有 `SendTask` 或 `Synchronize` 时说明任务已下发，回到 device 侧等待的路径。
   evidence: >-
     本仓维护者补充的判定：通信域内其他卡在 run/plog 下记录有 `report three minutes timeout`、其中一张卡没有，说明卡在 Host 没下发；该行由 runtime 组件记录，3 分钟窗口不可配置，每 3 分钟重复打印。
-    机制：超时由 device 侧任务等待触发并回传；Host 侧没有下发时，本卡没有被等待的通信任务，因此既没有 ERROR 也没有这行超时上报。
+    机制：打印发生在 Host 侧同步线程，device 侧只是没有回完成报告；Host 侧没有下发时，本卡没有被等待的通信任务，因此既没有 ERROR 也没有这行超时上报。
+    该行还受 `ASCEND_GLOBAL_EVENT_ENABLE` 开关控制（默认开）；同步超时小于 180 秒、阻塞同步模式、或流走 StarsWaitForTask / Event 同步时不打印——判「缺这行」前先排除这几类。
     它是 `ascend-hccl-partial-timeout-missing-rank` 第 4 步「没下发」与「卡在执行」两类之间的分界证据。
