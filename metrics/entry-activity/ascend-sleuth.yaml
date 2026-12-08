@@ -80,6 +80,7 @@ cold_never_looked_up:
 - ascend-garbled-output-triage
 - ascend-hardware-detect-triage
 - ascend-hccl-comm-fault-triage
+- ascend-hccl-op-mismatch-triage
 - ascend-hccl-partial-timeout-missing-rank
 - ascend-inference-multistream-and-graph-mode
 - ascend-log-classification
