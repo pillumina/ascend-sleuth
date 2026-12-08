@@ -5,7 +5,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 
 - **查看只读**：实验、搜索、提案与事件只从 RSIStore 读，不改实验记录。
 - **准备写在授权检出内**：只写 `sleuth.config.yaml`、既有 `config/rsi/recipes/*.yaml`
-  与运行时 `.s2-replay/evolve/workspace/prep|backups`。不写 `knowledge/`、`proposals/`、
+  与运行时 `.s2-replay/evolve/workspace/{prep,backups,locks}`。不写 `knowledge/`、`proposals/`、
   `traces/`，也不写公共静态页。
 - **数据只来自 RSIStore**：host 经 shell 跑 `scripts/rsi_observatory.py`，脚本只用
   `open_store()` / `read()` / `history()`；插件不读 `rsi-events.jsonl`，也不读
@@ -16,12 +16,12 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 
 | 区域 | 内容 |
 |---|---|
-| 左栏 | 「实验 / 搜索 / 提案」切换。实验行给判定圆点、标题、提案号、target、时间；搜索行给运行身份、停止原因、候选数；提案行给状态与关联实验数 |
+| 左栏 | 「实验 / 搜索 / 提案 / 准备」切换。实验行给判定圆点、标题、提案号、target、时间；搜索行给运行身份、停止原因、候选数；提案行给状态与关联实验数 |
 | 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
 | 搜索 | 停止原因、候选池（臂、父候选、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 提案 | target、范围、改动类型、状态、预期、风险、回滚、改动文件与 diff |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
-| 准备 | 五步：算法与目标、配置、种子、样本、检查与生成。配置可读/校验/保存全局与既有 recipe；种子按行截取；样本按角色绑定；最后生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与执行命令 |
+| 准备 | 五步：算法与目标、配置、种子、样本、检查与生成。配置可读/校验/保存全局与既有 recipe；种子按行截取；样本按角色绑定；最后生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与执行命令 |
 
 阶段是**派生视图**：验证记录是 `attribute` / `select_region` / `select_candidate` / `propose` /
 `execute` / `judge` / `gate` 七段；搜索记录是 `dataset` / `budget` / `candidates` / `stop` 四段。

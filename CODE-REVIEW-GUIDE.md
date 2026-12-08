@@ -325,19 +325,21 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 | 文件 | 作用 | 行数（新增/删除） |
 |---|---|---|
 | `scripts/rsi_prep.py` | 准备桥：bootstrap/read/validate/save/seed-files/seed-slice/effective/materials/protocol/generate | 新增 1354 行 |
-| `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +91 / -16 |
-| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1068 / -16 |
+| `dsh-plugins/dsh-rsi-observatory/host/index.js` | `rsi-prep` RPC；payload 临时文件；绑定检出运行时 | +84 / -7 |
+| `dsh-plugins/dsh-rsi-observatory/lib/client.js` | 五步准备页 | +1357 / -37 |
 | `dsh-plugins/dsh-rsi-observatory/package.json` | 0.9.0 → 0.10.0 | +1 / -1 |
-| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | 新增 317 行 |
+| `tests/self_evolution/test_rsi_prep.py` | 准备桥、生成与确定性记录链路 | +317 |
 | `tests/self_evolution/test_samples.py` | 数字形态样本 id 回归 | +14 |
-| `scripts/evolve/contracts.py` / `samples.py` | 样本 id 统一成字符串，混合 id 不再读崩 | +7 / -3 |
-| `proposals/rsi-prep-minimal.md` | 盘点与最小增量清单 | 新增约 50 行 |
+| `dsh-plugins/.../test/client.test.mjs` / `host.test.mjs` | 准备页静态渲染、五步与 RPC 转发 | +182 / +37 |
+| `scripts/evolve/contracts.py` / `samples.py` | 样本 id 统一成字符串，混合 id 不再读崩 | +2 / -1、+20 / -1 |
+| `proposals/rsi-prep-minimal.md` | 盘点与最小增量清单 | +67 |
+| `dsh-plugins/dsh-rsi-observatory/README.md` | 准备页、边界与失败路径 | +42 / -20 |
 
 复用：`ExperimentSpec`、`loops.registry`、`targets.registry`、`regions.REGIONS`、`recipes`、`policy`、`SampleStore`、`ExperimentSession`。没有新增 Store、Spec、状态机、算法注册表或第二套配置解析器。
 
 ### 16.4 写入边界
 
-- 配置只允许 `sleuth.config.yaml` 与已存在的 `config/rsi/recipes/<id>.yaml`；保存前校验，必须带打开时的 sha，旧文备份到 `.s2-replay/evolve/workspace/backups`，读-比较-备份-写在 `.s2-replay/evolve/workspace/locks` 的锁内完成。
+- 配置只允许 `sleuth.config.yaml` 与已存在的 `config/rsi/recipes/<id>.yaml`；保存前校验，必须带打开时的 sha，旧文备份到 `.s2-replay/evolve/workspace/backups`；读、比较、备份、写四步都在 `.s2-replay/evolve/workspace/locks` 的锁内完成。
 - `validate` 的 recipe id 先过 `NAME_RE`，不允许绝对路径、`..` 或任意文件名；校验只在系统临时目录的固定 `recipes/<id>.yaml` 上写。
 - 准备包只写 `.s2-replay/evolve/workspace/prep/<id>/`：`experiment.yaml`、`seed.txt`、`policy.yaml`、`effective-config.json`、`protocol.md`、`AGENT-TASK.md`、`manifest.json`。同名包已存在时要求显式覆盖。
 - `--base` 必须等于该检出的 `.s2-replay/evolve`，且拒绝 `.s2-replay`/`evolve` 是符号链接。
@@ -347,13 +349,15 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 
 ### 16.5 手工验收
 
-1. 重装并重启：
+1. 重装并重载：
    ```
+   <DSH>/runtime/cli/bin/dsh plugin --profile desktop add "<本目录绝对路径>"
+   # 已经装过、只更新链接时：
    <DSH>/runtime/cli/bin/dsh plugin --profile desktop install
    ```
-   重启 DSH Desktop 后打开「实验台」，左栏出现「准备 0」。
+   重启 DSH Desktop（或对插件 disable/enable）后打开「实验台」，左栏出现「准备」。
 2. 点「准备」：默认 target=skill、loop=gepa、recipe=gepa-default；选 region `diagnose.routing_hints`，填目标，User Rules 一行一条。
-3. 配置：全局/recipe 读取、改一行、校验、保存；覆盖页填 `{"population":2}` 与 `{"target_runs":6}`，点「应用到草稿」；生效值页应显示两层来源。
+3. 配置：全局/recipe 读取、改一行、校验、保存；覆盖页填 `{"population":2}` 与 `{"target_runs":6}`，点「应用到草稿」；生效值页按实际层数显示来源（本例 3 层：循环默认、recipe、本次覆盖）。
 4. 种子：列出文件 → `skills/diagnose/SKILL.md` → 截取行区间 → 显示摘要；样本：`eval` 选至少一条 core 样本，点标题看输入预览。
 5. 检查与生成：材料应为「没有缺失项」或只剩驱动确认；生成后出现 `experiment.yaml`、`policy.yaml` 与命令。再次同名生成应先报「已存在」，勾选「覆盖同名准备包」后才覆盖。
 6. 命令验收：执行 `arms init`（带 `--policy`），按 `next` 的动作种类分别回写 `evaluate` 与 `reflect`（不调模型），再执行 `arms result`；面板「搜索」应出现该实验，导出 JSON 也能读到。交接的 `--samples` 要传样本文件路径，pilot 只接受 `purpose: evaluation`。
@@ -380,4 +384,5 @@ node --check dsh-plugins/dsh-rsi-observatory/host/index.js
 3. 材料状态由 LoopSpec 与 Spec 校验推导，粒度比原 Workspace 的算法材料声明粗。
 4. 样本只列运行时库与 `eval/samples`；trace/case/ixn 需先导入。
 5. 准备页写配置会改当前检出文件；没有二次人工确认，只靠校验、冲突检测与备份。
-6. 界面在 DSH 真机的排版与交互仍需重启后逐屏检查；mock client 测试只覆盖文案与初始挂载。
+6. `PrepPanel` 仍是单组件（约 750 行、多个状态与请求函数），后续按五步拆成子组件与 `usePrepDraft`；当前先保证行为可用。
+7. 界面在 DSH 真机的排版与交互仍需逐屏检查；client 测试已覆盖五步静态渲染，但不覆盖点击后的请求。

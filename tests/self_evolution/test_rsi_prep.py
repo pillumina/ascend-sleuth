@@ -180,6 +180,9 @@ class PrepTest(unittest.TestCase):
         self.assertEqual(data["budget"]["target_runs"], 4)
         sources = {row["key"]: row["source"] for row in data["paramDetail"]}
         self.assertEqual(sources["population"], "本次实验覆盖")
+        population = next(row for row in data["paramDetail"]
+                          if row["key"] == "population")
+        self.assertGreaterEqual(len(population["layers"]), 3)
         # recipe 优先：显式 recipe 时 policy.experiment.loops 不再叠加；不用 recipe 才读它。
         config = yaml.safe_load((self.root / "sleuth.config.yaml")
                                 .read_text(encoding="utf-8"))
@@ -273,7 +276,7 @@ class PrepTest(unittest.TestCase):
                             for item in data["errors"]))
 
     def test_generate_and_record_chain(self):
-        """从生成的 spec 建状态、确定性驱动、写搜索记录，再经 observatory 读出。"""
+        """从生成的 spec 建状态、确定性驱动、写搜索记录，再经 open_store 读出。"""
         generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
         self.assertTrue(generated["ok"], generated.get("errors"))
         spec_path = self.root / generated["files"]["experiment"]

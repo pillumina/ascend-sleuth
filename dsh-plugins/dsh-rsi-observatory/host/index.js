@@ -7,7 +7,7 @@
 //
 // 查看数据只经 RSIStore 的 open_store/read/history 取（在 scripts/rsi_observatory.py 里）。
 // 准备页只把 payload 交给 scripts/rsi_prep.py；写配置的校验、冲突与备份都在脚本里，
-// 本文件不读 JSONL、不解析事件、不写仓库。shell 服务缺席时如实返回 E_NO_SHELL。
+// 本文件不读 JSONL、不解析事件、不写仓库。shell 服务缺席时返回 E_NO_SHELL。
 //
 // 路由信封与 dsh-sleuth-canvas 对齐：
 //   POST <channel>/<endpoint>，body {type:'client-request', rpcId, method, payload}
@@ -277,12 +277,19 @@ export function apply(ctx, config) {
       }
       const stdout = stdoutText(result)
       const stderr = stderrText(result)
+      const detail = (stderr || stdout || '准备脚本失败').slice(0, 1200)
+      if (/no module named ['"]?(yaml|pyyaml)/i.test(detail)) {
+        throw codedError('E_PYTHON_DEPS',
+          '运行准备页需要 PyYAML：' + python + ' -m pip install pyyaml 后重开面板。\n'
+            + detail + '\n手工复现：' + command, { command })
+      }
       if (result && result.exitCode !== 0) {
-        throw codedError('E_PREP', (stderr || stdout || '准备脚本失败').slice(0, 1200),
-          { command })
+        throw codedError('E_PREP', detail + '\n手工复现：' + command, { command })
       }
       if (!stdout.trim()) {
-        throw codedError('E_PREP', (stderr || '准备脚本没有输出').slice(0, 1200), { command })
+        throw codedError('E_PREP',
+          (stderr || '准备脚本没有输出').slice(0, 1200) + '\n手工复现：' + command,
+          { command })
       }
       try {
         return JSON.parse(stdout)

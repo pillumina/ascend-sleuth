@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """rsi_prep.py —— DSH 实验台的本地准备桥。
 
-只做三件事：读仓库里的配置、种子与样本，按原生契约校验，写出一份准备包。
-写操作只有两类：``sleuth.config.yaml`` 与既有 ``config/rsi/recipes/*.yaml``；
-准备包写在运行时 ``.s2-replay/evolve/workspace/prep``。它不写 RSIStore，也不调用模型。
+读仓库里的配置、种子与样本，按原生契约校验，写出一份准备包。
+写只有三类：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时准备包；
+备份与锁也落在运行时 ``.s2-replay/evolve/workspace``。它不写 RSIStore，也不调用模型。
 
 动作（host 经 ``rsi-prep`` RPC 调用）：
   bootstrap                       算法/目标/区域/recipe/样本/配置索引
@@ -199,23 +199,16 @@ def _sample_row(root: Path, store: SampleStore, sample: Any) -> Dict[str, Any]:
     core = store.core_path_for(sample.id)
     source = "runtime" if local.is_file() else ("core" if core.is_file() else "unknown")
     path = local if source == "runtime" else core
-    expected = sample.expected or {}
     title = str((sample.input or {}).get("title")
                 or (sample.input or {}).get("phenomenon") or "")
     return {
         "id": sample.id,
         "status": sample.status,
-        "origin": sample.origin,
         "purpose": sample.purpose,
         "objectType": sample.object_type,
-        "source": sample.source,
         "sourceKind": source,
         "path": rel_path(root, path) if path.is_file() else "",
         "title": clip(title, 160),
-        "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()),
-        "rubricKeys": sorted((sample.rubric or {}).keys()) if isinstance(sample.rubric, dict) else [],
-        "expectedKind": sample.expected_kind,
-        "nonDiagnostic": bool(sample.non_diagnostic),
     }
 
 
@@ -458,8 +451,8 @@ def action_seed_slice(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[s
         raise PrepError("E_TOO_LARGE", f"种子文件超过 {SEED_LIMIT} 字节")
     text = read_text(path)
     lines = text.splitlines()
-    start = _int(payload.get("start"), 1, minimum=1)
-    end = _int(payload.get("end"), len(lines), minimum=1)
+    start = _line_number(payload.get("start"), 1, "起始行")
+    end = _line_number(payload.get("end"), len(lines), "结束行")
     if start > end:
         raise PrepError("E_ARGS", "起始行不能大于结束行")
     if end > len(lines):
@@ -472,12 +465,16 @@ def action_seed_slice(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[s
             "bytes": len(chosen.encode("utf-8"))}
 
 
-def _int(value: Any, default: int, minimum: int = 0) -> int:
+def _line_number(value: Any, default: int, label: str) -> int:
+    if value is None or value == "" or value == 0:
+        return default
     try:
         number = int(value)
-    except (TypeError, ValueError):
-        return default
-    return max(minimum, number)
+    except (TypeError, ValueError) as exc:
+        raise PrepError("E_ARGS", f"{label}必须是正整数") from exc
+    if number < 1:
+        raise PrepError("E_ARGS", f"{label}必须是正整数")
+    return number
 
 
 # ---------------------------------------------------------------- 配置校验与保存
@@ -632,7 +629,6 @@ def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     override_params = override.get("params") if isinstance(override.get("params"), dict) else {}
     override_budget = override.get("budget") if isinstance(override.get("budget"), dict) else {}
     errors: List[str] = []
-    warnings: List[str] = []
 
     config: Dict[str, Any] = {}
     policy: Dict[str, Any] = {}
@@ -683,8 +679,8 @@ def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             _layers(params, override_params, "本次实验覆盖")
         if override_budget:
             _layers(budget, override_budget, "本次实验覆盖")
-        for key in param_errors(loop, {key: item["value"] for key, item in params.items()}):
-            errors.append(f"params: {key}")
+        for message in param_errors(loop, {key: item["value"] for key, item in params.items()}):
+            errors.append(f"参数校验：{message}")
         if not budget:
             _layers(budget, {"target_runs": 12}, "循环默认（未显式配置）")
         for key, item in budget.items():
@@ -699,7 +695,6 @@ def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     return {
         "ok": not errors,
         "errors": errors,
-        "warnings": warnings,
         "loop": loop_id,
         "target": target_id,
         "component": component,
@@ -932,7 +927,7 @@ def _safe_id(name: str, draft: Dict[str, Any]) -> str:
 
 
 def _eval_role(selection: Dict[str, List[str]], requested: str) -> str:
-    """原生只接受 dev/eval；没有就留空，让 ExperimentSpec 报一条明确错误。"""
+    """原生只接受 dev/eval；没有就留空，由调用方报可照做的错误。"""
     if requested:
         return requested
     if selection.get("eval"):
@@ -1009,7 +1004,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
 
     eval_role = _eval_role(selection, str(draft.get("evalRole") or ""))
     if eval_role not in selection:
-        errors.append(f"eval_role {eval_role} 没有对应样本")
+        errors.append(
+            f"评估角色 {eval_role or '未选'} 没有对应样本；在「样本」页为 eval 或 dev 至少选一条。")
     loop_id = str(effective.get("loop") or "")
     arm_name = str(draft.get("armName") or loop_id or "candidate")
     if not NAME_RE.match(arm_name):
@@ -1319,7 +1315,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--payload-file", default=None)
     parser.add_argument("--root", default=None)
     parser.add_argument("--base", default=None)
-    parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     root = Path(args.root).resolve() if args.root else Path.cwd().resolve()
     base = config_root(root, args)

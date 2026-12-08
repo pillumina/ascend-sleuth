@@ -864,6 +864,21 @@ window.__ModuleLoader__.load({
       convertible: '可转换', optional: '可选', unsupported: '不支持',
       generated: '运行中生成',
     }
+    const PREP_PURPOSE_LABEL = {
+      evaluation: '评测', regression: '回归', test: '测试', holdout: '封存',
+      field: '现场', feedback: '反馈',
+    }
+    const PREP_OBJECT_LABEL = {
+      diagnosis: '诊断', case: 'case 词条', reference: 'reference 词条',
+      trace: '交互记录',
+    }
+    const PREP_SOURCE_LABEL = { runtime: '运行时库', core: '仓库 core' }
+    const PREP_LOOP_KIND_LABEL = { search: '搜索', control: '对照', audit: '审计' }
+
+    function prepWord(map, value) {
+      const key = String(value || '')
+      return map[key] || key
+    }
 
     function prepStatusLabel(value) {
       return PREP_STATUS_LABEL[String(value || '')] || String(value || '')
@@ -1054,9 +1069,13 @@ window.__ModuleLoader__.load({
                               onClick: function () { props.onPreview(String(item.id)) } },
                   String(item.id) + ' · ' + String(item.title || '')),
               ),
-              h('td', null, String(item.purpose || '') + ' / ' + String(item.status || '')),
-              h('td', null, String(item.objectType || '')
-                + ' · ' + String(item.sourceKind || '') + ' · ' + String(item.path || '')),
+              h('td', null,
+                prepWord(PREP_PURPOSE_LABEL, item.purpose) + ' / '
+                + prepWord(PREP_STATUS_LABEL, item.status)),
+              h('td', null,
+                prepWord(PREP_OBJECT_LABEL, item.objectType) + ' · '
+                + prepWord(PREP_SOURCE_LABEL, item.sourceKind) + ' · '
+                + String(item.path || '')),
             )
           })),
         ),
@@ -1087,7 +1106,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState(null)
       const [busy, setBusy] = React.useState('')
-      const [configKind, setConfigKind] = React.useState('global')
       const [configTab, setConfigTab] = React.useState('global')
       const [configRecipe, setConfigRecipe] = React.useState('gepa-default')
       const [configText, setConfigText] = React.useState('')
@@ -1226,7 +1244,7 @@ window.__ModuleLoader__.load({
       function validateConfig() {
         setBusy('validate')
         prepRpc(sessionId, 'validate', {
-          kind: configKind, id: configRecipe, text: configText,
+          kind: configTab, id: configRecipe, text: configText,
         }).then(function (data) {
           setConfigResult(data)
           say(data.ok ? 'ok' : 'bad', data.ok ? '校验通过' : '校验未通过')
@@ -1236,7 +1254,7 @@ window.__ModuleLoader__.load({
       function saveConfig() {
         setBusy('save')
         prepRpc(sessionId, 'save', {
-          kind: configKind, id: configRecipe, text: configText,
+          kind: configTab, id: configRecipe, text: configText,
           expectedSha: configMeta ? String(configMeta.sha256 || '') : '',
         }).then(function (data) {
           setConfigResult(data)
@@ -1413,7 +1431,8 @@ window.__ModuleLoader__.load({
             ),
           ),
           target ? h('p', { class: 'rsi-hint' },
-            String(target.description || '') + ' · 评测面 ' + String(target.evalProfile)
+            String(target.description || '') + ' · 评测面 '
+            + String(target.evalLabel || target.evalProfile)
             + (target.evalReady ? '（已实现）' : '（未实现，标 exploratory）')
             + ' · 权级 ' + String(target.authority)) : null,
           region ? h('p', { class: 'rsi-hint' }, String(region.description || '')) : null,
@@ -1426,7 +1445,8 @@ window.__ModuleLoader__.load({
               }, h('option', { value: '' }, '（先选循环）'),
                 loops.map(function (item) {
                   return h('option', { key: item.id, value: item.id },
-                    item.id + ' · ' + item.kind + ' · v' + item.version)
+                    item.id + ' · ' + prepWord(PREP_LOOP_KIND_LABEL, item.kind)
+                    + ' · v' + item.version)
                 })),
             ),
             h('label', { class: 'rsi-field' },
@@ -1478,7 +1498,7 @@ window.__ModuleLoader__.load({
             }),
           ),
           h('label', { class: 'rsi-field' },
-            h('span', null, 'User Rules（一行一条）'),
+            h('span', null, '用户补充规则（一行一条）'),
             h('textarea', {
               class: 'rsi-textarea rsi-textarea-sm',
               value: (draft.userRules || []).join('\n'),
@@ -1496,7 +1516,7 @@ window.__ModuleLoader__.load({
               disabled: !canControl,
               onChange: function (event) { patch({ control: event.target.checked }) },
             }),
-            '同时跑一个 baseline 对照臂'
+            '同时跑一个对照臂（baseline）'
             + (canControl ? '' : '（只有搜索循环可用）'),
           ),
         )
@@ -1518,7 +1538,6 @@ window.__ModuleLoader__.load({
                 setConfigMeta(null)
                 setConfigText('')
                 if (item[0] === 'global' || item[0] === 'recipe') {
-                  setConfigKind(item[0])
                   loadConfig(item[0], configRecipe)
                 }
               },
@@ -1532,7 +1551,6 @@ window.__ModuleLoader__.load({
                 onChange: function (event) {
                   setConfigRecipe(event.target.value)
                   setConfigResult(null)
-                  setConfigKind('recipe')
                   loadConfig('recipe', event.target.value)
                 },
               }, boot.recipes.map(function (item) {
@@ -1691,7 +1709,8 @@ window.__ModuleLoader__.load({
           h('p', { class: 'rsi-hint' },
             seed.text
               ? '当前种子：' + String(seed.text.length) + ' 字符 · '
-                + (seed.sha256 || '') + (seed.path ? ' · ' + seed.path : '')
+                + String(seed.sha256 || '').slice(0, 12) + '…'
+                + (seed.path ? ' · ' + seed.path : '')
               : '还没有选种子；GEPA 必须有初始候选文本。'),
         )
       }
@@ -1729,7 +1748,7 @@ window.__ModuleLoader__.load({
               }),
             ),
             h('p', { class: 'rsi-hint' },
-              '其他来源（trace / case / ixn）先经 evolve sample 导入 SampleStore，不能直接当实验样本。'),
+              '其他来源（交互记录、case、ixn）先经 evolve sample 导入 SampleStore，不能直接当实验样本。'),
           ),
           h(PrepSamples, {
             samples: boot.samples || [], role: activeRole, selected: draft.samples,
@@ -1781,7 +1800,8 @@ window.__ModuleLoader__.load({
               + String((generated.materials || {}).verdict || '')),
             h('ul', { class: 'rsi-list-plain' },
               Object.keys(generated.files || {}).map(function (key) {
-                return h('li', { key: key }, key + '：' + String(generated.files[key]))
+                const path = String(generated.files[key])
+                return h('li', { key: key }, path.split('/').pop())
               })),
             h('h4', { class: 'rsi-h4' }, '执行命令'),
             h(PrepCommands, { commands: generated.commands }),
@@ -1811,7 +1831,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('p', { class: 'rsi-scope' },
-          '准备页只写当前授权检出：sleuth.config.yaml、既有 recipe 与运行时准备包；不改 main，也不调用模型。'),
+          '准备页只改当前检出的工作树文件：sleuth.config.yaml、既有 recipe 与运行时准备包；不提交、不推送，也不调用模型。'),
         (boot.warnings || []).length ? h('ul', { class: 'rsi-list-plain rsi-warn' },
           boot.warnings.map(function (item, index) {
             return h('li', { key: 'w' + index }, String(item))
@@ -1982,7 +2002,7 @@ window.__ModuleLoader__.load({
             mode === 'prepare' ? null : h('button', {
               class: 'rsi-btn rsi-btn-primary', type: 'button',
               onClick: function () { setMode('prepare') },
-            }, '准备实验'),
+            }, '准备'),
             h('button', { class: 'rsi-btn', type: 'button', onClick: refresh }, COPY.refresh),
           ),
         ),
@@ -2012,11 +2032,7 @@ window.__ModuleLoader__.load({
             ),
             mode === 'prepare' ? h('div', { class: 'rsi-prep-side' },
               h('p', { class: 'rsi-hint' },
-                '在这份检出里准备实验：选算法、目标与区域，调整配置，绑定种子与样本，检查材料后生成配置和命令。'),
-              h('ul', { class: 'rsi-list-plain' },
-                PREP_STEPS.map(function (item) {
-                  return h('li', { key: item[0] }, item[1])
-                })),
+                '准备页在右侧，按顶部五步走；只改当前检出的工作树文件。'),
             ) : h(CatalogList, {
               mode: mode, experiments: experiments, searches: searches, proposals: proposals,
               selectedKey: activeKey,

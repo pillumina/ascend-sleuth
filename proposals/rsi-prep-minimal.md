@@ -37,12 +37,12 @@ Package 里真正必需的：draft→ExperimentSpec 编译、Seed 冻结与摘�
 ## 3 最小增量
 
 新增 `scripts/rsi_prep.py`（1354 行，含 10 个动作与校验辅助）作为本地准备桥，动作：
-`bootstrap`、`read`（global/recipe/pipelines/seed/sample）、`validate`、`save`、`seed-files`、`effective`、`materials`、`protocol`、`generate`。
-所有写操作限制在：`sleuth.config.yaml`、既有 `config/rsi/recipes/<id>.yaml`、运行时 `.s2-replay/evolve/workspace/prep|backups`。
+`bootstrap`、`read`（global/recipe/pipelines/seed/sample）、`validate`、`save`、`seed-files`、`seed-slice`、`effective`、`materials`、`protocol`、`generate`。
+所有写操作限制在：`sleuth.config.yaml`、既有 `config/rsi/recipes/<id>.yaml`、运行时 `.s2-replay/evolve/workspace/{prep,backups,locks}`。
 
 改 `dsh-plugins/dsh-rsi-observatory/host/index.js`（约 +70 行）：新增一个 `rsi-prep` RPC，把 payload 写临时文件后调用 `scripts/rsi_prep.py <action>`；不改现有 list/detail。
 
-改 `dsh-plugins/dsh-rsi-observatory/lib/client.js`（+1068 行）：左栏新增「准备」模式，五段式页面：
+改 `dsh-plugins/dsh-rsi-observatory/lib/client.js`（新增约 1000 行）：左栏新增「准备」模式，五段式页面：
 1. 算法与目标（Loop/Recipe/Target/Region/名称/Goal/User Rules/对照臂）
 2. 配置（全局 / 算法 recipe / 实验覆盖 / 生效值）
 3. 种子（文件/内联、预览、行截取、摘要）
@@ -53,7 +53,7 @@ Package 里真正必需的：draft→ExperimentSpec 编译、Seed 冻结与摘�
 
 ## 4 验收
 
-- GEPA：选 gepa + recipe + skill/diagnose.routing_hints + Seed + eval 样本，看配置/生效值/材料/Protocol，生成 `experiment.yaml`、`seed.txt`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与命令。
+- GEPA：选 gepa + recipe + skill/diagnose.routing_hints + Seed + eval 样本，看配置/生效值/材料/Protocol，生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与命令。
 - 确定性链路：用生成的 spec 驱动 `ExperimentSession`（测试 scorer，不调模型），写搜索记录，Observatory/导出能读到。
 - 权限：保存只接受两个配置路径；越界路径、非 YAML、sha 冲突拒绝；公共页无写入口。
 - 实际重装插件并重启 DSH 后做界面验收。
