@@ -21,8 +21,8 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 | 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
 | 算法试跑 | 停止原因、candidate pool（arm、parent candidate、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
-| 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立命令与任务卡，不生成 `ExperimentSpec`。每条命令可一键填入输入框 |
-| 资源管理 | 样本一览（id、用途/状态、来源库，可预览）与算法一览（id、类型、目标/角色、对应 recipe）；「接入样本」生成 `sample` 命令、「接入算法」生成给 agent 的任务卡，都只填入输入框，不写库、不改代码 |
+| 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。顶部「从准备包恢复」列出最近 10 个本地包；应用只还原草稿，不自动生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立命令与任务卡，不生成 `ExperimentSpec`。每条命令可一键填入输入框 |
+| 资源管理 | 样本一览（id、用途/状态、来源库，可预览）、算法一览（搜索循环 + proposal policy；AlphaEvolve 标 `proposal policy / non-native`）与准备包一览（id、类型、创建时间、算法/策略、target、状态；可看概览或应用到新建实验）；「接入样本」生成 `sample` 命令、「接入算法」生成给 agent 的任务卡，都只填入输入框，不写库、不改代码 |
 
 阶段是**派生视图**：验证记录是 `attribute` / `select_region` / `select_candidate` / `propose` /
 `execute` / `judge` / `gate` 七段；搜索记录是 `dataset` / `budget` / `candidates` / `stop` 四段。
@@ -122,6 +122,9 @@ python3 scripts/rsi_prep.py bootstrap
 - 样本文件不存 train/dev/eval，角色是实验级绑定；资源管理页不按角色筛选。
 - 交接命令的 `--samples` 是样本文件路径；pilot 只接受 `purpose: evaluation`，core 里的 regression 样本不能直接交接。
 - 生成包写当前检出的运行时目录；换检出或换 `repo` 后，旧准备包的记录不会自动合并。
+- 准备包列表只扫当前检出的 `.s2-replay/evolve/workspace/prep/`；损坏或缺文件的包会列出但不可应用。
+- 应用准备包只还原草稿并生成新的实验名（`<旧 id>-reuse-<YYYYMMDD-HHMM>`），不自动生成、不开跑；旧包的 goal/userRules 若没写进 manifest，载入后为空。
+- AlphaEvolve 的 policy 包与 experiment 包同列；应用后还原 `scenarioPath` 与策略，生成新的任务卡，不走 `ExperimentSpec`。
 
 ## 界面目标
 

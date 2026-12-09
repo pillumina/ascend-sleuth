@@ -245,6 +245,78 @@ class PrepTest(unittest.TestCase):
         self.assertIn("实验任务", data["task"])
         self.assertIn("arms init", data["commands"]["init"])
 
+    def test_list_and_load_prep_bundle(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        listed = prep.action_preps(self.root, self.base)
+        self.assertTrue(listed["ok"])
+        row = next(item for item in listed["preps"]
+                   if item["id"] == "prep-gepa-test")
+        self.assertEqual(row["kind"], "experiment")
+        self.assertEqual(row["loop"], "gepa")
+        self.assertFalse(row["broken"])
+        loaded = prep.action_prep_load(self.root, self.base, {"id": "prep-gepa-test"})
+        self.assertTrue(loaded["ok"], loaded.get("errors"))
+        draft = loaded["draft"]
+        self.assertEqual(draft["loop"], "gepa")
+        self.assertEqual(draft["recipe"], "gepa-default")
+        self.assertEqual(draft["samples"]["eval"], ["S-1"])
+        self.assertEqual(draft["goal"], "验证路由提示改写")
+        self.assertEqual(draft["userRules"], ["不修改 phase 与工具"])
+        self.assertIn("-reuse-", draft["experimentName"])
+        self.assertIn("实验任务", loaded["package"]["task"])
+        self.assertIn("arms init", loaded["package"]["commands"]["init"])
+
+    def test_list_and_load_policy_bundle(self):
+        scenario = self.root / "scenario.json"
+        scenario.write_text(json.dumps({
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "samples": ["S-1"],
+            "candidates": [{
+                "draft": {
+                    "target_kind": "skill",
+                    "target_component": "diagnose.routing_hints",
+                    "summary": "candidate",
+                    "expected": "路由命中",
+                    "risk": "无",
+                    "rollback": "恢复原文",
+                    "change": {"files": ["skills/diagnose/SKILL.md"],
+                               "diff": "+ 路由提示"},
+                },
+                "scores": {"S-1": 1, "objective": 1, "correct": 1},
+            }],
+            "alphaevolve": {"objective": "objective", "correctness": "correct",
+                            "dimensions": {}, "seed": 0},
+        }), encoding="utf-8")
+        draft = self.draft(algorithmKind="policy", policyId="alphaevolve",
+                           scenarioPath="scenario.json", loop="", recipe="",
+                           seed={}, samples={})
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        listed = prep.action_preps(self.root, self.base)
+        row = next(item for item in listed["preps"]
+                   if item["id"] == generated["id"])
+        self.assertEqual(row["kind"], "policy")
+        loaded = prep.action_prep_load(self.root, self.base,
+                                       {"id": generated["id"]})
+        self.assertTrue(loaded["ok"], loaded.get("errors"))
+        self.assertEqual(loaded["draft"]["algorithmKind"], "policy")
+        self.assertEqual(loaded["draft"]["policyId"], "alphaevolve")
+        self.assertIn("--policy alphaevolve", loaded["package"]["commands"]["run"])
+
+    def test_broken_prep_is_listed_but_not_loadable(self):
+        broken = self.base / "workspace" / "prep" / "broken-pack"
+        broken.mkdir(parents=True)
+        (broken / "AGENT-TASK.md").write_text("x", encoding="utf-8")
+        listed = prep.action_preps(self.root, self.base)
+        row = next(item for item in listed["preps"]
+                   if item["id"] == "broken-pack")
+        self.assertTrue(row["broken"])
+        loaded = prep.action_prep_load(self.root, self.base, {"id": "broken-pack"})
+        self.assertFalse(loaded["ok"])
+        self.assertTrue(loaded["errors"])
+
     def test_reapo_prep_adds_eval_role_and_recipe(self):
         # 固定 train 角色的循环不接受 regression/test 训练样本；用 evaluation 样本。
         train = self.root / "eval" / "samples" / "S-1.yaml"

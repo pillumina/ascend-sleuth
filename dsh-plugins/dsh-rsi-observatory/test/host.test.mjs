@@ -179,6 +179,29 @@ test('rsi-prep 放行 runs 动作并原样返回运行列表', async () => {
   assert.ok(runsCall, '应调用准备脚本的 runs 动作')
 })
 
+test('rsi-prep 放行 preps 与 prep-load 动作', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py preps')) {
+      return ok(JSON.stringify({ ok: true, preps: [] }))
+    }
+    if (String(spec.command).includes('rsi_prep.py prep-load')) {
+      return ok(JSON.stringify({ ok: true, draft: { loop: 'gepa' } }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const listed = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'preps', payload: {},
+  })
+  assert.equal(listed.body.result.ok, true)
+  const loaded = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'prep-load', payload: { id: 'gepa-routing-preview' },
+  })
+  assert.equal(loaded.body.result.ok, true)
+  assert.equal(loaded.body.result.value.draft.loop, 'gepa')
+})
+
 test('rsi-prep 拒绝未知动作与未知端点', async () => {
   const shell = makeShell()
   const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })

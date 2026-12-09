@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.13.0'
+    const PLUGIN_VERSION = '0.14.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -278,7 +278,7 @@ window.__ModuleLoader__.load({
       if (mode === 'resources') {
         return h('div', { class: 'rsi-source' },
           h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
-          h('span', null, '数据来源：运行时样本库、eval/samples 与算法注册表'),
+          h('span', null, '数据来源：运行时样本库、eval/samples、算法注册表与本地准备包'),
         )
       }
       return h('div', { class: 'rsi-source' },
@@ -1068,6 +1068,11 @@ window.__ModuleLoader__.load({
       const [materials, setMaterials] = React.useState(null)
       const [protocol, setProtocol] = React.useState(null)
       const [generated, setGenerated] = React.useState(null)
+      const [preps, setPreps] = React.useState([])
+      const [prepChoice, setPrepChoice] = React.useState('')
+      const [prepOpen, setPrepOpen] = React.useState(false)
+      const [prepBusy, setPrepBusy] = React.useState('')
+      const [prepError, setPrepError] = React.useState('')
 
       function say(kind, text) {
         setNotice({ kind: kind, text: String(text || '') })
@@ -1119,6 +1124,44 @@ window.__ModuleLoader__.load({
         })
         return function () { alive = false }
       }, [sessionId])
+
+      React.useEffect(function () {
+        let alive = true
+        prepRpc(sessionId, 'preps').then(function (data) {
+          if (!alive) return
+          if (data && data.ok) setPreps(data.preps || [])
+          else setPrepError((data && data.error && data.error.message) || '准备包读不出')
+        }).catch(function (failure) {
+          if (alive) setPrepError(String((failure && failure.message) || failure))
+        })
+        return function () { alive = false }
+      }, [sessionId])
+
+      function applyPrep(id) {
+        setPrepBusy(id)
+        setPrepError('')
+        prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
+          if (!data || !data.ok) {
+            setPrepError((data && data.errors || []).join('；')
+              || (data && data.error && data.error.message) || '准备包应用失败')
+            return
+          }
+          const next = data.draft
+          setDraft(next)
+          savePrepDraft(next, boot && boot.root)
+          setConfigRecipe(String(next.recipe || ((boot.recipes || [])[0] || {}).id || ''))
+          setOverrideText(JSON.stringify((next.override || {}).params || {}, null, 2))
+          setOverrideBudget(JSON.stringify((next.override || {}).budget || {}, null, 2))
+          setOverrideSeed(Number((next.override || {}).seed || 0))
+          setSeedMode(next.seed && next.seed.kind === 'inline' ? 'inline' : 'file')
+          setSampleRole((prepRoles(boot, next))[0] || 'eval')
+          setGenerated(data.package || null)
+          setStep('algorithm')
+          say('ok', '已应用准备包 ' + String(id) + '，改完后再点生成实验配置。')
+        }).catch(function (failure) {
+          setPrepError(String((failure && failure.message) || failure))
+        }).finally(function () { setPrepBusy('') })
+      }
 
       if (error) {
         return h('div', { class: 'rsi-prep' },
@@ -1389,6 +1432,9 @@ window.__ModuleLoader__.load({
             return
           }
           setGenerated(data)
+          prepRpc(sessionId, 'preps').then(function (listed) {
+            if (listed && listed.ok) setPreps(listed.preps || [])
+          }).catch(function () {})
           say('ok', '已生成准备包：' + String(data.dir))
         }).catch(fail).finally(function () { setBusy('') })
       }
@@ -1910,7 +1956,37 @@ window.__ModuleLoader__.load({
               '检出 ' + String(boot.root) + ' · 起始提交 ' + String(boot.head || 'unknown')
               + ' · 配置 ' + String((boot.config || {}).path || '')),
           ),
+          h('div', { class: 'rsi-actions' },
+            h('button', {
+              class: 'rsi-btn', type: 'button',
+              onClick: function () { setPrepOpen(!prepOpen) },
+            }, '从准备包恢复'),
+          ),
         ),
+        prepOpen ? h('div', { class: 'rsi-prep-block' },
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '最近 10 个准备包'),
+              h('select', {
+                class: 'rsi-select', value: prepChoice,
+                onChange: function (event) { setPrepChoice(event.target.value) },
+              }, h('option', { value: '' }, '（先选准备包）'),
+                preps.slice(0, 10).map(function (item) {
+                  return h('option', { key: item.id, value: item.id },
+                    item.id + ' · ' + String(item.kind) + ' · ' + formatAt(item.createdAt))
+                })),
+            ),
+            h('div', { class: 'rsi-actions' },
+              h('button', {
+                class: 'rsi-btn rsi-btn-primary', type: 'button',
+                disabled: !prepChoice || prepBusy !== '',
+                onClick: function () { applyPrep(prepChoice) },
+              }, '应用'),
+            ),
+          ),
+          prepError ? h('p', { class: 'rsi-warn' }, prepError) : null,
+          !preps.length ? h('p', { class: 'rsi-hint' }, '还没有本地准备包。') : null,
+        ) : null,
         h('p', { class: 'rsi-scope' },
           '准备页只改当前检出的工作树文件：sleuth.config.yaml、既有 recipe 与运行时准备包；不提交、不推送，也不调用模型。'),
         (boot.warnings || []).length ? h('ul', { class: 'rsi-list-plain rsi-warn' },
@@ -2271,18 +2347,93 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState('')
       const [preview, setPreview] = React.useState(null)
       const [previewError, setPreviewError] = React.useState('')
+      const [preps, setPreps] = React.useState([])
+      const [prepError, setPrepError] = React.useState('')
+      const [prepBusy, setPrepBusy] = React.useState('')
+      const [prepDetail, setPrepDetail] = React.useState(null)
+      const [prepLimit, setPrepLimit] = React.useState(50)
+      const [policyCommand, setPolicyCommand] = React.useState('')
       const samples = boot.samples || []
       const loops = boot.loops || []
+      const policies = boot.proposalPolicies || []
       const recipes = boot.recipes || []
       const sources = boot.sampleSources || []
       const current = SAMPLE_COMMANDS.find(function (item) { return item.id === kind }) || SAMPLE_COMMANDS[0]
       const command = current.template(String(arg || '').trim() || current.arg)
+
+      function loadPreps() {
+        setPrepError('')
+        prepRpc(sessionId, 'preps').then(function (data) {
+          if (data && data.ok) setPreps(data.preps || [])
+          else setPrepError((data && data.error && data.error.message) || '准备包读不出')
+        }).catch(function (failure) {
+          setPrepError(String((failure && failure.message) || failure))
+        })
+      }
+
+      React.useEffect(loadPreps, [sessionId])
+
+      function openPrep(id) {
+        setPrepBusy(id)
+        setPrepError('')
+        prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
+          if (data && data.ok) {
+            setPrepDetail(data)
+            return
+          }
+          if (data && data.prep) {
+            setPrepDetail({
+              prep: data.prep,
+              package: { files: data.prep.files || {}, commands: {}, task: '' },
+              warnings: [],
+            })
+          }
+          setPrepError((data && data.errors || []).join('；')
+            || (data && data.error && data.error.message) || '准备包打开失败')
+        }).catch(function (failure) {
+          setPrepError(String((failure && failure.message) || failure))
+        }).finally(function () { setPrepBusy('') })
+      }
+
+      function applyPrep(id) {
+        setPrepBusy(id)
+        setPrepError('')
+        prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
+          if (!data || !data.ok) {
+            setPrepError((data && data.errors || []).join('；')
+              || (data && data.error && data.error.message) || '准备包应用失败')
+            return
+          }
+          savePrepDraft(data.draft, boot.root)
+          setPrepDetail(data)
+          if (props.onOpenPrepare) props.onOpenPrepare()
+        }).catch(function (failure) {
+          setPrepError(String((failure && failure.message) || failure))
+        }).finally(function () { setPrepBusy('') })
+      }
       function fillSample() {
         setNotice(fillNotice(fillComposer(command)))
       }
       function fillAlgorithm() {
         setNotice(fillNotice(fillComposer(algorithmTask(algorithm))))
       }
+      const algorithmRows = loops.map(function (item) {
+        return {
+          id: item.id, version: item.version, kind: item.kind,
+          targets: item.targets || [], roles: item.roles || [],
+          recipes: recipes.filter(function (recipe) {
+            return String(recipe.loop) === String(item.id)
+          }).map(function (recipe) { return String(recipe.id) }),
+          policy: false, command: '',
+        }
+      }).concat(policies.map(function (item) {
+        return {
+          id: item.id, version: '', kind: 'proposal policy / non-native',
+          targets: [], roles: [], recipes: [], policy: true,
+          command: String(item.command || ''),
+        }
+      }))
+
       function previewSample(id) {
         setPreviewError('')
         prepRpc(sessionId, 'read', { kind: 'sample', id: id }).then(function (data) {
@@ -2297,8 +2448,8 @@ window.__ModuleLoader__.load({
           h('div', null,
             h('h2', { class: 'rsi-h2' }, '资源管理'),
             h('p', { class: 'rsi-meta' },
-              '样本 ' + String(samples.length) + ' 条 · 算法 ' + String(loops.length) + ' 个 · recipe '
-              + String(recipes.length) + ' 份'),
+              '样本 ' + String(samples.length) + ' 条 · 算法 ' + String(loops.length + policies.length)
+              + ' 个 · recipe ' + String(recipes.length) + ' 份'),
           ),
         ),
         h('p', { class: 'rsi-scope' },
@@ -2340,28 +2491,109 @@ window.__ModuleLoader__.load({
         ),
         h('div', { class: 'rsi-prep-card rsi-card' },
           h('h3', { class: 'rsi-h3' }, '算法一览'),
-          loops.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
-                                    'aria-label': '算法列表' },
+          algorithmRows.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                                            'aria-label': '算法列表' },
             h('table', { class: 'rsi-table' },
               h('thead', null, h('tr', null,
                 h('th', { scope: 'col' }, '算法'),
                 h('th', { scope: 'col' }, '类型'),
                 h('th', { scope: 'col' }, '目标 / 角色'),
                 h('th', { scope: 'col' }, 'recipe'),
+                h('th', { scope: 'col' }, '操作'),
               )),
-              h('tbody', null, loops.map(function (item) {
-                const names = recipes.filter(function (recipe) {
-                  return String(recipe.loop) === String(item.id)
-                }).map(function (recipe) { return String(recipe.id) })
+              h('tbody', null, algorithmRows.map(function (item) {
                 return h('tr', { key: item.id },
-                  h('td', null, String(item.id) + ' · v' + String(item.version)),
+                  h('td', null, String(item.id) + (item.version ? ' · v' + String(item.version) : '')),
                   h('td', null, String(item.kind)),
-                  h('td', null, (item.targets || []).join('、') + ' / '
-                    + ((item.roles || []).join('、') || '—')),
-                  h('td', null, names.join('、') || '—'),
+                  h('td', null, (item.targets.join('、') || '—') + ' / '
+                    + (item.roles.join('、') || '—')),
+                  h('td', null, item.recipes.join('、') || '—'),
+                  h('td', null, item.policy ? h('button', {
+                    class: 'rsi-link', type: 'button',
+                    onClick: function () { setPolicyCommand(item.command) },
+                  }, '查看命令') : '—'),
                 )
               })),
             )) : h('p', { class: 'rsi-hint' }, '没有已登记的算法。'),
+          policyCommand ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' }, '非原生策略命令'),
+            h('pre', { class: 'rsi-pre rsi-pre-sm' }, policyCommand),
+          ) : null,
+        ),
+        h('div', { class: 'rsi-prep-card rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '准备包一览'),
+          h('p', { class: 'rsi-hint' },
+            '本地运行时准备包；应用只还原草稿，不自动生成，也不开跑。'),
+          preps.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                                    'aria-label': '准备包列表' },
+            h('table', { class: 'rsi-table' },
+              h('thead', null, h('tr', null,
+                h('th', { scope: 'col' }, '准备包'),
+                h('th', { scope: 'col' }, '类型'),
+                h('th', { scope: 'col' }, '创建时间'),
+                h('th', { scope: 'col' }, '算法 / 策略'),
+                h('th', { scope: 'col' }, 'target'),
+                h('th', { scope: 'col' }, '状态'),
+                h('th', { scope: 'col' }, '操作'),
+              )),
+              h('tbody', null, preps.slice(0, prepLimit).map(function (item) {
+                return h('tr', { key: item.id },
+                  h('td', null, h('button', {
+                    class: 'rsi-link', type: 'button',
+                    onClick: function () { openPrep(item.id) },
+                  }, String(item.id))),
+                  h('td', null, String(item.kind)),
+                  h('td', null, formatAt(item.createdAt)),
+                  h('td', null, String(item.loop || item.policy || '—')),
+                  h('td', null, String(item.target || '—')),
+                  h('td', null, item.broken ? '损坏' : ({
+                    new: '未运行', running: '进行中', done: '已完成',
+                  }[item.status] || String(item.status || '—'))),
+                  h('td', null,
+                    h('button', {
+                      class: 'rsi-link', type: 'button', disabled: prepBusy !== '',
+                      onClick: function () { openPrep(item.id) },
+                    }, '概览'),
+                    ' ',
+                    h('button', {
+                      class: 'rsi-link', type: 'button',
+                      disabled: prepBusy !== '' || item.broken,
+                      onClick: function () { applyPrep(item.id) },
+                    }, '应用')),
+                )
+              })),
+            )) : h('p', { class: 'rsi-hint' }, '还没有本地准备包。'),
+          preps.length > prepLimit ? h('div', { class: 'rsi-actions' },
+            h('button', {
+              class: 'rsi-btn', type: 'button',
+              onClick: function () { setPrepLimit(prepLimit + 50) },
+            }, '加载更多（还有 ' + String(preps.length - prepLimit) + ' 个）'),
+          ) : null,
+          prepError ? h('p', { class: 'rsi-warn' }, prepError) : null,
+          prepDetail ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' }, '准备包 ' + String(prepDetail.prep.id) + ' 概览'),
+            h('p', { class: 'rsi-hint' },
+              String(prepDetail.prep.kind) + ' · ' + String(prepDetail.prep.path || '')
+              + ' · ' + String(prepDetail.prep.status || '')),
+            (prepDetail.prep.errors || []).length ? h('ul', { class: 'rsi-list-plain rsi-warn' },
+              prepDetail.prep.errors.map(function (item, index) {
+                return h('li', { key: 'e' + index }, String(item))
+              })) : null,
+            h('ul', { class: 'rsi-list-plain' },
+              Object.keys(prepDetail.package.files || {}).map(function (key) {
+                return h('li', { key: key }, String(prepDetail.package.files[key]))
+              })),
+            h('h4', { class: 'rsi-h4' }, '命令'),
+            h(PrepCommands, { commands: prepDetail.package.commands }),
+            h('h4', { class: 'rsi-h4' }, '任务卡'),
+            h('pre', { class: 'rsi-pre' }, String(prepDetail.package.task || '')),
+            h('div', { class: 'rsi-actions' },
+              h('button', {
+                class: 'rsi-btn rsi-btn-primary', type: 'button',
+                disabled: prepBusy !== '' || prepDetail.prep.broken,
+                onClick: function () { applyPrep(prepDetail.prep.id) },
+              }, '应用到新建实验')),
+          ) : null,
         ),
         h('div', { class: 'rsi-prep-card rsi-card' },
           h('h3', { class: 'rsi-h3' }, '接入样本'),
@@ -2724,7 +2956,10 @@ window.__ModuleLoader__.load({
               ? (bootError
                 ? h(ErrorState, { message: bootError, onRefresh: refresh })
                 : boot
-                  ? h(ResourcesPanel, { sessionId: sessionId, boot: boot })
+                  ? h(ResourcesPanel, {
+                    sessionId: sessionId, boot: boot,
+                    onOpenPrepare: function () { setMode('prepare') },
+                  })
                   : h('div', { class: 'rsi-text' }, '正在读取样本与算法…'))
               : null,
           ),

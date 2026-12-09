@@ -16,6 +16,8 @@
   materials   {draft}             材料准备状态
   protocol    {draft}             实验约束
   generate    {draft}             生成 ExperimentSpec、简报与命令
+  preps                           列出本地准备包（含策略卡与损坏包）
+  prep-load   {id}                读取准备包并还原成草稿
   runs                            扫描准备包的运行登记，列出进行中的搜索
 
 退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
@@ -1068,6 +1070,8 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "root": str(root),
         "head": _git_head(root),
+        "goal": goal,
+        "userRules": rules,
         "scenarioSha256": sha256_text(scenario_text),
         "sourceScenario": rel_path(root, scenario_path),
         "files": {
@@ -1285,9 +1289,13 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     manifest = {
         "schema": PREP_SCHEMA,
         "id": prep_id,
+        "kind": "experiment",
         "createdAt": created,
         "root": str(root),
         "head": head,
+        "goal": str(draft.get("goal") or "").strip(),
+        "userRules": [str(item).strip() for item in draft.get("userRules") or []
+                      if str(item).strip()],
         "specSha256": sha256_text(spec_text),
         "seedSha256": seed_sha,
         "policySha256": sha256_text(policy_text),
@@ -1634,6 +1642,239 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
     return row
 
 
+def _prep_root(base: Path) -> Path:
+    return base / "workspace" / "prep"
+
+
+def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _prep_status(bundle: Path) -> str:
+    run = _read_json(bundle / "run.json")
+    if run:
+        if run.get("finished_at") or run.get("finishedAt"):
+            return "done"
+        return "running"
+    if (bundle / "state.json").is_file():
+        return "running"
+    return "new"
+
+
+def _reuse_id(old_id: str) -> str:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    suffix = "-reuse-" + stamp
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", str(old_id or "prep")).strip("-._")
+    stem = (stem or "prep")[:max(1, 64 - len(suffix))]
+    return (stem + suffix)[:64]
+
+
+def _prep_row(root: Path, base: Path, bundle: Path) -> Dict[str, Any]:
+    manifest = _read_json(bundle / "manifest.json") or {}
+    kind = str(manifest.get("kind") or "")
+    if not kind:
+        kind = "policy" if (bundle / "scenario.json").is_file() else "experiment"
+    row: Dict[str, Any] = {
+        "id": bundle.name,
+        "kind": kind,
+        "createdAt": str(manifest.get("createdAt") or ""),
+        "loop": "",
+        "policy": str(manifest.get("policy") or ""),
+        "target": "",
+        "component": "",
+        "status": _prep_status(bundle),
+        "files": dict(manifest.get("files") or {}),
+        "broken": False,
+        "errors": [],
+        "path": rel_path(root, bundle),
+    }
+    if not row["createdAt"]:
+        try:
+            row["createdAt"] = datetime.fromtimestamp(
+                bundle.stat().st_mtime, tz=timezone.utc).replace(
+                    microsecond=0).isoformat()
+        except OSError:
+            pass
+    if not manifest:
+        row["broken"] = True
+        row["errors"].append("缺 manifest.json")
+    required = (["scenario.json", "AGENT-TASK.md", "manifest.json"]
+                if kind == "policy" else
+                ["experiment.yaml", "seed.txt", "policy.yaml", "protocol.md",
+                 "AGENT-TASK.md", "manifest.json"])
+    missing = [name for name in required if not (bundle / name).is_file()]
+    if missing:
+        row["broken"] = True
+        row["errors"].append("缺文件：" + "、".join(missing))
+    if kind == "experiment" and (bundle / "experiment.yaml").is_file():
+        try:
+            raw = yaml.safe_load(read_text(bundle / "experiment.yaml"))
+            spec = ExperimentSpec.from_dict(raw if isinstance(raw, dict) else {})
+            row["target"] = spec.target
+            row["component"] = spec.component
+            primary = spec.primary_arm or (spec.arms[0].name if spec.arms else "")
+            arm = next((item for item in spec.arms if item.name == primary),
+                       spec.arms[0] if spec.arms else None)
+            row["loop"] = arm.loop if arm is not None else ""
+        except Exception as exc:
+            row["broken"] = True
+            row["errors"].append(f"experiment.yaml 读不出：{exc}")
+    if kind == "policy":
+        row["loop"] = ""
+        row["policy"] = row["policy"] or "alphaevolve"
+    return row
+
+
+def _prep_commands_for(root: Path, base: Path, bundle: Path, kind: str,
+                       row: Dict[str, Any]) -> Dict[str, str]:
+    if kind == "policy":
+        scenario = bundle / "scenario.json"
+        policy = row.get("policy") or "alphaevolve"
+        return {
+            "run": _python_cmd() + " scripts/evolve.py experiment search"
+                   + " --root " + _q(root)
+                   + " --scenario " + _q(scenario)
+                   + " --policy " + policy
+                   + " --archive " + _q(bundle / "proposals.jsonl"),
+        }
+    return _commands(root, bundle / "experiment.yaml", bundle / "state.json",
+                     bundle / "policy.yaml")
+
+
+def action_preps(root: Path, base: Path) -> Dict[str, Any]:
+    """列出当前检出运行时目录里的准备包；坏包也列，交给面板标损坏。"""
+    prep_root = _prep_root(base)
+    rows: List[Dict[str, Any]] = []
+    if prep_root.is_dir():
+        for bundle in sorted(prep_root.iterdir()):
+            if not bundle.is_dir() or bundle.name.startswith("."):
+                continue
+            try:
+                rows.append(_prep_row(root, base, bundle))
+            except Exception as exc:
+                rows.append({
+                    "id": bundle.name, "kind": "unknown", "createdAt": "",
+                    "loop": "", "policy": "", "target": "", "component": "",
+                    "status": "unknown", "files": {}, "broken": True,
+                    "errors": [f"读取失败：{exc}"],
+                    "path": rel_path(root, bundle),
+                })
+    rows.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+    return {"ok": True, "schema": PREP_SCHEMA, "preps": rows,
+            "root": str(root), "base": str(base)}
+
+
+def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    prep_id = str(payload.get("id") or "")
+    if not NAME_RE.match(prep_id):
+        return {"ok": False, "errors": ["准备包 id 不合法"]}
+    prep_root = _prep_root(base).resolve()
+    bundle = (prep_root / prep_id).resolve()
+    if bundle.parent != prep_root or not bundle.is_dir():
+        return {"ok": False, "errors": [f"没有准备包 {prep_id!r}"]}
+    row = _prep_row(root, base, bundle)
+    if row["broken"]:
+        return {"ok": False, "errors": row["errors"], "prep": row}
+    manifest = _read_json(bundle / "manifest.json") or {}
+    kind = str(row.get("kind") or "experiment")
+    warnings: List[str] = []
+    if kind == "policy":
+        scenario_path = bundle / "scenario.json"
+        source = str(manifest.get("sourceScenario") or "")
+        source_path = None
+        if source:
+            try:
+                candidate = inside(root, source)
+                if candidate.is_file():
+                    source_path = candidate
+            except PrepError:
+                source_path = None
+        if source_path is not None:
+            scenario_path = source_path
+        else:
+            warnings.append("原场景文件不存在，使用包内冻结副本。")
+        scenario = _read_json(scenario_path) or {}
+        draft = {
+            "experimentName": _reuse_id(prep_id),
+            "target": str(scenario.get("target_kind") or "skill"),
+            "component": str(scenario.get("target_component") or ""),
+            "algorithmKind": "policy",
+            "policyId": str(manifest.get("policy") or "alphaevolve"),
+            "scenarioPath": rel_path(root, scenario_path),
+            "loop": "", "recipe": "", "seed": {}, "samples": {},
+            "override": {"params": {}, "budget": {}, "seed": 0},
+            "control": False, "evalRole": "",
+            "goal": str(manifest.get("goal") or ""),
+            "userRules": list(manifest.get("userRules") or []),
+        }
+    else:
+        try:
+            raw = yaml.safe_load(read_text(bundle / "experiment.yaml"))
+            spec = ExperimentSpec.from_dict(raw if isinstance(raw, dict) else {})
+            spec.validate()
+        except Exception as exc:
+            return {"ok": False, "errors": [f"experiment.yaml 校验失败：{exc}"],
+                    "prep": row}
+        primary = spec.primary_arm or (spec.arms[0].name if spec.arms else "")
+        arm = next((item for item in spec.arms if item.name == primary),
+                   spec.arms[0] if spec.arms else None)
+        if arm is None:
+            return {"ok": False, "errors": ["准备包没有 arm"], "prep": row}
+        seed_text = read_text(bundle / "seed.txt")
+        draft = {
+            "experimentName": _reuse_id(prep_id),
+            "target": spec.target,
+            "component": spec.component,
+            "algorithmKind": "loop",
+            "policyId": "",
+            "scenarioPath": "",
+            "loop": arm.loop,
+            "recipe": str(arm.recipe or ""),
+            "seed": {"kind": "inline", "text": seed_text},
+            "samples": {key: list(value) for key, value in spec.samples.items()},
+            "override": {
+                "params": dict(arm.params),
+                "budget": dict(arm.budget),
+                "seed": int(spec.seed or 0),
+            },
+            "control": any(item.name == "control" and item.loop == "baseline"
+                           for item in spec.arms),
+            "evalRole": spec.eval_role,
+            "goal": str(manifest.get("goal") or ""),
+            "userRules": list(manifest.get("userRules") or []),
+        }
+        seen = set()
+        try:
+            store = SampleStore(base=base)
+            for ids in spec.samples.values():
+                for sample_id in ids:
+                    if sample_id in seen:
+                        continue
+                    seen.add(sample_id)
+                    try:
+                        store.require(sample_id)
+                    except StoreError:
+                        warnings.append(f"样本 {sample_id} 已不在样本库，载入后需要重选。")
+        except StoreError:
+            pass
+    files = row.get("files") or {}
+    task_path = bundle / "AGENT-TASK.md"
+    task = read_text(task_path) if task_path.is_file() else ""
+    commands = _prep_commands_for(root, base, bundle, kind, row)
+    package = {
+        "ok": True, "kind": kind, "id": prep_id,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": files, "commands": commands, "task": task,
+        "manifest": manifest, "schema": PREP_SCHEMA,
+    }
+    return {"ok": True, "schema": PREP_SCHEMA, "prep": row, "draft": draft,
+            "package": package, "warnings": warnings}
+
+
 def action_runs(root: Path, base: Path) -> Dict[str, Any]:
     """扫描准备包的 ``run.json``，给面板读进行中的运行；坏掉的一条只跳过。"""
     checkout = base.parent.parent
@@ -1667,6 +1908,8 @@ ACTIONS = {
     "materials": action_materials,
     "protocol": action_protocol,
     "generate": action_generate,
+    "preps": lambda root, base, payload: action_preps(root, base),
+    "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
 }
 

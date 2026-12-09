@@ -557,6 +557,23 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
   }
 })
 
+test('资源管理把非原生策略并入算法一览并留准备包入口', () => {
+  const { plugin } = loadPlugin()
+  const boot = {
+    samples: [], sampleSources: [], recipes: [],
+    loops: [{ id: 'gepa', version: 1, kind: 'search', targets: ['skill'],
+              roles: ['eval'] }],
+    proposalPolicies: [{ id: 'alphaevolve', label: 'AlphaEvolve 提案选择',
+                         description: '按分箱选精英', command: 'experiment search' }],
+  }
+  const text = textOf(plugin.__test.ResourcesPanel({
+    sessionId: 's1', boot: boot,
+  }))
+  assert.match(text, /alphaevolve/)
+  assert.match(text, /proposal policy \/ non-native/)
+  assert.match(text, /准备包一览/)
+})
+
 test('准备页把非原生策略放进算法下拉并给独立场景入口', () => {
   const { plugin } = loadPlugin()
   const boot = {
@@ -589,6 +606,7 @@ test('准备页把非原生策略放进算法下拉并给独立场景入口', ()
   }))
   assert.match(text, /AlphaEvolve 提案选择/)
   assert.match(text, /场景文件路径/)
+  assert.match(text, /从准备包恢复/)
   const check = textOf(plugin.__test.PrepPanel({
     sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: 'check',
   }))
