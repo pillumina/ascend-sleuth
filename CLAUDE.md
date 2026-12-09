@@ -53,11 +53,9 @@ ascend-sleuth 是昇腾 NPU 训练/推理问题的 Agent Skills 诊断系统。�
 - **私有面脱敏**：`knowledge/` 与 `postmortems/` 含客户数据，入库前脱敏；`src-code/` 只作本地分析缓存，知识库只记结论 + `source_ref` 指针。
 - **No more than 2 consecutive failed case attempts** — fall back to human on the third.
 - **Log clipping is mandatory.** 只把失败段日志 + 报错栈尾贴进上下文；完整 profiler 数据会撑爆约 120K token 的推理甜点区。
-- **人读文本行文**：写任何给人看或给人审的文本按 `docs/spec/writing-norms.md`；一段只放一件事（文件一段 ≤200 字，回复一段 ≤3 句）；动笔前读其 §1，提交前把改动段落对照 §1 再走一遍；改动碰到人读文本时，预核另给可读性、逻辑性、黑话三项判定。机械可判的切片在各面自己的门里，不替代独立预核。五类高频自查：① 新简称/字段名/枚举值首次出现给中文含义；② 无比喻拟人；③ 无强调副词与自我评价；④ 同一事物不两个名字；⑤ 引用结论给出处（`文件:行号`、命令或编号）。
+- **人读文本行文**：写任何给人看或给人审的文本按 `docs/spec/writing-norms.md`；一段只放一件事，按内容分段，不按字数或句数截断；动笔前读其「输出场景与适用边界」及 §1；解释陌生机制或配置时按需读 §7。提交前把改动段落对照 §1 再走一遍；改动碰到人读文本时，预核另给可读性、逻辑性、黑话三项判定。机械可判的切片在各面自己的门里，不替代独立预核。五类高频自查：① 陌生简称说明实际作用，对方已理解的不重复解释；② 类比须有真实机制与边界；③ 无强调副词与自我评价；④ 同一事物不两个名字；⑤ 引用结论给出处（`文件:行号`、命令或编号）。
 - **代号有生存范围**：`docs/glossary.yaml` 每条带 `scope`；越界由 `scripts/render_review_summary.py --scan` 报出。`docs/adr/` 与 `proposals/` 豁免。
-- **回复口吻**：开口直接说结论——一句话说完结果，或一句话说完接下来做什么，不要写「先说结论」「下面分三点」这类提示词。之后按顺序写这三段：怎么做、取舍与风险、要你确认的点；没有的段跳过，段名也不写进回复——这三段是骨架，不是标题。「怎么做」只写步骤与命令，不复述开头那句；能自己定的决定自己定、把依据写出来，只有你替不了的才留到第三段。一句话能答完的问题，说完就停。
-  内部代号与只有读过 `docs/` 才这么说的词，第一次出现都要先写中文含义，代号放括号里；能说「数怎么算」就不说「口径」，能说「看什么」就不说「判据」。
-  「首先」「其次」「值得注意的是」「总而言之」这类词，划掉后句子仍然成立，就该删；「已如实标注」「严格遵循」这类自我评价直接删。原值照抄：字段值与枚举、路径与命令、报错原文、`文件:行号`、编号与数字、算子名、已成术语的比喻（如「体检」）。
+- **回复口吻**：围绕当前问题把发生的事、解释它的证据与下一步连起来；实验或方案说明哪些证据改变选择，能判断时给建议及条件，不机械分栏。陌生机制先用具体场景建立理解，再说明相关组件如何处理数据；需要配置时把设置与运行结果连起来，给可修改的内容和实现限制。只选当前理解和决定必需的信息，其余留待追问；只问命令就直接给命令。比较项用表，修改用代码块，步骤或关系按需要用列表/图，不把复杂配置压进长段落，也不套固定教学模板。语言自然专业，不用抽象名词或刻意口语、隐喻替代准确判断。完整策略与例子在行文规范。事实、推断、假设示例与建议分清；交接先核证据，不照抄上一位 agent 的措辞。字段、路径、命令、错误码与数值原样保留。
 - **Check-admission criterion (what deserves CI):** only rules that are ①mechanically checkable, ②have deterministic consequences, ③proven recurrent (failed ≥2×) go into CI. Judgmental norms stay as execution instructions + review spot-checks — never fake-hardened (原则六).
 - **生成物归主干**：索引等生成物由合入后的主干 job 重建，PR 只交源文件（`generated-guard` 挡手改）。没有重建流水线的部署必须保留旧纪律或手动跑 `scripts/rebuild_generated.py --sync`，否则新 case 不进索引。
 - **Git gating:** KB changes land via PR — triage labels, `kb/high-risk` dual sign-off, CODEOWNERS review（见 `docs/guide/git-workflow.md`）；knowledge dirs never merge from upstream。
