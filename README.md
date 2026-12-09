@@ -20,7 +20,7 @@
 
 定位结束后，新知识进待审队列，每周例行维护去重、升格为 case，同类问题下次直接命中。共性另归纳成先验知识。系统也按使用记录演进：未命中、执行出错、条目过期先记为 signal；深度轮只分诊，确定性 bug 走回归测试，内容缺口走内容 skill，行为质量才显式进入实验，高风险改动另做授权。所有改动最终仍走 PR 人审。
 
-skill 按 [Agent Skills](https://agentskills.io/) 标准打包。可在 pi、Claude Code、Codex、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
+skill 按 [Agent Skills](https://agentskills.io/) 标准打包。可在 pi、Claude Code、Codex、MiniMax Code、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
 
 ## 快速开始
 
@@ -32,7 +32,7 @@ cd ascend-sleuth
 python3 scripts/enable_agent_skills.py
 ```
 
-脚本检测本机已安装的 agent，为它们建项目级 skills 链接（幂等，可重复执行）。Linux 与 macOS 上 DSH 不跑这个脚本也够用：`.dsh/skills` 是仓库跟踪的 symlink，clone 后即可用。`git pull` 更新 SKILL.md 即时生效。
+脚本检测本机已安装的 agent，为它们建项目级 skills 链接（幂等，可重复执行）。MiniMax Code 的项目级 skill 根是 `.minimax/skills`，脚本按同款相对链接指向仓库的 `skills/`。Linux 与 macOS 上 DSH 不跑这个脚本也够用：`.dsh/skills` 是仓库跟踪的 symlink，clone 后即可用。`git pull` 更新 SKILL.md 即时生效。
 
 Windows 上 Git 默认不还原 symlink，`.dsh/skills` 会落成文本文件，agent 发现不了 skills；脚本会把它建好，细节见 [windows-setup.md](docs/guide/windows-setup.md)。
 

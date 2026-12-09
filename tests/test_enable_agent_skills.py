@@ -91,5 +91,39 @@ class EnableAgentSkillsTest(unittest.TestCase):
         self.assertIn("✅ 正常", out)
 
 
+class AgentRegistryTest(unittest.TestCase):
+    """真实名单的钉子：agent 漏配目录或命令时，这里先红。
+
+    名单里的目录名同时是 `--agents` 的取值，两处对不上时使用者照着文档敲名字会得到
+    「不认识的名字」。名单改动必须同步改这两处。
+    """
+
+    def test_minimax_code_is_registered(self):
+        entry = next((a for a in EAS.AGENTS if a[1] == ".minimax"), None)
+        self.assertIsNotNone(entry, EAS.AGENTS)
+        self.assertEqual(entry[0], "MiniMax Code")
+        self.assertEqual(entry[2], "mcode")
+
+    def test_minimax_code_link_is_created_by_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skills = root / "skills"
+            (skills / "diagnose").mkdir(parents=True)
+            (skills / "diagnose" / "SKILL.md").write_text("x", encoding="utf-8")
+            saved = (EAS.REPO_DIR, EAS.SKILLS_DIR, EAS.AGENTS)
+            EAS.REPO_DIR = root
+            EAS.SKILLS_DIR = skills
+            EAS.AGENTS = [("MiniMax Code", ".minimax", "mcode")]
+            try:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = EAS.main(["--agents", "minimax"])
+            finally:
+                EAS.REPO_DIR, EAS.SKILLS_DIR, EAS.AGENTS = saved
+            self.assertEqual(code, 0, out.getvalue())
+            link = root / ".minimax" / "skills"
+            self.assertTrue(EAS.points_to(link, skills), out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

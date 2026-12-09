@@ -8,13 +8,15 @@ skills/ 的目录副本而非链接，之后 git pull 更新 SKILL.md 不再同�
 Windows 分支先试真 symlink（需 Developer Mode），失败退到 `mklink /J`（junction，免管理员）。
 
 检测策略（两检测，覆盖主流场景）：
-  - 配置目录存在（~/.dsh、~/.claude 等六家）——装了 agent 并用过即有目录，是最可靠的信号；
-  - 或命令可执行（dsh、claude 等六家）——CLI 版即使目录不在默认位置也能命中。
+  - 配置目录存在（~/.dsh、~/.claude、~/.minimax 等七家）——装了 agent 并用过即有目录，是最可靠的信号；
+  - 或命令可执行（dsh、claude、mcode 等七家）——CLI 版即使目录不在默认位置也能命中。
   两者皆无 → 该 agent 未检测到（不建；可用 --all 或 --agents 手动指定），
   Windows 上逐个打印跳过的原因。
 `.dsh` 是例外：`.dsh/skills` 是本仓自己跟踪的条目，任何模式（含 --agents）都修，不参与检测。
   DSH Desktop 的 home 不在 ~/.dsh、不装 dsh 命令，两条检测都不成立；而 Windows clone 下
   它落成内容为 `../skills` 的文本文件，正是必须修的那一个。
+`.minimax` 参与检测：MiniMax Code 的项目级 skill 根是 `.minimax/skills`，这条链接指向同一个
+  `skills/`；它的全局 skill 根在 `~/.minimax/skills`，本脚本只管项目级那一份。
 
 `<agent>/skills` 的既有状态按「是否 reparse point」+「解析到哪」判定，不按「是不是目录」。
 目录副本与 junction 在 `PSIsContainer`、`is_dir()` 下同形，用「是不是目录」判会把副本当正常：
@@ -66,6 +68,7 @@ AGENTS: list[tuple[str, str, str]] = [
     ("Trae", ".trae", "trae"),
     ("CodeBuddy", ".codebuddy", "codebuddy"),
     ("Codex", ".codex", "codex"),
+    ("MiniMax Code", ".minimax", "mcode"),
 ]
 
 # 不参与检测的一家：`.dsh/skills` 是本仓自己跟踪的条目（index mode 120000），Windows clone 下
