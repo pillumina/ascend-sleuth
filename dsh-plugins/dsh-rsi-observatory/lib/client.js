@@ -44,11 +44,11 @@ window.__ModuleLoader__.load({
       rolled_back: '已回滚',
       id_collision: '实验编号重复',
       unknown_stop_reason: '停止原因未记录',
-      no_candidates: '没有候选',
-      candidate_without_digest: '候选缺文本摘要',
+      no_candidates: '没有 candidate',
+      candidate_without_digest: 'candidate 缺文本摘要',
       no_dataset: '没有样本记录',
       missing_model: '模型未记录',
-      missing_tokens: '词元消耗未记录',
+      missing_tokens: 'tokens 消耗未记录',
       missing_actor: '执行者未记录',
       missing_purpose: '目的未记录',
       missing_source_revision: '原始提交未记录',
@@ -56,7 +56,7 @@ window.__ModuleLoader__.load({
     // 搜索与验证记录里「未记录」的字段名；和缺口共用 gapLabel，避免两套词表。
     const MISSING_LABEL = {
       model: '模型',
-      tokens: '词元消耗',
+      tokens: 'tokens',
       actor: '执行者',
       purpose: '目的',
       source_revision: '原始提交',
@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
     const SOURCE_LABEL = {
       source_experiment_id: '来源实验',
       source_run_id: '来源运行',
-      source_candidate_id: '来源候选',
+      source_candidate_id: 'source candidate',
       source_revision: '原始提交',
       actor: '执行者',
       purpose: '目的',
@@ -72,10 +72,10 @@ window.__ModuleLoader__.load({
     const STOP_LABEL = {
       budget: '预算用尽',
       worker_calls_budget: 'worker 调用用尽',
-      population: '候选池已满',
+      population: 'candidate pool full',
       perfect_score: '满分停止',
-      no_unreflected_pareto: '没有待反射的候选',
-      baseline_control: '对照基线不产候选',
+      no_unreflected_pareto: '没有待反射的 candidate',
+      baseline_control: 'baseline 不产 candidate',
       complete: '跑完',
     }
     const SCALE_LABEL = { binary_0_1: '0/1 二元' }
@@ -98,10 +98,10 @@ window.__ModuleLoader__.load({
       noProposal: '这条实验没有保存改动提案。',
       noEvents: '这条实验还没有操作记录。',
       noStageFields: '这个环节没有留下记录。',
-      searchScope: '搜索记录 = 候选池与停止原因。它不是配对判定，结论仍由验证实验给出。',
+      searchScope: '搜索记录 = candidate pool 与停止原因。它不是配对判定，结论仍由验证实验给出。',
       sourceTitle: '来源与评分',
-      candidatesTitle: '候选',
-      noCandidates: '这条搜索记录没有候选。',
+      candidatesTitle: 'candidate',
+      noCandidates: '这条搜索记录没有 candidate。',
       unknownTime: '时间未记录',
     }
 
@@ -171,7 +171,7 @@ window.__ModuleLoader__.load({
         const value = primary === 'time'
           ? formatDuration(item.candidate)
           : (primary === 'calls' ? compactNumber(item.candidate) + ' 次'
-            : compactNumber(item.candidate) + ' 词元')
+            : compactNumber(item.candidate) + ' tokens')
         return value + (paired !== null ? ' · ' + paired + ' 对样本' : '')
       }
       if (typeof cost === 'number') return String(cost)
@@ -190,7 +190,7 @@ window.__ModuleLoader__.load({
 
     function pairedText(paired) {
       if (!paired || typeof paired !== 'object') return '—'
-      return '候选胜 ' + String(paired.b) + ' · 对照胜 ' + String(paired.c)
+      return 'candidate 胜 ' + String(paired.b) + ' · baseline 胜 ' + String(paired.c)
         + ' · 样本 ' + String(paired.n)
     }
 
@@ -348,10 +348,10 @@ window.__ModuleLoader__.load({
     function verdictSentence(decision, conclusion) {
       const key = String(decision || '')
       const reason = String((conclusion && conclusion.reason) || '')
-      if (key === 'accept') return '候选通过：质量没有变差，主成本下降达到要求。'
-      if (key === 'reject') if (reason.includes('硬约束')) return '候选未通过：硬约束或回归检查没有通过。'
-      if (key === 'reject') return '候选未通过：质量或成本没有达到门槛。'
-      if (key === 'insufficient') return '证据不足：现有样本还不足以判断这条候选是否更好。'
+      if (key === 'accept') return 'candidate 通过：质量没有变差，主成本下降达到要求。'
+      if (key === 'reject') if (reason.includes('硬约束')) return 'candidate 未通过：硬约束或回归检查没有通过。'
+      if (key === 'reject') return 'candidate 未通过：质量或成本没有达到门槛。'
+      if (key === 'insufficient') return '证据不足：现有样本还不足以判断这条 candidate 是否更好。'
       return '这条实验还没有结论。'
     }
 
@@ -376,7 +376,7 @@ window.__ModuleLoader__.load({
         ['成对比较', pairedText(experiment.paired)],
         ['显著性', conclusion.p_value === undefined || conclusion.p_value === null ? '—' : String(conclusion.p_value)],
         ['判定阈值', conclusion.alpha_eff === undefined || conclusion.alpha_eff === null ? '—' : String(conclusion.alpha_eff)],
-        ['平均分', '对照 ' + formatScore(experiment.baselineScore) + ' / 候选 ' + formatScore(experiment.candidateScore)],
+        ['平均分', 'baseline ' + formatScore(experiment.baselineScore) + ' / candidate ' + formatScore(experiment.candidateScore)],
         ['成本', formatCost(conclusion)],
       ]
       return h('div', { class: 'rsi-card' },
@@ -404,9 +404,9 @@ window.__ModuleLoader__.load({
               const item = costDims[name] || {}
               const ratio = item.baseline ? (item.candidate / item.baseline) : null
               return h('li', { key: name },
-                ({ tokens: '词元', elapsed_ms: '耗时', tool_calls: '工具调用', full_body_reads: '全文读取' }[name] || name)
-                  + '：对照 ' + (name === 'elapsed_ms' ? formatDuration(item.baseline) : compactNumber(item.baseline))
-                  + ' / 候选 ' + (name === 'elapsed_ms' ? formatDuration(item.candidate) : compactNumber(item.candidate))
+                ({ tokens: 'tokens', elapsed_ms: '耗时', tool_calls: '工具调用', full_body_reads: '全文读取' }[name] || name)
+                  + '：baseline ' + (name === 'elapsed_ms' ? formatDuration(item.baseline) : compactNumber(item.baseline))
+                  + ' / candidate ' + (name === 'elapsed_ms' ? formatDuration(item.candidate) : compactNumber(item.candidate))
                   + (ratio === null ? '' : ' · 比值 ' + ratio.toFixed(2)),
               )
             })),
@@ -431,9 +431,9 @@ window.__ModuleLoader__.load({
         h('h3', { class: 'rsi-h3' }, '逐样本评分'),
         h('p', { class: 'rsi-explainer' },
           isOfflineTooling
-            ? '对照与候选使用同一组用例。正确表示输出满足用例预期。'
-            : '对照是没有改技能的原流程，候选是改了技能后的流程。',
-          isOfflineTooling ? '' : '“正确”表示独立评审认为输出解决了样本问题；“变化”是候选相对对照的结果。',
+            ? 'baseline 与 candidate 使用同一组用例。正确表示输出满足用例预期。'
+            : 'baseline 是没有改技能的原流程，candidate 是改了技能后的流程。',
+          isOfflineTooling ? '' : '“正确”表示独立评审认为输出解决了样本问题；“变化”是candidate 相对 baseline 的结果。',
 
         ),
         h('div', {
@@ -441,11 +441,11 @@ window.__ModuleLoader__.load({
           'aria-label': '逐样本评分表',
         },
           h('table', { class: 'rsi-table' },
-            h('caption', { class: 'rsi-caption' }, '同一批样本在对照与候选下的结果'),
+            h('caption', { class: 'rsi-caption' }, '同一批样本在baseline 与 candidate 下的结果'),
             h('thead', null, h('tr', null,
               h('th', { scope: 'col' }, '样本 / 问题'),
-              h('th', { scope: 'col' }, '对照'),
-              h('th', { scope: 'col' }, '候选'),
+              h('th', { scope: 'col' }, 'baseline'),
+              h('th', { scope: 'col' }, 'candidate'),
               h('th', { scope: 'col' }, '变化'),
             )),
             h('tbody', null, ids.map(function (id) {
@@ -475,8 +475,8 @@ window.__ModuleLoader__.load({
         h('h3', { class: 'rsi-h3' }, '执行情况'),
         h('dl', { class: 'rsi-kv' },
           h('div', { class: 'rsi-kv-row' }, h('dt', null, '执行组'),
-            h('dd', null, '对照 ' + String(arms.baseline === undefined ? '—' : arms.baseline)
-              + ' 条 / 候选 ' + String(arms.candidate === undefined ? '—' : arms.candidate) + ' 条')),
+            h('dd', null, 'baseline ' + String(arms.baseline === undefined ? '—' : arms.baseline)
+              + ' 条 / candidate ' + String(arms.candidate === undefined ? '—' : arms.candidate) + ' 条')),
           h('div', { class: 'rsi-kv-row' }, h('dt', null, '样本数'),
             h('dd', null, String(samples.length))),
           h('div', { class: 'rsi-kv-row' }, h('dt', null, '工作区'),
@@ -627,7 +627,7 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    // 搜索记录：候选池与停止原因；没有配对判定，也不该出现「结论」卡。
+    // 搜索记录：candidate pool 与停止原因；没有配对判定，也不该出现「结论」卡。
     function SearchDetail(props) {
       const detail = props.detail || {}
       const fallback = props.search || {}
@@ -650,8 +650,8 @@ window.__ModuleLoader__.load({
       const sourceKeys = Object.keys(sourceRefs)
       const cells = [
         { key: '停止原因', value: stopLabel(stopReason), tone: stopReason ? 'muted' : 'warn' },
-        { key: '候选', value: String(candidateCount) + ' 个', tone: 'muted' },
-        { key: '主臂分', value: formatScore(fallback.primaryScore), tone: 'muted' },
+        { key: 'candidate', value: String(candidateCount) + ' 个', tone: 'muted' },
+        { key: 'primary score', value: formatScore(fallback.primaryScore), tone: 'muted' },
         { key: '目标执行', value: values.target_runs === undefined ? '—' : String(values.target_runs), tone: 'muted' },
       ]
       return h('div', null,
@@ -675,12 +675,12 @@ window.__ModuleLoader__.load({
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, COPY.candidatesTitle),
           candidates.length
-            ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region', 'aria-label': '候选列表' },
+            ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region', 'aria-label': 'candidate 列表' },
               h('table', { class: 'rsi-table' },
                 h('thead', null, h('tr', null,
-                  h('th', { scope: 'col' }, '臂'),
-                  h('th', { scope: 'col' }, '候选'),
-                  h('th', { scope: 'col' }, '父候选'),
+                  h('th', { scope: 'col' }, 'arm'),
+                  h('th', { scope: 'col' }, 'candidate'),
+                  h('th', { scope: 'col' }, 'parent candidate'),
                   h('th', { scope: 'col' }, '均分'),
                   h('th', { scope: 'col' }, '文本摘要'),
                 )),
@@ -698,7 +698,7 @@ window.__ModuleLoader__.load({
             )
             : h('p', { class: 'rsi-hint' }, COPY.noCandidates),
           candidates.length > 12
-            ? h('p', { class: 'rsi-hint' }, '还有 ' + String(candidates.length - 12) + ' 个候选未显示。')
+            ? h('p', { class: 'rsi-hint' }, '还有 ' + String(candidates.length - 12) + ' 个 candidate 未显示。')
             : null,
         ),
         h('div', { class: 'rsi-card' },
@@ -785,7 +785,7 @@ window.__ModuleLoader__.load({
       trace: '交互记录',
     }
     const PREP_SOURCE_LABEL = { runtime: '运行时库', core: '仓库 core' }
-    const PREP_LOOP_KIND_LABEL = { search: '搜索', control: '对照', audit: '审计' }
+    const PREP_LOOP_KIND_LABEL = { search: '搜索', control: 'baseline', audit: '审计' }
 
     function prepWord(map, value) {
       const key = String(value || '')
@@ -1423,7 +1423,7 @@ window.__ModuleLoader__.load({
             currentPolicy ? h('p', { class: 'rsi-hint' },
               String(currentPolicy.description)) : null,
             h('p', { class: 'rsi-hint' },
-              '非原生策略不生成 ExperimentSpec，也不使用 Seed/样本角色；场景文件自带候选与评分。'),
+              '非原生策略不生成 ExperimentSpec，也不使用 Seed/样本角色；场景文件自带 candidate 与评分。'),
             h('label', { class: 'rsi-field' },
               h('span', null, '场景文件路径（JSON，相对检出）'),
               h('input', {
@@ -1556,7 +1556,7 @@ window.__ModuleLoader__.load({
               disabled: !canControl,
               onChange: function (event) { patch({ control: event.target.checked }) },
             }),
-            '同时跑一个对照臂（baseline）'
+            '同时跑一个 control arm（baseline）'
             + (canControl ? '' : '（只有搜索循环可用）'),
           ),
         )
@@ -1680,7 +1680,7 @@ window.__ModuleLoader__.load({
       function renderSeed() {
         if (isPolicy) {
           return h('p', { class: 'rsi-hint' },
-            '非原生策略的候选由场景文件提供，不需要 Seed；准备页不生成 seed 文本。')
+            '非原生策略的 candidate 由场景文件提供，不需要 Seed；准备页不生成 seed 文本。')
         }
         const seed = draft.seed || {}
         return h('div', null,
@@ -1746,7 +1746,7 @@ window.__ModuleLoader__.load({
           ) : h('div', null,
             h('textarea', {
               class: 'rsi-textarea', value: seedInline,
-              placeholder: '粘贴初始候选文本',
+              placeholder: '粘贴初始 candidate 文本',
               onChange: function (event) { setSeedInline(event.target.value) },
             }),
             h('div', { class: 'rsi-actions' },
@@ -1759,14 +1759,14 @@ window.__ModuleLoader__.load({
               ? '当前种子：' + String(seed.text.length) + ' 字符 · '
                 + String(seed.sha256 || '').slice(0, 12) + '…'
                 + (seed.path ? ' · ' + seed.path : '')
-              : '还没有选种子；GEPA 必须有初始候选文本。'),
+              : '还没有选种子；GEPA 必须有初始 candidate 文本。'),
         )
       }
 
       function renderSamples() {
         if (isPolicy) {
           return h('p', { class: 'rsi-hint' },
-            '非原生策略的场景文件自带候选与评分，不需要在样本库里绑定 train/dev/eval。')
+            '非原生策略的场景文件自带 candidate 与评分，不需要在样本库里绑定 train/dev/eval。')
         }
         const activeRole = activeSampleRole()
         return h('div', null,
@@ -1950,7 +1950,7 @@ window.__ModuleLoader__.load({
         ),
         problem ? h('p', { class: 'rsi-problem-line' }, '要解决的问题：' + String(problem)) : null,
         h('p', { class: 'rsi-scope' },
-          '提案 = 一条待验证的改动；实验 = 把提案放到真实样本上跑一次对照。'),
+          '提案 = 一条待验证的改动；实验 = 把提案放到真实样本上跑一次 baseline。'),
         h(ProposalPanel, { proposal: proposal }),
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, '关联实验'),
@@ -2126,7 +2126,7 @@ window.__ModuleLoader__.load({
         lines = [
           String(item.runId || '—') + ' · ' + String(item.component || '—')
             + ' · 停止：' + stopLabel(item.stopReason),
-          '主臂分 ' + formatScore(item.primaryScore) + ' · 候选 '
+          'primary score ' + formatScore(item.primaryScore) + ' · candidate '
             + String(item.candidates || 0) + ' 个 · ' + formatAt(item.at),
         ]
       } else {
@@ -2215,7 +2215,7 @@ window.__ModuleLoader__.load({
         h(SummaryCells, {
           cells: [
             { key: '阶段', value: phaseLabel(run.phase), tone: 'run' },
-            { key: '当前臂', value: armText(run) },
+            { key: 'current arm', value: armText(run) },
             { key: '下一步', value: actionLabel(run.pendingKind) },
             { key: '决策', value: String(run.decisions || 0) + ' 条' },
           ],
@@ -2629,7 +2629,7 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('p', { class: 'rsi-scope' },
-            '一次验证实验 = 一条候选改动，在同一批真实样本上与未改流程做对照。'),
+            '一次验证实验 = 一条 candidate 改动，在同一批真实样本上与未改流程做 baseline。'),
           active.problem ? h('p', { class: 'rsi-problem-line' },
             '要解决的问题：' + String(active.problem)) : null,
           h(Gaps, { gaps: (detail && detail.gaps) || active.gaps || [] }),
@@ -3001,8 +3001,8 @@ window.__ModuleLoader__.load({
         .rsi-sample-title{white-space:normal}
         .rsi-table td{padding:2px 0;border:0;display:flex;justify-content:space-between;gap:12px}
         .rsi-table td::before{color:var(--dsw-alias-label-secondary);font-size:11px}
-        .rsi-table td:nth-child(2)::before{content:"对照"}
-        .rsi-table td:nth-child(3)::before{content:"候选"}
+        .rsi-table td:nth-child(2)::before{content:"baseline"}
+        .rsi-table td:nth-child(3)::before{content:"candidate"}
         .rsi-table td:nth-child(4)::before{content:"变化"}
         .rsi-prep-table td::before{content:none}
         .rsi-stage-btn{grid-template-columns:28px minmax(0,1fr);align-items:start}

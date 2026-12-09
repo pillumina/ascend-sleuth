@@ -270,7 +270,7 @@ def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
         "head": _git_head(root),
         "loops": loops,
         "recipes": recipes,
-        # 提案搜索策略不是 LoopSpec，不能写进 arms 臂；这里只给入口与命令。
+        # 提案搜索策略不是 LoopSpec，不能写进 arms arm；这里只给入口与命令。
         "proposalPolicies": [
             {
                 "id": policy_id,
@@ -783,11 +783,11 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                      "nextAction": next_action})
 
     if seed_text.strip():
-        add("seed", "初始候选文本", "required", "prepared",
+        add("seed", "初始 candidate 文本", "required", "prepared",
             f"{len(seed_text)} 字符 · {sha256_text(seed_text)[:12]}…")
     else:
         files = action_seed_files(root, {"target": target_id, "component": component})["files"]
-        add("seed", "初始候选文本", "required", "convertible" if files else "missing",
+        add("seed", "初始 candidate 文本", "required", "convertible" if files else "missing",
             f"{len(files)} 个可选文件" if files else "",
             "" if files else "在「种子」页选文件或粘贴文本。")
     roles = sorted({role for loop in loops for role in loop.required_roles})
@@ -852,7 +852,7 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         if inactive:
             add("sample-status", "样本状态", "confirm", "confirm",
                 "非 active 样本：" + "、".join(sorted(set(inactive))),
-                "确认这些候选/退休样本可以用于本次实验。")
+                "确认这些 candidate/退休样本可以用于本次实验。")
     add("driver", "执行驱动", "confirm", "confirm", "由会话/subagent 执行动作",
         "确认驱动能完成 evaluate/reflect；不能时搜索会停在评估动作。")
     if effective.get("budget", {}).get("target_runs"):
@@ -1048,7 +1048,7 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         "```",
         "",
         "读 `proposals.jsonl` 取选中的提案；策略不生成 ExperimentSpec，也不走 `experiment arms`。",
-        "场景里的候选与分数必须已经由调用方准备并评估；本页不生成候选内容。",
+        "场景里的 candidate 与分数必须已经由调用方准备并评估；本页不生成 candidate 内容。",
         "",
         "## 用户补充规则",
         "",
@@ -1135,7 +1135,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     seed = draft.get("seed") if isinstance(draft.get("seed"), dict) else {}
     seed_text = str(seed.get("text") or "")
     if not seed_text.strip():
-        errors.append("没有初始候选文本")
+        errors.append("没有初始 candidate 文本")
     if len(seed_text.encode("utf-8")) > SEED_LIMIT:
         errors.append(f"种子文本超过 {SEED_LIMIT} 字节；先截取需要的行区间")
     if seed.get("path"):
@@ -1186,7 +1186,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     loop_id = str(effective.get("loop") or "")
     arm_name = str(draft.get("armName") or loop_id or "candidate")
     if not NAME_RE.match(arm_name):
-        errors.append("臂名只接受字母、数字与 . _ -")
+        errors.append("arm name 只接受字母、数字与 . _ -")
     override = draft.get("override") if isinstance(draft.get("override"), dict) else {}
     seed_value = (effective.get("params") or {}).get("seed")
     if override.get("seed"):
@@ -1204,7 +1204,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     except ValueError:
         pass
     if loop_kind != "search":
-        errors.append("主算法必须是搜索循环；baseline 只能作为对照臂，审计循环不能作为主算法。")
+        errors.append("主算法必须是搜索循环；baseline 只能作为 control arm，审计循环不能作为主算法。")
     arms: List[Dict[str, Any]] = []
     if draft.get("control") and loop_kind == "search":
         control_role = eval_role
@@ -1218,7 +1218,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "params": dict(effective.get("params") or {}),
         "budget": dict(effective.get("budget") or {}),
     }
-    # 只有循环声明了 seed 才写进臂；baseline 的 params 白名单为空，写 seed 会被 spec 拒绝。
+    # 只有循环声明了 seed 才写进 arm；baseline 的 params 白名单为空，写 seed 会被 spec 拒绝。
     if loop_spec is not None and "seed" in loop_spec.params:
         arm["params"]["seed"] = seed_value
     if effective.get("recipe"):
@@ -1373,8 +1373,8 @@ def _commands(root: Path, spec_file: Path, state: Path,
         + " --policy " + policy_q
         + " --actor \"<执行者>\" --purpose \"<本次验证目的>\""
         + " --source-experiment-id <arms result 的 experiment>"
-        + " --source-run-id <候选所在 run_id>"
-        + " --source-candidate-id <候选 id>"
+        + " --source-run-id <candidate 所在 run_id>"
+        + " --source-candidate-id <candidate id>"
     )
     return {"init": init, "next": next_cmd, "apply": apply_eval,
             "applyReflect": apply_reflect, "applyMerge": apply_merge,
@@ -1418,7 +1418,7 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         "",
         "## 输入",
         "",
-        f"- 搜索循环：{spec['arms'][-1]['loop']}（主臂 {spec['primary_arm']}）",
+        f"- 搜索循环：{spec['arms'][-1]['loop']}（primary arm {spec['primary_arm']}）",
         f"- 样本角色：" + "、".join(
             f"{role} {len(ids)}" for role, ids in (spec.get("samples") or {}).items()),
         f"- 生效配置：`effective-config.json`；策略快照：`policy.yaml`；约束：`protocol.md`",
@@ -1445,7 +1445,7 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         "",
         "## 交接验证",
         "",
-        "从 `arms result` 取主臂候选，按 `ProposalEngine.add` 的 draft 结构准备"
+        "从 `arms result` 取primary arm candidate，按 `ProposalEngine.add` 的 draft 结构准备"
         " `proposal.json`，再执行：",
         "",
         "```bash",
@@ -1454,7 +1454,7 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         "",
         "`--samples` 是样本文件路径，不是 id；pilot 只接受 purpose: evaluation 的样本，"
         "core 里的 regression 样本不能直接交接。",
-        "`--source-*` 三项要一起给；候选文本必须与搜索记录里的摘要一致。",
+        "`--source-*` 三项要一起给；candidate 文本必须与搜索记录里的摘要一致。",
         "",
         "## 材料状态",
         "",

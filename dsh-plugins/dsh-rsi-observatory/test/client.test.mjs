@@ -123,7 +123,7 @@ test('判定与缺口的文案映射保留未知枚举原值', () => {
   assert.equal(t.gapLabel('custom_gap'), 'custom_gap')
   assert.equal(t.gapLabel('missing_model'), '模型未记录')
   assert.equal(t.gapLabel('model'), '模型')
-  assert.equal(t.stopLabel('population'), '候选池已满')
+  assert.equal(t.stopLabel('population'), 'candidate pool full')
   assert.equal(t.stopLabel(''), '未记录')
   assert.equal(t.stopLabel('custom_stop'), 'custom_stop')
   assert.equal(
@@ -133,9 +133,9 @@ test('判定与缺口的文案映射保留未知枚举原值', () => {
   assert.equal(t.scoringText(null), '未记录')
   assert.equal(t.formatScore(0.3333), '0.33')
   assert.equal(t.formatScore(null), '—')
-  assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), '候选胜 1 · 对照胜 0 · 样本 9')
+  assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), 'candidate 胜 1 · baseline 胜 0 · 样本 9')
   assert.equal(t.stageSummary({ id: 'gate', summary: 'accept · ok' }), '通过 · 结论详情见下方')
-  assert.equal(t.formatCost(detailFixture.conclusion), '98万 词元 · 9 对样本')
+  assert.equal(t.formatCost(detailFixture.conclusion), '98万 tokens · 9 对样本')
   assert.equal(t.formatCost({}), '—')
   assert.equal(t.formatCost({ cost: { time: { baseline: 10, candidate: 2 }, paired: 1 }, metrics: { cost_primary: 'time' } }), '2 毫秒 · 1 对样本')
   assert.equal(t.eventKinds(detailFixture.history).join(','), 'experiment')
@@ -185,10 +185,10 @@ test('运行记录列表覆盖试跑、验证与进行中三种行', () => {
   assert.match(text, /算法 gepa · 取动作 · gepa（1\/2）/)
   assert.match(text, /下一步 评分 · 决策 3 条/)
   assert.match(text, new RegExp(trial.runId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.match(text, /停止：候选池已满/)
-  assert.match(text, /候选 2 个/)
+  assert.match(text, /停止：candidate pool full/)
+  assert.match(text, /candidate 2 个/)
   assert.match(text, new RegExp(validation.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.match(text, /候选池已满|缺少成本数据|证据不足|通过/)
+  assert.match(text, /candidate pool full|缺少成本数据|证据不足|通过/)
 })
 
 test('运行记录空态与筛选条', () => {
@@ -207,7 +207,7 @@ test('运行记录空态与筛选条', () => {
   assert.match(bar, /进行中 0/)
 })
 
-test('进行中明细显示阶段、臂、预算文字与下一步命令', () => {
+test('进行中明细显示阶段、arm、预算文字与下一步命令', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.RunDetail({
     run: {
@@ -311,7 +311,7 @@ test('概览的摘要、判定与执行块', () => {
   assert.match(decision, /9 条有效样本/)
 
   const rollout = textOf(plugin.__test.RolloutBlock({ rollout: detailFixture.rollout }))
-  assert.match(rollout, /对照 9 条/)
+  assert.match(rollout, /baseline 9 条/)
   assert.match(rollout, /执行情况/)
 })
 
@@ -329,8 +329,8 @@ test('搜索明细显示停止原因、候选与数据集，不出现判定卡',
     openStage: '', onStage() {},
   }))
   assert.match(text, /只读搜索/)
-  assert.match(text, /候选池与停止原因/)
-  assert.match(text, /候选池已满/)
+  assert.match(text, /candidate pool 与停止原因/)
+  assert.match(text, /candidate pool full/)
   assert.match(text, /目标执行 6/)
   assert.match(text, /seed/)
   assert.match(text, /c1/)
@@ -353,7 +353,7 @@ test('验证记录新增来源、评分、PR 与缺失项；旧记录不渲染�
   }))
   assert.match(text, /来源与评分/)
   assert.match(text, /subagent_judge/)
-  assert.match(text, /来源候选/)
+  assert.match(text, /source candidate/)
   assert.match(text, /PR 关联/)
   assert.match(text, /pillumina\/ascend-sleuth #720/)
   assert.match(text, /模型/)
@@ -375,7 +375,7 @@ test('逐样本评分与已记录环节直接来自实验记录', () => {
   assert.match(scoreText, /变化/)
   assert.match(scoreText, /不变/)
   const stageText = textOf(t.StageTrack({
-    stages: [{ id: 'judge', label: '评分', state: 'recorded', summary: '逐样本评分如下', fields: ['15866：对照 1 / 候选 1'] }],
+    stages: [{ id: 'judge', label: '评分', state: 'recorded', summary: '逐样本评分如下', fields: ['15866：baseline 1 / candidate 1'] }],
     openId: 'judge', onToggle() {},
   }))
   assert.match(stageText, /有记录/)
@@ -407,7 +407,7 @@ test('逐样本评分解释判定标准并显示问题标题', () => {
       sample_context: [{ id: '8186', title: "[Bug]: Cannot find option named 'Ascend310P3'!" }],
     },
   }))
-  assert.match(text, /对照是没有改技能的原流程/)
+  assert.match(text, /baseline 是没有改技能的原流程/)
   assert.match(text, /解决了样本问题/)
   assert.match(text, /Cannot find option named/)
 })

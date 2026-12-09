@@ -16,10 +16,10 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 
 | 区域 | 内容 |
 |---|---|
-| 运行记录 | 一个列表，筛选「全部 / 算法试跑 / 验证实验 / 进行中」。算法试跑给运行身份、停止原因、主臂分与候选数；验证实验给提案号、target 与判定；进行中给算法、阶段、当前臂、下一步动作、决策数与开始时间，预算写成文字上限 |
+| 运行记录 | 一个列表，筛选「全部 / 算法试跑 / 验证实验 / 进行中」。算法试跑给运行身份、停止原因、primary score 与 candidate 数；验证实验给提案号、target 与判定；进行中给算法、阶段、current arm、下一步动作、决策数与开始时间，预算写成文字上限 |
 | 进行中 | 来自准备包里的运行登记（`arms init` 写入 state 路径与准备包 id），跑完 `arms result` 写记录后自动转为算法试跑 |
 | 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
-| 算法试跑 | 停止原因、候选池（臂、父候选、均分、文本摘要）、数据集与消耗；不显示判定卡 |
+| 算法试跑 | 停止原因、candidate pool（arm、parent candidate、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
 | 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立命令与任务卡，不生成 `ExperimentSpec`。每条命令可一键填入输入框 |
 | 资源管理 | 样本一览（id、用途/状态、来源库，可预览）与算法一览（id、类型、目标/角色、对应 recipe）；「接入样本」生成 `sample` 命令、「接入算法」生成给 agent 的任务卡，都只填入输入框，不写库、不改代码 |
@@ -66,7 +66,7 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
 
 | 键 | 默认 | 用途 |
 |---|---|---|
-| `repo` | 会话工作区候选里第一个含桥脚本的检出 | 直接指定仓库根；查看与准备都绑定该检出的 `.s2-replay/evolve` |
+| `repo` | 会话工作区 candidate 里第一个含桥脚本的检出 | 直接指定仓库根；查看与准备都绑定该检出的 `.s2-replay/evolve` |
 | `python` | 自动探测 `python3` / `python` / `py -3` | 指定解释器 |
 | `cacheTtlMs` | `30000` | 结果复用窗口；界面「刷新」带 `refresh:true` 绕过 |
 
@@ -104,18 +104,18 @@ python3 scripts/rsi_prep.py bootstrap
 
 ## 已知限制
 
-- 第一版不做候选交接：界面上没有「验证候选」入口，交接命令仍由准备包的 `AGENT-TASK.md` 给出；验证明细里把内嵌的改动显示为「改动内容」（diff、预期、风险、回滚）。
+- 第一版不做 candidate 交接：界面上没有「验证 candidate」入口，交接命令仍由准备包的 `AGENT-TASK.md` 给出；验证明细里把内嵌的改动显示为「改动内容」（diff、预期、风险、回滚）。
 - 进行中的运行靠准备包里的 `run.json` 登记；直接手写 spec 起的运行（不经准备包）不会出现在列表里。
 - 逐样本成绩来自验证记录的 `baseline.per_sample` / `candidate.per_sample`；旧记录没有这两个字段时
-  只显示已有字段，不做对照表。
-- 搜索记录只含候选池、停止原因、预算与消耗，不含逐样本评分；它和验证记录分开列出，不合并成一次
+  只显示已有字段，不做 baseline 表。
+- 搜索记录只含 candidate pool、停止原因、预算与消耗，不含逐样本评分；它和验证记录分开列出，不合并成一次
   结论。旧记录没有 `phase` 时按验证记录显示。
 - 验证记录现在带独立 `run_id`；旧记录可能复用 `experiment_id`，页面用 `event_id` 区分行，并在
   `gaps` 里标 `id_collision`。
 - 事件里嵌着完整 proposal，`artifact.diff` 可能很大；桥脚本把单字符串截到 4000 字符并标
   `truncated`，详情页没有分页。
-- 准备页生成单臂（可选加 baseline 对照）`ExperimentSpec`；自定义多臂仍要手写 spec。
-- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；主算法下拉只列 `kind=search` 的循环，baseline 只作对照臂，LOO 审计暂不进入新建实验。AlphaEvolve 是提案搜索策略，不是 arms 臂，准备页把它列在「非原生策略」组，选中后只生成 `experiment search --policy alphaevolve` 命令与任务卡。
+- 准备页生成单 arm（可选加 baseline）`ExperimentSpec`；自定义 multi-arm 仍要手写 spec。
+- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；主算法下拉只列 `kind=search` 的循环，baseline 只作 control arm，LOO 审计暂不进入新建实验。AlphaEvolve 是提案搜索策略，不是 arms 的 arm，准备页把它列在「非原生策略」组，选中后只生成 `experiment search --policy alphaevolve` 命令与任务卡。
 - 只编辑既有 recipe，不新建 recipe；新 recipe 走仓库文件与 PR。
 - 材料状态按 LoopSpec 与 Spec 校验推导，不是 Workspace 的算法材料声明，粒度更粗。
 - 样本与算法在资源管理页只读：样本导入走 `evolve sample` 命令，算法接入按 `skills/integrate-algorithm` 改代码；页面只生成命令与任务卡。
@@ -125,10 +125,10 @@ python3 scripts/rsi_prep.py bootstrap
 
 ## 界面目标
 
-- 信息层级：实验标题说明“哪条候选、解决哪个问题”；摘要先给结论、样本、成本、回滚，再展开七个实验环节。试跑页只讲候选与停止原因，不出现判定卡或逐样本表。进行中页只讲阶段、当前臂、下一步与预算上限。
-- 数据准确：逐样本表显示问题标题、独立评审的判定标准和对照/候选变化，使用 `table`/`caption`/`scope`；长 diff 默认折叠，显示文件数与增删行数。
+- 信息层级：实验标题说明“哪条 candidate、解决哪个问题”；摘要先给结论、样本、成本、回滚，再展开七个实验环节。试跑页只讲 candidate 与停止原因，不出现判定卡或逐样本表。进行中页只讲阶段、current arm、下一步与预算上限。
+- 数据准确：逐样本表显示问题标题、独立评审的判定标准和baseline/candidate 变化，使用 `table`/`caption`/`scope`；长 diff 默认折叠，显示文件数与增删行数。
 - 响应式：主布局按容器宽度在 860px 切单列，在 560px 把逐样本表改为堆叠卡片。
-- 可读性：数字使用 tabular-nums；时间、耗时、词元按人读单位显示；不使用只对作者有意义的缩写。
+- 可读性：数字使用 tabular-nums；时间、耗时、tokens 按人读单位显示；不使用只对作者有意义的缩写。
 - 可访问性：焦点环、键盘可滚动表格、语义化表头、`prefers-reduced-motion` 下不加过渡。
 - 视觉：浅色/深色都使用 DSH 主题变量；卡片、侧栏、状态 pill 统一圆角与细边框。
 
