@@ -3,7 +3,7 @@
 // 职责三件：
 //   1. 解析会话工作区（含桥脚本的那份检出）与 Python 解释器；
 //   2. 经 shell 跑查看桥与准备桥，拿到归一化 JSON；
-//   3. 注册 /rsi-observatory 的 prefix RPC 路由（list / detail / prep）。
+//   3. 注册 /rsi-observatory 的 prefix RPC 路由（list / detail / compare / prep）。
 //
 // 查看数据只经 RSIStore 的 open_store/read/history 取（在 scripts/rsi_observatory.py 里）。
 // 准备页只把 payload 交给 scripts/rsi_prep.py；写配置的校验、冲突与备份都在脚本里，
@@ -343,6 +343,25 @@ export function apply(ctx, config) {
     return result.data
   }
 
+  async function handleCompare(payload) {
+    const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
+    const refresh = Boolean(payload && payload.refresh)
+    const first = payload && typeof payload.experimentA === 'string' ? payload.experimentA : ''
+    const second = payload && typeof payload.experimentB === 'string' ? payload.experimentB : ''
+    for (const key of [first, second]) {
+      if (!ID_RE.test(key)) {
+        throw codedError('E_ARGS', 'experimentA/B 形状不对：只接受字母、数字与 . _ -，长度 1–64')
+      }
+    }
+    if (first === second) {
+      throw codedError('E_ARGS', '对比需要两个不同的实验')
+    }
+    const result = await cached('compare:' + sessionId + ':' + first + ':' + second, refresh,
+      () => runBridge(sessionId, ['compare', '--experiment', first,
+        '--experiment', second, '--json']))
+    return result.data
+  }
+
   async function handlePrep(payload) {
     const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
     const action = payload && typeof payload.action === 'string' ? payload.action : ''
@@ -353,6 +372,7 @@ export function apply(ctx, config) {
 
   handlers.set('rsi-list', handleList)
   handlers.set('rsi-detail', handleDetail)
+  handlers.set('rsi-compare', handleCompare)
   handlers.set('rsi-prep', handlePrep)
 
   function registerRoute(webCtx) {

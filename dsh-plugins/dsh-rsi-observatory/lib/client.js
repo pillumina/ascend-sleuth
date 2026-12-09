@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.14.0'
+    const PLUGIN_VERSION = '0.16.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -279,6 +279,12 @@ window.__ModuleLoader__.load({
         return h('div', { class: 'rsi-source' },
           h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
           h('span', null, '数据来源：运行时样本库、eval/samples、算法注册表与本地准备包'),
+        )
+      }
+      if (mode === 'compare') {
+        return h('div', { class: 'rsi-source' },
+          h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
+          h('span', null, '条件：各自准备包或事件快照；结果：实验记录里的指标读数'),
         )
       }
       return h('div', { class: 'rsi-source' },
@@ -1005,35 +1011,31 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PrepCommands(props) {
-      const commands = props.commands || {}
+    function ExecInstruction(props) {
       const [notice, setNotice] = React.useState('')
-      const order = [['run', '运行提案搜索'],
-                     ['init', '建实验状态'], ['next', '取下一个动作'],
-                     ['apply', '回写 evaluate 结果'],
-                     ['applyReflect', '回写 reflect 文本'],
-                     ['applyMerge', '回写 merge 文本'],
-                     ['applyOptimize', '回写 optimize 工具结果'],
-                     ['result', '读结果并写搜索记录'],
-                     ['handoff', '验证交接（可选）']]
-      function fill(kind) {
-        const value = commands[kind]
-        if (!value) return
-        setNotice(fillNotice(fillComposer(String(value))))
+      const instruction = buildAgentInstruction(props)
+      function start() {
+        setNotice(agentSessionNotice(startAgentSession(instruction, props.root)))
       }
-      return h('div', { class: 'rsi-prep-block' },
-        h('div', { class: 'rsi-actions' }, order.map(function (item) {
-          if (!commands[item[0]]) return null
-          return h('button', {
-            key: item[0], class: 'rsi-btn', type: 'button',
-            onClick: function () { fill(item[0]) },
-          }, '填入输入框：' + item[1])
-        })),
-        h('pre', { class: 'rsi-pre' }, order.map(function (item) {
-          const value = commands[item[0]]
-          return value ? '# ' + item[1] + '\n' + String(value) : ''
-        }).filter(Boolean).join('\n\n')),
+      function copy() {
+        setNotice(copyText(instruction) ? '完整指令已复制到剪贴板。'
+          : '复制失败；请展开下方内容手动选择。')
+      }
+      return h('div', { class: 'rsi-prep-block rsi-exec' },
+        h('div', { class: 'rsi-actions' },
+          h('button', {
+            class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: start,
+          }, '新建会话并填入指令'),
+          h('button', { class: 'rsi-btn', type: 'button', onClick: copy }, '复制完整指令'),
+        ),
+        h('p', { class: 'rsi-hint' },
+          '会新开一个对话 Session，并把完整执行指令放进输入框；发送前可以修改。'
+          + ' 没有新建会话接口时退回复制，不把指令塞进当前会话。'),
         notice ? h('p', { class: 'rsi-hint' }, notice) : null,
+        h('details', { class: 'rsi-fold' },
+          h('summary', null, '查看完整指令'),
+          h('pre', { class: 'rsi-pre rsi-pre-sm' }, instruction),
+        ),
       )
     }
 
@@ -1888,10 +1890,11 @@ window.__ModuleLoader__.load({
                   const path = String(generated.files[key])
                   return h('li', { key: key }, path.split('/').pop())
                 })),
-              h('h4', { class: 'rsi-h4' }, '运行命令'),
-              h(PrepCommands, { commands: generated.commands }),
-              h('h4', { class: 'rsi-h4' }, '任务卡'),
-              h('pre', { class: 'rsi-pre' }, String(generated.task || '')),
+              h('h4', { class: 'rsi-h4' }, '执行指令'),
+              h(ExecInstruction, {
+                dir: generated.absolute || generated.dir, task: generated.task,
+                root: boot.root,
+              }),
             ) : null,
           )
         }
@@ -1930,10 +1933,11 @@ window.__ModuleLoader__.load({
                 const path = String(generated.files[key])
                 return h('li', { key: key }, path.split('/').pop())
               })),
-            h('h4', { class: 'rsi-h4' }, '执行命令'),
-            h(PrepCommands, { commands: generated.commands }),
-            h('h4', { class: 'rsi-h4' }, '任务指导'),
-            h('pre', { class: 'rsi-pre' }, String(generated.task || '')),
+            h('h4', { class: 'rsi-h4' }, '执行指令'),
+            h(ExecInstruction, {
+              dir: generated.absolute || generated.dir, task: generated.task,
+              root: boot.root,
+            }),
           ) : null,
         )
       }
@@ -2048,6 +2052,7 @@ window.__ModuleLoader__.load({
 
     const MODES = [
       { id: 'records', label: '运行记录' },
+      { id: 'compare', label: '对比' },
       { id: 'prepare', label: '新建实验' },
       { id: 'resources', label: '资源管理' },
     ]
@@ -2100,6 +2105,150 @@ window.__ModuleLoader__.load({
       const key = String(value || '')
       if (!key) return '—'
       return ACTION_LABEL[key] || key
+    }
+
+    // ---- 对比页 ------------------------------------------------------------------
+    // 条件来自各自准备包或事件快照；结果复用 RSI 已登记的指标与记录读数。
+    // 这里只做格式化与画图，不补缺失值，也不把两次的条件差异算成优劣。
+
+    const CONDITION_GROUP_ORDER = [
+      'algorithm', 'config', 'seed', 'dataset', 'materials', 'constraints', 'evaluation',
+    ]
+    const COMPARE_SOURCE_LABEL = {
+      prep: '准备包快照',
+      event: '记录快照',
+      none: '无快照',
+      missing: '缺失',
+    }
+    const COMPARE_MISSING_LABEL = {
+      prep: '准备包',
+      spec: '实验配置',
+      params: '配置参数',
+      effective: '生效值',
+      policy: '策略快照',
+      policy_from_event: '策略取自事件快照',
+      seed: 'Seed',
+      dataset: '数据集',
+      budget: '预算',
+      prep_integrity: '准备包摘要不一致',
+      model: '模型',
+      tokens: 'tokens',
+      actor: '执行者',
+      purpose: '目的',
+      source_revision: '原始提交',
+      root_cause: 'Root Cause',
+    }
+    const METRIC_ROLE_LABEL = {
+      primary: '主指标', constraint: '约束指标', hard: '硬约束', readout: '读数',
+    }
+    const METRIC_DIRECTION_LABEL = {
+      high: '越高越好', low: '越低越好', pass: '通过/不通过',
+    }
+
+    function conditionGroupLabel(group) {
+      const labels = {
+        algorithm: '算法', config: '配置参数', seed: 'Seed', dataset: '数据集',
+        materials: '实验材料', constraints: '约束', evaluation: '评分与判定',
+      }
+      return labels[String(group || '')] || String(group || '其他')
+    }
+
+    function recordKindLabel(value) {
+      return { trial: '算法试跑', validation: '验证实验', running: '进行中' }[String(value || '')]
+        || String(value || '记录')
+    }
+
+    function recordPhaseLabel(value) {
+      return String(value || '') === 'search' ? '算法试跑' : '验证实验'
+    }
+
+    function compareSourceLabel(value) {
+      return COMPARE_SOURCE_LABEL[String(value || '')] || String(value || '未记录')
+    }
+
+    function compareMissingLabel(value) {
+      return COMPARE_MISSING_LABEL[String(value || '')] || gapLabel(value)
+    }
+
+    function formatCompareNumber(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+      if (Number.isInteger(value)) return String(value)
+      return String(Number(value.toFixed(4)))
+    }
+
+    function compareValueText(value, present, key) {
+      if (present === false || value === null || value === undefined) return '未记录'
+      const field = String(key || '')
+      if (Array.isArray(value)) {
+        if (!value.length) return '—'
+        return value.map(function (item) {
+          return item && typeof item === 'object' ? JSON.stringify(item) : String(item)
+        }).join('、')
+      }
+      if (typeof value === 'object') {
+        if (field.indexOf('scoring') >= 0) return scoringText(value)
+        if (field.indexOf('paired') >= 0) return pairedText(value)
+        if (field.indexOf('stages') >= 0) {
+          return Object.keys(value).map(function (name) {
+            return name + '=' + String(value[name])
+          }).join('；')
+        }
+        if (field.indexOf('digests') >= 0) {
+          return String(Object.keys(value).length) + ' 条样本摘要'
+        }
+        return JSON.stringify(value)
+      }
+      if (typeof value === 'boolean') return value ? '是' : '否'
+      if (typeof value === 'number') return formatCompareNumber(value)
+      if (typeof value === 'string' && value.length > 16
+        && (field.indexOf('digest') >= 0 || field.indexOf('sha256') >= 0)) {
+        return value.slice(0, 12) + '…'
+      }
+      return String(value)
+    }
+
+    function metricValueText(value, present, metricId) {
+      if (present === false || value === null || value === undefined) return '未记录'
+      const id = String(metricId || '')
+      if (typeof value !== 'number' || !Number.isFinite(value)) return String(value)
+      if (id === 'cost.tokens' || id === 'usage.target_runs' || id === 'usage.worker_calls') {
+        return compactNumber(value)
+      }
+      if (id === 'cost.ms') return formatDuration(value)
+      if (id.indexOf('score') >= 0 || id.indexOf('.b') >= 0 || id.indexOf('.c') >= 0
+        || id === 'paired.n') {
+        return formatScore(value)
+      }
+      return formatCompareNumber(value)
+    }
+
+    function formatDelta(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+      return (value > 0 ? '+' : '') + formatCompareNumber(value)
+    }
+
+    function formatRate(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+      return (value > 0 ? '+' : '') + (value * 100).toFixed(1) + '%'
+    }
+
+    function metricTone(row) {
+      if (!row || row.comparable === false) return 'muted'
+      const delta = row.delta
+      if (typeof delta !== 'number' || !Number.isFinite(delta) || delta === 0) return 'muted'
+      if (String(row.direction) === 'pass') return 'muted'
+      const higher = String(row.direction) !== 'low'
+      return (delta > 0) === higher ? 'good' : 'bad'
+    }
+
+    function checkTone(level) {
+      return { error: 'bad', warn: 'warn', manual: 'muted', info: 'run' }[String(level)] || 'muted'
+    }
+
+    function metricSourceText(value) {
+      const source = String(value || '')
+      if (!source) return '未记录'
+      return source.replace(/^experiment\./, '').replace(/^conclusion\./, '')
     }
 
     function budgetText(budget) {
@@ -2182,6 +2331,83 @@ window.__ModuleLoader__.load({
       return '没有输入框接口，也没能写进剪贴板；请手动复制。'
     }
 
+    // 实验执行只走一条路：新建对话 Session，把完整指令放进它的输入框。
+    // 面板不再提供建状态 / 取动作 / 回写结果等逐步入口；底层 CLI 能力保留，由 Agent 调用。
+    let uiWorkspaceService = null
+    let workspacesService = null
+
+    function normalizeWorkspacePath(value) {
+      return String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    }
+
+    function matchWorkspaceId(snapshot, root) {
+      if (!snapshot || !root) return undefined
+      const target = normalizeWorkspacePath(root)
+      const match = (snapshot.items || []).find(function (item) {
+        return normalizeWorkspacePath(item && item.path) === target
+      })
+      return match ? match.workspaceId : undefined
+    }
+
+    function workspaceIdForPath(root) {
+      if (!workspacesService || !workspacesService.list
+        || typeof workspacesService.list.getSnapshot !== 'function' || !root) {
+        return undefined
+      }
+      try {
+        return matchWorkspaceId(workspacesService.list.getSnapshot(), root)
+      } catch (error) {
+        return undefined
+      }
+    }
+
+    function buildAgentInstruction(props) {
+      const dir = String((props && props.dir) || '').trim()
+      const task = String((props && props.task) || '').trim()
+      return [
+        '# 执行受控实验',
+        '',
+        dir ? '准备包：`' + dir + '`' : '',
+        '由你（Agent）完成整个实验流程：建实验状态、反复取动作、回写 evaluate / reflect / merge / optimize 结果、读结果并写搜索记录。',
+        '不要把这套状态机交给用户手动驱动；用户只负责把这条指令发给你。',
+        '动作字段以 `experiment arms next` 的返回为准；动作协议见 `scripts/evolve/experiment_session.py`。',
+        '',
+        task || '（准备包没有任务卡；按 `AGENT-TASK.md` 与 `protocol.md` 执行。）',
+      ].join('\n').trim()
+    }
+
+    function startAgentSession(instruction, root) {
+      const service = uiWorkspaceService
+      const workspaceId = workspaceIdForPath(root)
+      if (service && typeof service.startSession === 'function') {
+        if (root && !workspaceId) {
+          return copyText(instruction) ? 'copy-no-workspace' : 'failed-no-workspace'
+        }
+        try {
+          service.startSession(workspaceId, {
+            prompt: String(instruction || ''),
+            whenDraftExists: 'replace',
+          })
+          return 'session'
+        } catch (error) {
+          return copyText(instruction) ? 'copy' : 'failed'
+        }
+      }
+      return copyText(instruction) ? 'copy' : 'failed'
+    }
+
+    function agentSessionNotice(result) {
+      if (result === 'session') return '已新建对话 Session，完整指令已填入输入框；检查后按 Enter 发送。'
+      if (result === 'copy-no-workspace') {
+        return '没有找到准备包所在目录的工作区，完整指令已复制；请先在侧栏打开该目录为工作区，再新建会话粘贴。'
+      }
+      if (result === 'failed-no-workspace') {
+        return '没有找到准备包所在目录的工作区，也没能写入剪贴板；请先打开该目录为工作区，再手动复制下方指令。'
+      }
+      if (result === 'copy') return '这个宿主没有可用的新建会话接口，完整指令已复制到剪贴板；请新开会话粘贴。'
+      return '没能新建会话，也没能写入剪贴板；请展开下方指令手动复制。'
+    }
+
     function recordRow(row, selectedKey, onSelect) {
       const item = row.item || {}
       const selected = String(row.key) === String(selectedKey)
@@ -2258,16 +2484,9 @@ window.__ModuleLoader__.load({
 
     function RunDetail(props) {
       const run = props.run || {}
-      const [notice, setNotice] = React.useState('')
       const statePath = String(run.state || '')
       const specPath = String(run.spec || '')
       const bundle = specPath.replace(/[\\/][^\\/]+$/, '')
-      const command = statePath
-        ? 'python scripts/evolve.py experiment arms next --state "' + statePath + '"'
-        : ''
-      function fill() {
-        setNotice(fillNotice(fillComposer(command)))
-      }
       return h('div', null,
         h('div', { class: 'rsi-exp-head' },
           h('div', null,
@@ -2285,14 +2504,14 @@ window.__ModuleLoader__.load({
         ),
         h('p', { class: 'rsi-scope' },
           run.phase === 'done'
-            ? '这次运行已经跑完，但还没写成记录：执行 arms result 后以「算法试跑」出现在列表里。'
-            : '这条运行还没写成记录：状态在准备包里，跑完执行 arms result 后会以「算法试跑」出现在列表里。'),
+            ? '这次运行已经跑完，但还没写成记录：执行实验的 Agent 跑完 arms result 后会以「算法试跑」出现在列表里。'
+            : '这条运行还没写成记录：状态在准备包里，建状态、取动作与回写结果都由执行它的 Agent 完成。'),
         run.stateError ? h('p', { class: 'rsi-warn' }, String(run.stateError)) : null,
         h(SummaryCells, {
           cells: [
             { key: '阶段', value: phaseLabel(run.phase), tone: 'run' },
             { key: 'current arm', value: armText(run) },
-            { key: '下一步', value: actionLabel(run.pendingKind) },
+            { key: '当前动作', value: actionLabel(run.pendingKind) },
             { key: '决策', value: String(run.decisions || 0) + ' 条' },
           ],
         }),
@@ -2311,13 +2530,9 @@ window.__ModuleLoader__.load({
               h('dt', null, '数据集'), h('dd', null, rolesText(run.datasetRoles))),
           ),
         ),
-        h('div', { class: 'rsi-actions' },
-          command ? h('button', {
-            class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: fill,
-          }, '填入下一步命令') : null,
-        ),
-        command ? h('pre', { class: 'rsi-pre rsi-pre-sm' }, command) : null,
-        notice ? h('p', { class: 'rsi-hint' }, notice) : null,
+        h('p', { class: 'rsi-hint' },
+          '面板不驱动实验状态机：建状态、取下一动作、回写 evaluate/reflect 结果都由 Agent 执行。'
+          + ' 要重新执行，到「新建实验」生成执行指令并新建对话。'),
       )
     }
 
@@ -2384,7 +2599,7 @@ window.__ModuleLoader__.load({
           if (data && data.prep) {
             setPrepDetail({
               prep: data.prep,
-              package: { files: data.prep.files || {}, commands: {}, task: '' },
+              package: { files: data.prep.files || {}, task: '' },
               warnings: [],
             })
           }
@@ -2583,10 +2798,13 @@ window.__ModuleLoader__.load({
               Object.keys(prepDetail.package.files || {}).map(function (key) {
                 return h('li', { key: key }, String(prepDetail.package.files[key]))
               })),
-            h('h4', { class: 'rsi-h4' }, '命令'),
-            h(PrepCommands, { commands: prepDetail.package.commands }),
-            h('h4', { class: 'rsi-h4' }, '任务卡'),
-            h('pre', { class: 'rsi-pre' }, String(prepDetail.package.task || '')),
+            h('h4', { class: 'rsi-h4' }, '执行指令'),
+            h(ExecInstruction, {
+              dir: prepDetail.package.absolute || prepDetail.package.dir
+                || prepDetail.prep.path,
+              task: prepDetail.package.task,
+              root: boot.root,
+            }),
             h('div', { class: 'rsi-actions' },
               h('button', {
                 class: 'rsi-btn rsi-btn-primary', type: 'button',
@@ -2642,6 +2860,546 @@ window.__ModuleLoader__.load({
             '接入由 agent 按 skills/integrate-algorithm 执行：改循环模块与注册表、写 recipe、过测试；登记后算法自动出现在新建实验的下拉里。'),
         ),
         notice ? h('p', { class: 'rsi-notice ok' }, notice) : null,
+      )
+    }
+
+    // ---- 对比页组件 --------------------------------------------------------------
+
+    function ComparePicker(props) {
+      const records = props.records || []
+      const options = records.filter(function (row) {
+        return row && row.kind !== 'running' && row.key
+      })
+      if (!options.length) {
+        return h('div', { class: 'rsi-empty' },
+          '还没有可对比的实验记录。',
+          h('p', { class: 'rsi-text' },
+            '先跑完一次算法试跑或验证实验，记录写进实验库后这里会列出。'))
+      }
+      const a = String(props.a || '')
+      const b = String(props.b || '')
+      function label(row) {
+        const item = row.item || {}
+        const identity = String(item.experimentId || item.runId || item.title || '(未命名实验)')
+        const title = String(item.title || '')
+        return recordKindLabel(row.kind) + ' · ' + identity
+          + (title && title !== identity ? ' · ' + title : '') + ' · ' + formatAt(row.at)
+      }
+      return h('div', { class: 'rsi-card rsi-compare-picker' },
+        h('h3', { class: 'rsi-h3' }, '选择两条实验记录'),
+        h('p', { class: 'rsi-explainer' },
+          '条件与结果都按这两条记录自己的准备包或事件快照展示；没有快照的字段标「未记录」，不读当前配置补值。'),
+        h('div', { class: 'rsi-two' },
+          h('label', { class: 'rsi-field' },
+            h('span', null, 'A（左侧）'),
+            h('select', {
+              class: 'rsi-select', value: a,
+              onChange: function (event) { props.onChangeA && props.onChangeA(event.target.value) },
+            }, options.map(function (row) {
+              return h('option', { key: row.key, value: row.key }, label(row))
+            })),
+          ),
+          h('label', { class: 'rsi-field' },
+            h('span', null, 'B（右侧）'),
+            h('select', {
+              class: 'rsi-select', value: b,
+              onChange: function (event) { props.onChangeB && props.onChangeB(event.target.value) },
+            }, options.map(function (row) {
+              return h('option', {
+                key: row.key, value: row.key, disabled: row.key === a && options.length > 1,
+              }, label(row))
+            })),
+          ),
+        ),
+        h('div', { class: 'rsi-actions' },
+          h('span', { class: 'rsi-hint' }, '共 ' + String(options.length) + ' 条可对比记录'),
+          h('button', { class: 'rsi-btn', type: 'button', onClick: props.onSwap }, '交换 A / B'),
+        ),
+      )
+    }
+
+    function ConditionTable(props) {
+      const rows = props.rows || []
+      const experiments = props.experiments || []
+      const grouped = {}
+      for (const row of rows) {
+        const group = String(row.group || 'other')
+        if (!grouped[group]) grouped[group] = []
+        grouped[group].push(row)
+      }
+      const order = CONDITION_GROUP_ORDER.filter(function (group) { return grouped[group] })
+      if (!rows.length) return h('div', { class: 'rsi-card rsi-empty' }, '没有条件记录。')
+      return h('div', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, '实验条件'),
+        h('p', { class: 'rsi-explainer' },
+          'A、B 分别对应上面选择的两条记录；底色加深的行表示两侧不同。来源标签说明该值来自准备包还是实验事件。'),
+        order.map(function (group) {
+          return h('div', { class: 'rsi-compare-group', key: group },
+            h('h4', { class: 'rsi-h4' }, conditionGroupLabel(group)),
+            h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                       'aria-label': conditionGroupLabel(group) + '对比' },
+              h('table', { class: 'rsi-table rsi-compare-table' },
+                h('thead', null, h('tr', null,
+                  h('th', { scope: 'col' }, '条件'),
+                  h('th', { scope: 'col' }, 'A · ' + String((experiments[0] || {}).experimentId || '实验 A')),
+                  h('th', { scope: 'col' }, 'B · ' + String((experiments[1] || {}).experimentId || '实验 B')),
+                  h('th', { scope: 'col' }, '说明'),
+                )),
+                h('tbody', null, grouped[group].map(function (row) {
+                  return h('tr', { key: row.key, class: row.differs ? 'rsi-diff-row' : '' },
+                    h('th', { scope: 'row' },
+                      h('span', { class: 'rsi-compare-key' }, String(row.label || row.key)),
+                      h('span', { class: 'rsi-src' }, String(row.key)),
+                    ),
+                    [0, 1].map(function (index) {
+                      return h('td', { key: index },
+                        row.present && row.present[index]
+                          ? h('span', {
+                            class: 'rsi-compare-value',
+                            title: typeof row.values[index] === 'string' ? row.values[index] : undefined,
+                          }, compareValueText(row.values[index], true, row.key))
+                          : h('span', { class: 'rsi-missing' }, '未记录'),
+                        h('span', { class: 'rsi-src' },
+                          compareSourceLabel((row.sources || [])[index])),
+                      )
+                    }),
+                    h('td', { class: row.differs ? 'rsi-warn' : 'rsi-muted' },
+                      row.differs ? '两侧不同' : '相同'),
+                  )
+                })),
+              ),
+            ),
+          )
+        }),
+      )
+    }
+
+    function ResultMetricTable(props) {
+      const metrics = props.metrics || []
+      const experiments = props.experiments || []
+      const visible = metrics.filter(function (row) {
+        return row.present && (row.present[0] || row.present[1])
+      })
+      const missing = metrics.filter(function (row) {
+        return !row.present || (!row.present[0] && !row.present[1])
+      })
+      return h('div', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, '实验结果'),
+        h('p', { class: 'rsi-explainer' },
+          '数值直接取自实验记录；差值 = B − A，变化率 = 差值 / |A|。可比性不足时仍给算术差值，并在说明里标注。'),
+        visible.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                                    'aria-label': '实验结果对比' },
+          h('table', { class: 'rsi-table rsi-compare-table' },
+            h('thead', null, h('tr', null,
+              h('th', { scope: 'col' }, '指标'),
+              h('th', { scope: 'col' }, 'A · ' + String((experiments[0] || {}).experimentId || '实验 A')),
+              h('th', { scope: 'col' }, 'B · ' + String((experiments[1] || {}).experimentId || '实验 B')),
+              h('th', { scope: 'col' }, '差值（B − A）'),
+              h('th', { scope: 'col' }, '变化率'),
+              h('th', { scope: 'col' }, '说明'),
+            )),
+            h('tbody', null, visible.map(function (row) {
+              const tone = metricTone(row)
+              return h('tr', { key: row.id },
+                h('th', { scope: 'row', title: String(row.description || '') },
+                  h('span', { class: 'rsi-compare-key' }, String(row.label || row.id)),
+                  h('span', { class: 'rsi-src' },
+                    (METRIC_ROLE_LABEL[String(row.role)] || String(row.role || ''))
+                      + ' · ' + (METRIC_DIRECTION_LABEL[String(row.direction)] || String(row.direction || ''))),
+                ),
+                [0, 1].map(function (index) {
+                  return h('td', { key: index, title: metricSourceText((row.sources || [])[index]) },
+                    row.present[index]
+                      ? h('span', { class: 'rsi-compare-value' },
+                        metricValueText(row.values[index], true, row.id))
+                      : h('span', { class: 'rsi-missing' }, '未记录'),
+                  )
+                }),
+                h('td', { class: 'rsi-' + tone }, formatDelta(row.delta)),
+                h('td', { class: 'rsi-' + tone }, formatRate(row.rate)),
+                h('td', { class: 'rsi-hint' }, String(row.note || '')),
+              )
+            })),
+          ),
+        ) : h('p', { class: 'rsi-hint' }, '两次实验都没有可比的数值指标。'),
+        missing.length ? h('div', { class: 'rsi-sub' },
+          h('h4', { class: 'rsi-h4' }, '缺失指标'),
+          h('p', { class: 'rsi-hint' },
+            '这些指标在记录里没有数值，未做推算：' + missing.map(function (row) {
+              return String(row.label || row.id)
+            }).join('、')),
+        ) : null,
+      )
+    }
+
+    function BarChart(props) {
+      const bars = (props.bars || []).filter(function (bar) {
+        return (bar.values || []).some(function (value) {
+          return typeof value === 'number' && Number.isFinite(value)
+        })
+      })
+      if (!bars.length) return null
+      const experiments = props.experiments || []
+      const width = 720
+      const labelW = 150
+      const valueW = 108
+      const rowH = 44
+      const top = 28
+      const plotW = width - labelW - valueW
+      let max = 1e-9
+      for (const bar of bars) {
+        for (const value of bar.values || []) {
+          if (typeof value === 'number' && Number.isFinite(value)) max = Math.max(max, Math.abs(value))
+        }
+      }
+      const height = top + bars.length * rowH + 8
+      return h('div', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, '结果柱状图'),
+        h('p', { class: 'rsi-explainer' },
+          '只画记录里已有的数值；缺失的一侧留空。柱长按两次的最大绝对值归一化，不代表绝对量级。'),
+        h('figure', { class: 'rsi-chart' },
+          h('svg', { viewBox: '0 0 ' + String(width) + ' ' + String(height),
+                     role: 'img', 'aria-label': '两次实验结果柱状图' },
+            bars.map(function (bar, index) {
+              const y = top + index * rowH
+              return h('g', { key: bar.id },
+                h('text', { class: 'rsi-chart-label', x: 0, y: y + 15 }, String(bar.label || bar.id)),
+                (bar.values || [null, null]).slice(0, 2).map(function (value, side) {
+                  if (typeof value !== 'number' || !Number.isFinite(value)) {
+                    return h('text', {
+                      key: side, class: 'rsi-missing',
+                      x: labelW + 4, y: y + (side === 0 ? 14 : 30),
+                    }, '未记录')
+                  }
+                  const length = Math.max(1, Math.abs(value) / max * plotW)
+                  return h('g', { key: side },
+                    h('rect', {
+                      x: labelW, y: y + (side === 0 ? 2 : 18), width: length, height: 12,
+                      rx: 3, class: side === 0 ? 'rsi-chart-bar-a' : 'rsi-chart-bar-b',
+                    }, h('title', null,
+                      (side === 0 ? 'A' : 'B') + ' ' + String(bar.label || bar.id)
+                        + '：' + metricValueText(value, true, bar.id))),
+                    h('text', {
+                      class: 'rsi-chart-value', x: labelW + length + 6,
+                      y: y + (side === 0 ? 13 : 29),
+                    }, metricValueText(value, true, bar.id)),
+                  )
+                }),
+              )
+            }),
+          ),
+          h('div', { class: 'rsi-legend' },
+            h('span', { class: 'rsi-legend-item' },
+              h('span', { class: 'rsi-legend-dot rsi-legend-dot-a' }),
+              'A · ' + String((experiments[0] || {}).experimentId || '实验 A')),
+            h('span', { class: 'rsi-legend-item' },
+              h('span', { class: 'rsi-legend-dot rsi-legend-dot-b' }),
+              'B · ' + String((experiments[1] || {}).experimentId || '实验 B')),
+          ),
+        ),
+      )
+    }
+
+    function LineChart(props) {
+      const chart = props.chart || {}
+      const series = chart.series || []
+      const labels = chart.labels || []
+      if (!chart.available) {
+        return h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, String(props.title || '折线图')),
+          h('p', { class: 'rsi-hint' }, String(chart.reason || '没有可画的数据。')))
+      }
+      const width = 720
+      const height = 248
+      const padL = 46
+      const padR = 16
+      const padT = 18
+      const padB = 34
+      const plotW = width - padL - padR
+      const plotH = height - padT - padB
+      const values = []
+      for (const item of series) {
+        for (const value of item.values || []) {
+          if (typeof value === 'number' && Number.isFinite(value)) values.push(value)
+        }
+      }
+      if (!values.length) return null
+      const min = Math.min.apply(null, values)
+      const max = Math.max.apply(null, values)
+      const span = max - min || Math.abs(max) || 1
+      function xAt(index) {
+        const count = Math.max(1, labels.length - 1)
+        return padL + (labels.length <= 1 ? plotW / 2 : plotW * index / count)
+      }
+      function yAt(value) {
+        return padT + plotH * (1 - (value - min) / span)
+      }
+      const grid = [0, 0.5, 1].map(function (ratio) {
+        const value = min + span * ratio
+        const y = yAt(value)
+        return h('g', { key: ratio },
+          h('line', { class: 'rsi-chart-grid', x1: padL, x2: width - padR, y1: y, y2: y }),
+          h('text', { class: 'rsi-chart-value', x: 2, y: y + 3 }, formatScore(value)))
+      })
+      const xLabels = labels.map(function (label, index) {
+        if (labels.length > 7 && index !== 0 && index !== labels.length - 1
+          && index % Math.ceil(labels.length / 5) !== 0) return null
+        return h('text', {
+          key: index, class: 'rsi-chart-value', x: xAt(index), y: height - 12,
+          textAnchor: 'middle',
+        }, String(label))
+      })
+      return h('div', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, String(props.title || '折线图')),
+        props.caption ? h('p', { class: 'rsi-explainer' }, String(props.caption)) : null,
+        h('figure', { class: 'rsi-chart' },
+          h('svg', { viewBox: '0 0 ' + String(width) + ' ' + String(height),
+                     role: 'img', 'aria-label': String(props.title || '折线图') },
+            grid,
+            xLabels,
+            series.map(function (item, seriesIndex) {
+              const points = item.values || []
+              const paths = []
+              let current = ''
+              for (let index = 0; index < points.length; index += 1) {
+                const value = points[index]
+                if (typeof value !== 'number' || !Number.isFinite(value)) {
+                  if (current) paths.push(current)
+                  current = ''
+                  continue
+                }
+                const point = (current ? 'L' : 'M') + xAt(index) + ' ' + yAt(value)
+                current += ' ' + point
+              }
+              if (current) paths.push(current)
+              const cls = seriesIndex % 2 === 0 ? 'a' : 'b'
+              return h('g', { key: item.experimentId || seriesIndex },
+                paths.map(function (path, pathIndex) {
+                  return h('path', {
+                    key: pathIndex, d: path.trim(),
+                    class: 'rsi-chart-line rsi-chart-line-' + cls,
+                  })
+                }),
+                points.map(function (value, index) {
+                  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+                  return h('circle', {
+                    key: index, cx: xAt(index), cy: yAt(value), r: 3.4,
+                    class: 'rsi-chart-dot-' + cls,
+                  }, h('title', null,
+                    String(item.label || item.experimentId) + ' · '
+                      + String(labels[index] === undefined ? index + 1 : labels[index])
+                      + '：' + formatScore(value)))
+                }),
+              )
+            }),
+          ),
+          h('div', { class: 'rsi-legend' }, series.map(function (item, index) {
+            return h('span', { class: 'rsi-legend-item', key: item.experimentId || index },
+              h('span', { class: 'rsi-legend-dot rsi-legend-dot-' + (index % 2 === 0 ? 'a' : 'b') }),
+              String(item.label || item.experimentId || ('序列 ' + String(index + 1))))
+          })),
+          chart.reason ? h('p', { class: 'rsi-hint' }, String(chart.reason)) : null,
+        ),
+      )
+    }
+
+    function CompareSnapshots(props) {
+      const snapshots = props.snapshots || []
+      return h('div', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, '快照与缺失'),
+        h('p', { class: 'rsi-explainer' },
+          '条件与结果只来自各自的准备包或实验事件快照；不读当前 sleuth.config.yaml，也不按当前注册表重算。'),
+        h('div', { class: 'rsi-two' }, snapshots.map(function (snap, index) {
+          const prep = snap.prep || {}
+          const integrity = prep.integrity || []
+          const missing = snap.missing || []
+          return h('div', { class: 'rsi-compare-card', key: snap.eventId || index },
+            h('h4', { class: 'rsi-h4' }, String(prep.id || snap.experimentId || '实验')),
+            h('p', { class: 'rsi-hint' },
+              compareSourceLabel(snap.source) + ' · ' + recordPhaseLabel(snap.phase)
+                + ' · ' + formatAt(snap.at)),
+            prep.found
+              ? h('p', { class: 'rsi-hint' },
+                '准备包 ' + String(prep.id) + ' · head ' + String(prep.head || '—')
+                  + ' · 生成于 ' + formatAt(prep.createdAt))
+              : h('p', { class: 'rsi-hint' }, '没有找到同名准备包，条件回退到实验事件快照。'),
+            integrity.length ? h('ul', { class: 'rsi-list-plain' },
+              integrity.map(function (item) {
+                const text = item.status === 'ok' ? '摘要一致'
+                  : (item.status === 'mismatch' ? '摘要不一致' : '未记录摘要')
+                return h('li', {
+                  key: item.name,
+                  class: item.status === 'mismatch' ? 'rsi-warn' : '',
+                }, String(item.file) + '：' + text)
+              })) : null,
+            missing.length
+              ? h('div', { class: 'rsi-gaps' }, missing.map(function (item) {
+                return h('span', { key: item, class: 'rsi-gap' }, compareMissingLabel(item))
+              }))
+              : h('p', { class: 'rsi-hint' }, '没有标记缺失项。'),
+          )
+        })),
+      )
+    }
+
+    function CompareView(props) {
+      const data = props.data || {}
+      const experiments = data.experiments || []
+      const snapshots = data.snapshots || []
+      const checks = (data.comparability && data.comparability.checks) || []
+      const verdict = (data.comparability && data.comparability.verdict) || '未判断'
+      const cards = experiments.map(function (item, index) {
+        const snapshot = snapshots[index] || {}
+        return h('div', { class: 'rsi-compare-card', key: item.eventId || index },
+          h('div', { class: 'rsi-compare-card-top' },
+            h('span', { class: 'rsi-chip' }, index === 0 ? 'A' : 'B'),
+            h('span', { class: 'rsi-hint' }, compareSourceLabel(snapshot.source)),
+          ),
+          h('h2', { class: 'rsi-h2' },
+            String((String(item.phase) === 'search' && item.experimentId)
+              ? item.experimentId
+              : (item.title || '(未命名实验)'))),
+          h('p', { class: 'rsi-meta' },
+            String(String(item.phase) === 'search'
+              ? (item.runId || item.experimentId || '—')
+              : (item.experimentId || '—'))
+              + ' · ' + recordPhaseLabel(item.phase)
+              + (String(item.phase) === 'search' && item.component
+                ? ' · ' + String(item.component) : '')
+              + ' · ' + formatAt(item.at)),
+          h('p', { class: 'rsi-hint' },
+            String(item.phase) === 'search'
+              ? '停止：' + stopLabel(item.stopReason)
+              : '判定：' + decisionLabel(item.decision)),
+        )
+      })
+      return h('div', { class: 'rsi-compare' },
+        h('div', { class: 'rsi-compare-cards' }, cards),
+        h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '可比性'),
+          h('p', { class: 'rsi-verdict-copy' }, verdict),
+          checks.length ? h('ul', { class: 'rsi-list-plain' }, checks.map(function (check) {
+            return h('li', { key: check.id, class: check.level === 'error' ? 'rsi-bad' : '' },
+              h(Dot, { tone: checkTone(check.level) }),
+              ' ' + String(check.title || check.id) + '：' + String(check.detail || ''))
+          })) : h('p', { class: 'rsi-hint' }, '没有发现条件差异。'),
+        ),
+        h(ConditionTable, { rows: data.conditions || [], experiments: experiments }),
+        h(ResultMetricTable, { metrics: data.resultMetrics || [], experiments: experiments }),
+        h(BarChart, { bars: (data.charts && data.charts.bars) || [], experiments: experiments }),
+        h(LineChart, {
+          chart: (data.charts && data.charts.sampleLines) || {},
+          title: '逐样本分数',
+          caption: '每条线是一条记录在共同样本上的 candidate 分数；缺失点留空，不补 0。',
+        }),
+        h(LineChart, {
+          chart: (data.charts && data.charts.candidateLines) || {},
+          title: 'candidate 得分序列',
+          caption: '按各自记录的 candidate 顺序画；两条线不表示同一迭代对齐。',
+        }),
+        h(CompareSnapshots, { snapshots: snapshots }),
+        (data.notes || []).length
+          ? h('p', { class: 'rsi-hint' }, (data.notes || []).join(' '))
+          : null,
+      )
+    }
+
+    function ComparePanel(props) {
+      const sessionId = String(props.sessionId || '')
+      const records = props.records || []
+      const rpc = props.rpc
+      const refreshKey = Number(props.refreshKey || 0)
+      const options = React.useMemo(function () {
+        return records.filter(function (row) {
+          return row && row.kind !== 'running' && row.key
+        })
+      }, [records])
+      const [a, setA] = React.useState('')
+      const [b, setB] = React.useState('')
+      const [data, setData] = React.useState(null)
+      const [phase, setPhase] = React.useState('idle')
+      const [error, setError] = React.useState('')
+
+      React.useEffect(function () {
+        const keys = options.map(function (row) { return row.key })
+        if (!keys.length) {
+          setA('')
+          setB('')
+          return
+        }
+        setA(function (current) {
+          return keys.indexOf(current) >= 0 ? current : keys[0]
+        })
+        setB(function (current) {
+          const chosenA = keys.indexOf(a) >= 0 ? a : keys[0]
+          if (keys.indexOf(current) >= 0 && current !== chosenA) return current
+          return keys.find(function (key) { return key !== chosenA }) || ''
+        })
+      }, [options, a])
+
+      React.useEffect(function () {
+        if (!a || !b || a === b || typeof rpc !== 'function') {
+          setData(null)
+          setPhase('idle')
+          setError('')
+          return undefined
+        }
+        let alive = true
+        setData(null)
+        setPhase('loading')
+        setError('')
+        rpc('rsi-compare', {
+          sessionId: sessionId, experimentA: a, experimentB: b,
+          refresh: refreshKey > 0,
+        }).then(function (payload) {
+          if (!alive) return
+          setData(payload)
+          setPhase('ready')
+        }).catch(function (failure) {
+          if (!alive) return
+          setPhase('error')
+          setError(String((failure && failure.message) || failure))
+        })
+        return function () { alive = false }
+      }, [a, b, sessionId, refreshKey])
+
+      function onChangeA(value) {
+        setA(value)
+        if (value === b) {
+          const next = options.find(function (row) { return row.key !== value })
+          setB(next ? next.key : '')
+        }
+      }
+
+      function onChangeB(value) {
+        setB(value)
+        if (value === a) {
+          const next = options.find(function (row) { return row.key !== value })
+          setA(next ? next.key : '')
+        }
+      }
+
+      return h('div', { class: 'rsi-compare' },
+        h('div', { class: 'rsi-exp-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2' }, '实验对比'),
+            h('p', { class: 'rsi-meta' },
+              '两条历史记录的条件与结果并列；条件来自准备包或事件快照，结果复用 RSI 指标与记录读数。'),
+          ),
+        ),
+        h(ComparePicker, {
+          records: records, a: a, b: b,
+          onChangeA: onChangeA, onChangeB: onChangeB,
+          onSwap: function () { const previous = a; setA(b); setB(previous) },
+        }),
+        phase === 'loading' ? h('div', { class: 'rsi-text' }, '正在读取两条记录的快照…') : null,
+        phase === 'error'
+          ? h(ErrorState, { message: error, onRefresh: props.onRefresh })
+          : null,
+        phase === 'ready' && data ? h(CompareView, { data: data }) : null,
+        phase === 'idle' && (a && b && a !== b)
+          ? h('p', { class: 'rsi-hint' }, '选择完成后会自动读取对比数据。')
+          : null,
       )
     }
 
@@ -2942,7 +3700,9 @@ window.__ModuleLoader__.load({
               : h('div', { class: 'rsi-list-empty' },
                 mode === 'prepare'
                   ? '准备页在下方：五步配置，生成执行包后按命令启动。'
-                  : '样本与算法在下方：只读一览与接入入口。'),
+                  : (mode === 'compare'
+                    ? '对比页在右侧：选择两条记录，条件与结果并列展示。'
+                    : '样本与算法在下方：只读一览与接入入口。')),
           ),
           h('main', { class: 'rsi-main' },
             phase === 'loading' ? h('div', { class: 'rsi-text' }, COPY.loading) : null,
@@ -2950,6 +3710,12 @@ window.__ModuleLoader__.load({
               ? h('div', null,
                 h(RecordFilterBar, { filter: filter, counts: filterCounts, onFilter: setFilter }),
                 renderRecordDetail())
+              : null,
+            mode === 'compare'
+              ? h(ComparePanel, {
+                sessionId: sessionId, records: records, rpc: rpc,
+                refreshKey: refreshTick, onRefresh: refresh,
+              })
               : null,
             mode === 'prepare' ? h(PrepPanel, { sessionId: sessionId }) : null,
             mode === 'resources'
@@ -3294,6 +4060,47 @@ window.__ModuleLoader__.load({
       .rsi-warn{color:var(--rsi-warn);font-weight:600}
       .rsi-prep-side{display:grid;gap:8px}
       .rsi-prep-table{min-width:420px}
+      .rsi-compare{display:grid;gap:14px;min-width:0}
+      .rsi-compare-picker .rsi-field{margin:6px 0}
+      .rsi-compare-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+      .rsi-compare-card{border:1px solid var(--rsi-border);border-radius:var(--rsi-radius);
+        padding:14px 16px;background:var(--rsi-surface);min-width:0}
+      .rsi-compare-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;
+        margin-bottom:6px}
+      .rsi-chip{display:inline-flex;align-items:center;justify-content:center;min-width:22px;
+        height:22px;padding:0 7px;border:1px solid var(--rsi-border-strong);border-radius:999px;
+        font-size:11px;font-weight:650;color:var(--dsw-alias-label-secondary)}
+      .rsi-compare-group{margin-top:14px}
+      .rsi-compare-table{min-width:620px}
+      .rsi-compare-table td{vertical-align:top}
+      .rsi-compare-key{display:block;font-weight:600}
+      .rsi-compare-value{display:block;overflow-wrap:anywhere}
+      .rsi-src{display:block;margin-top:2px;font-size:10px;font-weight:400;
+        color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+      .rsi-diff-row{background:color-mix(in srgb,var(--rsi-warn) 7%,transparent)}
+      .rsi-missing{color:var(--rsi-warn);font-size:11.5px}
+      .rsi-chart{margin:8px 0 0}
+      .rsi-chart svg{display:block;width:100%;height:auto;max-height:360px;overflow:visible}
+      .rsi-chart-label{font-size:11px;fill:var(--dsw-alias-label-primary)}
+      .rsi-chart-value{font-size:10px;fill:var(--dsw-alias-label-secondary)}
+      .rsi-chart .rsi-missing{fill:var(--rsi-warn)}
+      .rsi-chart-grid{stroke:var(--rsi-border);stroke-width:1}
+      .rsi-chart-bar-a{fill:var(--rsi-run)}
+      .rsi-chart-bar-b{fill:var(--rsi-warn)}
+      .rsi-chart-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+      .rsi-chart-line-a{stroke:var(--rsi-run)}
+      .rsi-chart-line-b{stroke:var(--rsi-warn)}
+      .rsi-chart-dot-a{fill:var(--rsi-run)}
+      .rsi-chart-dot-b{fill:var(--rsi-warn)}
+      .rsi-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:11px;
+        color:var(--dsw-alias-label-secondary)}
+      .rsi-legend-item{display:inline-flex;align-items:center;gap:6px}
+      .rsi-legend-dot{width:8px;height:8px;border-radius:2px;flex:none}
+      .rsi-legend-dot-a{background:var(--rsi-run)}
+      .rsi-legend-dot-b{background:var(--rsi-warn)}
+      @container (max-width:860px){
+        .rsi-compare-cards{grid-template-columns:1fr}
+      }
       @media (max-width:820px){
         .rsi-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
         .rsi-two{grid-template-columns:1fr}
@@ -3314,7 +4121,7 @@ window.__ModuleLoader__.load({
 
     const plugin = {
       name: 'dsh-rsi-observatory',
-      inject: ['slots', 'connection'],
+      inject: ['slots', 'connection', 'uiWorkspace', 'workspaces'],
       apply(ctx) {
         const slots = ctx.get('slots')
         if (slots === undefined) {
@@ -3322,6 +4129,11 @@ window.__ModuleLoader__.load({
           return undefined
         }
         rpcCall = rpcFromCtx(ctx)
+        const workspace = ctx.get('uiWorkspace')
+        uiWorkspaceService = workspace && typeof workspace.startSession === 'function'
+          ? workspace : null
+        const workspaces = ctx.get('workspaces')
+        workspacesService = workspaces && workspaces.list ? workspaces : null
         const disposers = []
         try {
           disposers.push(ctx.effect(() => insertStyles(), 'rsi-observatory: styles'))
@@ -3349,6 +4161,8 @@ window.__ModuleLoader__.load({
           console.error('[rsi-observatory] 注册失败: ' + String((error && error.message) || error))
         }
         return function dispose() {
+          if (uiWorkspaceService === workspace) uiWorkspaceService = null
+          if (workspacesService === workspaces) workspacesService = null
           for (const dispose of disposers) {
             try {
               if (typeof dispose === 'function') dispose()
@@ -3365,13 +4179,19 @@ window.__ModuleLoader__.load({
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
       SearchDetail, ProvenancePanel, SummaryCells,
       RecordList, RecordFilterBar, RunDetail, ResourcesPanel, ComposerBridge,
-      PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, PrepCommands,
+      ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,
+      BarChart, LineChart, CompareSnapshots,
+      PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
+      buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       PREP_STEPS, prepDefaultDraft, prepRoles,
       MODES, RECORD_FILTERS, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,
       phaseLabel, actionLabel, budgetText, armText, rolesText, algorithmTask,
       fillComposer, fillNotice,
       decisionLabel, decisionTone, gapLabel, stopLabel, scoringText,
       formatScore, formatCost, formatAt, pairedText, stageSummary, eventKinds,
+      conditionGroupLabel, compareSourceLabel, compareMissingLabel,
+      compareValueText, metricValueText, formatDelta, formatRate, metricTone,
+      checkTone, recordKindLabel, recordPhaseLabel,
     }
 
     return plugin

@@ -8,6 +8,7 @@ import { apply, __test } from '../host/index.js'
 
 const listFixture = JSON.parse(readFileSync(new URL('./fixtures/list.json', import.meta.url), 'utf8'))
 const detailFixture = JSON.parse(readFileSync(new URL('./fixtures/detail.json', import.meta.url), 'utf8'))
+const compareFixture = JSON.parse(readFileSync(new URL('./fixtures/compare.json', import.meta.url), 'utf8'))
 
 function ok(text) {
   return { exitCode: 0, stdout: { text }, stderr: { text: '' } }
@@ -32,6 +33,7 @@ function makeShell(handler) {
       if (command.includes('--version')) return ok('Python 3.12.0\n')
       if (command.includes(' list ')) return ok(JSON.stringify(listFixture))
       if (command.includes(' detail ')) return ok(JSON.stringify(detailFixture))
+      if (command.includes(' compare ')) return ok(JSON.stringify(compareFixture))
       return fail(3, 'unexpected command: ' + command)
     },
   }
@@ -137,6 +139,37 @@ test('rsi-detail 把 experimentId 作为固定参数传给桥脚本', async () =
   const detailCall = shell.calls.find((call) => String(call.command).includes(' detail '))
   assert.ok(detailCall)
   assert.ok(detailCall.command.includes('detail --experiment E-abc123 --json'))
+})
+
+test('rsi-compare 把两个实验作为固定参数传给桥脚本', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-compare', {
+    experimentA: 'E-a1', experimentB: 'E-b2',
+  })
+  assert.equal(body.result.ok, true)
+  assert.equal(body.result.value.schema, 'rsi-observatory-compare-v1')
+  const compareCall = shell.calls.find((call) => String(call.command).includes(' compare '))
+  assert.ok(compareCall)
+  assert.ok(compareCall.command.includes('compare --experiment E-a1 --experiment E-b2 --json'))
+})
+
+test('rsi-compare 拒绝非法 id 与同一个实验', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const bad = await post(registered[0], 'rsi-compare', {
+    experimentA: 'E-1; rm -rf /', experimentB: 'E-2',
+  })
+  assert.equal(bad.body.result.ok, false)
+  assert.equal(bad.body.result.error.code, 'E_ARGS')
+  const same = await post(registered[0], 'rsi-compare', {
+    experimentA: 'E-1', experimentB: 'E-1',
+  })
+  assert.equal(same.body.result.ok, false)
+  assert.equal(same.body.result.error.code, 'E_ARGS')
+  assert.equal(shell.calls.length, 0)
 })
 
 test('rsi-prep 把 payload 写临时文件并调用准备脚本', async () => {

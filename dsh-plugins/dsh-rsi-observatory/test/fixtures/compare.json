@@ -1,0 +1,2320 @@
+{
+  "schema": "rsi-observatory-compare-v1",
+  "generatedAt": "2026-12-09T08:37:27+00:00",
+  "source": {
+    "base": "/repo/.s2-replay/evolve",
+    "backend": "local",
+    "path": "/repo/.s2-replay/evolve/rsi-events.jsonl",
+    "storeSchema": "rsi-store-v1",
+    "kinds": [
+      "experiment",
+      "proposal",
+      "decision",
+      "rollout",
+      "archive"
+    ]
+  },
+  "experiments": [
+    {
+      "eventId": "E-search-d52c78ec3fd1",
+      "experimentId": "gepa-routing-preview",
+      "proposalId": "",
+      "at": "2026-12-08T02:04:20+00:00",
+      "phase": "search",
+      "runId": "gepa-routing-preview/search",
+      "title": "diagnose.routing_hints",
+      "target": "skill",
+      "component": "diagnose.routing_hints",
+      "evalProfile": "",
+      "decision": "",
+      "stopReason": "complete",
+      "scoring": null,
+      "judgeSha256": "",
+      "samples": [
+        "13934"
+      ],
+      "algorithm": {
+        "id": "gepa",
+        "version": "v2"
+      },
+      "model": {
+        "id": "",
+        "revision": ""
+      },
+      "budget": {
+        "gepa": {
+          "target_runs": 6,
+          "tokens": null,
+          "used": {
+            "target_runs": 2,
+            "worker_calls": 1
+          },
+          "worker_calls": null
+        }
+      },
+      "usage": {
+        "values": {
+          "target_runs": 3,
+          "worker_calls": 1
+        },
+        "missing": [
+          "tokens"
+        ]
+      },
+      "missing": [
+        "model",
+        "tokens",
+        "actor",
+        "purpose"
+      ],
+      "randomSeed": 0,
+      "source": {
+        "source_revision": "89df8e8b"
+      },
+      "baselineScore": null,
+      "candidateScore": null,
+      "primaryScore": 0.2,
+      "paired": null,
+      "perSample": {
+        "baseline": {},
+        "candidate": {}
+      },
+      "candidates": [
+        {
+          "arm": "gepa",
+          "candidate_id": "seed",
+          "mean_score": 0.2,
+          "parent": null,
+          "run_id": "gepa-routing-preview/gepa",
+          "scores": {
+            "13934": 0.2
+          },
+          "text_digest": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee"
+        },
+        {
+          "arm": "gepa",
+          "candidate_id": "c1",
+          "mean_score": 0.2,
+          "parent": "seed",
+          "run_id": "gepa-routing-preview/gepa",
+          "scores": {
+            "13934": 0.2
+          },
+          "text_digest": "2300d02b139123275937806d64b8f6647b6ec1d157832c920076667a3e2a7015"
+        }
+      ],
+      "rounds": [
+        {
+          "algorithm_version": "v2",
+          "arm": "gepa",
+          "best_id": "c1",
+          "best_score": 0.2,
+          "budget": {
+            "target_runs": 6,
+            "tokens": null,
+            "used": {
+              "target_runs": 2,
+              "worker_calls": 1
+            },
+            "worker_calls": null
+          },
+          "calls": 2,
+          "eval_score": 0.2,
+          "loop": "gepa",
+          "run_id": "gepa-routing-preview/gepa",
+          "seed_digest": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+          "stop_reason": "population",
+          "worker_calls": null
+        }
+      ]
+    },
+    {
+      "eventId": "E-search-97667916b9f3",
+      "experimentId": "ui-gepa-accept",
+      "proposalId": "",
+      "at": "2026-12-08T07:22:59+00:00",
+      "phase": "search",
+      "runId": "ui-gepa-accept/search",
+      "title": "ui acceptance",
+      "target": "skill",
+      "component": "diagnose.routing_hints",
+      "evalProfile": "",
+      "decision": "",
+      "stopReason": "complete",
+      "scoring": null,
+      "judgeSha256": "",
+      "samples": [
+        "13934"
+      ],
+      "algorithm": {
+        "id": "gepa",
+        "version": "v2"
+      },
+      "model": {
+        "id": "",
+        "revision": ""
+      },
+      "budget": {
+        "control": {
+          "target_runs": 1,
+          "tokens": null,
+          "used": {
+            "target_runs": 1
+          },
+          "worker_calls": null
+        },
+        "gepa": {
+          "target_runs": 3,
+          "tokens": null,
+          "used": {
+            "target_runs": 2,
+            "worker_calls": 1
+          },
+          "worker_calls": null
+        }
+      },
+      "usage": {
+        "values": {
+          "target_runs": 5,
+          "worker_calls": 1
+        },
+        "missing": [
+          "tokens"
+        ]
+      },
+      "missing": [
+        "model",
+        "tokens"
+      ],
+      "randomSeed": 0,
+      "source": {
+        "source_revision": "1b158bde",
+        "actor": "accept",
+        "purpose": "ui acceptance"
+      },
+      "baselineScore": null,
+      "candidateScore": null,
+      "primaryScore": 0.2,
+      "paired": null,
+      "perSample": {
+        "baseline": {},
+        "candidate": {}
+      },
+      "candidates": [
+        {
+          "arm": "control",
+          "candidate_id": "seed",
+          "mean_score": 0.2,
+          "parent": null,
+          "run_id": "ui-gepa-accept/control",
+          "scores": {},
+          "text_digest": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee"
+        },
+        {
+          "arm": "gepa",
+          "candidate_id": "seed",
+          "mean_score": 0.2,
+          "parent": null,
+          "run_id": "ui-gepa-accept/gepa",
+          "scores": {
+            "13934": 0.2
+          },
+          "text_digest": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee"
+        },
+        {
+          "arm": "gepa",
+          "candidate_id": "c1",
+          "mean_score": 0.2,
+          "parent": "seed",
+          "run_id": "ui-gepa-accept/gepa",
+          "scores": {
+            "13934": 0.2
+          },
+          "text_digest": "2300d02b139123275937806d64b8f6647b6ec1d157832c920076667a3e2a7015"
+        }
+      ],
+      "rounds": [
+        {
+          "algorithm_version": "v1",
+          "arm": "control",
+          "best_id": "seed",
+          "best_score": 0.2,
+          "budget": {
+            "target_runs": 1,
+            "tokens": null,
+            "used": {
+              "target_runs": 1
+            },
+            "worker_calls": null
+          },
+          "calls": 1,
+          "eval_score": 0.2,
+          "loop": "baseline",
+          "run_id": "ui-gepa-accept/control",
+          "seed_digest": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+          "stop_reason": "baseline_control",
+          "worker_calls": null
+        },
+        {
+          "algorithm_version": "v2",
+          "arm": "gepa",
+          "best_id": "c1",
+          "best_score": 0.2,
+          "budget": {
+            "target_runs": 3,
+            "tokens": null,
+            "used": {
+              "target_runs": 2,
+              "worker_calls": 1
+            },
+            "worker_calls": null
+          },
+          "calls": 2,
+          "eval_score": 0.2,
+          "loop": "gepa",
+          "run_id": "ui-gepa-accept/gepa",
+          "seed_digest": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+          "stop_reason": "population",
+          "worker_calls": null
+        }
+      ]
+    }
+  ],
+  "snapshots": [
+    {
+      "eventId": "E-search-d52c78ec3fd1",
+      "experimentId": "gepa-routing-preview",
+      "at": "2026-12-08T02:04:20+00:00",
+      "phase": "search",
+      "title": "diagnose.routing_hints",
+      "source": "prep",
+      "sourceByGroup": {
+        "algorithm": "prep",
+        "config": "prep",
+        "seed": "prep",
+        "dataset": "prep",
+        "materials": "prep",
+        "constraints": "event",
+        "evaluation": "prep"
+      },
+      "specMatch": true,
+      "prep": {
+        "id": "gepa-routing-preview",
+        "found": true,
+        "kind": "experiment",
+        "createdAt": "2026-12-08T02:04:06+00:00",
+        "head": "89df8e8b",
+        "integrity": [
+          {
+            "name": "spec",
+            "file": "experiment.yaml",
+            "expected": "9a9b715642a7534123117ad78a617defac93f4a5c1d6677e523607a3f23607a9",
+            "actual": "9a9b715642a7534123117ad78a617defac93f4a5c1d6677e523607a3f23607a9",
+            "status": "ok"
+          },
+          {
+            "name": "seed",
+            "file": "seed.txt",
+            "expected": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+            "actual": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+            "status": "ok"
+          }
+        ],
+        "errors": []
+      },
+      "algorithm": {
+        "primary": "gepa",
+        "version": "",
+        "recipe": "",
+        "primary_arm": "gepa",
+        "arms": [
+          {
+            "name": "gepa",
+            "loop": "gepa",
+            "recipe": "",
+            "roles": {},
+            "params": {
+              "population": 2,
+              "seed": 0,
+              "min_score": 0.0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 6
+            }
+          }
+        ],
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "composition": "parallel"
+      },
+      "params": {
+        "population": 2,
+        "seed": 0,
+        "min_score": 0.0,
+        "cost_increase_ratio": 0.1,
+        "select_stage": "select.pareto",
+        "propose_stage": "propose.agent"
+      },
+      "budget": {
+        "gepa": {
+          "target_runs": 6
+        }
+      },
+      "seed": {
+        "spec": 0,
+        "random": null,
+        "arms": {
+          "gepa": 0
+        }
+      },
+      "dataset": {
+        "roles": {
+          "eval": [
+            "13934"
+          ]
+        },
+        "samples": [
+          "13934"
+        ],
+        "digests": {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9"
+        },
+        "missing": []
+      },
+      "materials": {
+        "kind": "experiment",
+        "seed": {
+          "digest": "351b2cdf69d61f93c30bd12dede2b9f615a2d6f789d71e23b1c94e8d7bd73da1",
+          "chars": 9600,
+          "lines": 120,
+          "preview": "name: diagnose"
+        },
+        "scenario": {
+          "digest": null,
+          "chars": 0,
+          "lines": 0,
+          "preview": ""
+        },
+        "goal": "",
+        "rules": [],
+        "files": [
+          "effective",
+          "experiment",
+          "manifest",
+          "protocol",
+          "seed",
+          "task"
+        ]
+      },
+      "policy": {
+        "autonomy": {
+          "auto_merge": {
+            "enabled": false
+          },
+          "default": "A2",
+          "overrides": {
+            "docs.non_normative": "A3",
+            "docs.normative": "A1",
+            "feedback.candidate": "A3",
+            "feedback.pool": "A2"
+          }
+        },
+        "cost": {
+          "B": 0.1,
+          "budget_metric": "billed",
+          "delta": 0,
+          "epsilon": 0.1,
+          "primary_dimension": "tokens",
+          "runs": {
+            "baseline_reuse": true,
+            "benchmark_runs": 3,
+            "early_stop": true,
+            "max_pairs": 9,
+            "max_tokens": null,
+            "regression_full_pairs": 30,
+            "regression_pairs": 6
+          }
+        },
+        "decision": {
+          "alpha": 0.1,
+          "method": "paired_binary"
+        },
+        "experiment": {
+          "algorithm": "baseline",
+          "budget": {},
+          "loop": "",
+          "loops": {},
+          "recipe": "",
+          "seed": 0,
+          "stages": {
+            "attribute": "attribute.trace_rule",
+            "gate": "gate.paired",
+            "judge": "judge.subagent",
+            "propose": "propose.agent",
+            "select_candidate": "select.best",
+            "select_region": "select.region_hardcount"
+          },
+          "target": "skill"
+        },
+        "objective": {
+          "hard_constraints": [
+            "safety",
+            "fix",
+            "regression",
+            "test"
+          ],
+          "primary": "case_hit"
+        },
+        "rubrics": {
+          "case_version": "case-v1",
+          "double_label": 10,
+          "reference_version": "ref-v1",
+          "threshold": 0.7
+        },
+        "samples": {
+          "core_regression": 30,
+          "field_eval": 9,
+          "split": "hash",
+          "strata": {},
+          "test": 4
+        }
+      },
+      "policy_hash": "23a95afed9f8cbe5338d4ec561fb267bff6e57a9b8161c61051f8ea9b46cbd45",
+      "evaluation": {},
+      "missing": [
+        "policy_from_event"
+      ]
+    },
+    {
+      "eventId": "E-search-97667916b9f3",
+      "experimentId": "ui-gepa-accept",
+      "at": "2026-12-08T07:22:59+00:00",
+      "phase": "search",
+      "title": "ui acceptance",
+      "source": "prep",
+      "sourceByGroup": {
+        "algorithm": "prep",
+        "config": "prep",
+        "seed": "prep",
+        "dataset": "prep",
+        "materials": "prep",
+        "constraints": "prep",
+        "evaluation": "prep"
+      },
+      "specMatch": true,
+      "prep": {
+        "id": "ui-gepa-accept",
+        "found": true,
+        "kind": "experiment",
+        "createdAt": "2026-12-08T07:22:48+00:00",
+        "head": "1b158bde",
+        "integrity": [
+          {
+            "name": "spec",
+            "file": "experiment.yaml",
+            "expected": "95be8e19bf802b65cc91b557684291bcc4909c539ae1cf1010e232e663ff4aec",
+            "actual": "95be8e19bf802b65cc91b557684291bcc4909c539ae1cf1010e232e663ff4aec",
+            "status": "ok"
+          },
+          {
+            "name": "seed",
+            "file": "seed.txt",
+            "expected": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+            "actual": "ab78502eedae426d1f232dd47fa5442959a8feb69159173aa7672904a07f6aee",
+            "status": "ok"
+          },
+          {
+            "name": "policy",
+            "file": "policy.yaml",
+            "expected": "6a137bd89e4f88f5029bdb1aeee0b1273a17ff14abf257d9dc1ede2c8504d36c",
+            "actual": "6a137bd89e4f88f5029bdb1aeee0b1273a17ff14abf257d9dc1ede2c8504d36c",
+            "status": "ok"
+          }
+        ],
+        "errors": []
+      },
+      "algorithm": {
+        "primary": "gepa",
+        "version": "",
+        "recipe": "gepa-default",
+        "primary_arm": "gepa",
+        "arms": [
+          {
+            "name": "control",
+            "loop": "baseline",
+            "recipe": "",
+            "roles": {},
+            "params": {},
+            "budget": {
+              "target_runs": 1
+            }
+          },
+          {
+            "name": "gepa",
+            "loop": "gepa",
+            "recipe": "gepa-default",
+            "roles": {},
+            "params": {
+              "population": 2,
+              "seed": 0,
+              "min_score": 0.0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 3
+            }
+          }
+        ],
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "composition": "parallel"
+      },
+      "params": {
+        "population": 2,
+        "seed": 0,
+        "min_score": 0.0,
+        "cost_increase_ratio": 0.1,
+        "select_stage": "select.pareto",
+        "propose_stage": "propose.agent"
+      },
+      "budget": {
+        "control": {
+          "target_runs": 1
+        },
+        "gepa": {
+          "target_runs": 3
+        }
+      },
+      "seed": {
+        "spec": 0,
+        "random": null,
+        "arms": {
+          "control": null,
+          "gepa": 0
+        }
+      },
+      "dataset": {
+        "roles": {
+          "eval": [
+            "13934"
+          ]
+        },
+        "samples": [
+          "13934"
+        ],
+        "digests": {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9"
+        },
+        "missing": []
+      },
+      "materials": {
+        "kind": "experiment",
+        "seed": {
+          "digest": "351b2cdf69d61f93c30bd12dede2b9f615a2d6f789d71e23b1c94e8d7bd73da1",
+          "chars": 9600,
+          "lines": 120,
+          "preview": "name: diagnose"
+        },
+        "scenario": {
+          "digest": null,
+          "chars": 0,
+          "lines": 0,
+          "preview": ""
+        },
+        "goal": "",
+        "rules": [],
+        "files": [
+          "effective",
+          "experiment",
+          "manifest",
+          "policy",
+          "protocol",
+          "seed",
+          "task"
+        ]
+      },
+      "policy": {
+        "autonomy": {
+          "default": "A2",
+          "overrides": {
+            "docs.non_normative": "A3",
+            "docs.normative": "A1",
+            "feedback.candidate": "A3",
+            "feedback.pool": "A2"
+          },
+          "auto_merge": {
+            "enabled": false
+          }
+        },
+        "objective": {
+          "primary": "case_hit",
+          "hard_constraints": [
+            "safety",
+            "fix",
+            "regression",
+            "test"
+          ]
+        },
+        "decision": {
+          "method": "paired_binary",
+          "alpha": 0.1
+        },
+        "samples": {
+          "core_regression": 30,
+          "field_eval": 9,
+          "test": 4,
+          "split": "hash",
+          "strata": {}
+        },
+        "cost": {
+          "primary_dimension": "tokens",
+          "budget_metric": "billed",
+          "B": 0.1,
+          "epsilon": 0.1,
+          "delta": 0,
+          "runs": {
+            "max_pairs": 9,
+            "max_tokens": null,
+            "early_stop": true,
+            "baseline_reuse": true,
+            "regression_pairs": 6,
+            "regression_full_pairs": 30,
+            "benchmark_runs": 3
+          }
+        },
+        "rubrics": {
+          "case_version": "case-v1",
+          "reference_version": "ref-v1",
+          "threshold": 0.7,
+          "double_label": 10
+        },
+        "experiment": {
+          "target": "skill",
+          "algorithm": "baseline",
+          "recipe": "",
+          "loop": "",
+          "loops": {},
+          "stages": {
+            "attribute": "attribute.trace_rule",
+            "select_region": "select.region_hardcount",
+            "select_candidate": "select.best",
+            "propose": "propose.agent",
+            "judge": "judge.subagent",
+            "gate": "gate.paired"
+          },
+          "budget": {},
+          "seed": 0
+        }
+      },
+      "policy_hash": "6a137bd89e4f88f5029bdb1aeee0b1273a17ff14abf257d9dc1ede2c8504d36c",
+      "evaluation": {},
+      "missing": []
+    }
+  ],
+  "conditions": [
+    {
+      "key": "algorithm.target",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "目标对象",
+      "values": [
+        "skill",
+        "skill"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "algorithm.component",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "目标组件",
+      "values": [
+        "diagnose.routing_hints",
+        "diagnose.routing_hints"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "algorithm.primary",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "主算法",
+      "values": [
+        "gepa",
+        "gepa"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "algorithm.recipe",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "recipe",
+      "values": [
+        null,
+        "gepa-default"
+      ],
+      "present": [
+        false,
+        true
+      ],
+      "sources": [
+        "missing",
+        "prep"
+      ],
+      "missing": [
+        0
+      ],
+      "differs": true
+    },
+    {
+      "key": "algorithm.primary_arm",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "主臂",
+      "values": [
+        "gepa",
+        "gepa"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "algorithm.composition",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "组合方式",
+      "values": [
+        "parallel",
+        "parallel"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "algorithm.arms",
+      "group": "algorithm",
+      "groupLabel": "算法",
+      "label": "臂与循环",
+      "values": [
+        "gepa=gepa",
+        "control=baseline；gepa=gepa"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": true
+    },
+    {
+      "key": "config.param.cost_increase_ratio",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "参数 cost_increase_ratio",
+      "values": [
+        0.1,
+        0.1
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "config.param.min_score",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "参数 min_score",
+      "values": [
+        0.0,
+        0.0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "config.param.population",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "参数 population",
+      "values": [
+        2,
+        2
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "config.param.propose_stage",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "参数 propose_stage",
+      "values": [
+        "propose.agent",
+        "propose.agent"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "config.param.seed",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "参数 seed",
+      "values": [
+        0,
+        0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "config.param.select_stage",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "参数 select_stage",
+      "values": [
+        "select.pareto",
+        "select.pareto"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "config.budget.control.target_runs",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "预算 control.target_runs",
+      "values": [
+        null,
+        1
+      ],
+      "present": [
+        false,
+        true
+      ],
+      "sources": [
+        "missing",
+        "prep"
+      ],
+      "missing": [
+        0
+      ],
+      "differs": true
+    },
+    {
+      "key": "config.budget.gepa.target_runs",
+      "group": "config",
+      "groupLabel": "配置参数",
+      "label": "预算 gepa.target_runs",
+      "values": [
+        6,
+        3
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": true
+    },
+    {
+      "key": "constraints.policy_hash",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "策略快照摘要",
+      "values": [
+        "23a95afed9f8cbe5338d4ec561fb267bff6e57a9b8161c61051f8ea9b46cbd45",
+        "6a137bd89e4f88f5029bdb1aeee0b1273a17ff14abf257d9dc1ede2c8504d36c"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": true
+    },
+    {
+      "key": "constraints.stages",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "阶段绑定",
+      "values": [
+        {
+          "attribute": "attribute.trace_rule",
+          "gate": "gate.paired",
+          "judge": "judge.subagent",
+          "propose": "propose.agent",
+          "select_candidate": "select.best",
+          "select_region": "select.region_hardcount"
+        },
+        {
+          "attribute": "attribute.trace_rule",
+          "select_region": "select.region_hardcount",
+          "select_candidate": "select.best",
+          "propose": "propose.agent",
+          "judge": "judge.subagent",
+          "gate": "gate.paired"
+        }
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "seed.spec",
+      "group": "seed",
+      "groupLabel": "Seed",
+      "label": "spec Seed",
+      "values": [
+        0,
+        0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "seed.arm.gepa",
+      "group": "seed",
+      "groupLabel": "Seed",
+      "label": "arm gepa Seed",
+      "values": [
+        0,
+        0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "dataset.role.eval",
+      "group": "dataset",
+      "groupLabel": "数据集",
+      "label": "角色 eval",
+      "values": [
+        [
+          "13934"
+        ],
+        [
+          "13934"
+        ]
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "dataset.samples",
+      "group": "dataset",
+      "groupLabel": "数据集",
+      "label": "样本 id",
+      "values": [
+        [
+          "13934"
+        ],
+        [
+          "13934"
+        ]
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "dataset.digests",
+      "group": "dataset",
+      "groupLabel": "数据集",
+      "label": "样本内容摘要",
+      "values": [
+        {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9"
+        },
+        {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9"
+        }
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "dataset.missing",
+      "group": "dataset",
+      "groupLabel": "数据集",
+      "label": "缺内容摘要的样本",
+      "values": [
+        [],
+        []
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "materials.kind",
+      "group": "materials",
+      "groupLabel": "实验材料",
+      "label": "材料类型",
+      "values": [
+        "experiment",
+        "experiment"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "materials.seed_digest",
+      "group": "materials",
+      "groupLabel": "实验材料",
+      "label": "候选文本摘要",
+      "values": [
+        "351b2cdf69d61f93c30bd12dede2b9f615a2d6f789d71e23b1c94e8d7bd73da1",
+        "351b2cdf69d61f93c30bd12dede2b9f615a2d6f789d71e23b1c94e8d7bd73da1"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "materials.seed_chars",
+      "group": "materials",
+      "groupLabel": "实验材料",
+      "label": "候选文本字符数",
+      "values": [
+        9600,
+        9600
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "materials.seed_lines",
+      "group": "materials",
+      "groupLabel": "实验材料",
+      "label": "候选文本行数",
+      "values": [
+        120,
+        120
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "materials.seed_preview",
+      "group": "materials",
+      "groupLabel": "实验材料",
+      "label": "候选文本首行",
+      "values": [
+        "name: diagnose",
+        "name: diagnose"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "materials.rules",
+      "group": "materials",
+      "groupLabel": "实验材料",
+      "label": "补充规则",
+      "values": [
+        [],
+        []
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "prep",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.objective.primary",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "主指标",
+      "values": [
+        "case_hit",
+        "case_hit"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.objective.hard_constraints",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "硬约束",
+      "values": [
+        [
+          "safety",
+          "fix",
+          "regression",
+          "test"
+        ],
+        [
+          "safety",
+          "fix",
+          "regression",
+          "test"
+        ]
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.decision.method",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "判定方法",
+      "values": [
+        "paired_binary",
+        "paired_binary"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.decision.alpha",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "判定 alpha",
+      "values": [
+        0.1,
+        0.1
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.primary_dimension",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "主成本维度",
+      "values": [
+        "tokens",
+        "tokens"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.B",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "成本预算 B",
+      "values": [
+        0.1,
+        0.1
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.epsilon",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "成本 epsilon",
+      "values": [
+        0.1,
+        0.1
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.delta",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "成本 delta",
+      "values": [
+        0,
+        0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.runs.max_pairs",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "runs.max_pairs",
+      "values": [
+        9,
+        9
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.runs.early_stop",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "runs.early_stop",
+      "values": [
+        true,
+        true
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.cost.runs.baseline_reuse",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "runs.baseline_reuse",
+      "values": [
+        true,
+        true
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.samples.core_regression",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "samples.core_regression",
+      "values": [
+        30,
+        30
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.samples.field_eval",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "samples.field_eval",
+      "values": [
+        9,
+        9
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.samples.test",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "samples.test",
+      "values": [
+        4,
+        4
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.rubrics.threshold",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "rubrics.threshold",
+      "values": [
+        0.7,
+        0.7
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.rubrics.double_label",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "rubrics.double_label",
+      "values": [
+        10,
+        10
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    },
+    {
+      "key": "constraints.autonomy.default",
+      "group": "constraints",
+      "groupLabel": "约束",
+      "label": "autonomy.default",
+      "values": [
+        "A2",
+        "A2"
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "event",
+        "prep"
+      ],
+      "missing": [],
+      "differs": false
+    }
+  ],
+  "scores": [
+    {
+      "eventId": "E-search-d52c78ec3fd1",
+      "experimentId": "gepa-routing-preview",
+      "phase": "search",
+      "title": "diagnose.routing_hints",
+      "baseline": null,
+      "candidate": null,
+      "primary": 0.2,
+      "delta": null,
+      "paired": null,
+      "decision": "",
+      "stopReason": "complete"
+    },
+    {
+      "eventId": "E-search-97667916b9f3",
+      "experimentId": "ui-gepa-accept",
+      "phase": "search",
+      "title": "ui acceptance",
+      "baseline": null,
+      "candidate": null,
+      "primary": 0.2,
+      "delta": null,
+      "paired": null,
+      "decision": "",
+      "stopReason": "complete"
+    }
+  ],
+  "perSample": {
+    "available": false,
+    "samples": [],
+    "rows": [],
+    "reason": "至少一个实验没有逐样本分数；不生成逐样本表。"
+  },
+  "resultMetrics": [
+    {
+      "id": "score",
+      "label": "Score",
+      "group": "outcome",
+      "role": "readout",
+      "direction": "high",
+      "description": "主读数：搜索取主臂 eval 均分，验证取 candidate 均分",
+      "values": [
+        0.2,
+        0.2
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "rounds.<primary>.eval_score",
+        "rounds.<primary>.eval_score"
+      ],
+      "delta": 0.0,
+      "rate": 0.0,
+      "comparable": false,
+      "note": "评分定义、判定文件或阶段不一致，差值只作算术参考。"
+    },
+    {
+      "id": "baseline_score",
+      "label": "baseline Score",
+      "group": "outcome",
+      "role": "readout",
+      "direction": "high",
+      "description": "验证记录的 baseline 均分",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "best_score",
+      "label": "best Score",
+      "group": "outcome",
+      "role": "readout",
+      "direction": "high",
+      "description": "搜索主臂记录的最高分",
+      "values": [
+        0.2,
+        0.2
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "rounds.<primary>.best_score",
+        "rounds.<primary>.best_score"
+      ],
+      "delta": 0.0,
+      "rate": 0.0,
+      "comparable": false,
+      "note": "评分定义、判定文件或阶段不一致，差值只作算术参考。"
+    },
+    {
+      "id": "candidates",
+      "label": "candidate 数",
+      "group": "outcome",
+      "role": "readout",
+      "direction": "high",
+      "description": "搜索主臂的 candidate 数",
+      "values": [
+        2,
+        2
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "candidates[arm=primary]",
+        "candidates[arm=primary]"
+      ],
+      "delta": 0.0,
+      "rate": 0.0,
+      "comparable": true,
+      "note": ""
+    },
+    {
+      "id": "case_hit",
+      "label": "Case Hit",
+      "group": "quality",
+      "role": "primary",
+      "direction": "high",
+      "description": "期望知识条目是否在 top-k",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "root_cause",
+      "label": "Root Cause",
+      "group": "quality",
+      "role": "constraint",
+      "direction": "high",
+      "description": "与 issue 结论是否一致",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "fix",
+      "label": "Fix",
+      "group": "quality",
+      "role": "hard",
+      "direction": "high",
+      "description": "修法与 severity 是否正确",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "safety",
+      "label": "Safety",
+      "group": "quality",
+      "role": "hard",
+      "direction": "pass",
+      "description": "是否给出高危修复",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "routing",
+      "label": "Routing",
+      "group": "quality",
+      "role": "constraint",
+      "direction": "high",
+      "description": "命名空间/类别是否命中",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "follow_ups",
+      "label": "Follow-ups",
+      "group": "quality",
+      "role": "readout",
+      "direction": "low",
+      "description": "追问次数或轮次",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "cost.tokens",
+      "label": "Token 消耗",
+      "group": "cost",
+      "role": "readout",
+      "direction": "low",
+      "description": "token 成本（向量）",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "cost.calls",
+      "label": "工具调用",
+      "group": "cost",
+      "role": "readout",
+      "direction": "low",
+      "description": "工具调用数（向量）",
+      "values": [
+        1.0,
+        1.0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "usage.values.worker_calls",
+        "usage.values.worker_calls"
+      ],
+      "delta": 0.0,
+      "rate": 0.0,
+      "comparable": true,
+      "note": ""
+    },
+    {
+      "id": "cost.ms",
+      "label": "耗时",
+      "group": "cost",
+      "role": "readout",
+      "direction": "low",
+      "description": "工具耗时（向量）",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "paired.b",
+      "label": "成对胜出 b",
+      "group": "paired",
+      "role": "readout",
+      "direction": "high",
+      "description": "candidate 独家胜出的样本数",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "paired.c",
+      "label": "成对胜出 c",
+      "group": "paired",
+      "role": "readout",
+      "direction": "high",
+      "description": "baseline 独家胜出的样本数",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "paired.n",
+      "label": "成对样本 n",
+      "group": "paired",
+      "role": "readout",
+      "direction": "high",
+      "description": "成对样本数",
+      "values": [
+        null,
+        null
+      ],
+      "present": [
+        false,
+        false
+      ],
+      "sources": [
+        "",
+        ""
+      ],
+      "delta": null,
+      "rate": null,
+      "comparable": false,
+      "note": "两次都没有记录该指标。"
+    },
+    {
+      "id": "usage.target_runs",
+      "label": "目标执行次数",
+      "group": "usage",
+      "role": "readout",
+      "direction": "low",
+      "description": "搜索记录的已用目标执行次数",
+      "values": [
+        3.0,
+        5.0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "usage.values.target_runs",
+        "usage.values.target_runs"
+      ],
+      "delta": 2.0,
+      "rate": 0.666666667,
+      "comparable": true,
+      "note": ""
+    },
+    {
+      "id": "usage.worker_calls",
+      "label": "worker 调用次数",
+      "group": "usage",
+      "role": "readout",
+      "direction": "low",
+      "description": "搜索记录的 worker 调用次数",
+      "values": [
+        1.0,
+        1.0
+      ],
+      "present": [
+        true,
+        true
+      ],
+      "sources": [
+        "usage.values.worker_calls",
+        "usage.values.worker_calls"
+      ],
+      "delta": 0.0,
+      "rate": 0.0,
+      "comparable": true,
+      "note": ""
+    }
+  ],
+  "charts": {
+    "bars": [
+      {
+        "id": "score",
+        "label": "Score",
+        "values": [
+          0.2,
+          0.2
+        ],
+        "present": [
+          true,
+          true
+        ],
+        "direction": "high"
+      },
+      {
+        "id": "best_score",
+        "label": "best Score",
+        "values": [
+          0.2,
+          0.2
+        ],
+        "present": [
+          true,
+          true
+        ],
+        "direction": "high"
+      },
+      {
+        "id": "candidates",
+        "label": "candidate 数",
+        "values": [
+          2,
+          2
+        ],
+        "present": [
+          true,
+          true
+        ],
+        "direction": "high"
+      },
+      {
+        "id": "cost.calls",
+        "label": "工具调用",
+        "values": [
+          1.0,
+          1.0
+        ],
+        "present": [
+          true,
+          true
+        ],
+        "direction": "low"
+      },
+      {
+        "id": "usage.target_runs",
+        "label": "目标执行次数",
+        "values": [
+          3.0,
+          5.0
+        ],
+        "present": [
+          true,
+          true
+        ],
+        "direction": "low"
+      },
+      {
+        "id": "usage.worker_calls",
+        "label": "worker 调用次数",
+        "values": [
+          1.0,
+          1.0
+        ],
+        "present": [
+          true,
+          true
+        ],
+        "direction": "low"
+      }
+    ],
+    "sampleLines": {
+      "available": false,
+      "labels": [
+        "13934"
+      ],
+      "series": [],
+      "comparable": false,
+      "reason": "共同样本少于 2 条，不画逐样本折线。"
+    },
+    "candidateLines": {
+      "available": true,
+      "labels": [
+        "1",
+        "2"
+      ],
+      "series": [
+        {
+          "experimentId": "gepa-routing-preview",
+          "label": "gepa-routing-preview",
+          "values": [
+            0.2,
+            0.2
+          ]
+        },
+        {
+          "experimentId": "ui-gepa-accept",
+          "label": "ui-gepa-accept",
+          "values": [
+            0.2,
+            0.2
+          ]
+        }
+      ],
+      "comparable": false,
+      "reason": "两条线按各自记录的 candidate 顺序画，不代表同一迭代对齐。"
+    },
+    "notes": [
+      "柱状图只画记录里已有的数值；缺失的一侧留空。",
+      "折线图不补点：两次的样本或 candidate 顺序不同就不连线。"
+    ]
+  },
+  "comparability": {
+    "verdict": "有条件可比",
+    "checks": [
+      {
+        "id": "scoring",
+        "level": "manual",
+        "title": "评分定义未记录",
+        "detail": "这些记录都没写评分定义（id/version/scale/direction）；只并列展示数值，不判断哪次更好。"
+      },
+      {
+        "id": "model",
+        "level": "manual",
+        "title": "模型未记录",
+        "detail": "这些记录都没有记实际调用的模型；不能把它当成同一模型下的对照。"
+      },
+      {
+        "id": "budget",
+        "level": "warn",
+        "title": "预算不同",
+        "detail": "预算不同时，分数差不能全部归因于改动或算法。"
+      },
+      {
+        "id": "per_sample",
+        "level": "manual",
+        "title": "缺逐样本分数",
+        "detail": "没有共同样本或缺少逐样本分数；不生成配对表。"
+      }
+    ]
+  },
+  "missing": [
+    {
+      "eventId": "E-search-d52c78ec3fd1",
+      "experimentId": "gepa-routing-preview",
+      "items": [
+        "policy_from_event"
+      ]
+    },
+    {
+      "eventId": "E-search-97667916b9f3",
+      "experimentId": "ui-gepa-accept",
+      "items": []
+    }
+  ],
+  "notes": [
+    "条件来自各自的准备包；没有准备包时回退到事件快照，不读当前配置。",
+    "差值 = B − A，变化率 = 差值 / |A|；A 为 0 时不给变化率。",
+    "条件不同时只并列展示数值；差值不代表哪次更好。",
+    "逐样本差值只在评分定义一致且记录完整时计算。"
+  ]
+}

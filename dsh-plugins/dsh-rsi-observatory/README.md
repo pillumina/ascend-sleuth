@@ -1,7 +1,7 @@
 # 实验台（dsh-rsi-observatory）
 
-DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取受控实验、算法试跑与运行登记，并提供
-本地实验准备、样本与算法资源入口。
+DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取受控实验、算法试跑与运行登记，提供
+本地实验准备、样本与算法资源入口，并支持从历史记录里选两条做横向对比。
 
 - **查看只读**：实验、试跑与事件只从 RSIStore 读；运行登记与 state 只读准备包里的文件。
 - **准备写在授权检出内**：只写 `sleuth.config.yaml`、既有 `config/rsi/recipes/*.yaml`
@@ -17,11 +17,12 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 | 区域 | 内容 |
 |---|---|
 | 运行记录 | 一个列表，筛选「全部 / 算法试跑 / 验证实验 / 进行中」。算法试跑给运行身份、停止原因、primary score 与 candidate 数；验证实验给提案号、target 与判定；进行中给算法、阶段、current arm、下一步动作、决策数与开始时间，预算写成文字上限 |
-| 进行中 | 来自准备包里的运行登记（`arms init` 写入 state 路径与准备包 id），跑完 `arms result` 写记录后自动转为算法试跑 |
+| 进行中 | 来自准备包里的运行登记（执行实验的 Agent 跑 `arms init` 写入 state 路径与准备包 id），Agent 跑完 `arms result` 写记录后自动转为算法试跑；面板只读状态，不驱动状态机 |
 | 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
 | 算法试跑 | 停止原因、candidate pool（arm、parent candidate、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
-| 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。顶部「从准备包恢复」列出最近 10 个本地包；应用只还原草稿，不自动生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立命令与任务卡，不生成 `ExperimentSpec`。每条命令可一键填入输入框 |
+| 对比 | 选两条历史记录（算法试跑或验证实验）做横向比较。条件表按算法、配置参数、Seed、数据集、实验材料、约束与评分判定分组，优先读各自的准备包，没有准备包时回退到事件里的 `spec_snapshot` / `config_snapshot`；不同项加深底色，来源标「准备包快照 / 记录快照 / 未记录」。结果表复用 RSI 已登记的指标与记录读数（Score、Case Hit、Root Cause、Fix、Safety、Routing、Follow-ups、tokens、调用次数、耗时、配对 b/c/n 等），给原始值与差值、变化率；柱状图画两次读数，折线图画共同样本分数与 candidate 得分序列。缺失或不可比的指标单独列出，不推算 |
+| 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。顶部「从准备包恢复」列出最近 10 个本地包；应用只还原草稿，不自动生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立任务卡与场景文件，不生成 `ExperimentSpec`。生成后只给一条完整执行指令：可新建对话 Session 并填入其输入框，也可复制；页面不再提供建实验状态、取下一个动作、回写 evaluate/reflect/merge/optimize 结果等逐步按钮 |
 | 资源管理 | 样本一览（id、用途/状态、来源库，可预览）、算法一览（搜索循环 + proposal policy；AlphaEvolve 标 `proposal policy / non-native`）与准备包一览（id、类型、创建时间、算法/策略、target、状态；可看概览或应用到新建实验）；「接入样本」生成 `sample` 命令、「接入算法」生成给 agent 的任务卡，都只填入输入框，不写库、不改代码 |
 
 阶段是**派生视图**：验证记录是 `attribute` / `select_region` / `select_candidate` / `propose` /
@@ -74,9 +75,11 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
 
 ## 只读边界
 
-- host 只注册 `/rsi-observatory` 的 prefix RPC 路由，客户端只调用 `rsi-list`、`rsi-detail` 与 `rsi-prep`。
-- 查看桥脚本只接受 `list` 与 `detail`，`experimentId` 在 host 先按
-  `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 校验，再以固定参数拼进命令行。
+- host 只注册 `/rsi-observatory` 的 prefix RPC 路由，客户端只调用 `rsi-list`、`rsi-detail`、
+  `rsi-compare` 与 `rsi-prep`。
+- 查看桥脚本只接受 `list`、`detail` 与 `compare`，`experimentId` / `experimentA` /
+  `experimentB` 在 host 先按 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 校验，再以固定参数拼进命令行；
+  两条对比记录必须不同。
 - 准备动作在 host 先过白名单（`bootstrap` / `read` / `validate` / `save` / `seed-files` /
   `seed-slice` / `effective` / `materials` / `protocol` / `generate` / `runs`），payload 写临时文件后交给
   `scripts/rsi_prep.py`，不把多行配置拼进命令行。
@@ -91,11 +94,12 @@ python3 -m unittest tests.self_evolution.test_rsi_observatory tests.self_evoluti
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
 python3 scripts/rsi_observatory.py list --json
+python3 scripts/rsi_observatory.py compare --experiment <A> --experiment <B> --json
 python3 scripts/rsi_prep.py bootstrap
 ```
 
-前三条不需要 DSH；后两条在真实仓库上跑一次，确认本机 store、配置与准备桥可用。浏览器里的排版、
-亮暗主题与交互仍要在真机看一眼，测试只覆盖加载、注册、渲染文本与失败路径。
+前三条不需要 DSH；后三条在真实仓库上跑一次，确认本机 store、对比桥、配置与准备桥可用。浏览器里的
+排版、亮暗主题与交互仍要在真机看一眼，测试只覆盖加载、注册、渲染文本与失败路径。
 
 ## 版本迭代
 
@@ -105,6 +109,7 @@ python3 scripts/rsi_prep.py bootstrap
 ## 已知限制
 
 - 第一版不做 candidate 交接：界面上没有「验证 candidate」入口，交接命令仍由准备包的 `AGENT-TASK.md` 给出；验证明细里把内嵌的改动显示为「改动内容」（diff、预期、风险、回滚）。
+- 面板不驱动实验状态机：不提供「建实验状态」「取下一个动作」「回写 evaluate/reflect」等按钮；底层 `experiment arms init/next/apply/result` 仍保留，由新建对话里的 Agent 执行。生成准备包后只提供「新建会话并填入指令」和「复制完整指令」；按准备包所在目录匹配已注册工作区，找不到时只复制，不把会话建到错误目录；没有 `uiWorkspace` 服务时同样退回复制，不把指令写进当前会话。
 - 进行中的运行靠准备包里的 `run.json` 登记；直接手写 spec 起的运行（不经准备包）不会出现在列表里。
 - 逐样本成绩来自验证记录的 `baseline.per_sample` / `candidate.per_sample`；旧记录没有这两个字段时
   只显示已有字段，不做 baseline 表。
@@ -114,8 +119,15 @@ python3 scripts/rsi_prep.py bootstrap
   `gaps` 里标 `id_collision`。
 - 事件里嵌着完整 proposal，`artifact.diff` 可能很大；桥脚本把单字符串截到 4000 字符并标
   `truncated`，详情页没有分页。
+- 对比的条件优先读当前检出 `.s2-replay/evolve/workspace/prep/<实验 id>/` 的同名准备包；包不在时
+  回退到事件里的 `spec_snapshot` / `config_snapshot`，再缺就标「未记录」。准备包的文件摘要与
+  `manifest.json` 不一致时仍展示包内文件，但把 `prep_integrity` 标出来；准备包 spec 与事件
+  `spec_snapshot` 的条件字段不一致时标 `spec_snapshot`，条件仍优先展示准备包内容。
+- 对比差值只是 B − A，变化率按 |A| 计算；评分定义、判定文件或阶段不一致时，差值只作算术参考，
+  可比性由 `comparability.checks` 列出。成本、token、调用次数按各自记录口径展示，不换算成同一预算。
+- 逐样本折线只画共同样本，candidate 折线按各自记录顺序画，两者都不补点、不对齐迭代。
 - 准备页生成单 arm（可选加 baseline）`ExperimentSpec`；自定义 multi-arm 仍要手写 spec。
-- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；主算法下拉只列 `kind=search` 的循环，baseline 只作 control arm，LOO 审计暂不进入新建实验。AlphaEvolve 是提案搜索策略，不是 arms 的 arm，准备页把它列在「非原生策略」组，选中后只生成 `experiment search --policy alphaevolve` 命令与任务卡。
+- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；主算法下拉只列 `kind=search` 的循环，baseline 只作 control arm，LOO 审计暂不进入新建实验。AlphaEvolve 是提案搜索策略，不是 arms 的 arm，准备页把它列在「非原生策略」组，选中后只生成任务卡、场景文件与一条完整执行指令。
 - 只编辑既有 recipe，不新建 recipe；新 recipe 走仓库文件与 PR。
 - 材料状态按 LoopSpec 与 Spec 校验推导，不是 Workspace 的算法材料声明，粒度更粗。
 - 样本与算法在资源管理页只读：样本导入走 `evolve sample` 命令，算法接入按 `skills/integrate-algorithm` 改代码；页面只生成命令与任务卡。
@@ -128,7 +140,9 @@ python3 scripts/rsi_prep.py bootstrap
 
 ## 界面目标
 
-- 信息层级：实验标题说明“哪条 candidate、解决哪个问题”；摘要先给结论、样本、成本、回滚，再展开七个实验环节。试跑页只讲 candidate 与停止原因，不出现判定卡或逐样本表。进行中页只讲阶段、current arm、下一步与预算上限。
+- 信息层级：实验标题说明“哪条 candidate、解决哪个问题”；摘要先给结论、样本、成本、回滚，再展开七个实验环节。试跑页只讲 candidate 与停止原因，不出现判定卡或逐样本表。进行中页只讲阶段、current arm、下一步与预算上限。对比页先给两条记录的身份与快照来源，再按条件组、结果指标、图表、缺失项展开。
+- 执行入口：准备包生成后只给一条完整执行指令，主按钮「新建会话并填入指令」、次按钮「复制完整指令」；不出现「建实验状态」「取下一个动作」「回写 evaluate」等逐步按钮。进行中页只读状态，不提供下一步命令。
+- 数据准确（对比）：条件值来自各自准备包或事件快照；缺失值写「未记录」，不按当前配置补；差值标方向，变化率在 A 为 0 时留空；图表缺一侧就不画那一根柱或那一段线。
 - 数据准确：逐样本表显示问题标题、独立评审的判定标准和baseline/candidate 变化，使用 `table`/`caption`/`scope`；长 diff 默认折叠，显示文件数与增删行数。
 - 响应式：主布局按容器宽度在 860px 切单列，在 560px 把逐样本表改为堆叠卡片。
 - 可读性：数字使用 tabular-nums；时间、耗时、tokens 按人读单位显示；不使用只对作者有意义的缩写。

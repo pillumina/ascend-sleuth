@@ -10,6 +10,7 @@ const src = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 const listFixture = JSON.parse(readFileSync(new URL('./fixtures/list.json', import.meta.url), 'utf8'))
 const detailFixture = JSON.parse(readFileSync(new URL('./fixtures/detail.json', import.meta.url), 'utf8'))
 const searchDetailFixture = JSON.parse(readFileSync(new URL('./fixtures/search-detail.json', import.meta.url), 'utf8'))
+const compareFixture = JSON.parse(readFileSync(new URL('./fixtures/compare.json', import.meta.url), 'utf8'))
 
 function makeReact() {
   return {
@@ -22,7 +23,7 @@ function makeReact() {
   }
 }
 
-function loadPlugin() {
+function loadPlugin(services = {}) {
   let definition = null
   const documentStub = {
     head: { appendChild() {} },
@@ -49,6 +50,24 @@ function loadPlugin() {
     return React
   })
   assert.ok(plugin && typeof plugin === 'object')
+  const slots = {
+    inject(name, register) {
+      register()
+      return () => {}
+    },
+    register(options, component) { return Object.assign({}, options, { component }) },
+  }
+  const ctx = {
+    get(name) {
+      return services[name] !== undefined ? services[name]
+        : (name === 'slots' ? slots : undefined)
+    },
+    effect(fn) {
+      const dispose = fn()
+      return () => { if (typeof dispose === 'function') dispose() }
+    },
+  }
+  plugin.apply(ctx)
   return { plugin, documentStub }
 }
 
@@ -73,6 +92,7 @@ test('模块形态与三个注册面', () => {
   assert.equal(plugin.name, 'dsh-rsi-observatory')
   assert.ok(plugin.inject.includes('slots'))
   assert.ok(plugin.inject.includes('connection'))
+  assert.ok(plugin.inject.includes('uiWorkspace'))
 
   const registered = []
   const slots = {
@@ -207,7 +227,7 @@ test('运行记录空态与筛选条', () => {
   assert.match(bar, /进行中 0/)
 })
 
-test('进行中明细显示阶段、arm、预算文字与下一步命令', () => {
+test('进行中明细显示阶段、arm、预算与只读提示，不提供下一步命令', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.RunDetail({
     run: {
@@ -222,12 +242,14 @@ test('进行中明细显示阶段、arm、预算文字与下一步命令', () =>
   }))
   assert.match(text, /ui-gepa-accept/)
   assert.match(text, /取动作/)
-  assert.match(text, /下一步/)
+  assert.match(text, /当前动作/)
+  assert.doesNotMatch(text, /下一步/)
   assert.match(text, /控制|control：目标执行 1/)
   assert.match(text, /gepa：目标执行 3/)
   assert.match(text, /eval：13934/)
-  assert.match(text, /填入下一步命令/)
-  assert.match(text, /arms next --state/)
+  assert.doesNotMatch(text, /填入下一步命令|arms next --state/)
+  assert.match(text, /面板不驱动实验状态机/)
+  assert.match(text, /由 Agent 执行/)
 })
 
 test('资源管理页列出样本与算法并给出两类接入入口', () => {
@@ -475,7 +497,7 @@ test('准备页的默认草稿与角色来自原生注册表', () => {
     '["train","dev","eval"]')
 })
 
-test('准备页的材料、约束、命令与生效值直接取自桥返回值', () => {
+test('准备页的材料、约束、执行指令与生效值直接取自桥返回值', () => {
   const { plugin } = loadPlugin()
   const t = plugin.__test
   const materials = {
@@ -498,8 +520,29 @@ test('准备页的材料、约束、命令与生效值直接取自桥返回值',
   assert.match(protocolText, /程序强制执行/)
   assert.match(protocolText, /验证路由/)
 
-  const commands = { init: 'python scripts/evolve.py experiment arms init', result: 'result' }
-  assert.match(textOf(t.PrepCommands({ commands })), /arms init/)
+  const instruction = t.buildAgentInstruction({
+    dir: '/repo/.s2-replay/evolve/workspace/prep/x',
+    task: '# 实验任务：x\n执行入口',
+  })
+  assert.match(instruction, /执行受控实验/)
+  assert.match(instruction, /由你（Agent）完成整个实验流程/)
+  assert.match(instruction, /准备包/)
+  assert.match(instruction, /# 实验任务：x/)
+  const execText = textOf(t.ExecInstruction({
+    dir: '/repo/.s2-replay/evolve/workspace/prep/x',
+    task: '# 实验任务：x',
+  }))
+  assert.match(execText, /新建会话并填入指令/)
+  assert.match(execText, /复制完整指令/)
+  assert.match(execText, /执行受控实验/)
+  assert.doesNotMatch(execText, /填入输入框：建实验状态|填入输入框：取下一个动作/)
+  assert.match(t.agentSessionNotice('session'), /已新建对话 Session/)
+  assert.match(t.agentSessionNotice('copy'), /复制到剪贴板/)
+  assert.match(t.agentSessionNotice('copy-no-workspace'), /没有找到准备包所在目录的工作区/)
+  assert.equal(t.matchWorkspaceId({
+    items: [{ workspaceId: 'w1', path: 'D:\\Repo\\AscendSleuth' }],
+  }, 'd:/repo/ascendsleuth/'), 'w1')
+  assert.equal(t.matchWorkspaceId({ items: [] }, 'D:/Repo'), undefined)
 
   const effective = {
     loop: 'gepa', recipe: 'gepa-default', errors: [],
@@ -617,6 +660,121 @@ test('准备页初次挂载显示读取中，不抛错', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.PrepPanel({ sessionId: 's1' }))
   assert.match(text, /正在读取准备数据/)
+})
+
+test('对比页并列展示条件、结果、图表与快照来源', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.CompareView({ data: compareFixture }))
+  assert.match(text, /算法/)
+  assert.match(text, /配置参数/)
+  assert.match(text, /Seed/)
+  assert.match(text, /数据集/)
+  assert.match(text, /实验材料/)
+  assert.match(text, /约束/)
+  assert.match(text, /实验结果/)
+  assert.match(text, /Root Cause/)
+  assert.match(text, /Token 消耗/)
+  assert.match(text, /差值（B − A）/)
+  assert.match(text, /变化率/)
+  assert.match(text, /结果柱状图/)
+  assert.match(text, /candidate 得分序列/)
+  assert.match(text, /准备包快照/)
+  assert.match(text, /摘要一致/)
+  assert.match(text, /未记录/)
+})
+
+test('对比选择器列出可对比的记录并区分试跑与验证', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.ComparePicker({
+    a: 'E-1', b: 'E-2',
+    records: [
+      { kind: 'trial', key: 'E-1', at: '2026-12-08T02:04:20+00:00',
+        item: { title: 'gepa-routing-preview', runId: 'gepa-routing-preview/search' } },
+      { kind: 'validation', key: 'E-2', at: '2026-12-08T07:22:59+00:00',
+        item: { title: '候选验证', experimentId: 'EX-1' } },
+      { kind: 'running', key: 'run:1', at: '', item: {} },
+    ],
+  }))
+  assert.match(text, /选择两条实验记录/)
+  assert.match(text, /算法试跑/)
+  assert.match(text, /验证实验/)
+  assert.doesNotMatch(text, /run:1/)
+  assert.match(text, /交换 A \/ B/)
+})
+
+test('对比页初次挂载给出两条记录的选择器', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.ComparePanel({
+    sessionId: 's1',
+    rpc: async () => ({}),
+    records: [
+      { kind: 'trial', key: 'E-1', at: '2026-12-08T02:04:20+00:00',
+        item: { title: '试跑一' } },
+      { kind: 'validation', key: 'E-2', at: '2026-12-08T07:22:59+00:00',
+        item: { title: '验证二' } },
+    ],
+  }))
+  assert.match(text, /实验对比/)
+  assert.match(text, /选择两条实验记录/)
+  assert.match(text, /A（左侧）/)
+  assert.match(text, /B（右侧）/)
+})
+
+test('执行指令会按准备包目录新建会话并写入输入框', () => {
+  const calls = []
+  const uiWorkspace = {
+    startSession(workspaceId, options) { calls.push({ workspaceId, options }) },
+  }
+  const workspaces = {
+    list: {
+      getSnapshot() {
+        return { items: [{ workspaceId: 'w1', path: 'D:\\Repo\\AscendSleuth' }] }
+      },
+    },
+  }
+  const { plugin } = loadPlugin({ uiWorkspace, workspaces })
+  const result = plugin.__test.startAgentSession('执行实验', 'd:/repo/ascendsleuth/')
+  assert.equal(result, 'session')
+  assert.equal(JSON.stringify(calls), JSON.stringify([{
+    workspaceId: 'w1',
+    options: { prompt: '执行实验', whenDraftExists: 'replace' },
+  }]))
+})
+
+test('准备包目录没有对应工作区时只复制，不在错误目录新建会话', () => {
+  const calls = []
+  const uiWorkspace = {
+    startSession(workspaceId, options) { calls.push({ workspaceId, options }) },
+  }
+  const workspaces = { list: { getSnapshot() { return { items: [] } } } }
+  const { plugin } = loadPlugin({ uiWorkspace, workspaces })
+  const result = plugin.__test.startAgentSession('执行实验', 'D:/Repo/Other')
+  assert.equal(result, 'failed-no-workspace')
+  assert.equal(calls.length, 0)
+})
+
+test('对比格式化工具保留缺失标记且按方向着色', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  assert.equal(t.compareValueText(0.2, true, 'score'), '0.2')
+  assert.equal(t.compareValueText(null, false, 'score'), '未记录')
+  assert.equal(t.compareValueText(true, true, 'seed.random'), '是')
+  assert.equal(t.compareValueText(['S-1', 'S-2'], true, 'dataset.role.eval'), 'S-1、S-2')
+  assert.equal(t.compareValueText({ id: 'subagent_judge', version: 'v1' }, true,
+    'evaluation.scoring'), 'subagent_judge · v1')
+  assert.equal(t.compareSourceLabel('event'), '记录快照')
+  assert.equal(t.compareMissingLabel('policy_from_event'), '策略取自事件快照')
+  assert.equal(t.formatDelta(-0.75), '-0.75')
+  assert.equal(t.formatDelta(null), '—')
+  assert.equal(t.formatRate(0.3), '+30.0%')
+  assert.equal(t.formatRate(null), '—')
+  assert.equal(t.metricTone({ delta: 1, direction: 'high', comparable: true }), 'good')
+  assert.equal(t.metricTone({ delta: 1, direction: 'low', comparable: true }), 'bad')
+  assert.equal(t.metricTone({ delta: 1, direction: 'high', comparable: false }), 'muted')
+  assert.equal(t.metricValueText(0.3333, true, 'score'), '0.33')
+  assert.equal(t.metricValueText(null, false, 'cost.tokens'), '未记录')
+  assert.equal(t.recordKindLabel('trial'), '算法试跑')
+  assert.equal(t.recordPhaseLabel('search'), '算法试跑')
 })
 
 test('缺口列表可读', () => {

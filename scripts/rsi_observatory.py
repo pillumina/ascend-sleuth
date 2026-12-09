@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """rsi_observatory.py —— 实验台的只读数据桥。
 
-面板（``dsh-plugins/dsh-rsi-observatory``）不读 JSONL，也不解析实验事件：它经 shell 调本脚本，
-本脚本只用 ``evolve.store`` 的 ``open_store()`` / ``read()`` / ``history()`` 取证，输出一份归一化
-的 JSON。换后端（``sleuth.config.yaml 的 ``evolution.store`` / ``SLEUTH_RSI_STORE_*``）时面板不用改。
+面板（``dsh-plugins/dsh-rsi-observatory``）不读 JSONL，也不解析实验事件：它经 shell 调本脚本。
+实验记录只经 ``evolve.store`` 的 ``open_store()`` / ``read()`` / ``history()`` 取；``compare`` 另外
+读运行时准备包（``<base>/workspace/prep/<实验 id>/``）里的 ``manifest.json``、``experiment.yaml``、
+``policy.yaml``、``effective-config.json`` 与 seed/scenario，作为那次实验的条件快照。所有输出归一化
+成 JSON，换后端（``sleuth.config.yaml`` 的 ``evolution.store`` / ``SLEUTH_RSI_STORE_*``）时面板不用改。
 
 为什么不在面板里读文件：存储层已经拆成端口（``store/ports.py``），默认才是本地 JSONL；直接读文件
 会把面板绑死在 ``local`` 后端上，也绕开 ``RSIEvent.validate()`` 的 schema 校验。同理，本脚本不读
 ``conclusions.jsonl`` / ``experiments.jsonl`` / ``proposals.jsonl`` 这些投影——权威流只有 RSIStore。
+对比也不读当前 ``sleuth.config.yaml``：准备包缺失时只回退到事件里的 ``spec_snapshot`` /
+``config_snapshot``，两者都没有就标缺失。
 
 用法：
   python3 scripts/rsi_observatory.py list --json [--root <检出>] [--base <evolve 目录>]
@@ -29,10 +33,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _cli import main_entry  # noqa: E402
 from exec_log_path import resolve_checkout_dir  # noqa: E402
+from evolve.metrics import DEFAULT_METRICS  # noqa: E402
 from evolve.store import KINDS, SCHEMA as STORE_SCHEMA, open_store, sha256_text  # noqa: E402
 
 VIEW_SCHEMA = "rsi-observatory-v1"
@@ -40,6 +47,41 @@ EXPORT_SCHEMA = "rsi-observatory-export-v1"
 MANIFEST_SCHEMA = "rsi-observatory-manifest-v1"
 STRING_LIMIT = 4000
 MISSING_STAGE = "store 里没有这个阶段"
+PREP_SCHEMA = "rsi-prep-v1"
+PREP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_MISSING = object()
+
+CONDITION_GROUP_LABEL = {
+    "algorithm": "算法",
+    "config": "配置参数",
+    "seed": "Seed",
+    "dataset": "数据集",
+    "materials": "实验材料",
+    "constraints": "约束",
+    "evaluation": "评分与判定",
+}
+
+# 只从 RSI 已登记的指标表取 id/角色/方向/说明；不在这里另立一套评估体系。
+RESULT_METRIC_LABELS = {
+    "case_hit": "Case Hit",
+    "root_cause": "Root Cause",
+    "fix": "Fix",
+    "safety": "Safety",
+    "routing": "Routing",
+    "follow_ups": "Follow-ups",
+    "cost.tokens": "Token 消耗",
+    "cost.calls": "工具调用",
+    "cost.ms": "耗时",
+    "score": "Score",
+    "baseline_score": "baseline Score",
+    "best_score": "best Score",
+    "candidates": "candidate 数",
+    "paired.b": "成对胜出 b",
+    "paired.c": "成对胜出 c",
+    "paired.n": "成对样本 n",
+    "usage.target_runs": "目标执行次数",
+    "usage.worker_calls": "worker 调用次数",
+}
 
 
 class ObservatoryNotFound(ValueError):
@@ -732,6 +774,1040 @@ def per_sample_of(data: Dict[str, Any], side: str) -> Dict[str, float]:
     return out
 
 
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _read_yaml(path: Path) -> Tuple[Optional[Dict[str, Any]], str]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        return None, str(exc)
+    if not isinstance(data, dict):
+        return None, "根节点不是对象"
+    return data, ""
+
+
+def _fingerprint(text: str) -> Dict[str, Any]:
+    """材料只留指纹与预览，不把完整候选文本塞进对比结果。"""
+    lines = text.splitlines()
+    preview = next((line.strip() for line in lines
+                    if line.strip() and line.strip() not in ("---", "...")), "")
+    return {
+        "digest": sha256_text(text) if text else None,
+        "chars": len(text),
+        "lines": len(lines) if text else 0,
+        "preview": preview[:120],
+    }
+
+
+def _prep_root(base: Path) -> Path:
+    return Path(base) / "workspace" / "prep"
+
+
+def load_prep_bundle(base: Path, prep_id: str) -> Optional[Dict[str, Any]]:
+    """读一份准备包快照：manifest + experiment/policy/effective + seed/scenario。
+
+    只读包内文件，不读当前 sleuth.config.yaml，也不按当前注册表重算参数。
+    """
+    prep_id = str(prep_id or "")
+    if not prep_id or not PREP_ID_RE.match(prep_id):
+        return None
+    bundle = _prep_root(base) / prep_id
+    if not bundle.is_dir():
+        return None
+    manifest = _read_json(bundle / "manifest.json") or {}
+    kind = text_of(manifest.get("kind"))
+    if not kind:
+        kind = "policy" if (bundle / "scenario.json").is_file() else "experiment"
+    spec, spec_error = (None, "")
+    if (bundle / "experiment.yaml").is_file():
+        spec, spec_error = _read_yaml(bundle / "experiment.yaml")
+    policy, policy_error = (None, "")
+    if (bundle / "policy.yaml").is_file():
+        policy, policy_error = _read_yaml(bundle / "policy.yaml")
+    effective = _read_json(bundle / "effective-config.json")
+    seed_text = _read_text(bundle / "seed.txt")
+    scenario_text = _read_text(bundle / "scenario.json")
+    integrity: List[Dict[str, Any]] = []
+    for name, field, rel in (
+        ("spec", "specSha256", "experiment.yaml"),
+        ("seed", "seedSha256", "seed.txt"),
+        ("policy", "policySha256", "policy.yaml"),
+    ):
+        expected = text_of(manifest.get(field))
+        path = bundle / rel
+        if not expected:
+            if path.is_file():
+                integrity.append({"name": name, "file": rel, "status": "not_hashed"})
+            continue
+        actual = sha256_text(_read_text(path)) if path.is_file() else ""
+        integrity.append({
+            "name": name, "file": rel, "expected": expected, "actual": actual,
+            "status": "ok" if actual and actual == expected else "mismatch",
+        })
+    errors = []
+    if spec_error:
+        errors.append("experiment.yaml 读不出：" + spec_error)
+    if policy_error:
+        errors.append("policy.yaml 读不出：" + policy_error)
+    return {
+        "id": prep_id,
+        "found": True,
+        "kind": kind,
+        "createdAt": text_of(manifest.get("createdAt")),
+        "head": text_of(manifest.get("head")),
+        "goal": text_of(manifest.get("goal")),
+        "userRules": [str(item) for item in (manifest.get("userRules") or [])],
+        "manifest": manifest,
+        "spec": spec,
+        "policy": policy,
+        "effective": effective,
+        "seedText": seed_text,
+        "scenarioText": scenario_text,
+        "integrity": integrity,
+        "errors": errors,
+        "files": sorted(dict_of(manifest.get("files")).keys()),
+    }
+
+
+def _prep_id_for(summary: Dict[str, Any], data: Dict[str, Any]) -> str:
+    """准备包 id 与搜索记录同名：spec_snapshot.id（旧记录回退实验 id）。"""
+    if summary.get("phase") != "search":
+        return ""
+    spec = dict_of(data.get("spec_snapshot"))
+    return text_of(spec.get("id")) or text_of(summary.get("experimentId"))
+
+
+def _normalize_arm(arm: Any) -> Dict[str, Any]:
+    item = dict_of(arm)
+    return {
+        "name": text_of(item.get("name")),
+        "loop": text_of(item.get("loop")),
+        "recipe": text_of(item.get("recipe")),
+        "roles": dict_of(item.get("roles")),
+        "params": dict_of(item.get("params")),
+        "budget": dict_of(item.get("budget")),
+    }
+
+
+def _normalize_spec(spec: Any) -> Optional[Dict[str, Any]]:
+    """比较准备包 spec 与事件快照时只看条件字段，忽略序列化时补的默认空值。"""
+    if not isinstance(spec, dict):
+        return None
+    arms = []
+    eval_role = text_of(spec.get("eval_role"))
+    for item in spec.get("arms") or []:
+        if not isinstance(item, dict):
+            continue
+        roles = dict_of(item.get("roles"))
+        # ExperimentSpec 序列化时会把缺省的 eval 角色补进 arm；准备包原文没有这一项。
+        if not roles and eval_role:
+            roles = {"eval": eval_role}
+        arms.append({
+            "name": text_of(item.get("name")),
+            "loop": text_of(item.get("loop")),
+            "recipe": text_of(item.get("recipe")),
+            "params": dict_of(item.get("params")),
+            "budget": dict_of(item.get("budget")),
+            "roles": roles,
+        })
+    arms.sort(key=lambda item: item["name"])
+    roles = {}
+    for role, ids in dict_of(spec.get("samples")).items():
+        if isinstance(ids, list):
+            roles[str(role)] = sorted(str(item) for item in ids)
+    return {
+        "id": text_of(spec.get("id")),
+        "target": text_of(spec.get("target")),
+        "component": text_of(spec.get("component")),
+        "composition": text_of(spec.get("composition")),
+        "primary_arm": text_of(spec.get("primary_arm")),
+        "eval_role": text_of(spec.get("eval_role")),
+        "seed": spec.get("seed"),
+        "samples": roles,
+        "arms": arms,
+    }
+
+
+def _path(value: Any, *keys: str) -> Any:
+    current = value
+    for key in keys:
+        if not isinstance(current, dict) or key not in current:
+            return _MISSING
+        current = current[key]
+    if current is None or current == "":
+        return _MISSING
+    return current
+
+
+def _json_safe(value: Any) -> Any:
+    """把内部缺失哨兵换成 null，快照本身要是可 JSON 序列化的。"""
+    if value is _MISSING:
+        return None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+def _union_roles(roles: Any) -> Dict[str, List[str]]:
+    out: Dict[str, List[str]] = {}
+    raw = dict_of(roles)
+    for role, ids in raw.items():
+        if isinstance(ids, list):
+            values = [str(item) for item in ids if str(item).strip()]
+            if values:
+                out[str(role)] = values
+    return out
+
+
+def _all_samples(roles: Dict[str, List[str]], fallback: Any = None) -> List[str]:
+    seen: List[str] = []
+    for values in roles.values():
+        for item in values:
+            if item not in seen:
+                seen.append(item)
+    if not seen and isinstance(fallback, list):
+        for item in fallback:
+            text = str(item)
+            if text and text not in seen:
+                seen.append(text)
+    return seen
+
+
+def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
+    """把一条实验的条件归一化成快照；来源优先级：准备包 > 事件里的 spec/config。"""
+    prep_id = _prep_id_for(summary, data)
+    prep = load_prep_bundle(base, prep_id) if prep_id else None
+    experiment = dict_of(data.get("experiment"))
+    spec_snapshot = dict_of(data.get("spec_snapshot"))
+    config_snapshot = dict_of(data.get("config_snapshot"))
+    event_spec = spec_snapshot if spec_snapshot else {}
+    policy = {}
+    policy_hash = ""
+    algorithm: Dict[str, Any] = {}
+    params: Dict[str, Any] = {}
+    budget: Dict[str, Any] = {}
+    seed: Dict[str, Any] = {}
+    dataset: Dict[str, Any] = {}
+    materials: Dict[str, Any] = {}
+    evaluation: Dict[str, Any] = {}
+    source = "none"
+    spec_match: Optional[bool] = None
+    group_sources = {group: "none" for group in CONDITION_GROUP_LABEL}
+    missing: List[str] = []
+
+    if prep and prep.get("spec"):
+        spec = dict_of(prep.get("spec"))
+        effective = dict_of(prep.get("effective"))
+        policy = dict_of(prep.get("policy"))
+        arms = [_normalize_arm(item) for item in (spec.get("arms") or [])
+                if isinstance(item, dict)]
+        primary_arm = text_of(spec.get("primary_arm"))
+        primary = next((item for item in arms if item["name"] == primary_arm),
+                       arms[0] if arms else {})
+        algorithm = {
+            "primary": primary.get("loop", ""),
+            "version": "",
+            "recipe": primary.get("recipe", ""),
+            "primary_arm": primary_arm,
+            "arms": arms,
+            "target": text_of(spec.get("target")),
+            "component": text_of(spec.get("component")),
+            "composition": text_of(spec.get("composition")),
+        }
+        params = dict_of(effective.get("params")) or dict_of(primary.get("params"))
+        budget = {item["name"]: dict_of(item.get("budget")) for item in arms if item["name"]}
+        seed = {
+            "spec": spec.get("seed") if "seed" in spec else _MISSING,
+            "random": _MISSING,
+            "arms": {item["name"]: (item["params"].get("seed")
+                                    if "seed" in item["params"] else _MISSING)
+                     for item in arms if item["name"]},
+        }
+        roles = _union_roles(spec.get("samples"))
+        dataset = {
+            "roles": roles,
+            "samples": _all_samples(roles),
+            "digests": dict_of(dict_of(prep.get("manifest")).get("samples")),
+            "missing": [],
+        }
+        prep_seed_text = text_of(prep.get("seedText")) or text_of(spec.get("seed_text"))
+        materials = {
+            "kind": prep.get("kind", ""),
+            "seed": _fingerprint(prep_seed_text),
+            "scenario": _fingerprint(text_of(prep.get("scenarioText")))
+            if prep.get("kind") == "policy" else {"digest": None, "chars": 0,
+                                                  "lines": 0, "preview": ""},
+            "goal": prep.get("goal", ""),
+            "rules": prep.get("userRules") or [],
+            "files": prep.get("files") or [],
+        }
+        policy_hash = text_of(dict_of(prep.get("manifest")).get("policySha256"))
+        source = "prep"
+        if event_spec:
+            spec_match = _normalize_spec(spec) == _normalize_spec(event_spec)
+        group_sources = {group: "prep" for group in CONDITION_GROUP_LABEL}
+        if not effective:
+            missing.append("effective")
+        if not policy:
+            event_policy = dict_of(config_snapshot.get("policy"))
+            if event_policy:
+                # 老准备包可能没有 policy.yaml；事件里的 config_snapshot 也是历史快照，
+                # 只补这一段并标出来源，不读当前 sleuth.config.yaml。
+                policy = event_policy
+                policy_hash = text_of(config_snapshot.get("policy_hash"))
+                group_sources["constraints"] = "event"
+                missing.append("policy_from_event")
+            else:
+                missing.append("policy")
+        if not text_of(prep.get("seedText")) and not text_of(spec.get("seed_text")):
+            missing.append("seed")
+        if not roles:
+            missing.append("dataset")
+    elif event_spec:
+        spec = event_spec
+        arms = [_normalize_arm(item) for item in (spec.get("arms") or [])
+                if isinstance(item, dict)]
+        primary_arm = text_of(spec.get("primary_arm"))
+        primary = next((item for item in arms if item["name"] == primary_arm),
+                       arms[0] if arms else {})
+        rounds = [item for item in (data.get("rounds") or []) if isinstance(item, dict)]
+        primary_round = next((item for item in rounds
+                              if text_of(item.get("arm")) == primary_arm), {})
+        policy = dict_of(config_snapshot.get("policy"))
+        algorithm = {
+            "primary": primary.get("loop", ""),
+            "version": (text_of(dict_of(data.get("algorithm")).get("version"))
+                        or text_of(primary_round.get("algorithm_version"))),
+            "recipe": primary.get("recipe", ""),
+            "primary_arm": primary_arm,
+            "arms": arms,
+            "target": text_of(spec.get("target")) or text_of(data.get("target")),
+            "component": text_of(spec.get("component")) or text_of(data.get("component")),
+            "composition": text_of(spec.get("composition")) or text_of(data.get("composition")),
+        }
+        params = dict_of(primary.get("params"))
+        budget = {item["name"]: dict_of(item.get("budget")) for item in arms if item["name"]}
+        seed = {
+            "spec": spec.get("seed") if "seed" in spec else _MISSING,
+            "random": data.get("random_seed") if "random_seed" in data else _MISSING,
+            "arms": {item["name"]: (item["params"].get("seed")
+                                    if "seed" in item["params"] else _MISSING)
+                     for item in arms if item["name"]},
+        }
+        roles = _union_roles(dict_of(data.get("dataset")).get("roles"))
+        dataset = {
+            "roles": roles,
+            "samples": _all_samples(roles, dict_of(data.get("dataset")).get("samples")),
+            "digests": dict_of(dict_of(data.get("dataset")).get("sample_digests")),
+            "missing": [str(item) for item in (dict_of(data.get("dataset")).get("missing") or [])],
+        }
+        seed_text = text_of(spec.get("seed_text"))
+        materials = {
+            "kind": "experiment",
+            "seed": _fingerprint(seed_text),
+            "scenario": {"digest": None, "chars": 0, "lines": 0, "preview": ""},
+            "goal": "",
+            "rules": [],
+            "files": [],
+        }
+        policy_hash = text_of(config_snapshot.get("policy_hash"))
+        source = "event"
+        group_sources = {group: "event" for group in CONDITION_GROUP_LABEL}
+        missing.append("prep")
+        if not policy:
+            missing.append("policy")
+    else:
+        policy = {}
+        algorithm = {
+            "primary": text_of(experiment.get("algorithm")),
+            "version": text_of(experiment.get("algorithm_version")),
+            "recipe": "",
+            "primary_arm": "",
+            "arms": [],
+            "target": (text_of(experiment.get("target_kind"))
+                       or text_of(data.get("target"))),
+            "component": (text_of(experiment.get("target_component"))
+                          or text_of(data.get("component"))),
+            "composition": "",
+        }
+        params = {}
+        budget = (dict_of(experiment.get("budget"))
+                  or dict_of(data.get("budget")))
+        seed = {
+            "spec": experiment.get("seed") if "seed" in experiment else _MISSING,
+            "random": data.get("random_seed") if "random_seed" in data else _MISSING,
+            "arms": {},
+        }
+        validation_roles: Dict[str, List[str]] = {}
+        samples = experiment.get("samples")
+        if isinstance(samples, list) and samples:
+            validation_roles["samples"] = [str(item) for item in samples]
+        dataset = {
+            "roles": validation_roles,
+            "samples": _all_samples(validation_roles, samples),
+            "digests": {},
+            "missing": [],
+        }
+        materials = {}
+        evaluation = {
+            "profile": text_of(experiment.get("eval_profile_id")),
+            "scoring": scoring_of(data),
+            "judge_sha256": text_of(experiment.get("judge_sha256")),
+            "execution": text_of(experiment.get("execution")),
+            "decision": decision_of(data),
+            "stop_reason": text_of(data.get("stop_reason")),
+            "paired": paired_of(data),
+        }
+        source = "event" if experiment or data else "none"
+        group_sources = {group: source for group in CONDITION_GROUP_LABEL}
+        missing.extend(["prep", "spec", "params"])
+        if not budget:
+            missing.append("budget")
+        if not dataset["samples"]:
+            missing.append("dataset")
+        if not policy:
+            missing.append("policy")
+
+    if prep and not prep.get("spec"):
+        missing.append("spec")
+    if not policy:
+        missing.append("policy")
+    if not params:
+        missing.append("params")
+    missing = list(dict.fromkeys(missing))
+    if prep and any(item.get("status") == "mismatch" for item in prep.get("integrity") or []):
+        missing.append("prep_integrity")
+    return _json_safe({
+        "eventId": summary.get("eventId", ""),
+        "experimentId": summary.get("experimentId", ""),
+        "at": summary.get("at", ""),
+        "phase": summary.get("phase", ""),
+        "title": summary.get("title", ""),
+        "source": source,
+        "sourceByGroup": group_sources,
+        "specMatch": spec_match,
+        "prep": {
+            "id": prep_id,
+            "found": bool(prep),
+            "kind": (prep or {}).get("kind", ""),
+            "createdAt": (prep or {}).get("createdAt", ""),
+            "head": (prep or {}).get("head", ""),
+            "integrity": (prep or {}).get("integrity", []),
+            "errors": (prep or {}).get("errors", []),
+        },
+        "algorithm": algorithm,
+        "params": params,
+        "budget": budget,
+        "seed": {key: value for key, value in seed.items()},
+        "dataset": dataset,
+        "materials": materials,
+        "policy": policy,
+        "policy_hash": policy_hash,
+        "evaluation": evaluation,
+        "missing": missing,
+    })
+
+
+def _condition(key: str, group: str, label: str, values: List[Any],
+               sources: List[str]) -> Dict[str, Any]:
+    present = [value is not _MISSING for value in values]
+    clean = [None if value is _MISSING else value for value in values]
+    differs = len({_stable((present[index], clean[index]))
+                   for index in range(len(clean))}) > 1
+    return {
+        "key": key,
+        "group": group,
+        "groupLabel": CONDITION_GROUP_LABEL.get(group, group),
+        "label": label,
+        "values": clean,
+        "present": present,
+        "sources": sources,
+        "missing": [index for index, flag in enumerate(present) if not flag],
+        "differs": differs,
+    }
+
+
+def _snap_source(snap: Dict[str, Any], group: str) -> str:
+    return text_of(dict_of(snap.get("sourceByGroup")).get(group)) \
+        or text_of(snap.get("source")) or "none"
+
+
+def _build_conditions(snapshots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+
+    def add_static(key: str, group: str, label: str, getter) -> None:
+        values = [getter(snap) for snap in snapshots]
+        if all(value is _MISSING for value in values):
+            return
+        rows.append(_condition(key, group, label, values,
+                               ["missing" if value is _MISSING
+                                else _snap_source(snapshots[index], group)
+                                for index, value in enumerate(values)]))
+
+    for key, label, getter in (
+        ("algorithm.target", "目标对象", lambda s: _path(s, "algorithm", "target")),
+        ("algorithm.component", "目标组件", lambda s: _path(s, "algorithm", "component")),
+        ("algorithm.primary", "主算法", lambda s: _path(s, "algorithm", "primary")),
+        ("algorithm.version", "算法版本", lambda s: _path(s, "algorithm", "version")),
+        ("algorithm.recipe", "recipe", lambda s: _path(s, "algorithm", "recipe")),
+        ("algorithm.primary_arm", "主臂", lambda s: _path(s, "algorithm", "primary_arm")),
+        ("algorithm.composition", "组合方式", lambda s: _path(s, "algorithm", "composition")),
+    ):
+        add_static(key, "algorithm", label, getter)
+
+    arms = sorted({item.get("name") for snap in snapshots
+                   for item in ((_path(snap, "algorithm", "arms") or [])
+                                if _path(snap, "algorithm", "arms") is not _MISSING else [])
+                   if isinstance(item, dict) and item.get("name")})
+    if arms:
+        values = []
+        for snap in snapshots:
+            items = _path(snap, "algorithm", "arms")
+            if items is _MISSING or not isinstance(items, list):
+                values.append(_MISSING)
+                continue
+            values.append("；".join(
+                "{}={}".format(item.get("name"), item.get("loop") or "—")
+                for item in items if isinstance(item, dict)
+            ))
+        rows.append(_condition("algorithm.arms", "algorithm", "臂与循环", values,
+                               ["missing" if value is _MISSING
+                                else _snap_source(snapshots[index], "algorithm")
+                                for index, value in enumerate(values)]))
+
+    param_maps = [dict_of(snap.get("params")) for snap in snapshots]
+    for key in sorted({key for item in param_maps for key in item}):
+        values = [item[key] if key in item else _MISSING for item in param_maps]
+        rows.append(_condition("config.param." + key, "config", "参数 " + key, values,
+                               ["missing" if value is _MISSING
+                                else _snap_source(snapshots[index], "config")
+                                for index, value in enumerate(values)]))
+
+    budget_maps = [dict_of(snap.get("budget")) for snap in snapshots]
+    budget_arms = sorted({name for item in budget_maps for name, value in item.items()
+                          if isinstance(value, dict)})
+    if budget_arms:
+        for arm in budget_arms:
+            for key in ("target_runs", "worker_calls", "tokens", "max_pairs",
+                        "max_tokens", "early_stop", "baseline_reuse"):
+                values = []
+                for item in budget_maps:
+                    arm_value = dict_of(item.get(arm))
+                    values.append(arm_value[key] if key in arm_value else _MISSING)
+                if all(value is _MISSING for value in values):
+                    continue
+                rows.append(_condition(
+                    "config.budget.{}.{}".format(arm, key), "config",
+                    "预算 {}.{}".format(arm, key), values,
+                    ["missing" if value is _MISSING
+                     else _snap_source(snapshots[index], "config")
+                     for index, value in enumerate(values)]))
+    elif any(budget_maps):
+        values = [item if item else _MISSING for item in budget_maps]
+        rows.append(_condition("config.budget", "config", "预算", values,
+                               ["missing" if value is _MISSING
+                                else _snap_source(snapshots[index], "config")
+                                for index, value in enumerate(values)]))
+
+    add_static("constraints.policy_hash", "constraints", "策略快照摘要",
+               lambda s: _path(s, "policy_hash"))
+    add_static("constraints.stages", "constraints", "阶段绑定",
+               lambda s: _path(s, "policy", "experiment", "stages"))
+
+    add_static("seed.spec", "seed", "spec Seed",
+               lambda s: _path(s, "seed", "spec"))
+    add_static("seed.random", "seed", "随机种子",
+               lambda s: _path(s, "seed", "random"))
+    seed_arms = sorted({name for snap in snapshots
+                        for name in dict_of(_path(snap, "seed", "arms")
+                                           if _path(snap, "seed", "arms") is not _MISSING
+                                           else {})})
+    for arm in seed_arms:
+        values = [_path(snap, "seed", "arms", arm) for snap in snapshots]
+        if all(value is _MISSING for value in values):
+            continue
+        rows.append(_condition("seed.arm." + arm, "seed", "arm {} Seed".format(arm), values,
+                               ["missing" if value is _MISSING
+                                else _snap_source(snapshots[index], "seed")
+                                for index, value in enumerate(values)]))
+
+    role_names = sorted({role for snap in snapshots
+                         for role in dict_of(_path(snap, "dataset", "roles")
+                                            if _path(snap, "dataset", "roles") is not _MISSING
+                                            else {})})
+    for role in role_names:
+        values = [_path(snap, "dataset", "roles", role) for snap in snapshots]
+        rows.append(_condition("dataset.role." + role, "dataset", "角色 " + role, values,
+                               ["missing" if value is _MISSING
+                                else _snap_source(snapshots[index], "dataset")
+                                for index, value in enumerate(values)]))
+    add_static("dataset.samples", "dataset", "样本 id",
+               lambda s: _path(s, "dataset", "samples"))
+    add_static("dataset.digests", "dataset", "样本内容摘要",
+               lambda s: _path(s, "dataset", "digests"))
+    add_static("dataset.missing", "dataset", "缺内容摘要的样本",
+               lambda s: _path(s, "dataset", "missing"))
+
+    add_static("materials.kind", "materials", "材料类型",
+               lambda s: _path(s, "materials", "kind"))
+    add_static("materials.seed_digest", "materials", "候选文本摘要",
+               lambda s: _path(s, "materials", "seed", "digest"))
+    add_static("materials.seed_chars", "materials", "候选文本字符数",
+               lambda s: _path(s, "materials", "seed", "chars"))
+    add_static("materials.seed_lines", "materials", "候选文本行数",
+               lambda s: _path(s, "materials", "seed", "lines"))
+    add_static("materials.seed_preview", "materials", "候选文本首行",
+               lambda s: _path(s, "materials", "seed", "preview"))
+    add_static("materials.goal", "materials", "目标说明",
+               lambda s: _path(s, "materials", "goal"))
+    add_static("materials.rules", "materials", "补充规则",
+               lambda s: _path(s, "materials", "rules"))
+    add_static("materials.scenario_digest", "materials", "场景摘要",
+               lambda s: _path(s, "materials", "scenario", "digest"))
+
+    for key, label, getter in (
+        ("constraints.objective.primary", "主指标",
+         lambda s: _path(s, "policy", "objective", "primary")),
+        ("constraints.objective.hard_constraints", "硬约束",
+         lambda s: _path(s, "policy", "objective", "hard_constraints")),
+        ("constraints.decision.method", "判定方法",
+         lambda s: _path(s, "policy", "decision", "method")),
+        ("constraints.decision.alpha", "判定 alpha",
+         lambda s: _path(s, "policy", "decision", "alpha")),
+        ("constraints.cost.primary_dimension", "主成本维度",
+         lambda s: _path(s, "policy", "cost", "primary_dimension")),
+        ("constraints.cost.B", "成本预算 B",
+         lambda s: _path(s, "policy", "cost", "B")),
+        ("constraints.cost.epsilon", "成本 epsilon",
+         lambda s: _path(s, "policy", "cost", "epsilon")),
+        ("constraints.cost.delta", "成本 delta",
+         lambda s: _path(s, "policy", "cost", "delta")),
+        ("constraints.cost.runs.max_pairs", "runs.max_pairs",
+         lambda s: _path(s, "policy", "cost", "runs", "max_pairs")),
+        ("constraints.cost.runs.max_tokens", "runs.max_tokens",
+         lambda s: _path(s, "policy", "cost", "runs", "max_tokens")),
+        ("constraints.cost.runs.early_stop", "runs.early_stop",
+         lambda s: _path(s, "policy", "cost", "runs", "early_stop")),
+        ("constraints.cost.runs.baseline_reuse", "runs.baseline_reuse",
+         lambda s: _path(s, "policy", "cost", "runs", "baseline_reuse")),
+        ("constraints.samples.core_regression", "samples.core_regression",
+         lambda s: _path(s, "policy", "samples", "core_regression")),
+        ("constraints.samples.field_eval", "samples.field_eval",
+         lambda s: _path(s, "policy", "samples", "field_eval")),
+        ("constraints.samples.test", "samples.test",
+         lambda s: _path(s, "policy", "samples", "test")),
+        ("constraints.rubrics.threshold", "rubrics.threshold",
+         lambda s: _path(s, "policy", "rubrics", "threshold")),
+        ("constraints.rubrics.double_label", "rubrics.double_label",
+         lambda s: _path(s, "policy", "rubrics", "double_label")),
+        ("constraints.autonomy.default", "autonomy.default",
+         lambda s: _path(s, "policy", "autonomy", "default")),
+        ("evaluation.profile", "评测面",
+         lambda s: _path(s, "evaluation", "profile")),
+        ("evaluation.scoring", "评分定义",
+         lambda s: _path(s, "evaluation", "scoring")),
+        ("evaluation.judge_sha256", "判定文件摘要",
+         lambda s: _path(s, "evaluation", "judge_sha256")),
+        ("evaluation.execution", "执行方式",
+         lambda s: _path(s, "evaluation", "execution")),
+        ("evaluation.decision", "判定",
+         lambda s: _path(s, "evaluation", "decision")),
+        ("evaluation.stop_reason", "停止原因",
+         lambda s: _path(s, "evaluation", "stop_reason")),
+        ("evaluation.paired", "成对结果",
+         lambda s: _path(s, "evaluation", "paired")),
+    ):
+        group = "constraints" if key.startswith("constraints.") else "evaluation"
+        add_static(key, group, label, getter)
+    return rows
+
+
+def _metric_number(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return 1.0 if value else 0.0
+    return number_of(value)
+
+
+def _record_metric(data: Dict[str, Any], metric_id: str) -> Tuple[Any, str]:
+    """只在记录里找已写入的指标值；找不到就是缺失，不按当前策略重算。"""
+    experiment = dict_of(data.get("experiment"))
+    sources = [
+        ("experiment.metrics", dict_of(experiment.get("metrics"))),
+        ("conclusion.metrics", dict_of(dict_of(data.get("conclusion")).get("metrics"))),
+        ("judge_meta.metrics", dict_of(dict_of(experiment.get("judge_meta")).get("metrics"))),
+        ("data.metrics", dict_of(data.get("metrics"))),
+    ]
+    for index, item in enumerate(data.get("rounds") or []):
+        sources.append(("rounds[{}].metrics".format(index), dict_of(dict_of(item).get("metrics"))))
+    for index, item in enumerate(data.get("candidates") or []):
+        sources.append(("candidates[{}].metrics".format(index), dict_of(dict_of(item).get("metrics"))))
+    for source, metrics in sources:
+        if metric_id not in metrics:
+            continue
+        value = _metric_number(metrics.get(metric_id))
+        if value is not None:
+            return value, source
+    return _MISSING, ""
+
+
+def _primary_round(data: Dict[str, Any]) -> Dict[str, Any]:
+    arm = text_of(data.get("primary_arm"))
+    for item in data.get("rounds") or []:
+        if isinstance(item, dict) and text_of(item.get("arm")) == arm:
+            return item
+    return {}
+
+
+def _primary_candidates(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    arm = text_of(data.get("primary_arm"))
+    return [item for item in (data.get("candidates") or [])
+            if isinstance(item, dict) and text_of(item.get("arm")) == arm]
+
+
+def _best_candidate(data: Dict[str, Any]) -> Dict[str, Any]:
+    candidates = _primary_candidates(data)
+    best_id = text_of(_primary_round(data).get("best_id"))
+    if best_id:
+        for item in candidates:
+            if text_of(item.get("candidate_id")) == best_id:
+                return item
+    scored = [item for item in candidates
+              if number_of(item.get("mean_score")) is not None]
+    if scored:
+        return max(scored, key=lambda item: number_of(item.get("mean_score")) or 0.0)
+    return candidates[-1] if candidates else {}
+
+
+def _sample_scores(data: Dict[str, Any], summary: Dict[str, Any]) -> Dict[str, float]:
+    if summary.get("phase") == "search":
+        raw = dict_of(_best_candidate(data).get("scores"))
+        out: Dict[str, float] = {}
+        for sample_id, value in raw.items():
+            number = number_of(value)
+            if number is not None:
+                out[str(sample_id)] = number
+        return out
+    return per_sample_of(data, "candidate")
+
+
+def _result_value(metric_id: str, data: Dict[str, Any],
+                  summary: Dict[str, Any]) -> Tuple[Any, str]:
+    phase = summary.get("phase")
+    experiment = dict_of(data.get("experiment"))
+    if metric_id == "score":
+        if phase == "search":
+            value = primary_score_of(data)
+            if value is not None:
+                round_ = _primary_round(data)
+                source = ("rounds.<primary>.eval_score"
+                          if number_of(round_.get("eval_score")) is not None
+                          else "rounds.<primary>.best_score")
+                return value, source
+            return _MISSING, ""
+        value = score_of(data, "candidate")
+        return (value, "experiment.candidate.score") if value is not None else (_MISSING, "")
+    if metric_id == "baseline_score":
+        value = score_of(data, "baseline")
+        return (value, "experiment.baseline.score") if value is not None else (_MISSING, "")
+    if metric_id == "best_score":
+        if phase != "search":
+            return _MISSING, ""
+        value = number_of(_primary_round(data).get("best_score"))
+        if value is not None:
+            return value, "rounds.<primary>.best_score"
+        value = number_of(_best_candidate(data).get("mean_score"))
+        return (value, "candidates[best].mean_score") if value is not None else (_MISSING, "")
+    if metric_id == "candidates":
+        if phase != "search" or not isinstance(data.get("candidates"), list):
+            return _MISSING, ""
+        return len(_primary_candidates(data)), "candidates[arm=primary]"
+    if metric_id == "cost.tokens":
+        conclusion = dict_of(data.get("conclusion"))
+        cost = dict_of(conclusion.get("cost"))
+        value = number_of(dict_of(cost.get("tokens")).get("candidate"))
+        if value is not None:
+            return value, "conclusion.cost.tokens.candidate"
+        dimensions = dict_of(dict_of(conclusion.get("metrics")).get("cost_dimensions"))
+        value = number_of(dict_of(dimensions.get("tokens")).get("candidate"))
+        if value is not None:
+            return value, "conclusion.metrics.cost_dimensions.tokens.candidate"
+        usage = dict_of(data.get("usage"))
+        value = number_of(dict_of(usage.get("values")).get("tokens"))
+        if value is not None:
+            return value, "usage.values.tokens"
+        primary = text_of(data.get("primary_arm"))
+        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
+        value = number_of(used.get("tokens"))
+        if value is not None:
+            return value, "budget.<primary>.used.tokens"
+        used = dict_of(dict_of(_primary_round(data).get("budget")).get("used"))
+        value = number_of(used.get("tokens"))
+        return (value, "rounds.<primary>.budget.used.tokens") if value is not None else (_MISSING, "")
+    if metric_id == "cost.calls":
+        conclusion = dict_of(data.get("conclusion"))
+        dimensions = dict_of(dict_of(conclusion.get("metrics")).get("cost_dimensions"))
+        value = number_of(dict_of(dimensions.get("tool_calls")).get("candidate"))
+        if value is not None:
+            return value, "conclusion.metrics.cost_dimensions.tool_calls.candidate"
+        usage = dict_of(data.get("usage"))
+        value = number_of(dict_of(usage.get("values")).get("worker_calls"))
+        if value is not None:
+            return value, "usage.values.worker_calls"
+        primary = text_of(data.get("primary_arm"))
+        round_ = _primary_round(data)
+        value = number_of(round_.get("worker_calls"))
+        if value is not None:
+            return value, "rounds.<primary>.worker_calls"
+        value = number_of(round_.get("calls"))
+        if value is not None:
+            return value, "rounds.<primary>.calls"
+        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
+        value = number_of(used.get("worker_calls"))
+        return (value, "budget.<primary>.used.worker_calls") if value is not None else (_MISSING, "")
+    if metric_id == "cost.ms":
+        conclusion = dict_of(data.get("conclusion"))
+        dimensions = dict_of(dict_of(conclusion.get("metrics")).get("cost_dimensions"))
+        value = number_of(dict_of(dimensions.get("elapsed_ms")).get("candidate"))
+        return (value, "conclusion.metrics.cost_dimensions.elapsed_ms.candidate") \
+            if value is not None else (_MISSING, "")
+    if metric_id.startswith("paired."):
+        paired = paired_of(data)
+        key = metric_id.split(".", 1)[1]
+        value = number_of((paired or {}).get(key))
+        return (value, "paired." + key) if value is not None else (_MISSING, "")
+    if metric_id == "usage.target_runs":
+        usage = dict_of(data.get("usage"))
+        value = number_of(dict_of(usage.get("values")).get("target_runs"))
+        if value is not None:
+            return value, "usage.values.target_runs"
+        primary = text_of(data.get("primary_arm"))
+        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
+        value = number_of(used.get("target_runs"))
+        if value is not None:
+            return value, "budget.<primary>.used.target_runs"
+        used = dict_of(dict_of(_primary_round(data).get("budget")).get("used"))
+        value = number_of(used.get("target_runs"))
+        return (value, "rounds.<primary>.budget.used.target_runs") \
+            if value is not None else (_MISSING, "")
+    if metric_id == "usage.worker_calls":
+        usage = dict_of(data.get("usage"))
+        value = number_of(dict_of(usage.get("values")).get("worker_calls"))
+        if value is not None:
+            return value, "usage.values.worker_calls"
+        value = number_of(_primary_round(data).get("worker_calls"))
+        if value is not None:
+            return value, "rounds.<primary>.worker_calls"
+        primary = text_of(data.get("primary_arm"))
+        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
+        value = number_of(used.get("worker_calls"))
+        return (value, "budget.<primary>.used.worker_calls") if value is not None else (_MISSING, "")
+    value, source = _record_metric(data, metric_id)
+    return value, source
+
+
+def _build_result_metrics(selected: List[Dict[str, Any]],
+                          raws: List[Dict[str, Any]],
+                          same_scoring: bool) -> List[Dict[str, Any]]:
+    same_phase = len({item.get("phase") for item in selected}) == 1
+    definitions = [
+        ("score", "outcome", "high", "主读数：搜索取主臂 eval 均分，验证取 candidate 均分"),
+        ("baseline_score", "outcome", "high", "验证记录的 baseline 均分"),
+        ("best_score", "outcome", "high", "搜索主臂记录的最高分"),
+        ("candidates", "outcome", "high", "搜索主臂的 candidate 数"),
+        ("case_hit", "quality", None, ""),
+        ("root_cause", "quality", None, ""),
+        ("fix", "quality", None, ""),
+        ("safety", "quality", None, ""),
+        ("routing", "quality", None, ""),
+        ("follow_ups", "quality", None, ""),
+        ("cost.tokens", "cost", None, ""),
+        ("cost.calls", "cost", None, ""),
+        ("cost.ms", "cost", None, ""),
+        ("paired.b", "paired", "high", "candidate 独家胜出的样本数"),
+        ("paired.c", "paired", "high", "baseline 独家胜出的样本数"),
+        ("paired.n", "paired", "high", "成对样本数"),
+        ("usage.target_runs", "usage", "low", "搜索记录的已用目标执行次数"),
+        ("usage.worker_calls", "usage", "low", "搜索记录的 worker 调用次数"),
+    ]
+    rows: List[Dict[str, Any]] = []
+    for metric_id, group, direction, description in definitions:
+        spec = DEFAULT_METRICS.get(metric_id)
+        role = spec.role if spec else ("readout" if group in ("outcome", "usage", "paired")
+                                       else "readout")
+        direction = spec.direction if spec else (direction or "high")
+        description = spec.description if spec else description
+        values: List[Any] = []
+        sources: List[str] = []
+        for index, data in enumerate(raws):
+            value, source = _result_value(metric_id, data, selected[index])
+            values.append(value)
+            sources.append(source)
+        present = [value is not _MISSING for value in values]
+        clean = [None if value is _MISSING else value for value in values]
+        numeric = [value if isinstance(value, (int, float)) and not isinstance(value, bool)
+                   else None for value in clean]
+        delta = None
+        rate = None
+        if numeric[0] is not None and numeric[1] is not None and direction != "pass":
+            delta = round(float(numeric[1]) - float(numeric[0]), 9)
+            if float(numeric[0]) != 0:
+                rate = round((float(numeric[1]) - float(numeric[0])) / abs(float(numeric[0])), 9)
+        quality = metric_id in ("case_hit", "root_cause", "fix", "safety", "routing",
+                                "follow_ups", "score", "baseline_score", "best_score")
+        comparable = same_phase and (same_scoring if quality else True) and all(present)
+        note = ""
+        if not any(present):
+            note = "两次都没有记录该指标。"
+        elif not all(present):
+            note = "一次未记录，差值不计算。"
+        elif direction == "pass":
+            note = "通过/不通过指标，不计算差值。"
+        elif not comparable:
+            note = ("评分定义、判定文件或阶段不一致，差值只作算术参考。"
+                    if quality else "阶段不同，成本口径不同，差值只作算术参考。")
+        rows.append({
+            "id": metric_id,
+            "label": RESULT_METRIC_LABELS.get(metric_id, metric_id),
+            "group": group,
+            "role": role,
+            "direction": direction,
+            "description": description,
+            "values": clean,
+            "present": present,
+            "sources": sources,
+            "delta": delta,
+            "rate": rate,
+            "comparable": comparable,
+            "note": note,
+        })
+    return rows
+
+
+def _build_charts(result_metrics: List[Dict[str, Any]],
+                  selected: List[Dict[str, Any]],
+                  raws: List[Dict[str, Any]],
+                  same_scoring: bool) -> Dict[str, Any]:
+    bars = []
+    for row in result_metrics:
+        numeric = [value if isinstance(value, (int, float)) and not isinstance(value, bool)
+                   else None for value in row["values"]]
+        if not any(value is not None for value in numeric):
+            continue
+        bars.append({
+            "id": row["id"], "label": row["label"], "values": numeric,
+            "present": row["present"], "direction": row["direction"],
+        })
+
+    sample_maps = [_sample_scores(data, selected[index])
+                   for index, data in enumerate(raws)]
+    common = sorted(set.intersection(*[set(item) for item in sample_maps])) if sample_maps else []
+    sample_lines = {
+        "available": len(common) >= 2,
+        "labels": common,
+        "series": [],
+        "comparable": same_scoring,
+        "reason": ("" if len(common) >= 2
+                   else "共同样本少于 2 条，不画逐样本折线。"),
+    }
+    if sample_lines["available"]:
+        for index, item in enumerate(selected):
+            sample_lines["series"].append({
+                "experimentId": item.get("experimentId", ""),
+                "label": item.get("experimentId", "") or item.get("eventId", ""),
+                "values": [sample_maps[index].get(sample_id) for sample_id in common],
+            })
+
+    candidate_lines = {"available": False, "labels": [], "series": [],
+                       "comparable": False,
+                       "reason": "这两条记录都不是搜索记录，没有 candidate 序列。"}
+    points = []
+    for index, data in enumerate(raws):
+        if selected[index].get("phase") != "search":
+            continue
+        candidates = [item for item in _primary_candidates(data)
+                      if number_of(item.get("mean_score")) is not None]
+        if candidates:
+            points.append({
+                "experimentId": selected[index].get("experimentId", ""),
+                "label": selected[index].get("experimentId", "")
+                or selected[index].get("eventId", ""),
+                "points": [{
+                    "candidateId": text_of(item.get("candidate_id")),
+                    "score": number_of(item.get("mean_score")),
+                } for item in candidates],
+            })
+    if points and any(len(item["points"]) >= 2 for item in points):
+        width = max(len(item["points"]) for item in points)
+        candidate_lines = {
+            "available": True,
+            "labels": [str(index + 1) for index in range(width)],
+            "series": [{
+                "experimentId": item["experimentId"],
+                "label": item["label"],
+                "values": [point["score"] if index < len(item["points"]) else None
+                           for index, point in enumerate(item["points"])],
+            } for item in points],
+            "comparable": False,
+            "reason": "两条线按各自记录的 candidate 顺序画，不代表同一迭代对齐。",
+        }
+    return {
+        "bars": bars,
+        "sampleLines": sample_lines,
+        "candidateLines": candidate_lines,
+        "notes": ["柱状图只画记录里已有的数值；缺失的一侧留空。",
+                  "折线图不补点：两次的样本或 candidate 顺序不同就不连线。"],
+    }
+
+
+def _snapshot_checks(snapshots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    checks: List[Dict[str, Any]] = []
+
+    def add(check_id: str, level: str, title: str, detail: str) -> None:
+        checks.append({"id": check_id, "level": level, "title": title, "detail": detail})
+
+    if any(snap.get("source") == "none" for snap in snapshots):
+        add("snapshot", "manual", "缺少条件快照",
+            "至少一条实验没有准备包，也没有事件里的 spec/config 快照；未记录的字段按缺失显示。")
+    source_kinds = {snap.get("source") for snap in snapshots}
+    if "prep" in source_kinds and "event" in source_kinds:
+        add("snapshot_source", "manual", "条件快照来源不同",
+            "一次来自准备包，一次来自实验事件；字段集合与详细程度可能不同。")
+    if any(snap.get("phase") == "search" and not dict_of(snap.get("prep")).get("found")
+           for snap in snapshots):
+        add("prep", "manual", "没有准备包快照",
+            "搜索记录找不到同名准备包；条件回退到事件里的 spec_snapshot / config_snapshot。")
+    mismatched = [snap for snap in snapshots
+                  if any(item.get("status") == "mismatch"
+                         for item in dict_of(snap.get("prep")).get("integrity") or [])]
+    if mismatched:
+        add("prep_integrity", "warn", "准备包内容与清单摘要不一致",
+            "、".join(str(snap.get("prep", {}).get("id") or snap.get("experimentId"))
+                     for snap in mismatched)
+            + "：包内文件在生成后被改过，条件仍按包内文件展示并标明来源。")
+    spec_mismatch = [snap for snap in snapshots if snap.get("specMatch") is False]
+    if spec_mismatch:
+        add("spec_snapshot", "warn", "准备包 spec 与事件快照不一致",
+            "、".join(str(snap.get("prep", {}).get("id") or snap.get("experimentId"))
+                     for snap in spec_mismatch)
+            + "：条件优先展示准备包内容；实际执行用的 spec 与它不同。")
+    return checks
+
+
 def summarize_event(row: Dict[str, Any]) -> Dict[str, Any]:
     """compare 与 export 共用的读侧摘要：只读事件，不补值。"""
     data = dict_of(row.get("data"))
@@ -937,23 +2013,23 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def build_compare(rows: List[Dict[str, Any]], keys: List[str],
-                  source: Dict[str, Any]) -> Dict[str, Any]:
-    """并列比较两次以上实验：条件表、读数、逐样本表与可比性检查。
+                  source: Dict[str, Any], base: Path) -> Dict[str, Any]:
+    """并列比较两次实验：条件快照、结果读数、逐样本表、图表与可比性检查。
 
-    只比较、不排名：条件不同时保留数值，不给出哪次更好的结论。
+    条件优先读各自的准备包；没有准备包时读事件里的 spec_snapshot /
+    config_snapshot。只比较、不排名：条件不同时保留数值，不给出哪次更好的结论。
     """
     keys = [str(key) for key in keys if str(key).strip()]
     if len(keys) < 2:
         raise ObservatoryArgs("compare 至少需要两个 --experiment")
+    if len(set(keys)) != len(keys):
+        raise ObservatoryArgs("compare 需要两个不同的 --experiment")
     selected = [summarize_event(find_target(rows, key)) for key in keys]
-    condition_names = ("phase", "target", "component", "evalProfile", "scoring",
-                       "judgeSha256", "algorithm", "model", "budget", "randomSeed")
-    conditions = []
-    for name in condition_names:
-        values = [item.get(name) for item in selected]
-        conditions.append({"key": name, "values": values,
-                           "differs": len({_stable(value) for value in values}) > 1})
-    checks = _comparability(selected)
+    raws = [dict_of(find_target(rows, key).get("data")) for key in keys]
+    snapshots = [_snapshot_for(base, selected[index], raws[index])
+                 for index in range(len(selected))]
+    conditions = _build_conditions(snapshots)
+    checks = _comparability(selected) + _snapshot_checks(snapshots)
     if any(check["level"] == "error" for check in checks):
         verdict = "不可直接比较"
     elif any(check["level"] in ("warn", "manual") for check in checks):
@@ -961,16 +2037,27 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
     else:
         verdict = "条件一致，可直接比较"
     same_scoring = _scoring_compatible(selected)
+    result_metrics = _build_result_metrics(selected, raws, same_scoring)
     return {
         "schema": "rsi-observatory-compare-v1",
         "generatedAt": now_iso(),
         "source": source,
         "experiments": selected,
+        "snapshots": snapshots,
         "conditions": conditions,
         "scores": [_score_row(item, same_scoring) for item in selected],
         "perSample": _per_sample_table(selected),
+        "resultMetrics": result_metrics,
+        "charts": _build_charts(result_metrics, selected, raws, same_scoring),
         "comparability": {"verdict": verdict, "checks": checks},
-        "notes": ["条件不同时只并列展示数值，不给优劣结论。",
+        "missing": [{
+            "eventId": item.get("eventId", ""),
+            "experimentId": item.get("experimentId", ""),
+            "items": snapshots[index].get("missing", []),
+        } for index, item in enumerate(selected)],
+        "notes": ["条件来自各自的准备包；没有准备包时回退到事件快照，不读当前配置。",
+                  "差值 = B − A，变化率 = 差值 / |A|；A 为 0 时不给变化率。",
+                  "条件不同时只并列展示数值；差值不代表哪次更好。",
                   "逐样本差值只在评分定义一致且记录完整时计算。"],
     }
 
@@ -1264,7 +2351,7 @@ def command_compare(args: argparse.Namespace) -> int:
     base = resolve_base(args.root, args.base)
     store = open_store(base)
     rows = store.read()
-    payload = build_compare(rows, args.experiment, build_source(store))
+    payload = build_compare(rows, args.experiment, build_source(store), base)
     print(json.dumps(payload, ensure_ascii=False))
     return 0
 
@@ -1297,10 +2384,10 @@ def build_parser() -> argparse.ArgumentParser:
     detail.add_argument("--experiment", required=True, help="事件 id（E-…）或实验 id（EX-…）")
     detail.set_defaults(func=command_detail)
 
-    compare = sub.add_parser("compare", help="并列比较两次以上实验的条件与读数")
+    compare = sub.add_parser("compare", help="并列比较两次实验的条件与读数")
     common(compare)
     compare.add_argument("--experiment", action="append", required=True,
-                         help="事件 id 或实验 id；至少两个")
+                         help="事件 id 或实验 id；需要两个不同的记录")
     compare.set_defaults(func=command_compare)
 
     export = sub.add_parser("export", help="导出可发布的只读 JSON（按发布者命名空间）")

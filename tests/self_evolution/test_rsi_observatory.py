@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
-"""RSI 实验台只读桥：list / detail / 错误码 / history 与缺口。"""
+"""RSI 实验台只读桥：list / detail / compare / 错误码 / history 与缺口。"""
 
+import hashlib
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -426,6 +429,284 @@ class RsiObservatoryCompareTest(unittest.TestCase):
             proc = _run(base, "compare", "--experiment", "EX-A")
             self.assertEqual(proc.returncode, 2)
             self.assertIn("两个", proc.stderr)
+
+
+POLICY = {
+    "experiment": {
+        "stages": {"attribute": "attribute.trace_rule", "judge": "judge.subagent"},
+    },
+    "objective": {"primary": "case_hit", "hard_constraints": ["safety", "fix"]},
+    "decision": {"method": "paired_binary", "alpha": 0.1},
+    "cost": {"primary_dimension": "tokens", "B": 0.1, "epsilon": 0.1, "delta": 0,
+             "runs": {"max_pairs": 9, "early_stop": True, "baseline_reuse": True}},
+    "samples": {"core_regression": 30, "field_eval": 9, "test": 4},
+    "rubrics": {"threshold": 0.7, "double_label": 10},
+    "autonomy": {"default": "A2"},
+}
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _prep_spec(prep_id, population, budget, seed, samples):
+    return {
+        "id": prep_id,
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "composition": "parallel",
+        "primary_arm": "gepa",
+        "eval_role": "eval",
+        "seed_text": "seed text for " + prep_id,
+        "seed": seed,
+        "samples": samples,
+        "arms": [{
+            "name": "gepa",
+            "loop": "gepa",
+            "recipe": "gepa-default",
+            "params": {"population": population, "seed": seed},
+            "budget": {"target_runs": budget},
+        }],
+    }
+
+
+def _write_prep(base, prep_id, spec, *, seed_text=None, include_policy=True,
+                tamper=False):
+    bundle = Path(base) / "workspace" / "prep" / prep_id
+    bundle.mkdir(parents=True, exist_ok=True)
+    seed_text = seed_text if seed_text is not None else spec.get("seed_text", "")
+    spec_text = yaml.safe_dump(spec, allow_unicode=True, sort_keys=False)
+    (bundle / "experiment.yaml").write_text(spec_text, encoding="utf-8")
+    (bundle / "seed.txt").write_text(seed_text, encoding="utf-8")
+    policy_text = ""
+    if include_policy:
+        policy_text = yaml.safe_dump(POLICY, allow_unicode=True, sort_keys=False)
+        (bundle / "policy.yaml").write_text(policy_text, encoding="utf-8")
+    effective = {
+        "ok": True, "errors": [], "loop": "gepa", "target": "skill",
+        "component": "diagnose.routing_hints", "recipe": "gepa-default",
+        "params": dict(spec["arms"][0]["params"]),
+        "budget": dict(spec["arms"][0]["budget"]),
+        "paramDetail": [], "budgetDetail": [], "policy": POLICY,
+    }
+    (bundle / "effective-config.json").write_text(
+        json.dumps(effective, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest = {
+        "schema": "rsi-prep-v1",
+        "id": prep_id,
+        "kind": "experiment",
+        "createdAt": "2026-12-08T00:00:00+00:00",
+        "head": "abc123",
+        "specSha256": _sha(spec_text),
+        "seedSha256": _sha(seed_text),
+        "policySha256": _sha(policy_text) if policy_text else "",
+        "samples": {sample: _sha(sample)
+                    for ids in spec.get("samples", {}).values() for sample in ids},
+        "files": {
+            "experiment": str(bundle / "experiment.yaml"),
+            "seed": str(bundle / "seed.txt"),
+            "manifest": str(bundle / "manifest.json"),
+        },
+    }
+    (bundle / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if tamper:
+        (bundle / "experiment.yaml").write_text(spec_text + "\n# tampered\n", encoding="utf-8")
+    return spec
+
+
+def _search_payload(spec, *, tokens, usage_values=None):
+    return {
+        "algorithm": {"id": "gepa", "version": "v1"},
+        "target": spec["target"],
+        "component": spec["component"],
+        "composition": spec["composition"],
+        "primary_arm": spec["primary_arm"],
+        "spec_snapshot": spec,
+        "config_snapshot": {
+            "policy": POLICY,
+            "policy_hash": _sha(json.dumps(POLICY, ensure_ascii=False, sort_keys=True)),
+        },
+        "dataset": {
+            "roles": dict(spec["samples"]),
+            "sample_digests": {sample: _sha(sample)
+                               for ids in spec["samples"].values() for sample in ids},
+            "missing": [],
+        },
+        "usage": {
+            "values": usage_values or {"target_runs": 3, "worker_calls": 1,
+                                       "tokens": tokens},
+            "missing": [],
+        },
+        "rounds": [{
+            "arm": "gepa", "run_id": spec["id"] + "/gepa",
+            "eval_score": 0.2, "best_score": 0.5, "best_id": "c1",
+            "budget": {"target_runs": spec["arms"][0]["budget"]["target_runs"],
+                       "used": {"target_runs": 3, "tokens": tokens, "worker_calls": 1}},
+            "worker_calls": 1, "calls": 2,
+            "metrics": {"root_cause": 0.6},
+        }],
+        "candidates": [
+            {"arm": "gepa", "candidate_id": "seed", "mean_score": 0.2,
+             "scores": {"S-1": 0.0, "S-2": 0.0}},
+            {"arm": "gepa", "candidate_id": "c1", "mean_score": 0.5,
+             "scores": {"S-1": 1.0, "S-2": 0.0}},
+        ],
+        "random_seed": spec["seed"],
+        "stop_reason": "complete",
+    }
+
+
+class RsiObservatoryCompareSnapshotTest(unittest.TestCase):
+    def _compare(self, base, *keys):
+        args = ["compare"]
+        for key in keys:
+            args.extend(["--experiment", key])
+        proc = _run(base, *args)
+        return proc, (json.loads(proc.stdout) if proc.returncode == 0 else None)
+
+    def _prepare(self, base, prep_id, *, population=2, budget=4, seed=0,
+                 samples=None, include_policy=True, tamper=False):
+        spec = _prep_spec(prep_id, population, budget, seed,
+                          samples or {"eval": ["S-1", "S-2"]})
+        _write_prep(base, prep_id, spec, include_policy=include_policy, tamper=tamper)
+        return spec
+
+    def _record(self, base, prep_id, spec, *, tokens=10, usage_values=None):
+        store = RSIStore(base)
+        store.record_search(_search_payload(spec, tokens=tokens,
+                                            usage_values=usage_values),
+                            experiment_id=prep_id, run_id=prep_id + "/search")
+        return store
+
+    def test_conditions_come_from_each_prep_bundle(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            spec_a = self._prepare(base, "prep-a", population=2, budget=4, seed=0,
+                                   samples={"eval": ["S-1", "S-2"]})
+            spec_b = self._prepare(base, "prep-b", population=4, budget=8, seed=1,
+                                   samples={"eval": ["S-1", "S-3"]})
+            self._record(base, "prep-a", spec_a, tokens=10)
+            self._record(base, "prep-b", spec_b, tokens=20)
+            proc, payload = self._compare(base, "prep-a", "prep-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            snapshots = {item["experimentId"]: item for item in payload["snapshots"]}
+            for prep_id in ("prep-a", "prep-b"):
+                self.assertEqual(snapshots[prep_id]["source"], "prep")
+                self.assertTrue(snapshots[prep_id]["prep"]["found"])
+                self.assertTrue(all(item["status"] == "ok"
+                                    for item in snapshots[prep_id]["prep"]["integrity"]))
+            conditions = {row["key"]: row for row in payload["conditions"]}
+            self.assertEqual(conditions["algorithm.primary"]["values"], ["gepa", "gepa"])
+            self.assertEqual(conditions["config.param.population"]["values"], [2, 4])
+            self.assertTrue(conditions["config.param.population"]["differs"])
+            self.assertEqual(conditions["config.budget.gepa.target_runs"]["values"], [4, 8])
+            self.assertEqual(conditions["seed.spec"]["values"], [0, 1])
+            self.assertEqual(conditions["dataset.role.eval"]["values"],
+                             [["S-1", "S-2"], ["S-1", "S-3"]])
+            self.assertEqual(conditions["materials.seed_digest"]["present"], [True, True])
+            self.assertEqual(conditions["constraints.objective.primary"]["values"],
+                             ["case_hit", "case_hit"])
+            self.assertEqual(conditions["constraints.objective.hard_constraints"]["values"],
+                             [["safety", "fix"], ["safety", "fix"]])
+
+    def test_result_metrics_show_values_delta_and_rate(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            spec_a = self._prepare(base, "prep-a", population=2, budget=4, seed=0)
+            spec_b = self._prepare(base, "prep-b", population=4, budget=8, seed=1)
+            self._record(base, "prep-a", spec_a, tokens=10)
+            self._record(base, "prep-b", spec_b, tokens=20)
+            proc, payload = self._compare(base, "prep-a", "prep-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            metrics = {row["id"]: row for row in payload["resultMetrics"]}
+            self.assertEqual(metrics["score"]["values"], [0.2, 0.2])
+            self.assertEqual(metrics["score"]["delta"], 0.0)
+            self.assertEqual(metrics["cost.tokens"]["values"], [10.0, 20.0])
+            self.assertEqual(metrics["cost.tokens"]["delta"], 10.0)
+            self.assertEqual(metrics["cost.tokens"]["rate"], 1.0)
+            self.assertEqual(metrics["root_cause"]["values"], [0.6, 0.6])
+            self.assertFalse(metrics["case_hit"]["present"][0])
+            self.assertTrue(payload["charts"]["bars"])
+            self.assertTrue(payload["charts"]["candidateLines"]["available"])
+            self.assertTrue(payload["charts"]["sampleLines"]["available"])
+
+    def test_missing_prep_falls_back_to_event_snapshot(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            spec = _prep_spec("event-only", 2, 4, 0, {"eval": ["S-1"]})
+            self._record(base, "event-only", spec, tokens=10)
+            spec_b = _prep_spec("event-only-b", 4, 8, 1, {"eval": ["S-1"]})
+            self._record(base, "event-only-b", spec_b, tokens=20)
+            proc, payload = self._compare(base, "event-only", "event-only-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual([item["source"] for item in payload["snapshots"]],
+                             ["event", "event"])
+            self.assertFalse(payload["snapshots"][0]["prep"]["found"])
+            self.assertIn("prep", payload["snapshots"][0]["missing"])
+            conditions = {row["key"]: row for row in payload["conditions"]}
+            self.assertEqual(conditions["config.param.population"]["values"], [2, 4])
+
+    def test_no_snapshot_marks_conditions_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_search({"stop_reason": "population"},
+                                experiment_id="bare-a", run_id="bare-a/search")
+            store.record_search({"stop_reason": "complete"},
+                                experiment_id="bare-b", run_id="bare-b/search")
+            proc, payload = self._compare(base, "bare-a", "bare-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual([item["source"] for item in payload["snapshots"]],
+                             ["event", "event"])
+            self.assertTrue(all(not row["present"][0] and not row["present"][1]
+                                for row in payload["resultMetrics"]))
+            self.assertEqual(payload["charts"]["bars"], [])
+            self.assertIn("spec", payload["snapshots"][0]["missing"])
+
+    def test_prep_hash_mismatch_is_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            spec = self._prepare(base, "prep-a", tamper=True)
+            self._record(base, "prep-a", spec, tokens=10)
+            spec_b = self._prepare(base, "prep-b")
+            self._record(base, "prep-b", spec_b, tokens=20)
+            proc, payload = self._compare(base, "prep-a", "prep-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            integrity = payload["snapshots"][0]["prep"]["integrity"]
+            self.assertTrue(any(item["status"] == "mismatch" for item in integrity))
+            self.assertIn("prep_integrity", payload["snapshots"][0]["missing"])
+            self.assertIn("prep_integrity",
+                          {check["id"] for check in payload["comparability"]["checks"]})
+
+    def test_prep_spec_and_event_spec_mismatch_is_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            spec = self._prepare(base, "prep-a", population=2)
+            event_spec = _prep_spec("prep-a", 3, 4, 0, {"eval": ["S-1", "S-2"]})
+            self._record(base, "prep-a", event_spec, tokens=10)
+            spec_b = self._prepare(base, "prep-b", population=4)
+            self._record(base, "prep-b", spec_b, tokens=20)
+            proc, payload = self._compare(base, "prep-a", "prep-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertFalse(payload["snapshots"][0]["specMatch"])
+            self.assertIn("spec_snapshot",
+                          {check["id"] for check in payload["comparability"]["checks"]})
+
+    def test_old_prep_without_policy_uses_event_policy_and_labels_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            spec = self._prepare(base, "prep-a", include_policy=False)
+            spec_b = self._prepare(base, "prep-b")
+            self._record(base, "prep-a", spec, tokens=10)
+            self._record(base, "prep-b", spec_b, tokens=20)
+            proc, payload = self._compare(base, "prep-a", "prep-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(payload["snapshots"][0]["sourceByGroup"]["constraints"], "event")
+            row = next(item for item in payload["conditions"]
+                       if item["key"] == "constraints.objective.primary")
+            self.assertEqual(row["values"], ["case_hit", "case_hit"])
+            self.assertEqual(row["sources"][0], "event")
 
 
 class RsiObservatoryExportTest(unittest.TestCase):
