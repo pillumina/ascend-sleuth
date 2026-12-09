@@ -180,6 +180,9 @@ skills:
   - name: evolve-drive
     scope: 维护与演进
     note: 搜索循环与组合实验驱动器，需能起 subagent 的会话
+  - name: integrate-algorithm
+    scope: 维护与演进
+    note: 论文或参考实现里的搜索算法接入：写循环模块、登记、写 recipe、过测试与文档，直到准备页下拉可选
   - name: evolve-check
     scope: 维护与演进
     note: 内部协议，由内容流程收尾自动转接，不单独调用

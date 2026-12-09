@@ -16,6 +16,7 @@
   materials   {draft}             材料准备状态
   protocol    {draft}             实验约束
   generate    {draft}             生成 ExperimentSpec、简报与命令
+  runs                            扫描准备包的运行登记，列出进行中的搜索
 
 退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
 """
@@ -1310,6 +1311,169 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- 进行中的运行
+
+RUN_PHASES = ("arm", "eval", "done")
+
+
+def _normalized_path(path: Path) -> str:
+    """比较用路径：分隔符统一成 /，Windows 下大小写不敏感。"""
+    text = str(path.resolve()).replace("\\", "/")
+    return text.casefold() if sys.platform.startswith("win") else text
+
+
+def _inside_root(root: Path, path: Path) -> bool:
+    root_text = _normalized_path(root).rstrip("/")
+    path_text = _normalized_path(path)
+    return path_text == root_text or path_text.startswith(root_text + "/")
+
+
+def _nonempty_lines(path: Path) -> int:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return 0
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def _run_state_problem(checkout: Path, raw_state: str) -> str:
+    """state 必须落在检出根内且存在；否则给一句中文原因。"""
+    if not raw_state:
+        return "运行登记没有写 state 路径"
+    state_path = Path(raw_state)
+    if not state_path.is_absolute():
+        state_path = checkout / state_path
+    if not _inside_root(checkout, state_path):
+        return f"state 路径不在检出 {checkout} 内：{state_path}"
+    if not state_path.is_file():
+        return f"state 文件不存在：{state_path}"
+    return ""
+
+
+def _run_arm_row(state: Dict[str, Any]) -> Tuple[str, str, int, int]:
+    """当前臂：pending 上有就用它，否则按 arm_index 取 spec 的臂。"""
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    arms = spec.get("arms") if isinstance(spec.get("arms"), list) else []
+    try:
+        index = int(state.get("arm_index") or 0)
+    except (TypeError, ValueError):
+        index = 0
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
+    arm = str(pending.get("arm") or "")
+    loop = str(pending.get("loop") or "")
+    if (not arm or not loop) and 0 <= index < len(arms) and isinstance(arms[index], dict):
+        arm = arm or str(arms[index].get("name") or "")
+        loop = loop or str(arms[index].get("loop") or "")
+    return arm, loop, index, len(arms)
+
+
+def _run_budget(state: Dict[str, Any]) -> Dict[str, Any]:
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    arms = spec.get("arms") if isinstance(spec.get("arms"), list) else []
+    rows: Dict[str, Any] = {}
+    for arm in arms:
+        if not isinstance(arm, dict):
+            continue
+        budget = arm.get("budget") if isinstance(arm.get("budget"), dict) else {}
+        rows[str(arm.get("name") or "")] = {
+            "target_runs": budget.get("target_runs"),
+            "worker_calls": budget.get("worker_calls"),
+        }
+    return rows
+
+
+def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any]:
+    raw_state = str(run.get("state") or "")
+    decisions = str(run.get("decisions") or "")
+    if decisions and not Path(decisions).is_absolute():
+        decisions_path = checkout / decisions
+    else:
+        decisions_path = Path(decisions) if decisions else None
+    row: Dict[str, Any] = {
+        "prepId": str(run.get("prep_id") or bundle.name),
+        "spec": str(run.get("spec") or ""),
+        "state": raw_state,
+        "decisionsPath": decisions,
+        "startedAt": str(run.get("started_at") or ""),
+        "finishedAt": run.get("finished_at"),
+        "eventId": run.get("event_id"),
+        "stopReason": run.get("stop_reason"),
+        "phase": "unknown",
+        "arm": "",
+        "loop": "",
+        "armIndex": 0,
+        "armCount": 0,
+        "pendingKind": None,
+        "decisions": _nonempty_lines(decisions_path) if decisions_path else 0,
+        "target": "",
+        "component": "",
+        "budget": {},
+        "datasetRoles": {},
+        "startedEpoch": None,
+        "stateError": None,
+    }
+    problem = _run_state_problem(checkout, raw_state)
+    if problem:
+        row["stateError"] = problem
+        return row
+    state_path = Path(raw_state)
+    if not state_path.is_absolute():
+        state_path = checkout / state_path
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        row["stateError"] = f"state 文件读不出：{exc}"
+        return row
+    if not isinstance(state, dict):
+        row["stateError"] = "state 文件不是 JSON 对象"
+        return row
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    phase = str(state.get("phase") or "")
+    row["phase"] = phase if phase in RUN_PHASES else "unknown"
+    arm, loop, index, count = _run_arm_row(state)
+    row["arm"] = arm
+    row["loop"] = loop
+    row["armIndex"] = index
+    row["armCount"] = count
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
+    action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
+    row["pendingKind"] = str(action.get("kind") or "") or None
+    row["target"] = str(spec.get("target") or "")
+    row["component"] = str(spec.get("component") or "")
+    row["budget"] = _run_budget(state)
+    dataset = state.get("dataset") if isinstance(state.get("dataset"), dict) else {}
+    roles = dataset.get("roles") if isinstance(dataset.get("roles"), dict) else {}
+    row["datasetRoles"] = {
+        str(key): [str(item) for item in value] if isinstance(value, list) else []
+        for key, value in roles.items()
+    }
+    measurements = state.get("measurements") if isinstance(state.get("measurements"), dict) else {}
+    started = measurements.get("started")
+    if isinstance(started, (int, float)) and not isinstance(started, bool):
+        row["startedEpoch"] = float(started)
+    return row
+
+
+def action_runs(root: Path, base: Path) -> Dict[str, Any]:
+    """扫描准备包的 ``run.json``，给面板读进行中的运行；坏掉的一条只跳过。"""
+    checkout = base.parent.parent
+    runs: List[Dict[str, Any]] = []
+    for path in sorted((base / "workspace" / "prep").glob("*/run.json")):
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(run, dict):
+            continue
+        runs.append(_run_row(checkout, path.parent, run))
+    runs.sort(key=lambda row: str(row.get("startedAt") or ""), reverse=True)
+    return {
+        "source": {"base": str(base)},
+        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "runs": runs,
+    }
+
+
 # ---------------------------------------------------------------- 入口
 
 ACTIONS = {
@@ -1323,6 +1487,7 @@ ACTIONS = {
     "materials": action_materials,
     "protocol": action_protocol,
     "generate": action_generate,
+    "runs": lambda root, base, payload: action_runs(root, base),
 }
 
 

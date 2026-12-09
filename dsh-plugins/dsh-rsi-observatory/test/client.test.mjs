@@ -1,4 +1,4 @@
-// client 半测试：模块形态、两个注册面、纯组件的渲染文本与格式化工具。
+// client 半测试：模块形态、三个注册面、纯组件的渲染文本与格式化工具。
 // 用 vm + mock React，不依赖 DSH、不碰浏览器；视觉与交互仍要在真机看一眼。
 
 import assert from 'node:assert/strict'
@@ -68,7 +68,7 @@ function textOf(node) {
   return render(node).join(' ')
 }
 
-test('模块形态与两个注册面', () => {
+test('模块形态与三个注册面', () => {
   const { plugin } = loadPlugin()
   assert.equal(plugin.name, 'dsh-rsi-observatory')
   assert.ok(plugin.inject.includes('slots'))
@@ -94,6 +94,7 @@ test('模块形态与两个注册面', () => {
   assert.equal(typeof dispose, 'function')
   const main = registered.find((item) => item.name === 'main')
   const side = registered.find((item) => item.name === 'sidebar.panellist')
+  const composer = registered.find((item) => item.name === 'conversation.input.right')
   assert.ok(main, '应注册 main 整页')
   assert.equal(main.entry.key, 'rsi-observatory')
   assert.equal(typeof main.entry.component, 'function')
@@ -101,6 +102,9 @@ test('模块形态与两个注册面', () => {
   assert.equal(side.entry.id, 'rsi-observatory')
   assert.equal(side.entry.order, 50)
   assert.equal(side.entry.label, '实验台')
+  assert.ok(composer, '应注册输入框面的桥')
+  assert.equal(composer.entry.id, 'rsi-observatory-composer')
+  assert.equal(typeof composer.entry.component, 'function')
   dispose()
 })
 
@@ -160,34 +164,110 @@ test('错误态原样显示错误文本并给重试', () => {
   assert.match(text, /重试/)
 })
 
-test('目录列表跑实验与提案两种模式', () => {
+test('运行记录列表覆盖试跑、验证与进行中三种行', () => {
   const { plugin } = loadPlugin()
-  const first = listFixture.experiments[0]
-  const experiments = textOf(plugin.__test.CatalogList({
-    mode: 'experiments', experiments: listFixture.experiments, proposals: [],
-    selectedKey: first.eventId, onSelect() {},
+  const trial = listFixture.searches[0]
+  const validation = listFixture.experiments[0]
+  const running = {
+    prepId: 'ui-gepa-accept', loop: 'gepa', phase: 'arm', arm: 'gepa',
+    armIndex: 0, armCount: 2, pendingKind: 'evaluate', decisions: 3,
+    startedAt: '2026-12-08T07:22:59+00:00',
+  }
+  const text = textOf(plugin.__test.RecordList({
+    rows: [
+      { kind: 'running', key: 'run:ui-gepa-accept', at: running.startedAt, item: running },
+      { kind: 'trial', key: trial.eventId, at: trial.at, item: trial },
+      { kind: 'validation', key: validation.eventId, at: validation.at, item: validation },
+    ],
+    selectedKey: trial.eventId, onSelect() {},
   }))
-  assert.match(experiments, new RegExp(first.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.match(experiments, /证据不足|通过/)
-
-  const proposals = textOf(plugin.__test.CatalogList({
-    mode: 'proposals', experiments: [], proposals: listFixture.proposals,
-    selectedKey: '', onSelect() {},
-  }))
-  assert.match(proposals, new RegExp(listFixture.proposals[0].proposalId))
-})
-
-test('目录列表新增搜索模式：运行身份、停止原因与候选数', () => {
-  const { plugin } = loadPlugin()
-  const row = listFixture.searches[0]
-  const text = textOf(plugin.__test.CatalogList({
-    mode: 'searches', experiments: [], searches: listFixture.searches, proposals: [],
-    selectedKey: row.eventId, onSelect() {},
-  }))
-  assert.match(text, new RegExp(row.title))
-  assert.match(text, new RegExp(row.runId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(text, /ui-gepa-accept/)
+  assert.match(text, /算法 gepa · 取动作 · gepa（1\/2）/)
+  assert.match(text, /下一步 评分 · 决策 3 条/)
+  assert.match(text, new RegExp(trial.runId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(text, /停止：候选池已满/)
   assert.match(text, /候选 2 个/)
+  assert.match(text, new RegExp(validation.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(text, /候选池已满|缺少成本数据|证据不足|通过/)
+})
+
+test('运行记录空态与筛选条', () => {
+  const { plugin } = loadPlugin()
+  const empty = textOf(plugin.__test.RecordList({
+    rows: [], selectedKey: '', onSelect() {}, emptyText: '还没有运行记录。',
+  }))
+  assert.match(empty, /还没有运行记录/)
+  const bar = textOf(plugin.__test.RecordFilterBar({
+    filter: 'trial', counts: { all: 3, trial: 2, validation: 1, running: 0 },
+    onFilter() {},
+  }))
+  assert.match(bar, /全部 3/)
+  assert.match(bar, /算法试跑 2/)
+  assert.match(bar, /验证实验 1/)
+  assert.match(bar, /进行中 0/)
+})
+
+test('进行中明细显示阶段、臂、预算文字与下一步命令', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.RunDetail({
+    run: {
+      prepId: 'ui-gepa-accept', state: 'D:/repo/.s2-replay/evolve/workspace/prep/ui-gepa-accept/state.json',
+      spec: 'D:/repo/.s2-replay/evolve/workspace/prep/ui-gepa-accept/experiment.yaml',
+      loop: 'gepa', target: 'skill', component: 'diagnose.routing_hints',
+      phase: 'arm', arm: 'gepa', armIndex: 0, armCount: 2, pendingKind: 'evaluate',
+      decisions: 3, startedAt: '2026-12-08T07:22:59+00:00',
+      budget: { control: { target_runs: 1, worker_calls: null }, gepa: { target_runs: 3 } },
+      datasetRoles: { eval: ['13934'] },
+    },
+  }))
+  assert.match(text, /ui-gepa-accept/)
+  assert.match(text, /取动作/)
+  assert.match(text, /下一步/)
+  assert.match(text, /控制|control：目标执行 1/)
+  assert.match(text, /gepa：目标执行 3/)
+  assert.match(text, /eval：13934/)
+  assert.match(text, /填入下一步命令/)
+  assert.match(text, /arms next --state/)
+})
+
+test('资源管理页列出样本与算法并给出两类接入入口', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.ResourcesPanel({
+    sessionId: 's1',
+    boot: {
+      samples: [{ id: '13934', title: '路由样本', purpose: 'evaluation', status: 'active',
+                  sourceKind: 'core', path: 'eval/samples/13934.yaml' }],
+      loops: [{ id: 'gepa', version: 2, kind: 'search', targets: ['skill'], roles: ['eval'] }],
+      recipes: [{ id: 'gepa-default', loop: 'gepa' }],
+      sampleSources: [{ id: 'core', label: 'core 样本', count: 1 }],
+    },
+  }))
+  assert.match(text, /资源管理/)
+  assert.match(text, /样本一览/)
+  assert.match(text, /13934/)
+  assert.match(text, /算法一览/)
+  assert.match(text, /gepa-default/)
+  assert.match(text, /接入样本/)
+  assert.match(text, /接入算法/)
+  assert.match(text, /integrate-algorithm/)
+})
+
+test('进行中与接入相关的格式化工具', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  assert.equal(t.phaseLabel('arm'), '取动作')
+  assert.equal(t.phaseLabel('custom'), 'custom')
+  assert.equal(t.phaseLabel(''), '未知')
+  assert.equal(t.actionLabel('evaluate'), '评分')
+  assert.equal(t.actionLabel(''), '—')
+  assert.equal(t.armText({ arm: 'gepa', armIndex: 1, armCount: 2 }), 'gepa（2/2）')
+  assert.equal(t.armText({ arm: 'gepa' }), 'gepa')
+  assert.equal(t.budgetText({ gepa: { target_runs: 3 } }), 'gepa：目标执行 3')
+  assert.equal(t.budgetText({}), '未记录')
+  assert.equal(t.rolesText({ eval: ['a', 'b'] }), 'eval：a、b')
+  assert.equal(t.fillNotice('copy'), '这个界面没有输入框接口，内容已复制到剪贴板。')
+  assert.match(t.algorithmTask('https://x'), /接入搜索算法：https:\/\/x/)
+  assert.match(t.algorithmTask(''), /<算法名或论文链接>/)
 })
 
 test('阶段派生视图区分有记录与无记录，展开给字段名', () => {
@@ -239,19 +319,6 @@ test('整页初次渲染不报错', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.Page({ sessionId: 'session-1' }))
   assert.match(text, /实验台/)
-})
-
-test('切换目录时选中键按模式回落', () => {
-  const { plugin } = loadPlugin()
-  const t = plugin.__test
-  const experiments = listFixture.experiments
-  const searches = listFixture.searches
-  assert.equal(t.activeKeyFor('experiments', searches[0].eventId, experiments, searches), experiments[0].eventId)
-  assert.equal(t.activeKeyFor('searches', experiments[0].eventId, experiments, searches), searches[0].eventId)
-  assert.equal(t.activeKeyFor('searches', searches[0].eventId, experiments, searches), searches[0].eventId)
-  assert.equal(t.activeKeyFor('proposals', experiments[0].eventId, experiments, searches), '')
-  assert.equal(t.activeKeyFor('experiments', '', experiments, searches), experiments[0].eventId)
-  assert.equal(t.activeKeyFor('experiments', '', [], []), '')
 })
 
 test('搜索明细显示停止原因、候选与数据集，不出现判定卡', () => {

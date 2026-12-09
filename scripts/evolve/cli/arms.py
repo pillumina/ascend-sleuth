@@ -16,6 +16,7 @@ from pathlib import Path
 import yaml
 from typing import Any, Dict, List, Optional
 
+from ..contracts import now_iso
 from ..experiment_session import ExperimentError, ExperimentSession, init_session
 from ..experiment_spec import ExperimentSpecError
 from ..loops import LoopError, get_loop
@@ -26,10 +27,11 @@ from ..samples import SampleStore, StoreError, sample_digest
 from ..store import RSIStoreError, open_store, sha256_text
 from .common import (PolicyError, action_result, add_action_result_args,
                      evolve_base, git_revision, guard_isolated_samples,
-                     policy_for, write_state_json)
+                     policy_for, write_json_atomic, write_state_json)
 
 EXIT_STATE = 1
 EXIT_INPUT = 2
+RUN_REGISTRATION_SCHEMA = "rsi-run-registration-v1"
 
 
 def _load(path: Path) -> ExperimentSession:
@@ -87,6 +89,87 @@ def _record_source(args: argparse.Namespace) -> Dict[str, Any]:
     return source
 
 
+def _prep_bundle(spec_path: str) -> Optional[Path]:
+    """准备包 = spec 同目录带 manifest.json；手写 spec 没有这一份，不登记运行。"""
+    try:
+        bundle = Path(spec_path).resolve().parent
+    except OSError:
+        return None
+    return bundle if (bundle / "manifest.json").is_file() else None
+
+
+def _manifest_id(manifest: Path, fallback: str) -> str:
+    """准备包 id：manifest 的 id 优先，读不出就用 spec 的 id。"""
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+    if isinstance(data, dict) and str(data.get("id") or "").strip():
+        return str(data["id"]).strip()
+    return fallback
+
+
+def _prep_session(args: argparse.Namespace, session: ExperimentSession,
+                  started_at: str) -> Optional[Dict[str, Any]]:
+    """把本案认作准备包运行时填 state.prep，并给出要写的 run.json（手写 spec 返回空）。"""
+    bundle = _prep_bundle(args.spec)
+    if bundle is None:
+        return None
+    manifest = bundle / "manifest.json"
+    spec_path = Path(args.spec).resolve()
+    state_path = Path(args.state).resolve()
+    decisions = ""
+    if session.decisions_path:
+        decisions = str(Path(session.decisions_path).resolve())
+    checkout = evolve_base(args).resolve().parent.parent
+    session.prep = {
+        "id": _manifest_id(manifest, session.spec.id),
+        "bundle": str(bundle),
+        "manifest": str(manifest),
+        "spec": str(spec_path),
+        "started_at": started_at,
+    }
+    run: Dict[str, Any] = {
+        "schema": RUN_REGISTRATION_SCHEMA,
+        "prep_id": session.prep["id"],
+        "spec": str(spec_path),
+        "state": str(state_path),
+        "decisions": decisions,
+        "root": str(checkout),
+        "started_at": started_at,
+    }
+    for key in ("actor", "purpose"):
+        value = session.record_source.get(key)
+        if value:
+            run[key] = str(value)
+    run["finished_at"] = None
+    run["event_id"] = None
+    run["stop_reason"] = None
+    return run
+
+
+def _update_run_registration(session: ExperimentSession, event: Dict[str, Any],
+                             result: Dict[str, Any]) -> None:
+    """``arms result`` 写成记录后回填同一个 run.json：完成时刻、事件 id、停止原因。"""
+    bundle = str((session.prep or {}).get("bundle") or "")
+    if not bundle:
+        return
+    path = Path(bundle) / "run.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"warning: 运行登记文件没有更新（{path}）：{exc}", file=sys.stderr)
+        return
+    if not isinstance(raw, dict):
+        print(f"warning: 运行登记文件没有更新（{path}）：内容不是 JSON 对象",
+              file=sys.stderr)
+        return
+    raw["finished_at"] = now_iso()
+    raw["event_id"] = str(event.get("event_id") or "")
+    raw["stop_reason"] = str(result.get("stop_reason") or "")
+    write_json_atomic(path, raw)
+
+
 def cmd_arms_init(args: argparse.Namespace) -> int:
     state = Path(args.state)
     if state.exists() and not args.overwrite:
@@ -102,11 +185,15 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
         session.dataset = _dataset(session.spec, SampleStore(base=evolve_base(args)))
         session.config_snapshot = _config_snapshot(policy, args)
         session.record_source = _record_source(args)
+        # run.json 与 state.prep 的 started_at 是同一个时刻，两处能对上。
+        run = _prep_session(args, session, now_iso())
         spec = session.spec
         if any(get_loop(arm.loop).fixed_roles for arm in spec.arms):
             training = {sid for arm in spec.arms for ids in spec.data_for(arm).values() for sid in ids}
             guard_isolated_samples(args, sorted(training), spec.samples[spec.eval_role])
         _save(state, session)
+        if run is not None:
+            write_json_atomic(Path(session.prep["bundle"]) / "run.json", run)
     except (ExperimentSpecError, LoopError, PolicyError, RecipeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_STATE
@@ -310,6 +397,10 @@ def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[s
     for key in ("actor", "purpose", "source_revision"):
         if record_source.get(key):
             record[key] = str(record_source[key])
+    if session.prep:
+        # 记录与准备包的对应关系：面板据此从记录反查准备包。
+        record["prep"] = {key: session.prep.get(key) for key in
+                          ("id", "bundle", "manifest", "spec", "started_at")}
     return record
 
 
@@ -324,6 +415,10 @@ def cmd_arms_result(args: argparse.Namespace) -> int:
                 run_id=str(result.get("run_id") or ""),
             )
             print(f"search record: {event.get('event_id')}", file=sys.stderr)
+            try:
+                _update_run_registration(session, event, result)
+            except OSError as exc:
+                print(f"warning: 运行登记文件没有更新：{exc}", file=sys.stderr)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ExperimentError, LoopError, RSIStoreError, RecordError) as exc:
         print(f"error: {exc}", file=sys.stderr)

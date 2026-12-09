@@ -105,8 +105,12 @@ def guard_holdout(args: argparse.Namespace, source: str) -> None:
         raise CliError(f"source {source!r} is in holdout; do not ingest it as an eval sample")
 
 
-def write_state_json(path: Path, value: Dict[str, Any]) -> None:
+def write_json_atomic(path: Path, value: Dict[str, Any]) -> None:
     atomic_write_text(path, json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def write_state_json(path: Path, value: Dict[str, Any]) -> None:
+    write_json_atomic(path, value)
 
 
 def guard_isolated_samples(args: argparse.Namespace, training, evaluation=()) -> None:

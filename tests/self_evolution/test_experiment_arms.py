@@ -355,6 +355,18 @@ def _write_sample(root, sample_id):
     )
 
 
+def _spec_text(experiment_id="cli1"):
+    return (
+        f"id: {experiment_id}\ntarget: skill\ncomponent: diagnose.routing_hints\n"
+        "composition: parallel\nprimary_arm: gepa\neval_role: dev\n"
+        "seed_text: seed text\nsamples:\n  eval: [s1, s2]\n  dev: [d1]\n"
+        "arms:\n"
+        "  - name: gepa\n    loop: gepa\n    params: {population: 2}\n"
+        "    budget: {target_runs: 6}\n"
+        "  - name: control\n    loop: baseline\n    budget: {target_runs: 4}\n"
+    )
+
+
 class ArmsRecordCliTest(unittest.TestCase):
     """``arms result`` 写搜索记录：只写一次，重复查询不追加。"""
 
@@ -366,16 +378,7 @@ class ArmsRecordCliTest(unittest.TestCase):
 
     def _spec(self):
         path = self.root / "spec.yaml"
-        path.write_text(
-            "id: cli1\ntarget: skill\ncomponent: diagnose.routing_hints\n"
-            "composition: parallel\nprimary_arm: gepa\neval_role: dev\n"
-            "seed_text: seed text\nsamples:\n  eval: [s1, s2]\n  dev: [d1]\n"
-            "arms:\n"
-            "  - name: gepa\n    loop: gepa\n    params: {population: 2}\n"
-            "    budget: {target_runs: 6}\n"
-            "  - name: control\n    loop: baseline\n    budget: {target_runs: 4}\n",
-            encoding="utf-8",
-        )
+        path.write_text(_spec_text(), encoding="utf-8")
         return path
 
     def _run(self, *args):
@@ -511,6 +514,118 @@ class ArmsRecordCliTest(unittest.TestCase):
         self.assertFalse(json.loads(read.stdout)["done"])
         self.assertFalse((self.root / ".s2-replay" / "evolve"
                           / "rsi-events.jsonl").exists())
+
+
+class PreparedRunRegistrationTest(unittest.TestCase):
+    """准备包起跑的运行：run.json 与 state.prep 互相指认，搜索记录带 prep。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        _write_sample(self.root, "s1")
+        self.base = self.root / ".s2-replay" / "evolve"
+        self.bundle = self.base / "workspace" / "prep" / "prep-run-1"
+        self.bundle.mkdir(parents=True)
+        (self.bundle / "experiment.yaml").write_text(
+            _spec_text("prep-run-1"), encoding="utf-8")
+        (self.bundle / "manifest.json").write_text(
+            json.dumps({"schema": "rsi-prep-v1", "id": "prep-run-1"}),
+            encoding="utf-8")
+        self.state = self.bundle / "state.json"
+
+    def _run(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args],
+                              capture_output=True, text=True, encoding="utf-8",
+                              cwd=str(ROOT))
+
+    def _init(self, *extra):
+        result = self._run("experiment", "arms", "init",
+                           "--spec", str(self.bundle / "experiment.yaml"),
+                           "--state", str(self.state), "--root", str(self.root),
+                           *extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def _drive_state(self, state):
+        data = json.loads(state.read_text(encoding="utf-8"))
+        session = ExperimentSession.from_dict(data)
+        drive(session)
+        state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+
+    def _run_events(self):
+        path = self.base / "rsi-events.jsonl"
+        return [json.loads(line) for line in
+                path.read_text(encoding="utf-8").splitlines()]
+
+    def test_init_writes_run_json_and_state_prep(self):
+        self._init("--actor", "alice", "--purpose", "跑一轮 gepa")
+        run = json.loads((self.bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(run["schema"], "rsi-run-registration-v1")
+        self.assertEqual(run["prep_id"], "prep-run-1")
+        self.assertEqual(Path(run["spec"]), (self.bundle / "experiment.yaml").resolve())
+        self.assertEqual(Path(run["state"]), self.state.resolve())
+        self.assertEqual(Path(run["decisions"]),
+                         Path(str(self.state.resolve()) + ".decisions.jsonl"))
+        self.assertEqual(Path(run["root"]), self.root.resolve())
+        self.assertTrue(run["started_at"].endswith("+00:00"))
+        self.assertEqual(run["actor"], "alice")
+        self.assertEqual(run["purpose"], "跑一轮 gepa")
+        for key in ("finished_at", "event_id", "stop_reason"):
+            self.assertIsNone(run[key])
+
+        loaded = json.loads(self.state.read_text(encoding="utf-8"))
+        prep = loaded["prep"]
+        self.assertEqual(prep["id"], "prep-run-1")
+        self.assertEqual(Path(prep["bundle"]), self.bundle.resolve())
+        self.assertEqual(Path(prep["manifest"]), (self.bundle / "manifest.json").resolve())
+        self.assertEqual(Path(prep["spec"]), (self.bundle / "experiment.yaml").resolve())
+        self.assertEqual(prep["started_at"], run["started_at"])
+
+    def test_result_records_prep_and_finishes_run_json(self):
+        self._init("--actor", "alice", "--purpose", "跑一轮 gepa")
+        self._drive_state(self.state)
+        read = self._run("experiment", "arms", "result", "--state", str(self.state),
+                         "--root", str(self.root))
+        self.assertEqual(read.returncode, 0, read.stderr)
+        events = self._run_events()
+        self.assertEqual(len(events), 1)
+        recorded = events[0]["data"]["prep"]
+        run = json.loads((self.bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(recorded["id"], "prep-run-1")
+        self.assertEqual(Path(recorded["bundle"]), self.bundle.resolve())
+        self.assertEqual(Path(recorded["manifest"]), (self.bundle / "manifest.json").resolve())
+        self.assertEqual(Path(recorded["spec"]), (self.bundle / "experiment.yaml").resolve())
+        self.assertEqual(recorded["started_at"], run["started_at"])
+        self.assertEqual(run["event_id"], events[0]["event_id"])
+        self.assertEqual(run["stop_reason"], "complete")
+        self.assertTrue(run["finished_at"].endswith("+00:00"))
+        # 回填只盖三项，其余字段保留。
+        self.assertEqual(run["prep_id"], "prep-run-1")
+        self.assertEqual(run["actor"], "alice")
+
+        again = self._run("experiment", "arms", "result", "--state", str(self.state),
+                          "--root", str(self.root))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(len(self._run_events()), 1)
+
+    def test_handwritten_spec_writes_neither_run_file_nor_prep(self):
+        spec = self.root / "spec.yaml"
+        spec.write_text(_spec_text("plain-1"), encoding="utf-8")
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(spec),
+                         "--state", str(state), "--root", str(self.root))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self.assertFalse((self.root / "run.json").exists())
+        self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["prep"], {})
+        self._drive_state(state)
+        read = self._run("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root))
+        self.assertEqual(read.returncode, 0, read.stderr)
+        events = self._run_events()
+        self.assertEqual(len(events), 1)
+        self.assertNotIn("prep", events[0]["data"])
 
 
 def _write_search_candidate(base, new_text, candidate_id="C-SRC-1", run_id=SOURCE_RUN):

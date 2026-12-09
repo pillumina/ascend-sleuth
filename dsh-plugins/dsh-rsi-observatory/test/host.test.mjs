@@ -160,6 +160,25 @@ test('rsi-prep 把 payload 写临时文件并调用准备脚本', async () => {
   assert.equal(prepCall.workdir, '/repo')
 })
 
+test('rsi-prep 放行 runs 动作并原样返回运行列表', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py runs')) {
+      return ok(JSON.stringify({ source: { base: '/repo/.s2-replay/evolve' },
+                                 generated_at: '2026-12-09T01:02:03+00:00', runs: [] }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'runs', payload: {},
+  })
+  assert.equal(body.result.ok, true)
+  assert.deepEqual(body.result.value.runs, [])
+  const runsCall = shell.calls.find((call) => String(call.command).includes('rsi_prep.py runs'))
+  assert.ok(runsCall, '应调用准备脚本的 runs 动作')
+})
+
 test('rsi-prep 拒绝未知动作与未知端点', async () => {
   const shell = makeShell()
   const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })

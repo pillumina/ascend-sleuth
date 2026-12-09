@@ -45,6 +45,8 @@ class ExperimentSession:
         self.dataset: Dict[str, Any] = {}
         self.config_snapshot: Dict[str, Any] = {}
         self.record_source: Dict[str, Any] = {}
+        # 本次运行对应的准备包；手写 spec 没有准备包，保持为空。
+        self.prep: Dict[str, Any] = {}
         self._arm_seed_text = ""
         self.measurements = Measurements()
 
@@ -230,6 +232,7 @@ class ExperimentSession:
             "dataset": dict(self.dataset),
             "config_snapshot": dict(self.config_snapshot),
             "record_source": dict(self.record_source),
+            "prep": dict(self.prep),
             "arm_seed_text": self._arm_seed_text,
         }
 
@@ -258,7 +261,7 @@ class ExperimentSession:
         session.arm_results = list(data.get("arm_results") or [])
         session.pending = data.get("pending")
         session.stop_reason = data.get("stop_reason")
-        for name in ("dataset", "config_snapshot", "record_source"):
+        for name in ("dataset", "config_snapshot", "record_source", "prep"):
             value = data.get(name)
             if value is not None and not isinstance(value, dict):
                 raise ExperimentError(f"experiment state {name} must be an object")

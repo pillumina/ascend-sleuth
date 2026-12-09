@@ -340,6 +340,93 @@ class PrepTest(unittest.TestCase):
         self.assertEqual(events[0]["experiment_id"], "prep-gepa-test")
         self.assertTrue(events[0]["data"]["candidates"])
 
+    def test_runs_lists_in_progress_prepared_run(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        spec_path = self.root / generated["files"]["experiment"]
+        policy_path = self.root / generated["files"]["policy"]
+        state = bundle / "state.json"
+        init = run_cli("experiment", "arms", "init", "--spec", str(spec_path),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(policy_path), "--actor", "alice",
+                       "--purpose", "跑一轮 gepa")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        run = json.loads((bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(run["schema"], "rsi-run-registration-v1")
+        self.assertEqual(run["prep_id"], "prep-gepa-test")
+        self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["prep"]["id"],
+                         "prep-gepa-test")
+
+        # 走两步再留一个 pending：面板据此区分正在跑哪一臂、等的是哪类动作。
+        session = ExperimentSession.from_dict(
+            json.loads(state.read_text(encoding="utf-8")))
+        for _ in range(2):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            action = pending["action"]
+            result = ({"score": 0.2, "feedback": ""} if action["kind"] == "evaluate"
+                      else {"text": "更好的路由提示"})
+            session.apply(pending, result)
+        self.assertTrue(session.next_action().get("action"))
+        state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+
+        data = prep.action_runs(self.root, self.base)
+        self.assertEqual(data["source"]["base"], str(self.base))
+        self.assertTrue(data["generated_at"].endswith("+00:00"))
+        self.assertEqual(len(data["runs"]), 1)
+        row = data["runs"][0]
+        self.assertEqual(row["prepId"], "prep-gepa-test")
+        self.assertEqual(Path(row["state"]), state.resolve())
+        self.assertEqual(row["phase"], "arm")
+        self.assertEqual(row["arm"], "gepa")
+        self.assertEqual(row["loop"], "gepa")
+        self.assertEqual(row["armIndex"], 0)
+        self.assertEqual(row["armCount"], 1)
+        self.assertEqual(row["pendingKind"], "evaluate")
+        self.assertGreaterEqual(row["decisions"], 1)
+        self.assertEqual(row["budget"],
+                         {"gepa": {"target_runs": 4, "worker_calls": None}})
+        self.assertEqual(row["datasetRoles"], {"eval": ["S-1"]})
+        self.assertEqual(row["target"], "skill")
+        self.assertEqual(row["component"], "diagnose.routing_hints")
+        self.assertIsInstance(row["startedEpoch"], float)
+        self.assertIsNone(row["stateError"])
+        self.assertIsNone(row["finishedAt"])
+        self.assertIsNone(row["eventId"])
+
+    def test_runs_reports_state_outside_checkout_and_skips_broken_run(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        run = {
+            "schema": "rsi-run-registration-v1",
+            "prep_id": "prep-gepa-test",
+            "spec": str((bundle / "experiment.yaml").resolve()),
+            "state": str(Path(outside.name) / "state.json"),
+            "decisions": "",
+            "root": str(self.root),
+            "started_at": "2026-12-09T01:02:03+00:00",
+            "finished_at": None,
+            "event_id": None,
+            "stop_reason": None,
+        }
+        (bundle / "run.json").write_text(json.dumps(run), encoding="utf-8")
+        broken = self.base / "workspace" / "prep" / "prep-broken"
+        broken.mkdir(parents=True)
+        (broken / "run.json").write_text("{not json", encoding="utf-8")
+
+        data = prep.action_runs(self.root, self.base)
+        self.assertEqual(len(data["runs"]), 1)
+        row = data["runs"][0]
+        self.assertEqual(row["phase"], "unknown")
+        self.assertIn("不在检出", row["stateError"])
+        self.assertEqual(row["decisions"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

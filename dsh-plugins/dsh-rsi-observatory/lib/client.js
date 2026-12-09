@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.11.0'
+    const PLUGIN_VERSION = '0.12.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -95,11 +95,6 @@ window.__ModuleLoader__.load({
       retry: '重试',
       refresh: '刷新',
       readOnly: '只读浏览',
-      experiments: '实验',
-      searches: '搜索',
-      proposals: '提案',
-      noDetail: '从左侧选一条实验查看明细。',
-      noSearchDetail: '从左侧选一条搜索记录查看候选与停止原因。',
       noProposal: '这条实验没有保存改动提案。',
       noEvents: '这条实验还没有操作记录。',
       noStageFields: '这个环节没有留下记录。',
@@ -271,102 +266,26 @@ window.__ModuleLoader__.load({
     }
 
     function SourceBar(props) {
+      const mode = props && props.mode
       const source = props && props.source
       const generatedAt = props && props.generatedAt
+      if (mode === 'prepare') {
+        return h('div', { class: 'rsi-source' },
+          h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'warn' }), '本地写入'),
+          h('span', null, '写入范围：当前检出的工作树（sleuth.config.yaml、既有 recipe、运行时准备包）；不提交、不推送'),
+        )
+      }
+      if (mode === 'resources') {
+        return h('div', { class: 'rsi-source' },
+          h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
+          h('span', null, '数据来源：运行时样本库、eval/samples 与算法注册表'),
+        )
+      }
       return h('div', { class: 'rsi-source' },
         h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), COPY.readOnly),
         source ? h('span', null, '数据来源：' + backendLabel(source.backend) + ' · ' + String(source.path || source.base || '')) : null,
         generatedAt ? h('span', null, '读取于 ' + formatAt(generatedAt)) : null,
       )
-    }
-
-    function CatalogList(props) {
-      const mode = props.mode
-      const experiments = props.experiments || []
-      const proposals = props.proposals || []
-      const searches = props.searches || []
-      const selectedKey = props.selectedKey || ''
-      const onSelect = props.onSelect || function () {}
-      let rows = []
-      let emptyText = '还没有实验记录。'
-      let ariaLabel = '实验列表'
-      if (mode === 'proposals') {
-        emptyText = '还没有提案快照（提案只在进入实验后才可见）。'
-        ariaLabel = '提案列表'
-        rows = proposals.map(function (item) {
-          const tone = decisionTone(item.decision)
-          return h('li', { key: item.proposalId },
-            h('button', {
-              class: 'rsi-row', type: 'button',
-              'aria-current': String(selectedKey) === String(item.proposalId) ? 'true' : 'false',
-              onClick: function () { onSelect(String(item.proposalId || '')) },
-            },
-            h('span', { class: 'rsi-row-line' },
-              h(Dot, { tone: tone }),
-              h('span', { class: 'rsi-row-title' }, String(item.title || item.proposalId)),
-            ),
-            h('span', { class: 'rsi-row-meta' },
-              String(item.proposalId),
-              item.target ? ' · ' + String(item.target) : '',
-              ' · ' + decisionLabel(item.decision),
-            ),
-            item.problem ? h('span', { class: 'rsi-row-problem' }, '问题：' + String(item.problem)) : null,
-            h('span', { class: 'rsi-row-meta' }, '实验 ' + String((item.experimentIds || []).length) + ' 次 · ' + formatAt(item.at)),
-            ),
-          )
-        })
-      } else if (mode === 'searches') {
-        emptyText = '还没有搜索记录。'
-        ariaLabel = '搜索列表'
-        rows = searches.map(function (item) {
-          const gaps = item.gaps || []
-          return h('li', { key: item.eventId },
-            h('button', {
-              class: 'rsi-row', type: 'button',
-              'aria-current': String(selectedKey) === String(item.eventId) ? 'true' : 'false',
-              onClick: function () { onSelect(String(item.eventId || '')) },
-            },
-            h('span', { class: 'rsi-row-line' },
-              h(Dot, { tone: gaps.length ? 'warn' : 'ok' }),
-              h('span', { class: 'rsi-row-title' }, String(item.title || '(未命名搜索)')),
-            ),
-            h('span', { class: 'rsi-row-meta' },
-              String(item.runId || '—'),
-              item.component ? ' · ' + String(item.component) : '',
-              ' · 停止：' + stopLabel(item.stopReason),
-            ),
-            h('span', { class: 'rsi-row-meta' },
-              '主臂分 ' + formatScore(item.primaryScore)
-                + ' · 候选 ' + String(item.candidates || 0) + ' 个 · ' + formatAt(item.at)),
-            ),
-          )
-        })
-      } else {
-        rows = experiments.map(function (item) {
-          const tone = decisionTone(item.decision)
-          return h('li', { key: item.eventId },
-            h('button', {
-              class: 'rsi-row', type: 'button',
-              'aria-current': String(selectedKey) === String(item.eventId) ? 'true' : 'false',
-              onClick: function () { onSelect(String(item.eventId || '')) },
-            },
-            h('span', { class: 'rsi-row-line' },
-              h(Dot, { tone: tone }),
-              h('span', { class: 'rsi-row-title' }, String(item.title || '(未命名实验)')),
-            ),
-            h('span', { class: 'rsi-row-meta' },
-              String(item.proposalId || '—'),
-              item.target ? ' · ' + String(item.target) : '',
-              ' · ' + decisionLabel(item.decision),
-            ),
-            item.problem ? h('span', { class: 'rsi-row-problem' }, '问题：' + String(item.problem)) : null,
-            h('span', { class: 'rsi-row-meta' }, formatAt(item.at)),
-            ),
-          )
-        })
-      }
-      if (!rows.length) return h('div', { class: 'rsi-list-empty' }, emptyText)
-      return h('ul', { class: 'rsi-list', 'aria-label': ariaLabel }, rows)
     }
 
     function SummaryStrip(props) {
@@ -696,17 +615,6 @@ window.__ModuleLoader__.load({
           }, item.label)
         }),
       )
-    }
-
-    // 三种目录共用一个选中键；切模式时回落到当前目录第一条，避免拿实验 id 去取搜索明细。
-    function activeKeyFor(mode, selectedKey, experiments, searches) {
-      if (mode === 'proposals' || mode === 'prepare') return ''
-      const pool = mode === 'searches' ? (searches || []) : (experiments || [])
-      const matched = pool.some(function (item) {
-        return String(item.eventId) === String(selectedKey)
-      })
-      if (matched) return String(selectedKey || '')
-      return String((pool[0] && pool[0].eventId) || '')
     }
 
     function SummaryCells(props) {
@@ -1093,17 +1001,31 @@ window.__ModuleLoader__.load({
 
     function PrepCommands(props) {
       const commands = props.commands || {}
+      const [notice, setNotice] = React.useState('')
       const order = [['init', '建实验状态'], ['next', '取下一个动作'],
                      ['apply', '回写 evaluate 结果'],
                      ['applyReflect', '回写 reflect/merge 文本'],
                      ['applyOptimize', '回写 optimize 工具结果'],
                      ['result', '读结果并写搜索记录'],
                      ['handoff', '验证交接（可选）']]
+      function fill(kind) {
+        const value = commands[kind]
+        if (!value) return
+        setNotice(fillNotice(fillComposer(String(value))))
+      }
       return h('div', { class: 'rsi-prep-block' },
+        h('div', { class: 'rsi-actions' }, order.map(function (item) {
+          if (!commands[item[0]]) return null
+          return h('button', {
+            key: item[0], class: 'rsi-btn', type: 'button',
+            onClick: function () { fill(item[0]) },
+          }, '填入输入框：' + item[1])
+        })),
         h('pre', { class: 'rsi-pre' }, order.map(function (item) {
           const value = commands[item[0]]
           return value ? '# ' + item[1] + '\n' + String(value) : ''
         }).filter(Boolean).join('\n\n')),
+        notice ? h('p', { class: 'rsi-hint' }, notice) : null,
       )
     }
 
@@ -1907,12 +1829,458 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---- 运行记录与工作台 ------------------------------------------------------
+
+    const MODES = [
+      { id: 'records', label: '运行记录' },
+      { id: 'prepare', label: '新建实验' },
+      { id: 'resources', label: '资源管理' },
+    ]
+
+    const RECORD_FILTERS = [
+      { id: 'all', label: '全部' },
+      { id: 'trial', label: '算法试跑' },
+      { id: 'validation', label: '验证实验' },
+      { id: 'running', label: '进行中' },
+    ]
+
+    const PHASE_LABEL = { arm: '取动作', eval: '评估', done: '已完成', unknown: '读不到状态' }
+    const ACTION_LABEL = {
+      evaluate: '评分', reflect: '反思提案', optimize: '优化', merge: '合并', stop: '停止',
+    }
+    const SAMPLE_COMMANDS = [
+      {
+        id: 'trace', label: '从诊断 trace', arg: '<trace 文件>',
+        template: function (arg) {
+          return 'python scripts/evolve.py sample new --from trace --trace "' + arg + '"'
+        },
+      },
+      {
+        id: 'case', label: '从 case 文件', arg: '<case YAML>',
+        template: function (arg) {
+          return 'python scripts/evolve.py sample new --from postmortem --case "' + arg + '"'
+        },
+      },
+      {
+        id: 'issues', label: '从 GitHub issue', arg: '<owner/name>',
+        template: function (arg) {
+          return 'python scripts/evolve.py sample ingest-issues --repo "' + arg + '"'
+        },
+      },
+      {
+        id: 'pilot', label: '从 pilot 任务', arg: '<tasks.json>',
+        template: function (arg) {
+          return 'python scripts/evolve.py sample import-pilot --tasks "' + arg + '"'
+        },
+      },
+    ]
+
+    function phaseLabel(value) {
+      const key = String(value || '')
+      if (!key) return '未知'
+      return PHASE_LABEL[key] || key
+    }
+
+    function actionLabel(value) {
+      const key = String(value || '')
+      if (!key) return '—'
+      return ACTION_LABEL[key] || key
+    }
+
+    function budgetText(budget) {
+      const arms = Object.keys(budget || {})
+      if (!arms.length) return '未记录'
+      return arms.map(function (name) {
+        const item = budget[name] || {}
+        const parts = []
+        if (item.target_runs !== null && item.target_runs !== undefined) {
+          parts.push('目标执行 ' + String(item.target_runs))
+        }
+        if (item.worker_calls !== null && item.worker_calls !== undefined) {
+          parts.push('worker 调用 ' + String(item.worker_calls))
+        }
+        return name + '：' + (parts.join(' · ') || '未设上限')
+      }).join('；')
+    }
+
+    function armText(run) {
+      const index = Number(run && run.armIndex)
+      const count = Number(run && run.armCount)
+      const name = String((run && run.arm) || '—')
+      if (!count || !isFinite(index)) return name
+      return name + '（' + String(Math.min(index + 1, count)) + '/' + String(count) + '）'
+    }
+
+    function rolesText(roles) {
+      const keys = Object.keys(roles || {})
+      if (!keys.length) return '未记录'
+      return keys.map(function (key) {
+        const ids = (roles[key] || []).map(String).join('、')
+        return key + '：' + (ids || '—')
+      }).join('；')
+    }
+
+    // 输入框桥：整页组件拿不到 inputActions，只有挂在输入框面的组件拿得到。
+    let composerInput = null
+
+    function ComposerBridge(props) {
+      const actions = props && props.inputActions
+      React.useEffect(function () {
+        if (!actions || typeof actions.setDraft !== 'function') return undefined
+        composerInput = actions
+        return function () {
+          if (composerInput === actions) composerInput = null
+        }
+      }, [actions])
+      return null
+    }
+
+    function copyText(text) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard
+          && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(String(text)).catch(function () {})
+          return true
+        }
+      } catch (error) {
+        // 剪贴板不可用：交给调用方提示手工复制
+      }
+      return false
+    }
+
+    function fillComposer(text) {
+      const value = String(text || '')
+      if (composerInput && typeof composerInput.setDraft === 'function') {
+        try {
+          composerInput.setDraft(value)
+          return 'composer'
+        } catch (error) {
+          // 接口在但写失败：退回复制
+        }
+      }
+      return copyText(value) ? 'copy' : 'failed'
+    }
+
+    function fillNotice(result) {
+      if (result === 'composer') return '已填入输入框，按 Enter 发送。'
+      if (result === 'copy') return '这个界面没有输入框接口，内容已复制到剪贴板。'
+      return '没有输入框接口，也没能写进剪贴板；请手动复制。'
+    }
+
+    function recordRow(row, selectedKey, onSelect) {
+      const item = row.item || {}
+      const selected = String(row.key) === String(selectedKey)
+      let tone = 'muted'
+      let title = ''
+      let lines = []
+      if (row.kind === 'running') {
+        tone = item.phase === 'done' ? 'warn' : 'run'
+        title = String(item.prepId || '(未命名运行)')
+        lines = [
+          '算法 ' + String(item.loop || '—') + ' · ' + phaseLabel(item.phase) + ' · ' + armText(item),
+          (item.phase === 'done' ? '待写记录' : '下一步 ' + actionLabel(item.pendingKind))
+            + ' · 决策 ' + String(item.decisions || 0) + ' 条 · ' + formatAt(item.startedAt),
+        ]
+      } else if (row.kind === 'trial') {
+        tone = (item.gaps || []).length ? 'warn' : 'ok'
+        title = String(item.title || item.component || '(未命名试跑)')
+        lines = [
+          String(item.runId || '—') + ' · ' + String(item.component || '—')
+            + ' · 停止：' + stopLabel(item.stopReason),
+          '主臂分 ' + formatScore(item.primaryScore) + ' · 候选 '
+            + String(item.candidates || 0) + ' 个 · ' + formatAt(item.at),
+        ]
+      } else {
+        tone = decisionTone(item.decision)
+        title = String(item.title || '(未命名实验)')
+        lines = [
+          String(item.proposalId || '—') + (item.target ? ' · ' + String(item.target) : '')
+            + ' · ' + decisionLabel(item.decision),
+          formatAt(item.at),
+        ]
+      }
+      return h('li', { key: row.key },
+        h('button', {
+          class: 'rsi-row', type: 'button',
+          'aria-current': selected ? 'true' : 'false',
+          onClick: function () { onSelect(row.key) },
+        },
+        h('span', { class: 'rsi-row-line' },
+          h(Dot, { tone: tone }),
+          h('span', { class: 'rsi-row-title' }, title),
+        ),
+        lines.map(function (line, index) {
+          return h('span', { class: 'rsi-row-meta', key: 'm' + index }, line)
+        })),
+      )
+    }
+
+    function RecordList(props) {
+      const rows = props.rows || []
+      const selectedKey = String(props.selectedKey || '')
+      const onSelect = props.onSelect || function () {}
+      const emptyText = String(props.emptyText || '还没有运行记录。')
+      if (!rows.length) return h('div', { class: 'rsi-list-empty' }, emptyText)
+      return h('ul', { class: 'rsi-list', 'aria-label': '运行记录' }, rows.map(function (row) {
+        return recordRow(row, selectedKey, onSelect)
+      }))
+    }
+
+    function RecordFilterBar(props) {
+      const counts = props.counts || {}
+      const filter = props.filter || 'all'
+      const onFilter = props.onFilter || function () {}
+      return h('div', { class: 'rsi-filterbar', role: 'group', 'aria-label': '记录筛选' },
+        RECORD_FILTERS.map(function (item) {
+          return h('button', {
+            key: item.id, class: 'rsi-fchip', type: 'button',
+            'aria-pressed': filter === item.id ? 'true' : 'false',
+            onClick: function () { onFilter(item.id) },
+          }, item.label + ' ' + String(counts[item.id] || 0))
+        }),
+      )
+    }
+
+    function RunDetail(props) {
+      const run = props.run || {}
+      const [notice, setNotice] = React.useState('')
+      const statePath = String(run.state || '')
+      const specPath = String(run.spec || '')
+      const bundle = specPath.replace(/[\\/][^\\/]+$/, '')
+      const command = statePath
+        ? 'python scripts/evolve.py experiment arms next --state "' + statePath + '"'
+        : ''
+      function fill() {
+        setNotice(fillNotice(fillComposer(command)))
+      }
+      return h('div', null,
+        h('div', { class: 'rsi-exp-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2' }, String(run.prepId || '(未命名运行)')),
+            h('p', { class: 'rsi-meta' },
+              '算法 ' + String(run.loop || '—'),
+              ' · ' + String(run.target || '—'),
+              run.component ? ' · ' + String(run.component) : '',
+            ),
+          ),
+          h('div', { class: 'rsi-verdict' },
+            h(Dot, { tone: run.phase === 'done' ? 'warn' : 'run' }),
+            run.phase === 'done' ? '待写记录' : '进行中',
+            h('span', { class: 'rsi-hint' }, formatAt(run.startedAt))),
+        ),
+        h('p', { class: 'rsi-scope' },
+          run.phase === 'done'
+            ? '这次运行已经跑完，但还没写成记录：执行 arms result 后以「算法试跑」出现在列表里。'
+            : '这条运行还没写成记录：状态在准备包里，跑完执行 arms result 后会以「算法试跑」出现在列表里。'),
+        run.stateError ? h('p', { class: 'rsi-warn' }, String(run.stateError)) : null,
+        h(SummaryCells, {
+          cells: [
+            { key: '阶段', value: phaseLabel(run.phase), tone: 'run' },
+            { key: '当前臂', value: armText(run) },
+            { key: '下一步', value: actionLabel(run.pendingKind) },
+            { key: '决策', value: String(run.decisions || 0) + ' 条' },
+          ],
+        }),
+        h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '运行信息'),
+          h('dl', { class: 'rsi-kv' },
+            h('div', { class: 'rsi-kv-row' },
+              h('dt', null, '开始时间'), h('dd', null, formatAt(run.startedAt))),
+            h('div', { class: 'rsi-kv-row' },
+              h('dt', null, '准备包'), h('dd', null, bundle || '未记录')),
+            h('div', { class: 'rsi-kv-row' },
+              h('dt', null, '状态文件'), h('dd', null, statePath || '未记录')),
+            h('div', { class: 'rsi-kv-row' },
+              h('dt', null, '预算上限'), h('dd', null, budgetText(run.budget))),
+            h('div', { class: 'rsi-kv-row' },
+              h('dt', null, '数据集'), h('dd', null, rolesText(run.datasetRoles))),
+          ),
+        ),
+        h('div', { class: 'rsi-actions' },
+          command ? h('button', {
+            class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: fill,
+          }, '填入下一步命令') : null,
+        ),
+        command ? h('pre', { class: 'rsi-pre rsi-pre-sm' }, command) : null,
+        notice ? h('p', { class: 'rsi-hint' }, notice) : null,
+      )
+    }
+
+    function algorithmTask(text) {
+      const name = String(text || '').trim() || '<算法名或论文链接>'
+      return [
+        '接入搜索算法：' + name,
+        '',
+        '按 skills/integrate-algorithm 的流程做：',
+        '1. 读论文与参考实现，映射成本仓的 evaluate / reflect / optimize 等动作；',
+        '2. 新增 scripts/evolve/loops/<name>.py；',
+        '3. 在 scripts/evolve/loops/registry.py 登记 LoopSpec；',
+        '4. 新增 config/rsi/recipes/<name>.yaml，roles 必须等于该循环的 required_roles；',
+        '5. 跑 tests/self_evolution/test_loop_contract.py 与 test_recipes.py；',
+        '6. 补 docs/guide/algorithm-recipes.md 的算法表。',
+        '',
+        '验收：loop_ids() 含新 id；recipe 校验通过；两个测试全绿；之后在新建实验的算法下拉里可选。',
+      ].join('\n')
+    }
+
+    function ResourcesPanel(props) {
+      const sessionId = props.sessionId || ''
+      const boot = props.boot || {}
+      const [kind, setKind] = React.useState('trace')
+      const [arg, setArg] = React.useState('')
+      const [algorithm, setAlgorithm] = React.useState('')
+      const [notice, setNotice] = React.useState('')
+      const [preview, setPreview] = React.useState(null)
+      const [previewError, setPreviewError] = React.useState('')
+      const samples = boot.samples || []
+      const loops = boot.loops || []
+      const recipes = boot.recipes || []
+      const sources = boot.sampleSources || []
+      const current = SAMPLE_COMMANDS.find(function (item) { return item.id === kind }) || SAMPLE_COMMANDS[0]
+      const command = current.template(String(arg || '').trim() || current.arg)
+      function fillSample() {
+        setNotice(fillNotice(fillComposer(command)))
+      }
+      function fillAlgorithm() {
+        setNotice(fillNotice(fillComposer(algorithmTask(algorithm))))
+      }
+      function previewSample(id) {
+        setPreviewError('')
+        prepRpc(sessionId, 'read', { kind: 'sample', id: id }).then(function (data) {
+          if (data && data.ok) setPreview(data.sample || null)
+          else setPreviewError((data && data.error && data.error.message) || '样本读不出')
+        }).catch(function (failure) {
+          setPreviewError(String((failure && failure.message) || failure))
+        })
+      }
+      return h('div', { class: 'rsi-prep' },
+        h('div', { class: 'rsi-prep-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2' }, '资源管理'),
+            h('p', { class: 'rsi-meta' },
+              '样本 ' + String(samples.length) + ' 条 · 算法 ' + String(loops.length) + ' 个 · recipe '
+              + String(recipes.length) + ' 份'),
+          ),
+        ),
+        h('p', { class: 'rsi-scope' },
+          '样本与算法来自运行时样本库、eval/samples 与算法注册表。这两页只读；接入动作只生成命令或任务卡，写入由会话里的 agent 做。'),
+        h('div', { class: 'rsi-prep-card rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '样本一览'),
+          sources.length ? h('p', { class: 'rsi-hint' }, sources.map(function (item) {
+            return String(item.label) + ' ' + String(item.count || 0) + ' 条'
+          }).join(' · ')) : null,
+          samples.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                                      'aria-label': '样本列表' },
+            h('table', { class: 'rsi-table' },
+              h('thead', null, h('tr', null,
+                h('th', { scope: 'col' }, '样本'),
+                h('th', { scope: 'col' }, '用途 / 状态'),
+                h('th', { scope: 'col' }, '来源'),
+              )),
+              h('tbody', null, samples.slice(0, 200).map(function (item) {
+                return h('tr', { key: item.id },
+                  h('td', null, h('button', {
+                    class: 'rsi-link', type: 'button',
+                    onClick: function () { previewSample(item.id) },
+                  }, String(item.id) + ' · ' + String(item.title || ''))),
+                  h('td', null, String(item.purpose || '—') + ' / ' + String(item.status || '—')),
+                  h('td', null, String(item.sourceKind === 'core' ? 'eval/samples' : '运行时库')),
+                )
+              })),
+            )) : h('p', { class: 'rsi-hint' }, '还没有样本。'),
+          samples.length > 200 ? h('p', { class: 'rsi-hint' }, '还有 '
+            + String(samples.length - 200) + ' 条未显示。') : null,
+          previewError ? h('p', { class: 'rsi-warn' }, previewError) : null,
+          preview ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' }, '样本 ' + String(preview.id) + ' 预览'),
+            h('p', { class: 'rsi-hint' },
+              String(preview.purpose) + ' · ' + String(preview.objectType)
+              + ' · 有标准答案：' + (preview.hasGroundTruth ? '是' : '否')),
+            h('pre', { class: 'rsi-pre rsi-pre-sm' }, JSON.stringify(preview.input, null, 2)),
+          ) : null,
+        ),
+        h('div', { class: 'rsi-prep-card rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '算法一览'),
+          loops.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
+                                    'aria-label': '算法列表' },
+            h('table', { class: 'rsi-table' },
+              h('thead', null, h('tr', null,
+                h('th', { scope: 'col' }, '算法'),
+                h('th', { scope: 'col' }, '类型'),
+                h('th', { scope: 'col' }, '目标 / 角色'),
+                h('th', { scope: 'col' }, 'recipe'),
+              )),
+              h('tbody', null, loops.map(function (item) {
+                const names = recipes.filter(function (recipe) {
+                  return String(recipe.loop) === String(item.id)
+                }).map(function (recipe) { return String(recipe.id) })
+                return h('tr', { key: item.id },
+                  h('td', null, String(item.id) + ' · v' + String(item.version)),
+                  h('td', null, String(item.kind)),
+                  h('td', null, (item.targets || []).join('、') + ' / '
+                    + ((item.roles || []).join('、') || '—')),
+                  h('td', null, names.join('、') || '—'),
+                )
+              })),
+            )) : h('p', { class: 'rsi-hint' }, '没有已登记的算法。'),
+        ),
+        h('div', { class: 'rsi-prep-card rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '接入样本'),
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '来源'),
+              h('select', {
+                class: 'rsi-select', value: kind,
+                onChange: function (event) { setKind(event.target.value) },
+              }, SAMPLE_COMMANDS.map(function (item) {
+                return h('option', { key: item.id, value: item.id }, item.label)
+              })),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '参数'),
+              h('input', {
+                class: 'rsi-input', value: arg,
+                placeholder: current.arg,
+                onChange: function (event) { setArg(event.target.value) },
+              }),
+            ),
+          ),
+          h('pre', { class: 'rsi-pre rsi-pre-sm' }, command),
+          h('div', { class: 'rsi-actions' },
+            h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: fillSample },
+              '填入输入框'),
+          ),
+          h('p', { class: 'rsi-hint' },
+            '页面不写样本库：导入由会话里的 agent 执行 sample 命令完成，写入后刷新这里可见。'),
+        ),
+        h('div', { class: 'rsi-prep-card rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '接入算法'),
+          h('label', { class: 'rsi-field' },
+            h('span', null, '论文链接或算法名'),
+            h('input', {
+              class: 'rsi-input', value: algorithm,
+              placeholder: '例如 https://arxiv.org/abs/… 或算法名',
+              onChange: function (event) { setAlgorithm(event.target.value) },
+            }),
+          ),
+          h('div', { class: 'rsi-actions' },
+            h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: fillAlgorithm },
+              '生成任务卡并填入输入框'),
+          ),
+          h('p', { class: 'rsi-hint' },
+            '接入由 agent 按 skills/integrate-algorithm 执行：改循环模块与注册表、写 recipe、过测试；登记后算法自动出现在新建实验的下拉里。'),
+        ),
+        notice ? h('p', { class: 'rsi-notice ok' }, notice) : null,
+      )
+    }
+
     function Page(props) {
-      const sessionId = props && props.sessionId ? String(props.sessionId) : ''
+      const sessionId = (props && props.sessionId) || ''
       const [phase, setPhase] = React.useState('loading')
       const [list, setList] = React.useState(null)
       const [error, setError] = React.useState('')
-      const [mode, setMode] = React.useState('experiments')
+      const [mode, setMode] = React.useState('records')
+      const [filter, setFilter] = React.useState('all')
       const [selectedKey, setSelectedKey] = React.useState('')
       const [tab, setTab] = React.useState('overview')
       const [detail, setDetail] = React.useState(null)
@@ -1922,19 +2290,60 @@ window.__ModuleLoader__.load({
       const [openStage, setOpenStage] = React.useState('')
       const [openEvent, setOpenEvent] = React.useState('')
       const [eventKind, setEventKind] = React.useState('all')
+      const [runs, setRuns] = React.useState([])
+      const [runsError, setRunsError] = React.useState('')
+      const [boot, setBoot] = React.useState(null)
+      const [bootError, setBootError] = React.useState('')
 
       const rpc = React.useMemo(function () { return makeRpc() }, [])
 
       const source = list && list.source
       const experiments = (list && list.experiments) || []
       const searches = (list && list.searches) || []
-      const proposals = (list && list.proposals) || []
-      const counts = (list && list.counts) || {}
-      // 三种模式各自的选中项：选中键不属于当前模式时回落到该模式第一条。
-      const matchesKey = function (item, key) {
-        return String(item.eventId) === String(key)
-      }
-      const activeKey = activeKeyFor(mode, selectedKey, experiments, searches)
+
+      // 运行记录 = 已完成的算法试跑与验证实验，加上准备包里登记、还没写记录的进行中运行。
+      const records = React.useMemo(function () {
+        const rows = []
+        for (const item of searches) {
+          rows.push({ kind: 'trial', key: String(item.eventId || ''), at: String(item.at || ''), item: item })
+        }
+        for (const item of experiments) {
+          rows.push({ kind: 'validation', key: String(item.eventId || ''), at: String(item.at || ''), item: item })
+        }
+        for (const item of runs) {
+          if (!item || item.finishedAt) continue
+          rows.push({
+            kind: 'running', key: 'run:' + String(item.prepId || ''),
+            at: String(item.startedAt || ''), item: item,
+          })
+        }
+        rows.sort(function (a, b) {
+          if (a.at === b.at) return a.key < b.key ? 1 : -1
+          return a.at < b.at ? 1 : -1
+        })
+        return rows
+      }, [experiments, searches, runs])
+
+      const filterCounts = React.useMemo(function () {
+        const out = { all: records.length, trial: 0, validation: 0, running: 0 }
+        for (const row of records) out[row.kind] = (out[row.kind] || 0) + 1
+        return out
+      }, [records])
+
+      const visible = records.filter(function (row) {
+        return filter === 'all' || row.kind === filter
+      })
+      const activeKey = (function () {
+        if (mode !== 'records') return ''
+        if (visible.some(function (row) { return row.key === String(selectedKey) })) {
+          return String(selectedKey)
+        }
+        return visible.length ? visible[0].key : ''
+      })()
+      const activeRecord = records.find(function (row) { return row.key === activeKey }) || null
+      const activeTrial = activeRecord && activeRecord.kind === 'trial' ? activeRecord.item : null
+      const activeRun = activeRecord && activeRecord.kind === 'running' ? activeRecord.item : null
+      const active = activeRecord && activeRecord.kind === 'validation' ? activeRecord.item : null
 
       React.useEffect(function () {
         let alive = true
@@ -1955,17 +2364,47 @@ window.__ModuleLoader__.load({
       }, [sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (mode === 'proposals' || mode === 'prepare' || !activeKey) {
-          setDetailPhase(mode === 'proposals' ? 'ready' : 'idle')
-          if (mode === 'proposals') setDetail(null)
+        if (mode !== 'records') return undefined
+        let alive = true
+        prepRpc(sessionId, 'runs', {}).then(function (data) {
+          if (!alive) return
+          setRuns((data && data.runs) || [])
+          setRunsError('')
+        }).catch(function (failure) {
+          if (!alive) return
+          setRunsError(String((failure && failure.message) || failure))
+        })
+        return function () { alive = false }
+      }, [mode, sessionId, refreshTick])
+
+      React.useEffect(function () {
+        if (mode !== 'resources') return undefined
+        let alive = true
+        setBootError('')
+        prepRpc(sessionId, 'bootstrap', {}).then(function (data) {
+          if (!alive) return
+          if (data && data.ok) setBoot(data)
+          else setBootError('准备数据读取失败')
+        }).catch(function (failure) {
+          if (!alive) return
+          setBootError(String((failure && failure.message) || failure))
+        })
+        return function () { alive = false }
+      }, [mode, sessionId, refreshTick])
+
+      React.useEffect(function () {
+        if (mode !== 'records' || !activeRecord
+          || activeRecord.kind === 'running') {
+          setDetailPhase('idle')
+          setDetail(null)
           return undefined
         }
         let alive = true
         setDetailPhase('loading')
         setDetailError('')
-        // 换目录或换记录时先清掉旧明细：搜索页不能拿上一条验证明细的来源与阶段来渲染。
+        // 换记录时先清掉旧明细：试跑页不能拿上一条验证明细的来源与阶段来渲染。
         setDetail(null)
-        rpc('rsi-detail', { sessionId: sessionId, experimentId: activeKey, refresh: refreshTick > 0 })
+        rpc('rsi-detail', { sessionId: sessionId, experimentId: activeRecord.key, refresh: refreshTick > 0 })
           .then(function (data) {
             if (!alive) return
             setDetail(data)
@@ -1983,6 +2422,20 @@ window.__ModuleLoader__.load({
         setRefreshTick(function (value) { return value + 1 })
       }
 
+      function selectRecord(key) {
+        setSelectedKey(key)
+        setTab('overview')
+        setOpenStage('')
+        setOpenEvent('')
+      }
+
+      function switchMode(next) {
+        setMode(next)
+        setDetail(null)
+        setDetailPhase('idle')
+        setSelectedKey('')
+      }
+
       if (phase === 'error') {
         return h('div', { class: 'rsi-page' }, h('div', { class: 'rsi-inner' },
           h('header', { class: 'rsi-head' },
@@ -1995,21 +2448,100 @@ window.__ModuleLoader__.load({
         ))
       }
 
-      const empty = phase === 'ready' && mode !== 'prepare'
-        && experiments.length === 0 && searches.length === 0 && proposals.length === 0
-      const active = experiments.find(function (item) { return matchesKey(item, activeKey) })
-        || experiments[0]
-      const activeSearch = searches.find(function (item) { return matchesKey(item, activeKey) })
-        || searches[0]
-      const activeProposal = proposals.find(function (item) { return String(item.proposalId) === String(selectedKey) })
-        || proposals[0]
-      const linkedExperiments = activeProposal
-        ? experiments.filter(function (item) { return String(item.proposalId) === String(activeProposal.proposalId) })
-        : []
       const conclusion = (detail && detail.conclusion) || {}
       const rollout = (detail && detail.rollout) || {}
       const record = (detail && detail.record) || {}
       const proposal = (detail && detail.proposal) || {}
+      const emptyText = runsError
+        ? '进行中的运行读不出：' + runsError
+        : '还没有运行记录。到「新建实验」生成执行包，跑完 arms result 后记录会出现在这里。'
+
+      function renderRecordDetail() {
+        if (!activeRecord) {
+          return h('div', { class: 'rsi-text' },
+            records.length ? '从上面的目录选一条记录。' : emptyText)
+        }
+        if (activeRecord.kind === 'running') {
+          return h(RunDetail, { run: activeRun || {} })
+        }
+        if (activeRecord.kind === 'trial') {
+          return detailPhase === 'error'
+            ? h(ErrorState, { message: detailError, onRefresh: refresh })
+            : h(SearchDetail, {
+              detail: detail, search: activeTrial,
+              openStage: openStage, onStage: setOpenStage,
+            })
+        }
+        return h('div', null,
+          h('div', { class: 'rsi-exp-head' },
+            h('div', null,
+              h('h2', { class: 'rsi-h2' }, String(active.title || '(未命名实验)')),
+              h('p', { class: 'rsi-meta' },
+                String(active.experimentId || '—'),
+                ' · ',
+                String(active.proposalId || '—'),
+                active.target ? ' · ' + String(active.target) : '',
+              ),
+            ),
+            h('div', { class: 'rsi-verdict' },
+              h(Dot, { tone: decisionTone(active.decision) }),
+              h('span', null, decisionLabel(active.decision)),
+              h('span', { class: 'rsi-hint' }, formatAt(active.at)),
+            ),
+          ),
+          h('p', { class: 'rsi-scope' },
+            '一次验证实验 = 一条候选改动，在同一批真实样本上与未改流程做对照。'),
+          active.problem ? h('p', { class: 'rsi-problem-line' },
+            '要解决的问题：' + String(active.problem)) : null,
+          h(Gaps, { gaps: (detail && detail.gaps) || active.gaps || [] }),
+          detailPhase === 'error'
+            ? h(ErrorState, { message: detailError, onRefresh: refresh })
+            : h('div', null,
+              h(DetailTabs, { tab: tab, onTab: setTab }),
+              detailPhase === 'loading' && !detail
+                ? h('div', { class: 'rsi-text' }, COPY.loading)
+                : h('section', { class: 'rsi-panel', role: 'tabpanel' },
+                  tab === 'overview' ? h('div', null,
+                    h(SummaryStrip, {
+                      experiment: {
+                        decision: active.decision,
+                        paired: (detail && detail.experiment && detail.experiment.paired) || active.paired,
+                        baselineScore: active.baselineScore,
+                        candidateScore: active.candidateScore,
+                        rolledBack: active.rolledBack,
+                      },
+                      conclusion: conclusion,
+                    }),
+                    h(StageTrack, {
+                      stages: (detail && detail.stages) || [],
+                      openId: openStage,
+                      onToggle: setOpenStage,
+                    }),
+                    h(DecisionPanel, {
+                      experiment: {
+                        decision: active.decision,
+                        paired: (detail && detail.experiment && detail.experiment.paired) || active.paired,
+                        baselineScore: active.baselineScore,
+                        candidateScore: active.candidateScore,
+                      },
+                      conclusion: conclusion,
+                    }),
+                    h(ProvenancePanel, { detail: detail }),
+                    h(RolloutBlock, { rollout: rollout, record: record }),
+                    h(SampleScores, { record: record }),
+                  ) : null,
+                  tab === 'proposal' ? h(ProposalPanel, { proposal: proposal }) : null,
+                  tab === 'events' ? h(HistoryList, {
+                    history: (detail && detail.history) || [],
+                    kind: eventKind,
+                    openId: openEvent,
+                    onKind: setEventKind,
+                    onToggle: setOpenEvent,
+                  }) : null,
+                ),
+            ),
+        )
+      }
 
       return h('div', { class: 'rsi-page' }, h('div', { class: 'rsi-inner' },
         h('header', { class: 'rsi-head' },
@@ -2018,145 +2550,44 @@ window.__ModuleLoader__.load({
             h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 实验记录与准备', ' · ', PLUGIN_VERSION),
           ),
           h('div', { class: 'rsi-head-actions' },
-            h(SourceBar, { source: source, generatedAt: list && list.generatedAt }),
-            mode === 'prepare' ? null : h('button', {
-              class: 'rsi-btn rsi-btn-primary', type: 'button',
-              onClick: function () { setMode('prepare') },
-            }, '准备'),
+            h(SourceBar, { mode: mode, source: source, generatedAt: list && list.generatedAt }),
             h('button', { class: 'rsi-btn', type: 'button', onClick: refresh }, COPY.refresh),
           ),
         ),
-        empty ? h(EmptyState, { source: source, onRefresh: refresh }) : h('div', { class: 'rsi-body' },
+        h('div', { class: 'rsi-body' },
           h('nav', { class: 'rsi-side', 'aria-label': '实验目录' },
-            h('div', { class: 'rsi-mode' },
-              h('button', {
-                class: 'rsi-mode-btn', type: 'button',
-                'aria-pressed': mode === 'experiments' ? 'true' : 'false',
-                onClick: function () { setMode('experiments') },
-              }, COPY.experiments + ' ' + String(counts.experiments || 0)),
-              h('button', {
-                class: 'rsi-mode-btn', type: 'button',
-                'aria-pressed': mode === 'searches' ? 'true' : 'false',
-                onClick: function () { setMode('searches') },
-              }, COPY.searches + ' ' + String(counts.searches || 0)),
-              h('button', {
-                class: 'rsi-mode-btn', type: 'button',
-                'aria-pressed': mode === 'proposals' ? 'true' : 'false',
-                onClick: function () { setMode('proposals') },
-              }, COPY.proposals + ' ' + String(counts.proposals || 0)),
-              h('button', {
-                class: 'rsi-mode-btn', type: 'button',
-                'aria-pressed': mode === 'prepare' ? 'true' : 'false',
-                onClick: function () { setMode('prepare') },
-              }, '准备'),
-            ),
-            mode === 'prepare' ? h('div', { class: 'rsi-prep-side' },
-              h('p', { class: 'rsi-hint' },
-                '准备页在右侧，按顶部五步走；只改当前检出的工作树文件。'),
-            ) : h(CatalogList, {
-              mode: mode, experiments: experiments, searches: searches, proposals: proposals,
-              selectedKey: activeKey,
-              onSelect: function (key) {
-                setSelectedKey(key)
-                setTab('overview')
-                setOpenEvent('')
-                setOpenStage('')
-              },
-            }),
+            h('div', { class: 'rsi-mode' }, MODES.map(function (item) {
+              return h('button', {
+                key: item.id, class: 'rsi-mode-btn', type: 'button',
+                'aria-pressed': mode === item.id ? 'true' : 'false',
+                onClick: function () { switchMode(item.id) },
+              }, item.label + (item.id === 'records' ? ' ' + String(records.length) : ''))
+            })),
+            mode === 'records'
+              ? h(RecordList, {
+                rows: visible, selectedKey: activeKey, onSelect: selectRecord,
+                emptyText: emptyText,
+              })
+              : h('div', { class: 'rsi-list-empty' },
+                mode === 'prepare'
+                  ? '准备页在下方：五步配置，生成执行包后按命令启动。'
+                  : '样本与算法在下方：只读一览与接入入口。'),
           ),
           h('main', { class: 'rsi-main' },
             phase === 'loading' ? h('div', { class: 'rsi-text' }, COPY.loading) : null,
-            mode === 'prepare' ? h(PrepPanel, { sessionId: sessionId }) : null,
-            mode === 'proposals'
-              ? (activeProposal
-                ? h(ProposalDetail, {
-                  proposal: activeProposal, experiments: linkedExperiments,
-                  onOpen: function (eventId) { setMode('experiments'); setSelectedKey(eventId); setTab('overview') },
-                })
-                : h('div', { class: 'rsi-text' }, COPY.noProposal))
+            mode === 'records'
+              ? h('div', null,
+                h(RecordFilterBar, { filter: filter, counts: filterCounts, onFilter: setFilter }),
+                renderRecordDetail())
               : null,
-            mode === 'searches' && !activeSearch
-              ? h('div', { class: 'rsi-text' }, COPY.noSearchDetail) : null,
-            mode === 'searches' && activeSearch ? h('div', null,
-              detailPhase === 'error'
-                ? h(ErrorState, { message: detailError, onRefresh: refresh })
-                : detailPhase === 'loading' && !detail
-                  ? h('div', { class: 'rsi-text' }, COPY.loading)
-                  : h(SearchDetail, {
-                    detail: detail, search: activeSearch,
-                    openStage: openStage, onStage: setOpenStage,
-                  }),
-            ) : null,
-            mode === 'experiments' && !active ? h('div', { class: 'rsi-text' }, COPY.noDetail) : null,
-            mode === 'experiments' && active ? h('div', null,
-              h('div', { class: 'rsi-exp-head' },
-                h('div', null,
-                  h('h2', { class: 'rsi-h2' }, String(active.title || '(未命名实验)')),
-                  h('p', { class: 'rsi-meta' },
-                    String(active.experimentId || '—'),
-                    ' · ',
-                    String(active.proposalId || '—'),
-                    active.target ? ' · ' + String(active.target) : '',
-                  ),
-                ),
-                h('div', { class: 'rsi-verdict' },
-                  h(Dot, { tone: decisionTone(active.decision) }),
-                  h('span', null, decisionLabel(active.decision)),
-                  h('span', { class: 'rsi-hint' }, formatAt(active.at)),
-                ),
-              ),
-              h('p', { class: 'rsi-scope' },
-                '一次实验 = 一条候选改动，在同一批真实样本上与未改流程做对照。'),
-              active.problem ? h('p', { class: 'rsi-problem-line' },
-                '要解决的问题：' + String(active.problem)) : null,
-              h(Gaps, { gaps: (detail && detail.gaps) || active.gaps || [] }),
-              detailPhase === 'error'
-                ? h(ErrorState, { message: detailError, onRefresh: refresh })
-                : h('div', null,
-                  h(DetailTabs, { tab: tab, onTab: setTab }),
-                  detailPhase === 'loading' && !detail
-                    ? h('div', { class: 'rsi-text' }, COPY.loading)
-                    : h('section', { class: 'rsi-panel', role: 'tabpanel' },
-                      tab === 'overview' ? h('div', null,
-                        h(SummaryStrip, {
-                          experiment: {
-                            decision: active.decision,
-                            paired: (detail && detail.experiment && detail.experiment.paired) || active.paired,
-                            baselineScore: active.baselineScore,
-                            candidateScore: active.candidateScore,
-                            rolledBack: active.rolledBack,
-                          },
-                          conclusion: conclusion,
-                        }),
-                        h(StageTrack, {
-                          stages: (detail && detail.stages) || [],
-                          openId: openStage,
-                          onToggle: setOpenStage,
-                        }),
-                        h(DecisionPanel, {
-                          experiment: {
-                            decision: active.decision,
-                            paired: (detail && detail.experiment && detail.experiment.paired) || active.paired,
-                            baselineScore: active.baselineScore,
-                            candidateScore: active.candidateScore,
-                          },
-                          conclusion: conclusion,
-                        }),
-                        h(ProvenancePanel, { detail: detail }),
-                        h(RolloutBlock, { rollout: rollout, record: record }),
-                        h(SampleScores, { record: record }),
-                      ) : null,
-                      tab === 'proposal' ? h(ProposalPanel, { proposal: proposal }) : null,
-                      tab === 'events' ? h(HistoryList, {
-                        history: (detail && detail.history) || [],
-                        kind: eventKind,
-                        openId: openEvent,
-                        onKind: setEventKind,
-                        onToggle: setOpenEvent,
-                      }) : null,
-                    ),
-                ),
-            ) : null,
+            mode === 'prepare' ? h(PrepPanel, { sessionId: sessionId }) : null,
+            mode === 'resources'
+              ? (bootError
+                ? h(ErrorState, { message: bootError, onRefresh: refresh })
+                : boot
+                  ? h(ResourcesPanel, { sessionId: sessionId, boot: boot })
+                  : h('div', { class: 'rsi-text' }, '正在读取样本与算法…'))
+              : null,
           ),
         ),
       ))
@@ -2371,6 +2802,8 @@ window.__ModuleLoader__.load({
       .rsi-diff-hunk{color:var(--rsi-run);background:color-mix(in srgb,var(--rsi-run) 7%,transparent)}
       .rsi-diff-meta{color:var(--dsw-alias-label-secondary)}
       .rsi-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+      .rsi-filterbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+      .rsi-filterbar .rsi-fchip{font-size:11.5px;padding:4px 11px}
       .rsi-fchip{border:1px solid var(--rsi-border);background:var(--rsi-surface);border-radius:999px;
         padding:3px 10px;font:inherit;font-size:11px;color:var(--dsw-alias-label-secondary);cursor:pointer}
       .rsi-fchip[aria-pressed="true"]{background:color-mix(in srgb,var(--rsi-run) 11%,transparent);
@@ -2532,6 +2965,12 @@ window.__ModuleLoader__.load({
             order: 50,
             label: PANEL_LABEL,
           }, Icon)), 'rsi-observatory: sidebar icon'))
+          // 输入框面的桥：整页组件拿不到 inputActions，只有这个面的组件拿得到。
+          disposers.push(ctx.effect(() => slots.inject('conversation.input.right', () => slots.register({
+            name: 'conversation.input.right',
+            id: PANEL_ID + '-composer',
+            order: 70,
+          }, ComposerBridge)), 'rsi-observatory: composer bridge'))
         } catch (error) {
           console.error('[rsi-observatory] 注册失败: ' + String((error && error.message) || error))
         }
@@ -2548,11 +2987,15 @@ window.__ModuleLoader__.load({
     }
 
     plugin.__test = {
-      Page, ProposalDetail, CatalogList, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
+      Page, ProposalDetail, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
-      SearchDetail, ProvenancePanel, SummaryCells, activeKeyFor,
+      SearchDetail, ProvenancePanel, SummaryCells,
+      RecordList, RecordFilterBar, RunDetail, ResourcesPanel, ComposerBridge,
       PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, PrepCommands,
       PREP_STEPS, prepDefaultDraft, prepRoles,
+      MODES, RECORD_FILTERS, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,
+      phaseLabel, actionLabel, budgetText, armText, rolesText, algorithmTask,
+      fillComposer, fillNotice,
       decisionLabel, decisionTone, gapLabel, stopLabel, scoringText,
       formatScore, formatCost, formatAt, pairedText, stageSummary, eventKinds,
     }
