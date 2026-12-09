@@ -461,9 +461,9 @@ test('准备页的默认草稿与角色来自原生注册表', () => {
   const boot = {
     defaults: { target: 'skill', loop: '', recipe: '' },
     loops: [
-      { id: 'baseline', targets: ['skill'], roles: ['eval'] },
-      { id: 'gepa', targets: ['skill'], roles: ['eval'] },
-      { id: 'skillopt', targets: ['skill'], roles: ['train', 'dev'] },
+      { id: 'baseline', kind: 'control', targets: ['skill'], roles: ['eval'] },
+      { id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'] },
+      { id: 'skillopt', kind: 'search', targets: ['skill'], roles: ['train', 'dev'] },
     ],
   }
   const draft = t.prepDefaultDraft(boot)
@@ -517,8 +517,12 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
     root: '/repo', head: 'abc', warnings: [],
     config: { path: 'sleuth.config.yaml' },
     defaults: { target: 'skill', loop: 'gepa', recipe: 'gepa-default' },
-    loops: [{ id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
-              params: { population: 4 }, description: 'GEPA' }],
+    loops: [
+      { id: 'baseline', kind: 'control', targets: ['skill'], roles: ['eval'],
+        params: {}, description: 'baseline' },
+      { id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
+        params: { population: 4 }, description: 'GEPA' },
+    ],
     recipes: [{ id: 'gepa-default', loop: 'gepa', description: 'default' }],
     targets: [{ id: 'skill', description: 'skill 文本', evalProfile: 'arena',
                 evalReady: true, authority: 'A2' }],
@@ -535,6 +539,10 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
     seed: { text: '路由' }, samples: { eval: ['S-1'] },
     override: { params: {}, budget: {}, seed: 0 },
   }
+  const algorithmText = textOf(plugin.__test.PrepPanel({
+    sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: 'algorithm',
+  }))
+  assert.doesNotMatch(algorithmText, /baseline · 对照/)
   const expected = {
     config: /全局配置/,
     seed: /从文件/,
@@ -555,8 +563,12 @@ test('准备页把非原生策略放进算法下拉并给独立场景入口', ()
     root: '/repo', head: 'abc', warnings: [],
     config: { path: 'sleuth.config.yaml' },
     defaults: { target: 'skill', loop: 'gepa', recipe: 'gepa-default' },
-    loops: [{ id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
-              params: { population: 4 }, description: 'GEPA' }],
+    loops: [
+      { id: 'baseline', kind: 'control', targets: ['skill'], roles: ['eval'],
+        params: {}, description: 'baseline' },
+      { id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
+        params: { population: 4 }, description: 'GEPA' },
+    ],
     recipes: [{ id: 'gepa-default', loop: 'gepa', description: 'default' }],
     targets: [{ id: 'skill', description: 'skill', evalProfile: 'arena',
                 evalReady: true, authority: 'A2' }],

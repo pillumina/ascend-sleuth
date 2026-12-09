@@ -115,6 +115,7 @@
 - 只选择候选：走 `ProposalEngine` 策略；
 - 只生成 Patch：走旧 `algorithms/` 入口；
 - 多文件、批次、异步：优先用现有 `Snapshot.files`、动作协议、`--result-file` 扩展，不新建状态机。
+- AlphaEvolve 的最小场景形状见 `examples/alphaevolve-scenario.json`；候选的 `draft` 必须能被 `experiment search` 消费。
 
 不能接入原生的算法要明确写出“为什么不接、替代入口是什么”，不能伪装成已接入。
 

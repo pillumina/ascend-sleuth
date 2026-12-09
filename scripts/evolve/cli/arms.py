@@ -235,6 +235,9 @@ def cmd_arms_apply(args: argparse.Namespace) -> int:
         if args.kind and args.kind != kind:
             raise ExperimentError(f"pending action is {kind!r}, not {args.kind!r}")
         result = action_result(args, kind)
+        action_id = pending["action"].get("action_id")
+        if action_id is not None and "action_id" not in result:
+            result["action_id"] = action_id
         session.apply(pending, result)
         _save(state, session)
         print(json.dumps({"arm": pending["arm"], "applied": kind},

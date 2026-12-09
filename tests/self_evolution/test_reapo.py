@@ -201,6 +201,37 @@ class ReapoCliTest(unittest.TestCase):
         path.write_text(json.dumps(payload), encoding="utf-8")
         return path
 
+    def test_loop_apply_injects_pending_action_id(self):
+        state = self.path / "loop.json"
+        cfg = self.write("loop.yaml", {"seed_text": "seed",
+                                       "data": {"train": ["mock-a"]}})
+        self.run_cli("loop", "init", "--recipe", "reapo-default",
+                     "--config", cfg, "--state", state, "--root", ROOT)
+        action = self.run_cli("loop", "next", "--state", state)
+        self.assertEqual(action["kind"], "evaluate")
+        self.run_cli("loop", "apply", "--state", state, "--score", "0.5")
+
+    def test_arms_apply_evaluate_gets_action_id(self):
+        state = self.path / "arms.json"
+        spec = self.write("spec.json", {
+            "id": "reapo-arms-action",
+            "target": "skill",
+            "component": "diagnose.routing_hints",
+            "composition": "parallel",
+            "primary_arm": "reapo",
+            "eval_role": "eval",
+            "seed_text": "seed",
+            "samples": {"train": ["mock-train"], "eval": ["mock-eval"]},
+            "arms": [{"name": "reapo", "loop": "reapo",
+                      "budget": {"target_runs": 2}}],
+        })
+        self.run_cli("experiment", "arms", "init", "--state", state,
+                     "--root", ROOT, "--spec", spec)
+        action = self.run_cli("experiment", "arms", "next", "--state", state)
+        self.assertEqual(action["action"]["kind"], "evaluate")
+        self.run_cli("experiment", "arms", "apply", "--state", state,
+                     "--score", "0.5")
+
     def test_single_loop_apply_and_protected_pool(self):
         state = self.path / "loop.json"
         seed_cfg = {"seed_text": "seed", "data": {"train": ["19562"]}}

@@ -205,6 +205,9 @@ def cmd_loop_apply(args: argparse.Namespace) -> int:
                 f"pending action is {action['kind']!r}, not {args.kind!r}"
             )
         result = action_result(args, action["kind"])
+        action_id = action.get("action_id")
+        if action_id is not None and "action_id" not in result:
+            result["action_id"] = action_id
         wrapper = _read_wrapper(state)
         loop = restore_loop(str(wrapper["loop"]), wrapper["state"])
         loop.apply(action, result)

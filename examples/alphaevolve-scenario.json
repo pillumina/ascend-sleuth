@@ -1,0 +1,32 @@
+{
+  "target_kind": "skill",
+  "target_component": "diagnose.routing_hints",
+  "samples": ["S-1"],
+  "candidates": [
+    {
+      "draft": {
+        "target_kind": "skill",
+        "target_component": "diagnose.routing_hints",
+        "summary": "路由提示示例候选",
+        "expected": "路由命中",
+        "risk": "无",
+        "rollback": "恢复原文",
+        "change": {
+          "files": ["skills/diagnose/SKILL.md"],
+          "diff": "+ 路由提示示例"
+        }
+      },
+      "scores": {
+        "S-1": 1,
+        "objective": 1,
+        "correct": 1
+      }
+    }
+  ],
+  "alphaevolve": {
+    "objective": "objective",
+    "correctness": "correct",
+    "dimensions": {},
+    "seed": 0
+  }
+}

@@ -823,13 +823,18 @@ window.__ModuleLoader__.load({
     function prepDefaultDraft(boot) {
       const target = (boot.defaults && boot.defaults.target) || 'skill'
       const loops = (boot.loops || []).filter(function (loop) {
-        return loop.targets.indexOf(target) >= 0
+        return loop.kind === 'search' && loop.targets.indexOf(target) >= 0
       })
       const gepa = loops.find(function (loop) { return loop.id === 'gepa' })
-      const loop = (boot.defaults && boot.defaults.loop) || (gepa ? 'gepa' : (loops[0] && loops[0].id) || '')
-      const recipe = (boot.defaults && boot.defaults.recipe)
-        || ((boot.recipes || []).find(function (item) { return item.loop === loop }) || {}).id
-        || ''
+      const preferred = (boot.defaults && boot.defaults.loop) || ''
+      const loop = (loops.find(function (item) { return item.id === preferred }) || {}).id
+        || (gepa ? 'gepa' : (loops[0] && loops[0].id) || '')
+      const preferredRecipe = (boot.defaults && boot.defaults.recipe) || ''
+      const recipe = ((boot.recipes || []).find(function (item) {
+        return item.id === preferredRecipe && item.loop === loop
+      }) || (boot.recipes || []).find(function (item) {
+        return item.loop === loop
+      }) || {}).id || ''
       return {
         experimentName: '', target: target, component: '', loop: loop,
         recipe: recipe, control: false, evalRole: '', goal: '', userRules: [],
@@ -1006,7 +1011,8 @@ window.__ModuleLoader__.load({
       const order = [['run', '运行提案搜索'],
                      ['init', '建实验状态'], ['next', '取下一个动作'],
                      ['apply', '回写 evaluate 结果'],
-                     ['applyReflect', '回写 reflect/merge 文本'],
+                     ['applyReflect', '回写 reflect 文本'],
+                     ['applyMerge', '回写 merge 文本'],
                      ['applyOptimize', '回写 optimize 工具结果'],
                      ['result', '读结果并写搜索记录'],
                      ['handoff', '验证交接（可选）']]
@@ -1072,6 +1078,7 @@ window.__ModuleLoader__.load({
       }
 
       function patch(update) {
+        setGenerated(null)
         setDraft(function (current) {
           const next = Object.assign({}, current || {}, update)
           savePrepDraft(next, boot && boot.root)
@@ -1080,6 +1087,7 @@ window.__ModuleLoader__.load({
       }
 
       function patchOverride(update) {
+        setGenerated(null)
         setDraft(function (current) {
           const base = current || {}
           const next = Object.assign({}, base, {
@@ -1126,7 +1134,7 @@ window.__ModuleLoader__.load({
       const isPolicy = draft.algorithmKind === 'policy'
       const currentPolicy = policies.find(function (item) { return item.id === draft.policyId })
       const loops = boot.loops.filter(function (loop) {
-        return loop.targets.indexOf(draft.target) >= 0
+        return loop.kind === 'search' && loop.targets.indexOf(draft.target) >= 0
       })
       const regions = boot.regions.filter(function (region) {
         return region.targetKind === draft.target
@@ -1144,11 +1152,19 @@ window.__ModuleLoader__.load({
           return item.id === draft.component
         })
         const keepRegion = region && region.targetKind === target ? draft.component : ''
-        const loop = loops.find(function (item) { return item.id === draft.loop })
-        const nextLoop = loop || (boot.loops.find(function (item) {
-          return item.targets.indexOf(target) >= 0
-        }) || {}).id || ''
-        patch({ target: target, component: keepRegion, loop: nextLoop, recipe: '' })
+        const kept = (boot.loops || []).find(function (item) {
+          return item.id === draft.loop && item.kind === 'search'
+            && item.targets.indexOf(target) >= 0
+        })
+        const fallback = (boot.loops || []).find(function (item) {
+          return item.kind === 'search' && item.targets.indexOf(target) >= 0
+        })
+        setGenerated(null)
+        patch({
+          target: target, component: keepRegion,
+          loop: kept ? kept.id : ((fallback || {}).id || ''),
+          recipe: '', evalRole: '', control: false,
+        })
       }
 
       function setLoop(loopId) {
@@ -1216,7 +1232,7 @@ window.__ModuleLoader__.load({
         }).catch(fail).finally(function () { setBusy('') })
       }
 
-      function applyOverride() {
+      function parseOverride() {
         let params
         let budget
         try {
@@ -1224,14 +1240,34 @@ window.__ModuleLoader__.load({
           budget = JSON.parse(overrideBudget || '{}')
         } catch (failure) {
           say('bad', '覆盖值不是合法 JSON：' + String((failure && failure.message) || failure))
-          return
+          return null
         }
         if (!params || typeof params !== 'object' || Array.isArray(params)
             || !budget || typeof budget !== 'object' || Array.isArray(budget)) {
           say('bad', '覆盖值必须是 JSON 对象')
-          return
+          return null
         }
-        patchOverride({ params: params, budget: budget, seed: Number(overrideSeed) || 0 })
+        return { params: params, budget: budget, seed: Number(overrideSeed) || 0 }
+      }
+
+      function draftForRequest() {
+        if (isPolicy) return draft
+        const override = parseOverride()
+        if (!override) return null
+        const current = draft.override || {}
+        const changed = JSON.stringify(current.params || {}) !== JSON.stringify(override.params)
+          || JSON.stringify(current.budget || {}) !== JSON.stringify(override.budget)
+          || Number(current.seed || 0) !== Number(override.seed || 0)
+        if (changed) patchOverride(override)
+        return Object.assign({}, draft, {
+          override: Object.assign({}, current, override),
+        })
+      }
+
+      function applyOverride() {
+        const override = parseOverride()
+        if (!override) return
+        patchOverride(override)
         say('ok', '覆盖已应用到草稿')
       }
 
@@ -1314,33 +1350,40 @@ window.__ModuleLoader__.load({
       }
 
       function computeEffective() {
+        const requestDraft = draftForRequest()
+        if (!requestDraft) return
         setBusy('effective')
-        prepRpc(sessionId, 'effective', { draft: draft }).then(function (data) {
+        prepRpc(sessionId, 'effective', { draft: requestDraft }).then(function (data) {
           setEffective(data)
           if (!data.ok) say('bad', '生效值有错误')
         }).catch(fail).finally(function () { setBusy('') })
       }
 
       function checkMaterials() {
+        const requestDraft = draftForRequest()
+        if (!requestDraft) return
         setBusy('materials')
-        prepRpc(sessionId, 'materials', { draft: draft }).then(function (data) {
+        prepRpc(sessionId, 'materials', { draft: requestDraft }).then(function (data) {
           setMaterials(data)
           if (!data.ok) say('bad', (data.error && data.error.message) || '材料检查失败')
         }).catch(fail).finally(function () { setBusy('') })
       }
 
       function loadProtocol() {
+        const requestDraft = draftForRequest()
+        if (!requestDraft) return
         setBusy('protocol')
-        prepRpc(sessionId, 'protocol', { draft: draft }).then(function (data) {
+        prepRpc(sessionId, 'protocol', { draft: requestDraft }).then(function (data) {
           setProtocol(data)
         }).catch(fail).finally(function () { setBusy('') })
       }
 
       function generate() {
+        const requestDraft = draftForRequest()
+        if (!requestDraft) return
         setBusy('generate')
-        prepRpc(sessionId, 'generate', { draft: draft }).then(function (data) {
+        prepRpc(sessionId, 'generate', { draft: requestDraft }).then(function (data) {
           if (!data.ok) {
-            setGenerated(null)
             say('bad', (data.errors || []).join('；') || (data.error && data.error.message)
               || '生成失败')
             return

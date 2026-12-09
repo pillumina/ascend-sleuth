@@ -246,8 +246,14 @@ class PrepTest(unittest.TestCase):
         self.assertIn("arms init", data["commands"]["init"])
 
     def test_reapo_prep_adds_eval_role_and_recipe(self):
+        # 固定 train 角色的循环不接受 regression/test 训练样本；用 evaluation 样本。
+        train = self.root / "eval" / "samples" / "S-1.yaml"
+        train.write_text(SAMPLE.replace("purpose: regression", "purpose: evaluation"),
+                         encoding="utf-8")
         sample = self.root / "eval" / "samples" / "S-2.yaml"
-        sample.write_text(SAMPLE.replace("id: S-1", "id: S-2"), encoding="utf-8")
+        sample.write_text(SAMPLE.replace("id: S-1", "id: S-2").replace(
+            "purpose: regression", "purpose: evaluation").replace(
+            "github/example/repo#1", "github/example/repo#2"), encoding="utf-8")
         draft = self.draft(loop="reapo", recipe="reapo-default",
                            samples={"train": ["S-1"], "eval": ["S-2"]},
                            override={"params": {}, "budget": {"target_runs": 3},
@@ -268,6 +274,20 @@ class PrepTest(unittest.TestCase):
         self.assertEqual(spec["arms"][0]["recipe"], "reapo-default")
         self.assertIn("--kind optimize", generated["commands"]["applyOptimize"])
 
+    def test_reapo_prep_rejects_regression_train_sample(self):
+        eval_sample = self.root / "eval" / "samples" / "S-2.yaml"
+        eval_sample.write_text(SAMPLE.replace("id: S-1", "id: S-2").replace(
+            "purpose: regression", "purpose: evaluation").replace(
+            "github/example/repo#1", "github/example/repo#2"), encoding="utf-8")
+        draft = self.draft(loop="reapo", recipe="reapo-default",
+                           samples={"train": ["S-1"], "eval": ["S-2"]},
+                           override={"params": {}, "budget": {"target_runs": 3},
+                                     "seed": 0})
+        result = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("regression" in item or "隔离" in item
+                            for item in result["errors"]))
+
     def test_generate_policy_snapshot_commands_and_no_overwrite(self):
         first = prep.action_generate(self.root, self.base, {"draft": self.draft()})
         self.assertTrue(first["ok"], first.get("errors"))
@@ -275,13 +295,17 @@ class PrepTest(unittest.TestCase):
         self.assertTrue((bundle / "policy.yaml").is_file())
         self.assertIn("--policy", first["commands"]["init"])
         self.assertIn("--kind reflect", first["commands"]["applyReflect"])
+        self.assertIn("--kind merge", first["commands"]["applyMerge"])
+        self.assertIn("--actor", first["commands"]["handoff"])
         self.assertIn("--samples <样本文件路径>", first["commands"]["handoff"])
         again = prep.action_generate(self.root, self.base, {"draft": self.draft()})
         self.assertFalse(again["ok"])
         self.assertTrue(again.get("exists"))
+        (bundle / "state.json").write_text("{}", encoding="utf-8")
         forced = prep.action_generate(self.root, self.base, {
             "draft": self.draft(overwrite=True)})
         self.assertTrue(forced["ok"], forced.get("errors"))
+        self.assertFalse((bundle / "state.json").exists())
 
     def test_generate_rejects_test_purpose_sample(self):
         path = self.root / "eval" / "samples" / "T-9.yaml"
@@ -298,8 +322,17 @@ class PrepTest(unittest.TestCase):
             "target_kind": "skill",
             "samples": ["S-1"],
             "candidates": [{
-                "draft": {"target_kind": "skill", "summary": "candidate"},
-                "scores": {"objective": 1, "correct": 1},
+                "draft": {
+                    "target_kind": "skill",
+                    "target_component": "diagnose.routing_hints",
+                    "summary": "candidate",
+                    "expected": "路由命中",
+                    "risk": "无",
+                    "rollback": "恢复原文",
+                    "change": {"files": ["skills/diagnose/SKILL.md"],
+                               "diff": "+ 路由提示"},
+                },
+                "scores": {"S-1": 1, "objective": 1, "correct": 1},
             }],
         }
         (self.root / "scenario.json").write_text(

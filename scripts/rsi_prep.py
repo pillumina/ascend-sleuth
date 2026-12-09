@@ -30,6 +30,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
@@ -39,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import main_entry  # noqa: E402
 from _fs import atomic_write_text  # noqa: E402
 from exec_log_path import log_lock  # noqa: E402
+from evolve.cli.common import guard_isolated_samples  # noqa: E402
 from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
@@ -611,6 +613,20 @@ def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
         return result
 
 
+def _archive_bundle_runtime(base: Path, bundle: Path) -> None:
+    """覆盖准备包时先挪走上一轮 state/run/decisions，避免 init 撞已有状态。"""
+    old = [bundle / "state.json", bundle / "run.json"]
+    old.extend(sorted(bundle.glob("*.decisions.jsonl")))
+    old = [path for path in old if path.is_file()]
+    if not old:
+        return
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    target = base / "workspace" / "backups" / f"prep-{stamp}-{bundle.name}"
+    target.mkdir(parents=True, exist_ok=True)
+    for path in old:
+        path.replace(target / path.name)
+
+
 def _backup(base: Path, path: Path, text: str) -> Optional[Path]:
     if not text:
         return None
@@ -810,6 +826,7 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     if roles:
         leaks: List[str] = []
         inactive: List[str] = []
+        fixed_roles = any(loop.fixed_roles for loop in loops)
         try:
             store = SampleStore(base=base)
             for role in roles:
@@ -818,7 +835,8 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                         sample = store.require(str(sample_id))
                     except StoreError:
                         continue
-                    if sample.purpose in ("test", "holdout"):
+                    if sample.purpose in ("test", "holdout") or (
+                            fixed_roles and sample.purpose == "regression"):
                         leaks.append(str(sample_id))
                     elif sample.status != "active":
                         inactive.append(str(sample_id))
@@ -826,11 +844,11 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             pass
         if leaks:
             add("sample-scope", "样本用途隔离", "required", "missing",
-                "测试用途样本进入搜索：" + "、".join(sorted(set(leaks))),
-                "把 test/holdout 样本移出搜索角色。")
+                "受保护或测试用途样本进入搜索：" + "、".join(sorted(set(leaks))),
+                "把 test/holdout（以及固定角色的 regression）样本移出搜索角色。")
         else:
             add("sample-scope", "样本用途隔离", "required", "prepared",
-                "没有 test/holdout 样本进入搜索角色")
+                "没有受保护用途样本进入搜索角色")
         if inactive:
             add("sample-status", "样本状态", "confirm", "confirm",
                 "非 active 样本：" + "、".join(sorted(set(inactive))),
@@ -977,10 +995,27 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         return {"ok": False, "errors": [f"场景文件读不出：{exc}"]}
     if not isinstance(scenario, dict):
         return {"ok": False, "errors": ["场景根节点必须是 JSON 对象"]}
-    if not isinstance(scenario.get("samples"), list) or not scenario["samples"]:
-        return {"ok": False, "errors": ["场景 samples 必须是非空数组"]}
-    if not isinstance(scenario.get("candidates"), list) or not scenario["candidates"]:
+    samples = scenario.get("samples")
+    if not isinstance(samples, list) or not samples or not all(
+            isinstance(item, str) and item for item in samples):
+        return {"ok": False, "errors": ["场景 samples 必须是非空字符串数组"]}
+    candidates = scenario.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
         return {"ok": False, "errors": ["场景 candidates 必须是非空数组"]}
+    from evolve.proposals import ProposalError, validate_draft
+    target_kind = str(scenario.get("target_kind") or "")
+    for index, item in enumerate(candidates):
+        if not isinstance(item, dict) or not isinstance(item.get("draft"), dict):
+            return {"ok": False, "errors": [f"场景 candidates[{index}].draft 必须是对象"]}
+        candidate = dict(item["draft"])
+        candidate.setdefault("target_kind", target_kind)
+        candidate.setdefault("target_component",
+                             str(scenario.get("target_component") or ""))
+        try:
+            validate_draft(candidate, target_override=target_kind or None)
+        except ProposalError as exc:
+            return {"ok": False,
+                    "errors": [f"场景 candidates[{index}] 校验失败：{exc}"]}
     prep_id = _safe_id(str(draft.get("experimentName") or ""), draft)
     bundle = base / "workspace" / "prep" / prep_id
     if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
@@ -1119,10 +1154,12 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
             warnings.append("种子文本没有出现区域标记；确认改动面是否选对。")
     try:
         store = SampleStore(base=base)
+        fixed_roles = any(loop.fixed_roles for loop in loops)
         for role, ids in selection.items():
             for sample_id in ids:
                 sample = store.require(sample_id)
-                if sample.purpose in ("test", "holdout"):
+                if sample.purpose in ("test", "holdout") or (
+                        fixed_roles and sample.purpose == "regression"):
                     errors.append(f"{sample_id} 是 {sample.purpose} 用途，不能进入搜索角色")
                 elif sample.purpose == "regression":
                     warnings.append(f"{sample_id} 是回归用途；确认它适合本次搜索。")
@@ -1135,6 +1172,17 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     if eval_role not in selection:
         errors.append(
             f"评估角色 {eval_role or '未选'} 没有对应样本；在「样本」页为 eval 或 dev 至少选一条。")
+    fixed_loops = [loop for loop in loops if loop.fixed_roles]
+    if fixed_loops:
+        training = [sample_id for loop in fixed_loops
+                    for role in loop.fixed_roles
+                    for sample_id in (selection.get(role) or [])]
+        try:
+            guard_isolated_samples(
+                SimpleNamespace(root=str(root)),
+                training, selection.get(eval_role, []))
+        except Exception as exc:
+            errors.append(f"样本隔离：{exc}")
     loop_id = str(effective.get("loop") or "")
     arm_name = str(draft.get("armName") or loop_id or "candidate")
     if not NAME_RE.match(arm_name):
@@ -1149,10 +1197,14 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         errors.append("随机种子必须是整数")
         seed_value = 0
     loop_kind = ""
+    loop_spec = None
     try:
-        loop_kind = get_loop(loop_id).kind if loop_id else ""
+        loop_spec = get_loop(loop_id) if loop_id else None
+        loop_kind = loop_spec.kind if loop_spec is not None else ""
     except ValueError:
         pass
+    if loop_kind != "search":
+        errors.append("主算法必须是搜索循环；baseline 只能作为对照臂，审计循环不能作为主算法。")
     arms: List[Dict[str, Any]] = []
     if draft.get("control") and loop_kind == "search":
         control_role = eval_role
@@ -1166,7 +1218,9 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "params": dict(effective.get("params") or {}),
         "budget": dict(effective.get("budget") or {}),
     }
-    arm["params"]["seed"] = seed_value
+    # 只有循环声明了 seed 才写进臂；baseline 的 params 白名单为空，写 seed 会被 spec 拒绝。
+    if loop_spec is not None and "seed" in loop_spec.params:
+        arm["params"]["seed"] = seed_value
     if effective.get("recipe"):
         arm["recipe"] = str(effective["recipe"])
     arms.append(arm)
@@ -1194,6 +1248,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
         return {"ok": False, "exists": True,
                 "errors": [f"准备包 {prep_id} 已存在；改名，或勾选「覆盖同名准备包」再生成。"]}
+    if bundle.exists() and draft.get("overwrite"):
+        _archive_bundle_runtime(base, bundle)
     protocol = action_protocol(root, base, {"draft": draft})
     materials = action_materials(root, base, {"draft": draft})
     sample_digests = {}
@@ -1296,6 +1352,10 @@ def _commands(root: Path, spec_file: Path, state: Path,
         python + " scripts/evolve.py experiment arms apply --state " + state_q
         + " --kind reflect --text-file <worker 输出文件>"
     )
+    apply_merge = (
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --kind merge --text-file <worker 输出文件>"
+    )
     apply_optimize = (
         python + " scripts/evolve.py experiment arms apply --state " + state_q
         + " --kind optimize --result-file <worker 输出 JSON>"
@@ -1311,12 +1371,14 @@ def _commands(root: Path, spec_file: Path, state: Path,
         + " --output <输出目录> --judge <judge.json>"
         + " --runner-command '<runner argv JSON>'"
         + " --policy " + policy_q
+        + " --actor \"<执行者>\" --purpose \"<本次验证目的>\""
         + " --source-experiment-id <arms result 的 experiment>"
         + " --source-run-id <候选所在 run_id>"
         + " --source-candidate-id <候选 id>"
     )
     return {"init": init, "next": next_cmd, "apply": apply_eval,
-            "applyReflect": apply_reflect, "applyOptimize": apply_optimize,
+            "applyReflect": apply_reflect, "applyMerge": apply_merge,
+            "applyOptimize": apply_optimize,
             "result": result, "handoff": handoff}
 
 
@@ -1371,6 +1433,7 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         commands["next"],
         commands["apply"],
         commands["applyReflect"],
+        commands["applyMerge"],
         commands["applyOptimize"],
         "",
         "# 3. 读结果并写搜索记录",

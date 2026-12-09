@@ -84,6 +84,17 @@ class ExperimentSpecTest(unittest.TestCase):
         with self.assertRaises(ExperimentSpecError):
             data.validate()
 
+    def test_reapo_control_arm_does_not_borrow_fixed_role_check(self):
+        spec = ExperimentSpec(
+            id="reapo-control", target="skill", component="diagnose.routing_hints",
+            arms=[arm("control", "baseline", budget={"target_runs": 2}),
+                  arm("reapo", "reapo", budget={"target_runs": 2})],
+            samples={"train": ["t1"], "eval": ["e1"]},
+            composition="parallel", primary_arm="reapo", eval_role="eval",
+            seed_text="seed",
+        )
+        spec.validate()
+
     def test_parallel_audit_mix_rejected(self):
         data = spec(arms=[
             arm("gepa", "gepa"),

@@ -163,7 +163,12 @@ class ExperimentSpec:
 
         if any(get_loop(arm.loop).fixed_roles for arm in self.arms):
             for arm in self.arms:
-                roles = arm.resolved_roles(list(get_loop(arm.loop).required_roles))
+                loop_spec = get_loop(arm.loop)
+                # 共享评估角色不能被任何搜索臂当输入；control 臂读 eval 是本职，
+                # audit 臂不参与搜索，二者都跳过。
+                if loop_spec.kind != "search":
+                    continue
+                roles = arm.resolved_roles(list(loop_spec.required_roles))
                 if self.eval_role in roles.values():
                     raise ExperimentSpecError(
                         f"arm {arm.name!r}: shared eval_role cannot be search input"
