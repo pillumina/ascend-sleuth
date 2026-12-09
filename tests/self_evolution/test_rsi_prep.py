@@ -293,6 +293,27 @@ class PrepTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertTrue(any("test" in item for item in result["errors"]))
 
+    def test_generate_non_native_policy_card(self):
+        scenario = {
+            "target_kind": "skill",
+            "samples": ["S-1"],
+            "candidates": [{
+                "draft": {"target_kind": "skill", "summary": "candidate"},
+                "scores": {"objective": 1, "correct": 1},
+            }],
+        }
+        (self.root / "scenario.json").write_text(
+            json.dumps(scenario), encoding="utf-8")
+        draft = self.draft(algorithmKind="policy", policyId="alphaevolve",
+                           scenarioPath="scenario.json", loop="", recipe="",
+                           seed={}, samples={})
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        self.assertEqual(generated["kind"], "policy")
+        self.assertIn("scenario.json", generated["files"]["scenario"])
+        self.assertIn("--policy alphaevolve", generated["commands"]["run"])
+        self.assertIn("AGENT-TASK", generated["files"]["task"])
+
     def test_generate_rejects_missing_materials(self):
         data = prep.action_generate(self.root, self.base, {
             "draft": self.draft(seed={}, samples={})})

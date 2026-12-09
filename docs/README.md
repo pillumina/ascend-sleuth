@@ -65,6 +65,7 @@
 
 - [evolution-user-guide.md](../docs/guide/evolution-user-guide.md) — 使用者侧：能说什么、一句话后发生什么、怎么读进度
 - [algorithm-recipes.md](../docs/guide/algorithm-recipes.md) — 搜索算法 recipe：怎么选、怎么调参数、怎么复制新增，以及参数注释所在处
+- [algorithm-integration.md](../docs/guide/algorithm-integration.md) — 算法接入的分类、LoopSpec/recipe、A/B/C 验收分级、特殊算法与来源字段
 - [eval.md](../docs/guide/eval.md) — 改 skill 前后跑什么（门禁分级）、对照集封存与已冻结的判据
 - [metrics.md](../docs/guide/metrics.md) — 指标口径与周批流程（数字以 metrics/timeline.yaml 为准）
 - [git-workflow.md](../docs/guide/git-workflow.md) — 审核、门控、合入与多人协作的落地（含评审把手）

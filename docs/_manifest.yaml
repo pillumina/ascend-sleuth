@@ -110,6 +110,9 @@ docs:
   - path: docs/guide/algorithm-recipes.md
     layer: guide
     purpose: 搜索算法 recipe：怎么选、怎么调参数、怎么复制新增，以及参数注释所在处
+  - path: docs/guide/algorithm-integration.md
+    layer: guide
+    purpose: 算法接入的分类、LoopSpec/recipe、A/B/C 验收分级、特殊算法与来源字段
   - path: docs/guide/eval.md
     layer: guide
     purpose: 改 skill 前后跑什么（门禁分级）、对照集封存与已冻结的判据

@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from evolve.loops import (Budget, DecisionLog, LoopError, Snapshot,  # noqa: E402
                          get_loop, loop_ids, restore_loop, validate_action)
+from evolve.recipes import load_recipes  # noqa: E402
 from evolve.loops.baseline import BaselineLoop  # noqa: E402
 from evolve.loops.gepa import GepaSession  # noqa: E402
 from evolve.loops.loo import AuditUnit, LooAudit  # noqa: E402
@@ -193,6 +194,21 @@ class RegistryTest(unittest.TestCase):
             get_loop(loop_id).validate()
         with self.assertRaises(LoopError):
             get_loop("nope")
+
+    def test_registry_metadata_and_recipe_completeness(self):
+        schemas = {}
+        for loop_id in loop_ids():
+            spec = get_loop(loop_id)
+            self.assertTrue(spec.state_schema, loop_id)
+            self.assertNotIn(spec.state_schema, schemas, loop_id)
+            schemas[spec.state_schema] = loop_id
+        recipes = load_recipes(ROOT)
+        for recipe in recipes.values():
+            self.assertIn(recipe.loop, loop_ids(), recipe.id)
+        search_ids = {loop_id for loop_id in loop_ids()
+                      if get_loop(loop_id).kind == "search"}
+        missing = search_ids - {recipe.loop for recipe in recipes.values()}
+        self.assertFalse(missing, "search loop 缺 recipe: " + sorted(missing).__repr__())
 
     def test_action_validation_uses_loop_spec(self):
         spec = get_loop("skillopt")

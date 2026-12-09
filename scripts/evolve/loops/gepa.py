@@ -6,6 +6,8 @@
 回写。状态 schema 保持 ``agent-gepa-v1``，旧状态文件可以继续读。
 """
 
+# 接入验收见 loops/registry.py 的「接入验收」注释。
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional

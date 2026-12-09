@@ -235,6 +235,11 @@ BASELINE_LOOP = LoopSpec(
     restore=BaselineLoop.from_dict,
 )
 
+# 接入验收（所有搜索循环）：
+# A：LoopSpec 实现、注册、recipe、确定性 mock 测试、准备页可见、文档含来源/预算/角色/偏差。
+# B：行为质量有变化的算法，在真实样本与同一 evaluator 上做 baseline/candidate 对照。
+# C：生产加固——断点恢复、训练/评测隔离、measurements 覆盖、失败与停止路径、生产文档。
+# B/C 是待办，不阻塞 A；新循环在模块顶部加一行指向本节。
 LOOPS: Dict[str, LoopSpec] = {
     spec.id: spec.validate()
     for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP, REAPO_LOOP)

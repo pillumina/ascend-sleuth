@@ -21,7 +21,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 | 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
 | 算法试跑 | 停止原因、候选池（臂、父候选、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
-| 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。配置可读/校验/保存全局与既有 recipe；种子按行截取；样本按角色绑定；最后生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json` 与执行命令。每条命令可一键填入输入框 |
+| 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立命令与任务卡，不生成 `ExperimentSpec`。每条命令可一键填入输入框 |
 | 资源管理 | 样本一览（id、用途/状态、来源库，可预览）与算法一览（id、类型、目标/角色、对应 recipe）；「接入样本」生成 `sample` 命令、「接入算法」生成给 agent 的任务卡，都只填入输入框，不写库、不改代码 |
 
 阶段是**派生视图**：验证记录是 `attribute` / `select_region` / `select_candidate` / `propose` /
@@ -115,7 +115,7 @@ python3 scripts/rsi_prep.py bootstrap
 - 事件里嵌着完整 proposal，`artifact.diff` 可能很大；桥脚本把单字符串截到 4000 字符并标
   `truncated`，详情页没有分页。
 - 准备页生成单臂（可选加 baseline 对照）`ExperimentSpec`；自定义多臂仍要手写 spec。
-- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；AlphaEvolve 是提案搜索策略，不是 arms 臂，准备页只显示 `experiment search --policy alphaevolve` 入口。
+- 搜索循环包含 baseline/gepa/loo/skillopt/reapo；AlphaEvolve 是提案搜索策略，不是 arms 臂，准备页把它列在「非原生策略」组，选中后只生成 `experiment search --policy alphaevolve` 命令与任务卡。
 - 只编辑既有 recipe，不新建 recipe；新 recipe 走仓库文件与 PR。
 - 材料状态按 LoopSpec 与 Spec 校验推导，不是 Workspace 的算法材料声明，粒度更粗。
 - 样本与算法在资源管理页只读：样本导入走 `evolve sample` 命令，算法接入按 `skills/integrate-algorithm` 改代码；页面只生成命令与任务卡。

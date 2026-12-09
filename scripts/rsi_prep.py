@@ -56,6 +56,13 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 TEXT_LIMIT = 4000
 SEED_LIMIT = 300_000
 CONFIG_KINDS = ("global", "recipe")
+# 非原生提案策略：只生成独立命令与任务卡，不生成 ExperimentSpec。
+PROPOSAL_POLICIES = {
+    "alphaevolve": {
+        "label": "AlphaEvolve 提案选择",
+        "description": "按正确性与目标分箱保留精英提案；用 experiment search 读场景文件。",
+    },
+}
 
 
 class PrepError(Exception):
@@ -262,13 +269,16 @@ def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
         "loops": loops,
         "recipes": recipes,
         # 提案搜索策略不是 LoopSpec，不能写进 arms 臂；这里只给入口与命令。
-        "proposalPolicies": [{
-            "id": "alphaevolve",
-            "label": "AlphaEvolve 提案选择",
-            "description": "按正确性与目标分箱保留精英提案；用 experiment search 读场景文件。",
-            "command": "python scripts/evolve.py experiment search "
-                       "--root <检出> --scenario <scenario.json> --policy alphaevolve",
-        }],
+        "proposalPolicies": [
+            {
+                "id": policy_id,
+                "label": item["label"],
+                "description": item["description"],
+                "command": "python scripts/evolve.py experiment search "
+                           "--root <检出> --scenario <scenario.json> --policy " + policy_id,
+            }
+            for policy_id, item in PROPOSAL_POLICIES.items()
+        ],
         "targets": targets,
         "regions": regions,
         "defaults": {
@@ -949,8 +959,115 @@ def _eval_role(selection: Dict[str, List[str]], requested: str) -> str:
     return ""
 
 
+def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str, Any]:
+    policy_id = str(draft.get("policyId") or "")
+    policy = PROPOSAL_POLICIES.get(policy_id)
+    if policy is None:
+        return {"ok": False, "errors": [f"未知非原生策略 {policy_id!r}"]}
+    raw_path = str(draft.get("scenarioPath") or "")
+    if not raw_path:
+        return {"ok": False, "errors": ["非原生策略需要场景文件路径"]}
+    try:
+        scenario_path = inside(root, raw_path)
+        if not scenario_path.is_file():
+            return {"ok": False, "errors": [f"没有场景文件：{raw_path}"]}
+        scenario_text = read_text(scenario_path)
+        scenario = json.loads(scenario_text)
+    except (PrepError, json.JSONDecodeError) as exc:
+        return {"ok": False, "errors": [f"场景文件读不出：{exc}"]}
+    if not isinstance(scenario, dict):
+        return {"ok": False, "errors": ["场景根节点必须是 JSON 对象"]}
+    if not isinstance(scenario.get("samples"), list) or not scenario["samples"]:
+        return {"ok": False, "errors": ["场景 samples 必须是非空数组"]}
+    if not isinstance(scenario.get("candidates"), list) or not scenario["candidates"]:
+        return {"ok": False, "errors": ["场景 candidates 必须是非空数组"]}
+    prep_id = _safe_id(str(draft.get("experimentName") or ""), draft)
+    bundle = base / "workspace" / "prep" / prep_id
+    if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"准备包 {prep_id} 已存在；改名，或勾选覆盖同名准备包再生成。"]}
+    scenario_file = bundle / "scenario.json"
+    task_file = bundle / "AGENT-TASK.md"
+    manifest_file = bundle / "manifest.json"
+    command = (
+        _python_cmd() + " scripts/evolve.py experiment search"
+        + " --root " + _q(root)
+        + " --scenario " + _q(scenario_file)
+        + " --policy " + policy_id
+        + " --archive " + _q(bundle / "proposals.jsonl")
+    )
+    goal = str(draft.get("goal") or "").strip() or "未填写"
+    rules = [str(item).strip() for item in draft.get("userRules") or []
+             if str(item).strip()]
+    task = "\n".join([
+        f"# 提案搜索任务：{prep_id}",
+        "",
+        f"> 策略：{policy['label']}（{policy_id}，非原生策略）",
+        f"> 目标：{goal}",
+        f"> 场景文件：`scenario.json`（冻结副本，来源 `{rel_path(root, scenario_path)}`）",
+        "",
+        "## 运行入口",
+        "",
+        "```bash",
+        command,
+        "```",
+        "",
+        "读 `proposals.jsonl` 取选中的提案；策略不生成 ExperimentSpec，也不走 `experiment arms`。",
+        "场景里的候选与分数必须已经由调用方准备并评估；本页不生成候选内容。",
+        "",
+        "## 用户补充规则",
+        "",
+        *([f"- {rule}" for rule in rules] or ["- 无"]),
+        "",
+        "## 边界",
+        "",
+        "- 本任务卡不调用模型。",
+        "- 结果写回同一份 `proposals.jsonl`；不要修改冻结的 `scenario.json`。",
+        "",
+    ])
+    manifest = {
+        "schema": PREP_SCHEMA,
+        "kind": "policy",
+        "id": prep_id,
+        "policy": policy_id,
+        "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "root": str(root),
+        "head": _git_head(root),
+        "scenarioSha256": sha256_text(scenario_text),
+        "sourceScenario": rel_path(root, scenario_path),
+        "files": {
+            "scenario": rel_path(root, scenario_file),
+            "task": rel_path(root, task_file),
+            "manifest": rel_path(root, manifest_file),
+        },
+    }
+    atomic_write_text(scenario_file, scenario_text)
+    atomic_write_text(task_file, task)
+    atomic_write_text(manifest_file,
+                      json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    return {
+        "ok": True,
+        "kind": "policy",
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "dir": rel_path(root, bundle),
+        "absolute": str(bundle),
+        "files": {
+            "scenario": rel_path(root, scenario_file),
+            "task": rel_path(root, task_file),
+            "manifest": rel_path(root, manifest_file),
+        },
+        "commands": {"run": command},
+        "warnings": [],
+        "task": task,
+        "manifest": manifest,
+    }
+
+
 def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    if str(draft.get("algorithmKind") or "loop") == "policy":
+        return _generate_policy(root, base, draft)
     target_id = str(draft.get("target") or "")
     component = str(draft.get("component") or "")
     errors: List[str] = []

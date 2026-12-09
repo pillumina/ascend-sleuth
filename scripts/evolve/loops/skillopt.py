@@ -10,6 +10,8 @@
 反思提示，作为运行内记忆。
 """
 
+# 接入验收见 loops/registry.py 的「接入验收」注释。
+
 from __future__ import annotations
 
 import random

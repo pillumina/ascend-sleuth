@@ -549,6 +549,40 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
   }
 })
 
+test('准备页把非原生策略放进算法下拉并给独立场景入口', () => {
+  const { plugin } = loadPlugin()
+  const boot = {
+    root: '/repo', head: 'abc', warnings: [],
+    config: { path: 'sleuth.config.yaml' },
+    defaults: { target: 'skill', loop: 'gepa', recipe: 'gepa-default' },
+    loops: [{ id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
+              params: { population: 4 }, description: 'GEPA' }],
+    recipes: [{ id: 'gepa-default', loop: 'gepa', description: 'default' }],
+    targets: [{ id: 'skill', description: 'skill', evalProfile: 'arena',
+                evalReady: true, authority: 'A2' }],
+    regions: [{ id: 'diagnose.routing_hints', targetKind: 'skill',
+                description: '路由提示', markers: [] }],
+    samples: [], sampleSources: [],
+    proposalPolicies: [{ id: 'alphaevolve', label: 'AlphaEvolve 提案选择',
+                         description: '按分箱选精英', command: '...' }],
+  }
+  const draft = {
+    experimentName: 'policy-x', target: 'skill', component: '',
+    loop: '', recipe: '', goal: 'g', userRules: [], seed: {}, samples: {},
+    override: { params: {}, budget: {}, seed: 0 },
+    algorithmKind: 'policy', policyId: 'alphaevolve', scenarioPath: 'scenario.json',
+  }
+  const text = textOf(plugin.__test.PrepPanel({
+    sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: 'algorithm',
+  }))
+  assert.match(text, /AlphaEvolve 提案选择/)
+  assert.match(text, /场景文件路径/)
+  const check = textOf(plugin.__test.PrepPanel({
+    sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: 'check',
+  }))
+  assert.match(check, /生成运行任务卡/)
+})
+
 test('准备页初次挂载显示读取中，不抛错', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.PrepPanel({ sessionId: 's1' }))

@@ -10,6 +10,8 @@
 保持 ``loo-audit-v1``，预算以单样本评测计。
 """
 
+# 接入验收见 loops/registry.py 的「接入验收」注释。
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

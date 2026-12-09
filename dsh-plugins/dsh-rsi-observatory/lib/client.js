@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.12.0'
+    const PLUGIN_VERSION = '0.13.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -765,7 +765,7 @@ window.__ModuleLoader__.load({
     // ---- 本地实验准备 ------------------------------------------------------------
 
     const PREP_STEPS = [
-      ['algorithm', '1 算法与目标', '选搜索循环、target、区域与目标'],
+      ['algorithm', '1 算法与目标', '选算法；原生循环再选 target、区域与目标'],
       ['config', '2 配置', '全局 / recipe / 覆盖 / 生效值'],
       ['seed', '3 种子', '文件或文本，按行截取'],
       ['samples', '4 样本', '按角色绑定样本，预览内容'],
@@ -834,6 +834,7 @@ window.__ModuleLoader__.load({
         experimentName: '', target: target, component: '', loop: loop,
         recipe: recipe, control: false, evalRole: '', goal: '', userRules: [],
         seed: {}, samples: {}, override: { params: {}, budget: {}, seed: 0 },
+        algorithmKind: 'loop', policyId: '', scenarioPath: '',
       }
     }
 
@@ -1002,7 +1003,8 @@ window.__ModuleLoader__.load({
     function PrepCommands(props) {
       const commands = props.commands || {}
       const [notice, setNotice] = React.useState('')
-      const order = [['init', '建实验状态'], ['next', '取下一个动作'],
+      const order = [['run', '运行提案搜索'],
+                     ['init', '建实验状态'], ['next', '取下一个动作'],
                      ['apply', '回写 evaluate 结果'],
                      ['applyReflect', '回写 reflect/merge 文本'],
                      ['applyOptimize', '回写 optimize 工具结果'],
@@ -1120,6 +1122,9 @@ window.__ModuleLoader__.load({
         return h('div', { class: 'rsi-prep' }, h('p', { class: 'rsi-text' }, '正在读取准备数据…'))
       }
 
+      const policies = boot.proposalPolicies || []
+      const isPolicy = draft.algorithmKind === 'policy'
+      const currentPolicy = policies.find(function (item) { return item.id === draft.policyId })
       const loops = boot.loops.filter(function (loop) {
         return loop.targets.indexOf(draft.target) >= 0
       })
@@ -1154,7 +1159,17 @@ window.__ModuleLoader__.load({
           return item.loop === loopId
         }) || {}).id || '')
         setConfigRecipe(nextRecipe)
-        patch({ loop: loopId, recipe: nextRecipe })
+        setGenerated(null)
+        patch({ algorithmKind: 'loop', policyId: '', loop: loopId, recipe: nextRecipe })
+      }
+
+      function setAlgorithm(value) {
+        if (value.indexOf('policy:') === 0) {
+          setGenerated(null)
+          patch({ algorithmKind: 'policy', policyId: value.slice(7), loop: '', recipe: '' })
+          return
+        }
+        setLoop(value)
       }
 
       function loadConfig(kind, recipeId) {
@@ -1340,7 +1355,71 @@ window.__ModuleLoader__.load({
         const canControl = Boolean(current && current.kind === 'search')
         const target = boot.targets.find(function (item) { return item.id === draft.target })
         const region = boot.regions.find(function (item) { return item.id === draft.component })
-        return h('div', null,
+        const algorithmValue = isPolicy ? 'policy:' + String(draft.policyId || '') : draft.loop
+        const algorithmSelect = h('label', { class: 'rsi-field' },
+          h('span', null, '算法'),
+          h('select', {
+            class: 'rsi-select', value: algorithmValue,
+            onChange: function (event) { setAlgorithm(event.target.value) },
+          },
+          h('optgroup', { label: '搜索循环' },
+            h('option', { value: '' }, '（先选循环）'),
+            loops.map(function (item) {
+              return h('option', { key: item.id, value: item.id },
+                item.id + ' · ' + prepWord(PREP_LOOP_KIND_LABEL, item.kind)
+                + ' · v' + item.version)
+            })),
+          policies.length ? h('optgroup', { label: '非原生策略' },
+            policies.map(function (item) {
+              return h('option', { key: 'policy:' + item.id, value: 'policy:' + item.id },
+                item.label + '（独立命令）')
+            })) : null),
+        )
+        if (isPolicy) {
+          return h('div', null, algorithmSelect,
+            currentPolicy ? h('p', { class: 'rsi-hint' },
+              String(currentPolicy.description)) : null,
+            h('p', { class: 'rsi-hint' },
+              '非原生策略不生成 ExperimentSpec，也不使用 Seed/样本角色；场景文件自带候选与评分。'),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '场景文件路径（JSON，相对检出）'),
+              h('input', {
+                class: 'rsi-input', value: draft.scenarioPath || '',
+                placeholder: '例如 examples/alphaevolve-scenario.json',
+                onChange: function (event) { patch({ scenarioPath: event.target.value }) },
+              }),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '实验名'),
+              h('input', {
+                class: 'rsi-input', value: draft.experimentName,
+                placeholder: '留空则按草稿摘要生成 id',
+                onChange: function (event) { patch({ experimentName: event.target.value }) },
+              }),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '实验目标'),
+              h('textarea', {
+                class: 'rsi-textarea rsi-textarea-sm', value: draft.goal,
+                placeholder: '会写进任务卡',
+                onChange: function (event) { patch({ goal: event.target.value }) },
+              }),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '用户补充规则（一行一条）'),
+              h('textarea', {
+                class: 'rsi-textarea rsi-textarea-sm',
+                value: (draft.userRules || []).join('\n'),
+                onChange: function (event) {
+                  patch({ userRules: event.target.value.split('\n')
+                    .map(function (item) { return item.trim() })
+                    .filter(Boolean) })
+                },
+              }),
+            ),
+          )
+        }
+        return h('div', null, algorithmSelect,
           h('div', { class: 'rsi-two' },
             h('label', { class: 'rsi-field' },
               h('span', null, '目标 target'),
@@ -1368,33 +1447,19 @@ window.__ModuleLoader__.load({
             + (target.evalReady ? '（已实现）' : '（未实现，标 exploratory）')
             + ' · 权级 ' + String(target.authority)) : null,
           region ? h('p', { class: 'rsi-hint' }, String(region.description || '')) : null,
-          h('div', { class: 'rsi-two' },
-            h('label', { class: 'rsi-field' },
-              h('span', null, '搜索循环 / 算法'),
-              h('select', {
-                class: 'rsi-select', value: draft.loop,
-                onChange: function (event) { setLoop(event.target.value) },
-              }, h('option', { value: '' }, '（先选循环）'),
-                loops.map(function (item) {
-                  return h('option', { key: item.id, value: item.id },
-                    item.id + ' · ' + prepWord(PREP_LOOP_KIND_LABEL, item.kind)
-                    + ' · v' + item.version)
-                })),
-            ),
-            h('label', { class: 'rsi-field' },
-              h('span', null, 'recipe'),
-              h('select', {
-                class: 'rsi-select', value: draft.recipe,
-                onChange: function (event) {
-                  setConfigRecipe(event.target.value)
-                  patch({ recipe: event.target.value })
-                },
-              }, h('option', { value: '' }, '（不用 recipe）'),
-                recipes.map(function (item) {
-                  return h('option', { key: item.id, value: item.id },
-                    item.id + ' · ' + String(item.description || ''))
-                })),
-            ),
+          h('label', { class: 'rsi-field' },
+            h('span', null, 'recipe'),
+            h('select', {
+              class: 'rsi-select', value: draft.recipe,
+              onChange: function (event) {
+                setConfigRecipe(event.target.value)
+                patch({ recipe: event.target.value })
+              },
+            }, h('option', { value: '' }, '（不用 recipe）'),
+              recipes.map(function (item) {
+                return h('option', { key: item.id, value: item.id },
+                  item.id + ' · ' + String(item.description || ''))
+              })),
           ),
           current ? h('p', { class: 'rsi-hint' },
             '需要的样本角色：' + (current.roles || []).join('、')
@@ -1451,20 +1516,14 @@ window.__ModuleLoader__.load({
             '同时跑一个对照臂（baseline）'
             + (canControl ? '' : '（只有搜索循环可用）'),
           ),
-          (boot.proposalPolicies || []).length ? h('div', { class: 'rsi-prep-block' },
-            h('h4', { class: 'rsi-h4' }, '提案搜索策略（不能作 arms 臂）'),
-            boot.proposalPolicies.map(function (item) {
-              return h('div', { key: item.id, class: 'rsi-hint' },
-                h('strong', null, String(item.label)),
-                '：' + String(item.description),
-                h('pre', { class: 'rsi-pre rsi-pre-sm' }, String(item.command)),
-              )
-            }),
-          ) : null,
         )
       }
 
       function renderConfig() {
+        if (isPolicy) {
+          return h('p', { class: 'rsi-hint' },
+            '非原生策略没有 recipe/ExperimentSpec 配置；策略参数写在场景文件的 alphaevolve 段。')
+        }
         const tabs = [
           ['global', '全局配置'], ['recipe', '算法 recipe'],
           ['override', '实验覆盖'], ['effective', '生效值'],
@@ -1576,6 +1635,10 @@ window.__ModuleLoader__.load({
       }
 
       function renderSeed() {
+        if (isPolicy) {
+          return h('p', { class: 'rsi-hint' },
+            '非原生策略的候选由场景文件提供，不需要 Seed；准备页不生成 seed 文本。')
+        }
         const seed = draft.seed || {}
         return h('div', null,
           h('div', { class: 'rsi-prep-tabs' },
@@ -1658,6 +1721,10 @@ window.__ModuleLoader__.load({
       }
 
       function renderSamples() {
+        if (isPolicy) {
+          return h('p', { class: 'rsi-hint' },
+            '非原生策略的场景文件自带候选与评分，不需要在样本库里绑定 train/dev/eval。')
+        }
         const activeRole = activeSampleRole()
         return h('div', null,
           h('div', { class: 'rsi-prep-tabs' }, roles.map(function (role) {
@@ -1710,6 +1777,35 @@ window.__ModuleLoader__.load({
       }
 
       function renderCheck() {
+        if (isPolicy) {
+          return h('div', null,
+            h('div', { class: 'rsi-actions' },
+              h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
+                            disabled: busy !== '', onClick: generate },
+                '生成运行任务卡'),
+            ),
+            h('label', { class: 'rsi-check' },
+              h('input', {
+                type: 'checkbox', checked: Boolean(draft.overwrite),
+                onChange: function (event) { patch({ overwrite: event.target.checked }) },
+              }),
+              '覆盖同名准备包',
+            ),
+            generated ? h('div', { class: 'rsi-prep-block' },
+              h('h4', { class: 'rsi-h4' }, '已生成运行任务卡'),
+              h('p', { class: 'rsi-hint' }, String(generated.dir || '')),
+              h('ul', { class: 'rsi-list-plain' },
+                Object.keys(generated.files || {}).map(function (key) {
+                  const path = String(generated.files[key])
+                  return h('li', { key: key }, path.split('/').pop())
+                })),
+              h('h4', { class: 'rsi-h4' }, '运行命令'),
+              h(PrepCommands, { commands: generated.commands }),
+              h('h4', { class: 'rsi-h4' }, '任务卡'),
+              h('pre', { class: 'rsi-pre' }, String(generated.task || '')),
+            ) : null,
+          )
+        }
         return h('div', null,
           h('div', { class: 'rsi-actions' },
             h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',

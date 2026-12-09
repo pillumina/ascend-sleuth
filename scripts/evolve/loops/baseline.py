@@ -5,6 +5,8 @@
 的组合语义一致，但作为搜索循环注册，实验层不用为对照臂写特例。
 """
 
+# 接入验收见 loops/registry.py 的「接入验收」注释。
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
