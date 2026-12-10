@@ -5978,6 +5978,48 @@ namespaces:
       - clip_grads.py
       file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1761.yaml
       hash: 0e24742710da
+    - id: MSLLM-1766
+      title: '未装 triton 的环境 import mindspeed_llm/ops/triton/triton_swiglu_with_limit 报 ModuleNotFoundError:
+        No module named ''triton''：模块顶层 import triton 缺防护，比照 mhc_pre 加 try/e…'
+      category: interrupt
+      tags:
+      - triton
+      - import-error
+      - optional-dependency
+      - missing-guard
+      - mhc
+      - startup-failure
+      compat: mindspeed-llm master
+      confidence:
+        score: 0.6
+      symptoms:
+      - '环境未安装 triton 时加载 mindspeed_llm/ops/triton/triton_swiglu_with_limit，报 ModuleNotFoundError: No
+        module named ''triton''，启动中断'
+      sig: []
+      tok:
+      - TRITON_AVAILABLE
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1766.yaml
+      hash: 45a02b5fa063
+    - id: MSLLM-1775
+      title: DeepSeek V4 Flash LoRA 权重加载后算子编译报缺 cann_ops_transformer：新 CANN 包自带该组件、手动安装旧自定义算子包致冲突，不再额外安装即修复
+      category: interrupt
+      tags:
+      - cann-version
+      - operator-package
+      - cann-ops-transformer
+      - version-mismatch
+      - lora
+      - startup-failure
+      compat: mindspeed-llm; cann 9.2.0-beta.1
+      confidence:
+        score: 0.5
+      symptoms:
+      - 双机 A2（910B，CANN 9.2.0-beta.1）DeepSeek V4 Flash LoRA 微调，TP1 PP2 EP8，权重加载完成后算子包编译阶段报缺少 cann_ops_transformer
+      sig: []
+      tok:
+      - 9.2.0
+      file: knowledge/training/mindspeed-llm/interrupt/MSLLM-1775.yaml
+      hash: 43a3201bce58
     - id: MSLLM-1783
       title: FSDP2 开 mxfp8 量化（--model.quant_recipe_name mxfp8）启动报 AttributeError：mxfp8 路径迁移到 FSDPTurbo
         包后，本地 QuantizeConfig 字段名与上游不配套（recipe_name/quant_converters/apply_modu…
@@ -6602,6 +6644,29 @@ namespaces:
       - '1.0'
       file: knowledge/training/mindspeed-llm/precision/MSLLM-1818.yaml
       hash: b930887f5373
+    - id: MSLLM-1841
+      title: GLM5.2 SFT 开 --mtp-num-layers 后 mtp_1 loss 为 NaN 且日志不打印：GLM5.2 尚未适配 MTP，multi_token_prediction.py
+        num_tokens=0 除零致 NaN
+      category: precision
+      tags:
+      - mtp
+      - loss-nan
+      - glm
+      - feature-gap
+      - division-by-zero
+      - code-bug
+      compat: mindspeed-llm master; cann 9.1.0
+      confidence:
+        score: 0.5
+      symptoms:
+      - GLM5.2 SFT 脚本开 --mtp-num-layers 1 --mtp-loss-scaling-factor 0.3，MTP block 构建成功（日志打印 mtp block
+        参数量）但日志不打印 mtp_1 loss，仅见 l…
+      sig: []
+      tok:
+      - '0.3'
+      - multi_token_prediction.py
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1841.yaml
+      hash: cc04906177ca
     - id: MSLLM-1909
       title: MindIO TFT 快速恢复 rollback 阶段补记训练日志时各 rank 按本地 args.iteration 与 loss 缓存独立判定：同一步各 rank 停点不同则一部分进日志修复、一部分跳过，模型并行
         collective 不一致；或输出 rank 已打印 loss 但未更新 args.iteratio…
@@ -6646,6 +6711,29 @@ namespaces:
       tok: []
       file: knowledge/training/mindspeed-llm/precision/MSLLM-1933.yaml
       hash: 7ba152e47302
+    - id: MSLLM-1945
+      title: 'Megatron-Core 0.18 + DualPipeV 训练日志只打迭代耗时与 grad norm、缺 LM 与 MTP loss：训练模块保留原始 printer 未走补丁版且
+        avg > 0.0 过滤吞零值，PR #5190 修复'
+      category: precision
+      tags:
+      - loss-display
+      - dualpipev
+      - megatron-core-018
+      - mtp
+      - logging
+      - deepseek-v3
+      compat: mindspeed-llm; megatron-core 0.18
+      confidence:
+        score: 0.6
+      symptoms:
+      - Megatron-Core 0.18 开 DualPipeV（DeepSeek-V3 + MTP）训练，迭代日志只有 iteration timing 与 gradient norm，不打印
+        LM loss 与 MTP loss
+      sig: []
+      tok:
+      - '0.0'
+      - '0.18'
+      file: knowledge/training/mindspeed-llm/precision/MSLLM-1945.yaml
+      hash: 2251791fcc33
     - id: MSLLM-FA-MASK-GRADNAN
       title: 256卡 Qwen3-235B 长序列 SFT GradNorm 出现 NaN/Inf：sparsemode=0 下 pre_tockens 默认值 65536 小于序列长度 131072，causal
         mask 由三角下全计算退化为 band、attention 只能看到有限数据，反向逐层放大
