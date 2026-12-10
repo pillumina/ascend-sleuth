@@ -1,0 +1,73 @@
+# MSLLM-1766 —— triton_swiglu_with_limit 顶层 import triton 无防护：未装 triton 的环境 import 该模块即 ModuleNotFoundError，比照同目录 mhc_pre 的 try/except 防护补齐（PR !4933 已合入）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1766（2 评论；报告者给出修复 PR !4933，merged）
+# 转正：knowledge-groom 2026-12-11（人工决定 new_pattern；按复核意见修正草稿内容）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list 候选 MSLLM-1805（mindspore 启动 ModuleNotFoundError：上游 commit 删除 ckpt-v1 模块）、MSLLM-1707（LoRA 启动算子重复注册 / ModuleNotFoundError：CANN 版本不配套）已全量比对：三者同为 import/加载失败，但 1805 根因是上游删模块、1707 根因是 CANN 版本不配套，本条根因是可选依赖 triton 缺 import 防护（代码缺陷），root_cause 与 fix 无重叠
+
+cases:
+  - id: MSLLM-1766
+    title: "未装 triton 的环境 import mindspeed_llm/ops/triton/triton_swiglu_with_limit 报 ModuleNotFoundError: No module named 'triton'：模块顶层 import triton 缺防护，比照 mhc_pre 加 try/except TRITON_AVAILABLE 防护修复（PR !4933）"
+
+    category: interrupt
+    tags: [triton, import-error, optional-dependency, missing-guard, mhc, startup-failure]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master"]           # 修复合入 master（PR !4933）；受影响为合入前的 master，issue 未给具体版本号
+
+    investigation_quality: medium    # issue 只给代码审查结论与截图，无完整复现日志
+    symptoms:
+      - "环境未安装 triton 时加载 mindspeed_llm/ops/triton/triton_swiglu_with_limit，报 ModuleNotFoundError: No module named 'triton'，启动中断"
+      - "同目录 mhc_pre 算子有 triton 导入防护（try/except 置 TRITON_AVAILABLE），该模块没有，行为不一致"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1766
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1766"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/4933（merged；变更 mindspeed_llm/ops/triton/triton_swiglu_with_limit.py）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1766 + PR !4933（merged；对 triton_swiglu_with_limit.py 顶层 import triton 加 try/except，置 TRITON_AVAILABLE 标志）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -nE 'import triton|TRITON_AVAILABLE' mindspeed_llm/ops/triton/triton_swiglu_with_limit.py"
+        rank_selector: all_failed
+        expected: "regex:.*import triton"
+      fallback:
+        command_template: "grep -E \"No module named 'triton'\" {{log_path}}"
+        rank_selector: all_failed
+        expected: "regex:.*No module named 'triton'.*"
+
+    diagnosis:
+      - step: 1
+        check: "环境是否未安装 triton（pip show triton 无结果）？启动是否报 ModuleNotFoundError: No module named 'triton'？"
+        expected: "是 → 检查报错栈指向的模块"
+      - step: 2
+        check: "报错栈是否指向 mindspeed_llm/ops/triton/triton_swiglu_with_limit.py 的顶层 import triton？"
+        expected: "是 → 该模块缺导入防护，命中本 case"
+      - step: 3
+        check: "对照 mindspeed_llm/ops/triton/ 下 mhc_pre 等模块是否已有 try/except import triton 防护（TRITON_AVAILABLE 标志）？"
+        expected: "是 → 只有本模块漏防护，属代码缺陷，非环境必装项问题"
+      - step: 4
+        check: "修复：升级到含 PR !4933 的 master；或环境内安装 triton 临时规避？"
+        expected: "升级为既定修复；装 triton 为规避路径。未装 triton 时模块可导入，但需要该 triton 算子的路径仍不可用"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: code-patch             # PR !4933 已合入 master（+109/-103，1 文件）
+
+    root_cause: >
+      mindspeed_llm/ops/triton/triton_swiglu_with_limit.py 在模块顶层直接 import triton，
+      没有像同目录 mhc_pre 那样加 try/except 导入防护；triton 是可选依赖，未安装 triton
+      的环境一加载该模块即抛 ModuleNotFoundError，启动中断。属代码缺陷，不是环境配置错误。
+
+    fix: >
+      升级到含 PR !4933 的 master：顶层 import 改为 try/except ImportError，
+      TRITON_AVAILABLE 为 False 时 triton 内核函数不定义；未装 triton 的环境
+      模块可正常导入，走到需要该 triton 算子的路径才会失败（PR 不提供非 triton
+      的等价实现）。临时规避：在环境内安装 triton。
+    rollback: "保留未装 triton 的环境（错误复现）"
