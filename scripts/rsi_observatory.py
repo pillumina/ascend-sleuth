@@ -660,6 +660,37 @@ def find_target(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
     raise ObservatoryNotFound("store 里没有 experiment {!r}".format(key))
 
 
+def proposal_change_summary(proposal: Dict[str, Any]) -> Dict[str, Any]:
+    artifact = dict_of(proposal.get("artifact"))
+    diff = text_of(artifact.get("diff"))
+    additions, deletions = [], []
+    in_hunk = False
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+            continue
+        if line.startswith("@@"):
+            in_hunk = True
+            continue
+        if not in_hunk and line.startswith(("+++", "---")):
+            continue
+        if line.startswith("+"):
+            additions.append(line[1:])
+        elif line.startswith("-"):
+            deletions.append(line[1:])
+    return {
+        "basis": "recorded-diff" if diff else "missing",
+        "description": text_of(proposal.get("summary")),
+        "expected": text_of(proposal.get("expected")),
+        "files": list(artifact.get("files") or []),
+        "addedLines": len(additions), "removedLines": len(deletions),
+        "addedPreview": [line[:240] for line in additions[:6]],
+        "removedPreview": [line[:240] for line in deletions[:6]],
+        "previewTruncated": len(additions) > 6 or len(deletions) > 6
+        or any(len(line) > 240 for line in additions[:6] + deletions[:6]),
+    }
+
+
 def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
                  source: Dict[str, Any]) -> Dict[str, Any]:
     target = find_target(rows, key)
@@ -671,6 +702,8 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         history = [target]
 
     proposal, proposal_truncated = clip_text(dict_of(data.get("proposal")))
+    if proposal:
+        proposal["changeSummary"] = proposal_change_summary(dict_of(data.get("proposal")))
     record, record_truncated = clip_text(dict_of(data.get("experiment")))
     conclusion, conclusion_truncated = clip_text(dict_of(data.get("conclusion")))
     rollout, rollout_truncated = clip_text(dict_of(data.get("rollout")))

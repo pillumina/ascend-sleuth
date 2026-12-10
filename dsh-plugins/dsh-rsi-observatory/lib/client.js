@@ -519,6 +519,7 @@ window.__ModuleLoader__.load({
       const artifact = proposal.artifact && typeof proposal.artifact === 'object' ? proposal.artifact : {}
       const files = Array.isArray(artifact.files) ? artifact.files : []
       const diff = typeof artifact.diff === 'string' ? artifact.diff : ''
+      const change = proposal.changeSummary || null
       if (!proposal || Object.keys(proposal).length === 0) {
         return h('div', { class: 'rsi-empty' }, COPY.noProposal)
       }
@@ -536,6 +537,16 @@ window.__ModuleLoader__.load({
       ]
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '改动提案'),
+        h('p', { class: 'rsi-text' }, String(proposal.summary || '未记录改动说明')),
+        change ? h('section', null,
+          h('h4', null, '实际改动'),
+          change.basis === 'missing' ? h('p', null, '未记录 Diff，无法核对具体改动。')
+            : h('div', null,
+              h('p', null, '新增 ' + change.addedLines + ' 行，删除 ' + change.removedLines + ' 行。以下摘自记录的 Diff。'),
+              change.removedPreview.length ? h('div', null, h('strong', null, '删除'), h('pre', null, change.removedPreview.join('\n'))) : null,
+              change.addedPreview.length ? h('div', null, h('strong', null, '新增'), h('pre', null, change.addedPreview.join('\n'))) : null,
+              change.previewTruncated ? h('p', null, '摘要已截取；展开改动内容查看记录。') : null),
+          h('p', null, '预期收益：' + String(change.expected || '未记录') + '。实际收益请查看关联实验的独立评估结论。')) : null,
         h('dl', { class: 'rsi-kv' }, rows.map(function (row) {
           return h('div', { class: 'rsi-kv-row', key: row[0] },
             h('dt', null, row[0]), h('dd', null, row[1]))
