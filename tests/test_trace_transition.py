@@ -374,6 +374,56 @@ class WriterTest(_TraceCase):
         # 回报不改状态（那是另一条轴）
         self.assertEqual(doc["status"], "resolved")
 
+    def test_field_report_sets_confirmed_at_and_keeps_case(self):
+        # diagnosis-trace.md 要求确认后 feedback 三字段齐全：case 保持原值，
+        # outcome 跟着这次回报改，confirmed_at 记这次确认的时刻。
+        self.make(status="resolved", extra=(
+            'feedback:\n'
+            '  case: "VLLM-ASC-1"\n'
+            '  outcome: pending\n'
+            '  confirmed_at: ""\n'))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report"))
+        doc = self.load()
+        self.assertEqual(doc["feedback"]["case"], "VLLM-ASC-1")
+        self.assertEqual(doc["feedback"]["outcome"], "resolved")
+        self.assertRegex(str(doc["feedback"]["confirmed_at"]), r"^\d{4}-\d{2}-\d{2}T")
+
+    def test_field_report_fills_missing_case_from_active_case(self):
+        # 命中 case 的单若 feedback.case 还是空，回报时按 active_case 补上：
+        # 条目结算与 trace_entry_activity 都按 feedback.case 归属。
+        self.make(status="resolved", extra=(
+            'active_case: "VLLM-ASC-1"\n'
+            'feedback:\n'
+            '  case: ""\n'
+            '  outcome: pending\n'
+            '  confirmed_at: ""\n'))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report"))
+        doc = self.load()
+        self.assertEqual(doc["feedback"]["case"], "VLLM-ASC-1")
+        self.assertEqual(doc["feedback"]["outcome"], "resolved")
+
+    def test_review_requires_reports(self):
+        # 没有回报记录就没有可复核的对象：早拒，别落一条无依据的 verdict。
+        self.make(status="resolved")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(field="review", verdict="report_revision", review_note="x"))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_block_mapping_serializes_unquoted_datetime(self):
+        # 手写 trace 里 confirmed_at 没加引号会被 PyYAML 解析成 datetime；
+        # block_mapping 要像 list_block 一样先归成字符串，否则回报写不进去（E_IO）。
+        import datetime
+        body = tt.block_mapping("feedback", {
+            "case": "VLLM-ASC-1", "outcome": "pending",
+            "confirmed_at": datetime.datetime(
+                2026, 10, 30, 9, 0, 0,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=8))),
+        })
+        self.assertIn('confirmed_at: "2026-10-30T09:00:00+08:00"', body)
+
     def test_vendor_report_does_not_touch_outcome(self):
         self.make(status="resolved")
         tt.apply_transition(ROOT, self.traces, "s1",
@@ -429,10 +479,14 @@ class WriterTest(_TraceCase):
         self.assertEqual(doc["status"], "resolved")
 
     def test_review_invalid_verdict_rejected(self):
+        # 先有一条回报，才走得到 verdict 词表校验（没有 reports 时更早被守卫拒掉）。
         self.make(status="resolved")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="other_way"))
         with self.assertRaises(tt.Fail) as ctx:
             tt.apply_transition(ROOT, self.traces, "s1", args(field="review", verdict="bogus"))
         self.assertEqual(ctx.exception.code, "E_SCHEMA")
+        self.assertIn("复核结论不在词表里", str(ctx.exception))
 
     def test_dry_run_does_not_write(self):
         path = self.make()

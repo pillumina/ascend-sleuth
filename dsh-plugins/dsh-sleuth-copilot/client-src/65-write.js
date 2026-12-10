@@ -48,6 +48,7 @@
       if (p.kind === 'reopen') statusText = '进行中（in_progress）'
       else if (p.kind === 'sedimented') statusText = '不改状态，只改沉淀状态'
       else if (p.kind === 'backfill-ending') statusText = '不改状态，只补记收尾方式'
+      else if (p.kind === 'report') statusText = '不改状态，只写回报'
       else statusText = (STATUS_LABEL[target] || target || '未指定') + '（' + target + '）'
       const fields = []
       const addField = (name, value) => {
@@ -63,6 +64,11 @@
       if (p.kind === 'sedimented') {
         addField('sedimented.state', p.state)
         addField('sedimented.case_id', p.caseId)
+      }
+      if (p.kind === 'report') {
+        addField('report.source', p.reportSource)
+        addField('report.result', p.reportResult)
+        addField('report.note', p.reportNote)
       }
       // payload 的键名按 trace_transition.py 的 --payload-base64 映射来：`kind` 是收尾方式，
       // 动作类型由命令行标志表达。`handed_to` / `duplicate_of` 是脚本认识的写法。
@@ -82,6 +88,11 @@
       } else if (p.kind === 'backfill-ending') {
         flags.push('--backfill-ending')
         addEnding()
+      } else if (p.kind === 'report') {
+        flags.push('--field report')
+        body.report_source = String(p.reportSource || '')
+        body.report_result = String(p.reportResult || '')
+        if (p.reportNote) body.report_note = String(p.reportNote)
       } else {
         if (p.kind === 'correct-ending') flags.push('--correct-ending')
         body.to = target
@@ -112,7 +123,7 @@
     }
 
     function WriteForm(props) {
-      const { form, row, onSubmit, onCancel, busy, error } = props
+      const { form, row, onSubmit, onCancel, busy, error, canWrite, disabledReason } = props
       const [values, setValues] = React.useState(() => {
         const initial = {}
         for (const field of form.fields) {
@@ -159,7 +170,9 @@
       // 打开表单后焦点落在第一个可见输入位：否则旧按钮被卸载、焦点回 body，
       // 状态条上的 Esc 收不到，键盘用户要 Tab 从页首重走。
       const firstVisible = form.fields.find((field) => !field.showWhen || field.showWhen(values)) || null
+      const readonly = canWrite === false
       return h('form', { className: 'scp-form', onSubmit: submit },
+        readonly ? h('div', { className: 'scp-form-hint' }, disabledReason || tr('write.disabled')) : null,
         form.note ? h('div', { className: 'scp-form-hint' }, form.note) : null,
         form.fields.map((field) => {
           if (field.showWhen && !field.showWhen(values)) return null
@@ -213,12 +226,12 @@
             field.hint ? h('span', { className: 'scp-form-hint', id: hintId }, field.hint) : null)
         }),
         preview ? h('div', { className: 'scp-preview' },
-          h('span', { className: 'scp-preview-label' }, tr('form.preview')),
+          h('span', { className: 'scp-preview-label' }, tr('form.effect')),
           h('pre', { className: 'scp-preview-text' }, preview)) : null,
         error || localError ? h('div', { className: 'scp-form-error', role: 'alert' }, error || localError) : null,
         h('div', { className: 'scp-form-actions' },
           h('button', { type: 'button', className: 'scp-btn scp-btn--ghost', onClick: onCancel }, tr('form.cancel')),
-          h('button', { type: 'submit', className: 'scp-btn scp-btn--primary', disabled: busy },
+          h('button', { type: 'submit', className: 'scp-btn scp-btn--primary', disabled: busy || readonly },
             busy ? tr('form.busy') : (form.submitLabel || tr('form.submit')))))
     }
 
@@ -248,11 +261,30 @@
       })
       const [fallback, setFallback] = React.useState('')
 
+      // 回报表单提交即写（走 trace_transition.py 的 --field report），不再生成指令。
+      // 预览改成一句人话：写哪条记录、改不改 feedback.outcome、改不改 status。
+      function reportEffect(values) {
+        const resultKey = values && values.result ? values.result : 'from_report'
+        const fromVocab = (Array.isArray(vocab.reportResults) ? vocab.reportResults : [])
+          .find((item) => item && item.value === resultKey)
+        const fallback = REPORT_OUTCOME_TEXT[resultKey] || REPORT_OUTCOME_TEXT.from_report
+        const meta = fromVocab || fallback
+        const label = String(meta.label || resultKey)
+        if (values && values.source === 'vendor') {
+          return tr('feedback.effectVendor', { label: label })
+        }
+        const outcomeKey = String(meta.outcome || fallback.outcome || '')
+        const fromOutcomes = (Array.isArray(vocab.outcomes) ? vocab.outcomes : [])
+          .find((item) => item && item.value === outcomeKey)
+        const outcomeLabel = (fromOutcomes && fromOutcomes.label) || OUTCOME_LABEL[outcomeKey] || outcomeKey
+        return tr('feedback.effect', { label: label, outcome: outcomeLabel })
+      }
+
       function feedbackForm() {
         return {
           kind: 'feedback',
           title: tr('action.feedback'),
-          submitLabel: tr('form.fill'),
+          submitLabel: tr('form.record'),
           fields: [
             {
               name: 'result', type: 'select', label: tr('form.result'),
@@ -272,7 +304,7 @@
               placeholder: tr('form.noteHint'),
             },
           ],
-          preview: (values) => feedbackInstruction(row, values, vocab),
+          preview: (values) => reportEffect(values),
         }
       }
 
@@ -463,11 +495,18 @@
             row,
             busy,
             error,
+            canWrite,
+            disabledReason,
             // 取消与右上关闭键同一语义：收起整个浮层。旧行为是退回「更多操作」列表，读者要点两次才关得掉。
             onCancel: () => { if (onClose) onClose(); else setForm(null) },
             onSubmit: (values) => {
               if (form.kind === 'feedback') {
-                fillAndClose(feedbackInstruction(row, values, vocab))
+                run({
+                  kind: 'report',
+                  reportSource: values.source === 'vendor' ? 'vendor' : 'field',
+                  reportResult: values.result || 'from_report',
+                  reportNote: String(values.note || ''),
+                }, tr('write.doneReport'))
                 return
               }
               if (form.kind === 'close:resolved') {
@@ -554,6 +593,7 @@
         settleItems.push({
           key: 'feedback',
           label: tr('action.feedbackForm'),
+          disabled: !canWrite,
           onSelect: () => openForm(feedbackForm()),
         })
       }
