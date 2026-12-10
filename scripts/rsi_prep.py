@@ -62,6 +62,7 @@ from evolve.samples import SampleStore, StoreError, sample_digest  # noqa: E402
 from evolve.targets.registry import TARGETS, get_target  # noqa: E402
 
 import sleuth_config as SC  # noqa: E402
+from evolve import workbench_attribution  # noqa: E402
 
 PREP_SCHEMA = "rsi-prep-v1"
 VALIDATION_SCHEMA = "rsi-validation-v1"
@@ -1074,6 +1075,7 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
     manifest = {
         "schema": PREP_SCHEMA,
         "kind": "policy",
+        "attribution": workbench_attribution.binding(base, draft),
         "id": prep_id,
         "policy": policy_id,
         "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -1114,6 +1116,10 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
 
 def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    try:
+        attribution = workbench_attribution.binding(base, draft)
+    except ValueError as exc:
+        raise PrepError("E_ATTRIBUTION", str(exc)) from exc
     if str(draft.get("algorithmKind") or "loop") == "policy":
         return _generate_policy(root, base, draft)
     target_id = str(draft.get("target") or "")
@@ -1306,6 +1312,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "userRules": [str(item).strip() for item in draft.get("userRules") or []
                       if str(item).strip()],
         "specSha256": sha256_text(spec_text),
+        "attribution": attribution,
         "seedSha256": seed_sha,
         "policySha256": sha256_text(policy_text),
         "samples": sample_digests,
@@ -1872,6 +1879,10 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                         warnings.append(f"样本 {sample_id} 已不在样本库，载入后需要重选。")
         except StoreError:
             pass
+    recorded_attribution = manifest.get("attribution")
+    if isinstance(recorded_attribution, dict):
+        draft["attribution"] = {key: recorded_attribution.get(key)
+                                for key in ("id", "snapshotId", "sourceId")}
     files = row.get("files") or {}
     task_path = bundle / "AGENT-TASK.md"
     task = read_text(task_path) if task_path.is_file() else ""
@@ -2396,6 +2407,9 @@ def experiment_id_from_spec(root: Path, base: Path, payload: Dict[str, Any]) -> 
 # ---------------------------------------------------------------- 入口
 
 ACTIONS = {
+    "traces": lambda root, base, payload: workbench_attribution.catalog(root),
+    "attribute": lambda root, base, payload: workbench_attribution.analyze(root, base, payload.get("traces")),
+    "attributions": lambda root, base, payload: workbench_attribution.history(base),
     "bootstrap": lambda root, base, payload: action_bootstrap(root, base),
     "read": action_read,
     "validate": action_validate,

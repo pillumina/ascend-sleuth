@@ -2056,7 +2056,72 @@ window.__ModuleLoader__.load({
 
     // ---- 运行记录与工作台 ------------------------------------------------------
 
+    function AttributionPanel(props) {
+      const [traces, setTraces] = React.useState([])
+      const [selected, setSelected] = React.useState([])
+      const [results, setResults] = React.useState([])
+      const [error, setError] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      React.useEffect(function () {
+        let alive = true
+        Promise.all([prepRpc(props.sessionId, 'traces'), prepRpc(props.sessionId, 'attributions')])
+          .then(function (data) {
+            if (!alive) return
+            if (!data[0].ok || !data[1].ok) throw new Error('归因材料读取失败')
+            setTraces(data[0].traces || [])
+            setResults(data[1].results || [])
+            if ((data[1].errors || []).length) setError('部分历史归因文件无法读取')
+          }).catch(function (failure) { if (alive) setError(String(failure.message || failure)) })
+        return function () { alive = false }
+      }, [props.sessionId])
+      async function analyze() {
+        setBusy(true)
+        setError('')
+        try {
+          const data = await prepRpc(props.sessionId, 'attribute', {
+            traces: traces.filter(function (item) { return selected.indexOf(item.id) >= 0 }),
+          })
+          if (!data.ok) throw new Error((data.error || {}).message || '归因失败')
+          setResults(function (current) { return [data.result].concat(current) })
+        } catch (failure) { setError(String(failure.message || failure)) }
+        finally { setBusy(false) }
+      }
+      function reuse(result, region) {
+        const draft = prepDefaultDraft(props.boot)
+        draft.target = region.target_kind || 'skill'
+        draft.component = region.region
+        draft.attribution = { id: result.id, snapshotId: result.snapshotId, sourceId: result.sourceId }
+        savePrepDraft(draft, props.boot.root)
+        props.onOpenPrepare()
+      }
+      return h('section', { class: 'rsi-card rsi-prep-card' },
+        h('h2', null, '从 Trace 找到值得改的地方'),
+        h('p', { class: 'rsi-text' }, '读取已记录的归因证据，推荐可修改区域。没有归因事件时不推断根因；材料与历史结果仅保存在本机。已知优化目标可直接新建实验。'),
+        error ? h('p', { role: 'alert' }, error) : null,
+        h('details', { open: true }, h('summary', null, '选择 Trace（' + traces.length + '）'),
+          traces.map(function (item) {
+            return h('label', { key: item.id, style: { display: 'block' } },
+              h('input', { type: 'checkbox', checked: selected.indexOf(item.id) >= 0,
+                onChange: function () { setSelected(function (current) {
+                  return current.indexOf(item.id) >= 0 ? current.filter(function (id) { return id !== item.id }) : current.concat(item.id)
+                }) } }), item.id, h('small', null, ' · ' + item.sha256.slice(0, 12)))
+          })),
+        h('button', { class: 'rsi-btn', disabled: busy || !selected.length, onClick: analyze }, busy ? '正在归因…' : '分析所选 Trace'),
+        h('h3', null, '归因历史'),
+        results.map(function (result) {
+          return h('article', { key: result.id, class: 'rsi-card rsi-prep-card' },
+            h('p', null, result.createdAt + ' · ' + result.attributions.length + ' 条 Trace'),
+            !(result.regions || []).length ? h('p', null, '没有可推荐的区域；需要补充归因证据，或直接配置实验。') : null,
+            (result.regions || []).map(function (region) {
+              return h('p', { key: region.region }, region.region + ' · ' + region.events + ' 条事件 ',
+                h('button', { class: 'rsi-btn', onClick: function () { reuse(result, region) } }, '以此区域新建实验'))
+            }),
+            h('details', null, h('summary', null, '查看证据与版本'), h('pre', null, JSON.stringify(result, null, 2))))
+        }))
+    }
+
     const MODES = [
+      { id: 'attribution', label: '归因分析' },
       { id: 'records', label: '运行记录' },
       { id: 'validation', label: '验证实验' },
       { id: 'compare', label: '对比' },
@@ -4209,7 +4274,7 @@ window.__ModuleLoader__.load({
       }, [mode, sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (mode !== 'resources' && mode !== 'validation') return undefined
+        if (mode !== 'resources' && mode !== 'validation' && mode !== 'attribution') return undefined
         let alive = true
         setBootError('')
         prepRpc(sessionId, 'bootstrap', {}).then(function (data) {
@@ -4423,6 +4488,11 @@ window.__ModuleLoader__.load({
                 refreshKey: refreshTick, onRefresh: refresh,
               })
               : null,
+            mode === 'attribution' && bootError ? h(ErrorState, { message: bootError, onRefresh: refresh }) : null,
+            mode === 'attribution' && !boot && !bootError ? h('p', null, '正在读取归因材料…') : null,
+            mode === 'attribution' && boot ? h(AttributionPanel, {
+              sessionId: sessionId, boot: boot, onOpenPrepare: function () { setMode('prepare') },
+            }) : null,
             mode === 'prepare' ? h(PrepPanel, { sessionId: sessionId }) : null,
             mode === 'resources'
               ? (bootError
