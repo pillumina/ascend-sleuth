@@ -424,8 +424,11 @@ def detected(conf_dir: str, cmd: str) -> bool:
 
 
 def skip_reason(conf_dir: str, cmd: str) -> str:
-    """自动模式判定「未安装」时，逐条给出两条检测的实际取值，让用户看出是误判还是真没装。"""
-    return f"~/{conf_dir} 不存在、PATH 上没有 {cmd}"
+    """自动模式判定「未安装」时，逐条给出实际检测过的取值，让用户看出是误判还是真没装。"""
+    reason = f"~/{conf_dir} 不存在、PATH 上没有 {cmd}"
+    if conf_dir == ".minimax":
+        reason += "、数据目录环境变量未指向存在的目录"
+    return reason
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -465,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
 
     unresolved: list[tuple[str, str]] = []
     skipped: list[str] = []
+    skipped_labels: list[str] = []
     for label, conf_dir, cmd in AGENTS:
         if conf_dir == REPO_OWNED_DIR:
             want = True  # 仓库自己的条目，任何模式都修
@@ -476,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
             want = detected(conf_dir, cmd)
         if not want:
             skipped.append(f"[跳过] {label}：{skip_reason(conf_dir, cmd)}")
+            skipped_labels.append(label)
             continue
         link = REPO_DIR / conf_dir / "skills"
         if args.check:
@@ -499,8 +504,11 @@ def main(argv: list[str] | None = None) -> int:
             print("要连未检测到的 agent 一起建：python3 scripts/enable_agent_skills.py --all")
     elif skipped and mode == "auto":
         # macOS/Linux 上不逐条打印（多数机器只装一两个 agent），但「没建」要看得见：
-        # 漏检一个 agent 时没有提示，使用者会以为链接已经建好。
-        print(f"未检测到的 agent {len(skipped)} 个，未建链接（--all 可全部建）。")
+        # 漏检一个 agent 时没有提示，使用者会以为链接已经建好。名字与数量一起给。
+        print(
+            f"未检测到的 agent {len(skipped)} 个，未建链接："
+            f"{'、'.join(skipped_labels)}（--all 可全部建）。"
+        )
 
     if os.name == "nt" and not args.check and not args.no_git_adjust:
         link = REPO_DIR / ".dsh" / "skills"

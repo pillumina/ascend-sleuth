@@ -160,9 +160,14 @@ class AgentRegistryTest(unittest.TestCase):
             data = Path(tmp) / "data"
             home.mkdir()
             data.mkdir()
-            saved = {key: os.environ.get(key) for key in (home_var, "MINIMAX_DATA_DIR")}
+            saved = {
+                key: os.environ.get(key)
+                for key in (home_var, "MINIMAX_DATA_DIR", "__MAVIS_PARENT_DATA_DIR")
+            }
             os.environ[home_var] = str(home)
             os.environ["MINIMAX_DATA_DIR"] = str(data)
+            # 另一个数据目录变量也要屏蔽：它由父进程提示，读到它时负向断言不成立。
+            os.environ.pop("__MAVIS_PARENT_DATA_DIR", None)
             try:
                 self.assertTrue(EAS.detected(".minimax", "mcode"))
                 os.environ.pop("MINIMAX_DATA_DIR")
