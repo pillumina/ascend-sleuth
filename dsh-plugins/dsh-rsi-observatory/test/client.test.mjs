@@ -203,12 +203,30 @@ test('运行记录列表覆盖试跑、验证与进行中三种行', () => {
   }))
   assert.match(text, /ui-gepa-accept/)
   assert.match(text, /算法 gepa · 取动作 · gepa（1\/2）/)
-  assert.match(text, /下一步 评分 · 决策 3 条/)
+  assert.match(text, /当前动作 评分 · 决策 3 条/)
   assert.match(text, new RegExp(trial.runId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(text, /停止：candidate pool full/)
   assert.match(text, /candidate 2 个/)
   assert.match(text, new RegExp(validation.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(text, /candidate pool full|缺少成本数据|证据不足|通过/)
+})
+
+test('运行记录区块有标题、筛选与表格列，不再靠横向卡片导航', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.RecordsPanel({
+    rows: [{ kind: 'trial', key: 'E-1', at: '2026-12-08T02:04:20+00:00',
+             item: { title: '试跑一', runId: 'x/search', primaryScore: 0.2, candidates: 2,
+                     stopReason: 'complete' } }],
+    counts: { all: 1, trial: 1, validation: 0, running: 0 },
+    filter: 'all', onFilter() {}, selectedKey: 'E-1', onSelect() {},
+  }))
+  assert.match(text, /运行记录/)
+  assert.match(text, /算法试跑 1/)
+  assert.match(text, /类型/)
+  assert.match(text, /记录/)
+  assert.match(text, /结果/)
+  assert.match(text, /试跑一/)
+  assert.match(text, /primary score 0\.2/)
 })
 
 test('运行记录空态与筛选条', () => {

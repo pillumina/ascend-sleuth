@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.16.0'
+    const PLUGIN_VERSION = '0.17.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -2413,47 +2413,55 @@ window.__ModuleLoader__.load({
       const selected = String(row.key) === String(selectedKey)
       let tone = 'muted'
       let title = ''
-      let lines = []
+      let meta = []
+      let result = ''
       if (row.kind === 'running') {
         tone = item.phase === 'done' ? 'warn' : 'run'
         title = String(item.prepId || '(未命名运行)')
-        lines = [
-          '算法 ' + String(item.loop || '—') + ' · ' + phaseLabel(item.phase) + ' · ' + armText(item),
-          (item.phase === 'done' ? '待写记录' : '下一步 ' + actionLabel(item.pendingKind))
-            + ' · 决策 ' + String(item.decisions || 0) + ' 条 · ' + formatAt(item.startedAt),
+        meta = [
+          '算法 ' + String(item.loop || '—') + ' · ' + phaseLabel(item.phase)
+            + ' · ' + armText(item),
+          '当前动作 ' + actionLabel(item.pendingKind)
+            + ' · 决策 ' + String(item.decisions || 0) + ' 条',
         ]
+        result = item.phase === 'done' ? '待写记录' : phaseLabel(item.phase)
       } else if (row.kind === 'trial') {
         tone = (item.gaps || []).length ? 'warn' : 'ok'
         title = String(item.title || item.component || '(未命名试跑)')
-        lines = [
-          String(item.runId || '—') + ' · ' + String(item.component || '—')
-            + ' · 停止：' + stopLabel(item.stopReason),
-          'primary score ' + formatScore(item.primaryScore) + ' · candidate '
-            + String(item.candidates || 0) + ' 个 · ' + formatAt(item.at),
+        meta = [
+          String(item.runId || '—') + ' · ' + String(item.component || '—'),
+          '停止：' + stopLabel(item.stopReason) + ' · candidate '
+            + String(item.candidates || 0) + ' 个',
         ]
+        result = 'primary score ' + formatScore(item.primaryScore)
       } else {
         tone = decisionTone(item.decision)
         title = String(item.title || '(未命名实验)')
-        lines = [
-          String(item.proposalId || '—') + (item.target ? ' · ' + String(item.target) : '')
-            + ' · ' + decisionLabel(item.decision),
-          formatAt(item.at),
+        meta = [
+          String(item.proposalId || '—') + (item.target ? ' · ' + String(item.target) : ''),
+          String(item.experimentId || '') + (item.paired ? ' · ' + pairedText(item.paired) : ''),
         ]
+        result = decisionLabel(item.decision)
       }
-      return h('li', { key: row.key },
+      return h('li', { key: row.key, class: 'rsi-record-item' },
         h('button', {
-          class: 'rsi-row', type: 'button',
+          class: 'rsi-record-row', type: 'button',
           'aria-current': selected ? 'true' : 'false',
           onClick: function () { onSelect(row.key) },
         },
-        h('span', { class: 'rsi-row-line' },
+        h('span', { class: 'rsi-record-kind' },
           h(Dot, { tone: tone }),
-          h('span', { class: 'rsi-row-title' }, title),
+          h('span', null, recordKindLabel(row.kind)),
         ),
-        lines.map(function (line, index) {
-          return h('span', { class: 'rsi-row-meta', key: 'm' + index }, line)
-        })),
-      )
+        h('span', { class: 'rsi-record-main' },
+          h('span', { class: 'rsi-record-title', title: title }, title),
+          meta.filter(Boolean).map(function (line, index) {
+            return h('span', { class: 'rsi-record-meta', key: 'm' + index, title: line }, line)
+          }),
+        ),
+        h('span', { class: 'rsi-record-result' }, result),
+        h('span', { class: 'rsi-record-time' }, formatAt(row.at)),
+      ))
     }
 
     function RecordList(props) {
@@ -2461,10 +2469,18 @@ window.__ModuleLoader__.load({
       const selectedKey = String(props.selectedKey || '')
       const onSelect = props.onSelect || function () {}
       const emptyText = String(props.emptyText || '还没有运行记录。')
-      if (!rows.length) return h('div', { class: 'rsi-list-empty' }, emptyText)
-      return h('ul', { class: 'rsi-list', 'aria-label': '运行记录' }, rows.map(function (row) {
-        return recordRow(row, selectedKey, onSelect)
-      }))
+      if (!rows.length) return h('div', { class: 'rsi-records-empty' }, emptyText)
+      return h('div', { class: 'rsi-record-table', role: 'group', 'aria-label': '运行记录' },
+        h('div', { class: 'rsi-record-columns', 'aria-hidden': 'true' },
+          h('span', null, '类型'),
+          h('span', null, '记录'),
+          h('span', null, '结果'),
+          h('span', null, '时间'),
+        ),
+        h('ul', { class: 'rsi-record-list' }, rows.map(function (row) {
+          return recordRow(row, selectedKey, onSelect)
+        })),
+      )
     }
 
     function RecordFilterBar(props) {
@@ -2478,6 +2494,27 @@ window.__ModuleLoader__.load({
             'aria-pressed': filter === item.id ? 'true' : 'false',
             onClick: function () { onFilter(item.id) },
           }, item.label + ' ' + String(counts[item.id] || 0))
+        }),
+      )
+    }
+
+    function RecordsPanel(props) {
+      const rows = props.rows || []
+      return h('section', { class: 'rsi-records', 'aria-labelledby': 'rsi-records-title' },
+        h('div', { class: 'rsi-records-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2', id: 'rsi-records-title' }, '运行记录 ',
+              h('span', { class: 'rsi-records-count' }, String(rows.length))),
+            h('p', { class: 'rsi-hint' },
+              '按时间倒序；点一行看详情。算法试跑用于找 candidate，验证实验才给配对结论。'),
+          ),
+          h(RecordFilterBar, {
+            filter: props.filter, counts: props.counts, onFilter: props.onFilter,
+          }),
+        ),
+        h(RecordList, {
+          rows: rows, selectedKey: props.selectedKey, onSelect: props.onSelect,
+          emptyText: props.emptyText,
         }),
       )
     }
@@ -3587,8 +3624,9 @@ window.__ModuleLoader__.load({
 
       function renderRecordDetail() {
         if (!activeRecord) {
+          if (!records.length) return null
           return h('div', { class: 'rsi-text' },
-            records.length ? '从上面的目录选一条记录。' : emptyText)
+            visible.length ? '从上表选一条记录。' : '当前筛选没有记录。')
         }
         if (activeRecord.kind === 'running') {
           return h(RunDetail, { run: activeRun || {} })
@@ -3684,7 +3722,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { class: 'rsi-body' },
-          h('nav', { class: 'rsi-side', 'aria-label': '实验目录' },
+          h('nav', { class: 'rsi-side', 'aria-label': '实验台视图' },
             h('div', { class: 'rsi-mode' }, MODES.map(function (item) {
               return h('button', {
                 key: item.id, class: 'rsi-mode-btn', type: 'button',
@@ -3692,23 +3730,16 @@ window.__ModuleLoader__.load({
                 onClick: function () { switchMode(item.id) },
               }, item.label + (item.id === 'records' ? ' ' + String(records.length) : ''))
             })),
-            mode === 'records'
-              ? h(RecordList, {
-                rows: visible, selectedKey: activeKey, onSelect: selectRecord,
-                emptyText: emptyText,
-              })
-              : h('div', { class: 'rsi-list-empty' },
-                mode === 'prepare'
-                  ? '准备页在下方：五步配置，生成实验配置包后新建会话执行。'
-                  : (mode === 'compare'
-                    ? '对比页在右侧：选择两条记录，条件与结果并列展示。'
-                    : '样本与算法在下方：只读一览与接入入口。')),
           ),
           h('main', { class: 'rsi-main' },
             phase === 'loading' ? h('div', { class: 'rsi-text' }, COPY.loading) : null,
             mode === 'records'
               ? h('div', null,
-                h(RecordFilterBar, { filter: filter, counts: filterCounts, onFilter: setFilter }),
+                h(RecordsPanel, {
+                  rows: visible, counts: filterCounts, filter: filter,
+                  selectedKey: activeKey, onSelect: selectRecord,
+                  onFilter: setFilter, emptyText: emptyText,
+                }),
                 renderRecordDetail())
               : null,
             mode === 'compare'
@@ -3806,36 +3837,49 @@ window.__ModuleLoader__.load({
       .rsi-title{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
       .rsi-sub{margin:4px 0 0;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
       .rsi-body{display:flex;flex-direction:column;gap:14px;margin-top:14px;align-items:stretch}
-      .rsi-side{position:static;display:grid;grid-template-columns:minmax(320px,auto) minmax(0,1fr);
-        align-items:center;gap:12px;min-width:0;border:1px solid var(--rsi-border);
-        border-radius:10px;padding:8px 10px;background:var(--rsi-surface);box-shadow:none}
-      .rsi-mode{display:flex;gap:4px;padding:3px;margin:0;border-radius:999px;min-width:340px;
+      .rsi-side{position:static;display:flex;align-items:center;min-width:0;border:1px solid var(--rsi-border);
+        border-radius:10px;padding:6px 8px;background:var(--rsi-surface);box-shadow:none}
+      .rsi-mode{display:flex;gap:4px;padding:3px;margin:0;border-radius:999px;width:100%;max-width:680px;
         background:color-mix(in srgb,currentColor 5%,transparent)}
       .rsi-mode-btn{flex:1;min-height:30px;padding:4px 10px;border:0;border-radius:999px;background:none;
         color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
       .rsi-mode-btn[aria-pressed="true"]{background:var(--rsi-surface-raised);color:var(--dsw-alias-label-primary);
         box-shadow:0 1px 3px color-mix(in srgb,currentColor 12%,transparent)}
-      .rsi-list{list-style:none;margin:0;padding:0;display:flex;gap:6px;flex-direction:row;
-        max-height:none;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;
-        scroll-snap-type:x proximity}
-      .rsi-list li{min-width:220px;max-width:300px;scroll-snap-align:start}
-      .rsi-side .rsi-row{padding:6px 9px}
-      .rsi-side .rsi-row-problem{display:none}
-      .rsi-side .rsi-row-meta{margin-top:2px}
-      .rsi-row{display:block;width:100%;text-align:left;border:0;border-radius:9px;background:none;
-        padding:10px 10px 9px;cursor:pointer;color:inherit}
-      .rsi-row:hover{background:color-mix(in srgb,currentColor 5%,transparent)}
-      .rsi-row[aria-current="true"]{background:color-mix(in srgb,var(--rsi-run) 11%,transparent);
-        box-shadow:inset 2px 0 0 var(--rsi-run)}
-      .rsi-row-line{display:flex;align-items:center;gap:8px;min-width:0}
-      .rsi-row-title{font-size:13px;font-weight:650;line-height:1.35;white-space:nowrap;overflow:hidden;
-        text-overflow:ellipsis}
-      .rsi-row-meta{display:block;margin-top:4px;font-size:11px;color:var(--dsw-alias-label-secondary);
+      .rsi-records{border:1px solid var(--rsi-border);border-radius:var(--rsi-radius);padding:14px 16px;
+        margin-bottom:14px;background:var(--rsi-surface);box-shadow:var(--rsi-shadow)}
+      .rsi-records-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+        flex-wrap:wrap;margin-bottom:10px}
+      .rsi-records-head .rsi-h2{font-size:16px}
+      .rsi-records-count{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary);
+        margin-left:4px}
+      .rsi-records-head .rsi-filterbar{margin:0}
+      .rsi-record-table{border:1px solid var(--rsi-border);border-radius:10px;overflow:hidden}
+      .rsi-record-columns,.rsi-record-row{display:grid;grid-template-columns:92px minmax(0,1fr) 128px 112px;
+        gap:12px;align-items:start}
+      .rsi-record-columns{padding:7px 12px;border-bottom:1px solid var(--rsi-border);
+        font-size:10.5px;color:var(--dsw-alias-label-secondary);
+        background:var(--rsi-surface-raised)}
+      .rsi-record-list{list-style:none;margin:0;padding:0;max-height:264px;overflow:auto}
+      .rsi-record-item{border-bottom:1px solid var(--rsi-border)}
+      .rsi-record-item:last-child{border-bottom:0}
+      .rsi-record-row{width:100%;border:0;background:none;padding:10px 12px;text-align:left;
+        color:inherit;font:inherit;cursor:pointer}
+      .rsi-record-row:hover{background:color-mix(in srgb,currentColor 4%,transparent)}
+      .rsi-record-row[aria-current="true"]{background:color-mix(in srgb,var(--rsi-run) 10%,transparent);
+        box-shadow:inset 3px 0 0 var(--rsi-run)}
+      .rsi-record-row:focus-visible{outline:2px solid var(--rsi-run);outline-offset:-2px}
+      .rsi-record-kind{display:flex;align-items:center;gap:6px;font-size:11px;
+        color:var(--dsw-alias-label-secondary);white-space:nowrap}
+      .rsi-record-main{display:grid;gap:2px;min-width:0}
+      .rsi-record-title{font-size:13px;font-weight:650;line-height:1.35;
         white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .rsi-row-problem{display:block;margin-top:4px;font-size:10.5px;line-height:1.4;
-        color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .rsi-list-empty{padding:4px 8px;font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;
-        overflow:hidden;text-overflow:ellipsis}
+      .rsi-record-meta{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .rsi-record-result{font-size:12px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+      .rsi-record-time{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);
+        text-align:right;white-space:nowrap}
+      .rsi-records-empty{padding:18px 12px;text-align:center;font-size:12px;
+        color:var(--dsw-alias-label-secondary)}
       .rsi-main{min-width:0}
       .rsi-exp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
       .rsi-h2{margin:0;font-size:18px;line-height:1.35;font-weight:680;letter-spacing:-.015em}
@@ -3977,13 +4021,19 @@ window.__ModuleLoader__.load({
       .rsi-btn{border:1px solid var(--rsi-border);border-radius:8px;background:var(--rsi-surface);
         padding:6px 13px;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer}
       .rsi-btn:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
-      .rsi-btn:focus-visible,.rsi-row:focus-visible,.rsi-tab:focus-visible,.rsi-stage-btn:focus-visible,
-      .rsi-event-btn:focus-visible,.rsi-mode-btn:focus-visible,.rsi-fchip:focus-visible{
+      .rsi-btn:focus-visible,.rsi-record-row:focus-visible,.rsi-tab:focus-visible,
+      .rsi-stage-btn:focus-visible,.rsi-event-btn:focus-visible,.rsi-mode-btn:focus-visible,
+      .rsi-fchip:focus-visible{
         outline:2px solid var(--rsi-run);outline-offset:2px}
       @container (max-width:860px){
-        .rsi-side{grid-template-columns:1fr;gap:6px}
         .rsi-mode{min-width:0;overflow-x:auto}
-        .rsi-list li{min-width:200px}
+        .rsi-records{padding:12px}
+        .rsi-record-columns{display:none}
+        .rsi-record-row{grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:9px 12px}
+        .rsi-record-kind{grid-column:1;grid-row:1}
+        .rsi-record-result{grid-column:2;grid-row:1;text-align:right}
+        .rsi-record-main{grid-column:1;grid-row:2}
+        .rsi-record-time{grid-column:2;grid-row:2;text-align:right;align-self:end}
         .rsi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
         .rsi-event-btn{grid-template-columns:104px 60px minmax(0,1fr)}
         .rsi-event-body{padding-left:6px}
@@ -4106,7 +4156,7 @@ window.__ModuleLoader__.load({
         .rsi-two{grid-template-columns:1fr}
       }
       @media (prefers-reduced-motion:no-preference){
-        .rsi-row,.rsi-btn,.rsi-tab,.rsi-stage-btn,.rsi-event-btn,.rsi-fchip,.rsi-mode-btn,.rsi-step-btn{
+        .rsi-record-row,.rsi-btn,.rsi-tab,.rsi-stage-btn,.rsi-event-btn,.rsi-fchip,.rsi-mode-btn,.rsi-step-btn{
           transition:background-color .16s ease,color .16s ease,border-color .16s ease}
       }
     `
@@ -4178,7 +4228,7 @@ window.__ModuleLoader__.load({
       Page, ProposalDetail, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
       SearchDetail, ProvenancePanel, SummaryCells,
-      RecordList, RecordFilterBar, RunDetail, ResourcesPanel, ComposerBridge,
+      RecordList, RecordFilterBar, RecordsPanel, RunDetail, ResourcesPanel, ComposerBridge,
       ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,
       BarChart, LineChart, CompareSnapshots,
       PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
