@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.17.0'
+    const PLUGIN_VERSION = '0.18.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -2064,6 +2064,33 @@ window.__ModuleLoader__.load({
       { id: 'running', label: '进行中' },
     ]
 
+    // 新用户帮助：只解释概念性控件，不给每个按钮加说明。
+    // 帮助文案用原生 title（鼠标悬停即可）与运行记录标题下的常驻说明。
+    const HELP = {
+      modes: {
+        records: '查看算法试跑、验证实验与进行中的运行；点一行看详情。',
+        compare: '选两条历史记录，横向对比实验条件与结果。',
+        prepare: '配置算法、样本与种子，生成实验配置包和执行指令。',
+        resources: '查看样本、算法与已有实验配置包。',
+      },
+      filters: {
+        all: '显示全部运行记录。',
+        trial: '算法试跑：搜索循环产出候选，只记候选与停止原因，不给配对结论。',
+        validation: '验证实验：拿一条候选与 baseline 在同一批样本上配对判定。',
+        running: '已登记但还没写成记录的运行；由 Agent 执行，面板只读。',
+      },
+      records: {
+        trial: '算法试跑：搜索候选，不产生 accept/reject/证据不足。',
+        validation: '验证实验：baseline 与 candidate 配对，才给出判定。',
+        running: '进行中：运行状态已登记，结果还没写成记录。',
+      },
+      compare: {
+        source: '两条记录各自读取自己的实验配置包或事件快照；不读当前配置。',
+        target: '选择另一条记录；两边各自读取自己的快照。',
+        swap: '交换左右两条记录。',
+      },
+    }
+
     const PHASE_LABEL = { arm: '取动作', eval: '评估', done: '已完成', unknown: '读不到状态' }
     const ACTION_LABEL = {
       evaluate: '评分', reflect: '反思提案', optimize: '优化', merge: '合并', stop: '停止',
@@ -2449,7 +2476,7 @@ window.__ModuleLoader__.load({
           'aria-current': selected ? 'true' : 'false',
           onClick: function () { onSelect(row.key) },
         },
-        h('span', { class: 'rsi-record-kind' },
+        h('span', { class: 'rsi-record-kind', title: HELP.records[row.kind] },
           h(Dot, { tone: tone }),
           h('span', null, recordKindLabel(row.kind)),
         ),
@@ -2491,6 +2518,7 @@ window.__ModuleLoader__.load({
         RECORD_FILTERS.map(function (item) {
           return h('button', {
             key: item.id, class: 'rsi-fchip', type: 'button',
+            title: HELP.filters[item.id],
             'aria-pressed': filter === item.id ? 'true' : 'false',
             onClick: function () { onFilter(item.id) },
           }, item.label + ' ' + String(counts[item.id] || 0))
@@ -2506,11 +2534,42 @@ window.__ModuleLoader__.load({
             h('h2', { class: 'rsi-h2', id: 'rsi-records-title' }, '运行记录 ',
               h('span', { class: 'rsi-records-count' }, String(rows.length))),
             h('p', { class: 'rsi-hint' },
-              '按时间倒序；点一行看详情。算法试跑用于找 candidate，验证实验才给配对结论。'),
+              '按时间倒序；点一行看详情。算法试跑只搜索候选，验证实验才把候选与 baseline 配对，'
+              + '给出通过、拒绝或证据不足。'),
           ),
-          h(RecordFilterBar, {
-            filter: props.filter, counts: props.counts, onFilter: props.onFilter,
-          }),
+          h('div', { class: 'rsi-records-tools' },
+            h(RecordFilterBar, {
+              filter: props.filter, counts: props.counts, onFilter: props.onFilter,
+            }),
+            h('details', { class: 'rsi-help' },
+              h('summary', {
+                class: 'rsi-help-btn', title: '查看术语说明',
+                'aria-label': '查看算法试跑、验证实验与证据不足的说明',
+              }, '?'),
+              h('div', { class: 'rsi-help-panel' },
+                h('h4', { class: 'rsi-h4' }, '这些记录怎么读'),
+                h('dl', { class: 'rsi-help-list' },
+                  h('div', null,
+                    h('dt', null, '算法试跑'),
+                    h('dd', null,
+                      '搜索循环产出候选；只记录候选、停止原因与消耗，不给配对结论。')),
+                  h('div', null,
+                    h('dt', null, '验证实验'),
+                    h('dd', null,
+                      '拿一条候选与 baseline 在同一批样本上各跑一次，按配对结果判定。')),
+                  h('div', null,
+                    h('dt', null, '进行中'),
+                    h('dd', null,
+                      '已登记但还没写成记录；建状态、取动作和回写结果都由 Agent 执行。')),
+                  h('div', null,
+                    h('dt', null, '证据不足'),
+                    h('dd', null,
+                      '样本量不够、没有方向性差异、差异不显著或成本超预算；'
+                      + '它不等于失败，表示还不能下结论。')),
+                ),
+              ),
+            ),
+          ),
         ),
         h(RecordList, {
           rows: rows, selectedKey: props.selectedKey, onSelect: props.onSelect,
@@ -2930,7 +2989,7 @@ window.__ModuleLoader__.load({
           h('label', { class: 'rsi-field' },
             h('span', null, 'A（左侧）'),
             h('select', {
-              class: 'rsi-select', value: a,
+              class: 'rsi-select', value: a, title: HELP.compare.source,
               onChange: function (event) { props.onChangeA && props.onChangeA(event.target.value) },
             }, options.map(function (row) {
               return h('option', { key: row.key, value: row.key }, label(row))
@@ -2939,7 +2998,7 @@ window.__ModuleLoader__.load({
           h('label', { class: 'rsi-field' },
             h('span', null, 'B（右侧）'),
             h('select', {
-              class: 'rsi-select', value: b,
+              class: 'rsi-select', value: b, title: HELP.compare.target,
               onChange: function (event) { props.onChangeB && props.onChangeB(event.target.value) },
             }, options.map(function (row) {
               return h('option', {
@@ -2950,7 +3009,9 @@ window.__ModuleLoader__.load({
         ),
         h('div', { class: 'rsi-actions' },
           h('span', { class: 'rsi-hint' }, '共 ' + String(options.length) + ' 条可对比记录'),
-          h('button', { class: 'rsi-btn', type: 'button', onClick: props.onSwap }, '交换 A / B'),
+          h('button', {
+            class: 'rsi-btn', type: 'button', title: HELP.compare.swap, onClick: props.onSwap,
+          }, '交换 A / B'),
         ),
       )
     }
@@ -3726,6 +3787,7 @@ window.__ModuleLoader__.load({
             h('div', { class: 'rsi-mode' }, MODES.map(function (item) {
               return h('button', {
                 key: item.id, class: 'rsi-mode-btn', type: 'button',
+                title: HELP.modes[item.id],
                 'aria-pressed': mode === item.id ? 'true' : 'false',
                 onClick: function () { switchMode(item.id) },
               }, item.label + (item.id === 'records' ? ' ' + String(records.length) : ''))
@@ -3853,6 +3915,24 @@ window.__ModuleLoader__.load({
       .rsi-records-count{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary);
         margin-left:4px}
       .rsi-records-head .rsi-filterbar{margin:0}
+      .rsi-records-tools{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+      .rsi-help{position:relative;flex:none}
+      .rsi-help-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+        border:1px solid var(--rsi-border);border-radius:50%;background:var(--rsi-surface);
+        color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:650;cursor:pointer;
+        list-style:none;user-select:none}
+      .rsi-help-btn::-webkit-details-marker{display:none}
+      .rsi-help-btn::marker{content:''}
+      .rsi-help-btn:hover,.rsi-help[open] .rsi-help-btn{color:var(--dsw-alias-label-primary);
+        border-color:var(--rsi-border-strong);background:var(--rsi-surface-raised)}
+      .rsi-help-panel{position:absolute;right:0;top:30px;z-index:30;width:340px;
+        max-width:min(340px,80vw);padding:12px 14px;border:1px solid var(--rsi-border-strong);
+        border-radius:10px;background:var(--rsi-surface-raised);box-shadow:var(--rsi-shadow)}
+      .rsi-help-panel .rsi-h4{margin-top:0}
+      .rsi-help-list{display:grid;gap:8px;margin:0}
+      .rsi-help-list dt{font-size:12px;font-weight:650}
+      .rsi-help-list dd{margin:2px 0 0;font-size:11px;line-height:1.5;
+        color:var(--dsw-alias-label-secondary)}
       .rsi-record-table{border:1px solid var(--rsi-border);border-radius:10px;overflow:hidden}
       .rsi-record-columns,.rsi-record-row{display:grid;grid-template-columns:92px minmax(0,1fr) 128px 112px;
         gap:12px;align-items:start}
@@ -4023,11 +4103,12 @@ window.__ModuleLoader__.load({
       .rsi-btn:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
       .rsi-btn:focus-visible,.rsi-record-row:focus-visible,.rsi-tab:focus-visible,
       .rsi-stage-btn:focus-visible,.rsi-event-btn:focus-visible,.rsi-mode-btn:focus-visible,
-      .rsi-fchip:focus-visible{
+      .rsi-fchip:focus-visible,.rsi-help-btn:focus-visible{
         outline:2px solid var(--rsi-run);outline-offset:2px}
       @container (max-width:860px){
         .rsi-mode{min-width:0;overflow-x:auto}
         .rsi-records{padding:12px}
+        .rsi-help-panel{position:static;width:100%;max-width:none;margin-top:6px}
         .rsi-record-columns{display:none}
         .rsi-record-row{grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:9px 12px}
         .rsi-record-kind{grid-column:1;grid-row:1}
@@ -4234,7 +4315,7 @@ window.__ModuleLoader__.load({
       PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       PREP_STEPS, prepDefaultDraft, prepRoles,
-      MODES, RECORD_FILTERS, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,
+      MODES, RECORD_FILTERS, HELP, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,
       phaseLabel, actionLabel, budgetText, armText, rolesText, algorithmTask,
       fillComposer, fillNotice,
       decisionLabel, decisionTone, gapLabel, stopLabel, scoringText,

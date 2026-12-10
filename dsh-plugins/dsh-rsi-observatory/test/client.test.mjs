@@ -227,6 +227,12 @@ test('运行记录区块有标题、筛选与表格列，不再靠横向卡片�
   assert.match(text, /结果/)
   assert.match(text, /试跑一/)
   assert.match(text, /primary score 0\.2/)
+  assert.match(text, /这些记录怎么读/)
+  assert.match(text, /证据不足/)
+  assert.match(text, /它不等于失败/)
+  assert.match(plugin.__test.HELP.filters.trial, /不给配对结论/)
+  assert.match(plugin.__test.HELP.modes.compare, /横向对比/)
+  assert.match(plugin.__test.HELP.records.validation, /配对/)
 })
 
 test('运行记录空态与筛选条', () => {
