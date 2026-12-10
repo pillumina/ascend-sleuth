@@ -12,6 +12,9 @@ Windows 分支先试真 symlink（需 Developer Mode），失败退到 `mklink /
   - 或命令可执行（dsh、claude、mcode 等七家）——CLI 版即使目录不在默认位置也能命中。
   两者皆无 → 该 agent 未检测到（不建；可用 --all 或 --agents 手动指定），
   Windows 上逐个打印跳过的原因。
+MiniMax Code 另有一条：它的数据目录可改址（MINIMAX_DATA_DIR / __MAVIS_PARENT_DATA_DIR），
+  改址后 ~/.minimax 不存在，改按环境变量指向的目录判定。项目级 skill 根仍是仓库里的
+  `.minimax/skills`，与数据目录无关。
 `.dsh` 是例外：`.dsh/skills` 是本仓自己跟踪的条目，任何模式（含 --agents）都修，不参与检测。
   DSH Desktop 的 home 不在 ~/.dsh、不装 dsh 命令，两条检测都不成立；而 Windows clone 下
   它落成内容为 `../skills` 的文本文件，正是必须修的那一个。
@@ -59,6 +62,9 @@ from _cli import main_entry
 REPO_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_DIR / "skills"
 REL_TARGET = "../skills"  # 相对链接：仓库整体挪位置也不失效
+
+# MiniMax Code 的数据目录可改址；指向一个存在的目录即视为已安装。
+DATA_DIR_ENV_VARS = ("__MAVIS_PARENT_DATA_DIR", "MINIMAX_DATA_DIR")
 
 # label / 仓库内目录 / 命令
 AGENTS: list[tuple[str, str, str]] = [
@@ -406,7 +412,15 @@ def detected(conf_dir: str, cmd: str) -> bool:
     两条都不覆盖「home 不在 `~` 下」的形态（DSH Desktop 把 home 放在
     `%APPDATA%\\dsh-desktop\\harness`）——该形态对应的 `.dsh` 不参与检测，见 REPO_OWNED_DIR。
     """
-    return (Path.home() / conf_dir).is_dir() or shutil.which(cmd) is not None
+    if (Path.home() / conf_dir).is_dir() or shutil.which(cmd) is not None:
+        return True
+    if conf_dir == ".minimax":
+        # MiniMax Code 的数据目录可改址，改址后 ~/.minimax 不存在，两条检测都不成立。
+        for name in DATA_DIR_ENV_VARS:
+            value = os.environ.get(name)
+            if value and Path(value).is_dir():
+                return True
+    return False
 
 
 def skip_reason(conf_dir: str, cmd: str) -> str:
@@ -483,6 +497,10 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         if not args.check:
             print("要连未检测到的 agent 一起建：python3 scripts/enable_agent_skills.py --all")
+    elif skipped and mode == "auto":
+        # macOS/Linux 上不逐条打印（多数机器只装一两个 agent），但「没建」要看得见：
+        # 漏检一个 agent 时没有提示，使用者会以为链接已经建好。
+        print(f"未检测到的 agent {len(skipped)} 个，未建链接（--all 可全部建）。")
 
     if os.name == "nt" and not args.check and not args.no_git_adjust:
         link = REPO_DIR / ".dsh" / "skills"
