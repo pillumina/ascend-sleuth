@@ -90,7 +90,7 @@ def _record_source(args: argparse.Namespace) -> Dict[str, Any]:
 
 
 def _prep_bundle(spec_path: str) -> Optional[Path]:
-    """准备包 = spec 同目录带 manifest.json；手写 spec 没有这一份，不登记运行。"""
+    """实验配置包 = spec 同目录带 manifest.json；手写 spec 没有这一份，不登记运行。"""
     try:
         bundle = Path(spec_path).resolve().parent
     except OSError:
@@ -99,7 +99,7 @@ def _prep_bundle(spec_path: str) -> Optional[Path]:
 
 
 def _manifest_id(manifest: Path, fallback: str) -> str:
-    """准备包 id：manifest 的 id 优先，读不出就用 spec 的 id。"""
+    """实验配置包 id：manifest 的 id 优先，读不出就用 spec 的 id。"""
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -111,7 +111,7 @@ def _manifest_id(manifest: Path, fallback: str) -> str:
 
 def _prep_session(args: argparse.Namespace, session: ExperimentSession,
                   started_at: str) -> Optional[Dict[str, Any]]:
-    """把本案认作准备包运行时填 state.prep，并给出要写的 run.json（手写 spec 返回空）。"""
+    """把本案认作实验配置包运行时填 state.prep，并给出要写的 run.json（手写 spec 返回空）。"""
     bundle = _prep_bundle(args.spec)
     if bundle is None:
         return None
@@ -401,7 +401,7 @@ def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[s
         if record_source.get(key):
             record[key] = str(record_source[key])
     if session.prep:
-        # 记录与准备包的对应关系：面板据此从记录反查准备包。
+        # 记录与实验配置包的对应关系：面板据此从记录反查实验配置包。
         record["prep"] = {key: session.prep.get(key) for key in
                           ("id", "bundle", "manifest", "spec", "started_at")}
     return record

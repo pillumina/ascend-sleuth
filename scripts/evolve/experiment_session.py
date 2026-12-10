@@ -45,7 +45,7 @@ class ExperimentSession:
         self.dataset: Dict[str, Any] = {}
         self.config_snapshot: Dict[str, Any] = {}
         self.record_source: Dict[str, Any] = {}
-        # 本次运行对应的准备包；手写 spec 没有准备包，保持为空。
+        # 本次运行对应的实验配置包；手写 spec 没有实验配置包，保持为空。
         self.prep: Dict[str, Any] = {}
         self._arm_seed_text = ""
         self.measurements = Measurements()

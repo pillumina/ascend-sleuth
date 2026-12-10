@@ -341,7 +341,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 
 - 配置只允许 `sleuth.config.yaml` 与已存在的 `config/rsi/recipes/<id>.yaml`；保存前校验，必须带打开时的 sha，旧文备份到 `.s2-replay/evolve/workspace/backups`；读、比较、备份、写四步都在 `.s2-replay/evolve/workspace/locks` 的锁内完成。
 - `validate` 的 recipe id 先过 `NAME_RE`，不允许绝对路径、`..` 或任意文件名；校验只在系统临时目录的固定 `recipes/<id>.yaml` 上写。
-- 准备包只写 `.s2-replay/evolve/workspace/prep/<id>/`：`experiment.yaml`、`seed.txt`、`policy.yaml`、`effective-config.json`、`protocol.md`、`AGENT-TASK.md`、`manifest.json`。同名包已存在时要求显式覆盖。
+- 实验配置包只写 `.s2-replay/evolve/workspace/prep/<id>/`：`experiment.yaml`、`seed.txt`、`policy.yaml`、`effective-config.json`、`protocol.md`、`AGENT-TASK.md`、`manifest.json`。同名包已存在时要求显式覆盖。
 - `--base` 必须等于该检出的 `.s2-replay/evolve`，且拒绝 `.s2-replay`/`evolve` 是符号链接。
 - 样本只读运行时库与 `eval/samples`；test/holdout 用途样本不能进入搜索角色；种子只读选定 target/region 的允许文件。
 - 不改 store、知识库、提案、trace 与公共页。
@@ -359,7 +359,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory demo
 2. 点「准备」：默认 target=skill、loop=gepa、recipe=gepa-default；选 region `diagnose.routing_hints`，填目标，User Rules 一行一条。
 3. 配置：全局/recipe 读取、改一行、校验、保存；覆盖页填 `{"population":2}` 与 `{"target_runs":6}`，点「应用到草稿」；生效值页按实际层数显示来源（本例 3 层：循环默认、recipe、本次覆盖）。
 4. 种子：列出文件 → `skills/diagnose/SKILL.md` → 截取行区间 → 显示摘要；样本：`eval` 选至少一条 core 样本，点标题看输入预览。
-5. 检查与生成：材料应为「没有缺失项」或只剩驱动确认；生成后出现 `experiment.yaml`、`policy.yaml` 与命令。再次同名生成应先报「已存在」，勾选「覆盖同名准备包」后才覆盖。
+5. 检查与生成：材料应为「没有缺失项」或只剩驱动确认；生成后出现 `experiment.yaml`、`policy.yaml` 与命令。再次同名生成应先报「已存在」，勾选「覆盖同名实验配置包」后才覆盖。
 6. 命令验收：执行 `arms init`（带 `--policy`），按 `next` 的动作种类分别回写 `evaluate` 与 `reflect`（不调模型），再执行 `arms result`；面板「搜索」应出现该实验，导出 JSON 也能读到。交接的 `--samples` 要传样本文件路径，pilot 只接受 `purpose: evaluation`。
 7. 公共页回归：打开 `web/rsi-observatory` 静态页，确认仍只有 GET 与只读展示。
 

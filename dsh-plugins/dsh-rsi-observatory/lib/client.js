@@ -272,19 +272,19 @@ window.__ModuleLoader__.load({
       if (mode === 'prepare') {
         return h('div', { class: 'rsi-source' },
           h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'warn' }), '本地写入'),
-          h('span', null, '写入范围：当前检出的工作树（sleuth.config.yaml、既有 recipe、运行时准备包）；不提交、不推送'),
+          h('span', null, '写入范围：当前检出的工作树（sleuth.config.yaml、既有 recipe、运行时实验配置包）；不提交、不推送'),
         )
       }
       if (mode === 'resources') {
         return h('div', { class: 'rsi-source' },
           h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
-          h('span', null, '数据来源：运行时样本库、eval/samples、算法注册表与本地准备包'),
+          h('span', null, '数据来源：运行时样本库、eval/samples、算法注册表与本地实验配置包'),
         )
       }
       if (mode === 'compare') {
         return h('div', { class: 'rsi-source' },
           h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
-          h('span', null, '条件：各自准备包或事件快照；结果：实验记录里的指标读数'),
+          h('span', null, '条件：各自实验配置包或事件快照；结果：实验记录里的指标读数'),
         )
       }
       return h('div', { class: 'rsi-source' },
@@ -1132,7 +1132,7 @@ window.__ModuleLoader__.load({
         prepRpc(sessionId, 'preps').then(function (data) {
           if (!alive) return
           if (data && data.ok) setPreps(data.preps || [])
-          else setPrepError((data && data.error && data.error.message) || '准备包读不出')
+          else setPrepError((data && data.error && data.error.message) || '实验配置包读不出')
         }).catch(function (failure) {
           if (alive) setPrepError(String((failure && failure.message) || failure))
         })
@@ -1145,7 +1145,7 @@ window.__ModuleLoader__.load({
         prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
           if (!data || !data.ok) {
             setPrepError((data && data.errors || []).join('；')
-              || (data && data.error && data.error.message) || '准备包应用失败')
+              || (data && data.error && data.error.message) || '实验配置包应用失败')
             return
           }
           const next = data.draft
@@ -1159,7 +1159,7 @@ window.__ModuleLoader__.load({
           setSampleRole((prepRoles(boot, next))[0] || 'eval')
           setGenerated(data.package || null)
           setStep('algorithm')
-          say('ok', '已应用准备包 ' + String(id) + '，改完后再点生成实验配置。')
+          say('ok', '已应用实验配置包 ' + String(id) + '，改完后再点生成实验配置包。')
         }).catch(function (failure) {
           setPrepError(String((failure && failure.message) || failure))
         }).finally(function () { setPrepBusy('') })
@@ -1437,7 +1437,7 @@ window.__ModuleLoader__.load({
           prepRpc(sessionId, 'preps').then(function (listed) {
             if (listed && listed.ok) setPreps(listed.preps || [])
           }).catch(function () {})
-          say('ok', '已生成准备包：' + String(data.dir))
+          say('ok', '已生成实验配置包：' + String(data.dir))
         }).catch(fail).finally(function () { setBusy('') })
       }
 
@@ -1880,7 +1880,7 @@ window.__ModuleLoader__.load({
                 type: 'checkbox', checked: Boolean(draft.overwrite),
                 onChange: function (event) { patch({ overwrite: event.target.checked }) },
               }),
-              '覆盖同名准备包',
+              '覆盖同名实验配置包',
             ),
             generated ? h('div', { class: 'rsi-prep-block' },
               h('h4', { class: 'rsi-h4' }, '已生成运行任务卡'),
@@ -1906,14 +1906,14 @@ window.__ModuleLoader__.load({
                           onClick: loadProtocol }, '查看约束'),
             h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
                           disabled: busy !== '', onClick: generate },
-              '生成实验配置'),
+              '生成实验配置包'),
           ),
           h('label', { class: 'rsi-check' },
             h('input', {
               type: 'checkbox', checked: Boolean(draft.overwrite),
               onChange: function (event) { patch({ overwrite: event.target.checked }) },
             }),
-            '覆盖同名准备包',
+            '覆盖同名实验配置包',
           ),
           h('div', { class: 'rsi-two' },
             h('div', null,
@@ -1924,7 +1924,7 @@ window.__ModuleLoader__.load({
               h(PrepProtocol, { protocol: protocol })),
           ),
           generated ? h('div', { class: 'rsi-prep-block' },
-            h('h4', { class: 'rsi-h4' }, '已生成准备包'),
+            h('h4', { class: 'rsi-h4' }, '已生成实验配置包'),
             h('p', { class: 'rsi-hint' },
               String(generated.dir) + ' · 材料：'
               + String((generated.materials || {}).verdict || '')),
@@ -1964,17 +1964,17 @@ window.__ModuleLoader__.load({
             h('button', {
               class: 'rsi-btn', type: 'button',
               onClick: function () { setPrepOpen(!prepOpen) },
-            }, '从准备包恢复'),
+            }, '从实验配置包恢复'),
           ),
         ),
         prepOpen ? h('div', { class: 'rsi-prep-block' },
           h('div', { class: 'rsi-two' },
             h('label', { class: 'rsi-field' },
-              h('span', null, '最近 10 个准备包'),
+              h('span', null, '最近 10 个实验配置包'),
               h('select', {
                 class: 'rsi-select', value: prepChoice,
                 onChange: function (event) { setPrepChoice(event.target.value) },
-              }, h('option', { value: '' }, '（先选准备包）'),
+              }, h('option', { value: '' }, '（先选实验配置包）'),
                 preps.slice(0, 10).map(function (item) {
                   return h('option', { key: item.id, value: item.id },
                     item.id + ' · ' + String(item.kind) + ' · ' + formatAt(item.createdAt))
@@ -1989,10 +1989,10 @@ window.__ModuleLoader__.load({
             ),
           ),
           prepError ? h('p', { class: 'rsi-warn' }, prepError) : null,
-          !preps.length ? h('p', { class: 'rsi-hint' }, '还没有本地准备包。') : null,
+          !preps.length ? h('p', { class: 'rsi-hint' }, '还没有本地实验配置包。') : null,
         ) : null,
         h('p', { class: 'rsi-scope' },
-          '准备页只改当前检出的工作树文件：sleuth.config.yaml、既有 recipe 与运行时准备包；不提交、不推送，也不调用模型。'),
+          '准备页只改当前检出的工作树文件：sleuth.config.yaml、既有 recipe 与运行时实验配置包；不提交、不推送，也不调用模型。'),
         (boot.warnings || []).length ? h('ul', { class: 'rsi-list-plain rsi-warn' },
           boot.warnings.map(function (item, index) {
             return h('li', { key: 'w' + index }, String(item))
@@ -2108,20 +2108,20 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 对比页 ------------------------------------------------------------------
-    // 条件来自各自准备包或事件快照；结果复用 RSI 已登记的指标与记录读数。
+    // 条件来自各自实验配置包或事件快照；结果复用 RSI 已登记的指标与记录读数。
     // 这里只做格式化与画图，不补缺失值，也不把两次的条件差异算成优劣。
 
     const CONDITION_GROUP_ORDER = [
       'algorithm', 'config', 'seed', 'dataset', 'materials', 'constraints', 'evaluation',
     ]
     const COMPARE_SOURCE_LABEL = {
-      prep: '准备包快照',
+      prep: '实验配置包快照',
       event: '记录快照',
       none: '无快照',
       missing: '缺失',
     }
     const COMPARE_MISSING_LABEL = {
-      prep: '准备包',
+      prep: '实验配置包',
       spec: '实验配置',
       params: '配置参数',
       effective: '生效值',
@@ -2130,7 +2130,7 @@ window.__ModuleLoader__.load({
       seed: 'Seed',
       dataset: '数据集',
       budget: '预算',
-      prep_integrity: '准备包摘要不一致',
+      prep_integrity: '实验配置包摘要不一致',
       model: '模型',
       tokens: 'tokens',
       actor: '执行者',
@@ -2367,12 +2367,12 @@ window.__ModuleLoader__.load({
       return [
         '# 执行受控实验',
         '',
-        dir ? '准备包：`' + dir + '`' : '',
+        dir ? '实验配置包：`' + dir + '`' : '',
         '由你（Agent）完成整个实验流程：建实验状态、反复取动作、回写 evaluate / reflect / merge / optimize 结果、读结果并写搜索记录。',
         '不要把这套状态机交给用户手动驱动；用户只负责把这条指令发给你。',
         '动作字段以 `experiment arms next` 的返回为准；动作协议见 `scripts/evolve/experiment_session.py`。',
         '',
-        task || '（准备包没有任务卡；按 `AGENT-TASK.md` 与 `protocol.md` 执行。）',
+        task || '（实验配置包没有任务卡；按 `AGENT-TASK.md` 与 `protocol.md` 执行。）',
       ].join('\n').trim()
     }
 
@@ -2399,10 +2399,10 @@ window.__ModuleLoader__.load({
     function agentSessionNotice(result) {
       if (result === 'session') return '已新建对话 Session，完整指令已填入输入框；检查后按 Enter 发送。'
       if (result === 'copy-no-workspace') {
-        return '没有找到准备包所在目录的工作区，完整指令已复制；请先在侧栏打开该目录为工作区，再新建会话粘贴。'
+        return '没有找到实验配置包所在目录的工作区，完整指令已复制；请先在侧栏打开该目录为工作区，再新建会话粘贴。'
       }
       if (result === 'failed-no-workspace') {
-        return '没有找到准备包所在目录的工作区，也没能写入剪贴板；请先打开该目录为工作区，再手动复制下方指令。'
+        return '没有找到实验配置包所在目录的工作区，也没能写入剪贴板；请先打开该目录为工作区，再手动复制下方指令。'
       }
       if (result === 'copy') return '这个宿主没有可用的新建会话接口，完整指令已复制到剪贴板；请新开会话粘贴。'
       return '没能新建会话，也没能写入剪贴板；请展开下方指令手动复制。'
@@ -2505,7 +2505,7 @@ window.__ModuleLoader__.load({
         h('p', { class: 'rsi-scope' },
           run.phase === 'done'
             ? '这次运行已经跑完，但还没写成记录：执行实验的 Agent 跑完 arms result 后会以「算法试跑」出现在列表里。'
-            : '这条运行还没写成记录：状态在准备包里，建状态、取动作与回写结果都由执行它的 Agent 完成。'),
+            : '这条运行还没写成记录：状态在实验配置包里，建状态、取动作与回写结果都由执行它的 Agent 完成。'),
         run.stateError ? h('p', { class: 'rsi-warn' }, String(run.stateError)) : null,
         h(SummaryCells, {
           cells: [
@@ -2521,7 +2521,7 @@ window.__ModuleLoader__.load({
             h('div', { class: 'rsi-kv-row' },
               h('dt', null, '开始时间'), h('dd', null, formatAt(run.startedAt))),
             h('div', { class: 'rsi-kv-row' },
-              h('dt', null, '准备包'), h('dd', null, bundle || '未记录')),
+              h('dt', null, '实验配置包'), h('dd', null, bundle || '未记录')),
             h('div', { class: 'rsi-kv-row' },
               h('dt', null, '状态文件'), h('dd', null, statePath || '未记录')),
             h('div', { class: 'rsi-kv-row' },
@@ -2580,7 +2580,7 @@ window.__ModuleLoader__.load({
         setPrepError('')
         prepRpc(sessionId, 'preps').then(function (data) {
           if (data && data.ok) setPreps(data.preps || [])
-          else setPrepError((data && data.error && data.error.message) || '准备包读不出')
+          else setPrepError((data && data.error && data.error.message) || '实验配置包读不出')
         }).catch(function (failure) {
           setPrepError(String((failure && failure.message) || failure))
         })
@@ -2604,7 +2604,7 @@ window.__ModuleLoader__.load({
             })
           }
           setPrepError((data && data.errors || []).join('；')
-            || (data && data.error && data.error.message) || '准备包打开失败')
+            || (data && data.error && data.error.message) || '实验配置包打开失败')
         }).catch(function (failure) {
           setPrepError(String((failure && failure.message) || failure))
         }).finally(function () { setPrepBusy('') })
@@ -2616,7 +2616,7 @@ window.__ModuleLoader__.load({
         prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
           if (!data || !data.ok) {
             setPrepError((data && data.errors || []).join('；')
-              || (data && data.error && data.error.message) || '准备包应用失败')
+              || (data && data.error && data.error.message) || '实验配置包应用失败')
             return
           }
           savePrepDraft(data.draft, boot.root)
@@ -2736,14 +2736,14 @@ window.__ModuleLoader__.load({
           ) : null,
         ),
         h('div', { class: 'rsi-prep-card rsi-card' },
-          h('h3', { class: 'rsi-h3' }, '准备包一览'),
+          h('h3', { class: 'rsi-h3' }, '实验配置包一览'),
           h('p', { class: 'rsi-hint' },
-            '本地运行时准备包；应用只还原草稿，不自动生成，也不开跑。'),
+            '本地运行时实验配置包；应用只还原草稿，不自动生成，也不开跑。'),
           preps.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
-                                    'aria-label': '准备包列表' },
+                                    'aria-label': '实验配置包列表' },
             h('table', { class: 'rsi-table' },
               h('thead', null, h('tr', null,
-                h('th', { scope: 'col' }, '准备包'),
+                h('th', { scope: 'col' }, '实验配置包'),
                 h('th', { scope: 'col' }, '类型'),
                 h('th', { scope: 'col' }, '创建时间'),
                 h('th', { scope: 'col' }, '算法 / 策略'),
@@ -2777,7 +2777,7 @@ window.__ModuleLoader__.load({
                     }, '应用')),
                 )
               })),
-            )) : h('p', { class: 'rsi-hint' }, '还没有本地准备包。'),
+            )) : h('p', { class: 'rsi-hint' }, '还没有本地实验配置包。'),
           preps.length > prepLimit ? h('div', { class: 'rsi-actions' },
             h('button', {
               class: 'rsi-btn', type: 'button',
@@ -2786,7 +2786,7 @@ window.__ModuleLoader__.load({
           ) : null,
           prepError ? h('p', { class: 'rsi-warn' }, prepError) : null,
           prepDetail ? h('div', { class: 'rsi-prep-block' },
-            h('h4', { class: 'rsi-h4' }, '准备包 ' + String(prepDetail.prep.id) + ' 概览'),
+            h('h4', { class: 'rsi-h4' }, '实验配置包 ' + String(prepDetail.prep.id) + ' 概览'),
             h('p', { class: 'rsi-hint' },
               String(prepDetail.prep.kind) + ' · ' + String(prepDetail.prep.path || '')
               + ' · ' + String(prepDetail.prep.status || '')),
@@ -2888,7 +2888,7 @@ window.__ModuleLoader__.load({
       return h('div', { class: 'rsi-card rsi-compare-picker' },
         h('h3', { class: 'rsi-h3' }, '选择两条实验记录'),
         h('p', { class: 'rsi-explainer' },
-          '条件与结果都按这两条记录自己的准备包或事件快照展示；没有快照的字段标「未记录」，不读当前配置补值。'),
+          '条件与结果都按这两条记录自己的实验配置包或事件快照展示；没有快照的字段标「未记录」，不读当前配置补值。'),
         h('div', { class: 'rsi-two' },
           h('label', { class: 'rsi-field' },
             h('span', null, 'A（左侧）'),
@@ -2932,7 +2932,7 @@ window.__ModuleLoader__.load({
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '实验条件'),
         h('p', { class: 'rsi-explainer' },
-          'A、B 分别对应上面选择的两条记录；底色加深的行表示两侧不同。来源标签说明该值来自准备包还是实验事件。'),
+          'A、B 分别对应上面选择的两条记录；底色加深的行表示两侧不同。来源标签说明该值来自实验配置包还是实验事件。'),
         order.map(function (group) {
           return h('div', { class: 'rsi-compare-group', key: group },
             h('h4', { class: 'rsi-h4' }, conditionGroupLabel(group)),
@@ -3208,7 +3208,7 @@ window.__ModuleLoader__.load({
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '快照与缺失'),
         h('p', { class: 'rsi-explainer' },
-          '条件与结果只来自各自的准备包或实验事件快照；不读当前 sleuth.config.yaml，也不按当前注册表重算。'),
+          '条件与结果只来自各自的实验配置包或实验事件快照；不读当前 sleuth.config.yaml，也不按当前注册表重算。'),
         h('div', { class: 'rsi-two' }, snapshots.map(function (snap, index) {
           const prep = snap.prep || {}
           const integrity = prep.integrity || []
@@ -3220,9 +3220,9 @@ window.__ModuleLoader__.load({
                 + ' · ' + formatAt(snap.at)),
             prep.found
               ? h('p', { class: 'rsi-hint' },
-                '准备包 ' + String(prep.id) + ' · head ' + String(prep.head || '—')
+                '实验配置包 ' + String(prep.id) + ' · head ' + String(prep.head || '—')
                   + ' · 生成于 ' + formatAt(prep.createdAt))
-              : h('p', { class: 'rsi-hint' }, '没有找到同名准备包，条件回退到实验事件快照。'),
+              : h('p', { class: 'rsi-hint' }, '没有找到同名实验配置包，条件回退到实验事件快照。'),
             integrity.length ? h('ul', { class: 'rsi-list-plain' },
               integrity.map(function (item) {
                 const text = item.status === 'ok' ? '摘要一致'
@@ -3384,7 +3384,7 @@ window.__ModuleLoader__.load({
           h('div', null,
             h('h2', { class: 'rsi-h2' }, '实验对比'),
             h('p', { class: 'rsi-meta' },
-              '两条历史记录的条件与结果并列；条件来自准备包或事件快照，结果复用 RSI 指标与记录读数。'),
+              '两条历史记录的条件与结果并列；条件来自实验配置包或事件快照，结果复用 RSI 指标与记录读数。'),
           ),
         ),
         h(ComparePicker, {
@@ -3430,7 +3430,7 @@ window.__ModuleLoader__.load({
       const experiments = (list && list.experiments) || []
       const searches = (list && list.searches) || []
 
-      // 运行记录 = 已完成的算法试跑与验证实验，加上准备包里登记、还没写记录的进行中运行。
+      // 运行记录 = 已完成的算法试跑与验证实验，加上实验配置包里登记、还没写记录的进行中运行。
       const records = React.useMemo(function () {
         const rows = []
         for (const item of searches) {
@@ -3583,7 +3583,7 @@ window.__ModuleLoader__.load({
       const proposal = (detail && detail.proposal) || {}
       const emptyText = runsError
         ? '进行中的运行读不出：' + runsError
-        : '还没有运行记录。到「新建实验」生成执行包，跑完 arms result 后记录会出现在这里。'
+        : '还没有运行记录。到「新建实验」生成实验配置包，跑完 arms result 后记录会出现在这里。'
 
       function renderRecordDetail() {
         if (!activeRecord) {
@@ -3699,7 +3699,7 @@ window.__ModuleLoader__.load({
               })
               : h('div', { class: 'rsi-list-empty' },
                 mode === 'prepare'
-                  ? '准备页在下方：五步配置，生成执行包后按命令启动。'
+                  ? '准备页在下方：五步配置，生成实验配置包后新建会话执行。'
                   : (mode === 'compare'
                     ? '对比页在右侧：选择两条记录，条件与结果并列展示。'
                     : '样本与算法在下方：只读一览与接入入口。')),

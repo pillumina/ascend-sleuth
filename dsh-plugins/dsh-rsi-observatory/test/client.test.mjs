@@ -526,7 +526,7 @@ test('准备页的材料、约束、执行指令与生效值直接取自桥返�
   })
   assert.match(instruction, /执行受控实验/)
   assert.match(instruction, /由你（Agent）完成整个实验流程/)
-  assert.match(instruction, /准备包/)
+  assert.match(instruction, /实验配置包/)
   assert.match(instruction, /# 实验任务：x/)
   const execText = textOf(t.ExecInstruction({
     dir: '/repo/.s2-replay/evolve/workspace/prep/x',
@@ -538,7 +538,7 @@ test('准备页的材料、约束、执行指令与生效值直接取自桥返�
   assert.doesNotMatch(execText, /填入输入框：建实验状态|填入输入框：取下一个动作/)
   assert.match(t.agentSessionNotice('session'), /已新建对话 Session/)
   assert.match(t.agentSessionNotice('copy'), /复制到剪贴板/)
-  assert.match(t.agentSessionNotice('copy-no-workspace'), /没有找到准备包所在目录的工作区/)
+  assert.match(t.agentSessionNotice('copy-no-workspace'), /没有找到实验配置包所在目录的工作区/)
   assert.equal(t.matchWorkspaceId({
     items: [{ workspaceId: 'w1', path: 'D:\\Repo\\AscendSleuth' }],
   }, 'd:/repo/ascendsleuth/'), 'w1')
@@ -600,7 +600,7 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
   }
 })
 
-test('资源管理把非原生策略并入算法一览并留准备包入口', () => {
+test('资源管理把非原生策略并入算法一览并留实验配置包入口', () => {
   const { plugin } = loadPlugin()
   const boot = {
     samples: [], sampleSources: [], recipes: [],
@@ -614,7 +614,7 @@ test('资源管理把非原生策略并入算法一览并留准备包入口', ()
   }))
   assert.match(text, /alphaevolve/)
   assert.match(text, /proposal policy \/ non-native/)
-  assert.match(text, /准备包一览/)
+  assert.match(text, /实验配置包一览/)
 })
 
 test('准备页把非原生策略放进算法下拉并给独立场景入口', () => {
@@ -649,7 +649,7 @@ test('准备页把非原生策略放进算法下拉并给独立场景入口', ()
   }))
   assert.match(text, /AlphaEvolve 提案选择/)
   assert.match(text, /场景文件路径/)
-  assert.match(text, /从准备包恢复/)
+  assert.match(text, /从实验配置包恢复/)
   const check = textOf(plugin.__test.PrepPanel({
     sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: 'check',
   }))
@@ -678,7 +678,7 @@ test('对比页并列展示条件、结果、图表与快照来源', () => {
   assert.match(text, /变化率/)
   assert.match(text, /结果柱状图/)
   assert.match(text, /candidate 得分序列/)
-  assert.match(text, /准备包快照/)
+  assert.match(text, /实验配置包快照/)
   assert.match(text, /摘要一致/)
   assert.match(text, /未记录/)
 })
@@ -720,7 +720,7 @@ test('对比页初次挂载给出两条记录的选择器', () => {
   assert.match(text, /B（右侧）/)
 })
 
-test('执行指令会按准备包目录新建会话并写入输入框', () => {
+test('执行指令会按实验配置包目录新建会话并写入输入框', () => {
   const calls = []
   const uiWorkspace = {
     startSession(workspaceId, options) { calls.push({ workspaceId, options }) },
@@ -741,7 +741,7 @@ test('执行指令会按准备包目录新建会话并写入输入框', () => {
   }]))
 })
 
-test('准备包目录没有对应工作区时只复制，不在错误目录新建会话', () => {
+test('实验配置包目录没有对应工作区时只复制，不在错误目录新建会话', () => {
   const calls = []
   const uiWorkspace = {
     startSession(workspaceId, options) { calls.push({ workspaceId, options }) },

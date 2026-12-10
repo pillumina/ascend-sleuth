@@ -528,7 +528,7 @@ class ArmsRecordCliTest(unittest.TestCase):
 
 
 class PreparedRunRegistrationTest(unittest.TestCase):
-    """准备包起跑的运行：run.json 与 state.prep 互相指认，搜索记录带 prep。"""
+    """实验配置包起跑的运行：run.json 与 state.prep 互相指认，搜索记录带 prep。"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

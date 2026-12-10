@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """rsi_prep.py —— DSH 实验台的本地准备桥。
 
-读仓库里的配置、种子与样本，按原生契约校验，写出一份准备包。
-写只有三类：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时准备包；
+读仓库里的配置、种子与样本，按原生契约校验，写出一份实验配置包。
+写只有三类：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时实验配置包；
 备份与锁也落在运行时 ``.s2-replay/evolve/workspace``。它不写 RSIStore，也不调用模型。
 
 动作（host 经 ``rsi-prep`` RPC 调用）：
@@ -16,9 +16,9 @@
   materials   {draft}             材料准备状态
   protocol    {draft}             实验约束
   generate    {draft}             生成 ExperimentSpec、简报与命令
-  preps                           列出本地准备包（含策略卡与损坏包）
-  prep-load   {id}                读取准备包并还原成草稿
-  runs                            扫描准备包的运行登记，列出进行中的搜索
+  preps                           列出本地实验配置包（含策略卡与损坏包）
+  prep-load   {id}                读取实验配置包并还原成草稿
+  runs                            扫描实验配置包的运行登记，列出进行中的搜索
 
 退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
 """
@@ -616,7 +616,7 @@ def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
 
 
 def _archive_bundle_runtime(base: Path, bundle: Path) -> None:
-    """覆盖准备包时先挪走上一轮 state/run/decisions，避免 init 撞已有状态。"""
+    """覆盖实验配置包时先挪走上一轮 state/run/decisions，避免 init 撞已有状态。"""
     old = [bundle / "state.json", bundle / "run.json"]
     old.extend(sorted(bundle.glob("*.decisions.jsonl")))
     old = [path for path in old if path.is_file()]
@@ -881,7 +881,7 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             "summary": {"total": len(rows), "counts": counts, "blocked": len(blocked),
                         "ready": not blocked, "verdict": verdict},
             "effective": effective,
-            "notes": ["状态按本次草稿与当前检出计算；缺材料时不要生成执行包。"]}
+            "notes": ["状态按本次草稿与当前检出计算；缺材料时不要生成实验配置包。"]}
 
 
 def action_protocol(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -958,7 +958,7 @@ def action_protocol(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                       "instruction 项会原样写进 AGENT-TASK.md。"]}
 
 
-# ---------------------------------------------------------------- 生成准备包
+# ---------------------------------------------------------------- 生成实验配置包
 
 def _safe_id(name: str, draft: Dict[str, Any]) -> str:
     raw = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "")).strip("-._")
@@ -1022,7 +1022,7 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
     bundle = base / "workspace" / "prep" / prep_id
     if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
         return {"ok": False, "exists": True,
-                "errors": [f"准备包 {prep_id} 已存在；改名，或勾选覆盖同名准备包再生成。"]}
+                "errors": [f"实验配置包 {prep_id} 已存在；改名，或勾选覆盖同名实验配置包再生成。"]}
     scenario_file = bundle / "scenario.json"
     task_file = bundle / "AGENT-TASK.md"
     manifest_file = bundle / "manifest.json"
@@ -1251,7 +1251,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     bundle = base / "workspace" / "prep" / prep_id
     if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
         return {"ok": False, "exists": True,
-                "errors": [f"准备包 {prep_id} 已存在；改名，或勾选「覆盖同名准备包」再生成。"]}
+                "errors": [f"实验配置包 {prep_id} 已存在；改名，或勾选「覆盖同名实验配置包」再生成。"]}
     if bundle.exists() and draft.get("overwrite"):
         _archive_bundle_runtime(base, bundle)
     protocol = action_protocol(root, base, {"draft": draft})
@@ -1491,7 +1491,7 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         "",
         "## 边界",
         "",
-        "- 本准备包不调用模型；执行动作由驱动会话或 subagent 完成。",
+        "- 本实验配置包不调用模型；执行动作由驱动会话或 subagent 完成。",
         "- 不要把 test 角色样本放进搜索；不要改评分器或样本取得更好读数。",
         "- 结果写回同一个 RSIStore；缺样本、缺成本或没跑完时 decision 用 insufficient。",
         "",
@@ -1748,7 +1748,7 @@ def _prep_commands_for(root: Path, base: Path, bundle: Path, kind: str,
 
 
 def action_preps(root: Path, base: Path) -> Dict[str, Any]:
-    """列出当前检出运行时目录里的准备包；坏包也列，交给面板标损坏。"""
+    """列出当前检出运行时目录里的实验配置包；坏包也列，交给面板标损坏。"""
     prep_root = _prep_root(base)
     rows: List[Dict[str, Any]] = []
     if prep_root.is_dir():
@@ -1773,11 +1773,11 @@ def action_preps(root: Path, base: Path) -> Dict[str, Any]:
 def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     prep_id = str(payload.get("id") or "")
     if not NAME_RE.match(prep_id):
-        return {"ok": False, "errors": ["准备包 id 不合法"]}
+        return {"ok": False, "errors": ["实验配置包 id 不合法"]}
     prep_root = _prep_root(base).resolve()
     bundle = (prep_root / prep_id).resolve()
     if bundle.parent != prep_root or not bundle.is_dir():
-        return {"ok": False, "errors": [f"没有准备包 {prep_id!r}"]}
+        return {"ok": False, "errors": [f"没有实验配置包 {prep_id!r}"]}
     row = _prep_row(root, base, bundle)
     if row["broken"]:
         return {"ok": False, "errors": row["errors"], "prep": row}
@@ -1825,7 +1825,7 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         arm = next((item for item in spec.arms if item.name == primary),
                    spec.arms[0] if spec.arms else None)
         if arm is None:
-            return {"ok": False, "errors": ["准备包没有 arm"], "prep": row}
+            return {"ok": False, "errors": ["实验配置包没有 arm"], "prep": row}
         seed_text = read_text(bundle / "seed.txt")
         draft = {
             "experimentName": _reuse_id(prep_id),
@@ -1878,7 +1878,7 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
 
 
 def action_runs(root: Path, base: Path) -> Dict[str, Any]:
-    """扫描准备包的 ``run.json``，给面板读进行中的运行；坏掉的一条只跳过。"""
+    """扫描实验配置包的 ``run.json``，给面板读进行中的运行；坏掉的一条只跳过。"""
     checkout = base.parent.parent
     runs: List[Dict[str, Any]] = []
     for path in sorted((base / "workspace" / "prep").glob("*/run.json")):
@@ -1933,7 +1933,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                             "运行时目录必须是 " + str(expected_base))
         if (root / ".s2-replay").is_symlink() or (root / ".s2-replay" / "evolve").is_symlink():
             raise PrepError("E_OUTSIDE_ROOT",
-                            "拒绝在 .s2-replay 是符号链接的检出里写准备包")
+                            "拒绝在 .s2-replay 是符号链接的检出里写实验配置包")
         result = ACTIONS[args.action](root, base, payload)
     except PrepError as exc:
         # 可照做的业务错误也走 0：host 把 JSON 原样交给面板，界面显示原因；

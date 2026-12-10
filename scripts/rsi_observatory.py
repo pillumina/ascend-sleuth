@@ -3,14 +3,14 @@
 
 面板（``dsh-plugins/dsh-rsi-observatory``）不读 JSONL，也不解析实验事件：它经 shell 调本脚本。
 实验记录只经 ``evolve.store`` 的 ``open_store()`` / ``read()`` / ``history()`` 取；``compare`` 另外
-读运行时准备包（``<base>/workspace/prep/<实验 id>/``）里的 ``manifest.json``、``experiment.yaml``、
+读运行时实验配置包（``<base>/workspace/prep/<实验 id>/``）里的 ``manifest.json``、``experiment.yaml``、
 ``policy.yaml``、``effective-config.json`` 与 seed/scenario，作为那次实验的条件快照。所有输出归一化
 成 JSON，换后端（``sleuth.config.yaml`` 的 ``evolution.store`` / ``SLEUTH_RSI_STORE_*``）时面板不用改。
 
 为什么不在面板里读文件：存储层已经拆成端口（``store/ports.py``），默认才是本地 JSONL；直接读文件
 会把面板绑死在 ``local`` 后端上，也绕开 ``RSIEvent.validate()`` 的 schema 校验。同理，本脚本不读
 ``conclusions.jsonl`` / ``experiments.jsonl`` / ``proposals.jsonl`` 这些投影——权威流只有 RSIStore。
-对比也不读当前 ``sleuth.config.yaml``：准备包缺失时只回退到事件里的 ``spec_snapshot`` /
+对比也不读当前 ``sleuth.config.yaml``：实验配置包缺失时只回退到事件里的 ``spec_snapshot`` /
 ``config_snapshot``，两者都没有就标缺失。
 
 用法：
@@ -817,7 +817,7 @@ def _prep_root(base: Path) -> Path:
 
 
 def load_prep_bundle(base: Path, prep_id: str) -> Optional[Dict[str, Any]]:
-    """读一份准备包快照：manifest + experiment/policy/effective + seed/scenario。
+    """读一份实验配置包快照：manifest + experiment/policy/effective + seed/scenario。
 
     只读包内文件，不读当前 sleuth.config.yaml，也不按当前注册表重算参数。
     """
@@ -883,7 +883,7 @@ def load_prep_bundle(base: Path, prep_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _prep_id_for(summary: Dict[str, Any], data: Dict[str, Any]) -> str:
-    """准备包 id 与搜索记录同名：spec_snapshot.id（旧记录回退实验 id）。"""
+    """实验配置包 id 与搜索记录同名：spec_snapshot.id（旧记录回退实验 id）。"""
     if summary.get("phase") != "search":
         return ""
     spec = dict_of(data.get("spec_snapshot"))
@@ -903,7 +903,7 @@ def _normalize_arm(arm: Any) -> Dict[str, Any]:
 
 
 def _normalize_spec(spec: Any) -> Optional[Dict[str, Any]]:
-    """比较准备包 spec 与事件快照时只看条件字段，忽略序列化时补的默认空值。"""
+    """比较实验配置包 spec 与事件快照时只看条件字段，忽略序列化时补的默认空值。"""
     if not isinstance(spec, dict):
         return None
     arms = []
@@ -912,7 +912,7 @@ def _normalize_spec(spec: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         roles = dict_of(item.get("roles"))
-        # ExperimentSpec 序列化时会把缺省的 eval 角色补进 arm；准备包原文没有这一项。
+        # ExperimentSpec 序列化时会把缺省的 eval 角色补进 arm；实验配置包原文没有这一项。
         if not roles and eval_role:
             roles = {"eval": eval_role}
         arms.append({
@@ -989,7 +989,7 @@ def _all_samples(roles: Dict[str, List[str]], fallback: Any = None) -> List[str]
 
 
 def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
-    """把一条实验的条件归一化成快照；来源优先级：准备包 > 事件里的 spec/config。"""
+    """把一条实验的条件归一化成快照；来源优先级：实验配置包 > 事件里的 spec/config。"""
     prep_id = _prep_id_for(summary, data)
     prep = load_prep_bundle(base, prep_id) if prep_id else None
     experiment = dict_of(data.get("experiment"))
@@ -1066,7 +1066,7 @@ def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> 
         if not policy:
             event_policy = dict_of(config_snapshot.get("policy"))
             if event_policy:
-                # 老准备包可能没有 policy.yaml；事件里的 config_snapshot 也是历史快照，
+                # 老实验配置包可能没有 policy.yaml；事件里的 config_snapshot 也是历史快照，
                 # 只补这一段并标出来源，不读当前 sleuth.config.yaml。
                 policy = event_policy
                 policy_hash = text_of(config_snapshot.get("policy_hash"))
@@ -1782,29 +1782,29 @@ def _snapshot_checks(snapshots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
     if any(snap.get("source") == "none" for snap in snapshots):
         add("snapshot", "manual", "缺少条件快照",
-            "至少一条实验没有准备包，也没有事件里的 spec/config 快照；未记录的字段按缺失显示。")
+            "至少一条实验没有实验配置包，也没有事件里的 spec/config 快照；未记录的字段按缺失显示。")
     source_kinds = {snap.get("source") for snap in snapshots}
     if "prep" in source_kinds and "event" in source_kinds:
         add("snapshot_source", "manual", "条件快照来源不同",
-            "一次来自准备包，一次来自实验事件；字段集合与详细程度可能不同。")
+            "一次来自实验配置包，一次来自实验事件；字段集合与详细程度可能不同。")
     if any(snap.get("phase") == "search" and not dict_of(snap.get("prep")).get("found")
            for snap in snapshots):
-        add("prep", "manual", "没有准备包快照",
-            "搜索记录找不到同名准备包；条件回退到事件里的 spec_snapshot / config_snapshot。")
+        add("prep", "manual", "没有实验配置包快照",
+            "搜索记录找不到同名实验配置包；条件回退到事件里的 spec_snapshot / config_snapshot。")
     mismatched = [snap for snap in snapshots
                   if any(item.get("status") == "mismatch"
                          for item in dict_of(snap.get("prep")).get("integrity") or [])]
     if mismatched:
-        add("prep_integrity", "warn", "准备包内容与清单摘要不一致",
+        add("prep_integrity", "warn", "实验配置包内容与清单摘要不一致",
             "、".join(str(snap.get("prep", {}).get("id") or snap.get("experimentId"))
                      for snap in mismatched)
             + "：包内文件在生成后被改过，条件仍按包内文件展示并标明来源。")
     spec_mismatch = [snap for snap in snapshots if snap.get("specMatch") is False]
     if spec_mismatch:
-        add("spec_snapshot", "warn", "准备包 spec 与事件快照不一致",
+        add("spec_snapshot", "warn", "实验配置包 spec 与事件快照不一致",
             "、".join(str(snap.get("prep", {}).get("id") or snap.get("experimentId"))
                      for snap in spec_mismatch)
-            + "：条件优先展示准备包内容；实际执行用的 spec 与它不同。")
+            + "：条件优先展示实验配置包内容；实际执行用的 spec 与它不同。")
     return checks
 
 
@@ -2016,7 +2016,7 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
                   source: Dict[str, Any], base: Path) -> Dict[str, Any]:
     """并列比较两次实验：条件快照、结果读数、逐样本表、图表与可比性检查。
 
-    条件优先读各自的准备包；没有准备包时读事件里的 spec_snapshot /
+    条件优先读各自的实验配置包；没有实验配置包时读事件里的 spec_snapshot /
     config_snapshot。只比较、不排名：条件不同时保留数值，不给出哪次更好的结论。
     """
     keys = [str(key) for key in keys if str(key).strip()]
@@ -2055,7 +2055,7 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
             "experimentId": item.get("experimentId", ""),
             "items": snapshots[index].get("missing", []),
         } for index, item in enumerate(selected)],
-        "notes": ["条件来自各自的准备包；没有准备包时回退到事件快照，不读当前配置。",
+        "notes": ["条件来自各自的实验配置包；没有实验配置包时回退到事件快照，不读当前配置。",
                   "差值 = B − A，变化率 = 差值 / |A|；A 为 0 时不给变化率。",
                   "条件不同时只并列展示数值；差值不代表哪次更好。",
                   "逐样本差值只在评分定义一致且记录完整时计算。"],
