@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.18.0'
+    const PLUGIN_VERSION = '0.19.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -279,6 +279,12 @@ window.__ModuleLoader__.load({
         return h('div', { class: 'rsi-source' },
           h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'ok' }), '只读'),
           h('span', null, '数据来源：运行时样本库、eval/samples、算法注册表与本地实验配置包'),
+        )
+      }
+      if (mode === 'validation') {
+        return h('div', { class: 'rsi-source' },
+          h('span', { class: 'rsi-badge' }, h(Dot, { tone: 'warn' }), '生成配置'),
+          h('span', null, '只读搜索记录与 state；写入运行时验证工作目录；验证由 Agent 执行'),
         )
       }
       if (mode === 'compare') {
@@ -2052,6 +2058,7 @@ window.__ModuleLoader__.load({
 
     const MODES = [
       { id: 'records', label: '运行记录' },
+      { id: 'validation', label: '验证实验' },
       { id: 'compare', label: '对比' },
       { id: 'prepare', label: '新建实验' },
       { id: 'resources', label: '资源管理' },
@@ -2069,6 +2076,7 @@ window.__ModuleLoader__.load({
     const HELP = {
       modes: {
         records: '查看算法试跑、验证实验与进行中的运行；点一行看详情。',
+        validation: '从一条候选生成 proposal，再配置并交给 Agent 跑验证实验。',
         compare: '选两条历史记录，横向对比实验条件与结果。',
         prepare: '配置算法、样本与种子，生成实验配置包和执行指令。',
         resources: '查看样本、算法与已有实验配置包。',
@@ -2629,6 +2637,602 @@ window.__ModuleLoader__.load({
         h('p', { class: 'rsi-hint' },
           '面板不驱动实验状态机：建状态、取下一动作、回写 evaluate/reflect 结果都由 Agent 执行。'
           + ' 要重新执行，到「新建实验」生成执行指令并新建对话。'),
+      )
+    }
+
+    function splitCandidateText(value) {
+      return String(value || '').replace(/\r\n/g, '\n')
+    }
+
+    function candidateTakeInstruction(payload) {
+      return [
+        '请从搜索记录里取出候选正文，不要改文件，也不要生成 proposal：',
+        '实验：' + String(payload.experimentId || ''),
+        'run：' + String(payload.runId || ''),
+        'candidate：' + String(payload.candidateId || ''),
+        payload.statePath ? 'state：' + String(payload.statePath) : '',
+        '输出 candidate.new_text 的完整正文；如果还需要 old_text，一并给出原文片段。',
+        '不要输出摘要、diff 或省略号。',
+      ].filter(Boolean).join('\n')
+    }
+
+    function ValidationPanel(props) {
+      const sessionId = String(props.sessionId || '')
+      const records = props.records || []
+      const boot = props.boot || null
+      const rpc = props.rpc
+      const trials = React.useMemo(function () {
+        return records.filter(function (row) { return row && row.kind === 'trial' })
+      }, [records])
+      const [trialKey, setTrialKey] = React.useState('')
+      const [detail, setDetail] = React.useState(null)
+      const [detailPhase, setDetailPhase] = React.useState('idle')
+      const [detailError, setDetailError] = React.useState('')
+      const [candidateId, setCandidateId] = React.useState('')
+      const [candidateRead, setCandidateRead] = React.useState(null)
+      const [candidateText, setCandidateText] = React.useState('')
+      const [fromState, setFromState] = React.useState(false)
+      const [sourceRevision, setSourceRevision] = React.useState('')
+      const [summary, setSummary] = React.useState('')
+      const [expected, setExpected] = React.useState('')
+      const [risk, setRisk] = React.useState('低')
+      const [rollback, setRollback] = React.useState('恢复原文件')
+      const [selectedSamples, setSelectedSamples] = React.useState([])
+      const [output, setOutput] = React.useState('')
+      const [judge, setJudge] = React.useState('')
+      const [runner, setRunner] = React.useState('')
+      const [policy, setPolicy] = React.useState('')
+      const [advanced, setAdvanced] = React.useState(false)
+      const [saving, setSaving] = React.useState(false)
+      const [saveError, setSaveError] = React.useState('')
+      const [saveNotice, setSaveNotice] = React.useState('')
+      const [saved, setSaved] = React.useState(null)
+      const [confirmFull, setConfirmFull] = React.useState(false)
+      const [hintTask, setHintTask] = React.useState(null)
+      const [loadedProposal, setLoadedProposal] = React.useState(null)
+      const [readError, setReadError] = React.useState('')
+      const [confirmDerived, setConfirmDerived] = React.useState(false)
+      const [manualText, setManualText] = React.useState(false)
+
+      const trial = trials.find(function (row) { return row.key === trialKey }) || null
+      const trialItem = (trial && trial.item) || {}
+      const search = (detail && detail.search) || {}
+      const candidates = React.useMemo(function () {
+        const seen = {}
+        const rows = []
+        for (const item of (search.candidates || [])) {
+          const id = String(item.candidate_id || '')
+          if (!id || seen[id]) continue
+          seen[id] = true
+          rows.push(item)
+        }
+        return rows
+      }, [search.candidates])
+      const selectedCandidate = candidates.find(function (item) {
+        return String(item.candidate_id) === String(candidateId)
+      }) || null
+      const sampleRows = ((boot && boot.samples) || []).filter(function (item) {
+        return item && item.path && item.purpose === 'evaluation' && item.status === 'active'
+      })
+      const candidateKind = (candidateRead && candidateRead.textKind) || ''
+      const needsExpansion = Boolean(candidateRead && candidateRead.text
+        && candidateKind === 'hint' && !manualText)
+
+      React.useEffect(function () {
+        if (!trials.length) {
+          setTrialKey('')
+          return
+        }
+        setTrialKey(function (current) {
+          return trials.some(function (row) { return row.key === current })
+            ? current : trials[0].key
+        })
+      }, [trials])
+
+      React.useEffect(function () {
+        if (!trialKey || typeof rpc !== 'function') {
+          setDetail(null)
+          setDetailPhase('idle')
+          return undefined
+        }
+        let alive = true
+        setDetailPhase('loading')
+        setDetailError('')
+        setDetail(null)
+        setCandidateId('')
+        setCandidateRead(null)
+        setConfirmFull(false)
+        setHintTask(null)
+        setLoadedProposal(null)
+        setReadError('')
+        setConfirmDerived(false)
+        setManualText(false)
+        setSaved(null)
+        rpc('rsi-detail', { sessionId: sessionId, experimentId: trialKey }).then(function (data) {
+          if (!alive) return
+          setDetail(data)
+          setDetailPhase('ready')
+          const rows = (data && data.search && data.search.candidates) || []
+          const first = rows.find(function (item) { return item && item.candidate_id })
+          setCandidateId(first ? String(first.candidate_id) : '')
+          setSourceRevision(String(
+            (trialItem.source && trialItem.source.source_revision)
+              || (data && data.search && data.search.source_revision) || ''))
+        }).catch(function (failure) {
+          if (!alive) return
+          setDetailPhase('error')
+          setDetailError(String((failure && failure.message) || failure))
+        })
+        return function () { alive = false }
+      }, [trialKey, sessionId, rpc])
+
+      React.useEffect(function () {
+        if (!trialKey || !candidateId || !selectedCandidate || !search.target) {
+          setCandidateRead(null)
+          setCandidateText('')
+          setFromState(false)
+          return undefined
+        }
+        let alive = true
+        setCandidateRead({ state: 'loading' })
+        setSaveError('')
+        setSaveNotice('')
+        setConfirmFull(false)
+        setHintTask(null)
+        setLoadedProposal(null)
+        setReadError('')
+        setConfirmDerived(false)
+        setManualText(false)
+        setSaved(null)
+        prepRpc(sessionId, 'candidate-read', {
+          experimentId: String(trialItem.experimentId || ''),
+          candidateId: String(candidateId),
+          target: String(search.target || ''),
+          component: String(search.component || ''),
+          sourceRevision: String(sourceRevision || ''),
+          textDigest: String(selectedCandidate.text_digest || ''),
+        }).then(function (data) {
+          if (!alive) return
+          setCandidateRead(data || {})
+          if (data && data.text) {
+            setCandidateText(splitCandidateText(data.text))
+            setFromState(true)
+          } else {
+            setCandidateText('')
+            setFromState(false)
+          }
+        }).catch(function (failure) {
+          if (!alive) return
+          setCandidateRead({ ok: false, errors: [String((failure && failure.message) || failure)] })
+          setCandidateText('')
+          setFromState(false)
+        })
+        return function () { alive = false }
+      }, [trialKey, candidateId, sourceRevision, sessionId, search.target, search.component])
+
+      function toggleSample(id) {
+        setSelectedSamples(function (current) {
+          return current.indexOf(id) >= 0
+            ? current.filter(function (item) { return item !== id })
+            : current.concat([id])
+        })
+      }
+
+      function save() {
+        setSaveError('')
+        setSaveNotice('')
+        if (!candidateText.trim()) {
+          setSaveError('候选正文为空；先读取或粘贴完整正文。')
+          return
+        }
+        if (!summary.trim() || !expected.trim() || !risk.trim() || !rollback.trim()) {
+          setSaveError('summary / expected / risk / rollback 都要填写。')
+          return
+        }
+        if (!selectedSamples.length) {
+          setSaveError('至少选择一条验证样本。')
+          return
+        }
+        if (needsExpansion) {
+          setSaveError('这是搜索短提示，不是完整替换文本；先点「生成扩写指令」交给 Agent。')
+          return
+        }
+        if (!confirmFull) {
+          setSaveError('请先确认这段候选正文是完整替换文本。')
+          return
+        }
+        const samples = sampleRows.filter(function (item) {
+          return selectedSamples.indexOf(item.id) >= 0
+        }).map(function (item) { return item.path })
+        setSaving(true)
+        prepRpc(sessionId, 'validation-save', {
+          experimentId: String(trialItem.experimentId || ''),
+          runId: String(search.run_id || ''),
+          candidateId: String(candidateId),
+          candidateText: candidateText,
+          textDigest: String((selectedCandidate && selectedCandidate.text_digest) || ''),
+          target: String(search.target || ''),
+          component: String(search.component || ''),
+          sourceRevision: sourceRevision,
+          summary: summary, expected: expected, risk: risk, rollback: rollback,
+          samples: samples, output: output.trim(),
+          judge: judge.trim(), runner: runner.trim(), policy: policy.trim(),
+          confirmFull: true,
+        }).then(function (data) {
+          if (!data || !data.ok) {
+            setSaveError(((data && data.errors) || []).join('；')
+              || (data && data.error && data.error.message) || '验证配置保存失败')
+            return
+          }
+          setSaved(data)
+        }).catch(function (failure) {
+          setSaveError(String((failure && failure.message) || failure))
+        }).finally(function () { setSaving(false) })
+      }
+
+      function selectedSamplePaths() {
+        return sampleRows.filter(function (item) {
+          return selectedSamples.indexOf(item.id) >= 0
+        }).map(function (item) { return item.path })
+      }
+
+      function createHintTask() {
+        setSaveError('')
+        setSaveNotice('')
+        if (!selectedSamples.length) {
+          setSaveError('至少选择一条验证样本。')
+          return
+        }
+        const id = 'hint-' + String(candidateId || 'candidate').replace(/[^A-Za-z0-9._-]+/g, '-')
+          + '-' + Date.now().toString(36)
+        prepRpc(sessionId, 'validation-task', {
+          id: id,
+          experimentId: String(trialItem.experimentId || ''),
+          runId: String(search.run_id || ''),
+          candidateId: String(candidateId),
+          text: candidateText,
+          textDigest: String((selectedCandidate && selectedCandidate.text_digest) || ''),
+          target: String(search.target || ''),
+          component: String(search.component || ''),
+          sourceRevision: sourceRevision,
+          samples: selectedSamplePaths(), output: output.trim(),
+          judge: judge.trim(), runner: runner.trim(), policy: policy.trim(),
+        }).then(function (data) {
+          if (!data || !data.ok) {
+            setSaveError(((data && data.errors) || []).join('；') || '扩写任务生成失败')
+            return
+          }
+          setHintTask(data)
+          setLoadedProposal(null)
+          setSaveNotice('扩写任务已生成；让 Agent 写完后点「读取 proposal」。')
+        }).catch(function (failure) {
+          setSaveError(String((failure && failure.message) || failure))
+        })
+      }
+
+      function readProposal() {
+        if (!hintTask) return
+        setReadError('')
+        setLoadedProposal(null)
+        prepRpc(sessionId, 'validation-read', { id: hintTask.id }).then(function (data) {
+          if (!data || !data.ok) {
+            setReadError(((data && data.errors) || []).join('；') || 'proposal 读不出')
+            return
+          }
+          setLoadedProposal(data)
+          setConfirmDerived(false)
+        }).catch(function (failure) {
+          setReadError(String((failure && failure.message) || failure))
+        })
+      }
+
+      function finalizeProposal() {
+        if (!hintTask || !loadedProposal) return
+        if (!confirmDerived) {
+          setReadError('请先确认这是扩写后的完整候选。')
+          return
+        }
+        setReadError('')
+        prepRpc(sessionId, 'validation-finalize', {
+          id: hintTask.id, samples: selectedSamplePaths(), output: output.trim(),
+          judge: judge.trim(), runner: runner.trim(), policy: policy.trim(),
+        }).then(function (data) {
+          if (!data || !data.ok) {
+            setReadError(((data && data.errors) || []).join('；') || '验证指令生成失败')
+            return
+          }
+          setSaved(data)
+          setSaveNotice('验证指令已生成。')
+        }).catch(function (failure) {
+          setReadError(String((failure && failure.message) || failure))
+        })
+      }
+
+      function startSession() {
+        if (!saved || !saved.instruction) return
+        const result = startAgentSession(saved.instruction, boot && boot.root)
+        setSaveNotice(agentSessionNotice(result))
+      }
+
+      function copyInstruction() {
+        if (!saved || !saved.instruction) return
+        setSaveNotice(copyText(saved.instruction) ? '完整指令已复制。'
+          : '复制失败；请展开下方指令手动选择。')
+      }
+
+      if (!trials.length) {
+        return h('div', { class: 'rsi-empty' },
+          '还没有可用的算法试跑。',
+          h('p', { class: 'rsi-text' },
+            '验证实验从一条搜索候选开始；先跑一次算法试跑，或在资源管理里确认准备包状态。'))
+      }
+
+      return h('div', { class: 'rsi-validation' },
+        h('div', { class: 'rsi-exp-head' },
+          h('div', null,
+            h('h2', { class: 'rsi-h2' }, '验证实验'),
+            h('p', { class: 'rsi-meta' },
+              '从算法试跑选一条候选，生成 proposal；验证实验仍由 Agent 在会话里执行。'),
+          ),
+          h('details', { class: 'rsi-help' },
+            h('summary', { class: 'rsi-help-btn', title: '查看候选正文说明' }, '?'),
+            h('div', { class: 'rsi-help-panel' },
+              h('h4', { class: 'rsi-h4' }, '候选正文是什么'),
+              h('p', { class: 'rsi-hint' },
+                '是 proposal candidate.new_text 的完整候选文本，不是摘要、不是 diff。'
+                + ' modify 还需要 old_text：目标文件里被替换的原文片段；本页按来源提交自动读取。'),
+              h('p', { class: 'rsi-hint' },
+                '优先从搜索 state 的 candidates[].text 读；读不到就从搜索工作区/Agent 取，或手工粘贴。'
+                + ' 粘贴后会用 sha256 与记录的 text_digest 比对，不一致不能生成 proposal。'),
+            ),
+          ),
+        ),
+        h('div', { class: 'rsi-card' },
+          h('div', { class: 'rsi-field' },
+            h('span', null, '来源算法试跑'),
+            h('select', {
+              class: 'rsi-select', value: trialKey,
+              onChange: function (event) { setTrialKey(event.target.value) },
+            }, trials.map(function (row) {
+              return h('option', { key: row.key, value: row.key },
+                String((row.item && row.item.title) || row.key)
+                + ' · ' + String((row.item && row.item.experimentId) || ''))
+            })),
+          ),
+          detailPhase === 'loading' ? h('p', { class: 'rsi-hint' }, '正在读取候选…') : null,
+          detailError ? h('p', { class: 'rsi-warn' }, detailError) : null,
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '候选'),
+              h('select', {
+                class: 'rsi-select', value: candidateId,
+                onChange: function (event) { setCandidateId(event.target.value) },
+              }, candidates.map(function (item) {
+                return h('option', { key: item.candidate_id, value: item.candidate_id },
+                  String(item.candidate_id) + ' · ' + String(item.arm || '')
+                  + ' · ' + formatScore(item.mean_score))
+              })),
+            ),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '来源提交'),
+              h('input', {
+                class: 'rsi-input', value: sourceRevision,
+                onChange: function (event) { setSourceRevision(event.target.value) },
+                placeholder: '搜索记录的 source_revision',
+              }),
+            ),
+          ),
+          candidateRead && candidateRead.state === 'loading'
+            ? h('p', { class: 'rsi-hint' }, '正在读取候选正文…') : null,
+          candidateRead && candidateRead.ok === false
+            ? h('div', { class: 'rsi-warn' },
+              h('p', null, (candidateRead.errors || []).join('；')),
+              candidateRead.statePath ? h('p', { class: 'rsi-hint' },
+                'state：' + String(candidateRead.statePath)) : null,
+              h('div', { class: 'rsi-actions' },
+                h('button', {
+                  class: 'rsi-btn', type: 'button',
+                  onClick: function () {
+                    setSaveNotice(copyText(candidateTakeInstruction({
+                      experimentId: trialItem.experimentId,
+                      runId: search.run_id,
+                      candidateId: candidateId,
+                      statePath: candidateRead.statePath,
+                    })) ? '取正文指令已复制。' : '复制失败。')
+                  },
+                }, '复制取正文指令'),
+              )) : null,
+          candidateRead && candidateRead.text && candidateKind
+            ? h('p', { class: needsExpansion ? 'rsi-warn' : 'rsi-hint' },
+              (candidateKind === 'full' ? '完整替换文本：'
+                : candidateKind === 'hint'
+                  ? (manualText ? '原候选是搜索短提示；你已手工编辑，保存时按完整文本重新检查。'
+                    : '搜索短提示：')
+                  : '无法自动判断，请确认：')
+              + String(candidateRead.textKindReason || ''))
+            : null,
+          needsExpansion ? h('div', { class: 'rsi-warn' },
+            h('p', null,
+              '这段正文是搜索短提示，不是完整替换文本；不能直接生成 proposal。'),
+            h('p', { class: 'rsi-hint' },
+              '先生成扩写指令，让 Agent 读目标文件并写出完整 new_text/proposal.json，再回页面读取。'),
+            h('div', { class: 'rsi-actions' },
+              h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
+                onClick: createHintTask }, '生成扩写指令'),
+            ),
+          ) : null,
+          h('label', { class: 'rsi-field' },
+            h('span', null,
+              '候选正文 new_text',
+              fromState ? h('span', { class: 'rsi-src' }, ' 已从 state 读取') : null),
+            h('textarea', {
+              class: 'rsi-input rsi-textarea', rows: 12, value: candidateText,
+              placeholder: '粘贴这条候选的完整 new_text；不是摘要，也不是 diff。',
+              onChange: function (event) {
+                setCandidateText(event.target.value)
+                setFromState(false)
+                setManualText(true)
+                setConfirmFull(false)
+              },
+            }),
+          ),
+          candidateRead && candidateRead.digestMatch === false
+            ? h('p', { class: 'rsi-warn' }, '候选正文摘要与记录不一致，保存会被阻断。')
+            : null,
+          candidateRead && candidateRead.file
+            ? h('p', { class: 'rsi-hint' },
+              '目标文件：' + String(candidateRead.file)
+              + ' · old_text 自动取来源提交'
+              + (candidateRead.fileChars === null ? '（读不到，保存会被阻断）' : ''))
+            : null,
+          candidateText.trim() && !needsExpansion
+            ? h('label', { class: 'rsi-check' },
+              h('input', {
+                type: 'checkbox', checked: confirmFull,
+                onChange: function (event) { setConfirmFull(event.target.checked) },
+              }),
+              '我确认这段候选正文是完整替换文本，不是摘要或 diff',
+            ) : null,
+        ),
+        h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, 'Proposal 摘要'),
+          h('p', { class: 'rsi-hint' },
+            '候选正文与 old_text 由页面校验；这里只填需要人判断的字段。'),
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'summary *'),
+              h('input', { class: 'rsi-input', value: summary,
+                onChange: function (event) { setSummary(event.target.value) } })),
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'expected *'),
+              h('input', { class: 'rsi-input', value: expected,
+                onChange: function (event) { setExpected(event.target.value) } })),
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'risk *'),
+              h('input', { class: 'rsi-input', value: risk,
+                onChange: function (event) { setRisk(event.target.value) } })),
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'rollback *'),
+              h('input', { class: 'rsi-input', value: rollback,
+                onChange: function (event) { setRollback(event.target.value) } })),
+          ),
+        ),
+        h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '验证配置'),
+          h('p', { class: 'rsi-hint' },
+            '只接受 purpose=evaluation 的 active 样本；judge/runner/policy 可留空，由 Agent 在会话里补。'),
+          h('div', { class: 'rsi-sample-list' },
+            sampleRows.length ? sampleRows.map(function (item) {
+              return h('label', { class: 'rsi-check', key: item.id },
+                h('input', {
+                  type: 'checkbox', checked: selectedSamples.indexOf(item.id) >= 0,
+                  onChange: function () { toggleSample(item.id) },
+                }),
+                String(item.id) + ' · ' + String(item.title || '') + ' · ' + String(item.path),
+              )
+            }) : h('p', { class: 'rsi-hint' }, '没有可选的 evaluation active 样本。'),
+          ),
+          h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, '输出目录（可选）'),
+              h('input', { class: 'rsi-input', value: output,
+                placeholder: '默认：验证工作目录/flow',
+                onChange: function (event) { setOutput(event.target.value) } })),
+            h('label', { class: 'rsi-field' },
+              h('span', null, '高级配置'),
+              h('button', { class: 'rsi-btn', type: 'button',
+                onClick: function () { setAdvanced(!advanced) },
+              }, advanced ? '收起 judge / runner' : '展开 judge / runner')),
+          ),
+          advanced ? h('div', { class: 'rsi-two' },
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'judge.json 路径'),
+              h('input', { class: 'rsi-input', value: judge,
+                onChange: function (event) { setJudge(event.target.value) } })),
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'runner argv（JSON）'),
+              h('input', { class: 'rsi-input', value: runner,
+                onChange: function (event) { setRunner(event.target.value) } })),
+            h('label', { class: 'rsi-field' },
+              h('span', null, 'policy.yaml 路径'),
+              h('input', { class: 'rsi-input', value: policy,
+                onChange: function (event) { setPolicy(event.target.value) } })),
+          ) : null,
+          h('div', { class: 'rsi-actions' },
+            h('button', {
+              class: 'rsi-btn rsi-btn-primary', type: 'button',
+              disabled: saving || needsExpansion || !confirmFull,
+              onClick: save,
+            }, saving ? '正在生成…'
+              : (needsExpansion ? '先扩写为完整候选' : '生成 proposal 与验证指令')),
+          ),
+          saveError ? h('p', { class: 'rsi-warn' }, saveError) : null,
+          saveNotice ? h('p', { class: 'rsi-hint' }, saveNotice) : null,
+        ),
+        hintTask ? h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '扩写任务'),
+          h('p', { class: 'rsi-hint' },
+            String(hintTask.id) + ' · ' + String(hintTask.dir)
+            + ' · proposal 路径：' + String(hintTask.proposalPath || '')),
+          h('div', { class: 'rsi-actions' },
+            h('button', {
+              class: 'rsi-btn rsi-btn-primary', type: 'button',
+              onClick: function () {
+                const result = startAgentSession(hintTask.instruction, boot && boot.root)
+                setSaveNotice(agentSessionNotice(result))
+              },
+            }, '新建会话并填入扩写指令'),
+            h('button', { class: 'rsi-btn', type: 'button',
+              onClick: function () {
+                setSaveNotice(copyText(hintTask.instruction) ? '扩写指令已复制。' : '复制失败。')
+              },
+            }, '复制扩写指令'),
+            h('button', { class: 'rsi-btn', type: 'button', onClick: readProposal },
+              '读取 proposal'),
+          ),
+          h('details', { class: 'rsi-fold' },
+            h('summary', null, '查看扩写指令'),
+            h('pre', { class: 'rsi-pre rsi-pre-sm' }, String(hintTask.instruction || '')),
+          ),
+          readError ? h('p', { class: 'rsi-warn' }, readError) : null,
+          loadedProposal ? h('div', { class: 'rsi-prep-block' },
+            h('h4', { class: 'rsi-h4' }, '读取到的 proposal'),
+            h('p', { class: 'rsi-hint' },
+              '目标文件：' + String((loadedProposal.candidate || {}).file || '—')
+              + ' · new_text ' + String((loadedProposal.candidate || {}).new_text || '').length + ' 字符'
+              + ' · 这是扩写后的新候选，不是原搜索候选。'),
+            h('pre', { class: 'rsi-pre rsi-pre-sm' },
+              String((loadedProposal.candidate || {}).new_text || '').slice(0, 2000)),
+            h('label', { class: 'rsi-check' },
+              h('input', {
+                type: 'checkbox', checked: confirmDerived,
+                onChange: function (event) { setConfirmDerived(event.target.checked) },
+              }),
+              '我确认这是 Agent 扩写后的完整候选，验证对象是它，不是原搜索候选',
+            ),
+            h('div', { class: 'rsi-actions' },
+              h('button', {
+                class: 'rsi-btn rsi-btn-primary', type: 'button',
+                onClick: finalizeProposal,
+              }, '生成验证指令'),
+            ),
+          ) : null,
+        ) : null,
+        saved ? h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '已生成验证配置'),
+          h('p', { class: 'rsi-hint' },
+            String(saved.id) + ' · ' + String(saved.dir) + ' · 输出：' + String(saved.output)),
+          h('div', { class: 'rsi-actions' },
+            h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
+              onClick: startSession }, '新建会话并填入指令'),
+            h('button', { class: 'rsi-btn', type: 'button',
+              onClick: copyInstruction }, '复制完整指令'),
+          ),
+          h('details', { class: 'rsi-fold' },
+            h('summary', null, '查看完整指令'),
+            h('pre', { class: 'rsi-pre rsi-pre-sm' }, String(saved.instruction || '')),
+          ),
+        ) : null,
       )
     }
 
@@ -3605,7 +4209,7 @@ window.__ModuleLoader__.load({
       }, [mode, sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (mode !== 'resources') return undefined
+        if (mode !== 'resources' && mode !== 'validation') return undefined
         let alive = true
         setBootError('')
         prepRpc(sessionId, 'bootstrap', {}).then(function (data) {
@@ -3804,6 +4408,15 @@ window.__ModuleLoader__.load({
                 }),
                 renderRecordDetail())
               : null,
+            mode === 'validation'
+              ? (bootError
+                ? h(ErrorState, { message: bootError, onRefresh: refresh })
+                : boot
+                  ? h(ValidationPanel, {
+                    sessionId: sessionId, records: records, rpc: rpc, boot: boot,
+                  })
+                  : h('div', { class: 'rsi-text' }, '正在读取样本与区域…'))
+              : null,
             mode === 'compare'
               ? h(ComparePanel, {
                 sessionId: sessionId, records: records, rpc: rpc,
@@ -3960,6 +4573,13 @@ window.__ModuleLoader__.load({
         text-align:right;white-space:nowrap}
       .rsi-records-empty{padding:18px 12px;text-align:center;font-size:12px;
         color:var(--dsw-alias-label-secondary)}
+      .rsi-validation{display:grid;gap:14px;min-width:0}
+      .rsi-textarea{min-height:180px;resize:vertical;font-family:var(--font-mono,monospace);
+        font-size:12px;line-height:1.45}
+      .rsi-sample-list{display:grid;gap:4px;max-height:190px;overflow:auto;
+        margin:6px 0 12px;padding:8px 10px;border:1px solid var(--rsi-border);
+        border-radius:8px;background:var(--rsi-surface)}
+      .rsi-sample-list .rsi-check{margin:0;font-size:11.5px;line-height:1.45}
       .rsi-main{min-width:0}
       .rsi-exp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
       .rsi-h2{margin:0;font-size:18px;line-height:1.35;font-weight:680;letter-spacing:-.015em}
@@ -4309,7 +4929,8 @@ window.__ModuleLoader__.load({
       Page, ProposalDetail, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
       SearchDetail, ProvenancePanel, SummaryCells,
-      RecordList, RecordFilterBar, RecordsPanel, RunDetail, ResourcesPanel, ComposerBridge,
+      RecordList, RecordFilterBar, RecordsPanel, RunDetail, ResourcesPanel, ValidationPanel,
+      candidateTakeInstruction, ComposerBridge,
       ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,
       BarChart, LineChart, CompareSnapshots,
       PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,

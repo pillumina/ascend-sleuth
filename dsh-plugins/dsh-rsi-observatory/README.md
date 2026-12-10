@@ -18,6 +18,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 |---|---|
 | 运行记录 | 顶部整宽「运行记录」区块：标题带条数，筛选「全部 / 算法试跑 / 验证实验 / 进行中」放在标题行；下面四列表（类型 / 记录 / 结果 / 时间），一行一条，纵向滚动，点行看详情。标题右侧「?」展开算法试跑、验证实验、进行中与证据不足的术语说明；模式 tab、筛选 chip、记录类型与对比选择器带悬停说明。算法试跑给运行身份、停止原因、primary score 与 candidate 数；验证实验给提案号、target 与判定；进行中给算法、阶段、current arm、当前动作、决策数与开始时间，预算写成文字上限 |
 | 进行中 | 来自实验配置包里的运行登记（执行实验的 Agent 跑 `arms init` 写入 state 路径与实验配置包 id），Agent 跑完 `arms result` 写记录后自动转为算法试跑；面板只读状态，不驱动状态机 |
+| 验证实验 | 从算法试跑选来源记录与 candidate，优先从搜索 state 读候选正文；读不到时按页内指引粘贴，并用 sha256 与 `text_digest` 比对。页面先按长度与目标文件比例区分“完整替换文本 / 搜索短提示”：完整文本走自动 proposal（`old_text` 取来源提交的目标文件，用户确认后生成）；短提示不直接当补丁，而是生成扩写任务，让 Agent 读目标文件写出完整 `proposal.json`，页面再读回展示 diff 并让用户确认。之后选 evaluation active 样本、输出目录，judge / runner / policy 可留空，生成 `validation.json` 与指令，再用「新建会话并填入指令」交给 Agent 跑 `experiment flow`。面板不直接执行 runner 或 judge |
 | 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
 | 算法试跑 | 停止原因、candidate pool（arm、parent candidate、均分、文本摘要）、数据集与消耗；不显示判定卡 |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
@@ -81,8 +82,12 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
   `experimentB` 在 host 先按 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 校验，再以固定参数拼进命令行；
   两条对比记录必须不同。
 - 准备动作在 host 先过白名单（`bootstrap` / `read` / `validate` / `save` / `seed-files` /
-  `seed-slice` / `effective` / `materials` / `protocol` / `generate` / `runs`），payload 写临时文件后交给
+  `seed-slice` / `effective` / `materials` / `protocol` / `generate` / `preps` / `prep-load` /
+  `runs` / `candidate-read` / `validation-save` / `validation-task` / `validation-read` /
+  `validation-finalize`），payload 写临时文件后交给
   `scripts/rsi_prep.py`，不把多行配置拼进命令行。
+- `candidate-read` 只读搜索 state 与来源提交的目标文件；`validation-save` 只写运行时
+  `workspace/validation/<id>/` 的 proposal、validation 与 AGENT-TASK，不执行 runner/judge。
 - 保存只接受 `sleuth.config.yaml` 与已存在的 recipe 文件；服务端校验、sha 冲突检测与备份都在
   `scripts/rsi_prep.py` 里，host 不做第二套校验。
 - 不写 `knowledge/`、`postmortems/`、`proposals/`、`traces/`，也不写 store 与公共静态页。
@@ -109,6 +114,9 @@ python3 scripts/rsi_prep.py bootstrap
 ## 已知限制
 
 - 第一版不做 candidate 交接：界面上没有「验证 candidate」入口，交接命令仍由实验配置包的 `AGENT-TASK.md` 给出；验证明细里把内嵌的改动显示为「改动内容」（diff、预期、风险、回滚）。
+- 验证页的候选正文不是每条记录都有：搜索记录只存 `text_digest`，部分循环的 state 有 `candidates[].text`；读不到时页面要求粘贴，并按摘要阻断不一致的内容。`old_text` 目前只对 skill 区域或唯一的单文件区域自动取来源提交的文件；其它区域会报错，不猜文件。
+- 候选正文可能是搜索短提示而不是完整替换文本（例如 `better routing text`）。页面按长度比例分类：短提示不直接生成 proposal，而是生成扩写任务，由 Agent 写 `proposal.json`；页面读回并让用户确认后，才生成验证指令。扩写候选记为 `derivedFromHint`，不沿用原 `text_digest`。
+- 验证页仍由 Agent 执行 `experiment flow`：页面只生成 proposal/validation/指令，不直接跑 runner/judge；judge/runner/policy 未填时由 Agent 在会话里补。
 - 面板不驱动实验状态机：不提供「建实验状态」「取下一个动作」「回写 evaluate/reflect」等按钮；底层 `experiment arms init/next/apply/result` 仍保留，由新建对话里的 Agent 执行。生成实验配置包后只提供「新建会话并填入指令」和「复制完整指令」；按实验配置包所在目录匹配已注册工作区，找不到时只复制，不把会话建到错误目录；没有 `uiWorkspace` 服务时同样退回复制，不把指令写进当前会话。
 - 进行中的运行靠实验配置包里的 `run.json` 登记；直接手写 spec 起的运行（不经实验配置包）不会出现在列表里。
 - 逐样本成绩来自验证记录的 `baseline.per_sample` / `candidate.per_sample`；旧记录没有这两个字段时

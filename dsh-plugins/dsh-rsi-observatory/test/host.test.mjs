@@ -109,6 +109,11 @@ test('注册一条 prefix 路由并返回卸载函数', () => {
   assert.equal(typeof dispose, 'function')
   dispose()
   assert.equal(__test.SCRIPT_REL, 'scripts/rsi_observatory.py')
+  assert.ok(__test.PREP_ACTIONS.has('candidate-read'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-save'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-task'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-read'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-finalize'))
 })
 
 test('rsi-list 返回 server-response 信封与 fixture 数据', async () => {

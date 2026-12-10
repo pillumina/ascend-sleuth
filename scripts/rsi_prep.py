@@ -2,7 +2,8 @@
 """rsi_prep.py —— DSH 实验台的本地准备桥。
 
 读仓库里的配置、种子与样本，按原生契约校验，写出一份实验配置包。
-写只有三类：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时实验配置包；
+写三类配置：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时实验配置包；
+验证实验的 proposal/validation 另写运行时 ``.s2-replay/evolve/workspace/validation``。
 备份与锁也落在运行时 ``.s2-replay/evolve/workspace``。它不写 RSIStore，也不调用模型。
 
 动作（host 经 ``rsi-prep`` RPC 调用）：
@@ -19,6 +20,11 @@
   preps                           列出本地实验配置包（含策略卡与损坏包）
   prep-load   {id}                读取实验配置包并还原成草稿
   runs                            扫描实验配置包的运行登记，列出进行中的搜索
+  candidate-read {experimentId,candidateId,...} 从搜索 state 读候选正文与目标文件信息
+  validation-save {candidateText,...}          完整替换文本直接写 proposal/validation/AGENT-TASK
+  validation-task {text,...}                   短提示生成“扩写为 proposal”任务，不写 proposal
+  validation-read {id}                         读取 Agent 写好的 proposal.json 并校验
+  validation-finalize {id,...}                 读取 proposal 后写 validation.json 与执行指令
 
 退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
 """
@@ -28,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -48,6 +55,7 @@ from evolve.experiment_spec import ExperimentSpec  # noqa: E402
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
                           param_errors)
 from evolve.policy import load_config_policy  # noqa: E402
+from evolve.proposals import validate_draft  # noqa: E402
 from evolve.recipes import load_recipes  # noqa: E402
 from evolve.regions import REGIONS  # noqa: E402
 from evolve.samples import SampleStore, StoreError, sample_digest  # noqa: E402
@@ -56,6 +64,7 @@ from evolve.targets.registry import TARGETS, get_target  # noqa: E402
 import sleuth_config as SC  # noqa: E402
 
 PREP_SCHEMA = "rsi-prep-v1"
+VALIDATION_SCHEMA = "rsi-validation-v1"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 TEXT_LIMIT = 4000
 SEED_LIMIT = 300_000
@@ -1897,6 +1906,493 @@ def action_runs(root: Path, base: Path) -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------- 验证实验桥
+
+def _candidate_state(root: Path, base: Path, experiment_id: str) -> Optional[Path]:
+    """找搜索记录的 state：优先 run.json 的 state，退到 prep 目录里的 *state.json。"""
+    bundle = base / "workspace" / "prep" / experiment_id
+    if not bundle.is_dir():
+        return None
+    run = _read_json(bundle / "run.json") or {}
+    paths: List[Path] = []
+    raw = str(run.get("state") or "").strip()
+    if raw:
+        path = Path(raw)
+        paths.append(path if path.is_absolute() else root / path)
+    paths.extend(sorted(bundle.glob("*state.json")))
+    paths.append(bundle / "state.json")
+    seen: set = set()
+    for path in paths:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError:
+            continue
+        if path.is_file():
+            return path
+    return None
+
+
+def _candidate_text(node: Any, candidate_id: str, depth: int = 0) -> Optional[str]:
+    """在 loop 自己的 state 结构里找候选正文；只认 text / new_text / best_skill。"""
+    if depth > 10:
+        return None
+    if isinstance(node, dict):
+        ids = {str(node.get("id") or ""), str(node.get("candidate_id") or "")}
+        if candidate_id in ids:
+            for key in ("text", "new_text", "best_skill"):
+                value = node.get(key)
+                if isinstance(value, str) and value.strip():
+                    return value
+        for value in node.values():
+            found = _candidate_text(value, candidate_id, depth + 1)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for item in node:
+            found = _candidate_text(item, candidate_id, depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _text_kind(text: str, file_chars: Optional[int]) -> Tuple[str, str]:
+    """区分完整替换文本与搜索短提示；只做提示，最终仍由用户确认。"""
+    size = len(text or "")
+    if not file_chars:
+        return "unknown", "读不到来源文件长度，无法判断是否完整替换文本"
+    if size >= max(500, int(file_chars * 0.5)):
+        return "full", "长度接近来源文件，像完整替换文本"
+    if size < 200 or size < file_chars * 0.2:
+        return "hint", "长度远小于来源文件，像搜索提示而不是完整替换文本"
+    return "unknown", "长度介于两者之间，无法自动判断；请确认是否完整替换文本"
+
+
+def _target_file(target: str, component: str) -> str:
+    """由 region 推出可修改文件；推不出就留空，让调用方标缺失。"""
+    region = REGIONS.get(component)
+    if region is None:
+        return ""
+    if target == "skill" and region.skill not in ("knowledge", "harness", "tooling"):
+        return f"skills/{region.skill}/SKILL.md"
+    paths = [str(item).rstrip("/") for item in region.paths]
+    if len(paths) == 1 and Path(paths[0]).suffix:
+        return paths[0]
+    return ""
+
+
+def _git_show(root: Path, revision: str, relative: str) -> Optional[str]:
+    if not revision or not NAME_RE.match(revision):
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "show", f"{revision}:{relative}"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=15, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    experiment_id = str(payload.get("experimentId") or "").strip()
+    candidate_id = str(payload.get("candidateId") or "").strip()
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    source_revision = str(payload.get("sourceRevision") or "").strip()
+    expected = str(payload.get("textDigest") or "").strip()
+    if not NAME_RE.match(experiment_id):
+        return {"ok": False, "reason": "invalid_experiment_id",
+                "errors": ["实验 id 不合法"]}
+    if not candidate_id or len(candidate_id) > 64:
+        return {"ok": False, "reason": "invalid_candidate_id",
+                "errors": ["候选 id 不合法"]}
+    state_path = _candidate_state(root, base, experiment_id)
+    if state_path is None:
+        return {"ok": False, "reason": "state_missing",
+                "errors": ["没有找到这次搜索的 state，无法读取候选正文；请粘贴候选正文。"],
+                "statePath": ""}
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {"ok": False, "reason": "state_unreadable",
+                "errors": [f"state 读不出：{exc}"], "statePath": rel_path(root, state_path)}
+    text = _candidate_text(state, candidate_id)
+    if text is None and candidate_id == "seed":
+        raw_seed = state.get("arm_seed_text") if isinstance(state, dict) else None
+        if isinstance(raw_seed, str) and raw_seed.strip():
+            text = raw_seed
+    if text is None:
+        return {"ok": False, "reason": "candidate_text_missing",
+                "errors": ["state 里没有这条候选的正文；请从工作区/Agent 取，或手工粘贴。"],
+                "statePath": rel_path(root, state_path)}
+    digest = sha256_text(text)
+    digest_match = not expected or digest == expected
+    file = _target_file(target, component)
+    old = _git_show(root, source_revision, file) if file else None
+    kind, kind_reason = _text_kind(text, len(old) if old is not None else None)
+    return {
+        "ok": digest_match,
+        "reason": "" if digest_match else "digest_mismatch",
+        "errors": [] if digest_match else [
+            "候选正文摘要与记录不一致：请确认复制的是这条候选的完整正文，不是摘要或 diff。"],
+        "text": text,
+        "textDigest": digest,
+        "textKind": kind,
+        "textKindReason": kind_reason,
+        "textLength": len(text),
+        "digestMatch": digest_match,
+        "statePath": rel_path(root, state_path),
+        "file": file,
+        "fileChars": len(old) if old is not None else None,
+        "sourceRevision": source_revision,
+        "target": target,
+        "component": component,
+        "candidateId": candidate_id,
+    }
+
+
+def _validation_command(root: Path, proposal: Path, validation: Dict[str, Any],
+                        output: Path) -> str:
+    samples = []
+    for item in validation.get("samples") or []:
+        path = Path(str(item))
+        samples.append(str(path if path.is_absolute() else root / path))
+    args = [
+        _python_cmd(), "scripts/evolve.py", "experiment", "flow",
+        "--root", _q(root), "--proposal", _q(proposal),
+        "--samples", *[_q(item) for item in samples],
+        "--output", _q(output),
+    ]
+    for key, flag in (("judge", "--judge"), ("policy", "--policy")):
+        value = str(validation.get(key) or "").strip()
+        if value:
+            args.extend([flag, _q(value)])
+    runner = str(validation.get("runner") or "").strip()
+    if runner:
+        args.extend(["--runner-command", "'" + runner.replace("'", "'\\''") + "'"])
+    for key, flag in (("sourceExperimentId", "--source-experiment-id"),
+                      ("sourceRunId", "--source-run-id"),
+                      ("sourceCandidateId", "--source-candidate-id")):
+        value = str(validation.get(key) or "").strip()
+        if value:
+            args.extend([flag, _q(value)])
+    return " ".join(args)
+
+
+def action_validation_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    candidate_text = str(payload.get("candidateText") or "")
+    candidate_id = str(payload.get("candidateId") or "candidate").strip()
+    source_revision = str(payload.get("sourceRevision") or "").strip()
+    summary = str(payload.get("summary") or "").strip()
+    expected = str(payload.get("expected") or "").strip()
+    risk = str(payload.get("risk") or "").strip()
+    rollback = str(payload.get("rollback") or "").strip()
+    if target not in TARGETS:
+        return {"ok": False, "errors": [f"未知 target {target!r}"]}
+    region = REGIONS.get(component)
+    if region is None:
+        return {"ok": False, "errors": [f"未知区域 {component!r}"]}
+    if region.target_kind != target:
+        return {"ok": False, "errors": [f"区域 {component} 不属于 target {target}"]}
+    if not candidate_text.strip():
+        return {"ok": False, "errors": ["候选正文为空"]}
+    expected_digest = str(payload.get("textDigest") or "").strip()
+    if expected_digest and sha256_text(candidate_text) != expected_digest:
+        return {"ok": False, "reason": "digest_mismatch", "errors": [
+            "候选正文摘要与记录不一致：不能生成 proposal。"]}
+    if not summary or not expected or not risk or not rollback:
+        return {"ok": False, "errors": ["summary / expected / risk / rollback 都必须填写"]}
+    file = _target_file(target, component)
+    if not file:
+        return {"ok": False, "errors": ["这个区域推不出目标文件；请手工选择或改用区域。"]}
+    old_text = _git_show(root, source_revision, file)
+    if old_text is None:
+        return {"ok": False, "errors": [
+            f"读不到 {source_revision} 版本的 {file}；不能自动填 old_text，请先确认来源提交。"]}
+    kind, kind_reason = _text_kind(candidate_text, len(old_text))
+    if kind == "hint":
+        return {"ok": False, "reason": "candidate_text_not_full",
+                "textKind": kind, "textKindReason": kind_reason,
+                "errors": ["候选正文是搜索短提示，不是完整替换文本；"
+                           "先用 Agent 扩写为完整 new_text，再生成 proposal。"]}
+    if not payload.get("confirmFull"):
+        return {"ok": False, "reason": "confirmation_required",
+                "textKind": kind, "textKindReason": kind_reason,
+                "errors": ["请确认这段候选正文是完整替换文本。"]}
+    candidate = {
+        "candidate_id": candidate_id,
+        "target_kind": target,
+        "target_component": component,
+        "region": component,
+        "skill": region.skill,
+        "file": file,
+        "action": "modify",
+        "old_text": old_text,
+        "new_text": candidate_text,
+        "base_rev": source_revision,
+        "checks": [],
+    }
+    draft = {
+        "target_kind": target,
+        "target_component": component,
+        "summary": summary,
+        "expected": expected,
+        "risk": risk,
+        "rollback": rollback,
+        "candidate": candidate,
+    }
+    try:
+        validate_draft(draft)
+    except Exception as exc:
+        return {"ok": False, "errors": [f"proposal 校验失败：{exc}"]}
+    validation: Dict[str, Any] = {
+        "samples": [str(item) for item in payload.get("samples") or [] if str(item).strip()],
+        "judge": str(payload.get("judge") or "").strip(),
+        "runner": str(payload.get("runner") or "").strip(),
+        "policy": str(payload.get("policy") or "").strip(),
+        "sourceExperimentId": str(payload.get("experimentId") or experiment_id_from_spec(root, base, payload)),
+        "sourceRunId": str(payload.get("runId") or "").strip(),
+        "sourceCandidateId": candidate_id,
+    }
+    if not validation["samples"]:
+        return {"ok": False, "errors": ["至少选择一条验证样本"]}
+    name = _safe_id(str(payload.get("id") or summary), draft)
+    bundle = base / "workspace" / "validation" / name
+    if bundle.exists() and any(bundle.iterdir()) and not payload.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"验证实验 {name} 已存在；改名，或勾选覆盖同名验证实验。"]}
+    bundle.mkdir(parents=True, exist_ok=True)
+    raw_output = str(payload.get("output") or "").strip()
+    if raw_output:
+        output = Path(raw_output).expanduser()
+        if not output.is_absolute():
+            output = root / output
+    else:
+        output = bundle / "flow"
+    if output.exists():
+        return {"ok": False, "errors": [f"验证输出目录已存在：{output}"]}
+    validation["output"] = str(output)
+    proposal_path = bundle / "proposal.json"
+    validation_path = bundle / "validation.json"
+    task_path = bundle / "AGENT-TASK.md"
+    atomic_write_text(proposal_path, json.dumps(draft, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(validation_path, json.dumps(
+        {"schema": VALIDATION_SCHEMA, "id": name, **validation},
+        ensure_ascii=False, indent=2) + "\n")
+    command = _validation_command(root, proposal_path, validation, output)
+    instruction = "\n".join([
+        f"# 验证实验：{name}", "",
+        "由你（Agent）执行下面的验证实验；不要要求用户手动跑 runner 或回写 judge。",
+        "先用 --dry-run 检查 proposal 与样本，再正式跑；结果写回 RSIStore。", "",
+        "```bash", command, "```", "",
+        "边界：只接受 purpose=evaluation 的 active 样本；test/holdout 与 core regression 不进入验证。",
+        "judge 必须有 meta.agent，并给每条样本 baseline/candidate 的 0/1。",
+    ])
+    atomic_write_text(task_path, instruction)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {
+            "proposal": rel_path(root, proposal_path),
+            "validation": rel_path(root, validation_path),
+            "task": rel_path(root, task_path),
+        },
+        "command": command, "instruction": instruction, "output": str(output),
+    }
+
+
+def _validation_bundle(base: Path, name: str) -> Path:
+    return base / "workspace" / "validation" / name
+
+
+def _validation_task_text(root: Path, bundle: Path, hint: Dict[str, Any]) -> str:
+    return "\n".join([
+        "# 扩写候选为完整 proposal", "",
+        "由你（Agent）把下面的搜索短提示扩写成完整替换文本；不要把它当补丁直接应用。",
+        "", "```text", str(hint.get("text") or ""), "```", "",
+        f"- 实验：{hint.get('experimentId') or ''}",
+        f"- run：{hint.get('runId') or ''}",
+        f"- candidate：{hint.get('candidateId') or ''}",
+        f"- 目标文件：{hint.get('file') or ''}",
+        f"- 来源提交：{hint.get('sourceRevision') or ''}",
+        f"- 原候选摘要：{hint.get('textDigest') or ''}", "",
+        "步骤：",
+        f"1. 读 `{hint.get('file') or ''}` 在来源提交下的原文，作为 candidate.old_text。",
+        "2. 把短提示扩写成完整 candidate.new_text（不是摘要、不是 diff）。",
+        "3. 写 `proposal.json` 到 " + str(bundle / "proposal.json") + "，",
+        "   结构按 ProposalEngine.add：target_kind、target_component、summary、expected、risk、rollback、candidate。",
+        "4. candidate 必须写 candidate_id、region、skill、file、action、old_text、new_text、base_rev。",
+        "5. 不要改任何仓库文件；写完后回到页面点「读取 proposal」。", "",
+        "边界：扩写后的候选是新候选，不能沿用原 text_digest；页面会把它记成 derived_from_hint。",
+    ])
+
+
+def action_validation_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    experiment_id = str(payload.get("experimentId") or "").strip()
+    candidate_id = str(payload.get("candidateId") or "").strip()
+    text = str(payload.get("text") or "")
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    source_revision = str(payload.get("sourceRevision") or "").strip()
+    if not text.strip():
+        return {"ok": False, "errors": ["短提示为空"]}
+    if target not in TARGETS or REGIONS.get(component) is None:
+        return {"ok": False, "errors": ["target/component 不合法"]}
+    file = _target_file(target, component)
+    if not file:
+        return {"ok": False, "errors": ["这个区域推不出目标文件"]}
+    old = _git_show(root, source_revision, file)
+    if old is None:
+        return {"ok": False, "errors": [
+            f"读不到 {source_revision} 版本的 {file}；先确认来源提交。"]}
+    name = _safe_id(str(payload.get("id") or "hint-" + candidate_id), payload)
+    bundle = _validation_bundle(base, name)
+    if bundle.exists() and any(bundle.iterdir()) and not payload.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"验证实验 {name} 已存在；改名，或勾选覆盖同名验证实验。"]}
+    bundle.mkdir(parents=True, exist_ok=True)
+    hint = {
+        "schema": VALIDATION_SCHEMA, "id": name,
+        "experimentId": experiment_id, "runId": str(payload.get("runId") or ""),
+        "candidateId": candidate_id, "text": text,
+        "textDigest": str(payload.get("textDigest") or ""),
+        "target": target, "component": component,
+        "sourceRevision": source_revision, "file": file,
+        "samples": [str(item) for item in payload.get("samples") or [] if str(item).strip()],
+        "output": str(payload.get("output") or ""),
+        "judge": str(payload.get("judge") or ""),
+        "runner": str(payload.get("runner") or ""),
+        "policy": str(payload.get("policy") or ""),
+        "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+    }
+    atomic_write_text(bundle / "hint.json",
+                      json.dumps(hint, ensure_ascii=False, indent=2) + "\n")
+    task = _validation_task_text(root, bundle, hint)
+    atomic_write_text(bundle / "AGENT-TASK.md", task)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {"hint": rel_path(root, bundle / "hint.json"),
+                  "proposal": rel_path(root, bundle / "proposal.json"),
+                  "task": rel_path(root, bundle / "AGENT-TASK.md")},
+        "instruction": task,
+        "proposalPath": str(bundle / "proposal.json"),
+    }
+
+
+def dict_of_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def action_validation_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    name = str(payload.get("id") or "").strip()
+    if not NAME_RE.match(name):
+        return {"ok": False, "errors": ["验证实验 id 不合法"]}
+    bundle = _validation_bundle(base, name)
+    proposal = _read_json(bundle / "proposal.json")
+    if proposal is None:
+        return {"ok": False, "errors": ["还没有 proposal.json；先让 Agent 写入。"]}
+    try:
+        validate_draft(proposal)
+    except Exception as exc:
+        return {"ok": False, "errors": [f"proposal 校验失败：{exc}"]}
+    hint = _read_json(bundle / "hint.json") or {}
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "proposal": proposal,
+        "candidate": dict_of_dict(proposal.get("candidate")),
+        "hint": hint,
+    }
+
+
+def action_validation_finalize(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    name = str(payload.get("id") or "").strip()
+    if not NAME_RE.match(name):
+        return {"ok": False, "errors": ["验证实验 id 不合法"]}
+    bundle = _validation_bundle(base, name)
+    proposal = _read_json(bundle / "proposal.json")
+    if proposal is None:
+        return {"ok": False, "errors": ["还没有 proposal.json；先让 Agent 写入。"]}
+    try:
+        validate_draft(proposal)
+    except Exception as exc:
+        return {"ok": False, "errors": [f"proposal 校验失败：{exc}"]}
+    hint = _read_json(bundle / "hint.json") or {}
+    samples = [str(item) for item in (payload.get("samples") or hint.get("samples") or [])
+               if str(item).strip()]
+    if not samples:
+        return {"ok": False, "errors": ["至少选择一条验证样本"]}
+    raw_output = str(payload.get("output") or hint.get("output") or "").strip()
+    if raw_output:
+        output = Path(raw_output).expanduser()
+        if not output.is_absolute():
+            output = root / output
+    else:
+        output = bundle / "flow"
+    if output.exists():
+        return {"ok": False, "errors": [f"验证输出目录已存在：{output}"]}
+    validation = {
+        "samples": samples,
+        "judge": str(payload.get("judge") or hint.get("judge") or "").strip(),
+        "runner": str(payload.get("runner") or hint.get("runner") or "").strip(),
+        "policy": str(payload.get("policy") or hint.get("policy") or "").strip(),
+        "sourceExperimentId": str(payload.get("experimentId") or hint.get("experimentId") or ""),
+        "sourceRunId": str(payload.get("runId") or hint.get("runId") or ""),
+        "sourceCandidateId": str(payload.get("candidateId") or hint.get("candidateId") or ""),
+        "output": str(output),
+        "derivedFromHint": {
+            "textDigest": str(hint.get("textDigest") or ""),
+            "text": str(hint.get("text") or ""),
+            "statePath": "",
+        },
+    }
+    validation_path = bundle / "validation.json"
+    task_path = bundle / "AGENT-TASK.md"
+    atomic_write_text(validation_path, json.dumps(
+        {"schema": VALIDATION_SCHEMA, "id": name, **validation},
+        ensure_ascii=False, indent=2) + "\n")
+    command = _validation_command(root, bundle / "proposal.json", validation, output)
+    instruction = "\n".join([
+        f"# 验证实验：{name}", "",
+        "由你（Agent）执行下面的验证实验；不要要求用户手动跑 runner 或回写 judge。",
+        "先用 --dry-run 检查 proposal 与样本，再正式跑；结果写回 RSIStore。", "",
+        "```bash", command, "```", "",
+        "这是从搜索短提示扩写出的新候选，不是原搜索候选；验证对象是 proposal.json。",
+        "边界：只接受 purpose=evaluation 的 active 样本；test/holdout 与 core regression 不进入验证。",
+    ])
+    atomic_write_text(task_path, instruction)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {"proposal": rel_path(root, bundle / "proposal.json"),
+                  "validation": rel_path(root, validation_path),
+                  "task": rel_path(root, task_path)},
+        "command": command, "instruction": instruction, "output": str(output),
+    }
+
+
+def experiment_id_from_spec(root: Path, base: Path, payload: Dict[str, Any]) -> str:
+    """payload 里没给 experimentId 时，从 prep manifest 或 id 字段取。"""
+    raw = str(payload.get("experimentId") or "").strip()
+    if raw:
+        return raw
+    spec = base / "workspace" / "prep" / str(payload.get("id") or "")
+    manifest = _read_json(spec / "manifest.json") or {}
+    return str(manifest.get("id") or "")
+
+
 # ---------------------------------------------------------------- 入口
 
 ACTIONS = {
@@ -1913,6 +2409,11 @@ ACTIONS = {
     "preps": lambda root, base, payload: action_preps(root, base),
     "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
+    "candidate-read": action_candidate_read,
+    "validation-save": action_validation_save,
+    "validation-task": action_validation_task,
+    "validation-read": action_validation_read,
+    "validation-finalize": action_validation_finalize,
 }
 
 

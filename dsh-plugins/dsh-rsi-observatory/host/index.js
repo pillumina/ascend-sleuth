@@ -25,7 +25,8 @@ const PREP_SCRIPT = 'scripts/rsi_prep.py'
 const PREP_ACTIONS = new Set([
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
-  'runs',
+  'runs', 'candidate-read', 'validation-save', 'validation-task',
+  'validation-read', 'validation-finalize',
 ])
 const DEFAULT_CACHE_TTL_MS = 30000
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/

@@ -232,6 +232,7 @@ test('运行记录区块有标题、筛选与表格列，不再靠横向卡片�
   assert.match(text, /它不等于失败/)
   assert.match(plugin.__test.HELP.filters.trial, /不给配对结论/)
   assert.match(plugin.__test.HELP.modes.compare, /横向对比/)
+  assert.match(plugin.__test.HELP.modes.validation, /proposal/)
   assert.match(plugin.__test.HELP.records.validation, /配对/)
 })
 
@@ -724,6 +725,36 @@ test('对比选择器列出可对比的记录并区分试跑与验证', () => {
   assert.match(text, /验证实验/)
   assert.doesNotMatch(text, /run:1/)
   assert.match(text, /交换 A \/ B/)
+})
+
+test('验证实验页给出来源试跑、候选正文与样本选择', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.ValidationPanel({
+    sessionId: 's1', rpc: async () => ({}),
+    boot: {
+      root: '/repo',
+      samples: [{
+        id: 'S-1', title: '路由样本', path: 'eval/samples/S-1.yaml',
+        purpose: 'evaluation', status: 'active',
+      }],
+    },
+    records: [{
+      kind: 'trial', key: 'E-1', at: '2026-12-08T02:04:20+00:00',
+      item: { experimentId: 'demo', title: '路由试跑', source: { source_revision: 'abc123' } },
+    }],
+  }))
+  assert.match(text, /验证实验/)
+  assert.match(text, /来源算法试跑/)
+  assert.match(text, /候选正文/)
+  assert.match(text, /old_text/)
+  assert.match(text, /S-1/)
+  assert.match(text, /生成 proposal/)
+  const help = plugin.__test.candidateTakeInstruction({
+    experimentId: 'demo', runId: 'demo/gepa', candidateId: 'c1', statePath: 'state.json',
+  })
+  assert.match(help, /demo\/gepa/)
+  assert.match(help, /state\.json/)
+  assert.match(help, /完整正文/)
 })
 
 test('对比页初次挂载给出两条记录的选择器', () => {

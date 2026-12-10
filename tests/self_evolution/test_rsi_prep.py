@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -44,6 +45,8 @@ description: 诊断
 
 路由提示与追问顺序。
 """
+
+BIG_SKILL = SKILL * 30
 
 
 def run_cli(*args):
@@ -552,6 +555,146 @@ class PrepTest(unittest.TestCase):
         self.assertEqual(row["phase"], "unknown")
         self.assertIn("不在检出", row["stateError"])
         self.assertEqual(row["decisions"], 0)
+
+
+class ValidationPrepTest(PrepTest):
+    def _state(self, candidate_id="c1", text=None):
+        bundle = self.base / "workspace" / "prep" / "demo"
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / "manifest.json").write_text(json.dumps({"id": "demo"}), encoding="utf-8")
+        state = {
+            "candidates": [
+                {"id": "seed", "text": SKILL},
+                {"id": candidate_id, "text": text or SKILL},
+            ]
+        }
+        (bundle / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        return bundle
+
+    def test_candidate_read_finds_state_text_and_target_file(self):
+        self._state(text=SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=SKILL):
+            data = prep.action_candidate_read(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123", "textDigest": prep.sha256_text(SKILL),
+            })
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["text"], SKILL)
+        self.assertTrue(data["digestMatch"])
+        self.assertEqual(data["textKind"], "hint")
+        self.assertEqual(data["file"], "skills/diagnose/SKILL.md")
+        self.assertIn("workspace/prep/demo/state.json", data["statePath"])
+
+    def test_candidate_read_classifies_full_text(self):
+        self._state(text=BIG_SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=BIG_SKILL):
+            data = prep.action_candidate_read(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123", "textDigest": prep.sha256_text(BIG_SKILL),
+            })
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["textKind"], "full")
+
+    def test_candidate_read_flags_digest_mismatch_and_missing_state(self):
+        self._state(text=SKILL)
+        bad = prep.action_candidate_read(self.root, self.base, {
+            "experimentId": "demo", "candidateId": "c1",
+            "target": "skill", "component": "diagnose.routing_hints",
+            "textDigest": "deadbeef",
+        })
+        self.assertFalse(bad["ok"])
+        self.assertEqual(bad["reason"], "digest_mismatch")
+        missing = prep.action_candidate_read(self.root, self.base, {
+            "experimentId": "no-such", "candidateId": "c1",
+        })
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["reason"], "state_missing")
+
+    def test_validation_save_writes_proposal_and_instruction(self):
+        self._state(text=BIG_SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=BIG_SKILL):
+            data = prep.action_validation_save(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "candidateText": BIG_SKILL + "\n# candidate\n",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123", "confirmFull": True,
+                "summary": "验证路由提示改动", "expected": "路由命中提升",
+                "risk": "低", "rollback": "恢复原 skill",
+                "samples": ["eval/samples/S-1.yaml"],
+            })
+        self.assertTrue(data["ok"], data)
+        bundle = self.root / data["dir"]
+        proposal = json.loads((bundle / "proposal.json").read_text(encoding="utf-8"))
+        self.assertEqual(proposal["candidate"]["old_text"], BIG_SKILL)
+        self.assertEqual(proposal["candidate"]["file"], "skills/diagnose/SKILL.md")
+        self.assertTrue((bundle / "validation.json").is_file())
+        self.assertTrue((bundle / "AGENT-TASK.md").is_file())
+        self.assertIn("experiment flow", data["command"])
+        self.assertIn("--source-experiment-id", data["command"])
+
+    def test_validation_task_read_and_finalize_round_trip(self):
+        self._state(text=SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=SKILL):
+            task = prep.action_validation_task(self.root, self.base, {
+                "id": "hint-demo",
+                "experimentId": "demo", "runId": "demo/gepa", "candidateId": "c1",
+                "text": SKILL, "textDigest": prep.sha256_text(SKILL),
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123",
+                "samples": ["eval/samples/S-1.yaml"],
+            })
+        self.assertTrue(task["ok"], task)
+        bundle = self.root / task["dir"]
+        self.assertTrue((bundle / "hint.json").is_file())
+        self.assertTrue((bundle / "AGENT-TASK.md").is_file())
+        proposal = {
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "summary": "扩写后的路由候选",
+            "expected": "路由命中提升",
+            "risk": "低",
+            "rollback": "恢复原文件",
+            "candidate": {
+                "candidate_id": "hint-c1",
+                "target_kind": "skill",
+                "target_component": "diagnose.routing_hints",
+                "region": "diagnose.routing_hints",
+                "skill": "diagnose",
+                "file": "skills/diagnose/SKILL.md",
+                "action": "modify",
+                "old_text": BIG_SKILL,
+                "new_text": BIG_SKILL + "\n# derived candidate\n",
+                "base_rev": "abc123",
+            },
+        }
+        (bundle / "proposal.json").write_text(
+            json.dumps(proposal, ensure_ascii=False), encoding="utf-8")
+        read = prep.action_validation_read(self.root, self.base, {"id": "hint-demo"})
+        self.assertTrue(read["ok"], read)
+        self.assertEqual(read["candidate"]["candidate_id"], "hint-c1")
+        final = prep.action_validation_finalize(self.root, self.base, {
+            "id": "hint-demo", "samples": ["eval/samples/S-1.yaml"],
+        })
+        self.assertTrue(final["ok"], final)
+        self.assertTrue((bundle / "validation.json").is_file())
+        self.assertIn("experiment flow", final["command"])
+        stored = json.loads((bundle / "validation.json").read_text(encoding="utf-8"))
+        self.assertIn("derivedFromHint", stored)
+
+    def test_validation_save_rejects_hint_text(self):
+        self._state(text=SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=SKILL):
+            data = prep.action_validation_save(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "candidateText": SKILL, "target": "skill",
+                "component": "diagnose.routing_hints", "sourceRevision": "abc123",
+                "summary": "s", "expected": "e", "risk": "r", "rollback": "b",
+                "samples": ["eval/samples/S-1.yaml"], "confirmFull": True,
+            })
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["reason"], "candidate_text_not_full")
 
 
 if __name__ == "__main__":
