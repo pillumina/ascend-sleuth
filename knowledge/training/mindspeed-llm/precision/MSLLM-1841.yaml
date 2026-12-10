@@ -1,0 +1,75 @@
+# MSLLM-1841 —— GLM5.2 SFT 开 MTP 后 mtp_1 loss 为 NaN 且日志不打印：GLM5.2 尚未适配 MTP，multi_token_prediction.py num_tokens=0 除零致 NaN（维护者给 clamp 规避写法）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1841（3 评论；维护者 LinShua 回复"GLM5.2 还没有适配 MTP 功能"并给出 num_tokens.clamp(min=1) 调测写法，closed/resolved/stale）
+# 转正：knowledge-groom 2026-12-11（人工决定 new_pattern；按复核意见修正草稿内容）
+# pre-triage: new_pattern —— training__mindspeed-llm 索引（26 条）中无 MTP / multi-token prediction / GLM 相关 case，root_cause（未适配特性 + num_tokens=0 除零）与既有 precision 条目（重计算组合、MC2 未发布特性）形态不同
+cases:
+  - id: MSLLM-1841
+    title: "GLM5.2 SFT 开 --mtp-num-layers 后 mtp_1 loss 为 NaN 且日志不打印：GLM5.2 尚未适配 MTP，multi_token_prediction.py num_tokens=0 除零致 NaN"
+
+    category: precision
+    tags: [mtp, loss-nan, glm, feature-gap, division-by-zero, code-bug]
+
+    platforms: ["A3-910C"]
+    compat:
+      - framework: mindspeed-llm
+        ranges: ["master"]           # issue 环境：MindSpeed-LLM master + CANN 9.1.0 + 910C；无版本号
+      - framework: cann
+        ranges: ["9.1.0"]            # issue 环境 CANN 9.1.0
+
+    investigation_quality: medium    # 用户定位到除零代码位，维护者确认未适配并给规避写法
+    symptoms:
+      - "GLM5.2 SFT 脚本开 --mtp-num-layers 1 --mtp-loss-scaling-factor 0.3，MTP block 构建成功（日志打印 mtp block 参数量）但日志不打印 mtp_1 loss，仅见 lm loss 正常"
+      - "mindspeed_llm/core/transformer/multi_token_prediction.py 中 num_tokens 为 0，torch.sum(mtp_loss) / num_tokens 除零使 mtp_1 loss 为 NaN"
+      - "lm loss / grad norm / number of nan iterations 等其余指标正常，问题只在 mtp_1 loss"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1841
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1841
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1841"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1841（维护者 LinShua 2026-09-10 回复：GLM5.2 尚未适配 MTP 功能，给出 safe_num_tokens = num_tokens.clamp(min=1) 调测写法；closed/resolved/stale，无 fix PR）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'mtp_1 loss|mtp loss' {{log_path}} | head -5"
+        rank_selector: all_failed
+        expected: "regex:.*(nan|NaN|NAN)"
+      fallback:
+        command_template: "grep -n 'sum(mtp_loss) / num_tokens' {{repo_path}}/mindspeed_llm/core/transformer/multi_token_prediction.py"
+        expected: "regex:.*sum\\(mtp_loss\\) / num_tokens"
+
+    diagnosis:
+      - step: 1
+        check: "MTP block 构建成功但日志无 mtp_1 loss 或 mtp_1 loss 为 NaN，lm loss 正常？"
+        expected: "是 → 指向 MTP loss 统计路径"
+      - step: 2
+        check: "训练模型是 GLM5.2（GLM5.2 SFT 脚本）且开 --mtp-num-layers？"
+        expected: "是 → 确认前提：GLM5.2 尚未适配 MTP 功能"
+      - step: 3
+        check: "multi_token_prediction.py 中 num_tokens 是否为 0（torch.sum(mtp_loss) / num_tokens 除零）？"
+        expected: "是 → 确认除零致 NaN；调测期可按维护者写法用 safe_num_tokens = num_tokens.clamp(min=1) 规避，正式适配等上游"
+        fix_on_mismatch: "num_tokens 非 0 仍 NaN → 回 Tier 3：排查 mtp_loss 本身数值与 mtp-loss-scaling-factor 设置"
+        rollback: "去掉 --mtp-num-layers 相关参数（关闭 MTP，NaN 消失）"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: code-patch             # multi_token_prediction.py 的 loss 统计除零保护；维护者给出 clamp 写法，无合入 fix PR
+
+    root_cause: >
+      GLM5.2 尚未适配 MTP 功能（维护者 LinShua 确认）。GLM5.2 SFT 开启
+      --mtp-num-layers 1 后，mindspeed_llm/core/transformer/multi_token_prediction.py
+      的 loss 归一化处 num_tokens 为 0，torch.sum(mtp_loss) / num_tokens 除零，
+      mtp_1 loss 为 NaN，日志无法呈现该值；lm loss 等其余指标不受影响。
+      这里只说明指标异常，不据此推断训练正确性。
+
+    fix: >
+      调测期按维护者给出的写法加除零保护：safe_num_tokens =
+      num_tokens.clamp(min=1)；mtp_loss_for_log = torch.sum(mtp_loss) *
+      (num_tokens > 0).to(mtp_loss.dtype) / safe_num_tokens。正式适配由上游
+      完成，也可按维护者邀请提交 PR；无已合入 fix PR。
+    rollback: "关闭 --mtp-num-layers（MTP 不构建，问题消失）"

@@ -1,0 +1,75 @@
+# MSLLM-1775 —— DeepSeek V4 Flash LoRA 算子编译报缺 cann_ops_transformer：新 CANN 自带该包、手动再装旧自定义算子包致冲突，不再额外安装即修复
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1775（4 评论；维护者 cjy840282 回复"新 CANN 包自带该包，不需要再安装算子包"，closed/resolved/stale）
+# 转正：knowledge-groom 2026-12-11（人工决定 new_pattern；按复核意见修正草稿内容）
+# pre-triage: variant_of:MSLLM-1707 —— 同为 cann_ops_transformer / npu_ops_transformer 自定义算子包版本与环境不匹配致启动失败（1707 是重复注册 / ModuleNotFoundError，本条是编译期报缺 cann_ops_transformer）；增量=报错阶段（权重加载后的算子编译 vs 算子注册）与安装动作（多装旧包 vs 镜像内新旧并存）
+cases:
+  - id: MSLLM-1775
+    title: "DeepSeek V4 Flash LoRA 权重加载后算子编译报缺 cann_ops_transformer：新 CANN 包自带该组件、手动安装旧自定义算子包致冲突，不再额外安装即修复"
+
+    category: interrupt
+    tags: [cann-version, operator-package, cann-ops-transformer, version-mismatch, lora, startup-failure, deepseek-v4]
+
+    platforms: ["A2-910B"]
+    compat:
+      - framework: mindspeed-llm
+        ranges: []                   # issue 未给 MindSpeed-LLM 版本号，按仓内安装步骤装，待补
+      - framework: cann
+        ranges: ["9.2.0-beta.1"]     # 现场 CANN；维护者称该版本自带 cann_ops_transformer
+
+    investigation_quality: medium    # 用户附报错日志附件，维护者给出安装结论
+    symptoms:
+      - "双机 A2（910B，CANN 9.2.0-beta.1）DeepSeek V4 Flash LoRA 微调，TP1 PP2 EP8，权重加载完成后算子包编译阶段报缺少 cann_ops_transformer"
+      - "环境为容器内手动 source set_env.sh 后又安装了 6 月份适配 A2 的 cann-ops-transformer-custom_linux-aarch64.run 旧包"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1775
+        url: https://gitcode.com/Ascend/MindSpeed-LLM/issues/1775
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1775"
+
+    verification:
+      source: upstream-maintainer-confirmed
+      detail: 'issue #1775（维护者 cjy840282 2026-08-27 回复：新 CANN 包自带该包，不需要再安装算子包；closed/resolved/stale，无 fix PR；维护者未给版本序，9.2.0-beta.1 与 1707 的 9.1.0B120 门槛按版本号序区分，未核发布说明）'
+
+    quickly_check:
+      primary:
+        command_template: "grep -E 'cann_ops_transformer' {{log_path}} | head -5"
+        rank_selector: all_failed
+        expected: "regex:.*cann_ops_transformer"
+      fallback:
+        command_template: "ls /usr/local/Ascend/*/latest/ops/transformer 2>/dev/null; pip show mindspeed 2>/dev/null | head -2"
+        expected: "regex:.*"
+
+    diagnosis:
+      - step: 1
+        check: "权重加载完成后算子编译阶段报缺少 cann_ops_transformer？"
+        expected: "是 → 先看 CANN 版本：低于 9.1.0B120（如 9.0.0）→ 查 MSLLM-1707 升级 CANN；已是 9.2.0-beta.1 且手装过旧 custom 包 → 本 case"
+      - step: 2
+        check: "环境里是否手动安装过旧版本 cann-ops-transformer-custom（如日期早于所用 CANN 发布版的适配包）？"
+        expected: "是 → 所用 CANN 版本（如 9.2.0-beta.1）已自带该组件；多装的旧包超出官方安装步骤，先按移除旧包处理（冲突机制维护者未展开）"
+      - step: 3
+        check: "按官方步骤只装 CANN 基础包、不额外安装自定义算子包后重训，编译是否通过？"
+        expected: "是 → 修复确认"
+        fix_on_mismatch: "仍报缺 → 回 Tier 3：核对所用 CANN 版本是否确实自带该组件、source 的 set_env.sh 是否指向正确安装路径"
+        rollback: "重新安装旧自定义算子包（报错复现）"
+
+    severity: service-affecting
+    fix_side_effects: []
+    fix_type: config-change          # 环境安装动作变更：移除旧包、不额外安装；无代码修复，评论无 fix PR
+
+    root_cause: >
+      新版 CANN 包已自带 cann_ops_transformer 组件。本现场在容器内按旧文档
+      手动安装了 6 月份适配 A2 的 cann-ops-transformer-custom 自定义算子包，
+      权重加载后的算子编译阶段报缺少 cann_ops_transformer；维护者 cjy840282
+      回复"新 CANN 包是自带该包的，不需要再安装算子包"（未附冲突的机制细节）。
+      同症状但 CANN 过旧（9.0.0 / 9.1.0B120 以下）的场景见 MSLLM-1707，
+      处理是升级 CANN；不要用「移除旧包」处理那一支。
+
+    fix: >
+      移除手动安装的旧 cann-ops-transformer-custom 包，只保留所用 CANN 版本
+      自带组件，重新 source set_env.sh 后重训。无关联 fix PR（维护者评论
+      给出的安装结论，无代码变更）。同症状的旧 CANN 场景见 MSLLM-1707，
+      走「升级 CANN」而不是移除旧包。
+    rollback: "重新安装旧自定义算子包（编译报错复现）"
