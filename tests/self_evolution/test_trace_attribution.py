@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from evolve.trace_attribution import status, sync  # noqa: E402
+from evolve.trace_source import LocalTraceSource, TraceSourceError
 
 
 def write_trace(root: Path, name: str, component: str = "diagnose", kind: str = "execution"):
@@ -25,6 +26,19 @@ def write_trace(root: Path, name: str, component: str = "diagnose", kind: str = 
 
 
 class TraceAttributionTest(unittest.TestCase):
+    def test_changed_trace_cannot_be_read_as_old_revision(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_trace(root, "t1")
+            source = LocalTraceSource(root)
+            old_ref = source.list_traces()[0]
+            write_trace(root, "t1", component="routing")
+            with self.assertRaisesRegex(TraceSourceError, "changed after listing"):
+                source.fetch_trace(old_ref)
+            new_ref = source.list_traces()[0]
+            self.assertNotEqual(old_ref.sha256, new_ref.sha256)
+            self.assertEqual(source.fetch_trace(new_ref).sha256, new_ref.sha256)
+
     def test_same_content_is_reused(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

@@ -71,6 +71,10 @@ class LocalTraceSource:
     def fetch_trace(self, ref: TraceRef) -> TraceDoc:
         try:
             raw = ref.path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != ref.sha256:
+                raise TraceSourceError(
+                    f"trace changed after listing: {ref.id}; list traces again"
+                )
             document = yaml.safe_load(raw.decode("utf-8"))
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
             raise TraceSourceError(f"cannot parse {ref.path}: {exc}") from exc
