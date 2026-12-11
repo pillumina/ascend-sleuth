@@ -158,7 +158,10 @@ def analyze(root, base, selected, source=None):
                     if event["component"] in spec.components]
         regions.append(dict(region, **region_detail(spec), evidence=evidence))
     status = region_status(components, regions) if components else "no_recorded_attribution"
-    result = _result(source, chosen, docs, "recorded-events", "recorded-evidence", regions, status)
+    summary = (f"检查了 {len(docs)} 条 Trace，发现 {sum(len(item['events']) for item in items)} 条已记录归因事件，"
+               f"对应 {len(regions)} 个可修改区域。" if regions else
+               f"检查了 {len(docs)} 条 Trace，现有归因事件不足以推荐可修改区域；建议交给 Agent 分析原始步骤。")
+    result = _result(source, chosen, docs, "recorded-events", "recorded-evidence", regions, status, summary=summary)
     _save(base, result)
     return {"ok": True, "result": result}
 
@@ -204,7 +207,11 @@ def agent_task(root, base, selected, source=None):
         "",
         "约束：evidence 必须能在 trace 里找到对应原文；confidence 取 0 到 1；",
         "没有证据支持任何区域时写 `\"regions\": []` 并在 summary 说明缺什么证据，不要猜。",
-        "写完回复「已写入」，用户会在实验台导入并复核。",
+        "写完 JSON 后，必须在本次 Agent 回复中展示归因结果，不能只回复「已写入」。",
+        "先用一段通俗中文总结主要问题和简单结论，区分已观察事实、推断和待核实项。",
+        "然后列出可修改区域表：区域、对应文件、具体建议改什么、依据的 Trace 步骤与原文、预期收益。",
+        "推荐优先处理的区域并说明理由；预期收益不能写成已验证收益。",
+        "没有可修改区域时明确说证据不足并说明缺什么。最后说明已写入结果，可回实验台导入。",
     ]
     return {"ok": True, "task": task, "instruction": "\n".join(lines)}
 

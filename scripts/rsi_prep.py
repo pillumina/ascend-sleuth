@@ -2481,6 +2481,28 @@ def experiment_id_from_spec(root: Path, base: Path, payload: Dict[str, Any]) -> 
 
 # ---------------------------------------------------------------- 入口
 
+def action_attribution_prepare(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = {"target": payload.get("target"), "component": payload.get("component"),
+             "attribution": payload.get("attribution")}
+    result = workbench_attribution.binding(base, draft)
+    if not result:
+        raise PrepError("E_ATTRIBUTION", "请选择已保存的归因结果")
+    region = next(item for item in result["regions"] if item["region"] == draft["component"])
+    files = [item for item in action_seed_files(root, draft)["files"] if item["allowed"]]
+    requested = str(payload.get("path") or "")
+    path = requested or (files[0]["path"] if len(files) == 1 else "")
+    if path and path not in {item["path"] for item in files}:
+        raise PrepError("E_SEED_SCOPE", "文件不在所选区域的可用种子列表中")
+    draft["goal"] = str(region.get("change") or result.get("summary") or region.get("description") or "")
+    if path:
+        seed = action_seed_slice(root, base, dict(draft, path=path))
+        draft["seed"] = dict(seed, kind="file", path=path, sourceRevision=_git_head(root))
+        draft["seed"].pop("ok", None)
+    return {"ok": True, "draftPatch": draft, "files": files,
+            "needsFileSelection": not bool(path),
+            "notice": "已读取当前检出文件作为种子，可在种子步骤调整。" if path else "请在种子步骤选择该区域对应的文件。"}
+
+
 def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     from evolve.store import open_store
     from rsi_observatory import dict_of
@@ -2525,6 +2547,7 @@ def _attribution(function, *args):
 
 
 ACTIONS = {
+    "attribution-prepare": action_attribution_prepare,
     "proposal-compare": action_proposal_compare,
     "traces": lambda root, base, payload: _attribution(workbench_attribution.catalog, root),
     "attribute": lambda root, base, payload: _attribution(

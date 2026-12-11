@@ -2535,7 +2535,9 @@ window.__ModuleLoader__.load({
             + formatAt(result.createdAt)),
           h(TrustTag, { trust: result.trust })),
         h('p', null, h(Dot, { tone: status[1] }), ' ', status[0]),
-        result.summary ? h('p', { class: 'rsi-text' }, String(result.summary)) : null,
+        h('h4', null, '归因总结与结论'),
+        h('p', { class: 'rsi-text' }, String(result.summary || '这份历史结果未记录总结，请查看区域证据或重新归因。')),
+        h('h4', null, '可修改区域（' + regions.length + '）'),
         regions.map(function (region) {
           return h(RegionCard, { key: region.region, region: region,
             onUse: function () { props.onUse(result, region) } })
@@ -2628,12 +2630,14 @@ window.__ModuleLoader__.load({
         setResults(function (current) { return [data.result].concat(current) })
         setPending(function (current) { return current.filter(function (item) { return item.id !== task.id }) })
       }
-      function use(result, region) {
-        const draft = prepDefaultDraft(props.boot)
-        draft.target = region.target_kind || 'skill'
-        draft.component = region.region
-        draft.attribution = { id: result.id, snapshotId: result.snapshotId, sourceId: result.sourceId }
-        props.onOpenPrepare({ draft: draft, label: '归因结果 ' + region.region })
+      async function use(result, region) {
+        const data = await run('attribution-prepare', {
+          target: region.target_kind || 'skill', component: region.region,
+          attribution: { id: result.id, snapshotId: result.snapshotId, sourceId: result.sourceId },
+        }, 'prepare:' + region.region)
+        if (!data) return
+        const draft = Object.assign(prepDefaultDraft(props.boot), data.draftPatch)
+        props.onOpenPrepare({ draft: draft, label: '归因结果 ' + region.region + ' · ' + data.notice })
       }
       return h('div', { class: 'rsi-stack' },
         h('section', { class: 'rsi-card' },
