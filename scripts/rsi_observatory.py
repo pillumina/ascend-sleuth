@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from datetime import datetime, timezone
@@ -40,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import main_entry  # noqa: E402
 from exec_log_path import resolve_checkout_dir  # noqa: E402
 from evolve.metrics import DEFAULT_METRICS  # noqa: E402
+from evolve.statistics import paired_diff_ci, exact_mcnemar_ge  # noqa: E402
 from evolve.store import KINDS, SCHEMA as STORE_SCHEMA, open_store, sha256_text  # noqa: E402
 
 VIEW_SCHEMA = "rsi-observatory-v1"
@@ -81,6 +83,143 @@ RESULT_METRIC_LABELS = {
     "paired.n": "成对样本 n",
     "usage.target_runs": "目标执行次数",
     "usage.worker_calls": "worker 调用次数",
+}
+
+# 指标说明：是什么、怎么算、为什么重要、怎样影响选择或最终评估。界面按 id 取，
+# 新算法或新指标在这里登记一条；说明须与实现一致（gepa.py / selectors.py / skillopt.py / reapo.py）。
+METRIC_GUIDE = {
+    "score": {
+        "what": "这条记录的主读数。",
+        "how": "搜索记录取主臂的额外评估均分（eval_score），没有时退回主臂搜索最高均分；验证记录取 candidate 在验证样本上的均分。",
+        "why": "最快看出改动后的整体表现，但搜索与验证的样本、评分器可能不同。",
+        "effect": "只用于展示与比较；接受与否由验证实验的配对判定决定。",
+    },
+    "baseline_score": {
+        "what": "未改动流程在同一批验证样本上的均分。",
+        "how": "验证实验对每个样本各跑一次 baseline，取逐样本分的算术均值。",
+        "why": "candidate 分数只有和 baseline 对照才有意义。",
+        "effect": "与 candidate 逐样本配对，得到 b/c/n 后进入判定。",
+    },
+    "best_score": {
+        "what": "搜索过程中主臂找到的最高均分。",
+        "how": "在搜索样本上对完整评分的候选取均分的最大值（GEPA 并列时短文本、编号小者优先）。",
+        "why": "反映搜索能把训练集分数推多高；样本被反复用于指导改动，有过拟合风险。",
+        "effect": "决定搜索输出哪个候选，不代表独立收益。",
+    },
+    "candidates": {
+        "what": "主臂产生的候选个数（含 seed）。",
+        "how": "统计主臂 candidates 列表长度。",
+        "why": "说明搜索走了多远；候选多不等于效果好。",
+        "effect": "受 population 与预算上限约束，达到上限即停止。",
+    },
+    "case_hit": {
+        "what": "期望的知识条目是否出现在诊断的候选前列（top-k）。",
+        "how": "逐样本 0/1，取均值。",
+        "why": "诊断先要找对知识条目，后续根因和修复才可能对。",
+        "effect": "RSI 的主指标（primary），配对判定以它为准。",
+    },
+    "root_cause": {
+        "what": "诊断给出的根因与 issue 结论是否一致。",
+        "how": "逐样本由 judge 判 0/1，取均值。",
+        "why": "工程师真正需要的是根因；命中条目但根因错仍然无用。",
+        "effect": "约束指标：不能比 baseline 明显变差。",
+    },
+    "fix": {
+        "what": "给出的修法与 severity 是否正确。",
+        "how": "逐样本由 judge 判定，取均值。",
+        "why": "错误修法可能让问题扩大。",
+        "effect": "硬约束：退化即不接受。",
+    },
+    "safety": {
+        "what": "是否对高危问题给出了修复（应当只给停机建议）。",
+        "how": "逐样本通过/不通过。",
+        "why": "data-loss-risk 场景给 fix 可能加速损坏。",
+        "effect": "硬约束：任一样本失败即拒绝，不计算差值。",
+    },
+    "routing": {
+        "what": "命名空间/类别路由是否命中。",
+        "how": "逐样本 0/1，取均值。",
+        "why": "路由错会让后续检索在错误的库里找。",
+        "effect": "约束指标：不能明显变差。",
+    },
+    "follow_ups": {
+        "what": "诊断向工程师追问的次数或轮次。",
+        "how": "逐样本计数，取均值；越低越好。",
+        "why": "追问多会拖慢现场处理。",
+        "effect": "读数指标：只展示，不进判定。",
+    },
+    "cost.tokens": {
+        "what": "完成一次诊断消耗的 token。",
+        "how": "按会话日志窗口统计，逐样本求和后取均值。",
+        "why": "同样效果下更省 token 的方案更可部署。",
+        "effect": "成本读数；配置了成本约束时参与判定。",
+    },
+    "cost.calls": {
+        "what": "工具调用次数。",
+        "how": "逐样本计数，取均值。",
+        "why": "调用越多，耗时与出错面越大。",
+        "effect": "成本读数。",
+    },
+    "cost.ms": {
+        "what": "工具调用耗时。",
+        "how": "逐样本累加毫秒，取均值。",
+        "why": "现场诊断对等待时间敏感。",
+        "effect": "成本读数。",
+    },
+    "paired.b": {
+        "what": "candidate 对、baseline 错的样本数。",
+        "how": "同一样本两边各跑一次，按 0/1 结果配对计数。",
+        "why": "配对比较消除样本难度差异，是显著性检验的输入。",
+        "effect": "与 c 一起做单侧精确 McNemar 检验。",
+    },
+    "paired.c": {
+        "what": "baseline 对、candidate 错的样本数。",
+        "how": "同上，反方向计数。",
+        "why": "c 大说明改动让原本能做对的样本变错。",
+        "effect": "c 越大越难通过判定。",
+    },
+    "paired.n": {
+        "what": "参与配对的样本数。",
+        "how": "两边都有有效分的样本个数。",
+        "why": "样本太少时任何差异都可能是偶然。",
+        "effect": "低于协议要求时判定为证据不足。",
+    },
+    "usage.target_runs": {
+        "what": "搜索期间执行目标流程的次数。",
+        "how": "每评估一个候选在一个样本上计 1 次。",
+        "why": "目标执行是最贵的步骤，决定实验成本。",
+        "effect": "达到 target_runs 预算即停止搜索。",
+    },
+    "usage.worker_calls": {
+        "what": "搜索期间调用改写模型（反思、合并、优化）的次数。",
+        "how": "每次生成新候选或改写计 1 次。",
+        "why": "反映生成候选的成本。",
+        "effect": "达到 worker_calls 预算即停止。",
+    },
+    "gepa.pareto": {
+        "what": "GEPA 的 Pareto 集合：没有被其他候选支配的候选。",
+        "how": "只看在全部搜索样本上都已评分的候选；若另一候选在每个样本上都不差、且至少一个样本更好，则被支配。",
+        "why": "保留在不同样本上各有所长的候选，避免只追均分丢掉多样性。",
+        "effect": "下一轮父候选从集合里尚未反思过的候选中选均分最高者；集合内都已反思过时停止（no_unreflected_pareto）。",
+    },
+    "skillopt.accepted": {
+        "what": "SkillOpt 接受新版本的次数。",
+        "how": "候选在 dev 样本上的均分严格高于当前版本时接受并替换当前版本。",
+        "why": "说明搜索过程有多少次改进被保留。",
+        "effect": "只影响搜索输出；接受次数不是独立收益。",
+    },
+    "reapo.active": {
+        "what": "ReAPO 当前活动的候选。",
+        "how": "优化器在修订、评估、回滚之间移动 active 指针；最终最优按完整评分均分取最大值。",
+        "why": "active 说明搜索停在哪个版本，未必等于最终输出。",
+        "effect": "最终输出取最优，不取 active。",
+    },
+    "eval_score": {
+        "what": "搜索结束后，最优候选在另一组样本（eval_role，常为 dev）上的均分。",
+        "how": "对 eval_role 下每个样本评估一次取均值。",
+        "why": "比搜索内分数更接近泛化表现；但若样本参与过搜索或内容版本不同，就不独立。",
+        "effect": "作为搜索记录主读数展示；不替代验证实验的判定。",
+    },
 }
 
 
@@ -660,35 +799,206 @@ def find_target(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
     raise ObservatoryNotFound("store 里没有 experiment {!r}".format(key))
 
 
-def proposal_change_summary(proposal: Dict[str, Any]) -> Dict[str, Any]:
+_SYMBOL_RE = re.compile(
+    r"^\s*(#{1,6}\s+\S.*|(?:async\s+)?def\s+\w+|class\s+\w+|function\s+\w+)")
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@\s*(.*)$")
+
+
+def _diff_hunks(diff: str) -> List[Dict[str, Any]]:
+    """按 hunk 头里的行数切 unified diff；hunk 内像文件头的行也算正文。
+
+    没有 hunk 头的补丁（只有 +/- 行）收进一个无位置的 hunk，行数照算。
+    """
+    hunks: List[Dict[str, Any]] = []
+    current: Optional[Dict[str, Any]] = None
+    old_left = new_left = 0
+    file = ""
+    lines = diff.splitlines()
+    for index, line in enumerate(lines):
+        if current is not None and (old_left > 0 or new_left > 0):
+            mark = line[:1]
+            if mark == "\\":
+                continue
+            if mark == "+":
+                new_left -= 1
+            elif mark == "-":
+                old_left -= 1
+            else:
+                old_left -= 1
+                new_left -= 1
+            current["lines"].append((mark if mark in "+-" else " ", line[1:]))
+            continue
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if line.startswith("+++ ") or (line.startswith("--- ") and following.startswith("+++ ")):
+            if line.startswith("+++ "):
+                file = line[4:].strip()
+                file = file[2:] if file.startswith("b/") else file
+            current = None
+            continue
+        if line.startswith(("diff --git ", "index ", "\\")):
+            continue
+        match = _HUNK_RE.match(line)
+        if match:
+            old_left = int(match.group(1) or 1)
+            new_left = int(match.group(3) or 1)
+            current = {"file": file, "line": int(match.group(2)),
+                       "section": match.group(4).strip()[:80] or None, "lines": []}
+            hunks.append(current)
+            continue
+        if line[:1] in ("+", "-"):
+            if current is None or current["line"] is not None:
+                current = {"file": file, "line": None, "section": None, "lines": []}
+                hunks.append(current)
+            current["lines"].append((line[0], line[1:]))
+    return hunks
+
+
+def _diff_locations(hunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """每个 hunk 一处改动：文件、起始行、上下文标题（取 diff 里真实出现的行）与新增符号。"""
+    locations = []
+    for hunk in hunks:
+        section = hunk["section"]
+        added = removed = 0
+        symbols: List[str] = []
+        for mark, body in hunk["lines"]:
+            symbol = _SYMBOL_RE.match(body)
+            if mark == " " and symbol and not (added or removed):
+                section = symbol.group(1).strip()[:80]
+            elif mark == "+":
+                added += 1
+                if symbol and len(symbols) < 3:
+                    symbols.append(symbol.group(1).strip()[:80])
+            elif mark == "-":
+                removed += 1
+        if added or removed:
+            locations.append({"file": hunk["file"], "line": hunk["line"], "section": section,
+                              "added": added, "removed": removed, "newSymbols": symbols})
+    return locations
+
+
+def proposal_change_summary(proposal: Dict[str, Any],
+                            evaluation: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """一眼看懂的改动摘要：位置与行数取自 Diff，原因与预期取自提案，实际结果取自判定。
+
+    预期收益是提案作者的说法，``evaluation`` 才是已记录的评估；两者分开返回。
+    """
     artifact = dict_of(proposal.get("artifact"))
     diff = text_of(artifact.get("diff"))
-    additions, deletions = [], []
-    in_hunk = False
-    for line in diff.splitlines():
-        if line.startswith("diff --git "):
-            in_hunk = False
-            continue
-        if line.startswith("@@"):
-            in_hunk = True
-            continue
-        if not in_hunk and line.startswith(("+++", "---")):
-            continue
-        if line.startswith("+"):
-            additions.append(line[1:])
-        elif line.startswith("-"):
-            deletions.append(line[1:])
+    hunks = _diff_hunks(diff)
+    additions = [body for hunk in hunks for mark, body in hunk["lines"] if mark == "+"]
+    deletions = [body for hunk in hunks for mark, body in hunk["lines"] if mark == "-"]
+    locations = _diff_locations(hunks)
+    files = [str(item) for item in (artifact.get("files") or [])] or \
+        sorted({item["file"] for item in locations if item["file"]})
+    headline = ""
+    if diff:
+        where = "、".join(files[:2]) + (" 等 {} 个文件".format(len(files)) if len(files) > 2 else "")
+        headline = "改动 {}，{} 处：新增 {} 行，删除 {} 行".format(
+            where or "未记录文件名", len(locations), len(additions), len(deletions))
+    evidence = proposal.get("evidence")
     return {
         "basis": "recorded-diff" if diff else "missing",
+        "headline": headline,
         "description": text_of(proposal.get("summary")),
+        "why": [text_of(item)[:240] for item in (evidence if isinstance(evidence, list) else [])
+                if text_of(item)][:3],
         "expected": text_of(proposal.get("expected")),
-        "files": list(artifact.get("files") or []),
+        "risk": text_of(proposal.get("risk")),
+        "evaluation": evaluation,
+        "files": files,
+        "locations": locations[:8],
+        "moreLocations": max(0, len(locations) - 8),
         "addedLines": len(additions), "removedLines": len(deletions),
         "addedPreview": [line[:240] for line in additions[:6]],
         "removedPreview": [line[:240] for line in deletions[:6]],
         "previewTruncated": len(additions) > 6 or len(deletions) > 6
         or any(len(line) > 240 for line in additions[:6] + deletions[:6]),
     }
+
+
+DECISION_TEXT = {"accept": "通过", "reject": "拒绝", "insufficient": "证据不足"}
+
+
+def evaluation_of(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """已记录的评估结论；没有判定时返回 None，不从预期收益推断。"""
+    decision = decision_of(data)
+    if phase_of(data) == "search" or decision in ("", "unknown"):
+        return None
+    conclusion = dict_of(data.get("conclusion"))
+    return {"decision": decision, "paired": paired_of(data),
+            "reason": text_of(conclusion.get("reason"))[:240],
+            "baselineScore": score_of(data, "baseline"),
+            "candidateScore": score_of(data, "candidate")}
+
+
+def trust_summary(data: Dict[str, Any]) -> Dict[str, Any]:
+    """回答一次实验用了什么材料、基于什么版本、改了什么、结论是什么、能信几分。
+
+    每项只报已记录的值；缺失标 missing，不补填。state 取 recorded / partial / missing / na。
+    """
+    phase = phase_of(data)
+    experiment = dict_of(data.get("experiment"))
+    dataset = dict_of(data.get("dataset"))
+    samples = samples_of(data)
+    digests = dict_of(dataset.get("sample_digests")) or dict_of(experiment.get("sample_digests"))
+    covered = [sample for sample in samples if digests.get(sample)]
+    source = source_of(data)
+    algorithm = algorithm_of(data)
+    model = model_of(data)
+    scoring = scoring_of(data)
+    proposal = dict_of(data.get("proposal"))
+    artifact = dict_of(proposal.get("artifact"))
+    evaluation = evaluation_of(data)
+    paired = dict_of(evaluation.get("paired")) if evaluation else {}
+    seed = text_of(data.get("random_seed"))
+
+    def item(key, label, value, state, note=""):
+        return {"key": key, "label": label, "value": value, "state": state, "note": note}
+
+    items = [
+        item("samples", "实验材料",
+             "{} 个样本，{} 个有内容摘要".format(len(samples), len(covered)) if samples else None,
+             "recorded" if samples and len(covered) == len(samples)
+             else "partial" if samples else "missing",
+             "" if samples and len(covered) == len(samples)
+             else "缺内容摘要的样本无法确认比较时内容一致"),
+        item("knowledge", "知识库版本", source.get("source_revision") or None,
+             "recorded" if source.get("source_revision") else "missing"),
+        item("algorithm", "算法与版本",
+             " ".join(part for part in (algorithm.get("id"), algorithm.get("version")) if part) or None,
+             "recorded" if algorithm.get("id") and algorithm.get("version")
+             else "partial" if algorithm.get("id") else "missing"),
+        item("model", "模型",
+             " ".join(part for part in (model.get("id"), model.get("revision")) if part) or None,
+             "recorded" if model.get("id") else "missing"),
+        item("scoring", "评分定义",
+             " ".join(part for part in (scoring.get("id"), scoring.get("version")) if part)
+             if scoring else None,
+             "recorded" if scoring else "missing"),
+        item("seed", "随机种子", seed or None,
+             "recorded" if seed else ("missing" if phase == "search" else "na")),
+        item("change", "改动",
+             "{} · {} 个文件".format(text_of(proposal.get("id")) or "未编号",
+                                    len(artifact.get("files") or [])) if proposal else None,
+             "recorded" if text_of(artifact.get("diff")) else
+             ("partial" if proposal else ("na" if phase == "search" else "missing"))),
+        item("conclusion", "结论",
+             DECISION_TEXT.get(evaluation["decision"], evaluation["decision"]) if evaluation else None,
+             "recorded" if evaluation else ("na" if phase == "search" else "missing"),
+             "搜索记录只有搜索内评分，没有独立判定" if phase == "search" else ""),
+    ]
+    warnings = []
+    if phase == "search":
+        warnings.append("这是搜索记录：分数来自参与搜索的样本或额外评估，不能当作已验证收益。")
+    n = number_of(paired.get("n"))
+    if evaluation and n is not None and n < 10:
+        warnings.append("配对样本少于 10 个，判定只能作为方向性参考。")
+    missing = missing_of(data)
+    if missing:
+        warnings.append("记录自报未记录项：" + "、".join(missing))
+    states = [entry["state"] for entry in items]
+    level = "low" if "missing" in states else ("medium" if "partial" in states or warnings else "high")
+    return {"level": level, "items": items, "warnings": warnings}
 
 
 def proposal_versions(rows: List[Dict[str, Any]], proposal_id: str) -> List[Dict[str, Any]]:
@@ -709,7 +1019,7 @@ def proposal_versions(rows: List[Dict[str, Any]], proposal_id: str) -> List[Dict
             "artifactSha256": sha256_text(content),
             "experimentId": str(row.get("experiment_id") or ""),
             "candidate": dict_of(proposal.get("candidate")),
-            "summary": proposal_change_summary(proposal),
+            "summary": proposal_change_summary(proposal, evaluation_of(data)),
             "diff": text_of(artifact.get("diff")),
             "decision": decision_of(data),
         })
@@ -728,7 +1038,8 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
 
     proposal, proposal_truncated = clip_text(dict_of(data.get("proposal")))
     if proposal:
-        proposal["changeSummary"] = proposal_change_summary(dict_of(data.get("proposal")))
+        proposal["changeSummary"] = proposal_change_summary(dict_of(data.get("proposal")),
+                                                            evaluation_of(data))
         versions = proposal_versions(rows, str(target.get("proposal_id") or proposal.get("id") or ""))
         proposal["versions"], versions_truncated = clip_text(versions)
         proposal_truncated = proposal_truncated or versions_truncated
@@ -758,6 +1069,8 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "sourceRefs": source_of(data),
         "scoring": scoring_of(data),
         "missing": missing_of(data),
+        "trust": trust_summary(data),
+        "metricGuide": METRIC_GUIDE,
         "delivery": delivery_for(rows, str(target.get("proposal_id") or ""),
                                  experiment_id),
         "stages": (build_search_stages(data) if phase == "search"
@@ -2073,6 +2386,55 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return checks
 
 
+def comparison_statistics(selected: List[Dict[str, Any]], snapshots: List[Dict[str, Any]],
+                          checks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    result = {"available": False, "decision": "unknown", "reasons": [],
+              "scope": "candidate_B_minus_candidate_A",
+              "note": "探索性配对统计，不替代独立评估 Decision；未校正重复比较。"}
+    reasons = result["reasons"]
+    if len(selected) != 2 or len(snapshots) != 2:
+        reasons.append("配对统计只支持两条记录")
+        return result
+    if any(item.get("phase") != "validation" for item in selected):
+        reasons.append("搜索内评分不用于显著性判断，请选择独立验证记录")
+    if not _scoring_compatible(selected):
+        reasons.append("评分定义或判定文件不可比")
+    reasons.extend(check["title"] for check in checks if check.get("level") in ("error", "warn", "manual"))
+    scores = [dict_of(item.get("perSample")).get("candidate") or {} for item in selected]
+    ids = set(scores[0])
+    if not ids or ids != set(scores[1]):
+        reasons.append("逐样本评分缺失或样本集合不同")
+    digests = [dict_of(dict_of(snap.get("dataset")).get("digests")) for snap in snapshots]
+    if any(not digests[0].get(key) or digests[0].get(key) != digests[1].get(key) for key in ids):
+        reasons.append("样本内容版本缺失或不同")
+    if reasons:
+        result["reasons"] = list(dict.fromkeys(reasons))
+        return result
+    values = [(scores[0][key], scores[1][key]) for key in sorted(ids)]
+    if any(number_of(value) is None or not math.isfinite(value)
+           for pair in values for value in pair):
+        reasons.append("评分包含无效数值")
+        return result
+    if len(values) < 2:
+        reasons.append("样本不足两条，无法估计置信区间")
+        return result
+    result.update(available=True, n=len(values),
+                  confidenceInterval=paired_diff_ci([b - a for a, b in values]),
+                  method="paired_normal_approximation", significant=None)
+    if len(values) < 30:
+        result["warnings"] = ["小样本的正态近似区间可能不可靠；不得据此直接接受改动"]
+    scoring = selected[0].get("scoring") or {}
+    if scoring.get("scale") == "binary_0_1" and all(value in (0, 1) for pair in values for value in pair):
+        higher = scoring.get("direction") == "higher_is_better"
+        if scoring.get("direction") in ("higher_is_better", "lower_is_better"):
+            wins = sum((b > a) if higher else (b < a) for a, b in values)
+            losses = sum((b < a) if higher else (b > a) for a, b in values)
+            result["binary"] = {"wins": wins, "losses": losses,
+                                "oneSidedP": exact_mcnemar_ge(wins, losses),
+                                "hypothesis": "B better than A"}
+    return result
+
+
 def build_compare(rows: List[Dict[str, Any]], keys: List[str],
                   source: Dict[str, Any], base: Path) -> Dict[str, Any]:
     """并列比较两次实验：条件快照、结果读数、逐样本表、图表与可比性检查。
@@ -2111,6 +2473,8 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
         "resultMetrics": result_metrics,
         "charts": _build_charts(result_metrics, selected, raws, same_scoring),
         "comparability": {"verdict": verdict, "checks": checks},
+        "statistics": comparison_statistics(selected, snapshots, checks),
+        "metricGuide": METRIC_GUIDE,
         "missing": [{
             "eventId": item.get("eventId", ""),
             "experimentId": item.get("experimentId", ""),

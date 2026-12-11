@@ -5,7 +5,7 @@
 """
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Protocol
 
@@ -30,6 +30,8 @@ class TraceDoc:
     path: Path
     sha256: str
     events: List[Dict[str, Any]]
+    # trace 顶层 header（kb_rev、model、平台等）；远端源拿不到时留空，调用方标「未记录」。
+    header: Dict[str, Any] = field(default_factory=dict)
 
 
 class TraceSource(Protocol):
@@ -83,4 +85,5 @@ class LocalTraceSource:
         events = document.get("trace")
         if not isinstance(events, list):
             raise TraceSourceError(f"{ref.path} has no trace list")
-        return TraceDoc(id=ref.id, path=ref.path, sha256=ref.sha256, events=events)
+        header = {key: value for key, value in document.items() if key != "trace"}
+        return TraceDoc(id=ref.id, path=ref.path, sha256=ref.sha256, events=events, header=header)

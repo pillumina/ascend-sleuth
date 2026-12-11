@@ -64,6 +64,7 @@ from evolve.targets.registry import TARGETS, get_target  # noqa: E402
 
 import sleuth_config as SC  # noqa: E402
 from evolve import workbench_attribution  # noqa: E402
+from evolve.trace_source import TraceSourceError  # noqa: E402
 
 PREP_SCHEMA = "rsi-prep-v1"
 VALIDATION_SCHEMA = "rsi-validation-v1"
@@ -2515,11 +2516,24 @@ def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> 
             "diff": diff, "identical": texts[0] == texts[1],
             "sourceDigests": [sha256_text(text) for text in texts]}
 
+def _attribution(function, *args):
+    """归因服务的输入错误（选错 trace、trace 已变、Agent 结果不合法）是可照做的业务错误。"""
+    try:
+        return function(*args)
+    except (ValueError, OSError, TraceSourceError) as exc:
+        raise PrepError("E_ARGS", str(exc)) from exc
+
+
 ACTIONS = {
     "proposal-compare": action_proposal_compare,
-    "traces": lambda root, base, payload: workbench_attribution.catalog(root),
-    "attribute": lambda root, base, payload: workbench_attribution.analyze(root, base, payload.get("traces")),
-    "attributions": lambda root, base, payload: workbench_attribution.history(base),
+    "traces": lambda root, base, payload: _attribution(workbench_attribution.catalog, root),
+    "attribute": lambda root, base, payload: _attribution(
+        workbench_attribution.analyze, root, base, payload.get("traces")),
+    "attributions": lambda root, base, payload: _attribution(workbench_attribution.history, base),
+    "attribution-task": lambda root, base, payload: _attribution(
+        workbench_attribution.agent_task, root, base, payload.get("traces")),
+    "attribution-import": lambda root, base, payload: _attribution(
+        workbench_attribution.agent_import, root, base, payload.get("taskId")),
     "bootstrap": lambda root, base, payload: action_bootstrap(root, base),
     "read": action_read,
     "validate": action_validate,

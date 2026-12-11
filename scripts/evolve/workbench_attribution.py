@@ -1,25 +1,103 @@
-"""Local workbench attribution service; trace access stays behind TraceSource."""
+"""工作台归因服务：从 Trace 找到值得改的区域，结果可带入实验配置。
+
+两条归因来源，结果形状相同、可信程度分开标注：
+
+- ``recorded-events``：抽取 trace 里已记录的 attribution 事件，按 ``regions.recommend`` 排序；
+  不推断根因，trust 标 ``recorded-evidence``。
+- ``agent``：工作台生成任务卡交给 Agent 读 trace，Agent 按 ``rsi.apply_attribution`` 的形状写回；
+  导入时复用同一校验，trust 标 ``agent-inferred``，需要人复核。
+
+Trace 只经 ``TraceSource`` 读取，未来换远端源不改这里。结果和任务只写运行时目录，标 local-only。
+历史上缺的版本与环境字段显示为未记录，不补填。
+"""
 
 import json
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from _fs import atomic_write_text
-from .regions import recommend
+from .regions import REGIONS, recommend, region_detail
+from .rsi import apply_attribution, region_status
 from .trace_source import LocalTraceSource
 from .trace_state import ATTRIBUTION_SCHEMA, attribute_trace, snapshot_id
 
+RESULT_SCHEMA = "workbench-attribution-v1"
+TASK_SCHEMA = "workbench-attribution-task-v1"
+# #670 的三档可信程度：现场核过 / 工程师说过 / 模型或脚本推断；拿不到来源时写 unknown。
+WORKLOAD_TRUST = {"evidence": "verified", "user": "reported", "framework": "inferred"}
+SUMMARY_LIMIT = 160
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _source(root, source):
+    return source or LocalTraceSource(root, prefer_main=True)
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _fact(field: str, value: Any, source: str, trust: str) -> Dict[str, Any]:
+    text = _text(value)
+    if not text or text.lower() == "unknown":
+        return {"field": field, "value": None, "source": source, "trust": "unknown"}
+    return {"field": field, "value": text, "source": source, "trust": trust}
+
+
+def trace_material(doc, source_id: str) -> Dict[str, Any]:
+    """一条 trace 作为实验材料的身份、版本与环境；只读 header 的已记录字段。"""
+    header = doc.header if isinstance(getattr(doc, "header", None), dict) else {}
+    summary = _text(header.get("summary"))
+    title = summary.splitlines()[0] if summary else ""
+    actions = Counter(str(event.get("action")) for event in doc.events
+                      if isinstance(event, dict) and event.get("action"))
+    workload_source = _text(header.get("workload_type_source"))
+    dirty = header.get("kb_rev_dirty")
+    return {
+        "id": doc.id, "sha256": doc.sha256, "sourceId": source_id, "privacy": "local-only",
+        "title": title[:SUMMARY_LIMIT] + ("…" if len(title) > SUMMARY_LIMIT else ""),
+        "status": _text(header.get("status")) or None,
+        "createdAt": _text(header.get("created_at")) or None,
+        "events": len(doc.events),
+        "actions": dict(sorted(actions.items())),
+        "recordedAttributions": actions.get("attribution", 0),
+        "knowledgeBase": {
+            "rev": _text(header.get("kb_rev")) or None,
+            "dirty": dirty if isinstance(dirty, bool) else None,
+            "remoteRev": _text(header.get("kb_remote_rev")) or None,
+        },
+        "facts": [
+            _fact("model", header.get("model"), "trace header", "verified"),
+            _fact("category", header.get("detected_category"), "trace_begin 推断", "inferred"),
+            _fact("platform", header.get("detected_platform"), "trace_begin 推断", "inferred"),
+            _fact("framework", header.get("detected_framework"), "trace_begin 推断", "inferred"),
+            _fact("workload_type", header.get("workload_type"),
+                  "workload_type_source=" + (workload_source or "未记录"),
+                  WORKLOAD_TRUST.get(workload_source, "unknown")),
+        ],
+    }
+
 
 def catalog(root, source=None):
-    source = source or LocalTraceSource(root, prefer_main=True)
+    source = _source(root, source)
+    traces, errors = [], []
+    for ref in source.list_traces():
+        try:
+            traces.append(trace_material(source.fetch_trace(ref), source.source_id))
+        except Exception as exc:  # 一条坏 trace 不挡其余；界面列出原因
+            errors.append({"id": ref.id, "sha256": ref.sha256, "error": str(exc)})
+    traces.sort(key=lambda item: (item.get("createdAt") or "", item["id"]), reverse=True)
     return {"ok": True, "sourceId": source.source_id, "privacy": "local-only",
-            "traces": [{"id": ref.id, "sha256": ref.sha256}
-                       for ref in source.list_traces()]}
+            "traces": traces, "errors": errors}
 
 
-def analyze(root, base, selected, source=None):
-    source = source or LocalTraceSource(root, prefer_main=True)
+def _choose(source, selected) -> List[Any]:
     if not isinstance(selected, list) or not selected:
         raise ValueError("Select at least one trace")
     refs = {ref.id: ref for ref in source.list_traces()}
@@ -32,38 +110,175 @@ def analyze(root, base, selected, source=None):
             raise ValueError("Trace changed; refresh the trace list")
         if ref not in chosen:
             chosen.append(ref)
-    items = [attribute_trace(source.fetch_trace(ref)) for ref in chosen]
-    components = {}
+    return chosen
+
+
+def _directory(base, name: str = "") -> Path:
+    directory = Path(base) / "workspace" / "attributions"
+    return directory / name if name else directory
+
+
+def _save(base, result: Dict[str, Any]) -> None:
+    directory = _directory(base)
+    directory.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(directory / (result["id"] + ".json"),
+                      json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _result(source, chosen, docs, engine: str, trust: str, regions, status: str,
+            summary: str = "", task_id: Optional[str] = None) -> Dict[str, Any]:
+    return {"id": uuid.uuid4().hex, "schema": RESULT_SCHEMA, "createdAt": _now(),
+            "sourceId": source.source_id, "privacy": "local-only",
+            "method": ATTRIBUTION_SCHEMA, "engine": engine, "trust": trust,
+            "status": status, "summary": summary, "taskId": task_id,
+            "snapshotId": snapshot_id(source.source_id, chosen),
+            "materials": [trace_material(doc, source.source_id) for doc in docs],
+            "attributions": [attribute_trace(doc) for doc in docs],
+            "regions": regions}
+
+
+def analyze(root, base, selected, source=None):
+    """规则归因：只用 trace 里已记录的 attribution 事件。"""
+    source = _source(root, source)
+    chosen = _choose(source, selected)
+    docs = [source.fetch_trace(ref) for ref in chosen]
+    items = [attribute_trace(doc) for doc in docs]
+    components: Dict[str, Dict[str, int]] = {}
     for item in items:
         for event in item["events"]:
             count = components.setdefault(event["component"], {"events": 0, "hard": 0})
             count["events"] += 1
             count["hard"] += int(event["hard"])
-    result = {"id": uuid.uuid4().hex, "schema": "workbench-attribution-v1",
-              "createdAt": datetime.now(timezone.utc).isoformat(),
-              "sourceId": source.source_id, "privacy": "local-only",
-              "method": ATTRIBUTION_SCHEMA, "trust": "recorded-evidence",
-              "snapshotId": snapshot_id(source.source_id, chosen),
-              "attributions": items, "regions": recommend(components)}
-    directory = Path(base) / "workspace" / "attributions"
-    directory.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(directory / (result["id"] + ".json"),
-                      json.dumps(result, ensure_ascii=False, indent=2))
+    regions = []
+    for region in recommend(components):
+        spec = REGIONS[region["region"]]
+        evidence = [{"traceId": item["trace_id"], "kind": event["kind"], "hard": event["hard"],
+                     "evidence": event["evidence"]}
+                    for item in items for event in item["events"]
+                    if event["component"] in spec.components]
+        regions.append(dict(region, **region_detail(spec), evidence=evidence))
+    status = region_status(components, regions) if components else "no_recorded_attribution"
+    result = _result(source, chosen, docs, "recorded-events", "recorded-evidence", regions, status)
+    _save(base, result)
+    return {"ok": True, "result": result}
+
+
+def _region_catalog() -> List[str]:
+    return ["- `{}`（{}）：{}；对应组件 {}".format(
+        spec.id, spec.target_kind, spec.description, "、".join(spec.components))
+        for spec in REGIONS.values()]
+
+
+def agent_task(root, base, selected, source=None):
+    """生成 Agent 归因任务卡；Agent 读 trace 后把结论写到 outputPath，工作台再导入校验。"""
+    source = _source(root, source)
+    chosen = _choose(source, selected)
+    task_id = uuid.uuid4().hex
+    output = (_directory(base, "inbox") / (task_id + ".json")).resolve()
+    task = {"schema": TASK_SCHEMA, "id": task_id, "createdAt": _now(),
+            "sourceId": source.source_id, "snapshotId": snapshot_id(source.source_id, chosen),
+            "traces": [{"id": ref.id, "sha256": ref.sha256, "path": str(Path(ref.path).resolve())}
+                       for ref in chosen],
+            "outputPath": str(output)}
+    tasks = _directory(base, "tasks")
+    tasks.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(tasks / (task_id + ".json"), json.dumps(task, ensure_ascii=False, indent=2))
+    lines = [
+        "# 从 Trace 归因到可修改区域",
+        "",
+        "读下列诊断 trace（只读，不修改、不上传），判断这些诊断里哪里做得不好、对应仓库里哪个可修改区域。",
+        "",
+        *["- `{}`（sha256 {}）".format(item["path"], item["sha256"][:12]) for item in task["traces"]],
+        "",
+        "可选区域只能从下表选：",
+        "",
+        *_region_catalog(),
+        "",
+        "把结论写成 JSON 到 `{}`，形状：".format(output),
+        "",
+        "```json",
+        '{"summary": "一句话说明诊断问题出在哪", "regions": [{"region": "diagnose.routing_hints",',
+        ' "evidence": "引用 trace 的步骤号与原文，说明为什么是这个区域", "confidence": 0.6,',
+        ' "traces": ["<trace id>"], "change": "建议在这个区域改什么"}]}',
+        "```",
+        "",
+        "约束：evidence 必须能在 trace 里找到对应原文；confidence 取 0 到 1；",
+        "没有证据支持任何区域时写 `\"regions\": []` 并在 summary 说明缺什么证据，不要猜。",
+        "写完回复「已写入」，用户会在实验台导入并复核。",
+    ]
+    return {"ok": True, "task": task, "instruction": "\n".join(lines)}
+
+
+def _load(path: Path, schema: str) -> Dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema") != schema:
+        raise ValueError("Unsupported attribution schema")
+    return data
+
+
+def agent_import(root, base, task_id, source=None):
+    """导入 Agent 写回的归因：校验 trace 未变、区域合法、证据非空，再存成历史结果。"""
+    source = _source(root, source)
+    if not isinstance(task_id, str) or not task_id.isalnum():
+        raise ValueError("Invalid attribution task id")
+    path = _directory(base, "tasks") / (task_id + ".json")
+    if not path.is_file():
+        raise ValueError("Attribution task not found")
+    task = _load(path, TASK_SCHEMA)
+    if any(item.get("taskId") == task_id for item in history(base)["results"]):
+        raise ValueError("This agent attribution was already imported")
+    chosen = _choose(source, [{"id": item["id"], "sha256": item["sha256"]} for item in task["traces"]])
+    output = Path(task["outputPath"])
+    if not output.is_file():
+        raise ValueError("Agent has not written the result yet: " + str(output))
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("Agent result must be a JSON object")
+    raw = payload.get("regions")
+    if not isinstance(raw, list):
+        raise ValueError("Agent result needs a regions list")
+    normalized = apply_attribution({"stages": {}}, payload)["agent_attribution"] if raw else []
+    trace_ids = {ref.id for ref in chosen}
+    regions = []
+    for item, extra in zip(normalized, raw):
+        spec = REGIONS[item["region"]]
+        cited = [str(value) for value in (extra.get("traces") or []) if str(value) in trace_ids]
+        regions.append(dict(region_detail(spec), region=spec.id, skill=spec.skill,
+                            target_kind=spec.target_kind, hard=0, events=len(cited),
+                            confidence=item["confidence"], change=_text(extra.get("change")),
+                            evidence=[{"traceId": trace_id, "kind": "agent", "hard": False,
+                                       "evidence": item["evidence"]}
+                                      for trace_id in (cited or ["(未指明 trace)"])]))
+    regions.sort(key=lambda region: -region["confidence"])
+    docs = [source.fetch_trace(ref) for ref in chosen]
+    result = _result(source, chosen, docs, "agent", "agent-inferred", regions,
+                     "actionable" if regions else "no_action",
+                     summary=_text(payload.get("summary")), task_id=task_id)
+    if result["snapshotId"] != task.get("snapshotId"):
+        raise ValueError("Trace snapshot changed since the task was created")
+    _save(base, result)
     return {"ok": True, "result": result}
 
 
 def history(base):
-    directory = Path(base) / "workspace" / "attributions"
     results, errors = [], []
-    for path in sorted(directory.glob("*.json")):
+    for path in sorted(_directory(base).glob("*.json")):
         try:
-            result = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(result, dict) or result.get("schema") != "workbench-attribution-v1":
-                raise ValueError("Unsupported attribution schema")
-            results.append(result)
+            results.append(_load(path, RESULT_SCHEMA))
         except (OSError, ValueError) as exc:
             errors.append({"id": path.stem, "error": str(exc)})
+    imported = {item.get("taskId") for item in results}
+    pending = []
+    for path in sorted(_directory(base, "tasks").glob("*.json")):
+        try:
+            task = _load(path, TASK_SCHEMA)
+        except (OSError, ValueError) as exc:
+            errors.append({"id": path.stem, "error": str(exc)})
+            continue
+        if task["id"] not in imported:
+            pending.append(dict(task, written=Path(task["outputPath"]).is_file()))
     return {"ok": True, "results": sorted(results, key=lambda item: item["createdAt"], reverse=True),
+            "pending": sorted(pending, key=lambda item: item["createdAt"], reverse=True),
             "errors": errors}
 
 
