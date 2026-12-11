@@ -514,6 +514,36 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function ProposalVersions(props) {
+      const versions = props.versions || []
+      const [left, setLeft] = React.useState(0)
+      const [right, setRight] = React.useState(Math.max(0, versions.length - 1))
+      if (!versions.length) return null
+      function choice(value, setter, label) {
+        return h('label', { class: 'rsi-field' }, label,
+          h('select', { value: value, onChange: function (event) { setter(Number(event.target.value)) } },
+            versions.map(function (version, index) {
+              return h('option', { key: index, value: index }, version.at + ' · ' + version.artifactSha256.slice(0, 12))
+            })))
+      }
+      function snapshot(version) {
+        if (!version) return null
+        return h('section', null,
+          h('p', null, '记录 ' + version.eventId + ' · 实验 ' + (version.experimentId || '未记录')),
+          h('p', null, '判定：' + decisionLabel(version.decision)),
+          h('details', null, h('summary', null, '查看该版本记录的补丁'),
+            version.diff ? h(DiffBody, { diff: version.diff }) : h('p', null, '未记录 Diff')))
+      }
+      const a = versions[left]
+      const b = versions[right]
+      return h('details', { class: 'rsi-fold' },
+        h('summary', null, '版本记录与比较（' + versions.length + '）'),
+        h('p', null, '版本来自原始事件中的提案快照。相同内容可能对应不同评估；时间顺序不代表父子关系。'),
+        h('div', { class: 'rsi-two' }, choice(left, setLeft, '左侧版本'), choice(right, setRight, '右侧版本')),
+        a && b ? h('p', null, a.artifactSha256 === b.artifactSha256 ? '两条记录的改动产物相同。' : '两条记录的改动产物不同；可展开两侧补丁核对。') : null,
+        h('div', { class: 'rsi-two' }, snapshot(a), snapshot(b)))
+    }
+
     function ProposalPanel(props) {
       const proposal = props.proposal || {}
       const artifact = proposal.artifact && typeof proposal.artifact === 'object' ? proposal.artifact : {}
@@ -537,6 +567,7 @@ window.__ModuleLoader__.load({
       ]
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '改动提案'),
+        h(ProposalVersions, { versions: proposal.versions || [] }),
         h('p', { class: 'rsi-text' }, String(proposal.summary || '未记录改动说明')),
         change ? h('section', null,
           h('h4', null, '实际改动'),

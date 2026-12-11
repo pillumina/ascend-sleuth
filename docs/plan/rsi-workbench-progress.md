@@ -33,6 +33,10 @@
 
 ## 顺序与理由
 
+2026-12-11 续接：`proposal_versions` 从 RSIStore 已读事件投影同一 Proposal 的历史快照，保留重复内容对应的不同事件，不推断父子关系；详情界面增加两侧版本选择、补丁、实验及判定。当前是补丁并列查看，尚未实现版本间正文 Diff 或历史 Candidate 派生。新增测试覆盖相同/不同产物哈希与不存在的 Proposal。初测缺少 hashlib 引用已改为复用 `sha256_text`，必须以修复后的测试结果为准。
+
+下一步优先实现历史候选派生：复用 `action_candidate_read` 读取完整正文与 digest，选择历史候选后生成新的草稿并在 manifest 保存 source experiment/candidate/digest，禁止覆盖原实验。随后补真正的两版本 Diff 和界面交互测试。版本 UI 在 `ProposalVersions`，记录契约在 `proposal_versions`。
+
 本轮新增 `proposal_change_summary`，在 detail 响应的 Proposal 上附实际 Diff 行数与有界摘录；界面优先显示摘要、预期收益，完整 Diff 仍可展开。该实现还不是完整自然语言解释或版本管理。新增测试为 `test_proposal_change_summary.py`，覆盖缺失、截取和类似文件头的正文；Observatory 原有 36 项测试与 10 个子测试、client 35 项测试通过。下一轮直接接版本接口，候选模块实际路径为 `scripts/evolve/candidate.py`（不是 candidates.py）。
 
 下一步直接继续 Proposal 摘要和版本读侧接口，入口为 `scripts/rsi_observatory.py:build_detail`、`scripts/rsi_prep.py:action_candidate_read` 和 `dsh-plugins/dsh-rsi-observatory/lib/client.js:ProposalPanel`。先读取现有 Candidate/Archive/RSIStore 契约，再接版本 UI；不要仅增加一套独立历史存储。

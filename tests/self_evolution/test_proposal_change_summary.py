@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from rsi_observatory import proposal_change_summary
+from rsi_observatory import proposal_change_summary, proposal_versions
 
 
 def test_summary_is_derived_from_diff_without_claiming_benefit():
@@ -33,3 +33,15 @@ def test_hunk_content_resembling_file_headers_is_counted():
         "--- a/f\n+++ b/f\n@@ -1 +1 @@\n--- old\n+++ new\n"}})
     assert result["removedPreview"] == ["-- old"]
     assert result["addedPreview"] == ["++ new"]
+
+
+def test_versions_preserve_events_and_do_not_infer_parents():
+    rows = [{"event_id": str(i), "proposal_id": "P", "data": {
+        "proposal": {"artifact": {"diff": diff}}}}
+        for i, diff in enumerate(["+a", "+a", "+b"])]
+    versions = proposal_versions(rows, "P")
+    assert len(versions) == 3
+    assert versions[0]["artifactSha256"] == versions[1]["artifactSha256"]
+    assert versions[1]["artifactSha256"] != versions[2]["artifactSha256"]
+    assert all("parent" not in version for version in versions)
+    assert proposal_versions(rows, "missing") == []
