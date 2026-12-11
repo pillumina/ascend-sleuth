@@ -10,6 +10,8 @@
 
 ## 现状
 
+运行详情改为「结果与演进 / 评分明细 / 材料与记录」：默认保留结果摘要和演进树，评分视图新增按实验臂分组的候选×样本矩阵，显示真实分值、已评分数量、均分及记录的最终 Pareto/最优标记。单元格反馈按需展开；表格不截成前十二个候选，横向滚动时固定候选列。新 GEPA 结果记录搜索样本列表，写 Store 时保留候选反馈；旧记录缺失时不重算 Pareto 或生成反馈。代码检查：client 测试 43 项、搜索记录与实验臂 Python 测试 39 项通过。按用户要求暂不做界面或端到端验收。
+
 候选菜单与归因读数改进：候选显示初始种子/演进候选、实验臂类型、搜索均分、记录的最优身份及父候选。归因不再显示未经校准的置信百分比；旧自评分作为历史字段保留，不参与排序。新任务要求提供结构化引文，程序按 `trace-quote-match-v1` 核对 Trace、1 起始步骤位置及连续原文。引文至少八个字符，完全相同的引文去重；核验率为匹配条数除以全部去重条数，无引文时为未知。明细记录方法版本、分子、分母和失败原因。此读数仅代表原文匹配，不能代表因果正确概率；概率校准仍需独立人工标注数据。
 
 上游依据：[PR #515](https://github.com/pillumina/ascend-sleuth/pull/515) 和 [主干 apply_attribution](https://github.com/pillumina/ascend-sleuth/blob/main/scripts/evolve/rsi.py) 只校验 confidence 为 0–1，没有归因置信度计算公式。[#506 §8](https://github.com/pillumina/ascend-sleuth/issues/506) 要求步骤与原文对应，并建议独立标注检查一致性。[PR #341](https://github.com/pillumina/ascend-sleuth/pull/341) 的案例排序评分属于另一对象，不能当作 RSI 归因概率。搜索未发现给 RSI Agent 归因定义校准公式的 issue/PR；此结论限于本次检索及所核实源码。SSH fetch 超时，已通过 GitHub 接口读取当前主干相关代码。

@@ -275,6 +275,7 @@ class AgentRsiSession:
             "cost_increase_ratio": self.cost_increase_ratio,
             "population": len(self.candidates),
             "pareto": self.pareto_ids(),
+            "search_samples": list(self.samples),
             "candidates": [c.to_dict() for c in self.candidates],
         }
 

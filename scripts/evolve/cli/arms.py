@@ -283,7 +283,7 @@ def _arm_round(arm: Dict[str, Any]) -> Dict[str, Any]:
         "eval_score": arm.get("eval_score"),
         "seed_digest": arm.get("seed_digest"),
         "search_details": {key: arm[key] for key in (
-            "pareto", "select_stage", "propose_stage", "population", "accepted",
+            "pareto", "search_samples", "select_stage", "propose_stage", "population", "accepted",
             "rejected", "epochs", "epoch", "phase", "batches_done", "active_id",
             "initial_score", "seed_score", "eval_role", "eval_scores", "eval_calls",
         ) if key in arm},
@@ -314,9 +314,12 @@ def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
             scores = {str(key): float(value)
                       for key, value in (item.get("scores") or {}).items()
                       if isinstance(value, (int, float)) and not isinstance(value, bool)}
-            rows.append(_candidate_entry(
+            entry = _candidate_entry(
                 arm, str(item.get("id") or ""), item.get("parent"),
-                scores, _mean(scores), str(item.get("text") or "")))
+                scores, _mean(scores), str(item.get("text") or ""))
+            if isinstance(item.get("feedback"), dict):
+                entry["feedback"] = dict(item["feedback"])
+            rows.append(entry)
         return rows
     history = arm.get("history")
     if isinstance(history, list) and history:

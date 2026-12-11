@@ -368,7 +368,7 @@ test('整页初次渲染不报错', () => {
   assert.match(text, /实验台/)
 })
 
-test('搜索明细显示停止原因、候选与数据集，不出现判定卡', () => {
+test('搜索详情默认聚焦结果与演进，材料移入次级视图', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.SearchDetail({
     detail: searchDetailFixture,
@@ -376,14 +376,16 @@ test('搜索明细显示停止原因、候选与数据集，不出现判定卡',
     openStage: '', onStage() {},
   }))
   assert.match(text, /只读搜索/)
-  assert.match(text, /candidate pool 与停止原因/)
+  assert.match(text, /搜索已产出候选/)
   assert.match(text, /candidate pool full/)
   assert.match(text, /目标执行 6/)
   assert.match(text, /seed/)
   assert.match(text, /c1/)
-  assert.match(text, /数据集与消耗/)
-  assert.match(text, /模型/)
-  assert.ok(!text.includes('逐样本评分'), '搜索记录不应渲染配对评分表')
+  assert.match(text, /评分明细/)
+  assert.doesNotMatch(text, /数据集与消耗/)
+  const records = textOf(plugin.__test.SearchDetail({ detail: searchDetailFixture, initialView: 'records' }))
+  assert.match(records, /数据集与消耗/)
+  assert.doesNotMatch(text, /baseline 分数|配对判定结果/, '搜索记录不应渲染配对评分表')
 })
 
 test('验证记录新增来源、评分、PR 与缺失项；旧记录不渲染空卡', () => {
@@ -910,6 +912,29 @@ test('可信度面板把缺失项标成未记录，不补值', () => {
   assert.match(text, /关键信息缺失/)
   assert.match(text, /模型 未记录/)
   assert.match(text, /gepa v2/)
+})
+
+test('评分矩阵显示候选逐样本值、Pareto、缺失和评分反馈', () => {
+  const { plugin } = loadPlugin()
+  const search = { rounds: [{ arm: 'g', loop: 'gepa', best_id: 'c1', search_details: { pareto: ['c1'], search_samples: ['s1', 's2'] } }],
+    candidates: [
+      { arm: 'g', candidate_id: 'seed', mean_score: 0, scores: { s1: 0 }, feedback: { s1: '根因未命中' } },
+      { arm: 'g', candidate_id: 'c1', mean_score: 0.75, scores: { s1: 1, s2: 0.5 } },
+      { arm: 'other', candidate_id: 'c1', scores: {} },
+    ] }
+  const text = textOf(plugin.__test.CandidateScoreMatrix({ search }))
+  assert.match(text, /候选 × 样本评分表/)
+  assert.match(text, /s1/)
+  assert.match(text, /s2/)
+  assert.match(text, /根因未命中/)
+  assert.match(text, /1\/2/)
+  assert.match(text, /2\/2/)
+  assert.match(text, /最终最优 · Pareto/)
+  assert.match(text, /没有逐样本评分/)
+  assert.match(text, /评分器定义未记录/)
+  const view = textOf(plugin.__test.SearchDetail({ detail: { search }, initialView: 'scores' }))
+  assert.match(view, /候选 × 样本评分表/)
+  assert.doesNotMatch(view, /数据集与消耗/)
 })
 
 test('候选菜单解释种子、实验臂、搜索均分与最优身份', () => {

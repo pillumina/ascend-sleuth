@@ -724,7 +724,57 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    function CandidateScoreMatrix(props) {
+      const search = props.search || {}
+      const candidates = search.candidates || []
+      const rounds = search.rounds || []
+      const arms = Array.from(new Set(rounds.map(function (r) { return String(r.arm || '') })
+        .concat(candidates.map(function (c) { return String(c.arm || '') }))))
+      return h('section', { class: 'rsi-card' },
+        h('h3', { class: 'rsi-h3' }, '候选 × 样本评分表'),
+        h('p', { class: 'rsi-hint' }, '每行一个候选，每列一个搜索样本。数字是评分器实际返回的值；— 表示未记录，不按 0 处理。均分用于搜索，独立评估请看候选验证结果。'),
+        arms.map(function (arm) {
+          const round = rounds.find(function (r) { return String(r.arm || '') === arm }) || {}
+          const details = round.search_details || {}
+          const own = candidates.filter(function (c) { return String(c.arm || '') === arm })
+          const samples = Array.from(new Set((details.search_samples || []).concat(
+            [].concat.apply([], own.map(function (c) { return Object.keys(c.scores || {}) }))))).sort()
+          const pareto = Array.isArray(details.pareto) ? details.pareto.map(String) : null
+          return h('section', { key: arm, class: 'rsi-arm' },
+            h('h4', null, (arm || '未记录实验臂') + (round.loop ? ' · ' + round.loop : '')),
+            round.loop === 'gepa' ? h('p', { class: 'rsi-hint' }, 'Pareto：不存在另一完整评分候选在所有样本上都不差、且至少一个样本更好。它不是总分最高的同义词；最终最优另按均分等规则选出。'
+              + (pareto === null ? ' 本记录未保存 Pareto 集合，不从当前代码推算。' : ' 此处标记的是记录结束时的 Pareto 集合。')) : null,
+            samples.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region', 'aria-label': arm + ' 逐样本评分矩阵' },
+              h('table', { class: 'rsi-table rsi-score-matrix' },
+                h('thead', null, h('tr', null,
+                  h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, '搜索均分'), h('th', { scope: 'col' }, '选择结果'), h('th', { scope: 'col' }, '已评分'),
+                  samples.map(function (sample) { return h('th', { key: sample, scope: 'col' }, sample) }))),
+                h('tbody', null, own.map(function (candidate) {
+                  const id = String(candidate.candidate_id)
+                  const badges = []
+                  if (String(round.best_id) === id) badges.push('最终最优')
+                  if (pareto && pareto.indexOf(id) >= 0) badges.push('Pareto')
+                  return h('tr', { key: id, class: String(round.best_id) === id ? 'rsi-score-best' : '' },
+                    h('th', { scope: 'row' }, id === 'seed' ? '初始种子' : id),
+                    h('td', null, formatScore(candidate.mean_score)),
+                    h('td', null, badges.join(' · ') || '—'),
+                    h('td', null, samples.filter(function (sample) { return typeof (candidate.scores || {})[sample] === 'number' }).length + '/' + samples.length),
+                    samples.map(function (sample) {
+                      const value = (candidate.scores || {})[sample]
+                      const feedback = (candidate.feedback || {})[sample]
+                      return h('td', { key: sample }, formatScore(value),
+                        feedback ? h('details', null, h('summary', null, '评分反馈'), h('p', { class: 'rsi-text' }, String(feedback))) : null)
+                    }))
+                })))) : h('p', { class: 'rsi-hint' }, '这条历史记录没有逐样本评分，无法还原评分表。'),
+            h('details', { class: 'rsi-fold' }, h('summary', null, '评分定义与选择依据'),
+              props.scoring ? h('p', null, scoringText(props.scoring)) : h('p', null, '评分器定义未记录；不能从数字猜测 0/1 或其他量表。'),
+              h(MetricHelp, { guide: props.guide, id: 'best_score', label: '均分怎么算？' }),
+              h(MetricHelp, { guide: props.guide, id: 'pareto', label: 'Pareto 如何影响选择？' })))
+        }))
+    }
+
     function SearchDetail(props) {
+      const [view, setView] = React.useState(props.initialView || 'overview')
       const detail = props.detail || {}
       const fallback = props.search || {}
       const search = detail.search && typeof detail.search === 'object' ? detail.search : {}
@@ -743,11 +793,12 @@ window.__ModuleLoader__.load({
       const roles = dataset.roles && typeof dataset.roles === 'object' ? dataset.roles : {}
       const stopReason = String(data.stop_reason || fallback.stopReason || '')
       const candidateCount = candidates.length || Number(fallback.candidates || 0)
+      const primary = (data.rounds || []).find(function (round) { return round.arm === data.primary_arm }) || {}
       const sourceKeys = Object.keys(sourceRefs)
       const cells = [
         { key: '停止原因', value: stopLabel(stopReason), tone: stopReason ? 'muted' : 'warn' },
-        { key: 'candidate', value: String(candidateCount) + ' 个', tone: 'muted' },
-        { key: 'primary score', value: formatScore(fallback.primaryScore), tone: 'muted' },
+        { key: '候选', value: String(candidateCount) + ' 个', tone: 'muted' },
+        { key: '主臂搜索均分', value: formatScore(primary.best_score === undefined ? fallback.primaryScore : primary.best_score), tone: 'muted' },
         { key: '目标执行', value: values.target_runs === undefined ? '—' : String(values.target_runs), tone: 'muted' },
       ]
       return h('div', null,
@@ -763,11 +814,21 @@ window.__ModuleLoader__.load({
           ),
           h('div', { class: 'rsi-verdict' }, h(Dot, { tone: 'muted' }), '只读搜索'),
         ),
-        h('p', { class: 'rsi-scope' }, COPY.searchScope),
+        h('p', { class: 'rsi-scope' }, '搜索已产出候选；是否优于原版本，需要候选验证。'),
         detail.truncated ? h('p', { class: 'rsi-hint' }, '内容超过 4KB，长字符串已截断。') : null,
-        h(Gaps, { gaps: (detail && detail.gaps) || fallback.gaps || [] }),
         h(SummaryCells, { cells: cells }),
+        primary.best_id ? h('p', { class: 'rsi-text' }, '主臂选中 ' + primary.best_id + '。接下来可到「候选验证」检查是否带来实际改善。') : null,
+        h('div', { class: 'rsi-tabs', role: 'group', 'aria-label': '搜索详情视图' }, [
+          ['overview', '结果与演进'], ['scores', '评分明细'], ['records', '材料与记录'],
+        ].map(function (tab) { return h('button', { key: tab[0], type: 'button', class: 'rsi-tab',
+          'aria-pressed': view === tab[0], onClick: function () { setView(tab[0]) } }, tab[1]) })),
+        view === 'scores' ? h(CandidateScoreMatrix, { search: data, scoring: detail.scoring, guide: detail.metricGuide }) : null,
+        view === 'overview' ? h('div', null,
         h(EvolutionView, { search: data, guide: detail.metricGuide }),
+        h('button', { class: 'rsi-btn', type: 'button', onClick: function () { setView('scores') } }, '查看候选逐样本评分表'),
+        h('p', { class: 'rsi-hint' }, '要查看每个候选在每个样本上的具体分数与反馈，切换到「评分明细」。')) : null,
+        view === 'records' ? h('div', null,
+        h(Gaps, { gaps: (detail && detail.gaps) || fallback.gaps || [] }),
         h(TrustPanel, { trust: detail.trust }),
         h('details', { class: 'rsi-fold' }, h('summary', null, '阶段记录与原始算法字段'),
           h(StageTrack, { stages: stages, openId: props.openStage, onToggle: props.onStage }),
@@ -829,7 +890,7 @@ window.__ModuleLoader__.load({
                 : null,
             ),
           )
-          : null,
+          : null) : null,
       )
     }
 
@@ -5615,6 +5676,10 @@ window.__ModuleLoader__.load({
       .rsi-metric-help[open]{display:block;margin:6px 0;padding:8px 10px;border:1px solid var(--rsi-border);
         border-radius:8px;background:var(--rsi-surface-raised);font-weight:400}
       .rsi-arm{padding:12px 0;border-top:1px solid var(--rsi-border)}
+      .rsi-score-matrix th[scope="row"]{position:sticky;left:0;background:var(--rsi-surface);z-index:1;white-space:nowrap}
+      .rsi-score-matrix td{font-variant-numeric:tabular-nums}
+      .rsi-score-matrix .rsi-score-best{background:color-mix(in srgb,var(--rsi-run) 7%,var(--rsi-surface))}
+      .rsi-score-matrix .rsi-text{min-width:180px;max-width:340px;white-space:pre-wrap}
       .rsi-arm:first-of-type{border-top:0}
       .rsi-arm-head{font-size:13px;margin-bottom:6px}
       .rsi-arm-foot{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
@@ -5711,7 +5776,7 @@ window.__ModuleLoader__.load({
       AttributionResult, armLineage,
       Page, ProposalDetail, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
-      SearchDetail, ProvenancePanel, SummaryCells,
+      SearchDetail, CandidateScoreMatrix, ProvenancePanel, SummaryCells,
       RecordList, RecordFilterBar, RecordsPanel, RunDetail, ResourcesPanel, ValidationPanel,
       candidateTakeInstruction, ComposerBridge, validationCandidateLabel,
       ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,
