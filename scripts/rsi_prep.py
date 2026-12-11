@@ -1116,6 +1116,19 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
 
 def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    parent_candidate = draft.get("parentCandidate")
+    if parent_candidate:
+        if draft.get("algorithmKind") == "policy":
+            raise PrepError("E_CANDIDATE", "当前策略场景不支持从文本候选派生")
+        if not isinstance(parent_candidate, dict):
+            raise PrepError("E_CANDIDATE", "候选来源必须是对象")
+        original = action_candidate_read(root, base, parent_candidate)
+        if not original.get("ok") or not parent_candidate.get("textDigest"):
+            raise PrepError("E_CANDIDATE", "来源候选不可读或版本不匹配，请重新选择候选")
+        if str((draft.get("seed") or {}).get("text") or "") != original["text"]:
+            raise PrepError("E_CANDIDATE", "种子已改变，不能标记为原候选的直接派生")
+        if any(draft.get(key) != parent_candidate.get(key) for key in ("target", "component")):
+            raise PrepError("E_CANDIDATE", "实验目标与来源候选不一致")
     try:
         attribution = workbench_attribution.binding(base, draft)
     except ValueError as exc:
@@ -1313,6 +1326,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                       if str(item).strip()],
         "specSha256": sha256_text(spec_text),
         "attribution": attribution,
+        "parentCandidate": parent_candidate,
         "seedSha256": seed_sha,
         "policySha256": sha256_text(policy_text),
         "samples": sample_digests,
@@ -1880,6 +1894,8 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         except StoreError:
             pass
     recorded_attribution = manifest.get("attribution")
+    if isinstance(manifest.get("parentCandidate"), dict):
+        draft["parentCandidate"] = manifest["parentCandidate"]
     if isinstance(recorded_attribution, dict):
         draft["attribution"] = {key: recorded_attribution.get(key)
                                 for key in ("id", "snapshotId", "sourceId")}
@@ -2070,6 +2086,24 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
         "component": component,
         "candidateId": candidate_id,
     }
+
+
+def action_candidate_fork(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    candidate = action_candidate_read(root, base, payload)
+    if not candidate.get("ok"):
+        return candidate
+    if not payload.get("textDigest"):
+        return {"ok": False, "errors": ["缺少记录的候选摘要，无法验证版本"]}
+    if payload.get("component") not in REGIONS or REGIONS[payload["component"]].target_kind != payload.get("target"):
+        return {"ok": False, "errors": ["候选目标与区域不匹配"]}
+    parent = {key: payload.get(key) for key in
+              ("experimentId", "candidateId", "target", "component", "sourceRevision")}
+    parent["textDigest"] = candidate["textDigest"]
+    return {"ok": True, "draftPatch": {
+        "experimentName": "", "target": payload["target"], "component": payload["component"],
+        "seed": {"kind": "inline", "text": candidate["text"]},
+        "parentCandidate": parent,
+    }}
 
 
 def _validation_command(root: Path, proposal: Path, validation: Dict[str, Any],
@@ -2424,6 +2458,7 @@ ACTIONS = {
     "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
     "candidate-read": action_candidate_read,
+    "candidate-fork": action_candidate_fork,
     "validation-save": action_validation_save,
     "validation-task": action_validation_task,
     "validation-read": action_validation_read,

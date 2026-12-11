@@ -3129,6 +3129,22 @@ window.__ModuleLoader__.load({
               }),
             ),
           ),
+          candidateRead && candidateRead.ok && selectedCandidate ? h('button', {
+            class: 'rsi-btn', type: 'button',
+            onClick: async function () {
+              try {
+                const result = await prepRpc(sessionId, 'candidate-fork', {
+                  experimentId: String(trialItem.experimentId || ''), candidateId: String(candidateId),
+                  target: String(search.target || ''), component: String(search.component || ''),
+                  sourceRevision: String(sourceRevision || ''), textDigest: String(selectedCandidate.text_digest || ''),
+                })
+                if (!result.ok) throw new Error((result.errors || []).join('；') || '派生失败')
+                const next = Object.assign(prepDefaultDraft(boot), result.draftPatch)
+                localStorage.setItem(prepDraftKey(boot.root), JSON.stringify(next))
+                if (props.onOpenPrepare) props.onOpenPrepare()
+              } catch (failure) { setSaveError(String(failure.message || failure)) }
+            },
+          }, '以此候选新建演进实验') : null,
           candidateRead && candidateRead.state === 'loading'
             ? h('p', { class: 'rsi-hint' }, '正在读取候选正文…') : null,
           candidateRead && candidateRead.ok === false
@@ -4521,6 +4537,7 @@ window.__ModuleLoader__.load({
                 : boot
                   ? h(ValidationPanel, {
                     sessionId: sessionId, records: records, rpc: rpc, boot: boot,
+                    onOpenPrepare: function () { setMode('prepare') },
                   })
                   : h('div', { class: 'rsi-text' }, '正在读取样本与区域…'))
               : null,

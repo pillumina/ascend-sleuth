@@ -33,6 +33,8 @@
 
 ## 顺序与理由
 
+最新续接实现 `candidate-fork` 准备桥动作，候选选择页可将已读候选正文作为新实验种子。新 manifest 保存 parentCandidate 的实验、候选、摘要、目标与来源提交；生成时重读候选并验证内容与目标，恢复准备包保留关联。不支持文本候选派生到 policy 场景，明确拒绝。原 state 不修改。测试入口 `test_candidate_fork.py`；原准备测试 48 项、DSH 测试 53 项通过。仍需真实界面验收、多个 arm 同名候选歧义检查，以及完整来源契约审查。下一步先解决候选读取按 arm 定位，再完成真正版本 Diff、算法指标和比较。
+
 2026-12-11 续接：`proposal_versions` 从 RSIStore 已读事件投影同一 Proposal 的历史快照，保留重复内容对应的不同事件，不推断父子关系；详情界面增加两侧版本选择、补丁、实验及判定。当前是补丁并列查看，尚未实现版本间正文 Diff 或历史 Candidate 派生。新增测试覆盖相同/不同产物哈希与不存在的 Proposal。初测缺少 hashlib 引用已改为复用 `sha256_text`，必须以修复后的测试结果为准。
 
 下一步优先实现历史候选派生：复用 `action_candidate_read` 读取完整正文与 digest，选择历史候选后生成新的草稿并在 manifest 保存 source experiment/candidate/digest，禁止覆盖原实验。随后补真正的两版本 Diff 和界面交互测试。版本 UI 在 `ProposalVersions`，记录契约在 `proposal_versions`。
