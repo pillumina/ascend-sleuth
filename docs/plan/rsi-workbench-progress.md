@@ -10,6 +10,12 @@
 
 ## 现状
 
+最新体验改动：单次验证结论直接显示记录的显著性判断及门槛；历史比较显示显著/未显著/证据不足，修复置信区间对象取值。历史比较是探索性分析，二元评分使用双侧精确检验和 0.05 门槛，连续评分至少 30 对才按 95% 近似区间判方向；不覆盖原实验 Decision，也未校正反复比较。
+
+配置进入页面即自动读取 YAML，默认用字段表单编辑，保留原文模式及并发摘要校验；不修改表单直接切换原文会保留注释，修改表单后保存会重排 YAML 且不保留原注释。切换配置标签保留本次未保存编辑。「实验覆盖」改为「仅本次调整」，常用算法参数和预算可逐项勾选与输入；「生效值」改为「本次实际参数」，进入时自动计算。算法用途对照表增加优化对象。
+
+种子页自动列出可用文件；仅一个文件且尚无种子时自动使用全文，选文件后直接使用，再按需调整行范围或编辑文本。已有种子不会被自动替换。AlphaEvolve 支持选择多个 JSON/YAML 场景配置，每个场景独立冻结、运行和保存，不合并分数，不等同于联合多场景优化。多场景任务卡同时列出执行指令，恢复时检查每份副本的摘要。源码多文件联合优化不在此入口中实现。新增测试为 `test_workbench_config_experience.py`，覆盖表单保存、并发冲突、多场景冻结与恢复、坏输入不生成部分包；前端代码测试覆盖自动配置读取、唯一文件读取和显著性显示。按当前要求不做界面与端到端验收。
+
 算法说明复核：ReAPO 明确为失败/低分反馈驱动的改写与复测，区分只提供分数和提供具体失败证据；GEPA 说明多改法与不同样本优势；SkillOpt 补充成功/失败分组及检查样本均分严格提高才接受；LOO 与 Baseline 用具体比较动作说明。算法选择卡片首屏只讲做什么、适合什么情况，材料、例子和实现范围折叠。已核对 `loops/reapo.py:_failures/_tool/_evaluate`、`loops/gepa.py:next_action` 与 `selectors.py`、`loops/skillopt.py:_begin_reflection/_decide_candidate`、`loops/loo.py:AuditUnit.utility`、`alphaevolve.py:elites`。外部依据：[ReAPO 原论文](https://arxiv.org/abs/2611.36061)、[GEPA 官方仓库](https://github.com/gepa-ai/gepa)、[SkillOpt 官方仓库](https://github.com/microsoft/SkillOpt)、[AlphaEvolve 官方说明](https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/)。SkillOpt 快更新与 AlphaEvolve 部分接入的限制显式展示，未将本仓能力写成原版全部能力。
 
 算法用途与评分差异：算法选择处新增六种算法的用途、适用目标、材料和读数说明，完整对照表默认折叠。评分页可展开当前算法说明；LOO 使用单元效用与完整/移除分数表，SkillOpt 显示 dev 分数、接受/拒绝与当时保留版本分数，ReAPO 标明活动版本并保留反馈，Baseline 保留逐样本分数与反馈。SkillOpt 新执行保存被拒候选的 dev 评分与决策，恢复状态仍保留；不改变接受规则。旧记录缺失不补造。AlphaEvolve 已提供场景用途说明，但场景正确性、目标分和特征分箱还需专门的读侧数据接入，不能宣称已完成其评分表。代码测试 48 项及 2 个子测试、client 44 项通过，未做界面验收。

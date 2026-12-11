@@ -2390,6 +2390,7 @@ def _comparability(selected: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def comparison_statistics(selected: List[Dict[str, Any]], snapshots: List[Dict[str, Any]],
                           checks: List[Dict[str, Any]]) -> Dict[str, Any]:
     result = {"available": False, "decision": "unknown", "reasons": [],
+              "significance": {"state": "unknown", "alpha": 0.05, "exploratory": True},
               "scope": "candidate_B_minus_candidate_A",
               "note": "探索性配对统计，不替代独立评估 Decision；未校正重复比较。"}
     reasons = result["reasons"]
@@ -2433,6 +2434,25 @@ def comparison_statistics(selected: List[Dict[str, Any]], snapshots: List[Dict[s
             result["binary"] = {"wins": wins, "losses": losses,
                                 "oneSidedP": exact_mcnemar_ge(wins, losses),
                                 "hypothesis": "B better than A"}
+            p_two_sided = min(1.0, 2 * min(exact_mcnemar_ge(wins, losses), exact_mcnemar_ge(losses, wins)))
+            significant = p_two_sided <= 0.05
+            result["significant"] = significant
+            result["significance"].update(
+                state="significant" if significant else "not_significant",
+                method="exact_paired_binary_two_sided", pValue=p_two_sided,
+                favored=("B" if wins > losses else "A") if significant else None)
+    elif len(values) >= 30:
+        interval = result["confidenceInterval"]
+        significant = interval["low"] > 0 or interval["high"] < 0
+        direction = scoring.get("direction")
+        result["significant"] = significant
+        favored = None
+        if significant and direction in ("higher_is_better", "lower_is_better"):
+            favored = "B" if (interval["mean"] > 0) == (direction == "higher_is_better") else "A"
+        result["significance"].update(state="significant" if significant else "not_significant",
+                                      method="paired_normal_95ci", favored=favored)
+    else:
+        result["significance"]["reason"] = "连续评分少于 30 对，仅展示探索性区间，不给显著性结论"
     return result
 
 

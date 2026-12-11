@@ -25,6 +25,8 @@ const PREP_SCRIPT = 'scripts/rsi_prep.py'
 const PREP_ACTIONS = new Set([
   'traces', 'attribute', 'attributions', 'attribution-task', 'attribution-import',
   'proposal-compare',
+  'config-render',
+  'scenario-files',
   'attribution-prepare',
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',

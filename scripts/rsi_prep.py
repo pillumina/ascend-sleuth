@@ -337,19 +337,43 @@ def _sample_sources(root: Path, base: Path) -> List[Dict[str, Any]]:
 
 # ---------------------------------------------------------------- 读文件
 
+def config_document(text):
+    try:
+        value = yaml.safe_load(text) or {}
+        return value if isinstance(value, dict) else None
+    except yaml.YAMLError:
+        return None
+
+
+def config_text(payload):
+    if "document" in payload:
+        if not isinstance(payload["document"], dict):
+            raise PrepError("E_ARGS", "配置表单必须是对象")
+        return _dump_yaml(payload["document"])
+    return str(payload.get("text") or "")
+
+
+def action_config_render(root, base, payload):
+    text = config_text(payload)
+    document = config_document(text)
+    if document is None:
+        raise PrepError("E_CONFIG", "YAML 不是有效的配置对象，请在原文中修正")
+    return {"ok": True, "text": text, "document": document}
+
+
 def action_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     kind = str(payload.get("kind") or "")
     if kind == "global":
         path = global_path(root)
         text = read_text(path) if path.is_file() else ""
         return {"ok": True, "kind": kind, "path": rel_path(root, path),
-                "exists": path.is_file(), "text": text, "sha256": sha256_text(text)}
+                "exists": path.is_file(), "text": text, "document": config_document(text), "sha256": sha256_text(text)}
     if kind == "recipe":
         path = recipe_path(root, str(payload.get("id") or ""))
         text = read_text(path)
         return {"ok": True, "kind": kind, "id": payload.get("id"),
                 "path": rel_path(root, path), "exists": True,
-                "text": text, "sha256": sha256_text(text)}
+                "text": text, "document": config_document(text), "sha256": sha256_text(text)}
     if kind == "pipelines":
         path = root / "config" / "rsi" / "pipelines.yaml"
         text = read_text(path) if path.is_file() else ""
@@ -583,7 +607,7 @@ def _validate_recipe(root: Path, recipe_id: str, text: str) -> Dict[str, Any]:
 
 def action_validate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     kind = str(payload.get("kind") or "")
-    text = str(payload.get("text") or "")
+    text = config_text(payload)
     if kind == "global":
         result = _validate_global(root, text)
     elif kind == "recipe":
@@ -598,7 +622,7 @@ def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
     kind = str(payload.get("kind") or "")
     if kind not in CONFIG_KINDS:
         raise PrepError("E_ARGS", f"只能保存 {list(CONFIG_KINDS)}，收到 {kind!r}")
-    text = str(payload.get("text") or "")
+    text = config_text(payload)
     if kind == "global":
         path = global_path(root)
     else:
@@ -1004,8 +1028,10 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         if not scenario_path.is_file():
             return {"ok": False, "errors": [f"没有场景文件：{raw_path}"]}
         scenario_text = read_text(scenario_path)
-        scenario = json.loads(scenario_text)
-    except (PrepError, json.JSONDecodeError) as exc:
+        source_scenario_sha = sha256_text(scenario_text)
+        scenario = yaml.safe_load(scenario_text)
+        scenario_text = json.dumps(scenario, ensure_ascii=False, indent=2) + "\n"
+    except (PrepError, yaml.YAMLError, TypeError) as exc:
         return {"ok": False, "errors": [f"场景文件读不出：{exc}"]}
     if not isinstance(scenario, dict):
         return {"ok": False, "errors": ["场景根节点必须是 JSON 对象"]}
@@ -1030,6 +1056,8 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         except ProposalError as exc:
             return {"ok": False,
                     "errors": [f"场景 candidates[{index}] 校验失败：{exc}"]}
+    if draft.get("_validateOnly"):
+        return {"ok": True}
     prep_id = _safe_id(str(draft.get("experimentName") or ""), draft)
     bundle = base / "workspace" / "prep" / prep_id
     if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
@@ -1087,6 +1115,7 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         "userRules": rules,
         "scenarioSha256": sha256_text(scenario_text),
         "sourceScenario": rel_path(root, scenario_path),
+        "sourceScenarioSha256": source_scenario_sha,
         "files": {
             "scenario": rel_path(root, scenario_file),
             "task": rel_path(root, task_file),
@@ -1116,6 +1145,59 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
     }
 
 
+def _generate_policy_batch(root, base, draft):
+    paths = list(dict.fromkeys(str(path).strip() for path in draft.get("scenarioPaths", []) if str(path).strip()))
+    if not paths or len(paths) > 20:
+        return {"ok": False, "errors": ["请选择 1–20 个场景文件"]}
+    if len(paths) == 1:
+        return _generate_policy(root, base, dict(draft, scenarioPath=paths[0]))
+    name = _safe_id(str(draft.get("experimentName") or ""), draft)[:50]
+    drafts = [dict(draft, scenarioPath=path, experimentName=f"{name}-{index + 1:02d}") for index, path in enumerate(paths)]
+    for item in drafts:
+        checked = _generate_policy(root, base, dict(item, _validateOnly=True))
+        if not checked.get("ok"):
+            return checked
+        bundle = base / "workspace" / "prep" / item["experimentName"]
+        if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
+            return {"ok": False, "errors": [f"场景实验包已存在：{item['experimentName']}，请改实验名"]}
+    packages = [_generate_policy(root, base, item) for item in drafts]
+    if any(not item.get("ok") for item in packages):
+        return {"ok": False, "errors": ["部分场景生成失败，请检查已生成的实验包"], "packages": packages}
+    primary = packages[0]
+    batch = [{"id": item["id"], "sourcePath": path, "path": item["files"]["scenario"],
+              "sha256": item["manifest"]["scenarioSha256"]} for path, item in zip(paths, packages)]
+    task = "# 多场景实验\n\n按以下场景分别运行，结果分别保存。不同场景不合并分数，不跨场景选最优。\n\n" + "\n\n".join(item["task"] for item in packages)
+    primary["manifest"]["batchScenarios"] = batch
+    primary["task"] = task
+    primary["scenarios"] = batch
+    primary["commands"]["run"] = "\n".join(item["commands"]["run"] for item in packages)
+    atomic_write_text(inside(root, primary["files"]["task"]), task)
+    atomic_write_text(inside(root, primary["files"]["manifest"]), json.dumps(primary["manifest"], ensure_ascii=False, indent=2) + "\n")
+    return primary
+
+
+def action_scenario_files(root, base, payload):
+    paths = list(root.glob("*.json")) + list(root.glob("*.yaml"))
+    for directory in (root / "examples", root / "config" / "rsi", root / "experiments"):
+        if directory.is_dir():
+            for suffix in ("*.json", "*.yaml", "*.yml"):
+                paths.extend(sorted(directory.rglob(suffix))[:200])
+    rows = []
+    for path in paths:
+        try:
+            relative = rel_path(root, path)
+            path = inside(root, relative)
+            if path.stat().st_size > SEED_LIMIT:
+                continue
+            document = yaml.safe_load(read_text(path))
+            if isinstance(document, dict) and isinstance(document.get("candidates"), list) and document.get("samples"):
+                rows.append({"path": relative, "candidates": len(document["candidates"]),
+                             "target": str(document.get("target_kind") or "未记录")})
+        except (OSError, ValueError, PrepError, yaml.YAMLError):
+            continue
+    return {"ok": True, "files": rows}
+
+
 def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
     parent_candidate = draft.get("parentCandidate")
@@ -1136,6 +1218,10 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     except ValueError as exc:
         raise PrepError("E_ATTRIBUTION", str(exc)) from exc
     if str(draft.get("algorithmKind") or "loop") == "policy":
+        if draft.get("scenarioPaths"):
+            if not isinstance(draft["scenarioPaths"], list):
+                raise PrepError("E_ARGS", "场景文件列表必须是数组")
+            return _generate_policy_batch(root, base, draft)
         return _generate_policy(root, base, draft)
     target_id = str(draft.get("target") or "")
     component = str(draft.get("component") or "")
@@ -1760,6 +1846,14 @@ def _prep_row(root: Path, base: Path, bundle: Path) -> Dict[str, Any]:
     if kind == "policy":
         row["loop"] = ""
         row["policy"] = row["policy"] or "alphaevolve"
+        for item in manifest.get("batchScenarios") or []:
+            try:
+                path = inside(root, str(item["path"]))
+                if not path.is_file() or sha256_text(read_text(path)) != item.get("sha256"):
+                    raise ValueError("场景副本缺失或内容已变化")
+            except (PrepError, OSError, ValueError, KeyError, TypeError) as exc:
+                row["broken"] = True
+                row["errors"].append("多场景输入校验失败：" + str(exc))
     return row
 
 
@@ -1768,6 +1862,12 @@ def _prep_commands_for(root: Path, base: Path, bundle: Path, kind: str,
     if kind == "policy":
         scenario = bundle / "scenario.json"
         policy = row.get("policy") or "alphaevolve"
+        manifest = _read_json(bundle / "manifest.json") or {}
+        if manifest.get("batchScenarios"):
+            paths = [inside(root, str(item["path"])) for item in manifest["batchScenarios"]]
+            return {"run": "\n".join(_python_cmd() + " scripts/evolve.py experiment search"
+                     + " --root " + _q(root) + " --scenario " + _q(path) + " --policy " + policy
+                     + " --archive " + _q(path.parent / "proposals.jsonl") for path in paths)}
         return {
             "run": _python_cmd() + " scripts/evolve.py experiment search"
                    + " --root " + _q(root)
@@ -1827,10 +1927,10 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                     source_path = candidate
             except PrepError:
                 source_path = None
-        if source_path is not None:
-            scenario_path = source_path
-        else:
+        if source_path is None:
             warnings.append("原场景文件不存在，使用包内冻结副本。")
+        else:
+            warnings.append("恢复包内冻结的场景副本，不以当前源文件替换历史输入。")
         scenario = _read_json(scenario_path) or {}
         draft = {
             "experimentName": _reuse_id(prep_id),
@@ -1895,6 +1995,9 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                         warnings.append(f"样本 {sample_id} 已不在样本库，载入后需要重选。")
         except StoreError:
             pass
+    if manifest.get("batchScenarios"):
+        draft["scenarioPaths"] = [item["path"] for item in manifest["batchScenarios"]]
+        warnings.append("已恢复多个场景的冻结副本；每个场景独立运行，不混合分数。")
     recorded_attribution = manifest.get("attribution")
     if isinstance(manifest.get("parentCandidate"), dict):
         draft["parentCandidate"] = manifest["parentCandidate"]
@@ -2547,6 +2650,8 @@ def _attribution(function, *args):
 
 
 ACTIONS = {
+    "scenario-files": action_scenario_files,
+    "config-render": action_config_render,
     "attribution-prepare": action_attribution_prepare,
     "proposal-compare": action_proposal_compare,
     "traces": lambda root, base, payload: _attribution(workbench_attribution.catalog, root),

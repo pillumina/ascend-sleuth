@@ -23,7 +23,7 @@ function makeReact() {
   }
 }
 
-function loadPlugin(services = {}) {
+function loadPlugin(services = {}, reactOverride = null) {
   let definition = null
   const documentStub = {
     head: { appendChild() {} },
@@ -44,7 +44,7 @@ function loadPlugin(services = {}) {
   vm.runInContext(src, context, { filename: 'client.js' })
   assert.ok(definition, 'client.js 应调用 window.__ModuleLoader__.load')
   assert.equal(definition.id, 'dsh-rsi-observatory')
-  const React = makeReact()
+  const React = reactOverride || makeReact()
   const plugin = definition.factory((name) => {
     assert.equal(name, 'react')
     return React
@@ -614,7 +614,7 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
   }))
   assert.doesNotMatch(algorithmText, /baseline · 对照/)
   const expected = {
-    config: /全局配置/,
+    config: /全局默认设置/,
     seed: /从文件/,
     samples: /S-1/,
     check: /检查材料/,
@@ -937,11 +937,69 @@ test('评分矩阵显示候选逐样本值、Pareto、缺失和评分反馈', ()
   assert.doesNotMatch(view, /数据集与消耗/)
 })
 
+test('进入配置页自动读取，进入种子页自动列文件并读取唯一文件', async () => {
+  const boot = { ok: true, root: '/repo', head: 'abc', loops: [], recipes: [], targets: [], regions: [], samples: [], config: {}, defaults: {} }
+  for (const step of ['config', 'seed']) {
+    const effects = []
+    const requests = []
+    const react = makeReact()
+    react.useEffect = fn => effects.push(fn)
+    const { plugin } = loadPlugin({ connection: { rpc: { async call(_channel, _endpoint, request) {
+      requests.push(request)
+      const action = request.action
+      const value = action === 'bootstrap' ? boot : action === 'seed-files'
+        ? { ok: true, files: [{ path: 'skills/diagnose/SKILL.md', allowed: true }] }
+        : action === 'read' ? { ok: true, text: 'routing text', lines: 1, document: {}, sha256: 'hash' }
+          : { ok: true, preps: [] }
+      return { ok: true, value }
+    } } } }, react)
+    plugin.__test.PrepPanel({ sessionId: 's', initialBoot: boot,
+      initialDraft: { target: 'skill', component: 'diagnose.routing_hints', seed: {}, override: {} }, initialStep: step })
+    effects.forEach(fn => fn())
+    await new Promise(resolve => setImmediate(resolve))
+    if (step === 'config') assert.ok(requests.some(r => r.action === 'read' && r.payload.kind === 'global'))
+    else {
+      assert.ok(requests.some(r => r.action === 'seed-files'))
+      assert.ok(requests.some(r => r.action === 'read' && r.payload.path === 'skills/diagnose/SKILL.md'))
+    }
+  }
+})
+
+test('显著性在结论中直接显示，比较区间读取对象字段', () => {
+  const { plugin } = loadPlugin()
+  const detail = textOf(plugin.__test.DecisionPanel({ conclusion: { p_value: 0.01, alpha_eff: 0.05 }, experiment: {} }))
+  assert.match(detail, /显著性：达到本次统计检验门槛/)
+  const compare = textOf(plugin.__test.CompareStats({ stats: {
+    available: true, n: 40, confidenceInterval: { low: 0.1, high: 0.2 },
+    significance: { state: 'significant', alpha: 0.05, favored: 'B', pValue: 0.01 },
+  } }))
+  assert.match(compare, /差异达到统计显著，方向有利于 B/)
+  assert.match(compare, /\[0.1, 0.2\]/)
+})
+
+test('配置表单修改数值和布尔值保留类型，不需要手写 YAML', () => {
+  const { plugin } = loadPlugin()
+  let result
+  const root = plugin.__test.ConfigFields({ value: { population: 4, enabled: false }, onChange(value) { result = value } })
+  function inputs(node) {
+    if (!node || typeof node !== 'object') return []
+    if (Array.isArray(node)) return node.flatMap(inputs)
+    if (typeof node.type === 'function') return inputs(node.type(node.props))
+    return ((node.type === 'input' || node.type === 'select') ? [node] : []).concat(inputs(node.children))
+  }
+  const fields = inputs(root)
+  fields.find(node => node.type === 'input').props.onChange({ target: { value: '8' } })
+  assert.equal(result.population, 8)
+  fields.find(node => node.type === 'select').props.onChange({ target: { value: 'true' } })
+  assert.equal(result.enabled, true)
+})
+
 test('算法用途说明支持六种算法对照，LOO 表展示真实消融数据', () => {
   const { plugin } = loadPlugin()
   const text = textOf(plugin.__test.AlgorithmHelp({ id: 'skillopt', compare: true }))
   for (const name of ['baseline', 'gepa', 'skillopt', 'reapo', 'loo', 'alphaevolve']) assert.match(text, new RegExp(name))
   assert.match(text, /材料/)
+  assert.match(text, /优化对象/)
   assert.match(text, /严格/)
   const audit = textOf(plugin.__test.AuditScoreTable({ details: {
     audit_units: [{ id: 'u1', label: '路由提示', base_scores: { s: 0.8 }, ablated_scores: { s: 0.9 } }],

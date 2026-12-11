@@ -382,11 +382,20 @@ window.__ModuleLoader__.load({
       const gates = conclusion.metrics && conclusion.metrics.constraints
       const constraints = gates && typeof gates === 'object' ? gates : null
       const costDims = conclusion.metrics && conclusion.metrics.cost_dimensions
+      const p = conclusion.p_value
+      const alpha = conclusion.alpha_eff
+      const hasTest = typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= 1
+        && typeof alpha === 'number' && alpha > 0 && alpha < 1
+      const ci = conclusion.ci || {}
+      const hasInterval = typeof ci.low === 'number' && typeof ci.high === 'number'
+      const significance = hasTest ? (p <= alpha ? '达到本次统计检验门槛' : '尚未达到本次统计检验门槛')
+        : hasInterval ? (ci.low > 0 || ci.high < 0 ? '记录的配对差值区间未跨 0' : '记录的配对差值区间跨 0，差异证据不足')
+          : '尚未记录可用的显著性检验'
       const rows = [
         ['结论', decisionLabel(experiment.decision)],
         ['原因', reasonSentence(conclusion)],
         ['成对比较', pairedText(experiment.paired)],
-        ['显著性', conclusion.p_value === undefined || conclusion.p_value === null ? '—' : String(conclusion.p_value)],
+        ['p 值', conclusion.p_value === undefined || conclusion.p_value === null ? '未记录' : String(conclusion.p_value)],
         ['判定阈值', conclusion.alpha_eff === undefined || conclusion.alpha_eff === null ? '—' : String(conclusion.alpha_eff)],
         ['平均分', 'baseline ' + formatScore(experiment.baselineScore) + ' / candidate ' + formatScore(experiment.candidateScore)],
         ['成本', formatCost(conclusion)],
@@ -394,6 +403,9 @@ window.__ModuleLoader__.load({
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '结论'),
         h('p', { class: 'rsi-verdict-copy' }, verdictSentence(experiment.decision, conclusion)),
+        h('p', { class: 'rsi-text' }, '显著性：' + significance,
+          hasTest ? '（p=' + p + '，本次门槛=' + alpha + '）' : ''),
+        h('p', { class: 'rsi-hint' }, '显著性说明差异的统计证据，不等于收益大小；是否接受还要看质量和成本。'),
         h('details', { class: 'rsi-fold rsi-decision-details' },
           h('summary', null, '看判定细节'),
           h('dl', { class: 'rsi-kv' }, rows.map(function (row) {
@@ -726,6 +738,7 @@ window.__ModuleLoader__.load({
 
     const ALGORITHM_GUIDE = {
       baseline: {
+        target: '现有提示词、诊断说明或其他待改内容（只做对照）',
         what: '先用现有内容跑一次样本，记录改动前的分数。',
         fit: '想知道现在的效果如何，给之后的改动提供对照。',
         materials: '现有内容（种子）和用于评分的样本。',
@@ -733,6 +746,7 @@ window.__ModuleLoader__.load({
         scope: '这是对照运行，不是自动优化算法。',
       },
       gepa: {
+        target: '提示词、诊断说明、知识内容或可评分的文本和代码；以所选目标允许的范围为准',
         what: '根据失败反馈提出多个改法，保留在不同样本上各有长处的版本，继续比较和改进。',
         fit: '不确定哪种改法更好，希望同时尝试几种方向。',
         materials: '现有内容、用于尝试改动的样本，以及每次失败的评分反馈。',
@@ -740,6 +754,7 @@ window.__ModuleLoader__.load({
         scope: '本仓实现了基于反馈的改写和可配置的版本选择，不直接调用官方 GEPA 库。搜索中用过的样本不能再当作最终独立验证。',
       },
       skillopt: {
+        target: '可编辑的说明文本；本仓按已登记目标限制改动范围',
         what: '每次看一小批样本，总结做对和做错的地方，再小步修改说明；用另一组样本检查，严格变好才保留。',
         fit: '已有成功和失败样本，想逐步改善一份诊断说明。',
         materials: '现有说明、供改写参考的样本（train），以及检查每次改动的另一组样本（dev）。',
@@ -747,6 +762,7 @@ window.__ModuleLoader__.load({
         scope: '本仓目前实现小批次改写和评分后保留的快更新部分；原版跨多轮积累长期改写指导的部分尚未实现。',
       },
       reapo: {
+        target: '提示词或 skill 诊断说明文本',
         what: '先分析失败或低分样本，找出共同原因，根据反馈修改提示词，再重新测试。',
         fit: '已经知道哪些样本做得不好，希望针对这些问题改进诊断说明。',
         materials: '现有说明、固定的一组样本，以及失败反馈；有预期答案、实际输出和执行记录时也可用于分析。',
@@ -755,6 +771,7 @@ window.__ModuleLoader__.load({
         scope: '模型根据已有反馈决定先查什么、再改什么。若只提供分数，它只能看到低分样本，拿不到具体失败原因；有失败反馈时应一并提供。',
       },
       loo: {
+        target: '现有规则或知识单元；本仓支持 skill、知识和工具目标',
         what: '逐个比较保留某段规则和去掉这段规则后的效果，判断它是否有帮助。',
         fit: '想检查哪些规则或知识有用，哪些可能重复或拖累效果。',
         materials: '要检查的规则或知识列表，以及同一组测试样本。',
@@ -762,6 +779,7 @@ window.__ModuleLoader__.load({
         scope: '这是留一检查（LOO），不负责生成新的改法。',
       },
       alphaevolve: {
+        target: '已有场景中的程序方案或提案；当前工作台使用场景里已准备的评分',
         what: '反复提出和测试程序改法，保留结果正确、表现较好且特点不同的方案，再继续改进。',
         fit: '已经能用程序检查结果是否正确，并给性能或效果打分。',
         materials: '程序方案、检查正确性的方法、要优化的分数和用于区分方案特点的指标。',
@@ -776,16 +794,17 @@ window.__ModuleLoader__.load({
       return h('section', { class: 'rsi-glance' },
         h('strong', null, props.id + '：' + guide.what),
         h('p', { class: 'rsi-text' }, '适合：' + guide.fit),
+        h('p', { class: 'rsi-hint' }, '优化对象：' + guide.target),
         h('details', { class: 'rsi-fold' }, h('summary', null, '需要什么材料、结果怎么看'),
           h('p', null, guide.materials), h('p', null, guide.results),
           guide.example ? h('p', null, guide.example) : null,
           h('p', { class: 'rsi-hint' }, guide.scope)),
         props.compare ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看算法用途对照表'),
           h('div', { class: 'rsi-table-wrap' }, h('table', { class: 'rsi-table' },
-            h('thead', null, h('tr', null, ['算法', '做什么', '适合什么目标', '看什么结果'].map(function (label) { return h('th', { key: label, scope: 'col' }, label) }))),
+            h('thead', null, h('tr', null, ['算法', '优化对象', '做什么', '适合什么目标', '看什么结果'].map(function (label) { return h('th', { key: label, scope: 'col' }, label) }))),
             h('tbody', null, Object.keys(ALGORITHM_GUIDE).map(function (id) {
               const item = ALGORITHM_GUIDE[id]
-              return h('tr', { key: id }, h('th', { scope: 'row' }, id), h('td', null, item.what), h('td', null, item.fit), h('td', null, item.results))
+              return h('tr', { key: id }, h('th', { scope: 'row' }, id), h('td', null, item.target), h('td', null, item.what), h('td', null, item.fit), h('td', null, item.results))
             }))))) : null)
     }
 
@@ -906,7 +925,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { class: 'rsi-verdict' }, h(Dot, { tone: 'muted' }), '只读搜索'),
         ),
-        h('p', { class: 'rsi-scope' }, '搜索已产出候选；是否优于原版本，需要候选验证。'),
+        h('p', { class: 'rsi-scope' }, '搜索已产出候选；是否优于原版本，需要候选验证。显著性：搜索阶段未检验。'),
         detail.truncated ? h('p', { class: 'rsi-hint' }, '内容超过 4KB，长字符串已截断。') : null,
         h(SummaryCells, { cells: cells }),
         primary.best_id ? h('p', { class: 'rsi-text' }, '主臂选中 ' + primary.best_id + '。接下来可到「候选验证」检查是否带来实际改善。') : null,
@@ -1019,7 +1038,7 @@ window.__ModuleLoader__.load({
 
     const PREP_STEPS = [
       ['algorithm', '1 算法与目标', '选算法；原生循环再选 target、区域与目标'],
-      ['config', '2 配置', '全局 / recipe / 覆盖 / 生效值'],
+      ['config', '2 配置', '默认设置 / 本次调整 / 最终使用的参数'],
       ['seed', '3 种子', '文件或文本，按行截取'],
       ['samples', '4 样本', '按角色绑定样本，预览内容'],
       ['check', '5 检查与生成', '材料、约束、生成配置与命令'],
@@ -1289,6 +1308,65 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const CONFIG_LABELS = { population: '最多尝试多少个版本', min_score: '低于或等于此分数时分析失败', seed: '随机种子',
+      target_runs: '最多执行样本次数', worker_calls: '最多调用改写模型次数', tokens: 'Token 上限',
+      epochs: '样本重复训练轮数', batch_size: '每批样本数量', reflection_minibatch: '每次分析的样本数量',
+      rounds: '最多改写轮数', failure_limit: '最多查看的失败样本数', feedback_mode: '提供给模型的反馈范围',
+      rollback_policy: '改差后的恢复方式', optimizer_model: '负责改写的模型', description: '说明', use_when: '适用情况',
+      loop: '算法', version: '版本', params: '算法参数', budget: '运行预算', roles: '样本用途',
+      evolution: '实验与演进设置', deployment: '本机部署信息', policy: '评估和审批规则', store: '记录存储',
+      backend: '存储方式', path: '文件路径', role: '本机用途', pipeline: '执行流程', schema: '配置格式版本' }
+
+    function ConfigFields(props) {
+      const value = props.value
+      const path = props.path || []
+      if (value && typeof value === 'object') {
+        const array = Array.isArray(value)
+        return h('div', { class: 'rsi-stack' }, Object.keys(value).map(function (key) {
+          const child = value[key]
+          const label = CONFIG_LABELS[key] || key
+          function change(next) {
+            const copy = array ? value.slice() : Object.assign({}, value)
+            copy[key] = next
+            props.onChange(copy)
+          }
+          return child && typeof child === 'object' ? h('details', { key: key, open: path.length < 1, class: 'rsi-fold' },
+            h('summary', null, label), h(ConfigFields, { value: child, path: path.concat(key), onChange: change }))
+            : h('label', { key: key, class: 'rsi-field' }, h('span', null, label, h('small', { class: 'rsi-hint' }, ' · ' + path.concat(key).join('.'))),
+              h(ConfigFields, { value: child, path: path.concat(key), onChange: change }))
+        }), array ? h('button', { type: 'button', class: 'rsi-btn', onClick: function () { props.onChange(value.concat('')) } }, '添加一项') : null)
+      }
+      if (typeof value === 'boolean') return h('select', { class: 'rsi-select', value: String(value), onChange: function (e) { props.onChange(e.target.value === 'true') } },
+        h('option', { value: 'true' }, '开启'), h('option', { value: 'false' }, '关闭'))
+      return h('input', { class: 'rsi-input', type: typeof value === 'number' ? 'number' : 'text', step: 'any',
+        value: value === null ? '' : String(value), placeholder: value === null ? '未设置' : '',
+        onChange: function (e) {
+          if (typeof value === 'number') { if (e.target.value !== '' && Number.isFinite(Number(e.target.value))) props.onChange(Number(e.target.value)) }
+          else props.onChange(e.target.value)
+        } })
+    }
+
+    function ExperimentSettings(props) {
+      let values
+      try { values = JSON.parse(props.text || '{}') } catch (_) { return h('p', { class: 'rsi-bad' }, '高级参数不是有效 JSON，请展开原文修正。') }
+      const defaults = props.defaults || {}
+      if (!values || typeof values !== 'object' || Array.isArray(values)) return h('p', null, '参数必须是对象。')
+      return h('div', null, Array.from(new Set(Object.keys(defaults).concat(Object.keys(values)))).map(function (key) {
+        const enabled = Object.prototype.hasOwnProperty.call(values, key)
+        function update(value, remove) {
+          const next = Object.assign({}, values)
+          if (remove) delete next[key]
+          else next[key] = value
+          props.onChange(next)
+        }
+        return h('div', { key: key, class: 'rsi-field' },
+          h('label', null, h('input', { type: 'checkbox', checked: enabled, onChange: function (e) { update(defaults[key] === undefined ? values[key] : defaults[key], !e.target.checked) } }),
+            '本次调整：' + (CONFIG_LABELS[key] || key)),
+          enabled ? h(ConfigFields, { value: { [key]: values[key] }, onChange: function (next) { update(next[key]) } })
+            : h('small', { class: 'rsi-hint' }, '沿用默认：' + JSON.stringify(defaults[key])))
+      }))
+    }
+
     function PrepPanel(props) {
       const sessionId = props && props.sessionId ? String(props.sessionId) : ''
       // initial* 只给测试静态渲染用；宿主里不传，仍走 bootstrap。
@@ -1301,6 +1379,11 @@ window.__ModuleLoader__.load({
       const [configTab, setConfigTab] = React.useState('global')
       const [configRecipe, setConfigRecipe] = React.useState('gepa-default')
       const [configText, setConfigText] = React.useState('')
+      const [configDocument, setConfigDocument] = React.useState(null)
+      const [configFormat, setConfigFormat] = React.useState('form')
+      const [configFormEdited, setConfigFormEdited] = React.useState(false)
+      const [configDrafts, setConfigDrafts] = React.useState({})
+      const [scenarioFiles, setScenarioFiles] = React.useState([])
       const [configMeta, setConfigMeta] = React.useState(null)
       const [configResult, setConfigResult] = React.useState(null)
       const [overrideText, setOverrideText] = React.useState('{}')
@@ -1425,12 +1508,65 @@ window.__ModuleLoader__.load({
         }).finally(function () { setPrepBusy('') })
       }
 
+      React.useEffect(function () {
+        if (!boot || step !== 'config' || (configTab !== 'global' && configTab !== 'recipe')) return undefined
+        if (configTab === 'recipe' && !configRecipe) return undefined
+        const key = configTab + ':' + (configTab === 'recipe' ? configRecipe : '')
+        const cached = configDrafts[key]
+        if (cached) {
+          setConfigMeta(cached.meta); setConfigText(cached.text); setConfigDocument(cached.document); setConfigFormat(cached.format); setConfigFormEdited(Boolean(cached.formEdited))
+          return undefined
+        }
+        let alive = true
+        setBusy('config'); setConfigMeta(null)
+        prepRpc(sessionId, 'read', { kind: configTab, id: configRecipe }).then(function (data) {
+          if (!alive) return
+          if (!data.ok) throw new Error((data.error || {}).message || '配置读取失败')
+          setConfigMeta(data); setConfigText(data.text || ''); setConfigDocument(data.document || null)
+          setConfigFormat(data.document ? 'form' : 'yaml')
+          setConfigFormEdited(false)
+          setConfigDrafts(function (current) { return Object.assign({}, current, { [key]: { meta: data, text: data.text || '', document: data.document, format: data.document ? 'form' : 'yaml' } }) })
+        }).catch(function (error) { if (alive) fail(error) }).finally(function () { if (alive) setBusy('') })
+        return function () { alive = false }
+      }, [step, configTab, configRecipe, sessionId, boot && boot.root])
+
+      React.useEffect(function () {
+        if (!boot || !draft || step !== 'seed' || draft.algorithmKind === 'policy') return undefined
+        let alive = true
+        prepRpc(sessionId, 'seed-files', { target: draft.target, component: draft.component }).then(function (data) {
+          if (!alive || !data.ok) return
+          setSeedFiles(data.files || [])
+          const allowed = (data.files || []).filter(function (file) { return file.allowed })
+          if (!(draft.seed || {}).text && allowed.length === 1) readSeed(allowed[0].path)
+          else if ((draft.seed || {}).path) {
+            setSeedFile(draft.seed.path); setSeedStart(draft.seed.start || 1); setSeedEnd(draft.seed.end || 0)
+            prepRpc(sessionId, 'read', { kind: 'seed', path: draft.seed.path, target: draft.target, component: draft.component }).then(function (preview) {
+              if (alive && preview.ok) setSeedPreview(preview)
+            }).catch(function (failure) { if (alive) fail(failure) })
+          }
+        }).catch(function (failure) { if (alive) fail(failure) })
+        return function () { alive = false }
+      }, [step, draft && draft.target, draft && draft.component, sessionId, boot && boot.root])
+
+      React.useEffect(function () {
+        if (!boot || !draft || draft.algorithmKind !== 'policy') return undefined
+        let alive = true
+        prepRpc(sessionId, 'scenario-files', {}).then(function (data) { if (alive && data.ok) setScenarioFiles(data.files || []) }).catch(function (failure) { if (alive) fail(failure) })
+        return function () { alive = false }
+      }, [draft && draft.algorithmKind, sessionId, boot && boot.root])
+
+      React.useEffect(function () {
+        if (!boot || !draft || step !== 'config' || (configTab !== 'effective' && configTab !== 'override')) return undefined
+        let alive = true
+        prepRpc(sessionId, 'effective', { draft: draft }).then(function (data) { if (alive) setEffective(data) }).catch(function (failure) { if (alive) fail(failure) })
+        return function () { alive = false }
+      }, [step, configTab, draft, sessionId, boot && boot.root])
+
       if (error) {
-        return h('div', { class: 'rsi-prep' },
-          h('div', { class: 'rsi-error', role: 'alert' },
-            h('div', { class: 'rsi-error-title' }, '实验准备读取失败'),
-            h('pre', { class: 'rsi-pre' }, error)))
+        return h('div', { class: 'rsi-prep' }, h('div', { class: 'rsi-error', role: 'alert' },
+          h('div', { class: 'rsi-error-title' }, '实验准备读取失败'), h('pre', { class: 'rsi-pre' }, error)))
       }
+
       if (!boot || !draft) {
         return h('div', { class: 'rsi-prep' }, h('p', { class: 'rsi-text' }, '正在读取准备数据…'))
       }
@@ -1493,6 +1629,28 @@ window.__ModuleLoader__.load({
         setLoop(value)
       }
 
+      function cacheConfig(update) {
+        const key = configTab + ':' + (configTab === 'recipe' ? configRecipe : '')
+        const next = Object.assign({ meta: configMeta, text: configText, document: configDocument, format: configFormat, formEdited: configFormEdited }, update)
+        setConfigDrafts(function (current) { return Object.assign({}, current, { [key]: next }) })
+        setGenerated(null)
+      }
+
+      async function switchConfigFormat(format) {
+        if (format === configFormat) return
+        if (configFormat === 'form' && !configFormEdited) {
+          setConfigFormat(format); cacheConfig({ format: format }); return
+        }
+        setBusy('config-format')
+        try {
+          const data = await prepRpc(sessionId, 'config-render', configFormat === 'form' ? { document: configDocument } : { text: configText })
+          if (!data.ok) throw new Error((data.error || {}).message || '配置无法转换')
+          setConfigText(data.text); setConfigDocument(data.document); setConfigFormat(format)
+          setConfigFormEdited(false)
+          cacheConfig({ text: data.text, document: data.document, format: format, formEdited: false })
+        } catch (failure) { fail(failure) } finally { setBusy('') }
+      }
+
       function loadConfig(kind, recipeId) {
         setBusy('config')
         setConfigResult(null)
@@ -1506,6 +1664,11 @@ window.__ModuleLoader__.load({
           }
           setConfigMeta(data)
           setConfigText(String(data.text || ''))
+          setConfigDocument(data.document || null)
+          setConfigFormat(data.document ? 'form' : 'yaml')
+          setConfigFormEdited(false)
+          const key = kind + ':' + (kind === 'recipe' ? recipeId || configRecipe : '')
+          setConfigDrafts(function (current) { return Object.assign({}, current, { [key]: { meta: data, text: data.text || '', document: data.document, format: data.document ? 'form' : 'yaml' } }) })
         }).catch(fail).finally(function () { setBusy('') })
       }
 
@@ -1513,6 +1676,7 @@ window.__ModuleLoader__.load({
         setBusy('validate')
         prepRpc(sessionId, 'validate', {
           kind: configTab, id: configRecipe, text: configText,
+          ...(configFormat === 'form' && configFormEdited ? { document: configDocument } : {}),
         }).then(function (data) {
           setConfigResult(data)
           say(data.ok ? 'ok' : 'bad', data.ok ? '校验通过' : '校验未通过')
@@ -1523,6 +1687,7 @@ window.__ModuleLoader__.load({
         setBusy('save')
         prepRpc(sessionId, 'save', {
           kind: configTab, id: configRecipe, text: configText,
+          ...(configFormat === 'form' && configFormEdited ? { document: configDocument } : {}),
           expectedSha: configMeta ? String(configMeta.sha256 || '') : '',
         }).then(function (data) {
           setConfigResult(data)
@@ -1530,6 +1695,7 @@ window.__ModuleLoader__.load({
             setConfigMeta(function (current) {
               return Object.assign({}, current || {}, { sha256: data.sha256 })
             })
+            cacheConfig({ meta: Object.assign({}, configMeta, { sha256: data.sha256 }) })
             say('ok', '已保存 ' + String(data.saved || '') + '，备份 ' + String(data.backup || '无'))
           } else {
             say('bad', (data.errors || []).join('；') || '保存被拒绝')
@@ -1600,6 +1766,9 @@ window.__ModuleLoader__.load({
           setSeedPreview(data)
           setSeedStart(1)
           setSeedEnd(data.lines || 0)
+          patch({ seed: { kind: 'file', path: path, text: data.text, start: 1, end: data.lines,
+            sha256: data.sha256, sourceRevision: boot.head }, parentCandidate: null })
+          say('ok', '已使用完整文件作为种子；需要时可调整行范围。')
           if (!data.allowed) say('bad', String(data.why || '种子路径不在允许改动面'))
         }).catch(fail).finally(function () { setBusy('') })
       }
@@ -1614,7 +1783,7 @@ window.__ModuleLoader__.load({
             say('bad', (data.error && data.error.message) || '截取失败')
             return
           }
-          patch({ seed: {
+          patch({ parentCandidate: null, seed: {
             kind: 'file', path: seedFile, start: seedStart, end: seedEnd,
             text: data.text, sha256: data.sha256,
           } })
@@ -1628,7 +1797,7 @@ window.__ModuleLoader__.load({
           say('bad', '先粘贴种子文本')
           return
         }
-        patch({ seed: { kind: 'inline', text: seedInline } })
+        patch({ parentCandidate: null, seed: { kind: 'inline', text: seedInline } })
         say('ok', '已使用内联种子文本')
       }
 
@@ -1734,13 +1903,23 @@ window.__ModuleLoader__.load({
             h('p', { class: 'rsi-hint' },
               '非原生策略不生成 ExperimentSpec，也不使用 Seed/样本角色；场景文件自带 candidate 与评分。'),
             h('label', { class: 'rsi-field' },
-              h('span', null, '场景文件路径（JSON，相对检出）'),
-              h('input', {
-                class: 'rsi-input', value: draft.scenarioPath || '',
-                placeholder: '例如 examples/alphaevolve-scenario.json',
-                onChange: function (event) { patch({ scenarioPath: event.target.value }) },
+              h('span', null, '场景文件路径（JSON / YAML，可多个，每行一个）'),
+              h('textarea', {
+                class: 'rsi-textarea rsi-textarea-sm', value: (draft.scenarioPaths || [draft.scenarioPath || '']).join('\n'),
+                placeholder: 'examples/scene-a.json\nexamples/scene-b.yaml',
+                onChange: function (event) { const paths = event.target.value.split('\n'); patch({ scenarioPaths: paths, scenarioPath: paths[0] || '' }) },
               }),
             ),
+            scenarioFiles.length ? h('details', { class: 'rsi-fold', open: true }, h('summary', null, '选择已有场景文件'),
+              scenarioFiles.map(function (file) {
+                const selected = draft.scenarioPaths || (draft.scenarioPath ? [draft.scenarioPath] : [])
+                return h('label', { key: file.path, class: 'rsi-field' }, h('span', null,
+                  h('input', { type: 'checkbox', checked: selected.indexOf(file.path) >= 0, onChange: function () {
+                    const paths = selected.indexOf(file.path) >= 0 ? selected.filter(function (path) { return path !== file.path }) : selected.concat(file.path)
+                    patch({ scenarioPaths: paths, scenarioPath: paths[0] || '' })
+                  } }), file.path + ' · ' + file.candidates + ' 个方案'))
+              })) : null,
+            h('p', { class: 'rsi-hint' }, '多个场景会分别冻结、运行和保存结果；不会把不同场景的分数混成一个总分。'),
             h('label', { class: 'rsi-field' },
               h('span', null, '实验名'),
               h('input', {
@@ -1880,8 +2059,8 @@ window.__ModuleLoader__.load({
             '非原生策略没有 recipe/ExperimentSpec 配置；策略参数写在场景文件的 alphaevolve 段。')
         }
         const tabs = [
-          ['global', '全局配置'], ['recipe', '算法 recipe'],
-          ['override', '实验覆盖'], ['effective', '生效值'],
+          ['global', '全局默认设置'], ['recipe', '算法默认设置'],
+          ['override', '仅本次调整'], ['effective', '本次实际参数'],
         ]
         return h('div', null,
           h('div', { class: 'rsi-prep-tabs' }, tabs.map(function (item) {
@@ -1893,9 +2072,6 @@ window.__ModuleLoader__.load({
                 setConfigResult(null)
                 setConfigMeta(null)
                 setConfigText('')
-                if (item[0] === 'global' || item[0] === 'recipe') {
-                  loadConfig(item[0], configRecipe)
-                }
               },
             }, item[1])
           })),
@@ -1907,7 +2083,6 @@ window.__ModuleLoader__.load({
                 onChange: function (event) {
                   setConfigRecipe(event.target.value)
                   setConfigResult(null)
-                  loadConfig('recipe', event.target.value)
                 },
               }, boot.recipes.map(function (item) {
                 return h('option', { key: item.id, value: item.id },
@@ -1920,20 +2095,27 @@ window.__ModuleLoader__.load({
               h('button', {
                 class: 'rsi-btn', type: 'button', disabled: busy !== '',
                 onClick: function () { loadConfig(configTab, configRecipe) },
-              }, '读取'),
+              }, '重新读取（放弃未保存修改）'),
               h('button', {
-                class: 'rsi-btn', type: 'button', disabled: busy !== '',
+                class: 'rsi-btn', type: 'button', disabled: busy !== '' || !configMeta,
                 onClick: validateConfig,
               }, '校验'),
               h('button', {
-                class: 'rsi-btn rsi-btn-primary', type: 'button', disabled: busy !== '',
+                class: 'rsi-btn rsi-btn-primary', type: 'button', disabled: busy !== '' || !configMeta,
                 onClick: saveConfig,
               }, '保存'),
             ),
-            h('textarea', {
+            h('div', { class: 'rsi-actions' },
+              h('button', { type: 'button', class: 'rsi-btn', disabled: busy !== '' || !configMeta, onClick: function () { switchConfigFormat('form') } }, '字段表单'),
+              h('button', { type: 'button', class: 'rsi-btn', disabled: busy !== '' || !configMeta, onClick: function () { switchConfigFormat('yaml') } }, 'YAML 原文')),
+            !configMeta ? h('p', { role: 'status' }, '正在自动读取配置…') : null,
+            configMeta && configFormat === 'form' ? h('div', null,
+              h('p', { class: 'rsi-hint' }, '表单按 YAML 字段生成。保存后会重新排版，原注释不保留；需要保留注释时请使用 YAML 原文。'),
+              h(ConfigFields, { value: configDocument, onChange: function (document) { setConfigDocument(document); setConfigFormEdited(true); cacheConfig({ document: document, formEdited: true }) } })) : null,
+            configFormat === 'yaml' ? h('textarea', {
               class: 'rsi-textarea', value: configText, spellCheck: false,
-              onChange: function (event) { setConfigText(event.target.value) },
-            }),
+              onChange: function (event) { setConfigText(event.target.value); cacheConfig({ text: event.target.value }) },
+            }) : null,
             configResult ? h('div', { class: 'rsi-prep-result' },
               (configResult.errors || []).map(function (item, index) {
                 return h('p', { key: 'e' + index, class: 'rsi-bad' }, String(item))
@@ -1949,22 +2131,30 @@ window.__ModuleLoader__.load({
               : h('p', { class: 'rsi-hint' }, '保存只允许已存在的 recipe 文件；新 recipe 走仓库 PR。'),
           ) : null,
           configTab === 'override' ? h('div', null,
+            h('p', { class: 'rsi-text' }, '这些调整只用于本次实验；同名设置会替代默认值，不会改动全局或算法配置文件。'),
+            h('h4', null, '算法参数'),
+            h(ExperimentSettings, { text: overrideText, defaults: (effective && effective.params) || ((boot.loops.find(function (loop) { return loop.id === draft.loop }) || {}).params || {}),
+              onChange: function (next) { setOverrideText(JSON.stringify(next, null, 2)); patchOverride({ params: next }) } }),
+            h('h4', null, '运行预算'),
+            h(ExperimentSettings, { text: overrideBudget, defaults: (effective && effective.budget) || {},
+              onChange: function (next) { setOverrideBudget(JSON.stringify(next, null, 2)); patchOverride({ budget: next }) } }),
+            h('details', { class: 'rsi-fold' }, h('summary', null, '高级：直接编辑参数 JSON'),
             h('div', { class: 'rsi-two' },
               h('label', { class: 'rsi-field' },
-                h('span', null, 'params 覆盖（JSON）'),
+                h('span', null, '本次算法参数（JSON）'),
                 h('textarea', {
                   class: 'rsi-textarea rsi-textarea-sm', value: overrideText,
                   onChange: function (event) { setOverrideText(event.target.value) },
                 }),
               ),
               h('label', { class: 'rsi-field' },
-                h('span', null, 'budget 覆盖（JSON）'),
+                h('span', null, '本次预算（JSON）'),
                 h('textarea', {
                   class: 'rsi-textarea rsi-textarea-sm', value: overrideBudget,
                   onChange: function (event) { setOverrideBudget(event.target.value) },
                 }),
               ),
-            ),
+            )),
             h('label', { class: 'rsi-field' },
               h('span', null, '随机种子'),
               h('input', {
@@ -1980,9 +2170,10 @@ window.__ModuleLoader__.load({
               '覆盖值只影响生成时写进 ExperimentSpec 的 params/budget/seed；不改全局配置。'),
           ) : null,
           configTab === 'effective' ? h('div', null,
+            h('p', { class: 'rsi-text' }, '这里显示合并默认设置和本次调整后，实验真正会使用的参数，以及每项设置来自哪里。'),
             h('div', { class: 'rsi-actions' },
               h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
-                            onClick: computeEffective }, '计算生效值'),
+                            onClick: computeEffective }, '刷新本次实际参数'),
             ),
             h(PrepEffective, { effective: effective }),
           ) : null,
@@ -2005,13 +2196,13 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button', class: 'rsi-tab',
               'aria-selected': seedMode === 'inline' ? 'true' : 'false',
-              onClick: function () { setSeedMode('inline') },
-            }, '内联文本'),
+              onClick: function () { setSeedInline(String((draft.seed || {}).text || seedInline)); setSeedMode('inline') },
+            }, '粘贴或编辑文本'),
           ),
           seedMode === 'file' ? h('div', null,
             h('div', { class: 'rsi-actions' },
               h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
-                            onClick: loadSeedFiles }, '列出区域内的种子文件'),
+                            onClick: loadSeedFiles }, '刷新可用文件'),
             ),
             h('label', { class: 'rsi-field' },
               h('span', null, '文件'),
@@ -2021,7 +2212,7 @@ window.__ModuleLoader__.load({
               }, h('option', { value: '' }, '（选一个文件）'),
                 seedFiles.map(function (item) {
                   return h('option', { key: item.path, value: item.path },
-                    item.path + (item.allowed ? '' : ' · 不在允许改动面'))
+                    item.path + ' · ' + String(item.bytes || 0) + ' 字节' + (item.allowed ? '' : ' · 不在允许改动面'))
                 })),
             ),
             seedPreview ? h('div', null,
@@ -2148,6 +2339,9 @@ window.__ModuleLoader__.load({
             ),
             generated ? h('div', { class: 'rsi-prep-block' },
               h('h4', { class: 'rsi-h4' }, '已生成运行任务卡'),
+              generated.scenarios ? h('table', { class: 'rsi-table' },
+                h('thead', null, h('tr', null, h('th', null, '场景文件'), h('th', null, '独立实验包'))),
+                h('tbody', null, generated.scenarios.map(function (item) { return h('tr', { key: item.id }, h('td', null, item.sourcePath), h('td', null, item.id)) }))) : null,
               h('p', { class: 'rsi-hint' }, String(generated.dir || '')),
               h('ul', { class: 'rsi-list-plain' },
                 Object.keys(generated.files || {}).map(function (key) {
@@ -2605,9 +2799,16 @@ window.__ModuleLoader__.load({
     // 配对统计：只有两条独立验证记录、样本集合与内容版本一致时才给区间与 p 值。
     function CompareStats(props) {
       const stats = props.stats
-      if (!stats) return null
+      if (!stats) return h('section', { class: 'rsi-card' }, h('h3', null, '显著性判断'), h('p', null, '这份记录未提供统计结果，暂时无法判断。'))
+      const significance = stats.significance || {}
+      const interval = stats.confidenceInterval || {}
       return h('section', { class: 'rsi-card' },
-        h('h3', { class: 'rsi-h3' }, '能否判断差异显著'),
+        h('h3', { class: 'rsi-h3' }, '显著性判断'),
+        h('p', { class: 'rsi-verdict-copy' }, !stats.available || significance.state === 'unknown' || !significance.state
+          ? '证据不足，暂时无法判断' : significance.state === 'significant'
+            ? '差异达到统计显著' + (significance.favored ? '，方向有利于 ' + significance.favored : '')
+            : '差异尚未达到统计显著'),
+        significance.reason ? h('p', null, significance.reason) : null,
         !stats.available ? h('div', null,
           h('p', { class: 'rsi-verdict-copy' }, '不能做可靠判断'),
           h('ul', { class: 'rsi-list-plain' }, (stats.reasons || []).map(function (reason, index) {
@@ -2615,16 +2816,20 @@ window.__ModuleLoader__.load({
           })),
         ) : h('div', null,
           h('p', null, '逐样本差值（B − A）的 95% 置信区间：',
-            h('strong', null, '[' + formatScore(stats.confidenceInterval && stats.confidenceInterval[0]) + ', '
-              + formatScore(stats.confidenceInterval && stats.confidenceInterval[1]) + ']'),
+            h('strong', null, '[' + formatScore(interval.low === undefined ? interval[0] : interval.low) + ', '
+              + formatScore(interval.high === undefined ? interval[1] : interval.high) + ']'),
             '，n = ' + stats.n + '。'),
           stats.binary ? h('p', null, 'B 胜 ' + stats.binary.wins + ' 个样本、负 ' + stats.binary.losses
             + ' 个；单侧精确 McNemar p = ' + formatScore(stats.binary.oneSidedP) + '（假设：B 优于 A）。') : null,
+          significance.pValue !== undefined ? h('p', null, '双侧精确配对检验 p = ' + String(significance.pValue) + '；判断门槛 α = ' + significance.alpha) : null,
           (stats.warnings || []).map(function (text, index) {
             return h('p', { key: index, class: 'rsi-warn-text' }, text)
           }),
         ),
         h('p', { class: 'rsi-hint' }, String(stats.note || '')),
+        h('details', { class: 'rsi-fold' }, h('summary', null, '什么是显著性？'),
+          h('p', null, '它衡量观察到的差异是否超出检验模型下通常的波动。未达到显著不等于没有改善，达到显著也不代表收益很大。'),
+          h('p', null, '这里是探索性比较：二元分数用双侧精确检验，连续评分至少 30 对时看 95% 区间是否跨 0；尚未校正反复比较，不能代替实验的正式接受决定。')),
       )
     }
 
@@ -5875,7 +6080,7 @@ window.__ModuleLoader__.load({
       candidateTakeInstruction, ComposerBridge, validationCandidateLabel,
       ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,
       BarChart, LineChart, CompareSnapshots,
-      PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
+      PrepPanel, ConfigFields, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       PREP_STEPS, prepDefaultDraft, prepRoles,
       MODES, RECORD_FILTERS, HELP, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,

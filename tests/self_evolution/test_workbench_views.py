@@ -97,6 +97,22 @@ class WorkbenchViewsTest(unittest.TestCase):
         assert result["binary"]["wins"] == 4 and result["binary"]["losses"] == 0
         assert 0 < result["binary"]["oneSidedP"] < 0.1
         assert result["warnings"]
+        assert result["significance"]["state"] == "not_significant"
+        assert result["significance"]["pValue"] == 0.125
+
+    def test_significance_uses_two_sided_exact_test_not_one_sided_threshold(self):
+        ids = [f"s{i}" for i in range(8)]
+        digests = {key: "d" for key in ids}
+        a, b = {key: 0 for key in ids}, {key: 1 for key in ids}
+        result = comparison_statistics([_item("validation", a), _item("validation", b)], [_snap(digests), _snap(digests)], [])
+        assert result["significance"]["state"] == "significant"
+        assert result["significance"]["favored"] == "B"
+        assert result["significance"]["pValue"] == 2 / 256
+        result = comparison_statistics([_item("validation", b), _item("validation", a)], [_snap(digests), _snap(digests)], [])
+        assert result["significance"]["favored"] == "A"
+        identical = comparison_statistics([_item("validation", a), _item("validation", a)], [_snap(digests), _snap(digests)], [])
+        assert identical["significance"]["pValue"] == 1
+        assert identical["significance"]["state"] == "not_significant"
 
     def test_trust_summary_keeps_zero_seed(self):
         trust = trust_summary({"phase": "search", "random_seed": 0})
