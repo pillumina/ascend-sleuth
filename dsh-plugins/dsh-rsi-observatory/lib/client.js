@@ -702,9 +702,9 @@ window.__ModuleLoader__.load({
       const rounds = props.rounds || []
       if (!rounds.length) return null
       const explanations = {
-        gepa: 'Pareto 集合保留未被其他完整评分候选支配的候选：不存在另一候选在所有样本上不差且至少一项更好。父候选从尚未反思的合格候选中选择；最终最优按均分、文本长度、编号排序。',
-        skillopt: '候选在 dev 样本上的均分严格高于当前版本时才接受；训练批次用于生成改动。接受次数不是独立评估收益。',
-        reapo: '完整评分候选按样本均分选择最优；active_id 表示当前活动候选，未必是最终最优。',
+        gepa: '根据失败样本的反馈提出多个改法。默认保留在不同样本上各有长处的版本，再从中选择继续修改的版本；最终按完整评分的均分选择结果。实际选择方式以本记录的选择器为准。',
+        skillopt: '每次看一小批样本，分别总结做对和做错的地方，再修改说明。改后用另一组检查样本评分，均分严格变好才保留。',
+        reapo: '从失败或低分样本中找共同原因，根据反馈修改提示词，再用同一组样本测试。可以重新使用以前的版本；最终返回已完成测试且均分最高的版本。',
       }
       return h('section', { class: 'rsi-card' },
         h('h3', null, '算法如何选择候选'),
@@ -725,12 +725,49 @@ window.__ModuleLoader__.load({
     }
 
     const ALGORITHM_GUIDE = {
-      baseline: { what: '运行原始种子，建立对照分数，不生成改动。', fit: '先确认评分和样本可用，或衡量优化收益。', materials: '种子与 eval 样本。', results: '逐样本分数和均分，供其他实验对照。' },
-      gepa: { what: '根据失败反馈反思改写，维护多个候选，用 Pareto 选择父候选。', fit: '希望探索多个改法，保留不同样本上的优势。', materials: '种子、搜索样本及评分反馈；独立验证另用未参与优化的材料。', results: '候选×样本矩阵、Pareto 集合和最终最优；搜索高分还需验证。' },
-      skillopt: { what: '按训练批次反思改写，在 dev 集上严格变好才接受新版本。', fit: '希望逐批改善一份 skill，并保留改进版本。', materials: '种子、train 与 dev 样本；终判需独立材料。', results: 'dev 分数、接受/拒绝及与当前版本的差值。' },
-      reapo: { what: '优化 Agent 自行选择分析、改写、评估和回退，维护一个活动版本。', fit: '需要由 Agent 根据反馈决定下一步如何优化。', materials: 'skill 种子、固定 train 样本，独立验证另配 eval。', results: '各版本得分、活动版本和最终最优；活动版本不一定最优。' },
-      loo: { what: '逐个移除单元，对比完整版本和移除后的分数，衡量单元贡献。', fit: '想知道哪些内容有用、冗余或可能拖累效果。', materials: '明确的审计单元与 audit 样本。', results: '完整/移除分数、效用与收缩建议；不会自动生成或删除内容。' },
-      alphaevolve: { what: '在场景评测结果中按正确性、目标分和特征分箱选择提案。', fit: '有可执行场景评测器，希望保留不同特征的优秀方案。', materials: '场景配置、候选、正确性结果、目标分与特征；当前入口需要已准备的场景。', results: '正确性、目标分和分箱选择；不能与诊断命中率直接混比。' },
+      baseline: {
+        what: '先用现有内容跑一次样本，记录改动前的分数。',
+        fit: '想知道现在的效果如何，给之后的改动提供对照。',
+        materials: '现有内容（种子）和用于评分的样本。',
+        results: '每个样本的分数和平均分。它不修改内容。',
+        scope: '这是对照运行，不是自动优化算法。',
+      },
+      gepa: {
+        what: '根据失败反馈提出多个改法，保留在不同样本上各有长处的版本，继续比较和改进。',
+        fit: '不确定哪种改法更好，希望同时尝试几种方向。',
+        materials: '现有内容、用于尝试改动的样本，以及每次失败的评分反馈。',
+        results: '在评分表里比较各个改法。默认会保留没有被其他版本全面超过的版本（Pareto），最终按均分等规则选出一个结果。',
+        scope: '本仓实现了基于反馈的改写和可配置的版本选择，不直接调用官方 GEPA 库。搜索中用过的样本不能再当作最终独立验证。',
+      },
+      skillopt: {
+        what: '每次看一小批样本，总结做对和做错的地方，再小步修改说明；用另一组样本检查，严格变好才保留。',
+        fit: '已有成功和失败样本，想逐步改善一份诊断说明。',
+        materials: '现有说明、供改写参考的样本（train），以及检查每次改动的另一组样本（dev）。',
+        results: '查看改前改后的检查分数，以及为什么保留或放弃这次改动。反复用来选版本的检查样本也需要另做最终验证。',
+        scope: '本仓目前实现小批次改写和评分后保留的快更新部分；原版跨多轮积累长期改写指导的部分尚未实现。',
+      },
+      reapo: {
+        what: '先分析失败或低分样本，找出共同原因，根据反馈修改提示词，再重新测试。',
+        fit: '已经知道哪些样本做得不好，希望针对这些问题改进诊断说明。',
+        materials: '现有说明、固定的一组样本，以及失败反馈；有预期答案、实际输出和执行记录时也可用于分析。',
+        results: '查看每次修改后的分数和失败反馈。改差了可以重新使用以前的版本，最后选已完成测试且平均分最高的版本。',
+        example: '例如：多个失败样本都在没确认软件版本时套用了修复办法，可以据此补充版本核对要求，再测试改后是否少犯这类错误。',
+        scope: '模型根据已有反馈决定先查什么、再改什么。若只提供分数，它只能看到低分样本，拿不到具体失败原因；有失败反馈时应一并提供。',
+      },
+      loo: {
+        what: '逐个比较保留某段规则和去掉这段规则后的效果，判断它是否有帮助。',
+        fit: '想检查哪些规则或知识有用，哪些可能重复或拖累效果。',
+        materials: '要检查的规则或知识列表，以及同一组测试样本。',
+        results: '看去掉某项后分数升了还是降了。若去掉后反而更好，可以考虑修改或精简；工作台只给建议，不自动删除。',
+        scope: '这是留一检查（LOO），不负责生成新的改法。',
+      },
+      alphaevolve: {
+        what: '反复提出和测试程序改法，保留结果正确、表现较好且特点不同的方案，再继续改进。',
+        fit: '已经能用程序检查结果是否正确，并给性能或效果打分。',
+        materials: '程序方案、检查正确性的方法、要优化的分数和用于区分方案特点的指标。',
+        results: '先看结果是否正确，再看分数和保留了哪些不同类型的方案。',
+        scope: '本工作台目前只接入按已有评分挑选方案的部分，需先准备场景和评分，不能等同于原版完整的程序生成与演进系统。',
+      },
     }
 
     function AlgorithmHelp(props) {
@@ -740,7 +777,9 @@ window.__ModuleLoader__.load({
         h('strong', null, props.id + '：' + guide.what),
         h('p', { class: 'rsi-text' }, '适合：' + guide.fit),
         h('details', { class: 'rsi-fold' }, h('summary', null, '需要什么材料、结果怎么看'),
-          h('p', null, guide.materials), h('p', null, guide.results)),
+          h('p', null, guide.materials), h('p', null, guide.results),
+          guide.example ? h('p', null, guide.example) : null,
+          h('p', { class: 'rsi-hint' }, guide.scope)),
         props.compare ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看算法用途对照表'),
           h('div', { class: 'rsi-table-wrap' }, h('table', { class: 'rsi-table' },
             h('thead', null, h('tr', null, ['算法', '做什么', '适合什么目标', '看什么结果'].map(function (label) { return h('th', { key: label, scope: 'col' }, label) }))),
@@ -786,15 +825,15 @@ window.__ModuleLoader__.load({
             h('h4', null, (arm || '未记录实验臂') + (round.loop ? ' · ' + round.loop : '')),
             h('details', { class: 'rsi-fold' }, h('summary', null, '这个算法做什么？'), h(AlgorithmHelp, { id: round.loop })),
             round.loop === 'loo' ? h(AuditScoreTable, { details: details }) : null,
-            round.loop === 'skillopt' ? h('p', { class: 'rsi-hint' }, '以下是 dev 评分。新候选必须严格高于当时保留版本才接受；不代表独立验证收益。') : null,
-            round.loop === 'reapo' ? h('p', { class: 'rsi-hint' }, '活动版本：' + String(details.active_id || '未记录') + '；表中为搜索训练评分，最终最优和活动版本可能不同。') : null,
+            round.loop === 'skillopt' ? h('p', { class: 'rsi-hint' }, '以下是每次改动后的检查样本评分（dev）。均分必须严格高于当时保留的版本才接受；还需另用样本验证最终效果。') : null,
+            round.loop === 'reapo' ? h('p', { class: 'rsi-hint' }, '当前正在修改的版本：' + String(details.active_id || '未记录') + '；表中分数来自用于改写的样本，最终会另选得分最高的完整测试版本。') : null,
             round.loop !== 'loo' ? h('h4', null, '候选 × 样本评分表') : null,
             round.loop === 'gepa' ? h('p', { class: 'rsi-hint' }, 'Pareto：不存在另一完整评分候选在所有样本上都不差、且至少一个样本更好。它不是总分最高的同义词；最终最优另按均分等规则选出。'
               + (pareto === null ? ' 本记录未保存 Pareto 集合，不从当前代码推算。' : ' 此处标记的是记录结束时的 Pareto 集合。')) : null,
             samples.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region', 'aria-label': arm + ' 逐样本评分矩阵' },
               h('table', { class: 'rsi-table rsi-score-matrix' },
                 h('thead', null, h('tr', null,
-                  h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, ({ skillopt: 'dev 均分', reapo: '训练均分', baseline: '基线均分' })[round.loop] || '搜索均分'), h('th', { scope: 'col' }, '选择结果'), h('th', { scope: 'col' }, '已评分'),
+                  h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, ({ skillopt: '改后检查均分', reapo: '改写样本均分', baseline: '原始版本均分' })[round.loop] || '搜索均分'), h('th', { scope: 'col' }, '选择结果'), h('th', { scope: 'col' }, '已评分'),
                   samples.map(function (sample) { return h('th', { key: sample, scope: 'col' }, sample) }))),
                 h('tbody', null, own.map(function (candidate) {
                   const id = String(candidate.candidate_id)
@@ -809,7 +848,7 @@ window.__ModuleLoader__.load({
                     h('td', null, formatScore(candidate.mean_score)),
                     h('td', null, badges.join(' · ') || '—',
                       decision.reason ? h('details', null, h('summary', null, '决策依据'),
-                        h('p', null, '候选 dev 均分 ' + formatScore(decision.score) + '；当时保留版本 ' + formatScore(decision.baseline)),
+                        h('p', null, '改后检查均分 ' + formatScore(decision.score) + '；当时保留版本 ' + formatScore(decision.baseline)),
                         h('code', null, decision.reason)) : null),
                     h('td', null, samples.filter(function (sample) { return typeof (candidate.scores || {})[sample] === 'number' }).length + '/' + samples.length),
                     samples.map(function (sample) {
@@ -2521,7 +2560,7 @@ window.__ModuleLoader__.load({
               const badges = []
               if (String(round.best_id) === id) badges.push(['最终最优', 'ok'])
               if (pareto && pareto.indexOf(id) >= 0) badges.push(['Pareto', 'run'])
-              if (details.active_id !== undefined && String(details.active_id) === id) badges.push(['当前活动', 'warn'])
+              if (details.active_id !== undefined && String(details.active_id) === id) badges.push(['当前修改版本', 'warn'])
               return h('li', { key: id, class: 'rsi-tree-row', style: { paddingLeft: (row.depth * 18) + 'px' } },
                 h('span', { class: 'rsi-tree-id' }, row.depth ? '↳ ' + id : id),
                 h('span', { class: 'rsi-tree-score' }, formatScore(item.mean_score)),

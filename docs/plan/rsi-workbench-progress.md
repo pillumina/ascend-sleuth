@@ -10,6 +10,8 @@
 
 ## 现状
 
+算法说明复核：ReAPO 明确为失败/低分反馈驱动的改写与复测，区分只提供分数和提供具体失败证据；GEPA 说明多改法与不同样本优势；SkillOpt 补充成功/失败分组及检查样本均分严格提高才接受；LOO 与 Baseline 用具体比较动作说明。算法选择卡片首屏只讲做什么、适合什么情况，材料、例子和实现范围折叠。已核对 `loops/reapo.py:_failures/_tool/_evaluate`、`loops/gepa.py:next_action` 与 `selectors.py`、`loops/skillopt.py:_begin_reflection/_decide_candidate`、`loops/loo.py:AuditUnit.utility`、`alphaevolve.py:elites`。外部依据：[ReAPO 原论文](https://arxiv.org/abs/2611.36061)、[GEPA 官方仓库](https://github.com/gepa-ai/gepa)、[SkillOpt 官方仓库](https://github.com/microsoft/SkillOpt)、[AlphaEvolve 官方说明](https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/)。SkillOpt 快更新与 AlphaEvolve 部分接入的限制显式展示，未将本仓能力写成原版全部能力。
+
 算法用途与评分差异：算法选择处新增六种算法的用途、适用目标、材料和读数说明，完整对照表默认折叠。评分页可展开当前算法说明；LOO 使用单元效用与完整/移除分数表，SkillOpt 显示 dev 分数、接受/拒绝与当时保留版本分数，ReAPO 标明活动版本并保留反馈，Baseline 保留逐样本分数与反馈。SkillOpt 新执行保存被拒候选的 dev 评分与决策，恢复状态仍保留；不改变接受规则。旧记录缺失不补造。AlphaEvolve 已提供场景用途说明，但场景正确性、目标分和特征分箱还需专门的读侧数据接入，不能宣称已完成其评分表。代码测试 48 项及 2 个子测试、client 44 项通过，未做界面验收。
 
 运行详情改为「结果与演进 / 评分明细 / 材料与记录」：默认保留结果摘要和演进树，评分视图新增按实验臂分组的候选×样本矩阵，显示真实分值、已评分数量、均分及记录的最终 Pareto/最优标记。单元格反馈按需展开；表格不截成前十二个候选，横向滚动时固定候选列。新 GEPA 结果记录搜索样本列表，写 Store 时保留候选反馈；旧记录缺失时不重算 Pareto 或生成反馈。代码检查：client 测试 43 项、搜索记录与实验臂 Python 测试 39 项通过。按用户要求暂不做界面或端到端验收。
