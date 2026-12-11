@@ -1989,6 +1989,37 @@ def _candidate_text(node: Any, candidate_id: str, depth: int = 0) -> Optional[st
     return None
 
 
+def _candidate_scope(state: Dict[str, Any], arm: str) -> Any:
+    if not arm:
+        return state
+    scopes = [item for item in state.get("arm_results", [])
+              if isinstance(item, dict) and item.get("arm") == arm]
+    arms = (state.get("spec") or {}).get("arms") or []
+    index = state.get("arm_index")
+    if isinstance(index, int) and 0 <= index < len(arms) and arms[index].get("name") == arm:
+        scopes.append(state.get("loop") or {})
+    return scopes
+
+
+def _candidate_texts(node: Any, candidate_id: str, depth: int = 0) -> set:
+    if depth > 10:
+        return set()
+    found = set()
+    if isinstance(node, dict):
+        if candidate_id in (node.get("id"), node.get("candidate_id")):
+            for key in ("text", "new_text", "best_skill"):
+                value = node.get(key)
+                if isinstance(value, str) and value.strip():
+                    found.add(value)
+                    break
+        for value in node.values():
+            found.update(_candidate_texts(value, candidate_id, depth + 1))
+    elif isinstance(node, list):
+        for value in node:
+            found.update(_candidate_texts(value, candidate_id, depth + 1))
+    return found
+
+
 def _text_kind(text: str, file_chars: Optional[int]) -> Tuple[str, str]:
     """区分完整替换文本与搜索短提示；只做提示，最终仍由用户确认。"""
     size = len(text or "")
@@ -2053,8 +2084,13 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return {"ok": False, "reason": "state_unreadable",
                 "errors": [f"state 读不出：{exc}"], "statePath": rel_path(root, state_path)}
-    text = _candidate_text(state, candidate_id)
-    if text is None and candidate_id == "seed":
+    arm = str(payload.get("arm") or "")
+    texts = _candidate_texts(_candidate_scope(state, arm), candidate_id)
+    if len(texts) > 1:
+        return {"ok": False, "reason": "ambiguous_candidate",
+                "errors": ["存在同名但内容不同的候选，请明确选择来源 arm"]}
+    text = next(iter(texts), None)
+    if text is None and candidate_id == "seed" and not arm:
         raw_seed = state.get("arm_seed_text") if isinstance(state, dict) else None
         if isinstance(raw_seed, str) and raw_seed.strip():
             text = raw_seed
@@ -2097,7 +2133,7 @@ def action_candidate_fork(root: Path, base: Path, payload: Dict[str, Any]) -> Di
     if payload.get("component") not in REGIONS or REGIONS[payload["component"]].target_kind != payload.get("target"):
         return {"ok": False, "errors": ["候选目标与区域不匹配"]}
     parent = {key: payload.get(key) for key in
-              ("experimentId", "candidateId", "target", "component", "sourceRevision")}
+              ("experimentId", "candidateId", "arm", "target", "component", "sourceRevision")}
     parent["textDigest"] = candidate["textDigest"]
     return {"ok": True, "draftPatch": {
         "experimentName": "", "target": payload["target"], "component": payload["component"],

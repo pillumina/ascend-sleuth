@@ -2776,6 +2776,7 @@ window.__ModuleLoader__.load({
       const [detailPhase, setDetailPhase] = React.useState('idle')
       const [detailError, setDetailError] = React.useState('')
       const [candidateId, setCandidateId] = React.useState('')
+      const [candidateArm, setCandidateArm] = React.useState('')
       const [candidateRead, setCandidateRead] = React.useState(null)
       const [candidateText, setCandidateText] = React.useState('')
       const [fromState, setFromState] = React.useState(false)
@@ -2809,14 +2810,15 @@ window.__ModuleLoader__.load({
         const rows = []
         for (const item of (search.candidates || [])) {
           const id = String(item.candidate_id || '')
-          if (!id || seen[id]) continue
-          seen[id] = true
+          const identity = JSON.stringify([String(item.arm || ''), id])
+          if (!id || seen[identity]) continue
+          seen[identity] = true
           rows.push(item)
         }
         return rows
       }, [search.candidates])
       const selectedCandidate = candidates.find(function (item) {
-        return String(item.candidate_id) === String(candidateId)
+        return String(item.candidate_id) === String(candidateId) && String(item.arm || '') === candidateArm
       }) || null
       const sampleRows = ((boot && boot.samples) || []).filter(function (item) {
         return item && item.path && item.purpose === 'evaluation' && item.status === 'active'
@@ -2862,6 +2864,7 @@ window.__ModuleLoader__.load({
           const rows = (data && data.search && data.search.candidates) || []
           const first = rows.find(function (item) { return item && item.candidate_id })
           setCandidateId(first ? String(first.candidate_id) : '')
+          setCandidateArm(first ? String(first.arm || '') : '')
           setSourceRevision(String(
             (trialItem.source && trialItem.source.source_revision)
               || (data && data.search && data.search.source_revision) || ''))
@@ -2898,6 +2901,7 @@ window.__ModuleLoader__.load({
           component: String(search.component || ''),
           sourceRevision: String(sourceRevision || ''),
           textDigest: String(selectedCandidate.text_digest || ''),
+          arm: String(selectedCandidate.arm || ''),
         }).then(function (data) {
           if (!alive) return
           setCandidateRead(data || {})
@@ -2915,7 +2919,7 @@ window.__ModuleLoader__.load({
           setFromState(false)
         })
         return function () { alive = false }
-      }, [trialKey, candidateId, sourceRevision, sessionId, search.target, search.component])
+      }, [trialKey, candidateId, candidateArm, sourceRevision, sessionId, search.target, search.component])
 
       function toggleSample(id) {
         setSelectedSamples(function (current) {
@@ -3112,10 +3116,14 @@ window.__ModuleLoader__.load({
             h('label', { class: 'rsi-field' },
               h('span', null, '候选'),
               h('select', {
-                class: 'rsi-select', value: candidateId,
-                onChange: function (event) { setCandidateId(event.target.value) },
+                class: 'rsi-select', value: JSON.stringify([candidateArm, candidateId]),
+                onChange: function (event) {
+                  const identity = JSON.parse(event.target.value)
+                  setCandidateArm(identity[0]); setCandidateId(identity[1])
+                },
               }, candidates.map(function (item) {
-                return h('option', { key: item.candidate_id, value: item.candidate_id },
+                const identity = JSON.stringify([String(item.arm || ''), String(item.candidate_id)])
+                return h('option', { key: identity, value: identity },
                   String(item.candidate_id) + ' · ' + String(item.arm || '')
                   + ' · ' + formatScore(item.mean_score))
               })),
@@ -3137,6 +3145,7 @@ window.__ModuleLoader__.load({
                   experimentId: String(trialItem.experimentId || ''), candidateId: String(candidateId),
                   target: String(search.target || ''), component: String(search.component || ''),
                   sourceRevision: String(sourceRevision || ''), textDigest: String(selectedCandidate.text_digest || ''),
+                  arm: String(selectedCandidate.arm || ''),
                 })
                 if (!result.ok) throw new Error((result.errors || []).join('；') || '派生失败')
                 const next = Object.assign(prepDefaultDraft(boot), result.draftPatch)

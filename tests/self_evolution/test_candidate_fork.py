@@ -8,6 +8,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import rsi_prep as prep
 
 
+def test_arm_scope_does_not_choose_first_same_named_candidate():
+    state = {"arm_results": [
+        {"arm": "a", "candidates": [{"id": "c1", "text": "first"}]},
+        {"arm": "b", "candidates": [{"id": "c1", "text": "second"}]},
+    ]}
+    assert prep._candidate_texts(state, "c1") == {"first", "second"}
+    assert prep._candidate_texts(prep._candidate_scope(state, "b"), "c1") == {"second"}
+    assert prep._candidate_texts(prep._candidate_scope(state, "missing"), "c1") == set()
+
+
 def test_fork_preserves_source_and_rejects_changed_seed(tmp_path):
     base = tmp_path / ".s2-replay" / "evolve"
     bundle = base / "workspace" / "prep" / "old"
