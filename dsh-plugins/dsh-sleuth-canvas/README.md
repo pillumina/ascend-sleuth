@@ -13,7 +13,7 @@
 
 ## 安装
 
-本包在 ascend-sleuth 仓库的 `dsh-plugins/dsh-sleuth-canvas/`，与另外三个包一起由 `/skill:preload-panel`
+本包在 ascend-sleuth 仓库的 `dsh-plugins/dsh-sleuth-canvas/`，与另外三个包一起由 `/preload-panel`
 装载（`panel_status.js` 快检、`panel_install.js --all` 一次装五个包、路由三/四/五都覆盖它）。也可单独装本目录的绝对路径：
 
 ```

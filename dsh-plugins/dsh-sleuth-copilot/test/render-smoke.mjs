@@ -1498,9 +1498,10 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   view = await t.settle()
   click(findButton(view, '复核回报'))
   const draft = t.lastDraft()
-  expect('复核：指令写 reviews 记录', draft.includes('reviews') && draft.includes('report_revision')
-    && draft.includes('case_error') && draft.includes('execution_error'), draft)
-  expect('复核：不调写不进去的脚本', !draft.includes('trace_transition.py --field review'), draft)
+  expect('复核：指令用 --field review 落盘', draft.includes('--field review') && draft.includes('--verdict') && draft.includes('--review-note')
+    && draft.includes('report_revision') && draft.includes('case_error') && draft.includes('execution_error'), draft)
+  expect('复核：report_revision 要修订报告', draft.includes('report_revision 据此修订报告'), draft)
+  expect('复核：不改状态、知识库与 skill', draft.includes('不改 status、知识库或 skill'), draft)
 }
 
 {
@@ -1510,8 +1511,9 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   click(findButton(view, '查 case 上游状态'))
   await t.settle()
   expect('上游：prompt 带已知锚点与上次查证', t.lastDraft().includes('vllm-ascend#15903') && t.lastDraft().includes('2026-W36'), t.lastDraft())
-  expect('上游：验证档与 PR 边界写清', t.lastDraft().includes('来源验证档：upstream-fix-merged')
-    && t.lastDraft().includes('走 PR'), t.lastDraft())
+  expect('上游：指向 skill、带锚点与上次查证', t.lastDraft().includes('resume-diagnosis/SKILL.md')
+    && t.lastDraft().includes('已知锚点')
+    && t.lastDraft().includes('upstream-fix-merged') && t.lastDraft().includes('我确认后再走写回 PR'), t.lastDraft())
 }
 
 {
@@ -1523,7 +1525,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   const menu = await t.settle()
   expect('复核：没有 other_way 回报时不出动作', !findButton(menu, '复核回报'), menu.text.slice(-400))
   click(findButton(menu, '产出 / 修订定位报告'))
-  expect('报告指令：带模板与自检', t.lastDraft().includes('report-template.md') && t.lastDraft().includes('report_lint.py'), t.lastDraft())
+  expect('报告指令：带模板、读者标准与自检', t.lastDraft().includes('report-template.md')
+    && t.lastDraft().includes('读者不重读 trace') && t.lastDraft().includes('report_lint.py'), t.lastDraft())
 }
 
 {
@@ -1582,7 +1585,7 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
     '生成沉淀指令按钮=' + view.nodes.filter(n => n.type === 'button' && nodeText(n) === '生成沉淀指令').length)
   click(findButton(view, '生成沉淀指令'))
   await t.settle()
-  expect('候选：triage 生成补路由词指令', t.lastDraft().includes('triage-tree.d') && t.lastDraft().includes('build_triage_tree.py'), t.lastDraft())
+  expect('候选：triage 指向协议文件', t.lastDraft().includes('triage-tree.d') && t.lastDraft().includes('00-protocol.md') && t.lastDraft().includes('不手改生成物'), t.lastDraft())
 }
 
 {
@@ -2417,6 +2420,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   click(undoBtn)
   view = await t.settle()
   expect('撤销沉淀：弹层标题', view.text.includes('撤销这次沉淀'), view.text.slice(-300))
+  expect('撤销沉淀：说明会做什么', view.text.includes('会做什么：把这份草稿移到已撤销目录')
+    && view.text.includes('不改诊断状态'), view.text.slice(-500))
   expect('撤销沉淀：指令先看计划再执行', view.text.includes('scripts/sediment_undo.py --draft-key')
     && view.text.includes('--apply'), view.text.slice(-400))
   click(findButton(view, '填入输入框'))
@@ -2523,6 +2528,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('提 PR 指令：默认短指令带 skill', view.text.includes('按 /knowledge-groom'))
   expect('提 PR 指令：有展开细节', !!findButtonContains(view, '展开命令细节'))
   expect('提 PR 指令：有目标行', view.text.includes('origin · main · GitCode'))
+  expect('提 PR 指令：说明会做什么', view.text.includes('会做什么：在 origin · main · GitCode 提一个 PR')
+    && view.text.includes('不自行合入'), view.text.slice(0, 600))
   expect('提 PR 指令：目标显示平台名而非裸 id', view.text.includes('GitCode') && !view.text.includes('origin · main · gitcode'))
   click(findButton(view, '填入输入框'))
   await t.settle()

@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.28.0'
+    const PLUGIN_VERSION = '0.29.0'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -485,6 +485,9 @@ window.__ModuleLoader__.load({
       'sediment.manualState': '手动改状态',
       'sediment.manualTitle': '手动改 PR 状态',
       'sediment.prompt.sub': '预览将填入输入框的指令',
+      'sediment.prompt.prWhatNoTarget': '会做什么：先问你远端、base 与平台，再提一个 PR，包含 {n} 份已决定草稿；开完就停，不自行合入、不改诊断记录。',
+      'sediment.prompt.prWhat': '会做什么：在 {target} 提一个 PR，包含 {n} 份已决定草稿；开完就停，不自行合入、不改诊断记录。',
+      'sediment.undo.summary': '会做什么：把这份草稿移到已撤销目录（可移回复活）、清掉评估状态、把来源诊断的沉淀状态改回「未沉淀」；不改诊断状态。',
       'sediment.manualSub': '平台查不到时按人工确认写 PR 记录，来源记为「手动确认」；下次查合入仍以平台结果为准。',
       'sediment.manualDone': 'PR 状态已手动记为：{state}',
       'sediment.primary.checkAll': '查全部合入状态',
@@ -1096,6 +1099,9 @@ window.__ModuleLoader__.load({
       'sediment.manualState': 'Set state manually',
       'sediment.manualTitle': 'Set PR state manually',
       'sediment.prompt.sub': 'Preview of the prompt to fill the composer',
+      'sediment.prompt.prWhatNoTarget': 'What it will do: first ask for the remote, base and platform, then open one PR with {n} decided drafts; stop after opening it — no self-merge, no changes to the diagnosis record.',
+      'sediment.prompt.prWhat': 'What it will do: open one PR on {target} with {n} decided drafts; stop after opening it — no self-merge, no changes to the diagnosis record.',
+      'sediment.undo.summary': 'What it will do: move the draft to the undone folder (restorable), clear its assessment, and set the source diagnosis sediment state back to "not sedimented"; the diagnosis status is not changed.',
       'sediment.manualSub': 'Records a human-confirmed state when the platform check fails. The source is stored as manual; the next check still uses the platform.',
       'sediment.manualDone': 'PR state recorded manually as {state}',
       'sediment.primary.checkAll': 'Check all merge states',
@@ -2713,7 +2719,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         ? '范围 = 诊断工作台所选的 ' + ids.length + ' 单'
         : '范围 = 诊断工作台「可沉淀」筛选当前列出的 ' + ids.length + ' 单' + scope + totalText
       return '用 /to-postmortem 批量沉淀这些 session：' + ids.join('、') + '\n'
-        + scopeText + '；trace 在 traces/<session>.yaml。\n'
+        + scopeText + '。\n'
         + '先跑 python3 scripts/sediment_batch.py --json 核对分组与证据：名单外、或名单内被判「已沉淀 / 没素材」的，'
         + '先报原因，不一起沉淀；每个 session 各成一条草稿（不按组合并）；来源 trace 逐单回写 sedimented.state: submitted，'
         + '只写 sedimented 与 updated_at，不改 status、不改 feedback.outcome。'
@@ -2722,11 +2728,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     function promoteDraft(row) {
       return '用 /knowledge-groom 处理 ' + row.sessionId + ' 的沉淀草稿'
         + '（草稿在共享 inbox，用 python3 scripts/shared_dir.py inbox 定位；来源 ' + traceSource(row) + '）。'
-        + '先给我分诊复核结论（new_pattern / variant_of / covered_by）与缺字段，等我决定后再升格；'
+        + '先给我分诊复核结论与缺字段，等我决定后再升格；'
         + '升格前过 python3 scripts/verify_case_draft.py --gate'
     }
 
-    // 生成指令：对象、动作、字段、来源一次写全，粘进输入框后 agent 不需要再猜。
+    // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。
     // 上游查证不在插件里发网络请求：先判环境（doctor 的 gh 能力），再让 agent 跑幂等的查证脚本。
     function upstreamDraft(row, info) {
       const ready = !!(info && info.ready === true)
@@ -2736,25 +2742,19 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const known = anchors.length ? '；已知锚点：' + anchors.join('、') : ''
       const verified = upstream && upstream.lastVerified
         ? '；上次查证：' + upstream.lastVerified
-          + (upstream.verificationSource ? '；来源验证档：' + upstream.verificationSource : '')
+          + (upstream.verificationSource ? '（' + upstream.verificationSource + '）' : '')
         : ''
-      return [
-        '查 ' + row.activeCase + ' 的上游状态（只查上游，不续接诊断；来源 ' + traceSource(row) + '）。',
-        '1) 先跑 python3 scripts/doctor.py --json：GitHub 锚点需要 gh 已安装并登录；'
-          + 'GitCode 或其他主机的锚点不需要 gh（脚本会判「不可查证」，请人工打开 url 核对）' + gap
-          + '；不可用就停并报缺口，不要猜。网络是否可用以第 2 步的「不可查证」结局为准。',
-        '2) 跑 python3 scripts/verify_upstream_outcomes.py --case ' + row.activeCase
-          + ' --dry-run --json 看结论' + known + verified + '。',
-        '3) 把结论给我，我确认后再 --apply；写回是知识库改动，走 PR，不要直接改 main。',
-        '4) 按四种结局各说一句：上游确认 / 上游否定 / 未验证 / 不可查证；不表达现场是否解决。',
-      ].join('\n')
+      return '查 ' + row.activeCase + ' 的上游状态（只查上游，不续接、不写 trace）。'
+        + '按 skills/resume-diagnosis/SKILL.md 的「只查上游」一节：先跑 python3 scripts/doctor.py --json'
+        + gap + '，再跑 python3 scripts/verify_upstream_outcomes.py --case '
+        + row.activeCase + ' --dry-run --json' + known + verified + '。把结论给我，我确认后再走写回 PR，别直接改 main。'
     }
 
     function reportDraft(row) {
       const reportFile = row.reportFile || (row.extra && row.extra.reportFile) || ('traces/' + row.sessionId + '.report.md')
       return '为 ' + row.sessionId + ' 产出（或修订）人读定位报告 ' + reportFile
-        + '：结构按 skills/diagnose/references/report-template.md 的 0–10 节，读者不重读 trace 也能复述结论与依据；'
-        + '结论逐条指回 trace 的事件或证据文件，没证据的标「推测」；修订在同一份文件里追加「修订记录」。'
+        + '：结构按 skills/diagnose/references/report-template.md，读者不重读 trace 也能复述结论与依据；结论逐条指回 trace 事件或证据文件，没证据的标「推测」；'
+        + '修订写在同一份文件的「修订记录」里。'
         + '写完跑 python3 scripts/report_lint.py ' + reportFile
         + '（来源 ' + traceSource(row) + '）'
     }
@@ -2767,10 +2767,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     }
 
     function reviewDraft(row) {
-      return '复核 ' + row.sessionId + ' 的回报：读 ' + traceSource(row) + ' 的最新一条 reports 记录与报告，'
-        + '判定是报告需修订（report_revision）、case 错（case_error）还是执行错（execution_error），'
-        + '在 trace 的 reviews 里追加一条 {at: <当前时间>, by: agent, verdict: <verdict>, note: <一句依据>}，并刷新顶层 updated_at。'
-        + 'report_revision 据此修订报告（同一份文件，追加修订记录）；case_error / execution_error 只落 verdict，改知识库或改 skill 不在这里做'
+      const stem = String(row.file || (row.sessionId + '.yaml')).replace(/\.ya?ml$/i, '')
+      return '复核 ' + row.sessionId + ' 的回报：读 ' + traceSource(row) + ' 的最新一条 reports 与报告，'
+        + '判 report_revision（只修订报告描述）、case_error（判知识条目错）或 execution_error（判执行错），再跑 '
+        + 'python3 scripts/trace_transition.py ' + stem + ' --field review --verdict <verdict> --review-note "<一句依据>" --by agent。'
+        + 'report_revision 据此修订报告；只落 verdict；不改 status、知识库或 skill。'
     }
 
     const REVIEW_LABELS = {
@@ -2917,8 +2918,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       }[(row.extra || {}).category]
       const target = natureFile ? 'triage-tree.d/' + natureFile : 'triage-tree.d/<interrupt|precision|performance>.yaml'
       return '把 ' + row.sessionId + ' 的 triage 候选补进 ' + target + ' 的 symptoms：' + summary
-        + '。性质与症状组先跟我确认；新文件要在 00-protocol.md 的 sources: 登记，改完跑 '
-        + 'python3 scripts/build_triage_tree.py --check-sources，并按部署纪律重建聚合（有主干 job 就只改源文件，没有就本地重建）；'
+        + '。性质与症状组先跟我确认；sources 登记、重建聚合与校验见 triage-tree.d/00-protocol.md；'
         + '不手改生成物 triage-tree.yaml（来源 ' + traceSource(row) + '）'
     }
 
@@ -3308,7 +3308,6 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         + ' --by user --source panel --json --payload-base64 ' + token
         + ' --expect-sha256 ' + sha
         + (flags.length ? ' ' + flags.join(' ') : ''))
-      lines.push('--payload-base64 是脚本给「复制到任意终端」用的参数：单行 ASCII，bash / zsh / PowerShell / cmd 都能粘。')
       lines.push('旧指纹会被 CAS 拦下：先刷新这一单再重填。')
       return lines.join('\n')
     }
@@ -6706,10 +6705,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
 
       // 写记录被系统拒绝时的指令弹层：复用指令预览这一个面（复制 / 填入输入框），
       // 正文由失败上下文生成。点了才填进输入框，不自动发送，也不覆盖读者正在写的内容。
-      function openPromptFallback(head, text, sub, rows) {
+      function openPromptFallback(head, text, sub, rows, summary) {
         if (!text) return
         setPromptFallback({
           head: String(head || ''), text: String(text), sub: String(sub || ''),
+          summary: String(summary || ''),
           rows: Array.isArray(rows) ? rows : null,
         })
         setPromptKind('fallback')
@@ -7917,7 +7917,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                 type: 'button', className: 'scp-btn scp-btn--ghost',
                 title: tr('sediment.undo.hint'),
                 onClick: () => openPromptFallback(
-                  tr('sediment.undo.title'), sedPick.undo.prompt, tr('sediment.undo.sub')),
+                  tr('sediment.undo.title'), sedPick.undo.prompt, tr('sediment.undo.sub'), null,
+                  tr('sediment.undo.summary')),
               }, tr('sediment.undo.action'))
               : null,
             // 推送目标只在要开 PR 时才有意义；已有 PR 的行不再用「推送目标未设置」暗示没有 PR。
@@ -8088,6 +8089,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               : null,
             scopedActive && scopedPrompt.error
               ? h('div', { className: 'scp-form-error', role: 'alert' }, tr('sel.scopedFailed', { reason: scopedPrompt.error }))
+              : null,
+            promptKind === 'pr'
+              ? h('div', { className: 'scp-modal-sub' }, tr(sedTargetLabel
+                ? 'sediment.prompt.prWhat' : 'sediment.prompt.prWhatNoTarget', {
+                target: sedTargetLabel, n: promptDecided.length,
+              }))
+              : null,
+            isFallbackPrompt && promptFallback.summary
+              ? h('div', { className: 'scp-modal-sub' }, String(promptFallback.summary))
               : null,
             promptText
               ? h('div', { className: 'scp-prompt' }, promptText)

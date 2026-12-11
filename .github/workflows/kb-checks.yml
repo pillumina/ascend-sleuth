@@ -580,6 +580,9 @@ jobs:
       - run: node scripts/panel_parity_check.js
       # copilot 的浏览器半是生成物：源在 client-src/，产物逐字节校验。
       - run: node dsh-plugins/dsh-sleuth-copilot/build.mjs --check
+      # 回填指令的机械约定：没有 /skill: 旧前缀、点名的 /name 是已存在的 skill、
+      # 引用的 scripts/*.py 存在。判断性判据写在 dsh-plugins/README.md 与 copilot DESIGN.md。
+      - run: python3 scripts/check_instruction_prompts.py
       # RPC 探针自测：自带假服务器把五条判定各走一遍（正常 / 信封不合法 / 处理函数报错 /
       # 面板侧降级 / 路由没在服务），不需要真 DSH；真机那一次要 DSH 在跑，不进 CI。
       - run: node scripts/panel_rpc_probe.js --selftest

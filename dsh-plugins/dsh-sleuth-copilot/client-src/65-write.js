@@ -117,7 +117,6 @@
         + ' --by user --source panel --json --payload-base64 ' + token
         + ' --expect-sha256 ' + sha
         + (flags.length ? ' ' + flags.join(' ') : ''))
-      lines.push('--payload-base64 是脚本给「复制到任意终端」用的参数：单行 ASCII，bash / zsh / PowerShell / cmd 都能粘。')
       lines.push('旧指纹会被 CAS 拦下：先刷新这一单再重填。')
       return lines.join('\n')
     }

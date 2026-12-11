@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:edebcc1c4157)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:bfccc2c20bc6)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:edebcc1c4157) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:bfccc2c20bc6) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.8'
+    const PANEL_VERSION = '0.11.9'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3139,7 +3139,7 @@ return {
 
     const tool = harness.defineTool({
       name: 'ascend_trace_status',
-      description: '查询 ascend-sleuth 诊断系统当前 traces/ 状态：列出所有诊断会话（session_id/status/framework/category/active_case/feedback.outcome/步骤数/更新时间）。用于诊断收尾核对、续接（/skill:resume-diagnosis）与面板待办时查看会话状态与待回报的反馈债。注意：它不是新诊断开屏的必查项——新问题的第一屏只服务新问题，别在开屏逐单追问历史 pending。',
+      description: '查询 ascend-sleuth 诊断系统当前 traces/ 状态：列出所有诊断会话（session_id/status/framework/category/active_case/feedback.outcome/步骤数/更新时间）。用于诊断收尾核对、续接（/resume-diagnosis）与面板待办时查看会话状态与待回报的反馈债。注意：它不是新诊断开屏的必查项——新问题的第一屏只服务新问题，别在开屏逐单追问历史 pending。',
       parameters: {
         type: 'object',
         properties: {
@@ -3177,7 +3177,7 @@ return {
         render: (args, value) => {
           const v = value || {}
           const s = v.sessions || []
-          if (!s.length) return [{ type: 'text', text: 'traces/ 无诊断会话——运行 /skill:diagnose 开始' }]
+          if (!s.length) return [{ type: 'text', text: 'traces/ 无诊断会话——运行 /diagnose 开始' }]
           const lines = s.map(x =>
             '- ' + x.sessionId + ' [' + x.status + '] ' +
             (x.framework || '') + (x.category ? '/' + x.category : '') +

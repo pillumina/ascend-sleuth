@@ -2766,7 +2766,7 @@ _MS._run_no_pipe = no_fallback`)
       // 指令形态：先验候选**不带 trace 路径当输入**——to-reference 没有"读 trace"这种输入模式，
       // 它的入口是内联内容 + 出处说明，所以摘要必须原样带上。
       expect('先验候选的指令走 to-reference，且把候选摘要当引子、trace 当出处',
-        /用 \/skill:to-reference 沉淀一条 reference：/.test(ascSrc) && /来源：traces\//.test(ascSrc))
+        /用 \/to-reference 沉淀一条 reference：/.test(ascSrc) && /来源：traces\//.test(ascSrc))
       // 误读的直接来源：引用计数（用了几次）贴在沉淀块正上方，读者读成"reference 也沉淀了"。
       expect('引用计数移出沉淀区（改挂轨迹标题行，措辞点明"用了几次"）',
         !/本次诊断使用 reference/.test(ascSrc) && /'先验引用 ' \+ steps\.refCount \+ ' 次'/.test(ascSrc)
@@ -4261,8 +4261,10 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       const upText = treeText(tree)
       expect('查上游的指令带 --case 与具体 case id',
         /scripts\/verify_upstream_outcomes\.py --case VLLM-ASC-10834/.test(upText), upText.slice(0, 400))
-      expect('查上游指令里没有 --apply（写回案例走 PR，不在诊断面板）',
-        !/--apply/.test(upText), upText.slice(0, 400))
+      expect('复核指令用 --field review --review-note 落盘',
+        /--field review --by agent/.test(ascSrc) && /--review-note/.test(ascSrc), ascSrc.slice(0, 200))
+      expect('查上游指令不写 --apply，写回前要人确认',
+        !/--apply/.test(upText) && /我确认后再走写回 PR/.test(upText), upText.slice(0, 400))
 
       // 批量入口：一次查这几单，一条指令（不是每单一条）。
       const btnBatch = findByText('批量查这 1 条案例的上游')
@@ -4271,11 +4273,11 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       const batchText = treeText(tree)
       expect('批量查证指令一次带上名单里的 case id',
         /--case VLLM-ASC-10834/.test(batchText), batchText.slice(0, 400))
-      expect('批量指令声明分桶口径与「open 不构成证据」',
-        /分桶汇总/.test(batchText) && /不构成证据/.test(batchText), batchText.slice(0, 400))
+      expect('批量指令把分桶口径指向 skill',
+        /resume-diagnosis\/SKILL\.md/.test(batchText) && /只查上游/.test(batchText), batchText.slice(0, 400))
       // 判据只压在**命令本身**上：指令里那句「不要 --apply」是显式护栏，不能当违规。
-      expect('批量指令里的命令部分是 dry-run（护栏那句「不要 --apply」除外）',
-        !/verify_upstream_outcomes\.py[^｜]*--apply/.test(batchText), batchText.slice(0, 400))
+      expect('批量指令里的命令是 dry-run，不写 --apply',
+        !/verify_upstream_outcomes\.py[^\n]*--apply/.test(batchText) && /--dry-run/.test(batchText), batchText.slice(0, 400))
       // 投影读不到时，"等上游"这一屏不能照样说"没有在等上游的单"——空列表不是结论。
       // 这条按源码判：真实渲染要先让 host 返回 stateError 再点 chip，而空态文案只有一条分支，
       // 源码这一处是它唯一的入口。
@@ -4337,7 +4339,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       expect('host 的会话列表带沉淀状态（列表才能筛待沉淀 / 待升格）',
         /sedimented: readSedimented\(doc\)/.test(hostSrc))
       expect('待沉淀可一次生成批量 to-postmortem 命令',
-        /用 \/skill:to-postmortem 批量沉淀这些 session：/.test(ascSrc))
+        /用 \/to-postmortem 批量沉淀这些 session：/.test(ascSrc))
       expect('旧的批量收尾命令已移除（避免第二套收尾文案与第二套写法）',
         !/批量闭环以下/.test(ascSrc) && !/批量标已解决/.test(ascSrc))
     }

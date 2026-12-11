@@ -367,7 +367,7 @@ SC.theme.currentPalette() -> {
 - 底部停靠区：快捷键提示、图例、回放条同处 `.sc-canvas-dock`（左格 `.sc-dock-side` 是提示 + 图例，主格 `.sc-dock-main` 是回放条），右侧平时留出迷你地图宽度、画布窄到不画迷你地图时收回；回放活动态占满主格，否则进度轨道会塌到最小宽度。三者**不得**各自 `position:absolute` 到同一个底角，那是重叠的成因。
 - 键盘：`←/→` 上/下一个事件，`f` 适配，`+/-` 缩放，`Esc` 取消。
 - 搜索：左侧列表按 id/summary/framework 过滤。
-- 空态：无 traces 时给一条说明 + 可复制的命令 `/skill:diagnose`；加载态给骨架；错误态给错误原文 + 重试按钮。
+- 空态：无 traces 时给一条说明 + 可复制的命令 `/diagnose`；加载态给骨架；错误态给错误原文 + 重试按钮。
 - 结论卡：页头第三条网格行，显示结论动作、case、一句正文与徽标（置信 / 待回报 / 已沉淀 / 风险·先停）；可点击时定位到画布结论节点。没有结论事件时显示「结论未记录」和 `lastAction` 或一句说明。
 - 导出：页头「导出」菜单两项——`导出 PNG（当前视图）`（经 `engine.exportImage()`，含主题底色，文件名 `sleuth-canvas-<trace>.png`）与 `复制旅程摘要`（Markdown：会话元信息、结论、洞察、过程、来源）。
 - 打开会话：trace 有 `harness_session` 时按钮可用，调用 `SC.openSession(id)`（宿主 `sessions.open`）；失败或没有服务时给可见提示，不静默。
