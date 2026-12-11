@@ -47,6 +47,8 @@ class LooStateMachineTest(unittest.TestCase):
         })
         result = audit.result()
         self.assertEqual(result["utilities"], {"u1": 0.0, "u2": 0.35})
+        self.assertEqual(result["audit_units"][0]["base_scores"], {"s1": 0.8, "s2": 0.8})
+        self.assertEqual(result["audit_units"][1]["ablated_scores"], {"s1": 0.4, "s2": 0.5})
         queue = result["shrink_queue"]
         self.assertEqual([item["unit_id"] for item in queue], ["u1"])
         self.assertEqual(queue[0]["utility"], 0.0)

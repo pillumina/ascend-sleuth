@@ -198,6 +198,7 @@ class LooAudit:
             "budget": self.budget.to_dict(),
             "shrink_threshold": self.shrink_threshold,
             "utilities": self.utilities(),
+            "audit_units": [unit.to_dict() for unit in self.units],
             "shrink_queue": self.shrink_queue(),
         }
 

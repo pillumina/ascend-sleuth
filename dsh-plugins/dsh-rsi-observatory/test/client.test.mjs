@@ -937,6 +937,22 @@ test('评分矩阵显示候选逐样本值、Pareto、缺失和评分反馈', ()
   assert.doesNotMatch(view, /数据集与消耗/)
 })
 
+test('算法用途说明支持六种算法对照，LOO 表展示真实消融数据', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.AlgorithmHelp({ id: 'skillopt', compare: true }))
+  for (const name of ['baseline', 'gepa', 'skillopt', 'reapo', 'loo', 'alphaevolve']) assert.match(text, new RegExp(name))
+  assert.match(text, /材料/)
+  assert.match(text, /严格/)
+  const audit = textOf(plugin.__test.AuditScoreTable({ details: {
+    audit_units: [{ id: 'u1', label: '路由提示', base_scores: { s: 0.8 }, ablated_scores: { s: 0.9 } }],
+    utilities: { u1: -0.1 }, shrink_queue: [{ unit_id: 'u1' }],
+  } }))
+  assert.match(audit, /路由提示/)
+  assert.match(audit, /-0.1/)
+  assert.match(audit, /0.8 \/ 0.9/)
+  assert.match(audit, /进入收缩建议队列/)
+})
+
 test('候选菜单解释种子、实验臂、搜索均分与最优身份', () => {
   const { plugin } = loadPlugin()
   const label = plugin.__test.validationCandidateLabel

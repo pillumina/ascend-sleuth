@@ -724,6 +724,48 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    const ALGORITHM_GUIDE = {
+      baseline: { what: '运行原始种子，建立对照分数，不生成改动。', fit: '先确认评分和样本可用，或衡量优化收益。', materials: '种子与 eval 样本。', results: '逐样本分数和均分，供其他实验对照。' },
+      gepa: { what: '根据失败反馈反思改写，维护多个候选，用 Pareto 选择父候选。', fit: '希望探索多个改法，保留不同样本上的优势。', materials: '种子、搜索样本及评分反馈；独立验证另用未参与优化的材料。', results: '候选×样本矩阵、Pareto 集合和最终最优；搜索高分还需验证。' },
+      skillopt: { what: '按训练批次反思改写，在 dev 集上严格变好才接受新版本。', fit: '希望逐批改善一份 skill，并保留改进版本。', materials: '种子、train 与 dev 样本；终判需独立材料。', results: 'dev 分数、接受/拒绝及与当前版本的差值。' },
+      reapo: { what: '优化 Agent 自行选择分析、改写、评估和回退，维护一个活动版本。', fit: '需要由 Agent 根据反馈决定下一步如何优化。', materials: 'skill 种子、固定 train 样本，独立验证另配 eval。', results: '各版本得分、活动版本和最终最优；活动版本不一定最优。' },
+      loo: { what: '逐个移除单元，对比完整版本和移除后的分数，衡量单元贡献。', fit: '想知道哪些内容有用、冗余或可能拖累效果。', materials: '明确的审计单元与 audit 样本。', results: '完整/移除分数、效用与收缩建议；不会自动生成或删除内容。' },
+      alphaevolve: { what: '在场景评测结果中按正确性、目标分和特征分箱选择提案。', fit: '有可执行场景评测器，希望保留不同特征的优秀方案。', materials: '场景配置、候选、正确性结果、目标分与特征；当前入口需要已准备的场景。', results: '正确性、目标分和分箱选择；不能与诊断命中率直接混比。' },
+    }
+
+    function AlgorithmHelp(props) {
+      const guide = ALGORITHM_GUIDE[props.id]
+      if (!guide) return h('p', { class: 'rsi-hint' }, '此算法尚未提供用途说明，请核对其材料要求和评分定义。')
+      return h('section', { class: 'rsi-glance' },
+        h('strong', null, props.id + '：' + guide.what),
+        h('p', { class: 'rsi-text' }, '适合：' + guide.fit),
+        h('details', { class: 'rsi-fold' }, h('summary', null, '需要什么材料、结果怎么看'),
+          h('p', null, guide.materials), h('p', null, guide.results)),
+        props.compare ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看算法用途对照表'),
+          h('div', { class: 'rsi-table-wrap' }, h('table', { class: 'rsi-table' },
+            h('thead', null, h('tr', null, ['算法', '做什么', '适合什么目标', '看什么结果'].map(function (label) { return h('th', { key: label, scope: 'col' }, label) }))),
+            h('tbody', null, Object.keys(ALGORITHM_GUIDE).map(function (id) {
+              const item = ALGORITHM_GUIDE[id]
+              return h('tr', { key: id }, h('th', { scope: 'row' }, id), h('td', null, item.what), h('td', null, item.fit), h('td', null, item.results))
+            }))))) : null)
+    }
+
+    function AuditScoreTable(props) {
+      const details = props.details || {}
+      const units = details.audit_units || []
+      return h('section', null,
+        h('p', { class: 'rsi-hint' }, '效用 = 完整版本均分 − 移除单元后均分。效用为负表示移除后反而更好；收缩建议仍需独立复核。'),
+        units.length ? h('div', { class: 'rsi-table-wrap' }, h('table', { class: 'rsi-table' },
+          h('thead', null, h('tr', null, ['审计单元', '效用', '建议', '逐样本完整/移除分数'].map(function (label) { return h('th', { key: label, scope: 'col' }, label) }))),
+          h('tbody', null, units.map(function (unit) {
+            const samples = Array.from(new Set(Object.keys(unit.base_scores || {}).concat(Object.keys(unit.ablated_scores || {})))).sort()
+            const queued = (details.shrink_queue || []).some(function (item) { return item.unit_id === unit.id })
+            return h('tr', { key: unit.id }, h('th', { scope: 'row' }, unit.label || unit.id),
+              h('td', null, formatScore((details.utilities || {})[unit.id])), h('td', null, queued ? '进入收缩建议队列' : '未列入队列'),
+              h('td', null, samples.map(function (id) { return h('div', { key: id }, id + '：' + formatScore((unit.base_scores || {})[id]) + ' / ' + formatScore((unit.ablated_scores || {})[id])) })))
+          })))) : h('p', { class: 'rsi-hint' }, '历史记录未保存审计单元明细，无法还原消融评分表。'))
+    }
+
     function CandidateScoreMatrix(props) {
       const search = props.search || {}
       const candidates = search.candidates || []
@@ -731,33 +773,44 @@ window.__ModuleLoader__.load({
       const arms = Array.from(new Set(rounds.map(function (r) { return String(r.arm || '') })
         .concat(candidates.map(function (c) { return String(c.arm || '') }))))
       return h('section', { class: 'rsi-card' },
-        h('h3', { class: 'rsi-h3' }, '候选 × 样本评分表'),
-        h('p', { class: 'rsi-hint' }, '每行一个候选，每列一个搜索样本。数字是评分器实际返回的值；— 表示未记录，不按 0 处理。均分用于搜索，独立评估请看候选验证结果。'),
+        h('h3', { class: 'rsi-h3' }, '算法评分明细'),
+        h('p', { class: 'rsi-hint' }, '按算法查看候选评分或消融效用。数字来自实际记录；— 表示未记录，不按 0 处理。独立评估请看候选验证结果。'),
         arms.map(function (arm) {
           const round = rounds.find(function (r) { return String(r.arm || '') === arm }) || {}
           const details = round.search_details || {}
           const own = candidates.filter(function (c) { return String(c.arm || '') === arm })
-          const samples = Array.from(new Set((details.search_samples || []).concat(
+          const samples = Array.from(new Set((details.search_samples || details.dev_samples || []).concat(
             [].concat.apply([], own.map(function (c) { return Object.keys(c.scores || {}) }))))).sort()
           const pareto = Array.isArray(details.pareto) ? details.pareto.map(String) : null
           return h('section', { key: arm, class: 'rsi-arm' },
             h('h4', null, (arm || '未记录实验臂') + (round.loop ? ' · ' + round.loop : '')),
+            h('details', { class: 'rsi-fold' }, h('summary', null, '这个算法做什么？'), h(AlgorithmHelp, { id: round.loop })),
+            round.loop === 'loo' ? h(AuditScoreTable, { details: details }) : null,
+            round.loop === 'skillopt' ? h('p', { class: 'rsi-hint' }, '以下是 dev 评分。新候选必须严格高于当时保留版本才接受；不代表独立验证收益。') : null,
+            round.loop === 'reapo' ? h('p', { class: 'rsi-hint' }, '活动版本：' + String(details.active_id || '未记录') + '；表中为搜索训练评分，最终最优和活动版本可能不同。') : null,
+            round.loop !== 'loo' ? h('h4', null, '候选 × 样本评分表') : null,
             round.loop === 'gepa' ? h('p', { class: 'rsi-hint' }, 'Pareto：不存在另一完整评分候选在所有样本上都不差、且至少一个样本更好。它不是总分最高的同义词；最终最优另按均分等规则选出。'
               + (pareto === null ? ' 本记录未保存 Pareto 集合，不从当前代码推算。' : ' 此处标记的是记录结束时的 Pareto 集合。')) : null,
             samples.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region', 'aria-label': arm + ' 逐样本评分矩阵' },
               h('table', { class: 'rsi-table rsi-score-matrix' },
                 h('thead', null, h('tr', null,
-                  h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, '搜索均分'), h('th', { scope: 'col' }, '选择结果'), h('th', { scope: 'col' }, '已评分'),
+                  h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, ({ skillopt: 'dev 均分', reapo: '训练均分', baseline: '基线均分' })[round.loop] || '搜索均分'), h('th', { scope: 'col' }, '选择结果'), h('th', { scope: 'col' }, '已评分'),
                   samples.map(function (sample) { return h('th', { key: sample, scope: 'col' }, sample) }))),
                 h('tbody', null, own.map(function (candidate) {
                   const id = String(candidate.candidate_id)
                   const badges = []
                   if (String(round.best_id) === id) badges.push('最终最优')
                   if (pareto && pareto.indexOf(id) >= 0) badges.push('Pareto')
+                  const decision = candidate.decision || {}
+                  if (decision.accepted === true) badges.push('接受')
+                  if (decision.accepted === false) badges.push('拒绝')
                   return h('tr', { key: id, class: String(round.best_id) === id ? 'rsi-score-best' : '' },
                     h('th', { scope: 'row' }, id === 'seed' ? '初始种子' : id),
                     h('td', null, formatScore(candidate.mean_score)),
-                    h('td', null, badges.join(' · ') || '—'),
+                    h('td', null, badges.join(' · ') || '—',
+                      decision.reason ? h('details', null, h('summary', null, '决策依据'),
+                        h('p', null, '候选 dev 均分 ' + formatScore(decision.score) + '；当时保留版本 ' + formatScore(decision.baseline)),
+                        h('code', null, decision.reason)) : null),
                     h('td', null, samples.filter(function (sample) { return typeof (candidate.scores || {})[sample] === 'number' }).length + '/' + samples.length),
                     samples.map(function (sample) {
                       const value = (candidate.scores || {})[sample]
@@ -765,7 +818,7 @@ window.__ModuleLoader__.load({
                       return h('td', { key: sample }, formatScore(value),
                         feedback ? h('details', null, h('summary', null, '评分反馈'), h('p', { class: 'rsi-text' }, String(feedback))) : null)
                     }))
-                })))) : h('p', { class: 'rsi-hint' }, '这条历史记录没有逐样本评分，无法还原评分表。'),
+                })))) : round.loop !== 'loo' ? h('p', { class: 'rsi-hint' }, '这条历史记录没有逐样本评分，无法还原评分表。') : null,
             h('details', { class: 'rsi-fold' }, h('summary', null, '评分定义与选择依据'),
               props.scoring ? h('p', null, scoringText(props.scoring)) : h('p', null, '评分器定义未记录；不能从数字猜测 0/1 或其他量表。'),
               h(MetricHelp, { guide: props.guide, id: 'best_score', label: '均分怎么算？' }),
@@ -1636,6 +1689,7 @@ window.__ModuleLoader__.load({
         )
         if (isPolicy) {
           return h('div', null, algorithmSelect,
+            h(AlgorithmHelp, { id: draft.policyId, compare: true }),
             currentPolicy ? h('p', { class: 'rsi-hint' },
               String(currentPolicy.description)) : null,
             h('p', { class: 'rsi-hint' },
@@ -1680,6 +1734,7 @@ window.__ModuleLoader__.load({
           )
         }
         return h('div', null, algorithmSelect,
+          h(AlgorithmHelp, { id: draft.loop, compare: true }),
           h('div', { class: 'rsi-two' },
             h('label', { class: 'rsi-field' },
               h('span', null, '目标 target'),
@@ -5776,7 +5831,7 @@ window.__ModuleLoader__.load({
       AttributionResult, armLineage,
       Page, ProposalDetail, EmptyState, ErrorState, SourceBar, SummaryStrip, StageTrack,
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
-      SearchDetail, CandidateScoreMatrix, ProvenancePanel, SummaryCells,
+      SearchDetail, CandidateScoreMatrix, AuditScoreTable, AlgorithmHelp, ALGORITHM_GUIDE, ProvenancePanel, SummaryCells,
       RecordList, RecordFilterBar, RecordsPanel, RunDetail, ResourcesPanel, ValidationPanel,
       candidateTakeInstruction, ComposerBridge, validationCandidateLabel,
       ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,

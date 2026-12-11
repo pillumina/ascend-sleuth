@@ -304,7 +304,7 @@ class ReapoLoop:
             "calls": self.budget.spent("target_runs"), "budget": self.budget.to_dict(),
             "measurements": self.measurements.result(), "stop_reason": self.stop_reason,
             "candidates": [
-                {key: value for key, value in candidate.to_dict().items() if key not in ("meta", "feedback")}
+                {key: value for key, value in candidate.to_dict().items() if key != "meta"}
                 for candidate in self.candidates
             ],
         }

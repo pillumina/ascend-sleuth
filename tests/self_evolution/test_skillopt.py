@@ -63,6 +63,11 @@ class SkillOptTest(unittest.TestCase):
         self.assertEqual(result["accepted"], 0)
         self.assertEqual(result["best_id"], "seed")
         self.assertEqual(len(loop.rejected), 1)
+        rejected = result["history"][-1]
+        self.assertEqual(rejected["scores"], {"d1": 0.4})
+        self.assertFalse(rejected["decision"]["accepted"])
+        self.assertEqual(rejected["decision"]["baseline"], 0.4)
+        self.assertEqual(SkillOptLoop.from_dict(loop.to_dict()).result()["history"], result["history"])
 
     def test_reflect_actions_carry_rejected_memory(self):
         loop = SkillOptLoop("v0", ["s1"], ["d1"], epochs=2, batch_size=1,

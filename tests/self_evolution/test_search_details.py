@@ -3,6 +3,17 @@ from scripts.evolve.cli.arms import _arm_round, _arm_candidates
 
 
 class SearchDetailsTest(unittest.TestCase):
+    def test_baseline_and_skillopt_keep_their_own_scoring_details(self):
+        baseline = _arm_candidates({"arm": "control", "loop": "baseline", "best_id": "seed",
+                                    "scores": {"s": 0}, "feedback": {"s": "miss"}})[0]
+        assert baseline["scores"] == {"s": 0}
+        assert baseline["feedback"] == {"s": "miss"}
+        candidate = _arm_candidates({"arm": "fast", "loop": "skillopt", "history": [
+            {"id": "c1", "score": 0.4, "scores": {"d": 0.4},
+             "decision": {"accepted": False, "baseline": 0.4}}]})[0]
+        assert candidate["scores"] == {"d": 0.4}
+        assert candidate["decision"]["accepted"] is False
+
     def test_score_feedback_and_search_samples_survive_record_projection(self):
         arm = {"arm": "gepa", "loop": "gepa", "search_samples": ["s1", "s2"],
                "candidates": [{"id": "c1", "scores": {"s1": 0, "s2": 1},

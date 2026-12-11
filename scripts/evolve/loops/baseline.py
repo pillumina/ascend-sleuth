@@ -100,6 +100,7 @@ class BaselineLoop:
             "best_skill": self.snapshot.text,
             "best_score": mean,
             "scores": dict(self.snapshot.scores),
+            "feedback": dict(self.snapshot.feedback),
             "calls": self.calls,
             "budget": self.budget.to_dict(),
             "samples": list(self.samples),

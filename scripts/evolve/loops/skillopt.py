@@ -324,6 +324,11 @@ class SkillOptLoop:
         score = _mean(self.candidate_dev)
         baseline = _mean(self.incumbent.scores)
         accepted = score is not None and baseline is not None and score > baseline
+        self.candidate.meta["dev_decision"] = {
+            "scores": dict(self.candidate_dev), "score": score, "baseline": baseline,
+            "accepted": accepted,
+            "reason": "dev_strict_improvement" if accepted else "dev_not_strictly_better",
+        }
         if accepted:
             self.candidate.scores = dict(self.candidate_dev)
             self.incumbent = self.candidate
@@ -374,7 +379,9 @@ class SkillOptLoop:
             "target": self.target,
             "component": self.component,
             "history": [{"id": item.id, "parent": item.parent,
-                         "score": _mean(item.scores)} for item in self.history],
+                           "score": item.meta.get("dev_decision", {}).get("score", _mean(item.scores)),
+                           "scores": dict(item.meta.get("dev_decision", {}).get("scores", item.scores)),
+                           "decision": dict(item.meta.get("dev_decision", {}))} for item in self.history],
         }
 
     # -- persistence -----------------------------------------------------

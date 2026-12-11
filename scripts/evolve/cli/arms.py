@@ -286,6 +286,8 @@ def _arm_round(arm: Dict[str, Any]) -> Dict[str, Any]:
             "pareto", "search_samples", "select_stage", "propose_stage", "population", "accepted",
             "rejected", "epochs", "epoch", "phase", "batches_done", "active_id",
             "initial_score", "seed_score", "eval_role", "eval_scores", "eval_calls",
+            "audit_units", "utilities", "shrink_queue", "shrink_threshold",
+            "dev_samples", "train_samples",
         ) if key in arm},
     }
 
@@ -332,14 +334,20 @@ def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
                 continue
             candidate_id = str(item.get("id") or "")
             text = best_skill if candidate_id and candidate_id == best_id else ""
-            rows.append(_candidate_entry(
-                arm, candidate_id, item.get("parent"), {}, item.get("score"), text))
+            entry = _candidate_entry(
+                arm, candidate_id, item.get("parent"), dict(item.get("scores") or {}), item.get("score"), text)
+            if isinstance(item.get("decision"), dict):
+                entry["decision"] = dict(item["decision"])
+            rows.append(entry)
         return rows
     best_id = str(arm.get("best_id") or "")
     if best_id:
-        rows.append(_candidate_entry(arm, best_id, None, {},
+        entry = _candidate_entry(arm, best_id, None, dict(arm.get("scores") or {}),
                                      arm.get("best_score"),
-                                     str(arm.get("best_skill") or "")))
+                                     str(arm.get("best_skill") or ""))
+        if isinstance(arm.get("feedback"), dict):
+            entry["feedback"] = dict(arm["feedback"])
+        rows.append(entry)
     return rows
 
 
