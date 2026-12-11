@@ -98,6 +98,8 @@ class WorkbenchAttributionTest(unittest.TestCase):
         selected = catalog(tmp_path, source)["traces"]
         task = agent_task(tmp_path, base, selected, source)
         assert "diagnose.routing_hints" in task["instruction"]
+        assert "不要估算 confidence" in task["instruction"]
+        assert "匹配的去重引文数/全部去重引文数" in task["instruction"]
         task_id = task["task"]["id"]
         assert history(base)["pending"][0]["written"] is False
         with self.assertRaisesRegex(ValueError, "not written"):
@@ -113,6 +115,9 @@ class WorkbenchAttributionTest(unittest.TestCase):
         result = agent_import(tmp_path, base, task_id, source)["result"]
         assert result["engine"] == "agent" and result["trust"] == "agent-inferred"
         assert result["regions"][0]["change"] == "补追问顺序"
+        assert "confidence" not in result["regions"][0]
+        assert result["regions"][0]["agentConfidence"] == 0.7
+        assert result["regions"][0]["citationVerification"]["rate"] is None
         assert result["regions"][0]["evidence"][0]["traceId"] == "two"
         assert history(base)["pending"] == []
         with self.assertRaisesRegex(ValueError, "already imported"):

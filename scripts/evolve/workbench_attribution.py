@@ -172,6 +172,48 @@ def _region_catalog() -> List[str]:
         for spec in REGIONS.values()]
 
 
+def verify_citations(citations, docs):
+    """核对引文位置与原文，不据此计算因果正确概率。step 是 trace 列表的 1 起始位置。"""
+    if not isinstance(citations, list) or not citations:
+        return {"method": "trace-quote-match-v1", "matched": 0, "total": 0,
+                "rate": None, "checks": [], "meaning": "原文匹配率，不是归因正确概率"}
+    indexed = {doc.id: doc for doc in docs}
+    checks = []
+    seen = set()
+    for citation in citations:
+        citation = citation if isinstance(citation, dict) else {}
+        trace_id, step, quote = citation.get("traceId"), citation.get("step"), citation.get("quote")
+        identity = json.dumps([trace_id, step, quote], ensure_ascii=False, sort_keys=True)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        doc = indexed.get(trace_id) if isinstance(trace_id, str) else None
+        reason = "matched"
+        if doc is None:
+            reason = "unknown_trace"
+        elif isinstance(step, bool) or not isinstance(step, int) or not 1 <= step <= len(doc.events):
+            reason = "invalid_step"
+        elif not isinstance(quote, str) or len(quote.strip()) < 8:
+            reason = "quote_too_short"
+        else:
+            def strings(value):
+                if isinstance(value, str):
+                    return [value]
+                if isinstance(value, dict):
+                    return [text for child in value.values() for text in strings(child)]
+                if isinstance(value, list):
+                    return [text for child in value for text in strings(child)]
+                return []
+            if not any(quote in value for value in strings(doc.events[step - 1])):
+                reason = "quote_not_found"
+        checks.append({"traceId": trace_id, "step": step, "quote": quote,
+                       "matched": reason == "matched", "reason": reason})
+    matched = sum(check["matched"] for check in checks)
+    return {"method": "trace-quote-match-v1", "matched": matched, "total": len(checks),
+            "rate": matched / len(checks), "checks": checks,
+            "meaning": "原文匹配率，不是归因正确概率"}
+
+
 def agent_task(root, base, selected, source=None):
     """生成 Agent 归因任务卡；Agent 读 trace 后把结论写到 outputPath，工作台再导入校验。"""
     source = _source(root, source)
@@ -201,11 +243,14 @@ def agent_task(root, base, selected, source=None):
         "",
         "```json",
         '{"summary": "一句话说明诊断问题出在哪", "regions": [{"region": "diagnose.routing_hints",',
-        ' "evidence": "引用 trace 的步骤号与原文，说明为什么是这个区域", "confidence": 0.6,',
+        ' "evidence": "说明证据为什么指向这个区域",',
+        ' "citations": [{"traceId": "<trace id>", "step": 1, "quote": "该步骤中至少八个字符的连续原文"}],',
         ' "traces": ["<trace id>"], "change": "建议在这个区域改什么"}]}',
         "```",
         "",
-        "约束：evidence 必须能在 trace 里找到对应原文；confidence 取 0 到 1；",
+        "约束：不要估算 confidence 或归因正确概率。每个区域提供 citations；step 为 trace 列表从 1 开始的位置。",
+        "导入程序按 Trace 版本、步骤和原文逐条计算引文核验率=匹配的去重引文数/全部去重引文数；无引文时为未知。",
+        "核验率只说明原文能否找到，不代表因果成立；Agent 回复列出引用位置，不自行宣称已核验。",
         "没有证据支持任何区域时写 `\"regions\": []` 并在 summary 说明缺什么证据，不要猜。",
         "写完 JSON 后，必须在本次 Agent 回复中展示归因结果，不能只回复「已写入」。",
         "先用一段通俗中文总结主要问题和简单结论，区分已观察事实、推断和待核实项。",
@@ -245,6 +290,7 @@ def agent_import(root, base, task_id, source=None):
     if not isinstance(raw, list):
         raise ValueError("Agent result needs a regions list")
     normalized = apply_attribution({"stages": {}}, payload)["agent_attribution"] if raw else []
+    docs = [source.fetch_trace(ref) for ref in chosen]
     trace_ids = {ref.id for ref in chosen}
     regions = []
     for item, extra in zip(normalized, raw):
@@ -252,12 +298,12 @@ def agent_import(root, base, task_id, source=None):
         cited = [str(value) for value in (extra.get("traces") or []) if str(value) in trace_ids]
         regions.append(dict(region_detail(spec), region=spec.id, skill=spec.skill,
                             target_kind=spec.target_kind, hard=0, events=len(cited),
-                            confidence=item["confidence"], change=_text(extra.get("change")),
+                            agentConfidence=extra.get("confidence"),
+                            citationVerification=verify_citations(extra.get("citations"), docs),
+                            change=_text(extra.get("change")),
                             evidence=[{"traceId": trace_id, "kind": "agent", "hard": False,
                                        "evidence": item["evidence"]}
                                       for trace_id in (cited or ["(未指明 trace)"])]))
-    regions.sort(key=lambda region: -region["confidence"])
-    docs = [source.fetch_trace(ref) for ref in chosen]
     result = _result(source, chosen, docs, "agent", "agent-inferred", regions,
                      "actionable" if regions else "no_action",
                      summary=_text(payload.get("summary")), task_id=task_id)

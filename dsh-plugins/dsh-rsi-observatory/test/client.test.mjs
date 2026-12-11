@@ -912,6 +912,15 @@ test('可信度面板把缺失项标成未记录，不补值', () => {
   assert.match(text, /gepa v2/)
 })
 
+test('候选菜单解释种子、实验臂、搜索均分与最优身份', () => {
+  const { plugin } = loadPlugin()
+  const label = plugin.__test.validationCandidateLabel
+  const rounds = [{ arm: 'control', loop: 'baseline', best_id: 'seed' }, { arm: 'search', loop: 'gepa', best_id: 'c2' }]
+  assert.match(label({ candidate_id: 'seed', arm: 'control', mean_score: 0.5 }, rounds), /初始种子.*基线对照.*搜索均分.*该臂最优/)
+  assert.match(label({ candidate_id: 'c2', arm: 'search', parent: 'seed', mean_score: 0.8 }, rounds), /演进候选 c2.*GEPA 搜索.*该臂最优.*基于 初始种子/)
+  assert.doesNotMatch(label({ candidate_id: 'c3', arm: 'unknown' }, []), /该臂最优/)
+})
+
 test('Agent 归因结果标明需要复核，并给出文件与证据入口', () => {
   const { plugin } = loadPlugin()
   const { AttributionResult } = plugin.__test
@@ -922,7 +931,9 @@ test('Agent 归因结果标明需要复核，并给出文件与证据入口', ()
     materials: [{ id: 't1', sha256: 'abc', knowledgeBase: { rev: 'r1', dirty: false } }],
   } }))
   assert.match(text, /Agent 推断，需要人复核/)
-  assert.match(text, /置信 60%/)
+  assert.match(text, /历史 Agent 自评分：0.6/)
+  assert.match(text, /核验率未知/)
+  assert.doesNotMatch(text, /置信 60%/)
   assert.match(text, /skills\/diagnose\/SKILL.md/)
   assert.match(text, /KB r1/)
 })

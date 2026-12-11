@@ -2510,11 +2510,18 @@ window.__ModuleLoader__.load({
       return h('article', { class: 'rsi-region' },
         h('div', { class: 'rsi-region-head' },
           h('strong', null, region.region),
-          region.confidence !== undefined ? h('span', { class: 'rsi-tag rsi-tag-warn' },
-            '置信 ' + Math.round(Number(region.confidence) * 100) + '%') : null,
+          region.citationVerification && region.citationVerification.rate !== null ? h('span', { class: 'rsi-tag rsi-tag-muted' },
+            '引文核验 ' + region.citationVerification.matched + '/' + region.citationVerification.total
+            + '（' + Math.round(region.citationVerification.rate * 100) + '%）') : null,
           region.hard ? h('span', { class: 'rsi-tag rsi-tag-bad' }, region.hard + ' 条执行错误') : null,
           h('button', { type: 'button', class: 'rsi-btn rsi-btn-primary', onClick: props.onUse }, '用这个区域新建实验')),
         h('p', { class: 'rsi-text' }, String(region.description || '')),
+        h('p', { class: 'rsi-hint' }, '引文核验率 = 原文匹配的去重引文数 / 全部去重引文数；仅核对 Trace、步骤和原文，不代表归因正确概率。'),
+        !region.citationVerification || region.citationVerification.rate === null ? h('p', { class: 'rsi-hint' }, '未提供可计算的结构化引文，核验率未知。') : null,
+        region.confidence !== undefined || region.agentConfidence !== undefined && region.agentConfidence !== null
+          ? h('p', { class: 'rsi-hint' }, '历史 Agent 自评分：' + String(region.agentConfidence === undefined ? region.confidence : region.agentConfidence) + '（未校准，不作为归因正确概率或排序依据）') : null,
+        region.citationVerification ? h('details', { class: 'rsi-fold' }, h('summary', null, '核验明细与计算版本'),
+          h('pre', null, JSON.stringify(region.citationVerification, null, 2))) : null,
         region.change ? h('p', null, h('strong', null, '建议改动：'), String(region.change)) : null,
         h('p', { class: 'rsi-hint' }, '文件：', (region.files || []).map(function (file) {
           return h('code', { key: file, class: 'rsi-code' }, file)
@@ -3291,6 +3298,19 @@ window.__ModuleLoader__.load({
       ].filter(Boolean).join('\n')
     }
 
+    function validationCandidateLabel(item, rounds) {
+      const id = String(item.candidate_id || '未记录编号')
+      const arm = String(item.arm || '')
+      const round = (rounds || []).find(function (value) { return String(value.arm || '') === arm }) || {}
+      const roles = { baseline: '基线对照', gepa: 'GEPA 搜索', skillopt: 'SkillOpt 搜索', reapo: 'ReAPO 搜索', loo: '留一审计' }
+      const parts = [id === 'seed' ? '初始种子' : '演进候选 ' + id,
+        (roles[round.loop] || '实验臂') + (arm ? '（' + arm + '）' : '（未记录名称）'),
+        '搜索均分 ' + formatScore(item.mean_score)]
+      if (round.best_id === id) parts.push('该臂最优')
+      if (item.parent) parts.push('基于 ' + (item.parent === 'seed' ? '初始种子' : item.parent))
+      return parts.join(' · ')
+    }
+
     function ValidationPanel(props) {
       const sessionId = String(props.sessionId || '')
       const records = props.records || []
@@ -3654,8 +3674,7 @@ window.__ModuleLoader__.load({
               }, candidates.map(function (item) {
                 const identity = JSON.stringify([String(item.arm || ''), String(item.candidate_id)])
                 return h('option', { key: identity, value: identity },
-                  String(item.candidate_id) + ' · ' + String(item.arm || '')
-                  + ' · ' + formatScore(item.mean_score))
+                  validationCandidateLabel(item, search.rounds || []))
               })),
             ),
             h('label', { class: 'rsi-field' },
@@ -5694,7 +5713,7 @@ window.__ModuleLoader__.load({
       DecisionPanel, RolloutBlock, SampleScores, ProposalPanel, HistoryList, Gaps, DetailTabs,
       SearchDetail, ProvenancePanel, SummaryCells,
       RecordList, RecordFilterBar, RecordsPanel, RunDetail, ResourcesPanel, ValidationPanel,
-      candidateTakeInstruction, ComposerBridge,
+      candidateTakeInstruction, ComposerBridge, validationCandidateLabel,
       ComparePanel, ComparePicker, CompareView, ConditionTable, ResultMetricTable,
       BarChart, LineChart, CompareSnapshots,
       PrepPanel, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
