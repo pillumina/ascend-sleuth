@@ -518,6 +518,9 @@ window.__ModuleLoader__.load({
       const versions = props.versions || []
       const [left, setLeft] = React.useState(0)
       const [right, setRight] = React.useState(Math.max(0, versions.length - 1))
+      const [comparison, setComparison] = React.useState(null)
+      const [comparing, setComparing] = React.useState(false)
+      React.useEffect(function () { setComparison(null) }, [left, right, props.versions])
       if (!versions.length) return null
       function choice(value, setter, label) {
         return h('label', { class: 'rsi-field' }, label,
@@ -541,6 +544,21 @@ window.__ModuleLoader__.load({
         h('p', null, '版本来自原始事件中的提案快照。相同内容可能对应不同评估；时间顺序不代表父子关系。'),
         h('div', { class: 'rsi-two' }, choice(left, setLeft, '左侧版本'), choice(right, setRight, '右侧版本')),
         a && b ? h('p', null, a.artifactSha256 === b.artifactSha256 ? '两条记录的改动产物相同。' : '两条记录的改动产物不同；可展开两侧补丁核对。') : null,
+        h('button', { class: 'rsi-btn', disabled: comparing || !a || !b,
+          onClick: async function () {
+            setComparing(true)
+            try {
+              const result = await prepRpc(props.sessionId || '', 'proposal-compare', { eventA: a.eventId, eventB: b.eventId })
+              setComparison({ left: a.eventId, right: b.eventId, result: result })
+            } catch (error) { setComparison({ left: a.eventId, right: b.eventId, result: { ok: false, errors: [String(error.message || error)] } }) }
+            finally { setComparing(false) }
+          },
+        }, comparing ? '正在比较…' : '查看两个版本之间的 Diff'),
+        comparison && a && b && comparison.left === a.eventId && comparison.right === b.eventId ? h('section', null,
+          !comparison.result.ok ? h('p', { role: 'alert' }, (comparison.result.errors || ['无法比较']).join('；'))
+            : h('div', null,
+              h('p', null, comparison.result.basis === 'candidate-text' ? '比较同一文件的候选正文。' : '缺少可比的候选正文，以下比较两份补丁文本，不代表最终文件差异。'),
+              comparison.result.identical ? h('p', null, '比较内容相同。') : h(DiffBody, { diff: comparison.result.diff }))) : null,
         h('div', { class: 'rsi-two' }, snapshot(a), snapshot(b)))
     }
 
@@ -567,7 +585,7 @@ window.__ModuleLoader__.load({
       ]
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '改动提案'),
-        h(ProposalVersions, { versions: proposal.versions || [] }),
+        h(ProposalVersions, { versions: proposal.versions || [], sessionId: props.sessionId }),
         h('p', { class: 'rsi-text' }, String(proposal.summary || '未记录改动说明')),
         change ? h('section', null,
           h('h4', null, '实际改动'),
@@ -682,6 +700,32 @@ window.__ModuleLoader__.load({
     }
 
     // 搜索记录：candidate pool 与停止原因；没有配对判定，也不该出现「结论」卡。
+    function SearchMechanism(props) {
+      const rounds = props.rounds || []
+      if (!rounds.length) return null
+      const explanations = {
+        gepa: 'Pareto 集合保留未被其他完整评分候选支配的候选：不存在另一候选在所有样本上不差且至少一项更好。父候选从尚未反思的合格候选中选择；最终最优按均分、文本长度、编号排序。',
+        skillopt: '候选在 dev 样本上的均分严格高于当前版本时才接受；训练批次用于生成改动。接受次数不是独立评估收益。',
+        reapo: '完整评分候选按样本均分选择最优；active_id 表示当前活动候选，未必是最终最优。',
+      }
+      return h('section', { class: 'rsi-card' },
+        h('h3', null, '算法如何选择候选'),
+        h('p', null, '搜索内评分用于指导改动。额外评估分单独展示；是否独立取决于样本角色和内容版本，不能仅凭分数判定收益。'),
+        rounds.map(function (round, index) {
+          const details = round.search_details || {}
+          return h('details', { key: index, class: 'rsi-fold' },
+            h('summary', null, String(round.arm || '未记录实验臂') + ' · ' + String(round.loop || '未知算法') + ' · 最优 ' + String(round.best_id || '未记录')),
+            h('p', null, explanations[round.loop] || '该算法的选择机制尚未提供说明，以下仅展示记录值。'),
+            h('p', null, '搜索均分 ' + formatScore(round.best_score) + ' · 额外评估分 ' + formatScore(round.eval_score)),
+            h('p', null, '停止原因：' + stopLabel(round.stop_reason)),
+            details.select_stage ? h('p', null, '实际选择器：' + details.select_stage) : null,
+            Array.isArray(details.pareto) ? h('p', null, 'Pareto 候选：' + (details.pareto.join('、') || '空集合')) : null,
+            details.accepted !== undefined ? h('p', null, '接受次数：' + details.accepted + ' · 当前批次数：' + String(details.batches_done === undefined ? '未记录' : details.batches_done)) : null,
+            !round.search_details ? h('p', null, '历史记录缺少算法过程字段，不从当前配置补填。') : null,
+            h('details', null, h('summary', null, '原始算法过程记录'), h('pre', null, JSON.stringify(details, null, 2))))
+        }))
+    }
+
     function SearchDetail(props) {
       const detail = props.detail || {}
       const fallback = props.search || {}
@@ -725,6 +769,7 @@ window.__ModuleLoader__.load({
         detail.truncated ? h('p', { class: 'rsi-hint' }, '内容超过 4KB，长字符串已截断。') : null,
         h(Gaps, { gaps: (detail && detail.gaps) || fallback.gaps || [] }),
         h(SummaryCells, { cells: cells }),
+        h(SearchMechanism, { rounds: data.rounds || [] }),
         h(StageTrack, { stages: stages, openId: props.openStage, onToggle: props.onStage }),
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, COPY.candidatesTitle),
@@ -2962,6 +3007,7 @@ window.__ModuleLoader__.load({
           candidateId: String(candidateId),
           candidateText: candidateText,
           textDigest: String((selectedCandidate && selectedCandidate.text_digest) || ''),
+          arm: String((selectedCandidate && selectedCandidate.arm) || ''),
           target: String(search.target || ''),
           component: String(search.component || ''),
           sourceRevision: sourceRevision,
@@ -3003,6 +3049,7 @@ window.__ModuleLoader__.load({
           candidateId: String(candidateId),
           text: candidateText,
           textDigest: String((selectedCandidate && selectedCandidate.text_digest) || ''),
+          arm: String((selectedCandidate && selectedCandidate.arm) || ''),
           target: String(search.target || ''),
           component: String(search.component || ''),
           sourceRevision: sourceRevision,
@@ -4494,7 +4541,7 @@ window.__ModuleLoader__.load({
                     h(RolloutBlock, { rollout: rollout, record: record }),
                     h(SampleScores, { record: record }),
                   ) : null,
-                  tab === 'proposal' ? h(ProposalPanel, { proposal: proposal }) : null,
+                  tab === 'proposal' ? h(ProposalPanel, { proposal: proposal, sessionId: sessionId }) : null,
                   tab === 'events' ? h(HistoryList, {
                     history: (detail && detail.history) || [],
                     kind: eventKind,

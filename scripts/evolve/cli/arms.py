@@ -282,6 +282,11 @@ def _arm_round(arm: Dict[str, Any]) -> Dict[str, Any]:
         "best_score": arm.get("best_score"),
         "eval_score": arm.get("eval_score"),
         "seed_digest": arm.get("seed_digest"),
+        "search_details": {key: arm[key] for key in (
+            "pareto", "select_stage", "propose_stage", "population", "accepted",
+            "rejected", "epochs", "epoch", "phase", "batches_done", "active_id",
+            "initial_score", "seed_score", "eval_role", "eval_scores", "eval_calls",
+        ) if key in arm},
     }
 
 

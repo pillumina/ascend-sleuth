@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import re
 import subprocess
@@ -2246,6 +2247,7 @@ def action_validation_save(root: Path, base: Path, payload: Dict[str, Any]) -> D
         "sourceExperimentId": str(payload.get("experimentId") or experiment_id_from_spec(root, base, payload)),
         "sourceRunId": str(payload.get("runId") or "").strip(),
         "sourceCandidateId": candidate_id,
+        "sourceArm": str(payload.get("arm") or ""),
     }
     if not validation["samples"]:
         return {"ok": False, "errors": ["至少选择一条验证样本"]}
@@ -2348,6 +2350,7 @@ def action_validation_task(root: Path, base: Path, payload: Dict[str, Any]) -> D
         "schema": VALIDATION_SCHEMA, "id": name,
         "experimentId": experiment_id, "runId": str(payload.get("runId") or ""),
         "candidateId": candidate_id, "text": text,
+        "arm": str(payload.get("arm") or ""),
         "textDigest": str(payload.get("textDigest") or ""),
         "target": target, "component": component,
         "sourceRevision": source_revision, "file": file,
@@ -2432,6 +2435,7 @@ def action_validation_finalize(root: Path, base: Path, payload: Dict[str, Any]) 
         "sourceExperimentId": str(payload.get("experimentId") or hint.get("experimentId") or ""),
         "sourceRunId": str(payload.get("runId") or hint.get("runId") or ""),
         "sourceCandidateId": str(payload.get("candidateId") or hint.get("candidateId") or ""),
+        "sourceArm": str(payload.get("arm") or hint.get("arm") or ""),
         "output": str(output),
         "derivedFromHint": {
             "textDigest": str(hint.get("textDigest") or ""),
@@ -2476,7 +2480,43 @@ def experiment_id_from_spec(root: Path, base: Path, payload: Dict[str, Any]) -> 
 
 # ---------------------------------------------------------------- 入口
 
+def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    from evolve.store import open_store
+    from rsi_observatory import dict_of
+    ids = [str(payload.get(key) or "") for key in ("eventA", "eventB")]
+    if any(not NAME_RE.fullmatch(key) for key in ids):
+        raise PrepError("E_ARGS", "版本事件编号不合法")
+    rows = open_store(base).read()
+    selected = [next((row for row in rows if row.get("event_id") == key), None) for key in ids]
+    if any(row is None for row in selected):
+        raise PrepError("E_NOT_FOUND", "版本事件不存在，请刷新后重选")
+    proposals = [dict_of(dict_of(row.get("data")).get("proposal")) for row in selected]
+    if not all(proposals):
+        raise PrepError("E_ARGS", "所选记录没有提案快照")
+    identities = [str(row.get("proposal_id") or proposal.get("id") or "")
+                  for row, proposal in zip(selected, proposals)]
+    if not identities[0] or identities[0] != identities[1]:
+        raise PrepError("E_ARGS", "请选择同一提案的两个版本")
+    candidates = [dict_of(proposal.get("candidate")) for proposal in proposals]
+    full = all(isinstance(candidate.get("new_text"), str) for candidate in candidates)
+    full = full and bool(candidates[0].get("file")) and candidates[0].get("file") == candidates[1].get("file")
+    texts = ([candidate["new_text"] for candidate in candidates] if full else
+             [dict_of(proposal.get("artifact")).get("diff") for proposal in proposals])
+    if not all(isinstance(text, str) and text for text in texts):
+        return {"ok": False, "errors": ["版本缺少完整正文或补丁，无法比较"]}
+    if any(len(text.encode("utf-8")) > SEED_LIMIT for text in texts):
+        return {"ok": False, "errors": ["版本内容超过比较上限，请使用本地 Git 查看"]}
+    lines = difflib.unified_diff(texts[0].splitlines(keepends=True),
+                                texts[1].splitlines(keepends=True),
+                                fromfile=ids[0], tofile=ids[1])
+    diff = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                   for line in lines)
+    return {"ok": True, "basis": "candidate-text" if full else "recorded-patch",
+            "diff": diff, "identical": texts[0] == texts[1],
+            "sourceDigests": [sha256_text(text) for text in texts]}
+
 ACTIONS = {
+    "proposal-compare": action_proposal_compare,
     "traces": lambda root, base, payload: workbench_attribution.catalog(root),
     "attribute": lambda root, base, payload: workbench_attribution.analyze(root, base, payload.get("traces")),
     "attributions": lambda root, base, payload: workbench_attribution.history(base),

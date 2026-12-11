@@ -33,6 +33,12 @@
 
 ## 顺序与理由
 
+最新要求：继续实现，暂不做界面或端到端验收；代码级测试仍执行。当前补上 `proposal-compare` 准备接口和版本面板操作：通过 RSIStore 精确事件 ID 读同一 Proposal 的两个快照，优先比较同一文件的完整 candidate.new_text，否则明确降为补丁文本比较；提供内容摘要、空缺和大小上限处理。`test_proposal_compare.py` 两项通过；准备及过程字段测试 49 项、client 35 项通过。
+
+已将上一轮未提交的算法过程改动纳入本轮：`_arm_round.search_details` 保留 GEPA Pareto/选择器、SkillOpt 接受次数/批次、ReAPO 活动候选及补评字段；SearchMechanism 分开显示搜索均分与额外评估分。validation 与 hint 保存来源 Arm。额外评估不自动宣称独立。真实 DSH 中曾确认新算法说明可显示，但用户按 Esc 停止，此后不继续 UI 操作，且最新指令要求暂不验收。
+
+下一步直接实现统计比较接口，复用 `evolve.statistics` 和已有 Decision；检查 `_comparability`、`_snapshot_checks` 及样本内容摘要，在条件不足时不输出显著性或优劣结论。之后改进归因证据展示和来源绑定、草稿持久化；不要重新从候选修复开始。还需检查 Proposal 比较的跨文件/缺末尾换行边界、补前端交互测试；当前并未完成整体需求。
+
 最新续接修复多 Arm 候选身份：UI 以 `(arm, candidate_id)` 去重和选择，读取及派生请求带 arm；后端限定已完成 arm_results 或当前 loop，对未限定且正文不同的同名候选拒绝读取。parentCandidate 保留 arm。准备与派生原测试 49 项通过，新增作用域测试后派生测试 2 项、client 35 项通过。尚需对真实多 Arm state 做界面验收，验证提案写入路径也完整携带 arm，检查完成臂是否保留全部候选正文。下一步继续这些验证，再做版本 Diff 和算法指标；整体重构未完成。
 
 最新续接实现 `candidate-fork` 准备桥动作，候选选择页可将已读候选正文作为新实验种子。新 manifest 保存 parentCandidate 的实验、候选、摘要、目标与来源提交；生成时重读候选并验证内容与目标，恢复准备包保留关联。不支持文本候选派生到 policy 场景，明确拒绝。原 state 不修改。测试入口 `test_candidate_fork.py`；原准备测试 48 项、DSH 测试 53 项通过。仍需真实界面验收、多个 arm 同名候选歧义检查，以及完整来源契约审查。下一步先解决候选读取按 arm 定位，再完成真正版本 Diff、算法指标和比较。

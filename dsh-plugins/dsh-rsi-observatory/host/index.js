@@ -24,6 +24,7 @@ const SCRIPT_REL = 'scripts/rsi_observatory.py'
 const PREP_SCRIPT = 'scripts/rsi_prep.py'
 const PREP_ACTIONS = new Set([
   'traces', 'attribute', 'attributions',
+  'proposal-compare',
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
   'runs', 'candidate-read', 'candidate-fork', 'validation-save', 'validation-task',
