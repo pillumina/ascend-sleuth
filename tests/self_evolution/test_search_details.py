@@ -1,12 +1,18 @@
+import unittest
 from scripts.evolve.cli.arms import _arm_round
 
 
-def test_search_details_preserve_algorithm_evidence_without_defaults():
-    record = _arm_round({"loop": "gepa", "pareto": ["seed", "c1"],
-                         "select_stage": "select.pareto", "best_id": "c1",
-                         "best_score": 0.75, "eval_score": 0.5})
-    assert record["search_details"]["pareto"] == ["seed", "c1"]
-    assert record["search_details"]["select_stage"] == "select.pareto"
-    assert record["best_score"] != record["eval_score"]
-    assert "accepted" not in record["search_details"]
-    assert _arm_round({"loop": "gepa"})["search_details"] == {}
+class SearchDetailsTest(unittest.TestCase):
+    def test_search_details_preserve_algorithm_evidence_without_defaults(self):
+        record = _arm_round({"loop": "gepa", "pareto": ["seed", "c1"],
+                             "select_stage": "select.pareto", "best_id": "c1",
+                             "best_score": 0.75, "eval_score": 0.5})
+        assert record["search_details"]["pareto"] == ["seed", "c1"]
+        assert record["search_details"]["select_stage"] == "select.pareto"
+        assert record["best_score"] != record["eval_score"]
+        assert "accepted" not in record["search_details"]
+        assert _arm_round({"loop": "gepa"})["search_details"] == {}
+
+
+if __name__ == "__main__":
+    unittest.main()

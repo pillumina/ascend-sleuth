@@ -1,44 +1,12 @@
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from evolve.workbench_attribution import analyze, binding, catalog, history
 from evolve.trace_source import LocalTraceSource
-
-
-def test_selection_history_and_experiment_binding(tmp_path):
-    traces = tmp_path / "traces"
-    traces.mkdir()
-    trace = traces / "one.yaml"
-    trace.write_text("trace:\n- {action: attribution, component: routing, attribution_kind: execution, evidence: missed}\n", encoding="utf-8")
-    source = LocalTraceSource(tmp_path)
-    selected = catalog(tmp_path, source)["traces"]
-    base = tmp_path / "runtime"
-    first = analyze(tmp_path, base, selected, source)["result"]
-    draft = {"target": "skill", "component": "diagnose.routing_hints",
-             "attribution": {key: first[key] for key in ("id", "snapshotId", "sourceId")}}
-    assert binding(base, draft) == first
-    assert binding(base, {}) is None
-    trace.write_text("trace: []\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="changed"):
-        analyze(tmp_path, base, selected, source)
-    second = analyze(tmp_path, base, catalog(tmp_path, source)["traces"], source)["result"]
-    assert second["regions"] == []
-    assert len(history(base)["results"]) == 2
-    assert binding(base, draft) == first
-    draft["component"] = "diagnose.trace_evidence"
-    with pytest.raises(ValueError, match="region"):
-        binding(base, draft)
-
-
-def test_invalid_selection_writes_no_history(tmp_path):
-    source = LocalTraceSource(tmp_path)
-    for selected in ([], None, [{"id": "../missing", "sha256": "bad"}]):
-        with pytest.raises(ValueError):
-            analyze(tmp_path, tmp_path, selected, source)
-    assert history(tmp_path)["results"] == []
 
 
 def _trace(tmp_path, name="two", body="trace:\n- {action: triage}\n"):
@@ -48,77 +16,121 @@ def _trace(tmp_path, name="two", body="trace:\n- {action: triage}\n"):
     return LocalTraceSource(tmp_path)
 
 
-def test_catalog_reports_recorded_provenance_without_inventing(tmp_path):
-    source = _trace(tmp_path, body=(
-        "summary: \"veomni 性能慢\\n第二行\"\nkb_rev: abc123\nkb_rev_dirty: true\nmodel: m1\n"
-        "detected_platform: A5\nworkload_type: training\nworkload_type_source: evidence\n"
-        "trace:\n- {action: triage}\n- {action: attribution, component: routing}\n"))
-    item = catalog(tmp_path, source)["traces"][0]
-    assert item["title"] == "veomni 性能慢"
-    assert item["knowledgeBase"] == {"rev": "abc123", "dirty": True, "remoteRev": None}
-    facts = {fact["field"]: fact for fact in item["facts"]}
-    assert facts["workload_type"]["trust"] == "verified"
-    assert facts["platform"]["trust"] == "inferred"
-    assert facts["framework"] == {"field": "framework", "value": None,
-                                  "source": "trace_begin 推断", "trust": "unknown"}
-    assert item["recordedAttributions"] == 1
+class WorkbenchAttributionTest(unittest.TestCase):
+    def tmp_path(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return Path(directory.name)
+
+    def test_selection_history_and_experiment_binding(self):
+        tmp_path = self.tmp_path()
+        traces = tmp_path / "traces"
+        traces.mkdir()
+        trace = traces / "one.yaml"
+        trace.write_text("trace:\n- {action: attribution, component: routing, attribution_kind: execution, evidence: missed}\n", encoding="utf-8")
+        source = LocalTraceSource(tmp_path)
+        selected = catalog(tmp_path, source)["traces"]
+        base = tmp_path / "runtime"
+        first = analyze(tmp_path, base, selected, source)["result"]
+        draft = {"target": "skill", "component": "diagnose.routing_hints",
+                 "attribution": {key: first[key] for key in ("id", "snapshotId", "sourceId")}}
+        assert binding(base, draft) == first
+        assert binding(base, {}) is None
+        trace.write_text("trace: []\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            analyze(tmp_path, base, selected, source)
+        second = analyze(tmp_path, base, catalog(tmp_path, source)["traces"], source)["result"]
+        assert second["regions"] == []
+        assert len(history(base)["results"]) == 2
+        assert binding(base, draft) == first
+        draft["component"] = "diagnose.trace_evidence"
+        with self.assertRaisesRegex(ValueError, "region"):
+            binding(base, draft)
+
+    def test_invalid_selection_writes_no_history(self):
+        tmp_path = self.tmp_path()
+        source = LocalTraceSource(tmp_path)
+        for selected in ([], None, [{"id": "../missing", "sha256": "bad"}]):
+            with self.assertRaises(ValueError):
+                analyze(tmp_path, tmp_path, selected, source)
+        assert history(tmp_path)["results"] == []
+
+    def test_catalog_reports_recorded_provenance_without_inventing(self):
+        tmp_path = self.tmp_path()
+        source = _trace(tmp_path, body=(
+            "summary: \"veomni 性能慢\\n第二行\"\nkb_rev: abc123\nkb_rev_dirty: true\nmodel: m1\n"
+            "detected_platform: A5\nworkload_type: training\nworkload_type_source: evidence\n"
+            "trace:\n- {action: triage}\n- {action: attribution, component: routing}\n"))
+        item = catalog(tmp_path, source)["traces"][0]
+        assert item["title"] == "veomni 性能慢"
+        assert item["knowledgeBase"] == {"rev": "abc123", "dirty": True, "remoteRev": None}
+        facts = {fact["field"]: fact for fact in item["facts"]}
+        assert facts["workload_type"]["trust"] == "verified"
+        assert facts["platform"]["trust"] == "inferred"
+        assert facts["framework"] == {"field": "framework", "value": None,
+                                      "source": "trace_begin 推断", "trust": "unknown"}
+        assert item["recordedAttributions"] == 1
+
+    def test_rule_attribution_without_events_points_to_agent(self):
+        tmp_path = self.tmp_path()
+        source = _trace(tmp_path)
+        result = analyze(tmp_path, tmp_path / "rt", catalog(tmp_path, source)["traces"], source)["result"]
+        assert result["status"] == "no_recorded_attribution"
+        assert result["regions"] == [] and result["trust"] == "recorded-evidence"
+
+    def test_rule_attribution_lists_region_files_and_evidence(self):
+        tmp_path = self.tmp_path()
+        source = _trace(tmp_path, body="trace:\n- {action: attribution, component: routing, "
+                                       "attribution_kind: execution, evidence: missed triage}\n")
+        result = analyze(tmp_path, tmp_path / "rt", catalog(tmp_path, source)["traces"], source)["result"]
+        region = result["regions"][0]
+        assert result["status"] == "actionable"
+        assert region["files"] == ["skills/diagnose/SKILL.md"]
+        assert region["evidence"] == [{"traceId": "two", "kind": "execution", "hard": True,
+                                       "evidence": "missed triage"}]
+
+    def test_agent_attribution_round_trip_and_validation(self):
+        tmp_path = self.tmp_path()
+        import json
+        from evolve.workbench_attribution import agent_import, agent_task
+        source = _trace(tmp_path)
+        base = tmp_path / "rt"
+        selected = catalog(tmp_path, source)["traces"]
+        task = agent_task(tmp_path, base, selected, source)
+        assert "diagnose.routing_hints" in task["instruction"]
+        task_id = task["task"]["id"]
+        assert history(base)["pending"][0]["written"] is False
+        with self.assertRaisesRegex(ValueError, "not written"):
+            agent_import(tmp_path, base, task_id, source)
+        output = Path(task["task"]["outputPath"])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps({"regions": [{"region": "nope", "evidence": "x"}]}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unknown region"):
+            agent_import(tmp_path, base, task_id, source)
+        output.write_text(json.dumps({"summary": "路由漏问", "regions": [
+            {"region": "diagnose.routing_hints", "evidence": "step 1 未追问负载", "confidence": 0.7,
+             "traces": ["two"], "change": "补追问顺序"}]}), encoding="utf-8")
+        result = agent_import(tmp_path, base, task_id, source)["result"]
+        assert result["engine"] == "agent" and result["trust"] == "agent-inferred"
+        assert result["regions"][0]["change"] == "补追问顺序"
+        assert result["regions"][0]["evidence"][0]["traceId"] == "two"
+        assert history(base)["pending"] == []
+        with self.assertRaisesRegex(ValueError, "already imported"):
+            agent_import(tmp_path, base, task_id, source)
+        draft = {"target": "skill", "component": "diagnose.routing_hints",
+                 "attribution": {key: result[key] for key in ("id", "snapshotId", "sourceId")}}
+        assert binding(base, draft)["id"] == result["id"]
+
+    def test_agent_import_rejects_trace_changed_after_task(self):
+        tmp_path = self.tmp_path()
+        from evolve.workbench_attribution import agent_import, agent_task
+        source = _trace(tmp_path)
+        base = tmp_path / "rt"
+        task = agent_task(tmp_path, base, catalog(tmp_path, source)["traces"], source)["task"]
+        (tmp_path / "traces" / "two.yaml").write_text("trace: []\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            agent_import(tmp_path, base, task["id"], source)
 
 
-def test_rule_attribution_without_events_points_to_agent(tmp_path):
-    source = _trace(tmp_path)
-    result = analyze(tmp_path, tmp_path / "rt", catalog(tmp_path, source)["traces"], source)["result"]
-    assert result["status"] == "no_recorded_attribution"
-    assert result["regions"] == [] and result["trust"] == "recorded-evidence"
-
-
-def test_rule_attribution_lists_region_files_and_evidence(tmp_path):
-    source = _trace(tmp_path, body="trace:\n- {action: attribution, component: routing, "
-                                   "attribution_kind: execution, evidence: missed triage}\n")
-    result = analyze(tmp_path, tmp_path / "rt", catalog(tmp_path, source)["traces"], source)["result"]
-    region = result["regions"][0]
-    assert result["status"] == "actionable"
-    assert region["files"] == ["skills/diagnose/SKILL.md"]
-    assert region["evidence"] == [{"traceId": "two", "kind": "execution", "hard": True,
-                                   "evidence": "missed triage"}]
-
-
-def test_agent_attribution_round_trip_and_validation(tmp_path):
-    import json
-    from evolve.workbench_attribution import agent_import, agent_task
-    source = _trace(tmp_path)
-    base = tmp_path / "rt"
-    selected = catalog(tmp_path, source)["traces"]
-    task = agent_task(tmp_path, base, selected, source)
-    assert "diagnose.routing_hints" in task["instruction"]
-    task_id = task["task"]["id"]
-    assert history(base)["pending"][0]["written"] is False
-    with pytest.raises(ValueError, match="not written"):
-        agent_import(tmp_path, base, task_id, source)
-    output = Path(task["task"]["outputPath"])
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps({"regions": [{"region": "nope", "evidence": "x"}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="unknown region"):
-        agent_import(tmp_path, base, task_id, source)
-    output.write_text(json.dumps({"summary": "路由漏问", "regions": [
-        {"region": "diagnose.routing_hints", "evidence": "step 1 未追问负载", "confidence": 0.7,
-         "traces": ["two"], "change": "补追问顺序"}]}), encoding="utf-8")
-    result = agent_import(tmp_path, base, task_id, source)["result"]
-    assert result["engine"] == "agent" and result["trust"] == "agent-inferred"
-    assert result["regions"][0]["change"] == "补追问顺序"
-    assert result["regions"][0]["evidence"][0]["traceId"] == "two"
-    assert history(base)["pending"] == []
-    with pytest.raises(ValueError, match="already imported"):
-        agent_import(tmp_path, base, task_id, source)
-    draft = {"target": "skill", "component": "diagnose.routing_hints",
-             "attribution": {key: result[key] for key in ("id", "snapshotId", "sourceId")}}
-    assert binding(base, draft)["id"] == result["id"]
-
-
-def test_agent_import_rejects_trace_changed_after_task(tmp_path):
-    from evolve.workbench_attribution import agent_import, agent_task
-    source = _trace(tmp_path)
-    base = tmp_path / "rt"
-    task = agent_task(tmp_path, base, catalog(tmp_path, source)["traces"], source)["task"]
-    (tmp_path / "traces" / "two.yaml").write_text("trace: []\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="changed"):
-        agent_import(tmp_path, base, task["id"], source)
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 
 - **查看只读**：实验、试跑与事件只从 RSIStore 读；运行登记与 state 只读实验配置包里的文件。
 - **准备写在授权检出内**：只写 `sleuth.config.yaml`、既有 `config/rsi/recipes/*.yaml`
-  与运行时 `.s2-replay/evolve/workspace/{prep,backups,locks}`。不写 `knowledge/`、`proposals/`、
+  与运行时 `.s2-replay/evolve/workspace/{prep,backups,locks,validation,attributions}`。不写 `knowledge/`、`proposals/`、
   `traces/`，也不写公共静态页。
 - **数据只来自 RSIStore 与实验配置包**：host 经 shell 跑 `scripts/rsi_observatory.py` 与
   `scripts/rsi_prep.py`；插件不读 `rsi-events.jsonl`，也不读 `proposals.jsonl` /
@@ -16,13 +16,15 @@ DSH 插件：左侧栏一个「实验台」图标，主区一整页。它读取�
 
 | 区域 | 内容 |
 |---|---|
+| 开始 | 默认页。按实验人员的问题给入口（有 Trace 想知道改哪里、已知道改什么、找材料、看过程、看 Proposal、比较、从历史版本继续），每个入口落到下面某个视图；下方列最近四条运行 |
+| 归因分析 | 归因是可选前置步骤。Trace 列表带 header 里已记录的来源与版本（`kb_rev`、dirty、model、平台、框架、负载类型），可信程度按 #670 的三档标注（现场核过 / 工程师说过 / 推断），缺的写未记录。「用已记录的归因分析」只读 trace 里的 attribution 事件；没有事件时交给 Agent：生成任务卡、新建会话填入，Agent 把 `rsi.apply_attribution` 形状的 JSON 写到运行时 inbox，页面「导入 Agent 结果」时复用同一校验并重核 trace 摘要。结果卡给推荐区域、对应文件、证据与置信度，Agent 结果标「需要人复核」；「用这个区域新建实验」把区域与归因引用带进新建实验，生成时校验并把归因材料写进 manifest |
 | 运行记录 | 顶部整宽「运行记录」区块：标题带条数，筛选「全部 / 算法试跑 / 验证实验 / 进行中」放在标题行；下面四列表（类型 / 记录 / 结果 / 时间），一行一条，纵向滚动，点行看详情。标题右侧「?」展开算法试跑、验证实验、进行中与证据不足的术语说明；模式 tab、筛选 chip、记录类型与对比选择器带悬停说明。算法试跑给运行身份、停止原因、primary score 与 candidate 数；验证实验给提案号、target 与判定；进行中给算法、阶段、current arm、当前动作、决策数与开始时间，预算写成文字上限 |
 | 进行中 | 来自实验配置包里的运行登记（执行实验的 Agent 跑 `arms init` 写入 state 路径与实验配置包 id），Agent 跑完 `arms result` 写记录后自动转为算法试跑；面板只读状态，不驱动状态机 |
 | 验证实验 | 从算法试跑选来源记录与 candidate，优先从搜索 state 读候选正文；读不到时按页内指引粘贴，并用 sha256 与 `text_digest` 比对。页面先按长度与目标文件比例区分“完整替换文本 / 搜索短提示”：完整文本走自动 proposal（`old_text` 取来源提交的目标文件，用户确认后生成）；短提示不直接当补丁，而是生成扩写任务，让 Agent 读目标文件写出完整 `proposal.json`，页面再读回展示 diff 并让用户确认。之后选 evaluation active 样本、输出目录，judge / runner / policy 可留空，生成 `validation.json` 与指令，再用「新建会话并填入指令」交给 Agent 跑 `experiment flow`。面板不直接执行 runner 或 judge |
-| 概览 | 判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
-| 算法试跑 | 停止原因、candidate pool（arm、parent candidate、均分、文本摘要）、数据集与消耗；不显示判定卡 |
+| 概览 | 最上方是改动摘要卡：改了哪些文件的哪一段（取自 Diff 的 hunk 与上下文标题）、依据、预期收益（标「未经验证」）与实际评估（只取已记录判定）；其后是判定摘要、七阶段派生视图、判定卡（原因、配对 b/c/n、p 值、alpha_eff、成本、约束）、来源与评分（评分定义、来源三元组、PR 快照、未记录项）、执行与回滚 |
+| 算法试跑 | 演进过程：每个实验臂按 parent 画候选谱系，方块是逐样本得分，标最终最优 / Pareto / 当前活动候选，给选择器、生成阶段、预算用量与停止原因；搜索后额外评估单独一行，样本参与过搜索时明说不独立。Pareto、接受次数、额外评估等指标可展开「是什么 / 怎么算 / 为什么重要 / 如何影响选择」。其后是「这次实验能信几分」：材料、知识库版本、算法、模型、评分定义、种子、改动、结论逐项标已记录 / 部分 / 未记录。候选明细表与原始阶段字段折叠 |
 | 事件 | `history()` 的事件流，按 kind 过滤，点开看原始 `data`（长字符串按 4KB 截断） |
-| 对比 | 选两条历史记录（算法试跑或验证实验）做横向比较。条件表按算法、配置参数、Seed、数据集、实验材料、约束与评分判定分组，优先读各自的实验配置包，没有实验配置包时回退到事件里的 `spec_snapshot` / `config_snapshot`；不同项加深底色，来源标「实验配置包快照 / 记录快照 / 未记录」。结果表复用 RSI 已登记的指标与记录读数（Score、Case Hit、Root Cause、Fix、Safety、Routing、Follow-ups、tokens、调用次数、耗时、配对 b/c/n 等），给原始值与差值、变化率；柱状图画两次读数，折线图画共同样本分数与 candidate 得分序列。缺失或不可比的指标单独列出，不推算 |
+| 对比 | 「能否判断差异显著」：只有两条验证记录、评分定义一致、逐样本集合与内容摘要一致时才给配对差值的置信区间（0/1 评分再给单侧精确 McNemar p），否则列出不能判断的原因；结果表每个指标可展开说明。选两条历史记录（算法试跑或验证实验）做横向比较。条件表按算法、配置参数、Seed、数据集、实验材料、约束与评分判定分组，优先读各自的实验配置包，没有实验配置包时回退到事件里的 `spec_snapshot` / `config_snapshot`；不同项加深底色，来源标「实验配置包快照 / 记录快照 / 未记录」。结果表复用 RSI 已登记的指标与记录读数（Score、Case Hit、Root Cause、Fix、Safety、Routing、Follow-ups、tokens、调用次数、耗时、配对 b/c/n 等），给原始值与差值、变化率；柱状图画两次读数，折线图画共同样本分数与 candidate 得分序列。缺失或不可比的指标单独列出，不推算 |
 | 新建实验 | 五步：算法与目标、配置、种子、样本、检查与生成。顶部「从实验配置包恢复」列出最近 10 个本地实验配置包；应用只还原草稿，不自动生成。算法下拉分「搜索循环」与「非原生策略」；原生循环生成 `experiment.yaml`、`seed.txt`、`policy.yaml`、`protocol.md`、`AGENT-TASK.md`、`effective-config.json`、`manifest.json`，非原生策略只生成独立任务卡与场景文件，不生成 `ExperimentSpec`。生成后只给一条完整执行指令：可新建对话 Session 并填入其输入框，也可复制；页面不再提供建实验状态、取下一个动作、回写 evaluate/reflect/merge/optimize 结果等逐步按钮 |
 | 资源管理 | 样本一览（id、用途/状态、来源库，可预览）、算法一览（搜索循环 + proposal policy；AlphaEvolve 标 `proposal policy / non-native`）与实验配置包一览（id、类型、创建时间、算法/策略、target、状态；可看概览或应用到新建实验）；「接入样本」生成 `sample` 命令、「接入算法」生成给 agent 的任务卡，都只填入输入框，不写库、不改代码 |
 
@@ -81,7 +83,8 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
 - 查看桥脚本只接受 `list`、`detail` 与 `compare`，`experimentId` / `experimentA` /
   `experimentB` 在 host 先按 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 校验，再以固定参数拼进命令行；
   两条对比记录必须不同。
-- 准备动作在 host 先过白名单（`bootstrap` / `read` / `validate` / `save` / `seed-files` /
+- 准备动作在 host 先过白名单（`traces` / `attribute` / `attributions` / `attribution-task` /
+  `attribution-import` / `proposal-compare` / `candidate-fork` / `bootstrap` / `read` / `validate` / `save` / `seed-files` /
   `seed-slice` / `effective` / `materials` / `protocol` / `generate` / `preps` / `prep-load` /
   `runs` / `candidate-read` / `validation-save` / `validation-task` / `validation-read` /
   `validation-finalize`），payload 写临时文件后交给
@@ -92,10 +95,23 @@ plugin_manager install_bundle(target: "<本目录绝对路径>")
   `scripts/rsi_prep.py` 里，host 不做第二套校验。
 - 不写 `knowledge/`、`postmortems/`、`proposals/`、`traces/`，也不写 store 与公共静态页。
 
+## 本地开发与验收
+
+不装 DSH 也能在浏览器里跑真实的 host 与 client：
+
+```
+node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8765
+```
+
+替身复用 `host/index.js` 的 `apply()` 与同一组 Python 桥，只把 DSH 的 shell / webServer 换成
+Node 实现；数据读写都在本检出的 `.s2-replay/evolve`，所以在 worktree 里起就与主检出隔离。
+「新建会话」没有真实 Agent，指令显示在页面右下角，供人工复制。
+
 ## 验证
 
 ```
-python3 -m unittest tests.self_evolution.test_rsi_observatory tests.self_evolution.test_rsi_prep -v
+python3 -m unittest tests.self_evolution.test_rsi_observatory tests.self_evolution.test_rsi_prep \
+  tests.self_evolution.test_workbench_attribution tests.self_evolution.test_workbench_views -v
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
 python3 scripts/rsi_observatory.py list --json

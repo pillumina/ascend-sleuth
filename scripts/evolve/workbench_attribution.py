@@ -32,7 +32,7 @@ SUMMARY_LIMIT = 160
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _source(root, source):

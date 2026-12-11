@@ -838,3 +838,91 @@ test('缺口列表可读', () => {
   assert.match(text, /已回滚/)
   assert.match(text, /实验编号重复/)
 })
+
+test('开始页按实验人员的问题给入口，每个入口落到已有视图', () => {
+  const { plugin } = loadPlugin()
+  const { HomePanel, SCENARIOS, MODES } = plugin.__test
+  const modes = MODES.map((item) => item.id)
+  for (const item of SCENARIOS) assert.ok(modes.includes(item.mode), item.id + ' 落到未知视图')
+  assert.equal(modes[0], 'home')
+  const text = textOf(HomePanel({ records: [], onGo() {}, onOpenRecord() {} }))
+  assert.match(text, /我有 Trace/)
+  assert.match(text, /我已经知道要改什么/)
+  assert.match(text, /还没有运行记录/)
+})
+
+test('改动摘要把预期收益与实际评估分开，缺评估时明说', () => {
+  const { plugin } = loadPlugin()
+  const { ProposalGlance } = plugin.__test
+  const change = {
+    basis: 'recorded-diff', description: '补追问', headline: '改动 a.md，1 处：新增 2 行，删除 1 行',
+    locations: [{ file: 'a.md', line: 3, section: '## 路由', added: 2, removed: 1, newSymbols: [] }],
+    why: [], expected: 'case_hit 提升', evaluation: null,
+  }
+  const pending = textOf(ProposalGlance({ change }))
+  assert.match(pending, /「## 路由」/)
+  assert.match(pending, /提案作者的预期，未经验证/)
+  assert.match(pending, /还没有独立评估结论/)
+  const judged = textOf(ProposalGlance({ change: Object.assign({}, change, {
+    evaluation: { decision: 'accept', paired: { b: 4, c: 0, n: 12 }, reason: '' },
+  }) }))
+  assert.match(judged, /通过（b=4，c=0，n=12）/)
+  assert.match(textOf(ProposalGlance({ change: { basis: 'missing' } })), /没有记录 Diff/)
+})
+
+test('演进过程按 parent 画谱系，标 Pareto 与最优，并指出非独立的额外评估', () => {
+  const { plugin } = loadPlugin()
+  const { EvolutionView, armLineage } = plugin.__test
+  const candidates = [
+    { arm: 'gepa', candidate_id: 'seed', parent: null, mean_score: 0.25, scores: { a: 0, b: 1 } },
+    { arm: 'gepa', candidate_id: 'c2', parent: 'c1', mean_score: 1, scores: { a: 1, b: 1 } },
+    { arm: 'gepa', candidate_id: 'c1', parent: 'seed', mean_score: 0.5, scores: { a: 1, b: 0 } },
+  ]
+  assert.equal(JSON.stringify(armLineage(candidates).map((row) => [row.item.candidate_id, row.depth])),
+    JSON.stringify([['seed', 0], ['c1', 1], ['c2', 2]]))
+  const text = textOf(EvolutionView({ search: { candidates, rounds: [{
+    arm: 'gepa', loop: 'gepa', best_id: 'c2', stop_reason: 'budget', eval_score: 1,
+    budget: { target_runs: 12, used: { target_runs: 12 } },
+    search_details: { pareto: ['c2'], select_stage: 'select.pareto', eval_role: 'dev', eval_scores: { a: 1 } },
+  }] }, guide: {} }))
+  assert.match(text, /最终最优/)
+  assert.match(text, /Pareto/)
+  assert.match(text, /不是独立评估/)
+  assert.match(text, /目标执行 12 \/ 12/)
+})
+
+test('配对统计不可用时列出原因，不给区间', () => {
+  const { plugin } = loadPlugin()
+  const { CompareStats } = plugin.__test
+  const text = textOf(CompareStats({ stats: { available: false, reasons: ['样本内容版本缺失或不同'], note: '探索性' } }))
+  assert.match(text, /不能做可靠判断/)
+  assert.match(text, /样本内容版本缺失或不同/)
+  assert.doesNotMatch(text, /置信区间/)
+})
+
+test('可信度面板把缺失项标成未记录，不补值', () => {
+  const { plugin } = loadPlugin()
+  const { TrustPanel } = plugin.__test
+  const text = textOf(TrustPanel({ trust: { level: 'low', warnings: ['这是搜索记录'], items: [
+    { key: 'model', label: '模型', value: null, state: 'missing', note: '' },
+    { key: 'algorithm', label: '算法与版本', value: 'gepa v2', state: 'recorded', note: '' },
+  ] } }))
+  assert.match(text, /关键信息缺失/)
+  assert.match(text, /模型 未记录/)
+  assert.match(text, /gepa v2/)
+})
+
+test('Agent 归因结果标明需要复核，并给出文件与证据入口', () => {
+  const { plugin } = loadPlugin()
+  const { AttributionResult } = plugin.__test
+  const text = textOf(AttributionResult({ onUse() {}, onAgent: null, result: {
+    engine: 'agent', trust: 'agent-inferred', status: 'actionable', createdAt: '', summary: '路由漏问',
+    regions: [{ region: 'diagnose.routing_hints', confidence: 0.6, files: ['skills/diagnose/SKILL.md'],
+      description: 'triage', evidence: [{ traceId: 't1', kind: 'agent', evidence: 'step 2' }] }],
+    materials: [{ id: 't1', sha256: 'abc', knowledgeBase: { rev: 'r1', dirty: false } }],
+  } }))
+  assert.match(text, /Agent 推断，需要人复核/)
+  assert.match(text, /置信 60%/)
+  assert.match(text, /skills\/diagnose\/SKILL.md/)
+  assert.match(text, /KB r1/)
+})

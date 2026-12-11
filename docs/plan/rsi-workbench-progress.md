@@ -6,59 +6,55 @@
 
 ## 目标与完成判据
 
-完成面向实验人员的本地工作台：Trace 归因、材料选择、直接创建实验、执行、Proposal 版本比较与派生、指标解释、独立评估和实验比较均有可用入口。真实 DSH 界面完成两条端到端验收；模拟执行只能证明连接正确，不能证明算法收益。
+完成面向实验人员的本地工作台：Trace 归因、材料选择、直接创建实验、执行、Proposal 版本比较与派生、指标解释、独立评估和实验比较均有可用入口。浏览器里跑真实 host 与桥脚本完成两条端到端流程；合成评分的执行只能证明连线正确，不能证明算法收益。
 
 ## 现状
 
-工作区为 `D:/working/ascend-sleuth-wt-rsi-migrate`，分支为 `rsi/workbench-ia`。主检出目录有其他未提交文件，不修改。此前提交 `7c1e207a` 修复 Trace 读取版本变化，`05101143` 增加独立归因页面、历史结果与实验包来源绑定，均已推送。
+工作区为 `D:/working/ascend-sleuth-wt-rsi-migrate`，分支为 `rsi/workbench-ia`。界面入口改为「开始」页，按实验人员的问题落到归因、新建实验、运行记录、候选验证、对比与资源六个视图。
 
-已读四份 RFC 和本地归因、Region、准备桥、DSH 界面。上游 `origin/main` 已 fetch，但完整算法与 RSI Plan 差异检查尚未完成。归因目前只抽取已有 attribution 事件，不是 Agent 推断；未知环境和历史版本没有补造。
+本地验收用 `dsh-plugins/dsh-rsi-observatory/dev/serve.mjs`：它复用 `host/index.js` 的 `apply()` 与同一组 Python 桥，不装 DSH 也能在浏览器里操作。2026-12-11 在该替身上走通的流程与结果见下表；数据是主检出运行时目录的拷贝加本次生成的记录。
 
-现有验证：准备/归因 Python 测试 55 项通过，DSH host/client 测试 53 项通过，测试跨平台检查通过。未完成真实 DSH 界面验收，不能将静态渲染测试当作交互验收。
+| 流程 | 实际操作 | 结果 |
+|---|---|---|
+| Trace → 归因 | 选两条真实 trace，规则归因 | 正确报告「没有已记录的归因事件」，给 Agent 入口 |
+| Agent 归因 | 生成任务卡；按 veomni trace 第 3 步原文写回 JSON；导入 | 结果标「Agent 推断，需要人复核」，区域、文件、证据、置信度显示正确 |
+| 归因 → 实验配置 | 「用这个区域新建实验」，选 GEPA、种子、4 个样本，生成 | 区域预选；manifest 的 `attribution` 带 engine、trust 与两条 trace 材料 |
+| 执行 | 用脚本按真实 `experiment arms` 状态机取动作、回写合成评分 | 搜索记录入库；演进视图显示 seed→c1→c2、Pareto、预算 12/12，并提示额外评估样本参与过搜索 |
+| 从历史版本继续 | 候选验证里选 c1，「以此候选新建演进实验」 | 新建实验显示来源实验、候选与摘要 |
+| 直接创建实验 | 开始页「我已经知道要改什么」，「从空白开始」后可恢复 | 两个按钮行为正确 |
+| Proposal 摘要与版本 | 打开真实验证记录 iBMC 修复 | 摘要卡给 3 处改动位置、新增函数、预期与实际判定；两版本 Diff 可比较 |
+| 对比与显著性 | 比较两条真实验证记录 | 列出不能判断的五条原因，不给区间；正向路径由单元测试覆盖 |
 
 ## 工作项
 
 | 工作 | 状态 | 完成判据与依赖 |
 |---|---|---|
-| Trace 版本校验 | 已落地 | `test_trace_attribution.py` 验证读取期间变化被拒绝 |
-| 独立规则归因与历史 | 已落地 | `test_workbench_attribution.py` 验证历史保留、区域绑定；界面仍待验收 |
-| 归因体验补齐 | 蓝图 | 结构化证据、文件与 Region、刷新、Agent/RSI Plan 复用；处理 localStorage 失败和草稿覆盖 |
-| 数据契约与来源 | 蓝图 | 检查 Trace/Sample/Proposal/Run/Evaluation 的身份、版本、隐私与远端替换接口 |
-| Proposal 摘要 | 蓝图 | 真实 Diff 摘要，区分预期与评估；缺失明确显示 |
-| Proposal 版本管理 | 蓝图 | 历史、真实 parent、版本 Diff、从旧候选派生且保留来源；不伪造恢复能力 |
-| 算法指标与过程 | 蓝图 | 检查 GEPA/SkillOpt/ReAPO/LOO/AlphaEvolve 实际机制；展示选择依据、成本、停止原因 |
-| 实验比较 | 蓝图 | 复用现有统计与 Decision，条件不一致或样本不足时不判优 |
-| 持久化与界面重构 | 蓝图 | 明确导航、核心信息优先、保留准备包与配置功能，真实交互验收 |
-| 交付 | 蓝图 | Code Review、相关 CI 检查、两条完整流程验收、启动说明、推送分支 |
+| Trace 版本校验 | 已落地 | `test_trace_attribution.py` |
+| 独立归因与历史 | 已落地 | 规则与 Agent 两条来源，`test_workbench_attribution.py`；浏览器流程已走通 |
+| 数据契约与来源 | 已落地（本地） | `TraceDoc.header` 经 `TraceSource` 提供；trace 材料与记录可信度（`trust_summary`）只报已记录值；远端源仍按 #667 实现同一 Protocol |
+| Proposal 摘要 | 已落地 | `proposal_change_summary` 按 hunk 行数解析，预期与已记录评估分开；`test_workbench_views.py` |
+| Proposal 版本管理 | 部分 | 版本列表、两版本 Diff、候选派生已有；从 Proposal 版本（非搜索候选）派生新实验与回退实际改动未做，见下 |
+| 算法指标与过程 | 已落地 | `METRIC_GUIDE` 与演进视图；ReAPO / SkillOpt 的展示只用记录字段，未在真实记录上验收 |
+| 实验比较 | 已落地 | `comparison_statistics` 复用 `evolve.statistics`；条件不足时只列原因 |
+| 持久化与界面重构 | 已落地 | 草稿经页面内存交接，存储不可用时提示，被替换的草稿可恢复 |
+| 交付 | 进行中 | 推送分支；真实 DSH 桌面版与真实模型执行未验收 |
 
-## 顺序与理由
+## 未完成与阻塞
 
-最新要求：继续实现，暂不做界面或端到端验收；代码级测试仍执行。当前补上 `proposal-compare` 准备接口和版本面板操作：通过 RSIStore 精确事件 ID 读同一 Proposal 的两个快照，优先比较同一文件的完整 candidate.new_text，否则明确降为补丁文本比较；提供内容摘要、空缺和大小上限处理。`test_proposal_compare.py` 两项通过；准备及过程字段测试 49 项、client 35 项通过。
-
-已将上一轮未提交的算法过程改动纳入本轮：`_arm_round.search_details` 保留 GEPA Pareto/选择器、SkillOpt 接受次数/批次、ReAPO 活动候选及补评字段；SearchMechanism 分开显示搜索均分与额外评估分。validation 与 hint 保存来源 Arm。额外评估不自动宣称独立。真实 DSH 中曾确认新算法说明可显示，但用户按 Esc 停止，此后不继续 UI 操作，且最新指令要求暂不验收。
-
-下一步直接实现统计比较接口，复用 `evolve.statistics` 和已有 Decision；检查 `_comparability`、`_snapshot_checks` 及样本内容摘要，在条件不足时不输出显著性或优劣结论。之后改进归因证据展示和来源绑定、草稿持久化；不要重新从候选修复开始。还需检查 Proposal 比较的跨文件/缺末尾换行边界、补前端交互测试；当前并未完成整体需求。
-
-最新续接修复多 Arm 候选身份：UI 以 `(arm, candidate_id)` 去重和选择，读取及派生请求带 arm；后端限定已完成 arm_results 或当前 loop，对未限定且正文不同的同名候选拒绝读取。parentCandidate 保留 arm。准备与派生原测试 49 项通过，新增作用域测试后派生测试 2 项、client 35 项通过。尚需对真实多 Arm state 做界面验收，验证提案写入路径也完整携带 arm，检查完成臂是否保留全部候选正文。下一步继续这些验证，再做版本 Diff 和算法指标；整体重构未完成。
-
-最新续接实现 `candidate-fork` 准备桥动作，候选选择页可将已读候选正文作为新实验种子。新 manifest 保存 parentCandidate 的实验、候选、摘要、目标与来源提交；生成时重读候选并验证内容与目标，恢复准备包保留关联。不支持文本候选派生到 policy 场景，明确拒绝。原 state 不修改。测试入口 `test_candidate_fork.py`；原准备测试 48 项、DSH 测试 53 项通过。仍需真实界面验收、多个 arm 同名候选歧义检查，以及完整来源契约审查。下一步先解决候选读取按 arm 定位，再完成真正版本 Diff、算法指标和比较。
-
-2026-12-11 续接：`proposal_versions` 从 RSIStore 已读事件投影同一 Proposal 的历史快照，保留重复内容对应的不同事件，不推断父子关系；详情界面增加两侧版本选择、补丁、实验及判定。当前是补丁并列查看，尚未实现版本间正文 Diff 或历史 Candidate 派生。新增测试覆盖相同/不同产物哈希与不存在的 Proposal。初测缺少 hashlib 引用已改为复用 `sha256_text`，必须以修复后的测试结果为准。
-
-下一步优先实现历史候选派生：复用 `action_candidate_read` 读取完整正文与 digest，选择历史候选后生成新的草稿并在 manifest 保存 source experiment/candidate/digest，禁止覆盖原实验。随后补真正的两版本 Diff 和界面交互测试。版本 UI 在 `ProposalVersions`，记录契约在 `proposal_versions`。
-
-本轮新增 `proposal_change_summary`，在 detail 响应的 Proposal 上附实际 Diff 行数与有界摘录；界面优先显示摘要、预期收益，完整 Diff 仍可展开。该实现还不是完整自然语言解释或版本管理。新增测试为 `test_proposal_change_summary.py`，覆盖缺失、截取和类似文件头的正文；Observatory 原有 36 项测试与 10 个子测试、client 35 项测试通过。下一轮直接接版本接口，候选模块实际路径为 `scripts/evolve/candidate.py`（不是 candidates.py）。
-
-下一步直接继续 Proposal 摘要和版本读侧接口，入口为 `scripts/rsi_observatory.py:build_detail`、`scripts/rsi_prep.py:action_candidate_read` 和 `dsh-plugins/dsh-rsi-observatory/lib/client.js:ProposalPanel`。先读取现有 Candidate/Archive/RSIStore 契约，再接版本 UI；不要仅增加一套独立历史存储。
-
-随后核对算法实现与指标，再改比较和整体导航。最后启动实际 DSH 或可验证的本地界面做交互验收，不能用测试数量替代用户流程。
-
-相关测试命令：`python -m pytest tests/self_evolution/test_rsi_prep.py tests/self_evolution/test_rsi_observatory.py tests/self_evolution/test_workbench_attribution.py tests/self_evolution/test_trace_attribution.py -q`；DSH 测试：`node --test dsh-plugins/dsh-rsi-observatory/test/*.test.mjs`。
+- 真实算法执行与验证实验（`experiment flow`）需要诊断模型、runner 与 judge，本机没有；验收用的是合成评分。
+- 从 Proposal 版本派生新实验：`rsi_prep.generate` 只校验与记录 `parentCandidate`，若接受 Proposal 版本作种子，需先在 manifest 增加对应字段与生成时校验，否则派生关系不可追溯，因此本轮没有开放。
+- 回退实际改动：工作台只给建议，不改仓库；回退仍走 `candidate rollback` 或 Git。
+- 旧记录普遍缺评分定义、模型与样本内容摘要，可信度显示为「关键信息缺失」，这是记录本身的缺口，不补填。
+- DSH 插件的 node 测试不在 `kb-checks.yml` 里。
 
 ## 明确不做
 
 不自动合入 main，不上传原始 Trace，不伪造未知版本或可信度。不另建搜索引擎和统计判定框架，因为现有底层已经承担这些职责。
 
-## 风险与触发条件
+## 相关命令
 
-没有真实模型或 DSH 运行环境时，记录具体缺少的能力与实际验证范围；不能称真实算法验收通过。预算限制时更新本文件的当前改动、测试结果和下一步，提交已检查的实现后再结束。
+```
+python -m unittest discover -s tests/self_evolution -t .
+node --test dsh-plugins/dsh-rsi-observatory/test/*.test.mjs
+node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8765
+```

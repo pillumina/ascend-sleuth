@@ -950,7 +950,8 @@ def trust_summary(data: Dict[str, Any]) -> Dict[str, Any]:
     artifact = dict_of(proposal.get("artifact"))
     evaluation = evaluation_of(data)
     paired = dict_of(evaluation.get("paired")) if evaluation else {}
-    seed = text_of(data.get("random_seed"))
+    raw_seed = data.get("random_seed")
+    seed = str(raw_seed) if isinstance(raw_seed, int) and not isinstance(raw_seed, bool) else text_of(raw_seed)
 
     def item(key, label, value, state, note=""):
         return {"key": key, "label": label, "value": value, "state": state, "note": note}
@@ -2013,7 +2014,7 @@ def _build_result_metrics(selected: List[Dict[str, Any]],
         ("cost.calls", "cost", None, ""),
         ("cost.ms", "cost", None, ""),
         ("paired.b", "paired", "high", "candidate 独家胜出的样本数"),
-        ("paired.c", "paired", "high", "baseline 独家胜出的样本数"),
+        ("paired.c", "paired", "low", "baseline 独家胜出的样本数"),
         ("paired.n", "paired", "high", "成对样本数"),
         ("usage.target_runs", "usage", "low", "搜索记录的已用目标执行次数"),
         ("usage.worker_calls", "usage", "low", "搜索记录的 worker 调用次数"),
