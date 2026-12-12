@@ -715,6 +715,49 @@ section('[知识库 · 客户端] 已有读数时重读失败：这次的失败�
     '读数与开关来源仍是上次读到的')
 }
 
+section('[知识库 · 客户端] 落盘缓存有时间：首屏加载中先标「上次同步读数 · 刷新中」')
+{
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: true, at: minutesAgo(3) }),
+    'ascend-kb-sync-show': () => new Promise(() => {}),  // 全量读数不回：停在加载中
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-kb-sync-cached'), '进页先问上次读数时间',
+    JSON.stringify(calls.map(c => c.endpoint)))
+  check(text.indexOf('上次同步读数') >= 0 && text.indexOf('刷新中') >= 0,
+    '加载中先说明有过上次读数、正在更新', text.slice(0, 300))
+  check(text.indexOf('今天') >= 0 || text.indexOf('昨天') >= 0, '上次读数时间照实显示', text.slice(0, 300))
+  check(countClass(tree, 'sleu-kb-bar') > 0, '读数位仍是占位条（不拿缓存时间冒充读数）')
+  check(text.indexOf('v1a2b3c') < 0, '不把只有时间戳的缓存当成完整读数上屏')
+}
+
+section('[知识库 · 客户端] 没有落盘缓存：加载中不编「上次读数」')
+{
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-sync-show': () => new Promise(() => {}),
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('正在读取本机状态') >= 0, '没有缓存就只说正在读取', text.slice(0, 200))
+  check(text.indexOf('上次同步读数') < 0 && text.indexOf('刷新中') < 0,
+    '不编「上次读数 · 刷新中」', text.slice(0, 200))
+}
+
+section('[知识库 · 客户端] 落盘缓存读全量失败：各自的说法不变')
+{
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: true, at: minutesAgo(5) }),
+    'ascend-kb-sync-show': () => Promise.reject(new Error('重读没跑起来')),
+  })
+  const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('读取失败：重读没跑起来') >= 0 && !!findButton(tree, '重试'),
+    '首次进页失败仍走「读取失败」那条', text.slice(0, 240))
+  check(text.indexOf('上次同步读数') < 0, '读数没读到就不留「刷新中」提示', text.slice(0, 300))
+}
+
 section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
 {
   // 端点可达但报失败：与首屏整条读取失败同一套说法，提示条给端点自己的原因与原文。
@@ -1247,7 +1290,7 @@ const failStdout = (exitCode, stderr, timedOut) => ({
   exitCode, stdout: { text: '' }, stderr: { text: stderr }, timedOut: !!timedOut,
 })
 
-async function bootHost(plan) {
+async function bootHost(plan, fsSvc) {
   const mod = await import(HOST_URL + '?host=' + (importSeq += 1))
   const shell = makeShell(plan)
   const record = { route: null }
@@ -1260,6 +1303,7 @@ async function bootHost(plan) {
       if (name === 'connection') return { requestRejection: () => undefined }
       if (name === 'sessions') return sessions
       if (name === 'shell') return shell
+      if (name === 'fs') return fsSvc
       return undefined
     },
     tools: { register() { return () => {} } },
@@ -1367,6 +1411,7 @@ function defaultPlan(overrides) {
     if (/pr_status\.py --set-sync/.test(command)) return map['pr_status --set-sync'](command)
     if (/pr_status\.py --set-identity/.test(command)) return map['pr_status --set-identity'](command)
     if (/pr_status\.py --json/.test(command)) return map['pr_status --json'](command)
+    if (/kb_sync\.py --cached/.test(command)) return map['kb_sync --cached'](command)
     if (/kb_sync\.py --show/.test(command)) return map['kb_sync --show'](command)
     if (/kb_sync\.py --merge/.test(command)) return map['kb_sync --merge'](command)
     return failStdout(1, 'unexpected command: ' + command)
@@ -1811,6 +1856,54 @@ section('[知识库 · host] 合并失败：网络原因 / 缓存跳过 / 旧脚
 // 断言里用到的产物必须真的存在（防止只测了源码、没测装进 profile 的那份）。
 readFileSync(join(ROOT, 'lib', 'index.js'), 'utf8')
 readFileSync(join(ROOT, 'lib', 'client.js'), 'utf8')
+
+section('[知识库 · host] 读数缓存：三段并行、cached 端点只跑一次快查')
+{
+  // 三段子进程互不依赖：kb_sync 这段故意拖 30ms。并行的判据用命令顺序：串行实现里
+  // kb_sync 的脚本命令出现在第 2、3 次 Python 探活之前（等它 30ms 跑完才会探下一段）；
+  // 并行实现里三次探活先于所有脚本命令发出。
+  const slowPlan = (command) => {
+    if (/kb_sync\.py --show/.test(command)) {
+      return new Promise((resolve) => setTimeout(() => resolve(okStdout(JSON.stringify(showDoc))), 30))
+    }
+    return defaultPlan()(command)
+  }
+  const host = await bootHost(slowPlan)
+  const value = valueOf(await host.call('ascend-kb-sync-show', { sessionId: 's1' }))
+  check(!!value && value.ok === true && value.sync.ok === true, '并行下 show 结果形状不变', JSON.stringify(value && value.sync).slice(0, 120))
+  const cmds = host.shell.commands
+  const lastProbe = cmds.lastIndexOf('python3 --version')
+  const kbShowAt = cmds.findIndex(c => c.indexOf('kb_sync.py --show') >= 0)
+  check(kbShowAt > lastProbe, 'kb_sync 未返回时三段都已发出（并行）',
+    JSON.stringify(cmds))
+
+  const cachedHost = await bootHost(defaultPlan({
+    'kb_sync --cached': () => okStdout(JSON.stringify({ ok: true, cached: true, cached_at: '2026-12-12T20:00:00+08:00' })),
+  }))
+  const cachedValue = valueOf(await cachedHost.call('ascend-kb-sync-cached', { sessionId: 's1' }))
+  check(!!cachedValue && cachedValue.cached === true && cachedValue.at === '2026-12-12T20:00:00+08:00',
+    'cached 端点回上次读数时间', JSON.stringify(cachedValue))
+  const cachedCmds = cachedHost.shell.commands.filter(c => c.indexOf('--version') < 0)
+  check(cachedCmds.length === 1 && cachedCmds[0].indexOf('--cached') >= 0,
+    'cached 端点只跑一次快查，不跑全量读数', JSON.stringify(cachedCmds))
+}
+
+section('[知识库 · host] 读数缓存降级：快查失败或没缓存时回「没有缓存」，不报错')
+{
+  const noCacheHost = await bootHost(defaultPlan({
+    'kb_sync --cached': () => okStdout(JSON.stringify({ ok: true, cached: false, cached_at: '' })),
+  }))
+  const noCache = valueOf(await noCacheHost.call('ascend-kb-sync-cached', { sessionId: 's1' }))
+  check(!!noCache && noCache.cached === false && noCache.at === '',
+    '没缓存如实回 cached:false', JSON.stringify(noCache))
+
+  const failHost = await bootHost(defaultPlan({
+    'kb_sync --cached': () => failStdout(2, 'kb_sync: 参数不合法', false),
+  }))
+  const failed = valueOf(await failHost.call('ascend-kb-sync-cached', { sessionId: 's1' }))
+  check(!!failed && failed.ok === true && failed.cached === false,
+    '快查失败也回「没有缓存」，不把面板首屏拖进失败态', JSON.stringify(failed))
+}
 
 process.stdout.write('\n通过 ' + passed + ' 条，失败 ' + failures.length + ' 条\n')
 if (failures.length) {

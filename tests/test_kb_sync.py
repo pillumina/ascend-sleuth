@@ -1603,6 +1603,52 @@ class CliTest(RepoCase):
         self.assertIn("本机 HEAD", text)
 
 
+class PanelCacheCase(RepoCase):
+    """--show 落盘上次读数、--cached 读回时间：面板「进页先标刷新中」的数据面。"""
+
+    def test_show_writes_panel_cache(self):
+        code, doc = self.run_cli("--show", "--json")
+        self.assertEqual(code, 0)
+        path = kb_sync.panel_cache_path(self.repo)
+        self.assertTrue(path.is_file())
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        self.assertEqual(raw["schema"], kb_sync.SCHEMA_PANEL_CACHE)
+        self.assertTrue(raw["at"])
+        self.assertTrue(raw["result"])
+
+    def test_cached_reports_written_at(self):
+        self.run_cli("--show", "--json")
+        code, doc = self.run_cli("--cached", "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(doc["cached"])
+        self.assertTrue(doc["cached_at"])
+
+    def test_cached_without_cache_says_not_cached(self):
+        code, doc = self.run_cli("--cached", "--json")
+        self.assertEqual(code, 0)
+        self.assertFalse(doc["cached"])
+        self.assertEqual(doc["cached_at"], "")
+
+    def test_cached_tolerates_corrupt_cache(self):
+        path = kb_sync.panel_cache_path(self.repo)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("not-json{", encoding="utf-8")
+        code, doc = self.run_cli("--cached", "--json")
+        self.assertEqual(code, 0)
+        self.assertFalse(doc["cached"])
+
+    def test_cached_does_not_run_git(self):
+        self.run_cli("--show", "--json")
+
+        def spy(args, cwd, timeout):
+            raise AssertionError("--cached 不应跑 git")
+
+        with mock.patch.object(kb_sync, "run_git", side_effect=spy):
+            code, doc = self.run_cli("--cached", "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(doc["cached"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
