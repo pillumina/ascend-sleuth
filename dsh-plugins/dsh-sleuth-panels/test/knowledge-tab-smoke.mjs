@@ -817,9 +817,10 @@ section('[知识库 · 客户端] 条目视图：分段、列表行与徽标、�
     ...listHandlers,
   })
   let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
-  check(textOf(tree).indexOf('同步设置') >= 0 && textOf(tree).indexOf('条目') >= 0,
-    '知识库 tab 有「同步设置 / 条目」两个分段', textOf(tree).slice(0, 200))
-  clickButton(tree, '条目')
+  check(textOf(tree).indexOf('同步设置') >= 0 && textOf(tree).indexOf('案例') >= 0
+    && textOf(tree).indexOf('先验知识') >= 0,
+    '知识库 tab 有「同步设置 / 案例 / 先验知识」三个分段', textOf(tree).slice(0, 200))
+  clickButton(tree, '案例')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   let text = textOf(tree)
   check(calls.some(c => c.endpoint === 'ascend-kb-entries-list'), '点开条目分段发 entries-list',
@@ -863,7 +864,7 @@ section('[知识库 · 客户端] 条目视图：外部导入的来源说明；�
     'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
   })
   let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
-  clickButton(tree, '条目')
+  clickButton(tree, '案例')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const text = textOf(tree)
   check(text.indexOf('条目读不到') >= 0 && text.indexOf('build_index.py') >= 0,
@@ -896,7 +897,7 @@ section('[知识库 · 客户端] 条目视图：外部导入行点开给来源�
     'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
   })
   let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
-  clickButton(tree, '条目')
+  clickButton(tree, '案例')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   check(textOf(tree).indexOf('与远端一致') < 0 && textOf(tree).indexOf('比不了远端') >= 0,
     'git 读不到时不说「一致」，如实说比不了', textOf(tree).slice(0, 500))
@@ -945,7 +946,7 @@ section('[知识库 · 客户端] 域切换：软件/硬件分轴筛选，硬件
     'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
   })
   let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
-  clickButton(tree, '条目')
+  clickButton(tree, '案例')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   let text = textOf(tree)
   check(text.indexOf('软件侧') >= 0 && text.indexOf('硬件侧') >= 0, '域 chips：全部 / 软件侧 / 硬件侧', text.slice(0, 300))
@@ -966,6 +967,89 @@ section('[知识库 · 客户端] 域切换：软件/硬件分轴筛选，硬件
   clickButton(tree, '← 返回列表')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   check(textOf(tree).indexOf('H-1') >= 0, '返回后硬件侧筛选保留', textOf(tree).slice(0, 300))
+}
+
+section('[知识库 · 客户端] 先验知识视图：分段、type/platform chips 带计数、搜索、详情元数据')
+{
+  const refPayload = () => ({
+    ok: true, total: 2, page: 1, page_size: 50, count: 2, cached: false,
+    types: [{ name: 'platform-fact', count: 1 }, { name: 'tool', count: 1 }],
+    platforms: [{ name: 'A5-950', count: 1 }, { name: 'cross', count: 1 }],
+    rows: [
+      { id: 'a5-ccu', type: 'platform-fact', title: 'A5 CCU 集合通信计算加速单元',
+        summary: 'CCU 硬件卸载集合通信任务，计算通信深度并行，释放 AI Core 算力',
+        platforms: ['A5-950'] },
+      { id: 'aoe-model-tuning', type: 'tool', title: 'AOE 模型调优',
+        summary: '先子图调优再算子调优的流程，以及知识库 / om / 效果文件的产物形态。',
+        platforms: ['cross'] },
+    ],
+  })
+  const refDetail = () => ({
+    ok: true,
+    entry: {
+      id: 'aoe-model-tuning', type: 'tool', title: 'AOE 模型调优',
+      summary: '先子图调优再算子调优的流程，以及知识库 / om / 效果文件的产物形态。',
+      platforms: ['cross'], frameworks: ['aoe', 'atc'], categories: ['performance'],
+      related_references: ['atc-precision-mode-and-switches'],
+      status: 'active', last_verified: '2026-09-15',
+      sources: [{ type: 'official-doc', url: 'https://gitcode.com/cann/docs/x.md',
+        version: 'cann/docs master', fetched_at: '2026-09-15', verification: 'cross-checked-source' }],
+      file: 'references/tools/aoe-model-tuning.yaml',
+    },
+  })
+  const refCalls = { list: [], detail: [] }
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-entries-list': () => ({ ok: true, total: 0, page: 1, page_size: 50, count: 0, cached: false, domain: '', subs: [], categories: [], rows: [] }),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+    'ascend-ref-list': (args) => { refCalls.list.push(args); return refPayload() },
+    'ascend-ref-detail': (args) => { refCalls.detail.push(args); return refDetail() },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(tree, '先验知识')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-ref-list'), '切到先验知识分段发 ref-list',
+    JSON.stringify(calls.map(c => c.endpoint)))
+  check(text.indexOf('a5-ccu') >= 0 && text.indexOf('CCU 硬件卸载集合通信任务') >= 0,
+    '列表行给 id 与 summary（summary 可扫读）', text.slice(0, 500))
+  check(text.indexOf('platform-fact') >= 0 && text.indexOf('A5-950') >= 0,
+    'type 与 platform 徽标上屏', text.slice(0, 500))
+  check(text.indexOf('156') < 0, '夹具数据没有被别的分段计数顶替', text.slice(0, 300))
+  clickItem(tree, 'aoe-model-tuning')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(refCalls.detail.length === 1 && refCalls.detail[0].id === 'aoe-model-tuning',
+    '点行发 ref-detail 并带 id（type 目录猜错时的兜底键）', JSON.stringify(refCalls.detail))
+  check(text.indexOf('复制 id') >= 0 && text.indexOf('打开文件') >= 0, '详情给复制 id 与打开文件', text.slice(0, 300))
+  check(text.indexOf('cross-checked-source') >= 0 && text.indexOf('2026-09-15') >= 0,
+    '来源与最后验证时间上屏', text.slice(0, 600))
+  check(text.indexOf('atc-precision-mode-and-switches') >= 0, '相关词条徽标上屏', text.slice(0, 700))
+  check(text.indexOf('先子图调优再算子调优') >= 0, '摘要全文展开', text.slice(0, 700))
+  clickButton(tree, '← 返回列表')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('a5-ccu') >= 0, '返回后列表原样回来', textOf(tree).slice(0, 300))
+}
+
+section('[知识库 · 客户端] 先验知识：索引读不到给下一步，不显示空列表')
+{
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-entries-list': () => ({ ok: true, total: 0, page: 1, page_size: 50, count: 0, cached: false, domain: '', subs: [], categories: [], rows: [] }),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+    'ascend-ref-list': () => ({ ok: false, code: 'E_NO_INDEX',
+      message: '先验知识索引读不到（references/_summary-index.yaml）',
+      hint: '先跑 python3 scripts/build_ref_summary_index.py 生成' }),
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(tree, '先验知识')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('先验知识读不到') >= 0 && text.indexOf('build_ref_summary_index.py') >= 0,
+    '索引读不到给原因与生成命令', text.slice(0, 400))
+  check(text.indexOf('没有命中的词条') < 0, '读不到索引不显示空列表', text.slice(0, 400))
 }
 
 section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
@@ -2240,6 +2324,96 @@ section('[知识库 · host] 最近入库：只回最近 7 天的收尾，更旧
   check(!!value && value.ok === true && Array.isArray(value.recent) && value.recent.length === 2
     && value.recent[0].id === 'NEW-1' && value.recent[1].id === 'NEW-2',
     '窗口外的收尾（8 天前）与坏行都不出现，其余按新→旧', JSON.stringify(value && value.recent))
+}
+
+section('[知识库 · host] 先验知识端点：解析 summary 索引、type/platform 筛选、计数、detail 白名单')
+{
+  // summary 索引行是 yaml.safe_dump 的 flow style（值带逗号与冒号时会被引号包裹）——
+  // 解析必须吃得住这个形态，这是本节最重要的断言。
+  const SUMMARY = [
+    '# GENERATED FILE',
+    '# 词条数：2',
+    'entries:',
+    "- {id: a5-ccu, type: platform-fact, title: A5 CCU 集合通信计算加速单元, summary: CCU 硬件卸载集合通信任务，计算通信深度并行, applies_to: {platforms: [A5-950], categories: [interrupt, performance]}}",
+    "- {id: aoe-model-tuning, type: tool, title: 'AOE 模型调优（aoe 命令：先子图调优再算子调优）', summary: '先子图调优再算子调优的流程，以及知识库 / om / 效果文件的产物形态。', applies_to: {platforms: [cross], categories: [performance]}}",
+  ].join('\n')
+  const ENTRY = [
+    'id: aoe-model-tuning',
+    'type: tool',
+    'title: AOE 模型调优',
+    'summary: 先子图调优再算子调优的流程。',
+    'sources:',
+    '- type: official-doc',
+    '  url: https://gitcode.com/cann/docs/x.md',
+    '  fetched_at: 2026-09-15',
+    '  verification: cross-checked-source',
+    'applies_to:',
+    '  platforms:',
+    '  - cross',
+    '  frameworks:',
+    '  - aoe',
+    '  categories:',
+    '  - performance',
+    'related_references:',
+    '- atc-precision-mode-and-switches',
+    'status: active',
+    'last_verified: 2026-09-15',
+  ].join('\n')
+  const fakeFs = {
+    resolve: (p, o) => (o && o.cwd ? String(o.cwd).replace(/\/+$/, '') + '/' : '') + String(p),
+    processPath: (p) => p,
+    listDir: async (p) => {
+      const s = String(p)
+      if (s.indexOf('references') < 0) return []
+      if (s.replace(/\/+$/, '').endsWith('/references')) {
+        return [
+          { name: '_summary-index.yaml', type: 'file', mtimeMs: 7 },
+          { name: 'platform-facts', type: 'directory' },
+          { name: 'tools', type: 'directory' },
+        ]
+      }
+      return []
+    },
+    readText: async (p) => {
+      const s = String(p)
+      if (s.indexOf('_summary-index.yaml') >= 0) return SUMMARY
+      if (s.indexOf('aoe-model-tuning.yaml') >= 0) return ENTRY
+      throw new Error('no file: ' + s)
+    },
+  }
+  const host = await bootHost(defaultPlan(), fakeFs)
+  const value = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1 }))
+  check(!!value && value.ok === true && value.count === 2,
+    'ref-list 解析 flow 行得 2 条', JSON.stringify(value && value.count))
+  const a5 = value.rows.filter(r => r.id === 'a5-ccu')[0]
+  check(!!a5 && a5.platforms.join(',') === 'A5-950',
+    'applies_to.platforms 从嵌套 flow 取出', JSON.stringify(a5))
+  const aoe = value.rows.filter(r => r.id === 'aoe-model-tuning')[0]
+  check(!!aoe && aoe.title.indexOf('先子图调优再算子调优') >= 0,
+    '引号包裹的 title 完整解析（含冒号逗号）', JSON.stringify(aoe && aoe.title))
+  check(!!value && value.types.length === 2 && value.platforms.length === 2,
+    'type/platform chips 计数齐', JSON.stringify(value && value.types))
+  const typed = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, type: 'tool' }))
+  check(!!typed && typed.total === 1 && typed.rows[0].id === 'aoe-model-tuning',
+    'type 筛选直达', JSON.stringify(typed && typed.total))
+  const searched = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, search: 'CCU' }))
+  check(!!searched && searched.ok === true && searched.total === 1 && searched.rows[0].id === 'a5-ccu',
+    '搜索命中 summary 全文', JSON.stringify(searched && searched.total))
+
+  const detail = valueOf(await host.call('ascend-ref-detail', { sessionId: 's1',
+    file: 'references/tools/aoe-model-tuning.yaml', id: 'aoe-model-tuning' }))
+  check(!!detail && detail.ok === true && detail.entry.status === 'active'
+    && detail.entry.last_verified === '2026-09-15',
+    'detail 解析词条本体元数据', JSON.stringify(detail && detail.entry && detail.entry.status))
+  check(!!detail && detail.entry.sources.length === 1
+    && detail.entry.sources[0].verification === 'cross-checked-source',
+    'sources 数组带验证状态', JSON.stringify(detail && detail.entry.sources))
+  check(!!detail && detail.entry.related_references.join(',') === 'atc-precision-mode-and-switches',
+    '相关词条列表带出', JSON.stringify(detail && detail.entry.related_references))
+  const outside = valueOf(await host.call('ascend-ref-detail', { sessionId: 's1',
+    file: '.local/settings.json', id: 'x' }))
+  check(!!outside && outside.ok === false && outside.code === 'E_ARGS',
+    '白名单外路径拒绝', JSON.stringify(outside))
 }
 
 process.stdout.write('\n通过 ' + passed + ' 条，失败 ' + failures.length + ' 条\n')

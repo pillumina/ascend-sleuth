@@ -4617,11 +4617,12 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       const needFsRpcs = ['ascend-traces-list', 'ascend-traces-detail', 'ascend-update-sedimented',
         'ascend-trace-transition',
         'ascend-metrics-load', 'ascend-read-report', 'ascend-kb-health', 'ascend-process-health', 'ascend-session-marks',
-        'ascend-kb-entries-list', 'ascend-kb-entry-detail', 'ascend-kb-recent-cases']
+        'ascend-kb-entries-list', 'ascend-kb-entry-detail', 'ascend-kb-recent-cases',
+        'ascend-ref-list', 'ascend-ref-detail']
       const noFsRpcs = ['ascend-open-evidence', 'ascend-metrics-verdict', 'ascend-export-trace',
         'ascend-rebuild-local']
-      expect('ascend-panel：fs 缺失时仍注册全部 18 个 RPC（含状态转移与侧栏待回报标记）',
-        Object.keys(d.regs).length === 18, Object.keys(d.regs).join(','))
+      expect('ascend-panel：fs 缺失时仍注册全部 20 个 RPC（含状态转移与侧栏待回报标记）',
+        Object.keys(d.regs).length === 20, Object.keys(d.regs).join(','))
       expect('ascend-panel：返回可用的 disposer', typeof d.disposer === 'function')
       expect('ascend-panel：导出交接包的 RPC 已注册（fs 缺失不影响它）', !!d.regs['ascend-export-trace'])
       for (const rpc of needFsRpcs) {
@@ -4636,7 +4637,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
           !(r && r.ok === false && /需要 fs 服务/.test(r.error)), String(r && r.error).slice(0, 110))
       }
       const guarded = (ascHostSrc.match(/if \(!fs\) return needFs\(\)/g) || []).length
-      expect('ascend-panel：恰好 14 个 handler 带 fs 守卫（放错位置即被这条抓住）', guarded === 14, 'guarded=' + guarded)
+      expect('ascend-panel：恰好 16 个 handler 带 fs 守卫（放错位置即被这条抓住）', guarded === 16, 'guarded=' + guarded)
       // 状态写入口的两条硬要求：没有内容指纹就拒绝（否则 CAS 退化成按状态比较），
       // 写子进程必须显式 workspace-write + 主检出 root（否则沙箱把写拒成一句 EPERM）。
       expect('状态写入口：缺内容指纹时 host 直接拒绝', /缺内容指纹/.test(ascHostSrc) && /--expect-sha256/.test(ascHostSrc))

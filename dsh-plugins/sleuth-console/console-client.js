@@ -1450,25 +1450,242 @@ return {
 
     // 知识库 tab 的分段：同步设置（原页面）与条目浏览。分段状态不进 URL，切走再回来
     // 由 React 状态保留；条目视图的数据自己有缓存，切分段不重读。
+    // ── 先验知识视图（reference 背景类）────────────────────────────────────
+    // v1 范围 = summary 索引的背景类三型；summary 本身就是知识内容，列表行两行截断
+    // 让多数条目不用点开就能扫到答案；查表类不在此视图（浏览单元是族表）。
+    function KbRefEntryRow(props) {
+      const e = props.entry
+      return React.createElement('div', {
+        className: 'sleu-kb-item', role: 'button', tabIndex: 0,
+        onClick: props.onOpen,
+        onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onOpen() } },
+      },
+        React.createElement('div', { className: 'sleu-kb-item-head' },
+          React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
+          React.createElement('span', { className: 'sleu-kb-badge' }, e.type || '—')),
+        e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
+        e.summary ? React.createElement('div', { className: 'sleu-kb-item-title', style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 'var(--t-sm)' } }, e.summary) : null,
+        e.platforms && e.platforms.length
+          ? React.createElement('div', { className: 'sleu-kb-badges' },
+            e.platforms.map(p => React.createElement('span', { key: p, className: 'sleu-kb-badge' }, p)))
+          : null,
+      )
+    }
+
+    function KbRefEntriesView(props) {
+      const sessionId = props && props.sessionId ? String(props.sessionId) : null
+      const [data, setData] = React.useState(null)
+      const [loading, setLoading] = React.useState(true)
+      const [error, setError] = React.useState(null)
+      const [page, setPage] = React.useState(1)
+      const [type, setType] = React.useState('')
+      const [platform, setPlatform] = React.useState('')
+      const [searchInput, setSearchInput] = React.useState('')
+      const [searchQ, setSearchQ] = React.useState('')
+      React.useEffect(() => {
+        const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
+        return () => clearTimeout(t)
+      }, [searchInput])
+      const [seq] = React.useState(() => ({ n: 0 }))
+      const load = React.useCallback(() => {
+        const id = ++seq.n
+        host.call('ascend-ref-list', { sessionId: sessionId, page: page, search: searchQ, type: type, platform: platform })
+          .then((payload) => {
+            if (id !== seq.n) return
+            setData(payload); setLoading(false); setError(null)
+          })
+          .catch((e) => {
+            if (id !== seq.n) return
+            setError(String((e && e.message) || e)); setLoading(false)
+          })
+      }, [sessionId, page, searchQ, type, platform, seq])
+      React.useEffect(() => { load() }, [load])
+
+      const [detail, setDetail] = React.useState(null)
+      const [detailData, setDetailData] = React.useState(null)
+      const [detailLoading, setDetailLoading] = React.useState(false)
+      const [detailError, setDetailError] = React.useState(null)
+      const [copied, setCopied] = React.useState(false)
+      const [copiedReset, setCopiedReset] = React.useState(null)
+      const openDetail = React.useCallback((file, id) => {
+        setDetail({ file: file }); setDetailData(null); setDetailError(null); setDetailLoading(true)
+        host.call('ascend-ref-detail', { sessionId: sessionId, file: file, id: id })
+          .then((payload) => {
+            if (payload && payload.ok === true) { setDetailData(payload.entry); setDetailLoading(false) }
+            else { setDetailError(String((payload && payload.message) || '读不到词条本体')); setDetailLoading(false) }
+          })
+          .catch((e) => { setDetailError(String((e && e.message) || e)); setDetailLoading(false) })
+      }, [sessionId])
+      const closeDetail = React.useCallback(() => {
+        setDetail(null); setDetailData(null); setDetailError(null); setDetailLoading(false)
+      }, [])
+      const copyId = React.useCallback(() => {
+        if (!detailData) return
+        kbCopyText(detailData.id).then((ok) => {
+          setCopied(!!ok)
+          if (copiedReset) clearTimeout(copiedReset)
+          setCopiedReset(setTimeout(() => setCopied(false), 2000))
+        })
+      }, [detailData, copiedReset])
+      const openInEditor = React.useCallback((file) => {
+        host.call('ascend-open-evidence', { sessionId: sessionId, path: file })
+      }, [sessionId])
+
+      const totalPages = data && data.total > 0 ? Math.ceil(data.total / (data.page_size || 50)) : 1
+      const rows = data && Array.isArray(data.rows) ? data.rows : []
+
+      if (detail) {
+        const e = detailData
+        return React.createElement('div', { className: 'sleu-kb-entries' },
+          React.createElement('div', { className: 'sleu-kb-back' },
+            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeDetail }, '← 返回列表')),
+          detailLoading ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 18, marginBottom: 8 } })))
+            : null,
+          detailError && !detailLoading
+            ? React.createElement('div', { className: 'sleu-kb-empty' },
+              '词条本体读不到：' + detailError + '。索引行还在，点「← 返回列表」继续浏览。')
+            : null,
+          e ? React.createElement('div', null,
+            React.createElement('div', { className: 'sleu-kb-item-head', style: { marginTop: 10 } },
+              React.createElement('span', { className: 'sleu-kb-item-id', style: { fontSize: 'var(--t-md)' } }, e.id),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 0 } },
+                React.createElement('button', { type: 'button', style: KB_BTN, onClick: copyId },
+                  copied ? '已复制' : '复制 id'),
+                React.createElement('button', { type: 'button', style: KB_BTN,
+                  onClick: () => openInEditor(e.file) }, '打开文件')),
+            ),
+            e.title ? React.createElement('div', { className: 'sleu-kb-card-t', style: { marginTop: 6, lineHeight: 'var(--lh-base)' } }, e.title) : null,
+            React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 10 } },
+              React.createElement('span', { className: 'sleu-kb-badge' }, e.type || '—'),
+              e.status ? React.createElement('span', { className: 'sleu-kb-badge' }, e.status) : null,
+              e.last_verified ? React.createElement('span', { className: 'sleu-kb-badge' }, '验证 ' + e.last_verified) : null,
+              (e.platforms || []).map(p => React.createElement('span', { key: p, className: 'sleu-kb-badge' }, p))),
+            e.summary ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '摘要'),
+              React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)', color: 'var(--dsw-alias-label-primary)' } }, e.summary)) : null,
+            (e.frameworks || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '关联框架 / 工具'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.frameworks.map(f => React.createElement('span', { key: f, className: 'sleu-kb-badge' }, f)))) : null,
+            (e.sources || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '来源'),
+              React.createElement('ul', { className: 'sleu-kb-diag' },
+                e.sources.map((s, i) => React.createElement('li', { key: i },
+                  (s.type || '来源') + (s.verification ? '（' + s.verification + '）' : '')
+                  + (s.fetched_at ? ' · ' + s.fetched_at : '')
+                  + (s.url ? '：' : '') + (s.url || '')))))
+              : null,
+            (e.related_references || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '相关词条'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.related_references.map(rr => React.createElement('span', { key: rr, className: 'sleu-kb-badge sleu-mono' }, rr)))) : null,
+            React.createElement('div', { className: 'sleu-kb-meta' },
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '类型'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.type || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '状态'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.status || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '最后验证'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.last_verified || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '文件路径'),
+                React.createElement('div', { className: 'sleu-kb-meta-v sleu-mono' }, e.file))))
+            : null,
+        )
+      }
+
+      return React.createElement('div', { className: 'sleu-kb-entries' },
+        React.createElement('div', { className: 'sleu-kb-search' },
+          React.createElement('span', { 'aria-hidden': 'true', style: { color: 'var(--dsw-alias-label-secondary)' } }, '⌕'),
+          React.createElement('input', {
+            type: 'search', placeholder: '搜索 id / 标题 / 摘要', value: searchInput,
+            'aria-label': '搜索先验知识条目',
+            onChange: (ev) => setSearchInput(ev.target.value),
+          })),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': type === '' ? '1' : '0',
+            onClick: () => { setType(''); setPage(1) } }, '全部'),
+          (data && Array.isArray(data.types) ? data.types : []).map(t =>
+            React.createElement('button', { key: t.name, type: 'button', className: 'sleu-kb-chip', 'data-on': type === t.name ? '1' : '0',
+              onClick: () => { setType(t.name); setPage(1) } },
+              t.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, t.count)))),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': platform === '' ? '1' : '0',
+            onClick: () => { setPlatform(''); setPage(1) } }, '全部平台'),
+          (data && Array.isArray(data.platforms) ? data.platforms : []).map(p =>
+            React.createElement('button', { key: p.name, type: 'button', className: 'sleu-kb-chip', 'data-on': platform === p.name ? '1' : '0',
+              onClick: () => { setPlatform(p.name); setPage(1) } },
+              p.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, p.count)))),
+        error && !loading
+          ? React.createElement('div', { className: 'sleu-kb-banner is-err', role: 'status' },
+            React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
+            React.createElement('div', { className: 'sleu-kb-bmain' },
+              React.createElement('div', null, '先验知识读不到：' + error),
+              React.createElement('div', { className: 'sleu-kb-bhint' }, '先跑 python3 scripts/build_ref_summary_index.py 生成索引，再刷新本页。')))
+          : null,
+        loading && !data
+          ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 72, marginBottom: 10 } })))
+          : null,
+        data && data.ok === false
+          ? React.createElement('div', { className: 'sleu-kb-empty' }, '先验知识读不到：' + String(data.message || '') + (data.hint ? '。' + data.hint + '。' : ''))
+          : null,
+        data && data.ok !== false
+          ? React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'sleu-kb-group' },
+              React.createElement('span', { className: 'sleu-kb-group-t' }, '全部词条'),
+              React.createElement('span', { className: 'sleu-kb-group-n' },
+                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条') + ' · 按 id 排序')),
+            rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e,
+              onOpen: () => openDetail('references/' + (e.type || '') + 's/' + e.id + '.yaml', e.id) })),
+            rows.length === 0
+              ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的词条。换个搜索词，或清掉筛选 chips。')
+              : null,
+            React.createElement('div', { className: 'sleu-kb-pager' },
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page <= 1 || loading,
+                onClick: () => setPage(page - 1) }, '上一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, page + ' / ' + totalPages),
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page >= totalPages || loading,
+                onClick: () => setPage(page + 1) }, '下一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, (data.page_size || 50) + ' 条/页')))
+          : null,
+      )
+    }
+
     function KbKnowledgeView(props) {
       const [seg, setSeg] = React.useState('sync')
       const [count, setCount] = React.useState(null)
+      const [refCount, setRefCount] = React.useState(null)
+      // 分段计数懒取：第一次切到对应分段才问 host，切分段不连发两条 RPC。
       React.useEffect(() => {
-        if (seg !== 'entries' || count !== null) return
-        host.call('ascend-kb-entries-list', { sessionId: props && props.sessionId ? String(props.sessionId) : null, page: 1 })
-          .then((payload) => { if (payload && payload.ok === true) setCount(payload.count) })
-          .catch(() => { /* 总数拿不到就不显示，分段文字照常 */ })
-      }, [seg, count, props])
+        const sid = props && props.sessionId ? String(props.sessionId) : null
+        if (seg === 'cases' && count === null) {
+          host.call('ascend-kb-entries-list', { sessionId: sid, page: 1 })
+            .then((payload) => { if (payload && payload.ok === true) setCount(payload.count) })
+            .catch(() => { /* 总数拿不到就不显示，分段文字照常 */ })
+        }
+        if (seg === 'refs' && refCount === null) {
+          host.call('ascend-ref-list', { sessionId: sid, page: 1 })
+            .then((payload) => { if (payload && payload.ok === true) setRefCount(payload.count) })
+            .catch(() => { /* 同上 */ })
+        }
+      }, [seg, count, refCount, props])
       return React.createElement('div', null,
         React.createElement('div', { className: 'sleu-kb-seg', role: 'tablist', 'aria-label': '知识库分段' },
           React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'sync' ? 'true' : 'false',
             'data-on': seg === 'sync' ? '1' : '0', onClick: () => setSeg('sync') }, '同步设置'),
-          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'entries' ? 'true' : 'false',
-            'data-on': seg === 'entries' ? '1' : '0', onClick: () => setSeg('entries') },
-            '条目', count !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, count) : null)),
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'cases' ? 'true' : 'false',
+            'data-on': seg === 'cases' ? '1' : '0', onClick: () => setSeg('cases') },
+            '案例', count !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, count) : null),
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'refs' ? 'true' : 'false',
+            'data-on': seg === 'refs' ? '1' : '0', onClick: () => setSeg('refs') },
+            '先验知识', refCount !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, refCount) : null)),
         seg === 'sync'
           ? React.createElement(KnowledgeView, props)
-          : React.createElement(KbEntriesView, props))
+          : (seg === 'cases' ? React.createElement(KbEntriesView, props) : React.createElement(KbRefEntriesView, props)))
     }
 
     SLEUTH_VIEWS.knowledge = (props) => React.createElement(KbKnowledgeView, props)
