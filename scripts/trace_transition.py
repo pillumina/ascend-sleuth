@@ -162,8 +162,10 @@ def events_block(events: list[dict]) -> str:
 
 
 def block_mapping(key: str, mapping: dict) -> str:
+    # 值先过 to_jsonable：手写 trace 里没加引号的时间会被 PyYAML 解析成 datetime，
+    # json.dumps 直接抛 TypeError（CLI 兜成 E_IO），与 list_block 同一个坑。
     return key + ":\n" + "".join(
-        f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in mapping.items())
+        f"  {k}: {json.dumps(tc.to_jsonable(v), ensure_ascii=False)}\n" for k, v in mapping.items())
 
 
 def list_block(key: str, rows: list[dict]) -> str:
@@ -288,6 +290,14 @@ def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
         fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
         merged = dict(fb)
         merged["outcome"] = outcome
+        # 现场确认的时刻跟着这次回报走：diagnosis-trace.md 要求确认后三个字段齐全。
+        merged["confirmed_at"] = now_iso()
+        # 命中了 case 但 feedback.case 还是空时补上：结算与条目活动按它归属，
+        # 只写 outcome 会把这次回报挂不到任何条目上。没有 active_case 的单保持空。
+        if not str(merged.get("case") or "").strip():
+            active = doc.get("active_case")
+            if isinstance(active, str) and active.strip():
+                merged["case"] = active.strip()
         new_text = put_block(new_text, "feedback", block_mapping("feedback", merged))
     new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
     return new_text, doc
@@ -295,6 +305,9 @@ def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
 
 def apply_review(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
     """复核结论：只落一条记录。它不改状态、不改知识库；修订报告本身由 agent 做。"""
+    reports = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
+    if not reports:
+        raise Fail("E_SCHEMA", "这单还没有回报记录，不能复核", requirements=["reports"])
     verdict = str(args.verdict or "")
     allowed = {x["value"] for x in vocab.get("reviewVerdicts") or []}
     if verdict not in allowed:

@@ -29,7 +29,7 @@ const HEADER = `/* eslint-disable */
 //   1. conversation.input.dock    状态条（可收起，收起状态记住）
 //   2. conversation.input.right   输入区工具条入口（带待回报角标）
 //   3. shell.overlay              诊断工作台（全库列表 + 键盘操作 + 改状态）
-//   4. 共享的写入菜单与表单：收尾 / 重开 / 沉淀状态；回报结果生成指令（该轴暂无脚本写入口）
+//   4. 共享的写入菜单与表单：收尾 / 重开 / 沉淀状态 / 现场回报（提交即写）；其余动作生成指令
 //
 // 读：Host 半的 copilot-state（判据在 scripts/_trace_state.py）。
 // 写：Host 半的 copilot-transition → scripts/trace_transition.py（校验 + CAS + 事件）。

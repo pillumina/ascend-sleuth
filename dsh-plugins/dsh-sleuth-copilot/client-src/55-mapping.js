@@ -419,34 +419,6 @@
         + 'report_revision 据此修订报告（同一份文件，追加修订记录）；case_error / execution_error 只落 verdict，改知识库或改 skill 不在这里做'
     }
 
-    // 回报结果：把「来源 / 结果 / 备注」写成完整指令，并点明要写哪一条事件、哪个字段。
-    function feedbackInstruction(row, values, vocab) {
-      const resultKey = values && values.result ? values.result : 'from_report'
-      const fromVocab = ((vocab && vocab.reportResults) || []).find((item) => item && item.value === resultKey)
-      const meta = fromVocab && fromVocab.outcome
-        ? { label: fromVocab.label, outcome: fromVocab.outcome }
-        : (REPORT_OUTCOME_TEXT[resultKey] || REPORT_OUTCOME_TEXT.from_report)
-      const source = values && values.source === 'vendor' ? 'vendor' : 'field'
-      const note = String((values && values.note) || '').trim() || tr('form.noNote')
-      const lines = [
-        '回报 ' + row.sessionId + ' 的 fix 结果。',
-        tr('form.source') + '：' + tr('source.' + source),
-        tr('form.result') + '：' + meta.label,
-        tr('form.note') + '：' + note,
-      ]
-      if (source === 'vendor') {
-        lines.push('请据此在 ' + traceSource(row) + ' 顶层的 reports 里追加一条 '
-          + '{at: <当前时间>, by: user, source: vendor, result: ' + resultKey + ', note: <上面「备注」那句>}，'
-          + '并刷新顶层 updated_at；厂商答复不写 feedback.outcome。不要改 status。')
-      } else {
-        lines.push('请据此在 ' + traceSource(row) + ' 顶层的 reports 里追加一条 '
-          + '{at: <当前时间>, by: user, source: field, result: ' + resultKey + ', note: <上面「备注」那句>}，'
-          + '并把 feedback.outcome 改成 ' + meta.outcome + '（feedback.confirmed_at 写当前时间；feedback.case 保持原值），'
-          + '刷新顶层 updated_at。不要改 status。')
-      }
-      return lines.join('\n')
-    }
-
     const REVIEW_LABELS = {
       report_revision: '只修订报告描述',
       case_error: '判知识条目错',

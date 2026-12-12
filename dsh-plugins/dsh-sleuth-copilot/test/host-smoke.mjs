@@ -1001,23 +1001,53 @@ expect('写沉淀：changed 里有 sedimented', sedValue && Array.isArray(sedVal
 const afterSed = readFileSync(join(TRACES, TRACE_FILE), 'utf8')
 expect('写沉淀：文件里 state 是 submitted', /state: "submitted"/.test(afterSed) || /state: submitted/.test(afterSed))
 
+// 现场回报：--field report 写 reports，source=field 时一并改 feedback.outcome
+const reported = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
+    tracesDir: TRACES, expectSha256: sedValue.current.sha256, kind: 'report',
+    reportSource: 'field', reportResult: 'from_report', reportNote: '按报告改完后继续跑 2 小时没再崩',
+  }, 'write-5')
+const reportWritten = reported.envelope && reported.envelope.result && reported.envelope.result.value
+expect('写回报：ok', reportWritten && reportWritten.ok === true, JSON.stringify(reportWritten))
+const afterReport = readFileSync(join(TRACES, TRACE_FILE), 'utf8')
+expect('写回报：reports 记下来源与结果',
+  /"source": "field"/.test(afterReport) && /"result": "from_report"/.test(afterReport), (afterReport.match(/^reports:.*$/m) || [''])[0])
+expect('写回报：feedback.outcome 改成 resolved', /outcome: "?resolved"?/.test(afterReport))
+expect('写回报：备注落盘', afterReport.includes('按报告改完后继续跑 2 小时没再崩'))
+expect('写回报：confirmed_at 记下确认时刻', /confirmed_at: "20\d\d-/.test(afterReport))
+expect('写回报：status 不变', /status: "?in_progress"?/.test(afterReport))
+// 厂商答复只记 reports，不覆盖现场验证得到的 outcome
+const vendor = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
+    tracesDir: TRACES, expectSha256: reportWritten.current.sha256, kind: 'report',
+    reportSource: 'vendor', reportResult: 'partial', reportNote: '厂商确认是 kernel 问题',
+  }, 'write-6')
+const vendorWritten = vendor.envelope && vendor.envelope.result && vendor.envelope.result.value
+expect('写回报（厂商）：ok', vendorWritten && vendorWritten.ok === true, JSON.stringify(vendorWritten))
+const afterVendor = readFileSync(join(TRACES, TRACE_FILE), 'utf8')
+expect('写回报（厂商）：也记一条 reports', /"source": "vendor"/.test(afterVendor) && /"result": "partial"/.test(afterVendor))
+expect('写回报（厂商）：不写 feedback.outcome', /outcome: "?resolved"?/.test(afterVendor))
+const confirmedField = (afterReport.match(/confirmed_at: "([^"]*)"/) || [])[1] || ''
+const confirmedVendor = (afterVendor.match(/confirmed_at: "([^"]*)"/) || [])[1] || ''
+expect('写回报（厂商）：不改 confirmed_at', confirmedField && confirmedVendor === confirmedField)
+
 // 不支持的写入类型与非法单据号
 const badKind = await transition(rw, {
     sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
-    tracesDir: TRACES, expectSha256: reopened.current.sha256, kind: 'report',
-  }, 'write-5')
-expect('写回报：显式不支持（回报轴没有脚本写入口）', badKind.envelope.result.value.ok === false && badKind.envelope.result.value.code === 'E_SCHEMA')
+    tracesDir: TRACES, expectSha256: vendorWritten.current.sha256, kind: 'nope',
+  }, 'write-7')
+expect('未知写入类型：被拒', badKind.envelope.result.value.ok === false && badKind.envelope.result.value.code === 'E_SCHEMA')
 const badId = await transition(rw, {
     sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: '../etc/passwd',
     tracesDir: TRACES, expectSha256: closed.current.sha256, kind: 'reopen',
-  }, 'write-6')
+  }, 'write-8')
 expect('写：单据号带路径被拒', badId.envelope.result.value.ok === false && badId.envelope.result.value.code === 'E_SCHEMA')
 
 // ── canonical traces、终态写入映射与子进程失败映射 ──────────────────────────
 
 // tracesDir 由客户端带回，但只有「本会话检出的 traces/」与「主检出的 traces/」两种合法；
 // 别的绝对路径不能当写沙箱根，也不能拿它读报告。
-const currentSha = sedValue && sedValue.current && sedValue.current.sha256
+const currentSha = (vendorWritten && vendorWritten.current && vendorWritten.current.sha256) || (sedValue && sedValue.current && sedValue.current.sha256)
 const outsideTraces = await transition(rw, {
     sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
     tracesDir: tmpdir(), expectSha256: currentSha, kind: 'reopen',

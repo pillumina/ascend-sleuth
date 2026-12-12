@@ -894,6 +894,20 @@ export function apply(ctx) {
       if (payload.duplicateOf) body.duplicate_of = String(payload.duplicateOf)
       if (payload.note !== undefined && payload.note !== null) body.note = String(payload.note)
       extraArgs.push('--backfill-ending')
+    } else if (kind === 'report') {
+      // 现场回报：脚本的 --field report 写一条 reports，并在 source=field 时改写
+      // feedback.outcome（厂商答复不写）；取值合法性交给 trace-status.yaml 的词表判，
+      // host 不抄第二份。写入口与其它写一样带 CAS。
+      const reportSource = String(payload.reportSource || '')
+      const reportResult = String(payload.reportResult || '')
+      if (!reportSource) return transitionFailure('E_SCHEMA', '回报来源不能为空', ['report.source'])
+      if (!reportResult) return transitionFailure('E_SCHEMA', '回报结果不能为空', ['report.result'])
+      body.report_source = reportSource
+      body.report_result = reportResult
+      if (payload.reportNote !== undefined && payload.reportNote !== null) {
+        body.report_note = String(payload.reportNote)
+      }
+      extraArgs.push('--field', 'report')
     } else {
       return transitionFailure('E_SCHEMA', '未知的写入类型：' + kind)
     }

@@ -5,7 +5,7 @@
 //   1. conversation.input.dock    状态条（可收起，收起状态记住）
 //   2. conversation.input.right   输入区工具条入口（带待回报角标）
 //   3. shell.overlay              诊断工作台（全库列表 + 键盘操作 + 改状态）
-//   4. 共享的写入菜单与表单：收尾 / 重开 / 沉淀状态；回报结果生成指令（该轴暂无脚本写入口）
+//   4. 共享的写入菜单与表单：收尾 / 重开 / 沉淀状态 / 现场回报（提交即写）；其余动作生成指令
 //
 // 读：Host 半的 copilot-state（判据在 scripts/_trace_state.py）。
 // 写：Host 半的 copilot-transition → scripts/trace_transition.py（校验 + CAS + 事件）。
@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.27.0'
+    const PLUGIN_VERSION = '0.28.0'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -241,7 +241,8 @@ window.__ModuleLoader__.load({
       'form.note': '备注（现场看到什么）',
       'form.noteHint': '例如：按报告改完后继续跑 2 小时没再崩',
       'form.noNote': '未填',
-      'form.preview': '将填入输入框',
+      'form.effect': '会做什么',
+      'form.record': '记录回报',
       'form.fill': '填入输入框',
       'source.field': '现场验证',
       'source.vendor': '厂商答复',
@@ -343,7 +344,7 @@ window.__ModuleLoader__.load({
       'check.sediment': '沉淀',
       'check.handoff': '交接包',
       'check.actionReport': '生成报告指令',
-      'check.actionFeedback': '填回报指令',
+      'check.actionFeedback': '打开回报表单',
       'check.actionSediment': '填沉淀指令',
       'check.actionHandoff': '填交接指令',
       'state.done': '完成',
@@ -416,6 +417,9 @@ window.__ModuleLoader__.load({
       'write.disabled': '当前会话没有写权限',
       'write.done': '已记录：{from} → {to}',
       'write.doneSimple': '已记录',
+      'write.doneReport': '已记录回报',
+      'feedback.effect': '在 trace 的回报记录里追加一条「现场验证 · {label}」，把反馈结论改成「{outcome}」；不改收尾状态。',
+      'feedback.effectVendor': '在 trace 的回报记录里追加一条「厂商答复 · {label}」；厂商答复只记录，不改反馈结论与收尾状态。',
       'write.doneSediment': '沉淀状态改为：{state}',
       'write.stateChanged': '这单在别处被改过，已刷新，请重试。',
       'write.failed': '写入失败：{message}',
@@ -848,7 +852,8 @@ window.__ModuleLoader__.load({
       'form.note': 'Note (what was observed)',
       'form.noteHint': 'e.g. ran 2 more hours after applying the fix without a crash',
       'form.noNote': 'not filled',
-      'form.preview': 'Will fill into the composer',
+      'form.effect': 'What it will do',
+      'form.record': 'Record outcome',
       'form.fill': 'Fill the composer',
       'source.field': 'Field verification',
       'source.vendor': 'Vendor reply',
@@ -950,7 +955,7 @@ window.__ModuleLoader__.load({
       'check.sediment': 'Sediment',
       'check.handoff': 'Handoff package',
       'check.actionReport': 'Generate report command',
-      'check.actionFeedback': 'Fill outcome command',
+      'check.actionFeedback': 'Open report form',
       'check.actionSediment': 'Fill sediment command',
       'check.actionHandoff': 'Fill handoff command',
       'state.done': 'done',
@@ -1023,6 +1028,9 @@ window.__ModuleLoader__.load({
       'write.disabled': 'This session has no write access',
       'write.done': 'Recorded: {from} → {to}',
       'write.doneSimple': 'Recorded',
+      'write.doneReport': 'Outcome recorded',
+      'feedback.effect': 'Append a "field · {label}" entry to the trace report record and set the outcome to "{outcome}"; the closing status is not changed.',
+      'feedback.effectVendor': 'Append a "vendor · {label}" entry to the trace report record; a vendor reply is recorded only, and neither the outcome nor the closing status is changed.',
       'write.doneSediment': 'Sediment state set to {state}',
       'write.stateChanged': 'The trace changed elsewhere; refreshed, try again.',
       'write.failed': 'Write failed: {message}',
@@ -2765,34 +2773,6 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         + 'report_revision 据此修订报告（同一份文件，追加修订记录）；case_error / execution_error 只落 verdict，改知识库或改 skill 不在这里做'
     }
 
-    // 回报结果：把「来源 / 结果 / 备注」写成完整指令，并点明要写哪一条事件、哪个字段。
-    function feedbackInstruction(row, values, vocab) {
-      const resultKey = values && values.result ? values.result : 'from_report'
-      const fromVocab = ((vocab && vocab.reportResults) || []).find((item) => item && item.value === resultKey)
-      const meta = fromVocab && fromVocab.outcome
-        ? { label: fromVocab.label, outcome: fromVocab.outcome }
-        : (REPORT_OUTCOME_TEXT[resultKey] || REPORT_OUTCOME_TEXT.from_report)
-      const source = values && values.source === 'vendor' ? 'vendor' : 'field'
-      const note = String((values && values.note) || '').trim() || tr('form.noNote')
-      const lines = [
-        '回报 ' + row.sessionId + ' 的 fix 结果。',
-        tr('form.source') + '：' + tr('source.' + source),
-        tr('form.result') + '：' + meta.label,
-        tr('form.note') + '：' + note,
-      ]
-      if (source === 'vendor') {
-        lines.push('请据此在 ' + traceSource(row) + ' 顶层的 reports 里追加一条 '
-          + '{at: <当前时间>, by: user, source: vendor, result: ' + resultKey + ', note: <上面「备注」那句>}，'
-          + '并刷新顶层 updated_at；厂商答复不写 feedback.outcome。不要改 status。')
-      } else {
-        lines.push('请据此在 ' + traceSource(row) + ' 顶层的 reports 里追加一条 '
-          + '{at: <当前时间>, by: user, source: field, result: ' + resultKey + ', note: <上面「备注」那句>}，'
-          + '并把 feedback.outcome 改成 ' + meta.outcome + '（feedback.confirmed_at 写当前时间；feedback.case 保持原值），'
-          + '刷新顶层 updated_at。不要改 status。')
-      }
-      return lines.join('\n')
-    }
-
     const REVIEW_LABELS = {
       report_revision: '只修订报告描述',
       case_error: '判知识条目错',
@@ -3259,6 +3239,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       if (p.kind === 'reopen') statusText = '进行中（in_progress）'
       else if (p.kind === 'sedimented') statusText = '不改状态，只改沉淀状态'
       else if (p.kind === 'backfill-ending') statusText = '不改状态，只补记收尾方式'
+      else if (p.kind === 'report') statusText = '不改状态，只写回报'
       else statusText = (STATUS_LABEL[target] || target || '未指定') + '（' + target + '）'
       const fields = []
       const addField = (name, value) => {
@@ -3274,6 +3255,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       if (p.kind === 'sedimented') {
         addField('sedimented.state', p.state)
         addField('sedimented.case_id', p.caseId)
+      }
+      if (p.kind === 'report') {
+        addField('report.source', p.reportSource)
+        addField('report.result', p.reportResult)
+        addField('report.note', p.reportNote)
       }
       // payload 的键名按 trace_transition.py 的 --payload-base64 映射来：`kind` 是收尾方式，
       // 动作类型由命令行标志表达。`handed_to` / `duplicate_of` 是脚本认识的写法。
@@ -3293,6 +3279,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       } else if (p.kind === 'backfill-ending') {
         flags.push('--backfill-ending')
         addEnding()
+      } else if (p.kind === 'report') {
+        flags.push('--field report')
+        body.report_source = String(p.reportSource || '')
+        body.report_result = String(p.reportResult || '')
+        if (p.reportNote) body.report_note = String(p.reportNote)
       } else {
         if (p.kind === 'correct-ending') flags.push('--correct-ending')
         body.to = target
@@ -3323,7 +3314,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     }
 
     function WriteForm(props) {
-      const { form, row, onSubmit, onCancel, busy, error } = props
+      const { form, row, onSubmit, onCancel, busy, error, canWrite, disabledReason } = props
       const [values, setValues] = React.useState(() => {
         const initial = {}
         for (const field of form.fields) {
@@ -3370,7 +3361,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       // 打开表单后焦点落在第一个可见输入位：否则旧按钮被卸载、焦点回 body，
       // 状态条上的 Esc 收不到，键盘用户要 Tab 从页首重走。
       const firstVisible = form.fields.find((field) => !field.showWhen || field.showWhen(values)) || null
+      const readonly = canWrite === false
       return h('form', { className: 'scp-form', onSubmit: submit },
+        readonly ? h('div', { className: 'scp-form-hint' }, disabledReason || tr('write.disabled')) : null,
         form.note ? h('div', { className: 'scp-form-hint' }, form.note) : null,
         form.fields.map((field) => {
           if (field.showWhen && !field.showWhen(values)) return null
@@ -3424,12 +3417,12 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             field.hint ? h('span', { className: 'scp-form-hint', id: hintId }, field.hint) : null)
         }),
         preview ? h('div', { className: 'scp-preview' },
-          h('span', { className: 'scp-preview-label' }, tr('form.preview')),
+          h('span', { className: 'scp-preview-label' }, tr('form.effect')),
           h('pre', { className: 'scp-preview-text' }, preview)) : null,
         error || localError ? h('div', { className: 'scp-form-error', role: 'alert' }, error || localError) : null,
         h('div', { className: 'scp-form-actions' },
           h('button', { type: 'button', className: 'scp-btn scp-btn--ghost', onClick: onCancel }, tr('form.cancel')),
-          h('button', { type: 'submit', className: 'scp-btn scp-btn--primary', disabled: busy },
+          h('button', { type: 'submit', className: 'scp-btn scp-btn--primary', disabled: busy || readonly },
             busy ? tr('form.busy') : (form.submitLabel || tr('form.submit')))))
     }
 
@@ -3459,11 +3452,30 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       })
       const [fallback, setFallback] = React.useState('')
 
+      // 回报表单提交即写（走 trace_transition.py 的 --field report），不再生成指令。
+      // 预览改成一句人话：写哪条记录、改不改 feedback.outcome、改不改 status。
+      function reportEffect(values) {
+        const resultKey = values && values.result ? values.result : 'from_report'
+        const fromVocab = (Array.isArray(vocab.reportResults) ? vocab.reportResults : [])
+          .find((item) => item && item.value === resultKey)
+        const fallback = REPORT_OUTCOME_TEXT[resultKey] || REPORT_OUTCOME_TEXT.from_report
+        const meta = fromVocab || fallback
+        const label = String(meta.label || resultKey)
+        if (values && values.source === 'vendor') {
+          return tr('feedback.effectVendor', { label: label })
+        }
+        const outcomeKey = String(meta.outcome || fallback.outcome || '')
+        const fromOutcomes = (Array.isArray(vocab.outcomes) ? vocab.outcomes : [])
+          .find((item) => item && item.value === outcomeKey)
+        const outcomeLabel = (fromOutcomes && fromOutcomes.label) || OUTCOME_LABEL[outcomeKey] || outcomeKey
+        return tr('feedback.effect', { label: label, outcome: outcomeLabel })
+      }
+
       function feedbackForm() {
         return {
           kind: 'feedback',
           title: tr('action.feedback'),
-          submitLabel: tr('form.fill'),
+          submitLabel: tr('form.record'),
           fields: [
             {
               name: 'result', type: 'select', label: tr('form.result'),
@@ -3483,7 +3495,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               placeholder: tr('form.noteHint'),
             },
           ],
-          preview: (values) => feedbackInstruction(row, values, vocab),
+          preview: (values) => reportEffect(values),
         }
       }
 
@@ -3674,11 +3686,18 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             row,
             busy,
             error,
+            canWrite,
+            disabledReason,
             // 取消与右上关闭键同一语义：收起整个浮层。旧行为是退回「更多操作」列表，读者要点两次才关得掉。
             onCancel: () => { if (onClose) onClose(); else setForm(null) },
             onSubmit: (values) => {
               if (form.kind === 'feedback') {
-                fillAndClose(feedbackInstruction(row, values, vocab))
+                run({
+                  kind: 'report',
+                  reportSource: values.source === 'vendor' ? 'vendor' : 'field',
+                  reportResult: values.result || 'from_report',
+                  reportNote: String(values.note || ''),
+                }, tr('write.doneReport'))
                 return
               }
               if (form.kind === 'close:resolved') {
@@ -3765,6 +3784,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         settleItems.push({
           key: 'feedback',
           label: tr('action.feedbackForm'),
+          disabled: !canWrite,
           onSelect: () => openForm(feedbackForm()),
         })
       }
