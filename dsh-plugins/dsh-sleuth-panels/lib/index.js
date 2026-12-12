@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:bfccc2c20bc6)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:b66d7e2f47af)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:2b048d94677d)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:bfccc2c20bc6) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:2b048d94677d) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.9'
+    const PANEL_VERSION = '0.11.10'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3560,7 +3560,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b66d7e2f47af) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b95a16cbcc13) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -4208,9 +4208,13 @@ return {
     // 仍要能列远端、读到四个开关，而不是整页只剩一句"读不到"。
     const kbShowDisposer = harness.handle('ascend-kb-sync-show', async (args) => {
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
-      const syncRaw = await runSyncScript(sessionId, KB_SYNC_SCRIPT, '--show --json', 20000)
-      const settingsRaw = await runSyncScript(sessionId, PR_STATUS_SCRIPT, '--json', 20000)
-      const targetsRaw = await runSyncScript(sessionId, PR_STATUS_SCRIPT, '--list-targets --json', 20000)
+      // 三段读数互不依赖（一段读 kb_sync，两段读 pr_status）：并行跑，进页等待从串行和
+      // 降到最慢一段（kb_sync 的 --show）。
+      const [syncRaw, settingsRaw, targetsRaw] = await Promise.all([
+        runSyncScript(sessionId, KB_SYNC_SCRIPT, '--show --json', 20000),
+        runSyncScript(sessionId, PR_STATUS_SCRIPT, '--json', 20000),
+        runSyncScript(sessionId, PR_STATUS_SCRIPT, '--list-targets --json', 20000),
+      ])
       const settingsPart = syncSettingsOf(settingsRaw)
       const syncPart = syncStatusOf(syncRaw)
       if (syncPart.ok === true) syncPart.data.config = syncConfigOf(settingsPart, syncPart.data)
@@ -4222,6 +4226,21 @@ return {
         sync: syncPart,
         settings: settingsPart,
         targets: syncTargetsOf(targetsRaw),
+      }
+    })
+
+    // 上次同步读数的落盘时间：只问 `.local/kb-panel-cache.json` 的时间戳（由 kb_sync.py
+    // --show 成功时写入、--cached 读出），不起三个子进程。进页先拿它在提示条标
+    // 「上次同步读数 · 刷新中」，紧接着的全量重读替换。fs 不落面板：本插件不读数据文件。
+    const kbShowCachedDisposer = harness.handle('ascend-kb-sync-cached', async (args) => {
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const r = await runSyncScript(sessionId, KB_SYNC_SCRIPT, '--cached --json', 8000)
+      if (!r.ok) return { ok: true, cached: false }
+      const doc = r.data
+      return {
+        ok: true,
+        cached: doc && doc.cached === true,
+        at: doc && typeof doc.cached_at === 'string' ? doc.cached_at : '',
       }
     })
 

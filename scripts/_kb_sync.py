@@ -96,6 +96,39 @@ def save_state(root: Path, state: dict) -> bool:
         return False
 
 
+# ---------------------------------------------------------------- 面板上次读数缓存
+
+# 知识库同步页「进页先出上次读数」的落盘件：`--show` 成功时写入，`--cached` 读出时间。
+# 只存时间戳与最近一次 --show 的结果本体，供人排查；面板目前只消费 `cached_at`。
+# 锚主检出（repo_root），worktree 会话与主检出会话共享同一份。
+PANEL_CACHE_REL = Path(".local") / "kb-panel-cache.json"
+SCHEMA_PANEL_CACHE = "ascend-sleuth-panel-cache/1"
+
+
+def panel_cache_path(root: Path) -> Path:
+    return repo_root(root) / PANEL_CACHE_REL
+
+
+def save_panel_cache(root: Path, result: dict) -> bool:
+    try:
+        _write_json(panel_cache_path(root),
+                    {"schema": SCHEMA_PANEL_CACHE, "at": now_iso(), "result": result})
+        return True
+    except OSError:
+        return False
+
+
+def load_panel_cache_at(root: Path) -> str:
+    """缓存文件里上次读数的时间（ISO 字符串）；没有缓存或读不出时回空串。"""
+    try:
+        raw = json.loads(panel_cache_path(root).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(raw, dict):
+        return ""
+    return str(raw.get("at") or "")
+
+
 def _cooling_down(state: dict) -> bool:
     """上次失败是否还在 10 分钟窗口内。只认有原因且时间可解析的记录。"""
     if not str(state.get("reason") or "").strip():

@@ -105,6 +105,9 @@ detached HEAD 不自动合并——合并会改当前检出的 HEAD，而 worktr
   same_repo           同步源与归属仓的 host+path 是否一致；取不到 null
 
 退出码：0 = 已执行（含 fetch 失败、跳过、离线等降级）；2 = 参数不合法。
+
+`--cached` 是面板专用的快查：只读上次 `--show` 落盘在主检出 `.local/kb-panel-cache.json`
+里的时间（`--show` 成功时写入），不跑 git。结果 `{"ok": true, "cached": bool, "cached_at": str}`。
 """
 
 from __future__ import annotations
@@ -142,6 +145,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="只 fetch、不合并；不看 sync.enabled（后台提醒检查用）")
     mode.add_argument("--merge", action="store_const", const="merge", dest="mode",
                       help="fetch 后按条件试 ff-only")
+    mode.add_argument("--cached", action="store_const", const="cached", dest="mode",
+                      help="只读上次 --show 落盘的时间，不跑 git（面板进页先用它标「刷新中」）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--force", action="store_true",
                     help="跳过失败缓存立即重试（手动路径；也不看 sync.enabled）")
@@ -158,6 +163,12 @@ def main(argv=None) -> int:
         print(f"kb_sync: 目录不存在 {root}", file=sys.stderr)
         return 2
     mode = args.mode or "show"
+    if mode == "cached":
+        cached_at = load_panel_cache_at(root)
+        result = {"ok": True, "cached": bool(cached_at), "cached_at": cached_at}
+        print(json.dumps(result, ensure_ascii=False, indent=2) if args.json
+              else ("上次读数：" + cached_at if cached_at else "没有上次读数"))
+        return 0
     if mode == "show":
         settings, config, config_error = load_settings(root)
         sync_cfg = settings["sync"]
@@ -165,6 +176,9 @@ def main(argv=None) -> int:
                                 timeout=args.timeout, config=config,
                                 config_error=config_error, enabled=sync_cfg["enabled"],
                                 identity=settings.get("identity"))
+        # 上次读数落盘（主检出 `.local/kb-panel-cache.json`）：面板进页先用它标「刷新中」，
+        # 不等这次的三段读数。写失败不挡读数。
+        save_panel_cache(root, result)
     else:
         # 来源只服务"谁发起的这次 fetch"：面板据此分辨后台提醒检查与用户同步。
         source = "check" if mode == "check" else ("manual" if args.force else "auto")

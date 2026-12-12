@@ -645,9 +645,13 @@ return {
     // 仍要能列远端、读到四个开关，而不是整页只剩一句"读不到"。
     const kbShowDisposer = harness.handle('ascend-kb-sync-show', async (args) => {
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
-      const syncRaw = await runSyncScript(sessionId, KB_SYNC_SCRIPT, '--show --json', 20000)
-      const settingsRaw = await runSyncScript(sessionId, PR_STATUS_SCRIPT, '--json', 20000)
-      const targetsRaw = await runSyncScript(sessionId, PR_STATUS_SCRIPT, '--list-targets --json', 20000)
+      // 三段读数互不依赖（一段读 kb_sync，两段读 pr_status）：并行跑，进页等待从串行和
+      // 降到最慢一段（kb_sync 的 --show）。
+      const [syncRaw, settingsRaw, targetsRaw] = await Promise.all([
+        runSyncScript(sessionId, KB_SYNC_SCRIPT, '--show --json', 20000),
+        runSyncScript(sessionId, PR_STATUS_SCRIPT, '--json', 20000),
+        runSyncScript(sessionId, PR_STATUS_SCRIPT, '--list-targets --json', 20000),
+      ])
       const settingsPart = syncSettingsOf(settingsRaw)
       const syncPart = syncStatusOf(syncRaw)
       if (syncPart.ok === true) syncPart.data.config = syncConfigOf(settingsPart, syncPart.data)
@@ -659,6 +663,21 @@ return {
         sync: syncPart,
         settings: settingsPart,
         targets: syncTargetsOf(targetsRaw),
+      }
+    })
+
+    // 上次同步读数的落盘时间：只问 `.local/kb-panel-cache.json` 的时间戳（由 kb_sync.py
+    // --show 成功时写入、--cached 读出），不起三个子进程。进页先拿它在提示条标
+    // 「上次同步读数 · 刷新中」，紧接着的全量重读替换。fs 不落面板：本插件不读数据文件。
+    const kbShowCachedDisposer = harness.handle('ascend-kb-sync-cached', async (args) => {
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const r = await runSyncScript(sessionId, KB_SYNC_SCRIPT, '--cached --json', 8000)
+      if (!r.ok) return { ok: true, cached: false }
+      const doc = r.data
+      return {
+        ok: true,
+        cached: doc && doc.cached === true,
+        at: doc && typeof doc.cached_at === 'string' ? doc.cached_at : '',
       }
     })
 

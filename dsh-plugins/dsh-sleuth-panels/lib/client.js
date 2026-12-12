@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:0e9e8b3100b8)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:5de7272a0237)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:342f3dd341cb)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:c8aa471b5287)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:0e9e8b3100b8) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:5de7272a0237) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.9'
+    const PANEL_VERSION = '0.11.10'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:342f3dd341cb) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c8aa471b5287) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7501,6 +7501,11 @@ return {
       })
     }
 
+    // 同步页读数的进程内缓存（15 秒）：切 tab 回来不重跑三个子进程。按会话键控——
+    // 换会话（换检出）不能拿上一个会话的读数充数。
+    let KB_SHOW_MEM = { at: 0, sid: null, payload: null }
+    const KB_SHOW_MEM_TTL = 15000
+
     function KnowledgeView(props) {
       const sessionId = props && props.sessionId ? String(props.sessionId) : null
       const [status, setStatus] = React.useState(null)
@@ -7524,19 +7529,55 @@ return {
         setDraft((prev) => (keepDraft && prev ? prev : kbDraftOf(payload)))
         setDirty((prev) => (keepDraft ? prev : false))
       }, [])
-      const load = React.useCallback((silent) => {
-        const id = ++seq.n
-        if (!silent) setLoading(true)
-        host.call('ascend-kb-sync-show', { sessionId })
-          .then((payload) => {
-            if (id !== seq.n) return
-            adopt(payload, !!silent); setLoading(false); setLoadError(null)
-          })
+      // 重读中：手上已有上次读数（落盘缓存），页面照常显示，只在提示条标「刷新中」。
+      const [refreshing, setRefreshing] = React.useState(false)
+      const [staleAt, setStaleAt] = React.useState('')
+      // 重读失败但读数还在：提示条给出原因与「重试」，不清空页面。
+      const [refreshError, setRefreshError] = React.useState(null)
+      // 上次同步读数的落盘时间（kb_sync --cached）：首屏加载期间先在提示条标「刷新中」，
+      // 让进页的人在骨架条之外先看到「有过读数、正在更新」。
+      const [preAt, setPreAt] = React.useState('')
+      // 重读完成后的落点（公共）：更新读数与记忆缓存。force 表示动作（同步/保存）之后的
+      // 刷新——动作改了仓库状态，15 秒记忆缓存必须作废。
+      const finishShow = React.useCallback((id, payload, keepDraft) => {
+        if (id !== seq.n) return
+        KB_SHOW_MEM = { at: Date.now(), sid: sessionId, payload: payload }
+        adopt(payload, !!keepDraft); setLoading(false); setLoadError(null)
+        setRefreshing(false); setRefreshError(null); setStaleAt(''); setPreAt('')
+      }, [adopt, seq])
+      const readFull = React.useCallback((id, withSkeleton, keepDraft) => {
+        if (withSkeleton) setLoading(true)
+        return host.call('ascend-kb-sync-show', { sessionId })
+          .then((payload) => finishShow(id, payload, keepDraft))
           .catch((e) => {
-            // 静默刷新失败不清空页面：手上那份读数比空白更有用。
-            if (!silent && id === seq.n) { setLoadError(String((e && e.message) || e)); setLoading(false) }
+            if (id !== seq.n) return
+            const msg = String((e && e.message) || e)
+            // 手上已有读数（缓存先出的那次）：失败不清空页面，提示条给原因。
+            if (withSkeleton) { setLoadError(msg); setLoading(false) }
+            else { setRefreshing(false); setRefreshError(msg) }
           })
-      }, [sessionId, adopt, seq])
+      }, [sessionId, finishShow])
+      const load = React.useCallback((silent, opts) => {
+        const id = ++seq.n
+        const force = !!(opts && opts.force)
+        // 15 秒内存缓存：切 tab 回来不重跑三个子进程。动作之后的刷新带 force，不作此捷径。
+        if (!force && Date.now() - KB_SHOW_MEM.at < KB_SHOW_MEM_TTL
+          && KB_SHOW_MEM.sid === sessionId && KB_SHOW_MEM.payload) {
+          adopt(KB_SHOW_MEM.payload, !!silent); setLoading(false)
+          return
+        }
+        if (silent) { setRefreshing(true); readFull(id, false, true); return }
+        // 重试（force）直接重读，不先出任何缓存：按下重试的人要的是新读数。
+        if (force) { readFull(id, true); return }
+        // 首次进页：骨架照出，同时问落盘缓存的上次读数时间——它在就先标「刷新中」，
+        // 全量读数回来后这条让位。
+        host.call('ascend-kb-sync-cached', { sessionId })
+          .then((c) => {
+            if (id === seq.n && c && c.cached === true && c.at) setPreAt(String(c.at))
+          })
+          .catch(() => { /* 没有缓存或快查失败：骨架照旧，不编「上次读数」 */ })
+        readFull(id, true)
+      }, [sessionId, adopt, seq, readFull])
       React.useEffect(() => { load() }, [load])
       // 两种加载中：还没有任何读数（读数位用占位条），与已有读数正在重读（读数留着）。
       // 后者只从「重试」和换会话进来。两者都要在提示条上给进行中反馈并锁住动作：
@@ -7588,7 +7629,7 @@ return {
         setBusy('merge')
         setFlash(null)
         host.call('ascend-kb-sync-merge', { sessionId })
-          .then((r) => { setBusy(''); setFlash(kbMergeFlash(r)); load(true) })
+          .then((r) => { setBusy(''); setFlash(kbMergeFlash(r)); load(true, { force: true }) })
           .catch((e) => {
             setBusy('')
             setFlash({ kind: 'err', text: '同步失败：调用不到同步端点。', detail: String((e && e.message) || e) })
@@ -7618,7 +7659,7 @@ return {
             }
             setFlash({ kind: 'ok', text: '已保存到 ' + KB_SETTINGS_PATH + '。修改下次开单生效。' })
             setDirty(false)
-            load(true)
+            load(true, { force: true })
           })
           .catch((e) => {
             setBusy('')
@@ -7653,7 +7694,7 @@ return {
             }
             setIdentityEdit(false)
             setFlash({ kind: 'ok', text: '已把 ' + name + ' 设为归属仓。' })
-            load(true)
+            load(true, { force: true })
           })
           .catch((e) => {
             setBusy('')
@@ -7704,8 +7745,10 @@ return {
         : '立即同步')
 
       // 「重试」与「立即同步」同一做法：动作进行中不消失，置灰不可点。
+      // 「重试」要点名重读：带 force 绕过 15 秒记忆缓存，也不先出落盘缓存——
+      // 按下重试的人要的是新读数，先给旧读数再报失败等于没重试。
       const retryAction = () => React.createElement('button', {
-        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(),
+        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(null, { force: true }),
       }, '重试')
 
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
@@ -7856,10 +7899,28 @@ return {
           : { kind: 'err', text: '读取失败：' + loadError + '。', hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
         readFailure.action = retryAction()
       }
+      // 缓存与重读的反馈，独立于上面的状态提示条：首屏加载中若落盘缓存说有过上次读数，
+      // 标「刷新中」；缓存先出后的重读同理；失败说原因。失败态只在手上已有读数时出现
+      // （首次进页的失败走 readFailure）。
+      let refreshStrip = null
+      if (loading && preAt) {
+        refreshStrip = { kind: 'muted', pending: true,
+          text: '上次同步读数（' + kbStamp(preAt) + '）· 刷新中' }
+      } else if (!loading && (refreshing || refreshError)) {
+        refreshStrip = refreshing
+          ? { kind: 'muted', pending: true, text: '上次读数' + (staleAt ? '（' + kbStamp(staleAt) + '）' : '') + ' · 刷新中' }
+          : { kind: 'warn', text: '刷新失败：' + refreshError + '。',
+            hint: staleAt ? '下面仍是上次读数（' + kbStamp(staleAt) + '）。' : '' }
+        if (refreshStrip && !refreshing) refreshStrip.action = retryAction()
+      }
+      const refreshNode = refreshStrip ? KbBanner(Object.assign({ key: 'refresh-strip' }, refreshStrip)) : null
       const bannerNode = readFailure
         ? [KbBanner(Object.assign({ key: 'read-failure' }, readFailure)),
           banner ? KbBanner(Object.assign({ key: 'status' }, banner)) : null]
         : (banner ? KbBanner(banner) : null)
+      const statusNode = bannerNode
+        ? (Array.isArray(bannerNode) ? [refreshNode].concat(bannerNode) : [refreshNode, bannerNode])
+        : refreshNode
 
       const remoteValue = draft ? draft.remote : ''
       const remoteOptions = pending
@@ -8050,7 +8111,7 @@ return {
             value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
               : (unread ? '读不到' : (lastChecked ? kbAgo(lastChecked) : '从未核对')),
             tone: pending ? '' : (unread || !lastChecked ? 'muted' : '') })),
-        bannerNode,
+        statusNode,
         sourceCard,
         switches,
         identityRow,
