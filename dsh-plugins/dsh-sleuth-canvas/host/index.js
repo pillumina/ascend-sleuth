@@ -789,7 +789,7 @@ function buildInsights(input) {
     insights.push({ id: 'feedback', tone: 'warn', title: '欠回报', text: '已给建议，等待环境里确认是否生效' })
   }
   if (summary.sedimented && summary.sedimented.state === 'none') {
-    insights.push({ id: 'sediment', tone: 'neutral', title: '尚未沉淀', text: '结论稳定后可走 /skill:to-postmortem 入库' })
+    insights.push({ id: 'sediment', tone: 'neutral', title: '尚未沉淀', text: '结论稳定后可走 /to-postmortem 入库' })
   }
 
   // 8. 回退/续接

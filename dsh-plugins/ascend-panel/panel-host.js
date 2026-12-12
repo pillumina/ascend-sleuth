@@ -3031,7 +3031,7 @@ return {
 
     const tool = harness.defineTool({
       name: 'ascend_trace_status',
-      description: '查询 ascend-sleuth 诊断系统当前 traces/ 状态：列出所有诊断会话（session_id/status/framework/category/active_case/feedback.outcome/步骤数/更新时间）。用于诊断收尾核对、续接（/skill:resume-diagnosis）与面板待办时查看会话状态与待回报的反馈债。注意：它不是新诊断开屏的必查项——新问题的第一屏只服务新问题，别在开屏逐单追问历史 pending。',
+      description: '查询 ascend-sleuth 诊断系统当前 traces/ 状态：列出所有诊断会话（session_id/status/framework/category/active_case/feedback.outcome/步骤数/更新时间）。用于诊断收尾核对、续接（/resume-diagnosis）与面板待办时查看会话状态与待回报的反馈债。注意：它不是新诊断开屏的必查项——新问题的第一屏只服务新问题，别在开屏逐单追问历史 pending。',
       parameters: {
         type: 'object',
         properties: {
@@ -3069,7 +3069,7 @@ return {
         render: (args, value) => {
           const v = value || {}
           const s = v.sessions || []
-          if (!s.length) return [{ type: 'text', text: 'traces/ 无诊断会话——运行 /skill:diagnose 开始' }]
+          if (!s.length) return [{ type: 'text', text: 'traces/ 无诊断会话——运行 /diagnose 开始' }]
           const lines = s.map(x =>
             '- ' + x.sessionId + ' [' + x.status + '] ' +
             (x.framework || '') + (x.category ? '/' + x.category : '') +
