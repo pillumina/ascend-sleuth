@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from _yaml import load_file, load_text
 
 # 投影缓存（`scripts/trace_state.py` 的 `.state-cache.json`）的键含本值：派生量或其判据
 # 变化时必须 bump，否则升级后命中旧缓存的面板会继续拿旧判据（筛选恒空或分类错）。
-SCHEME = "ascend-sleuth-trace-state/4"
+SCHEME = "ascend-sleuth-trace-state/5"
 
 # 与 `scripts/sediment_batch.py:48-50` 同一组判据：真 case id / 占位串。两处分家会造出
 # 「面板说已闭环、闸门拦下」的反例（`verify_case_draft.py` 顶部注释也点了这件事）。
@@ -184,6 +185,40 @@ def sed_state(doc: dict) -> str:
     return "none"
 
 
+def _event_ms(value) -> int | None:
+    """report 事件的 ts：规范是整数毫秒，也接受 ISO 字符串与秒级数字（旧手写 trace）。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            value = float(text)
+        except ValueError:
+            return _iso_ms(text)
+    if isinstance(value, (int, float)):
+        number = float(value)
+        if number >= 1e12:
+            return int(number)
+        if number >= 1e9:
+            return int(number * 1000)
+        return None
+    return _iso_ms(value)
+
+
+def _iso_ms(value) -> int | None:
+    """ISO 时间 → epoch 毫秒；解析不了给 None（比较时跳过，不猜）。"""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp() * 1000)
+
+
 def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> dict:
     """派生量。每条口径都标了出处，改之前先读那一处；这里只搬运，不新增判断。
 
@@ -243,6 +278,26 @@ def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> di
         and str(latest_review.get("at") or "") >= str(latest_report.get("at") or ""))
     need_report_review = bool(latest_report and latest_report.get("result") == "other_way"
                               and not reviewed_after_report)
+
+    # 报告落后：报告文件存在、有人写过回报、且最新 report 事件早于最新回报。
+    # 待复核（other_way）时让位给复核流程；没有 report 事件的老单按待更新处理。
+    report_stale = False
+    if report and not need_report_review:
+        feedback_times = [_iso_ms((doc.get("feedback") or {}).get("confirmed_at"))
+                          if isinstance(doc.get("feedback"), dict) else None]
+        feedback_times += [_iso_ms(r.get("at")) for r in reports]
+        feedback_times = [t for t in feedback_times if t is not None]
+        report_events = []
+        for ev in trace:
+            if not isinstance(ev, dict) or ev.get("action") != "report":
+                continue
+            ms = _event_ms(ev.get("ts"))
+            if ms is not None:
+                report_events.append(ms)
+        if feedback_times:
+            latest_feedback_ms = max(feedback_times)
+            latest_report_ms = max(report_events) if report_events else None
+            report_stale = latest_report_ms is None or latest_feedback_ms > latest_report_ms
     vendor_confirmed = any(r.get("source") == "vendor" and r.get("result") in ("from_report", "other_way")
                            for r in reports)
     events = [e for e in (doc.get("transitions") or []) if isinstance(e, dict)]
@@ -324,6 +379,7 @@ def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> di
         "valueRank": value_rank,
         "timeSource": time_source,
         "needReportReview": need_report_review,
+        "reportStale": report_stale,
         "vendorConfirmed": vendor_confirmed,
         "upstreamPending": upstream_pending,
         "upstream": upstream,
@@ -648,6 +704,7 @@ def provenance_of(doc: dict) -> dict:
         and str(latest_review.get("at") or "") >= str(latest_report.get("at") or ""))
     need_report_review = bool(latest_report and latest_report.get("result") == "other_way"
                               and not reviewed_after_report)
+
     vendor_confirmed = any(r.get("source") == "vendor" and r.get("result") in ("from_report", "other_way")
                            for r in reports)
     events = [e for e in (doc.get("transitions") or []) if isinstance(e, dict)]

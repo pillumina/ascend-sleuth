@@ -303,6 +303,63 @@ def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
     return new_text, doc
 
 
+def apply_retract_report(doc: dict, text: str, args, traces: Path, vocab: dict) -> tuple[str, dict, dict | None]:
+    """撤销最近一条回报：删掉它、把 feedback 恢复到写之前；审计条目交给调用方在写盘成功后落日志。
+
+    只处理「刚提交后发现点错」：必须带 CAS 与末条来源/结果/备注指纹，防删掉别人写的新回报。
+    日志不在本函数里写——trace 写失败时不能留下一条「已撤销」的审计。
+    """
+    reports = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
+    if not reports:
+        raise Fail("E_SCHEMA", "没有可撤销的回报记录", requirements=["reports"])
+    if not str(args.expect_sha256 or ""):
+        raise Fail("E_SCHEMA", "撤销需要 CAS 指纹（--expect-sha256）", requirements=["expect_sha256"])
+    fingerprint = [getattr(args, attr, None) for attr in
+                   ("retract_source", "retract_result", "retract_note")]
+    if all(value is None for value in fingerprint):
+        raise Fail("E_SCHEMA", "撤销需要末条回报指纹（来源 / 结果 / 备注）",
+                   requirements=["retract.source", "retract.result", "retract.note"])
+    last = reports[-1]
+    for key, attr, label in (("source", "retract_source", "来源"),
+                             ("result", "retract_result", "结果"),
+                             ("note", "retract_note", "备注")):
+        expected = getattr(args, attr, None)
+        if expected is not None and str(last.get(key) or "") != str(expected):
+            raise Fail("E_STATE_CHANGED", "最新一条回报与面板记录不一致，先刷新再撤销",
+                       current={"source": last.get("source"), "result": last.get("result")})
+    remaining = reports[:-1]
+    results = {x["value"]: x for x in vocab.get("reportResults") or []}
+    field_reports = [r for r in remaining if r.get("source") == "field" and r.get("result") in results]
+    fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
+    merged = dict(fb)
+    if field_reports:
+        latest = field_reports[-1]
+        merged["outcome"] = results[latest["result"]].get("outcome") or "pending"
+        merged["confirmed_at"] = str(latest.get("at") or "")
+    else:
+        merged["outcome"] = "pending"
+        merged["confirmed_at"] = ""
+
+    if remaining:
+        new_text = put_block(text, "reports", list_block("reports", remaining))
+    else:
+        new_text = put_block(text, "reports", "reports: []\n")
+    new_text = put_block(new_text, "feedback", block_mapping("feedback", merged))
+    new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
+
+    log_path = Path(args.undo_log) if getattr(args, "undo_log", None) else (
+        traces / ".report-undo-log.jsonl")
+    audit = {
+        "path": str(log_path),
+        "entry": {
+            "at": now_iso(), "by": args.by, "session": str(doc.get("session_id") or ""),
+            "removed": tc.to_jsonable(last),
+            "restored_outcome": merged.get("outcome"),
+        },
+    }
+    return new_text, doc, audit
+
+
 def apply_review(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
     """复核结论：只落一条记录。它不改状态、不改知识库；修订报告本身由 agent 做。"""
     reports = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
@@ -634,7 +691,10 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
         raise Fail("E_SCHEMA", "目标状态不在词表里", requirements=[x["value"] for x in vocab["statuses"]])
     content_info = None
     candidate_info = None
-    if args.field == "review":
+    retract_audit = None
+    if getattr(args, "retract_report", False):
+        new_text, before, retract_audit = apply_retract_report(doc, text, args, traces, vocab)
+    elif args.field == "review":
         new_text, before = apply_review(doc, text, args, vocab)
     elif args.field == "report":
         new_text, before = apply_report(doc, text, args, vocab)
@@ -774,6 +834,9 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
         before = doc
 
     if args.dry_run:
+        if retract_audit is not None:
+            return {"ok": True, "dryRun": True, "changed": ["feedback", "reports", "updated_at"],
+                    "wouldLog": retract_audit["path"]}
         if content_info is not None:
             # content 的改动由深比较得出（不是「命令行给了哪些参数」），dry-run 也照实报。
             return {"ok": True, "dryRun": True, "changed": content_info["changed"],
@@ -804,6 +867,16 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
     if not verify_untouched(before, after):
         path.write_bytes(raw)
         raise Fail("E_IO", "写入后校验失败，已回滚")
+    undo_logged = None
+    if retract_audit is not None:
+        try:
+            log_path = Path(retract_audit["path"])
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(retract_audit["entry"], ensure_ascii=False, sort_keys=True) + "\n")
+            undo_logged = True
+        except OSError:
+            undo_logged = False
     last = (after.get("transitions") or [{}])[-1]
     result = {"ok": True,
               "from": before.get("status"),
@@ -821,6 +894,8 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
     if candidate_info is not None:
         result["changed"] = ["sediment_candidates", "updated_at"]
         result["candidate"] = candidate_info
+    if retract_audit is not None:
+        result["undo_logged"] = undo_logged
     # 收尾自检：状态刚进入终态时，对当前这一单跑一遍字段检查，把问题当场报出来。
     # 不阻止收尾（写盘已经完成），也不改退出码；导入失败、清单读不到都只降级为警告。
     # 只查「从非终态进入终态」：补记/改收尾在已终态老单上重跑时不重复警告历史缺口。
@@ -926,6 +1001,12 @@ def main(argv=None) -> int:
     ap.add_argument("--report-source", default=None)
     ap.add_argument("--report-result", default=None)
     ap.add_argument("--report-note", default=None)
+    ap.add_argument("--retract-report", action="store_true",
+                    help="撤销最近一条 reports 记录并恢复 feedback（只给刚提交后的撤销用）")
+    ap.add_argument("--retract-source", default=None)
+    ap.add_argument("--retract-result", default=None)
+    ap.add_argument("--retract-note", default=None)
+    ap.add_argument("--undo-log", default=None, help="撤销日志路径（默认 <traces>/.report-undo-log.jsonl）")
     ap.add_argument("--state", default=None)
     ap.add_argument("--case-id", default=None)
     ap.add_argument("--inbox-path", default=None)
@@ -989,7 +1070,9 @@ def main(argv=None) -> int:
                     "note": "note", "stop_reason": "stop_reason", "by": "by", "source": "source",
                     "expect_sha256": "expect_sha256",
                     "report_source": "report_source", "report_result": "report_result",
-                    "report_note": "report_note", "verdict": "verdict",
+                    "report_note": "report_note", "retract_source": "retract_source",
+                    "retract_result": "retract_result", "retract_note": "retract_note",
+                    "verdict": "verdict",
                     "review_note": "review_note", "content_file": "content_file",
                     "candidate_index": "candidate_index", "candidate_summary": "candidate_summary",
                     "ref_id": "ref_id"}.get(key)

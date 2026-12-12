@@ -607,6 +607,10 @@ const state = await request(rw, {
 expect('读：HTTP 200', state.status === 200)
 const stateValue = state.envelope && state.envelope.result && state.envelope.result.value
 expect('读：可写能力位', stateValue && stateValue.capabilities && stateValue.capabilities.canWrite === true, JSON.stringify(stateValue && stateValue.capabilities))
+expect('读：host 半的直接写入类型', stateValue && Array.isArray(stateValue.hostWrites)
+  && stateValue.hostWrites.indexOf('report') >= 0
+  && stateValue.hostWrites.indexOf('retract-report') >= 0,
+  JSON.stringify(stateValue && stateValue.hostWrites))
 expect('读：全库列表非空', stateValue && Array.isArray(stateValue.all) && stateValue.all.length === 1)
 expect('读：traces 目录指向副本', stateValue && stateValue.tracesDir === TRACES, stateValue && stateValue.tracesDir)
 const row = stateValue && stateValue.all && stateValue.all[0]
@@ -1030,6 +1034,28 @@ expect('写回报（厂商）：不写 feedback.outcome', /outcome: "?resolved"?
 const confirmedField = (afterReport.match(/confirmed_at: "([^"]*)"/) || [])[1] || ''
 const confirmedVendor = (afterVendor.match(/confirmed_at: "([^"]*)"/) || [])[1] || ''
 expect('写回报（厂商）：不改 confirmed_at', confirmedField && confirmedVendor === confirmedField)
+
+// 撤销最近一条回报：删掉它并把 feedback 恢复到写之前
+writeFileSync(join(TRACES, 'retract-smoke.yaml'), TRACE_FIXTURE + '\n')
+const retractOriginal = createHash('sha256').update(readFileSync(join(TRACES, 'retract-smoke.yaml'))).digest('hex')
+const wroteReport = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: 'retract-smoke',
+    tracesDir: TRACES, expectSha256: retractOriginal, kind: 'report',
+    reportSource: 'field', reportResult: 'from_report', reportNote: '撤销测试',
+  }, 'retract-1')
+const wroteReportValue = wroteReport.envelope && wroteReport.envelope.result && wroteReport.envelope.result.value
+expect('写回报（撤销用例）：ok', wroteReportValue && wroteReportValue.ok === true, JSON.stringify(wroteReportValue))
+const retracted = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: 'retract-smoke',
+    tracesDir: TRACES, expectSha256: wroteReportValue.current.sha256, kind: 'retract-report',
+    retractSource: 'field', retractResult: 'from_report', retractNote: '撤销测试',
+  }, 'retract-2')
+const retractedValue = retracted.envelope && retracted.envelope.result && retracted.envelope.result.value
+expect('撤销回报：ok', retractedValue && retractedValue.ok === true, JSON.stringify(retractedValue))
+const afterRetract = readFileSync(join(TRACES, 'retract-smoke.yaml'), 'utf8')
+expect('撤销回报：reports 清空', /reports: \[\]/.test(afterRetract), (afterRetract.match(/^reports:.*$/m) || [''])[0])
+expect('撤销回报：outcome 回到 pending', /outcome: "?pending"?/.test(afterRetract))
+expect('撤销回报：写撤销日志', existsSync(join(TRACES, '.report-undo-log.jsonl')))
 
 // 不支持的写入类型与非法单据号
 const badKind = await transition(rw, {

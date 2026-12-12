@@ -908,6 +908,17 @@ export function apply(ctx) {
         body.report_note = String(payload.reportNote)
       }
       extraArgs.push('--field', 'report')
+    } else if (kind === 'retract-report') {
+      // 撤销刚写的一条回报：末条来源/结果/备注当指纹，连同 CAS 一起交给脚本校验。
+      extraArgs.push('--retract-report')
+      for (const [key, flag] of [['retractSource', '--retract-source'],
+        ['retractResult', '--retract-result'], ['retractNote', '--retract-note']]) {
+        if (payload[key] !== undefined && payload[key] !== null) {
+          extraArgs.push(flag, shq(String(payload[key])))
+        }
+      }
+      // 撤销日志写 traces/ 下：与写沙箱根同目录，不往 .local 写。
+      extraArgs.push('--undo-log', shq(join(traces.dir || join(root, 'traces'), '.report-undo-log.jsonl')))
     } else {
       return transitionFailure('E_SCHEMA', '未知的写入类型：' + kind)
     }
@@ -2032,6 +2043,9 @@ export function apply(ctx) {
                 value: Object.assign({}, value, {
                   kbNotice: kbNotice ? Object.assign({}, kbNotice) : null,
                   kbError: kbErrorView(),
+                  // 运行中的 host 半能处理哪些直接写入。由 JS 这一半给出，旧 host 没有这一位；
+                  // 不能用 Python 投影里的字段代替：升级未重启时 Python 已是新代码、JS 还是旧的。
+                  hostWrites: ['report', 'retract-report'],
                 }),
               }
             }

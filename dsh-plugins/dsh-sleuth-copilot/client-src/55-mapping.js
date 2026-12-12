@@ -446,7 +446,10 @@
         || Number(extra.sedimentCandidates || 0) > 0 || reportEvents.length > 0
       let reportItem
       if (extra.hasReport) {
-        reportItem = { key: 'report', label: tr('check.report'), done: true, state: tr('state.done'), action: '', kind: 'report' }
+        // 报告比最新回报旧：清单里给「待更新」，沿用生成报告指令的入口。
+        reportItem = derived.reportStale
+          ? { key: 'report', label: tr('check.report'), done: false, state: tr('state.stale'), action: tr('check.actionReport'), kind: 'report' }
+          : { key: 'report', label: tr('check.report'), done: true, state: tr('state.done'), action: '', kind: 'report' }
       } else if (expectsReport) {
         reportItem = { key: 'report', label: tr('check.report'), done: false, state: tr('state.pending'), action: tr('check.actionReport'), kind: 'report' }
       } else {
