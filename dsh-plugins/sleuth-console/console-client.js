@@ -225,6 +225,12 @@ return {
         background:var(--dsw-alias-bg-layer-2);font-family:var(--font-mono);font-size:var(--t-tiny);
         color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
       .sleu-kb-md strong{font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-pre-wrap{position:relative}
+      .sleu-kb-pre-copy{position:absolute;top:6px;right:8px;appearance:none;border:1px solid var(--hair);
+        border-radius:var(--r-xs);background:var(--dsw-alias-bg-layer-1);padding:2px 9px;
+        font:inherit;font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary);cursor:pointer;
+        transition:color var(--m-fast) var(--e-out),border-color var(--m-fast) var(--e-out)}
+      .sleu-kb-pre-copy:hover{color:var(--c-blue);border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent)}
       .sleu-mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
     `
     let cssDisposer = null
@@ -1324,14 +1330,14 @@ return {
                 e.quickly_check.primary
                   ? React.createElement(React.Fragment, null,
                     React.createElement('div', { className: 'sleu-kb-sec-n' }, 'primary' + (e.quickly_check.primary.rank_selector ? ' · ' + e.quickly_check.primary.rank_selector : '')),
-                    React.createElement('pre', { className: 'sleu-kb-pre' }, e.quickly_check.primary.command_template
-                      + (e.quickly_check.primary.expected ? '\n期望匹配：' + e.quickly_check.primary.expected : '')))
+                    React.createElement(KbCopyPre, { text: e.quickly_check.primary.command_template
+                      + (e.quickly_check.primary.expected ? '\n期望匹配：' + e.quickly_check.primary.expected : '') }))
                   : null,
                 e.quickly_check.fallback
                   ? React.createElement(React.Fragment, null,
                     React.createElement('div', { className: 'sleu-kb-sec-n' }, 'fallback' + (e.quickly_check.fallback.rank_selector ? ' · ' + e.quickly_check.fallback.rank_selector : '')),
-                    React.createElement('pre', { className: 'sleu-kb-pre' }, e.quickly_check.fallback.command_template
-                      + (e.quickly_check.fallback.expected ? '\n期望匹配：' + e.quickly_check.fallback.expected : '')))
+                    React.createElement(KbCopyPre, { text: e.quickly_check.fallback.command_template
+                      + (e.quickly_check.fallback.expected ? '\n期望匹配：' + e.quickly_check.fallback.expected : '') }))
                   : null)
               : null,
             Array.isArray(e.diagnosis) && e.diagnosis.length
@@ -1460,6 +1466,24 @@ return {
     // ── 词条本体的 content 渲染 ────────────────────────────────────────────
     // 三型三形态：fact=claim/evidence/details、methodology=flow[] 步骤、
     // tool=invocation/commands/output_meaning/pitfalls。结论展开，证据与细节默认收起。
+    // 代码块 + 右上角一键复制：命令在词条里出现的意义就是要被拿去执行。
+    function KbCopyPre(props) {
+      const [copied, setCopied] = React.useState(false)
+      const [reset, setReset] = React.useState(null)
+      const copy = () => {
+        kbCopyText(String(props.text || '')).then((ok) => {
+          setCopied(!!ok)
+          if (reset) clearTimeout(reset)
+          setReset(setTimeout(() => setCopied(false), 2000))
+        })
+      }
+      return React.createElement('div', { className: 'sleu-kb-pre-wrap' },
+        React.createElement('pre', { className: 'sleu-kb-pre', style: props.style || null }, String(props.text || '')),
+        React.createElement('button', {
+          type: 'button', className: 'sleu-kb-pre-copy', onClick: copy, 'aria-label': '复制命令',
+        }, copied ? '已复制' : '复制'))
+    }
+
     function kbMdLite(text) {
       // 轻量渲染：只处理 **粗体** 与 `code` 两种标记（词条正文的高频用法）；
       // 其余字符原样，不引 markdown 库。
@@ -1515,7 +1539,7 @@ return {
             React.createElement('div', { style: { fontWeight: 700, fontSize: 'var(--t-sm)' } },
               'Step ' + (s.step != null ? s.step : i + 1) + ' · ' + kbMdLite(s.name || '')),
             s.action ? React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } }, kbMdLite(s.action)) : null,
-            s.check ? React.createElement('pre', { className: 'sleu-kb-pre' }, s.check) : null,
+            s.check ? React.createElement(KbCopyPre, { text: s.check }) : null,
             s.when_to_use ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 4 } }, '适用：' + s.when_to_use) : null)))
           : null,
         isTool ? React.createElement(React.Fragment, null,
@@ -1529,7 +1553,7 @@ return {
             React.createElement('div', { className: 'sleu-kb-sec-t' }, '命令'),
             Object.keys(c.commands).map(k => React.createElement('div', { key: k, style: { marginTop: 8 } },
               React.createElement('div', { className: 'sleu-kb-sec-n' }, k),
-              React.createElement('pre', { className: 'sleu-kb-pre' }, String(c.commands[k]))))) : null,
+              React.createElement(KbCopyPre, { text: String(c.commands[k]) })))) : null,
           Array.isArray(c.output_meaning) && c.output_meaning.length ? React.createElement('div', { className: 'sleu-kb-sec' },
             React.createElement('div', { className: 'sleu-kb-sec-t' }, '产物与含义'),
             list(c.output_meaning)) : null,

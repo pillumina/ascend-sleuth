@@ -3602,6 +3602,32 @@ return {
         return { ok: false, code: 'E_NO_INDEX', message: '先验知识索引读不到（references/_summary-index.yaml）',
           hint: '先跑 python3 scripts/build_ref_summary_index.py 生成' }
       }
+      // methodology（46 条排查路径）不在 summary 索引里——生成器 BG_TYPES 刻意只收
+      // 背景类三型，且索引有 160 条容量上限。这里直接扫 references/methodologies/
+      // 把它们并进条目集：列表字段（id/type/title/summary/applies_to）在每个词条
+      // 文件的头部，都是块级字段，parseYaml 直接读。46 个小文件毫秒级，mtime 指纹
+      // 命中后零解析。
+      let methods = []
+      try {
+        const mdir = await fs.resolve('references/methodologies', { cwd: repoCwd })
+        const listing = (await fs.listDir(mdir)) || []
+        const files = listing.filter(x => x && x.name && x.name.endsWith('.yaml'))
+        mtimeKey += '|m:' + files.map(x => {
+          const t = x.mtimeMs !== undefined ? x.mtimeMs : (x.mtime !== undefined ? x.mtime : '')
+          return x.name + ':' + String(t)
+        }).join(',')
+        const basePath = fs.processPath(mdir)
+        for (const x of files) {
+          let d = null
+          try { d = parseYaml(await fs.readText(await fs.resolve(x.name, { cwd: basePath }))) } catch (e) { d = null }
+          if (!d || typeof d !== 'object' || !scalarStr(d.id)) continue
+          methods.push({
+            id: scalarStr(d.id), type: scalarStr(d.type) || 'methodology',
+            title: scalarStr(d.title) || '', summary: scalarStr(d.summary) || '',
+            platforms: asList(asMap(d.applies_to) && d.applies_to.platforms),
+          })
+        }
+      } catch (e) { /* methodologies/ 目录不存在时只少这一型，不挡其余词条 */ }
       if (REF_SUMMARY_CACHE.key === mtimeKey && Array.isArray(REF_SUMMARY_CACHE.entries)) {
         return { ok: true, entries: REF_SUMMARY_CACHE.entries, cached: true }
       }
@@ -3613,6 +3639,9 @@ return {
         title: scalarStr(x.title) || '', summary: scalarStr(x.summary) || '',
         platforms: asList(asMap(x.applies_to) && x.applies_to.platforms),
       })).filter(e => e.id)
+      const seenIds = new Set(entries.map(e => e.id))
+      for (const m of methods) if (!seenIds.has(m.id)) { entries.push(m); seenIds.add(m.id) }
+      entries.sort((a, b) => a.id < b.id ? -1 : 1)
       REF_SUMMARY_CACHE.key = mtimeKey
       REF_SUMMARY_CACHE.entries = entries
       return { ok: true, entries: entries, cached: false }
