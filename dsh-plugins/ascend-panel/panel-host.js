@@ -3580,6 +3580,140 @@ return {
       return { ok: true, recent: rows }
     })
 
+    // ── 先验知识（reference 背景类）浏览 ────────────────────────────────────
+    //
+    // v1 范围 = `references/_summary-index.yaml`（背景类三型 + status=active，生成物有
+    // CI freshness 门）的条目；查表类（errors / fault-patterns / env-vars…）的浏览单元
+    // 是族表，保持 grep 检索，不进这个视图。索引行是 flow-style YAML，parseYaml 的
+    // 内联展开吃得住（与 case 视图同一解析器）。
+    const REF_SUMMARY_CACHE = { key: '', entries: null }
+    async function refEntriesOf(repoCwd) {
+      let text = ''
+      let mtimeKey = ''
+      try {
+        const path = await fs.resolve('references/_summary-index.yaml', { cwd: repoCwd })
+        text = await fs.readText(path)
+        try {
+          const listing = (await fs.listDir(await fs.resolve('references', { cwd: repoCwd }))) || []
+          const self = listing.filter(x => x && x.name === '_summary-index.yaml')[0] || {}
+          mtimeKey = String(self.mtimeMs !== undefined ? self.mtimeMs : (self.mtime !== undefined ? self.mtime : ''))
+        } catch (e) { mtimeKey = '' }
+      } catch (e) {
+        return { ok: false, code: 'E_NO_INDEX', message: '先验知识索引读不到（references/_summary-index.yaml）',
+          hint: '先跑 python3 scripts/build_ref_summary_index.py 生成' }
+      }
+      if (REF_SUMMARY_CACHE.key === mtimeKey && Array.isArray(REF_SUMMARY_CACHE.entries)) {
+        return { ok: true, entries: REF_SUMMARY_CACHE.entries, cached: true }
+      }
+      let doc = null
+      try { doc = parseYaml(text) } catch (e) { doc = null }
+      const arr = doc && Array.isArray(doc.entries) ? doc.entries : []
+      const entries = arr.filter(x => x && typeof x === 'object').map(x => ({
+        id: scalarStr(x.id) || '', type: scalarStr(x.type) || '',
+        title: scalarStr(x.title) || '', summary: scalarStr(x.summary) || '',
+        platforms: asList(asMap(x.applies_to) && x.applies_to.platforms),
+      })).filter(e => e.id)
+      REF_SUMMARY_CACHE.key = mtimeKey
+      REF_SUMMARY_CACHE.entries = entries
+      return { ok: true, entries: entries, cached: false }
+    }
+
+    function refCountChips(entries, keyOf) {
+      const map = new Map()
+      for (const e of entries) {
+        const vals = keyOf(e)
+        for (const v of vals) map.set(v, (map.get(v) || 0) + 1)
+      }
+      return Array.from(map).map(p => ({ name: p[0], count: p[1] }))
+        .sort((a, b) => a.name < b.name ? -1 : 1)
+    }
+
+    const refListDisposer = harness.handle('ascend-ref-list', async (args) => {
+      if (!fs) return needFs()
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const repoCwd = await resolveRepoCwd(sessionId)
+      if (!repoCwd) return { ok: false, code: 'E_NO_CWD', message: '解析不到仓库目录' }
+      const r = await refEntriesOf(repoCwd)
+      if (!r.ok) return r
+      const q = String((args && args.search) || '').trim().toLowerCase()
+      const type = String((args && args.type) || '').trim()
+      const platform = String((args && args.platform) || '').trim()
+      // chips 计数按当前未筛的全集算（筛选不改变计数），同案例视图口径。
+      let rows = r.entries
+      if (type) rows = rows.filter(e => e.type === type)
+      if (platform) rows = rows.filter(e => e.platforms.indexOf(platform) >= 0)
+      if (q) {
+        rows = rows.filter(e => e.id.toLowerCase().indexOf(q) >= 0
+          || e.title.toLowerCase().indexOf(q) >= 0
+          || e.summary.toLowerCase().indexOf(q) >= 0)
+      }
+      const page = Math.max(1, Number(args && args.page) || 1)
+      const start = (page - 1) * KB_ENTRIES_PAGE
+      const slice = rows.slice(start, start + KB_ENTRIES_PAGE)
+      return {
+        ok: true,
+        total: rows.length,
+        page: page,
+        page_size: KB_ENTRIES_PAGE,
+        count: r.entries.length,
+        cached: r.cached,
+        rows: slice,
+        types: refCountChips(r.entries, e => [e.type]),
+        platforms: refCountChips(r.entries, e => e.platforms),
+      }
+    })
+
+    const refDetailDisposer = harness.handle('ascend-ref-detail', async (args) => {
+      if (!fs) return needFs()
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const repoCwd = await resolveRepoCwd(sessionId)
+      if (!repoCwd) return { ok: false, code: 'E_NO_CWD', message: '解析不到仓库目录' }
+      const file = String((args && args.file) || '')
+      // 路径白名单：只读 references/ 下的 .yaml（同案例视图 entry-detail 的守卫）。
+      if (!/^references\/[A-Za-z0-9][A-Za-z0-9._/-]*\.yaml$/.test(file)) {
+        return { ok: false, code: 'E_ARGS', message: 'file 必须是 references/ 下的 .yaml 路径', detail: file }
+      }
+      let text = ''
+      let usedFile = file
+      try {
+        text = await fs.readText(await fs.resolve(file, { cwd: repoCwd }))
+      } catch (e) {
+        // 列表行没有 file 字段（summary 索引不带路径），前端按 `type + s` 猜目录；
+        // 猜错（目录名不规则）时按 id 扫 references/ 顶层目录兜底，仍找不到才报错。
+        let found = null
+        try {
+          const dirs = (await fs.listDir(await fs.resolve('references', { cwd: repoCwd }))) || []
+          for (const d of dirs) {
+            if (!d || d.name === undefined || (d.type === 'file')) continue
+            const cand = 'references/' + d.name + '/' + String((args && args.id) || '') + '.yaml'
+            try { text = await fs.readText(await fs.resolve(cand, { cwd: repoCwd })); found = cand; break } catch (e2) { /* 下一目录 */ }
+          }
+        } catch (e2) { found = null }
+        if (!found) return { ok: false, code: 'E_READ', message: '词条文件读不到：' + file, detail: String(e && e.message || e).slice(0, 200) }
+        usedFile = found
+      }
+      let doc = null
+      try { doc = parseYaml(text) } catch (e) { doc = null }
+      if (!doc || typeof doc !== 'object') return { ok: false, code: 'E_PARSE', message: '词条文件解析失败：' + file }
+      const sources = Array.isArray(doc.sources) ? doc.sources.map(s => asMap(s)).filter(Boolean).map(s => ({
+        type: scalarStr(s.type) || '', url: scalarStr(s.url) || '',
+        version: scalarStr(s.version) || '', fetched_at: scalarStr(s.fetched_at) || '',
+        verification: scalarStr(s.verification) || '',
+      })) : []
+      const ap = asMap(doc.applies_to) || {}
+      return {
+        ok: true,
+        entry: {
+          id: scalarStr(doc.id) || '', type: scalarStr(doc.type) || '',
+          title: scalarStr(doc.title) || '', summary: scalarStr(doc.summary) || '',
+          platforms: asList(ap.platforms), frameworks: asList(ap.frameworks), categories: asList(ap.categories),
+          related_references: asList(doc.related_references),
+          status: scalarStr(doc.status) || '', last_verified: scalarStr(doc.last_verified) || '',
+          sources: sources, file: usedFile,
+        },
+      }
+    })
+
     const processDisposer = harness.handle('ascend-process-health', async (args) => {
       if (!fs) return needFs()
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
