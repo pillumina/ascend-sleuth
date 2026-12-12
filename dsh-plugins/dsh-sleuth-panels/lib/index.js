@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:30dc86ce8ed3)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:670608c62e60)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:30dc86ce8ed3) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:670608c62e60) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.16'
+    const PANEL_VERSION = '0.11.17'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3747,8 +3747,60 @@ return {
         title: scalarStr(x.title) || '', summary: scalarStr(x.summary) || '',
         platforms: asList(asMap(x.applies_to) && x.applies_to.platforms),
       })).filter(e => e.id)
+      // 查表类（errors / fault-patterns / env-vars / compat-matrices / command-side-effects）：
+      // 浏览单元是「行」不是文件——把每张族的表行展开成可搜索条目（错误码 / 症状 / 变量名
+      // 当 title，行文本当 summary），点行进族文件详情看整张表。总量约 550 行，全量解析
+      // 毫秒级（实测口径同 methodology：~34KB/ms）。解析不出或形状不合的族跳过，不丢文件
+      // ——detail 仍可达（列表行缺 ≠ 族不存在）。
       const seenIds = new Set(entries.map(e => e.id))
       for (const m of methods) if (!seenIds.has(m.id)) { entries.push(m); seenIds.add(m.id) }
+      const TABLE_DIRS = [
+        { dir: 'errors', type: 'error-code', key: 'errors', titleKey: 'code' },
+        { dir: 'fault-patterns', type: 'fault-pattern', key: 'patterns', titleKey: 'pattern' },
+        { dir: 'env-vars', type: 'env-var', key: 'variables', titleKey: 'name' },
+        { dir: 'compat-matrices', type: 'compat-matrix', key: 'matrix', titleKey: 'version' },
+        { dir: 'command-side-effects', type: 'command-side-effect', key: 'side_effects', titleKey: 'command' },
+      ]
+      const joinVals = (v) => Array.isArray(v) ? v.map(x => String(x)).join(' / ') : String(v)
+      for (const spec of TABLE_DIRS) {
+        try {
+          const dir = await fs.resolve('references/' + spec.dir, { cwd: repoCwd })
+          const files = ((await fs.listDir(dir)) || []).filter(x => x && x.name && x.name.endsWith('.yaml'))
+          mtimeKey += '|' + spec.dir + ':' + files.map(x => {
+            const mt = x.mtimeMs !== undefined ? x.mtimeMs : (x.mtime !== undefined ? x.mtime : '')
+            return x.name + ':' + String(mt)
+          }).join(',')
+          const basePath = fs.processPath(dir)
+          for (const fx of files) {
+            let d = null
+            try { d = parseYaml(await fs.readText(await fs.resolve(fx.name, { cwd: basePath }))) } catch (e) { d = null }
+            const content = d && asMap(d.content)
+            const rows = content && Array.isArray(content[spec.key]) ? content[spec.key] : null
+            if (!rows) continue
+            const familyId = scalarStr(d.id) || fx.name.replace(/\.yaml$/, '')
+            const platforms = asList(asMap(d.applies_to) && d.applies_to.platforms)
+            const filePath = 'references/' + spec.dir + '/' + fx.name
+            rows.forEach((row, i) => {
+              const r = asMap(row)
+              if (!r) return
+              const title = scalarStr(r[spec.titleKey]) || (familyId + ' #' + (i + 1))
+              // summary = 行里除 titleKey 外的文本值按序拼接（可读即摘要，可搜即内容）
+              const parts = []
+              for (const k of Object.keys(r)) {
+                if (k === spec.titleKey) continue
+                const v = scalarStr(r[k])
+                if (v) parts.push(k + '：' + joinVals(r[k]))
+              }
+              entries.push({
+                id: familyId + '#' + (scalarStr(title) !== null ? title : i + 1),
+                type: spec.type, title: title,
+                summary: parts.join(' ｜ '),
+                platforms: platforms, file: filePath,
+              })
+            })
+          }
+        } catch (e) { /* 目录缺席只少这一类，不挡其余 */ }
+      }
       entries.sort((a, b) => a.id < b.id ? -1 : 1)
       REF_SUMMARY_CACHE.key = mtimeKey
       REF_SUMMARY_CACHE.entries = entries

@@ -1521,7 +1521,10 @@ return {
       const isFact = c.claim !== undefined || c.evidence !== undefined
       const isFlow = Array.isArray(c.flow)
       const isTool = c.tool_name !== undefined || c.invocation !== undefined || c.commands !== undefined
-      if (!isFact && !isFlow && !isTool) return null
+      const TABLE_KEYS = ['errors', 'patterns', 'variables', 'matrix', 'side_effects']
+      const tables = TABLE_KEYS.filter(k => Array.isArray(c[k]) && c[k].length
+        && c[k].every(x => x === null || typeof x !== 'object' ? false : true))
+      if (!isFact && !isFlow && !isTool && !tables.length) return null
       const list = (arr) => React.createElement('ul', { className: 'sleu-kb-diag' },
         arr.map((x, i) => React.createElement('li', { key: i }, kbMdLite(x))))
       const steps = isFlow ? c.flow.filter(x => x && typeof x === 'object') : []
@@ -1542,6 +1545,24 @@ return {
             s.check ? React.createElement(KbCopyPre, { text: s.check }) : null,
             s.when_to_use ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 4 } }, '适用：' + s.when_to_use) : null)))
           : null,
+        tables.length ? React.createElement(React.Fragment, null,
+          tables.map(k => React.createElement('div', { key: k, className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '族表 · ' + k),
+            React.createElement('div', null, c[k].filter(x => x && typeof x === 'object').map((r, i) => {
+              const keys = Object.keys(r)
+              const headKey = keys.find(kk => kk !== undefined && String(r[kk]).length > 0) || keys[0]
+              const head = headKey ? String(r[headKey]) : '#' + (i + 1)
+              const rest = keys.filter(kk => kk !== headKey && r[kk] !== null && r[kk] !== undefined
+                && !(Array.isArray(r[kk]) && !r[kk].length) && String(Array.isArray(r[kk]) ? r[kk].join(' / ') : r[kk]).length > 0)
+              return React.createElement('div', { key: i, style: { marginTop: 10 } },
+                React.createElement('div', { style: { fontWeight: 700, fontSize: 'var(--t-sm)' } },
+                  React.createElement('code', { className: 'sleu-kb-inline-code' }, head)),
+                React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } },
+                  rest.map(kk => React.createElement('div', { key: kk },
+                    React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, kk + '：'),
+                    kbMdLite(Array.isArray(r[kk]) ? r[kk].join(' / ') : String(r[kk])))))
+              )
+            }))))) : null,
         isTool ? React.createElement(React.Fragment, null,
           c.tool_name ? React.createElement('div', { className: 'sleu-kb-sec' },
             React.createElement('div', { className: 'sleu-kb-sec-t' }, '工具'),
@@ -1753,7 +1774,7 @@ return {
               React.createElement('span', { className: 'sleu-kb-group-n' },
                 (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条') + ' · 按 id 排序')),
             rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e,
-              onOpen: () => openDetail('references/' + (e.type || '') + 's/' + e.id + '.yaml', e.id) })),
+              onOpen: () => openDetail(e.file || ('references/' + (e.type || '') + 's/' + e.id + '.yaml'), e.id.split('#')[0]) })),
             rows.length === 0
               ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的词条。换个搜索词，或清掉筛选 chips。')
               : null,

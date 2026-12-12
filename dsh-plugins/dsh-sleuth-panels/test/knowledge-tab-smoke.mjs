@@ -2464,6 +2464,9 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
       if (s.indexOf('methodologies') >= 0) {
         return [{ name: 'ascend-determinism-triage.yaml', type: 'file', mtimeMs: 9 }]
       }
+      if (s.replace(/\/+$/, '').endsWith('/errors')) {
+        return [{ name: 'cann-runtime.yaml', type: 'file', mtimeMs: 11 }]
+      }
       return []
     },
     readText: async (p) => {
@@ -2471,9 +2474,24 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
       if (s.indexOf('_summary-index.yaml') >= 0) return SUMMARY
       if (s.indexOf('aoe-model-tuning.yaml') >= 0) return ENTRY
       if (s.indexOf('ascend-determinism-triage.yaml') >= 0) return METHO
+      if (s.indexOf('cann-runtime.yaml') >= 0) return ERRORS
       throw new Error('no file: ' + s)
     },
   }
+  const ERRORS = [
+    'id: cann-runtime-error-codes',
+    'type: error-code',
+    'title: CANN Runtime 错误码',
+    'content:',
+    '  errors:',
+    '    - code: "507018"',
+    '      meaning: AICPU 异常',
+    '      module: runtime',
+    '      solution: 收集 plog 与 coredump，联系华为工程师',
+    '    - code: "507035"',
+    '      meaning: UB 越界',
+    '      solution: 核对内存水位',
+  ].join('\n')
   const METHO = [
     'id: ascend-determinism-triage',
     'type: methodology',
@@ -2492,18 +2510,19 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
   ].join('\n')
   const host = await bootHost(defaultPlan(), fakeFs)
   const value = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1 }))
-  check(!!value && value.ok === true && value.count === 3,
-    'ref-list 解析 flow 行 + methodology 扫描得 3 条', JSON.stringify(value && value.count))
+  check(!!value && value.ok === true && value.count === 5,
+    'ref-list 条目 = 索引 flow 行 + methodology + 展开的错误码行', JSON.stringify(value && value.count))
   const a5 = value.rows.filter(r => r.id === 'a5-ccu')[0]
   check(!!a5 && a5.platforms.join(',') === 'A5-950',
     'applies_to.platforms 从嵌套 flow 取出', JSON.stringify(a5))
   const aoe = value.rows.filter(r => r.id === 'aoe-model-tuning')[0]
   check(!!aoe && aoe.title.indexOf('先子图调优再算子调优') >= 0,
     '引号包裹的 title 完整解析（含冒号逗号）', JSON.stringify(aoe && aoe.title))
-  check(!!value && value.types.length === 3
+  check(!!value && value.types.length === 4
     && value.types.filter(x => x.name === 'methodology')[0].count === 1
+    && value.types.filter(x => x.name === 'error-code')[0].count === 2
     && value.platforms.length === 2,
-    'type chips 含 methodology 且计数齐', JSON.stringify(value && value.types))
+    'type chips 含 methodology 与 error-code（行数计数）', JSON.stringify(value && value.types))
   const typed = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, type: 'tool' }))
   check(!!typed && typed.total === 1 && typed.rows[0].id === 'aoe-model-tuning',
     'type 筛选直达', JSON.stringify(typed && typed.total))
@@ -2518,6 +2537,21 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
   check(!!methoSearched && methoSearched.ok === true && methoSearched.total === 1
     && methoSearched.rows[0].id === 'ascend-determinism-triage',
     'methodology 的 summary 参与搜索', JSON.stringify(methoSearched && methoSearched.total))
+  const byCode = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, search: '507018' }))
+  check(!!byCode && byCode.ok === true && byCode.total >= 1
+    && byCode.rows.filter(r => r.id.indexOf('507018') >= 0).length >= 1,
+    '错误码行展开为可搜索条目（搜 code 命中行）', JSON.stringify(byCode && byCode.total))
+  const codeRow = byCode.rows.filter(r => r.id.indexOf('507018') >= 0)[0]
+  check(!!codeRow && codeRow.type === 'error-code' && codeRow.title === '507018'
+    && codeRow.summary.indexOf('AICPU 异常') >= 0 && codeRow.summary.indexOf('收集 plog') >= 0,
+    '行条目的 title=code、summary=含义与修法', JSON.stringify(codeRow))
+  check(!!codeRow && codeRow.file === 'references/errors/cann-runtime.yaml',
+    '行条目带族文件路径（detail 落族）', JSON.stringify(codeRow && codeRow.file))
+  const det = valueOf(await host.call('ascend-ref-detail', { sessionId: 's1',
+    file: 'references/errors/cann-runtime.yaml', id: 'cann-runtime-error-codes' }))
+  check(!!det && det.ok === true && det.entry.content
+    && Array.isArray(det.entry.content.errors) && det.entry.content.errors.length === 2,
+    '族 detail 的 content.errors 原样带出（前端渲染整表）', JSON.stringify(det && det.entry && det.entry.content))
 
   const detail = valueOf(await host.call('ascend-ref-detail', { sessionId: 's1',
     file: 'references/tools/aoe-model-tuning.yaml', id: 'aoe-model-tuning' }))
