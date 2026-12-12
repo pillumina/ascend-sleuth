@@ -225,6 +225,26 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(len(detail["records"]), 2)
             self.assertEqual(detail["bridgeSource"]["backend"], "local")
 
+    def test_full_text_artifact_is_shown_as_computed_diff(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            proposal = _proposal(diff="skill: new\n")
+            proposal["candidate"] = {
+                "candidate_id": "c1", "target_kind": "skill",
+                "target_component": "diagnose.knowledge_usage",
+                "region": "diagnose.knowledge_usage", "skill": "diagnose",
+                "file": "skills/diagnose/SKILL.md", "action": "modify",
+                "old_text": "skill: old\n", "new_text": "skill: new\n",
+                "base_rev": "HEAD",
+            }
+            store = RSIStore(base)
+            store.record_experiment(proposal, _experiment(), _conclusion(), _tasks(),
+                                    _collected(), "insufficient", experiment_id="EX-diag")
+            item = json.loads(_run(base, "proposals").stdout)["proposals"][0]
+            self.assertIn("新增", item["headline"])
+            detail = json.loads(_run(base, "proposal", "--proposal", "P-1").stdout)
+            self.assertEqual(detail["versions"][0]["change"]["basis"], "candidate-text")
+
     def test_proposal_event_without_experiment_is_listed(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"

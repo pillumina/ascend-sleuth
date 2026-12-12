@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import math
 import re
@@ -887,6 +888,30 @@ def _diff_locations(hunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return locations
 
 
+def _display_diff(proposal: Dict[str, Any]) -> Tuple[str, str]:
+    """展示用补丁：记录里是 unified diff 就直接用；旧记录把全文当 diff 时由候选正文重算。"""
+    artifact = dict_of(proposal.get("artifact"))
+    diff = text_of(artifact.get("diff"))
+    if diff and "@@" in diff and ("--- " in diff or "+++ " in diff):
+        return diff, "recorded-diff"
+    candidate = dict_of(proposal.get("candidate"))
+    old = candidate.get("old_text")
+    new = candidate.get("new_text")
+    if new is None and candidate.get("action") == "add":
+        new = candidate.get("content")
+    if isinstance(old, str) and isinstance(new, str):
+        file = text_of(candidate.get("file")) or "candidate"
+        lines = difflib.unified_diff(
+            old.splitlines(keepends=True), new.splitlines(keepends=True),
+            fromfile="a/" + file, tofile="b/" + file)
+        computed = "".join(line if line.endswith("\n")
+                           else line + "\n\\ No newline at end of file\n"
+                           for line in lines)
+        if computed:
+            return computed, "candidate-text"
+    return diff, ("recorded-diff" if diff else "missing")
+
+
 def proposal_change_summary(proposal: Dict[str, Any],
                             evaluation: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """一眼看懂的改动摘要：位置与行数取自 Diff，原因与预期取自提案，实际结果取自判定。
@@ -894,7 +919,7 @@ def proposal_change_summary(proposal: Dict[str, Any],
     预期收益是提案作者的说法，``evaluation`` 才是已记录的评估；两者分开返回。
     """
     artifact = dict_of(proposal.get("artifact"))
-    diff = text_of(artifact.get("diff"))
+    diff, basis = _display_diff(proposal)
     hunks = _diff_hunks(diff)
     additions = [body for hunk in hunks for mark, body in hunk["lines"] if mark == "+"]
     deletions = [body for hunk in hunks for mark, body in hunk["lines"] if mark == "-"]
@@ -908,7 +933,7 @@ def proposal_change_summary(proposal: Dict[str, Any],
             where or "未记录文件名", len(locations), len(additions), len(deletions))
     evidence = proposal.get("evidence")
     return {
-        "basis": "recorded-diff" if diff else "missing",
+        "basis": basis,
         "headline": headline,
         "description": text_of(proposal.get("summary")),
         "why": [text_of(item)[:240] for item in (evidence if isinstance(evidence, list) else [])
@@ -1183,8 +1208,7 @@ def build_proposal_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         row = by_event.get(version["eventId"]) or {}
         data = dict_of(row.get("data"))
         proposal = dict_of(data.get("proposal"))
-        artifact = dict_of(proposal.get("artifact"))
-        versions.append(dict(version, diff=text_of(artifact.get("diff")),
+        versions.append(dict(version, diff=_display_diff(proposal)[0],
                              change=proposal_change_summary(
                                  proposal, evaluation_of(data))))
     result = dict(item, schema=VIEW_SCHEMA, generatedAt=now_iso(), bridgeSource=source,

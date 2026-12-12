@@ -172,6 +172,9 @@ class ProposalEngine:
     def add(self, draft: Dict[str, Any], parent: Optional[str] = None,
             proposal_id: Optional[str] = None) -> Proposal:
         proposal_id = proposal_id or self._id()
+        suffix = proposal_id.split("-")[-1]
+        if proposal_id.startswith("P-") and suffix.isdigit():
+            self._next = max(self._next, int(suffix) + 1)
         try:
             proposal = proposal_from_draft(proposal_id, draft, parent=parent)
         except ProposalError as exc:

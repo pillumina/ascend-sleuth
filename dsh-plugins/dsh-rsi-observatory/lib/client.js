@@ -1766,7 +1766,10 @@ window.__ModuleLoader__.load({
       } else if (mode === 'compare') {
         const comparePanel = compareWith === 'baseline'
           ? h('div', null,
-            h('p', { class: 'rsi-hint' }, '这是记录里的 Baseline→当前版本补丁，不是重新计算的差异。'),
+            h('p', { class: 'rsi-hint' }, selectedVersion && selectedVersion.change
+              && selectedVersion.change.basis === 'candidate-text'
+              ? '这是由记录里的候选正文计算出的差异，不是原始补丁。'
+              : '这是记录里的 Baseline→当前版本补丁，不是重新计算的差异。'),
             h(DiffView, {
               diff: selectedVersion && selectedVersion.diff,
               emptyText: '这条版本没有记录 Diff；可切到另一版本比较，或查看详情。',

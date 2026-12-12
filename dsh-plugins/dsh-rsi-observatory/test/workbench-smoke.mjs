@@ -231,6 +231,17 @@ function setValue(node, value) {
   return true
 }
 
+function findVersionButton(tree) {
+  let last = null
+  walk(tree, (node) => {
+    if (node.$$el && node.type === 'button'
+      && String((node.props && node.props.class) || '').indexOf('rsi-tree-btn') >= 0) {
+      last = node
+    }
+  })
+  return last
+}
+
 function click(node) {
   if (!node || typeof node.props.onClick !== 'function') return false
   node.props.onClick({ preventDefault() {}, stopPropagation() {} })
@@ -350,11 +361,14 @@ async function main() {
   if (testProposal.versionCount > 1) {
     check(textOf(tree).indexOf('v2') >= 0, '显示第二个记录版本')
   }
-  const versionNode = findButton(tree, 'v1')
+  const versionNode = findVersionButton(tree)
   check(click(versionNode), '点击版本节点进入对比')
   tree = await draw()
   check(textOf(tree).indexOf('Baseline（改动前）') >= 0, '对比默认 Baseline')
-  check(textOf(tree).indexOf('这是记录里的 Baseline→当前版本补丁') >= 0, '显示记录补丁')
+  check(textOf(tree).indexOf('这是记录里的 Baseline→当前版本补丁') >= 0
+    || textOf(tree).indexOf('由记录里的候选正文计算出的差异') >= 0, '显示记录补丁')
+  check(textOf(tree).indexOf('--- a/') >= 0 || textOf(tree).indexOf('@@') >= 0,
+    '补丁含文件头或 hunk')
   const detailTab = findButton(tree, '提案详情')
   check(click(detailTab), '切到提案详情')
   tree = await draw()
