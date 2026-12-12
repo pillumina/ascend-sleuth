@@ -614,7 +614,7 @@ window.__ModuleLoader__.load({
           class: 'rsi-input', placeholder: '筛选样本 id 或标题', value: query,
           onChange: function (event) { setQuery(event.target.value) },
         }),
-        h('div', { class: 'rsi-checks', style: 'margin-top:6px' },
+        h('div', { class: 'rsi-checks', style: { marginTop: '6px' } },
           items.length ? items.map(function (item) {
             const checked = selected.indexOf(item.id) >= 0
             return h('label', { class: 'rsi-check', key: item.id },
@@ -919,7 +919,7 @@ window.__ModuleLoader__.load({
                       },
                         h('div', { class: 'rsi-row' },
                           h('select', {
-                            class: 'rsi-select', style: 'max-width:420px', value: seedFile,
+                            class: 'rsi-select', style: { maxWidth: '420px' }, value: seedFile,
                             onChange: function (event) { setSeedFile(event.target.value) },
                           }, h('option', { value: '' }, '选择可用文件'),
                             seedFiles.filter(function (item) { return item.allowed }).map(function (item) {
@@ -929,7 +929,7 @@ window.__ModuleLoader__.load({
                           h('button', { class: 'rsi-btn', type: 'button', disabled: !seedFile || seedBusy, onClick: useSeedFile },
                             seedBusy ? '读取中…' : '使用该文件')),
                         h('textarea', {
-                          class: 'rsi-textarea', style: 'margin-top:8px;min-height:120px',
+                          class: 'rsi-textarea', style: { marginTop: '8px', minHeight: '120px' },
                           value: (draft.seed && draft.seed.text) || '',
                           placeholder: '初始版本的完整文本；也可以从上面的文件读取。',
                           onChange: function (event) {
@@ -1264,11 +1264,11 @@ window.__ModuleLoader__.load({
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, '配置文件'),
           h('p', { class: 'rsi-hint' }, '直接读取已有 YAML；字段表单展示实际值与默认值。保存前先校验，并检查文件是否被其他进程改过。'),
-          h('div', { class: 'rsi-row', style: 'margin-bottom:10px' },
+          h('div', { class: 'rsi-row', style: { marginBottom: '10px' } },
             h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': scope === 'global' ? 'true' : 'false', onClick: function () { setScope('global') } }, '全局配置'),
             h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': scope === 'recipe' ? 'true' : 'false', onClick: function () { setScope('recipe') } }, '本次实验配置'),
             scope === 'recipe' ? h('select', {
-              class: 'rsi-select', style: 'max-width:260px', value: recipeId,
+              class: 'rsi-select', style: { maxWidth: '260px' }, value: recipeId,
               onChange: function (event) { setRecipeId(event.target.value) },
             }, (boot.recipes || []).map(function (item) {
               return h('option', { key: item.id, value: item.id }, item.id + '（' + item.loop + '）')
@@ -1288,11 +1288,11 @@ window.__ModuleLoader__.load({
             }))
             : format === 'text'
               ? h('textarea', {
-                class: 'rsi-textarea', style: 'min-height:260px',
+                class: 'rsi-textarea', style: { minHeight: '260px' },
                 value: text, onChange: function (event) { setText(event.target.value) },
               })
               : h(Empty, { text: '配置读不出或不是 YAML 对象；切到原文模式修正。' }),
-          h('div', { class: 'rsi-row', style: 'margin-top:10px' },
+          h('div', { class: 'rsi-row', style: { marginTop: '10px' } },
             format === 'text' ? h('button', { class: 'rsi-btn', type: 'button', onClick: parseText, disabled: busy === 'parse' }, '解析原文') : null,
             h('button', { class: 'rsi-btn', type: 'button', onClick: validate, disabled: Boolean(busy) }, '校验'),
             h('button', { class: 'rsi-btn rsi-primary', type: 'button', onClick: save, disabled: Boolean(busy) }, '保存')),
@@ -1337,7 +1337,7 @@ window.__ModuleLoader__.load({
         result.summary ? h('p', { class: 'rsi-text' }, result.summary) : null,
         regions.length ? h('div', null, regions.map(function (region, index) {
           const explanation = region.explanation || {}
-          return h('div', { key: (region.region || index), class: 'rsi-card', style: 'margin-top:10px' },
+          return h('div', { key: (region.region || index), class: 'rsi-card', style: { marginTop: '10px' } },
             h('h4', { class: 'rsi-h4' }, explanation.title || region.description || region.region),
             explanation.problem ? h('p', { class: 'rsi-text' }, explanation.problem) : null,
             explanation.suggestion ? h('p', { class: 'rsi-text' }, '建议：' + explanation.suggestion) : null,
@@ -1458,7 +1458,7 @@ window.__ModuleLoader__.load({
                 h('td', null, h('div', { class: 'rsi-meta' }, traceFacts(item))),
                 h('td', null, String(item.recordedAttributions || 0) + ' 条'))
             }))) : (!loading ? h(Empty, { text: '没有可读的 Trace。' }) : null),
-          h('div', { class: 'rsi-row', style: 'margin-top:10px' },
+          h('div', { class: 'rsi-row', style: { marginTop: '10px' } },
             h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: !selected.length || busy === 'task', onClick: createTask },
               busy === 'task' ? '正在生成…' : '生成归因任务'),
             h('span', { class: 'rsi-hint' }, '已选 ' + String(selected.length) + ' 条')),
@@ -1502,13 +1502,13 @@ window.__ModuleLoader__.load({
               onClick: function () { props.onSelect && props.onSelect(item.eventId) },
             },
             h('span', { class: 'rsi-vtag' }, item.label),
-            h('span', { style: 'min-width:0' },
+            h('span', { style: { minWidth: 0 } },
               h('strong', null, item.name || item.summary || '未命名版本'),
               h('div', { class: 'rsi-meta' }, shortId(item.eventId, 18) + ' · ' + formatAt(item.at)),
               h('div', { class: 'rsi-meta' }, decisionLabel(item.decision) + ' · '
                 + (item.headline || (item.change && item.change.headline) || '未记录改动')),
               item.hasCandidate ? h('span', { class: 'rsi-tag' }, '有候选正文') : h('span', { class: 'rsi-tag' }, '无候选正文'))),
-            h('div', { class: 'rsi-hint', style: 'margin:4px 0 0 40px' }, item.parentText))
+            h('div', { class: 'rsi-hint', style: { margin: '4px 0 0 40px' } }, item.parentText))
         })))
     }
 
@@ -1542,7 +1542,7 @@ window.__ModuleLoader__.load({
             '目标：' + dash(item.target) + ' · 区域：' + dash(item.component)
             + ' · 最近记录：' + formatAt(item.at))),
           selected ? h('div', {
-            class: 'rsi-card', style: 'margin-top:8px',
+            class: 'rsi-card', style: { marginTop: '8px' },
             onClick: function (event) { event.stopPropagation() },
             onKeyDown: function (event) { event.stopPropagation() },
           }, h(VersionTree, {
@@ -2119,7 +2119,7 @@ window.__ModuleLoader__.load({
                 h('div', { class: 'rsi-row' },
                   h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'generate', onClick: generate },
                     busy === 'generate' ? '正在生成…' : '生成验证执行包')),
-                generated ? h('div', { class: 'rsi-card', style: 'margin-top:12px' },
+                  generated ? h('div', { class: 'rsi-card', style: { marginTop: '12px' } },
                   h('h3', { class: 'rsi-h3' }, '执行包已生成'),
                   h('div', { class: 'rsi-banner' },
                     h('strong', null, generated.id),
@@ -2195,7 +2195,7 @@ window.__ModuleLoader__.load({
                 h('td', null, statusLabel(item.status)),
                 h('td', null, item.sourceKind === 'core' ? '仓库 core' : item.sourceKind === 'runtime' ? '运行时库' : '未记录'))
             }))) : h(Empty, { text: '还没有样本。' }),
-          preview ? h('div', { class: 'rsi-card', style: 'margin-top:10px' },
+          preview ? h('div', { class: 'rsi-card', style: { marginTop: '10px' } },
             h('div', { class: 'rsi-between' },
               h('h4', { class: 'rsi-h4' }, '样本 ' + preview.id),
               h('button', { class: 'rsi-btn', type: 'button', onClick: function () { setPreview(null) } }, '关闭')),
@@ -2431,7 +2431,7 @@ window.__ModuleLoader__.load({
         listPhase === 'error' ? h(ErrorBox, { message: listError }) : null,
         listPhase === 'loading' && !list ? h('p', { class: 'rsi-loading' }, '正在读取实验记录…') : null,
         h('main', { class: 'rsi-main' }, renderTab()),
-        h('p', { class: 'rsi-hint', style: 'margin-top:18px' },
+        h('p', { class: 'rsi-hint', style: { marginTop: '18px' } },
           '数据源：' + sourceText + ' · 实验 ' + String(counts.experiments || 0)
           + ' · 提案 ' + String((proposals || []).length) + ' · 搜索 ' + String(counts.searches || 0))))
     }

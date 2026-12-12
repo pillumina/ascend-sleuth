@@ -371,6 +371,43 @@ test('配置字段展示实际值与默认值', () => {
   assert.ok(text.includes('alpha'))
 })
 
+test('所有面板的 style 传对象，不传字符串', () => {
+  const cases = [
+    ['ExplorePanel', { boot: BOOT, prep: async () => ({}), preps: [], list: { searches: [] }, source: {} }],
+    ['AttributionPanel', { prep: async () => ({ ok: true, traces: [], results: [], pending: [] }) }],
+    ['ProposalPanel', { rpc: async () => ({}), prep: async () => ({ ok: true, tasks: [] }), proposals: PROPOSALS, boot: BOOT }],
+    ['ValidationPanel', { boot: BOOT, proposals: PROPOSALS, validationPackages: [], prep: async () => ({}) }],
+    ['ResourcesPanel', { boot: BOOT, preps: [], validationPackages: [], prep: async () => ({}) }],
+    ['ConfigPanel', { boot: BOOT, prep: async () => ({}) }],
+    ['Page', { sessionId: '' }],
+  ]
+  for (const [name, props] of cases) {
+    const tree = panel(name, props)
+    const nodes = []
+    function walk(node) {
+      if (node === null || node === undefined) return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (typeof node !== 'object') return
+      if (typeof node.type === 'function') {
+        const next = Object.assign({}, node.props || {})
+        if (node.children && node.children.length) {
+          next.children = node.children.length === 1 ? node.children[0] : node.children
+        }
+        walk(node.type(next))
+        return
+      }
+      nodes.push(node)
+      walk(node.children)
+    }
+    walk(tree)
+    for (const node of nodes) {
+      if (node.props && Object.prototype.hasOwnProperty.call(node.props, 'style')) {
+        assert.equal(typeof node.props.style, 'object', name + ' 的 style 必须是对象')
+      }
+    }
+  }
+})
+
 test('配置字段编辑只落一次路径', () => {
   const { plugin } = loadPlugin()
   const changes = []
