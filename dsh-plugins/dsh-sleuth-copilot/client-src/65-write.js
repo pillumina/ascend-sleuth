@@ -41,14 +41,16 @@
     // 可直接执行的指令：写哪份 trace、改成什么、CAS 指纹、要填的字段一次交代全。
     // 字段走 --payload-base64（脚本为「复制到任意终端」留的通道），会改变校验路径的
     // 标志留在命令行。只填进输入框，不自动发送。
-    function writeFallbackDraft(row, payload, message) {
+    function writeFallbackDraft(row, payload, message, opts) {
       const p = payload || {}
+      const staleHost = !!(opts && opts.reason === 'stale-host')
       const target = String(p.to || '')
       let statusText
       if (p.kind === 'reopen') statusText = '进行中（in_progress）'
       else if (p.kind === 'sedimented') statusText = '不改状态，只改沉淀状态'
       else if (p.kind === 'backfill-ending') statusText = '不改状态，只补记收尾方式'
       else if (p.kind === 'report') statusText = '不改状态，只写回报'
+      else if (p.kind === 'retract-report') statusText = '不改状态，只撤销最近一条回报'
       else statusText = (STATUS_LABEL[target] || target || '未指定') + '（' + target + '）'
       const fields = []
       const addField = (name, value) => {
@@ -69,6 +71,11 @@
         addField('report.source', p.reportSource)
         addField('report.result', p.reportResult)
         addField('report.note', p.reportNote)
+      }
+      if (p.kind === 'retract-report') {
+        addField('retract.source', p.retractSource)
+        addField('retract.result', p.retractResult)
+        addField('retract.note', p.retractNote)
       }
       // payload 的键名按 trace_transition.py 的 --payload-base64 映射来：`kind` 是收尾方式，
       // 动作类型由命令行标志表达。`handed_to` / `duplicate_of` 是脚本认识的写法。
@@ -93,6 +100,11 @@
         body.report_source = String(p.reportSource || '')
         body.report_result = String(p.reportResult || '')
         if (p.reportNote) body.report_note = String(p.reportNote)
+      } else if (p.kind === 'retract-report') {
+        flags.push('--retract-report')
+        body.retract_source = String(p.retractSource || '')
+        body.retract_result = String(p.retractResult || '')
+        if (p.retractNote) body.retract_note = String(p.retractNote)
       } else {
         if (p.kind === 'correct-ending') flags.push('--correct-ending')
         body.to = target
@@ -101,11 +113,13 @@
         if (p.severity !== undefined) body.severity = String(p.severity)
         if (p.fix_emitted === true || p.fix_emitted === false) body.fix_emitted = p.fix_emitted
       }
-      const sha = String(row.contentSha256 || '')
+      const sha = String((opts && opts.expectSha256) || row.contentSha256 || '')
       const stem = traceStemOf(row)
       const token = base64Utf8(JSON.stringify(body))
       const lines = [
-        '面板写不进这一单（文件操作被系统拒绝）。请代我把它写进 trace。',
+        staleHost
+          ? '当前 DSH 进程还没加载新的写入入口（需要重启）。请代我把这条写进 trace。'
+          : '面板写不进这一单（文件操作被系统拒绝）。请代我把它写进 trace。',
         'trace 文件：' + traceSource(row),
         '目标状态：' + statusText,
         '--expect-sha256：' + sha,
@@ -175,25 +189,51 @@
         form.note ? h('div', { className: 'scp-form-hint' }, form.note) : null,
         form.fields.map((field) => {
           if (field.showWhen && !field.showWhen(values)) return null
-          const label = h('span', { className: 'scp-field-label' }, field.label + (field.required ? ' *' : ''))
+          const labelText = field.label + (field.required ? ' *' : '')
           const fieldId = 'scp-field-' + formSeqRef.current + '-' + field.name
           const hintId = fieldId + '-hint'
+          // 提示与占位可以随当前选择变化：备注提示按「解决 / 换方法 / 没解决」换说法。
+          const hintText = typeof field.hint === 'function' ? field.hint(values) : field.hint
+          const placeholder = typeof field.placeholder === 'function' ? field.placeholder(values) : (field.placeholder || '')
+          if (field.type === 'cards') {
+            const cards = field.options.map((option) => h('label', {
+              key: String(option.value), className: 'scp-card',
+              'data-on': String(values[field.name]) === String(option.value) ? 'true' : 'false',
+            },
+              h('input', {
+                type: 'radio', name: fieldId, value: option.value,
+                checked: String(values[field.name]) === String(option.value),
+                autoFocus: field === firstVisible && String(values[field.name]) === String(option.value),
+                onChange: () => change(field.name, option.value),
+              }),
+              h('span', { className: 'scp-card-body' },
+                h('span', { className: 'scp-card-title' }, option.label),
+                option.note ? h('span', { className: 'scp-card-note' }, option.note) : null)))
+            return h('fieldset', {
+              key: field.name, className: 'scp-cards', id: fieldId,
+              'aria-describedby': hintText ? hintId : undefined,
+            },
+              h('legend', { className: 'scp-field-label' }, labelText),
+              cards,
+              hintText ? h('span', { className: 'scp-form-hint', id: hintId }, hintText) : null)
+          }
+          const label = h('span', { className: 'scp-field-label' }, labelText)
           if (field.type === 'select') {
             return h('label', { key: field.name, className: 'scp-field' }, label,
               h('select', {
                 className: 'scp-select',
                 id: fieldId,
                 required: field.required ? true : undefined,
-                'aria-describedby': field.hint ? hintId : undefined,
+                'aria-describedby': hintText ? hintId : undefined,
                 autoFocus: field === firstVisible,
                 value: values[field.name],
                 onChange: (event) => change(field.name, event.target.value),
               },
-                field.emptyValue && String(field.placeholder || '')
-                  ? h('option', { value: '' }, field.placeholder)
+                field.emptyValue && String(placeholder || '')
+                  ? h('option', { value: '' }, placeholder)
                   : null,
                 field.options.map((option) => h('option', { key: String(option.value), value: option.value }, option.label))),
-              field.hint ? h('span', { className: 'scp-form-hint', id: hintId }, field.hint) : null)
+              hintText ? h('span', { className: 'scp-form-hint', id: hintId }, hintText) : null)
           }
           if (field.type === 'textarea') {
             return h('label', { key: field.name, className: 'scp-field' }, label,
@@ -201,14 +241,14 @@
                 className: 'scp-textarea',
                 id: fieldId,
                 required: field.required ? true : undefined,
-                'aria-describedby': field.hint ? hintId : undefined,
+                'aria-describedby': hintText ? hintId : undefined,
                 rows: field.rows || undefined,
                 autoFocus: field === firstVisible,
                 value: values[field.name],
-                placeholder: field.placeholder || '',
+                placeholder: placeholder,
                 onChange: (event) => change(field.name, event.target.value),
               }),
-              field.hint ? h('span', { className: 'scp-form-hint', id: hintId }, field.hint) : null)
+              hintText ? h('span', { className: 'scp-form-hint', id: hintId }, hintText) : null)
           }
           return h('label', { key: field.name, className: 'scp-field' }, label,
             h('input', {
@@ -216,13 +256,13 @@
               type: 'text',
               id: fieldId,
               required: field.required ? true : undefined,
-              'aria-describedby': field.hint ? hintId : undefined,
+              'aria-describedby': hintText ? hintId : undefined,
               autoFocus: field === firstVisible,
               value: values[field.name],
-              placeholder: field.placeholder || '',
+              placeholder: placeholder,
               onChange: (event) => change(field.name, event.target.value),
             }),
-            field.hint ? h('span', { className: 'scp-form-hint', id: hintId }, field.hint) : null)
+            hintText ? h('span', { className: 'scp-form-hint', id: hintId }, hintText) : null)
         }),
         preview ? h('div', { className: 'scp-preview' },
           h('span', { className: 'scp-preview-label' }, tr('form.effect')),
@@ -243,6 +283,9 @@
       const feedback = row.feedback || {}
       const extra = row.extra || {}
       const bound = !!(data && data.bound && data.bound.sessionId === row.sessionId)
+      const directKinds = data && Array.isArray(data.hostWrites) ? data.hostWrites : null
+      const supportsReportWrite = Array.isArray(directKinds) && directKinds.indexOf('report') >= 0
+      const supportsRetract = Array.isArray(directKinds) && directKinds.indexOf('retract-report') >= 0
       // 表单打开时冻结内容指纹：菜单可能开着很久，期间 trace 被别的 agent / 面板改过。
       // 用提交那一刻的新指纹做 CAS 会把屏幕上的旧值直接盖上去；用打开时的指纹，
       // 冲突会返回 E_STATE_CHANGED，读者刷新后重填。
@@ -258,7 +301,9 @@
         const next = el.scrollHeight > el.clientHeight + 1
         setMenuOverflow((prev) => (prev === next ? prev : next))
       })
-      const [fallback, setFallback] = React.useState('')
+      const [fallback, setFallback] = React.useState(null)
+      const [success, setSuccess] = React.useState(null)
+      const [undoConfirm, setUndoConfirm] = React.useState(false)
 
       // 回报表单提交即写（走 trace_transition.py 的 --field report），不再生成指令。
       // 预览改成一句人话：写哪条记录、改不改 feedback.outcome、改不改 status。
@@ -279,28 +324,43 @@
         return tr('feedback.effect', { label: label, outcome: outcomeLabel })
       }
 
-      function feedbackForm() {
+      function reportResultCards() {
+        return reportResultOptions().map((item) => ({
+          value: item.value, label: item.label, note: tr('feedback.result.' + item.value),
+        }))
+      }
+
+      function feedbackForm(prefill) {
+        const initial = prefill || {}
+        const noteHint = (values) => {
+          const result = values && values.result ? values.result : 'from_report'
+          if (result === 'partial' || result === 'none') return tr('feedback.note.unresolved')
+          if (result === 'other_way') return tr('feedback.note.other_way')
+          return tr('feedback.note.resolved')
+        }
         return {
           kind: 'feedback',
           title: tr('action.feedback'),
           submitLabel: tr('form.record'),
+          note: supportsReportWrite ? '' : tr('feedback.restartHint'),
           fields: [
             {
-              name: 'result', type: 'select', label: tr('form.result'),
-              options: reportResultOptions(),
-              value: 'from_report',
+              name: 'result', type: 'cards', label: tr('form.result'),
+              options: reportResultCards(),
+              value: initial.result || 'from_report',
             },
             {
-              name: 'source', type: 'select', label: tr('form.source'),
+              name: 'source', type: 'cards', label: tr('form.source'),
               options: [
-                { value: 'field', label: tr('source.field') },
-                { value: 'vendor', label: tr('source.vendor') },
+                { value: 'field', label: tr('source.field'), note: tr('feedback.source.field') },
+                { value: 'vendor', label: tr('source.vendor'), note: tr('feedback.source.vendor') },
               ],
-              value: 'field',
+              value: initial.source || 'field',
             },
             {
               name: 'note', type: 'textarea', label: tr('form.note'),
-              placeholder: tr('form.noteHint'),
+              placeholder: noteHint,
+              value: initial.note || '',
             },
           ],
           preview: (values) => reportEffect(values),
@@ -402,8 +462,28 @@
 
       function finish(result, successText) {
         setBusy(false)
-        setFallback('')
+        setFallback(null)
         if (result && result.ok) {
+          // 回报写完不立刻关面板：成功态里接「修订报告 / 更正 / 撤销」。
+          if (form && form.kind === 'feedback') {
+            const attempt = attemptRef.current || {}
+            const resultKey = String(attempt.reportResult || 'from_report')
+            const sourceKey = String(attempt.reportSource || 'field')
+            const label = (reportResultOptions().find((item) => item.value === resultKey) || {}).label || resultKey
+            setSuccess({
+              sha: result.current && result.current.sha256 ? String(result.current.sha256) : '',
+              source: sourceKey,
+              result: resultKey,
+              note: String(attempt.reportNote || ''),
+              summary: tr('feedback.recordedSummary', {
+                source: tr('source.' + sourceKey), result: label,
+              }),
+              reportPrompt: !!extra.hasReport && resultKey !== 'other_way',
+            })
+            setForm(null)
+            refresh(true)
+            return
+          }
           if (successText) onFlash(successText)
           else if (result.from || result.to) {
             onFlash(tr('write.done', {
@@ -415,6 +495,7 @@
           return
         }
         const code = result && result.code
+        const scriptMessage = String((result && result.message) || '')
         if (code === 'E_STATE_CHANGED') {
           setError(tr('write.stateChanged'))
           refresh(true)
@@ -423,9 +504,18 @@
         // 权限类失败：面板写不进去，但会话里的 shell 可能仍能写。给「生成指令」入口，
         // 不自动发送、不把错误当成不可修复。
         if (code === 'E_PERM') {
-          setFallback(writeFallbackDraft(row, attemptRef.current, result && result.message))
+          setFallback({
+            text: writeFallbackDraft(row, attemptRef.current, scriptMessage),
+            hint: tr('write.permissionHint'),
+          })
         }
-        const scriptMessage = String((result && result.message) || '')
+        // 旧 host 不认识 report 写入：不是权限问题，给一条能交给 agent 的命令。
+        if (code === 'E_SCHEMA' && scriptMessage.indexOf('未知的写入类型') >= 0) {
+          setFallback({
+            text: writeFallbackDraft(row, attemptRef.current, tr('feedback.restartReason'), { reason: 'stale-host' }),
+            hint: tr('write.staleHostHint'),
+          })
+        }
         // 脚本的文件级拒绝已经带路径与系统原因：直接显示，避免「写入失败：文件操作被系统拒绝：」叠加。
         if (code === 'E_PERM' && scriptMessage.indexOf('文件操作被系统拒绝') === 0) {
           setError(scriptMessage)
@@ -440,7 +530,7 @@
       function run(extraPayload, successText) {
         setBusy(true)
         setError('')
-        setFallback('')
+        setFallback(null)
         attemptRef.current = extraPayload || null
         const payload = Object.assign({}, extraPayload || {})
         if (form && expectAtOpen.current) payload.expectSha256 = expectAtOpen.current
@@ -462,7 +552,7 @@
 
       function openForm(next) {
         setError('')
-        setFallback('')
+        setFallback(null)
         setForm(next)
       }
 
@@ -473,12 +563,120 @@
           className: 'scp-fallback',
           style: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '6px' },
         },
-          h('div', { className: 'scp-form-hint' }, tr('write.permissionHint')),
+          h('div', { className: 'scp-form-hint' }, fallback.hint || tr('write.permissionHint')),
           h('button', {
             type: 'button',
             className: 'scp-btn scp-btn--ghost',
-            onClick: () => fillAndClose(fallback),
+            onClick: () => fillAndClose(fallback.text),
           }, tr('write.permissionRetry')))
+      }
+
+      function closeSuccess() {
+        setSuccess(null)
+        setUndoConfirm(false)
+        onDone()
+      }
+
+      function correctFromSuccess() {
+        const current = success
+        setSuccess(null)
+        setUndoConfirm(false)
+        openForm(feedbackForm(current ? {
+          source: current.source, result: current.result, note: current.note,
+        } : null))
+      }
+
+      function retractSuccess() {
+        const current = success
+        if (!current || !current.sha) return
+        setBusy(true)
+        setError('')
+        const payload = transitionPayload(row, data, {
+          kind: 'retract-report',
+          retractSource: current.source,
+          retractResult: current.result,
+          retractNote: current.note,
+          expectSha256: current.sha,
+        })
+        Promise.resolve(rpcCall('copilot-transition', payload)).then((result) => {
+          setBusy(false)
+          if (result && result.ok) {
+            onFlash(result.undo_logged === false ? tr('feedback.undoneNoLog') : tr('feedback.undone'))
+            setSuccess(null)
+            setUndoConfirm(false)
+            onDone()
+            return
+          }
+          if (result && result.code === 'E_STATE_CHANGED') {
+            setError(tr('write.stateChanged'))
+            refresh(true)
+            return
+          }
+          if (result && result.code === 'E_SCHEMA' && /未知的写入类型/.test(String(result.message || ''))) {
+            setFallback({
+              text: writeFallbackDraft(row, {
+                kind: 'retract-report',
+                retractSource: current.source,
+                retractResult: current.result,
+                retractNote: current.note,
+              }, tr('feedback.restartReason'), { reason: 'stale-host', expectSha256: current.sha }),
+              hint: tr('write.staleHostHint'),
+            })
+            return
+          }
+          setError(tr('write.failed', { message: String((result && (result.message || result.code)) || '未知错误') }))
+        }, (exception) => {
+          setBusy(false)
+          setError(tr('write.failed', { message: String((exception && exception.message) || exception) }))
+        })
+      }
+
+      if (success) {
+        return h('div', { className: 'scp-success' },
+          h('div', { className: 'scp-menu-head' },
+            h('span', { className: 'scp-menu-title' }, tr('feedback.recordedTitle')),
+            h('button', {
+              type: 'button', className: 'scp-icon', 'aria-label': tr('action.closeMenu'),
+              onClick: closeSuccess,
+            }, IconClose())),
+          h('div', { className: 'scp-form-hint' }, success.summary),
+          success.reportPrompt
+            ? h('div', { className: 'scp-success-report' },
+              h('div', { className: 'scp-form-hint' }, tr('feedback.reportStale')),
+              h('div', { className: 'scp-form-actions' },
+                h('button', {
+                  type: 'button', className: 'scp-btn',
+                  onClick: () => {
+                    const text = reportDraft(row)
+                    if (onDraft) onDraft(text)
+                    if (onClose) onClose()
+                  },
+                }, tr('feedback.editReport')),
+                h('button', { type: 'button', className: 'scp-btn scp-btn--ghost', onClick: closeSuccess },
+                  tr('feedback.later'))))
+            : null,
+          h('div', { className: 'scp-form-actions' },
+            h('button', { type: 'button', className: 'scp-btn scp-btn--ghost', disabled: busy, onClick: correctFromSuccess },
+              tr('feedback.correct')),
+            h('button', {
+              type: 'button', className: 'scp-btn scp-btn--ghost',
+              disabled: busy || !success.sha || !supportsRetract,
+              title: supportsRetract ? undefined : tr('feedback.restartHint'),
+              onClick: () => setUndoConfirm(true),
+            }, tr('feedback.undo')),
+            h('button', { type: 'button', className: 'scp-btn scp-btn--primary', disabled: busy, autoFocus: true, onClick: closeSuccess },
+              tr('feedback.done'))),
+          undoConfirm
+            ? h('div', { className: 'scp-success-confirm', role: 'alert' },
+              h('div', { className: 'scp-form-hint' }, tr('feedback.undoConfirm')),
+              h('div', { className: 'scp-form-actions' },
+                h('button', { type: 'button', className: 'scp-btn', disabled: busy, onClick: retractSuccess },
+                  tr('feedback.undoConfirmYes')),
+                h('button', { type: 'button', className: 'scp-btn scp-btn--ghost', onClick: () => setUndoConfirm(false) },
+                  tr('form.cancel'))))
+            : null,
+          fallbackBlock(),
+          error ? h('div', { className: 'scp-form-error', role: 'alert' }, error) : null)
       }
 
       if (form) {
@@ -500,12 +698,21 @@
             onCancel: () => { if (onClose) onClose(); else setForm(null) },
             onSubmit: (values) => {
               if (form.kind === 'feedback') {
-                run({
+                const payload = {
                   kind: 'report',
                   reportSource: values.source === 'vendor' ? 'vendor' : 'field',
                   reportResult: values.result || 'from_report',
                   reportNote: String(values.note || ''),
-                }, tr('write.doneReport'))
+                }
+                // 旧 host 没有 report 写入类型：不发起注定失败的请求，直接给命令。
+                if (!supportsReportWrite) {
+                  setFallback({
+                    text: writeFallbackDraft(row, payload, tr('feedback.restartReason'), { reason: 'stale-host' }),
+                    hint: tr('write.staleHostHint'),
+                  })
+                  return
+                }
+                run(payload, tr('write.doneReport'))
                 return
               }
               if (form.kind === 'close:resolved') {
@@ -594,6 +801,20 @@
           label: tr('action.feedbackForm'),
           disabled: !canWrite,
           onSelect: () => openForm(feedbackForm()),
+        })
+      }
+      const latestReport = Array.isArray(row.reports) && row.reports.length
+        ? row.reports[row.reports.length - 1] : null
+      if (latestReport) {
+        settleItems.push({
+          key: 'correct-feedback',
+          label: tr('action.correctFeedback'),
+          disabled: !canWrite,
+          onSelect: () => openForm(feedbackForm({
+            source: latestReport.source || 'field',
+            result: latestReport.result || 'from_report',
+            note: latestReport.note || '',
+          })),
         })
       }
       if (canStartSediment(row)) {

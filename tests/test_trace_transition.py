@@ -412,6 +412,121 @@ class WriterTest(_TraceCase):
                                 args(field="review", verdict="report_revision", review_note="x"))
         self.assertEqual(ctx.exception.code, "E_SCHEMA")
 
+    def test_retract_report_restores_pending(self):
+        self.make(status="resolved")
+        undo = self.dir / "report-undo.jsonl"
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="点错了"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="点错了",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(undo)))
+        doc = self.load()
+        self.assertEqual(doc["reports"], [])
+        self.assertEqual(doc["feedback"]["outcome"], "pending")
+        self.assertEqual(doc["feedback"]["confirmed_at"], "")
+        self.assertTrue(undo.is_file())
+        self.assertIn("点错了", undo.read_text(encoding="utf-8"))
+
+    def test_retract_report_restores_previous_field_outcome(self):
+        self.make(status="resolved")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="partial",
+                                 report_note="第一次"))
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="第二次"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="第二次",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(self.dir / "undo.jsonl")))
+        doc = self.load()
+        self.assertEqual(len(doc["reports"]), 1)
+        self.assertEqual(doc["reports"][0]["note"], "第一次")
+        self.assertEqual(doc["feedback"]["outcome"], "partial")
+        self.assertEqual(doc["feedback"]["confirmed_at"], doc["reports"][0]["at"])
+
+    def test_retract_report_refuses_wrong_last_entry(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(retract_report=True, retract_source="field",
+                                     retract_result="from_report", retract_note="B",
+                                     expect_sha256=written["current"]["sha256"],
+                                     undo_log=str(self.dir / "undo.jsonl")))
+        self.assertEqual(ctx.exception.code, "E_STATE_CHANGED")
+        self.assertEqual(len(self.load()["reports"]), 1)
+
+    def test_retract_report_requires_reports(self):
+        self.make(status="resolved")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1", args(retract_report=True))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_retract_report_requires_fingerprint_and_cas(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(retract_report=True,
+                                     expect_sha256=written["current"]["sha256"]))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(retract_report=True, retract_source="field",
+                                     retract_result="from_report", retract_note="A"))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_retract_report_log_failure_is_reported(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="A",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(self.dir)))  # 目录，写不进去
+        self.assertTrue(result.get("ok"))
+        self.assertFalse(result.get("undo_logged"))
+        self.assertEqual(len(self.load()["reports"]), 0)
+
+    def test_retract_vendor_only_restores_pending(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="vendor", report_result="from_report",
+                                 report_note="厂商答复"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="vendor",
+                                 retract_result="from_report", retract_note="厂商答复",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(self.dir / "undo.jsonl")))
+        self.assertEqual(self.load()["feedback"]["outcome"], "pending")
+
+    def test_retract_report_dry_run_writes_no_log(self):
+        self.make(status="resolved")
+        undo = self.dir / "undo.jsonl"
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        before = (self.traces / "s1.yaml").read_text(encoding="utf-8")
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="A",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(undo), dry_run=True))
+        self.assertTrue(result.get("dryRun"))
+        self.assertFalse(undo.exists())
+        self.assertEqual((self.traces / "s1.yaml").read_text(encoding="utf-8"), before)
+
     def test_block_mapping_serializes_unquoted_datetime(self):
         # 手写 trace 里 confirmed_at 没加引号会被 PyYAML 解析成 datetime；
         # block_mapping 要像 list_block 一样先归成字符串，否则回报写不进去（E_IO）。
@@ -614,9 +729,11 @@ class CandidateWriteTest(_TraceCase):
 
     def test_marks_one_reference_produced(self):
         self.make(extra=CANDS)
-        self.apply(
+        result = self.apply(
                             args(field="candidate", candidate_index=0,
                                  ref_id="test-ref"))
+        self.assertEqual(result.get("candidate", {}).get("candidateIndex"), 0)
+        self.assertEqual(result.get("candidate", {}).get("refId"), "test-ref")
         doc = self.load()
         self.assertEqual(doc["sediment_candidates"][0]["status"], "produced")
         self.assertEqual(doc["sediment_candidates"][0]["ref_id"], "test-ref")
