@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:3e0b4ccf76b0)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:5d0c95dff03e)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:2fe81b849e36)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:b70c7e871cee)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:3e0b4ccf76b0) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:5d0c95dff03e) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.16'
+    const PANEL_VERSION = '0.11.17'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:2fe81b849e36) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:b70c7e871cee) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -8609,7 +8609,10 @@ return {
       const isFact = c.claim !== undefined || c.evidence !== undefined
       const isFlow = Array.isArray(c.flow)
       const isTool = c.tool_name !== undefined || c.invocation !== undefined || c.commands !== undefined
-      if (!isFact && !isFlow && !isTool) return null
+      const TABLE_KEYS = ['errors', 'patterns', 'variables', 'matrix', 'side_effects']
+      const tables = TABLE_KEYS.filter(k => Array.isArray(c[k]) && c[k].length
+        && c[k].every(x => x === null || typeof x !== 'object' ? false : true))
+      if (!isFact && !isFlow && !isTool && !tables.length) return null
       const list = (arr) => React.createElement('ul', { className: 'sleu-kb-diag' },
         arr.map((x, i) => React.createElement('li', { key: i }, kbMdLite(x))))
       const steps = isFlow ? c.flow.filter(x => x && typeof x === 'object') : []
@@ -8630,6 +8633,24 @@ return {
             s.check ? React.createElement(KbCopyPre, { text: s.check }) : null,
             s.when_to_use ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 4 } }, '适用：' + s.when_to_use) : null)))
           : null,
+        tables.length ? React.createElement(React.Fragment, null,
+          tables.map(k => React.createElement('div', { key: k, className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '族表 · ' + k),
+            React.createElement('div', null, c[k].filter(x => x && typeof x === 'object').map((r, i) => {
+              const keys = Object.keys(r)
+              const headKey = keys.find(kk => kk !== undefined && String(r[kk]).length > 0) || keys[0]
+              const head = headKey ? String(r[headKey]) : '#' + (i + 1)
+              const rest = keys.filter(kk => kk !== headKey && r[kk] !== null && r[kk] !== undefined
+                && !(Array.isArray(r[kk]) && !r[kk].length) && String(Array.isArray(r[kk]) ? r[kk].join(' / ') : r[kk]).length > 0)
+              return React.createElement('div', { key: i, style: { marginTop: 10 } },
+                React.createElement('div', { style: { fontWeight: 700, fontSize: 'var(--t-sm)' } },
+                  React.createElement('code', { className: 'sleu-kb-inline-code' }, head)),
+                React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } },
+                  rest.map(kk => React.createElement('div', { key: kk },
+                    React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, kk + '：'),
+                    kbMdLite(Array.isArray(r[kk]) ? r[kk].join(' / ') : String(r[kk])))))
+              )
+            }))))) : null,
         isTool ? React.createElement(React.Fragment, null,
           c.tool_name ? React.createElement('div', { className: 'sleu-kb-sec' },
             React.createElement('div', { className: 'sleu-kb-sec-t' }, '工具'),
@@ -8841,7 +8862,7 @@ return {
               React.createElement('span', { className: 'sleu-kb-group-n' },
                 (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条') + ' · 按 id 排序')),
             rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e,
-              onOpen: () => openDetail('references/' + (e.type || '') + 's/' + e.id + '.yaml', e.id) })),
+              onOpen: () => openDetail(e.file || ('references/' + (e.type || '') + 's/' + e.id + '.yaml'), e.id.split('#')[0]) })),
             rows.length === 0
               ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的词条。换个搜索词，或清掉筛选 chips。')
               : null,
