@@ -3709,6 +3709,7 @@ return {
           platforms: asList(ap.platforms), frameworks: asList(ap.frameworks), categories: asList(ap.categories),
           related_references: asList(doc.related_references),
           status: scalarStr(doc.status) || '', last_verified: scalarStr(doc.last_verified) || '',
+          content: asMap(doc.content) || null,
           sources: sources, file: usedFile,
         },
       }

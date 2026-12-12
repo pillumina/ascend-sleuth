@@ -992,6 +992,10 @@ section('[知识库 · 客户端] 先验知识视图：分段、type/platform ch
       platforms: ['cross'], frameworks: ['aoe', 'atc'], categories: ['performance'],
       related_references: ['atc-precision-mode-and-switches'],
       status: 'active', last_verified: '2026-09-15',
+      content: { tool_name: 'AOE（模型调优工具）', invocation: '推理场景下用 **aoe** 命令调优',
+        commands: { subgraph_tune: 'aoe --job_type=1', op_tune: 'aoe --job_type=2' },
+        output_meaning: ['om 模型文件'], pitfalls: ['**顺序不能颠倒**：先子图后算子'],
+        details: 'aoe 在 atc 参数基础上增加 --job_type。' },
       sources: [{ type: 'official-doc', url: 'https://gitcode.com/cann/docs/x.md',
         version: 'cann/docs master', fetched_at: '2026-09-15', verification: 'cross-checked-source' }],
       file: 'references/tools/aoe-model-tuning.yaml',
@@ -1027,6 +1031,18 @@ section('[知识库 · 客户端] 先验知识视图：分段、type/platform ch
     '来源与最后验证时间上屏', text.slice(0, 600))
   check(text.indexOf('atc-precision-mode-and-switches') >= 0, '相关词条徽标上屏', text.slice(0, 700))
   check(text.indexOf('先子图调优再算子调优') >= 0, '摘要全文展开', text.slice(0, 700))
+  check(text.indexOf('工具') >= 0 && text.indexOf('AOE（模型调优工具）') >= 0,
+    'tool 型 content 的 tool_name 上屏', text.slice(0, 1200))
+  check(text.indexOf('命令') >= 0 && text.indexOf('aoe --job_type=1') >= 0,
+    'commands 渲染成代码块', text.slice(0, 1400))
+  check(text.indexOf('坑') >= 0 && text.indexOf('顺序不能颠倒') >= 0,
+    'pitfalls 列表上屏', text.slice(0, 1600))
+  check(text.indexOf('细节') >= 0 && text.indexOf('aoe 在 atc 参数基础上增加') < 0,
+    'details 折叠段默认收起', text.slice(0, 1000))
+  check(text.indexOf('原文证据') < 0, 'tool 型无 evidence 段，不渲染空折叠', text.slice(0, 1000))
+  clickButton(tree, '细节')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('aoe 在 atc 参数基础上增加') >= 0, '展开后 details 可见', textOf(tree).slice(0, 1200))
   clickButton(tree, '← 返回列表')
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   check(textOf(tree).indexOf('a5-ccu') >= 0, '返回后列表原样回来', textOf(tree).slice(0, 300))
@@ -1050,6 +1066,76 @@ section('[知识库 · 客户端] 先验知识：索引读不到给下一步，�
   check(text.indexOf('先验知识读不到') >= 0 && text.indexOf('build_ref_summary_index.py') >= 0,
     '索引读不到给原因与生成命令', text.slice(0, 400))
   check(text.indexOf('没有命中的词条') < 0, '读不到索引不显示空列表', text.slice(0, 400))
+}
+
+section('[知识库 · 客户端] 先验知识详情：fact 与 flow 两种 content 形态')
+{
+  const detailPayload = (content) => ({
+    ok: true,
+    entry: {
+      id: 'a5-ccu', type: 'platform-fact', title: 'A5 CCU 集合通信计算加速单元',
+      summary: 'CCU 硬件卸载集合通信任务。', platforms: ['A5-950'], frameworks: [], categories: [],
+      related_references: [], status: 'active', last_verified: '2026-08-28',
+      sources: [], file: 'references/platform-facts/a5-ccu.yaml',
+      content: content,
+    },
+  })
+  {
+    const { runtime, main } = await bootClient({
+      'ascend-kb-sync-show': () => showPayload(),
+      'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+      'ascend-kb-entries-list': () => ({ ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false, domain: '', subs: [], categories: [], rows: [{ id: 'a5-ccu', type: 'platform-fact', title: 'T', summary: 'S', platforms: ['A5-950'] }] }),
+      'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+      'ascend-ref-list': () => ({ ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false, types: [], platforms: [], rows: [{ id: 'a5-ccu', type: 'platform-fact', title: 'T', summary: 'S', platforms: ['A5-950'] }] }),
+      'ascend-ref-detail': () => detailPayload({
+        claim: 'CCU 实现**计算与通信深度并行**，释放 `AI Core` 算力',
+        evidence: '白皮书 §3：『CCU 实现计算与通信的深度并行』',
+        details: '与 A2 的 HCCL 软件路径行为不同。',
+      }),
+    })
+    let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    clickButton(tree, '先验知识')
+    tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    clickItem(tree, 'a5-ccu')
+    tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    const text = textOf(tree)
+    check(text.indexOf('结论') >= 0 && text.indexOf('计算与通信深度并行') >= 0,
+      'fact 型 claim 上屏（粗体标记已渲染掉星号）', text.slice(0, 800))
+    check(text.indexOf('**') < 0, '不残留 Markdown 星号', text.slice(0, 800))
+    check(text.indexOf('细节') >= 0 && text.indexOf('与 A2 的 HCCL 软件路径行为不同') < 0,
+      'details 默认收起', text.slice(0, 900))
+    check(text.indexOf('原文证据') >= 0 && text.indexOf('白皮书 §3') < 0,
+      'evidence 默认收起', text.slice(0, 900))
+    clickButton(tree, '细节')
+    tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    check(textOf(tree).indexOf('与 A2 的 HCCL 软件路径行为不同') >= 0, '展开后细节可见', textOf(tree).slice(0, 900))
+  }
+  {
+    const { runtime, main } = await bootClient({
+      'ascend-kb-sync-show': () => showPayload(),
+      'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+      'ascend-kb-entries-list': () => ({ ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false, domain: '', subs: [], categories: [], rows: [{ id: 'm-1', type: 'methodology', title: 'T', summary: 'S', platforms: [] }] }),
+      'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+      'ascend-ref-list': () => ({ ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false, types: [], platforms: [], rows: [{ id: 'm-1', type: 'methodology', title: 'T', summary: 'S', platforms: [] }] }),
+      'ascend-ref-detail': () => detailPayload({
+        flow: [
+          { step: 1, name: '确认开关', action: '全局搜 seed_all 调用点', check: "grep -rn 'seed_all('", when_to_use: '已开确定性但仍不可复现' },
+          { step: 2, name: '看标识', action: 'plog 搜 deterministic', check: '', when_to_use: '' },
+        ],
+      }),
+    })
+    let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    clickButton(tree, '先验知识')
+    tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    clickItem(tree, 'm-1')
+    tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    const text = textOf(tree)
+    check(text.indexOf('排查步骤') >= 0 && text.indexOf('Step 1 · 确认开关') >= 0,
+      'flow 型按步骤渲染（Step N · name）', text.slice(0, 800))
+    check(text.indexOf("grep -rn 'seed_all('") >= 0, 'check 上屏为命令块', text.slice(0, 900))
+    check(text.indexOf('适用：已开确定性但仍不可复现') >= 0, 'when_to_use 小字备注上屏', text.slice(0, 1000))
+    check(text.indexOf('Step 2 · 看标识') >= 0, '多步骤依次渲染', text.slice(0, 1000))
+  }
 }
 
 section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
