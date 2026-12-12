@@ -9,6 +9,7 @@
 ## 2 前置条件
 
 - 本仓通过 `.dsh/skills → ../skills` 的相对 symlink 让 agent 发现 skills，这个 symlink 是 git 跟踪的条目（index mode `120000`）。
+- 其余 agent（Claude Code、Codex、MiniMax Code 等）的项目级 skill 目录不进版本库，由 `scripts\enable_agent_skills.py` 在本机建。
 - Git for Windows 默认 `core.symlinks=false`，clone / worktree 都不会还原 symlink，于是 `.dsh/skills` 落成一个普通文本文件（内容为 `../skills`），agent 把它当文件读，发现不了 skills。
 - 修法 ① 需要 Windows 10+ 的「开发者模式」。修法 ② 需要 `python3`。
 - 仓库已带 `.gitattributes`（`* text=auto eol=lf`），所有文本文件在 Windows 上也按 LF 检出，避免 CRLF 在 YAML/脚本里引发解析失败或 diff 噪音。
@@ -23,7 +24,7 @@
 python3 scripts\enable_agent_skills.py --check
 ```
 
-它只读：不写盘、不改 git 配置，逐条打印每个 agent 的 `skills` 状态；出现 `✅ 正常` 以外的状态时以 1 退出。自动检测只覆盖已装且用过的 agent，要六个都看加 `--all`：
+它只读：不写盘、不改 git 配置，逐条打印每个 agent 的 `skills` 状态；出现 `✅ 正常` 以外的状态时以 1 退出。自动检测只覆盖已装且用过的 agent，要七个都看加 `--all`：
 
 ```powershell
 python3 scripts\enable_agent_skills.py --all --check
@@ -56,13 +57,13 @@ git checkout -- .dsh/skills        # 重新检出为真 symlink
 
 状态 ④ 与 ⑤ 是目录，`Remove-Item` 要加 `-Recurse`；⑤ 先移走自己的文件，否则会被一起删掉。
 
-4. 开不了开发者模式时，用脚本建 junction。脚本不看检测结果，一定修 `.dsh/skills`。它是本仓自己跟踪的条目，任何模式（含 `--agents`）都修。原因在 DSH Desktop。它的 home 在 `%APPDATA%\dsh-desktop\harness`，`dsh` 命令也不在 PATH。人手动开的 PowerShell 里两条检测都不成立。其余 agent 只修检测到的，Windows 上逐个打印跳过原因；要六个都建用 `--all`。脚本先试真 symlink，无权限时退到 `mklink /J` 目录链接（免管理员）。git 侧适配随链接类型走。真 symlink 设 `core.symlinks=true`；junction 打 `git update-index --skip-worktree`。
+4. 开不了开发者模式时，用脚本建 junction。脚本不看检测结果，一定修 `.dsh/skills`。它是本仓自己跟踪的条目，任何模式（含 `--agents`）都修。原因在 DSH Desktop。它的 home 在 `%APPDATA%\dsh-desktop\harness`，`dsh` 命令也不在 PATH。人手动开的 PowerShell 里两条检测都不成立。其余 agent 只修检测到的，Windows 上逐个打印跳过原因；要七个都建用 `--all`。脚本先试真 symlink，无权限时退到 `mklink /J` 目录链接（免管理员）。git 侧适配随链接类型走。真 symlink 设 `core.symlinks=true`；junction 打 `git update-index --skip-worktree`。
 
-某个目录已存在却不是链接时，脚本按状态处理：② 与 ③ 直接修好；④ 默认只报告，加 `--fix-copy` 才在确认副本里没有额外文件后替换成链接；⑤ 一律不动，列出外来文件。没修好的项以非 0 退出。以下是手工版（不看检测，六个目录全建）：
+某个目录已存在却不是链接时，脚本按状态处理：② 与 ③ 直接修好；④ 默认只报告，加 `--fix-copy` 才在确认副本里没有额外文件后替换成链接；⑤ 一律不动，列出外来文件。没修好的项以非 0 退出。以下是手工版（不看检测，七个目录全建）：
 
 ```powershell
 # 在仓库根目录运行
-foreach ($d in '.dsh','.claude','.cursor','.trae','.codebuddy','.codex') {
+foreach ($d in '.dsh','.claude','.cursor','.trae','.codebuddy','.codex','.minimax') {
   New-Item -ItemType Directory -Force $d | Out-Null
   # 清掉克隆残留的同名文本文件（若非目录）
   if ((Test-Path "$d\skills") -and -not (Get-Item "$d\skills" -Force).PSIsContainer) { Remove-Item "$d\skills" -Force }
