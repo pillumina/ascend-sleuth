@@ -3346,11 +3346,17 @@ return {
           if (!row || seen.has(row.id)) continue
           seen.add(row.id)
           const file = row.file || ''
-          const nsM = /^knowledge\/([^/]+)\//.exec(file)
+          // 域与细分按 domains.yaml 的目录结构取：第二段对 software 是框架（vllm-ascend /
+          // mindspeed-llm…），对 hardware 是域（power / link…）；common 没有框架层，
+          // 细分固定为 `common`，三性质在它的第三段（category 字段本就承载）。
+          const seg = file.split('/')
+          const top = seg[1] || ''
+          const domain = top === 'hardware' ? 'hardware' : 'software'
+          const ns = top === 'common' ? 'common' : (seg[2] || '')
           entries.push({
             id: row.id, title: row.title || '', category: row.category || '',
             score: scalarNum(row.score), file: file,
-            ns: nsM ? nsM[1] : '',
+            domain: domain, ns: ns,
             // 搜索用字段：留在缓存里、不进列表响应（slim 行不给 symptoms/sig）
             symptoms: row.symptoms || '', sig: row.sig || '',
           })
@@ -3396,20 +3402,35 @@ return {
       const r = await kbEntriesOf(repoCwd)
       if (!r.ok) return r
       const q = String((args && args.search) || '').trim().toLowerCase()
-      const ns = String((args && args.namespace) || '').trim()
+      const ns = String((args && args.sub) || '').trim()
       const cat = String((args && args.category) || '').trim()
-      let rows = r.entries
+      // 域先筛（''=全部）：细分布的取值随域走（软件侧=框架+common，硬件侧=六个域）。
+      const domainArg = String((args && args.domain) || '').trim()
+      const domainFilter = domainArg === 'software' || domainArg === 'hardware' ? domainArg : ''
+      let scope = r.entries
+      if (domainFilter) scope = scope.filter(e => e.domain === domainFilter)
+      let rows = scope
       if (ns) rows = rows.filter(e => e.ns === ns)
-      if (cat) rows = rows.filter(e => e.category === cat)
+      // 性质只对软件侧条目有意义：hardware 条目的 category 字段承载的是域名
+      // （power / link…），拿它对三性质筛选会把整侧筛空。
+      if (cat) rows = rows.filter(e => e.domain === 'software' && e.category === cat)
       if (q) {
         rows = rows.filter(e => e.id.toLowerCase().indexOf(q) >= 0
           || e.title.toLowerCase().indexOf(q) >= 0
           || e.symptoms.toLowerCase().indexOf(q) >= 0
           || e.sig.toLowerCase().indexOf(q) >= 0)
       }
-      const namespacesSet = new Set()
+      // 细分 chips 与计数：按当前域取全库计数（不随其他筛选变化），读者据此知道覆盖面。
+      const subsMap = new Map()
+      for (const e of scope) {
+        if (!e.ns) continue
+        subsMap.set(e.ns, (subsMap.get(e.ns) || 0) + 1)
+      }
+      const subs = Array.from(subsMap).map(p => ({ name: p[0], count: p[1] }))
+        .sort((a, b) => a.name < b.name ? -1 : 1)
+      // 性质 chips 只从软件侧条目取值；hardware 侧没有三性质，返回空集（前端整行隐藏）。
       const categoriesSet = new Set()
-      for (const e of r.entries) { if (e.ns) namespacesSet.add(e.ns); if (e.category) categoriesSet.add(e.category) }
+      for (const e of scope) { if (e.domain === 'software' && e.category) categoriesSet.add(e.category) }
       const page = Math.max(1, Number(args && args.page) || 1)
       const start = (page - 1) * KB_ENTRIES_PAGE
       const slice = rows.slice(start, start + KB_ENTRIES_PAGE)
@@ -3429,7 +3450,7 @@ return {
         } catch (err) { /* 读不出 case 本体的行照常出，徽标留空 */ }
         return {
           id: e.id, title: e.title, category: e.category, score: e.score,
-          ns: e.ns, file: e.file,
+          domain: e.domain, ns: e.ns, file: e.file,
           source_session: sourceSession, verification: verification, compat: compatText,
         }
       }))
@@ -3443,7 +3464,8 @@ return {
         count: r.entries.length,
         cached: r.cached,
         rows: enriched,
-        namespaces: Array.from(namespacesSet).sort(),
+        domain: domainFilter,
+        subs: subs,
         categories: Array.from(categoriesSet).sort(),
         index_rev: indexRev,
         synced: indexRev !== '' && indexRev === mainRev,
@@ -3471,7 +3493,11 @@ return {
       const cases = doc && Array.isArray(doc.cases) ? doc.cases : []
       const c = cases.filter(x => x && x.id === wantId)[0] || cases[0]
       if (!c) return { ok: false, code: 'E_PARSE', message: 'case 文件里没有可读的条目：' + file }
-      const nsM = /^knowledge\/([^/]+)\//.exec(file)
+      // 域与细分与列表同一条口径（domains.yaml 的目录结构；common 无框架层）。
+      const seg = file.split('/')
+      const top = seg[1] || ''
+      const domain = top === 'hardware' ? 'hardware' : 'software'
+      const ns = top === 'common' ? 'common' : (seg[2] || '')
       const qk = asMap(c.quickly_check) || {}
       const qkOf = (m) => {
         if (!asMap(m)) return null
@@ -3492,7 +3518,8 @@ return {
           id: scalarStr(c.id) || wantId,
           title: scalarStr(c.title) || '',
           category: scalarStr(c.category) || '',
-          ns: nsM ? nsM[1] : '',
+          domain: domain,
+          ns: ns,
           file: file,
           score: scalarNum(c.score),
           compat: kbCompatText(c.compat),
