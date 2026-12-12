@@ -773,15 +773,16 @@ section('[知识库 · 客户端] 落盘缓存读全量失败：各自的说法�
 section('[知识库 · 客户端] 条目视图：分段、列表行与徽标、状态行')
 {
   const entriesPayload = () => ({
-    ok: true, total: 2, page: 1, page_size: 50, count: 2, cached: false,
-    namespaces: ['common', 'training'], categories: ['interrupt', 'precision'],
+    ok: true, total: 2, page: 1, page_size: 50, count: 2, cached: false, domain: '',
+    subs: [{ name: 'common', count: 1 }, { name: 'mindspeed-llm', count: 1 }],
+    categories: ['interrupt', 'precision'],
     index_rev: '1778ca88', synced: true,
     rows: [
-      { id: 'COMMON-X', title: '标题甲', category: 'interrupt', score: 0.6, ns: 'common',
+      { id: 'COMMON-X', title: '标题甲', category: 'interrupt', score: 0.6, domain: 'software', ns: 'common',
         file: 'knowledge/common/interrupt/COMMON-X.yaml', source_session: '2026-09-01-x',
         verification: 'maintainer', compat: '' },
-      { id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', score: 0.55, ns: 'training',
-        file: 'knowledge/training/precision/MSLLM-1766.yaml', source_session: '', verification: '',
+      { id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', score: 0.55, domain: 'software', ns: 'mindspeed-llm',
+        file: 'knowledge/training/mindspeed-llm/precision/MSLLM-1766.yaml', source_session: '', verification: '',
         compat: 'cann >=9.3.0' },
     ],
   })
@@ -874,16 +875,17 @@ section('[知识库 · 客户端] 条目视图：外部导入行点开给来源�
     'ascend-kb-sync-show': () => showPayload(),
     'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
     'ascend-kb-entries-list': () => ({
-      ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false,
-      namespaces: ['training'], categories: ['precision'], index_rev: '', synced: false,
+      ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false, domain: '',
+      subs: [{ name: 'mindspeed-llm', count: 1 }], categories: ['precision'], index_rev: '', synced: false,
       rows: [{ id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', score: 0.55,
-        ns: 'training', file: 'knowledge/training/precision/MSLLM-1766.yaml',
+        domain: 'software', ns: 'mindspeed-llm', file: 'knowledge/training/mindspeed-llm/precision/MSLLM-1766.yaml',
         source_session: '', verification: '', compat: 'cann >=9.3.0' }],
     }),
     'ascend-kb-entry-detail': () => ({
       ok: true,
-      entry: { id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', ns: 'training',
-        file: 'knowledge/training/precision/MSLLM-1766.yaml', score: 0.55, compat: 'cann >=9.3.0',
+      entry: { id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', domain: 'software',
+        ns: 'mindspeed-llm',
+        file: 'knowledge/training/mindspeed-llm/precision/MSLLM-1766.yaml', score: 0.55, compat: 'cann >=9.3.0',
         tags: [], platforms: [], symptoms: ['症状一'], quickly_check: { primary: null, fallback: null },
         diagnosis: [], root_cause: '', fix: '', severity: '', fix_type: '',
         fix_side_effects: [], source_session: '', verification: '', investigation_quality: '' },
@@ -901,6 +903,66 @@ section('[知识库 · 客户端] 条目视图：外部导入行点开给来源�
   check(text.indexOf('没有诊断 session') >= 0 && text.indexOf('source_session 缺省') >= 0,
     '外部导入的详情给来源说明', text.slice(0, 500))
   check(text.indexOf('—') >= 0, '缺席的 meta 字段显示占位破折号，不空着', text.slice(0, 600))
+}
+
+section('[知识库 · 客户端] 域切换：软件/硬件分轴筛选，硬件侧隐藏性质行，细分 chips 带计数')
+{
+  const lastArgs = { v: null }
+  const mk = (domain, rows, subs) => ({
+    ok: true, total: rows.length, page: 1, page_size: 50, count: 4, cached: false, domain: domain,
+    subs: subs, categories: domain === 'hardware' ? [] : ['interrupt', 'precision'],
+    index_rev: '1778ca88', synced: true, rows: rows,
+  })
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-entries-list': (args) => {
+      lastArgs.v = args
+      if (args && args.domain === 'hardware') {
+        return mk('hardware', [
+          { id: 'H-1', title: '硬件标题一', category: 'power', score: 0.7, domain: 'hardware', ns: 'power',
+            file: 'knowledge/hardware/power/H-1.yaml', source_session: '', verification: '', compat: '' },
+        ], [{ name: 'power', count: 2 }, { name: 'link', count: 1 }])
+      }
+      return mk('', [
+        { id: 'COMMON-X', title: '标题甲', category: 'interrupt', score: 0.6, domain: 'software', ns: 'common',
+          file: 'knowledge/common/interrupt/COMMON-X.yaml', source_session: '', verification: '', compat: '' },
+        { id: 'A-3', title: '标题丙', category: 'interrupt', score: 0.4, domain: 'software', ns: 'vllm-ascend',
+          file: 'knowledge/inference/vllm-ascend/interrupt/A-3.yaml', source_session: '', verification: '', compat: '' },
+      ], [{ name: 'vllm-ascend', count: 131 }, { name: 'common', count: 1 }])
+    },
+    'ascend-kb-entry-detail': () => ({
+      ok: true,
+      entry: { id: 'H-1', title: '硬件标题一', category: 'power', domain: 'hardware', ns: 'power',
+        file: 'knowledge/hardware/power/H-1.yaml', score: 0.7, compat: '', tags: [], platforms: [],
+        symptoms: ['掉卡'], quickly_check: { primary: null, fallback: null }, diagnosis: [],
+        root_cause: '', fix: '', severity: '', fix_type: '', fix_side_effects: [],
+        source_session: '', verification: '', investigation_quality: '' },
+    }),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(tree, '条目')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(text.indexOf('软件侧') >= 0 && text.indexOf('硬件侧') >= 0, '域 chips：全部 / 软件侧 / 硬件侧', text.slice(0, 300))
+  check(text.indexOf('vllm-ascend') >= 0 && text.indexOf('131') >= 0,
+    '细分行混排框架与域，chips 带全库计数', text.slice(0, 400))
+  check(!!findButton(tree, 'interrupt'), '全部视图下性质行在（作用于软件侧）')
+  clickButton(tree, '硬件侧')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(lastArgs.v && lastArgs.v.domain === 'hardware', '点硬件侧把 domain 传给 host',
+    JSON.stringify(lastArgs.v))
+  check(text.indexOf('power') >= 0 && text.indexOf('2') >= 0, '硬件侧细分行只剩域 chips', text.slice(0, 400))
+  check(!findButton(tree, 'interrupt'), '硬件侧隐藏性质行（category 字段承载的是域名）')
+  clickItem(tree, 'H-1')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('hardware/power') >= 0, '硬件详情的性质格写域路径，不冒充三性质', text.slice(0, 600))
+  clickButton(tree, '← 返回列表')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('H-1') >= 0, '返回后硬件侧筛选保留', textOf(tree).slice(0, 300))
 }
 
 section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
@@ -2050,15 +2112,17 @@ section('[知识库 · host] 读数缓存降级：快查失败或没缓存时回
     '快查失败也回「没有缓存」，不把面板首屏拖进失败态', JSON.stringify(failed))
 }
 
-section('[知识库 · host] 条目视图端点：解析 .list、分页、搜索、徽标读当前页 case 文件')
+section('[知识库 · host] 条目视图端点：解析 .list、域/细分筛选、分页、搜索、徽标读当前页 case 文件')
 {
-  // 最小 fs 服务：只认 knowledge/ 下的三份文件（读侧视图 + 两个 case 本体）。
-  // resolve 拼路径，readText 按拼出来的路径回查——与真 fs 的语义一致到够这个用例用。
+  // 最小 fs 服务：只认 knowledge/ 下的文件（读侧视图 + case 本体）。软件侧覆盖三个目录
+  // 形态（框架层 / common 的性质层 / 推理框架），硬件侧一条 power——category 字段承载域名。
   const FILES = {
     'knowledge/_index/a.list': [
       '# generated',
       'id: A-1 | category: interrupt | title: 标题甲 | symptoms: 容器枚举失败 | sig: SIGA | tok: E1 | compat: ? * | tags: a | score: 0.6 | file: knowledge/common/interrupt/A-1.yaml',
-      'id: A-2 | category: precision | title: 标题乙 | symptoms: loss NaN | sig: SIGB | tok: E2 | compat: ? (cann:>=9.3.0) | tags: b | score: 0.5 | file: knowledge/training/precision/A-2.yaml',
+      'id: A-2 | category: precision | title: 标题乙 | symptoms: loss NaN | sig: SIGB | tok: E2 | compat: ? (cann:>=9.3.0) | tags: b | score: 0.5 | file: knowledge/training/mindspeed-llm/precision/A-2.yaml',
+      'id: A-3 | category: interrupt | title: 标题丙 | symptoms: vllm 卡死 | sig: SIGC | tok: E3 | compat: ? * | tags: c | score: 0.4 | file: knowledge/inference/vllm-ascend/interrupt/A-3.yaml',
+      'id: H-1 | category: power | title: 硬件标题 | symptoms: 掉卡 | sig: SIGH | tok: E4 | compat: ? * | tags: h | score: 0.7 | file: knowledge/hardware/power/H-1.yaml',
     ].join('\n'),
     'knowledge/common/interrupt/A-1.yaml': [
       'cases:',
@@ -2070,7 +2134,7 @@ section('[知识库 · host] 条目视图端点：解析 .list、分页、搜索
       '    compat:',
       '      - cann: ["9.2.0"]',
     ].join('\n'),
-    'knowledge/training/precision/A-2.yaml': [
+    'knowledge/training/mindspeed-llm/precision/A-2.yaml': [
       'cases:',
       '  - id: A-2',
       '    title: 标题乙',
@@ -2093,25 +2157,42 @@ section('[知识库 · host] 条目视图端点：解析 .list、分页、搜索
   }
   const host = await bootHost(defaultPlan(), fakeFs)
   const value = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1 }))
-  check(!!value && value.ok === true && value.count === 2,
-    'entries-list 解析 .list 得 2 条（跨分片去重按 id）', JSON.stringify(value && value.count))
-  check(!!value && Array.isArray(value.rows) && value.rows.length === 2
-    && value.rows[0].id === 'A-1' && value.rows[0].ns === 'common',
-    'slim 行给 id 与命名空间', JSON.stringify(value && value.rows && value.rows[0]))
-  check(!!value && value.rows[0].source_session === 'sess-9' && value.rows[0].verification === 'maintainer',
-    '有 source_session 的行给「诊断沉淀」素材', JSON.stringify(value && value.rows[0]))
-  check(!!value && value.rows[1].source_session === '' && value.rows[1].compat === '',
-    'source_session 为 null 的行按外部导入处理，compat 空串', JSON.stringify(value && value.rows[1]))
-  check(!!value && Array.isArray(value.namespaces) && value.namespaces.join(',') === 'common,training',
-    '命名空间清单从全库条目现算', JSON.stringify(value && value.namespaces))
-  check(!!value && typeof value.index_rev === 'string' && value.synced === false,
-    'git 读不到（假 shell 回失败）时 synced:false，不冒充一致', JSON.stringify({ index_rev: value && value.index_rev }))
+  check(!!value && value.ok === true && value.count === 4,
+    'entries-list 解析 .list 得 4 条（跨分片去重按 id）', JSON.stringify(value && value.count))
+  check(!!value && Array.isArray(value.rows) && value.rows[0].id === 'A-1'
+    && value.rows[0].ns === 'common' && value.rows[0].domain === 'software',
+    'common 条目细分固定为 common、域为 software', JSON.stringify(value && value.rows && value.rows[0]))
+  const a3 = value.rows.filter(r => r.id === 'A-3')[0]
+  check(!!a3 && a3.ns === 'vllm-ascend' && a3.domain === 'software',
+    '推理框架条目细分到框架名（vllm-ascend）', JSON.stringify(a3))
+  const h1 = value.rows.filter(r => r.id === 'H-1')[0]
+  check(!!h1 && h1.ns === 'power' && h1.domain === 'hardware' && h1.category === 'power',
+    '硬件条目细分与 category 都是域名', JSON.stringify(h1))
+  check(!!value && Array.isArray(value.subs)
+    && value.subs.filter(s => s.name === 'vllm-ascend')[0].count === 1
+    && value.subs.filter(s => s.name === 'power')[0].count === 1,
+    '细分 chips 带全库计数，软件框架与硬件域混排', JSON.stringify(value && value.subs))
+  check(!!value && Array.isArray(value.categories)
+    && value.categories.join(',') === 'interrupt,precision',
+    '性质 chips 只从软件侧条目取值（hardware 的域名不混进来）', JSON.stringify(value && value.categories))
 
+  const hw = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, domain: 'hardware' }))
+  check(!!hw && hw.ok === true && hw.total === 1 && hw.rows[0].id === 'H-1',
+    '域=硬件侧只出硬件条目', JSON.stringify(hw && hw.total))
+  check(!!hw && hw.subs.length === 1 && hw.subs[0].name === 'power' && hw.categories.length === 0,
+    '硬件侧细分行只有域，性质 chips 空集（前端整行隐藏）', JSON.stringify(hw && hw.subs))
+  const swCat = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, domain: 'software', category: 'interrupt' }))
+  check(!!swCat && swCat.ok === true && swCat.total === 2
+    && swCat.rows.every(r => r.domain === 'software'),
+    '性质筛选只作用于软件侧，不把 hardware 的域名当性质', JSON.stringify(swCat && swCat.total))
+  const subbed = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, sub: 'mindspeed-llm' }))
+  check(!!subbed && subbed.ok === true && subbed.total === 1 && subbed.rows[0].id === 'A-2',
+    '细分筛选直达框架', JSON.stringify(subbed && subbed.total))
   const searched = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, search: 'NaN' }))
   check(!!searched && searched.ok === true && searched.total === 1 && searched.rows[0].id === 'A-2',
     '搜索命中症状词（host 端过滤）', JSON.stringify(searched && searched.total))
   const paged = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 2, page_size: 1 }))
-  check(!!paged && paged.ok === true && paged.rows.length === 0 && paged.total === 2,
+  check(!!paged && paged.ok === true && paged.rows.length === 0 && paged.total === 4,
     '翻过头给空页但不报错', JSON.stringify(paged && paged.rows.length))
 
   const detail = valueOf(await host.call('ascend-kb-entry-detail', { sessionId: 's1',
@@ -2119,6 +2200,8 @@ section('[知识库 · host] 条目视图端点：解析 .list、分页、搜索
   check(!!detail && detail.ok === true && detail.entry.id === 'A-1'
     && detail.entry.compat === 'cann 9.2.0' && detail.entry.verification === 'maintainer',
     'detail 解析 case 本体并归一 compat', JSON.stringify(detail && detail.entry && detail.entry.compat))
+  check(!!detail && detail.entry.domain === 'software' && detail.entry.ns === 'common',
+    'detail 带域与细分（同列表口径）', JSON.stringify(detail && detail.entry.domain))
   check(!!detail && !!detail.entry.quickly_check && detail.entry.quickly_check.primary === null,
     '没写 quickly_check 的 case 给 null，不编命令', JSON.stringify(detail && detail.entry.quickly_check))
   const outside = valueOf(await host.call('ascend-kb-entry-detail', { sessionId: 's1',

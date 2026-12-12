@@ -1161,8 +1161,10 @@ return {
           last ? React.createElement('span', { className: 'sleu-kb-item-score' }, Number(e.score).toFixed(2)) : null),
         e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
         React.createElement('div', { className: 'sleu-kb-badges' },
+          // 细分徽标（软件侧=框架，硬件侧=域）；hardware 条目的 category 承载的是域名
+          // 而非三性质，性质徽标只对软件侧出，避免同一名字出两遍。
           e.ns ? React.createElement('span', { className: 'sleu-kb-badge' }, e.ns) : null,
-          React.createElement(KbCatBadge, { category: e.category }),
+          e.domain === 'hardware' ? null : React.createElement(KbCatBadge, { category: e.category }),
           React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
           e.compat ? React.createElement('span', { className: 'sleu-kb-badge' }, e.compat) : null,
           e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null),
@@ -1175,7 +1177,9 @@ return {
       const [loading, setLoading] = React.useState(true)
       const [error, setError] = React.useState(null)
       const [page, setPage] = React.useState(1)
-      const [ns, setNs] = React.useState('')
+      // 筛选三段：域（全部/软件/硬件）→ 细分（随域变化：框架或硬件域）→ 性质（只对软件侧）。
+      const [domain, setDomain] = React.useState('')
+      const [sub, setSub] = React.useState('')
       const [cat, setCat] = React.useState('')
       const [searchInput, setSearchInput] = React.useState('')
       const [searchQ, setSearchQ] = React.useState('')
@@ -1187,7 +1191,7 @@ return {
       const [seq] = React.useState(() => ({ n: 0 }))
       const load = React.useCallback(() => {
         const id = ++seq.n
-        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, namespace: ns, category: cat })
+        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, domain: domain, sub: sub, category: cat })
           .then((payload) => {
             if (id !== seq.n) return
             setData(payload); setLoading(false); setError(null)
@@ -1196,7 +1200,7 @@ return {
             if (id !== seq.n) return
             setError(String((e && e.message) || e)); setLoading(false)
           })
-      }, [sessionId, page, searchQ, ns, cat, seq])
+      }, [sessionId, page, searchQ, domain, sub, cat, seq])
       React.useEffect(() => { load() }, [load])
       const [recent, setRecent] = React.useState(null)
       React.useEffect(() => {
@@ -1265,7 +1269,9 @@ return {
             e.title ? React.createElement('div', { className: 'sleu-kb-card-t', style: { marginTop: 6, lineHeight: 'var(--lh-base)' } }, e.title) : null,
             React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 10 } },
               React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
-              React.createElement(KbCatBadge, { category: e.category }),
+              e.domain === 'hardware'
+                ? React.createElement('span', { className: 'sleu-kb-badge' }, e.category)
+                : React.createElement(KbCatBadge, { category: e.category }),
               e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null),
             // 来源说明：外部导入的条目没有诊断 session，这里把这一层说破，不让人去找。
             !e.source_session ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 6 } },
@@ -1276,7 +1282,9 @@ return {
                 React.createElement('div', { className: 'sleu-kb-meta-v' }, e.ns || '—')),
               React.createElement('div', null,
                 React.createElement('div', { className: 'sleu-kb-meta-k' }, '性质'),
-                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.category || '—')),
+                // hardware 条目的 category 承载的是域名，如实写域路径，不冒充三性质。
+                React.createElement('div', { className: 'sleu-kb-meta-v' },
+                  e.domain === 'hardware' ? (e.domain + '/' + (e.category || '—')) : (e.category || '—'))),
               React.createElement('div', null,
                 React.createElement('div', { className: 'sleu-kb-meta-k' }, '评分'),
                 React.createElement('div', { className: 'sleu-kb-meta-v' }, e.score !== null && e.score !== undefined ? Number(e.score).toFixed(2) : '—')),
@@ -1346,17 +1354,23 @@ return {
           }),
           React.createElement('kbd', null, '/')),
         React.createElement('div', { className: 'sleu-kb-chips' },
-          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': ns === '' ? '1' : '0',
-            onClick: () => { setNs(''); setPage(1) } }, '全部'),
-          (data && Array.isArray(data.namespaces) ? data.namespaces : []).map(n =>
-            React.createElement('button', { key: n, type: 'button', className: 'sleu-kb-chip', 'data-on': ns === n ? '1' : '0',
-              onClick: () => { setNs(n); setPage(1) } }, n))),
+          [['', '全部'], ['software', '软件侧'], ['hardware', '硬件侧']].map(p =>
+            React.createElement('button', { key: p[0] || 'all', type: 'button', className: 'sleu-kb-chip', 'data-on': domain === p[0] ? '1' : '0',
+              onClick: () => { setDomain(p[0]); setSub(''); setCat(''); setPage(1) } }, p[1]))),
         React.createElement('div', { className: 'sleu-kb-chips' },
-          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': cat === '' ? '1' : '0',
-            onClick: () => { setCat(''); setPage(1) } }, '全部'),
-          (data && Array.isArray(data.categories) ? data.categories : ['interrupt', 'performance', 'precision']).map(c =>
-            React.createElement('button', { key: c, type: 'button', className: 'sleu-kb-chip', 'data-on': cat === c ? '1' : '0',
-              onClick: () => { setCat(c); setPage(1) } }, c))),
+          (data && Array.isArray(data.subs) ? data.subs : []).map(s =>
+            React.createElement('button', { key: s.name, type: 'button', className: 'sleu-kb-chip', 'data-on': sub === s.name ? '1' : '0',
+              onClick: () => { setSub(s.name); setPage(1) } },
+              s.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, s.count)))),
+        // 性质行只对软件侧条目有意义（hardware 条目的 category 承载域名），硬件侧整行隐藏。
+        domain !== 'hardware'
+          ? React.createElement('div', { className: 'sleu-kb-chips' },
+            React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': cat === '' ? '1' : '0',
+              onClick: () => { setCat(''); setPage(1) } }, '全部'),
+            (data && Array.isArray(data.categories) ? data.categories : []).map(c =>
+              React.createElement('button', { key: c, type: 'button', className: 'sleu-kb-chip', 'data-on': cat === c ? '1' : '0',
+                onClick: () => { setCat(c); setPage(1) } }, c)))
+          : null,
         error && !loading
           ? React.createElement('div', { className: 'sleu-kb-banner is-err', role: 'status' },
             React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
