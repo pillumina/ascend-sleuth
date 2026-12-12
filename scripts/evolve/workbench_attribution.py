@@ -43,6 +43,15 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _explanation(value: Any) -> Dict[str, str]:
+    """保存 Agent 的通俗解释；旧结果缺少解释时不代写、不推断。"""
+    if not isinstance(value, dict):
+        return {}
+    return {key: value[key].strip()
+            for key in ("title", "problem", "suggestion", "expectedBenefit", "uncertainty")
+            if isinstance(value.get(key), str) and value[key].strip()}
+
+
 def _fact(field: str, value: Any, source: str, trust: str) -> Dict[str, Any]:
     text = _text(value)
     if not text or text.lower() == "unknown":
@@ -242,19 +251,27 @@ def agent_task(root, base, selected, source=None):
         "把结论写成 JSON 到 `{}`，形状：".format(output),
         "",
         "```json",
-        '{"summary": "一句话说明诊断问题出在哪", "regions": [{"region": "diagnose.routing_hints",',
+        '{"summary": "用日常中文说明发生了什么、哪里值得改、还有什么不能确定", "regions": [{"region": "diagnose.routing_hints",',
         ' "evidence": "说明证据为什么指向这个区域",',
         ' "citations": [{"traceId": "<trace id>", "step": 1, "quote": "该步骤中至少八个字符的连续原文"}],',
-        ' "traces": ["<trace id>"], "change": "建议在这个区域改什么"}]}',
+        ' "traces": ["<trace id>"], "change": "供实验使用的完整修改建议，保留范围与限制",',
+        ' "explanation": {"title": "一句话说清这条建议", "problem": "记录里发生了什么，为什么值得改",',
+        ' "suggestion": "用简单的话说建议怎么改", "expectedBenefit": "改后希望有什么帮助，尚未验证",',
+        ' "uncertainty": "现有证据还不能确定什么；已经纠正的问题也要说明"}}]}',
         "```",
         "",
         "约束：不要估算 confidence 或归因正确概率。每个区域提供 citations；step 为 trace 列表从 1 开始的位置。",
         "导入程序按 Trace 版本、步骤和原文逐条计算引文核验率=匹配的去重引文数/全部去重引文数；无引文时为未知。",
         "核验率只说明原文能否找到，不代表因果成立；Agent 回复列出引用位置，不自行宣称已核验。",
         "没有证据支持任何区域时写 `\"regions\": []` 并在 summary 说明缺什么证据，不要猜。",
+        "summary 和每个区域的 explanation 是给实验人员直接看的，用日常中文说明，不把内部区域描述换个顺序照抄。",
+        "先用具体经过讲清问题，再说建议。内部区域代号、output/reason、schema、pass 等放在 evidence/change 或引用原文中，不用它们解释它们自己。",
+        "表达示例：把『必要检查缺证时保留待验证状态』写成『缺少关键证据时，先别认定原因』。这只是语言示例，不是本次 Trace 的结论，不得套用。",
+        "explanation 每项一到两句；只解释实际证据支持的内容，不编造问题或收益，不把缺少反馈当成诊断失败。修改建议中，具体数字用于说明本次经过，不直接固化成通用规则。",
         "写完 JSON 后，必须在本次 Agent 回复中展示归因结果，不能只回复「已写入」。",
-        "先用一段通俗中文总结主要问题和简单结论，区分已观察事实、推断和待核实项。",
-        "然后列出可修改区域表：区域、对应文件、具体建议改什么、依据的 Trace 步骤与原文、预期收益。",
+        "先用一段通俗中文总结主要问题和简单结论，区分已观察事实、推断和待核实项。语言与 explanation 保持一致。",
+        "然后逐条解释：记录里发生了什么、建议怎么改、改后希望有什么帮助、还有什么不能确定。先说中文含义，区域代号与文件路径放在后面。",
+        "依据另列 Trace 步骤与原文，完整技术限制与长证据按需补充，避免用一张塞满长句的表代替解释。",
         "推荐优先处理的区域并说明理由；预期收益不能写成已验证收益。",
         "没有可修改区域时明确说证据不足并说明缺什么。最后说明已写入结果，可回实验台导入。",
     ]
@@ -300,6 +317,7 @@ def agent_import(root, base, task_id, source=None):
                             target_kind=spec.target_kind, hard=0, events=len(cited),
                             agentConfidence=extra.get("confidence"),
                             citationVerification=verify_citations(extra.get("citations"), docs),
+                            explanation=_explanation(extra.get("explanation")),
                             change=_text(extra.get("change")),
                             evidence=[{"traceId": trace_id, "kind": "agent", "hard": False,
                                        "evidence": item["evidence"]}

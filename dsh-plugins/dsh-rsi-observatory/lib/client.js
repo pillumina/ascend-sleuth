@@ -2834,7 +2834,7 @@ window.__ModuleLoader__.load({
     }
 
     const ATTR_STATUS = {
-      actionable: ['可以直接带入实验', 'ok'],
+      actionable: ['有值得尝试的改进建议，可以选一项建立实验', 'ok'],
       needs_agent_selection: ['多个区域证据相当，需要人或 Agent 选一个', 'warn'],
       needs_agent_attribution: ['有归因事件但对不上已登记区域，建议 Agent 归因', 'warn'],
       no_recorded_attribution: ['这些 Trace 没有已记录的归因事件，建议交给 Agent 归因', 'warn'],
@@ -2864,33 +2864,67 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const REGION_NAMES = {
+      'diagnose.routing_hints': '先问什么、往哪个方向查',
+      'diagnose.verification_checklist': '怎样确认候选原因有足够证据',
+      'diagnose.trace_evidence': '怎样写清诊断过程和证据',
+      'diagnose.source_usage': '怎样查找和使用源码',
+      'diagnose.knowledge_usage': '怎样查找已有案例和参考资料',
+      'knowledge.case_content': '修改已有案例的内容',
+      'knowledge.reference_content': '修改参考资料的内容',
+      'harness.scheduler': '调整任务顺序、预算和停止条件',
+      'tooling.source_fetch': '改进下载和缓存源码的工具',
+      'tooling.source_catalog': '补充源码仓库和查找线索',
+    }
+
     function RegionCard(props) {
       const region = props.region
       const evidence = region.evidence || []
+      const explanation = region.explanation || {}
+      const hasExplanation = explanation.problem || explanation.suggestion
+      const verification = region.citationVerification
+      const checks = verification && verification.checks || []
+      const checkReasons = {
+        unknown_trace: '找不到对应诊断记录', invalid_step: '步骤位置不正确',
+        quote_too_short: '引用原文不足八个字符', quote_not_found: '该步骤中没有找到这段原文',
+      }
       return h('article', { class: 'rsi-region' },
         h('div', { class: 'rsi-region-head' },
-          h('strong', null, region.region),
-          region.citationVerification && region.citationVerification.rate !== null ? h('span', { class: 'rsi-tag rsi-tag-muted' },
-            '引文核验 ' + region.citationVerification.matched + '/' + region.citationVerification.total
-            + '（' + Math.round(region.citationVerification.rate * 100) + '%）') : null,
-          region.hard ? h('span', { class: 'rsi-tag rsi-tag-bad' }, region.hard + ' 条执行错误') : null,
-          h('button', { type: 'button', class: 'rsi-btn rsi-btn-primary', onClick: props.onUse }, '用这个区域新建实验')),
-        h('p', { class: 'rsi-text' }, String(region.description || '')),
-        h('p', { class: 'rsi-hint' }, '引文核验率 = 原文匹配的去重引文数 / 全部去重引文数；仅核对 Trace、步骤和原文，不代表归因正确概率。'),
-        !region.citationVerification || region.citationVerification.rate === null ? h('p', { class: 'rsi-hint' }, '未提供可计算的结构化引文，核验率未知。') : null,
-        region.confidence !== undefined || region.agentConfidence !== undefined && region.agentConfidence !== null
-          ? h('p', { class: 'rsi-hint' }, '历史 Agent 自评分：' + String(region.agentConfidence === undefined ? region.confidence : region.agentConfidence) + '（未校准，不作为归因正确概率或排序依据）') : null,
-        region.citationVerification ? h('details', { class: 'rsi-fold' }, h('summary', null, '核验明细与计算版本'),
-          h('pre', null, JSON.stringify(region.citationVerification, null, 2))) : null,
-        region.change ? h('p', null, h('strong', null, '建议改动：'), String(region.change)) : null,
-        h('p', { class: 'rsi-hint' }, '文件：', (region.files || []).map(function (file) {
-          return h('code', { key: file, class: 'rsi-code' }, file)
-        })),
-        h('details', { class: 'rsi-fold' }, h('summary', null, '证据（' + evidence.length + '）'),
+          h('strong', null, String(explanation.title || REGION_NAMES[region.region] || '诊断改进建议')),
+          h('button', { type: 'button', class: 'rsi-btn rsi-btn-primary', onClick: props.onUse }, '按这条建议新建实验')),
+        explanation.problem ? h('p', null, h('strong', null, '记录里发生了什么：'), String(explanation.problem)) : null,
+        explanation.suggestion ? h('p', null, h('strong', null, '建议怎么改：'), String(explanation.suggestion)) : null,
+        explanation.expectedBenefit ? h('p', null, h('strong', null, '改后希望有什么帮助（尚未验证）：'), String(explanation.expectedBenefit)) : null,
+        explanation.uncertainty ? h('p', { class: 'rsi-hint' }, '还不能确定什么：', String(explanation.uncertainty)) : null,
+        !hasExplanation ? h('p', { class: 'rsi-hint' }, '这份结果还没有通俗解释。可以重新分析，也可以展开查看原建议。') : null,
+        verification && verification.total > 0 ? h('p', { class: verification.matched < verification.total ? 'rsi-warn-text' : 'rsi-hint' },
+          '引用原文：找到 ' + verification.matched + '/' + verification.total + ' 处。'
+          + (verification.matched < verification.total ? '有引用未找到，请展开查看依据。' : '这只说明原文存在，不表示建议一定正确。')) : null,
+        h('details', { class: 'rsi-fold' }, h('summary', null, '查看依据与完整建议'),
+          h('p', null, '修改位置：', REGION_NAMES[region.region] || '其他区域', '（', h('code', null, region.region), '）'),
+          h('p', null, String(region.description || '')),
+          h('p', { class: 'rsi-hint' }, '对应文件：', (region.files || []).map(function (file) {
+            return h('code', { key: file, class: 'rsi-code' }, file)
+          })),
+          region.change ? h('p', null, h('strong', null, '供实验使用的完整修改建议：'), String(region.change)) : null,
+          h('h4', null, '为什么提出这条建议'),
           h('ul', { class: 'rsi-list-plain' }, evidence.map(function (item, index) {
             return h('li', { key: index }, h('code', { class: 'rsi-code' }, item.traceId), ' ',
               item.kind ? '[' + item.kind + '] ' : '', String(item.evidence || '（事件没有写证据原文）'))
-          }))),
+          })),
+          checks.length ? h('div', null, h('h4', null, '引用了哪些原文'),
+            h('ul', { class: 'rsi-list-plain' }, checks.map(function (check, index) {
+              return h('li', { key: index }, String(check.traceId || '记录未指定'), ' · 第 ', String(check.step), ' 条：',
+                h('q', null, String(check.quote || '')), h('p', { class: check.matched ? 'rsi-hint' : 'rsi-warn-text' },
+                  check.matched ? '在对应步骤找到了这段原文。' : checkReasons[check.reason] || '未找到对应原文。'))
+            }))) : null,
+          region.hard ? h('p', null, 'Trace 已记录 ' + region.hard + ' 条执行错误。') : null,
+          !verification || verification.rate === null ? h('p', { class: 'rsi-hint' }, '未提供可核对的引用，核验率未知。') : null,
+          region.confidence !== undefined || region.agentConfidence !== undefined && region.agentConfidence !== null
+            ? h('p', { class: 'rsi-hint' }, '历史 Agent 自评分：' + String(region.agentConfidence === undefined ? region.confidence : region.agentConfidence) + '（未校准，不作为归因正确概率或排序依据）') : null,
+          verification ? h('details', { class: 'rsi-fold' }, h('summary', null, '核对方法与原始记录'),
+            h('p', null, '引文核验率 = 原文匹配的去重引文数 / 全部去重引文数。只检查引用能否找到，不计算判断正确的概率。'),
+            h('pre', null, JSON.stringify(verification, null, 2))) : null),
       )
     }
 
@@ -2904,9 +2938,13 @@ window.__ModuleLoader__.load({
             + formatAt(result.createdAt)),
           h(TrustTag, { trust: result.trust })),
         h('p', null, h(Dot, { tone: status[1] }), ' ', status[0]),
-        h('h4', null, '归因总结与结论'),
+        h('h4', null, '这次分析发现了什么'),
         h('p', { class: 'rsi-text' }, String(result.summary || '这份历史结果未记录总结，请查看区域证据或重新归因。')),
-        h('h4', null, '可修改区域（' + regions.length + '）'),
+        regions.length ? h('p', { class: 'rsi-hint' }, '下面是改进建议。是否有效，还需要通过实验判断。') : null,
+        regions.some(function (region) { return !region.explanation || !(region.explanation.problem || region.explanation.suggestion) }) && props.onAgent
+          ? h('div', null, h('button', { type: 'button', class: 'rsi-btn', onClick: props.onAgent }, '重新分析，生成通俗解释'),
+            h('p', { class: 'rsi-hint' }, '会生成一份新结果，原记录保留。')) : null,
+        h('h4', null, '建议改哪里（' + regions.length + '）'),
         regions.map(function (region) {
           return h(RegionCard, { key: region.region, region: region,
             onUse: function () { props.onUse(result, region) } })
@@ -2914,7 +2952,7 @@ window.__ModuleLoader__.load({
         !regions.length && props.onAgent ? h('button', { type: 'button', class: 'rsi-btn', onClick: props.onAgent },
           '把这些 Trace 交给 Agent 归因') : null,
         h('details', { class: 'rsi-fold' },
-          h('summary', null, '材料与版本（' + (result.materials || result.attributions || []).length + ' 条 Trace）'),
+          h('summary', null, '使用了哪些诊断记录与版本（' + (result.materials || result.attributions || []).length + ' 条 Trace）'),
           h('ul', { class: 'rsi-list-plain' }, (result.materials || result.attributions || []).map(function (item) {
             const kb = item.knowledgeBase || {}
             return h('li', { key: item.id || item.trace_id },
@@ -3014,7 +3052,7 @@ window.__ModuleLoader__.load({
             h('h2', { class: 'rsi-h2' }, '从 Trace 找到值得改的地方'),
             h('button', { type: 'button', class: 'rsi-btn', onClick: function () { props.onSkip() } },
               '已知道要改什么？直接新建实验')),
-          h('p', { class: 'rsi-text' }, '先选诊断 Trace。规则归因只读 Trace 里已记录的归因事件；没有事件时交给 Agent 读 Trace 推断，结果会标明是推断。Trace 与结果只保存在本机。'),
+          h('p', { class: 'rsi-text' }, '选几份诊断记录，看看当时哪里做得不好、哪些地方值得改。可以查看记录中已有的归因，也可以让 Agent 重新分析，说明发生了什么、建议怎么改、还有什么不能确定。记录与结果只保存在本机。'),
           error ? h('p', { role: 'alert', class: 'rsi-bad' }, error) : null,
           notice ? h('p', { role: 'status', class: 'rsi-notice' }, notice) : null,
           h('div', { class: 'rsi-toolbar' },
@@ -3049,7 +3087,7 @@ window.__ModuleLoader__.load({
         h('h3', { class: 'rsi-h3' }, '归因结果（' + results.length + '）'),
         results.length ? results.map(function (result) {
           return h(AttributionResult, { key: result.id, result: result, onUse: use,
-            onAgent: result.engine !== 'agent' ? function () { agent(result.materials || result.attributions || []) } : null })
+            onAgent: function () { agent(result.materials || result.attributions || []) } })
         }) : h('p', { class: 'rsi-hint' }, '还没有归因结果。'),
       )
     }

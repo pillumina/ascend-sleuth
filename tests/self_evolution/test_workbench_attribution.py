@@ -115,6 +115,7 @@ class WorkbenchAttributionTest(unittest.TestCase):
         result = agent_import(tmp_path, base, task_id, source)["result"]
         assert result["engine"] == "agent" and result["trust"] == "agent-inferred"
         assert result["regions"][0]["change"] == "补追问顺序"
+        assert result["regions"][0]["explanation"] == {}
         assert "confidence" not in result["regions"][0]
         assert result["regions"][0]["agentConfidence"] == 0.7
         assert result["regions"][0]["citationVerification"]["rate"] is None
@@ -125,6 +126,33 @@ class WorkbenchAttributionTest(unittest.TestCase):
         draft = {"target": "skill", "component": "diagnose.routing_hints",
                  "attribution": {key: result[key] for key in ("id", "snapshotId", "sourceId")}}
         assert binding(base, draft)["id"] == result["id"]
+
+    def test_agent_plain_explanation_survives_import_and_history(self):
+        import json
+        from evolve.workbench_attribution import agent_import, agent_task
+        tmp_path = self.tmp_path()
+        source = _trace(tmp_path)
+        base = tmp_path / "rt"
+        task = agent_task(tmp_path, base, catalog(tmp_path, source)["traces"], source)
+        assert '"explanation"' in task["instruction"]
+        assert "日常中文" in task["instruction"]
+        assert "不编造问题或收益" in task["instruction"]
+        explanation = {"title": "先问清是在训练还是推理", "problem": "记录没有说明在跑什么任务。",
+                       "suggestion": "先问任务类型，再选检查方向。", "expectedBenefit": "希望减少查错方向。",
+                       "uncertainty": "是否能减少错误还需要实验。"}
+        output = Path(task["task"]["outputPath"])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps({"summary": "有一处值得尝试的改进。", "regions": [{
+            "region": "diagnose.routing_hints", "evidence": "缺少任务类型",
+            "change": "完整建议保留任务类型检查的边界", "traces": ["two"],
+            "explanation": dict(explanation, confidence=1)}]}, ensure_ascii=False), encoding="utf-8")
+        result = agent_import(tmp_path, base, task["task"]["id"], source)["result"]
+        region = result["regions"][0]
+        assert region["explanation"] == explanation
+        assert region["change"] == "完整建议保留任务类型检查的边界"
+        assert region["citationVerification"]["rate"] is None
+        assert result["trust"] == "agent-inferred"
+        assert history(base)["results"][0] == result
 
     def test_agent_import_rejects_trace_changed_after_task(self):
         tmp_path = self.tmp_path()

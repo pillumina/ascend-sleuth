@@ -87,6 +87,18 @@ function textOf(node) {
   return render(node).join(' ')
 }
 
+// 只读默认展开的内容，避免把折叠细节误当成页面首屏。
+function visibleTextOf(node) {
+  if (node === null || node === undefined || node === false) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(visibleTextOf).join(' ')
+  if (typeof node.type === 'function') return visibleTextOf(node.type(node.props || {}))
+  if (node.type === 'details' && !node.props.open) {
+    return visibleTextOf(node.children.find(child => child && child.type === 'summary'))
+  }
+  return visibleTextOf(node.children || [])
+}
+
 test('模块形态与三个注册面', () => {
   const { plugin } = loadPlugin()
   assert.equal(plugin.name, 'dsh-rsi-observatory')
@@ -1035,4 +1047,73 @@ test('Agent 归因结果标明需要复核，并给出文件与证据入口', ()
   assert.doesNotMatch(text, /置信 60%/)
   assert.match(text, /skills\/diagnose\/SKILL.md/)
   assert.match(text, /KB r1/)
+})
+
+test('归因首屏用通俗解释，原文与完整修改要求保留在折叠内容', () => {
+  const { plugin } = loadPlugin()
+  const region = {
+    region: 'diagnose.verification_checklist', files: ['skills/diagnose/SKILL.md'],
+    description: '候选验证与证据检查顺序；不改 case 内容与输出 schema',
+    change: '保留 output/reason 与 schema 边界的完整修改要求',
+    explanation: { title: '证据不够时，先别认定原因', problem: '记录中没有时间线，却认定了原因。',
+      suggestion: '缺少直接证据时，告诉用户这只是待验证的原因。',
+      expectedBenefit: '希望减少下结论过早的情况。', uncertainty: '是否能改善还需要实验。' },
+    evidence: [{ traceId: 'trace-one', kind: 'agent', evidence: '详细分析依据' }],
+    citationVerification: { method: 'trace-quote-match-v1', matched: 1, total: 1, rate: 1,
+      checks: [{ traceId: 'trace-one', step: 7, quote: '该步骤中的原始证据文字', matched: true }] },
+  }
+  let chosen = null
+  const tree = plugin.__test.AttributionResult({ result: {
+    engine: 'agent', trust: 'agent-inferred', status: 'actionable', regions: [region],
+  }, onUse(result, item) { chosen = item } })
+  const visible = visibleTextOf(tree)
+  assert.match(visible, /证据不够时，先别认定原因/)
+  assert.match(visible, /记录里发生了什么.*没有时间线/)
+  assert.match(visible, /建议怎么改.*待验证的原因/)
+  assert.match(visible, /尚未验证.*希望减少下结论过早/)
+  assert.match(visible, /还不能确定什么.*需要实验/)
+  assert.match(visible, /引用原文：找到 1\/1 处.*不表示建议一定正确/)
+  assert.doesNotMatch(visible, /diagnose\.verification_checklist|schema|output\/reason|100%|trace-quote-match/)
+  const full = textOf(tree)
+  assert.match(full, /第\s+7\s+条/)
+  assert.match(full, /该步骤中的原始证据文字/)
+  assert.match(full, /保留 output\/reason 与 schema 边界的完整修改要求/)
+  function clickUse(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) return node.forEach(clickUse)
+    if (typeof node.type === 'function') return clickUse(node.type(node.props))
+    if (node.type === 'button' && textOf(node).includes('按这条建议新建实验')) node.props.onClick()
+    clickUse(node.children)
+  }
+  clickUse(tree)
+  assert.equal(chosen, region)
+})
+
+test('历史归因不代写通俗结论，保留原文并提供重新分析', () => {
+  const { plugin } = loadPlugin()
+  let requested = false
+  const result = { engine: 'agent', status: 'actionable', regions: [{
+    region: 'diagnose.trace_evidence', change: '历史完整技术建议', evidence: [],
+  }] }
+  const tree = plugin.__test.AttributionResult({ result, onUse() {}, onAgent() { requested = true } })
+  const visible = visibleTextOf(tree)
+  assert.match(visible, /怎样写清诊断过程和证据/)
+  assert.match(visible, /这份结果还没有通俗解释/)
+  assert.match(visible, /原记录保留/)
+  assert.doesNotMatch(visible, /历史完整技术建议/)
+  assert.match(textOf(tree), /历史完整技术建议/)
+  const button = tree.children.find(node => node && node.type === 'div' &&
+    node.children.some(child => child && child.type === 'button' && textOf(child).includes('重新分析')))
+  button.children.find(node => node && node.type === 'button').props.onClick()
+  assert.equal(requested, true)
+})
+
+test('引用未找到时直接提示，不把缺少引用显示为通过', () => {
+  const { plugin } = loadPlugin()
+  const tree = plugin.__test.AttributionResult({ result: { regions: [{
+    region: 'diagnose.trace_evidence', citationVerification: { matched: 0, total: 1, rate: 0,
+      checks: [{ traceId: 't', step: 1, quote: '找不到的原文示例', matched: false, reason: 'quote_not_found' }] },
+  }] }, onUse() {} })
+  assert.match(visibleTextOf(tree), /引用原文：找到 0\/1 处.*有引用未找到/)
+  assert.match(textOf(tree), /该步骤中没有找到这段原文/)
 })
