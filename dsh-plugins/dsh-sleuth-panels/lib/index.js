@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:b5c9ecdc49ba)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:2e2ad3a1de9a)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:b5c9ecdc49ba) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:2e2ad3a1de9a) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.12'
+    const PANEL_VERSION = '0.11.13'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3664,16 +3664,22 @@ return {
       try {
         text = await fs.readText(await fs.resolve('postmortems/inbox/.groom/close-log.jsonl', { cwd }))
       } catch (e) { return { ok: true, recent: [] } }
+      // 只回最近 7 天的收尾（groom 是周批节奏，窗口等价于「最近一批」）；更旧的收尾
+      // 已在列表里可见，再挂出来只是重复的视线负担。窗口外整段回空，前端隐藏。
+      const cutoff = Date.now() - 7 * 86400 * 1000
       const rows = []
       const lines = String(text).split(/\r?\n/).filter(Boolean)
       for (let i = lines.length - 1; i >= 0 && rows.length < 6; i--) {
         let doc = null
         try { doc = JSON.parse(lines[i]) } catch (e) { doc = null }
         if (!doc || !doc.case_id) continue
+        const at = String(doc.at || '')
+        const t = Date.parse(at)
+        if (at && Number.isFinite(t) && t < cutoff) continue
         rows.push({
           id: String(doc.case_id),
           category: String(doc.category || ''),
-          at: String(doc.at || ''),
+          at: at,
           file: String(doc.target_path || ''),
         })
       }
