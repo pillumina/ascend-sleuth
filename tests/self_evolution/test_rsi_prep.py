@@ -230,6 +230,42 @@ class PrepTest(unittest.TestCase):
         self.assertIn("object", ids)
         self.assertIn("user-0", ids)
         self.assertGreater(data["counts"]["enforced"], 0)
+        scoring = next(item for item in data["items"] if item["id"] == "scoring")
+        self.assertIn("主指标 case_hit", scoring["detail"])
+        self.assertIn("主成本维度 tokens", scoring["detail"])
+        self.assertIn("质量不许下降（delta=0）", scoring["detail"])
+        self.assertIn("主成本至少降低 10%", scoring["detail"])
+        self.assertIn("成本上升上限 10%", scoring["detail"])
+        self.assertNotIn("未配置", scoring["detail"])
+
+    def test_protocol_scoring_uses_effective_defaults_and_overrides(self):
+        config_path = self.root / "sleuth.config.yaml"
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        # 删除显式值时仍展示加载器提供的默认值，而不是假报未配置。
+        config["evolution"]["policy"].pop("objective", None)
+        config["evolution"]["policy"].pop("cost", None)
+        config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        data = prep.action_protocol(self.root, self.base, {"draft": self.draft()})
+        scoring = next(item for item in data["items"] if item["id"] == "scoring")
+        self.assertIn("主指标 case_hit", scoring["detail"])
+        self.assertIn("生效策略（含默认值）", scoring["source"])
+        config["evolution"]["policy"].update({
+            "objective": {"primary": "root_cause"},
+            "cost": {"primary_dimension": "calls", "delta": 0.03,
+                     "epsilon": 0.25, "B": 0},
+        })
+        config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        data = prep.action_protocol(self.root, self.base, {"draft": self.draft()})
+        detail = next(item["detail"] for item in data["items"] if item["id"] == "scoring")
+        self.assertIn("主指标 root_cause", detail)
+        self.assertIn("主成本维度 calls", detail)
+        self.assertIn("允许的质量下降 delta=0.03", detail)
+        self.assertIn("主成本至少降低 25%", detail)
+        self.assertIn("成本上升上限 0%", detail)
+        config["evolution"]["policy"]["objective"]["primary"] = None
+        config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "objective.primary"):
+            prep.action_protocol(self.root, self.base, {"draft": self.draft()})
 
     def test_generate_bundle_and_spec(self):
         data = prep.action_generate(self.root, self.base, {"draft": self.draft()})
@@ -247,6 +283,43 @@ class PrepTest(unittest.TestCase):
         self.assertTrue((bundle / "AGENT-TASK.md").is_file())
         self.assertIn("实验任务", data["task"])
         self.assertIn("arms init", data["commands"]["init"])
+
+    def test_goal_preset_freezes_policy_and_exploration_without_global_write(self):
+        before = (self.root / "sleuth.config.yaml").read_bytes()
+        draft = self.draft(goalPreset="calls", confirmMaterials=True)
+        data = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(data["ok"], data.get("errors"))
+        bundle = self.root / data["dir"]
+        policy = yaml.safe_load((bundle / "policy.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(policy["cost"]["primary_dimension"], "calls")
+        self.assertEqual(policy["cost"]["delta"], 0)
+        self.assertEqual(policy["cost"]["epsilon"], 0.1)
+        self.assertFalse(data["manifest"]["exploratory"])
+        self.assertEqual(data["spec"]["workbench"]["goalPreset"], "calls")
+        self.assertEqual((self.root / "sleuth.config.yaml").read_bytes(), before)
+        reopened = prep.action_prep_load(self.root, self.base, {"id": data["id"], "reuse": False})
+        self.assertEqual(reopened["draft"]["experimentName"], data["id"])
+        self.assertEqual(reopened["draft"]["goalPreset"], "calls")
+        copied = prep.action_prep_load(self.root, self.base, {"id": data["id"]})
+        self.assertIn("-reuse-", copied["draft"]["experimentName"])
+        explored = prep.action_generate(self.root, self.base, {"draft": self.draft(
+            experimentName="custom-explore")})
+        self.assertTrue(explored["manifest"]["exploratory"])
+        self.assertIn("不能据此直接采纳", explored["task"])
+        with self.assertRaisesRegex(prep.PrepError, "未知的实验目标"):
+            prep._draft_policy(self.root, self.draft(goalPreset="unknown"))
+
+    def test_sample_answers_are_visible_except_protected_purposes(self):
+        sample = self.root / "eval" / "samples" / "S-1.yaml"
+        for purpose in ("regression", "test", "holdout"):
+            sample.write_text(SAMPLE.replace("purpose: regression", "purpose: " + purpose), encoding="utf-8")
+            data = prep.action_read(self.root, self.base, {"kind": "sample", "id": "S-1"})["sample"]
+            self.assertTrue(data["path"])
+            self.assertEqual(data["version"], "未记录")
+            if purpose == "regression":
+                self.assertIn("resolution", data["expected"])
+            else:
+                self.assertIsNone(data["expected"])
 
     def test_list_and_load_prep_bundle(self):
         generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})

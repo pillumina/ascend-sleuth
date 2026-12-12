@@ -240,6 +240,19 @@ test('rsi-prep 放行 preps 与 prep-load 动作', async () => {
   assert.equal(loaded.body.result.value.draft.loop, 'gepa')
 })
 
+test('诊断证据下钻经过 rsi-prep 白名单', async () => {
+  const shell = makeShell(spec => String(spec.command).includes('rsi_prep.py trace-step')
+    ? ok(JSON.stringify({ ok: true, traceId: 't1', events: [{ position: 2, event: { output: '原文' } }] }))
+    : undefined)
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const response = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'trace-step', payload: { traceId: 't1', step: 2, sha256: 'snapshot' },
+  })
+  assert.equal(response.body.result.ok, true)
+  assert.equal(response.body.result.value.events[0].event.output, '原文')
+})
+
 test('rsi-prep 拒绝未知动作与未知端点', async () => {
   const shell = makeShell()
   const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })

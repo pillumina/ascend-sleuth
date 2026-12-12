@@ -78,11 +78,12 @@ RESULT_METRIC_LABELS = {
     "baseline_score": "baseline Score",
     "best_score": "best Score",
     "candidates": "candidate 数",
-    "paired.b": "成对胜出 b",
-    "paired.c": "成对胜出 c",
-    "paired.n": "成对样本 n",
+    "paired.b": "候选独家胜出",
+    "paired.c": "新增失败",
+    "paired.n": "配对样本数",
     "usage.target_runs": "目标执行次数",
-    "usage.worker_calls": "worker 调用次数",
+    "usage.worker_calls": "改写模型调用次数",
+    "usage.tokens": "搜索总 Token",
 }
 
 # 指标说明：是什么、怎么算、为什么重要、怎样影响选择或最终评估。界面按 id 取，
@@ -195,6 +196,12 @@ METRIC_GUIDE = {
         "how": "每次生成新候选或改写计 1 次。",
         "why": "反映生成候选的成本。",
         "effect": "达到 worker_calls 预算即停止。",
+    },
+    "usage.tokens": {
+        "what": "本次搜索主臂消耗的 token 总量。",
+        "how": "按搜索主臂的预算已用量记，不按样本取均值。",
+        "why": "说明这次搜索花了多少，与改完以后一次诊断的开销是两件事。",
+        "effect": "只用于展示搜索成本；不参与采纳判定，也不能当诊断成本。",
     },
     "gepa.pareto": {
         "what": "GEPA 的 Pareto 集合：没有被其他候选支配的候选。",
@@ -685,6 +692,7 @@ def search_row(row: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any
         "stopReason": text_of(data.get("stop_reason")),
         "algorithm": dict_of(data.get("algorithm")),
         "candidates": len(candidates),
+        "bestCandidateId": text_of(_primary_round(data).get("best_id")),
         "missing": missing_of(data),
         "source": source_of(data),
         "delivery": delivery_for(rows, str(row.get("proposal_id") or ""), experiment_id),
@@ -1601,6 +1609,11 @@ def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> 
 def _condition(key: str, group: str, label: str, values: List[Any],
                sources: List[str]) -> Dict[str, Any]:
     present = [value is not _MISSING for value in values]
+    if key == "dataset.digests":
+        # 两份空摘要不是同一数据版本的证据，缺失也不能呈现为已记录且相同。
+        present = [value is not _MISSING and bool(value) for value in values]
+        values = [value if present[index] else _MISSING for index, value in enumerate(values)]
+        sources = [source if present[index] else "missing" for index, source in enumerate(sources)]
     clean = [None if value is _MISSING else value for value in values]
     differs = len({_stable((present[index], clean[index]))
                    for index in range(len(clean))}) > 1
@@ -1638,7 +1651,7 @@ def _build_conditions(snapshots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         ("algorithm.target", "目标对象", lambda s: _path(s, "algorithm", "target")),
         ("algorithm.component", "目标组件", lambda s: _path(s, "algorithm", "component")),
         ("algorithm.primary", "主算法", lambda s: _path(s, "algorithm", "primary")),
-        ("algorithm.version", "算法版本", lambda s: _path(s, "algorithm", "version")),
+        ("algorithm.version", "算法版本（不是本次改动的提交）", lambda s: _path(s, "algorithm", "version")),
         ("algorithm.recipe", "recipe", lambda s: _path(s, "algorithm", "recipe")),
         ("algorithm.primary_arm", "主臂", lambda s: _path(s, "algorithm", "primary_arm")),
         ("algorithm.composition", "组合方式", lambda s: _path(s, "algorithm", "composition")),
@@ -1911,6 +1924,10 @@ def _result_value(metric_id: str, data: Dict[str, Any],
         if phase != "search" or not isinstance(data.get("candidates"), list):
             return _MISSING, ""
         return len(_primary_candidates(data)), "candidates[arm=primary]"
+    # cost.* 是「一次诊断」的口径（逐样本取均值），只认执行侧写进 conclusion 的读数。
+    # 不回退到搜索侧计数器：worker_calls 是改写模型调用次数，rounds.calls 是
+    # target_runs 已花次数的旧别名，两者都不是诊断的工具调用。搜索侧成本走
+    # usage.tokens / usage.worker_calls / usage.target_runs 各自的行。
     if metric_id == "cost.tokens":
         conclusion = dict_of(data.get("conclusion"))
         cost = dict_of(conclusion.get("cost"))
@@ -1919,41 +1936,14 @@ def _result_value(metric_id: str, data: Dict[str, Any],
             return value, "conclusion.cost.tokens.candidate"
         dimensions = dict_of(dict_of(conclusion.get("metrics")).get("cost_dimensions"))
         value = number_of(dict_of(dimensions.get("tokens")).get("candidate"))
-        if value is not None:
-            return value, "conclusion.metrics.cost_dimensions.tokens.candidate"
-        usage = dict_of(data.get("usage"))
-        value = number_of(dict_of(usage.get("values")).get("tokens"))
-        if value is not None:
-            return value, "usage.values.tokens"
-        primary = text_of(data.get("primary_arm"))
-        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
-        value = number_of(used.get("tokens"))
-        if value is not None:
-            return value, "budget.<primary>.used.tokens"
-        used = dict_of(dict_of(_primary_round(data).get("budget")).get("used"))
-        value = number_of(used.get("tokens"))
-        return (value, "rounds.<primary>.budget.used.tokens") if value is not None else (_MISSING, "")
+        return (value, "conclusion.metrics.cost_dimensions.tokens.candidate") \
+            if value is not None else (_MISSING, "")
     if metric_id == "cost.calls":
         conclusion = dict_of(data.get("conclusion"))
         dimensions = dict_of(dict_of(conclusion.get("metrics")).get("cost_dimensions"))
         value = number_of(dict_of(dimensions.get("tool_calls")).get("candidate"))
-        if value is not None:
-            return value, "conclusion.metrics.cost_dimensions.tool_calls.candidate"
-        usage = dict_of(data.get("usage"))
-        value = number_of(dict_of(usage.get("values")).get("worker_calls"))
-        if value is not None:
-            return value, "usage.values.worker_calls"
-        primary = text_of(data.get("primary_arm"))
-        round_ = _primary_round(data)
-        value = number_of(round_.get("worker_calls"))
-        if value is not None:
-            return value, "rounds.<primary>.worker_calls"
-        value = number_of(round_.get("calls"))
-        if value is not None:
-            return value, "rounds.<primary>.calls"
-        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
-        value = number_of(used.get("worker_calls"))
-        return (value, "budget.<primary>.used.worker_calls") if value is not None else (_MISSING, "")
+        return (value, "conclusion.metrics.cost_dimensions.tool_calls.candidate") \
+            if value is not None else (_MISSING, "")
     if metric_id == "cost.ms":
         conclusion = dict_of(data.get("conclusion"))
         dimensions = dict_of(dict_of(conclusion.get("metrics")).get("cost_dimensions"))
@@ -1978,6 +1968,22 @@ def _result_value(metric_id: str, data: Dict[str, Any],
         used = dict_of(dict_of(_primary_round(data).get("budget")).get("used"))
         value = number_of(used.get("target_runs"))
         return (value, "rounds.<primary>.budget.used.target_runs") \
+            if value is not None else (_MISSING, "")
+    if metric_id == "usage.tokens":
+        if phase != "search":
+            return _MISSING, ""
+        usage = dict_of(data.get("usage"))
+        value = number_of(dict_of(usage.get("values")).get("tokens"))
+        if value is not None:
+            return value, "usage.values.tokens"
+        primary = text_of(data.get("primary_arm"))
+        used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
+        value = number_of(used.get("tokens"))
+        if value is not None:
+            return value, "budget.<primary>.used.tokens"
+        used = dict_of(dict_of(_primary_round(data).get("budget")).get("used"))
+        value = number_of(used.get("tokens"))
+        return (value, "rounds.<primary>.budget.used.tokens") \
             if value is not None else (_MISSING, "")
     if metric_id == "usage.worker_calls":
         usage = dict_of(data.get("usage"))
@@ -2017,7 +2023,8 @@ def _build_result_metrics(selected: List[Dict[str, Any]],
         ("paired.c", "paired", "low", "baseline 独家胜出的样本数"),
         ("paired.n", "paired", "high", "成对样本数"),
         ("usage.target_runs", "usage", "low", "搜索记录的已用目标执行次数"),
-        ("usage.worker_calls", "usage", "low", "搜索记录的 worker 调用次数"),
+        ("usage.worker_calls", "usage", "low", "搜索记录的改写模型调用次数"),
+        ("usage.tokens", "usage", "low", "搜索主臂的已用 token 总量"),
     ]
     rows: List[Dict[str, Any]] = []
     for metric_id, group, direction, description in definitions:

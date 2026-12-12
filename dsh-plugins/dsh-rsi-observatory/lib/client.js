@@ -14,13 +14,13 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.20.0'
+    const PLUGIN_VERSION = '0.21.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
     const TABS = [
       { id: 'overview', label: '实验概览' },
-      { id: 'proposal', label: '改动提案' },
+      { id: 'proposal', label: '改动方案' },
       { id: 'events', label: '操作记录' },
     ]
 
@@ -190,7 +190,7 @@ window.__ModuleLoader__.load({
 
     function pairedText(paired) {
       if (!paired || typeof paired !== 'object') return '—'
-      return 'candidate 胜 ' + String(paired.b) + ' · baseline 胜 ' + String(paired.c)
+      return '候选独家胜出 ' + String(paired.b) + ' · 新增失败 ' + String(paired.c)
         + ' · 样本 ' + String(paired.n)
     }
 
@@ -397,7 +397,7 @@ window.__ModuleLoader__.load({
         ['成对比较', pairedText(experiment.paired)],
         ['p 值', conclusion.p_value === undefined || conclusion.p_value === null ? '未记录' : String(conclusion.p_value)],
         ['判定阈值', conclusion.alpha_eff === undefined || conclusion.alpha_eff === null ? '—' : String(conclusion.alpha_eff)],
-        ['平均分', 'baseline ' + formatScore(experiment.baselineScore) + ' / candidate ' + formatScore(experiment.candidateScore)],
+        ['平均分', '基线 ' + formatScore(experiment.baselineScore) + ' / 候选 ' + formatScore(experiment.candidateScore)],
         ['成本', formatCost(conclusion)],
       ]
       return h('div', { class: 'rsi-card' },
@@ -455,9 +455,9 @@ window.__ModuleLoader__.load({
         h('h3', { class: 'rsi-h3' }, '逐样本评分'),
         h('p', { class: 'rsi-explainer' },
           isOfflineTooling
-            ? 'baseline 与 candidate 使用同一组用例。正确表示输出满足用例预期。'
-            : 'baseline 是没有改技能的原流程，candidate 是改了技能后的流程。',
-          isOfflineTooling ? '' : '“正确”表示独立评审认为输出解决了样本问题；“变化”是candidate 相对 baseline 的结果。',
+            ? '基线与候选版本使用同一组用例。正确表示输出满足用例预期。'
+            : '基线是未改动的原流程，候选版本是改动后的流程。',
+          isOfflineTooling ? '' : '「正确」表示独立评审认为输出解决了样本问题；「变化」是候选相对基线的结果。',
 
         ),
         h('div', {
@@ -465,11 +465,11 @@ window.__ModuleLoader__.load({
           'aria-label': '逐样本评分表',
         },
           h('table', { class: 'rsi-table' },
-            h('caption', { class: 'rsi-caption' }, '同一批样本在baseline 与 candidate 下的结果'),
+            h('caption', { class: 'rsi-caption' }, '同一批样本在基线与候选版本下的结果'),
             h('thead', null, h('tr', null,
               h('th', { scope: 'col' }, '样本 / 问题'),
-              h('th', { scope: 'col' }, 'baseline'),
-              h('th', { scope: 'col' }, 'candidate'),
+              h('th', { scope: 'col' }, '基线'),
+              h('th', { scope: 'col' }, '候选版本'),
               h('th', { scope: 'col' }, '变化'),
             )),
             h('tbody', null, ids.map(function (id) {
@@ -528,6 +528,12 @@ window.__ModuleLoader__.load({
 
     function ProposalVersions(props) {
       const versions = props.versions || []
+      const groups = {}
+      versions.forEach(function (version) {
+        const key = version.artifactSha256 || ('未记录摘要 · ' + version.eventId)
+        if (!groups[key]) groups[key] = []
+        groups[key].push(version)
+      })
       const [left, setLeft] = React.useState(0)
       const [right, setRight] = React.useState(Math.max(0, versions.length - 1))
       const [comparison, setComparison] = React.useState(null)
@@ -546,6 +552,7 @@ window.__ModuleLoader__.load({
         if (!version) return null
         return h('section', null,
           h('p', null, '记录 ' + version.eventId + ' · 实验 ' + (version.experimentId || '未记录')),
+          props.onOpenRecord ? h('button', { type: 'button', class: 'rsi-link', onClick: function () { props.onOpenRecord(version.eventId) } }, '打开该验证记录') : null,
           h('p', null, '判定：' + decisionLabel(version.decision)),
           h('details', null, h('summary', null, '查看该版本记录的补丁'),
             version.diff ? h(DiffBody, { diff: version.diff }) : h('p', null, '未记录 Diff')))
@@ -553,7 +560,14 @@ window.__ModuleLoader__.load({
       const a = versions[left]
       const b = versions[right]
       return h('details', { class: 'rsi-fold' },
-        h('summary', null, '版本记录与比较（' + versions.length + '）'),
+        h('summary', null, '变更与验证记录（' + Object.keys(groups).length + ' 份改动，' + versions.length + ' 条事件）'),
+        Object.keys(groups).map(function (key) {
+          const own = groups[key]
+          return h('section', { key: key }, h('h4', null, '改动产物 ' + key.slice(0, 12)),
+            h('p', null, '记录判定：' + own.map(function (item) { return decisionLabel(item.decision) }).join('、')),
+            h('p', { class: 'rsi-hint' }, own.some(function (item) { return item.decision === 'reject' || item.decision === 'rejected' })
+              ? '存在拒绝记录，请查看对应实验。' : '这些记录未表明存在拒绝结果；不能据此断言没有负面结果。'))
+        }),
         h('p', null, '版本来自原始事件中的提案快照。相同内容可能对应不同评估；时间顺序不代表父子关系。'),
         h('div', { class: 'rsi-two' }, choice(left, setLeft, '左侧版本'), choice(right, setRight, '右侧版本')),
         a && b ? h('p', null, a.artifactSha256 === b.artifactSha256 ? '两条记录的改动产物相同。' : '两条记录的改动产物不同；可展开两侧补丁核对。') : null,
@@ -581,6 +595,17 @@ window.__ModuleLoader__.load({
       const files = Array.isArray(artifact.files) ? artifact.files : []
       const diff = typeof artifact.diff === 'string' ? artifact.diff : ''
       const change = proposal.changeSummary || null
+      const [evidenceCatalog, setEvidenceCatalog] = React.useState(null)
+      const [evidenceError, setEvidenceError] = React.useState('')
+      React.useEffect(function () {
+        if (!proposal.id) return undefined
+        let alive = true
+        prepRpc(props.sessionId || '', 'traces').then(function (data) {
+          if (!data.ok) throw new Error('诊断记录列表读取失败')
+          if (alive) { setEvidenceCatalog(data.traces || []); setEvidenceError('') }
+        }).catch(function (failure) { if (alive) setEvidenceError(String(failure.message || failure)) })
+        return function () { alive = false }
+      }, [props.sessionId, proposal.id])
       if (!proposal || Object.keys(proposal).length === 0) {
         return h('div', { class: 'rsi-empty' }, COPY.noProposal)
       }
@@ -597,15 +622,24 @@ window.__ModuleLoader__.load({
         ['是否回滚', proposal.rolled_back ? '是' : '否'],
       ]
       return h('div', { class: 'rsi-card' },
-        h('h3', { class: 'rsi-h3' }, '改动提案'),
-        h(ProposalVersions, { versions: proposal.versions || [], sessionId: props.sessionId }),
+        h('h3', { class: 'rsi-h3' }, '改动方案'),
+        h(ProposalVersions, { versions: proposal.versions || [], sessionId: props.sessionId, onOpenRecord: props.onOpenRecord }),
+        h('p', { class: 'rsi-hint' }, '改动提交：' + String(artifact.commit || proposal.commit || '未关联')
+          + '；PR：' + String(proposal.pr || artifact.pr || '未关联')),
+        h('p', { class: 'rsi-hint' }, '依据编号如未能打开，表示未关联到可打开的记录。登记时请保存诊断记录编号、内容摘要和引用条目；提交号与 PR 分别登记，不使用算法版本代替。'),
+        evidenceError ? h('p', { role: 'alert' }, evidenceError) : null,
+        change && (change.why || []).map(function (reference) {
+          const trace = (evidenceCatalog || []).find(function (item) { return item.id === reference })
+          return trace ? h(EvidenceButton, { key: reference, sessionId: props.sessionId, traceId: trace.id, sha256: trace.sha256, step: 1 })
+            : h('p', { key: reference, class: 'rsi-hint' }, evidenceCatalog === null ? '正在核对依据…' : '未关联到可打开的记录：' + reference)
+        }),
         h(ProposalGlance, { change: change }),
         change && change.basis !== 'missing' ? h('details', { class: 'rsi-fold' },
           h('summary', null, '改动原文摘录（新增 ' + change.addedLines + ' 行，删除 ' + change.removedLines + ' 行）'),
           change.removedPreview.length ? h('div', null, h('strong', null, '删除'), h('pre', null, change.removedPreview.join('\n'))) : null,
           change.addedPreview.length ? h('div', null, h('strong', null, '新增'), h('pre', null, change.addedPreview.join('\n'))) : null,
           change.previewTruncated ? h('p', { class: 'rsi-hint' }, '摘录已截取；完整内容见下方「改动内容」。') : null) : null,
-        h('details', { class: 'rsi-fold' }, h('summary', null, '提案字段（编号、风险、回滚方式）'),
+        h('details', { class: 'rsi-fold' }, h('summary', null, '方案字段（编号、风险、回滚方式）'),
           h('dl', { class: 'rsi-kv' }, rows.map(function (row) {
             return h('div', { class: 'rsi-kv-row', key: row[0] },
               h('dt', null, row[0]), h('dd', null, row[1]))
@@ -741,7 +775,7 @@ window.__ModuleLoader__.load({
         target: '现有提示词、诊断说明或其他待改内容（只做对照）',
         what: '先用现有内容跑一次样本，记录改动前的分数。',
         fit: '想知道现在的效果如何，给之后的改动提供对照。',
-        materials: '现有内容（种子）和用于评分的样本。',
+        materials: '现有内容（初始版本）和用于评分的样本。',
         results: '每个样本的分数和平均分。它不修改内容。',
         scope: '这是对照运行，不是自动优化算法。',
       },
@@ -863,7 +897,7 @@ window.__ModuleLoader__.load({
                   if (decision.accepted === true) badges.push('接受')
                   if (decision.accepted === false) badges.push('拒绝')
                   return h('tr', { key: id, class: String(round.best_id) === id ? 'rsi-score-best' : '' },
-                    h('th', { scope: 'row' }, id === 'seed' ? '初始种子' : id),
+                    h('th', { scope: 'row' }, id === 'seed' ? '初始版本' : id),
                     h('td', null, formatScore(candidate.mean_score)),
                     h('td', null, badges.join(' · ') || '—',
                       decision.reason ? h('details', null, h('summary', null, '决策依据'),
@@ -1037,9 +1071,9 @@ window.__ModuleLoader__.load({
     // ---- 本地实验准备 ------------------------------------------------------------
 
     const PREP_STEPS = [
-      ['algorithm', '1 算法与目标', '选算法；原生循环再选 target、区域与目标'],
-      ['config', '2 配置', '默认设置 / 本次调整 / 最终使用的参数'],
-      ['seed', '3 种子', '文件或文本，按行截取'],
+      ['algorithm', '1 目标与算法', '选择改进对象、修改范围和实验目标'],
+      ['config', '2 参数', '沿用默认，或只调整本次实验'],
+      ['seed', '3 初始版本', '选择优化前的文本；与随机种子分别设置'],
       ['samples', '4 样本', '按角色绑定样本，预览内容'],
       ['check', '5 检查与生成', '材料、约束、生成配置与命令'],
     ]
@@ -1053,11 +1087,34 @@ window.__ModuleLoader__.load({
       field: '现场', feedback: '反馈',
     }
     const PREP_OBJECT_LABEL = {
-      diagnosis: '诊断', case: 'case 词条', reference: 'reference 词条',
+      diagnosis: '诊断', case: '案例条目', reference: '参考条目',
       trace: '交互记录',
     }
     const PREP_SOURCE_LABEL = { runtime: '运行时库', core: '仓库 core' }
-    const PREP_LOOP_KIND_LABEL = { search: '搜索', control: 'baseline', audit: '审计' }
+    const PREP_LOOP_KIND_LABEL = { search: '搜索', control: '未改动基线', audit: '审计' }
+    const PREP_TARGET_LABEL = { skill: '诊断说明与流程', knowledge: '知识条目', tooling: '分析工具', harness: 'Agent 运行环境' }
+    const PREP_ROLE_LABEL = { train: '训练样本', dev: '开发样本', eval: '评估样本', audit: '审计样本' }
+
+    // 只用于程序生成的摘要；用户目标、路径与执行指令保留原文。
+    function prepReadable(value) {
+      const names = Object.assign({}, PREP_TARGET_LABEL, PREP_ROLE_LABEL, {
+        case_hit: '诊断命中率', tokens: 'Token 消耗', calls: '工具调用次数', arena: '诊断配对回放',
+        target_runs: '目标流程执行次数', test: '测试集', holdout: '封存样本', core: '核心样本',
+        safety: '安全要求', fix: '修复建议', regression: '回归评估', REGIONS: '已登记的修改范围',
+        diff: '补丁', auto_merge: '自动合入', candidate: '候选版本', active: '已启用',
+        subagent: '子 Agent', evaluate: '评估', reflect: '根据失败反馈改写',
+      })
+      let text = String(value || '')
+      Object.keys(REGION_NAMES).forEach(function (id) { text = text.split(id).join(REGION_NAMES[id]) })
+      return text.replace(/\b[a-zA-Z_]+\b/g, function (word) { return names[word] || word })
+    }
+
+    function PrepReadable(props) {
+      const raw = String(props.value || '—')
+      const readable = prepReadable(raw)
+      return h('span', null, readable,
+        readable !== raw ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看原始字段'), h('code', null, raw)) : null)
+    }
 
     function prepWord(map, value) {
       const key = String(value || '')
@@ -1114,7 +1171,7 @@ window.__ModuleLoader__.load({
         experimentName: '', target: target, component: '', loop: loop,
         recipe: recipe, control: false, evalRole: '', goal: '', userRules: [],
         seed: {}, samples: {}, override: { params: {}, budget: {}, seed: 0 },
-        algorithmKind: 'loop', policyId: '', scenarioPath: '',
+        algorithmKind: 'loop', policyId: '', scenarioPath: '', goalPreset: '',
       }
     }
 
@@ -1162,10 +1219,10 @@ window.__ModuleLoader__.load({
           )),
           h('tbody', null, (data.materials || []).map(function (row) {
             return h('tr', { key: row.id },
-              h('td', null, String(row.label || row.id)),
+              h('td', null, prepReadable(row.label || row.id)),
               h('td', null, prepStatusLabel(row.status)),
-              h('td', null, String(row.detail || '—')),
-              h('td', null, String(row.nextAction || '—')),
+              h('td', null, h(PrepReadable, { value: row.detail })),
+              h('td', null, h(PrepReadable, { value: row.nextAction })),
             )
           })),
         ),
@@ -1197,8 +1254,14 @@ window.__ModuleLoader__.load({
           return h('div', { class: 'rsi-sub', key: group[0] },
             h('h4', { class: 'rsi-h4' }, group[1]),
             h('ul', { class: 'rsi-list-plain' }, rows.map(function (item) {
+              const raw = String(item.detail || '')
+              let readable = raw
+              if (['object', 'scoring', 'hard', 'budget', 'visibility', 'autonomy', 'checks', 'regression', 'isolation'].indexOf(item.id) >= 0) {
+                readable = prepReadable(raw)
+              }
               return h('li', { key: item.id },
-                String(item.title) + '：' + String(item.detail))
+                String(item.title) + '：' + readable,
+                readable !== raw ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看原始字段'), h('code', null, raw)) : null)
             })),
           )
         }),
@@ -1215,6 +1278,9 @@ window.__ModuleLoader__.load({
             return h('li', { key: 'e' + index, class: 'rsi-bad' }, String(item))
           }))
           : h('p', { class: 'rsi-good' }, '生效值没有校验错误'),
+        h('p', null, '本次算法：' + String(data.loop || '未选择') + '；目标流程最多执行 '
+          + String((data.budget || {}).target_runs === undefined ? '未记录' : data.budget.target_runs) + ' 次。'),
+        h('details', { class: 'rsi-fold' }, h('summary', null, '参数原值与来源（高级）'),
         h('table', { class: 'rsi-table' },
           h('thead', null, h('tr', null,
             h('th', { scope: 'col' }, '键'),
@@ -1232,7 +1298,7 @@ window.__ModuleLoader__.load({
           })),
         ),
         h('p', { class: 'rsi-hint' },
-          '算法 ' + String(data.loop || '—') + ' · recipe ' + String(data.recipe || '—')),
+          '算法 ' + String(data.loop || '—') + ' · recipe ' + String(data.recipe || '—'))),
       )
     }
 
@@ -1376,7 +1442,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState(null)
       const [busy, setBusy] = React.useState('')
-      const [configTab, setConfigTab] = React.useState('global')
+      const [configTab, setConfigTab] = React.useState('effective')
       const [configRecipe, setConfigRecipe] = React.useState('gepa-default')
       const [configText, setConfigText] = React.useState('')
       const [configDocument, setConfigDocument] = React.useState(null)
@@ -1423,6 +1489,7 @@ window.__ModuleLoader__.load({
         setGenerated(null)
         setDraft(function (current) {
           const next = Object.assign({}, current || {}, update)
+          if (!Object.prototype.hasOwnProperty.call(update, "confirmMaterials")) next.confirmMaterials = false
           savePrepDraft(next, boot && boot.root)
           return next
         })
@@ -1433,7 +1500,7 @@ window.__ModuleLoader__.load({
         setDraft(function (current) {
           const base = current || {}
           const next = Object.assign({}, base, {
-            override: Object.assign({}, base.override || {}, update),
+            override: Object.assign({}, base.override || {}, update), confirmMaterials: false,
           })
           savePrepDraft(next, boot && boot.root)
           return next
@@ -1451,7 +1518,9 @@ window.__ModuleLoader__.load({
           setBoot(data)
           const stored = loadPrepDraft(data.root)
           const incoming = props && props.incoming
-          const initial = incoming && incoming.draft ? incoming.draft : (stored || prepDefaultDraft(data))
+          const initial = incoming && incoming.draft ? Object.assign(prepDefaultDraft(data), incoming.draft) : (stored || prepDefaultDraft(data))
+          if (incoming && incoming.step) setStep(incoming.step)
+          if (incoming && incoming.package) setGenerated(incoming.package)
           if (incoming && incoming.draft) {
             if (stored && JSON.stringify(stored) !== JSON.stringify(incoming.draft)) {
               setReplaced({ draft: stored, label: incoming.label || '带入的配置' })
@@ -1485,7 +1554,7 @@ window.__ModuleLoader__.load({
       function applyPrep(id) {
         setPrepBusy(id)
         setPrepError('')
-        prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
+        prepRpc(sessionId, 'prep-load', { id: id, reuse: false }).then(function (data) {
           if (!data || !data.ok) {
             setPrepError((data && data.errors || []).join('；')
               || (data && data.error && data.error.message) || '实验配置包应用失败')
@@ -1501,7 +1570,7 @@ window.__ModuleLoader__.load({
           setSeedMode(next.seed && next.seed.kind === 'inline' ? 'inline' : 'file')
           setSampleRole((prepRoles(boot, next))[0] || 'eval')
           setGenerated(data.package || null)
-          setStep('algorithm')
+          setStep('check')
           say('ok', '已应用实验配置包 ' + String(id) + '，改完后再点生成实验配置包。')
         }).catch(function (failure) {
           setPrepError(String((failure && failure.message) || failure))
@@ -1561,6 +1630,20 @@ window.__ModuleLoader__.load({
         prepRpc(sessionId, 'effective', { draft: draft }).then(function (data) { if (alive) setEffective(data) }).catch(function (failure) { if (alive) fail(failure) })
         return function () { alive = false }
       }, [step, configTab, draft, sessionId, boot && boot.root])
+
+      React.useEffect(function () {
+        if (!boot || !draft || step !== 'check' || draft.algorithmKind === 'policy') return undefined
+        let alive = true
+        setBusy('check'); setMaterials(null); setProtocol(null)
+        const requestDraft = draftForRequest()
+        if (!requestDraft) { setBusy(''); return undefined }
+        Promise.all([prepRpc(sessionId, 'materials', { draft: requestDraft }),
+          prepRpc(sessionId, 'protocol', { draft: requestDraft })]).then(function (data) {
+          if (alive) { setMaterials(data[0]); setProtocol(data[1]) }
+        }).catch(function (failure) { if (alive) fail(failure) })
+          .finally(function () { if (alive) setBusy('') })
+        return function () { alive = false }
+      }, [step, draft, sessionId, boot && boot.root])
 
       if (error) {
         return h('div', { class: 'rsi-prep' }, h('div', { class: 'rsi-error', role: 'alert' },
@@ -1748,7 +1831,7 @@ window.__ModuleLoader__.load({
           target: draft.target, component: draft.component,
         }).then(function (data) {
           setSeedFiles(data.files || [])
-          if (!(data.files || []).length) say('bad', '没有找到可用的种子文件')
+          if (!(data.files || []).length) say('bad', '没有找到可用的初始版本文件')
         }).catch(fail).finally(function () { setBusy('') })
       }
 
@@ -1759,7 +1842,7 @@ window.__ModuleLoader__.load({
           kind: 'seed', path: path, target: draft.target, component: draft.component,
         }).then(function (data) {
           if (!data.ok) {
-            say('bad', (data.error && data.error.message) || '读取种子失败')
+            say('bad', (data.error && data.error.message) || '读取初始版本失败')
             return
           }
           setSeedFile(path)
@@ -1768,8 +1851,8 @@ window.__ModuleLoader__.load({
           setSeedEnd(data.lines || 0)
           patch({ seed: { kind: 'file', path: path, text: data.text, start: 1, end: data.lines,
             sha256: data.sha256, sourceRevision: boot.head }, parentCandidate: null })
-          say('ok', '已使用完整文件作为种子；需要时可调整行范围。')
-          if (!data.allowed) say('bad', String(data.why || '种子路径不在允许改动面'))
+          say('ok', '已使用完整文件作为初始版本；需要时可调整行范围。')
+          if (!data.allowed) say('bad', String(data.why || '初始版本路径不在允许改动面'))
         }).catch(fail).finally(function () { setBusy('') })
       }
 
@@ -1794,11 +1877,11 @@ window.__ModuleLoader__.load({
 
       function useInlineSeed() {
         if (!seedInline.trim()) {
-          say('bad', '先粘贴种子文本')
+          say('bad', '先粘贴初始版本文本')
           return
         }
         patch({ parentCandidate: null, seed: { kind: 'inline', text: seedInline } })
-        say('ok', '已使用内联种子文本')
+        say('ok', '已使用内联初始版本文本')
       }
 
       function activeSampleRole() {
@@ -1887,7 +1970,7 @@ window.__ModuleLoader__.load({
             loops.map(function (item) {
               return h('option', { key: item.id, value: item.id },
                 item.id + ' · ' + prepWord(PREP_LOOP_KIND_LABEL, item.kind)
-                + ' · v' + item.version)
+                + ' · ' + item.version)
             })),
           policies.length ? h('optgroup', { label: '非原生策略' },
             policies.map(function (item) {
@@ -1935,7 +2018,7 @@ window.__ModuleLoader__.load({
                 placeholder: '会写进任务卡',
                 onChange: function (event) { patch({ goal: event.target.value }) },
               }),
-              h('small', { class: 'rsi-hint' }, '留空时，Agent 会依据区域、种子、样本和评分机制开展优化，方向会比较宽。'),
+              h('small', { class: 'rsi-hint' }, '留空时，Agent 会依据区域、初始版本、样本和评分机制开展优化，方向会比较宽。'),
             ),
             h('label', { class: 'rsi-field' },
               h('span', null, '用户补充规则（一行一条）'),
@@ -1951,52 +2034,65 @@ window.__ModuleLoader__.load({
             ),
           )
         }
-        return h('div', null, algorithmSelect,
+        return h('div', null,
+          h('label', { class: 'rsi-field' }, h('span', null, '这次要达到什么'),
+            h('select', { class: 'rsi-select', value: draft.goalPreset === 'custom' ? '' : (draft.goalPreset || ''), onChange: function (event) {
+              patch({ goalPreset: event.target.value, control: Boolean(event.target.value) })
+            } }, h('option', { value: '' }, '自定义探索（暂不判断是否采纳）'),
+              h('option', { value: 'tokens' }, '省 Token，质量不降'),
+              h('option', { value: 'quality' }, '提高诊断正确率'),
+              h('option', { value: 'calls' }, '减少工具调用，质量不降'))),
+          h('p', { class: 'rsi-hint' }, draft.goalPreset === 'quality'
+            ? '以诊断命中率评估改进；成本上限沿用生效策略，采纳需要独立验证。'
+            : draft.goalPreset ? '诊断命中率不下降，主成本至少降低 10%；硬约束继续沿用策略。'
+              : '探索包仍可执行；尚未明确评估目标时，不能据此直接采纳。'),
+          algorithmSelect,
           h(AlgorithmHelp, { id: draft.loop, compare: true }),
           h('div', { class: 'rsi-two' },
             h('label', { class: 'rsi-field' },
-              h('span', null, '目标 target'),
+              h('span', null, '改进对象'),
               h('select', {
                 class: 'rsi-select', value: draft.target,
                 onChange: function (event) { setTarget(event.target.value) },
               }, boot.targets.map(function (item) {
-                return h('option', { key: item.id, value: item.id }, item.id)
+                return h('option', { key: item.id, value: item.id }, ({skill: '诊断说明与流程', knowledge: '知识条目', harness: 'Agent 运行环境', tooling: '分析工具'})[item.id] || item.id)
               })),
             ),
             h('label', { class: 'rsi-field' },
-              h('span', null, '区域 Region'),
+              h('span', null, '修改范围'),
               h('select', {
                 class: 'rsi-select', value: draft.component,
                 onChange: function (event) { patch({ component: event.target.value }) },
               }, h('option', { value: '' }, '（先选区域）'),
                 regions.map(function (item) {
-                  return h('option', { key: item.id, value: item.id }, item.id)
+                  return h('option', { key: item.id, value: item.id }, REGION_NAMES[item.id] || item.description || item.id)
                 })),
             ),
           ),
-          target ? h('p', { class: 'rsi-hint' },
+          target ? h('details', { class: 'rsi-fold' }, h('summary', null, '修改范围与执行限制'), h('p', { class: 'rsi-hint' },
             String(target.description || '') + ' · 评测面 '
             + String(target.evalLabel || target.evalProfile)
             + (target.evalReady ? '（已实现）' : '（未实现，标 exploratory）')
-            + ' · 权级 ' + String(target.authority)) : null,
-          region ? h('p', { class: 'rsi-hint' }, String(region.description || '')) : null,
+            + ' · 审批档位 ' + String(target.authority))) : null,
+          region ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看修改范围原始说明'),
+            h('p', { class: 'rsi-hint' }, String(region.description || ''))) : null,
           h('label', { class: 'rsi-field' },
-            h('span', null, 'recipe'),
+            h('span', null, '参数模板（可选）'),
             h('select', {
               class: 'rsi-select', value: draft.recipe,
               onChange: function (event) {
                 setConfigRecipe(event.target.value)
                 patch({ recipe: event.target.value })
               },
-            }, h('option', { value: '' }, '（不用 recipe）'),
+            }, h('option', { value: '' }, '（沿用算法默认参数）'),
               recipes.map(function (item) {
                 return h('option', { key: item.id, value: item.id },
-                  item.id + ' · ' + String(item.description || ''))
+                  ({ 'gepa-default': 'GEPA 默认模板', 'reapo-default': 'ReAPO 默认模板', 'skillopt-fast': 'SkillOpt 快速模板' })[item.id] || item.id)
               })),
           ),
-          current ? h('p', { class: 'rsi-hint' },
+          current ? h('details', { class: 'rsi-fold' }, h('summary', null, '查看样本角色与默认算法参数'), h('p', { class: 'rsi-hint' },
             '需要的样本角色：' + (current.roles || []).join('、')
-            + ' · 默认参数：' + JSON.stringify(current.params || {})) : null,
+            + ' · 默认参数：' + JSON.stringify(current.params || {}))) : null,
           h('div', { class: 'rsi-two' },
             h('label', { class: 'rsi-field' },
               h('span', null, '实验名'),
@@ -2007,15 +2103,15 @@ window.__ModuleLoader__.load({
               }),
             ),
             h('label', { class: 'rsi-field' },
-              h('span', null, '评估角色'),
+              h('span', null, '评估样本用途'),
               h('select', {
                 class: 'rsi-select', value: draft.evalRole,
                 onChange: function (event) { patch({ evalRole: event.target.value }) },
-              }, h('option', { value: '' }, '（自动：优先 eval/dev）'),
+              }, h('option', { value: '' }, '（自动选择评估或开发样本）'),
                 roles.filter(function (role) {
                   return role === 'dev' || role === 'eval'
                 }).map(function (role) {
-                  return h('option', { key: role, value: role }, role)
+                  return h('option', { key: role, value: role }, ({eval: '评估样本', dev: '开发样本', train: '训练样本', audit: '审计样本'})[role] || role)
                 })),
             ),
           ),
@@ -2026,7 +2122,7 @@ window.__ModuleLoader__.load({
               placeholder: '这次实验要验证什么；会写进 AGENT-TASK.md',
               onChange: function (event) { patch({ goal: event.target.value }) },
             }),
-            h('small', { class: 'rsi-hint' }, '留空时，Agent 会依据区域、种子、样本和评分机制开展优化，方向会比较宽。'),
+            h('small', { class: 'rsi-hint' }, '留空时，Agent 会依据区域、初始版本、样本和评分机制开展优化，方向会比较宽。'),
           ),
           h('label', { class: 'rsi-field' },
             h('span', null, '用户补充规则（一行一条）'),
@@ -2047,7 +2143,7 @@ window.__ModuleLoader__.load({
               disabled: !canControl,
               onChange: function (event) { patch({ control: event.target.checked }) },
             }),
-            '同时跑一个 control arm（baseline）'
+            '同时运行未改动的基线方案'
             + (canControl ? '' : '（只有搜索循环可用）'),
           ),
         )
@@ -2063,6 +2159,8 @@ window.__ModuleLoader__.load({
           ['override', '仅本次调整'], ['effective', '本次实际参数'],
         ]
         return h('div', null,
+          h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: function () { setStep('seed') } }, '沿用默认继续'),
+          h('details', { class: 'rsi-fold' }, h('summary', null, '高级设置：本次调整、全局配置和算法模板'),
           h('div', { class: 'rsi-prep-tabs' }, tabs.map(function (item) {
             return h('button', {
               key: item[0], type: 'button', class: 'rsi-tab',
@@ -2074,10 +2172,10 @@ window.__ModuleLoader__.load({
                 setConfigText('')
               },
             }, item[1])
-          })),
+          }))),
           configTab === 'global' || configTab === 'recipe' ? h('div', null,
             configTab === 'recipe' ? h('label', { class: 'rsi-field' },
-              h('span', null, 'recipe 文件'),
+              h('span', null, '参数模板文件'),
               h('select', {
                 class: 'rsi-select', value: configRecipe,
                 onChange: function (event) {
@@ -2259,10 +2357,10 @@ window.__ModuleLoader__.load({
           ),
           h('p', { class: 'rsi-hint' },
             seed.text
-              ? '当前种子：' + String(seed.text.length) + ' 字符 · '
+              ? '当前初始版本：' + String(seed.text.length) + ' 字符 · '
                 + String(seed.sha256 || '').slice(0, 12) + '…'
                 + (seed.path ? ' · ' + seed.path : '')
-              : '还没有选种子；GEPA 必须有初始 candidate 文本。'),
+              : '还没有选初始版本；GEPA 必须有初始 candidate 文本。'),
         )
       }
 
@@ -2278,7 +2376,7 @@ window.__ModuleLoader__.load({
               key: role, type: 'button', class: 'rsi-tab',
               'aria-selected': activeRole === role ? 'true' : 'false',
               onClick: function () { setSampleRole(role) },
-            }, role + ' ' + String(selectedCount(role)))
+            }, (({eval: '评估样本', dev: '开发样本', train: '训练样本', audit: '审计样本'})[role] || role) + ' ' + String(selectedCount(role)))
           })),
           h('table', { class: 'rsi-table rsi-prep-table' },
             h('thead', null, h('tr', null,
@@ -2359,12 +2457,13 @@ window.__ModuleLoader__.load({
         return h('div', null,
           h('div', { class: 'rsi-actions' },
             h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
-                          onClick: checkMaterials }, '检查材料'),
+                          onClick: checkMaterials }, '重新检查材料'),
             h('button', { class: 'rsi-btn', type: 'button', disabled: busy !== '',
-                          onClick: loadProtocol }, '查看约束'),
+                          onClick: loadProtocol }, '重新读取通过条件'),
             h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button',
                           disabled: busy !== '', onClick: generate },
-              '生成实验配置包'),
+              ['tokens', 'quality', 'calls'].indexOf(draft.goalPreset) < 0 || (materials && ((materials.summary || {}).blocked || ((((materials.summary || {}).counts || {}).confirm) && !draft.confirmMaterials)))
+                ? '仍要生成（标记为探索）' : '生成实验配置包'),
           ),
           h('label', { class: 'rsi-check' },
             h('input', {
@@ -2373,6 +2472,9 @@ window.__ModuleLoader__.load({
             }),
             '覆盖同名实验配置包',
           ),
+          materials && (((materials.summary || {}).counts || {}).confirm) ? h('label', { class: 'rsi-check' },
+            h('input', { type: 'checkbox', checked: Boolean(draft.confirmMaterials), onChange: function (event) { patch({ confirmMaterials: event.target.checked }) } }),
+            '已逐项确认下列人工项，包括样本用途与 Agent 执行能力；这不代表实验已验证') : null,
           h('div', { class: 'rsi-two' },
             h('div', null,
               h('h4', { class: 'rsi-h4' }, '材料状态'),
@@ -2383,6 +2485,7 @@ window.__ModuleLoader__.load({
           ),
           generated ? h('div', { class: 'rsi-prep-block' },
             h('h4', { class: 'rsi-h4' }, '已生成实验配置包'),
+            h('p', { class: 'rsi-hint' }, (generated.manifest || {}).exploratory ? '探索包：不能据此直接采纳，需要补齐评估条件并独立验证。' : '已准备验证；是否采纳以独立评估结果为准。'),
             h('p', { class: 'rsi-hint' },
               String(generated.dir) + ' · 材料：'
               + String((generated.materials || {}).verdict || '')),
@@ -2472,7 +2575,7 @@ window.__ModuleLoader__.load({
               setStorageOk(savePrepDraft(fresh, boot && boot.root))
             } }, '从空白开始')),
         draft && draft.parentCandidate ? h('p', { class: 'rsi-notice ok' },
-          '种子来自实验 ' + String(draft.parentCandidate.experimentId || '') + ' 的候选 '
+          '初始版本来自实验 ' + String(draft.parentCandidate.experimentId || '') + ' 的候选 '
             + String(draft.parentCandidate.arm || '') + '/' + String(draft.parentCandidate.candidateId || '')
             + '（摘要 ' + String(draft.parentCandidate.textDigest || '').slice(0, 12)
             + '）。生成时会重读候选并校验摘要，原实验记录不变；新实验 manifest 记录这条派生关系。') : null,
@@ -2497,6 +2600,13 @@ window.__ModuleLoader__.load({
           })),
         h('p', { class: 'rsi-hint' }, currentStep[2]),
         h('section', { class: 'rsi-card rsi-prep-card' }, bodyByStep[step]()),
+        h('div', { class: 'rsi-actions' },
+          PREP_STEPS.findIndex(function (item) { return item[0] === step }) > 0 ? h('button', {
+            class: 'rsi-btn', onClick: function () { setStep(PREP_STEPS[PREP_STEPS.findIndex(function (item) { return item[0] === step }) - 1][0]) }
+          }, '上一步') : null,
+          step !== 'check' ? h('button', { class: 'rsi-btn rsi-btn-primary', onClick: function () {
+            setStep(PREP_STEPS[PREP_STEPS.findIndex(function (item) { return item[0] === step }) + 1][0])
+          } }, '下一步') : null),
       )
     }
 
@@ -2509,7 +2619,7 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { class: 'rsi-exp-head' },
           h('div', null,
-            h('h2', { class: 'rsi-h2' }, String(proposal.title || '改动提案')),
+            h('h2', { class: 'rsi-h2' }, String(proposal.title || '改动方案')),
             h('p', { class: 'rsi-meta' }, '提案编号 ' + String(proposal.proposalId || '—')
               + (proposal.component ? ' · ' + String(proposal.component) : '')),
           ),
@@ -2544,7 +2654,7 @@ window.__ModuleLoader__.load({
       { id: 'attribution', mode: 'attribution', title: '我有 Trace，想知道哪里值得改',
         body: '选诊断 Trace，读已记录的归因或交给 Agent 归因，得到推荐修改的区域与证据。' },
       { id: 'direct', mode: 'prepare', title: '我已经知道要改什么',
-        body: '跳过归因，直接选目标区域、算法、种子与样本，生成实验配置包。' },
+        body: '跳过归因，直接选目标区域、算法、初始版本与样本，生成实验配置包。' },
       { id: 'materials', mode: 'resources', title: '找合适的实验材料',
         body: '浏览样本、算法与历史实验配置包；预览样本内容和用途。' },
       { id: 'running', mode: 'records', filter: 'trial', title: '看实验过程中发生了什么',
@@ -2554,37 +2664,44 @@ window.__ModuleLoader__.load({
       { id: 'compare', mode: 'compare', title: '比较不同实验',
         body: '条件差异、核心指标、逐样本结果，以及能否做显著性判断。' },
       { id: 'continue', mode: 'validation', title: '从历史版本继续',
-        body: '从算法试跑里选一个候选：验证它，或把它作为新实验的种子继续优化。' },
+        body: '从算法试跑里选一个候选：验证它，或把它作为新实验的初始版本继续优化。' },
     ]
 
     function HomePanel(props) {
       const records = props.records || []
-      const recent = records.slice(0, 4)
+      const preps = (props.preps || []).filter(function (item) { return !item.broken && item.status === 'new' })
+      const trials = records.filter(function (row) { return row.kind === 'trial' && row.item.candidates > 0
+        && !records.some(function (other) { return other.kind === 'validation' && other.item.source
+          && other.item.source.source_experiment_id === row.item.experimentId
+          && other.item.source.source_candidate_id === row.item.bestCandidateId }) })
+      const gaps = records.filter(function (row) { return row.kind === 'validation'
+        && (row.item.decision === 'insufficient' || (row.item.gaps || []).length) })
+      function group(title, rows, empty, render) {
+        return h('section', { class: 'rsi-card' }, h('h3', { class: 'rsi-h3' }, title + (rows.length ? ' · ' + rows.length + ' 条' : '')),
+          rows.length ? rows.slice(0, 8).map(render) : h('p', { class: 'rsi-hint' }, empty),
+          rows.length > 8 ? h('p', { class: 'rsi-hint' }, '显示最近 8 条；完整列表可从对应分区查看。') : null)
+      }
       return h('div', { class: 'rsi-home' },
-        h('section', { class: 'rsi-home-grid', 'aria-label': '常用入口' }, SCENARIOS.map(function (item) {
-          return h('button', {
-            key: item.id, type: 'button', class: 'rsi-home-card',
-            onClick: function () { props.onGo(item.mode, item.filter) },
-          },
-          h('span', { class: 'rsi-home-title' }, item.title),
-          h('span', { class: 'rsi-home-body' }, item.body))
-        })),
-        h('section', { class: 'rsi-card' },
-          h('h3', { class: 'rsi-h3' }, '最近的运行'),
-          recent.length ? h('div', { class: 'rsi-link-list' }, recent.map(function (row) {
-            const item = row.item || {}
-            const result = row.kind === 'validation' ? decisionLabel(item.decision)
-              : row.kind === 'trial' ? '停止：' + stopLabel(item.stopReason) : '进行中'
-            return h('button', {
-              key: row.key, type: 'button', class: 'rsi-link-row',
-              onClick: function () { props.onOpenRecord(row.key) },
-            },
-            h('span', { class: 'rsi-link-title' }, recordKindLabel(row.kind) + ' · '
-              + String(item.title || item.component || item.prepId || row.key)),
-            h('span', { class: 'rsi-link-meta' }, result + ' · ' + formatAt(row.at)))
-          })) : h('p', { class: 'rsi-hint' }, '还没有运行记录。从上面的入口开始第一个实验。'),
-        ),
-      )
+        h('section', { class: 'rsi-card' }, h('h2', null, '用实验验证一次改进是否值得采用'),
+          h('p', null, '选择初始版本和材料，交给 Agent 执行，再比较质量与成本。搜索只产生候选，采纳需要独立验证。'),
+          h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button', onClick: function () { props.onGo('prepare') } }, '创建第一次实验'),
+          h('button', { class: 'rsi-btn', type: 'button', onClick: function () { props.onGo('attribution') } }, '从诊断记录找改进建议')),
+        props.prepsError ? h('p', { role: 'alert' }, '准备包列表读取失败：' + props.prepsError) : null,
+        group('待执行的准备包', preps, '还没有待执行包。创建实验后可在这里重新打开执行指令。', function (item) {
+          return h('button', { key: item.id, class: 'rsi-link-row', onClick: function () { props.onOpenPrep(item.id) } }, item.id + ' · 打开执行指令')
+        }),
+        group('待验证的候选', trials, '暂无未关联验证的搜索候选。可新建实验产生候选。', function (row) {
+          return h('button', { key: row.key, class: 'rsi-link-row', onClick: function () { props.onOpenRecord(row.key) } },
+            String(REGION_NAMES[row.item.component] || row.item.title || row.item.experimentId) + ' · ' + formatAt(row.at) + ' · 查看候选并核对独立验证')
+        }),
+        group('待补证的结果', gaps, '暂无待补证记录。运行后可在实验分区查看结果。', function (row) {
+          return h('div', { key: row.key, class: 'rsi-link-row' }, String(row.item.title || row.key) + ' · ' + decisionLabel(row.item.decision),
+            h('button', { class: 'rsi-link', onClick: function () { (props.onOpenProposal || props.onOpenRecord)(row.key) } }, '看方案'),
+            h('button', { class: 'rsi-link', onClick: function () { props.onGo('compare', null, row.key) } }, '对比并查看缺什么'))
+        }),
+        h('details', { class: 'rsi-card rsi-fold' }, h('summary', null, '最近的运行'),
+          records.slice(0, 4).map(function (row) { return h('button', { key: row.key, class: 'rsi-link-row',
+            onClick: function () { props.onOpenRecord(row.key) } }, recordKindLabel(row.kind) + ' · ' + String(row.item.title || row.key)) })))
     }
 
     const TRUST_LABEL = {
@@ -2659,7 +2776,7 @@ window.__ModuleLoader__.load({
       if (!change) return null
       if (change.basis === 'missing') {
         return h('section', { class: 'rsi-glance' },
-          h('p', { class: 'rsi-glance-head' }, String(change.description || '改动提案')),
+          h('p', { class: 'rsi-glance-head' }, String(change.description || '改动方案')),
           h('p', { class: 'rsi-hint' }, '这条提案没有记录 Diff，无法核对具体改了什么。'))
       }
       const locations = change.locations || []
@@ -2746,7 +2863,7 @@ window.__ModuleLoader__.load({
           return h('div', { key: arm || index, class: 'rsi-arm' },
             h('div', { class: 'rsi-arm-head' },
               h('strong', null, (arm || '主臂') + (round.loop ? ' · ' + round.loop : '')),
-              round.algorithm_version ? h('span', { class: 'rsi-hint' }, ' 版本 ' + round.algorithm_version) : null,
+              round.algorithm_version ? h('span', { class: 'rsi-hint' }, ' 算法版本 ' + round.algorithm_version + '（不是本次改动的提交）') : null,
               h('span', { class: 'rsi-hint' }, ' · 停止：' + stopLabel(round.stop_reason))),
             own.length ? h('ol', { class: 'rsi-tree' }, armLineage(own).map(function (row) {
               const item = row.item
@@ -2877,6 +2994,38 @@ window.__ModuleLoader__.load({
       'tooling.source_catalog': '补充源码仓库和查找线索',
     }
 
+    function EvidenceButton(props) {
+      const [data, setData] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      async function open() {
+        setError(''); setBusy(true)
+        try {
+          let sha = props.sha256
+          if (!sha && props.current) {
+            const catalog = await prepRpc(props.sessionId || '', 'traces')
+            const trace = (catalog.traces || []).find(function (item) { return item.id === props.traceId })
+            sha = trace && trace.sha256
+          }
+          const result = await prepRpc(props.sessionId || '', 'trace-step', {
+            traceId: props.traceId, step: props.step || 1, sha256: sha,
+          })
+          if (!result.ok) throw new Error((result.error || {}).message || (result.errors || []).join('；') || '证据读取失败')
+          setData(result)
+        } catch (failure) { setError(String(failure.message || failure)) }
+        finally { setBusy(false) }
+      }
+      return h('div', null,
+        h('button', { type: 'button', class: 'rsi-link', disabled: busy, onClick: open },
+          busy ? '正在读取原文…' : '打开诊断原文：' + props.traceId + ' · 第 ' + (props.step || 1) + ' 条'),
+        error ? h('p', { role: 'alert', class: 'rsi-warn' }, error) : null,
+        data ? h('section', { class: 'rsi-prep-block', 'aria-label': '诊断证据上下文' },
+          h('button', { type: 'button', class: 'rsi-link', onClick: function () { setData(null) } }, '收起原文'),
+          data.events.map(function (row) { return h('div', { key: row.position },
+            h('h4', null, '第 ' + row.position + ' 条' + (row.position === data.step ? '（引用位置）' : '（相邻上下文）')),
+            h('pre', { class: 'rsi-pre' }, JSON.stringify(row.event, null, 2))) })) : null)
+    }
+
     function RegionCard(props) {
       const region = props.region
       const evidence = region.evidence || []
@@ -2914,7 +3063,9 @@ window.__ModuleLoader__.load({
           })),
           checks.length ? h('div', null, h('h4', null, '引用了哪些原文'),
             h('ul', { class: 'rsi-list-plain' }, checks.map(function (check, index) {
-              return h('li', { key: index }, String(check.traceId || '记录未指定'), ' · 第 ', String(check.step), ' 条：',
+              const material = (props.materials || []).find(function (item) { return (item.id || item.trace_id) === check.traceId }) || {}
+              return h('li', { key: index },
+                h(EvidenceButton, { sessionId: props.sessionId, traceId: check.traceId, step: check.step, sha256: material.sha256 }),
                 h('q', null, String(check.quote || '')), h('p', { class: check.matched ? 'rsi-hint' : 'rsi-warn-text' },
                   check.matched ? '在对应步骤找到了这段原文。' : checkReasons[check.reason] || '未找到对应原文。'))
             }))) : null,
@@ -2922,7 +3073,7 @@ window.__ModuleLoader__.load({
           !verification || verification.rate === null ? h('p', { class: 'rsi-hint' }, '未提供可核对的引用，核验率未知。') : null,
           region.confidence !== undefined || region.agentConfidence !== undefined && region.agentConfidence !== null
             ? h('p', { class: 'rsi-hint' }, '历史 Agent 自评分：' + String(region.agentConfidence === undefined ? region.confidence : region.agentConfidence) + '（未校准，不作为归因正确概率或排序依据）') : null,
-          verification ? h('details', { class: 'rsi-fold' }, h('summary', null, '核对方法与原始记录'),
+          verification ? h('details', { class: 'rsi-fold' }, h('summary', null, '引文匹配结果'),
             h('p', null, '引文核验率 = 原文匹配的去重引文数 / 全部去重引文数。只检查引用能否找到，不计算判断正确的概率。'),
             h('pre', null, JSON.stringify(verification, null, 2))) : null),
       )
@@ -2946,7 +3097,8 @@ window.__ModuleLoader__.load({
             h('p', { class: 'rsi-hint' }, '会生成一份新结果，原记录保留。')) : null,
         h('h4', null, '建议改哪里（' + regions.length + '）'),
         regions.map(function (region) {
-          return h(RegionCard, { key: region.region, region: region,
+          return h(RegionCard, { key: region.region, region: region, sessionId: props.sessionId,
+            materials: result.materials || result.attributions || [],
             onUse: function () { props.onUse(result, region) } })
         }),
         !regions.length && props.onAgent ? h('button', { type: 'button', class: 'rsi-btn', onClick: props.onAgent },
@@ -3086,21 +3238,28 @@ window.__ModuleLoader__.load({
           })) : null,
         h('h3', { class: 'rsi-h3' }, '归因结果（' + results.length + '）'),
         results.length ? results.map(function (result) {
-          return h(AttributionResult, { key: result.id, result: result, onUse: use,
+          return h(AttributionResult, { key: result.id, result: result, onUse: use, sessionId: props.sessionId,
             onAgent: function () { agent(result.materials || result.attributions || []) } })
         }) : h('p', { class: 'rsi-hint' }, '还没有归因结果。'),
       )
     }
 
     const MODES = [
-      { id: 'home', label: '开始' },
-      { id: 'attribution', label: '归因分析' },
-      { id: 'prepare', label: '新建实验' },
-      { id: 'records', label: '运行记录' },
-      { id: 'validation', label: '候选验证' },
-      { id: 'compare', label: '对比' },
-      { id: 'resources', label: '资源' },
+      { id: 'home', label: '总览', group: 'home' },
+      { id: 'prepare', label: '新建实验', group: 'experiments' },
+      { id: 'records', label: '运行记录', group: 'experiments' },
+      { id: 'compare', label: '结果对比', group: 'experiments' },
+      { id: 'attribution', label: '问题分析', group: 'improvements' },
+      { id: 'validation', label: '验证候选', group: 'improvements' },
+      { id: 'resources', label: '材料', group: 'resources' },
     ]
+    const NAV_GROUPS = [
+      { id: 'home', label: '总览', mode: 'home' },
+      { id: 'experiments', label: '实验', mode: 'records' },
+      { id: 'improvements', label: '改进', mode: 'attribution' },
+      { id: 'resources', label: '材料', mode: 'resources' },
+    ]
+    function modeGroup(mode) { return (MODES.find(function (item) { return item.id === mode }) || {}).group }
 
     const RECORD_FILTERS = [
       { id: 'all', label: '全部' },
@@ -3118,7 +3277,7 @@ window.__ModuleLoader__.load({
         records: '查看算法试跑、验证实验与进行中的运行；点一行看详情。',
         validation: '从一条候选生成 proposal，再配置并交给 Agent 跑验证实验。',
         compare: '选两条历史记录，横向对比实验条件与结果。',
-        prepare: '配置算法、样本与种子，生成实验配置包和执行指令。',
+        prepare: '配置算法、样本与初始版本，生成实验配置包和执行指令。',
         resources: '查看样本、算法与已有实验配置包。',
       },
       filters: {
@@ -3202,7 +3361,7 @@ window.__ModuleLoader__.load({
       effective: '生效值',
       policy: '策略快照',
       policy_from_event: '策略取自事件快照',
-      seed: 'Seed',
+      seed: '初始版本',
       dataset: '数据集',
       budget: '预算',
       prep_integrity: '实验配置包摘要不一致',
@@ -3222,7 +3381,7 @@ window.__ModuleLoader__.load({
 
     function conditionGroupLabel(group) {
       const labels = {
-        algorithm: '算法', config: '配置参数', seed: 'Seed', dataset: '数据集',
+        algorithm: '算法', config: '配置参数', seed: '初始版本', dataset: '数据集',
         materials: '实验材料', constraints: '约束', evaluation: '评分与判定',
       }
       return labels[String(group || '')] || String(group || '其他')
@@ -3505,10 +3664,10 @@ window.__ModuleLoader__.load({
         title = String(item.title || item.component || '(未命名试跑)')
         meta = [
           String(item.runId || '—') + ' · ' + String(item.component || '—'),
-          '停止：' + stopLabel(item.stopReason) + ' · candidate '
+          '停止：' + stopLabel(item.stopReason) + ' · 候选版本 '
             + String(item.candidates || 0) + ' 个',
         ]
-        result = 'primary score ' + formatScore(item.primaryScore)
+        result = '主实验得分 ' + formatScore(item.primaryScore)
       } else {
         tone = decisionTone(item.decision)
         title = String(item.title || '(未命名实验)')
@@ -3582,7 +3741,7 @@ window.__ModuleLoader__.load({
             h('h2', { class: 'rsi-h2', id: 'rsi-records-title' }, '运行记录 ',
               h('span', { class: 'rsi-records-count' }, String(rows.length))),
             h('p', { class: 'rsi-hint' },
-              '按时间倒序；点一行看详情。算法试跑只搜索候选，验证实验才把候选与 baseline 配对，'
+              '按时间倒序；点一行看详情。算法试跑只搜索候选，验证实验才把候选与未改动的基线配对，'
               + '给出通过、拒绝或证据不足。'),
           ),
           h('div', { class: 'rsi-records-tools' },
@@ -3701,11 +3860,11 @@ window.__ModuleLoader__.load({
       const arm = String(item.arm || '')
       const round = (rounds || []).find(function (value) { return String(value.arm || '') === arm }) || {}
       const roles = { baseline: '基线对照', gepa: 'GEPA 搜索', skillopt: 'SkillOpt 搜索', reapo: 'ReAPO 搜索', loo: '留一审计' }
-      const parts = [id === 'seed' ? '初始种子' : '演进候选 ' + id,
+      const parts = [id === 'seed' ? '初始版本' : '演进候选 ' + id,
         (roles[round.loop] || '实验臂') + (arm ? '（' + arm + '）' : '（未记录名称）'),
         '搜索均分 ' + formatScore(item.mean_score)]
       if (round.best_id === id) parts.push('该臂最优')
-      if (item.parent) parts.push('基于 ' + (item.parent === 'seed' ? '初始种子' : item.parent))
+      if (item.parent) parts.push('基于 ' + (item.parent === 'seed' ? '初始版本' : item.parent))
       return parts.join(' · ')
     }
 
@@ -4342,6 +4501,7 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState('')
       const [preview, setPreview] = React.useState(null)
       const [previewError, setPreviewError] = React.useState('')
+      const [previewBusy, setPreviewBusy] = React.useState(false)
       const [preps, setPreps] = React.useState([])
       const [prepError, setPrepError] = React.useState('')
       const [prepBusy, setPrepBusy] = React.useState('')
@@ -4367,11 +4527,24 @@ window.__ModuleLoader__.load({
       }
 
       React.useEffect(loadPreps, [sessionId])
+      React.useEffect(function () {
+        if (preview && typeof document !== 'undefined') {
+          const heading = document.getElementById('rsi-material-preview')
+          if (heading) heading.focus()
+        }
+      }, [preview])
+      React.useEffect(function () { if (props.prepId) openPrep(props.prepId) }, [props.prepId])
+      React.useEffect(function () {
+        if (prepDetail && typeof document !== 'undefined') {
+          const heading = document.getElementById('rsi-prep-detail')
+          if (heading) heading.focus()
+        }
+      }, [prepDetail])
 
       function openPrep(id) {
         setPrepBusy(id)
         setPrepError('')
-        prepRpc(sessionId, 'prep-load', { id: id }).then(function (data) {
+        prepRpc(sessionId, 'prep-load', { id: id, reuse: false }).then(function (data) {
           if (data && data.ok) {
             setPrepDetail(data)
             return
@@ -4401,7 +4574,7 @@ window.__ModuleLoader__.load({
           }
           savePrepDraft(data.draft, boot.root)
           setPrepDetail(data)
-          if (props.onOpenPrepare) props.onOpenPrepare({ draft: data.draft, label: '实验配置包 ' + id })
+          if (props.onOpenPrepare) props.onOpenPrepare({ draft: data.draft, step: 'algorithm', label: '实验配置包 ' + id })
         }).catch(function (failure) {
           setPrepError(String((failure && failure.message) || failure))
         }).finally(function () { setPrepBusy('') })
@@ -4430,13 +4603,13 @@ window.__ModuleLoader__.load({
       }))
 
       function previewSample(id) {
-        setPreviewError('')
+        setPreviewError(''); setPreview(null); setPreviewBusy(true)
         prepRpc(sessionId, 'read', { kind: 'sample', id: id }).then(function (data) {
           if (data && data.ok) setPreview(data.sample || null)
           else setPreviewError((data && data.error && data.error.message) || '样本读不出')
         }).catch(function (failure) {
           setPreviewError(String((failure && failure.message) || failure))
-        })
+        }).finally(function () { setPreviewBusy(false) })
       }
       return h('div', { class: 'rsi-prep' },
         h('div', { class: 'rsi-prep-head' },
@@ -4449,41 +4622,41 @@ window.__ModuleLoader__.load({
         ),
         h('p', { class: 'rsi-scope' },
           '样本与算法来自运行时样本库、eval/samples 与算法注册表。这两页只读；接入动作只生成命令或任务卡，写入由会话里的 agent 做。'),
-        h('div', { class: 'rsi-prep-card rsi-card' },
-          h('h3', { class: 'rsi-h3' }, '样本一览'),
-          sources.length ? h('p', { class: 'rsi-hint' }, sources.map(function (item) {
-            return String(item.label) + ' ' + String(item.count || 0) + ' 条'
-          }).join(' · ')) : null,
-          samples.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
-                                      'aria-label': '样本列表' },
-            h('table', { class: 'rsi-table' },
-              h('thead', null, h('tr', null,
-                h('th', { scope: 'col' }, '样本'),
-                h('th', { scope: 'col' }, '用途 / 状态'),
-                h('th', { scope: 'col' }, '来源'),
-              )),
-              h('tbody', null, samples.slice(0, 200).map(function (item) {
-                return h('tr', { key: item.id },
-                  h('td', null, h('button', {
-                    class: 'rsi-link', type: 'button',
-                    onClick: function () { previewSample(item.id) },
-                  }, String(item.id) + ' · ' + String(item.title || ''))),
-                  h('td', null, String(item.purpose || '—') + ' / ' + String(item.status || '—')),
-                  h('td', null, String(item.sourceKind === 'core' ? 'eval/samples' : '运行时库')),
-                )
-              })),
-            )) : h('p', { class: 'rsi-hint' }, '还没有样本。'),
-          samples.length > 200 ? h('p', { class: 'rsi-hint' }, '还有 '
-            + String(samples.length - 200) + ' 条未显示。') : null,
-          previewError ? h('p', { class: 'rsi-warn' }, previewError) : null,
-          preview ? h('div', { class: 'rsi-prep-block' },
-            h('h4', { class: 'rsi-h4' }, '样本 ' + String(preview.id) + ' 预览'),
-            h('p', { class: 'rsi-hint' },
-              String(preview.purpose) + ' · ' + String(preview.objectType)
-              + ' · 有标准答案：' + (preview.hasGroundTruth ? '是' : '否')),
-            h('pre', { class: 'rsi-pre rsi-pre-sm' }, JSON.stringify(preview.input, null, 2)),
-          ) : null,
-        ),
+        h('div', { class: 'rsi-material-grid' },
+          h('section', { class: 'rsi-card' },
+            h('h3', { class: 'rsi-h3' }, '样本一览'),
+            h('p', { class: 'rsi-hint' }, '共 ' + samples.length + ' 条；先按用途选材料，再查看评分依据。'),
+            ['evaluation', 'regression', 'test', 'holdout', 'other'].map(function (purpose) {
+              const own = samples.filter(function (item) { return purpose === 'other'
+                ? ['evaluation', 'regression', 'test', 'holdout'].indexOf(item.purpose) < 0 : item.purpose === purpose })
+              if (!own.length) return null
+              return h('section', { key: purpose }, h('h4', null, prepWord(PREP_PURPOSE_LABEL, purpose) + ' · ' + own.length + ' 条'),
+                h('div', { class: 'rsi-material-list' }, own.map(function (item) {
+                  return h('button', { key: item.id, type: 'button', class: 'rsi-link-row',
+                    onClick: function () { previewSample(item.id) } }, String(item.id) + ' · ' + String(item.title || ''))
+                })))
+            })),
+          h('section', { class: 'rsi-card rsi-material-detail' },
+            h('h3', { id: 'rsi-material-preview', tabIndex: -1 }, preview ? '样本 ' + preview.id + ' 预览' : '查看实际样本'),
+            previewBusy ? h('p', { role: 'status' }, '正在读取样本…') : null,
+            previewError ? h('p', { role: 'alert' }, previewError) : null,
+            preview ? h('div', null,
+              h('p', { class: 'rsi-hint' }, preview.nonDiagnostic ? '读数核对或交互质量材料，不是诊断任务。' : '诊断材料；是否适合评估还需核对标准答案和评分要求。'),
+              h('dl', { class: 'rsi-kv' }, [
+                ['用途', prepWord(PREP_PURPOSE_LABEL, preview.purpose)], ['来源', JSON.stringify(preview.source || preview.origin || '未记录')],
+                ['文件路径', preview.path || '未记录'], ['样本版本', preview.version || '未记录'],
+                ['标准答案', preview.hasGroundTruth ? '有' : '未记录'], ['答案访问', preview.answerAccess || '未记录'],
+                ['评分标准', JSON.stringify(preview.rubric || {})], ['期望字段', (preview.expectedKeys || []).join('、') || '未记录'],
+              ].map(function (row) { return h('div', { class: 'rsi-kv-row', key: row[0] }, h('dt', null, row[0]), h('dd', null, row[1])) })),
+              h('button', { class: 'rsi-btn rsi-btn-primary', type: 'button', disabled: ['test', 'holdout'].indexOf(preview.purpose) >= 0,
+                onClick: function () { if (props.onOpenPrepare) props.onOpenPrepare({
+                  draft: { samples: { eval: [preview.id] } }, step: 'samples', label: '材料 ' + preview.id }) } }, '用于新实验'),
+              h('h4', null, '样本输入'), h('pre', { class: 'rsi-pre' }, JSON.stringify(preview.input, null, 2)),
+              h('details', { class: 'rsi-fold' }, h('summary', null, '标准答案与评估依据'),
+                h('pre', { class: 'rsi-pre' }, preview.expected === null ? '测试或封存答案不向搜索展示。' : JSON.stringify(preview.expected || {}, null, 2))),
+              preview.objectType === 'trace' && typeof preview.source === 'string' ? h(EvidenceButton, {
+                sessionId: sessionId, current: true, traceId: preview.source.replace(/^.*[\\/]/, '').replace(/\.yaml$/, ''), step: 1 }) : null,
+            ) : h('p', null, '从左侧选择一条样本；测试和封存用途不能用于搜索。'))),
         h('div', { class: 'rsi-prep-card rsi-card' },
           h('h3', { class: 'rsi-h3' }, '算法一览'),
           algorithmRows.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
@@ -4493,15 +4666,15 @@ window.__ModuleLoader__.load({
                 h('th', { scope: 'col' }, '算法'),
                 h('th', { scope: 'col' }, '类型'),
                 h('th', { scope: 'col' }, '目标 / 角色'),
-                h('th', { scope: 'col' }, 'recipe'),
+                h('th', { scope: 'col' }, '参数模板'),
                 h('th', { scope: 'col' }, '操作'),
               )),
               h('tbody', null, algorithmRows.map(function (item) {
                 return h('tr', { key: item.id },
-                  h('td', null, String(item.id) + (item.version ? ' · v' + String(item.version) : '')),
-                  h('td', null, String(item.kind)),
-                  h('td', null, (item.targets.join('、') || '—') + ' / '
-                    + (item.roles.join('、') || '—')),
+                  h('td', null, String(item.id) + (item.version ? ' · ' + String(item.version) : '')),
+                  h('td', null, prepWord(PREP_LOOP_KIND_LABEL, item.kind)),
+                  h('td', null, (item.targets.map(function (id) { return prepWord(PREP_TARGET_LABEL, id) }).join('、') || '—') + ' / '
+                    + (item.roles.map(function (id) { return prepWord(PREP_ROLE_LABEL, id) }).join('、') || '—')),
                   h('td', null, item.recipes.join('、') || '—'),
                   h('td', null, item.policy ? h('button', {
                     class: 'rsi-link', type: 'button',
@@ -4518,7 +4691,7 @@ window.__ModuleLoader__.load({
         h('div', { class: 'rsi-prep-card rsi-card' },
           h('h3', { class: 'rsi-h3' }, '实验配置包一览'),
           h('p', { class: 'rsi-hint' },
-            '本地运行时实验配置包；应用只还原草稿，不自动生成，也不开跑。'),
+            '本地运行时实验配置包；打开保留原包与原执行指令；复制为新实验才创建新草稿，不自动开跑。'),
           preps.length ? h('div', { class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
                                     'aria-label': '实验配置包列表' },
             h('table', { class: 'rsi-table' },
@@ -4527,7 +4700,7 @@ window.__ModuleLoader__.load({
                 h('th', { scope: 'col' }, '类型'),
                 h('th', { scope: 'col' }, '创建时间'),
                 h('th', { scope: 'col' }, '算法 / 策略'),
-                h('th', { scope: 'col' }, 'target'),
+                h('th', { scope: 'col' }, '改进对象'),
                 h('th', { scope: 'col' }, '状态'),
                 h('th', { scope: 'col' }, '操作'),
               )),
@@ -4540,7 +4713,7 @@ window.__ModuleLoader__.load({
                   h('td', null, String(item.kind)),
                   h('td', null, formatAt(item.createdAt)),
                   h('td', null, String(item.loop || item.policy || '—')),
-                  h('td', null, String(item.target || '—')),
+                  h('td', null, prepWord(PREP_TARGET_LABEL, item.target) || '—'),
                   h('td', null, item.broken ? '损坏' : ({
                     new: '未运行', running: '进行中', done: '已完成',
                   }[item.status] || String(item.status || '—'))),
@@ -4548,13 +4721,13 @@ window.__ModuleLoader__.load({
                     h('button', {
                       class: 'rsi-link', type: 'button', disabled: prepBusy !== '',
                       onClick: function () { openPrep(item.id) },
-                    }, '概览'),
+                    }, '打开'),
                     ' ',
                     h('button', {
                       class: 'rsi-link', type: 'button',
                       disabled: prepBusy !== '' || item.broken,
                       onClick: function () { applyPrep(item.id) },
-                    }, '应用')),
+                    }, '复制为新实验')),
                 )
               })),
             )) : h('p', { class: 'rsi-hint' }, '还没有本地实验配置包。'),
@@ -4566,7 +4739,7 @@ window.__ModuleLoader__.load({
           ) : null,
           prepError ? h('p', { class: 'rsi-warn' }, prepError) : null,
           prepDetail ? h('div', { class: 'rsi-prep-block' },
-            h('h4', { class: 'rsi-h4' }, '实验配置包 ' + String(prepDetail.prep.id) + ' 概览'),
+            h('h4', { class: 'rsi-h4', id: 'rsi-prep-detail', tabIndex: -1 }, '实验配置包 ' + String(prepDetail.prep.id) + ' 概览'),
             h('p', { class: 'rsi-hint' },
               String(prepDetail.prep.kind) + ' · ' + String(prepDetail.prep.path || '')
               + ' · ' + String(prepDetail.prep.status || '')),
@@ -4590,7 +4763,7 @@ window.__ModuleLoader__.load({
                 class: 'rsi-btn rsi-btn-primary', type: 'button',
                 disabled: prepBusy !== '' || prepDetail.prep.broken,
                 onClick: function () { applyPrep(prepDetail.prep.id) },
-              }, '应用到新建实验')),
+              }, '复制为新实验')),
           ) : null,
         ),
         h('div', { class: 'rsi-prep-card rsi-card' },
@@ -4731,7 +4904,7 @@ window.__ModuleLoader__.load({
                   return h('tr', { key: row.key, class: row.differs ? 'rsi-diff-row' : '' },
                     h('th', { scope: 'row' },
                       h('span', { class: 'rsi-compare-key' }, String(row.label || row.key)),
-                      h('span', { class: 'rsi-src' }, String(row.key)),
+                      h('details', { class: 'rsi-fold' }, h('summary', null, '字段来源'), h('code', null, String(row.key))),
                     ),
                     [0, 1].map(function (index) {
                       return h('td', { key: index },
@@ -4746,7 +4919,8 @@ window.__ModuleLoader__.load({
                       )
                     }),
                     h('td', { class: row.differs ? 'rsi-warn' : 'rsi-muted' },
-                      row.differs ? '两侧不同' : '相同'),
+                      !row.present || !row.present.some(Boolean) ? '双方未记录'
+                        : !row.present.every(Boolean) ? '一侧未记录' : row.differs ? '两侧不同' : '相同'),
                   )
                 })),
               ),
@@ -5080,7 +5254,7 @@ window.__ModuleLoader__.load({
         }),
         h(LineChart, {
           chart: (data.charts && data.charts.candidateLines) || {},
-          title: 'candidate 得分序列',
+          title: '候选版本得分序列',
           caption: '按各自记录的 candidate 顺序画；两条线不表示同一迭代对齐。',
         }),
         h(CompareSnapshots, { snapshots: snapshots }),
@@ -5100,7 +5274,7 @@ window.__ModuleLoader__.load({
           return row && row.kind !== 'running' && row.key
         })
       }, [records])
-      const [a, setA] = React.useState('')
+      const [a, setA] = React.useState(props.initialA || '')
       const [b, setB] = React.useState('')
       const [data, setData] = React.useState(null)
       const [phase, setPhase] = React.useState('idle')
@@ -5196,6 +5370,10 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [mode, setMode] = React.useState('home')
       const [incoming, setIncoming] = React.useState(null)
+      const [compareKey, setCompareKey] = React.useState('')
+      const [prepId, setPrepId] = React.useState('')
+      const [homePreps, setHomePreps] = React.useState([])
+      const [prepsError, setPrepsError] = React.useState('')
       const [filter, setFilter] = React.useState('all')
       const [selectedKey, setSelectedKey] = React.useState('')
       const [tab, setTab] = React.useState('overview')
@@ -5280,7 +5458,7 @@ window.__ModuleLoader__.load({
       }, [sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (mode !== 'records') return undefined
+        if (mode !== 'records' && mode !== 'home') return undefined
         let alive = true
         prepRpc(sessionId, 'runs', {}).then(function (data) {
           if (!alive) return
@@ -5334,6 +5512,16 @@ window.__ModuleLoader__.load({
         return function () { alive = false }
       }, [activeKey, sessionId, refreshTick, mode])
 
+      React.useEffect(function () {
+        if (mode !== 'home') return undefined
+        let alive = true
+        prepRpc(sessionId, 'preps').then(function (data) {
+          if (!data.ok) throw new Error('列表读取失败')
+          if (alive) { setHomePreps(data.preps || []); setPrepsError('') }
+        }).catch(function (failure) { if (alive) setPrepsError(String(failure.message || failure)) })
+        return function () { alive = false }
+      }, [mode, sessionId, refreshTick])
+
       function refresh() {
         setRefreshTick(function (value) { return value + 1 })
       }
@@ -5353,9 +5541,10 @@ window.__ModuleLoader__.load({
         if (next !== 'prepare') setIncoming(null)
       }
 
-      function go(next, nextFilter) {
+      function go(next, nextFilter, recordKey) {
         switchMode(next)
         if (nextFilter) setFilter(nextFilter)
+        if (next === 'compare') setCompareKey(recordKey || '')
       }
 
       function openRecord(key) {
@@ -5424,7 +5613,7 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('p', { class: 'rsi-scope' },
-            '一次验证实验 = 一条 candidate 改动，在同一批真实样本上与未改流程做 baseline。'),
+            '一次验证实验将一条候选改动与未改动的基线放在同一批样本上比较；样本是否代表真实诊断，需要核对材料用途。'),
           active.problem ? h('p', { class: 'rsi-problem-line' },
             '要解决的问题：' + String(active.problem)) : null,
           h(Gaps, { gaps: (detail && detail.gaps) || active.gaps || [] }),
@@ -5466,7 +5655,7 @@ window.__ModuleLoader__.load({
                     h(RolloutBlock, { rollout: rollout, record: record }),
                     h(SampleScores, { record: record }),
                   ) : null,
-                  tab === 'proposal' ? h(ProposalPanel, { proposal: proposal, sessionId: sessionId }) : null,
+                  tab === 'proposal' ? h(ProposalPanel, { proposal: proposal, sessionId: sessionId, onOpenRecord: openRecord }) : null,
                   tab === 'events' ? h(HistoryList, {
                     history: (detail && detail.history) || [],
                     kind: eventKind,
@@ -5492,18 +5681,23 @@ window.__ModuleLoader__.load({
         ),
         h('div', { class: 'rsi-body' },
           h('nav', { class: 'rsi-side', 'aria-label': '实验台视图' },
-            h('div', { class: 'rsi-mode' }, MODES.map(function (item) {
+            h('div', { class: 'rsi-mode' }, NAV_GROUPS.map(function (item) {
               return h('button', {
                 key: item.id, class: 'rsi-mode-btn', type: 'button',
-                title: HELP.modes[item.id],
-                'aria-pressed': mode === item.id ? 'true' : 'false',
-                onClick: function () { switchMode(item.id) },
+                title: item.label,
+                'aria-pressed': modeGroup(mode) === item.id ? 'true' : 'false',
+                onClick: function () { switchMode(item.mode) },
               }, item.label + (item.id === 'records' ? ' ' + String(records.length) : ''))
             })),
           ),
           h('main', { class: 'rsi-main' },
+            ['experiments', 'improvements'].indexOf(modeGroup(mode)) >= 0 ? h('nav', { class: 'rsi-prep-tabs', 'aria-label': '分区操作' },
+              MODES.filter(function (item) { return item.group === modeGroup(mode) }).map(function (item) {
+                return h('button', { key: item.id, class: 'rsi-tab', 'aria-pressed': mode === item.id ? 'true' : 'false',
+                  onClick: function () { switchMode(item.id) } }, item.label)
+              })) : null,
             phase === 'loading' ? h('div', { class: 'rsi-text' }, COPY.loading) : null,
-            mode === 'home' ? h(HomePanel, { records: records, onGo: go, onOpenRecord: openRecord }) : null,
+            mode === 'home' ? h(HomePanel, { records: records, preps: homePreps, prepsError: prepsError, onGo: go, onOpenRecord: openRecord, onOpenProposal: function (key) { openRecord(key); setTab('proposal') }, onOpenPrep: function (id) { setPrepId(id); switchMode('resources') } }) : null,
             mode === 'records'
               ? h('div', null,
                 h(RecordsPanel, {
@@ -5526,7 +5720,7 @@ window.__ModuleLoader__.load({
             mode === 'compare'
               ? h(ComparePanel, {
                 sessionId: sessionId, records: records, rpc: rpc,
-                refreshKey: refreshTick, onRefresh: refresh,
+                refreshKey: refreshTick, onRefresh: refresh, initialA: compareKey,
               })
               : null,
             mode === 'attribution' && bootError ? h(ErrorState, { message: bootError, onRefresh: refresh }) : null,
@@ -5541,7 +5735,7 @@ window.__ModuleLoader__.load({
                 ? h(ErrorState, { message: bootError, onRefresh: refresh })
                 : boot
                   ? h(ResourcesPanel, {
-                    sessionId: sessionId, boot: boot,
+                    sessionId: sessionId, boot: boot, prepId: prepId,
                     onOpenPrepare: openPrepare,
                   })
                   : h('div', { class: 'rsi-text' }, '正在读取样本与算法…'))
@@ -5865,8 +6059,8 @@ window.__ModuleLoader__.load({
         .rsi-sample-title{white-space:normal}
         .rsi-table td{padding:2px 0;border:0;display:flex;justify-content:space-between;gap:12px}
         .rsi-table td::before{color:var(--dsw-alias-label-secondary);font-size:11px}
-        .rsi-table td:nth-child(2)::before{content:"baseline"}
-        .rsi-table td:nth-child(3)::before{content:"candidate"}
+        .rsi-table td:nth-child(2)::before{content:"基线"}
+        .rsi-table td:nth-child(3)::before{content:"候选版本"}
         .rsi-table td:nth-child(4)::before{content:"变化"}
         .rsi-prep-table td::before{content:none}
         .rsi-stage-btn{grid-template-columns:28px minmax(0,1fr);align-items:start}
@@ -5986,7 +6180,7 @@ window.__ModuleLoader__.load({
       .rsi-tag-run{color:var(--rsi-run);background:color-mix(in srgb,var(--rsi-run) 8%,transparent)}
       .rsi-tag-muted{color:var(--rsi-muted)}
       .rsi-home{display:grid;gap:16px}
-      .rsi-home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+      .rsi-material-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.rsi-material-list{max-height:260px;overflow:auto}.rsi-material-detail{position:sticky;top:12px;min-width:0}.rsi-material-detail dd{overflow-wrap:anywhere}@media(max-width:760px){.rsi-material-grid{display:flex;flex-direction:column}.rsi-material-detail{order:-1;position:static;width:100%}.rsi-material-grid>section{min-width:0;width:100%}} .rsi-home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
       .rsi-home-card{display:grid;gap:6px;align-content:start;text-align:left;padding:14px 16px;min-height:96px;
         border:1px solid var(--rsi-border);border-radius:var(--rsi-radius);background:var(--rsi-surface);
         color:inherit;font:inherit;cursor:pointer}
@@ -6121,7 +6315,7 @@ window.__ModuleLoader__.load({
       PrepPanel, ConfigFields, PrepMaterials, PrepProtocol, PrepEffective, PrepSamples, ExecInstruction,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       PREP_STEPS, prepDefaultDraft, prepRoles,
-      MODES, RECORD_FILTERS, HELP, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,
+      MODES, NAV_GROUPS, RECORD_FILTERS, HELP, SAMPLE_COMMANDS, PHASE_LABEL, ACTION_LABEL,
       phaseLabel, actionLabel, budgetText, armText, rolesText, algorithmTask,
       fillComposer, fillNotice,
       decisionLabel, decisionTone, gapLabel, stopLabel, scoringText,

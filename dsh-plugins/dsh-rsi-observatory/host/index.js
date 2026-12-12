@@ -23,6 +23,7 @@ const MAX_BODY_BYTES = 1024 * 1024
 const SCRIPT_REL = 'scripts/rsi_observatory.py'
 const PREP_SCRIPT = 'scripts/rsi_prep.py'
 const PREP_ACTIONS = new Set([
+  'trace-step',
   'traces', 'attribute', 'attributions', 'attribution-task', 'attribution-import',
   'proposal-compare',
   'config-render',

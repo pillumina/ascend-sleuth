@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from evolve.store import RSIStore  # noqa: E402
+import rsi_observatory as observatory  # noqa: E402
 from tests.self_evolution.test_cli import run_cli  # noqa: E402
 
 SCRIPT = ROOT / "scripts" / "rsi_observatory.py"
@@ -557,6 +558,45 @@ def _search_payload(spec, *, tokens, usage_values=None):
     }
 
 
+class ResultCostSemanticsTest(unittest.TestCase):
+    def test_empty_sample_digests_do_not_claim_same_recorded_version(self):
+        snapshots = [{"dataset": {"samples": ["S-1"], "digests": {}}, "source": "event"}] * 2
+        rows = {row["key"]: row for row in observatory._build_conditions(snapshots)}
+        self.assertEqual(rows["dataset.digests"]["present"], [False, False])
+        self.assertEqual(rows["dataset.digests"]["values"], [None, None])
+
+    def test_search_counters_do_not_supply_diagnosis_costs(self):
+        records = [
+            {"usage": {"values": {"tokens": 10, "worker_calls": 5}}},
+            {"primary_arm": "gepa", "budget": {"gepa": {
+                "used": {"tokens": 20, "worker_calls": 6}}}},
+            {"primary_arm": "gepa", "rounds": [{"arm": "gepa", "worker_calls": 7,
+                "calls": 21, "budget": {"used": {"tokens": 30, "worker_calls": 7}}}]},
+        ]
+        for record, tokens in zip(records, (10, 20, 30)):
+            with self.subTest(record=record):
+                rows = {row["id"]: row for row in observatory._build_result_metrics(
+                    [{"phase": "search"}] * 2, [record, record], True)}
+                self.assertEqual(rows["cost.tokens"]["present"], [False, False])
+                self.assertEqual(rows["cost.calls"]["present"], [False, False])
+                self.assertEqual(rows["usage.tokens"]["values"], [tokens, tokens])
+
+    def test_canonical_diagnosis_costs_include_zero_and_do_not_use_search_values(self):
+        a = {"conclusion": {"metrics": {"cost_dimensions": {
+            "tokens": {"candidate": 0}, "tool_calls": {"candidate": 0}}}}}
+        b = {"conclusion": {"cost": {"tokens": {"candidate": 100}},
+             "metrics": {"cost_dimensions": {"tool_calls": {"candidate": 2}}}},
+             "usage": {"values": {"tokens": 900, "worker_calls": 99}}}
+        rows = {row["id"]: row for row in observatory._build_result_metrics(
+            [{"phase": "validation"}] * 2, [a, b], True)}
+        self.assertEqual(rows["cost.tokens"]["values"], [0, 100])
+        self.assertEqual(rows["cost.calls"]["values"], [0, 2])
+        self.assertEqual(rows["cost.calls"]["present"], [True, True])
+        self.assertEqual(rows["usage.tokens"]["present"], [False, False])
+        self.assertEqual(rows["cost.calls"]["sources"],
+                         ["conclusion.metrics.cost_dimensions.tool_calls.candidate"] * 2)
+
+
 class RsiObservatoryCompareSnapshotTest(unittest.TestCase):
     def _compare(self, base, *keys):
         args = ["compare"]
@@ -622,9 +662,18 @@ class RsiObservatoryCompareSnapshotTest(unittest.TestCase):
             metrics = {row["id"]: row for row in payload["resultMetrics"]}
             self.assertEqual(metrics["score"]["values"], [0.2, 0.2])
             self.assertEqual(metrics["score"]["delta"], 0.0)
-            self.assertEqual(metrics["cost.tokens"]["values"], [10.0, 20.0])
-            self.assertEqual(metrics["cost.tokens"]["delta"], 10.0)
-            self.assertEqual(metrics["cost.tokens"]["rate"], 1.0)
+            # 搜索记录的 token 走 usage.tokens；cost.tokens 是一次诊断的口径，
+            # 搜索记录没写就是缺失，不回退到搜索主臂的预算消耗。
+            self.assertEqual(metrics["usage.tokens"]["values"], [10.0, 20.0])
+            self.assertEqual(metrics["usage.tokens"]["delta"], 10.0)
+            self.assertEqual(metrics["usage.tokens"]["rate"], 1.0)
+            self.assertEqual(metrics["usage.tokens"]["sources"],
+                             ["usage.values.tokens", "usage.values.tokens"])
+            self.assertEqual(metrics["cost.tokens"]["present"], [False, False])
+            self.assertEqual(metrics["cost.tokens"]["values"], [None, None])
+            # worker_calls 不得冒充诊断工具调用。
+            self.assertEqual(metrics["cost.calls"]["present"], [False, False])
+            self.assertEqual(metrics["usage.worker_calls"]["values"], [1.0, 1.0])
             self.assertEqual(metrics["root_cause"]["values"], [0.6, 0.6])
             self.assertFalse(metrics["case_hit"]["present"][0])
             self.assertTrue(payload["charts"]["bars"])

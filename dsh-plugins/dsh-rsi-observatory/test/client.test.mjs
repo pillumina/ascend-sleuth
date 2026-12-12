@@ -165,7 +165,7 @@ test('判定与缺口的文案映射保留未知枚举原值', () => {
   assert.equal(t.scoringText(null), '未记录')
   assert.equal(t.formatScore(0.3333), '0.33')
   assert.equal(t.formatScore(null), '—')
-  assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), 'candidate 胜 1 · baseline 胜 0 · 样本 9')
+  assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), '候选独家胜出 1 · 新增失败 0 · 样本 9')
   assert.equal(t.stageSummary({ id: 'gate', summary: 'accept · ok' }), '通过 · 结论详情见下方')
   assert.equal(t.formatCost(detailFixture.conclusion), '98万 tokens · 9 对样本')
   assert.equal(t.formatCost({}), '—')
@@ -218,7 +218,7 @@ test('运行记录列表覆盖试跑、验证与进行中三种行', () => {
   assert.match(text, /当前动作 评分 · 决策 3 条/)
   assert.match(text, new RegExp(trial.runId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(text, /停止：candidate pool full/)
-  assert.match(text, /candidate 2 个/)
+  assert.match(text, /候选版本 2 个/)
   assert.match(text, new RegExp(validation.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(text, /candidate pool full|缺少成本数据|证据不足|通过/)
 })
@@ -238,7 +238,7 @@ test('运行记录区块有标题、筛选与表格列，不再靠横向卡片�
   assert.match(text, /记录/)
   assert.match(text, /结果/)
   assert.match(text, /试跑一/)
-  assert.match(text, /primary score 0\.2/)
+  assert.match(text, /主实验得分 0\.2/)
   assert.match(text, /这些记录怎么读/)
   assert.match(text, /证据不足/)
   assert.match(text, /它不等于失败/)
@@ -468,7 +468,7 @@ test('逐样本评分解释判定标准并显示问题标题', () => {
       sample_context: [{ id: '8186', title: "[Bug]: Cannot find option named 'Ascend310P3'!" }],
     },
   }))
-  assert.match(text, /baseline 是没有改技能的原流程/)
+  assert.match(text, /基线是未改动的原流程/)
   assert.match(text, /解决了样本问题/)
   assert.match(text, /Cannot find option named/)
 })
@@ -553,11 +553,16 @@ test('准备页的材料、约束、执行指令与生效值直接取自桥返�
     items: [
       { id: 'a', kind: 'enforced', title: '范围', detail: 'skills/' },
       { id: 'b', kind: 'instruction', title: '目标', detail: '验证路由' },
+      { id: 'scoring', kind: 'enforced', title: '评分方式', detail: 'case_hit；tokens' },
+      { id: 'goal', kind: 'instruction', title: '实验目标', detail: '排查 tokens 字段' },
     ],
   }
   const protocolText = textOf(t.PrepProtocol({ protocol }))
   assert.match(protocolText, /程序强制执行/)
   assert.match(protocolText, /验证路由/)
+  assert.match(protocolText, /诊断命中率；Token 消耗/)
+  assert.match(protocolText, /case_hit；tokens/)
+  assert.match(protocolText, /排查 tokens 字段/)
 
   const instruction = t.buildAgentInstruction({
     dir: '/repo/.s2-replay/evolve/workspace/prep/x',
@@ -602,7 +607,7 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
     loops: [
       { id: 'baseline', kind: 'control', targets: ['skill'], roles: ['eval'],
         params: {}, description: 'baseline' },
-      { id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'],
+      { id: 'gepa', version: 'v2', kind: 'search', targets: ['skill'], roles: ['eval'],
         params: { population: 4 }, description: 'GEPA' },
     ],
     recipes: [{ id: 'gepa-default', loop: 'gepa', description: 'default' }],
@@ -636,6 +641,10 @@ test('准备页五个步骤在给定 boot/draft 下都能静态渲染', () => {
       sessionId: 's1', initialBoot: boot, initialDraft: draft, initialStep: step,
     }))
     assert.match(text, pattern, step + ' 步骤应渲染')
+    if (step === 'algorithm') {
+      assert.match(text, /gepa · 搜索 · v2/)
+      assert.doesNotMatch(text, /vv2/)
+    }
   }
 })
 
@@ -643,7 +652,7 @@ test('资源管理把非原生策略并入算法一览并留实验配置包入�
   const { plugin } = loadPlugin()
   const boot = {
     samples: [], sampleSources: [], recipes: [],
-    loops: [{ id: 'gepa', version: 1, kind: 'search', targets: ['skill'],
+    loops: [{ id: 'gepa', version: 'v2', kind: 'search', targets: ['skill'],
               roles: ['eval'] }],
     proposalPolicies: [{ id: 'alphaevolve', label: 'AlphaEvolve 提案选择',
                          description: '按分箱选精英', command: 'experiment search' }],
@@ -654,6 +663,8 @@ test('资源管理把非原生策略并入算法一览并留实验配置包入�
   assert.match(text, /alphaevolve/)
   assert.match(text, /proposal policy \/ non-native/)
   assert.match(text, /实验配置包一览/)
+  assert.match(text, /gepa · v2/)
+  assert.doesNotMatch(text, /vv2/)
 })
 
 test('准备页把非原生策略放进算法下拉并给独立场景入口', () => {
@@ -716,7 +727,7 @@ test('对比页并列展示条件、结果、图表与快照来源', () => {
   assert.match(text, /差值（B − A）/)
   assert.match(text, /变化率/)
   assert.match(text, /结果柱状图/)
-  assert.match(text, /candidate 得分序列/)
+  assert.match(text, /候选版本得分序列/)
   assert.match(text, /实验配置包快照/)
   assert.match(text, /摘要一致/)
   assert.match(text, /未记录/)
@@ -860,9 +871,11 @@ test('开始页按实验人员的问题给入口，每个入口落到已有视�
   for (const item of SCENARIOS) assert.ok(modes.includes(item.mode), item.id + ' 落到未知视图')
   assert.equal(modes[0], 'home')
   const text = textOf(HomePanel({ records: [], onGo() {}, onOpenRecord() {} }))
-  assert.match(text, /我有 Trace/)
-  assert.match(text, /我已经知道要改什么/)
-  assert.match(text, /还没有运行记录/)
+  assert.match(text, /创建第一次实验/)
+  assert.match(text, /待执行的准备包/)
+  assert.match(text, /待验证的候选/)
+  assert.match(text, /待补证的结果/)
+  assert.equal(plugin.__test.NAV_GROUPS.length, 4)
 })
 
 test('改动摘要把预期收益与实际评估分开，缺评估时明说', () => {
@@ -895,13 +908,14 @@ test('演进过程按 parent 画谱系，标 Pareto 与最优，并指出非独�
   assert.equal(JSON.stringify(armLineage(candidates).map((row) => [row.item.candidate_id, row.depth])),
     JSON.stringify([['seed', 0], ['c1', 1], ['c2', 2]]))
   const text = textOf(EvolutionView({ search: { candidates, rounds: [{
-    arm: 'gepa', loop: 'gepa', best_id: 'c2', stop_reason: 'budget', eval_score: 1,
+    arm: 'gepa', loop: 'gepa', algorithm_version: 'abc123', best_id: 'c2', stop_reason: 'budget', eval_score: 1,
     budget: { target_runs: 12, used: { target_runs: 12 } },
     search_details: { pareto: ['c2'], select_stage: 'select.pareto', eval_role: 'dev', eval_scores: { a: 1 } },
   }] }, guide: {} }))
   assert.match(text, /最终最优/)
   assert.match(text, /Pareto/)
   assert.match(text, /不是独立评估/)
+  assert.match(text, /算法版本 abc123（不是本次改动的提交）/)
   assert.match(text, /目标执行 12 \/ 12/)
 })
 
@@ -969,7 +983,7 @@ test('进入配置页自动读取，进入种子页自动列文件并读取唯�
       initialDraft: { target: 'skill', component: 'diagnose.routing_hints', seed: {}, override: {} }, initialStep: step })
     effects.forEach(fn => fn())
     await new Promise(resolve => setImmediate(resolve))
-    if (step === 'config') assert.ok(requests.some(r => r.action === 'read' && r.payload.kind === 'global'))
+    if (step === 'config') assert.ok(requests.some(r => r.action === 'effective'))
     else {
       assert.ok(requests.some(r => r.action === 'seed-files'))
       assert.ok(requests.some(r => r.action === 'read' && r.payload.path === 'skills/diagnose/SKILL.md'))
@@ -1027,8 +1041,8 @@ test('候选菜单解释种子、实验臂、搜索均分与最优身份', () =>
   const { plugin } = loadPlugin()
   const label = plugin.__test.validationCandidateLabel
   const rounds = [{ arm: 'control', loop: 'baseline', best_id: 'seed' }, { arm: 'search', loop: 'gepa', best_id: 'c2' }]
-  assert.match(label({ candidate_id: 'seed', arm: 'control', mean_score: 0.5 }, rounds), /初始种子.*基线对照.*搜索均分.*该臂最优/)
-  assert.match(label({ candidate_id: 'c2', arm: 'search', parent: 'seed', mean_score: 0.8 }, rounds), /演进候选 c2.*GEPA 搜索.*该臂最优.*基于 初始种子/)
+  assert.match(label({ candidate_id: 'seed', arm: 'control', mean_score: 0.5 }, rounds), /初始版本.*基线对照.*搜索均分.*该臂最优/)
+  assert.match(label({ candidate_id: 'c2', arm: 'search', parent: 'seed', mean_score: 0.8 }, rounds), /演进候选 c2.*GEPA 搜索.*该臂最优.*基于 初始版本/)
   assert.doesNotMatch(label({ candidate_id: 'c3', arm: 'unknown' }, []), /该臂最优/)
 })
 
@@ -1116,4 +1130,48 @@ test('引用未找到时直接提示，不把缺少引用显示为通过', () =>
   }] }, onUse() {} })
   assert.match(visibleTextOf(tree), /引用原文：找到 0\/1 处.*有引用未找到/)
   assert.match(textOf(tree), /该步骤中没有找到这段原文/)
+})
+
+test('条件双方缺失时明说未记录，不把缺值当一致', () => {
+  const { plugin } = loadPlugin()
+  const text = textOf(plugin.__test.ConditionTable({ rows: [
+    { key: 'dataset.digests', group: 'dataset', label: '样本内容摘要',
+      present: [false, false], values: [null, null], sources: ['missing', 'missing'], differs: false },
+  ] }))
+  assert.match(text, /双方未记录/)
+  assert.doesNotMatch(text, / 相同/)
+})
+
+test('打开准备页检查步骤时同时读取材料与通过条件', async () => {
+  const effects = [], requests = []
+  const react = makeReact()
+  react.useEffect = fn => effects.push(fn)
+  const boot = { ok: true, root: '/repo', loops: [], recipes: [], targets: [], regions: [], samples: [], defaults: {} }
+  const { plugin } = loadPlugin({ connection: { rpc: { async call(_channel, _endpoint, request) {
+    requests.push(request)
+    return { ok: true, value: { ok: true, preps: [], materials: [], items: [], summary: {} } }
+  } } } }, react)
+  plugin.__test.PrepPanel({ sessionId: 's', initialBoot: boot,
+    initialDraft: { target: 'skill', component: 'diagnose.routing_hints', seed: {}, override: {}, samples: {} }, initialStep: 'check' })
+  effects.forEach(fn => fn())
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(requests.some(r => r.action === 'materials'))
+  assert.ok(requests.some(r => r.action === 'protocol'))
+})
+
+test('首页待补证按钮把记录编号带入比较', () => {
+  const { plugin } = loadPlugin()
+  let destination
+  const tree = plugin.__test.HomePanel({
+    records: [{ key: 'event-1', kind: 'validation', item: { title: '例子', decision: 'insufficient' } }],
+    onGo(...args) { destination = args }, onOpenRecord() {},
+  })
+  function walk(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (node.type === 'button' && textOf(node) === '对比并查看缺什么') node.props.onClick()
+    ;(node.children || []).forEach(walk)
+  }
+  walk(tree)
+  assert.deepEqual(destination, ['compare', null, 'event-1'])
 })

@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from evolve.workbench_attribution import analyze, binding, catalog, history
+from evolve.workbench_attribution import analyze, binding, catalog, history, trace_step
 from evolve.trace_source import LocalTraceSource
 
 
@@ -17,6 +17,24 @@ def _trace(tmp_path, name="two", body="trace:\n- {action: triage}\n"):
 
 
 class WorkbenchAttributionTest(unittest.TestCase):
+    def test_trace_step_reads_matching_history_and_adjacent_context(self):
+        root = self.tmp_path()
+        source = _trace(root, body="trace:\n- {output: before}\n- {output: quoted, reason: check}\n- {content: after}\n")
+        ref = source.list_traces()[0]
+        payload = {"traceId": ref.id, "sha256": ref.sha256, "step": 2}
+        result = trace_step(root, payload, source)
+        self.assertEqual([row["position"] for row in result["events"]], [1, 2, 3])
+        self.assertEqual(result["events"][1]["event"]["reason"], "check")
+        for bad in (0, 4, True, "2"):
+            with self.subTest(step=bad), self.assertRaisesRegex(ValueError, "越界"):
+                trace_step(root, dict(payload, step=bad), source)
+        for bad in ("../two", "missing", ["two"]):
+            with self.subTest(trace=bad), self.assertRaisesRegex(ValueError, "不存在"):
+                trace_step(root, dict(payload, traceId=bad), source)
+        ref.path.write_text("trace:\n- {output: changed}\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "变化"):
+            trace_step(root, payload, source)
+
     def tmp_path(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

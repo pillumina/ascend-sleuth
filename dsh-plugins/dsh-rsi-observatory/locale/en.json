@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Experiment observatory",
-    "description": "Read-only view of experiments, proposals and decisions: experiment and proposal lists, derived stages, verdict and rollback, event history."
+    "description": "Prepare experiments, compare quality and cost, and review changes with source evidence."
   }
 }

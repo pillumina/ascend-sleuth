@@ -55,7 +55,7 @@ from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
                           param_errors)
-from evolve.policy import load_config_policy  # noqa: E402
+from evolve.policy import load_config_policy, validate_policy  # noqa: E402
 from evolve.proposals import validate_draft  # noqa: E402
 from evolve.recipes import load_recipes  # noqa: E402
 from evolve.regions import REGIONS  # noqa: E402
@@ -421,6 +421,12 @@ def action_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
             "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()),
             "rubric": sample.rubric or {},
             "nonDiagnostic": bool(sample.non_diagnostic),
+            "path": _sample_row(root, store, sample).get("path", ""),
+            "version": "未记录",
+            "expected": {key: clip(value, TEXT_LIMIT) if isinstance(value, str) else value
+                         for key, value in expected.items()}
+            if sample.purpose not in ("test", "holdout") else None,
+            "answerAccess": "受保护，搜索不可见" if sample.purpose in ("test", "holdout") else "可查看",
         }}
     raise PrepError("E_ARGS", f"未知的读取类型 {kind!r}")
 
@@ -692,6 +698,27 @@ def _detail(values: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
             for key, item in sorted(values.items())]
 
 
+GOAL_PRESETS = {
+    "tokens": {"label": "省 Token，质量不降", "dimension": "tokens"},
+    "quality": {"label": "提高诊断正确率", "dimension": "tokens"},
+    "calls": {"label": "减少工具调用，质量不降", "dimension": "calls"},
+}
+
+
+def _draft_policy(root: Path, draft: Dict[str, Any]) -> Dict[str, Any]:
+    policy = load_config_policy(SC.load_config(root))
+    preset = str(draft.get("goalPreset") or "")
+    if preset and preset not in GOAL_PRESETS and preset != "custom":
+        raise PrepError("E_ARGS", "未知的实验目标预设")
+    if preset in GOAL_PRESETS:
+        policy["objective"]["primary"] = "case_hit"
+        policy["cost"].update(primary_dimension=GOAL_PRESETS[preset]["dimension"], delta=0)
+        if preset != "quality":
+            policy["cost"]["epsilon"] = 0.1
+    validate_policy(policy)
+    return policy
+
+
 def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
     target_id = str(draft.get("target") or "")
@@ -707,7 +734,7 @@ def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     policy: Dict[str, Any] = {}
     try:
         config = SC.load_config(root)
-        policy = load_config_policy(config)
+        policy = _draft_policy(root, draft)
     except Exception as exc:
         errors.append(str(exc))
     experiment = policy.get("experiment") or {}
@@ -929,7 +956,7 @@ def action_protocol(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     spec = TARGETS[target_id]
     effective = action_effective(root, base, {"draft": draft})
     config = SC.load_config(root)
-    policy = load_config_policy(config)
+    policy = _draft_policy(root, draft)
     objective = policy.get("objective") or {}
     samples_policy = policy.get("samples") or {}
     autonomy = policy.get("autonomy") or {}
@@ -961,12 +988,24 @@ def action_protocol(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         f"core 回归目标 {samples_policy.get('core_regression', '未配置')} 条；"
         f"test 目标 {samples_policy.get('test', '未配置')} 条（搜索不可读 test）。",
         "review", "sleuth.config.yaml · evolution.policy.samples")
+    # evolve.policy.load_config_policy 经 _load_raw 合并默认值并校验；使用生效策略的键。
+    primary = objective.get("primary") or "未配置（evolution.policy.objective.primary）"
+    dimension = cost.get("primary_dimension") or "未配置（evolution.policy.cost.primary_dimension）"
+    delta = cost.get("delta")
+    quality = ("质量不许下降（delta=0）" if delta == 0
+               else f"允许的质量下降 delta={delta if delta is not None else '未配置'}")
+
+    def cost_percent(key: str) -> str:
+        value = cost.get(key)
+        return f"{value * 100:g}%（{key}={value:g}）" if value is not None else "未配置"
+
     add("scoring", "评分方式",
-        f"主指标 {objective.get('primary_metric') or '未配置'}；评测面 {profile.id}"
-        f"（{'已实现' if profile.implemented else '未实现'}）；主成本维度 "
-        f"{cost.get('primary_metric') or '未配置'}。",
+        f"主指标 {primary}；评测面 {profile.id}"
+        f"（{'已实现' if profile.implemented else '未实现'}）；主成本维度 {dimension}；"
+        f"{quality}；主成本至少降低 {cost_percent('epsilon')}；"
+        f"质量提升时成本上升上限 {cost_percent('B')}。",
         "enforced" if profile.implemented else "review",
-        f"evaluator({profile.id}) + policy")
+        f"evaluator({profile.id}) + 生效策略（含默认值）")
     budget = effective.get("budget") or {}
     add("budget", "预算约束",
         "、".join(f"{key}={value}" for key, value in sorted(budget.items())) or "未设置",
@@ -1385,9 +1424,15 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         pass
     created = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     head = _git_head(root)
+    exploratory = (draft.get("goalPreset") not in GOAL_PRESETS
+                   or bool(materials["summary"].get("blocked"))
+                   or (bool(materials["summary"].get("counts", {}).get("confirm"))
+                       and draft.get("confirmMaterials") is not True))
+    spec["workbench"] = {"goalPreset": draft.get("goalPreset") or "custom",
+                         "exploratory": exploratory}
     spec_text = _dump_yaml(spec)
     seed_sha = sha256_text(seed_text)
-    policy_snapshot = load_config_policy(SC.load_config(root))
+    policy_snapshot = _draft_policy(root, draft)
     policy_text = _dump_yaml(policy_snapshot)
     files = {
         "experiment": bundle / "experiment.yaml",
@@ -1410,6 +1455,9 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "root": str(root),
         "head": head,
         "goal": str(draft.get("goal") or "").strip(),
+        "goalPreset": draft.get("goalPreset") or "custom",
+        "exploratory": exploratory,
+        "materialConfirmation": draft.get("confirmMaterials") is True,
         "userRules": [str(item).strip() for item in draft.get("userRules") or []
                       if str(item).strip()],
         "specSha256": sha256_text(spec_text),
@@ -1538,6 +1586,8 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         f"# 实验任务：{spec['id']}",
         "",
         f"> 目标：{goal}",
+        f"> 目标预设：{GOAL_PRESETS.get(draft.get('goalPreset'), {}).get('label', '自定义探索')}；"
+        f"用途：{'探索，不能据此直接采纳' if spec.get('workbench', {}).get('exploratory') else '准备验证，采纳仍需独立评估'}",
         f"> 优化对象：{spec['target']} · {spec['component']}",
         f"> 运行身份：{spec['id']} · 起始提交 {head or 'unknown'}",
         f"> 种子摘要：{seed_sha[:12]}…",
@@ -1998,6 +2048,9 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     if manifest.get("batchScenarios"):
         draft["scenarioPaths"] = [item["path"] for item in manifest["batchScenarios"]]
         warnings.append("已恢复多个场景的冻结副本；每个场景独立运行，不混合分数。")
+    draft["goalPreset"] = manifest.get("goalPreset") or "custom"
+    if payload.get("reuse") is False:
+        draft["experimentName"] = prep_id
     recorded_attribution = manifest.get("attribution")
     if isinstance(manifest.get("parentCandidate"), dict):
         draft["parentCandidate"] = manifest["parentCandidate"]
@@ -2650,6 +2703,8 @@ def _attribution(function, *args):
 
 
 ACTIONS = {
+    "trace-step": lambda root, base, payload: _attribution(
+        workbench_attribution.trace_step, root, payload),
     "scenario-files": action_scenario_files,
     "config-render": action_config_render,
     "attribution-prepare": action_attribution_prepare,

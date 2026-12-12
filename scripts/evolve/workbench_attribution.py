@@ -127,6 +127,27 @@ def _directory(base, name: str = "") -> Path:
     return directory / name if name else directory
 
 
+def trace_step(root, payload, source=None):
+    """只返回已列出 Trace 的相邻三条原文；不接受文件路径，历史摘要必须匹配。"""
+    source = _source(root, source)
+    trace_id, step = payload.get("traceId"), payload.get("step")
+    refs = {ref.id: ref for ref in source.list_traces()}
+    if not isinstance(trace_id, str) or trace_id not in refs:
+        raise ValueError("诊断记录不存在，请刷新记录列表")
+    ref = refs[trace_id]
+    if ref.path.resolve().parent != ref.path.parent.resolve():
+        raise ValueError("诊断记录链接指向记录目录以外，不能读取")
+    if not payload.get("sha256") or ref.sha256 != payload["sha256"]:
+        raise ValueError("诊断记录已变化或缺少历史摘要，请重新分析后核对")
+    doc = source.fetch_trace(ref)
+    if isinstance(step, bool) or not isinstance(step, int) or not 1 <= step <= len(doc.events):
+        raise ValueError("引用条目越界，请核对诊断记录")
+    return {"ok": True, "traceId": doc.id, "sha256": doc.sha256,
+            "step": step, "events": [
+                {"position": index + 1, "event": doc.events[index]}
+                for index in range(max(0, step - 2), min(len(doc.events), step + 1))]}
+
+
 def _save(base, result: Dict[str, Any]) -> None:
     directory = _directory(base)
     directory.mkdir(parents=True, exist_ok=True)
