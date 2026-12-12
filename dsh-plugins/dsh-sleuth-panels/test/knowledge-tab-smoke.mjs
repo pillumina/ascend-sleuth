@@ -144,6 +144,18 @@ function clickButton(tree, needle) {
     + JSON.stringify(collectButtons(tree).map(b => textOf(b).slice(0, 20))))
   hit.props.onClick({ preventDefault() {}, stopPropagation() {} })
 }
+// 条目视图的列表行是 div[role=button]（不是 <button>，里面还有徽标行）：按 className + 文本找。
+function clickItem(tree, needle) {
+  const hits = []
+  walk(tree, el => {
+    if (el.$$el && typeof el.props.className === 'string'
+      && el.props.className.indexOf('sleu-kb-item') >= 0
+      && typeof el.props.onClick === 'function' && textOf(el).indexOf(needle) >= 0) hits.push(el)
+  })
+  const hit = hits[0]
+  if (!hit) throw new Error('点不到条目「' + needle + '」')
+  hit.props.onClick({ preventDefault() {}, stopPropagation() {} })
+}
 function switchesOf(tree) {
   const out = []
   walk(tree, el => { if (el.type === 'button' && el.props.role === 'switch') out.push(el) })
@@ -756,6 +768,139 @@ section('[知识库 · 客户端] 落盘缓存读全量失败：各自的说法�
   check(text.indexOf('读取失败：重读没跑起来') >= 0 && !!findButton(tree, '重试'),
     '首次进页失败仍走「读取失败」那条', text.slice(0, 240))
   check(text.indexOf('上次同步读数') < 0, '读数没读到就不留「刷新中」提示', text.slice(0, 300))
+}
+
+section('[知识库 · 客户端] 条目视图：分段、列表行与徽标、状态行')
+{
+  const entriesPayload = () => ({
+    ok: true, total: 2, page: 1, page_size: 50, count: 2, cached: false,
+    namespaces: ['common', 'training'], categories: ['interrupt', 'precision'],
+    index_rev: '1778ca88', synced: true,
+    rows: [
+      { id: 'COMMON-X', title: '标题甲', category: 'interrupt', score: 0.6, ns: 'common',
+        file: 'knowledge/common/interrupt/COMMON-X.yaml', source_session: '2026-09-01-x',
+        verification: 'maintainer', compat: '' },
+      { id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', score: 0.55, ns: 'training',
+        file: 'knowledge/training/precision/MSLLM-1766.yaml', source_session: '', verification: '',
+        compat: 'cann >=9.3.0' },
+    ],
+  })
+  const detailPayload = () => ({
+    ok: true,
+    entry: {
+      id: 'COMMON-X', title: '标题甲', category: 'interrupt', ns: 'common',
+      file: 'knowledge/common/interrupt/COMMON-X.yaml', score: 0.6, compat: 'cann 9.2.0',
+      tags: ['hccl'], platforms: ['A5-950'], symptoms: ['症状一', '症状二'],
+      quickly_check: { primary: { command_template: "grep -F 'SIG' {{log_path}}", expected: 'regex:SIG', rank_selector: 'all_failed' }, fallback: null },
+      diagnosis: [{ step: 1, check: '检查一？', expected: '是', fix_on_mismatch: '' }],
+      root_cause: '根因甲', fix: '修复甲', severity: 'service-affecting', fix_type: 'code-patch',
+      fix_side_effects: ['requires-restart'], source_session: '2026-09-01-x', verification: 'maintainer',
+      investigation_quality: 'high',
+    },
+  })
+  const listHandlers = {
+    'ascend-kb-entries-list': (args) => {
+      listHandlers.lastArgs = args
+      return entriesPayload()
+    },
+    'ascend-kb-entry-detail': () => detailPayload(),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [
+      { id: 'MSLLM-1945', category: 'precision', at: new Date(Date.now() - 60000).toISOString(),
+        file: 'knowledge/training/precision/MSLLM-1945.yaml' },
+    ] }),
+  }
+  listHandlers.lastArgs = null
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    ...listHandlers,
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('同步设置') >= 0 && textOf(tree).indexOf('条目') >= 0,
+    '知识库 tab 有「同步设置 / 条目」两个分段', textOf(tree).slice(0, 200))
+  clickButton(tree, '条目')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-kb-entries-list'), '点开条目分段发 entries-list',
+    JSON.stringify(calls.map(c => c.endpoint)))
+  check(text.indexOf('COMMON-X') >= 0 && text.indexOf('标题甲') >= 0, '列表行给 id 与标题', text.slice(0, 400))
+  check(text.indexOf('诊断沉淀') >= 0 && text.indexOf('外部导入') >= 0,
+    '来源徽标两种都有：有 source_session 绿、缺省琥珀', text.slice(0, 500))
+  check(text.indexOf('0.60') >= 0, '评分右对齐给两位小数', text.slice(0, 300))
+  check(text.indexOf('最近入库') >= 0 && text.indexOf('MSLLM-1945') >= 0,
+    '最近入库段给 groom 收尾的 case', text.slice(0, 500))
+  check(text.indexOf('索引 1778ca88') >= 0 && text.indexOf('与远端一致') >= 0,
+    '状态行给索引 sha 与远端一致性', text.slice(0, 600))
+  check(textOf(tree).indexOf('没有命中的条目') < 0, '有数据时不显示空态')
+  clickItem(tree, 'COMMON-X')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-kb-entry-detail'), '点行发 entry-detail',
+    JSON.stringify(calls.map(c => c.endpoint)))
+  check(text.indexOf('复制 case id') >= 0 && text.indexOf('打开文件') >= 0, '详情给复制 id 与打开文件', text.slice(0, 400))
+  check(text.indexOf('grep -F \'SIG\' {{log_path}}') >= 0 && text.indexOf('期望匹配：regex:SIG') >= 0,
+    'quickly_check 的 primary 给命令与期望匹配', text.slice(0, 600))
+  check(text.indexOf('根因甲') >= 0 && text.indexOf('修复甲') >= 0, '根因与修复上屏', text.slice(0, 600))
+  check(text.indexOf('fix 副作用：requires-restart') >= 0, 'service-affecting 标注 fix 副作用', text.slice(0, 800))
+  check(text.indexOf('命名空间') >= 0 && text.indexOf('common') >= 0, 'meta 格给命名空间', text.slice(0, 500))
+  check(!!findButton(tree, '← 返回列表'), '详情给返回列表')
+  clickButton(tree, '← 返回列表')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('COMMON-X') >= 0, '返回后列表原样回来', textOf(tree).slice(0, 300))
+}
+
+section('[知识库 · 客户端] 条目视图：外部导入的来源说明；索引读不到给下一步')
+{
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-entries-list': () => ({ ok: false, code: 'E_NO_INDEX',
+      message: 'knowledge/_index/ 下没有 *.list', hint: '先跑 python3 scripts/build_index.py 生成读侧视图' }),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(tree, '条目')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('条目读不到') >= 0 && text.indexOf('build_index.py') >= 0,
+    '索引读不到给原因与 build_index.py 下一步', text.slice(0, 400))
+  check(text.indexOf('没有命中的条目') < 0 && (text.match(/COMMON-/g) || []).length === 0,
+    '读不到索引不显示空列表', text.slice(0, 400))
+}
+
+section('[知识库 · 客户端] 条目视图：外部导入行点开给来源说明')
+{
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-entries-list': () => ({
+      ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false,
+      namespaces: ['training'], categories: ['precision'], index_rev: '', synced: false,
+      rows: [{ id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', score: 0.55,
+        ns: 'training', file: 'knowledge/training/precision/MSLLM-1766.yaml',
+        source_session: '', verification: '', compat: 'cann >=9.3.0' }],
+    }),
+    'ascend-kb-entry-detail': () => ({
+      ok: true,
+      entry: { id: 'MSLLM-1766', title: '外部导入的标题乙', category: 'precision', ns: 'training',
+        file: 'knowledge/training/precision/MSLLM-1766.yaml', score: 0.55, compat: 'cann >=9.3.0',
+        tags: [], platforms: [], symptoms: ['症状一'], quickly_check: { primary: null, fallback: null },
+        diagnosis: [], root_cause: '', fix: '', severity: '', fix_type: '',
+        fix_side_effects: [], source_session: '', verification: '', investigation_quality: '' },
+    }),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(tree, '条目')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('与远端一致') < 0 && textOf(tree).indexOf('比不了远端') >= 0,
+    'git 读不到时不说「一致」，如实说比不了', textOf(tree).slice(0, 500))
+  clickItem(tree, 'MSLLM-1766')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const text = textOf(tree)
+  check(text.indexOf('没有诊断 session') >= 0 && text.indexOf('source_session 缺省') >= 0,
+    '外部导入的详情给来源说明', text.slice(0, 500))
+  check(text.indexOf('—') >= 0, '缺席的 meta 字段显示占位破折号，不空着', text.slice(0, 600))
 }
 
 section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
@@ -1903,6 +2048,86 @@ section('[知识库 · host] 读数缓存降级：快查失败或没缓存时回
   const failed = valueOf(await failHost.call('ascend-kb-sync-cached', { sessionId: 's1' }))
   check(!!failed && failed.ok === true && failed.cached === false,
     '快查失败也回「没有缓存」，不把面板首屏拖进失败态', JSON.stringify(failed))
+}
+
+section('[知识库 · host] 条目视图端点：解析 .list、分页、搜索、徽标读当前页 case 文件')
+{
+  // 最小 fs 服务：只认 knowledge/ 下的三份文件（读侧视图 + 两个 case 本体）。
+  // resolve 拼路径，readText 按拼出来的路径回查——与真 fs 的语义一致到够这个用例用。
+  const FILES = {
+    'knowledge/_index/a.list': [
+      '# generated',
+      'id: A-1 | category: interrupt | title: 标题甲 | symptoms: 容器枚举失败 | sig: SIGA | tok: E1 | compat: ? * | tags: a | score: 0.6 | file: knowledge/common/interrupt/A-1.yaml',
+      'id: A-2 | category: precision | title: 标题乙 | symptoms: loss NaN | sig: SIGB | tok: E2 | compat: ? (cann:>=9.3.0) | tags: b | score: 0.5 | file: knowledge/training/precision/A-2.yaml',
+    ].join('\n'),
+    'knowledge/common/interrupt/A-1.yaml': [
+      'cases:',
+      '  - id: A-1',
+      '    title: 标题甲',
+      '    source_session: sess-9',
+      '    verification:',
+      '      source: maintainer',
+      '    compat:',
+      '      - cann: ["9.2.0"]',
+    ].join('\n'),
+    'knowledge/training/precision/A-2.yaml': [
+      'cases:',
+      '  - id: A-2',
+      '    title: 标题乙',
+      '    source_session: null',
+      '    compat: []',
+    ].join('\n'),
+  }
+  const strip = (p) => { const m = /knowledge\/[A-Za-z0-9._/-]*/.exec(String(p)); return m ? m[0] : String(p) }
+  const fakeFs = {
+    resolve: (p, o) => (o && o.cwd ? String(o.cwd).replace(/\/+$/, '') + '/' : '') + String(p),
+    processPath: (p) => p,
+    listDir: async (p) => String(p).indexOf('knowledge/_index') >= 0
+      ? [{ name: 'a.list', type: 'file', mtimeMs: 42 }]
+      : [],
+    readText: async (p) => {
+      const key = strip(p)
+      if (!(key in FILES)) throw new Error('no file: ' + key)
+      return FILES[key]
+    },
+  }
+  const host = await bootHost(defaultPlan(), fakeFs)
+  const value = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1 }))
+  check(!!value && value.ok === true && value.count === 2,
+    'entries-list 解析 .list 得 2 条（跨分片去重按 id）', JSON.stringify(value && value.count))
+  check(!!value && Array.isArray(value.rows) && value.rows.length === 2
+    && value.rows[0].id === 'A-1' && value.rows[0].ns === 'common',
+    'slim 行给 id 与命名空间', JSON.stringify(value && value.rows && value.rows[0]))
+  check(!!value && value.rows[0].source_session === 'sess-9' && value.rows[0].verification === 'maintainer',
+    '有 source_session 的行给「诊断沉淀」素材', JSON.stringify(value && value.rows[0]))
+  check(!!value && value.rows[1].source_session === '' && value.rows[1].compat === '',
+    'source_session 为 null 的行按外部导入处理，compat 空串', JSON.stringify(value && value.rows[1]))
+  check(!!value && Array.isArray(value.namespaces) && value.namespaces.join(',') === 'common,training',
+    '命名空间清单从全库条目现算', JSON.stringify(value && value.namespaces))
+  check(!!value && typeof value.index_rev === 'string' && value.synced === false,
+    'git 读不到（假 shell 回失败）时 synced:false，不冒充一致', JSON.stringify({ index_rev: value && value.index_rev }))
+
+  const searched = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, search: 'NaN' }))
+  check(!!searched && searched.ok === true && searched.total === 1 && searched.rows[0].id === 'A-2',
+    '搜索命中症状词（host 端过滤）', JSON.stringify(searched && searched.total))
+  const paged = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 2, page_size: 1 }))
+  check(!!paged && paged.ok === true && paged.rows.length === 0 && paged.total === 2,
+    '翻过头给空页但不报错', JSON.stringify(paged && paged.rows.length))
+
+  const detail = valueOf(await host.call('ascend-kb-entry-detail', { sessionId: 's1',
+    file: 'knowledge/common/interrupt/A-1.yaml', id: 'A-1' }))
+  check(!!detail && detail.ok === true && detail.entry.id === 'A-1'
+    && detail.entry.compat === 'cann 9.2.0' && detail.entry.verification === 'maintainer',
+    'detail 解析 case 本体并归一 compat', JSON.stringify(detail && detail.entry && detail.entry.compat))
+  check(!!detail && !!detail.entry.quickly_check && detail.entry.quickly_check.primary === null,
+    '没写 quickly_check 的 case 给 null，不编命令', JSON.stringify(detail && detail.entry.quickly_check))
+  const outside = valueOf(await host.call('ascend-kb-entry-detail', { sessionId: 's1',
+    file: '.local/settings.json', id: 'x' }))
+  check(!!outside && outside.ok === false && outside.code === 'E_ARGS',
+    '白名单外路径拒绝（任意文件读进不来）', JSON.stringify(outside))
+  const recent = valueOf(await host.call('ascend-kb-recent-cases', { sessionId: 's1' }))
+  check(!!recent && recent.ok === true && Array.isArray(recent.recent) && recent.recent.length === 0,
+    'close-log 读不到回空数组（前端整段隐藏）', JSON.stringify(recent))
 }
 
 process.stdout.write('\n通过 ' + passed + ' 条，失败 ' + failures.length + ' 条\n')
