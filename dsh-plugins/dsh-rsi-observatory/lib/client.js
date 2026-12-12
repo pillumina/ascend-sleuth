@@ -1713,7 +1713,9 @@ window.__ModuleLoader__.load({
           setNotice('提案任务已生成；把指令发到新对话，写回后回这里导入。')
           setTaskInstruction(data.instruction || '')
           setError('')
-          setForm(Object.assign({}, form, { requirement: '', attributionId: '' }))
+          setForm(function (current) {
+            return Object.assign({}, current, { requirement: '', attributionId: '' })
+          })
           props.prep('proposal-tasks', {}).then(function (next) {
             if (next && next.ok !== false) setTasks(next.tasks || [])
           }).catch(function () {})
@@ -1833,20 +1835,20 @@ window.__ModuleLoader__.load({
             h('div', { class: 'rsi-form-grid' },
               h(Field, { label: 'Proposal 名称', hint: '同名再次生成会记为同一提案的新版本。' },
                 h('input', {
-                  class: 'rsi-input', value: form.name,
-                  onChange: function (event) { setForm(Object.assign({}, form, { name: event.target.value })) },
+                  class: 'rsi-input', value: form.name, 'aria-label': 'Proposal 名称',
+                  onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { name: event.target.value }) }) },
                 })),
               h(Field, { label: '目标对象' },
                 h('select', {
-                  class: 'rsi-select', value: form.target,
-                  onChange: function (event) { setForm(Object.assign({}, form, { target: event.target.value, component: '' })) },
+                  class: 'rsi-select', value: form.target, 'aria-label': '提案目标对象',
+                  onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { target: event.target.value, component: '' }) }) },
                 }, (props.boot && props.boot.targets || []).map(function (item) {
                   return h('option', { key: item.id, value: item.id }, targetLabel(item.id))
                 }))),
               h(Field, { label: '修改范围' },
                 h('select', {
-                  class: 'rsi-select', value: form.component,
-                  onChange: function (event) { setForm(Object.assign({}, form, { component: event.target.value })) },
+                  class: 'rsi-select', value: form.component, 'aria-label': '提案修改范围',
+                  onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { component: event.target.value }) }) },
                 }, h('option', { value: '' }, '请选择'),
                   (props.boot && props.boot.regions || []).filter(function (item) {
                     return item.targetKind === form.target
@@ -1855,8 +1857,8 @@ window.__ModuleLoader__.load({
                   }))),
               h(Field, { label: '关联归因结果', hint: '可选；只列出已导入的历史结果。' },
                 h('select', {
-                  class: 'rsi-select', value: form.attributionId,
-                  onChange: function (event) { setForm(Object.assign({}, form, { attributionId: event.target.value })) },
+                  class: 'rsi-select', value: form.attributionId, 'aria-label': '关联归因结果',
+                  onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { attributionId: event.target.value }) }) },
                 }, h('option', { value: '' }, '不关联'),
                   attributionResults.map(function (item) {
                     return h('option', { key: item.id, value: item.id },
@@ -1864,14 +1866,16 @@ window.__ModuleLoader__.load({
                   }))),
               h(Field, { label: '作为已有提案的新版本', hint: '可选；选空则按名称生成新的提案编号。' },
                 h('select', {
-                  class: 'rsi-select', value: form.proposalId,
+                  class: 'rsi-select', value: form.proposalId, 'aria-label': '作为已有提案的新版本',
                   onChange: function (event) {
                     const id = event.target.value
                     const found = proposals.find(function (item) { return item.proposalId === id })
-                    setForm(Object.assign({}, form, {
-                      proposalId: id,
-                      name: found ? found.name : form.name,
-                    }))
+                    setForm(function (current) {
+                      return Object.assign({}, current, {
+                        proposalId: id,
+                        name: found ? found.name : current.name,
+                      })
+                    })
                   },
                 }, h('option', { value: '' }, '新提案'),
                   proposals.map(function (item) {
@@ -1880,8 +1884,8 @@ window.__ModuleLoader__.load({
                   }))),
               h(Field, { wide: true, label: '改动要求' },
                 h('textarea', {
-                  class: 'rsi-textarea', value: form.requirement,
-                  onChange: function (event) { setForm(Object.assign({}, form, { requirement: event.target.value })) },
+                  class: 'rsi-textarea', value: form.requirement, 'aria-label': '改动要求',
+                  onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { requirement: event.target.value }) }) },
                 }))),
             error ? h(ErrorBox, { message: error }) : null,
             notice ? h(Notice, { text: notice }) : null,

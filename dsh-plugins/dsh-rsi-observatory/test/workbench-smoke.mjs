@@ -376,6 +376,26 @@ async function main() {
     '提案详情有 Summary')
   check(textOf(tree).indexOf('未记录') >= 0, '缺失字段标未记录')
 
+  const generateTab = findButton(tree, '生成提案')
+  check(click(generateTab), '切到生成提案')
+  tree = await draw()
+  const nameInput = findInput(tree, (node) => node.type === 'input'
+    && node.props['aria-label'] === 'Proposal 名称')
+  const requirementInput = findInput(tree, (node) => node.type === 'textarea'
+    && node.props['aria-label'] === '改动要求')
+  const regionSelect = findInput(tree, (node) => node.type === 'select'
+    && node.props['aria-label'] === '提案修改范围')
+  check(Boolean(nameInput && requirementInput && regionSelect), '生成提案表单齐全')
+  if (nameInput) setValue(nameInput, 'smoke-proposal-' + Date.now())
+  if (requirementInput) setValue(requirementInput, '冒烟：把路由提示按现象分组')
+  if (regionSelect) setValue(regionSelect, 'diagnose.routing_hints')
+  tree = await draw()
+  const createProposal = findButton(tree, '生成提案任务')
+  check(Boolean(createProposal), '有生成提案任务按钮')
+  if (createProposal) click(createProposal)
+  tree = await draw(8)
+  check(textOf(tree).indexOf('查看完整指令') >= 0, '提案任务给出完整指令')
+
   section('验证实验')
   let validationTab = findButton(tree, '验证实验')
   check(click(validationTab), '切到验证实验')
