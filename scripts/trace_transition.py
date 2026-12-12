@@ -395,7 +395,7 @@ def _reference_ids(root: Path) -> tuple[set[str], bool]:
         return set(), False
     ids, broken = set(), False
     for path in refs.rglob("*.yaml"):
-        if not is_entry_file(path):
+        if not is_entry_file(path, refs):
             continue
         try:
             d = load_text(path.read_text(encoding="utf-8")) or {}

@@ -63,7 +63,7 @@ def entries(refs_dir: Path) -> dict[str, Path]:
     """id → 词条文件。`is_entry_file` 与 `verify_references.py` 同口径（跳过生成物）。"""
     out = {}
     for path in sorted(refs_dir.rglob("*.yaml")):
-        if not is_entry_file(path):
+        if not is_entry_file(path, refs_dir):
             continue
         doc = load_file(path)
         rid = doc.get("id") if isinstance(doc, dict) else None
