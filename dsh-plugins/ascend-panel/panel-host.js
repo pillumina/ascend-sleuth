@@ -3556,16 +3556,22 @@ return {
       try {
         text = await fs.readText(await fs.resolve('postmortems/inbox/.groom/close-log.jsonl', { cwd }))
       } catch (e) { return { ok: true, recent: [] } }
+      // 只回最近 7 天的收尾（groom 是周批节奏，窗口等价于「最近一批」）；更旧的收尾
+      // 已在列表里可见，再挂出来只是重复的视线负担。窗口外整段回空，前端隐藏。
+      const cutoff = Date.now() - 7 * 86400 * 1000
       const rows = []
       const lines = String(text).split(/\r?\n/).filter(Boolean)
       for (let i = lines.length - 1; i >= 0 && rows.length < 6; i--) {
         let doc = null
         try { doc = JSON.parse(lines[i]) } catch (e) { doc = null }
         if (!doc || !doc.case_id) continue
+        const at = String(doc.at || '')
+        const t = Date.parse(at)
+        if (at && Number.isFinite(t) && t < cutoff) continue
         rows.push({
           id: String(doc.case_id),
           category: String(doc.category || ''),
-          at: String(doc.at || ''),
+          at: at,
           file: String(doc.target_path || ''),
         })
       }

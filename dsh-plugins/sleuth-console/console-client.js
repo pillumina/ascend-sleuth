@@ -172,6 +172,15 @@ return {
       .sleu-kb-group{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:18px}
       .sleu-kb-group-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
       .sleu-kb-group-n{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      /* 可折叠组头（最近入库）：整行可点，箭头随开合转。按钮 reset 后沿用组头排版。 */
+      .sleu-kb-fold{display:flex;align-items:baseline;gap:8px;appearance:none;border:0;background:none;
+        padding:0;font:inherit;cursor:pointer;text-align:left}
+      .sleu-kb-fold:focus-visible{outline:none;border-radius:var(--r-xs);
+        box-shadow:0 0 0 3px color-mix(in srgb, var(--acc-blue) 22%, transparent)}
+      .sleu-kb-fold:hover .sleu-kb-group-t{color:var(--c-blue)}
+      .sleu-kb-fold-arrow{display:inline-block;width:12px;color:var(--dsw-alias-label-secondary);
+        transition:transform var(--m-fast) var(--e-out)}
+      .sleu-kb-fold[aria-expanded="true"] .sleu-kb-fold-arrow{transform:rotate(0deg)}
       .sleu-kb-item{padding:11px 2px;border-bottom:1px solid var(--hair);cursor:pointer}
       .sleu-kb-item:hover .sleu-kb-item-id{color:var(--c-blue)}
       .sleu-kb-item-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
@@ -1203,6 +1212,8 @@ return {
       }, [sessionId, page, searchQ, domain, sub, cat, seq])
       React.useEffect(() => { load() }, [load])
       const [recent, setRecent] = React.useState(null)
+      // 组头默认收起：会话内 state，不进 localStorage（容器刷新即回默认，保持简单）。
+      const [recentOpen, setRecentOpen] = React.useState(false)
       React.useEffect(() => {
         host.call('ascend-kb-recent-cases', { sessionId: sessionId })
           .then((r) => setRecent(r && Array.isArray(r.recent) ? r.recent : []))
@@ -1387,11 +1398,18 @@ return {
           : null,
         data && data.ok !== false && recentRows && recentRows.length
           ? React.createElement(React.Fragment, null,
+            // 组头默认收起（React state，不持久化）：展开是主动动作，不把一批收尾条目
+            // 永远压在筛选与列表之间。右侧给条数与最近一批的日期。
             React.createElement('div', { className: 'sleu-kb-group' },
-              React.createElement('span', { className: 'sleu-kb-group-t' }, '最近入库'),
-              React.createElement('span', { className: 'sleu-kb-group-n' },
-                recentRows.length + ' 条 · 本机 groom 收尾')),
-            recentRows.map((r, i) => React.createElement('div', {
+              React.createElement('button', {
+                type: 'button', className: 'sleu-kb-fold', 'aria-expanded': recentOpen ? 'true' : 'false',
+                onClick: () => setRecentOpen(!recentOpen),
+              },
+                React.createElement('span', { className: 'sleu-kb-fold-arrow', 'aria-hidden': 'true' }, recentOpen ? '▾' : '▸'),
+                React.createElement('span', { className: 'sleu-kb-group-t' }, '最近入库'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  recentRows.length + ' 条 · 最近 ' + kbStamp(recentRows[0].at)))),
+            recentOpen ? recentRows.map((r, i) => React.createElement('div', {
               key: r.id + '-' + i, className: 'sleu-kb-item',
               onClick: () => { if (r.file) openDetail(r.file, r.id) },
               role: r.file ? 'button' : undefined, tabIndex: r.file ? 0 : undefined,
@@ -1402,7 +1420,7 @@ return {
                 React.createElement('span', { className: 'sleu-kb-item-id' }, r.id),
                 r.at ? React.createElement('span', { className: 'sleu-kb-item-score' }, kbAgo(r.at)) : null),
               React.createElement('div', { className: 'sleu-kb-badges' },
-                React.createElement(KbCatBadge, { category: r.category })))))
+                React.createElement(KbCatBadge, { category: r.category })))) : null)
           : null,
         data && data.ok !== false
           ? React.createElement(React.Fragment, null,

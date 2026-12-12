@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:8d98694945c6)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:0361da6ff9cd)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:b8ec247dca91)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:6f1e9fd5abf1)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:8d98694945c6) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:0361da6ff9cd) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.12'
+    const PANEL_VERSION = '0.11.13'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:b8ec247dca91) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:6f1e9fd5abf1) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7260,6 +7260,15 @@ return {
       .sleu-kb-group{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:18px}
       .sleu-kb-group-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
       .sleu-kb-group-n{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      /* 可折叠组头（最近入库）：整行可点，箭头随开合转。按钮 reset 后沿用组头排版。 */
+      .sleu-kb-fold{display:flex;align-items:baseline;gap:8px;appearance:none;border:0;background:none;
+        padding:0;font:inherit;cursor:pointer;text-align:left}
+      .sleu-kb-fold:focus-visible{outline:none;border-radius:var(--r-xs);
+        box-shadow:0 0 0 3px color-mix(in srgb, var(--acc-blue) 22%, transparent)}
+      .sleu-kb-fold:hover .sleu-kb-group-t{color:var(--c-blue)}
+      .sleu-kb-fold-arrow{display:inline-block;width:12px;color:var(--dsw-alias-label-secondary);
+        transition:transform var(--m-fast) var(--e-out)}
+      .sleu-kb-fold[aria-expanded="true"] .sleu-kb-fold-arrow{transform:rotate(0deg)}
       .sleu-kb-item{padding:11px 2px;border-bottom:1px solid var(--hair);cursor:pointer}
       .sleu-kb-item:hover .sleu-kb-item-id{color:var(--c-blue)}
       .sleu-kb-item-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
@@ -8291,6 +8300,8 @@ return {
       }, [sessionId, page, searchQ, domain, sub, cat, seq])
       React.useEffect(() => { load() }, [load])
       const [recent, setRecent] = React.useState(null)
+      // 组头默认收起：会话内 state，不进 localStorage（容器刷新即回默认，保持简单）。
+      const [recentOpen, setRecentOpen] = React.useState(false)
       React.useEffect(() => {
         host.call('ascend-kb-recent-cases', { sessionId: sessionId })
           .then((r) => setRecent(r && Array.isArray(r.recent) ? r.recent : []))
@@ -8475,11 +8486,18 @@ return {
           : null,
         data && data.ok !== false && recentRows && recentRows.length
           ? React.createElement(React.Fragment, null,
+            // 组头默认收起（React state，不持久化）：展开是主动动作，不把一批收尾条目
+            // 永远压在筛选与列表之间。右侧给条数与最近一批的日期。
             React.createElement('div', { className: 'sleu-kb-group' },
-              React.createElement('span', { className: 'sleu-kb-group-t' }, '最近入库'),
-              React.createElement('span', { className: 'sleu-kb-group-n' },
-                recentRows.length + ' 条 · 本机 groom 收尾')),
-            recentRows.map((r, i) => React.createElement('div', {
+              React.createElement('button', {
+                type: 'button', className: 'sleu-kb-fold', 'aria-expanded': recentOpen ? 'true' : 'false',
+                onClick: () => setRecentOpen(!recentOpen),
+              },
+                React.createElement('span', { className: 'sleu-kb-fold-arrow', 'aria-hidden': 'true' }, recentOpen ? '▾' : '▸'),
+                React.createElement('span', { className: 'sleu-kb-group-t' }, '最近入库'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  recentRows.length + ' 条 · 最近 ' + kbStamp(recentRows[0].at)))),
+            recentOpen ? recentRows.map((r, i) => React.createElement('div', {
               key: r.id + '-' + i, className: 'sleu-kb-item',
               onClick: () => { if (r.file) openDetail(r.file, r.id) },
               role: r.file ? 'button' : undefined, tabIndex: r.file ? 0 : undefined,
@@ -8490,7 +8508,7 @@ return {
                 React.createElement('span', { className: 'sleu-kb-item-id' }, r.id),
                 r.at ? React.createElement('span', { className: 'sleu-kb-item-score' }, kbAgo(r.at)) : null),
               React.createElement('div', { className: 'sleu-kb-badges' },
-                React.createElement(KbCatBadge, { category: r.category })))))
+                React.createElement(KbCatBadge, { category: r.category })))) : null)
           : null,
         data && data.ok !== false
           ? React.createElement(React.Fragment, null,

@@ -828,8 +828,11 @@ section('[知识库 · 客户端] 条目视图：分段、列表行与徽标、�
   check(text.indexOf('诊断沉淀') >= 0 && text.indexOf('外部导入') >= 0,
     '来源徽标两种都有：有 source_session 绿、缺省琥珀', text.slice(0, 500))
   check(text.indexOf('0.60') >= 0, '评分右对齐给两位小数', text.slice(0, 300))
-  check(text.indexOf('最近入库') >= 0 && text.indexOf('MSLLM-1945') >= 0,
-    '最近入库段给 groom 收尾的 case', text.slice(0, 500))
+  check(text.indexOf('最近入库') >= 0, '最近入库段有组头（默认收起，只有一行）', text.slice(0, 500))
+  check(text.indexOf('MSLLM-1945') < 0, '收起时条目 id 不占视线', text.slice(0, 500))
+  clickButton(tree, '最近入库')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('MSLLM-1945') >= 0, '展开后看到收尾条目', textOf(tree).slice(0, 600))
   check(text.indexOf('索引 1778ca88') >= 0 && text.indexOf('与远端一致') >= 0,
     '状态行给索引 sha 与远端一致性', text.slice(0, 600))
   check(textOf(tree).indexOf('没有命中的条目') < 0, '有数据时不显示空态')
@@ -2211,6 +2214,32 @@ section('[知识库 · host] 条目视图端点：解析 .list、域/细分筛�
   const recent = valueOf(await host.call('ascend-kb-recent-cases', { sessionId: 's1' }))
   check(!!recent && recent.ok === true && Array.isArray(recent.recent) && recent.recent.length === 0,
     'close-log 读不到回空数组（前端整段隐藏）', JSON.stringify(recent))
+}
+
+section('[知识库 · host] 最近入库：只回最近 7 天的收尾，更旧的不再挂出来')
+{
+  const now = Date.now()
+  const iso = (msAgo) => new Date(now - msAgo).toISOString()
+  const log = [
+    JSON.stringify({ at: iso(8 * 86400 * 1000), case_id: 'OLD-1', category: 'precision', target_path: 'knowledge/x/OLD-1.yaml' }),
+    'not-json{',
+    JSON.stringify({ at: iso(2 * 3600 * 1000), case_id: 'NEW-2', category: 'performance', target_path: 'knowledge/x/NEW-2.yaml' }),
+    JSON.stringify({ at: iso(3600 * 1000), case_id: 'NEW-1', category: 'interrupt', target_path: 'knowledge/x/NEW-1.yaml' }),
+  ].join('\n')
+  const fakeFs = {
+    resolve: (p, o) => (o && o.cwd ? String(o.cwd).replace(/\/+$/, '') + '/' : '') + String(p),
+    processPath: (p) => p,
+    listDir: async () => [],
+    readText: async (p) => {
+      if (String(p).indexOf('close-log.jsonl') >= 0) return log
+      throw new Error('no file: ' + String(p))
+    },
+  }
+  const host = await bootHost(defaultPlan(), fakeFs)
+  const value = valueOf(await host.call('ascend-kb-recent-cases', { sessionId: 's1' }))
+  check(!!value && value.ok === true && Array.isArray(value.recent) && value.recent.length === 2
+    && value.recent[0].id === 'NEW-1' && value.recent[1].id === 'NEW-2',
+    '窗口外的收尾（8 天前）与坏行都不出现，其余按新→旧', JSON.stringify(value && value.recent))
 }
 
 process.stdout.write('\n通过 ' + passed + ' 条，失败 ' + failures.length + ' 条\n')
