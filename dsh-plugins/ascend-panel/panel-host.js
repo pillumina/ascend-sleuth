@@ -3302,6 +3302,251 @@ return {
       return loadHealth(cwd)
     })
 
+    // ── 知识库条目视图（浏览整库 case，与诊断列表分开）────────────────────────
+    //
+    // 数据源是读侧视图 `knowledge/_index/*.list`（一行一条，与 build_index.py 的
+    // parse_read_line 同一条解析规则，即上面的 parseListRow）。列表行是 slim 的：徽标
+    // 要的 source_session / verification 只读当前页 ≤50 个 case 文件，不预读全库；
+    // 详情字段（症状、quickly_check、诊断步骤、修复）点开才读，端点单独一条。
+    const KB_ENTRIES_PAGE = 50
+    // 进程内缓存：指纹是 .list 文件名 + mtime（fs 服务给不出 mtime 时退化为只有文件名，
+    // 同一进程里不重复解析，跨进程首访重解析一次，370KB 现库毫秒级，可接受）。
+    const KB_ENTRIES_CACHE = { key: '', entries: null }
+    async function kbEntriesOf(repoCwd) {
+      let base = null
+      let listing = []
+      try {
+        base = await fs.resolve('knowledge/_index', { cwd: repoCwd })
+        listing = (await fs.listDir(base)) || []
+      } catch (e) {
+        return { ok: false, code: 'E_NO_INDEX', message: '读侧视图目录读不到（knowledge/_index/）',
+          hint: '先跑 python3 scripts/build_index.py 生成读侧视图' }
+      }
+      const names = listing.filter(e => e && e.name && e.name.endsWith('.list')).map(e => e.name).sort()
+      if (!names.length) {
+        return { ok: false, code: 'E_NO_INDEX', message: 'knowledge/_index/ 下没有 *.list',
+          hint: '先跑 python3 scripts/build_index.py 生成读侧视图' }
+      }
+      const key = names.map(n => {
+        const e = listing.filter(x => x && x.name === n)[0] || {}
+        return n + ':' + String(e.mtimeMs !== undefined ? e.mtimeMs : (e.mtime !== undefined ? e.mtime : ''))
+      }).join('|')
+      if (KB_ENTRIES_CACHE.key === key && Array.isArray(KB_ENTRIES_CACHE.entries)) {
+        return { ok: true, entries: KB_ENTRIES_CACHE.entries, cached: true }
+      }
+      const basePath = fs.processPath(base)
+      const entries = []
+      const seen = new Set()
+      for (const name of names) {
+        let text = ''
+        try { text = await fs.readText(await fs.resolve(name, { cwd: basePath })) } catch (e) { continue }
+        for (const line of String(text).split(/\r?\n/)) {
+          if (!line || line.charAt(0) === '#') continue
+          const row = parseListRow(line)
+          if (!row || seen.has(row.id)) continue
+          seen.add(row.id)
+          const file = row.file || ''
+          const nsM = /^knowledge\/([^/]+)\//.exec(file)
+          entries.push({
+            id: row.id, title: row.title || '', category: row.category || '',
+            score: scalarNum(row.score), file: file,
+            ns: nsM ? nsM[1] : '',
+            // 搜索用字段：留在缓存里、不进列表响应（slim 行不给 symptoms/sig）
+            symptoms: row.symptoms || '', sig: row.sig || '',
+          })
+        }
+      }
+      KB_ENTRIES_CACHE.key = key
+      KB_ENTRIES_CACHE.entries = entries
+      return { ok: true, entries: entries, cached: false }
+    }
+
+    // 状态行的「与远端一致」：比本地 HEAD 与 origin/main 各自最近一次动过 knowledge/_index
+    // 的提交。git 读不到（无远端 / 离线）就不给这两项，前端只显示条数。
+    async function kbEntriesRevOf(repoCwd, rev) {
+      try {
+        const r = await shell.run(shell.resolve({
+          command: 'git log -1 --format=%h ' + rev + ' -- knowledge/_index',
+          workdir: repoCwd, timeoutMs: 5000, stdoutMaxBytes: 4096,
+        }))
+        const out = String(r && r.stdout && r.stdout.text || '').trim()
+        return r && !r.timedOut && Number(r.exitCode) === 0 && out ? out : ''
+      } catch (e) { return '' }
+    }
+
+    function kbCompatText(compat) {
+      // case YAML 的 compat（映射数组）→ 人读短串：`cann: ["9.2.0"]` → `cann 9.2.0`。
+      if (!Array.isArray(compat)) return ''
+      const parts = []
+      for (const item of compat) {
+        if (!item || typeof item !== 'object') { if (item) parts.push(String(item)); continue }
+        for (const k of Object.keys(item)) {
+          const v = item[k]
+          parts.push(k + ' ' + (Array.isArray(v) ? v.join(' / ') : String(v)))
+        }
+      }
+      return parts.join('; ')
+    }
+
+    const kbEntriesListDisposer = harness.handle('ascend-kb-entries-list', async (args) => {
+      if (!fs) return needFs()
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const repoCwd = await resolveRepoCwd(sessionId)
+      if (!repoCwd) return { ok: false, code: 'E_NO_CWD', message: '解析不到仓库目录' }
+      const r = await kbEntriesOf(repoCwd)
+      if (!r.ok) return r
+      const q = String((args && args.search) || '').trim().toLowerCase()
+      const ns = String((args && args.namespace) || '').trim()
+      const cat = String((args && args.category) || '').trim()
+      let rows = r.entries
+      if (ns) rows = rows.filter(e => e.ns === ns)
+      if (cat) rows = rows.filter(e => e.category === cat)
+      if (q) {
+        rows = rows.filter(e => e.id.toLowerCase().indexOf(q) >= 0
+          || e.title.toLowerCase().indexOf(q) >= 0
+          || e.symptoms.toLowerCase().indexOf(q) >= 0
+          || e.sig.toLowerCase().indexOf(q) >= 0)
+      }
+      const namespacesSet = new Set()
+      const categoriesSet = new Set()
+      for (const e of r.entries) { if (e.ns) namespacesSet.add(e.ns); if (e.category) categoriesSet.add(e.category) }
+      const page = Math.max(1, Number(args && args.page) || 1)
+      const start = (page - 1) * KB_ENTRIES_PAGE
+      const slice = rows.slice(start, start + KB_ENTRIES_PAGE)
+      // 徽标字段只读当前页 ≤50 个 case 文件：全库 308 条时这就是分页的意义所在。
+      const enriched = await Promise.all(slice.map(async (e) => {
+        let sourceSession = ''
+        let verification = ''
+        let compatText = ''
+        try {
+          const doc = parseYaml(await fs.readText(await fs.resolve(e.file, { cwd: repoCwd })))
+          const cases = Array.isArray(doc && doc.cases) ? doc.cases : []
+          const c = cases.filter(x => x && x.id === e.id)[0] || cases[0] || {}
+          sourceSession = scalarStr(c.source_session) || ''
+          const v = asMap(c.verification) || {}
+          verification = scalarStr(v.source) || ''
+          compatText = kbCompatText(c.compat)
+        } catch (err) { /* 读不出 case 本体的行照常出，徽标留空 */ }
+        return {
+          id: e.id, title: e.title, category: e.category, score: e.score,
+          ns: e.ns, file: e.file,
+          source_session: sourceSession, verification: verification, compat: compatText,
+        }
+      }))
+      const indexRev = await kbEntriesRevOf(repoCwd, 'HEAD')
+      const mainRev = indexRev ? await kbEntriesRevOf(repoCwd, 'origin/main') : ''
+      return {
+        ok: true,
+        total: rows.length,
+        page: page,
+        page_size: KB_ENTRIES_PAGE,
+        count: r.entries.length,
+        cached: r.cached,
+        rows: enriched,
+        namespaces: Array.from(namespacesSet).sort(),
+        categories: Array.from(categoriesSet).sort(),
+        index_rev: indexRev,
+        synced: indexRev !== '' && indexRev === mainRev,
+      }
+    })
+
+    const kbEntryDetailDisposer = harness.handle('ascend-kb-entry-detail', async (args) => {
+      if (!fs) return needFs()
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const repoCwd = await resolveRepoCwd(sessionId)
+      if (!repoCwd) return { ok: false, code: 'E_NO_CWD', message: '解析不到仓库目录' }
+      const file = String((args && args.file) || '')
+      // 路径白名单：只读 knowledge/ 下的 .yaml。前端传来的 file 来自 .list 的 file 字段，
+      // 但它终归是请求参数，不白名单就等于开了一个任意文件读。
+      if (!/^knowledge\/[A-Za-z0-9][A-Za-z0-9._/-]*\.yaml$/.test(file)) {
+        return { ok: false, code: 'E_ARGS', message: 'file 必须是 knowledge/ 下的 .yaml 路径', detail: file }
+      }
+      const wantId = String((args && args.id) || '')
+      let text = ''
+      try { text = await fs.readText(await fs.resolve(file, { cwd: repoCwd })) } catch (e) {
+        return { ok: false, code: 'E_READ', message: 'case 文件读不到：' + file, detail: String(e && e.message || e).slice(0, 200) }
+      }
+      let doc = null
+      try { doc = parseYaml(text) } catch (e) { doc = null }
+      const cases = doc && Array.isArray(doc.cases) ? doc.cases : []
+      const c = cases.filter(x => x && x.id === wantId)[0] || cases[0]
+      if (!c) return { ok: false, code: 'E_PARSE', message: 'case 文件里没有可读的条目：' + file }
+      const nsM = /^knowledge\/([^/]+)\//.exec(file)
+      const qk = asMap(c.quickly_check) || {}
+      const qkOf = (m) => {
+        if (!asMap(m)) return null
+        return {
+          command_template: scalarStr(m.command_template) || '',
+          expected: scalarStr(m.expected) || '',
+          rank_selector: scalarStr(m.rank_selector) || '',
+        }
+      }
+      const diagnosis = Array.isArray(c.diagnosis) ? c.diagnosis.map(s => asMap(s)).filter(Boolean).map(s => ({
+        step: scalarNum(s.step), check: scalarStr(s.check) || '',
+        expected: scalarStr(s.expected) || '', fix_on_mismatch: scalarStr(s.fix_on_mismatch) || '',
+      })) : []
+      const v = asMap(c.verification) || {}
+      return {
+        ok: true,
+        entry: {
+          id: scalarStr(c.id) || wantId,
+          title: scalarStr(c.title) || '',
+          category: scalarStr(c.category) || '',
+          ns: nsM ? nsM[1] : '',
+          file: file,
+          score: scalarNum(c.score),
+          compat: kbCompatText(c.compat),
+          tags: asList(c.tags),
+          platforms: asList(c.platforms),
+          symptoms: asList(c.symptoms),
+          quickly_check: { primary: qkOf(qk.primary), fallback: qkOf(qk.fallback) },
+          diagnosis: diagnosis,
+          root_cause: scalarStr(c.root_cause) || '',
+          fix: scalarStr(c.fix) || '',
+          severity: scalarStr(c.severity) || '',
+          fix_type: scalarStr(c.fix_type) || '',
+          fix_side_effects: asList(c.fix_side_effects),
+          source_session: scalarStr(c.source_session) || '',
+          verification: scalarStr(v.source) || '',
+          investigation_quality: scalarStr(c.investigation_quality) || '',
+        },
+      }
+    })
+
+    // 「最近入库」：groom 收尾日志的尾部（`postmortems/inbox/.groom/close-log.jsonl`，
+    // gitignored 运行件，锚主检出）。文件不存在或读不出就回空数组——前端整段隐藏，
+    // 不把「没有记录」渲染成报错。
+    const KB_RECENT_CACHE = { at: 0, rows: null }
+    const kbRecentDisposer = harness.handle('ascend-kb-recent-cases', async (args) => {
+      if (!fs) return needFs()
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const cwd = await resolveCwd(sessionId)
+      if (!cwd) return { ok: true, recent: [] }
+      if (KB_RECENT_CACHE.rows && Date.now() - KB_RECENT_CACHE.at < 15000) {
+        return { ok: true, recent: KB_RECENT_CACHE.rows }
+      }
+      let text = ''
+      try {
+        text = await fs.readText(await fs.resolve('postmortems/inbox/.groom/close-log.jsonl', { cwd }))
+      } catch (e) { return { ok: true, recent: [] } }
+      const rows = []
+      const lines = String(text).split(/\r?\n/).filter(Boolean)
+      for (let i = lines.length - 1; i >= 0 && rows.length < 6; i--) {
+        let doc = null
+        try { doc = JSON.parse(lines[i]) } catch (e) { doc = null }
+        if (!doc || !doc.case_id) continue
+        rows.push({
+          id: String(doc.case_id),
+          category: String(doc.category || ''),
+          at: String(doc.at || ''),
+          file: String(doc.target_path || ''),
+        })
+      }
+      KB_RECENT_CACHE.at = Date.now()
+      KB_RECENT_CACHE.rows = rows
+      return { ok: true, recent: rows }
+    })
+
     const processDisposer = harness.handle('ascend-process-health', async (args) => {
       if (!fs) return needFs()
       const sessionId = args && args.sessionId ? String(args.sessionId) : null

@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:5de7272a0237)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:00ae75a10d88)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:c8aa471b5287)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:694a738f9385)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:5de7272a0237) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:00ae75a10d88) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.10'
+    const PANEL_VERSION = '0.11.11'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c8aa471b5287) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:694a738f9385) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7226,6 +7226,81 @@ return {
       @media (prefers-reduced-motion: reduce){
         .sleu-console,.sleu-console *{transition-duration:.001ms !important;animation-duration:.001ms !important;animation-delay:0ms !important}
       }
+
+      /* ── 知识库条目视图 ─────────────────────────────────────────────────
+         分段控件、筛选 chips、列表行（id mono + 评分右对齐 + 两行截断标题 + 徽标）、
+         分页与状态行。配色沿用面板角色：interrupt 红 / precision 紫 / performance 蓝，
+         来源徽标用欠账琥珀（外部导入）与可复用绿（诊断沉淀）。 */
+      .sleu-kb-seg{display:inline-flex;margin-top:14px;padding:3px;gap:2px;border:1px solid var(--hair);
+        border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-seg button{appearance:none;border:0;background:none;padding:6px 16px;border-radius:var(--r-sm);
+        font:inherit;font-size:var(--t-md);color:var(--dsw-alias-label-secondary);cursor:pointer;
+        transition:background-color var(--m-fast) var(--e-out),color var(--m-fast) var(--e-out)}
+      .sleu-kb-seg button:hover{color:var(--dsw-alias-label-primary)}
+      .sleu-kb-seg button[data-on="1"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);
+        font-weight:600;box-shadow:var(--elev-1)}
+      .sleu-kb-seg-count{margin-left:7px;padding:1px 7px;border-radius:var(--r-pill);font-size:var(--t-tiny);
+        font-weight:600;background:color-mix(in srgb,var(--acc-blue) 14%,transparent);color:var(--c-blue)}
+      .sleu-kb-search{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;
+        border:1px solid var(--hair);border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-search:focus-within{border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent)}
+      .sleu-kb-search input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:var(--t-md);
+        color:var(--dsw-alias-label-primary);outline:none}
+      .sleu-kb-search input::placeholder{color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-search kbd{padding:1px 6px;border:1px solid var(--hair);border-radius:var(--r-xs);
+        font-family:var(--font-mono);font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+      .sleu-kb-chip{appearance:none;border:1px solid var(--hair);background:var(--dsw-alias-bg-layer-1);
+        padding:3px 12px;border-radius:var(--r-pill);font:inherit;font-size:var(--t-sm);
+        color:var(--dsw-alias-label-secondary);cursor:pointer;
+        transition:border-color var(--m-fast) var(--e-out),color var(--m-fast) var(--e-out),background-color var(--m-fast) var(--e-out)}
+      .sleu-kb-chip:hover{color:var(--dsw-alias-label-primary)}
+      .sleu-kb-chip[data-on="1"]{border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent);
+        background:color-mix(in srgb,var(--acc-blue) 10%,transparent);color:var(--c-blue);font-weight:600}
+      .sleu-kb-group{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:18px}
+      .sleu-kb-group-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-group-n{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-item{padding:11px 2px;border-bottom:1px solid var(--hair);cursor:pointer}
+      .sleu-kb-item:hover .sleu-kb-item-id{color:var(--c-blue)}
+      .sleu-kb-item-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+      .sleu-kb-item-id{font-family:var(--font-mono);font-size:var(--t-sm);font-weight:600;
+        color:var(--dsw-alias-label-primary);transition:color var(--m-fast) var(--e-out)}
+      .sleu-kb-item-score{font-family:var(--font-mono);font-size:var(--t-sm);
+        color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+      .sleu-kb-item-title{margin-top:3px;font-size:var(--t-md);line-height:var(--lh-base);
+        color:var(--dsw-alias-label-primary);
+        display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .sleu-kb-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+      .sleu-kb-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:var(--r-pill);
+        font-size:var(--t-tiny);border:1px solid var(--hair);color:var(--dsw-alias-label-secondary);
+        background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-badge i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--acc-gray);flex:0 0 auto}
+      .sleu-kb-badge.is-interrupt i{background:var(--acc-red)}
+      .sleu-kb-badge.is-precision i{background:var(--acc-purple)}
+      .sleu-kb-badge.is-performance i{background:var(--acc-blue)}
+      .sleu-kb-badge.is-source-import{background:var(--tint-amber);border-color:color-mix(in srgb,var(--acc-amber) 34%,transparent);color:var(--c-amber)}
+      .sleu-kb-badge.is-source-diag{background:var(--tint-green);border-color:color-mix(in srgb,var(--acc-green) 34%,transparent);color:var(--c-green)}
+      .sleu-kb-pager{display:flex;align-items:center;gap:10px;margin-top:14px}
+      .sleu-kb-pager-n{font-size:var(--t-sm);color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+      .sleu-kb-status{display:flex;align-items:center;gap:7px;margin-top:12px;
+        font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-status i{width:6px;height:6px;border-radius:var(--r-pill);flex:0 0 auto;background:var(--acc-gray)}
+      .sleu-kb-status.is-ok i{background:var(--acc-green)}
+      .sleu-kb-status.is-stale i{background:var(--acc-amber)}
+      .sleu-kb-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px 16px;margin-top:12px;
+        padding:12px 14px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-meta-k{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-meta-v{margin-top:2px;font-size:var(--t-sm);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+      .sleu-kb-sec{margin-top:16px}
+      .sleu-kb-sec-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-pre{margin-top:8px;padding:10px 12px;border:1px solid var(--hair);border-radius:var(--r-sm);
+        background:var(--dsw-alias-bg-layer-2);font-family:var(--font-mono);font-size:var(--t-tiny);
+        line-height:var(--lh-base);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;white-space:pre-wrap}
+      .sleu-kb-sec-n{margin-top:2px;font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-diag{margin:8px 0 0;padding-left:20px;font-size:var(--t-sm);line-height:var(--lh-base);color:var(--dsw-alias-label-primary)}
+      .sleu-kb-diag li{margin-top:6px}
+      .sleu-kb-back{margin-top:4px}
+      .sleu-mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
     `
     let cssDisposer = null
     if (styleHost !== undefined && styleHost !== null && typeof styleHost.insert === 'function') {
@@ -8125,7 +8200,334 @@ return {
     }
 
     // 视图由本页自己登记：整页是唯一持有它的地方，不像指标/自演进那样由面板登记。
-    SLEUTH_VIEWS.knowledge = (props) => React.createElement(KnowledgeView, props)
+    // ── 知识库条目视图：浏览整库 case（含无 trace 的外部导入条目）────────────
+    //
+    // 诊断列表只读 traces/，groom / issue-ingest 导入的 case（无 source_session）在面板
+    // 任何地方都看不到。这一段读读侧视图 knowledge/_index/*.list，把整库列出来。
+    function kbCopyText(text) {
+      function fallbackCopy() {
+        if (typeof document === 'undefined') return false
+        try {
+          const ta = document.createElement('textarea')
+          ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+          document.body.appendChild(ta); ta.select()
+          const ok = document.execCommand('copy')
+          document.body.removeChild(ta)
+          return ok
+        } catch (e) { return false }
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy())
+      }
+      return Promise.resolve(fallbackCopy())
+    }
+
+    function KbCatBadge(props) {
+      const cat = String(props.category || '')
+      if (!cat) return null
+      return React.createElement('span', { className: 'sleu-kb-badge is-' + cat },
+        React.createElement('i', { 'aria-hidden': 'true' }), cat)
+    }
+
+    function KbSourceBadge(props) {
+      // 来源徽标：source_session 有值 → 「诊断沉淀」（绿）；缺省 → 「外部导入」（琥珀）。
+      return String(props.sourceSession || '')
+        ? React.createElement('span', { className: 'sleu-kb-badge is-source-diag' }, '诊断沉淀')
+        : React.createElement('span', { className: 'sleu-kb-badge is-source-import' }, '外部导入')
+    }
+
+    function KbEntryRow(props) {
+      const e = props.entry
+      const last = e.score !== null && e.score !== undefined
+      return React.createElement('div', {
+        className: 'sleu-kb-item', role: 'button', tabIndex: 0,
+        onClick: props.onOpen,
+        onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onOpen() } },
+      },
+        React.createElement('div', { className: 'sleu-kb-item-head' },
+          React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
+          last ? React.createElement('span', { className: 'sleu-kb-item-score' }, Number(e.score).toFixed(2)) : null),
+        e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
+        React.createElement('div', { className: 'sleu-kb-badges' },
+          e.ns ? React.createElement('span', { className: 'sleu-kb-badge' }, e.ns) : null,
+          React.createElement(KbCatBadge, { category: e.category }),
+          React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
+          e.compat ? React.createElement('span', { className: 'sleu-kb-badge' }, e.compat) : null,
+          e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null),
+      )
+    }
+
+    function KbEntriesView(props) {
+      const sessionId = props && props.sessionId ? String(props.sessionId) : null
+      const [data, setData] = React.useState(null)
+      const [loading, setLoading] = React.useState(true)
+      const [error, setError] = React.useState(null)
+      const [page, setPage] = React.useState(1)
+      const [ns, setNs] = React.useState('')
+      const [cat, setCat] = React.useState('')
+      const [searchInput, setSearchInput] = React.useState('')
+      const [searchQ, setSearchQ] = React.useState('')
+      // 搜索去抖 250ms：host 端过滤，前端只管节流按键。
+      React.useEffect(() => {
+        const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
+        return () => clearTimeout(t)
+      }, [searchInput])
+      const [seq] = React.useState(() => ({ n: 0 }))
+      const load = React.useCallback(() => {
+        const id = ++seq.n
+        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, namespace: ns, category: cat })
+          .then((payload) => {
+            if (id !== seq.n) return
+            setData(payload); setLoading(false); setError(null)
+          })
+          .catch((e) => {
+            if (id !== seq.n) return
+            setError(String((e && e.message) || e)); setLoading(false)
+          })
+      }, [sessionId, page, searchQ, ns, cat, seq])
+      React.useEffect(() => { load() }, [load])
+      const [recent, setRecent] = React.useState(null)
+      React.useEffect(() => {
+        host.call('ascend-kb-recent-cases', { sessionId: sessionId })
+          .then((r) => setRecent(r && Array.isArray(r.recent) ? r.recent : []))
+          .catch(() => setRecent([]))
+      }, [sessionId])
+
+      // 详情（替换列表，不是弹窗）：字段从 case 本体读，端点单独一条。
+      const [detail, setDetail] = React.useState(null)   // { file, id }
+      const [detailData, setDetailData] = React.useState(null)
+      const [detailLoading, setDetailLoading] = React.useState(false)
+      const [detailError, setDetailError] = React.useState(null)
+      const [copied, setCopied] = React.useState(false)
+      const [copiedReset, setCopiedReset] = React.useState(null)
+      const openDetail = React.useCallback((file, id) => {
+        setDetail({ file: file, id: id }); setDetailData(null); setDetailError(null); setDetailLoading(true)
+        host.call('ascend-kb-entry-detail', { sessionId: sessionId, file: file, id: id })
+          .then((payload) => {
+            if (payload && payload.ok === true) { setDetailData(payload.entry); setDetailLoading(false) }
+            else { setDetailError(String((payload && payload.message) || '读不到 case 本体')); setDetailLoading(false) }
+          })
+          .catch((e) => { setDetailError(String((e && e.message) || e)); setDetailLoading(false) })
+      }, [sessionId])
+      const closeDetail = React.useCallback(() => {
+        setDetail(null); setDetailData(null); setDetailError(null); setDetailLoading(false)
+      }, [])
+      const copyId = React.useCallback(() => {
+        if (!detailData) return
+        kbCopyText(detailData.id).then((ok) => {
+          setCopied(!!ok)
+          if (copiedReset) clearTimeout(copiedReset)
+          setCopiedReset(setTimeout(() => setCopied(false), 2000))
+        })
+      }, [detailData, copiedReset])
+
+      const openInEditor = React.useCallback((file) => {
+        host.call('ascend-open-evidence', { sessionId: sessionId, path: file })
+      }, [sessionId])
+
+      const totalPages = data && data.total > 0 ? Math.ceil(data.total / (data.page_size || 50)) : 1
+      const rows = data && Array.isArray(data.rows) ? data.rows : []
+
+      if (detail) {
+        // 详情视图：替换列表。返回保留列表的筛选与页码——它们还在各 state 里。
+        const e = detailData
+        return React.createElement('div', { className: 'sleu-kb-entries' },
+          React.createElement('div', { className: 'sleu-kb-back' },
+            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeDetail }, '← 返回列表')),
+          detailLoading ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 18, marginBottom: 8 } })))
+            : null,
+          detailError && !detailLoading
+            ? React.createElement('div', { className: 'sleu-kb-empty' },
+              'case 本体读不到：' + detailError + '。列表行还在，点「← 返回列表」继续浏览。')
+            : null,
+          e ? React.createElement('div', null,
+            React.createElement('div', { className: 'sleu-kb-item-head', style: { marginTop: 10 } },
+              React.createElement('span', { className: 'sleu-kb-item-id', style: { fontSize: 'var(--t-md)' } }, e.id),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 0 } },
+                React.createElement('button', { type: 'button', style: KB_BTN, onClick: copyId },
+                  copied ? '已复制' : '复制 case id'),
+                React.createElement('button', { type: 'button', style: KB_BTN,
+                  onClick: () => openInEditor(e.file) }, '打开文件')),
+            ),
+            e.title ? React.createElement('div', { className: 'sleu-kb-card-t', style: { marginTop: 6, lineHeight: 'var(--lh-base)' } }, e.title) : null,
+            React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 10 } },
+              React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
+              React.createElement(KbCatBadge, { category: e.category }),
+              e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null),
+            // 来源说明：外部导入的条目没有诊断 session，这里把这一层说破，不让人去找。
+            !e.source_session ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 6 } },
+              '没有诊断 session；由 issue-ingest / groom 导入，source_session 缺省。') : null,
+            React.createElement('div', { className: 'sleu-kb-meta' },
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '命名空间'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.ns || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '性质'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.category || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '评分'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.score !== null && e.score !== undefined ? Number(e.score).toFixed(2) : '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '验证'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.verification || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '兼容'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.compat || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '文件路径'),
+                React.createElement('div', { className: 'sleu-kb-meta-v sleu-mono' }, e.file))),
+            Array.isArray(e.symptoms) && e.symptoms.length
+              ? React.createElement('div', { className: 'sleu-kb-sec' },
+                React.createElement('div', { className: 'sleu-kb-sec-t' }, '症状'),
+                React.createElement('ul', { className: 'sleu-kb-diag' },
+                  e.symptoms.map((s, i) => React.createElement('li', { key: i }, s))))
+              : null,
+            e.quickly_check && (e.quickly_check.primary || e.quickly_check.fallback)
+              ? React.createElement('div', { className: 'sleu-kb-sec' },
+                React.createElement('div', { className: 'sleu-kb-sec-t' }, 'quickly_check'),
+                e.quickly_check.primary
+                  ? React.createElement(React.Fragment, null,
+                    React.createElement('div', { className: 'sleu-kb-sec-n' }, 'primary' + (e.quickly_check.primary.rank_selector ? ' · ' + e.quickly_check.primary.rank_selector : '')),
+                    React.createElement('pre', { className: 'sleu-kb-pre' }, e.quickly_check.primary.command_template
+                      + (e.quickly_check.primary.expected ? '\n期望匹配：' + e.quickly_check.primary.expected : '')))
+                  : null,
+                e.quickly_check.fallback
+                  ? React.createElement(React.Fragment, null,
+                    React.createElement('div', { className: 'sleu-kb-sec-n' }, 'fallback' + (e.quickly_check.fallback.rank_selector ? ' · ' + e.quickly_check.fallback.rank_selector : '')),
+                    React.createElement('pre', { className: 'sleu-kb-pre' }, e.quickly_check.fallback.command_template
+                      + (e.quickly_check.fallback.expected ? '\n期望匹配：' + e.quickly_check.fallback.expected : '')))
+                  : null)
+              : null,
+            Array.isArray(e.diagnosis) && e.diagnosis.length
+              ? React.createElement('div', { className: 'sleu-kb-sec' },
+                React.createElement('div', { className: 'sleu-kb-sec-t' }, '诊断步骤'),
+                React.createElement('ol', { className: 'sleu-kb-diag' },
+                  e.diagnosis.map((s, i) => React.createElement('li', { key: i },
+                    s.check + (s.expected ? '（' + s.expected + '）' : '')))))
+              : null,
+            e.root_cause ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '根因'),
+              React.createElement('div', { className: 'sleu-kb-sec-n', style: { lineHeight: 'var(--lh-base)', color: 'var(--dsw-alias-label-primary)', fontSize: 'var(--t-sm)' } }, e.root_cause)) : null,
+            e.fix ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '修复'),
+              React.createElement('div', { className: 'sleu-kb-sec-n', style: { lineHeight: 'var(--lh-base)', color: 'var(--dsw-alias-label-primary)', fontSize: 'var(--t-sm)' } }, e.fix),
+              e.severity === 'data-loss-risk'
+                ? React.createElement('div', { className: 'sleu-kb-note', style: { color: 'var(--c-red)', marginTop: 6 } },
+                  'data-loss-risk：先停训练、保留现场、通知 owner，不直接应用修复。')
+                : (e.fix_side_effects && e.fix_side_effects.length
+                  ? React.createElement('div', { className: 'sleu-kb-note', style: { color: 'var(--c-amber)', marginTop: 6 } },
+                    'fix 副作用：' + e.fix_side_effects.join('、') + '。')
+                  : null)) : null)
+            : null,
+        )
+      }
+
+      const recentRows = Array.isArray(recent) ? recent : null
+      return React.createElement('div', { className: 'sleu-kb-entries' },
+        React.createElement('div', { className: 'sleu-kb-search' },
+          React.createElement('span', { 'aria-hidden': 'true', style: { color: 'var(--dsw-alias-label-secondary)' } }, '⌕'),
+          React.createElement('input', {
+            type: 'search', placeholder: '搜索 id / 标题 / 症状 / 报错字面量', value: searchInput,
+            'aria-label': '搜索知识库条目',
+            onChange: (ev) => setSearchInput(ev.target.value),
+          }),
+          React.createElement('kbd', null, '/')),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': ns === '' ? '1' : '0',
+            onClick: () => { setNs(''); setPage(1) } }, '全部'),
+          (data && Array.isArray(data.namespaces) ? data.namespaces : []).map(n =>
+            React.createElement('button', { key: n, type: 'button', className: 'sleu-kb-chip', 'data-on': ns === n ? '1' : '0',
+              onClick: () => { setNs(n); setPage(1) } }, n))),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': cat === '' ? '1' : '0',
+            onClick: () => { setCat(''); setPage(1) } }, '全部'),
+          (data && Array.isArray(data.categories) ? data.categories : ['interrupt', 'performance', 'precision']).map(c =>
+            React.createElement('button', { key: c, type: 'button', className: 'sleu-kb-chip', 'data-on': cat === c ? '1' : '0',
+              onClick: () => { setCat(c); setPage(1) } }, c))),
+        error && !loading
+          ? React.createElement('div', { className: 'sleu-kb-banner is-err', role: 'status' },
+            React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
+            React.createElement('div', { className: 'sleu-kb-bmain' },
+              React.createElement('div', null, '条目读不到：' + error),
+              React.createElement('div', { className: 'sleu-kb-bhint' }, '先跑 python3 scripts/build_index.py 生成读侧视图，再刷新本页。')))
+          : null,
+        loading && !data
+          ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 64, marginBottom: 10 } })))
+          : null,
+        data && data.ok === false
+          ? React.createElement('div', { className: 'sleu-kb-empty' }, '条目读不到：' + String(data.message || '') + (data.hint ? '。' + data.hint + '。' : ''))
+          : null,
+        data && data.ok !== false && recentRows && recentRows.length
+          ? React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'sleu-kb-group' },
+              React.createElement('span', { className: 'sleu-kb-group-t' }, '最近入库'),
+              React.createElement('span', { className: 'sleu-kb-group-n' },
+                recentRows.length + ' 条 · 本机 groom 收尾')),
+            recentRows.map((r, i) => React.createElement('div', {
+              key: r.id + '-' + i, className: 'sleu-kb-item',
+              onClick: () => { if (r.file) openDetail(r.file, r.id) },
+              role: r.file ? 'button' : undefined, tabIndex: r.file ? 0 : undefined,
+              onKeyDown: (ev) => { if (r.file && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openDetail(r.file, r.id) } },
+              style: r.file ? null : { cursor: 'default' },
+            },
+              React.createElement('div', { className: 'sleu-kb-item-head' },
+                React.createElement('span', { className: 'sleu-kb-item-id' }, r.id),
+                r.at ? React.createElement('span', { className: 'sleu-kb-item-score' }, kbAgo(r.at)) : null),
+              React.createElement('div', { className: 'sleu-kb-badges' },
+                React.createElement(KbCatBadge, { category: r.category })))))
+          : null,
+        data && data.ok !== false
+          ? React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'sleu-kb-group' },
+              React.createElement('span', { className: 'sleu-kb-group-t' }, '全部条目'),
+              React.createElement('span', { className: 'sleu-kb-group-n' },
+                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条') + ' · 评分 ↓')),
+            rows.map(e => React.createElement(KbEntryRow, { key: e.id, entry: e, onOpen: () => openDetail(e.file, e.id) })),
+            rows.length === 0
+              ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的条目。换个搜索词，或清掉筛选 chips。')
+              : null,
+            React.createElement('div', { className: 'sleu-kb-pager' },
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page <= 1 || loading,
+                onClick: () => setPage(page - 1) }, '上一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, page + ' / ' + totalPages),
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page >= totalPages || loading,
+                onClick: () => setPage(page + 1) }, '下一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, (data.page_size || 50) + ' 条/页')),
+            React.createElement('div', { className: 'sleu-kb-status' + (data.synced === true ? ' is-ok' : (data.index_rev ? ' is-stale' : '')) },
+              React.createElement('i', { 'aria-hidden': 'true' }),
+              React.createElement('span', null,
+                '索引 ' + (data.index_rev || '未知') + ' · ' + data.count + ' 条 · '
+                + (data.synced === true ? '与远端一致' : (data.index_rev ? '落后 origin/main，跑 python3 scripts/rebuild_generated.py --sync 后合并' : 'git 读不到，比不了远端')))))
+          : null,
+      )
+    }
+
+    // 知识库 tab 的分段：同步设置（原页面）与条目浏览。分段状态不进 URL，切走再回来
+    // 由 React 状态保留；条目视图的数据自己有缓存，切分段不重读。
+    function KbKnowledgeView(props) {
+      const [seg, setSeg] = React.useState('sync')
+      const [count, setCount] = React.useState(null)
+      React.useEffect(() => {
+        if (seg !== 'entries' || count !== null) return
+        host.call('ascend-kb-entries-list', { sessionId: props && props.sessionId ? String(props.sessionId) : null, page: 1 })
+          .then((payload) => { if (payload && payload.ok === true) setCount(payload.count) })
+          .catch(() => { /* 总数拿不到就不显示，分段文字照常 */ })
+      }, [seg, count, props])
+      return React.createElement('div', null,
+        React.createElement('div', { className: 'sleu-kb-seg', role: 'tablist', 'aria-label': '知识库分段' },
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'sync' ? 'true' : 'false',
+            'data-on': seg === 'sync' ? '1' : '0', onClick: () => setSeg('sync') }, '同步设置'),
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'entries' ? 'true' : 'false',
+            'data-on': seg === 'entries' ? '1' : '0', onClick: () => setSeg('entries') },
+            '条目', count !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, count) : null)),
+        seg === 'sync'
+          ? React.createElement(KnowledgeView, props)
+          : React.createElement(KbEntriesView, props))
+    }
+
+    SLEUTH_VIEWS.knowledge = (props) => React.createElement(KbKnowledgeView, props)
 
     function ConsolePage(props) {
       const requested = props && VIEWS.some(item => item.id === props.view) ? props.view : VIEWS[0].id

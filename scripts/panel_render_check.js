@@ -3429,18 +3429,25 @@ _MS._run_no_pipe = no_fallback`)
 
   // —— 契约：client 调的 RPC 必须与 host 声明的成对（跨版本混搭是"加载成功、点开报错"的经典坑）——
   {
-    const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+    // 知识库条目视图的调用方在整页（sleuth-console），同步页端点声明在 ev-panel：
+    // 成对性对两份 client 与两份 host 一起核，漏一边就会放过"点开分段才报错"的混搭。
+    const ascHostSrc0 = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
+    const evHostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ev-panel/panel-host.js'), 'utf8')
+    const consoleSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/sleuth-console/console-client.js'), 'utf8')
+    const evClientSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ev-panel/panel-client.js'), 'utf8')
+    const hostSrc = ascHostSrc0 + '\n' + evHostSrc
+    const clientAll = ascSrc + '\n' + consoleSrc + '\n' + evClientSrc
     const names = []
     const re = /host\.call\(\s*'([^']+)'/g
     let m
-    while ((m = re.exec(ascSrc)) !== null) if (names.indexOf(m[1]) < 0) names.push(m[1])
+    while ((m = re.exec(clientAll)) !== null) if (names.indexOf(m[1]) < 0) names.push(m[1])
     expect('client 调用了 ' + names.length + ' 个 RPC', names.length >= 5)
     const missing = names.filter(n => hostSrc.indexOf("'" + n + "'") < 0)
     expect('每个 client RPC 都有 host 声明', missing.length === 0, '缺: ' + missing.join(','))
     const handled = []
     const re2 = /harness\.handle\(\s*'([^']+)'/g
     while ((m = re2.exec(hostSrc)) !== null) if (handled.indexOf(m[1]) < 0) handled.push(m[1])
-    const unused = handled.filter(n => ascSrc.indexOf("'" + n + "'") < 0)
+    const unused = handled.filter(n => clientAll.indexOf("'" + n + "'") < 0)
     expect('host 没有 client 不用的 RPC', unused.length === 0, '未用: ' + unused.join(','))
   }
 
@@ -4609,11 +4616,12 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       const d = driveHost(ascHostSrc, NO_SVC)
       const needFsRpcs = ['ascend-traces-list', 'ascend-traces-detail', 'ascend-update-sedimented',
         'ascend-trace-transition',
-        'ascend-metrics-load', 'ascend-read-report', 'ascend-kb-health', 'ascend-process-health', 'ascend-session-marks']
+        'ascend-metrics-load', 'ascend-read-report', 'ascend-kb-health', 'ascend-process-health', 'ascend-session-marks',
+        'ascend-kb-entries-list', 'ascend-kb-entry-detail', 'ascend-kb-recent-cases']
       const noFsRpcs = ['ascend-open-evidence', 'ascend-metrics-verdict', 'ascend-export-trace',
         'ascend-rebuild-local']
-      expect('ascend-panel：fs 缺失时仍注册全部 15 个 RPC（含状态转移与侧栏待回报标记）',
-        Object.keys(d.regs).length === 15, Object.keys(d.regs).join(','))
+      expect('ascend-panel：fs 缺失时仍注册全部 18 个 RPC（含状态转移与侧栏待回报标记）',
+        Object.keys(d.regs).length === 18, Object.keys(d.regs).join(','))
       expect('ascend-panel：返回可用的 disposer', typeof d.disposer === 'function')
       expect('ascend-panel：导出交接包的 RPC 已注册（fs 缺失不影响它）', !!d.regs['ascend-export-trace'])
       for (const rpc of needFsRpcs) {
@@ -4628,7 +4636,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
           !(r && r.ok === false && /需要 fs 服务/.test(r.error)), String(r && r.error).slice(0, 110))
       }
       const guarded = (ascHostSrc.match(/if \(!fs\) return needFs\(\)/g) || []).length
-      expect('ascend-panel：恰好 11 个 handler 带 fs 守卫（放错位置即被这条抓住）', guarded === 11, 'guarded=' + guarded)
+      expect('ascend-panel：恰好 14 个 handler 带 fs 守卫（放错位置即被这条抓住）', guarded === 14, 'guarded=' + guarded)
       // 状态写入口的两条硬要求：没有内容指纹就拒绝（否则 CAS 退化成按状态比较），
       // 写子进程必须显式 workspace-write + 主检出 root（否则沙箱把写拒成一句 EPERM）。
       expect('状态写入口：缺内容指纹时 host 直接拒绝', /缺内容指纹/.test(ascHostSrc) && /--expect-sha256/.test(ascHostSrc))
