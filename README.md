@@ -32,7 +32,7 @@ cd ascend-sleuth
 python3 scripts/enable_agent_skills.py
 ```
 
-脚本检测本机已安装的 agent，为它们建项目级 skills 链接（幂等，可重复执行）。MiniMax Code 的项目级 skill 根是 `.minimax/skills`，脚本按同款相对链接指向仓库的 `skills/`。Linux 与 macOS 上 DSH 不跑这个脚本也够用：`.dsh/skills` 是仓库跟踪的 symlink，clone 后即可用。`git pull` 更新 SKILL.md 即时生效。
+脚本检测本机已安装的 agent，为它们建项目级 skills 链接（幂等，可重复执行）。Linux 与 macOS 上 DSH 不跑这个脚本也够用：`.dsh/skills` 是仓库跟踪的 symlink，clone 后即可用。`git pull` 更新 SKILL.md 即时生效。
 
 Windows 上 Git 默认不还原 symlink，`.dsh/skills` 会落成文本文件，agent 发现不了 skills；脚本会把它建好，细节见 [windows-setup.md](docs/guide/windows-setup.md)。
 
