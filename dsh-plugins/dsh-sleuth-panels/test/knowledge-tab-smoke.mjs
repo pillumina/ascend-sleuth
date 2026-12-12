@@ -1035,6 +1035,7 @@ section('[知识库 · 客户端] 先验知识视图：分段、type/platform ch
     'tool 型 content 的 tool_name 上屏', text.slice(0, 1200))
   check(text.indexOf('命令') >= 0 && text.indexOf('aoe --job_type=1') >= 0,
     'commands 渲染成代码块', text.slice(0, 1400))
+  check(!!findButton(tree, '复制'), '命令代码块带一键复制', text.slice(0, 1400))
   check(text.indexOf('坑') >= 0 && text.indexOf('顺序不能颠倒') >= 0,
     'pitfalls 列表上屏', text.slice(0, 1600))
   check(text.indexOf('细节') >= 0 && text.indexOf('aoe 在 atc 参数基础上增加') < 0,
@@ -1133,6 +1134,7 @@ section('[知识库 · 客户端] 先验知识详情：fact 与 flow 两种 cont
     check(text.indexOf('排查步骤') >= 0 && text.indexOf('Step 1 · 确认开关') >= 0,
       'flow 型按步骤渲染（Step N · name）', text.slice(0, 800))
     check(text.indexOf("grep -rn 'seed_all('") >= 0, 'check 上屏为命令块', text.slice(0, 900))
+    check(!!findButton(tree, '复制'), '命令块带一键复制按钮', text.slice(0, 900))
     check(text.indexOf('适用：已开确定性但仍不可复现') >= 0, 'when_to_use 小字备注上屏', text.slice(0, 1000))
     check(text.indexOf('Step 2 · 看标识') >= 0, '多步骤依次渲染', text.slice(0, 1000))
   }
@@ -2456,7 +2458,11 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
           { name: '_summary-index.yaml', type: 'file', mtimeMs: 7 },
           { name: 'platform-facts', type: 'directory' },
           { name: 'tools', type: 'directory' },
+          { name: 'methodologies', type: 'directory' },
         ]
+      }
+      if (s.indexOf('methodologies') >= 0) {
+        return [{ name: 'ascend-determinism-triage.yaml', type: 'file', mtimeMs: 9 }]
       }
       return []
     },
@@ -2464,27 +2470,54 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
       const s = String(p)
       if (s.indexOf('_summary-index.yaml') >= 0) return SUMMARY
       if (s.indexOf('aoe-model-tuning.yaml') >= 0) return ENTRY
+      if (s.indexOf('ascend-determinism-triage.yaml') >= 0) return METHO
       throw new Error('no file: ' + s)
     },
   }
+  const METHO = [
+    'id: ascend-determinism-triage',
+    'type: methodology',
+    'title: 确定性失效排查路径',
+    'summary: 结果不可复现时的分流路径。',
+    'applies_to:',
+    '  platforms:',
+    '  - cross',
+    'content:',
+    '  flow:',
+    '    - step: 1',
+    '      name: 确认开关',
+    '      action: 全局搜 seed_all 调用点',
+    '      check: "grep -rn ' + "''" + 'seed_all(' + "''" + ' <code>"',
+    '      when_to_use: 已开确定性但仍不可复现',
+  ].join('\n')
   const host = await bootHost(defaultPlan(), fakeFs)
   const value = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1 }))
-  check(!!value && value.ok === true && value.count === 2,
-    'ref-list 解析 flow 行得 2 条', JSON.stringify(value && value.count))
+  check(!!value && value.ok === true && value.count === 3,
+    'ref-list 解析 flow 行 + methodology 扫描得 3 条', JSON.stringify(value && value.count))
   const a5 = value.rows.filter(r => r.id === 'a5-ccu')[0]
   check(!!a5 && a5.platforms.join(',') === 'A5-950',
     'applies_to.platforms 从嵌套 flow 取出', JSON.stringify(a5))
   const aoe = value.rows.filter(r => r.id === 'aoe-model-tuning')[0]
   check(!!aoe && aoe.title.indexOf('先子图调优再算子调优') >= 0,
     '引号包裹的 title 完整解析（含冒号逗号）', JSON.stringify(aoe && aoe.title))
-  check(!!value && value.types.length === 2 && value.platforms.length === 2,
-    'type/platform chips 计数齐', JSON.stringify(value && value.types))
+  check(!!value && value.types.length === 3
+    && value.types.filter(x => x.name === 'methodology')[0].count === 1
+    && value.platforms.length === 2,
+    'type chips 含 methodology 且计数齐', JSON.stringify(value && value.types))
   const typed = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, type: 'tool' }))
   check(!!typed && typed.total === 1 && typed.rows[0].id === 'aoe-model-tuning',
     'type 筛选直达', JSON.stringify(typed && typed.total))
   const searched = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, search: 'CCU' }))
   check(!!searched && searched.ok === true && searched.total === 1 && searched.rows[0].id === 'a5-ccu',
     '搜索命中 summary 全文', JSON.stringify(searched && searched.total))
+  const metho = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, type: 'methodology' }))
+  check(!!metho && metho.ok === true && metho.total === 1 && metho.rows[0].id === 'ascend-determinism-triage'
+    && metho.rows[0].type === 'methodology',
+    'methodology 从 references/methodologies/ 扫出并并入条目集（不在 summary 索引）', JSON.stringify(metho && metho.total))
+  const methoSearched = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, search: '分流路径' }))
+  check(!!methoSearched && methoSearched.ok === true && methoSearched.total === 1
+    && methoSearched.rows[0].id === 'ascend-determinism-triage',
+    'methodology 的 summary 参与搜索', JSON.stringify(methoSearched && methoSearched.total))
 
   const detail = valueOf(await host.call('ascend-ref-detail', { sessionId: 's1',
     file: 'references/tools/aoe-model-tuning.yaml', id: 'aoe-model-tuning' }))
