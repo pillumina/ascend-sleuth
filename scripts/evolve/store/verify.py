@@ -28,13 +28,17 @@ def verify(base: Path, store: RSIStore = None) -> Dict[str, Any]:
     counts = {kind: len(store.read(kind))
               for kind in ("proposal", "experiment", "decision", "rollout")}
     experiments = [event for event in events if event.get("kind") == "experiment"]
-    for event in experiments:
+    # 搜索实验（phase=search）按设计没有 proposal/conclusion：它记录的是搜索过程，
+    # 不是配对门；验证实验（phase=validation）才要求这两项。
+    validations = [event for event in experiments
+                   if (event.get("data") or {}).get("phase") != "search"]
+    for event in validations:
         data = event.get("data") or {}
         if not data.get("proposal"):
             issues.append(_issue("experiment_without_proposal", str(event.get("experiment_id"))))
         if not data.get("conclusion"):
             issues.append(_issue("experiment_without_conclusion", str(event.get("experiment_id"))))
-    experiment_ids = Counter(str(event.get("experiment_id")) for event in experiments)
+    experiment_ids = Counter(str(event.get("experiment_id")) for event in validations)
     for experiment_id, count in experiment_ids.items():
         if count > 1:
             issues.append(_issue("duplicate_experiment_id", f"{experiment_id} x{count}"))

@@ -160,6 +160,7 @@ class LoopSpec:
     description: str = ""
     state_schema: str = ""
     restore: Optional[Callable[[Dict[str, Any]], Any]] = None
+    fixed_roles: Tuple[str, ...] = ()
 
     def validate(self) -> "LoopSpec":
         if not isinstance(self.id, str) or not self.id.strip():
@@ -173,6 +174,8 @@ class LoopSpec:
                 raise LoopError(f"loop {self.id}: unknown sample role {role!r}")
             if role == "test":
                 raise LoopError(f"loop {self.id}: loops must not read the test role")
+        if not set(self.fixed_roles).issubset(self.required_roles):
+            raise LoopError(f"loop {self.id}: fixed roles must be required roles")
         if not callable(self.factory):
             raise LoopError(f"loop {self.id}: factory is not callable")
         if not isinstance(self.params, dict):

@@ -15,6 +15,7 @@ from .contract import ActionSpec, LoopError, LoopSpec
 from .decisions import DecisionLog
 from .gepa import GepaSession
 from .loo import AuditUnit, LooAudit
+from .reapo import REAPO_STATE_SCHEMA, ReapoLoop
 from .skillopt import SkillOptLoop
 from ..targets.registry import TARGETS
 
@@ -53,12 +54,28 @@ def _gepa_factory(cfg: Dict[str, Any]) -> GepaSession:
         population=int(cfg.get("population") or 4),
         seed=int(cfg.get("seed") or 0),
         min_score=float(cfg.get("min_score") or 0.0),
+        cost_increase_ratio=float(cfg.get("cost_increase_ratio", 0.10)),
         target_skill=str(cfg.get("target") or ""),
         mutable_region=str(cfg.get("component") or ""),
         select_stage=str(cfg.get("select_stage") or "select.pareto"),
         propose_stage=str(cfg.get("propose_stage") or "propose.agent"),
         decision_log=log, run_id=str(cfg.get("run_id") or ""),
         budget=_budget(cfg, 12),
+    )
+
+
+def _reapo_factory(cfg: Dict[str, Any]) -> ReapoLoop:
+    data = cfg.get("data")
+    if not isinstance(data, dict) or set(data) != {"train"} or not isinstance(data["train"], list):
+        raise LoopError("ReAPO accepts only data.train")
+    params = {key: cfg.get(key, value) for key, value in REAPO_LOOP.params.items()}
+    return ReapoLoop(
+        cfg.get("seed_text"), data["train"], **params,
+        target=str(cfg.get("target") or "skill"),
+        component=str(cfg.get("component") or ""),
+        budget=_budget(cfg, 12),
+        decision_log=DecisionLog(cfg["decision_log"]) if cfg.get("decision_log") else None,
+        run_id=str(cfg.get("run_id") or ""),
     )
 
 
@@ -133,10 +150,32 @@ GEPA_LOOP = LoopSpec(
     ),
     factory=_gepa_factory,
     params={"population": 4, "seed": 0, "min_score": 0.0,
+            "cost_increase_ratio": 0.10,
             "select_stage": "select.pareto", "propose_stage": "propose.agent"},
-    description="候选池 + 反思变异 + Pareto 选择；按目标执行预算停。",
+    description="根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。",
     state_schema="agent-gepa-v1",
     restore=GepaSession.from_dict,
+)
+
+REAPO_LOOP = LoopSpec(
+    id="reapo",
+    version="v1",
+    kind="search",
+    targets=("skill",),
+    required_roles=("train",),
+    fixed_roles=("train",),
+    actions=(
+        ActionSpec("evaluate", "target", ("action_id", "candidate_id", "sample_id", "skill"),
+                   "评估一个训练样本，返回 score 与可选的训练证据"),
+        ActionSpec("optimize", "worker", ("action_id", "candidate_id", "tools", "observation"),
+                   "读取上一次工具结果，选择下一项优化工具"),
+    ),
+    factory=_reapo_factory,
+    params={"rounds": 3, "optimizer_model": "", "failure_limit": 15,
+            "feedback_mode": "full", "rollback_policy": "agent", "seed": 0},
+    description="分析失败或低分样本的共同原因，根据反馈修改提示词并重新测试，最后选择已评版本中均分最高的。",
+    state_schema=REAPO_STATE_SCHEMA,
+    restore=ReapoLoop.from_dict,
 )
 
 LOO_LOOP = LoopSpec(
@@ -151,7 +190,7 @@ LOO_LOOP = LoopSpec(
     ),
     factory=_loo_factory,
     params={"units": [], "shrink_threshold": 0.0, "audit_set": ""},
-    description="逐单元消融，负效用进收缩队列；不产出新候选。",
+    description="逐个比较保留和去掉某条规则后的效果，判断哪些内容有帮助，哪些可以考虑精简。",
     state_schema="loo-audit-v1",
     restore=LooAudit.from_dict,
 )
@@ -174,7 +213,7 @@ SKILLOPT_LOOP = LoopSpec(
     params={"epochs": 3, "batch_size": 4, "reflection_minibatch": 2,
             "success_threshold": 0.0, "rejected_memory": 5,
             "max_steps": None, "seed": 0},
-    description="批次分组反思 + 全量 dev 严格采纳；当前只含快更新。",
+    description="按小批样本总结成功和失败，再改说明；用另一组样本检查，均分严格提高才保留。当前只含快更新。",
     state_schema="skillopt-fast-v1",
     restore=SkillOptLoop.from_dict,
 )
@@ -191,14 +230,19 @@ BASELINE_LOOP = LoopSpec(
     ),
     factory=_baseline_factory,
     params={},
-    description="对照臂：只评 seed，不提案、不选新候选。",
+    description="用原始内容跑样本，记录改动前的分数，作为后续改动的对照。",
     state_schema="baseline-control-v1",
     restore=BaselineLoop.from_dict,
 )
 
+# 接入验收（所有搜索循环）：
+# A：LoopSpec 实现、注册、recipe、确定性 mock 测试、准备页可见、文档含来源/预算/角色/偏差。
+# B：行为质量有变化的算法，在真实样本与同一 evaluator 上做 baseline/candidate 对照。
+# C：生产加固——断点恢复、训练/评测隔离、measurements 覆盖、失败与停止路径、生产文档。
+# B/C 是待办，不阻塞 A；新循环在模块顶部加一行指向本节。
 LOOPS: Dict[str, LoopSpec] = {
     spec.id: spec.validate()
-    for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP)
+    for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP, REAPO_LOOP)
 }
 
 

@@ -1,0 +1,701 @@
+# -*- coding: utf-8 -*-
+"""本地实验准备桥：配置读写校验、Seed、样本、材料、生效值、生成与记录链路。"""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import rsi_prep as prep  # noqa: E402
+from evolve.experiment_session import ExperimentSession  # noqa: E402
+from evolve.experiment_spec import ExperimentSpec  # noqa: E402
+from evolve.store import open_store  # noqa: E402
+
+SAMPLE = """\
+id: S-1
+status: active
+object_type: diagnosis
+origin: core
+purpose: regression
+source: github/example/repo#1
+input:
+  title: 路由命中测试样本
+expected:
+  resolution: 修复路由
+"""
+
+SKILL = """\
+---
+name: diagnose
+description: 诊断
+---
+
+# Diagnose
+
+## 路由
+
+路由提示与追问顺序。
+"""
+
+BIG_SKILL = SKILL * 30
+
+
+def run_cli(*args):
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / "evolve.py"), *args],
+                          capture_output=True, text=True, encoding="utf-8",
+                          cwd=str(ROOT))
+
+
+class PrepTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.base = self.root / ".s2-replay" / "evolve"
+        self.base.mkdir(parents=True)
+        shutil.copy(ROOT / "sleuth.config.yaml", self.root / "sleuth.config.yaml")
+        shutil.copytree(ROOT / "config" / "rsi", self.root / "config" / "rsi")
+        skill = self.root / "skills" / "diagnose" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(SKILL, encoding="utf-8")
+        sample = self.root / "eval" / "samples" / "S-1.yaml"
+        sample.parent.mkdir(parents=True)
+        sample.write_text(SAMPLE, encoding="utf-8")
+
+    def draft(self, **overrides):
+        data = {
+            "experimentName": "prep-gepa-test",
+            "target": "skill",
+            "component": "diagnose.routing_hints",
+            "loop": "gepa",
+            "recipe": "gepa-default",
+            "control": False,
+            "evalRole": "eval",
+            "goal": "验证路由提示改写",
+            "userRules": ["不修改 phase 与工具"],
+            "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md",
+                     "start": 1, "end": 6, "text": SKILL},
+            "samples": {"eval": ["S-1"]},
+            "override": {"params": {"population": 2},
+                         "budget": {"target_runs": 4}, "seed": 0},
+        }
+        data.update(overrides)
+        return data
+
+    def test_bootstrap_lists_native_surfaces(self):
+        data = prep.action_bootstrap(self.root, self.base)
+        self.assertTrue(data["ok"])
+        self.assertEqual([item["id"] for item in data["loops"]],
+                         ["baseline", "gepa", "loo", "reapo", "skillopt"])
+        self.assertIn("gepa-default", [item["id"] for item in data["recipes"]])
+        self.assertIn("reapo-default", [item["id"] for item in data["recipes"]])
+        self.assertEqual(data["proposalPolicies"][0]["id"], "alphaevolve")
+        self.assertIn("skill", [item["id"] for item in data["targets"]])
+        self.assertIn("diagnose.routing_hints",
+                      [item["id"] for item in data["regions"]])
+        self.assertEqual([item["id"] for item in data["samples"]], ["S-1"])
+        self.assertEqual(data["defaults"]["target"], "skill")
+
+    def test_global_validate_save_conflict_and_backup(self):
+        current = prep.action_read(self.root, self.base, {"kind": "global"})
+        self.assertTrue(current["exists"])
+        bad = prep.action_validate(self.root, self.base,
+                                   {"kind": "global", "text": "schema: ["})
+        self.assertFalse(bad["ok"])
+        text = current["text"] + "\n# prep 测试注释\n"
+        good = prep.action_validate(self.root, self.base,
+                                    {"kind": "global", "text": text})
+        self.assertTrue(good["ok"])
+        conflict = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": text, "expectedSha": "stale"})
+        self.assertFalse(conflict["ok"])
+        self.assertTrue(conflict["conflict"])
+        blind = prep.action_save(self.root, self.base, {"kind": "global", "text": text})
+        self.assertFalse(blind["ok"])
+        self.assertTrue(blind["conflict"])
+        saved = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": text, "expectedSha": current["sha256"]})
+        self.assertTrue(saved["ok"])
+        self.assertEqual((self.root / "sleuth.config.yaml")
+                         .read_text(encoding="utf-8"), text)
+        self.assertTrue(saved["backup"])
+        self.assertTrue((self.root / saved["backup"]).is_file())
+
+    def test_recipe_validate_save_and_backup(self):
+        current = prep.action_read(self.root, self.base,
+                                   {"kind": "recipe", "id": "gepa-default"})
+        text = current["text"].replace("population: 4", "population: 2")
+        self.assertNotEqual(text, current["text"])
+        result = prep.action_save(self.root, self.base, {
+            "kind": "recipe", "id": "gepa-default",
+            "text": text, "expectedSha": current["sha256"]})
+        self.assertTrue(result["ok"])
+        self.assertIn("population: 2",
+                      (self.root / "config" / "rsi" / "recipes"
+                       / "gepa-default.yaml").read_text(encoding="utf-8"))
+        bad = prep.action_validate(self.root, self.base, {
+            "kind": "recipe", "id": "gepa-default",
+            "text": "id: gepa-default\nloop: nope\n"})
+        self.assertFalse(bad["ok"])
+
+    def test_validate_recipe_rejects_path_like_id(self):
+        config = self.root / "sleuth.config.yaml"
+        before = config.read_text(encoding="utf-8")
+        bad = prep.action_validate(self.root, self.base, {
+            "kind": "recipe", "id": "../sleuth.config",
+            "text": "id: x\nloop: gepa\n"})
+        self.assertFalse(bad["ok"])
+        self.assertEqual(config.read_text(encoding="utf-8"), before)
+        bad_abs = prep.action_validate(self.root, self.base, {
+            "kind": "recipe", "id": str(self.root / "evil"),
+            "text": "id: evil\nloop: gepa\n"})
+        self.assertFalse(bad_abs["ok"])
+        self.assertFalse((self.root / "evil.yaml").exists())
+
+    def test_seed_read_slice_and_outside_root(self):
+        data = prep.action_read(self.root, self.base, {
+            "kind": "seed", "path": "skills/diagnose/SKILL.md",
+            "target": "skill", "component": "diagnose.routing_hints"})
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["allowed"])
+        sliced = prep.action_seed_slice(self.root, self.base, {
+            "path": "skills/diagnose/SKILL.md", "start": 1, "end": 3,
+            "target": "skill", "component": "diagnose.routing_hints"})
+        self.assertEqual(sliced["start"], 1)
+        self.assertIn("name: diagnose", sliced["text"])
+        with self.assertRaises(prep.PrepError):
+            prep.action_read(self.root, self.base,
+                             {"kind": "seed", "path": "../outside.md"})
+
+    def test_effective_layers_and_override(self):
+        data = prep.action_effective(self.root, self.base,
+                                     {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["loop"], "gepa")
+        self.assertEqual(data["params"]["population"], 2)
+        self.assertEqual(data["budget"]["target_runs"], 4)
+        sources = {row["key"]: row["source"] for row in data["paramDetail"]}
+        self.assertEqual(sources["population"], "本次实验覆盖")
+        population = next(row for row in data["paramDetail"]
+                          if row["key"] == "population")
+        self.assertGreaterEqual(len(population["layers"]), 3)
+        # recipe 优先：显式 recipe 时 policy.experiment.loops 不再叠加；不用 recipe 才读它。
+        config = yaml.safe_load((self.root / "sleuth.config.yaml")
+                                .read_text(encoding="utf-8"))
+        config["evolution"]["policy"]["experiment"]["loops"] = {
+            "gepa": {"params": {"population": 9}, "budget": {"target_runs": 9}},
+        }
+        (self.root / "sleuth.config.yaml").write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+            encoding="utf-8")
+        no_override = self.draft(override={"params": {}, "budget": {}, "seed": 0})
+        with_recipe = prep.action_effective(self.root, self.base,
+                                            {"draft": no_override})
+        self.assertEqual(with_recipe["params"]["population"], 4)
+        without_recipe = prep.action_effective(
+            self.root, self.base, {"draft": self.draft(
+                recipe="", override={"params": {}, "budget": {}, "seed": 0})})
+        self.assertEqual(without_recipe["params"]["population"], 9)
+        self.assertEqual(without_recipe["budget"]["target_runs"], 9)
+        bad = prep.action_effective(self.root, self.base, {
+            "draft": self.draft(override={"params": {"nope": 1}})})
+        self.assertFalse(bad["ok"])
+
+    def test_materials_ready_and_missing(self):
+        data = prep.action_materials(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["summary"]["blocked"], 0)
+        self.assertTrue(data["summary"]["ready"])
+        missing = prep.action_materials(self.root, self.base, {
+            "draft": self.draft(seed={}, samples={})})
+        ids = {row["id"]: row["status"] for row in missing["materials"]}
+        # 种子还能从现有文件选，因此是 convertible 而不是 missing。
+        self.assertEqual(ids["seed"], "convertible")
+        self.assertEqual(ids["eval"], "missing")
+
+    def test_protocol_items(self):
+        data = prep.action_protocol(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        ids = {item["id"] for item in data["items"]}
+        self.assertIn("goal", ids)
+        self.assertIn("object", ids)
+        self.assertIn("user-0", ids)
+        self.assertGreater(data["counts"]["enforced"], 0)
+
+    def test_generate_bundle_and_spec(self):
+        data = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"], data.get("errors"))
+        bundle = self.root / data["dir"]
+        spec = yaml.safe_load((bundle / "experiment.yaml").read_text(encoding="utf-8"))
+        ExperimentSpec.from_dict(spec).validate()
+        self.assertEqual(spec["target"], "skill")
+        self.assertEqual(spec["component"], "diagnose.routing_hints")
+        self.assertEqual(spec["arms"][0]["loop"], "gepa")
+        self.assertEqual(spec["samples"]["eval"], ["S-1"])
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema"], "rsi-prep-v1")
+        self.assertEqual(manifest["seedSha256"], prep.sha256_text(SKILL))
+        self.assertTrue((bundle / "AGENT-TASK.md").is_file())
+        self.assertIn("实验任务", data["task"])
+        self.assertIn("arms init", data["commands"]["init"])
+
+    def test_list_and_load_prep_bundle(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        listed = prep.action_preps(self.root, self.base)
+        self.assertTrue(listed["ok"])
+        row = next(item for item in listed["preps"]
+                   if item["id"] == "prep-gepa-test")
+        self.assertEqual(row["kind"], "experiment")
+        self.assertEqual(row["loop"], "gepa")
+        self.assertFalse(row["broken"])
+        loaded = prep.action_prep_load(self.root, self.base, {"id": "prep-gepa-test"})
+        self.assertTrue(loaded["ok"], loaded.get("errors"))
+        draft = loaded["draft"]
+        self.assertEqual(draft["loop"], "gepa")
+        self.assertEqual(draft["recipe"], "gepa-default")
+        self.assertEqual(draft["samples"]["eval"], ["S-1"])
+        self.assertEqual(draft["goal"], "验证路由提示改写")
+        self.assertEqual(draft["userRules"], ["不修改 phase 与工具"])
+        self.assertIn("-reuse-", draft["experimentName"])
+        self.assertIn("实验任务", loaded["package"]["task"])
+        self.assertIn("arms init", loaded["package"]["commands"]["init"])
+
+    def test_list_and_load_policy_bundle(self):
+        scenario = self.root / "scenario.json"
+        scenario.write_text(json.dumps({
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "samples": ["S-1"],
+            "candidates": [{
+                "draft": {
+                    "target_kind": "skill",
+                    "target_component": "diagnose.routing_hints",
+                    "summary": "candidate",
+                    "expected": "路由命中",
+                    "risk": "无",
+                    "rollback": "恢复原文",
+                    "change": {"files": ["skills/diagnose/SKILL.md"],
+                               "diff": "+ 路由提示"},
+                },
+                "scores": {"S-1": 1, "objective": 1, "correct": 1},
+            }],
+            "alphaevolve": {"objective": "objective", "correctness": "correct",
+                            "dimensions": {}, "seed": 0},
+        }), encoding="utf-8")
+        draft = self.draft(algorithmKind="policy", policyId="alphaevolve",
+                           scenarioPath="scenario.json", loop="", recipe="",
+                           seed={}, samples={})
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        listed = prep.action_preps(self.root, self.base)
+        row = next(item for item in listed["preps"]
+                   if item["id"] == generated["id"])
+        self.assertEqual(row["kind"], "policy")
+        loaded = prep.action_prep_load(self.root, self.base,
+                                       {"id": generated["id"]})
+        self.assertTrue(loaded["ok"], loaded.get("errors"))
+        self.assertEqual(loaded["draft"]["algorithmKind"], "policy")
+        self.assertEqual(loaded["draft"]["policyId"], "alphaevolve")
+        self.assertIn("--policy alphaevolve", loaded["package"]["commands"]["run"])
+
+    def test_broken_prep_is_listed_but_not_loadable(self):
+        broken = self.base / "workspace" / "prep" / "broken-pack"
+        broken.mkdir(parents=True)
+        (broken / "AGENT-TASK.md").write_text("x", encoding="utf-8")
+        listed = prep.action_preps(self.root, self.base)
+        row = next(item for item in listed["preps"]
+                   if item["id"] == "broken-pack")
+        self.assertTrue(row["broken"])
+        loaded = prep.action_prep_load(self.root, self.base, {"id": "broken-pack"})
+        self.assertFalse(loaded["ok"])
+        self.assertTrue(loaded["errors"])
+
+    def test_reapo_prep_adds_eval_role_and_recipe(self):
+        # 固定 train 角色的循环不接受 regression/test 训练样本；用 evaluation 样本。
+        train = self.root / "eval" / "samples" / "S-1.yaml"
+        train.write_text(SAMPLE.replace("purpose: regression", "purpose: evaluation"),
+                         encoding="utf-8")
+        sample = self.root / "eval" / "samples" / "S-2.yaml"
+        sample.write_text(SAMPLE.replace("id: S-1", "id: S-2").replace(
+            "purpose: regression", "purpose: evaluation").replace(
+            "github/example/repo#1", "github/example/repo#2"), encoding="utf-8")
+        draft = self.draft(loop="reapo", recipe="reapo-default",
+                           samples={"train": ["S-1"], "eval": ["S-2"]},
+                           override={"params": {}, "budget": {"target_runs": 3},
+                                     "seed": 0})
+        effective = prep.action_effective(self.root, self.base, {"draft": draft})
+        self.assertTrue(effective["ok"], effective.get("errors"))
+        self.assertEqual(effective["loop"], "reapo")
+        self.assertEqual(effective["params"]["rounds"], 3)
+        materials = prep.action_materials(self.root, self.base, {"draft": draft})
+        ids = {row["id"]: row["status"] for row in materials["materials"]}
+        self.assertEqual(ids["train"], "prepared")
+        self.assertEqual(ids["eval"], "prepared")
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        spec = yaml.safe_load((self.root / generated["files"]["experiment"])
+                              .read_text(encoding="utf-8"))
+        self.assertEqual(spec["arms"][0]["loop"], "reapo")
+        self.assertEqual(spec["arms"][0]["recipe"], "reapo-default")
+        self.assertIn("--kind optimize", generated["commands"]["applyOptimize"])
+
+    def test_reapo_prep_rejects_regression_train_sample(self):
+        eval_sample = self.root / "eval" / "samples" / "S-2.yaml"
+        eval_sample.write_text(SAMPLE.replace("id: S-1", "id: S-2").replace(
+            "purpose: regression", "purpose: evaluation").replace(
+            "github/example/repo#1", "github/example/repo#2"), encoding="utf-8")
+        draft = self.draft(loop="reapo", recipe="reapo-default",
+                           samples={"train": ["S-1"], "eval": ["S-2"]},
+                           override={"params": {}, "budget": {"target_runs": 3},
+                                     "seed": 0})
+        result = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("regression" in item or "隔离" in item
+                            for item in result["errors"]))
+
+    def test_generate_policy_snapshot_commands_and_no_overwrite(self):
+        first = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(first["ok"], first.get("errors"))
+        bundle = self.root / first["dir"]
+        self.assertTrue((bundle / "policy.yaml").is_file())
+        self.assertIn("--policy", first["commands"]["init"])
+        self.assertIn("--kind reflect", first["commands"]["applyReflect"])
+        self.assertIn("--kind merge", first["commands"]["applyMerge"])
+        self.assertIn("--actor", first["commands"]["handoff"])
+        self.assertIn("--samples <样本文件路径>", first["commands"]["handoff"])
+        again = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertFalse(again["ok"])
+        self.assertTrue(again.get("exists"))
+        (bundle / "state.json").write_text("{}", encoding="utf-8")
+        forced = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(overwrite=True)})
+        self.assertTrue(forced["ok"], forced.get("errors"))
+        self.assertFalse((bundle / "state.json").exists())
+
+    def test_generate_rejects_test_purpose_sample(self):
+        path = self.root / "eval" / "samples" / "T-9.yaml"
+        path.write_text(SAMPLE.replace("id: S-1", "id: T-9")
+                        .replace("purpose: regression", "purpose: test"),
+                        encoding="utf-8")
+        draft = self.draft(samples={"eval": ["T-9"]})
+        result = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("test" in item for item in result["errors"]))
+
+    def test_generate_non_native_policy_card(self):
+        scenario = {
+            "target_kind": "skill",
+            "samples": ["S-1"],
+            "candidates": [{
+                "draft": {
+                    "target_kind": "skill",
+                    "target_component": "diagnose.routing_hints",
+                    "summary": "candidate",
+                    "expected": "路由命中",
+                    "risk": "无",
+                    "rollback": "恢复原文",
+                    "change": {"files": ["skills/diagnose/SKILL.md"],
+                               "diff": "+ 路由提示"},
+                },
+                "scores": {"S-1": 1, "objective": 1, "correct": 1},
+            }],
+        }
+        (self.root / "scenario.json").write_text(
+            json.dumps(scenario), encoding="utf-8")
+        draft = self.draft(algorithmKind="policy", policyId="alphaevolve",
+                           scenarioPath="scenario.json", loop="", recipe="",
+                           seed={}, samples={})
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        self.assertEqual(generated["kind"], "policy")
+        self.assertIn("scenario.json", generated["files"]["scenario"])
+        self.assertIn("--policy alphaevolve", generated["commands"]["run"])
+        self.assertIn("AGENT-TASK", generated["files"]["task"])
+
+    def test_generate_rejects_missing_materials(self):
+        data = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(seed={}, samples={})})
+        self.assertFalse(data["ok"])
+        self.assertTrue(any("样本" in item or "候选文本" in item
+                            for item in data["errors"]))
+
+    def test_generate_and_record_chain(self):
+        """从生成的 spec 建状态、确定性驱动、写搜索记录，再经 open_store 读出。"""
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        spec_path = self.root / generated["files"]["experiment"]
+        state = self.root / "chain-state.json"
+        policy_path = self.root / generated["files"]["policy"]
+        init = run_cli("experiment", "arms", "init", "--spec", str(spec_path),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(policy_path))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        data = json.loads(state.read_text(encoding="utf-8"))
+        session = ExperimentSession.from_dict(data)
+
+        def scorer(action):
+            if action["kind"] == "evaluate":
+                return {"score": 0.2, "feedback": ""}
+            if action["kind"] == "reflect":
+                return {"text": "better routing text"}
+            if action["kind"] == "merge":
+                return {"text": action["proposals"][0]}
+            raise AssertionError(action["kind"])
+
+        for _ in range(500):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            session.apply(pending, scorer(pending["action"]))
+        state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+        result = run_cli("experiment", "arms", "result", "--state", str(state),
+                         "--root", str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        store = open_store(self.base)
+        events = [row for row in store.read("experiment")
+                  if (row.get("data") or {}).get("phase") == "search"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["experiment_id"], "prep-gepa-test")
+        self.assertTrue(events[0]["data"]["candidates"])
+
+    def test_runs_lists_in_progress_prepared_run(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        spec_path = self.root / generated["files"]["experiment"]
+        policy_path = self.root / generated["files"]["policy"]
+        state = bundle / "state.json"
+        init = run_cli("experiment", "arms", "init", "--spec", str(spec_path),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(policy_path), "--actor", "alice",
+                       "--purpose", "跑一轮 gepa")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        run = json.loads((bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(run["schema"], "rsi-run-registration-v1")
+        self.assertEqual(run["prep_id"], "prep-gepa-test")
+        self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["prep"]["id"],
+                         "prep-gepa-test")
+
+        # 走两步再留一个 pending：面板据此区分正在跑哪一臂、等的是哪类动作。
+        session = ExperimentSession.from_dict(
+            json.loads(state.read_text(encoding="utf-8")))
+        for _ in range(2):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            action = pending["action"]
+            result = ({"score": 0.2, "feedback": ""} if action["kind"] == "evaluate"
+                      else {"text": "更好的路由提示"})
+            session.apply(pending, result)
+        self.assertTrue(session.next_action().get("action"))
+        state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
+                         encoding="utf-8")
+
+        data = prep.action_runs(self.root, self.base)
+        self.assertEqual(data["source"]["base"], str(self.base))
+        self.assertTrue(data["generated_at"].endswith("+00:00"))
+        self.assertEqual(len(data["runs"]), 1)
+        row = data["runs"][0]
+        self.assertEqual(row["prepId"], "prep-gepa-test")
+        self.assertEqual(Path(row["state"]), state.resolve())
+        self.assertEqual(row["phase"], "arm")
+        self.assertEqual(row["arm"], "gepa")
+        self.assertEqual(row["loop"], "gepa")
+        self.assertEqual(row["armIndex"], 0)
+        self.assertEqual(row["armCount"], 1)
+        self.assertEqual(row["pendingKind"], "evaluate")
+        self.assertGreaterEqual(row["decisions"], 1)
+        self.assertEqual(row["budget"],
+                         {"gepa": {"target_runs": 4, "worker_calls": None}})
+        self.assertEqual(row["datasetRoles"], {"eval": ["S-1"]})
+        self.assertEqual(row["target"], "skill")
+        self.assertEqual(row["component"], "diagnose.routing_hints")
+        self.assertIsInstance(row["startedEpoch"], float)
+        self.assertIsNone(row["stateError"])
+        self.assertIsNone(row["finishedAt"])
+        self.assertIsNone(row["eventId"])
+
+    def test_runs_reports_state_outside_checkout_and_skips_broken_run(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        run = {
+            "schema": "rsi-run-registration-v1",
+            "prep_id": "prep-gepa-test",
+            "spec": str((bundle / "experiment.yaml").resolve()),
+            "state": str(Path(outside.name) / "state.json"),
+            "decisions": "",
+            "root": str(self.root),
+            "started_at": "2026-12-09T01:02:03+00:00",
+            "finished_at": None,
+            "event_id": None,
+            "stop_reason": None,
+        }
+        (bundle / "run.json").write_text(json.dumps(run), encoding="utf-8")
+        broken = self.base / "workspace" / "prep" / "prep-broken"
+        broken.mkdir(parents=True)
+        (broken / "run.json").write_text("{not json", encoding="utf-8")
+
+        data = prep.action_runs(self.root, self.base)
+        self.assertEqual(len(data["runs"]), 1)
+        row = data["runs"][0]
+        self.assertEqual(row["phase"], "unknown")
+        self.assertIn("不在检出", row["stateError"])
+        self.assertEqual(row["decisions"], 0)
+
+
+class ValidationPrepTest(PrepTest):
+    def _state(self, candidate_id="c1", text=None):
+        bundle = self.base / "workspace" / "prep" / "demo"
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / "manifest.json").write_text(json.dumps({"id": "demo"}), encoding="utf-8")
+        state = {
+            "candidates": [
+                {"id": "seed", "text": SKILL},
+                {"id": candidate_id, "text": text or SKILL},
+            ]
+        }
+        (bundle / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        return bundle
+
+    def test_candidate_read_finds_state_text_and_target_file(self):
+        self._state(text=SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=SKILL):
+            data = prep.action_candidate_read(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123", "textDigest": prep.sha256_text(SKILL),
+            })
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["text"], SKILL)
+        self.assertTrue(data["digestMatch"])
+        self.assertEqual(data["textKind"], "hint")
+        self.assertEqual(data["file"], "skills/diagnose/SKILL.md")
+        self.assertIn("workspace/prep/demo/state.json", data["statePath"])
+
+    def test_candidate_read_classifies_full_text(self):
+        self._state(text=BIG_SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=BIG_SKILL):
+            data = prep.action_candidate_read(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123", "textDigest": prep.sha256_text(BIG_SKILL),
+            })
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["textKind"], "full")
+
+    def test_candidate_read_flags_digest_mismatch_and_missing_state(self):
+        self._state(text=SKILL)
+        bad = prep.action_candidate_read(self.root, self.base, {
+            "experimentId": "demo", "candidateId": "c1",
+            "target": "skill", "component": "diagnose.routing_hints",
+            "textDigest": "deadbeef",
+        })
+        self.assertFalse(bad["ok"])
+        self.assertEqual(bad["reason"], "digest_mismatch")
+        missing = prep.action_candidate_read(self.root, self.base, {
+            "experimentId": "no-such", "candidateId": "c1",
+        })
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["reason"], "state_missing")
+
+    def test_validation_save_writes_proposal_and_instruction(self):
+        self._state(text=BIG_SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=BIG_SKILL):
+            data = prep.action_validation_save(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "candidateText": BIG_SKILL + "\n# candidate\n",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123", "confirmFull": True,
+                "summary": "验证路由提示改动", "expected": "路由命中提升",
+                "risk": "低", "rollback": "恢复原 skill",
+                "samples": ["eval/samples/S-1.yaml"],
+            })
+        self.assertTrue(data["ok"], data)
+        bundle = self.root / data["dir"]
+        proposal = json.loads((bundle / "proposal.json").read_text(encoding="utf-8"))
+        self.assertEqual(proposal["candidate"]["old_text"], BIG_SKILL)
+        self.assertEqual(proposal["candidate"]["file"], "skills/diagnose/SKILL.md")
+        self.assertTrue((bundle / "validation.json").is_file())
+        self.assertTrue((bundle / "AGENT-TASK.md").is_file())
+        self.assertIn("experiment flow", data["command"])
+        self.assertIn("--source-experiment-id", data["command"])
+
+    def test_validation_task_read_and_finalize_round_trip(self):
+        self._state(text=SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=SKILL):
+            task = prep.action_validation_task(self.root, self.base, {
+                "id": "hint-demo",
+                "experimentId": "demo", "runId": "demo/gepa", "candidateId": "c1",
+                "text": SKILL, "textDigest": prep.sha256_text(SKILL),
+                "target": "skill", "component": "diagnose.routing_hints",
+                "sourceRevision": "abc123",
+                "samples": ["eval/samples/S-1.yaml"],
+            })
+        self.assertTrue(task["ok"], task)
+        bundle = self.root / task["dir"]
+        self.assertTrue((bundle / "hint.json").is_file())
+        self.assertTrue((bundle / "AGENT-TASK.md").is_file())
+        proposal = {
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "summary": "扩写后的路由候选",
+            "expected": "路由命中提升",
+            "risk": "低",
+            "rollback": "恢复原文件",
+            "candidate": {
+                "candidate_id": "hint-c1",
+                "target_kind": "skill",
+                "target_component": "diagnose.routing_hints",
+                "region": "diagnose.routing_hints",
+                "skill": "diagnose",
+                "file": "skills/diagnose/SKILL.md",
+                "action": "modify",
+                "old_text": BIG_SKILL,
+                "new_text": BIG_SKILL + "\n# derived candidate\n",
+                "base_rev": "abc123",
+            },
+        }
+        (bundle / "proposal.json").write_text(
+            json.dumps(proposal, ensure_ascii=False), encoding="utf-8")
+        read = prep.action_validation_read(self.root, self.base, {"id": "hint-demo"})
+        self.assertTrue(read["ok"], read)
+        self.assertEqual(read["candidate"]["candidate_id"], "hint-c1")
+        final = prep.action_validation_finalize(self.root, self.base, {
+            "id": "hint-demo", "samples": ["eval/samples/S-1.yaml"],
+        })
+        self.assertTrue(final["ok"], final)
+        self.assertTrue((bundle / "validation.json").is_file())
+        self.assertIn("experiment flow", final["command"])
+        stored = json.loads((bundle / "validation.json").read_text(encoding="utf-8"))
+        self.assertIn("derivedFromHint", stored)
+
+    def test_validation_save_rejects_hint_text(self):
+        self._state(text=SKILL)
+        with mock.patch.object(prep, "_git_show", return_value=SKILL):
+            data = prep.action_validation_save(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "candidateText": SKILL, "target": "skill",
+                "component": "diagnose.routing_hints", "sourceRevision": "abc123",
+                "summary": "s", "expected": "e", "risk": "r", "rollback": "b",
+                "samples": ["eval/samples/S-1.yaml"], "confirmFull": True,
+            })
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["reason"], "candidate_text_not_full")
+
+
+if __name__ == "__main__":
+    unittest.main()

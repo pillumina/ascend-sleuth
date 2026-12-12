@@ -43,6 +43,20 @@ class SampleStoreTestBase(unittest.TestCase):
 
 
 class LifecycleTest(SampleStoreTestBase):
+    def test_numeric_yaml_id_is_read_as_string(self):
+        data = {
+            "id": 13934, "status": "active", "object_type": "diagnosis",
+            "origin": "core", "purpose": "regression",
+            "source": "github/example/repo#13934",
+            "input": {"title": "数字 id 样本"},
+            "expected": {"resolution": "修复"},
+        }
+        self.write_raw(data)
+        sample = self.store.require("13934")
+        self.assertEqual(sample.id, "13934")
+        self.assertIsInstance(sample.id, str)
+        self.assertEqual([item.id for item in self.store.read_all()], ["13934"])
+
     def test_new_writes_candidate_yaml_under_gitignored_runtime_dir(self):
         self.create()
         path = self.store.samples_dir / "S-1.yaml"

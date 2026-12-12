@@ -205,7 +205,8 @@ class Sample:
             raise ContractError(f"unknown sample field(s): {', '.join(sorted(unknown))}")
         try:
             sample = cls(
-                id=data.get("id", ""),
+                # id 同时是文件名与引用键；YAML 里 ``id: 13934`` 会读成 int，统一转字符串。
+                id=str(data.get("id") or ""),
                 status=data.get("status", "candidate"),
                 object_type=data.get("object_type", "diagnosis"),
                 origin=data.get("origin", "field"),

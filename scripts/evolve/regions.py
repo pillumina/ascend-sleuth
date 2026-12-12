@@ -109,3 +109,18 @@ def recommend(components: Dict[str, Dict[str, int]]) -> List[Dict[str, object]]:
                 "description": region.description,
             })
     return sorted(scored, key=lambda item: (-item["hard"], -item["events"], item["region"]))
+
+
+def region_files(spec: RegionSpec) -> List[str]:
+    """区域落到哪些文件或目录；只做静态映射，不读文件系统。"""
+    if spec.paths:
+        return list(spec.paths)
+    if spec.target_kind == "knowledge":
+        return ["references/" if "reference" in spec.id else "knowledge/"]
+    return [f"skills/{spec.skill}/SKILL.md"]
+
+
+def region_detail(spec: RegionSpec) -> Dict[str, object]:
+    """给界面与实验配置用的区域说明：改哪里、边界是什么、靠哪些标记定位。"""
+    return {"description": spec.description, "files": region_files(spec),
+            "markers": list(spec.markers), "components": list(spec.components)}

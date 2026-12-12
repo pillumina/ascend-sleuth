@@ -8,6 +8,7 @@ import { apply, __test } from '../host/index.js'
 
 const listFixture = JSON.parse(readFileSync(new URL('./fixtures/list.json', import.meta.url), 'utf8'))
 const detailFixture = JSON.parse(readFileSync(new URL('./fixtures/detail.json', import.meta.url), 'utf8'))
+const compareFixture = JSON.parse(readFileSync(new URL('./fixtures/compare.json', import.meta.url), 'utf8'))
 
 function ok(text) {
   return { exitCode: 0, stdout: { text }, stderr: { text: '' } }
@@ -32,6 +33,7 @@ function makeShell(handler) {
       if (command.includes('--version')) return ok('Python 3.12.0\n')
       if (command.includes(' list ')) return ok(JSON.stringify(listFixture))
       if (command.includes(' detail ')) return ok(JSON.stringify(detailFixture))
+      if (command.includes(' compare ')) return ok(JSON.stringify(compareFixture))
       return fail(3, 'unexpected command: ' + command)
     },
   }
@@ -107,6 +109,11 @@ test('注册一条 prefix 路由并返回卸载函数', () => {
   assert.equal(typeof dispose, 'function')
   dispose()
   assert.equal(__test.SCRIPT_REL, 'scripts/rsi_observatory.py')
+  assert.ok(__test.PREP_ACTIONS.has('candidate-read'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-save'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-task'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-read'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-finalize'))
 })
 
 test('rsi-list 返回 server-response 信封与 fixture 数据', async () => {
@@ -121,7 +128,10 @@ test('rsi-list 返回 server-response 信封与 fixture 数据', async () => {
   assert.equal(body.result.value.counts.experiments, listFixture.counts.experiments)
   const listCall = shell.calls.find((call) => String(call.command).includes(' list '))
   assert.ok(listCall, '应调用桥脚本的 list')
-  assert.ok(listCall.command.endsWith('scripts/rsi_observatory.py list --json'))
+  assert.ok(listCall.command.includes('scripts/rsi_observatory.py list --json'))
+  // 面板显式绑定该检出的运行时目录，避免 worktree 与主检出各读一份。
+  assert.ok(listCall.command.includes('--base'))
+  assert.ok(listCall.command.includes('.s2-replay'))
   assert.equal(listCall.workdir, '/repo')
 })
 
@@ -134,6 +144,112 @@ test('rsi-detail 把 experimentId 作为固定参数传给桥脚本', async () =
   const detailCall = shell.calls.find((call) => String(call.command).includes(' detail '))
   assert.ok(detailCall)
   assert.ok(detailCall.command.includes('detail --experiment E-abc123 --json'))
+})
+
+test('rsi-compare 把两个实验作为固定参数传给桥脚本', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-compare', {
+    experimentA: 'E-a1', experimentB: 'E-b2',
+  })
+  assert.equal(body.result.ok, true)
+  assert.equal(body.result.value.schema, 'rsi-observatory-compare-v1')
+  const compareCall = shell.calls.find((call) => String(call.command).includes(' compare '))
+  assert.ok(compareCall)
+  assert.ok(compareCall.command.includes('compare --experiment E-a1 --experiment E-b2 --json'))
+})
+
+test('rsi-compare 拒绝非法 id 与同一个实验', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const bad = await post(registered[0], 'rsi-compare', {
+    experimentA: 'E-1; rm -rf /', experimentB: 'E-2',
+  })
+  assert.equal(bad.body.result.ok, false)
+  assert.equal(bad.body.result.error.code, 'E_ARGS')
+  const same = await post(registered[0], 'rsi-compare', {
+    experimentA: 'E-1', experimentB: 'E-1',
+  })
+  assert.equal(same.body.result.ok, false)
+  assert.equal(same.body.result.error.code, 'E_ARGS')
+  assert.equal(shell.calls.length, 0)
+})
+
+test('rsi-prep 把 payload 写临时文件并调用准备脚本', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py bootstrap')) {
+      return ok(JSON.stringify({ ok: true, loops: [] }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'bootstrap', payload: { draft: { target: 'skill' } },
+  })
+  assert.equal(body.result.ok, true)
+  assert.deepEqual(body.result.value.loops, [])
+  const prepCall = shell.calls.find((call) => String(call.command).includes('rsi_prep.py bootstrap'))
+  assert.ok(prepCall, '应调用准备脚本')
+  assert.ok(prepCall.command.includes('--payload-file'))
+  assert.ok(prepCall.command.includes('--base'))
+  assert.equal(prepCall.workdir, '/repo')
+})
+
+test('rsi-prep 放行 runs 动作并原样返回运行列表', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py runs')) {
+      return ok(JSON.stringify({ source: { base: '/repo/.s2-replay/evolve' },
+                                 generated_at: '2026-12-09T01:02:03+00:00', runs: [] }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'runs', payload: {},
+  })
+  assert.equal(body.result.ok, true)
+  assert.deepEqual(body.result.value.runs, [])
+  const runsCall = shell.calls.find((call) => String(call.command).includes('rsi_prep.py runs'))
+  assert.ok(runsCall, '应调用准备脚本的 runs 动作')
+})
+
+test('rsi-prep 放行 preps 与 prep-load 动作', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py preps')) {
+      return ok(JSON.stringify({ ok: true, preps: [] }))
+    }
+    if (String(spec.command).includes('rsi_prep.py prep-load')) {
+      return ok(JSON.stringify({ ok: true, draft: { loop: 'gepa' } }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const listed = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'preps', payload: {},
+  })
+  assert.equal(listed.body.result.ok, true)
+  const loaded = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'prep-load', payload: { id: 'gepa-routing-preview' },
+  })
+  assert.equal(loaded.body.result.ok, true)
+  assert.equal(loaded.body.result.value.draft.loop, 'gepa')
+})
+
+test('rsi-prep 拒绝未知动作与未知端点', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const unknown = await post(registered[0], 'rsi-prep', { sessionId: 's1', action: 'rm-rf' })
+  assert.equal(unknown.body.result.ok, false)
+  assert.equal(unknown.body.result.error.code, 'E_ARGS')
+  const missing = await post(registered[0], 'rsi-nope', {})
+  assert.equal(missing.body.result.ok, false)
+  assert.equal(missing.body.result.error.code, 'not-found')
 })
 
 test('experimentId 形状不对时在起子进程之前拒绝', async () => {

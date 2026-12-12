@@ -10,6 +10,8 @@
 保持 ``loo-audit-v1``，预算以单样本评测计。
 """
 
+# 接入验收见 loops/registry.py 的「接入验收」注释。
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -196,6 +198,7 @@ class LooAudit:
             "budget": self.budget.to_dict(),
             "shrink_threshold": self.shrink_threshold,
             "utilities": self.utilities(),
+            "audit_units": [unit.to_dict() for unit in self.units],
             "shrink_queue": self.shrink_queue(),
         }
 

@@ -1,0 +1,2724 @@
+#!/usr/bin/env python3
+"""rsi_prep.py —— DSH 实验台的本地准备桥。
+
+读仓库里的配置、种子与样本，按原生契约校验，写出一份实验配置包。
+写三类配置：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时实验配置包；
+验证实验的 proposal/validation 另写运行时 ``.s2-replay/evolve/workspace/validation``。
+备份与锁也落在运行时 ``.s2-replay/evolve/workspace``。它不写 RSIStore，也不调用模型。
+
+动作（host 经 ``rsi-prep`` RPC 调用）：
+  bootstrap                       算法/目标/区域/recipe/样本/配置索引
+  read        {kind,id,path}      配置文件、种子文件、样本预览
+  validate    {kind,id,text}      配置校验（不落盘）
+  save        {kind,id,text,...}  校验后原子写，带 sha 冲突检测与备份
+  seed-files  {target,component}  可作为种子的文件
+  seed-slice  {path,start,end}    按行截取种子
+  effective   {draft}             分层生效值与来源
+  materials   {draft}             材料准备状态
+  protocol    {draft}             实验约束
+  generate    {draft}             生成 ExperimentSpec、简报与命令
+  preps                           列出本地实验配置包（含策略卡与损坏包）
+  prep-load   {id}                读取实验配置包并还原成草稿
+  runs                            扫描实验配置包的运行登记，列出进行中的搜索
+  candidate-read {experimentId,candidateId,...} 从搜索 state 读候选正文与目标文件信息
+  validation-save {candidateText,...}          完整替换文本直接写 proposal/validation/AGENT-TASK
+  validation-task {text,...}                   短提示生成“扩写为 proposal”任务，不写 proposal
+  validation-read {id}                         读取 Agent 写好的 proposal.json 并校验
+  validation-finalize {id,...}                 读取 proposal 后写 validation.json 与执行指令
+
+退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _cli import main_entry  # noqa: E402
+from _fs import atomic_write_text  # noqa: E402
+from exec_log_path import log_lock  # noqa: E402
+from evolve.cli.common import guard_isolated_samples  # noqa: E402
+from evolve.evaluations.registry import get_eval_profile  # noqa: E402
+from evolve.experiment_spec import ExperimentSpec  # noqa: E402
+from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
+                          param_errors)
+from evolve.policy import load_config_policy  # noqa: E402
+from evolve.proposals import validate_draft  # noqa: E402
+from evolve.recipes import load_recipes  # noqa: E402
+from evolve.regions import REGIONS  # noqa: E402
+from evolve.samples import SampleStore, StoreError, sample_digest  # noqa: E402
+from evolve.targets.registry import TARGETS, get_target  # noqa: E402
+
+import sleuth_config as SC  # noqa: E402
+from evolve import workbench_attribution  # noqa: E402
+from evolve.trace_source import TraceSourceError  # noqa: E402
+
+PREP_SCHEMA = "rsi-prep-v1"
+VALIDATION_SCHEMA = "rsi-validation-v1"
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+TEXT_LIMIT = 4000
+SEED_LIMIT = 300_000
+CONFIG_KINDS = ("global", "recipe")
+# 非原生提案策略：只生成独立命令与任务卡，不生成 ExperimentSpec。
+PROPOSAL_POLICIES = {
+    "alphaevolve": {
+        "label": "AlphaEvolve 提案选择",
+        "description": "按正确性与目标分箱保留精英提案；用 experiment search 读场景文件。",
+    },
+}
+
+
+class PrepError(Exception):
+    def __init__(self, code: str, message: str,
+                 details: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.code = code
+        self.details = details or {}
+
+
+# ---------------------------------------------------------------- 基础工具
+
+def sha256_text(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def clip(value: Any, limit: int = TEXT_LIMIT) -> str:
+    text = str(value or "")
+    return text if len(text) <= limit else text[:limit] + "…（已截断）"
+
+
+def rel_path(root: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def inside(root: Path, raw: str) -> Path:
+    path = Path(raw)
+    if not path.is_absolute():
+        path = root / path
+    path = path.resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as exc:
+        raise PrepError("E_OUTSIDE_ROOT", f"{raw!r} 不在检出 {root} 内") from exc
+    return path
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise PrepError("E_READ", f"读不出 {path}: {exc}") from exc
+
+
+def global_path(root: Path) -> Path:
+    return root / "sleuth.config.yaml"
+
+
+def recipe_dir(root: Path) -> Path:
+    return root / "config" / "rsi" / "recipes"
+
+
+def recipe_path(root: Path, recipe_id: str) -> Path:
+    if not NAME_RE.match(recipe_id):
+        raise PrepError("E_ARGS", "recipe id 只接受字母、数字与 . _ -")
+    path = recipe_dir(root) / (recipe_id + ".yaml")
+    if not path.is_file():
+        raise PrepError("E_NOT_FOUND", f"没有 recipe {recipe_id!r}")
+    return path
+
+
+def config_root(root: Path, args: argparse.Namespace) -> Path:
+    """准备页与生成命令绑定同一个检出：默认用该检出自己的运行时目录。
+
+    这样样本、状态、搜索结果与 `experiment arms --root <检出>` 完全一致；
+    主检出与 worktree 各自独立，不和面板的展示来源错位。
+    """
+    explicit = getattr(args, "base", None)
+    if explicit:
+        return Path(explicit).resolve()
+    return root / ".s2-replay" / "evolve"
+
+
+def _dump_yaml(data: Any) -> str:
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True,
+                          default_flow_style=False)
+
+
+def _json_file(path: Optional[str]) -> Dict[str, Any]:
+    if not path:
+        return {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PrepError("E_ARGS", f"payload 读不出：{exc}") from exc
+    if not isinstance(data, dict):
+        raise PrepError("E_ARGS", "payload 必须是 JSON 对象")
+    return data
+
+
+def _git_head(root: Path) -> str:
+    from evolve.cli.common import git_revision
+    return git_revision(root)
+
+
+# ---------------------------------------------------------------- bootstrap
+
+def _loop_row(loop_id: str) -> Dict[str, Any]:
+    spec = get_loop(loop_id)
+    return {
+        "id": spec.id,
+        "version": spec.version,
+        "kind": spec.kind,
+        "targets": list(spec.targets),
+        "roles": list(spec.required_roles),
+        "params": dict(spec.params),
+        "actions": [action.to_dict() for action in spec.actions],
+        "description": spec.description,
+    }
+
+
+def _target_row(target_id: str) -> Dict[str, Any]:
+    spec = TARGETS[target_id]
+    try:
+        profile = get_eval_profile(spec.eval_profile_id)
+        eval_ready = bool(profile.implemented)
+        eval_label = profile.label
+    except Exception:
+        eval_ready = False
+        eval_label = spec.eval_profile_id
+    return {
+        "id": spec.id,
+        "description": spec.description,
+        "changeSurface": spec.change_surface,
+        "evalProfile": spec.eval_profile_id,
+        "evalLabel": eval_label,
+        "evalReady": eval_ready,
+        "authority": spec.authority,
+        "allowedPaths": list(spec.allowed_paths),
+        "forbiddenPaths": list(spec.forbidden_paths),
+        "requiredChecks": list(spec.required_checks),
+        "defaultAlgorithm": spec.default_algorithm,
+    }
+
+
+def _sample_row(root: Path, store: SampleStore, sample: Any) -> Dict[str, Any]:
+    local = store.path_for(sample.id)
+    core = store.core_path_for(sample.id)
+    source = "runtime" if local.is_file() else ("core" if core.is_file() else "unknown")
+    path = local if source == "runtime" else core
+    title = str((sample.input or {}).get("title")
+                or (sample.input or {}).get("phenomenon") or "")
+    return {
+        "id": sample.id,
+        "status": sample.status,
+        "purpose": sample.purpose,
+        "objectType": sample.object_type,
+        "sourceKind": source,
+        "path": rel_path(root, path) if path.is_file() else "",
+        "title": clip(title, 160),
+    }
+
+
+def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
+    warnings: List[str] = []
+    config: Dict[str, Any] = {}
+    try:
+        config = SC.load_config(root)
+    except Exception as exc:
+        warnings.append(f"配置读不出：{exc}")
+    policy: Dict[str, Any] = {}
+    try:
+        policy = load_config_policy(config) if config else {}
+    except Exception as exc:
+        warnings.append(f"策略解析失败：{exc}")
+
+    loops = []
+    for loop_id in loop_ids():
+        try:
+            loops.append(_loop_row(loop_id))
+        except Exception as exc:
+            warnings.append(f"loop {loop_id}: {exc}")
+    recipes = []
+    try:
+        recipes = [recipe.to_dict() for recipe in load_recipes(root).values()]
+    except Exception as exc:
+        warnings.append(f"recipe 读不出：{exc}")
+    targets = [_target_row(target_id) for target_id in sorted(TARGETS)]
+    regions = [
+        {"id": region.id, "skill": region.skill, "targetKind": region.target_kind,
+         "components": list(region.components), "paths": list(region.paths),
+         "markers": list(region.markers), "description": region.description}
+        for region in REGIONS.values()
+    ]
+    samples: List[Dict[str, Any]] = []
+    try:
+        store = SampleStore(base=base)
+        for sample in store.read_all():
+            samples.append(_sample_row(root, store, sample))
+    except (StoreError, OSError) as exc:
+        warnings.append(f"样本库读不出：{exc}")
+
+    cpath = global_path(root)
+    return {
+        "ok": True,
+        "schema": PREP_SCHEMA,
+        "root": str(root),
+        "base": str(base),
+        "head": _git_head(root),
+        "loops": loops,
+        "recipes": recipes,
+        # 提案搜索策略不是 LoopSpec，不能写进 arms arm；这里只给入口与命令。
+        "proposalPolicies": [
+            {
+                "id": policy_id,
+                "label": item["label"],
+                "description": item["description"],
+                "command": "python scripts/evolve.py experiment search "
+                           "--root <检出> --scenario <scenario.json> --policy " + policy_id,
+            }
+            for policy_id, item in PROPOSAL_POLICIES.items()
+        ],
+        "targets": targets,
+        "regions": regions,
+        "defaults": {
+            "target": (policy.get("experiment") or {}).get("target") or "skill",
+            "loop": (policy.get("experiment") or {}).get("loop") or "",
+            "recipe": (policy.get("experiment") or {}).get("recipe") or "",
+        },
+        "config": {"path": rel_path(root, cpath)},
+        "sampleSources": _sample_sources(root, base),
+        "samples": samples,
+        "warnings": warnings,
+    }
+
+
+def _policy_summary(policy: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "experiment": policy.get("experiment") or {},
+        "objective": policy.get("objective") or {},
+        "decision": policy.get("decision") or {},
+        "samples": policy.get("samples") or {},
+        "cost": policy.get("cost") or {},
+        "autonomy": policy.get("autonomy") or {},
+        "rubrics": policy.get("rubrics") or {},
+    }
+
+
+def _sample_sources(root: Path, base: Path) -> List[Dict[str, Any]]:
+    store = SampleStore(base=base)
+    runtime = store.samples_dir
+    core = store.core_dir
+    return [
+        {"id": "runtime", "label": "运行时样本库", "path": rel_path(root, runtime),
+         "exists": runtime.is_dir(),
+         "count": len(list(runtime.glob("*.yaml"))) if runtime.is_dir() else 0},
+        {"id": "core", "label": "仓库 core 样本", "path": rel_path(root, core),
+         "exists": core.is_dir(),
+         "count": len(list(core.glob("*.yaml"))) if core.is_dir() else 0},
+    ]
+
+
+# ---------------------------------------------------------------- 读文件
+
+def config_document(text):
+    try:
+        value = yaml.safe_load(text) or {}
+        return value if isinstance(value, dict) else None
+    except yaml.YAMLError:
+        return None
+
+
+def config_text(payload):
+    if "document" in payload:
+        if not isinstance(payload["document"], dict):
+            raise PrepError("E_ARGS", "配置表单必须是对象")
+        return _dump_yaml(payload["document"])
+    return str(payload.get("text") or "")
+
+
+def action_config_render(root, base, payload):
+    text = config_text(payload)
+    document = config_document(text)
+    if document is None:
+        raise PrepError("E_CONFIG", "YAML 不是有效的配置对象，请在原文中修正")
+    return {"ok": True, "text": text, "document": document}
+
+
+def action_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(payload.get("kind") or "")
+    if kind == "global":
+        path = global_path(root)
+        text = read_text(path) if path.is_file() else ""
+        return {"ok": True, "kind": kind, "path": rel_path(root, path),
+                "exists": path.is_file(), "text": text, "document": config_document(text), "sha256": sha256_text(text)}
+    if kind == "recipe":
+        path = recipe_path(root, str(payload.get("id") or ""))
+        text = read_text(path)
+        return {"ok": True, "kind": kind, "id": payload.get("id"),
+                "path": rel_path(root, path), "exists": True,
+                "text": text, "document": config_document(text), "sha256": sha256_text(text)}
+    if kind == "pipelines":
+        path = root / "config" / "rsi" / "pipelines.yaml"
+        text = read_text(path) if path.is_file() else ""
+        return {"ok": True, "kind": kind, "path": rel_path(root, path),
+                "exists": path.is_file(), "text": text, "sha256": sha256_text(text)}
+    if kind == "seed":
+        path = inside(root, str(payload.get("path") or ""))
+        if not path.is_file():
+            raise PrepError("E_NOT_FOUND", f"没有这个文件：{payload.get('path')}")
+        relative = rel_path(root, path)
+        if any(part.startswith(".") for part in Path(relative).parts):
+            raise PrepError("E_SEED_SCOPE", "种子预览不接受隐藏目录或 .git/.s2-replay 内的文件")
+        target = str(payload.get("target") or "")
+        component = str(payload.get("component") or "")
+        allowed, why = _seed_allowed(root, target, component, path)
+        if not allowed:
+            raise PrepError("E_SEED_SCOPE", why)
+        raw = path.read_bytes()
+        if len(raw) > SEED_LIMIT:
+            raise PrepError("E_TOO_LARGE",
+                            f"种子文件超过 {SEED_LIMIT} 字节；先截取需要的行区间")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PrepError("E_READ", f"种子文件不是 UTF-8：{exc}") from exc
+        lines = text.splitlines()
+        return {"ok": True, "kind": kind, "path": relative,
+                "text": text, "lines": len(lines), "bytes": len(raw),
+                "sha256": sha256_text(text), "allowed": True, "why": ""}
+    if kind == "sample":
+        store = SampleStore(base=base)
+        try:
+            sample = store.require(str(payload.get("id") or ""))
+        except StoreError as exc:
+            raise PrepError("E_NOT_FOUND", str(exc)) from exc
+        data = sample.to_dict()
+        expected = data.get("expected") or {}
+        return {"ok": True, "kind": kind, "sample": {
+            "id": sample.id, "status": sample.status, "purpose": sample.purpose,
+            "objectType": sample.object_type, "origin": sample.origin,
+            "source": sample.source,
+            "input": {key: clip(value, TEXT_LIMIT)
+                      for key, value in (sample.input or {}).items()},
+            "expectedKeys": sorted(expected) if isinstance(expected, dict) else [],
+            "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()),
+            "rubric": sample.rubric or {},
+            "nonDiagnostic": bool(sample.non_diagnostic),
+        }}
+    raise PrepError("E_ARGS", f"未知的读取类型 {kind!r}")
+
+
+def _seed_allowed(root: Path, target_id: str, component: str,
+                   path: Path) -> Tuple[bool, str]:
+    region = REGIONS.get(component)
+    if not target_id:
+        return False, "先选 target"
+    if not region:
+        return False, "先选区域；没有区域无法判断改动面"
+    if region.target_kind != target_id:
+        return False, f"区域属于 {region.target_kind}，不是 {target_id}"
+    try:
+        spec = get_target(target_id)
+    except ValueError as exc:
+        return False, str(exc)
+    relative = rel_path(root, path)
+    if target_id == "knowledge":
+        want = "references/" if "reference" in region.id else "knowledge/"
+        if not relative.startswith(want):
+            return False, f"知识区域 {region.id} 只接受 {want} 下的文件"
+    if spec.artifact.allowed(relative, region):
+        return True, ""
+    return False, f"路径不在 {target_id} 的允许改动面内"
+
+
+def action_seed_files(root: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    target_id = str(payload.get("target") or "")
+    component = str(payload.get("component") or "")
+    region = REGIONS.get(component)
+    rows: List[Dict[str, Any]] = []
+    seen: set = set()
+    candidates: List[Path] = []
+    if region is not None:
+        if region.paths:
+            for raw in region.paths:
+                path = root / raw
+                if path.is_file():
+                    candidates.append(path)
+                elif path.is_dir():
+                    candidates.extend(sorted(path.rglob("*"))[:200])
+        elif region.target_kind == "knowledge":
+            # 知识区改的是 case/reference 文件，不是 skill 正文。
+            base_dir = root / ("references" if "reference" in region.id else "knowledge")
+            candidates.extend(sorted(base_dir.rglob("*.yaml"))[:200])
+        else:
+            candidates.append(root / "skills" / region.skill / "SKILL.md")
+    if not candidates and target_id in TARGETS:
+        spec = TARGETS[target_id]
+        for raw in spec.allowed_paths:
+            path = root / raw.rstrip("/")
+            if path.is_file():
+                candidates.append(path)
+            elif path.is_dir():
+                candidates.extend(sorted(path.rglob("*"))[:200])
+    for path in candidates:
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        relative = rel_path(root, path)
+        if relative in seen:
+            continue
+        seen.add(relative)
+        allowed, why = _seed_allowed(root, target_id, component, path)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        rows.append({"path": relative, "bytes": size, "allowed": allowed, "why": why})
+        if len(rows) >= 200:
+            break
+    return {"ok": True, "files": rows, "region": component, "target": target_id}
+
+
+def action_seed_slice(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    path = inside(root, str(payload.get("path") or ""))
+    if not path.is_file():
+        raise PrepError("E_NOT_FOUND", f"没有这个文件：{payload.get('path')}")
+    relative = rel_path(root, path)
+    if any(part.startswith(".") for part in Path(relative).parts):
+        raise PrepError("E_SEED_SCOPE", "种子截取不接受隐藏目录或 .git/.s2-replay 内的文件")
+    allowed, why = _seed_allowed(root, str(payload.get("target") or ""),
+                                  str(payload.get("component") or ""), path)
+    if not allowed:
+        raise PrepError("E_SEED_SCOPE", why)
+    if path.stat().st_size > SEED_LIMIT:
+        raise PrepError("E_TOO_LARGE", f"种子文件超过 {SEED_LIMIT} 字节")
+    text = read_text(path)
+    lines = text.splitlines()
+    start = _line_number(payload.get("start"), 1, "起始行")
+    end = _line_number(payload.get("end"), len(lines), "结束行")
+    if start > end:
+        raise PrepError("E_ARGS", "起始行不能大于结束行")
+    if end > len(lines):
+        raise PrepError("E_ARGS", f"结束行超过文件行数（{len(lines)}）")
+    chosen = "\n".join(lines[start - 1:end])
+    if text.endswith("\n") and end == len(lines):
+        chosen += "\n"
+    return {"ok": True, "text": chosen, "start": start, "end": end,
+            "lines": len(lines), "sha256": sha256_text(chosen),
+            "bytes": len(chosen.encode("utf-8"))}
+
+
+def _line_number(value: Any, default: int, label: str) -> int:
+    if value is None or value == "" or value == 0:
+        return default
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise PrepError("E_ARGS", f"{label}必须是正整数") from exc
+    if number < 1:
+        raise PrepError("E_ARGS", f"{label}必须是正整数")
+    return number
+
+
+# ---------------------------------------------------------------- 配置校验与保存
+
+def _validate_global(root: Path, text: str) -> Dict[str, Any]:
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return {"ok": False, "errors": [f"YAML 语法错误：{exc}"], "warnings": []}
+    if not isinstance(raw, dict):
+        return {"ok": False, "errors": ["配置根节点必须是映射"], "warnings": []}
+    warnings: List[str] = []
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", prefix="sleuth-config-",
+                                     delete=False, encoding="utf-8") as handle:
+        handle.write(text)
+        temp_path = Path(handle.name)
+    try:
+        try:
+            config = SC.load_config(root, temp_path)
+            policy = load_config_policy(config)
+        except Exception as exc:
+            return {"ok": False, "errors": [str(exc)], "warnings": warnings}
+        if not (config.get("deployment") or {}).get("name"):
+            warnings.append("deployment.name 为空；记录来源会用检出目录名。")
+        return {"ok": True, "errors": [], "warnings": warnings,
+                "summary": {
+                    "role": (config.get("evolution") or {}).get("role"),
+                    "pipeline": (config.get("evolution") or {}).get("pipeline"),
+                    "recipe": (policy.get("experiment") or {}).get("recipe", ""),
+                    "loop": (policy.get("experiment") or {}).get("loop", ""),
+                    "target": (policy.get("experiment") or {}).get("target", ""),
+                    "policy": _policy_summary(policy),
+                }}
+    finally:
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _validate_recipe(root: Path, recipe_id: str, text: str) -> Dict[str, Any]:
+    if not NAME_RE.match(recipe_id):
+        return {"ok": False, "warnings": [],
+                "errors": ["recipe id 只接受字母、数字与 . _ -"]}
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        return {"ok": False, "errors": [f"YAML 语法错误：{exc}"], "warnings": []}
+    if not isinstance(raw, dict):
+        return {"ok": False, "errors": ["recipe 根节点必须是映射"], "warnings": []}
+    with tempfile.TemporaryDirectory(prefix="rsi-recipe-") as temp:
+        root_temp = Path(temp)
+        directory = root_temp / "config" / "rsi" / "recipes"
+        directory.mkdir(parents=True)
+        (directory / (recipe_id + ".yaml")).write_text(text, encoding="utf-8")
+        try:
+            recipes = load_recipes(root_temp)
+            recipe = recipes[recipe_id]
+        except Exception as exc:
+            message = str(exc).replace(str(root_temp), "<recipe>")
+            return {"ok": False, "errors": [message], "warnings": []}
+        warnings: List[str] = []
+        loop = get_loop(recipe.loop)
+        missing = [key for key in loop.params if key not in recipe.params]
+        if missing:
+            warnings.append(f"recipe 没写 {missing}；生效值会回落到循环默认值。")
+        return {"ok": True, "errors": [], "warnings": warnings,
+                "recipe": recipe.to_dict(), "loopParams": dict(loop.params),
+                "budget": dict(recipe.budget)}
+
+
+def action_validate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(payload.get("kind") or "")
+    text = config_text(payload)
+    if kind == "global":
+        result = _validate_global(root, text)
+    elif kind == "recipe":
+        result = _validate_recipe(root, str(payload.get("id") or ""), text)
+    else:
+        raise PrepError("E_ARGS", f"未知的校验类型 {kind!r}")
+    result["kind"] = kind
+    return result
+
+
+def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(payload.get("kind") or "")
+    if kind not in CONFIG_KINDS:
+        raise PrepError("E_ARGS", f"只能保存 {list(CONFIG_KINDS)}，收到 {kind!r}")
+    text = config_text(payload)
+    if kind == "global":
+        path = global_path(root)
+    else:
+        path = recipe_path(root, str(payload.get("id") or ""))
+    lock = base / "workspace" / "locks" / (
+        "config-" + sha256_text(rel_path(root, path))[:12])
+    with log_lock(lock):
+        current = read_text(path) if path.is_file() else ""
+        current_sha = sha256_text(current)
+        expected = str(payload.get("expectedSha") or "")
+        if path.is_file() and not expected:
+            return {"ok": False, "conflict": True, "currentSha": current_sha,
+                    "errors": ["保存前先读取文件，带上打开时的 sha；避免覆盖并发修改。"]}
+        if expected and expected != current_sha:
+            return {"ok": False, "conflict": True,
+                    "errors": ["文件在打开后被其他进程改过；先刷新再保存。"],
+                    "currentSha": current_sha, "expectedSha": expected}
+        result = action_validate(root, base, {"kind": kind, "id": payload.get("id"),
+                                              "text": text})
+        if not result.get("ok"):
+            return result
+        backup = _backup(base, path, current)
+        atomic_write_text(path, text)
+        result.update({"saved": rel_path(root, path), "sha256": sha256_text(text),
+                       "backup": rel_path(root, backup) if backup else ""})
+        return result
+
+
+def _archive_bundle_runtime(base: Path, bundle: Path) -> None:
+    """覆盖实验配置包时先挪走上一轮 state/run/decisions，避免 init 撞已有状态。"""
+    old = [bundle / "state.json", bundle / "run.json"]
+    old.extend(sorted(bundle.glob("*.decisions.jsonl")))
+    old = [path for path in old if path.is_file()]
+    if not old:
+        return
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    target = base / "workspace" / "backups" / f"prep-{stamp}-{bundle.name}"
+    target.mkdir(parents=True, exist_ok=True)
+    for path in old:
+        path.replace(target / path.name)
+
+
+def _backup(base: Path, path: Path, text: str) -> Optional[Path]:
+    if not text:
+        return None
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    target = base / "workspace" / "backups" / f"{stamp}-{path.name}"
+    atomic_write_text(target, text)
+    return target
+
+
+# ---------------------------------------------------------------- 生效配置
+
+def _layers(values: Dict[str, Dict[str, Any]],
+            layer: Dict[str, Any], source: str) -> None:
+    for key, value in (layer or {}).items():
+        item = values.setdefault(key, {"value": value, "source": source,
+                                       "layers": []})
+        item["value"] = value
+        item["source"] = source
+        item["layers"].append({"source": source, "value": value})
+
+
+def _detail(values: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [{"key": key, "effective": item["value"], "source": item["source"],
+             "layers": item["layers"]}
+            for key, item in sorted(values.items())]
+
+
+def action_effective(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    recipe_id = str(draft.get("recipe") or "")
+    loop_id = str(draft.get("loop") or "")
+    override = draft.get("override") if isinstance(draft.get("override"), dict) else {}
+    override_params = override.get("params") if isinstance(override.get("params"), dict) else {}
+    override_budget = override.get("budget") if isinstance(override.get("budget"), dict) else {}
+    errors: List[str] = []
+
+    config: Dict[str, Any] = {}
+    policy: Dict[str, Any] = {}
+    try:
+        config = SC.load_config(root)
+        policy = load_config_policy(config)
+    except Exception as exc:
+        errors.append(str(exc))
+    experiment = policy.get("experiment") or {}
+    recipe = None
+    if recipe_id:
+        try:
+            recipes = load_recipes(root)
+            recipe = recipes.get(recipe_id)
+            if recipe is None:
+                errors.append(f"未知 recipe {recipe_id!r}")
+        except Exception as exc:
+            errors.append(str(exc))
+    if not loop_id:
+        loop_id = (recipe.loop if recipe else "") or str(experiment.get("loop") or "")
+    loop = None
+    if loop_id:
+        try:
+            loop = get_loop(loop_id)
+        except ValueError as exc:
+            errors.append(str(exc))
+    if loop is not None and target_id and target_id not in loop.targets:
+        errors.append(f"loop {loop.id} 不支持 target {target_id}")
+    params: Dict[str, Dict[str, Any]] = {}
+    budget: Dict[str, Dict[str, Any]] = {}
+    if loop is not None:
+        _layers(params, loop.params, "loops.registry 默认")
+        if recipe is not None:
+            if loop_id and recipe.loop != loop_id:
+                errors.append(f"recipe {recipe.id} 的 loop 是 {recipe.loop}，不是 {loop_id}")
+            _layers(params, recipe.params, f"recipe:{recipe.id}")
+            _layers(budget, recipe.budget, f"recipe:{recipe.id}")
+        else:
+            # 与 init_session 一致：显式 recipe 优先，不再叠加 policy.experiment.loops。
+            loops_cfg = experiment.get("loops") if isinstance(experiment.get("loops"), dict) else {}
+            loop_cfg = loops_cfg.get(loop_id) if isinstance(loops_cfg.get(loop_id), dict) else {}
+            if loop_cfg:
+                _layers(params, loop_cfg.get("params") or {},
+                        f"policy.experiment.loops.{loop_id}.params")
+                _layers(budget, loop_cfg.get("budget") or {},
+                        f"policy.experiment.loops.{loop_id}.budget")
+        if override_params:
+            _layers(params, override_params, "本次实验覆盖")
+        if override_budget:
+            _layers(budget, override_budget, "本次实验覆盖")
+        for message in param_errors(loop, {key: item["value"] for key, item in params.items()}):
+            errors.append(f"参数校验：{message}")
+        if not budget:
+            _layers(budget, {"target_runs": 12}, "循环默认（未显式配置）")
+        for key, item in budget.items():
+            if key not in BUDGET_KINDS:
+                errors.append(f"budget.{key} 不是 {list(BUDGET_KINDS)}")
+            elif item["value"] is not None and (
+                    not isinstance(item["value"], int) or isinstance(item["value"], bool)
+                    or item["value"] < 1):
+                errors.append(f"budget.{key} 必须是正整数或 null")
+    effective_params = {key: item["value"] for key, item in params.items()}
+    effective_budget = {key: item["value"] for key, item in budget.items()}
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "loop": loop_id,
+        "target": target_id,
+        "component": component,
+        "recipe": recipe_id,
+        "params": effective_params,
+        "budget": effective_budget,
+        "paramDetail": _detail(params),
+        "budgetDetail": _detail(budget),
+        "policy": _policy_summary(policy),
+    }
+
+
+# ---------------------------------------------------------------- 材料与约束
+
+def _loop_rows_for_draft(root: Path, draft: Dict[str, Any]) -> List[Any]:
+    rows = []
+    recipe_id = str(draft.get("recipe") or "")
+    loop_id = str(draft.get("loop") or "")
+    if recipe_id:
+        try:
+            recipe = load_recipes(root).get(recipe_id)
+        except Exception:
+            recipe = None
+        if recipe is not None:
+            loop_id = recipe.loop
+    if loop_id:
+        try:
+            rows.append(get_loop(loop_id))
+        except ValueError:
+            pass
+    if draft.get("control") and not any(item.id == "baseline" for item in rows):
+        rows.append(get_loop("baseline"))
+    return rows
+
+
+def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    loops = _loop_rows_for_draft(root, draft)
+    selection = draft.get("samples") if isinstance(draft.get("samples"), dict) else {}
+    seed = draft.get("seed") if isinstance(draft.get("seed"), dict) else {}
+    seed_text = str(seed.get("text") or "")
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    effective = action_effective(root, base, {"draft": draft})
+    rows: List[Dict[str, Any]] = []
+
+    def add(material_id: str, label: str, state: str, status: str,
+            detail: str = "", next_action: str = "") -> None:
+        rows.append({"id": material_id, "label": label, "state": state,
+                     "status": status, "detail": detail,
+                     "nextAction": next_action})
+
+    if seed_text.strip():
+        add("seed", "初始 candidate 文本", "required", "prepared",
+            f"{len(seed_text)} 字符 · {sha256_text(seed_text)[:12]}…")
+    else:
+        files = action_seed_files(root, {"target": target_id, "component": component})["files"]
+        add("seed", "初始 candidate 文本", "required", "convertible" if files else "missing",
+            f"{len(files)} 个可选文件" if files else "",
+            "" if files else "在「种子」页选文件或粘贴文本。")
+    roles = sorted({role for loop in loops for role in loop.required_roles})
+    # 搜索臂还需要一个共享评估角色（dev/eval）；ReAPO 只声明 train，准备页要补出来。
+    if any(loop.kind == "search" for loop in loops) and not (set(roles) & {"dev", "eval"}):
+        roles.append("eval")
+    for role in roles:
+        ids = selection.get(role) or []
+        add(role, f"样本角色 {role}", "required",
+            "prepared" if ids else "missing", f"{len(ids)} 条" if ids else "",
+            "" if ids else f"在「样本」页为 {role} 选择样本。")
+    if target_id and component:
+        spec = TARGETS.get(target_id)
+        region = REGIONS.get(component)
+        if spec is not None and region is not None and region.target_kind == target_id:
+            add("scope", "改动面", "required", "prepared",
+                f"{target_id} · {component}")
+        else:
+            add("scope", "改动面", "required", "missing", "",
+                "target 与区域缺失或不属于同一 target。")
+    else:
+        add("scope", "改动面", "required", "missing", "", "先选 target 与区域。")
+    if target_id in TARGETS:
+        spec = TARGETS[target_id]
+        try:
+            profile = get_eval_profile(spec.eval_profile_id)
+            if profile.implemented:
+                add("evaluator", "评测面", "required", "prepared",
+                    f"{profile.id} · {profile.label}")
+            else:
+                add("evaluator", "评测面", "confirm", "confirm",
+                    f"{profile.id} 未实现",
+                    "运行时由执行会话判分，并在结论里标 exploratory。")
+        except Exception as exc:
+            add("evaluator", "评测面", "required", "missing", str(exc), "换 target。")
+    if roles:
+        leaks: List[str] = []
+        inactive: List[str] = []
+        fixed_roles = any(loop.fixed_roles for loop in loops)
+        try:
+            store = SampleStore(base=base)
+            for role in roles:
+                for sample_id in selection.get(role) or []:
+                    try:
+                        sample = store.require(str(sample_id))
+                    except StoreError:
+                        continue
+                    if sample.purpose in ("test", "holdout") or (
+                            fixed_roles and sample.purpose == "regression"):
+                        leaks.append(str(sample_id))
+                    elif sample.status != "active":
+                        inactive.append(str(sample_id))
+        except StoreError:
+            pass
+        if leaks:
+            add("sample-scope", "样本用途隔离", "required", "missing",
+                "受保护或测试用途样本进入搜索：" + "、".join(sorted(set(leaks))),
+                "把 test/holdout（以及固定角色的 regression）样本移出搜索角色。")
+        else:
+            add("sample-scope", "样本用途隔离", "required", "prepared",
+                "没有受保护用途样本进入搜索角色")
+        if inactive:
+            add("sample-status", "样本状态", "confirm", "confirm",
+                "非 active 样本：" + "、".join(sorted(set(inactive))),
+                "确认这些 candidate/退休样本可以用于本次实验。")
+    add("driver", "执行驱动", "confirm", "confirm", "由会话/subagent 执行动作",
+        "确认驱动能完成 evaluate/reflect；不能时搜索会停在评估动作。")
+    if effective.get("budget", {}).get("target_runs"):
+        add("budget", "执行预算", "required", "prepared",
+            f"target_runs={effective['budget']['target_runs']}")
+    else:
+        add("budget", "执行预算", "required", "missing", "", "在「配置」页设置预算。")
+    for warning in effective.get("errors") or []:
+        add("effective", "生效配置校验", "required", "missing", warning, "修正配置。")
+    counts: Dict[str, int] = {}
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    blocked = [row for row in rows if row["state"] == "required"
+               and row["status"] == "missing"]
+    if blocked:
+        verdict = f"缺 {len(blocked)} 类必需材料"
+    elif counts.get("confirm"):
+        verdict = f"{counts['confirm']} 类需要人工确认"
+    elif counts.get("convertible"):
+        verdict = f"{counts['convertible']} 类可从已有文件转换"
+    else:
+        verdict = "没有缺失项"
+    return {"ok": True, "schema": "rsi-materials-v1", "materials": rows,
+            "summary": {"total": len(rows), "counts": counts, "blocked": len(blocked),
+                        "ready": not blocked, "verdict": verdict},
+            "effective": effective,
+            "notes": ["状态按本次草稿与当前检出计算；缺材料时不要生成实验配置包。"]}
+
+
+def action_protocol(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    if target_id not in TARGETS:
+        raise PrepError("E_ARGS", f"未知 target {target_id!r}")
+    spec = TARGETS[target_id]
+    effective = action_effective(root, base, {"draft": draft})
+    config = SC.load_config(root)
+    policy = load_config_policy(config)
+    objective = policy.get("objective") or {}
+    samples_policy = policy.get("samples") or {}
+    autonomy = policy.get("autonomy") or {}
+    cost = policy.get("cost") or {}
+    profile = get_eval_profile(spec.eval_profile_id)
+    items: List[Dict[str, Any]] = []
+
+    def add(item_id: str, title: str, detail: str, kind: str, source: str) -> None:
+        items.append({"id": item_id, "title": title, "detail": detail,
+                      "kind": kind, "source": source,
+                      "summary": detail if len(detail) <= 80 else detail[:80] + "…"})
+
+    goal = str(draft.get("goal") or "").strip()
+    add("goal", "实验目标", goal or "未填写",
+        "instruction" if goal else "review", "本次实验")
+    add("object", "优化对象",
+        f"{spec.id} · {spec.change_surface}；目标组件：{component or '未填写'}",
+        "enforced" if component else "review", f"TargetSpec({spec.id})")
+    add("allowed", "允许修改范围", "、".join(spec.allowed_paths) or "未登记",
+        "enforced", f"TargetSpec({spec.id}).allowed_paths")
+    add("forbidden", "禁止修改范围", "、".join(spec.forbidden_paths) or "未登记",
+        "enforced", f"TargetSpec({spec.id}).forbidden_paths")
+    add("checks", "正确性要求", "、".join(spec.required_checks) or "未登记",
+        "enforced", f"TargetSpec({spec.id}).required_checks")
+    hard = objective.get("hard_constraints") or []
+    add("hard", "硬约束", "、".join(str(item) for item in hard) or "未配置",
+        "review", "sleuth.config.yaml · evolution.policy.objective")
+    add("regression", "回归要求",
+        f"core 回归目标 {samples_policy.get('core_regression', '未配置')} 条；"
+        f"test 目标 {samples_policy.get('test', '未配置')} 条（搜索不可读 test）。",
+        "review", "sleuth.config.yaml · evolution.policy.samples")
+    add("scoring", "评分方式",
+        f"主指标 {objective.get('primary_metric') or '未配置'}；评测面 {profile.id}"
+        f"（{'已实现' if profile.implemented else '未实现'}）；主成本维度 "
+        f"{cost.get('primary_metric') or '未配置'}。",
+        "enforced" if profile.implemented else "review",
+        f"evaluator({profile.id}) + policy")
+    budget = effective.get("budget") or {}
+    add("budget", "预算约束",
+        "、".join(f"{key}={value}" for key, value in sorted(budget.items())) or "未设置",
+        "enforced", "recipe / policy / 本次覆盖")
+    roles = sorted((draft.get("samples") or {}).keys())
+    add("visibility", "数据可见范围",
+        f"本次声明的样本角色：{'、'.join(roles) or '未选择'}；test 不在搜索可见范围内。",
+        "enforced", "ExperimentSpec.samples + loops.contract")
+    add("isolation", "判定隔离",
+        "程序只能确认 test 用途样本没有进入搜索角色，不能确认执行时是否读过测试答案。",
+        "review", "实验流程约定")
+    add("autonomy", "审批档位",
+        f"{autonomy.get('default') or '未配置'}"
+        f"（auto_merge={'开' if (autonomy.get('auto_merge') or {}).get('enabled') else '关'}）。",
+        "review", "sleuth.config.yaml · evolution.policy.autonomy")
+    for index, rule in enumerate(draft.get("userRules") or []):
+        text = str(rule).strip()
+        if text:
+            add(f"user-{index}", "用户补充要求", text, "instruction", "本次实验")
+    counts = {kind: sum(1 for item in items if item["kind"] == kind)
+              for kind in ("enforced", "instruction", "review")}
+    return {"ok": True, "schema": "rsi-protocol-v1", "items": items,
+            "counts": counts,
+            "notes": ["程序可强制的约束由现有校验与预算执行；准备页不新增门禁。",
+                      "instruction 项会原样写进 AGENT-TASK.md。"]}
+
+
+# ---------------------------------------------------------------- 生成实验配置包
+
+def _safe_id(name: str, draft: Dict[str, Any]) -> str:
+    raw = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "")).strip("-._")
+    if not raw or not NAME_RE.match(raw):
+        raw = "prep-" + sha256_text(json.dumps(draft, ensure_ascii=False,
+                                               sort_keys=True))[:12]
+    return raw[:64]
+
+
+def _eval_role(selection: Dict[str, List[str]], requested: str) -> str:
+    """原生只接受 dev/eval；没有就留空，由调用方报可照做的错误。"""
+    if requested:
+        return requested
+    if selection.get("eval"):
+        return "eval"
+    if selection.get("dev"):
+        return "dev"
+    return ""
+
+
+def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str, Any]:
+    policy_id = str(draft.get("policyId") or "")
+    policy = PROPOSAL_POLICIES.get(policy_id)
+    if policy is None:
+        return {"ok": False, "errors": [f"未知非原生策略 {policy_id!r}"]}
+    raw_path = str(draft.get("scenarioPath") or "")
+    if not raw_path:
+        return {"ok": False, "errors": ["非原生策略需要场景文件路径"]}
+    try:
+        scenario_path = inside(root, raw_path)
+        if not scenario_path.is_file():
+            return {"ok": False, "errors": [f"没有场景文件：{raw_path}"]}
+        scenario_text = read_text(scenario_path)
+        source_scenario_sha = sha256_text(scenario_text)
+        scenario = yaml.safe_load(scenario_text)
+        scenario_text = json.dumps(scenario, ensure_ascii=False, indent=2) + "\n"
+    except (PrepError, yaml.YAMLError, TypeError) as exc:
+        return {"ok": False, "errors": [f"场景文件读不出：{exc}"]}
+    if not isinstance(scenario, dict):
+        return {"ok": False, "errors": ["场景根节点必须是 JSON 对象"]}
+    samples = scenario.get("samples")
+    if not isinstance(samples, list) or not samples or not all(
+            isinstance(item, str) and item for item in samples):
+        return {"ok": False, "errors": ["场景 samples 必须是非空字符串数组"]}
+    candidates = scenario.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        return {"ok": False, "errors": ["场景 candidates 必须是非空数组"]}
+    from evolve.proposals import ProposalError, validate_draft
+    target_kind = str(scenario.get("target_kind") or "")
+    for index, item in enumerate(candidates):
+        if not isinstance(item, dict) or not isinstance(item.get("draft"), dict):
+            return {"ok": False, "errors": [f"场景 candidates[{index}].draft 必须是对象"]}
+        candidate = dict(item["draft"])
+        candidate.setdefault("target_kind", target_kind)
+        candidate.setdefault("target_component",
+                             str(scenario.get("target_component") or ""))
+        try:
+            validate_draft(candidate, target_override=target_kind or None)
+        except ProposalError as exc:
+            return {"ok": False,
+                    "errors": [f"场景 candidates[{index}] 校验失败：{exc}"]}
+    if draft.get("_validateOnly"):
+        return {"ok": True}
+    prep_id = _safe_id(str(draft.get("experimentName") or ""), draft)
+    bundle = base / "workspace" / "prep" / prep_id
+    if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"实验配置包 {prep_id} 已存在；改名，或勾选覆盖同名实验配置包再生成。"]}
+    scenario_file = bundle / "scenario.json"
+    task_file = bundle / "AGENT-TASK.md"
+    manifest_file = bundle / "manifest.json"
+    command = (
+        _python_cmd() + " scripts/evolve.py experiment search"
+        + " --root " + _q(root)
+        + " --scenario " + _q(scenario_file)
+        + " --policy " + policy_id
+        + " --archive " + _q(bundle / "proposals.jsonl")
+    )
+    goal = str(draft.get("goal") or "").strip() or "未填写"
+    rules = [str(item).strip() for item in draft.get("userRules") or []
+             if str(item).strip()]
+    task = "\n".join([
+        f"# 提案搜索任务：{prep_id}",
+        "",
+        f"> 策略：{policy['label']}（{policy_id}，非原生策略）",
+        f"> 目标：{goal}",
+        f"> 场景文件：`scenario.json`（冻结副本，来源 `{rel_path(root, scenario_path)}`）",
+        "",
+        "## 运行入口",
+        "",
+        "```bash",
+        command,
+        "```",
+        "",
+        "读 `proposals.jsonl` 取选中的提案；策略不生成 ExperimentSpec，也不走 `experiment arms`。",
+        "场景里的 candidate 与分数必须已经由调用方准备并评估；本页不生成 candidate 内容。",
+        "",
+        "## 用户补充规则",
+        "",
+        *([f"- {rule}" for rule in rules] or ["- 无"]),
+        "",
+        "## 边界",
+        "",
+        "- 本任务卡不调用模型。",
+        "- 结果写回同一份 `proposals.jsonl`；不要修改冻结的 `scenario.json`。",
+        "",
+    ])
+    manifest = {
+        "schema": PREP_SCHEMA,
+        "kind": "policy",
+        "attribution": workbench_attribution.binding(base, draft),
+        "id": prep_id,
+        "policy": policy_id,
+        "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "root": str(root),
+        "head": _git_head(root),
+        "goal": goal,
+        "userRules": rules,
+        "scenarioSha256": sha256_text(scenario_text),
+        "sourceScenario": rel_path(root, scenario_path),
+        "sourceScenarioSha256": source_scenario_sha,
+        "files": {
+            "scenario": rel_path(root, scenario_file),
+            "task": rel_path(root, task_file),
+            "manifest": rel_path(root, manifest_file),
+        },
+    }
+    atomic_write_text(scenario_file, scenario_text)
+    atomic_write_text(task_file, task)
+    atomic_write_text(manifest_file,
+                      json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    return {
+        "ok": True,
+        "kind": "policy",
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "dir": rel_path(root, bundle),
+        "absolute": str(bundle),
+        "files": {
+            "scenario": rel_path(root, scenario_file),
+            "task": rel_path(root, task_file),
+            "manifest": rel_path(root, manifest_file),
+        },
+        "commands": {"run": command},
+        "warnings": [],
+        "task": task,
+        "manifest": manifest,
+    }
+
+
+def _generate_policy_batch(root, base, draft):
+    paths = list(dict.fromkeys(str(path).strip() for path in draft.get("scenarioPaths", []) if str(path).strip()))
+    if not paths or len(paths) > 20:
+        return {"ok": False, "errors": ["请选择 1–20 个场景文件"]}
+    if len(paths) == 1:
+        return _generate_policy(root, base, dict(draft, scenarioPath=paths[0]))
+    name = _safe_id(str(draft.get("experimentName") or ""), draft)[:50]
+    drafts = [dict(draft, scenarioPath=path, experimentName=f"{name}-{index + 1:02d}") for index, path in enumerate(paths)]
+    for item in drafts:
+        checked = _generate_policy(root, base, dict(item, _validateOnly=True))
+        if not checked.get("ok"):
+            return checked
+        bundle = base / "workspace" / "prep" / item["experimentName"]
+        if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
+            return {"ok": False, "errors": [f"场景实验包已存在：{item['experimentName']}，请改实验名"]}
+    packages = [_generate_policy(root, base, item) for item in drafts]
+    if any(not item.get("ok") for item in packages):
+        return {"ok": False, "errors": ["部分场景生成失败，请检查已生成的实验包"], "packages": packages}
+    primary = packages[0]
+    batch = [{"id": item["id"], "sourcePath": path, "path": item["files"]["scenario"],
+              "sha256": item["manifest"]["scenarioSha256"]} for path, item in zip(paths, packages)]
+    task = "# 多场景实验\n\n按以下场景分别运行，结果分别保存。不同场景不合并分数，不跨场景选最优。\n\n" + "\n\n".join(item["task"] for item in packages)
+    primary["manifest"]["batchScenarios"] = batch
+    primary["task"] = task
+    primary["scenarios"] = batch
+    primary["commands"]["run"] = "\n".join(item["commands"]["run"] for item in packages)
+    atomic_write_text(inside(root, primary["files"]["task"]), task)
+    atomic_write_text(inside(root, primary["files"]["manifest"]), json.dumps(primary["manifest"], ensure_ascii=False, indent=2) + "\n")
+    return primary
+
+
+def action_scenario_files(root, base, payload):
+    paths = list(root.glob("*.json")) + list(root.glob("*.yaml"))
+    for directory in (root / "examples", root / "config" / "rsi", root / "experiments"):
+        if directory.is_dir():
+            for suffix in ("*.json", "*.yaml", "*.yml"):
+                paths.extend(sorted(directory.rglob(suffix))[:200])
+    rows = []
+    for path in paths:
+        try:
+            relative = rel_path(root, path)
+            path = inside(root, relative)
+            if path.stat().st_size > SEED_LIMIT:
+                continue
+            document = yaml.safe_load(read_text(path))
+            if isinstance(document, dict) and isinstance(document.get("candidates"), list) and document.get("samples"):
+                rows.append({"path": relative, "candidates": len(document["candidates"]),
+                             "target": str(document.get("target_kind") or "未记录")})
+        except (OSError, ValueError, PrepError, yaml.YAMLError):
+            continue
+    return {"ok": True, "files": rows}
+
+
+def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    parent_candidate = draft.get("parentCandidate")
+    if parent_candidate:
+        if draft.get("algorithmKind") == "policy":
+            raise PrepError("E_CANDIDATE", "当前策略场景不支持从文本候选派生")
+        if not isinstance(parent_candidate, dict):
+            raise PrepError("E_CANDIDATE", "候选来源必须是对象")
+        original = action_candidate_read(root, base, parent_candidate)
+        if not original.get("ok") or not parent_candidate.get("textDigest"):
+            raise PrepError("E_CANDIDATE", "来源候选不可读或版本不匹配，请重新选择候选")
+        if str((draft.get("seed") or {}).get("text") or "") != original["text"]:
+            raise PrepError("E_CANDIDATE", "种子已改变，不能标记为原候选的直接派生")
+        if any(draft.get(key) != parent_candidate.get(key) for key in ("target", "component")):
+            raise PrepError("E_CANDIDATE", "实验目标与来源候选不一致")
+    try:
+        attribution = workbench_attribution.binding(base, draft)
+    except ValueError as exc:
+        raise PrepError("E_ATTRIBUTION", str(exc)) from exc
+    if str(draft.get("algorithmKind") or "loop") == "policy":
+        if draft.get("scenarioPaths"):
+            if not isinstance(draft["scenarioPaths"], list):
+                raise PrepError("E_ARGS", "场景文件列表必须是数组")
+            return _generate_policy_batch(root, base, draft)
+        return _generate_policy(root, base, draft)
+    target_id = str(draft.get("target") or "")
+    component = str(draft.get("component") or "")
+    errors: List[str] = []
+    warnings: List[str] = []
+    if target_id not in TARGETS:
+        errors.append(f"未知 target {target_id!r}")
+    region = REGIONS.get(component)
+    if region is None:
+        errors.append(f"未知区域 {component!r}")
+    elif region.target_kind != target_id:
+        errors.append(f"区域 {component} 属于 {region.target_kind}，不是 {target_id}")
+    effective = action_effective(root, base, {"draft": draft})
+    errors.extend(effective.get("errors") or [])
+    warnings.extend(effective.get("warnings") or [])
+    if not effective.get("loop"):
+        errors.append("没有选择搜索循环")
+    selection = draft.get("samples") if isinstance(draft.get("samples"), dict) else {}
+    selection = {role: [str(item) for item in ids]
+                 for role, ids in selection.items() if ids}
+    roles = {role for role, ids in selection.items() if ids}
+    if not roles:
+        errors.append("至少选择一组实验样本")
+    for role in roles:
+        if role not in SAMPLE_ROLES:
+            errors.append(f"未知样本角色 {role!r}")
+    loops = _loop_rows_for_draft(root, draft)
+    required = {role for loop in loops for role in loop.required_roles}
+    for role in sorted(required - roles):
+        errors.append(f"缺少 {role} 角色样本")
+    seed = draft.get("seed") if isinstance(draft.get("seed"), dict) else {}
+    seed_text = str(seed.get("text") or "")
+    if not seed_text.strip():
+        errors.append("没有初始 candidate 文本")
+    if len(seed_text.encode("utf-8")) > SEED_LIMIT:
+        errors.append(f"种子文本超过 {SEED_LIMIT} 字节；先截取需要的行区间")
+    if seed.get("path"):
+        try:
+            seed_path = inside(root, str(seed["path"]))
+            allowed, why = _seed_allowed(root, target_id, component, seed_path)
+            if not allowed:
+                errors.append(f"种子路径：{why}")
+            if any(part.startswith(".") for part in Path(rel_path(root, seed_path)).parts):
+                errors.append("种子路径不接受隐藏目录或 .git/.s2-replay 内的文件")
+        except PrepError as exc:
+            errors.append(str(exc))
+    if region is not None and seed_text:
+        markers = [marker for marker in region.markers if marker]
+        if markers and not any(marker in seed_text for marker in markers):
+            warnings.append("种子文本没有出现区域标记；确认改动面是否选对。")
+    try:
+        store = SampleStore(base=base)
+        fixed_roles = any(loop.fixed_roles for loop in loops)
+        for role, ids in selection.items():
+            for sample_id in ids:
+                sample = store.require(sample_id)
+                if sample.purpose in ("test", "holdout") or (
+                        fixed_roles and sample.purpose == "regression"):
+                    errors.append(f"{sample_id} 是 {sample.purpose} 用途，不能进入搜索角色")
+                elif sample.purpose == "regression":
+                    warnings.append(f"{sample_id} 是回归用途；确认它适合本次搜索。")
+                if sample.status != "active":
+                    warnings.append(f"{sample_id} 状态是 {sample.status}，不是 active。")
+    except StoreError as exc:
+        errors.append(f"样本不存在：{exc}")
+
+    eval_role = _eval_role(selection, str(draft.get("evalRole") or ""))
+    if eval_role not in selection:
+        errors.append(
+            f"评估角色 {eval_role or '未选'} 没有对应样本；在「样本」页为 eval 或 dev 至少选一条。")
+    fixed_loops = [loop for loop in loops if loop.fixed_roles]
+    if fixed_loops:
+        training = [sample_id for loop in fixed_loops
+                    for role in loop.fixed_roles
+                    for sample_id in (selection.get(role) or [])]
+        try:
+            guard_isolated_samples(
+                SimpleNamespace(root=str(root)),
+                training, selection.get(eval_role, []))
+        except Exception as exc:
+            errors.append(f"样本隔离：{exc}")
+    loop_id = str(effective.get("loop") or "")
+    arm_name = str(draft.get("armName") or loop_id or "candidate")
+    if not NAME_RE.match(arm_name):
+        errors.append("arm name 只接受字母、数字与 . _ -")
+    override = draft.get("override") if isinstance(draft.get("override"), dict) else {}
+    seed_value = (effective.get("params") or {}).get("seed")
+    if override.get("seed"):
+        seed_value = override.get("seed")
+    try:
+        seed_value = int(seed_value or 0)
+    except (TypeError, ValueError):
+        errors.append("随机种子必须是整数")
+        seed_value = 0
+    loop_kind = ""
+    loop_spec = None
+    try:
+        loop_spec = get_loop(loop_id) if loop_id else None
+        loop_kind = loop_spec.kind if loop_spec is not None else ""
+    except ValueError:
+        pass
+    if loop_kind != "search":
+        errors.append("主算法必须是搜索循环；baseline 只能作为 control arm，审计循环不能作为主算法。")
+    arms: List[Dict[str, Any]] = []
+    if draft.get("control") and loop_kind == "search":
+        control_role = eval_role
+        arms.append({
+            "name": "control", "loop": "baseline",
+            "budget": {"target_runs": max(1, len(selection.get(control_role) or []))},
+            **({"roles": {"eval": control_role}} if control_role != "eval" else {}),
+        })
+    arm = {
+        "name": arm_name, "loop": loop_id,
+        "params": dict(effective.get("params") or {}),
+        "budget": dict(effective.get("budget") or {}),
+    }
+    # 只有循环声明了 seed 才写进 arm；baseline 的 params 白名单为空，写 seed 会被 spec 拒绝。
+    if loop_spec is not None and "seed" in loop_spec.params:
+        arm["params"]["seed"] = seed_value
+    if effective.get("recipe"):
+        arm["recipe"] = str(effective["recipe"])
+    arms.append(arm)
+    spec: Dict[str, Any] = {
+        "id": _safe_id(str(draft.get("experimentName") or ""), draft),
+        "target": target_id,
+        "component": component,
+        "composition": "parallel",
+        "primary_arm": arm_name,
+        "eval_role": eval_role,
+        "seed_text": seed_text,
+        "seed": seed_value,
+        "samples": selection,
+        "arms": arms,
+    }
+    try:
+        ExperimentSpec.from_dict(spec).validate()
+    except Exception as exc:
+        errors.append(f"ExperimentSpec 校验失败：{exc}")
+    if errors:
+        return {"ok": False, "errors": errors, "warnings": warnings}
+
+    prep_id = spec["id"]
+    bundle = base / "workspace" / "prep" / prep_id
+    if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"实验配置包 {prep_id} 已存在；改名，或勾选「覆盖同名实验配置包」再生成。"]}
+    if bundle.exists() and draft.get("overwrite"):
+        _archive_bundle_runtime(base, bundle)
+    protocol = action_protocol(root, base, {"draft": draft})
+    materials = action_materials(root, base, {"draft": draft})
+    sample_digests = {}
+    try:
+        store = SampleStore(base=base)
+        for ids in selection.values():
+            for sample_id in ids:
+                try:
+                    sample_digests[sample_id] = sample_digest(store.require(sample_id))
+                except StoreError:
+                    sample_digests[sample_id] = None
+    except StoreError:
+        pass
+    created = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    head = _git_head(root)
+    spec_text = _dump_yaml(spec)
+    seed_sha = sha256_text(seed_text)
+    policy_snapshot = load_config_policy(SC.load_config(root))
+    policy_text = _dump_yaml(policy_snapshot)
+    files = {
+        "experiment": bundle / "experiment.yaml",
+        "seed": bundle / "seed.txt",
+        "policy": bundle / "policy.yaml",
+        "effective": bundle / "effective-config.json",
+        "protocol": bundle / "protocol.md",
+        "task": bundle / "AGENT-TASK.md",
+        "manifest": bundle / "manifest.json",
+    }
+    state = bundle / "state.json"
+    commands = _commands(root, files["experiment"], state, files["policy"])
+    task = _task_markdown(draft, spec, protocol, materials, commands,
+                          seed_sha, sample_digests, head)
+    manifest = {
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "kind": "experiment",
+        "createdAt": created,
+        "root": str(root),
+        "head": head,
+        "goal": str(draft.get("goal") or "").strip(),
+        "userRules": [str(item).strip() for item in draft.get("userRules") or []
+                      if str(item).strip()],
+        "specSha256": sha256_text(spec_text),
+        "attribution": attribution,
+        "parentCandidate": parent_candidate,
+        "seedSha256": seed_sha,
+        "policySha256": sha256_text(policy_text),
+        "samples": sample_digests,
+        "configSha256": sha256_text(read_text(global_path(root)))
+        if global_path(root).is_file() else "",
+        "files": {key: rel_path(root, path) for key, path in files.items()},
+    }
+    atomic_write_text(files["experiment"], spec_text)
+    atomic_write_text(files["seed"], seed_text)
+    atomic_write_text(files["policy"], policy_text)
+    atomic_write_text(files["effective"],
+                      json.dumps(effective, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(files["protocol"], _protocol_markdown(protocol))
+    atomic_write_text(files["task"], task)
+    atomic_write_text(files["manifest"],
+                      json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    return {
+        "ok": True,
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "dir": rel_path(root, bundle),
+        "absolute": str(bundle),
+        "files": {key: rel_path(root, path) for key, path in files.items()},
+        "spec": spec,
+        "commands": commands,
+        "materials": materials["summary"],
+        "protocol": protocol["counts"],
+        "warnings": warnings,
+        "task": task,
+        "manifest": manifest,
+    }
+
+
+def _q(raw: Any) -> str:
+    return '"' + str(raw).replace("\\", "/") + '"'
+
+
+def _python_cmd() -> str:
+    return "python" if sys.platform.startswith("win") else "python3"
+
+
+def _commands(root: Path, spec_file: Path, state: Path,
+              policy_file: Path) -> Dict[str, str]:
+    python = _python_cmd()
+    root_q = _q(root)
+    spec_q = _q(spec_file)
+    state_q = _q(state)
+    policy_q = _q(policy_file)
+    init = (
+        python + " scripts/evolve.py experiment arms init --spec " + spec_q
+        + " --state " + state_q + " --root " + root_q
+        + " --policy " + policy_q
+        + " --actor \"<执行者>\" --purpose \"<本次目的>\""
+    )
+    next_cmd = python + " scripts/evolve.py experiment arms next --state " + state_q
+    apply_eval = (
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --kind evaluate --score <0 或 1> --feedback \"<失败原因或空>\""
+    )
+    apply_reflect = (
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --kind reflect --text-file <worker 输出文件>"
+    )
+    apply_merge = (
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --kind merge --text-file <worker 输出文件>"
+    )
+    apply_optimize = (
+        python + " scripts/evolve.py experiment arms apply --state " + state_q
+        + " --kind optimize --result-file <worker 输出 JSON>"
+    )
+    result = (
+        python + " scripts/evolve.py experiment arms result --state " + state_q
+        + " --root " + root_q
+    )
+    handoff = (
+        python + " scripts/evolve.py experiment flow --root " + root_q
+        + " --proposal <proposal.json>"
+        + " --samples <样本文件路径> [<样本文件路径> …]"
+        + " --output <输出目录> --judge <judge.json>"
+        + " --runner-command '<runner argv JSON>'"
+        + " --policy " + policy_q
+        + " --actor \"<执行者>\" --purpose \"<本次验证目的>\""
+        + " --source-experiment-id <arms result 的 experiment>"
+        + " --source-run-id <candidate 所在 run_id>"
+        + " --source-candidate-id <candidate id>"
+    )
+    return {"init": init, "next": next_cmd, "apply": apply_eval,
+            "applyReflect": apply_reflect, "applyMerge": apply_merge,
+            "applyOptimize": apply_optimize,
+            "result": result, "handoff": handoff}
+
+
+def _protocol_markdown(protocol: Dict[str, Any]) -> str:
+    lines = ["# 实验约束", ""]
+    for kind, title in (("enforced", "程序强制执行"),
+                        ("instruction", "执行者需要遵守"),
+                        ("review", "需要人工审核")):
+        rows = [item for item in protocol["items"] if item["kind"] == kind]
+        lines.append(f"## {title}")
+        lines.append("")
+        if not rows:
+            lines.append("（没有这一类条目）")
+            lines.append("")
+            continue
+        for item in rows:
+            lines.append(f"- {item['title']}：{item['detail']}")
+            lines.append(f"  来源：`{item['source']}`")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
+                   protocol: Dict[str, Any], materials: Dict[str, Any],
+                   commands: Dict[str, str], seed_sha: str,
+                   sample_digests: Dict[str, Optional[str]], head: str) -> str:
+    goal = str(draft.get("goal") or "").strip() or "未填写"
+    rules = [str(item).strip() for item in draft.get("userRules") or []
+             if str(item).strip()]
+    lines = [
+        f"# 实验任务：{spec['id']}",
+        "",
+        f"> 目标：{goal}",
+        f"> 优化对象：{spec['target']} · {spec['component']}",
+        f"> 运行身份：{spec['id']} · 起始提交 {head or 'unknown'}",
+        f"> 种子摘要：{seed_sha[:12]}…",
+        "",
+        "## 输入",
+        "",
+        f"- 搜索循环：{spec['arms'][-1]['loop']}（primary arm {spec['primary_arm']}）",
+        f"- 样本角色：" + "、".join(
+            f"{role} {len(ids)}" for role, ids in (spec.get("samples") or {}).items()),
+        f"- 生效配置：`effective-config.json`；策略快照：`policy.yaml`；约束：`protocol.md`",
+        "",
+        "## 执行入口",
+        "",
+        "> 下面的命令由执行本次实验的 Agent 运行；用户不需要手动建状态、取动作或回写结果。",
+        "",
+        "```bash",
+        "# 1. 建实验状态（在仓库根执行；Python 入口按仓库解析）",
+        commands["init"],
+        "",
+        "# 2. 反复取动作：evaluate 用同一评测面评分，reflect 由 worker 子代理完成",
+        commands["next"],
+        commands["apply"],
+        commands["applyReflect"],
+        commands["applyMerge"],
+        commands["applyOptimize"],
+        "",
+        "# 3. 读结果并写搜索记录",
+        commands["result"],
+        "```",
+        "",
+        "动作字段以 `next` 返回为准；`apply` 按该动作的 required 字段回写。"
+        "动作协议见 `scripts/evolve/experiment_session.py`。",
+        "",
+        "## 交接验证",
+        "",
+        "从 `arms result` 取primary arm candidate，按 `ProposalEngine.add` 的 draft 结构准备"
+        " `proposal.json`，再执行：",
+        "",
+        "```bash",
+        commands["handoff"],
+        "```",
+        "",
+        "`--samples` 是样本文件路径，不是 id；pilot 只接受 purpose: evaluation 的样本，"
+        "core 里的 regression 样本不能直接交接。",
+        "`--source-*` 三项要一起给；candidate 文本必须与搜索记录里的摘要一致。",
+        "",
+        "## 材料状态",
+        "",
+        "- " + str(materials["summary"].get("verdict") or ""),
+    ]
+    for row in materials.get("materials") or []:
+        if row["status"] in ("missing", "confirm"):
+            lines.append(f"- {row['label']}：{row['detail'] or row['nextAction']}")
+    instruction = [item for item in protocol["items"] if item["kind"] == "instruction"]
+    if instruction:
+        lines += ["", "## 执行者要求", ""]
+        for item in instruction:
+            lines.append(f"- {item['title']}：{item['detail']}")
+    review = [item for item in protocol["items"] if item["kind"] == "review"]
+    if review:
+        lines += ["", "## 需要人工确认", ""]
+        for item in review:
+            lines.append(f"- {item['title']}：{item['detail']}")
+    if rules:
+        lines += ["", "## 用户补充要求", ""]
+        for rule in rules:
+            lines.append(f"- {rule}")
+    lines += [
+        "",
+        "## 边界",
+        "",
+        "- 本实验配置包不调用模型；执行动作由驱动会话或 subagent 完成。",
+        "- 不要把 test 角色样本放进搜索；不要改评分器或样本取得更好读数。",
+        "- 结果写回同一个 RSIStore；缺样本、缺成本或没跑完时 decision 用 insufficient。",
+        "",
+        f"样本摘要：`{json.dumps(sample_digests, ensure_ascii=False)}`",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- 进行中的运行
+
+RUN_PHASES = ("arm", "eval", "done")
+
+
+def _normalized_path(path: Path) -> str:
+    """比较用路径：分隔符统一成 /，Windows 下大小写不敏感。"""
+    text = str(path.resolve()).replace("\\", "/")
+    return text.casefold() if sys.platform.startswith("win") else text
+
+
+def _inside_root(root: Path, path: Path) -> bool:
+    root_text = _normalized_path(root).rstrip("/")
+    path_text = _normalized_path(path)
+    return path_text == root_text or path_text.startswith(root_text + "/")
+
+
+def _nonempty_lines(path: Path) -> int:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return 0
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def _run_state_problem(checkout: Path, raw_state: str) -> str:
+    """state 必须落在检出根内且存在；否则给一句中文原因。"""
+    if not raw_state:
+        return "运行登记没有写 state 路径"
+    state_path = Path(raw_state)
+    if not state_path.is_absolute():
+        state_path = checkout / state_path
+    if not _inside_root(checkout, state_path):
+        return f"state 路径不在检出 {checkout} 内：{state_path}"
+    if not state_path.is_file():
+        return f"state 文件不存在：{state_path}"
+    return ""
+
+
+def _run_arm_row(state: Dict[str, Any]) -> Tuple[str, str, int, int]:
+    """当前臂：pending 上有就用它，否则按 arm_index 取 spec 的臂。"""
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    arms = spec.get("arms") if isinstance(spec.get("arms"), list) else []
+    try:
+        index = int(state.get("arm_index") or 0)
+    except (TypeError, ValueError):
+        index = 0
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
+    arm = str(pending.get("arm") or "")
+    loop = str(pending.get("loop") or "")
+    if (not arm or not loop) and 0 <= index < len(arms) and isinstance(arms[index], dict):
+        arm = arm or str(arms[index].get("name") or "")
+        loop = loop or str(arms[index].get("loop") or "")
+    return arm, loop, index, len(arms)
+
+
+def _run_budget(state: Dict[str, Any]) -> Dict[str, Any]:
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    arms = spec.get("arms") if isinstance(spec.get("arms"), list) else []
+    rows: Dict[str, Any] = {}
+    for arm in arms:
+        if not isinstance(arm, dict):
+            continue
+        budget = arm.get("budget") if isinstance(arm.get("budget"), dict) else {}
+        rows[str(arm.get("name") or "")] = {
+            "target_runs": budget.get("target_runs"),
+            "worker_calls": budget.get("worker_calls"),
+        }
+    return rows
+
+
+def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any]:
+    raw_state = str(run.get("state") or "")
+    decisions = str(run.get("decisions") or "")
+    if decisions and not Path(decisions).is_absolute():
+        decisions_path = checkout / decisions
+    else:
+        decisions_path = Path(decisions) if decisions else None
+    row: Dict[str, Any] = {
+        "prepId": str(run.get("prep_id") or bundle.name),
+        "spec": str(run.get("spec") or ""),
+        "state": raw_state,
+        "decisionsPath": decisions,
+        "startedAt": str(run.get("started_at") or ""),
+        "finishedAt": run.get("finished_at"),
+        "eventId": run.get("event_id"),
+        "stopReason": run.get("stop_reason"),
+        "phase": "unknown",
+        "arm": "",
+        "loop": "",
+        "armIndex": 0,
+        "armCount": 0,
+        "pendingKind": None,
+        "decisions": _nonempty_lines(decisions_path) if decisions_path else 0,
+        "target": "",
+        "component": "",
+        "budget": {},
+        "datasetRoles": {},
+        "startedEpoch": None,
+        "stateError": None,
+    }
+    problem = _run_state_problem(checkout, raw_state)
+    if problem:
+        row["stateError"] = problem
+        return row
+    state_path = Path(raw_state)
+    if not state_path.is_absolute():
+        state_path = checkout / state_path
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        row["stateError"] = f"state 文件读不出：{exc}"
+        return row
+    if not isinstance(state, dict):
+        row["stateError"] = "state 文件不是 JSON 对象"
+        return row
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    phase = str(state.get("phase") or "")
+    row["phase"] = phase if phase in RUN_PHASES else "unknown"
+    arm, loop, index, count = _run_arm_row(state)
+    row["arm"] = arm
+    row["loop"] = loop
+    row["armIndex"] = index
+    row["armCount"] = count
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
+    action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
+    row["pendingKind"] = str(action.get("kind") or "") or None
+    row["target"] = str(spec.get("target") or "")
+    row["component"] = str(spec.get("component") or "")
+    row["budget"] = _run_budget(state)
+    dataset = state.get("dataset") if isinstance(state.get("dataset"), dict) else {}
+    roles = dataset.get("roles") if isinstance(dataset.get("roles"), dict) else {}
+    row["datasetRoles"] = {
+        str(key): [str(item) for item in value] if isinstance(value, list) else []
+        for key, value in roles.items()
+    }
+    measurements = state.get("measurements") if isinstance(state.get("measurements"), dict) else {}
+    started = measurements.get("started")
+    if isinstance(started, (int, float)) and not isinstance(started, bool):
+        row["startedEpoch"] = float(started)
+    return row
+
+
+def _prep_root(base: Path) -> Path:
+    return base / "workspace" / "prep"
+
+
+def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _prep_status(bundle: Path) -> str:
+    run = _read_json(bundle / "run.json")
+    if run:
+        if run.get("finished_at") or run.get("finishedAt"):
+            return "done"
+        return "running"
+    if (bundle / "state.json").is_file():
+        return "running"
+    return "new"
+
+
+def _reuse_id(old_id: str) -> str:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    suffix = "-reuse-" + stamp
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", str(old_id or "prep")).strip("-._")
+    stem = (stem or "prep")[:max(1, 64 - len(suffix))]
+    return (stem + suffix)[:64]
+
+
+def _prep_row(root: Path, base: Path, bundle: Path) -> Dict[str, Any]:
+    manifest = _read_json(bundle / "manifest.json") or {}
+    kind = str(manifest.get("kind") or "")
+    if not kind:
+        kind = "policy" if (bundle / "scenario.json").is_file() else "experiment"
+    row: Dict[str, Any] = {
+        "id": bundle.name,
+        "kind": kind,
+        "createdAt": str(manifest.get("createdAt") or ""),
+        "loop": "",
+        "policy": str(manifest.get("policy") or ""),
+        "target": "",
+        "component": "",
+        "status": _prep_status(bundle),
+        "files": dict(manifest.get("files") or {}),
+        "broken": False,
+        "errors": [],
+        "path": rel_path(root, bundle),
+    }
+    if not row["createdAt"]:
+        try:
+            row["createdAt"] = datetime.fromtimestamp(
+                bundle.stat().st_mtime, tz=timezone.utc).replace(
+                    microsecond=0).isoformat()
+        except OSError:
+            pass
+    if not manifest:
+        row["broken"] = True
+        row["errors"].append("缺 manifest.json")
+    required = (["scenario.json", "AGENT-TASK.md", "manifest.json"]
+                if kind == "policy" else
+                ["experiment.yaml", "seed.txt", "policy.yaml", "protocol.md",
+                 "AGENT-TASK.md", "manifest.json"])
+    missing = [name for name in required if not (bundle / name).is_file()]
+    if missing:
+        row["broken"] = True
+        row["errors"].append("缺文件：" + "、".join(missing))
+    if kind == "experiment" and (bundle / "experiment.yaml").is_file():
+        try:
+            raw = yaml.safe_load(read_text(bundle / "experiment.yaml"))
+            spec = ExperimentSpec.from_dict(raw if isinstance(raw, dict) else {})
+            row["target"] = spec.target
+            row["component"] = spec.component
+            primary = spec.primary_arm or (spec.arms[0].name if spec.arms else "")
+            arm = next((item for item in spec.arms if item.name == primary),
+                       spec.arms[0] if spec.arms else None)
+            row["loop"] = arm.loop if arm is not None else ""
+        except Exception as exc:
+            row["broken"] = True
+            row["errors"].append(f"experiment.yaml 读不出：{exc}")
+    if kind == "policy":
+        row["loop"] = ""
+        row["policy"] = row["policy"] or "alphaevolve"
+        for item in manifest.get("batchScenarios") or []:
+            try:
+                path = inside(root, str(item["path"]))
+                if not path.is_file() or sha256_text(read_text(path)) != item.get("sha256"):
+                    raise ValueError("场景副本缺失或内容已变化")
+            except (PrepError, OSError, ValueError, KeyError, TypeError) as exc:
+                row["broken"] = True
+                row["errors"].append("多场景输入校验失败：" + str(exc))
+    return row
+
+
+def _prep_commands_for(root: Path, base: Path, bundle: Path, kind: str,
+                       row: Dict[str, Any]) -> Dict[str, str]:
+    if kind == "policy":
+        scenario = bundle / "scenario.json"
+        policy = row.get("policy") or "alphaevolve"
+        manifest = _read_json(bundle / "manifest.json") or {}
+        if manifest.get("batchScenarios"):
+            paths = [inside(root, str(item["path"])) for item in manifest["batchScenarios"]]
+            return {"run": "\n".join(_python_cmd() + " scripts/evolve.py experiment search"
+                     + " --root " + _q(root) + " --scenario " + _q(path) + " --policy " + policy
+                     + " --archive " + _q(path.parent / "proposals.jsonl") for path in paths)}
+        return {
+            "run": _python_cmd() + " scripts/evolve.py experiment search"
+                   + " --root " + _q(root)
+                   + " --scenario " + _q(scenario)
+                   + " --policy " + policy
+                   + " --archive " + _q(bundle / "proposals.jsonl"),
+        }
+    return _commands(root, bundle / "experiment.yaml", bundle / "state.json",
+                     bundle / "policy.yaml")
+
+
+def action_preps(root: Path, base: Path) -> Dict[str, Any]:
+    """列出当前检出运行时目录里的实验配置包；坏包也列，交给面板标损坏。"""
+    prep_root = _prep_root(base)
+    rows: List[Dict[str, Any]] = []
+    if prep_root.is_dir():
+        for bundle in sorted(prep_root.iterdir()):
+            if not bundle.is_dir() or bundle.name.startswith("."):
+                continue
+            try:
+                rows.append(_prep_row(root, base, bundle))
+            except Exception as exc:
+                rows.append({
+                    "id": bundle.name, "kind": "unknown", "createdAt": "",
+                    "loop": "", "policy": "", "target": "", "component": "",
+                    "status": "unknown", "files": {}, "broken": True,
+                    "errors": [f"读取失败：{exc}"],
+                    "path": rel_path(root, bundle),
+                })
+    rows.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+    return {"ok": True, "schema": PREP_SCHEMA, "preps": rows,
+            "root": str(root), "base": str(base)}
+
+
+def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    prep_id = str(payload.get("id") or "")
+    if not NAME_RE.match(prep_id):
+        return {"ok": False, "errors": ["实验配置包 id 不合法"]}
+    prep_root = _prep_root(base).resolve()
+    bundle = (prep_root / prep_id).resolve()
+    if bundle.parent != prep_root or not bundle.is_dir():
+        return {"ok": False, "errors": [f"没有实验配置包 {prep_id!r}"]}
+    row = _prep_row(root, base, bundle)
+    if row["broken"]:
+        return {"ok": False, "errors": row["errors"], "prep": row}
+    manifest = _read_json(bundle / "manifest.json") or {}
+    kind = str(row.get("kind") or "experiment")
+    warnings: List[str] = []
+    if kind == "policy":
+        scenario_path = bundle / "scenario.json"
+        source = str(manifest.get("sourceScenario") or "")
+        source_path = None
+        if source:
+            try:
+                candidate = inside(root, source)
+                if candidate.is_file():
+                    source_path = candidate
+            except PrepError:
+                source_path = None
+        if source_path is None:
+            warnings.append("原场景文件不存在，使用包内冻结副本。")
+        else:
+            warnings.append("恢复包内冻结的场景副本，不以当前源文件替换历史输入。")
+        scenario = _read_json(scenario_path) or {}
+        draft = {
+            "experimentName": _reuse_id(prep_id),
+            "target": str(scenario.get("target_kind") or "skill"),
+            "component": str(scenario.get("target_component") or ""),
+            "algorithmKind": "policy",
+            "policyId": str(manifest.get("policy") or "alphaevolve"),
+            "scenarioPath": rel_path(root, scenario_path),
+            "loop": "", "recipe": "", "seed": {}, "samples": {},
+            "override": {"params": {}, "budget": {}, "seed": 0},
+            "control": False, "evalRole": "",
+            "goal": str(manifest.get("goal") or ""),
+            "userRules": list(manifest.get("userRules") or []),
+        }
+    else:
+        try:
+            raw = yaml.safe_load(read_text(bundle / "experiment.yaml"))
+            spec = ExperimentSpec.from_dict(raw if isinstance(raw, dict) else {})
+            spec.validate()
+        except Exception as exc:
+            return {"ok": False, "errors": [f"experiment.yaml 校验失败：{exc}"],
+                    "prep": row}
+        primary = spec.primary_arm or (spec.arms[0].name if spec.arms else "")
+        arm = next((item for item in spec.arms if item.name == primary),
+                   spec.arms[0] if spec.arms else None)
+        if arm is None:
+            return {"ok": False, "errors": ["实验配置包没有 arm"], "prep": row}
+        seed_text = read_text(bundle / "seed.txt")
+        draft = {
+            "experimentName": _reuse_id(prep_id),
+            "target": spec.target,
+            "component": spec.component,
+            "algorithmKind": "loop",
+            "policyId": "",
+            "scenarioPath": "",
+            "loop": arm.loop,
+            "recipe": str(arm.recipe or ""),
+            "seed": {"kind": "inline", "text": seed_text},
+            "samples": {key: list(value) for key, value in spec.samples.items()},
+            "override": {
+                "params": dict(arm.params),
+                "budget": dict(arm.budget),
+                "seed": int(spec.seed or 0),
+            },
+            "control": any(item.name == "control" and item.loop == "baseline"
+                           for item in spec.arms),
+            "evalRole": spec.eval_role,
+            "goal": str(manifest.get("goal") or ""),
+            "userRules": list(manifest.get("userRules") or []),
+        }
+        seen = set()
+        try:
+            store = SampleStore(base=base)
+            for ids in spec.samples.values():
+                for sample_id in ids:
+                    if sample_id in seen:
+                        continue
+                    seen.add(sample_id)
+                    try:
+                        store.require(sample_id)
+                    except StoreError:
+                        warnings.append(f"样本 {sample_id} 已不在样本库，载入后需要重选。")
+        except StoreError:
+            pass
+    if manifest.get("batchScenarios"):
+        draft["scenarioPaths"] = [item["path"] for item in manifest["batchScenarios"]]
+        warnings.append("已恢复多个场景的冻结副本；每个场景独立运行，不混合分数。")
+    recorded_attribution = manifest.get("attribution")
+    if isinstance(manifest.get("parentCandidate"), dict):
+        draft["parentCandidate"] = manifest["parentCandidate"]
+    if isinstance(recorded_attribution, dict):
+        draft["attribution"] = {key: recorded_attribution.get(key)
+                                for key in ("id", "snapshotId", "sourceId")}
+    files = row.get("files") or {}
+    task_path = bundle / "AGENT-TASK.md"
+    task = read_text(task_path) if task_path.is_file() else ""
+    commands = _prep_commands_for(root, base, bundle, kind, row)
+    package = {
+        "ok": True, "kind": kind, "id": prep_id,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": files, "commands": commands, "task": task,
+        "manifest": manifest, "schema": PREP_SCHEMA,
+    }
+    return {"ok": True, "schema": PREP_SCHEMA, "prep": row, "draft": draft,
+            "package": package, "warnings": warnings}
+
+
+def action_runs(root: Path, base: Path) -> Dict[str, Any]:
+    """扫描实验配置包的 ``run.json``，给面板读进行中的运行；坏掉的一条只跳过。"""
+    checkout = base.parent.parent
+    runs: List[Dict[str, Any]] = []
+    for path in sorted((base / "workspace" / "prep").glob("*/run.json")):
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(run, dict):
+            continue
+        runs.append(_run_row(checkout, path.parent, run))
+    runs.sort(key=lambda row: str(row.get("startedAt") or ""), reverse=True)
+    return {
+        "source": {"base": str(base)},
+        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "runs": runs,
+    }
+
+
+# ---------------------------------------------------------------- 验证实验桥
+
+def _candidate_state(root: Path, base: Path, experiment_id: str) -> Optional[Path]:
+    """找搜索记录的 state：优先 run.json 的 state，退到 prep 目录里的 *state.json。"""
+    bundle = base / "workspace" / "prep" / experiment_id
+    if not bundle.is_dir():
+        return None
+    run = _read_json(bundle / "run.json") or {}
+    paths: List[Path] = []
+    raw = str(run.get("state") or "").strip()
+    if raw:
+        path = Path(raw)
+        paths.append(path if path.is_absolute() else root / path)
+    paths.extend(sorted(bundle.glob("*state.json")))
+    paths.append(bundle / "state.json")
+    seen: set = set()
+    for path in paths:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError:
+            continue
+        if path.is_file():
+            return path
+    return None
+
+
+def _candidate_text(node: Any, candidate_id: str, depth: int = 0) -> Optional[str]:
+    """在 loop 自己的 state 结构里找候选正文；只认 text / new_text / best_skill。"""
+    if depth > 10:
+        return None
+    if isinstance(node, dict):
+        ids = {str(node.get("id") or ""), str(node.get("candidate_id") or "")}
+        if candidate_id in ids:
+            for key in ("text", "new_text", "best_skill"):
+                value = node.get(key)
+                if isinstance(value, str) and value.strip():
+                    return value
+        for value in node.values():
+            found = _candidate_text(value, candidate_id, depth + 1)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for item in node:
+            found = _candidate_text(item, candidate_id, depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _candidate_scope(state: Dict[str, Any], arm: str) -> Any:
+    if not arm:
+        return state
+    scopes = [item for item in state.get("arm_results", [])
+              if isinstance(item, dict) and item.get("arm") == arm]
+    arms = (state.get("spec") or {}).get("arms") or []
+    index = state.get("arm_index")
+    if isinstance(index, int) and 0 <= index < len(arms) and arms[index].get("name") == arm:
+        scopes.append(state.get("loop") or {})
+    return scopes
+
+
+def _candidate_texts(node: Any, candidate_id: str, depth: int = 0) -> set:
+    if depth > 10:
+        return set()
+    found = set()
+    if isinstance(node, dict):
+        if candidate_id in (node.get("id"), node.get("candidate_id")):
+            for key in ("text", "new_text", "best_skill"):
+                value = node.get(key)
+                if isinstance(value, str) and value.strip():
+                    found.add(value)
+                    break
+        for value in node.values():
+            found.update(_candidate_texts(value, candidate_id, depth + 1))
+    elif isinstance(node, list):
+        for value in node:
+            found.update(_candidate_texts(value, candidate_id, depth + 1))
+    return found
+
+
+def _text_kind(text: str, file_chars: Optional[int]) -> Tuple[str, str]:
+    """区分完整替换文本与搜索短提示；只做提示，最终仍由用户确认。"""
+    size = len(text or "")
+    if not file_chars:
+        return "unknown", "读不到来源文件长度，无法判断是否完整替换文本"
+    if size >= max(500, int(file_chars * 0.5)):
+        return "full", "长度接近来源文件，像完整替换文本"
+    if size < 200 or size < file_chars * 0.2:
+        return "hint", "长度远小于来源文件，像搜索提示而不是完整替换文本"
+    return "unknown", "长度介于两者之间，无法自动判断；请确认是否完整替换文本"
+
+
+def _target_file(target: str, component: str) -> str:
+    """由 region 推出可修改文件；推不出就留空，让调用方标缺失。"""
+    region = REGIONS.get(component)
+    if region is None:
+        return ""
+    if target == "skill" and region.skill not in ("knowledge", "harness", "tooling"):
+        return f"skills/{region.skill}/SKILL.md"
+    paths = [str(item).rstrip("/") for item in region.paths]
+    if len(paths) == 1 and Path(paths[0]).suffix:
+        return paths[0]
+    return ""
+
+
+def _git_show(root: Path, revision: str, relative: str) -> Optional[str]:
+    if not revision or not NAME_RE.match(revision):
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "show", f"{revision}:{relative}"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=15, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    experiment_id = str(payload.get("experimentId") or "").strip()
+    candidate_id = str(payload.get("candidateId") or "").strip()
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    source_revision = str(payload.get("sourceRevision") or "").strip()
+    expected = str(payload.get("textDigest") or "").strip()
+    if not NAME_RE.match(experiment_id):
+        return {"ok": False, "reason": "invalid_experiment_id",
+                "errors": ["实验 id 不合法"]}
+    if not candidate_id or len(candidate_id) > 64:
+        return {"ok": False, "reason": "invalid_candidate_id",
+                "errors": ["候选 id 不合法"]}
+    state_path = _candidate_state(root, base, experiment_id)
+    if state_path is None:
+        return {"ok": False, "reason": "state_missing",
+                "errors": ["没有找到这次搜索的 state，无法读取候选正文；请粘贴候选正文。"],
+                "statePath": ""}
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {"ok": False, "reason": "state_unreadable",
+                "errors": [f"state 读不出：{exc}"], "statePath": rel_path(root, state_path)}
+    arm = str(payload.get("arm") or "")
+    texts = _candidate_texts(_candidate_scope(state, arm), candidate_id)
+    if len(texts) > 1:
+        return {"ok": False, "reason": "ambiguous_candidate",
+                "errors": ["存在同名但内容不同的候选，请明确选择来源 arm"]}
+    text = next(iter(texts), None)
+    if text is None and candidate_id == "seed" and not arm:
+        raw_seed = state.get("arm_seed_text") if isinstance(state, dict) else None
+        if isinstance(raw_seed, str) and raw_seed.strip():
+            text = raw_seed
+    if text is None:
+        return {"ok": False, "reason": "candidate_text_missing",
+                "errors": ["state 里没有这条候选的正文；请从工作区/Agent 取，或手工粘贴。"],
+                "statePath": rel_path(root, state_path)}
+    digest = sha256_text(text)
+    digest_match = not expected or digest == expected
+    file = _target_file(target, component)
+    old = _git_show(root, source_revision, file) if file else None
+    kind, kind_reason = _text_kind(text, len(old) if old is not None else None)
+    return {
+        "ok": digest_match,
+        "reason": "" if digest_match else "digest_mismatch",
+        "errors": [] if digest_match else [
+            "候选正文摘要与记录不一致：请确认复制的是这条候选的完整正文，不是摘要或 diff。"],
+        "text": text,
+        "textDigest": digest,
+        "textKind": kind,
+        "textKindReason": kind_reason,
+        "textLength": len(text),
+        "digestMatch": digest_match,
+        "statePath": rel_path(root, state_path),
+        "file": file,
+        "fileChars": len(old) if old is not None else None,
+        "sourceRevision": source_revision,
+        "target": target,
+        "component": component,
+        "candidateId": candidate_id,
+    }
+
+
+def action_candidate_fork(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    candidate = action_candidate_read(root, base, payload)
+    if not candidate.get("ok"):
+        return candidate
+    if not payload.get("textDigest"):
+        return {"ok": False, "errors": ["缺少记录的候选摘要，无法验证版本"]}
+    if payload.get("component") not in REGIONS or REGIONS[payload["component"]].target_kind != payload.get("target"):
+        return {"ok": False, "errors": ["候选目标与区域不匹配"]}
+    parent = {key: payload.get(key) for key in
+              ("experimentId", "candidateId", "arm", "target", "component", "sourceRevision")}
+    parent["textDigest"] = candidate["textDigest"]
+    return {"ok": True, "draftPatch": {
+        "experimentName": "", "target": payload["target"], "component": payload["component"],
+        "seed": {"kind": "inline", "text": candidate["text"]},
+        "parentCandidate": parent,
+    }}
+
+
+def _validation_command(root: Path, proposal: Path, validation: Dict[str, Any],
+                        output: Path) -> str:
+    samples = []
+    for item in validation.get("samples") or []:
+        path = Path(str(item))
+        samples.append(str(path if path.is_absolute() else root / path))
+    args = [
+        _python_cmd(), "scripts/evolve.py", "experiment", "flow",
+        "--root", _q(root), "--proposal", _q(proposal),
+        "--samples", *[_q(item) for item in samples],
+        "--output", _q(output),
+    ]
+    for key, flag in (("judge", "--judge"), ("policy", "--policy")):
+        value = str(validation.get(key) or "").strip()
+        if value:
+            args.extend([flag, _q(value)])
+    runner = str(validation.get("runner") or "").strip()
+    if runner:
+        args.extend(["--runner-command", "'" + runner.replace("'", "'\\''") + "'"])
+    for key, flag in (("sourceExperimentId", "--source-experiment-id"),
+                      ("sourceRunId", "--source-run-id"),
+                      ("sourceCandidateId", "--source-candidate-id")):
+        value = str(validation.get(key) or "").strip()
+        if value:
+            args.extend([flag, _q(value)])
+    return " ".join(args)
+
+
+def action_validation_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    candidate_text = str(payload.get("candidateText") or "")
+    candidate_id = str(payload.get("candidateId") or "candidate").strip()
+    source_revision = str(payload.get("sourceRevision") or "").strip()
+    summary = str(payload.get("summary") or "").strip()
+    expected = str(payload.get("expected") or "").strip()
+    risk = str(payload.get("risk") or "").strip()
+    rollback = str(payload.get("rollback") or "").strip()
+    if target not in TARGETS:
+        return {"ok": False, "errors": [f"未知 target {target!r}"]}
+    region = REGIONS.get(component)
+    if region is None:
+        return {"ok": False, "errors": [f"未知区域 {component!r}"]}
+    if region.target_kind != target:
+        return {"ok": False, "errors": [f"区域 {component} 不属于 target {target}"]}
+    if not candidate_text.strip():
+        return {"ok": False, "errors": ["候选正文为空"]}
+    expected_digest = str(payload.get("textDigest") or "").strip()
+    if expected_digest and sha256_text(candidate_text) != expected_digest:
+        return {"ok": False, "reason": "digest_mismatch", "errors": [
+            "候选正文摘要与记录不一致：不能生成 proposal。"]}
+    if not summary or not expected or not risk or not rollback:
+        return {"ok": False, "errors": ["summary / expected / risk / rollback 都必须填写"]}
+    file = _target_file(target, component)
+    if not file:
+        return {"ok": False, "errors": ["这个区域推不出目标文件；请手工选择或改用区域。"]}
+    old_text = _git_show(root, source_revision, file)
+    if old_text is None:
+        return {"ok": False, "errors": [
+            f"读不到 {source_revision} 版本的 {file}；不能自动填 old_text，请先确认来源提交。"]}
+    kind, kind_reason = _text_kind(candidate_text, len(old_text))
+    if kind == "hint":
+        return {"ok": False, "reason": "candidate_text_not_full",
+                "textKind": kind, "textKindReason": kind_reason,
+                "errors": ["候选正文是搜索短提示，不是完整替换文本；"
+                           "先用 Agent 扩写为完整 new_text，再生成 proposal。"]}
+    if not payload.get("confirmFull"):
+        return {"ok": False, "reason": "confirmation_required",
+                "textKind": kind, "textKindReason": kind_reason,
+                "errors": ["请确认这段候选正文是完整替换文本。"]}
+    candidate = {
+        "candidate_id": candidate_id,
+        "target_kind": target,
+        "target_component": component,
+        "region": component,
+        "skill": region.skill,
+        "file": file,
+        "action": "modify",
+        "old_text": old_text,
+        "new_text": candidate_text,
+        "base_rev": source_revision,
+        "checks": [],
+    }
+    draft = {
+        "target_kind": target,
+        "target_component": component,
+        "summary": summary,
+        "expected": expected,
+        "risk": risk,
+        "rollback": rollback,
+        "candidate": candidate,
+    }
+    try:
+        validate_draft(draft)
+    except Exception as exc:
+        return {"ok": False, "errors": [f"proposal 校验失败：{exc}"]}
+    validation: Dict[str, Any] = {
+        "samples": [str(item) for item in payload.get("samples") or [] if str(item).strip()],
+        "judge": str(payload.get("judge") or "").strip(),
+        "runner": str(payload.get("runner") or "").strip(),
+        "policy": str(payload.get("policy") or "").strip(),
+        "sourceExperimentId": str(payload.get("experimentId") or experiment_id_from_spec(root, base, payload)),
+        "sourceRunId": str(payload.get("runId") or "").strip(),
+        "sourceCandidateId": candidate_id,
+        "sourceArm": str(payload.get("arm") or ""),
+    }
+    if not validation["samples"]:
+        return {"ok": False, "errors": ["至少选择一条验证样本"]}
+    name = _safe_id(str(payload.get("id") or summary), draft)
+    bundle = base / "workspace" / "validation" / name
+    if bundle.exists() and any(bundle.iterdir()) and not payload.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"验证实验 {name} 已存在；改名，或勾选覆盖同名验证实验。"]}
+    bundle.mkdir(parents=True, exist_ok=True)
+    raw_output = str(payload.get("output") or "").strip()
+    if raw_output:
+        output = Path(raw_output).expanduser()
+        if not output.is_absolute():
+            output = root / output
+    else:
+        output = bundle / "flow"
+    if output.exists():
+        return {"ok": False, "errors": [f"验证输出目录已存在：{output}"]}
+    validation["output"] = str(output)
+    proposal_path = bundle / "proposal.json"
+    validation_path = bundle / "validation.json"
+    task_path = bundle / "AGENT-TASK.md"
+    atomic_write_text(proposal_path, json.dumps(draft, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(validation_path, json.dumps(
+        {"schema": VALIDATION_SCHEMA, "id": name, **validation},
+        ensure_ascii=False, indent=2) + "\n")
+    command = _validation_command(root, proposal_path, validation, output)
+    instruction = "\n".join([
+        f"# 验证实验：{name}", "",
+        "由你（Agent）执行下面的验证实验；不要要求用户手动跑 runner 或回写 judge。",
+        "先用 --dry-run 检查 proposal 与样本，再正式跑；结果写回 RSIStore。", "",
+        "```bash", command, "```", "",
+        "边界：只接受 purpose=evaluation 的 active 样本；test/holdout 与 core regression 不进入验证。",
+        "judge 必须有 meta.agent，并给每条样本 baseline/candidate 的 0/1。",
+    ])
+    atomic_write_text(task_path, instruction)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {
+            "proposal": rel_path(root, proposal_path),
+            "validation": rel_path(root, validation_path),
+            "task": rel_path(root, task_path),
+        },
+        "command": command, "instruction": instruction, "output": str(output),
+    }
+
+
+def _validation_bundle(base: Path, name: str) -> Path:
+    return base / "workspace" / "validation" / name
+
+
+def _validation_task_text(root: Path, bundle: Path, hint: Dict[str, Any]) -> str:
+    return "\n".join([
+        "# 扩写候选为完整 proposal", "",
+        "由你（Agent）把下面的搜索短提示扩写成完整替换文本；不要把它当补丁直接应用。",
+        "", "```text", str(hint.get("text") or ""), "```", "",
+        f"- 实验：{hint.get('experimentId') or ''}",
+        f"- run：{hint.get('runId') or ''}",
+        f"- candidate：{hint.get('candidateId') or ''}",
+        f"- 目标文件：{hint.get('file') or ''}",
+        f"- 来源提交：{hint.get('sourceRevision') or ''}",
+        f"- 原候选摘要：{hint.get('textDigest') or ''}", "",
+        "步骤：",
+        f"1. 读 `{hint.get('file') or ''}` 在来源提交下的原文，作为 candidate.old_text。",
+        "2. 把短提示扩写成完整 candidate.new_text（不是摘要、不是 diff）。",
+        "3. 写 `proposal.json` 到 " + str(bundle / "proposal.json") + "，",
+        "   结构按 ProposalEngine.add：target_kind、target_component、summary、expected、risk、rollback、candidate。",
+        "4. candidate 必须写 candidate_id、region、skill、file、action、old_text、new_text、base_rev。",
+        "5. 不要改任何仓库文件；写完后回到页面点「读取 proposal」。", "",
+        "边界：扩写后的候选是新候选，不能沿用原 text_digest；页面会把它记成 derived_from_hint。",
+    ])
+
+
+def action_validation_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    experiment_id = str(payload.get("experimentId") or "").strip()
+    candidate_id = str(payload.get("candidateId") or "").strip()
+    text = str(payload.get("text") or "")
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    source_revision = str(payload.get("sourceRevision") or "").strip()
+    if not text.strip():
+        return {"ok": False, "errors": ["短提示为空"]}
+    if target not in TARGETS or REGIONS.get(component) is None:
+        return {"ok": False, "errors": ["target/component 不合法"]}
+    file = _target_file(target, component)
+    if not file:
+        return {"ok": False, "errors": ["这个区域推不出目标文件"]}
+    old = _git_show(root, source_revision, file)
+    if old is None:
+        return {"ok": False, "errors": [
+            f"读不到 {source_revision} 版本的 {file}；先确认来源提交。"]}
+    name = _safe_id(str(payload.get("id") or "hint-" + candidate_id), payload)
+    bundle = _validation_bundle(base, name)
+    if bundle.exists() and any(bundle.iterdir()) and not payload.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": [f"验证实验 {name} 已存在；改名，或勾选覆盖同名验证实验。"]}
+    bundle.mkdir(parents=True, exist_ok=True)
+    hint = {
+        "schema": VALIDATION_SCHEMA, "id": name,
+        "experimentId": experiment_id, "runId": str(payload.get("runId") or ""),
+        "candidateId": candidate_id, "text": text,
+        "arm": str(payload.get("arm") or ""),
+        "textDigest": str(payload.get("textDigest") or ""),
+        "target": target, "component": component,
+        "sourceRevision": source_revision, "file": file,
+        "samples": [str(item) for item in payload.get("samples") or [] if str(item).strip()],
+        "output": str(payload.get("output") or ""),
+        "judge": str(payload.get("judge") or ""),
+        "runner": str(payload.get("runner") or ""),
+        "policy": str(payload.get("policy") or ""),
+        "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+    }
+    atomic_write_text(bundle / "hint.json",
+                      json.dumps(hint, ensure_ascii=False, indent=2) + "\n")
+    task = _validation_task_text(root, bundle, hint)
+    atomic_write_text(bundle / "AGENT-TASK.md", task)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {"hint": rel_path(root, bundle / "hint.json"),
+                  "proposal": rel_path(root, bundle / "proposal.json"),
+                  "task": rel_path(root, bundle / "AGENT-TASK.md")},
+        "instruction": task,
+        "proposalPath": str(bundle / "proposal.json"),
+    }
+
+
+def dict_of_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def action_validation_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    name = str(payload.get("id") or "").strip()
+    if not NAME_RE.match(name):
+        return {"ok": False, "errors": ["验证实验 id 不合法"]}
+    bundle = _validation_bundle(base, name)
+    proposal = _read_json(bundle / "proposal.json")
+    if proposal is None:
+        return {"ok": False, "errors": ["还没有 proposal.json；先让 Agent 写入。"]}
+    try:
+        validate_draft(proposal)
+    except Exception as exc:
+        return {"ok": False, "errors": [f"proposal 校验失败：{exc}"]}
+    hint = _read_json(bundle / "hint.json") or {}
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "proposal": proposal,
+        "candidate": dict_of_dict(proposal.get("candidate")),
+        "hint": hint,
+    }
+
+
+def action_validation_finalize(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    name = str(payload.get("id") or "").strip()
+    if not NAME_RE.match(name):
+        return {"ok": False, "errors": ["验证实验 id 不合法"]}
+    bundle = _validation_bundle(base, name)
+    proposal = _read_json(bundle / "proposal.json")
+    if proposal is None:
+        return {"ok": False, "errors": ["还没有 proposal.json；先让 Agent 写入。"]}
+    try:
+        validate_draft(proposal)
+    except Exception as exc:
+        return {"ok": False, "errors": [f"proposal 校验失败：{exc}"]}
+    hint = _read_json(bundle / "hint.json") or {}
+    samples = [str(item) for item in (payload.get("samples") or hint.get("samples") or [])
+               if str(item).strip()]
+    if not samples:
+        return {"ok": False, "errors": ["至少选择一条验证样本"]}
+    raw_output = str(payload.get("output") or hint.get("output") or "").strip()
+    if raw_output:
+        output = Path(raw_output).expanduser()
+        if not output.is_absolute():
+            output = root / output
+    else:
+        output = bundle / "flow"
+    if output.exists():
+        return {"ok": False, "errors": [f"验证输出目录已存在：{output}"]}
+    validation = {
+        "samples": samples,
+        "judge": str(payload.get("judge") or hint.get("judge") or "").strip(),
+        "runner": str(payload.get("runner") or hint.get("runner") or "").strip(),
+        "policy": str(payload.get("policy") or hint.get("policy") or "").strip(),
+        "sourceExperimentId": str(payload.get("experimentId") or hint.get("experimentId") or ""),
+        "sourceRunId": str(payload.get("runId") or hint.get("runId") or ""),
+        "sourceCandidateId": str(payload.get("candidateId") or hint.get("candidateId") or ""),
+        "sourceArm": str(payload.get("arm") or hint.get("arm") or ""),
+        "output": str(output),
+        "derivedFromHint": {
+            "textDigest": str(hint.get("textDigest") or ""),
+            "text": str(hint.get("text") or ""),
+            "statePath": "",
+        },
+    }
+    validation_path = bundle / "validation.json"
+    task_path = bundle / "AGENT-TASK.md"
+    atomic_write_text(validation_path, json.dumps(
+        {"schema": VALIDATION_SCHEMA, "id": name, **validation},
+        ensure_ascii=False, indent=2) + "\n")
+    command = _validation_command(root, bundle / "proposal.json", validation, output)
+    instruction = "\n".join([
+        f"# 验证实验：{name}", "",
+        "由你（Agent）执行下面的验证实验；不要要求用户手动跑 runner 或回写 judge。",
+        "先用 --dry-run 检查 proposal 与样本，再正式跑；结果写回 RSIStore。", "",
+        "```bash", command, "```", "",
+        "这是从搜索短提示扩写出的新候选，不是原搜索候选；验证对象是 proposal.json。",
+        "边界：只接受 purpose=evaluation 的 active 样本；test/holdout 与 core regression 不进入验证。",
+    ])
+    atomic_write_text(task_path, instruction)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {"proposal": rel_path(root, bundle / "proposal.json"),
+                  "validation": rel_path(root, validation_path),
+                  "task": rel_path(root, task_path)},
+        "command": command, "instruction": instruction, "output": str(output),
+    }
+
+
+def experiment_id_from_spec(root: Path, base: Path, payload: Dict[str, Any]) -> str:
+    """payload 里没给 experimentId 时，从 prep manifest 或 id 字段取。"""
+    raw = str(payload.get("experimentId") or "").strip()
+    if raw:
+        return raw
+    spec = base / "workspace" / "prep" / str(payload.get("id") or "")
+    manifest = _read_json(spec / "manifest.json") or {}
+    return str(manifest.get("id") or "")
+
+
+# ---------------------------------------------------------------- 入口
+
+def action_attribution_prepare(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    draft = {"target": payload.get("target"), "component": payload.get("component"),
+             "attribution": payload.get("attribution")}
+    result = workbench_attribution.binding(base, draft)
+    if not result:
+        raise PrepError("E_ATTRIBUTION", "请选择已保存的归因结果")
+    region = next(item for item in result["regions"] if item["region"] == draft["component"])
+    files = [item for item in action_seed_files(root, draft)["files"] if item["allowed"]]
+    requested = str(payload.get("path") or "")
+    path = requested or (files[0]["path"] if len(files) == 1 else "")
+    if path and path not in {item["path"] for item in files}:
+        raise PrepError("E_SEED_SCOPE", "文件不在所选区域的可用种子列表中")
+    draft["goal"] = str(region.get("change") or result.get("summary") or region.get("description") or "")
+    if path:
+        seed = action_seed_slice(root, base, dict(draft, path=path))
+        draft["seed"] = dict(seed, kind="file", path=path, sourceRevision=_git_head(root))
+        draft["seed"].pop("ok", None)
+    return {"ok": True, "draftPatch": draft, "files": files,
+            "needsFileSelection": not bool(path),
+            "notice": "已读取当前检出文件作为种子，可在种子步骤调整。" if path else "请在种子步骤选择该区域对应的文件。"}
+
+
+def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    from evolve.store import open_store
+    from rsi_observatory import dict_of
+    ids = [str(payload.get(key) or "") for key in ("eventA", "eventB")]
+    if any(not NAME_RE.fullmatch(key) for key in ids):
+        raise PrepError("E_ARGS", "版本事件编号不合法")
+    rows = open_store(base).read()
+    selected = [next((row for row in rows if row.get("event_id") == key), None) for key in ids]
+    if any(row is None for row in selected):
+        raise PrepError("E_NOT_FOUND", "版本事件不存在，请刷新后重选")
+    proposals = [dict_of(dict_of(row.get("data")).get("proposal")) for row in selected]
+    if not all(proposals):
+        raise PrepError("E_ARGS", "所选记录没有提案快照")
+    identities = [str(row.get("proposal_id") or proposal.get("id") or "")
+                  for row, proposal in zip(selected, proposals)]
+    if not identities[0] or identities[0] != identities[1]:
+        raise PrepError("E_ARGS", "请选择同一提案的两个版本")
+    candidates = [dict_of(proposal.get("candidate")) for proposal in proposals]
+    full = all(isinstance(candidate.get("new_text"), str) for candidate in candidates)
+    full = full and bool(candidates[0].get("file")) and candidates[0].get("file") == candidates[1].get("file")
+    texts = ([candidate["new_text"] for candidate in candidates] if full else
+             [dict_of(proposal.get("artifact")).get("diff") for proposal in proposals])
+    if not all(isinstance(text, str) and text for text in texts):
+        return {"ok": False, "errors": ["版本缺少完整正文或补丁，无法比较"]}
+    if any(len(text.encode("utf-8")) > SEED_LIMIT for text in texts):
+        return {"ok": False, "errors": ["版本内容超过比较上限，请使用本地 Git 查看"]}
+    lines = difflib.unified_diff(texts[0].splitlines(keepends=True),
+                                texts[1].splitlines(keepends=True),
+                                fromfile=ids[0], tofile=ids[1])
+    diff = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                   for line in lines)
+    return {"ok": True, "basis": "candidate-text" if full else "recorded-patch",
+            "diff": diff, "identical": texts[0] == texts[1],
+            "sourceDigests": [sha256_text(text) for text in texts]}
+
+def _attribution(function, *args):
+    """归因服务的输入错误（选错 trace、trace 已变、Agent 结果不合法）是可照做的业务错误。"""
+    try:
+        return function(*args)
+    except (ValueError, OSError, TraceSourceError) as exc:
+        raise PrepError("E_ARGS", str(exc)) from exc
+
+
+ACTIONS = {
+    "scenario-files": action_scenario_files,
+    "config-render": action_config_render,
+    "attribution-prepare": action_attribution_prepare,
+    "proposal-compare": action_proposal_compare,
+    "traces": lambda root, base, payload: _attribution(workbench_attribution.catalog, root),
+    "attribute": lambda root, base, payload: _attribution(
+        workbench_attribution.analyze, root, base, payload.get("traces")),
+    "attributions": lambda root, base, payload: _attribution(workbench_attribution.history, base),
+    "attribution-task": lambda root, base, payload: _attribution(
+        workbench_attribution.agent_task, root, base, payload.get("traces")),
+    "attribution-import": lambda root, base, payload: _attribution(
+        workbench_attribution.agent_import, root, base, payload.get("taskId")),
+    "bootstrap": lambda root, base, payload: action_bootstrap(root, base),
+    "read": action_read,
+    "validate": action_validate,
+    "save": action_save,
+    "seed-files": lambda root, base, payload: action_seed_files(root, payload),
+    "seed-slice": action_seed_slice,
+    "effective": action_effective,
+    "materials": action_materials,
+    "protocol": action_protocol,
+    "generate": action_generate,
+    "preps": lambda root, base, payload: action_preps(root, base),
+    "prep-load": action_prep_load,
+    "runs": lambda root, base, payload: action_runs(root, base),
+    "candidate-read": action_candidate_read,
+    "candidate-fork": action_candidate_fork,
+    "validation-save": action_validation_save,
+    "validation-task": action_validation_task,
+    "validation-read": action_validation_read,
+    "validation-finalize": action_validation_finalize,
+}
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="DSH 实验台本地准备桥")
+    parser.add_argument("action", choices=sorted(ACTIONS))
+    parser.add_argument("--payload-file", default=None)
+    parser.add_argument("--root", default=None)
+    parser.add_argument("--base", default=None)
+    args = parser.parse_args(argv)
+    root = Path(args.root).resolve() if args.root else Path.cwd().resolve()
+    base = config_root(root, args)
+    payload = _json_file(args.payload_file)
+    try:
+        expected_base = (root / ".s2-replay" / "evolve").resolve()
+        if base.resolve() != expected_base:
+            raise PrepError("E_OUTSIDE_ROOT",
+                            "运行时目录必须是 " + str(expected_base))
+        if (root / ".s2-replay").is_symlink() or (root / ".s2-replay" / "evolve").is_symlink():
+            raise PrepError("E_OUTSIDE_ROOT",
+                            "拒绝在 .s2-replay 是符号链接的检出里写实验配置包")
+        result = ACTIONS[args.action](root, base, payload)
+    except PrepError as exc:
+        # 可照做的业务错误也走 0：host 把 JSON 原样交给面板，界面显示原因；
+        # 只有参数错/未预期异常才是 2。
+        print(json.dumps({"ok": False, "error": {"code": exc.code,
+                                                 "message": str(exc),
+                                                 "details": exc.details}},
+                         ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": {"code": "E_INTERNAL",
+                                                 "message": str(exc)}},
+                         ensure_ascii=False))
+        return 2
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main_entry(main))

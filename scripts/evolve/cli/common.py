@@ -6,21 +6,28 @@
 """
 
 import argparse
+from collections import defaultdict
 import json
-import sys
+import subprocess
 from pathlib import Path
+import sys
 from typing import Any, Dict, Optional
 
 import yaml
 
-from ..contracts import Conclusion, ContractError, Version, now_iso
+from _fs import atomic_write_text
+
+from ..contracts import Conclusion, ContractError, Version, now_iso, valid_id
 from ..decision import Decision, DecisionResult, decide
 from ..errors import EvolveError
 from ..holdout_guard import is_holdout_source, issue_numbers
 from ..inputs import json_object, read_json
 from ..policy import PolicyError, load_config_policy, load_policy
 from ..records import ConclusionStore, RecordError
-from ..samples import SampleStore
+from ..samples import SampleStore, StoreError
+from ..loops import LoopError
+from ..pools import source_group
+from ..pilot import short_id
 
 from exec_log_path import resolve_checkout_dir
 
@@ -79,10 +86,100 @@ def sample_store(args: argparse.Namespace) -> SampleStore:
     return SampleStore(base=evolve_base(args))
 
 
+def git_revision(root: Optional[Path] = None) -> str:
+    """检出 HEAD 的短提交；拿不到（非检出 / 无 git）返回空串，不编造版本。"""
+    path = Path(root) if root else Path.cwd()
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
 def guard_holdout(args: argparse.Namespace, source: str) -> None:
     numbers = issue_numbers(Path(args.root) if getattr(args, "root", None) else Path.cwd())
     if numbers and is_holdout_source(source, numbers):
         raise CliError(f"source {source!r} is in holdout; do not ingest it as an eval sample")
+
+
+def write_json_atomic(path: Path, value: Dict[str, Any]) -> None:
+    atomic_write_text(path, json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def write_state_json(path: Path, value: Dict[str, Any]) -> None:
+    write_json_atomic(path, value)
+
+
+def guard_isolated_samples(args: argparse.Namespace, training, evaluation=()) -> None:
+    store = sample_store(args)
+    tracked = SampleStore(root=root_of(args))
+    catalogs = (store,) if store.root.resolve() == tracked.root.resolve() else (store, tracked)
+    reserved = issue_numbers(root_of(args))
+    aliases = defaultdict(set)
+    for catalog in catalogs:
+        for directory in (catalog.core_dir, catalog.samples_dir):
+            for path in directory.glob("*.yaml"):
+                aliases[short_id(path.stem)].add(path.stem)
+
+    def groups(ids):
+        found = set()
+        for sample_id in ids:
+            if not valid_id(sample_id):
+                raise LoopError(f"invalid sample ID: {sample_id!r}")
+            if sample_id in reserved or is_holdout_source(sample_id, reserved):
+                raise LoopError(f"protected sample cannot enter the optimization experiment: {sample_id}")
+            for catalog in catalogs:
+                for known_id in sorted(aliases.get(short_id(sample_id), set()) | {sample_id}):
+                    try:
+                        sample = catalog.load(known_id)
+                    except StoreError as exc:
+                        raise LoopError(str(exc)) from exc
+                    if sample is None:
+                        continue
+                    if (sample.purpose in ("test", "regression")
+                            or is_holdout_source(sample.source, reserved)):
+                        raise LoopError(f"protected sample cannot enter the optimization experiment: {sample_id}")
+                    found.add(source_group(sample))
+        return found
+
+    if groups(training) & groups(evaluation):
+        raise LoopError("optimization and evaluation samples share a source")
+
+
+def add_action_result_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--kind", default=None)
+    parser.add_argument("--result-file", default=None, help="动作结果 JSON 文件")
+    parser.add_argument("--score", type=float, default=None)
+    parser.add_argument("--tokens", type=int, default=None)
+    parser.add_argument("--feedback", default="")
+    parser.add_argument("--text-file", default=None)
+
+
+def action_result(args: argparse.Namespace, kind: str) -> Dict[str, Any]:
+    if args.result_file:
+        if args.score is not None or args.text_file or args.feedback:
+            raise LoopError("--result-file cannot be combined with score, feedback or text-file")
+        result = read_json(args.result_file)
+        if not isinstance(result, dict):
+            raise LoopError("action result must be a JSON object")
+        if kind == "stop":
+            raise LoopError("stop is not appliable")
+        return result
+    if kind == "evaluate":
+        if args.score is None:
+            raise LoopError("evaluate requires --score or --result-file")
+        result = {"score": args.score, "feedback": args.feedback or ""}
+        if getattr(args, "tokens", None) is not None:
+            result["tokens"] = args.tokens
+        return result
+    if kind in ("reflect", "merge"):
+        if not args.text_file:
+            raise LoopError(f"{kind} requires --text-file or --result-file")
+        return {"text": Path(args.text_file).read_text(encoding="utf-8")}
+    raise LoopError(f"{kind} requires --result-file")
 
 
 def judge_policy(path: Optional[str]) -> Dict[str, Any]:

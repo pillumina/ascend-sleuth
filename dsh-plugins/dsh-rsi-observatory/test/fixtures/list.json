@@ -15,9 +15,10 @@
     ]
   },
   "counts": {
-    "events": 2,
+    "events": 3,
     "experiments": 2,
-    "proposals": 2
+    "proposals": 2,
+    "searches": 1
   },
   "experiments": [
     {
@@ -58,6 +59,38 @@
       "rolledBack": true,
       "gaps": [
         "rolled_back"
+      ]
+    }
+  ],
+  "searches": [
+    {
+      "eventId": "E-search-9504d673001f",
+      "at": "2026-11-20T13:05:45+00:00",
+      "experimentId": "x1",
+      "phase": "search",
+      "runId": "x1/search",
+      "title": "compare arms",
+      "target": "skill",
+      "component": "diagnose.routing_hints",
+      "primaryScore": 0.75,
+      "stopReason": "population",
+      "algorithm": {
+        "id": "gepa",
+        "version": "v2"
+      },
+      "candidates": 2,
+      "missing": [
+        "model",
+        "tokens"
+      ],
+      "source": {
+        "actor": "alice",
+        "purpose": "compare arms"
+      },
+      "delivery": null,
+      "gaps": [
+        "missing_model",
+        "missing_tokens"
       ]
     }
   ],

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI 实验台 · 只读</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="head">
+  <h1>RSI 实验台</h1>
+  <p class="note">只读页面：数据来自导出的静态 JSON（<code>manifest.json</code>）。页面不发 POST 请求，也不读取本地文件。</p>
+</header>
+<main class="wrap layout">
+  <section id="list" aria-label="实验列表">
+    <p class="hint">正在读取 manifest.json…</p>
+  </section>
+  <section id="detail" class="detail" aria-label="实验明细" hidden>
+    <button type="button" class="close" id="close">关闭明细</button>
+    <div id="detail-body"></div>
+  </section>
+</main>
+<footer class="foot">
+  <p>导出：<code>python3 scripts/rsi_observatory.py export --out &lt;目录&gt; --actor &lt;发布者&gt;</code>。默认不含 Diff 文本；确认可公开后加 <code>--include-diff</code>。</p>
+  <p>浏览：把本目录的 <code>index.html</code>、<code>app.js</code>、<code>styles.css</code> 复制到导出目录，再在该目录启动静态服务器（例如 <code>python3 -m http.server 8765</code>）。</p>
+</footer>
+<script src="./app.js"></script>
+</body>
+</html>

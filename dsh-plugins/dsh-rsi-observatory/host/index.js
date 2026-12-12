@@ -1,21 +1,38 @@
-// dsh-rsi-observatory —— host 半：实验台的只读数据服务
+// dsh-rsi-observatory —— host 半：实验台的数据与准备服务
 //
-// 职责只有三件：
-//   1. 解析会话工作区（含 scripts/rsi_observatory.py 的那份检出）与 Python 解释器；
-//   2. 经 shell 跑只读桥脚本，拿到归一化 JSON；
-//   3. 注册 /rsi-observatory 的 prefix RPC 路由，把两份数据（list / detail）发给前端。
+// 职责三件：
+//   1. 解析会话工作区（含桥脚本的那份检出）与 Python 解释器；
+//   2. 经 shell 跑查看桥与准备桥，拿到归一化 JSON；
+//   3. 注册 /rsi-observatory 的 prefix RPC 路由（list / detail / compare / prep）。
 //
-// 数据只经 RSIStore 的 open_store/read/history 取（在 scripts/rsi_observatory.py 里），本文件
-// 不读 JSONL、不解析事件、不写仓库。shell 服务缺席时如实返回 E_NO_SHELL，不拿别处的数据冒充。
+// 查看数据只经 RSIStore 的 open_store/read/history 取（在 scripts/rsi_observatory.py 里）。
+// 准备页只把 payload 交给 scripts/rsi_prep.py；写配置的校验、冲突与备份都在脚本里，
+// 本文件不读 JSONL、不解析事件、不写仓库。shell 服务缺席时返回 E_NO_SHELL。
 //
 // 路由信封与 dsh-sleuth-canvas 对齐：
 //   POST <channel>/<endpoint>，body {type:'client-request', rpcId, method, payload}
 //   应答 {type:'server-response', rpcId, result}，result 为 {ok,value} 或 {ok:false,error}
 // 不用 connection.rpc.handle（owner 绑在 connection 服务自己的 ctx，注册时读不到 webServer）。
 
+import { promises as fsp } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
 const CHANNEL = '/rsi-observatory'
 const MAX_BODY_BYTES = 1024 * 1024
 const SCRIPT_REL = 'scripts/rsi_observatory.py'
+const PREP_SCRIPT = 'scripts/rsi_prep.py'
+const PREP_ACTIONS = new Set([
+  'traces', 'attribute', 'attributions', 'attribution-task', 'attribution-import',
+  'proposal-compare',
+  'config-render',
+  'scenario-files',
+  'attribution-prepare',
+  'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
+  'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
+  'runs', 'candidate-read', 'candidate-fork', 'validation-save', 'validation-task',
+  'validation-read', 'validation-finalize',
+])
 const DEFAULT_CACHE_TTL_MS = 30000
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PYTHON_RE = /^[A-Za-z0-9._/\\-]+(?: -3)?$/
@@ -188,7 +205,11 @@ export function apply(ctx, config) {
     }
     const policy = readPolicy(sessionId)
     const python = await resolvePython(shell, cwd, policy)
+    // 面板与「准备页 + 生成命令」绑同一个检出：显式 --base 到该检出的运行时目录，
+    // 否则脚本会按主检出归位，worktree 里生成的记录面板看不见。
+    const base = path.join(cwd, '.s2-replay', 'evolve')
     const command = python + ' ' + SCRIPT_REL + ' ' + args.join(' ')
+      + ' --base ' + JSON.stringify(base)
     let result
     try {
       result = await runShell(shell, shellResolve(command, cwd, policy))
@@ -227,6 +248,65 @@ export function apply(ctx, config) {
       throw codedError('E_BRIDGE', SCRIPT_REL + ' 输出不是 JSON：' + String((error && error.message) || error))
     }
     return { data, cwd }
+  }
+
+  // 本地准备：payload 写临时文件再交给脚本，避免把多行配置拼进命令行。
+  async function runPrep(sessionId, action, payload) {
+    if (!PREP_ACTIONS.has(action)) {
+      throw codedError('E_ARGS', '未知的准备动作：' + String(action))
+    }
+    const shell = ctx.get('shell')
+    if (!shell || (typeof shell.run !== 'function' && typeof shell.execute !== 'function')) {
+      throw codedError('E_NO_SHELL', '当前宿主不提供 shell 服务，准备页取不到数据。')
+    }
+    const cwd = await pickRepo(sessionId)
+    if (!cwd) {
+      throw codedError('E_NO_REPO',
+        '定位不到含 ' + SCRIPT_REL + ' 的检出：请在 Config.repo 填绝对路径，或从该检出开一个会话。')
+    }
+    const policy = readPolicy(sessionId)
+    const python = await resolvePython(shell, cwd, policy)
+    const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'rsi-prep-'))
+    const file = path.join(directory, 'payload.json')
+    try {
+      await fsp.writeFile(file, JSON.stringify(payload === undefined ? {} : payload), 'utf8')
+      const base = path.join(cwd, '.s2-replay', 'evolve')
+      const command = python + ' ' + PREP_SCRIPT + ' ' + action
+        + ' --payload-file ' + JSON.stringify(file)
+        + ' --base ' + JSON.stringify(base)
+      let result
+      try {
+        result = await runShell(shell, shellResolve(command, cwd, policy))
+      } catch (error) {
+        if (error && error.code === 'E_NO_SHELL') throw error
+        throw codedError('E_PREP', '准备脚本没跑起来：' + String((error && error.message) || error),
+          { command })
+      }
+      const stdout = stdoutText(result)
+      const stderr = stderrText(result)
+      const detail = (stderr || stdout || '准备脚本失败').slice(0, 1200)
+      if (/no module named ['"]?(yaml|pyyaml)/i.test(detail)) {
+        throw codedError('E_PYTHON_DEPS',
+          '运行准备页需要 PyYAML：' + python + ' -m pip install pyyaml 后重开面板。\n'
+            + detail + '\n手工复现：' + command, { command })
+      }
+      if (result && result.exitCode !== 0) {
+        throw codedError('E_PREP', detail + '\n手工复现：' + command, { command })
+      }
+      if (!stdout.trim()) {
+        throw codedError('E_PREP',
+          (stderr || '准备脚本没有输出').slice(0, 1200) + '\n手工复现：' + command,
+          { command })
+      }
+      try {
+        return JSON.parse(stdout)
+      } catch (error) {
+        throw codedError('E_PREP', '准备脚本输出不是 JSON：' + String((error && error.message) || error),
+          { command })
+      }
+    } finally {
+      await fsp.rm(directory, { recursive: true, force: true }).catch(() => {})
+    }
   }
 
   async function cached(key, refresh, run) {
@@ -269,8 +349,37 @@ export function apply(ctx, config) {
     return result.data
   }
 
+  async function handleCompare(payload) {
+    const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
+    const refresh = Boolean(payload && payload.refresh)
+    const first = payload && typeof payload.experimentA === 'string' ? payload.experimentA : ''
+    const second = payload && typeof payload.experimentB === 'string' ? payload.experimentB : ''
+    for (const key of [first, second]) {
+      if (!ID_RE.test(key)) {
+        throw codedError('E_ARGS', 'experimentA/B 形状不对：只接受字母、数字与 . _ -，长度 1–64')
+      }
+    }
+    if (first === second) {
+      throw codedError('E_ARGS', '对比需要两个不同的实验')
+    }
+    const result = await cached('compare:' + sessionId + ':' + first + ':' + second, refresh,
+      () => runBridge(sessionId, ['compare', '--experiment', first,
+        '--experiment', second, '--json']))
+    return result.data
+  }
+
+  async function handlePrep(payload) {
+    const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
+    const action = payload && typeof payload.action === 'string' ? payload.action : ''
+    const body = payload && payload.payload && typeof payload.payload === 'object'
+      ? payload.payload : {}
+    return runPrep(sessionId, action, body)
+  }
+
   handlers.set('rsi-list', handleList)
   handlers.set('rsi-detail', handleDetail)
+  handlers.set('rsi-compare', handleCompare)
+  handlers.set('rsi-prep', handlePrep)
 
   function registerRoute(webCtx) {
     const dispose = webCtx.effect(() => webCtx.webServer.register({
@@ -369,6 +478,8 @@ export const __test = {
   CHANNEL,
   MAX_BODY_BYTES,
   SCRIPT_REL,
+  PREP_SCRIPT,
+  PREP_ACTIONS,
   ID_RE,
   runShell,
 }

@@ -33,7 +33,7 @@ class LoopCliTest(unittest.TestCase):
         result = run_cli("loop", "list", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         ids = [item["id"] for item in json.loads(result.stdout)]
-        self.assertEqual(ids, ["baseline", "gepa", "loo", "skillopt"])
+        self.assertEqual(ids, ["baseline", "gepa", "loo", "reapo", "skillopt"])
         show = run_cli("loop", "show", "--loop", "skillopt")
         self.assertEqual(show.returncode, 0, show.stderr)
         data = json.loads(show.stdout)
@@ -490,7 +490,7 @@ class ArmsCliTest(unittest.TestCase):
         )
         state = str(self.dir / "arms.json")
         init = run_cli("experiment", "arms", "init", "--spec", str(spec),
-                       "--state", state)
+                       "--state", state, "--root", str(self.dir))
         self.assertEqual(init.returncode, 0, init.stderr)
         for _ in range(40):
             nxt = run_cli("experiment", "arms", "next", "--state", state)
@@ -509,7 +509,9 @@ class ArmsCliTest(unittest.TestCase):
                 applied = run_cli("experiment", "arms", "apply", "--state", state,
                                   "--kind", "reflect", "--text-file", str(edit))
             self.assertEqual(applied.returncode, 0, applied.stderr)
-        result = run_cli("experiment", "arms", "result", "--state", state)
+        # result 会写搜索记录：给 --root 让它落在临时目录，不碰主检出的运行库。
+        result = run_cli("experiment", "arms", "result", "--state", state,
+                         "--root", str(self.dir))
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual([item["arm"] for item in data["arms"]],

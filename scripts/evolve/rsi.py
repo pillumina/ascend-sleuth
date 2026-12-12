@@ -7,7 +7,7 @@ self-evolve 的 subagent 执行，不在 Python 里伪调用。
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from _fs import atomic_write_text
 
@@ -100,6 +100,15 @@ def _stages(config: Optional[Dict[str, str]]) -> Dict[str, str]:
     return resolved
 
 
+def region_status(components: Dict[str, Dict[str, int]], regions: List[Dict[str, Any]]) -> str:
+    """由归因组件与推荐区判断下一步：可直接实验、需 Agent 选区、需 Agent 归因或无动作。"""
+    if not regions and components:
+        return "needs_agent_attribution"
+    if len(regions) > 1 and regions[0]["hard"] == regions[1]["hard"]:
+        return "needs_agent_selection"
+    return "actionable" if regions else "no_action"
+
+
 def build_plan(root: Path, trace_state: Optional[Path] = None,
                replay: Optional[Path] = None,
                metrics: Optional[Dict[str, Any]] = None,
@@ -117,15 +126,13 @@ def build_plan(root: Path, trace_state: Optional[Path] = None,
             bucket["hard"] += int(values.get("hard", 0))
     regions = recommend(components)
     stages = _stages(stages_config)
-    status = "actionable" if regions else "no_action"
+    status = region_status(components, regions)
     if not trace.get("available") and not metric.get("available") and not replay_data.get("available"):
-        status = "no_sources"
-    elif regions and len(regions) > 1 and regions[0]["hard"] == regions[1]["hard"]:
+        status = "no_sources" if status in ("actionable", "no_action") else status
+    if status == "needs_agent_selection":
         stages["select_region"] = "select.region_agent"
-        status = "needs_agent_selection"
-    if not regions and components:
+    if status == "needs_agent_attribution":
         stages["attribute"] = "attribute.agent"
-        status = "needs_agent_attribution"
     region = regions[0] if regions else None
     spec = None
     if region:

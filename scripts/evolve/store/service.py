@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
@@ -17,6 +18,23 @@ BACKENDS: Dict[str, Type[Backend]] = {
     "local": LocalJsonlBackend,
     "memory": MemoryBackend,
 }
+
+PHASES = ("search", "validation")
+
+
+def sha256_text(text: str) -> str:
+    """文本摘要：候选内容、初始文本、Diff 都用它做身份与可比性判断。"""
+    return hashlib.sha256(str(text).encode("utf-8")).hexdigest()
+
+
+def _required_text(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise RSIStoreError(f"{name} must be a non-empty string")
+    return value.strip()
+
+
+def _uuid_run_id(experiment_id: str) -> str:
+    return f"{experiment_id}/run-{uuid.uuid4().hex[:8]}"
 
 
 def open_store(base: Path, config: Optional[StoreConfig] = None) -> "RSIStore":
@@ -85,9 +103,20 @@ class RSIStore:
     def record_experiment(self, proposal: Dict[str, Any], experiment: Dict[str, Any],
                           conclusion: Dict[str, Any], tasks: Dict[str, Any],
                           collected: Dict[str, Any], decision: str,
-                          *, experiment_id: Optional[str] = None) -> Dict[str, Any]:
+                          *, experiment_id: Optional[str] = None,
+                          run_id: str = "",
+                          phase: str = "validation") -> Dict[str, Any]:
+        """追加一次验证实验（proposal/decision/rollout/experiment 四个事件）。
+
+        ``run_id`` 不给时按实验 id 生成一个独立运行 id；同一 ``(experiment_id,
+        run_id)`` 已经写过就拒绝，避免拿重跑覆盖历史。
+        """
         proposal_id = str(proposal.get("id") or "")
         experiment_id = experiment_id or f"EX-{proposal_id or uuid.uuid4().hex[:8]}"
+        if phase not in PHASES:
+            raise RSIStoreError(f"unknown experiment phase {phase!r}; expected one of {list(PHASES)}")
+        run_id = str(run_id or "").strip() or _uuid_run_id(experiment_id)
+        self._reject_duplicate_run(experiment_id, run_id)
         collected_arms = collected.get("arms") or {}
         rollout = {
             "samples": [str(row.get("short_id") or row.get("id"))
@@ -105,7 +134,45 @@ class RSIStore:
                     experiment_id=experiment_id, proposal_id=proposal_id or None)
         return self.append(
             "experiment",
-            {"proposal": proposal, "conclusion": conclusion,
+            {"phase": phase, "run_id": run_id,
+             "proposal": proposal, "conclusion": conclusion,
              "experiment": experiment, "rollout": rollout},
             experiment_id=experiment_id, proposal_id=proposal_id or None,
         )
+
+    def record_search(self, search: Dict[str, Any], *, experiment_id: str,
+                      run_id: str) -> Dict[str, Any]:
+        """追加一条搜索实验记录（``phase=search``）。
+
+        身份 = ``(experiment_id, run_id)``，事件 id 由它确定性生成：同一个实验
+        再查一次结果不会追加第二条；同一身份但内容不同则报错，不改写旧记录。
+        """
+        experiment_id = _required_text(experiment_id, "experiment_id")
+        run_id = _required_text(run_id, "run_id")
+        if not isinstance(search, dict):
+            raise RSIStoreError("search record must be an object")
+        for reserved in ("phase", "run_id"):
+            if reserved in search:
+                raise RSIStoreError(f"search record must not set {reserved!r}")
+        event_id = "E-search-" + sha256_text(f"{experiment_id}\u0000{run_id}")[:12]
+        payload = {"phase": "search", "run_id": run_id, **search}
+        for row in self.read("experiment"):
+            if str(row.get("event_id") or "") != event_id:
+                continue
+            if row.get("data") == payload:
+                return row
+            raise RSIStoreError(
+                f"search record conflict for {experiment_id}/{run_id}: "
+                "identity already recorded with different content"
+            )
+        return self.append("experiment", payload, experiment_id=experiment_id,
+                           event_id=event_id)
+
+    def _reject_duplicate_run(self, experiment_id: str, run_id: str) -> None:
+        for row in self.read("experiment"):
+            data = row.get("data") or {}
+            if (row.get("experiment_id") == experiment_id
+                    and data.get("run_id") == run_id):
+                raise RSIStoreError(
+                    f"experiment run already recorded: {experiment_id}/{run_id}"
+                )
