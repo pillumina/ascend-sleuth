@@ -114,6 +114,10 @@ test('注册一条 prefix 路由并返回卸载函数', () => {
   assert.ok(__test.PREP_ACTIONS.has('validation-task'))
   assert.ok(__test.PREP_ACTIONS.has('validation-read'))
   assert.ok(__test.PREP_ACTIONS.has('validation-finalize'))
+  assert.ok(__test.PREP_ACTIONS.has('proposal-task'))
+  assert.ok(__test.PREP_ACTIONS.has('proposal-import'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-package'))
+  assert.ok(__test.PREP_ACTIONS.has('validation-packages'))
 })
 
 test('rsi-list 返回 server-response 信封与 fixture 数据', async () => {
@@ -175,6 +179,60 @@ test('rsi-compare 拒绝非法 id 与同一个实验', async () => {
   assert.equal(same.body.result.ok, false)
   assert.equal(same.body.result.error.code, 'E_ARGS')
   assert.equal(shell.calls.length, 0)
+})
+
+test('rsi-proposals 与 rsi-proposal 走同一只读桥', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes(' proposals ')) {
+      return ok(JSON.stringify({ schema: 'rsi-observatory-v1', proposals: [], counts: { proposals: 0, versions: 0 } }))
+    }
+    if (String(spec.command).includes(' proposal ')) {
+      return ok(JSON.stringify({ schema: 'rsi-observatory-v1', proposalId: 'P-1', versions: [] }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const listed = await post(registered[0], 'rsi-proposals', { sessionId: 's1' })
+  assert.equal(listed.body.result.ok, true)
+  assert.deepEqual(listed.body.result.value.proposals, [])
+  const detail = await post(registered[0], 'rsi-proposal', { proposalId: 'P-1' })
+  assert.equal(detail.body.result.ok, true)
+  assert.equal(detail.body.result.value.proposalId, 'P-1')
+  const proposalCall = shell.calls.find((call) => String(call.command).includes('proposal --proposal P-1 --json'))
+  assert.ok(proposalCall)
+})
+
+test('rsi-proposal 拒绝非法提案编号', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const response = await post(registered[0], 'rsi-proposal', { proposalId: 'P-1; rm -rf /' })
+  assert.equal(response.body.result.ok, false)
+  assert.equal(response.body.result.error.code, 'E_ARGS')
+  assert.equal(shell.calls.length, 0)
+})
+
+test('rsi-prep 放行新的提案与验证动作', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py proposal-task')) {
+      return ok(JSON.stringify({ ok: true, taskId: 't1', instruction: 'x' }))
+    }
+    if (String(spec.command).includes('rsi_prep.py validation-package')) {
+      return ok(JSON.stringify({ ok: true, id: 'v1', instruction: 'y' }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  for (const [action, payload] of [
+    ['proposal-task', { name: 'x', requirement: 'y' }],
+    ['validation-package', { proposalId: 'P-1' }],
+  ]) {
+    const response = await post(registered[0], 'rsi-prep', { sessionId: 's1', action, payload })
+    assert.equal(response.body.result.ok, true, action)
+  }
+  assert.equal(shell.calls.filter((call) => String(call.command).includes('rsi_prep.py')).length, 2)
 })
 
 test('rsi-prep 把 payload 写临时文件并调用准备脚本', async () => {

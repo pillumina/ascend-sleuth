@@ -371,6 +371,18 @@ def _usage(arms: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {"values": values, "missing": missing}
 
 
+def _trace_name(session: ExperimentSession) -> str:
+    """实验配置包 manifest 里记录的短名；手写 spec 没有这份 manifest 时返回空。"""
+    path = str((session.prep or {}).get("manifest") or "")
+    if not path:
+        return ""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(data.get("traceName") or "").strip() if isinstance(data, dict) else ""
+
+
 def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[str, Any]:
     """把一次已完成的搜索实验整理成一条 Store 记录的主体。
 
@@ -413,6 +425,9 @@ def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[s
         "candidates": candidates,
         "missing": missing,
     }
+    trace_name = _trace_name(session)
+    if trace_name:
+        record["trace_name"] = trace_name
     for key in ("actor", "purpose", "source_revision"):
         if record_source.get(key):
             record[key] = str(record_source[key])

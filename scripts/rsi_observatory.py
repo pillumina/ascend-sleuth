@@ -16,6 +16,8 @@
 用法：
   python3 scripts/rsi_observatory.py list --json [--root <检出>] [--base <evolve 目录>]
   python3 scripts/rsi_observatory.py detail --experiment <事件或实验 id> --json --root <检出>
+  python3 scripts/rsi_observatory.py proposals --json
+  python3 scripts/rsi_observatory.py proposal --proposal <提案 id> --json
   python3 scripts/rsi_observatory.py compare --experiment A --experiment B --json
   python3 scripts/rsi_observatory.py export --out <目录> --actor <发布者> [--include-diff]
 
@@ -684,8 +686,9 @@ def search_row(row: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any
         "experimentId": experiment_id,
         "phase": "search",
         "runId": run_id_of(data),
-        "title": (text_of(data.get("purpose")) or text_of(data.get("component"))
-                  or "(未命名搜索)"),
+        "title": (text_of(data.get("trace_name")) or text_of(data.get("purpose"))
+                  or text_of(data.get("component")) or "(未命名搜索)"),
+        "traceName": text_of(data.get("trace_name")),
         "target": text_of(data.get("target")),
         "component": text_of(data.get("component")),
         "primaryScore": primary_score_of(data),
@@ -1033,6 +1036,176 @@ def proposal_versions(rows: List[Dict[str, Any]], proposal_id: str) -> List[Dict
             "decision": decision_of(data),
         })
     return versions
+
+
+# ---- 提案管理：按记录的提案快照聚合，不按时间推断父子关系 ---------------------
+
+def proposal_name(proposal: Dict[str, Any], limit: int = 60) -> str:
+    """列表用的短名：取 Summary 第一行，不另起命名体系。"""
+    summary = text_of(proposal.get("summary")) or text_of(proposal.get("expected"))
+    first = summary.splitlines()[0].strip() if summary else ""
+    return first[:limit] + ("…" if len(first) > limit else "")
+
+
+def _artifact_digest(proposal: Dict[str, Any]) -> str:
+    artifact = dict_of(proposal.get("artifact"))
+    content = json.dumps(artifact, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256_text(content)
+
+
+def proposal_version(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """一条事件里的提案快照。只有记录里出现过的字段，不做补写。"""
+    data = dict_of(row.get("data"))
+    proposal = dict_of(data.get("proposal"))
+    if not proposal:
+        return None
+    artifact = dict_of(proposal.get("artifact"))
+    change = proposal_change_summary(proposal, evaluation_of(data))
+    candidate = dict_of(proposal.get("candidate"))
+    return {
+        "eventId": str(row.get("event_id") or ""),
+        "at": str(row.get("at") or ""),
+        "kind": str(row.get("kind") or ""),
+        "experimentId": str(row.get("experiment_id") or ""),
+        "proposalId": str(row.get("proposal_id") or proposal.get("id") or ""),
+        "artifactSha256": _artifact_digest(proposal),
+        "summary": text_of(proposal.get("summary")),
+        "name": proposal_name(proposal),
+        "target": text_of(proposal.get("target")),
+        "component": text_of(proposal.get("component")),
+        "artifactKind": text_of(proposal.get("artifact_kind")),
+        "status": text_of(proposal.get("status")),
+        "parent": text_of(proposal.get("parent")) or None,
+        "candidateId": text_of(candidate.get("candidate_id")) or None,
+        "hasCandidate": bool(candidate.get("file")) and bool(
+            candidate.get("new_text") or candidate.get("content")),
+        "files": list(change.get("files") or []),
+        "headline": text_of(change.get("headline")),
+        "addedLines": change.get("addedLines") or 0,
+        "removedLines": change.get("removedLines") or 0,
+        "hasDiff": bool(text_of(artifact.get("diff"))),
+        "decision": decision_of(data),
+        "evaluation": evaluation_of(data),
+        "source": source_of(data),
+        "evidence": [str(item) for item in (proposal.get("evidence") or [])
+                     if str(item).strip()],
+        "workbench": dict_of(data.get("workbench")),
+    }
+
+
+def _proposal_problem(rows: List[Dict[str, Any]], proposal_id: str) -> str:
+    for row in experiment_rows(rows):
+        data = dict_of(row.get("data"))
+        if str(row.get("proposal_id") or "") != proposal_id:
+            continue
+        for item in dict_of(data.get("experiment")).get("sample_context") or []:
+            if isinstance(item, dict) and text_of(item.get("title")):
+                return text_of(item.get("title"))
+    return ""
+
+
+def build_proposals(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, Any]:
+    """全部提案与记录的版本快照。版本按记录时间排列，父子关系只在记录里出现。"""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for index, row in enumerate(rows):
+        version = proposal_version(row)
+        if version is None or not version["proposalId"]:
+            continue
+        version["order"] = index
+        groups.setdefault(version["proposalId"], []).append(version)
+    items = []
+    for proposal_id, versions in groups.items():
+        # 同一实验的 proposal 事件与 experiment 事件是同一份快照：保留带判定的事件。
+        unique: Dict[str, Dict[str, Any]] = {}
+        for version in versions:
+            key = (version["experimentId"] or version["eventId"]) + "\u0000" + version["artifactSha256"]
+            kept = unique.get(key)
+            if kept is None or (version["kind"] == "experiment" and kept["kind"] != "experiment"):
+                unique[key] = version
+        versions = sorted(unique.values(), key=lambda item: item.get("order", 0))
+        latest = versions[-1]
+        experiment_ids = sorted({item["experimentId"] for item in versions
+                                 if item["experimentId"]})
+        validations = [item for item in versions if item["evaluation"]]
+        decisions = [item["decision"] for item in versions if item["decision"]]
+        items.append({
+            "proposalId": proposal_id,
+            "name": latest["name"],
+            "summary": latest["summary"],
+            "problem": _proposal_problem(rows, proposal_id),
+            "target": latest["target"],
+            "component": latest["component"],
+            "artifactKind": latest["artifactKind"],
+            "status": latest["status"],
+            "at": latest["at"],
+            "latestEventId": latest["eventId"],
+            "baselineEventId": versions[0]["eventId"],
+            "experimentIds": experiment_ids,
+            "versionCount": len(versions),
+            "decision": latest["decision"] or (decisions[-1] if decisions else ""),
+            "headline": latest["headline"],
+            "files": latest["files"],
+            "hasCandidate": latest["hasCandidate"],
+            "validations": validations,
+            "source": latest["source"],
+            "evidence": latest["evidence"],
+            "workbench": latest["workbench"],
+            "versions": versions,
+        })
+    items.sort(key=lambda item: (str(item.get("at") or ""),
+                                 str(item.get("proposalId") or "")), reverse=True)
+    return {
+        "schema": VIEW_SCHEMA,
+        "generatedAt": now_iso(),
+        "source": source,
+        "counts": {"proposals": len(items),
+                   "versions": sum(item["versionCount"] for item in items)},
+        "proposals": items,
+        "warnings": ([] if items else ["实验记录库里还没有提案快照。"]),
+    }
+
+
+def find_proposal(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
+    payload = build_proposals(rows, {})
+    for item in payload["proposals"]:
+        if item["proposalId"] == key:
+            return item
+    raise ObservatoryNotFound("store 里没有提案 {!r}".format(key))
+
+
+def build_proposal_detail(rows: List[Dict[str, Any]], store: Any, key: str,
+                          source: Dict[str, Any]) -> Dict[str, Any]:
+    """提案详情：Summary、Decision、来源与验证结果；缺失字段留给界面标未记录。"""
+    item = find_proposal(rows, key)
+    by_event = {str(row.get("event_id") or ""): row for row in rows}
+    versions = []
+    for version in item["versions"]:
+        row = by_event.get(version["eventId"]) or {}
+        data = dict_of(row.get("data"))
+        proposal = dict_of(data.get("proposal"))
+        artifact = dict_of(proposal.get("artifact"))
+        versions.append(dict(version, diff=text_of(artifact.get("diff")),
+                             change=proposal_change_summary(
+                                 proposal, evaluation_of(data))))
+    result = dict(item, schema=VIEW_SCHEMA, generatedAt=now_iso(), bridgeSource=source,
+                  versions=versions)
+    result["records"] = []
+    for experiment_id in item["experimentIds"]:
+        try:
+            row = store.get_experiment(experiment_id)
+        except Exception:
+            row = None
+        if isinstance(row, dict):
+            data = dict_of(row.get("data"))
+            result["records"].append({
+                "eventId": str(row.get("event_id") or ""),
+                "experimentId": experiment_id,
+                "decision": decision_of(data),
+                "evaluation": evaluation_of(data),
+                "source": source_of(data),
+                "at": str(row.get("at") or ""),
+            })
+    return result
 
 
 def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
@@ -2800,6 +2973,22 @@ def command_detail(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_proposals(args: argparse.Namespace) -> int:
+    base = resolve_base(args.root, args.base)
+    store = open_store(base)
+    payload = build_proposals(store.read(), build_source(store))
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
+def command_proposal(args: argparse.Namespace) -> int:
+    base = resolve_base(args.root, args.base)
+    store = open_store(base)
+    payload = build_proposal_detail(store.read(), store, args.proposal, build_source(store))
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
 def command_compare(args: argparse.Namespace) -> int:
     base = resolve_base(args.root, args.base)
     store = open_store(base)
@@ -2836,6 +3025,15 @@ def build_parser() -> argparse.ArgumentParser:
     common(detail)
     detail.add_argument("--experiment", required=True, help="事件 id（E-…）或实验 id（EX-…）")
     detail.set_defaults(func=command_detail)
+
+    proposals = sub.add_parser("proposals", help="全部提案与记录的版本快照")
+    common(proposals)
+    proposals.set_defaults(func=command_proposals)
+
+    proposal = sub.add_parser("proposal", help="一条提案的详情、版本与验证结果")
+    common(proposal)
+    proposal.add_argument("--proposal", required=True, help="提案 id（P-…）")
+    proposal.set_defaults(func=command_proposal)
 
     compare = sub.add_parser("compare", help="并列比较两次实验的条件与读数")
     common(compare)

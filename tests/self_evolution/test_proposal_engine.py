@@ -75,6 +75,21 @@ class ProposalEngineTest(unittest.TestCase):
             self.assertEqual(p.candidate["candidate_id"], "C-K1")
             self.assertEqual(p.component, "knowledge.case_content")
 
+    def test_add_can_reuse_recorded_proposal_id(self):
+        with tempfile.TemporaryDirectory() as td:
+            engine = ProposalEngine(ProposalArchive(Path(td) / "proposals.jsonl"))
+            proposal = engine.add({
+                "target_kind": "skill",
+                "target_component": "diagnose.knowledge_usage",
+                "summary": "复用编号",
+                "change": {"files": ["skills/diagnose/SKILL.md"], "diff": "+ x"},
+                "expected": "提升",
+                "risk": "低",
+                "rollback": "恢复",
+            }, proposal_id="P-WB-1234")
+            self.assertEqual(proposal.id, "P-WB-1234")
+            self.assertFalse(proposal.errors)
+
     def test_gepa_loop_selects_child(self):
         with tempfile.TemporaryDirectory() as td:
             engine = ProposalEngine(ProposalArchive(Path(td) / "proposals.jsonl"))

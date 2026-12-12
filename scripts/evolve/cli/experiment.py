@@ -139,7 +139,7 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
         archive_path = Path(args.archive) if args.archive else evolve_base(args) / "proposals.jsonl"
         archive = ProposalArchive(archive_path)
         engine = ProposalEngine(archive)
-        proposal = engine.add(draft)
+        proposal = engine.add(draft, proposal_id=args.proposal_id)
         if proposal.status == "invalid":
             raise FlowError("; ".join(proposal.errors))
         if not args.dry_run and not args.judge:
@@ -557,6 +557,8 @@ def register(subparsers) -> None:
         "flow", help="提案 → candidate → pilot → runner → judge → gate → archive")
     exp_flow.add_argument("--root", required=True)
     exp_flow.add_argument("--proposal", required=True)
+    exp_flow.add_argument("--proposal-id", default=None,
+                          help="复用已有提案编号；不给时由 ProposalEngine 分配 P-000N")
     exp_flow.add_argument("--samples", nargs="+", required=True)
     exp_flow.add_argument("--output", required=True)
     exp_flow.add_argument("--judge", default=None)

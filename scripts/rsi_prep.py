@@ -1,30 +1,35 @@
 #!/usr/bin/env python3
 """rsi_prep.py —— DSH 实验台的本地准备桥。
 
-读仓库里的配置、种子与样本，按原生契约校验，写出一份实验配置包。
-写三类配置：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时实验配置包；
-验证实验的 proposal/validation 另写运行时 ``.s2-replay/evolve/workspace/validation``。
-备份与锁也落在运行时 ``.s2-replay/evolve/workspace``。它不写 RSIStore，也不调用模型。
+读仓库里的配置、种子与样本，按原生契约校验，写出一份执行包。
+写三类配置：``sleuth.config.yaml``、既有 ``config/rsi/recipes/*.yaml``、运行时执行包；
+探索、验证、归因与提案任务分别写在 ``.s2-replay/evolve/workspace/{prep,validation,attributions,proposals}``。
+备份与锁也落在运行时 ``.s2-replay/evolve/workspace``。只在导入 Agent 写回的提案时
+向 RSIStore 追加一条 ``proposal`` 事件；不调用模型，不直接改仓库文件。
 
 动作（host 经 ``rsi-prep`` RPC 调用）：
-  bootstrap                       算法/目标/区域/recipe/样本/配置索引
+  bootstrap                       算法/目标/区域/recipe/样本/配置索引与默认值
   read        {kind,id,path}      配置文件、种子文件、样本预览
   validate    {kind,id,text}      配置校验（不落盘）
   save        {kind,id,text,...}  校验后原子写，带 sha 冲突检测与备份
+  config-defaults                 全局与 recipe 默认值（界面标「默认」）
   seed-files  {target,component}  可作为种子的文件
   seed-slice  {path,start,end}    按行截取种子
   effective   {draft}             分层生效值与来源
   materials   {draft}             材料准备状态
   protocol    {draft}             实验约束
-  generate    {draft}             生成 ExperimentSpec、简报与命令
-  preps                           列出本地实验配置包（含策略卡与损坏包）
-  prep-load   {id}                读取实验配置包并还原成草稿
-  runs                            扫描实验配置包的运行登记，列出进行中的搜索
+  generate    {draft}             生成 ExperimentSpec、任务卡与命令
+  preps                           列出本地执行包（含策略包与损坏包）
+  prep-load   {id}                读取执行包并还原成草稿
+  runs                            扫描执行包的运行登记，列出进行中的搜索
+  traces / attribute / attributions / attribution-task / attribution-import  归因目录、任务与导入
+  proposal-task / proposal-tasks / proposal-import                 提案生成任务、列表与导入
+  proposal-compare               比较同一提案的两个记录版本
+  validation-package / validation-packages / validation-package-load
+                                 从已有 Proposal 生成、列出与恢复验证执行包
   candidate-read {experimentId,candidateId,...} 从搜索 state 读候选正文与目标文件信息
-  validation-save {candidateText,...}          完整替换文本直接写 proposal/validation/AGENT-TASK
-  validation-task {text,...}                   短提示生成“扩写为 proposal”任务，不写 proposal
-  validation-read {id}                         读取 Agent 写好的 proposal.json 并校验
-  validation-finalize {id,...}                 读取 proposal 后写 validation.json 与执行指令
+  validation-save / validation-task / validation-read / validation-finalize
+                                 旧候选交接动作；新页面使用 validation-package 系列
 
 退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
 """
@@ -32,12 +37,14 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import difflib
 import json
 import re
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,7 +62,10 @@ from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
                           param_errors)
+from evolve.policy import DEFAULTS as POLICY_DEFAULTS  # noqa: E402
 from evolve.policy import load_config_policy, validate_policy  # noqa: E402
+from evolve.proposal_engine import proposal_from_draft  # noqa: E402
+from evolve.proposals import request as proposal_request  # noqa: E402
 from evolve.proposals import validate_draft  # noqa: E402
 from evolve.recipes import load_recipes  # noqa: E402
 from evolve.regions import REGIONS  # noqa: E402
@@ -236,6 +246,13 @@ def _sample_row(root: Path, store: SampleStore, sample: Any) -> Dict[str, Any]:
     }
 
 
+def _default_global_config() -> Dict[str, Any]:
+    """内置默认值：配置表单里标「默认」用，不写回文件。"""
+    defaults = copy.deepcopy(SC.DEFAULTS)
+    defaults.setdefault("evolution", {})["policy"] = copy.deepcopy(POLICY_DEFAULTS)
+    return defaults
+
+
 def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
     warnings: List[str] = []
     config: Dict[str, Any] = {}
@@ -303,6 +320,17 @@ def action_bootstrap(root: Path, base: Path) -> Dict[str, Any]:
             "recipe": (policy.get("experiment") or {}).get("recipe") or "",
         },
         "config": {"path": rel_path(root, cpath)},
+        "configDefaults": {
+            "global": _default_global_config(),
+            "recipes": {
+                recipe["id"]: {
+                    "params": dict(next((loop["params"] for loop in loops
+                                          if loop["id"] == recipe.get("loop")), {})),
+                }
+                for recipe in recipes
+            },
+        },
+        "policy": _policy_summary(policy),
         "sampleSources": _sample_sources(root, base),
         "samples": samples,
         "warnings": warnings,
@@ -1043,6 +1071,36 @@ def _safe_id(name: str, draft: Dict[str, Any]) -> str:
     return raw[:64]
 
 
+TRACE_TARGET_LABEL = {
+    "skill": "诊断说明", "knowledge": "知识条目",
+    "tooling": "分析工具", "harness": "运行环境",
+}
+TRACE_LOOP_LABEL = {
+    "baseline": "对照", "gepa": "GEPA", "reapo": "ReAPO",
+    "skillopt": "SkillOpt", "loo": "留一审计",
+}
+
+
+def _trace_name(draft: Dict[str, Any], target: str, component: str, loop_id: str) -> str:
+    """实验记录的短名：优先用户写的实验名，否则用对象、区域与算法拼一个可读名。"""
+    given = str(draft.get("traceName") or draft.get("experimentName") or "").strip()
+    if given:
+        return given[:60]
+    region = REGIONS.get(component)
+    if region is not None:
+        area = region.description.split("；")[0].strip()
+    else:
+        area = component.split(".")[-1].replace("_", " ")
+    label = TRACE_TARGET_LABEL.get(target, target or "实验")
+    algorithm = TRACE_LOOP_LABEL.get(loop_id, loop_id or "搜索")
+    return ("{} · {} · {}".format(label, area or "实验", algorithm))[:60]
+
+
+def _default_experiment_id(target: str, component: str, loop_id: str) -> str:
+    tail = component.split(".")[-1].replace("_", "-")
+    return _safe_id("{}-{}-{}".format(target or "experiment", tail, loop_id or "search"), {})
+
+
 def _eval_role(selection: Dict[str, List[str]], requested: str) -> str:
     """原生只接受 dev/eval；没有就留空，由调用方报可照做的错误。"""
     if requested:
@@ -1146,6 +1204,8 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         "kind": "policy",
         "attribution": workbench_attribution.binding(base, draft),
         "id": prep_id,
+        "traceName": str(draft.get("traceName") or draft.get("experimentName") or prep_id)[:60],
+        "traceId": prep_id,
         "policy": policy_id,
         "createdAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "root": str(root),
@@ -1170,6 +1230,7 @@ def _generate_policy(root: Path, base: Path, draft: Dict[str, Any]) -> Dict[str,
         "kind": "policy",
         "schema": PREP_SCHEMA,
         "id": prep_id,
+        "traceName": manifest["traceName"],
         "dir": rel_path(root, bundle),
         "absolute": str(bundle),
         "files": {
@@ -1383,8 +1444,11 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     if effective.get("recipe"):
         arm["recipe"] = str(effective["recipe"])
     arms.append(arm)
+    experiment_name = str(draft.get("experimentName") or "").strip() \
+        or _default_experiment_id(target_id, component, loop_id)
+    trace_name = _trace_name(draft, target_id, component, loop_id)
     spec: Dict[str, Any] = {
-        "id": _safe_id(str(draft.get("experimentName") or ""), draft),
+        "id": _safe_id(experiment_name, draft),
         "target": target_id,
         "component": component,
         "composition": "parallel",
@@ -1451,6 +1515,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "schema": PREP_SCHEMA,
         "id": prep_id,
         "kind": "experiment",
+        "traceName": trace_name,
+        "traceId": prep_id,
         "createdAt": created,
         "root": str(root),
         "head": head,
@@ -1483,6 +1549,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "ok": True,
         "schema": PREP_SCHEMA,
         "id": prep_id,
+        "traceName": trace_name,
         "dir": rel_path(root, bundle),
         "absolute": str(bundle),
         "files": {key: rel_path(root, path) for key, path in files.items()},
@@ -1851,6 +1918,7 @@ def _prep_row(root: Path, base: Path, bundle: Path) -> Dict[str, Any]:
     row: Dict[str, Any] = {
         "id": bundle.name,
         "kind": kind,
+        "traceName": str(manifest.get("traceName") or bundle.name),
         "createdAt": str(manifest.get("createdAt") or ""),
         "loop": "",
         "policy": str(manifest.get("policy") or ""),
@@ -2316,6 +2384,10 @@ def _validation_command(root: Path, proposal: Path, validation: Dict[str, Any],
         value = str(validation.get(key) or "").strip()
         if value:
             args.extend([flag, _q(value)])
+    proposal_id = str(validation.get("proposalId") or "").strip()
+    if proposal_id:
+        # 复用已有提案编号：验证结果才能挂回提案详情的版本树。
+        args.extend(["--proposal-id", _q(proposal_id)])
     runner = str(validation.get("runner") or "").strip()
     if runner:
         args.extend(["--runner-command", "'" + runner.replace("'", "'\\''") + "'"])
@@ -2694,6 +2766,576 @@ def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> 
             "diff": diff, "identical": texts[0] == texts[1],
             "sourceDigests": [sha256_text(text) for text in texts]}
 
+PROPOSAL_TASK_SCHEMA = "workbench-proposal-task-v1"
+PROPOSAL_ROOT = ("workspace", "proposals")
+
+
+def _now_stamp() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def proposal_name_for_ui(summary: str, limit: int = 60) -> str:
+    first = str(summary or "").splitlines()[0].strip()
+    return first[:limit] + ("…" if len(first) > limit else "")
+
+
+def _proposal_root(base: Path) -> Path:
+    return base.joinpath(*PROPOSAL_ROOT)
+
+
+def _proposal_id_for(name: str, requested: str = "") -> str:
+    if requested:
+        if not NAME_RE.match(requested):
+            raise PrepError("E_ARGS", "提案编号只接受字母、数字与 . _ -")
+        return requested
+    digest = sha256_text(name)[:8]
+    raw = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-._")[:48]
+    if not raw:
+        return "P-WB-" + digest
+    if raw.upper().startswith("P-"):
+        return raw[:64]
+    return ("P-" + raw + "-" + digest)[:64]
+
+
+def _store_rows(base: Path) -> List[Dict[str, Any]]:
+    from evolve.store import open_store
+    return open_store(base).read()
+
+
+def _proposal_rows(base: Path) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    rows: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    for row in _store_rows(base):
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        proposal = data.get("proposal")
+        if isinstance(proposal, dict):
+            rows.append((row, proposal))
+    return rows
+
+
+def _latest_proposal(base: Path, proposal_id: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    found = None
+    for row, proposal in _proposal_rows(base):
+        identity = str(row.get("proposal_id") or proposal.get("id") or "")
+        if identity == proposal_id:
+            found = (row, proposal)
+    return found
+
+
+def _task_dirs(base: Path) -> List[Path]:
+    root = _proposal_root(base)
+    if not root.is_dir():
+        return []
+    return sorted(path for path in root.glob("*/*") if path.is_dir())
+
+
+def _task_dir(base: Path, task_id: str) -> Optional[Path]:
+    for path in _task_dirs(base):
+        if path.name == task_id:
+            return path
+    return None
+
+
+def _task_instruction(request: Dict[str, Any], contract: Dict[str, Any],
+                      attribution: Optional[Dict[str, Any]]) -> str:
+    requirement = str(request.get("requirement") or "")
+    output = str(request.get("outputPath") or "")
+    lines = [
+        "# 生成提案：{}".format(request.get("name") or request.get("proposalId")),
+        "",
+        "提案编号：`{}`。同一编号再次导入就是同一提案的新版本；"
+        "版本按记录顺序排列，不按时间推断父子关系。".format(request.get("proposalId")),
+        "输出文件：`{}`。只写这一个 JSON 文件，不改仓库文件。".format(output),
+        "",
+        "## 改动要求",
+        "",
+        requirement,
+        "",
+        "## 目标与允许改动面",
+        "",
+        "- target_kind：`{}`".format(request.get("target")),
+        "- target_component：`{}`".format(request.get("component")),
+        "- 允许路径：{}".format("、".join(contract.get("allowed_paths") or []) or "未记录"),
+        "- 禁止路径：{}".format("、".join(contract.get("forbidden_paths") or []) or "未记录"),
+        "- 必需检查：{}".format("、".join(contract.get("required_checks") or []) or "未记录"),
+        "",
+    ]
+    if attribution:
+        lines.extend([
+            "## 归因依据",
+            "",
+            str(attribution.get("summary") or ""),
+        ])
+        for region in attribution.get("regions") or []:
+            explanation = region.get("explanation") if isinstance(region.get("explanation"), dict) else {}
+            lines.append("- `{}`：{}；建议：{}".format(
+                region.get("region"), region.get("description") or "",
+                region.get("change") or explanation.get("suggestion") or ""))
+        lines.append("")
+    lines.extend([
+        "## 输出结构",
+        "",
+        "```json",
+        json.dumps(contract.get("output_schema") or {}, ensure_ascii=False, indent=2),
+        "```",
+        "",
+        "candidate 字段（用于后续验证）：candidate_id、target_kind、target_component、region、"
+        "skill、file、action（modify/add/delete）、old_text、new_text（add 用 content）、base_rev；"
+        "old_text 必须取自目标文件的当前版本，new_text 必须是完整替换文本，不能写搜索短提示。",
+        "",
+        "## 合同提示",
+        "",
+        str(contract.get("prompt") or ""),
+        "",
+        "## 边界",
+        "",
+        "- 不读取测试集或保留测试集答案。",
+        "- 不把改动直接应用到仓库，不声称已经合入。",
+        "- 没有证据支持时在 summary 说明缺什么，不猜。",
+        "- 写完后在 Agent 回复中说明改了什么文件、为什么，以及还需要怎样验证。",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    name = str(payload.get("name") or "").strip()
+    requirement = str(payload.get("requirement") or "").strip()
+    target = str(payload.get("target") or "").strip()
+    component = str(payload.get("component") or "").strip()
+    if not name:
+        return {"ok": False, "errors": ["请填写 Proposal 名称"]}
+    if not requirement:
+        return {"ok": False, "errors": ["请填写改动要求"]}
+    if target not in TARGETS:
+        return {"ok": False, "errors": ["未知 target {}".format(target or "（空）")]}
+    region = REGIONS.get(component)
+    if region is None:
+        return {"ok": False, "errors": ["未知区域 {}".format(component or "（空）")]}
+    if region.target_kind != target:
+        return {"ok": False, "errors": ["区域 {} 属于 {}，不是 {}".format(
+            component, region.target_kind, target)]}
+    try:
+        proposal_id = _proposal_id_for(name, str(payload.get("proposalId") or ""))
+    except PrepError as exc:
+        return {"ok": False, "errors": [str(exc)]}
+    attribution_ref = payload.get("attribution")
+    attribution = None
+    if isinstance(attribution_ref, dict) and attribution_ref.get("id"):
+        try:
+            result = workbench_attribution.binding(base, {
+                "target": target, "component": component, "attribution": attribution_ref})
+        except ValueError as exc:
+            return {"ok": False, "errors": ["归因结果不可用：" + str(exc)]}
+        attribution = {
+            "id": result.get("id"), "snapshotId": result.get("snapshotId"),
+            "sourceId": result.get("sourceId"), "summary": result.get("summary"),
+            "regions": [{"region": item.get("region"), "description": item.get("description"),
+                         "change": item.get("change"), "explanation": item.get("explanation")}
+                        for item in result.get("regions") or []],
+        }
+    try:
+        contract = proposal_request(target, component, evidence=(
+            [attribution.get("summary")] if attribution else []),
+            constraints={"requirement": requirement, "proposal_name": name})
+    except Exception as exc:
+        return {"ok": False, "errors": ["提案合同读取失败：" + str(exc)]}
+    previous = _latest_proposal(base, proposal_id)
+    parent_event = str(previous[0].get("event_id") or "") if previous else ""
+    task_id = uuid.uuid4().hex[:16]
+    bundle = _proposal_root(base) / proposal_id / task_id
+    bundle.mkdir(parents=True, exist_ok=True)
+    output = bundle / "proposal.json"
+    request = {
+        "schema": PROPOSAL_TASK_SCHEMA, "taskId": task_id,
+        "proposalId": proposal_id, "name": name, "requirement": requirement,
+        "target": target, "component": component,
+        "attribution": ({key: attribution.get(key) for key in ("id", "snapshotId", "sourceId")}
+                        if attribution else None),
+        "parentEventId": parent_event or None,
+        "outputPath": str(output),
+        "createdAt": _now_stamp(),
+    }
+    if previous:
+        previous_path = bundle / "previous.json"
+        atomic_write_text(previous_path,
+                          json.dumps(previous[1], ensure_ascii=False, indent=2) + "\n")
+        request["previousPath"] = str(previous_path)
+    instruction = _task_instruction(request, contract, attribution)
+    atomic_write_text(bundle / "request.json", json.dumps(request, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(bundle / "AGENT-TASK.md", instruction)
+    return {
+        "ok": True, "taskId": task_id, "proposalId": proposal_id,
+        "name": name, "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "outputPath": str(output), "instruction": instruction,
+        "task": request, "parentEventId": parent_event or None,
+        "warnings": (["已有同名提案；导入后记为它的新版本。"] if previous else []),
+    }
+
+
+def action_proposal_tasks(root: Path, base: Path,
+                          payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    imported = set()
+    for row in _store_rows(base):
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        workbench = data.get("workbench") if isinstance(data.get("workbench"), dict) else {}
+        if workbench.get("taskId"):
+            imported.add(str(workbench["taskId"]))
+    rows = []
+    for bundle in _task_dirs(base):
+        request = _read_json(bundle / "request.json")
+        if request is None:
+            continue
+        task_id = str(request.get("taskId") or bundle.name)
+        rows.append({
+            "taskId": task_id, "proposalId": str(request.get("proposalId") or ""),
+            "name": str(request.get("name") or ""),
+            "requirement": str(request.get("requirement") or ""),
+            "target": str(request.get("target") or ""),
+            "component": str(request.get("component") or ""),
+            "createdAt": str(request.get("createdAt") or ""),
+            "written": Path(str(request.get("outputPath") or "")).is_file(),
+            "imported": task_id in imported,
+            "dir": rel_path(root, bundle),
+            "outputPath": str(request.get("outputPath") or ""),
+        })
+    rows.sort(key=lambda item: (str(item.get("createdAt") or ""), item["taskId"]), reverse=True)
+    return {"ok": True, "tasks": rows, "errors": []}
+
+
+def _candidate_unified_diff(draft: Dict[str, Any]) -> str:
+    """candidate 的 old/new 全文 → 记录用 unified diff；已有真实补丁时不覆盖。"""
+    candidate = draft.get("candidate") if isinstance(draft.get("candidate"), dict) else {}
+    if not candidate:
+        return ""
+    old = candidate.get("old_text")
+    new = candidate.get("new_text")
+    if new is None and candidate.get("action") == "add":
+        new = candidate.get("content")
+    if not isinstance(old, str) or not isinstance(new, str):
+        return ""
+    change = draft.get("change") if isinstance(draft.get("change"), dict) else {}
+    current = str(change.get("diff") or "")
+    if current and current != new and "@@" in current:
+        return ""
+    file = str(candidate.get("file") or "candidate")
+    lines = difflib.unified_diff(
+        old.splitlines(keepends=True), new.splitlines(keepends=True),
+        fromfile="a/" + file, tofile="b/" + file)
+    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                   for line in lines)
+
+
+def action_proposal_import(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    task_id = str(payload.get("taskId") or "").strip()
+    if not task_id:
+        return {"ok": False, "errors": ["缺少任务编号"]}
+    bundle = _task_dir(base, task_id)
+    if bundle is None:
+        return {"ok": False, "errors": ["没有这个提案生成任务：{}".format(task_id)]}
+    request = _read_json(bundle / "request.json") or {}
+    output = Path(str(request.get("outputPath") or bundle / "proposal.json"))
+    if not output.is_file():
+        return {"ok": False, "reason": "not_written",
+                "errors": ["Agent 还没有写出 proposal.json：{}".format(output)]}
+    try:
+        draft = json.loads(output.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "errors": ["proposal.json 读不出：" + str(exc)]}
+    if not isinstance(draft, dict):
+        return {"ok": False, "errors": ["proposal.json 必须是 JSON 对象"]}
+    proposal_id = str(request.get("proposalId") or "")
+    if not proposal_id or not NAME_RE.match(proposal_id):
+        return {"ok": False, "errors": ["任务里的提案编号不合法"]}
+    draft = dict(draft)
+    draft.setdefault("target_kind", request.get("target"))
+    draft.setdefault("target_component", request.get("component"))
+    requested_target = str(request.get("target") or "")
+    requested_component = str(request.get("component") or "")
+    if requested_target and str(draft.get("target_kind") or "") != requested_target:
+        return {"ok": False, "errors": ["提案 target_kind 与任务不一致"]}
+    if requested_component and str(draft.get("target_component") or "") != requested_component:
+        return {"ok": False, "errors": ["提案 target_component 与任务不一致"]}
+    candidate = draft.get("candidate")
+    if isinstance(candidate, dict):
+        if str(candidate.get("target_kind") or "") != requested_target \
+                or str(candidate.get("region") or "") != requested_component:
+            return {"ok": False, "errors": ["候选区域与任务的修改范围不一致"]}
+    try:
+        proposal = proposal_from_draft(
+            proposal_id, draft, parent=str(request.get("parentEventId") or "") or None)
+    except Exception as exc:
+        return {"ok": False, "errors": ["提案校验失败：" + str(exc)]}
+    if proposal.errors:
+        return {"ok": False, "errors": ["提案不符合数据契约：" + "；".join(proposal.errors)]}
+    diff = _candidate_unified_diff(draft)
+    if diff:
+        proposal.artifact["diff"] = diff
+        proposal.artifact["diff_kind"] = "unified"
+        lines = diff.splitlines()
+        proposal.artifact["stats"] = {
+            "files": len(proposal.artifact.get("files") or []),
+            "additions": sum(1 for line in lines
+                             if line.startswith("+") and not line.startswith("+++")),
+            "deletions": sum(1 for line in lines
+                             if line.startswith("-") and not line.startswith("---")),
+        }
+    from evolve.store import open_store
+    store = open_store(base)
+    for row in store.read():
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        workbench = data.get("workbench") if isinstance(data.get("workbench"), dict) else {}
+        if str(workbench.get("taskId") or "") == task_id:
+            return {"ok": True, "existing": True, "proposalId": proposal_id,
+                    "eventId": str(row.get("event_id") or ""),
+                    "name": proposal_name_for_ui(proposal.summary)}
+    event = store.append("proposal", {
+        "proposal": proposal.to_dict(),
+        "workbench": {
+            "taskId": task_id, "request": request,
+            "attribution": request.get("attribution"),
+        },
+    }, proposal_id=proposal_id, at=_now_stamp())
+    return {"ok": True, "created": True, "proposalId": proposal_id,
+            "eventId": str(event.get("event_id") or ""),
+            "name": proposal_name_for_ui(proposal.summary),
+            "summary": proposal.summary}
+
+
+def _validation_bundle_root(base: Path) -> Path:
+    return base / "workspace" / "validation"
+
+
+def _proposal_for_validation(base: Path, payload: Dict[str, Any]):
+    event_id = str(payload.get("proposalEventId") or "").strip()
+    proposal_id = str(payload.get("proposalId") or "").strip()
+    rows = _proposal_rows(base)
+    if event_id:
+        for row, proposal in rows:
+            if str(row.get("event_id") or "") == event_id:
+                return row, proposal
+        raise PrepError("E_NOT_FOUND", "找不到所选提案版本，请刷新后重选")
+    if not proposal_id:
+        raise PrepError("E_ARGS", "缺少提案编号")
+    selected = None
+    for row, proposal in rows:
+        identity = str(row.get("proposal_id") or proposal.get("id") or "")
+        if identity == proposal_id:
+            selected = (row, proposal)
+    if selected is None:
+        raise PrepError("E_NOT_FOUND", "找不到提案 {}".format(proposal_id))
+    return selected
+
+
+def _resolve_validation_samples(root: Path, base: Path,
+                                raw: Any) -> Tuple[List[str], List[str], List[str], List[str]]:
+    """样本可以填 id，也可以填路径；统一换成命令要的文件路径，并保留 id 供界面显示。"""
+    store = SampleStore(base=base)
+    paths: List[str] = []
+    ids: List[str] = []
+    warnings: List[str] = []
+    errors: List[str] = []
+    for item in raw or []:
+        text = str(item or "").strip()
+        if not text:
+            continue
+        if text.endswith((".yaml", ".yml")) or "/" in text or "\\" in text:
+            path = Path(text)
+            if not path.is_absolute():
+                path = root / path
+            if not path.is_file():
+                errors.append("样本文件不存在：{}".format(text))
+                continue
+            try:
+                sample = store.require(path.stem)
+            except StoreError as exc:
+                errors.append("样本文件不在样本库：{}".format(exc))
+                continue
+            local = store.path_for(sample.id).resolve()
+            core = store.core_path_for(sample.id).resolve()
+            if path.resolve() not in (local, core):
+                errors.append("样本文件不在样本库：{}".format(text))
+                continue
+            if sample.purpose != "evaluation":
+                errors.append("{} 是 {} 用途，不是评估样本".format(sample.id, sample.purpose))
+                continue
+            if sample.status != "active":
+                warnings.append("{} 状态是 {}，不是 active。".format(sample.id, sample.status))
+            paths.append(rel_path(root, path))
+            ids.append(sample.id)
+            continue
+        try:
+            sample = store.require(text)
+        except StoreError as exc:
+            errors.append("样本不可用：{}".format(exc))
+            continue
+        if sample.purpose != "evaluation":
+            errors.append("{} 是 {} 用途，不是评估样本".format(sample.id, sample.purpose))
+            continue
+        if sample.status != "active":
+            warnings.append("{} 状态是 {}，不是 active。".format(sample.id, sample.status))
+        local = store.path_for(sample.id)
+        core = store.core_path_for(sample.id)
+        path = local if local.is_file() else core
+        if not path.is_file():
+            errors.append("样本 {} 没有文件".format(sample.id))
+            continue
+        paths.append(rel_path(root, path))
+        ids.append(sample.id)
+    return paths, ids, warnings, errors
+
+
+def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        row, recorded = _proposal_for_validation(base, payload)
+    except PrepError as exc:
+        return {"ok": False, "errors": [str(exc)]}
+    proposal = copy.deepcopy(recorded)
+    proposal_id = str(row.get("proposal_id") or proposal.get("id") or "")
+    event_id = str(row.get("event_id") or "")
+    candidate = proposal.get("candidate")
+    if not isinstance(candidate, dict) or not candidate.get("file") \
+            or not (candidate.get("new_text") or candidate.get("content")):
+        return {"ok": False, "reason": "no_candidate",
+                "errors": ["这条提案没有完整候选正文，不能生成验证执行包；"
+                           "先让 Agent 在提案里写出 candidate。"]}
+    target = str(proposal.get("target") or "")
+    component = str(proposal.get("component") or "")
+    if target not in TARGETS or component not in REGIONS:
+        return {"ok": False, "errors": ["提案的 target/component 不在当前改动面上"]}
+    paths, sample_ids, warnings, sample_errors = _resolve_validation_samples(
+        root, base, payload.get("samples"))
+    if sample_errors:
+        return {"ok": False, "errors": sample_errors}
+    if not paths:
+        return {"ok": False, "errors": ["至少选择一条验证样本"]}
+    name = _safe_id(str(payload.get("id") or "validate-" + proposal_id),
+                    {"proposalId": proposal_id, "eventId": event_id})
+    bundle = _validation_bundle_root(base) / name
+    if bundle.exists() and any(bundle.iterdir()) and not payload.get("overwrite"):
+        return {"ok": False, "exists": True,
+                "errors": ["验证执行包 {} 已存在；改名，或勾选覆盖后重试。".format(name)]}
+    raw_output = str(payload.get("output") or "").strip()
+    if raw_output:
+        output = Path(raw_output).expanduser()
+        if not output.is_absolute():
+            output = root / output
+    else:
+        output = bundle / "flow"
+    if output.exists():
+        return {"ok": False, "errors": ["验证输出目录已存在：{}".format(output)]}
+    bundle.mkdir(parents=True, exist_ok=True)
+    validation = {
+        "schema": VALIDATION_SCHEMA, "id": name,
+        "proposalId": proposal_id, "proposalEventId": event_id,
+        "samples": paths, "sampleIds": sample_ids,
+        "judge": str(payload.get("judge") or "").strip(),
+        "runner": str(payload.get("runner") or "").strip(),
+        "policy": str(payload.get("policy") or "").strip(),
+        "output": str(output), "createdAt": _now_stamp(),
+    }
+    draft = {
+        "target_kind": target,
+        "target_component": component,
+        "summary": str(proposal.get("summary") or ""),
+        "expected": str(proposal.get("expected") or ""),
+        "risk": str(proposal.get("risk") or ""),
+        "rollback": str(proposal.get("rollback") or ""),
+        "evidence": list(proposal.get("evidence") or []),
+        "candidate": candidate,
+    }
+    try:
+        validate_draft(draft)
+    except Exception as exc:
+        return {"ok": False, "errors": ["提案 draft 校验失败：" + str(exc)]}
+    proposal_path = bundle / "proposal.json"
+    record_path = bundle / "proposal-record.json"
+    validation_path = bundle / "validation.json"
+    task_path = bundle / "AGENT-TASK.md"
+    atomic_write_text(proposal_path, json.dumps(draft, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(record_path, json.dumps(proposal, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(validation_path, json.dumps(validation, ensure_ascii=False, indent=2) + "\n")
+    command = _validation_command(root, proposal_path, validation, output)
+    instruction = "\n".join([
+        "# 验证实验：{}".format(name), "",
+        "提案：`{}`（版本事件 `{}`）。".format(proposal_id, event_id),
+        "由你（Agent）执行下面的验证实验；不要要求用户手动跑 runner 或回写 judge。",
+        "先用 --dry-run 检查 proposal 与样本，再正式跑；结果写回 RSIStore，只产出验证结果，不生成新提案。",
+        "", "```bash", command, "```", "",
+        "评分：二元 0/1；judge 必须带 meta.agent，并给每条样本 baseline/candidate 分数。",
+        "边界：只接受 purpose=evaluation 的样本；test/holdout 与 core regression 不进入验证。",
+        "不要修改 proposal.json 或评分标准。",
+    ])
+    atomic_write_text(task_path, instruction)
+    return {
+        "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
+        "dir": rel_path(root, bundle), "absolute": str(bundle),
+        "files": {"proposal": rel_path(root, proposal_path),
+                  "record": rel_path(root, record_path),
+                  "validation": rel_path(root, validation_path),
+                  "task": rel_path(root, task_path)},
+        "proposalId": proposal_id, "proposalEventId": event_id,
+        "command": command, "instruction": instruction, "output": str(output),
+        "warnings": warnings,
+    }
+
+
+def action_validation_packages(root: Path, base: Path,
+                               payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    root_dir = _validation_bundle_root(base)
+    rows: List[Dict[str, Any]] = []
+    errors: List[str] = []
+    if root_dir.is_dir():
+        for bundle in sorted(root_dir.iterdir()):
+            if not bundle.is_dir() or bundle.name.startswith("."):
+                continue
+            validation = _read_json(bundle / "validation.json")
+            proposal = _read_json(bundle / "proposal.json")
+            if validation is None:
+                errors.append("{}：缺 validation.json".format(bundle.name))
+                continue
+            output = Path(str(validation.get("output") or bundle / "flow"))
+            flow_done = (output / "conclusions.jsonl").is_file() or (
+                output / "experiments.jsonl").is_file()
+            rows.append({
+                "id": str(validation.get("id") or bundle.name),
+                "proposalId": str(validation.get("proposalId") or ""),
+                "proposalEventId": str(validation.get("proposalEventId") or ""),
+                "name": (proposal_name_for_ui(proposal.get("summary"))
+                         if isinstance(proposal, dict) else ""),
+                "samples": len(validation.get("samples") or []),
+                "createdAt": str(validation.get("createdAt") or ""),
+                "output": str(output),
+                "status": "done" if flow_done else ("running" if output.exists() else "new"),
+                "dir": rel_path(root, bundle),
+                "broken": proposal is None,
+            })
+    rows.sort(key=lambda item: (str(item.get("createdAt") or ""), item["id"]), reverse=True)
+    return {"ok": True, "packages": rows, "errors": errors}
+
+
+def action_validation_package_load(root: Path, base: Path,
+                                   payload: Dict[str, Any]) -> Dict[str, Any]:
+    name = str(payload.get("id") or "").strip()
+    if not NAME_RE.match(name):
+        return {"ok": False, "errors": ["验证执行包 id 不合法"]}
+    bundle = _validation_bundle_root(base) / name
+    if not bundle.is_dir():
+        return {"ok": False, "errors": ["没有验证执行包 {}".format(name)]}
+    validation = _read_json(bundle / "validation.json")
+    if validation is None:
+        return {"ok": False, "errors": ["缺 validation.json"]}
+    task_path = bundle / "AGENT-TASK.md"
+    instruction = read_text(task_path) if task_path.is_file() else ""
+    proposal = _read_json(bundle / "proposal.json") or {}
+    record = _read_json(bundle / "proposal-record.json")
+    return {
+        "ok": True, "id": name, "dir": rel_path(root, bundle),
+        "absolute": str(bundle), "validation": validation,
+        "proposal": proposal, "record": record,
+        "instruction": instruction,
+    }
+
+
 def _attribution(function, *args):
     """归因服务的输入错误（选错 trace、trace 已变、Agent 结果不合法）是可照做的业务错误。"""
     try:
@@ -2709,6 +3351,12 @@ ACTIONS = {
     "config-render": action_config_render,
     "attribution-prepare": action_attribution_prepare,
     "proposal-compare": action_proposal_compare,
+    "proposal-task": action_proposal_task,
+    "proposal-tasks": action_proposal_tasks,
+    "proposal-import": action_proposal_import,
+    "validation-package": action_validation_package,
+    "validation-packages": action_validation_packages,
+    "validation-package-load": action_validation_package_load,
     "traces": lambda root, base, payload: _attribution(workbench_attribution.catalog, root),
     "attribute": lambda root, base, payload: _attribution(
         workbench_attribution.analyze, root, base, payload.get("traces")),

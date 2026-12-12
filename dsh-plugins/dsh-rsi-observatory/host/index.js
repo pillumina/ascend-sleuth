@@ -3,7 +3,7 @@
 // 职责三件：
 //   1. 解析会话工作区（含桥脚本的那份检出）与 Python 解释器；
 //   2. 经 shell 跑查看桥与准备桥，拿到归一化 JSON；
-//   3. 注册 /rsi-observatory 的 prefix RPC 路由（list / detail / compare / prep）。
+//   3. 注册 /rsi-observatory 的 prefix RPC 路由（list / detail / compare / proposals / proposal / prep）。
 //
 // 查看数据只经 RSIStore 的 open_store/read/history 取（在 scripts/rsi_observatory.py 里）。
 // 准备页只把 payload 交给 scripts/rsi_prep.py；写配置的校验、冲突与备份都在脚本里，
@@ -25,7 +25,8 @@ const PREP_SCRIPT = 'scripts/rsi_prep.py'
 const PREP_ACTIONS = new Set([
   'trace-step',
   'traces', 'attribute', 'attributions', 'attribution-task', 'attribution-import',
-  'proposal-compare',
+  'proposal-compare', 'proposal-task', 'proposal-tasks', 'proposal-import',
+  'validation-package', 'validation-packages', 'validation-package-load',
   'config-render',
   'scenario-files',
   'attribution-prepare',
@@ -369,6 +370,26 @@ export function apply(ctx, config) {
     return result.data
   }
 
+  async function handleProposals(payload) {
+    const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
+    const refresh = Boolean(payload && payload.refresh)
+    const result = await cached('proposals:' + sessionId, refresh,
+      () => runBridge(sessionId, ['proposals', '--json']))
+    return result.data
+  }
+
+  async function handleProposal(payload) {
+    const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
+    const refresh = Boolean(payload && payload.refresh)
+    const key = payload && typeof payload.proposalId === 'string' ? payload.proposalId : ''
+    if (!ID_RE.test(key)) {
+      throw codedError('E_ARGS', 'proposalId 形状不对：只接受字母、数字与 . _ -，长度 1–64')
+    }
+    const result = await cached('proposal:' + sessionId + ':' + key, refresh,
+      () => runBridge(sessionId, ['proposal', '--proposal', key, '--json']))
+    return result.data
+  }
+
   async function handlePrep(payload) {
     const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
     const action = payload && typeof payload.action === 'string' ? payload.action : ''
@@ -380,6 +401,8 @@ export function apply(ctx, config) {
   handlers.set('rsi-list', handleList)
   handlers.set('rsi-detail', handleDetail)
   handlers.set('rsi-compare', handleCompare)
+  handlers.set('rsi-proposals', handleProposals)
+  handlers.set('rsi-proposal', handleProposal)
   handlers.set('rsi-prep', handlePrep)
 
   function registerRoute(webCtx) {

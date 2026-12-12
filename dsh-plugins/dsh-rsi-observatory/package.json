@@ -1,9 +1,9 @@
 {
   "name": "dsh-rsi-observatory",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "private": true,
   "type": "module",
-  "description": "Read-only DSH page for controlled experiments, proposals and decision history in ascend-sleuth",
+  "description": "Five-tab DSH workbench for controlled experiments, trace attribution, proposals, validation and resources in ascend-sleuth",
   "exports": {
     ".": "./host/index.js",
     "./client": "./lib/client.js",
@@ -36,7 +36,7 @@
   },
   "meta": {
     "title": "实验台",
-    "description": "只读查看受控实验、提案与判定历史：实验列表、提案列表、阶段派生、判定与回滚、事件流。"
+    "description": "五 Tab 工作台：探索实验、归因分析、提案管理、验证实验、资源管理；执行包可保存、恢复、复用。"
   },
   "main": "./host/index.js"
 }

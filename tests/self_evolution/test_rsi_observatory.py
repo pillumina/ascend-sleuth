@@ -195,6 +195,70 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 3)
             self.assertIn("invalid JSON", proc.stderr)
 
+    def test_proposals_lists_recorded_versions_without_invented_parents(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_experiment(_proposal(diff="+a"), _experiment(), _conclusion(),
+                                    _tasks(), _collected(), "insufficient",
+                                    experiment_id="EX-1")
+            second = _proposal()
+            second["artifact"]["diff"] = "+a\n+b"
+            second["summary"] = "阶段二只载筛出的候选全文（第二版）"
+            store.record_experiment(second, _experiment(), _conclusion(), _tasks(),
+                                    _collected(), "insufficient", experiment_id="EX-2")
+            payload = json.loads(_run(base, "proposals").stdout)
+            self.assertEqual(payload["counts"]["proposals"], 1)
+            item = payload["proposals"][0]
+            self.assertEqual(item["proposalId"], "P-1")
+            self.assertEqual(item["versionCount"], 2)
+            self.assertEqual([row["experimentId"] for row in item["versions"]],
+                             ["EX-1", "EX-2"])
+            self.assertEqual(item["versions"][0]["eventId"], item["baselineEventId"])
+            for version in item["versions"]:
+                self.assertIsNone(version["parent"])
+                self.assertTrue(version["hasDiff"])
+            detail = json.loads(_run(base, "proposal", "--proposal", "P-1").stdout)
+            self.assertEqual(detail["proposalId"], "P-1")
+            self.assertEqual(len(detail["versions"]), 2)
+            self.assertIn("+b", detail["versions"][1]["diff"])
+            self.assertEqual(len(detail["records"]), 2)
+            self.assertEqual(detail["bridgeSource"]["backend"], "local")
+
+    def test_proposal_event_without_experiment_is_listed(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.append("proposal", {"proposal": _proposal("P-9")}, proposal_id="P-9")
+            payload = json.loads(_run(base, "proposals").stdout)
+            self.assertEqual(payload["counts"]["proposals"], 1)
+            item = payload["proposals"][0]
+            self.assertEqual(item["proposalId"], "P-9")
+            self.assertEqual(item["versionCount"], 1)
+            self.assertEqual(item["experimentIds"], [])
+            self.assertEqual(item["versions"][0]["kind"], "proposal")
+
+    def test_search_row_carries_readable_trace_name(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            store.record_search({
+                "trace_name": "路由提示 · GEPA",
+                "purpose": "验证路由提示改动",
+                "component": "diagnose.routing_hints",
+            }, experiment_id="x1", run_id="x1/search")
+            row = json.loads(_run(base, "list").stdout)["searches"][0]
+            self.assertEqual(row["traceName"], "路由提示 · GEPA")
+            self.assertIn("GEPA", row["title"])
+
+    def test_unknown_proposal_exits_4(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record(base)
+            proc = _run(base, "proposal", "--proposal", "P-nope")
+            self.assertEqual(proc.returncode, 4)
+            self.assertIn("P-nope", proc.stderr)
+
     def test_long_diff_is_clipped(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"

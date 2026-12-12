@@ -1,0 +1,422 @@
+// 工作台端到端冒烟：不启浏览器，用最小 React 替身跑真实客户端组件，
+// 经 dev/serve.mjs 的 RPC 读真实运行数据，并按按钮/输入的 on* 处理器模拟交互。
+//
+// 跑法（先起 dev 替身）：
+//   node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8777
+//   node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke.mjs --base-url http://127.0.0.1:8777
+//
+// 它不证明排版与真实浏览器事件；证明的是五个 Tab 的首屏、真实数据、
+// 关键点击路径与「新建对话并填入指令」的服务调用。
+
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+
+const option = (name, fallback) => {
+  const index = process.argv.indexOf(name)
+  return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : fallback
+}
+
+const BASE_URL = option('--base-url', 'http://127.0.0.1:8777').replace(/\/+$/, '')
+const ROOT = option('--root', process.cwd())
+
+const failures = []
+let passed = 0
+function check(ok, label, detail) {
+  if (ok) {
+    passed += 1
+    process.stdout.write('  ok   ' + label + '\n')
+    return
+  }
+  failures.push(label + (detail ? ' —— ' + detail : ''))
+  process.stdout.write('  FAIL ' + label + (detail ? ' —— ' + detail : '') + '\n')
+}
+function section(title) { process.stdout.write('\n' + title + '\n') }
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// ---- 最小 React 替身：组件按位置分槽，hooks 与 effect 依赖按槽保存 ----------
+
+function makeRuntime() {
+  const components = new Map()
+  let counters = new Map()
+  let currentStore = null
+  let dirty = false
+
+  function storeFor(key) {
+    if (!components.has(key)) components.set(key, { hooks: [], deps: [], effects: [], cursor: 0 })
+    return components.get(key)
+  }
+
+  function begin(key) {
+    currentStore = storeFor(key)
+    currentStore.cursor = 0
+  }
+
+  function slot() {
+    return currentStore
+  }
+
+  const React = {
+    createElement(type, props, ...children) {
+      const merged = Object.assign({}, props || {})
+      if (children.length === 1) merged.children = children[0]
+      else if (children.length > 1) merged.children = children
+      if (typeof type === 'function') {
+        const name = (type.name || 'anon') + ':' + String(counters.get(type) || 0)
+        counters.set(type, (counters.get(type) || 0) + 1)
+        const parent = currentStore
+        begin(name)
+        const tree = type(merged)
+        currentStore = parent
+        return tree
+      }
+      return { $$el: true, type, props: merged }
+    },
+    useState(initial) {
+      const store = slot()
+      const index = store.cursor++
+      if (!(index in store.hooks)) {
+        store.hooks[index] = typeof initial === 'function' ? initial() : initial
+      }
+      return [store.hooks[index], (next) => {
+        store.hooks[index] = typeof next === 'function' ? next(store.hooks[index]) : next
+        dirty = true
+      }]
+    },
+    useMemo(fn) {
+      const store = slot()
+      const index = store.cursor++
+      if (!(index in store.hooks)) store.hooks[index] = fn()
+      return store.hooks[index]
+    },
+    useEffect(fn, deps) {
+      const store = slot()
+      const index = store.cursor++
+      const prev = store.deps[index]
+      const same = prev && Array.isArray(deps) && deps.length === prev.length
+        && deps.every((item, offset) => Object.is(item, prev[offset]))
+      if (same) return
+      store.deps[index] = deps
+      store.effects.push(fn)
+    },
+    useCallback(fn, deps) {
+      const store = slot()
+      const index = store.cursor++
+      const prev = store.deps[index]
+      if (prev && Array.isArray(deps) && deps.length === prev.deps.length
+        && deps.every((item, offset) => Object.is(item, prev.deps[offset]))) {
+        return prev.fn
+      }
+      store.deps[index] = { fn, deps }
+      return fn
+    },
+  }
+
+  function runEffects() {
+    for (const store of components.values()) {
+      const queue = store.effects.splice(0)
+      for (const fn of queue) {
+        const cleanup = fn()
+        if (typeof cleanup === 'function') store.cleanups = [cleanup]
+      }
+    }
+  }
+
+  async function render(component, props, rounds = 5) {
+    let tree = null
+    for (let round = 0; round < rounds; round += 1) {
+      counters = new Map()
+      dirty = false
+      begin('Page:0')
+      tree = component(props)
+      currentStore = null
+      runEffects()
+      await delay(round === 0 ? 1800 : 700)
+    }
+    counters = new Map()
+    dirty = false
+    begin('Page:0')
+    tree = component(props)
+    currentStore = null
+    return tree
+  }
+
+  return { React, render }
+}
+
+// ---- 加载客户端并捕获 main 组件 --------------------------------------------
+
+function loadClient(services) {
+  const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  let definition = null
+  const documentStub = {
+    head: { appendChild() {} },
+    createElement() { return { dataset: {}, textContent: '', remove() {}, setAttribute() {} } },
+  }
+  const context = vm.createContext({
+    window: { __ModuleLoader__: { load(value) { definition = value } } },
+    document: documentStub,
+    navigator: { clipboard: { writeText() { return Promise.resolve() } } },
+    console,
+  })
+  vm.runInContext(source, context, { filename: 'client.js' })
+  const runtime = makeRuntime()
+  const plugin = definition.factory(() => runtime.React)
+  const registered = {}
+  const slots = {
+    inject(name, register) { registered[name] = register(); return () => {} },
+    register(meta, component) { return { meta, component } },
+  }
+  plugin.apply({
+    get(name) {
+      if (name === 'slots') return slots
+      return services[name]
+    },
+    effect(fn) { const dispose = fn(); return () => { if (typeof dispose === 'function') dispose() } },
+  })
+  return { plugin, Page: registered.main.component, render: runtime.render }
+}
+
+// ---- DOM 行走与交互 --------------------------------------------------------
+
+function walk(node, visit) {
+  if (node === null || node === undefined) return
+  if (Array.isArray(node)) { node.forEach((item) => walk(item, visit)); return }
+  if (typeof node === 'string' || typeof node === 'number') return
+  if (!node.$$el && !node.props) return
+  visit(node)
+  walk(node.props && node.props.children, visit)
+}
+
+function textOf(node) {
+  if (node === null || node === undefined) return ''
+  if (Array.isArray(node)) return node.map(textOf).join(' ')
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (node.$$el) {
+    if (node.type === 'input' || node.type === 'textarea') {
+      return node.props.value === undefined ? '' : String(node.props.value)
+    }
+    if (node.type === 'select') {
+      return String(node.props.value === undefined ? '' : node.props.value)
+        + ' ' + textOf(node.props.children)
+    }
+    return textOf(node.props.children)
+  }
+  return ''
+}
+
+function findButton(tree, text) {
+  let found = null
+  walk(tree, (node) => {
+    if (found || !node.$$el) return
+    if (node.type !== 'button' && !(node.props && node.props.role === 'button')) return
+    if (textOf(node).indexOf(text) >= 0) found = node
+  })
+  return found
+}
+
+function findInput(tree, predicate) {
+  let found = null
+  walk(tree, (node) => {
+    if (found || !node.$$el) return
+    if ((node.type === 'input' || node.type === 'textarea' || node.type === 'select') && predicate(node)) {
+      found = node
+    }
+  })
+  return found
+}
+
+function setValue(node, value) {
+  if (!node || typeof node.props.onChange !== 'function') return false
+  node.props.onChange({ target: { value } })
+  return true
+}
+
+function click(node) {
+  if (!node || typeof node.props.onClick !== 'function') return false
+  node.props.onClick({ preventDefault() {}, stopPropagation() {} })
+  return true
+}
+
+function setChecked(node, checked) {
+  if (!node || typeof node.props.onChange !== 'function') return false
+  node.props.onChange({ target: { checked } })
+  return true
+}
+
+async function main() {
+  const serviceCalls = []
+  const services = {
+    connection: {
+      rpc: {
+        call: async (channel, endpoint, payload) => {
+          const url = BASE_URL + channel + '/' + endpoint
+          const response = await fetch(url, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'client-request', rpcId: String(Date.now()), method: endpoint,
+              payload: payload === undefined ? {} : payload,
+            }),
+          })
+          const body = await response.json()
+          if (process.argv.includes('--debug')) {
+            process.stdout.write('DEBUG rpc ' + endpoint + ' ' + JSON.stringify(payload).slice(0, 80)
+              + ' -> ' + JSON.stringify(body.result).slice(0, 120) + '\n')
+          }
+          return body.result
+        },
+      },
+    },
+    uiWorkspace: {
+      startSession(id, options) { serviceCalls.push({ type: 'session', id, prompt: options.prompt }) },
+    },
+    workspaces: {
+      list: { getSnapshot() { return { items: [{ workspaceId: 'dev', path: ROOT }] } } },
+    },
+  }
+  const loaded = loadClient(services)
+  const { Page } = loaded
+
+  async function rpc(endpoint, payload) {
+    const result = await services.connection.rpc.call('/rsi-observatory', endpoint, payload || {})
+    if (!result || result.ok === false) {
+      throw new Error(endpoint + ': ' + JSON.stringify(result))
+    }
+    return result.value
+  }
+  const proposalsPayload = await rpc('rsi-proposals', { sessionId: '' })
+  const prepsPayload = await rpc('rsi-prep', { sessionId: '', action: 'preps', payload: {} })
+  const tracesPayload = await rpc('rsi-prep', { sessionId: '', action: 'traces', payload: {} })
+  const bootPayload = await rpc('rsi-prep', { sessionId: '', action: 'bootstrap', payload: {} })
+  const proposals = proposalsPayload.proposals || []
+  const testProposal = proposals.find((item) => item.versionCount > 1 && item.hasCandidate)
+    || proposals.find((item) => item.hasCandidate) || proposals[0]
+  const testPrep = (prepsPayload.preps || []).find((item) => item.traceName && item.traceName !== item.id)
+  const testTrace = (tracesPayload.traces || [])[0]
+  const evaluationSamples = (bootPayload.samples || []).filter((item) => item.purpose === 'evaluation')
+  const testSample = evaluationSamples.find((item) => item.status === 'active') || evaluationSamples[0]
+  if (!testProposal) throw new Error('运行时没有提案，无法验收提案管理与验证实验')
+  if (!testTrace) throw new Error('运行时没有 Trace，无法验收归因分析')
+  if (!testPrep) throw new Error('运行时没有带短名的执行包，无法验收探索实验')
+  if (!testSample) throw new Error('运行时没有评估样本，无法验收验证实验')
+
+  async function draw(rounds) {
+    return loaded.render(Page, { sessionId: '' }, rounds)
+  }
+
+  section('顶部导航与探索实验')
+  let tree = await draw()
+  if (process.argv.includes('--debug')) {
+    process.stdout.write('DEBUG explore text: ' + textOf(tree).slice(0, 1200) + '\n')
+  }
+  for (const label of ['探索实验', '归因分析', '提案管理', '验证实验', '资源管理']) {
+    check(textOf(tree).indexOf(label) >= 0, '顶部有 ' + label)
+  }
+  check(textOf(tree).indexOf('新建探索实验') >= 0, '探索首屏有新建实验表单')
+
+  section('探索实验：执行包与配置')
+  let packagesTab = findButton(tree, '执行包')
+  check(click(packagesTab), '切到执行包')
+  tree = await draw()
+  check(textOf(tree).indexOf(testPrep.traceName) >= 0, '执行包列表显示可读 Trace 短名')
+  check(textOf(tree).indexOf('恢复') >= 0, '执行包有恢复入口')
+  let configTab = findButton(tree, '配置管理')
+  check(click(configTab), '切到配置管理')
+  tree = await draw()
+  check(textOf(tree).indexOf('全局配置') >= 0, '配置管理区分全局配置')
+  check(textOf(tree).indexOf('本次实验配置') >= 0, '配置管理区分本次实验配置')
+  check(textOf(tree).indexOf('evolution') >= 0 || textOf(tree).indexOf('schema') >= 0,
+    '配置字段来自真实 YAML')
+
+  section('归因分析')
+  let attributionTab = findButton(tree, '归因分析')
+  check(click(attributionTab), '切到归因分析')
+  tree = await draw()
+  check(textOf(tree).indexOf(testTrace.id) >= 0, '列出真实 Trace')
+  check(textOf(tree).indexOf('历史归因结果') >= 0, '显示历史归因入口')
+  check(textOf(tree).indexOf('Agent 推断，需要人复核') >= 0 || textOf(tree).indexOf('Trace 里记录的归因') >= 0,
+    '历史归因带可信程度')
+
+  section('提案管理')
+  let proposalTab = findButton(tree, '提案管理')
+  check(click(proposalTab), '切到提案管理')
+  tree = await draw()
+  check(textOf(tree).indexOf('提案一览') >= 0, '有提案一览')
+  check(textOf(tree).indexOf(testProposal.name) >= 0, '列出真实提案')
+  const proposalRow = findButton(tree, testProposal.name)
+  check(click(proposalRow), '展开提案')
+  tree = await draw()
+  check(textOf(tree).indexOf('版本按记录顺序编号') >= 0, '版本树声明不推断父子关系')
+  check(textOf(tree).indexOf('v1') >= 0, '显示版本节点')
+  if (testProposal.versionCount > 1) {
+    check(textOf(tree).indexOf('v2') >= 0, '显示第二个记录版本')
+  }
+  const versionNode = findButton(tree, 'v1')
+  check(click(versionNode), '点击版本节点进入对比')
+  tree = await draw()
+  check(textOf(tree).indexOf('Baseline（改动前）') >= 0, '对比默认 Baseline')
+  check(textOf(tree).indexOf('这是记录里的 Baseline→当前版本补丁') >= 0, '显示记录补丁')
+  const detailTab = findButton(tree, '提案详情')
+  check(click(detailTab), '切到提案详情')
+  tree = await draw()
+  check(textOf(tree).indexOf('Summary') >= 0 || textOf(tree).indexOf('Unnamed') >= 0,
+    '提案详情有 Summary')
+  check(textOf(tree).indexOf('未记录') >= 0, '缺失字段标未记录')
+
+  section('验证实验')
+  let validationTab = findButton(tree, '验证实验')
+  check(click(validationTab), '切到验证实验')
+  tree = await draw()
+  check(textOf(tree).indexOf('选择已有 Proposal') >= 0, '从已有 Proposal 选择')
+  check(textOf(tree).indexOf('评分与约束') >= 0, '显示评分机制')
+  check(textOf(tree).indexOf('硬约束') >= 0, '显示约束')
+  check(textOf(tree).indexOf('不配置随机种子或搜索算法') >= 0, '不要求 Seed 与搜索算法')
+  const proposalSelect = findInput(tree, (node) => node.type === 'select'
+    && node.props['aria-label'] === '选择已有 Proposal')
+  check(Boolean(proposalSelect), '提案下拉包含真实提案')
+  if (proposalSelect) {
+    setValue(proposalSelect, testProposal.proposalId)
+    tree = await draw()
+    const sampleBox = findInput(tree, (node) => node.type === 'input'
+      && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 ' + testSample.id)
+    check(Boolean(sampleBox), '有评估样本可选')
+    if (sampleBox) setChecked(sampleBox, true)
+    tree = await draw()
+    const idInput = findInput(tree, (node) => node.type === 'input'
+      && node.props['aria-label'] === '执行包 id')
+    if (process.argv.includes('--debug')) {
+      process.stdout.write('DEBUG idInput ' + Boolean(idInput) + ' value=' + (idInput && idInput.props.value) + '\n')
+    }
+    if (idInput) setValue(idInput, 'smoke-validation-' + Date.now())
+    tree = await draw()
+    const generateButton = findButton(tree, '生成验证执行包')
+    check(Boolean(generateButton), '有生成验证执行包按钮')
+    if (generateButton) click(generateButton)
+    tree = await draw(10)
+    check(textOf(tree).indexOf('执行包已生成') >= 0, '生成验证执行包')
+    const start = findButton(tree, '新建对话并填入指令')
+    check(Boolean(start), '有新建对话入口')
+    if (start) click(start)
+    await delay(100)
+    check(serviceCalls.some((call) => call.type === 'session'
+      && String(call.prompt).indexOf('experiment flow') >= 0), '新建对话填入验证指令')
+  }
+
+  section('资源管理')
+  let resourcesTab = findButton(tree, '资源管理')
+  check(click(resourcesTab), '切到资源管理')
+  tree = await draw()
+  check(textOf(tree).indexOf('样本') >= 0, '资源管理列出样本')
+  check(textOf(tree).indexOf('算法') >= 0, '资源管理列出算法')
+  check(textOf(tree).indexOf('本地执行包') >= 0, '资源管理列出执行包')
+
+  process.stdout.write('\n' + String(passed) + ' passed, ' + String(failures.length) + ' failed\n')
+  if (failures.length) {
+    for (const item of failures) process.stdout.write('  FAIL ' + item + '\n')
+    process.exitCode = 1
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

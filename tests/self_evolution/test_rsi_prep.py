@@ -770,5 +770,160 @@ class ValidationPrepTest(PrepTest):
         self.assertEqual(data["reason"], "candidate_text_not_full")
 
 
+class WorkbenchProposalTest(PrepTest):
+    def _task(self, name="路由提示验收提案", requirement="把路由提示按现象分组"):
+        return prep.action_proposal_task(self.root, self.base, {
+            "name": name, "requirement": requirement,
+            "target": "skill", "component": "diagnose.routing_hints",
+        })
+
+    def _write_draft(self, task, summary, diff="+路由提示\n"):
+        draft = {
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "summary": summary,
+            "change": {"files": ["skills/diagnose/SKILL.md"], "diff": diff},
+            "expected": "路由命中提升",
+            "risk": "低",
+            "rollback": "恢复原文件",
+            "evidence": ["验收测试"],
+        }
+        Path(task["outputPath"]).write_text(
+            json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+        return draft
+
+    def test_proposal_task_and_import_gives_same_id_and_new_versions(self):
+        first = self._task()
+        self.assertTrue(first["ok"], first)
+        self.assertTrue(first["instruction"].find("proposal.json") >= 0)
+        self.assertIn("target_kind", first["instruction"])
+        draft = self._write_draft(first, "路由提示按现象分组")
+        imported = prep.action_proposal_import(self.root, self.base, {"taskId": first["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+        self.assertEqual(imported["proposalId"], first["proposalId"])
+
+        tasks = prep.action_proposal_tasks(self.root, self.base)
+        self.assertTrue(tasks["tasks"][0]["imported"])
+
+        second = self._task()
+        self.assertEqual(second["proposalId"], first["proposalId"])
+        self.assertEqual(second["parentEventId"], imported["eventId"])
+        self._write_draft(second, "路由提示按现象分组（第二版）", diff="+路由提示\n+补充\n")
+        again = prep.action_proposal_import(self.root, self.base, {"taskId": second["taskId"]})
+        self.assertTrue(again["ok"], again)
+        self.assertNotEqual(again["eventId"], imported["eventId"])
+
+        rows = [row for row in prep._store_rows(self.base)
+                if row.get("proposal_id") == first["proposalId"]
+                and row.get("kind") == "proposal"]
+        self.assertEqual(len(rows), 2)
+        proposals = prep._proposal_rows(self.base)
+        self.assertEqual(len(proposals), 2)
+        self.assertEqual(rows[0]["data"]["proposal"]["id"], first["proposalId"])
+
+    def test_proposal_task_requires_known_target_and_region(self):
+        bad = prep.action_proposal_task(self.root, self.base, {
+            "name": "x", "requirement": "y", "target": "skill", "component": "no.such.region",
+        })
+        self.assertFalse(bad["ok"])
+        mismatch = prep.action_proposal_task(self.root, self.base, {
+            "name": "x", "requirement": "y", "target": "knowledge",
+            "component": "diagnose.routing_hints",
+        })
+        self.assertFalse(mismatch["ok"])
+
+    def test_proposal_import_reports_missing_and_invalid_draft(self):
+        task = self._task()
+        missing = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["reason"], "not_written")
+        Path(task["outputPath"]).write_text("not json", encoding="utf-8")
+        bad = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
+        self.assertFalse(bad["ok"])
+
+    def test_validation_package_uses_recorded_proposal_and_evaluation_sample(self):
+        (self.root / "eval" / "samples" / "S-2.yaml").write_text(
+            SAMPLE.replace("id: S-1", "id: S-2").replace(
+                "purpose: regression", "purpose: evaluation"), encoding="utf-8")
+        task = self._task()
+        draft = self._write_draft(task, "验证路由提示改动")
+        draft["candidate"] = {
+            "candidate_id": "acceptance-c1",
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "region": "diagnose.routing_hints",
+            "skill": "diagnose",
+            "file": "skills/diagnose/SKILL.md",
+            "action": "modify",
+            "old_text": SKILL,
+            "new_text": SKILL + "\n# 验收候选\n",
+            "base_rev": "abc123",
+        }
+        Path(task["outputPath"]).write_text(
+            json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+        imported = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+        stored = [row for row in prep._store_rows(self.base)
+                  if row.get("proposal_id") == imported["proposalId"]][0]
+        artifact = stored["data"]["proposal"]["artifact"]
+        self.assertIn("@@", artifact["diff"])
+        self.assertGreater(artifact["stats"]["additions"], 0)
+        package = prep.action_validation_package(self.root, self.base, {
+            "proposalId": imported["proposalId"], "samples": ["S-2"],
+        })
+        self.assertTrue(package["ok"], package)
+        bundle = self.root / package["dir"]
+        validation = json.loads((bundle / "validation.json").read_text(encoding="utf-8"))
+        self.assertEqual(validation["proposalId"], imported["proposalId"])
+        self.assertEqual(validation["sampleIds"], ["S-2"])
+        draft = json.loads((bundle / "proposal.json").read_text(encoding="utf-8"))
+        self.assertEqual(draft["target_kind"], "skill")
+        self.assertEqual(draft["candidate"]["candidate_id"], "acceptance-c1")
+        validated = prep.proposal_from_draft(imported["proposalId"], draft)
+        self.assertFalse(validated.errors, validated.errors)
+        self.assertIn("--proposal-id", package["command"])
+        self.assertIn("experiment flow", package["command"])
+        self.assertIn("不生成新提案", package["instruction"])
+        listed = prep.action_validation_packages(self.root, self.base)
+        self.assertEqual([item["id"] for item in listed["packages"]], [package["id"]])
+        loaded = prep.action_validation_package_load(self.root, self.base, {"id": package["id"]})
+        self.assertTrue(loaded["ok"], loaded)
+        self.assertIn("proposal", loaded)
+
+    def test_validation_path_cannot_bypass_sample_purpose(self):
+        path = self.root / "eval" / "samples" / "S-3.yaml"
+        path.write_text(SAMPLE.replace("id: S-1", "id: S-3"), encoding="utf-8")
+        paths, ids, warnings, errors = prep._resolve_validation_samples(
+            self.root, self.base, ["eval/samples/S-3.yaml"])
+        self.assertEqual(paths, [])
+        self.assertEqual(ids, [])
+        self.assertTrue(errors)
+        self.assertIn("regression", errors[0])
+
+    def test_validation_package_without_candidate_is_rejected(self):
+        task = self._task()
+        self._write_draft(task, "没有候选正文")
+        imported = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+        package = prep.action_validation_package(self.root, self.base, {
+            "proposalId": imported["proposalId"], "samples": ["eval/samples/S-1.yaml"],
+        })
+        self.assertFalse(package["ok"])
+        self.assertEqual(package["reason"], "no_candidate")
+
+    def test_generate_records_readable_trace_name(self):
+        bundle = prep.action_generate(self.root, self.base, {"draft": self.draft(experimentName="")})
+        self.assertTrue(bundle["ok"], bundle)
+        self.assertEqual(bundle["id"], "skill-routing-hints-gepa")
+        self.assertIn("诊断说明", bundle["traceName"])
+        self.assertIn("GEPA", bundle["traceName"])
+        manifest = json.loads((self.root / bundle["dir"] / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["traceName"], bundle["traceName"])
+        self.assertEqual(manifest["traceId"], bundle["id"])
+        rows = prep.action_preps(self.root, self.base)["preps"]
+        row = next(item for item in rows if item["id"] == bundle["id"])
+        self.assertEqual(row["traceName"], bundle["traceName"])
+
+
 if __name__ == "__main__":
     unittest.main()

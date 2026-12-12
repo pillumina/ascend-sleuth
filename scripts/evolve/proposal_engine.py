@@ -169,8 +169,9 @@ class ProposalEngine:
         self._next += 1
         return value
 
-    def add(self, draft: Dict[str, Any], parent: Optional[str] = None) -> Proposal:
-        proposal_id = self._id()
+    def add(self, draft: Dict[str, Any], parent: Optional[str] = None,
+            proposal_id: Optional[str] = None) -> Proposal:
+        proposal_id = proposal_id or self._id()
         try:
             proposal = proposal_from_draft(proposal_id, draft, parent=parent)
         except ProposalError as exc:
