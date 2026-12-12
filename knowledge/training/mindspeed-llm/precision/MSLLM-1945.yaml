@@ -1,0 +1,74 @@
+# MSLLM-1945 —— Megatron-Core 0.18 + DualPipeV 训练日志缺 LM/MTP loss：training_log 用的还是未打补丁的原始 printer 且 avg > 0.0 过滤吞掉零值，PR #5190 改为日志时解析已打补丁的 printer、保留零与非有限 loss（已合入）
+# 来源：https://gitcode.com/Ascend/MindSpeed-LLM/issues/1945（1 评论，仅机器人欢迎帖；issue 正文自带根因、fix 方向与验证）
+# 转正：knowledge-groom 2026-12-11（人工决定 new_pattern；按复核意见修正草稿内容）
+# pre-triage: new_pattern —— 对照 knowledge/_index/training__mindspeed-llm.list 候选 MSLLM-1780（loss 日志数值失真：FSDP2 续训 _last_logged_step 恢复错误）、MSLLM-1437（grad norm 恒 0：LoRA×uniform 重计算组合不支持）、MSLLM-1532（权重转换错位致乱码）已比对：三者根因分别为续训统计恢复、特性组合缺口、转换布局错误；本条根因是 018 DualPipeV 下日志模块保留了未打补丁的 printer 加上 avg > 0.0 过滤，root_cause 与 fix 无重叠
+
+cases:
+  - id: MSLLM-1945
+    title: "Megatron-Core 0.18 + DualPipeV 训练日志只打迭代耗时与 grad norm、缺 LM 与 MTP loss：训练模块保留原始 printer 未走补丁版且 avg > 0.0 过滤吞零值，PR #5190 修复"
+
+    category: precision
+    tags: [loss-display, dualpipev, megatron-core-018, mtp, logging, deepseek-v3]
+
+    platforms: []
+    compat:
+      - framework: mindspeed-llm
+        ranges: []                   # issue 未给 MindSpeed-LLM 自身版本/milestone（「018」指 Megatron-Core 0.18 适配分支）；修复合入 master（PR #5190，2026-10-30），待补
+      - framework: megatron-core
+        ranges: ["0.18"]             # 018 DualPipeV 适配分支
+
+    investigation_quality: medium    # issue 正文结构完整（根因/fix/验证），但未附日志原文与环境信息
+    symptoms:
+      - "Megatron-Core 0.18 开 DualPipeV（DeepSeek-V3 + MTP）训练，迭代日志只有 iteration timing 与 gradient norm，不打印 LM loss 与 MTP loss"
+
+    upstream:
+      - repo: Ascend/MindSpeed-LLM
+        issue: 1945
+        url: "https://gitcode.com/Ascend/MindSpeed-LLM/issues/1945"
+
+    references:
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/merge_requests/5190（merged 2026-10-30；fix(pytorch): restore loss logging for 018 DualPipeV，+6/-3）"
+      - "https://gitcode.com/Ascend/MindSpeed-LLM/pull/5190/diffs（删除 avg > 0.0 过滤；DualPipeV 下改用 megatron.training.utils.print_rank_last）"
+
+    verification:
+      source: upstream-fix-merged
+      detail: "issue #1945 + PR #5190（merged；diff 核对到两处改动：删除 avg > 0.0 过滤、DualPipeV 下改用 megatron.training.utils.print_rank_last；ingest 记录的变更文件为 tests/mindspeed_llm/training/training.py，与 issue 所述生产 training_log 位置不一致，路径以合入提交为准）"
+
+    quickly_check:
+      primary:
+        command_template: "grep -cE \"lm loss|mtp loss\" {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:^0$"
+      fallback:
+        command_template: "grep -E \"iteration.*gradient norm|gradient norm.*iteration\" {{log_path}} | head -3"
+        rank_selector: all_failed
+        expected: "regex:.*(gradient norm|iteration).*"
+
+    diagnosis:
+      - step: 1
+        check: "使用 Megatron-Core 0.18 适配分支且开启 DualPipeV（多含 MTP）？"
+        expected: "是 → 进入本 case 排查路径"
+      - step: 2
+        check: "日志有 iteration timing 与 gradient norm、缺 lm loss / mtp loss？"
+        expected: "是 → training_log 走的 printer 未被补丁替换，且 avg > 0.0 分支把零值/非有限值 loss 过滤掉，命中本 case"
+        fix_on_mismatch: "loss 有打印但数值异常 → 回 Tier 3：查 MSLLM-1780（续训日志统计失真）等日志数值类 case"
+        rollback: "不改日志行为（继续缺字段）"
+      - step: 3
+        check: "修复：升级到含 PR #5190 的 master（2026-10-30 合入），在日志时解析已打补丁的 printer 并无条件打印 loss？"
+        expected: "是。旧版本规避：手改 training_log 去掉 avg > 0.0 过滤，确认 loss 字段可见后继续训练"
+
+    severity: benign
+    fix_side_effects: []
+    fix_type: code-patch             # PR #5190 已合入 master：training_log 打印逻辑修改
+
+    root_cause: >
+      Megatron-Core 0.18 + DualPipeV 下，训练模块保留了原始的 loss 打印函数、
+      没有在调用点解析已打补丁的 printer；同时 training_log 里 avg > 0.0 的过滤
+      把零值与非有限值 loss 吞掉。两个因素叠加，迭代日志只输出迭代耗时与
+      gradient norm，LM loss 与 MTP loss 不出现（issue #1945 正文与 PR #5190 描述一致）。
+
+    fix: >
+      升级到含 PR #5190 的 master（2026-10-30 合入）：在日志时解析已打补丁的
+      printer，去掉 avg > 0.0 过滤，零值与非有限值 loss 照常打印。
+      旧版本规避：按 PR #5190 的 diff 手改 training_log。
+    rollback: "不改日志行为（继续缺字段）"

@@ -33,6 +33,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from _cli import main_entry
+
 PROSE_ONLY = {"25", "32", "33"}  # 空格与句长类只在散文面（docs + 根文件）扫，skills 代码密集噪声大
 RULES: list[tuple[str, str, re.Pattern[str]]] = [
     ("32", "中英/数字间缺空格", re.compile(r"[\u4e00-\u9fff][A-Za-z0-9]|[A-Za-z0-9][\u4e00-\u9fff]")),
@@ -161,4 +163,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    raise SystemExit(main_entry(lambda: main(sys.argv[1:])))

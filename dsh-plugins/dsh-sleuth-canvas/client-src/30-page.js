@@ -285,10 +285,10 @@ SC.CanvasPage = (function () {
         SC.h(
           'div',
           { className: 'sc-command' },
-          SC.h('code', null, '/skill:diagnose'),
+          SC.h('code', null, '/diagnose'),
           SC.h(
             'button',
-            { type: 'button', className: 'sc-btn sc-btn-ghost', onClick: function () { props.onCopy('/skill:diagnose', 'command') } },
+            { type: 'button', className: 'sc-btn sc-btn-ghost', onClick: function () { props.onCopy('/diagnose', 'command') } },
             SC.h(Icon, { name: 'copy', size: 13 }),
             props.copied === 'command' ? '已复制' : '复制',
           ),
@@ -1492,10 +1492,10 @@ SC.CanvasPage = (function () {
             ? SC.h(
               'div',
               { className: 'sc-command' },
-              SC.h('code', null, '/skill:diagnose'),
+              SC.h('code', null, '/diagnose'),
               SC.h(
                 'button',
-                { type: 'button', className: 'sc-btn sc-btn-ghost', onClick: function () { copy('/skill:diagnose', 'command') } },
+                { type: 'button', className: 'sc-btn sc-btn-ghost', onClick: function () { copy('/diagnose', 'command') } },
                 SC.h(Icon, { name: 'copy', size: 13 }),
                 copied === 'command' ? '已复制' : '复制',
               ),

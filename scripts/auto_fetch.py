@@ -19,6 +19,7 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 from datetime import datetime, timedelta
@@ -43,8 +44,13 @@ def save_state(root: Path, state):
     write_text_lf(root / STATE_FILE, json.dumps(state, indent=2, ensure_ascii=False))
 
 
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_SUBPROCESS_WIN_KWARGS = {"creationflags": _NO_WINDOW} if _NO_WINDOW else {}
+
+
 def gh_api(path: str):
-    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=50, encoding="utf-8", errors="replace")
+    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=50,
+                         encoding="utf-8", errors="replace", **_SUBPROCESS_WIN_KWARGS)
     if out.returncode != 0:
         raise RuntimeError(f"gh api 失败: {out.stderr[:200]}")
     return json.loads(out.stdout)

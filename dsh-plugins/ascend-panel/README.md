@@ -251,7 +251,7 @@ reference 疑似失效，按 `review_window_days` 取近期）。读不到时只
 
 ### 快速开始
 
-在 DSH 对话中粘贴（或直接 `/skill:preload-panel`）：
+在 DSH 对话中粘贴（或直接 `/preload-panel`）：
 
 ```
 请加载 ascend-sleuth 诊断面板：
@@ -263,7 +263,7 @@ reference 疑似失效，按 `review_window_days` 取近期）。读不到时只
 完成后对话视图应出现「诊断」「指标」两个 tab。
 ```
 
-`panel_from_file` 读盘 → 定义 → 激活，**只发两个路径**。**不要自己把文件内容重新输出一遍**：两个文件合计 ~70KB，转写要几千 token、几分钟；给路径只要几十 token。`/skill:preload-panel` 是同一流程的 skill 封装（仅 DSH）。
+`panel_from_file` 读盘 → 定义 → 激活，**只发两个路径**。**不要自己把文件内容重新输出一遍**：两个文件合计 ~70KB，转写要几千 token、几分钟；给路径只要几十 token。`/preload-panel` 是同一流程的 skill 封装（仅 DSH）。
 
 前置条件：工作区为 ascend-sleuth 仓库（面板读 `traces/`、`knowledge/`、`references/`、`metrics/`）。热加载那条另需 `cordis_define` / `cordis_run` 工具；常驻插件包那条另需 `plugin_manager` 工具。三样都缺时先跑 `node scripts/panel_install.js`（脚本安装，走界面同一条 `/api` 通路）；它拿不到地址与 token、或 `/api` 没有认领端点时，再走插件页安装——那条不需要工具，只要用户能操作侧栏「插件」页。替换已装包时都要能重启 DSH Desktop。
 
@@ -371,7 +371,7 @@ node scripts/panel_install.js --remove   # 卸载
 | 定位结论 | 卡片以结论收尾：轨迹之后单列一块「定位结论」。位置由 trace 的 `conclusion: true` 标出，没有该标记时退到"人读视图里可见的最后一条是 `hit`"这条约定；**不取"文件里最后一个事件"**——真实 trace 的末条常是 report/feedback 这类记录维护动作，人读视图会收起它们。人读视图里该条不再重复出现在轨迹末尾（完整轨迹保留原位置）；一单还没有结论时给一行说明，读者能分辨"还没收尾"与"这单没有结论" |
 | 续接 | 未解决会话生成 resume 指令（复制→对话触发） |
 | 改状态 | 单主线三步：**选结局**（每个动作一张卡，一句「什么时候选它」）→ **补信息**（只渲染该结局要填的字段）→ **确认写入**（「当前 → 目标」预览 + 一个确认按钮）。动作清单、必填与收尾方式全部来自 host 投影（`scripts/trace_state.py` 的 `actions`），面板只排版。高危动作（不再跟进 / 重新打开 / 改收尾到不再跟进）另给琥珀后果说明，勾选「我已了解后果」才写入；常规收尾不加二次确认。「命令兜底」收进折叠块（当前会话没有写权限时默认展开），展开后主复制动作是「复制给 agent」，「复制命令」与命令块留在次级位置；命令只有一行、与 shell 无关（payload 走 base64），复制后当场给「已复制」 |
-| 等上游 | 已收尾（`status: resolved`）、`fix_emitted: false`、命中案例在 `knowledge/` 里带 `upstream` 锚点、且该案例的 `verification.source` 属 `upstream-` 档（上游修复已合入 / 维护者确认 / 官方文档）的单，收起态挂「等上游」徽标（title 给锚点与上一次外部验证的周）。**「查上游进展」入口挂在锚点上，不挂在这四条上**：只要命中案例带 `upstream` 锚点，动作行就显示按钮并在旁边列出锚点，点开直接给可复制 prompt——存量单基本没记 `fix_emitted`，入口跟着徽标走的话它们一个入口都没有。prompt 仍是 `/skill:resume-diagnosis` 只查上游 → `verify_upstream_outcomes.py --case <id>`（dry-run，读四种结局里的一种并说下一步）。「等上游」筛选里按这一屏一次生成**一条**批量查证指令（名单里每个 case 一个 `--case`，不是每单一条）。**面板不联网、不回写 `knowledge/`**：查证与写回 `validation_record` 都在指令那侧；写回要走 PR。判据在 host 投影（`scripts/_trace_state.py` 的 `derive`）：KB 附加事实（锚点、`last_verified`、`verification.source`）由 `kb_case_meta` 读一次，`derive` 只做组合；面板本身不读 `knowledge/`。徽标不进「待跟进」三数：那些数都是"欠本机一个动作"，等上游的单欠的是上游。这条筛选只对**记过 `fix_emitted`** 的单生效：没记的老单按"不可判"处理，不会出现在这一屏（当前部署的存量trace 就没有记，所以刚升级时这一屏大概是空的，不是没生效）。**与 `escalated` 的旧称「已转上游」区分**：那个是交给人、本机不再跟进；这里是诊断已收尾、等上游给结论。 |
+| 等上游 | 已收尾（`status: resolved`）、`fix_emitted: false`、命中案例在 `knowledge/` 里带 `upstream` 锚点、且该案例的 `verification.source` 属 `upstream-` 档（上游修复已合入 / 维护者确认 / 官方文档）的单，收起态挂「等上游」徽标（title 给锚点与上一次外部验证的周）。**「查上游进展」入口挂在锚点上，不挂在这四条上**：只要命中案例带 `upstream` 锚点，动作行就显示按钮并在旁边列出锚点，点开直接给可复制 prompt——存量单基本没记 `fix_emitted`，入口跟着徽标走的话它们一个入口都没有。prompt 指向 `skills/resume-diagnosis/SKILL.md` 的「只查上游」一节，命令只带 case 名单（`verify_upstream_outcomes.py --case <id> --dry-run`）。「等上游」筛选里按这一屏一次生成**一条**批量查证指令（名单里每个 case 一个 `--case`，不是每单一条）。**面板不联网、不回写 `knowledge/`**：查证与写回 `validation_record` 都在指令那侧；写回要走 PR。判据在 host 投影（`scripts/_trace_state.py` 的 `derive`）：KB 附加事实（锚点、`last_verified`、`verification.source`）由 `kb_case_meta` 读一次，`derive` 只做组合；面板本身不读 `knowledge/`。徽标不进「待跟进」三数：那些数都是"欠本机一个动作"，等上游的单欠的是上游。这条筛选只对**记过 `fix_emitted`** 的单生效：没记的老单按"不可判"处理，不会出现在这一屏（当前部署的存量trace 就没有记，所以刚升级时这一屏大概是空的，不是没生效）。**与 `escalated` 的旧称「已转上游」区分**：那个是交给人、本机不再跟进；这里是诊断已收尾、等上游给结论。 |
 | 沉淀 | 四状态呈现 + 沉淀指令 copy + 双标记操作（Tier2/Tier3 回写）。**case 与先验候选分家**：上段是本单 case 的沉淀状态（走 to-postmortem），下段是先验知识候选（走 to-reference，与 case 的沉淀状态互不影响）——case 沉淀不产出 reference 词条，混在一处会被读成"reference 也跟着沉淀了"（实测误读）。**「待沉淀」与「待升格」两种状态**：「已收尾 · 待沉淀」「有结论 · 待沉淀」（报告或沉淀候选已产出、但诊断还没标收尾）与「未闭环 · 待升格」在列表上有徽标、可筛选可搜索；前者按筛选结果一次生成批量沉淀命令，后者勾选后批量标已解决（只允许「已解决 · fix 生效」一种结局） |
 | 交接包 | 卡片的「导出交接包」直接产出 `traces/exports/` 下的 zip 与单文件 md（不是复制指令）；该目录不可写时脚本改道到检出内的 `.handoff/`，结果行写明本想去哪、实际落在哪、为什么。面板不改写这个事实，也不做脱敏（`含原始证据` 徽标只标注） |
 | 报告与沉淀入口 | 卡片给「看报告」（面板内读：章节跳转 + 只渲染所选一节 + 复制全文 + 打开文件）、「打开报告」（外部编辑器）与「沉淀建议 N 条」（trace `sediment_candidates` 条数，明细在展开后的沉淀区）；报告名认两种来源：trace 记录的 `report_file`（**顶层与 `report` 事件里都认**）与 `<trace 同名>.report.md` 规则；trace 里写成 `traces/…` 路径或带 `\` 的按 `traces/` 内相对名归一（否则会拼成 `traces/traces/…`），走同名规则时卡片上写明来源；面板只读，不改报告内容 |

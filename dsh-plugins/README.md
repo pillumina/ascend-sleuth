@@ -34,6 +34,7 @@
 | 诊断状态条（独立包） | `dsh-sleuth-copilot` 的浏览器半源码是 `client-src/*.js`（`build.mjs` 拼成 `lib/client.js`），host 半是 `lib/index.js`；席位是 `conversation.input.dock`、`conversation.input.right`、`shell.overlay`；只读 `traces/`、`postmortems/inbox/` 与 `.groom` 评估状态；状态修改仅在用户表单确认后走 `scripts/trace_transition.py`；查合入与提 PR 目标写本地 `.groom/pr-state.json`（走 `scripts/pr_status.py`，带 CAS）；知识库提醒检查只走 `scripts/kb_sync.py --check`（只 fetch、不受「自动检查更新」开关拦；默认以完全权限运行、工作区根指主检出，面板可关掉改跟部署默认档），开关与间隔在知识库页设置，去重记录写主检出 `.local/kb-sync-notify.json`；提 PR / 收尾只生成 prompt | `node dsh-plugins/dsh-sleuth-copilot/test/render-smoke.mjs`（浏览器半逻辑）、`node dsh-plugins/dsh-sleuth-copilot/test/host-smoke.mjs`（真实取数与临时副本写入）；真机渲染仍要人看 |
 | 诊断画布（独立包） | `dsh-sleuth-canvas`：`client-src/*.js` 由 `build.mjs` 拼成生成物 `lib/client.js`，host 半是 `host/index.js`（ESM）；注册 `main` key `sleuth-canvas` + `sidebar.panellist` 同 id（order 40）；只读 `traces/`，不联网、不写仓库 | `node dsh-plugins/dsh-sleuth-canvas/build.mjs --check`、`node dsh-plugins/dsh-sleuth-canvas/test/{host,engine,ui,artifact}.test.mjs`；真机渲染仍要人看 |
 | 自动收尾插件（独立包，随面板装） | `dsh-sleuth-autoclose` 只调 `scripts/groom_sweep.py`，不自己判断合入、不写 trace、不改知识；配置、运行状态与轮次日志在主检出的 `.groom/`（`autoclose-config.json`、`autoclose-state.json`、`sweep-log.jsonl`）；默认关，开关在面板「自动收尾」页，连续失败 3 次自动暂停，首轮只出预览 | `node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs`、`node dsh-plugins/dsh-sleuth-panels/test/autoclose-failure-smoke.mjs` |
+| 回填指令 | 面板生成并填入输入框的文本：只带界面知道的事实与边界，流程与字段形状指向 skill / reference / 脚本；写入口存在的动作直接写，不生成指令 | `python3 scripts/check_instruction_prompts.py`（dsh-plugins 源码里无 `/skill:`、点名的 skill / 文档路径 / 小节与脚本存在） |
 
 **结果复用窗口**（两个面板同一条约定）：面板取数要起 Python 子进程，而切走 tab 再切回会重新挂载
 组件、重新发起同一条 RPC，所以结果按短窗口复用（切回不必等进程）。三条约束一起成立才算守住：
@@ -41,6 +42,18 @@
 ③**失败结果同样按窗口复用、但同样能被强制重跑**（把"体检不可用"缓存住又不给重试，读者只能干等过期）。
 窗口数值只写在 host（机器侧），client 的说明与本节都以它为准；数值漂了由机械检查拦下。
 复用不等于实时：界面上的时间戳照旧是脚本生成时刻，不会因为复用被刷成"现在"。
+
+**回填指令**（面板生成、填进输入框的那段文本）同时给两个人读：人要在发送前判断该不该发，agent 要照着执行。
+写这类文本按四条判据：
+
+1. 只有界面知道的事实才内联：单号、trace 路径、批次名单、目标远端 / 平台、人的决定、CAS 指纹、字段值。
+2. 执行路径上别处会读到的内容不重复，只留指针。指针要能被读到：点名会加载的 skill，或一条会报出下一步的脚本命令。
+3. 删掉会静默做过头的边界留一句（不改 status、不自行合入、不手删草稿）；脚本能拦的不写。
+4. 人话进预览层（一句「会做什么」），不进指令正文。
+
+写入口已经存在的动作不生成指令：现场回报走 `trace_transition.py --field report`，面板直接写；
+写不进文件时才给一条可粘贴的命令。skill 名一律用 `/name`，不用旧的 `/skill:name`。
+能机械判的部分（没有旧前缀、点名的 skill 与脚本存在）由 `scripts/check_instruction_prompts.py` 守，判断性的部分在评审里看。
 
 ## 两块界面：会话里一个 tab，全库读数在整页「Ascend Sleuth」
 

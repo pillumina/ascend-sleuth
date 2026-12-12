@@ -45,10 +45,11 @@
 
       // 写记录被系统拒绝时的指令弹层：复用指令预览这一个面（复制 / 填入输入框），
       // 正文由失败上下文生成。点了才填进输入框，不自动发送，也不覆盖读者正在写的内容。
-      function openPromptFallback(head, text, sub, rows) {
+      function openPromptFallback(head, text, sub, rows, summary) {
         if (!text) return
         setPromptFallback({
           head: String(head || ''), text: String(text), sub: String(sub || ''),
+          summary: String(summary || ''),
           rows: Array.isArray(rows) ? rows : null,
         })
         setPromptKind('fallback')

@@ -779,8 +779,10 @@ function makeState(mode) {
     }
   }
   if (mode === 'readonly') {
+    // 带命中 case 的单：菜单里才有「回报结果…」这一项，只读档位下它应禁用。
+    const readonlyRow = Object.assign({}, row, { activeCase: 'VLLM-ASC-11312' })
     return {
-      ok: true, tracesDir: '/repo/traces', bound: null, recent: [row], all: [row],
+      ok: true, tracesDir: '/repo/traces', bound: null, recent: [readonlyRow], all: [readonlyRow],
       counts: { open: 1, pendingFeedback: 1, toSediment: 0 }, vocab: VOCAB,
       capabilities: { canWrite: false, reasonCode: 'E_PERM', reason: '当前会话没有写权限' },
     }
@@ -905,6 +907,29 @@ async function mount(mode, options) {
     ? new Promise((resolve) => { releaseCheckAllGate = resolve })
     : null
   const payload = makeState(mode)
+  // 运行中的 host 半声明支持的直接写入类型；旧 host 没有这一位。
+  payload.hostWrites = ['report', 'retract-report']
+  // 报告已存在 / host 还没有直接写能力位：给用例改这两处，不改 makeState 的其它分支。
+  if (opts.report) {
+    const mark = (item) => {
+      if (!item) return
+      item.extra = Object.assign({}, item.extra, { hasReport: true, reportFile: 'traces/' + ID + '.report.md' })
+      item.derived = Object.assign({}, item.derived, { reportStale: true })
+    }
+    mark(payload.recent && payload.recent[0])
+    ;(payload.all || []).forEach(mark)
+  }
+  if (opts.noDirectWrite) {
+    payload.hostWrites = []
+  }
+  if (opts.withReports) {
+    const mark = (item) => {
+      if (!item) return
+      item.reports = [{ at: '2026-12-01T10:00:00+08:00', by: 'user', source: 'field', result: 'from_report', note: '旧回报' }]
+    }
+    mark(payload.recent && payload.recent[0])
+    ;(payload.all || []).forEach(mark)
+  }
   // 四层明细走 copilot-timeline；按 mode 给默认 layers，用例可用 opts.layers 覆盖。
   const layers = opts.layers !== undefined ? opts.layers : makeLayers(mode)
   // 加载中的用例：把时间线响应挂起，用例手动 releaseTimeline。
@@ -983,8 +1008,9 @@ async function mount(mode, options) {
                 return { ok: true, value: { notice: null, checkedAt: '', error: '', reason: '' } }
               }
               if (endpoint === 'copilot-transition') {
+                if (typeof opts.transitionFor === 'function') return { ok: true, value: opts.transitionFor(args) }
                 if (opts.transitionResult) return { ok: true, value: opts.transitionResult }
-                return { ok: true, value: { ok: true, from: 'in_progress', to: 'resolved', changed: ['status'] } }
+                return { ok: true, value: { ok: true, from: 'in_progress', to: 'resolved', changed: ['status'], current: { sha256: SHA } } }
               }
               if (endpoint === 'copilot-timeline') {
                 if (timelineGate) await timelineGate
@@ -1461,9 +1487,9 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   const view = await t.settle()
   expect('收尾清单：出现', view.text.includes('收尾清单'))
   expect('收尾清单：四项都在', ['人读报告', '回报结果', '沉淀', '交接包'].every((label) => view.text.includes(label)), view.text.slice(-500))
-  click(findButton(view, '填回报指令'))
+  click(findButton(view, '打开回报表单'))
   const formView = await t.settle()
-  expect('收尾清单：回报动作打开表单', formView.text.includes('将填入输入框'))
+  expect('收尾清单：回报动作打开表单', formView.text.includes('会做什么'))
 }
 
 {
@@ -1496,9 +1522,10 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   view = await t.settle()
   click(findButton(view, '复核回报'))
   const draft = t.lastDraft()
-  expect('复核：指令写 reviews 记录', draft.includes('reviews') && draft.includes('report_revision')
-    && draft.includes('case_error') && draft.includes('execution_error'), draft)
-  expect('复核：不调写不进去的脚本', !draft.includes('trace_transition.py --field review'), draft)
+  expect('复核：指令用 --field review 落盘', draft.includes('--field review') && draft.includes('--verdict') && draft.includes('--review-note')
+    && draft.includes('report_revision') && draft.includes('case_error') && draft.includes('execution_error'), draft)
+  expect('复核：report_revision 要修订报告', draft.includes('report_revision 据此修订报告'), draft)
+  expect('复核：不改状态、知识库与 skill', draft.includes('不改 status、知识库或 skill'), draft)
 }
 
 {
@@ -1508,8 +1535,9 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   click(findButton(view, '查 case 上游状态'))
   await t.settle()
   expect('上游：prompt 带已知锚点与上次查证', t.lastDraft().includes('vllm-ascend#15903') && t.lastDraft().includes('2026-W36'), t.lastDraft())
-  expect('上游：验证档与 PR 边界写清', t.lastDraft().includes('来源验证档：upstream-fix-merged')
-    && t.lastDraft().includes('走 PR'), t.lastDraft())
+  expect('上游：指向 skill、带锚点与上次查证', t.lastDraft().includes('resume-diagnosis/SKILL.md')
+    && t.lastDraft().includes('已知锚点')
+    && t.lastDraft().includes('upstream-fix-merged') && t.lastDraft().includes('我确认后再走写回 PR'), t.lastDraft())
 }
 
 {
@@ -1521,7 +1549,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   const menu = await t.settle()
   expect('复核：没有 other_way 回报时不出动作', !findButton(menu, '复核回报'), menu.text.slice(-400))
   click(findButton(menu, '产出 / 修订定位报告'))
-  expect('报告指令：带模板与自检', t.lastDraft().includes('report-template.md') && t.lastDraft().includes('report_lint.py'), t.lastDraft())
+  expect('报告指令：带模板、读者标准与自检', t.lastDraft().includes('report-template.md')
+    && t.lastDraft().includes('读者不重读 trace') && t.lastDraft().includes('report_lint.py'), t.lastDraft())
 }
 
 {
@@ -1580,7 +1609,7 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
     '生成沉淀指令按钮=' + view.nodes.filter(n => n.type === 'button' && nodeText(n) === '生成沉淀指令').length)
   click(findButton(view, '生成沉淀指令'))
   await t.settle()
-  expect('候选：triage 生成补路由词指令', t.lastDraft().includes('triage-tree.d') && t.lastDraft().includes('build_triage_tree.py'), t.lastDraft())
+  expect('候选：triage 指向协议文件', t.lastDraft().includes('triage-tree.d') && t.lastDraft().includes('00-protocol.md') && t.lastDraft().includes('不手改生成物'), t.lastDraft())
 }
 
 {
@@ -1988,18 +2017,54 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   click(primary)
   let view = await t.settle()
   expect('回报表单：有结果 / 来源 / 备注', view.text.includes('结果') && view.text.includes('来源') && view.text.includes('备注（现场看到什么）'), view.text.slice(0, 200))
-  expect('回报表单：有指令预览', view.text.includes('将填入输入框'))
+  expect('回报表单：预览说明会做什么', view.text.includes('会做什么') && view.text.includes('反馈结论')
+    && !view.text.includes('feedback.outcome'), view.text.slice(0, 400))
   const textarea = view.nodes.find((node) => node.type === 'textarea')
   textarea.props.onChange({ target: { value: '按报告改完后继续跑 2 小时没再崩' } })
   view = await t.settle()
   const form = view.nodes.find((node) => node.type === 'form')
   form.props.onSubmit({ preventDefault() {} })
-  await t.settle()
+  view = await t.settle()
+  const transition = t.lastTransition()
+  expect('回报：提交即写，不走填指令', transition && transition.kind === 'report', JSON.stringify(transition))
+  expect('回报：来源 field', transition && transition.reportSource === 'field', JSON.stringify(transition))
+  expect('回报：结果 from_report', transition && transition.reportResult === 'from_report')
+  expect('回报：备注带上', transition && transition.reportNote === '按报告改完后继续跑 2 小时没再崩')
+  expect('回报：带 CAS 指纹', transition && transition.expectSha256 === SHA)
+  expect('回报：不往输入框填东西', t.drafts.length === 0, String(t.drafts.length))
+  expect('回报：提示已记录', view.text.includes('已记录回报'), view.text.slice(-300))
+}
+
+{
+  // 回报写不进文件时给命令兜底：命令走 --field report，payload 带三个键，不写 status。
+  const denied = '文件操作被系统拒绝：/repo/traces/' + ID + '.yaml（拒绝访问）'
+  const t = await mount('recent', { transitionResult: { ok: false, code: 'E_PERM', message: denied } })
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  const textarea = view.nodes.find((node) => node.type === 'textarea')
+  textarea.props.onChange({ target: { value: '按报告改完后继续跑 2 小时没再崩' } })
+  view = await t.settle()
+  const form = view.nodes.find((node) => node.type === 'form')
+  form.props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  expect('回报兜底：不自动填指令', t.drafts.length === 0)
+  const fallbackButton = findButton(view, '生成指令（填入输入框）')
+  expect('回报兜底：给生成指令入口', !!fallbackButton, view.text.slice(-400))
+  click(fallbackButton)
   const draft = t.lastDraft()
-  expect('回报表单：生成完整指令',
-    draft.includes('回报 ' + ID) && draft.includes('feedback.outcome 改成 resolved')
-    && draft.includes('feedback.confirmed_at') && draft.includes('顶层的 reports')
-    && draft.includes('按报告改完后继续跑 2 小时没再崩'), draft)
+  expect('回报兜底：说明只写回报不改状态', draft.includes('目标状态：不改状态，只写回报'), draft.slice(0, 300))
+  expect('回报兜底：列出要填的字段', draft.includes('report.source="field"') && draft.includes('report.result="from_report"'), draft)
+  const commandLine = draft.split('\n').find((line) => line.startsWith('python3 scripts/trace_transition.py '))
+  expect('回报兜底：命令行带 --field report', !!commandLine && commandLine.includes('--field report'), commandLine)
+  const tokenMatch = commandLine ? commandLine.match(/--payload-base64 ([A-Za-z0-9+/=]+)/) : null
+  let body = null
+  try {
+    body = tokenMatch ? JSON.parse(Buffer.from(tokenMatch[1], 'base64').toString('utf8')) : null
+  } catch {
+    body = null
+  }
+  expect('回报兜底：payload 三键齐全', !!body && body.report_source === 'field'
+    && body.report_result === 'from_report' && body.report_note === '按报告改完后继续跑 2 小时没再崩', JSON.stringify(body))
 }
 
 {
@@ -2009,6 +2074,18 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('只读：给出原因', view.text.includes('当前会话没有写权限'))
   const resolved = findButton(view, '已定位（根因明确）')
   expect('只读：收尾项禁用', resolved && resolved.props.disabled === true)
+  const reportItem = findButton(view, '回报结果…')
+  expect('只读：回报项禁用', reportItem && reportItem.props.disabled === true, reportItem ? String(reportItem.props.disabled) : 'missing')
+}
+
+{
+  // 只读档位从主操作打开回报表单时，提交按钮禁用并写明原因：不让读者填完才失败。
+  const t = await mount('readonly')
+  click(findButton(t.view(), '回报结果'))
+  const view = await t.settle()
+  const submit = view.nodes.find((node) => node.type === 'button' && node.props && node.props.type === 'submit')
+  expect('只读：回报表单提交禁用', submit && submit.props.disabled === true, submit ? String(submit.props.disabled) : 'missing')
+  expect('只读：回报表单写明原因', view.text.includes('当前会话没有写权限'))
 }
 
 {
@@ -2029,7 +2106,7 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('详情抬头：短摘要不给展开入口', !findButton(view, '展开全文'))
   pressKey('Enter')
   const afterEnter = await t.settle()
-  expect('工作台：Enter 打开回报表单', afterEnter.text.includes('将填入输入框'), afterEnter.text.slice(0, 400))
+  expect('工作台：Enter 打开回报表单', afterEnter.text.includes('会做什么'), afterEnter.text.slice(0, 400))
 }
 
 {
@@ -2194,7 +2271,173 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   await t.settle()
   let view = await t.settle()
   // 截图导出挂钩：工作台在这一步已确认入树，env 控制时顺带落盘。
-  if (process.env.SCP_HTML_OUT) {
+  {
+  // 结果卡片：四档各带判定条件；来源说明后果；备注提示随选择变化。
+  const t = await mount('recent')
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  expect('回报卡片：四档与判定条件', ['按报告的动作做完', '用的不是报告里的修复', '症状缓解', '仍复现']
+    .every((text) => view.text.includes(text)), view.text.slice(0, 600))
+  expect('回报卡片：来源后果说明', view.text.includes('计入解决率')
+    && view.text.includes('只记录，不改结论'), view.text.slice(0, 600))
+  let note = view.nodes.find((node) => node.type === 'textarea')
+  expect('回报卡片：默认备注提示', note && String(note.props.placeholder).includes('观察窗口'),
+    note ? String(note.props.placeholder) : 'missing')
+  const checkedRadio = view.nodes.find((node) => node.type === 'input' && node.props && node.props.value === 'from_report')
+  expect('回报卡片：第一张卡片接焦点', checkedRadio && checkedRadio.props.autoFocus === true, checkedRadio ? JSON.stringify(checkedRadio.props) : 'missing')
+  const noneRadio = view.nodes.find((node) => node.type === 'input' && node.props && node.props.value === 'none')
+  expect('回报卡片：没解决有单选', !!noneRadio)
+  noneRadio.props.onChange({})
+  view = await t.settle()
+  note = view.nodes.find((node) => node.type === 'textarea')
+  expect('回报卡片：没解决换备注提示', note && String(note.props.placeholder).includes('哪部分没生效'),
+    note ? String(note.props.placeholder) : 'missing')
+}
+
+{
+  // 成功态：不关面板，给「修订报告 / 稍后 / 更正 / 撤销」；修订报告只填指令不发送。
+  const t = await mount('recent', { report: true })
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  view.nodes.find((node) => node.type === 'textarea').props.onChange({ target: { value: '按报告改完后继续跑 2 小时没再崩' } })
+  view = await t.settle()
+  view.nodes.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  expect('成功态：标题与摘要', view.text.includes('已记录回报')
+    && view.text.includes('记为：现场验证 · 按报告的修复解决'), view.text.slice(0, 500))
+  expect('成功态：报告待更新入口', view.text.includes('报告还没同步')
+    && view.text.includes('修订报告') && view.text.includes('稍后'), view.text.slice(0, 500))
+  expect('成功态：更正与撤销', view.text.includes('更正结果')
+    && view.text.includes('撤销这次记录'))
+  const done = findButton(view, '完成')
+  expect('成功态：完成按钮接焦点', done && done.props.autoFocus === true)
+  click(findButton(view, '修订报告'))
+  expect('成功态：修订报告填入指令', t.lastDraft().includes('report-template.md'), t.lastDraft().slice(0, 160))
+}
+
+{
+  // 撤销：只在成功态出现，确认后发 retract-report，带刚写那条的指纹与 CAS。
+  const t = await mount('recent')
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  view.nodes.find((node) => node.type === 'textarea').props.onChange({ target: { value: '点错了' } })
+  view = await t.settle()
+  view.nodes.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  click(findButton(view, '撤销这次记录'))
+  view = await t.settle()
+  expect('撤销：先确认', view.text.includes('撤销会删掉刚写的这条回报'), view.text.slice(0, 500))
+  click(findButton(view, '确认撤销'))
+  await t.settle()
+  const transition = t.lastTransition()
+  expect('撤销：发 retract-report', transition && transition.kind === 'retract-report', JSON.stringify(transition))
+  expect('撤销：带末条指纹与 CAS', transition && transition.retractSource === 'field'
+    && transition.retractResult === 'from_report' && transition.retractNote === '点错了'
+    && transition.expectSha256 === SHA, JSON.stringify(transition))
+}
+
+{
+  // 更正：成功态点「更正结果」，表单预填上一次的来源 / 结果 / 备注。
+  const t = await mount('recent')
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  view.nodes.find((node) => node.type === 'textarea').props.onChange({ target: { value: '原始备注' } })
+  view = await t.settle()
+  view.nodes.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  click(findButton(view, '更正结果'))
+  view = await t.settle()
+  const note = view.nodes.find((node) => node.type === 'textarea')
+  expect('更正：预填备注', note && note.props.value === '原始备注', note ? String(note.props.value) : 'missing')
+  const checked = view.nodes.find((node) => node.type === 'input' && node.props && node.props.value === 'from_report')
+  expect('更正：预填结果', checked && checked.props.checked === true)
+}
+
+{
+  // 旧 host（没有 hostWrites）：提交不发起写入，给一条能交给 agent 的命令。
+  const t = await mount('recent', { noDirectWrite: true })
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  expect('旧 host：提示需要重启', view.text.includes('需要重启 DSH'), view.text.slice(0, 400))
+  view.nodes.find((node) => node.type === 'textarea').props.onChange({ target: { value: 'x' } })
+  view = await t.settle()
+  view.nodes.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  expect('旧 host：不发起写入', t.lastTransition() === null, JSON.stringify(t.lastTransition()))
+  const fallback = findButton(view, '生成指令（填入输入框）')
+  expect('旧 host：给生成指令入口', !!fallback, view.text.slice(-400))
+  click(fallback)
+  expect('旧 host：命令带 --field report',
+    t.lastDraft().includes('--field report') && t.lastDraft().includes('当前 DSH 进程还没加载'),
+    t.lastDraft().slice(0, 240))
+}
+
+{
+  // 收尾清单：报告落后时「人读报告」是待更新，入口沿用生成报告指令。
+  const t = await mount('recent', { report: true })
+  click(findToolbar(t.view()))
+  const view = await t.settle()
+  expect('收尾清单：报告待更新', view.text.includes('收尾清单') && view.text.includes('待更新'), view.text.slice(-600))
+  expect('收尾清单：报告待更新入口', view.text.includes('生成报告指令'), view.text.slice(-600))
+}
+
+{
+  // 旧 host 的失败兜底：能力位在、但 host 仍回「未知的写入类型」，也要给命令。
+  const t = await mount('recent', { transitionResult: { ok: false, code: 'E_SCHEMA', message: '未知的写入类型：report' } })
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  view.nodes.find((node) => node.type === 'textarea').props.onChange({ target: { value: 'x' } })
+  view = await t.settle()
+  view.nodes.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  const fallback = findButton(view, '生成指令（填入输入框）')
+  expect('未知类型失败：给命令兜底', !!fallback, view.text.slice(-400))
+  click(fallback)
+  expect('未知类型失败：命令带 --field report',
+    t.lastDraft().includes('--field report') && t.lastDraft().includes('当前 DSH 进程还没加载'),
+    t.lastDraft().slice(0, 200))
+}
+
+{
+  // 离开成功态后的更正入口：菜单里的「更正上次回报…」预填最近一条。
+  const t = await mount('recent', { withReports: true })
+  click(findAria(t.view(), '更多操作'))
+  let view = await t.settle()
+  const correct = findButton(view, '更正上次回报…')
+  expect('更正入口：菜单里有', !!correct, view.text.slice(-400))
+  click(correct)
+  view = await t.settle()
+  const note = view.nodes.find((node) => node.type === 'textarea')
+  expect('更正入口：预填旧备注', note && note.props.value === '旧回报', note ? String(note.props.value) : 'missing')
+}
+
+{
+  // 旧 host 不认 retract-report：撤销失败时给一条可交给 agent 的命令。
+  const SHA_LOCAL = SHA
+  const t = await mount('recent', {
+    transitionFor: (payload) => (payload.kind === 'retract-report'
+      ? { ok: false, code: 'E_SCHEMA', message: '未知的写入类型：retract-report' }
+      : { ok: true, from: 'in_progress', to: 'resolved', changed: ['status'], current: { sha256: SHA_LOCAL } }),
+  })
+  click(findButton(t.view(), '回报结果'))
+  let view = await t.settle()
+  view.nodes.find((node) => node.type === 'textarea').props.onChange({ target: { value: '点错了' } })
+  view = await t.settle()
+  view.nodes.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  click(findButton(view, '撤销这次记录'))
+  view = await t.settle()
+  click(findButton(view, '确认撤销'))
+  view = await t.settle()
+  const fallback = findButton(view, '生成指令（填入输入框）')
+  expect('撤销遇旧 host：给命令兜底', !!fallback, view.text.slice(-400))
+  click(fallback)
+  expect('撤销兜底：命令带 --retract-report',
+    t.lastDraft().includes('--retract-report') && t.lastDraft().includes('--payload-base64'),
+    t.lastDraft().slice(0, 240))
+}
+
+if (process.env.SCP_HTML_OUT) {
     const OUT = process.env.SCP_HTML_OUT
     mkdirSync(OUT, { recursive: true })
     for (const dark of [false, true]) {
@@ -2367,6 +2610,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   click(undoBtn)
   view = await t.settle()
   expect('撤销沉淀：弹层标题', view.text.includes('撤销这次沉淀'), view.text.slice(-300))
+  expect('撤销沉淀：说明会做什么', view.text.includes('会做什么：把这份草稿移到已撤销目录')
+    && view.text.includes('不改诊断状态'), view.text.slice(-500))
   expect('撤销沉淀：指令先看计划再执行', view.text.includes('scripts/sediment_undo.py --draft-key')
     && view.text.includes('--apply'), view.text.slice(-400))
   click(findButton(view, '填入输入框'))
@@ -2473,6 +2718,8 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('提 PR 指令：默认短指令带 skill', view.text.includes('按 /knowledge-groom'))
   expect('提 PR 指令：有展开细节', !!findButtonContains(view, '展开命令细节'))
   expect('提 PR 指令：有目标行', view.text.includes('origin · main · GitCode'))
+  expect('提 PR 指令：说明会做什么', view.text.includes('会做什么：在 origin · main · GitCode 提一个 PR')
+    && view.text.includes('不自行合入'), view.text.slice(0, 600))
   expect('提 PR 指令：目标显示平台名而非裸 id', view.text.includes('GitCode') && !view.text.includes('origin · main · gitcode'))
   click(findButton(view, '填入输入框'))
   await t.settle()

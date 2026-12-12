@@ -374,6 +374,171 @@ class WriterTest(_TraceCase):
         # 回报不改状态（那是另一条轴）
         self.assertEqual(doc["status"], "resolved")
 
+    def test_field_report_sets_confirmed_at_and_keeps_case(self):
+        # diagnosis-trace.md 要求确认后 feedback 三字段齐全：case 保持原值，
+        # outcome 跟着这次回报改，confirmed_at 记这次确认的时刻。
+        self.make(status="resolved", extra=(
+            'feedback:\n'
+            '  case: "VLLM-ASC-1"\n'
+            '  outcome: pending\n'
+            '  confirmed_at: ""\n'))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report"))
+        doc = self.load()
+        self.assertEqual(doc["feedback"]["case"], "VLLM-ASC-1")
+        self.assertEqual(doc["feedback"]["outcome"], "resolved")
+        self.assertRegex(str(doc["feedback"]["confirmed_at"]), r"^\d{4}-\d{2}-\d{2}T")
+
+    def test_field_report_fills_missing_case_from_active_case(self):
+        # 命中 case 的单若 feedback.case 还是空，回报时按 active_case 补上：
+        # 条目结算与 trace_entry_activity 都按 feedback.case 归属。
+        self.make(status="resolved", extra=(
+            'active_case: "VLLM-ASC-1"\n'
+            'feedback:\n'
+            '  case: ""\n'
+            '  outcome: pending\n'
+            '  confirmed_at: ""\n'))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report"))
+        doc = self.load()
+        self.assertEqual(doc["feedback"]["case"], "VLLM-ASC-1")
+        self.assertEqual(doc["feedback"]["outcome"], "resolved")
+
+    def test_review_requires_reports(self):
+        # 没有回报记录就没有可复核的对象：早拒，别落一条无依据的 verdict。
+        self.make(status="resolved")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(field="review", verdict="report_revision", review_note="x"))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_retract_report_restores_pending(self):
+        self.make(status="resolved")
+        undo = self.dir / "report-undo.jsonl"
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="点错了"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="点错了",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(undo)))
+        doc = self.load()
+        self.assertEqual(doc["reports"], [])
+        self.assertEqual(doc["feedback"]["outcome"], "pending")
+        self.assertEqual(doc["feedback"]["confirmed_at"], "")
+        self.assertTrue(undo.is_file())
+        self.assertIn("点错了", undo.read_text(encoding="utf-8"))
+
+    def test_retract_report_restores_previous_field_outcome(self):
+        self.make(status="resolved")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="partial",
+                                 report_note="第一次"))
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="第二次"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="第二次",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(self.dir / "undo.jsonl")))
+        doc = self.load()
+        self.assertEqual(len(doc["reports"]), 1)
+        self.assertEqual(doc["reports"][0]["note"], "第一次")
+        self.assertEqual(doc["feedback"]["outcome"], "partial")
+        self.assertEqual(doc["feedback"]["confirmed_at"], doc["reports"][0]["at"])
+
+    def test_retract_report_refuses_wrong_last_entry(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(retract_report=True, retract_source="field",
+                                     retract_result="from_report", retract_note="B",
+                                     expect_sha256=written["current"]["sha256"],
+                                     undo_log=str(self.dir / "undo.jsonl")))
+        self.assertEqual(ctx.exception.code, "E_STATE_CHANGED")
+        self.assertEqual(len(self.load()["reports"]), 1)
+
+    def test_retract_report_requires_reports(self):
+        self.make(status="resolved")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1", args(retract_report=True))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_retract_report_requires_fingerprint_and_cas(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(retract_report=True,
+                                     expect_sha256=written["current"]["sha256"]))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(retract_report=True, retract_source="field",
+                                     retract_result="from_report", retract_note="A"))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_retract_report_log_failure_is_reported(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="A",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(self.dir)))  # 目录，写不进去
+        self.assertTrue(result.get("ok"))
+        self.assertFalse(result.get("undo_logged"))
+        self.assertEqual(len(self.load()["reports"]), 0)
+
+    def test_retract_vendor_only_restores_pending(self):
+        self.make(status="resolved")
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="vendor", report_result="from_report",
+                                 report_note="厂商答复"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="vendor",
+                                 retract_result="from_report", retract_note="厂商答复",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(self.dir / "undo.jsonl")))
+        self.assertEqual(self.load()["feedback"]["outcome"], "pending")
+
+    def test_retract_report_dry_run_writes_no_log(self):
+        self.make(status="resolved")
+        undo = self.dir / "undo.jsonl"
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 report_note="A"))
+        before = (self.traces / "s1.yaml").read_text(encoding="utf-8")
+        result = tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, retract_source="field",
+                                 retract_result="from_report", retract_note="A",
+                                 expect_sha256=written["current"]["sha256"],
+                                 undo_log=str(undo), dry_run=True))
+        self.assertTrue(result.get("dryRun"))
+        self.assertFalse(undo.exists())
+        self.assertEqual((self.traces / "s1.yaml").read_text(encoding="utf-8"), before)
+
+    def test_block_mapping_serializes_unquoted_datetime(self):
+        # 手写 trace 里 confirmed_at 没加引号会被 PyYAML 解析成 datetime；
+        # block_mapping 要像 list_block 一样先归成字符串，否则回报写不进去（E_IO）。
+        import datetime
+        body = tt.block_mapping("feedback", {
+            "case": "VLLM-ASC-1", "outcome": "pending",
+            "confirmed_at": datetime.datetime(
+                2026, 10, 30, 9, 0, 0,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=8))),
+        })
+        self.assertIn('confirmed_at: "2026-10-30T09:00:00+08:00"', body)
+
     def test_vendor_report_does_not_touch_outcome(self):
         self.make(status="resolved")
         tt.apply_transition(ROOT, self.traces, "s1",
@@ -429,10 +594,14 @@ class WriterTest(_TraceCase):
         self.assertEqual(doc["status"], "resolved")
 
     def test_review_invalid_verdict_rejected(self):
+        # 先有一条回报，才走得到 verdict 词表校验（没有 reports 时更早被守卫拒掉）。
         self.make(status="resolved")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="other_way"))
         with self.assertRaises(tt.Fail) as ctx:
             tt.apply_transition(ROOT, self.traces, "s1", args(field="review", verdict="bogus"))
         self.assertEqual(ctx.exception.code, "E_SCHEMA")
+        self.assertIn("复核结论不在词表里", str(ctx.exception))
 
     def test_dry_run_does_not_write(self):
         path = self.make()
@@ -560,9 +729,11 @@ class CandidateWriteTest(_TraceCase):
 
     def test_marks_one_reference_produced(self):
         self.make(extra=CANDS)
-        self.apply(
+        result = self.apply(
                             args(field="candidate", candidate_index=0,
                                  ref_id="test-ref"))
+        self.assertEqual(result.get("candidate", {}).get("candidateIndex"), 0)
+        self.assertEqual(result.get("candidate", {}).get("refId"), "test-ref")
         doc = self.load()
         self.assertEqual(doc["sediment_candidates"][0]["status"], "produced")
         self.assertEqual(doc["sediment_candidates"][0]["ref_id"], "test-ref")

@@ -81,7 +81,7 @@ def check_case_ref_links(root: Path, ref_ids: set):
     if not kdir.exists():
         return counts, errors
     for path in sorted(kdir.rglob("*.yaml")):
-        if not is_entry_file(path):      # 生成物 / 下划线目录非词条
+        if not is_entry_file(path, kdir):      # 生成物 / 下划线目录非词条
             continue
         rel = str(path.relative_to(root))
         doc = load_yaml(path)
@@ -158,7 +158,7 @@ def check_reference_case_sources(root: Path, errors: list):
         return out
 
     for path in sorted(refs_dir.rglob("*.yaml")):
-        if not is_entry_file(path):
+        if not is_entry_file(path, refs_dir):
             continue
         rel = str(path.relative_to(refs_dir))
         doc = load_yaml(path)
@@ -190,16 +190,26 @@ VALID_GATE_KINDS = {"probe", "conditional", "procedure"}
 FALLBACK_CATEGORIES = {"interrupt", "precision", "performance"}
 
 
-def is_entry_file(path: Path) -> bool:
+def is_entry_file(path: Path, root: Path) -> bool:
     """词条文件判定：跳过 `_` 前缀（`_types.yaml` 与生成物）与生成物分片目录。
+
+    `root` 是词条层根（`references/` 或 `knowledge/`），判的是**它之下的相对路径**。
+    不能直接扫 `path.parts`：那里面含检出目录的祖先，检出放在 `_` 开头的目录下时
+    （如 `C:\\_work\\ascend-sleuth`），每条词条都会被判成生成物。实测后果不是"少查几条"，
+    而是整层的 id 都不存在：references 校验报 95 处假悬挂、草稿闸门报 17 处假悬挂
+    （同一条把 212 个知识文件里的 ref_knowledge 判成悬空），词条计数归零——
+    `metrics_health` 的降级路径读这个计数，面板上就是 0 条。
 
     为什么单列一个函数而不是在两处各写一遍 `startswith("_")`：分片目录
     （`_procedure-index/`）是**本仓唯一一处"生成物在子目录里"**——原先只判文件名前缀，
     它一出现就被当成词条文件校验（21 处"缺少 id/type/title…"），而真正的修法不是把
-    这些报错逐个压掉，是让"什么算词条"只有一处定义。"""
+    这些报错逐个压掉，是让"什么算词条"只有一处定义。
+
+    `path` 不在 `root` 下时 `relative_to` 抛 ValueError：调用方传错根就该当场炸，
+    不静默当成"非词条"。"""
     if path.name.startswith("_"):
         return False
-    return not any(part.startswith("_") for part in path.parts[:-1])
+    return not any(part.startswith("_") for part in path.relative_to(root).parts[:-1])
 
 
 def legal_categories(root: Path) -> set:
@@ -355,7 +365,7 @@ def check_related_references(root: Path, ref_ids: set, errors: list):
     ——悬挂的链接不会报错，只是点不动：读者按它去找，得到的是一次静默失败。"""
     refs_dir = root / "references"
     for path in sorted(refs_dir.rglob("*.yaml")):
-        if not is_entry_file(path):
+        if not is_entry_file(path, refs_dir):
             continue
         doc = load_yaml(path)
         if not isinstance(doc, dict):
@@ -377,6 +387,7 @@ def check_error_gap_views(root: Path, errors: list):
     生成的记录漂移，最小代价的修法不是"记得两边都改"，是让它红。方向只查**族内 ⊆ 记录**：
     族内视图是**节选**（只收本族的码），比记录少是正常的，多出来才是漂移。"""
     gap_path = root / "references" / "errors" / "_code-gaps.yaml"
+    refs_dir = root / "references"
     if not gap_path.exists():
         errors.append("references/errors/_code-gaps.yaml 不存在——运行 scripts/build_error_gap_index.py 生成")
         return errors
@@ -389,8 +400,8 @@ def check_error_gap_views(root: Path, errors: list):
         for g in index.get("no_home") or []:
             if isinstance(g, dict) and g.get("code"):
                 known.setdefault(str(g["code"]), None)
-    for path in sorted((root / "references" / "errors").glob("*.yaml")):
-        if not is_entry_file(path):
+    for path in sorted((refs_dir / "errors").glob("*.yaml")):
+        if not is_entry_file(path, refs_dir):
             continue
         doc = load_yaml(path)
         if not isinstance(doc, dict):
@@ -432,7 +443,7 @@ def check_external_capabilities(refs_dir: Path, types_doc: dict, errors: list) -
     declared = {}
     tools_dir = refs_dir / "tools"
     for path in sorted(tools_dir.rglob("*.yaml")) if tools_dir.exists() else []:
-        if not (is_entry_file(path) or is_archived_entry(path)):
+        if not (is_entry_file(path, refs_dir) or is_archived_entry(path, refs_dir)):
             continue
         doc = load_yaml(path)
         if not isinstance(doc, dict):
@@ -468,15 +479,18 @@ def check_external_capabilities(refs_dir: Path, types_doc: dict, errors: list) -
     return errors
 
 
-def is_archived_entry(path: Path) -> bool:
+def is_archived_entry(path: Path, root: Path) -> bool:
     """`_archive/` 下的已退役词条（除 `_archive` 本身外，路径里不得有别的下划线目录）。
 
     它们不算"现役词条"（不进 id 集、不参与闸门绑定），但仍是枚举的属主：
     工具退役后能力名要留着，否则历史 trace 的 capability 会变成词表外取值。
-    """
+
+    `root` 与 `is_entry_file` 同义（层根），同样按相对路径判：祖先带 `_` 前缀时，
+    退役词条会全部漏判、能力枚举误报「没有词条声明」；祖先目录名恰为 `_archive` 时，
+    反过来把现役词条判成归档词条。"""
     if path.name.startswith("_"):
         return False
-    parts = path.parts[:-1]
+    parts = path.relative_to(root).parts[:-1]
     return ("_archive" in parts
             and all(part == "_archive" or not part.startswith("_") for part in parts))
 
@@ -509,7 +523,7 @@ def check_tool_binding_coverage(root: Path, errors: list):
             bound.update(gate.get("caveat_refs") or [])
             bound.update(gate.get("refs") or [])
     for path in sorted((refs_dir / "tools").rglob("*.yaml")) if (refs_dir / "tools").exists() else []:
-        if not is_entry_file(path):
+        if not is_entry_file(path, refs_dir):
             continue
         doc = load_yaml(path)
         if not isinstance(doc, dict) or doc.get("status") != "active":
@@ -793,7 +807,7 @@ def count_entries(refs_dir: Path) -> int:
     "只数直接子目录"的规则，漏掉 `references/<type>/<family>/x.yaml` 这一层嵌套，得到 127
     而权威是 130。避免漂移的办法不是"对齐两份规则"，是**只留一份**。
     """
-    return len([p for p in refs_dir.rglob("*.yaml") if is_entry_file(p)])
+    return len([p for p in refs_dir.rglob("*.yaml") if is_entry_file(p, refs_dir)])
 
 
 def main():
@@ -819,7 +833,7 @@ def main():
     ref_ids = set()
     active_ids = set()
     for path in sorted(refs_dir.rglob("*.yaml")):
-        if not is_entry_file(path):      # 生成物 / 下划线目录非词条
+        if not is_entry_file(path, refs_dir):      # 生成物 / 下划线目录非词条
             continue
         doc = load_yaml(path)
         rid = doc.get("id") if isinstance(doc, dict) else None
@@ -847,7 +861,7 @@ def main():
     errors = check_error_gap_views(root, errors)
     seen_ids = {}
     for path in sorted(refs_dir.rglob("*.yaml")):
-        if not is_entry_file(path):
+        if not is_entry_file(path, refs_dir):
             continue
         rel = str(path.relative_to(refs_dir))
         doc = load_yaml(path)

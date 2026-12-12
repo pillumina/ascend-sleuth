@@ -51,6 +51,7 @@ from _yaml import load_file  # noqa: E402  （解析后端单一事实源）
 from exec_log_path import resolve_traces
 from _trace_state import case_kind, derive, is_terminal, load_vocab  # noqa: E402  （traces/ 锚主检出，worktree 里没有）
 import source_catalog  # noqa: E402  （source_ref 指针要能在源码仓目录里解析）
+from verify_references import is_entry_file  # noqa: E402  （词条判定只有一处定义：跳过生成物与 `_` 目录）
 
 VALID_ROLES = {"signature-source", "fix-methodology", "root-cause-context"}
 VALID_CATEGORIES = {"interrupt", "precision", "performance"}
@@ -119,7 +120,9 @@ def load_reference_index(root: Path):
         # 生成物：`_` 前缀文件（_types / _summary-index / _code-gaps）与 `_` 前缀目录
         # （`_procedure-index/` 的流程分片）。分片里也有 `id`/`type` 字段（它们是选择器行），
         # 混进词条索引会让词条数与 ref_knowledge 校验都指向不该进诊断上下文的东西。
-        if path.name.startswith("_") or any(part.startswith("_") for part in path.parts[:-1]):
+        # 判据只在 verify_references 定义一处：它按 references/ 内的相对路径判，检出目录
+        # 的祖先带 `_` 前缀时不至于把整层词条漏掉。
+        if not is_entry_file(path, refs):
             continue
         try:
             data = load_file(path)
@@ -375,6 +378,24 @@ def check_file(path: Path, ref_index: dict, fail, warn, root: Path | None = None
         check_case(case, path, ref_index, fail, warn, root)
 
 
+def is_generated_view(path: Path, kb_dir: Path) -> bool:
+    """检索视图与生成物：`_` 开头的文件名，或 `knowledge/` 下的 `_index*` 目录。
+
+    为什么按 `knowledge/` 内的相对路径判而不是绝对路径 `parts`：祖先目录名以 `_index`
+    开头时（如检出在 `C:\\_index-work\\ascend-sleuth`），绝对路径判会把整层知识文件都
+    当成视图滤掉，`--all` 以「无目标文件（跳过）」退出 0——一份没校验的库看起来很干净。
+
+    视图只存在于库内：`knowledge/` 之外的文件不按视图处理，哪怕所在目录叫 `_index*`。
+    这类文件是调用方点名要看的那一个，不该被目录名吞掉。"""
+    if path.name.startswith("_"):
+        return True
+    try:
+        parts = path.resolve().relative_to(kb_dir.resolve()).parts[:-1]
+    except ValueError:
+        return False
+    return any(part.startswith("_index") for part in parts)
+
+
 def collect_targets(root: Path, args):
     paths = []
     if args.all:
@@ -387,11 +408,6 @@ def collect_targets(root: Path, args):
             paths.extend(sorted(p.rglob("*.yaml")))
         else:
             paths.append(p)
-    # 跳过分片与生成物：knowledge/_index*/ 下是检索视图（文件名如 training__verl.yaml，
-    # 不以 `_` 开头，故必须按目录判），不是 case 本体。
-    def is_view(p: Path) -> bool:
-        return p.name.startswith("_") or any(part.startswith("_index") for part in p.parts)
-
     # 非默认域的条目按域声明校验（scripts/check_signature_entry.py），不走软件 case 的
     # 必填字段与三个枚举——两套字段不同，混在一处会把硬件条目判成缺 quickly_check。
     domains = _domains.load_registry(root)
@@ -407,7 +423,9 @@ def collect_targets(root: Path, args):
             return False
         return bool(rel.parts) and rel.parts[0] in skip_heads
 
-    return [p for p in paths if not is_view(p) and not under_other_domain(p)]
+    # 跳过检索视图与生成物：knowledge/_index*/ 下是视图（文件名如 training__verl.yaml，
+    # 不以 `_` 开头，故必须按目录判），不是 case 本体。
+    return [p for p in paths if not is_generated_view(p, kb_root) and not under_other_domain(p)]
 
 
 def main():

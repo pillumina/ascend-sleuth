@@ -695,7 +695,8 @@
                 type: 'button', className: 'scp-btn scp-btn--ghost',
                 title: tr('sediment.undo.hint'),
                 onClick: () => openPromptFallback(
-                  tr('sediment.undo.title'), sedPick.undo.prompt, tr('sediment.undo.sub')),
+                  tr('sediment.undo.title'), sedPick.undo.prompt, tr('sediment.undo.sub'), null,
+                  tr('sediment.undo.summary')),
               }, tr('sediment.undo.action'))
               : null,
             // 推送目标只在要开 PR 时才有意义；已有 PR 的行不再用「推送目标未设置」暗示没有 PR。
@@ -866,6 +867,15 @@
               : null,
             scopedActive && scopedPrompt.error
               ? h('div', { className: 'scp-form-error', role: 'alert' }, tr('sel.scopedFailed', { reason: scopedPrompt.error }))
+              : null,
+            promptKind === 'pr'
+              ? h('div', { className: 'scp-modal-sub' }, tr(sedTargetLabel
+                ? 'sediment.prompt.prWhat' : 'sediment.prompt.prWhatNoTarget', {
+                target: sedTargetLabel, n: promptDecided.length,
+              }))
+              : null,
+            isFallbackPrompt && promptFallback.summary
+              ? h('div', { className: 'scp-modal-sub' }, String(promptFallback.summary))
               : null,
             promptText
               ? h('div', { className: 'scp-prompt' }, promptText)

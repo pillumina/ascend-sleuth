@@ -359,7 +359,7 @@
         ? '范围 = 诊断工作台所选的 ' + ids.length + ' 单'
         : '范围 = 诊断工作台「可沉淀」筛选当前列出的 ' + ids.length + ' 单' + scope + totalText
       return '用 /to-postmortem 批量沉淀这些 session：' + ids.join('、') + '\n'
-        + scopeText + '；trace 在 traces/<session>.yaml。\n'
+        + scopeText + '。\n'
         + '先跑 python3 scripts/sediment_batch.py --json 核对分组与证据：名单外、或名单内被判「已沉淀 / 没素材」的，'
         + '先报原因，不一起沉淀；每个 session 各成一条草稿（不按组合并）；来源 trace 逐单回写 sedimented.state: submitted，'
         + '只写 sedimented 与 updated_at，不改 status、不改 feedback.outcome。'
@@ -368,11 +368,11 @@
     function promoteDraft(row) {
       return '用 /knowledge-groom 处理 ' + row.sessionId + ' 的沉淀草稿'
         + '（草稿在共享 inbox，用 python3 scripts/shared_dir.py inbox 定位；来源 ' + traceSource(row) + '）。'
-        + '先给我分诊复核结论（new_pattern / variant_of / covered_by）与缺字段，等我决定后再升格；'
+        + '先给我分诊复核结论与缺字段，等我决定后再升格；'
         + '升格前过 python3 scripts/verify_case_draft.py --gate'
     }
 
-    // 生成指令：对象、动作、字段、来源一次写全，粘进输入框后 agent 不需要再猜。
+    // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。
     // 上游查证不在插件里发网络请求：先判环境（doctor 的 gh 能力），再让 agent 跑幂等的查证脚本。
     function upstreamDraft(row, info) {
       const ready = !!(info && info.ready === true)
@@ -382,25 +382,19 @@
       const known = anchors.length ? '；已知锚点：' + anchors.join('、') : ''
       const verified = upstream && upstream.lastVerified
         ? '；上次查证：' + upstream.lastVerified
-          + (upstream.verificationSource ? '；来源验证档：' + upstream.verificationSource : '')
+          + (upstream.verificationSource ? '（' + upstream.verificationSource + '）' : '')
         : ''
-      return [
-        '查 ' + row.activeCase + ' 的上游状态（只查上游，不续接诊断；来源 ' + traceSource(row) + '）。',
-        '1) 先跑 python3 scripts/doctor.py --json：GitHub 锚点需要 gh 已安装并登录；'
-          + 'GitCode 或其他主机的锚点不需要 gh（脚本会判「不可查证」，请人工打开 url 核对）' + gap
-          + '；不可用就停并报缺口，不要猜。网络是否可用以第 2 步的「不可查证」结局为准。',
-        '2) 跑 python3 scripts/verify_upstream_outcomes.py --case ' + row.activeCase
-          + ' --dry-run --json 看结论' + known + verified + '。',
-        '3) 把结论给我，我确认后再 --apply；写回是知识库改动，走 PR，不要直接改 main。',
-        '4) 按四种结局各说一句：上游确认 / 上游否定 / 未验证 / 不可查证；不表达现场是否解决。',
-      ].join('\n')
+      return '查 ' + row.activeCase + ' 的上游状态（只查上游，不续接、不写 trace）。'
+        + '按 skills/resume-diagnosis/SKILL.md 的「只查上游」一节：先跑 python3 scripts/doctor.py --json'
+        + gap + '，再跑 python3 scripts/verify_upstream_outcomes.py --case '
+        + row.activeCase + ' --dry-run --json' + known + verified + '。把结论给我，我确认后再走写回 PR，别直接改 main。'
     }
 
     function reportDraft(row) {
       const reportFile = row.reportFile || (row.extra && row.extra.reportFile) || ('traces/' + row.sessionId + '.report.md')
       return '为 ' + row.sessionId + ' 产出（或修订）人读定位报告 ' + reportFile
-        + '：结构按 skills/diagnose/references/report-template.md 的 0–10 节，读者不重读 trace 也能复述结论与依据；'
-        + '结论逐条指回 trace 的事件或证据文件，没证据的标「推测」；修订在同一份文件里追加「修订记录」。'
+        + '：结构按 skills/diagnose/references/report-template.md，读者不重读 trace 也能复述结论与依据；结论逐条指回 trace 事件或证据文件，没证据的标「推测」；'
+        + '修订写在同一份文件的「修订记录」里。'
         + '写完跑 python3 scripts/report_lint.py ' + reportFile
         + '（来源 ' + traceSource(row) + '）'
     }
@@ -413,38 +407,11 @@
     }
 
     function reviewDraft(row) {
-      return '复核 ' + row.sessionId + ' 的回报：读 ' + traceSource(row) + ' 的最新一条 reports 记录与报告，'
-        + '判定是报告需修订（report_revision）、case 错（case_error）还是执行错（execution_error），'
-        + '在 trace 的 reviews 里追加一条 {at: <当前时间>, by: agent, verdict: <verdict>, note: <一句依据>}，并刷新顶层 updated_at。'
-        + 'report_revision 据此修订报告（同一份文件，追加修订记录）；case_error / execution_error 只落 verdict，改知识库或改 skill 不在这里做'
-    }
-
-    // 回报结果：把「来源 / 结果 / 备注」写成完整指令，并点明要写哪一条事件、哪个字段。
-    function feedbackInstruction(row, values, vocab) {
-      const resultKey = values && values.result ? values.result : 'from_report'
-      const fromVocab = ((vocab && vocab.reportResults) || []).find((item) => item && item.value === resultKey)
-      const meta = fromVocab && fromVocab.outcome
-        ? { label: fromVocab.label, outcome: fromVocab.outcome }
-        : (REPORT_OUTCOME_TEXT[resultKey] || REPORT_OUTCOME_TEXT.from_report)
-      const source = values && values.source === 'vendor' ? 'vendor' : 'field'
-      const note = String((values && values.note) || '').trim() || tr('form.noNote')
-      const lines = [
-        '回报 ' + row.sessionId + ' 的 fix 结果。',
-        tr('form.source') + '：' + tr('source.' + source),
-        tr('form.result') + '：' + meta.label,
-        tr('form.note') + '：' + note,
-      ]
-      if (source === 'vendor') {
-        lines.push('请据此在 ' + traceSource(row) + ' 顶层的 reports 里追加一条 '
-          + '{at: <当前时间>, by: user, source: vendor, result: ' + resultKey + ', note: <上面「备注」那句>}，'
-          + '并刷新顶层 updated_at；厂商答复不写 feedback.outcome。不要改 status。')
-      } else {
-        lines.push('请据此在 ' + traceSource(row) + ' 顶层的 reports 里追加一条 '
-          + '{at: <当前时间>, by: user, source: field, result: ' + resultKey + ', note: <上面「备注」那句>}，'
-          + '并把 feedback.outcome 改成 ' + meta.outcome + '（feedback.confirmed_at 写当前时间；feedback.case 保持原值），'
-          + '刷新顶层 updated_at。不要改 status。')
-      }
-      return lines.join('\n')
+      const stem = String(row.file || (row.sessionId + '.yaml')).replace(/\.ya?ml$/i, '')
+      return '复核 ' + row.sessionId + ' 的回报：读 ' + traceSource(row) + ' 的最新一条 reports 与报告，'
+        + '判 report_revision（只修订报告描述）、case_error（判知识条目错）或 execution_error（判执行错），再跑 '
+        + 'python3 scripts/trace_transition.py ' + stem + ' --field review --verdict <verdict> --review-note "<一句依据>" --by agent。'
+        + 'report_revision 据此修订报告；只落 verdict；不改 status、知识库或 skill。'
     }
 
     const REVIEW_LABELS = {
@@ -479,7 +446,10 @@
         || Number(extra.sedimentCandidates || 0) > 0 || reportEvents.length > 0
       let reportItem
       if (extra.hasReport) {
-        reportItem = { key: 'report', label: tr('check.report'), done: true, state: tr('state.done'), action: '', kind: 'report' }
+        // 报告比最新回报旧：清单里给「待更新」，沿用生成报告指令的入口。
+        reportItem = derived.reportStale
+          ? { key: 'report', label: tr('check.report'), done: false, state: tr('state.stale'), action: tr('check.actionReport'), kind: 'report' }
+          : { key: 'report', label: tr('check.report'), done: true, state: tr('state.done'), action: '', kind: 'report' }
       } else if (expectsReport) {
         reportItem = { key: 'report', label: tr('check.report'), done: false, state: tr('state.pending'), action: tr('check.actionReport'), kind: 'report' }
       } else {
@@ -591,8 +561,7 @@
       }[(row.extra || {}).category]
       const target = natureFile ? 'triage-tree.d/' + natureFile : 'triage-tree.d/<interrupt|precision|performance>.yaml'
       return '把 ' + row.sessionId + ' 的 triage 候选补进 ' + target + ' 的 symptoms：' + summary
-        + '。性质与症状组先跟我确认；新文件要在 00-protocol.md 的 sources: 登记，改完跑 '
-        + 'python3 scripts/build_triage_tree.py --check-sources，并按部署纪律重建聚合（有主干 job 就只改源文件，没有就本地重建）；'
+        + '。性质与症状组先跟我确认；sources 登记、重建聚合与校验见 triage-tree.d/00-protocol.md；'
         + '不手改生成物 triage-tree.yaml（来源 ' + traceSource(row) + '）'
     }
 

@@ -38,6 +38,45 @@ class VocabTest(unittest.TestCase):
                          ["benign", "service-affecting", "data-loss-risk"])
 
 
+class ReportStaleTest(unittest.TestCase):
+    """报告落后于回报的派生：有报告、回报晚于 report 事件；other_way 让位复核。"""
+
+    FEEDBACK = {"outcome": "resolved", "confirmed_at": "2026-12-10T10:00:00+08:00"}
+    REPORTS = [{"at": "2026-12-10T10:00:00+08:00", "source": "field", "result": "from_report"}]
+
+    def stale(self, report_event_ts, result="from_report", report_file="r.md"):
+        reports = [dict(self.REPORTS[0], result=result)]
+        trace = [] if report_event_ts is None else [{"step": 6, "action": "report", "ts": report_event_ts}]
+        return st.derive(doc(status="resolved", report_file=report_file, feedback=self.FEEDBACK,
+                             reports=reports, trace=trace), set())
+
+    def test_no_report_is_not_stale(self):
+        self.assertFalse(self.stale(None, report_file="")["reportStale"])
+
+    def test_feedback_after_report_event_is_stale(self):
+        # report 事件在 2026-12-09，回报在 2026-12-10
+        self.assertTrue(self.stale(1796781600000)["reportStale"])
+
+    def test_report_event_after_feedback_is_fresh(self):
+        # report 事件在 2026-12-11，晚于回报
+        self.assertFalse(self.stale(1796954400000)["reportStale"])
+
+    def test_no_report_event_counts_as_stale(self):
+        self.assertTrue(self.stale(None)["reportStale"])
+
+    def test_iso_second_and_numeric_string_ts_are_understood(self):
+        # 手写 trace 可能把 ts 写成 ISO、秒级数字或数字字符串：不能当成「没有 report 事件」。
+        self.assertFalse(self.stale("2026-12-11T10:00:00+08:00")["reportStale"])
+        self.assertFalse(self.stale(1796954400.0)["reportStale"])
+        self.assertFalse(self.stale("1796954400000")["reportStale"])
+        self.assertFalse(self.stale("1796954400.0")["reportStale"])
+
+    def test_other_way_defers_to_review(self):
+        d = self.stale(1796781600000, result="other_way")
+        self.assertTrue(d["needReportReview"])
+        self.assertFalse(d["reportStale"])
+
+
 class DeriveTest(unittest.TestCase):
     def test_hit_case_closed_only_with_outcome(self):
         d = st.derive(doc(status="resolved", active_case="VLLM-ASC-11312",

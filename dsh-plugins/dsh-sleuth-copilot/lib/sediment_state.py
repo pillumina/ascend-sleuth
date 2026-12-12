@@ -530,13 +530,7 @@ def _undo_prompt(key: str, decision: str, pr=None) -> str:
     else:
         lines.append("撤销只还原沉淀状态（sedimented 回 none），不改诊断状态；"
                      "要回到进行中，在诊断面板用「重新打开」。")
-    lines.append("脚本的动作：")
-    lines.append("- 草稿移进 postmortems/inbox/.undone/（移回即复活）")
-    lines.append("- 删掉它的评估状态文件")
-    lines.append("- 来源 trace 的 sedimented 改回 none（trace 缺失或外部来源时跳过）")
-    if pr:
-        lines.append("- 清掉记录里这条已关闭的 PR 记录（PR 编号与地址写进 undo-log）")
-    lines.append("不动 knowledge/。")
+    lines.append("计划会列出草稿去向（postmortems/inbox/.undone/）、评估状态文件、PR 记录与 trace 的 sedimented 变化；不动 knowledge/。")
     return "\n".join(lines)
 
 
@@ -589,13 +583,11 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿，"
                 f"提到 {target['remote']}/{target.get('base') or 'main'}"
                 f"（{_platform_name(adapters, str(target.get('platform') or '')) or '无适配器'}），"
-                f"按 /knowledge-groom 的「PR provenance 与合入前复核」一节提一个 PR"
-                f"（PR body 带每份草稿的 groom marker；groom_recheck.py 通过才继续）。")
+                f"按 /knowledge-groom 的「PR provenance 与合入前复核」一节提一个 PR。")
     else:
         head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿提一个 PR。"
                 f"本机还没有 PR 目标：先问我远端、base、平台，别猜；确认后按 /knowledge-groom 的"
-                f"「PR provenance 与合入前复核」一节提一个 PR"
-                f"（PR body 带每份草稿的 groom marker；groom_recheck.py 通过才继续）。")
+                f"「PR provenance 与合入前复核」一节提一个 PR。")
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]

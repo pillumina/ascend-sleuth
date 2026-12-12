@@ -2,6 +2,10 @@
 triage-tree.yaml 是生成物（scripts/build_triage_tree.py 拼出来），**不要直接编辑它**——
 改负载类型或改词请改 triage-tree.d/ 下的对应文件，然后跑一次：
   python3 scripts/build_triage_tree.py
+改完再用 `python3 scripts/build_triage_tree.py --check-sources` 校验源文件（sources 登记、
+文件名与性质对得上）。生成物不手改：有主干重建流水线时 PR 只交源文件，没有流水线时本地重建后再提交。
+`symptoms` 的每一项是一组正则备选（一个 list），不是自然语言句子：追加症状 = 追加一组能命中日志的正则。
+改完同时跑 `--check-coverage`；换一组宽词或侧专属措辞前按 `route_check.py --wide-words` 核对会不会抢别的分支。
 **判域在两层之前**：诊断流程第 2 步（路由之前）先读仓库根 `domains.yaml` 的域列表，对每个非默认域读 `knowledge/_index/<域名>.list` 并匹配条目签名，判断这段证据属于硬件还是软件；
 命中硬件域时不进本文件的两层路由，走该域在 `domains.yaml` 里 `pack` 下的 `flow.md`。
 未命中任何域、或硬件表未命中，才落回下面的负载类型与性质。

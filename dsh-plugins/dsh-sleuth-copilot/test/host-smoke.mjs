@@ -607,6 +607,10 @@ const state = await request(rw, {
 expect('读：HTTP 200', state.status === 200)
 const stateValue = state.envelope && state.envelope.result && state.envelope.result.value
 expect('读：可写能力位', stateValue && stateValue.capabilities && stateValue.capabilities.canWrite === true, JSON.stringify(stateValue && stateValue.capabilities))
+expect('读：host 半的直接写入类型', stateValue && Array.isArray(stateValue.hostWrites)
+  && stateValue.hostWrites.indexOf('report') >= 0
+  && stateValue.hostWrites.indexOf('retract-report') >= 0,
+  JSON.stringify(stateValue && stateValue.hostWrites))
 expect('读：全库列表非空', stateValue && Array.isArray(stateValue.all) && stateValue.all.length === 1)
 expect('读：traces 目录指向副本', stateValue && stateValue.tracesDir === TRACES, stateValue && stateValue.tracesDir)
 const row = stateValue && stateValue.all && stateValue.all[0]
@@ -1001,23 +1005,75 @@ expect('写沉淀：changed 里有 sedimented', sedValue && Array.isArray(sedVal
 const afterSed = readFileSync(join(TRACES, TRACE_FILE), 'utf8')
 expect('写沉淀：文件里 state 是 submitted', /state: "submitted"/.test(afterSed) || /state: submitted/.test(afterSed))
 
+// 现场回报：--field report 写 reports，source=field 时一并改 feedback.outcome
+const reported = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
+    tracesDir: TRACES, expectSha256: sedValue.current.sha256, kind: 'report',
+    reportSource: 'field', reportResult: 'from_report', reportNote: '按报告改完后继续跑 2 小时没再崩',
+  }, 'write-5')
+const reportWritten = reported.envelope && reported.envelope.result && reported.envelope.result.value
+expect('写回报：ok', reportWritten && reportWritten.ok === true, JSON.stringify(reportWritten))
+const afterReport = readFileSync(join(TRACES, TRACE_FILE), 'utf8')
+expect('写回报：reports 记下来源与结果',
+  /"source": "field"/.test(afterReport) && /"result": "from_report"/.test(afterReport), (afterReport.match(/^reports:.*$/m) || [''])[0])
+expect('写回报：feedback.outcome 改成 resolved', /outcome: "?resolved"?/.test(afterReport))
+expect('写回报：备注落盘', afterReport.includes('按报告改完后继续跑 2 小时没再崩'))
+expect('写回报：confirmed_at 记下确认时刻', /confirmed_at: "20\d\d-/.test(afterReport))
+expect('写回报：status 不变', /status: "?in_progress"?/.test(afterReport))
+// 厂商答复只记 reports，不覆盖现场验证得到的 outcome
+const vendor = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
+    tracesDir: TRACES, expectSha256: reportWritten.current.sha256, kind: 'report',
+    reportSource: 'vendor', reportResult: 'partial', reportNote: '厂商确认是 kernel 问题',
+  }, 'write-6')
+const vendorWritten = vendor.envelope && vendor.envelope.result && vendor.envelope.result.value
+expect('写回报（厂商）：ok', vendorWritten && vendorWritten.ok === true, JSON.stringify(vendorWritten))
+const afterVendor = readFileSync(join(TRACES, TRACE_FILE), 'utf8')
+expect('写回报（厂商）：也记一条 reports', /"source": "vendor"/.test(afterVendor) && /"result": "partial"/.test(afterVendor))
+expect('写回报（厂商）：不写 feedback.outcome', /outcome: "?resolved"?/.test(afterVendor))
+const confirmedField = (afterReport.match(/confirmed_at: "([^"]*)"/) || [])[1] || ''
+const confirmedVendor = (afterVendor.match(/confirmed_at: "([^"]*)"/) || [])[1] || ''
+expect('写回报（厂商）：不改 confirmed_at', confirmedField && confirmedVendor === confirmedField)
+
+// 撤销最近一条回报：删掉它并把 feedback 恢复到写之前
+writeFileSync(join(TRACES, 'retract-smoke.yaml'), TRACE_FIXTURE + '\n')
+const retractOriginal = createHash('sha256').update(readFileSync(join(TRACES, 'retract-smoke.yaml'))).digest('hex')
+const wroteReport = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: 'retract-smoke',
+    tracesDir: TRACES, expectSha256: retractOriginal, kind: 'report',
+    reportSource: 'field', reportResult: 'from_report', reportNote: '撤销测试',
+  }, 'retract-1')
+const wroteReportValue = wroteReport.envelope && wroteReport.envelope.result && wroteReport.envelope.result.value
+expect('写回报（撤销用例）：ok', wroteReportValue && wroteReportValue.ok === true, JSON.stringify(wroteReportValue))
+const retracted = await transition(rw, {
+    sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: 'retract-smoke',
+    tracesDir: TRACES, expectSha256: wroteReportValue.current.sha256, kind: 'retract-report',
+    retractSource: 'field', retractResult: 'from_report', retractNote: '撤销测试',
+  }, 'retract-2')
+const retractedValue = retracted.envelope && retracted.envelope.result && retracted.envelope.result.value
+expect('撤销回报：ok', retractedValue && retractedValue.ok === true, JSON.stringify(retractedValue))
+const afterRetract = readFileSync(join(TRACES, 'retract-smoke.yaml'), 'utf8')
+expect('撤销回报：reports 清空', /reports: \[\]/.test(afterRetract), (afterRetract.match(/^reports:.*$/m) || [''])[0])
+expect('撤销回报：outcome 回到 pending', /outcome: "?pending"?/.test(afterRetract))
+expect('撤销回报：写撤销日志', existsSync(join(TRACES, '.report-undo-log.jsonl')))
+
 // 不支持的写入类型与非法单据号
 const badKind = await transition(rw, {
     sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
-    tracesDir: TRACES, expectSha256: reopened.current.sha256, kind: 'report',
-  }, 'write-5')
-expect('写回报：显式不支持（回报轴没有脚本写入口）', badKind.envelope.result.value.ok === false && badKind.envelope.result.value.code === 'E_SCHEMA')
+    tracesDir: TRACES, expectSha256: vendorWritten.current.sha256, kind: 'nope',
+  }, 'write-7')
+expect('未知写入类型：被拒', badKind.envelope.result.value.ok === false && badKind.envelope.result.value.code === 'E_SCHEMA')
 const badId = await transition(rw, {
     sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: '../etc/passwd',
     tracesDir: TRACES, expectSha256: closed.current.sha256, kind: 'reopen',
-  }, 'write-6')
+  }, 'write-8')
 expect('写：单据号带路径被拒', badId.envelope.result.value.ok === false && badId.envelope.result.value.code === 'E_SCHEMA')
 
 // ── canonical traces、终态写入映射与子进程失败映射 ──────────────────────────
 
 // tracesDir 由客户端带回，但只有「本会话检出的 traces/」与「主检出的 traces/」两种合法；
 // 别的绝对路径不能当写沙箱根，也不能拿它读报告。
-const currentSha = sedValue && sedValue.current && sedValue.current.sha256
+const currentSha = (vendorWritten && vendorWritten.current && vendorWritten.current.sha256) || (sedValue && sedValue.current && sedValue.current.sha256)
 const outsideTraces = await transition(rw, {
     sessionId: 'smoke-session', cwd: SANDBOX, traceSessionId: TRACE_ID,
     tracesDir: tmpdir(), expectSha256: currentSha, kind: 'reopen',

@@ -10,7 +10,7 @@ DSH 会话里的一个独立交互层插件。它把诊断的状态、下一步�
 | 状态条 | 输入框上方（`conversation.input.dock`） | 本会话诊断到第几步、在等什么、下一步做什么；可收起，收起状态记住；知识库落后上游时提示同步 |
 | 工具条入口 | 输入框右侧工具条（`conversation.input.right`） | 打开诊断工作台；有待回报时带角标 |
 | 诊断工作台 | 全帧浮层（`shell.overlay`） | 全库诊断一屏看完、键盘操作、复制指令、直接改状态 |
-| 动作层 | 以上三个面共用 | 复制结论摘要与各类指令；收尾 / 重开 / 沉淀状态写入 |
+| 动作层 | 以上三个面共用 | 复制结论摘要与各类指令；收尾 / 重开 / 沉淀状态 / 现场回报写入 |
 
 ## 为什么是这个形态
 
@@ -227,14 +227,14 @@ DSH 会话里的一个独立交互层插件。它把诊断的状态、下一步�
 
 ### 一键指令：填入输入框前先给预览
 
-动作菜单按用途分组，生成的都是完整指令（对象、动作、字段、来源写全）。指令里的 skill 用 DSH Web 的
+动作菜单按用途分组，生成的都是可直接执行的指令：对象、命令与边界写清，流程与字段形状指向 skill 或 reference。指令里的 skill 用 DSH Web 的
 `/name` 形式（如 `/diagnose`、`/to-postmortem`），由宿主识别并注入 skill 正文；`/skill:name` 是旧 TUI 的写法，DSH Web 不识别。
 
 - **生成指令**：续接诊断 / 贴材料继续、**查 case 上游状态**、产出或修订人读定位报告、
   导出交接包（另一台机器接手）。查上游不靠插件发网络请求：先在菜单里显示本机 gh 是否可用（与
   `scripts/doctor.py` 的 gh 检查同一件事），再生成一份带环境预检的 prompt，让 agent 用
   `scripts/verify_upstream_outcomes.py --case <id> --dry-run/--apply` 幂等落账（同一结局不重复累加）。
-- **回报与沉淀**：**回报结果…**（表单：结果 / 来源 / 备注，带指令预览）、沉淀为 case、升格草稿、复核回报。
+- **回报与沉淀**：**回报结果…**（表单：四张结果卡片 / 来源 / 备注，提交即写；预览是一句「会做什么」）、沉淀为 case、升格草稿、复核回报。
 - **改状态**：收尾（已定位 / 转交 / 不再跟进）、重新打开、沉淀状态。收尾表单带「问题背景」（收尾时写入 trace 顶层
   `summary`，缺它会写不进去）与严重级；`fixEmitted` 的初值取 trace 现有记录。已收尾的单不再给这三项，
   只给重新打开、改收尾方式、补记收尾方式与沉淀状态：终态单再点收尾会被脚本当成「改收尾方式」，静默重写收尾记录。
@@ -243,8 +243,19 @@ DSH 会话里的一个独立交互层插件。它把诊断的状态、下一步�
 - **导航**：诊断工作台、刷新、切到该诊断的会话。
 
 「回报结果」不再是一句模糊的「确认是否解决」：表单收来源（现场验证 / 厂商答复）、结果（4 档）与备注，
-下方实时预览将填入输入框的完整指令，提交后才写回输入框。回报轴目前没有脚本写入口，所以这一步仍是
-生成指令、由 agent 按 trace 写入纪律落盘；表单会把要写的 report 事件字段与 `feedback.outcome` 取值写清。
+提交即写。写入走 `scripts/trace_transition.py --field report`：在 trace 顶层追加一条 `reports`，`source=field`
+时把 `feedback.outcome` 写成对应取值、`feedback.confirmed_at` 写成当前时刻，厂商答复只记 `reports`、不写 outcome；不改 `status`。
+预览是一句「会做什么」：说明写哪条记录、改不改 `feedback.outcome` 与 `status`。
+写不进文件时（沙箱或权限拒绝）给一条可粘贴的命令兜底。
+
+表单把四档结果摊成卡片，每档一句判定条件（按报告做的 / 换了方法 / 部分 / 没解决），来源两项写明后果
+（现场验证计入解决率、厂商答复只记录）；备注提示跟着选择变。提交后不直接关面板，成功态给三件事：
+有报告的单给「修订报告」入口（只把报告指令填进输入框，不发送）、点错了「更正结果」或「撤销这次记录」。
+撤销只在这个成功态提供：删掉刚写的那条回报、把 `feedback` 恢复到写之前，并把被删条目记进
+`traces/.report-undo-log.jsonl`；离开后再改只能「更正上次回报…」，追加一条新记录。
+host 还没加载新的写入类型时（升级后没重启 DSH，state 里没有 `hostWrites`），表单会提示并只给一条可粘贴的命令。
+
+报告落后于最新回报时，收尾清单的「人读报告」显示「待更新」并沿用报告指令；`other_way` 档让位给「复核回报」。
 
 ### 沉淀队列（v1）
 
@@ -347,12 +358,22 @@ DSH 会话里的一个独立交互层插件。它把诊断的状态、下一步�
 
 ## 写状态的边界
 
-可写：收尾（已定位 / 转交他人 / 不再跟进）、重新打开、沉淀状态（未沉淀 / 已交草稿 / 已升格 / 已归档）。
+可写：收尾（已定位 / 转交他人 / 不再跟进）、重新打开、沉淀状态（未沉淀 / 已交草稿 / 已升格 / 已归档）、
+现场回报（写 `reports`；现场验证时一并写 `feedback.outcome` 与 `feedback.confirmed_at`，`feedback.case` 为空时按 `active_case` 补；厂商答复只写 `reports`）。
 
-**不可写：现场回报结果（feedback.outcome）**。当前 `scripts/trace_transition.py` 的
-`--field outcome` 尚未开放，而 `--field report` 在对已有 `feedback` 块的 trace 上会因写后校验失败回滚
-（`reports` / `feedback` 不在脚本的 `TOUCHED` 集合里）。所以「回报结果」这一组只生成指令，
-由 agent 按现有 trace 写入纪律落盘。等脚本补上写入口后，这里可以换成直接写。
+回报走 `scripts/trace_transition.py --field report`：`report_source=field` 时写 `reports`，把
+`feedback.outcome` 改成对应取值、`feedback.confirmed_at` 写成当前时刻；`feedback.case` 为空而 `active_case`
+有值时按 `active_case` 补；`report_source=vendor` 时只写 `reports`。
+`outcome` 的取值来自 `trace-status.yaml` 的 `report_sources` / `report_results`，越界由脚本拒绝；
+写入带 CAS，冲突返回 `E_STATE_CHANGED`。
+面板不再为这一步生成指令，写不进文件时才给命令兜底。
+
+撤销最近一条回报走 `--retract-report`：带末条来源 / 结果 / 备注指纹与 CAS，删掉 `reports` 最后一条并把
+`feedback` 恢复（剩下最近一条 field 回报的 outcome 与 confirmed_at；没有就回 `pending` + 空时刻）；
+被删条目写进 `traces/.report-undo-log.jsonl`（不写回 trace）。只给刚提交后的成功态用；之后只能追加更正。
+
+复核（`reviews`）不由面板写：结论要读完证据才能判，面板不代判；agent 判定后走 `--field review` 落盘。
+没有 `reports` 的单脚本直接拒绝（先回报，再复核）。
 
 ## 安装与卸载
 
@@ -390,7 +411,7 @@ python3 scripts/bench_sediment_queue.py --drafts 300        # 沉淀队列取数
 页面上的四件事只能人工确认：状态条是否出现、排版是否贴合输入区、点按钮是否把指令写进输入框、
 知识库落后提示是否出现且「去同步」能落到知识库子页。
 浮层位置与「点击菜单项后状态条是否还在」也依赖真实布局，改这部分后要在页面上点一遍。
-装完刷新页面，在状态条展开页或控制台看版本串 `v0.27.0`。
+装完刷新页面，在状态条展开页或控制台看版本串 `v0.30.0`。
 
 ## 版本维护
 

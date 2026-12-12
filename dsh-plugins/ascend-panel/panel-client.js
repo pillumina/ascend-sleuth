@@ -994,14 +994,14 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const d = s && s.state && s.state.derived
       return (d && d.upstream) || null
     }
-    // 查上游的指令：prompt，不是裸命令——要的是"读结局、说下一步"，不是脚本输出本身。
-    // 读法（上游确认 / 上游否定且 case 声明已合入 / 未验证 / 不可查证）与"上游确认 ≠ 你的
-    // 部署已有修复"这条界线写在 `/skill:resume-diagnosis` 的「只查上游」一节——指令里点名它，
-    // 判定规则才有出处，而不是每次让 agent 自己现推。`--apply` 不在指令里：写回 knowledge/
-    // 要走 PR，属于周批维护者的活。
+    // 查上游的指令：只带界面知道的事实，流程指向 skill。读法（四种结局）与"上游确认 ≠ 你的
+    // 部署已有修复"这条界线写在 skills/resume-diagnosis/SKILL.md 的「只查上游」一节。
+    // `--apply` 不在指令里：写回 knowledge/ 要走 PR，属于周批维护者的活。
     function upstreamCmdOf(caseId) {
-      return '用 /skill:resume-diagnosis 查 ' + caseId + ' 的上游状态'
-        + '（只查上游，不续接、不写 trace）：python3 scripts/verify_upstream_outcomes.py --case ' + caseId
+      return '查 ' + caseId + ' 的上游状态（只查上游，不续接、不写 trace）。'
+        + '按 skills/resume-diagnosis/SKILL.md 的「只查上游」一节：先跑 python3 scripts/doctor.py --json'
+        + '，再跑 python3 scripts/verify_upstream_outcomes.py --case ' + caseId
+        + ' --dry-run --json。把结论给我，我确认后再走写回 PR，别直接改 main。'
     }
 
     // —— 「价值优先」的唯一一份判据（诊断 tab 的排序与侧栏「诊断记录」共用）——
@@ -1622,13 +1622,13 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // 内联内容 + 出处说明，所以这条指令必须把摘要原样带上。
       const sedCmdText = (function () {
         if (sedCmd === 'case') {
-          return '用 /skill:to-postmortem 沉淀 ' + s.sessionId
+          return '用 /to-postmortem 沉淀 ' + s.sessionId
             + '（症状/根因/fix 在 traces/' + s.file + '，证据在 traces/evidence/）'
         }
         const m = /^cand:(\d+)$/.exec(String(sedCmd || ''))
         const c = m ? cands[Number(m[1])] : null
         if (!c || String(c.status || '') === 'produced') return null
-        return '用 /skill:to-reference 沉淀一条 reference：' + (c.summary || '(候选摘要见 trace)')
+        return '用 /to-reference 沉淀一条 reference：' + (c.summary || '(候选摘要见 trace)')
           + '（来源：traces/' + s.file + '，本单定位过程见该 trace）'
       })()
       const reportPath = s.reportFile ? 'traces/' + s.reportFile : null
@@ -2208,7 +2208,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const actions = []
       if (canResume) actions.push({
         key: 'rs', label: '继续诊断', style: btnPrimary, title: '生成续接指令',
-        cmd: '用 /skill:resume-diagnosis 续接 ' + s.sessionId,
+        cmd: '用 /resume-diagnosis 续接 ' + s.sessionId,
       })
       // 「查上游进展」：只要本单命中的案例带上游锚点就给入口，不再要求「等上游」那四条同时成立。
       // 为什么放宽：入口挂在 `upstreamPending` 上的话，凡是没记 `fix_emitted` 的老单（存量 trace
@@ -2535,11 +2535,10 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       }
       const reviewInstruction = () => {
         const latest = (st && Array.isArray(st.reports) && st.reports.length) ? st.reports[st.reports.length - 1] : null
-        const base = 'python3 scripts/trace_transition.py ' + s.sessionId + ' --field review '
-        return '这一单的现场回报说「换别的方法解决了」，与报告里的根因/修复对不上。请读证据后只做一件事（不要改状态）：\n'
-          + '1) 只修订报告描述、不判误诊：' + base + '--verdict report_revision --note "<改了什么>"\n'
-          + '2) 判知识条目错：' + base + '--verdict case_error --note "<依据>"\n'
-          + '3) 判执行错：' + base + '--verdict execution_error --note "<依据>"\n'
+        const base = 'python3 scripts/trace_transition.py ' + s.sessionId + ' --field review --by agent '
+        return '这一单的现场回报说「换别的方法解决了」，与报告里的根因/修复对不上。'
+          + '读证据后判 report_revision（只修订报告描述）、case_error（判知识条目错）或 execution_error（判执行错），'
+          + '再跑 ' + base + '--verdict <verdict> --review-note "<一句依据>"。report_revision 据此修订报告；只落 verdict，不改 status、知识库或 skill。\n'
           + '依据：trace ' + s.sessionId + '，报告 ' + ((st && st.reportFile) || '未记录')
           + '，现场原话：' + ((latest && latest.note) || '（未填写）')
       }
@@ -3111,7 +3110,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         // 读者既不知道"这一层只读 traces/"也不知道该跑什么命令。
         return React.createElement('div', { className: 'sleu-ledger-empty', style: { ...base, color: T.error } },
           '读不到诊断记录：' + String((r && r.error) || '未知错误')
-          + '。这一层只读 traces/；目录不在时先在仓库里跑一次诊断（/skill:diagnose）后刷新。')
+          + '。这一层只读 traces/；目录不在时先在仓库里跑一次诊断（/diagnose）后刷新。')
       }
 
       let sessions = r.sessions || []
@@ -3257,7 +3256,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // "这一类没有单"，是"分类本身没算出来"。旧版在这两种情形下照样说"没有…"。
       const derivedScreen = kbFilter === 'upstream' || kbFilter === 'report-review'
       const emptyHint = q ? '换个关键词，或点「全部」清掉筛选'
-        : (!totalSessions ? '在对话里跑一次 /skill:diagnose，这里就会出现会话与完整轨迹'
+        : (!totalSessions ? '在对话里跑一次 /diagnose，这里就会出现会话与完整轨迹'
           : (STATE_ERROR && derivedScreen
             ? '状态投影读不到（' + STATE_ERROR + '）：这一屏按投影分类，列表为空不代表没有这类单——点「刷新」重读。'
             : (timeRange !== 'all' ? '放宽时间范围，或点「全部」清掉筛选。'
@@ -3274,8 +3273,10 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         if (kbFilter === 'need-sed') {
           const ids = sessions.map(s => s.sessionId).filter(Boolean)
           if (!ids.length) return null
-          const text = '用 /skill:to-postmortem 批量沉淀这些 session：' + ids.join('、')
-            + '（trace 在 traces/<session>.yaml；每个 session 各成一条草稿，来源 trace 回写 sedimented.state: submitted）'
+          const text = '用 /to-postmortem 批量沉淀这些 session：' + ids.join('、') + '\n'
+            + '先跑 python3 scripts/sediment_batch.py --json 核对分组与证据：名单外或没素材的先报原因，不一起沉淀；'
+            + '每个 session 各成一条草稿（不按组合并）；来源 trace 回写 sedimented.state: submitted，'
+            + '只写 sedimented 与 updated_at，不改 status、不改 feedback.outcome。'
           return React.createElement('div', { style: { marginBottom: 8, padding: '8px 10px', border: '1px solid var(--hair)', borderRadius: 'var(--r-md)', background: T.bg2 } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
               React.createElement('span', { style: { fontSize: 'var(--t-sm)', color: T.text2 }, title: '范围 = 当前筛选（含搜索词）' }, '已闭环未沉淀 ' + ids.length + ' 单'),
@@ -3300,10 +3301,10 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             .map(s => (caseKindOf(s) === 'case' && s.activeCase ? String(s.activeCase) : ''))
             .filter(Boolean)))
           if (!ids.length) return null
-          const text = '用 /skill:resume-diagnosis 查这批 case 的上游状态（只查上游，不续接）：'
-            + 'python3 scripts/verify_upstream_outcomes.py ' + ids.map(id => '--case ' + id).join(' ')
-            + '｜按「上游确认 / 上游否定且案例声明已合入（脚本标作「矛盾」，退出码 1）/ 未验证 / 不可查证」分桶汇总，只展开前两类；'
-            + '仍是 open 的说明不构成证据，别据此说"上游修好了"。dry-run，不要 --apply。'
+          const text = '查这批 case 的上游状态（只查上游，不续接、不写 trace）。'
+            + '按 skills/resume-diagnosis/SKILL.md 的「只查上游」一节：先跑 python3 scripts/doctor.py --json'
+            + '，再跑 python3 scripts/verify_upstream_outcomes.py '
+            + ids.map(id => '--case ' + id).join(' ') + ' --dry-run --json。把结论给我，我确认后再走写回 PR，别直接改 main。'
           return React.createElement('div', { style: { marginBottom: 8, padding: '8px 10px', border: '1px solid var(--hair)', borderRadius: 'var(--r-md)', background: T.bg2 } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
               React.createElement('span', { style: { fontSize: 'var(--t-sm)', color: T.text2 }, title: '范围 = 当前筛选（含搜索词）；单数与案例数不一定相等（多个 session 可能命中同一条案例）' }, '在等上游 ' + sessions.length + ' 单 · ' + ids.length + ' 条案例'),
@@ -5142,7 +5143,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                   + '。这一层只读 traces/；目录不在时先在仓库里跑一次诊断。')
               : !all.length
                 ? React.createElement('div', { className: 'sleu-ledger-empty' },
-                    '这个工作区还没有诊断记录。跑一次 /skill:diagnose 之后会出现在这里。')
+                    '这个工作区还没有诊断记录。跑一次 /diagnose 之后会出现在这里。')
                 : React.createElement('div', { className: 'sleu-ledger-body' },
                     shown.length
                       ? shown.map((s, i) => {
