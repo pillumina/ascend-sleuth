@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:8c2d530988de)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:bac64df8271f)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:66448431f218)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:c27f5e1a60c7)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:8c2d530988de) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:bac64df8271f) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.14'
+    const PANEL_VERSION = '0.11.15'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:66448431f218) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c27f5e1a60c7) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7309,6 +7309,10 @@ return {
       .sleu-kb-diag{margin:8px 0 0;padding-left:20px;font-size:var(--t-sm);line-height:var(--lh-base);color:var(--dsw-alias-label-primary)}
       .sleu-kb-diag li{margin-top:6px}
       .sleu-kb-back{margin-top:4px}
+      .sleu-kb-inline-code{padding:1px 5px;border:1px solid var(--hair);border-radius:var(--r-xs);
+        background:var(--dsw-alias-bg-layer-2);font-family:var(--font-mono);font-size:var(--t-tiny);
+        color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+      .sleu-kb-md strong{font-weight:700;color:var(--dsw-alias-label-primary)}
       .sleu-mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
     `
     let cssDisposer = null
@@ -8541,6 +8545,90 @@ return {
     // ── 先验知识视图（reference 背景类）────────────────────────────────────
     // v1 范围 = summary 索引的背景类三型；summary 本身就是知识内容，列表行两行截断
     // 让多数条目不用点开就能扫到答案；查表类不在此视图（浏览单元是族表）。
+    // ── 词条本体的 content 渲染 ────────────────────────────────────────────
+    // 三型三形态：fact=claim/evidence/details、methodology=flow[] 步骤、
+    // tool=invocation/commands/output_meaning/pitfalls。结论展开，证据与细节默认收起。
+    function kbMdLite(text) {
+      // 轻量渲染：只处理 **粗体** 与 `code` 两种标记（词条正文的高频用法）；
+      // 其余字符原样，不引 markdown 库。
+      const s = String(text || '')
+      const out = []
+      const re = /(\*\*[^*]+\*\*|`[^`]+`)/g
+      let last = 0
+      let m = null
+      let k = 0
+      while ((m = re.exec(s)) !== null) {
+        if (m.index > last) out.push(s.slice(last, m.index))
+        if (m[0].charCodeAt(0) === 42) out.push(React.createElement('strong', { key: k++ }, m[0].slice(2, -2)))
+        else out.push(React.createElement('code', { key: k++, className: 'sleu-kb-inline-code' }, m[0].slice(1, -1)))
+        last = m.index + m[0].length
+      }
+      if (last < s.length) out.push(s.slice(last))
+      return out
+    }
+
+    function KbRefFold(props) {
+      const [open, setOpen] = React.useState(false)
+      return React.createElement('div', { className: 'sleu-kb-sec' },
+        React.createElement('button', {
+          type: 'button', className: 'sleu-kb-fold', 'aria-expanded': open ? 'true' : 'false',
+          onClick: () => setOpen(!open),
+        },
+          React.createElement('span', { className: 'sleu-kb-fold-arrow', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+          React.createElement('span', { className: 'sleu-kb-group-t' }, props.label)),
+        open ? React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 8 } }, props.children) : null)
+    }
+
+    function KbRefContent(props) {
+      const c = props.content
+      if (!c || typeof c !== 'object') return null
+      const isFact = c.claim !== undefined || c.evidence !== undefined
+      const isFlow = Array.isArray(c.flow)
+      const isTool = c.tool_name !== undefined || c.invocation !== undefined || c.commands !== undefined
+      if (!isFact && !isFlow && !isTool) return null
+      const list = (arr) => React.createElement('ul', { className: 'sleu-kb-diag' },
+        arr.map((x, i) => React.createElement('li', { key: i }, kbMdLite(x))))
+      const steps = isFlow ? c.flow.filter(x => x && typeof x === 'object') : []
+      return React.createElement('div', null,
+        isFact ? React.createElement(React.Fragment, null,
+          c.claim ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '结论'),
+            React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)' } }, kbMdLite(c.claim))) : null,
+          c.details ? React.createElement(KbRefFold, { label: '细节' }, kbMdLite(c.details)) : null,
+          c.evidence ? React.createElement(KbRefFold, { label: '原文证据' }, kbMdLite(c.evidence)) : null)
+          : null,
+        isFlow ? React.createElement('div', { className: 'sleu-kb-sec' },
+          React.createElement('div', { className: 'sleu-kb-sec-t' }, '排查步骤'),
+          steps.map((s, i) => React.createElement('div', { key: i, style: { marginTop: 10 } },
+            React.createElement('div', { style: { fontWeight: 700, fontSize: 'var(--t-sm)' } },
+              'Step ' + (s.step != null ? s.step : i + 1) + ' · ' + kbMdLite(s.name || '')),
+            s.action ? React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } }, kbMdLite(s.action)) : null,
+            s.check ? React.createElement('pre', { className: 'sleu-kb-pre' }, s.check) : null,
+            s.when_to_use ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 4 } }, '适用：' + s.when_to_use) : null)))
+          : null,
+        isTool ? React.createElement(React.Fragment, null,
+          c.tool_name ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '工具'),
+            React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)' } }, kbMdLite(c.tool_name))) : null,
+          c.invocation ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '使用场景'),
+            React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 6, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } }, kbMdLite(c.invocation))) : null,
+          c.commands && typeof c.commands === 'object' && !Array.isArray(c.commands) ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '命令'),
+            Object.keys(c.commands).map(k => React.createElement('div', { key: k, style: { marginTop: 8 } },
+              React.createElement('div', { className: 'sleu-kb-sec-n' }, k),
+              React.createElement('pre', { className: 'sleu-kb-pre' }, String(c.commands[k]))))) : null,
+          Array.isArray(c.output_meaning) && c.output_meaning.length ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '产物与含义'),
+            list(c.output_meaning)) : null,
+          Array.isArray(c.pitfalls) && c.pitfalls.length ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '坑'),
+            React.createElement('ul', { className: 'sleu-kb-diag' },
+              c.pitfalls.map((x, i) => React.createElement('li', { key: i, style: { color: 'var(--c-amber)' } }, kbMdLite(x))))) : null,
+          c.details ? React.createElement(KbRefFold, { label: '细节' }, kbMdLite(c.details)) : null)
+          : null)
+    }
+
     function KbRefEntryRow(props) {
       const e = props.entry
       return React.createElement('div', {
@@ -8652,6 +8740,7 @@ return {
             e.summary ? React.createElement('div', { className: 'sleu-kb-sec' },
               React.createElement('div', { className: 'sleu-kb-sec-t' }, '摘要'),
               React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)', color: 'var(--dsw-alias-label-primary)' } }, e.summary)) : null,
+            React.createElement(KbRefContent, { content: e.content }),
             (e.frameworks || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
               React.createElement('div', { className: 'sleu-kb-sec-t' }, '关联框架 / 工具'),
               React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
