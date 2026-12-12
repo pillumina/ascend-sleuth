@@ -88,6 +88,8 @@ def _recipe_from_file(path: Path) -> Recipe:
     for role, mapped in roles.items():
         if not isinstance(mapped, str) or not mapped.strip():
             raise RecipeError(f"{path}: roles.{role} must be a non-empty string")
+        if role in spec.fixed_roles and mapped != role:
+            raise RecipeError(f"{path}: roles.{role} cannot map to {mapped!r}")
     params = raw.get("params") or {}
     errors = param_errors(spec, params)
     if errors:

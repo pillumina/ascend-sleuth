@@ -85,6 +85,7 @@ class AgentRsiSession:
         ]
         self.reflected: List[str] = []
         self.pending_reflect: Optional[str] = None
+        self.token_usage: Dict[str, Dict[str, int]] = {}
 
     # -- 兼容：旧代码读 calls / max_metric_calls ---------------------------
     @property
@@ -97,6 +98,8 @@ class AgentRsiSession:
 
     # -- actions ---------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
+        if not self.budget.can_spend("tokens"):
+            return {"kind": "stop", "reason": "tokens_budget"}
         if not self.budget.can_spend("target_runs"):
             return {"kind": "stop", "reason": "budget"}
         incomplete = [c for c in self.candidates if len(c.scores) < len(self.samples)]
@@ -110,7 +113,7 @@ class AgentRsiSession:
         if self.select_stage.id == "select.none" or self.propose_stage.id == "propose.none":
             return {"kind": "stop", "reason": "baseline_control"}
         best = self.best()
-        if best is not None and all(score >= 1.0 for score in best.scores.values()):
+        if best is not None and all(score >= 1.0 for score in best.scores.values()) and not self._cost_failures(best):
             return {"kind": "stop", "reason": "perfect_score"}
         if len(self.candidates) >= self.population:
             return {"kind": "stop", "reason": "population"}
@@ -125,13 +128,14 @@ class AgentRsiSession:
              "feedback": parent.feedback.get(sid, "")}
             for sid in self.samples if parent.scores[sid] <= self.min_score
         ]
+        failures.extend(self._cost_failures(parent))
         return {
             "kind": "reflect", "candidate_id": parent.id,
             "skill": parent.skill, "failures": failures,
         }
 
     def record_evaluation(self, candidate_id: str, sample_id: str,
-                          score: float, feedback: str = "") -> None:
+                          score: float, feedback: str = "", tokens: Optional[int] = None) -> None:
         if not self.budget.can_spend("target_runs"):
             raise GepaError("max_metric_calls reached")
         if sample_id not in self.samples:
@@ -143,9 +147,30 @@ class AgentRsiSession:
             raise GepaError("score must be a number")
         if not 0 <= float(score) <= 1:
             raise GepaError("score must be between 0 and 1")
+        if tokens is not None and (not isinstance(tokens, int) or isinstance(tokens, bool) or tokens < 0):
+            raise GepaError("tokens must be a non-negative integer")
+        if tokens is not None and not self.budget.can_spend("tokens", tokens):
+            raise GepaError("tokens budget exhausted")
         candidate.scores[sample_id] = float(score)
         candidate.feedback[sample_id] = str(feedback or "")
         self.budget.spend("target_runs")
+        if tokens is not None:
+            self.budget.spend("tokens", tokens)
+            self.token_usage.setdefault(candidate_id, {})[sample_id] = tokens
+
+    def _cost_failures(self, candidate: Snapshot) -> List[Dict[str, Any]]:
+        baseline = self.token_usage.get("seed", {})
+        current = self.token_usage.get(candidate.id, {})
+        if candidate.id == "seed":
+            return []
+        return [
+            {"sample_id": sid, "score": candidate.scores[sid],
+             "feedback": f"tokens increased from {baseline[sid]} to {current[sid]}"}
+            for sid in self.samples
+            if sid in baseline and sid in current and baseline[sid] > 0
+            and candidate.scores[sid] >= 1.0
+            and current[sid] > baseline[sid] * 1.10
+        ]
 
     def record_candidate(self, skill: str) -> Snapshot:
         if self.pending_reflect is None:
@@ -178,7 +203,7 @@ class AgentRsiSession:
                 raise GepaError("evaluate result requires score")
             self.record_evaluation(
                 str(action.get("candidate_id") or ""), str(action.get("sample_id") or ""),
-                result["score"], str(result.get("feedback") or ""),
+                result["score"], str(result.get("feedback") or ""), result.get("tokens"),
             )
         elif kind == "reflect":
             text = result.get("text")
@@ -243,6 +268,7 @@ class AgentRsiSession:
             "calls": self.calls,
             "max_metric_calls": self.max_metric_calls,
             "budget": self.budget.to_dict(),
+            "token_usage": self.token_usage,
             "population": len(self.candidates),
             "pareto": self.pareto_ids(),
             "candidates": [c.to_dict() for c in self.candidates],
@@ -271,6 +297,7 @@ class AgentRsiSession:
             "pending_reflect": self.pending_reflect,
             "calls": self.calls,
             "budget": self.budget.to_dict(),
+            "token_usage": self.token_usage,
             "decision_log": str(self.decision_log.path) if self.decision_log else None,
             "run_id": self.run_id,
         }
@@ -309,6 +336,7 @@ class AgentRsiSession:
         session.candidates = candidates
         session.reflected = list(data.get("reflected") or [])
         session.pending_reflect = data.get("pending_reflect")
+        session.token_usage = {str(k): dict(v) for k, v in (data.get("token_usage") or {}).items()}
         session.calls = int(data.get("calls", 0))
         if isinstance(data.get("budget"), dict):
             session.budget = Budget.from_dict(data["budget"])

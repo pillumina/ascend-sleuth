@@ -132,6 +132,8 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(detail["rollout"]["arms"], {"baseline": 2, "candidate": 2})
             self.assertEqual([item["kind"] for item in detail["history"]],
                              ["proposal", "decision", "rollout", "experiment"])
+            self.assertEqual(detail["history"][1]["summary"], "判定 insufficient")
+            self.assertEqual(detail["history"][2]["summary"], "执行记录 insufficient")
             stages = {item["id"]: item for item in detail["stages"]}
             self.assertEqual(stages["propose"]["state"], "evidence")
             self.assertEqual(stages["gate"]["state"], "evidence")
@@ -181,6 +183,30 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(len([item for item in detail["history"]
                                   if item["kind"] == "experiment"]), 2)
             self.assertIn("id_collision", detail["gaps"])
+
+
+    def test_list_exposes_algorithm_and_per_sample(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            experiment = _experiment()
+            experiment["samples"] = ["S-1"]
+            experiment["algorithm_version"] = "v-test"
+            experiment["eval_profile_id"] = "subagent_judge"
+            experiment["baseline"] = {"score": 0.0, "samples": ["S-1"],
+                                      "per_sample": {"S-1": 0}}
+            experiment["candidate"] = {"score": 1.0, "samples": ["S-1"],
+                                       "per_sample": {"S-1": 1}}
+            RSIStore(base).record_experiment(
+                _proposal(), experiment, _conclusion(), {"samples": [{"short_id": "S-1"}]},
+                {"arms": {"baseline": [{}], "candidate": [{}]}}, "insufficient")
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            self.assertEqual(row["algorithm"]["id"], "agent_draft")
+            self.assertEqual(row["algorithm"]["version"], "v-test")
+            self.assertEqual(row["perSample"]["baseline"], {"S-1": 0})
+            self.assertEqual(row["perSample"]["candidate"], {"S-1": 1})
+            detail = json.loads(_run(base, "detail", "--experiment", row["eventId"]).stdout)
+            self.assertEqual(detail["algorithm"]["evalProfile"], "subagent_judge")
+            self.assertEqual(detail["perSample"]["candidate"], {"S-1": 1})
 
 
 if __name__ == "__main__":

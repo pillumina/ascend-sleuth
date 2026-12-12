@@ -1,0 +1,135 @@
+schema: rsi-algorithm-v1
+id: alphaevolve
+title: AlphaEvolve
+family: policy
+policy: alphaevolve
+version: script-pilot-v1
+description: 质量-多样性选择：按正确性与目标分建格子，每格保留最优候选；提案由调用方生成。
+targets: [tooling]
+params:
+  objective:
+    type: string
+    default: objective
+    description: 目标分数所在的维度名；越大越好。
+  correctness:
+    type: string
+    default: correct
+    description: 正确性维度名；只有值为 1 的候选能进格子。
+  dimensions:
+    type: object
+    default: {size: [17]}
+    description: 特征维度与分箱阈值；阈值处归入右侧格子。空对象表示只保留一个格子。
+  seed:
+    type: integer
+    default: 0
+    description: 选择与父代打乱的可复现种子；不是初始程序。
+  max_evaluations:
+    type: integer
+    default: 3
+    description: 一轮搜索最多评估多少个候选；按次数停，不按墙钟。
+materials:
+  - id: initial_program
+    label: 初始程序
+    state: confirm
+    description: 搜索的起点脚本；可以是单文件文本，也可以是多文件快照。AlphaEvolve 不维护 LoopSpec 种子，起点由调用方传入。
+    format: 文件路径或一段可执行文本；多文件种子要列出全部路径。
+    prepare: [选择仓库里的目标脚本, 选择历史 candidate 或 commit]
+    validate: [内容非空, 多文件时每个路径都可解析]
+    missing_action: 没有起点程序时搜索无法开始。
+  - id: scenario_evaluator
+    label: 场景评测器
+    state: confirm
+    description: 把候选脚本在固定输入上跑出正确性、目标分与特征维度；它属于实验场景，不属于通用框架。
+    format: 场景脚本或实验入口；输出必须包含 correctness 与 objective 两个键。
+    prepare: [复用 experiments/alphaevolve_demo.py 的固定表达式评测, 或提供自己的场景评测器]
+    validate: [对同一输入可重复, 返回所有声明的维度]
+    missing_action: 没有场景评测器就只能记录候选，不能选择。
+  - id: correctness_check
+    label: 正确性检查
+    state: confirm
+    description: 候选必须全部通过固定用例才进格子；这是入格前提，不是评分项。
+    format: 布尔或 0/1，写进评测输出的 correctness 维度。
+    prepare: [固定一组不可变用例, 与优化目标分开]
+    validate: [用例不随候选变化, 失败样本能定位]
+    missing_action: 正确性检查缺失时，优化结果不可用于判定。
+  - id: objective_score
+    label: 目标分
+    state: confirm
+    description: 同一格子里比较候选用的标量；越大越好。不同场景的目标分不可直接比。
+    format: 数值，写进评测输出的 objective 维度。
+    prepare: [确定一个可计算的标量目标]
+    validate: [同输入下可重复, 不读取 holdout]
+    missing_action: 没有目标分时只能看正确性，无法排序。
+  - id: feature_dimensions
+    label: 特征维度与分箱
+    state: confirm
+    description: 决定候选进哪个格子的维度与阈值；维度一变，历史格子不可直接比。
+    format: 对象，键是维度名，值是严格递增的阈值列表。
+    prepare: [从评测输出里选 1–2 个稳定维度, 设定阈值]
+    validate: [阈值有限且严格递增, 评测输出包含这些键]
+    missing_action: 不声明维度时只保留一个格子，质量-多样性退化为单一最优。
+  - id: independent_samples
+    label: 独立复评样本
+    state: confirm
+    description: 搜索结束后单独复评的输入，不能参与提案选择。
+    format: 固定输入集合；与选择用的输入分开。
+    prepare: [从场景里留出一组输入, 不放进搜索]
+    validate: [与搜索输入无重叠, 结果单独记录]
+    missing_action: 没有独立样本时只能报告搜索期读数，不能下结论。
+  - id: proposer
+    label: 提案模型与提示
+    state: confirm
+    description: 生成候选修改的模型调用；AlphaEvolve 的选择层不调用模型。
+    format: 由调用方提供 draft；本检出用预设表达式模拟。
+    prepare: [确认提案模型与提示词, 记录 token]
+    validate: [每次提案计入 worker_calls, 提案文本可解析]
+    missing_action: 没有提案来源时只能评估已有候选。
+  - id: feedback
+    label: 评测反馈
+    state: generated
+    description: 评测器返回的失败原因与维度值；运行中产生。
+    format: 由场景评测器回写。
+    prepare: [运行中产生]
+    validate: [能定位到候选与输入]
+budget:
+  kinds: [target_runs, worker_calls, tokens]
+  defaults:
+    target_runs: 3
+    worker_calls: 3
+  semantics:
+    target_runs: 场景评测器每评一个候选算一次。
+    worker_calls: 提案模型调用次数；本检出用预设表达式模拟时按模拟次数计。
+    tokens: 由调用方回写；缺失记未知。
+  fairness: 与 GEPA 比较时按相同独立复评样本与相同评估次数对齐；格子数不同不代表搜索预算不同。
+execution:
+  run: python3 experiments/alphaevolve_demo.py --scenario {config} --record --label {label} --origin execution --package-id {package}
+  entry: python3 scripts/evolve.py experiment search --scenario <scenario.json> --policy alphaevolve
+  scenarioSchema: [expressions, train, holdout, dimensions, budget, arms]
+  paramMap:
+    objective: objective
+    correctness: correctness
+    dimensions: dimensions
+    seed: seed
+    max_evaluations: budget
+  configFiles:
+    - path: config/rsi/algorithms/scenarios/alphaevolve-sum.yaml
+      label: 求和场景（表达式、训练/复评输入、分箱与预算）
+    - path: experiments/alphaevolve_demo.py
+      label: 场景入口（同一算法的 ProposalLoop 执行）
+    - path: experiments/alphaevolve.md
+      label: 场景说明与结果解释
+  resultWriteback: python3 experiments/alphaevolve_demo.py --scenario <config> --record（写回同一个 RSIStore）
+feedback:
+  produces: [scores, correctness, objective, dimensions]
+  consumes: [scenario_result]
+capabilities:
+  requiresSamples: false
+  resume: true
+  multiArm: false
+  perSampleScores: binary
+  budgetKinds: [target_runs, worker_calls, tokens]
+unsupported:
+  - 不是 LoopSpec，不能写进 experiment arms 的臂；多臂比较要用相同场景分别记录。
+  - 没有独立 recipe；配置在场景 JSON 与入口脚本里，工作区只读展示。
+  - 多文件种子当前只应用一个目标文件（见 experiments/alphaevolve.md）。
+  - 不含岛迁移、分阶段评估与进程崩溃事务。

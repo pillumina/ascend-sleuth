@@ -1,0 +1,67 @@
+schema: rsi-algorithm-v1
+id: reapo
+title: ReAPO
+family: loop
+loop: reapo
+recipe: reapo-default
+description: 优化代理按训练反馈决定查看证据、改写、评估与回退；只维护一个活跃版本。
+targets: [skill]
+param_docs:
+  rounds:
+    type: integer
+    description: 最多推进几轮；每轮由优化代理决定下一步工具与是否回退。
+  optimizer_model:
+    type: string
+    description: 优化代理使用的模型；空串表示用驱动会话已配置的模型。
+  failure_limit:
+    type: integer
+    description: 一次反馈里最多带多少条失败样本，避免把整批失败灌进上下文。
+  feedback_mode:
+    type: string
+    choices: [scores, feedback, full]
+    description: 反馈给优化代理的形式：scores 只给分数；feedback 只给失败原因；full 给分数、原因与训练证据。
+  rollback_policy:
+    type: string
+    choices: [agent, on_regression]
+    description: 回退策略：agent 由优化代理判断；on_regression 在评估退步时自动回退。
+  seed:
+    type: integer
+    description: 打乱与选择的可复现种子；不是种子候选。
+material_docs:
+  seed:
+    required: true
+    description: 唯一活跃版本的起点；ReAPO 不维护候选池，后续改写都基于当前版本。
+  train:
+    required: true
+    description: ReAPO 的搜索输入。角色固定为 train，不能映射到 eval 或 dev。
+    validate: [角色必须是 train, 每条有 expected.resolution, 与 eval 角色不重叠]
+  eval:
+    required: true
+    description: 实验层在 ReAPO 收尾后跑的独立评估；搜索过程看不到这组样本。
+    validate: [与 train 不重叠, 评估面已实现]
+  feedback:
+    required: false
+    state: generated
+    description: 逐样本分数与失败原因；按 feedback_mode 决定给优化代理多少。
+  optimizer:
+    required: true
+    description: 优化代理本身：它读取反馈、选择工具、决定改写与回退，不是普通 reflect 动作。
+    validate: [优化模型可用（或留空沿用驱动会话）, 每次调用计入 worker_calls]
+budget:
+  defaults:
+    target_runs: 12
+    worker_calls: 24
+  semantics:
+    target_runs: 训练样本与独立评估各评一次都计入。
+    worker_calls: 优化代理的工具调用与改写次数。
+  fairness: 与 GEPA 比较时按相同训练集、相同评估集与相同 worker_calls 对齐；按 rounds 比较不等价。
+feedback:
+  produces: [score, feedback, training_evidence]
+  consumes: [sample_result, feedback_mode]
+capabilities:
+  multiArm: true
+  perSampleScores: binary
+unsupported:
+  - 只支持 skill 目标；knowledge/tooling/harness 未登记。
+  - train 角色固定，不能把同一批样本同时当训练与评估。
+  - 没有候选池与多父代；这是算法设计，不是适配层缺陷。

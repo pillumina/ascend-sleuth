@@ -65,6 +65,7 @@
 
 - [evolution-user-guide.md](../docs/guide/evolution-user-guide.md) — 使用者侧：能说什么、一句话后发生什么、怎么读进度
 - [algorithm-recipes.md](../docs/guide/algorithm-recipes.md) — 搜索算法 recipe：怎么选、怎么调参数、怎么复制新增，以及参数注释所在处
+- [rsi-workspace.md](../docs/guide/rsi-workspace.md) — 实验工作台：启动、十个页面、算法声明、执行包、写入边界与比较口径
 - [eval.md](../docs/guide/eval.md) — 改 skill 前后跑什么（门禁分级）、对照集封存与已冻结的判据
 - [metrics.md](../docs/guide/metrics.md) — 指标口径与周批流程（数字以 metrics/timeline.yaml 为准）
 - [git-workflow.md](../docs/guide/git-workflow.md) — 审核、门控、合入与多人协作的落地（含评审把手）
@@ -78,6 +79,9 @@
 **计划与就绪度（想知道"下一步做什么"时读）**
 *你要排下一步工作，或评估能不能推广给一个团队时*
 
+- [DESIGN.md](../docs/plan/rsi-workspace-v2/DESIGN.md) — RSI Workspace V2 交付架构与边界
+- [IMPLEMENTATION_PLAN.md](../docs/plan/rsi-workspace-v2/IMPLEMENTATION_PLAN.md) — RSI Workspace V2 任务与依赖
+- [ACCEPTANCE_PROTOCOL.md](../docs/plan/rsi-workspace-v2/ACCEPTANCE_PROTOCOL.md) — RSI Workspace V2 强制验收标准
 - [roadmap.md](../docs/plan/roadmap.md) — 闸门驱动的演进计划（每个事项的入口条件与验收标准）
 - [rollout-assessment.md](../docs/plan/rollout-assessment.md) — 对照原则的四层就绪度评估与推广动作清单
 

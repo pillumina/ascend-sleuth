@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
@@ -18,6 +19,7 @@ from .experiment_spec import ExperimentSpec
 from .errors import EvolveError
 from .loops import Budget, LoopError, get_loop, restore_loop
 from .loops.baseline import BaselineLoop
+from .loops.measurements import Measurements, read_usage
 from .recipes import RecipeError, get_recipe
 
 EXPERIMENT_STATE_SCHEMA = "rsi-experiment-v1"
@@ -28,9 +30,12 @@ class ExperimentError(LoopError, EvolveError):
 
 
 class ExperimentSession:
-    def __init__(self, spec: ExperimentSpec, decisions_path: Optional[str] = None):
+    def __init__(self, spec: ExperimentSpec, decisions_path: Optional[str] = None,
+                 run_id: Optional[str] = None):
         self.spec = spec.validate()
         self.decisions_path = decisions_path
+        self.run_id = run_id or self.spec.id
+        self.action_history: List[Dict[str, Any]] = []
         self.arm_index = 0
         self.phase = "arm"  # arm | eval | done
         self.loop: Any = None
@@ -39,6 +44,7 @@ class ExperimentSession:
         self.arm_results: List[Dict[str, Any]] = []
         self.pending: Optional[Dict[str, Any]] = None
         self.stop_reason: Optional[str] = None
+        self.measurements = Measurements()
 
     # -- 状态推进 -------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
@@ -49,7 +55,8 @@ class ExperimentSession:
         if self.phase == "arm" and self.loop is None:
             self._start_arm()
         if self.phase == "arm":
-            action = self.loop.next_action()
+            action = ({"kind": "stop", "reason": "tokens_budget"}
+                      if not self.loop.budget.can_spend("tokens") else self.loop.next_action())
             if action.get("kind") == "stop":
                 self._finish_loop(str(action.get("reason") or "complete"))
             else:
@@ -60,9 +67,10 @@ class ExperimentSession:
                 }
                 return self.pending
         if self.phase == "eval":
-            action = self.eval_loop.next_action()
+            action = ({"kind": "stop", "reason": "tokens_budget"}
+                      if not self.eval_loop.budget.can_spend("tokens") else self.eval_loop.next_action())
             if action.get("kind") == "stop":
-                self._finish_eval()
+                self._finish_eval(str(action.get("reason") or "complete"))
             else:
                 self.pending = {
                     "arm": self.eval_arm, "loop": "baseline", "eval": True,
@@ -79,11 +87,49 @@ class ExperimentSession:
         if not isinstance(result, dict):
             raise ExperimentError("result must be an object")
         action = pending["action"]
-        if pending.get("eval"):
-            self.eval_loop.apply(action, result)
-        else:
-            self.loop.apply(action, result)
+        usage = read_usage(result)
+        active = self.eval_loop if pending.get("eval") else self.loop
+        if active.budget.tokens is not None and "tokens" not in usage:
+            raise ExperimentError("usage.tokens is required when a token budget is set")
+        before_tokens = active.budget.spent("tokens")
+        try:
+            if self.spec.mutation_scope is not None and action.get("kind") != "evaluate":
+                self._validate_mutation(result)
+            active.apply(action, result)
+        except (LoopError, ValueError) as exc:
+            self._record_action(pending, result, active, before_tokens, usage, error=str(exc))
+            raise
+        self._record_action(pending, result, active, before_tokens, usage)
+
+    def _record_action(self, pending: dict, result: dict, active: Any,
+                       before_tokens: int, usage: dict, error: str = "") -> None:
+        # Some native loops already account tokens. Assign the observed total once.
+        if "tokens" in usage:
+            active.budget.used["tokens"] = before_tokens + usage["tokens"]
+        self.measurements.record(pending["action"], usage)
+        self.action_history.append({"pending": deepcopy(pending), "result": deepcopy(result),
+                                    "accepted": not bool(error), "error": error,
+                                    "loop_state": deepcopy(active.to_dict())})
         self.pending = None
+
+    def _validate_mutation(self, result: Dict[str, Any]) -> None:
+        scope = self.spec.mutation_scope
+        snapshot = result.get("snapshot")
+        if result.get("files") or (isinstance(snapshot, dict) and snapshot.get("files")):
+            raise ExperimentError("mutation_scope accepts only a single text fragment")
+        for obj in (result, snapshot if isinstance(snapshot, dict) else {}):
+            for key in ("path", "component"):
+                if key in obj and obj[key] != scope["component"]:
+                    raise ExperimentError("candidate artifact path differs from mutation_scope")
+            if "target" in obj and obj["target"] != scope["target"]:
+                raise ExperimentError("candidate target differs from mutation_scope")
+        text = result.get("text")
+        if text is None:
+            text = result.get("skill")
+        if text is None and isinstance(snapshot, dict):
+            text = snapshot.get("text")
+        if text is not None:
+            self.spec.validate_candidate(text)
 
     # -- 臂的起止 -------------------------------------------------------
     def _start_arm(self) -> None:
@@ -104,7 +150,7 @@ class ExperimentSession:
             "target": self.spec.target,
             "component": self.spec.component,
             "seed": self.spec.seed,
-            "run_id": f"{self.spec.id}/{arm.name}",
+            "run_id": f"{self.run_id}/{arm.name}",
         })
         if self.decisions_path:
             cfg["decision_log"] = self.decisions_path
@@ -112,15 +158,22 @@ class ExperimentSession:
         cfg["worker_calls"] = arm.budget.get("worker_calls")
         cfg["tokens"] = arm.budget.get("tokens")
         self.loop = spec.factory(cfg)
+        self.measurements = Measurements()
         self.phase = "arm"
 
     def _finish_loop(self, stop_reason: str = "") -> None:
+        self.measurements.finish()
         result = self.loop.result()
+        result.setdefault("measurements", self.measurements.result())
+        result["loop_state"] = deepcopy(self.loop.to_dict())
+        result["action_history"] = deepcopy([item for item in self.action_history
+                                               if item["pending"]["arm"] == self.spec.arms[self.arm_index].name
+                                               and not item["pending"].get("eval")])
         result["arm"] = self.spec.arms[self.arm_index].name
         result["loop"] = self.spec.arms[self.arm_index].loop
         result["stop_reason"] = stop_reason or str(result.get("stop_reason") or "")
         self.arm_results.append(result)
-        if self._wants_eval(result):
+        if self._wants_eval(result) and self.loop.budget.can_spend("tokens"):
             self._start_eval(result)
         else:
             self._advance_arm()
@@ -136,19 +189,29 @@ class ExperimentSession:
         self.eval_loop = BaselineLoop(
             seed_skill=str(result["best_skill"]), samples=samples,
             target=self.spec.target, component=self.spec.component,
-            budget=Budget(target_runs=len(samples)),
+            budget=Budget(target_runs=len(samples), tokens=self.loop.budget.remaining("tokens")),
         )
         self.phase = "eval"
+        self.measurements = Measurements()
 
-    def _finish_eval(self) -> None:
+    def _finish_eval(self, stop_reason: str = "complete") -> None:
         evaluated = self.eval_loop.result()
         scores = dict(evaluated.get("scores") or {})
         mean = (round(sum(scores.values()) / len(scores), 9) if scores else None)
         if self.arm_results:
+            self.arm_results[-1]["eval_loop_state"] = deepcopy(self.eval_loop.to_dict())
+            self.arm_results[-1]["eval_action_history"] = deepcopy([
+                item for item in self.action_history if item["pending"]["arm"] == self.eval_arm
+                and item["pending"].get("eval")])
+            self.arm_results[-1]["eval_stop_reason"] = stop_reason
+            search_ids = {sid for ids in self.spec.data_for(self.spec.arms[self.arm_index]).values() for sid in ids}
+            self.arm_results[-1]["eval_independent"] = not bool(search_ids.intersection(self.spec.samples[self.spec.eval_role]))
             self.arm_results[-1]["eval_role"] = self.spec.eval_role
             self.arm_results[-1]["eval_scores"] = scores
             self.arm_results[-1]["eval_score"] = mean
             self.arm_results[-1]["eval_calls"] = evaluated.get("calls")
+            self.measurements.finish()
+            self.arm_results[-1]["eval_measurements"] = self.measurements.result()
         self.eval_loop = None
         self.eval_arm = ""
         self._advance_arm()
@@ -172,7 +235,7 @@ class ExperimentSession:
                     primary_result = item
                     break
         return {
-            "experiment": self.spec.id,
+            "experiment": self.spec.id, "run_id": self.run_id,
             "target": self.spec.target,
             "component": self.spec.component,
             "composition": self.spec.composition,
@@ -190,6 +253,7 @@ class ExperimentSession:
         return {
             "state_schema": EXPERIMENT_STATE_SCHEMA,
             "spec": self.spec.to_dict(),
+            "run_id": self.run_id, "action_history": deepcopy(self.action_history),
             "arm_index": self.arm_index,
             "phase": self.phase,
             "loop": ({"id": self.spec.arms[self.arm_index].loop,
@@ -201,6 +265,7 @@ class ExperimentSession:
             "arm_results": list(self.arm_results),
             "pending": self.pending,
             "stop_reason": self.stop_reason,
+            "measurements": self.measurements.to_dict(),
             "decisions_path": self.decisions_path,
         }
 
@@ -211,7 +276,8 @@ class ExperimentSession:
         if not isinstance(data.get("spec"), dict):
             raise ExperimentError("experiment state requires spec")
         session = cls(ExperimentSpec.from_dict(data["spec"]).validate(),
-                      decisions_path=data.get("decisions_path"))
+                      decisions_path=data.get("decisions_path"), run_id=data.get("run_id"))
+        session.action_history = deepcopy(data.get("action_history") or [])
         session.arm_index = int(data.get("arm_index") or 0)
         session.phase = str(data.get("phase") or "arm")
         if session.phase not in ("arm", "eval", "done"):
@@ -229,13 +295,24 @@ class ExperimentSession:
         session.arm_results = list(data.get("arm_results") or [])
         session.pending = data.get("pending")
         session.stop_reason = data.get("stop_reason")
+        if data.get("measurements"):
+            session.measurements = Measurements.from_dict(data["measurements"])
+        elif session.phase in ("arm", "eval"):
+            active = session.eval_loop if session.phase == "eval" else session.loop
+            if active is not None:
+                session.measurements = Measurements(
+                    evaluation_rollouts=active.budget.spent("target_runs"),
+                    optimizer_calls=active.budget.spent("worker_calls"),
+                    partial_history=True,
+                )
         return session
 
 
 def init_session(spec_path: str, seed_file: Optional[str] = None,
                  decisions_path: Optional[str] = None,
                  policy: Optional[Dict[str, Any]] = None,
-                 root: Optional[str] = None) -> ExperimentSession:
+                 root: Optional[str] = None,
+                 run_id: Optional[str] = None) -> ExperimentSession:
     try:
         raw = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
@@ -243,7 +320,7 @@ def init_session(spec_path: str, seed_file: Optional[str] = None,
     if not isinstance(raw, dict):
         raise ExperimentError("experiment spec must be an object")
     spec = ExperimentSpec.from_dict(raw)
-    if policy is not None:
+    if policy is not None and not spec.frozen:
         experiment = policy.get("experiment") or {}
         default_recipe = str(experiment.get("recipe") or "")
         default_loop = str(experiment.get("loop") or "")
@@ -280,4 +357,4 @@ def init_session(spec_path: str, seed_file: Optional[str] = None,
     seed_path = seed_file or raw.get("seed_file")
     if seed_path:
         spec.seed_text = Path(str(seed_path)).read_text(encoding="utf-8")
-    return ExperimentSession(spec.validate(), decisions_path=decisions_path)
+    return ExperimentSession(spec.validate(), decisions_path=decisions_path, run_id=run_id)

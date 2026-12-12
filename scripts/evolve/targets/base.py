@@ -61,6 +61,7 @@ class TargetSpec:
     required_checks: Tuple[str, ...]
     default_algorithm: str = "baseline"
     description: str = ""
+    seed_globs: Tuple[str, ...] = ()
 
     def validate(self) -> "TargetSpec":
         for name in ("id", "change_surface", "eval_profile", "authority"):

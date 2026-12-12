@@ -30,6 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import main_entry  # noqa: E402
 from exec_log_path import resolve_checkout_dir  # noqa: E402
 from evolve.store import KINDS, SCHEMA as STORE_SCHEMA, open_store  # noqa: E402
+from evolve.workspace import Workspace  # noqa: E402
+from evolve.workspace.changes import summary_view  # noqa: E402
+from evolve.workspace.delivery import delivery_for  # noqa: E402
 
 VIEW_SCHEMA = "rsi-observatory-v1"
 STRING_LIMIT = 4000
@@ -141,6 +144,31 @@ def score_of(data: Dict[str, Any], side: str) -> Optional[float]:
     experiment = dict_of(data.get("experiment"))
     item = dict_of(experiment.get(side))
     return number_of(item.get("score"))
+
+
+def per_sample_of(data: Dict[str, Any], side: str) -> Dict[str, Any]:
+    """逐样本分数只收 0/1；旧事件没有这一项时返回空对象，不补 0。"""
+    experiment = dict_of(data.get("experiment"))
+    row = dict_of(experiment.get(side))
+    per = row.get("per_sample")
+    if not isinstance(per, dict):
+        return {}
+    return {str(key): value for key, value in per.items() if value in (0, 1)}
+
+
+def algorithm_of(data: Dict[str, Any]) -> Dict[str, Any]:
+    experiment = dict_of(data.get("experiment"))
+    proposal = dict_of(data.get("proposal"))
+    return {
+        "id": text_of(experiment.get("algorithm")) or text_of(proposal.get("algorithm")),
+        "version": (text_of(experiment.get("algorithm_version"))
+                    or text_of(proposal.get("algorithm_version"))),
+        "evalProfile": text_of(experiment.get("eval_profile_id")),
+        "execution": text_of(experiment.get("execution")),
+        "exploratory": bool(experiment.get("exploratory")),
+        "budget": experiment.get("budget") if isinstance(experiment.get("budget"), dict) else None,
+        "seed": experiment.get("seed"),
+    }
 
 
 def row_gaps(data: Dict[str, Any]) -> List[str]:
@@ -287,9 +315,9 @@ def event_summary(row: Dict[str, Any]) -> str:
         return "提案 " + (text_of(dict_of(data.get("proposal")).get("id"))
                          or text_of(data.get("id")))
     if kind == "decision":
-        return "判定 " + (text_of(data.get("decision")) or "未记录")
+        return "判定 " + (decision_of(data) or text_of(data.get("decision")) or "未记录")
     if kind == "rollout":
-        return "执行记录 " + (text_of(data.get("decision")) or "未记录")
+        return "执行记录 " + (decision_of(data) or text_of(data.get("decision")) or "未记录")
     if kind == "archive":
         return "归档记录"
     return kind or "事件"
@@ -340,8 +368,11 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
             "component": (text_of(proposal.get("component"))
                           or text_of(experiment.get("target_component"))),
             "decision": decision_of(data),
+            "algorithm": algorithm_of(data),
             "baselineScore": score_of(data, "baseline"),
             "candidateScore": score_of(data, "candidate"),
+            "perSample": {"baseline": per_sample_of(data, "baseline"),
+                          "candidate": per_sample_of(data, "candidate")},
             "paired": paired_of(data),
             "rolledBack": rolled_back_of(data),
             "gaps": row_gaps(data),
@@ -415,6 +446,18 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
     record, record_truncated = clip_text(dict_of(data.get("experiment")))
     conclusion, conclusion_truncated = clip_text(dict_of(data.get("conclusion")))
     rollout, rollout_truncated = clip_text(dict_of(data.get("rollout")))
+    changes = None
+    try:
+        ws = Workspace(store.base.parent.parent, store.base)
+        changes = summary_view(ws, experiment_id)
+        for run in changes.get("runs", []):
+            for node in run.get("nodes", []):
+                cached = delivery_for(ws, node["nodeId"])
+                if cached.get("linked"):
+                    node["delivery"] = cached
+    except Exception:
+        changes = {"coverage": {}, "runs": [], "gaps": [
+            {"code": "changes_unavailable", "detail": "候选读侧不可用"}]}
 
     return {
         "schema": VIEW_SCHEMA,
@@ -430,6 +473,10 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "record": record,
         "conclusion": conclusion,
         "rollout": rollout,
+        "changes": changes,
+        "algorithm": algorithm_of(data),
+        "perSample": {"baseline": per_sample_of(data, "baseline"),
+                      "candidate": per_sample_of(data, "candidate")},
         "stages": build_stages(data),
         "history": [event_row(row) for row in history],
         "gaps": build_gaps(data, history),

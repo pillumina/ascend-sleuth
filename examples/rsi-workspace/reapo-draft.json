@@ -1,0 +1,19 @@
+{
+  "id": "reapo-demo",
+  "algorithm": "reapo",
+  "recipe": "reapo-default",
+  "target": "skill",
+  "component": "skills/diagnose/SKILL.md",
+  "goal": "ReAPO 演示：完成配置、材料与执行包准备",
+  "seed": {"kind": "file", "path": "skills/diagnose/SKILL.md"},
+  "samples": {
+    "train": ["VAL-RSI-01", "VAL-RSI-02"],
+    "eval": ["VAL-RSI-03", "VAL-RSI-04"]
+  },
+  "override": {
+    "params": {"rounds": 2, "feedback_mode": "full", "optimizer_model": ""},
+    "budget": {"target_runs": 8, "worker_calls": 4},
+    "seed": 0,
+    "userRules": []
+  }
+}
