@@ -39,8 +39,12 @@ function section(title) { process.stdout.write('\n' + title + '\n') }
 // hooks 按调用位置存在全局槽里（够跑"首屏 → 取数 → 数据态"这一条路径，不是 React 语义）。
 function makeRuntime() {
   let hookIdx = 0
+  let hookScope = 'root'
+  const hookScopeSeen = new Set()
   const hookState = []
   const depState = []
+  const hookKey = () => hookScope + '#' + hookIdx
+  const hookKeyBySlot = []
   let effectQueue = []
   let dirty = false
 
@@ -50,7 +54,16 @@ function makeRuntime() {
         const merged = Object.assign({}, props || {})
         if (children.length === 1) merged.children = children[0]
         else if (children.length > 1) merged.children = children
-        return type(merged)
+        // hook 槽按「组件身份 + 调用序」命名空间化：同一次 render 里混排两个组件
+        // （如案例 ↔ 先验知识跳转链）不再互相错位。真 React 语义仍不模拟——
+        // 组件重入（同一组件在同一 render 链里第二次出现）会各自重新初始化 state。
+        const prevScope = hookScope
+        hookScope = type.name || ('anon-' + hookScopeSeen.size)
+        if (!hookScopeSeen.has(hookScope)) { hookIdx = 0; hookScopeSeen.add(hookScope) }
+        else if (prevScope !== hookScope) { hookIdx = 0 }
+        try {
+          return type(merged)
+        } finally { hookScope = prevScope }
       }
       return { $$el: true, type, props: Object.assign({}, props || {}, {
         children: children.length === 1 ? children[0] : children,
@@ -59,28 +72,31 @@ function makeRuntime() {
     Fragment: 'Fragment',
     memo: (component) => component,
     useState(initial) {
-      const i = hookIdx++
-      if (!(i in hookState)) hookState[i] = typeof initial === 'function' ? initial() : initial
-      return [hookState[i], (next) => {
-        hookState[i] = typeof next === 'function' ? next(hookState[i]) : next
+      const k = hookKey()
+      hookIdx++
+      if (!(k in hookState)) hookState[k] = typeof initial === 'function' ? initial() : initial
+      return [hookState[k], (next) => {
+        hookState[k] = typeof next === 'function' ? next(hookState[k]) : next
         dirty = true
       }]
     },
     useEffect(fn, deps) {
-      const i = hookIdx++
-      const prev = depState[i]
+      const k = hookKey()
+      hookIdx++
+      const prev = depState[k]
       const same = prev && Array.isArray(deps) && deps.length === prev.length
-        && deps.every((d, k) => Object.is(d, prev[k]))
+        && deps.every((d, j) => Object.is(d, prev[j]))
       if (same) return
-      depState[i] = deps
+      depState[k] = deps
       effectQueue.push(fn)
     },
     useCallback(fn, deps) {
-      const i = hookIdx++
-      const prev = depState[i]
+      const k = hookKey()
+      hookIdx++
+      const prev = depState[k]
       if (prev && prev.fn && Array.isArray(deps) && deps.length === prev.deps.length
         && deps.every((d, k) => Object.is(d, prev.deps[k]))) return prev.fn
-      depState[i] = { fn, deps }
+      depState[k] = { fn, deps }
       return fn
     },
   }
@@ -958,6 +974,10 @@ section('[知识库 · 客户端] 域切换：软件/硬件分轴筛选，硬件
   text = textOf(tree)
   check(lastArgs.v && lastArgs.v.domain === 'hardware', '点硬件侧把 domain 传给 host',
     JSON.stringify(lastArgs.v))
+  clickButton(tree, '案例')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const sortSel = (tr) => { let hit = null; walk(tr, el => { if (el.type === 'select' && el.props['aria-label'] === '排序方式') hit = el }); return hit }
+  check(!!sortSel(tree), '案例组头有排序下拉', textOf(tree).slice(0, 200))
   check(text.indexOf('power') >= 0 && text.indexOf('2') >= 0, '硬件侧细分行只剩域 chips', text.slice(0, 400))
   check(!findButton(tree, 'interrupt'), '硬件侧隐藏性质行（category 字段承载的是域名）')
   clickItem(tree, 'H-1')
@@ -2481,6 +2501,27 @@ section('[知识库 · host] 条目视图端点：解析 .list、域/细分筛�
     file: '.local/settings.json', id: 'x' }))
   check(!!outside && outside.ok === false && outside.code === 'E_ARGS',
     '白名单外路径拒绝（任意文件读进不来）', JSON.stringify(outside))
+  // time 排序：git 一次遍历取每文件最后改动时间；git 读不到时退化为 id 序且行不带 date。
+  const GITLOG = [
+    '1700000000', '', 'knowledge/common/interrupt/A-1.yaml', '',
+    '1699000000', '', 'knowledge/training/mindspeed-llm/precision/A-2.yaml', '',
+  ].join('\n')
+  const gitHost = await bootHost((command) => {
+    if (command.indexOf('git log --format=%ct --name-only -- knowledge/') >= 0) return okStdout(GITLOG)
+    return defaultPlan()(command)
+  }, fakeFs)
+  const byTime = valueOf(await gitHost.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, sort: 'time' }))
+  check(!!byTime && byTime.ok === true && byTime.rows[0].id === 'A-1' && byTime.rows[1].id === 'A-2',
+    'time 排序按 git 最后改动时间倒序', JSON.stringify(byTime && byTime.rows.map(r => r.id)))
+  check(!!byTime && /^\d{4}-\d{2}-\d{2}$/.test(byTime.rows[0].date || ''),
+    'time 排序的行带 date（YYYY-MM-DD）', JSON.stringify(byTime && byTime.rows[0] && byTime.rows[0].date))
+  const byScore = valueOf(await gitHost.call('ascend-kb-entries-list', { sessionId: 's1', page: 1 }))
+  check(!!byScore && (byScore.rows[0].date || '') === '',
+    '评分排序的行不带 date', JSON.stringify(byScore && byScore.rows[0]))
+  const noGit = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, sort: 'time' }))
+  check(!!noGit && noGit.ok === true && noGit.rows.every(r => (r.date || '') === ''),
+    'git 读不到时 time 排序退化：不编日期', JSON.stringify(noGit && noGit.rows.map(r => r.date)))
+
   const recent = valueOf(await host.call('ascend-kb-recent-cases', { sessionId: 's1' }))
   check(!!recent && recent.ok === true && Array.isArray(recent.recent) && recent.recent.length === 0,
     'close-log 读不到回空数组（前端整段隐藏）', JSON.stringify(recent))
@@ -2566,6 +2607,12 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
       if (s.replace(/\/+$/, '').endsWith('/errors')) {
         return [{ name: 'cann-runtime.yaml', type: 'file', mtimeMs: 11 }]
       }
+      if (s.replace(/\/+$/, '').endsWith('/platform-facts')) {
+        return [{ name: 'a5-ccu.yaml', type: 'file', mtimeMs: 5 }]
+      }
+      if (s.replace(/\/+$/, '').endsWith('/tools')) {
+        return [{ name: 'aoe-model-tuning.yaml', type: 'file', mtimeMs: 6 }]
+      }
       return []
     },
     readText: async (p) => {
@@ -2646,6 +2693,11 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
   check(!!methoSearched && methoSearched.ok === true && methoSearched.total === 1
     && methoSearched.rows[0].id === 'ascend-determinism-triage',
     'methodology 的 summary 参与搜索', JSON.stringify(methoSearched && methoSearched.total))
+
+  const byVerified = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, sort: 'verified' }))
+  check(!!byVerified && byVerified.ok === true && byVerified.rows[0].id === 'aoe-model-tuning'
+    && byVerified.rows[0].verified === '2026-09-15' && byVerified.rows[byVerified.rows.length - 1].verified === '',
+    'verified 排序按 last_verified 倒序、行带 verified（缺的排最后）', JSON.stringify(byVerified && byVerified.rows.map(r => [r.id, r.verified])))
   const byCode = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, search: '507018' }))
   check(!!byCode && byCode.ok === true && byCode.total >= 1
     && byCode.rows.filter(r => r.id.indexOf('507018') >= 0).length >= 1,

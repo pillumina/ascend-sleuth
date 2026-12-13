@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:7bc78c8505ec)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:ebb2fbe09303)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:b1126436a18e)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:a96618e49f5b)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:7bc78c8505ec) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:ebb2fbe09303) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.20'
+    const PANEL_VERSION = '0.11.21'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:b1126436a18e) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:a96618e49f5b) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7634,17 +7634,19 @@ return {
       // 重读完成后的落点（公共）：更新读数与记忆缓存。force 表示动作（同步/保存）之后的
       // 刷新——动作改了仓库状态，15 秒记忆缓存必须作废。
       const finishShow = React.useCallback((id, payload, keepDraft) => {
-        if (id !== seq.n) return
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        if (id !== seqObj.n) return
         KB_SHOW_MEM = { at: Date.now(), sid: sessionId, payload: payload }
         adopt(payload, !!keepDraft); setLoading(false); setLoadError(null)
         setRefreshing(false); setRefreshError(null); setStaleAt(''); setPreAt('')
       }, [adopt, seq])
       const readFull = React.useCallback((id, withSkeleton, keepDraft) => {
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
         if (withSkeleton) setLoading(true)
         return host.call('ascend-kb-sync-show', { sessionId })
           .then((payload) => finishShow(id, payload, keepDraft))
           .catch((e) => {
-            if (id !== seq.n) return
+            if (id !== seqObj.n) return
             const msg = String((e && e.message) || e)
             // 手上已有读数（缓存先出的那次）：失败不清空页面，提示条给原因。
             if (withSkeleton) { setLoadError(msg); setLoading(false) }
@@ -7652,7 +7654,8 @@ return {
           })
       }, [sessionId, finishShow])
       const load = React.useCallback((silent, opts) => {
-        const id = ++seq.n
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        const id = ++seqObj.n
         const force = !!(opts && opts.force)
         // 15 秒内存缓存：切 tab 回来不重跑三个子进程。动作之后的刷新带 force，不作此捷径。
         if (!force && Date.now() - KB_SHOW_MEM.at < KB_SHOW_MEM_TTL
@@ -7667,7 +7670,7 @@ return {
         // 全量读数回来后这条让位。
         host.call('ascend-kb-sync-cached', { sessionId })
           .then((c) => {
-            if (id === seq.n && c && c.cached === true && c.at) setPreAt(String(c.at))
+            if (id === seqObj.n && c && c.cached === true && c.at) setPreAt(String(c.at))
           })
           .catch(() => { /* 没有缓存或快查失败：骨架照旧，不编「上次读数」 */ })
         readFull(id, true)
@@ -8257,7 +8260,7 @@ return {
 
     function KbEntryRow(props) {
       const e = props.entry
-      const last = e.score !== null && e.score !== undefined
+      const last = e.score !== null && e.score !== undefined || (props.dateKey === 'date' && e.date)
       return React.createElement('div', {
         className: 'sleu-kb-item', role: 'button', tabIndex: 0,
         onClick: props.onOpen,
@@ -8265,7 +8268,8 @@ return {
       },
         React.createElement('div', { className: 'sleu-kb-item-head' },
           React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
-          last ? React.createElement('span', { className: 'sleu-kb-item-score' }, Number(e.score).toFixed(2)) : null),
+          last ? React.createElement('span', { className: 'sleu-kb-item-score' },
+            props.dateKey === 'date' && e.date ? e.date : Number(e.score).toFixed(2)) : null),
         e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
         React.createElement('div', { className: 'sleu-kb-badges' },
           // 细分徽标（软件侧=框架，硬件侧=域）；hardware 条目的 category 承载的是域名
@@ -8291,6 +8295,7 @@ return {
       const [cat, setCat] = React.useState('')
       const [searchInput, setSearchInput] = React.useState('')
       const [searchQ, setSearchQ] = React.useState('')
+      const [sort, setSort] = React.useState('score')
       // 搜索去抖 250ms：host 端过滤，前端只管节流按键。
       React.useEffect(() => {
         const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
@@ -8298,17 +8303,18 @@ return {
       }, [searchInput])
       const [seq] = React.useState(() => ({ n: 0 }))
       const load = React.useCallback(() => {
-        const id = ++seq.n
-        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, domain: domain, sub: sub, category: cat })
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        const id = ++seqObj.n
+        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, domain: domain, sub: sub, category: cat, sort: sort })
           .then((payload) => {
-            if (id !== seq.n) return
+            if (id !== seqObj.n) return
             setData(payload); setLoading(false); setError(null)
           })
           .catch((e) => {
-            if (id !== seq.n) return
+            if (id !== seqObj.n) return
             setError(String((e && e.message) || e)); setLoading(false)
           })
-      }, [sessionId, page, searchQ, domain, sub, cat, seq])
+      }, [sessionId, page, searchQ, domain, sub, cat, sort, seq])
       React.useEffect(() => { load() }, [load])
       const [recent, setRecent] = React.useState(null)
       // 组头默认收起：会话内 state，不进 localStorage（容器刷新即回默认，保持简单）。
@@ -8551,9 +8557,15 @@ return {
           ? React.createElement(React.Fragment, null,
             React.createElement('div', { className: 'sleu-kb-group' },
               React.createElement('span', { className: 'sleu-kb-group-t' }, '全部条目'),
+              React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
+                'aria-label': '排序方式', value: sort,
+                onChange: (ev) => { setSort(ev.target.value); setPage(1) } },
+                React.createElement('option', { value: 'score' }, '评分 ↓'),
+                React.createElement('option', { value: 'time' }, '时间 ↓'),
+                React.createElement('option', { value: 'id' }, 'id ↑')),
               React.createElement('span', { className: 'sleu-kb-group-n' },
-                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条') + ' · 评分 ↓')),
-            rows.map(e => React.createElement(KbEntryRow, { key: e.id, entry: e, onOpen: () => openDetail(e.file, e.id) })),
+                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条'))),
+            rows.map(e => React.createElement(KbEntryRow, { key: e.id, entry: e, dateKey: sort === 'time' ? 'date' : '', onOpen: () => openDetail(e.file, e.id) })),
             rows.length === 0
               ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的条目。换个搜索词，或清掉筛选 chips。')
               : null,
@@ -8717,6 +8729,8 @@ return {
       },
         React.createElement('div', { className: 'sleu-kb-item-head' },
           React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
+          React.createElement('span', { className: 'sleu-kb-item-score' },
+            (props.dateKey === 'verified' && e.verified) ? e.verified : null),
           React.createElement('span', { className: 'sleu-kb-badge' }, e.type || '—')),
         e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
         e.summary ? React.createElement('div', { className: 'sleu-kb-item-title', style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 'var(--t-sm)' } }, e.summary) : null,
@@ -8737,23 +8751,25 @@ return {
       const [platform, setPlatform] = React.useState('')
       const [searchInput, setSearchInput] = React.useState('')
       const [searchQ, setSearchQ] = React.useState('')
+      const [sort, setSort] = React.useState('id')
       React.useEffect(() => {
         const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
         return () => clearTimeout(t)
       }, [searchInput])
       const [seq] = React.useState(() => ({ n: 0 }))
       const load = React.useCallback(() => {
-        const id = ++seq.n
-        host.call('ascend-ref-list', { sessionId: sessionId, page: page, search: searchQ, type: type, platform: platform })
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        const id = ++seqObj.n
+        host.call('ascend-ref-list', { sessionId: sessionId, page: page, search: searchQ, type: type, platform: platform, sort: sort })
           .then((payload) => {
-            if (id !== seq.n) return
+            if (id !== seqObj.n) return
             setData(payload); setLoading(false); setError(null)
           })
           .catch((e) => {
-            if (id !== seq.n) return
+            if (id !== seqObj.n) return
             setError(String((e && e.message) || e)); setLoading(false)
           })
-      }, [sessionId, page, searchQ, type, platform, seq])
+      }, [sessionId, page, searchQ, type, platform, sort, seq])
       React.useEffect(() => { load() }, [load])
 
       const [detail, setDetail] = React.useState(null)
@@ -8922,9 +8938,14 @@ return {
           ? React.createElement(React.Fragment, null,
             React.createElement('div', { className: 'sleu-kb-group' },
               React.createElement('span', { className: 'sleu-kb-group-t' }, '全部词条'),
+              React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
+                'aria-label': '排序方式', value: sort,
+                onChange: (ev) => { setSort(ev.target.value); setPage(1) } },
+                React.createElement('option', { value: 'id' }, 'id ↑'),
+                React.createElement('option', { value: 'verified' }, '验证时间 ↓')),
               React.createElement('span', { className: 'sleu-kb-group-n' },
-                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条') + ' · 按 id 排序')),
-            rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e,
+                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条'))),
+            rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e, dateKey: sort === 'verified' ? 'verified' : '',
               onOpen: () => openDetail(e.file || ('references/' + (e.type || '') + 's/' + e.id + '.yaml'), e.id.split('#')[0]) })),
             rows.length === 0
               ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的词条。换个搜索词，或清掉筛选 chips。')
