@@ -681,6 +681,22 @@ def search_row(row: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any
     data = dict_of(row.get("data"))
     experiment_id = str(row.get("experiment_id") or "")
     candidates = [item for item in (data.get("candidates") or []) if isinstance(item, dict)]
+    candidate_rows = []
+    for candidate in candidates:
+        item = {key: candidate.get(key) for key in ("arm", "run_id", "candidate_id", "text_digest", "mean_score")}
+        linked = {}
+        for event in rows:
+            if event.get("kind") != "proposal":
+                continue
+            proposal = dict_of(dict_of(event.get("data")).get("proposal"))
+            origin = dict_of(proposal.get("source"))
+            if (origin.get("experiment_id") == experiment_id and origin.get("run_id") == candidate.get("run_id")
+                    and origin.get("candidate_id") == candidate.get("candidate_id")
+                    and origin.get("text_digest") == candidate.get("text_digest")
+                    and origin.get("search_event_id") == row.get("event_id")):
+                linked[proposal["id"]] = {"id": proposal["id"], "summary": proposal.get("summary")}
+        item["linkedProposals"] = list(linked.values())
+        candidate_rows.append(item)
     return {
         "eventId": str(row.get("event_id") or ""),
         "at": str(row.get("at") or ""),
@@ -696,6 +712,7 @@ def search_row(row: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any
         "stopReason": text_of(data.get("stop_reason")),
         "algorithm": dict_of(data.get("algorithm")),
         "candidates": len(candidates),
+        "candidateRows": candidate_rows,
         "bestCandidateId": text_of(_primary_round(data).get("best_id")),
         "missing": missing_of(data),
         "source": source_of(data),

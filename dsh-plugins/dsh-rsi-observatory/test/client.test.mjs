@@ -532,3 +532,51 @@ test('交付验证标签区分未验证、新基线与代码变化', () => {
   assert.equal(text({ match: true, validation_applicable: false }), '验证状态未记录')
   assert.equal(text({ match: true }), '验证状态未记录')
 })
+
+test('Candidate 原文与生成入口传递固定来源，关联入口打开对应 Proposal', async () => {
+  const calls = []
+  let opened = ''
+  let n = 0
+  const React = { ...makeReact(), useState(value) { return [n++ === 0 ? 'E-search-1' : value, () => {}] } }
+  const { plugin } = loadPlugin({}, React)
+  const item = { run_id: 'EX/gepa', candidate_id: 'c1', text_digest: 'a'.repeat(64), mean_score: 0.8,
+    linkedProposals: [{ id: 'P-version', summary: '缓存修改' }] }
+  const tree = plugin.__test.SearchCandidates({ searches: [{ eventId: 'E-search-1', experimentId: 'EX', candidateRows: [item] }],
+    prep: async (action, payload) => { calls.push({ action, payload }); return { ok: true, instruction: '任务' } },
+    onOpenProposal: id => { opened = id } })
+  const buttons = []
+  function walk(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (node.type === 'button') buttons.push(node)
+    walk(node.children)
+  }
+  walk(tree)
+  buttons.find(b => textOf(b) === '查看原文').props.onClick()
+  buttons.find(b => textOf(b) === '生成 Proposal').props.onClick()
+  buttons.find(b => textOf(b).includes('查看已关联提案')).props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(opened, 'P-version')
+  assert.deepEqual(calls.map(c => c.action), ['candidate-read', 'candidate-proposal'])
+  for (const call of calls) {
+    assert.equal(call.payload.runId, 'EX/gepa')
+    assert.equal(call.payload.candidateId, 'c1')
+    assert.equal(call.payload.searchEventId, 'E-search-1')
+    assert.equal(call.payload.textDigest, item.text_digest)
+  }
+  assert.ok(textOf(tree).includes('算法搜索评分不等于正式 Proposal 验证结果'))
+})
+
+test('Proposal 来源入口携带完整来源，人工与归因无需搜索 Candidate', () => {
+  const { plugin } = loadPlugin()
+  const source = { kind: 'algorithm', experiment_id: 'EX', run_id: 'EX/gepa', candidate_id: 'c1',
+    text_digest: 'a'.repeat(64), search_event_id: 'E-source' }
+  let opened
+  const tree = plugin.__test.CandidateSource({ item: { proposalId: 'P-fixed', source }, onOpenCandidate: value => { opened = value } })
+  tree.children.find(child => child && child.type === 'button').props.onClick()
+  assert.equal(opened, source)
+  const manual = plugin.__test.CandidateSource({ item: { source: { kind: 'manual' } } })
+  const attribution = plugin.__test.CandidateSource({ item: { source: { kind: 'attribution' } } })
+  assert.ok(textOf(manual).includes('没有关联算法搜索候选'))
+  assert.ok(textOf(attribution).includes('来源：归因建议'))
+})

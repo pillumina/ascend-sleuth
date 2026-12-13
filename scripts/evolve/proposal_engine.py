@@ -98,9 +98,10 @@ def codec_errors(proposal: Proposal) -> List[str]:
 
 
 def proposal_from_draft(proposal_id: str, draft: Dict[str, Any],
-                        parent: Optional[str] = None, root: Optional[Path] = None) -> Proposal:
+                        parent: Optional[str] = None, root: Optional[Path] = None,
+                        store_base: Optional[Path] = None) -> Proposal:
     if root is not None:
-        return materialize_proposal(Path(root), proposal_id, draft, parent)
+        return materialize_proposal(Path(root), proposal_id, draft, parent, store_base=store_base)
     target = str(draft.get("target_kind") or "")
     if target not in TARGETS:
         raise ProposalError(f"unknown target_kind {target!r}")
@@ -140,6 +141,8 @@ class ProposalArchive:
                 if old != row:
                     raise ProposalError("registered proposal is immutable; derive a child proposal")
                 return
+            proposal.source = bind_candidate_source(store, proposal.source, proposal.target, proposal.component, require_digest=True)
+            row = proposal.to_dict()
             store.append("proposal", {"proposal": row}, proposal_id=proposal.id)
         else:
             self._store.append(proposal.to_dict())
@@ -207,7 +210,7 @@ class ProposalEngine:
         if proposal_id.startswith("P-") and suffix.isdigit():
             self._next = max(self._next, int(suffix) + 1)
         try:
-            proposal = proposal_from_draft(proposal_id, draft, parent=parent, root=root)
+            proposal = proposal_from_draft(proposal_id, draft, parent=parent, root=root, store_base=self.archive.path.parent)
         except ProposalError as exc:
             target = str(draft.get("target_kind") or "")
             proposal = Proposal(
@@ -281,6 +284,29 @@ class ProposalEngine:
         return loop.result()
 
 
+def bind_candidate_source(store, source, target=None, component=None, *, require_digest=False):
+    """Pin only a reference and the original text hash, leaving content/scores in search storage."""
+    source = dict(source)
+    keys = ("experiment_id", "run_id", "candidate_id")
+    if not any(source.get(key) for key in keys):
+        return source
+    if not all(isinstance(source.get(key), str) and source[key].strip() for key in keys):
+        raise ProposalError("candidate source experiment_id, run_id and candidate_id must be given together")
+    match = store.get_search_candidate(*(source[key] for key in keys), event_id=source.get("search_event_id"))
+    digest = match["candidate"].get("text_digest")
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ProposalError("original search candidate has no recorded content hash")
+    if require_digest and not source.get("text_digest"):
+        raise ProposalError("candidate source must pin its original text_digest")
+    if source.get("text_digest") and source["text_digest"] != digest:
+        raise ProposalError("original search candidate content hash changed")
+    search = match["search"]
+    if (target and search.get("target") != target) or (component and search.get("component") != component):
+        raise ProposalError("search candidate target/component differs from proposal")
+    source.update(kind="algorithm", text_digest=digest, search_event_id=match["event_id"])
+    return source
+
+
 def proposal_candidate(proposal: Proposal) -> Dict[str, Any]:
     """The execution input is derived, never a second stored patch."""
     from .candidate import validate_git_candidate
@@ -310,7 +336,7 @@ def proposal_from_record(record: Dict[str, Any]) -> Proposal:
 
 
 def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
-                         parent: Optional[str] = None) -> Proposal:
+                         parent: Optional[str] = None, store_base: Optional[Path] = None) -> Proposal:
     from .candidate import (commit_rev, capture_git_patch, inspect_git_patch,
                             create_workspace, rollback_workspace, validate_candidate)
     target = str(draft.get("target_kind") or "")
@@ -375,6 +401,9 @@ def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
             finally:
                 if work.exists():
                     rollback_workspace(root, work)
+    from .store import open_store
+    source = bind_candidate_source(open_store(store_base or (root / ".s2-replay/evolve")),
+                                   draft.get("source") or {"kind": "manual"}, target, component)
     # Names are labels; the immutable identity includes both base and exact patch bytes.
     version = hashlib.sha256((base + "\0" + digest).encode()).hexdigest()[:12]
     identity = name if name.endswith("-" + version) else name[:50] + "-" + version
@@ -382,7 +411,7 @@ def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
         summary=draft["summary"], artifact_kind=artifact_kind(target), draft={},
         artifact={"base_rev": base, "diff": patch, "sha256": digest,
                   "checks": info["checks"]}, parent=parent,
-        source=dict(draft.get("source") or {"kind": "manual"}),
+        source=source,
         expected=draft["expected"], risk=draft["risk"], rollback=draft["rollback"],
         evidence=list(draft.get("evidence") or []))
 

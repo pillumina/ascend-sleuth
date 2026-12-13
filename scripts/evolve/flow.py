@@ -37,7 +37,7 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
                  validation_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     root, output = Path(root), Path(output)
     if not proposal.artifact.get("sha256"):
-        registered = materialize_proposal(root, proposal.id, proposal.draft, proposal.parent)
+        registered = materialize_proposal(root, proposal.id, proposal.draft, proposal.parent, store_base=archive.path.parent)
         proposal.__dict__.update(registered.__dict__)
     archive.append(proposal, root=root)
     candidate = proposal_candidate(proposal)

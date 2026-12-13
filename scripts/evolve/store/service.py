@@ -100,6 +100,26 @@ class RSIStore:
                 if row.get("experiment_id") == experiment_id]
         return rows[-1] if rows else None
 
+    def get_search_candidate(self, experiment_id: str, run_id: str, candidate_id: str,
+                             event_id: Optional[str] = None) -> Dict[str, Any]:
+        """Resolve an original search candidate; never substitute a validation candidate."""
+        matches = []
+        for row in self.read("experiment"):
+            data = row.get("data") or {}
+            if row.get("experiment_id") != experiment_id or data.get("phase") != "search":
+                continue
+            if event_id and row.get("event_id") != event_id:
+                continue
+            for candidate in data.get("candidates") or []:
+                if (isinstance(candidate, dict) and candidate.get("candidate_id") == candidate_id
+                        and candidate.get("run_id") == run_id):
+                    matches.append({"candidate": candidate, "search": data, "event_id": row["event_id"]})
+        if not matches:
+            raise RSIStoreError(f"candidate {candidate_id!r} is not recorded under {experiment_id}/{run_id}")
+        if len(matches) != 1:
+            raise RSIStoreError("ambiguous search candidate; select its search event")
+        return matches[0]
+
     def get_proposal(self, proposal_id: str) -> Optional[Dict[str, Any]]:
         rows = [row for row in self.read("proposal")
                 if row.get("proposal_id") == proposal_id]

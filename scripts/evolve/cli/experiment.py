@@ -73,23 +73,12 @@ def _agent_draft_patch(path: str, target_override=None, component_override=None,
 
 
 def _search_candidate(store: RSIStore, experiment_id: str, run_id: str,
-                      candidate_id: str) -> Dict[str, Any]:
+                      candidate_id: str, event_id=None) -> Dict[str, Any]:
     """在搜索记录里按 (实验, 运行, 候选) 三元组取候选；取不到就是错误。"""
-    records = [row for row in store.read("experiment")
-               if row.get("experiment_id") == experiment_id
-               and (row.get("data") or {}).get("phase") == "search"]
-    if not records:
-        raise FlowError(f"no search record for experiment {experiment_id!r}")
-    # 同一实验可能有多次搜索（不同 run_id）；按候选的运行身份找，不默认取最后一条。
-    for row in records:
-        search = row.get("data") or {}
-        for item in search.get("candidates") or []:
-            if (isinstance(item, dict) and item.get("candidate_id") == candidate_id
-                    and item.get("run_id") == run_id):
-                return item
-    raise FlowError(
-        f"candidate {candidate_id!r} is not recorded under {experiment_id}/{run_id}"
-    )
+    try:
+        return store.get_search_candidate(experiment_id, run_id, candidate_id, event_id)["candidate"]
+    except ValueError as exc:
+        raise FlowError(str(exc)) from exc
 
 
 def _provenance(args: argparse.Namespace, proposal: Any,
@@ -104,8 +93,9 @@ def _provenance(args: argparse.Namespace, proposal: Any,
                 "must be given together"
             )
         store = RSIStore(store_base)
+        origin = proposal.source or {}
         item = _search_candidate(store, args.source_experiment_id,
-                                 args.source_run_id, args.source_candidate_id)
+                                 args.source_run_id, args.source_candidate_id, origin.get("search_event_id"))
         digest = item.get("text_digest")
         if not digest:
             raise FlowError(
@@ -113,7 +103,10 @@ def _provenance(args: argparse.Namespace, proposal: Any,
                 "cannot verify that draft.candidate matches it"
             )
         payload = proposal.candidate if isinstance(proposal.candidate, dict) else {}
-        if sha256_text(str(payload.get("new_text") or "")) != digest:
+        if origin.get("text_digest") and (origin.get("experiment_id"), origin.get("run_id"), origin.get("candidate_id")) != triple:
+            raise FlowError("source candidate differs from the immutable proposal origin")
+        actual_digest = origin.get("text_digest") if not payload else sha256_text(str(payload.get("new_text") or ""))
+        if actual_digest != digest:
             raise FlowError(
                 "draft.candidate content does not match the source search candidate"
             )
@@ -151,7 +144,7 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
             if args.source_experiment_id:
                 draft["source"] = {"kind": "algorithm", "experiment_id": args.source_experiment_id,
                     "run_id": args.source_run_id, "candidate_id": args.source_candidate_id}
-            proposal = materialize_proposal(Path(args.root), args.proposal_id or "P-manual", draft)
+            proposal = materialize_proposal(Path(args.root), args.proposal_id or "P-manual", draft, store_base=archive_path.parent)
             proposal.candidate = draft.get("candidate")
         validation_config = None
         if getattr(args, "validation_config", None):

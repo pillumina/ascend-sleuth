@@ -2234,8 +2234,10 @@ def _candidate_texts(node: Any, candidate_id: str, depth: int = 0) -> set:
         return set()
     found = set()
     if isinstance(node, dict):
+        if node.get("best_id") == candidate_id and isinstance(node.get("best_skill"), str) and node["best_skill"].strip():
+            found.add(node["best_skill"])
         if candidate_id in (node.get("id"), node.get("candidate_id")):
-            for key in ("text", "new_text", "best_skill"):
+            for key in ("text", "new_text", "best_skill", "skill"):
                 value = node.get(key)
                 if isinstance(value, str) and value.strip():
                     found.add(value)
@@ -2302,6 +2304,30 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
     if not candidate_id or len(candidate_id) > 64:
         return {"ok": False, "reason": "invalid_candidate_id",
                 "errors": ["候选 id 不合法"]}
+    source = None
+    metadata = {}
+    run_id = str(payload.get("runId") or "").strip()
+    if run_id:
+        from evolve.store import open_store
+        from evolve.proposal_engine import bind_candidate_source
+        try:
+            source = bind_candidate_source(open_store(base), {
+                "experiment_id": experiment_id, "run_id": run_id, "candidate_id": candidate_id,
+                "text_digest": expected, "search_event_id": payload.get("searchEventId")})
+            match = open_store(base).get_search_candidate(experiment_id, run_id, candidate_id, source["search_event_id"])
+        except ValueError as exc:
+            return {"ok": False, "errors": [str(exc)], "reason": "source_mismatch"}
+        item, search = match["candidate"], match["search"]
+        if payload.get("arm") and payload["arm"] != item.get("arm"):
+            return {"ok": False, "errors": ["候选 arm 与搜索记录不一致"], "reason": "source_mismatch"}
+        payload = dict(payload, arm=item.get("arm") or "")
+        target, component = search.get("target") or "", search.get("component") or ""
+        source_revision, expected = search.get("source_revision") or "", source["text_digest"]
+        arm_record = next((r for r in search.get("rounds", []) if r.get("run_id") == run_id), {})
+        algorithm = ({"id": arm_record.get("loop"), "version": arm_record.get("algorithm_version")}
+                     if arm_record else search.get("algorithm") or {})
+        metadata = {"source": source, "algorithm": algorithm, "searchScore": item.get("mean_score"),
+                    "searchScores": item.get("scores") or {}}
     state_path = _candidate_state(root, base, experiment_id)
     if state_path is None:
         return {"ok": False, "reason": "state_missing",
@@ -2349,19 +2375,78 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
         "target": target,
         "component": component,
         "candidateId": candidate_id,
+        **metadata,
+        "linkedProposals": _candidate_proposals(base, source) if source else [],
     }
+
+
+def _candidate_proposals(base, source):
+    if not source:
+        return []
+    unique = {}
+    for row, proposal in _proposal_rows(base):
+        origin = proposal.get("source") or {}
+        keys = ("experiment_id", "run_id", "candidate_id", "text_digest", "search_event_id")
+        if all(origin.get(key) == source.get(key) for key in keys):
+            unique[proposal["id"]] = {"id": proposal["id"], "summary": proposal.get("summary") or proposal["id"]}
+    return list(unique.values())
+
+
+def action_candidate_proposal(root, base, payload):
+    candidate = action_candidate_read(root, base, payload)
+    if not candidate.get("ok"):
+        return candidate
+    if not candidate.get("source"):
+        return {"ok": False, "errors": ["请明确选择已记录的搜索 run 与原始候选，不能只按候选名生成提案"]}
+    return action_proposal_task(root, base, {
+        "name": payload.get("name") or "Candidate " + candidate["candidateId"],
+        "requirement": payload.get("requirement") or "根据原始搜索候选生成实际仓库修改，并完成必要检查。搜索评分不能替代正式验证。",
+        "target": candidate["target"], "component": candidate["component"],
+        "source": candidate["source"],
+    })
+
+
+def action_proposal_candidate(root, base, payload):
+    from evolve.store import open_store
+    from evolve.proposal_engine import bind_candidate_source
+    try:
+        row, proposal = _proposal_for_validation(base, payload)
+        origin = proposal.get("source") or {}
+        if not any(origin.get(k) for k in ("experiment_id", "run_id", "candidate_id")):
+            return {"ok": True, "source": None, "note": "此提案没有搜索 Candidate 来源"}
+        source = bind_candidate_source(open_store(base), origin, proposal.get("target"), proposal.get("component"), require_digest=True)
+        result = action_candidate_read(root, base, _candidate_query(source))
+        match = open_store(base).get_search_candidate(source["experiment_id"], source["run_id"], source["candidate_id"], source["search_event_id"])
+        item, search = match["candidate"], match["search"]
+        arm = next((r for r in search.get("rounds", []) if r.get("run_id") == source["run_id"]), {})
+        return {"ok": True, "source": source, "text": result.get("text") if result.get("ok") else None,
+                "warning": "；".join(result.get("errors") or []),
+                "algorithm": ({"id": arm.get("loop"), "version": arm.get("algorithm_version")} if arm else search.get("algorithm") or {}),
+                "searchScore": item.get("mean_score"), "searchScores": item.get("scores") or {},
+                "linkedProposals": _candidate_proposals(base, source)}
+    except (ValueError, OSError) as exc:
+        return {"ok": False, "errors": [str(exc)]}
+
+
+def _candidate_query(source):
+    return {"experimentId": source["experiment_id"], "runId": source["run_id"],
+            "candidateId": source["candidate_id"], "textDigest": source["text_digest"],
+            "searchEventId": source.get("search_event_id")}
 
 
 def action_candidate_fork(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     candidate = action_candidate_read(root, base, payload)
     if not candidate.get("ok"):
         return candidate
+    if candidate.get("source"):
+        payload = dict(payload, target=candidate["target"], component=candidate["component"],
+                       textDigest=candidate["textDigest"])
     if not payload.get("textDigest"):
         return {"ok": False, "errors": ["缺少记录的候选摘要，无法验证版本"]}
     if payload.get("component") not in REGIONS or REGIONS[payload["component"]].target_kind != payload.get("target"):
         return {"ok": False, "errors": ["候选目标与区域不匹配"]}
     parent = {key: payload.get(key) for key in
-              ("experimentId", "candidateId", "arm", "target", "component", "sourceRevision")}
+              ("experimentId", "runId", "searchEventId", "candidateId", "arm", "target", "component", "sourceRevision")}
     parent["textDigest"] = candidate["textDigest"]
     return {"ok": True, "draftPatch": {
         "experimentName": "", "target": payload["target"], "component": payload["component"],
@@ -2934,6 +3019,19 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
             constraints={"requirement": requirement, "proposal_name": name})
     except Exception as exc:
         return {"ok": False, "errors": ["提案合同读取失败：" + str(exc)]}
+    candidate_origin = None
+    if payload.get("source"):
+        from evolve.proposal_engine import bind_candidate_source
+        from evolve.store import open_store
+        try:
+            candidate_origin = bind_candidate_source(open_store(base), payload["source"], target, component, require_digest=True)
+            if not candidate_origin.get("candidate_id"):
+                return {"ok": False, "errors": ["Candidate 来源必须包含完整实验、运行和候选引用"]}
+            original = action_candidate_read(root, base, _candidate_query(candidate_origin))
+            if not original.get("ok"):
+                return original
+        except ValueError as exc:
+            return {"ok": False, "errors": [str(exc)]}
     previous = _latest_proposal(base, proposal_id)
     if payload.get("proposalId") and previous is None:
         return {"ok": False, "errors": ["父提案不存在；请刷新后重选"]}
@@ -2962,7 +3060,14 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     request["workspace"] = str(bundle / "worktree")
     request["parentProposalId"] = str(payload.get("proposalId") or "") or None
     git(root, "worktree", "add", "--detach", request["workspace"], request["base_rev"])
+    if candidate_origin:
+        request["source"] = candidate_origin
+        request["candidateStatePath"] = str((root / original["statePath"]).resolve())
     instruction = _task_instruction(request, contract, attribution)
+    if candidate_origin:
+        instruction += "\n\n原始搜索 Candidate 引用：" + json.dumps(candidate_origin, ensure_ascii=False)
+        instruction += "\n从已有 state 读取原文并按 run/arm 定位、核对 text_digest：" + request["candidateStatePath"]
+        instruction += "\n原文是修改依据，搜索评分不是正式验证结果。不要替换来源引用或原始内容哈希。"
     atomic_write_text(bundle / "request.json", json.dumps(request, ensure_ascii=False, indent=2) + "\n")
     atomic_write_text(bundle / "AGENT-TASK.md", instruction)
     return {
@@ -3040,11 +3145,15 @@ def action_proposal_import(root: Path, base: Path, payload: Dict[str, Any]) -> D
     if not request.get("base_rev") or not request.get("workspace"):
         return {"ok": False, "errors": ["旧任务没有固定 Git 基线和隔离工作区；请重新生成任务"]}
     draft.update(base_rev=request["base_rev"], workspace=request["workspace"],
-        source={"kind": "attribution" if request.get("attribution") else "manual",
+        source=request.get("source") or {"kind": "attribution" if request.get("attribution") else "manual",
                 "task_id": task_id, "attribution": request.get("attribution")})
+    if request.get("source"):
+        original = action_candidate_read(root, base, _candidate_query(request["source"]))
+        if not original.get("ok"):
+            return original
     try:
         proposal = proposal_from_draft(proposal_id, draft,
-            parent=request.get("parentProposalId"), root=root)
+            parent=request.get("parentProposalId"), root=root, store_base=base)
         proposal_id = proposal.id
     except Exception as exc:
         return {"ok": False, "errors": ["实际补丁校验失败：" + str(exc)]}
@@ -3442,6 +3551,8 @@ ACTIONS = {
     "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
     "candidate-read": action_candidate_read,
+    "candidate-proposal": action_candidate_proposal,
+    "proposal-candidate": action_proposal_candidate,
     "candidate-fork": action_candidate_fork,
     "validation-save": action_validation_save,
     "validation-task": action_validation_task,

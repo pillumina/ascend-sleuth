@@ -698,6 +698,89 @@ window.__ModuleLoader__.load({
       return Object.assign(base, initial && typeof initial === 'object' ? initial : {})
     }
 
+    function SearchCandidates(props) {
+      const [selected, setSelected] = React.useState('')
+      const [candidate, setCandidate] = React.useState(null)
+      const [task, setTask] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const searches = props.searches || []
+      React.useEffect(function () {
+        const origin = props.initialSource
+        if (!origin || !origin.search_event_id) return
+        setSelected(origin.search_event_id)
+        const originalSearch = searches.find(function (item) { return item.eventId === origin.search_event_id })
+        const original = originalSearch && (originalSearch.candidateRows || []).find(function (item) {
+          return item.run_id === origin.run_id && item.candidate_id === origin.candidate_id && item.text_digest === origin.text_digest
+        })
+        if (original) act('candidate-read', original, originalSearch)
+      }, [props.initialSource])
+      React.useEffect(function () {
+        if (!props.initialSource || !candidate) return
+        const section = document.querySelector('[aria-label="算法候选"]')
+        if (section) section.scrollIntoView({ block: 'start' })
+      }, [candidate])
+      const search = searches.find(function (s) { return s.eventId === selected })
+      function act(action, item, selectedSearch) {
+        const context = selectedSearch || search
+        setCandidate(null); setTask(null); setBusy(true); setError('')
+        props.prep(action, { experimentId: context.experimentId, runId: item.run_id,
+          candidateId: item.candidate_id, searchEventId: context.eventId, textDigest: item.text_digest }).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '候选读取失败'))
+          if (action === 'candidate-proposal') { setTask(data); if (props.onRefresh) props.onRefresh() }
+          else setCandidate(data)
+        }).catch(function (e) { setError(String(e.message || e)) }).finally(function () { setBusy(false) })
+      }
+      if (!search) return h('ul', { class: 'rsi-list' }, searches.map(function (item) {
+        return h('li', { key: item.eventId }, h('strong', null, traceTitle(item)),
+          h('button', { class: 'rsi-btn', onClick: function () { setSelected(item.eventId); setCandidate(null); setTask(null) } }, '查看算法候选'))
+      }))
+      return h('section', { 'aria-label': '算法候选' },
+        h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { setSelected(''); setCandidate(null); setTask(null) } }, '返回搜索列表'),
+        h('h4', null, traceTitle(search)),
+        h('p', { class: 'rsi-hint' }, '算法搜索评分不等于正式 Proposal 验证结果。生成提案会创建 Agent 修改任务。'),
+        (search.candidateRows || []).map(function (item) {
+          return h('div', { class: 'rsi-card', key: item.run_id + '/' + item.candidate_id },
+            h('strong', null, item.candidate_id),
+            h('p', { class: 'rsi-meta' }, item.run_id + ' · 搜索评分：' + (item.mean_score === null || item.mean_score === undefined ? '未知' : item.mean_score)),
+            h('button', { class: 'rsi-btn', disabled: busy || !item.text_digest, onClick: function () { act('candidate-read', item) } }, '查看原文'),
+            h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !item.text_digest, onClick: function () { act('candidate-proposal', item) } }, '生成 Proposal'),
+            (item.linkedProposals || []).map(function (p) { return h('button', { class: 'rsi-btn', key: p.id, onClick: function () { props.onOpenProposal(p.id) } }, '查看已关联提案：' + (p.summary || p.id)) }))
+        }),
+        candidate ? h('details', { class: 'rsi-fold', open: true }, h('summary', null, '原始 Candidate：' + candidate.candidateId),
+          h('p', null, '算法：' + ((candidate.algorithm || {}).id || '未知') + ' · 搜索评分：' + (candidate.searchScore === null || candidate.searchScore === undefined ? '未知' : candidate.searchScore)),
+          h('pre', { class: 'rsi-code' }, candidate.text)) : null,
+        task ? h(AgentAction, { instruction: task.instruction, root: props.root }) : null,
+        error ? h(ErrorBox, { message: error }) : null)
+    }
+
+    function CandidateSource(props) {
+      const [data, setData] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const origin = props.item.source || {}
+      React.useEffect(function () {
+        if (!origin.candidate_id) return undefined
+        let alive = true
+        props.prep('proposal-candidate', { proposalId: props.item.proposalId }).then(function (result) {
+          if (!result || result.ok === false) throw new Error(errorText(result, '来源无法核对'))
+          if (alive) setData(result)
+        }).catch(function (e) { if (alive) setError(String(e.message || e)) })
+        return function () { alive = false }
+      }, [props.item.proposalId])
+      if (!origin.candidate_id) return h('p', { class: 'rsi-hint' }, origin.kind === 'attribution'
+        ? '来源：归因建议，没有关联算法搜索候选。' : '没有关联算法搜索候选；验证输入仍由固定补丁产生。')
+      return h('section', { class: 'rsi-card' }, h('h3', { class: 'rsi-h3' }, 'Candidate 来源'),
+        h('p', null, origin.candidate_id + ' · ' + origin.experiment_id + ' · ' + origin.run_id),
+        h('button', { class: 'rsi-btn', onClick: function () { props.onOpenCandidate(origin) } }, '查看原始搜索 Candidate'),
+        data ? h('div', null,
+          h('p', { class: 'rsi-hint' }, '算法：' + ((data.algorithm || {}).id || '未知') + ' · 搜索评分：' + (data.searchScore === null || data.searchScore === undefined ? '未知' : data.searchScore) + '。此分数不代表正式验证结果。'),
+          data.warning ? h(ErrorBox, { message: data.warning }) : null,
+          h('details', { class: 'rsi-fold' }, h('summary', null, '原文与来源哈希'),
+            h('p', { class: 'rsi-meta' }, origin.text_digest || '哈希未记录'),
+            h('pre', { class: 'rsi-code' }, data.text === null ? '原始正文不可用，未用其他候选代替。' : data.text))) : null,
+        error ? h(ErrorBox, { message: error }) : null)
+    }
+
     function ExplorePanel(props) {
       const boot = props.boot || null
       const [view, setView] = React.useState('new')
@@ -1063,13 +1146,9 @@ window.__ModuleLoader__.load({
                   h('h3', { class: 'rsi-h3' }, '最近产出的 Trace'),
                   h('p', { class: 'rsi-hint' }, '执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。'),
                   (props.list && props.list.searches || []).length
-                    ? h('ul', { class: 'rsi-list' }, (props.list.searches || []).slice(0, 6).map(function (item) {
-                      return h('li', { key: item.eventId },
-                        h('strong', null, traceTitle(item)),
-                        h('span', { class: 'rsi-meta' }, ' · ' + shortId(item.runId || item.experimentId, 22)),
-                        h('div', { class: 'rsi-meta' },
-                          formatAt(item.at) + ' · ' + (item.stopReason ? '停止：' + item.stopReason : '停止原因未记录')))
-                    }))
+                    ? h(SearchCandidates, { searches: props.list.searches, prep: props.prep,
+                      initialSource: props.initialCandidateSource, onOpenProposal: props.onOpenProposal,
+                      onRefresh: props.onRefresh, root: props.source && (props.source.root || (props.source.base || '').replace(/[\\/]\.s2-replay[\\/].*$/, '')) })
                     : h(Empty, { text: '还没有搜索记录。' })))))
     }
 
@@ -1713,7 +1792,7 @@ window.__ModuleLoader__.load({
       if (!item) return h(Empty, { text: '先在上面的提案列表里选一条。' })
       const records = item.records || []
       const source = item.source || {}
-      const sourceText = Object.keys(source).filter(function (key) { return source[key] })
+      const sourceText = source.kind === 'algorithm' ? '算法搜索候选（见 Candidate 来源）' : Object.keys(source).filter(function (key) { return source[key] })
         .map(function (key) { return key + '=' + source[key] }).join(' · ')
       const attribution = item.workbench && item.workbench.attribution
       const missing = []
@@ -2017,6 +2096,7 @@ window.__ModuleLoader__.load({
             onVerify: function () { if (props.onVerify) props.onVerify(detail) },
             onDerive: function () { setForm({ name: detail.name, requirement: '', target: detail.target, component: detail.component, attributionId: '', proposalId: detail.proposalId }); setMode('generate') },
           }) : null,
+          detail && detail.proposalId === selectedId ? h(CandidateSource, { key: 'source-' + selectedId, item: detail, prep: props.prep, onOpenCandidate: props.onOpenCandidate }) : null,
           h(ProposalDetail, { item: (detail && detail.proposalId === selectedId) ? detail : current }))
       } else {
         body = h('div', null,
@@ -2500,6 +2580,8 @@ window.__ModuleLoader__.load({
       const [preps, setPreps] = React.useState([])
       const [prepsError, setPrepsError] = React.useState('')
       const [validationPackages, setValidationPackages] = React.useState([])
+      const [candidateSource, setCandidateSource] = React.useState(null)
+      const [sourceProposal, setSourceProposal] = React.useState('')
       const [restoreDraft, setRestoreDraft] = React.useState(null)
       const [restoreExplorePackage, setRestoreExplorePackage] = React.useState(null)
       const [restoreValidation, setRestoreValidation] = React.useState(null)
@@ -2569,6 +2651,8 @@ window.__ModuleLoader__.load({
             sessionId: sessionId, prep: prep, boot: boot, bootError: bootError,
             list: list, source: source, preps: preps, prepsError: prepsError,
             initialDraft: restoreDraft,
+            initialCandidateSource: candidateSource,
+            onOpenProposal: function (id) { setSourceProposal(id); setTab('proposal') },
             initialPackage: restoreExplorePackage,
             onConsumeRestore: function () {
               setRestoreDraft(null)
@@ -2582,6 +2666,8 @@ window.__ModuleLoader__.load({
         }
         if (tab === 'proposal') {
           return h(ProposalPanel, {
+            key: sourceProposal || 'proposal', initialProposalId: sourceProposal, initialMode: sourceProposal ? 'detail' : undefined,
+            onOpenCandidate: function (origin) { setCandidateSource(origin); setTab('explore') },
             sessionId: sessionId, rpc: rpc, prep: prep, boot: boot,
             proposals: proposals || [], proposalsError: proposalsError,
             refreshKey: refreshTick, onRefresh: refresh, source: source,
@@ -2704,7 +2790,7 @@ window.__ModuleLoader__.load({
 
     plugin.__test = {
       TABS, Page, ExplorePanel, AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
-      ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, DiffView, diffFiles, SampleChecks,
+      ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, CandidateSource, SearchCandidates, DiffView, diffFiles, SampleChecks,
       AgentAction, AgentStatus, ScoringCard, Tip, Field, deliveryValidationText,
       decisionLabel, decisionTone, statusLabel, purposeLabel, roleLabel, targetLabel, gapLabel,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,

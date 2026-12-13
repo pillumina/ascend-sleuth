@@ -34,7 +34,7 @@ const PREP_ACTIONS = new Set([
   'attribution-prepare',
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
-  'runs', 'candidate-read', 'candidate-fork', 'validation-save', 'validation-task',
+  'runs', 'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
   'validation-read', 'validation-finalize',
 ])
 const DEFAULT_CACHE_TTL_MS = 30000
