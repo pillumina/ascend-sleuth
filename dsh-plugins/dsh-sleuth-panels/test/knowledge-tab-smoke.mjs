@@ -195,7 +195,7 @@ function selectsOf(tree) {
 }
 function findByProp(tree, prop, value) {
   let hit = null
-  walk(tree, el => { if (el.props && String(el.props[prop]) === String(value)) hit = el })
+  walk(tree, el => { if (el.props && String(el.props[prop]) === value) hit = el })
   return hit
 }
 function hasClass(tree, cls) {
@@ -2458,7 +2458,7 @@ section('[知识库 · host] 条目视图端点：解析 .list、域/细分筛�
   const host = await bootHost(defaultPlan(), fakeFs)
   const value = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1 }))
   check(!!value && value.ok === true && value.count === 4,
-    'entries-list 解析 .list 得 4 条（跨分片去重按 id）', JSON.stringify(value && value.count))
+    'entries-list 解析 .list（跨分片去重按 id）', JSON.stringify({ count: value && value.count, ok: value && value.ok, msg: value && value.message }))
   check(!!value && Array.isArray(value.rows) && value.rows[0].id === 'H-1'
     && value.rows[0].ns === 'power' && value.rows[0].domain === 'hardware',
     '默认评分倒序：最高分在前', JSON.stringify(value && value.rows && value.rows[0]))
