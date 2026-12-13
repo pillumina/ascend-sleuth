@@ -92,7 +92,7 @@ role: maintainer / signal-only / off（来源：...）
 |---|---|---|
 | 确定性代码 bug | 回归测试 + PR | 直接修，不产 EV 卡、不跑实验 |
 | 内容缺口 | to-reference / to-postmortem / issue-ingest | 内容 skill |
-| 行为质量 | 实验提案 → experiment → decision → PR | 用户显式发起，见 /skill:self-evolve |
+| 行为质量 | 实验提案 → experiment → decision → PR | 用户显式发起，见 /self-evolve |
 | 高风险改动 | 轻量 EV 卡作为授权记录 | 人审触发，不替代实验/PR |
 | 体验/质量反馈 | skill-review 的输入 | 累积观察 |
 

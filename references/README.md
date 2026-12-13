@@ -43,7 +43,7 @@ status: active | pending-review | deprecated | draft   # 新产出即 active（P
 - to-reference 产出 `status: active` 词条 → 随 PR 提交 → **PR review 即审核闸门，合入即生效**（进入诊断上下文）；
 - 未合入的 PR 分支不 main，天然不进诊断上下文——安全性由"合入动作"承担，无 draft 中间态；
 - **深审门槛在产出时满足**：case-derived + methodology 需 ≥3 条 case 引用（`verify_references.py` 强制，CI 把关，产出时不达标 PR 直接红）；
-- 遗留 draft（修订 3 前产出）：`/skill:knowledge-groom` R1 按需清理（accept 改 active / adjust / reject）；
+- 遗留 draft（修订 3 前产出）：`/knowledge-groom` R1 按需清理（accept 改 active / adjust / reject）；
 - 修订 active 词条 = 修改已生效知识 → **kb/high-risk 双签**。
 
 ## 来源类型（trust ladder）
@@ -118,6 +118,6 @@ status: active | pending-review | deprecated | draft   # 新产出即 active（P
 `build_procedure_index.py --check`（流程索引新鲜度 **且可解析**——只比文本的自证式校验发现不了结构损坏，已踩过）+
 `build_error_gap_index.py --check`（错误码缺口索引新鲜度）。
 
-**修订走 PR**（ADR-0008 §1.7）：内容修订 active 词条 = 修改已生效知识 → **methodology 模板 + `kb/high-risk` 双签**（小修直接改 YAML + PR；大修用 `/skill:to-reference --update <ref-id>`）。
+**修订走 PR**（ADR-0008 §1.7）：内容修订 active 词条 = 修改已生效知识 → **methodology 模板 + `kb/high-risk` 双签**（小修直接改 YAML + PR；大修用 `/to-reference --update <ref-id>`）。
 
 **维护约定——词条零注释**：词条 YAML 是给 agent 消费的数据，**不得含任何 `#` 注释行**（语义解释只在本 README / ADR-0008 / SKILL.md 文档层）。新增词条后 `grep -c "#" <file>` 应为 0。

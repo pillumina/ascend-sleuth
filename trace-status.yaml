@@ -21,7 +21,7 @@ status:
     color: var(--c-blue)
     accent: var(--acc-blue)
     order: 10
-    resumable: true          # 可被 /skill:resume-diagnosis 续接
+    resumable: true          # 可被 /resume-diagnosis 续接
     terminal: false
     meaning: 诊断尚未给出结论，或结论已给但用户在跟进
     when_to_set: 诊断开始时写入；续接时刷新 updated_at 但不改状态

@@ -928,7 +928,7 @@
               <span class="chat-ro">只读</span>
             </div>
             <div class="chat-body">
-              <div class="bubble demo-item" data-t="0.3"><b class="cmd">/skill:diagnose</b>客户推理时报错：
+              <div class="bubble demo-item" data-t="0.3"><b class="cmd">/diagnose</b>客户推理时报错：
 ERR00100 PTA call acl api failed, error code is 507015
 fault kernel_name=QuantBatchMatMulV3_NZ_NZ_int8_int8_fp16_high_performance_21
 <span class="ctx">平台 310P · vllm-ascend 0.22.1 · 模型 Qwen3.6-27B-W8A8</span></div>
@@ -953,7 +953,7 @@ fault kernel_name=QuantBatchMatMulV3_NZ_NZ_int8_int8_fp16_high_performance_21
             <div class="composer">
               <div class="copilot"><span class="pulse"></span>诊断完成 · 候选 1/1 · 已给出修复方案<span class="sp">查看轨迹 ↗</span></div>
               <div class="input two">
-                <div class="input-top"><span class="pill">/skill:diagnose</span><span class="ph">描述症状，或粘贴日志片段…</span></div>
+                <div class="input-top"><span class="pill">/diagnose</span><span class="ph">描述症状，或粘贴日志片段…</span></div>
                 <div class="input-foot"><span class="tool">＋</span><span class="mode">Workspace Write</span><span class="model">DeepSeek-V4-Flash · High</span><span class="send">↑</span></div>
               </div>
             </div>
@@ -984,7 +984,7 @@ fault kernel_name=QuantBatchMatMulV3_NZ_NZ_int8_int8_fp16_high_performance_21
           </div>
           <div class="term">
             <div class="term-head"><span>然后，跑一次诊断</span><span class="copy"><button type="button" class="copy-btn" data-copy="cmd-diag" aria-label="复制诊断请求示例">复制</button><span class="tip" role="status"></span></span></div>
-<pre id="cmd-diag"><span class="p">/skill:diagnose</span>
+<pre id="cmd-diag"><span class="p">/diagnose</span>
 
 客户 A5-950 训练在 step ~3000 hang，all_to_all timeout，
 world_size=128。框架 mindspeed-llm 2.5.0。报错栈尾：
@@ -1118,7 +1118,7 @@ world_size=128。框架 mindspeed-llm 2.5.0。报错栈尾：
 
       <div class="cli">
         <div class="cli-bar"><span>Claude Code · Codex</span><span class="cli-tag">skill</span><span class="cli-note">无面板，直接在命令行调用</span></div>
-<pre><span class="p">$</span> /skill:diagnose
+<pre><span class="p">$</span> /diagnose
 <span class="c">客户推理报错 507015，310P，vllm-ascend 0.22.1，CANN 9.1.0.beta1</span>
 → 路由 inference/vllm-ascend/interrupt
 → 候选 VLLM-ASC-10122 · 版本低于 9.1.0.beta2
@@ -1214,11 +1214,11 @@ world_size=128。框架 mindspeed-llm 2.5.0。报错栈尾：
           <div class="sed-node"><b>诊断轨迹</b><em>traces/&lt;session&gt;.yaml</em></div>
           <div class="sed-arrow">→</div>
           <div class="sed-branch">
-            <div class="sed-card"><span class="sed-skill">/skill:to-postmortem</span><b>case 草稿</b><p>症状、检查、根因、修复</p></div>
-            <div class="sed-card"><span class="sed-skill">/skill:to-reference</span><b>先验词条</b><p>错误码、平台事实、方法</p></div>
+            <div class="sed-card"><span class="sed-skill">/to-postmortem</span><b>case 草稿</b><p>症状、检查、根因、修复</p></div>
+            <div class="sed-card"><span class="sed-skill">/to-reference</span><b>先验词条</b><p>错误码、平台事实、方法</p></div>
           </div>
           <div class="sed-arrow">→</div>
-          <div class="sed-card groom"><span class="sed-skill">/skill:knowledge-groom</span><b>每周转正</b><p>审草稿、合并变体、升格</p></div>
+          <div class="sed-card groom"><span class="sed-skill">/knowledge-groom</span><b>每周转正</b><p>审草稿、合并变体、升格</p></div>
         </div>
       </div>
 

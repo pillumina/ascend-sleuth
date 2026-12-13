@@ -363,7 +363,7 @@ def evaluate(root: Path):
         findings.append({"level": "fail", "face": "新鲜度", "id": "evolve_check_stale",
                          "title": "收尾断档：最近一次 evolve-check 距今过久",
                          "reading": f"{age_ev} 天前（上限 {lim_ev} 天）",
-                         "action": "运行一轮内容流程，或做一次全库观测轮（/skill:self-evolve）"})
+                         "action": "运行一轮内容流程，或做一次全库观测轮（/self-evolve）"})
     if isinstance(age_card, int) and isinstance(lim_card, (int, float)) and age_card > lim_card:
         findings.append({"level": "fail", "face": "新鲜度", "id": "no_new_cards",
                          "title": "产卡停滞",

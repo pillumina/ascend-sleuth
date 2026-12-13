@@ -8,7 +8,7 @@
 
 ## 2 前置条件
 
-分工一句话：接管与落位是脚本的机械动作，恢复现场与继续定位是 `/skill:resume-diagnosis` 的动作。交接包不试图「读懂」这次诊断，它只保证两件事——该在的东西都在，不在的东西被点名。
+分工一句话：接管与落位是脚本的机械动作，恢复现场与继续定位是 `/resume-diagnosis` 的动作。交接包不试图「读懂」这次诊断，它只保证两件事——该在的东西都在，不在的东西被点名。
 
 - 产出侧要有一单可导出的会话（`python3 scripts/export_trace.py --list` 看哪些会话可以导出）。
 - 接收侧要有 `scripts/import_trace.py`。
@@ -139,7 +139,7 @@ python3 scripts/import_trace.py <包> --dry-run     # 只校验，不落位
 
 ### 接手方怎么用
 
-落位之后是 `/skill:resume-diagnosis` 的常规续接，唯一多出来的一步是读 `traces/handoff/<session_id>.yaml`（外来单才有）：交接意图、上家的待补材料、缺件清单。它的取值口径写在 `skills/resume-diagnosis/SKILL.md`。
+落位之后是 `/resume-diagnosis` 的常规续接，唯一多出来的一步是读 `traces/handoff/<session_id>.yaml`（外来单才有）：交接意图、上家的待补材料、缺件清单。它的取值口径写在 `skills/resume-diagnosis/SKILL.md`。
 
 面板上，问题卡片展开后有「导出交接包」——它是直接动作（面板调脚本、就地回报路径与清单），与卡片上其余按钮「生成一条复制到对话的指令」不同：导出只读 trace 与证据，落一个 `traces/exports/` 下的运行时件，不动知识库、不改 trace 内容，删掉目录即撤销。同一行还有交接意图的三选一（默认「继续定位」）。
 

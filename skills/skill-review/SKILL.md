@@ -17,9 +17,9 @@ disable-model-invocation: true
 ## 何时用
 
 > **不由内容流程自动触发**：issue-ingest / to-postmortem / to-reference / knowledge-groom 的收尾走的是
-> `/skill:evolve-check`（轻量，无信号即止）；`evolve-check` 只**累积**体验信号、不跑本协议。
+> `/evolve-check`（轻量，无信号即止）；`evolve-check` 只**累积**体验信号、不跑本协议。
 > 本协议只有三条触发路径：**用户显式要求** / **`self-evolve` 深度轮按目标转接** / **大改某个 skill 之后**（建议，非强制）。
-> **本地执行说明**：本 skill 标记 `disable-model-invocation: true`——skill 工具加载会报 "not available for model invocation"，这是预期。用户显式要求审视某个 skill 时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/skill:skill-review` 直接触发。
+> **本地执行说明**：本 skill 标记 `disable-model-invocation: true`——skill 工具加载会报 "not available for model invocation"，这是预期。用户显式要求审视某个 skill 时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/skill-review` 直接触发。
 
 - 用户问"这个 skill 用起来怎么样 / 是不是很机械 / 哪里别扭"；
 - 大改某个 skill 之后（golden 全绿但体感变差——正确性回归测不出体验退化）；
@@ -128,7 +128,7 @@ python3 scripts/audit_skill_cost.py --skill <name> --dups   # 常驻/按需/重�
 
 - **报告** → `proposals/reviews/skill-review-<skill>-<yyyy-mm-dd>.md`（本地留存，不进 git）：
   每个视角一节（做了什么 / 样本量 / 观察 / 判断 / 建议），末节"结论与优先级"（按"用户可感知程度 × 修复成本"排序）；
-- 有**具体可执行**的改进 → 走 `/skill:evolve-check` 第 3 步的同一条链：`python3 scripts/evolve_intake.py record …`；
+- 有**具体可执行**的改进 → 走 `/evolve-check` 第 3 步的同一条链：`python3 scripts/evolve_intake.py record …`；
 - **不把数字型"基线"写进 skill 文本**——基线随 skill 变更过期，只进报告。
 
 ## 与既有机制的关系
