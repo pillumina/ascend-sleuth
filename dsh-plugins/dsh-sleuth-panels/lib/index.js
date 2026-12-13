@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:263821d0b23c)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:3caa2ab7f2a0)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:263821d0b23c) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:3caa2ab7f2a0) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.21'
+    const PANEL_VERSION = '0.11.22'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3562,15 +3562,25 @@ return {
           || e.symptoms.toLowerCase().indexOf(q) >= 0
           || e.sig.toLowerCase().indexOf(q) >= 0)
       }
-      // 排序：score（默认）/ time（git 最后改动↓，行带 date）/ id↑。git 读不到时
-      // time 退化为 id 序、行不带 date——不编日期。次级键 id↑ 保证翻页顺序稳定。
+      // 排序：键（score/time/id）与方向（desc 默认随键 / asc 用户可选）分离；
+      // 缺席值（无日期、无评分）恒排最后——与方向无关。git 读不到时 time 的日期
+      // 全空，行不带 date——不编日期。次级键 id 保证翻页顺序稳定。
       const sort = String((args && args.sort) || 'score')
+      const order = String((args && args.order) || 'desc')
+      const mul = order === 'asc' ? 1 : -1
       let dateMap = null
-      if (sort === 'time') {
-        dateMap = await kbEntryDatesOf(repoCwd, r.fingerprint || '')
-        rows = rows.slice().sort((a, b) => ((dateMap[b.file] || 0) - (dateMap[a.file] || 0))
-          || (a.id < b.id ? -1 : 1))
-      }
+      if (sort === 'time') dateMap = await kbEntryDatesOf(repoCwd, r.fingerprint || '')
+      const keyVal = (e) => sort === 'time' ? (dateMap && dateMap[e.file] ? Number(dateMap[e.file]) : null)
+        : (sort === 'score' ? (e.score === null || e.score === undefined ? null : Number(e.score)) : null)
+      rows = rows.slice().sort((a, b) => {
+        const va = keyVal(a)
+        const vb = keyVal(b)
+        if (va === null && vb === null) return a.id < b.id ? -1 : 1
+        if (va === null) return 1
+        if (vb === null) return -1
+        if (va !== vb) return mul * (va - vb)
+        return a.id < b.id ? -1 : 1
+      })
       // 细分 chips 与计数：按当前域取全库计数（不随其他筛选变化），读者据此知道覆盖面。
       const subsMap = new Map()
       for (const e of scope) {
@@ -3975,13 +3985,23 @@ return {
           || e.title.toLowerCase().indexOf(q) >= 0
           || e.summary.toLowerCase().indexOf(q) >= 0)
       }
-      // 排序：id（默认）/ verified（last_verified↓，词条文件缺失的排最后，行带 verified）。
+      // 排序：键（id/verified）与方向分离；verified 缺失（词条没写 last_verified）
+      // 恒排最后——与方向无关。次级键 id。
       const sort = String((args && args.sort) || 'id')
+      const order = String((args && args.order) || (sort === 'verified' ? 'desc' : 'asc'))
+      const mul = order === 'asc' ? 1 : -1
       let verifiedMap = null
       if (sort === 'verified') {
         verifiedMap = await refVerifiedOf(repoCwd, r.mtimeKey || '')
-        rows = rows.slice().sort((a, b) => ((verifiedMap[b.id] || '') > (verifiedMap[a.id] || '') ? 1 : -1)
-          || (a.id < b.id ? -1 : 1))
+        rows = rows.slice().sort((a, b) => {
+          const va = verifiedMap[a.id] || ''
+          const vb = verifiedMap[b.id] || ''
+          if (va === '' && vb === '') return a.id < b.id ? -1 : 1
+          if (va === '') return 1
+          if (vb === '') return -1
+          if (va !== vb) return mul * (va < vb ? -1 : 1)
+          return a.id < b.id ? -1 : 1
+        })
         rows = rows.map(e => Object.assign({}, e, { verified: verifiedMap[e.id] || '' }))
       }
       const page = Math.max(1, Number(args && args.page) || 1)

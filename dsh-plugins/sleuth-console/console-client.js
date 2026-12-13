@@ -169,7 +169,8 @@ return {
       .sleu-kb-chip:hover{color:var(--dsw-alias-label-primary)}
       .sleu-kb-chip[data-on="1"]{border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent);
         background:color-mix(in srgb,var(--acc-blue) 10%,transparent);color:var(--c-blue);font-weight:600}
-      .sleu-kb-group{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:18px}
+      .sleu-kb-group{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px}
+      .sleu-kb-sortctl{display:flex;align-items:center;gap:6px}
       .sleu-kb-group-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
       .sleu-kb-group-n{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
       /* 可折叠组头（最近入库）：整行可点，箭头随开合转。按钮 reset 后沿用组头排版。 */
@@ -1208,6 +1209,7 @@ return {
       const [searchInput, setSearchInput] = React.useState('')
       const [searchQ, setSearchQ] = React.useState('')
       const [sort, setSort] = React.useState('score')
+      const [dir, setDir] = React.useState('desc')
       // 搜索去抖 250ms：host 端过滤，前端只管节流按键。
       React.useEffect(() => {
         const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
@@ -1217,7 +1219,7 @@ return {
       const load = React.useCallback(() => {
         const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
         const id = ++seqObj.n
-        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, domain: domain, sub: sub, category: cat, sort: sort })
+        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, domain: domain, sub: sub, category: cat, sort: sort, order: dir })
           .then((payload) => {
             if (id !== seqObj.n) return
             setData(payload); setLoading(false); setError(null)
@@ -1226,7 +1228,7 @@ return {
             if (id !== seqObj.n) return
             setError(String((e && e.message) || e)); setLoading(false)
           })
-      }, [sessionId, page, searchQ, domain, sub, cat, sort, seq])
+      }, [sessionId, page, searchQ, domain, sub, cat, sort, dir, seq])
       React.useEffect(() => { load() }, [load])
       const [recent, setRecent] = React.useState(null)
       // 组头默认收起：会话内 state，不进 localStorage（容器刷新即回默认，保持简单）。
@@ -1469,14 +1471,23 @@ return {
           ? React.createElement(React.Fragment, null,
             React.createElement('div', { className: 'sleu-kb-group' },
               React.createElement('span', { className: 'sleu-kb-group-t' }, '全部条目'),
-              React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
-                'aria-label': '排序方式', value: sort,
-                onChange: (ev) => { setSort(ev.target.value); setPage(1) } },
-                React.createElement('option', { value: 'score' }, '评分 ↓'),
-                React.createElement('option', { value: 'time' }, '时间 ↓'),
-                React.createElement('option', { value: 'id' }, 'id ↑')),
-              React.createElement('span', { className: 'sleu-kb-group-n' },
-                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条'))),
+              React.createElement('div', { className: 'sleu-kb-sortctl' },
+                React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
+                  'aria-label': '排序方式', value: sort,
+                  onChange: (ev) => {
+                    const k = ev.target.value
+                    setSort(k); setDir(k === 'id' ? 'asc' : 'desc'); setPage(1)
+                  } },
+                  React.createElement('option', { value: 'score' }, '评分'),
+                  React.createElement('option', { value: 'time' }, '时间'),
+                  React.createElement('option', { value: 'id' }, 'id')),
+                React.createElement('button', {
+                  type: 'button', className: 'sleu-kb-chip', 'aria-label': '排序方向',
+                  title: dir === 'desc' ? '倒序（点击切换为顺序）' : '顺序（点击切换为倒序）',
+                  onClick: () => { setDir(dir === 'desc' ? 'asc' : 'desc'); setPage(1) },
+                }, dir === 'desc' ? '↓ 倒序' : '↑ 顺序'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条')))),
             rows.map(e => React.createElement(KbEntryRow, { key: e.id, entry: e, dateKey: sort === 'time' ? 'date' : '', onOpen: () => openDetail(e.file, e.id) })),
             rows.length === 0
               ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的条目。换个搜索词，或清掉筛选 chips。')
@@ -1664,6 +1675,7 @@ return {
       const [searchInput, setSearchInput] = React.useState('')
       const [searchQ, setSearchQ] = React.useState('')
       const [sort, setSort] = React.useState('id')
+      const [dir, setDir] = React.useState('asc')
       React.useEffect(() => {
         const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
         return () => clearTimeout(t)
@@ -1672,7 +1684,7 @@ return {
       const load = React.useCallback(() => {
         const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
         const id = ++seqObj.n
-        host.call('ascend-ref-list', { sessionId: sessionId, page: page, search: searchQ, type: type, platform: platform, sort: sort })
+        host.call('ascend-ref-list', { sessionId: sessionId, page: page, search: searchQ, type: type, platform: platform, sort: sort, order: dir })
           .then((payload) => {
             if (id !== seqObj.n) return
             setData(payload); setLoading(false); setError(null)
@@ -1681,7 +1693,7 @@ return {
             if (id !== seqObj.n) return
             setError(String((e && e.message) || e)); setLoading(false)
           })
-      }, [sessionId, page, searchQ, type, platform, sort, seq])
+      }, [sessionId, page, searchQ, type, platform, sort, dir, seq])
       React.useEffect(() => { load() }, [load])
 
       const [detail, setDetail] = React.useState(null)
@@ -1850,13 +1862,22 @@ return {
           ? React.createElement(React.Fragment, null,
             React.createElement('div', { className: 'sleu-kb-group' },
               React.createElement('span', { className: 'sleu-kb-group-t' }, '全部词条'),
-              React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
-                'aria-label': '排序方式', value: sort,
-                onChange: (ev) => { setSort(ev.target.value); setPage(1) } },
-                React.createElement('option', { value: 'id' }, 'id ↑'),
-                React.createElement('option', { value: 'verified' }, '验证时间 ↓')),
-              React.createElement('span', { className: 'sleu-kb-group-n' },
-                (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条'))),
+              React.createElement('div', { className: 'sleu-kb-sortctl' },
+                React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
+                  'aria-label': '排序方式', value: sort,
+                  onChange: (ev) => {
+                    const k = ev.target.value
+                    setSort(k); setDir(k === 'verified' ? 'desc' : 'asc'); setPage(1)
+                  } },
+                  React.createElement('option', { value: 'id' }, 'id'),
+                  React.createElement('option', { value: 'verified' }, '验证时间')),
+                React.createElement('button', {
+                  type: 'button', className: 'sleu-kb-chip', 'aria-label': '排序方向',
+                  title: dir === 'desc' ? '倒序（点击切换为顺序）' : '顺序（点击切换为倒序）',
+                  onClick: () => { setDir(dir === 'desc' ? 'asc' : 'desc'); setPage(1) },
+                }, dir === 'desc' ? '↓ 倒序' : '↑ 顺序'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条')))),
             rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e, dateKey: sort === 'verified' ? 'verified' : '',
               onOpen: () => openDetail(e.file || ('references/' + (e.type || '') + 's/' + e.id + '.yaml'), e.id.split('#')[0]) })),
             rows.length === 0
