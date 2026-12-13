@@ -216,7 +216,7 @@ def render_text(rows, unreadable, show_all: bool):
         ids = [s for r in act for s in r["sessions"]]
         out.append("")
         out.append("下一步（一次交给 to-postmortem，它按单起草、批量确认命名空间）：")
-        out.append("  用 /skill:to-postmortem 批量沉淀这些 session：" + "、".join(ids))
+        out.append("  用 /to-postmortem 批量沉淀这些 session：" + "、".join(ids))
         out.append("  草稿落 inbox 后回写：python3 scripts/sediment_batch.py --mark-submitted "
                    + " ".join(ids) + " --inbox-path <草稿路径> --apply")
     return "\n".join(out)

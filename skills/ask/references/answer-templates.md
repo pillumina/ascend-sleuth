@@ -27,7 +27,7 @@
 出处：<ref-id>（<last_verified>）
 ```
 
-覆盖问题零命中时说明查询范围；具体故障才引导 `/skill:diagnose`，概念咨询不自动转诊，不把未收录写成「一般是」。错误码表没有行而 `_code-gaps.yaml` 有 `seen_in` 的，按「只有相关」写。
+覆盖问题零命中时说明查询范围；具体故障才引导 `/diagnose`，概念咨询不自动转诊，不把未收录写成「一般是」。错误码表没有行而 `_code-gaps.yaml` 有 `seen_in` 的，按「只有相关」写。
 
 ## §2 导览（某类问题怎么定位）
 示例：
@@ -80,7 +80,7 @@
 第一动作：PID=$(pgrep -f 'python.*train\.py' | head -1); asys collect -r=stacktrace --remote=$PID --all --quiet；训练节点跑，看栈尾 CANN 函数名
 作用域：跨平台 × 进程卡住一类
 出处：ascend-process-hang-triage（<last_verified>）
-转诊：要我接着查就开 /skill:diagnose，先贴栈尾。
+转诊：要我接着查就开 /diagnose，先贴栈尾。
 ```
 
 骨架：
@@ -96,7 +96,7 @@
 第一动作：<一条命令，能区分上面几个候选>；<在哪跑、看哪一行>
 作用域：<照抄 applies_to>
 出处：<methodology ref-id 或 case id>（<last_verified>）
-转诊：/skill:diagnose，先贴 <具体那一项>。
+转诊：/diagnose，先贴 <具体那一项>。
 ```
 
 不出现「原因是」「大概率是」。三个候选要能被同一条命令分开；分不开回 `SKILL.md` 第 4 节重检索。

@@ -7,4 +7,4 @@
 
 1. **还是先查知识库**——有匹配的 case（比如已知的安全回滚）直接给，这最快。
 2. **无快速匹配时**，按已提供的信息一步步给 stabilize 建议：问最近 24-48h 改过什么；`npu-smi info`/`hccl top` 健康；看日志栈尾定位哪层炸；能否先恢复（回滚 checkpoint / 降配 / 重启 daemon）。
-3. **不钻深度排查、不写 postmortem**——事后用 `/skill:to-postmortem` 补。
+3. **不钻深度排查、不写 postmortem**——事后用 `/to-postmortem` 补。

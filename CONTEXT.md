@@ -17,7 +17,7 @@ case 与其来源 postmortem 共用的稳定标识（如 `SGL-PD-HEAP-001`）。
 _避免_：工单号、issue 编号
 
 **Groom（例行维护）**:
-维护流程（`/skill:knowledge-groom`）：把 postmortem 升格为 case、校验引用、去重、重算置信度、软退休过期 case。人工草稿按周批处理；自动化源的草稿 verification 链完整可直接升格。
+维护流程（`/knowledge-groom`）：把 postmortem 升格为 case、校验引用、去重、重算置信度、软退休过期 case。人工草稿按周批处理；自动化源的草稿 verification 链完整可直接升格。
 _避免_：整理、策展、curate
 
 **Triage Tree（分诊树）**:

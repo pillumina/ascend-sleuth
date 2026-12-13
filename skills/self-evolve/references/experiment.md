@@ -1,6 +1,6 @@
 # 自演进实验协议
 
-maintainer 只调用 `/skill:self-evolve`；本文件是内部执行参考，不是独立 skill。
+maintainer 只调用 `/self-evolve`；本文件是内部执行参考，不是独立 skill。
 
 ## 先选目标
 

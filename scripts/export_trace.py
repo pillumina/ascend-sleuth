@@ -302,7 +302,7 @@ README_TXT = """这是一份 ascend-sleuth 诊断会话的「交接包」——�
   python3 scripts/import_trace.py <这个包 | 包内的 handoff-{sid}.md>
 
 它会校验、落到 traces/ 下、比对知识库版本，并打印一屏"这单是什么、停在哪、要什么材料"。
-之后按提示续接：`/skill:resume-diagnosis`。
+之后按提示续接：`/resume-diagnosis`。
 
 注意：{omitted_line}
 """

@@ -161,7 +161,7 @@
 
 | 正文里说 | 代码与文件里的名字 |
 |---|---|
-| 改进项、改进项卡、卡；收尾检查、全库体检轮与每周批审 | `proposals/ideas/` 下的卡；`evolve-check`、`self-evolve`、`knowledge-groom`（各自的 `/skill:<name>`） |
+| 改进项、改进项卡、卡；收尾检查、全库体检轮与每周批审 | `proposals/ideas/` 下的卡；`evolve-check`、`self-evolve`、`knowledge-groom`（各自的 `/<name>`） |
 | 判据、体检器 | `proposals/gates.yaml`、`scripts/evolution_health.py`、`metrics/gates.yaml`、`scripts/metrics_health.py` |
 | 候选水位读数 | `scripts/ev_proposal.py --waterline` |
 | 回写合入指针 | `scripts/ev_proposal.py --mark-merged`、`--mark-merged --from-prs` |

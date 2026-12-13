@@ -2,13 +2,13 @@
 name: knowledge-groom
 description: >
   昇腾知识库周批：同步远端、比对草稿与现有 case、批处理 inbox 待审队列、升格 case、维护 references、
-  重建索引，出变更摘要 + 待审项交 owner 审。用户说「跑周批 / groom / 清 inbox / 知识库体检」时用，由用户输入 `/skill:knowledge-groom` 触发，agent 直接 read 本文件、不走 skill 工具。
+  重建索引，出变更摘要 + 待审项交 owner 审。用户说「跑周批 / groom / 清 inbox / 知识库体检」时用，由用户输入 `/knowledge-groom` 触发，agent 直接 read 本文件、不走 skill 工具。
 disable-model-invocation: true
 ---
 
 # Knowledge Groom
 
-> **本地执行说明**：本 skill 标记 `disable-model-invocation`（防 agent 自发启动批量改库）——skill 工具加载会报 "not available for model invocation"，这是预期。用户明确要求 groom 时，agent 直接 `read` 本文件手动遵循流程即可，流程完整性不受影响；或用户输入 `/skill:knowledge-groom` 直接触发。
+> **本地执行说明**：本 skill 标记 `disable-model-invocation`（防 agent 自发启动批量改库）——skill 工具加载会报 "not available for model invocation"，这是预期。用户明确要求 groom 时，agent 直接 `read` 本文件手动遵循流程即可，流程完整性不受影响；或用户输入 `/knowledge-groom` 直接触发。
 
 体系的演化引擎。不加控制的增长会摧毁检索效率——这个 skill 是知识库的"免疫系统 + 清道夫"。
 
@@ -287,7 +287,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 ## 流程（一次 groom 产出一个变更摘要）
 
-1. **intake 队列处理（升格的前置）**：处理 `postmortems/inbox/`（`/skill:to-postmortem` / `/skill:issue-ingest` 的产出都落这里；**先解析一次**：`python3 scripts/shared_dir.py inbox` 给出主检出的绝对路径——草稿是锚在主检出的共享队列，在 worktree 里用相对 `postmortems/inbox/` 会读成一个空队列）：
+1. **intake 队列处理（升格的前置）**：处理 `postmortems/inbox/`（`/to-postmortem` / `/issue-ingest` 的产出都落这里；**先解析一次**：`python3 scripts/shared_dir.py inbox` 给出主检出的绝对路径——草稿是锚在主检出的共享队列，在 worktree 里用相对 `postmortems/inbox/` 会读成一个空队列）：
    - **先读本轮评估状态**：先按 0.2 确认提 PR 目标，再跑 `python3 scripts/groom_status.py` 看 assessment / 候选 / 人决定 / 新鲜度与实际比较的目标 ref。没有本地评估状态文件（sidecar）的草稿先补跑上一节语义比对，不拿旧索引判、也不直接升格。
    - **stale 的草稿**：先看原因是知识前进、草稿改动，还是目标缺失/不一致。目标类原因先修目标，不要直接重跑；只有评估真的过期才重跑，且不用旧结论。
    - **节律**：单仓集中可周批；**分布式（成员本地 inbox，远程仓不存）在提交主仓时处理**——产出时已做 pre-triage（见下），groom 复核确认而非重判；
@@ -338,7 +338,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 2.5. **先验缺口检查（每轮必跑，只读脚本）**：跑 `python3 scripts/ref_gap_index.py` 与 `python3 scripts/tag_hygiene.py`。前者按 case 的 `title`/`symptoms` 聚合，给提炼、回链、复审三种动作；后者按 tag 聚类，标注机制、模型名、环境特性三类。两个脚本都不写文件，也不改知识库。
 
    变更摘要固定一行：提炼 X 组 / 回链 Y 组 / 复审 Z 组（`ref_gap_index` 可处理 ≥3 的行）；本轮提炼 N 条，待 owner 定 M 组；tag 维度：机制族候选 K 组，模型名族与环境特性族合计 L 组（只计数，不进候选）。三档都没到阈值时写 0，不省略；脚本跑失败时写失败原因，不拿 0 顶替。
-   具体提炼什么由 owner 决定。owner 认可后，agent 在同一轮执行 `/skill:to-reference --ingest-cases "[id1, id2...]"`，候选只引用已升格的 case；判据与执行规则见「先验知识层」一节的 R8。
+   具体提炼什么由 owner 决定。owner 认可后，agent 在同一轮执行 `/to-reference --ingest-cases "[id1, id2...]"`，候选只引用已升格的 case；判据与执行规则见「先验知识层」一节的 R8。
 3. **值重复检测**：框架 case 的 `expected`/`fix_on_mismatch` 是否硬编码了 `common/` 权威记录拥有的值？是 → 标 must-fix，要求改成引用。
 3.5. **现场回报结算**：跑 `python3 scripts/settle_trace_feedback.py`（游标默认落 gitignored 的共享运行时件 `.settle-state.json`，故本步**不进 git、也不该由单次诊断自己开 PR**——这里是现场回报入库的**唯一入口**，一次覆盖当期全部事件；`--state` 仅用于显式指定/测试）。它把 traces/ 里的 `feedback` 事件折成**条目使用记录**里的计数行（`metrics/entry-activity.d/<周>.yaml` 的 `kind: case`），**不改案例文件**（脚本默认 dry-run，确认 diff 后 `--apply`）。**幂等规则（按 session 逐事件记已落地）**：补一条新 feedback 只结算新增的那条，**不重放**已落地事件（重放会虚增）；事件对应的 case 还没落 knowledge/ 时**保持待结算**并在下次重跑时补上，游标不越过它前进；事件序列被改写（非追加）时脚本拒绝结算并告警，不猜。**只读复核**：`python3 scripts/settle_trace_feedback.py --audit` 交叉核对"游标说已结算"与"记录里看得见计数"，报出「已结算但无效果」的条目（这是发现证据静默丢失的唯一手段，出条目就删该 session 的游标条目后重跑）。**结算规则（owner 设计决策，未变）**：只有 `feedback.resolved` 才 `resolved += 1`——命中（hit 事件）是系统检索行为，不代表 case 有效；可信反馈（用户确认"诊断解决了问题"）才是有效性信号。`not_resolved`/`partial` → `misdiagnosed += 1`；`self_resolved`/`validation_record` 结算语义见 `docs/spec/case-schema.md` §3.2-3.4，此处不重复。**无 feedback 事件时如实跳过**（反馈回收未发生 = 现状，不编造）。
 
@@ -411,7 +411,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 **R5.5. 修订中的 reference（内容修订机制）**：`pending-review` / 遗留 `draft` 词条在变更摘要里列出并标注**修订中/待修订**，提示 owner 安排：
 - 有修订 PR 在走 → 摘要注明"修订中"（status 保持降级态，diagnose 不加载）；
-- 无修订 PR 但已标降级 → 提示"待修订"，owner 决定：小修直接改 YAML + PR，大修用 `/skill:to-reference --update <ref-id>`；
+- 无修订 PR 但已标降级 → 提示"待修订"，owner 决定：小修直接改 YAML + PR，大修用 `/to-reference --update <ref-id>`；
 - 修订走 PR 时按 **kb/high-risk** 处理（改 active 内容 = 修改已生效知识，双签）。
 
 **R6. reference 可观测性回写**：跑 `python3 scripts/trace_metrics.py` 提取 reference 指标（hits / 引用后 resolve 率 / 平台分布），把结果带进变更摘要：
@@ -429,7 +429,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
   - 表列「可处理/组内」。「可处理」指组内还没连到该行「对应词条」的 case 数。连没连看**正向边**：case 的 `ref_knowledge` 有没有指向该词条（诊断阶段二.5 读的是这条边）。反向边（词条 `sources[].cases` 引用 case）不算连上，只用来找该补的目标。
   - `回链`：有对应词条，该 case 的 `ref_knowledge` 没指向它 → 补 `ref_knowledge`，不新建词条。对应词条有两个来源：键命中（错误码族表、缺行索引指向的词条、词条正文提到该键），或该 case 自己被某条 active 词条反向引用（那条词条就是该补的目标；组里别的 case 不会被挂上这个目标）。
   - `复审`：键没有对应词条，但该 case 被非 active 词条反向引用过（`draft` / `pending-review` / `deprecated`）→ 先核替代词条有没有覆盖这个 case，不覆盖再提炼。诊断只读 active 词条，这类 case 现在读不到先验。
-  - `提炼`：键没有对应词条，该 case 也没被任何词条（active 或非 active）引用过 → 走 `/skill:to-reference --ingest-cases "[id1, id2...]"`。**表按 键 × 动作 出行，同一个 case 可以落在多行**（多键，或既有键命中又被反向引用）；执行前先看它在别的行是否已处理，别为一个已有对应词条的 case 再建词条。
+  - `提炼`：键没有对应词条，该 case 也没被任何词条（active 或非 active）引用过 → 走 `/to-reference --ingest-cases "[id1, id2...]"`。**表按 键 × 动作 出行，同一个 case 可以落在多行**（多键，或既有键命中又被反向引用）；执行前先看它在别的行是否已处理，别为一个已有对应词条的 case 再建词条。
   - **表只列达到阈值的行**（默认可处理 ≥3 条），再按 `--top` 截断。没进表的 case 由表后清单点名，四段都给 id：`未进表的未连 case`（可处理不足阈值，或所在行被截断）、`没有可检索键但被 active 词条反向引用过的 case`（按引用它的词条补 `ref_knowledge`）、`没有可检索键且只被非 active 词条反向引用过的 case`（按 id 逐条复核；tag 维度把它们算作已收录）、`没有可检索键也没有任何词条引用过的 case`（覆盖缺口，tag 维度可能覆盖其中一部分）。条数以脚本输出为准，不写死在本文。
 - **按 tag 类别过滤**（`scripts/tag_hygiene.py`，覆盖缺口看它）：脚本标注每组为「模型名 / 环境·特性 / 机制」。**只有「机制」族值得提炼**——模型名族（glm5/qwen3.5/deepseek-v4…）同模型 ≠ 同根因，提炼出来是"该模型排障清单"而非独立于事故的先验知识；环境·特性族（mtp/spec-decode/w8a8/310p/cudagraph）是"用了什么"而非"哪里坏了"，且多数已被现有方法论覆盖（如 `mtp` 归 `ascend-vllm-spec-decode-mtp-triage`）。摘要里模型名/特性族只列一行计数，不进候选。
 - **先看形态**：组内根因**分散**（同现象不同根因）→ 适合提炼 methodology（给分流路径）；根因**收敛**（同根因）→ 不走提炼，走 case 合并 / `variant_of`（提炼只会得到一条 case 的复述）。

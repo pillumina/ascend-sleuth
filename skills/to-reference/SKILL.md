@@ -8,7 +8,7 @@ description: >
 
 # To Reference
 
-先验知识注入入口，与案例知识（`/skill:to-postmortem`）并列。**reference 是独立于任何具体事故的领域事实与方法论**——不是 case，不携带 symptoms/diagnosis/fix 这类事故收尾。本 skill 的产物以 `status: active` 直接落入正式 type 目录（`references/<type-dir>/`），**PR review 即审核闸门——合入即生效**：词条随 PR 提交，review 通过合入 = active 进入诊断上下文。未合入的 PR 分支不 main，天然不进诊断上下文——安全性语义由"合入动作"承担，不再需要 draft 中间态隔离。
+先验知识注入入口，与案例知识（`/to-postmortem`）并列。**reference 是独立于任何具体事故的领域事实与方法论**——不是 case，不携带 symptoms/diagnosis/fix 这类事故收尾。本 skill 的产物以 `status: active` 直接落入正式 type 目录（`references/<type-dir>/`），**PR review 即审核闸门——合入即生效**：词条随 PR 提交，review 通过合入 = active 进入诊断上下文。未合入的 PR 分支不 main，天然不进诊断上下文——安全性语义由"合入动作"承担，不再需要 draft 中间态隔离。
 
 > ⚠️ **质量原则（比 case 更严）**：reference 是知识库的浓缩资产，一旦错误，污染的是所有引用它的诊断。**本 skill 的产出不是"录进去"，是"提交审核"**——先与用户反复确认意图（grill），再产出 active 词条随 PR 提交，由 maintainer 在 PR review 审核。环节缺一不可。
 
@@ -19,14 +19,14 @@ description: >
 **1. 内联粘贴**（工程师经验 / 手册片段，`engineer-input`）：
 
 ```
-/skill:to-reference "在 A2 上排查通信问题，别查 HCCL_BUFFSIZE，查 NPU 驱动版本：cat /proc/driver/npu/version，期望 >= 23.0"
+/to-reference "在 A2 上排查通信问题，别查 HCCL_BUFFSIZE，查 NPU 驱动版本：cat /proc/driver/npu/version，期望 >= 23.0"
 ```
 
 **2. 单个文件路径**（来源类型由 `--source` 指定，不默认绑定）：
 
 ```
-/skill:to-reference --file ~/notes/npu-smi-fields.md --source engineer-input
-/skill:to-reference --file ~/ascend/昇腾950_NPU架构白皮书.md --source official-doc
+/to-reference --file ~/notes/npu-smi-fields.md --source engineer-input
+/to-reference --file ~/ascend/昇腾950_NPU架构白皮书.md --source official-doc
 ```
 
 `--source` 是**必填判断项**（engineer-input / official-doc）：来源类型由**内容权威性**决定，不由输入通道决定——同一份文件可能是工程师笔记（engineer-input）也可能是官方文档（official-doc）。本地 PDF 用工具提取文本（如 `pymupdf`）后再走本模式；`.docx`/`.doc`/`.pptx`/`.xlsx`/`.rtf`/`.epub` 先转 Markdown（见 §1「二进制文档与截图」）。`verification` 状态见 §1。
@@ -34,19 +34,19 @@ description: >
 **3. URL 爬取**（官方文档，`official-doc`）：
 
 ```
-/skill:to-reference --ingest https://www.hiascend.com/document/.../plog-error-codes
+/to-reference --ingest https://www.hiascend.com/document/.../plog-error-codes
 ```
 
 **4. 从 case 集合归纳**（`case-derived`，最常见——工程师没有专门写先验知识的习惯，但案例里反复出现共性）：
 
 ```
-/skill:to-reference --ingest-cases "[VLLM-ASC-9596, VLLM-ASC-12989, VLLM-ASC-9507]"
+/to-reference --ingest-cases "[VLLM-ASC-9596, VLLM-ASC-12989, VLLM-ASC-9507]"
 ```
 
 **5. 修订已有 reference**（`--update <ref-id>`——内容有误/过时/不完整时更新，**不是新增**）：
 
 ```
-/skill:to-reference --update cann-runtime-error-codes --ingest <新来源 url>
+/to-reference --update cann-runtime-error-codes --ingest <新来源 url>
 ```
 
 - agent 读现有词条 + 新材料，产出**修订 diff 建议**（改了什么/为什么），人确认后落 PR；
@@ -79,7 +79,7 @@ description: >
 
 **二进制文档与截图（本地官方文档）**：约束是不变量、不是工具——词条只写源里确有的内容、出处可核验可移植、材料不外传。工具选择（含装不上时的替代路线）都在这个约束之下。
 - **文本提取（首选）**：`.docx`/`.doc`/`.pptx`/`.xlsx`/`.rtf`/`.epub` 用 `npx -y @firecrawl/anydoc <file> -o <file>.md`（Node ≥ 20，首次自动下载，保留表格/公式）；无 Node 但有 Python ≥ 3.10 → `pip install firecrawl-anydoc` + `python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>`；PDF 用 `pymupdf`。
-- **首选装不上就自己找路，别直接判失败**：这些格式本质是 zip + XML——`.docx` 读 `word/document.xml` 的 `<w:t>`；`.pptx` 读 `ppt/slides/slide*.xml`；`.xlsx` 读 `xl/sharedStrings.xml` + `xl/worksheets/sheet*.xml`；`.odt`/`.ods`/`.odp` 读 `content.xml`（`python -m zipfile -e <file> out/` 解包，Windows 无 Python 用 `[System.IO.Compression.ZipFile]::ExtractToDirectory`）。丢掉的表格/排版如实记进 PR body，不假装完整。探索出的新路线跑通了值得固化 → 交给收尾的伴随演进评估（见 `/skill:evolve-check`），**不要在这里自己加卡**。真的都抽不出来 → 请用户转成 md 或贴文本，**不静默跳过附件**。
+- **首选装不上就自己找路，别直接判失败**：这些格式本质是 zip + XML——`.docx` 读 `word/document.xml` 的 `<w:t>`；`.pptx` 读 `ppt/slides/slide*.xml`；`.xlsx` 读 `xl/sharedStrings.xml` + `xl/worksheets/sheet*.xml`；`.odt`/`.ods`/`.odp` 读 `content.xml`（`python -m zipfile -e <file> out/` 解包，Windows 无 Python 用 `[System.IO.Compression.ZipFile]::ExtractToDirectory`）。丢掉的表格/排版如实记进 PR body，不假装完整。探索出的新路线跑通了值得固化 → 交给收尾的伴随演进评估（见 `/evolve-check`），**不要在这里自己加卡**。真的都抽不出来 → 请用户转成 md 或贴文本，**不静默跳过附件**。
 - **截图**：纯文本通道（anydoc 或 XML 提取）只出文字，架构图 / 报错截图会被丢掉（anydoc 无占位、无告警）。`.docx`/`.pptx`/`.xlsx`/`.odt` 都是 zip，用 `python -m zipfile -e <file> out/` 取 `word/media/`（pptx 为 `ppt/media/`，xlsx 为 `xl/media/`），再用**自己的图片识别能力直接读图**（模型支持图片输入时；模型不支持则见下一条的系统自带 OCR）。
 - **没有读图能力时，先用系统自带 OCR 兜一层，再判「不提取」**：模型不支持图片输入时（读图工具用不了），用**操作系统自带的 OCR** 取字：Windows 用 `Windows.Media.Ocr`（PowerShell 可调，中文需先装语言包）、macOS 用 Vision 框架（`VNRecognizeTextRequest`）或「实时文本」、Linux 已装 `tesseract` 就用它。OCR 是工具、不是模型判断，但**字准不保证**：数字与单位最易错（`0.5%` 与 `0.05`、`0.01` 与 `0.1` 这类阈值尤其），流程图箭头与连线走向基本会丢。所以 OCR 取到的**阈值与参数值必须在 grill 阶段逐项与提供者确认**，确认不下来就按「未提取」处理；`verification` 仍标 `auto-extracted`（未经逐字核验），并在 PR body 的「来源与验证状态」写明「来自 OCR、建议抽查」。
 - **读图与 OCR 都走不通 → 不提取、不推测**：词条只写文本里确有的内容，未提取的截图列进 PR body 的「来源与验证状态」区块交 reviewer 补——**不要从截图的标题或上下文反推内容**。
@@ -89,7 +89,7 @@ description: >
 
 **内联 / 文件（engineer-input）**：
 - 从工程师描述中抽取事实/方法论，判断 type（见 §2）；
-- 判断它**独立于具体事故**（是 reference）还是**绑定事故**（是 case，引导走 `/skill:to-postmortem`）；
+- 判断它**独立于具体事故**（是 reference）还是**绑定事故**（是 case，引导走 `/to-postmortem`）；
 - 缺失的信息（适用平台？适用版本？出处？）记下来，grill 阶段逐项问。
 - **来源身份按可公开化要求处理**：`engineer` 承载**来源描述**，不必是真实姓名——材料要求匿名（不带部门与人名）时写角色化的来源描述（如「RL 精度调优经验分享（提供者匿名）」），真实身份留在会话侧不入库；来源文档的标题与形态写进 `sources[].document`（无公开 URL 时由它承载出处）。非公开链接、部门名与人名一律不写进词条——出处要可核验，但不以暴露未公开信息为代价。
 
@@ -255,9 +255,9 @@ content:
 
 - `references/<type-dir>/<ref-id>.yaml`——词条（status: active；PR review 即审核环节，合入即生效，无中间 draft 态）
 - PR review：reject → 不合并（分支废弃，词条不进 main）；request changes → 修改后重新提交；approve + 合入 → active 生效
-- 遗留 draft（历史旧态，修订 3 前产出）：由 `/skill:knowledge-groom` R1 按需清理或补审
+- 遗留 draft（历史旧态，修订 3 前产出）：由 `/knowledge-groom` R1 按需清理或补审
 
-**与 to-postmortem 的分工**：案例（事故收尾）→ `/skill:to-postmortem` → `knowledge/`；先验知识（独立事实/方法论）→ `/skill:to-reference` → `references/`。两条入口不互相覆盖——to-postmortem 不自动产 reference，to-reference 不反向产 case。
+**与 to-postmortem 的分工**：案例（事故收尾）→ `/to-postmortem` → `knowledge/`；先验知识（独立事实/方法论）→ `/to-reference` → `references/`。两条入口不互相覆盖——to-postmortem 不自动产 reference，to-reference 不反向产 case。
 
 ## 为什么先验知识要专门入口
 
