@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:9ad7f58728c7)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:263821d0b23c)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:9ad7f58728c7) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:263821d0b23c) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.20'
+    const PANEL_VERSION = '0.11.21'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3472,7 +3472,41 @@ return {
       }
       KB_ENTRIES_CACHE.key = key
       KB_ENTRIES_CACHE.entries = entries
-      return { ok: true, entries: entries, cached: false }
+      return { ok: true, entries: entries, cached: false, fingerprint: key }
+    }
+
+    // 案例的「时间」排序键：git 最后一次改动每个案例文件的提交时间（epoch 秒）。
+    // 一条 `git log --name-only` 遍历全树（实测 ~37ms、~40KB 输出），结果随条目指纹缓存——
+    // 文件不变就不重跑。为什么不读 fs mtime：worktree / clone / reset 会重写 mtime，
+    // 它是检出时间不是知识更新时间。
+    const KB_DATE_CACHE = { key: '', dates: null }
+    async function kbEntryDatesOf(repoCwd, fingerprint) {
+      if (KB_DATE_CACHE.key === fingerprint && KB_DATE_CACHE.dates) return KB_DATE_CACHE.dates
+      const dates = {}
+      try {
+        const r = await shell.run(shell.resolve({
+          command: 'git log --format=%ct --name-only -- knowledge/',
+          workdir: repoCwd, timeoutMs: 10000, stdoutMaxBytes: 8 * 1024 * 1024,
+        }))
+        const out = String(r && r.stdout && r.stdout.text || '')
+        let cur = null
+        let filesSince = false
+        for (const line of out.split('\n')) {
+          const s = line.trim()
+          if (!s) { if (filesSince) { cur = null; filesSince = false } continue }
+          if (/^\d+$/.test(s)) { cur = Number(s); filesSince = false; continue }
+          if (cur && s.endsWith('.yaml')) { dates[s] = dates[s] === undefined ? cur : dates[s]; filesSince = true }
+        }
+      } catch (e) { /* git 读不到：时间排序退化为按 id，不报错 */ }
+      KB_DATE_CACHE.key = fingerprint
+      KB_DATE_CACHE.dates = dates
+      return dates
+    }
+    function kbDateText(sec) {
+      if (!sec) return ''
+      const d = new Date(sec * 1000)
+      const pad = (n) => String(n).padStart(2, '0')
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
     }
 
     // 状态行的「与远端一致」：比本地 HEAD 与 origin/main 各自最近一次动过 knowledge/_index
@@ -3528,6 +3562,15 @@ return {
           || e.symptoms.toLowerCase().indexOf(q) >= 0
           || e.sig.toLowerCase().indexOf(q) >= 0)
       }
+      // 排序：score（默认）/ time（git 最后改动↓，行带 date）/ id↑。git 读不到时
+      // time 退化为 id 序、行不带 date——不编日期。次级键 id↑ 保证翻页顺序稳定。
+      const sort = String((args && args.sort) || 'score')
+      let dateMap = null
+      if (sort === 'time') {
+        dateMap = await kbEntryDatesOf(repoCwd, r.fingerprint || '')
+        rows = rows.slice().sort((a, b) => ((dateMap[b.file] || 0) - (dateMap[a.file] || 0))
+          || (a.id < b.id ? -1 : 1))
+      }
       // 细分 chips 与计数：按当前域取全库计数（不随其他筛选变化），读者据此知道覆盖面。
       const subsMap = new Map()
       for (const e of scope) {
@@ -3559,6 +3602,7 @@ return {
         return {
           id: e.id, title: e.title, category: e.category, score: e.score,
           domain: e.domain, ns: e.ns, file: e.file,
+          date: sort === 'time' && dateMap ? kbDateText(dateMap[e.file]) : '',
           source_session: sourceSession, verification: verification, compat: compatText,
         }
       }))
@@ -3761,6 +3805,7 @@ return {
             id: scalarStr(d.id), type: scalarStr(d.type) || 'methodology',
             title: scalarStr(d.title) || '', summary: scalarStr(d.summary) || '',
             platforms: asList(asMap(d.applies_to) && d.applies_to.platforms).map(refPlatformNorm),
+            verified: scalarStr(d.last_verified) || '',
           })
         }
       } catch (e) { /* methodologies/ 目录不存在时只少这一型，不挡其余词条 */ }
@@ -3830,9 +3875,12 @@ return {
         } catch (e) { /* 目录缺席只少这一类，不挡其余 */ }
       }
       entries.sort((a, b) => a.id < b.id ? -1 : 1)
+      // last_verified（验证时间排序键）：summary 索引不带它，词条文件名 = id、
+      // 目录 = type + 's'（platform-facts / software-facts / tools）。懒读——只在
+      // 第一次按验证时间排序时发生，之后随指纹缓存。
       REF_SUMMARY_CACHE.key = mtimeKey
       REF_SUMMARY_CACHE.entries = entries
-      return { ok: true, entries: entries, cached: false }
+      return { ok: true, entries: entries, cached: false, mtimeKey: mtimeKey }
     }
 
     // 平台名归一：applies_to.platforms 里有从官方文档抓取时带进来的句子碎片
@@ -3870,6 +3918,28 @@ return {
       return PLATFORM_ALIAS[s] || s
     }
 
+    const REF_VERIFIED_CACHE = { key: '', dates: null }
+    async function refVerifiedOf(repoCwd, mtimeKey) {
+      if (REF_VERIFIED_CACHE.key === mtimeKey && REF_VERIFIED_CACHE.dates) return REF_VERIFIED_CACHE.dates
+      const dates = {}
+      for (const dir of ['platform-facts', 'software-facts', 'tools']) {
+        try {
+          const dpath = await fs.resolve('references/' + dir, { cwd: repoCwd })
+          for (const fx of (await fs.listDir(dpath)) || []) {
+            if (!fx || !fx.name || !fx.name.endsWith('.yaml')) continue
+            let d = null
+            try { d = parseYaml(await fs.readText(await fs.resolve(fx.name, { cwd: fs.processPath(dpath) }))) } catch (e) { d = null }
+            const id = scalarStr(d && d.id)
+            const lv = scalarStr(d && d.last_verified)
+            if (id && lv) dates[id] = lv
+          }
+        } catch (e) { /* 目录缺席只少这一类的验证时间 */ }
+      }
+      REF_VERIFIED_CACHE.key = mtimeKey
+      REF_VERIFIED_CACHE.dates = dates
+      return dates
+    }
+
     function refCountChips(entries, keyOf) {
       const map = new Map()
       for (const e of entries) {
@@ -3904,6 +3974,15 @@ return {
         rows = rows.filter(e => e.id.toLowerCase().indexOf(q) >= 0
           || e.title.toLowerCase().indexOf(q) >= 0
           || e.summary.toLowerCase().indexOf(q) >= 0)
+      }
+      // 排序：id（默认）/ verified（last_verified↓，词条文件缺失的排最后，行带 verified）。
+      const sort = String((args && args.sort) || 'id')
+      let verifiedMap = null
+      if (sort === 'verified') {
+        verifiedMap = await refVerifiedOf(repoCwd, r.mtimeKey || '')
+        rows = rows.slice().sort((a, b) => ((verifiedMap[b.id] || '') > (verifiedMap[a.id] || '') ? 1 : -1)
+          || (a.id < b.id ? -1 : 1))
+        rows = rows.map(e => Object.assign({}, e, { verified: verifiedMap[e.id] || '' }))
       }
       const page = Math.max(1, Number(args && args.page) || 1)
       const start = (page - 1) * KB_ENTRIES_PAGE
