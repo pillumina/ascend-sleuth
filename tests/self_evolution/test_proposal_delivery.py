@@ -1,0 +1,267 @@
+"""Git patch/branch/conflict tests are real; only GitHub and transport are isolated."""
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from evolve import proposal_delivery as delivery
+from evolve.candidate import git, commit_rev, CandidateError
+from evolve.proposal_engine import proposal_from_record
+from evolve.store import RSIStore
+from tests.self_evolution import test_proposal_git as git_fixture
+
+
+class DeliveryTest(unittest.TestCase):
+    def setUp(self):
+        helper = git_fixture.GitProposalTest()
+        helper.setUp()
+        self.addCleanup(helper.doCleanups)
+        self.helper = helper
+        self.root, self.base = helper.root, helper.base
+        record, self.work = helper.finish(helper.task())
+        self.proposal = proposal_from_record(record)
+        self.record = record
+        git(self.root, "branch", "-M", "main")
+        self.bare = self.root.parent / "remote.git"
+        git(self.root, "init", "--bare", "-q", str(self.bare))
+        git(self.root, "push", "-q", str(self.bare), "main:main")
+        git(self.root, "remote", "add", "fork", "https://github.com/team/project.git")
+        self.prs, self.commands = [], []
+        self.push_failure = False
+        self.permission = True
+        self.logged_in = True
+        self.pushes = 0
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(delivery, "gh", side_effect=self.github).start()
+        mock.patch.object(delivery, "git", side_effect=self.transport).start()
+
+    def transport(self, root, *args, **kwargs):
+        args = list(args)
+        if args[0] == "fetch":
+            args[2] = str(self.bare)
+        if args[0] == "push":
+            self.pushes += 1
+            if self.push_failure:
+                raise CandidateError("isolated push rejected")
+            args[1] = str(self.bare)
+        return git(root, *args, **kwargs)
+
+    def github(self, root, *args):
+        self.commands.append(args)
+        if args[:2] == ("auth", "status"):
+            if not self.logged_in:
+                raise delivery.DeliveryError("GitHub 未登录")
+            return ""
+        if args[0] == "api":
+            return json.dumps({"full_name": "team/project", "permissions": {"push": self.permission, "pull": True}})
+        if args[:2] == ("pr", "list"):
+            branch = args[args.index("--head") + 1].split(":", 1)[1]
+            return json.dumps([p for p in self.prs if p["headRefName"] == branch])
+        if args[:2] == ("pr", "create"):
+            branch = args[args.index("--head") + 1].split(":", 1)[1]
+            pr = {"number": 1, "url": "https://github.com/team/project/pull/1", "state": "OPEN",
+                  "headRefOid": commit_rev(self.root, "refs/heads/" + branch), "headRefName": branch,
+                  "baseRefOid": commit_rev(self.root, "refs/heads/main"), "isDraft": "--draft" in args}
+            self.prs.append(pr)
+            return pr["url"]
+        if args[:2] == ("pr", "edit"):
+            return ""
+        if args[:2] == ("pr", "view"):
+            return json.dumps(self.prs[0])
+        raise AssertionError(args)
+
+    def preview(self, **values):
+        return delivery.prepare(self.root, self.base, self.proposal, values)
+
+    def confirm(self, preview):
+        return delivery.create(self.root, self.base, self.proposal, {
+            "confirmed": True, "planId": preview["plan"]["id"], "confirmation": preview["confirmation"]})
+
+    def advance(self, conflict=False):
+        if conflict:
+            self.helper.write(self.root, "scripts/src_fetch.py", "# cache\ndef fetch():\n    return 999\n")
+        else:
+            self.helper.write(self.root, "README.md", "main 后续演进\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "advance main")
+        git(self.root, "push", "-q", str(self.bare), "main:main")
+
+    def test_defaults_target_upstream_and_keep_source(self):
+        self.assertEqual(delivery.defaults(self.root)["targetRepo"], "team/project")
+        git(self.root, "remote", "add", "origin", "https://github.com/upstream/project.git")
+        values = delivery.defaults(self.root)
+        self.assertEqual(values["sourceRemote"], "fork")
+        self.assertEqual(values["sourceRepo"], "team/project")
+        self.assertEqual(values["targetRepo"], "upstream/project")
+
+    def test_comparisons_are_readonly_and_separate_main_evolution(self):
+        original = json.dumps(self.record, sort_keys=True)
+        unchanged = delivery.compare(self.root, self.proposal, "refs/heads/main")
+        self.assertTrue(unchanged["validationApplicable"])
+        self.assertTrue(unchanged["application"]["applies"])
+        self.advance()
+        before = git(self.root, "status", "--porcelain")
+        head = commit_rev(self.root, "HEAD")
+        changed = delivery.compare(self.root, self.proposal, "refs/heads/main")
+        self.assertFalse(changed["validationApplicable"])
+        self.assertTrue(changed["application"]["applies"])
+        self.assertIn("README.md", changed["mainDiff"])
+        self.assertNotIn("README.md", changed["ownDiff"])
+        self.assertIn("README.md", changed["diff"])
+        self.assertEqual(git(self.root, "status", "--porcelain"), before)
+        self.assertEqual(commit_rev(self.root, "HEAD"), head)
+        self.assertEqual(json.dumps(RSIStore(self.base).get_proposal(self.proposal.id), sort_keys=True), original)
+        self.advance(conflict=True)
+        conflict = delivery.compare(self.root, self.proposal, "refs/heads/main")
+        self.assertFalse(conflict["application"]["applies"])
+        self.assertEqual(conflict["application"]["conflicts"][0]["file"], "scripts/src_fetch.py")
+        self.assertTrue(conflict["application"]["conflicts"][0]["reason"])
+
+    def test_manual_refresh_does_not_move_local_main(self):
+        head = commit_rev(self.root, "refs/heads/main")
+        refs = delivery.refresh_main(self.root, self.base, "remote-main")
+        local = next(r for r in refs if r["id"] == "local-main")
+        remote = next(r for r in refs if r["id"] == "remote-main")
+        self.assertEqual(local["sha"], head)
+        self.assertEqual(remote["sha"], head)
+        self.assertTrue(remote["fetchedAt"])
+        self.assertEqual(commit_rev(self.root, "refs/heads/main"), head)
+
+    def test_unverified_draft_confirm_push_link_and_no_duplicate(self):
+        head = commit_rev(self.root, "HEAD")
+        preview = self.preview()
+        self.assertEqual(self.prs, [])
+        with self.assertRaisesRegex(delivery.DeliveryError, "确认"):
+            delivery.create(self.root, self.base, self.proposal, {"planId": preview["plan"]["id"]})
+        self.assertEqual(self.pushes, 0)
+        self.assertIn("尚未实验验证", preview["plan"]["body"])
+        created = self.confirm(preview)
+        self.assertTrue(self.prs[0]["isDraft"])
+        result = created["delivery"]
+        self.assertEqual(result["proposal_ref"]["patch_sha256"], self.record["artifact"]["sha256"])
+        self.assertEqual(result["base_sha"], head)
+        self.assertEqual(commit_rev(self.root, "HEAD"), head)
+        self.assertEqual(git(self.root, "status", "--porcelain"), b"")
+        pushes = self.pushes
+        self.assertTrue(self.confirm(preview)["existing"])
+        self.assertEqual(self.pushes, pushes)
+        self.assertEqual(len(self.prs), 1)
+        self.assertTrue(delivery.prepare(self.root, self.base, self.proposal, {})["existing"])
+        self.assertEqual(len(RSIStore(self.base).read("proposal")), 1)
+
+    def test_changed_base_is_explicitly_unvalidated_and_confirmation_expires(self):
+        old = self.preview()
+        self.advance()
+        with self.assertRaisesRegex(delivery.DeliveryError, "重新预览"):
+            self.confirm(old)
+        self.assertEqual(self.pushes, 0)
+        fresh = self.preview(draft=False)
+        self.assertFalse(fresh["plan"]["validationApplicable"])
+        self.assertIn("尚未重新验证", fresh["plan"]["body"])
+        result = self.confirm(fresh)
+        self.assertFalse(result["delivery"]["validation_applicable"])
+        self.assertFalse(self.prs[0]["isDraft"])
+
+    def test_auth_permission_push_failures_and_retry(self):
+        preview = self.preview()
+        self.logged_in = False
+        with self.assertRaisesRegex(delivery.DeliveryError, "未登录"):
+            self.confirm(preview)
+        self.logged_in = True
+        self.permission = False
+        with self.assertRaisesRegex(delivery.DeliveryError, "权限"):
+            self.confirm(preview)
+        self.permission = True
+        self.push_failure = True
+        with self.assertRaisesRegex(CandidateError, "push rejected"):
+            self.confirm(preview)
+        self.assertEqual(self.prs, [])
+        self.push_failure = False
+        self.assertTrue(self.confirm(preview)["ok"])
+        self.assertEqual(len(self.prs), 1)
+
+    def test_crash_after_github_create_is_recovered_across_previews(self):
+        preview = self.preview()
+        with mock.patch.object(delivery, "open_store") as store:
+            store.return_value.read.side_effect = lambda kind=None: RSIStore(self.base).read(kind)
+            store.return_value.append.side_effect = OSError("simulated crash before record")
+            with self.assertRaisesRegex(OSError, "simulated crash"):
+                self.confirm(preview)
+        self.assertEqual(len(self.prs), 1)
+        # A fresh preview must find the server PR, even though no delivery event exists.
+        recovered = self.preview()
+        self.assertEqual(recovered["existing"]["number"], 1)
+        deliveries = [r for r in RSIStore(self.base).read("archive") if r["data"].get("delivery")]
+        self.assertEqual(deliveries[-1]["data"]["delivery"]["number"], 1)
+        self.assertEqual(len(self.prs), 1)
+
+    def test_pr_base_race_never_reuses_old_validation(self):
+        RSIStore(self.base).append("experiment", {"proposal_ref": {"id": self.proposal.id}, "conclusion": {"decision": "accept"}}, proposal_id=self.proposal.id)
+        preview = self.preview()
+        original = self.github
+        def raced(root, *args):
+            if args[:2] == ("pr", "create"):
+                self.advance()
+            return original(root, *args)
+        with mock.patch.object(delivery, "gh", side_effect=raced):
+            result = self.confirm(preview)
+        self.assertNotEqual(result["delivery"]["base_sha"], preview["plan"]["targetSha"])
+        self.assertFalse(result["delivery"]["validation_applicable"])
+        self.assertTrue(result["warning"])
+
+    def test_multiple_push_addresses_are_rejected_before_preview(self):
+        git(self.root, "remote", "set-url", "--add", "--push", "fork", "https://github.com/team/project.git")
+        git(self.root, "remote", "set-url", "--add", "--push", "fork", "https://github.com/team/unconfirmed.git")
+        with self.assertRaisesRegex(delivery.DeliveryError, "只有一个"):
+            self.preview()
+        self.assertEqual(self.pushes, 0)
+
+    def test_retry_rejects_same_tree_with_unrelated_parent_history(self):
+        preview = self.preview()
+        self.push_failure = True
+        with self.assertRaises(CandidateError):
+            self.confirm(preview)
+        work = self.base / "workspace/deliveries" / self.proposal.id / (preview["plan"]["id"] + "-worktree")
+        tree = git(work, "rev-parse", "HEAD^{tree}").decode().strip()
+        orphan = git(work, "commit-tree", tree, "-m", "unrelated history").decode().strip()
+        git(work, "reset", "--hard", orphan)
+        self.push_failure = False
+        with self.assertRaisesRegex(delivery.DeliveryError, "不基于"):
+            self.confirm(preview)
+        self.assertEqual(self.prs, [])
+
+    def test_existing_pr_exposes_original_and_actual_base(self):
+        self.advance()
+        preview = self.preview()
+        self.assertFalse(preview["plan"]["validationApplicable"])
+        self.confirm(preview)
+        existing = self.preview()["existing"]
+        self.assertEqual(existing["base_sha"], preview["plan"]["targetSha"])
+        self.assertEqual(existing["prepared_base_sha"], preview["plan"]["targetSha"])
+        self.assertEqual(existing["proposal_ref"]["base_rev"], self.proposal.artifact["base_rev"])
+        self.assertNotEqual(existing["base_sha"], existing["proposal_ref"]["base_rev"])
+
+    def test_existing_pr_head_changes_invalidate_validation(self):
+        RSIStore(self.base).append("experiment", {"proposal_ref": {"id": self.proposal.id}, "conclusion": {"decision": "accept"}}, proposal_id=self.proposal.id)
+        result = self.confirm(self.preview())
+        self.assertTrue(result["delivery"]["validation_applicable"])
+        self.prs[0]["headRefOid"] = "1" * 40
+        existing = self.preview()["existing"]
+        self.assertFalse(existing["match"])
+        self.assertFalse(existing["validation_applicable"])
+
+    def test_conflicting_patch_never_pushes(self):
+        self.advance(conflict=True)
+        preview = self.preview()
+        self.assertFalse(preview["application"]["applies"])
+        with self.assertRaisesRegex(delivery.DeliveryError, "冲突"):
+            self.confirm(preview)
+        self.assertEqual(self.pushes, 0)
+        self.assertEqual(self.prs, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

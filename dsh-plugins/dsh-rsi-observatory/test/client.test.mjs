@@ -327,7 +327,7 @@ test('改动对比默认与 Baseline 对比', () => {
     proposals: PROPOSALS, boot: BOOT,
     initialMode: 'compare', initialProposalId: 'P-1', initialEventId: 'E-2',
   }))
-  assert.ok(text.includes('Baseline（改动前）'))
+  assert.ok(text.includes('Baseline（提案原始版本）'))
   assert.ok(text.includes('改动对比'))
 })
 
@@ -493,4 +493,42 @@ test('空数据不伪造内容', () => {
     proposals: [], boot: BOOT,
   }))
   assert.ok(text.includes('还没有提案快照'))
+})
+
+
+test('多文件 Diff 保留正文、逐文件统计及重命名路径', () => {
+  const { plugin } = loadPlugin()
+  const diff = 'diff --git a/old.py b/new.py\nrename from old.py\nrename to new.py\n--- a/old.py\n+++ b/new.py\n@@ -1 +1 @@\n-    old()\n+    新方法()\ndiff --git a/new.yaml b/new.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/new.yaml\n@@ -0,0 +1 @@\n+name: 中文\n'
+  const files = plugin.__test.diffFiles(diff)
+  assert.equal(files.length, 2)
+  assert.equal(files[0].added, 1)
+  assert.equal(files[0].deleted, 1)
+  assert.ok(files[0].path.includes('new.py'))
+  assert.equal(files[0].rows.find(r => r.kind === 'add').text, '    新方法()')
+  assert.equal(files[1].path, 'new.yaml')
+  const source = src
+  assert.ok(source.includes("h('colgroup'"))
+  assert.ok(source.includes('table-layout:auto'))
+  assert.ok(source.includes('自动换行'))
+})
+
+
+test('Diff hunk 内的 --- 与 +++ 正文不被当成文件头', () => {
+  const { plugin } = loadPlugin()
+  const diff = 'diff --git a/doc.md b/doc.md\n--- a/doc.md\n+++ b/doc.md\n@@ -1 +1 @@\n----\n++++\n'
+  const rows = plugin.__test.diffFiles(diff)[0].rows
+  assert.equal(rows.find(r => r.kind === 'del').text, '---')
+  assert.equal(rows.find(r => r.kind === 'add').text, '+++')
+})
+
+
+test('交付验证标签区分未验证、新基线与代码变化', () => {
+  const { plugin } = loadPlugin()
+  const text = plugin.__test.deliveryValidationText
+  assert.equal(text({ match: true, validation_applicable: false, proposal_ref: { base_rev: 'a' }, base_sha: 'a' }), '尚未实验验证')
+  assert.equal(text({ match: true, validation_applicable: false, proposal_ref: { base_rev: 'a' }, base_sha: 'b' }), '新基线尚未重新验证')
+  assert.equal(text({ match: false, validation_applicable: false }), 'PR 代码已变化，原验证不再适用')
+  assert.equal(text({ match: true, validation_applicable: true }), '')
+  assert.equal(text({ match: true, validation_applicable: false }), '验证状态未记录')
+  assert.equal(text({ match: true }), '验证状态未记录')
 })

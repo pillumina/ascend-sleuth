@@ -933,7 +933,7 @@ def proposal_change_summary(proposal: Dict[str, Any],
             except ValueError:
                 pass
     files = [str(item) for item in (artifact.get("files") or [])] or \
-        sorted(set(git_files) | {item["file"] for item in locations if item["file"]})
+        sorted((set(git_files) | {item["file"] for item in locations if item["file"]}) - {"/dev/null"})
     headline = ""
     if diff:
         where = "、".join(files[:2]) + (" 等 {} 个文件".format(len(files)) if len(files) > 2 else "")
@@ -2753,7 +2753,7 @@ def delivery_for(rows: List[Dict[str, Any]], proposal_id: str,
             if not related:
                 continue
         snapshot = {key: delivery.get(key) for key in
-                    ("repo", "number", "head_sha", "match", "message", "proposal_ref", "fetched_at", "url",
+                    ("repo", "number", "head_sha", "base_sha", "prepared_base_sha", "target_branch", "source_repo", "source_branch", "state", "validation_applicable", "match", "message", "proposal_ref", "fetched_at", "url",
                      "source_experiment_id", "source_run_id", "source_candidate_id")}
         snapshot["at"] = str(row.get("at") or "")
         found.append(snapshot)

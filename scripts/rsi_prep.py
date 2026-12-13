@@ -2743,6 +2743,22 @@ def action_attribution_prepare(root: Path, base: Path, payload: Dict[str, Any]) 
 def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     from evolve.store import open_store
     from rsi_observatory import dict_of
+    from evolve import proposal_delivery as delivery
+    from evolve.proposal_engine import proposal_from_record, proposal_candidate
+    from evolve.candidate import inspect_git_patch, git
+    if payload.get("target") in ("baseline", "local-main", "remote-main", "upstream-main"):
+        row, record = _proposal_for_validation(base, dict(payload, proposalEventId=payload.get("eventA")))
+        proposal = proposal_from_record(record)
+        if payload["target"] == "baseline":
+            revision = proposal.artifact.get("base_rev")
+            label = "Baseline（提案原始版本）"
+        else:
+            selected = next((r for r in delivery.main_refs(root, base) if r["id"] == payload["target"]), None)
+            if not selected or not selected.get("sha"):
+                return {"ok": False, "errors": ["所选 main 引用不存在；远端引用可先手动刷新"]}
+            revision, label = selected["sha"], selected["label"]
+        return dict(delivery.compare(root, proposal, revision), label=label,
+                    refs=delivery.main_refs(root, base))
     ids = [str(payload.get(key) or "") for key in ("eventA", "eventB")]
     if any(not NAME_RE.fullmatch(key) for key in ids):
         raise PrepError("E_ARGS", "版本事件编号不合法")
@@ -2753,6 +2769,14 @@ def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> 
     proposals = [dict_of(dict_of(row.get("data")).get("proposal")) for row in selected]
     if not all(proposals):
         raise PrepError("E_ARGS", "所选记录没有提案快照")
+    if all(proposal.get("artifact", {}).get("sha256") for proposal in proposals):
+        info = [inspect_git_patch(root, proposal_candidate(proposal_from_record(p))) for p in proposals]
+        diff = git(root, "diff", "--binary", "--find-renames", info[1]["tree"], info[0]["tree"]).decode("utf-8")
+        same = str(selected[0].get("proposal_id") or proposals[0].get("id") or "") == \
+            str(selected[1].get("proposal_id") or proposals[1].get("id") or "")
+        return {"ok": True, "basis": "git-tree", "diff": diff, "identical": not bool(diff),
+                "baseSha": info[0]["base_rev"], "comparisonSha": info[1]["base_rev"],
+                "label": "另一版本" if same else "另一个 Proposal"}
     identities = [str(row.get("proposal_id") or proposal.get("id") or "")
                   for row, proposal in zip(selected, proposals)]
     if not identities[0] or identities[0] != identities[1]:
@@ -3103,6 +3127,23 @@ def action_proposal_delivery(root, base, payload):
         return {"ok": False, "errors": ["PR 关联失败：" + str(exc)]}
 
 
+def _delivery_action(root, base, payload, action):
+    from evolve import proposal_delivery as delivery
+    from evolve.proposal_engine import proposal_from_record
+    try:
+        if action == "refs":
+            return {"ok": True, "refs": delivery.main_refs(root, base)}
+        if action == "refresh":
+            return {"ok": True, "refs": delivery.refresh_main(root, base, payload.get("target"))}
+        if action == "defaults":
+            return {"ok": True, **delivery.defaults(root)}
+        row, record = _proposal_for_validation(base, payload)
+        proposal = proposal_from_record(record)
+        return (delivery.prepare if action == "preview" else delivery.create)(root, base, proposal, payload)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "errors": [str(exc)]}
+
+
 def _validation_bundle_root(base: Path) -> Path:
     return base / "workspace" / "validation"
 
@@ -3366,6 +3407,11 @@ ACTIONS = {
     "config-render": action_config_render,
     "attribution-prepare": action_attribution_prepare,
     "proposal-compare": action_proposal_compare,
+    "proposal-refs": lambda r, b, p: _delivery_action(r, b, p, "refs"),
+    "proposal-refresh-main": lambda r, b, p: _delivery_action(r, b, p, "refresh"),
+    "proposal-pr-defaults": lambda r, b, p: _delivery_action(r, b, p, "defaults"),
+    "proposal-pr-preview": lambda r, b, p: _delivery_action(r, b, p, "preview"),
+    "proposal-pr-create": lambda r, b, p: _delivery_action(r, b, p, "create"),
     "proposal-task": action_proposal_task,
     "proposal-tasks": action_proposal_tasks,
     "proposal-import": action_proposal_import,

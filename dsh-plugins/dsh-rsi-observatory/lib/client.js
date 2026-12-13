@@ -154,12 +154,17 @@ window.__ModuleLoader__.load({
 .rsi-fold{margin:6px 0}
 .rsi-fold>summary{cursor:pointer;font-size:12px;font-weight:600;padding:2px 0}
 .rsi-agent{border:1px solid color-mix(in srgb,var(--rsi-run) 28%,transparent);border-radius:9px;padding:10px;margin:10px 0;background:color-mix(in srgb,var(--rsi-run) 4%,transparent)}
-.rsi-diff{border:1px solid var(--rsi-border);border-radius:8px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.5;max-height:460px}
-.rsi-diff-row{display:grid;grid-template-columns:44px 44px minmax(0,1fr);white-space:pre-wrap;word-break:break-word}
-.rsi-diff-row.rsi-diff-meta,.rsi-diff-row.rsi-diff-hunk{grid-template-columns:minmax(0,1fr)}
-.rsi-diff-num{color:var(--rsi-muted);text-align:right;padding:0 7px;border-right:1px solid var(--rsi-border);user-select:none}
-.rsi-diff-sign{color:var(--rsi-muted);padding:0 5px;user-select:none}
-.rsi-diff-text{padding:0 7px}
+.rsi-diff-files{min-width:0;width:100%}
+.rsi-diff-file{min-width:0;border:1px solid var(--rsi-border);border-radius:8px;margin:12px 0;overflow:hidden}
+.rsi-diff-file>summary{padding:10px 12px;background:var(--rsi-soft);cursor:pointer;overflow-wrap:anywhere}
+.rsi-diff{overflow:auto;max-height:520px;width:100%;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;tab-size:4}
+.rsi-diff-table{border-collapse:collapse;width:100%;table-layout:auto}
+.rsi-diff-table td{padding:0;vertical-align:top;white-space:pre}
+.rsi-diff-table .rsi-diff-num{width:44px;min-width:44px;max-width:44px;color:var(--rsi-muted);text-align:right;padding:0 7px;border-right:1px solid var(--rsi-border);user-select:none;box-sizing:border-box}
+.rsi-diff-table .rsi-diff-sign{width:20px;min-width:20px;max-width:20px;color:var(--rsi-muted);text-align:center;user-select:none}
+.rsi-diff-table .rsi-diff-text{padding:0 10px}
+.rsi-diff-wrap .rsi-diff-table{table-layout:fixed}
+.rsi-diff-wrap .rsi-diff-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .rsi-diff-add{background:color-mix(in srgb,#16a34a 12%,transparent)}
 .rsi-diff-del{background:color-mix(in srgb,#dc2626 12%,transparent)}
 .rsi-diff-meta{background:var(--rsi-soft);color:var(--rsi-muted)}
@@ -182,7 +187,7 @@ window.__ModuleLoader__.load({
 .rsi-banner{border:1px solid color-mix(in srgb,var(--rsi-run) 30%,transparent);background:color-mix(in srgb,var(--rsi-run) 6%,transparent);border-radius:9px;padding:10px 12px;margin:10px 0;font-size:12px;line-height:1.55}
 .rsi-loading{color:var(--rsi-muted);font-size:12px;padding:14px 0}
 @media(max-width:900px){.rsi-grid{grid-template-columns:minmax(0,1fr)}.rsi-form-grid{grid-template-columns:minmax(0,1fr)}.rsi-span2{grid-column:auto}.rsi-kv{grid-template-columns:112px minmax(0,1fr)}}
-@media(max-width:560px){.rsi-shell{padding:16px 14px 40px}.rsi-diff-row{grid-template-columns:34px 34px minmax(0,1fr)}}
+@media(max-width:560px){.rsi-shell{padding:16px 14px 40px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `
 
@@ -348,18 +353,29 @@ window.__ModuleLoader__.load({
       const rows = []
       let oldLine = 0
       let newLine = 0
+      let inHunk = false
       for (const line of lines) {
+        if (line.startsWith('diff --git')) {
+          inHunk = false
+          rows.push({ kind: 'meta', text: line })
+          continue
+        }
         if (line.startsWith('@@')) {
           const match = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
           if (match) {
             oldLine = Number(match[1])
             newLine = Number(match[2])
           }
+          inHunk = true
           rows.push({ kind: 'hunk', text: line })
           continue
         }
-        if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')
-          || line.startsWith('index ')) {
+        if (!inHunk && (line.startsWith('+++') || line.startsWith('---') || !line
+          || /^(index |rename |similarity |new file |deleted file |old mode |new mode |Binary |GIT binary|\\ No newline)/.test(line))) {
+          rows.push({ kind: 'meta', text: line })
+          continue
+        }
+        if (line.startsWith('\\ No newline')) {
           rows.push({ kind: 'meta', text: line })
           continue
         }
@@ -417,22 +433,62 @@ window.__ModuleLoader__.load({
       return h('span', { class: 'rsi-pill' + (props.tone ? ' ' + props.tone : '') }, props.children)
     }
 
+    function diffFiles(diff) {
+      const files = []
+      let current = null
+      function path(value) {
+        if (value[0] === '"') { try { value = JSON.parse(value) } catch (_) {} }
+        return value.replace(/^[ab]\//, '')
+      }
+      for (const line of diff.split('\n')) {
+        if (line.startsWith('diff --git ') || !current) {
+          current = { path: '修改', lines: [], oldPath: '', newPath: '' }
+          files.push(current)
+          const match = line.match(/^diff --git a\/(.*?) b\/(.*)$/)
+          if (match) { current.oldPath = match[1]; current.path = current.newPath = match[2] }
+        }
+        if (line.startsWith('--- ')) current.oldPath = path(line.slice(4))
+        if (line.startsWith('+++ ')) { current.newPath = path(line.slice(4)); current.path = current.newPath === '/dev/null' ? current.oldPath : current.newPath }
+        if (line.startsWith('rename from ')) current.oldPath = path(line.slice(12))
+        if (line.startsWith('rename to ')) { current.newPath = path(line.slice(10)); current.path = current.oldPath + ' → ' + current.newPath }
+        current.lines.push(line)
+      }
+      return files.map(function (file) {
+        file.rows = diffRows(file.lines.join('\n'))
+        file.added = file.rows.filter(function (r) { return r.kind === 'add' }).length
+        file.deleted = file.rows.filter(function (r) { return r.kind === 'del' }).length
+        return file
+      })
+    }
+
+    function DiffFile(props) {
+      const file = props.file
+      const [open, setOpen] = React.useState(props.initialOpen)
+      return h('details', { class: 'rsi-diff-file', open: open,
+        onToggle: function (event) { setOpen(event.currentTarget.open) },
+      }, h('summary', null, file.path + '  +' + file.added + '  −' + file.deleted),
+        open ? h('div', { class: 'rsi-diff', role: 'group', 'aria-label': file.path },
+          h('table', { class: 'rsi-diff-table' },
+            h('colgroup', null, h('col', { style: { width: '44px' } }), h('col', { style: { width: '44px' } }), h('col', { style: { width: '20px' } }), h('col')),
+            h('tbody', null, file.rows.map(function (row, index) {
+              const meta = row.kind === 'meta' || row.kind === 'hunk'
+              return h('tr', { key: index, class: 'rsi-diff-' + row.kind }, meta
+                ? h('td', { colSpan: 4, class: 'rsi-diff-text' }, row.text || ' ')
+                : [h('td', { key: 'old', class: 'rsi-diff-num' }, row.old === '' ? '' : String(row.old)),
+                  h('td', { key: 'new', class: 'rsi-diff-num' }, row.new === '' ? '' : String(row.new)),
+                  h('td', { key: 'sign', class: 'rsi-diff-sign' }, row.sign),
+                  h('td', { key: 'text', class: 'rsi-diff-text' }, row.text || ' ')])
+            })))) : null)
+    }
+
     function DiffView(props) {
-      const diff = asText(props && props.diff)
-      if (!diff) return h('div', { class: 'rsi-empty' }, props && props.emptyText ? props.emptyText : '未记录 Diff')
-      const rows = diffRows(diff)
-      return h('div', { class: 'rsi-diff', role: 'group', 'aria-label': props && props.label ? props.label : '代码改动' },
-        rows.map(function (row, index) {
-          if (row.kind === 'meta' || row.kind === 'hunk') {
-            return h('div', { key: index, class: 'rsi-diff-row rsi-diff-' + row.kind },
-              h('span', { class: 'rsi-diff-text' }, row.text || ' '))
-          }
-          return h('div', { key: index, class: 'rsi-diff-row rsi-diff-' + row.kind },
-            h('span', { class: 'rsi-diff-num' }, row.old === '' ? '' : String(row.old)),
-            h('span', { class: 'rsi-diff-num' }, row.new === '' ? '' : String(row.new)),
-            h('span', { class: 'rsi-diff-sign' }, row.sign),
-            h('span', { class: 'rsi-diff-text' }, row.text || ' '))
-        }))
+      const [wrap, setWrap] = React.useState(false)
+      const diff = props && typeof props.diff === 'string' ? props.diff : ''
+      if (!diff.trim()) return h('div', { class: 'rsi-empty' }, props && props.emptyText ? props.emptyText : '没有文件差异')
+      const files = diffFiles(diff)
+      return h('div', { class: 'rsi-diff-files' + (wrap ? ' rsi-diff-wrap' : '') },
+        h('label', { class: 'rsi-hint' }, h('input', { type: 'checkbox', checked: wrap, onChange: function (e) { setWrap(e.target.checked) } }), ' 自动换行'),
+        files.map(function (file, index) { return h(DiffFile, { key: file.path + index, file: file, initialOpen: files.length <= 4 || index === 0 }) }))
     }
 
     function AgentAction(props) {
@@ -1554,36 +1610,102 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function deliveryValidationText(delivery) {
+      if (!delivery) return ''
+      if (delivery.match === false) return 'PR 代码已变化，原验证不再适用'
+      if (delivery.validation_applicable === true) return ''
+      if (delivery.validation_applicable !== false) return '验证状态未记录'
+      const original = delivery.proposal_ref && delivery.proposal_ref.base_rev
+      const actual = delivery.base_sha || delivery.baseRefOid
+      if (!original || !actual) return '验证状态未记录'
+      return original === actual ? '尚未实验验证' : '新基线尚未重新验证'
+    }
+
     function ProposalDelivery(props) {
       const [result, setResult] = React.useState(null)
+      const [preview, setPreview] = React.useState(null)
+      const [form, setForm] = React.useState(null)
+      const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
       const [repo, setRepo] = React.useState('')
       const [number, setNumber] = React.useState('')
       const [headSha, setHeadSha] = React.useState('')
       function act(action, payload) {
-        props.prep(action, Object.assign({ proposalId: props.item.proposalId }, payload || {}))
+        setBusy(true); setError('')
+        return props.prep(action, Object.assign({ proposalId: props.item.proposalId }, payload || {}))
           .then(function (data) {
             if (!data || data.ok === false) throw new Error(errorText(data, '交付准备失败'))
-            setResult(data); setError('')
-          }).catch(function (e) { setError(String(e.message || e)) })
+            setResult(data)
+            return data
+          }).catch(function (e) { setError(String(e.message || e)); return null })
+          .finally(function () { setBusy(false) })
       }
-      const delivery = (result && result.delivery) || props.item.delivery
-      return h('details', { class: 'rsi-fold' },
-        h('summary', null, '补丁与 PR 交付'),
-        h('p', { class: 'rsi-hint' }, '可导出补丁供审查。未完成实验验证时，Draft PR 会注明尚未验证。'),
-        h('button', { class: 'rsi-btn', onClick: function () { act('proposal-export') } }, '导出补丁与交付命令'),
-        result && result.instruction ? h('pre', { class: 'rsi-code' }, result.instruction) : null,
-        h('details', { class: 'rsi-fold' }, h('summary', null, '关联或刷新已有 PR'),
-          h('input', { class: 'rsi-input', placeholder: 'owner/repo', 'aria-label': 'PR 仓库', value: repo, onChange: function (e) { setRepo(e.target.value) } }),
-          h('input', { class: 'rsi-input', placeholder: 'PR 编号', 'aria-label': 'PR 编号', value: number, onChange: function (e) { setNumber(e.target.value) } }),
-          h('input', { class: 'rsi-input', placeholder: '完整 head commit', 'aria-label': 'PR commit', value: headSha, onChange: function (e) { setHeadSha(e.target.value) } }),
-          h('button', { class: 'rsi-btn', onClick: function () { act('proposal-delivery', { repo: repo, number: Number(number), headSha: headSha }) } }, '核对并关联 PR')),
-        delivery ? h('p', { class: 'rsi-hint' },
-          delivery.match === true ? 'PR 修改与提案一致。' : delivery.match === false
-            ? 'PR 修改已变化，原验证结果不再适用，需要重新验证。' : '本地缺少 PR commit，修改是否一致尚未确认。',
-          ' ', h('a', { href: delivery.url, target: '_blank', rel: 'noreferrer' }, '查看 PR'),
-          ' · ', delivery.head_sha || '') : null,
-        error ? h(ErrorBox, { message: error }) : null)
+      function inspect(values) {
+        act('proposal-pr-preview', values || {}).then(function (data) {
+          if (data && data.plan) setPreview(data)
+        })
+      }
+      function begin() {
+        act('proposal-pr-defaults').then(function (data) {
+          if (!data) return
+          const values = Object.assign({}, data, { title: props.item.name || '', body: '', draft: true })
+          setForm(values); inspect(values)
+        })
+      }
+      const delivery = (result && (result.delivery || result.existing)) || props.item.delivery
+      const plan = preview && preview.plan
+      const validationText = deliveryValidationText(delivery)
+      return h('div', null,
+        h('div', { class: 'rsi-row' },
+          h('button', { class: 'rsi-btn rsi-primary', onClick: props.onVerify }, '验证提案'),
+          h('button', { class: 'rsi-btn rsi-primary', disabled: busy, onClick: begin }, busy ? '正在检查…' : '创建 PR'),
+          h('button', { class: 'rsi-btn', onClick: props.onDerive }, '派生新提案')),
+        error ? h(ErrorBox, { message: error }) : null,
+        result && result.warning ? h(ErrorBox, { message: result.warning }) : null,
+        delivery && delivery.url ? h('p', { class: 'rsi-banner' },
+          h('a', { href: delivery.url, target: '_blank', rel: 'noreferrer' }, '查看已有 PR #' + delivery.number),
+          ' · ' + (delivery.state || '') + ' · ' + (delivery.head_sha || delivery.headRefOid || ''),
+          validationText ? ' · ' + validationText : '') : null,
+        form ? h('details', { class: 'rsi-fold', open: !plan },
+          h('summary', null, '修改目标或 PR 说明'),
+          h('div', { class: 'rsi-form-grid' },
+            [['targetRepo', '目标仓库'], ['targetBranch', '目标分支'], ['title', 'PR 标题'], ['body', 'PR 正文']].map(function (field) {
+              return h(Field, { key: field[0], label: field[1], wide: field[0] === 'body' }, h(field[0] === 'body' ? 'textarea' : 'input', {
+                class: field[0] === 'body' ? 'rsi-textarea' : 'rsi-input', value: form[field[0]],
+                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value })); setPreview(null) },
+              }))
+            }),
+            h(Field, { label: '来源仓库' }, h('select', { class: 'rsi-select', value: form.sourceRemote,
+              onChange: function (e) { setForm(Object.assign({}, form, { sourceRemote: e.target.value })); setPreview(null) },
+            }, Object.keys(form.remotes || {}).map(function (remote) { return h('option', { key: remote, value: remote }, form.remotes[remote]) })))),
+          h('label', null, h('input', { type: 'checkbox', checked: form.draft === false,
+            onChange: function (e) { setForm(Object.assign({}, form, { draft: !e.target.checked })); setPreview(null) } }), ' 创建普通 PR（默认 Draft）'),
+          h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { inspect(form) } }, '检查并预览')) : null,
+        plan ? h('section', { class: 'rsi-card', 'aria-label': '创建 PR 确认' },
+          h('h3', { class: 'rsi-h3' }, '确认创建 ' + (plan.draft ? 'Draft PR' : '普通 PR')),
+          h('p', null, props.item.name + ' · ' + plan.proposalId),
+          h('p', { class: 'rsi-meta' }, plan.sourceRepo + ':' + plan.branch + ' → ' + plan.targetRepo + ':' + plan.targetBranch),
+          h('p', { class: 'rsi-meta' }, '目标版本：' + plan.targetSha + ' · 获取时间：' + formatAt(plan.fetchedAt)),
+          h('strong', null, plan.title), h('pre', { class: 'rsi-code' }, plan.body),
+          h('p', { class: 'rsi-banner' }, preview.note),
+          h('p', null, preview.application.applies ? '固定补丁可以应用；原有实验和补丁保持不变。' : '存在冲突，交付已停止。'),
+          (preview.application.conflicts || []).map(function (conflict, index) { return h(ErrorBox, { key: index, message: conflict.file + '：' + conflict.reason }) }),
+          h('p', null, '已有验证：' + ((preview.experiments || []).map(function (e) { return e.decision }).join('、') || '尚未验证')),
+          h('details', { class: 'rsi-fold' }, h('summary', null, '修改文件与 Diff（' + preview.files.length + '）'), h(DiffView, { diff: preview.diff })),
+          h('div', { class: 'rsi-row' },
+            h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !preview.application.applies,
+              onClick: function () { act('proposal-pr-create', { planId: plan.id, confirmation: preview.confirmation, confirmed: true }).then(function (data) { if (data) { setPreview(null); setForm(null) } }) },
+            }, busy ? '正在创建…' : '确认创建 ' + (plan.draft ? 'Draft PR' : '普通 PR')),
+            h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { setPreview(null); setForm(null) } }, '取消'))) : null,
+        h('details', { class: 'rsi-fold' },
+          h('summary', null, '导出补丁与手动关联 PR'),
+          h('button', { class: 'rsi-btn', onClick: function () { act('proposal-export') } }, '导出补丁与交付命令'),
+          result && result.instruction ? h('pre', { class: 'rsi-code' }, result.instruction) : null,
+          h('details', { class: 'rsi-fold' }, h('summary', null, '手动关联已有 PR'),
+            h('input', { class: 'rsi-input', placeholder: 'owner/repo', value: repo, onChange: function (e) { setRepo(e.target.value) } }),
+            h('input', { class: 'rsi-input', placeholder: 'PR 编号', value: number, onChange: function (e) { setNumber(e.target.value) } }),
+            h('input', { class: 'rsi-input', placeholder: '完整 head commit', value: headSha, onChange: function (e) { setHeadSha(e.target.value) } }),
+            h('button', { class: 'rsi-btn', onClick: function () { act('proposal-delivery', { repo: repo, number: Number(number), headSha: headSha }) } }, '核对并关联 PR'))))
     }
 
     function ProposalDetail(props) {
@@ -1628,7 +1750,7 @@ window.__ModuleLoader__.load({
           h('ul', null, (item.checks || []).map(function (check, index) {
             return h('li', { key: index }, check.name + '：' + (check.passed ? '通过' : '未通过'))
           })),
-          h('pre', { class: 'rsi-code' }, latest.diff || '没有可用补丁')),
+          h(DiffView, { diff: latest.diff })),
         h('h4', { class: 'rsi-h4' }, '验证结果'),
         records.length ? h('table', { class: 'rsi-table' },
           h('thead', null, h('tr', null,
@@ -1659,6 +1781,7 @@ window.__ModuleLoader__.load({
       const [selectedEventId, setSelectedEventId] = React.useState(props.initialEventId || '')
       const [compareWith, setCompareWith] = React.useState('baseline')
       const [compareResult, setCompareResult] = React.useState(null)
+      const [mainRefs, setMainRefs] = React.useState([])
       const [detail, setDetail] = React.useState(null)
       const [detailError, setDetailError] = React.useState('')
       const [detailPhase, setDetailPhase] = React.useState('idle')
@@ -1695,6 +1818,7 @@ window.__ModuleLoader__.load({
       }, [selectedId, props.refreshKey])
 
       React.useEffect(function () {
+        props.prep('proposal-refs', {}).then(function (data) { if (data && data.ok) setMainRefs(data.refs || []) }).catch(function () {})
         props.prep('proposal-tasks', {}).then(function (data) {
           if (data && data.ok !== false) setTasks(data.tasks || [])
         }).catch(function () {})
@@ -1705,6 +1829,7 @@ window.__ModuleLoader__.load({
         setSelectedEventId('')
         setCompareWith('baseline')
         setCompareResult(null)
+        setMode('detail')
       }
 
       function openCompare(eventId) {
@@ -1718,7 +1843,8 @@ window.__ModuleLoader__.load({
         setBusy('compare')
         setError('')
         setCompareResult(null)
-        props.prep('proposal-compare', { eventA: selectedEventId, eventB: compareWith }).then(function (data) {
+        props.prep('proposal-compare', { proposalId: selectedId, eventA: selectedEventId, eventB: compareWith,
+          target: ['local-main', 'remote-main', 'upstream-main'].indexOf(compareWith) >= 0 ? compareWith : undefined }).then(function (data) {
           setCompareResult(data)
           if (!data || data.ok === false) setError(errorText(data, '比较失败'))
         }).catch(function (failure) { setError(String(failure.message || failure)) })
@@ -1821,15 +1947,31 @@ window.__ModuleLoader__.load({
           : h('div', null,
             h('div', { class: 'rsi-row' },
               h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'compare', onClick: compare },
-                busy === 'compare' ? '正在比较…' : '比较两个版本'),
-              h('span', { class: 'rsi-hint' }, '复用 proposal-compare：有完整候选正文时比较正文，否则比较记录补丁。')),
+                busy === 'compare' ? '正在比较…' : '查看对比'),
+              h('span', { class: 'rsi-hint' }, '比较完整候选文件状态，不会修改提案或当前检出。'),
+              ['remote-main', 'upstream-main'].indexOf(compareWith) >= 0 ? h('button', { class: 'rsi-btn', disabled: busy === 'fetch', onClick: function () {
+                setBusy('fetch'); props.prep('proposal-refresh-main', { target: compareWith }).then(function (data) {
+                  if (!data || !data.ok) throw new Error(errorText(data, '刷新失败')); setMainRefs(data.refs); setCompareResult(null)
+                }).catch(function (e) { setError(String(e.message || e)) }).finally(function () { setBusy('') })
+              } }, '刷新远端 main') : null,
+              h('span', { class: 'rsi-meta' }, '最后获取：' + formatAt((mainRefs.find(function (r) { return r.id === compareWith }) || {}).fetchedAt))),
             compareResult && compareResult.ok === false
               ? h(ErrorBox, { message: errorText(compareResult, '比较失败') })
               : null,
             compareResult && compareResult.ok
               ? h('div', null,
-                h('p', { class: 'rsi-hint' }, compareResult.basis === 'candidate-text'
-                  ? '比较同一文件的候选正文。' : '缺少可比的候选正文；以下比较记录补丁，不代表最终文件差异。'),
+                h('p', { class: 'rsi-hint' }, compareResult.basis === 'git-tree'
+                  ? (compareResult.application
+                    ? '完整候选状态与 ' + (compareResult.label || '所选版本') + ' 比较。差异可能包含 main 后续演进的反向变化；请分别查看下方两份改动。'
+                    : '完整候选状态与 ' + (compareResult.label || '所选版本') + ' 比较。')
+                  : '历史记录缺少完整文件状态；此处仅比较补丁文本。'),
+                compareResult.comparisonSha ? h('p', { class: 'rsi-meta' }, '对比版本：' + compareResult.comparisonSha + ' · 提案基线：' + compareResult.baseSha) : null,
+                compareResult.application ? h('div', null,
+                  h('p', { class: 'rsi-banner' }, compareResult.application.applies ? '原补丁仍可应用到所选 main。' : '原补丁与所选 main 冲突，未修改任何文件。'),
+                  (compareResult.application.conflicts || []).map(function (c, index) { return h(ErrorBox, { key: index, message: c.file + '：' + c.reason }) }),
+                  h('p', { class: 'rsi-hint' }, compareResult.validationApplicable ? '所选版本与原始基线相同。' : '原验证仅适用于原始基线；在这个 main 版本上尚未重新验证。'),
+                  h('details', { class: 'rsi-fold' }, h('summary', null, '提案自身改动'), h(DiffView, { diff: compareResult.ownDiff })),
+                  h('details', { class: 'rsi-fold' }, h('summary', null, 'main 相对提案基线的演进'), h(DiffView, { diff: compareResult.mainDiff }))) : null,
                 compareResult.identical
                   ? h('p', { class: 'rsi-text' }, '两个版本内容相同。')
                   : h(DiffView, { diff: compareResult.diff }))
@@ -1852,7 +1994,9 @@ window.__ModuleLoader__.load({
                   h('select', {
                     class: 'rsi-select', value: compareWith,
                     onChange: function (event) { setCompareWith(event.target.value); setCompareResult(null) },
-                  }, h('option', { value: 'baseline' }, 'Baseline（改动前）'),
+                  }, h('option', { value: 'baseline' }, 'Baseline（提案原始版本）'),
+                    mainRefs.map(function (ref) { return h('option', { key: ref.id, value: ref.id }, ref.label + (ref.sha ? ' · ' + shortId(ref.sha, 8) : ' · 尚未获取')) }),
+                    proposals.filter(function (p) { return p.proposalId !== selectedId }).map(function (p) { return h('option', { key: p.proposalId, value: p.latestEventId }, '其他提案 · ' + p.name) }),
                     versions.filter(function (item) { return item.eventId !== selectedEventId }).map(function (item) {
                       return h('option', { key: item.eventId, value: item.eventId },
                         '另一版本 · ' + shortId(item.eventId, 14))
@@ -1869,8 +2013,11 @@ window.__ModuleLoader__.load({
           error ? h(ErrorBox, { message: error }) : null)
       } else if (mode === 'detail') {
         body = h('div', null,
-          h(ProposalDetail, { item: (detail && detail.proposalId === selectedId) ? detail : current }),
-          detail && detail.proposalId === selectedId ? h(ProposalDelivery, { key: selectedId, item: detail, prep: props.prep }) : null)
+          detail && detail.proposalId === selectedId ? h(ProposalDelivery, { key: selectedId, item: detail, prep: props.prep,
+            onVerify: function () { if (props.onVerify) props.onVerify(detail) },
+            onDerive: function () { setForm({ name: detail.name, requirement: '', target: detail.target, component: detail.component, attributionId: '', proposalId: detail.proposalId }); setMode('generate') },
+          }) : null,
+          h(ProposalDetail, { item: (detail && detail.proposalId === selectedId) ? detail : current }))
       } else {
         body = h('div', null,
           h('div', { class: 'rsi-card' },
@@ -2438,6 +2585,7 @@ window.__ModuleLoader__.load({
             sessionId: sessionId, rpc: rpc, prep: prep, boot: boot,
             proposals: proposals || [], proposalsError: proposalsError,
             refreshKey: refreshTick, onRefresh: refresh, source: source,
+            onVerify: function (item) { setRestoreValidation({ proposalId: item.proposalId, proposalEventId: item.latestEventId }); setTab('validation') },
           })
         }
         if (tab === 'validation') {
@@ -2556,8 +2704,8 @@ window.__ModuleLoader__.load({
 
     plugin.__test = {
       TABS, Page, ExplorePanel, AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
-      ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, DiffView, SampleChecks,
-      AgentAction, AgentStatus, ScoringCard, Tip, Field,
+      ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, DiffView, diffFiles, SampleChecks,
+      AgentAction, AgentStatus, ScoringCard, Tip, Field, deliveryValidationText,
       decisionLabel, decisionTone, statusLabel, purposeLabel, roleLabel, targetLabel, gapLabel,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,
       configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
