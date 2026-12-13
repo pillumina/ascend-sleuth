@@ -1554,6 +1554,38 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function ProposalDelivery(props) {
+      const [result, setResult] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const [repo, setRepo] = React.useState('')
+      const [number, setNumber] = React.useState('')
+      const [headSha, setHeadSha] = React.useState('')
+      function act(action, payload) {
+        props.prep(action, Object.assign({ proposalId: props.item.proposalId }, payload || {}))
+          .then(function (data) {
+            if (!data || data.ok === false) throw new Error(errorText(data, '交付准备失败'))
+            setResult(data); setError('')
+          }).catch(function (e) { setError(String(e.message || e)) })
+      }
+      const delivery = (result && result.delivery) || props.item.delivery
+      return h('details', { class: 'rsi-fold' },
+        h('summary', null, '补丁与 PR 交付'),
+        h('p', { class: 'rsi-hint' }, '可导出补丁供审查。未完成实验验证时，Draft PR 会注明尚未验证。'),
+        h('button', { class: 'rsi-btn', onClick: function () { act('proposal-export') } }, '导出补丁与交付命令'),
+        result && result.instruction ? h('pre', { class: 'rsi-code' }, result.instruction) : null,
+        h('details', { class: 'rsi-fold' }, h('summary', null, '关联或刷新已有 PR'),
+          h('input', { class: 'rsi-input', placeholder: 'owner/repo', 'aria-label': 'PR 仓库', value: repo, onChange: function (e) { setRepo(e.target.value) } }),
+          h('input', { class: 'rsi-input', placeholder: 'PR 编号', 'aria-label': 'PR 编号', value: number, onChange: function (e) { setNumber(e.target.value) } }),
+          h('input', { class: 'rsi-input', placeholder: '完整 head commit', 'aria-label': 'PR commit', value: headSha, onChange: function (e) { setHeadSha(e.target.value) } }),
+          h('button', { class: 'rsi-btn', onClick: function () { act('proposal-delivery', { repo: repo, number: Number(number), headSha: headSha }) } }, '核对并关联 PR')),
+        delivery ? h('p', { class: 'rsi-hint' },
+          delivery.match === true ? 'PR 修改与提案一致。' : delivery.match === false
+            ? 'PR 修改已变化，原验证结果不再适用，需要重新验证。' : '本地缺少 PR commit，修改是否一致尚未确认。',
+          ' ', h('a', { href: delivery.url, target: '_blank', rel: 'noreferrer' }, '查看 PR'),
+          ' · ', delivery.head_sha || '') : null,
+        error ? h(ErrorBox, { message: error }) : null)
+    }
+
     function ProposalDetail(props) {
       const item = props.item
       if (!item) return h(Empty, { text: '先在上面的提案列表里选一条。' })
@@ -1567,7 +1599,9 @@ window.__ModuleLoader__.load({
       if (!item.target) missing.push('目标对象')
       if (!item.component) missing.push('改动区域')
       if (!item.decision) missing.push('Decision')
-      if (!records.length) missing.push('验证结果')
+      if (!records.length) missing.push('尚未实验验证')
+      const latest = (item.versions || []).slice(-1)[0] || {}
+      if (latest.legacy) missing.push('历史记录缺少已核验补丁，不能直接验证或交付')
       if (!(item.evidence || []).length) missing.push('来源证据')
       if (!sourceText) missing.push('来源记录')
       if (!(attribution && attribution.id)) missing.push('关联归因')
@@ -1587,6 +1621,14 @@ window.__ModuleLoader__.load({
             : '未记录'),
           h('dt', null, '记录版本'), h('dd', null, String(item.versionCount || 0) + ' 个'),
           h('dt', null, '改动摘要'), h('dd', null, dash(item.headline))),
+        h('details', { class: 'rsi-fold' }, h('summary', null, '完整修改、版本与基础检查'),
+          h('p', { class: 'rsi-meta' }, '基线：' + (latest.baseRev || '未知') + ' · 补丁：' + (latest.patchSha256 || '未知')),
+          h('p', null, '父提案：' + (latest.parent || '无') + ' · 子提案：' + (item.children || []).join('、')),
+          h('p', null, '修改文件：' + (latest.files || []).join('、')),
+          h('ul', null, (item.checks || []).map(function (check, index) {
+            return h('li', { key: index }, check.name + '：' + (check.passed ? '通过' : '未通过'))
+          })),
+          h('pre', { class: 'rsi-code' }, latest.diff || '没有可用补丁')),
         h('h4', { class: 'rsi-h4' }, '验证结果'),
         records.length ? h('table', { class: 'rsi-table' },
           h('thead', null, h('tr', null,
@@ -1826,14 +1868,16 @@ window.__ModuleLoader__.load({
             : h(Empty, { text: '还没有版本；先在提案一览里选一条。' }),
           error ? h(ErrorBox, { message: error }) : null)
       } else if (mode === 'detail') {
-        body = h(ProposalDetail, { item: (detail && detail.proposalId === selectedId) ? detail : current })
+        body = h('div', null,
+          h(ProposalDetail, { item: (detail && detail.proposalId === selectedId) ? detail : current }),
+          detail && detail.proposalId === selectedId ? h(ProposalDelivery, { key: selectedId, item: detail, prep: props.prep }) : null)
       } else {
         body = h('div', null,
           h('div', { class: 'rsi-card' },
             h('h3', { class: 'rsi-h3' }, '生成提案'),
-            h('p', { class: 'rsi-hint' }, '写清名称和改动要求；可以关联已有归因结果。生成的指令交给新对话里的 Agent，产出 proposal.json 后回这里导入。'),
+            h('p', { class: 'rsi-hint' }, '写清名称和改动要求；可以关联已有归因结果。生成的指令交给 Agent，在隔离工作区完成修改与检查后回这里导入。'),
             h('div', { class: 'rsi-form-grid' },
-              h(Field, { label: 'Proposal 名称', hint: '同名再次生成会记为同一提案的新版本。' },
+              h(Field, { label: 'Proposal 名称', hint: '名称只用于识别；修改内容变化会生成新提案编号。' },
                 h('input', {
                   class: 'rsi-input', value: form.name, 'aria-label': 'Proposal 名称',
                   onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { name: event.target.value }) }) },
@@ -1944,6 +1988,7 @@ window.__ModuleLoader__.load({
     function ValidationPanel(props) {
       const boot = props.boot || null
       const proposals = props.proposals || []
+      const [conditions, setConditions] = React.useState({ model: '', environment: '', repetitions: 1, acceptance: '' })
       const [proposalId, setProposalId] = React.useState('')
       const [proposalEventId, setProposalEventId] = React.useState('')
       const [detail, setDetail] = React.useState(null)
@@ -2004,13 +2049,13 @@ window.__ModuleLoader__.load({
         setBusy('generate')
         setError('')
         setGenerated(null)
-        props.prep('validation-package', {
+        props.prep('validation-package', Object.assign({
           proposalId: proposalId,
           proposalEventId: proposalEventId || undefined,
           samples: samples,
           judge: judge, runner: runner, policy: policy,
           output: output, id: packageId || undefined,
-        }).then(function (data) {
+        }, conditions)).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '生成失败'))
           setGenerated(data)
           setNotice('验证执行包已生成：' + data.id)
@@ -2032,6 +2077,7 @@ window.__ModuleLoader__.load({
           setRunner(validation.runner || '')
           setPolicy(validation.policy || '')
           setOutput(validation.output || '')
+          setConditions({ model: validation.model || '', environment: validation.environment || '', repetitions: validation.repetitions || 1, acceptance: (validation.acceptance || {}).note || '' })
           setPackageId(data.id || '')
           setLoadedInstruction(data.instruction || '')
           setView('new')
@@ -2101,6 +2147,16 @@ window.__ModuleLoader__.load({
                         items: evaluationSamples, selected: samples,
                         onChange: setSamples,
                       }))),
+                  h('details', { class: 'rsi-fold rsi-span2' },
+                    h('summary', null, '模型、环境与重复运行'),
+                    [['model', '模型与版本'], ['environment', '运行环境'], ['repetitions', '重复次数'], ['acceptance', '验收说明']].map(function (field) {
+                      return h(Field, { key: field[0], label: field[1] }, h('input', {
+                        class: 'rsi-input', value: conditions[field[0]], 'aria-label': field[1],
+                        type: field[0] === 'repetitions' ? 'number' : 'text',
+                        onChange: function (e) { const value = field[0] === 'repetitions' ? Number(e.target.value) : e.target.value; setConditions(function (old) { return Object.assign({}, old, { [field[0]]: value }) }) },
+                      }))
+                    })
+                  ),
                   h(Field, { label: 'judge 文件', tip: '是什么：独立评分器的输出文件。\n作用：给每条样本 baseline/candidate 的 0/1 分。\n修改影响：换 judge 会改变分数来源，必须可追溯。', hint: '可留空，由 Agent 在会话里生成。' },
                     h('input', { class: 'rsi-input', value: judge, onChange: function (event) { setJudge(event.target.value) }, placeholder: '可留空' })),
                   h(Field, { label: '输出目录', tip: '是什么：验证结果写到哪里。\n作用：runner 的产物与结论都放在这里。\n修改影响：已存在的目录不会被覆盖。' },

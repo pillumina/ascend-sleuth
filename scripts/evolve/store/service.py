@@ -74,6 +74,14 @@ class RSIStore:
 
     def read(self, kind: Optional[str] = None) -> List[Dict[str, Any]]:
         rows = [RSIEvent.from_dict(row).to_dict() for row in self.backend.read()]
+        proposals = {r.get("proposal_id"): r.get("data", {}).get("proposal")
+                     for r in rows if r.get("kind") == "proposal"}
+        for row in rows:
+            data = row.get("data", {})
+            if data.get("proposal_ref") and "proposal" not in data:
+                proposal = proposals.get(data["proposal_ref"].get("id"))
+                if proposal is not None:
+                    data["proposal"] = proposal
         if kind is None:
             return rows
         return [row for row in rows if row.get("kind") == kind]
@@ -123,22 +131,29 @@ class RSIStore:
                         for row in tasks.get("samples") or []],
             "arms": {arm: len(rows or []) for arm, rows in collected_arms.items()},
             "workspace": tasks.get("workspace"),
-            "rolled_back": bool(proposal.get("rolled_back")),
+            "rolled_back": bool(tasks.get("rolled_back", proposal.get("rolled_back"))),
             "decision": decision,
         }
+        if (proposal.get("artifact") or {}).get("sha256"):
+            reference = {"id": proposal_id, "base_rev": proposal["artifact"]["base_rev"],
+                         "patch_sha256": proposal["artifact"]["sha256"]}
+            registered = self.get_proposal(proposal_id)
+            if registered != proposal:
+                raise RSIStoreError("experiment must reference the registered immutable proposal")
+            return self.append("experiment", {"phase": phase, "run_id": run_id,
+                "proposal_ref": reference, "conclusion": conclusion,
+                "experiment": experiment, "rollout": rollout},
+                experiment_id=experiment_id, proposal_id=proposal_id)
         self.append("proposal", {"proposal": proposal},
                     experiment_id=experiment_id, proposal_id=proposal_id or None)
         self.append("decision", {"conclusion": conclusion},
                     experiment_id=experiment_id, proposal_id=proposal_id or None)
         self.append("rollout", {"rollout": rollout},
                     experiment_id=experiment_id, proposal_id=proposal_id or None)
-        return self.append(
-            "experiment",
-            {"phase": phase, "run_id": run_id,
+        return self.append("experiment", {"phase": phase, "run_id": run_id,
              "proposal": proposal, "conclusion": conclusion,
              "experiment": experiment, "rollout": rollout},
-            experiment_id=experiment_id, proposal_id=proposal_id or None,
-        )
+            experiment_id=experiment_id, proposal_id=proposal_id or None)
 
     def record_search(self, search: Dict[str, Any], *, experiment_id: str,
                       run_id: str) -> Dict[str, Any]:

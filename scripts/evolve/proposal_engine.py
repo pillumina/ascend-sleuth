@@ -7,7 +7,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+import hashlib
+import tempfile
+import sys
+import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
@@ -27,6 +31,7 @@ class Proposal:
     artifact_kind: str
     artifact: Dict[str, Any]
     draft: Dict[str, Any]
+    source: Dict[str, Any] = field(default_factory=dict)
     parent: Optional[str] = None
     expected: str = ""
     risk: str = ""
@@ -48,6 +53,12 @@ class Proposal:
         return str(self.artifact.get("diff") or self.summary or "")
 
     def to_dict(self) -> Dict[str, Any]:
+        if self.artifact.get("sha256"):
+            return {"id": self.id, "target": self.target, "component": self.component,
+                    "summary": self.summary, "artifact_kind": self.artifact_kind,
+                    "artifact": self.artifact, "parent": self.parent, "source": self.source,
+                    "expected": self.expected, "risk": self.risk, "rollback": self.rollback,
+                    "evidence": self.evidence}
         return {
             "id": self.id, "target": self.target, "component": self.component,
             "summary": self.summary, "artifact_kind": self.artifact_kind,
@@ -87,7 +98,9 @@ def codec_errors(proposal: Proposal) -> List[str]:
 
 
 def proposal_from_draft(proposal_id: str, draft: Dict[str, Any],
-                        parent: Optional[str] = None) -> Proposal:
+                        parent: Optional[str] = None, root: Optional[Path] = None) -> Proposal:
+    if root is not None:
+        return materialize_proposal(Path(root), proposal_id, draft, parent)
     target = str(draft.get("target_kind") or "")
     if target not in TARGETS:
         raise ProposalError(f"unknown target_kind {target!r}")
@@ -113,11 +126,29 @@ class ProposalArchive:
         self.path = Path(path)
         self._store = JsonlStore(self.path)
 
-    def append(self, proposal: Proposal) -> None:
-        self._store.append(proposal.to_dict())
+    def append(self, proposal: Proposal, root: Optional[Path] = None) -> None:
+        if proposal.artifact.get("sha256"):
+            if root is None:
+                raise ProposalError("registering a formal proposal requires its Git repository")
+            from .candidate import inspect_git_patch
+            inspect_git_patch(root, proposal_candidate(proposal))
+            from .store import open_store
+            store = open_store(self.path.parent)
+            old = store.get_proposal(proposal.id)
+            row = proposal.to_dict()
+            if old is not None:
+                if old != row:
+                    raise ProposalError("registered proposal is immutable; derive a child proposal")
+                return
+            store.append("proposal", {"proposal": row}, proposal_id=proposal.id)
+        else:
+            self._store.append(proposal.to_dict())
 
     def read(self) -> List[Dict[str, Any]]:
-        return self._store.read()
+        from .store import open_store
+        return self._store.read() + [row["data"]["proposal"]
+            for row in open_store(self.path.parent).read("proposal")
+            if isinstance(row.get("data", {}).get("proposal"), dict)]
 
     def latest(self, proposal_id: str) -> Optional[Dict[str, Any]]:
         hits = [row for row in self.read() if row.get("id") == proposal_id]
@@ -170,13 +201,13 @@ class ProposalEngine:
         return value
 
     def add(self, draft: Dict[str, Any], parent: Optional[str] = None,
-            proposal_id: Optional[str] = None) -> Proposal:
+            proposal_id: Optional[str] = None, root: Optional[Path] = None) -> Proposal:
         proposal_id = proposal_id or self._id()
         suffix = proposal_id.split("-")[-1]
         if proposal_id.startswith("P-") and suffix.isdigit():
             self._next = max(self._next, int(suffix) + 1)
         try:
-            proposal = proposal_from_draft(proposal_id, draft, parent=parent)
+            proposal = proposal_from_draft(proposal_id, draft, parent=parent, root=root)
         except ProposalError as exc:
             target = str(draft.get("target_kind") or "")
             proposal = Proposal(
@@ -189,7 +220,7 @@ class ProposalEngine:
             )
         proposal.status = "invalid" if proposal.errors else "candidate"
         self.proposals.append(proposal)
-        self.archive.append(proposal)
+        self.archive.append(proposal, root=root)
         return proposal
 
     def evaluate(self, proposal: Proposal, scores: Dict[str, float],
@@ -248,3 +279,131 @@ class ProposalEngine:
             loop.apply(action, {"scores": scores, "feedback": feedback,
                                 "tokens": tokens})
         return loop.result()
+
+
+def proposal_candidate(proposal: Proposal) -> Dict[str, Any]:
+    """The execution input is derived, never a second stored patch."""
+    from .candidate import validate_git_candidate
+    a = proposal.artifact
+    if a.get("sha256"):
+        version = hashlib.sha256((a.get("base_rev", "") + "\0" + a["sha256"]).encode()).hexdigest()[:12]
+        if not proposal.id.endswith("-" + version):
+            raise ProposalError("proposal identity does not match its fixed base and patch")
+    if not a.get("sha256"):
+        raise ProposalError("legacy suggestion has no verified patch; generate a new proposal")
+    return validate_git_candidate({"candidate_id": proposal.id,
+        "target_kind": proposal.target, "target_component": proposal.component,
+        "region": proposal.component, "base_rev": a.get("base_rev"),
+        "git_patch": a.get("diff"), "patch_sha256": a.get("sha256")})
+
+
+def proposal_from_record(record: Dict[str, Any]) -> Proposal:
+    if not isinstance(record, dict):
+        raise ProposalError("proposal record must be an object")
+    for key in ("id", "target", "component", "summary", "artifact_kind"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            raise ProposalError(f"proposal record.{key} is required")
+    if not isinstance(record.get("artifact"), dict):
+        raise ProposalError("proposal record.artifact must be an object")
+    allowed = {f.name for f in fields(Proposal)}
+    return Proposal(**{k: v for k, v in dict(record, draft={}).items() if k in allowed})
+
+
+def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
+                         parent: Optional[str] = None) -> Proposal:
+    from .candidate import (commit_rev, capture_git_patch, inspect_git_patch,
+                            create_workspace, rollback_workspace, validate_candidate)
+    target = str(draft.get("target_kind") or "")
+    component = str(draft.get("target_component") or "")
+    for key in ("summary", "expected", "risk", "rollback"):
+        if not isinstance(draft.get(key), str) or not draft[key].strip():
+            raise ProposalError(f"draft.{key} is required")
+    candidate = draft.get("candidate")
+    base = draft.get("base_rev") or (candidate or {}).get("base_rev")
+    base = commit_rev(root, base)
+    workspace = draft.get("workspace")
+    if workspace:
+        workspace = Path(workspace).resolve()
+        if workspace == root.resolve() or commit_rev(workspace, "HEAD") != base:
+            raise ProposalError("Agent workspace must be isolated at the pinned base commit")
+        common = lambda p: Path(__import__('os').path.abspath(git_common(p)))
+        if common(workspace) != common(root):
+            raise ProposalError("Agent workspace belongs to another repository")
+        patch = capture_git_patch(workspace, base)
+    elif candidate and not candidate.get("git_patch"):
+        validated = validate_candidate(candidate)
+        with tempfile.TemporaryDirectory(prefix="rsi-materialize-") as td:
+            work = Path(td) / "work"
+            try:
+                create_workspace(root, validated, work)
+                patch = capture_git_patch(work, base)
+            finally:
+                if work.exists():
+                    rollback_workspace(root, work)
+    else:
+        patch = (draft.get("change") or {}).get("diff") or (candidate or {}).get("git_patch")
+    if not isinstance(patch, str) or not patch.strip():
+        raise ProposalError("Agent produced no actual patch")
+    digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+    if draft.get("patch_sha256") and draft["patch_sha256"] != digest:
+        raise ProposalError("fixed proposal patch hash mismatch")
+    info = inspect_git_patch(root, {"candidate_id": name, "target_kind": target,
+        "region": component, "base_rev": base, "git_patch": patch, "patch_sha256": digest})
+    from .regions import REGIONS
+    from .candidate import CHECK_TIMEOUT
+    test_files = [f for f in REGIONS[component].test_paths if f in info["files"]]
+    if test_files:
+        with tempfile.TemporaryDirectory(prefix="rsi-checks-") as td:
+            work = Path(td) / "work"
+            execution = {"candidate_id": name, "target_kind": target, "region": component,
+                "base_rev": base, "git_patch": patch, "patch_sha256": digest}
+            try:
+                create_workspace(root, execution, work)
+                for test_file in test_files:
+                    command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", Path(test_file).name]
+                    result = subprocess.run(command, cwd=work, capture_output=True, text=True,
+                        encoding="utf-8", timeout=CHECK_TIMEOUT)
+                    if result.returncode:
+                        raise ProposalError("companion tests failed: " + result.stderr[-2000:])
+                    after = capture_git_patch(work, base)
+                    checked = inspect_git_patch(root, dict(execution, git_patch=after,
+                        patch_sha256=hashlib.sha256(after.encode("utf-8")).hexdigest()))
+                    if commit_rev(work, "HEAD") != base or checked["tree"] != info["tree"]:
+                        raise ProposalError("unit tests changed the fixed proposal workspace")
+                    info["checks"].append({"name": "companion unit tests", "passed": True,
+                        "command": command, "output": (result.stdout + result.stderr)[-2000:]})
+            finally:
+                if work.exists():
+                    rollback_workspace(root, work)
+    # Names are labels; the immutable identity includes both base and exact patch bytes.
+    version = hashlib.sha256((base + "\0" + digest).encode()).hexdigest()[:12]
+    identity = name if name.endswith("-" + version) else name[:50] + "-" + version
+    return Proposal(id=identity, target=target, component=component,
+        summary=draft["summary"], artifact_kind=artifact_kind(target), draft={},
+        artifact={"base_rev": base, "diff": patch, "sha256": digest,
+                  "checks": info["checks"]}, parent=parent,
+        source=dict(draft.get("source") or {"kind": "manual"}),
+        expected=draft["expected"], risk=draft["risk"], rollback=draft["rollback"],
+        evidence=list(draft.get("evidence") or []))
+
+
+def git_common(root: Path) -> str:
+    from .candidate import git
+    return git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
+
+
+def delivery_status(root: Path, proposal: Proposal, head: str) -> Dict[str, Any]:
+    from .candidate import commit_rev, git, inspect_git_patch, CandidateError
+    expected = inspect_git_patch(root, proposal_candidate(proposal))
+    try:
+        head = commit_rev(root, head)
+        actual = git(root, "rev-parse", head + "^{tree}").decode().strip()
+    except CandidateError:
+        return {"head_sha": head, "match": None,
+                "message": "PR commit unavailable locally; validation applicability unknown"}
+    matched = actual == expected["tree"]
+    return {"head_sha": head, "match": matched,
+            "proposal_ref": {"id": proposal.id, "base_rev": expected["base_rev"],
+                             "patch_sha256": expected["sha256"]},
+            "message": ("PR matches the proposal" if matched else
+                        "PR differs from the proposal; previous validation does not apply")}

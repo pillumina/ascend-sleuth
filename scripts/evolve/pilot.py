@@ -93,6 +93,11 @@ def prepare(root: Path, candidate_path: Path, samples: List[str],
     output.mkdir(parents=True)
     workspace = output / "candidate-worktree"
     info = create_workspace(root, candidate, workspace)
+    baseline_root = root
+    if candidate.get("git_patch"):
+        from .candidate import git
+        baseline_root = output / "baseline-worktree"
+        git(root, "worktree", "add", "--detach", str(baseline_root), candidate["base_rev"])
     sample_rows = _read_samples(samples, root=root)
     runs = ((policy or {}).get("cost") or {}).get("runs") or {}
     max_pairs = runs.get("max_pairs")
@@ -130,6 +135,8 @@ def prepare(root: Path, candidate_path: Path, samples: List[str],
                 raise PilotError(f"cannot read {meta_path}: {exc}") from exc
             if baseline_meta.get("base_rev") and baseline_meta.get("base_rev") != candidate.get("base_rev"):
                 raise PilotError("baseline base_rev does not match candidate")
+        if candidate.get("git_patch") and (not baseline_meta or baseline_meta.get("base_rev") != candidate["base_rev"]):
+            raise PilotError("fixed proposal requires reused baseline evidence pinned to its base commit")
         baseline_source = str(source)
     tasks = {"stage": "pilot", "candidate_id": candidate["candidate_id"], "candidate": candidate,
              "workspace": str(workspace), "apply": info,
@@ -151,7 +158,7 @@ def prepare(root: Path, candidate_path: Path, samples: List[str],
                  "tokens": ("tokens >= max_tokens" if runs.get("max_tokens") is not None else None),
              },
              "arms": {
-                 "baseline": {"root": str(root), "trace_dir": str(output / "baseline" / "traces"),
+                 "baseline": {"root": str(baseline_root), "trace_dir": str(output / "baseline" / "traces"),
                               "out_dir": str(output / "baseline" / "out"),
                               "reused": baseline_source is not None},
                  "candidate": {"root": str(workspace), "trace_dir": str(output / "candidate" / "traces"),

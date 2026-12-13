@@ -39,8 +39,10 @@ from __future__ import annotations
 import argparse
 import copy
 import difflib
+import hashlib
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -2368,6 +2370,11 @@ def action_candidate_fork(root: Path, base: Path, payload: Dict[str, Any]) -> Di
     }}
 
 
+def _shell_arg(value):
+    text = str(value)
+    return "'" + text.replace("'", "''") + "'" if sys.platform.startswith("win") else shlex.quote(text)
+
+
 def _validation_command(root: Path, proposal: Path, validation: Dict[str, Any],
                         output: Path) -> str:
     samples = []
@@ -2375,28 +2382,30 @@ def _validation_command(root: Path, proposal: Path, validation: Dict[str, Any],
         path = Path(str(item))
         samples.append(str(path if path.is_absolute() else root / path))
     args = [
-        _python_cmd(), "scripts/evolve.py", "experiment", "flow",
-        "--root", _q(root), "--proposal", _q(proposal),
-        "--samples", *[_q(item) for item in samples],
-        "--output", _q(output),
+        ("& " if sys.platform.startswith("win") else "") + _shell_arg(sys.executable), _shell_arg(Path(__file__).with_name("evolve.py")), "experiment", "flow",
+        "--root", _shell_arg(root), "--proposal", _shell_arg(proposal),
+        "--samples", *[_shell_arg(item) for item in samples],
+        "--output", _shell_arg(output),
     ]
     for key, flag in (("judge", "--judge"), ("policy", "--policy")):
-        value = str(validation.get(key) or "").strip()
+        value = str(validation.get(key) or (output / "judge.json" if key == "judge" else "")).strip()
         if value:
-            args.extend([flag, _q(value)])
+            args.extend([flag, _shell_arg(value)])
     proposal_id = str(validation.get("proposalId") or "").strip()
     if proposal_id:
         # 复用已有提案编号：验证结果才能挂回提案详情的版本树。
-        args.extend(["--proposal-id", _q(proposal_id)])
+        args.extend(["--proposal-id", _shell_arg(proposal_id)])
     runner = str(validation.get("runner") or "").strip()
     if runner:
-        args.extend(["--runner-command", "'" + runner.replace("'", "'\\''") + "'"])
+        args.extend(["--runner-command", _shell_arg(runner)])
     for key, flag in (("sourceExperimentId", "--source-experiment-id"),
                       ("sourceRunId", "--source-run-id"),
                       ("sourceCandidateId", "--source-candidate-id")):
         value = str(validation.get(key) or "").strip()
         if value:
-            args.extend([flag, _q(value)])
+            args.extend([flag, _shell_arg(value)])
+    if validation.get("configPath"):
+        args.extend(["--validation-config", _shell_arg(validation["configPath"])])
     return " ".join(args)
 
 
@@ -2835,66 +2844,25 @@ def _task_dir(base: Path, task_id: str) -> Optional[Path]:
     return None
 
 
-def _task_instruction(request: Dict[str, Any], contract: Dict[str, Any],
-                      attribution: Optional[Dict[str, Any]]) -> str:
-    requirement = str(request.get("requirement") or "")
-    output = str(request.get("outputPath") or "")
-    lines = [
-        "# 生成提案：{}".format(request.get("name") or request.get("proposalId")),
-        "",
-        "提案编号：`{}`。同一编号再次导入就是同一提案的新版本；"
-        "版本按记录顺序排列，不按时间推断父子关系。".format(request.get("proposalId")),
-        "输出文件：`{}`。只写这一个 JSON 文件，不改仓库文件。".format(output),
-        "",
-        "## 改动要求",
-        "",
-        requirement,
-        "",
-        "## 目标与允许改动面",
-        "",
-        "- target_kind：`{}`".format(request.get("target")),
-        "- target_component：`{}`".format(request.get("component")),
-        "- 允许路径：{}".format("、".join(contract.get("allowed_paths") or []) or "未记录"),
-        "- 禁止路径：{}".format("、".join(contract.get("forbidden_paths") or []) or "未记录"),
-        "- 必需检查：{}".format("、".join(contract.get("required_checks") or []) or "未记录"),
-        "",
-    ]
-    if attribution:
-        lines.extend([
-            "## 归因依据",
-            "",
-            str(attribution.get("summary") or ""),
-        ])
-        for region in attribution.get("regions") or []:
-            explanation = region.get("explanation") if isinstance(region.get("explanation"), dict) else {}
-            lines.append("- `{}`：{}；建议：{}".format(
-                region.get("region"), region.get("description") or "",
-                region.get("change") or explanation.get("suggestion") or ""))
-        lines.append("")
-    lines.extend([
-        "## 输出结构",
-        "",
-        "```json",
-        json.dumps(contract.get("output_schema") or {}, ensure_ascii=False, indent=2),
-        "```",
-        "",
-        "candidate 字段（用于后续验证）：candidate_id、target_kind、target_component、region、"
-        "skill、file、action（modify/add/delete）、old_text、new_text（add 用 content）、base_rev；"
-        "old_text 必须取自目标文件的当前版本，new_text 必须是完整替换文本，不能写搜索短提示。",
-        "",
-        "## 合同提示",
-        "",
-        str(contract.get("prompt") or ""),
-        "",
-        "## 边界",
-        "",
-        "- 不读取测试集或保留测试集答案。",
-        "- 不把改动直接应用到仓库，不声称已经合入。",
-        "- 没有证据支持时在 summary 说明缺什么，不猜。",
-        "- 写完后在 Agent 回复中说明改了什么文件、为什么，以及还需要怎样验证。",
-        "",
-    ])
-    return "\n".join(lines)
+def _task_instruction(request, contract, attribution):
+    workspace = request["workspace"]
+    lines = ["# 生成实际仓库修改", "", request["requirement"], "",
+        "固定基线：`" + request["base_rev"] + "`。隔离工作区：`" + workspace + "`。",
+        "只在该工作区修改；不要提交、切换基线、创建 PR 或修改主检出。",
+        "先阅读 CLAUDE.md、相关源码、历史改进记录和下列证据：",
+        json.dumps(attribution or {}, ensure_ascii=False, indent=2),
+        "允许路径：" + ", ".join(contract.get("allowed_paths", [])),
+        "禁止路径：" + ", ".join(contract.get("forbidden_paths", [])),
+        "对应区域：" + request["component"],
+        "配套测试只允许该区域登记的 test_paths；不能修改评分器或封存样本。",
+        "执行所需语法检查和定向单测；保留命令、退出码及结果，不能声称未执行的检查已通过。",
+        "修改完成后写 JSON 到 `" + request["outputPath"] + "`：",
+        json.dumps({"summary": "具体改了什么以及原因", "expected": "改善指标和验收条件",
+                    "risk": "潜在风险", "rollback": "恢复固定基线", "evidence": []},
+                   ensure_ascii=False, indent=2),
+        "导入器从工作区生成完整 Git Patch，不接受回复中的伪造 Diff。",
+        "无法完成时写 {\"error\": \"具体失败原因\"}，不要生成可用提案。"]
+    return "\n\n".join(lines)
 
 
 def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -2929,8 +2897,11 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
         attribution = {
             "id": result.get("id"), "snapshotId": result.get("snapshotId"),
             "sourceId": result.get("sourceId"), "summary": result.get("summary"),
+            "materials": result.get("materials", []),
+            "attributions": result.get("attributions", []),
             "regions": [{"region": item.get("region"), "description": item.get("description"),
-                         "change": item.get("change"), "explanation": item.get("explanation")}
+                         "change": item.get("change"), "explanation": item.get("explanation"),
+                         "evidence": item.get("evidence", []), "citations": item.get("citations", [])}
                         for item in result.get("regions") or []],
         }
     try:
@@ -2940,6 +2911,8 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     except Exception as exc:
         return {"ok": False, "errors": ["提案合同读取失败：" + str(exc)]}
     previous = _latest_proposal(base, proposal_id)
+    if payload.get("proposalId") and previous is None:
+        return {"ok": False, "errors": ["父提案不存在；请刷新后重选"]}
     parent_event = str(previous[0].get("event_id") or "") if previous else ""
     task_id = uuid.uuid4().hex[:16]
     bundle = _proposal_root(base) / proposal_id / task_id
@@ -2960,6 +2933,11 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
         atomic_write_text(previous_path,
                           json.dumps(previous[1], ensure_ascii=False, indent=2) + "\n")
         request["previousPath"] = str(previous_path)
+    from evolve.candidate import commit_rev, git
+    request["base_rev"] = commit_rev(root, "HEAD")
+    request["workspace"] = str(bundle / "worktree")
+    request["parentProposalId"] = str(payload.get("proposalId") or "") or None
+    git(root, "worktree", "add", "--detach", request["workspace"], request["base_rev"])
     instruction = _task_instruction(request, contract, attribution)
     atomic_write_text(bundle / "request.json", json.dumps(request, ensure_ascii=False, indent=2) + "\n")
     atomic_write_text(bundle / "AGENT-TASK.md", instruction)
@@ -3002,28 +2980,6 @@ def action_proposal_tasks(root: Path, base: Path,
     return {"ok": True, "tasks": rows, "errors": []}
 
 
-def _candidate_unified_diff(draft: Dict[str, Any]) -> str:
-    """candidate 的 old/new 全文 → 记录用 unified diff；已有真实补丁时不覆盖。"""
-    candidate = draft.get("candidate") if isinstance(draft.get("candidate"), dict) else {}
-    if not candidate:
-        return ""
-    old = candidate.get("old_text")
-    new = candidate.get("new_text")
-    if new is None and candidate.get("action") == "add":
-        new = candidate.get("content")
-    if not isinstance(old, str) or not isinstance(new, str):
-        return ""
-    change = draft.get("change") if isinstance(draft.get("change"), dict) else {}
-    current = str(change.get("diff") or "")
-    if current and current != new and "@@" in current:
-        return ""
-    file = str(candidate.get("file") or "candidate")
-    lines = difflib.unified_diff(
-        old.splitlines(keepends=True), new.splitlines(keepends=True),
-        fromfile="a/" + file, tofile="b/" + file)
-    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
-                   for line in lines)
-
 
 def action_proposal_import(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     task_id = str(payload.get("taskId") or "").strip()
@@ -3055,39 +3011,34 @@ def action_proposal_import(root: Path, base: Path, payload: Dict[str, Any]) -> D
         return {"ok": False, "errors": ["提案 target_kind 与任务不一致"]}
     if requested_component and str(draft.get("target_component") or "") != requested_component:
         return {"ok": False, "errors": ["提案 target_component 与任务不一致"]}
-    candidate = draft.get("candidate")
-    if isinstance(candidate, dict):
-        if str(candidate.get("target_kind") or "") != requested_target \
-                or str(candidate.get("region") or "") != requested_component:
-            return {"ok": False, "errors": ["候选区域与任务的修改范围不一致"]}
+    if draft.get("error"):
+        return {"ok": False, "errors": ["Agent 未生成补丁：" + str(draft["error"])]}
+    if not request.get("base_rev") or not request.get("workspace"):
+        return {"ok": False, "errors": ["旧任务没有固定 Git 基线和隔离工作区；请重新生成任务"]}
+    draft.update(base_rev=request["base_rev"], workspace=request["workspace"],
+        source={"kind": "attribution" if request.get("attribution") else "manual",
+                "task_id": task_id, "attribution": request.get("attribution")})
     try:
-        proposal = proposal_from_draft(
-            proposal_id, draft, parent=str(request.get("parentEventId") or "") or None)
+        proposal = proposal_from_draft(proposal_id, draft,
+            parent=request.get("parentProposalId"), root=root)
+        proposal_id = proposal.id
     except Exception as exc:
-        return {"ok": False, "errors": ["提案校验失败：" + str(exc)]}
-    if proposal.errors:
-        return {"ok": False, "errors": ["提案不符合数据契约：" + "；".join(proposal.errors)]}
-    diff = _candidate_unified_diff(draft)
-    if diff:
-        proposal.artifact["diff"] = diff
-        proposal.artifact["diff_kind"] = "unified"
-        lines = diff.splitlines()
-        proposal.artifact["stats"] = {
-            "files": len(proposal.artifact.get("files") or []),
-            "additions": sum(1 for line in lines
-                             if line.startswith("+") and not line.startswith("+++")),
-            "deletions": sum(1 for line in lines
-                             if line.startswith("-") and not line.startswith("---")),
-        }
+        return {"ok": False, "errors": ["实际补丁校验失败：" + str(exc)]}
     from evolve.store import open_store
     store = open_store(base)
     for row in store.read():
         data = row.get("data") if isinstance(row.get("data"), dict) else {}
         workbench = data.get("workbench") if isinstance(data.get("workbench"), dict) else {}
         if str(workbench.get("taskId") or "") == task_id:
-            return {"ok": True, "existing": True, "proposalId": proposal_id,
+            previous = data.get("proposal") or {}
+            if previous.get("artifact", {}).get("sha256") != proposal.artifact["sha256"]:
+                return {"ok": False, "errors": ["任务已经导入，补丁已变化；请生成子提案任务"]}
+            return {"ok": True, "existing": True, "proposalId": str(row.get("proposal_id")),
                     "eventId": str(row.get("event_id") or ""),
                     "name": proposal_name_for_ui(proposal.summary)}
+    existing_proposal = store.get_proposal(proposal_id)
+    if existing_proposal is not None:
+        return {"ok": False, "errors": ["这份固定补丁已经注册：" + proposal_id]}
     event = store.append("proposal", {
         "proposal": proposal.to_dict(),
         "workbench": {
@@ -3099,6 +3050,57 @@ def action_proposal_import(root: Path, base: Path, payload: Dict[str, Any]) -> D
             "eventId": str(event.get("event_id") or ""),
             "name": proposal_name_for_ui(proposal.summary),
             "summary": proposal.summary}
+
+
+def action_proposal_export(root, base, payload):
+    from evolve.proposal_engine import proposal_from_record, proposal_candidate
+    from evolve.candidate import inspect_git_patch
+    try:
+        row, recorded = _proposal_for_validation(base, payload)
+        proposal = proposal_from_record(recorded)
+        info = inspect_git_patch(root, proposal_candidate(proposal))
+    except Exception as exc:
+        return {"ok": False, "errors": ["无法导出实际补丁：" + str(exc)]}
+    bundle = base / "workspace" / "deliveries" / proposal.id
+    bundle.mkdir(parents=True, exist_ok=True)
+    patch = bundle / "proposal.patch"
+    patch.write_bytes(proposal.artifact["diff"].encode("utf-8"))
+    records = [r for r in _store_rows(base) if r.get("kind") == "experiment"
+               and r.get("data", {}).get("proposal_ref", {}).get("id") == proposal.id]
+    body = bundle / "PR-BODY.md"
+    validation = ("尚未实验验证" if not records else "已有 {} 次验证；请审查实验结论。".format(len(records)))
+    atomic_write_text(body, proposal.summary + "\n\n" + proposal.expected + "\n\n风险：" +
+        proposal.risk + "\n\n" + validation + "\n\nProposal: " + proposal.id +
+        "\nBase: " + info["base_rev"] + "\nPatch SHA256: " + info["sha256"] + "\n")
+    work = bundle / "review-worktree"
+    command = "\n".join([
+        "git -C {} worktree add -b codex/review-{} {} {}".format(
+            _shell_arg(root), proposal.id, _shell_arg(work), info["base_rev"]),
+        "git -C {} apply --index {}".format(_shell_arg(work), _shell_arg(patch)),
+        "git -C {} diff --cached --check".format(_shell_arg(work)),
+        "git -C {} commit -m {}".format(_shell_arg(work), _shell_arg(proposal.summary.splitlines()[0])),
+        "# {}；核对目标远端和基线后手动推送。".format(validation),
+        "# gh pr create --draft --body-file {}".format(_shell_arg(body))])
+    return {"ok": True, "proposalId": proposal.id, "patch": str(patch),
+            "sha256": info["sha256"], "files": info["files"],
+            "instruction": command, "body": str(body), "validation": validation}
+
+
+def action_proposal_delivery(root, base, payload):
+    from evolve.proposal_engine import proposal_from_record, delivery_status
+    from evolve.store import open_store
+    try:
+        row, recorded = _proposal_for_validation(base, payload)
+        proposal = proposal_from_record(recorded)
+        repo, number, head = payload.get("repo"), int(payload.get("number", 0)), payload.get("headSha")
+        if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or number < 1 or not re.fullmatch(r"[0-9a-fA-F]{40,64}", str(head)):
+            raise ValueError("请填写 owner/repo、PR 编号和完整 head commit")
+        delivery = dict(delivery_status(root, proposal, head), repo=repo, number=number,
+                        url=f"https://github.com/{repo}/pull/{number}")
+        open_store(base).append("archive", {"delivery": delivery}, proposal_id=proposal.id)
+        return {"ok": True, "delivery": delivery}
+    except Exception as exc:
+        return {"ok": False, "errors": ["PR 关联失败：" + str(exc)]}
 
 
 def _validation_bundle_root(base: Path) -> Path:
@@ -3193,11 +3195,10 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
     proposal_id = str(row.get("proposal_id") or proposal.get("id") or "")
     event_id = str(row.get("event_id") or "")
     candidate = proposal.get("candidate")
-    if not isinstance(candidate, dict) or not candidate.get("file") \
-            or not (candidate.get("new_text") or candidate.get("content")):
+    if not proposal.get("artifact", {}).get("sha256"):
         return {"ok": False, "reason": "no_candidate",
                 "errors": ["这条提案没有完整候选正文，不能生成验证执行包；"
-                           "先让 Agent 在提案里写出 candidate。"]}
+                           "请从旧建议重新生成实际补丁。"]}
     target = str(proposal.get("target") or "")
     component = str(proposal.get("component") or "")
     if target not in TARGETS or component not in REGIONS:
@@ -3208,7 +3209,7 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
         return {"ok": False, "errors": sample_errors}
     if not paths:
         return {"ok": False, "errors": ["至少选择一条验证样本"]}
-    name = _safe_id(str(payload.get("id") or "validate-" + proposal_id),
+    name = _safe_id(str(payload.get("id") or "validate-" + proposal_id[:28] + "-" + uuid.uuid4().hex[:8]),
                     {"proposalId": proposal_id, "eventId": event_id})
     bundle = _validation_bundle_root(base) / name
     if bundle.exists() and any(bundle.iterdir()) and not payload.get("overwrite"):
@@ -3233,34 +3234,49 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
         "policy": str(payload.get("policy") or "").strip(),
         "output": str(output), "createdAt": _now_stamp(),
     }
-    draft = {
-        "target_kind": target,
-        "target_component": component,
-        "summary": str(proposal.get("summary") or ""),
-        "expected": str(proposal.get("expected") or ""),
-        "risk": str(proposal.get("risk") or ""),
-        "rollback": str(proposal.get("rollback") or ""),
-        "evidence": list(proposal.get("evidence") or []),
-        "candidate": candidate,
-    }
+    from evolve.proposal_engine import proposal_from_record, proposal_candidate
+    from evolve.candidate import inspect_git_patch
     try:
-        validate_draft(draft)
+        inspect_git_patch(root, proposal_candidate(proposal_from_record(proposal)))
     except Exception as exc:
-        return {"ok": False, "errors": ["提案 draft 校验失败：" + str(exc)]}
+        return {"ok": False, "errors": ["固定补丁不可验证：" + str(exc)]}
+    draft = proposal
+    validation["sample_sha256"] = {str((root / path).resolve()): hashlib.sha256((root / path).read_bytes()).hexdigest() for path in paths}
+    validation["model"] = payload.get("model") or None
+    validation["environment"] = payload.get("environment") or None
+    from evolve.flow import SCORING, VALIDATION_METRICS
+    from evolve.cli.common import policy_for
+    from evolve.policy import policy_hash
+    if validation["policy"]:
+        validation["policy"] = str((root / validation["policy"]).resolve())
+    resolved_policy = policy_for(SimpleNamespace(root=str(root), policy=validation["policy"]))
+    validation["policy_sha256"] = policy_hash(resolved_policy)
+    validation["scoring"] = dict(SCORING)
+    validation["metrics"] = list(VALIDATION_METRICS)
+    validation["acceptance"] = {"policy": validation["policy"] or "repository default", "note": payload.get("acceptance") or None}
+    repetitions = payload.get("repetitions", 1)
+    if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 20:
+        return {"ok": False, "errors": ["重复次数必须为 1 到 20"]}
+    validation["repetitions"] = repetitions
+    validation["proposal_ref"] = {"id": proposal_id,
+        "base_rev": proposal["artifact"]["base_rev"],
+        "patch_sha256": proposal["artifact"]["sha256"]}
     proposal_path = bundle / "proposal.json"
-    record_path = bundle / "proposal-record.json"
     validation_path = bundle / "validation.json"
     task_path = bundle / "AGENT-TASK.md"
     atomic_write_text(proposal_path, json.dumps(draft, ensure_ascii=False, indent=2) + "\n")
-    atomic_write_text(record_path, json.dumps(proposal, ensure_ascii=False, indent=2) + "\n")
+    validation["configPath"] = str(validation_path)
     atomic_write_text(validation_path, json.dumps(validation, ensure_ascii=False, indent=2) + "\n")
-    command = _validation_command(root, proposal_path, validation, output)
+    command = "\n".join(_validation_command(root, proposal_path, validation,
+        output if repetitions == 1 else output / ("repeat-" + str(i + 1))) for i in range(repetitions))
     instruction = "\n".join([
         "# 验证实验：{}".format(name), "",
         "提案：`{}`（版本事件 `{}`）。".format(proposal_id, event_id),
         "由你（Agent）执行下面的验证实验；不要要求用户手动跑 runner 或回写 judge。",
-        "先用 --dry-run 检查 proposal 与样本，再正式跑；结果写回 RSIStore，只产出验证结果，不生成新提案。",
+        "运行下面命令一次；结果写回 RSIStore，只产出验证结果，不生成新提案。如需 --dry-run 预检，必须另用不同的 --output 目录。",
         "", "```bash", command, "```", "",
+        "固定模型与环境：" + json.dumps({"model": validation["model"], "environment": validation["environment"]}, ensure_ascii=False),
+        "每次运行使用相同补丁，独立保存结果；模型或环境无法落实时停止并报告。",
         "评分：二元 0/1；judge 必须带 meta.agent，并给每条样本 baseline/candidate 分数。",
         "边界：只接受 purpose=evaluation 的样本；test/holdout 与 core regression 不进入验证。",
         "不要修改 proposal.json 或评分标准。",
@@ -3270,7 +3286,6 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
         "ok": True, "schema": VALIDATION_SCHEMA, "id": name,
         "dir": rel_path(root, bundle), "absolute": str(bundle),
         "files": {"proposal": rel_path(root, proposal_path),
-                  "record": rel_path(root, record_path),
                   "validation": rel_path(root, validation_path),
                   "task": rel_path(root, task_path)},
         "proposalId": proposal_id, "proposalEventId": event_id,
@@ -3327,7 +3342,7 @@ def action_validation_package_load(root: Path, base: Path,
     task_path = bundle / "AGENT-TASK.md"
     instruction = read_text(task_path) if task_path.is_file() else ""
     proposal = _read_json(bundle / "proposal.json") or {}
-    record = _read_json(bundle / "proposal-record.json")
+    record = _read_json(bundle / "proposal-record.json") or proposal
     return {
         "ok": True, "id": name, "dir": rel_path(root, bundle),
         "absolute": str(bundle), "validation": validation,
@@ -3354,6 +3369,8 @@ ACTIONS = {
     "proposal-task": action_proposal_task,
     "proposal-tasks": action_proposal_tasks,
     "proposal-import": action_proposal_import,
+    "proposal-export": action_proposal_export,
+    "proposal-delivery": action_proposal_delivery,
     "validation-package": action_validation_package,
     "validation-packages": action_validation_packages,
     "validation-package-load": action_validation_package_load,

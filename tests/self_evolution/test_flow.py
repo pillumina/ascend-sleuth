@@ -105,15 +105,17 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(result["experiment"]["ev_card"], "EV-2026-001")
             self.assertEqual(result["conclusion"]["proposal"], proposal.id)
             rows = ProposalArchive(Path(td) / "proposals.jsonl").read()
-            self.assertEqual(rows[-1]["status"], "accept")
+            self.assertNotIn("status", rows[-1])
+            self.assertTrue(rows[-1]["artifact"]["sha256"])
             record = latest_by_proposal(proposal.id, Path(td))
             self.assertEqual(record["decision"], "accept")
-            exp = json.loads((Path(td) / "experiments.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+            exp = RSIStore(Path(td)).read("experiment")[-1]["data"]["experiment"]
             self.assertEqual(exp["proposal"], proposal.id)
             self.assertEqual(exp["decision"], "accept")
             self.assertEqual(len(exp["stage_reports"]), 7)
             self.assertEqual(set(exp["baseline"]["per_sample"]), set(exp["samples"]))
-            self.assertEqual(exp["proposal_snapshot"]["id"], proposal.id)
+            self.assertEqual(exp["proposal_ref"]["id"], proposal.id)
+            self.assertNotIn("proposal_snapshot", exp)
             self.assertEqual(exp["conclusion_snapshot"]["decision"], "accept")
             events = RSIStore(Path(td)).history(proposal_id=proposal.id)
             self.assertEqual(events[-1]["kind"], "experiment")
@@ -196,10 +198,10 @@ class FlowTest(unittest.TestCase):
             self.assertNotEqual(result["decision"], "accept")
             self.assertFalse((Path(td) / "pilot" / "candidate-worktree").exists())
             rows = ProposalArchive(Path(td) / "proposals.jsonl").read()
-            self.assertTrue(rows[-1]["rolled_back"])
-            artifact = result["event"]["data"]["proposal"]["artifact"]
+            self.assertTrue(RSIStore(Path(td)).read("experiment")[-1]["data"]["rollout"]["rolled_back"])
+            artifact = archive.latest(proposal.id)["artifact"]
             self.assertTrue(artifact["diff"].startswith("diff --git"))
-            self.assertEqual(artifact["diff_kind"], "unified")
+            self.assertTrue(artifact["sha256"])
             self.assertNotIn("workspace", artifact)
 
     def test_adapter_fallback_is_rejected(self):
@@ -281,7 +283,7 @@ class FlowTest(unittest.TestCase):
             result = run_proposal(root, proposal, samples, Path(td) / "pilot",
                                   _policy(), judge, archive, runner=runner)
             self.assertEqual(result["decision"], "accept")
-            exp = json.loads((Path(td) / "experiments.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+            exp = RSIStore(Path(td)).read("experiment")[-1]["data"]["experiment"]
             self.assertEqual(exp["target_kind"], "harness")
             self.assertEqual(exp["proposal"], proposal.id)
 
@@ -401,7 +403,7 @@ class FlowTest(unittest.TestCase):
                 result = run_proposal(root, proposal, samples, Path(td) / "pilot",
                                       _policy(), judge, archive, runner=runner)
                 self.assertEqual(result["decision"], "accept")
-                exp = json.loads((Path(td) / "experiments.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+                exp = RSIStore(Path(td)).read("experiment")[-1]["data"]["experiment"]
                 self.assertEqual(exp["target_kind"], target)
                 self.assertEqual(exp["proposal"], proposal.id)
 

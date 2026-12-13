@@ -108,9 +108,84 @@ python scripts/rsi_prep.py bootstrap --base .s2-replay/evolve
 ## 已知限制
 
 - 真实验证执行仍需要 runner、judge 与诊断模型；页面只生成执行包与指令，不直接跑评测。
-- 提案没有完整 `candidate` 时只能查看，不能生成验证执行包；需要 Agent 先补候选正文。
+- 历史记录缺少固定基线和已核验 Git 补丁时只读展示；请从原建议重新生成实际修改。
 - 版本树只展示记录里的快照与显式 `parent`，不推断派生关系；旧记录没有 `parent` 时显示未记录。
 - 旧搜索记录没有 `trace_name` 时用 `purpose` / `component` 作短名；不会回填新名称。
 - 保存配置会重排 YAML 并丢注释；需要保留注释时用原文模式只改值。
 - 执行包恢复只在当前检出有效；换检出或换 `repo` 后旧包不会自动合并。
 - 旧 `validation-save` / `validation-task` 动作保留给历史调用；新页面使用 `validation-package` 系列。
+
+
+## Proposal 修改产物契约
+
+正式 Proposal 绑定固定 Base Commit 和实际 Git Patch。改动内容变化后产生不同编号；从已有提案发起任务时保存父提案编号。归因建议和算法搜索的文本候选仍可作为输入，只有实际生成修改并通过 Git 校验后才注册为正式 Proposal。
+
+设计依据是 `docs/spec/design-principles.md` 的原则二、七、八、十和十一：用结构保存修改身份，能从补丁重现和回退，实验结果可核对，缺失字段保留未知。
+
+### 检查发现与修改后的数据流
+
+| 原有路径与问题 | 修改后的行为 |
+|---|---|
+| `proposals.py` 接受任意非空 Diff；任务要求只写 JSON，不修改仓库 | 工作台任务固定基线并创建隔离 worktree；导入从实际 Git 修改生成补丁，空改动或失败回复不注册 |
+| `proposal_engine.py` 把单文件正文放进 `artifact.diff`，Archive 追加评分和执行状态 | 保留搜索内部 Candidate；正式对象只存摘要、来源、证据、父提案和固定补丁，实验状态归实验记录 |
+| `candidate.py` 使用单文件替换；`git diff` 漏掉新文件 | 复用临时 Git index，完整采集 staged、unstaged、新增、删除和重命名；不改变 Agent 的 index |
+| `flow.py` 执行时重写 Proposal Diff，Baseline 使用当前检出 | 从固定补丁产生 Candidate，Baseline 与 Candidate 分别在固定提交的隔离 worktree 中运行；执行后核对两边版本与内容 |
+| `experiment_spec.py` / `experiment_session.py` 用来组合搜索算法 | 保留原搜索接口；已有 Proposal 直接走原 `pilot` / `flow` 对照验证，不重新选搜索算法 |
+| Archive、实验快照和 RSIStore 重复保存修改与评分 | 正式对象与正式实验只写 RSIStore；实验引用 Proposal 编号、基线和补丁哈希，读取时关联原对象。旧 JSONL 搜索归档仍可读 |
+| PR 只关联 head SHA，无法判断是否仍适用原实验 | 用本地 PR commit 的 Git tree 对照固定补丁产物；不匹配时显示原验证不适用，本地缺 commit 时显示未知 |
+| EV Card 与实验通过 `card` / `ev_card` 关联 | 保留现有审计与授权入口，不新增第二份 EV Card 或审批状态机 |
+
+```text
+人工需求 / 归因建议 / 算法文本候选
+  → Agent 任务 + 固定 Base Commit + 隔离 worktree
+  → 实际修改 + 语法/范围检查 + 配套单测
+  → 完整 Git Patch + SHA256 → 不可覆盖的 Proposal
+                                     ├─ 原 pilot/flow → 多次独立实验记录
+                                     └─ Patch 导出 → 隔离分支命令 → Draft PR 说明
+```
+
+`artifact` 保存 `base_rev`、`diff`、`sha256` 与基础检查结果。文件列表和修改行数从 Diff 读取，不另存一份。编号后缀由固定提交与补丁哈希生成；导入符号基线、哈希不符、无法应用或越界的补丁会失败。完整 Diff 默认折叠，详情还列出父子关系、基础检查、实验和 PR。
+
+普通修改继续遵守 `REGIONS` 与 target 的原路径规则、文件类型及体积上限。配套测试只允许区域显式登记的 `test_paths`；当前 `tooling.source_fetch` 允许 `tests/test_src_fetch.py`、`tests/test_source_catalog.py` 和 `tests/test_src_fetch_scenarios.py`。这三个例外用于代码与测试一并交付，不开放整个测试目录，也不允许修改评分器或封存样本。其他区域如需新增配套测试，需先评审并登记具体路径。
+
+### 生成与验证
+
+1. 在「提案管理 → 生成提案」填写需求和修改区域；选择归因结果或父提案都是可选项。
+2. 把生成的任务交给 Agent。Agent 阅读任务中的证据和历史改进记录，在指定 worktree 修改并写回说明 JSON。Agent 失败时写出原因；页面不会把失败当作可验证对象。
+3. 导入结果。导入器从 Git 生成补丁，在固定基线检查能否应用、路径权限和语法；修改了登记的测试文件时，在另一份隔离 worktree 执行测试，再核对测试没有改写修改产物。
+4. 在详情查看摘要，按需展开完整 Diff 和基础检查；在「验证实验」选择固定 Proposal 与评估样本，填写 runner、judge 与验收策略。模型、环境、重复次数与验收说明放在折叠区。
+5. 执行生成的命令。重复运行使用不同输出目录，独立保存逐样本结果、样本哈希、执行预算、模型与环境输入及修改身份。这里复用原二元评分与配对判据；验收说明供审查，机器门限由原 policy 决定。模型或环境是否实际落实由执行 Agent 核对，不能从填写字段推断。
+6. 刷新或重启页面。Proposal 与关联实验来自持久事件流；不会用新一次评分覆盖旧结果。
+
+正式验证不修改补丁。执行 Agent 改写了 Baseline 或 Candidate 时拒绝记录验证结论。复用 Baseline 输出时必须有与固定提交一致的 `baseline.json`，缺失版本证明的旧缓存不能使用。仅作 `--dry-run` 预检时必须使用不同输出目录，不能直接复用预检已创建的目录正式执行。
+
+### 导出与 PR
+
+详情的「补丁与 PR 交付」可以导出原始补丁、审查说明和隔离分支命令。命令不会自动推送或创建 PR。没有实验时说明标注尚未实验验证；有实验时列出验证次数，并要求审查具体结论，不把有记录解释成通过。
+
+关联已有 PR 时填写仓库、编号和完整 head commit。脚本不联网获取 PR，因此需先自行 fetch 该 commit，并在 PR 更新后刷新关联。页面展示已关联的代码版本与一致性结论；在未刷新前它只是所填版本的快照，不宣称实时监控 PR。
+
+### 历史记录迁移
+
+历史记录继续可读；缺少真实补丁、基线或哈希时标为未知，不推造版本。旧自然语言建议不能直接验证或交付。可从原建议生成新的任务；旧单文件 Candidate 通过 CLI `experiment flow` 时，会在固定基线的临时 worktree 实际应用、生成并核验补丁，再注册新对象。
+
+删除的旧机制包括：工作台从 `old_text/new_text` 猜造 Diff、实验执行时改写 Diff、正式 Proposal 内覆盖评分和工作区状态、正式实验再写一份 `experiments.jsonl`、验证执行包重复保存同一份 `proposal-record.json`。算法内部的文本 Candidate、搜索循环、旧归档读侧、现有 EV Card 与原实验执行器保留。
+
+### 可操作示例与验收
+
+在新目录运行下面的示例。它创建独立的真实 Git 仓库，给重复读取相同不可变 key 的工具增加有界缓存及对应测试；不配置远端，不创建 PR。
+
+```powershell
+python examples/rsi-proposal-demo.py --output C:/temp/rsi-cache-proposal
+```
+
+示例通过工作台任务与导入生成 Proposal，实际执行工作台生成的两条验证命令，再导出同一份 Patch。每次重复读取都由 Python 真正执行：Baseline 底层读取两次，Candidate 一次；每条结果据此评分。`result.json` 给出 Proposal 编号、事件库、补丁和交付说明路径。查看历史对象可用：
+
+```powershell
+python scripts/rsi_observatory.py proposals --base C:/temp/rsi-cache-proposal/repo/.s2-replay/evolve --json
+python scripts/rsi_observatory.py proposal --base C:/temp/rsi-cache-proposal/repo/.s2-replay/evolve --proposal <result.json 中的 proposalId> --json
+```
+
+该示例证明 Git 修改、实际执行与记录的一致性，不证明 NPU 或诊断模型上的泛化收益。真实诊断验证仍需提供相应模型、运行环境和已审查评估样本。
+
+`tests/self_evolution/test_proposal_git.py` 使用真实临时 Git 仓库，覆盖人工/归因任务、含新增测试的多文件修改、重命名与删除、Patch 导出与逐文件重现、坏补丁与越界拒绝、两次真实执行、父子关系、固定身份、PR 版本变化、持久化后重新读取，以及工作台命令到 CLI 的完整路径。原算法与实验的回归测试继续运行。

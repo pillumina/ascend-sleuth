@@ -721,7 +721,7 @@ class HandoffProvenanceTest(unittest.TestCase):
             self.assertEqual(experiment["scoring"]["direction"], "higher_is_better")
             self.assertFalse(experiment["diff_public"])
             self.assertEqual(experiment["diff_sha256"],
-                             sha256_text(event["data"]["proposal"]["artifact"]["diff"]))
+                             event["data"]["proposal_ref"]["patch_sha256"])
             self.assertEqual(experiment["missing"], ["model"])
 
     def test_flow_rejects_source_candidate_mismatch(self):

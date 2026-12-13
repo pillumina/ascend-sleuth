@@ -771,13 +771,26 @@ class ValidationPrepTest(PrepTest):
 
 
 class WorkbenchProposalTest(PrepTest):
-    def _task(self, name="路由提示验收提案", requirement="把路由提示按现象分组"):
+    def setUp(self):
+        super().setUp()
+        from evolve.candidate import git
+        (self.root / ".gitignore").write_text(".s2-replay/\n__pycache__/\n", encoding="utf-8")
+        (self.root / "eval/holdout.yaml").write_text("entries: []\n", encoding="utf-8")
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.email", "test@example.com")
+        git(self.root, "config", "user.name", "Test")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "base")
+
+    def _task(self, name="路由提示验收提案", requirement="把路由提示按现象分组", parent=None):
         return prep.action_proposal_task(self.root, self.base, {
-            "name": name, "requirement": requirement,
+            "name": name, "requirement": requirement, "proposalId": parent,
             "target": "skill", "component": "diagnose.routing_hints",
         })
 
     def _write_draft(self, task, summary, diff="+路由提示\n"):
+        work = Path(task["task"]["workspace"])
+        (work / "skills/diagnose/SKILL.md").write_text(SKILL + "\n路由：" + summary + "\n", encoding="utf-8")
         draft = {
             "target_kind": "skill",
             "target_component": "diagnose.routing_hints",
@@ -796,17 +809,17 @@ class WorkbenchProposalTest(PrepTest):
         first = self._task()
         self.assertTrue(first["ok"], first)
         self.assertTrue(first["instruction"].find("proposal.json") >= 0)
-        self.assertIn("target_kind", first["instruction"])
+        self.assertIn("对应区域", first["instruction"])
         draft = self._write_draft(first, "路由提示按现象分组")
         imported = prep.action_proposal_import(self.root, self.base, {"taskId": first["taskId"]})
         self.assertTrue(imported["ok"], imported)
-        self.assertEqual(imported["proposalId"], first["proposalId"])
+        self.assertTrue(imported["proposalId"].startswith(first["proposalId"]))
 
         tasks = prep.action_proposal_tasks(self.root, self.base)
         self.assertTrue(tasks["tasks"][0]["imported"])
 
-        second = self._task()
-        self.assertEqual(second["proposalId"], first["proposalId"])
+        second = self._task(parent=imported["proposalId"])
+        self.assertEqual(second["proposalId"], imported["proposalId"])
         self.assertEqual(second["parentEventId"], imported["eventId"])
         self._write_draft(second, "路由提示按现象分组（第二版）", diff="+路由提示\n+补充\n")
         again = prep.action_proposal_import(self.root, self.base, {"taskId": second["taskId"]})
@@ -814,12 +827,13 @@ class WorkbenchProposalTest(PrepTest):
         self.assertNotEqual(again["eventId"], imported["eventId"])
 
         rows = [row for row in prep._store_rows(self.base)
-                if row.get("proposal_id") == first["proposalId"]
-                and row.get("kind") == "proposal"]
+                if row.get("kind") == "proposal"]
         self.assertEqual(len(rows), 2)
         proposals = prep._proposal_rows(self.base)
         self.assertEqual(len(proposals), 2)
-        self.assertEqual(rows[0]["data"]["proposal"]["id"], first["proposalId"])
+        self.assertEqual(rows[0]["data"]["proposal"]["id"], imported["proposalId"])
+        self.assertNotEqual(rows[0]["proposal_id"], rows[1]["proposal_id"])
+        self.assertEqual(rows[1]["data"]["proposal"]["parent"], imported["proposalId"])
 
     def test_proposal_task_requires_known_target_and_region(self):
         bad = prep.action_proposal_task(self.root, self.base, {
@@ -867,7 +881,7 @@ class WorkbenchProposalTest(PrepTest):
                   if row.get("proposal_id") == imported["proposalId"]][0]
         artifact = stored["data"]["proposal"]["artifact"]
         self.assertIn("@@", artifact["diff"])
-        self.assertGreater(artifact["stats"]["additions"], 0)
+        self.assertTrue(artifact["sha256"])
         package = prep.action_validation_package(self.root, self.base, {
             "proposalId": imported["proposalId"], "samples": ["S-2"],
         })
@@ -877,10 +891,9 @@ class WorkbenchProposalTest(PrepTest):
         self.assertEqual(validation["proposalId"], imported["proposalId"])
         self.assertEqual(validation["sampleIds"], ["S-2"])
         draft = json.loads((bundle / "proposal.json").read_text(encoding="utf-8"))
-        self.assertEqual(draft["target_kind"], "skill")
-        self.assertEqual(draft["candidate"]["candidate_id"], "acceptance-c1")
-        validated = prep.proposal_from_draft(imported["proposalId"], draft)
-        self.assertFalse(validated.errors, validated.errors)
+        self.assertEqual(draft["target"], "skill")
+        self.assertEqual(draft["artifact"]["sha256"], artifact["sha256"])
+        self.assertNotIn("candidate", draft)
         self.assertIn("--proposal-id", package["command"])
         self.assertIn("experiment flow", package["command"])
         self.assertIn("不生成新提案", package["instruction"])
@@ -900,14 +913,14 @@ class WorkbenchProposalTest(PrepTest):
         self.assertTrue(errors)
         self.assertIn("regression", errors[0])
 
-    def test_validation_package_without_candidate_is_rejected(self):
-        task = self._task()
-        self._write_draft(task, "没有候选正文")
-        imported = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
-        self.assertTrue(imported["ok"], imported)
+    def test_legacy_proposal_without_verified_patch_is_rejected(self):
+        from evolve.store import RSIStore
+        RSIStore(self.base).append("proposal", {"proposal": {
+            "id": "P-legacy", "target": "skill", "component": "diagnose.routing_hints",
+            "summary": "legacy suggestion", "artifact": {"diff": "suggestion only"}}},
+            proposal_id="P-legacy")
         package = prep.action_validation_package(self.root, self.base, {
-            "proposalId": imported["proposalId"], "samples": ["eval/samples/S-1.yaml"],
-        })
+            "proposalId": "P-legacy", "samples": ["eval/samples/S-1.yaml"]})
         self.assertFalse(package["ok"])
         self.assertEqual(package["reason"], "no_candidate")
 

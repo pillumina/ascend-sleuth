@@ -14,6 +14,9 @@ import hashlib
 import json
 import subprocess
 import sys
+import os
+import tempfile
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -72,6 +75,8 @@ def _file_allowed(file: str, spec, region) -> bool:
 def validate_candidate(data: Any) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise CandidateError("candidate must be an object")
+    if data.get("git_patch") is not None:
+        return validate_git_candidate(data)
     cid = _text(data.get("candidate_id"), "candidate_id")
     target_spec = _target_spec(data.get("target_kind"))
     target = target_spec.id
@@ -194,6 +199,8 @@ def _resolve_target(root: Path, candidate: Dict[str, Any], *, must_exist: bool =
 
 def apply_to_root(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
     root = Path(root).resolve()
+    if candidate.get("git_patch") is not None:
+        return apply_git_candidate(root, candidate)
     action = candidate.get("action", "modify")
     after = ""
     path = _resolve_target(root, candidate, must_exist=action != "add")
@@ -273,8 +280,110 @@ def rollback_workspace(root: Path, workspace: Path) -> None:
 
 
 def diff_workspace(workspace: Path) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(Path(workspace)), "diff", "--", "."],
-        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    return result.stdout
+    """Include staged changes and new files without changing the caller's index."""
+    return capture_git_patch(Path(workspace), "HEAD")
+
+
+def git(root: Path, *args: str, input: bytes = None, env=None) -> bytes:
+    proc = subprocess.run(["git", "-C", str(root), *args], input=input,
+                          capture_output=True, env=env, timeout=CHECK_TIMEOUT)
+    if proc.returncode:
+        raise CandidateError(proc.stderr.decode("utf-8", "replace").strip())
+    return proc.stdout
+
+
+def commit_rev(root: Path, revision: str) -> str:
+    if not isinstance(revision, str) or not revision or revision.startswith("-"):
+        raise CandidateError("explicit base commit is required")
+    return git(root, "rev-parse", "--verify", revision + "^{commit}").decode().strip()
+
+
+def capture_git_patch(workspace: Path, base: str) -> str:
+    base = commit_rev(workspace, base)
+    with tempfile.TemporaryDirectory(prefix="rsi-index-") as td:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(td) / "index"))
+        git(workspace, "read-tree", base, env=env)
+        git(workspace, "add", "-A", "--", ".", ":(exclude).evolve-candidate.json", env=env)
+        return git(workspace, "diff", "--cached", "--binary", "--full-index",
+                   "--no-ext-diff", "--no-textconv", "--find-renames", base, env=env).decode("utf-8")
+
+
+def validate_git_candidate(data: Dict[str, Any]) -> Dict[str, Any]:
+    target = _target_spec(data.get("target_kind"))
+    region = str(data.get("region") or data.get("target_component") or "")
+    if region not in REGIONS or REGIONS[region].target_kind != target.id:
+        raise CandidateError("unknown or mismatched proposal region")
+    base = _text(data.get("base_rev"), "base_rev")
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
+        raise CandidateError("formal proposal requires a full fixed base commit SHA")
+    patch = _text(data.get("git_patch"), "git_patch")
+    digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+    if data.get("patch_sha256") != digest:
+        raise CandidateError("proposal patch hash mismatch")
+    return {"candidate_id": _text(data.get("candidate_id"), "candidate_id"),
+            "target_kind": target.id, "target_component": region, "region": region,
+            "base_rev": _text(data.get("base_rev"), "base_rev"),
+            "git_patch": patch, "patch_sha256": digest,
+            "checks": _checks(data.get("checks"))}
+
+
+def inspect_git_patch(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
+    """Git applies to a temporary index at the pinned base, then validates both paths
+    of renames, file modes and resulting contents. No caller files are modified.
+    """
+    candidate = validate_git_candidate(candidate)
+    base = commit_rev(root, candidate["base_rev"])
+    spec = get_target(candidate["target_kind"])
+    region = REGIONS[candidate["region"]]
+    with tempfile.TemporaryDirectory(prefix="rsi-patch-") as td:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(td) / "index"))
+        git(root, "read-tree", base, env=env)
+        patch = candidate["git_patch"].encode("utf-8")
+        git(root, "apply", "--cached", "--check", "--whitespace=error", "-", input=patch, env=env)
+        git(root, "apply", "--cached", "--whitespace=error", "-", input=patch, env=env)
+        tree = git(root, "write-tree", env=env).decode().strip()
+        files = [p.decode("utf-8") for p in git(root, "diff", "--name-only", "-z",
+                  "--no-renames", base, tree).split(b"\0") if p]
+        if not files:
+            raise CandidateError("proposal has no actual modification")
+        added_text = "\n".join(line[1:] for line in candidate["git_patch"].splitlines()
+                               if line.startswith("+") and not line.startswith("+++"))
+        if len(added_text) > spec.artifact.max_text:
+            raise CandidateError("proposal exceeds target size limit")
+        for file in files:
+            # Tests are allowed only in the region's explicit companion test list.
+            if not (_file_allowed(file, spec, region) or file in region.test_paths):
+                raise CandidateError(f"file {file!r} is not allowed for region {region.id!r}")
+            for rev in (base, tree):
+                entry = git(root, "ls-tree", "-z", rev, "--", file)
+                if entry and entry.split(b" ", 1)[0] not in (b"100644", b"100755"):
+                    raise CandidateError(f"non-regular proposal file: {file}")
+            entry = git(root, "ls-tree", "-z", tree, "--", file)
+            if entry:
+                content = git(root, "show", tree + ":" + file)
+                try:
+                    text = content.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise CandidateError(f"proposal file must be UTF-8: {file}") from exc
+                if file in region.test_paths:
+                    compile(text, file, "exec")
+                else:
+                    spec.artifact.check(file, text)
+        if spec.artifact.region_owns_skill and not any(
+                marker.lower() in candidate["git_patch"].lower() for marker in region.markers):
+            raise CandidateError("patch does not identify its registered region")
+        return {"base_rev": base, "tree": tree, "files": files,
+                "sha256": candidate["patch_sha256"], "diff": candidate["git_patch"],
+                "checks": [{"name": "git apply --check", "passed": True},
+                           {"name": "allowed paths and syntax", "passed": True}]}
+
+
+def apply_git_candidate(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
+    info = inspect_git_patch(root, candidate)
+    if commit_rev(root, "HEAD") != info["base_rev"] or git(root, "status", "--porcelain"):
+        raise CandidateError("patch requires a clean workspace at its base commit")
+    git(root, "apply", "--index", "--whitespace=error", "-",
+        input=candidate["git_patch"].encode("utf-8"))
+    if git(root, "write-tree").decode().strip() != info["tree"]:
+        raise CandidateError("applied proposal tree differs from validated patch")
+    return {"candidate_id": candidate["candidate_id"], "workspace": str(root), **info}

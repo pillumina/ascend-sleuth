@@ -891,8 +891,8 @@ def _diff_locations(hunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def _display_diff(proposal: Dict[str, Any]) -> Tuple[str, str]:
     """展示用补丁：记录里是 unified diff 就直接用；旧记录把全文当 diff 时由候选正文重算。"""
     artifact = dict_of(proposal.get("artifact"))
-    diff = text_of(artifact.get("diff"))
-    if diff and "@@" in diff and ("--- " in diff or "+++ " in diff):
+    diff = artifact.get("diff") if isinstance(artifact.get("diff"), str) else ""
+    if diff.startswith("diff --git ") or (diff and "@@" in diff and ("--- " in diff or "+++ " in diff)):
         return diff, "recorded-diff"
     candidate = dict_of(proposal.get("candidate"))
     old = candidate.get("old_text")
@@ -924,8 +924,16 @@ def proposal_change_summary(proposal: Dict[str, Any],
     additions = [body for hunk in hunks for mark, body in hunk["lines"] if mark == "+"]
     deletions = [body for hunk in hunks for mark, body in hunk["lines"] if mark == "-"]
     locations = _diff_locations(hunks)
+    import shlex
+    git_files = []
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            try:
+                git_files.extend(part[2:] for part in shlex.split(line)[2:4])
+            except ValueError:
+                pass
     files = [str(item) for item in (artifact.get("files") or [])] or \
-        sorted({item["file"] for item in locations if item["file"]})
+        sorted(set(git_files) | {item["file"] for item in locations if item["file"]})
     headline = ""
     if diff:
         where = "、".join(files[:2]) + (" 等 {} 个文件".format(len(files)) if len(files) > 2 else "")
@@ -1102,8 +1110,11 @@ def proposal_version(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "status": text_of(proposal.get("status")),
         "parent": text_of(proposal.get("parent")) or None,
         "candidateId": text_of(candidate.get("candidate_id")) or None,
-        "hasCandidate": bool(candidate.get("file")) and bool(
-            candidate.get("new_text") or candidate.get("content")),
+        "hasCandidate": bool(artifact.get("sha256")),
+        "patchSha256": artifact.get("sha256"),
+        "baseRev": artifact.get("base_rev"),
+        "checks": artifact.get("checks", []),
+        "legacy": not bool(artifact.get("sha256")),
         "files": list(change.get("files") or []),
         "headline": text_of(change.get("headline")),
         "addedLines": change.get("addedLines") or 0,
@@ -1111,7 +1122,7 @@ def proposal_version(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "hasDiff": bool(text_of(artifact.get("diff"))),
         "decision": decision_of(data),
         "evaluation": evaluation_of(data),
-        "source": source_of(data),
+        "source": dict_of(proposal.get("source")) or source_of(data),
         "evidence": [str(item) for item in (proposal.get("evidence") or [])
                      if str(item).strip()],
         "workbench": dict_of(data.get("workbench")),
@@ -1140,19 +1151,21 @@ def build_proposals(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[
         groups.setdefault(version["proposalId"], []).append(version)
     items = []
     for proposal_id, versions in groups.items():
+        all_versions = list(versions)
         # 同一实验的 proposal 事件与 experiment 事件是同一份快照：保留带判定的事件。
         unique: Dict[str, Dict[str, Any]] = {}
         for version in versions:
-            key = (version["experimentId"] or version["eventId"]) + "\u0000" + version["artifactSha256"]
+            key = (version["proposalId"] if version.get("patchSha256") else
+                   (version["experimentId"] or version["eventId"])) + "\u0000" + version["artifactSha256"]
             kept = unique.get(key)
-            if kept is None or (version["kind"] == "experiment" and kept["kind"] != "experiment"):
+            if kept is None or version["kind"] == "experiment":
                 unique[key] = version
         versions = sorted(unique.values(), key=lambda item: item.get("order", 0))
         latest = versions[-1]
-        experiment_ids = sorted({item["experimentId"] for item in versions
+        experiment_ids = sorted({item["experimentId"] for item in all_versions
                                  if item["experimentId"]})
-        validations = [item for item in versions if item["evaluation"]]
-        decisions = [item["decision"] for item in versions if item["decision"]]
+        validations = [item for item in all_versions if item["kind"] == "experiment" and item["evaluation"]]
+        decisions = [item["decision"] for item in all_versions if item["decision"]]
         items.append({
             "proposalId": proposal_id,
             "name": latest["name"],
@@ -1213,10 +1226,17 @@ def build_proposal_detail(rows: List[Dict[str, Any]], store: Any, key: str,
                                  proposal, evaluation_of(data))))
     result = dict(item, schema=VIEW_SCHEMA, generatedAt=now_iso(), bridgeSource=source,
                   versions=versions)
+    result["checks"] = versions[-1].get("checks", []) if versions else []
+    result["delivery"] = delivery_for(rows, key, "")
+    result["children"] = sorted({str(r.get("proposal_id")) for r in rows
+        if dict_of(dict_of(r.get("data")).get("proposal")).get("parent") == key})
     result["records"] = []
-    for experiment_id in item["experimentIds"]:
+    for experiment_row in experiment_rows(rows):
+        if str(experiment_row.get("proposal_id") or "") != key:
+            continue
+        experiment_id = str(experiment_row.get("experiment_id") or "")
         try:
-            row = store.get_experiment(experiment_id)
+            row = experiment_row
         except Exception:
             row = None
         if isinstance(row, dict):
@@ -2733,7 +2753,7 @@ def delivery_for(rows: List[Dict[str, Any]], proposal_id: str,
             if not related:
                 continue
         snapshot = {key: delivery.get(key) for key in
-                    ("repo", "number", "head_sha", "fetched_at", "url",
+                    ("repo", "number", "head_sha", "match", "message", "proposal_ref", "fetched_at", "url",
                      "source_experiment_id", "source_run_id", "source_candidate_id")}
         snapshot["at"] = str(row.get("at") or "")
         found.append(snapshot)

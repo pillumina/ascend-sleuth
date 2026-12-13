@@ -19,6 +19,7 @@ class RegionSpec:
     target_kind: str = DEFAULT_TARGET
     paths: tuple = ()
     markers: tuple = ()
+    test_paths: tuple = ()
 
 
 REGIONS: Dict[str, RegionSpec] = {
@@ -77,6 +78,7 @@ REGIONS: Dict[str, RegionSpec] = {
         components=("source_fetch", "source_cache", "source_retry"),
         description="源码获取工具的缓存、重试、ref 解析与失败停止；不改诊断 skill 的指示",
         paths=("scripts/src_fetch.py", "source-catalog.d"),
+        test_paths=("tests/test_src_fetch.py", "tests/test_source_catalog.py", "tests/test_src_fetch_scenarios.py"),
         markers=("src_fetch", "cache", "缓存", "retry", "重试", "ref"),
     ),
     "tooling.source_catalog": RegionSpec(

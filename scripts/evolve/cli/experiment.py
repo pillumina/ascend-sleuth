@@ -12,12 +12,12 @@ from ..algorithms.registry import algorithm_ids, get_algorithm
 from ..contracts import ContractError, now_iso
 from ..evaluations.gates import GateRequest, gate_for
 from ..experiments import ExperimentError, validate_experiment
-from ..flow import FlowError, run_proposal
+from ..flow import FlowError, run_proposal, SCORING, VALIDATION_METRICS
 from ..pilot import PilotError
 from ..policy import PolicyError, resolve_autonomy
 from ..alphaevolve import AlphaEvolvePolicy
 from ..proposal_engine import (BestPolicy, GepaPolicy, ParetoPolicy,
-                               ProposalArchive, ProposalEngine)
+                               ProposalArchive, ProposalEngine, proposal_from_record, materialize_proposal)
 from ..proposals import ProposalError, request as proposal_request, validate_draft
 from ..readback import latest_by_proposal
 from ..records import ExperimentStore, RecordError
@@ -136,15 +136,46 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
     try:
         policy = policy_for(args)
         draft = json.loads(Path(args.proposal).read_text(encoding="utf-8"))
+        if not isinstance(draft, dict):
+            raise ProposalError("proposal input must be a JSON object")
         archive_path = Path(args.archive) if args.archive else evolve_base(args) / "proposals.jsonl"
         archive = ProposalArchive(archive_path)
-        engine = ProposalEngine(archive)
-        proposal = engine.add(draft, proposal_id=args.proposal_id)
+        if draft.get("artifact", {}).get("sha256"):
+            proposal = proposal_from_record(draft)
+            registered = RSIStore(archive_path.parent).get_proposal(proposal.id)
+            if registered is None or registered != proposal.to_dict():
+                raise FlowError("fixed proposal must match its registered record; import actual changes first")
+            if args.proposal_id and args.proposal_id != proposal.id:
+                raise FlowError("selected proposal identity differs from fixed record")
+        else:
+            if args.source_experiment_id:
+                draft["source"] = {"kind": "algorithm", "experiment_id": args.source_experiment_id,
+                    "run_id": args.source_run_id, "candidate_id": args.source_candidate_id}
+            proposal = materialize_proposal(Path(args.root), args.proposal_id or "P-manual", draft)
+            proposal.candidate = draft.get("candidate")
+        validation_config = None
+        if getattr(args, "validation_config", None):
+            validation_config = json.loads(Path(args.validation_config).read_text(encoding="utf-8"))
+            expected_ref = {"id": proposal.id, "base_rev": proposal.artifact["base_rev"],
+                            "patch_sha256": proposal.artifact["sha256"]}
+            if validation_config.get("proposal_ref") != expected_ref:
+                raise FlowError("validation configuration differs from the selected fixed proposal")
+            from ..policy import policy_hash
+            if validation_config.get("policy_sha256") != policy_hash(policy):
+                raise FlowError("validation policy changed after preparation")
+            if validation_config.get("scoring") != SCORING or validation_config.get("metrics") != VALIDATION_METRICS:
+                raise FlowError("validation scoring definition does not match the evaluator")
+            import hashlib
+            expected_samples = validation_config.get("sample_sha256") or {}
+            actual_samples = {str(Path(p).resolve()): hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in args.samples}
+            if expected_samples != actual_samples:
+                raise FlowError("validation samples changed after preparation")
         if proposal.status == "invalid":
             raise FlowError("; ".join(proposal.errors))
         if not args.dry_run and not args.judge:
             raise FlowError("--judge is required unless --dry-run")
         provenance = _provenance(args, proposal, archive_path.parent)
+        archive.append(proposal, root=Path(args.root))
         command = stage_load_argv(args.runner_command) if args.runner_command else None
         result = run_proposal(
             Path(args.root), proposal, args.samples, Path(args.output), policy,
@@ -157,6 +188,7 @@ def cmd_experiment_flow(args: argparse.Namespace) -> int:
             card=args.card,
             dry_run=args.dry_run,
             provenance=provenance,
+            validation_config=validation_config,
         )
     except (FlowError, ProposalError, OSError, ValueError, PolicyError, PilotError,
             RecordError) as exc:
@@ -400,6 +432,12 @@ def cmd_experiment_delivery(args: argparse.Namespace) -> int:
             value = getattr(args, key, None)
             if value:
                 delivery[key] = str(value)
+        from ..proposal_engine import delivery_status
+        recorded = RSIStore(evolve_base(args)).get_proposal(proposal_id)
+        if recorded and recorded.get("artifact", {}).get("sha256"):
+            delivery.update(delivery_status(Path(args.root or "."), proposal_from_record(recorded), head_sha))
+        else:
+            delivery.update(match=None, message="Legacy proposal has no verified patch")
         identity = json.dumps({key: delivery.get(key) for key in DELIVERY_IDENTITY
                                if delivery.get(key)},
                               ensure_ascii=False, sort_keys=True)
@@ -559,6 +597,7 @@ def register(subparsers) -> None:
     exp_flow.add_argument("--proposal", required=True)
     exp_flow.add_argument("--proposal-id", default=None,
                           help="复用已有提案编号；不给时由 ProposalEngine 分配 P-000N")
+    exp_flow.add_argument("--validation-config", default=None, help="固定验证输入文件")
     exp_flow.add_argument("--samples", nargs="+", required=True)
     exp_flow.add_argument("--output", required=True)
     exp_flow.add_argument("--judge", default=None)

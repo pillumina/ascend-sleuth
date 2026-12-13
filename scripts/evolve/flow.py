@@ -11,12 +11,12 @@ import yaml
 from typing import Any, Callable, Dict, List, Optional
 
 from .experiments import ExperimentError, validate_experiment
-from .candidate import diff_workspace, rollback_workspace
+from .candidate import rollback_workspace
 from .usage_dimensions import DIMENSIONS
 from .pilot import collect as pilot_collect, decide as pilot_decide, prepare as pilot_prepare
-from .records import ExperimentStore
 from .store import RSIStore, sha256_text
-from .proposal_engine import Proposal, ProposalArchive, ProposalEngine
+from .proposal_engine import (Proposal, ProposalArchive,
+                              proposal_candidate, materialize_proposal)
 from .errors import EvolveError
 
 
@@ -33,35 +33,27 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
                  exploratory: bool = False,
                  card: Optional[str] = None,
                  dry_run: bool = False,
-                 provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    if not proposal.candidate:
-        raise FlowError("proposal has no candidate; provide draft.candidate")
+                 provenance: Optional[Dict[str, Any]] = None,
+                 validation_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     root, output = Path(root), Path(output)
+    if not proposal.artifact.get("sha256"):
+        registered = materialize_proposal(root, proposal.id, proposal.draft, proposal.parent)
+        proposal.__dict__.update(registered.__dict__)
+    archive.append(proposal, root=root)
+    candidate = proposal_candidate(proposal)
     candidate_path = output.parent / f"{proposal.id}.candidate.json"
-    candidate_path.write_text(json.dumps(proposal.candidate, ensure_ascii=False, indent=2) + "\n",
+    candidate_path.parent.mkdir(parents=True, exist_ok=True)
+    candidate_path.write_text(json.dumps(candidate, ensure_ascii=False, indent=2) + "\n",
                               encoding="utf-8")
     tasks = pilot_prepare(root, candidate_path, samples, output, policy=policy,
                           baseline_traces=baseline_traces)
-    workspace = tasks.get("workspace")
-    if workspace:
-        try:
-            diff = diff_workspace(Path(workspace))
-            proposal.artifact["diff"] = diff
-            proposal.artifact["diff_kind"] = "unified"
-            proposal.artifact["stats"] = {
-                "files": len(proposal.artifact.get("files") or []),
-                "additions": sum(1 for line in diff.splitlines()
-                                 if line.startswith("+") and not line.startswith("+++")),
-                "deletions": sum(1 for line in diff.splitlines()
-                                 if line.startswith("-") and not line.startswith("---")),
-            }
-            proposal.artifact["base_rev"] = (proposal.candidate or {}).get("base_rev")
-            if card:
-                proposal.artifact["ev_card"] = str(card)
-        except Exception:
-            pass
+    if validation_config is not None:
+        tasks["validation"] = validation_config
+        (output / "tasks.json").write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+    tasks["proposal"] = {"id": proposal.id, "base_rev": candidate["base_rev"],
+                         "patch_sha256": candidate["patch_sha256"]}
     if dry_run:
-        return {"dry_run": True, "candidate": proposal.candidate, "tasks": tasks,
+        return {"dry_run": True, "candidate": candidate, "tasks": tasks,
                 "workspace": tasks.get("workspace"), "output": str(output)}
     if judge is None:
         raise FlowError("judge is required unless dry_run")
@@ -69,6 +61,17 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
         raise FlowError("runner is required unless dry_run")
     if runner is not None:
         runner(tasks)
+    from .candidate import capture_git_patch, git, inspect_git_patch
+    expected = inspect_git_patch(root, candidate)
+    current = capture_git_patch(Path(tasks["workspace"]), candidate["base_rev"])
+    actual = inspect_git_patch(root, dict(candidate, git_patch=current,
+        patch_sha256=sha256_text(current)))
+    if actual["tree"] != expected["tree"]:
+        raise FlowError("runner changed the fixed proposal; validation cannot be recorded")
+    baseline_root = Path(tasks["arms"]["baseline"]["root"])
+    if (git(baseline_root, "rev-parse", "HEAD").decode().strip() != candidate["base_rev"]
+            or git(baseline_root, "status", "--porcelain")):
+        raise FlowError("runner changed the fixed baseline")
     _reject_fallback(tasks)
     judge_data = _load_judge(judge, tasks)
     collected = pilot_collect(output, judge=judge)
@@ -82,16 +85,17 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
     if decision != "accept" and proposal.workspace:
         rollback_workspace(Path(root), Path(proposal.workspace))
         proposal.rolled_back = True
-    archive.append(proposal)
+    tasks["rolled_back"] = proposal.rolled_back
     experiment = _experiment_record(proposal, tasks, judge, decision,
                                     result.get("conclusion") or {}, collected,
                                     exploratory=exploratory, card=card,
                                     provenance=provenance)
-    ExperimentStore.for_base(archive.path.parent).append(experiment)
+    experiment["validation"] = {"input": validation_config, "budget": tasks.get("budget"),
+        "sample_digests": {str(row["short_id"]): row.get("digest") for row in tasks["samples"]}}
     event = RSIStore(archive.path.parent).record_experiment(
         proposal.to_dict(), experiment, result.get("conclusion") or {},
         tasks, collected, decision)
-    return {"candidate": proposal.candidate, "tasks": tasks, "collected": collected,
+    return {"candidate": candidate, "tasks": tasks, "collected": collected,
             "conclusion": result.get("conclusion"), "decision": decision,
             "experiment": experiment, "event": event}
 
@@ -257,9 +261,12 @@ def _experiment_record(proposal: Proposal, tasks: Dict[str, Any], judge: Path,
         validated = validate_experiment(record)
     except ExperimentError as exc:
         raise FlowError(f"experiment record invalid: {exc}") from exc
+    if proposal.artifact.get("sha256"):
+        validated.pop("proposal_snapshot", None)
     return _attach_provenance(validated, proposal, provenance)
 
 
+VALIDATION_METRICS = ["per_sample_success", "paired_b_c_n"]
 SCORING = {"id": "subagent_judge", "version": "v1",
            "scale": "binary_0_1", "direction": "higher_is_better"}
 
@@ -280,6 +287,9 @@ def _attach_provenance(record: Dict[str, Any], proposal: Proposal,
     record["scoring"] = dict(SCORING)
     diff = str((proposal.artifact or {}).get("diff") or "")
     record["diff_sha256"] = sha256_text(diff) if diff else None
+    record["proposal_ref"] = {"id": proposal.id,
+        "base_rev": proposal.artifact.get("base_rev"),
+        "patch_sha256": proposal.artifact.get("sha256")}
     record["diff_public"] = False
     missing = ["model"]
     for key in ("source_revision", "actor", "purpose"):

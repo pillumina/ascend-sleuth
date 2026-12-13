@@ -135,7 +135,8 @@ def validate_draft(data: Any, target_override: Optional[str] = None) -> Patch:
             payload={
                 "source": "agent",
                 "candidate": candidate,
-                "change": {"files": [candidate["file"]], "diff": candidate["new_text"]},
+                "change": ({"diff": candidate["git_patch"]} if candidate.get("git_patch")
+                           else {"files": [candidate["file"]], "diff": candidate["new_text"]}),
                 "expected": str(data.get("expected") or ""),
                 "risk": str(data.get("risk") or ""),
                 "rollback": str(data.get("rollback") or ""),
