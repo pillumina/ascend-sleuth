@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:e3142208e270)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:17d35b74d750)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:6a6f8d4cdbfe)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:01b8a940596e)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:e3142208e270) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:17d35b74d750) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.22'
+    const PANEL_VERSION = '0.11.23'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:6a6f8d4cdbfe) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:01b8a940596e) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7288,6 +7288,22 @@ return {
       .sleu-kb-badge.is-interrupt i{background:var(--acc-red)}
       .sleu-kb-badge.is-precision i{background:var(--acc-purple)}
       .sleu-kb-badge.is-performance i{background:var(--acc-blue)}
+      /* 细分（框架/域）主徽标：实底蓝 tint、加粗——案例最重要的归属信息 */
+      .sleu-kb-badge.is-sub{background:color-mix(in srgb,var(--acc-blue) 12%,transparent);
+        border-color:color-mix(in srgb,var(--acc-blue) 40%,transparent);color:var(--c-blue);font-weight:700}
+      /* 性质徽标带浅底：与点色同源的 tint */
+      .sleu-kb-badge.is-interrupt{background:var(--tint-red);border-color:color-mix(in srgb,var(--acc-red) 34%,transparent);color:var(--c-red)}
+      .sleu-kb-badge.is-precision{background:var(--tint-purple);border-color:color-mix(in srgb,var(--acc-purple) 34%,transparent);color:var(--c-purple)}
+      .sleu-kb-badge.is-performance{background:var(--tint-blue);border-color:color-mix(in srgb,var(--acc-blue) 34%,transparent);color:var(--c-blue)}
+      .sleu-kb-badge.is-interrupt i,.sleu-kb-badge.is-precision i,.sleu-kb-badge.is-performance i{background:currentColor}
+      /* 行动信号：数据风险红 / 需重启琥珀 */
+      .sleu-kb-badge.is-sev-data-loss-risk{background:var(--tint-red);border-color:color-mix(in srgb,var(--acc-red) 40%,transparent);color:var(--c-red);font-weight:700}
+      .sleu-kb-badge.is-sev-service-affecting{background:var(--tint-amber);border-color:color-mix(in srgb,var(--acc-amber) 40%,transparent);color:var(--c-amber)}
+      /* 兼容版本：mono 小字 */
+      .sleu-kb-badge.is-compat{font-family:var(--font-mono)}
+      /* chips 行首维度标签 */
+      .sleu-kb-chips-label{flex:0 0 auto;width:32px;font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary);
+        padding-top:3px}
       .sleu-kb-badge.is-source-import{background:var(--tint-amber);border-color:color-mix(in srgb,var(--acc-amber) 34%,transparent);color:var(--c-amber)}
       .sleu-kb-badge.is-source-diag{background:var(--tint-green);border-color:color-mix(in srgb,var(--acc-green) 34%,transparent);color:var(--c-green)}
       .sleu-kb-pager{display:flex;align-items:center;gap:10px;margin-top:14px}
@@ -8262,24 +8278,31 @@ return {
     function KbEntryRow(props) {
       const e = props.entry
       const last = e.score !== null && e.score !== undefined || (props.dateKey === 'date' && e.date)
+      // 信息层级：细分（框架/域）是最重要的归属 → 实底主徽标与 id 同行；性质 / 来源 /
+      // 行动信号 / 验证 / 兼容版本为次级徽标行。severity 是行动信号：数据风险红、
+      // 需重启琥珀，benign 不占位。
+      const sev = e.severity === 'data-loss-risk' ? '数据风险'
+        : (e.severity === 'service-affecting' ? '需重启' : '')
       return React.createElement('div', {
         className: 'sleu-kb-item', role: 'button', tabIndex: 0,
         onClick: props.onOpen,
         onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onOpen() } },
       },
         React.createElement('div', { className: 'sleu-kb-item-head' },
+          e.ns ? React.createElement('span', { className: 'sleu-kb-badge is-sub' }, e.ns) : null,
           React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
-          last ? React.createElement('span', { className: 'sleu-kb-item-score' },
-            props.dateKey === 'date' && e.date ? e.date : Number(e.score).toFixed(2)) : null),
+          React.createElement('span', { className: 'sleu-kb-item-score' },
+            props.dateKey === 'date' && e.date ? e.date
+              : (e.score !== null && e.score !== undefined ? Number(e.score).toFixed(2) : ''))),
         e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
         React.createElement('div', { className: 'sleu-kb-badges' },
-          // 细分徽标（软件侧=框架，硬件侧=域）；hardware 条目的 category 承载的是域名
-          // 而非三性质，性质徽标只对软件侧出，避免同一名字出两遍。
-          e.ns ? React.createElement('span', { className: 'sleu-kb-badge' }, e.ns) : null,
-          e.domain === 'hardware' ? null : React.createElement(KbCatBadge, { category: e.category }),
+          e.domain === 'hardware'
+            ? (e.category ? React.createElement('span', { className: 'sleu-kb-badge' }, e.category) : null)
+            : React.createElement(KbCatBadge, { category: e.category }),
           React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
-          e.compat ? React.createElement('span', { className: 'sleu-kb-badge' }, e.compat) : null,
-          e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null),
+          sev ? React.createElement('span', { className: 'sleu-kb-badge is-sev-' + e.severity }, sev) : null,
+          e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null,
+          e.compat ? React.createElement('span', { className: 'sleu-kb-badge is-compat' }, e.compat) : null),
       )
     }
 
@@ -8406,7 +8429,10 @@ return {
               e.domain === 'hardware'
                 ? React.createElement('span', { className: 'sleu-kb-badge' }, e.category)
                 : React.createElement(KbCatBadge, { category: e.category }),
-              e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null),
+              e.severity === 'data-loss-risk' ? React.createElement('span', { className: 'sleu-kb-badge is-sev-data-loss-risk' }, '数据风险')
+                : (e.severity === 'service-affecting' ? React.createElement('span', { className: 'sleu-kb-badge is-sev-service-affecting' }, '需重启') : null),
+              e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null,
+              e.compat ? React.createElement('span', { className: 'sleu-kb-badge is-compat' }, e.compat) : null),
             // 来源说明：外部导入的条目没有诊断 session，这里把这一层说破，不让人去找。
             !e.source_session ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 6 } },
               '没有诊断 session；由 issue-ingest / groom 导入，source_session 缺省。') : null,
@@ -8498,10 +8524,12 @@ return {
           }),
           React.createElement('kbd', null, '/')),
         React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, '域'),
           [['', '全部'], ['software', '软件侧'], ['hardware', '硬件侧']].map(p =>
             React.createElement('button', { key: p[0] || 'all', type: 'button', className: 'sleu-kb-chip', 'data-on': domain === p[0] ? '1' : '0',
               onClick: () => { setDomain(p[0]); setSub(''); setCat(''); setPage(1) } }, p[1]))),
         React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, domain === 'hardware' ? '域' : '框架'),
           (data && Array.isArray(data.subs) ? data.subs : []).map(s =>
             React.createElement('button', { key: s.name, type: 'button', className: 'sleu-kb-chip', 'data-on': sub === s.name ? '1' : '0',
               onClick: () => { setSub(s.name); setPage(1) } },
@@ -8509,6 +8537,7 @@ return {
         // 性质行只对软件侧条目有意义（hardware 条目的 category 承载域名），硬件侧整行隐藏。
         domain !== 'hardware'
           ? React.createElement('div', { className: 'sleu-kb-chips' },
+            React.createElement('span', { className: 'sleu-kb-chips-label' }, '性质'),
             React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': cat === '' ? '1' : '0',
               onClick: () => { setCat(''); setPage(1) } }, '全部'),
             (data && Array.isArray(data.categories) ? data.categories : []).map(c =>
@@ -8919,6 +8948,7 @@ return {
             onChange: (ev) => setSearchInput(ev.target.value),
           })),
         React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, '类型'),
           React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': type === '' ? '1' : '0',
             onClick: () => { setType(''); setPage(1) } }, '全部'),
           (data && Array.isArray(data.types) ? data.types : []).map(t =>
@@ -8926,6 +8956,7 @@ return {
               onClick: () => { setType(t.name); setPage(1) } },
               t.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, t.count)))),
         React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, '平台'),
           React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': platform === '' ? '1' : '0',
             onClick: () => { setPlatform(''); setPage(1) } }, '全部平台'),
           (data && Array.isArray(data.platforms) ? data.platforms : []).map(p =>

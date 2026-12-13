@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:3caa2ab7f2a0)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:dc11c2817dc2)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:3caa2ab7f2a0) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:dc11c2817dc2) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.22'
+    const PANEL_VERSION = '0.11.23'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3600,6 +3600,7 @@ return {
         let sourceSession = ''
         let verification = ''
         let compatText = ''
+        let severity = ''
         try {
           const doc = parseYaml(await fs.readText(await fs.resolve(e.file, { cwd: repoCwd })))
           const cases = Array.isArray(doc && doc.cases) ? doc.cases : []
@@ -3608,12 +3609,15 @@ return {
           const v = asMap(c.verification) || {}
           verification = scalarStr(v.source) || ''
           compatText = kbCompatText(c.compat)
+          severity = scalarStr(c.severity) || ''
         } catch (err) { /* 读不出 case 本体的行照常出，徽标留空 */ }
         return {
           id: e.id, title: e.title, category: e.category, score: e.score,
           domain: e.domain, ns: e.ns, file: e.file,
           date: sort === 'time' && dateMap ? kbDateText(dateMap[e.file]) : '',
           source_session: sourceSession, verification: verification, compat: compatText,
+          // severity 是扫一眼就该看到的行动信号（数据风险=停机 / 需重启），benign 不占位
+          severity: severity,
         }
       }))
       const indexRev = await kbEntriesRevOf(repoCwd, 'HEAD')

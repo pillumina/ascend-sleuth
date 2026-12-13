@@ -3492,6 +3492,7 @@ return {
         let sourceSession = ''
         let verification = ''
         let compatText = ''
+        let severity = ''
         try {
           const doc = parseYaml(await fs.readText(await fs.resolve(e.file, { cwd: repoCwd })))
           const cases = Array.isArray(doc && doc.cases) ? doc.cases : []
@@ -3500,12 +3501,15 @@ return {
           const v = asMap(c.verification) || {}
           verification = scalarStr(v.source) || ''
           compatText = kbCompatText(c.compat)
+          severity = scalarStr(c.severity) || ''
         } catch (err) { /* 读不出 case 本体的行照常出，徽标留空 */ }
         return {
           id: e.id, title: e.title, category: e.category, score: e.score,
           domain: e.domain, ns: e.ns, file: e.file,
           date: sort === 'time' && dateMap ? kbDateText(dateMap[e.file]) : '',
           source_session: sourceSession, verification: verification, compat: compatText,
+          // severity 是扫一眼就该看到的行动信号（数据风险=停机 / 需重启），benign 不占位
+          severity: severity,
         }
       }))
       const indexRev = await kbEntriesRevOf(repoCwd, 'HEAD')
