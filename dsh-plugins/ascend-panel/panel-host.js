@@ -3670,7 +3670,7 @@ return {
             const rows = content && Array.isArray(content[spec.key]) ? content[spec.key] : null
             if (!rows) continue
             const familyId = scalarStr(d.id) || fx.name.replace(/\.yaml$/, '')
-            const platforms = asList(asMap(d.applies_to) && d.applies_to.platforms)
+            const platforms = asList(asMap(d.applies_to) && d.applies_to.platforms).map(refPlatformNorm)
             const filePath = 'references/' + spec.dir + '/' + fx.name
             rows.forEach((row, i) => {
               const r = asMap(row)
@@ -3702,6 +3702,27 @@ return {
     // 平台名归一：applies_to.platforms 里有从官方文档抓取时带进来的句子碎片
     // （「父主题： xxx」目录残留、截断的限定句「（针对」「，仅支持」、尾部标点「。」
     // 「、」「）」「 /」）。显示层归一成规范平台名；词条正文里的完整限定语不动。
+    // 抓取名 → 案例侧规范词表（knowledge 的 platforms 只用 6 个值，诊断匹配同词表）。
+    // A2 系列 = 910B、A3 系列 = 910C、300I Duo = 310P；芯片对应拿不准的泛称/边缘形态
+    // （200I/500、300T Pro、350、无前缀泛称）折叠到 cross（不限定平台）——别名表是数据，
+    // 数据面将来清洗词条时直接搬给 to-reference。
+    const PLATFORM_ALIAS = {
+      'Atlas A2 训练系列产品': 'A2-910B',
+      'Atlas A2 推理系列产品': 'A2-910B',
+      'Atlas 200T A2 Box16 异构子框': 'A2-910B',
+      'Atlas 800T A2 训练服务器': 'A2-910B',
+      'Atlas 900 A2 PoD 集群基础单元': 'A2-910B',
+      'Atlas 训练系列产品 MC62CM12A AI处理器': 'A2-910B',
+      'Atlas A3 训练系列产品': 'A3-910C',
+      'Atlas A3 推理系列产品': 'A3-910C',
+      'Atlas 300I Duo 推理卡': '310P',
+      'Atlas 训练系列产品': 'cross',
+      'Atlas 推理系列产品': 'cross',
+      'Atlas 200I/500 A2 推理产品': 'cross',
+      'Atlas 200I/500 A2': 'cross',
+      'Atlas 300T Pro 训练卡': 'cross',
+      'Atlas 350 加速卡': 'cross',
+    }
     function refPlatformNorm(v) {
       let s = String(v || '')
       s = s.replace(/父主题：.*$/, '')
@@ -3710,7 +3731,7 @@ return {
       s = s.replace(/[。、.;；）)]+\s*$/, '')
       s = s.replace(/[\s/]+$/, '')
       s = s.replace(/\s+/g, ' ').trim()
-      return s
+      return PLATFORM_ALIAS[s] || s
     }
 
     function refCountChips(entries, keyOf) {
