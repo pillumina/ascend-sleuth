@@ -978,6 +978,13 @@ section('[知识库 · 客户端] 域切换：软件/硬件分轴筛选，硬件
   tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const sortSel = (tr) => { let hit = null; walk(tr, el => { if (el.type === 'select' && el.props['aria-label'] === '排序方式') hit = el }); return hit }
   check(!!sortSel(tree), '案例组头有排序下拉', textOf(tree).slice(0, 200))
+  const dirBtn = collectButtons(tree).filter(b => (b.props['aria-label'] === '排序方向'))[0] || null
+  check(!!dirBtn && textOf(dirBtn).indexOf('倒序') >= 0, '方向按钮默认倒序', textOf(tree).slice(0, 300))
+  if (dirBtn) dirBtn.props.onClick()
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(lastArgs.v && lastArgs.v.order === 'asc', '点方向按钮把 order=asc 传给 host',
+    JSON.stringify(lastArgs.v))
+  check(textOf(tree).indexOf('顺序') >= 0, '方向按钮文案切到顺序', textOf(tree).slice(0, 400))
   check(text.indexOf('power') >= 0 && text.indexOf('2') >= 0, '硬件侧细分行只剩域 chips', text.slice(0, 400))
   check(!findButton(tree, 'interrupt'), '硬件侧隐藏性质行（category 字段承载的是域名）')
   clickItem(tree, 'H-1')
@@ -2452,9 +2459,15 @@ section('[知识库 · host] 条目视图端点：解析 .list、域/细分筛�
   const value = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1 }))
   check(!!value && value.ok === true && value.count === 4,
     'entries-list 解析 .list 得 4 条（跨分片去重按 id）', JSON.stringify(value && value.count))
-  check(!!value && Array.isArray(value.rows) && value.rows[0].id === 'A-1'
-    && value.rows[0].ns === 'common' && value.rows[0].domain === 'software',
-    'common 条目细分固定为 common、域为 software', JSON.stringify(value && value.rows && value.rows[0]))
+  check(!!value && Array.isArray(value.rows) && value.rows[0].id === 'H-1'
+    && value.rows[0].ns === 'power' && value.rows[0].domain === 'hardware',
+    '默认评分倒序：最高分在前', JSON.stringify(value && value.rows && value.rows[0]))
+  const a1 = value.rows.filter(r => r.id === 'A-1')[0]
+  check(!!a1 && a1.ns === 'common' && a1.domain === 'software',
+    'common 条目细分固定为 common、域为 software', JSON.stringify(a1))
+  const byScoreAsc = valueOf(await host.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, order: 'asc' }))
+  check(!!byScoreAsc && byScoreAsc.ok === true && byScoreAsc.rows[0].id === 'A-3',
+    'score + asc 顺序反转（低分在前）', JSON.stringify(byScoreAsc && byScoreAsc.rows.map(r => r.id)))
   const a3 = value.rows.filter(r => r.id === 'A-3')[0]
   check(!!a3 && a3.ns === 'vllm-ascend' && a3.domain === 'software',
     '推理框架条目细分到框架名（vllm-ascend）', JSON.stringify(a3))
@@ -2513,6 +2526,9 @@ section('[知识库 · host] 条目视图端点：解析 .list、域/细分筛�
   const byTime = valueOf(await gitHost.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, sort: 'time' }))
   check(!!byTime && byTime.ok === true && byTime.rows[0].id === 'A-1' && byTime.rows[1].id === 'A-2',
     'time 排序按 git 最后改动时间倒序', JSON.stringify(byTime && byTime.rows.map(r => r.id)))
+  const byTimeAsc = valueOf(await gitHost.call('ascend-kb-entries-list', { sessionId: 's1', page: 1, sort: 'time', order: 'asc' }))
+  check(!!byTimeAsc && byTimeAsc.ok === true && byTimeAsc.rows[0].id === 'A-2',
+    'time + asc 顺序反转（旧在前）', JSON.stringify(byTimeAsc && byTimeAsc.rows.map(r => r.id)))
   check(!!byTime && /^\d{4}-\d{2}-\d{2}$/.test(byTime.rows[0].date || ''),
     'time 排序的行带 date（YYYY-MM-DD）', JSON.stringify(byTime && byTime.rows[0] && byTime.rows[0].date))
   const byScore = valueOf(await gitHost.call('ascend-kb-entries-list', { sessionId: 's1', page: 1 }))
