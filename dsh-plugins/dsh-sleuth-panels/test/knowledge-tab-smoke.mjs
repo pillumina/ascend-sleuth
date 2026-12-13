@@ -2522,15 +2522,16 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
   check(!!value && value.types.length === 4
     && value.types.filter(x => x.name === 'methodology')[0].count === 1
     && value.types.filter(x => x.name === 'error-code')[0].count === 2
-    && value.platforms.length === 4,
+    && value.platforms.length === 3,
     'type chips 含 methodology 与 error-code（行数计数）', JSON.stringify(value && value.types))
-  const dirtyPlat = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, platform: 'Atlas A2 训练系列产品' }))
-  check(!!dirtyPlat && dirtyPlat.ok === true && dirtyPlat.total === 1
-    && dirtyPlat.rows[0].id === 'dirty-platform-fact',
-    '父主题残留归一到规范平台名（Atlas A2 训练系列产品）', JSON.stringify(dirtyPlat && dirtyPlat.total))
-  const dotPlat = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, platform: 'Atlas 训练系列产品' }))
-  check(!!dotPlat && dotPlat.ok === true && dotPlat.total === 1,
-    '句号与尾斜杠变体归一到 Atlas 训练系列产品', JSON.stringify(dotPlat && dotPlat.total))
+  const a2Plat = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, platform: 'A2-910B' }))
+  check(!!a2Plat && a2Plat.ok === true && a2Plat.rows.some(r => r.id === 'dirty-platform-fact'),
+    '父主题残留经别名表归一到 A2-910B', JSON.stringify(a2Plat && a2Plat.total))
+  const crossPlat = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, platform: 'cross' }))
+  check(!!crossPlat && crossPlat.ok === true && crossPlat.rows.some(r => r.id === 'dirty-platform-fact'),
+    '句号与尾斜杠变体经别名表归一到 cross', JSON.stringify(crossPlat && crossPlat.total))
+  check(!!value && !value.platforms.some(p => p.name.indexOf('Atlas') >= 0),
+    '平台 chips 只剩案例侧规范词表（Atlas 系列名全部折叠）', JSON.stringify(value && value.platforms))
   check(!!value && !value.platforms.some(p => p.name.indexOf('父主题') >= 0 || /[。、/]$/.test(p.name)),
     '平台 chips 不出现文档残留碎片', JSON.stringify(value && value.platforms))
   const typed = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, type: 'tool' }))
