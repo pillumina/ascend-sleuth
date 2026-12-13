@@ -3624,7 +3624,7 @@ return {
           methods.push({
             id: scalarStr(d.id), type: scalarStr(d.type) || 'methodology',
             title: scalarStr(d.title) || '', summary: scalarStr(d.summary) || '',
-            platforms: asList(asMap(d.applies_to) && d.applies_to.platforms),
+            platforms: asList(asMap(d.applies_to) && d.applies_to.platforms).map(refPlatformNorm),
           })
         }
       } catch (e) { /* methodologies/ 目录不存在时只少这一型，不挡其余词条 */ }
@@ -3637,7 +3637,7 @@ return {
       const entries = arr.filter(x => x && typeof x === 'object').map(x => ({
         id: scalarStr(x.id) || '', type: scalarStr(x.type) || '',
         title: scalarStr(x.title) || '', summary: scalarStr(x.summary) || '',
-        platforms: asList(asMap(x.applies_to) && x.applies_to.platforms),
+        platforms: asList(asMap(x.applies_to) && x.applies_to.platforms).map(refPlatformNorm),
       })).filter(e => e.id)
       // 查表类（errors / fault-patterns / env-vars / compat-matrices / command-side-effects）：
       // 浏览单元是「行」不是文件——把每张族的表行展开成可搜索条目（错误码 / 症状 / 变量名
@@ -3699,11 +3699,31 @@ return {
       return { ok: true, entries: entries, cached: false }
     }
 
+    // 平台名归一：applies_to.platforms 里有从官方文档抓取时带进来的句子碎片
+    // （「父主题： xxx」目录残留、截断的限定句「（针对」「，仅支持」、尾部标点「。」
+    // 「、」「）」「 /」）。显示层归一成规范平台名；词条正文里的完整限定语不动。
+    function refPlatformNorm(v) {
+      let s = String(v || '')
+      s = s.replace(/父主题：.*$/, '')
+      s = s.replace(/[（(（].*$/, '')
+      s = s.replace(/[：:，,].*$/, '')
+      s = s.replace(/[。、.;；）)]+\s*$/, '')
+      s = s.replace(/[\s/]+$/, '')
+      s = s.replace(/\s+/g, ' ').trim()
+      return s
+    }
+
     function refCountChips(entries, keyOf) {
       const map = new Map()
       for (const e of entries) {
         const vals = keyOf(e)
-        for (const v of vals) map.set(v, (map.get(v) || 0) + 1)
+        const seen = new Set()
+        for (const v of vals) {
+          const name = refPlatformNorm(v)
+          if (!name || seen.has(name)) continue
+          seen.add(name)
+          map.set(name, (map.get(name) || 0) + 1)
+        }
       }
       return Array.from(map).map(p => ({ name: p[0], count: p[1] }))
         .sort((a, b) => a.name < b.name ? -1 : 1)
@@ -3787,7 +3807,7 @@ return {
         entry: {
           id: scalarStr(doc.id) || '', type: scalarStr(doc.type) || '',
           title: scalarStr(doc.title) || '', summary: scalarStr(doc.summary) || '',
-          platforms: asList(ap.platforms), frameworks: asList(ap.frameworks), categories: asList(ap.categories),
+          platforms: asList(ap.platforms).map(refPlatformNorm), frameworks: asList(ap.frameworks), categories: asList(ap.categories),
           related_references: asList(doc.related_references),
           status: scalarStr(doc.status) || '', last_verified: scalarStr(doc.last_verified) || '',
           content: asMap(doc.content) || null,

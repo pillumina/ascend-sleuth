@@ -2424,6 +2424,7 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
     'entries:',
     "- {id: a5-ccu, type: platform-fact, title: A5 CCU 集合通信计算加速单元, summary: CCU 硬件卸载集合通信任务，计算通信深度并行, applies_to: {platforms: [A5-950], categories: [interrupt, performance]}}",
     "- {id: aoe-model-tuning, type: tool, title: 'AOE 模型调优（aoe 命令：先子图调优再算子调优）', summary: '先子图调优再算子调优的流程，以及知识库 / om / 效果文件的产物形态。', applies_to: {platforms: [cross], categories: [performance]}}",
+    "- {id: dirty-platform-fact, type: platform-fact, title: 脏平台名词条, summary: 平台名带文档残留。, applies_to: {platforms: ['Atlas A2 训练系列产品 父主题： 功能相关', 'Atlas 训练系列产品。', 'Atlas 训练系列产品 /']}}",
   ].join('\n')
   const ENTRY = [
     'id: aoe-model-tuning',
@@ -2510,8 +2511,8 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
   ].join('\n')
   const host = await bootHost(defaultPlan(), fakeFs)
   const value = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1 }))
-  check(!!value && value.ok === true && value.count === 5,
-    'ref-list 条目 = 索引 flow 行 + methodology + 展开的错误码行', JSON.stringify(value && value.count))
+  check(!!value && value.ok === true && value.count === 6,
+    'ref-list 条目 = 索引 flow 行 + methodology + 脏平台词条 + 展开的错误码行', JSON.stringify(value && value.count))
   const a5 = value.rows.filter(r => r.id === 'a5-ccu')[0]
   check(!!a5 && a5.platforms.join(',') === 'A5-950',
     'applies_to.platforms 从嵌套 flow 取出', JSON.stringify(a5))
@@ -2521,8 +2522,17 @@ section('[知识库 · host] 先验知识端点：解析 summary 索引、type/p
   check(!!value && value.types.length === 4
     && value.types.filter(x => x.name === 'methodology')[0].count === 1
     && value.types.filter(x => x.name === 'error-code')[0].count === 2
-    && value.platforms.length === 2,
+    && value.platforms.length === 4,
     'type chips 含 methodology 与 error-code（行数计数）', JSON.stringify(value && value.types))
+  const dirtyPlat = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, platform: 'Atlas A2 训练系列产品' }))
+  check(!!dirtyPlat && dirtyPlat.ok === true && dirtyPlat.total === 1
+    && dirtyPlat.rows[0].id === 'dirty-platform-fact',
+    '父主题残留归一到规范平台名（Atlas A2 训练系列产品）', JSON.stringify(dirtyPlat && dirtyPlat.total))
+  const dotPlat = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, platform: 'Atlas 训练系列产品' }))
+  check(!!dotPlat && dotPlat.ok === true && dotPlat.total === 1,
+    '句号与尾斜杠变体归一到 Atlas 训练系列产品', JSON.stringify(dotPlat && dotPlat.total))
+  check(!!value && !value.platforms.some(p => p.name.indexOf('父主题') >= 0 || /[。、/]$/.test(p.name)),
+    '平台 chips 不出现文档残留碎片', JSON.stringify(value && value.platforms))
   const typed = valueOf(await host.call('ascend-ref-list', { sessionId: 's1', page: 1, type: 'tool' }))
   check(!!typed && typed.total === 1 && typed.rows[0].id === 'aoe-model-tuning',
     'type 筛选直达', JSON.stringify(typed && typed.total))
