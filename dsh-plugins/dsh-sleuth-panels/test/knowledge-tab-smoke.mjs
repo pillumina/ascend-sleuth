@@ -1140,6 +1140,104 @@ section('[知识库 · 客户端] 先验知识详情：fact 与 flow 两种 cont
   }
 }
 
+section('[知识库 · 客户端] 关联跳转：case → 先验词条 → 相关词条 → 逐层返回')
+{
+  // case 带 ref_knowledge：详情出「关联先验知识」chips，点击跨分段跳到先验词条；
+  // 词条的 related_references / 来源案例可继续跳；返回逐层回退并恢复当时的详情。
+  const refEntries = () => ({
+    ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false, domain: '',
+    subs: [], categories: [], index_rev: '', synced: true,
+    rows: [{ id: 'ascend-determinism-triage', type: 'methodology', title: '确定性失效排查路径',
+      summary: '结果不可复现时的分流路径。', domain: 'software', ns: 'methodologies',
+      file: 'references/methodologies/ascend-determinism-triage.yaml',
+      source_session: '', verification: '', compat: '' }],
+  })
+  const caseDetail = () => ({
+    ok: true,
+    entry: {
+      id: 'COMMON-SEED-RESET-DETERMINISM', title: '确定性失效', category: 'precision',
+      domain: 'software', ns: 'common', file: 'knowledge/common/precision/COMMON-SEED-RESET-DETERMINISM.yaml',
+      score: 0.6, compat: '', tags: [], platforms: ['cross'], symptoms: ['不可复现'],
+      quickly_check: { primary: null, fallback: null }, diagnosis: [], root_cause: '', fix: '',
+      severity: '', fix_type: '', fix_side_effects: [], source_session: '', verification: '',
+      investigation_quality: '',
+      ref_knowledge: [{ ref: 'ascend-determinism-triage', role: 'fix-methodology' }],
+    },
+  })
+  const refDetail = () => ({
+    ok: true,
+    entry: {
+      id: 'ascend-determinism-triage', type: 'methodology', title: '确定性失效排查路径',
+      summary: '结果不可复现时的分流路径。', platforms: ['cross'], frameworks: [], categories: ['precision'],
+      related_references: ['ascend-train-precision-triage'],
+      status: 'active', last_verified: '2026-09-09',
+      sources: [{ type: 'case-derived', cases: ['COMMON-SEED-RESET-DETERMINISM'],
+        fetched_at: '2026-09-09', verification: '', url: '', version: '' }],
+      file: 'references/methodologies/ascend-determinism-triage.yaml', content: null,
+    },
+  })
+  const detailCalls = []
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-cached': () => ({ ok: true, cached: false, at: '' }),
+    'ascend-kb-entries-list': (args) => {
+      // 跳回案例时按 id 找案例行（ref→case 跳转落点）
+      detailCalls.push(args)
+      const rows = [{ id: 'COMMON-SEED-RESET-DETERMINISM', title: '确定性失效', category: 'precision', score: 0.6,
+        domain: 'software', ns: 'common', file: 'knowledge/common/precision/COMMON-SEED-RESET-DETERMINISM.yaml',
+        source_session: '', verification: '', compat: '' }]
+      return { ok: true, total: 1, page: 1, page_size: 50, count: 1, cached: false,
+        domain: '', subs: [], categories: ['precision'], rows: rows }
+    },
+    'ascend-kb-entry-detail': () => caseDetail(),
+    'ascend-kb-recent-cases': () => ({ ok: true, recent: [] }),
+    'ascend-ref-list': () => refEntries(),
+    'ascend-ref-detail': (args) => { detailCalls.push(args); return refDetail() },
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(tree, '案例')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  clickItem(tree, 'COMMON-SEED-RESET-DETERMINISM')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(text.indexOf('关联先验知识') >= 0, 'case 带关联时详情出「关联先验知识」区块', text.slice(0, 600))
+  check(text.indexOf('修复方法论') >= 0, 'role 显示中文标签（fix-methodology → 修复方法论）', text.slice(0, 700))
+  check(!!findButton(tree, 'ascend-determinism-triage'), '关联词条可点击')
+  clickButton(tree, 'ascend-determinism-triage')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-ref-detail'), '点击关联词条跨分段跳到先验详情',
+    JSON.stringify(calls.map(c => c.endpoint)))
+  check(text.indexOf('排查步骤') >= 0 || text.indexOf('确定性失效排查路径') >= 0,
+    '先验词条详情打开', text.slice(0, 600))
+  check(!!findButton(tree, '← 返回上一层'), '跳转后的返回键是「返回上一层」', text.slice(0, 400))
+  check(!!findButton(tree, 'ascend-train-precision-triage'), '相关词条可点击（链式跳转）')
+  clickButton(tree, 'ascend-train-precision-triage')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(!!findButton(tree, '← 返回上一层'), '链式跳转后仍可回退')
+  clickButton(tree, '← 返回上一层')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('来源案例') >= 0, '回退一层回到词条详情（含来源案例区块）', textOf(tree).slice(0, 800))
+  check(!!findButton(tree, 'COMMON-SEED-RESET-DETERMINISM'), '来源案例可点击（ref→case 跳转）')
+  clickButton(tree, 'COMMON-SEED-RESET-DETERMINISM')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-kb-entry-detail' && c.payload
+    && c.payload.id === 'COMMON-SEED-RESET-DETERMINISM'),
+    'ref→case 跳转发 entry-detail（带 id，host 兜底扫路径）',
+    JSON.stringify(calls.filter(c => c.endpoint === 'ascend-kb-entry-detail')))
+  check(text.indexOf('关联先验知识') >= 0, '跳回案例详情，关联区块仍在', text.slice(0, 700))
+  clickButton(tree, '← 返回上一层')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(textOf(tree).indexOf('来源案例') >= 0, '再回退到词条详情', textOf(tree).slice(0, 800))
+  clickButton(tree, '← 返回上一层')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('标题甲') >= 0 || text.indexOf('关联先验知识') >= 0 || text.indexOf('案例') >= 0,
+    '栈空后回到案例列表视图', text.slice(0, 400))
+  check(!findButton(tree, '← 返回上一层'), '栈空不再显示「返回上一层」')
+}
+
 section('[知识库 · 客户端] 端点报失败（ok:false）：各槽位同样说「读不到」')
 {
   // 端点可达但报失败：与首屏整条读取失败同一套说法，提示条给端点自己的原因与原文。

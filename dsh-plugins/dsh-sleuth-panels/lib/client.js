@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:f60bd495389f)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:7bc78c8505ec)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:b70c7e871cee)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:b1126436a18e)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
 // 面板源码是动态插件方言（靠沙箱提供的 host 通信）；这里原文嵌入页面产物，并补一层适配：
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:f60bd495389f) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:7bc78c8505ec) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.19'
+    const PANEL_VERSION = '0.11.20'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:b70c7e871cee) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:b1126436a18e) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -8280,6 +8280,7 @@ return {
 
     function KbEntriesView(props) {
       const sessionId = props && props.sessionId ? String(props.sessionId) : null
+
       const [data, setData] = React.useState(null)
       const [loading, setLoading] = React.useState(true)
       const [error, setError] = React.useState(null)
@@ -8327,6 +8328,7 @@ return {
       const [copiedReset, setCopiedReset] = React.useState(null)
       const openDetail = React.useCallback((file, id) => {
         setDetail({ file: file, id: id }); setDetailData(null); setDetailError(null); setDetailLoading(true)
+        if (props.onDetailChange) props.onDetailChange({ kind: 'case', file: file, id: id })
         host.call('ascend-kb-entry-detail', { sessionId: sessionId, file: file, id: id })
           .then((payload) => {
             if (payload && payload.ok === true) { setDetailData(payload.entry); setDetailLoading(false) }
@@ -8336,7 +8338,21 @@ return {
       }, [sessionId])
       const closeDetail = React.useCallback(() => {
         setDetail(null); setDetailData(null); setDetailError(null); setDetailLoading(false)
+        if (props.onDetailChange) props.onDetailChange(null)
       }, [])
+      // 返回语义：由跳转进来的详情，返回键回退跳转栈而不是回列表。
+      const closeOrBack = React.useCallback(() => {
+        if (props.jumpDepth > 0 && props.onJumpBack) props.onJumpBack()
+        else closeDetail()
+      }, [props.jumpDepth, props.onJumpBack, closeDetail])
+      // 跳转落点：从案例分段（或相关词条链）跳过来时，挂载即打开目标词条详情。
+      // 跳转只带 id 不带路径：ref-detail 端点会按 id 扫顶层目录兜底。
+      const jumpTarget = props && props.jumpTarget
+      React.useEffect(() => {
+        if (jumpTarget && jumpTarget.kind === 'ref' && jumpTarget.id) {
+          openDetail(jumpTarget.file || ('references/' + jumpTarget.id + '.yaml'), jumpTarget.id)
+        }
+      }, [jumpTarget && jumpTarget.n])
       const copyId = React.useCallback(() => {
         if (!detailData) return
         kbCopyText(detailData.id).then((ok) => {
@@ -8358,7 +8374,8 @@ return {
         const e = detailData
         return React.createElement('div', { className: 'sleu-kb-entries' },
           React.createElement('div', { className: 'sleu-kb-back' },
-            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeDetail }, '← 返回列表')),
+            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeOrBack },
+              props.jumpDepth > 0 ? '← 返回上一层' : '← 返回列表')),
           detailLoading ? React.createElement('div', { style: { marginTop: 16 } },
             [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 18, marginBottom: 8 } })))
             : null,
@@ -8406,6 +8423,16 @@ return {
               React.createElement('div', null,
                 React.createElement('div', { className: 'sleu-kb-meta-k' }, '文件路径'),
                 React.createElement('div', { className: 'sleu-kb-meta-v sleu-mono' }, e.file))),
+            // 关联先验知识：case 的 ref_knowledge（CI 强校验引用存在性，点过去必命中）。
+            (e.ref_knowledge || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '关联先验知识'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.ref_knowledge.map((x, i) => React.createElement('button', {
+                  key: x.ref + '-' + i, type: 'button', className: 'sleu-kb-chip',
+                  onClick: () => { if (props.onJumpRef) props.onJumpRef(x.ref) },
+                },
+                  React.createElement('span', { className: 'sleu-kb-seg-count' }, REF_ROLE_LABEL[x.role] || x.role || '关联'),
+                  x.ref)))) : null,
             Array.isArray(e.symptoms) && e.symptoms.length
               ? React.createElement('div', { className: 'sleu-kb-sec' },
                 React.createElement('div', { className: 'sleu-kb-sec-t' }, '症状'),
@@ -8572,6 +8599,13 @@ return {
         }, copied ? '已复制' : '复制'))
     }
 
+    // ref_knowledge.role → 中文标签；未登记的 role 原样显示（不丢数据）。
+    const REF_ROLE_LABEL = {
+      'signature-source': '签名来源',
+      'fix-methodology': '修复方法论',
+      'root-cause-context': '根因背景',
+    }
+
     function kbMdLite(text) {
       // 轻量渲染：只处理 **粗体** 与 `code` 两种标记（词条正文的高频用法）；
       // 其余字符原样，不引 markdown 库。
@@ -8730,6 +8764,7 @@ return {
       const [copiedReset, setCopiedReset] = React.useState(null)
       const openDetail = React.useCallback((file, id) => {
         setDetail({ file: file }); setDetailData(null); setDetailError(null); setDetailLoading(true)
+        if (props.onDetailChange) props.onDetailChange({ kind: 'ref', file: file, id: id })
         host.call('ascend-ref-detail', { sessionId: sessionId, file: file, id: id })
           .then((payload) => {
             if (payload && payload.ok === true) { setDetailData(payload.entry); setDetailLoading(false) }
@@ -8739,7 +8774,21 @@ return {
       }, [sessionId])
       const closeDetail = React.useCallback(() => {
         setDetail(null); setDetailData(null); setDetailError(null); setDetailLoading(false)
+        if (props.onDetailChange) props.onDetailChange(null)
       }, [])
+      // 返回语义：由跳转进来的详情，返回键回退跳转栈而不是回列表。
+      const closeOrBack = React.useCallback(() => {
+        if (props.jumpDepth > 0 && props.onJumpBack) props.onJumpBack()
+        else closeDetail()
+      }, [props.jumpDepth, props.onJumpBack, closeDetail])
+      // 跳转落点：从案例分段（或相关词条链）跳过来时，挂载即打开目标词条详情。
+      // 跳转只带 id 不带路径：ref-detail 端点会按 id 扫顶层目录兜底。
+      const jumpTarget = props && props.jumpTarget
+      React.useEffect(() => {
+        if (jumpTarget && jumpTarget.kind === 'ref' && jumpTarget.id) {
+          openDetail(jumpTarget.file || ('references/' + jumpTarget.id + '.yaml'), jumpTarget.id)
+        }
+      }, [jumpTarget && jumpTarget.n])
       const copyId = React.useCallback(() => {
         if (!detailData) return
         kbCopyText(detailData.id).then((ok) => {
@@ -8759,7 +8808,8 @@ return {
         const e = detailData
         return React.createElement('div', { className: 'sleu-kb-entries' },
           React.createElement('div', { className: 'sleu-kb-back' },
-            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeDetail }, '← 返回列表')),
+            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeOrBack },
+              props.jumpDepth > 0 ? '← 返回上一层' : '← 返回列表')),
           detailLoading ? React.createElement('div', { style: { marginTop: 16 } },
             [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 18, marginBottom: 8 } })))
             : null,
@@ -8801,7 +8851,20 @@ return {
             (e.related_references || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
               React.createElement('div', { className: 'sleu-kb-sec-t' }, '相关词条'),
               React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
-                e.related_references.map(rr => React.createElement('span', { key: rr, className: 'sleu-kb-badge sleu-mono' }, rr)))) : null,
+                e.related_references.map(rr => React.createElement('button', {
+                  key: rr, type: 'button', className: 'sleu-kb-chip sleu-mono',
+                  onClick: () => { if (props.onJumpRef) props.onJumpRef(rr) },
+                }, rr)))) : null,
+            // 来源案例：methodology 等词条记着它是从哪些 case 提炼的，可点回案例详情。
+            (e.sources || []).some(s => s.cases && s.cases.length) ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '来源案例'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.sources.filter(s => s.cases && s.cases.length)
+                  .flatMap(s => s.cases)
+                  .map((cid, i) => React.createElement('button', {
+                    key: cid + '-' + i, type: 'button', className: 'sleu-kb-chip sleu-mono',
+                    onClick: () => { if (props.onJumpCase) props.onJumpCase(cid) },
+                  }, cid)))) : null,
             React.createElement('div', { className: 'sleu-kb-meta' },
               React.createElement('div', null,
                 React.createElement('div', { className: 'sleu-kb-meta-k' }, '类型'),
@@ -8881,6 +8944,32 @@ return {
       const [seg, setSeg] = React.useState('sync')
       const [count, setCount] = React.useState(null)
       const [refCount, setRefCount] = React.useState(null)
+      // 跨分段跳转栈：每一层记「从哪个分段跳的 + 当时打开的详情」。「← 返回上一层」
+      // 逐层回退并恢复当时的详情；不持久化（切走即清）。
+      const [navStack, setNavStack] = React.useState([])
+      // 当前详情镜像：跳转时压栈要用（各视图经 onDetailChange 上报）。
+      const [cur, setCur] = React.useState(null)
+      // 跳转指令：n 变化让目标视图重新打开详情。
+      const [jumpTarget, setJumpTarget] = React.useState(null)
+      const jumpSeq = React.useState(() => ({ n: 0 }))[0]
+      const pushAndJump = React.useCallback((kind, id, file) => {
+        setNavStack(s => [...s, { seg: seg, cur: cur }])
+        setJumpTarget({ kind: kind, id: id, file: file, n: ++jumpSeq.n })
+        setSeg(kind === 'case' ? 'cases' : 'refs')
+      }, [seg, cur, jumpSeq])
+      const onJumpRef = React.useCallback((refId) => { pushAndJump('ref', refId, null) }, [pushAndJump])
+      const onJumpCase = React.useCallback((caseId) => { pushAndJump('case', caseId, null) }, [pushAndJump])
+      const onJumpBack = React.useCallback(() => {
+        setNavStack(s => {
+          if (!s.length) return s
+          const prev = s[s.length - 1]
+          setJumpTarget({ kind: prev.cur ? prev.cur.kind : (prev.seg === 'cases' ? 'case' : 'ref'),
+            id: prev.cur ? prev.cur.id : null, file: prev.cur ? prev.cur.file : null, n: ++jumpSeq.n })
+          setSeg(prev.seg)
+          return s.slice(0, -1)
+        })
+      }, [jumpSeq])
+      const onDetailChange = React.useCallback((d) => { setCur(d) }, [])
       // 分段计数懒取：第一次切到对应分段才问 host，切分段不连发两条 RPC。
       React.useEffect(() => {
         const sid = props && props.sessionId ? String(props.sessionId) : null
@@ -8907,7 +8996,17 @@ return {
             '先验知识', refCount !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, refCount) : null)),
         seg === 'sync'
           ? React.createElement(KnowledgeView, props)
-          : (seg === 'cases' ? React.createElement(KbEntriesView, props) : React.createElement(KbRefEntriesView, props)))
+          : (seg === 'cases'
+            ? React.createElement(KbEntriesView, Object.assign({}, props, {
+              jumpTarget: jumpTarget && jumpTarget.kind === 'case' ? jumpTarget : null,
+              jumpDepth: navStack.length, onJumpBack: onJumpBack,
+              onJumpRef: onJumpRef, onDetailChange: onDetailChange,
+            }))
+            : React.createElement(KbRefEntriesView, Object.assign({}, props, {
+              jumpTarget: jumpTarget && jumpTarget.kind === 'ref' ? jumpTarget : null,
+              jumpDepth: navStack.length, onJumpBack: onJumpBack,
+              onJumpRef: onJumpRef, onJumpCase: onJumpCase, onDetailChange: onDetailChange,
+            }))))
     }
 
     SLEUTH_VIEWS.knowledge = (props) => React.createElement(KbKnowledgeView, props)

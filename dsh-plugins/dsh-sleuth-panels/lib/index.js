@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:64cc5a43ee03)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:9ad7f58728c7)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:64cc5a43ee03) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:9ad7f58728c7) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.19'
+    const PANEL_VERSION = '0.11.20'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -3593,8 +3593,31 @@ return {
       }
       const wantId = String((args && args.id) || '')
       let text = ''
-      try { text = await fs.readText(await fs.resolve(file, { cwd: repoCwd })) } catch (e) {
-        return { ok: false, code: 'E_READ', message: 'case 文件读不到：' + file, detail: String(e && e.message || e).slice(0, 200) }
+      let usedFile = file
+      try {
+        text = await fs.readText(await fs.resolve(file, { cwd: repoCwd }))
+      } catch (e) {
+        // ref→case 跳转只带 id（ref 侧 sources.cases 没有路径）：按 id 扫 knowledge/
+        // 两层目录兜底；仍找不到才报错。
+        let found = null
+        try {
+          const tops = (await fs.listDir(await fs.resolve('knowledge', { cwd: repoCwd }))) || []
+          outer:
+          for (const d1 of tops) {
+            if (!d1 || d1.type === 'file') continue
+            const l1 = 'knowledge/' + d1.name
+            const cands = [l1 + '/' + wantId + '.yaml', l1 + '/_']
+            const subs = (await fs.listDir(await fs.resolve(l1, { cwd: repoCwd }))) || []
+            for (const d2 of subs) {
+              if (!d2 || d2.type === 'file') continue
+              const cand = l1 + '/' + d2.name + '/' + wantId + '.yaml'
+              try { text = await fs.readText(await fs.resolve(cand, { cwd: repoCwd })); found = cand; break outer } catch (e2) { /* 下一候选 */ }
+            }
+            void cands
+          }
+        } catch (e2) { found = null }
+        if (!found) return { ok: false, code: 'E_READ', message: 'case 文件读不到：' + file, detail: String(e && e.message || e).slice(0, 200) }
+        usedFile = found
       }
       let doc = null
       try { doc = parseYaml(text) } catch (e) { doc = null }
@@ -3602,7 +3625,7 @@ return {
       const c = cases.filter(x => x && x.id === wantId)[0] || cases[0]
       if (!c) return { ok: false, code: 'E_PARSE', message: 'case 文件里没有可读的条目：' + file }
       // 域与细分与列表同一条口径（domains.yaml 的目录结构；common 无框架层）。
-      const seg = file.split('/')
+      const seg = usedFile.split('/')
       const top = seg[1] || ''
       const domain = top === 'hardware' ? 'hardware' : 'software'
       const ns = top === 'common' ? 'common' : (seg[2] || '')
@@ -3628,9 +3651,14 @@ return {
           category: scalarStr(c.category) || '',
           domain: domain,
           ns: ns,
-          file: file,
+          file: usedFile,
           score: scalarNum(c.score),
           compat: kbCompatText(c.compat),
+          ref_knowledge: (Array.isArray(c.ref_knowledge) ? c.ref_knowledge : [])
+            .map(x => asMap(x)).filter(Boolean).map(x => ({
+              ref: scalarStr(x.ref) || '',
+              role: scalarStr(x.role) || '',
+            })).filter(x => x.ref),
           tags: asList(c.tags),
           platforms: asList(c.platforms),
           symptoms: asList(c.symptoms),
@@ -3929,6 +3957,7 @@ return {
         type: scalarStr(s.type) || '', url: scalarStr(s.url) || '',
         version: scalarStr(s.version) || '', fetched_at: scalarStr(s.fetched_at) || '',
         verification: scalarStr(s.verification) || '',
+        cases: asList(s.cases),
       })) : []
       const ap = asMap(doc.applies_to) || {}
       return {
