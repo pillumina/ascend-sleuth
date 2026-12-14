@@ -651,3 +651,27 @@ test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出
   const empty = plugin.__test.ProposalList({ proposals: [], emptyText: '没有符合所选 PR 状态的提案。' })
   assert.ok(textOf(empty).includes('没有符合所选 PR 状态'))
 })
+
+test('提示气泡按视口定位：贴边不出屏，靠近底部翻到上方', () => {
+  const { plugin } = loadPlugin()
+  const { tipPlacement } = plugin.__test
+  const middle = tipPlacement({ left: 600, top: 300, width: 14, height: 14, bottom: 314 }, { width: 1200, height: 800 }, 300)
+  assert.equal(middle.above, false)
+  assert.equal(middle.left, 457)
+  assert.equal(middle.top, 322)
+  const edge = tipPlacement({ left: 10, top: 300, width: 14, height: 14, bottom: 314 }, { width: 1200, height: 800 }, 300)
+  assert.equal(edge.left, 8)
+  const low = tipPlacement({ left: 600, top: 740, width: 14, height: 14, bottom: 754 }, { width: 1200, height: 800 }, 300)
+  assert.equal(low.above, true)
+  assert.equal(low.top, 732)
+})
+
+test('关联归因下拉只放短名，选中后字段提示补回完整摘要', () => {
+  const { plugin } = loadPlugin()
+  const { shortLabel, attributionHint } = plugin.__test
+  const summary = '这份材料只给了一次跑满 12 步、没有任何报错的历史日志，没有说明现象。诊断把单步 5.343 秒拆成计算 3.535 秒。'
+  assert.equal(shortLabel(summary, 24), summary.slice(0, 24) + '…')
+  assert.equal(shortLabel('短摘要\n第二行', 24), '短摘要')
+  assert.ok(attributionHint([{ id: 'a', summary }], 'a').includes(summary))
+  assert.equal(attributionHint([{ id: 'a', summary }], ''), '可选；只列出已导入的历史结果。')
+})

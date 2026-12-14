@@ -137,8 +137,7 @@ window.__ModuleLoader__.load({
 .rsi-alert{border:1px solid color-mix(in srgb,var(--rsi-bad) 35%,transparent);background:color-mix(in srgb,var(--rsi-bad) 6%,transparent);color:var(--rsi-bad);border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.55;margin:8px 0}
 .rsi-old{border:1px solid var(--rsi-border);border-radius:8px;padding:8px 11px;font-size:11px;color:var(--rsi-muted);line-height:1.55;margin:4px 0 10px}
 .rsi-tip{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1px solid var(--rsi-border);align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--rsi-muted);cursor:help;position:relative;flex:none}
-.rsi-tip::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);width:min(300px,80vw);white-space:pre-line;background:#1f2937;color:#f9fafb;font-size:11px;font-weight:400;line-height:1.5;padding:7px 9px;border-radius:6px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25);display:none}
-.rsi-tip:hover::after,.rsi-tip:focus::after{display:block}
+.rsi-tip-pop{position:fixed;z-index:1000;pointer-events:none;white-space:pre-line;overflow-wrap:anywhere;background:#1f2937;color:#f9fafb;font-size:11px;font-weight:400;line-height:1.5;padding:7px 9px;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .rsi-checks{display:grid;gap:4px;max-height:220px;overflow:auto;border:1px solid var(--rsi-border);border-radius:7px;padding:7px}
 .rsi-check{display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.45;cursor:pointer}
 .rsi-check input{margin-top:2px}
@@ -217,6 +216,34 @@ window.__ModuleLoader__.load({
       const text = asText(value)
       const max = limit || 16
       return text.length > max ? text.slice(0, max) + '…' : text
+    }
+
+    // 下拉选项只放能扫读的短名；全文在该选项被选中后由字段提示补回。
+    function shortLabel(value, limit) {
+      const text = asText(value).split('\n')[0].trim()
+      const max = limit || 24
+      return text.length > max ? text.slice(0, max) + '…' : text
+    }
+
+    function attributionHint(results, id) {
+      const picked = (results || []).find(function (item) { return item.id === id })
+      return picked ? '已选：' + asText(picked.summary || picked.id) : '可选；只列出已导入的历史结果。'
+    }
+
+    // 提示框按视口定位：面板是滚动容器，绝对定位的气泡会被容器边缘裁掉。
+    function tipPlacement(rect, view, width) {
+      const box = rect || { left: 0, top: 0, width: 0, height: 0, bottom: 0 }
+      const viewWidth = Math.max(240, Number(view && view.width) || 360)
+      const viewHeight = Math.max(240, Number(view && view.height) || 640)
+      const bubble = Math.max(160, Math.min(Number(width) || 300, viewWidth - 16))
+      const center = box.left + (box.width || 0) / 2
+      const above = (box.bottom || 0) + 150 > viewHeight && (box.top || 0) > 150
+      return {
+        width: bubble,
+        left: Math.min(Math.max(8, center - bubble / 2), viewWidth - bubble - 8),
+        top: above ? (box.top || 0) - 8 : (box.bottom || 0) + 8,
+        above: above,
+      }
     }
 
     function decisionLabel(value) {
@@ -400,11 +427,34 @@ window.__ModuleLoader__.load({
 
     function Tip(props) {
       const text = asText(props && props.text)
+      const [spot, setSpot] = React.useState(null)
       if (!text) return null
+      function open(event) {
+        const node = event && event.currentTarget
+        if (!node || typeof node.getBoundingClientRect !== 'function') return
+        const view = typeof window === 'undefined' ? null : { width: window.innerWidth, height: window.innerHeight }
+        setSpot(tipPlacement(node.getBoundingClientRect(), view, 300))
+      }
+      function close() { setSpot(null) }
+      React.useEffect(function () {
+        if (!spot || typeof window === 'undefined') return
+        window.addEventListener('scroll', close, true)
+        window.addEventListener('resize', close)
+        return function () {
+          window.removeEventListener('scroll', close, true)
+          window.removeEventListener('resize', close)
+        }
+      }, [spot])
       return h('span', {
         class: 'rsi-tip', tabIndex: 0, role: 'img', 'data-tip': text,
         'aria-label': '说明：' + text.replace(/\n/g, '；'),
-      }, '?')
+        onMouseEnter: open, onMouseLeave: close, onFocus: open, onBlur: close,
+      }, '?', spot ? h('span', {
+        class: 'rsi-tip-pop', role: 'tooltip',
+        style: { left: spot.left + 'px', width: spot.width + 'px',
+          top: spot.top + 'px',
+          transform: spot.above ? 'translateY(-100%)' : 'none' },
+      }, text) : null)
     }
 
     function Field(props) {
@@ -2180,14 +2230,15 @@ window.__ModuleLoader__.load({
                   }).map(function (item) {
                     return h('option', { key: item.id, value: item.id }, item.id + ' · ' + item.description)
                   }))),
-              h(Field, { label: '关联归因结果', hint: '可选；只列出已导入的历史结果。' },
+              h(Field, { label: '关联归因结果', hint: attributionHint(attributionResults, form.attributionId) },
                 h('select', {
                   class: 'rsi-select', value: form.attributionId, 'aria-label': '关联归因结果',
                   onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { attributionId: event.target.value }) }) },
                 }, h('option', { value: '' }, '不关联'),
                   attributionResults.map(function (item) {
-                    return h('option', { key: item.id, value: item.id },
-                      (item.summary || item.id).split('\n')[0] + ' · ' + shortId(item.id, 8))
+                    const full = asText(item.summary || item.id)
+                    return h('option', { key: item.id, value: item.id, title: full },
+                      shortLabel(full, 24) + ' · ' + shortId(item.id, 8))
                   }))),
               h(Field, { label: '作为已有提案的新版本', hint: '可选；选空则按名称生成新的提案编号。' },
                 h('select', {
@@ -2849,6 +2900,7 @@ window.__ModuleLoader__.load({
       decisionLabel, decisionTone, statusLabel, purposeLabel, roleLabel, targetLabel, gapLabel,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,
       configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
+      shortLabel, attributionHint, tipPlacement,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       fillComposer, fillNotice, setDeep, getDeep,
     }
