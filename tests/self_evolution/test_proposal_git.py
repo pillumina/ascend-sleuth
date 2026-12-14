@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -166,6 +167,8 @@ class GitProposalTest(unittest.TestCase):
         git(work, "commit", "-am", "changed", "-q")
         self.assertFalse(delivery_status(self.root, proposal, commit_rev(work, "HEAD"))["match"])
 
+    @unittest.skipUnless(sys.platform != "win32" or shutil.which("pwsh"),
+                         "Windows 上需要 PowerShell 7（pwsh）；Windows PowerShell 5.1 的引号传参会拆碎 runner JSON")
     def test_generated_workbench_commands_execute_twice(self):
         output = Path(self.temp.name) / "cache-demo"
         proc = subprocess.run([sys.executable, str(ROOT / "examples/rsi-proposal-demo.py"),
