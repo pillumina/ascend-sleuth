@@ -125,6 +125,8 @@ window.__ModuleLoader__.load({
 .rsi-btn{appearance:none;border:1px solid var(--rsi-border);border-radius:7px;background:var(--rsi-soft);color:inherit;font:inherit;font-size:12px;font-weight:600;padding:7px 11px;cursor:pointer}
 .rsi-btn:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 .rsi-btn:disabled{opacity:.45;cursor:not-allowed}
+.rsi-btn-sm{padding:3px 8px;font-size:11px}
+.rsi-inline{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .rsi-primary{background:var(--rsi-run);border-color:var(--rsi-run);color:#fff}
 .rsi-primary:hover{background:color-mix(in srgb,var(--rsi-run) 82%,#000)}
 .rsi-link{appearance:none;border:0;background:transparent;color:var(--rsi-run);font:inherit;font-size:12px;padding:0;cursor:pointer;text-align:left}
@@ -782,8 +784,10 @@ window.__ModuleLoader__.load({
         }).catch(function (e) { setError(String(e.message || e)) }).finally(function () { setBusy(false) })
       }
       if (!search) return h('ul', { class: 'rsi-list' }, searches.map(function (item) {
-        return h('li', { key: item.eventId }, h('strong', null, traceTitle(item)),
-          h('button', { class: 'rsi-btn', onClick: function () { setSelected(item.eventId); setCandidate(null); setTask(null) } }, '查看算法候选'))
+        return h('li', { key: item.eventId },
+          h('div', { class: 'rsi-inline' },
+            h('strong', null, traceTitle(item)),
+            h('button', { class: 'rsi-btn rsi-btn-sm', onClick: function () { setSelected(item.eventId); setCandidate(null); setTask(null) } }, '查看算法候选')))
       }))
       return h('section', { 'aria-label': '算法候选' },
         h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { setSelected(''); setCandidate(null); setTask(null) } }, '返回搜索列表'),

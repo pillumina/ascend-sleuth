@@ -567,6 +567,29 @@ test('Candidate 原文与生成入口传递固定来源，关联入口打开对�
   assert.ok(textOf(tree).includes('算法搜索评分不等于正式 Proposal 验证结果'))
 })
 
+test('搜索记录行的按钮用小号，且与记录名之间留出间距', () => {
+  const { plugin } = loadPlugin()
+  const tree = plugin.__test.SearchCandidates({
+    searches: [{ eventId: 'E-search-1', experimentId: 'EX', component: 'diagnose.routing_hints' }],
+  })
+  const rows = []
+  function walk(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (node.type === 'li') rows.push(node)
+    walk(node.children)
+  }
+  walk(tree)
+  assert.equal(rows.length, 1)
+  const [row] = rows
+  const line = row.children[0]
+  assert.equal(line.type, 'div')
+  assert.equal(line.props.class, 'rsi-inline')
+  const [label, button] = line.children
+  assert.equal(label.type, 'strong')
+  assert.ok(button.props.class.split(' ').includes('rsi-btn-sm'))
+})
+
 test('Proposal 来源入口携带完整来源，人工与归因无需搜索 Candidate', () => {
   const { plugin } = loadPlugin()
   const source = { kind: 'algorithm', experiment_id: 'EX', run_id: 'EX/gepa', candidate_id: 'c1',
