@@ -959,9 +959,10 @@ class WorkbenchProposalTest(PrepTest):
         imported = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
         self.assertTrue(imported["ok"], imported)
 
-        def package(package_id):
+        def package(package_id, **extra):
             made = prep.action_validation_package(self.root, self.base, {
-                "proposalId": imported["proposalId"], "samples": ["S-2"], "id": package_id})
+                "proposalId": imported["proposalId"], "samples": ["S-2"],
+                "id": package_id, **extra})
             self.assertTrue(made["ok"], made)
             return made, self.root / made["dir"]
 
@@ -969,21 +970,45 @@ class WorkbenchProposalTest(PrepTest):
             listed = prep.action_validation_packages(self.root, self.base)
             return next(item for item in listed["packages"] if item["id"] == package_id)
 
-        unfinished, unfinished_dir = package("smoke-unfinished")
-        output = Path(unfinished["output"])
-        self.assertEqual(row("smoke-unfinished")["status"], "new")
+        def record_run(package_id, run_id, decision="accept"):
+            from evolve.store import RSIStore
+            bundle = prep._validation_bundle_root(self.base) / package_id
+            validation = json.loads((bundle / "validation.json").read_text(encoding="utf-8"))
+            RSIStore(self.base).append("experiment", {
+                "phase": "validation", "run_id": run_id,
+                "proposal_ref": validation["proposal_ref"],
+                "conclusion": {"decision": decision},
+                "experiment": {
+                    "decision": decision,
+                    "proposal_ref": validation["proposal_ref"],
+                    "validation": {"input": validation},
+                },
+            }, proposal_id=validation["proposalId"], experiment_id="EX-" + package_id)
+
+        repeat, _ = package("smoke-repeat", repetitions=2)
+        output = Path(repeat["output"])
+        self.assertEqual(row("smoke-repeat")["status"], "new")
+        self.assertEqual(row("smoke-repeat")["expectedRuns"], 2)
         output.mkdir(parents=True)
-        self.assertEqual(row("smoke-unfinished")["status"], "unconfirmed")
         (output / "experiments.jsonl").write_text("", encoding="utf-8")
-        self.assertEqual(row("smoke-unfinished")["status"], "unconfirmed")
-        (unfinished_dir / "conclusions.jsonl").write_text(
-            json.dumps({"decision": "accept",
-                        "proposal": imported["proposalId"]}, ensure_ascii=False) + "\n",
-            encoding="utf-8")
-        self.assertEqual(row("smoke-unfinished")["status"], "done")
+        self.assertEqual(row("smoke-repeat")["status"], "unconfirmed")
+        record_run("smoke-repeat", "run-1")
+        partial = row("smoke-repeat")
+        self.assertEqual(partial["status"], "unconfirmed")
+        self.assertEqual((partial["completedRuns"], partial["expectedRuns"]), (1, 2))
+        record_run("smoke-repeat", "run-2", decision="insufficient")
+        complete = row("smoke-repeat")
+        self.assertEqual(complete["status"], "done")
+        self.assertEqual((complete["completedRuns"], complete["expectedRuns"]), (2, 2))
+
+        custom, _ = package("smoke-custom", output=str(self.root / "custom" / "run"))
+        record_run("smoke-custom", "custom-1")
+        self.assertEqual(row("smoke-custom")["status"], "done")
 
         bad_files, bad_files_dir = package("smoke-bad-files")
         bad_samples, bad_samples_dir = package("smoke-bad-samples")
+        wrong, wrong_dir = package("smoke-wrong")
+        wrong_sha, wrong_sha_dir = package("smoke-wrong-sha")
         good, _ = package("smoke-good")
         (bad_files_dir / "proposal.json").write_text("{不完整", encoding="utf-8")
         (bad_files_dir / "AGENT-TASK.md").unlink()
@@ -991,16 +1016,31 @@ class WorkbenchProposalTest(PrepTest):
         validation["samples"] = 5
         (bad_samples_dir / "validation.json").write_text(
             json.dumps(validation, ensure_ascii=False), encoding="utf-8")
+        wrong_proposal = json.loads((wrong_dir / "proposal.json").read_text(encoding="utf-8"))
+        wrong_proposal["id"] = "P-unrelated"
+        (wrong_dir / "proposal.json").write_text(
+            json.dumps(wrong_proposal, ensure_ascii=False), encoding="utf-8")
+        wrong_sha_proposal = json.loads(
+            (wrong_sha_dir / "proposal.json").read_text(encoding="utf-8"))
+        wrong_sha_proposal["artifact"]["sha256"] = "0" * 64
+        (wrong_sha_dir / "proposal.json").write_text(
+            json.dumps(wrong_sha_proposal, ensure_ascii=False), encoding="utf-8")
         listed = prep.action_validation_packages(self.root, self.base)
         ids = {item["id"] for item in listed["packages"]}
-        self.assertTrue({"smoke-bad-files", "smoke-bad-samples", "smoke-good"}
-                        <= ids, ids)
+        self.assertTrue({"smoke-bad-files", "smoke-bad-samples", "smoke-wrong",
+                         "smoke-wrong-sha", "smoke-good"} <= ids, ids)
         self.assertTrue(any("proposal.json" in item for item
                             in row("smoke-bad-files")["errors"]),
                         row("smoke-bad-files")["errors"])
         self.assertTrue(any("AGENT-TASK.md" in item for item
                             in row("smoke-bad-files")["errors"]))
         self.assertTrue(any("samples" in item for item in row("smoke-bad-samples")["errors"]))
+        self.assertEqual(row("smoke-wrong")["status"], "broken")
+        self.assertTrue(any("proposalId" in item for item
+                            in row("smoke-wrong")["errors"]))
+        self.assertEqual(row("smoke-wrong-sha")["status"], "broken")
+        self.assertTrue(any("patch_sha256" in item for item
+                            in row("smoke-wrong-sha")["errors"]))
         broken = prep.action_validation_package_load(
             self.root, self.base, {"id": "smoke-bad-files"})
         self.assertFalse(broken["ok"])
@@ -1010,6 +1050,11 @@ class WorkbenchProposalTest(PrepTest):
             self.root, self.base, {"id": "smoke-bad-samples"})
         self.assertFalse(bad_type["ok"])
         self.assertTrue(bad_type["broken"])
+        wrong_loaded = prep.action_validation_package_load(
+            self.root, self.base, {"id": "smoke-wrong"})
+        self.assertFalse(wrong_loaded["ok"])
+        self.assertTrue(wrong_loaded["broken"])
+        self.assertTrue(any("proposalId" in item for item in wrong_loaded["errors"]))
         loaded = prep.action_validation_package_load(
             self.root, self.base, {"id": "smoke-good"})
         self.assertTrue(loaded["ok"], loaded)

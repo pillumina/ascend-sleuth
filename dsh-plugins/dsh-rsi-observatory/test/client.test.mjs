@@ -118,6 +118,133 @@ function loadPlugin(services = {}, reactOverride = null) {
   return { plugin, documentStub }
 }
 
+function makeStatefulRuntime(delayMs = 8) {
+  const components = new Map()
+  let counters = new Map()
+  let currentStore = null
+  function begin(key) {
+    if (!components.has(key)) components.set(key, { hooks: [], deps: [], effects: [], cursor: 0 })
+    currentStore = components.get(key)
+    currentStore.cursor = 0
+  }
+  const React = {
+    createElement(type, props, ...children) {
+      const merged = Object.assign({}, props || {})
+      if (children.length === 1) merged.children = children[0]
+      else if (children.length > 1) merged.children = children
+      if (typeof type === 'function') {
+        const name = (type.name || 'anon') + ':' + String(counters.get(type) || 0)
+        counters.set(type, (counters.get(type) || 0) + 1)
+        const parent = currentStore
+        begin(name)
+        const tree = type(merged)
+        currentStore = parent
+        return tree
+      }
+      return { $$el: true, type, props: merged }
+    },
+    useState(initial) {
+      const store = currentStore
+      const index = store.cursor++
+      if (!(index in store.hooks)) store.hooks[index] = typeof initial === 'function' ? initial() : initial
+      return [store.hooks[index], (next) => {
+        store.hooks[index] = typeof next === 'function' ? next(store.hooks[index]) : next
+      }]
+    },
+    useMemo(fn) {
+      const store = currentStore
+      const index = store.cursor++
+      if (!(index in store.hooks)) store.hooks[index] = fn()
+      return store.hooks[index]
+    },
+    useEffect(fn, deps) {
+      const store = currentStore
+      const index = store.cursor++
+      const prev = store.deps[index]
+      const same = prev && Array.isArray(deps) && deps.length === prev.length
+        && deps.every((item, offset) => Object.is(item, prev[offset]))
+      if (same) return
+      store.deps[index] = deps
+      store.effects.push(fn)
+    },
+    useCallback(fn, deps) {
+      const store = currentStore
+      const index = store.cursor++
+      const prev = store.deps[index]
+      if (prev && Array.isArray(deps) && deps.length === prev.deps.length
+        && deps.every((item, offset) => Object.is(item, prev.deps[offset]))) {
+        return prev.fn
+      }
+      store.deps[index] = { fn, deps }
+      return fn
+    },
+  }
+  function runEffects() {
+    for (const store of components.values()) {
+      const queue = store.effects.splice(0)
+      for (const fn of queue) fn()
+    }
+  }
+  async function render(component, props, rounds = 4) {
+    let tree = null
+    for (let round = 0; round < rounds; round += 1) {
+      counters = new Map()
+      begin('Page:0')
+      tree = component(props)
+      currentStore = null
+      runEffects()
+      await new Promise((resolve) => setTimeout(resolve, round === 0 ? delayMs * 3 : delayMs))
+    }
+    counters = new Map()
+    begin('Page:0')
+    tree = component(props)
+    currentStore = null
+    return tree
+  }
+  return { React, render }
+}
+
+function walkRuntime(node, visit) {
+  if (node === null || node === undefined) return
+  if (Array.isArray(node)) { node.forEach((item) => walkRuntime(item, visit)); return }
+  if (typeof node === 'string' || typeof node === 'number') return
+  if (!node.$$el && !node.props) return
+  visit(node)
+  walkRuntime(node.props && node.props.children, visit)
+}
+
+function findRuntimeInput(tree, predicate) {
+  let found = null
+  walkRuntime(tree, (node) => {
+    if (found || !node.$$el) return
+    if ((node.type === 'input' || node.type === 'textarea' || node.type === 'select')
+      && predicate(node)) found = node
+  })
+  return found
+}
+
+function findRuntimeButton(tree, text) {
+  let found = null
+  walkRuntime(tree, (node) => {
+    if (found || !node.$$el || node.type !== 'button') return
+    if (runtimeText(node).indexOf(text) >= 0) found = node
+  })
+  return found
+}
+
+function runtimeText(node) {
+  if (node === null || node === undefined) return ''
+  if (Array.isArray(node)) return node.map(runtimeText).join(' ')
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (node.$$el) return runtimeText(node.props && node.props.children)
+  return ''
+}
+
+function setRuntimeValue(node, value) {
+  assert.ok(node && typeof node.props.onChange === 'function', '应找到可修改的输入')
+  node.props.onChange({ target: { value } })
+}
+
 function render(node) {
   if (node === null || node === undefined || node === false) return []
   if (typeof node === 'string' || typeof node === 'number') return [String(node)]
@@ -287,10 +414,91 @@ test('主算法采用配置的搜索配方，不提供无法生成的 control �
   assert.ok(ids.includes('skillopt-fast'))
   assert.ok(ids.includes('gepa-default'))
   assert.ok(!ids.includes('control'))
-  const fallback = plugin.__test.defaultRecipeDraft(Object.assign({}, boot, {
+  const explicitLoop = plugin.__test.defaultRecipeDraft(Object.assign({}, boot, {
     defaults: { target: 'skill', loop: 'gepa', recipe: '' },
   }))
+  assert.equal(explicitLoop.loop, 'gepa')
+  assert.equal(explicitLoop.recipe, '')
+  const fallback = plugin.__test.defaultRecipeDraft(Object.assign({}, boot, {
+    defaults: { target: 'skill', loop: '', recipe: '' },
+  }))
+  assert.equal(fallback.loop, 'gepa')
   assert.equal(fallback.recipe, 'gepa-default')
+})
+
+test('首次异步加载配置后保留默认配方，直接生成会带上算法和样本', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const boot = Object.assign({}, BOOT, {
+    defaults: { target: 'skill', loop: '', recipe: 'gepa-alt' },
+    recipes: BOOT.recipes.concat([
+      { id: 'gepa-alt', loop: 'gepa', description: '配置的默认配方', params: { population: 2 } },
+    ]),
+  })
+  const calls = []
+  const prep = async (action, payload) => {
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [], effective: { ok: true, params: { population: 2 }, budget: { target_runs: 4 } } }
+    }
+    if (action === 'generate') {
+      calls.push(payload)
+      return { ok: true, id: 'skill-routing-hints-gepa', traceName: '路由提示 · GEPA', dir: '.s2-replay/evolve/workspace/prep/skill-routing-hints-gepa', output: 'flow' }
+    }
+    return { ok: true }
+  }
+  const props = { boot: null, prep, preps: [], list: { searches: [] }, source: {} }
+  await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  let tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
+  const region = findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围')
+  setRuntimeValue(region, 'diagnose.routing_hints')
+  tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
+  const sample = findRuntimeInput(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL')
+  assert.ok(sample)
+  sample.props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
+  const seed = findRuntimeInput(tree, (node) => node.type === 'textarea'
+    && node.props['aria-label'] === '初始版本')
+  setRuntimeValue(seed, '初始正文')
+  tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 2)
+  const algorithm = findRuntimeInput(tree, (node) => node.props['aria-label'] === '算法')
+  assert.equal(algorithm.props.value, 'recipe:gepa-alt')
+  const generate = findRuntimeButton(tree, '生成执行包')
+  assert.ok(generate)
+  generate.props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 2)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].draft.loop, 'gepa')
+  assert.equal(calls[0].draft.recipe, 'gepa-alt')
+  assert.deepEqual(Array.from(calls[0].draft.samples.eval), ['S-EVAL'])
+  assert.equal(calls[0].draft.seed.text, '初始正文')
+  assert.ok(runtimeText(tree).includes('执行包已生成'))
+})
+
+test('从资源管理恢复验证包时保留模型、环境、重复次数与验收说明', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const form = {
+    id: 'from-resources', proposalId: 'P-1', proposalEventId: 'E-2',
+    sampleIds: ['S-EVAL'], model: 'specific-model', environment: 'target-env',
+    repetitions: 3, acceptance: { note: 'my-policy' },
+  }
+  const tree = await runtime.render(plugin.__test.ValidationPanel, {
+    sessionId: '', boot: BOOT, prep: async () => ({ ok: true }),
+    rpc: async () => ({ proposalId: 'P-1', versions: [], hasCandidate: true }),
+    proposals: PROPOSALS, validationPackages: [], initialForm: form,
+    initialPackage: { instruction: '执行包指令' },
+  }, 3)
+  const values = {}
+  for (const label of ['模型与版本', '运行环境', '重复次数', '验收说明']) {
+    const input = findRuntimeInput(tree, (node) => node.props['aria-label'] === label)
+    assert.ok(input, label)
+    values[label] = input.props.value
+  }
+  assert.equal(values['模型与版本'], 'specific-model')
+  assert.equal(values['运行环境'], 'target-env')
+  assert.equal(values['重复次数'], 3)
+  assert.equal(values['验收说明'], 'my-policy')
 })
 
 test('探索实验首屏保留配置能力并说明 Trace 短名', () => {

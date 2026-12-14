@@ -256,6 +256,7 @@ function setChecked(node, checked) {
 
 async function main() {
   const serviceCalls = []
+  const rpcCalls = []
   const services = {
     connection: {
       rpc: {
@@ -269,6 +270,7 @@ async function main() {
             }),
           })
           const body = await response.json()
+          rpcCalls.push({ endpoint, payload })
           if (process.argv.includes('--debug')) {
             process.stdout.write('DEBUG rpc ' + endpoint + ' ' + JSON.stringify(payload).slice(0, 80)
               + ' -> ' + JSON.stringify(body.result).slice(0, 120) + '\n')
@@ -323,6 +325,44 @@ async function main() {
     check(textOf(tree).indexOf(label) >= 0, '顶部有 ' + label)
   }
   check(textOf(tree).indexOf('新建探索实验') >= 0, '探索首屏有新建实验表单')
+
+  section('探索实验：首次加载后直接生成')
+  const exploreRegion = findInput(tree, (node) => node.type === 'select'
+    && node.props['aria-label'] === '修改范围')
+  const exploreAlgorithm = findInput(tree, (node) => node.type === 'select'
+    && node.props['aria-label'] === '算法')
+  check(Boolean(exploreRegion), '首屏有修改范围')
+  check(Boolean(exploreAlgorithm) && exploreAlgorithm.props.value === 'recipe:gepa-default',
+    '异步加载配置后采用默认搜索配方')
+  if (exploreRegion) setValue(exploreRegion, 'diagnose.routing_hints')
+  tree = await draw()
+  const exploreSample = findInput(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 ' + testSample.id)
+  check(Boolean(exploreSample), '首次加载后可选评估样本')
+  if (exploreSample) setChecked(exploreSample, true)
+  tree = await draw()
+  const exploreSeed = findInput(tree, (node) => node.type === 'textarea'
+    && node.props['aria-label'] === '初始版本')
+  check(Boolean(exploreSeed), '首屏有初始版本输入')
+  if (exploreSeed) setValue(exploreSeed, '首次加载后的初始正文')
+  tree = await draw()
+  const generateExplore = findButton(tree, '生成执行包')
+  check(Boolean(generateExplore), '有生成执行包按钮')
+  if (generateExplore) click(generateExplore)
+  tree = await draw(8)
+  check(textOf(tree).indexOf('执行包已生成') >= 0, '首次加载后直接生成成功')
+  const exploreGenerate = rpcCalls.filter((call) => call.endpoint === 'rsi-prep'
+    && call.payload && call.payload.action === 'generate').slice(-1)[0]
+  check(Boolean(exploreGenerate), '记录了探索生成请求')
+  if (exploreGenerate) {
+    const draft = exploreGenerate.payload.payload.draft
+    check(draft.loop === 'gepa' && draft.recipe === 'gepa-default',
+      '生成请求带默认算法', JSON.stringify({ loop: draft.loop, recipe: draft.recipe }))
+    check(Array.isArray(draft.samples.eval) && draft.samples.eval.includes(testSample.id),
+      '生成请求带评估样本')
+    check(draft.seed && draft.seed.text === '首次加载后的初始正文',
+      '生成请求带初始正文')
+  }
 
   section('探索实验：执行包与配置')
   let packagesTab = findButton(tree, '执行包')

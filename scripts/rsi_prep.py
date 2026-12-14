@@ -3497,58 +3497,91 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
     }
 
 
-def _validation_terminal_record(item: Dict[str, Any]) -> bool:
-    if str(item.get("decision") or "") not in VALIDATION_DECISIONS:
+def _validation_expected_ref(validation: Optional[Dict[str, Any]],
+                             proposal: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    keys = ("id", "base_rev", "patch_sha256")
+    if isinstance(validation, dict):
+        reference = validation.get("proposal_ref")
+        if isinstance(reference, dict) and all(
+                isinstance(reference.get(key), str) and reference[key].strip()
+                for key in keys):
+            return {key: reference[key].strip() for key in keys}
+    artifact = proposal.get("artifact") if isinstance(proposal, dict) else None
+    proposal_id = str((validation or {}).get("proposalId") or "")
+    if isinstance(artifact, dict) and proposal_id:
+        base = str(artifact.get("base_rev") or "").strip()
+        patch = str(artifact.get("sha256") or "").strip()
+        if base and patch:
+            return {"id": proposal_id, "base_rev": base, "patch_sha256": patch}
+    return {}
+
+
+def _validation_ref_matches(value: Any, expected: Dict[str, str]) -> bool:
+    if not isinstance(value, dict) or not expected:
         return False
-    return True
+    return all(str(value.get(key) or "").strip() == expected[key]
+               for key in ("id", "base_rev", "patch_sha256"))
 
 
-def _validation_record_proposal(item: Dict[str, Any]) -> str:
-    proposal = item.get("proposal")
-    if isinstance(proposal, dict):
-        return str(proposal.get("id") or "")
-    if isinstance(proposal, str):
-        return proposal
-    return str(item.get("proposal_id") or item.get("proposalId") or "")
+def _validation_read_events(base: Path) -> Tuple[List[Dict[str, Any]], str]:
+    try:
+        from evolve.store import open_store
+        return open_store(base).read("experiment"), ""
+    except Exception as exc:  # 列表仍要能读，完成状态退回未确认
+        return [], "验证实验记录读不出：{}".format(exc)
 
 
-def _validation_terminal_records(bundle: Path, output: Path,
-                                 proposal_id: str) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """只把可解析、属于本提案的终态记录当作完成证据；空文件或坏行都不算。"""
-    paths = [bundle / "conclusions.jsonl", output / "conclusions.jsonl",
-             output / "experiments.jsonl"]
-    found: List[Dict[str, Any]] = []
-    problems: List[str] = []
-    for path in paths:
-        if not path.is_file():
+def _validation_completed_runs(events: List[Dict[str, Any]],
+                               validation: Optional[Dict[str, Any]],
+                               proposal: Optional[Dict[str, Any]],
+                               output: Path) -> int:
+    """按包 id、固定提案引用、各次独立 run_id 计数，不靠共享父目录猜。"""
+    if not isinstance(validation, dict):
+        return 0
+    expected = _validation_expected_ref(validation, proposal)
+    package_id = str(validation.get("id") or "").strip()
+    created_at = str(validation.get("createdAt") or "").strip()
+    output_text = str(output)
+    if not expected or not package_id or not created_at:
+        return 0
+    runs = set()
+    for event in events or []:
+        if not isinstance(event, dict):
             continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            problems.append("{} 读不出：{}".format(path.name, exc))
+        data = event.get("data")
+        if not isinstance(data, dict) or str(data.get("phase") or "") != "validation":
             continue
-        for line_number, line in enumerate(text.splitlines(), start=1):
-            if not line.strip():
-                continue
-            try:
-                item = json.loads(line)
-            except json.JSONDecodeError as exc:
-                problems.append("{} 第 {} 行不是 JSON：{}".format(
-                    path.name, line_number, exc))
-                continue
-            if not isinstance(item, dict):
-                problems.append("{} 第 {} 行不是 JSON 对象".format(
-                    path.name, line_number))
-                continue
-            if not _validation_terminal_record(item):
-                continue
-            owner = _validation_record_proposal(item)
-            if proposal_id and owner != proposal_id:
-                continue
-            if not proposal_id and not owner:
-                continue
-            found.append(item)
-    return found, problems
+        experiment = data.get("experiment")
+        validation_block = (experiment.get("validation")
+                            if isinstance(experiment, dict) else None)
+        validation_input = (validation_block.get("input")
+                            if isinstance(validation_block, dict) else None)
+        if not isinstance(validation_input, dict):
+            continue
+        if str(validation_input.get("id") or "") != package_id:
+            continue
+        if str(validation_input.get("createdAt") or "") != created_at:
+            continue
+        if str(validation_input.get("output") or "") != output_text:
+            continue
+        if not _validation_ref_matches(validation_input.get("proposal_ref"), expected):
+            continue
+        event_ref = data.get("proposal_ref")
+        if not event_ref and isinstance(experiment, dict):
+            event_ref = experiment.get("proposal_ref")
+        if not _validation_ref_matches(event_ref, expected):
+            continue
+        conclusion = data.get("conclusion") if isinstance(data.get("conclusion"), dict) else {}
+        decision = str(conclusion.get("decision")
+                       or (experiment.get("decision") if isinstance(experiment, dict) else "")
+                       or "")
+        if decision not in VALIDATION_DECISIONS:
+            continue
+        run_id = str(data.get("run_id") or "").strip()
+        if not run_id:
+            continue
+        runs.add(run_id)
+    return len(runs)
 
 
 def _validation_package_problems(validation: Optional[Dict[str, Any]],
@@ -3580,6 +3613,24 @@ def _validation_package_problems(validation: Optional[Dict[str, Any]],
             problems.append("validation.repetitions 不是 1 到 20 的整数")
     if not isinstance(proposal, dict) or not proposal:
         problems.append("缺 proposal.json 或内容不是对象")
+    elif isinstance(validation, dict):
+        validation_id = str(validation.get("proposalId") or "").strip()
+        proposal_id = str(proposal.get("id") or "").strip()
+        if not proposal_id or proposal_id != validation_id:
+            problems.append(
+                "validation.proposalId 与 proposal.json 的 id 不一致："
+                "{} != {}".format(validation_id or "未记录", proposal_id or "未记录"))
+        reference = validation.get("proposal_ref")
+        artifact = proposal.get("artifact") if isinstance(proposal.get("artifact"), dict) else {}
+        if not isinstance(reference, dict):
+            problems.append("validation.proposal_ref 缺失；不能核对固定提交与补丁摘要")
+        else:
+            if str(reference.get("id") or "") != validation_id:
+                problems.append("validation.proposal_ref.id 与 validation.proposalId 不一致")
+            if str(reference.get("base_rev") or "") != str(artifact.get("base_rev") or ""):
+                problems.append("validation.proposal_ref.base_rev 与 proposal.json 的固定提交不一致")
+            if str(reference.get("patch_sha256") or "") != str(artifact.get("sha256") or ""):
+                problems.append("validation.proposal_ref.patch_sha256 与 proposal.json 的补丁摘要不一致")
     if instruction is None:
         problems.append("缺 AGENT-TASK.md")
     elif not instruction.strip():
@@ -3587,7 +3638,9 @@ def _validation_package_problems(validation: Optional[Dict[str, Any]],
     return problems
 
 
-def _validation_package_info(root: Path, bundle: Path) -> Dict[str, Any]:
+def _validation_package_info(root: Path, base: Path, bundle: Path,
+                             events: Optional[List[Dict[str, Any]]] = None,
+                             events_error: str = "") -> Dict[str, Any]:
     validation = _read_json(bundle / "validation.json")
     proposal = _read_json(bundle / "proposal.json")
     task_path = bundle / "AGENT-TASK.md"
@@ -3601,13 +3654,21 @@ def _validation_package_info(root: Path, bundle: Path) -> Dict[str, Any]:
     problems = _validation_package_problems(validation, proposal, instruction)
     if task_error:
         problems.append(task_error)
+    if events is None:
+        events, read_error = _validation_read_events(base)
+        if read_error and not events_error:
+            events_error = read_error
+    if events_error:
+        problems.append(events_error)
     output_value = validation.get("output") if isinstance(validation, dict) else None
     output = (Path(output_value) if isinstance(output_value, str) and output_value.strip()
               else bundle / "flow")
-    proposal_id = str((validation or {}).get("proposalId") or "")
-    terminal, terminal_problems = _validation_terminal_records(
-        bundle, output, proposal_id)
-    problems.extend(terminal_problems)
+    completed_runs = _validation_completed_runs(events, validation, proposal, output)
+    expected_runs = (validation.get("repetitions", 1)
+                     if isinstance(validation, dict) else 1)
+    if (isinstance(expected_runs, bool) or not isinstance(expected_runs, int)
+            or not 1 <= expected_runs <= 20):
+        expected_runs = 1
     broken = any(item in problems for item in (
         "缺 validation.json 或内容不是对象",
         "缺 proposal.json 或内容不是对象",
@@ -3617,11 +3678,9 @@ def _validation_package_info(root: Path, bundle: Path) -> Dict[str, Any]:
                for item in problems)
     if broken:
         status = "broken"
-    elif terminal:
+    elif completed_runs >= expected_runs:
         status = "done"
-    elif output.exists() or any(path.is_file() for path in (
-            bundle / "conclusions.jsonl", output / "conclusions.jsonl",
-            output / "experiments.jsonl")):
+    elif completed_runs or output.exists() or (bundle / "conclusions.jsonl").is_file():
         status = "unconfirmed"
     else:
         status = "new"
@@ -3635,6 +3694,8 @@ def _validation_package_info(root: Path, bundle: Path) -> Dict[str, Any]:
         "broken": broken,
         "problems": problems,
         "samples": len(samples) if isinstance(samples, list) else None,
+        "completedRuns": completed_runs,
+        "expectedRuns": expected_runs,
     }
 
 
@@ -3644,11 +3705,13 @@ def action_validation_packages(root: Path, base: Path,
     rows: List[Dict[str, Any]] = []
     errors: List[str] = []
     if root_dir.is_dir():
+        events, events_error = _validation_read_events(base)
         for bundle in sorted(root_dir.iterdir()):
             if not bundle.is_dir() or bundle.name.startswith("."):
                 continue
             try:
-                info = _validation_package_info(root, bundle)
+                info = _validation_package_info(
+                    root, base, bundle, events=events, events_error=events_error)
                 validation = info["validation"] or {}
                 proposal = info["proposal"] or {}
                 errors.extend("{}：{}".format(bundle.name, item)
@@ -3663,6 +3726,8 @@ def action_validation_packages(root: Path, base: Path,
                     "createdAt": str(validation.get("createdAt") or ""),
                     "output": str(info["output"]),
                     "status": info["status"],
+                    "completedRuns": info["completedRuns"],
+                    "expectedRuns": info["expectedRuns"],
                     "dir": rel_path(root, bundle),
                     "broken": info["broken"],
                     "errors": info["problems"],
@@ -3672,7 +3737,8 @@ def action_validation_packages(root: Path, base: Path,
                 rows.append({
                     "id": bundle.name, "proposalId": "", "proposalEventId": "",
                     "name": "", "samples": None, "createdAt": "",
-                    "output": "", "status": "broken",
+                    "output": "", "status": "broken", "completedRuns": 0,
+                    "expectedRuns": 1,
                     "dir": rel_path(root, bundle), "broken": True,
                     "errors": [str(exc)],
                 })
@@ -3689,7 +3755,7 @@ def action_validation_package_load(root: Path, base: Path,
     if not bundle.is_dir():
         return {"ok": False, "errors": ["没有验证执行包 {}".format(name)]}
     try:
-        info = _validation_package_info(root, bundle)
+        info = _validation_package_info(root, base, bundle)
     except Exception as exc:
         return {"ok": False, "broken": True, "id": name,
                 "errors": ["验证执行包读不出：{}".format(exc)]}
@@ -3704,6 +3770,8 @@ def action_validation_package_load(root: Path, base: Path,
         "proposal": proposal, "record": record,
         "instruction": info["instruction"],
         "status": info["status"],
+        "completedRuns": info["completedRuns"],
+        "expectedRuns": info["expectedRuns"],
         "errors": info["problems"],
     }
     if info["broken"]:

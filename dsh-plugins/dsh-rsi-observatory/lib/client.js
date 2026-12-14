@@ -365,20 +365,26 @@ window.__ModuleLoader__.load({
       const recipes = source.recipes || []
       const preferredLoop = (source.defaults || {}).loop || ''
       const preferredRecipe = (source.defaults || {}).recipe || ''
+      const preferredLoopRow = loops.find(function (item) { return item.id === preferredLoop })
       const preferredRecipeRow = recipes.find(function (item) {
         return item.id === preferredRecipe && loops.some(function (loop) {
           return loop.id === item.loop
         })
       })
       const loop = (preferredRecipeRow && preferredRecipeRow.loop)
-        || (loops.find(function (item) { return item.id === preferredLoop }) || {}).id
+        || (preferredLoopRow || {}).id
         || (loops.find(function (item) { return item.id === 'gepa' }) || {}).id
         || (loops[0] || {}).id || ''
       const loopRecipes = recipes.filter(function (item) { return item.loop === loop })
-      const recipe = (preferredRecipeRow && preferredRecipeRow.loop === loop
-        && preferredRecipeRow.id)
-        || (loopRecipes.find(function (item) { return item.id === preferredRecipe })
+      let recipe = ''
+      if (preferredRecipeRow && preferredRecipeRow.loop === loop) {
+        recipe = preferredRecipeRow.id
+      } else if (preferredRecipe) {
+        recipe = (loopRecipes.find(function (item) { return item.id === preferredRecipe })
           || loopRecipes[0] || {}).id || ''
+      } else if (!preferredLoopRow) {
+        recipe = (loopRecipes[0] || {}).id || ''
+      }
       return {
         experimentName: '', target: target, component: '',
         algorithmKind: 'loop', loop: loop, recipe: recipe, control: false,
@@ -896,6 +902,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState(function () {
         return defaultDraft(boot, props.initialDraft)
       })
+      const [draftBooted, setDraftBooted] = React.useState(Boolean(boot) || Boolean(props.initialDraft))
       const [seedFiles, setSeedFiles] = React.useState([])
       const [seedFile, setSeedFile] = React.useState('')
       const [seedBusy, setSeedBusy] = React.useState(false)
@@ -910,6 +917,7 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         if (props.initialDraft) {
           setDraft(defaultDraft(boot, props.initialDraft))
+          setDraftBooted(true)
           setView('new')
           if (props.initialPackage) {
             setGenerated({
@@ -925,13 +933,10 @@ window.__ModuleLoader__.load({
         }
       }, [props.initialDraft])
       React.useEffect(function () {
-        if (boot) {
-          setDraft(function (current) {
-            if (!current || !current.loop) return defaultDraft(boot, current)
-            return current
-          })
-        }
-      }, [boot])
+        if (!boot || draftBooted) return
+        setDraft(defaultDraft(boot))
+        setDraftBooted(true)
+      }, [boot, draftBooted])
       React.useEffect(function () {
         if (!boot || !draft || !draft.target || !draft.component) return undefined
         let alive = true
@@ -1109,14 +1114,14 @@ window.__ModuleLoader__.load({
                       })),
                     h(Field, { label: '优化对象', tip: '是什么：这次改哪一类对象。\n作用：决定可选的修改范围和评估方式。\n修改影响：换对象后区域、样本和算法都会重新过滤。' },
                       h('select', {
-                        class: 'rsi-select', value: draft.target,
+                        class: 'rsi-select', value: draft.target, 'aria-label': '优化对象',
                         onChange: function (event) { update('target', event.target.value); update('component', '') },
                       }, (boot.targets || []).map(function (item) {
                         return h('option', { key: item.id, value: item.id }, targetLabel(item.id))
                       }))),
                     h(Field, { label: '修改范围', tip: '是什么：仓库里允许改动的区域。\n作用：决定种子文件、候选正文和验证目标文件。\n修改影响：换区域后原来的种子与样本可能不再适用。' },
                       h('select', {
-                        class: 'rsi-select', value: draft.component,
+                        class: 'rsi-select', value: draft.component, 'aria-label': '修改范围',
                         onChange: function (event) { update('component', event.target.value) },
                       }, h('option', { value: '' }, '请选择'),
                         (boot.regions || []).filter(function (item) {
@@ -1126,7 +1131,7 @@ window.__ModuleLoader__.load({
                         }))),
                     h(Field, { label: '算法', tip: '是什么：候选怎么产生与选择。\n作用：决定搜索循环与参数。\n修改影响：换算法后参数、样本角色与消耗上限都会变。' },
                       h('select', {
-                        class: 'rsi-select', value: algorithmValue,
+                        class: 'rsi-select', value: algorithmValue, 'aria-label': '算法',
                         onChange: function (event) { chooseAlgorithm(event.target.value) },
                       },
                       loops.map(function (item) {
@@ -1172,6 +1177,7 @@ window.__ModuleLoader__.load({
                             seedBusy ? '读取中…' : '使用该文件')),
                         h('textarea', {
                           class: 'rsi-textarea', style: { marginTop: '8px', minHeight: '120px' },
+                          'aria-label': '初始版本',
                           value: (draft.seed && draft.seed.text) || '',
                           placeholder: '初始版本的完整文本；也可以从上面的文件读取。',
                           onChange: function (event) {
@@ -2415,21 +2421,34 @@ window.__ModuleLoader__.load({
       const packages = props.validationPackages || []
       const pager = usePager(packages, PAGE_SIZE)
 
+      function applyValidationForm(validation, packageId, instruction) {
+        const form = validation || {}
+        const acceptance = form.acceptance && typeof form.acceptance === 'object'
+          ? form.acceptance.note || '' : ''
+        setProposalId(form.proposalId || '')
+        setProposalEventId(form.proposalEventId || '')
+        setSamples(form.sampleIds || form.samples || [])
+        setJudge(form.judge || '')
+        setRunner(form.runner || '')
+        setPolicy(form.policy || '')
+        setOutput(form.output || '')
+        setPackageId(packageId || form.id || '')
+        setConditions({
+          model: form.model || '',
+          environment: form.environment || '',
+          repetitions: form.repetitions || 1,
+          acceptance: acceptance,
+        })
+        setLoadedInstruction(instruction || '')
+        setView('new')
+      }
+
       React.useEffect(function () {
         if (props.initialForm) {
-          const form = props.initialForm || {}
-          setProposalId(form.proposalId || '')
-          setProposalEventId(form.proposalEventId || '')
-          setSamples(form.sampleIds || form.samples || [])
-          setJudge(form.judge || '')
-          setRunner(form.runner || '')
-          setPolicy(form.policy || '')
-          setOutput(form.output || '')
-          setPackageId(form.id || '')
-          setView('new')
-          if (props.initialPackage) {
-            setLoadedInstruction(props.initialPackage.instruction || '')
-          }
+          applyValidationForm(
+            props.initialForm,
+            props.initialForm.id || '',
+            props.initialPackage ? props.initialPackage.instruction || '' : '')
           if (props.onConsumeRestore) props.onConsumeRestore()
         }
       }, [props.initialForm])
@@ -2486,17 +2505,7 @@ window.__ModuleLoader__.load({
             throw new Error(errorText(data, '读取失败'))
           }
           const validation = data.validation || {}
-          setProposalId(validation.proposalId || '')
-          setProposalEventId(validation.proposalEventId || '')
-          setSamples(validation.sampleIds || [])
-          setJudge(validation.judge || '')
-          setRunner(validation.runner || '')
-          setPolicy(validation.policy || '')
-          setOutput(validation.output || '')
-          setConditions({ model: validation.model || '', environment: validation.environment || '', repetitions: validation.repetitions || 1, acceptance: (validation.acceptance || {}).note || '' })
-          setPackageId(data.id || '')
-          setLoadedInstruction(data.instruction || '')
-          setView('new')
+          applyValidationForm(validation, data.id || '', data.instruction || '')
           if (data.broken) {
             setPackageBroken(true)
             setError('验证执行包已损坏：' + ((data.errors || []).join('；') || '缺少必要文件'))
@@ -2535,7 +2544,8 @@ window.__ModuleLoader__.load({
                       (item.errors || []).length ? h('div', { class: 'rsi-hint' }, (item.errors || []).join('；')) : null),
                     h('td', null, item.proposalId || '未记录'),
                     h('td', null, String(item.samples === null || item.samples === undefined ? '未记录' : item.samples) + ' 条'),
-                    h('td', null, item.broken ? '已损坏' : statusLabel(item.status)),
+                    h('td', null, item.broken ? '已损坏' : statusLabel(item.status)
+                      + ' · ' + String(item.completedRuns || 0) + '/' + String(item.expectedRuns || 1)),
                     h('td', null, h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { loadPackage(item.id) } }, item.broken ? '查看' : '恢复')))
                 }))),
               h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }))
@@ -2746,7 +2756,9 @@ window.__ModuleLoader__.load({
                 h('div', { class: 'rsi-between' },
                   h('div', null,
                     h('strong', null, item.name || item.id),
-                    h('div', { class: 'rsi-meta' }, item.id + ' · 提案 ' + dash(item.proposalId) + ' · ' + statusLabel(item.status))),
+                    h('div', { class: 'rsi-meta' }, item.id + ' · 提案 ' + dash(item.proposalId)
+                    + ' · ' + (item.broken ? '已损坏' : statusLabel(item.status)
+                      + ' ' + String(item.completedRuns || 0) + '/' + String(item.expectedRuns || 1)))),
                   h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { restoreValidation(item.id) } }, '在验证实验恢复')))
             })),
             h(Paginator, { page: validationPager.page, pages: validationPager.pages, total: validationPager.total, setPage: validationPager.setPage }))
