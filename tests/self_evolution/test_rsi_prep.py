@@ -924,6 +924,19 @@ class WorkbenchProposalTest(PrepTest):
         self.assertFalse(package["ok"])
         self.assertEqual(package["reason"], "no_candidate")
 
+    def test_legacy_proposal_export_and_pr_point_at_derive(self):
+        from evolve.store import RSIStore
+        RSIStore(self.base).append("proposal", {"proposal": {
+            "id": "P-legacy-out", "target": "skill", "component": "diagnose.routing_hints",
+            "summary": "legacy suggestion", "artifact": {"diff": "suggestion only"}}},
+            proposal_id="P-legacy-out")
+        exported = prep.action_proposal_export(self.root, self.base, {"proposalId": "P-legacy-out"})
+        self.assertEqual(exported["reason"], "no_candidate", exported)
+        self.assertIn("派生新提案", exported["errors"][0])
+        preview = prep._delivery_action(self.root, self.base, {"proposalId": "P-legacy-out"}, "preview")
+        self.assertEqual(preview["reason"], "no_candidate", preview)
+        self.assertIn("派生新提案", preview["errors"][0])
+
     def test_generate_records_readable_trace_name(self):
         bundle = prep.action_generate(self.root, self.base, {"draft": self.draft(experimentName="")})
         self.assertTrue(bundle["ok"], bundle)

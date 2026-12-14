@@ -3190,6 +3190,9 @@ def action_proposal_export(root, base, payload):
     from evolve.candidate import inspect_git_patch
     try:
         row, recorded = _proposal_for_validation(base, payload)
+        if _legacy_proposal(recorded):
+            return {"ok": False, "reason": "no_candidate",
+                    "errors": ["这条提案没有固定补丁（旧记录），不能导出补丁。" + LEGACY_PROPOSAL_HINT]}
         proposal = proposal_from_record(recorded)
         info = inspect_git_patch(root, proposal_candidate(proposal))
     except Exception as exc:
@@ -3248,6 +3251,9 @@ def action_proposal_delivery(root, base, payload):
     import _pr_status as prs
     try:
         row, recorded = _proposal_for_validation(base, payload)
+        if _legacy_proposal(recorded):
+            return {"ok": False, "reason": "no_candidate",
+                    "errors": ["这条提案没有固定补丁（旧记录），不能关联 PR。" + LEGACY_PROPOSAL_HINT]}
         proposal = proposal_from_record(recorded)
         repo, number = payload.get("repo"), int(payload.get("number") or 0)
         url = payload.get("url") or (f"https://github.com/{repo}/pull/{number}" if repo and number > 0 else "")
@@ -3277,6 +3283,9 @@ def _delivery_action(root, base, payload, action):
         if action == "defaults":
             return {"ok": True, **delivery.defaults(root)}
         row, record = _proposal_for_validation(base, payload)
+        if _legacy_proposal(record):
+            return {"ok": False, "reason": "no_candidate",
+                    "errors": ["这条提案没有固定补丁（旧记录），不能创建 PR。" + LEGACY_PROPOSAL_HINT]}
         proposal = proposal_from_record(record)
         return (delivery.prepare if action == "preview" else delivery.create)(root, base, proposal, payload)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
@@ -3366,6 +3375,15 @@ def _resolve_validation_samples(root: Path, base: Path,
     return paths, ids, warnings, errors
 
 
+LEGACY_PROPOSAL_HINT = ("在「提案管理 → 提案详情」点「派生新提案」，"
+                        "生成任务并在新会话写回后导入，用导入后的新提案继续。")
+
+
+def _legacy_proposal(recorded: Dict[str, Any]) -> bool:
+    artifact = recorded.get("artifact") if isinstance(recorded.get("artifact"), dict) else {}
+    return not artifact.get("sha256")
+
+
 def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         row, recorded = _proposal_for_validation(base, payload)
@@ -3377,8 +3395,7 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
     candidate = proposal.get("candidate")
     if not proposal.get("artifact", {}).get("sha256"):
         return {"ok": False, "reason": "no_candidate",
-                "errors": ["这条提案没有完整候选正文，不能生成验证执行包；"
-                           "请从旧建议重新生成实际补丁。"]}
+                "errors": ["这条提案没有固定补丁（旧记录），不能生成验证执行包。" + LEGACY_PROPOSAL_HINT]}
     target = str(proposal.get("target") or "")
     component = str(proposal.get("component") or "")
     if target not in TARGETS or component not in REGIONS:
