@@ -26,6 +26,8 @@ window.__ModuleLoader__.load({
       { id: 'resources', label: '资源管理', tip: '样本、算法与本地执行包；只读清单与复用入口。' },
     ]
 
+    const PAGE_SIZE = 10
+
     const DECISION_LABEL = {
       accept: '通过', reject: '拒绝', insufficient: '证据不足',
       unknown: '未知', rejected: '拒绝',
@@ -127,6 +129,8 @@ window.__ModuleLoader__.load({
 .rsi-btn:disabled{opacity:.45;cursor:not-allowed}
 .rsi-btn-sm{padding:3px 8px;font-size:11px}
 .rsi-inline{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.rsi-pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:10px}
+.rsi-pager .rsi-hint{margin:0}
 .rsi-primary{background:var(--rsi-run);border-color:var(--rsi-run);color:#fff}
 .rsi-primary:hover{background:color-mix(in srgb,var(--rsi-run) 82%,#000)}
 .rsi-link{appearance:none;border:0;background:transparent;color:var(--rsi-run);font:inherit;font-size:12px;padding:0;cursor:pointer;text-align:left}
@@ -464,6 +468,33 @@ window.__ModuleLoader__.load({
         h('span', { class: 'rsi-label' }, props.label || '', props.tip ? h(Tip, { text: props.tip }) : null),
         props.children,
         props.hint ? h('span', { class: 'rsi-hint' }, props.hint) : null)
+    }
+
+    // 列表分页：页号越界时回落到最后一页，数据变短不会停在空页。
+    function pageSlice(items, page, size) {
+      const list = items || []
+      const step = Math.max(1, Number(size) || PAGE_SIZE)
+      const pages = Math.max(1, Math.ceil(list.length / step))
+      const current = Math.min(Math.max(0, Number(page) || 0), pages - 1)
+      return { items: list.slice(current * step, current * step + step), page: current, pages: pages, total: list.length }
+    }
+
+    function usePager(items, size) {
+      const [page, setPage] = React.useState(0)
+      const sliced = pageSlice(items, page, size)
+      return { items: sliced.items, page: sliced.page, pages: sliced.pages, total: sliced.total, setPage: setPage }
+    }
+
+    function Paginator(props) {
+      const pages = Number(props && props.pages) || 1
+      if (pages <= 1) return null
+      const page = Number(props.page) || 0
+      return h('div', { class: 'rsi-pager' },
+        h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', disabled: page <= 0,
+          onClick: function () { props.setPage(page - 1) } }, '上一页'),
+        h('span', { class: 'rsi-hint' }, '第 ' + (page + 1) + ' / ' + pages + ' 页 · 共 ' + (Number(props.total) || 0) + ' 条'),
+        h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', disabled: page >= pages - 1,
+          onClick: function () { props.setPage(page + 1) } }, '下一页'))
     }
 
     function ErrorBox(props) {
@@ -1704,10 +1735,11 @@ window.__ModuleLoader__.load({
 
     function ProposalList(props) {
       const proposals = props.proposals || []
+      const pager = usePager(proposals, PAGE_SIZE)
       if (!proposals.length) {
         return h(Empty, { text: props.emptyText || '还没有提案快照。先在「生成提案」里让 Agent 产生一个，或跑一次验证实验。' })
       }
-      return h('div', null, proposals.map(function (item) {
+      return h('div', null, pager.items.map(function (item) {
         const selected = props.selectedId === item.proposalId
         return h('div', { key: item.proposalId, class: 'rsi-proposal-block' },
           h('div', {
@@ -1742,7 +1774,7 @@ window.__ModuleLoader__.load({
             selectedEventId: props.selectedEventId,
             onSelect: props.onVersion,
           })) : null)
-      }))
+      }), h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }))
     }
 
     function deliveryValidationText(delivery) {
@@ -2341,6 +2373,8 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState('')
       const [view, setView] = React.useState('new')
       const [loadedInstruction, setLoadedInstruction] = React.useState('')
+      const packages = props.validationPackages || []
+      const pager = usePager(packages, PAGE_SIZE)
 
       React.useEffect(function () {
         if (props.initialForm) {
@@ -2431,25 +2465,28 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { class: 'rsi-subtabs', role: 'tablist', 'aria-label': '验证实验分区' },
           h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'new' ? 'true' : 'false', onClick: function () { setView('new') } }, '新建验证'),
-          h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'packages' ? 'true' : 'false', onClick: function () { setView('packages') } }, '执行包 ' + String((props.validationPackages || []).length))),
+          h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'packages' ? 'true' : 'false', onClick: function () { setView('packages') } }, '执行包 ' + String(packages.length))),
         view === 'packages'
           ? h('div', { class: 'rsi-card' },
             h('h3', { class: 'rsi-h3' }, '验证执行包'),
-            (props.validationPackages || []).length ? h('table', { class: 'rsi-table' },
-              h('thead', null, h('tr', null,
-                h('th', { scope: 'col' }, '执行包'),
-                h('th', { scope: 'col' }, '提案'),
-                h('th', { scope: 'col' }, '样本'),
-                h('th', { scope: 'col' }, '状态'),
-                h('th', { scope: 'col' }, '操作'))),
-              h('tbody', null, (props.validationPackages || []).map(function (item) {
-                return h('tr', { key: item.id },
-                  h('td', null, h('strong', null, item.name || item.id), h('div', { class: 'rsi-meta' }, item.id + ' · ' + formatAt(item.createdAt))),
-                  h('td', null, item.proposalId || '未记录'),
-                  h('td', null, String(item.samples || 0) + ' 条'),
-                  h('td', null, statusLabel(item.status)),
-                  h('td', null, h('button', { class: 'rsi-btn', type: 'button', onClick: function () { loadPackage(item.id) } }, '恢复')))
-              }))) : h(Empty, { text: '还没有验证执行包。' }))
+            packages.length ? h('div', null,
+              h('table', { class: 'rsi-table' },
+                h('thead', null, h('tr', null,
+                  h('th', { scope: 'col' }, '执行包'),
+                  h('th', { scope: 'col' }, '提案'),
+                  h('th', { scope: 'col' }, '样本'),
+                  h('th', { scope: 'col' }, '状态'),
+                  h('th', { scope: 'col' }, '操作'))),
+                h('tbody', null, pager.items.map(function (item) {
+                  return h('tr', { key: item.id },
+                    h('td', null, h('strong', null, item.name || item.id), h('div', { class: 'rsi-meta' }, item.id + ' · ' + formatAt(item.createdAt))),
+                    h('td', null, item.proposalId || '未记录'),
+                    h('td', null, String(item.samples || 0) + ' 条'),
+                    h('td', null, statusLabel(item.status)),
+                    h('td', null, h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { loadPackage(item.id) } }, '恢复')))
+                }))),
+              h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }))
+              : h(Empty, { text: '还没有验证执行包。' }))
           : h('div', { class: 'rsi-grid' },
             h('div', null,
               h('div', { class: 'rsi-card' },
@@ -2543,6 +2580,10 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = React.useState(null)
       const [previewError, setPreviewError] = React.useState('')
       const [busy, setBusy] = React.useState('')
+      const preps = props.preps || []
+      const validationPackages = props.validationPackages || []
+      const prepPager = usePager(preps, PAGE_SIZE)
+      const validationPager = usePager(validationPackages, PAGE_SIZE)
 
       function openSample(id) {
         setBusy(id)
@@ -2630,23 +2671,29 @@ window.__ModuleLoader__.load({
             })))),
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, '本地执行包'),
-          (props.preps || []).length ? h('ul', { class: 'rsi-list' }, (props.preps || []).map(function (item) {
-            return h('li', { key: 'prep-' + item.id },
-              h('div', { class: 'rsi-between' },
-                h('div', null,
-                  h('strong', null, item.traceName || item.id),
-                  h('div', { class: 'rsi-meta' }, item.id + ' · ' + (item.kind === 'policy' ? '提案策略' : targetLabel(item.target))
-                    + ' · ' + statusLabel(item.status))),
-                h('button', { class: 'rsi-btn', type: 'button', onClick: function () { restorePrep(item.id) } }, '在探索实验恢复')))
-          })) : h(Empty, { text: '还没有探索执行包。' }),
-          (props.validationPackages || []).length ? h('ul', { class: 'rsi-list' }, (props.validationPackages || []).map(function (item) {
-            return h('li', { key: 'val-' + item.id },
-              h('div', { class: 'rsi-between' },
-                h('div', null,
-                  h('strong', null, item.name || item.id),
-                  h('div', { class: 'rsi-meta' }, item.id + ' · 提案 ' + dash(item.proposalId) + ' · ' + statusLabel(item.status))),
-                h('button', { class: 'rsi-btn', type: 'button', onClick: function () { restoreValidation(item.id) } }, '在验证实验恢复')))
-          })) : h(Empty, { text: '还没有验证执行包。' }))))
+          preps.length ? h('div', null,
+            h('ul', { class: 'rsi-list' }, prepPager.items.map(function (item) {
+              return h('li', { key: 'prep-' + item.id },
+                h('div', { class: 'rsi-between' },
+                  h('div', null,
+                    h('strong', null, item.traceName || item.id),
+                    h('div', { class: 'rsi-meta' }, item.id + ' · ' + (item.kind === 'policy' ? '提案策略' : targetLabel(item.target))
+                      + ' · ' + statusLabel(item.status))),
+                  h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { restorePrep(item.id) } }, '在探索实验恢复')))
+            })),
+            h(Paginator, { page: prepPager.page, pages: prepPager.pages, total: prepPager.total, setPage: prepPager.setPage }))
+            : h(Empty, { text: '还没有探索执行包。' }),
+          validationPackages.length ? h('div', null,
+            h('ul', { class: 'rsi-list' }, validationPager.items.map(function (item) {
+              return h('li', { key: 'val-' + item.id },
+                h('div', { class: 'rsi-between' },
+                  h('div', null,
+                    h('strong', null, item.name || item.id),
+                    h('div', { class: 'rsi-meta' }, item.id + ' · 提案 ' + dash(item.proposalId) + ' · ' + statusLabel(item.status))),
+                  h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { restoreValidation(item.id) } }, '在验证实验恢复')))
+            })),
+            h(Paginator, { page: validationPager.page, pages: validationPager.pages, total: validationPager.total, setPage: validationPager.setPage }))
+            : h(Empty, { text: '还没有验证执行包。' }))))
     }
 
     // ---- 整页 ------------------------------------------------------------------
@@ -2906,6 +2953,7 @@ window.__ModuleLoader__.load({
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,
       configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
       shortLabel, attributionHint, tipPlacement,
+      pageSlice, Paginator, PAGE_SIZE,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       fillComposer, fillNotice, setDeep, getDeep,
     }

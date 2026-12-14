@@ -702,3 +702,40 @@ test('关联归因下拉只放短名，选中后字段提示补回完整摘要',
   assert.ok(attributionHint([{ id: 'a', summary }], 'a').includes(summary))
   assert.equal(attributionHint([{ id: 'a', summary }], ''), '可选；只列出已导入的历史结果。')
 })
+
+test('列表每页十条，页数越界回落到最后一页', () => {
+  const { plugin } = loadPlugin()
+  const { pageSlice, Paginator, PAGE_SIZE } = plugin.__test
+  const items = Array.from({ length: 23 }, (_, i) => 'item-' + i)
+  assert.equal(PAGE_SIZE, 10)
+  const first = pageSlice(items, 0, PAGE_SIZE)
+  assert.equal(first.items.length, 10)
+  assert.equal(first.pages, 3)
+  assert.equal(first.total, 23)
+  const last = pageSlice(items, 9, PAGE_SIZE)
+  assert.equal(last.page, 2)
+  assert.deepEqual(last.items, ['item-20', 'item-21', 'item-22'])
+  const pager = Paginator({ page: 0, pages: 3, total: 23, setPage() {} })
+  assert.ok(textOf(pager).includes('第 1 / 3 页 · 共 23 条'))
+  assert.equal(pager.children[0].props.disabled, true)
+  assert.equal(pager.children[2].props.disabled, false)
+  assert.equal(Paginator({ page: 0, pages: 1, total: 4, setPage() {} }), null)
+})
+
+test('提案一览只渲染当前页，翻页按钮带出页数', () => {
+  const { plugin } = loadPlugin()
+  const proposals = Array.from({ length: 12 }, (_, i) => ({
+    proposalId: 'P-' + i, name: '提案 ' + i, versionCount: 0, head: '', files: [],
+  }))
+  const tree = plugin.__test.ProposalList({ proposals })
+  const rows = []
+  function walk(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (node.props && node.props.class === 'rsi-proposal-block') rows.push(node)
+    walk(node.children)
+  }
+  walk(tree)
+  assert.equal(rows.length, 10)
+  assert.ok(textOf(tree).includes('第 1 / 2 页 · 共 12 条'))
+})
