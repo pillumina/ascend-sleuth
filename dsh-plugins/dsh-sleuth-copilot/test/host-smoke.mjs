@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
@@ -202,6 +202,7 @@ const KB_REPO = join(KB_SANDBOX, 'repo')
 mkdirSync(join(KB_REPO, 'scripts'), { recursive: true })
 mkdirSync(join(KB_REPO, '.git'), { recursive: true })
 writeFileSync(join(KB_REPO, 'scripts', 'kb_sync.py'), '', 'utf8')
+writeFileSync(join(KB_REPO, 'scripts', 'pr_status.py'), '', 'utf8')
 // 必须在任何 mod.apply() 之前设置：插件在 apply 时就开始读状态文件。
 process.env.DSH_SLEUTH_KB_ROOT = KB_REPO
 const KB_STATE = join(KB_REPO, '.local', 'kb-sync-notify.json')
@@ -209,7 +210,11 @@ const KB_SETTINGS = join(KB_REPO, '.local', 'settings.json')
 
 function runCommand(spec) {
   return new Promise((resolve) => {
-    const child = exec(spec.command, {
+    const command = process.platform === 'win32'
+      ? '[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); ' + spec.command : spec.command
+    const child = exec(command, {
+      shell: process.platform === 'win32' ? 'powershell.exe' : undefined,
+      windowsHide: true,
       cwd: spec.workdir,
       timeout: spec.timeoutMs || 30000,
       maxBuffer: 8 * 1024 * 1024,
@@ -341,6 +346,7 @@ function makeKbShell() {
       const command = String(spec.command || '')
       calls.push(command)
       specs.push(spec)
+      if (command.includes('pr_status.py')) return { result: () => Promise.resolve({ exitCode: 0, stdout: { text: JSON.stringify({ ok: true, checked: [] }) }, stderr: { text: '' } }) }
       if (!command.includes('kb_sync.py')) return { result: () => runCommand(spec) }
       if (rawResult !== null) return { result: () => Promise.resolve(rawResult) }
       const body = forcedPayload !== null && /(^|\s)--force(\s|$)/.test(command)
@@ -585,7 +591,7 @@ function resultCode(value) {
   return String(value.code || (value.error && value.error.code) || '')
 }
 
-const mod = await import(join(ROOT, 'lib', 'index.js'))
+const mod = await import(pathToFileURL(join(ROOT, 'lib', 'index.js')).href)
 if (mod.name !== 'dsh-sleuth-copilot') throw new Error('unexpected plugin name')
 
 process.stdout.write('诊断状态条 · Host 冒烟\n')
@@ -843,10 +849,9 @@ if (hasGit) {
     cwd: SANDBOX, sessionId: 'smoke-session', action: 'check-all',
   }, 'pr-check-all')
   const checkAllValue = checkAll.envelope.result.value
-  expect('目标：check-all 走批量查询并报部分失败', checkAllValue && checkAllValue.ok === false
-    && resultCode(checkAllValue) === 'E_CHECK_PARTIAL'
-    && Array.isArray(checkAllValue.checked) && checkAllValue.checked.length === 1
-    && checkAllValue.checked[0].draft === 'demo-draft', JSON.stringify(checkAllValue))
+  expect('目标：确认的合入状态不因查询失败丢失，批量跳过终态', checkAllValue && checkAllValue.ok === true
+    && Array.isArray(checkAllValue.checked) && checkAllValue.checked.length === 0
+    && checkAllValue.ledger.prs['demo-draft'].state === 'merged', JSON.stringify(checkAllValue))
   const checkAllCommand = rwShell.calls.filter((command) => command.includes('--check-all')).pop() || ''
   expect('目标：check-all 用 --json-lines 取逐条输出', /--check-all/.test(checkAllCommand) && /--json-lines/.test(checkAllCommand), checkAllCommand)
   // fake shell 的句柄没有 readOutput：这条路径必须退化成只等 result()，且不产出增量行。
@@ -2208,8 +2213,8 @@ function newKbHarness(payload, timers) {
   const worktreeCommand = fromWorktree.shell.calls.filter((command) => command.includes('kb_sync.py')).pop() || ''
   expect('知识库：worktree 会话按主检查重',
     worktreeValue && worktreeValue.notice
-    && worktreeCommand.includes("--root '" + KB_REPO + "'")
-    && !worktreeCommand.includes("--root '" + worktree + "'"),
+    && worktreeCommand.replace(/\\/g, "/").includes("--root '" + KB_REPO.replace(/\\/g, "/") + "'")
+    && !worktreeCommand.replace(/\\/g, "/").includes("--root '" + worktree.replace(/\\/g, "/") + "'"),
     JSON.stringify({ value: worktreeValue, command: worktreeCommand }))
 
   // ⑪ 检出里没有 scripts/kb_sync.py：静默停用，不报错也不起子进程。
@@ -2296,6 +2301,21 @@ wrongMethod.method = 'GET'
 const wrongResponse = makeResponse()
 await rw.getRoute().handler(wrongMethod, wrongResponse)
 expect('非 POST：405', wrongResponse.captured.status === 405)
+
+
+// Proposal references use the existing timer and query batch, including its offline boundary.
+rmSync(KB_STATE, { force: true })
+writeKbSettings({ check_enabled: true, check_minutes: 5 })
+const sharedPrTimer = newKbHarness(kbPayload({ behind: 0 }), makeFakeTimers())
+await sharedPrTimer.timers.timeouts[0].fn()
+expect('PR 后台：共用既有到期检查调用 pr_status --check-all',
+  sharedPrTimer.shell.calls.filter(command => command.includes('pr_status.py') && command.includes('--check-all')).length === 1
+  && sharedPrTimer.timers.intervals.length === 0)
+rmSync(KB_STATE, { force: true })
+const offlinePrTimer = newKbHarness(kbPayload({ offline: true, reason: 'offline', ok: false }), makeFakeTimers())
+await offlinePrTimer.timers.timeouts[0].fn()
+expect('PR 后台：offline 不进行平台查询', offlinePrTimer.shell.calls.every(command => !command.includes('pr_status.py')))
+clearKbSettings()
 
 for (const harness of [rw, incHarness, internalHarness, ro, timeoutHarness, abortHarness, deniedHarness, truncatedHarness, noPolicyHarness, ...kbHarnesses].filter(Boolean)) {
   for (const cleanup of harness.effects) {

@@ -53,28 +53,51 @@ def check(pr):
     repo = str((pr or {}).get("repo") or "")
     number = str((pr or {}).get("number") or "")
     if not repo or not number:
-        return {"state": "unknown", "detail": "缺 repo 或 number"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitHub 查询失败"}, "detail": "缺 repo 或 number"}
     try:
         proc = subprocess.run(
             ["gh", "pr", "view", number, "--repo", repo,
-             "--json", "state,mergedAt,url"],
+             "--json", "state,mergedAt,url,title,isDraft,reviewDecision,statusCheckRollup,mergeable,headRefOid,baseRefOid,baseRefName"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT_S,
         )
     except FileNotFoundError:
-        return {"state": "unknown", "detail": "找不到 gh 命令"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitHub 查询失败"}, "detail": "找不到 gh 命令"}
     except subprocess.TimeoutExpired:
-        return {"state": "unknown", "detail": f"gh 查询超时（{TIMEOUT_S}s）"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitHub 查询失败"}, "detail": f"gh 查询超时（{TIMEOUT_S}s）"}
     except OSError as exc:
-        return {"state": "unknown", "detail": f"gh 启动失败：{exc}"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitHub 查询失败"}, "detail": f"gh 启动失败：{exc}"}
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        return {"state": "unknown", "detail": detail[:500] or f"gh 退出码 {proc.returncode}"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitHub 查询失败"}, "detail": detail[:500] or f"gh 退出码 {proc.returncode}"}
     try:
         payload = json.loads(proc.stdout or "{}")
     except ValueError as exc:
-        return {"state": "unknown", "detail": f"gh 输出不是 JSON：{exc}"}
-    return {"state": _state_of(payload), "detail": str(payload.get("url") or "")}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitHub 查询失败"}, "detail": f"gh 输出不是 JSON：{exc}"}
+    return dict(details(payload), detail=str(payload.get("url") or ""))
+
+
+def details(payload):
+    """Normalize platform observations; omitted fields remain unknown."""
+    checks = payload.get("statusCheckRollup")
+    ci = None
+    if isinstance(checks, list):
+        values = [str(c.get("conclusion") or c.get("state") or c.get("status") or "").upper() for c in checks]
+        if not values:
+            ci = "none"
+        elif any(v in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE") for v in values):
+            ci = "failure"
+        elif all(v in ("SUCCESS", "NEUTRAL", "SKIPPED") for v in values):
+            ci = "success"
+        elif any(v in ("PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED") for v in values):
+            ci = "pending"
+    mergeable = payload.get("mergeable")
+    return {"state": _state_of(payload), "title": payload.get("title"),
+        "draft": payload.get("isDraft") if isinstance(payload.get("isDraft"), bool) else None,
+        "review": payload.get("reviewDecision") or None, "ci": ci,
+        "conflict": True if mergeable == "CONFLICTING" else False if mergeable == "MERGEABLE" else None,
+        "head_sha": payload.get("headRefOid"), "base_sha": payload.get("baseRefOid"),
+        "target_branch": payload.get("baseRefName")}
 
 
 def fetch(pr):

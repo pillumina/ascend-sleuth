@@ -152,6 +152,112 @@ def _fetch_target(root, repo, branch):
     return commit_rev(root, ref)
 
 
+def register_delivery(root, base, proposal_id, record, initial=None):
+    import _pr_status as prs
+    reference = {"kind": "proposal", "id": proposal_id, "store": str(Path(base).resolve())}
+    key = prs.track_pr(root, record["url"], reference, initial=initial)
+    # Delivery is immutable audit data; live platform fields belong only to pr-state.json.
+    saved = {k: v for k, v in record.items() if k not in ("state", "title", "draft", "review", "ci", "conflict")}
+    saved["pr_key"] = key
+    open_store(base).append("archive", {"delivery": saved}, proposal_id=proposal_id)
+    return saved
+
+
+def verify_tracking(root, entry):
+    """Compare real PR changes with fixed artifacts, within the existing PR refresh batch."""
+    result = dict(entry, assessments=dict(entry.get("assessments") or {}))
+    references = [r for r in entry.get("references", []) if r.get("kind") == "proposal"]
+    if not references:
+        return result
+    try:
+        head, base = entry.get("head_sha"), entry.get("base_sha")
+        if not all(re.fullmatch(r"[0-9a-fA-F]{40,64}", str(sha or "")) for sha in (head, base)):
+            raise DeliveryError("平台没有提供完整的 Head 或 Base Commit，修改一致性尚未确认")
+        try:
+            commit_rev(root, head)
+            commit_rev(root, base)
+        except CandidateError:
+            import _pr_status as prs
+            host = prs.parse_remote_url(entry["url"])["host"]
+            git(root, "fetch", "--no-tags", "--no-write-fetch-head",
+                "https://" + host + "/" + entry["repo"] + ".git", head, base)
+        ancestor = git(root, "merge-base", base, head).decode().strip()
+        actual = git(root, "rev-parse", head + "^{tree}").decode().strip()
+        for reference in references:
+            identity = reference["store"] + "#" + reference["id"]
+            try:
+                from .proposal_engine import proposal_from_record
+                store = open_store(Path(reference["store"]))
+                record = store.get_proposal(reference["id"])
+                if not record or not record.get("artifact", {}).get("sha256"):
+                    raise DeliveryError("固定 Proposal 版本不可用")
+                proposal = proposal_from_record(record)
+                previous = (entry.get("assessments") or {}).get(identity, {})
+                deliveries = [r["data"]["delivery"] for r in store.read("archive")
+                    if r.get("proposal_id") == proposal.id and r.get("data", {}).get("delivery", {}).get("url") == entry["url"]]
+                bases = [ancestor] if ancestor != head else []
+                if ancestor == head or entry.get("state") == "merged":
+                    bases += [previous.get("comparison_base")]
+                    bases += [d.get("prepared_base_sha") or d.get("base_sha") for d in reversed(deliveries)]
+                    bases.append(proposal.artifact["base_rev"])
+                matched, comparison_base = False, ancestor
+                for basis in dict.fromkeys(b for b in bases if b and b != head):
+                    # A historical basis can confirm unchanged contents even after merge,
+                    # or a metadata-only head commit; it cannot manufacture new validation.
+                    expected = apply_on(root, proposal, basis)
+                    if expected["applies"] and actual == expected.get("tree"):
+                        matched, comparison_base = True, basis
+                        break
+                if ancestor == head and not matched:
+                    raise DeliveryError("PR 已合入，但缺少可重现当前 Head 的原始比较基线；修改一致性尚未确认")
+                validated = any(r.get("data", {}).get("proposal_ref") == {
+                    "id": proposal.id, "base_rev": proposal.artifact["base_rev"],
+                    "patch_sha256": proposal.artifact["sha256"]} for r in store.read("experiment"))
+                result["assessments"][identity] = {"match": matched,
+                    "validation_applicable": bool(matched and base == proposal.artifact["base_rev"] and validated
+                        and actual == inspect_git_patch(root, proposal_candidate(proposal))["tree"]),
+                    "checked_at": now(), "checked_head": head, "comparison_base": comparison_base}
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                result["assessments"][identity] = dict(result["assessments"].get(identity) or {}, match=None, validation_applicable=None, error=str(exc))
+        result["artifact_error"] = None
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        result["artifact_error"] = str(exc)
+    return result
+
+
+def tracked_deliveries(root, base, proposal_id=None, *, register=False):
+    """Project immutable delivery history onto the common ledger, without copying live state."""
+    import _pr_status as prs
+    rows = [r for r in open_store(base).read("archive") if r.get("data", {}).get("delivery", {}).get("url")
+            and (not proposal_id or r.get("proposal_id") == proposal_id)]
+    ledger = prs.load_ledger(root)
+    history = {}
+    for row in rows:
+        delivery = dict(row["data"]["delivery"])
+        pid = row.get("proposal_id")
+        ref = {"kind": "proposal", "id": pid, "store": str(Path(base).resolve())}
+        key = delivery.get("pr_key")
+        if register:
+            key = prs.track_pr(root, delivery["url"], ref)
+            ledger = prs.load_ledger(root)
+        if not key:
+            adapters = prs.load_adapters()
+            key = next((k for k, v in ledger.get("tracked_prs", {}).items()
+                if prs._check_group_key(v, adapters) == prs._check_group_key(delivery, adapters)), None)
+        live = ledger.get("tracked_prs", {}).get(key) or {}
+        assessment = (live.get("assessments") or {}).get(ref["store"] + "#" + str(pid), {})
+        # Old snapshots remain audit data, not evidence of the current platform state.
+        item = dict(delivery, proposalId=pid, eventId=row["event_id"], at=row.get("at"), pr_key=key,
+            **{k: live.get(k) for k in (*prs.PR_FIELDS, "state", "checked_at", "attempted_at", "last_success_at", "last_error", "artifact_error", "references")})
+        item.update(match=assessment.get("match"), validation_applicable=assessment.get("validation_applicable"),
+                    assessment_error=assessment.get("error"))
+        if live.get("last_error") or live.get("artifact_error"):
+            item.update(match=None, validation_applicable=None)
+        item["state"] = item.get("state") or "unknown"
+        history[(pid, key or delivery["url"])] = item
+    return list(history.values())
+
+
 def _records(base, proposal_id, repo, branch):
     return [r["data"]["delivery"] for r in open_store(base).read("archive")
             if r.get("proposal_id") == proposal_id and str(r.get("data", {}).get("delivery", {}).get("repo", "")).casefold() == repo.casefold()
@@ -161,18 +267,16 @@ def _records(base, proposal_id, repo, branch):
 def _existing(root, base, proposal_id, repo, branch):
     rows = _records(base, proposal_id, repo, branch)
     if rows:
-        saved = rows[-1]
-        pr = json.loads(gh(root, "pr", "view", str(saved["number"]), "--repo", repo,
-            "--json", "number,url,state,isDraft,headRefOid,baseRefOid,baseRefName"))
-        pr["match"] = bool(saved.get("match") and pr.get("headRefOid") == saved["head_sha"])
-        saved_validation = saved.get("validation_applicable")
-        pr["validation_applicable"] = (None if saved_validation is None else bool(
-            saved_validation and pr["match"] and pr.get("baseRefOid") == saved.get("base_sha")))
-        pr["base_sha"] = pr.get("baseRefOid")
-        pr["head_sha"] = pr.get("headRefOid")
-        pr["prepared_base_sha"] = saved.get("prepared_base_sha")
-        pr["proposal_ref"] = saved.get("proposal_ref")
-        return pr
+        import _pr_status as prs
+        tracked = tracked_deliveries(root, base, proposal_id, register=True)
+        urls = {r["url"] for r in rows}
+        keys = [r["pr_key"] for r in tracked if r["url"] in urls]
+        if keys:
+            refreshed = prs.refresh_records(root, keys=keys, force=True)
+            if not refreshed["ok"]:
+                raise DeliveryError("已有 PR 的状态查询失败；请查看 PR 追踪区域，暂不重复创建")
+        return next((r for r in reversed(tracked_deliveries(root, base, proposal_id))
+                     if r["url"] in urls), None)
     # Persisted confirmation plans recover a PR created just before a process crash,
     # including when the user subsequently generated a different preview.
     directory = Path(base) / "workspace/deliveries" / proposal_id
@@ -183,7 +287,7 @@ def _existing(root, base, proposal_id, repo, branch):
         owner = plan["sourceRepo"].split("/")[0]
         matches = json.loads(gh(root, "pr", "list", "--repo", repo,
             "--head", owner + ":" + plan["branch"], "--base", branch, "--state", "all",
-            "--json", "number,url,state,isDraft,headRefOid,baseRefOid"))
+            "--json", "number,url,state,title,isDraft,headRefOid,baseRefOid,baseRefName"))
         if matches:
             pr = matches[0]
             try:
@@ -213,7 +317,7 @@ def _existing(root, base, proposal_id, repo, branch):
                     "state": pr.get("state"), "match": pr["match"], "validation_applicable": pr["validation_applicable"],
                     "proposal_ref": pr["proposal_ref"],
                     "fetched_at": now()}
-                open_store(base).append("archive", {"delivery": recovered}, proposal_id=proposal_id)
+                register_delivery(root, base, proposal_id, recovered, initial=pr)
             return pr
     return None
 
@@ -233,7 +337,7 @@ def prepare(root, base, proposal, payload):
     sha = _fetch_target(root, target, branch)
     application = apply_on(root, proposal, sha)
     fixed = inspect_git_patch(root, proposal_candidate(proposal))
-    experiments = [r for r in open_store(base).read("experiment") if r.get("proposal_id") == proposal.id]
+    experiments = [r for r in open_store(base).read("experiment") if r.get("proposal_id") == proposal.id and r.get("data", {}).get("proposal_ref") == {"id": proposal.id, "base_rev": fixed["base_rev"], "patch_sha256": fixed["sha256"]}]
     outcomes = [{"run": r["data"].get("run_id"), "decision": r["data"].get("conclusion", {}).get("decision", "unknown")}
                 for r in experiments]
     note = ("尚未实验验证。" if not outcomes else "原基线验证：" + "、".join(r["decision"] for r in outcomes) + "。")
@@ -324,7 +428,7 @@ def create(root, base, proposal, payload):
         owner = plan["sourceRepo"].split("/")[0]
         matches = json.loads(gh(root, "pr", "list", "--repo", plan["targetRepo"], "--head", owner + ":" + plan["branch"],
                                 "--base", plan["targetBranch"], "--state", "all",
-                                "--json", "number,url,state,headRefOid,baseRefOid"))
+                                "--json", "number,url,state,title,isDraft,headRefOid,baseRefOid,baseRefName"))
         if matches:
             pr = matches[0]
         else:
@@ -336,7 +440,7 @@ def create(root, base, proposal, payload):
             if plan["draft"]:
                 args.append("--draft")
             url = gh(root, *args)
-            pr = json.loads(gh(root, "pr", "view", url, "--repo", plan["targetRepo"], "--json", "number,url,state,headRefOid,baseRefOid"))
+            pr = json.loads(gh(root, "pr", "view", url, "--repo", plan["targetRepo"], "--json", "number,url,state,title,isDraft,headRefOid,baseRefOid,baseRefName"))
         if pr.get("headRefOid") != head:
             raise DeliveryError("已有 PR 的代码版本与交付分支不同，已停止；请检查已有 PR")
         actual_base = pr.get("baseRefOid")
@@ -345,7 +449,7 @@ def create(root, base, proposal, payload):
             "source_repo": plan["sourceRepo"], "source_branch": plan["branch"], "state": pr.get("state"),
             "proposal_ref": {"id": proposal.id, "base_rev": fixed["base_rev"], "patch_sha256": fixed["sha256"]},
             "match": True, "validation_applicable": bool(plan["validationApplicable"] and actual_base == sha), "fetched_at": now()}
-        open_store(base).append("archive", {"delivery": delivery}, proposal_id=proposal.id)
+        delivery = register_delivery(root, base, proposal.id, delivery, initial=pr)
         warning = None
         if actual_base != sha:
             warning = "PR 创建期间目标分支已变化，原验证结论不适用；请在 PR 中检查冲突并重新验证。"

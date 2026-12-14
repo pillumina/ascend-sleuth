@@ -37,6 +37,8 @@ ADAPTER_LEGACY_MAP = {
 # 已保证）。新增一条外向依赖必须在这里登记，否则本测试报红——依赖方向不能靠
 # 读代码发现。
 ALLOWED_SCRIPT_PRIMITIVES = {
+    # Proposal 交付复用共享 PR 台账和平台查询，避免第二套 PR 追踪。
+    "_pr_status": {"proposal_delivery.py"},
     "_fs": {"samples.py", "rsi.py", "trace_state.py", "adapters/issues.py", "cli/common.py",
             "workbench_attribution.py", "proposal_delivery.py"},
     "exec_log_path": {"cli/common.py", "trace_source.py", "adapters/metrics.py", "proposal_delivery.py"},

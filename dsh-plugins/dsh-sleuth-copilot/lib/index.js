@@ -1684,7 +1684,17 @@ export function apply(ctx) {
       scheduleKb(delay)
       return
     }
-    await startKbCheck().catch(() => {})
+    const kbResult = await startKbCheck().catch(() => null)
+    // Shared PR ledger refresh includes Proposal references and deduplicates across owners.
+    const prPolicy = kbSandboxPolicy(mainRoot, schedule.fullAccess)
+    const prPython = await resolvePython(mainRoot, prPolicy)
+    if (kbResult && !kbResult.error && !['offline', 'disabled'].includes(kbResult.reason)
+        && prPython !== null && await isFile(join(mainRoot, 'scripts', 'pr_status.py'))) {
+      await runJsonHelper(mainRoot, prPython, join(mainRoot, 'scripts', 'pr_status.py'),
+        ['--root', shq(mainRoot), '--check-all', '--json'], 180000, prPolicy,
+        timeoutMessage('PR 状态检查', 180000)).catch(() => {})
+    }
+
     // 检查可能跑了很久，结束后再读一次设置：期间被关掉就转 60 秒轮询；
     // 开着则按同样的到期规则排下一次（刚检查完，未到期时排 60 秒）。
     const after = await readKbSchedule(mainRoot)

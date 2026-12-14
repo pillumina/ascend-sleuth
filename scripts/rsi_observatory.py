@@ -3038,6 +3038,13 @@ def command_proposals(args: argparse.Namespace) -> int:
     base = resolve_base(args.root, args.base)
     store = open_store(base)
     payload = build_proposals(store.read(), build_source(store))
+    from evolve.proposal_delivery import tracked_deliveries
+    try:
+        deliveries = tracked_deliveries(Path(args.root or Path.cwd()).resolve(), base)
+        for proposal in payload["proposals"]:
+            proposal["deliveries"] = [item for item in deliveries if item["proposalId"] == proposal["proposalId"]]
+    except (ValueError, OSError, RuntimeError) as exc:
+        payload["warnings"].append("PR 记录不可读：" + str(exc))
     print(json.dumps(payload, ensure_ascii=False))
     return 0
 
@@ -3046,6 +3053,11 @@ def command_proposal(args: argparse.Namespace) -> int:
     base = resolve_base(args.root, args.base)
     store = open_store(base)
     payload = build_proposal_detail(store.read(), store, args.proposal, build_source(store))
+    from evolve.proposal_delivery import tracked_deliveries
+    try:
+        payload["deliveries"] = tracked_deliveries(Path(args.root or Path.cwd()).resolve(), base, args.proposal)
+    except (ValueError, OSError, RuntimeError) as exc:
+        payload["prWarning"] = "PR 记录不可读：" + str(exc)
     print(json.dumps(payload, ensure_ascii=False))
     return 0
 

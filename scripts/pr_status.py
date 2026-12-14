@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# pr_status.py —— 提 PR 的目标（target）与每份草稿的 PR 记录（prs），带平台适配器派发
+# pr_status.py —— PR 目标、草稿 PR 与非草稿对象引用，共用平台查询与状态台账
 #
 # 为什么需要它：队列停在「已提 PR · 合入未确认」之后，界面要回答两个问题——「提到哪」
 # 与「合入没有」——而这两件事实都有多个写侧（agent 开完 PR 写记录、人手动确认、平台查询）。
@@ -13,7 +13,8 @@
 #      PR 记录（`--forget`，只有 `closed` 可以删，撤销沉淀时用）；
 #   4. 按 PR URL 的 host 查状态（`--check` / `--check-all`）。状态只由平台查询或人手确认
 #      更新，不由「分支是否存在」「commit 是否在 main」推断（设计 5.6）。`--check-all`
-#      把记录里同一 PR 的多份草稿合并成一次查询，查到的状态分发给组内每份。
+#      把草稿 prs 与非草稿 tracked_prs 中的同一 PR 合并查询。Proposal 引用不进入草稿队列。
+#      查询失败保留上次确认值与成功时间，单独保存失败原因和尝试时间。
 #
 # 平台适配两层（加平台不改本文件，设计 5.8）：
 #   - 声明式：`scripts/platforms/<id>.yaml`，REST + token；本文件用 urllib 执行；
@@ -78,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="配合 --check-all：每查完一条输出一行 JSON，最后输出汇总行（契约见文件头）")
     ap.add_argument("--only-draft", action="append", default=None, metavar="KEY",
                     help="配合 --check-all：只查这些草稿键（可重复）；不传则查全部")
+    ap.add_argument("--only-pr", action="append", default=None, help="配合 --check-all：指定非草稿 PR 关联键，并允许刷新终态")
     ap.add_argument("--expect-sha256", default=None,
                     help="写前 CAS 令牌：--set-target / --set / --mark / --forget / --check 用记录 sha256，"
                          "--migrate / --set-sync / --set-identity 用 settings 的 sha256")

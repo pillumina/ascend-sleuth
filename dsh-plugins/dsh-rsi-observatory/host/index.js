@@ -26,7 +26,7 @@ const PREP_ACTIONS = new Set([
   'trace-step',
   'traces', 'attribute', 'attributions', 'attribution-task', 'attribution-import',
   'proposal-compare', 'proposal-task', 'proposal-tasks', 'proposal-import',
-  'proposal-export', 'proposal-delivery',
+  'proposal-export', 'proposal-delivery', 'proposal-prs',
   'proposal-refs', 'proposal-refresh-main', 'proposal-pr-defaults', 'proposal-pr-preview', 'proposal-pr-create',
   'validation-package', 'validation-packages', 'validation-package-load',
   'config-render',

@@ -84,7 +84,7 @@ def ledger_path(root) -> Path:
 
 
 def empty_ledger() -> dict:
-    return {"schema": SCHEMA, "updated_at": "", "target": None, "prs": {}}
+    return {"schema": SCHEMA, "updated_at": "", "target": None, "prs": {}, "tracked_prs": {}}
 
 
 def file_sha256(path: Path):
@@ -121,6 +121,9 @@ def load_ledger(root) -> dict:
         data["prs"] = {}
     elif not isinstance(prs, dict):
         raise LedgerError("记录 `prs` 不是对象")
+    tracked = data.setdefault("tracked_prs", {})
+    if not isinstance(tracked, dict):
+        raise LedgerError("记录 tracked_prs 不是对象")
     return data
 
 
@@ -153,7 +156,7 @@ def save_ledger(root, data: dict, expect_sha=None) -> str:
             if not locked:
                 raise LedgerError(f"记录写锁不可用：{path}")
             actual = file_sha256(path)
-            if expect_sha is not None and actual != expect_sha:
+            if expect_sha is not None and (actual or "") != expect_sha:
                 raise CasConflict(expect_sha, actual or "")
             atomic_write_text(path, text)
             written = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -870,74 +873,106 @@ def http_check(adapter: dict, pr: dict):
 
 
 def exec_check(adapter: dict, pr: dict):
-    """执行 Python 适配器的一次查询 → (state, detail)。异常归一成 unknown，不抛给调用方。"""
-    module = adapter.get("module")
+    """Use the same executable adapter for basic and extended platform fields."""
     try:
-        result = module.check({"repo": pr.get("repo"), "number": pr.get("number"),
-                               "url": pr.get("url")})
+        result = adapter["module"].check({key: pr.get(key) for key in ("repo", "number", "url")})
     except Exception as exc:
-        return "unknown", f"{type(exc).__name__}: {exc}"
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": str(exc)}}
     if not isinstance(result, dict):
-        return "unknown", "适配器 check() 返回的不是对象"
-    return _norm_state(result.get("state")), str(result.get("detail") or "")
+        return {"state": "unknown", "error": {"code": "E_PLATFORM", "message": "适配器返回的不是对象"}}
+    return result
+
+
+PR_FIELDS = ("title", "draft", "review", "ci", "conflict", "head_sha", "base_sha", "target_branch")
 
 
 def _run_check(ledger: dict, key: str, adapters: list):
-    """查一份草稿的 PR。返回 (新条目, error, detail)。error 非空时新条目是 unknown 态。"""
     pr = (ledger.get("prs") or {}).get(key)
     if not isinstance(pr, dict):
-        return None, {"code": "E_NOT_FOUND", "message": f"PR 记录里没有这份草稿的条目：{key}"}, ""
-    url = str(pr.get("url") or "")
-    adapter = adapter_for_url(adapters, url)
+        return None, {"code": "E_NOT_FOUND", "message": f"PR 记录不存在：{key}"}, ""
+    adapter = adapter_for_url(adapters, pr.get("url") or "")
+    result, error, detail = {}, None, ""
     if adapter is None:
-        host = parse_remote_url(url)["host"]
-        return _unknown_entry(pr), {"code": "E_NO_ADAPTER",
-                                    "message": f"本机没有 host 为 {host or '（空）'} 的 PR 适配器"}, ""
-    profile = _profile(adapter)
-    if not profile["requires_ok"]:
-        return _unknown_entry(pr), {"code": "E_NO_ADAPTER",
-                                    "message": profile["reason"] or "适配器依赖缺失"}, ""
-    if not profile["token_ready"]:
-        return _unknown_entry(pr), {"code": "E_NO_AUTH",
-                                    "message": profile["reason"] or "未配置 token"}, ""
-    if adapter.get("kind") == "http":
-        state, detail, error = http_check(adapter, pr)
+        error = {"code": "E_NO_ADAPTER", "message": "本机没有对应平台的 PR 适配器"}
     else:
-        state, detail = exec_check(adapter, pr)
-        error = None
+        profile = _profile(adapter)
+        if not profile["requires_ok"] or not profile["token_ready"]:
+            error = {"code": "E_NO_AUTH" if profile["requires_ok"] else "E_NO_ADAPTER",
+                     "message": profile["reason"] or "适配器不可用"}
+        elif adapter.get("kind") == "http":
+            state, detail, error = http_check(adapter, pr)
+            result = {"state": state}
+        else:
+            result = exec_check(adapter, pr)
+            detail = str(result.get("detail") or "")
+            error = result.get("error")
+            if error and detail:
+                error = dict(error, message=detail)
     entry = dict(pr)
-    entry["platform"] = adapter.get("id") or str(pr.get("platform") or "")
-    entry["state"] = state
-    entry["source"] = "platform"
-    entry["checked_at"] = now_iso()
+    entry["attempted_at"] = now_iso()
+    if error:
+        # A failed lookup is not a new platform observation. Keep the last confirmed state.
+        if not pr.get("checked_at"):
+            entry["state"] = "unknown"
+            entry["source"] = "platform"
+            entry["checked_at"] = entry["attempted_at"]  # legacy first-attempt timestamp
+        entry["last_error"] = error
+    else:
+        entry.update({"state": _norm_state(result.get("state")), "source": "platform",
+                      "platform": adapter.get("id"), "checked_at": entry["attempted_at"],
+                      "last_success_at": entry["attempted_at"], "last_error": None})
+        entry.update({field: result.get(field) for field in PR_FIELDS})
     return entry, error, detail
 
 
 def _unknown_entry(pr: dict) -> dict:
-    """查不了也要留痕：写 unknown + source=platform + checked_at，不删旧 PR（契约 §1）。"""
     entry = dict(pr)
-    entry["state"] = "unknown"
-    entry["source"] = "platform"
-    entry["checked_at"] = now_iso()
+    if not pr.get("checked_at"):
+        entry.update(state="unknown", source="platform", checked_at=now_iso())
     return entry
 
 
-def _check_group_key(pr: dict, adapters: list) -> tuple:
-    """`--check-all` 的去重键：键相同的草稿共用一次平台查询。
+def track_pr(root, url: str, reference: dict, initial=None) -> str:
+    """Register a non-draft reference in the existing ledger; no groom queue entry."""
+    from types import SimpleNamespace
+    import hashlib
+    values, problem = _validate_pr_args(SimpleNamespace(draft="reference", url=url,
+        platform=None, repo=None, number=None, state=None, remote=None))
+    if problem:
+        raise LedgerError(problem)
+    canonical = url.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+    key = "PR-" + hashlib.sha256(repr(_check_group_key(values, load_adapters())).encode()).hexdigest()[:20]
+    before = ledger_sha256(root)
+    data = load_ledger(root)
+    tracked = data.setdefault("tracked_prs", {})
+    entry = tracked.setdefault(key, {k: values[k] for k in ("platform", "repo", "number", "url", "state")})
+    entry["url"] = canonical
+    refs = entry.setdefault("references", [])
+    if initial is None and reference in refs:
+        return key
+    if reference not in refs:
+        refs.append(dict(reference))
+    if initial is not None and not entry.get("last_success_at"):
+        adapter = find_adapter(load_adapters(), values["platform"])
+        normalize = getattr((adapter or {}).get("module"), "details", None)
+        if normalize:
+            fields = normalize(initial)
+            entry.update(fields, source="platform", checked_at=now_iso(), last_success_at=now_iso(), last_error=None)
+    if initial is not None:
+        from evolve.proposal_delivery import verify_tracking
+        tracked[key] = verify_tracking(root, entry)
+    save_ledger(root, data, expect_sha=before if before is not None else "")
+    return key
 
-    有 url 时按（适配器 id、repo、number、url）判定，适配器 id 由 URL 的 host 得到，
-    记录里的 platform 字段不参与；没有 url 时退回（platform、repo、number），
-    首项与有 url 的形式不同，两者不会分到一组。repo 去首尾空白并转小写、number 统一
-    转字符串、url 去掉尾部斜杠，避免同一 PR 因记录写法不同被拆成两组。界面按同一套归一
-    规则计「同 PR N 份」（`lib/client.js` 的 sedPrKey）；界面计全部草稿，脚本只查待合入的
-    草稿，终态与待查混合时两边份数可能不同。
-    """
-    url = str(pr.get("url") or "").strip().rstrip("/")
+
+def _check_group_key(pr: dict, adapters: list) -> tuple:
+    """同一托管平台、host、仓库、编号共享一次查询；忽略 URL scheme/大小写别名。"""
+    url = str(pr.get("url") or "").strip().split("?", 1)[0].split("#", 1)[0].rstrip("/")
     repo = str(pr.get("repo") or "").strip().lower()
     number = "" if pr.get("number") is None else str(pr.get("number")).strip()
     if url:
         adapter = adapter_for_url(adapters, url)
-        return ("url", (adapter or {}).get("id") or "", repo, number, url)
+        return ("url", (adapter or {}).get("id") or "", parse_remote_url(url)["host"], repo, number)
     return ("no-url", str(pr.get("platform") or "").strip(), repo, number)
 
 
@@ -945,14 +980,19 @@ def _spread_group_result(pr: dict, result) -> tuple:
     """把组内共用的一次查询结果写到某份草稿上：覆盖 state/checked_at/source/platform。
 
     repo/number/url 等身份字段保留这份草稿自己的值；同组共用同一个 checked_at 与 error，
-    查询失败时每份草稿都落成 unknown。platform 随组结果刷新，与单条 `_run_check` 的语义
+    查询失败时每份引用保留各自已确认的状态。platform 随组结果刷新，与单条 `_run_check` 的语义
     一致：同组走 URL 分组时组内适配器必然相同。
     """
     entry, error, detail = result
     if entry is None:
         return None, error, detail
     merged = dict(pr)
-    for field in ("state", "checked_at", "source", "platform"):
+    if error:
+        if not pr.get("checked_at"):
+            merged = _unknown_entry(pr)
+        merged.update(attempted_at=entry.get("attempted_at") or now_iso(), last_error=error)
+        return merged, error, detail
+    for field in ("state", "checked_at", "source", "platform", "attempted_at", "last_success_at", "last_error", *PR_FIELDS):
         if field in entry:
             merged[field] = entry[field]
     return merged, error, detail
@@ -1345,7 +1385,7 @@ def cmd_check(root, args) -> int:
         return _fail(error["code"], error["message"])
     data["prs"][draft] = entry
     try:
-        digest = save_ledger(root, data, expect_sha=before)
+        digest = save_ledger(root, data, expect_sha=before if before is not None else "")
     except CasConflict as exc:
         return _fail("E_CAS", str(exc))
     except LedgerError as exc:
@@ -1370,21 +1410,6 @@ def _print_json_line(payload: dict) -> None:
     sys.stdout.flush()
 
 
-def _done_line(*, ok: bool, checked: list, ledger: dict = None, sha256: str = None,
-               error_code: str = None, message: str = None, write_failed: bool = False) -> dict:
-    """done 行：与 --json 的最终载荷同形，只多一个 type（见文件头的契约）。"""
-    payload = {"type": "done", "ok": ok, "checked": checked}
-    if error_code:
-        payload["error"] = {"code": error_code, "message": message or ""}
-    if write_failed:
-        payload["write_failed"] = True
-    if ledger is not None:
-        payload["ledger"] = ledger
-    if sha256 is not None:
-        payload["sha256"] = sha256
-    return payload
-
-
 def _row_line(draft: str, result) -> dict:
     """row 行：一条查完就发。失败原文放 message，面板直接显示原因，不等整批。"""
     entry, error, detail = result
@@ -1402,84 +1427,68 @@ def _row_line(draft: str, result) -> dict:
     return row
 
 
-def cmd_check_all(root, args) -> int:
-    json_lines = bool(getattr(args, "json_lines", False))
+def refresh_records(root, *, drafts=None, keys=None, force=False, on_row=None) -> dict:
+    """One query batch for draft PRs and other references, with the existing dedup/CAS."""
     adapters = load_adapters()
-    data = load_ledger(root)
     before = ledger_sha256(root)
-    # 查询走只读快照：worker 只返回结果，不改记录；写回统一在主线程按草稿键顺序做。
-    snapshot = {"prs": {key: dict(value) if isinstance(value, dict) else value
-                        for key, value in (data.get("prs") or {}).items()}}
-    drafts = [draft for draft in sorted(snapshot["prs"].keys())
-              if isinstance(snapshot["prs"].get(draft), dict)
-              and str(snapshot["prs"][draft].get("state") or "") in CHECKABLE]
-    # 面板多选后按所选查询：只查这些草稿键，其余行不动。未知键直接忽略——
-    # 界面上的 key 来自同一份记录快照，对不上说明记录在两次读之间变了，不是参数错。
-    only = set(str(key) for key in (getattr(args, "only_draft", None) or []) if key)
-    if only:
-        drafts = [draft for draft in drafts if draft in only]
-    # 同一 PR 的多份草稿只查一次：按 PR 身份分组，组内草稿键最小的一条代表提交查询。
+    data = load_ledger(root)
+    snapshot = {"prs": dict(data["prs"])}
+    snapshot["prs"].update({"@" + key: value for key, value in data.get("tracked_prs", {}).items()})
+    selected = set(drafts or []) | {"@" + key for key in (keys or [])}
+    targets = [key for key, value in sorted(snapshot["prs"].items())
+               if isinstance(value, dict) and (not selected or key in selected)
+               and (force or value.get("state") in CHECKABLE)]
     groups = {}
-    for draft in drafts:
-        groups.setdefault(_check_group_key(snapshot["prs"][draft], adapters), []).append(draft)
+    for key in targets:
+        groups.setdefault(_check_group_key(snapshot["prs"][key], adapters), []).append(key)
     results = {}
-    if groups:
-        # 提交数等于唯一 PR 数，CHECK_ALL_WORKERS 仍是同时在查的 PR 上限。
-        with ThreadPoolExecutor(max_workers=CHECK_ALL_WORKERS) as pool:
-            futures = {pool.submit(_run_check, snapshot, members[0], adapters): members
-                       for members in groups.values()}
-            for future in as_completed(futures):
-                # _run_check 已把适配器异常归一成 unknown；这里仍不吞异常，交给 main 折 JSON。
-                members = futures[future]
-                group_result = future.result()
-                for draft in members:
-                    results[draft] = _spread_group_result(snapshot["prs"][draft], group_result)
-                # 组内按草稿键序打 row；行序仍是查询完成序（面板按 draft 覆盖，不看顺序）。
-                if json_lines:
-                    for draft in members:
-                        _print_json_line(_row_line(draft, results[draft]))
+    with ThreadPoolExecutor(max_workers=CHECK_ALL_WORKERS) as pool:
+        futures = {pool.submit(_run_check, snapshot, members[0], adapters): members for members in groups.values()}
+        for future in as_completed(futures):
+            members, result = futures[future], future.result()
+            for key in members:
+                results[key] = _spread_group_result(snapshot["prs"][key], result)
+                if on_row:
+                    on_row(_row_line(key, results[key]))
     checked = []
-    all_ok = True
-    for draft in drafts:  # 按草稿键排序输出，与并发完成顺序无关
-        entry, error, detail = results[draft]
-        if entry is None:
-            checked.append({"draft": draft, "ok": False, "state": "unknown",
-                            "error": error["code"]})
-            all_ok = False
-            continue
-        data["prs"][draft] = entry
-        item = {"draft": draft, "ok": error is None, "state": entry["state"]}
+    for key in targets:
+        entry, error, detail = results[key]
+        item = {"draft": key, "ok": error is None, "state": (entry or {}).get("state", "unknown")}
         if error:
             item["error"] = error["code"]
-            all_ok = False
+            item["message"] = error.get("message") or detail
+        if entry is not None:
+            if key.startswith("@"):
+                if not error:
+                    from evolve.proposal_delivery import verify_tracking
+                    entry = verify_tracking(root, entry)
+                data["tracked_prs"][key[1:]] = entry
+            else:
+                data["prs"][key] = entry
         checked.append(item)
     try:
-        digest = save_ledger(root, data, expect_sha=before)
+        digest = save_ledger(root, data, expect_sha=before if before is not None else "")
     except CasConflict as exc:
-        if json_lines:
-            _print_json_line(_done_line(ok=False, checked=checked,
-                                        error_code="E_CAS", message=str(exc)))
-            return EXIT_OK
-        return _fail("E_CAS", str(exc), extra={"checked": checked})
+        return {"ok": False, "checked": checked, "error": {"code": "E_CAS", "message": str(exc)}}
     except LedgerError as exc:
-        if json_lines:
-            _print_json_line(_done_line(ok=False, checked=checked,
-                                        error_code="E_LEDGER", message=str(exc),
-                                        write_failed=True))
-            return EXIT_OK
-        return _fail("E_LEDGER", str(exc), extra={"checked": checked, "write_failed": True})
-    if json_lines:
-        if all_ok:
-            _print_json_line(_done_line(ok=True, checked=checked,
-                                        ledger=data, sha256=digest))
-            return EXIT_OK
-        _print_json_line(_done_line(ok=False, checked=checked, ledger=data, sha256=digest,
-                                    error_code="E_CHECK_PARTIAL",
-                                    message="有 PR 状态没查到（见 checked）"))
-        return EXIT_OK
-    return _ok({"checked": checked, "ledger": data, "sha256": digest}, code=EXIT_OK) \
-        if all_ok else _fail("E_CHECK_PARTIAL", "有 PR 状态没查到（见 checked）",
-                             extra={"checked": checked, "ledger": data, "sha256": digest})
+        return {"ok": False, "checked": checked, "write_failed": True,
+                "error": {"code": "E_LEDGER", "message": str(exc)}}
+    payload = {"ok": all(item["ok"] for item in checked), "checked": checked, "ledger": data, "sha256": digest}
+    if not payload["ok"]:
+        payload["error"] = {"code": "E_CHECK_PARTIAL", "message": "有 PR 状态没查到（见 checked）"}
+    return payload
+
+
+def cmd_check_all(root, args) -> int:
+    lines = bool(getattr(args, "json_lines", False))
+    payload = refresh_records(root, drafts=getattr(args, "only_draft", None),
+        keys=getattr(args, "only_pr", None), force=bool(getattr(args, "only_pr", None)),
+        on_row=_print_json_line if lines else None)
+    if lines:
+        _print_json_line(dict(payload, type="done"))
+    else:
+        print(dump_json(payload), end="")
+    return EXIT_OK
 
 
 def cmd_list_platforms(root) -> int:

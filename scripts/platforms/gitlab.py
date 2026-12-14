@@ -48,7 +48,7 @@ def check(pr):
     repo = str((pr or {}).get("repo") or "")
     number = str((pr or {}).get("number") or "")
     if not repo or not number:
-        return {"state": "unknown", "detail": "缺 repo 或 number"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitLab 查询失败"}, "detail": "缺 repo 或 number"}
     try:
         proc = subprocess.run(
             ["glab", "mr", "view", number, "--repo", repo, "--json", "state"],
@@ -56,18 +56,18 @@ def check(pr):
             timeout=TIMEOUT_S,
         )
     except FileNotFoundError:
-        return {"state": "unknown", "detail": "找不到 glab 命令"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitLab 查询失败"}, "detail": "找不到 glab 命令"}
     except subprocess.TimeoutExpired:
-        return {"state": "unknown", "detail": f"glab 查询超时（{TIMEOUT_S}s）"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitLab 查询失败"}, "detail": f"glab 查询超时（{TIMEOUT_S}s）"}
     except OSError as exc:
-        return {"state": "unknown", "detail": f"glab 启动失败：{exc}"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitLab 查询失败"}, "detail": f"glab 启动失败：{exc}"}
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        return {"state": "unknown", "detail": detail[:500] or f"glab 退出码 {proc.returncode}"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitLab 查询失败"}, "detail": detail[:500] or f"glab 退出码 {proc.returncode}"}
     try:
         payload = json.loads(proc.stdout or "{}")
     except ValueError as exc:
-        return {"state": "unknown", "detail": f"glab 输出不是 JSON：{exc}"}
+        return {"state": "unknown", "error": {"code": "E_FETCH", "message": "GitLab 查询失败"}, "detail": f"glab 输出不是 JSON：{exc}"}
     return {"state": _state_of(payload), "detail": ""}
 
 

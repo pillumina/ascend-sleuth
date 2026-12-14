@@ -19,7 +19,7 @@ import { apply } from '../host/index.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const pluginDir = path.resolve(here, '..')
-const repo = path.resolve(pluginDir, '..', '..')
+const repo = path.resolve(option('--root', path.resolve(pluginDir, '..', '..')))
 
 function option(name, fallback) {
   const index = process.argv.indexOf(name)

@@ -116,14 +116,17 @@
       // 同一 PR 常覆盖多份草稿（一批决定提一个 PR）。查合入按 PR 合并查询后，
       // 列表行与详情要能看出「这几行是同一个 PR」，否则读者会以为每行各查一次。
       // 键与 `scripts/pr_status.py` 的 `_check_group_key` 同一套归一：repo 转小写、
-      // number 转字符串、url 去尾斜杠；脚本按该键并组查一次，界面按该键计份数。
+      // number 转字符串、host 归一；忽略 URL scheme、查询参数与路径大小写别名。
       const sedPrKey = (draft) => {
         const pr = draft && draft.pr
         if (!pr) return ''
         const repo = String(pr.repo || '').trim().toLowerCase()
         const number = pr.number === null || pr.number === undefined ? '' : String(pr.number).trim()
         const url = String(pr.url || '').trim().replace(/\/+$/, '')
-        if (url) return 'url|' + url + '|' + repo + '|' + number
+        if (url) {
+          const host = url.replace(/^[a-z]+:\/\//i, '').split('/')[0].toLowerCase()
+          return 'url|' + host + '|' + repo + '|' + number
+        }
         const platform = String(pr.platform || '').trim()
         return 'no-url|' + platform + '|' + repo + '|' + number
       }

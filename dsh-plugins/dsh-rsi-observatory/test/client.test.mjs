@@ -580,3 +580,74 @@ test('Proposal 来源入口携带完整来源，人工与归因无需搜索 Cand
   assert.ok(textOf(manual).includes('没有关联算法搜索候选'))
   assert.ok(textOf(attribution).includes('来源：归因建议'))
 })
+
+test('PR 追踪展示平台状态、独立验证结论和反查入口，刷新携带固定关联', async () => {
+  const { plugin } = loadPlugin()
+  const calls = []
+  let opened = ''
+  const tree = plugin.__test.PRTracking({ item: { proposalId: 'P-fixed', deliveries: [{
+    pr_key: 'PR-shared', url: 'https://github.com/test/repo/pull/7', number: 7, title: '缓存修改',
+    repo: 'test/repo', target_branch: 'main', state: 'merged', draft: false,
+    review: 'APPROVED', ci: 'success', conflict: false, match: true, validation_applicable: false,
+    base_sha: 'new-base', head_sha: 'fixed-head', proposal_ref: { base_rev: 'old-base' },
+    references: [{ kind: 'proposal', id: 'P-fixed', store: '/repo/runtime' }],
+    last_success_at: '2026-12-13T12:00:00Z', checked_at: '2026-12-13T12:00:00Z',
+  }] }, prep: async (action, payload) => { calls.push({ action, payload }); return { ok: true, deliveries: [] } },
+    onOpenProposal: id => { opened = id } })
+  const text = textOf(tree)
+  for (const label of ['缓存修改 #7', 'Merged', 'Ready for Review', 'APPROVED', 'CI：通过', '新基线尚未重新验证']) assert.ok(text.includes(label), label)
+  assert.ok(!text.includes('实验验证通过'))
+  const buttons = []
+  function walk(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (node.type === 'button') buttons.push(node)
+    walk(node.children)
+  }
+  walk(tree)
+  buttons.find(b => textOf(b) === '刷新此 PR').props.onClick()
+  buttons.find(b => textOf(b) === '查看 Proposal：P-fixed').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(opened, 'P-fixed')
+  assert.equal(calls[0].action, 'proposal-prs')
+  assert.equal(calls[0].payload.proposalId, 'P-fixed')
+  assert.equal(calls[0].payload.prKey, 'PR-shared')
+  assert.equal(calls[0].payload.refresh, true)
+})
+
+test('PR 查询失败保留平台状态并显示最后成功时间，缺失的扩展状态不推断', () => {
+  const { plugin } = loadPlugin()
+  const tree = plugin.__test.PRTracking({ item: { proposalId: 'P', deliveries: [{
+    url: 'https://gitlab.com/test/repo/-/merge_requests/1', number: 1, repo: 'test/repo', state: 'open',
+    match: null, validation_applicable: null, last_error: { message: 'permission denied' },
+    last_success_at: '2026-12-13T12:00:00Z',
+  }] } })
+  const text = textOf(tree)
+  for (const label of ['Open', 'Draft 状态未知', 'Review：未知', 'CI：未知', 'permission denied', '最后成功查询', '尚未确认']) assert.ok(text.includes(label), label)
+})
+
+test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出准确说明', () => {
+  let index = 0
+  const writes = []
+  const item = PROPOSALS[0]
+  const React = { ...makeReact(), useState(value) {
+    const slot = index++
+    const overrides = { 0: 'detail', 2: item.proposalId, 3: 'E-2', 7: item }
+    return [Object.hasOwn(overrides, slot) ? overrides[slot] : value, next => writes.push([slot, next])]
+  } }
+  const { plugin } = loadPlugin({}, React)
+  const tree = plugin.__test.ProposalPanel({ proposals: [item] })
+  let tracking
+  function walk(node) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (node.type === plugin.__test.PRTracking) tracking = node
+    walk(node.children)
+  }
+  walk(tree)
+  assert.ok(tracking)
+  tracking.props.onOpenProposal(item.proposalId)
+  assert.ok(!writes.some(([slot, value]) => slot === 3 && value === ''))
+  const empty = plugin.__test.ProposalList({ proposals: [], emptyText: '没有符合所选 PR 状态的提案。' })
+  assert.ok(textOf(empty).includes('没有符合所选 PR 状态'))
+})

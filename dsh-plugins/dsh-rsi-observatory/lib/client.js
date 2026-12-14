@@ -1650,7 +1650,7 @@ window.__ModuleLoader__.load({
     function ProposalList(props) {
       const proposals = props.proposals || []
       if (!proposals.length) {
-        return h(Empty, { text: '还没有提案快照。先在「生成提案」里让 Agent 产生一个，或跑一次验证实验。' })
+        return h(Empty, { text: props.emptyText || '还没有提案快照。先在「生成提案」里让 Agent 产生一个，或跑一次验证实验。' })
       }
       return h('div', null, proposals.map(function (item) {
         const selected = props.selectedId === item.proposalId
@@ -1673,6 +1673,7 @@ window.__ModuleLoader__.load({
               h('span', { class: 'rsi-meta' }, ' ' + String(item.versionCount || 0) + ' 个版本'))),
           h('div', { class: 'rsi-meta' }, item.proposalId + ' · ' + (item.headline || '未记录改动')),
           item.problem ? h('div', { class: 'rsi-hint' }, '问题：' + item.problem) : null,
+          (item.deliveries || []).map(function (p) { return h('a', { key: p.url, class: 'rsi-tag', href: p.url, target: '_blank', rel: 'noreferrer', onClick: function (e) { e.stopPropagation() } }, 'PR #' + p.number + ' · ' + (p.state || 'unknown')) }),
           h('div', { class: 'rsi-meta' },
             '目标：' + dash(item.target) + ' · 区域：' + dash(item.component)
             + ' · 最近记录：' + formatAt(item.at))),
@@ -1700,6 +1701,49 @@ window.__ModuleLoader__.load({
       return original === actual ? '尚未实验验证' : '新基线尚未重新验证'
     }
 
+    function PRTracking(props) {
+      const [history, setHistory] = React.useState(props.item.deliveries || [])
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState('')
+      React.useEffect(function () { setHistory(props.item.deliveries || []) }, [props.item])
+      function refresh(key) {
+        setBusy(true); setError('')
+        props.prep('proposal-prs', { proposalId: props.item.proposalId, refresh: true, prKey: key }).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, 'PR 查询失败'))
+          setHistory(data.deliveries || []); setError(data.warning || '')
+          if (props.onRefresh) props.onRefresh()
+        }).catch(function (failure) { setError(String(failure.message || failure)) }).finally(function () { setBusy(false) })
+      }
+      return h('section', { class: 'rsi-card', 'aria-label': 'PR 追踪' },
+        h('div', { class: 'rsi-between' }, h('h3', { class: 'rsi-h3' }, 'PR 追踪'),
+          h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { refresh() } }, busy ? '正在查询…' : '刷新 PR 状态')),
+        error || props.item.prWarning ? h(ErrorBox, { message: error || props.item.prWarning }) : null,
+        !history.length ? h('p', { class: 'rsi-hint' }, '暂无 PR 关联。已有历史交付记录可通过刷新登记。') : null,
+        history.map(function (item) {
+          const confirmed = item.match === true || item.match === false
+          const validation = confirmed ? deliveryValidationText(item) || '原实验结论仍适用' : '修改一致性与验证适用性尚未确认'
+          return h('article', { key: item.url, class: 'rsi-fold' },
+            h('div', { class: 'rsi-row' },
+              h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, (item.title || 'PR') + ' #' + item.number),
+              h(Pill, null, { open: 'Open', merged: 'Merged', closed: 'Closed', unknown: 'Unknown' }[item.state] || 'Unknown'),
+              h('span', null, item.draft === true ? 'Draft' : item.draft === false ? 'Ready for Review' : 'Draft 状态未知'),
+              h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { refresh(item.pr_key) } }, '刷新此 PR')),
+            h('p', { class: 'rsi-meta' }, 'Review：' + (item.review || '未知') + ' · CI：' + ({ success: '通过', failure: '失败', pending: '进行中', none: '无检查' }[item.ci] || '未知')),
+            h('p', { class: 'rsi-hint' }, validation),
+            item.last_error ? h(ErrorBox, { message: '查询失败：' + (item.last_error.message || item.last_error.code) + '；最后成功查询：' + formatAt(item.last_success_at) }) : null,
+            item.artifact_error || item.assessment_error ? h(ErrorBox, { message: item.artifact_error || item.assessment_error }) : null,
+            h('details', null, h('summary', null, '版本与关联详情'),
+              h('p', null, '目标：' + item.repo + ' → ' + (item.target_branch || '分支未知')),
+              h('p', null, '合入冲突：' + (item.conflict === true ? '存在' : item.conflict === false ? '无' : '未知')),
+              h('p', { class: 'rsi-meta' }, '最近查询：' + formatAt(item.attempted_at || item.checked_at) + ' · 最后成功：' + formatAt(item.last_success_at)),
+              h('p', { class: 'rsi-meta' }, 'Head：' + (item.head_sha || '未知') + '\nBase：' + (item.base_sha || '未知')),
+              h('p', null, '修改与 Proposal：' + (item.match === true ? '一致' : item.match === false ? '已变化，需要重新验证' : '尚未确认')),
+              (item.references || []).filter(function (r) { return r.kind === 'proposal' }).map(function (r) {
+                return h('button', { class: 'rsi-btn', key: r.store + r.id, onClick: function () { if (props.onOpenProposal) props.onOpenProposal(r.id) } }, '查看 Proposal：' + r.id)
+              })))
+        }))
+    }
+
     function ProposalDelivery(props) {
       const [result, setResult] = React.useState(null)
       const [preview, setPreview] = React.useState(null)
@@ -1708,13 +1752,14 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [repo, setRepo] = React.useState('')
       const [number, setNumber] = React.useState('')
-      const [headSha, setHeadSha] = React.useState('')
+      const [prUrl, setPrUrl] = React.useState('')
       function act(action, payload) {
         setBusy(true); setError('')
         return props.prep(action, Object.assign({ proposalId: props.item.proposalId }, payload || {}))
           .then(function (data) {
             if (!data || data.ok === false) throw new Error(errorText(data, '交付准备失败'))
             setResult(data)
+            if ((data.delivery || data.existing) && props.onRefresh) props.onRefresh()
             return data
           }).catch(function (e) { setError(String(e.message || e)); return null })
           .finally(function () { setBusy(false) })
@@ -1731,9 +1776,7 @@ window.__ModuleLoader__.load({
           setForm(values); inspect(values)
         })
       }
-      const delivery = (result && (result.delivery || result.existing)) || props.item.delivery
       const plan = preview && preview.plan
-      const validationText = deliveryValidationText(delivery)
       return h('div', null,
         h('div', { class: 'rsi-row' },
           h('button', { class: 'rsi-btn rsi-primary', onClick: props.onVerify }, '验证提案'),
@@ -1741,10 +1784,6 @@ window.__ModuleLoader__.load({
           h('button', { class: 'rsi-btn', onClick: props.onDerive }, '派生新提案')),
         error ? h(ErrorBox, { message: error }) : null,
         result && result.warning ? h(ErrorBox, { message: result.warning }) : null,
-        delivery && delivery.url ? h('p', { class: 'rsi-banner' },
-          h('a', { href: delivery.url, target: '_blank', rel: 'noreferrer' }, '查看已有 PR #' + delivery.number),
-          ' · ' + (delivery.state || '') + ' · ' + (delivery.head_sha || delivery.headRefOid || ''),
-          validationText ? ' · ' + validationText : '') : null,
         form ? h('details', { class: 'rsi-fold', open: !plan },
           h('summary', null, '修改目标或 PR 说明'),
           h('div', { class: 'rsi-form-grid' },
@@ -1783,8 +1822,8 @@ window.__ModuleLoader__.load({
           h('details', { class: 'rsi-fold' }, h('summary', null, '手动关联已有 PR'),
             h('input', { class: 'rsi-input', placeholder: 'owner/repo', value: repo, onChange: function (e) { setRepo(e.target.value) } }),
             h('input', { class: 'rsi-input', placeholder: 'PR 编号', value: number, onChange: function (e) { setNumber(e.target.value) } }),
-            h('input', { class: 'rsi-input', placeholder: '完整 head commit', value: headSha, onChange: function (e) { setHeadSha(e.target.value) } }),
-            h('button', { class: 'rsi-btn', onClick: function () { act('proposal-delivery', { repo: repo, number: Number(number), headSha: headSha }) } }, '核对并关联 PR'))))
+            h('input', { class: 'rsi-input', placeholder: 'PR / MR 链接（也可填写上面的 GitHub 仓库与编号）', value: prUrl, onChange: function (e) { setPrUrl(e.target.value) } }),
+            h('button', { class: 'rsi-btn', onClick: function () { act('proposal-delivery', { repo: repo, number: Number(number), url: prUrl }) } }, '核对并关联 PR'))))
     }
 
     function ProposalDetail(props) {
@@ -1856,6 +1895,7 @@ window.__ModuleLoader__.load({
     function ProposalPanel(props) {
       const proposals = props.proposals || []
       const [mode, setMode] = React.useState(props.initialMode || 'list')
+      const [prFilter, setPrFilter] = React.useState('all')
       const [selectedId, setSelectedId] = React.useState(props.initialProposalId || '')
       const [selectedEventId, setSelectedEventId] = React.useState(props.initialEventId || '')
       const [compareWith, setCompareWith] = React.useState('baseline')
@@ -1905,7 +1945,7 @@ window.__ModuleLoader__.load({
 
       function selectProposal(id) {
         setSelectedId(id)
-        setSelectedEventId('')
+        if (id !== selectedId) setSelectedEventId('')
         setCompareWith('baseline')
         setCompareResult(null)
         setMode('detail')
@@ -2004,10 +2044,22 @@ window.__ModuleLoader__.load({
         body = h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, '提案一览'),
           h('p', { class: 'rsi-hint' }, '名称取 Summary 第一行；点开看记录里的真实版本，不按时间编造父子关系。'),
+          h('div', { class: 'rsi-row' },
+            h('label', null, 'PR 状态 ', h('select', { class: 'rsi-select', value: prFilter, onChange: function (e) { setPrFilter(e.target.value) } },
+              [['all', '全部'], ['open', 'Open'], ['merged', 'Merged'], ['closed', 'Closed'], ['unknown', 'Unknown'], ['none', '未关联']].map(function (v) { return h('option', { key: v[0], value: v[0] }, v[1]) }))),
+            h('button', { class: 'rsi-btn', disabled: busy === 'prs', onClick: function () {
+              setBusy('prs'); setError('')
+              props.prep('proposal-prs', { refresh: true }).then(function (data) {
+                if (!data || data.ok === false) throw new Error(errorText(data, 'PR 查询失败'))
+                setError(data.warning || ''); if (props.onRefresh) props.onRefresh()
+              }).catch(function (failure) { setError(String(failure.message || failure)) }).finally(function () { setBusy('') })
+            } }, busy === 'prs' ? '正在刷新…' : '批量刷新 PR')),
+          error ? h(ErrorBox, { message: error }) : null,
           props.proposalsError
             ? h(ErrorBox, { message: props.proposalsError })
             : h(ProposalList, {
-              proposals: proposals, selectedId: selectedId, detail: detail,
+              emptyText: prFilter === 'all' ? undefined : '没有符合所选 PR 状态的提案。',
+              proposals: proposals.filter(function (item) { const prs = item.deliveries || []; return prFilter === 'all' || (prFilter === 'none' ? !prs.length : prs.some(function (p) { return p.state === prFilter })) }), selectedId: selectedId, detail: detail,
               selectedEventId: selectedEventId,
               onSelect: selectProposal,
               onVersion: function (eventId) { openCompare(eventId) },
@@ -2093,9 +2145,11 @@ window.__ModuleLoader__.load({
       } else if (mode === 'detail') {
         body = h('div', null,
           detail && detail.proposalId === selectedId ? h(ProposalDelivery, { key: selectedId, item: detail, prep: props.prep,
+            onRefresh: props.onRefresh,
             onVerify: function () { if (props.onVerify) props.onVerify(detail) },
             onDerive: function () { setForm({ name: detail.name, requirement: '', target: detail.target, component: detail.component, attributionId: '', proposalId: detail.proposalId }); setMode('generate') },
           }) : null,
+          detail && detail.proposalId === selectedId ? h(PRTracking, { key: 'prs-' + selectedId, item: detail, prep: props.prep, onRefresh: props.onRefresh, onOpenProposal: function (id) { selectProposal(id); setMode('detail') } }) : null,
           detail && detail.proposalId === selectedId ? h(CandidateSource, { key: 'source-' + selectedId, item: detail, prep: props.prep, onOpenCandidate: props.onOpenCandidate }) : null,
           h(ProposalDetail, { item: (detail && detail.proposalId === selectedId) ? detail : current }))
       } else {
@@ -2790,7 +2844,7 @@ window.__ModuleLoader__.load({
 
     plugin.__test = {
       TABS, Page, ExplorePanel, AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
-      ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, CandidateSource, SearchCandidates, DiffView, diffFiles, SampleChecks,
+      ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, PRTracking, CandidateSource, SearchCandidates, DiffView, diffFiles, SampleChecks,
       AgentAction, AgentStatus, ScoringCard, Tip, Field, deliveryValidationText,
       decisionLabel, decisionTone, statusLabel, purposeLabel, roleLabel, targetLabel, gapLabel,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,

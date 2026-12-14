@@ -3219,20 +3219,50 @@ def action_proposal_export(root, base, payload):
             "instruction": command, "body": str(body), "validation": validation}
 
 
+def action_proposal_prs(root, base, payload):
+    import _pr_status as prs
+    from evolve.proposal_delivery import tracked_deliveries
+    pid = payload.get("proposalId")
+    if pid:
+        _proposal_for_validation(base, payload)
+    history = tracked_deliveries(root, base, pid, register=bool(payload.get("refresh")))
+    warning = None
+    if payload.get("refresh"):
+        keys = list({item["pr_key"] for item in history if item.get("pr_key")})
+        requested = payload.get("prKey")
+        if requested:
+            if requested not in keys:
+                return {"ok": False, "errors": ["PR 不属于所选提案"]}
+            keys = [requested]
+        if keys:
+            result = prs.refresh_records(root, keys=keys, force=True)
+            warning = "部分 PR 查询失败，已保留上次确认的状态。" if not result.get("ok") else None
+        history = tracked_deliveries(root, base, pid)
+    return {"ok": True, "deliveries": history, "warning": warning,
+            "ledgerPath": str(prs.ledger_path(root))}
+
+
 def action_proposal_delivery(root, base, payload):
-    from evolve.proposal_engine import proposal_from_record, delivery_status
-    from evolve.store import open_store
+    from evolve.proposal_engine import proposal_from_record
+    from evolve.proposal_delivery import register_delivery, tracked_deliveries
+    import _pr_status as prs
     try:
         row, recorded = _proposal_for_validation(base, payload)
         proposal = proposal_from_record(recorded)
-        repo, number, head = payload.get("repo"), int(payload.get("number", 0)), payload.get("headSha")
-        if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or number < 1 or not re.fullmatch(r"[0-9a-fA-F]{40,64}", str(head)):
-            raise ValueError("请填写 owner/repo、PR 编号和完整 head commit")
-        delivery = dict(delivery_status(root, proposal, head), repo=repo, number=number,
-                        url=f"https://github.com/{repo}/pull/{number}")
-        open_store(base).append("archive", {"delivery": delivery}, proposal_id=proposal.id)
-        return {"ok": True, "delivery": delivery}
-    except Exception as exc:
+        repo, number = payload.get("repo"), int(payload.get("number") or 0)
+        url = payload.get("url") or (f"https://github.com/{repo}/pull/{number}" if repo and number > 0 else "")
+        key = prs.track_pr(root, url, {"kind": "proposal", "id": proposal.id, "store": str(Path(base).resolve())})
+        refreshed = prs.refresh_records(root, keys=[key], force=True)
+        live = prs.load_ledger(root)["tracked_prs"][key]
+        saved = register_delivery(root, base, proposal.id, {
+            "repo": live["repo"], "number": live["number"], "url": live["url"],
+            "head_sha": live.get("head_sha"), "base_sha": live.get("base_sha"),
+            "target_branch": live.get("target_branch"),
+            "proposal_ref": {"id": proposal.id, "base_rev": proposal.artifact["base_rev"],
+                             "patch_sha256": proposal.artifact["sha256"]}})
+        return {"ok": True, "delivery": tracked_deliveries(root, base, proposal.id)[-1],
+                "warning": (live.get("last_error") or {}).get("message") if not refreshed.get("ok") else None}
+    except (ValueError, OSError, prs.LedgerError) as exc:
         return {"ok": False, "errors": ["PR 关联失败：" + str(exc)]}
 
 
@@ -3526,6 +3556,7 @@ ACTIONS = {
     "proposal-import": action_proposal_import,
     "proposal-export": action_proposal_export,
     "proposal-delivery": action_proposal_delivery,
+    "proposal-prs": action_proposal_prs,
     "validation-package": action_validation_package,
     "validation-packages": action_validation_packages,
     "validation-package-load": action_validation_package_load,

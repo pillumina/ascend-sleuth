@@ -7,8 +7,8 @@
 2. **目标推荐**：已保存目标 → 当前分支上游 → 唯一远端 → 不猜，顺序与理由都固定。
 3. **平台适配器**：清单坏不抛、缺 token 标 available:false；YAML 适配器的 map/normalize
    用内置样例自检；exec 适配器 import 时不跑子进程。
-4. **查询失败也留痕**：无适配器/无 token 时写 `state: unknown`、`source: platform`、
-   `checked_at`，不删旧 PR；错误码与退出码符合契约。
+4. **查询失败也留痕**：保留已有确认值和成功查询时间；从未确认过时显示 unknown，
+   保存失败原因和尝试时间，不删旧 PR；错误码与退出码符合契约。
 
 不联网：HTTP 只在 monkeypatch 掉 `urlopen` 的用例里走一次，其余只测 map/normalize。
 """
@@ -1559,6 +1559,35 @@ class LogLockTest(unittest.TestCase):
             self.assertFalse(t2.is_alive())
             self.assertTrue(results.get("holder_locked"))
             self.assertTrue(results.get("waiter_locked"))
+
+
+
+class SharedReferenceTest(RepoCase):
+    def test_failed_refresh_keeps_confirmed_draft_state_and_metadata(self):
+        data = pr.empty_ledger()
+        data['prs']['old-draft'] = {'platform': 'missing', 'repo': 'owner/repo', 'number': 1,
+            'url': 'https://example.invalid/owner/repo/pull/1', 'state': 'open', 'source': 'platform',
+            'checked_at': 'confirmed', 'last_success_at': 'confirmed', 'ci': 'success', 'review': 'APPROVED'}
+        pr.save_ledger(self.repo, data)
+        code, result = run_cli('--root', str(self.repo), '--check', '--draft', 'old-draft')
+        self.assertEqual(code, 0)
+        self.assertFalse(result['ok'])
+        saved = pr.load_ledger(self.repo)['prs']['old-draft']
+        self.assertEqual(saved['state'], 'open')
+        self.assertEqual(saved['last_success_at'], 'confirmed')
+        self.assertEqual(saved['ci'], 'success')
+        self.assertEqual(saved['review'], 'APPROVED')
+        self.assertTrue(saved['last_error'])
+
+    def test_registration_and_batch_share_identity_across_url_aliases(self):
+        ref = {'kind': 'proposal', 'id': 'P-fixed', 'store': str(self.repo / '.s2-replay/evolve')}
+        first = pr.track_pr(self.repo, 'https://github.com/Owner/Repo/pull/12', ref)
+        second = pr.track_pr(self.repo, 'http://github.com/owner/repo/pull/12?tab=checks', ref)
+        self.assertEqual(first, second)
+        data = pr.load_ledger(self.repo)
+        self.assertEqual(data['prs'], {})
+        self.assertEqual(len(data['tracked_prs']), 1)
+        self.assertEqual(len(data['tracked_prs'][first]['references']), 1)
 
 
 if __name__ == "__main__":

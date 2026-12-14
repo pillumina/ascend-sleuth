@@ -11,6 +11,7 @@ from evolve import proposal_delivery as delivery
 from evolve.candidate import git, commit_rev, CandidateError
 from evolve.proposal_engine import proposal_from_record
 from evolve.store import RSIStore
+import _pr_status as prs
 from tests.self_evolution import test_proposal_git as git_fixture
 
 
@@ -21,6 +22,7 @@ class DeliveryTest(unittest.TestCase):
         self.addCleanup(helper.doCleanups)
         self.helper = helper
         self.root, self.base = helper.root, helper.base
+        helper.write(self.root, ".git/info/exclude", "postmortems/inbox/\n")
         record, self.work = helper.finish(helper.task())
         self.proposal = proposal_from_record(record)
         self.record = record
@@ -36,6 +38,8 @@ class DeliveryTest(unittest.TestCase):
         self.pushes = 0
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(delivery, "gh", side_effect=self.github).start()
+        mock.patch.object(prs, "exec_check", side_effect=lambda adapter, record: adapter["module"].details(
+            json.loads(self.github(self.root, "pr", "view", str(record["number"]))))).start()
         mock.patch.object(delivery, "git", side_effect=self.transport).start()
 
     def transport(self, root, *args, **kwargs):
@@ -70,7 +74,8 @@ class DeliveryTest(unittest.TestCase):
         if args[:2] == ("pr", "edit"):
             return ""
         if args[:2] == ("pr", "view"):
-            return json.dumps(self.prs[0])
+            number = int(str(args[2]).rstrip("/").rsplit("/", 1)[-1])
+            return json.dumps(next(p for p in self.prs if p["number"] == number))
         raise AssertionError(args)
 
     def preview(self, **values):
@@ -199,7 +204,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(len(self.prs), 1)
 
     def test_pr_base_race_never_reuses_old_validation(self):
-        RSIStore(self.base).append("experiment", {"proposal_ref": {"id": self.proposal.id}, "conclusion": {"decision": "accept"}}, proposal_id=self.proposal.id)
+        RSIStore(self.base).append("experiment", {"proposal_ref": {"id": self.proposal.id, "base_rev": self.proposal.artifact["base_rev"], "patch_sha256": self.proposal.artifact["sha256"]}, "conclusion": {"decision": "accept"}}, proposal_id=self.proposal.id)
         preview = self.preview()
         original = self.github
         def raced(root, *args):
@@ -245,13 +250,14 @@ class DeliveryTest(unittest.TestCase):
         self.assertNotEqual(existing["base_sha"], existing["proposal_ref"]["base_rev"])
 
     def test_existing_pr_head_changes_invalidate_validation(self):
-        RSIStore(self.base).append("experiment", {"proposal_ref": {"id": self.proposal.id}, "conclusion": {"decision": "accept"}}, proposal_id=self.proposal.id)
+        RSIStore(self.base).append("experiment", {"proposal_ref": {"id": self.proposal.id, "base_rev": self.proposal.artifact["base_rev"], "patch_sha256": self.proposal.artifact["sha256"]}, "conclusion": {"decision": "accept"}}, proposal_id=self.proposal.id)
         result = self.confirm(self.preview())
         self.assertTrue(result["delivery"]["validation_applicable"])
         self.prs[0]["headRefOid"] = "1" * 40
         existing = self.preview()["existing"]
-        self.assertFalse(existing["match"])
-        self.assertFalse(existing["validation_applicable"])
+        self.assertIsNone(existing["match"])
+        self.assertIsNone(existing["validation_applicable"])
+        self.assertTrue(existing["artifact_error"])
 
     def test_conflicting_patch_never_pushes(self):
         self.advance(conflict=True)
