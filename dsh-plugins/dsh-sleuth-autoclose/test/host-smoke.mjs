@@ -58,6 +58,26 @@ function cleanupTimers() {
   calls.length = 0
 }
 
+// 工作区写档位：写边界对齐到检出，不沿用部署默认的宿主 cwd。
+{
+  calls.length = 0
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
+  const ctx = fakeCtx()
+  const baseGet = ctx.get
+  ctx.get = (name) => {
+    if (name === 'sandboxPolicy') {
+      return { resolve: () => ({ mode: 'workspace-write', workspaceRoot: 'C:/elsewhere' }) }
+    }
+    return baseGet(name)
+  }
+  const plugin = apply(ctx, { enabled: true, repo: dir, checkOnStart: false })
+  await plugin.sweep()
+  assert.equal(calls[0].sandboxPolicy.mode, 'workspace-write')
+  assert.equal(calls[0].sandboxPolicy.workspaceRoot, dir)
+  cleanupTimers()
+  calls.length = 0
+}
+
 // 首次运行先 dry-run；面板确认后才带 --apply。
 {
   calls.length = 0

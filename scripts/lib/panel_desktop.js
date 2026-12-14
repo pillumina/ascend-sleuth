@@ -16,12 +16,18 @@ const { spawn, spawnSync } = require('node:child_process')
 
 const REPO = path.resolve(__dirname, '..', '..')
 
-// 默认装的五个包。spec 是仓库内目录，artifacts 是必须存在的产物（缺了说明生成器没跑）。
+// 默认装的六个包。spec 是仓库内目录，artifacts 是必须存在的产物（缺了说明生成器没跑）。
+// dsh-sleuth-autoclose 单独登记：面板包不再代插它的行，它自己的 patch 插自己的行。
 const PANEL_PACKAGES = [
   {
     name: 'dsh-sleuth-panels',
     spec: 'dsh-plugins/dsh-sleuth-panels',
     artifacts: ['lib/index.js', 'lib/client.js'],
+  },
+  {
+    name: 'dsh-sleuth-autoclose',
+    spec: 'dsh-plugins/dsh-sleuth-autoclose',
+    artifacts: ['lib/index.js'],
   },
   {
     name: 'dsh-sleuth-vllm-kb',

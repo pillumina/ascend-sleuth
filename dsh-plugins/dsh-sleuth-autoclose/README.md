@@ -19,19 +19,18 @@ ascend-sleuth 的自动收尾插件。装在 DSH profile 里，常驻运行：�
 
 ## 装
 
-本插件是 `dsh-sleuth-panels` 的依赖，随面板包一起安装。用户只装面板；面板「自动收尾」页的开关就是启用/停用，停止功能不用卸载。
+本插件是独立 bundle，装它才会插入它的插件行；面板包不代插。面板「自动收尾」页只是开关与读数。
 
-### 随面板装
+### 默认安装
 
-1. 打开左侧栏「插件」页，点「添加插件 / 从本地安装」。
-2. 粘贴**面板包**的绝对路径 `<仓库>/dsh-plugins/dsh-sleuth-panels`。这个包会带上 `dsh-sleuth-autoclose`；不要单独粘本目录。
+1. `node scripts/panel_install.js --all` 一次装六个包，含本插件。
+2. 走插件页时粘贴本目录的绝对路径 `<仓库>/dsh-plugins/dsh-sleuth-autoclose`。
 3. 界面提示需要重启时，完全退出 DSH 再打开。打开「自动收尾」页，开关默认关；打开开关才开始定时，关掉就停，不需要卸载。
 4. 首轮只做预览，面板点「确认并执行」后才会真正移草稿、删评估与快照（见「首次运行」）。
-5. 卸载面板会一起移除本插件。不要单独卸载 `dsh-sleuth-autoclose`，否则面板页会失去后台任务。
 
-### 只调试本插件（开发）
+### 单独换装（开发）
 
-面板包已经带本插件；下面两条仅在单独调试插件时用，生产安装不需要。
+下面两条在单独换装或调试时用：
 
 ```
 plugin_manager install_bundle(target: '<本目录绝对路径>')
@@ -86,12 +85,12 @@ plugin_manager remove_bundle(target: 'dsh-sleuth-autoclose')
 
 - 每次运行调 `groom_sweep --repo <检出> --apply --fetch --source plugin --json`。
 - 失败时 `lastSummary` 取具体草稿的 `status`/`reason`（如「收尾失败：<draft>：…」），并写 `lastFailure`；面板「待本地处理」显示失败状态与原因。没有 `sweep-log` 的失败（记录文件锁、Python、shell）由面板用状态文件兜底。
-- shell 的权限档位取发现检出所用会话的档位（与面板的 `readPolicy(session)` 一致）：会话是完全权限就不走沙箱，工作区写档位下受沙箱限制；没有会话时退回部署默认。插件不硬编码 workspace-write。
+- shell 的权限档位取发现检出所用会话的档位（与面板的 `readPolicy(session)` 一致）：会话是完全权限就不走沙箱，工作区写档位下受沙箱限制；没有会话时退回部署默认。插件不硬编码 workspace-write。工作区写时写边界落在主检出上，部署默认根不覆盖检出时也能写 `.groom`。
 - 结果由 sweep 自己写 `.groom/sweep-log.jsonl`；插件另写运行状态
   `.groom/autoclose-state.json`，面板读这两份。
 - 连续失败 3 次自动暂停（`paused`），避免每天刷同一错误；恢复用 `resume` 或配置
   `resume: true`。
-- 找不到检出或 Python 不算失败，状态里写原因；发现后最迟 30 秒内补跑。
+- 找不到检出或 Python 不算失败，状态里写原因；检出每 30 秒重找一次，解释器探测失败后逐次退避（最长 5 分钟）再试，发现后补跑。
 - 有 `note`（如「无事可做」）时照常返回成功。
 
 ## 恢复暂停

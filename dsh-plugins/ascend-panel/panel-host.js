@@ -902,8 +902,9 @@ return {
           ? Number(status.intervalHours) * 60
           : NaN)
       return {
+        // 状态文件缺失时不能当成「开」：插件没加载时界面看着开、实际没有定时器。
         enabled: typeof file.enabled === 'boolean'
-          ? file.enabled : status.enabled !== false,
+          ? file.enabled : status.enabled === true,
         intervalMinutes: Math.max(1, Math.min(10080,
           Number.isFinite(fileValue) ? fileValue
             : (Number.isFinite(statusMinutes) ? statusMinutes : 1440))),

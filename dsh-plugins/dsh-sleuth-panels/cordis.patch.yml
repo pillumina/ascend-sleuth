@@ -8,15 +8,11 @@
 #
 # lib/index.js 与 lib/client.js 是生成物（scripts/build_panel_bundle.js），勿手改。
 #
-# 自动收尾插件 dsh-sleuth-autoclose 是面板包的依赖，随面板一起装；面板开关只启用/停用定时器，
-# 不需要单独安装或卸载这个插件。config 是首次安装的默认值，面板保存后以
+# 自动收尾插件 dsh-sleuth-autoclose 是独立 bundle，自己的 patch 插自己的行，这里不代插。
+# 代插会让这一行绑定到本包的 package.json 解析（DSH 0.2.3-alpha.2 起的 bundle 行取包规则），
+# 而本包以 link: 装进 profile 时它的 node_modules 是空的，行会停在「启用但未激活」。
+# 面板开关只启用/停用定时器；config 是首次安装的默认值，面板保存后以
 # postmortems/inbox/.groom/autoclose-config.json 为准。
 - insert:
     - id: dsh-sleuth-panels
       name: 'dsh-sleuth-panels'
-    - id: dsh-sleuth-autoclose
-      name: 'dsh-sleuth-autoclose'
-      config:
-        enabled: false
-        intervalMinutes: 1440
-        runOnStart: true
