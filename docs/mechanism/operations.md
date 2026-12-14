@@ -111,7 +111,7 @@
 | 评审一项改进 | `python3 scripts/ev_measure.py <卡号> --run --record`（PASS 写进卡的 `measure_evidence`；会改 tracked 卡，在 worktree 里跑并随 PR 提交） |
 | 查看算法适配器 | `python3 scripts/evolve.py experiment list`；按 target 解析用 `experiment resolve --target skill` |
 | 查看搜索循环 | `python3 scripts/evolve.py loop list`；`loop show --loop <搜索循环名>` |
-| 跑搜索循环或多臂实验 | `loop init/next/apply/result`；`experiment arms init/next/apply/result` |
+| 跑搜索循环或多组对照实验 | `loop init/next/apply/result`；`experiment arms init/next/apply/result` |
 | 看完整 metrics 体检 | `python3 scripts/evolve.py health --json`（只读；`--check` 有 fail 退出 1，broken 退出 2；不带 `--check` 的读数命令仍退出 0，与 `metrics_health.py` 一致） |
 | 记录一个 baseline 提案 | `python3 scripts/evolve.py experiment propose --target skill --component <组件> --summary <一句话>`（只写本地实验记录，不跑模型、不合入） |
 | 查看本地实验记录 | `python3 scripts/evolve.py experiment records --limit 10` |

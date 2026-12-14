@@ -58,7 +58,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | 变量 | 用途 | 主要读取处 |
 |---|---|---|
 | `SLEUTH_TRACE` / `SLEUTH_OUT` / `SLEUTH_INPUT` | runner 传给被测 agent 的单次输入/输出路径 | `agent_adapter.py`、`stage_runner.py`、`smoke_runner.py` |
-| `SLEUTH_SAMPLE_ID` / `SLEUTH_SHORT_ID` / `SLEUTH_ARM` / `SLEUTH_STAGE` | 当前样本、短 id、对照臂与 stage 名 | 同上 |
+| `SLEUTH_SAMPLE_ID` / `SLEUTH_SHORT_ID` / `SLEUTH_ARM` / `SLEUTH_STAGE` | 当前样本、短 id、对照组与 stage 名 | 同上 |
 | `SLEUTH_AGENT_CMD` | `agent=command` 模式下的外部命令 | `agent_adapter.py` |
 | `SLEUTH_DSH_BIN` | DSH CLI 路径（默认取 PATH 或安装目录） | `agent_adapter.py`、`judge_adapter.py` |
 | `SLEUTH_DSH_ALLOW_STORED` | 允许用已存凭据跑 headless | `agent_adapter.py` |
@@ -83,3 +83,4 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 5. 有 `--json` 就给键级测试；有判定逻辑就把纯函数拆出来单测。外网/交互型在文件头写 `manual-only` 与验证方式。
 6. 在 `docs/` 或脚本头注释里写清「什么时候用它」；被 skill 或 CI 调用就同步更新引用。
 7. 跑 `python3 -m unittest discover tests` 与 `python3 scripts/check_test_portability.py`；新增文档登记进 `docs/_manifest.yaml` 后跑 `python3 scripts/build_docs_index.py`。
+8. 改 `.github/workflows/kb-checks.yml` 后跑 `python3 scripts/check_workflow_paths.py`——它断言 workflow 级 `paths:`（粗网）盖得住细网的每条 `emit` 规则：粗网不命中则整个 workflow 不起，job 里的 `if:` 没有机会求值，对应的门静默不跑。

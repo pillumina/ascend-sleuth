@@ -191,7 +191,7 @@ BASELINE_LOOP = LoopSpec(
     ),
     factory=_baseline_factory,
     params={},
-    description="对照臂：只评 seed，不提案、不选新候选。",
+    description="对照组：只评 seed，不提案、不选新候选。",
     state_schema="baseline-control-v1",
     restore=BaselineLoop.from_dict,
 )

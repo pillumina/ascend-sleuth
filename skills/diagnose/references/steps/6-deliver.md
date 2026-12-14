@@ -3,6 +3,9 @@
 > **何时读**：命中候选要给结论、或深度排查出结果收尾时（必读）。
 > **完成判据**：`status` / `summary` / 报告（全路；域流程附录声明不出报告的域跳过，见域包 `flow.md`）/ `feedback` / `severity` / `fix_emitted` / `sediment_candidates` 齐；有日志材料时 `failure_process` 已写（无日志不写）；报告前源码分析已走完或写明拿不到的原因；trace 收尾字段（`ended_at` / `stop_reason`）写齐。
 > **本步产出**：定位报告、`feedback` 债与回报指令、`sediment_candidates`、收尾后的 trace。
+> **标题截断的依据**：读侧视图的 title 多为长复句、且多数不含句号，按句号截等于不截，
+> 只能按字数截；40 字是折中。数字随库变，此处不写死——要复核跑
+> `python3 scripts/index_counts.py --titles`。
 
 - `status: resolved`（**含义是"已收尾"，不是"已修好"**：根因定位明确、fix 或明确的下一步已给出）`| escalated | unknown`；收尾方式缺省记 `root_cause`，只有规避已验证、根因未定位时用 `--kind workaround` 并写 `ending.note`（规避措施与仍缺的证据）；fix 是否在用户环境生效不写 status，写 `feedback.outcome`（词表见 `trace-status.yaml`；命中单由给 fix 时挂的 `pending` 起，有人回报后再追加 `feedback` 事件改值）
 - 写 `traces/<session_id>.yaml`（每并发诊断一文件，含完整 trace），status 到收尾态后留在 `traces/`（gitignored）；沉淀状态写 `sedimented`
@@ -36,7 +39,9 @@
 1. **结论先行**——先说当前判断与下一步；根因未锁定就写尚不能确定，不补一个根因或开关。
 2. **依据链**——每条结论 → 支撑它的证据/检查结果，**逐条标强度**：`已验证`（本轮实际执行过）/`推测`（依赖推断、未直接验证）/`数据`（历史积累，非本轮判断）。
    命中 case 时，把「命中 case / 路由依据 / 排除链 / 匹配症状 / 版本匹配 / 历史表现」作为**本段的子清单**列出，不另起一段：
-   - **命中 case 的 id 与分数必写**：`<CASE-ID>`（索引里的 score `<score>`）——它是工程师回溯知识库、以及反馈回收的锚点，**不要省**。历史解决 / 误诊计数不住在 case 里，要看就去条目使用记录的生成物（`metrics/entry-activity/<部署>.yaml`）按 id 取；
+   - **命中 case 的 id、中文标题与分数必写**：`<CASE-ID>`（<标题>，索引里的 score `<score>`）——id 是工程师回溯知识库、以及反馈回收的锚点，**不要省**；标题取读侧视图里的 `title` 原值（过长截到 40 字加省略号），**不要自造**——与库对不上，读者按它去查会查不到。
+     两者一起给：只给 id 等于把读者送去查表，标题让他不查表就知道这条讲什么。
+     历史解决 / 误诊计数不住在 case 里，要看就去条目使用记录的生成物（`metrics/entry-activity/<部署>.yaml`）按 id 取。
    - 排除链要给出检查明细；材料没给的如实标"未提供"，**不写"已验证"**；
    - 版本匹配按软匹配规则（compat 不符只降排序分数）；历史表现标为「数据」。
 3. **修复方案**——说明由谁在哪执行、检查目的、预期结果与失败后怎么走；给精确命令或 diff 要点 + `rollback` + side-effect（需重启 / 需升级驱动等）+ **应用后如何验证生效**。

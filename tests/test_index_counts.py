@@ -29,6 +29,47 @@ CASE = """cases:
 """
 
 
+
+
+class TitleLengthsTest(unittest.TestCase):
+    """title 长度分布的现算口径。
+
+    诊断对话输出要给命中 case 配中文标题，标题按什么断取决于它实际有多长、
+    有没有句号可断——这两个数随库变，所以现算（`scripts/index_counts.py --titles`），
+    不写进文档。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "knowledge").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_case(self, cid, title):
+        p = self.root / "knowledge" / "common" / "interrupt" / (cid + ".yaml")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        body = CASE.format(cid=cid, cat="interrupt")
+        body = body.replace("数字口径测试 " + cid, title)
+        p.write_text(body, encoding="utf-8")
+
+    def test_counts_length_and_period(self):
+        self.write_case("A-0", "短标题。")
+        self.write_case("A-1", "没有句号的标题")
+        self.write_case("A-2", "很" * 120 + "。")
+        d = IC.title_lengths(self.root)
+        self.assertEqual(d["total"], 3)
+        self.assertEqual(d["over_100"], 1)
+        # 只有「没有句号的标题」不含句号；另两条都带
+        self.assertEqual(d["without_period"], 1)
+        self.assertEqual(d["max"], 121)
+
+    def test_empty_knowledge_base(self):
+        d = IC.title_lengths(self.root)
+        self.assertEqual(d["total"], 0)
+        self.assertEqual(d["max"], 0)
+
 class CountsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

@@ -3,14 +3,14 @@
 #
 # WikiSkill 式门控的数据/评分侧：候选改动（triage/quickly_check/case 等检索路由层
 # 组件）在 held-out selection 池上 baseline vs candidate 重放对照，严格提升才接受，
-# 否则回滚；结果留影响账本。设计文档 docs/mechanism/evaluation.md。
+# 否则回滚；结果留影响记录。设计文档 docs/mechanism/evaluation.md。
 #
 # 目录（本地运行件，gitignore）：.s2-replay/arena/
 #   pool-*.yaml         池清单：{name, split, role, absorption_rev, issues:[{id, expected_ns,
 #                       category, fix_ref, held_out, absorbed_case, non_diagnostic}]}
 #   stats-*.yaml        --stats 聚合输出（含吸收状态重判 absorption_recheck、可证伪性
 #                       ground_truth 条数、重放版本 replay_revs）
-#   impact.yaml         --gate 影响账本（append-only）
+#   impact.yaml         --gate 影响记录（append-only）
 # 单 issue 评分复用 .s2-replay/<issue>.result.yaml（S2 result schema：
 # namespace/category/hit_case/rc_match/route）。
 #
@@ -22,14 +22,14 @@
 #
 # 吸收状态在**运行期重判**，不是只在建池那一刻判一次：沉淀闭环会持续把答案写进
 # knowledge/，池里的样本随时可能从"没解决过"变成"答案已在库里"。这件事发生时，池测的
-# 就不再是检索能力而是背诵，而 --gate 会照常出判词。故 --stats 与 --gate 都按池文件里的
+# 就不再是检索能力而是背诵，而 --gate 会照常出结论。故 --stats 与 --gate 都按池文件里的
 # `absorption_rev` 重算一次吸收状态：
 #   - 指纹只覆盖**本池参与判定的每一行**，不覆盖整库的 case 实名集合。否则任何人加一条与
 #     样本无关的 case，池就整体算过期——而本仓的常态就是持续沉淀 case，门会长期拒绝出
-#     判词，最终被人绕过。真正决定池子还有效的只有一件事：这些样本行自己有没有被吸收。
+#     结论，最终被人绕过。真正决定池子还有效的只有一件事：这些样本行自己有没有被吸收。
 #   - 池文件没有该字段（旧池、手写池）时**不拦**，只报"新鲜度无法校验"，并把它记进 stats
-#     与账本。旧的应仍可判，而"没有校验"必须与"校验通过"可区分（诚实退化）。
-#   - 不新鲜时 --gate 不出判词、退出码 3、**不写账本**：账本里的复用计数不得被这种运行推高。
+#     与记录。旧的应仍可判，而"没有校验"必须与"校验通过"可区分（诚实退化）。
+#   - 不新鲜时 --gate 不出结论、退出码 3、**不写记录**：记录里的复用计数不得被这种运行推高。
 #
 # held_out（终判集）也在这一层落实：--stats 不把它的 result 计入任何指标，--gate 再从逐条
 # 向量里滤掉一次（挡住手写 stats 与旧版 stats）。此前该字段只出现在建池与结构校验里，
@@ -52,11 +52,11 @@
 #   - **重放版本留痕**：result 里没有"这次回放在哪份知识库上跑的"这句话，而一批结果常常跨若干
 #     次 git pull 才跑完（本轮实测：9 条结果跨 2 个版本），跨版本混算出来的分数前后不可比。
 #     现在 --stats 收集 result 里的 `kb_rev`（口径同 scripts/kb_rev.py：检出短 sha，脏工作区
-#     加后缀），写进 `stats["replay_revs"]`，多于一个版本时打印告警；--gate 把它记进账本。
+#     加后缀），写进 `stats["replay_revs"]`，多于一个版本时打印告警；--gate 把它记进记录。
 #
-# 退出码：0 = 判定成立并已写账本（accept / weak_accept / reject 都算"判定成立"——判词是
+# 退出码：0 = 判定成立并已写记录（accept / weak_accept / reject 都算"判定成立"——结论是
 # 数据，不是命令失败；把它报成非零会让"测量结果为否"和"测量没法做"混成一个信号）；
-# 1 = 读文件失败或池结构错；2 = 用法/输入问题（缺参、回归池）；3 = 池不新鲜或两侧没有已评分样本，判词作废。
+# 1 = 读文件失败或池结构错；2 = 用法/输入问题（缺参、回归池）；3 = 池不新鲜或两侧没有已评分样本，结论作废。
 #
 # 接受判据（v2：配对 + 复用折减）——**薄弱环节是接受者，不是提议者**。
 #   v1 的规则是"同一个小池子上分数涨了就接受"。反复对同一个池做接受决定，是一串不受控的
@@ -64,10 +64,10 @@
 #   就是 +6.25 个百分点，一次翻转即可判"提升"）。v2 改两处：
 #     ① **配对**：只比较同一批 issue 上方向不一致的对子（candidate 独家命中 b / baseline
 #        独家命中 c），做精确单侧检验；逐条向量由 --stats 写进 stats 文件。旧 stats（无
-#        向量）仍可判，但判词上限降为 weak_accept——没有配对证据就不算"数据门槛通过"。
+#        向量）仍可判，但结论上限降为 weak_accept——没有配对证据就不算"数据门槛通过"。
 #     ② **复用折减**：同一池的历次判定计入复用序号 k，判据阈值 α_eff = α/(k+1)。池内容
 #        变了（重新选样 = 换量尺）→ pool_hash 变 → 复用计数自动归零，跨纪元比对直接拒绝。
-#   判词三态，**只有 accept 才算门控通过**（其余情形不足以判 validated）：
+#   结论三态，**只有 accept 才算门控通过**（其余情形不足以判 validated）：
 #     accept       无回归 + 方向性提升 + 配对检验 p ≤ α_eff
 #     weak_accept  无回归 + 提升，但证据不足（p > α_eff，或缺逐条向量）
 #     reject       有回归 / 无提升 / 两池不可比
@@ -81,9 +81,9 @@
 #       聚合池内已有 result 的 issue → stats（命中/路由/结论一致，带分母 + 逐条向量 + 池哈希）
 #   python3 scripts/eval_arena.py --gate --baseline <stats-a.yaml> --candidate <stats-b.yaml> \
 #       [--component triage:xxx] [--candidate-ref EV-2026-014] [--alpha 0.1] [--note ...]
-#       配对判定（accept / weak_accept / reject），追加影响账本 impact.yaml
+#       配对判定（accept / weak_accept / reject），追加影响记录 impact.yaml
 #   python3 scripts/eval_arena.py --self-test
-#       复现判词（合成样本，无需本地池数据），失败非零退出
+#       复现结论（合成样本，无需本地池数据），失败非零退出
 #
 # 口径纪律：分数带分母；source: issue-replay；gate 判定是数据门槛，不替代人闸
 # （dual 级改动门控通过后仍按 kb/high-risk 双签）。α 与复用上限是**参数估计**，
@@ -120,7 +120,7 @@ def pool_path(root, arg):
 # ---------------------------------------------------------------- 池派生（从跟踪进仓的 S2 校准集）
 # 为什么需要它：池原本是"手工建、放本地"的（.s2-replay/ 是 gitignore 运行件），于是出现
 # 一种最尴尬的状态——**门控规则在跑、判据层却报"数据源缺失"，"已达成"那套读数在干净克隆上
-# 无法复核**（实测：声明里的池文件、stats、影响账本在检出里全都不存在，且与盘上的 result 零交集）。
+# 无法复核**（实测：声明里的池文件、stats、影响记录在检出里全都不存在，且与盘上的 result 零交集）。
 # 修法不是把本地件塞进仓，而是让池**可从已跟踪的数据机械重建**：S2 校准集（eval/issue-replay/*.yaml）
 # 本身带 issue/expected.namespace/category/fix_commit，正是池需要的字段。一条命令重建池 →
 # `--stats` 出分 → `--gate` 可用；且重建是确定性的，谁都能复核。
@@ -163,7 +163,7 @@ def absorption_rev(rows, idx, case_prefix="VLLM-ASC"):
     """池的吸收状态指纹：对本池每一行取"答案是否已进库"，逐行拼接后哈希。
 
     为什么不用整个知识库的 case 实名集合当指纹：那样任何人往库里加一条与本池样本无关的
-    case，池就整体算过期。本仓的常态就是持续沉淀 case，门会长期拒绝出判词，最后被人绕过。
+    case，池就整体算过期。本仓的常态就是持续沉淀 case，门会长期拒绝出结论，最后被人绕过。
     真正决定池子还有效的只有一件事：这些样本行自己有没有被吸收。指纹随本池行的增减而变是
     应该的（池内容哈希 pool_hash 也在管这件事），随库的无关增长而变是误报。
     """
@@ -307,7 +307,7 @@ def build_pool(root, source, name, split, only_scored, out, case_prefix="VLLM-AS
               f"（{'、'.join(str(it['id']) for it in nd_rows)}）")
     print(f"  回归池 {len(absorbed_rows)} 条（答案已进知识库，不参与 gate）→ {reg_p}")
     print(f"  吸收状态指纹 absorption_rev={rev_judgment}"
-          f"（--stats/--gate 会重判；对不上说明池已不新鲜，判词作废）")
+          f"（--stats/--gate 会重判；对不上说明池已不新鲜，结论作废）")
     if absorbed_rows:
         print(f"    吸收判据：knowledge/ 下存在 {case_prefix}-<issue>.yaml（case 实名，非正文提及）")
     if not prefixed:
@@ -361,7 +361,7 @@ def exact_mcnemar_ge(b, n):
 
 
 def reuse_index(records, pool_name, pool_hash, exclude_last=False):
-    """同一池（同名 + 同内容哈希）在本账本里已发生的判定次数 = 复用序号 k。
+    """同一池（同名 + 同内容哈希）在本记录里已发生的判定次数 = 复用序号 k。
 
     k 次复用意味着同一个池被用来做过 k 次接受决定；判定阈值按 α/(k+1) 折减。
     内容哈希不同（换池/重新选样）= 不同的量尺，各算各的。
@@ -376,7 +376,7 @@ def reuse_index(records, pool_name, pool_hash, exclude_last=False):
 
 
 def decide(base_stats, cand_stats, alpha_eff):
-    """判词三态。返回 dict（含读数，供账本与打印）。
+    """结论三态。返回 dict（含读数，供记录与打印）。
 
     无回归（命中/路由/结论均不降）是**必要条件**；提升用点估计判方向，用配对检验判证据。
     """
@@ -422,7 +422,7 @@ def decide(base_stats, cand_stats, alpha_eff):
         verdict, reason = "reject", ("有回归（命中/路由/结论之一下降）" if not no_regr
                                      else "无方向性提升（命中/路由均未上升）")
     elif paired is None:
-        verdict, reason = "weak_accept", "缺逐条向量，无法配对检验——判词上限为 weak_accept"
+        verdict, reason = "weak_accept", "缺逐条向量，无法配对检验——结论上限为 weak_accept"
     elif paired["p_value"] <= alpha_eff:
         verdict, reason = "accept", f"配对检验 p={paired['p_value']} ≤ α_eff={alpha_eff:.4f}"
     else:
@@ -539,7 +539,7 @@ def cmd_stats(root, pool_file):
             n_rev_absent += 1
         # result 文件有两套字段写法并存，两套都认——实测代价：只认旧写法时，盘上全部
         # result 的结论一致（root_cause_ok）读不到，rc_match 恒为 None，判定少一路证据、
-        # 账本里也看不出"没数据"和"结论不一致"的区别（诚实退化要求这两者可区分）。
+        # 记录里也看不出"没数据"和"结论不一致"的区别（诚实退化要求这两者可区分）。
         #   hit_case ↔ tier2_hit ；route ↔ routing_ok ；rc_match ↔ root_cause_ok
         route = str(r.get("route") or "")
         route_ok = bool(route == "ok") or bool(r.get("routing_ok")) \
@@ -548,7 +548,7 @@ def cmd_stats(root, pool_file):
         rc = r.get("rc_match", r.get("root_cause_ok"))
         if gt == "none":
             rc = None  # 无外部结论 = 没有真值：写没写结论都不进结论一致率
-        # 逐条向量：配对检验的输入。没有它，判定只能退回点估计（判词上限 weak_accept）。
+        # 逐条向量：配对检验的输入。没有它，判定只能退回点估计（结论上限 weak_accept）。
         # held_out 恒为 False：这一行只有非终判样本才会走到（上面的 continue），写出来是让
         # 读 stats 的人知道这个字段存在、且这里是它被排除的位置。
         stats["issues"].append({"id": str(it["id"]), "hit": bool(hit_ok),
@@ -627,7 +627,7 @@ def cmd_stats(root, pool_file):
     if recheck["checked"]:
         if recheck["stale"]:
             print(f"  ⚠ 吸收状态已变：指纹 {recheck['rev_pool']} → {recheck['rev_now']}，"
-                  f"新被吸收 {recheck['newly_absorbed']}——池已不新鲜，--gate 会拒绝出判词")
+                  f"新被吸收 {recheck['newly_absorbed']}——池已不新鲜，--gate 会拒绝出结论")
         else:
             print(f"  吸收状态未变（指纹 {recheck['rev_now']}）")
     else:
@@ -654,8 +654,8 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
             return 2
 
     # 运行期重判：池建好之后，沉淀闭环可能已经把某些样本的答案写进了知识库。此时这一池测的
-    # 是「背下来的题」而不是检索能力，而判词照样会出——所以拦在这里，并且**不写账本**：
-    # 账本里的复用计数不得被一次作废的运行推高，否则误判一次就永久收紧了阈值。
+    # 是「背下来的题」而不是检索能力，而结论照样会出——所以拦在这里，并且**不写记录**：
+    # 记录里的复用计数不得被一次作废的运行推高，否则误判一次就永久收紧了阈值。
     # 重算发生在判定时刻，不沿用 stats 里那份可能已过时的读数：沉淀可能正好落在
     # `--stats` 与 `--gate` 之间。
     idx = case_index(root)
@@ -667,7 +667,7 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
             print(f"eval_arena: {side} 的池已不新鲜——建池之后这些样本的答案进了知识库：\n"
                   f"  吸收状态指纹 {rc.get('rev_pool')} → {rc.get('rev_now')}\n"
                   f"  新被吸收的样本 id: {rc.get('newly_absorbed')}\n"
-                  f"  此时这一池测的是「背下来的题」，判词作废。重跑 --build-pool 与 --stats 再判。",
+                  f"  此时这一池测的是「背下来的题」，结论作废。重跑 --build-pool 与 --stats 再判。",
                   file=sys.stderr)
             return 3
         if not (rc and rc.get("checked")):
@@ -682,12 +682,12 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
         metrics = (s or {}).get("metrics") or {}
         if not any(_rate(metrics.get(key)) is not None
                    for key in ("hit", "route_ok", "rc_match")):
-            print(f"eval_arena: {side} 没有已评分样本——无法判定；本次不写影响账本。",
+            print(f"eval_arena: {side} 没有已评分样本——无法判定；本次不写影响记录。",
                   file=sys.stderr)
             return 3
 
     imp = root / IMPACT_REL
-    ledger = load(imp) if imp.exists() else {"_comment": "arena 影响账本（append-only）",
+    ledger = load(imp) if imp.exists() else {"_comment": "arena 影响记录（append-only）",
                                              "records": []}
     records = ledger.setdefault("records", [])
 
@@ -697,9 +697,9 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
     alpha_eff = alpha / (k + 1)
 
     res = decide(b, c, alpha_eff)
-    # 成本轴（可选）：两臂的花费由 scripts/session_cost.mjs 从会话日志读出。
-    # **它不改质量判词**——判词仍是配对检验那一条；成本只作为第二轴记录下来，
-    # 供人按「质量不降 且 花费下降」的合并规则读。把它并进判词要动 --self-test
+    # 成本指标（可选）：基线与候选两侧的花费由 scripts/session_cost.mjs 从会话日志读出。
+    # **它不改质量结论**——结论仍是配对检验那一条；成本只作为第二轴记录下来，
+    # 供人按「质量不降 且 花费下降」的合并规则读。把它并进结论要动 --self-test
     # 与 CI 的判据，属独立改动，不在这件里做。
     cost = None
     if cost_baseline is not None and cost_candidate is not None:
@@ -724,7 +724,7 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
         "candidate": dict(res["candidate"], file=str(candidate_file)),
         "paired": res["paired"],
         "verdict": res["verdict"],
-        "decision": res["verdict"],          # 旧字段名保留：面板/账本读法不变
+        "decision": res["verdict"],          # 旧字段名保留：面板/记录读法不变
         "rule": "配对（b/c 方向不一致对子）+ 复用折减 α/(k+1) + 无回归；只有 accept 算门控通过",
         "no_regression_scope": "arena-pool-only",
         "non_diagnostic_rows": {"baseline": len(b.get("non_diagnostic_rows") or []),
@@ -759,14 +759,14 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
     if cost:
         d = cost["delta_ratio"]
         trend = "降" if (d is not None and d < 1) else ("涨" if d is not None else "—")
-        print(f"  成本轴（不改上面的判词）: {cost['baseline_tokens']:,} → {cost['candidate_tokens']:,} tok"
+        print(f"  成本指标（不改上面的结论）: {cost['baseline_tokens']:,} → {cost['candidate_tokens']:,} tok"
               f"（{trend}{'' if d is None else f' {(d - 1) * 100:+.1f}%'}）")
         print("  合并读法：质量 accept 且花费下降 = 两轴都过；质量 accept 但花费没降 = 收益在质量不在成本；"
               "质量降了一律不留。")
         if not cost_note:
-            print("  提示：用 --cost-note 写清两臂的口径（分母是什么、哪个值），否则几个月后读不出这行数的含义。")
+            print("  提示：用 --cost-note 写清基线与候选的口径（分母是什么、哪个值），否则几个月后读不出这行数的含义。")
     if res["verdict"] != "accept":
-        print("  → 该判词**不构成**门控通过：不得据此把卡判 validated；"
+        print("  → 该结论**不构成**门控通过：不得据此把卡判 validated；"
               "补配对证据/扩池后重跑，或如实按 weak 记入卡。")
     nd = record["non_diagnostic_rows"]
     if nd["baseline"] or nd["candidate"]:
@@ -785,8 +785,8 @@ def cmd_gate(root, baseline_file, candidate_file, component, cand_ref, note, alp
                   f"（无外部结论）——已剔出结论一致率分母")
     print("  无回归范围：只校验本池指标不降（arena-pool-only）。golden 无回归由 "
           "python3 scripts/replay_golden.py 单独跑（要模型），本命令不执行。")
-    print(f"  账本追加 → {imp}")
-    # 退出码 0 = 判定成立且已写账本。reject 也是判定成立（判词是数据，不是命令失败）；
+    print(f"  记录追加 → {imp}")
+    # 退出码 0 = 判定成立且已写记录。reject 也是判定成立（结论是数据，不是命令失败）；
     # 把它报成非零会让「测量结果为否」和「测量没法做」混成同一个信号。
     return 0
 
@@ -806,7 +806,7 @@ def _mk(issues, pool="pool-val", split="selection", ph="h1"):
 
 
 def cmd_self_test():
-    """判词的可复现性检查：改动判据就要改这里，改不了就说明判据说不清。"""
+    """结论的可复现性检查：改动判据就要改这里，改不了就说明判据说不清。"""
     fails = []
 
     def expect(name, got, want):
@@ -837,7 +837,7 @@ def cmd_self_test():
     # ⑤ 无变化 → reject（"没变"不是"提升"）
     expect("无变化 → reject", decide(base, base, ALPHA_DEFAULT)["verdict"], "reject")
 
-    # ⑥ 缺逐条向量（旧 stats）→ 判词上限 weak_accept
+    # ⑥ 缺逐条向量（旧 stats）→ 结论上限 weak_accept
     old_b = {k: v for k, v in base.items() if k != "issues"}
     old_c = {k: v for k, v in cand4.items() if k != "issues"}
     expect("旧 stats 无向量 → weak_accept", decide(old_b, old_c, ALPHA_DEFAULT)["verdict"],
@@ -855,7 +855,7 @@ def cmd_self_test():
     expect("复用计数同哈希 = 2", reuse_index(recs, "pool-val", "h1"), 2)
     expect("换池内容哈希 → 复用归零", reuse_index(recs, "pool-val", "h3"), 0)
 
-    # ⑨ 端到端：真写一次账本，第二次判定复用序号 +1 且阈值收紧（链路可跑通，不只是纯函数）
+    # ⑨ 端到端：真写一次记录，第二次判定复用序号 +1 且阈值收紧（链路可跑通，不只是纯函数）
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -865,7 +865,7 @@ def cmd_self_test():
         f2.write_text(yaml.safe_dump(cand4, allow_unicode=True), encoding="utf-8")
         cmd_gate(root, f1, f2, "triage:demo", "EV-TEST-1", "", ALPHA_DEFAULT)
         led = load(root / IMPACT_REL)
-        expect("首次判定写入账本 verdict=accept", led["records"][0]["verdict"], "accept")
+        expect("首次判定写入记录 verdict=accept", led["records"][0]["verdict"], "accept")
         expect("首次复用序号 = 0", led["records"][0]["reuse_index"], 0)
         cmd_gate(root, f1, f2, "triage:demo", "EV-TEST-2", "", ALPHA_DEFAULT)
         led = load(root / IMPACT_REL)
@@ -884,12 +884,12 @@ def cmd_self_test():
                                 "rc_match": None, "held_out": True})
     r10 = decide(base, cand_held, ALPHA_DEFAULT)
     expect("held_out 行不进配对（共同向量仍 16 条）", r10["paired"]["n_common"], 16)
-    expect("  held_out 行也不改判词", r10["verdict"], "accept")
+    expect("  held_out 行也不改结论", r10["verdict"], "accept")
 
     if fails:
         print(f"\n--self-test：{len(fails)} 条断言失败")
         return 1
-    print("\n--self-test：全部断言通过（判词可复现）")
+    print("\n--self-test：全部断言通过（结论可复现）")
     return 0
 
 
@@ -957,7 +957,7 @@ def main():
     g.add_argument("--build-pool", dest="build_pool", action="store_true",
                    help="从已跟踪的 S2 校准集派生 arena 池（确定性、可复核）")
     g.add_argument("--self-test", dest="self_test", action="store_true",
-                   help="复现判词（合成样本；CI 跑它）")
+                   help="复现结论（合成样本；CI 跑它）")
     ap.add_argument("--baseline", default="", help="--gate: baseline stats yaml")
     ap.add_argument("--candidate", default="", help="--gate: candidate stats yaml")
     ap.add_argument("--component", default="", help="--gate: 目标组件（如 triage:xxx）")
@@ -976,11 +976,11 @@ def main():
                     help="--build-pool: 吸收判据用的 case 实名前缀（默认 VLLM-ASC，对应源校准集的框架）")
     ap.add_argument("--out", default="", help="--build-pool: 输出路径（默认 .s2-replay/arena/pool-<name>.yaml）")
     ap.add_argument("--cost-baseline", type=int, default=None,
-                    help="--gate: 基线臂花费（token，由 scripts/session_cost.mjs 读出；只记录，不改质量判词）")
+                    help="--gate: 基线侧花费（token，由 scripts/session_cost.mjs 读出；只记录，不改质量结论）")
     ap.add_argument("--cost-candidate", type=int, default=None,
-                    help="--gate: 候选臂花费（token，口径同上）")
+                    help="--gate: 候选侧花费（token，口径同上）")
     ap.add_argument("--cost-note", default="",
-                    help="--gate: 花费两臂的口径说明（分母是什么、取的是哪个值）")
+                    help="--gate: 花费的口径说明（分母是什么、取的是哪个值）")
     ap.add_argument("--root", default=".", help="仓库根目录（默认当前目录）")
     args = ap.parse_args()
     root = Path(args.root).resolve()

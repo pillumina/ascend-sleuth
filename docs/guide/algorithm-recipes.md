@@ -25,7 +25,7 @@ evolution:
 
 `recipe` 的值等于 `config/rsi/recipes/` 下的文件名去掉 `.yaml`。不用 `recipe` 时，才用 `experiment.loop` 直接指定算法。
 
-实验 spec 里也可以按臂选：
+实验 spec 里也可以按组选：
 
 ```yaml
 arms:
@@ -47,7 +47,7 @@ config/rsi/recipes/skillopt-fast.yaml
 
 例如把 `batch_size` 从 4 调到 2，直接改这个文件。不要改 `sleuth.config.yaml` 来放算法参数，那个文件只负责选 recipe。
 
-要临时覆盖、不想改 recipe，可以在实验 spec 的臂里写同名字段：
+要临时覆盖、不想改 recipe，可以在实验 spec 的组里写同名字段：
 
 ```yaml
 arms:

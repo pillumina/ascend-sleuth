@@ -45,6 +45,33 @@ def counts(root: Path) -> dict:
     return {"total": sum(c["count"] for c in cells), "cells": cells}
 
 
+def title_lengths(root: Path) -> dict:
+    """读侧视图 title 的长度分布 → {total, over_100, without_period, max, median}。
+
+    **为什么统计 title 长度**：诊断对话输出要给命中 case 配中文标题（见
+    `skills/diagnose/references/steps/6-deliver.md`），而标题截断按什么断，取决于
+    标题实际有多长、有没有句号可断——这两个数会随库变，所以现算，不写进文档。
+    """
+    ns = BI.collect(root)
+    titles = []
+    for ns_name in sorted(ns):
+        for cat in sorted(ns[ns_name]):
+            for c in ns[ns_name][cat]:
+                t = c.get("title") if isinstance(c, dict) else None
+                if t:
+                    titles.append(t)
+    lengths = sorted(len(t) for t in titles)
+    if not lengths:
+        return {"total": 0, "over_100": 0, "without_period": 0, "max": 0, "median": 0}
+    return {
+        "total": len(titles),
+        "over_100": sum(1 for n in lengths if n > 100),
+        "without_period": sum(1 for t in titles if "。" not in t),
+        "max": lengths[-1],
+        "median": lengths[len(lengths) // 2],
+    }
+
+
 def capacity_by_ns(data: dict) -> dict:
     """面板/体检脚本用的形状：{ns: {cat: {count}}}（一个格子一条）。
 
@@ -60,9 +87,18 @@ def capacity_by_ns(data: dict) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description="现算知识库结构数字（条数 / 逐格容量）")
     ap.add_argument("--json", action="store_true", help="机器读（含逐格 soft/hard 越界标志）")
+    ap.add_argument("--titles", action="store_true",
+                    help="只报 title 长度分布（诊断对话输出配中文标题时用）")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = ap.parse_args()
     data = counts(args.root.resolve())
+    if args.titles:
+        t = title_lengths(args.root.resolve())
+        print(f"title 总数：{t['total']}")
+        print(f"  超过 100 字：{t['over_100']}")
+        print(f"  整条不含句号：{t['without_period']}")
+        print(f"  最长：{t['max']} 字，中位：{t['median']} 字")
+        return 0
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False))
         return 0
