@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
     ]
 
     const PAGE_SIZE = 10
+    const HISTORY_PAGE_SIZE = 2
 
     const DECISION_LABEL = {
       accept: '通过', reject: '拒绝', insufficient: '证据不足',
@@ -1586,6 +1587,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [loading, setLoading] = React.useState(true)
+      const historyPager = usePager(history.results || [], HISTORY_PAGE_SIZE)
 
       function loadTraces() {
         setLoading(true)
@@ -1695,9 +1697,11 @@ window.__ModuleLoader__.load({
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, '历史归因结果'),
           (history.results || []).length
-            ? h('div', null, history.results.map(function (item) {
-              return h(AttributionResult, { key: item.id, result: item })
-            }))
+            ? h('div', null,
+              historyPager.items.map(function (item) {
+                return h(AttributionResult, { key: item.id, result: item })
+              }),
+              h(Paginator, { page: historyPager.page, pages: historyPager.pages, total: historyPager.total, setPage: historyPager.setPage }))
             : h(Empty, { text: '还没有导入过归因结果。' }),
           (history.errors || []).length ? h('ul', { class: 'rsi-list' }, history.errors.map(function (item) {
             return h('li', { key: item.id }, shortId(item.id) + '：' + item.error)

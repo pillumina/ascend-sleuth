@@ -739,3 +739,20 @@ test('提案一览只渲染当前页，翻页按钮带出页数', () => {
   assert.equal(rows.length, 10)
   assert.ok(textOf(tree).includes('第 1 / 2 页 · 共 12 条'))
 })
+
+test('历史归因结果两卡一页，后面的卡片不提前渲染', () => {
+  let index = 0
+  const results = Array.from({ length: 5 }, (_, i) => ({
+    id: 'A-' + i, summary: '归因 ' + i, createdAt: '2026-12-01T00:00:00Z', regions: [],
+  }))
+  const React = { ...makeReact(), useState(value) {
+    return [index++ === 2 ? { results, pending: [], errors: [] } : value, () => {}]
+  } }
+  const { plugin } = loadPlugin({}, React)
+  const tree = plugin.__test.AttributionPanel({ prep: async () => ({ ok: true, traces: [], results: [], pending: [] }) })
+  const text = textOf(tree)
+  assert.ok(text.includes('第 1 / 3 页 · 共 5 条'))
+  assert.ok(text.includes('归因 0'))
+  assert.ok(text.includes('归因 1'))
+  assert.ok(!text.includes('归因 2'))
+})
