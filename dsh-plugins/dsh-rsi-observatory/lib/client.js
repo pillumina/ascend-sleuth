@@ -2745,8 +2745,10 @@ window.__ModuleLoader__.load({
       const [restoreValidationPackage, setRestoreValidationPackage] = React.useState(null)
       const rpc = React.useMemo(function () { return makeRpc() }, [])
 
-      function prep(action, payload) {
-        return rpc('rsi-prep', { sessionId: sessionId, action: action, payload: payload || {} })
+      function prep(action, payload, refresh) {
+        return rpc('rsi-prep', {
+          sessionId: sessionId, action: action, payload: payload || {}, refresh: Boolean(refresh),
+        })
       }
 
       React.useEffect(function () {
@@ -2773,7 +2775,7 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         let alive = true
         setBootError('')
-        prep('bootstrap', {}).then(function (data) {
+        prep('bootstrap', {}, refreshTick > 0).then(function (data) {
           if (!alive) return
           if (data && data.ok) setBoot(data)
           else setBootError('准备数据读取失败')
@@ -2784,12 +2786,12 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         let alive = true
         setPrepsError('')
-        prep('preps', {}).then(function (data) {
+        prep('preps', {}, refreshTick > 0).then(function (data) {
           if (!alive) return
           if (data && data.ok) setPreps(data.preps || [])
           else setPrepsError('执行包列表读取失败')
         }).catch(function (failure) { if (alive) setPrepsError(String(failure.message || failure)) })
-        prep('validation-packages', {}).then(function (data) {
+        prep('validation-packages', {}, refreshTick > 0).then(function (data) {
           if (!alive) return
           if (data && data.ok) setValidationPackages(data.packages || [])
         }).catch(function () {})

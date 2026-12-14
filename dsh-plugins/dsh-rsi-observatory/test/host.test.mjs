@@ -240,6 +240,29 @@ test('rsi-prep 放行新的提案与验证动作', async () => {
   assert.equal(shell.calls.filter((call) => String(call.command).includes('rsi_prep.py')).length, 2)
 })
 
+test('只读准备动作在缓存窗口内复用，写动作后作废，refresh 绕过缓存', async () => {
+  const shell = makeShell((spec) => {
+    const command = String(spec.command)
+    if (command.includes('rsi_prep.py bootstrap')) return ok(JSON.stringify({ ok: true, loops: [] }))
+    if (command.includes('rsi_prep.py proposal-task')) return ok(JSON.stringify({ ok: true, taskId: 't1' }))
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const prepared = (name) => shell.calls.filter((call) => String(call.command).includes('rsi_prep.py ' + name)).length
+  const bootstrap = (extra) => post(registered[0], 'rsi-prep', Object.assign({
+    sessionId: 's1', action: 'bootstrap', payload: {},
+  }, extra || {}))
+  await bootstrap()
+  await bootstrap()
+  assert.equal(prepared('bootstrap'), 1, '同一窗口内只跑一次')
+  await post(registered[0], 'rsi-prep', { sessionId: 's1', action: 'proposal-task', payload: { name: 'x' } })
+  await bootstrap()
+  assert.equal(prepared('bootstrap'), 2, '写动作后缓存作废')
+  await bootstrap({ refresh: true })
+  assert.equal(prepared('bootstrap'), 3, 'refresh 绕过缓存')
+})
+
 test('rsi-prep 把 payload 写临时文件并调用准备脚本', async () => {
   const shell = makeShell((spec) => {
     if (String(spec.command).includes('rsi_prep.py bootstrap')) {

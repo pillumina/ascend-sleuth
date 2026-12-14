@@ -38,6 +38,11 @@ const PREP_ACTIONS = new Set([
   'validation-read', 'validation-finalize',
 ])
 const DEFAULT_CACHE_TTL_MS = 30000
+// 只读准备动作：同会话同参数在缓存窗口内复用，避免每次打开面板都重起 Python。
+const READ_PREP_ACTIONS = new Set([
+  'bootstrap', 'preps', 'validation-packages', 'validation-package-load', 'prep-load',
+  'traces', 'attributions', 'proposal-tasks', 'proposal-refs',
+])
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PYTHON_RE = /^[A-Za-z0-9._/\\-]+(?: -3)?$/
 const PYTHON_CANDIDATES = ['python3', 'python', 'py -3']
@@ -397,7 +402,13 @@ export function apply(ctx, config) {
     const action = payload && typeof payload.action === 'string' ? payload.action : ''
     const body = payload && payload.payload && typeof payload.payload === 'object'
       ? payload.payload : {}
-    return runPrep(sessionId, action, body)
+    if (!READ_PREP_ACTIONS.has(action)) {
+      const result = await runPrep(sessionId, action, body)
+      cache.clear()
+      return result
+    }
+    const key = 'prep:' + sessionId + ':' + action + ':' + JSON.stringify(body)
+    return cached(key, Boolean(payload && payload.refresh), () => runPrep(sessionId, action, body))
   }
 
   handlers.set('rsi-list', handleList)
