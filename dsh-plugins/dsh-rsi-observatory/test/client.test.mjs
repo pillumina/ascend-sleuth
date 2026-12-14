@@ -558,6 +558,10 @@ test('Candidate 原文与生成入口传递固定来源，关联入口打开对�
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(opened, 'P-version')
   assert.deepEqual(calls.map(c => c.action), ['candidate-read', 'candidate-proposal'])
+  for (const label of ['查看原文', '生成 Proposal', '查看已关联提案']) {
+    const target = buttons.find(b => textOf(b).startsWith(label))
+    assert.ok(target.props.class.split(' ').includes('rsi-btn-sm'), label)
+  }
   for (const call of calls) {
     assert.equal(call.payload.runId, 'EX/gepa')
     assert.equal(call.payload.candidateId, 'c1')

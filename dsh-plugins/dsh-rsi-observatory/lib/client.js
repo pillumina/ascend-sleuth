@@ -797,9 +797,10 @@ window.__ModuleLoader__.load({
           return h('div', { class: 'rsi-card', key: item.run_id + '/' + item.candidate_id },
             h('strong', null, item.candidate_id),
             h('p', { class: 'rsi-meta' }, item.run_id + ' · 搜索评分：' + (item.mean_score === null || item.mean_score === undefined ? '未知' : item.mean_score)),
-            h('button', { class: 'rsi-btn', disabled: busy || !item.text_digest, onClick: function () { act('candidate-read', item) } }, '查看原文'),
-            h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !item.text_digest, onClick: function () { act('candidate-proposal', item) } }, '生成 Proposal'),
-            (item.linkedProposals || []).map(function (p) { return h('button', { class: 'rsi-btn', key: p.id, onClick: function () { props.onOpenProposal(p.id) } }, '查看已关联提案：' + (p.summary || p.id)) }))
+            h('div', { class: 'rsi-row' },
+              h('button', { class: 'rsi-btn rsi-btn-sm', disabled: busy || !item.text_digest, onClick: function () { act('candidate-read', item) } }, '查看原文'),
+              h('button', { class: 'rsi-btn rsi-btn-sm rsi-primary', disabled: busy || !item.text_digest, onClick: function () { act('candidate-proposal', item) } }, '生成 Proposal'),
+              (item.linkedProposals || []).map(function (p) { return h('button', { class: 'rsi-btn rsi-btn-sm', key: p.id, onClick: function () { props.onOpenProposal(p.id) } }, '查看已关联提案：' + (p.summary || p.id)) })))
         }),
         candidate ? h('details', { class: 'rsi-fold', open: true }, h('summary', null, '原始 Candidate：' + candidate.candidateId),
           h('p', null, '算法：' + ((candidate.algorithm || {}).id || '未知') + ' · 搜索评分：' + (candidate.searchScore === null || candidate.searchScore === undefined ? '未知' : candidate.searchScore)),
