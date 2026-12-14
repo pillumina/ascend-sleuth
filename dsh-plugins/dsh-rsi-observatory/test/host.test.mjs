@@ -244,6 +244,8 @@ test('只读准备动作在缓存窗口内复用，写动作后作废，refresh 
   const shell = makeShell((spec) => {
     const command = String(spec.command)
     if (command.includes('rsi_prep.py bootstrap')) return ok(JSON.stringify({ ok: true, loops: [] }))
+    if (command.includes('rsi_prep.py effective')) return ok(JSON.stringify({ ok: true, params: {} }))
+    if (command.includes('rsi_prep.py proposal-prs')) return ok(JSON.stringify({ ok: true, deliveries: [] }))
     if (command.includes('rsi_prep.py proposal-task')) return ok(JSON.stringify({ ok: true, taskId: 't1' }))
     return undefined
   })
@@ -256,9 +258,25 @@ test('只读准备动作在缓存窗口内复用，写动作后作废，refresh 
   await bootstrap()
   await bootstrap()
   assert.equal(prepared('bootstrap'), 1, '同一窗口内只跑一次')
+  const effective = () => post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'effective', payload: { draft: { loop: 'gepa' } },
+  })
+  await effective()
+  await effective()
+  assert.equal(prepared('effective'), 1, '带 draft 参数的读动作同样复用')
+  const prs = (refresh) => post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'proposal-prs', payload: { proposalId: 'P-1', refresh },
+  })
+  await prs(false)
+  await prs(false)
+  assert.equal(prepared('proposal-prs'), 1, 'PR 查询在窗口内复用')
+  await prs(true)
+  assert.equal(prepared('proposal-prs'), 2, '动作参数里的 refresh 强制重查')
   await post(registered[0], 'rsi-prep', { sessionId: 's1', action: 'proposal-task', payload: { name: 'x' } })
   await bootstrap()
   assert.equal(prepared('bootstrap'), 2, '写动作后缓存作废')
+  await effective()
+  assert.equal(prepared('effective'), 2, '写动作也清掉带参数的读缓存')
   await bootstrap({ refresh: true })
   assert.equal(prepared('bootstrap'), 3, 'refresh 绕过缓存')
 })

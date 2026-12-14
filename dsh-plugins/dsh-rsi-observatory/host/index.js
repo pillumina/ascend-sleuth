@@ -42,6 +42,10 @@ const DEFAULT_CACHE_TTL_MS = 30000
 const READ_PREP_ACTIONS = new Set([
   'bootstrap', 'preps', 'validation-packages', 'validation-package-load', 'prep-load',
   'traces', 'attributions', 'proposal-tasks', 'proposal-refs',
+  'effective', 'seed-files', 'read', 'config-render', 'validate',
+  'materials', 'protocol', 'scenario-files', 'runs',
+  'candidate-read', 'proposal-candidate', 'proposal-compare', 'validation-read',
+  'proposal-prs', 'proposal-pr-defaults', 'proposal-pr-preview',
 ])
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PYTHON_RE = /^[A-Za-z0-9._/\\-]+(?: -3)?$/
@@ -329,13 +333,24 @@ export function apply(ctx, config) {
     }
     try {
       const value = await run()
-      cache.set(key, { expiresAt: now + cacheTtlMs, value })
+      remember(key, { expiresAt: now + cacheTtlMs, value })
       return value
     } catch (error) {
       // 失败同样按窗口复用（避免每次挂载都重跑一遍），但 refresh:true 能强制重试。
-      cache.set(key, { expiresAt: now + cacheTtlMs, error })
+      remember(key, { expiresAt: now + cacheTtlMs, error })
       throw error
     }
+  }
+
+  // 带 draft 的读请求每次编辑都会换 key；超过上限时先清过期项，再按插入顺序淘汰。
+  function remember(key, entry) {
+    cache.set(key, entry)
+    if (cache.size <= 200) return
+    const now = Date.now()
+    for (const [name, item] of cache) {
+      if (item.expiresAt <= now) cache.delete(name)
+    }
+    while (cache.size > 200) cache.delete(cache.keys().next().value)
   }
 
   async function handleList(payload) {
@@ -408,7 +423,8 @@ export function apply(ctx, config) {
       return result
     }
     const key = 'prep:' + sessionId + ':' + action + ':' + JSON.stringify(body)
-    return cached(key, Boolean(payload && payload.refresh), () => runPrep(sessionId, action, body))
+    const forceRefresh = Boolean(payload && payload.refresh) || Boolean(body && body.refresh)
+    return cached(key, forceRefresh, () => runPrep(sessionId, action, body))
   }
 
   handlers.set('rsi-list', handleList)
