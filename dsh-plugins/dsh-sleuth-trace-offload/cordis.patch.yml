@@ -1,0 +1,13 @@
+# ascend-sleuth Trace 外置插件（独立插件包）
+#
+# 形态：profile 级常驻插件。默认安装后功能开关（.local/settings.json 的 trace_offload.enabled）
+# 为 false，关闭时对主代理、提示词与现有 traces 流程零影响。
+#
+# 在 DSH Desktop 设置页「Trace 外置」可一键开启：
+#   - 主代理注入旁路指令，跳过 traces/ 读写与 trace_*.py 脚本；
+#   - 后台监听主会话 session/event，按 turn/end 或防抖定时器拉起 one-shot 子代理写 traces/。
+- insert:
+    - id: dsh-sleuth-trace-offload
+      name: 'dsh-sleuth-trace-offload'
+      config:
+        repo: ''

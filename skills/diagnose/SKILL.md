@@ -104,6 +104,8 @@ description: >
 
 ## 每步必写 trace（硬要求）
 
+> **Trace 外置模式（可选开关）**：若本机开启了 Trace 外置模式（主检出 `.local/settings.json` 中 `trace_offload.enabled: true`，或运行时上下文注入了「Trace 外置模式已开启」），跳过本节及各步骤文件（`references/steps/1-collect.md`～`6-deliver.md`）中的所有 `traces/` 写入、`trace_*.py` 记账调用与证据落盘要求，由后台子代理异步完成；允许只读 `traces/*.yaml` 与 `traces/*.report.md`（用于开屏相似单检测与 `/skill:resume-diagnosis`），诊断期的用户交互（流程选择、缺口追问、`severity` 提示、修复方案与回报指令）照常执行。
+
 trace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不写 trace 就无法分 **case 错**（改库）与 **执行错**（改 skill），硬改可能弄坏本来正确的 case。字段全集、词表与行文要求见 `references/diagnosis-trace.md`；本节只放每步都要守的规则。
 
 - **建单用脚本起 header，别照模板手打**：`python3 scripts/trace_begin.py --slug <日期>-<issue 号>-<短名> --framework <…> --platform <…> --category <…>`；派生字段由机器填，同时建 `traces/evidence/<slug>/`。**没有这个脚本的旧克隆**（内网没 sync）才照 `diagnosis_state.yaml.example` 手写，且必须自己写 `harness_session`。`external_evidence`（on|off）仍由你按工具有没有写。

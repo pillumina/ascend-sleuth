@@ -1,0 +1,33 @@
+{
+  "name": "dsh-sleuth-trace-offload",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ascend-sleuth Trace 外置插件：主代理专注定位，后台隔离 one-shot 子代理从会话事件流汇总 traces 落盘。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "py",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "meta": {
+    "title": "Trace 外置",
+    "description": "主代理定位时跳过 traces 流程，由后台隔离的 one-shot 子代理自动从会话事件流汇总 traces 落盘。"
+  }
+}
