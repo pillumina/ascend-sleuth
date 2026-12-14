@@ -2139,6 +2139,18 @@ _MS._run_no_pipe = no_fallback`)
         const picked = await mod.pickCwdFromSessions('sess-1')
         expect('本会话是能跑面板的检出时不被常驻包检出根取代', picked === byScript, String(picked))
       }
+      // ⑪ 会话列表里另有能跑面板的检出（多 clone/worktree）：仍跟会话列表，不被插件检出根取代
+      {
+        const mod = await buildCwd(fsStub, sessionsStub([emptyLike, otherScript]), byScript)
+        const picked = await mod.pickCwdFromSessions()
+        expect('列表里有能跑面板的检出时不被常驻包检出根取代', picked === otherScript, String(picked))
+      }
+      // ⑫ 本会话 cwd 不是检出、列表里另有可跑检出：仍按会话列表，不跳到插件检出根
+      {
+        const mod = await buildCwd(fsStub, sessionsStub([otherScript], emptyLike), byScript)
+        const picked = await mod.pickCwdFromSessions('sess-1')
+        expect('本会话 cwd 不可跑时先看会话列表，不先跳插件检出根', picked === otherScript, String(picked))
+      }
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
@@ -2239,6 +2251,22 @@ _MS._run_no_pipe = no_fallback`)
         expect('自演进页：本会话是能跑看板的检出时不被常驻包检出根取代',
           (await mod.resolveCwd('sess-1')) === otherBoardRoot, String(await mod.resolveCwd('sess-1')))
         expect('知识库同步：本会话是能跑同步的检出时不被常驻包检出根取代',
+          (await mod.resolveSyncCwd('sess-1')) === otherBoardRoot, String(await mod.resolveSyncCwd('sess-1')))
+      }
+      // ⑧ 会话列表里另有能跑看板/同步的检出：两套解析仍跟会话列表，不被插件检出根取代
+      {
+        const mod = await buildEvCwd(fsStub, sessionsStub([emptyLike, otherBoardRoot]), boardRoot)
+        expect('自演进页：列表里有能跑看板的检出时不被常驻包检出根取代',
+          (await mod.resolveCwd(null)) === otherBoardRoot, String(await mod.resolveCwd(null)))
+        expect('知识库同步：列表里有能跑同步的检出时不被常驻包检出根取代',
+          (await mod.resolveSyncCwd(null)) === otherBoardRoot, String(await mod.resolveSyncCwd(null)))
+      }
+      // ⑨ 本会话 cwd 不是检出、列表里另有可跑检出：两套解析仍按会话列表，不跳到插件检出根
+      {
+        const mod = await buildEvCwd(fsStub, sessionsStub([otherBoardRoot], emptyLike), boardRoot)
+        expect('自演进页：本会话 cwd 不可跑时先看会话列表，不先跳插件检出根',
+          (await mod.resolveCwd('sess-1')) === otherBoardRoot, String(await mod.resolveCwd('sess-1')))
+        expect('知识库同步：本会话 cwd 不可跑时先看会话列表，不先跳插件检出根',
           (await mod.resolveSyncCwd('sess-1')) === otherBoardRoot, String(await mod.resolveSyncCwd('sess-1')))
       }
     } finally {

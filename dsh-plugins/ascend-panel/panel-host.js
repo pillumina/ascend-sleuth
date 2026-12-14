@@ -8,6 +8,7 @@ return {
     const sandboxPolicySvc = ctx.get('sandboxPolicy')
     // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
     // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库。
+    // 它排在会话列表之后：会话里有可跑的检出时仍跟会话，都没有本仓检出时才用它。
     // 热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
     const pluginRoot = (() => {
       try {
@@ -93,8 +94,8 @@ return {
     // **不能取"列表里第一个带 cwd 的"**（2026-11-03 实测）：同一台机器上还有别的工作区，DSH 默认工作区
     // 留下过一个空会话、在会话列表里排在前面——取第一个会把面板钉到那个空目录，表现为「诊断记录为空」
     // 与「体检脚本 can't open file」（整页面板与侧边栏入口都不带会话上下文，全走这条兜底）。
-    // 现在的顺序：本会话 cwd（能跑面板就先用它）→ 常驻包自己的检出（整页无会话时靠它）
-    // → 会话列表里第一个能跑面板的 → 本会话 cwd → 列表第一个。
+    // 现在的顺序：本会话 cwd（能跑面板就先用它）→ 会话列表里第一个能跑面板的
+    // → 常驻包自己的检出（会话列表里没有本仓时靠它）→ 本会话 cwd → 列表第一个。
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
       try {
@@ -128,11 +129,11 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeSleuthRoot(direct)) return direct
-      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       const list = sessionCwds()
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c
       }
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       return direct || (list.length ? list[0] : undefined)
     }
     async function rawCwdOf(sessionId) {

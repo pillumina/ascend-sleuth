@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:595f03c24fdc)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:894811fa8f34)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:497cb95ed089)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:b79f95a1e57d)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:595f03c24fdc) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:497cb95ed089) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -145,6 +145,7 @@ return {
     const sandboxPolicySvc = ctx.get('sandboxPolicy')
     // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
     // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库。
+    // 它排在会话列表之后：会话里有可跑的检出时仍跟会话，都没有本仓检出时才用它。
     // 热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
     const pluginRoot = (() => {
       try {
@@ -157,7 +158,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.25'
+    const PANEL_VERSION = '0.11.26'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -230,8 +231,8 @@ return {
     // **不能取"列表里第一个带 cwd 的"**（2026-11-03 实测）：同一台机器上还有别的工作区，DSH 默认工作区
     // 留下过一个空会话、在会话列表里排在前面——取第一个会把面板钉到那个空目录，表现为「诊断记录为空」
     // 与「体检脚本 can't open file」（整页面板与侧边栏入口都不带会话上下文，全走这条兜底）。
-    // 现在的顺序：本会话 cwd（能跑面板就先用它）→ 常驻包自己的检出（整页无会话时靠它）
-    // → 会话列表里第一个能跑面板的 → 本会话 cwd → 列表第一个。
+    // 现在的顺序：本会话 cwd（能跑面板就先用它）→ 会话列表里第一个能跑面板的
+    // → 常驻包自己的检出（会话列表里没有本仓时靠它）→ 本会话 cwd → 列表第一个。
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
       try {
@@ -265,11 +266,11 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeSleuthRoot(direct)) return direct
-      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       const list = sessionCwds()
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c
       }
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       return direct || (list.length ? list[0] : undefined)
     }
     async function rawCwdOf(sessionId) {
@@ -4270,7 +4271,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:894811fa8f34) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b79f95a1e57d) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -4296,7 +4297,8 @@ return {
     const fsSvc = ctx.get('fs')
     // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
     // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库，知识库页就报
-    // 「读不到同步状态」。热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
+    // 「读不到同步状态」。它排在会话列表之后：会话里有可跑的检出时仍跟会话，
+    // 都没有本仓检出时才用它。热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
     const pluginRoot = (() => {
       try {
         const root = ctx.get('sleuthRepoRoot')
@@ -4336,7 +4338,6 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeBoardRoot(direct)) return direct
-      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeBoardRoot(pluginRoot)) return pluginRoot
       // 整页面板没有会话上下文（sessionId 为空）→ 退到"会话列表里能跑看板的那一个"。
       // **不能取第一个带 cwd 的**：DSH 默认工作区留下过一个空会话、在会话列表里排在前面，取第一个
       // 会把脚本路径算到那个空目录（2026-11-03 实测：`python3 scripts/ev_board_data.py` 报 can't open file）。
@@ -4344,6 +4345,8 @@ return {
       for (const c of list) {
         if (c !== direct && await looksLikeBoardRoot(c)) return c
       }
+      // 会话列表里没有能跑看板的检出时，再用常驻包自己的检出根（整页无会话时靠它）。
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeBoardRoot(pluginRoot)) return pluginRoot
       return direct || (list.length ? list[0] : undefined)
     }
 
@@ -4565,11 +4568,12 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeSleuthRoot(direct)) return direct
-      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       const list = sessionCwds()
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c
       }
+      // 会话列表里没有本仓检出时，再用常驻包自己的检出根（整页无会话时靠它）。
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       return direct || (list.length ? list[0] : undefined)
     }
 
