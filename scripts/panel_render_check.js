@@ -2052,11 +2052,14 @@ _MS._run_no_pipe = no_fallback`)
       //   byScript → 有 scripts/metrics_health.py、没有 knowledge/
       //   byKnowledge → 有 knowledge/、没有 scripts/
       const byScript = path.join(tmpRoot, 'by-script')
+      const otherScript = path.join(tmpRoot, 'other-script')
       const byKnowledge = path.join(tmpRoot, 'by-knowledge')
       const scriptsOnly = path.join(tmpRoot, 'scripts-without-entry')
       const emptyLike = path.join(tmpRoot, 'empty-workspace')
       fs.mkdirSync(path.join(byScript, 'scripts'), { recursive: true })
       fs.writeFileSync(path.join(byScript, 'scripts', 'metrics_health.py'), '')
+      fs.mkdirSync(path.join(otherScript, 'scripts'), { recursive: true })
+      fs.writeFileSync(path.join(otherScript, 'scripts', 'metrics_health.py'), '')
       fs.mkdirSync(path.join(byKnowledge, 'knowledge'), { recursive: true })
       // 有 scripts/ 但没有体检入口：判据要查到文件，不能退化成"目录存在"
       fs.mkdirSync(path.join(scriptsOnly, 'scripts'), { recursive: true })
@@ -2070,10 +2073,10 @@ _MS._run_no_pipe = no_fallback`)
         list: () => cwds.map(cwd => ({ header: { cwd } })),
         get: () => (directCwd ? { header: { cwd: directCwd } } : null),
       })
-      const buildCwd = async (fsArg, sessionsArg) => {
-        const factory = new Function('fs', 'sessions',
+      const buildCwd = async (fsArg, sessionsArg, rootArg) => {
+        const factory = new Function('fs', 'sessions', 'pluginRoot',
           'return (async () => {\n' + cwdFnSrc + '\nreturn { pickCwdFromSessions }\n})()')
-        return await factory(fsArg, sessionsArg)
+        return await factory(fsArg, sessionsArg, rootArg)
       }
 
       // ① 列表里空工作区排在前面：必须挑能跑面板的那个（事故形状）
@@ -2118,6 +2121,24 @@ _MS._run_no_pipe = no_fallback`)
         const picked = await mod.pickCwdFromSessions()
         expect('没有会话服务：返回 undefined（不猜目录）', picked === undefined, String(picked))
       }
+      // ⑧ 整页无会话：常驻包把检出根交给面板，列表为空时也能定位仓库
+      {
+        const mod = await buildCwd(fsStub, sessionsStub([]), byScript)
+        const picked = await mod.pickCwdFromSessions()
+        expect('没有会话时用常驻包自己的检出根', picked === byScript, String(picked))
+      }
+      // ⑨ 会话都在不能跑面板的目录：不被它们带走，仍用常驻包检出根
+      {
+        const mod = await buildCwd(fsStub, sessionsStub([emptyLike]), byScript)
+        const picked = await mod.pickCwdFromSessions()
+        expect('只有不能跑面板的会话时用常驻包检出根', picked === byScript, String(picked))
+      }
+      // ⑩ 本会话本身就是能跑面板的检出：仍以本会话优先
+      {
+        const mod = await buildCwd(fsStub, sessionsStub([emptyLike], byScript), otherScript)
+        const picked = await mod.pickCwdFromSessions('sess-1')
+        expect('本会话是能跑面板的检出时不被常驻包检出根取代', picked === byScript, String(picked))
+      }
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
@@ -2137,18 +2158,25 @@ _MS._run_no_pipe = no_fallback`)
       }
       return null
     }
-    const evFnSrc = ['sessionCwds', 'looksLikeBoardRoot', 'resolveCwd'].map(grabFn).filter(Boolean).join('\n')
-    expect('能从 ev-panel host 源文件抽出 sessionCwds / looksLikeBoardRoot / resolveCwd',
+    const evFnSrc = ['sessionCwds', 'looksLikeBoardRoot', 'resolveCwd', 'looksLikeSleuthRoot', 'resolveSyncCwd']
+      .map(grabFn).filter(Boolean).join('\n')
+    expect('能从 ev-panel host 源文件抽出会话与同步两套工作区解析函数',
       /function sessionCwds/.test(evFnSrc) && /function looksLikeBoardRoot/.test(evFnSrc)
-      && /function resolveCwd/.test(evFnSrc))
+      && /function resolveCwd/.test(evFnSrc) && /function looksLikeSleuthRoot/.test(evFnSrc)
+      && /function resolveSyncCwd/.test(evFnSrc))
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sleu-ev-cwd-'))
     try {
       const boardRoot = path.join(tmpRoot, 'board-root')
+      const otherBoardRoot = path.join(tmpRoot, 'other-board-root')
       const scriptsOnly = path.join(tmpRoot, 'scripts-without-board-script')
       const emptyLike = path.join(tmpRoot, 'empty-workspace')
       fs.mkdirSync(path.join(boardRoot, 'scripts'), { recursive: true })
       fs.writeFileSync(path.join(boardRoot, 'scripts', 'ev_board_data.py'), '')
+      fs.writeFileSync(path.join(boardRoot, 'scripts', 'pr_status.py'), '')
+      fs.mkdirSync(path.join(otherBoardRoot, 'scripts'), { recursive: true })
+      fs.writeFileSync(path.join(otherBoardRoot, 'scripts', 'ev_board_data.py'), '')
+      fs.writeFileSync(path.join(otherBoardRoot, 'scripts', 'pr_status.py'), '')
       fs.mkdirSync(path.join(scriptsOnly, 'scripts'), { recursive: true })
       fs.mkdirSync(emptyLike, { recursive: true })
       const fsStub = {
@@ -2160,10 +2188,10 @@ _MS._run_no_pipe = no_fallback`)
         list: () => cwds.map(cwd => ({ header: { cwd } })),
         get: () => (directCwd ? { header: { cwd: directCwd } } : null),
       })
-      const buildEvCwd = async (fsArg, sessionsArg) => {
-        const factory = new Function('fsSvc', 'sessions',
-          'return (async () => {\n' + evFnSrc + '\nreturn { resolveCwd }\n})()')
-        return await factory(fsArg, sessionsArg)
+      const buildEvCwd = async (fsArg, sessionsArg, rootArg) => {
+        const factory = new Function('fsSvc', 'sessions', 'pluginRoot',
+          'return (async () => {\n' + evFnSrc + '\nreturn { resolveCwd, resolveSyncCwd }\n})()')
+        return await factory(fsArg, sessionsArg, rootArg)
       }
       // ① 空工作区排在前面：挑能跑看板的那个
       {
@@ -2188,6 +2216,30 @@ _MS._run_no_pipe = no_fallback`)
         const mod = await buildEvCwd(undefined, sessionsStub([emptyLike, boardRoot]))
         expect('自演进页：fs 服务缺席时退回第一个带 cwd 的', (await mod.resolveCwd(null)) === emptyLike,
           String(await mod.resolveCwd(null)))
+      }
+      // ⑤ 整页无会话：看板与同步都从常驻包自己的检出根读
+      {
+        const mod = await buildEvCwd(fsStub, sessionsStub([]), boardRoot)
+        expect('自演进页：没有会话时用常驻包自己的检出根', (await mod.resolveCwd(null)) === boardRoot,
+          String(await mod.resolveCwd(null)))
+        expect('知识库同步：没有会话时用常驻包自己的检出根', (await mod.resolveSyncCwd(null)) === boardRoot,
+          String(await mod.resolveSyncCwd(null)))
+      }
+      // ⑥ 会话都在不能跑面板的目录：两套解析都仍用常驻包检出根
+      {
+        const mod = await buildEvCwd(fsStub, sessionsStub([emptyLike]), boardRoot)
+        expect('自演进页：只有不能跑看板的会话时用常驻包检出根', (await mod.resolveCwd(null)) === boardRoot,
+          String(await mod.resolveCwd(null)))
+        expect('知识库同步：只有不能跑同步的会话时用常驻包检出根',
+          (await mod.resolveSyncCwd(null)) === boardRoot, String(await mod.resolveSyncCwd(null)))
+      }
+      // ⑦ 本会话本身就是能跑面板的检出：仍以本会话优先
+      {
+        const mod = await buildEvCwd(fsStub, sessionsStub([emptyLike], otherBoardRoot), boardRoot)
+        expect('自演进页：本会话是能跑看板的检出时不被常驻包检出根取代',
+          (await mod.resolveCwd('sess-1')) === otherBoardRoot, String(await mod.resolveCwd('sess-1')))
+        expect('知识库同步：本会话是能跑同步的检出时不被常驻包检出根取代',
+          (await mod.resolveSyncCwd('sess-1')) === otherBoardRoot, String(await mod.resolveSyncCwd('sess-1')))
       }
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })

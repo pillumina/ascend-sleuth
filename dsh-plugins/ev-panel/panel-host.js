@@ -21,6 +21,17 @@ return {
     // （列一次 `scripts/` 看有没有 `ev_board_data.py`）。看板的数据文件仍然只经 shell 由 Python 读，
     // 本插件不读任何数据文件——fs 缺席时退回"会话列表第一个带 cwd 的"，与改动前一致。
     const fsSvc = ctx.get('fs')
+    // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
+    // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库，知识库页就报
+    // 「读不到同步状态」。热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
+    const pluginRoot = (() => {
+      try {
+        const root = ctx.get('sleuthRepoRoot')
+        return typeof root === 'string' && root ? root : ''
+      } catch (e) {
+        return ''
+      }
+    })()
 
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
@@ -52,6 +63,7 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeBoardRoot(direct)) return direct
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeBoardRoot(pluginRoot)) return pluginRoot
       // 整页面板没有会话上下文（sessionId 为空）→ 退到"会话列表里能跑看板的那一个"。
       // **不能取第一个带 cwd 的**：DSH 默认工作区留下过一个空会话、在会话列表里排在前面，取第一个
       // 会把脚本路径算到那个空目录（2026-11-03 实测：`python3 scripts/ev_board_data.py` 报 can't open file）。
@@ -280,6 +292,7 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeSleuthRoot(direct)) return direct
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       const list = sessionCwds()
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c

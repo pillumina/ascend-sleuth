@@ -1,13 +1,16 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:79bff84946c7)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:595f03c24fdc)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:894811fa8f34)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
 // 插件，并补一层适配：harness.handle → connection RPC 路由分发表、harness.registerTool →
 // ctx.tools.register、harness.defineTool → dsh 自带 @deepseek-ai/dsh-tools（解析不到时
 // 用本文件的最小实现，见下面的 try/catch）。
+import { existsSync } from 'node:fs'
+import { dirname, resolve as resolvePath } from 'node:path'
+import { fileURLToPath } from 'node:url'
 // defineTool 从 dsh 安装处解析（`@deepseek-ai/dsh-tools`），但**不能写成静态 import**：
 // 包被装进 profile 时，模块解析从本文件的真实路径（仓库）出发，走不到安装处的 node_modules。
 // 静态 import 失败会让整个 host 半 import 不进来——插件不报错，只是工具与 RPC 全没注册，
@@ -79,21 +82,47 @@ function makeHarness(ctx, handlers) {
 // `await execution.result()` 上（ShellRunResult：exitCode/signal/timedOut/aborted/stdout.text/stderr.text）。
 // 两边形状不同，而面板那段又把异常吞成"未找到可用的 Python 3 解释器"，所以在这里补桥：
 // 真服务已有 `run` 就原样透传（旧 DSH 行为不变），没有就映射到 execute + result()。
+//
+// 面板源码在 link 安装时指向仓库里的包，整页「Ascend Sleuth」又可以在没有会话时打开。
+// 这时会话列表可能是空的，或是别的工作区里的会话，只靠会话 cwd 解析不到仓库根，
+// 知识库页就会把「解析不到仓库目录」报成「读不到同步状态」。适配层从自身模块路径
+// 向上找带 `scripts/kb_sync.py` 与 `scripts/pr_status.py` 的检出根，经 ctx.get('sleuthRepoRoot')
+// 交给面板；拷进 profile 的副本找不到仓库根时不提供，面板照旧退回会话。
+function pluginRepoRoot() {
+  try {
+    let dir = dirname(fileURLToPath(import.meta.url))
+    for (let i = 0; i < 6; i += 1) {
+      dir = resolvePath(dir, '..')
+      if (existsSync(resolvePath(dir, 'scripts', 'kb_sync.py'))
+        && existsSync(resolvePath(dir, 'scripts', 'pr_status.py'))) return dir
+    }
+  } catch (e) {
+    return undefined
+  }
+  return undefined
+}
+const SLEUTH_REPO_ROOT = pluginRepoRoot()
+
 function panelCtx(ctx) {
   const shell = ctx.get('shell')
-  if (shell === undefined || typeof shell.run === 'function' || typeof shell.execute !== 'function') return ctx
-  const facade = {
-    // 显式转发，别把 this 绑到 façade 上（服务的私有字段在真服务对象上）
-    resolve: (request) => shell.resolve(request),
-    execute: (spec) => shell.execute(spec),
-    run: async (spec) => {
-      const execution = await shell.execute(spec)
-      return typeof execution.result === 'function' ? await execution.result() : execution
-    },
-  }
+  const facade = shell !== undefined && typeof shell.run !== 'function' && typeof shell.execute === 'function'
+    ? {
+      // 显式转发，别把 this 绑到 façade 上（服务的私有字段在真服务对象上）
+      resolve: (request) => shell.resolve(request),
+      execute: (spec) => shell.execute(spec),
+      run: async (spec) => {
+        const execution = await shell.execute(spec)
+        return typeof execution.result === 'function' ? await execution.result() : execution
+      },
+    } : null
+  if (facade === null && SLEUTH_REPO_ROOT === undefined) return ctx
   return new Proxy(ctx, {
     get(target, prop) {
-      if (prop === 'get') return (name) => (name === 'shell' ? facade : target.get(name))
+      if (prop === 'get') return (name) => {
+        if (name === 'shell' && facade !== null) return facade
+        if (name === 'sleuthRepoRoot') return SLEUTH_REPO_ROOT
+        return target.get(name)
+      }
       const value = Reflect.get(target, prop)
       return typeof value === 'function' ? value.bind(target) : value
     },
@@ -105,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:79bff84946c7) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:595f03c24fdc) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -114,10 +143,21 @@ return {
     // 会话的沙箱档位由 sandbox-policy 服务解析（显式授予 > 会话最后一条 sandbox/mode 事件 > 部署默认）。
     // 服务缺席时下面退回写死的 workspace-write，行为与改动前一致。
     const sandboxPolicySvc = ctx.get('sandboxPolicy')
+    // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
+    // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库。
+    // 热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
+    const pluginRoot = (() => {
+      try {
+        const root = ctx.get('sleuthRepoRoot')
+        return typeof root === 'string' && root ? root : ''
+      } catch (e) {
+        return ''
+      }
+    })()
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.24'
+    const PANEL_VERSION = '0.11.25'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -190,7 +230,8 @@ return {
     // **不能取"列表里第一个带 cwd 的"**（2026-11-03 实测）：同一台机器上还有别的工作区，DSH 默认工作区
     // 留下过一个空会话、在会话列表里排在前面——取第一个会把面板钉到那个空目录，表现为「诊断记录为空」
     // 与「体检脚本 can't open file」（整页面板与侧边栏入口都不带会话上下文，全走这条兜底）。
-    // 现在的顺序：本会话 cwd（能跑面板就先用它）→ 会话列表里第一个能跑面板的 → 本会话 cwd → 列表第一个。
+    // 现在的顺序：本会话 cwd（能跑面板就先用它）→ 常驻包自己的检出（整页无会话时靠它）
+    // → 会话列表里第一个能跑面板的 → 本会话 cwd → 列表第一个。
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
       try {
@@ -224,6 +265,7 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeSleuthRoot(direct)) return direct
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       const list = sessionCwds()
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c
@@ -4228,7 +4270,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b95a16cbcc13) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:894811fa8f34) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -4252,6 +4294,17 @@ return {
     // （列一次 `scripts/` 看有没有 `ev_board_data.py`）。看板的数据文件仍然只经 shell 由 Python 读，
     // 本插件不读任何数据文件——fs 缺席时退回"会话列表第一个带 cwd 的"，与改动前一致。
     const fsSvc = ctx.get('fs')
+    // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
+    // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库，知识库页就报
+    // 「读不到同步状态」。热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
+    const pluginRoot = (() => {
+      try {
+        const root = ctx.get('sleuthRepoRoot')
+        return typeof root === 'string' && root ? root : ''
+      } catch (e) {
+        return ''
+      }
+    })()
 
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
@@ -4283,6 +4336,7 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeBoardRoot(direct)) return direct
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeBoardRoot(pluginRoot)) return pluginRoot
       // 整页面板没有会话上下文（sessionId 为空）→ 退到"会话列表里能跑看板的那一个"。
       // **不能取第一个带 cwd 的**：DSH 默认工作区留下过一个空会话、在会话列表里排在前面，取第一个
       // 会把脚本路径算到那个空目录（2026-11-03 实测：`python3 scripts/ev_board_data.py` 报 can't open file）。
@@ -4511,6 +4565,7 @@ return {
         if (s && s.header && s.header.cwd) direct = String(s.header.cwd)
       }
       if (direct && await looksLikeSleuthRoot(direct)) return direct
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       const list = sessionCwds()
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c
