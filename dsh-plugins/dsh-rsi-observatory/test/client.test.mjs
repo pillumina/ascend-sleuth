@@ -208,6 +208,8 @@ test('文案映射保留未知枚举原值', () => {
   assert.equal(t.decisionLabel('rejected'), '拒绝')
   assert.equal(t.decisionLabel('odd_value'), 'odd_value')
   assert.equal(t.statusLabel('new'), '未运行')
+  assert.equal(t.statusLabel('unconfirmed'), '未确认')
+  assert.equal(t.statusLabel('broken'), '已损坏')
   assert.equal(t.statusLabel('weird'), 'weird')
   assert.equal(t.targetLabel('skill'), '诊断说明与流程')
   assert.equal(t.roleLabel('eval'), '评估样本')
@@ -264,6 +266,31 @@ test('默认草稿取自原生注册表，评估角色始终可用', () => {
   assert.equal(draft.loop, 'gepa')
   assert.equal(draft.evalRole, 'eval')
   assert.deepEqual(plugin.__test.rolesForDraft(BOOT, draft), ['eval'])
+})
+
+test('主算法采用配置的搜索配方，不提供无法生成的 control 配方', () => {
+  const { plugin } = loadPlugin()
+  const boot = Object.assign({}, BOOT, {
+    loops: BOOT.loops.concat([
+      { id: 'skillopt', kind: 'search', targets: ['skill'], roles: ['train', 'dev'], params: {}, description: '批次反思' },
+    ]),
+    recipes: BOOT.recipes.concat([
+      { id: 'control', loop: 'baseline', description: '只评 seed', params: {} },
+      { id: 'skillopt-fast', loop: 'skillopt', description: '快速配方', params: {} },
+    ]),
+    defaults: { target: 'skill', loop: '', recipe: 'skillopt-fast' },
+  })
+  const draft = plugin.__test.defaultRecipeDraft(boot)
+  assert.equal(draft.loop, 'skillopt')
+  assert.equal(draft.recipe, 'skillopt-fast')
+  const ids = plugin.__test.searchRecipesForTarget(boot, 'skill').map((item) => item.id)
+  assert.ok(ids.includes('skillopt-fast'))
+  assert.ok(ids.includes('gepa-default'))
+  assert.ok(!ids.includes('control'))
+  const fallback = plugin.__test.defaultRecipeDraft(Object.assign({}, boot, {
+    defaults: { target: 'skill', loop: 'gepa', recipe: '' },
+  }))
+  assert.equal(fallback.recipe, 'gepa-default')
 })
 
 test('探索实验首屏保留配置能力并说明 Trace 短名', () => {

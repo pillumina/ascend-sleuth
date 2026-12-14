@@ -294,8 +294,14 @@ class ReapoCliTest(unittest.TestCase):
             self.run_cli(*base, "apply", "--state", state, "--result-file", result_file)
         else:
             self.fail("experiment did not stop")
-        result = self.run_cli(*base, "result", "--state", state)
-        self.assertTrue(result["done"])
+        from evolve.store import open_store
+        store_path = ROOT / ".s2-replay" / "evolve"
+        before = len(open_store(store_path).read()) if store_path.exists() else 0
+        for _ in range(2):
+            result = self.run_cli(*base, "result", "--state", state, "--no-record")
+            self.assertTrue(result["done"])
+        after = len(open_store(store_path).read()) if store_path.exists() else 0
+        self.assertEqual(after, before, "只读检查三组结果不应向工作台记录库写入实验")
         rows = result["arms"]
         self.assertEqual([row["arm"] for row in rows], ["control", "gepa", "reapo"])
         self.assertEqual([row["best_score"] for row in rows], [0, 1, 1])

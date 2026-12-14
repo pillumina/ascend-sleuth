@@ -354,7 +354,10 @@ async function main() {
   check(textOf(tree).indexOf('提案一览') >= 0, '有提案一览')
   check(textOf(tree).indexOf(testProposal.name) >= 0, '列出真实提案')
   const proposalRow = findButton(tree, testProposal.name)
-  check(click(proposalRow), '展开提案')
+  check(click(proposalRow), '打开提案详情')
+  tree = await draw()
+  const listTab = findButton(tree, '提案一览')
+  check(click(listTab), '回到提案一览查看版本')
   tree = await draw()
   check(textOf(tree).indexOf('版本按记录顺序编号') >= 0, '版本树声明不推断父子关系')
   check(textOf(tree).indexOf('v1') >= 0, '显示版本节点')
@@ -364,7 +367,7 @@ async function main() {
   const versionNode = findVersionButton(tree)
   check(click(versionNode), '点击版本节点进入对比')
   tree = await draw()
-  check(textOf(tree).indexOf('Baseline（改动前）') >= 0, '对比默认 Baseline')
+  check(textOf(tree).indexOf('Baseline（提案原始版本）') >= 0, '对比默认 Baseline')
   check(textOf(tree).indexOf('这是记录里的 Baseline→当前版本补丁') >= 0
     || textOf(tree).indexOf('由记录里的候选正文计算出的差异') >= 0, '显示记录补丁')
   check(textOf(tree).indexOf('--- a/') >= 0 || textOf(tree).indexOf('@@') >= 0,

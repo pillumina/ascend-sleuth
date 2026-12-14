@@ -60,6 +60,7 @@ from _cli import main_entry  # noqa: E402
 from _fs import atomic_write_text  # noqa: E402
 from exec_log_path import log_lock  # noqa: E402
 from evolve.cli.common import guard_isolated_samples  # noqa: E402
+from evolve.contracts import DECISIONS as VALIDATION_DECISIONS  # noqa: E402
 from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
@@ -375,6 +376,10 @@ def config_document(text):
         return None
 
 
+def normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def config_text(payload):
     if "document" in payload:
         if not isinstance(payload["document"], dict):
@@ -658,7 +663,7 @@ def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
     kind = str(payload.get("kind") or "")
     if kind not in CONFIG_KINDS:
         raise PrepError("E_ARGS", f"只能保存 {list(CONFIG_KINDS)}，收到 {kind!r}")
-    text = config_text(payload)
+    text = normalize_newlines(config_text(payload))
     if kind == "global":
         path = global_path(root)
     else:
@@ -1426,7 +1431,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     except ValueError:
         pass
     if loop_kind != "search":
-        errors.append("主算法必须是搜索循环；baseline 只能作为 control arm，审计循环不能作为主算法。")
+        errors.append("主算法必须是搜索循环；baseline/control 配方只能在「加一条未改动基线对照臂」里使用，审计循环不能作为主算法。")
     arms: List[Dict[str, Any]] = []
     if draft.get("control") and loop_kind == "search":
         control_role = eval_role
@@ -2893,7 +2898,8 @@ def _now_stamp() -> str:
 
 
 def proposal_name_for_ui(summary: str, limit: int = 60) -> str:
-    first = str(summary or "").splitlines()[0].strip()
+    lines = str(summary or "").splitlines()
+    first = lines[0].strip() if lines else ""
     return first[:limit] + ("…" if len(first) > limit else "")
 
 
@@ -3491,6 +3497,147 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
     }
 
 
+def _validation_terminal_record(item: Dict[str, Any]) -> bool:
+    if str(item.get("decision") or "") not in VALIDATION_DECISIONS:
+        return False
+    return True
+
+
+def _validation_record_proposal(item: Dict[str, Any]) -> str:
+    proposal = item.get("proposal")
+    if isinstance(proposal, dict):
+        return str(proposal.get("id") or "")
+    if isinstance(proposal, str):
+        return proposal
+    return str(item.get("proposal_id") or item.get("proposalId") or "")
+
+
+def _validation_terminal_records(bundle: Path, output: Path,
+                                 proposal_id: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """只把可解析、属于本提案的终态记录当作完成证据；空文件或坏行都不算。"""
+    paths = [bundle / "conclusions.jsonl", output / "conclusions.jsonl",
+             output / "experiments.jsonl"]
+    found: List[Dict[str, Any]] = []
+    problems: List[str] = []
+    for path in paths:
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            problems.append("{} 读不出：{}".format(path.name, exc))
+            continue
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                problems.append("{} 第 {} 行不是 JSON：{}".format(
+                    path.name, line_number, exc))
+                continue
+            if not isinstance(item, dict):
+                problems.append("{} 第 {} 行不是 JSON 对象".format(
+                    path.name, line_number))
+                continue
+            if not _validation_terminal_record(item):
+                continue
+            owner = _validation_record_proposal(item)
+            if proposal_id and owner != proposal_id:
+                continue
+            if not proposal_id and not owner:
+                continue
+            found.append(item)
+    return found, problems
+
+
+def _validation_package_problems(validation: Optional[Dict[str, Any]],
+                                 proposal: Optional[Dict[str, Any]],
+                                 instruction: Optional[str]) -> List[str]:
+    problems: List[str] = []
+    if validation is None:
+        problems.append("缺 validation.json 或内容不是对象")
+    else:
+        for key in ("id", "proposalId", "output"):
+            value = validation.get(key)
+            if not isinstance(value, str) or not value.strip():
+                problems.append("validation.{} 缺失或不是字符串".format(key))
+        samples = validation.get("samples")
+        if not isinstance(samples, list):
+            problems.append("validation.samples 不是列表")
+        elif not samples:
+            problems.append("validation.samples 为空")
+        elif not all(isinstance(item, str) and item.strip() for item in samples):
+            problems.append("validation.samples 含非字符串项")
+        if "sampleIds" in validation:
+            sample_ids = validation.get("sampleIds")
+            if not isinstance(sample_ids, list) or not all(
+                    isinstance(item, str) and item.strip() for item in sample_ids):
+                problems.append("validation.sampleIds 不是字符串列表")
+        repetitions = validation.get("repetitions", 1)
+        if (isinstance(repetitions, bool) or not isinstance(repetitions, int)
+                or not 1 <= repetitions <= 20):
+            problems.append("validation.repetitions 不是 1 到 20 的整数")
+    if not isinstance(proposal, dict) or not proposal:
+        problems.append("缺 proposal.json 或内容不是对象")
+    if instruction is None:
+        problems.append("缺 AGENT-TASK.md")
+    elif not instruction.strip():
+        problems.append("AGENT-TASK.md 为空")
+    return problems
+
+
+def _validation_package_info(root: Path, bundle: Path) -> Dict[str, Any]:
+    validation = _read_json(bundle / "validation.json")
+    proposal = _read_json(bundle / "proposal.json")
+    task_path = bundle / "AGENT-TASK.md"
+    instruction: Optional[str] = None
+    task_error = ""
+    if task_path.is_file():
+        try:
+            instruction = read_text(task_path)
+        except PrepError as exc:
+            task_error = "AGENT-TASK.md 读不出：{}".format(exc)
+    problems = _validation_package_problems(validation, proposal, instruction)
+    if task_error:
+        problems.append(task_error)
+    output_value = validation.get("output") if isinstance(validation, dict) else None
+    output = (Path(output_value) if isinstance(output_value, str) and output_value.strip()
+              else bundle / "flow")
+    proposal_id = str((validation or {}).get("proposalId") or "")
+    terminal, terminal_problems = _validation_terminal_records(
+        bundle, output, proposal_id)
+    problems.extend(terminal_problems)
+    broken = any(item in problems for item in (
+        "缺 validation.json 或内容不是对象",
+        "缺 proposal.json 或内容不是对象",
+        "缺 AGENT-TASK.md",
+        "AGENT-TASK.md 为空",
+    )) or any(item.startswith(("validation.", "AGENT-TASK.md 读不出"))
+               for item in problems)
+    if broken:
+        status = "broken"
+    elif terminal:
+        status = "done"
+    elif output.exists() or any(path.is_file() for path in (
+            bundle / "conclusions.jsonl", output / "conclusions.jsonl",
+            output / "experiments.jsonl")):
+        status = "unconfirmed"
+    else:
+        status = "new"
+    samples = validation.get("samples") if isinstance(validation, dict) else None
+    return {
+        "validation": validation,
+        "proposal": proposal,
+        "instruction": instruction if instruction is not None else "",
+        "output": output,
+        "status": status,
+        "broken": broken,
+        "problems": problems,
+        "samples": len(samples) if isinstance(samples, list) else None,
+    }
+
+
 def action_validation_packages(root: Path, base: Path,
                                payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     root_dir = _validation_bundle_root(base)
@@ -3500,27 +3647,35 @@ def action_validation_packages(root: Path, base: Path,
         for bundle in sorted(root_dir.iterdir()):
             if not bundle.is_dir() or bundle.name.startswith("."):
                 continue
-            validation = _read_json(bundle / "validation.json")
-            proposal = _read_json(bundle / "proposal.json")
-            if validation is None:
-                errors.append("{}：缺 validation.json".format(bundle.name))
-                continue
-            output = Path(str(validation.get("output") or bundle / "flow"))
-            flow_done = (output / "conclusions.jsonl").is_file() or (
-                output / "experiments.jsonl").is_file()
-            rows.append({
-                "id": str(validation.get("id") or bundle.name),
-                "proposalId": str(validation.get("proposalId") or ""),
-                "proposalEventId": str(validation.get("proposalEventId") or ""),
-                "name": (proposal_name_for_ui(proposal.get("summary"))
-                         if isinstance(proposal, dict) else ""),
-                "samples": len(validation.get("samples") or []),
-                "createdAt": str(validation.get("createdAt") or ""),
-                "output": str(output),
-                "status": "done" if flow_done else ("running" if output.exists() else "new"),
-                "dir": rel_path(root, bundle),
-                "broken": proposal is None,
-            })
+            try:
+                info = _validation_package_info(root, bundle)
+                validation = info["validation"] or {}
+                proposal = info["proposal"] or {}
+                errors.extend("{}：{}".format(bundle.name, item)
+                              for item in info["problems"])
+                rows.append({
+                    "id": str(validation.get("id") or bundle.name),
+                    "proposalId": str(validation.get("proposalId") or ""),
+                    "proposalEventId": str(validation.get("proposalEventId") or ""),
+                    "name": (proposal_name_for_ui(proposal.get("summary"))
+                             if isinstance(proposal, dict) else ""),
+                    "samples": info["samples"],
+                    "createdAt": str(validation.get("createdAt") or ""),
+                    "output": str(info["output"]),
+                    "status": info["status"],
+                    "dir": rel_path(root, bundle),
+                    "broken": info["broken"],
+                    "errors": info["problems"],
+                })
+            except Exception as exc:  # 一个坏包不能挡住其余包
+                errors.append("{}：{}".format(bundle.name, exc))
+                rows.append({
+                    "id": bundle.name, "proposalId": "", "proposalEventId": "",
+                    "name": "", "samples": None, "createdAt": "",
+                    "output": "", "status": "broken",
+                    "dir": rel_path(root, bundle), "broken": True,
+                    "errors": [str(exc)],
+                })
     rows.sort(key=lambda item: (str(item.get("createdAt") or ""), item["id"]), reverse=True)
     return {"ok": True, "packages": rows, "errors": errors}
 
@@ -3533,19 +3688,27 @@ def action_validation_package_load(root: Path, base: Path,
     bundle = _validation_bundle_root(base) / name
     if not bundle.is_dir():
         return {"ok": False, "errors": ["没有验证执行包 {}".format(name)]}
-    validation = _read_json(bundle / "validation.json")
-    if validation is None:
-        return {"ok": False, "errors": ["缺 validation.json"]}
-    task_path = bundle / "AGENT-TASK.md"
-    instruction = read_text(task_path) if task_path.is_file() else ""
-    proposal = _read_json(bundle / "proposal.json") or {}
+    try:
+        info = _validation_package_info(root, bundle)
+    except Exception as exc:
+        return {"ok": False, "broken": True, "id": name,
+                "errors": ["验证执行包读不出：{}".format(exc)]}
+    validation = info["validation"] or {}
+    proposal = info["proposal"] or {}
     record = _read_json(bundle / "proposal-record.json") or proposal
-    return {
-        "ok": True, "id": name, "dir": rel_path(root, bundle),
+    result = {
+        "ok": not info["broken"],
+        "broken": info["broken"],
+        "id": name, "dir": rel_path(root, bundle),
         "absolute": str(bundle), "validation": validation,
         "proposal": proposal, "record": record,
-        "instruction": instruction,
+        "instruction": info["instruction"],
+        "status": info["status"],
+        "errors": info["problems"],
     }
+    if info["broken"]:
+        result.setdefault("errors", [])
+    return result
 
 
 def _attribution(function, *args):
@@ -3580,6 +3743,7 @@ def action_mount(root: Path, base: Path, payload: Optional[Dict[str, Any]] = Non
         "bootstrap": action_bootstrap(root, base),
         "preps": preps.get("preps", []),
         "validationPackages": packages.get("packages", []),
+        "validationPackageErrors": packages.get("errors", []),
         "list": listing,
         "proposals": proposals.get("proposals", []),
         "warnings": proposals.get("warnings", []),

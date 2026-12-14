@@ -424,6 +424,9 @@ class RsiObservatoryCompareTest(unittest.TestCase):
             self.assertEqual(payload["comparability"]["verdict"], "有条件可比")
             scores = {row["experimentId"]: row for row in payload["scores"]}
             self.assertAlmostEqual(scores["EX-A"]["delta"], 0.2)
+            self.assertFalse(payload["selection"]["ranking"])
+            self.assertEqual(payload["selection"]["mode"], "side-by-side")
+            self.assertTrue(any("帕累托" in item for item in payload["notes"]))
             self.assertAlmostEqual(scores["EX-B"]["delta"], 0.0)
             self.assertTrue(payload["perSample"]["available"])
             self.assertEqual([row["sample"] for row in payload["perSample"]["rows"]],
@@ -648,6 +651,18 @@ class ResultCostSemanticsTest(unittest.TestCase):
         rows = {row["key"]: row for row in observatory._build_conditions(snapshots)}
         self.assertEqual(rows["dataset.digests"]["present"], [False, False])
         self.assertEqual(rows["dataset.digests"]["values"], [None, None])
+
+    def test_steps_metric_is_optional_and_read_only(self):
+        with_steps = [{"metrics": {"steps": 3}}, {"metrics": {"steps": 4}}]
+        rows = {row["id"]: row for row in observatory._build_result_metrics(
+            [{"phase": "validation"}] * 2, with_steps, True)}
+        self.assertEqual(rows["steps"]["values"], [3, 4])
+        self.assertTrue(rows["steps"]["comparable"])
+        without_steps = [{}, {"usage": {"values": {"worker_calls": 9}}}]
+        rows = {row["id"]: row for row in observatory._build_result_metrics(
+            [{"phase": "validation"}] * 2, without_steps, True)}
+        self.assertNotIn("steps", rows)
+        self.assertNotIn("step_count", rows)
 
     def test_search_counters_do_not_supply_diagnosis_costs(self):
         records = [

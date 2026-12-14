@@ -34,7 +34,8 @@ window.__ModuleLoader__.load({
       unknown: '未知', rejected: '拒绝',
     }
     const STATUS_LABEL = {
-      new: '未运行', running: '进行中', done: '已完成', prepared: '已准备',
+      new: '未运行', running: '进行中', unconfirmed: '未确认', broken: '已损坏',
+      done: '已完成', prepared: '已准备',
       candidate: '候选', evaluated: '已评估', active: '已启用',
       proposed: '已提出', accepted: '已接受', retired: '已退休',
     }
@@ -344,22 +345,43 @@ window.__ModuleLoader__.load({
       return '是什么：' + tail + ' 配置项。\n作用：控制对应流程的行为。\n修改影响：保存后按校验结果生效；不确定时保持默认。'
     }
 
+    function searchLoopsForTarget(boot, target) {
+      return ((boot || {}).loops || []).filter(function (item) {
+        return item.kind === 'search' && (item.targets || []).indexOf(target) >= 0
+      })
+    }
+
+    function searchRecipesForTarget(boot, target) {
+      const loops = searchLoopsForTarget(boot, target)
+      return ((boot || {}).recipes || []).filter(function (item) {
+        return loops.some(function (loop) { return loop.id === item.loop })
+      })
+    }
+
     function defaultRecipeDraft(boot) {
       const source = boot || {}
       const target = (source.defaults || {}).target || 'skill'
-      const loops = (source.loops || []).filter(function (item) {
-        return item.kind === 'search' && (item.targets || []).indexOf(target) >= 0
-      })
-      const preferred = (source.defaults || {}).loop || ''
-      const loop = (loops.find(function (item) { return item.id === preferred })
-        || loops.find(function (item) { return item.id === 'gepa' }) || loops[0] || {}).id || ''
-      const recipes = (source.recipes || []).filter(function (item) { return item.loop === loop })
+      const loops = searchLoopsForTarget(source, target)
+      const recipes = source.recipes || []
+      const preferredLoop = (source.defaults || {}).loop || ''
       const preferredRecipe = (source.defaults || {}).recipe || ''
-      const recipe = (recipes.find(function (item) { return item.id === preferredRecipe })
-        || recipes[0] || {}).id || ''
+      const preferredRecipeRow = recipes.find(function (item) {
+        return item.id === preferredRecipe && loops.some(function (loop) {
+          return loop.id === item.loop
+        })
+      })
+      const loop = (preferredRecipeRow && preferredRecipeRow.loop)
+        || (loops.find(function (item) { return item.id === preferredLoop }) || {}).id
+        || (loops.find(function (item) { return item.id === 'gepa' }) || {}).id
+        || (loops[0] || {}).id || ''
+      const loopRecipes = recipes.filter(function (item) { return item.loop === loop })
+      const recipe = (preferredRecipeRow && preferredRecipeRow.loop === loop
+        && preferredRecipeRow.id)
+        || (loopRecipes.find(function (item) { return item.id === preferredRecipe })
+          || loopRecipes[0] || {}).id || ''
       return {
         experimentName: '', target: target, component: '',
-        algorithmKind: 'loop', loop: loop, recipe: '', control: false,
+        algorithmKind: 'loop', loop: loop, recipe: recipe, control: false,
         evalRole: 'eval', goal: '', userRules: [], seed: {}, samples: { eval: [] },
         override: { params: {}, budget: {}, seed: 0 }, goalPreset: '',
       }
@@ -1044,10 +1066,8 @@ window.__ModuleLoader__.load({
       }
 
       const roles = rolesForDraft(boot, draft)
-      const loops = (boot.loops || []).filter(function (item) {
-        return item.kind === 'search' && (item.targets || []).indexOf(draft.target) >= 0
-      })
-      const recipes = boot.recipes || []
+      const loops = searchLoopsForTarget(boot, draft.target)
+      const recipes = searchRecipesForTarget(boot, draft.target)
       const algorithmValue = draft.recipe ? 'recipe:' + draft.recipe : 'loop:' + (draft.loop || '')
       const currentLoop = (boot.loops || []).find(function (item) { return item.id === draft.loop }) || {}
       const params = (effective && effective.params) || {}
@@ -1991,6 +2011,7 @@ window.__ModuleLoader__.load({
       const [detail, setDetail] = React.useState(null)
       const [detailError, setDetailError] = React.useState('')
       const [detailPhase, setDetailPhase] = React.useState('idle')
+      const [detailNonce, setDetailNonce] = React.useState(0)
       const [tasks, setTasks] = React.useState([])
       const [taskInstruction, setTaskInstruction] = React.useState('')
       const [attributionResults, setAttributionResults] = React.useState([])
@@ -2021,7 +2042,7 @@ window.__ModuleLoader__.load({
             setDetailError(String(failure.message || failure))
           })
         return function () { alive = false }
-      }, [selectedId, props.refreshKey])
+      }, [selectedId, props.refreshKey, detailNonce])
 
       React.useEffect(function () {
         props.prep('proposal-refs', {}).then(function (data) { if (data && data.ok) setMainRefs(data.refs || []) }).catch(function () {})
@@ -2122,9 +2143,15 @@ window.__ModuleLoader__.load({
       }, [mode])
 
       const current = proposals.find(function (item) { return item.proposalId === selectedId }) || null
-      const versions = detail && detail.proposalId === selectedId ? detail.versions : (current && current.versions) || []
+      const detailReady = Boolean(detail && detail.proposalId === selectedId)
+      const versions = detailReady ? detail.versions : (current && current.versions) || []
       const selectedVersion = versions.find(function (item) { return item.eventId === selectedEventId })
         || versions[versions.length - 1] || null
+      function retryDetail() {
+        setDetailError('')
+        setDetailPhase('loading')
+        setDetailNonce(function (value) { return value + 1 })
+      }
 
       let body = null
       if (mode === 'list') {
@@ -2154,14 +2181,21 @@ window.__ModuleLoader__.load({
       } else if (mode === 'compare') {
         const comparePanel = compareWith === 'baseline'
           ? h('div', null,
-            h('p', { class: 'rsi-hint' }, selectedVersion && selectedVersion.change
-              && selectedVersion.change.basis === 'candidate-text'
-              ? '这是由记录里的候选正文计算出的差异，不是原始补丁。'
-              : '这是记录里的 Baseline→当前版本补丁，不是重新计算的差异。'),
-            h(DiffView, {
-              diff: selectedVersion && selectedVersion.diff,
-              emptyText: '这条版本没有记录 Diff；可切到另一版本比较，或查看详情。',
-            }))
+            detailPhase === 'error' && !detailReady
+              ? h('div', null,
+                h(ErrorBox, { message: '版本详情读取失败：' + detailError }),
+                h('button', { class: 'rsi-btn', type: 'button', onClick: retryDetail }, '重试读取版本详情'))
+              : detailPhase === 'loading' && !detailReady
+                ? h('p', { class: 'rsi-hint' }, '正在读取版本详情…')
+                : h('div', null,
+                  h('p', { class: 'rsi-hint' }, selectedVersion && selectedVersion.change
+                    && selectedVersion.change.basis === 'candidate-text'
+                    ? '这是由记录里的候选正文计算出的差异，不是原始补丁。'
+                    : '这是记录里的 Baseline→当前版本补丁，不是重新计算的差异。'),
+                  h(DiffView, {
+                    diff: selectedVersion && selectedVersion.diff,
+                    emptyText: '这条版本没有记录 Diff；可切到另一版本比较，或查看详情。',
+                  })))
           : h('div', null,
             h('div', { class: 'rsi-row' },
               h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'compare', onClick: compare },
@@ -2329,7 +2363,11 @@ window.__ModuleLoader__.load({
               },
             }, item[1])
           })),
-        detailPhase === 'error' ? h(ErrorBox, { message: detailError }) : null,
+        detailPhase === 'error' && mode !== 'compare'
+          ? h('div', null,
+            h(ErrorBox, { message: detailError }),
+            h('button', { class: 'rsi-btn', type: 'button', onClick: retryDetail }, '重试读取版本详情'))
+          : null,
         body)
     }
 
@@ -2373,6 +2411,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState('')
       const [view, setView] = React.useState('new')
       const [loadedInstruction, setLoadedInstruction] = React.useState('')
+      const [packageBroken, setPackageBroken] = React.useState(false)
       const packages = props.validationPackages || []
       const pager = usePager(packages, PAGE_SIZE)
 
@@ -2419,6 +2458,7 @@ window.__ModuleLoader__.load({
         }
         setBusy('generate')
         setError('')
+        setPackageBroken(false)
         setGenerated(null)
         props.prep('validation-package', Object.assign({
           proposalId: proposalId,
@@ -2438,8 +2478,13 @@ window.__ModuleLoader__.load({
       function loadPackage(id) {
         setBusy('load')
         setError('')
+        setPackageBroken(false)
+        setGenerated(null)
+        setLoadedInstruction('')
         props.prep('validation-package-load', { id: id }).then(function (data) {
-          if (!data || data.ok === false) throw new Error(errorText(data, '读取失败'))
+          if (!data || (data.ok === false && !data.broken)) {
+            throw new Error(errorText(data, '读取失败'))
+          }
           const validation = data.validation || {}
           setProposalId(validation.proposalId || '')
           setProposalEventId(validation.proposalEventId || '')
@@ -2452,7 +2497,13 @@ window.__ModuleLoader__.load({
           setPackageId(data.id || '')
           setLoadedInstruction(data.instruction || '')
           setView('new')
-          setNotice('已恢复验证执行包 ' + data.id + '。')
+          if (data.broken) {
+            setPackageBroken(true)
+            setError('验证执行包已损坏：' + ((data.errors || []).join('；') || '缺少必要文件'))
+            setNotice('可以查看仍然存在的内容；修复前不能据此生成验证执行包。')
+          } else {
+            setNotice('已恢复验证执行包 ' + data.id + '。')
+          }
         }).catch(function (failure) { setError(String(failure.message || failure)) })
           .finally(function () { setBusy('') })
       }
@@ -2479,11 +2530,13 @@ window.__ModuleLoader__.load({
                   h('th', { scope: 'col' }, '操作'))),
                 h('tbody', null, pager.items.map(function (item) {
                   return h('tr', { key: item.id },
-                    h('td', null, h('strong', null, item.name || item.id), h('div', { class: 'rsi-meta' }, item.id + ' · ' + formatAt(item.createdAt))),
+                    h('td', null, h('strong', null, item.name || item.id),
+                      h('div', { class: 'rsi-meta' }, item.id + ' · ' + formatAt(item.createdAt)),
+                      (item.errors || []).length ? h('div', { class: 'rsi-hint' }, (item.errors || []).join('；')) : null),
                     h('td', null, item.proposalId || '未记录'),
-                    h('td', null, String(item.samples || 0) + ' 条'),
-                    h('td', null, statusLabel(item.status)),
-                    h('td', null, h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { loadPackage(item.id) } }, '恢复')))
+                    h('td', null, String(item.samples === null || item.samples === undefined ? '未记录' : item.samples) + ' 条'),
+                    h('td', null, item.broken ? '已损坏' : statusLabel(item.status)),
+                    h('td', null, h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { loadPackage(item.id) } }, item.broken ? '查看' : '恢复')))
                 }))),
               h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }))
               : h(Empty, { text: '还没有验证执行包。' }))
@@ -2547,7 +2600,7 @@ window.__ModuleLoader__.load({
                 error ? h(ErrorBox, { message: error }) : null,
                 notice ? h(Notice, { text: notice }) : null,
                 h('div', { class: 'rsi-row' },
-                  h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'generate', onClick: generate },
+                  h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'generate' || packageBroken, onClick: generate },
                     busy === 'generate' ? '正在生成…' : '生成验证执行包')),
                   generated ? h('div', { class: 'rsi-card', style: { marginTop: '12px' } },
                   h('h3', { class: 'rsi-h3' }, '执行包已生成'),
@@ -2559,9 +2612,13 @@ window.__ModuleLoader__.load({
                     instruction: generated.instruction,
                     root: props.source && props.source.base ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : '',
                   })) : null,
-                loadedInstruction ? h('div', null,
-                  h('p', { class: 'rsi-hint' }, '已恢复执行包的指令：'),
-                  h(AgentAction, { instruction: loadedInstruction })) : null),
+                loadedInstruction ? (packageBroken
+                  ? h('details', { class: 'rsi-fold' },
+                    h('summary', null, '已恢复执行包的指令（只读，损坏包不能据此执行）'),
+                    h('pre', { class: 'rsi-pre' }, loadedInstruction))
+                  : h('div', null,
+                    h('p', { class: 'rsi-hint' }, '已恢复执行包的指令：'),
+                    h(AgentAction, { instruction: loadedInstruction }))) : null),
             h('div', null,
               h(ScoringCard, { policy: boot.policy || {} }),
               h('div', { class: 'rsi-card' },
@@ -2937,6 +2994,7 @@ window.__ModuleLoader__.load({
       decisionLabel, decisionTone, statusLabel, purposeLabel, roleLabel, targetLabel, gapLabel,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,
       configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
+      searchLoopsForTarget, searchRecipesForTarget,
       shortLabel, attributionHint, tipPlacement,
       pageSlice, Paginator, PAGE_SIZE,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,

@@ -41,7 +41,7 @@
 | 验证执行包 | 选真实提案与评估样本，生成新包 | 生成成功；新建对话填入 `experiment flow` 指令 |
 | 资源管理 | 样本、算法与两类执行包 | 清单与恢复入口正常 |
 
-端到端冒烟脚本：`node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke.mjs --base-url http://127.0.0.1:8777`。它用最小 React 替身跑真实客户端组件，经 `dev/serve.mjs` 读真实数据并模拟点击；不替代真实浏览器排版检查。
+端到端冒烟入口：`node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke-run.mjs`。它在临时检出生成探索执行包、两版提案、一条 Trace 归因与评估样本，再启动 `dev/serve.mjs`，用最小 React 替身跑真实客户端组件并模拟点击；不依赖客户记录，也不替代真实浏览器排版检查。
 
 ## 未完成与阻塞
 
@@ -49,7 +49,7 @@
 - 从 Proposal 版本派生探索实验仍未开放；`rsi_prep.generate` 只校验 `parentCandidate`。
 - 旧记录普遍缺评分定义、模型与样本内容摘要；页面写未记录，不补填。
 - 真实 DSH 桌面版的最终视觉与鼠标交互仍需人工过一遍；本机用组件冒烟与 dev 替身验收。
-- DSH 插件的 node 测试不在 `kb-checks.yml` 里。
+- DSH 插件的宿主、客户端单测与临时检出冒烟已接入 `kb-checks.yml` 的 `panel-checks`。
 
 ## 相关命令
 
@@ -57,6 +57,6 @@
 python -m unittest tests.self_evolution.test_rsi_observatory tests.self_evolution.test_rsi_prep -v
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
-node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke.mjs --base-url http://127.0.0.1:8777
+node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke-run.mjs
 node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8777
 ```

@@ -98,12 +98,13 @@ python -m unittest tests.self_evolution.test_rsi_observatory tests.self_evolutio
   tests.self_evolution.test_workbench_attribution tests.self_evolution.test_workbench_views -v
 node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
 node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
+node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke-run.mjs
 python scripts/rsi_observatory.py proposals --json
 python scripts/rsi_observatory.py proposal --proposal <P-id> --json
 python scripts/rsi_prep.py bootstrap --base .s2-replay/evolve
 ```
 
-浏览器里的排版、亮暗主题与真实宿主交互仍要在真机看一次；测试覆盖加载、注册、首屏文本、纯函数与失败路径。
+浏览器里的排版、亮暗主题与真实宿主交互仍要在真机看一次；测试覆盖加载、注册、首屏文本、纯函数与失败路径。冒烟入口在临时检出生成最小运行数据，不写入客户记录；宿主、客户端单测与冒烟都随 `kb-checks.yml` 的 `panel-checks` 运行。
 
 ## 已知限制
 

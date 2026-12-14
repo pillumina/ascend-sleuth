@@ -618,6 +618,11 @@ jobs:
       - run: node dsh-plugins/dsh-sleuth-canvas/test/engine.test.mjs
       - run: node dsh-plugins/dsh-sleuth-canvas/test/ui.test.mjs
       - run: node dsh-plugins/dsh-sleuth-canvas/test/artifact.test.mjs
+      # RSI 实验台：宿主与客户端单测；冒烟在临时检出里生成最小运行数据，再经真实
+      # 准备桥与开发宿主走五页入口、提案对比和验证执行包。不使用客户数据。
+      - run: node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
+      - run: node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
+      - run: node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke-run.mjs
       # fixtures 的源（trace-samples/）与生成物（JSON）必须一致：重跑生成器后不得留下 diff。
       - run: python3 dsh-plugins/dsh-sleuth-canvas/fixtures/build-fixtures.py
       - run: git diff --exit-code -- dsh-plugins/dsh-sleuth-canvas/fixtures

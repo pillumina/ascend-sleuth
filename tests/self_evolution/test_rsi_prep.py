@@ -145,6 +145,18 @@ class PrepTest(unittest.TestCase):
         self.assertTrue(saved["backup"])
         self.assertTrue((self.root / saved["backup"]).is_file())
 
+    def test_config_save_digest_survives_crlf_input(self):
+        current = prep.action_read(self.root, self.base, {"kind": "global"})
+        text = current["text"].replace("\n", "\r\n") + "\r\n# 连续保存测试\r\n"
+        first = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": text, "expectedSha": current["sha256"]})
+        self.assertTrue(first["ok"], first)
+        self.assertNotIn("\r", (self.root / "sleuth.config.yaml")
+                         .read_bytes().decode("utf-8"))
+        second = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": text, "expectedSha": first["sha256"]})
+        self.assertTrue(second["ok"], second)
+
     def test_recipe_validate_save_and_backup(self):
         current = prep.action_read(self.root, self.base,
                                    {"kind": "recipe", "id": "gepa-default"})
@@ -509,6 +521,12 @@ class PrepTest(unittest.TestCase):
         self.assertIn("scenario.json", generated["files"]["scenario"])
         self.assertIn("--policy alphaevolve", generated["commands"]["run"])
         self.assertIn("AGENT-TASK", generated["files"]["task"])
+
+    def test_generate_rejects_control_recipe_as_primary(self):
+        data = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(loop="baseline", recipe="control")})
+        self.assertFalse(data["ok"])
+        self.assertTrue(any("control" in item for item in data["errors"]))
 
     def test_generate_rejects_missing_materials(self):
         data = prep.action_generate(self.root, self.base, {
@@ -917,6 +935,84 @@ class WorkbenchProposalTest(PrepTest):
         loaded = prep.action_validation_package_load(self.root, self.base, {"id": package["id"]})
         self.assertTrue(loaded["ok"], loaded)
         self.assertIn("proposal", loaded)
+
+    def test_validation_package_status_and_broken_packages(self):
+        (self.root / "eval" / "samples" / "S-2.yaml").write_text(
+            SAMPLE.replace("id: S-1", "id: S-2").replace(
+                "purpose: regression", "purpose: evaluation"), encoding="utf-8")
+        task = self._task()
+        draft = self._write_draft(task, "验证包状态测试")
+        draft["candidate"] = {
+            "candidate_id": "acceptance-c1",
+            "target_kind": "skill",
+            "target_component": "diagnose.routing_hints",
+            "region": "diagnose.routing_hints",
+            "skill": "diagnose",
+            "file": "skills/diagnose/SKILL.md",
+            "action": "modify",
+            "old_text": SKILL,
+            "new_text": SKILL + "\n# 状态测试候选\n",
+            "base_rev": "abc123",
+        }
+        Path(task["outputPath"]).write_text(
+            json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+        imported = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+
+        def package(package_id):
+            made = prep.action_validation_package(self.root, self.base, {
+                "proposalId": imported["proposalId"], "samples": ["S-2"], "id": package_id})
+            self.assertTrue(made["ok"], made)
+            return made, self.root / made["dir"]
+
+        def row(package_id):
+            listed = prep.action_validation_packages(self.root, self.base)
+            return next(item for item in listed["packages"] if item["id"] == package_id)
+
+        unfinished, unfinished_dir = package("smoke-unfinished")
+        output = Path(unfinished["output"])
+        self.assertEqual(row("smoke-unfinished")["status"], "new")
+        output.mkdir(parents=True)
+        self.assertEqual(row("smoke-unfinished")["status"], "unconfirmed")
+        (output / "experiments.jsonl").write_text("", encoding="utf-8")
+        self.assertEqual(row("smoke-unfinished")["status"], "unconfirmed")
+        (unfinished_dir / "conclusions.jsonl").write_text(
+            json.dumps({"decision": "accept",
+                        "proposal": imported["proposalId"]}, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        self.assertEqual(row("smoke-unfinished")["status"], "done")
+
+        bad_files, bad_files_dir = package("smoke-bad-files")
+        bad_samples, bad_samples_dir = package("smoke-bad-samples")
+        good, _ = package("smoke-good")
+        (bad_files_dir / "proposal.json").write_text("{不完整", encoding="utf-8")
+        (bad_files_dir / "AGENT-TASK.md").unlink()
+        validation = json.loads((bad_samples_dir / "validation.json").read_text(encoding="utf-8"))
+        validation["samples"] = 5
+        (bad_samples_dir / "validation.json").write_text(
+            json.dumps(validation, ensure_ascii=False), encoding="utf-8")
+        listed = prep.action_validation_packages(self.root, self.base)
+        ids = {item["id"] for item in listed["packages"]}
+        self.assertTrue({"smoke-bad-files", "smoke-bad-samples", "smoke-good"}
+                        <= ids, ids)
+        self.assertTrue(any("proposal.json" in item for item
+                            in row("smoke-bad-files")["errors"]),
+                        row("smoke-bad-files")["errors"])
+        self.assertTrue(any("AGENT-TASK.md" in item for item
+                            in row("smoke-bad-files")["errors"]))
+        self.assertTrue(any("samples" in item for item in row("smoke-bad-samples")["errors"]))
+        broken = prep.action_validation_package_load(
+            self.root, self.base, {"id": "smoke-bad-files"})
+        self.assertFalse(broken["ok"])
+        self.assertTrue(broken["broken"])
+        self.assertIn("validation", broken)
+        bad_type = prep.action_validation_package_load(
+            self.root, self.base, {"id": "smoke-bad-samples"})
+        self.assertFalse(bad_type["ok"])
+        self.assertTrue(bad_type["broken"])
+        loaded = prep.action_validation_package_load(
+            self.root, self.base, {"id": "smoke-good"})
+        self.assertTrue(loaded["ok"], loaded)
 
     def test_validation_path_cannot_bypass_sample_purpose(self):
         path = self.root / "eval" / "samples" / "S-3.yaml"

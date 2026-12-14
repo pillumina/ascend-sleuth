@@ -87,6 +87,7 @@ RESULT_METRIC_LABELS = {
     "usage.target_runs": "目标执行次数",
     "usage.worker_calls": "改写模型调用次数",
     "usage.tokens": "搜索总 Token",
+    "steps": "步骤数",
 }
 
 # 指标说明：是什么、怎么算、为什么重要、怎样影响选择或最终评估。界面按 id 取，
@@ -205,6 +206,12 @@ METRIC_GUIDE = {
         "how": "按搜索主臂的预算已用量记，不按样本取均值。",
         "why": "说明这次搜索花了多少，与改完以后一次诊断的开销是两件事。",
         "effect": "只用于展示搜索成本；不参与采纳判定，也不能当诊断成本。",
+    },
+    "steps": {
+        "what": "一次执行记录的步骤数。",
+        "how": "只读记录里写出的 steps 或 step_count；没有写就是缺失，不用工具调用次数代替。",
+        "why": "步骤数直接反映流程长度；缺少来源时不能用相邻指标替代。",
+        "effect": "只展示和比较，不参与采纳判定。",
     },
     "gepa.pareto": {
         "what": "GEPA 的 Pareto 集合：没有被其他候选支配的候选。",
@@ -2231,6 +2238,16 @@ def _result_value(metric_id: str, data: Dict[str, Any],
         used = dict_of(dict_of(dict_of(data.get("budget")).get(primary)).get("used"))
         value = number_of(used.get("worker_calls"))
         return (value, "budget.<primary>.used.worker_calls") if value is not None else (_MISSING, "")
+    if metric_id == "steps":
+        for name in ("steps", "step_count"):
+            value, source = _record_metric(data, name)
+            if value is not None:
+                return value, source
+        usage = dict_of(data.get("usage"))
+        value = number_of(dict_of(usage.get("values")).get("steps"))
+        if value is not None:
+            return value, "usage.values.steps"
+        return _MISSING, ""
     value, source = _record_metric(data, metric_id)
     return value, source
 
@@ -2260,6 +2277,14 @@ def _build_result_metrics(selected: List[Dict[str, Any]],
         ("usage.worker_calls", "usage", "low", "搜索记录的改写模型调用次数"),
         ("usage.tokens", "usage", "low", "搜索主臂的已用 token 总量"),
     ]
+    if any(
+        _result_value("steps", data, selected[index])[0] is not _MISSING
+        for index, data in enumerate(raws)
+    ):
+        definitions.append((
+            "steps", "usage", "low",
+            "执行步骤数；只读记录里写出的 steps/step_count，不用工具调用次数代替",
+        ))
     rows: List[Dict[str, Any]] = []
     for metric_id, group, direction, description in definitions:
         spec = DEFAULT_METRICS.get(metric_id)
@@ -2735,6 +2760,13 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
         "resultMetrics": result_metrics,
         "charts": _build_charts(result_metrics, selected, raws, same_scoring),
         "comparability": {"verdict": verdict, "checks": checks},
+        "selection": {
+            "mode": "side-by-side",
+            "ranking": False,
+            "supported": False,
+            "reason": "只并列展示两次实验的条件与读数，不按质量或成本排名；"
+                      "GEPA 内部的逐样本 Pareto 选择不是跨实验质量与成本比较。",
+        },
         "statistics": comparison_statistics(selected, snapshots, checks),
         "metricGuide": METRIC_GUIDE,
         "missing": [{
@@ -2745,6 +2777,7 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
         "notes": ["条件来自各自的实验配置包；没有实验配置包时回退到事件快照，不读当前配置。",
                   "差值 = B − A，变化率 = 差值 / |A|；A 为 0 时不给变化率。",
                   "条件不同时只并列展示数值；差值不代表哪次更好。",
+                  "跨实验比较只对照读数，不做帕累托筛选或排名；步骤数仅在记录提供时显示。",
                   "逐样本差值只在评分定义一致且记录完整时计算。"],
     }
 
