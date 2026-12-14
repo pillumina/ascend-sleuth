@@ -11,11 +11,12 @@
 // 安装即用：
 //   - `repo` 不填时按「当前会话的检出 → 插件自身所在检出 → 进程 cwd」顺序自动发现；
 //   - `python` 不填时依次探测 python3 / python / py -3；
-//   - 默认启用、24 小时、启动补跑一次；用户不需要改配置。
+//   - 默认关（cordis.patch.yml 的 enabled: false），开关在面板「自动收尾」页；间隔 24 小时，
+//     打开后启动时跑一次。
 //   - 卸载由 ctx.effect 的清理函数停掉两个定时器；进程不退出也不影响宿主。
 
 import { execFile } from 'node:child_process'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -105,6 +106,7 @@ export function apply(ctx, config = {}) {
   let runNowFlag = false
   let firstRunConfirmFlag = false
   let inboxPath = ''
+  let inboxSource = ''
   let statePath = ''
   let configPath = ''
   const timeoutMs = Math.max(60_000, Number(config.timeoutMs) || 600_000)
@@ -164,6 +166,7 @@ export function apply(ctx, config = {}) {
       const result = await execFileAsync(pythonInfo.cmd,
         [...pythonInfo.args, script, 'inbox'],
         { cwd: repo, timeout: 15_000, windowsHide: true })
+      inboxSource = repo
       const lines = String(result.stdout || '').trim().split(/\r?\n/).filter(Boolean)
       const resolved = lines.length ? lines[lines.length - 1].trim() : ''
       if (resolved && resolved !== inboxPath) {
@@ -214,6 +217,8 @@ export function apply(ctx, config = {}) {
   }
 
   let pythonProbeError = ''
+  let pythonProbeAt = 0
+  let pythonProbeMisses = 0
 
   // 插件是 profile 级，但检出是从某个会话的 cwd 发现的；shell 档位取那个会话的档位，
   // 与面板的 readPolicy(session) 一致。没有会话时才退回部署默认。
@@ -224,10 +229,12 @@ export function apply(ctx, config = {}) {
     try {
       const policy = session ? service.resolve({ session }) : service.resolve()
       if (policy && typeof policy.mode === 'string') {
-        if (policy.mode === 'workspace-write' && !policy.workspaceRoot) {
-          return { ...policy, workspaceRoot: mainRoot || repo }
-        }
-        return policy
+        if (policy.mode !== 'workspace-write') return policy
+        // 后台跑的是主检出里的 .groom / traces：没有会话时部署默认的 workspaceRoot 是宿主进程的 cwd，
+        // 不覆盖检出，写入会被拒（表现为写锁拿不到）。写边界对齐到主检出，mode 不变。
+        const root = mainRoot || repo
+        if (!root) return policy
+        return { ...policy, workspaceRoot: root }
       }
     } catch {
       // 这个会话解析不了：试下一个。
@@ -322,7 +329,16 @@ export function apply(ctx, config = {}) {
       changed = true
     }
     if (!pythonInfo) {
-      pythonInfo = infoOfConfigured(config.python) || await probePython()
+      const configured = infoOfConfigured(config.python)
+      // 探测失败后逐次退避（30 秒 → 5 分钟封顶），避免每个 30 秒 tick 都起子进程。
+      // 还没找到检出时 probePython 直接返回 null：不算失败，也不计入退避。
+      const wait = pythonProbeMisses ? Math.min(5 * 60_000, 30_000 * 2 ** (pythonProbeMisses - 1)) : 0
+      if (configured) pythonInfo = configured
+      else if (repo && Date.now() - pythonProbeAt >= wait) {
+        pythonProbeAt = Date.now()
+        pythonInfo = await probePython()
+        pythonProbeMisses = pythonInfo ? 0 : pythonProbeMisses + 1
+      }
       if (pythonInfo) {
         state.python = commandOf(pythonInfo)
         changed = true
@@ -330,7 +346,10 @@ export function apply(ctx, config = {}) {
     }
     if (repo || mainRoot) {
       if (!inboxPath) setInbox(join(mainRoot || repo, 'postmortems', 'inbox'))
-      if (repo && pythonInfo && await resolveInbox()) changed = true
+      if (repo && pythonInfo && inboxSource !== repo) {
+        // 共享 inbox 只在换检出时解析一次；每轮为读一次路径起个 python 不值。
+        if (await resolveInbox()) changed = true
+      }
     }
     return changed
   }
@@ -356,19 +375,17 @@ export function apply(ctx, config = {}) {
       state.intervalHours = hoursOf(intervalMinutes)
       // 面板的「恢复」写 resume: true；「立即运行一次」写 runNow: true；
       // 首跑确认写 confirmFirstRun: true。都是读过就删的一次性钥匙。
-      let flagsChanged = false
+      const consumed = []
       if (doc.resume === true) {
         resumeRequestFlag = true
         state.paused = false
         state.failures = 0
         state.needsRun = true
-        delete doc.resume
-        flagsChanged = true
+        consumed.push('resume')
       }
       if (doc.runNow === true) {
         runNowFlag = true
-        delete doc.runNow
-        flagsChanged = true
+        consumed.push('runNow')
       }
       if (doc.confirmFirstRun === true) {
         firstRunConfirmFlag = true
@@ -376,12 +393,17 @@ export function apply(ctx, config = {}) {
         state.firstRunPending = false
         state.preview = null
         state.needsRun = true
-        delete doc.confirmFirstRun
-        flagsChanged = true
+        consumed.push('confirmFirstRun')
       }
-      if (flagsChanged) {
+      if (consumed.length) {
         try {
-          await writeFile(configPath, JSON.stringify(doc, null, 2) + '\n')
+          // 面板可能刚在这中间保存过设置：重读一遍，只删本插件消费掉的钥匙，
+          // 不把面板写下的字段覆盖回旧值。
+          const fresh = JSON.parse(await readFile(configPath, 'utf8'))
+          if (fresh && typeof fresh === 'object') {
+            for (const key of consumed) delete fresh[key]
+            await writeJsonAtomic(configPath, fresh)
+          }
         } catch {
           // 写不回去就只在内存里生效；下一轮再读到会再执行一次，幂等。
         }
@@ -420,6 +442,14 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  // 半写的 JSON 会被 loadState 读成「首次运行」，丢掉暂停与 lastRun：写临时文件再换名。
+  let atomicSeq = 0
+  async function writeJsonAtomic(file, value) {
+    const tmp = `${file}.${process.pid}.${++atomicSeq}.tmp`
+    await writeFile(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8')
+    await rename(tmp, file)
+  }
+
   async function saveState() {
     if (!statePath) return
     // 停用或暂停时不留下次运行时间，否则面板会显示一个永远不会发生的计划。
@@ -428,7 +458,7 @@ export function apply(ctx, config = {}) {
       ? (state.nextRun || nextFrom(state.lastRun)) : ''
     try {
       await mkdir(dirname(statePath), { recursive: true })
-      await writeFile(statePath, JSON.stringify(state, null, 2) + '\n', 'utf8')
+      await writeJsonAtomic(statePath, state)
     } catch {
       // 状态写不了不影响本轮收尾。
     }
@@ -705,7 +735,8 @@ export function apply(ctx, config = {}) {
   }
 
   // 面板改的是配置文件；插件每 30 秒看一次。repo / python 一开始没解析出来时，
-  // 也在这里补发现：用户在启动后打开一个检出，最迟 30 秒就能接上。
+  // 也在这里补发现：用户在启动后打开一个检出，最迟 30 秒就能接上；解释器探测失败后
+  // 按 resolveRuntime 里的退避节奏重试。
   async function configTick() {
     const runtime = await resolveRuntime()
     const changed = await loadConfig()
@@ -720,7 +751,14 @@ export function apply(ctx, config = {}) {
     if (firstRunConfirmFlag) firstRunConfirmFlag = false
     if (disposed) return
     if (resume || runNow || confirm || (runtime && state.needsRun)) {
-      await sweep({ force: runNow })
+      const result = await sweep({ force: runNow })
+      if (result && result.skipped === true && result.reason === 'in-flight') {
+        // 这一轮没跑成，下一次 tick 再试，别把用户的一次性请求吞掉。
+        if (resume) resumeRequestFlag = true
+        if (runNow) runNowFlag = true
+        if (confirm) firstRunConfirmFlag = true
+        return
+      }
       scheduleNext()
       await saveState()
       return

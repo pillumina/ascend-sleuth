@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:dc11c2817dc2)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:79bff84946c7)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:b95a16cbcc13)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -105,7 +105,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:dc11c2817dc2) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:79bff84946c7) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -117,7 +117,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.23'
+    const PANEL_VERSION = '0.11.24'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -1010,8 +1010,9 @@ return {
           ? Number(status.intervalHours) * 60
           : NaN)
       return {
+        // 状态文件缺失时不能当成「开」：插件没加载时界面看着开、实际没有定时器。
         enabled: typeof file.enabled === 'boolean'
-          ? file.enabled : status.enabled !== false,
+          ? file.enabled : status.enabled === true,
         intervalMinutes: Math.max(1, Math.min(10080,
           Number.isFinite(fileValue) ? fileValue
             : (Number.isFinite(statusMinutes) ? statusMinutes : 1440))),

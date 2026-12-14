@@ -247,7 +247,7 @@ reference 疑似失效，按 `review_window_days` 取近期）。读不到时只
 后两条路装的是同一个包，落进 profile 的是同一处状态，差别只在谁去调插件管理器：模型的工具、
 脚本，还是用户点界面。
 
-面板包 `dsh-sleuth-panels` 依赖 `dsh-sleuth-autoclose`；装面板会同时启用自动收尾。面板页的开关只启停后台任务，不需要单独安装或卸载 autoclose。
+自动收尾 `dsh-sleuth-autoclose` 是独立的 bundle，单独登记，面板包不代插它的行。面板页的开关只启停后台任务；没装它时「自动收尾」页提示没有插件状态。
 
 ### 快速开始
 
