@@ -910,24 +910,20 @@ window.__ModuleLoader__.load({
         }
       }, [boot])
       React.useEffect(function () {
-        if (!boot || !draft) return undefined
-        let alive = true
-        props.prep('seed-files', { target: draft.target, component: draft.component })
-          .then(function (data) {
-            if (!alive) return
-            setSeedFiles((data && data.files) || [])
-          })
-          .catch(function () { if (alive) setSeedFiles([]) })
-        return function () { alive = false }
-      }, [boot, draft && draft.target, draft && draft.component])
-      React.useEffect(function () {
-        if (!boot || !draft || !draft.target || !draft.loop) return undefined
+        if (!boot || !draft || !draft.target || !draft.component) return undefined
         let alive = true
         setEffectiveError('')
-        props.prep('effective', { draft: draft }).then(function (data) {
+        // 种子文件与本次实际参数合成一次调用。
+        props.prep('explore-state', { draft: draft }).then(function (data) {
           if (!alive) return
-          if (data && data.ok === false) setEffectiveError(errorText(data))
-          else setEffective(data || null)
+          if (!data || data.ok === false) {
+            setEffectiveError(errorText(data, '读取实际参数失败'))
+            return
+          }
+          setSeedFiles(data.seedFiles || [])
+          const effective = data.effective || null
+          if (effective && effective.ok === false) setEffectiveError(errorText(effective))
+          else setEffective(effective)
         }).catch(function (failure) {
           if (alive) setEffectiveError(String(failure.message || failure))
         })
@@ -2755,46 +2751,29 @@ window.__ModuleLoader__.load({
         let alive = true
         setListPhase('loading')
         setListError('')
-        rpc('rsi-list', { sessionId: sessionId, refresh: refreshTick > 0 })
-          .then(function (data) { if (alive) { setList(data); setListPhase('ready') } })
-          .catch(function (failure) {
-            if (alive) { setListPhase('error'); setListError(String(failure.message || failure)) }
-          })
-        return function () { alive = false }
-      }, [sessionId, refreshTick])
-
-      React.useEffect(function () {
-        let alive = true
         setProposalsError('')
-        rpc('rsi-proposals', { sessionId: sessionId, refresh: refreshTick > 0 })
-          .then(function (data) { if (alive) setProposals((data && data.proposals) || []) })
-          .catch(function (failure) { if (alive) setProposalsError(String(failure.message || failure)) })
-        return function () { alive = false }
-      }, [sessionId, refreshTick])
-
-      React.useEffect(function () {
-        let alive = true
         setBootError('')
-        prep('bootstrap', {}, refreshTick > 0).then(function (data) {
-          if (!alive) return
-          if (data && data.ok) setBoot(data)
-          else setBootError('准备数据读取失败')
-        }).catch(function (failure) { if (alive) setBootError(String(failure.message || failure)) })
-        return function () { alive = false }
-      }, [sessionId, refreshTick])
-
-      React.useEffect(function () {
-        let alive = true
         setPrepsError('')
-        prep('preps', {}, refreshTick > 0).then(function (data) {
+        // 首屏五个读并成一次准备调用：一个 Python 进程返回全部数据。
+        prep('mount', {}, refreshTick > 0).then(function (data) {
           if (!alive) return
-          if (data && data.ok) setPreps(data.preps || [])
-          else setPrepsError('执行包列表读取失败')
-        }).catch(function (failure) { if (alive) setPrepsError(String(failure.message || failure)) })
-        prep('validation-packages', {}, refreshTick > 0).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '面板数据读取失败'))
+          setList(data.list || null)
+          setListPhase('ready')
+          setProposals(data.proposals || [])
+          if (data.bootstrap && data.bootstrap.ok) setBoot(data.bootstrap)
+          else setBootError('准备数据读取失败')
+          setPreps(data.preps || [])
+          setValidationPackages(data.validationPackages || [])
+        }).catch(function (failure) {
           if (!alive) return
-          if (data && data.ok) setValidationPackages(data.packages || [])
-        }).catch(function () {})
+          const message = String(failure.message || failure)
+          setListPhase('error')
+          setListError(message)
+          setProposalsError(message)
+          setBootError(message)
+          setPrepsError(message)
+        })
         return function () { alive = false }
       }, [sessionId, refreshTick])
 

@@ -33,6 +33,7 @@ const PREP_ACTIONS = new Set([
   'scenario-files',
   'attribution-prepare',
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
+  'mount', 'explore-state',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
   'runs', 'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
   'validation-read', 'validation-finalize',
@@ -46,6 +47,7 @@ const READ_PREP_ACTIONS = new Set([
   'materials', 'protocol', 'scenario-files', 'runs',
   'candidate-read', 'proposal-candidate', 'proposal-compare', 'validation-read',
   'proposal-prs', 'proposal-pr-defaults', 'proposal-pr-preview',
+  'mount', 'explore-state',
 ])
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PYTHON_RE = /^[A-Za-z0-9._/\\-]+(?: -3)?$/

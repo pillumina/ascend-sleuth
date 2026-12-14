@@ -105,6 +105,21 @@ class PrepTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in data["samples"]], ["S-1"])
         self.assertEqual(data["defaults"]["target"], "skill")
 
+    def test_mount_returns_first_screen_data_in_one_call(self):
+        data = prep.action_mount(self.root, self.base, {})
+        self.assertTrue(data["ok"])
+        self.assertIn("loops", data["bootstrap"])
+        self.assertIsInstance(data["preps"], list)
+        self.assertIsInstance(data["validationPackages"], list)
+        self.assertIsInstance(data["proposals"], list)
+        self.assertIn("experiments", data["list"])
+
+    def test_explore_state_bundles_seed_files_and_effective(self):
+        data = prep.action_explore_state(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(data["ok"])
+        self.assertIsInstance(data["seedFiles"], list)
+        self.assertIn("effective", data)
+
     def test_global_validate_save_conflict_and_backup(self):
         current = prep.action_read(self.root, self.base, {"kind": "global"})
         self.assertTrue(current["exists"])

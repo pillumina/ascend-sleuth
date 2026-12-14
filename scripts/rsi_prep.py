@@ -3556,6 +3556,48 @@ def _attribution(function, *args):
         raise PrepError("E_ARGS", str(exc)) from exc
 
 
+def action_mount(root: Path, base: Path, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """首屏一次取齐：引导数据、执行包清单、验证执行包与索引，省掉多次进程启动。"""
+    from evolve.store import open_store
+    from rsi_observatory import build_list, build_proposals, build_source
+    store = open_store(base)
+    rows = store.read()
+    source = build_source(store)
+    listing = build_list(rows, source)
+    proposals = build_proposals(rows, source)
+    from evolve.proposal_delivery import tracked_deliveries
+    try:
+        deliveries = tracked_deliveries(Path(root).resolve(), base)
+        for proposal in proposals["proposals"]:
+            proposal["deliveries"] = [item for item in deliveries
+                                     if item["proposalId"] == proposal["proposalId"]]
+    except (ValueError, OSError, RuntimeError) as exc:
+        proposals.setdefault("warnings", []).append("PR 记录不可读：" + str(exc))
+    preps = action_preps(root, base)
+    packages = action_validation_packages(root, base)
+    return {
+        "ok": True,
+        "bootstrap": action_bootstrap(root, base),
+        "preps": preps.get("preps", []),
+        "validationPackages": packages.get("packages", []),
+        "list": listing,
+        "proposals": proposals.get("proposals", []),
+        "warnings": proposals.get("warnings", []),
+    }
+
+
+def action_explore_state(root: Path, base: Path, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """探索首屏的两个读：种子文件与本次实际参数，一次取齐。"""
+    draft = payload.get("draft") if isinstance(payload, dict) and isinstance(payload.get("draft"), dict) else {}
+    seed = action_seed_files(root, {"target": draft.get("target"), "component": draft.get("component")})
+    effective = action_effective(root, base, {"draft": draft})
+    return {
+        "ok": True,
+        "seedFiles": (seed or {}).get("files") or [],
+        "effective": effective,
+    }
+
+
 ACTIONS = {
     "trace-step": lambda root, base, payload: _attribution(
         workbench_attribution.trace_step, root, payload),
@@ -3586,6 +3628,8 @@ ACTIONS = {
     "attribution-import": lambda root, base, payload: _attribution(
         workbench_attribution.agent_import, root, base, payload.get("taskId")),
     "bootstrap": lambda root, base, payload: action_bootstrap(root, base),
+    "mount": action_mount,
+    "explore-state": action_explore_state,
     "read": action_read,
     "validate": action_validate,
     "save": action_save,
