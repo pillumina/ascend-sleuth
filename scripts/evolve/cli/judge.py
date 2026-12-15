@@ -43,7 +43,7 @@ def cmd_judge_calibration(args: argparse.Namespace) -> int:
 
 
 def cmd_judge_stats(args: argparse.Namespace) -> int:
-    """读两份 stats，按配对读数判定；账本只写结论记录，不碰 arena 影响账本。"""
+    """读两份 stats，按配对读数判定；只写结论记录，不碰 arena 影响记录。"""
     if args.record and not args.versions:
         print("error: --versions is required with --record", file=sys.stderr)
         return 2

@@ -83,7 +83,7 @@
 | 搜索循环层契约与注册表（快照、动作、预算、决策、LoopSpec） | [evaluation.md](evaluation.md) 3.11 | 已落地 | `python3 scripts/evolve.py loop list`；`python3 scripts/evolve.py loop show --loop skillopt` |
 | 搜索算法 recipe 与默认选择（`experiment.recipe`） | [algorithm-recipes.md](../guide/algorithm-recipes.md) | 已落地 | `python3 scripts/evolve.py policy check`；`python3 -m unittest tests.self_evolution.test_recipes` |
 | GEPA、LOO、baseline 迁到搜索循环注册表；Proposal 搜索由 `loops/proposal.py` 驱动 `ProposalEngine.run` | [evaluation.md](evaluation.md) 3.11 | 已落地 | `python3 -m unittest tests.self_evolution.test_loop_contract`；`python3 -m unittest tests.self_evolution.test_proposal_engine` |
-| 多臂比较与顺序链组合实验 | [evaluation.md](evaluation.md) 3.11 | 已落地 | `python3 scripts/evolve.py experiment arms --help`；`python3 -m unittest tests.self_evolution.test_experiment_arms` |
+| 多组对照与顺序链组合实验 | [evaluation.md](evaluation.md) 3.11 | 已落地 | `python3 scripts/evolve.py experiment arms --help`；`python3 -m unittest tests.self_evolution.test_experiment_arms` |
 | SkillOpt 快更新搜索循环 | [evaluation.md](evaluation.md) 3.11 | 已落地 | `python3 scripts/evolve.py loop show --loop skillopt`；`python3 -m unittest tests.self_evolution.test_skillopt` |
 | SkillOpt 慢更新与 meta-skill | [rsi-loop-abstraction.md](../../proposals/rsi-loop-abstraction.md) | 蓝图 | 采样池达到 20 条且快更新对照有效 |
 | stage judge（外部评分 + meta 来源 + 校准） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `python3 scripts/evolve.py stage judge --help` |

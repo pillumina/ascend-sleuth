@@ -47,7 +47,7 @@
 python3 scripts/flow_pool.py --stats        # 池统计（category / 流程覆盖 / 泄露状态）
 python3 scripts/flow_pool.py --leak-scan    # 泄露扫描（新增样本必跑；发现泄露非零退出）
 python3 scripts/flow_pool.py --prepare      # 产回放输入 → .flow-replay/<id>.md
-python3 scripts/flow_pool.py --prepare --with-flow   # 附上流程词条全文（对照臂）
+python3 scripts/flow_pool.py --prepare --with-flow   # 附上流程词条全文（对照组）
 ```
 
 ## 使用纪律：**样本的"未命中"状态会过期，别引用历史记录**

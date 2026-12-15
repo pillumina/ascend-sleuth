@@ -46,7 +46,7 @@ STAGES: Dict[str, StageSpec] = {
     ),
     "select.none": StageSpec(
         "select.none", "select_candidate", "v1", "manual",
-        "baseline 控制臂：不选新父候选，只评估当前 skill",
+        "baseline 控制组：不选新父候选，只评估当前 skill",
     ),
     "select.best": StageSpec(
         "select.best", "select_candidate", "v1", "manual",
@@ -58,7 +58,7 @@ STAGES: Dict[str, StageSpec] = {
     ),
     "propose.none": StageSpec(
         "propose.none", "propose", "v1", "manual",
-        "baseline 控制臂：不产候选，只评估 seed",
+        "baseline 控制组：不产候选，只评估 seed",
     ),
     "propose.agent": StageSpec(
         "propose.agent", "propose", "v1", "subagent",

@@ -112,7 +112,7 @@ pipelines:
 - 每个 stage 点由 `scripts/evolve/stages.py` registry 校验；
 - 用户不写实现 id，只选预设名；内部 policy 由预设解析后注入。
 
-预设只描述六个节点，不描述搜索循环。批次、epoch、候选池与审计由 `scripts/evolve/loops/` 的搜索循环承担，入口是 `python3 scripts/evolve.py loop list`。多臂与顺序链由 `python3 scripts/evolve.py experiment arms` 驱动。配置里不为搜索循环加键，参数写在实验描述文件（spec）的臂里。
+预设只描述六个节点，不描述搜索循环。批次、epoch、候选池与审计由 `scripts/evolve/loops/` 的搜索循环承担，入口是 `python3 scripts/evolve.py loop list`。多组对照与顺序链由 `python3 scripts/evolve.py experiment arms` 驱动。配置里不为搜索循环加键，参数写在实验描述文件（spec）的组里。
 
 ## 3 信号、提案、实验、卡、PR
 
