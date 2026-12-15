@@ -123,8 +123,9 @@
 | postmortem | `postmortems/**` | 复盘，并供后续沉淀 | 可观察事实与推断分开写：时间线只放事实，判断另起 | 无 |
 | 诊断对话输出 | 会话里 | 现场工程师，要立刻行动 | 覆盖结论、证据、动作与风险，按需要合并段落；一件事只说一遍；结论先行（呈现格式见 `skills/diagnose/references/steps/6-deliver.md`，该面里最典型的形态是命中 case 的 id + 标题 + 分数） | 无 |
 | 对话回复 | 会话里 | 没读过本仓文档，也不在诊断现场 | 段落顺序与写法写在 `CLAUDE.md` 的「回复口吻」条，本行不重复骨架。本行只管两件事：哪些词要展开——短代号（case id、条目 id、卡号、事项号、机制名、分组名）与本仓内部术语（只有读过 `docs/` 才这么说的词）；必须保留的原值见 §2 | 无 |
+| issue body | GitHub issue（仓库里还没有 issue 模板） | 维护者，没读过会话 | 第一段说清现象或需求、影响和已经查到哪一步；复现步骤、证据与建议分开写；第一次出现的内部对象名（case、trace 等）先用一句人话说明是什么；只在本仓内部流程里用的词（判据、口径、预核、读数等，见 [terminology.md](terminology.md) §3.4）不写进正文 | 无 |
 | 设计 / 方案文档 | `proposals/*.md`（顶层方案文档，进 git） | 评审要与接手人，多数没参与讨论 | 方案要让没参加讨论的人能决定**做不做**，写四件事：要解决什么问题；选哪条路、这条路放弃什么、可能坏在哪；做到什么算完成；不做会怎样。讨论过程与逐条论证留在会话，不搬进文档 | 无 |
-| PR body / 评审摘要 | `.github/PULL_REQUEST_TEMPLATE/`（五类模板）、`scripts/render_review_summary.py` | 评审人 | 结构按模板的 `##` 区块；首节写背景与动机（触发 / 不做的代价 / 做完的变化），不写实现；Agent 预核意见只写模板该区块列的几项（结论、核对的版本、按严重度排的问题、覆盖清单、反例与可复跑命令、三项判定、报告指针；四类模板另加一条随变更对象定的判定项），命令输出与逐条证据留预核报告；正文用工程师口吻（短句、动词开头、给具体读数，不写过程叙述与自我评价），证据节只列要核的 3 到 5 条（见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节）；代号写中文含义（`docs/glossary.yaml` 的 `scope` 规则） | `pr-template`、`render_review_summary.py --scan` |
+| PR body / 评审摘要 | `.github/PULL_REQUEST_TEMPLATE/`（五类模板）、`scripts/render_review_summary.py` | 评审人 | 结构按模板的 `##` 区块；首节写背景与动机（触发 / 不做的代价 / 做完的变化），不写实现；Agent 预核意见只写模板列的三项（结论、按严重程度排的问题、详细意见指针），检查过什么、命令输出与逐条证据留详细意见；正文用工程师口吻（短句、动词开头，给具体数字，不写过程叙述与自我评价），证据节只列要核的 3 到 5 条（见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节）；代号写中文含义（`docs/glossary.yaml` 的 `scope` 规则） | `pr-template`、`render_review_summary.py --scan` |
 | 指标注记 | `metrics/timeline.d/*.yaml`、exec-log | 看面板趋势 | 读数带分母；趋势不可读时明说不可读，不画等高柱充数 | `verify_metrics.py`、`build_timeline.py --check` |
 | skill 与 docs 正文 | `skills/**`、`docs/**`、`README.md`、`CLAUDE.md`、`CONTEXT.md` | agent 载入 + 人读 | skill 正文的行为规则要内联（自包含）；不能出现 ADR 号、日期、卡号这类外部锚点；仓库根的人读文档与 `docs/` 正文同样适用 §1 的共用条目与 §2 的原值例外；动笔前读 §1、提交前对照 §1 自查，这两步与五类高频项写在 `CLAUDE.md` 的「人读文本的行文规范」条 | `skill-self-contained`、`docs-index`、`render_review_summary.py --scan`（代号未登记与越界）；§1 的其余条目由**独立预核**对照（触发条件与三档上限见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节） |
 
@@ -139,6 +140,7 @@
 | trace 人读字段 | `skills/diagnose/references/diagnosis-trace.md`（共用条目指向同目录的报告模板，再指向本文件） |
 | 诊断对话输出 | `skills/diagnose/SKILL.md` 的「命中时的输出格式」一节 |
 | 对话回复 | `CLAUDE.md` 的「回复口吻」条（每个会话整份注入，会话开始即读到；本面不另设文件） |
+| issue body | **暂无写点**：issue 正文由会话直接起草，仓库里还没有模板或 skill 管它。本规范 §3 的这一行先作约定，将来若加 issue 模板再挂写点 |
 | 设计 / 方案文档 | `proposals/README.md` 的「方案文档怎么写」一节（四件事的骨架）；目录与 git 归属同在该文件；idea 卡的结构由 `scripts/verify_proposals.py` 校验 |
 | case 词条 / postmortem | `skills/to-postmortem/SKILL.md` 的「产出位置」一节 |
 | reference 词条 | `skills/to-reference/SKILL.md` 的「产出词条」一节 |
