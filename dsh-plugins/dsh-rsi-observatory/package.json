@@ -1,6 +1,6 @@
 {
   "name": "dsh-rsi-observatory",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "private": true,
   "type": "module",
   "description": "Five-tab DSH workbench for controlled experiments, trace attribution, proposals, validation and resources in ascend-sleuth",

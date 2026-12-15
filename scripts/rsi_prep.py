@@ -2980,6 +2980,11 @@ def _task_instruction(request, contract, attribution):
                    ensure_ascii=False, indent=2),
         "导入器从工作区生成完整 Git Patch，不接受回复中的伪造 Diff。",
         "无法完成时写 {\"error\": \"具体失败原因\"}，不要生成可用提案。"]
+    if request.get("previousPath"):
+        lines += ["父提案快照：`" + request["previousPath"] + "`。",
+                  "先读取该快照的 summary、expected、artifact、checks 和 evidence，核对已有修改与当前基线。"
+                  "保留父提案目标，根据已记录的问题确定修改方案；不要只凭提案名称猜修改内容。"
+                  "缺少原始修改、必要证据或可验证的改进依据时写 error 说明原因，不编造材料或为了派生而制造改动。"]
     return "\n\n".join(lines)
 
 
@@ -2988,6 +2993,17 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     requirement = str(payload.get("requirement") or "").strip()
     target = str(payload.get("target") or "").strip()
     component = str(payload.get("component") or "").strip()
+    if payload.get("derive") is True:
+        parent_id = str(payload.get("proposalId") or "").strip()
+        previous = _latest_proposal(base, parent_id) if parent_id else None
+        if previous is None:
+            return {"ok": False, "errors": ["父提案不存在；请刷新后重选"]}
+        parent = previous[1]
+        name = name or str(parent.get("summary") or parent_id).splitlines()[0]
+        target, component = str(parent.get("target") or ""), str(parent.get("component") or "")
+        requirement = ("根据父提案的已有修改与证据审查当前实现，确定需要补充的修改并完成相关检查。"
+                       "保留父提案目标与无关行为；没有修改依据时说明原因。"
+                       + (("\n用户补充要求：\n" + requirement) if requirement else ""))
     if not name:
         return {"ok": False, "errors": ["请填写 Proposal 名称"]}
     if not requirement:

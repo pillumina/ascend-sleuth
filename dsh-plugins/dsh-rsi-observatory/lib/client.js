@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.23.0'
+    const PLUGIN_VERSION = '0.23.1'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -2107,6 +2107,10 @@ window.__ModuleLoader__.load({
 
       function createTask() {
         const requestContext = generationContext
+        if (generationSource === 'proposal' && !form.proposalId) {
+          setError('请选择要派生的父提案。')
+          return
+        }
         if (generationSource === 'candidate' && (!selectedCandidate || !selectedCandidate.item.text_digest)) {
           setError('请选择有正文哈希的搜索候选；缺少来源登记的实验需要先补齐搜索记录。')
           return
@@ -2125,6 +2129,7 @@ window.__ModuleLoader__.load({
           requirement: form.requirement, name: form.name,
           proposalId: form.proposalId || '',
         } : {
+          derive: generationSource === 'proposal',
           name: form.name, requirement: form.requirement,
           target: form.target, component: form.component,
           proposalId: form.proposalId || '',
@@ -2301,7 +2306,7 @@ window.__ModuleLoader__.load({
           detail && detail.proposalId === selectedId ? h(ProposalDelivery, { key: selectedId, item: detail, prep: props.prep,
             onRefresh: props.onRefresh,
             onVerify: function () { if (props.onVerify) props.onVerify(detail) },
-            onDerive: function () { setGenerationSource('manual'); setForm({ name: detail.name, requirement: '', target: detail.target, component: detail.component, attributionId: '', proposalId: detail.proposalId }); setMode('generate') },
+            onDerive: function () { setGenerationSource('proposal'); setForm({ name: detail.name, requirement: '', target: detail.target, component: detail.component, attributionId: '', proposalId: detail.proposalId }); setMode('generate') },
           }) : null,
           detail && detail.proposalId === selectedId ? h(PRTracking, { key: 'prs-' + selectedId, item: detail, prep: props.prep, onRefresh: props.onRefresh, onOpenProposal: function (id) { selectProposal(id); setMode('detail') } }) : null,
           detail && detail.proposalId === selectedId ? h(CandidateSource, { key: 'source-' + selectedId, item: detail, prep: props.prep, onOpenCandidate: props.onOpenCandidate }) : null,
@@ -2310,11 +2315,14 @@ window.__ModuleLoader__.load({
         body = h('div', null,
           h('div', { class: 'rsi-card' },
             h('h3', { class: 'rsi-h3' }, '生成提案'),
-            h('p', { class: 'rsi-hint' }, '选择搜索候选后，Agent 根据候选正文确定修改内容并检查；你可以补充限制，无需编写修改方案。生成的指令交给 Agent，完成后回这里导入。'),
+            h('p', { class: 'rsi-hint' }, '选择搜索候选或已有提案作为来源，Agent 根据已有材料确定修改内容并检查；你可以补充限制，无需编写修改方案。生成的指令交给 Agent，完成后回这里导入。'),
             h(Field, { label: '提案来源' },
               h('select', { class: 'rsi-select', value: generationSource, 'aria-label': '提案来源',
                 onChange: function (event) { setGenerationSource(event.target.value); setTaskInstruction(''); setError(''); setForm(function (current) { return Object.assign({}, current, { name: '', requirement: '', proposalId: '', attributionId: '' }) }) },
-              }, h('option', { value: 'candidate' }, '从搜索候选生成'), h('option', { value: 'manual' }, '手工提出改动'))),
+              }, h('option', { value: 'candidate' }, '从搜索候选生成'), h('option', { value: 'proposal' }, '从已有提案派生'), h('option', { value: 'manual' }, '手工提出改动'))),
+            generationSource === 'proposal' ? h('div', { class: 'rsi-banner' },
+              h('p', null, 'Agent 会读取父提案的修改、目标与已记录证据，审查后确定需要补充的修改。没有修改依据时会说明原因，不生成无依据的提案。'),
+              form.proposalId ? h('div', null, '目标对象：' + targetLabel(form.target) + ' · 修改范围：' + form.component) : null) : null,
             generationSource === 'candidate' ? h('div', { class: 'rsi-card' },
               h(Field, { label: '搜索候选' }, h('select', {
                 class: 'rsi-select', value: candidateKey, 'aria-label': '搜索候选',
@@ -2329,7 +2337,7 @@ window.__ModuleLoader__.load({
                 h('div', null, '修改范围：' + selectedCandidate.search.component),
                 h('p', { class: 'rsi-hint' }, '根据候选自动带入；生成任务时会核对原始正文与哈希。搜索评分不代表正式验证通过。')) : null) : null,
             h('div', { class: 'rsi-form-grid' },
-              h(Field, { label: 'Proposal 名称', hint: generationSource === 'candidate' ? '可选；留空时按候选自动命名。' : '名称只用于识别；修改内容变化会生成新提案编号。' },
+              h(Field, { label: 'Proposal 名称', hint: generationSource === 'candidate' ? '可选；留空时按候选自动命名。' : generationSource === 'proposal' ? '可选；留空时沿用父提案名称。' : '名称只用于识别；修改内容变化会生成新提案编号。' },
                 h('input', {
                   class: 'rsi-input', value: form.name, 'aria-label': 'Proposal 名称',
                   onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { name: event.target.value }) }) },
@@ -2361,7 +2369,7 @@ window.__ModuleLoader__.load({
                     return h('option', { key: item.id, value: item.id, title: full },
                       shortLabel(full, 24) + ' · ' + shortId(item.id, 8))
                   }))) : null,
-              h(Field, { label: '作为已有提案的新版本', hint: '可选；选空则按名称生成新的提案编号。' },
+              h(Field, { label: generationSource === 'proposal' ? '父提案' : '作为已有提案的新版本', hint: generationSource === 'proposal' ? '必选；修改范围和已有材料取自此提案。' : '可选；选空则按名称生成新的提案编号。' },
                 h('select', {
                   class: 'rsi-select', value: form.proposalId, 'aria-label': '作为已有提案的新版本',
                   onChange: function (event) {
@@ -2371,6 +2379,8 @@ window.__ModuleLoader__.load({
                       return Object.assign({}, current, {
                         proposalId: id,
                         name: found ? found.name : current.name,
+                        target: generationSource === 'proposal' && found ? found.target : current.target,
+                        component: generationSource === 'proposal' && found ? found.component : current.component,
                       })
                     })
                   },
@@ -2379,7 +2389,7 @@ window.__ModuleLoader__.load({
                     return h('option', { key: item.proposalId, value: item.proposalId },
                       item.proposalId + ' · ' + item.name)
                   }))),
-              h(Field, { wide: true, label: generationSource === 'candidate' ? '补充要求（选填）' : '改动要求', hint: generationSource === 'candidate' ? '留空即按原始候选生成；也可以补充保留现有接口等限制。' : null },
+              h(Field, { wide: true, label: generationSource === 'manual' ? '改动要求' : '补充要求（选填）', hint: generationSource === 'proposal' ? '留空时由 Agent 根据父提案确定修改方案，无需自己编写。' : generationSource === 'candidate' ? '留空即按原始候选生成；也可以补充保留现有接口等限制。' : null },
                 h('textarea', {
                   class: 'rsi-textarea', value: form.requirement, 'aria-label': '改动要求',
                   onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { requirement: event.target.value }) }) },
@@ -2387,7 +2397,7 @@ window.__ModuleLoader__.load({
             error ? h(ErrorBox, { message: error }) : null,
             notice ? h(Notice, { text: notice }) : null,
             h('div', { class: 'rsi-row' },
-              h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'task' || (generationSource === 'candidate' && (!selectedCandidate || !selectedCandidate.item.text_digest)), onClick: createTask },
+              h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'task' || (generationSource === 'candidate' && (!selectedCandidate || !selectedCandidate.item.text_digest)) || (generationSource === 'proposal' && !form.proposalId), onClick: createTask },
                 busy === 'task' ? '正在生成任务…' : '生成提案任务')),
             taskInstruction ? h(AgentAction, {
               instruction: taskInstruction,

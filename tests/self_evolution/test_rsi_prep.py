@@ -914,6 +914,32 @@ class WorkbenchProposalTest(PrepTest):
         })
         self.assertFalse(mismatch["ok"])
 
+    def test_derive_without_requirements_reads_parent_snapshot(self):
+        first = self._task()
+        self._write_draft(first, "路由提示按现象分组")
+        imported = prep.action_proposal_import(self.root, self.base, {"taskId": first["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+        task = prep.action_proposal_task(self.root, self.base, {
+            "derive": True, "proposalId": imported["proposalId"],
+            "requirement": "", "target": "knowledge", "component": "wrong.region",
+        })
+        self.assertTrue(task["ok"], task)
+        self.assertEqual(task["task"]["target"], "skill")
+        self.assertEqual(task["task"]["component"], "diagnose.routing_hints")
+        previous = Path(task["task"]["previousPath"])
+        self.assertTrue(previous.is_file())
+        self.assertIn(str(previous), task["instruction"])
+        self.assertIn("没有修改依据时说明原因", task["instruction"])
+        self.assertEqual(task["parentEventId"], imported["eventId"])
+
+    def test_derive_requires_parent_and_manual_still_requires_goal(self):
+        missing = prep.action_proposal_task(self.root, self.base, {"derive": True, "proposalId": "missing"})
+        self.assertFalse(missing["ok"])
+        self.assertIn("父提案不存在", missing["errors"][0])
+        manual = self._task(requirement="")
+        self.assertFalse(manual["ok"])
+        self.assertIn("请填写改动要求", manual["errors"])
+
     def test_proposal_import_reports_missing_and_invalid_draft(self):
         task = self._task()
         missing = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})

@@ -425,6 +425,15 @@ async function main() {
     '提案详情有 Summary')
   check(textOf(tree).indexOf('未记录') >= 0, '缺失字段标未记录')
 
+  check(click(findButton(tree, '派生新提案')), '从提案详情派生新提案')
+  tree = await draw()
+  const derivedRequirement = findInput(tree, (node) => node.props['aria-label'] === '改动要求')
+  check(derivedRequirement && derivedRequirement.props.value === '' && textOf(tree).includes('补充要求（选填）'), '派生提案无需填写改动要求')
+  check(!findInput(tree, (node) => node.props['aria-label'] === '提案修改范围'), '派生提案自动沿用修改范围')
+  check(click(findButton(tree, '生成提案任务')), '留空要求生成派生任务')
+  tree = await draw(8)
+  check(textOf(tree).includes('父提案快照：') && textOf(tree).includes('previous.json'), '派生任务指令引用父提案完整快照')
+
   const generateTab = findButton(tree, '生成提案')
   check(click(generateTab), '切到生成提案')
   tree = await draw()

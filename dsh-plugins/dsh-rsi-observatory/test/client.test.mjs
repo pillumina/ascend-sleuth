@@ -543,6 +543,33 @@ test('没有搜索记录时显示登记缺口并保留手工入口', async () =>
   assert.ok(findRuntimeInput(tree, n => n.props['aria-label'] === '提案修改范围'))
 })
 
+test('提案详情派生新提案可留空要求，自动沿用父提案范围', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const props = { initialMode: 'detail', initialProposalId: 'P-1', boot: BOOT, proposals: PROPOSALS,
+    rpc: async () => PROPOSALS[0],
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      return action === 'proposal-task' ? { ok: true, taskId: 'derived', proposalId: 'P-1', instruction: '读取父提案并确定方案' } : { ok: true, tasks: [], refs: [], results: [] }
+    } }
+  let tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  findRuntimeButton(tree, '派生新提案').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '提案来源').props.value, 'proposal')
+  assert.ok(runtimeText(tree).includes('补充要求（选填）'))
+  assert.ok(runtimeText(tree).includes('diagnose.routing_hints'))
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '提案修改范围'), null)
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '改动要求').props.value, '')
+  findRuntimeButton(tree, '生成提案任务').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  const task = calls.find(c => c.action === 'proposal-task')
+  assert.equal(task.payload.derive, true)
+  assert.equal(task.payload.proposalId, 'P-1')
+  assert.equal(task.payload.requirement, '')
+  assert.ok(findRuntimeButton(tree, '新建对话并填入指令'))
+})
+
 test('改选候选后不展示上一次请求晚到的执行指令', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
