@@ -165,7 +165,7 @@ python3 scripts/groom_status.py --decision-prompt
 
 只有「换件或升级后好了」而不带签名的，按 `sedimentation.md` 判，不要求链接。
 
-把每个未决草稿按下面这个形态给用户，等人回复编号后再执行 `groom_decide.py`。形态约束：诉求（要人定什么）写在第一句；判定枚举首次出现给中文含义——new_pattern（库里没有同类根因，要新立一条 case）、variant_of（并入已有 case 作其变体）、covered_by（已被已有 case 覆盖，不新增）；每个选项写清同意后会触发什么（生成标记、rebase、合入等，按本次实际状态现算，不写死文案）：
+把每个未决草稿按下面这个形态给用户，等人回复编号后再执行 `groom_decide.py`。形态约束：诉求（要人定什么）写在第一句；判定枚举首次出现给中文含义。new_pattern：库里没有同类根因，要新立一条 case。variant_of：并入已有 case 作其变体。covered_by：已被已有 case 覆盖，不新增。每个选项写清同意后会触发什么（生成标记、rebase、合入等，按本次实际状态现算，不写死文案）：
 
 ```text
 ### VLLM-ASC-14152
@@ -270,7 +270,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 - **失败即停、退出 2，报告照出；但可能部分完成**：单条失败只保留该项、继续处理其余；非预期异常折成 `internal-error`，报告与清理日志照写。sidecar 与快照是**先删、日志最后写**——日志写失败时删除已经发生且不可回滚（报告标 `log-write-failed`）。要「零删除」的保证只有一条：复核不通过时整轮直接返回。
 - 清理的 `--dry-run` 只是**计划**：执行时某条 sidecar 删不掉（unlink 被占用）会让对应快照也保留，所以实际删的只会比计划少，不会多。
 - **快照的保守判据**：还被别的 sidecar 引用 → 不删；最近 30 分钟内刚建、`latest.json` 正指向它（可能有别的 session 在用）→ 跳过；目录/JSON 对不上 → 记 skipped，不写进 deleted。
-- **顺带清可弃中间件**：`.groom/runs/` 下超过 1 天的工作单目录（可重生成，1 天是为了避开在途 run）、`.groom/` 下的 `*.tmp` 与 `.groom/tmp/` 内容超过 1 天（写盘或旧轮次残留）、没有任何评估或工作单引用且超过 1 天的无主快照，以及「对应 sidecar 已不存在且超过 7 天」的残锁（评估记录已归档到 `.done/<key>/` 的立刻清）。锁文件只是互斥原语，有 sidecar 的一律保留；`.guard.lock` 不清。
+- **顺带清可弃中间件**：`.groom/runs/` 下超过 1 天的工作单目录可清（可重生成；1 天是为了避开在途 run）。`.groom/` 下的 `*.tmp` 与 `.groom/tmp/` 内容超过 1 天的也清，那是写盘或旧轮次残留。没有任何评估或工作单引用、且超过 1 天的无主快照同样清。对应 sidecar 已不存在且超过 7 天的残锁也清；评估记录已归档到 `.done/<key>/` 的立刻清。锁文件只是互斥原语，有 sidecar 的一律保留；`.guard.lock` 不清。
 - 只留 `latest.json`（约 2 KB，记录"上一次比的是哪个 commit"）；它不随清理消失。
 - sidecar 的删除是**有代价的**：人的决定与 `human_decision_history` 不可再生，所以 `cleanup-log.jsonl` 会原样记下 `by` / `decided_at` / `note` / `applies_to_commit` 与历史条数，标记已经在 PR body 里才是安全前提。
 - 单人机器上也可以直接删整个 `.groom/`，但那会连带删掉同克隆里别人未完成的评估。
@@ -333,16 +333,16 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
      编一个 `duplicate` 决定。
    - inbox 停留 >2 周的条目在摘要里标红（队列不是档案）
    - **建议与决定分离**：预分诊只排序注意力，accept / adjust / reject 由人
-1.5. **case 分类校验（三分类强制，废弃 other）**：审核/升格 case 时校验 `category` ∈ {interrupt, precision, performance}——**不存在 other**。发现 other 的 case → 重新分类（按症状性质归入三分类：启动失败/崩溃/资源→interrupt，输出错误/乱码/数值异常→precision，吞吐/延迟→performance）；分不进去 → 标 `needs-human-review`，由 owner 定夺，不静默保留 other。reason：other 是分类残余，实践表明残余全部可归入三分类（曾重分类 5 条全部归入，无一条真属"其他"）；保留 other 会让路由层永远无法到达这些 case（triage-tree 无 other 分支）。
+1.5. **case 分类校验（三分类强制，废弃 other）**：审核/升格 case 时校验 `category` ∈ {interrupt, precision, performance}。**不存在 other**。发现 other 的 case → 重新分类（按症状性质归入三分类：启动失败/崩溃/资源→interrupt，输出错误/乱码/数值异常→precision，吞吐/延迟→performance）；分不进去 → 标 `needs-human-review`，由 owner 定夺，不静默保留 other。reason：other 是分类残余，实践表明残余全部可归入三分类（曾重分类 5 条全部归入，无一条真属"其他"）；保留 other 会让路由层永远无法到达这些 case（triage-tree 无 other 分支）。
 2. **引用完整性校验**:扫所有 case 的 `references`,检查指向真实存在的文件和锚点。悬挂引用进变更摘要（自演化系统的「坏账」，不校验会静默累积）。
 2.5. **先验缺口检查（每轮必跑，只读脚本）**：跑 `python3 scripts/ref_gap_index.py` 与 `python3 scripts/tag_hygiene.py`。前者按 case 的 `title`/`symptoms` 聚合，给提炼、回链、复审三种动作；后者按 tag 聚类，标注机制、模型名、环境特性三类。两个脚本都不写文件，也不改知识库。
 
    变更摘要固定一行：提炼 X 组 / 回链 Y 组 / 复审 Z 组（`ref_gap_index` 可处理 ≥3 的行）；本轮提炼 N 条，待 owner 定 M 组；tag 维度：机制族候选 K 组，模型名族与环境特性族合计 L 组（只计数，不进候选）。三档都没到阈值时写 0，不省略；脚本跑失败时写失败原因，不拿 0 顶替。
    具体提炼什么由 owner 决定。owner 认可后，agent 在同一轮执行 `/to-reference --ingest-cases "[id1, id2...]"`，候选只引用已升格的 case；判据与执行规则见「先验知识层」一节的 R8。
 3. **值重复检测**：框架 case 的 `expected`/`fix_on_mismatch` 是否硬编码了 `common/` 权威记录拥有的值？是 → 标 must-fix，要求改成引用。
-3.5. **现场回报结算**：跑 `python3 scripts/settle_trace_feedback.py`（游标默认落 gitignored 的共享运行时件 `.settle-state.json`，故本步**不进 git、也不该由单次诊断自己开 PR**——这里是现场回报入库的**唯一入口**，一次覆盖当期全部事件；`--state` 仅用于显式指定/测试）。它把 traces/ 里的 `feedback` 事件折成**条目使用记录**里的计数行（`metrics/entry-activity.d/<周>.yaml` 的 `kind: case`），**不改案例文件**（脚本默认 dry-run，确认 diff 后 `--apply`）。**幂等规则（按 session 逐事件记已落地）**：补一条新 feedback 只结算新增的那条，**不重放**已落地事件（重放会虚增）；事件对应的 case 还没落 knowledge/ 时**保持待结算**并在下次重跑时补上，游标不越过它前进；事件序列被改写（非追加）时脚本拒绝结算并告警，不猜。**只读复核**：`python3 scripts/settle_trace_feedback.py --audit` 交叉核对"游标说已结算"与"记录里看得见计数"，报出「已结算但无效果」的条目（这是发现证据静默丢失的唯一手段，出条目就删该 session 的游标条目后重跑）。**结算规则（owner 设计决策，未变）**：只有 `feedback.resolved` 才 `resolved += 1`——命中（hit 事件）是系统检索行为，不代表 case 有效；可信反馈（用户确认"诊断解决了问题"）才是有效性信号。`not_resolved`/`partial` → `misdiagnosed += 1`；`self_resolved`/`validation_record` 结算语义见 `docs/spec/case-schema.md` §3.2-3.4，此处不重复。**无 feedback 事件时如实跳过**（反馈回收未发生 = 现状，不编造）。
+3.5. **现场回报结算**：跑 `python3 scripts/settle_trace_feedback.py`。游标默认落在 gitignored 的共享运行时件 `.settle-state.json`，故本步**不进 git、也不该由单次诊断自己开 PR**。这里是现场回报入库的**唯一入口**，一次覆盖当期全部事件。`--state` 仅用于显式指定或测试。它把 traces/ 里的 `feedback` 事件折成**条目使用记录**里的计数行（`metrics/entry-activity.d/<周>.yaml` 的 `kind: case`）。**不改案例文件**：脚本默认 dry-run，确认 diff 后 `--apply`。**幂等规则（按 session 逐事件记已落地）**：补一条新 feedback 只结算新增的那条，**不重放**已落地事件（重放会虚增）；事件对应的 case 还没落 knowledge/ 时**保持待结算**并在下次重跑时补上，游标不越过它前进；事件序列被改写（非追加）时脚本拒绝结算并告警，不猜。**只读复核**：`python3 scripts/settle_trace_feedback.py --audit` 交叉核对「游标说已结算」与「记录里看得见计数」，报出「已结算但无效果」的条目。这是发现证据静默丢失的唯一手段；出条目就删该 session 的游标条目后重跑。**结算规则（owner 设计决策，未变）**：只有 `feedback.resolved` 才 `resolved += 1`——命中（hit 事件）是系统检索行为，不代表 case 有效；可信反馈（用户确认"诊断解决了问题"）才是有效性信号。`not_resolved`/`partial` → `misdiagnosed += 1`；`self_resolved`/`validation_record` 结算语义见 `docs/spec/case-schema.md` §3.2-3.4，此处不重复。**无 feedback 事件时如实跳过**（反馈回收未发生 = 现状，不编造）。
 
-3.5b. **S2 验证结算（validation_record 输入，与 3.5 并行）**：跑 `python3 scripts/settle_s2_feedback.py`（游标与 3.5 同一份 gitignored 共享件） 把 `.s2-replay/*.result.yaml` 的 S2 replay 结果确定性结算进 case 的 `validation_record`（幂等同 3.5；默认 dry-run，确认 diff 后 `--apply`）。**S2 结算语义（对照外部 ground truth、与现场 resolve 计数分开不混算）见 `docs/spec/case-schema.md` §3.4，此处不重复**。`inconsistent`（命中 case 但结论与 resolution 不符）是**复审信号**——按脚本输出候选清单走 case 复审（内容错/过时/判别力不足 → 改 case 或 rejected，走 knowledge_modification PR）。排序提示：`validation_record.consistent > 0` 的 case 在同等 score 下优先（内容被外部验证）。**无 result 文件时如实跳过**。
+3.5b. **S2 验证结算（validation_record 输入，与 3.5 并行）**：跑 `python3 scripts/settle_s2_feedback.py`（游标与 3.5 同一份 gitignored 共享件）。它把 `.s2-replay/*.result.yaml` 的 S2 replay 结果确定性结算进 case 的 `validation_record`。幂等同 3.5；默认 dry-run，确认 diff 后 `--apply`。**S2 结算语义（对照外部 ground truth、与现场 resolve 计数分开不混算）见 `docs/spec/case-schema.md` §3.4，此处不重复**。`inconsistent`（命中 case 但结论与 resolution 不符）是**复审信号**。按脚本输出候选清单走 case 复审（内容错/过时/判别力不足 → 改 case 或 rejected，走 knowledge_modification PR）。排序提示：`validation_record.consistent > 0` 的 case 在同等 score 下优先（内容被外部验证）。**无 result 文件时如实跳过**。
 
 3.6. **汇总本机诊断记录**：跑 `python3 scripts/trace_entry_activity.py`（默认 dry-run，确认后 `--apply`）。它读主检出的 `traces/` 与 harness 会话日志，把本轮新增的事实折成使用记录行追加进当周源文件：
 
@@ -354,7 +354,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。这些行只在本机累积，**不进 PR**（该目录随 PR 提交的只有与本次内容绑定的搬运行）；跨部署的比率走 8.5b 的现场读数。
 
 3.7. **外部对照查证（可选，只对有 `upstream` 锚点的 case）**：跑 `python3 scripts/verify_upstream_outcomes.py`（默认 dry-run，确认后 `--apply`）。它按案例的 `upstream` 锚点查上游 issue / PR 状态，把结局写进该 case 的 `validation_record`。**它判断不了「现场是否解决」**——那只有现场回报能给（3.5）。没有锚点的 case 如实报「不可对照」。
-4. **算分（脚本，全库一次）**：跑 `python3 scripts/score_entries.py`。分数**不再由 agent 判断重算、也不住在 case 文件里**——它是「条目使用记录的计数」与「冷启动先验」的派生值，只落在索引生成物里（统计规则与公式见 docs/mechanism/diagnosis-observability.md 3.4）。你做的是**读它的输出并核对**，不是逐条拍分：
+4. **算分（脚本，全库一次）**：跑 `python3 scripts/score_entries.py`。分数**不再由 agent 判断重算、也不住在 case 文件里**。它是「条目使用记录的计数」与「冷启动先验」的派生值，只落在索引生成物里（统计规则与公式见 docs/mechanism/diagnosis-observability.md 3.4）。你做的是**读它的输出并核对**，不是逐条拍分：
 
    - 看它报的**分数来源模式**与「退回先验」的条数：全库还没有记录时分数全是先验值，这是事实，如实写进摘要，不当作异常；
    - 看它报的**表外取值**（调查质量档表外的条目、来源验证档表外的条目）：那些条目按备用档算分，`investigation_quality` 表外的要改成 `high` / `medium` / `low`；
@@ -368,7 +368,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    | `engineer-report`（现场验证） | 0.85 | 0.7 | 0.6 |
    | `investigation` / 未填 | 0.6 | 0.3 | 0.1 |
 
-   **语义（分层，防误读）**：verification 提升的是"内容正确性"先验——fix PR 合入的 case 根因/修复被外部验证过，**内容可默认高置信**，故即使调查质量=low 也有 0.5 起点（内容对但调查表述简略，仍可信）；`engineer-report` 同时证明现场有效，故最高。**先验不等于现场校准**——fix 在你环境是否适用仍要现场回报确认；没有记录时分数就停在先验值，报数时标明「内容已验证、现场待确认」。算分参数（先验等效观测 4、自证权重 0.5、衰减半衰期 12 周）是执行值，改它们要连带改 `score_entries.py` 与本文；理论推导见 docs/spec/design-theory.md §4.1（可选论证层）。
+   **语义（分层，防误读）**：verification 提升的是"内容正确性"先验。fix PR 合入的 case 根因/修复被外部验证过，**内容可默认高置信**，故即使调查质量=low 也有 0.5 起点（内容对但调查表述简略，仍可信）；`engineer-report` 同时证明现场有效，故最高。**先验不等于现场校准**——fix 在你环境是否适用仍要现场回报确认；没有记录时分数就停在先验值，报数时标明「内容已验证、现场待确认」。算分参数（先验等效观测 4、自证权重 0.5、衰减半衰期 12 周）是执行值，改它们要连带改 `score_entries.py` 与本文；理论推导见 docs/spec/design-theory.md §4.1（可选论证层）。
 
    人工覆盖走案例的可选字段 `score_override{score, reason, by}`（罕见，按高风险改动走两人复核）；门是 `python3 scripts/score_entries.py --check-overrides`。
 5. **软退休**：区分两种"未命中"——
@@ -378,7 +378,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    - 检查 `_archive/` 中 case 是否因新 `compat` 区间该复活（退休与恢复都在本步）
 6. **容量治理**：被治理的量是**查一次问题要读进来多少字**（实读 token），不按条数——条数只作观察值记在容量表里。执行参数：**评估线 8000**（到线→评估能否再省：先看行宽/字段，再看平台轴切分）、**硬线 20000**（= 常驻指令面的量级→强制处理，先瘦身再评估拆分）；**两条读取路径各判一条线**（类视图与 ns 兜底视图；后者 vllm-ascend 已超硬线）；**先验层与阶段二候选全文只量不判**（先验层看检索残量：两刀切完剩多少行，随词条数线性涨）。健康指标阈值：候选溢出率 >20%、同根因重复率连续两轮上升、维护时长 >30 分钟/周。每次 groom 附**容量表**：各格子的条数与读入成本 + 一次诊断的四个读入分项（`python3 scripts/index_read_cost.py`）+ 三项健康指标。**不预拆目录**：拆分是超硬线之后才评估的选项，不是到线就做的动作（拆分轴与实测代价见 docs/adr/0004 与 roadmap 的「格子容量治理」行）。**越界清单与行动走 `python3 scripts/metrics_health.py`**（判据数值在 `metrics/gates.yaml`，与本节一致）——别只看 `_index.yaml` 头注的数字：头注只列数，不判越界，也不告诉你这条闸门已经越了多久。
 7. **同 namespace 合并建议**：相似 case 对自动提示。
-8. **索引维护（收尾不提交生成物）**：所有 KB 变更（升格 / 合并 / 退休 / 补内容）完成后，本地跑 `python3 scripts/rebuild_generated.py --check` 预览（它重建索引、路由聚合、reference 索引、timeline 与条目使用记录并校验；会写工作区，看完 `git checkout -- <生成物>` 还原）。**有合入后重建 job 的部署由主干 job 提交生成物，PR 不带**；无重建 job 的部署两种纪律按 CLAUDE.md「生成物归主干」条二选一，此处不重复。生成物会顺手把第 4 步算出来的分数写进索引，并在头注按**模式**披露这一次的分数来源（有记录 / 退回先验 / 两者并存）。门是**覆盖检查**（每条 case 的索引行都在、与内容对得上），另有两条内容门：全库条目 id 唯一、案例文件名与 id 一致。`--check` 报问题 = 变更不完整、索引行被手改过，或那两条内容门不通过。要归一化（顺序/注释回到生成器规则）就重跑一次；`--canonical` 是那个自检（不作门）。软退休的 case 移 `_archive/` 后自动从活跃索引消失。
+8. **索引维护（收尾不提交生成物）**：所有 KB 变更（升格 / 合并 / 退休 / 补内容）完成后先本地预览。跑 `python3 scripts/rebuild_generated.py --check` 会重建索引、路由聚合、reference 索引、timeline 与条目使用记录并校验。它也会写工作区，看完用 `git checkout -- <生成物>` 还原。**有合入后重建 job 的部署由主干 job 提交生成物，PR 不带**；无重建 job 的部署两种纪律按 CLAUDE.md「生成物归主干」条二选一，此处不重复。生成物会顺手把第 4 步算出来的分数写进索引，并在头注按**模式**披露这一次的分数来源（有记录 / 退回先验 / 两者并存）。门是**覆盖检查**（每条 case 的索引行都在、与内容对得上），另有两条内容门：全库条目 id 唯一、案例文件名与 id 一致。`--check` 报问题 = 变更不完整、索引行被手改过，或那两条内容门不通过。要归一化（顺序/注释回到生成器规则）就重跑一次；`--canonical` 是那个自检（不作门）。软退休的 case 移 `_archive/` 后自动从活跃索引消失。
 
 8.5. **周界：组装本期读数（一周一次）**：只有**周界那一次** groom 跑 `python3 scripts/metrics_snapshot.py`，把诊断侧 / 结构侧 / 内容流程侧拼成一份新期文件写进 `metrics/timeline.d/`，复核分母后随 PR 提交；`metrics/timeline.yaml` 由主干 job 重建（本地可跑 `python3 scripts/build_timeline.py` 预览，但不提交）。期文件一周一期，不跟着每次运行增长——日粒度里每次运行只有一两次诊断，比例读数全是 0/1 与 1/1，噪声盖过信号。
 
@@ -397,13 +397,13 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 先验知识层是独立资产，维护动作与 case 平行。哪些条目每轮跑、哪些在本轮有变更时跑，见「groom 成本预算与脚本先行」第 2 条；本节写各条的动作细则。
 
 **R1. reference 词条审核（修订 3：to-reference 产出即 active，PR review 即审核闸门——合入即生效，无常规 draft→active 翻牌流程）**：
-- 新词条不再由 groom 翻牌：to-reference 产出 `status: active` 随 PR 提交，深审门槛（case-derived methodology ≥3 条 case 引用）由 PR CI 强制把关——产出时不达标直接红，不会以 active 合入未达门槛词条；
+- 新词条不再由 groom 翻牌：to-reference 产出 `status: active` 随 PR 提交。深审门槛（case-derived methodology ≥3 条 case 引用）由 PR CI 强制把关。产出时不达标直接红，不会以 active 合入未达门槛词条；
 - groom 只处理**遗留 draft**（修订 3 前历史产出）：逐条审 accept → 改 `active` / adjust / reject / defer；停留 >2 周标红提醒（队列不是档案）；无遗留则跳过；
 - **深审门槛**：case-derived + methodology 词条需 ≥3 条 case 引用（派生计数，`verify_references.py` 强制）才可 `active`——对遗留 draft 审核与 CI 一致。
 
 **R2. 引用完整性校验**：case 的 `ref_knowledge.ref` 必须真实存在于 `references/`（`verify_references.py` 已强校验悬挂引用与非法 role——groom 把结果带进变更摘要，不重复计算）。
 
-**R3. 引用发现（可选建议，不强制；默认不跑，仅新升格 ≥5 且 owner 要求时）**：扫描 case 的 `diagnosis`/`fix` 内容，发现**隐式依赖**某 active reference（如 fix 提到"HCCL_BUFFSIZE 需重启生效"而该事实是独立词条）但未填 `ref_knowledge` → 变更摘要建议"该 case 可补 ref_knowledge"，由 owner 决定。**大多数 case 自包含（quickly_check/diagnosis/fix 都在体内），不需要连**——只有依赖命令副作用 / 平台硬事实 / 错误码含义等独立先验事实的少数 case 值得连；强制连接只会增加维护负担和脆弱引用。
+**R3. 引用发现（可选建议，不强制；默认不跑，仅新升格 ≥5 且 owner 要求时）**。扫描 case 的 `diagnosis`/`fix` 内容。发现**隐式依赖**某 active reference 但未填 `ref_knowledge`。例：fix 提到"HCCL_BUFFSIZE 需重启生效"，而该事实是独立词条。这时在变更摘要建议"该 case 可补 ref_knowledge"，由 owner 决定。**大多数 case 自包含（quickly_check/diagnosis/fix 都在体内），不需要连**。只有依赖命令副作用 / 平台硬事实 / 错误码含义等独立先验事实的少数 case 值得连；强制连接只会增加维护负担和脆弱引用。
 
 **R4. 失效与降级信号**：见下方信号表新增行。
 
@@ -433,13 +433,13 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
   - **表只列达到阈值的行**（默认可处理 ≥3 条），再按 `--top` 截断。没进表的 case 由表后清单点名，四段都给 id：`未进表的未连 case`（可处理不足阈值，或所在行被截断）、`没有可检索键但被 active 词条反向引用过的 case`（按引用它的词条补 `ref_knowledge`）、`没有可检索键且只被非 active 词条反向引用过的 case`（按 id 逐条复核；tag 维度把它们算作已收录）、`没有可检索键也没有任何词条引用过的 case`（覆盖缺口，tag 维度可能覆盖其中一部分）。条数以脚本输出为准，不写死在本文。
 - **按 tag 类别过滤**（`scripts/tag_hygiene.py`，覆盖缺口看它）：脚本标注每组为「模型名 / 环境·特性 / 机制」。**只有「机制」族值得提炼**——模型名族（glm5/qwen3.5/deepseek-v4…）同模型 ≠ 同根因，提炼出来是"该模型排障清单"而非独立于事故的先验知识；环境·特性族（mtp/spec-decode/w8a8/310p/cudagraph）是"用了什么"而非"哪里坏了"，且多数已被现有方法论覆盖（如 `mtp` 归 `ascend-vllm-spec-decode-mtp-triage`）。摘要里模型名/特性族只列一行计数，不进候选。
 - **先看形态**：组内根因**分散**（同现象不同根因）→ 适合提炼 methodology（给分流路径）；根因**收敛**（同根因）→ 不走提炼，走 case 合并 / `variant_of`（提炼只会得到一条 case 的复述）。
-- **已覆盖排除由脚本做**：`references/**` 的 `sources[].cases` 与 `content.*.source_cases` 中的 case id 自动剔除——已被 reference 收录的 case 不再重复建议（教训：glm5 组 9 条中 6 条已在 `glm-quantized-startup-triage`，原 R8 仍重复建议）。**这份剔除把非 active 词条的引用也算作收录**；这批 case 中已连 active 词条的不会被点名，其余由上一档的回链行、复审行与表后清单点名。
+- **已覆盖排除由脚本做**。`references/**` 的 `sources[].cases` 与 `content.*.source_cases` 中的 case id 自动剔除。已被 reference 收录的 case 不再重复建议（教训：glm5 组 9 条中 6 条已在 `glm-quantized-startup-triage`，原 R8 仍重复建议）。**这份剔除把非 active 词条的引用也算作收录**；这批 case 中已连 active 词条的不会被点名，其余由上一档的回链行、复审行与表后清单点名。
 - **tag 归一前置**：脚本的 `--normalize` 负责删除与字段重复的 tag（category/namespace 名）、合并同义/拼写变体（`startup`/`startup-fail`/`startup-crash`→`startup-failure` 等，映射在脚本内）。tag 一乱 R8 就给噪声（曾实测：未归一前 tag 达 507 个，其中 ≥3 次者 70 个、聚类候选 35 组，还含 `precision`/`vllm-ascend` 这类零信息组）；**先修信号源再挑候选**。
 
 理由：共性识别靠人工不可持续（曾从 42 条 case 里人工才发现 MoE 通信算子族，且仅 4 条同 tag）；可检索键与 tag 都是零 token 的机械信号，先把候选端到人眼前。键比 tag 更接近诊断的检索入口，所以先看键。
 
-**R10. 流程留出检验（methodology 的"方法"地位核验）**：跑 `python3 scripts/flow_pool.py --flow-coverage`（该脚本随 `eval/flow/` 评测池引入；**脚本不存在时跳过并在摘要如实标注"评测池未就绪"**，不臆造覆盖数据）——按每条 methodology 的 `sources[].cases` 把评测池样本分成「收录（该词条的来源 case，train-on-test）」与「未收录（泛化证据）」两列：
-- **无未收录样本通过记录的流程，其"方法"地位未验证** → 变更摘要建议：或补判据（把案例指纹改写成可对新变体执行的阈值/分支），或摘掉 procedure 绑定（`skills/diagnose/references/procedure-gates.yaml` 的 selector 不再选它）；
+**R10. 流程留出检验（methodology 的"方法"地位核验）**。跑 `python3 scripts/flow_pool.py --flow-coverage` 看覆盖；该脚本随 `eval/flow/` 评测池引入。**脚本不存在时跳过，并在摘要如实标注"评测池未就绪"**，不臆造覆盖数据。按每条 methodology 的 `sources[].cases` 把评测池样本分成「收录（该词条的来源 case，train-on-test）」与「未收录（泛化证据）」两列：
+- **无未收录样本通过记录的流程，其"方法"地位未验证**。变更摘要建议二选一：补判据（把案例指纹改写成可对新变体执行的阈值/分支），或摘掉 procedure 绑定（`skills/diagnose/references/procedure-gates.yaml` 的 selector 不再选它）；
 - 第三轮盲测的判据：给正确流程后，**收录样本 2/2 改善、未收录样本 0/5 改善**且 2 次被分支判别误导——即"能对上自己收录的 case"不等于"是方法"；
 - 与 R8（case 共性提炼候选）配对：R8 决定"要不要提炼"，R10 决定"提炼出来的算不算方法"。
 - 无样本覆盖对应流程时如实显示"无数据"，不编造（诚实退化）。
@@ -465,8 +465,8 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 批审清单与变更摘要的复核顺序有讲究：**把注意力放在"对本次正在改的那一面声明了限制"的条目上**，而不是放在"看起来旧"的条目上。
 
-- **"这条 last_verified 过期了"不是有效的分派信号**：标出陈旧只让人知道它旧，不产生"必须去看"的动作——实测里，读起来已经定论的条目被复核的概率显著更低，而一旦它的来源被取代，基于它的判断会一致地错下去（错得还很有信心）。
-- **有效的是内容型规则**：本改动触及哪一面（某 case 的 `compat` 区间 / `expected` 阈值 / `fix_on_mismatch` / 某 reference 的命令副作用或数值上限），就把**对该面声明了阈值、区间或限制**的条目排在前面复核——它们与改动直接冲突或直接支持，是真正会改变结论的那些。同 namespace 同 category 的条目优先于全库扫描；无此类条目的改动不进这条排序（不为排序而排序）。
+- **"这条 last_verified 过期了"不是有效的分派信号**：标出陈旧只让人知道它旧，不产生"必须去看"的动作。实测里，读起来已经定论的条目被复核的概率显著更低。一旦它的来源被取代，基于它的判断会一致地错下去（错得还很有信心）。
+- **有效的是内容型规则**。本改动触及哪一面（某 case 的 `compat` 区间 / `expected` 阈值 / `fix_on_mismatch` / 某 reference 的命令副作用或数值上限），就把**对该面声明了阈值、区间或限制**的条目排在前面复核。它们与改动直接冲突或直接支持，是真正会改变结论的那些。同 namespace 同 category 的条目优先于全库扫描；无此类条目的改动不进这条排序（不为排序而排序）。
 - **落到哪个动作**：groom 的批审清单里，把这类条目单列一段（"本次改动面上声明了限制的条目"），排在常规清单之前；改 `compat`/`expected`/`fix_on_mismatch` 时，先把这些条目核完再签字（它们是高风险变更的双签依据）。
 - 强度如实标注：这是**判断性规范**（哪些条目"声明了限制"要人判断），不进 CI；它约束的是复核顺序，不改变任何检查的硬度。
 
@@ -487,9 +487,9 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 | 某 reference `last_verified` 超 90 天未刷新 | 标 `needs-review`，owner 季度审 |
 | case-derived methodology 被引用数 < 3（派生计数） | 不允许 active（verify_references 强制；已 active 的降 draft） |
 | 工程师反馈某 reference 引用后诊断失败（trace `outcome_after_use` 恶化） | methodology → `draft` + 禁用 30 天；普通 → `pending-review` |
-| 某 case 的 `diagnosis`/`fix` 隐式依赖 active reference 但未填 `ref_knowledge` | **建议**补 ref_knowledge（R3，可选——case 不强制连 reference，owner 决定） |
+| 某 case 的 `diagnosis`/`fix` 隐式依赖 active reference 但未填 `ref_knowledge` | **建议**补 ref_knowledge。这是 R3 的可选建议，case 不强制连 reference，owner 决定 |
 | 某 reference sources 链接失效（spot-check 发现） | 立即标 `pending-review` |
-| 某 `tool` 词条全文读入 > 8K token（初始阈值，字节数/3.4）／`content.commands` key > 8／同文件内条目 `last_verified` 分化 > 90 天 | **split 建议**：拆成多个用途面条目（判据见 `references/_types.yaml` 的 tool 段注释），人确认后执行，不自动拆 |
+| 某 `tool` 词条全文读入 > 8K token（初始阈值，字节数/3.4）；`content.commands` key > 8；同文件内条目 `last_verified` 分化 > 90 天。 | **split 建议**：拆成多个用途面条目（判据见 `references/_types.yaml` 的 tool 段注释）。人确认后执行，不自动拆 |
 | 两个 `tool` 词条在 ≥5 个 trace 里同 session 共现 `reference_lookup`（R6 数据）且 `sources[].url` 同源 | **merge 建议**：合并为一个用途面条目（子命令并入 `content.commands`），人确认 |
 
 ## 收尾 evolve-check（伴随演进评估，默认执行）
@@ -498,7 +498,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 `python3 scripts/log_skill_exec.py --skill knowledge-groom --products "<升格 case id(knowledge),...>" --reason "<一句话：批审 N 条 / 升格 M 条 / 退休 K 条>" --source knowledge-groom --tokens <估算>`
 
 批审产出、出变更摘要前，执行一次伴随演进评估（`read skills/evolve-check/SKILL.md`
-遵循；**先按它的第 0 步读部署角色**）：本轮暴露覆盖缺口、reference 家族需扩、或批审环节有重复手动动作与流程摩擦时，**只记录信号**（容量格子压线与健康指标恶化由体检脚本判，不记）：观察交给
+遵循；**先按它的第 0 步读部署角色**）。本轮暴露覆盖缺口、reference 家族需扩、或批审环节有重复手动动作与流程摩擦时，**只记录信号**（容量格子压线与健康指标恶化由体检脚本判，不记）：观察交给
 `python3 scripts/evolve_intake.py record …`；收尾不产 EV 卡、不跑实验。无信号则摘要加一行"evolve-check：无演进信号"。
 这是流程默认收尾，**不需要用户另说"改进系统"**。
 
@@ -510,4 +510,4 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 ## v2 职责（路线图，v1 不做）
 
 - **结构挖掘**：挖 trace 语料，报告低判别力 `quickly_check`、噪声 triage 分支、高验证耗时 case。让库学结构，不只 bump 分数。
-- **trusted auto-promotion 审计**：近重复 + quickly_check 通过 + 连续 N 次兄弟命中未误诊的新 case 可 auto-promote，标 `auto_promoted: true`，进月度抽审。
+- **trusted auto-promotion 审计**：近重复、quickly_check 通过并且连续 N 次兄弟命中未误诊的新 case 可 auto-promote。标 `auto_promoted: true`，进月度抽审。
