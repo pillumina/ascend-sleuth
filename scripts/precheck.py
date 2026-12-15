@@ -188,7 +188,7 @@ def fmt_policy(result) -> str:
             lines.append(f"  rounds: {caps['rounds']}（只审一轮）")
         lines.append(f"  max_findings: {caps['max_findings']}")
         lines.append(f"  max_report_chars: {caps['max_report_chars']}")
-        lines.append("report_header:")
+        lines.append("report_meta:  # 放报告文末的元信息，不占开头")
         lines.append(f"  模式：判断性预核（{result['tier']} 档）")
         lines.append(f"  轮次：第 1 轮 / 上限 {caps['rounds']} 轮")
         lines.append("  结局：待回填（采纳 / 驳回 / 未处理）")

@@ -1,7 +1,7 @@
 ---
 name: to-postmortem
 description: >
-  把一次或多次昇腾问题定位沉淀成 case 草稿：用户说「把这次定位沉淀下来 / 复盘成 case /
+  把一次或多次昇腾问题定位整理成 case 草稿：用户说「把这次定位沉淀下来 / 复盘成 case /
   批量导入历史案例」时用。输入可以是内联粘贴、文件路径、整个目录，来源不限（agent 会话、
   网页对话、手工笔记、wiki 导出）；产出 postmortems/inbox/ 草稿 + postmortem.md，人确认后待审。
 ---

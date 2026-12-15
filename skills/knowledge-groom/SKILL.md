@@ -1,7 +1,7 @@
 ---
 name: knowledge-groom
 description: >
-  昇腾知识库周批：同步远端、比对草稿与现有 case、批处理 inbox 待审队列、升格 case、维护 references、
+  昇腾知识库周批（例行维护）：同步远端、比对草稿与现有 case、批处理 inbox 待审队列、把合格草稿转为正式 case、维护 references、
   重建索引，出变更摘要 + 待审项交 owner 审。用户说「跑周批 / groom / 清 inbox / 知识库体检」时用，由用户输入 `/knowledge-groom` 触发，agent 直接 read 本文件、不走 skill 工具。
 disable-model-invocation: true
 ---
