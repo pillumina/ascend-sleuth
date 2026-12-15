@@ -37,6 +37,20 @@ from typing import Any
 PACK_DIR = Path(__file__).resolve().parents[1]
 
 
+def _pin_utf8_stdio() -> None:
+    """Pin stdout/stderr to UTF-8 (Windows pipes otherwise use the locale codec, e.g. cp936)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        if (getattr(stream, "encoding", "") or "").replace("-", "").lower() == "utf8":
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
 def _find_repo_root(start: Path) -> Path:
     for parent in (start, *start.parents):
         if (parent / ".git").exists() or (parent / "scripts" / "evolve").is_dir():
@@ -362,6 +376,7 @@ def run_cmd_contestant(
         stdin_text = rendered_prompt
 
     env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
     env["EVAL_CASE_ID"] = str(case["case_id"])
     env["EVAL_PROMPT_MD"] = str(case["prompt_path"])
     env["EVAL_CASE_META"] = str(case["meta_path"])
@@ -570,6 +585,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for black-box PR-lookup evaluation and objective scoring."""
+    _pin_utf8_stdio()
     args = _build_parser().parse_args(argv)
     dataset_root = args.dataset_root.resolve()
     case_ids = [s.strip() for s in args.ids.split(",") if s.strip()] if args.ids else None
