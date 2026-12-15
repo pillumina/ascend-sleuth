@@ -12,8 +12,9 @@
 不是合入门禁。
 
 检查项（都是结构性的，不评价内容质量）：
-  ① 必需小节齐全且非空（元信息 / TL;DR / 背景与现场材料 / 依据链 / 源码分析 / 机制图 /
-     修复方案 / 当前状态与下一步 / 沉淀建议；附录可选）
+  ① 必需小节齐全且非空（元信息 / TL;DR / 背景与现场材料 / 依据链 / 修复方案 /
+     当前状态与下一步 / 修订记录）；源码分析、机制图、沉淀建议、附录有内容才写，
+     不写不报错，写了就不能是空壳
   ② TL;DR 是摘要不是正文（非空、行数有界）
   ③ mermaid 代码块成对闭合，且带语义配色（classDef）——图不配色等于退化成方框堆
   ④ 报告点名的 traces/ 证据路径真实存在（证据落盘纪律的机器面）
@@ -35,17 +36,19 @@ REQUIRED_SECTIONS = [
     ("TL;DR", 30),
     ("背景", 60),
     ("依据链", 120),
-    ("源码分析", 60),
-    ("机制图", 30),
     ("修复方案", 80),
     ("当前状态", 40),
+    ("修订记录", 10),    # 报告是活件且 traces/ 无 VCS 历史，变更记录得自带
+]
+# 有内容才写的小节：整节可以省掉；写了就不能只放一个空标题
+OPTIONAL_SECTIONS = [
+    ("源码分析", 60),
+    ("机制图", 30),
     ("沉淀建议", 60),
     ("附录", 40),        # 时间线 / 命令清单 / 环境备注——跨轮排查靠它
-    ("修订记录", 10),    # 报告是活件且 traces/ 无 VCS 历史，变更记录得自带
 ]
 # 元信息必须自证"这份是初判还是已闭环"
 META_NEEDS = ["最后更新"]
-OPTIONAL_SECTIONS: list[str] = []
 
 HEADING_RE = re.compile(r"^##\s+(.*)$", re.M)
 TRACES_PATH_RE = re.compile(r"traces/[A-Za-z0-9._/\-]+")
@@ -103,6 +106,15 @@ def main() -> int:
             failures.append(f"小节「{hit[0]}」内容过短（{len(body)} 字 < {min_chars}）——空节等于没有")
     if not failures:
         ok(f"必需小节齐全且非空（{len(REQUIRED_SECTIONS)} 节）")
+
+    # ①a 可选节：没写不报错；写了就不能是空壳
+    for keyword, min_chars in OPTIONAL_SECTIONS:
+        hit = find_section(sections, keyword)
+        if hit is None:
+            continue
+        body = hit[1].strip()
+        if len(body) < min_chars:
+            failures.append(f"可选小节「{hit[0]}」内容过短（{len(body)} 字 < {min_chars}）——没有内容就删掉这一节")
 
     # ①b 元信息自证首次/已修订
     meta = find_section(sections, "元信息")

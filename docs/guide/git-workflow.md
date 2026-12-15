@@ -235,7 +235,7 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 规则：
 
 1. 机器字段保持词法：YAML 枚举字段（`layer`/`status`/`method`/`authorization` 等）不做中文替换——它们是脚本与 CI 的契约；
-2. 人读 prose 首次出现即解码：docs 论证文字、EV 卡 prose 字段、PR body、批审摘要、报告里，代号第一次出现写"含义（代号）"或"代号〔含义〕"，之后才允许裸用；高危字母（E/T/G/EV/Phase，及 A/M/O/P+数字）与落地 Phase 系列裸用即歧义，首次出现必解码；
+2. 人读 prose 首次出现即解码：docs 论证文字、EV 卡 prose 字段、PR body、批审摘要、报告里，代号第一次出现写"含义（代号）"或"代号〔含义〕"，之后才允许裸用；高危字母（E/T/G/EV/Phase，及 A/M/O/P+数字）与落地 Phase 系列裸用即歧义，首次出现必解码。定位报告、issue、PR 正文还要按 [terminology.md](../spec/terminology.md) §3.4 把流程词换成普通说法；
 3. 审读面优先：批量审 / PR 审读用解码渲染（`scripts/render_review_summary.py --card/--diff/--scan`，词表 `docs/glossary.yaml`），源文件不变——人审读渲染视图，不裸读 diff；渲染出的未登记代号告警即"先登记再使用"的自我约束；
 4. 新增代号先登记，并同时定它的生存范围：`docs/glossary.yaml`（机器数据，唯一权威）里每条带 `scope` 字段——`["*"]` 只给领域语汇（分层 L1–L3、反馈通道 S1–S3、平台与 skill 名）。记账号（roadmap 事项 A/E/M/O/P、治理缺口 G、触发信号 T、落地阶段 Phase）只在各自的计划文档里裸用，机制文档 / PR body / EV 卡 prose 要引用就写中文含义。
    **E/T 两族除外**：EV 卡讲的就是"哪条 roadmap 事项、哪个触发信号"，裸引是正常写法，机器表里它们的 scope 含 `proposals/**`。
@@ -249,7 +249,7 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 
 `.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+预分诊+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条款+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、聚类检查与 verification 声明）、methodology（skill/脚本/文档：背景与动机+原则追溯+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移完整性检查单）。模板目录属上游方法论，随 fork 同步。
 
-模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，agent 提交链路未打通的内网/手动提交者可留空，不被硬卡；有则给 reviewer 提供基于事实的独立意见供对齐判断（不替代人审）。模板里的"机器可填"字段当前部分自动生成（fixture 候选的 agent_review、预分诊结论），完整自动生成在 roadmap 待定池（PR 描述机器层生成）。
+模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，内网或手动提交者可留空；有则写结论、按严重程度排的问题与详细意见指针三项，其余证据留在详细意见里。模板里的「机器可填」字段目前部分自动生成（固定回归样例的 `agent_review`、预分诊结论），完整自动生成在 roadmap 待定池。
 
 frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法），原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
 
@@ -431,7 +431,7 @@ python3 scripts/precheck.py policy --base origin/main   # 改动面 → 档位 �
 - 5 条上限先装阻断级与重要级；建议级超出名额时只写一行汇总，不逐条展开。阻断级与重要级合计超过 5 条时按实际条数写，并注明超出上限的原因。
 - 没有证据的条目降为观察项，不写进问题清单；没查出问题也要给覆盖清单，写清查了什么、跑了什么。
 - 命令输出只留关键 20 行，完整输出不入报告；正文超过上限时删证据细节，不删结论。
-- PR body 只写模板该区块列的那几项；命令输出与逐条证据留在预核报告，末行给报告指针。
+- PR body 的预核意见只写三项：结论、按严重程度排的问题、详细意见指针；检查过什么、命令输出与逐条证据留在详细意见里。
 
 第 2 轮起只审增量 diff 与受影响的断言，不重跑全部门。同一发现第 2 轮仍重复就停，不开第 3 轮；
 未闭环项由作者写进 PR body 的预核段，交 reviewer 判。
