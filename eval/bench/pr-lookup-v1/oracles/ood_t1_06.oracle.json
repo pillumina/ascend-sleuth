@@ -1,0 +1,46 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_06",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "dist",
+  "hardware": "A2",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2025-08-05T13:46:39Z",
+  "target_tags": [
+    "v0.9.1rc2"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 2183,
+      "sha": "458ab2db12ad3d4104eadf0e13a452464b09765d",
+      "merged_at_utc": "2025-08-05T09:42:52Z",
+      "subject": "[BugFix] Fix the bug that qwen3 moe doesn't work with aclgraph (#2183)",
+      "lag_days": 0.2
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#2183": {
+      "v0.9.1rc2": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.9.1rc2": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "aclgraph",
+    "historical_2025"
+  ],
+  "summary": "Qwen3-30B-A3B aclgraph + TP + EP 触发 bincount 运行时失败",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#2226",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/2226",
+    "issue_created_at_utc": "2025-08-05T13:46:39Z",
+    "redactions": []
+  }
+}

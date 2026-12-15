@@ -1,0 +1,297 @@
+id: vllm-ascend-4990
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/4990
+input:
+  title: '[Bug]: DeepSeek-R1 can not run with mtp'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.8.0+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0\nClang version: Could not\
+    \ collect\nCMake version: version 4.2.0\nLibc version: glibc-2.35\n\nPython version:\
+    \ 3.11.13 (main, Nov 20 2025, 16:57:00) [GCC 11.4.0] (64-bit runtime)\nPython\
+    \ platform: Linux-5.10.0-182.0.0.95.r1941_123.hce2.aarch64-aarch64-with-glibc2.35\n\
+    \nCPU:\nArchitecture:                         aarch64\nCPU op-mode(s):       \
+    \                64-bit\nByte Order:                           Little Endian\n\
+    CPU(s):                               320\nOn-line CPU(s) list:              \
+    \    0-319\nVendor ID:                            HiSilicon\nModel:          \
+    \                      0\nThread(s) per core:                   1\nCore(s) per\
+    \ cluster:                  80\nSocket(s):                            -\nCluster(s):\
+    \                           4\nStepping:                             0x0\nFrequency\
+    \ boost:                      disabled\nCPU max MHz:                         \
+    \ 3000.0000\nCPU min MHz:                          400.0000\nBogoMIPS:       \
+    \                      200.00\nFlags:                                fp asimd\
+    \ evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt\
+    \ fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm\
+    \ ssbs sb paca pacg dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm\
+    \ bf16 dgh rng ecv\nL1d cache:                            20 MiB (320 instances)\n\
+    L1i cache:                            20 MiB (320 instances)\nL2 cache:      \
+    \                       400 MiB (320 instances)\nL3 cache:                   \
+    \          560 MiB (8 instances)\nNUMA node(s):                         8\nNUMA\
+    \ node0 CPU(s):                    0-39\nNUMA node1 CPU(s):                  \
+    \  40-79\nNUMA node2 CPU(s):                    80-119\nNUMA node3 CPU(s):   \
+    \                 120-159\nNUMA node4 CPU(s):                    160-199\nNUMA\
+    \ node5 CPU(s):                    200-239\nNUMA node6 CPU(s):               \
+    \     240-279\nNUMA node7 CPU(s):                    280-319\nVulnerability Gather\
+    \ data sampling:   Not affected\nVulnerability Itlb multihit:          Not affected\n\
+    Vulnerability L1tf:                   Not affected\nVulnerability Mds:       \
+    \             Not affected\nVulnerability Meltdown:               Not affected\n\
+    Vulnerability Mmio stale data:        Not affected\nVulnerability Reg file data\
+    \ sampling: Not affected\nVulnerability Retbleed:               Not affected\n\
+    Vulnerability Spec rstack overflow:   Not affected\nVulnerability Spec store bypass:\
+    \      Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability\
+    \ Spectre v1:             Mitigation; __user pointer sanitization\nVulnerability\
+    \ Spectre v2:             Not affected\nVulnerability Srbds:                 \
+    \ Not affected\nVulnerability Tsx async abort:        Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] mypy==1.11.1\n[pip3] mypy_extensions==1.1.0\n\
+    [pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] sentence-transformers==5.2.0\n\
+    [pip3] torch==2.8.0+cpu\n[pip3] torch_npu==2.8.0\n[pip3] torchvision==0.23.0\n\
+    [pip3] transformers==4.57.1\n[pip3] zmq==0.0.0\n[conda] Could not collect\nvLLM\
+    \ Version: 0.12.0\nvLLM Ascend Version: 0.11.0rc1.dev626+g358194625 (git sha:\
+    \ 358194625)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=1\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ASCEND_VISIBLE_DEVICES=3,6,14,7,10,12,0,5,9,13,1,15,8,2,4,11\nATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\n\
+    ASCEND_RUNTIME_OPTIONS=\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\nVLLM_USE_MODELSCOPE=true\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    \n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.1                   Version: 25.2.1                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 165.3       36                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 0      \
+    \     0    / 0          3143 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 0      \
+    \     0    / 0          2887 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 163.6       35                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 0      \
+    \     0    / 0          3141 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           35                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 0      \
+    \     0    / 0          2882 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 161.5       34                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          3133 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           34                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          2886 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 165.0       34                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          3139 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           34                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          2886 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 167.1       34                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          3143 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           35                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          2879 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 165.7       34                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          3140 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          2881 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 162.5       36                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 0      \
+    \     0    / 0          3143 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 0      \
+    \     0    / 0          2876 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 158.6       35                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 0      \
+    \     0    / 0          3145 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 0      \
+    \     0    / 0          2876 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.3.RC2\ninnerversion=V100R001C23SPC002B210\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.3.RC2/aarch64-linux\n\
+    ```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nlaunch server\n\n```shell\n\
+    #!/bin/sh\n\n# this obtained through ifconfig\n# nic_name is the network interface\
+    \ name corresponding to local_ip of the current node\nnic_name=\"eth0\"\nlocal_ip=\"\
+    <REDACTED_IP>\"\n\n# AIV\nexport HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport HCCL_IF_IP=$local_ip\n\
+    export GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\nexport\
+    \ HCCL_SOCKET_IFNAME=$nic_name\nexport VLLM_ASCEND_ENABLE_MLAPO=1\nexport VLLM_USE_MODELSCOPE=True\n\
+    \nvllm serve vllm-ascend/DeepSeek-R1-W8A8 \\\n  --host 0.0.0.0 \\\n  --port 8000\
+    \ \\\n  --data-parallel-size 4 \\\n  --tensor-parallel-size 4 \\\n  --quantization\
+    \ ascend \\\n  --seed 1024 \\\n  --served-model-name deepseek_r1 \\\n  --enable-expert-parallel\
+    \ \\\n  --max-num-seqs 16 \\\n  --max-model-len 16384 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --trust-remote-code \\\n  --gpu-memory-utilization 0.92 \\\n  --speculative-config\
+    \ '{\"num_speculative_tokens\":1,\"method\":\"mtp\"}' \\\n  --compilation-config\
+    \ '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}'\n\n\n```\n\n```shell\ncurl http://0.0.0.0:8000/v1/completions\
+    \ \\\n    -H \"Content-Type: application/json\" \\\n    -d '{\n        \"model\"\
+    : \"deepseek_r1\",\n        \"prompt\": \"The future of AI is\",\n        \"max_tokens\"\
+    : 50,\n        \"temperature\": 0\n    }'\n```\n\nerror\n\n```shell\n return func(*args,\
+    \ **kwargs)\n(Worker_DP2_TP3_EP11 pid=1388) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \     return func(*args, **kwargs)\n(Worker_DP2_TP2_EP10 pid=1309) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]     update_mla_attn_params(\n(Worker_DP2_TP0_EP8\
+    \ pid=1201) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2258, in _dummy_run\n(Worker_DP3_TP0_EP12 pid=1199) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP2_TP1_EP9\
+    \ pid=1229) ERROR 12-13 11:25:59 [multiproc_executor.py:822]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP1_TP3_EP7 pid=1394) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \     return func(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=1227) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP3_EP15\
+    \ pid=1385) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP3_TP2_EP14 pid=1305) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]     update_mla_attn_params(\n(Worker_DP1_TP2_EP6\
+    \ pid=1308) ERROR 12-13 11:25:59 [multiproc_executor.py:822]     for key, param,\
+    \ handle, event in zip(\n(Worker_DP1_TP0_EP4 pid=1202) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP2_TP3_EP11 pid=1388) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP2_TP2_EP10\
+    \ pid=1309) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP2_TP0_EP8 pid=1201) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]     self.drafter.dummy_run(\n(Worker_DP3_TP0_EP12\
+    \ pid=1199) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2258, in _dummy_run\n(Worker_DP2_TP1_EP9 pid=1229) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2258, in _dummy_run\n(Worker_DP1_TP3_EP7 pid=1394) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=1227) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/spec_decode/mtp_proposer.py\"\
+    , line 325, in dummy_run\n(Worker_DP3_TP3_EP15 pid=1385) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     for key, param, handle, event in zip(\n(Worker_DP3_TP2_EP14\
+    \ pid=1305) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP1_TP2_EP6 pid=1308) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]                                      ^^^^\n\
+    (Worker_DP1_TP0_EP4 pid=1202) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/spec_decode/mtp_proposer.py\"\
+    , line 325, in dummy_run\n(Worker_DP2_TP3_EP11 pid=1388) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/spec_decode/mtp_proposer.py\"\
+    , line 325, in dummy_run\n(Worker_DP2_TP2_EP10 pid=1309) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     for key, param, handle, event in zip(\n(Worker_DP2_TP0_EP8\
+    \ pid=1201) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(Worker_DP3_TP0_EP12 pid=1199) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     self.drafter.dummy_run(\n(Worker_DP2_TP1_EP9\
+    \ pid=1229) ERROR 12-13 11:25:59 [multiproc_executor.py:822]     self.drafter.dummy_run(\n\
+    (Worker_DP1_TP3_EP7 pid=1394) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/spec_decode/mtp_proposer.py\"\
+    , line 325, in dummy_run\n(Worker_DP3_TP1_EP13 pid=1227) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     update_mla_attn_params(\n(Worker_DP3_TP3_EP15\
+    \ pid=1385) ERROR 12-13 11:25:59 [multiproc_executor.py:822]                 \
+    \                     ^^^^\n(Worker_DP3_TP2_EP14 pid=1305) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     for key, param, handle, event in zip(\n(Worker_DP1_TP2_EP6\
+    \ pid=1308) ERROR 12-13 11:25:59 [multiproc_executor.py:822] TypeError: 'NoneType'\
+    \ object is not iterable\n(Worker_DP1_TP0_EP4 pid=1202) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \     update_mla_attn_params(\n(Worker_DP2_TP3_EP11 pid=1388) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     update_mla_attn_params(\n(Worker_DP2_TP2_EP10\
+    \ pid=1309) ERROR 12-13 11:25:59 [multiproc_executor.py:822]                 \
+    \                     ^^^^\n(Worker_DP2_TP0_EP8 pid=1201) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     return func(*args, **kwargs)\n(Worker_DP3_TP0_EP12\
+    \ pid=1199) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(Worker_DP2_TP1_EP9 pid=1229) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(Worker_DP1_TP3_EP7 pid=1394) ERROR 12-13 11:25:59\
+    \ [multiproc_executor.py:822]     update_mla_attn_params(\n(Worker_DP3_TP1_EP13\
+    \ pid=1227) ERROR 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP3_TP3_EP15 pid=1385) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822] TypeError: 'NoneType' object is not iterable\n\
+    (Worker_DP3_TP2_EP14 pid=1305) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \                                      ^^^^\n(Worker_DP1_TP2_EP6 pid=1308) ERROR\
+    \ 12-13 11:25:59 [multiproc_executor.py:822]\n(Worker_DP1_TP0_EP4 pid=1202) ERROR\
+    \ 12-13 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP2_TP3_EP11 pid=1388) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP2_TP2_EP10 pid=1309) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822] TypeError: 'NoneType' object is not iterable\n\
+    (Worker_DP2_TP0_EP8 pid=1201) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP0_EP12 pid=1199) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]     return func(*args, **kwargs)\n(Worker_DP2_TP1_EP9\
+    \ pid=1229) ERROR 12-13 11:25:59 [multiproc_executor.py:822]     return func(*args,\
+    \ **kwargs)\n(Worker_DP1_TP3_EP7 pid=1394) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 248, in update_mla_attn_params\n(Worker_DP3_TP1_EP13 pid=1227) ERROR 12-13\
+    \ 11:25:59 [multiproc_executor.py:822]     for key, param, handle, event in zip(\n\
+    (Worker_DP3_TP3_EP15 pid=1385) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\n\
+    (Worker_DP3_TP2_EP14 pid=1305) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \ TypeError: 'NoneType' object is not iterable\n(Worker_DP1_TP0_EP4 pid=1202)\
+    \ ERROR 12-13 11:25:59 [multiproc_executor.py:822]     for key, param, handle,\
+    \ event in zip(\n(Worker_DP2_TP3_EP11 pid=1388) ERROR 12-13 11:25:59 [multiproc_executor.py:822]\
+    \     for key, param, handle, event in zip(\n(Worker_DP2_TP2_EP10 pid=1309) ERROR\
+    \ 12-13 11:25:59 [multiproc_executor.py:822]\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'DeepSeek-R1 with MTP enabled failed during ACLGraph capture with `TypeError:
+    ''NoneType'' object is not iterable` in `vllm_ascend/compilation/acl_graph.py`
+    because `attn_metadata` was `None` during MTP `dummy_run`. Fixed in vllm-project/vllm-ascend#5038
+    (`spec_decode/mtp_proposer.py`, `eagle_proposer.py`, `model_runner_v1.py`): pass
+    valid `attn_metadata` during MTP dummy runs.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#5038
+  fix_commit: 5e0ada539515eacd6c873ed7eb95772f677a8889
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4990
+  url: https://github.com/vllm-project/vllm-ascend/issues/4990
+  labels:
+  - bug
+  created_at: '2025-12-13T11:31:34Z'
+  closed_at: '2025-12-16T02:44:14Z'
+  asof_cutoff_utc: '2025-12-13T11:31:34Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0f92d34a7073
+  root_cause_axis: model
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5038
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5038
+  fixing_pr_merged_at: '2025-12-16T01:14:06Z'
+  changed_files:
+  - vllm_ascend/spec_decode/eagle_proposer.py
+  - vllm_ascend/spec_decode/interface.py
+  - vllm_ascend/spec_decode/mtp_proposer.py
+  - vllm_ascend/spec_decode/ngram_proposer.py
+  - vllm_ascend/spec_decode/suffix_proposer.py
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions:
+  - cluster_ip(1)
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=medium; asof_cutoff_utc=2025-12-13T11:31:34Z

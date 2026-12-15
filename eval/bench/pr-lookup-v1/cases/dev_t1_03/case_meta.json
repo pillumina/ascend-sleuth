@@ -1,0 +1,17 @@
+{
+  "case_id": "dev_t1_03",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "dist",
+  "hardware": "A5",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-10-27T08:22:00Z",
+  "target_tags": [
+    "v0.30.0rc2",
+    "v0.30.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t1_03/prompt.md",
+  "prompt_chars": 16549,
+  "redactions": []
+}

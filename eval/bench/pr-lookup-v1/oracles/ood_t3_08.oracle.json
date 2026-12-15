@@ -1,0 +1,64 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_08",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "model",
+  "hardware": "310P/A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.26.0rc2",
+    "v0.27.1rc1",
+    "v0.30.0.post2"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 14342,
+      "sha": "40f9834ee82aadfa4656ec65e5bd84f4d6241b5f",
+      "merged_at_utc": "2026-08-31T08:30:20Z",
+      "subject": "[BugFix][310P] Fix MTP overlay prefixcache precision on 310P (#14342)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 16728,
+      "sha": "993782efc842308f646dcf80a562d45288f265d3",
+      "merged_at_utc": "2026-09-17T15:30:54Z",
+      "subject": "[BugFix][Quantization] Recover static W8A8 weight scales for MLAPO (#16728)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#14342": {
+      "v0.26.0rc2": "AFFECTED",
+      "v0.27.1rc1": "FIXED",
+      "v0.30.0.post2": "FIXED"
+    },
+    "vllm-project/vllm-ascend#16728": {
+      "v0.26.0rc2": "AFFECTED",
+      "v0.27.1rc1": "AFFECTED",
+      "v0.30.0.post2": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.26.0rc2": "AFFECTED",
+    "v0.27.1rc1": "PARTIAL",
+    "v0.30.0.post2": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "310p_hardware",
+    "checkpoint_schema",
+    "multi_tag_matrix"
+  ],
+  "summary": "跨版本升级决策：核实 310P MTP+PrefixCache 精度 (#14342) 与静态 W8A8 MLAPO 缺 weight_scale (#16728) 在多 tag 上的准确修复边界",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

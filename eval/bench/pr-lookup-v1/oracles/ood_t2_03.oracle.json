@@ -1,0 +1,48 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_03",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "dist",
+  "hardware": "A5",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.29.0.rc1",
+    "v0.30.0.post2"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 17961,
+      "sha": "a12922f86988fc631e5d0a72793390d7e9b7630b",
+      "merged_at_utc": "2026-10-08T00:58:08Z",
+      "subject": "[BugFix][DSA] Fix A5 MXFP8 O-proj TP and MRV2 DSACP serving (#17961)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#17961": {
+      "v0.29.0.rc1": "AFFECTED",
+      "v0.30.0.post2": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.29.0.rc1": "AFFECTED",
+    "v0.30.0.post2": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "a5_hardware",
+    "already_fixed_in_newer_tag"
+  ],
+  "summary": "零报错 A5 体检：DeepSeek-V4-Flash A5 MXFP8 O-proj TP + MRV2 DSACP（#17961：v0.29rc1 命中、v0.30.0/post2 已修）",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

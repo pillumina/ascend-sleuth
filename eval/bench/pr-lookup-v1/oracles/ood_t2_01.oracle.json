@@ -1,0 +1,52 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_01",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "pd",
+  "hardware": "A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 18476,
+      "sha": "c19e26d320566fb0a2f204da8c2fc8ba38dd0e8c",
+      "merged_at_utc": "2026-11-25T13:26:21Z",
+      "subject": "[BugFix][KVTransfer] Fix Mooncake group selection and PP reformat (#18476)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#18476": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.32.0rc1": "AFFECTED",
+    "v0.34.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "zero_log_preflight",
+    "asymmetric_pd",
+    "version_contrast"
+  ],
+  "summary": "零报错异构 PD 体检：P/D KV-head 切分不同时 Mooncake group 选择与 PP reformat 缺陷（#18476：post2/32rc1 命中、34rc1 已修）",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

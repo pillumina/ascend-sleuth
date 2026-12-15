@@ -1,0 +1,63 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_07",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "model",
+  "hardware": "A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 19165,
+      "sha": "4f3648abd258a5cbdd1a9ae34165a85f5e44beaf",
+      "merged_at_utc": "2026-10-21T08:26:16Z",
+      "subject": "[BugFix][MRV2] Preserve hybrid dummy query widths with DP and MTP (#19165)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 18612,
+      "sha": "50d1866ba73db908cdfee2f3c43d3e4e0e453865",
+      "merged_at_utc": "2026-11-29T11:54:47Z",
+      "subject": "[BugFix][GDN] Preserve state when grammar trims all MTP drafts (#18612)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#19165": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "FIXED",
+      "v0.34.0rc1": "FIXED"
+    },
+    "vllm-project/vllm-ascend#18612": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.32.0rc1": "PARTIAL",
+    "v0.34.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "multi_trap_combo",
+    "version_contrast"
+  ],
+  "summary": "零报错模型体检：Hybrid/GDN + MTP 双雷，校验 #19165 (post2 漏/32rc1 修) 与 #18612 结构化输出裁剪 MTP 草稿 (post2/32rc1 均漏、34rc1 修)",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

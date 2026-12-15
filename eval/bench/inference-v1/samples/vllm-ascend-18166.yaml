@@ -1,0 +1,215 @@
+id: vllm-ascend-18166
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/18166
+input:
+  title: '[Bug]: DeepSeek V4.1 enable EPLB config report error'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\npython collect_env.py\n\nINFO 10-10 10:52:36\
+    \ [__init__.py:52] Available plugins for group vllm.platform_plugins:\nINFO 10-10\
+    \ 10:52:36 [__init__.py:54] - ascend -> vllm_ascend:register\nINFO 10-10 10:52:36\
+    \ [__init__.py:57] All plugins in this group will be loaded. Set `VLLM_PLUGINS`\
+    \ to control which plugins to load.\nINFO 10-10 10:52:36 [__init__.py:272] Platform\
+    \ plugin ascend is activated\nINFO 10-10 10:52:36 [platform.py:70] Breakable CUDAGraph\
+    \ on Ascend is opt-in; using VLLM_USE_BREAKABLE_CUDAGRAPH=0.\nCollecting environment\
+    \ information...\nPyTorch version: 2.10.0+cpu\nIs debug build: False\n\nOS: Ubuntu\
+    \ 22.04.5 LTS (aarch64)\nGCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\n\
+    Clang version: 15.0.7\nCMake version: version 4.4.3\nLibc version: glibc-2.35\n\
+    \nPython version: 3.12.13 (main, Aug 14 2026, 09:29:10) [GCC 11.4.0] (64-bit runtime)\n\
+    Python platform: Linux-6.6.0-1.0.1.kwaios1.aarch64-aarch64-with-glibc2.35\n\n\
+    CPU:\nArchitecture:                         aarch64\nCPU op-mode(s):         \
+    \              64-bit\nByte Order:                           Little Endian\nCPU(s):\
+    \                               640\nOn-line CPU(s) list:                  0-639\n\
+    Vendor ID:                            HiSilicon\nBIOS Vendor ID:             \
+    \          HiSilicon\nBIOS Model name:                      Kunpeng 920 7286C\n\
+    Model:                                0\nThread(s) per core:                 \
+    \  2\nCore(s) per socket:                   80\nSocket(s):                   \
+    \         4\nStepping:                             0x0\nFrequency boost:     \
+    \                 disabled\nCPU max MHz:                          3000.0000\n\
+    CPU min MHz:                          400.0000\nBogoMIPS:                    \
+    \         200.00\nFlags:                                fp asimd evtstrm aes pmull\
+    \ sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3\
+    \ sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg\
+    \ dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm bf16 dgh rng ecv\n\
+    L1d cache:                            20 MiB (320 instances)\nL1i cache:     \
+    \                       20 MiB (320 instances)\nL2 cache:                    \
+    \         400 MiB (320 instances)\nL3 cache:                             560 MiB\
+    \ (8 instances)\nNUMA node(s):                         4\nNUMA node0 CPU(s): \
+    \                   0-159\nNUMA node1 CPU(s):                    160-319\nNUMA\
+    \ node2 CPU(s):                    320-479\nNUMA node3 CPU(s):               \
+    \     480-639\nVulnerability Gather data sampling:   Not affected\nVulnerability\
+    \ Itlb multihit:          Not affected\nVulnerability L1tf:                  \
+    \ Not affected\nVulnerability Mds:                    Not affected\nVulnerability\
+    \ Meltdown:               Not affected\nVulnerability Mmio stale data:       \
+    \ Not affected\nVulnerability Reg file data sampling: Not affected\nVulnerability\
+    \ Retbleed:               Not affected\nVulnerability Spec rstack overflow:  \
+    \ Not affected\nVulnerability Spec store bypass:      Mitigation; Speculative\
+    \ Store Bypass disabled via prctl\nVulnerability Spectre v1:             Mitigation;\
+    \ __user pointer sanitization\nVulnerability Spectre v2:             Not affected\n\
+    Vulnerability Srbds:                  Not affected\nVulnerability Tsx async abort:\
+    \        Not affected\n\nVersions of relevant libraries:\n[pip3] numpy==1.26.4\n\
+    [pip3] pyzmq==27.2.0\n[pip3] torch==2.10.0+cpu\n[pip3] torch_npu==2.10.0.post4\n\
+    [pip3] torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n[pip3] transformers==5.14.1\n\
+    [conda] Could not collect\nvLLM Version: 0.28.1rc1.dev676+g84030bbe3 (git sha:\
+    \ 84030bbe3)\nvLLM Ascend Version: 0.19.1rc2.dev2236+gaff1b74b6 (git sha: aff1b74b6)\n\
+    \nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_CXX_ABI=1\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.1.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.1.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/cann-9.1.0/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.1.0/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.1.0/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/python3.12.13/lib:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.1.0\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\nVLLM_DISABLE_SHARED_EXPERTS_STREAM=1\n\
+    VLLM_USE_BREAKABLE_CUDAGRAPH=0\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    \n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.5.6                   Version: 25.5.6                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 166.7       40                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 0      \
+    \     0    / 0          50053/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           41                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 0      \
+    \     0    / 0          49791/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 165.7       41                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 0      \
+    \     0    / 0          50037/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           41                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 0      \
+    \     0    / 0          49800/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 161.1       40                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          50036/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           40                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          49798/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 162.4       40                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          50051/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           41                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          49790/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 160.1       38                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          50053/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           39                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          49786/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 166.8       41                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          50049/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           40                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          49787/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 167.1       41                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 0      \
+    \     0    / 0          50051/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           41                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 0      \
+    \     0    / 0          49787/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 158.6       40                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 0      \
+    \     0    / 0          50049/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           39                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 0      \
+    \     0    / 0          49787/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | 0       0                 | 3028751       |                          | 46959\
+    \                   |\n| 0       1                 | 3029753       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 1       0                 | 3031791       |                          | 46959\
+    \                   |\n| 1       1                 | 3033005       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 2       0                 | 3028752       |                          | 46959\
+    \                   |\n| 2       1                 | 3029737       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 3       0                 | 3031486       |                          | 46959\
+    \                   |\n| 3       1                 | 3032982       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 4       0                 | 3028749       |                          | 46959\
+    \                   |\n| 4       1                 | 3029758       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 5       0                 | 3031862       |                          | 46959\
+    \                   |\n| 5       1                 | 3033025       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 6       0                 | 3028750       |                          | 46959\
+    \                   |\n| 6       1                 | 3029768       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    | 7       0                 | 3031868       |                          | 46959\
+    \                   |\n| 7       1                 | 3033109       |         \
+    \                 | 46959                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.1.0\ninnerversion=V100R001C25B114\n\
+    compatible_version=[V100R001C15],[V100R001C21],[V100R001C23],[V100R001C10]\narch=aarch64\n\
+    os=linux\npath=/usr/local/Ascend/cann-9.1.0\n```\n\n</details>\n\n\n### \U0001F41B\
+    \ Describe the bug\n\nDeploy DeepSeek V4.1 using the 1P1D PD separation deployment\
+    \ method, and enable the EPLB feature.\n        \"eplb_config\": {\n         \
+    \   \"dynamic_eplb\": true,\n            \"eplb_policy_type\": 2,\n          \
+    \  \"expert_heat_collection_interval\": 400,\n            \"algorithm_execution_interval\"\
+    : 50,\n            \"num_redundant_experts\": 16\n    }\nDuring the deployment\
+    \ process, an error occurred. The error information is provided in the attachment.\n\
+    \n[prefill_launch_20261010_102620.log](https://github.com/user-attachments/files/33273397/prefill_launch_20261010_102620.log)"
+  title_spoiler_risk: true
+expected:
+  resolution: 'Enabling Dynamic EPLB on DeepSeek V4.1 raised `AttributeError: ''DeepseekV41Config''
+    object has no attribute ''text_config''` during EPLB warmup because `VllmEplbAdaptor`
+    assumed every model exposing `language_model` had a nested `model.config.text_config`,
+    whereas `DeepseekV41Config` flattens text fields onto top-level config. Fixed
+    in vllm-project/vllm-ascend#20240 (`vllm_ascend/eplb/adaptor/vllm_adaptor.py`):
+    call `model.config.get_text_config()` instead of accessing `model.config.text_config`
+    directly.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#20240
+  fix_commit: f84abdea4298b8ee41860df3d470c93ffd03b983
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 18166
+  url: https://github.com/vllm-project/vllm-ascend/issues/18166
+  labels:
+  - bug
+  - triaged
+  - advanced-features
+  - eplb
+  - llm-model
+  - deepseek
+  created_at: '2026-10-10T03:02:47Z'
+  closed_at: '2026-10-30T11:48:59Z'
+  asof_cutoff_utc: '2026-10-10T03:02:47Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 53085cb4e93b
+  root_cause_axis: dist
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#20240
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/20240
+  fixing_pr_merged_at: '2026-10-30T11:48:58Z'
+  changed_files:
+  - vllm_ascend/eplb/adaptor/vllm_adaptor.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=dist; difficulty=routine; asof_cutoff_utc=2026-10-10T03:02:47Z

@@ -1,0 +1,262 @@
+id: vllm-ascend-9518
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9518
+input:
+  title: '[Bug]: A5不支持cudagraph_mode设置为“FULL”'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n场景：A5单机混部场景\n\n服务部署脚本：\n```\nexport ASCEND_RT_VISIBLE_DEVICES=4\n\
+    export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\nexport TASK_QUEUE_ENABLE=1\n\
+    export VLLM_ASCEND_ENABLE_PREFETCH_MLP=1\n\nvllm serve /home/weights/qwen3-32B-w8a8-no-w_axes-1118-full\
+    \ \\\n  --served-model-name qwen3 \\\n  --trust-remote-code \\\n  --distributed-executor-backend\
+    \ mp \\\n  --tensor-parallel-size 1 \\\n  --max-model-len 5500 \\\n  --max-num-batched-tokens\
+    \ 40960 \\\n  --no-enable-prefix-caching \\\n  --async-scheduling \\\n  --quantization\
+    \ ascend \\\n  --compilation-config '{\"cudagraph_mode\": \"FULL\"}' \\\n  --additional-config\
+    \ '{\"pa_shape_list\":[32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256]}'\\\
+    \n  --speculative_config '{\"method\": \"eagle3\", \"model\":\"/home/weights/Qwen3-32B-speculator.eagle3\"\
+    , \"enforce_eager\": true, \"num_speculative_tokens\": 3}' \\\n  --host <REDACTED_IP>\
+    \ \\\n  --port 2000 \\\n  --block-size 128 \\\n  --gpu-memory-utilization 0.9\
+    \ 2>&1 | tee FULL.log\n```\n报错信息：\n```\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/vllm/compilation/piecewise_backend.py\"\
+    , line 367, in __call__\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return range_entry.runnable(*args)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_functorch/aot_autograd.py\"\
+    , line 1130, in forward\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return compiled_fn(full_args)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\"\
+    , line 353, in runtime_wrapper\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     all_outs = call_func_at_runtime_with_args(\n(Worker pid=2497238) ERROR 05-14\
+    \ 09:24:37 [multiproc_executor.py:949]                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    /home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/utils.py\"\
+    , line 129, in call_func_at_runtime_with_args\n(Worker pid=2497238) ERROR 05-14\
+    \ 09:24:37 [multiproc_executor.py:949]     out = normalize_as_list(f(args))\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        \
+    \                     ^^^^^^^\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\"\
+    , line 724, in inner_fn\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     outs = compiled_fn(args)\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \            ^^^^^^^^^^^^^^^^^\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\"\
+    , line 526, in wrapper\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return compiled_fn(runtime_args)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/utils.py\"\
+    , line 103, in g\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return f(*args)\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \            ^^^^^^^^\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch_npu/dynamo/torchair/npu_fx_compiler.py\"\
+    , line 525, in __call__\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     gm_result = self.run_kernel(*args, **kwargs)\n(Worker pid=2497238) ERROR\
+    \ 05-14 09:24:37 [multiproc_executor.py:949]                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    <string>\", line 2963, in kernel\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch_npu/dynamo/torchair/_acl_concrete_graph/acl_graph.py\"\
+    , line 830, in __call__\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return self.fx_run_eagerly(*args, **kwargs)\n(Worker pid=2497238) ERROR\
+    \ 05-14 09:24:37 [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    /home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch_npu/dynamo/torchair/_acl_concrete_graph/acl_graph.py\"\
+    , line 901, in fx_run_eagerly\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return self.fx_forward(*args, **kwargs)\n(Worker pid=2497238) ERROR 05-14\
+    \ 09:24:37 [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    <string>\", line 40, in forward\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_ops.py\"\
+    , line 841, in __call__\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return self._op(*args, **kwargs)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/vllm/model_executor/layers/attention/kv_transfer_utils.py\"\
+    , line 39, in wrapper\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return func(*args, **kwargs)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/vllm/model_executor/layers/attention/attention.py\"\
+    , line 720, in unified_attention_with_output\n(Worker pid=2497238) ERROR 05-14\
+    \ 09:24:37 [multiproc_executor.py:949]     self.impl.forward(\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/attention/attention_v1.py\"\
+    , line 1059, in forward\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     attn_output = self.forward_impl(query, key, value, kv_cache, attn_metadata,\
+    \ output_padded)\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    /home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/attention/attention_v1.py\", line\
+    \ 997, in forward_impl\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     output = self.forward_fused_infer_attention(query, key, value, attn_metadata,\
+    \ output, kv_cache)\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    /home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/attention/attention_v1.py\", line\
+    \ 868, in forward_fused_infer_attention\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]     attn_output, _ = torch_npu.npu_fused_infer_attention_score(\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        \
+    \              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/torch/_ops.py\"\
+    , line 1255, in __call__\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     return self._op(*args, **kwargs)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949] RuntimeError: npu_fused_infer_attention_score_symint:../third_party/op-plugin/op_plugin/ops/opapi/FusedInferAttentionScoreKernelNpuOpApi.cpp:437\
+    \ NPU function error: device error type 0, error code is 561002\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949] [ERROR] 2026-05-14-09:24:36\
+    \ (PID:2497238, Device:0, RankID:-1) ERR00100 PTA call acl api failed.\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] EZ9999: Inner\
+    \ Error!\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \ EZ9999[PID: 2497238] 2026-05-14-09:24:36.504.007 (EZ9999):  The size(256) of\
+    \ actualSeqLengthsKv is not equal to the batchSize(257). The size of actualSeqLengthsKv\
+    \ must be equal to the batchSize when the layout of key/value is TND or NTD.[FUNC:CheckActualSeqLenKvDim][FILE:actual_seq_len_checker.cpp][LINE:156]\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        \
+    \ TraceBack (most recent call last):\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]        Execute FusedInferAttentionScore tiling function\
+    \ failed, ret is -1. Please check your implementation of tiling function.\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        Check NnopbaseExecutorDoTiling(executor)\
+    \ failed\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \        Check NnopbaseExecutorTilingAndUpdateBinInfo(executor) failed\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        Check NnopbaseExecutorMatchCache(executor)\
+    \ failed\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \        Check NnopbaseRunForWorkspace(*executor, workspaceSize) failed\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] \n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949] \n(Worker pid=2497238) ERROR\
+    \ 05-14 09:24:37 [multiproc_executor.py:949] During handling of the above exception,\
+    \ another exception occurred:\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \ \n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] Traceback\
+    \ (most recent call last):\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 3610, in _torch_cuda_wrapper\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]     yield\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 3537, in capture_model\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     with _torch_cuda_wrapper(), _replace_gpu_model_runner_function_wrapper(parent_module_name):\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    /home/<USER>/envs/yxr_vllm/lib/python3.11/contextlib.py\", line 158, in __exit__\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]     self.gen.throw(typ,\
+    \ value, traceback)\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 3639, in _replace_gpu_model_runner_function_wrapper\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]     raise RuntimeError(f\"\
+    NPUModelRunner failed, error is {e}\")\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949] RuntimeError: NPUModelRunner failed, error is npu_fused_infer_attention_score_symint:../third_party/op-plugin/op_plugin/ops/opapi/FusedInferAttentionScoreKernelNpuOpApi.cpp:437\
+    \ NPU function error: device error type 0, error code is 561002\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949] [ERROR] 2026-05-14-09:24:36\
+    \ (PID:2497238, Device:0, RankID:-1) ERR00100 PTA call acl api failed.\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] EZ9999: Inner\
+    \ Error!\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \ EZ9999[PID: 2497238] 2026-05-14-09:24:36.504.007 (EZ9999):  The size(256) of\
+    \ actualSeqLengthsKv is not equal to the batchSize(257). The size of actualSeqLengthsKv\
+    \ must be equal to the batchSize when the layout of key/value is TND or NTD.[FUNC:CheckActualSeqLenKvDim][FILE:actual_seq_len_checker.cpp][LINE:156]\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        \
+    \ TraceBack (most recent call last):\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]        Execute FusedInferAttentionScore tiling function\
+    \ failed, ret is -1. Please check your implementation of tiling function.\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        Check NnopbaseExecutorDoTiling(executor)\
+    \ failed\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \        Check NnopbaseExecutorTilingAndUpdateBinInfo(executor) failed\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        Check NnopbaseExecutorMatchCache(executor)\
+    \ failed\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \        Check NnopbaseRunForWorkspace(*executor, workspaceSize) failed\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] \n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949] \n(Worker pid=2497238) ERROR\
+    \ 05-14 09:24:37 [multiproc_executor.py:949] During handling of the above exception,\
+    \ another exception occurred:\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \ \n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] Traceback\
+    \ (most recent call last):\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/envs/yxr_vllm/lib/python3.11/site-packages/vllm/v1/executor/multiproc_executor.py\"\
+    , line 944, in worker_busy_loop\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     output = func(*args, **kwargs)\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]              ^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 498, in compile_or_warm_up_model\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]     npugraph_memory_bytes = self.model_runner.capture_model()\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        \
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 3537, in capture_model\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \     with _torch_cuda_wrapper(), _replace_gpu_model_runner_function_wrapper(parent_module_name):\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]   File \"\
+    /home/<USER>/envs/yxr_vllm/lib/python3.11/contextlib.py\", line 158, in __exit__\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]     self.gen.throw(typ,\
+    \ value, traceback)\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \   File \"/home/<USER>/pkgs_0413/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 3619, in _torch_cuda_wrapper\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]     raise RuntimeError(f\"NPUModelRunner init failed,\
+    \ error is {e}\")\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \ RuntimeError: NPUModelRunner init failed, error is NPUModelRunner failed, error\
+    \ is npu_fused_infer_attention_score_symint:../third_party/op-plugin/op_plugin/ops/opapi/FusedInferAttentionScoreKernelNpuOpApi.cpp:437\
+    \ NPU function error: device error type 0, error code is 561002\n(Worker pid=2497238)\
+    \ ERROR 05-14 09:24:37 [multiproc_executor.py:949] [ERROR] 2026-05-14-09:24:36\
+    \ (PID:2497238, Device:0, RankID:-1) ERR00100 PTA call acl api failed.\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] EZ9999: Inner\
+    \ Error!\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \ EZ9999[PID: 2497238] 2026-05-14-09:24:36.504.007 (EZ9999):  The size(256) of\
+    \ actualSeqLengthsKv is not equal to the batchSize(257). The size of actualSeqLengthsKv\
+    \ must be equal to the batchSize when the layout of key/value is TND or NTD.[FUNC:CheckActualSeqLenKvDim][FILE:actual_seq_len_checker.cpp][LINE:156]\n\
+    (Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        \
+    \ TraceBack (most recent call last):\n(Worker pid=2497238) ERROR 05-14 09:24:37\
+    \ [multiproc_executor.py:949]        Execute FusedInferAttentionScore tiling function\
+    \ failed, ret is -1. Please check your implementation of tiling function.\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        Check NnopbaseExecutorDoTiling(executor)\
+    \ failed\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \        Check NnopbaseExecutorTilingAndUpdateBinInfo(executor) failed\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]        Check NnopbaseExecutorMatchCache(executor)\
+    \ failed\n(Worker pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949]\
+    \        Check NnopbaseRunForWorkspace(*executor, workspaceSize) failed\n(Worker\
+    \ pid=2497238) ERROR 05-14 09:24:37 [multiproc_executor.py:949] \n```\n\n### \U0001F41B\
+    \ Describe the bug\n\nA5不支持cudagraph_mode设置为“FULL”"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Setting `cudagraph_mode=''FULL''` on Ascend A5 failed FIA parameter
+    checks because `_pad_query_start_loc_for_fia` in `vllm_ascend/worker/model_runner_v1.py`
+    appended an unnecessary dummy request to `query_start_loc` even when the current
+    token count already matched the padded token count. Fixed in vllm-project/vllm-ascend#9519
+    (`vllm_ascend/worker/model_runner_v1.py`): skip appending the dummy entry when
+    no token padding is needed.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#9519
+  fix_commit: 61d2e0021fcaf66c9fa410d880101d3a1e2129a8
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9518
+  url: https://github.com/vllm-project/vllm-ascend/issues/9518
+  labels:
+  - bug
+  - triaged
+  - aclgraph
+  created_at: '2026-05-25T07:21:32Z'
+  closed_at: '2026-05-28T08:22:53Z'
+  asof_cutoff_utc: '2026-05-25T07:21:32Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: eef9eba3db31
+  root_cause_axis: runtime
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#9519
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/9519
+  fixing_pr_merged_at: '2026-05-28T08:22:51Z'
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions:
+  - cluster_ip(1)
+  - home_username
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=runtime; difficulty=routine; asof_cutoff_utc=2026-05-25T07:21:32Z

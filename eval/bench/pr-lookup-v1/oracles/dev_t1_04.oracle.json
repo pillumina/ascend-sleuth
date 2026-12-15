@@ -1,0 +1,50 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t1_04",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A3",
+  "symptom_type": "hardware_error",
+  "asof_cutoff_utc": "2026-10-12T02:48:34Z",
+  "target_tags": [
+    "v0.20.2rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 15688,
+      "sha": "d9754ade5daca74ae4027d4f994b4d6313ba45d2",
+      "merged_at_utc": "2026-09-09T07:40:27Z",
+      "subject": "[Ops][BugFix] Fix RoPE sin offsets and dynamically compute tile size from UB (#15688)",
+      "lag_days": 32.8
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#15688": {
+      "v0.20.2rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.20.2rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "medium_lag_33d",
+    "custom_model"
+  ],
+  "summary": "A3 v0.20.2rc1 部署星火模型触发 Triton RoPE 算子 UB overflow",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#18354",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/18354",
+    "issue_created_at_utc": "2026-10-12T02:48:34Z",
+    "redactions": [
+      "redacted 2 user home path(s)",
+      "omitted 1 external image attachment(s)"
+    ]
+  }
+}

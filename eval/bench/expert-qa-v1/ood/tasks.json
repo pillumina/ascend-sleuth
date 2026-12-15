@@ -1,0 +1,746 @@
+[
+  {
+    "id": "OOD-D1-01",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msprobe_pytorch_tensor_dump_compare",
+    "style": "short_direct_howto",
+    "hardware": [
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "PyTorch 多卡训练精度对不上，用 msprobe 把 NPU 和 GPU 的真实 Tensor dump 出来比对并定位首个差异算子，怎么配置和跑命令？"
+  },
+  {
+    "id": "OOD-D1-02",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "mssanitizer_initcheck_block_id_and_cache_size",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我在昇腾平台上用 mssanitizer 排查自定义 Ascend C 算子的未初始化脏数据读取，跑 mssanitizer --tool=initcheck --block-id=0 ./my_op 直接报 CANNOT specify both '--tool=initcheck' and '--block-id=0'；去掉 --block-id 后不仅没抓到怀疑的 GM/UB 未初始化读，还提示 records undetected, please use --cache-size=...。请问这些报错和漏报是什么原因，完整跑通 initcheck 并拿到源码行号应该怎么编译和传参？"
+  },
+  {
+    "id": "OOD-D1-03",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msmemscope_oom_leak_host_triage",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A2",
+      "A3",
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们线上模型在昇腾卡上跑着跑着内存占用一直往上涨最后直接 OOM 了，想用 msmemscope 查下到底是显存泄漏还是内存池碎片，顺便把 OOM 现场和 Host 侧内存泄漏一起抓出来，直接给个命令怎么跑？"
+  },
+  {
+    "id": "OOD-D1-04",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msserviceprofiler_ttft_tpot_stage_breakdown",
+    "style": "colloquial_slang",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "Atlas 300I Duo（310P）和 800I A2 上跑服务化推理，压测发现首字时延和 decode 耗时飙高，用 msserviceprofiler 怎么热启停抓数据并把 TTFT/TPOT 汇总指标和单个 Prefill/Decode batch 的各阶段耗时拆出来？"
+  },
+  {
+    "id": "OOD-D1-05",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "ascend_npu_burn_sustain_a2_wrong_premise",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我打算在 Atlas 800T A2 机器上用 Ascend NPU-Burn 跑 2 小时烤机，命令写成 npu-burn -m sustain -r matmul -d 0,1 -st 7200 --output /data/burn，顺便把 npu_burn.log 也收进 /data/burn 并通过环境变量指定自定义的 monitor_config.json，这样写能直接跑吗？"
+  },
+  {
+    "id": "OOD-D1-06",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msopprof_roofline_timeline_cross_gen",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "用 msopprof 做单算子上板性能剖析时，Roofline 瓶颈判定规则以及 Pipe/指令流水图（PipeTimeline/InstrTimeline）、--set 档位和 --replay-mode 重放机制在 310P、Atlas A2/A3 与 Ascend 950 上的原理差异和使用约束分别是什么？"
+  },
+  {
+    "id": "OOD-D1-07",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msnpureport_asys_health_and_log_collect",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "昇腾裸机（EP 形态）出故障了，怎么用 asys 做健康检查和一键全量日志收集，什么时候需要单独跑 msnpureport？"
+  },
+  {
+    "id": "OOD-D1-08",
+    "split": "ood",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msmonitor_dynolog_npumonitor_asof_2025",
+    "style": "version_migration_check",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "early",
+    "asof_cutoff_utc": "2025-12-31T23:59:59Z",
+    "source_bundle": null,
+    "prompt": "我们集群目前锁在 2025 年底的 CANN 8.3.RC1 和 msMonitor 8.3.0 版本（截至 2025-12-31），想给 PyTorch 分布式训练挂上轻量常驻在线监控并把关键算子/通信耗时按 JSONL 格式轮转落盘，当时版本的部署组件、环境变量、启停命令和可视化方式应该怎么配？"
+  },
+  {
+    "id": "OOD-D2-01",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "atlas_900_a3_superpod_hccs_multinode_deploy",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在 Atlas 900 A3 SuperPoD 上用 vllm-ascend 跨机跑 HCCS 超节点互联，部署前怎么验拓扑和连通性，绑核与协议有啥特殊要求？"
+  },
+  {
+    "id": "OOD-D2-02",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "atlas_950_superpod_cann_930_beta2_stack",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "准备在 Atlas 950 SuperPoD 液冷超节点上基于 CANN 9.3.0-beta.2 搭建 vllm-ascend 推理环境。能否把硬件超节点规格、CANN 9.3.0-beta.2 的驱动与软件包配套，以及 950DT 节点在 UB 灵衢互联检查、前置配置文件和容器/绑核启动上的关键差异系统梳理一下？"
+  },
+  {
+    "id": "OOD-D2-03",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "vllm_ascend_mid_era_dp_ep_ray_vs_mp",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": "2025-10-15T00:00:00Z",
+    "source_bundle": null,
+    "prompt": "兄弟们请教下，我们线上现在锁在 2025 年 10 月中旬的 vllm-ascend（v0.11.0rc0 左右），双机跑 DeepSeek/MoE 的 DP+EP 推理，执行后端该用默认的 MP 每台手动起，还是切 Ray 集群一把梭？两种方式在这个版本下分别怎么配、有啥限制？"
+  },
+  {
+    "id": "OOD-D2-04",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "vllm_ascend_mtp_prefix_caching_chunked_prefill",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们准备把线上 vllm-ascend 服务同时开启 MTP 投机解码、Prefix Caching 和 Chunked Prefill，这三者在最新版本里能不能叠加使用？在哪些模型或部署模式下会冲突，或者有哪些必须配套调整的参数？"
+  },
+  {
+    "id": "OOD-D2-05",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "vllm_ascend_multimodal_vl_processor_npu_constraints",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "最近在昇腾卡上用 vllm-ascend 上线 Qwen3-VL / Qwen3.5-VL 这类多模态图文视频模型，发现 GPU 上照搬过来的参数有些不生效或者直接报错。多模态的图像/视频预处理、Encoder 缓存卸载与分离部署，以及特性组合上在 NPU 侧到底有哪些硬约束？"
+  },
+  {
+    "id": "OOD-D2-06",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "vllm_ascend_structured_output_reasoning_tool_parsers",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A2",
+      "A3",
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "vllm-ascend 开结构化输出（xgrammar/llguidance）再叠加 reasoning 和 tool-call parser 怎么配，有啥坑？"
+  },
+  {
+    "id": "OOD-D2-07",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "mindcluster_vnpu_softshare_vs_gvirt_k8s_scheduling",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们打算在 Kubernetes 集群的 Atlas A3 和 950DT 节点上做 vNPU 软切分推理调度，准备先装 openeuler/GVirt 作为虚拟化切分组件，再把 Ascend Device Plugin 配成 -volcanoType=false -shareDevCount=100 -softShareDevConfigDir=/share_device/ 来跑默认 K8s 调度器，同时给单个 Pod 挂 2 张 vNPU。这套方案对吗？如果不对应该怎么配？"
+  },
+  {
+    "id": "OOD-D2-08",
+    "split": "ood",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "cann_85_to_92_major_migration_compatibility",
+    "style": "version_migration_check",
+    "hardware": [
+      "generic",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们现有生产集群和自研 C++/aclnn 推理工程要从 CANN 8.5 大版本升级迁移到 CANN 9.2+（如 9.2.0/9.2.1/9.2.2），在 Ascend HDK 驱动兼容底线、Toolkit 与 ops 解耦升级规则、目录/动态库/头文件废弃路径，以及 9.1/9.2 的不兼容变更上分别有哪些必须提前改造和避坑的点？"
+  },
+  {
+    "id": "OOD-D3-01",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "torchair_npugraph_ex_ge_autofusion",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在昇腾上跑 torch.compile 推理优化时，TorchAir 的 npugraph_ex 后端、GE（max-autotune）模式，以及 graph-autofusion 里的 SuperKernel 和 AutoFuse 分别处于图编译/融合链路的哪一层，各自解决什么性能瓶颈？"
+  },
+  {
+    "id": "OOD-D3-02",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "memcache_memfabric_yuanrong_kv_fabric",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "昇腾分布式 KV 缓存方案里，MemCache + MemFabric（GVA/OneCopy）与 openYuanrong datasystem 在控制面/数据面架构、以及 A2/A3/A5 跨机内存直访通路上有哪些本质区别？"
+  },
+  {
+    "id": "OOD-D3-03",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "lmcache_ascend_ucm_kv_connectors_asof_202609",
+    "style": "version_migration_check",
+    "hardware": [
+      "A2",
+      "A3",
+      "310P"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": "2026-09-15T00:00:00Z",
+    "source_bundle": null,
+    "prompt": "截至 2026 年 9 月中旬，vllm-ascend 接入 LMCache-Ascend 与 UCM 做 KV Cache 卸载时，两者的连接器加载机制、传输通道（相比上游 NIXL）和分层存储架构分别是怎么实现的？"
+  },
+  {
+    "id": "OOD-D3-04",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "ub_urma_umdk_shmem_interconnect",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "灵衢 UB 栈里 UMDK/URMA 的 Jetty、Segment、UBVA 分别是干啥的？cann/shmem 在昇腾上又是怎么用这些底层通路建对称堆的？"
+  },
+  {
+    "id": "OOD-D3-05",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "hcomm_asc_comm_boost_comm_layering",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们准备在昇腾 950 上开发自定义通算融合算子，是不是应该基于 cann/ascend-boost-comm 封装好的集合通信引擎来调用 hcomm 和 asc-comm？这几个仓之间的通信分层和驱动引擎具体是什么关系？"
+  },
+  {
+    "id": "OOD-D3-06",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "dsa_context_parallel_sfa_lightning_indexer",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "vllm-ascend 跑 DSA 开 DCP 时，LightningIndexer 和 SparseFlashAttention 咋配合切 KV 和合结果的？"
+  },
+  {
+    "id": "OOD-D3-07",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "torch_npu_taskqueue_stream_sync_bottleneck",
+    "style": "short_direct_howto",
+    "hardware": [
+      "generic",
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "torch_npu 里 TASK_QUEUE_ENABLE=2 和 PER_STREAM_QUEUE=1 怎么配才不踩隐式清空队列和跨流死锁的坑？"
+  },
+  {
+    "id": "OOD-D3-08",
+    "split": "ood",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "mindie_motor_pd_circuit_breaker_failover",
+    "style": "underspecified_triage",
+    "hardware": [
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们 1P1D 部署 MindIE-Motor 时，D 实例偶尔报错触发了 Coordinator 自熔断，结果部分请求直接降级到 P 实例跑完了，而且改了 circuit_config 也没热生效。这背后熔断状态机、热路径隔离闸和 PD 降级是怎么联动的，排查还需要补齐哪些信息？"
+  },
+  {
+    "id": "OOD-D4-01",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "cann_acl_runtime_errcodes_context_stream_ts_aicpu",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "310P",
+      "A2",
+      "generic"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们在 Atlas 300I Duo（310P）和 A2 上写多线程多卡 AscendCL 推理程序，日志里先后碰到 107002、107003，偶发还报 507001 和 507018。这四个 Runtime 返回码分别是什么含义？前两个和后两个在定位思路和修复方式上有什么区别？"
+  },
+  {
+    "id": "OOD-D4-02",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "hccl_hccp_errcodes_ei0002_ei0006_ej0001",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "多机拉训练常撞 EI0002、EI0006 还有刚杀掉重拉出的 EJ0001，这三个报错本质差在哪，现场怎么快速定界？"
+  },
+  {
+    "id": "OOD-D4-03",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "hdk_pcie_hccs_ras_hex_fault_codes",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "巡检几台 Atlas A2/A3 机器时，通过 msnpureport 和 npu-smi 查出四条不同的硬件 RAS Event ID：0x80B98008、0x80F78C04、0x819B800D 和 0x819B8605。哪几条必须立刻复位或隔离/返修，哪条可以先观察不用处理？各自对应什么故障及标准处置步骤？"
+  },
+  {
+    "id": "OOD-D4-04",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "a5_ub_urma_jetty_eid_timeout_diagnostics",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在 Ascend 950 灵衢（UB）环境下基于 UMDK URMA 调通信，遇到 Jetty 建链超时、CQE 报 URMA_CR_ACK_TIMEOUT_ERR / URMA_CR_RNR_RETRY_CNT_EXC_ERR 以及异步事件 URMA_EVENT_JETTY_ERR / URMA_EVENT_EID_CHANGE 时，底层状态机与资源释放有哪些硬性约束？现场怎么用 urma_ping 和 urma_admin 排查链路与 EID 问题？"
+  },
+  {
+    "id": "OOD-D4-05",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "openubmc_pcie_device_card_load_diagnosis",
+    "style": "short_direct_howto",
+    "hardware": [
+      "BMC"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "openUBMC 带内 lspci 能看到 PCIe 卡，但 BMC 资源树没出 PCIeDevice 对象，pcie_device 组件侧怎么分段定界？"
+  },
+  {
+    "id": "OOD-D4-06",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "mindcluster_fault_isolation_grace_tolerance_process_resched",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": "2026-05-20T00:00:00Z",
+    "source_bundle": null,
+    "prompt": "我们在 A2/A3 集群里部署 MindCluster 做训练容错，想把 Ascend Device Plugin 的 -hotReset=1 优雅容错和 YAML 里的 recover-strategy: recover 进程级别重调度同时打开，打算卡坏时先原地热复位不行再进程级重调度，结果一触发故障反而直接退回 Job 级重调度把所有 Pod 都重建了。为什么会这样？正确的节点/卡故障分级隔离与进程级重调度该怎么配置？"
+  },
+  {
+    "id": "OOD-D4-07",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "msaicerr_ffts_plus_pc_offset_offline_analysis",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": "2026-08-15T00:00:00Z",
+    "source_bundle": null,
+    "prompt": "在 Atlas A2/A3 上算子报 there is an aivec/aicore error 且 plog 里出现 fftsplus task execute failed，用 msaicerr.py 做离线解析有哪些目录和约束要求？底层是怎么结合 start_pc、current_pc、*_ERR_INFO 寄存器和 objdump 反汇编算出异常指令 PC 偏移的？"
+  },
+  {
+    "id": "OOD-D4-08",
+    "split": "ood",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "libatb_libascendcl_set_env_cxx11_abi_loader_failure",
+    "style": "underspecified_triage",
+    "hardware": [
+      "310P",
+      "A2",
+      "generic"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在新搭的昇腾推理环境上起 vllm-ascend 或测试 import torch_npu，先遇到 libatb.so / libascendcl.so 打不开（cannot open shared object file），随便 source 了几个脚本后又开始报 undefined symbol（里头带 basic_string）。大概是哪几类问题？还需要我补充查哪些环境信息来准确定位？"
+  },
+  {
+    "id": "OOD-D5-01",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "tilelang_ascend_kernel_compile_flow",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A5",
+      "A2",
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "TileLang 在昇腾 950 上写算子并编译成 aibin 是什么流程？和 A2/A3 有区别吗？"
+  },
+  {
+    "id": "OOD-D5-02",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "ascendnpu_ir_bishengir_lowering_pipeline",
+    "style": "version_migration_check",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": "2026-07-07T00:00:00Z",
+    "source_bundle": null,
+    "prompt": "按 2026 年 7 月初 AscendNPU-IR（BiShengIR）v1.2.0-post 的状态，这套 MLIR 编译栈从 HFusion 到 HIVM 再到生成二进制是怎么走下来的？MixKernel 拆核、A5 支持以及自动多缓冲/图同步求解器这几个编译开关当时的默认行为和三方补丁构建方式是怎样的？"
+  },
+  {
+    "id": "OOD-D5-03",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "catlass_gemm_template_epilogue_architecture",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "early",
+    "asof_cutoff_utc": "2026-02-28T23:59:59Z",
+    "source_bundle": null,
+    "prompt": "按 2026 年 2 月底 CATLASS v1.4.0 的仓库架构，它基于 AscendC 是怎么分层组装 GEMM 模板并定制 BlockMmad 流水和 BlockEpilogue 后处理的？当时原生支持哪些昇腾芯片，有没有 Python DSL 前端？"
+  },
+  {
+    "id": "OOD-D5-04",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "hifloat8_bit_layout_encoding_spec",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A5",
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "HiFloat8（HiF8）的 8 位编码怎么划分字段？动态范围、锥形精度和 0/NaN/Inf 编码规则是什么？"
+  },
+  {
+    "id": "OOD-D5-05",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "fia_and_flash_attention_npu_constraints",
+    "style": "colloquial_slang",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "把推理和训练的注意力迁到昇腾上，纠结用 CANN 的 FusedInferAttentionScore（FIA / npu_fused_infer_attention_score）还是社区的 flash-attention-npu：这两套在不同卡（310P/A2/A3/950）上版本怎么对应？尤其 FIA 的 TND 变长、PagedAttention、mask/sparseMode 还有 FA-NPU v2/v3/v4 常见有哪些容易踩炸的坑？"
+  },
+  {
+    "id": "OOD-D5-06",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "cann_modular_op_libraries_boundaries",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5",
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们打算在 Atlas A2 上给 CANN 贡献几个改动：把一个类似 slice/concat 的张量形态变换算子放到 cann/ops-tensor，把图像 resize 算子放到 cann/ops-math，再直接在 cann/opbase 里新增公共的 DataType/Format 元数据枚举。这个落仓方案对不对？CANN 这一套模块化算子仓到底是怎么划边界的？"
+  },
+  {
+    "id": "OOD-D5-07",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "mindspore_dvm_bytecode_vm_fusion",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "听说 MindSpore 开源的 DVM（是叫 Dynamic Vector Machine 吗？）不仅能给 MindSpore 用，还能在 TorchNPU 上给动态 Shape 和 Eager 模式做微秒级融合——它底层到底靠什么做到微秒级实时编译而不是像静态编译器那样花几秒？在 TorchNPU 里图融合、Eager 无图融合和自定义 Kernel 分别怎么接？"
+  },
+  {
+    "id": "OOD-D5-08",
+    "split": "ood",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "vllm_ascend_kv_cache_quantization",
+    "style": "underspecified_triage",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我在 vLLM-Ascend 里启了 8-bit KV Cache 量化（试过 --kv-cache-dtype int8/fp8，也试过带量化配置的权重），结果有的机器直接启动报错，有的能跑但 prefill 阶段明显不如 decode 快，怎么定位到底有没有走原生量化 Attention、以及不同方案对 scale 布局和硬件的要求？"
+  },
+  {
+    "id": "OOD-D6-01",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "keypool_layernorm_ub_overflow_507015",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A2"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": "gc_ops_transformer_9642",
+    "prompt": "在 Atlas A2（Ascend 910B4，arch22）+ CANN 9.3.0 上通过原生 libopapi.so 调用新算子 aclnnKeyPool，当 headDim(D)=512 且启用 LayerNorm（normWeightOptional 非空）时，两段接口校验返回码 (r1, r2) 都为 0，但实测出现两类非常诡异的问题：\n1）D=512, cmpRatio(R)=64, S=64：LN=False 误差仅 7.8e-5，开启 LN=True 后返回码仍为 (0,0,0) 但 pooledKeyOut max_abs 飙到 0.49628（放大 6000 多倍）；尾组实测 R=64 时 tailRows=32 全部 32 行误差正常（9.2e-4），仅多加 1 行变成 tailRows=33 时，前 32 行正常但第 33 行（row 32）精确写坏（err=4.212）；\n2）D=512, R=128, S=128：LN=False 正常，LN=True 直接在执行阶段崩掉，返回 507015（EZ9999，设备日志报向量指令访问 UB 越界）。\n为什么同样的 D=512 在 R=64 / tailRows=33 时“不报错却静默写坏”，而到 R=128 才触发 507015 硬件越界？源码层面的根因和修复方案是什么？"
+  },
+  {
+    "id": "OOD-D6-02",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "ucm_kvstar_aarch64_fp16_build_fail",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A3"
+    ],
+    "era": "early",
+    "asof_cutoff_utc": "2026-02-15T00:00:00Z",
+    "source_bundle": "web_gh_ucm_748",
+    "prompt": "2026年2月中旬在 Atlas A3 服务器（鲲鹏 Kunpeng 920 7285Z aarch64，CPU flags 含 fphp asimdhp，Ubuntu 22.04.5，GCC 11.4.0，CANN 8.3.RC2，Python 3.11）上拉取 unified-cache-management（UCM）的 develop 分支，开启 sparse 模块（PLATFORM=ascend、ENABLE_SPARSE=true）执行 `pip install -e .` 编译安装时，在编到 kvstar 模块直接失败：\n```text\n-- Detected ARM platform - adding aggressive optimization flags\n...\n[ 85%] Building CXX object ucm/sparse/kvstar/retrieve/core/CMakeFiles/kvstar_retrieve.core.dir/domain/retrieve_task/simd_compute_kernel.cpp.o\nIn file included from .../ucm/sparse/kvstar/retrieve/core/domain/retrieve_task/simd_compute_kernel.cpp:17:\n/usr/lib/gcc/aarch64-linux-gnu/11/include/arm_neon.h:31360:1: error: inlining failed in call to ‘always_inline’ ‘KVStar::float16x4_t KVStar::vadd_f16(KVStar::float16x4_t, KVStar::float16x4_t)’: target specific option mismatch\n/usr/lib/gcc/aarch64-linux-gnu/11/include/arm_neon.h:31668:1: error: inlining failed in call to ‘always_inline’ ‘KVStar::float16x4_t KVStar::vpadd_f16(KVStar::float16x4_t, KVStar::float16x4_t)’: target specific option mismatch\n.../simd_compute_kernel.cpp:64:38: note: called from here\n   64 | float16x4_t s4 = vadd_f16(lo, hi);\nerror: failed-wheel-build-for-install\n```\n鲲鹏 920 硬件明明带 `fphp asimdhp` 指令集，CMake 也打了 ARM 优化日志，为什么还会报 `target specific option mismatch` 而且符号变成了 `KVStar::vadd_f16`？基于当前（2026年2月中旬）代码库，根因是什么、怎么修或者绕过编译成功？"
+  },
+  {
+    "id": "OOD-D6-03",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "npu_exporter_atlas650e_liburma_missing",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": "gc_mind_cluster_1496",
+    "prompt": "在 Atlas 650E（openEuler 24.03 SP4，arm64）宿主机上 `npu-smi info` 正常，现在用 docker 部署 MindCluster 的 `npu-exporter:v26.1.0` 容器：\n```bash\ndocker run --restart=always --name npu-exporter -d --net=host --privileged \\\n  -v /var/log/mindx-dl/npu-exporter:/var/log/mindx-dl/npu-exporter \\\n  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \\\n  -v /var/run/docker.sock:/var/run/docker.sock \\\n  -v /run/containerd/containerd.sock:/run/containerd/containerd.sock \\\n  --entrypoint=/usr/local/bin/npu-exporter npu-exporter:v26.1.0 -ip 172.17.1.x -port 8082\n```\n启动后容器一直拿不到指标，`docker logs npu-exporter` 循环报：\n```text\n[INFO] devmanager/devmanager_common.go:75    try dcmi api version: dcmi\nliburma.so.0: cannot open shared object file: No such file or directory\n[WARN] devmanager/devmanager_common.go:84    dcmi api version: dcmi, init err: dcmi lib load failed, error code: -99999\n[INFO] devmanager/devmanager_common.go:75    try dcmi api version: dcmiv2\nliburma.so.0: cannot open shared object file: No such file or directory\n[WARN] devmanager/devmanager_common.go:84    dcmi api version: dcmiv2, init err: dcmi lib load failed, error code: -99999\n```\n我已经把 `/usr/local/Ascend/driver` 整目录挂载进容器了，为什么 dcmi 和 dcmiv2 两个版本加载都报缺 `liburma.so.0` 并返回 `-99999`？应该怎么正确构建或部署解决？"
+  },
+  {
+    "id": "OOD-D6-04",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "lmcache_mp_glm53_hybrid_kv_507057",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A2"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": "web_gh_lmcache_372",
+    "prompt": "在 Atlas 800T A2（8×Ascend 910B4，TP=8 EP=8，CANN 9.2.1，驱动 26.1.1，vLLM / vLLM-Ascend 0.30.0，LMCache 0.5.8 + LMCache-Ascend 0.5.8rc1）上按官方 recipe 跑 GLM-5.3-Flash W8A8（混合 MLA + 线性注意力 + compressed indexer，`--mamba-cache-mode align`，同时开了 deepseek_mtp ×3 和 flashcomm1）的 LMCache MP 模式。服务启动和 KV 注册正常，日志打印：\n`Resolved LMCache MP geometry: group_tokens_per_block=[640, 0, 640, 640, 640], scheduler_block_size=640`\n短 prompt（不到一个 chunk）正常；一旦发长 prompt 触发完整 chunk store，两种传输模式必现崩溃：\n- `lmcache_driven`（默认）：`lmcache/v1/platform/base/cache_context.py` 的 `stage_block_ids()` 里 `self.block_ids_buffer_[:total].copy_(cpu_tensor, non_blocking=True)` 刷屏报 `RuntimeError: SUSPECT REMOTE ERROR` / `ERR00100 PTA call acl api failed`；\n- `engine_driven`：`worker_transfer.py` 的 `gather_paged_kv_to_cpu` 报 `copy_between_host_and_device_opapi ... error code is 507057` + `EZ9999: aivec error, errcode:(0x800000, 0, 0) errorStr: MTE accesses an invalid GM address`。\n同一镜像和相同 flags 跑 Qwen3.8-27B（纯 GQA）连续几天零报错。这是 `lmcache-ascend 0.5.8rc1` 与 `LMCache 0.5.8` 版本不配、MTP 冲突，还是 `stage_block_ids` 里 `copy_` 的 bug？请结合源码分析真正根因和修复落点。"
+  },
+  {
+    "id": "OOD-D6-05",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "task_queue_enable_2_aclgraph_conflict",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在昇腾上开启 ACLGraph（NPUGraph）静态图捕获时，同时配 TASK_QUEUE_ENABLE=2 是不是能把 Host 下发开销压到最低？"
+  },
+  {
+    "id": "OOD-D6-06",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "mooncake_blockwise_c8_gqa_incompat",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在 vLLM-Ascend 里给 Qwen3 这类 GQA 模型搭 PD 分离集群，我打算用默认的块级 MooncakeConnector 再叠加 C8 KV Cache 量化，这样 P→D 跨机传 KV 带宽直接减半——这么配可行吗？"
+  },
+  {
+    "id": "OOD-D6-07",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "multinode_hccl_init_timeout_triage",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "双机 16 卡跑分布式推理，拉起后卡在通信初始化不动了，过一阵直接 HCCL 超时报错，怎么排查？"
+  },
+  {
+    "id": "OOD-D6-08",
+    "split": "ood",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "ascend_inference_garbled_nan_triage",
+    "style": "underspecified_triage",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "模型在昇腾卡上服务能正常拉起，也不报错，但发请求吐出来的全是乱码或者重复 token，怎么快速定位？"
+  }
+]

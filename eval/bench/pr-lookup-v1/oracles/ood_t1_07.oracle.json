@@ -1,0 +1,49 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_07",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A3",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-09-05T00:47:06Z",
+  "target_tags": [
+    "v0.26.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 14030,
+      "sha": "73acadef668c4346558ae7061236742256cc8331",
+      "merged_at_utc": "2026-08-29T01:30:17Z",
+      "subject": "[Refactor][Quantization] Reorganize quantization module: group configs and methods into subdirectories (#14030)",
+      "lag_days": 7.0
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#14030": {
+      "v0.26.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.26.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "buried_in_refactor",
+    "quantization_patch_order"
+  ],
+  "summary": "Qwen3 MoE 提前 import 残留上游 FusedMoE factory 致量化启动失败（修复埋在重构 PR #14030）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#15815",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/15815",
+    "issue_created_at_utc": "2026-09-05T00:47:06Z",
+    "redactions": [
+      "stripped spoiler section: #### Workaround and proposed fix"
+    ]
+  }
+}

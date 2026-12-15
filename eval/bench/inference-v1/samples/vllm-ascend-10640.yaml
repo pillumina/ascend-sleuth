@@ -1,0 +1,220 @@
+id: vllm-ascend-10640
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10640
+input:
+  title: '[Bug]: 用0.21.0rc1版本在300i duo上跑qwen3.5系列开mtp还是启动失败'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n[root@300 workspace]# python3 outputs/collect_env.py\n\
+    Collecting environment information...\nPyTorch version: 2.10.0+cpu\nIs debug build:\
+    \ False\n\nOS: openEuler 24.03 (LTS-SP3) (aarch64)\nGCC version: (GCC) 12.3.1\
+    \ (openEuler 12.3.1-105.oe2403sp3)\nClang version: Could not collect\nCMake version:\
+    \ version 4.3.2\nLibc version: glibc-2.38\n\nPython version: 3.12.13 (main, May\
+    \ 27 2026, 03:34:18) [GCC 12.3.1 (openEuler 12.3.1-105.oe2403sp3)] (64-bit runtime)\n\
+    Python platform: Linux-5.10.0-216.0.0.115.oe2203sp4.aarch64-aarch64-with-glibc2.38\n\
+    \nCPU:\nArchitecture:                       aarch64\nCPU op-mode(s):         \
+    \            64-bit\nByte Order:                         Little Endian\nCPU(s):\
+    \                             96\nOn-line CPU(s) list:                0-95\nVendor\
+    \ ID:                          HiSilicon\nBIOS Vendor ID:                    \
+    \ HiSilicon\nModel name:                         Kunpeng-920\nBIOS Model name:\
+    \                    HUAWEI Kunpeng 920 5250 To be filled by O.E.M. CPU @ 2.6GHz\n\
+    BIOS CPU family:                    280\nModel:                              0\n\
+    Thread(s) per core:                 1\nCore(s) per socket:                 48\n\
+    Socket(s):                          2\nStepping:                           0x1\n\
+    Frequency boost:                    disabled\nCPU(s) scaling MHz:            \
+    \     100%\nCPU max MHz:                        2600.0000\nCPU min MHz:      \
+    \                  200.0000\nBogoMIPS:                           200.00\nFlags:\
+    \                              fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics\
+    \ fphp asimdhp cpuid asimdrdm jscvt fcma dcpop asimddp asimdfhm\nL1d cache:  \
+    \                        6 MiB (96 instances)\nL1i cache:                    \
+    \      6 MiB (96 instances)\nL2 cache:                           48 MiB (96 instances)\n\
+    L3 cache:                           96 MiB (4 instances)\nNUMA node(s):      \
+    \                 4\nNUMA node0 CPU(s):                  0-23\nNUMA node1 CPU(s):\
+    \                  24-47\nNUMA node2 CPU(s):                  48-71\nNUMA node3\
+    \ CPU(s):                  72-95\nVulnerability Gather data sampling: Not affected\n\
+    Vulnerability Itlb multihit:        Not affected\nVulnerability L1tf:        \
+    \         Not affected\nVulnerability Mds:                  Not affected\nVulnerability\
+    \ Meltdown:             Not affected\nVulnerability Mmio stale data:      Not\
+    \ affected\nVulnerability Retbleed:             Not affected\nVulnerability Spec\
+    \ rstack overflow: Not affected\nVulnerability Spec store bypass:    Not affected\n\
+    Vulnerability Spectre v1:           Mitigation; __user pointer sanitization\n\
+    Vulnerability Spectre v2:           Not affected\nVulnerability Srbds:       \
+    \         Not affected\nVulnerability Tsx async abort:      Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.10.0+cpu\n\
+    [pip3] torch_npu==2.10.0\n[pip3] torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n\
+    [pip3] transformers==5.5.4\n[conda] Could not collect\nvLLM Version: 0.21.0\n\
+    vLLM Ascend Version: 0.21.0rc1\n\nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ASCEND_RT_VISIBLE_DEVICES=4,5,6,7\nATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.1.0-beta.1\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.1.0-beta.1/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/cann-9.1.0-beta.1/lib64:/usr/local/Ascend/cann-9.1.0-beta.1/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.1.0-beta.1/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.1.0-beta.1/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling::/usr/local/lib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.1.0-beta.1\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0-beta.1\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\nPYTORCH_NVML_BASED_CUDA_CHECK=1\n\
+    TORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+--------------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.5.0                                   Version: 25.5.0           \
+    \                            |\n+-------------------------------+-----------------+------------------------------------------------------+\n\
+    | NPU     Name                  | Health          | Power(W)     Temp(C)     \
+    \      Hugepages-Usage(page) |\n| Chip    Device                | Bus-Id     \
+    \     | AICore(%)    Memory-Usage(MB)                        |\n+===============================+=================+======================================================+\n\
+    | 0       310P3                 | OK              | NA           56          \
+    \      17874 / 17874         |\n| 0       0                     | 0000:01:00.0\
+    \    | 0            37645/ 44278                            |\n+-------------------------------+-----------------+------------------------------------------------------+\n\
+    | 0       310P3                 | OK              | NA           53          \
+    \      17874 / 17874         |\n| 1       1                     | 0000:01:00.0\
+    \    | 0            37871/ 43693                            |\n+===============================+=================+======================================================+\n\
+    | 32      310P3                 | OK              | NA           56          \
+    \      17874 / 17874         |\n| 0       2                     | 0000:02:00.0\
+    \    | 0            38044/ 44278                            |\n+-------------------------------+-----------------+------------------------------------------------------+\n\
+    | 32      310P3                 | OK              | NA           57          \
+    \      17874 / 17874         |\n| 1       3                     | 0000:02:00.0\
+    \    | 0            37469/ 43693                            |\n+===============================+=================+======================================================+\n\
+    | 32768   310P3                 | OK              | NA           53          \
+    \      0     / 0             |\n| 0       4                     | 0000:81:00.0\
+    \    | 0            1582 / 44278                            |\n+-------------------------------+-----------------+------------------------------------------------------+\n\
+    | 32768   310P3                 | OK              | NA           52          \
+    \      0     / 0             |\n| 1       5                     | 0000:81:00.0\
+    \    | 0            1388 / 43693                            |\n+===============================+=================+======================================================+\n\
+    | 32800   310P3                 | OK              | NA           52          \
+    \      0     / 0             |\n| 0       6                     | 0000:82:00.0\
+    \    | 0            1761 / 44278                            |\n+-------------------------------+-----------------+------------------------------------------------------+\n\
+    | 32800   310P3                 | OK              | NA           53          \
+    \      0     / 0             |\n| 1       7                     | 0000:82:00.0\
+    \    | 0            1207 / 43693                            |\n+===============================+=================+======================================================+\n\
+    +-------------------------------+-----------------+------------------------------------------------------+\n\
+    | NPU     Chip                  | Process id      | Process name             |\
+    \ Process memory(MB)        |\n+===============================+=================+======================================================+\n\
+    | 0       0                     | 2706322         |                          |\
+    \ 36326                     |\n| 0       1                     | 2706325     \
+    \    |                          | 36326                     |\n+===============================+=================+======================================================+\n\
+    | 32      0                     | 2706328         |                          |\
+    \ 36327                     |\n| 32      1                     | 2706331     \
+    \    |                          | 36327                     |\n+===============================+=================+======================================================+\n\
+    | No running processes found in NPU 32768                                    \
+    \                            |\n+===============================+=================+======================================================+\n\
+    | No running processes found in NPU 32800                                    \
+    \                            |\n+===============================+=================+======================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.1.0-beta.1\ninnerversion=V100R001C11B050\n\
+    compatible_version=[V100R001C15],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23],[V100R001C10]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-9.1.0-beta.1\n\n\n```\n\n\
+    </details>\n\n\n### \U0001F41B Describe the bug\n\n[Qwen3.5-27B-w8a8_serving_20260617_111502_300.log](https://github.com/user-attachments/files/29072631/Qwen3.5-27B-w8a8_serving_20260617_111502_300.log)\n\
+    启动日志如上，`\n宿主机 Environment\n- **Hardware:** Atlas 300I Duo \n- **OS:** openEuler\
+    \ 22.03 (LTS-SP4) (aarch64)\n- **CANN:** 9.1.0-beta.1 \n- **Docker Image:** Self-built\
+    \ from v0.21.0rc1 source (`Dockerfile.310p.openEuler`)\n- **Model:** Qwen3.5-27B-w8a8-mtp尝试在300i\
+    \ duo开启MTP还是在图编译报错，但是我看之前[csoulnd](https://github.com/csoulnd)说是已经可mtp和图加速一起启动了，可是实测还是不行，这是我的启动脚本，如果去掉\
+    \ --speculative_config '{\"method\": \"mtp\",\"num_speculative_tokens\": 1}' \\\
+    是可以正常运行的。[root@300 Qwen3.5-27B-w8a8-mtp]# cat start_Qwen3.5-27B-w8a8_docker.sh\n\
+    container_name=Qwen3.5-27B-w8a8_serving\nmodel_path=/model/Qwen3.5-27B-w8a8-mtp/\n\
+    IMAGE=\"quay.io/ascend/vllm-ascend:v0.21.0rc1-310p-openeuler\"\n\necho \"Setting\
+    \ CPU governor to performance...\"\ncpupower frequency-set -g performance 2>/dev/null\
+    \ || echo \"cpupower not available, skip\"\n\necho \"Disabling transparent huge\
+    \ pages...\"\necho always > /sys/kernel/mm/transparent_hugepage/enabled\n\ndocker\
+    \ run -itd --privileged --restart=always --name=$container_name --net=host --shm-size=450g\
+    \ \\\n--device=/dev/davinci4 \\\n--device=/dev/davinci5 \\\n--device=/dev/davinci6\
+    \ \\\n--device=/dev/davinci7 \\\n--device=/dev/davinci_manager \\\n--device=/dev/devmm_svm\
+    \ \\\n--device=/dev/hisi_hdc \\\n-e CONTAINER_NAME=$container_name \\\n-e ASCEND_RT_VISIBLE_DEVICES=4,5,6,7\
+    \ \\\n-v /etc/localtime:/etc/localtime:ro \\\n-v /usr/local/Ascend/driver:/usr/local/Ascend/driver\
+    \ \\\n-v /usr/local/Ascend/add-ons/:/usr/local/Ascend/add-ons/ \\\n-v /usr/local/sbin/:/usr/local/sbin/\
+    \ \\\n-v /var/log/npu/slog/:/var/log/npu/slog \\\n-v /var/log/npu/profiling/:/var/log/npu/profiling\
+    \ \\\n-v /var/log/npu/dump/:/var/log/npu/dump \\\n-v /var/log/npu/:/usr/slog \\\
+    \n-v /etc/hccn.conf:/etc/hccn.conf \\\n-v $model_path:/model:ro \\\n-v /data/workspace/Qwen/Qwen3.5-27B-w8a8-mtp/logs:/workspace/logs:rw\
+    \ \\\n-v /data/workspace/Qwen/Qwen3.5-27B-w8a8-mtp/outputs:/workspace/outputs:rw\
+    \ \\\n-v /data/workspace/Qwen/Qwen3.5-27B-w8a8-mtp/scripts:/workspace/scripts:rw\
+    \ \\\n$IMAGE /bin/bash -c \"/workspace/scripts/start_Qwen3.5-27B-w8a8_vllm.sh\"\
+    \n[root@300 Qwen3.5-27B-w8a8-mtp]# cat scripts/start_Qwen3.5-27B-w8a8_vllm.sh\n\
+    #!/usr/bin/bash\n\nLOG_DIR=\"/workspace/logs\"\nCONTAINER_ID=$HOSTNAME\nPREFIX_NAME=${CONTAINER_NAME:-\"\
+    vllm_service\"}\nEXISTING_LOG=$(ls ${LOG_DIR}/${PREFIX_NAME}_*_${CONTAINER_ID}.log\
+    \ 2>/dev/null | head -1)\n\nif [ -n \"$EXISTING_LOG\" ]; then\n    LOG_FILE=$EXISTING_LOG\n\
+    \    echo -e \"\\n\\n=======================================================\"\
+    \ >> \"$LOG_FILE\"\n    echo \"[$PREFIX_NAME] Container Restarted at $(date +'%Y-%m-%d\
+    \ %H:%M:%S')\" >> \"$LOG_FILE\"\n    echo \"=======================================================\"\
+    \ >> \"$LOG_FILE\"\nelse\n    START_TIME=$(date +\"%Y%m%d_%H%M%S\")\n    LOG_FILE=\"\
+    ${LOG_DIR}/${PREFIX_NAME}_${START_TIME}_${CONTAINER_ID}.log\"\n    echo \"[$PREFIX_NAME]\
+    \ New Container Created at $(date +'%Y-%m-%d %H:%M:%S')\" > \"$LOG_FILE\"\nfi\n\
+    \necho \"All outputs will be redirected to: $LOG_FILE\"\n\n\n\n# --- 环境变量激活模块\
+    \ ---\n\nsource /usr/local/Ascend/ascend-toolkit/set_env.sh\nsource /usr/local/Ascend/nnal/atb/set_env.sh\n\
+    source /usr/local/Ascend/cann-9.1.0-beta.1/share/info/ascendnpu-ir/bin/set_env.sh\n\
+    \n\nsysctl -w vm.swappiness=0\nsysctl -w kernel.numa_balancing=0\nsysctl kernel.sched_migration_cost_ns=50000\n\
+    \nexport VLLM_LOGGING_LEVEL=info\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ACL_OP_INIT_MODE=1\nexport USE_MULTI_GROUPS_KV_CACHE=1\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nexport HCCL_BUFFSIZE=512\nexport USE_MULTI_BLOCK_POOL=1\n\n\nexec stdbuf\
+    \ -oL -eL vllm serve /model \\\n  --host 0.0.0.0 --port 8000 --tensor-parallel-size\
+    \ 4 \\\n  --served-model-name Qwen3.5-27b \\\n  --quantization ascend \\\n  --mm-processor-kwargs\
+    \ '{\"images_kwargs\": {\"size\": {\"longest_edge\": 802816, \"shortest_edge\"\
+    : 3136}}}' \\\n  --trust-remote-code \\\n  --max_num_seqs 16 \\\n  --max-model-len\
+    \ 16384  \\\n  --limit-mm-per-prompt '{\"image\": 15}' \\\n  --gpu_memory_utilization\
+    \ 0.8  \\\n  --no-enable-prefix-caching \\\n  --additional-config '{\"ascend_compilation_config\"\
+    :{\"fuse_norm_quant\": false,\"enable_npugraph_ex\": true,\"enable_static_kernel\"\
+    : false},\"multistream_overlap_shared_expert\": false,\"multistream_dsa_preprocess\"\
+    : false}' \\\n  --dtype float16   \\\n  --enable-log-requests \\\n  --enable-log-outputs\
+    \ \\\n  --safetensors-load-strategy 'prefetch' \\\n  --compilation-config '{\"\
+    cudagraph_mode\": \"FULL_DECODE_ONLY\", \"cudagraph_capture_sizes\": [1,4]}' \\\
+    \n  --allowed-local-media-path / \\\n  --mamba-ssm-cache-dtype float16   \\\n\
+    \  --reasoning-parser qwen3   \\\n  --speculative_config '{\"method\": \"mtp\"\
+    ,\"num_speculative_tokens\": 1}' \\\n  --enable-auto-tool-choice  \\\n  --tool-call-parser\
+    \ qwen3_coder \\\n >> \"$LOG_FILE\" 2>&1\n[root@300 Qwen3.5-27B-w8a8-mtp]#"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Running Qwen3.5 with MTP on Ascend 300I Duo (310P) failed at startup
+    due to two 310P speculative-decoding bugs: (1) `index_fill_` is unsupported on
+    310P; (2) `set_inputs_first_pass` overwrote the tail `input_ids` slot causing
+    `GatherV2` OOB. Fixed in vllm-project/vllm-ascend#11337 (`_310p/spec_decode/llm_base_proposer_310.py`,
+    `device_op.py`): route `index_fill` through `DeviceOperator` using a `torch.where`
+    workaround on 310P and save/restore the tail `input_ids` slot with `clone()`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#11337
+  fix_commit: 9d4fdcaa8357c14018a11bc6b4baceacd5073e8c
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10640
+  url: https://github.com/vllm-project/vllm-ascend/issues/10640
+  labels:
+  - bug
+  - 310p
+  - triaged
+  - advanced-features
+  - mtp/speculative-decode
+  - qwen-3.5
+  - multimodal-understanding
+  created_at: '2026-06-18T01:17:14Z'
+  closed_at: '2026-07-04T11:42:47Z'
+  asof_cutoff_utc: '2026-06-18T01:17:14Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 2d81d770bf50
+  root_cause_axis: model
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#11337
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/11337
+  fixing_pr_merged_at: '2026-07-04T11:42:46Z'
+  changed_files:
+  - vllm_ascend/_310p/spec_decode/llm_base_proposer_310.py
+  - vllm_ascend/device/device_op.py
+  - vllm_ascend/patch/worker/patch_idex_310.py
+  - vllm_ascend/spec_decode/llm_base_proposer.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=hard; asof_cutoff_utc=2026-06-18T01:17:14Z

@@ -1,0 +1,283 @@
+id: vllm-ascend-3891
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/3891
+input:
+  title: '[Bug]: Run Qwen3-VL-30B-A3B-Instruct failed. `moe_comm_method` is None:
+    ''NoneType'' object has no attribute ''prepare'''
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    vllm: release/v0.11.1
+
+    vllm-ascend: main
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    Run:
+
+
+    ```bash
+
+    vllm serve /root/.cache/modelscope/hub/models/Qwen/Qwen3-VL-30B-A3B-Instruct \
+
+    --max_model_len 16384 \
+
+    --tensor-parallel-size 4 \
+
+    --enable-expert-parallel \
+
+    --enforce-eager
+
+    ```
+
+
+    Log:
+
+
+    ```
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703] WorkerProc
+    hit an exception.
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703] Traceback
+    (most recent call last):
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py", line 698, in worker_busy_loop
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     output
+    = func(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py", line 230, in determine_available_memory
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     self.model_runner.profile_run()
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", line 2814,
+    in profile_run
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states
+    = self._dummy_run(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/utils/_contextlib.py",
+    line 116, in decorate_context
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    func(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", line 2778,
+    in _dummy_run
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states
+    = self._generate_dummy_run_hidden_states(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", line 2585,
+    in _generate_dummy_run_hidden_states
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states
+    = self.model(input_ids=input_ids,
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1751, in _wrapped_call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self._call_impl(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1762, in _call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    forward_call(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/models/qwen3_vl.py", line 1698, in forward
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states
+    = self.language_model.model(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/compilation/decorators.py", line 304, in __call__
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self.forward(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/models/qwen3_vl_moe.py", line 109, in
+    forward
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states,
+    residual = layer(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1751, in _wrapped_call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self._call_impl(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1762, in _call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    forward_call(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/models/qwen3_moe.py", line 392, in forward
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states
+    = self.mlp(hidden_states)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1751, in _wrapped_call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self._call_impl(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1762, in _call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    forward_call(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/models/qwen3_moe.py", line 197, in forward
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     final_hidden_states
+    = self.experts(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1751, in _wrapped_call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self._call_impl(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/nn/modules/module.py",
+    line 1762, in _call_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    forward_call(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/custom_op.py", line 46, in forward
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self._forward_method(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/custom_op.py", line 81, in forward_oot
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self.forward_native(*args, **kwargs)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/layers/fused_moe/layer.py", line 2206,
+    in forward_native
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     fused_output
+    = torch.ops.vllm.moe_forward(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/root/miniconda3/envs/vllm/lib/python3.10/site-packages/torch/_ops.py", line
+    1158, in __call__
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self._op(*args, **(kwargs or {}))
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm/vllm/model_executor/layers/fused_moe/layer.py", line 2604,
+    in moe_forward
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     return
+    self.forward_impl(hidden_states, router_logits)
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py", line 335,
+    in forward_impl
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703]     hidden_states,
+    router_logits, mc2_mask, context_metadata = forward_context.moe_comm_method.prepare(
+
+    (Worker_TP0_EP0 pid=125825) ERROR 10-30 03:01:59 [multiproc_executor.py:703] AttributeError:
+    ''NoneType'' object has no attribute ''prepare''
+
+    ```'
+  title_spoiler_risk: true
+expected:
+  resolution: 'Running Qwen3-VL-30B-A3B-Instruct crashed with `''NoneType'' object
+    has no attribute ''prepare''` (`moe_comm_method` was `None`) because `is_moe_model`
+    in `vllm_ascend/utils.py` only inspected top-level text-only model config and
+    failed to check `text_config` for multimodal VL/Omni MoE models. Fixed in vllm-project/vllm-ascend#3897
+    (`vllm_ascend/utils.py`): extend `is_moe_model` to inspect multimodal model configs.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#3897
+  fix_commit: 40c7db65599534e92a6f17cbacf2dc784bcc20b7
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 3891
+  url: https://github.com/vllm-project/vllm-ascend/issues/3891
+  labels:
+  - bug
+  - module:multimodal
+  created_at: '2025-10-30T03:06:47Z'
+  closed_at: '2025-11-04T01:16:20Z'
+  asof_cutoff_utc: '2025-10-30T03:06:47Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 14ca1e5cb222
+  root_cause_axis: model
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#3897
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/3897
+  fixing_pr_merged_at: '2025-11-04T01:16:19Z'
+  changed_files:
+  - vllm_ascend/utils.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=routine; asof_cutoff_utc=2025-10-30T03:06:47Z

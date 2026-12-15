@@ -1,0 +1,21 @@
+{
+  "case_id": "dev_t1_01",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "pd",
+  "hardware": "A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-10-13T03:07:09Z",
+  "target_tags": [
+    "v0.26.0rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t1_01/prompt.md",
+  "prompt_chars": 12731,
+  "redactions": [
+    "removed internal fix-branch banner heading",
+    "stripped spoiler section: ## 三、解决方案：A+all（lookup 查全 dcp + 全 dcp 命中才判 block 命中）",
+    "stripped spoiler section: ## 四、改动文件",
+    "stripped spoiler section: ## 五、部署注意"
+  ]
+}

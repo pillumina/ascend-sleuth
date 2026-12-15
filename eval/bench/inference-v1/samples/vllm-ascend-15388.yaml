@@ -1,0 +1,325 @@
+id: vllm-ascend-15388
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/15388
+input:
+  title: '[Bug]: Netloader fallback to disk load failed due to OOM'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    Collecting environment information...
+
+    PyTorch version: 2.10.0+cpu
+
+    Is debug build: False
+
+
+    OS: Ubuntu 24.04.4 LTS (aarch64)
+
+    GCC version: (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+
+    Clang version: Could not collect
+
+    CMake version: version 4.3.2
+
+    Libc version: glibc-2.39
+
+
+    Python version: 3.11.10 (main, May 22 2026, 21:00:39) [GCC 13.3.0] (64-bit runtime)
+
+    Python platform: Linux-5.10.0-287.0.0.190.oe2203sp4.aarch64-aarch64-with-glibc2.39
+
+
+    CPU:
+
+    Architecture: aarch64
+
+    CPU op-mode(s): 64-bit
+
+    Byte Order: Little Endian
+
+    CPU(s): 640
+
+    On-line CPU(s) list: 0-639
+
+    Vendor ID: HiSilicon
+
+    BIOS Vendor ID: HiSilicon
+
+    Model name: -
+
+    BIOS Model name: Kunpeng 920 7285Z To be filled by O.E.M. CPU @ 3.0GHz
+
+    BIOS CPU family: 280
+
+    Model: 0
+
+    Thread(s) per core: 2
+
+    Core(s) per socket: 80
+
+    Socket(s): 4
+
+    Stepping: 0x0
+
+    Frequency boost: disabled
+
+    CPU(s) scaling MHz: 100%
+
+    CPU max MHz: 3000.0000
+
+    CPU min MHz: 400.0000
+
+    BogoMIPS: 200.00
+
+    Flags: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm
+    jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc
+    flagm ssbs sb dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm bf16
+    dgh rng ecv
+
+    L1d cache: 20 MiB (320 instances)
+
+    L1i cache: 20 MiB (320 instances)
+
+    L2 cache: 400 MiB (320 instances)
+
+    L3 cache: 560 MiB (8 instances)
+
+    NUMA node(s): 8
+
+    NUMA node0 CPU(s): 0-79
+
+    NUMA node1 CPU(s): 80-159
+
+    NUMA node2 CPU(s): 160-239
+
+    NUMA node3 CPU(s): 240-319
+
+    NUMA node4 CPU(s): 320-399
+
+    NUMA node5 CPU(s): 400-479
+
+    NUMA node6 CPU(s): 480-559
+
+    NUMA node7 CPU(s): 560-639
+
+    Vulnerability Gather data sampling: Not affected
+
+    Vulnerability Itlb multihit: Not affected
+
+    Vulnerability L1tf: Not affected
+
+    Vulnerability Mds: Not affected
+
+    Vulnerability Meltdown: Not affected
+
+    Vulnerability Mmio stale data: Not affected
+
+    Vulnerability Retbleed: Not affected
+
+    Vulnerability Spec rstack overflow: Not affected
+
+    Vulnerability Spec store bypass: Not affected
+
+    Vulnerability Spectre v1: Mitigation; __user pointer sanitization
+
+    Vulnerability Spectre v2: Not affected
+
+    Vulnerability Srbds: Not affected
+
+    Vulnerability Tsx async abort: Not affected
+
+
+    Versions of relevant libraries:
+
+    [pip3] numpy==1.26.4
+
+    [pip3] pyzmq==27.1.0
+
+    [pip3] torch==2.10.0
+
+    [pip3] torch_npu==2.10.0
+
+    [pip3] torchaudio==2.10.0
+
+    [pip3] torchvision==0.25.0
+
+    [pip3] transformers==5.5.3
+
+    [conda] Could not collect
+
+    vLLM Version: 0.20.2
+
+    vLLM Ascend Version: 0.19.1rc2.dev158+ghttps://github.com/vllm-project/vllm-ascend/commit/https://github.com/vllm-project/vllm-ascend/commit/cdfd642a826b84414dda5e812e349001e3015bb4a826b84414dda5e812e349001e3015bb4a8.d20260522
+    (git sha: cdfd642, date: 20260522)
+
+
+    ENV Variables:
+
+    ATB_OPSRUNNER_KERNEL_CACHE_TILING_SIZE=10240
+
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1
+
+    ATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0
+
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1
+
+    ATB_WORKSPACE_MEM_ALLOC_GLOBAL=0
+
+    ATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32
+
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0
+
+    ATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5
+
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1
+
+    ASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.0.0
+
+    ATB_COMPARE_TILING_EVERY_KERNEL=0
+
+    ASCEND_OPP_PATH=/usr/local/Ascend/cann-9.0.0/opp
+
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/devlib
+
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.0.0
+
+    ATB_OPSRUNNER_KERNEL_CACHE_TYPE=3
+
+    ATB_RUNNER_POOL_SIZE=64
+
+    ATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0
+
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.0.0
+
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1
+
+    ATB_LAUNCH_KERNEL_WITH_TILING=1
+
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1
+
+    ATB_HOST_TILING_BUFFER_BLOCK_NUM=128
+
+    ATB_SHARE_MEMORY_NAME_SUFFIX=
+
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1
+
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root
+
+    PYTORCH_NVML_BASED_CUDA_CHECK=1
+
+    TORCHINDUCTOR_COMPILE_THREADS=1
+
+
+    NPU:
+
+    None
+
+
+    CANN:
+
+    package_name=Ascend-cann-toolkit
+
+    version=9.0.0
+
+    innerversion=V100R001C10SPC001B250
+
+    compatible_version=[V100R001C21],[V100R001C22],[V100R001C23],[V100R001C25],[V100R001C10]
+
+    arch=aarch64
+
+    os=linux
+
+    path=/usr/local/Ascend/cann-9.0.0
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    <img width="1503" height="639" alt="Image" src="https://github.com/user-attachments/assets/ec28b611-26b9-43d5-babd-6d7696753500"
+    />
+
+    DeepSeek‑v4‑flash is launched via D2D; upon failure, it falls back to disk loading,
+    yet the fallback fails due to OOM.'
+  title_spoiler_risk: true
+expected:
+  resolution: 'In ModelNetLoaderElastic.load_model() (vllm_ascend/model_loader/netloader/netloader.py),
+    initialize_model() instantiates DeepseekV4Model (@support_torch_compile) which
+    registers TorchCompileWithNoGuardsWrapper bytecode hooks and appends layers to
+    static_forward_context, static_all_moe_layers, _ROPE_DICT, and VllmEplbAdaptor._registered_moe_layers.
+    On D2D failure fallback to DefaultModelLoader, pre-cutoff cleanup failed to call
+    TorchCompileWithNoGuardsWrapper.cleanup() or clear static_all_moe_layers/_ROPE_DICT/stale
+    static_forward_context refs, pinning NPU HBM and causing OOM during disk fallback.
+    Fixed in PR #15385 (backport #15607).'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#15385
+  fix_commit: 1a958c563946a0aa8bb1abb0a40e608b73d929e7
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 15388
+  url: https://github.com/vllm-project/vllm-ascend/issues/15388
+  labels: []
+  created_at: '2026-08-31T07:25:05Z'
+  closed_at: '2026-09-03T08:10:07Z'
+  asof_cutoff_utc: '2026-08-31T07:25:05Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d93a0174985d
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: runtime
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#15385
+  - vllm-project/vllm-ascend#15607
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/15385
+  - https://github.com/vllm-project/vllm-ascend/pull/15607
+  fixing_pr_merged_at: '2026-09-03T08:10:05Z'
+  fixing_pr_merge_shas:
+  - 1a958c563946a0aa8bb1abb0a40e608b73d929e7
+  - 33349c0a960f62c8d5840d9e8a3f7c2d4b4c48db
+  changed_files:
+  - tests/ut/model_loader/netloader/test_netloader.py
+  - tests/ut/model_loader/netloader/test_netloader_elastic.py
+  - vllm_ascend/model_loader/netloader/executor/elastic_load.py
+  - vllm_ascend/model_loader/netloader/load.py
+  - vllm_ascend/model_loader/netloader/netloader.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=runtime; difficulty=hard(L5); asof_cutoff_utc=2026-08-31T07:25:05Z

@@ -1,0 +1,48 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t2_02",
+  "split": "dev",
+  "track": "T2_preflight_audit",
+  "domain": "dist",
+  "hardware": "A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 24735,
+      "sha": "db161311b03ca2b0570ec4861f5debfbbb141b6e",
+      "merged_at_utc": "2026-12-07T12:10:07Z",
+      "subject": "[BugFix] Keep shared experts out of fine-grained dense MLP TP (#24735)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#24735": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.34.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "zero_log_preflight",
+    "branch_threshold_diff"
+  ],
+  "summary": "零报错主动体检：DeepSeek-V4.1 PD Decode + finegrained mlp_tensor_parallel_size=2 静默乱码",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

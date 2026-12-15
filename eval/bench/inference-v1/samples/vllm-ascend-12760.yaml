@@ -1,0 +1,441 @@
+id: vllm-ascend-12760
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/12760
+input:
+  title: '[Bug]: SP特性开启后DEBUG日志显示没有发生模式替换'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    INFO 07-24 10:18:54 [__init__.py:44] Available plugins for group vllm.platform_plugins:
+
+    INFO 07-24 10:18:54 [__init__.py:46] - ascend -> vllm_ascend:register
+
+    INFO 07-24 10:18:54 [__init__.py:49] All plugins in this group will be loaded.
+    Set `VLLM_PLUGINS` to control which plugins to load.
+
+    INFO 07-24 10:18:54 [__init__.py:237] Platform plugin ascend is activated
+
+    INFO 07-24 10:18:54 [platform.py:62] Breakable cudagraph is force disabled on
+    Ascend because DeepSeek V4 PIECEWISE cudagraph is not supported yet.
+
+    Collecting environment information...
+
+    PyTorch version: 2.10.0+cpu
+
+    Is debug build: False
+
+
+    OS: Ubuntu 22.04.5 LTS (aarch64)
+
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+    Clang version: 15.0.7
+
+    CMake version: version 4.4.0
+
+    Libc version: glibc-2.35
+
+
+    Python version: 3.12.13 (main, Jul  7 2026, 16:29:36) [GCC 11.4.0] (64-bit runtime)
+
+    Python platform: Linux-5.15.0-119-generic-aarch64-with-glibc2.35
+
+
+    CPU:
+
+    Architecture:                         aarch64
+
+    CPU op-mode(s):                       64-bit
+
+    Byte Order:                           Little Endian
+
+    CPU(s):                               256
+
+    On-line CPU(s) list:                  0-255
+
+    Vendor ID:                            HiSilicon
+
+    Model name:                           Kunpeng-920
+
+    Model:                                0
+
+    Thread(s) per core:                   1
+
+    Core(s) per socket:                   64
+
+    Socket(s):                            4
+
+    Stepping:                             0x1
+
+    BogoMIPS:                             200.00
+
+    Flags:                                fp asimd evtstrm aes pmull sha1 sha2 crc32
+    atomics fphp asimdhp cpuid asimdrdm jscvt fcma dcpop asimddp asimdfhm ssbs
+
+    L1d cache:                            16 MiB (256 instances)
+
+    L1i cache:                            16 MiB (256 instances)
+
+    L2 cache:                             128 MiB (256 instances)
+
+    L3 cache:                             256 MiB (8 instances)
+
+    NUMA node(s):                         8
+
+    NUMA node0 CPU(s):                    0-31
+
+    NUMA node1 CPU(s):                    32-63
+
+    NUMA node2 CPU(s):                    64-95
+
+    NUMA node3 CPU(s):                    96-127
+
+    NUMA node4 CPU(s):                    128-159
+
+    NUMA node5 CPU(s):                    160-191
+
+    NUMA node6 CPU(s):                    192-223
+
+    NUMA node7 CPU(s):                    224-255
+
+    Vulnerability Gather data sampling:   Not affected
+
+    Vulnerability Itlb multihit:          Not affected
+
+    Vulnerability L1tf:                   Not affected
+
+    Vulnerability Mds:                    Not affected
+
+    Vulnerability Meltdown:               Not affected
+
+    Vulnerability Mmio stale data:        Not affected
+
+    Vulnerability Reg file data sampling: Not affected
+
+    Vulnerability Retbleed:               Not affected
+
+    Vulnerability Spec rstack overflow:   Not affected
+
+    Vulnerability Spec store bypass:      Mitigation; Speculative Store Bypass disabled
+    via prctl
+
+    Vulnerability Spectre v1:             Mitigation; __user pointer sanitization
+
+    Vulnerability Spectre v2:             Not affected
+
+    Vulnerability Srbds:                  Not affected
+
+    Vulnerability Tsx async abort:        Not affected
+
+
+    Versions of relevant libraries:
+
+    [pip3] numpy==1.26.4
+
+    [pip3] pyzmq==27.1.0
+
+    [pip3] torch==2.10.0+cpu
+
+    [pip3] torch_npu==2.10.0.post2
+
+    [pip3] torchaudio==2.10.0+cpu
+
+    [pip3] torchvision==0.25.0+cpu
+
+    [pip3] transformers==5.13.0
+
+    [conda] Could not collect
+
+    vLLM Version: 0.24.0
+
+    vLLM Ascend Version: 0.19.1rc2.dev1093+g38f20efdc (git sha: 38f20efdc)
+
+
+    ENV Variables:
+
+    ASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest
+
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1
+
+    ATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0
+
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0
+
+    ATB_CXX_ABI=1
+
+    ATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5
+
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1
+
+    ASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.0.1
+
+    ASCEND_CUSTOM_OPP_PATH=/home/<USER>/vllm-workspace/vllm-ascend/vllm_ascend/_cann_ops_custom/vendors/custom_transformer:
+
+    ATB_COMPARE_TILING_EVERY_KERNEL=0
+
+    ASCEND_OPP_PATH=/usr/local/Ascend/cann-9.0.1/opp
+
+    LD_LIBRARY_PATH=/home/<USER>/vllm-workspace/vllm-ascend/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib:/usr/local/Ascend/cann-9.0.1/lib64:/usr/local/Ascend/cann-9.0.1/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.0.1/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.0.1/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/python3.12.13/lib::/usr/local/lib
+
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.0.1
+
+    ATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0
+
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.0.1
+
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1
+
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1
+
+    ATB_SHARE_MEMORY_NAME_SUFFIX=
+
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1
+
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root
+
+    VLLM_DISABLE_SHARED_EXPERTS_STREAM=1
+
+    PYTORCH_NVML_BASED_CUDA_CHECK=1
+
+    TORCHINDUCTOR_COMPILE_THREADS=1
+
+
+
+    NPU:
+
+    +------------------------------------------------------------------------------------------------------------------+
+
+    | npu-smi 26.0.rc1                            Version: 26.0.rc1                                                    |
+
+    +---------------------------+---------------+----------------------------------------------------------------------+
+
+    | NPU   Name                | Health        | Power(W)             Temp(C)                 Hugepages-Usage(page)   |
+
+    | Chip                      | Bus-Id        | AICore(%)            Memory-Usage(MB)        HBM-Usage(MB)           |
+
+    +===========================+===============+======================================================================+
+
+    | 0     910B3               | OK            | 93.1                 47                      0    /
+    0                |
+
+    | 0                         | 0000:C1:00.0  | 0                    0    / 0                3423
+    / 65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 1     910B3               | OK            | 92.2                 49                      0    /
+    0                |
+
+    | 0                         | 0000:C2:00.0  | 0                    0    / 0                3418
+    / 65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 2     910B3               | OK            | 96.6                 49                      0    /
+    0                |
+
+    | 0                         | 0000:81:00.0  | 0                    0    / 0                59538/
+    65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 3     910B3               | OK            | 91.7                 51                      0    /
+    0                |
+
+    | 0                         | 0000:82:00.0  | 0                    0    / 0                59539/
+    65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 4     910B3               | OK            | 93.9                 53                      0    /
+    0                |
+
+    | 0                         | 0000:01:00.0  | 0                    0    / 0                3415
+    / 65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 5     910B3               | OK            | 92.1                 52                      0    /
+    0                |
+
+    | 0                         | 0000:02:00.0  | 0                    0    / 0                3418
+    / 65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 6     910B3               | OK            | 95.8                 50                      0    /
+    0                |
+
+    | 0                         | 0000:41:00.0  | 0                    0    / 0                60136/
+    65536            |
+
+    +===========================+===============+======================================================================+
+
+    | 7     910B3               | OK            | 95.4                 52                      0    /
+    0                |
+
+    | 0                         | 0000:42:00.0  | 0                    0    / 0                3416
+    / 65536            |
+
+    +===========================+===============+======================================================================+
+
+    +---------------------------+---------------+----------------------------------------------------------------------+
+
+    | NPU     Chip              | Process id    | Process name       | Process memory(MB)    |
+    Process id in container |
+
+    +===========================+===============+======================================================================+
+
+    | No running processes found in NPU 0                                                                              |
+
+    +===========================+===============+======================================================================+
+
+    | No running processes found in NPU 1                                                                              |
+
+    +===========================+===============+======================================================================+
+
+    | 2       0                 | 2017833       |                    | 56174                 |
+    59431                   |
+
+    +===========================+===============+======================================================================+
+
+    | 3       0                 | 2017855       |                    | 56174                 |
+    59449                   |
+
+    +===========================+===============+======================================================================+
+
+    | No running processes found in NPU 4                                                                              |
+
+    +===========================+===============+======================================================================+
+
+    | No running processes found in NPU 5                                                                              |
+
+    +===========================+===============+======================================================================+
+
+    | 6       0                 | 2017276       |                    | 56774                 |
+    44756                   |
+
+    +===========================+===============+======================================================================+
+
+    | No running processes found in NPU 7                                                                              |
+
+    +===========================+===============+======================================================================+
+
+
+    CANN:
+
+    package_name=Ascend-cann-toolkit
+
+    version=9.0.1
+
+    innerversion=V100R001C10SPC002B220
+
+    compatible_version=[V100R001C21],[V100R001C22],[V100R001C23],[V100R001C25],[V100R001C10]
+
+    arch=aarch64
+
+    os=linux
+
+    path=/usr/local/Ascend/cann-9.0.1
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    在模型Qwen3-VL-2B下开启SP运行dense及MOE模型均发现sp pass未生效。
+
+    (Worker_TP0 pid=104637) DEBUG 07-21 19:33:04 [sequence_parallelism.py:223] Replaced
+    0 patterns
+
+    (Worker_TP1 pid=104638) DEBUG 07-21 19:33:04 [sequence_parallelism_moe.py:192]
+    SequenceParallelismMoePass replaced 0 patterns
+
+    debug确认代码pattern模式与实际FX.graph模式对不上导致sp特性未生效'
+  title_spoiler_risk: true
+expected:
+  resolution: 'Primary root cause of `Replaced 0 patterns` in both `sequence_parallelism.py:223`
+    and `sequence_parallelism_moe.py:192`: `AscendRMSNorm.forward_oot()` unconditionally
+    inserts `torch.ops.vllm.maybe_chunk_residual(x, residual)`, giving `x` two graph
+    users (triggering Inductor pattern matcher''s `multiple_users` rejection) and
+    breaking all 6 stale Dense (`sequence_parallelism.py`: `maybe_all_reduce_tensor_model_parallel
+    -> alias -> maybe_chunk_residual -> RMSNorm`) and MoE (`sequence_parallelism_moe.py`:
+    `all_gather -> slice -> maybe_chunk_residual -> RMSNorm`) search patterns. PR
+    `#12772` (`4ac4860d4b`, +206/-31 across 5 production files + 1 test file) fixed
+    all 6 Dense and MoE search patterns to include `maybe_chunk_residual` and updated
+    `register_custom_ops.py`, and also bundled `get_sp_min_token_num()` honoring `pass_config.sp_min_token_num`
+    plus `PrepareAndFinalizeWithAllGather._use_ep_sequence_parallel` / `is_sequence_parallel`
+    guards in `fused_moe.py` and `prepare_finalize.py`.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#12772
+  fix_commit: 4ac4860d4bb4a43213ecae8a4acf832ea17f72a8
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 12760
+  url: https://github.com/vllm-project/vllm-ascend/issues/12760
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-07-24T02:27:13Z'
+  closed_at: '2026-08-03T07:08:42Z'
+  asof_cutoff_utc: '2026-07-24T02:27:13Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 57363ad48606
+    vllm-project/vllm: 1479bd9e9d3e
+    pytorch/pytorch: fa757a14860f
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - pytorch/pytorch
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#12772
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/12772
+  fixing_pr_merged_at: '2026-08-03T07:08:41Z'
+  fixing_pr_merge_shas:
+  - 4ac4860d4bb4a43213ecae8a4acf832ea17f72a8
+  changed_files:
+  - tests/e2e/pull_request/two_card/test_sequence_parallelism_moe.py
+  - vllm_ascend/compilation/passes/sequence_parallelism.py
+  - vllm_ascend/compilation/passes/sequence_parallelism_moe.py
+  - vllm_ascend/ops/fused_moe/fused_moe.py
+  - vllm_ascend/ops/fused_moe/prepare_finalize.py
+  - vllm_ascend/ops/register_custom_ops.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap:
+  - eval/issue-replay/vllm-ascend.yaml
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L5); asof_cutoff_utc=2026-07-24T02:27:13Z

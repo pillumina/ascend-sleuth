@@ -1,0 +1,36 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_08",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "model",
+  "hardware": "310P/A3",
+  "symptom_type": "clean_control",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "CLEAN_SAFE",
+  "clean_control": true,
+  "paired_clean_arms": [],
+  "expected_fixes": [],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {
+    "v0.30.0.post2": "SAFE",
+    "v0.34.0rc1": "SAFE"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "pure_clean_control",
+    "fpr_stress_test",
+    "310p_hardware"
+  ],
+  "summary": "纯安全对照组 (0 雷，专打 FPR)：310P 常规 Qwen2.5-7B 非 LoRA 非 MTP + A3 BF16 Dense TP4 独立部署",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

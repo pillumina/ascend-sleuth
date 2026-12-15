@@ -1,0 +1,17 @@
+{
+  "case_id": "dev_t1_06",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A2/A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-07-27T02:09:13Z",
+  "target_tags": [
+    "v0.18.0",
+    "v0.19.1rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t1_06/prompt.md",
+  "prompt_chars": 2753,
+  "redactions": []
+}

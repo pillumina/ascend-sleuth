@@ -1,0 +1,329 @@
+id: vllm-ascend-18807
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/18807
+input:
+  title: '[Bug]: v0.30.0rc2，glm5.3flash，A3，3P+1D,多模态请求导致服务挂死'
+  body: "### Your current environment\n\nA3 4机 3P1D\nversion: v0.30.0rc2 \nmodel:glm5.3flash-w8a8\
+    \ \nhdk：26.1.0\n\n### \U0001F41B Describe the bug\n\nA3四机3P1D，服务正常拉起，aisbench测试gsm8k数据集正常，多模态请求导致P节点服务挂死，服务日志：\n\
+    \n```bash\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \ WorkerProc hit an exception.\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055] Traceback (most recent call last):\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]   File \"/vllm-workspace/vllm/vllm/model_executor/models/utils.py\"\
+    , line 710, in _merge_multimodal_embeddings\n(Worker_DP0_TP3_EP3 pid=6835) ERROR\
+    \ 10-15 08:39:31 [multiproc_executor.py:1055]     inputs_embeds[is_multimodal]\
+    \ = mm_embeds_flat.to(dtype=input_dtype)\n(Worker_DP0_TP3_EP3 pid=6835) ERROR\
+    \ 10-15 08:39:31 [multiproc_executor.py:1055]     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \ RuntimeError: shape mismatch: value tensor of shape [16, 4096] cannot be broadcast\
+    \ to indexing result of shape [48, 4096]\n(Worker_DP0_TP3_EP3 pid=6835) ERROR\
+    \ 10-15 08:39:31 [multiproc_executor.py:1055] [ERROR] 2026-10-15-08:39:31 (PID:6835,\
+    \ Device:3, RankID:-1) ERR01001 OPS invalid parameter\n(Worker_DP0_TP3_EP3 pid=6835)\
+    \ ERROR 10-15 08:39:31 [multiproc_executor.py:1055] \n(Worker_DP0_TP3_EP3 pid=6835)\
+    \ ERROR 10-15 08:39:31 [multiproc_executor.py:1055] The above exception was the\
+    \ direct cause of the following exception:\n(Worker_DP0_TP3_EP3 pid=6835) ERROR\
+    \ 10-15 08:39:31 [multiproc_executor.py:1055] \n(Worker_DP0_TP3_EP3 pid=6835)\
+    \ ERROR 10-15 08:39:31 [multiproc_executor.py:1055] Traceback (most recent call\
+    \ last):\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\", line\
+    \ 1047, in _execute_worker_rpc\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     output = func(*args, **kwargs)\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]              ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\", line 375, in\
+    \ execute_model\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \     return self.worker.execute_model(scheduler_output)\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\", line 791,\
+    \ in execute_model\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \     output = self.model_runner.execute_model(scheduler_output, intermediate_tensors)\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/utils/_contextlib.py\"\
+    , line 124, in decorate_context\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     return func(*args, **kwargs)\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2523, in execute_model\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     ) = self._preprocess(\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]         ^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/worker/gpu_model_runner.py\", line 3575,\
+    \ in _preprocess\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \     inputs_embeds_scheduled = self.model.embed_input_ids(\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]                \
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP3_EP3 pid=6835) ERROR\
+    \ 10-15 08:39:31 [multiproc_executor.py:1055]   File \"/vllm-workspace/vllm/vllm/model_executor/models/interfaces.py\"\
+    , line 524, in embed_input_ids\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     return _merge_multimodal_embeddings(\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/model_executor/models/utils.py\", line 718,\
+    \ in _merge_multimodal_embeddings\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     raise ValueError(\n(Worker_DP0_TP3_EP3 pid=6835)\
+    \ ERROR 10-15 08:39:31 [multiproc_executor.py:1055] ValueError: Attempted to assign\
+    \ 16 = 16 multimodal tokens to 48 placeholders\n(Worker_DP0_TP3_EP3 pid=6835)\
+    \ ERROR 10-15 08:39:31 [multiproc_executor.py:1055] Traceback (most recent call\
+    \ last):\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/model_executor/models/utils.py\", line 710,\
+    \ in _merge_multimodal_embeddings\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     inputs_embeds[is_multimodal] = mm_embeds_flat.to(dtype=input_dtype)\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15\
+    \ 08:39:31 [multiproc_executor.py:1055] RuntimeError: shape mismatch: value tensor\
+    \ of shape [16, 4096] cannot be broadcast to indexing result of shape [48, 4096]\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \ [ERROR] 2026-10-15-08:39:31 (PID:6835, Device:3, RankID:-1) ERR01001 OPS invalid\
+    \ parameter\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \ \n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \ The above exception was the direct cause of the following exception:\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055] \n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055] Traceback (most\
+    \ recent call last):\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\", line\
+    \ 1047, in _execute_worker_rpc\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31\
+    \ [multiproc_executor.py:1055]     output = func(*args, **kwargs)\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]              ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\", line 375, in\
+    \ execute_model\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \     return self.worker.execute_model(scheduler_output)\n(Worker_DP0_TP3_EP3\
+    \ pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\", line 791,\
+    \ in execute_model\n(Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \     output = self.model_runner.execute_model(scheduler_output, intermediate_tensors)\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP3_EP3 pid=6835) ERROR 10-15 08:39:31 [multiproc_executor.py:1055]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/utils/_contextlib.py\"\
+    , line 124, in decorate_context\n(Worker_DP0_TP2_EP2 pid=5356) [WARNING] AutoBlockify\
+    \ disabled for kernel 'batch_memcpy_kernel'. Unsafe ops: loads or stores with\
+    \ cache modifiers. Enabling may cause correctness issues. The compiler keeps AutoBlockify\
+    \ disabled for this kernel.\n\n```\n报错10分钟后，P节点服务挂死\n```bash\n[rank9]:[W1015 08:48:42.689498977\
+    \ Logger.cpp:75] Warning: Failed to generate log message. (function operator())\n\
+    [rank9]:[E1015 08:48:42.689575990 ProcessGroupHCCL.cpp:2090] [Rank 1] HCCL watchdog\
+    \ thread terminated with exception: \n[ERROR] 2026-10-15-08:48:42 (PID:3898, Device:1,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 1] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:42 (PID:3898, Device:1, RankID:-1)\
+    \ ERR02005 DIST internal error\n(APIServer pid=308) INFO:     127.0.0.1:37564\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n[rank8]:[W1015 08:48:42.781134649 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank8]:[E1015\
+    \ 08:48:42.781207302 ProcessGroupHCCL.cpp:2090] [Rank 0] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:42 (PID:3744, Device:0,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 0] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:42 (PID:3744, Device:0, RankID:-1)\
+    \ ERR02005 DIST internal error\n(APIServer pid=306) INFO:     127.0.0.1:40946\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n[rank4]:[W1015 08:48:43.558721273 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank4]:[E1015\
+    \ 08:48:43.558807587 ProcessGroupHCCL.cpp:2090] [Rank 0] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3743, Device:0,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 0] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3743, Device:0, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank5]:[W1015 08:48:43.627017796 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank5]:[E1015\
+    \ 08:48:43.627092809 ProcessGroupHCCL.cpp:2090] [Rank 1] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3897, Device:1,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 1] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3897, Device:1, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank13]:[W1015 08:48:43.632213320 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank13]:[E1015\
+    \ 08:48:43.632292464 ProcessGroupHCCL.cpp:2090] [Rank 1] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3876, Device:1,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 1] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3876, Device:1, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank12]:[W1015 08:48:43.645185942 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank12]:[E1015\
+    \ 08:48:43.645254305 ProcessGroupHCCL.cpp:2090] [Rank 0] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3742, Device:0,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 0] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:3742, Device:0, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank14]:[W1015 08:48:43.659040618 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank14]:[E1015\
+    \ 08:48:43.659112201 ProcessGroupHCCL.cpp:2090] [Rank 2] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:5353, Device:2,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 2] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:5353, Device:2, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank6]:[W1015 08:48:43.678771676 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank6]:[E1015\
+    \ 08:48:43.678856049 ProcessGroupHCCL.cpp:2090] [Rank 2] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:5355, Device:2,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 2] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:5355, Device:2, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank15]:[W1015 08:48:43.703736940 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank15]:[E1015\
+    \ 08:48:43.703804513 ProcessGroupHCCL.cpp:2090] [Rank 3] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:6832, Device:3,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 3] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:6832, Device:3, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank11]:[W1015 08:48:43.744237987 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank11]:[E1015\
+    \ 08:48:43.744317360 ProcessGroupHCCL.cpp:2090] [Rank 3] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:6856, Device:3,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 3] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:6856, Device:3, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank7]:[W1015 08:48:43.784300436 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank7]:[E1015\
+    \ 08:48:43.784378899 ProcessGroupHCCL.cpp:2090] [Rank 3] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:6845, Device:3,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 3] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:6845, Device:3, RankID:-1)\
+    \ ERR02005 DIST internal error\n[rank10]:[W1015 08:48:43.795892573 Logger.cpp:75]\
+    \ Warning: Failed to generate log message. (function operator())\n[rank10]:[E1015\
+    \ 08:48:43.795964356 ProcessGroupHCCL.cpp:2090] [Rank 2] HCCL watchdog thread\
+    \ terminated with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:5385, Device:2,\
+    \ RankID:-1) ERR02005 DIST internal error\nterminate called after throwing an\
+    \ instance of 'std::runtime_error'\n  what():  [Rank 2] HCCL watchdog thread terminated\
+    \ with exception: \n[ERROR] 2026-10-15-08:48:43 (PID:5385, Device:2, RankID:-1)\
+    \ ERR02005 DIST internal error\n(APIServer pid=307) INFO:     127.0.0.1:40846\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n(APIServer pid=305) INFO:     127.0.0.1:37910\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n(APIServer pid=308) INFO:     127.0.0.1:54656\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n(APIServer pid=306) INFO:     127.0.0.1:45722\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n(EngineCore_DP2 pid=3491) ERROR 10-15 08:48:47\
+    \ [multiproc_executor.py:314] Worker proc VllmWorker-1 died unexpectedly (exit\
+    \ code: None), shutting down executor.\n(EngineCore_DP2 pid=3491) INFO 10-15 08:48:47\
+    \ [multiproc_executor.py:472] [shutdown] Executor: waiting for worker exit count=4\n\
+    (EngineCore_DP1 pid=3503) ERROR 10-15 08:48:48 [multiproc_executor.py:314] Worker\
+    \ proc VllmWorker-0 died unexpectedly (exit code: None), shutting down executor.\n\
+    (EngineCore_DP1 pid=3503) INFO 10-15 08:48:48 [multiproc_executor.py:472] [shutdown]\
+    \ Executor: waiting for worker exit count=4\n(EngineCore_DP3 pid=3537) ERROR 10-15\
+    \ 08:48:49 [multiproc_executor.py:314] Worker proc VllmWorker-3 died unexpectedly\
+    \ (exit code: None), shutting down executor.\n(EngineCore_DP3 pid=3537) INFO 10-15\
+    \ 08:48:49 [multiproc_executor.py:472] [shutdown] Executor: waiting for worker\
+    \ exit count=4\n(EngineCore_DP3 pid=3537) INFO 10-15 08:48:49 [multiproc_executor.py:479]\
+    \ [shutdown] Executor: all workers exited gracefully\n```\n\n启动参数\n```bash\n#!/bin/bash\n\
+    \nLOG_DIR=/home/<USER>/dsv4pro_6_2p1d\nmkdir -p \"$LOG_DIR\"\nexec >> \"${LOG_DIR}/vllm-dsv4pro-p.log\"\
+    \ 2>&1\n\nunset https_proxy\nunset http_proxy\nexport LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib/\n\
+    \nTIME=$(date +\"%Y%m%d_%H%M%S\")\nBAK_ROOT=\"/home/<USER>/glm53flash_4_3p1d/logbak\"\
+    \nBAK_DIR=\"${BAK_ROOT}/log_${TIME}\"\nmkdir -p \"$BAK_DIR\"\ncp -r ~/ascend/log\
+    \ \"$BAK_DIR\"\nrm -rf ~/ascend/log\nexport HCCL_IF_BASE_PORT=50000\n\nnic_name=\"\
+    bond4\"\nlocal_ip=<PRIVATE_IP>\n\njemalloc_path=$(find /usr/lib /usr/lib64 -maxdepth\
+    \ 2 -type f -name \"libjemalloc.so.2\" 2>/dev/null | head -n 1)\n\nif [[ -n \"\
+    $jemalloc_path\" ]]; then\n    export LD_PRELOAD=\"${jemalloc_path}:${LD_PRELOAD}\"\
+    \n    echo \"jemalloc found at: $jemalloc_path\"\n    echo \"LD_PRELOAD is set\
+    \ successfully.\"\nelse\n    echo \"Warning: libjemalloc.so.2 not found under\
+    \ /usr\"\n    echo \"Please make sure jemalloc is installed.\"\nfi\n\nexport HCCL_IF_IP=$local_ip\n\
+    export GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\nexport\
+    \ HCCL_SOCKET_IFNAME=$nic_name\n\nexport VLLM_RPC_TIMEOUT=3600000\nexport VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000\n\
+    export HCCL_EXEC_TIMEOUT=3600\nexport HCCL_CONNECT_TIMEOUT=120\n\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export HCCL_BUFFSIZE=2056\nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\n\
+    \nexport HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport VLLM_USE_V2_MODEL_RUNNER=0\n\n\
+    export ASCEND_RT_VISIBLE_DEVICES=$1\nexport LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/mooncake:$LD_LIBRARY_PATH\n\
+    export PYTHONHASHSEED=0\nexport MOONCAKE_CONFIG_PATH=\"/home/<USER>/glm53flash_4_3p1d/glm53KVpool/mooncake.json\"\
+    \nexport HCCL_INTRA_ROCE_ENABLE=1 \nexport ASCEND_CONNECT_TIMEOUT=60000\nexport\
+    \ ASCEND_TRANSFER_TIMEOUT=60000\nexport VLLM_PREFIX_CACHE_RETENTION_INTERVAL=4096\n\
+    export ASCEND_LOCAL_COMM_RES='{\"version\":\"1.3\"}'\n\nvllm serve /data/models/GLM-5.3-Flash-w8a8\
+    \ \\\n  --host 0.0.0.0 \\\n  --port $2 \\\n  --data-parallel-size $3 \\\n  --data-parallel-rank\
+    \ $4 \\\n  --data-parallel-address $5 \\\n  --data-parallel-rpc-port $6 \\\n \
+    \ --tensor-parallel-size $7 \\\n  --enable-expert-parallel \\\n  --seed 1024 \\\
+    \n  --served-model-name glm53_flash \\\n  --safetensors-load-strategy prefetch\
+    \ \\\n  --max-model-len 524288 \\\n  --max-num-batched-tokens 10240 \\\n  --max-num-seqs\
+    \ 16 \\\n  --tool-call-parser glm47 \\\n  --reasoning-parser glm45 \\\n  --enable-auto-tool-choice\
+    \ \\\n  --kv-cache-dtype int8 \\\n  --prefix-cache-retention-interval None \\\n\
+    \  --trust-remote-code \\\n  --default-chat-template-kwargs '{\"thinking\": true}'\
+    \ \\\n  --gpu-memory-utilization 0.92 \\\n  --quantization ascend \\\n  --speculative-config\
+    \ '{\"num_speculative_tokens\": 5, \"method\":\"deepseek_mtp\", \"enforce_eager\"\
+    : true}' \\\n  --additional-config '{\"enable_flashcomm1\": true,\"enable_dsa_cp\"\
+    : true,\"enable_prefill_mc2\": true,\"enable_fused_mc2\": 1,\"enable_shared_expert_dp\"\
+    : true,\"multistream_overlap_shared_expert\": false}' \\\n    --kv-transfer-config\
+    \ \\\n\t'{\n    \"kv_connector\": \"MultiConnector\",\n    \"kv_role\": \"kv_producer\"\
+    ,\n\t\"engine_id\": \"3\",\n    \"kv_connector_extra_config\": {\n        \"connectors\"\
+    : [\n            {\n                \"kv_connector\": \"MooncakeConnectorV2\"\
+    ,\n                \"kv_role\": \"kv_producer\",\n                \"kv_port\"\
+    : \"30300\",\n                \"kv_connector_extra_config\": {\n             \
+    \               \"use_ascend_direct\": true,\n                            \"prefill\"\
+    : {\"dp_size\": 4, \"tp_size\": 4},\n                            \"decode\": {\"\
+    dp_size\": 16, \"tp_size\": 1}\n                    }\n            },\n      \
+    \      {\n                \"kv_connector\": \"AscendStoreConnector\",\n      \
+    \          \"kv_role\": \"kv_producer\",\n                \"kv_connector_extra_config\"\
+    : {\n                    \"backend\": \"mooncake\",\n                    \"use_layerwise\"\
+    : false,\n                    \"lookup_rpc_port\":\"37003\"\n                }\n\
+    \            }  \n        ]\n    }\n    }'\n\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In vllm_ascend/models/glm5next/multimodal.py, Glm5NextProcessingInfo
+    and Glm5NextMultiModalProcessor inherit video prompt-update and timestamp construction
+    (_get_video_second_idx_glm46v) from vLLM Glm4vProcessingInfo/Glm4vMultiModalProcessor,
+    whereas pixel preprocessing uses Ascend local Glm5NextVideoProcessor.sample_frames()
+    (glm_sample_frame_indices with fps_interval=2.0 and dynamic max_frame_count).
+    For short or overridden-fps videos, the inherited GLM-4.6V timestamp sampler selects
+    a different frame count than the pixel processor (e.g., producing 48 placeholder
+    tokens for only 16 visual encoder tokens), raising ValueError/RuntimeError in
+    vllm/model_executor/models/utils.py:_merge_multimodal_embeddings on the worker
+    and subsequently tripping HCCL collective watchdog timeouts (ERR02005) that hang/kill
+    the P node. Fixed by PRs #18866/#18881 overriding _get_video_second_idx_glm46v,
+    _construct_video_placeholder, and _get_prompt_updates in vllm_ascend/models/glm5next/multimodal.py
+    to sample timestamps using local video_processor.sample_frames() and validate
+    against video_grid_thw.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#18881
+  fix_commit: eb7c2a001de73787757ad7a25156fe6319d4ad75
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 18807
+  url: https://github.com/vllm-project/vllm-ascend/issues/18807
+  labels: []
+  created_at: '2026-10-15T03:41:41Z'
+  closed_at: '2026-10-19T01:36:15Z'
+  asof_cutoff_utc: '2026-09-28T23:59:59Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: b64b4d714484
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: model
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#18866
+  - vllm-project/vllm-ascend#18881
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/18866
+  - https://github.com/vllm-project/vllm-ascend/pull/18881
+  fixing_pr_merged_at: '2026-10-16T09:50:32Z'
+  fixing_pr_merge_shas:
+  - 9a3e9a114ce3aace163b92b003dd28e73fe8fb19
+  - eb7c2a001de73787757ad7a25156fe6319d4ad75
+  changed_files:
+  - tests/ut/models/test_glm5next_video_placeholders.py
+  - vllm_ascend/models/glm5next/multimodal.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - private_ip
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=model; difficulty=hard(L4); asof_cutoff_utc=2026-09-28T23:59:59Z

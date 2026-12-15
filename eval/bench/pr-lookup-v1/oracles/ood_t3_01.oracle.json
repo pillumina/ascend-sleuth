@@ -1,0 +1,59 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_01",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "pd",
+  "hardware": "A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.32.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 19877,
+      "sha": "a406c2ea7bf11afb2d0996fe12dc7d2aceb16f8b",
+      "merged_at_utc": "2026-10-26T16:01:15Z",
+      "subject": "[BugFix][KV Pool] Bound PP/MTP GVA allocations by physical copy extent (#19877)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 19578,
+      "sha": "9ea66314bd2b19b2559a878b34f0cafb1ee00260",
+      "merged_at_utc": "2026-10-29T08:52:14Z",
+      "subject": "[BugFix] Support PCP/DCP preempt offload with local block spans (#19578)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#19877": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "FIXED"
+    },
+    "vllm-project/vllm-ascend#19578": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.32.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "multi_pr_pd",
+    "branch_fix_check"
+  ],
+  "summary": "值班止血：PP + MTP + KV Pool GVA 分配不足 (#19877) 与 PCP/DCP preempt offload 块映射错位 (#19578) 升级 vs 规避决策",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

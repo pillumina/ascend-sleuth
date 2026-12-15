@@ -1,0 +1,340 @@
+id: vllm-ascend-20160
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/20160
+input:
+  title: '[Bug]: HTTP /sleep fails because Mooncake TransferEngine has no disconnect_all_peers
+    method'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\n/usr/local/python3.12.13/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:13:\
+    \ FutureWarning: triton.language.extra.cann.extension.atan2 is deprecated and\
+    \ will be removed in the next release; use triton.language.extra.cann.libdevice.atan2\
+    \ instead.\n  @_deprecated(replacement=\"triton.language.extra.cann.libdevice.atan2\"\
+    )\n/usr/local/python3.12.13/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:35:\
+    \ FutureWarning: triton.language.extra.cann.extension.isfinited is deprecated\
+    \ and will be removed in the next release; use triton.language.extra.cann.libdevice.isfinited\
+    \ instead.\n  @_deprecated(replacement=\"triton.language.extra.cann.libdevice.isfinited\"\
+    )\n/usr/local/python3.12.13/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:49:\
+    \ FutureWarning: triton.language.extra.cann.extension.finitef is deprecated and\
+    \ will be removed in the next release; use triton.language.extra.cann.libdevice.finitef\
+    \ instead.\n  @_deprecated(replacement=\"triton.language.extra.cann.libdevice.finitef\"\
+    )\nCollecting environment information...\nPyTorch version: 2.10.0+cpu\nIs debug\
+    \ build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\nGCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3)\
+    \ 11.4.0\nClang version: 15.0.7\nCMake version: version 4.4.4\nLibc version: glibc-2.35\n\
+    \nPython version: 3.12.13 (main, Oct  3 2026, 09:00:30) [GCC 11.4.0] (64-bit runtime)\n\
+    Python platform: Linux-5.10.0-136.12.0.86.r1526_92.hce2.aarch64-aarch64-with-glibc2.35\n\
+    \nCPU:\nArchitecture:                       aarch64\nCPU op-mode(s):         \
+    \            64-bit\nByte Order:                         Little Endian\nCPU(s):\
+    \                             192\nOn-line CPU(s) list:                0-191\n\
+    Vendor ID:                          HiSilicon\nModel name:                   \
+    \      Kunpeng-920\nModel:                              0\nThread(s) per core:\
+    \                 1\nCore(s) per cluster:                48\nSocket(s):      \
+    \                    -\nCluster(s):                         4\nStepping:     \
+    \                      0x1\nBogoMIPS:                           200.00\nFlags:\
+    \                              fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics\
+    \ fphp asimdhp cpuid asimdrdm jscvt fcma dcpop asimddp asimdfhm ssbs\nL1d cache:\
+    \                          12 MiB (192 instances)\nL1i cache:                \
+    \          12 MiB (192 instances)\nL2 cache:                           96 MiB\
+    \ (192 instances)\nL3 cache:                           192 MiB (8 instances)\n\
+    NUMA node(s):                       8\nNUMA node0 CPU(s):                  0-23\n\
+    NUMA node1 CPU(s):                  24-47\nNUMA node2 CPU(s):                \
+    \  48-71\nNUMA node3 CPU(s):                  72-95\nNUMA node4 CPU(s):      \
+    \            96-119\nNUMA node5 CPU(s):                  120-143\nNUMA node6 CPU(s):\
+    \                  144-167\nNUMA node7 CPU(s):                  168-191\nVulnerability\
+    \ Gather data sampling: Not affected\nVulnerability Itlb multihit:        Not\
+    \ affected\nVulnerability L1tf:                 Not affected\nVulnerability Mds:\
+    \                  Not affected\nVulnerability Meltdown:             Not affected\n\
+    Vulnerability Mmio stale data:      Not affected\nVulnerability Retbleed:    \
+    \         Not affected\nVulnerability Spec rstack overflow: Not affected\nVulnerability\
+    \ Spec store bypass:    Mitigation; Speculative Store Bypass disabled via prctl\n\
+    Vulnerability Spectre v1:           Mitigation; __user pointer sanitization\n\
+    Vulnerability Spectre v2:           Not affected\nVulnerability Srbds:       \
+    \         Not affected\nVulnerability Tsx async abort:      Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.2.0\n[pip3] torch==2.10.0+cpu\n\
+    [pip3] torch_npu==2.10.0.post7\n[pip3] torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n\
+    [pip3] transformers==5.19.0\n[conda] Could not collect\nvLLM Version: 0.32.0.dev0+g544f182\
+    \ (git sha: 544f182)\nvLLM Ascend Version: 0.32.0.dev0+ge8a6393 (git sha: e8a6393)\n\
+    \nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_CXX_ABI=1\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.2.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.2.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/cann-9.2.0/lib64:/usr/local/Ascend/cann-9.2.0/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.2.0/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.2.0/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/python3.12.13/lib:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.2.0\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.2.0\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nASCEND_CUSTOM_OPP_PATH=/usr/local/python3.12.13/lib/python3.12/site-packages/fla_npu/opp/vendors/fla_npu_transformer:/usr/local/python3.12.13/lib/python3.12/site-packages/fla_npu/opp/vendors/fla_npu_transformer/op_api/lib\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.5.1                   Version: 25.5.1                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 7     910B3               | OK            | 93.0        39                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          3461 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.2.0\ninnerversion=V100R001C25B114\n\
+    compatible_version=[V100R001C15],[V100R001C23],[V100R001C10],[V100R001C11],[V100R001C12]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-9.2.0\n```\n\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\n### Summary\n\nWith `--enable-sleep-mode`\
+    \ and `AscendStoreConnector` using the shared Mooncake `GlobalTE`, a fully initialized\
+    \ vLLM server returns **HTTP 500** for `POST /sleep?level=1&mode=wait`:\n\n```text\n\
+    Call to sleep method failed: 'mooncake.engine.TransferEngine' object has no attribute\
+    \ 'disconnect_all_peers'\n```\n\nThis was reproduced through the complete HTTP\
+    \ → engine → executor → NPU worker path at **2026-10-28 23:45:12 UTC**, with the\
+    \ source revisions and native builds listed above. Model weights, profiling, KV\
+    \ allocation, and warmup completed successfully before the request. One node,\
+    \ one NPU, and an initially empty dedicated Store pool were sufficient; no second\
+    \ inference instance or transfer workload was needed.\n\n### Reproduction\n\n\
+    Use the source revisions in the environment section, an Ascend 910B3, and a local\
+    \ Qwen3-0.6B model. The commands below are extracted from the actual launch scripts,\
+    \ with the read-only worker probe omitted for brevity. **This shortened command\
+    \ has not been rerun separately.** The recorded run additionally used `--worker-extension-cls\
+    \ sleep_probe.SleepProbe` and `/collective_rpc` to inspect the worker before and\
+    \ after sleep. That extension does not override `sleep`, create a TransferEngine,\
+    \ or register/unregister memory.\n\n1. Start a dedicated Mooncake master in a\
+    \ separate terminal. The sleep path invokes Store `remove_all`, so use an isolated\
+    \ test pool rather than a master serving other workloads:\n\n```bash\nsource /usr/local/Ascend/ascend-toolkit/set_env.sh\n\
+    mooncake_master --rpc_port=51988 --metrics_host=127.0.0.1 \\\n  --metrics_port=51990\
+    \ --default_kv_lease_ttl=11000 \\\n  --enable_offload=false --client_ttl=120\n\
+    ```\n\n2. Save the following as `/work/mooncake.json`:\n\n```json\n{\n  \"metadata_server\"\
+    : \"P2PHANDSHAKE\",\n  \"protocol\": \"ascend\",\n  \"device_name\": \"\",\n \
+    \ \"master_server_address\": \"127.0.0.1:51988\",\n  \"global_segment_size\":\
+    \ \"1GB\",\n  \"local_buffer_size\": \"1GB\",\n  \"preferred_segment\": false,\n\
+    \  \"prefer_alloc_in_same_node\": true,\n  \"enable_ssd_offload\": false,\n  \"\
+    tenant_id\": \"default\"\n}\n```\n\n3. Start the server. Adjust the model path\
+    \ and `VLLM_HOST_IP` to the test host's address; the values below are those used\
+    \ in the recorded run.\n\n```bash\nsource /usr/local/Ascend/ascend-toolkit/set_env.sh\n\
+    source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1\nexport PYTHONHASHSEED=0\n\
+    export ASCEND_BUFFER_POOL=0:0\nexport VLLM_SERVER_DEV_MODE=1\nexport VLLM_LOGGING_LEVEL=DEBUG\n\
+    export VLLM_USE_V2_MODEL_RUNNER=0\nexport VLLM_HOST_IP=<PRIVATE_IP>\nexport MOONCAKE_CONFIG_PATH=/work/mooncake.json\n\
+    export HF_HUB_OFFLINE=1\nexport OMP_NUM_THREADS=1\nunset MC_USE_TENT MC_USE_TEV1\
+    \ ASCEND_GLOBAL_RESOURCE_CONFIG\nunset ASCEND_ENABLE_USE_FABRIC_MEM ASCEND_USE_SHMEM\n\
+    unset MOONCAKE_MASTER MOONCAKE_GLOBAL_SEGMENT_SIZE\n\npython -m vllm.entrypoints.openai.api_server\
+    \ \\\n  --model /models/Qwen3-0.6B --served-model-name sleep-probe \\\n  --host\
+    \ 127.0.0.1 --port 51989 --tensor-parallel-size 1 \\\n  --dtype bfloat16 --max-model-len\
+    \ 512 --max-num-batched-tokens 512 \\\n  --max-num-seqs 1 --block-size 128 --kv-cache-memory-bytes\
+    \ 268435456 \\\n  --gpu-memory-utilization 0.5 --enforce-eager --enable-sleep-mode\
+    \ \\\n  --enable-prefix-caching --additional-config '{\"weight_nz_mode\":0}' \\\
+    \n  --kv-transfer-config '{\"kv_connector\":\"AscendStoreConnector\",\"kv_role\"\
+    :\"kv_both\",\"kv_connector_extra_config\":{\"backend\":\"mooncake\",\"lookup_rpc_port\"\
+    :\"0\",\"use_layerwise\":false}}'\n```\n\n4. Wait for `/health` to return 200\
+    \ and the startup log to show successful KV buffer registration, then issue one\
+    \ sleep request:\n\n```bash\ncurl -i 'http://127.0.0.1:51989/health'\ncurl -i\
+    \ 'http://127.0.0.1:51989/is_sleeping'\ncurl -i --max-time 60 -X POST 'http://127.0.0.1:51989/sleep?level=1&mode=wait'\n\
+    curl -i 'http://127.0.0.1:51989/is_sleeping'\ncurl -i 'http://127.0.0.1:51989/health'\n\
+    ```\n\nIn the recorded run, the HTTP collector checked stronger preconditions\
+    \ before sending sleep: the worker's GlobalTE was initialized, `is_register_buffer`\
+    \ was true, its tracked buffer count was positive, and the existing CaMem allocator\
+    \ had awake KV allocations. All checks passed. The collector sent **exactly one**\
+    \ sleep request, with no automatic wake, restart, or inference request.\n\nThe\
+    \ startup logs confirmed a 1 GiB Host local buffer, a mounted 1 GiB Host Store\
+    \ segment, and 28 registered device KV buffers on the shared engine. FabricMem\
+    \ and TENT were not enabled. A later lookup client's zero-segment setup is separate\
+    \ from the worker's mounted segment.\n\n### Observed behavior\n\nThe sleep request\
+    \ returned HTTP 500 after approximately 20 ms (recorded duration: `0.020362989977002144`\
+    \ seconds):\n\n```json\n{\"error\":{\"message\":\"Call to sleep method failed:\
+    \ 'mooncake.engine.TransferEngine' object has no attribute 'disconnect_all_peers'\"\
+    ,\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}\n```\n\n| Observation\
+    \ | Before sleep | After HTTP 500 |\n| --- | --- | --- |\n| `/health` | HTTP 200\
+    \ | HTTP 200 |\n| `/is_sleeping` | `false` | `true` |\n| Worker PID | 42515 |\
+    \ 42515 |\n| GlobalTE `is_register_buffer` | `true` | `true` |\n| GlobalTE tracked\
+    \ buffers | 28 / 264,241,152 bytes (252 MiB) | Unchanged |\n| CaMem KV allocations\
+    \ | 336 MiB awake / 0 asleep | Unchanged |\n| CaMem weight allocations | 1588\
+    \ MiB awake / 0 asleep | Unchanged |\n| `torch.npu.mem_get_info()` free bytes\
+    \ | 62,699,900,928 | 62,699,900,928 |\n| Native `disconnect_all_peers` method\
+    \ present | `false` | `false` |\n\nThe GlobalTE ledger measures registered spans;\
+    \ CaMem measures allocator allocations. Their byte totals are different counters.\
+    \ The ledger alone is not proof of active native registration, since it is also\
+    \ retained for normal re-registration. Here, the exception occurs before the first\
+    \ `unregister_memory` call, and `is_register_buffer` remains true.\n\nThe log\
+    \ sequence is:\n\n```text\nscheduler enters PAUSED_NEW\n  → prefix cache reset\
+    \ succeeds\n  → AscendStore logs \"reset via remove_all succeeded\"\n  → NPUWorker.sleep\n\
+    \      → GlobalTE.unregister_buffer\n          → GlobalTE._disconnect_all_peers\n\
+    \              → native TransferEngine.disconnect_all_peers()\n              \
+    \    AttributeError\n      → CaMemAllocator.sleep is not reached\n```\n\n`/is_sleeping=true`\
+    \ does not establish that model memory was released. In the tested vLLM revision,\
+    \ `is_sleeping` returns `is_scheduler_paused() or model_executor.is_sleeping`;\
+    \ the scheduler was already paused when the worker failed. The source order, awake\
+    \ CaMem metadata, and unchanged free-memory reading agree that this attempt did\
+    \ not reach model-memory unmapping. `/health=200` only shows that the process\
+    \ still answered the health check; inference or recovery was not tested after\
+    \ the failure.\n\n### Expected behavior and source location\n\nThe supported Mooncake\
+    \ sleep path should use an API available in its declared dependency range and\
+    \ complete the transition successfully. An unsupported dependency combination\
+    \ should produce an actionable compatibility error, rather than reaching a call\
+    \ to a nonexistent native method after pausing the scheduler.\n\nAn upstream search\
+    \ on 2026-10-29 found no matching issue or PR for the exact `disconnect_all_peers`\
+    \ keyword in vLLM-Ascend, and no matching Mooncake issue. Broader related searches\
+    \ identified #18118; no direct fix for this missing API was found. This is a bounded\
+    \ search result, not a guarantee that no related discussion exists.\n\nThe call\
+    \ was introduced by [#18118](https://github.com/vllm-project/vllm-ascend/pull/18118).\
+    \ At the tested revision, [GlobalTE._disconnect_all_peers](https://github.com/vllm-project/vllm-ascend/blob/e8a6393dda93e085cd8210011c6ec12027acb8a0/vllm_ascend/distributed/kv_transfer/utils/mooncake_transfer_engine.py#L60-L65)\
+    \ unconditionally calls `self.transfer_engine.disconnect_all_peers()`. [NPUWorker.sleep](https://github.com/vllm-project/vllm-ascend/blob/e8a6393dda93e085cd8210011c6ec12027acb8a0/vllm_ascend/worker/worker.py#L334-L338)\
+    \ invokes buffer unregistration before allocator sleep.\n\nThe existing `test_unregister_and_reregister_registered_buffers`\
+    \ uses an unrestricted `MagicMock` and creates a successful `disconnect_all_peers`\
+    \ response on that mock. This exercises the intended ordering but cannot detect\
+    \ that the real native class lacks the method. An API-surface check against the\
+    \ supported binding, or a strict test double reflecting that surface, would help\
+    \ prevent this compatibility regression.\n\nNo implementation change or candidate\
+    \ fix was tested in this run. In particular, these results do not establish that\
+    \ silently skipping the call, or relying solely on native memory unregistration,\
+    \ is safe for active peers or all supported Mooncake versions.\n\n### Complete\
+    \ EngineCore traceback log\n\n```text\n(EngineCore pid=42515) ERROR 10-28 23:45:12\
+    \ [v1/engine/core.py:1837] Invocation of sleep method failed\n(EngineCore pid=42515)\
+    \ ERROR 10-28 23:45:12 [v1/engine/core.py:1837] Traceback (most recent call last):\n\
+    (EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]   File \"\
+    /work/code/vllm/vllm/v1/engine/core.py\", line 1827, in _invoke_utility_method\n\
+    (EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]     result\
+    \ = get_result()\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \              ^^^^^^^^^^^^\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \   File \"/work/code/vllm/vllm/v1/engine/core.py\", line 1760, in <lambda>\n\
+    (EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]     and method(*self._convert_msgspec_args(method,\
+    \ args))\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore pid=42515)\
+    \ ERROR 10-28 23:45:12 [v1/engine/core.py:1837]   File \"/work/code/vllm/vllm/v1/engine/core.py\"\
+    , line 1003, in sleep\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \     model_executor.sleep(level)\n(EngineCore pid=42515) ERROR 10-28 23:45:12\
+    \ [v1/engine/core.py:1837]   File \"/work/code/vllm/vllm/v1/executor/abstract.py\"\
+    , line 398, in sleep\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \     self.collective_rpc(\"sleep\", kwargs=dict(level=level))\n(EngineCore pid=42515)\
+    \ ERROR 10-28 23:45:12 [v1/engine/core.py:1837]   File \"/work/code/vllm/vllm/v1/executor/uniproc_executor.py\"\
+    , line 103, in collective_rpc\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \     result = run_method(self.driver_worker, method, args, kwargs)\n(EngineCore\
+    \ pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]   File \"\
+    /work/code/vllm/vllm/v1/serial_utils.py\", line 508, in run_method\n(EngineCore\
+    \ pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]     return func(*args,\
+    \ **kwargs)\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \            ^^^^^^^^^^^^^^^^^^^^^\n(EngineCore pid=42515) ERROR 10-28 23:45:12\
+    \ [v1/engine/core.py:1837]   File \"/work/code/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 337, in sleep\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \     global_te.unregister_buffer()\n(EngineCore pid=42515) ERROR 10-28 23:45:12\
+    \ [v1/engine/core.py:1837]   File \"/work/code/vllm-ascend/vllm_ascend/distributed/kv_transfer/utils/mooncake_transfer_engine.py\"\
+    , line 77, in unregister_buffer\n(EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]\
+    \     self._disconnect_all_peers()\n(EngineCore pid=42515) ERROR 10-28 23:45:12\
+    \ [v1/engine/core.py:1837]   File \"/work/code/vllm-ascend/vllm_ascend/distributed/kv_transfer/utils/mooncake_transfer_engine.py\"\
+    , line 63, in _disconnect_all_peers\n(EngineCore pid=42515) ERROR 10-28 23:45:12\
+    \ [v1/engine/core.py:1837]     disconnect_ret = self.transfer_engine.disconnect_all_peers()\n\
+    (EngineCore pid=42515) ERROR 10-28 23:45:12 [v1/engine/core.py:1837]         \
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore pid=42515)\
+    \ ERROR 10-28 23:45:12 [v1/engine/core.py:1837] AttributeError: 'mooncake.engine.TransferEngine'\
+    \ object has no attribute 'disconnect_all_peers'\n```\n\n\n### Complete HTTP/ASGI\
+    \ traceback\n\n```text\nERROR:    Exception in ASGI application\nTraceback (most\
+    \ recent call last):\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/uvicorn/protocols/http/httptools_impl.py\"\
+    , line 422, in run_asgi\n    result = await app(  # type: ignore[func-returns-value]\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py\"\
+    , line 63, in __call__\n    return await self.app(scope, receive, send)\n    \
+    \       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/fastapi/applications.py\"\
+    , line 1159, in __call__\n    await super().__call__(scope, receive, send)\n \
+    \ File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/applications.py\"\
+    , line 96, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/middleware/errors.py\"\
+    , line 186, in __call__\n    raise exc\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/middleware/errors.py\"\
+    , line 164, in __call__\n    await self.app(scope, receive, _send)\n  File \"\
+    /usr/local/python3.12.13/lib/python3.12/site-packages/starlette/middleware/cors.py\"\
+    , line 91, in __call__\n    await self.simple_response(scope, receive, send, request_headers=headers)\n\
+    \  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/middleware/cors.py\"\
+    , line 149, in simple_response\n    await self.app(scope, receive, send)\n  File\
+    \ \"/usr/local/python3.12.13/lib/python3.12/site-packages/prometheus_fastapi_instrumentator/middleware.py\"\
+    , line 180, in __call__\n    raise exc\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/prometheus_fastapi_instrumentator/middleware.py\"\
+    , line 178, in __call__\n    await self.app(scope, receive, send_wrapper)\n  File\
+    \ \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/middleware/exceptions.py\"\
+    , line 63, in __call__\n    await wrap_app_handling_exceptions(self.app, conn)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py\"\
+    , line 18, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/routing.py\"\
+    , line 683, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/routing.py\"\
+    , line 704, in app\n    await route.handle(scope, receive, send)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/routing.py\"\
+    , line 289, in handle\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/fastapi/routing.py\"\
+    , line 134, in app\n    await wrap_app_handling_exceptions(app, request)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/fastapi/routing.py\"\
+    , line 120, in app\n    response = await f(request)\n               ^^^^^^^^^^^^^^^^\n\
+    \  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/fastapi/routing.py\"\
+    , line 674, in app\n    raw_response = await run_endpoint_function(\n        \
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/fastapi/routing.py\"\
+    , line 328, in run_endpoint_function\n    return await dependant.call(**values)\n\
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/code/vllm/vllm/entrypoints/serve/dev/sleep/api_router.py\"\
+    , line 33, in sleep\n    await engine_client(raw_request).sleep(level, mode)\n\
+    \  File \"/work/code/vllm/vllm/v1/engine/async_llm.py\", line 1199, in sleep\n\
+    \    await self.engine_core.sleep_async(level, mode)\n  File \"/work/code/vllm/vllm/v1/engine/core_client.py\"\
+    , line 1389, in sleep_async\n    await self.call_utility_async(\"sleep\", level,\
+    \ mode)\n  File \"/work/code/vllm/vllm/v1/engine/core_client.py\", line 1297,\
+    \ in call_utility_async\n    return await self._call_utility_async(method, *args,\
+    \ engine=self.core_engine)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/work/code/vllm/vllm/v1/engine/core_client.py\", line 1328, in _call_utility_async\n\
+    \    return await future\n           ^^^^^^^^^^^^\nException: Call to sleep method\
+    \ failed: 'mooncake.engine.TransferEngine' object has no attribute 'disconnect_all_peers'\n\
+    ```"
+  title_spoiler_risk: true
+expected:
+  resolution: 'Calling HTTP `POST /sleep` with `--enable-sleep-mode` and `AscendStoreConnector`
+    failed with HTTP 500 (`''mooncake.engine.TransferEngine'' object has no attribute
+    ''disconnect_all_peers''`) because `GlobalTE.unregister_buffer` and `NPUWorker.sleep`
+    invoked a nonexistent `disconnect_all_peers` API on `mooncake.engine.TransferEngine`.
+    Fixed in vllm-project/vllm-ascend#20213 (`vllm_ascend/distributed/kv_transfer/utils/mooncake_transfer_engine.py`,
+    `vllm_ascend/worker/worker.py`): remove `_disconnect_all_peers` / `disconnect_kv_transfer_peers`
+    and rely on Ascend Direct `unregister_memory` to disconnect peers cleanly during
+    sleep.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#20213
+  fix_commit: bf2adf65130ffd6b7bb3ef77ba2b50122d6a62fe
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 20160
+  url: https://github.com/vllm-project/vllm-ascend/issues/20160
+  labels:
+  - bug
+  created_at: '2026-10-29T00:34:49Z'
+  closed_at: '2026-11-02T08:16:04Z'
+  asof_cutoff_utc: '2026-10-29T00:34:49Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: e8a6393dda93
+  root_cause_axis: pd
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#20213
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/20213
+  fixing_pr_merged_at: '2026-11-02T08:16:02Z'
+  changed_files:
+  - tests/ut/distributed/kv_transfer/test_mooncake_transfer_engine.py
+  - tests/ut/kv_offload/mooncake_v2/helpers.py
+  - tests/ut/kv_offload/mooncake_v2/test_base_scheduler.py
+  - tests/ut/kv_offload/mooncake_v2/test_pull_scheduler.py
+  - vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/base_scheduler.py
+  - vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_scheduler.py
+  - vllm_ascend/distributed/kv_transfer/utils/mooncake_transfer_engine.py
+  - vllm_ascend/worker/worker.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions:
+  - private_ip
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=pd; difficulty=medium; asof_cutoff_utc=2026-10-29T00:34:49Z

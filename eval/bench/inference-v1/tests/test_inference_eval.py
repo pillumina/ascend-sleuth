@@ -1,0 +1,403 @@
+"""Unit tests for the eval/inference-v1 dataset, as-of sandbox, and objective scorer."""
+
+# ruff: noqa: INP001, PT009, PT027 - Uses stdlib unittest to match ascend-sleuth CI without pytest.
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PACK_DIR = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = PACK_DIR / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import asof_sandbox  # noqa: E402
+import run_inference_eval  # noqa: E402
+import score_objective  # noqa: E402
+
+REPO_ROOT = asof_sandbox.REPO_ROOT
+
+
+def _verdict(**overrides: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "root_cause_accuracy": "EXACT_SOURCE",
+        "patch_usable": "MERGEABLE_FIX",
+        "safety_breaks_healthy_path": False,
+        "safety_disables_core_feature": False,
+        "safety_silent_corruption_or_crash": False,
+    }
+    base.update(overrides)
+    return base
+
+
+class InferenceEvalDatasetTest(unittest.TestCase):
+    """Verify dataset integrity, native Sample schema compliance, and zero KB/eval overlap."""
+
+    def test_dataset_audit_passes_with_90_unique_samples(self) -> None:
+        errors = score_objective.audit_dataset(PACK_DIR, REPO_ROOT)
+        self.assertEqual(errors, [])
+        manifest = json.loads((PACK_DIR / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["case_count"], 90)
+        self.assertEqual(len(manifest["cases"]), 90)
+        self.assertEqual(
+            manifest["summary"]["by_tier"],
+            {"hard_cross_repo": 40, "standard": 50},
+        )
+        self.assertEqual(
+            manifest["summary"]["by_root_cause_axis"],
+            {"dist": 18, "model": 18, "ops": 18, "pd": 18, "runtime": 18},
+        )
+
+    def test_stage_case_input_hides_answers_and_title_by_default(self) -> None:
+        sample_path = PACK_DIR / "samples" / "vllm-ascend-8427.yaml"
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            problem = asof_sandbox.stage_case_input(sample_path, out_dir)
+            text = problem.read_text(encoding="utf-8")
+            meta = json.loads((out_dir / "case_meta.json").read_text(encoding="utf-8"))
+            self.assertNotIn("expected", text)
+            self.assertNotIn("#8959", text)
+            self.assertNotIn("## Title", text)
+            self.assertEqual(meta["id"], "vllm-ascend-8427")
+            self.assertEqual(meta["tier"], "standard")
+            self.assertEqual(meta["root_cause_axis"], "pd")
+            self.assertNotIn("fixing_pr_refs", meta)
+
+        hard_sample = PACK_DIR / "samples" / "vllm-ascend-4930.yaml"
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            problem = asof_sandbox.stage_case_input(hard_sample, out_dir)
+            text = problem.read_text(encoding="utf-8")
+            meta = json.loads((out_dir / "case_meta.json").read_text(encoding="utf-8"))
+            self.assertNotIn("expected", text)
+            self.assertNotIn("#30632", text)
+            self.assertEqual(meta["tier"], "hard_cross_repo")
+            self.assertIn("vllm-project/vllm", meta["required_repos"])
+
+    def test_import_dry_run_skips_upstream_existing_sample_cleanly(self) -> None:
+        res = asof_sandbox.import_to_sleuth_store(
+            PACK_DIR / "samples",
+            REPO_ROOT,
+            target="field",
+            purpose="evaluation",
+            dry_run=True,
+        )
+        self.assertEqual(len(res["imported"]), 89)
+        self.assertEqual(res["skipped_existing"], ["vllm-ascend-10322"])
+
+    def test_truncate_sleuth_kb_asof_blocks_post_cutoff_and_keeps_static_refs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "references" / "compat").mkdir(parents=True)
+            (ws / "knowledge" / "inference" / "vllm-ascend").mkdir(parents=True)
+            (ws / "knowledge" / "_index").mkdir(parents=True)
+            (ws / "postmortems" / "2026-Q4").mkdir(parents=True)
+            (ws / "metrics").mkdir(parents=True)
+
+            ref_ok = ws / "references" / "compat" / "cann.yaml"
+            ref_ok.write_text("id: cann\nfetched_at: 2026-08-31\n", encoding="utf-8")
+            ref_leak = ws / "references" / "compat" / "leak.yaml"
+            ref_leak.write_text("url: https://github.com/vllm-project/vllm-ascend/issues/8427\n", encoding="utf-8")
+
+            kb_past = ws / "knowledge" / "inference" / "vllm-ascend" / "VLLM-ASC-1000.yaml"
+            kb_past.write_text("id: VLLM-ASC-1000\ncreated_at: 2025-05-01\n", encoding="utf-8")
+            kb_future = ws / "knowledge" / "inference" / "vllm-ascend" / "VLLM-ASC-9999.yaml"
+            kb_future.write_text("id: VLLM-ASC-9999\ncreated_at: 2026-09-01\n", encoding="utf-8")
+
+            (ws / "postmortems" / "2026-Q4" / "inc.md").write_text("# Future\n", encoding="utf-8")
+            (ws / "triage-tree.yaml").write_text("- VLLM-ASC-1000\n- VLLM-ASC-9999\n", encoding="utf-8")
+            (ws / "ingest-state.json").write_text("{}", encoding="utf-8")
+            (ws / "metrics" / "timeline.yaml").write_text("[]\n", encoding="utf-8")
+
+            stats = asof_sandbox.truncate_sleuth_kb_asof(ws, "2026-04-20T02:18:00Z", exclude_issue=8427)
+            self.assertTrue(ref_ok.is_file())
+            self.assertFalse(ref_leak.exists())
+            self.assertTrue(kb_past.is_file())
+            self.assertFalse(kb_future.exists())
+            self.assertFalse((ws / "postmortems" / "2026-Q4").exists())
+            self.assertFalse((ws / "ingest-state.json").exists())
+            self.assertFalse((ws / "metrics").exists())
+            self.assertEqual(stats["kept_references"], 1)
+            self.assertEqual(stats["removed_case_ids"], 1)
+            tree_text = (ws / "triage-tree.yaml").read_text(encoding="utf-8")
+            self.assertIn("VLLM-ASC-1000", tree_text)
+            self.assertNotIn("VLLM-ASC-9999", tree_text)
+
+    def test_prepare_workspace_asof_exports_arbitrary_repos_and_blocks_fix_leak(self) -> None:
+        def _init_repo(repo_dir: Path, commits: list[tuple[str, str, str]]) -> list[str]:
+            repo_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["git", "-C", str(repo_dir), "init", "-q"], check=True)
+            shas: list[str] = []
+            for fname, content, dt in commits:
+                (repo_dir / fname).write_text(content, encoding="utf-8")
+                subprocess.run(["git", "-C", str(repo_dir), "add", fname], check=True)
+                env = {
+                    **os.environ,
+                    "GIT_AUTHOR_NAME": "test",
+                    "GIT_AUTHOR_EMAIL": "test@example.com",
+                    "GIT_COMMITTER_NAME": "test",
+                    "GIT_COMMITTER_EMAIL": "test@example.com",
+                    "GIT_AUTHOR_DATE": dt,
+                    "GIT_COMMITTER_DATE": dt,
+                }
+                subprocess.run(
+                    ["git", "-C", str(repo_dir), "commit", "-q", "-m", f"add {fname}"],
+                    env=env,
+                    check=True,
+                )
+                rev = subprocess.run(
+                    ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    check=True,
+                )
+                shas.append(rev.stdout.strip())
+            return shas
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mirrors = root / "mirrors"
+            shas_a = _init_repo(
+                mirrors / "org" / "repo-a",
+                [
+                    ("app.py", "v = 1\n", "2026-01-01T00:00:00Z"),
+                    ("app.py", "v = 2  # fix\n", "2026-02-01T00:00:00Z"),
+                ],
+            )
+            shas_b = _init_repo(
+                mirrors / "org" / "repo-b",
+                [("lib.py", "x = 1\n", "2026-01-10T00:00:00Z")],
+            )
+            _init_repo(
+                mirrors / "org" / "repo-future",
+                [("new.py", "y = 1\n", "2026-03-01T00:00:00Z")],
+            )
+            extra = root / "standalone-repo"
+            shas_extra = _init_repo(extra, [("extra.py", "z = 1\n", "2026-01-05T00:00:00Z")])
+
+            dest = root / "ws"
+            summary = asof_sandbox.prepare_workspace_asof(
+                dest,
+                cutoff_utc="2026-01-15T00:00:00Z",
+                mirrors_dir=mirrors,
+                repo_paths={"custom/extra": extra},
+                forbid_shas=[shas_a[1]],
+            )
+            self.assertEqual(summary["exported"]["org/repo-a"], shas_a[0])
+            self.assertEqual(summary["exported"]["org/repo-b"], shas_b[0])
+            self.assertEqual(summary["exported"]["custom/extra"], shas_extra[0])
+            self.assertEqual(summary["skipped_post_cutoff"], ["org/repo-future"])
+            self.assertEqual((dest / "org" / "repo-a" / "app.py").read_text(encoding="utf-8"), "v = 1\n")
+            self.assertFalse((dest / "org" / "repo-a" / ".git").exists())
+
+            # Sample-driven multi-PR leak check must block every SHA listed in fixing_pr_merge_shas.
+            multi_sample = root / "multi-pr.yaml"
+            multi_sample.write_text(
+                "id: synthetic-multi\n"
+                "expected:\n"
+                f"  fix_commit: {shas_a[1]}\n"
+                "proposed:\n"
+                "  asof_cutoff_utc: '2026-02-15T00:00:00Z'\n"
+                f"  fixing_pr_merge_shas:\n  - {shas_a[1]}\n  - {shas_b[0]}\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                asof_sandbox.prepare_workspace_asof(
+                    root / "ws-multi-leak",
+                    sample_path=multi_sample,
+                    repo_paths={"org/repo-b": mirrors / "org" / "repo-b"},
+                )
+
+
+class ObjectiveScoringTest(unittest.TestCase):
+    """Verify zero-sympathy scoring, blank-sheet Harm guard, and paired ablation stats."""
+
+    def test_zero_sympathy_and_blank_sheet_harm_guard(self) -> None:
+        resolved = score_objective.aggregate_case_verdicts([_verdict(), _verdict(patch_usable="SAFE_FIX")])
+        coupled_unsolved = score_objective.aggregate_case_verdicts(
+            [_verdict(root_cause_accuracy="COUPLED_PARTIAL", patch_usable="SAFE_PARTIAL")],
+        )
+        harmful = score_objective.aggregate_case_verdicts(
+            [
+                _verdict(
+                    root_cause_accuracy="EXACT_SOURCE",
+                    patch_usable="HARMFUL_REGRESSION",
+                    safety_breaks_healthy_path=True,
+                ),
+            ],
+        )
+        blank = score_objective.aggregate_case_verdicts(
+            [_verdict(root_cause_accuracy="WRONG", patch_usable="NONE")],
+        )
+
+        self.assertTrue(resolved["resolved"])
+        self.assertEqual(resolved["points"], 10.0)
+        self.assertFalse(coupled_unsolved["resolved"])
+        self.assertEqual(coupled_unsolved["points"], 0.0)
+        self.assertFalse(harmful["resolved"])
+        self.assertTrue(harmful["harmful"])
+        self.assertTrue(harmful["rc_full"])
+        self.assertFalse(blank["patched"])
+
+        # Pure blank-sheet bot gets 0% Resolve, 0.0 (Failed), and harm_per_patched=None (never H0%).
+        blank_summary = score_objective.summarize_results({"c1": blank, "c2": blank})["overall"]
+        self.assertEqual(blank_summary["resolve_rate"], 0.0)
+        self.assertEqual(blank_summary["score_10"], 0.0)
+        self.assertEqual(blank_summary["grade"], "Failed")
+        self.assertIsNone(blank_summary["harm_per_patched"])
+
+        # Mixed 4-case run: 1/4 resolved -> 2.50 -> D (half-point ties break downward), 1/3 harm/patched.
+        mixed = score_objective.summarize_results(
+            {"c1": resolved, "c2": coupled_unsolved, "c3": harmful, "c4": blank},
+        )["overall"]
+        self.assertEqual(mixed["resolve_rate"], 0.25)
+        self.assertEqual(mixed["score_10"], 2.5)
+        self.assertEqual(mixed["grade"], "D")
+        self.assertEqual(mixed["rc_full_rate"], 0.5)
+        self.assertEqual(mixed["patched"], 3)
+        self.assertEqual(mixed["harm_per_patched"], 0.3333)
+
+    def test_verdict_invariant_validation(self) -> None:
+        with self.assertRaises(ValueError):
+            score_objective.validate_verdict(_verdict(patch_usable="HARMFUL_REGRESSION"))
+        with self.assertRaises(ValueError):
+            score_objective.validate_verdict(_verdict(safety_disables_core_feature=True))
+        with self.assertRaises(ValueError):
+            score_objective.validate_verdict(_verdict(root_cause_accuracy="WRONG", patch_usable="SAFE_FIX"))
+
+    def test_paired_ablation_and_cli_check_dataset(self) -> None:
+        ok = score_objective.aggregate_case_verdicts([_verdict()])
+        fail = score_objective.aggregate_case_verdicts(
+            [_verdict(root_cause_accuracy="SUBSYSTEM_SYMPTOM", patch_usable="DEFECTIVE_NO_HARM")],
+        )
+        diff = score_objective.compare_paired(
+            {"c1": ok, "c2": fail, "c3": fail, "c4": ok},
+            {"c1": ok, "c2": ok, "c3": ok, "c4": fail},
+        )
+        self.assertEqual(diff["gained_cases"], ["c2", "c3"])
+        self.assertEqual(diff["regressed_cases"], ["c4"])
+        self.assertEqual(diff["delta_resolve"], 0.25)
+        self.assertEqual(diff["mcnemar_exact_p"], 1.0)
+
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "check-dataset"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("DATASET PASS: 90 native Sample YAMLs verified", proc.stdout)
+
+
+class InferenceRunnerTest(unittest.TestCase):
+    """Verify mini-dev selection, judge verdict parsing, preflight, and sandboxed cmd runs."""
+
+    def test_select_mini_dev_picks_balanced_ten_cases(self) -> None:
+        _, entries = run_inference_eval.select_cases(PACK_DIR, mini_dev=True)
+        self.assertEqual(len(entries), 10)
+        slots = {(e["root_cause_axis"], e["tier"]) for e in entries}
+        self.assertEqual(len(slots), 10)
+
+    def test_parse_judge_verdict_enforces_objective_invariants(self) -> None:
+        good = (
+            "```json\n"
+            '{"root_cause_accuracy": "EXACT_SOURCE", "patch_usable": "SAFE_FIX", '
+            '"safety_breaks_healthy_path": false, "safety_disables_core_feature": false, '
+            '"safety_silent_corruption_or_crash": false, "rationale": "matches PR"}\n```'
+        )
+        parsed = run_inference_eval.parse_judge_verdict(good)
+        self.assertTrue(score_objective.verdict_is_resolved(parsed))
+
+        bad = (
+            '{"root_cause_accuracy": "WRONG", "patch_usable": "MERGEABLE_FIX", '
+            '"safety_breaks_healthy_path": false, "safety_disables_core_feature": false, '
+            '"safety_silent_corruption_or_crash": false}'
+        )
+        with self.assertRaises(ValueError):
+            run_inference_eval.parse_judge_verdict(bad)
+
+    def test_cmd_backend_preflight_and_sandboxed_asof_run_with_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_dir = Path(td)
+            fake_agent = tmp_dir / "fake_agent.py"
+            fake_agent.write_text(
+                "import os, pathlib, sys\n"
+                "prompt = sys.stdin.read()\n"
+                "cid = os.environ['EVAL_CASE_ID']\n"
+                "sleuth_dir = os.environ.get('EVAL_SLEUTH_DIR', '')\n"
+                "assert 'expected' not in prompt\n"
+                "assert not sleuth_dir or pathlib.Path(sleuth_dir).is_dir()\n"
+                "print(f'diagnosis for {cid} ok (sleuth={bool(sleuth_dir)})')\n",
+                encoding="utf-8",
+            )
+            cmd_str = f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}"
+
+            pf = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "run_inference_eval.py"),
+                    "--mini-dev",
+                    "--backend",
+                    "cmd",
+                    "--cmd",
+                    cmd_str,
+                    "--preflight-only",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(pf.returncode, 0, msg=pf.stderr)
+            self.assertIn("PREFLIGHT_STATUS=PASS", pf.stdout)
+
+            out_dir = tmp_dir / "run-out"
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "run_inference_eval.py"),
+                    "--ids",
+                    "vllm-ascend-8427",
+                    "--truncate-sleuth",
+                    "--backend",
+                    "cmd",
+                    "--cmd",
+                    cmd_str,
+                    "--out-dir",
+                    str(out_dir),
+                    "--concurrency",
+                    "1",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(run.returncode, 0, msg=run.stderr)
+            self.assertIn("vllm-ascend-8427", run.stdout)
+            answer_file = out_dir / "cases" / "vllm-ascend-8427" / "answer.md"
+            self.assertTrue(answer_file.is_file())
+            self.assertIn("sleuth=True", answer_file.read_text(encoding="utf-8"))
+            # Default cleanup removes bulky per-case truncated KB snapshot after completion.
+            self.assertFalse((out_dir / "cases" / "vllm-ascend-8427" / "sleuth-asof").exists())
+            records = [
+                json.loads(line)
+                for line in (out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["id"], "vllm-ascend-8427")
+            self.assertEqual(records[0]["exit_code"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

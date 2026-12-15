@@ -1,0 +1,275 @@
+id: vllm-ascend-18941
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/18941
+input:
+  title: '[Bug]: Untracked memory causes KV cache severely compressed for Gemma-4-31B
+    on Ascend NPU'
+  body: "### Your current environment\n\n**Environment:**\n- OS: openEuler 24.03 (LTS-SP4),\
+    \ aarch64\n- Python: 3.12.13\n- vLLM: 0.30.0+empty (editable install)\n- vllm-ascend:\
+    \ 0.30.0rc2 (editable install)\n- PyTorch: 2.10.0+cpu\n- torch-npu: 2.10.0.post7\n\
+    - CANN: 9.2.0\n- Triton: 3.6.0\n- Triton-Ascend: 3.6.0+dev20260923230212\n- transformers:\
+    \ 5.14.1\n- NPU: 8x Ascend950DT, 96 GiB HBM each\n- npu-smi: 25.1.rc2\n- SOC:\
+    \ ascend950\n- TP: 2 (using NPU 6-7)\n\n\n+------------------------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.1.rc2                                 Version: 25.1.rc2         \
+    \                                      |\n+--------+------------------+---------------+----------------------------------------------------------------------+\n\
+    | NPU ID | Name             | Health        | Power(W)              Temp(C)  \
+    \                Hugepages-Usage(page) |\n|        |                  | Bus-Id\
+    \        | NPU Util(%)           Memory-Usage(MB)         HBM-Usage(MB)      \
+    \   |\n+========+==================+===============+======================================================================+\n\
+    | 0      | Ascend950DT      | OK            | 386.2                 53       \
+    \                0     / 0             |\n|        |                  | NA   \
+    \         | 0                     0     / 0                4743  / 98304     \
+    \    |\n+========+==================+===============+======================================================================+\n\
+    | 1      | Ascend950DT      | OK            | 395.0                 52       \
+    \                0     / 0             |\n|        |                  | NA   \
+    \         | 0                     0     / 0                4742  / 98304     \
+    \    |\n+========+==================+===============+======================================================================+\n\
+    | 2      | Ascend950DT      | OK            | 397.4                 54       \
+    \                0     / 0             |\n|        |                  | NA   \
+    \         | 0                     0     / 0                4743  / 98304     \
+    \    |\n+========+==================+===============+======================================================================+\n\
+    | 3      | Ascend950DT      | OK            | 389.4                 55       \
+    \                0     / 0                4746  / 98304         |\n+========+==================+===============+======================================================================+\n\
+    | 4      | Ascend950DT      | OK            | 392.9                 54       \
+    \                0     / 0                4776  / 98304         |\n+========+==================+===============+======================================================================+\n\
+    | 5      | Ascend950DT      | OK            | 399.4                 56       \
+    \                0     / 0                4775  / 98304         |\n+========+==================+===============+======================================================================+\n\
+    | 6      | Ascend950DT      | OK            | 396.8                 52       \
+    \                0     / 0                94997 / 98304         |\n+========+==================+===============+======================================================================+\n\
+    | 7      | Ascend950DT      | OK            | 397.1                 55       \
+    \                0     / 0                94712 / 98304         |\n+========+==================+===============+======================================================================+\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.2.0\nASCEND_HOME_PATH=/usr/local/Ascend/cann-9.2.0\n\
+    ASCEND_OPP_PATH=/usr/local/Ascend/cann-9.2.0/opp\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.2.0\n\
+    ASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\nATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\n\
+    CANN_VERSION=9.2.0\nCMAKE_PREFIX_PATH=/usr/local/Ascend/cann-9.2.0/toolkit/tools/tikicpulib/lib/cmake:/usr/local/Ascend/cann-9.2.0/lib64/cmake\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/cann-9.2.0/lib64:...:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:...\n\
+    PYTHONPATH=/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:...\n\
+    SOC_VERSION=ascend950\nTOOLCHAIN_HOME=/usr/local/Ascend/cann-9.2.0/toolkit\n```\n\
+    Package                                  Version                 Editable project\
+    \ location\n---------------------------------------- ----------------------- ---------------------------\n\
+    absl-py                                  2.5.0\nagent-detector               \
+    \            2.0.0\naiofiles                                 25.1.0\naiohappyeyeballs\
+    \                         2.7.1\naiohttp                                  3.14.5\n\
+    aiosignal                                1.4.0\nannotated-doc                \
+    \            0.0.5\nannotated-types                          0.8.0\nanthropic\
+    \                                1.13.0\nanyio                               \
+    \     4.15.1\napache-tvm-ffi                           0.1.14.post1\narctic_inference\
+    \                         0.1.1\nasc_op_compile_base                      0.1.0\n\
+    asc_opc_tool                             0.1.0\nastor                        \
+    \            0.8.1\nattrs                                    24.2.0\nauto_tune\
+    \                                0.1.0\nav                                   \
+    \    19.0.1\nbatch_invariant_ops                      1.0.0\nblake3          \
+    \                         1.0.11\nblinker                                  1.9.0\n\
+    cachetools                               7.2.1\ncann_ops_nn                  \
+    \            1.0.1\ncann_ops_transformer                     1.0.0\ncannsim  \
+    \                                0.1.0\ncbor2                                \
+    \    6.1.5\ncertifi                                  2026.7.22\ncffi         \
+    \                            2.1.1\ncharset-normalizer                       3.5.2\n\
+    click                                    8.5.0\ncloudpickle                  \
+    \            3.1.2\ncmake                                    4.4.4\ncompressed-tensors\
+    \                       0.17.0\nconcurrent-log-handler                   0.9.30\n\
+    cryptography                             50.0.2\nCython                      \
+    \             3.3.0\ndataflow                                 0.0.1\ndecorator\
+    \                                5.1.1\ndepyf                                \
+    \    0.20.0\ndetect-installer                         0.2.1\ndill            \
+    \                         0.4.1\ndnspython                                2.9.0\n\
+    docstring_parser                         0.18.0\neinops                      \
+    \             0.8.2\nemail-validator                          2.3.0\nes_cv   \
+    \                                 1.0.0\nes_hccl                             \
+    \     1.0.0\nes_math                                  1.0.0\nes_nn           \
+    \                         1.0.0\nes_transformer                           1.0.0\n\
+    execnet                                  2.1.2\nfastapi                      \
+    \            0.123.10\nfastapi-cli                              0.0.32\nfastapi-cloud-cli\
+    \                        0.26.0\nfastar                                   0.12.0\n\
+    fastokens                                0.2.0\nfilelock                     \
+    \            4.1.1\nflash-linear-attention-npu-a5            26.9.1+deva4a7958\n\
+    Flask                                    3.1.3\nfrozenlist                   \
+    \            1.8.0\nfsspec                                   2026.9.0\nge-py \
+    \                                   0.0.1\nge-py-custom-op-bridge            \
+    \       0.0.1\nge-py-pass-bridge                        0.0.1\nge-py-runtime-native\
+    \                     0.0.1\ngoogleapis-common-protos                 1.75.5\n\
+    grpcio                                   1.84.0\nh11                         \
+    \             0.16.0\nh2                                       4.4.1\nhccl   \
+    \                                  0.1.0\nhf-xet                             \
+    \      1.7.0\nhixl                                     0.0.1\nhpack          \
+    \                          4.2.0\nhttpcore                                 1.0.9\n\
+    httpcore2                                2.13.1\nhttptools                   \
+    \             0.9.0\nhttpx                                    0.28.1\nhttpx2 \
+    \                                  2.13.1\nhuggingface_hub                   \
+    \       1.33.0\nHypercorn                                0.18.0\nhyperframe  \
+    \                             6.1.0\nidna                                    \
+    \ 3.20\nijson                                    3.6.0\niniconfig            \
+    \                    2.3.1\ninteregular                              0.3.3\nitsdangerous\
+    \                             2.2.0\nJinja2                                  \
+    \ 3.1.6\njiter                                    0.17.0\njmespath           \
+    \                      1.0.0\njsonschema                               4.26.0\n\
+    jsonschema-specifications                2025.9.1\nlark                      \
+    \               1.2.2\nllguidance                               1.7.6\nllm_datadist\
+    \                             0.0.1\nllm_datadist_v1                         \
+    \ 0.0.1\nllvmlite                                 0.50.0\nlm-format-enforcer \
+    \                      0.11.3\nloguru                                   0.7.3\n\
+    markdown-it-py                           4.2.0\nMarkupSafe                   \
+    \            3.0.4\nmcp                                      2.3.0\nmcp-types\
+    \                                2.3.0\nmdurl                                \
+    \    0.1.2\nmemcache_hybrid                          1.3.0\nmemfabric_hybrid \
+    \                        1.3.0\nmindstudio-kl                            26.2.0\n\
+    mindstudio-kpp                           26.2.0\nmindstudio-opgen            \
+    \             26.2.0\nmindstudio-opst                          26.0.0\nmistral_common\
+    \                           1.12.0\nmodel-hosting-container-standards        0.1.16\n\
+    modelscope                               1.37.1\nmooncake-transfer-engine-npu\
+    \             0.3.11.post1\nmpmath                                   1.3.0\nms_service_profiler\
+    \                      26.0.0\nmsboost                                  26.2.0\n\
+    msgpack                                  1.2.3\nmsgspec                      \
+    \            0.22.0\nmsobjdump                                0.1.0\nmspti   \
+    \                                 26.2.0\nmultidict                          \
+    \      7.1.0\nnetworkx                                 3.7\nninja            \
+    \                        1.13.2\nnumba                                    0.68.0\n\
+    numpy                                    1.26.4\nop_compile_tool             \
+    \             0.1.0\nopc_tool                                 0.1.0\nopenai  \
+    \                                 3.29.0\nopenai-harmony                     \
+    \      0.0.8\nopencv-python-headless                   5.0.0.93\nopentelemetry-api\
+    \                        (check full list)\npillow                           \
+    \        (check full list)\npip                                      (check full\
+    \ list)\nprotobuf                                 (check full list)\npsutil  \
+    \                                 (check full list)\npy-cpuinfo              \
+    \                 (check full list)\npydantic                                \
+    \ (check full list)\npydantic-core                            (check full list)\n\
+    PyYAML                                   (check full list)\nray              \
+    \                        (check full list)\nregex                            \
+    \        (check full list)\nrequests                                 (check full\
+    \ list)\nrich                                     (check full list)\nsafetensors\
+    \                              (check full list)\nscipy                      \
+    \              (check full list)\nsentencepiece                            (check\
+    \ full list)\nsetuptools                               (check full list)\nsix\
+    \                                      (check full list)\nsniffio            \
+    \                      (check full list)\nsortedcontainers                   \
+    \      (check full list)\nstarlette                                (check full\
+    \ list)\nsuperkernel                              0.1.0\nsupervisor          \
+    \                     4.3.0\nsympy                                    1.14.0\n\
+    te                                       0.4.0\ntiktoken                     \
+    \            0.14.0\ntokenizers                               0.22.2\ntorch  \
+    \                                  2.10.0+cpu\ntorch_npu                     \
+    \           2.10.0.post7\ntorchaudio                               2.10.0+cpu\n\
+    torchvision                              0.25.0+cpu\ntqdm                    \
+    \                 4.70.1\ntransformers                             5.14.1\ntriton\
+    \                                   3.6.0\ntriton_ascend                     \
+    \       3.6.0+dev20260923230212\ntruststore                               0.10.4\n\
+    typer                                    0.27.3\ntyping_extensions           \
+    \             4.16.0\ntyping-inspection                        0.4.4\nurllib3\
+    \                                  2.8.0\nuvicorn                            \
+    \      0.54.0\nuvloop                                   0.23.0\nvcs-versioning\
+    \                           2.6.0\nvllm                                     0.30.0+empty\
+    \            /vllm-workspace/vllm\nvllm_ascend                              0.30.0rc2\
+    \               /vllm-workspace/vllm-ascend\nwatchfiles                      \
+    \         1.3.0\nwebsockets                               17.2\nWerkzeug     \
+    \                            3.1.9\nwheel                                    0.48.0\n\
+    wsproto                                  1.3.2\nxgrammar                     \
+    \            0.2.8\nyarl                                     1.25.1\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\n## Problem\n\nWhen serving Gemma-4-31B-it-MXFP8\
+    \ with TP=2 on Ascend NPU, vLLM reports:\n\n```\nCurrent KV cache memory: 10.84\
+    \ GiB.\n```\n\nFor comparison, Qwen2.5-32B-MXFP8 under the **same hardware, same\
+    \ quantization, same TP=2** reports:\n\n```\nCurrent KV cache memory: 66.57 GiB.\n\
+    ```\n\nThe KV cache for Gemma-4-31B is only **16%** of Qwen2.5-32B's, despite\
+    \ both models being ~32B parameters with MXFP8 quantization on the same NPU hardware.\
+    \ This results in prefix cache hit rate of **0.34%** (Gemma) vs **43.1%** (Qwen).\n\
+    \n---\n\n## Verified Facts\n\nAll data below is directly extracted from server\
+    \ logs, npu-smi output, and /metrics endpoint on the test node. No estimation\
+    \ or simulation.\n\n### Fact 1: KV cache is 10.84 GiB (from vLLM server.log)\n\
+    \n**Gemma-4-31B MXFP8 TP=2 server.log:**\n```\n[worker.py:920] Free memory on\
+    \ device (91.08/91.75 GiB) on startup.\nDesired GPU memory utilization is (0.92,\
+    \ 84.41 GiB).\nActual usage: 17.58 GiB for weights, 1.16 GiB for peak activation,\n\
+    0.62 GiB for non-torch memory, 0.73 GiB for NPU graph memory.\nCurrent KV cache\
+    \ memory: 10.84 GiB.\nAfter warmup: torch reserved memory 83.68 GiB, torch allocated\
+    \ memory 82.7 GiB.\n```\n\n**Qwen2.5-32B MXFP8 TP=2 server.log (same hardware,\
+    \ same config):**\n```\n[worker.py:920] Free memory on device (91.08/91.75 GiB)\
+    \ on startup.\nDesired GPU memory utilization is (0.92, 84.41 GiB).\nActual usage:\
+    \ 16.46 GiB for weights, 0.84 GiB for peak activation,\n0.53 GiB for non-torch\
+    \ memory, 0.27 GiB for NPU graph memory.\nCurrent KV cache memory: 66.57 GiB.\n\
+    After warmup: torch reserved memory 83.37 GiB, torch allocated memory 83.11 GiB.\n\
+    ```\n\n### Fact 2: Untracked memory = 52.75 GiB (by subtraction from log values)\n\
+    \nFrom Gemma's own log values:\n\n```\ntorch reserved memory:    83.68 GiB\n \
+    \ - weights:              17.58 GiB\n  - peak activation:       1.16 GiB\n  -\
+    \ non-torch memory:      0.62 GiB\n  - NPU graph memory:      0.73 GiB\n  - KV\
+    \ cache:             10.84 GiB\n  = tracked total:       30.93 GiB\n\nUntracked\
+    \ = 83.68 - 30.93 = 52.75 GiB\n```\n\nFor Qwen, the same calculation balances:\n\
+    \n```\ntorch reserved memory:    83.37 GiB\n  - weights:              16.46 GiB\n\
+    \  - peak activation:       0.84 GiB\n  - non-torch memory:      0.53 GiB\n  -\
+    \ NPU graph memory:      0.27 GiB\n  - KV cache:             66.57 GiB\n  = tracked\
+    \ total:       84.67 GiB\n\nUntracked = 83.37 - 84.67 = -1.30 GiB ≈ 0  (balanced)\n\
+    ```\n\n**The 52.75 GiB gap is not visible in any vLLM profiling output.** It is\
+    \ only derivable by subtracting tracked components from `torch reserved memory`.\n\
+    \n### Fact 3: TRITON_ATTN backend is forced (from server.log)\n\n```\nINFO [config.py:252]\
+    \ Gemma4 model has heterogeneous head dimensions\n  {'sliding_attention': 256,\
+    \ 'full_attention': 512}.\n  FA4 not available, forcing TRITON_ATTN backend.\n\
+    ```\n\nQwen2.5-32B has no such log entry — it uses standard attention backend.\n\
+    \n### Fact 4: /metrics confirms KV cache capacity (from metrics endpoint)\n\n\
+    | Metric | Gemma-4-31B | Qwen2.5-32B |\n|--------|-------------|-------------|\n\
+    | block_size | 128 | 128 |\n| num_gpu_blocks | 1,110 | — |\n| kv_cache_size_tokens\
+    \ | 44,738 | ~545,280 |\n| enable_prefix_caching | True | True |\n| Prefix cache\
+    \ hit rate | **0.34%** | **43.1%** |\n\n### Fact 5: npu-smi confirms actual HBM\
+    \ usage (from npu-smi info)\n\n```\nNPU 2: 92,609/98,304 MB, PID 2180691 (VLLMWorker_TP,\
+    \ 87,830 MB)\nNPU 3: 92,612/98,304 MB, PID 2184897 (VLLMWorker_TP, 87,830 MB)\n\
+    ```\n\nActual per-card usage: **87,830 MB (85.77 GiB)**, exceeding vLLM's budget\
+    \ of 84.41 GiB by 1.36 GiB.\n\n### Fact 6: vLLM self-confirms KV cache limit (from\
+    \ startup error log)\n\nWhen setting `max_model_len=150000`, vLLM rejects startup:\n\
+    \n```\nValueError: To serve at least one request with the model's max seq len\
+    \ (150000),\n(12.41 GiB KV cache is needed, which is larger than the available\
+    \ KV cache memory (10.83 GiB).\nBased on the available memory, the estimated maximum\
+    \ model length is 108544.\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Gemma-4-31B suffered severely compressed KV cache capacity on Ascend
+    Model Runner V2 because ordinary full/sliding attention groups used private per-layer
+    allocations while upstream vLLM''s standardized planner budgeted for overlapping
+    groups in one physical pool, leaving memory mis-accounted. Fixed in vllm-project/vllm-ascend#19264
+    (`vllm_ascend/worker/v2/attn_utils.py`, `worker.py`): restore accurate multi-group
+    KV cache memory scaling/accounting for Gemma-4 on Model Runner V2.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#19264
+  fix_commit: 9df8e7fcb0733e52e7a6b4d37aaf95bd00fd8964
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 18941
+  url: https://github.com/vllm-project/vllm-ascend/issues/18941
+  labels:
+  - bug
+  created_at: '2026-10-16T02:45:37Z'
+  closed_at: null
+  asof_cutoff_utc: '2026-10-16T02:45:37Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: b61c9b207f72
+  root_cause_axis: model
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#19264
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/19264
+  fixing_pr_merged_at: '2026-10-22T07:38:12Z'
+  changed_files:
+  - release_notes/fragments/19264.yaml
+  - tests/ut/worker/test_full_sliding_kv_cache.py
+  - vllm_ascend/worker/v2/attn_utils.py
+  - vllm_ascend/worker/worker.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=hard; asof_cutoff_utc=2026-10-16T02:45:37Z

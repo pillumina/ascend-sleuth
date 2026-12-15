@@ -1,0 +1,379 @@
+id: vllm-ascend-16234
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/16234
+input:
+  title: '[Bug]: nightly-releases-v0.24.0rc-a3部署MiniMax M3长稳运行崩溃'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nA3单机部署，部署脚本：export HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\nvllm serve ${WEIGHT_PATH}\
+    \ \\\n--served-model-name minimax-m3 \\\n--trust-remote-code \\\n--max-model-len\
+    \ 131072 \\\n--tensor-parallel-size 8 \\\n--data-parallel-size 2 --api_server_count\
+    \ 1 \\\n--max-num-batched-tokens 32768 \\\n--long-prefill-token-threshold 4096\
+    \ \\\n--enable-expert-parallel \\\n--max-num-seqs 32 \\\n--distributed_executor_backend\
+    \ \"mp\" \\\n--gpu-memory-utilization 0.92 \\\n--reasoning-parser minimax_m3 \\\
+    \n--limit-mm-per-prompt '{\"image\":1,\"video\":0}' \\\n--speculative-config '{\"\
+    model\":\"${EAGLE3_WEIGHT_PATH}\", \"method\":\"eagle3\", \"num_speculative_tokens\"\
+    :3}' \\\n--compilation-config '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}' \\\n\
+    --additional-config '{\n    \"enable_cpu_binding\": true,\n    \"ascend_compilation_config\"\
+    : {\n      \"enable_static_kernel\": true,\n      \"fuse_norm_quant\": false\n\
+    \    },\n    \"multistream_overlap_shared_expert\": true,\n    \"enable_shared_expert_dp\"\
+    : true,\n    \"weight_nz_mode\": 2,\n    \"enable_flashcomm1\": true,\n    \"\
+    enable_reduce_sample\": true\n}' \\\n--port 11223 > ${LOG_PATH} 2>&1 &\n```\n\n\
+    </details>\n\n\n### \U0001F41B Describe the bug\n\nvllm框架侧报错：WorkerProc hit an\
+    \ exception.\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \ Traceback (most recent call last):\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 992, in worker_busy_loop\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     output = func(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]             \
+    \ ^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\"\
+    , line 351, in execute_model\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.worker.execute_model(scheduler_output)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 632, in execute_model\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     output = self.model_runner.execute_model(scheduler_output,\
+    \ intermediate_tensors)\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/utils/_contextlib.py\"\
+    , line 124, in decorate_context\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     return func(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2365, in execute_model\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     hidden_states = self._model_forward(\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]             \
+    \        ^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2932, in _model_forward\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     hidden_states = run_model()\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]             \
+    \        ^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/compilation/acl_graph.py\"\
+    , line 145, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.runnable(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1776, in _wrapped_call_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     return self._call_impl(*args, **kwargs)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1787, in _call_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return forward_call(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/models/minimax_m3/minimax_m3_vl.py\"\
+    , line 340, in forward\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.language_model(\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1776, in _wrapped_call_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     return self._call_impl(*args, **kwargs)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1787, in _call_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return forward_call(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/models/minimax_m3/minimax_m3.py\"\
+    , line 1146, in forward\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     hidden_states = self.model(input_ids, positions,\
+    \ intermediate_tensors, inputs_embeds)\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR\
+    \ 08-27 08:35:04 [multiproc_executor.py:1000]                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\", line 520, in\
+    \ __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \     return self.aot_compiled_fn(self, *args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_dynamo/aot_compile.py\"\
+    , line 124, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.fn(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/models/minimax_m3/minimax_m3.py\"\
+    , line 864, in forward\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     def forward(\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm/vllm/compilation/caching.py\"\
+    , line 217, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.optimized_call(*args, **kwargs)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"<string>\", line\
+    \ 5, in execution_fn\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/piecewise_backend.py\", line\
+    \ 380, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \     return range_entry.runnable(*args)\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR\
+    \ 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch_npu/dynamo/npugraph_ex/npu_fx_compiler.py\"\
+    , line 507, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     gm_result = self.run_kernel(*args, **kwargs)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"<string>\", line\
+    \ 3534, in kernel\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch_npu/dynamo/npugraph_ex/_acl_concrete_graph/acl_graph.py\"\
+    , line 823, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.fx_run_eagerly(*args, **kwargs)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch_npu/dynamo/npugraph_ex/_acl_concrete_graph/acl_graph.py\"\
+    , line 894, in fx_run_eagerly\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.fx_forward(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"<string>\", line 1512, in forward\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\"\
+    , line 819, in __call__\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self._op(*args, **kwargs)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm/vllm/model_executor/layers/fused_moe/runner/moe_runner.py\"\
+    , line 161, in _moe_forward_shared\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     return layer._forward_impl(\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 875, in _forward_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     return self.shared_forward_impl(hidden_states,\
+    \ router_logits)\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 839, in shared_forward_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     fused_moe_results = self.no_shared_forward_impl(\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 647, in no_shared_forward_impl\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR\
+    \ 08-27 08:35:04 [multiproc_executor.py:1000]     fused_experts_results: FusedExpertsResult\
+    \ = self._quant_method.apply(\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]                                               \
+    \  ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/quantization/method_adapters.py\"\
+    , line 280, in apply\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \     return self.quant_method.apply(\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR\
+    \ 08-27 08:35:04 [multiproc_executor.py:1000]            ^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/quantization/methods/w8a8_dynamic.py\"\
+    , line 315, in apply\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \     final_hidden_states = moe_comm_method.fused_experts(\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]             \
+    \              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/moe_comm_method.py\"\
+    , line 150, in fused_experts\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     token_dispatch_output = self.token_dispatcher.token_dispatch(token_dispatch_input=token_dispatch_input)\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/token_dispatcher.py\"\
+    , line 495, in token_dispatch\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     ) = self._dispatch_preprocess(hidden_states,\
+    \ topk_ids)\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/token_dispatcher.py\"\
+    , line 572, in _dispatch_preprocess\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27\
+    \ 08:35:04 [multiproc_executor.py:1000]     ) = self._preprocess(topk_ids)\n(Worker_DP0_TP0_EP0\
+    \ pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]         ^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe/token_dispatcher.py\"\
+    , line 623, in _preprocess\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]     global_input_tokens_local_experts_indices =\
+    \ torch.repeat_interleave(\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000]                                               \
+    \  ^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000] RuntimeError: operator():../torch_npu/csrc/aten/common/LocalScalarDenseNpu.cpp:23\
+    \ NPU function error: c10_npu::acl::AclrtSynchronizeStreamWithTimeout(copy_stream),\
+    \ error code is 507035\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000] [ERROR] 2026-08-27-08:35:04 (PID:2089224, Device:0,\
+    \ RankID:-1) ERR00100 PTA call acl api failed\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000] [Error]: The vector core execution\
+    \ is abnormal. \n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \         Rectify the fault based on the error information in the ascend log.\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \ EZ9999: Inner Error!\n(Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04\
+    \ [multiproc_executor.py:1000] EZ9999[PID: 2089224] 2026-08-27-08:35:04.892.059\
+    \ (EZ9999):  The error from device(chipId:0, dieId:0), serial number is 1, there\
+    \ is an exception of aivec error, core id is 39, error code = 0x800000, dump info:\
+    \ pc start: 0x124002abe000, current: 0x124002abe560, vec error info: 0x4a19b1c9ac,\
+    \ mte error info: 0xf90300252f, ifu error info: 0x1da138e0b8180, ccu error info:\
+    \ 0x3a571a1112a10061, cube error info: 0, biu error info: 0, aic error mask: 0x6500020bd00028c,\
+    \ para base: 0x12c14062e000.[FUNC:PrintCoreInfo][FILE:device_error_core_proc.cc][LINE:645]\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \         TraceBack (most recent call last):\n(Worker_DP0_TP0_EP0 pid=2089224)\
+    \ ERROR 08-27 08:35:04 [multiproc_executor.py:1000]        The extend info: errcode:(0x800000,\
+    \ 0, 0) errorStr: The DDR address of the MTE instruction is out of range. fixp_error0\
+    \ info: 0x300252f, fixp_error1 info: 0xf9, fsmId:1, tslot:1, thread:0, ctxid:0,\
+    \ blk:124, sublk:0, subErrType:4.[FUNC:PrintCoreInfo][FILE:device_error_core_proc.cc][LINE:658]\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \        Kernel task happen error, retCode=0x31, [vector core exception].[FUNC:PreCheckTaskErr][FILE:davinci_kernel_task.cc][LINE:1729]\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \        rtStreamSynchronizeWithTimeout execution failed, reason=vector core exception[FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:65]\n\
+    (Worker_DP0_TP0_EP0 pid=2089224) ERROR 08-27 08:35:04 [multiproc_executor.py:1000]\
+    \        synchronize stream with timeout failed, runtime result = 507035[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:148]\n\
+    \n\nplog日志：[ERROR] RUNTIME(2089224,):2026-08-27-08:35:03.670.865 [stars_engine.cc:1548]2089313\
+    \ ProcLogicCqReport:Task run failed, device_id=0, stream_id=46, task_id=24760,\
+    \ sqe_type=0(ffts), errType=0x1(task exception), sqSwStatus=0\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.891.987\
+    \ [device_error_core_proc.cc:399]2089313 CheckSmmuFault:Get isSmmuFault is 1.\n\
+    [ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.892.027 [device_error_core_proc.cc:619]2089313\
+    \ AddExceptionRegInfo:add error register: core_id=39, stream_id=46, task_id=24760\n\
+    [ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.892.035 [device_error_core_proc.cc:645]2089313\
+    \ PrintCoreInfo:The error from device(chipId:0, dieId:0), serial number is 1,\
+    \ there is an exception of aivec error, core id is 39, error code = 0x800000,\
+    \ dump info: pc start: 0x124002abe000, current: 0x124002abe560, vec error info:\
+    \ 0x4a19b1c9ac, mte error info: 0xf90300252f, ifu error info: 0x1da138e0b8180,\
+    \ ccu error info: 0x3a571a1112a10061, cube error info: 0, biu error info: 0, aic\
+    \ error mask: 0x6500020bd00028c, para base: 0x12c14062e000.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.892.106\
+    \ [device_error_core_proc.cc:658]2089313 PrintCoreInfo:The extend info: errcode:(0x800000,\
+    \ 0, 0) errorStr: The DDR address of the MTE instruction is out of range. fixp_error0\
+    \ info: 0x300252f, fixp_error1 info: 0xf9, fsmId:1, tslot:1, thread:0, ctxid:0,\
+    \ blk:124, sublk:0, subErrType:4.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.892.122\
+    \ [device_error_core_proc.cc:732]2089313 ProcessStarsCoreErrorInfo:devId=0, streamId=46,\
+    \ taskId=24760, MTE errorCode=0.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.892.132\
+    \ [davinci_task.cc:205]2089313 SetStarsResultForDavinciTask:AIV Kernel happen\
+    \ error, retCode=0x31.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.894.937\
+    \ [davinci_kernel_task.cc:1729]2089313 PreCheckTaskErr:Kernel task happen error,\
+    \ retCode=0x31, [vector core exception].\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.895.013\
+    \ [davinci_kernel_task.cc:1525]2089313 GetArgsInfo:[AIC_INFO] args(0 to 8) after\
+    \ execute:0x3fffffb9000, 0, 0, 0x12db275d0200, 0x12c1c10c2c00, 0x12c1c3926838,\
+    \ 0x8bc8000000240, 0x7d00000240, 0x100000001.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.895.017\
+    \ [davinci_kernel_task.cc:1529]2089313 GetArgsInfo:tilingKey = 0, print 1 Times\
+    \ totalLen=(9*8), argsSize=72, schemMode=0, blockDim=125\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.895.026\
+    \ [davinci_kernel_task.cc:1609]2089313 PrintErrorInfoForDavinciTask:[AIC_INFO]\
+    \ after execute:args print end\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.895.140\
+    \ [davinci_kernel_task.cc:1639]2089313 PrintErrorInfoForDavinciTask:[DFX_INFO]Aicore\
+    \ kernel execute failed, device_id=0, stream_id=46, report_stream_id=46, task_id=24760,\
+    \ flip_num=661, fault kernel_name=_prepare_prefill_topk_scores_kernel_3, fault\
+    \ kernel info ext=_prepare_prefill_topk_scores_kernel, program id=1447, hash=2613567570915848696.\n\
+    [ERROR] IDEDD(2089224,):2026-08-27-08:35:04.895.319 [dump_args.cpp:668][tid:2089313]\
+    \ In argAddr[0x12c14062e000]|argSize[72]|dfxAddr[(nil)]|dfxSize[0] has invalid\
+    \ attribute.\n[ERROR] IDEDD(2089224,):2026-08-27-08:35:04.896.613 [dump_printf.cpp:1122][tid:2089313]\
+    \ infoAddr is null\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.627 [stream.cc:1473]2089313\
+    \ GetError:Stream Synchronize failed, stream_id=46, retCode=0x31, [vector core\
+    \ exception].\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.630 [stream.cc:1476]2089313\
+    \ GetError:AIV Kernel happen error, retCode=0x31.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.651\
+    \ [stream.cc:1476]2089313 GetError:[AIC_INFO] after execute:args print end\n[ERROR]\
+    \ RUNTIME(2089224,):2026-08-27-08:35:04.896.661 [stream.cc:1476]2089313 GetError:[DFX_INFO]Aicore\
+    \ kernel execute failed, device_id=0, stream_id=46, report_stream_id=46, task_id=24760,\
+    \ flip_num=661, fault kernel_name=_prepare_prefill_topk_scores_kernel_3, fault\
+    \ kernel info ext=_prepare_prefill_topk_scores_kernel, program id=1447, hash=2613567570915848696.\n\
+    [ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.671 [stream.cc:3698]2089313\
+    \ EnterFailureAbort:stream_id=46 enter failure abort.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.691\
+    \ [stars_engine.cc:1439]2089313 StarsResumeRtsq:stop scheduling in abort failure\
+    \ mode: stream_id=46, sq_id=3, sq_head=1571, task_id=24760, taskType=66.\n[ERROR]\
+    \ RUNTIME(2089224,):2026-08-27-08:35:04.896.718 [stream.cc:1614]2089224 SynchronizeExecutedTask:context\
+    \ is abort, status=0x715005e.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.724\
+    \ [stream.cc:1668]2089224 SynchronizeImpl:failed, stream_id=46, error=0x715005e\n\
+    [ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.727 [api_error.cc:1029]2089224\
+    \ StreamSynchronize:Stream synchronize failed, stream_id=46, timeout=-1ms.\n[ERROR]\
+    \ RUNTIME(2089224,):2026-08-27-08:35:04.896.734 [api_c_stream.cc:183]2089224 rtStreamSynchronizeWithTimeout:ErrCode=507035,\
+    \ desc=[vector core exception], InnerCode=0x715005e\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.896.739\
+    \ [error_message_manage.cc:65]2089224 FuncErrorReason:rtStreamSynchronizeWithTimeout\
+    \ execution failed, reason=vector core exception\n[ERROR] ASCENDCL(2089224,):2026-08-27-08:35:04.896.892\
+    \ [stream.cpp:167]2089224 aclrtSynchronizeStreamWithTimeoutImpl:synchronize stream\
+    \ with timeout failed, runtime result = 507035\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.407\
+    \ [api_impl.cc:2255]2089224 EventSynchronize:context is abort, status=0x715005e.\n\
+    [ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.418 [api_c.cc:764]2089224 rtEventSynchronize:ErrCode=507035,\
+    \ desc=[vector core exception], InnerCode=0x715005e\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.423\
+    \ [error_message_manage.cc:65]2089224 FuncErrorReason:rtEventSynchronize execution\
+    \ failed, reason=vector core exception\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.443\
+    \ [engine.cc:142]2089317 SubmitTask:context is abort, status=0x715005e.\n[ERROR]\
+    \ ASCENDCL(2089224,):2026-08-27-08:35:04.951.525 [event.cpp:197]2089224 aclrtSynchronizeEventImpl:wait\
+    \ event to be complete failed, runtime result = 507035\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.529\
+    \ [event.cc:487]2089317 Record:Failed to submit record task, retCode=0x715005e.\n\
+    [ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.565 [api_error.cc:1252]2089317\
+    \ EventRecord:Record event failed.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.573\
+    \ [api_c.cc:731]2089317 rtEventRecord:ErrCode=507035, desc=[vector core exception],\
+    \ InnerCode=0x715005e\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.951.576 [error_message_manage.cc:65]2089317\
+    \ FuncErrorReason:rtEventRecord execution failed, reason=vector core exception\n\
+    [ERROR] ASCENDCL(2089224,):2026-08-27-08:35:04.951.700 [event.cpp:107]2089317\
+    \ aclrtRecordEventImpl:record event failed, runtime result = 507035\n[ERROR] APP(2089224,):2026-08-27-08:35:04.951.727\
+    \ 2089317 RecordEventFunc:OpParamMaker.cpp:517: \"[PTA]:\"aclrtRecordEvent error!\
+    \ ret = 507035, eventAllocatorType = -1\"\"\n[ERROR] APP(2089224,):2026-08-27-08:35:04.951.734\
+    \ 2089317 ReadQueue:NPUQueue.cpp:454: \"[PTA]:\"---Thread---281468764936320: device\
+    \ = 0, write_idx = 1554, read_idx = 1549, status = 1, ret = 507035\"\"\n[ERROR]\
+    \ RUNTIME(2089224,):2026-08-27-08:35:04.957.382 [api_impl.cc:2284]2090122 EventQueryStatus:context\
+    \ is abort, status=0x715005e.\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.957.393\
+    \ [api_c.cc:802]2090122 rtEventQueryStatus:ErrCode=507035, desc=[vector core exception],\
+    \ InnerCode=0x715005e\n[ERROR] RUNTIME(2089224,):2026-08-27-08:35:04.957.396 [error_message_manage.cc:65]2090122\
+    \ FuncErrorReason:rtEventQueryStatus execution failed, reason=vector core exception"
+  title_spoiler_risk: false
+expected:
+  resolution: In `vllm_ascend/models/minimax_m3/ops/msa_m3_triton.py`, `_prepare_prefill_topk_scores_kernel`
+    vectorized score updates across the non-contiguous query dimension (`BLOCK_SIZE_Q`)
+    and performed 2-D `[query, block]` masked tail-stores to fill invalid score tails,
+    while launching one program per `(query_tile, batch*head)` that could also exceed
+    Ascend's `coreDim <= 65535` launch limit on large ragged prefills. Under Triton-Ascend
+    3.2.2 on A3 during sustained MiniMax-M3 serving, this triggers an asynchronous
+    AIV/MTE fault (`ErrCode=507035`, `The DDR address of the MTE instruction is out
+    of range`, faulting kernel `_prepare_prefill_topk_scores_kernel`, surfacing later
+    at the host sync in `token_dispatcher`). Fixed in `vllm-ascend#16121` by pre-initializing
+    the score buffer to `-inf` (removing the masked tail-fill path), treating query
+    as a scalar loop inside each program while vectorizing along the contiguous `score_blocks`
+    last dimension, and bounding grid size to the detected Vector Core count.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#16121
+  fix_commit: 12be3d34a1510be8e19542f577e732a12c47a1d1
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 16234
+  url: https://github.com/vllm-project/vllm-ascend/issues/16234
+  labels: []
+  created_at: '2026-09-10T08:39:12Z'
+  closed_at: '2026-10-09T12:08:39Z'
+  asof_cutoff_utc: '2026-09-09T06:00:00Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: eec0c9953a6a
+    vllm-project/vllm: 385dce36bcee
+    triton-lang/triton-ascend: b3836b123fa5
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - triton-lang/triton-ascend
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#16121
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/16121
+  fixing_pr_merged_at: '2026-09-10T09:24:04Z'
+  fixing_pr_merge_shas:
+  - 12be3d34a1510be8e19542f577e732a12c47a1d1
+  changed_files:
+  - vllm_ascend/models/minimax_m3/ops/msa_m3_triton.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L5); asof_cutoff_utc=2026-09-09T06:00:00Z

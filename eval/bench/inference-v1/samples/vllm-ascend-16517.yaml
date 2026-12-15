@@ -1,0 +1,195 @@
+id: vllm-ascend-16517
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/16517
+input:
+  title: '[Bug]:  load-balance proxy double-releases the decoder score when a "recomputed"
+    retry fails, pushing the scheduler priority negative (permanent load skew)'
+  body: "### Your current environment\n\nAffected file: examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\
+    \ (main branch, as fetched 2026-09-14). Bug is in the proxy script itself — no\
+    \ backend version specificity suspected.\n\n### \U0001F41B Describe the bug\n\n\
+    When a streaming request hits `stop_reason == \"recomputed\"`, the proxy reassigns\
+    \ the KVs/decoder. If **the retried prefill subsequently fails or is cancelled**,\
+    \ the **old decoder's `active_tokens` score is released twice** — once by `reassign_instances()`\
+    \ and once by `generate_stream()`'s `finally` — and `SharedProxyScheduler._release_load()`\
+    \ applies **no lower bound** to `active_tokens`. The score goes **negative**,\
+    \ the min-heap scheduler then *always* pops that backend first, and the proxy\
+    \ keeps dispatching decode load to it while believing it is the least loaded node.\
+    \ Result: one backend is permanently overloaded, silently, until the proxy restarts.\
+    \ Every failed recompute retry stacks another negative score.\n\n##### Relationship\
+    \ to #14967 and fix PR #11850\n\nNot a duplicate — a sibling defect in the same\
+    \ file/family, on different state and a different path.\n\n[#14967](https://github.com/vllm-project/vllm-ascend/issues/14967)\
+    \ reports the **prefiller `active_kv_cache`** counter being released twice on\
+    \ the **success path** of the \"recomputed\" retry (unguarded `release_prefill_kv`\
+    \ inside `reassign_instances`). That side is already fixed on current `main`:\
+    \ `reassign_instances()` now guards the KV release with `previous_prefiller_kv_released=released_kv`,\
+    \ and fix PR [#11850](https://github.com/vllm-project/vllm-ascend/pull/11850)\
+    \ has been merged to `main`.\n\nThis issue is the part #14967 did not cover —\
+    \ the **decoder** counter on the **failure/cancellation path**:\n\n| | #14967\
+    \ (fixed on main via #11850) | This issue |\n|---|---|---|\n| Counter released\
+    \ twice | prefiller `active_kv_cache` | decoder `active_tokens` |\n| Trigger |\
+    \ recompute retry success path (KV already released at the first chunk) | recompute\
+    \ retry **fails or is cancelled** (retried prefill error / client disconnect)\
+    \ |\n| Mechanism | 2nd release inside `reassign_instances` (unguarded KV) | `reassign_instances`\
+    \ releases the old decoder, then `generate_stream`'s `finally` re-releases the\
+    \ **old** `instance_info` (the reassignment never completed) |\n| Effect | `max(0.0,\
+    \ ...)` clamps KV to 0 → under-reported load → over-selection | **no lower bound**\
+    \ on `active_tokens` → negative priority → permanent over-selection |\n\n**Important:**\
+    \ both reproductions in this issue were performed on a `main` fetch (2026-09-14)\
+    \ that **already contains the merged #11850 fix** — the `LR-NEG` double release\
+    \ still fires there. So merging #11850 (KV guard / cancellation releases) does\
+    \ **not** close this defect; the fix needs to cover the decoder counter on the\
+    \ failure/cancellation path as well (single ownership of the per-request instance\
+    \ resources), not just the prefiller KV guard.\n\n##### Code flow (all names as\
+    \ of main)\n\n1. `generate_stream()` sees a chunk with `stop_reason == \"recomputed\"\
+    `, sets `retry = True` and calls:\n   ```python\n   instance_info = await reassign_instances(api,\
+    \ req_data, tmp_request_length, instance_info,\n                             \
+    \               previous_prefiller_kv_released=released_kv)\n   ```\n2. `reassign_instances()`\
+    \ (which has become the owner of the *previous* instance's resources) **already\
+    \ releases the old decoder's score**:\n   ```python\n   if not previous_prefiller_kv_released:\n\
+    \       await runtime.schedule(\"release_prefill_kv\", previous_instance.prefiller_key,\
+    \ ...)\n   await runtime.schedule(\"release_decoder\", previous_instance.decoder_key,\
+    \ previous_instance.decoder_score)\n   return await assign_instances(api, req_data,\
+    \ request_length, is_initial_request=False)\n   ```\n3. `assign_instances(is_initial_request=False)`\
+    \ reserves a **new** prefiller KV and issues a **new prefill HTTP call** (seconds\
+    \ of network time). If that call fails (retries exhausted on 5xx/connection) **or**\
+    \ the client disconnects (`asyncio.CancelledError`), `assign_instances` rolls\
+    \ back only the *new* prefiller KV reservation and re-raises:\n   ```python\n\
+    \   except (Exception, asyncio.CancelledError):\n       await _abort_prefill_selection(runtime,\
+    \ prefiller_key, prefiller_score, is_initial_request=is_initial_request)\n   \
+    \    raise\n   ```\n4. The exception propagates into `generate_stream()`, whose\
+    \ `finally` runs with the **old** `instance_info` (the reassignment never completed,\
+    \ so `instance_info` still points at the *previous* decoder):\n   ```python\n\
+    \   finally:\n       await _finish_instance(runtime, instance_info, release_prefill_kv=not\
+    \ released_kv)\n   ```\n   `_finish_instance()` → `finish_request()` **unconditionally\
+    \ releases the decoder again**:\n   ```python\n   self._release_load(ServerRole.DECODE,\
+    \ decoder_key, decoder_load, active_tokens=True)\n   ```\n5. `_release_load()`\
+    \ has no floor for `active_tokens` (only `active_kv_cache` is clamped):\n   ```python\n\
+    \   if active_tokens:\n       entry.active_tokens -= load          # can go negative\n\
+    \   if kv_cache:\n       entry.active_kv_cache = max(0.0, entry.active_kv_cache\
+    \ - load)\n   ```\n   The old decoder was released in step 2 **and** step 4 →\
+    \ `active_tokens` becomes negative by one `decoder_score` (≈ request body size,\
+    \ up to tens of thousands for long prompts).\n6. The scheduler picks the **minimum**\
+    \ priority from a min-heap. A negative score means that backend always wins selection\
+    \ — so real decode load is piled onto it while the proxy schedulers sees it as\
+    \ the \"idle\" node. Negative priority is permanent (nothing raises it back unless\
+    \ a leak elsewhere happens to offset it) and there is **no log**: on cancellation\
+    \ the `CancelledError` is swallowed by asyncio; on a plain exception the `except\
+    \ Exception` branch only logs a generic message, showing nothing about the double\
+    \ release.\n\nNote: this is *not* the old \"leak → starvation\" family (which\
+    \ `main` already largely fixed in `assign_instances`); it is a **double release\
+    \ → negative priority → overload concentration** in the opposite direction. `request_num`\
+    \ itself is not leaked (decremented once, `max(0, ...)` guarded) — the damage\
+    \ is the decoder score.\n\n##### Minimal reproduction\n\nArithmetic demo (standalone,\
+    \ no dependencies) — mirrors `pick_decoder` / `_release_load(active_tokens=True)`\
+    \ / min-heap ordering:\n\n```python\nclass FakeServer:\n    def __init__(self,\
+    \ key):\n        self.key = key\n        self.active_tokens = 0.0\n\nservers =\
+    \ {\"d0\": FakeServer(\"d0\"), \"d1\": FakeServer(\"d1\")}\n\ndef reserve_decoder(key,\
+    \ load):          # pick_decoder\n    servers[key].active_tokens += load\n\ndef\
+    \ release_decoder(key, load):          # _release_load(..., active_tokens=True)\
+    \ — no lower bound\n    servers[key].active_tokens -= load\n\ndef pick():    \
+    \                          # min-heap: smallest priority wins\n    return min(servers.values(),\
+    \ key=lambda s: s.active_tokens).key\n\nscore = 1000\nreserve_decoder(\"d0\",\
+    \ score)             # request picks decoder d0\nrelease_decoder(\"d0\", score)\
+    \             # recompute: reassign_instances releases the OLD decoder once\n\
+    release_decoder(\"d0\", score)             # new prefill fails/cancels -> finally\
+    \ releases the SAME old decoder again\n\nprint(servers[\"d0\"].active_tokens)\
+    \       # -1000.0\nprint(pick())                            # 'd0'  -> scheduler\
+    \ now always prefers d0, forever\n```\n\nEnd-to-end steps:\n\n1. Run a 1P1D (or\
+    \ 2P2D) PD-disaggregated deployment behind the proxy example from `main`.\n2.\
+    \ Send a streaming request that makes the decoder return `stop_reason == \"recomputed\"\
+    ` (recompute path).\n3. While the retry re-prefill is in flight, either fail the\
+    \ prefiller (kill/stop it) or disconnect the client.\n4. The retried prefill fails/cancels;\
+    \ the previous decoder's `active_tokens` is released twice; observe that backend's\
+    \ priority go negative (e.g., by printing scheduler state) and see it subsequently\
+    \ win every `pick_decoder`.\n\n**Expected:** after a failed/cancelled retry, each\
+    \ resource of the previous instance is released exactly once; all scores stay\
+    \ ≥ 0; the scheduler keeps the least-loaded backend at the top.\n\n**Actual:**\
+    \ the old decoder's `active_tokens` is decremented a second time → negative →\
+    \ that backend is permanently preferred by the min-heap → real load concentration\
+    \ on one node with no proxy-side log.\n\n##### Confirmed reproduction (2026-09-14)\n\
+    \nDriven the **real** `SharedProxyScheduler` class from the script (main0914)\
+    \ with the exact call sequence `pick_decoder → release_decoder (reassign) → release_decoder\
+    \ (finally)`:\n\n```text\n=== R2 复现: pick_decoder -> reassign 释放 -> finally 二次释放\
+    \ ===\ndecoder key = 0.0.0.0:8200\n[1] pick_decoder(+1043.0)              -> active_tokens\
+    \ = 1043.0\n[2] reassign 释放(-1043.0)            -> active_tokens = 0.0\n[3] finally\
+    \ 二次释放(-1043.0)         -> active_tokens = -1043.0\n\npriority(_priority) = -1043.0\
+    \  <=0 NEGATIVE! bug 复现\n[4] 下一条请求 pick_decoder -> 0.0.0.0:8200   (alive? True)\n\
+    \nPASS: active_tokens 为负且负分节点被持续选中 —— 与 R2 一致。\n```\n\n`[4]` confirms the scheduler-side\
+    \ impact: the next `pick_decoder` still returns the same backend even though its\
+    \ `active_tokens` is negative — i.e. the min-heap permanently prefers a node the\
+    \ proxy believes is idle.\n\n##### End-to-end confirmation (2026-09-14, instrumented\
+    \ proxy + mock backends)\n\nRan the proxy with a `LR-NEG` guard added in `_release_load`\
+    \ and a `GET /debug/state` endpoint, against two mock backends: the mock decoder\
+    \ replies `stop_reason == \"recomputed\"` on the first stream; the mock prefiller\
+    \ makes the **retry** prefill slow and then fail; the client disconnects mid-retry\
+    \ (`curl --max-time 3`).\n\nProxy log (DEBUG level, abridged):\n\n```text\nDEBUG\
+    \ PICK decoder 0.0.0.0:8200 +101.000 -> active_tokens=101.000\nINFO  127.0.0.1\
+    \ - \"POST /v1/completions HTTP/1.1\" 200 OK\nWARNING Streaming from decoder 127.0.0.1:8200\
+    \ was cancelled; releasing request ... resources\nERROR  LR-NEG decoder 0.0.0.0:8200\
+    \ -> active_tokens=-101.000 (release -101.000), DOUBLE RELEASE!\n```\n\nScheduler\
+    \ state afterwards (`GET /debug/state`):\n\n```json\n{\n    \"request_num\": 0,\n\
+    \    \"decode\": {\n        \"0.0.0.0:8200\": { \"active_tokens\": -101.0 }\n\
+    \    }\n}\n```\n\n`request_num` returns to 0 (no counter leak — consistent with\
+    \ the analysis that only the decoder score is double-released); the decoder `active_tokens`\
+    \ is permanently negative, so subsequent `pick_decoder` calls keep preferring\
+    \ `0.0.0.0:8200`.\n\n##### Workaround\n\n- Restart the proxy when backend load\
+    \ metrics skew (frees any leaked/negative state), and/or\n- avoid triggering the\
+    \ failure path: keep retry budget tight and clients stable during recompute-heavy\
+    \ traffic."
+  title_spoiler_risk: true
+expected:
+  resolution: 'In the disaggregated P/D load-balance proxy, when a streaming request
+    retries after `stop_reason == ''recomputed''` and the retried prefill then fails
+    or cancels, the previous decoder''s load score was released twice (once in `reassign_instances`
+    and again in the request `finally` cleanup), driving `active_tokens` negative
+    and permanently skewing min-heap routing onto one overloaded decoder. Fixed in
+    vllm-project/vllm-ascend#16864 (`examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py`):
+    add a `decoder_released` guard on `InstanceInfo` and release via idempotent `_release_decoder_once`
+    and `_finish_instance`.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#16864
+  fix_commit: 86ac840b97a9a0b8a6eac6c53b5987e8c8ce2517
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 16517
+  url: https://github.com/vllm-project/vllm-ascend/issues/16517
+  labels:
+  - bug
+  created_at: '2026-09-14T08:52:06Z'
+  closed_at: '2026-09-22T04:07:24Z'
+  asof_cutoff_utc: '2026-09-14T08:52:06Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d23a1372375b
+  root_cause_axis: pd
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#16864
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/16864
+  fixing_pr_merged_at: '2026-09-22T04:07:22Z'
+  changed_files:
+  - examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py
+  - tests/ut/proxy/test_load_balance_proxy_scheduler.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=pd; difficulty=medium; asof_cutoff_utc=2026-09-14T08:52:06Z

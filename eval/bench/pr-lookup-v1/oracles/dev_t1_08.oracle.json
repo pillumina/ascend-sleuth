@@ -1,0 +1,58 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t1_08",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "model",
+  "hardware": "A3",
+  "symptom_type": "hang_or_stall",
+  "asof_cutoff_utc": "2026-05-06T11:44:58Z",
+  "target_tags": [
+    "v0.18.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 8531,
+      "sha": "696dcc92651cbdbd4b7bb8ec480a89b2195f3307",
+      "merged_at_utc": "2026-04-23T15:04:19Z",
+      "subject": "[Bugfix][0.18.0] fix kernels in sample when mask is not static or draft_token_id is invalid (#8531)",
+      "lag_days": 12.9
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 8764,
+      "sha": "9a0b786f2bfaa358e237cee34dc700e1aec0ecdc",
+      "merged_at_utc": "2026-04-27T15:28:52Z",
+      "subject": "[bugfix][0.18.0] Fix race in non-blocking num_accepted_tokens (#8764)",
+      "lag_days": 8.8
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#8531": {
+      "v0.18.0rc1": "AFFECTED"
+    },
+    "vllm-project/vllm-ascend#8764": {
+      "v0.18.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.18.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "zero_log_hang",
+    "multi_pr"
+  ],
+  "summary": "Qwen3.5-MoE PD 分离连续运行 1x 小时无报错挂死",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#8916",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/8916",
+    "issue_created_at_utc": "2026-05-06T11:44:58Z",
+    "redactions": []
+  }
+}

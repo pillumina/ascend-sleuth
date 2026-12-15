@@ -1,0 +1,355 @@
+[
+  {
+    "issue_number": 11080,
+    "reason": "image_dependent_error_log",
+    "title": "8机a2 大ep部署glm5.1，enable_dsa_cp功能开启失败"
+  },
+  {
+    "issue_number": 9482,
+    "reason": "image_dependent_error_log",
+    "title": "Qwen3.5 apc + mtp 服务报错分析"
+  },
+  {
+    "issue_number": 1467,
+    "reason": "body_references_previous_fixed_issue",
+    "title": "RuntimeError: shape [-1, 3, 80, 1280]"
+  },
+  {
+    "issue_number": 20173,
+    "reason": "pr_link_leaked_in_body",
+    "title": "GLM-5.3 enable_thinking=false"
+  },
+  {
+    "issue_number": 13976,
+    "reason": "referenced_pr_is_introducing_pr_not_fix",
+    "title": "DeepSeek V4 Flash DSpark get_draft_attn_causal"
+  },
+  {
+    "issue_number": 15802,
+    "reason": "referenced_pr_is_introducing_pr_not_fix",
+    "title": "PD分离 P节点内存池化 load_async"
+  },
+  {
+    "issue_number": 10322,
+    "reason": "referenced_pr_is_introducing_pr_not_fix",
+    "title": "DeepSeek-V4-Flash aclnnScatterNdUpdateV2"
+  },
+  {
+    "issue_number": 9647,
+    "reason": "referenced_pr_is_introducing_pr_not_fix",
+    "title": "Qwen3.5 397b w8a8 mc2 无法启动"
+  },
+  {
+    "issue_number": 9871,
+    "reason": "referenced_pr_is_introducing_pr_not_fix",
+    "title": "Low MTP acceptance rate Qwen3.5-122B"
+  },
+  {
+    "issue_number": 23695,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      14439,
+      22453
+    ],
+    "title": "[Bug][PCP][MoE] MegaMoe symmetric-buffer capacity misses the compact PCP decoder-replay window (PCP>1 + --swa-bounded-replay)"
+  },
+  {
+    "issue_number": 23035,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      18549
+    ],
+    "title": "[Bug]: MRv2 EPLB drops or accumulates owner-side expert load across idle and mixed-phase DP ranks on non-AllGather paths"
+  },
+  {
+    "issue_number": 22015,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      20242
+    ],
+    "title": "[Bug]: Graph padding rows are dispatched to experts in Ascend MC2 decode"
+  },
+  {
+    "issue_number": 21786,
+    "reason": "body_too_short",
+    "title": "[Doc]: qwen related doc need to be cherrypicked to main"
+  },
+  {
+    "issue_number": 21156,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      20102,
+      20653,
+      20704,
+      20726,
+      20861
+    ],
+    "title": "Nightly Daily test failure on 2026-11-06 08:00 - please check"
+  },
+  {
+    "issue_number": 20839,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      20617
+    ],
+    "title": "Nightly Daily test failure on 2026-11-04 08:00 - please check"
+  },
+  {
+    "issue_number": 20550,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      19125
+    ],
+    "title": "[Bug]: DeepSeek V4.1 Flash produces corrupted output when `--block-size` is omitted"
+  },
+  {
+    "issue_number": 20431,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      19756,
+      19957,
+      20107,
+      20111,
+      20240,
+      20333
+    ],
+    "title": "Nightly Daily test failure on 2026-10-31 08:00 - please check"
+  },
+  {
+    "issue_number": 20173,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      17876
+    ],
+    "title": "[Bug][Compatibility] GLM-5.3 enable_thinking=false returns reasoning in different fields across Ascend and upstream deployments"
+  },
+  {
+    "issue_number": 19311,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      16930,
+      18742,
+      18916
+    ],
+    "title": "Nightly Daily test failure on 2026-10-21 08:00 - please check"
+  },
+  {
+    "issue_number": 19287,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      18672
+    ],
+    "title": "[A5][KDA] triton-ascend 3.2.2 (shipped in the -a5 nightly image) makes KDA multi-sequence decode raise device-level aicore exceptions; 3.6.0 is required together with #18672"
+  },
+  {
+    "issue_number": 19173,
+    "reason": "body_too_short",
+    "title": "[Bug]: 0.30版本kimi-k3 PD分离 俩张重复高精度2k*2k图片输入会导致prefill 卡死，请求超时prefill瘫痪。"
+  },
+  {
+    "issue_number": 19062,
+    "reason": "pr_no_prod_files",
+    "title": "[Doc]: Feedback for `/en/latest/tutorials/mo[Doc]: GLM5.3-Flash §5.3 1P1D PD (A2, 4-node) prefill launch combo (P1 --headless + --data-parallel-rank) cannot start on the paired vLLM v0.30.0dels/GLM5.3-Flash.html`"
+  },
+  {
+    "issue_number": 18833,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      18068
+    ],
+    "title": "Nightly Daily test failure on 2026-10-15 12:00 - please check"
+  },
+  {
+    "issue_number": 18713,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      17979
+    ],
+    "title": "[Bug]: MRV2 routes Cohere ASR to the default Ascend model state (fixed by #17979)"
+  },
+  {
+    "issue_number": 17761,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      15867
+    ],
+    "title": "[Bug]:  A5 DeepSeek-V4 BF16 KV scatter uses [T, 2] slots and overwrites pad as slot 0"
+  },
+  {
+    "issue_number": 17760,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      16096
+    ],
+    "title": "[Bug]: Sleep-mode kv_cache pool tags persistent runner metadata and breaks wake-up"
+  },
+  {
+    "issue_number": 17755,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      16216
+    ],
+    "title": "[Bug]: Main2Main 0911 upstream interface compatibility with vLLM v0.28.0 support"
+  },
+  {
+    "issue_number": 17626,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      17128,
+      17445
+    ],
+    "title": "[Misc]: Revert #17128 and #17445 once #17581 (self-padded fine-grained TP) lands"
+  },
+  {
+    "issue_number": 15238,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug][v0.23.0]: PD load-balance proxy turns backend 4xx responses into client-facing 500 and retries them uselessly"
+  },
+  {
+    "issue_number": 14817,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: 基于Atlas 800T A2+vllm ascend 0.23.0版本参考部署Qwen3-Reranker-0.6B报错"
+  },
+  {
+    "issue_number": 14678,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      13518
+    ],
+    "title": "[Bug][v0.23][DeepSeek-V4] #13518 increases the minimum KV cache by ~1.50 GiB and prevents startup"
+  },
+  {
+    "issue_number": 14274,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      7427
+    ],
+    "title": "[Bug]: [310P] KV cache sizing double-counts device-global HBM usage"
+  },
+  {
+    "issue_number": 13213,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      12262
+    ],
+    "title": "[Bug][GLM-5.2][DSpark][A2] MLA target + GQA sliding-window draft fails KV cache page unification"
+  },
+  {
+    "issue_number": 12226,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: sleep mode 的 wake_up 对 MoE 专家权重多 transpose 一次,导致纯推理 wake_up 后维度错位"
+  },
+  {
+    "issue_number": 10681,
+    "reason": "pr_no_prod_files",
+    "title": "[Doc]: Using AISBench章节仍使用gitee链接，建议修改"
+  },
+  {
+    "issue_number": 9454,
+    "reason": "pr_no_prod_files",
+    "title": "[Doc]: Cleanup unused version requirements in quickstart"
+  },
+  {
+    "issue_number": 9424,
+    "reason": "pr_no_prod_files",
+    "title": "[Doc]: 现在vllm ascend已经到0.19.1rc1版本了，为什么0.19.1rc1文档中说最稳定的版本还是0.13.0，而不是0.18.0呢"
+  },
+  {
+    "issue_number": 8867,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: 910c两台机器，1p1d跑deepseekv4 flash w8a8模型，其中decode使用TP1DP16，做长稳压力测试，几个小时候decode处理请求的api server数量就在减少，应该proxy的load_balance_proxy_server_example.py负载分发机制有问题"
+  },
+  {
+    "issue_number": 8002,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      7874
+    ],
+    "title": "[Bug][KV Pool]: KV Pool not doing Put KV Cache in vLLM 0.18.0rc1 when used together with Spec Decoding"
+  },
+  {
+    "issue_number": 6903,
+    "reason": "body_too_short",
+    "title": "[Doc]: profiler使用问题"
+  },
+  {
+    "issue_number": 6186,
+    "reason": "body_too_short",
+    "title": "[v0.13.0rc2] FAQ / Feedback | 问题/反馈"
+  },
+  {
+    "issue_number": 5948,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      4311
+    ],
+    "title": "[Bug]: CPUOffloadingConnector do not work"
+  },
+  {
+    "issue_number": 4960,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      4495
+    ],
+    "title": "[Bug]: qwen3-vl-235B-bf16 FULL_DECODE_ONLY + VLLM_ASCEND_ENABLE_NZ=1 压测报错问题"
+  },
+  {
+    "issue_number": 4897,
+    "reason": "pr_no_prod_files",
+    "title": "[Misc]: Refactor E2E test"
+  },
+  {
+    "issue_number": 4713,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      4531
+    ],
+    "title": "[Bug]: gemma-2-9b-it and gemma-3-4b-it accuracy test failed"
+  },
+  {
+    "issue_number": 4600,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: 不同对话窗口，两次prompt超过max-model-len上限后，服务会挂掉"
+  },
+  {
+    "issue_number": 4565,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: 双机部署报错"
+  },
+  {
+    "issue_number": 3212,
+    "reason": "body_too_short",
+    "title": "[Doc]: qwen3-next No module named 'triton'"
+  },
+  {
+    "issue_number": 3051,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: Remove outofdate commits to improve perf test"
+  },
+  {
+    "issue_number": 1168,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      1116
+    ],
+    "title": "vLLM Ascend Roadmap Q3 2025"
+  },
+  {
+    "issue_number": 1144,
+    "reason": "pr_no_prod_files",
+    "title": "[Bug]: import mindie_turbo时出现undefined symbol: _ZNK6AsdOps3Ops18GetOperationByNameERKSs"
+  },
+  {
+    "issue_number": 659,
+    "reason": "pr_no_prod_files",
+    "title": "[Doc]:  docker image not found"
+  },
+  {
+    "issue_number": 619,
+    "reason": "pr_leaked_in_body_or_title",
+    "prs": [
+      580
+    ],
+    "title": "[Feedback][Feature] w8a8 quantization"
+  }
+]

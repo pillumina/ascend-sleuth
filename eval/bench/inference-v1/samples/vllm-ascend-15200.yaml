@@ -1,0 +1,268 @@
+id: vllm-ascend-15200
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/15200
+input:
+  title: '[Bug]: 0.23.0 4机A3 3D1D部署DeepSeek-V4-flash，请求参数中携带stop_token_ids导致P实例中断，报错算子为IndexCheck'
+  body: "### Your current environment\n\n4机A3\n\n### \U0001F41B Describe the bug\n\
+    \n配置参数：\n```\n# P0\nnic_name=\"enp48s3u1u1\"\nlocal_ip=<REDACTED_IP>\n\nexport\
+    \ HCCL_IF_IP=$local_ip\nexport GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\n\
+    export HCCL_SOCKET_IFNAME=$nic_name\nexport VLLM_RPC_TIMEOUT=3600000\nexport VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000\n\
+    export HCCL_EXEC_TIMEOUT=204\nexport HCCL_CONNECT_TIMEOUT=120\nexport OMP_PROC_BIND=false\n\
+    export OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export HCCL_BUFFSIZE=2560\nexport TASK_QUEUE_ENABLE=1\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export ASCEND_RT_VISIBLE_DEVICES=$1\nexport VLLM_PREFIX_CACHE_RETENTION_INTERVAL=4096\n\
+    \nvllm serve /data/DeepSeek-V4-Flash-w8a8-mtp/DeepSeek-V4-Flash-w8a8-mtp \\\n\
+    \    --host 0.0.0.0 \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n   \
+    \ --data-parallel-rank $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port\
+    \ $6 \\\n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n \
+    \   --seed 1024 \\\n    --served-model-name dsv4 \\\n    --max-model-len 1048576\
+    \ \\\n    --max-num-batched-tokens 8192 \\\n    --max-num-seqs 16 \\\n    --no-disable-hybrid-kv-cache-manager\
+    \ \\\n    --model-loader-extra-config='{\"enable_multithread_load\": true, \"\
+    num_threads\": 128}' \\\n    --speculative-config '{\"num_speculative_tokens\"\
+    : 1,\"method\": \"mtp\",\"enforce_eager\": true}' \\\n    --trust-remote-code\
+    \ \\\n    --block-size 32 \\\n    --tokenizer-mode deepseek_v4 \\\n    --tool-call-parser\
+    \ deepseek_v4 \\\n    --enable-auto-tool-choice \\\n    --reasoning-parser deepseek_v4\
+    \ \\\n    --gpu-memory-utilization 0.9 \\\n    --quantization ascend \\\n    --enforce-eager\
+    \ \\\n    --additional-config '{\"enable_cpu_binding\": true, \"enable_shared_expert_dp\"\
+    : true,  \"enable_dsa_cp\": true}' \\\n    --kv-transfer-config \\\n    '{\"kv_connector\"\
+    : \"MooncakeHybridConnector\",\n    \"kv_role\": \"kv_producer\",\n    \"kv_port\"\
+    : \"30000\",\n    \"engine_id\": \"0\",\n    \"kv_connector_extra_config\": {\n\
+    \                \"prefill\": {\n                        \"dp_size\": 4,\n   \
+    \                     \"tp_size\": 4\n                },\n                \"decode\"\
+    : {\n                        \"dp_size\": 16,\n                        \"tp_size\"\
+    : 1\n                }\n        }\n    }'\n\nnohup python launch_online_dp.py\
+    \ --dp-size 4 --tp-size 4 --dp-size-local 4 --dp-rank-start 0 --dp-address <REDACTED_IP>\
+    \  --dp-rpc-port 12321 --vllm-start-port 7100 > pd_p_1.log 2>&1 &\n# D0\nnic_name=\"\
+    enp48s3u1u1\"\nlocal_ip=<REDACTED_IP>\n\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport TASK_QUEUE_ENABLE=1\nexport VLLM_RPC_TIMEOUT=3600000\n\
+    export VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000\nexport HCCL_EXEC_TIMEOUT=204\n\
+    export HCCL_CONNECT_TIMEOUT=1200\nexport HCCL_IF_IP=$local_ip\nexport GLOO_SOCKET_IFNAME=$nic_name\n\
+    export TP_SOCKET_IFNAME=$nic_name\nexport HCCL_SOCKET_IFNAME=$nic_name\nexport\
+    \ OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export HCCL_BUFFSIZE=1024\nexport ASCEND_RT_VISIBLE_DEVICES=$1\n\nvllm serve /data1/weight/DeepSeek-V4-Flash-w8a8-mtp\
+    \ \\\n    --host 0.0.0.0 \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n\
+    \    --data-parallel-rank $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port\
+    \ $6 \\\n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n \
+    \   --seed 1024 \\\n    --served-model-name dsv4 \\\n    --max-model-len 1048576\
+    \ \\\n    --max-num-batched-tokens 120 \\\n    --max-num-seqs 60 \\\n    --block-size\
+    \ 32 \\\n    --no-disable-hybrid-kv-cache-manager \\\n    --no-enable-prefix-caching\
+    \ \\\n    --trust-remote-code \\\n    --tokenizer-mode deepseek_v4 \\\n    --model-loader-extra-config='{\"\
+    enable_multithread_load\": true, \"num_threads\": 128}' \\\n    --tool-call-parser\
+    \ deepseek_v4 \\\n    --enable-auto-tool-choice \\\n    --reasoning-parser deepseek_v4\
+    \ \\\n    --gpu-memory-utilization 0.9 \\\n    --quantization ascend \\\n    --speculative-config\
+    \ '{\"num_speculative_tokens\": 1,\"method\": \"mtp\",\"enforce_eager\": true}'\
+    \ \\\n    --compilation-config '{\"cudagraph_mode\": \"FULL_DECODE_ONLY\"}' \\\
+    \n    --kv-transfer-config \\\n    '{\"kv_connector\": \"MooncakeHybridConnector\"\
+    ,\n    \"kv_role\": \"kv_consumer\",\n    \"kv_port\": \"30100\",\n    \"engine_id\"\
+    : \"1\",\n    \"kv_connector_extra_config\": {\n                \"prefill\": {\n\
+    \                        \"dp_size\": 4,\n                        \"tp_size\"\
+    : 4\n                },\n                \"decode\": {\n                     \
+    \   \"dp_size\": 16,\n                        \"tp_size\": 1\n               \
+    \ }\n        }\n    }' \\\n    --additional-config '{\n        \"ascend_compilation_config\"\
+    :{\n            \"enable_npugraph_ex\":true,\n            \"enable_static_kernel\"\
+    :false\n        },\n        \"enable_cpu_binding\":true,\n        \"multistream_overlap_shared_expert\"\
+    :true,\n        \"recompute_scheduler_enable\":true\n    }'\n\n# change ip to\
+    \ your own\nnohup python launch_online_dp.py --dp-size 16 --tp-size 1 --dp-size-local\
+    \ 16 --dp-rank-start 0 --dp-address <REDACTED_IP> --dp-rpc-port 12321 --vllm-start-port\
+    \ 7100 > pd_d.log 2>&1 &\n\n\nnohup python load_balance_proxy_server_example.py\
+    \ \\\n  --port 9000 \\\n  --host <REDACTED_IP> \\\n  --prefiller-hosts \\\n  \
+    \  <REDACTED_IP> \\\n    <REDACTED_IP> \\\n    <REDACTED_IP> \\\n    <REDACTED_IP>\
+    \ \\\n  --prefiller-ports  \\\n    7100 7101 7102 7103 \\\n  --decoder-hosts \\\
+    \n    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n\
+    \    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n\
+    \    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n\
+    \    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n    192.0.0.3  \\\n\
+    \  --decoder-ports  \\\n    7100 7101 7102 7103 7104 7105 7106 7107 7108 7109\
+    \ 7110 7111 7112 7113 7114 7115  > proxy.log 2>&1 &\n```\n\n## 请求内容\n\n```\ncurl\
+    \ http://xxxx:xxx/chat/completions \\\n  -H \"Content-Type: application/json\"\
+    \ \\\n  -H \"Authorization: Bearer YOUR_API_KEY\" \\\n  -d '{\n    \"model\":\
+    \ \"your-model-name\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"\
+    Hello\"}],\n    \"stop_token_ids\": [151645],\n    \"max_tokens\": 100\n  }'\n\
+    ```\n## 报错信息\n\n```\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.608 [device_error_core_proc.cc:1060]17841\
+    \ PrintCoreInfo:The error from device(chipId:0, dieId:0), serial number is 5,\
+    \ there is an exception of aivec error, core id is 32, error code = 0, dump info:\
+    \ pc start: 0x12c0df7a2e50, current: 0x12c0df7a32e4, vec error info: 0x631ba101a2,\
+    \ mte error info: 0x23360b308d, ifu error info: 0xeb12f9627980, ccu error info:\
+    \ 0xd12fc663916f844, cube error info: 0, biu error info: 0, aic error mask: 0x6500020bd00028c,\
+    \ para base: 0x12c1407c0c00, aic cond: 0.\nThe extend info: errcode:(0, 0, 0)\
+    \ errorStr: timeout or trap error. fixp_error0 info: 0x60b308d, fixp_error1 info:\
+    \ 0x23, fsmId:1, tslot:3, thread:0, ctxid:0, blk:1, sublk:0, subErrType:2.\nFor\
+    \ details, see the troubleshooting document on the Ascend official website. Search\
+    \ for the keyword \"AI Core Error\".\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.643\
+    \ [device_error_core_proc.cc:1397]17841 ProcessStarsCoreErrorInfo:devId=0, streamId=47,\
+    \ taskId=9987, MTE errorCode=0.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.652\
+    \ [davinci_kernel_task_v100.cc:568]17841 SetStarsResultForDavinciTask:Vector Core\
+    \ kernel execution failed, retCode=0x31.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.681\
+    \ [davinci_kernel_task.cc:1262]17841 PreCheckTaskErr:An error occurred in the\
+    \ kernel task, retCode=0x31, [vector core exception].\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.725\
+    \ [davinci_kernel_task.cc:1076]17841 GetArgsInfo:[AIC_INFO] args(0 to 19) after\
+    \ execute:0x12c1407c0c88, 0x12c1407c0ca8, 0x12d8cc984000, 0x12c1407c0c28, 0, 0x2,\
+    \ 0x2, 0x1ca0, 0x2, 0x2, 0, 0, 0, 0, 0, 0, 0xa5a5a5a500021bb0, 0x1, 0x1f900, 0.\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.729 [davinci_kernel_task.cc:1076]17841\
+    \ GetArgsInfo:[AIC_INFO] args(20 to 28) after execute:0, 0x28, 0x100000001, 0x2,\
+    \ 0x100000001, 0x2, 0x12c1c000d800, 0x12c1c000da00, 0.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.731\
+    \ [davinci_kernel_task.cc:1080]17841 GetArgsInfo:tilingKey = 0, print 2 Times\
+    \ totalLen=(29*8), argsSize=232, schemMode=0, blockDim=2\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.736\
+    \ [davinci_kernel_task.cc:1180]17841 PrintErrorInfoForDavinciTask:[AIC_INFO] after\
+    \ execute:args print end\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.091.805\
+    \ [davinci_kernel_task.cc:1210]17841 PrintErrorInfoForDavinciTask:[DFX_INFO]AI\
+    \ Core kernel execution failed, device_id=0, stream_id=47, report_stream_id=47,\
+    \ task_id=9987, flip_num=0, fault kernel_name=IndexCheck_int32_high_performance_1,\
+    \ fault kernel info ext=none, program id=112, hash=11289576936716660855.\n[ERROR]\
+    \ IDEDD(17495,):2026-08-28-07:07:41.091.852 [exception_dumper.cpp:203][tid:17841]\
+    \ [Dump][Exception] Begin to dump exception. dumpScene=aic_err_brief_dump, deviceId=0,\
+    \ streamId=47, taskId=9987, exceptionType=2(aicore), kernelName=IndexCheck_int32_high_performance_1.\n\
+    [ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.031 [kernel_symbol_locator.cpp:583][tid:17841]\
+    \ [Dump][Exception] Error register information. coreId=32, coreType=1, AIC_ERR_0=0x0\
+    \ AIC_ERR_1=0x0 AIC_ERR_2=0x0 AIC_ERR_3=0x0 AIC_ERR_4=0x0 AIC_ERR_5=0x0 BIU_ERR_0=0x0\
+    \ BIU_ERR_1=0x0 CCU_ERR_0=0x3916f844 CCU_ERR_1=0xd12fc66 CUBE_ERR_0=0x0 CUBE_ERR_1=0x0\
+    \ IFU_ERR_0=0xf9627980 IFU_ERR_1=0xeb12 MTE_ERR_0=0x360b308d MTE_ERR_1=0x23 VEC_ERR_0=0x1ba101a2\
+    \ VEC_ERR_1=0x63 FIXP_ERR_0=0x60b308d FIXP_ERR_1=0x23 AIC_COND_0=0x0 AIC_COND_1=0x0\n\
+    [ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.034 [kernel_symbol_locator.cpp:602][tid:17841]\
+    \ [Dump][Exception] Error PC information. coreId=32, coreType=1, originalStartPC=0x12c0df7a2e50,\
+    \ fixedStartPC=0x12c0df79e000, originalCurrentPC=0x12c0df7a32e4, fixedCurrentPC=0x12c0df7a32e4,\
+    \ fixedPCOffset=0x52e4.\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.037 [kernel_symbol_locator.cpp:608][tid:17841]\
+    \ [Dump][Exception] Error symbol information. coreId=32, coreType=1, symbol=IndexCheck_int32_high_performance_1+0x494.\n\
+    [ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.080 [dfx_args_parser.cpp:95][tid:17841]\
+    \ [AIC_INFO] args(0 to 20) after execute:0x12c1407c0c88, 0x12c1407c0ca8, 0x12d8cc984000,\
+    \ 0x12c1407c0c28, 0, 0x2, 0x2, 0x1ca0, 0x2, 0x2, 0, 0, 0, 0, 0, 0, 0xa5a5a5a500021bb0,\
+    \ 0x1, 0x1f900, 0,\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.089 [dfx_args_parser.cpp:95][tid:17841]\
+    \ [AIC_INFO] args(20 to 29) after execute:0, 0x28, 0x100000001, 0x2, 0x100000001,\
+    \ 0x2, 0x12c1c000d800, 0x12c1c000da00, 0,\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.091\
+    \ [dfx_args_parser.cpp:90][tid:17841] [AIC_INFO] after execute:args print end\n\
+    [ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.130 [dfx_args_parser.cpp:95][tid:17841]\
+    \ [Dump][Exception] begin to load normal tensor, index:0, tensor type:2(INPUT_TENSOR),\
+    \ pointer type:1(L1_POINTER)\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.134\
+    \ [dfx_args_parser.cpp:342][tid:17841] [Dump][Exception] tensor type:2(INPUT_TENSOR),\
+    \ pointer type:1(L1_POINTER)\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.136\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] exception info dump args\
+    \ data, addr:0x12c1407c0c88; size:32 bytes\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.138\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] end to load normal tensor,\
+    \ index:0\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.143 [dfx_args_parser.cpp:95][tid:17841]\
+    \ [Dump][Exception] begin to load normal tensor, index:1, tensor type:2(INPUT_TENSOR),\
+    \ pointer type:3(L2_POINTER_WITH_SHAPE)\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.191\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] exception info dump args\
+    \ data, addr:0x12c1c000d800; size:8 bytes\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.193\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] exception info dump args\
+    \ data, addr:0x12c1c000da00; size:8 bytes\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.195\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] end to load normal tensor,\
+    \ index:1\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.198 [dfx_args_parser.cpp:95][tid:17841]\
+    \ [Dump][Exception] begin to load workspace, index:2\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.200\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] exception info dump workspace\
+    \ data, addr:0x12d8cc984000; size:16777216 bytes\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.202\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] end to load workspace,\
+    \ index:2\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.205 [dfx_args_parser.cpp:95][tid:17841]\
+    \ [Dump][Exception] begin to load tiling data, index:3\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.207\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] exception info dump tiling\
+    \ data, addr:0x12c1407c0c28; size:96 bytes\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.092.208\
+    \ [dfx_args_parser.cpp:95][tid:17841] [Dump][Exception] end to load tiling data,\
+    \ index:3\n[ERROR] IDEDD(17495,):2026-08-28-07:07:41.100.041 [dump_args.cpp:481][tid:17841]\
+    \ [Dump][Exception] dump exception to file, file: /data1/p30081560/extra-info/data-dump/0/exception_info.47.9987.20260828070741092\n\
+    [ERROR] IDEDD(17495,):2026-08-28-07:07:41.100.284 [kernel_info_collector.cpp:258][tid:32556]\
+    \ [Dump][Exception] dump host kernel to file, file: /data1/p30081560/extra-info/data-dump/0/IndexCheck_int32_high_performance_1_host.o\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.647 [printf.cc:335]17841 ParsePrintToLog:Index\
+    \ out of range in dimension 1: index value 151645 exceeds bounds 129280!\n\n[ERROR]\
+    \ RUNTIME(17495,):2026-08-28-07:07:41.101.657 [printf.cc:335]17841 ParsePrintToLog:[AIV\
+    \ Block 1/2]\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.671 [printf.cc:335]17841\
+    \ ParsePrintToLog:[ASSERT] /usr1/cann_eco/ops/ops-nn/build/tbe/dynamic/../ascendc/index_check/index_check.h:130:\
+    \ void IndexCheckKernel<int>::ProcessScalar(uint64_t, uint32_t, uint64_t) [T =\
+    \ int]: Assertion `(idx < bound)' failed.\n\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.695\
+    \ [stream.cc:1743]17841 GetError:Stream Synchronize failed, stream_id=47, retCode=0x31,\
+    \ [vector core exception].\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.699\
+    \ [stream.cc:1746]17841 GetError:Vector Core kernel execution failed, retCode=0x31.\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.719 [stream.cc:1746]17841 GetError:[AIC_INFO]\
+    \ after execute:args print end\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.727\
+    \ [stream.cc:1746]17841 GetError:[DFX_INFO]AI Core kernel execution failed, device_id=0,\
+    \ stream_id=47, report_stream_id=47, task_id=9987, flip_num=0, fault kernel_name=IndexCheck_int32_high_performance_1,\
+    \ fault kernel info ext=none, program id=112, hash=11289576936716660855.\n[ERROR]\
+    \ RUNTIME(17495,):2026-08-28-07:07:41.101.736 [stream.cc:4183]17841 EnterFailureAbort:stream_id=47\
+    \ enter failure abort.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.758 [stars_engine.cc:1447]17841\
+    \ StarsResumeRtsq:Failed to resume RTSQ. Reason: stop scheduling in abort failure\
+    \ mode, stream_id=47, sq_id=2, sq_head=1795, task_id=9987, taskType=66.\n[ERROR]\
+    \ RUNTIME(17495,):2026-08-28-07:07:41.101.764 [stream.cc:1889]27858 SynchronizeExecutedTask:context\
+    \ is abort, status=0x715005e.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.771\
+    \ [stream.cc:1944]27858 SynchronizeImpl:failed, stream_id=45, error=0x715005e\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.775 [api_impl.cc:2131]27858 EventSynchronize:Synchronize\
+    \ event failed.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.794 [api_c.cc:755]27858\
+    \ rtEventSynchronize:ErrCode=507035, desc=[vector core exception], InnerCode=0x715005e\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.101.798 [error_message_manage.cc:69]27858\
+    \ FuncErrorReason:rtEventSynchronize execution failed, reason=vector core exception\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.108.532 [engine.cc:143]17847 SubmitTask:Failed\
+    \ to check the context status for the task. Reason: context is abort, status=0x715005e.\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:41.108.538 [event.cc:459]17847 Record:Failed\
+    \ to submit record task, retCode=0x715005e.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.108.557\
+    \ [api_error.cc:1321]17847 EventRecord:Record event failed.\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.108.566\
+    \ [api_c.cc:724]17847 rtEventRecord:ErrCode=507035, desc=[vector core exception],\
+    \ InnerCode=0x715005e\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:41.108.569 [error_message_manage.cc:69]17847\
+    \ FuncErrorReason:rtEventRecord execution failed, reason=vector core exception\n\
+    [ERROR] APP(17495,):2026-08-28-07:07:41.108.744 17847 OpParamMaker.cpp:RecordEventFunc:516:\
+    \ \"[PTA]:aclrtRecordEvent error! ret = 507035, eventAllocatorType = -1\"\n[ERROR]\
+    \ APP(17495,):2026-08-28-07:07:41.108.752 17847 NPUQueue.cpp:ReadQueue:455: \"\
+    [PTA]:---Thread---281461351504000: device = 0, write_idx = 137, read_idx = 136,\
+    \ status = 1, ret = 507035\"\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:42.006.538\
+    \ [api_impl.cc:2150]18712 EventQueryStatus:context is abort, status=0x715005e.\n\
+    [ERROR] RUNTIME(17495,):2026-08-28-07:07:42.006.554 [api_c.cc:794]18712 rtEventQueryStatus:ErrCode=507035,\
+    \ desc=[vector core exception], InnerCode=0x715005e\n[ERROR] RUNTIME(17495,):2026-08-28-07:07:42.006.559\
+    \ [error_message_manage.cc:69]18712 FuncErrorReason:rtEventQueryStatus execution\
+    \ failed, reason=vector core exception\n\n```"
+  title_spoiler_risk: true
+expected:
+  resolution: 'Client requests carrying out-of-vocabulary `stop_token_ids` (or `allowed_token_ids`)
+    were passed directly to device-side logits indexing without vocabulary bounds
+    validation, triggering CANN `IndexCheck` kernel failure and terminating the Prefill
+    instance. Fixed in vllm-project/vllm#54196 and backported in vllm-project/vllm-ascend#16539:
+    validate `stop_token_ids` and `allowed_token_ids` against model vocab size at
+    the frontend before device execution.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#16539
+  fix_commit: 2ed6cbbaf481d84cfd3f2d01d47bcf79ee064c1f
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 15200
+  url: https://github.com/vllm-project/vllm-ascend/issues/15200
+  labels:
+  - bug
+  - llm-model
+  - deepseek
+  created_at: '2026-08-28T07:42:54Z'
+  closed_at: '2026-10-29T01:31:59Z'
+  asof_cutoff_utc: '2026-08-28T07:42:54Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: cfea50dde154
+  root_cause_axis: dist
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#16539
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/16539
+  fixing_pr_merged_at: '2026-09-17T13:46:38Z'
+  changed_files:
+  - tests/ut/patch/platform/test_patch_stop_token_ids_validation.py
+  - vllm_ascend/patch/__init__.py
+  - vllm_ascend/patch/platform/__init__.py
+  - vllm_ascend/patch/platform/patch_stop_token_ids_validation.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions:
+  - cluster_ip(2)
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=dist; difficulty=routine; asof_cutoff_utc=2026-08-28T07:42:54Z
