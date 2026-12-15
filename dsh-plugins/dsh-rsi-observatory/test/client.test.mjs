@@ -428,7 +428,11 @@ test('主算法采用配置的搜索配方，不提供无法生成的 control �
 
 test('首次异步加载配置后保留默认配方，直接生成会带上算法和样本', async () => {
   const runtime = makeStatefulRuntime()
-  const { plugin } = loadPlugin({}, runtime.React)
+  const sessions = []
+  const { plugin } = loadPlugin({
+    uiWorkspace: { startSession(id, options) { sessions.push({ id, options }) } },
+    workspaces: { list: { getSnapshot() { return { items: [{ workspaceId: 'w1', path: '/repo' }] } } } },
+  }, runtime.React)
   const boot = Object.assign({}, BOOT, {
     defaults: { target: 'skill', loop: '', recipe: 'gepa-alt' },
     recipes: BOOT.recipes.concat([
@@ -442,11 +446,11 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
     }
     if (action === 'generate') {
       calls.push(payload)
-      return { ok: true, id: 'skill-routing-hints-gepa', traceName: '路由提示 · GEPA', dir: '.s2-replay/evolve/workspace/prep/skill-routing-hints-gepa', output: 'flow' }
+      return { ok: true, id: 'skill-routing-hints-gepa', traceName: '路由提示 · GEPA', dir: '.s2-replay/evolve/workspace/prep/skill-routing-hints-gepa', task: '运行 arms init，再循环 arms next/apply，最后写回搜索记录。' }
     }
     return { ok: true }
   }
-  const props = { boot: null, prep, preps: [], list: { searches: [] }, source: {} }
+  const props = { boot: null, prep, preps: [], list: { searches: [] }, source: { root: '/repo', base: '/repo/.s2-replay/evolve' } }
   await runtime.render(plugin.__test.ExplorePanel, props, 2)
   let tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
   const region = findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围')
@@ -473,6 +477,15 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
   assert.deepEqual(Array.from(calls[0].draft.samples.eval), ['S-EVAL'])
   assert.equal(calls[0].draft.seed.text, '初始正文')
   assert.ok(runtimeText(tree).includes('执行包已生成'))
+  const start = findRuntimeButton(tree, '新建对话并填入指令')
+  assert.ok(start, '生成后应直接显示新建对话入口，无需切换到执行包列表')
+  assert.ok(findRuntimeButton(tree, '复制指令'))
+  assert.ok(runtimeText(tree).includes('查看完整指令'))
+  start.props.onClick()
+  assert.equal(sessions.length, 1)
+  assert.equal(sessions[0].id, 'w1')
+  assert.ok(sessions[0].options.prompt.includes('.s2-replay/evolve/workspace/prep/skill-routing-hints-gepa'))
+  assert.ok(sessions[0].options.prompt.includes('运行 arms init，再循环 arms next/apply，最后写回搜索记录。'))
 })
 
 test('从资源管理恢复验证包时保留模型、环境、重复次数与验收说明', async () => {

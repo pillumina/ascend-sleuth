@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.22.0'
+    const PLUGIN_VERSION = '0.22.1'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -1027,7 +1027,9 @@ window.__ModuleLoader__.load({
             setError(errorText(data, '生成失败'))
             return
           }
-          setGenerated(data)
+          setGenerated(Object.assign({}, data, {
+            instruction: buildAgentInstruction(data.task, data.dir),
+          }))
           setNotice('执行包已生成：' + data.id + '（' + (data.traceName || data.id) + '）')
           if (props.onRefresh) props.onRefresh()
         }).catch(function (failure) {

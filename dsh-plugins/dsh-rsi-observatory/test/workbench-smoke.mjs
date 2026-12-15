@@ -351,6 +351,12 @@ async function main() {
   if (generateExplore) click(generateExplore)
   tree = await draw(8)
   check(textOf(tree).indexOf('执行包已生成') >= 0, '首次加载后直接生成成功')
+  const startExplore = findButton(tree, '新建对话并填入指令')
+  check(click(startExplore), '探索生成后直接新建对话，无需切到执行包列表')
+  check(serviceCalls.some((call) => call.type === 'session'
+    && call.prompt.includes('执行受控实验')
+    && call.prompt.includes('experiment arms init')
+    && call.prompt.includes('workspace/prep/')), '探索对话填入执行包路径和完整任务')
   const exploreGenerate = rpcCalls.filter((call) => call.endpoint === 'rsi-prep'
     && call.payload && call.payload.action === 'generate').slice(-1)[0]
   check(Boolean(exploreGenerate), '记录了探索生成请求')
