@@ -429,6 +429,7 @@ class TraceOffloadApplyTests(unittest.TestCase):
         self.assertEqual(code_dig2, 0)
         self.assertTrue(res_dig2["hasHitEvent"])
         self.assertTrue(res_dig2["hasJudgmentEvent"])
+        self.assertFalse(res_dig2["hasFeedbackEvent"])
         self.assertIn("MSLLM-EP-HANG-001", res_dig2["hitCases"])
 
         # 10. 非法 stop_reason / severity 返回 exit=2；三轴（active_case / feedback / sedimented）与合法 transition 一并落盘

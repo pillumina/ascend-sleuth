@@ -57,6 +57,7 @@ import {
   normalizePatchEnums,
   resolveEvidenceRefs,
   synthesizeClosingTransition,
+  synthesizeMissingFeedbackEvent,
   synthesizeMissingJudgmentEvents,
   validatePatchShape,
 } from '../lib/sleuth-writer.js'
@@ -756,6 +757,57 @@ async function testCoreAndContractParity(repo) {
   const adjHitTs = adjacentTsJudg.patch.events[1].ts
   assert.notEqual(adjHitTs, 1796780186499, 'synthesized hit ts must not collide with load_full')
   assert.notEqual(adjHitTs, 1796780186500, 'synthesized hit ts must not collide with report')
+
+  // 1.9 验证 feedback 事件回填、宿主自动合成与 engines.dsh 区间声明
+  const fbBackfill = synthesizeMissingFeedbackEvent({
+    version: 1,
+    harness_session: 'sess-fb-1',
+    noop: false,
+    feedback: { case: 'VLLM-ASC-HCCL-BIND-IP-PORT', outcome: 'resolved', confirmed_at: '2026-12-15' },
+    events: [
+      { role: 'agent', step: 6, ts: 1796780186600, action: 'feedback', output: 'confirmed', reason: 'r' },
+    ],
+  }, { found: true, status: 'in_progress', maxTs: 1796780186500, hasFeedbackEvent: false })
+  assert.equal(fbBackfill.patch.events.length, 1)
+  assert.equal(fbBackfill.patch.events[0].case, 'VLLM-ASC-HCCL-BIND-IP-PORT')
+  assert.equal(fbBackfill.patch.events[0].outcome, 'resolved')
+
+  const fbSynth = synthesizeMissingFeedbackEvent({
+    version: 1,
+    harness_session: 'sess-fb-2',
+    noop: false,
+    active_case: 'VLLM-ASC-HCCL-BIND-IP-PORT',
+    feedback: { case: 'VLLM-ASC-HCCL-BIND-IP-PORT', outcome: 'resolved', confirmed_at: '2026-12-15' },
+    events: [
+      { role: 'agent', step: 6, ts: 1796780186700, action: 'hit', case: 'VLLM-ASC-HCCL-BIND-IP-PORT', output: 'hit', reason: 'r' },
+    ],
+  }, { found: true, status: 'in_progress', maxTs: 1796780186600, current_step: 6, hasFeedbackEvent: false })
+  assert.equal(fbSynth.patch.events.length, 2)
+  assert.equal(fbSynth.patch.events[1].action, 'feedback')
+  assert.equal(fbSynth.patch.events[1].case, 'VLLM-ASC-HCCL-BIND-IP-PORT')
+  assert.equal(fbSynth.patch.events[1].outcome, 'resolved')
+  assert.ok(fbSynth.patch.events[1].ts > 1796780186700, 'synthesized feedback ts must strictly advance beyond event maxTs')
+
+  const fbAlreadyHas = synthesizeMissingFeedbackEvent({
+    version: 1,
+    harness_session: 'sess-fb-3',
+    noop: false,
+    feedback: { case: 'VLLM-ASC-HCCL-BIND-IP-PORT', outcome: 'resolved', confirmed_at: '2026-12-15' },
+    events: [],
+  }, { found: true, status: 'in_progress', maxTs: 1796780186600, hasFeedbackEvent: true })
+  assert.equal(fbAlreadyHas.notes.length, 0)
+
+  const fbPending = synthesizeMissingFeedbackEvent({
+    version: 1,
+    harness_session: 'sess-fb-4',
+    noop: false,
+    feedback: { case: 'VLLM-ASC-HCCL-BIND-IP-PORT', outcome: 'pending' },
+    events: [],
+  }, { found: true, status: 'in_progress', maxTs: 1796780186600, hasFeedbackEvent: false })
+  assert.equal(fbPending.notes.length, 0)
+
+  const pkgJson = JSON.parse(readFileSync(join(REPO_ROOT, 'dsh-plugins', 'dsh-sleuth-trace-offload', 'package.json'), 'utf8'))
+  assert.equal(pkgJson.engines && pkgJson.engines.dsh, '>=0.2.2-0 <0.4.0')
 
   const { patch: normRoutedAndEv, notes: normEvNotes } = normalizePatchEnums({
     version: 1,

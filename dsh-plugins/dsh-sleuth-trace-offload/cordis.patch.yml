@@ -4,8 +4,8 @@
 # 为 false，关闭时对主代理、提示词与现有 traces 流程零影响。
 #
 # 在 DSH Desktop 设置页「Trace 外置」可一键开启：
-#   - 主代理注入旁路指令，跳过 traces/ 读写与 trace_*.py 脚本；
-#   - 后台监听主会话 session/event，按 turn/end 或防抖定时器拉起 one-shot 子代理写 traces/。
+#   - 主代理注入旁路上下文并硬拦截 traces/ 写入与 trace_*.py 记账脚本（放行只读与知识库流程）；
+#   - 后台监听主会话 turn/end，由直连 LLM 多轮跟踪器（必要时降级 one-shot 子代理）同步落盘 traces/。
 - insert:
     - id: dsh-sleuth-trace-offload
       name: 'dsh-sleuth-trace-offload'

@@ -167,6 +167,7 @@ def cmd_digest(root: Path, traces_dir: Path, session_id: str, contract: dict) ->
 
     hit_cases = []
     has_judgment_event = False
+    has_feedback_event = False
     for ev in trace:
         if not isinstance(ev, dict):
             continue
@@ -177,6 +178,8 @@ def cmd_digest(root: Path, traces_dir: Path, session_id: str, contract: dict) ->
             cid = str(ev.get("case") or "").strip()
             if cid:
                 hit_cases.append(cid)
+        if act == "feedback" and str(ev.get("outcome") or "").strip() in ("resolved", "not_resolved", "partial"):
+            has_feedback_event = True
 
     return emit({
         "ok": True,
@@ -192,6 +195,7 @@ def cmd_digest(root: Path, traces_dir: Path, session_id: str, contract: dict) ->
         "hitCases": hit_cases,
         "hasHitEvent": len(hit_cases) > 0,
         "hasJudgmentEvent": has_judgment_event,
+        "hasFeedbackEvent": has_feedback_event,
         "active_case": doc.get("active_case"),
         "feedback": to_jsonable(doc.get("feedback")) if isinstance(doc.get("feedback"), dict) else None,
         "sedimented": to_jsonable(doc.get("sedimented")) if isinstance(doc.get("sedimented"), dict) else None,

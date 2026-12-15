@@ -61,6 +61,7 @@ import {
   normalizePatchEnums,
   resolveEvidenceRefs,
   synthesizeClosingTransition,
+  synthesizeMissingFeedbackEvent,
   synthesizeMissingJudgmentEvents,
   validatePatchShape,
 } from './sleuth-writer.js'
@@ -850,6 +851,11 @@ export function apply(ctx, pluginConfig = {}) {
             let patch = normRes.patch
             if (normRes.notes.length > 0) {
               pushActivity('info', session.id, `已归一枚举字段：${normRes.notes.join('；')}`)
+            }
+            const fbRes = synthesizeMissingFeedbackEvent(patch, digest)
+            if (fbRes.notes.length > 0) {
+              patch = fbRes.patch
+              pushActivity('info', session.id, `已补齐 feedback 事件：${fbRes.notes.join('；')}`)
             }
             if (attempt === 1) {
               const synthRes = synthesizeClosingTransition(patch, digest)

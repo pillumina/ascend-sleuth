@@ -193,7 +193,7 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         h('div', { className: 'to-head' },
           h('div', { className: 'to-title' }, 'Trace 外置'),
-          h('div', { className: 'to-sub' }, '主代理专注定位并跳过 traces 流程，由后台隔离的 one-shot 子代理异步落盘'),
+          h('div', { className: 'to-sub' }, '主代理专注定位并跳过 traces 写入，由后台隔离的多轮跟踪器异步落盘'),
         ),
         h('div', { className: 'to-card' },
           h('div', { className: 'to-switch-row', 'data-on': draft.enabled ? '1' : '0' },

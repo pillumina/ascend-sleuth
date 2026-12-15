@@ -167,7 +167,7 @@ export const TRACE_PATCH_PERSONA = [
   `- \`reference_lookup\` 必带：\`purpose\`（${REFERENCE_LOOKUP_ENUMS.purpose.join('|')}）、\`outcome\`（${REFERENCE_LOOKUP_ENUMS.outcome.join('|')}；为 \`skipped\` 时 \`reason\` 必写原因）。`,
   `- \`external_lookup\` 必带：\`capability\`（${EXTERNAL_LOOKUP_ENUMS.capability.join('|')}）、\`outcome\`（${EXTERNAL_LOOKUP_ENUMS.outcome.join('|')}；为 \`skipped\` 时 \`reason\` 必为 ${EXTERNAL_LOOKUP_ENUMS.skipped_reason.join('|')}）。`,
   `- \`transition\` 严格词表：\`to\`（${TRANSITION_STATUSES.join('|')}）、\`stop_reason\`（${STOP_REASONS.join('|')}，严禁自由文本）、\`severity\`（${SEVERITIES.join('|')}）、\`kind\`（${ENDING_KINDS.join('|')}；\`workaround\` 必带 \`note\`，\`handed_off\`/\`escalated\` 必带 \`handed_to\`，\`duplicate\` 必带 \`duplicate_of\`）、\`fix_emitted\`（布尔）。`,
-  '- 三轴落盘规则：命中或确定目标 case 时填 `active_case`；出现用户回报/确认修复结果或 `action: "feedback"` 时必须同步写 `feedback`（`case` 填命中 case id 或 `"pending-investigation"`）；实际完成知识库回写/草稿沉淀（如 worktree 提交 case 更新、`to-postmortem`、`knowledge-groom`）时必须同步写 `sedimented`（`state` ∈ `submitted|knowledge|archived`）。',
+  '- 三轴落盘规则：命中或确定目标 case 时填 `active_case`；出现用户回报/确认修复结果或 `action: "feedback"` 时必须同步写 `feedback`（`case` 填命中 case id 或 `"pending-investigation"`），且当 `feedback.outcome` 为 `resolved|not_resolved|partial` 时必须在 `events[]` 同步写一条 `{role: "agent", action: "feedback", case: "<case_id>", outcome: "<resolved|not_resolved|partial>", output: "...", reason: "..."}` 事件供指标统计与结算链路读取；实际完成知识库回写/草稿沉淀（如 worktree 提交 case 更新、`to-postmortem`、`knowledge-groom`）时必须同步写 `sedimented`（`state` ∈ `submitted|knowledge|archived`）。',
   '- 判定事件必填字段（供自演进读数）：`hit` 必带 `case`（命中的 case id）；`quickly_check` 必带 `case`；`load_full` 建议带 `candidates`（候选 case id 数组）；`miss` 与 `tier3` 必带 `symptom` 或 `keyword`（非空核心故障签名/关键词）；`triage.routed` 必须是知识库命名空间（如 ✅ `["inference/vllm-ascend", "common"]`、❌ `["inference/vllm-ascend/interrupt"]`，勿拼接 `interrupt|performance|precision` 类别后缀）。一旦加载候选并形成结论或锁定 `active_case`，必须在 `events[]` 中落对应 `quickly_check` / `hit` / `miss` 事件。',
   '- 收尾一致性规则：当本批出现闭环信号（`feedback.outcome: "resolved"`、`sedimented.state` 为 `submitted|knowledge|archived` 或用户已确认问题解决收尾）且当前 `digest.status` 仍为 `in_progress` 时，**必须**同步填写 `transition`（`to: "resolved"`、`kind`、`severity`、`fix_emitted`、`stop_reason`、`summary`），并在 `content.set.summary`（及 `transition.summary`）用整单闭环五段式（① 平台/框架/版本与故障现象 ② 关键报错签名与排除链 ③ 根因与命中 case ④ 处置与验证结果 ⑤ 遗留风险/沉淀状态）完整覆盖早期的批级中间态摘要，严禁保留「本批核验 / 暂不锁定 / 仍待现场佐证」等过时措辞。',
   '- 步骤号 `step` 约束：当提示给出「主代理当前步骤标记：`step=N`」时，本批事件 `step` 必须围绕 `N` 对齐，严禁臆测跳步或高于 `N`；未收口/未带 `transition` 的中间回复或向用户提问一律保持 `step <= 5`，仅在最终收口交付（并附带 `transition`）时使用 `step: 6`；`current_step` 由脚本自动取最大 `step`。',
@@ -748,6 +748,82 @@ export function synthesizeMissingJudgmentEvents(patch, digest) {
       events.push(hitEvent)
     }
     notes.push(`synthesized hit event (case=${effectiveCaseId})`)
+  }
+
+  return {
+    patch: notes.length > 0 ? { ...patch, events } : patch,
+    notes,
+  }
+}
+
+/**
+ * Ensure `trace[]` contains a `{role: "agent", action: "feedback", case, outcome}` event
+ * whenever top-level `feedback.outcome` settles (`resolved|not_resolved|partial`),
+ * keeping `trace_metrics.py` (`feedback_capture`) and `settle_trace_feedback.py` aligned with top-level `feedback`.
+ * @param {any} patch
+ * @param {any} digest
+ * @returns {{ patch: any, notes: string[] }}
+ */
+export function synthesizeMissingFeedbackEvent(patch, digest) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch) || patch.noop === true) {
+    return { patch, notes: [] }
+  }
+  const notes = []
+  const events = Array.isArray(patch.events)
+    ? patch.events.map((e) => (e && typeof e === 'object' ? { ...e } : e))
+    : []
+
+  const fbObj = (patch.feedback && typeof patch.feedback === 'object')
+    ? patch.feedback
+    : (digest && digest.feedback && typeof digest.feedback === 'object' ? digest.feedback : null)
+  const fbOutcome = String((fbObj && fbObj.outcome) || '').trim()
+  const fbCase = String((fbObj && fbObj.case) || resolveEffectiveCaseId(patch, digest) || '').trim()
+  const settledOutcomes = new Set(['resolved', 'not_resolved', 'partial'])
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i]
+    if (!ev || typeof ev !== 'object' || ev.role !== 'agent' || ev.action !== 'feedback') continue
+    if (!String(ev.case || '').trim() && fbCase) {
+      ev.case = fbCase
+      notes.push(`events[${i}].case -> "${fbCase}"`)
+    }
+    if (!String(ev.outcome || '').trim() && settledOutcomes.has(fbOutcome)) {
+      ev.outcome = fbOutcome
+      notes.push(`events[${i}].outcome -> "${fbOutcome}"`)
+    }
+  }
+
+  const patchHasSettledFeedback = events.some(
+    (e) => e && typeof e === 'object' && e.role === 'agent' && e.action === 'feedback' && settledOutcomes.has(String(e.outcome || '').trim()),
+  )
+  const digestHasFeedback = Boolean(digest && digest.hasFeedbackEvent)
+  if (settledOutcomes.has(fbOutcome) && fbCase && !patchHasSettledFeedback && !digestHasFeedback) {
+    const usedTs = new Set()
+    let maxValidTs = Number(digest && digest.maxTs) || 0
+    if (Number.isInteger(digest && digest.maxTs)) usedTs.add(digest.maxTs)
+    for (const ev of events) {
+      if (ev && Number.isInteger(ev.ts)) {
+        usedTs.add(ev.ts)
+        if (ev.ts > maxValidTs) maxValidTs = ev.ts
+      }
+    }
+    let candTs = (maxValidTs > 1_000_000_000_000 ? maxValidTs : Date.now()) + 1
+    while (usedTs.has(candTs)) {
+      candTs += 1
+    }
+    const lastStep = events.length > 0 ? Number(events[events.length - 1]?.step) || 0 : 0
+    const step = Math.max(1, Math.min(6, lastStep || Number(digest && digest.current_step) || 6))
+    events.push({
+      role: 'agent',
+      step,
+      ts: candTs,
+      action: 'feedback',
+      case: fbCase,
+      outcome: fbOutcome,
+      output: `现场反馈结果：${fbCase} -> ${fbOutcome}（由宿主按顶层 feedback 自动补全事件）`,
+      reason: `顶层 feedback.outcome=${fbOutcome} 已落盘，自动补齐 feedback 事件以接通指标与结算链路`,
+    })
+    notes.push(`synthesized feedback event (case=${fbCase}, outcome=${fbOutcome})`)
   }
 
   return {
