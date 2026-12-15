@@ -96,6 +96,7 @@ export const EXTERNAL_LOOKUP_ENUMS = Object.freeze({
   outcome: Object.freeze(['hit', 'miss', 'skipped']),
   skipped_reason: Object.freeze(['probe-failed', 'not-configured', 'not-applicable', 'not-needed']),
 })
+export const SOURCE_ANALYSIS_VERIFY_ENUMS = Object.freeze(['hit', 'miss', 'skipped'])
 
 const SLUG_RE = /^\d{4}-\d{2}-\d{2}-[A-Za-z0-9._-]+$/
 const EVIDENCE_NAME_RE = /^[A-Za-z0-9._-]+$/
@@ -166,6 +167,7 @@ export const TRACE_PATCH_PERSONA = [
   `- \`triage\` 必带：\`routed\`（字符串数组，未命中填 \`[]\`）、\`workload_type\`（${TRIAGE_ENUMS.workload_type.join('|')}）、\`workload_type_source\`（${TRIAGE_ENUMS.workload_type_source.join('|')}）、\`category\`（非空）。`,
   `- \`reference_lookup\` 必带：\`purpose\`（${REFERENCE_LOOKUP_ENUMS.purpose.join('|')}）、\`outcome\`（${REFERENCE_LOOKUP_ENUMS.outcome.join('|')}；为 \`skipped\` 时 \`reason\` 必写原因）。`,
   `- \`external_lookup\` 必带：\`capability\`（${EXTERNAL_LOOKUP_ENUMS.capability.join('|')}）、\`outcome\`（${EXTERNAL_LOOKUP_ENUMS.outcome.join('|')}；为 \`skipped\` 时 \`reason\` 必为 ${EXTERNAL_LOOKUP_ENUMS.skipped_reason.join('|')}）。`,
+  `- \`source_analysis\` 必带：\`verify\`（${SOURCE_ANALYSIS_VERIFY_ENUMS.join('|')}；取过码为 \`hit|miss\` 时必带 \`repo\`、\`ref\`、\`fetch_exit\`，未取到源码或跳过时填 \`verify: "skipped"\` 并写清 \`reason\`）。`,
   `- \`transition\` 严格词表：\`to\`（${TRANSITION_STATUSES.join('|')}）、\`stop_reason\`（${STOP_REASONS.join('|')}，严禁自由文本）、\`severity\`（${SEVERITIES.join('|')}）、\`kind\`（${ENDING_KINDS.join('|')}；\`workaround\` 必带 \`note\`，\`handed_off\`/\`escalated\` 必带 \`handed_to\`，\`duplicate\` 必带 \`duplicate_of\`）、\`fix_emitted\`（布尔）。`,
   '- 三轴落盘规则：命中或确定目标 case 时填 `active_case`；出现用户回报/确认修复结果或 `action: "feedback"` 时必须同步写 `feedback`（`case` 填命中 case id 或 `"pending-investigation"`），且当 `feedback.outcome` 为 `resolved|not_resolved|partial` 时必须在 `events[]` 同步写一条 `{role: "agent", action: "feedback", case: "<case_id>", outcome: "<resolved|not_resolved|partial>", output: "...", reason: "..."}` 事件供指标统计与结算链路读取；实际完成知识库回写/草稿沉淀（如 worktree 提交 case 更新、`to-postmortem`、`knowledge-groom`）时必须同步写 `sedimented`（`state` ∈ `submitted|knowledge|archived`）。',
   '- 判定事件必填字段（供自演进读数）：`hit` 必带 `case`（命中的 case id）；`quickly_check` 必带 `case`；`load_full` 建议带 `candidates`（候选 case id 数组）；`miss` 与 `tier3` 必带 `symptom` 或 `keyword`（非空核心故障签名/关键词）；`triage.routed` 必须是知识库命名空间（如 ✅ `["inference/vllm-ascend", "common"]`、❌ `["inference/vllm-ascend/interrupt"]`，勿拼接 `interrupt|performance|precision` 类别后缀）。一旦加载候选并形成结论或锁定 `active_case`，必须在 `events[]` 中落对应 `quickly_check` / `hit` / `miss` 事件。',
@@ -491,6 +493,18 @@ export function normalizePatchEnums(patch) {
             ev.reason = mapped
             notes.push(`${where}.reason "${rawReason}" -> "${mapped}"`)
           }
+        }
+      } else if (ev.action === 'source_analysis') {
+        normalizeField(ev, 'verify', SOURCE_ANALYSIS_VERIFY_ENUMS, where)
+        const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== ''
+        const hasCodeMeta = hasVal(ev.repo) && hasVal(ev.ref) && hasVal(ev.fetch_exit)
+        if (!SOURCE_ANALYSIS_VERIFY_ENUMS.includes(ev.verify)) {
+          const nextVerify = hasCodeMeta ? 'hit' : 'skipped'
+          notes.push(`${where}.verify ${JSON.stringify(ev.verify ?? '')} -> "${nextVerify}"`)
+          ev.verify = nextVerify
+        } else if ((ev.verify === 'hit' || ev.verify === 'miss') && !hasCodeMeta) {
+          notes.push(`${where}.verify "${ev.verify}" -> "skipped" (缺少 repo/ref/fetch_exit)`)
+          ev.verify = 'skipped'
         }
       }
       return ev
@@ -941,6 +955,17 @@ export function validatePatchShape(patch, ctxInfo = {}) {
           }
           if (ev.outcome === 'skipped' && !EXTERNAL_LOOKUP_ENUMS.skipped_reason.includes(ev.reason)) {
             errs.push(`${where} (external_lookup skipped).reason 必须属于 ${EXTERNAL_LOOKUP_ENUMS.skipped_reason.join('|')}`)
+          }
+        } else if (action === 'source_analysis') {
+          if (!SOURCE_ANALYSIS_VERIFY_ENUMS.includes(ev.verify)) {
+            errs.push(`${where} (source_analysis).verify 必须属于 ${SOURCE_ANALYSIS_VERIFY_ENUMS.join('|')}`)
+          } else if (ev.verify === 'hit' || ev.verify === 'miss') {
+            const missingMeta = ['repo', 'ref', 'fetch_exit'].filter(
+              (k) => ev[k] === undefined || ev[k] === null || String(ev[k]).trim() === '',
+            )
+            if (missingMeta.length > 0) {
+              errs.push(`${where} (source_analysis ${ev.verify}) 缺少 ${missingMeta.join('、')}`)
+            }
           }
         } else if (action === 'hit') {
           if (!String(ev.case || '').trim()) {

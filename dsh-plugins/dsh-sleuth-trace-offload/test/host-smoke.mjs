@@ -46,6 +46,7 @@ import {
   REVISION_KINDS,
   SEDIMENTED_STATES,
   SEVERITIES,
+  SOURCE_ANALYSIS_VERIFY_ENUMS,
   STOP_REASONS,
   TRACE_PATCH_PERSONA,
   TRANSITION_STATUSES,
@@ -808,6 +809,52 @@ async function testCoreAndContractParity(repo) {
 
   const pkgJson = JSON.parse(readFileSync(join(REPO_ROOT, 'dsh-plugins', 'dsh-sleuth-trace-offload', 'package.json'), 'utf8'))
   assert.equal(pkgJson.engines && pkgJson.engines.dsh, '>=0.2.2-0 <0.4.0')
+
+  // 1.10 验证 source_analysis.verify 枚举导出、自动归一（含 fetch_exit=0）与校验拦截
+  assert.deepEqual([...SOURCE_ANALYSIS_VERIFY_ENUMS], ['hit', 'miss', 'skipped'])
+  const saMissingNorm = normalizePatchEnums({
+    version: 1,
+    harness_session: 'sess-sa-1',
+    noop: false,
+    events: [
+      { role: 'agent', step: 4, ts: 1796780186800, action: 'source_analysis', output: 'no src', reason: 'not cloned' },
+    ],
+  })
+  assert.equal(saMissingNorm.patch.events[0].verify, 'skipped')
+
+  const saDowngradeNorm = normalizePatchEnums({
+    version: 1,
+    harness_session: 'sess-sa-2',
+    noop: false,
+    events: [
+      { role: 'agent', step: 4, ts: 1796780186801, action: 'source_analysis', verify: 'hit', output: 'claimed hit without meta', reason: 'r' },
+    ],
+  })
+  assert.equal(saDowngradeNorm.patch.events[0].verify, 'skipped')
+
+  const saUpperHitNorm = normalizePatchEnums({
+    version: 1,
+    harness_session: 'sess-sa-3',
+    noop: false,
+    events: [
+      { role: 'agent', step: 4, ts: 1796780186802, action: 'source_analysis', verify: 'HIT', repo: 'vllm-ascend', ref: 'v0.22.1', fetch_exit: 0, output: 'checked', reason: 'r' },
+    ],
+  })
+  assert.equal(saUpperHitNorm.patch.events[0].verify, 'hit')
+  assert.deepEqual(validatePatchShape(saUpperHitNorm.patch, { sessionId: 'sess-sa-3', digest: { found: true, status: 'in_progress' }, attempt: 0 }), [])
+  assert.deepEqual(validatePatchShape(saMissingNorm.patch, { sessionId: 'sess-sa-1', digest: { found: true, status: 'in_progress' }, attempt: 0 }), [])
+
+  const saBadMissingErrs = validatePatchShape({
+    version: 1,
+    harness_session: 'sess-sa-4',
+    noop: false,
+    events: [
+      { role: 'agent', step: 4, ts: 1796780186803, action: 'source_analysis', output: 'no verify', reason: 'r' },
+      { role: 'agent', step: 4, ts: 1796780186804, action: 'source_analysis', verify: 'hit', repo: 'vllm-ascend', output: 'missing ref/fetch_exit', reason: 'r' },
+    ],
+  }, { sessionId: 'sess-sa-4', digest: { found: true, status: 'in_progress' }, attempt: 0 })
+  assert.ok(saBadMissingErrs.some((e) => e.includes('source_analysis).verify')))
+  assert.ok(saBadMissingErrs.some((e) => e.includes('缺少 ref、fetch_exit')))
 
   const { patch: normRoutedAndEv, notes: normEvNotes } = normalizePatchEnums({
     version: 1,

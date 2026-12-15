@@ -31,6 +31,7 @@ WORKLOAD_TYPES = ("training", "inference", "unknown")
 WORKLOAD_SOURCES = ("evidence", "user", "framework", "unknown")
 REF_PURPOSES = ("collect", "signature", "background", "fix", "procedure", "cross_domain")
 REF_OUTCOMES = ("hit", "miss", "skipped")
+SOURCE_ANALYSIS_VERIFY = ("hit", "miss", "skipped")
 TRANSITION_STATUSES = ("resolved", "escalated", "archived", "in_progress")
 TERMINAL_STATUSES = ("resolved", "escalated", "archived")
 STOP_REASONS = (
@@ -327,6 +328,14 @@ def validate_patch(patch: object, contract: dict) -> list[str]:
                     errors.append(f"{where}.outcome 必须属于 {sorted(outcomes)}，当前={outcome!r}")
                 if outcome == "skipped" and ev.get("reason") not in reasons:
                     errors.append(f"{where} (external_lookup outcome=skipped).reason 必须属于 {sorted(reasons)}，当前={ev.get('reason')!r}")
+            elif action == "source_analysis":
+                verify = str(ev.get("verify") or "").strip()
+                if verify not in SOURCE_ANALYSIS_VERIFY:
+                    errors.append(f"{where} (source_analysis).verify 必须属于 {SOURCE_ANALYSIS_VERIFY}，当前={ev.get('verify')!r}")
+                elif verify in ("hit", "miss"):
+                    missing = [k for k in ("repo", "ref", "fetch_exit") if ev.get(k) is None or str(ev.get(k)).strip() == ""]
+                    if missing:
+                        errors.append(f"{where} (source_analysis {verify}) 缺少 {'、'.join(missing)}")
             elif action == "hit":
                 if not str(ev.get("case") or "").strip():
                     errors.append(f"{where} (hit) 必须带非空 case")

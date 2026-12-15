@@ -399,10 +399,29 @@ class TraceOffloadApplyTests(unittest.TestCase):
         self.assertEqual(code_tier3_bad, 2)
         self.assertEqual(trace_path.read_bytes(), before_judg)
 
+        code_sa_bad, _ = run_apply(self.tmp, {
+            "version": 1,
+            "harness_session": sid,
+            "events": [
+                {"role": "agent", "step": 4, "ts": 1796780227400, "action": "source_analysis", "output": "no verify", "reason": "r"}
+            ],
+        })
+        self.assertEqual(code_sa_bad, 2)
+        self.assertEqual(trace_path.read_bytes(), before_judg)
+
         code_judg_ok, res_judg_ok = run_apply(self.tmp, {
             "version": 1,
             "harness_session": sid,
             "events": [
+                {
+                    "role": "agent",
+                    "step": 4,
+                    "ts": 1796780227900,
+                    "action": "source_analysis",
+                    "verify": "skipped",
+                    "output": "无本地源码",
+                    "reason": "未克隆仓库",
+                },
                 {
                     "role": "agent",
                     "step": 4,
