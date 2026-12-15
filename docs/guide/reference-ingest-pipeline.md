@@ -4,7 +4,7 @@
 
 ## 1 做完得到什么
 
-把上游文档仓里的昇腾知识（分级故障诊断手册、错误码参考、FAQ、调优指南）批量吸收成 `references/` 词条，与 [issue-ingest-pipeline.md](issue-ingest-pipeline.md)（issue → case）并列。管道读 `reference-ingest-state.json` 记录，产出 `status: active` 的 reference 词条。
+把上游文档仓里的昇腾知识（分级故障诊断手册、错误码参考、FAQ、调优指南）批量吸收成 `references/` 词条。它与 [issue-ingest-pipeline.md](issue-ingest-pipeline.md)（issue → case）并列。管道读 `reference-ingest-state.json` 记录，产出 `status: active` 的 reference 词条。
 
 ## 2 前置条件
 
@@ -49,7 +49,7 @@
 | 仓级 | `sources[...].triage = {decision, note, at}` | 这个仓整体纳不纳入？（`selected` / `candidate` / `rejected`） | 零网络——`triage` 子命令只写一行记录 |
 | 文档级 | `sources[...].docs[path] = {sha, decision, refs}` | 这一篇沉不沉？（`harvested` / `skipped` / `pending`） | 需先 `scan`（拉全树）再逐篇判定 |
 
-为什么要仓级：对整仓不纳入的仓（算子库/模板库、治理与竞赛、行业 SIG、agent 知识仓、框架适配仓），扫全树再逐文档标记是纯浪费——一个 500 篇文档的教学仓，扫+标记要几分钟，而结论早由仓的类别确定。仓级判定把「这个仓不纳入，理由是什么」变成一条可审计记录：下一轮选源时直接读它，不必再扫、不必再判。
+为什么要仓级：对整仓不纳入的仓（算子库/模板库、治理与竞赛、行业 SIG、agent 知识仓、框架适配仓），扫全树再逐文档标记是纯浪费。一个 500 篇文档的教学仓，扫+标记要几分钟，而结论早由仓的类别确定。仓级判定把「这个仓不纳入，理由是什么」变成一条可审计记录：下一轮选源时直接读它，不必再扫、不必再判。
 
 两级并存且互不覆盖：仓级说「要不要看这个仓」，文档级说「这一篇沉不沉」。一个仓可以是 `selected`（纳入）而其中多数文档是 `skipped`（导航页/API 参考），这是常态。
 
@@ -116,7 +116,7 @@
 | `scan` 之后候选表把同一批文件又列一遍 | 上一轮没有 `mark`（扫描游标更新不等于判定落账）——`pending` 会一直在；要么产出，要么 `skipped` + 理由 |
 | 内嵌图（`figures/*.png`）内容丢失 | 文本通道只出文字；已提取的图要在 PR body 里如实声明未提取，评审者按需补 |
 | 整族文档被静默漏掉（如英文独有的一族） | 按语言目录一刀切排除（曾默认排除 `docs/en/`）会把「只在 en 下」的文档全漏——实测 cann/runtime 的错误码参考就是这样；语言目录不是「重复内容」的同义词，真正的双语重复由每源 config.exclude 逐仓判定 |
-| 候选表里混进大量非文档，判定预算花在「判噪音」上 | `.txt` 在文档扩展名里、且各仓自带的 agent 知识目录此前未被排除。实测：加排除前全记录里「agent 知识目录」条目 186 条、构建/依赖清单（`CMakeLists.txt`/`requirements*.txt`）条目 491 条，合计 677 条（按新规则的 basename 口径复算为 678 条）而 harvested 为 0。已加进默认排除规则（`AGENT_KB_DIRS` + basename 规则）：agent 知识目录按「只作线索、不作权威源」的口径不入扫描面，构建/依赖清单按 basename 排除（不看目录层级） |
+| 候选表里混进大量非文档，判定预算花在「判噪音」上 | `.txt` 在文档扩展名里、且各仓自带的 agent 知识目录此前未被排除。实测：加排除前全记录里「agent 知识目录」条目 186 条、构建/依赖清单（`CMakeLists.txt`/`requirements*.txt`）条目 491 条。合计 677 条（按新规则的 basename 口径复算为 678 条）而 harvested 为 0。已加进默认排除规则（`AGENT_KB_DIRS` + basename 规则）：agent 知识目录按「只作线索、不作权威源」的口径不入扫描面，构建/依赖清单按 basename 排除（不看目录层级） |
 
 ## 6 怎么退回去
 

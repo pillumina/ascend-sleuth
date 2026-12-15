@@ -14,16 +14,16 @@
 
 **怎么做**（绑定在 `../procedure-gates.yaml` 的 `kind: procedure` 闸门，id 由 `verify_references.py` 校验）：
 
-1. 读**仓库根先验层的** `references/_procedure-index.yaml`（**选择器**，只有几十行：总条数 + `category → 分片文件 + 条数 + 成本`；注意与 skill 的 `references/` 不是同一个目录，skill 支撑文件在 `skills/diagnose/references/`，先验层在仓库根 `references/`）：从中找**本轮 category 那一行**，按 `shard` 打开**该分片**；选择器里若另有 `_cross` 片（不限定类别），任何 category 都要一并打开。**本 category 没有对应分片** → 打开选择器列出的**全部分片**再选，并在 trace 写明"本 category 无专用分片"——空手去深度排查与"库中没有可用流程"是两件事，不能让前者冒充后者。**不要为了省事整读全部分片**：选择器分片的意义就是本轮只付自己那一片的成本。
+1. 读**仓库根先验层的** `references/_procedure-index.yaml`（**选择器**，只有几十行：总条数 + `category → 分片文件 + 条数 + 成本`；注意与 skill 的 `references/` 不是同一个目录，skill 支撑文件在 `skills/diagnose/references/`，先验层在仓库根 `references/`）：从中找**本轮 category 那一行**，按 `shard` 打开**该分片**；选择器里若另有 `_cross` 片（不限定类别），任何 category 都要一并打开。**本 category 没有对应分片** → 打开选择器列出的**全部分片**再选，并在 trace 写明"本 category 无专用分片"。空手去深度排查与"库中没有可用流程"是两件事，不能让前者冒充后者。**不要为了省事整读全部分片**：选择器分片的意义就是本轮只付自己那一片的成本。
 2. 在分片里用 `title`/`summary` 选**一条**最贴合的流程（分片行是完整的选择器行，不截断）——**默认一条**。若该流程的前提与现场证据**明确矛盾**（如它要求的数据形态在你手上根本不成立），可换一条：同样受"连续失败 ≤2"约束，并在 trace 记冲突理由；
-3. 按该行的 `file` 打开词条，读 **`content.flow[]` 全文**（step / action / check / when_to_use）——**摘要行不算加载**：实测只读摘要与不读等效，流程的反直觉判据会被摘要截断（例：摘要写"同步比例 > 0.2 则存在慢卡"，漏掉"慢卡 = WTR 最小的卡"）；
+3. 按该行的 `file` 打开词条，读 **`content.flow[]` 全文**（step / action / check / when_to_use）。**摘要行不算加载**：实测只读摘要与不读等效，流程的反直觉判据会被摘要截断（例：摘要写"同步比例 > 0.2 则存在慢卡"，漏掉"慢卡 = WTR 最小的卡"）；
 4. 按流程执行：用每步的 `check` 当判定标准（阈值、分流条件），**跳步要说明理由**；
 5. 某步所需数据不在手上（流程要看"逐卡计算耗时"而导出里没有）→ 如实记 `gap`，**不臆断分支结论**；
 6. 记 trace：`{action: reference_lookup, ref_id, purpose: procedure, outcome: hit|miss}` + `{action: procedure_follow, ref_id, steps_executed, branch_taken, gap}`（字段见 `../diagnosis-trace.md`）。选择器里没有本 category 的流程 → `outcome: miss` 并写明"流程层无此类流程"，**不静默跳过**。
 
 > **流程是参考，不是结论**：流程给的是"这类问题怎么查"，不是"这次就是这个"。**它与现场证据冲突时以证据为准**（记 `conflict` 字段），分支结论仍需数据支撑才进结论；且流程走通并解决了问题**不免除 case 沉淀**（方法解决一次不等于这次事故不值得成为 case）。
 
-> **流程错了也要能被发现**：跟随流程给出 fix、但工程师回报没解决时，在 `attribution` 事件里写 `component: reference:<ref-id>`——这样"被跟随后仍失败"的流程能进组件失败簇聚合（`component_tally.py`），否则流程层只有加载率、没有失败率，错流程会被稳定注入而无人察觉。
+> **流程错了也要能被发现**：跟随流程给出 fix、但工程师回报没解决时，在 `attribution` 事件里写 `component: reference:<ref-id>`。这样"被跟随后仍失败"的流程能进组件失败簇聚合（`component_tally.py`），否则流程层只有加载率、没有失败率，错流程会被稳定注入而无人察觉。
 
 > **别把这一步与下面的 Tier 3 检索合成一次宽检索**：`rg '<症状词>' references/ postmortems/` 看着省事，但它把"按流程查"与"按关键词翻历史记录"压成一个动作——trace 里只剩一条 `tier3`，流程层看不见自己被加载过。**两件事、两条事件**：流程取用记 `reference_lookup`（purpose: `procedure`）+ `procedure_follow`，历史检索记 `tier3`。
 

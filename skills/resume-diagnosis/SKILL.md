@@ -12,7 +12,7 @@ description: >
 
 ## 接手外来交接包（跨机那一半）
 
-上家把一单打包带过来时（典型：路由与验证在前一台机器上做到一半，真正的大日志在另一台机器上），**不要用 `/diagnose` 重开一单**——那会把它当新问题重新收集、重新路由，得到的是一份与上家不同的现场，而真实状态本来就在包里。
+上家把一单打包带过来时（典型：路由与验证在前一台机器上做到一半，真正的大日志在另一台机器上），**不要用 `/diagnose` 重开一单**。那会把它当新问题重新收集、重新路由，得到的是一份与上家不同的现场，而真实状态本来就在包里。
 
 1. **落位（机械动作归脚本）**：`python3 scripts/import_trace.py <包.zip | 包.md | 包目录>`——它校验包、落到 `traces/`、比对知识库版本、点出缺件，并打印一屏交接简报。同名冲突时它落成 `<sid>-imported-<n>` 而**不自动合并**（两台机器为同一个问题各开一单是常态，要不要合并是判断，交人）；同一份包重复接手它不重复落位。
 2. **读那句简报 + `traces/handoff/<sid>.yaml`**（外来单才有这个文件，是交接单的机器可读那一份）：来源主机与知识库版本、交接意图（继续定位 / 复核结论 / 转上游）、上家留下的待补材料（`needs`）、未纳入与未内联的清单。
@@ -65,7 +65,7 @@ description: >
    后者给显式命令 `python3 scripts/kb_sync.py --merge --force`（跳过失败缓存直接试 ff-only，失败即报）。有漂移就先点出「这条 case 变了、按新内容重验」，再继续；没有 `kb_rev` 的旧单报「不可比」，不阻塞。
 1. 读活跃的 `traces/*.yaml`（每个并发诊断一个文件；模板见 `diagnosis_state.yaml.example`，含 `trace` 数组）。**多个时列出让工程师选续接哪个**
    - **先看有没有配套的人读报告** `traces/<session_id>.report.md`（diagnose 步骤 6 产出）：它把结论、证据链、源码分析、机制图、修复方案、**当前状态与下一步**、**沉淀候选**集中在一处。先读报告能最快恢复"这单在查什么、停在哪、待回报什么"，也直接告诉你**这次能沉淀什么知识**（顶层 `sediment_candidates` 是同一份内容的结构化版本）。读报告**不替代**读 trace：报告的结论要用 trace 的 `reason`/证据核对，两者冲突时以 trace 的现场记录为准并记下冲突。
-   - **报告是活件——续接中要顺手修订它**（不是只读）：把新证据并入第 3 节对应强度段、更新第 7 节"当前状态与下一步"、必要时补第 4/5 节、基本信息"最后更新"与第 10 节追加一行修订记录；**同一份文件改到底，不另起一份**。规则见 `skills/diagnose/references/report-template.md` 第 2 节。
+   - **报告是活件——续接中要顺手修订它**（不是只读）。把新证据并入第 3 节对应强度段、更新第 7 节"当前状态与下一步"、必要时补第 4/5 节、基本信息"最后更新"与第 10 节追加一行修订记录；**同一份文件改到底，不另起一份**。规则见 `skills/diagnose/references/report-template.md` 第 2 节。
    - 报告不存在（老 session 或未走完步骤 6）→ 照下面第 2、3 步从 trace 恢复，不视为异常。
 2. **恢复完整现场（读 trace 全轨迹，不只元信息）**：
    - 复述：session_id、status、current_step、已排除的 case（`excluded_cases`）、当前 active_case、`last_action`（上次等你做什么）
@@ -75,7 +75,7 @@ description: >
    - **复述证据清单**：每个 user 事件的 `content`（摘要）+ `evidence`（内联了什么 / 引用了哪些文件 `files` / 来源 `sources` / 已知缺口 `missing`）
    - **问用户："证据齐全吗？有遗漏吗？"**——跨 agent 时新 agent 只见过摘要，无法判断摘要是否等于原文；`missing` 字段自动列出已知缺口。用户确认齐全 → 继续；用户补充 → 更新该 user 事件的 `evidence` 后再继续
    - **文件证据可读**：`evidence.files` 是相对仓库路径（`traces/evidence/<session_id>/`），同工作区可直接读；读不到 → 问用户要
-4. **续接必写 trace（与 diagnose 同要求，续接关键）**：确认续接开始后，往 `traces/<session_id>.yaml` 追加一条 `{role: agent, action: resume, harness_session: "$DSH_SESSION_ID", step: <current_step+1>, output: "续接 <session_id>，恢复到 step <N>"}`，**并刷新顶层 `updated_at: <ISO 时间>`**——这是诊断面板"最新活动置顶"的依据（续接 = 该 session 又活跃了）；后续续接中的关键决策同样带 `reason`（与 diagnose 的 trace 要求一致）。`harness_session` 写当前会话号，**顶层 `harness_session` 保持原始值不覆盖**：前者让状态条与跳转知道这一单在哪个会话被接手，后者继续用于成本 / 工具调用归因。续接中更正旧结论或来了新证据时，按三步走：
+4. **续接必写 trace（与 diagnose 同要求，续接关键）**。确认续接开始后，往 `traces/<session_id>.yaml` 追加一条 `{role: agent, action: resume, harness_session: "$DSH_SESSION_ID", step: <current_step+1>, output: "续接 <session_id>，恢复到 step <N>"}`，**并刷新顶层 `updated_at: <ISO 时间>`**——这是诊断面板"最新活动置顶"的依据（续接 = 该 session 又活跃了）；后续续接中的关键决策同样带 `reason`（与 diagnose 的 trace 要求一致）。`harness_session` 写当前会话号，**顶层 `harness_session` 保持原始值不覆盖**：前者让状态条与跳转知道这一单在哪个会话被接手，后者继续用于成本 / 工具调用归因。续接中更正旧结论或来了新证据时，按三步走：
    - **先追加一条 user 事件**：`content` 写摘要，`evidence` 把新证据落进 `traces/evidence/<session_id>/`（铁律与 diagnose 相同，不写指纹）。
    - **再走 content 写入口**改 `summary` 与现场侧 / 日志过程 / 上游查证三段（`incident_timeline` / `failure_process` / `upstream_timeline`）：`python3 scripts/trace_transition.py <session_id> --field content --content-file <json> --by agent --json`。`kind` 取 `fact_corrected` / `conclusion_overturned` / `scope_changed` 等，`reason` 写触发来源；写入口按 id 比对自动生成一条 `revisions`。
    - **最后修订报告**：对应小节、基本信息「最后更新」、第 10 节修订记录各改一处；旧结论降级标注，不删。
@@ -95,7 +95,7 @@ resume 只负责**恢复现场**——恢复后继续的是 `/diagnose` 的完�
 
 - 不要从头重新收集症状——state 文件里都有
 - 如果 `session_id` 和当前不匹配，提示"该问题可能已被其他人接手——是否继续？"（并发检测，脆弱机制，只作提示不硬阻塞）
-- **不要在这份 trace 里记录本 resume 期间发生的流程/设计讨论**（与 diagnose 的"trace 边界"一致——那是自演进信号，走 EV card / 自演进通道，不污染本问题的诊断 trace）。`resume` 事件只承载诊断状态（恢复到哪步、待办什么），不掺流程改进内容
+- **不要在这份 trace 里记录本 resume 期间发生的流程/设计讨论**（与 diagnose 的"trace 边界"一致。那是自演进信号，走 EV card / 自演进通道，不污染本问题的诊断 trace）。`resume` 事件只承载诊断状态（恢复到哪步、待办什么），不掺流程改进内容
 - 续接中若需源码分析，按 diagnose「源码分析」一节走 `scripts/src_fetch.py`，退出码契约以那里为准；不自行决定 clone 到哪、不重复拉取
 
 ## 状态文件生命周期

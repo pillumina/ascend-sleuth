@@ -104,7 +104,7 @@ python3 scripts/issue_filter.py --state ingest-state.json \
 3. `scripts/fetch_issues.py` 拉取精简字段 → `scripts/issue_filter.py` 硬过滤 → 候选列表
 4. 候选写入 issue 注释或 PR（如候选清单文件 `docs/ingest-candidates.md` 随 PR 提交；该文件当前不在本仓，属运行时新建），人看候选后触发评估+沉淀
 
-不做的是：自动评估价值（读 body 判断）、自动沉淀（draft 前的判断环节留给 agent + 人）。转正例外：owner 预授权的自动化源产出的 draft（verification 链完整 + pre-triage 判别完成）可直接调 groom 升格，是预授权下的批量执行，非绕过人审（聚合 PR 仍人审合入）。
+不做的是：自动评估价值（读 body 判断）、自动沉淀（draft 前的判断环节留给 agent + 人）。转正例外：owner 预授权的自动化源产出的 draft（verification 链完整 + pre-triage 判别完成）可直接调 groom 升格。这是预授权下的批量执行，非绕过人审（聚合 PR 仍人审合入）。
 
 启用条件（按需）：管道经人工跑通 ≥2 轮且候选质量稳定后，再落地定时任务。
 

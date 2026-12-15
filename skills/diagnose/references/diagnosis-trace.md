@@ -23,7 +23,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 - 命中分支后走了语义兜底，另记 `triage_semantic`（带 `namespace` + `category`）：它同样计入路由准确率，**不要只留 triage 而不带 routed**。
 - 完全无法分类时写 `routed: []`，并在 `reason` 里写明「无可用 namespace（原因）」，然后按流程走 Tier 3。
 
-**`domain` 与 `domain_source`**：判域发生时写。硬件域同时写 `layer`（chip / board / server / link / power / cluster），`category` 留空——它只装软件性质（interrupt / precision / performance），混进层级会让软件侧的统计不可比。`domain` 取 `hardware` / `software`；`domain_source` 取 `signature`（日志签名命中）/ `user`（工程师指定）/ `corrected`（证据反转后改判）/ `fallback`（硬件表未命中，回落软件域）。软件域未发生判域时不写这两个字段。
+**`domain` 与 `domain_source`**：判域发生时写。硬件域同时写 `layer`（chip / board / server / link / power / cluster），`category` 留空。它只装软件性质（interrupt / precision / performance），混进层级会让软件侧的统计不可比。`domain` 取 `hardware` / `software`；`domain_source` 取 `signature`（日志签名命中）/ `user`（工程师指定）/ `corrected`（证据反转后改判）/ `fallback`（硬件表未命中，回落软件域）。软件域未发生判域时不写这两个字段。
 步骤 3、4、5 改判到硬件域时，`category` 保留（它是步骤 2 判出的观测面性质），`layer` 另写。
 
 **`topology` 与 `nodes`**：部署形态与规模，可选。工程师主动提到（RoCE / HCCS / 超节点 / 节点数）时才写，不为它多问一句；没给就留空。它的用途是让使用记录与复核能按组网分段。
@@ -34,7 +34,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 软件面观测、按 `related_entries` 读了设备面条目的单，收尾同样写这三个字段——它的结论强度与硬件域单是同一套。
 
-**`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace——它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
+**`workload_type` 与 `workload_type_source`（"负载类型"这一步可观测的唯一来源）**：路由先分负载类型（训练 / 推理）、再在负载类型内判性质，所以"这一单在哪一负载类型"必须落进 trace。它是这一层唯一的证据面，不记就回答不了"负载类型是怎么定下来的、有多少单要问一句"。
 
 ```yaml
 - {step: 2, action: triage, workload_type: training, workload_type_source: framework,
@@ -230,7 +230,7 @@ sediment_candidates:
 ## agent 事件分两层（output 给用户 / reason 记决策依据，缺一不可）
 
 - `output`：给用户看的内容（可精简）——透明性的呈现层。
-- `reason`：**决策依据/推理过程**（回放、误诊归因、知识沉淀的证据）——**关键决策必写**：triage 路由（为什么命中此分支）、quickly_check 排除（比对了哪些候选、为何排除）、hit/miss（证据链、比对结果）、reference 甄别（为何部分适用/不适用）、根因判断（证据→结论）。**output 和 reason 分开**：结论简洁，推理要完整。
+- `reason`：**决策依据/推理过程**（回放、误诊归因、知识沉淀的证据）。**关键决策必写**：triage 路由（为什么命中此分支）、quickly_check 排除（比对了哪些候选、为何排除）、hit/miss（证据链、比对结果）；reference 甄别（为何部分适用/不适用）、根因判断（证据→结论）。**output 和 reason 分开**：结论简洁，推理要完整。
 
 ### 行文要求（这两个字段同样要守）
 
@@ -432,7 +432,7 @@ trace 不止当过程记录读，还有第二个用途：换一个探索策略�
 
 **它换来看什么**：会话账单按 `harness` 的轮次计，轨迹按诊断步计，两套编号不同源。有了 `ts`，收尾脚本就能用「相邻两个步边界之间的时间窗」把每次工具调用与 token 用量折进**诊断步**——面板上才有「每步花了多少、哪一步最贵」。没有 `ts` 时那一格写「本次没记」，因为按事件顺序硬猜会把耗时挂到相邻的步上，比没有更坏。
 
-**它不是什么**：不是把耗时与 token 抄进轨迹（那条已被否决，见 [docs/adr/0011](../../../docs/adr/0011-diagnosis-observability-data-plane.md) 的「把 token 与耗时写进轨迹事件」）。`ts` 只是**关联键**，计量仍在会话账单那一份。
+**它不是什么**：不是把耗时与 token 抄进轨迹（那条已被否决）。见 [docs/adr/0011](../../../docs/adr/0011-diagnosis-observability-data-plane.md) 的「把 token 与耗时写进轨迹事件」。`ts` 只是**关联键**，计量仍在会话账单那一份。
 
 **怎么写得省事**：不必每个事件都打。**每一步至少一个事件带 `ts`**（通常就是这一步的第一条）就够切窗口；窗口右边界取下一条带 `ts` 的事件。
 
@@ -500,7 +500,7 @@ harness 侧的会话号（DSH 里是 `$DSH_SESSION_ID`）。**用途有两个**�
 | `kb_remote_rev` | 本机 `remote/branch` 引用的短 sha；fetch 未成功或本机没有这个引用时写 `unknown` |
 | `kb_behind` | `HEAD..远端分支` 的提交数，或 `unknown`；与 `kb_rev` 一起回答「读的哪版、差多少」 |
 | `kb_sync` | 同步结果：`ok` / `failed` / `off` / `skipped`（`ok` 只表示 fetch 成功，合没合看 `kb_merge`；`off` = 同步关闭、部署声明离线或建单时显式不联网；`skipped` = 失败缓存期内） |
-| `kb_sync_reason` | 没同步、同步失败或没合并的原因，如超时 / 网络不通（含代理不可达）/ 无远端 / 非检出 / 撞 ref 锁（git fetch 并发更新引用时的锁冲突，按失败降级、不重试）/ 工作区有改动 / 分支不符；没有原因时留空 |
+| `kb_sync_reason` | 没同步、同步失败或没合并的原因，如超时 / 网络不通（含代理不可达）/ 无远端 / 非检出；另有撞 ref 锁（git fetch 并发更新引用时的锁冲突，按失败降级、不重试）/ 工作区有改动 / 分支不符。没有原因时留空 |
 | `kb_merge` | 这一单有没有动过检出：`ff-only`（做了快进合并）/ `none`（没有合并） |
 
 一次合并同时更新知识与流程：`knowledge/` 在运行时读取立即生效，`skills/` 要下一次会话才重新加载。自动合并只在这四条同时成立时发生：当前分支 = 配置 `branch`、HEAD 是远端分支的祖先、`git status --porcelain -uno` 为空、无进行中 merge / rebase / cherry-pick；worktree 与 detached HEAD 不自动合并。

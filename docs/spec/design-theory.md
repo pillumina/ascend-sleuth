@@ -30,7 +30,7 @@
 
 四条合起来定义的问题类是：后果重大的判断，便宜的证据，昂贵的注意力，会漂移的世界，只有一个部件静默失败的机器。
 
-**贯穿示例**。设想一次这样的事故：128 卡专家并行（EP）训练，在 step 3000 附近 hang，报错日志尾是 `all_to_all timeout`；框架 mindspeed-llm，平台 A5。知识库里恰有一条 case：*HCCL 通信缓冲区在大规模 EP 下不足，症状为 all_to_all_single 在 step 1000 后 hang、world_size ≥ 64，修复为导出环境变量 `HCCL_BUFFSIZE`，severity 标注 service-affecting（需重启生效）*。这个示例是构造的（镜像自 `examples/sample-case.yaml`），但它包含了真实诊断的全部要素。下文称它为 **EP-hang 示例**。
+**贯穿示例**。设想一次这样的事故：128 卡专家并行（EP）训练，在 step 3000 附近 hang，报错日志尾是 `all_to_all timeout`；框架 mindspeed-llm，平台 A5。知识库里恰有一条 case：*HCCL 通信缓冲区在大规模 EP 下不足，症状为 all_to_all_single 在 step 1000 后 hang、world_size ≥ 64。修复为导出环境变量 `HCCL_BUFFSIZE`，severity 标注 service-affecting（需重启生效）*。这个示例是构造的（镜像自 `examples/sample-case.yaml`），但它包含了真实诊断的全部要素。下文称它为 **EP-hang 示例**。
 
 ## 2. 判断：证据、信念与行动
 
@@ -51,12 +51,16 @@ $$a^{*} \;=\; \arg\min_{a}\; \sum_{h} L(a,h)\cdot P(h \mid e)$$
 
 一个行动的期望损失，是它在每种可能现实中的损失按当前信念加权的平均；最优行动是期望损失最小者。比较两个行动时公式退化为 $\Delta(a_1,a_2) = \sum_h [L(a_1,h)-L(a_2,h)]\, P(h \mid e)$ ，只依赖损失差与信念分布。检索与验证的职责是收紧 $P$，闸门与 severity 的职责是正确编码 $L$，任何一侧失真排序即失效。
 
-- **推论一（止损 halt）**。若某假设 $h_0$ 下错误修复的损失趋于无穷，比如一条 severity 为 data-loss-risk 的 case 提示"checkpoint 可能已污染"，则无论 $P(h_0 \mid e)$ 多小（只要不为零），给修复的期望损失都被无穷项压倒，最优行动是止损：停机、保现场和通知 owner。（严格地说，损失真正无界时期望计算本身退化，工程上的硬闸是对这个病态的务实处理，设计决策，而非数学推导的终点。）EP-hang 示例里那条 case 标注的是 service-affecting：损失有界但需要重启窗口，所以给修复、同时标注副作用，让人协调窗口。
+- **推论一（止损 halt）**。若某假设 $h_0$ 下错误修复的损失趋于无穷，比如一条 severity 为 data-loss-risk 的 case 提示"checkpoint 可能已污染"。这时无论 $P(h_0 \mid e)$ 多小（只要不为零），给修复的期望损失都被无穷项压倒；最优行动是止损：停机、保现场和通知 owner。（严格地说，损失真正无界时期望计算本身退化，工程上的硬闸是对这个病态的务实处理，设计决策，而非数学推导的终点。）EP-hang 示例里那条 case 标注的是 service-affecting：损失有界但需要重启窗口，所以给修复、同时标注副作用，让人协调窗口。
 - **推论二（提问）**。信息的价值在于它会改变行动。提问 $q$ 得到答案 $e_q$ 后信念更新，最优损失随之变化。对答案的所有可能取期望，**不问时的最优损失减去问过之后的平均最优损失**，就是这次提问节约的期望损失：
 
-  $$\mathrm{VPI}(q) \;=\; \underbrace{\min_a \mathbb{E}[L \mid e]}_{\text{不问时的最优损失}} \;-\; \underbrace{\mathbb{E}_{e_q}\Big[\min_a \mathbb{E}[L \mid e, e_q]\Big]}_{\text{问过之后的平均最优损失}} \;\geq\; 0$$
+  $$\begin{aligned}
+  \mathrm{VPI}(q) \;={}& \underbrace{\min_a \mathbb{E}[L \mid e]}_{\text{不问时的最优损失}} \\
+  &-\; \underbrace{\mathbb{E}_{e_q}\Big[\min_a \mathbb{E}[L \mid e, e_q]\Big]}_{
+  \text{问过之后的平均最优损失}} \;\geq\; 0
+  \end{aligned}$$
 
-  内层取 min 的凹性（Jensen 不等式：对凹函数 $\mathbb{E}[f(X)] \le f(\mathbb{E}[X])$）保证第二项不超过第一项，所以 VPI 恒非负，信息不会让最优决策变差。提问的判据是 $\mathrm{VPI}(q) > c(q)$ 。EP-hang 示例里，"客户的 `HCCL_BUFFSIZE` 当前设的多少"是一个高价值问题，答案直接决定修复是否适用；"机房温度多少"与假设集几乎正交，VPI 趋于零。信息不全时主动问，由此是最优策略而非服务态度；多个问题待问时按单位成本的信息价值排序（第 8 章的待实现标准）。
+  内层取 min 的凹性（Jensen 不等式：对凹函数 $\mathbb{E}[f(X)] \le f(\mathbb{E}[X])$）保证第二项不超过第一项。所以 VPI 恒非负，信息不会让最优决策变差。提问的判据是 $\mathrm{VPI}(q) > c(q)$ 。EP-hang 示例里，"客户的 `HCCL_BUFFSIZE` 当前设的多少"是一个高价值问题，答案直接决定修复是否适用；"机房温度多少"与假设集几乎正交，VPI 趋于零。信息不全时主动问，由此是最优策略而非服务态度；多个问题待问时按单位成本的信息价值排序（第 8 章的待实现标准）。
 - **推论三（验证）**。验证是一种特殊的提问：消耗检索成本，换取对后验的收缩。在 A1 的非对称损失下，收缩信念在损失最大的假设上节约的期望损失天然偏大，验证几乎总是划算的。EP-hang 示例里，让客户跑 `env | grep HCCL_BUFFSIZE` 并对照 `expected: >= 4194304`，比任何文本匹配都更接近"此根因下应观察到什么"。**检索筛选候选，验证决定交付**。"匹配度高就交付"等价于在损失最大的地方省略证据。
 
 ## 3. 资源约束：信道、多样性与停止规则
@@ -79,7 +83,7 @@ $$D(\text{controller}) \;\geq\; D(\text{disturbance})$$
 
 ### 4.1 对象层：知识置信来自使用记录
 
-把"这条 case 被调用后是否解决问题"视为伯努利试验，命中 $\mathrm{hits}$ 次、误诊 $\mathrm{misdiagnoses}$ 次之后，成功概率的后验是 Beta 分布，其均值为点估计：
+把"这条 case 被调用后是否解决问题"视为伯努利试验。命中 $\mathrm{hits}$ 次、误诊 $\mathrm{misdiagnoses}$ 次之后，成功概率的后验是 Beta 分布，其均值为点估计：
 
 $$\mathrm{score} = \frac{\mathrm{hits} + \alpha}{\mathrm{hits} + \mathrm{misdiagnoses} + \alpha + \beta}$$
 
@@ -91,7 +95,8 @@ $\alpha,\beta$ 是先验参数。两个极端看清它们的角色：一条从�
 
 trace 是关于系统自身的证据流。误诊发生时，"改知识库"与"改流程"是两个竞争假设，判决同样走贝叶斯：
 
-$$P(\text{case错} \mid \text{误诊}) \;\propto\; P(\text{trace} \mid \text{case错})\cdot P(\text{case错})$$
+$$P(\text{case 错} \mid \text{误诊}) \;\propto\; P(\text{trace} \mid \text{case 错})
+\cdot P(\text{case 错})$$
 
 关键在似然项的可分辨性。EP-hang 示例的坏结局版本：修复应用后 hang 依旧。若 trace 显示 quickly_check 按序触发、fallback 正常和诊断检查对照无误，这样的执行过程在"流程正确"假设下自然，在"流程出错"假设下罕见，判决为 case 错，修知识库；若 trace 里出现跳过 fallback、加载错命名空间，那是执行出错的签名，判决为执行错，修流程。**不经 trace 归因的修复等于跳过证据直接改判。** metrics 是元层信念的可计算汇总；不可观测的机制等于元层拒绝更新。
 
@@ -263,7 +268,7 @@ $$\text{闸门硬度} \;=\; f(\text{局部知识密度})\;:\;\text{冷区软，�
 
 六、**单 agent 假设**。多 agent 协作诊断（分布式信念、agent 间通信成本进损失和共识机制）完全未覆盖。当前系统单 agent 运行，假设成立；将来引入 subagent 分工时，理论需要扩展而不是直接套用。
 
-七、**反事实评估的效力上限是反馈覆盖**。§4.5 的重放只在历史上走过的分支上有定义，覆盖面由现场反馈捕获率决定，而捕获率现在接近零（见 [evolution-mechanism.md](../mechanism/evolution-mechanism.md) §8 已知缺口第 1 条）。形式化给不出第二条出路：没有记录的结果，在任何形式上都重放不出来。
+七、**反事实评估的效力上限是反馈覆盖**。§4.5 的重放只在历史上走过的分支上有定义，覆盖面由现场反馈捕获率决定。捕获率现在接近零（见 [evolution-mechanism.md](../mechanism/evolution-mechanism.md) §8 已知缺口第 1 条）。形式化给不出第二条出路：没有记录的结果，在任何形式上都重放不出来。
 
 这些欠账的处置遵循本文自己的元规则：不假装解决，不掩盖存在，留待真实需要时再形式化。在没有真实多 agent 场景之前预先形式化它，本身就是对 §4.4 的违反。
 
@@ -273,7 +278,7 @@ $$\text{闸门硬度} \;=\; f(\text{局部知识密度})\;:\;\text{冷区软，�
 
 | 变量 | 真实指称 | 量级标尺 |
 |---|---|---|
-| $L_{\mathrm{mis}}$（误诊损失） | 错误 fix 被应用到生产 | 分层：benign（小）< service-affecting（中）< data-loss（$\to\infty$） |
+| $L_{\mathrm{mis}}$（误诊损失） | 错误 fix 被应用到生产。 | 分层：benign（小）< service-affecting（中）< data-loss（$\to\infty$） |
 | $L_{\mathrm{miss}}$（漏判损失） | 唯一相关 case 被排除 | 冷启动期高（无替代候选） |
 | $c_{\mathrm{ask}}$（提问成本） | 工程师向客户多问一轮 | 低（分钟级往返） |
 | $c_{\mathrm{retrieve}}$（检索成本） | 读索引、grep Tier 3 | 极低（token 计） |
@@ -284,4 +289,4 @@ $$\text{闸门硬度} \;=\; f(\text{局部知识密度})\;:\;\text{冷区软，�
 
 ## 引用
 
-Bayes / Laplace（信念更新）；Wald 1949，统计决策与序贯检验（期望损失、SPRT 截断）；Ashby 1956，必要多样性定律；Lehman 1980，E 型系统演化定律；Beta-Bernoulli 为初等标准统计；Shannon 1948 的信道思想作为第 3 章信噪比论证的类比来源（非推论依据）。理性 agent 视角的现代综述见 Russell & Norvig。Dream-RSI（Zheng et al. 2026，arXiv 2609.14858）是第 4.5 节反事实评估的来源，其负结果（把历史抽象成方向性洞见注入提示词，不如不注入）支持第 3 章对强先验压低多样性的论证；两条都是外部实证，不进公理。本理论是这些正统工具的一次应用，不是新理论。
+Bayes / Laplace（信念更新）；Wald 1949，统计决策与序贯检验（期望损失、SPRT 截断）；Ashby 1956，必要多样性定律；Lehman 1980，E 型系统演化定律；Beta-Bernoulli 为初等标准统计；Shannon 1948 的信道思想作为第 3 章信噪比论证的类比来源（非推论依据）。理性 agent 视角的现代综述见 Russell & Norvig。Dream-RSI（Zheng et al. 2026，arXiv 2609.14858）是第 4.5 节反事实评估的来源。其负结果（把历史抽象成方向性洞见注入提示词，不如不注入）支持第 3 章对强先验压低多样性的论证；两条都是外部实证，不进公理。本理论是这些正统工具的一次应用，不是新理论。

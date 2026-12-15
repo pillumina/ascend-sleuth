@@ -2,13 +2,13 @@
 
 演进是内容工作收尾时的伴随动作；需要全库观测时，人才显式跑一轮深度轮。本文说清什么时候跑、一轮的边界在哪、每周具体做什么、花多少预算，以及长期任务与视图怎么装配。
 
-读者是要跑一轮、排一周的活、定停止条件或改进流程的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）、[records.md](records.md)（记录与卡）、[evaluation.md](evaluation.md)（判定规则）。只想知道系统在做什么的人不必读本文。
+读者是要跑一轮、排一周的活、定停止条件或改进流程的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）；[records.md](records.md)（记录与卡）；[evaluation.md](evaluation.md)（判定规则）。只想知道系统在做什么的人不必读本文。
 
-范围：触发入口、运行模式与授权、一轮的边界与停止、每周流程、采样、内容维护、长期任务、工程形态。不含评估与判定规则（[evaluation.md](evaluation.md)）、记录字段（[records.md](records.md)）、groom 的内部协议（[agent-groom.md](agent-groom.md)）。
+范围：触发入口、运行模式与授权、一轮的边界与停止、每周流程、采样、内容维护、长期任务、工程形态。不含评估与判定规则（[evaluation.md](evaluation.md)）；记录字段（[records.md](records.md)）；groom 的内部协议（[agent-groom.md](agent-groom.md)）。
 
 ## 1 解决什么问题
 
-自演进会持续运行，还会改自己。没有边界就审计不了，也停不下来。入口协议、一轮的目标与停止条件、预算、固定的每周动作是四件必须写清的事。判定怎么算（[evaluation.md](evaluation.md)）、卡要记什么（[records.md](records.md)）、单个 skill 内部的执行规则（各 skill 正文）不在本文。
+自演进会持续运行，还会改自己。没有边界就审计不了，也停不下来。入口协议、一轮的目标与停止条件、预算、固定的每周动作是四件必须写清的事。判定怎么算（[evaluation.md](evaluation.md)）；卡要记什么（[records.md](records.md)）；单个 skill 内部的执行规则（各 skill 正文）不在本文。
 
 ## 2 最小可执行模型
 
@@ -313,5 +313,5 @@ issue 回放校准集的 selection 与 test 分离是规模条件：池子撑不
 
 ## 7 外部参考
 
-- [NanmiCoder/dsh-agent-teams](https://github.com/NanmiCoder/dsh-agent-teams)：多 agent 协作的运行时与活动面板，提供成员树、任务图、实时状态与历史归档，数据源是 `<workspace>/.agent-teams/<teamId>/`。它只覆盖会话直播里的 agent 执行部分；卡流转、指标与任务总览仍需自建。它属于执行载体，不是自演进工程本身。
+- [NanmiCoder/dsh-agent-teams](https://github.com/NanmiCoder/dsh-agent-teams)：多 agent 协作的运行时与活动面板。提供成员树、任务图、实时状态与历史归档。数据源是 `<workspace>/.agent-teams/<teamId>/`。它只覆盖会话直播里的 agent 执行部分；卡流转、指标与任务总览仍需自建。它属于执行载体，不是自演进工程本身。
 - [SkillOpt](https://github.com/microsoft/SkillOpt)：把优化对象从模型参数换成文本，并保留一份跨轮累积的 meta-skill。本设计不引入它的代码或运行时；快更新（按批次小改文本）按同一机制在 `scripts/evolve/loops/skillopt.py` 实现，慢更新（跨 epoch 写长期指导）与 meta-skill 未实现。外部工作的完整对照在 [evaluation.md](evaluation.md) 与设计附录 H。

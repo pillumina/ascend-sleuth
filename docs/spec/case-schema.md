@@ -7,7 +7,7 @@
 ## 1 管什么
 
 - `knowledge/<ns>/` 下每个 case YAML 的字段：必需字段、可选字段、取值枚举。
-- 每个字段承载哪种证据：现场反馈（S1，来源 session 自己回报的解决记录）与外部对照（S2，issue 回放对照 issue resolution 得到的结论）各自记在哪个字段，为什么必须分开。
+- 每个字段承载哪种证据：现场反馈（S1，来源 session 自己回报的解决记录）与外部对照（S2，issue 回放对照 issue resolution 得到的结论）各自记在哪个字段；为什么必须分开。
 - 版本匹配强度：`compat` 只降置信度，不硬排除。
 - 入库禁令：哪些内容不允许进 case。
 
@@ -73,10 +73,10 @@ case 文件，结算就变成每次改知识条目，观测与知识本体也就
 
 强度：可选。
 
-与现场解决计数分开：issue 回放对照的是外部 ground truth（issue resolution / 维护者 fix PR / committer 确认），它证明的是「内容对不对」，不证明「现场解决了没有」——后者只由现场回报写入使用记录。
+与现场解决计数分开：issue 回放对照的是外部 ground truth（issue resolution / 维护者 fix PR / committer 确认）。它证明的是「内容对不对」，不证明「现场解决了没有」——后者只由现场回报写入使用记录。
 
 - `consistent`：外部验证一致（同等 score 下排序优先）。语义是「该 issue 既不是它的来源、也未在正文被引用」，不是「信息独立」——case 与样本出自同一族结论或同一 fix PR 的关联无法机械识别，这点需人工确认。
-- `self_consistent`：非独立命中，两种：replay issue 即 case 来源（自证），或 replay issue 在 case 正文里被引用（是该 case 的撰写依据——命中结论就是写 case 时从它那儿读来的，记 consistent 等于一份证据数两次）。
+- `self_consistent`：非独立命中，两种：replay issue 即 case 来源（自证），或 replay issue 在 case 正文里被引用（是该 case 的撰写依据；命中结论就是写 case 时从它那儿读来的，记 consistent 等于一份证据数两次）。
 - `inconsistent`：命中但结论与 resolution 不符（复审信号）。
 
 无 issue 回放验证不填。
@@ -158,6 +158,6 @@ grep -n -B1 -A6 "^  \(case-structure\|index-freshness\|metrics-validation\|refer
 
 ## 7 引用
 
-规范性引用：[examples/sample-case.yaml](../../examples/sample-case.yaml)（canonical 示例）、`scripts/verify_case_draft.py`、`scripts/settle_trace_feedback.py`、`scripts/settle_s2_feedback.py`、`scripts/verify_references.py`、[references/_types.yaml](../../references/_types.yaml)。
+规范性引用：[examples/sample-case.yaml](../../examples/sample-case.yaml)（canonical 示例）；`scripts/verify_case_draft.py`、`scripts/settle_trace_feedback.py`、`scripts/settle_s2_feedback.py`、`scripts/verify_references.py`；[references/_types.yaml](../../references/_types.yaml)。
 
 资料性引用：[design-theory.md](design-theory.md)、[to-postmortem/SKILL.md](../../skills/to-postmortem/SKILL.md)、[diagnosis-procedure.md](../../skills/diagnose/references/diagnosis-procedure.md)（入口；加载与验证的展开在 `steps/3-cases.md`）。

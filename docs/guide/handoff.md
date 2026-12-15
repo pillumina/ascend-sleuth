@@ -38,7 +38,7 @@ handoff/<session_id>.README.txt  给人看的一页说明（接手命令就在�
 
 ### 包里没有的本机件
 
-记录分两处：留在产生它的那台机器上的明细，与进 git 的记录（[diagnosis-observability.md](../mechanism/diagnosis-observability.md) 第 2 节与 3.3 的表）。交接包只装 `traces/` 的子集，下面两件既不在包里、也不在 git 里。
+记录分两处：留在产生它的那台机器上的明细，与进 git 的记录。见 [diagnosis-observability.md](../mechanism/diagnosis-observability.md) 第 2 节与 3.3 的表。交接包只装 `traces/` 的子集，下面两件既不在包里、也不在 git 里。
 
 | 本机件 | 里面有什么 | 交接时意味着什么 |
 |---|---|---|
@@ -52,7 +52,7 @@ handoff/<session_id>.README.txt  给人看的一页说明（接手命令就在�
 
 1. 要这一单的步骤、逐次工具调用与 token 账单，向产出侧要 `metrics/entry-activity.local/<session_id>.yaml`（产出侧路径：`python3 scripts/shared_dir.py entry-activity-local`）。
 2. 要重算这一单的工具与成本，把 harness 会话日志一起带过来，放进本机 `$DSH_HOME/sessions/<工作区>/<session_id>/session.jsonl.zstd`；只拿 trace 跑 `python3 scripts/trace_entry_activity.py --apply`，取得到条目触达，取不到工具与 token。
-3. 游标不继承是设计本身：记录按部署分组，同一单的回报在两台各记一行、分属两份生成物，不跨部署相加（[diagnosis-observability.md](../mechanism/diagnosis-observability.md) 3.5）。
+3. 游标不继承是设计本身：记录按部署分组，同一单的回报在两台各记一行、分属两份生成物，不跨部署相加。见 [diagnosis-observability.md](../mechanism/diagnosis-observability.md) 3.5。
 
 ### 交接单 `handoff/<session_id>.yaml`
 
@@ -141,13 +141,13 @@ python3 scripts/import_trace.py <包> --dry-run     # 只校验，不落位
 
 落位之后是 `/resume-diagnosis` 的常规续接，唯一多出来的一步是读 `traces/handoff/<session_id>.yaml`（外来单才有）：交接意图、上家的待补材料、缺件清单。它的取值口径写在 `skills/resume-diagnosis/SKILL.md`。
 
-面板上，问题卡片展开后有「导出交接包」——它是直接动作（面板调脚本、就地回报路径与清单），与卡片上其余按钮「生成一条复制到对话的指令」不同：导出只读 trace 与证据，落一个 `traces/exports/` 下的运行时件，不动知识库、不改 trace 内容，删掉目录即撤销。同一行还有交接意图的三选一（默认「继续定位」）。
+面板上，问题卡片展开后有「导出交接包」——它是直接动作（面板调脚本、就地回报路径与清单），与卡片上其余按钮「生成一条复制到对话的指令」不同。导出只读 trace 与证据，落一个 `traces/exports/` 下的运行时件，不动知识库、不改 trace 内容，删掉目录即撤销。同一行还有交接意图的三选一（默认「继续定位」）。
 
 ## 4 怎么确认做对了
 
 - 产出侧：产出树、zip、md 都出现；落盘后校验「交接单清单 == 树」，不一致就直接失败。
 - 接收侧：打印一屏接手简报；缺件分三类点出；版本比对先 fetch 再比本机远端分支，得到一致 / 不一致 / 无法比对三态。
-- `python3 scripts/check_handoff.py` 用合成测试样例把 zip 通道、md 通道、改名、重复、`--no-rename`、非法包、版本一致/不一致、全新机器（`traces/` 还不存在）、文件名与 `session_id` 不同的历史单逐条真跑，并另跑一段本机真 trace 的端到端（CI 检出里没有 `traces/`，那一段会如实跳过）。判据是末行「全部通过」，不是断言条数。
+- `python3 scripts/check_handoff.py` 用合成测试样例把 zip 通道、md 通道、改名、重复、`--no-rename`、非法包、版本一致/不一致、全新机器（`traces/` 还不存在）、文件名与 `session_id` 不同的历史单逐条真跑。另跑一段本机真 trace 的端到端（CI 检出里没有 `traces/`，那一段会如实跳过）。判据是末行「全部通过」，不是断言条数。
 - `check_handoff.py` 目前不进 CI：它是一次性写就的往返自检，还没有两次以上真实复发的记录；进 CI 的判据见 `CLAUDE.md` 的「Check-admission criterion」。
 
 ## 5 出错了怎么办

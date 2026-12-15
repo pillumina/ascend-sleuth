@@ -102,30 +102,30 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/knowledge-groom`
    - 命名空间第二段只放框架名。平台差异写 case 的 `platforms` 字段，不按平台、芯片型号或驱动版本开目录
    - 完全没涉及框架（纯硬件/CANN/驱动报错）→ 选项变为 `[1] common/`，人按回车
-   - `common/` 的边界判据：一条 case 的签名与 fix **依赖某个上层框架的特有概念或组件 → 归该框架 namespace；不依赖任何上层框架（换一个引擎结论不变）→ 归 `common/`**。现状承载四类（存量盘点，非穷尽；新形态按判据判，不按这份清单判）：宿主 OS 面（如 THP、IRQ、GC）、底座驱动/容器/固件、跨框架组件库语义（如 HCCL / Mooncake / HIXL 的环境变量与配置）、框架无关的数值与资源语义（如种子确定性、竞态、内存碎片）。id 用 `COMMON-` 前缀
+   - `common/` 的边界判据：一条 case 的签名与 fix **依赖某个上层框架的特有概念或组件 → 归该框架 namespace；不依赖任何上层框架（换一个引擎结论不变）→ 归 `common/`**。现状承载四类（存量盘点，非穷尽；新形态按判据判，不按这份清单判）：宿主 OS 面（如 THP、IRQ、GC）；底座驱动/容器/固件；跨框架组件库语义（如 HCCL / Mooncake / HIXL 的环境变量与配置）；框架无关的数值与资源语义（如种子确定性、竞态、内存碎片）。id 用 `COMMON-` 前缀
    - 检测到多个框架 → 按置信度排序，第一项标 `(most likely)`
    - 这个确认本身就是质量检查：人在 `mindspeed-llm` 和 `common` 间选，本质在自问「这问题是框架特有的还是通用的」
-   - **批量模式**（多个文件/目录输入时）：命名空间确认改为一次批量——agent 按检测到的框架分组报告（如「12 个 mindspeed-llm、5 个 verl、3 个 common」），人一次确认或调整。语义校验仍逐个跑，失败的标 `needs-structurer-review`。批量模式不逐个 30 秒确认，改成抽审。
+   - **批量模式**（多个文件/目录输入时）：命名空间确认改为一次批量。agent 按检测到的框架分组报告（如「12 个 mindspeed-llm、5 个 verl、3 个 common」），人一次确认或调整。语义校验仍逐个跑，失败的标 `needs-structurer-review`。批量模式不逐个 30 秒确认，改成抽审。
 3. **输出结构化 YAML 草稿 + postmortem.md**：
    - **postmortem 策略**：源是混乱对话/手工笔记 → 写完整 postmortem.md（提炼+结构化）；**源已经是结构化文档**（调查报告/issue/wiki）→ postmortem.md 只写指针（`# 原文见：<source-url/path>`），不重写。YAML case 草稿两种情况都照常产出。
    - 标 `investigation_quality: high | medium | low`——**人的调查质量判断**（五天详查 vs 随手记录），不是来源验证
    - 标 `verification: {source: <档>, detail: <引用>}`——**这一档决定草稿能不能升格**：自诊断的问题（带 `source_session`）**默认要等来源 trace 结单**才会被 groom 升格（命中单看 `feedback.outcome: resolved`，无命中单看 `status: resolved`）；没结单就该如实标 `investigation`，并知道它会被升格条件拦下（除非补强外部证据并走 owner 双签）。别为了让草稿过关而抬高档位——档位是外部证据强度，不是主观评价——**来源验证状态**（与 `investigation_quality` 区分：quality=内容判断质量，verification=外部证据强度）。**档位按「来源形态」分，不按 issue 分**——issue 只是外部来源之一，官方案例文档与本地收尾同样是来源：
      - `upstream-fix-merged`：来源是上游 issue 且关联 fix PR 已合入（references 含 `pull/<n>` 或确认 merged）——内容被外部验证（根因+修复代码合入），最强档；
-     - `upstream-official-doc`：来源是**上游官方发布的案例/指南文档**（如框架仓库 `best_practices/` 下的定位实践、官方 troubleshooting 指南），含完整定位链与验证结论——内容被上游发布验证，但无指向本问题的 fix PR；
+     - `upstream-official-doc`：来源是**上游官方发布的案例/指南文档**（如框架仓库 `best_practices/` 下的定位实践、官方 troubleshooting 指南），含完整定位链与验证结论。内容被上游发布验证，但无指向本问题的 fix PR；
      - `upstream-maintainer-confirmed`：上游 issue 维护者确认 resolution 但无 fix PR 引用；
      - `investigation`：本地深度排查/源码分析定位（`source_ref` 佐证），无上游确认；
      - `engineer-report`：工程师现场回报验证过（最强现场证据，rare）。
      `detail` 记 issue/PR 号、文档路径或来源路径。无明确外部验证 → 不填 verification（如实：仅调查级）
    - **产出报告里写一行升格条件预判**（别让草稿静默积压）：来源 session 未结单且 `verification: investigation` → 明说「本单过不了 groom 的升格条件；出路三条：等结单 / 补强外部证据 / owner 双签」；已结单 → 写「可过」；强证据档但未结单 → 写「可过，但需 owner 双签」。groom 的升格条件见 `/knowledge-groom`（自诊断来源默认须结单）。
-   - **来源是上游 issue / PR 时，标 `upstream: [{repo, issue|pr, url}]`**（case 内字段，非注释）——它是外部对照自动查证（`python3 scripts/verify_upstream_outcomes.py`）的唯一分母：有锚点的 case 才靠上游状态自动确认「内容对不对」，没有锚点的客户侧现网问题只能等现场回报。`issue` 与 `pr` 二选一，`url` 写原址让人点开；**只写这条 case 的来源那个**，正文里顺带提到的同族 issue 不算锚点（写多个会让查证对上错的那一个）。它判断不了「现场是否解决」，那只有现场能给。
+   - **来源是上游 issue / PR 时，标 `upstream: [{repo, issue|pr, url}]`**（case 内字段，非注释）。它是外部对照自动查证（`python3 scripts/verify_upstream_outcomes.py`）的唯一分母：有锚点的 case 才靠上游状态自动确认「内容对不对」，没有锚点的客户侧现网问题只能等现场回报。`issue` 与 `pr` 二选一，`url` 写原址让人点开；**只写这条 case 的来源那个**，正文里顺带提到的同族 issue 不算锚点（写多个会让查证对上错的那一个）。它判断不了「现场是否解决」，那只有现场能给。
    - 标 `novelty: new_pattern | variant | covered`（**pre-triage，对比现有 case 判定**）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定或该视图不存在，回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位候选，再全量读候选 case 本体比对 root_cause/fix——无重叠 → `new_pattern`；同主题不同形态 → `variant`（注明 `variant_of:<case-id>`）；已有 case 覆盖 → `covered`（注明 `covered_by:<case-id>`）。**给出证据**（如"同算子×同网络，增量=升级修复"），groom 复核该标签而非重判
-   - 标 `category: interrupt | precision | performance` **三选一，无 other**（按症状判断——interrupt 是 hang/crash/OOM/启动失败、precision 是 NaN/数值发散/输出错误/乱码、performance 是吞吐/延迟）。分不进去 → 由人确认归入最接近的分类，不设 other
+   - 标 `category: interrupt | precision | performance` **三选一，无 other**（按症状判断。interrupt 是 hang/crash/OOM/启动失败、precision 是 NaN/数值发散/输出错误/乱码、performance 是吞吐/延迟）。分不进去 → 由人确认归入最接近的分类，不设 other
    - 标 `tags`（sub-type，如 `oom`、`kv-cache`、`precision.convergence`）
    - 根因定位到源码时（如 vllm-ascend 某文件某行），标 `source_ref: {repo, ref, file, line}`——`repo` 写 `org/repo` 且要能在 `source-catalog.d/` 解析到；`ref` 用触发版本对应的 commit/tag，`line` 可选。源码不落库，只记代码指针（诊断按需取该版本片段）
    - **来源是诊断 session 时，标 `source_session: <session_id>`**（case 内字段，非注释）——结算语义（`self_resolved` 不计入 `resolved`、缺省回退与保守取舍）见 `docs/spec/case-schema.md` §3.2，此处不重复。
 3.5. **triage 路由同步（知识增长自动补全路由）**：产出 case 草稿后，检查该 case 的 `symptoms` 关键词能否被路由正则（`triage-tree.yaml`，生成物）路由到正确性质。改词只改性质层文件 `triage-tree.d/<性质>.yaml`（词表训推共用）；聚合机制、`merge=union` 与部署纪律（谁重建聚合、无重建 job 的部署怎么选）见 CLAUDE.md Tier 1 行与「生成物归主干」条，此处不重复。检查结果二选一：
    - 能 → 无需动作（路由已覆盖）；
-   - 不能（新形态 OOD，正则没识别）→ 在产出报告里给出**路由症状建议**（新正则追加到对应**性质文件**里该性质的 `symptoms`），随 case PR 一并提交（structure 部分，人审确认）——**triage 随知识入库增长，不靠手工补**；拿不准放哪个性质 → 建议标 `needs-review`，groom 定夺；**拿不准是不是某一侧的专属措辞**（`vllm serve` 这类只在推理侧成立的写法）→ 同样标 `needs-review`。加词前可跑 `route_check.py --wide-words`，列出"同一形态被两个性质同时认领"的词。
+   - 不能（新形态 OOD，正则没识别）→ 在产出报告里给出**路由症状建议**（新正则追加到对应**性质文件**里该性质的 `symptoms`），随 case PR 一并提交（structure 部分，人审确认）。**triage 随知识入库增长，不靠手工补**；拿不准放哪个性质 → 建议标 `needs-review`，groom 定夺；**拿不准是不是某一侧的专属措辞**（`vllm serve` 这类只在推理侧成立的写法）→ 同样标 `needs-review`。加词前可跑 `route_check.py --wide-words`，列出"同一形态被两个性质同时认领"的词。
 4. **语义校验**（关键，区别于格式校验）：
    - **先跑结构校验的确定性工具**：`python3 scripts/verify_case_draft.py <草稿路径>`——它管机械可判的那一半（YAML 可解析、必需字段非空、`category`/`severity`/`fix_type` 取值合法、`ref_knowledge` 不悬挂且指向 active 词条、`quickly_check.expected` 的 regex 可编译且无空分支、`diagnosis` 无空步）。草稿在 inbox 期间没有任何门（CI 的 `build_index` 只在 case 进 `knowledge/` 后才解析它），所以这一步是它唯一的确定性检查点；也支持 `--all` 校全库。
    - regex 在输入附的真实日志片段上能否匹配
@@ -161,7 +161,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 
 **结算与提 PR 的粒度（别每次结单都开 PR）**：诊断现场回报 fix 结果后，trace 里记 `feedback` 事件即可（`feedback.outcome: pending` → 现场确认后置 `resolved`）。**现场回报的结算与入库按周批走一次**——知识整理收尾的结算步骤跑 `settle_trace_feedback.py`，把计数写进条目使用记录，一个知识变更 PR 覆盖当期全部变更。本地连着定位多个问题时，不要每结单一个就提一个 PR：计数只影响候选排序（排序对时效不敏感），而结算游标是 gitignored 的共享运行时件、不进 git。理由是三条写入点的**git 归属刻意不同**：现场记录含客户信息故不进 git，条目使用记录是学习环的持久知识故必须入库，指标时序是周节奏的人复核汇总故不等每次反馈。
 
-**回写来源 trace 的沉淀状态（诊断收尾）**：若本次沉淀来源是一个诊断 trace（输入提到 `traces/<session_id>.yaml`，或用户从诊断面板"沉淀此案例"触发），产出草稿落 inbox 后**回写该 trace 的 `sedimented.state: submitted`**（动作发生时写，零推断）——诊断面板据此显示"已提交沉淀待审"，不再重复提示沉淀。转正（`knowledge`/`archived`）由用户在面板/对话确认时更新，本 skill 不写。
+**回写来源 trace 的沉淀状态（诊断收尾）**。若本次沉淀来源是一个诊断 trace（输入提到 `traces/<session_id>.yaml`，或用户从诊断面板"沉淀此案例"触发），则产出草稿落 inbox 后**回写该 trace 的 `sedimented.state: submitted`**（动作发生时写，零推断）。诊断面板据此显示"已提交沉淀待审"，不再重复提示沉淀。转正（`knowledge`/`archived`）由用户在面板/对话确认时更新，本 skill 不写。
 
 ## 收尾 evolve-check（伴随演进评估，默认执行）
 

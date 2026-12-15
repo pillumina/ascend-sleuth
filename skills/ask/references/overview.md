@@ -9,11 +9,11 @@
 - 进程还在、但一步也不往下走，日志不报错 → `asys collect -r=stacktrace --remote=<pid> --all --quiet` 取调用栈，看栈里没有 CANN 函数（任务没下发）/ 有 SendTask（卡在下发）/ 有 Synchronize（卡在执行）→ `ascend-process-hang-triage`
 - 跑着跑着打印一段报错就退出了 → 在 plog 里 `grep -rn ERROR` 取首报错，按首报错分层：错误码 / 接口调用 / 任务执行 / 心跳丢失 / 资源未释放 → `ascend-process-interrupt-triage`
 - 命令刚起来就挂：import 报错、模块找不到、算子重复注册 → 先分「版本与安装面」还是「代码漂移面」，别直接升级 → `msllm-startup-version-env-triage`（推理侧量化模型拉不起来另见 `glm-quantized-startup-triage`）
-- 被系统杀掉，或明确报内存不足（out of memory / 207001）→ 先看是谁申请的：C 标准接口、CANN Host 内存还是 Device 内存，再按 mem_stats 统计核对 → `ascend-oom-triage`
+- 被系统杀掉，或明确报内存不足（out of memory / 207001）→ 先看是谁申请的：C 标准接口、CANN Host 内存还是 Device 内存。再按 mem_stats 统计核对 → `ascend-oom-triage`
 - 多机任务里出现 EI/EJ 开头的故障码，或某个 rank 一直在等对端 → 先确认是不是通信的问题，再收全量节点日志找根节点（报错 rank 常常只是在等）→ `ascend-hccl-comm-fault-triage`
 - 大部分卡同时报通信超时、只剩一张卡没有报错（如 64 卡里 63 卡报错）→ 按通信域求缺席卡，再判它是进程退出、卡死、没下发还是链路 → `ascend-hccl-partial-timeout-missing-rank`
 - 各 rank 都报通信超时或卡住不推进、日志里各 rank 的算子对不上（tag、count、dtype 不一致；AllToAllV 的 count 除外）→ 判为算子不一致，复现卡死现场取上层堆栈，按栈上的分叉点回业务代码找走不同分支的原因 → `ascend-hccl-op-mismatch-triage`
-- 报错里有 AI Core Error / EZ9999 / fault kernel_name，或怀疑卡本身坏了 → 按 RAS 硬件 → NPU 硬件 → 软件越界 → msaicerr 分析四层分流 → `ascend-aicore-error-triage`
+- 报错里有 AI Core Error / EZ9999 / fault kernel_name，或怀疑卡本身坏了。按 RAS 硬件 → NPU 硬件 → 软件越界 → msaicerr 分析四层分流 → `ascend-aicore-error-triage`
 
 判不出属于哪支时问：**进程还在吗？在的话把 PID 给我；已经退出了就把第一行报错贴出来。**
 

@@ -17,10 +17,10 @@
 | 信号记录（下游部署的收尾交接） | [signals/README.md](../../proposals/signals/README.md) | 已落地 | `python3 scripts/evolve_signals.py list` |
 | 演进记录入口 `evolve_intake` 与信号生命周期 | [evolve-check/SKILL.md](../../skills/evolve-check/SKILL.md) 第 3 步 | 已落地 | `python3 scripts/evolve_intake.py record --help` |
 | 改进项的过程档案、状态机与卡 schema 校验（含 `status_lag`，与面板同一判断） | [records.md](records.md) 3.1 | 已落地 | `python3 scripts/verify_proposals.py --check`；`grep -n "状态滞后" scripts/verify_proposals.py` |
-| 知识层分级 `authorization` 取 auto / review / dual | [records.md](records.md) 3.1、[operations.md](operations.md) 3.2 | 已落地 | `grep -h "^authorization:" proposals/ideas/*.yaml \| sort \| uniq -c` |
+| 知识层分级 `authorization` 取 auto / review / dual | [records.md](records.md) 3.1；[operations.md](operations.md) 3.2 | 已落地 | `grep -h "^authorization:" proposals/ideas/*.yaml \| sort \| uniq -c` |
 | `predicted_effect.measure` 强制 | [records.md](records.md) 3.1 | 已落地 | `grep -n "MEASURE_CUTOVER" scripts/verify_proposals.py` |
 | `validated` 必须有 PASS 的卡内实测证据 | [records.md](records.md) 3.1 | 已落地 | `grep -n "MEASURE_EVIDENCE_CUTOVER" scripts/verify_proposals.py`；`python3 scripts/ev_measure.py --audit` |
-| 判断面：内容看产出物与 PR、行为质量看实验结论、高风险看 EV 卡 | [evolution-mechanism.md](evolution-mechanism.md) 3.2、[records.md](records.md) 2 | 已落地 | `grep -n "行为质量" docs/mechanism/evolution-mechanism.md`；`grep -n "高风险" docs/mechanism/evolution-mechanism.md` |
+| 判断面：内容看产出物与 PR、行为质量看实验结论、高风险看 EV 卡。 | [evolution-mechanism.md](evolution-mechanism.md) 3.2、[records.md](records.md) 2 | 已落地 | `grep -n "行为质量" docs/mechanism/evolution-mechanism.md`；`grep -n "高风险" docs/mechanism/evolution-mechanism.md` |
 | `target_component` 生效日检查 | [records.md](records.md) 3.1 | 已落地 | `grep -n "TARGET_CUTOVER" scripts/verify_proposals.py` |
 | 评审把手与判定三态（符合、被证伪、无法判定；声明不可度量是合法退化） | [records.md](records.md) 3.1 | 已落地 | `python3 scripts/ev_measure.py --audit` 盘全库缺口与存量豁免 |
 | 改进项影响视图 `--impact` 与替换链字段 | [records.md](records.md) 3.1 | 已落地 | `python3 scripts/ev_proposal.py --impact`；`grep -n "supersedes:" examples/sample-idea.yaml` |
@@ -52,7 +52,7 @@
 | 条目使用记录 | [diagnosis-observability.md](diagnosis-observability.md) 3.3 | 已落地 | `python3 scripts/verify_entry_activity.py` |
 | 工具分布 | [diagnosis-observability.md](diagnosis-observability.md) 3.3 | 已落地 | `grep -n '"tool": ("calls"' scripts/entry_activity.py` |
 | 诊断详情的四层时间线与追加式修订 | [diagnosis-observability.md](diagnosis-observability.md) 3.1 | 已落地 | `python3 scripts/verify_trace_status.py --all` |
-| 诊断续接的漂移检查与读侧版本坐标记录 | [diagnosis-trace.md](../../skills/diagnose/references/diagnosis-trace.md) 的 `kb_rev` 与「顶层知识库同步字段」 | 已落地 | `python3 scripts/kb_drift.py --session <id>`；`python3 scripts/kb_sync.py --show` |
+| 诊断续接的漂移检查与读侧版本坐标记录。 | [diagnosis-trace.md](../../skills/diagnose/references/diagnosis-trace.md) 的 `kb_rev` 与「顶层知识库同步字段」。 | 已落地 | `python3 scripts/kb_drift.py --session <id>`；`python3 scripts/kb_sync.py --show` |
 | 归因事件字段 `component` | [diagnosis-trace.md](../../skills/diagnose/references/diagnosis-trace.md) | 已落地 | `grep -n "attribution" skills/diagnose/references/diagnosis-trace.md` |
 | groom 终态决定的收尾：记录回写 + 草稿出队 | [agent-groom.md](agent-groom.md) 3.7 | 已落地 | `python3 scripts/groom_close_after_merge.py --help`；`python3 scripts/groom_close_draft.py --help` |
 | 合入后自动收尾的后台轮次 | [agent-groom.md](agent-groom.md) 3.7 | 已落地 | `python3 scripts/groom_sweep.py --help`；`node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs` |
@@ -63,7 +63,7 @@
 | arena 判定池的 expected 标注与基线回放 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 继续扩样本；基线已出、逐条向量见 `python3 scripts/eval_arena.py --stats` |
 | arena 端到端运转一次（真实 miss → 候选 → 结论 → 合入） | [evaluation.md](evaluation.md) 5.2 | 蓝图 | baseline 可用之后 |
 | arena test 分离 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 池子撑得起两半 |
-| issue 回放校准集的 selection 与 test 分离 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 判定池中未被本系统沉淀过的样本条数够支撑判定 |
+| issue 回放校准集的 selection 与 test 分离。 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 判定池中未被本系统沉淀过的样本条数够支撑判定 |
 | arena 归因层与交互层入台 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 两层各自有可用的评测集 |
 | arena 分数进 timeline | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 样本规模达标（带分母） |
 | arena 判定池扩容 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 规模或数据触发 |
@@ -78,7 +78,7 @@
 | baseline trace 复用（只跑 candidate） | [evaluation.md](evaluation.md) 3.5 | 已落地 | `python3 scripts/evolve.py pilot prepare --help` |
 | 确定性 benchmark（工具/检索类） | [evaluation.md](evaluation.md) 3.5 | 已落地 | `python3 scripts/evolve.py benchmark --help` |
 | regression 预算配置（常规 6 / 全量 30） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `python3 -c "import sys; sys.path.insert(0,'scripts'); from evolve.policy import DEFAULTS; r=DEFAULTS['cost']['runs']; sys.exit(0 if (r['regression_pairs'], r['regression_full_pairs'])==(6,30) else 1)"` |
-| test / regression 通用 stage runner（plan / run / report） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `python3 scripts/evolve.py stage --help` |
+| test/regression 通用 stage runner（plan/run/report） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `python3 scripts/evolve.py stage --help` |
 | stage agent adapter（dsh / claude / echo / command；外部进程执行诊断的入口） | [evaluation.md](evaluation.md) 3.4 | 已落地 | `python3 scripts/agent_adapter.py --help` |
 | 搜索循环层契约与注册表（快照、动作、预算、决策、LoopSpec） | [evaluation.md](evaluation.md) 3.11 | 已落地 | `python3 scripts/evolve.py loop list`；`python3 scripts/evolve.py loop show --loop skillopt` |
 | 搜索算法 recipe 与默认选择（`experiment.recipe`） | [algorithm-recipes.md](../guide/algorithm-recipes.md) | 已落地 | `python3 scripts/evolve.py policy check`；`python3 -m unittest tests.self_evolution.test_recipes` |
@@ -112,7 +112,7 @@
 | 可视化面板与 HTML 报告 | [operations.md](operations.md) 5.2 | 蓝图 | 任务层跑通一轮以上 |
 | 长期保护判据接入（回滚率与抽审发现率） | [operations.md](operations.md) 5.2 | 蓝图 | 两项读数接入 `proposals/gates.yaml` |
 | 成功模式提取信号 | [operations.md](operations.md) 5.2 | 蓝图 | 常态运行中首次出现可复述的成功模式 |
-| 可信自动升格 trusted auto-promotion | [roadmap.md](../plan/roadmap.md) | 蓝图 | 随 v2 池入口：记录达到门槛数、前几项完成、指标趋势连续两季可解读 |
+| 可信自动升格 trusted auto-promotion | [roadmap.md](../plan/roadmap.md) | 蓝图 | 随 v2 池入口。记录达到门槛数、前几项完成、指标趋势连续两季可解读 |
 | issue 回放池管理扩展 | [operations.md](operations.md) 3.4 | 蓝图 | issue-ingest 的 `processed` 记录扩展时 |
 | `predicted_value` / `first_hit` / `expected_window` 三个字段 | [records.md](records.md) 5.3 | 已否决 | 整套依赖现场反馈，而该通道当前没有数据；两条现成通道已覆盖效果度量 |
 | follow-up 观察窗常态化 | [records.md](records.md) 5.2 | 蓝图 | golden 回放或 issue 回放校准集可用 |
@@ -121,15 +121,15 @@
 | arena 外部验证卡占比下限 1/3 | [evaluation.md](evaluation.md) 5.3 | 已否决 | 实测不可达，且原判据把动作文案排除出分子却留在分母里；改为 `external_verification_stall` |
 | 全库体检的自动发起 | [evolution-mechanism.md](evolution-mechanism.md) 3.4 | 已否决 | 系统不知道业务上现在该关心什么；重新放开要先有不依赖人的触发源 |
 | 由 agent 单独决定结构性改动 | [evolution-mechanism.md](evolution-mechanism.md) 3.4 | 已否决 | 影响面无法局部验证，走两人双签 |
-| 系统改自己的评分规则与指标定义 | [evolution-mechanism.md](evolution-mechanism.md) 3.4 | 已否决 | 自己改评分标准，验证就不再是外部约束 |
+| 系统改自己的评分规则与指标定义 | [evolution-mechanism.md](evolution-mechanism.md) 3.4 | 已否决 | 自己改评分标准；验证就不再是外部约束 |
 | 退休从没被选中的罕见条目 | [evolution-mechanism.md](evolution-mechanism.md) 3.2 | 已否决 | 过早退休会删掉正确的罕见知识 |
 | 旧的 `estimated_cost` 字段 | [records.md](records.md) 5.3 | 已否决 | 没有 token 记账时它不产生实际约束，已由 `actual_cost` 取代 |
 | 用 token 换质量 | [operations.md](operations.md) 5.3 | 已否决 | 把成本转移到没有预算科目的地方，违反原则九 |
 | 靠无限扩池消化候选 | [operations.md](operations.md) 5.3 | 已否决 | 积压率高说明产卡速度超过消化能力，动作是下调信号权重 |
 | 把 `steady` 当永久关闭 | [operations.md](operations.md) 5.2 | 已否决 | 稳态是数据触发的暂停，新信号或新存疑卡出现即解除 |
-| 交互型 replay 全池选样 | [interaction-replay.md](interaction-replay.md) 9 | 已否决 | 多数 issue 属详尽型或归因型，追问测不出差别 |
-| 把交互型 replay 评测规格放在临时检出 | [interaction-replay.md](interaction-replay.md) 5.3 | 已否决 | `git worktree remove` 会连规格一起删除，已实际发生一次 |
-| 把归因型 issue 并入交互型 replay 的样本池 | [interaction-replay.md](interaction-replay.md) 12.4 | 已否决 | 决定性信息来自源码调查而不是追问 |
+| 交互型 replay 全池选样 | [interaction-replay.md](interaction-replay.md) 9 | 已否决 | 多数 issue 属详尽型或归因型；追问测不出差别 |
+| 把交互型 replay 评测规格放在临时检出 | [interaction-replay.md](interaction-replay.md) 5.3 | 已否决 | `git worktree remove` 会连规格一起删除。已实际发生一次 |
+| 把归因型 issue 并入交互型 replay 的样本池。 | [interaction-replay.md](interaction-replay.md) 12.4 | 已否决 | 决定性信息来自源码调查而不是追问 |
 | 把评测反馈送回知识侧 | [interaction-replay.md](interaction-replay.md) 12.4 | 已否决 | 等于从评测中学习，验证集被自己扰动 |
 
 ## 2 未建与空转（含已知缺口）
@@ -235,4 +235,4 @@
 
 内部记账号只在各自的计划文档里使用。机制文档、PR 说明、卡正文要引用就写中文含义，规则见 [glossary.yaml](../glossary.yaml) 的生存范围字段。
 
-改机制之前先读 [design-principles.md](../spec/design-principles.md) 与 [eval.md](../guide/eval.md)：前者是条文的来源，后者写清了改哪里测哪里的规矩。
+改机制之前先读 [design-principles.md](../spec/design-principles.md) 与 [eval.md](../guide/eval.md)。前者是条文的来源，后者写清了改哪里测哪里的规矩。

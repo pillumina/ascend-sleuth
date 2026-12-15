@@ -29,10 +29,10 @@ git worktree remove ../ascend-sleuth-s<session>
 
 约束（机制边界 + 协作约定）：
 
-1. 工作区隔离：worktree 隔离工作区文件 / index / HEAD / 未提交改动，各 session 在自己 worktree 内任意修改，不污染他人检出（`git checkout` 携带未提交改动的问题从根上消失）。
-2. 共享面（worktree 不隔离）：`.git` 对象库与 refs 全局共享，分支名 `kb/<用途>` 必须全局唯一；共享状态文件（ingest-state.json 的 processed、metrics/timeline.yaml、index 分片、postmortems/inbox/）在各 worktree 是各自分支的副本，合流时显式解决 merge 冲突：processed 数组合并、索引分片重跑一次生成器即可（它是生成物，不必逐行解）、inbox 清空先确认无他人草稿。
+1. 工作区隔离：worktree 隔离工作区文件 / index / HEAD / 未提交改动。各 session 在自己 worktree 内任意修改，不污染他人检出（`git checkout` 携带未提交改动的问题从根上消失）。
+2. 共享面（worktree 不隔离）：`.git` 对象库与 refs 全局共享，分支名 `kb/<用途>` 必须全局唯一。共享状态文件包括 ingest-state.json 的 processed、metrics/timeline.yaml，以及 index 分片、postmortems/inbox/。这些文件在各 worktree 是各自分支的副本。合流时显式解决 merge 冲突：processed 数组合并、索引分片重跑一次生成器即可（它是生成物，不必逐行解）、inbox 清空先确认无他人草稿。
 3. 未进 git 的运行时件：一律锚到主检出（别再假设"未跟踪文件会被 git 拦住"）。实测（git 2.39）：`.gitignore` 覆盖的未跟踪件不计入 dirty，`git worktree remove` 不报错、也不需要 `--force`，随 worktree 静默一并删掉；只有"已跟踪且被修改"的文件才会被拦下并提示 `--force`。所以：
-   - 跨 session 复用的记录（`metrics/skill-exec-log.yaml`、`metrics/ev-measure-log.yaml`、`metrics/entry-activity.local/` 本机明细、`src-code/` 源码缓存、`traces/`、`postmortems/inbox/` 草稿、`proposals/{sessions,tasks,reviews,experiments}/`）路径一律解析到主检出——`scripts/exec_log_path.py` 是唯一事实源，agent 侧入口是 `python3 scripts/shared_dir.py <名字>`（打印绝对路径；`--list` 看全部）。写侧别用相对路径：写进 worktree 的记录，主检出那一份读者（诊断面板 / 周批指标 / `settle_trace_feedback.py` 等结算脚本）看不到，而且 worktree 一清就没了——"记录了但没人看得见"与"读不到就当成没有"会同时发生。
+   - 跨 session 复用的记录（`metrics/skill-exec-log.yaml`、`metrics/ev-measure-log.yaml`、`metrics/entry-activity.local/` 本机明细、`src-code/` 源码缓存、`traces/`、`postmortems/inbox/` 草稿、`proposals/{sessions,tasks,reviews,experiments}/`）路径一律解析到主检出——`scripts/exec_log_path.py` 是唯一事实源，agent 侧入口是 `python3 scripts/shared_dir.py <名字>`（打印绝对路径；`--list` 看全部）。写侧别用相对路径：写进 worktree 的记录，主检出那一份读者（诊断面板 / 周批指标 / `settle_trace_feedback.py` 等结算脚本）看不到。而且 worktree 一清就没了——"记录了但没人看得见"与"读不到就当成没有"会同时发生。
    - 读 `traces/` 的脚本（`trace_metrics.py` / `settle_trace_feedback.py` / `component_tally.py` / `replay_trace.py` / `metrics_snapshot.py`）默认就取主检出那一份，不必手工指定。
    - 仍是检出内、会随 worktree 静默消失的只剩 dev 期产物：`.s2-replay/`、`.ixn-replay/`、`.flow-replay/`、`.auto-fetch/`、`eval-reports/`（不是知识记录；要留就在收工前挪出来）。
 4. 串行操作：涉及 ingest-state.json 的 fetch / `--mark-imported` / 游标更新必须串行（read-modify-write 无锁，并发写互相覆盖）；groom 清空 inbox 前先确认无其他 session 未提交草稿。
@@ -240,18 +240,18 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 4. 新增代号先登记，并同时定它的生存范围：`docs/glossary.yaml`（机器数据，唯一权威）里每条带 `scope` 字段——`["*"]` 只给领域语汇（分层 L1–L3、反馈通道 S1–S3、平台与 skill 名）。记账号（roadmap 事项 A/E/M/O/P、治理缺口 G、触发信号 T、落地阶段 Phase）只在各自的计划文档里裸用，机制文档 / PR body / EV 卡 prose 要引用就写中文含义。
    **E/T 两族除外**：EV 卡讲的就是"哪条 roadmap 事项、哪个触发信号"，裸引是正常写法，机器表里它们的 scope 含 `proposals/**`。
 5. 越界用途可查：`python3 scripts/render_review_summary.py --scan docs/ README.md CONTEXT.md`（可传目录）会报两类——未登记代号、越界用途（新人可见面单列并优先清理，其余按文件计数可增量清理）。`docs/adr/` 是只追加的档案，豁免越界检查（不追溯改历史）。`proposals/` 的豁免按**行**而非按目录：全量 `--scan` 仍豁免整个目录，增量 `--scan-changed` 不豁免、只判相对基线新增的行——既有卡片的引用不动，新写的方案文档与卡片受检。
-6. 同形冲突登记而不改名：`A1/A2/A3` 同时是设计公理、roadmap 事项与平台代号前缀，`P0` 同时是优先级与（易混的）流程事项族——这类冲突在词表里各自登记、用 `scope` 消歧，不靠改历史编号（改编号会打烂只追加档案里的引用）。新增代号前先查是否已有同形。
+6. 同形冲突登记而不改名：`A1/A2/A3` 同时是设计公理、roadmap 事项与平台代号前缀，`P0` 同时是优先级与（易混的）流程事项族。这类冲突在词表里各自登记、用 `scope` 消歧，不靠改历史编号（改编号会打烂只追加档案里的引用）。新增代号前先查是否已有同形。
    **同一字面在不同文件里指两件事时**，词表用 `variants` 按文件各给一份含义：`scope` 只说"能不能裸用"，`variants` 说"裸用时指哪个"。实测 `A1` 在 `design-theory.md` 是设计公理、在 `roadmap.md` 是 roadmap 事项，只登记一条时解码器在公理文件里也会渲染成 roadmap 含义；
 7. 跨文档引用不写裸小节号：引用别处的小节写 `文件名 §N` 或直接写小节标题，不写裸 `§N`（读者不知道是哪篇；且小节号会随文档重排失效——仓库里现存约 100 处这类引用，属历史欠账，见 EV-2026-052 残留）。不设强制检查：无"复发 ≥2 次"的证据，不满足检查准入三条件；
 8. 不进 CI：prose 可读性是判断性规范（检查准入三条件不满足），由独立预核的黑话判定（见本文件「独立预核」节的文档档）+ reviewer 抽审保证，不设强制检查。例外是**机械可判的部分**：名单/数字是否与 `docs/_manifest.yaml` 一致、`docs/` 有无未登记文档，由 `build_docs_index.py --check` 做强制检查（那是"生成物与清单一致性"，不是可读性判断）；代号词表层（未登记代号、越界用途）由 `code-glossary` job 以**增量模式**扫——字面比对，符合准入三条件，且只判本次新增的行，存量欠账不因此让 PR 变红。行文判断（黑话、语气、是否像人话）仍不进 CI：塞进去只会逼出套话（原则六）。
 
 ### 4 开 PR 与选模板
 
-`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+初筛结论+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条件+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、查重与归类、verification 声明）、methodology（skill/脚本/文档：背景与动机+设计原则+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移检查单）。模板目录属上游方法论，随 fork 同步。
+`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+初筛结论+证据+脱敏自查）。knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条件+依据+双签）。reference（references/ 词条：导入/转正/修订，含背景与动机、查重与归类、verification 声明）。methodology（skill/脚本/文档：背景与动机+设计原则+golden 回归对照）。structure（triage-tree/namespace：背景与动机+数据依据+迁移检查单）。模板目录属上游方法论，随 fork 同步。
 
 模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，内网或手动提交者可留空；有则写结论、按严重程度排的问题与详细意见指针三项，其余证据留在详细意见里。模板里的「机器可填」字段目前部分自动生成（固定回归样例的 `agent_review`、初筛结论），完整自动生成在 roadmap 待定池。
 
-frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法），原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
+frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法）。原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
 
 ### 5 走审批：标签与高风险双签
 
@@ -379,7 +379,7 @@ python3 scripts/rebuild_generated.py --check
 
 ### 评审把手（reviewer 怎么判"该不该合"）
 
-判断的独立性只有一条标准：改动者不能靠"写文字"通过它。PR 里的命题（success_criteria 达成、无回归、断言全过）多由制造改动的同一过程写成，而 CI 检查的是内部自洽（索引新鲜度、YAML 合法性、模板结构齐全）——因此"CI 绿 + 测试过"对"该不该合"的信息量接近于零，reviewer 会被逼在"开全文"与"直接批"之间二选一（`mechanism/records.md` §3.1 把这一失效形态命名为"橡皮图章"）。
+判断的独立性只有一条标准：改动者不能靠"写文字"通过它。PR 里的命题（success_criteria 达成、无回归、断言全过）多由制造改动的同一过程写成。而 CI 检查的是内部自洽（索引新鲜度、YAML 合法性、模板结构齐全）——因此"CI 绿 + 测试过"对"该不该合"的信息量接近于零。reviewer 会被逼在"开全文"与"直接批"之间二选一（`mechanism/records.md` §3.1 把这一失效形态命名为"橡皮图章"）。
 
 改动侧义务：行为质量改动带受控实验的 measure；高风险 EV 卡只记录授权与回滚。reviewer 侧动作：
 

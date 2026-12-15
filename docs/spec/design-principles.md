@@ -19,7 +19,7 @@
 
 ## 2 不管什么
 
-- 条文从哪来：四条公理（代价不对称、资源有界、世界非平稳和概率基座）经贝叶斯决策、信道与多样性约束和演化假设检验推导出全部原则，推导链见 [design-theory.md](design-theory.md)。
+- 条文从哪来：四条公理（代价不对称、资源有界、世界非平稳和概率基座）经贝叶斯决策、信道与多样性约束和演化假设检验推导出全部原则。推导链见 [design-theory.md](design-theory.md)。
 - 每类文本的篇章结构与词句：见 [doc-standards/SKILL.md](../../skills/doc-standards/SKILL.md) 与 [writing-norms.md](writing-norms.md)。
 - 闸门数值与阶段排期：见 [roadmap.md](../plan/roadmap.md) 与 [gates.yaml](../../metrics/gates.yaml)。
 - 具体决策的历史、代价与被否决的方案：见 [docs/adr/](../adr/)。
@@ -183,7 +183,7 @@
 
 - [design-theory.md](design-theory.md) 是本文的法理层：条文从四条公理推导而来，本文只给条文与应用方式。推导与条文不一致时以本文条文为准，并把不一致记入本文的修订。
 - 每类文本该有哪些节、按什么顺序，见 [doc-standards/SKILL.md](../../skills/doc-standards/SKILL.md)；词句怎么写，见 [writing-norms.md](writing-norms.md)。
-- [roadmap.md](../plan/roadmap.md) 的全部闸门由本文第八、十一条派生；[docs/adr/](../adr/) 是本文在具体决策上的应用（[ADR-0001](../adr/0001-soft-version-matching.md) 对应原则六，[ADR-0002](../adr/0002-retrieval-no-rag-lightweight-index.md) 对应原则三）。
+- [roadmap.md](../plan/roadmap.md) 的全部闸门由本文第八、十一条派生；[docs/adr/](../adr/) 是本文在具体决策上的应用。[ADR-0001](../adr/0001-soft-version-matching.md) 对应原则六；[ADR-0002](../adr/0002-retrieval-no-rag-lightweight-index.md) 对应原则三。
 - `CLAUDE.md` 的 Normative foundation 条指向本文，不重复条文。
 
 ## 7 引用

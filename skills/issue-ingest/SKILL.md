@@ -12,12 +12,12 @@ description: >
 
 **自动化边界（拉取→沉淀全自动；升格分场景）**：本 skill 自动完成"拉取 → 过滤 → 评估 → 沉淀草稿 → 标记已导入"，产出 `status: draft` 的 case 草稿进 `postmortems/inbox/`——**不进诊断上下文**。升格分两种：
 - **默认（人工审后转正）**：维护者批量审 inbox（knowledge-groom 周批）后转正——知识生效点（draft → active）是人；
-- **自动化升格（owner 预授权源）**：本 skill 即 owner 配置的持续管道，其产出的草稿 verification 链完整（upstream-fix-merged 等外部验证）+ pre-triage 判别完成——**可直接调 knowledge-groom 升格入库提 PR**，不等周批（同 2026-W36 round2 全自动轮 22 case 先例；groom SKILL「触发场景区分」）。逐条人审不是自动化源的必经环节。
+- **自动化升格（owner 预授权源）**：本 skill 即 owner 配置的持续管道。其产出的草稿 verification 链完整（upstream-fix-merged 等外部验证）+ pre-triage 判别完成。**可直接调 knowledge-groom 升格入库提 PR**，不等周批（同 2026-W36 round2 全自动轮 22 case 先例；groom SKILL「触发场景区分」）。逐条人审不是自动化源的必经环节。
 
 ## 前置环境（不满足先处理，不跳过）
 
 1. **gh CLI**：`gh --version` 检查；未安装 → 提示用户安装（`curl -fsSL https://cli.github.com/ | sh` 或包管理），装完重查；
-2. **gh 登录**：`gh auth status` 检查；未登录 → 引导用户 `gh auth login`（选 GitHub.com → HTTPS → **Login with a web browser**，用户浏览器完成授权）——不要替用户输入凭据，等 auth status 通过；
+2. **gh 登录**：`gh auth status` 检查；未登录 → 引导用户 `gh auth login`（选 GitHub.com → HTTPS → **Login with a web browser**，用户浏览器完成授权）。不要替用户输入凭据，等 auth status 通过；
 3. **GitCode 源**：装 GitCode CLI（`npx -y atomgit-cli@latest install`）并登录（`gitcode auth login --web`，浏览器建 token 后在终端粘贴；也可用 `GITCODE_TOKEN` / `GC_TOKEN` 环境变量，优先级高于本地登录态）。未就绪时 `fetch_issues.py --host gitcode` 会直接报错并给修法，不回落到网页。GitCode 的缓存字段与 GitHub 一致：`number`（转整数）/`title`/`comments`/`closed_at`（取 `finished_at`）/`labels`（取 name）；没有 `state_reason`，filter 按未解析处理（只影响排序，不影响硬过滤）。
 
 ## 输入方式（按需交互：给得越全，问得越少）
@@ -48,7 +48,7 @@ description: >
 
 **交互中确认过的配置固化下来，同一仓库下次不再问同样的问题**——与 case/先验沉淀同一哲学。
 
-- **生命周期**：首次导入某仓库 → 调查（label 体系/规模）→ 给建议 → 用户确认 → **写入 `config`**（labels / min_comments / limit / strategy 说明）；再次导入同仓库 → 读 `config` 直接执行（显示配置，用户可改）；用户改参数 → 覆盖 `config`
+- **生命周期**。首次导入某仓库 → 调查（label 体系/规模）→ 给建议 → 用户确认 → **写入 `config`**（labels / min_comments / limit / strategy 说明）；再次导入同仓库 → 读 `config` 直接执行（显示配置，用户可改）；用户改参数 → 覆盖 `config`
 - **config 位置**：`ingest-state.json` → `sources.<source>.config`（与 processed/游标同处）
 - **更新**：仓库 label 体系演进或策略变化 → 用户主动改参数时覆盖；无需显式清理
 
@@ -106,7 +106,7 @@ python3 scripts/issue_filter.py --cached /tmp/issues-<repo>.json \
 对候选逐条：`gh api repos/<repo>/issues/<n>` 取 **body + 评论**（issue 的 body 多为环境信息+现象，**根因和 fix 通常沉淀在评论里**——至少读最后 2-3 条评论，结论常在尾部；body 只读现象段落），判断：
 - **可否沉淀**：症状→根因→fix 是否走通（根因有定论、fix 有方向即可，不必等社区验证）、是否昇腾相关、是否与现有 case 重复（对照 `knowledge/` 与 `postmortems/`）；
 - 评论数多的不等于可沉淀（可能多问题未定论）——以"根因是否定论 + fix 是否明确"为判据，不只看评论热度；
-- **fix 指向 PR 时，核对那个 PR 是否真的动了所述代码位**（零 token：`gh pr view <n> --json title,files`；要看具体行就 `gh api repos/<repo>/pulls/<n>/files` 看 patch）。关单评论里的"#NNNNN fix it"**不等于**该 PR 就是所述修复——先例：VLLM-ASC-12957 被记成"PR #14269 加了流同步"，而该 PR 实为删除 `batch_matmul_transpose` 算子，照 case 给用户的"升级到含 #14269 的版本"是**空路**。核对不上就写成待确认（草案 `fix_type: pending-investigation` + 注明"上游自述 PR 与所述修复不符"），不要记成既定修复；
+- **fix 指向 PR 时，核对那个 PR 是否真的动了所述代码位**（零 token：`gh pr view <n> --json title,files`；要看具体行就 `gh api repos/<repo>/pulls/<n>/files` 看 patch）。关单评论里的"#NNNNN fix it"**不等于**该 PR 就是所述修复。先例：VLLM-ASC-12957 被记成"PR #14269 加了流同步"，而该 PR 实为删除 `batch_matmul_transpose` 算子，照 case 给用户的"升级到含 #14269 的版本"是**空路**。核对不上就写成待确认（草案 `fix_type: pending-investigation` + 注明"上游自述 PR 与所述修复不符"），不要记成既定修复；
 - **版本号认准维度**：issue 里的 `VLLM_VERSION` 是 **vLLM** 的版本，镜像 tag（如 `quay.io/ascend/vllm-ascend:glm5.2-a3`）也不是 vllm-ascend 的版本号。写 `compat.ranges` 必须用 vllm-ascend 自身版本（`pip show vllm-ascend` 级别的事实）；取不到就留空或标注待补，**不要拿 vLLM 版本凑**——先例：VLLM-ASC-12461 的版本范围一度按现场的 `VLLM_VERSION=0.21.0` 误判；
 - 不可沉淀（feature/讨论/无结论）→ 跳过，但记录到 `ingest-state.json` 的 `processed`（`--mark-imported` 一并标记，防反复评估）。
 
@@ -116,7 +116,7 @@ python3 scripts/issue_filter.py --cached /tmp/issues-<repo>.json \
 
 评估通过的 → 走 `/to-postmortem` 逐条提炼（症状/根因/fix/命名空间建议），产出 case 草稿 + postmortem 进 `postmortems/inbox/`。批量时逐条执行，不合并多 issue 为一条 case。
 
-**产出时同步 pre-triage**（省去提交时重复判断）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位现有 case 候选，再全量读候选本体比对 root_cause 与 fix，给 `new_pattern` / `variant_of:<case-id>` / `covered_by:<case-id>` + 证据（简要），写入 draft 头注释（如 `# pre-triage: variant_of VLLM-ASC-XXXX（同算子×同网络，增量=维护者确认升级修复）`）。groom 复核该标签而非重判。
+**产出时同步 pre-triage**（省去提交时重复判断）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定回退 `<ns>.list`；已知 namespace 时不读全库总表）。按 symptoms/tags 定位现有 case 候选，再全量读候选本体比对 root_cause 与 fix，给 `new_pattern` / `variant_of:<case-id>` / `covered_by:<case-id>` + 证据（简要），写入 draft 头注释（如 `# pre-triage: variant_of VLLM-ASC-XXXX（同算子×同网络，增量=维护者确认升级修复）`）。groom 复核该标签而非重判。
 
 ### 5. 标记已导入（幂等收尾）
 

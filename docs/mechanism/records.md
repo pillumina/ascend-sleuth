@@ -2,7 +2,7 @@
 
 记录分四类：signal、受控实验（样本 / 执行 / 结论）、高风险 EV 授权、版本坐标。普通确定性修复与内容改动不强制四件套；只有行为质量实验需要完整实验记录。
 
-读者是要改字段或 schema、写记录、查某条数据进不进 git 的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）与 [evaluation.md](evaluation.md)（样本怎么选、结论怎么判）。只跑流程、不碰数据的人不必读本文。
+读者是要改字段或 schema、写记录、查某条数据进不进 git 的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）；[evaluation.md](evaluation.md)（样本怎么选、结论怎么判）。只跑流程、不碰数据的人不必读本文。
 
 范围：signal、受控实验、高风险 EV 授权、接口、存储归属、版本坐标、代码入口。不含评估集与判定的规则（[evaluation.md](evaluation.md)）、运行节奏（[operations.md](operations.md)）、诊断侧字段（[diagnosis-observability.md](diagnosis-observability.md)）。
 
@@ -228,7 +228,7 @@ conclusion:
 
 ### 3.7 内容流程的执行记录
 
-内容 skill（issue-ingest、to-postmortem、to-reference、knowledge-groom）在收尾检查之前落一条执行记录，收尾检查自己也落一条，包括没有演进信号的情况；否则「跑了没信号」与「根本没跑」在数据上无法区分。diagnose 不落，它已有 trace，信息更全。
+内容 skill（issue-ingest、to-postmortem、to-reference、knowledge-groom）在收尾检查之前落一条执行记录。收尾检查自己也落一条，包括没有演进信号的情况；否则「跑了没信号」与「根本没跑」在数据上无法区分。diagnose 不落，它已有 trace，信息更全。
 
 每条记录写入四项：调用（skill 名、版本、时间、来源）、产出（case 或 reference 或卡 id、状态流转）、关键决策的一句话依据、成本（token；没有记账环境用估算并标 `source: estimate`）。记录对象是 skill、动作与产物 id，不涉及人。
 
@@ -260,7 +260,7 @@ schema 在 `metrics/skill-exec-log.yaml`，只追加；`scripts/log_skill_exec.p
 - 评审把手与替换链：`python3 scripts/ev_measure.py <卡号> --run --record` 打印命令、实测与退出码，并把这次实测追加进卡的 `measure_evidence`；`supersedes` 与 `superseded_by` 已进 schema。
 - `validated` 的实测门：生效日后的卡标 `validated` 必须有一条同命令的 PASS `measure_evidence`；只写 `measure.reason` 的卡不能标 `validated`。存量卡不追溯，缺口由 `verify_proposals.py --check` 报出。
 - 体检读数：`measure_evidence_cards` 是卡内有 PASS 证据的卡数；`runnable_never_measured` 取卡内证据与 `metrics/ev-measure-log.yaml` 的并集，日志只作本机运行历史——fresh clone 不会把已有 PASS 的卡报成「从未执行」。
-- v1 数据契约与命令：`scripts/evolve/` 的 `contracts.py`、`object_types.py`、`metrics.py`、`statistics.py`、`decision.py`、`pools.py`、`policy.py`、`samples.py`、`records.py`；CLI 子命令 `policy`（check / show）、`sample`（new / list / check / review / promote / retire / set-purpose / absorb / draw-test）、`judge`、`brief`；结论与执行记录追加进 `.s2-replay/evolve/`。
+- v1 数据契约与命令：`scripts/evolve/` 的 `contracts.py`、`object_types.py`、`metrics.py`、`statistics.py`、`decision.py`、`pools.py`、`policy.py`、`samples.py`、`records.py`；CLI 子命令 `policy`（check / show）；`sample`（new / list / check / review / promote / retire / set-purpose / absorb / draw-test）；`judge`、`brief`；结论与执行记录追加进 `.s2-replay/evolve/`。
 - 指标校验与执行记录：`scripts/verify_metrics.py --check`；执行记录的 schema、写入、校验、读取与聚合进 timeline。
 - 条目使用记录的源与生成物、`merge=union`、行级去重：见 [diagnosis-observability.md](diagnosis-observability.md)。
 

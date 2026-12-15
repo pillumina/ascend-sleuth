@@ -4,7 +4,7 @@
 
 改机制前先分清三条环路与改动位置；一处改动会挡住另一处。
 
-范围：机制怎么运转、数据落在哪、哪一步需要人、八篇怎么分工。不含单个流程内部的执行规则（`skills/<name>/SKILL.md`）、评估与判定规则（[evaluation.md](evaluation.md)）、记录字段与存储（[records.md](records.md)）、运行节奏与预算（[operations.md](operations.md)）。
+范围：机制怎么运转、数据落在哪、哪一步需要人、八篇怎么分工。不含单个流程内部的执行规则（`skills/<name>/SKILL.md`）；评估与判定规则（[evaluation.md](evaluation.md)）；记录字段与存储（[records.md](records.md)）；运行节奏与预算（[operations.md](operations.md)）。
 
 读者是要改演进、评估、记录或流程的人。第一次接触这套系统的人先读 [demo-walkthrough.md](../demo-walkthrough.md)；只跑日常诊断与沉淀的人不必读本文。
 

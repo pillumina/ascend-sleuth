@@ -391,10 +391,10 @@ trace 记 {action: attribution, verdict: case_error|execution_error, evidence}
 | 改状态（单主线三步） | 诊断收尾 | 选结局（每个动作一句"什么时候选它"）→ 补信息（只给该结局要填的字段）→ 确认写入（「当前 → 目标」预览）。高危动作（不再跟进 / 重新打开 / 改收尾到不再跟进）给后果说明并要勾选；命令兜底折叠，只在当前会话没有写权限时默认展开；动作清单、必填与收尾方式全部来自 `trace_state.py` 的投影 |
 | 沉淀此案例（指令 copy → 对话触发） | 沉淀（第 2 节） | 已解决未沉淀会话触发 to-postmortem |
 | 未闭环 / 待沉淀 / 待升格筛选与批量入口 | 诊断收尾与沉淀 | 「未收尾」筛还挂着、没有可沉淀结论的单；「待沉淀」收「有 case 类沉淀候选、还没沉淀」的单，按筛选结果一次生成批量 to-postmortem 命令；「待复核」收有报告或只有 reference 候选、根因可能还没定的单；连一轮对话都没有的记录不占筛选，列表上挂「空记录」徽标；「已交草稿」收全部草稿已交 inbox 的单，其中来源未收尾的可勾选后批量标已解决（只允许「已解决 · fix 生效」一种结局），并报出 inbox 里没回写沉淀状态的草稿 |
-| 等上游（徽标 + 查上游指令 + 批量查证） | 外部对照闭环 | 已收尾、没给 fix、命中案例有 `upstream` 锚点、且该案例依据上游结论（`verification.source` 属 `upstream-` 档）的单挂「等上游」徽标；只要命中案例带 `upstream` 锚点，动作行就有「查上游进展」（入口不要求上述四条同时成立），生成 prompt（`resume-diagnosis` 的「只查上游」一节 → `verify_upstream_outcomes.py --case <id>`，dry-run），按上游确认 / 上游否定且案例声明已合入 / 未验证 / 不可查证四种结局说下一步；筛选里按这一屏一次生成一条批量查证指令。写回 `validation_record` 走 PR，不在面板做 |
+| 等上游（徽标 + 查上游指令 + 批量查证） | 外部对照闭环 | 已收尾、没给 fix、命中案例有 `upstream` 锚点、且该案例依据上游结论（`verification.source` 属 `upstream-` 档）的单挂「等上游」徽标；只要命中案例带 `upstream` 锚点，动作行就有「查上游进展」（入口不要求上述四条同时成立）。生成 prompt（`resume-diagnosis` 的「只查上游」一节 → `verify_upstream_outcomes.py --case <id>`，dry-run），按上游确认 / 上游否定且案例声明已合入 / 未验证 / 不可查证四种结局说下一步；筛选里按这一屏一次生成一条批量查证指令。写回 `validation_record` 走 PR，不在面板做 |
 | 沉淀状态（submitted/knowledge/archived） | groom 转正跟踪 | 零推断：动作发生时写，不反查 inbox |
 | 证据文件点击打开 | 跨 agent 自包含 | `traces/evidence/<session_id>/` 本地文件 |
-| 指标 tab（timeline 快照/kind 过滤/实时计算） | 自演进观测（第 3 节） | 展示 `metrics/timeline.yaml` 各期快照（live/replay/example 可过滤）+ 运行 trace_metrics.py 实时对照 |
+| 指标 tab（timeline 快照/kind 过滤/实时计算） | 自演进观测（第 3 节） | 展示 `metrics/timeline.yaml` 各期快照（live/replay/example 可过滤）；运行 trace_metrics.py 实时对照 |
 
 trace 要做到自包含，这是面板与跨 agent/session resume 的数据基础：user 事件升级为 `content`（摘要）+ `evidence`（完整证据）。
 
@@ -419,7 +419,7 @@ sedimented: {state: submitted}   # none→submitted→knowledge/archived（零�
 
 面板只生成指令（copy → 粘贴对话 → agent 执行），最终交互始终在 agent 与用户之间。面板是"指令生成器"，不做决策；沉淀/续接都要用户确认。
 
-下面是真实诊断 session 在 DSH 对话视图 + 诊断面板上的完整回放（本仓库 `traces/2026-09-01-10562-lora-hidden.yaml` 的真实轨迹驱动）：对话中逐条 append 工具调用与诊断结论（新卡片居中登场），随后切到「诊断」tab 展开会话卡片，逐条回放 9 步诊断轨迹（路由 → 候选过滤 → Tier 3 兜底 → 源码分析 → 结论）。
+下面是真实诊断 session 在 DSH 对话视图 + 诊断面板上的完整回放（本仓库 `traces/2026-09-01-10562-lora-hidden.yaml` 的真实轨迹驱动）。对话中逐条 append 工具调用与诊断结论（新卡片居中登场），随后切到「诊断」tab 展开会话卡片，逐条回放 9 步诊断轨迹（路由 → 候选过滤 → Tier 3 兜底 → 源码分析 → 结论）。
 
 <img src="demo-assets/ascend-replay-hd.gif" alt="DSH 诊断面板演示回放" width="480" />
 

@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Preload Panel
 
-> **本地执行说明**：本 skill 标记 `disable-model-invocation`（只在首次装载或排障时用，日常会话不为它付常驻面）——skill 工具加载会报 "not available for model invocation"，这是预期。用户明确要求装面板或问「tab 怎么不出现」时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/preload-panel` 直接触发。
+> **本地执行说明**：本 skill 标记 `disable-model-invocation`（只在首次装载或排障时用，日常会话不为它付常驻面）。skill 工具加载会报 "not available for model invocation"，这是预期。用户明确要求装面板或问「tab 怎么不出现」时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/preload-panel` 直接触发。
 
 DSH 会话中加载可视化面板、诊断状态条、诊断画布与实验台。常驻包把界面分成五处：会话里一个「诊断」tab
 （`conversation.view`，读这一单）；全库读数在整页「Ascend Sleuth」（`main` 的 keyed 条目 +

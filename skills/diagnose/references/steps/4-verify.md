@@ -9,7 +9,7 @@
 - 比对 `expected`
 - mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）
 - mismatch 且无 `fix_on_mismatch` → 该 case 不匹配，标 `excluded_cases`，试下一个
-- **版本软匹配**：把候选 case 的 `compat`（framework/cann/hdk，**填了的维度**）逐维对照客户版本组合——任一维不匹配 → 标 `version_mismatch`、排序分数临时下调，**case 仍是候选**（不硬排除）；没填的维度跳过
+- **版本软匹配**：把候选 case 的 `compat`（framework/cann/hdk，**填了的维度**）逐维对照客户版本组合。任一维不匹配 → 标 `version_mismatch`、排序分数临时下调，**case 仍是候选**（不硬排除）；没填的维度跳过
 
 **severity 闸门**（命中后）：按 SKILL 的「severity 闸门」一节判，命中 `data-loss-risk` 不给 fix。
 
@@ -17,7 +17,7 @@
 
 **命中前做一次先验约束检查（有可对照事实时才做）**：拿这次诊断已查到的背景事实（步骤 2 的 `background` 命中、平台 / 软件事实、compat 矩阵里的「不兼容」信号）反证候选的修复前提：
 
-- 事实明确排除修复的前提（该平台不支持这个开关、该组件在这个版本不存在、compat 写着不兼容），且事实的适用面与现场一致 → `verdict: contradicted`：这个候选不记 `hit`，把候选 id 写在 `run_check` 的 `candidate` 字段（**不写进 `excluded_cases`**，它是 case id 列表，混进说明会被当 case 记账），然后继续验证下一个候选；全部候选都被先验否决 → 进入步骤 5。之后若证据推翻该事实，重跑一次检查、`consistent` 即可 hit；
+- 事实明确排除修复的前提（该平台不支持这个开关、该组件在这个版本不存在、compat 写着不兼容），且事实的适用面与现场一致 → `verdict: contradicted`。这个候选不记 `hit`，把候选 id 写在 `run_check` 的 `candidate` 字段（**不写进 `excluded_cases`**，它是 case id 列表，混进说明会被当 case 记账），然后继续验证下一个候选；全部候选都被先验否决 → 进入步骤 5。之后若证据推翻该事实，重跑一次检查、`consistent` 即可 hit；
 - 事实相关但适用面对不上（平台不同、版本没记录、事实没写适用面）→ `verdict: unknown`：可以 hit，但把这条事实写成修复的第 0 步核验；
 - 不矛盾 → `verdict: consistent`。
 

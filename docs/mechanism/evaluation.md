@@ -4,7 +4,7 @@
 
 读者是要改判据、扩样本、改 rubric，或要查一次判定怎么出来的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）与 [records.md](records.md)（样本、执行、结论的字段）。只想知道系统整体在做什么的人不必读本文。
 
-范围：评估对象、评估集的构建与分层、rubric、判定、成本、版本，以及评估台（`scripts/eval_arena.py`）的池与结论。不含记录的存储与接口（[records.md](records.md)）、运行节奏（[operations.md](operations.md)）、诊断侧的字段（[diagnosis-observability.md](diagnosis-observability.md)）。
+范围：评估对象、评估集的构建与分层、rubric、判定、成本、版本，以及评估台（`scripts/eval_arena.py`）的池与结论。不含记录的存储与接口（[records.md](records.md)）；运行节奏（[operations.md](operations.md)）；诊断侧的字段（[diagnosis-observability.md](diagnosis-observability.md)）。
 
 本文不写会过期的数字。样本条数、已吸收条数、已评分条数由 `python3 scripts/eval_arena.py --stats` 的「N/M 条已评分」与 `held_out_skipped` 现算；issue 回放校准集的条数与强度分布读 `eval/issue-replay/vllm-ascend.yaml`。
 
@@ -281,7 +281,7 @@ judge 本身也要校准：同一批样本让两个独立评分员各打 0/1，�
 
 成本是次要指标，参与预算与只看成本的接受，不单独决定主指标的胜负。成本是向量，至少记 tokens、工具调用（知识、源码、网页、命令分开）、工具耗时、交互轮次、纠偏次数、墙钟与人工时间；按常规、复杂与大日志、跨机场景切片，复杂场景单独定预算。
 
-tokens 分 uncached、cache_read、cache_write、out、billed 五类，并记 `cost_source`（provider / normalized / estimate）与 `cache_accounting`（reliable / unreliable / unknown）。provider 可信时 billed 作预算、uncached + out 作模型工作量读数；内部模型的缓存计数不可信时 billed 不作判定，用 uncached + out 归一化，cache_read 只作读数；两项都不可信时成本只作读数，效率类改动改用轮次、工具调用或耗时。
+tokens 分 uncached、cache_read、cache_write、out、billed 五类；并记 `cost_source`（provider / normalized / estimate）与 `cache_accounting`（reliable / unreliable / unknown）。provider 可信时 billed 作预算、uncached + out 作模型工作量读数；内部模型的缓存计数不可信时 billed 不作判定，用 uncached + out 归一化，cache_read 只作读数；两项都不可信时成本只作读数，效率类改动改用轮次、工具调用或耗时。
 
 token 差小于 20% 记噪声；工具调用与轮次是整数，绝对变化至少 1 且配对样本数不少于 10 才判。
 
@@ -585,7 +585,7 @@ python3 scripts/evolve.py experiment arms init --spec <spec.yaml> --state <state
 
 - 点估计判定（两个比例各看一遍、涨了就收）：反复对同一个池做接受决定是一串不受控的适应性检验，假接受会累积；池越小越严重。改用配对检验加复用折减。
 - 把外部验证卡占比当下限判据：实测不可达，原判据把动作文案排除出分子却留在分母里；改为问通道还在不在用（`external_verification_stall`）。
-- 用整库 case 实名集合当池新鲜度指纹，或用「issue 号出现在正文里」当吸收判据：前者会把与样本无关的新 case 算成过期，后者会把未吸收的样本误判成已吸收（正文提到别的 issue 是常事）。
+- 用整库 case 实名集合当池新鲜度指纹，或用「issue 号出现在正文里」当吸收判据。前者会把与样本无关的新 case 算成过期，后者会把未吸收的样本误判成已吸收（正文提到别的 issue 是常事）。
 - 让代码按正文长度猜非诊断样本，或把跨知识库版本混算当拒绝理由：机器猜会误伤描述简短但可判别的样本；混算是数据质量问题，不是判定不成立。
 - 把 `--stats` 做成判定命令：它是产物生成器，恒退出 0；判定以 `--gate` 为准。
 
