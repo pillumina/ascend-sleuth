@@ -102,6 +102,43 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(values["sourceRepo"], "team/project")
         self.assertEqual(values["targetRepo"], "upstream/project")
 
+    def test_adaptation_task_pins_latest_target_not_local_head(self):
+        import rsi_prep as prep
+        preview = self.preview()
+        original = json.dumps(self.record, sort_keys=True)
+        self.advance(conflict=True)
+        latest = commit_rev(self.root, "HEAD")
+        git(self.root, "checkout", "--detach", self.proposal.artifact["base_rev"])
+        local_head = commit_rev(self.root, "HEAD")
+        task = prep.action_proposal_task(self.root, self.base, {
+            "derive": True, "proposalId": self.proposal.id,
+            "deliveryPlanId": preview["plan"]["id"], "deliveryConfirmation": preview["confirmation"],
+        })
+        self.assertTrue(task["ok"], task)
+        self.assertEqual(task["task"]["base_rev"], latest)
+        self.assertNotEqual(latest, local_head)
+        self.assertEqual(commit_rev(Path(task["task"]["workspace"]), "HEAD"), latest)
+        self.assertTrue(task["task"]["adaptation"]["conflicts"])
+        self.assertIn("导入后需要重新验证", task["instruction"])
+        self.assertEqual(json.dumps(self.record, sort_keys=True), original)
+        self.assertEqual(commit_rev(self.root, "HEAD"), local_head)
+        self.assertEqual(self.pushes, 0)
+        self.assertFalse(self.prs)
+        changed, work = self.helper.finish(task)
+        self.assertNotEqual(changed["id"], self.proposal.id)
+        self.assertEqual(changed["artifact"]["base_rev"], latest)
+        self.assertEqual(changed["parent"], self.proposal.id)
+
+    def test_adaptation_rejects_changed_preview_confirmation(self):
+        import rsi_prep as prep
+        preview = self.preview()
+        result = prep.action_proposal_task(self.root, self.base, {
+            "derive": True, "proposalId": self.proposal.id,
+            "deliveryPlanId": preview["plan"]["id"], "deliveryConfirmation": "wrong",
+        })
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.pushes, 0)
+
     def test_comparisons_are_readonly_and_separate_main_evolution(self):
         original = json.dumps(self.record, sort_keys=True)
         unchanged = delivery.compare(self.root, self.proposal, "refs/heads/main")

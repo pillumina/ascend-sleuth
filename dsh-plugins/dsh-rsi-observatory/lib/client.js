@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.23.1'
+    const PLUGIN_VERSION = '0.23.2'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -1874,7 +1874,7 @@ window.__ModuleLoader__.load({
           .then(function (data) {
             if (!data || data.ok === false) throw new Error(errorText(data, '交付准备失败'))
             setResult(data)
-            if ((data.delivery || data.existing) && props.onRefresh) props.onRefresh()
+            if ((data.delivery || data.existing || data.taskId) && props.onRefresh) props.onRefresh()
             return data
           }).catch(function (e) { setError(String(e.message || e)); return null })
           .finally(function () { setBusy(false) })
@@ -1904,15 +1904,15 @@ window.__ModuleLoader__.load({
           h('div', { class: 'rsi-form-grid' },
             [['targetRepo', '目标仓库'], ['targetBranch', '目标分支'], ['title', 'PR 标题'], ['body', 'PR 正文']].map(function (field) {
               return h(Field, { key: field[0], label: field[1], wide: field[0] === 'body' }, h(field[0] === 'body' ? 'textarea' : 'input', {
-                class: field[0] === 'body' ? 'rsi-textarea' : 'rsi-input', value: form[field[0]],
-                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value })); setPreview(null) },
+                class: field[0] === 'body' ? 'rsi-textarea' : 'rsi-input', value: form[field[0]], disabled: busy,
+                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value })); setPreview(null); setResult(null) },
               }))
             }),
-            h(Field, { label: '来源仓库' }, h('select', { class: 'rsi-select', value: form.sourceRemote,
-              onChange: function (e) { setForm(Object.assign({}, form, { sourceRemote: e.target.value })); setPreview(null) },
+            h(Field, { label: '来源仓库' }, h('select', { class: 'rsi-select', value: form.sourceRemote, disabled: busy,
+              onChange: function (e) { setForm(Object.assign({}, form, { sourceRemote: e.target.value })); setPreview(null); setResult(null) },
             }, Object.keys(form.remotes || {}).map(function (remote) { return h('option', { key: remote, value: remote }, form.remotes[remote]) })))),
-          h('label', null, h('input', { type: 'checkbox', checked: form.draft === false,
-            onChange: function (e) { setForm(Object.assign({}, form, { draft: !e.target.checked })); setPreview(null) } }), ' 创建普通 PR（默认 Draft）'),
+          h('label', null, h('input', { type: 'checkbox', checked: form.draft === false, disabled: busy,
+            onChange: function (e) { setForm(Object.assign({}, form, { draft: !e.target.checked })); setPreview(null); setResult(null) } }), ' 创建普通 PR（默认 Draft）'),
           h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { inspect(form) } }, '检查并预览')) : null,
         plan ? h('section', { class: 'rsi-card', 'aria-label': '创建 PR 确认' },
           h('h3', { class: 'rsi-h3' }, '确认创建 ' + (plan.draft ? 'Draft PR' : '普通 PR')),
@@ -1921,15 +1921,23 @@ window.__ModuleLoader__.load({
           h('p', { class: 'rsi-meta' }, '目标版本：' + plan.targetSha + ' · 获取时间：' + formatAt(plan.fetchedAt)),
           h('strong', null, plan.title), h('pre', { class: 'rsi-code' }, plan.body),
           h('p', { class: 'rsi-banner' }, preview.note),
-          h('p', null, preview.application.applies ? '固定补丁可以应用；原有实验和补丁保持不变。' : '存在冲突，交付已停止。'),
+          h('p', null, preview.application.applies ? '固定补丁可以应用。目标基线变化时，旧验证结论不适用，可先创建 Draft PR，或适配新基线后重新验证。' : '原补丁无法直接应用到目标分支，尚未创建 PR。可以生成适配任务，由 Agent 处理冲突后导入新版本并重新验证。'),
           (preview.application.conflicts || []).map(function (conflict, index) { return h(ErrorBox, { key: index, message: conflict.file + '：' + conflict.reason }) }),
           h('p', null, '已有验证：' + ((preview.experiments || []).map(function (e) { return e.decision }).join('、') || '尚未验证')),
           h('details', { class: 'rsi-fold' }, h('summary', null, '修改文件与 Diff（' + preview.files.length + '）'), h(DiffView, { diff: preview.diff })),
           h('div', { class: 'rsi-row' },
+            plan.targetSha !== preview.originalBaseSha || !preview.application.applies ? h('button', {
+              class: 'rsi-btn', disabled: busy,
+              onClick: function () { act('proposal-task', { derive: true, deliveryPlanId: plan.id, deliveryConfirmation: preview.confirmation }) },
+            }, '适配最新目标分支') : null,
             h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !preview.application.applies,
               onClick: function () { act('proposal-pr-create', { planId: plan.id, confirmation: preview.confirmation, confirmed: true }).then(function (data) { if (data) { setPreview(null); setForm(null) } }) },
             }, busy ? '正在创建…' : '确认创建 ' + (plan.draft ? 'Draft PR' : '普通 PR')),
             h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { setPreview(null); setForm(null) } }, '取消'))) : null,
+        result && result.taskId && result.instruction ? h('section', { class: 'rsi-card' },
+          h('h3', null, '适配任务已生成'),
+          h('p', null, '把指令交给 Agent；完成后到生成提案页导入任务，再验证新版本。'),
+          h(AgentAction, { instruction: result.instruction, root: props.root })) : null,
         h('details', { class: 'rsi-fold' },
           h('summary', null, '导出补丁与手动关联 PR'),
           h('button', { class: 'rsi-btn', onClick: function () { act('proposal-export') } }, '导出补丁与交付命令'),
@@ -2304,6 +2312,7 @@ window.__ModuleLoader__.load({
       } else if (mode === 'detail') {
         body = h('div', null,
           detail && detail.proposalId === selectedId ? h(ProposalDelivery, { key: selectedId, item: detail, prep: props.prep,
+            root: props.source && (props.source.root || (props.source.base || '').replace(/[\\/]\.s2-replay[\\/].*$/, '')),
             onRefresh: props.onRefresh,
             onVerify: function () { if (props.onVerify) props.onVerify(detail) },
             onDerive: function () { setGenerationSource('proposal'); setForm({ name: detail.name, requirement: '', target: detail.target, component: detail.component, attributionId: '', proposalId: detail.proposalId }); setMode('generate') },

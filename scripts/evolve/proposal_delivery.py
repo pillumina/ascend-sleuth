@@ -362,7 +362,27 @@ def prepare(root, base, proposal, payload):
     atomic_write_text(path, json.dumps(plan, ensure_ascii=False, sort_keys=True))
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"ok": True, "plan": plan, "confirmation": digest, "application": application,
-            "diff": proposal.artifact["diff"], "files": fixed["files"], "experiments": outcomes, "note": note}
+            "diff": proposal.artifact["diff"], "files": fixed["files"], "experiments": outcomes, "note": note,
+            "originalBaseSha": fixed["base_rev"]}
+
+
+def adaptation_basis(root, base, proposal, payload):
+    """Resolve a confirmed preview to the latest target, without changing the proposal."""
+    identifier = payload.get("deliveryPlanId")
+    if not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f]{32}", identifier):
+        raise DeliveryError("请先检查并预览目标分支")
+    path = Path(base) / "workspace/deliveries" / proposal.id / (identifier + ".json")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != payload.get("deliveryConfirmation"):
+        raise DeliveryError("预览内容已变化，请重新检查")
+    plan = json.loads(raw)
+    if plan.get("proposalId") != proposal.id or plan.get("patchSha256") != proposal.artifact.get("sha256"):
+        raise DeliveryError("提案版本与预览不一致，请重新检查")
+    sha = _fetch_target(root, plan["targetRepo"], plan["targetBranch"])
+    application = apply_on(root, proposal, sha)
+    return {"targetRepo": plan["targetRepo"], "targetBranch": plan["targetBranch"],
+            "base_rev": sha, "originalBase": proposal.artifact["base_rev"],
+            "conflicts": application.get("conflicts") or [], "checkedAt": now()}
 
 
 def create(root, base, proposal, payload):

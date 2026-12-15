@@ -2985,6 +2985,12 @@ def _task_instruction(request, contract, attribution):
                   "先读取该快照的 summary、expected、artifact、checks 和 evidence，核对已有修改与当前基线。"
                   "保留父提案目标，根据已记录的问题确定修改方案；不要只凭提案名称猜修改内容。"
                   "缺少原始修改、必要证据或可验证的改进依据时写 error 说明原因，不编造材料或为了派生而制造改动。"]
+    if request.get("adaptation"):
+        lines += ["本次任务是把原提案适配到已固定的最新目标基线：",
+                  json.dumps(request["adaptation"], ensure_ascii=False, indent=2),
+                  "读取父提案的原补丁，在本任务工作区按目标基线重做原提案意图、处理冲突。"
+                  "已被目标分支实现的内容不重复添加。无法确认如何适配时写 error。"
+                  "生成新的补丁版本，不修改原提案或原实验记录；原验证结论不适用于此版本，导入后需要重新验证。"]
     return "\n\n".join(lines)
 
 
@@ -3061,6 +3067,16 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     if payload.get("proposalId") and previous is None:
         return {"ok": False, "errors": ["父提案不存在；请刷新后重选"]}
     parent_event = str(previous[0].get("event_id") or "") if previous else ""
+    adaptation = None
+    if payload.get("deliveryPlanId"):
+        if payload.get("derive") is not True or previous is None:
+            return {"ok": False, "errors": ["适配目标分支必须指定父提案"]}
+        from evolve.proposal_delivery import adaptation_basis
+        from evolve.proposal_engine import proposal_from_record
+        try:
+            adaptation = adaptation_basis(root, base, proposal_from_record(previous[1]), payload)
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "errors": ["适配准备失败：" + str(exc)]}
     task_id = uuid.uuid4().hex[:16]
     bundle = _proposal_root(base) / proposal_id / task_id
     bundle.mkdir(parents=True, exist_ok=True)
@@ -3081,7 +3097,9 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
                           json.dumps(previous[1], ensure_ascii=False, indent=2) + "\n")
         request["previousPath"] = str(previous_path)
     from evolve.candidate import commit_rev, git
-    request["base_rev"] = commit_rev(root, "HEAD")
+    request["base_rev"] = adaptation["base_rev"] if adaptation else commit_rev(root, "HEAD")
+    if adaptation:
+        request["adaptation"] = adaptation
     request["workspace"] = str(bundle / "worktree")
     request["parentProposalId"] = str(payload.get("proposalId") or "") or None
     git(root, "worktree", "add", "--detach", request["workspace"], request["base_rev"])

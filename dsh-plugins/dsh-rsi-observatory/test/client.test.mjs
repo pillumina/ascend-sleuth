@@ -543,6 +543,37 @@ test('没有搜索记录时显示登记缺口并保留手工入口', async () =>
   assert.ok(findRuntimeInput(tree, n => n.props['aria-label'] === '提案修改范围'))
 })
 
+test('创建PR冲突后可直接生成适配任务并填入新对话', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const props = { initialMode: 'detail', initialProposalId: 'P-1', boot: BOOT, proposals: PROPOSALS,
+    rpc: async () => PROPOSALS[0],
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'proposal-pr-defaults') return { ok: true, targetRepo: 'team/repo', targetBranch: 'main', sourceRemote: 'fork', remotes: { fork: 'team/repo' } }
+      if (action === 'proposal-pr-preview') return { ok: true, originalBaseSha: 'old',
+        plan: { id: 'plan-1', targetSha: 'new', targetRepo: 'team/repo', targetBranch: 'main', draft: true },
+        confirmation: 'signed-preview', application: { applies: false, conflicts: [{ file: 'file.py', reason: 'patch does not apply' }] }, files: [], experiments: [] }
+      if (action === 'proposal-task') return { ok: true, taskId: 'adapt-task', instruction: '适配目标基线后重新验证' }
+      return { ok: true, tasks: [], refs: [], results: [] }
+    } }
+  let tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  findRuntimeButton(tree, '创建 PR').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeButton(tree, '确认创建 Draft PR').props.disabled, true)
+  assert.ok(runtimeText(tree).includes('尚未创建 PR'))
+  findRuntimeButton(tree, '适配最新目标分支').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  const task = calls.find(c => c.action === 'proposal-task')
+  assert.equal(task.payload.proposalId, 'P-1')
+  assert.equal(task.payload.derive, true)
+  assert.equal(task.payload.deliveryPlanId, 'plan-1')
+  assert.equal(task.payload.deliveryConfirmation, 'signed-preview')
+  assert.ok(findRuntimeButton(tree, '新建对话并填入指令'))
+  assert.equal(calls.filter(c => c.action === 'proposal-pr-create').length, 0)
+})
+
 test('提案详情派生新提案可留空要求，自动沿用父提案范围', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
