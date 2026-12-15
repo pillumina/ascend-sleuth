@@ -428,6 +428,11 @@ async function main() {
   const generateTab = findButton(tree, '生成提案')
   check(click(generateTab), '切到生成提案')
   tree = await draw()
+  check(textOf(tree).includes('从搜索候选生成'), '生成提案默认提供候选来源')
+  const proposalSource = findInput(tree, (node) => node.props['aria-label'] === '提案来源')
+  check(Boolean(proposalSource), '可切换到手工提出改动')
+  if (proposalSource) setValue(proposalSource, 'manual')
+  tree = await draw()
   const nameInput = findInput(tree, (node) => node.type === 'input'
     && node.props['aria-label'] === 'Proposal 名称')
   const requirementInput = findInput(tree, (node) => node.type === 'textarea'

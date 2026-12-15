@@ -488,6 +488,94 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
   assert.ok(sessions[0].options.prompt.includes('运行 arms init，再循环 arms next/apply，最后写回搜索记录。'))
 })
 
+test('从搜索候选生成提案无需填写修改方案，且保留完整来源和补充要求', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const search = { eventId: 'E-search', experimentId: 'EX', title: '分析器实验', target: 'tooling', component: 'tooling.analyzers',
+    candidateRows: [{ run_id: 'run-1', arm: 'gepa', candidate_id: 'c1', text_digest: 'a'.repeat(64) },
+      { run_id: 'run-2', arm: 'gepa', candidate_id: 'c1', text_digest: 'b'.repeat(64) },
+      { run_id: 'run-3', candidate_id: 'c2' }] }
+  const props = { initialMode: 'generate', searches: [search], boot: BOOT, proposals: [],
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      return action === 'candidate-proposal' ? { ok: true, taskId: 't1', proposalId: 'p1', instruction: '按原始候选实施修改' } : { ok: true, tasks: [], results: [], refs: [] }
+    } }
+  let tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeButton(tree, '生成提案任务').props.disabled, true)
+  const choose = findRuntimeInput(tree, n => n.props['aria-label'] === '搜索候选')
+  const options = choose.props.children.flat(Infinity).filter(n => n && n.type === 'option')
+  assert.notEqual(options[1].props.value, options[2].props.value, '同名候选按运行区分')
+  assert.equal(options[3].props.disabled, true, '缺少哈希的候选不可选')
+  setRuntimeValue(choose, options[2].props.value)
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '提案修改范围'), null)
+  assert.ok(runtimeText(tree).includes('tooling.analyzers'))
+  assert.ok(runtimeText(tree).includes('补充要求（选填）'))
+  findRuntimeButton(tree, '生成提案任务').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  const call = calls.find(c => c.action === 'candidate-proposal')
+  assert.equal(call.payload.requirement, '')
+  assert.equal(call.payload.runId, 'run-2')
+  assert.equal(call.payload.textDigest, 'b'.repeat(64))
+  assert.equal(call.payload.searchEventId, 'E-search')
+  assert.equal(call.payload.candidateId, 'c1')
+  assert.equal(call.payload.experimentId, 'EX')
+  assert.ok(findRuntimeButton(tree, '新建对话并填入指令'))
+  const extra = findRuntimeInput(tree, n => n.props['aria-label'] === '改动要求')
+  setRuntimeValue(extra, '保留现有接口')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  findRuntimeButton(tree, '生成提案任务').props.onClick()
+  await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(calls.filter(c => c.action === 'candidate-proposal')[1].payload.requirement, '保留现有接口')
+  assert.equal(calls.filter(c => c.action === 'proposal-task').length, 0)
+})
+
+test('没有搜索记录时显示登记缺口并保留手工入口', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const props = { initialMode: 'generate', boot: BOOT, prep: async () => ({ ok: true }) }
+  let tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.ok(runtimeText(tree).includes('需要先补齐搜索记录'))
+  assert.equal(findRuntimeButton(tree, '生成提案任务').props.disabled, true)
+  setRuntimeValue(findRuntimeInput(tree, n => n.props['aria-label'] === '提案来源'), 'manual')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.ok(findRuntimeInput(tree, n => n.props['aria-label'] === '提案修改范围'))
+})
+
+test('改选候选后不展示上一次请求晚到的执行指令', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  let finish
+  const props = { initialMode: 'generate', boot: BOOT,
+    searches: [{ eventId: 'E', experimentId: 'EX', candidateRows: [
+      { run_id: 'A', candidate_id: 'c1', text_digest: 'a'.repeat(64) },
+      { run_id: 'B', candidate_id: 'c1', text_digest: 'b'.repeat(64) },
+    ] }], prep: async action => action === 'candidate-proposal'
+      ? new Promise(resolve => { finish = resolve }) : { ok: true, refs: [], tasks: [], results: [] } }
+  let tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  let select = findRuntimeInput(tree, n => n.props['aria-label'] === '搜索候选')
+  const options = select.props.children.flat(Infinity).filter(n => n && n.type === 'option')
+  setRuntimeValue(select, options[1].props.value)
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  findRuntimeButton(tree, '生成提案任务').props.onClick()
+  select = findRuntimeInput(tree, n => n.props['aria-label'] === '搜索候选')
+  setRuntimeValue(select, options[2].props.value)
+  await runtime.render(plugin.__test.ProposalPanel, props)
+  finish({ ok: true, taskId: 'A-task', instruction: '候选 A 的指令' })
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeButton(tree, '新建对话并填入指令'), null)
+  assert.ok(!runtimeText(tree).includes('候选 A 的指令'))
+  assert.equal(findRuntimeButton(tree, '生成提案任务').props.disabled, false)
+  findRuntimeButton(tree, '生成提案任务').props.onClick()
+  finish({ ok: true, taskId: 'B-task', instruction: '候选 B 的指令' })
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.ok(findRuntimeButton(tree, '新建对话并填入指令'))
+  setRuntimeValue(findRuntimeInput(tree, n => n.props['aria-label'] === '改动要求'), '保留接口')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeButton(tree, '新建对话并填入指令'), null)
+})
+
 test('从资源管理恢复验证包时保留模型、环境、重复次数与验收说明', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)

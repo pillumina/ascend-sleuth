@@ -664,6 +664,41 @@ class PrepTest(unittest.TestCase):
 
 
 class ValidationPrepTest(PrepTest):
+    def test_candidate_proposal_builds_requirements_and_keeps_parent(self):
+        candidate = {"ok": True, "candidateId": "c1", "target": "skill",
+                     "component": "diagnose.routing_hints", "source": {"candidate_id": "c1"}}
+        for extra in ("", "保留现有接口"):
+            with self.subTest(extra=extra), mock.patch.object(prep, "action_candidate_read", return_value=candidate), \
+                    mock.patch.object(prep, "action_proposal_task", return_value={"ok": True}) as task:
+                prep.action_candidate_proposal(self.root, self.base, {"requirement": extra, "proposalId": "parent"})
+                payload = task.call_args.args[2]
+                self.assertIn("根据原始搜索候选确定修改方案", payload["requirement"])
+                self.assertEqual(payload["proposalId"], "parent")
+                self.assertEqual(payload["component"], candidate["component"])
+                self.assertEqual(payload["source"], candidate["source"])
+                if extra:
+                    self.assertIn(extra, payload["requirement"])
+
+    def test_candidate_proposal_preserves_source_error(self):
+        error = {"ok": False, "reason": "state_missing", "errors": ["缺少状态文件"]}
+        with mock.patch.object(prep, "action_candidate_read", return_value=error), \
+                mock.patch.object(prep, "action_proposal_task") as task:
+            self.assertEqual(prep.action_candidate_proposal(self.root, self.base, {}), error)
+            task.assert_not_called()
+
+    def test_default_candidate_names_distinguish_search_sources(self):
+        names = []
+        for experiment in ("exp-A", "exp-B", "exp-A"):
+            candidate = {"ok": True, "candidateId": "c1", "target": "skill",
+                         "component": "diagnose.routing_hints",
+                         "source": {"experiment_id": experiment, "run_id": "run", "candidate_id": "c1"}}
+            with mock.patch.object(prep, "action_candidate_read", return_value=candidate), \
+                    mock.patch.object(prep, "action_proposal_task", return_value={"ok": True}) as task:
+                prep.action_candidate_proposal(self.root, self.base, {})
+                names.append(task.call_args.args[2]["name"])
+        self.assertNotEqual(prep._proposal_id_for(names[0], ""), prep._proposal_id_for(names[1], ""))
+        self.assertEqual(names[0], names[2])
+
     def _state(self, candidate_id="c1", text=None):
         bundle = self.base / "workspace" / "prep" / "demo"
         bundle.mkdir(parents=True, exist_ok=True)

@@ -2403,11 +2403,14 @@ def action_candidate_proposal(root, base, payload):
         return candidate
     if not candidate.get("source"):
         return {"ok": False, "errors": ["请明确选择已记录的搜索 run 与原始候选，不能只按候选名生成提案"]}
+    source_key = sha256_text(json.dumps(candidate["source"], sort_keys=True, ensure_ascii=False))[:12]
     return action_proposal_task(root, base, {
-        "name": payload.get("name") or "Candidate " + candidate["candidateId"],
-        "requirement": payload.get("requirement") or "根据原始搜索候选生成实际仓库修改，并完成必要检查。搜索评分不能替代正式验证。",
+        "name": str(payload.get("name") or "").strip() or "Candidate " + candidate["candidateId"] + " " + source_key,
+        "requirement": "根据原始搜索候选确定修改方案，生成实际仓库修改，并完成必要检查。保留无关的现有行为；候选与当前代码冲突时说明冲突，不自行扩大修改范围。搜索评分不能替代正式验证。"
+        + (("\n用户补充要求：\n" + str(payload["requirement"]).strip()) if str(payload.get("requirement") or "").strip() else ""),
         "target": candidate["target"], "component": candidate["component"],
         "source": candidate["source"],
+        "proposalId": payload.get("proposalId") or "",
     })
 
 
