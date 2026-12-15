@@ -1,0 +1,493 @@
+id: vllm-ascend-5399
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/5399
+input:
+  title: '[Bug]: RuntimeError: bIndex is out of range: 3068 in vllm-ascend_main when
+    deploying DeepSeek-V3.2 under high concurrency'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nVersion: vllm-ascend_main branch\nModel:\
+    \ DeepSeek-V3.2\n\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.0                   Version: 25.2.0                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B2               | OK            | 87.6        32                0\
+    \    / 0             |\n| 0                         | 0000:C1:00.0  | 0      \
+    \     0    / 0          3411 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     910B2               | OK            | 87.5        32                0\
+    \    / 0             |\n| 0                         | 0000:01:00.0  | 0      \
+    \     0    / 0          3411 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     910B2               | OK            | 92.3        32                0\
+    \    / 0             |\n| 0                         | 0000:C2:00.0  | 0      \
+    \     0    / 0          3411 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     910B2               | OK            | 92.3        32                0\
+    \    / 0             |\n| 0                         | 0000:02:00.0  | 0      \
+    \     0    / 0          3411 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     910B2               | OK            | 87.2        32                0\
+    \    / 0             |\n| 0                         | 0000:81:00.0  | 0      \
+    \     0    / 0          3413 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     910B2               | OK            | 93.4        32                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          3413 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     910B2               | OK            | 91.2        31                0\
+    \    / 0             |\n| 0                         | 0000:82:00.0  | 0      \
+    \     0    / 0          3412 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     910B2               | OK            | 92.0        32                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          3412 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    ```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nWhen deploying the DeepSeek-V3.2\
+    \ model using the vllm-ascend_main branch in a high concurrency scenario (10 concurrent\
+    \ inference requests), the engine throws a RuntimeError with the message bIndex\
+    \ is out of range: 3068.\n\n**script**\n```\n#!/bin/sh\n\nnic_name=\"eno0\"\n\
+    local_ip=$(hostname -I | awk '{print $1}')\nnode0_ip=$MASTER_ADDR\n\nexport MODEL_NAME=DeepSeek-V3.2\n\
+    \nexport MODEL_DIR=/mnt/nvme0n1/model/DeepSeek-V3.2-w8a8-mtp-QuaRot\n\nexport\
+    \ VLLM_IMG=vllm-ascend_main.sif\n\nexport HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport\
+    \ HCCL_IF_IP=$local_ip\nexport GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\n\
+    export HCCL_SOCKET_IFNAME=$nic_name\nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\n\
+    export HCCL_BUFFSIZE=200\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export VLLM_ASCEND_ENABLE_MLAPO=1\nexport HCCL_INTRA_PCIE_ENABLE=1\nexport HCCL_INTRA_ROCE_ENABLE=0\n\
+    \n\napptainer instance start --no-home --writable-tmpfs \\\n        -B /usr/local/sbin:/usr/local/sbin\
+    \ \\\n        -B /usr/local/Ascend/driver:/usr/local/Ascend/driver \\\n      \
+    \  -B $MODEL_DIR:/model \\\n        $VLLM_IMG app-instance\n\nif [ $SLURM_NODEID\
+    \ == 0 ]; then\n  apptainer exec instance://app-instance \\\n        vllm serve\
+    \ \\\n        /model \\\n        --served-model-name \"$MODEL_NAME\" \\\n    \
+    \    --host 0.0.0.0 \\\n        --port 11025 \\\n        --data-parallel-size\
+    \ 4 \\\n        --data-parallel-size-local 2 \\\n        --data-parallel-address\
+    \ $node0_ip \\\n        --data-parallel-rpc-port 13389 \\\n        --tensor-parallel-size\
+    \ 4 \\\n        --quantization ascend \\\n        --seed 1024 \\\n        --enable-expert-parallel\
+    \ \\\n        --max-num-seqs 20 \\\n        --max-model-len 16384 \\\n       \
+    \ --max-num-batched-tokens 4096 \\\n        --trust-remote-code \\\n        --no-enable-prefix-caching\
+    \ \\\n        --gpu-memory-utilization 0.94\nfi\n\nif [ $SLURM_NODEID == 1 ];\
+    \ then\n  apptainer exec instance://app-instance \\\n        vllm serve \\\n \
+    \       /model \\\n        --served-model-name \"$MODEL_NAME\" \\\n        --host\
+    \ 0.0.0.0 \\\n        --port 11025 \\\n        --headless \\\n        --data-parallel-size\
+    \ 4 \\\n        --data-parallel-size-local 2 \\\n        --data-parallel-start-rank\
+    \ 2 \\\n        --data-parallel-address $node0_ip \\\n        --data-parallel-rpc-port\
+    \ 13389 \\\n        --tensor-parallel-size 4 \\\n        --quantization ascend\
+    \ \\\n        --seed 1024 \\\n        --enable-expert-parallel \\\n        --max-num-seqs\
+    \ 20 \\\n        --max-model-len 16384 \\\n        --max-num-batched-tokens 4096\
+    \ \\\n        --trust-remote-code \\\n        --no-enable-prefix-caching \\\n\
+    \        --gpu-memory-utilization 0.94\nfi\n```\n\n\n**log**\n```\n (Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824] WorkerProc hit an exception.\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \ Traceback (most recent call last):\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 819, in worker_busy_loop\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     output = func(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]              ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\", line 369, in\
+    \ execute_model\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self.worker.execute_model(scheduler_output, *args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\", line 308,\
+    \ in execute_model\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     output = self.model_runner.execute_model(scheduler_output,\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return func(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1427, in execute_model\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     hidden_states = self._generate_process_reqs_hidden_states(\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1147, in _generate_process_reqs_hidden_states\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]     hidden_states = self.model(\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \                     ^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._call_impl(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return forward_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/model_executor/models/deepseek_v2.py\", line\
+    \ 1463, in forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     hidden_states = self.model(\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]                     ^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\"\
+    , line 439, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return TorchCompileWithNoGuardsWrapper.__call__(self, *args, **kwargs)\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/wrapper.py\", line 223, in __call__\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self._call_with_optional_nvtx_range(\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/wrapper.py\", line 109, in _call_with_optional_nvtx_range\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return callable_fn(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR\
+    \ 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/patch/worker/patch_deepseek.py\"\
+    , line 10, in forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     def forward(\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_dynamo/eval_frame.py\"\
+    , line 929, in _fn\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return fn(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm/vllm/compilation/caching.py\"\
+    , line 54, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self.optimized_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 848, in call_wrapped\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._wrapped_call(self, *args, **kwargs)\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 424, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     raise e\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 411, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return super(self.cls, obj).__call__(*args, **kwargs)  # type: ignore[misc]\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._call_impl(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return forward_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"<eval_with_key>.124\", line 327, in forward\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]     submod_1 = self.submod_1(getitem,\
+    \ s72, getitem_1);  getitem = submod_1 = None\n(Worker_DP3_TP1_EP13 pid=72) ERROR\
+    \ 12-26 16:50:20 [multiproc_executor.py:824]                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 848, in call_wrapped\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._wrapped_call(self, *args, **kwargs)\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 424, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     raise e\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 411, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return super(self.cls, obj).__call__(*args, **kwargs)  # type: ignore[misc]\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._call_impl(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return forward_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"<eval_with_key>.2\", line 5, in forward\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]     mla_forward = torch.ops.vllm.mla_forward(x,\
+    \ False, output_1, 'model.layers.0.self_attn');  x = output_1 = mla_forward =\
+    \ None\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_ops.py\"\
+    , line 1243, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self._op(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/mla.py\", line 166, in\
+    \ mla_forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     self.mla_attn.impl.forward(self.mla_attn.layer_name, hidden_states,\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/attention/sfa_v1.py\"\
+    , line 774, in forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     hidden_states, ql_nope, q_pe, q_c = self._sfa_preprocess_decode(\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]                   \
+    \                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/attention/sfa_v1.py\"\
+    , line 708, in _sfa_preprocess_decode\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]     torch.ops._C_ascend.mla_preprocess(\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_ops.py\"\
+    , line 1243, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self._op(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \ RuntimeError: bIndex is out of range: 3068\n(Worker_DP3_TP1_EP13 pid=72) ERROR\
+    \ 12-26 16:50:20 [multiproc_executor.py:824] Traceback (most recent call last):\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\", line\
+    \ 819, in worker_busy_loop\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     output = func(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]              ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\", line 369, in\
+    \ execute_model\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self.worker.execute_model(scheduler_output, *args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\", line 308,\
+    \ in execute_model\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     output = self.model_runner.execute_model(scheduler_output,\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return func(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1427, in execute_model\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     hidden_states = self._generate_process_reqs_hidden_states(\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1147, in _generate_process_reqs_hidden_states\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]     hidden_states = self.model(\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \                     ^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._call_impl(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return forward_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/model_executor/models/deepseek_v2.py\", line\
+    \ 1463, in forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     hidden_states = self.model(\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]                     ^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\"\
+    , line 439, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return TorchCompileWithNoGuardsWrapper.__call__(self, *args, **kwargs)\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/wrapper.py\", line 223, in __call__\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self._call_with_optional_nvtx_range(\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/wrapper.py\", line 109, in _call_with_optional_nvtx_range\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return callable_fn(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR\
+    \ 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/patch/worker/patch_deepseek.py\"\
+    , line 10, in forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     def forward(\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_dynamo/eval_frame.py\"\
+    , line 929, in _fn\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return fn(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm/vllm/compilation/caching.py\"\
+    , line 54, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self.optimized_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 848, in call_wrapped\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._wrapped_call(self, *args, **kwargs)\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 424, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     raise e\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 411, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return super(self.cls, obj).__call__(*args, **kwargs)  # type: ignore[misc]\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._call_impl(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return forward_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"<eval_with_key>.124\", line 327, in forward\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]     submod_1 = self.submod_1(getitem,\
+    \ s72, getitem_1);  getitem = submod_1 = None\n(Worker_DP3_TP1_EP13 pid=72) ERROR\
+    \ 12-26 16:50:20 [multiproc_executor.py:824]                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 848, in call_wrapped\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._wrapped_call(self, *args, **kwargs)\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 424, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     raise e\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 411, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return super(self.cls, obj).__call__(*args, **kwargs)  # type: ignore[misc]\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return self._call_impl(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20\
+    \ [multiproc_executor.py:824]     return forward_call(*args, **kwargs)\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"<eval_with_key>.2\", line 5, in forward\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]     mla_forward = torch.ops.vllm.mla_forward(x,\
+    \ False, output_1, 'model.layers.0.self_attn');  x = output_1 = mla_forward =\
+    \ None\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_ops.py\"\
+    , line 1243, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self._op(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/mla.py\", line 166, in\
+    \ mla_forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     self.mla_attn.impl.forward(self.mla_attn.layer_name, hidden_states,\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/attention/sfa_v1.py\"\
+    , line 774, in forward\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     hidden_states, ql_nope, q_pe, q_c = self._sfa_preprocess_decode(\n(Worker_DP3_TP1_EP13\
+    \ pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]                   \
+    \                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP1_EP13 pid=72)\
+    \ ERROR 12-26 16:50:20 [multiproc_executor.py:824]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/attention/sfa_v1.py\"\
+    , line 708, in _sfa_preprocess_decode\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]     torch.ops._C_ascend.mla_preprocess(\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_ops.py\"\
+    , line 1243, in __call__\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \     return self._op(*args, **kwargs)\n(Worker_DP3_TP1_EP13 pid=72) ERROR 12-26\
+    \ 16:50:20 [multiproc_executor.py:824]            ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP1_EP13 pid=72) ERROR 12-26 16:50:20 [multiproc_executor.py:824]\
+    \ RuntimeError: bIndex is out of range: 3068\n(Worker_DP3_TP1_EP13 pid=72) ERROR\
+    \ 12-26 16:50:20 [multiproc_executor.py:824] \n(EngineCore_DP3 pid=40) ERROR 12-26\
+    \ 16:50:20 [core.py:868] EngineCore encountered a fatal error.\n(EngineCore_DP3\
+    \ pid=40) ERROR 12-26 16:50:20 [core.py:868] Traceback (most recent call last):\n\
+    (EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 859, in run_engine_core\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     engine_core.run_busy_loop()\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20\
+    \ [core.py:868]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 1248,\
+    \ in run_busy_loop\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     executed = self._process_engine_step()\n(EngineCore_DP3 pid=40) ERROR 12-26\
+    \ 16:50:20 [core.py:868]                ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP3\
+    \ pid=40) ERROR 12-26 16:50:20 [core.py:868]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 919, in _process_engine_step\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20\
+    \ [core.py:868]     outputs, model_executed = self.step_fn()\n(EngineCore_DP3\
+    \ pid=40) ERROR 12-26 16:50:20 [core.py:868]                               ^^^^^^^^^^^^^^\n\
+    (EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 351, in step\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     model_output = future.result()\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20\
+    \ [core.py:868]                    ^^^^^^^^^^^^^^^\n(EngineCore_DP3 pid=40) ERROR\
+    \ 12-26 16:50:20 [core.py:868]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 80, in result\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     return super().result()\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \            ^^^^^^^^^^^^^^^^\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/concurrent/futures/_base.py\"\
+    , line 449, in result\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     return self.__get_result()\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20\
+    \ [core.py:868]            ^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP3 pid=40) ERROR\
+    \ 12-26 16:50:20 [core.py:868]   File \"/usr/local/python3.11.13/lib/python3.11/concurrent/futures/_base.py\"\
+    , line 401, in __get_result\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     raise self._exception\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\", line\
+    \ 84, in wait_for_response\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     response = self.aggregate(get_response())\n(EngineCore_DP3 pid=40) ERROR\
+    \ 12-26 16:50:20 [core.py:868]                               ^^^^^^^^^^^^^^\n\
+    (EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 342, in get_response\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \     raise RuntimeError(\n(EngineCore_DP3 pid=40) ERROR 12-26 16:50:20 [core.py:868]\
+    \ RuntimeError: Worker failed with error 'bIndex is out of range: 3068', please\
+    \ check the stack trace above for the root cause\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Under high concurrency on DeepSeek-V3.2, `RuntimeError: bIndex is out
+    of range` occurred because the fused `mlapo` / `bmm_transpose` operators were
+    dispatched with token counts exceeding their kernel input constraint (`MLAPO_MAX_SUPPORTED_TOKENS
+    = 1024`). Fixed in vllm-project/vllm-ascend#5764 (`vllm_ascend/attention/mla_v1.py`,
+    `sfa_v1.py`): enforce the `<= 1024` token input constraint check before dispatching
+    `mlapo` and `bmm_transpose`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#5764
+  fix_commit: 3af91e5ac4124ea5e2f5a286ebc0c46ed5f0a368
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 5399
+  url: https://github.com/vllm-project/vllm-ascend/issues/5399
+  labels:
+  - bug
+  created_at: '2025-12-26T09:05:51Z'
+  closed_at: '2026-01-26T02:12:19Z'
+  asof_cutoff_utc: '2025-12-26T09:05:51Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 8ed87dfa8425
+  root_cause_axis: ops
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5764
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5764
+  fixing_pr_merged_at: '2026-01-16T09:52:48Z'
+  changed_files:
+  - tests/ut/attention/test_sfa_v1.py
+  - vllm_ascend/attention/mla_v1.py
+  - vllm_ascend/attention/sfa_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=ops; difficulty=routine; asof_cutoff_utc=2025-12-26T09:05:51Z

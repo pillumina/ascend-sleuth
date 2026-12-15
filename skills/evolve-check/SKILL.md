@@ -1,8 +1,8 @@
 ---
 name: evolve-check
 description: >
-  内容流程收尾的信号检查：补 case / reference 沉淀、诊断、拉取、replay 任一流程出最终报告前
-  跑一次，对照触发条件扫现场，把值得后续处理的信号记进 proposals/signals/。
+  内容流程收尾时的检查：补 case / 整理 reference、诊断、拉取、回放任一流程出最终报告前
+  跑一次，对照触发条件扫现场，把值得后续处理的线索（信号）记进 proposals/signals/。
   深度归类由用户显式发起的 self-evolve 承担。
 ---
 
@@ -92,7 +92,7 @@ role: maintainer / signal-only / off（来源：...）
 |---|---|---|
 | 确定性代码 bug | 回归测试 + PR | 直接修，不产 EV 卡、不跑实验 |
 | 内容缺口 | to-reference / to-postmortem / issue-ingest | 内容 skill |
-| 行为质量 | 实验提案 → experiment → decision → PR | 用户显式发起，见 /skill:self-evolve |
+| 行为质量 | 实验提案 → experiment → decision → PR | 用户显式发起，见 /self-evolve |
 | 高风险改动 | 轻量 EV 卡作为授权记录 | 人审触发，不替代实验/PR |
 | 体验/质量反馈 | skill-review 的输入 | 累积观察 |
 

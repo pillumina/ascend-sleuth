@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""对照臂：只把 seed 在样本上评一遍，不提案、不选新候选。
+"""对照组：只把 seed 在样本上评一遍，不提案、不选新候选。
 
-它是多臂实验里的 baseline control。与 ``select.none`` / ``propose.none``
-的组合语义一致，但作为搜索循环注册，实验层不用为对照臂写特例。
+它是多组对照实验里的 baseline control。与 ``select.none`` / ``propose.none``
+的组合语义一致，但作为搜索循环注册，实验层不用为对照组写特例。
 """
 
 # 接入验收见 loops/registry.py 的「接入验收」注释。

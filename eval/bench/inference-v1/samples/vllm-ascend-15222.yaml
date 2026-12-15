@@ -1,0 +1,178 @@
+id: vllm-ascend-15222
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/15222
+input:
+  title: '[Bug][v0.26.0rc] DeepSeek-V4-Flash TTFT regression with prefix cache and
+    KV Pool'
+  body: '### Proposal to improve performance
+
+
+    Investigate and eliminate the TTFT regression observed when AscendStore KV Pool
+    is enabled on top of local prefix caching for a high-prefix-hit DeepSeek-V4-Flash
+    workload.
+
+
+    ### Report of performance regression
+
+
+    #### Summary
+
+
+    On the `releases/v0.26.0rc` release line, enabling `AscendStoreConnector` with
+    the Memcache backend in addition to local prefix caching causes an approximately
+    **50% TTFT regression** compared with enabling local prefix caching alone.
+
+
+    #### Workload
+
+
+    - Model: DeepSeek-V4-Flash
+
+    - Hardware: Ascend A3 / 800I A3
+
+    - Deployment: P/D disaggregation
+
+    - Request shape: 128K input tokens and 1K output tokens
+
+    - Prefix pattern: one shared prefix
+
+    - Prefix-cache hit rate: approximately 90%
+
+
+    #### Comparison
+
+
+    | Scenario | Configuration | Result |
+
+    | --- | --- | --- |
+
+    | Baseline | Local prefix cache only | Baseline TTFT |
+
+    | Comparison | Local prefix cache + `AscendStoreConnector` with Memcache | TTFT
+    is approximately 50% worse |
+
+
+    The comparison uses the same workload and deployment setup, with KV Pool enablement
+    being the relevant scenario difference.
+
+
+    #### Expected behavior
+
+
+    With a single shared prefix and an approximately 90% prefix-cache hit rate, enabling
+    KV Pool should not introduce a significant TTFT regression compared with local
+    prefix caching alone. KV Pool is expected to extend KV reuse rather than degrade
+    TTFT in this workload.
+
+
+    #### Reproduction outline
+
+
+    1. Deploy DeepSeek-V4-Flash in the P/D-disaggregated setup on Ascend A3 using
+    the `releases/v0.26.0rc` release line.
+
+    2. Run the 128K-input/1K-output workload with one shared prefix and an approximately
+    90% prefix-cache hit rate, with local prefix caching enabled and KV Pool disabled.
+    Record TTFT.
+
+    3. Enable `AscendStoreConnector` with the Memcache backend while keeping the workload
+    and other deployment settings unchanged.
+
+    4. Run the same workload and compare TTFT. The observed TTFT is approximately
+    50% worse than the baseline.
+
+
+
+    ### Your current environment (if you think it is necessary)
+
+
+    ```text
+
+    vLLM-Ascend branch: releases/v0.26.0rc
+
+    Model: DeepSeek-V4-Flash
+
+    Hardware: Ascend A3 / 800I A3
+
+    Deployment: P/D disaggregation
+
+    KV connector: AscendStoreConnector
+
+    KV Pool backend: Memcache
+
+    Input/output length: 128K / 1K
+
+    Prefix pattern: one shared prefix
+
+    Prefix-cache hit rate: approximately 90%
+
+
+    ```'
+  title_spoiler_risk: false
+expected:
+  resolution: 'Enabling `AscendStoreConnector` (Memcache KV Pool) alongside local
+    prefix caching on high-prefix-hit DeepSeek-V4-Flash P/D workloads caused ~50%
+    TTFT regression due to per-block HBM footprint / non-layerwise offload overhead
+    across compressed KV and indexer histories. Fixed in vllm-project/vllm-ascend#22024:
+    enable layerwise KV offload with shared Prefill HBM buffer reuse covering C4/C128
+    compressed history, indexer history, sliding-window KV, and compressor states.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#22024
+  fix_commit: 9a6313e0584582455e9e7aa7b3ec02717c33eeac
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 15222
+  url: https://github.com/vllm-project/vllm-ascend/issues/15222
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-08-28T09:21:36Z'
+  closed_at: '2026-12-01T11:48:06Z'
+  asof_cutoff_utc: '2026-08-28T09:21:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: fd5e534bcaf7
+  root_cause_axis: pd
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#22024
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/22024
+  fixing_pr_merged_at: '2026-11-27T07:31:49Z'
+  changed_files:
+  - docs/source/user_guide/feature_guide/layerwise_and_sparse_kv_cache_offloading.md
+  - release_notes/fragments/22024.yaml
+  - tests/ut/attention/test_dsa_v1.py
+  - tests/ut/distributed/ascend_store/test_layerwise_cache_layout.py
+  - tests/ut/distributed/ascend_store/test_reuse_snapshot_blocks.py
+  - tests/ut/kv_offload/mooncake_v2/test_push_sending.py
+  - tests/ut/kv_offload/test_pool_worker_pp_layer_count.py
+  - tests/ut/kv_transfer/test_layerwise_multi_cache_spec.py
+  - tests/ut/models/test_dsv4_layerwise.py
+  - vllm_ascend/attention/dsa_v1.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/cache_planner.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/planes/gva.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py
+  - vllm_ascend/models/deepseek_v4/cache_reuse.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=pd; difficulty=hard; asof_cutoff_utc=2026-08-28T09:21:36Z

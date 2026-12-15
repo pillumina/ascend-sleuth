@@ -1,0 +1,99 @@
+id: vllm-ascend-7680
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/7680
+input:
+  title: '[Bug]: 910B4双卡部署dots.orc模型推理异常'
+  body: "### Your current environment\n\n910B4\nvllm-ascend 0.17.0.rc1镜像\n\n\n###\
+    \ \U0001F41B Describe the bug\n\n910B4双卡部署dots.ocr模型无法得到正确推理结果\n\n\n拉起服务脚本：\n\
+    ```\n#!/bin/bash\n\nexport ASCEND_RT_VISIBLE_DEVICES=\"0,1\"\nCARDS_NUM=(${ASCEND_RT_VISIBLE_DEVICES//,/\
+    \ })\n\n# export PYTORCH_NPU_ALLOC_CONF=max_split_size_mb:256\nexport VLLM_USE_V1=1\n\
+    \nMODEL_PATH=\"/home/weights/DotsOCR\"\nSERVED_MODEL_NAME=\"dots-ocr\"\n\nexport\
+    \ PYTHONPATH=$(dirname \"$MODEL_PATH\"):$PYTHONPATH\nexport HCCL_DETERMINISTIC=true\n\
+    \nMAX_MODEL_LEN=\"50000\"\nMAX_NUM_BATCHED_TOKENS=\"50000\"\nPORT=\"8000\"\npython\
+    \ -m vllm.entrypoints.openai.api_server \\\n    --model=\"$MODEL_PATH\" \\\n \
+    \   --served-model-name \"$SERVED_MODEL_NAME\" \\\n    --trust-remote-code \\\n\
+    \    --max-num-seqs 128 \\\n    --max-model-len $MAX_MODEL_LEN \\\n    --tensor-parallel-size\
+    \ ${#CARDS_NUM[@]} \\\n    --port $PORT \\\n    --block-size 16 \\\n    --async-scheduling\
+    \ \\\n    --gpu-memory-utilization 0.5 \\\n    --mm-processor-cache-gb 0 \\\n\
+    \    --allowed-local-media-path \"/\"\n\n```\n推理测试脚本demo_vllm.py\n```\nimport\
+    \ argparse\n\nfrom openai import OpenAI\nfrom transformers.utils.versions import\
+    \ require_version\nfrom PIL import Image\nfrom dots_ocr.utils import dict_promptmode_to_prompt\n\
+    from dots_ocr.model.inference import inference_with_vllm\n\n\nparser = argparse.ArgumentParser()\n\
+    parser.add_argument(\"--ip\", type=str, default=\"localhost\")\nparser.add_argument(\"\
+    --port\", type=str, default=\"8000\")\nparser.add_argument(\"--model_name\", type=str,\
+    \ default=\"rednote-hilab/dots.ocr-1.5\")\nparser.add_argument(\"--image_path\"\
+    , type=str, default=\"demo/demo_image1.jpg\")\nparser.add_argument(\"--prompt_mode\"\
+    , type=str, default=\"prompt_layout_all_en\",help=(\n        \"Choose a task prompt:\
+    \ \"\n        \"prompt_layout_all_en=full document layout+OCR to JSON/MD; \"\n\
+    \        \"prompt_layout_only_en=layout detection only; \"\n        \"prompt_grounding_ocr=OCR\
+    \ within a given bbox; \"\n        \"prompt_web_parsing=parse webpage screenshot\
+    \ layout into JSON; \"\n        \"prompt_scene_spotting=detect+recognize scene\
+    \ text (OCR boxes+texts); \"\n        \"prompt_image_to_svg=generate SVG code\
+    \ to reconstruct the image.\")\n)\n\nargs = parser.parse_args()\n\nrequire_version(\"\
+    openai>=1.5.0\", \"To fix: pip install openai>=1.5.0\")\n\n\ndef main():\n   \
+    \ addr = f\"http://{args.ip}:{args.port}/v1\"\n    image_path = args.image_path\n\
+    \    prompt = dict_promptmode_to_prompt[args.prompt_mode]\n    image = Image.open(image_path)\n\
+    \    response = inference_with_vllm(\n        image,\n        prompt,\n      \
+    \  ip=args.ip,\n        port=args.port,\n        temperature=0.1,\n        top_p=0.9,\n\
+    \        model_name=args.model_name,\n    )\n    print(f\"response: {response}\"\
+    )\n\n\nif __name__ == \"__main__\":\n    main()\n\n```\n\n单卡拉起服务推理结果：\n\n<img\
+    \ width=\"865\" height=\"109\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/3262f078-f9e7-44e0-b220-065f22b4f4d3\"\
+    \ />\n推理正常\n\n\n双卡拉起服务推理结果：\n\n<img width=\"865\" height=\"44\" alt=\"Image\"\
+    \ src=\"https://github.com/user-attachments/assets/f33d9f9f-20b2-43e2-b14d-b0a26e8a7706\"\
+    \ />\n推理异常"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Under TP > 1 (e.g., 2-card 910B4), `DotsVisionAttention` in `vllm/model_executor/models/dots_ocr.py`
+    called a QKV-split helper written for a differently sharded layout, scrambling
+    Q/K/V projections across TP shards and causing `dots.ocr` to output repeated/garbled
+    text. Fixed in vllm-project/vllm#64543 (`vllm/model_executor/models/dots_ocr.py`):
+    split the local TP shard correctly so TP > 1 matches the TP=1 reference.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm#64543
+  fix_commit: b65f94500866d7277a0863baff4369888819091a
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 7680
+  url: https://github.com/vllm-project/vllm-ascend/issues/7680
+  labels:
+  - bug
+  - triage review
+  - resolved
+  created_at: '2026-03-26T08:07:46Z'
+  closed_at: '2026-11-18T02:11:31Z'
+  asof_cutoff_utc: '2026-03-26T08:07:46Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 71ac6d4f7de5
+  root_cause_axis: dist
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm#64543
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm/pull/64543
+  fixing_pr_merged_at: '2026-11-08T05:05:43Z'
+  changed_files:
+  - tests/models/multimodal/generation/test_common.py
+  - vllm/model_executor/models/dots_ocr.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=dist; difficulty=medium; asof_cutoff_utc=2026-03-26T08:07:46Z

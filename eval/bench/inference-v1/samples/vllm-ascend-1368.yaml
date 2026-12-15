@@ -1,0 +1,698 @@
+id: vllm-ascend-1368
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/1368
+input:
+  title: '[Bug]: Qwen3-235B deployment: Not all values of RelaxedUnspecConstraint(L[''input_ids''].size()[0])
+    are valid because L[''input_ids''].size()[0] was inferred to be a constant (2048).'
+  body: "### Your current environment\n\nEnvironment Information\n\n```text\nAscend\
+    \ Card Model: D910B3\nNumber of Ascend Cards: 8\nAscend Driver: 7.5.0.5.220-24.1.0.3\n\
+    vllm-ascend image: v0.9.0rc2\n```\n\nWhen I try to deploy Qwen3-235B with the\
+    \ following environment variables:\n```text\nPYTORCH_NPU_ALLOC_CONF = max_split_size_mb:256\n\
+    VLLM_USE_V1 = 1\nVLLM_EXTRA_ARGS = --enable-prefix-caching --enable-auto-tool-choice\
+    \ --tool-call-parser hermes --reasoning-parser deepseek_r1 --gpu-memory-utilization\
+    \ 0.7 --tensor-parallel-size 8\nTORCH-LOGS = +dynamic\n```\n\nI get the following\
+    \ error:\n```text\n.\n.\n.\n(VllmWorker rank=0 pid=293) [rank0]:V0618 08:07:39.524000\
+    \ 293 site-packages/torch/fx/experimental/symbolic_shapes.py:2498] [0/0] create_env\n\
+    (VllmWorker rank=5 pid=298) [rank5]:V0618 08:07:39.524000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:2498]\
+    \ [0/0] create_env\n(VllmWorker rank=2 pid=295) [rank2]:V0618 08:07:39.524000\
+    \ 295 site-packages/torch/fx/experimental/symbolic_shapes.py:2498] [0/0] create_env\n\
+    (VllmWorker rank=7 pid=300) [rank7]:V0618 08:07:39.525000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:2498]\
+    \ [0/0] create_env\n(VllmWorker rank=6 pid=299) [rank6]:V0618 08:07:39.526000\
+    \ 299 site-packages/torch/fx/experimental/symbolic_shapes.py:2498] [0/0] create_env\n\
+    (VllmWorker rank=1 pid=294) [rank1]:V0618 08:07:39.528000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:2498]\
+    \ [0/0] create_env\n(VllmWorker rank=3 pid=296) [rank3]:V0618 08:07:39.581000\
+    \ 296 site-packages/torch/fx/experimental/symbolic_shapes.py:2498] [0/0] create_env\n\
+    (VllmWorker rank=7 pid=300) [rank7]:I0618 08:07:39.654000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=0 pid=293) [rank0]:I0618 08:07:39.654000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=6 pid=299) [rank6]:I0618 08:07:39.654000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=2 pid=295) [rank2]:I0618 08:07:39.654000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=1 pid=294) [rank1]:I0618 08:07:39.654000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=5 pid=298) [rank5]:I0618 08:07:39.654000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=7 pid=300) [rank7]:V0618 08:07:39.658000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=0 pid=293) [rank0]:V0618\
+    \ 08:07:39.658000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=6 pid=299) [rank6]:V0618\
+    \ 08:07:39.658000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=5 pid=298) [rank5]:V0618\
+    \ 08:07:39.658000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=1 pid=294) [rank1]:V0618\
+    \ 08:07:39.658000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=2 pid=295) [rank2]:V0618\
+    \ 08:07:39.658000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=7 pid=300) [rank7]:V0618\
+    \ 08:07:39.659000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=0 pid=293) [rank0]:V0618\
+    \ 08:07:39.659000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=6 pid=299) [rank6]:V0618\
+    \ 08:07:39.659000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=5 pid=298) [rank5]:V0618\
+    \ 08:07:39.660000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=2 pid=295) [rank2]:V0618\
+    \ 08:07:39.660000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=1 pid=294) [rank1]:V0618\
+    \ 08:07:39.660000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=7 pid=300) [rank7]:V0618\
+    \ 08:07:39.663000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=6 pid=299) [rank6]:V0618\
+    \ 08:07:39.663000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=0 pid=293) [rank0]:V0618\
+    \ 08:07:39.663000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=2 pid=295) [rank2]:V0618\
+    \ 08:07:39.663000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=5 pid=298) [rank5]:V0618\
+    \ 08:07:39.663000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=1 pid=294) [rank1]:V0618\
+    \ 08:07:39.663000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=6 pid=299) [rank6]:V0618\
+    \ 08:07:39.668000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=0 pid=293)\
+    \ [rank0]:V0618 08:07:39.668000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=7 pid=300)\
+    \ [rank7]:V0618 08:07:39.669000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=1 pid=294)\
+    \ [rank1]:V0618 08:07:39.669000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=5 pid=298)\
+    \ [rank5]:V0618 08:07:39.669000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=2 pid=295)\
+    \ [rank2]:V0618 08:07:39.669000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=6 pid=299)\
+    \ [rank6]:I0618 08:07:39.686000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=2 pid=295) [rank2]:I0618 08:07:39.687000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=7 pid=300) [rank7]:I0618 08:07:39.687000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=0 pid=293) [rank0]:I0618 08:07:39.687000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=1 pid=294) [rank1]:I0618 08:07:39.687000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=5 pid=298) [rank5]:I0618 08:07:39.687000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=7 pid=300) [rank7]:V0618 08:07:39.692000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=2 pid=295) [rank2]:V0618\
+    \ 08:07:39.692000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=6 pid=299) [rank6]:V0618\
+    \ 08:07:39.692000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=0 pid=293) [rank0]:V0618\
+    \ 08:07:39.692000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=1 pid=294) [rank1]:V0618\
+    \ 08:07:39.692000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=5 pid=298) [rank5]:V0618\
+    \ 08:07:39.692000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=3 pid=296) [rank3]:I0618\
+    \ 08:07:39.700000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=3 pid=296) [rank3]:V0618 08:07:39.704000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=3 pid=296) [rank3]:V0618\
+    \ 08:07:39.705000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=3 pid=296) [rank3]:V0618\
+    \ 08:07:39.709000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=3 pid=296) [rank3]:V0618\
+    \ 08:07:39.714000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=6 pid=299)\
+    \ [rank6]:V0618 08:07:39.715000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=7 pid=300)\
+    \ [rank7]:V0618 08:07:39.715000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=2 pid=295)\
+    \ [rank2]:V0618 08:07:39.715000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=0 pid=293)\
+    \ [rank0]:V0618 08:07:39.715000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=1 pid=294)\
+    \ [rank1]:V0618 08:07:39.715000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=5 pid=298)\
+    \ [rank5]:V0618 08:07:39.715000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=3 pid=296)\
+    \ [rank3]:I0618 08:07:39.733000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=3 pid=296) [rank3]:V0618 08:07:39.737000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=3 pid=296) [rank3]:V0618\
+    \ 08:07:39.758000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=4 pid=297)\
+    \ [rank4]:V0618 08:07:39.959000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:2498]\
+    \ [0/0] create_env\n(VllmWorker rank=2 pid=295) [rank2]:I0618 08:07:40.009000\
+    \ 295 site-packages/torch/fx/experimental/symbolic_shapes.py:3557] [0/0] create_symbol\
+    \ s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=7\
+    \ pid=300) [rank7]:I0618 08:07:40.010000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=6\
+    \ pid=299) [rank6]:I0618 08:07:40.010000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=0\
+    \ pid=293) [rank0]:I0618 08:07:40.012000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=1\
+    \ pid=294) [rank1]:I0618 08:07:40.017000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=2\
+    \ pid=295) [rank2]:V0618 08:07:40.018000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=5 pid=298)\
+    \ [rank5]:I0618 08:07:40.018000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=7\
+    \ pid=300) [rank7]:V0618 08:07:40.019000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=6 pid=299)\
+    \ [rank6]:V0618 08:07:40.019000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=0 pid=293)\
+    \ [rank0]:V0618 08:07:40.021000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=1 pid=294)\
+    \ [rank1]:V0618 08:07:40.026000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=5 pid=298)\
+    \ [rank5]:V0618 08:07:40.027000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=2 pid=295)\
+    \ [rank2]:I0618 08:07:40.028000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=7\
+    \ pid=300) [rank7]:I0618 08:07:40.029000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=6\
+    \ pid=299) [rank6]:I0618 08:07:40.030000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=0\
+    \ pid=293) [rank0]:I0618 08:07:40.032000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=1\
+    \ pid=294) [rank1]:I0618 08:07:40.036000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=5\
+    \ pid=298) [rank5]:I0618 08:07:40.038000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=3\
+    \ pid=296) [rank3]:I0618 08:07:40.052000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=3\
+    \ pid=296) [rank3]:V0618 08:07:40.061000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=3 pid=296)\
+    \ [rank3]:I0618 08:07:40.071000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=4\
+    \ pid=297) [rank4]:I0618 08:07:40.078000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:3557]\
+    \ [0/0] create_symbol s0 = 2048 for L['input_ids'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (_dynamo/variables/builder.py:2710 in <lambda>),\
+    \ for more info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s0\"\n(VllmWorker\
+    \ rank=4 pid=297) [rank4]:V0618 08:07:40.082000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=4 pid=297) [rank4]:V0618\
+    \ 08:07:40.083000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=4 pid=297) [rank4]:V0618\
+    \ 08:07:40.087000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval True == True [statically known]\n(VllmWorker rank=4 pid=297) [rank4]:V0618\
+    \ 08:07:40.092000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s0, 1) == True [statically known]\n(VllmWorker rank=4 pid=297)\
+    \ [rank4]:I0618 08:07:40.111000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 4*s0 <= 8192 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/vocab_parallel_embedding.py:49\
+    \ in vocab_parallel_embedding_forward (utils/_stats.py:21 in wrapper), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"4*s0 <= 8192\"\n(VllmWorker\
+    \ rank=4 pid=297) [rank4]:V0618 08:07:40.116000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval False == False [statically known]\n(VllmWorker rank=4 pid=297) [rank4]:V0618\
+    \ 08:07:40.136000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Eq(s0, 1) == False [statically known]\n(VllmWorker rank=2 pid=295)\
+    \ [rank2]:V0618 08:07:40.284000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=7 pid=300) [rank7]:V0618\
+    \ 08:07:40.284000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=0 pid=293) [rank0]:V0618\
+    \ 08:07:40.286000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=6 pid=299) [rank6]:V0618\
+    \ 08:07:40.289000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=1 pid=294) [rank1]:V0618\
+    \ 08:07:40.291000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=5 pid=298) [rank5]:V0618\
+    \ 08:07:40.295000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=3 pid=296) [rank3]:V0618\
+    \ 08:07:40.319000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=7 pid=300) [rank7]:V0618\
+    \ 08:07:40.342000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:4734]\
+    \ [0/0] _update_var_to_range s0 = VR[2048, 2048] (update)\n(VllmWorker rank=2\
+    \ pid=295) [rank2]:V0618 08:07:40.342000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:4734]\
+    \ [0/0] _update_var_to_range s0 = VR[2048, 2048] (update)\n(VllmWorker rank=7\
+    \ pid=300) [rank7]:I0618 08:07:40.343000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:4857]\
+    \ [0/0] set_replacement s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n\
+    (VllmWorker rank=2 pid=295) [rank2]:I0618 08:07:40.343000 295 site-packages/torch/fx/experimental/symbolic_shapes.py:4857]\
+    \ [0/0] set_replacement s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n\
+    (VllmWorker rank=0 pid=293) [rank0]:V0618 08:07:40.345000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:4734]\
+    \ [0/0] _update_var_to_range s0 = VR[2048, 2048] (update)\n(VllmWorker rank=7\
+    \ pid=300) [rank7]:I0618 08:07:40.345000 300 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=2 pid=295) [rank2]:I0618 08:07:40.345000 295\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:5106] [0/0] eval Eq(s0,\
+    \ 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=0 pid=293) [rank0]:I0618 08:07:40.346000 293\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:4857] [0/0] set_replacement\
+    \ s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n(VllmWorker rank=6 pid=299)\
+    \ [rank6]:V0618 08:07:40.347000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:4734]\
+    \ [0/0] _update_var_to_range s0 = VR[2048, 2048] (update)\n(VllmWorker rank=0\
+    \ pid=293) [rank0]:I0618 08:07:40.348000 293 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=6 pid=299) [rank6]:I0618 08:07:40.349000 299\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:4857] [0/0] set_replacement\
+    \ s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n(VllmWorker rank=1 pid=294)\
+    \ [rank1]:V0618 08:07:40.350000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:4734]\
+    \ [0/0] _update_var_to_range s0 = VR[2048, 2048] (update)\n(VllmWorker rank=6\
+    \ pid=299) [rank6]:I0618 08:07:40.350000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=1 pid=294) [rank1]:I0618 08:07:40.351000 294\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:4857] [0/0] set_replacement\
+    \ s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n(VllmWorker rank=1 pid=294)\
+    \ [rank1]:I0618 08:07:40.353000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=5 pid=298) [rank5]:V0618 08:07:40.355000 298\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:4734] [0/0] _update_var_to_range\
+    \ s0 = VR[2048, 2048] (update)\n(VllmWorker rank=5 pid=298) [rank5]:I0618 08:07:40.356000\
+    \ 298 site-packages/torch/fx/experimental/symbolic_shapes.py:4857] [0/0] set_replacement\
+    \ s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n(VllmWorker rank=5 pid=298)\
+    \ [rank5]:I0618 08:07:40.358000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=3 pid=296) [rank3]:V0618 08:07:40.378000 296\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:4734] [0/0] _update_var_to_range\
+    \ s0 = VR[2048, 2048] (update)\n(VllmWorker rank=3 pid=296) [rank3]:I0618 08:07:40.379000\
+    \ 296 site-packages/torch/fx/experimental/symbolic_shapes.py:4857] [0/0] set_replacement\
+    \ s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n(VllmWorker rank=3 pid=296)\
+    \ [rank3]:I0618 08:07:40.381000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=4 pid=297) [rank4]:I0618 08:07:40.429000 297\
+    \ site-packages/torch/fx/experimental/symbolic_shapes.py:3557] [0/0] create_symbol\
+    \ s1 = 2048 for L['positions'].size()[0] [2, int_oo] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (_dynamo/variables/builder.py:2710 in <lambda>), for more\
+    \ info run with TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"s1\"\n(VllmWorker rank=4\
+    \ pid=297) [rank4]:V0618 08:07:40.439000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval Ne(s1, 1) == True [statically known]\n(VllmWorker rank=4 pid=297)\
+    \ [rank4]:I0618 08:07:40.450000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval [guard suppressed] 8*s1 <= 16384 [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/rotary_embedding.py:67\
+    \ in rope_forward_oot (utils/_stats.py:21 in wrapper), for more info run with\
+    \ TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"8*s1 <= 16384\"\n(VllmWorker rank=4\
+    \ pid=297) [rank4]:V0618 08:07:40.697000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5201]\
+    \ [0/0] eval s0 < 2 == False [statically known]\n(VllmWorker rank=4 pid=297) [rank4]:V0618\
+    \ 08:07:40.755000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:4734]\
+    \ [0/0] _update_var_to_range s0 = VR[2048, 2048] (update)\n(VllmWorker rank=4\
+    \ pid=297) [rank4]:I0618 08:07:40.756000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:4857]\
+    \ [0/0] set_replacement s0 = 2048 (range_refined_to_singleton) VR[2048, 2048]\n\
+    (VllmWorker rank=4 pid=297) [rank4]:I0618 08:07:40.758000 297 site-packages/torch/fx/experimental/symbolic_shapes.py:5106]\
+    \ [0/0] eval Eq(s0, 2048) [guard added] at llm-workspace/vllm-ascend/vllm_ascend/ops/fused_moe.py:636\
+    \ in fused_experts (_ops.py:1116 in __call__), for more info run with TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED=\"\
+    Eq(s0, 2048)\"\n(VllmWorker rank=3 pid=296) INFO 06-18 08:08:07 [backends.py:459]\
+    \ Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_3_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=3 pid=296) INFO 06-18 08:08:07 [backends.py:469]\
+    \ Dynamo bytecode transform time: 28.18 s\n(VllmWorker rank=2 pid=295) INFO 06-18\
+    \ 08:08:07 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_2_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=2 pid=295) INFO 06-18 08:08:07 [backends.py:469]\
+    \ Dynamo bytecode transform time: 28.30 s\n(VllmWorker rank=6 pid=299) INFO 06-18\
+    \ 08:08:08 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_6_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=6 pid=299) INFO 06-18 08:08:08 [backends.py:469]\
+    \ Dynamo bytecode transform time: 28.59 s\n(VllmWorker rank=7 pid=300) INFO 06-18\
+    \ 08:08:08 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_7_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=7 pid=300) INFO 06-18 08:08:08 [backends.py:469]\
+    \ Dynamo bytecode transform time: 28.76 s\n(VllmWorker rank=1 pid=294) INFO 06-18\
+    \ 08:08:08 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_1_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=1 pid=294) INFO 06-18 08:08:08 [backends.py:469]\
+    \ Dynamo bytecode transform time: 29.00 s\n(VllmWorker rank=4 pid=297) INFO 06-18\
+    \ 08:08:08 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_4_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=4 pid=297) INFO 06-18 08:08:08 [backends.py:469]\
+    \ Dynamo bytecode transform time: 28.70 s\n(VllmWorker rank=5 pid=298) INFO 06-18\
+    \ 08:08:08 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_5_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=5 pid=298) INFO 06-18 08:08:08 [backends.py:469]\
+    \ Dynamo bytecode transform time: 29.29 s\n(VllmWorker rank=0 pid=293) INFO 06-18\
+    \ 08:08:08 [backends.py:459] Using cache directory: /home/<USER>/.cache/vllm/torch_compile_cache/9c7e260518/rank_0_0\
+    \ for vLLM's torch.compile\n(VllmWorker rank=0 pid=293) INFO 06-18 08:08:08 [backends.py:469]\
+    \ Dynamo bytecode transform time: 29.32 s\n(VllmWorker rank=3 pid=296) INFO 06-18\
+    \ 08:08:15 [backends.py:170] Compiling a graph for general shape takes 3.60 s\n\
+    (VllmWorker rank=2 pid=295) INFO 06-18 08:08:15 [backends.py:170] Compiling a\
+    \ graph for general shape takes 3.73 s\n(VllmWorker rank=6 pid=299) INFO 06-18\
+    \ 08:08:15 [backends.py:170] Compiling a graph for general shape takes 3.78 s\n\
+    (VllmWorker rank=7 pid=300) INFO 06-18 08:08:15 [backends.py:170] Compiling a\
+    \ graph for general shape takes 3.73 s\n(VllmWorker rank=1 pid=294) INFO 06-18\
+    \ 08:08:16 [backends.py:170] Compiling a graph for general shape takes 3.75 s\n\
+    (VllmWorker rank=5 pid=298) INFO 06-18 08:08:16 [backends.py:170] Compiling a\
+    \ graph for general shape takes 3.72 s\n(VllmWorker rank=4 pid=297) INFO 06-18\
+    \ 08:08:16 [backends.py:170] Compiling a graph for general shape takes 3.87 s\n\
+    (VllmWorker rank=0 pid=293) INFO 06-18 08:08:16 [backends.py:170] Compiling a\
+    \ graph for general shape takes 3.92 s\n(VllmWorker rank=3 pid=296) [rank3]:I0618\
+    \ 08:08:21.021000 296 site-packages/torch/fx/experimental/symbolic_shapes.py:3646]\
+    \ [0/0] produce_guards\n(VllmWorker rank=2 pid=295) [rank2]:I0618 08:08:21.158000\
+    \ 295 site-packages/torch/fx/experimental/symbolic_shapes.py:3646] [0/0] produce_guards\n\
+    (VllmWorker rank=6 pid=299) [rank6]:I0618 08:08:21.514000 299 site-packages/torch/fx/experimental/symbolic_shapes.py:3646]\
+    \ [0/0] produce_guards\n(VllmWorker rank=7 pid=300) [rank7]:I0618 08:08:21.671000\
+    \ 300 site-packages/torch/fx/experimental/symbolic_shapes.py:3646] [0/0] produce_guards\n\
+    (VllmWorker rank=1 pid=294) [rank1]:I0618 08:08:21.930000 294 site-packages/torch/fx/experimental/symbolic_shapes.py:3646]\
+    \ [0/0] produce_guards\n(VllmWorker rank=4 pid=297) [rank4]:I0618 08:08:22.243000\
+    \ 297 site-packages/torch/fx/experimental/symbolic_shapes.py:3646] [0/0] produce_guards\n\
+    (VllmWorker rank=5 pid=298) [rank5]:I0618 08:08:22.283000 298 site-packages/torch/fx/experimental/symbolic_shapes.py:3646]\
+    \ [0/0] produce_guards\n(VllmWorker rank=0 pid=293) [rank0]:I0618 08:08:22.452000\
+    \ 293 site-packages/torch/fx/experimental/symbolic_shapes.py:3646] [0/0] produce_guards\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0] Error while creating guard:\n(VllmWorker rank=3 pid=296) [rank3]:E0618\
+    \ 08:08:25.681000 296 site-packages/torch/_guards.py:283] [0/0] Name: ''\n(VllmWorker\
+    \ rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0]     Source: shape_env\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000\
+    \ 296 site-packages/torch/_guards.py:283] [0/0]     Create Function: SHAPE_ENV\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0]     Guard Types: None\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000\
+    \ 296 site-packages/torch/_guards.py:283] [0/0]     Code List: None\n(VllmWorker\
+    \ rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0]     Object Weakref: None\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000\
+    \ 296 site-packages/torch/_guards.py:283] [0/0]     Guarded Class Weakref: None\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0] Traceback (most recent call last):\n(VllmWorker rank=3 pid=296) [rank3]:E0618\
+    \ 08:08:25.681000 296 site-packages/torch/_guards.py:283] [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_guards.py\"\
+    , line 281, in create\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000\
+    \ 296 site-packages/torch/_guards.py:283] [0/0]     return self.create_fn(builder,\
+    \ self)\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/guards.py\"\
+    , line 1836, in SHAPE_ENV\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000\
+    \ 296 site-packages/torch/_guards.py:283] [0/0]     guards = output_graph.shape_env.produce_guards(\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/fx/experimental/symbolic_shapes.py\"\
+    , line 4178, in produce_guards\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000\
+    \ 296 site-packages/torch/_guards.py:283] [0/0]     raise ConstraintViolationError(\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0] torch.fx.experimental.symbolic_shapes.ConstraintViolationError: Constraints\
+    \ violated (L['input_ids'].size()[0])! For more information, run with TORCH_LOGS=\"\
+    +dynamic\".\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.681000 296 site-packages/torch/_guards.py:283]\
+    \ [0/0]   - Not all values of RelaxedUnspecConstraint(L['input_ids'].size()[0])\
+    \ are valid because L['input_ids'].size()[0] was inferred to be a constant (2048).\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000 296 site-packages/torch/_guards.py:285]\
+    \ [0/0] Created at:\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000\
+    \ 296 site-packages/torch/_guards.py:285] [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 615, in transform\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000\
+    \ 296 site-packages/torch/_guards.py:285] [0/0]     tracer = InstructionTranslator(\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000 296 site-packages/torch/_guards.py:285]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/symbolic_convert.py\"\
+    , line 2670, in __init__\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000\
+    \ 296 site-packages/torch/_guards.py:285] [0/0]     output=OutputGraph(\n(VllmWorker\
+    \ rank=3 pid=296) [rank3]:E0618 08:08:25.686000 296 site-packages/torch/_guards.py:285]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/output_graph.py\"\
+    , line 317, in __init__\n(VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000\
+    \ 296 site-packages/torch/_guards.py:285] [0/0]     self.init_ambient_guards()\n\
+    (VllmWorker rank=3 pid=296) [rank3]:E0618 08:08:25.686000 296 site-packages/torch/_guards.py:285]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/output_graph.py\"\
+    , line 463, in init_ambient_guards\n(VllmWorker rank=3 pid=296) [rank3]:E0618\
+    \ 08:08:25.686000 296 site-packages/torch/_guards.py:285] [0/0]     self.guards.add(ShapeEnvSource().make_guard(GuardBuilder.SHAPE_ENV))\n\
+    (VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] WorkerProc\
+    \ hit an exception.\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \ Traceback (most recent call last):\n(VllmWorker rank=3 pid=296) ERROR 06-18\
+    \ 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 517, in worker_busy_loop\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     output = func(*args, **kwargs)\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\"\
+    , line 146, in determine_available_memory\n(VllmWorker rank=3 pid=296) ERROR 06-18\
+    \ 08:08:25 [multiproc_executor.py:522]     self.model_runner.profile_run()\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1521, in profile_run\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     hidden_states = self._dummy_run(self.max_num_tokens)\n\
+    (VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] \
+    \  File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/utils/_contextlib.py\"\
+    , line 116, in decorate_context\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return func(*args, **kwargs)\n(VllmWorker rank=3\
+    \ pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1488, in _dummy_run\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     hidden_states = model(\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return self._call_impl(*args, **kwargs)\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return forward_call(*args, **kwargs)\n(VllmWorker rank=3 pid=296) ERROR\
+    \ 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm/vllm/model_executor/models/qwen3_moe.py\"\
+    , line 518, in forward\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     hidden_states = self.model(input_ids, positions, intermediate_tensors,\n\
+    (VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] \
+    \  File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\", line 238, in\
+    \ __call__\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     output = self.compiled_callable(*args, **kwargs)\n(VllmWorker rank=3 pid=296)\
+    \ ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/eval_frame.py\"\
+    , line 465, in _fn\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return fn(*args, **kwargs)\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 1269, in __call__\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return self._torchdynamo_orig_callable(\n(VllmWorker rank=3 pid=296) ERROR\
+    \ 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 526, in __call__\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return _compile(\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 924, in _compile\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     guarded_code = compile_inner(code, one_graph, hooks, transform)\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 666, in compile_inner\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return _compile_inner(code, one_graph, hooks,\
+    \ transform)\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_utils_internal.py\"\
+    , line 87, in wrapper_function\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return function(*args, **kwargs)\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 796, in _compile_inner\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     check_fn = CheckFunctionManager(\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/guards.py\"\
+    , line 2261, in __init__\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     guard.create(builder)\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_guards.py\"\
+    , line 281, in create\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return self.create_fn(builder, self)\n(VllmWorker rank=3 pid=296) ERROR\
+    \ 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/guards.py\"\
+    , line 1836, in SHAPE_ENV\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     guards = output_graph.shape_env.produce_guards(\n(VllmWorker rank=3 pid=296)\
+    \ ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/fx/experimental/symbolic_shapes.py\"\
+    , line 4178, in produce_guards\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     raise ConstraintViolationError(\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] torch.fx.experimental.symbolic_shapes.ConstraintViolationError:\
+    \ Constraints violated (L['input_ids'].size()[0])! For more information, run with\
+    \ TORCH_LOGS=\"+dynamic\".\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \   - Not all values of RelaxedUnspecConstraint(L['input_ids'].size()[0]) are\
+    \ valid because L['input_ids'].size()[0] was inferred to be a constant (2048).\n\
+    (VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] \n\
+    (VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] \n\
+    (VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522] You\
+    \ can suppress this exception and fall back to eager by setting:\n(VllmWorker\
+    \ rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]     import\
+    \ torch._dynamo\n(VllmWorker rank=3 pid=296) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     torch._dynamo.config.suppress_errors = True\n(VllmWorker rank=3 pid=296)\
+    \ ERROR 06-18 08:08:25 [multiproc_executor.py:522] \n(VllmWorker rank=2 pid=295)\
+    \ [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283] [0/0]\
+    \ Error while creating guard:\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0] Name: ''\n(VllmWorker rank=2 pid=295)\
+    \ [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283] [0/0]\
+    \     Source: shape_env\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0]     Create Function: SHAPE_ENV\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0]     Guard Types: None\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0]     Code List: None\n(VllmWorker\
+    \ rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0]     Object Weakref: None\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0]     Guarded Class Weakref: None\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0] Traceback (most recent call last):\n(VllmWorker rank=2 pid=295) [rank2]:E0618\
+    \ 08:08:25.749000 295 site-packages/torch/_guards.py:283] [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_guards.py\"\
+    , line 281, in create\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0]     return self.create_fn(builder,\
+    \ self)\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/guards.py\"\
+    , line 1836, in SHAPE_ENV\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0]     guards = output_graph.shape_env.produce_guards(\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/fx/experimental/symbolic_shapes.py\"\
+    , line 4178, in produce_guards\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000\
+    \ 295 site-packages/torch/_guards.py:283] [0/0]     raise ConstraintViolationError(\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0] torch.fx.experimental.symbolic_shapes.ConstraintViolationError: Constraints\
+    \ violated (L['input_ids'].size()[0])! For more information, run with TORCH_LOGS=\"\
+    +dynamic\".\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.749000 295 site-packages/torch/_guards.py:283]\
+    \ [0/0]   - Not all values of RelaxedUnspecConstraint(L['input_ids'].size()[0])\
+    \ are valid because L['input_ids'].size()[0] was inferred to be a constant (2048).\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000 295 site-packages/torch/_guards.py:285]\
+    \ [0/0] Created at:\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000\
+    \ 295 site-packages/torch/_guards.py:285] [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 615, in transform\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000\
+    \ 295 site-packages/torch/_guards.py:285] [0/0]     tracer = InstructionTranslator(\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000 295 site-packages/torch/_guards.py:285]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/symbolic_convert.py\"\
+    , line 2670, in __init__\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000\
+    \ 295 site-packages/torch/_guards.py:285] [0/0]     output=OutputGraph(\n(VllmWorker\
+    \ rank=2 pid=295) [rank2]:E0618 08:08:25.751000 295 site-packages/torch/_guards.py:285]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/output_graph.py\"\
+    , line 317, in __init__\n(VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000\
+    \ 295 site-packages/torch/_guards.py:285] [0/0]     self.init_ambient_guards()\n\
+    (VllmWorker rank=2 pid=295) [rank2]:E0618 08:08:25.751000 295 site-packages/torch/_guards.py:285]\
+    \ [0/0]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/output_graph.py\"\
+    , line 463, in init_ambient_guards\n(VllmWorker rank=2 pid=295) [rank2]:E0618\
+    \ 08:08:25.751000 295 site-packages/torch/_guards.py:285] [0/0]     self.guards.add(ShapeEnvSource().make_guard(GuardBuilder.SHAPE_ENV))\n\
+    (VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522] WorkerProc\
+    \ hit an exception.\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \ Traceback (most recent call last):\n(VllmWorker rank=2 pid=295) ERROR 06-18\
+    \ 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 517, in worker_busy_loop\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     output = func(*args, **kwargs)\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\"\
+    , line 146, in determine_available_memory\n(VllmWorker rank=2 pid=295) ERROR 06-18\
+    \ 08:08:25 [multiproc_executor.py:522]     self.model_runner.profile_run()\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1521, in profile_run\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     hidden_states = self._dummy_run(self.max_num_tokens)\n\
+    (VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522] \
+    \  File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/utils/_contextlib.py\"\
+    , line 116, in decorate_context\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return func(*args, **kwargs)\n(VllmWorker rank=2\
+    \ pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1488, in _dummy_run\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     hidden_states = model(\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return self._call_impl(*args, **kwargs)\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return forward_call(*args, **kwargs)\n(VllmWorker rank=2 pid=295) ERROR\
+    \ 06-18 08:08:25 [multiproc_executor.py:522]   File \"/vllm-workspace/vllm/vllm/model_executor/models/qwen3_moe.py\"\
+    , line 518, in forward\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     hidden_states = self.model(input_ids, positions, intermediate_tensors,\n\
+    (VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522] \
+    \  File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\", line 238, in\
+    \ __call__\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     output = self.compiled_callable(*args, **kwargs)\n(VllmWorker rank=2 pid=295)\
+    \ ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/eval_frame.py\"\
+    , line 465, in _fn\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return fn(*args, **kwargs)\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 1269, in __call__\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return self._torchdynamo_orig_callable(\n(VllmWorker rank=2 pid=295) ERROR\
+    \ 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 526, in __call__\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return _compile(\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 924, in _compile\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     guarded_code = compile_inner(code, one_graph, hooks, transform)\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 666, in compile_inner\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return _compile_inner(code, one_graph, hooks,\
+    \ transform)\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_utils_internal.py\"\
+    , line 87, in wrapper_function\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     return function(*args, **kwargs)\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/convert_frame.py\"\
+    , line 796, in _compile_inner\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     check_fn = CheckFunctionManager(\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/guards.py\"\
+    , line 2261, in __init__\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     guard.create(builder)\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_guards.py\"\
+    , line 281, in create\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     return self.create_fn(builder, self)\n(VllmWorker rank=2 pid=295) ERROR\
+    \ 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/_dynamo/guards.py\"\
+    , line 1836, in SHAPE_ENV\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \     guards = output_graph.shape_env.produce_guards(\n(VllmWorker rank=2 pid=295)\
+    \ ERROR 06-18 08:08:25 [multiproc_executor.py:522]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/fx/experimental/symbolic_shapes.py\"\
+    , line 4178, in produce_guards\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25\
+    \ [multiproc_executor.py:522]     raise ConstraintViolationError(\n(VllmWorker\
+    \ rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522] torch.fx.experimental.symbolic_shapes.ConstraintViolationError:\
+    \ Constraints violated (L['input_ids'].size()[0])! For more information, run with\
+    \ TORCH_LOGS=\"+dynamic\".\n(VllmWorker rank=2 pid=295) ERROR 06-18 08:08:25 [multiproc_executor.py:522]\
+    \   - Not all values of RelaxedUnspecConstraint(L['input_ids'].size()[0]) are\
+    \ valid because L['input_ids'].size()[0] was inferred to be a constant (2048).\n\
+    .\n.\n.\n```\n\n\n### \U0001F41B Describe the bug\n\n\nAre there any solutions\
+    \ for this error ?"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Deploying Qwen3-235B MoE in ACLGraph mode triggered a TorchDynamo/SymPy
+    `RelaxedUnspecConstraint` error because `npu_moe_init_routing` received statically
+    specialized input shapes during graph capture. Fixed in vllm-project/vllm-ascend#1381
+    (`vllm_ascend/ops/common_fused_moe.py`, `fused_moe.py`): fix `npu_moe_init_routing`
+    input parameter shapes so Qwen3-MoE captures cleanly in ACLGraph mode.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#1381
+  fix_commit: c58accc15e2a4e8a672c754035168a09ccf421f6
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1368
+  url: https://github.com/vllm-project/vllm-ascend/issues/1368
+  labels:
+  - bug
+  created_at: '2025-06-23T08:18:14Z'
+  closed_at: '2025-07-06T07:29:37Z'
+  asof_cutoff_utc: '2025-06-23T08:18:14Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 08cfc7cb4bd1
+  root_cause_axis: dist
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1381
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/1381
+  fixing_pr_merged_at: '2025-07-06T07:29:36Z'
+  changed_files:
+  - tests/e2e/singlecard/test_aclgraph.py
+  - vllm_ascend/ops/common_fused_moe.py
+  - vllm_ascend/ops/fused_moe.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions:
+  - home_username
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=dist; difficulty=routine; asof_cutoff_utc=2025-06-23T08:18:14Z

@@ -2,7 +2,7 @@
 """import_trace.py —— 在**接收侧**接手一份交接包，把它落成 `traces/` 里的一单。
 
 配套 `export_trace.py`（产出侧）。这个脚本只做机械动作——校验、落位、改名、比对知识库版本、
-打印一屏交接简报；**恢复现场与继续定位是 `/skill:resume-diagnosis` 的事**。分工的理由是
+打印一屏交接简报；**恢复现场与继续定位是 `/resume-diagnosis` 的事**。分工的理由是
 原则里的老账：机械规则交给确定性脚本（失败可观测、可归因），语义判断交给 agent。
 所以这里**不**试图读懂这次诊断，只保证"该在的东西都在、不在的东西被点名"。
 
@@ -594,7 +594,7 @@ def main() -> int:
             print(f"\n已落位到 {traces_root}：" + "、".join(result["written"][:6])
                   + (f" 等 {len(result['written'])} 项" if len(result["written"]) > 6 else ""))
             print("接着做：")
-            print(f"  /skill:resume-diagnosis {target}")
+            print(f"  /resume-diagnosis {target}")
             if replaced:
                 print(f"  本机原本还有一单同名的 {sid}（面板上两单都在）——"
                       f"它们是不是同一个问题、要不要合并，交你判断；脚本不自动合并。")

@@ -1,0 +1,40 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t4_04",
+  "split": "dev",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "pd",
+  "hardware": "A5",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T06:54:04Z",
+  "target_tags": [
+    "v0.34.0rc1"
+  ],
+  "expected_status": "CROSS_REPO_ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "Ascend/torchair",
+      "pr": 4127,
+      "sha": "52bbc178294f4d6430d0e47bc5a9e366a98464da",
+      "merged_at_utc": "2026-11-28T02:12:39Z",
+      "subject": "fix(npugraph_ex): format symbolic expressions with PythonPrinter in codegen",
+      "lag_days": 13.2
+    }
+  ],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cross_repo_torchair",
+    "a5_hardware"
+  ],
+  "summary": "跨仓已修 (L-1 Ascend/torchair)：A5 v0.34.0rc1 混部 GLM-5.3 启动 NameError: PythonMod",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#25642",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/25642",
+    "issue_created_at_utc": "2026-12-11T06:54:04Z",
+    "redactions": []
+  }
+}

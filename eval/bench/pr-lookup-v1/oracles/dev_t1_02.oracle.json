@@ -1,0 +1,46 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t1_02",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "pd",
+  "hardware": "A2/A3",
+  "symptom_type": "silent_protocol",
+  "asof_cutoff_utc": "2026-08-28T13:06:24Z",
+  "target_tags": [
+    "v0.23.0"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 12097,
+      "sha": "825d4f30bb70da15dc9592e000288db6d1840666",
+      "merged_at_utc": "2026-08-12T01:43:38Z",
+      "subject": " [BugFix] Forward upstream HTTP error status code and body to client (#12097)",
+      "lag_days": 16.5
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#12097": {
+      "v0.23.0": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.23.0": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "medium_lag_17d"
+  ],
+  "summary": "PD load-balance proxy 将后端 4xx 响应错转为客户端 500 并无效重试",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#15238",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/15238",
+    "issue_created_at_utc": "2026-08-28T13:06:24Z",
+    "redactions": []
+  }
+}

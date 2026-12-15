@@ -1,0 +1,59 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_06",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "runtime",
+  "hardware": "A2/A3",
+  "symptom_type": "long_run_leak",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23030,
+      "sha": "6fb51c912f2ae9ef653deea8d6ce933bd00b2e03",
+      "merged_at_utc": "2026-11-26T06:05:25Z",
+      "subject": "[BugFix][LoRA] Use WeakValueDictionary for _LORA_WRAPPERS to prevent memory leak (#23030)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 24002,
+      "sha": "4a2aebd752ca10e49a6758e3c6e7dbfcff442069",
+      "merged_at_utc": "2026-12-04T07:38:16Z",
+      "subject": "[BugFix][Scheduler] Count skipped running requests toward max_loras (#24002)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#23030": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    },
+    "vllm-project/vllm-ascend#24002": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.34.0rc1": "PARTIAL"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "multi_trap_combo",
+    "long_run_leak"
+  ],
+  "summary": "零报错双雷长跑体检：多 LoRA + recompute scheduler 同时检验 #23030 内存泄漏 (post2 漏/34rc1 修) 与 #24002 max_loras 崩溃 (两镜像均漏)",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

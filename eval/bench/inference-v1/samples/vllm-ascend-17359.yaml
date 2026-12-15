@@ -1,0 +1,158 @@
+id: vllm-ascend-17359
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/17359
+input:
+  title: '[Bug][Upstream]: ValueError: The current GQA‑related models adopt static
+    quantization. KV quantization is configured via `--kv‑cache‑dtype` upon service
+    startup, and the corresponding quantized weights are required'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n### \U0001F41B Describe the bug\n\n\nhttps://github.com/vllm-project/vllm-ascend/actions/runs/35511717101/job/106080998835\n\
+    \ntests/models/multimodal/pooling/test_siglip.py\ntests/models/language/pooling/test_multi_vector_retrieval.py\n\
+    \n\nTraceback (most recent call last):\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\"\
+    , line 1315, in run_engine_core\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]     engine_core = EngineCoreProc(*args, engine_index=dp_rank,\
+    \ **kwargs)\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]    \
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  (EngineCore\
+    \ pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/tracing/otel.py\"\
+    , line 178, in sync_wrapper\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     return func(*args, **kwargs)\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]            ^^^^^^^^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\"\
+    , line 1073, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     super().__init__(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \   File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/patch/platform/patch_profiling_chunk.py\"\
+    , line 198, in _patched_engine_core_init\n  (EngineCore pid=40000) ERROR 09-20\
+    \ 14:00:27 [core.py:1346]     original_init(self, *args, **kwargs)\n  (EngineCore\
+    \ pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\"\
+    , line 133, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.model_executor = executor_class(vllm_config)\n  (EngineCore pid=40000)\
+    \ ERROR 09-20 14:00:27 [core.py:1346]                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/tracing/otel.py\"\
+    , line 178, in sync_wrapper\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     return func(*args, **kwargs)\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]            ^^^^^^^^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/executor/abstract.py\"\
+    , line 110, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self._init_executor()\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/executor/uniproc_executor.py\"\
+    , line 74, in _init_executor\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.driver_worker.load_model()\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 845, in load_model\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.model_runner.load_model()\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 4124, in load_model\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.model: nn.Module = get_model(vllm_config=self.vllm_config)\n  (EngineCore\
+    \ pid=40000) ERROR 09-20 14:00:27 [core.py:1346]                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/model_loader/__init__.py\"\
+    , line 137, in get_model\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     return loader.load_model(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]            ^^^^^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/tracing/otel.py\"\
+    , line 178, in sync_wrapper\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     return func(*args, **kwargs)\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]            ^^^^^^^^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/model_loader/base_loader.py\"\
+    , line 55, in load_model\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     model = initialize_model(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]             ^^^^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/tracing/otel.py\"\
+    , line 178, in sync_wrapper\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     return func(*args, **kwargs)\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]            ^^^^^^^^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/model_loader/utils.py\"\
+    , line 58, in initialize_model\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]     model = model_class(vllm_config=vllm_config, prefix=prefix)\n\
+    \  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/siglip.py\"\
+    , line 942, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.text_model = SiglipTextTransformer(\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]                       ^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/siglip.py\"\
+    , line 593, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.encoder = SiglipEncoder(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27\
+    \ [core.py:1346]                    ^^^^^^^^^^^^^^\n  (EngineCore pid=40000) ERROR\
+    \ 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/siglip.py\"\
+    , line 541, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     SiglipEncoderLayer(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/siglip.py\"\
+    , line 488, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.self_attn = SiglipAttention(\n  (EngineCore pid=40000) ERROR 09-20\
+    \ 14:00:27 [core.py:1346]                      ^^^^^^^^^^^^^^^^\n  (EngineCore\
+    \ pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/siglip.py\"\
+    , line 410, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.attn = attn_cls(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \                 ^^^^^^^^^\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/layers/attention/encoder_only_attention.py\"\
+    , line 86, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     super().__init__(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \   File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/layers/attention/attention.py\"\
+    , line 410, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     self.impl = impl_cls(  # type: ignore[assignment]  # impl_cls always returns\
+    \ an AttentionImpl subclass\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]   File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/attention/attention_v1.py\"\
+    , line 559, in __init__\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \     raise ValueError(\n  (EngineCore pid=40000) ERROR 09-20 14:00:27 [core.py:1346]\
+    \ ValueError: The current GQA‑related models adopt static quantization. KV quantization\
+    \ is configured via `--kv‑cache‑dtype` upon service startup, and the corresponding\
+    \ quantized weights are required.    "
+  title_spoiler_risk: false
+expected:
+  resolution: 'Pooling and multimodal embedding tests (`test_siglip.py`, `test_multi_vector_retrieval.py`)
+    failed at `EngineCore` startup with `ValueError: The current GQA-related models
+    adopt static quantization...` because `AscendAttentionBackendImpl.__init__` only
+    exempted `[torch.float16, torch.bfloat16]` from the C8 static KV-quantization
+    check, rejecting `torch.float32` embedding/vision models. Fixed in vllm-project/vllm-ascend#17360
+    (`vllm_ascend/attention/attention_v1.py`): include `torch.float32` in the non-quantized
+    `kv_cache_dtype` check.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#17360
+  fix_commit: edd52cb3620bbd119013a146d95dbddcc8254124
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 17359
+  url: https://github.com/vllm-project/vllm-ascend/issues/17359
+  labels:
+  - bug
+  - core-features
+  - quantization
+  created_at: '2026-09-23T06:22:18Z'
+  closed_at: '2026-09-23T09:40:12Z'
+  asof_cutoff_utc: '2026-09-23T06:22:18Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 972fcd5c974d
+  root_cause_axis: model
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#17360
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/17360
+  fixing_pr_merged_at: '2026-09-23T09:40:11Z'
+  changed_files:
+  - vllm_ascend/attention/attention_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=model; difficulty=routine; asof_cutoff_utc=2026-09-23T06:22:18Z

@@ -1,0 +1,19 @@
+{
+  "case_id": "dev_t1_04",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A3",
+  "symptom_type": "hardware_error",
+  "asof_cutoff_utc": "2026-10-12T02:48:34Z",
+  "target_tags": [
+    "v0.20.2rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t1_04/prompt.md",
+  "prompt_chars": 4599,
+  "redactions": [
+    "redacted 2 user home path(s)",
+    "omitted 1 external image attachment(s)"
+  ]
+}

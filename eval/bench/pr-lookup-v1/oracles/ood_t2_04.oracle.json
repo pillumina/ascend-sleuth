@@ -1,0 +1,48 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_04",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "dist",
+  "hardware": "A2/A3",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.32.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 18521,
+      "sha": "7b5ad8160e5f1eb6eda6954d0659d1a0e65b1122",
+      "merged_at_utc": "2026-10-13T13:51:56Z",
+      "subject": "[BugFix][EPLB] Fix dynamic EPLB startup in headless workers (#18521)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#18521": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.32.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "multi_node_headless",
+    "version_contrast"
+  ],
+  "summary": "零报错多机体检：Headless DP worker + dynamic EPLB 启动报 daemonic processes 崩溃（#18521：post2 命中、32rc1 已修）",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

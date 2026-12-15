@@ -1,0 +1,171 @@
+id: vllm-ascend-10322
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10322
+input:
+  title: '[Bug]: DeepSeek-V4-Flash decode startup crashes with aclnnScatterNdUpdateV2
+    aicore exception under FULL_DECODE_ONLY cudagraph mode'
+  body: "## Your current environment\n\n<details>\n<summary>Environment Info</summary>\n\
+    \n- **vllm version**: 0.21.0\n- **vllm-ascend commit**: 0a79510a0 (`github/main`)\n\
+    - **PyTorch**: 2.10.0\n- **torch_npu**: 2.10.0\n- **CANN**: 9.0.0\n- **NPU Driver**:\
+    \ 25.2.1\n- **Hardware**: Ascend910 (ascend910_9392) × 16, single node\n- **OS**:\
+    \ Linux 5.10\n- **Python**: 3.12.13\n\n</details>\n\n## \U0001F41B Describe the\
+    \ bug\n\nDeepSeek-V4-Flash (w8a8-mtp) decode service fails to start when `cudagraph_mode`\
+    \ is set to `FULL_DECODE_ONLY`. The same configuration with `--enforce-eager`\
+    \ starts successfully.\n\n### Startup command\n\n```bash\nvllm serve <model_path>\
+    \     --host 0.0.0.0 --port 8200     --trust-remote-code     --max-model-len 1048576\
+    \     --max-num-batched-tokens 128     --max-num-seqs 60     --gpu-memory-utilization\
+    \ 0.88     --tensor-parallel-size 1     --data-parallel-size 16     --enable-expert-parallel\
+    \     --no-disable-hybrid-kv-cache-manager     --no-enable-prefix-caching    \
+    \ --quantization ascend     --compilation-config '{\"cudagraph_mode\": \"FULL_DECODE_ONLY\"\
+    }'     --speculative-config '{\"num_speculative_tokens\":2,\"method\":\"mtp\"\
+    ,\"enforce_eager\":true}'     --additional_config '{\n        \"ascend_compilation_config\"\
+    : {\"enable_npugraph_ex\": true, \"enable_static_kernel\": false},\n        \"\
+    enable_cpu_binding\": true,\n        \"multistream_overlap_shared_expert\": true,\n\
+    \        \"multistream_dsa_preprocess\": false,\n        \"enable_flashcomm1\"\
+    : false,\n        \"enable_fused_mc2\": 0,\n        \"enable_reduce_sample\":\
+    \ false\n    }'     --kv-transfer-config '{\n        \"kv_connector\": \"MooncakeHybridConnector\"\
+    ,\n        \"kv_role\": \"kv_consumer\",\n        \"kv_port\": \"30200\",\n  \
+    \      \"engine_id\": \"decode\",\n        \"kv_connector_extra_config\": {\n\
+    \            \"prefill\": {\"dp_size\": 4, \"tp_size\": 4, \"pp_size\": 1},\n\
+    \            \"decode\": {\"dp_size\": 16, \"tp_size\": 1}\n        }\n    }'\n\
+    ```\n\n### Error\n\nAll 16 DP workers crash during startup at `profile_cudagraph_memory()`\
+    \ → `_warmup_and_capture()` phase.\n\n<details>\n<summary>Full worker traceback\
+    \ (Worker_DP6)</summary>\n\n```\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46\
+    \ [multiproc_executor.py:1070] WorkerProc hit an exception.\n(Worker_DP6_EP6 pid=70770)\
+    \ ERROR 06-11 06:14:46 [multiproc_executor.py:1070] Traceback (most recent call\
+    \ last):\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]\
+    \   File \".../vllm_ascend/worker/model_runner_v1.py\", line 4923, in _replace_gpu_model_runner_function_wrapper\n\
+    (Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070] \
+    \    yield\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]\
+    \   File \".../vllm_ascend/worker/model_runner_v1.py\", line 4777, in profile_cudagraph_memory\n\
+    (Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070] \
+    \    result = GPUModelRunner.profile_cudagraph_memory(self)\n(Worker_DP6_EP6 pid=70770)\
+    \ ERROR 06-11 06:14:46 [multiproc_executor.py:1070]   File \".../vllm/v1/worker/gpu_model_runner.py\"\
+    , line 6092, in profile_cudagraph_memory\n(Worker_DP6_EP6 pid=70770) ERROR 06-11\
+    \ 06:14:46 [multiproc_executor.py:1070]     self._warmup_and_capture(\n(Worker_DP6_EP6\
+    \ pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]   File \".../vllm/v1/worker/gpu_model_runner.py\"\
+    , line 6273, in _warmup_and_capture\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46\
+    \ [multiproc_executor.py:1070]     self._dummy_run(\n(Worker_DP6_EP6 pid=70770)\
+    \ ERROR 06-11 06:14:46 [multiproc_executor.py:1070]   File \".../vllm_ascend/worker/model_runner_v1.py\"\
+    , line 3520, in _dummy_run\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]\
+    \     outputs = self._model_forward(\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46\
+    \ [multiproc_executor.py:1070]   File \".../vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2761, in _model_forward\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46\
+    \ [multiproc_executor.py:1070]     hidden_states = run_model()\n(Worker_DP6_EP6\
+    \ pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]   File \".../vllm_ascend/compilation/acl_graph.py\"\
+    , line 206, in __call__\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]\
+    \     with torch.npu.graph(aclgraph, pool=self.graph_pool):\n(Worker_DP6_EP6 pid=70770)\
+    \ ERROR 06-11 06:14:46 [multiproc_executor.py:1070]   File \".../torch_npu/npu/graphs.py\"\
+    , line 519, in __enter__\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46 [multiproc_executor.py:1070]\
+    \     torch.npu.synchronize()\n(Worker_DP6_EP6 pid=70770) ERROR 06-11 06:14:46\
+    \ [multiproc_executor.py:1070] RuntimeError: The Inner error is reported as above.\
+    \ The process exits for this inner error, and the current working operator name\
+    \ is aclnnScatterNdUpdateV2.\n```\n\n</details>\n\n### CANN debug log\n\n<details>\n\
+    <summary>Hardware-level error from /root/ascend/log/debug/plog/</summary>\n\n\
+    ```\n# Root cause: DDR address out of range in MTE instruction\n[ERROR] RUNTIME\
+    \ PrintCoreInfo: The error from device(chipId:2, dieId:0), serial number is 212,\n\
+    \  there is an exception of fftsplus aivector error, core id is 13, error code\
+    \ = 0x800000\n[ERROR] RUNTIME PrintCoreInfo: The extend info: errcode:(0x800000,\
+    \ 0, 0)\n  errorStr: The DDR address of the MTE instruction is out of range.\n\
+    \  fixp_error0 info: 0x600002d, fixp_error1 info: 0xd9, fsmId:0, tslot:5, thread:0,\
+    \ ctxid:0, blk:3, sublk:0, subErrType:4.\n[ERROR] RUNTIME CheckSmmuFault: Get\
+    \ isSmmuFault is 1.\n\n# The failing kernel is a Compressor SuperKernel containing\
+    \ ScatterNdUpdateV2\n[ERROR] RUNTIME PrintErrorInfoForDavinciTask: [DFX_INFO]\
+    \ Aicore kernel execute failed,\n  device_id=4, stream_id=12, task_id=269, fault\
+    \ kernel_name=Compressor_5d0f45757e9591d6e00196bb7912baa5_12449\n\n# Operator-level\
+    \ error\n[ERROR] RUNTIME: rtsLaunchKernelWithHostArgs execution failed, reason=aicore\
+    \ exception\n[ERROR] ASCENDCL: aclrtLaunchKernelWithHostArgs failed, runtime result\
+    \ = 507015.\n[ERROR] OP: OpName:[aclnnScatterNdUpdateV2_6050_ScatterNdUpdateV2AiCore]\
+    \ aclrtLaunchKernelWithHostArgs failed, return: 507015\n[ERROR] OP: KernelLaunch\
+    \ failed: .../kernel/ascend910_93/scatter_nd_update_v2/ScatterNdUpdateV2_0e675ed9c31b6f8eb4fec80650b6492b.o\n\
+    [ERROR] OP: Kernel Run failed. opType: 59, ScatterNdUpdateV2\n[ERROR] OP: launch\
+    \ failed for ScatterNdUpdateV2, errno:361001.\n\n# IDEDD exception dump files\n\
+    [ERROR] IDEDD: [Dump][Exception] dump host kernel to file: .../data-dump/0/Compressor_5d0f45757e9591d6e00196bb7912baa5_12449_host.o\n\
+    [ERROR] IDEDD: [Dump][Exception] dump kernel json to file: .../data-dump/0/Compressor_5d0f45757e9591d6e00196bb7912baa5.json\n\
+    [ERROR] IDEDD: [Dump][Exception] dump kernel to file: .../data-dump/0/Compressor_5d0f45757e9591d6e00196bb7912baa5.o\n\
+    ```\n\n</details>\n\n### Key observations\n\n1. **`--enforce-eager` works fine**\
+    \ — the issue only manifests with `cudagraph_mode: FULL_DECODE_ONLY`\n2. **All\
+    \ 16 DP workers fail** at the same point (not a single-card issue)\n3. The failing\
+    \ custom kernel is **`ScatterNdUpdateV2`** (from `vllm_ascend/_cann_ops_custom/vendors/custom_transformer/`)\n\
+    4. The crash happens during **cudagraph memory profiling** (startup phase), not\
+    \ during normal inference\n5. The hardware error is **\"DDR address of the MTE\
+    \ instruction is out of range\"** with **SMMU fault**, indicating an illegal memory\
+    \ access\n6. The ScatterNdUpdateV2 op is fused into a **`Compressor` SuperKernel**\
+    \ at the time of the aicore exception\n\n### Workaround\n\nUse `--enforce-eager`\
+    \ to skip cudagraph capture entirely."
+  title_spoiler_risk: true
+expected:
+  resolution: In `vllm_ascend/worker/worker.py:determine_available_memory()`, pre-KV
+    ACLGraph memory profiling (`self.model_runner.profile_cudagraph_memory()`) executed
+    whenever `cudagraph_mode != CUDAGraphMode.NONE` — BEFORE KV caches were allocated.
+    For DeepSeek-V4 DSA compressed attention (`use_compress=True`), running that temporary
+    pre-KV capture invoked fused `aclnnScatterNdUpdateV2` without valid KV-cache backing
+    buffers, causing an NPU MTE out-of-bounds DDR write and SMMU fault (`507015`).
+    Fixed in `vllm-project/vllm-ascend#10369` by skipping only pre-KV `profile_cudagraph_memory()`
+    when `use_compress` and `model_type == 'deepseek_v4'`, preserving normal post-KV
+    ACLGraph capture and replay.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#10369
+  fix_commit: 49a1fed17ee148aa11c7a70f59ffc068dafa387b
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10322
+  url: https://github.com/vllm-project/vllm-ascend/issues/10322
+  labels:
+  - bug
+  - triaged
+  - llm-model
+  - deepseek
+  created_at: '2026-06-11T06:06:51Z'
+  closed_at: '2026-06-12T11:02:38Z'
+  asof_cutoff_utc: '2026-06-11T06:06:51Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0a79510a0433
+    vllm-project/vllm: 6e64c1bab187
+    cann/runtime: 1050c5671de4
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - cann/runtime
+  root_cause_axis: runtime
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10369
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10369
+  fixing_pr_merged_at: '2026-06-12T11:02:37Z'
+  fixing_pr_merge_shas:
+  - 49a1fed17ee148aa11c7a70f59ffc068dafa387b
+  changed_files:
+  - tests/ut/worker/a2/test_worker_multi_instance.py
+  - vllm_ascend/worker/worker.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10322.yaml
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-17642.yaml
+  upstream_eval_overlap:
+  - eval/samples/vllm-ascend-10322.yaml
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=runtime; difficulty=hard(L5); asof_cutoff_utc=2026-06-11T06:06:51Z

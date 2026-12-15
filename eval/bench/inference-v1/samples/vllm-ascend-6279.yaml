@@ -1,0 +1,74 @@
+id: vllm-ascend-6279
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/6279
+input:
+  title: '[Bug]: 910b入图使用多lora起Qwen3-32B模型，发送推理请求时选择基础模型推理，进程直接挂掉。'
+  body: '### Your current environment
+
+
+    quay.io/ascend/vllm-ascend:v0.13.0rc2
+
+
+    ### 🐛 Describe the bug
+
+
+    910b入图使用多lora起Qwen3-32B模型，发送推理请求时选择基础模型推理，进程直接挂掉。报错如下：
+
+    (EngineCore_DP0 pid=480) ERROR 01-26 08:19:45 [patch_core.py:70] RuntimeError:
+    Worker failed with error ''CUDA graph capturing detected at an inappropriate time.
+    This operation is currently disabled.'', please check the stack trace above for
+    the root cause'
+  title_spoiler_risk: false
+expected:
+  resolution: 'With multi-LoRA enabled in ACLGraph compile mode, sending a base-model
+    (non-LoRA) inference request crashed the worker because `NPUModelRunner` computed
+    `has_lora = True` whenever `self.lora_config` and `cudagraph_specialize_lora`
+    were configured rather than checking whether the current batch actually activated
+    LoRA. Fixed in vllm-project/vllm-ascend#6457 (`vllm_ascend/worker/model_runner_v1.py`):
+    pass `has_lora=activate_lora` to `self.cudagraph_dispatcher.dispatch(...)`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#6457
+  fix_commit: dc225e1bb00d0f66100cbd83550b826308162f62
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 6279
+  url: https://github.com/vllm-project/vllm-ascend/issues/6279
+  labels:
+  - bug
+  created_at: '2026-01-26T12:01:35Z'
+  closed_at: '2026-02-03T02:31:17Z'
+  asof_cutoff_utc: '2026-01-26T12:01:35Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 595b57c4d41e
+  root_cause_axis: runtime
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#6457
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/6457
+  fixing_pr_merged_at: '2026-02-02T11:31:58Z'
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=runtime; difficulty=hard; asof_cutoff_utc=2026-01-26T12:01:35Z

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""组合实验状态机：按 spec 跑多臂或顺序链，产出每臂结果与主臂读数。
+"""组合实验状态机：按 spec 跑多组对照或顺序链，产出每组结果与主组读数。
 
-它不调用模型：与搜索循环一样产出动作，驱动按 ``action.actor`` 分派。多臂按顺序
-执行（v1 不做交错），每臂有独立目标执行预算；每臂跑完后在共同的 dev/eval
+它不调用模型：与搜索循环一样产出动作，驱动按 ``action.actor`` 分派。多组按顺序
+执行（v1 不做交错），每组有独立目标执行预算；每组跑完后在共同的 dev/eval
 样本上再评一遍，得到可横向比较的读数。最终合入仍由配对门判定，本模块不把
-臂间均分差当成统计结论。
+组间均分差当成统计结论。
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ class ExperimentSession:
         self.measurements.record(action, usage)
         self.pending = None
 
-    # -- 臂的起止 -------------------------------------------------------
+    # -- 组的起止 -------------------------------------------------------
     def _start_arm(self) -> None:
         arm = self.spec.arms[self.arm_index]
         seed_text = self.spec.seed_text

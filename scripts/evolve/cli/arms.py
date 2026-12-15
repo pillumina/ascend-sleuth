@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """``experiment arms`` 命令组：组合实验的驱动入口。
 
-多臂或顺序链都在一个状态文件里：``next`` 返回 ``{arm, loop, action}``，``apply``
-按动作回写，``result`` 读每臂结果与主臂读数。最终合入仍走配对门，不在本组下
+多组对照或顺序链都在一个状态文件里：``next`` 返回 ``{arm, loop, action}``，``apply``
+按动作回写，``result`` 读每组结果与主组读数。最终合入仍走配对门，不在本组下
 结论。
 """
 
@@ -465,7 +465,7 @@ def cmd_arms_result(args: argparse.Namespace) -> int:
 
 def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     arms = experiment_subparsers.add_parser(
-        "arms", help="多臂/顺序链组合实验：init / next / apply / result")
+        "arms", help="多组对照/顺序链组合实验：init / next / apply / result")
     sub = arms.add_subparsers(dest="arms_command", required=True)
 
     init = sub.add_parser("init", help="按 spec 新建实验状态")
@@ -493,7 +493,7 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     add_action_result_args(apply_p)
     apply_p.set_defaults(func=cmd_arms_apply)
 
-    result = sub.add_parser("result", help="输出每臂结果与主臂读数")
+    result = sub.add_parser("result", help="输出每组结果与主组读数")
     result.add_argument("--state", required=True)
     result.add_argument("--root", default=None,
                         help="检出根（默认当前目录；决定搜索记录写进哪个 store）")

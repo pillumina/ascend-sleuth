@@ -1,0 +1,96 @@
+id: vllm-ascend-19176
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/19176
+input:
+  title: '[Bug]: Static kernel cache is not reused after restarting with the same
+    model'
+  body: '### Environment
+
+
+    Ascend A3, TP=16, DP=1, Model Runner V1; GLM W8A8; torch-npu 2.10.0.post4, CANN
+    9.2.0. `enable_npugraph_ex` and `enable_static_kernel` are enabled.
+
+
+    ### Reproduction
+
+
+    1. Start inference and wait for static kernel compilation to finish.
+
+    2. Stop the process, keeping `torch_compile_cache`, `static_kernel_compile_outputs`,
+    and `static_kernel_install`.
+
+    3. Start a new process with the same model, configuration, working directory,
+    and cache paths.
+
+
+    ### Observed
+
+
+    The graph cache is loaded, but previously compiled static kernels are not reliably
+    reused. A restart triggered five additional `op_compiler` invocations and created
+    five new `.run` packages, increasing startup time and disk usage. With `LOCAL_WORLD_SIZE`
+    unset, another restart skipped static kernel compilation instead of using the
+    cached kernels.
+
+
+    ### Expected
+
+
+    Restarting with unchanged model/configuration should reuse existing static kernel
+    packages without recompilation or silently skipping the feature.'
+  title_spoiler_risk: true
+expected:
+  resolution: 'After restarting a server with `enable_npugraph_ex` and `enable_static_kernel`,
+    cached static kernels were not reused because `LOCAL_WORLD_SIZE` inference and
+    static-kernel blacklist initialization ran inside `_configure_backend()`, which
+    the cached-graph loading path bypassed (causing torch_npu to skip static compilation
+    or mismatch operator selection / cache keys). Fixed in vllm-project/vllm-ascend#19177
+    (`vllm_ascend/compilation/compiler_interface.py`): move static kernel runtime
+    initialization before loading cached graphs.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#19177
+  fix_commit: 145ffa13d72ad48f8625ee08b45ed6c10bb79a3b
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 19176
+  url: https://github.com/vllm-project/vllm-ascend/issues/19176
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-10-19T08:13:36Z'
+  closed_at: '2026-10-19T12:11:15Z'
+  asof_cutoff_utc: '2026-10-19T08:13:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 9ce79dfbdedb
+  root_cause_axis: runtime
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#19177
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/19177
+  fixing_pr_merged_at: '2026-10-19T12:11:14Z'
+  changed_files:
+  - vllm_ascend/compilation/compiler_interface.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=runtime; difficulty=routine; asof_cutoff_utc=2026-10-19T08:13:36Z

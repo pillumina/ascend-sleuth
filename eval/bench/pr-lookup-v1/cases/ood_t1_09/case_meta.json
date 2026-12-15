@@ -1,0 +1,18 @@
+{
+  "case_id": "ood_t1_09",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "310P",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-05-30T09:29:03Z",
+  "target_tags": [
+    "v0.19.1rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t1_09/prompt.md",
+  "prompt_chars": 23466,
+  "redactions": [
+    "redacted 2 internal IP address(es)"
+  ]
+}

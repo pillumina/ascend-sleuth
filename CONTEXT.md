@@ -1,6 +1,6 @@
 # Ascend Sleuth 术语表
 
-本文件是项目的领域术语表（ubiquitous language）：文档、skill、issue、PR 中的用词以此为准，避免同义漂移。本表只回答"这个词是什么意思"。机制怎么运作、由谁裁决，按"你要做什么"查[权威归属表](docs/mechanism/evolution-mechanism.md)。
+本文件是项目的领域术语表（ubiquitous language）：仓库文档与 skill 里讲这些对象时用词以此为准，避免同义漂移。定位报告、issue、PR 的正文第一次提到某个对象时，先用一句读者能懂的话说明它是什么，再沿用这里的名字。本表只回答"这个词是什么意思"。机制怎么运作、由谁裁决，按"你要做什么"查[权威归属表](docs/mechanism/evolution-mechanism.md)。
 
 ## Language
 
@@ -17,7 +17,7 @@ case 与其来源 postmortem 共用的稳定标识（如 `SGL-PD-HEAP-001`）。
 _避免_：工单号、issue 编号
 
 **Groom（例行维护）**:
-维护流程（`/skill:knowledge-groom`）：把 postmortem 升格为 case、校验引用、去重、重算置信度、软退休过期 case。人工草稿按周批处理；自动化源的草稿 verification 链完整可直接升格。
+维护流程（`/knowledge-groom`）：把 postmortem 升格为 case、校验引用、去重、重算置信度、软退休过期 case。人工草稿按周批处理；自动化源的草稿 verification 链完整可直接升格。
 _避免_：整理、策展、curate
 
 **Triage Tree（分诊树）**:

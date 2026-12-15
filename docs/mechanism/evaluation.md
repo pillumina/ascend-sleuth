@@ -121,7 +121,7 @@ flowchart LR
 
 #### 3.3.1 从 GitHub issue 补诊断候选
 
-维护者缺 field 评估样本时，走 `/skill:eval-ingest` 或底层命令；先从上游 closed issue 建候选：
+维护者缺 field 评估样本时，走 `/eval-ingest` 或底层命令；先从上游 closed issue 建候选：
 
 ```bash
 python3 scripts/evolve.py sample ingest-issues --repo vllm-project/vllm-ascend \
@@ -327,7 +327,7 @@ issue 回放未命中有三种解释：路由错、缺 case、内容错。它只
 
 ### 3.8 实验编排与算法适配器
 
-实验记录有两种来源：`baseline` 是对照臂，只记录 seed/包络，不产生候选；agent 可以用 `experiment propose --draft <json>` 为任意 target 提交结构化提案（target、改动、预期、风险、回滚），由 target 的评估器决定后续验证。`--draft` 只做结构校验，不代表 target-specific 改动一定可执行。
+实验记录有两种来源：`baseline` 是对照组，只记录 seed/包络，不产生候选；agent 可以用 `experiment propose --draft <json>` 为任意 target 提交结构化提案（target、改动、预期、风险、回滚），由 target 的评估器决定后续验证。`--draft` 只做结构校验，不代表 target-specific 改动一定可执行。
 
 实验存储层分三层：`store.models` 定义事件模型，`store.ports.Backend` 定义 append/read 端口，`store.local` / `store.memory` 是默认与测试实现，`store.service.RSIStore` 只依赖端口。
 
@@ -492,11 +492,11 @@ CLI 的 `from-trace/evaluate/compare` 三组子命令由表生成；pilot 的约
 
 默认 agent heuristic 是 `select_candidate.best` + `propose.agent`；GEPA 的节点组合是 `select_candidate.pareto` + `propose.agent`。归因与选 region 先按规则，规则不确定才让 agent 补证据；agent 不能把推断写成 hard，也不做最终 gate。
 
-`propose.agent` 只是提案节点的一种实现，按 target 的 ProposalPort 生成结构化草案：先跑 `experiment request --target <t> --component <region>` 拿提示、允许路径与输出 schema，再由 agent 写 draft。`baseline` 只作对照臂，不提案。启发式 agent 提案不等于 GEPA，也不等于整条实验。
+`propose.agent` 只是提案节点的一种实现，按 target 的 ProposalPort 生成结构化草案：先跑 `experiment request --target <t> --component <region>` 拿提示、允许路径与输出 schema，再由 agent 写 draft。`baseline` 只作对照组，不提案。启发式 agent 提案不等于 GEPA，也不等于整条实验。
 
 搜索循环注册表在 `scripts/evolve/loops/registry.py`。一个搜索循环声明支持的 target、需要的样本角色、产出的动作与状态 schema；当前登记 GEPA、留一审计（LOO）、baseline 对照与 SkillOpt 快更新。另有一张只做提案者的适配器表 `scripts/evolve/algorithms/registry.py`，当前只有 `baseline`。`policy.experiment.target`/`algorithm` 选目标与提案适配器；搜索循环由 `loop` 命令组或实验描述文件（spec）选；未显式给时读 `evolution.policy.experiment.recipe`，recipe 文件在 `config/rsi/recipes/`。显式 `loop` 或 spec 覆盖 recipe。
 
-`baseline` 出现在两层：提案适配器表里的 `baseline` 生成对照 Patch；搜索循环表里的 `baseline` 是只评 seed 的对照臂。两者不互换。
+`baseline` 出现在两层：提案适配器表里的 `baseline` 生成对照 Patch；搜索循环表里的 `baseline` 是只评 seed 的对照组。两者不互换。
 
 优化目标与评估对象正交，四个 target 的当前定论：
 
@@ -541,7 +541,7 @@ python3 scripts/evolve.py loop show --loop skillopt
 python3 scripts/evolve.py experiment arms init --spec <spec.yaml> --state <state.json>
 ```
 
-`experiment arms` 支持多臂比较与顺序链。每臂使用同一批样本和独立预算，结束后在共同 dev/eval 样本上复评。主臂（进入最终判定的臂）在 spec 里预先声明；未声明时取第一个搜索臂，没有搜索臂时取第一个对照臂，最终合入仍走配对门。搜索循环内的接受与拒绝写决策记录（`<state>.decisions.jsonl`），不是 `Conclusion`。
+`experiment arms` 支持多组对照与顺序链。每组使用同一批样本和独立预算，结束后在共同 dev/eval 样本上复评。主组（进入最终判定的组）在 spec 里预先声明；未声明时取第一个搜索组，没有搜索组时取第一个对照组，最终合入仍走配对门。搜索循环内的接受与拒绝写决策记录（`<state>.decisions.jsonl`），不是 `Conclusion`。
 
 ## 4 边界与失败模式
 

@@ -1,0 +1,745 @@
+[
+  {
+    "id": "DEV-D1-01",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "hccl_test_compile_and_bandwidth_bench",
+    "style": "short_direct_howto",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "hccl_test 单机和多机带宽压测怎么编译、怎么跑，输出的带宽口径怎么看？"
+  },
+  {
+    "id": "DEV-D1-02",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "ascend_dmi_checkup_and_error_100011",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "310P"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "刚上架一台 A2 八卡机，想拿 ascend-dmi 给机器做个开局全套体检（带宽、P2P、算力、软硬件兼容性都过一遍），常用命令咋敲？顺便问下跑 AICORE 压测直接报错误码 100011 是踩了啥坑？"
+  },
+  {
+    "id": "DEV-D1-03",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "profiler_levels_aicore_pmu_and_export",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "torch_npu.profiler 和 msprof 的 Level 0/1/2、AICORE PMU 指标和 DB/JSON 导出怎么配？"
+  },
+  {
+    "id": "DEV-D1-04",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msmodelslim_w8a8_w4a8_to_vllm_ascend",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "想用 msModelSlim 对大模型做带离群值平滑的 W8A8 和 W4A8 量化，再直接喂给 vLLM-Ascend 推理部署。从 modelslim_v1 的量化流程与平滑算法选型、AscendV1 导出文件结构，到 vLLM-Ascend 的加载与算子派发链路，整套机制和关键约束是怎样的？"
+  },
+  {
+    "id": "DEV-D1-05",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "hccn_tool_roce_cqe_host_diagnostics",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "多机训练 plog 报 EI0013 / ROCE CQE ERROR（HCCL_E_REMOTE），怀疑底层 RoCE 参数面链路或证书配置出了问题。在宿主机上怎么用 hccn_tool 系统排查光模块、link 状态、丢包计数、IP/网关连通性和 TLS 配置？"
+  },
+  {
+    "id": "DEV-D1-06",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "npu_smi_ecc_reset_container_traps",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3",
+      "BMC"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们在 A2 八卡机的普通训练容器里发现 2 号卡报了 HBM 多比特 ECC 错误。我打算直接在容器里先执行 npu-smi clear -t ecc-info -i 2 把 ECC 清零，再执行 npu-smi set -t reset -i 2 -c 0 单独热复位 2 号卡（顺便查下温度、功耗和拓扑），这样不会影响同机其他 7 张卡上别人的训练任务，对吧？"
+  },
+  {
+    "id": "DEV-D1-07",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "ascend_deployer_offline_upgrade_rollback",
+    "style": "version_migration_check",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们要给一批完全断网的 A2/A3 集群，用 ascend-deployer 从旧版驱动固件 + CANN 8.2/8.3 离线一键升级到新版驱动固件 + CANN 8.5.0+/9.x，同时也要评估新机离线首装和升级异常时的回滚方案。完整流程、关键命令参数以及跨 8.5.0 版本的迁移/回滚注意事项有哪些？"
+  },
+  {
+    "id": "DEV-D1-08",
+    "split": "dev",
+    "domain": "D1_tools_ops_profiling",
+    "subtopic": "msprof_analyze_cluster_slow_rank_triage",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A2",
+      "A3",
+      "generic"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们 32 卡训练吞吐突然掉了 15%，刚采完一批 profiling 想用 msprof-analyze 查慢卡、拆解 Step 耗时并跑一下 Advisor 自动诊断，结果跑起来一堆 rank 被跳过、通信分析也没数据，也不知道该用哪个子命令、传哪层目录，该怎么排查和跑通？"
+  },
+  {
+    "id": "DEV-D2-01",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "legacy_v073rc1_cann80_800t_vs_800i_a2",
+    "style": "version_migration_check",
+    "hardware": [
+      "A2"
+    ],
+    "era": "early",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "手头同时有老批次的 Atlas 800T A2 和 Atlas 800I A2，打算按 2025 年 3 月刚出的 vllm-ascend v0.7.3rc1 + CANN 8.0.0 这套早期栈建环境，帮我核对下这两种机型的硬件规格差异以及 v0.7.3rc1 官方镜像与依赖链的避坑点。"
+  },
+  {
+    "id": "DEV-D2-02",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "atlas_300i_duo_310p_vllm_ascend_boundaries",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "310P"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "机房有几张 Atlas 300I Duo（310P），我打算直接拉最新的 vllm-ascend 默认镜像，开 BF16 和 W4A8 量化再配个 1P1D PD 分离跑 Qwen3-32B，顺便装上 triton-ascend 加速，这套方案能直接上吗？"
+  },
+  {
+    "id": "DEV-D2-03",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "atlas_300i_a2_pcie_vs_800i_a2_module_deploy",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "同属 Atlas A2（910B）生态，在通用服务器上插 Atlas 300I A2 PCIe 推理标卡，和直接买 Atlas 800I A2 模组整机，除了形态外在单卡规格、卡间/跨机互联上有什么实质区别？落到 vllm-ascend 部署（镜像选型、大规模 EP、PD 分离/KV Pool 协议）时哪些能共用、哪些会踩硬件限制？"
+  },
+  {
+    "id": "DEV-D2-04",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "four_node_800i_a2_v0300rc1_1p1d_deepseek_v41",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "哥们，手头 4 台 800I A2（64G×8）打算拿 vllm-ascend v0.30.0rc1 拉一套 1P1D 分离的 DeepSeek-V4.1-Flash，官方这版配套的镜像栈（CANN/torch_npu/Mooncake）是啥？4 机跑 W8A8 时 P 和 D 的 DP/TP 并行该怎么拆、启动脚本里哪些核心参数别配反了？"
+  },
+  {
+    "id": "DEV-D2-05",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "openeuler_2203_vs_2403_image_selection_adaptation",
+    "style": "short_direct_howto",
+    "hardware": [
+      "generic"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "昇腾 CANN 和 vllm-ascend 容器镜像该选 openEuler 22.03 还是 24.03？切到 24.03 有哪些 OS 适配坑？"
+  },
+  {
+    "id": "DEV-D2-06",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "atlas_350_950pr_vs_650e_950dt_a5_fp8_mxfp",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "昇腾 950 这一代里，Atlas 350（950PR 加速卡）和 Atlas 650E（950DT 整机）在硬件定位、HBM 容量/带宽和互联规格上怎么分工？另外在 vllm-ascend 的 A5 镜像里直接跑社区原生 FP8 / MXFP 权重时，fp8_mode 的 mxfp8 和 native 两种模式分别怎么工作、有哪些硬限制？"
+  },
+  {
+    "id": "DEV-D2-07",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "vllm_ascend_legacy_envs_to_additional_config_migration",
+    "style": "version_migration_check",
+    "hardware": [
+      "generic"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "老集群的 vllm-ascend 启动脚本里配了一堆 VLLM_ASCEND_ENABLE_NZ、VLLM_ASCEND_ENABLE_MLAPO、VLLM_ASCEND_ENABLE_FUSED_MC2、VLLM_ASCEND_ENABLE_FLASHCOMM1 和 VLLM_ASCEND_ENABLE_CONTEXT_PARALLEL，升到最新版之后怎么对应迁到 --additional-config？哪些已经彻底删了、哪些还生效？"
+  },
+  {
+    "id": "DEV-D2-08",
+    "split": "dev",
+    "domain": "D2_deploy_config_versions",
+    "subtopic": "mindie_motor_vllm_ascend_pd_coordinator_controller",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我想把 MindIE-Motor 接到 vllm-ascend 上做生产级 PD 分离，Coordinator 和 Controller 怎么配？"
+  },
+  {
+    "id": "DEV-D3-01",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "aclgraph_piecewise_vs_full_decode_vs_eager",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在 vllm-ascend 中，ACLGraph 的分段图（PIECEWISE）、FULL_DECODE_ONLY 与 Eager（NONE）模式在捕获和回放机理上有什么本质区别？FULL 模式下动态注意力参数是如何安全更新的，为什么 PIECEWISE 更容易触发流/SQCQ 资源耗尽，不同注意力后端和模型结构的适用边界是什么？"
+  },
+  {
+    "id": "DEV-D3-02",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "moe_mc2_dispatch_combine_v2_a2_vs_a3",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "请深入拆解昇腾 MoE MC2 通算融合算子（MoeDistributeDispatchV2 / CombineV2）相比传统 AllToAllV 的底层融合与双缓冲同步机理，以及在 Atlas A2 与 Atlas A3 上算子路径和 vllm-ascend 路由触发前提、回退策略有哪些核心差异？"
+  },
+  {
+    "id": "DEV-D3-03",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "mooncake_hixl_zero_copy_kv_transfer",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "兄弟们问下，昇腾上跑 Mooncake TransferEngine/Store 做 PD 分离或 KV 池化，编译时开 -DUSE_ASCEND_DIRECT=ON 到底切到了哪套传输后端？它底层配合 HIXL 是怎么实现 NPU HBM 零拷贝直传的，走 HCCS/RoCE/FabricMem 有哪些内存对齐和版本坑？"
+  },
+  {
+    "id": "DEV-D3-04",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "hccl_op_expansion_mode_buffsize_aiv_deadlock",
+    "style": "short_direct_howto",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "HCCL_OP_EXPANSION_MODE 的 AI_CPU/AIV/HOST_TS 有啥区别？多通信域开 AIV 为啥会死锁，HCCL_BUFFSIZE 显存怎么算？"
+  },
+  {
+    "id": "DEV-D3-05",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "flashcomm1_sp_moe_and_multistream_overlap",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "佬们请教下，vllm-ascend 里开 enable_flashcomm1（SP MoE）和 multistream_overlap_shared_expert 分别是咋做通算与多流掩盖的？上游的双批掩盖 --enable-dbo 在昇腾上能直接开吗，这几个开关有啥限制和互斥坑？"
+  },
+  {
+    "id": "DEV-D3-06",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "eplb_online_rebalance_limits_and_redlines",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们打算在 Atlas A2 集群给 MoE 服务上线 EPLB：准备配 num_redundant_experts=16、把 use_async 设为 false 做同步重排，再打开 enable_force_eplb 和 log_balancedness 上线保稳；现在 D 节点每 DIE 有 16 个专家、并发负载只有几十 token，这套方案能把 TPOT 压下来吗？"
+  },
+  {
+    "id": "DEV-D3-07",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "cann_driver_svm_halmemcreate_2mb_compound_page",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5",
+      "generic"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在昇腾 CANN Driver/Runtime 栈里，上层调用 aclrtMallocPhysical / rtMallocPhysical 走到驱动 halMemCreate 时，SVM VMM 是如何进行虚拟/物理内存解耦、页粒度判定以及内核态 2MB 大页/复合页（compound page）分配与释放管理的？像 vllm-ascend Sleep Mode 的内存池为什么依赖这套机制？"
+  },
+  {
+    "id": "DEV-D3-08",
+    "split": "dev",
+    "domain": "D3_arch_mechanics",
+    "subtopic": "deepseek_v41_engram_cpu_offload_uva_buffers",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "DeepSeek-V4.1 Engram CPU Offload 和 dp_shared_memory 咋配？HostUvaBuffer/SharedUvaBuffer 啥区别？"
+  },
+  {
+    "id": "DEV-D4-01",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "cann_rt_error_507011_507033_507034",
+    "style": "short_direct_howto",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "CANN 报错 507011、507033、507034 精确含义有什么区别？分别从哪排查？"
+  },
+  {
+    "id": "DEV-D4-02",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "hccl_ei0004_ei0016_tls_and_heartbeat_abnormal",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "多机昇腾集群拉起分布式训练和压测时，plog 里陆续遇到 HCCL 报 EI0004、EI0016（提示 Value Disable for config \"tls\" is invalid / All ranks are consistent），还有算子执行阶段报 [TaskExecStage][HeartbeatAbnormal]。这三类告警分别是在什么阶段触发的？怎么用具体命令定位根因并处理？"
+  },
+  {
+    "id": "DEV-D4-03",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "host_pinned_mem_207001_el0018_buddyinfo_fragmentation",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在昇腾服务器上跑 vLLM-Ascend 推理服务，worker 启动或运行中报错 `NPU function error: aclrtMallocHostWithCfg, error code is 207001`，同时 plog 打印 `EL0018 Resource_Error_Insufficient_Host_Memory` 和驱动 `halMemCreate` / `rtsMallocHost` 失败（`driver error: out of memory`）。但查宿主机 `free -g` 还有几百 GB 空闲、`dmesg` 没 OOM killer、`npu-smi info` 每张卡也都是 OK。底层根因是什么？怎么通过 `/proc/buddyinfo` 确认并在宿主机上恢复？"
+  },
+  {
+    "id": "DEV-D4-04",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "chip_fault_0x80e01801_hbm_uce_and_0x80f78009_cross_gen",
+    "style": "short_direct_howto",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "芯片故障码 0x80E01801 和 0x80F78009 在 A2/A3/950 上含义与快恢处置有何差异？"
+  },
+  {
+    "id": "DEV-D4-05",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "docker_visible_devices_logical_id_ee2002_trap",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我在一台 8 卡昇腾宿主机上启 Docker 容器时只挂载了后 4 张卡 `/dev/davinci4`、`/dev/davinci5`、`/dev/davinci6`、`/dev/davinci7`，进容器后为了对应这 4 张卡就配了 `export ASCEND_RT_VISIBLE_DEVICES=4,5,6,7`，结果程序一初始化就报 `ErrorCode=EE2002` 说环境变量非法、期望范围 `[0, 4)`。这是驱动或 Docker 挂载漏了什么导致卡号识别错乱了吗？怎么改才能让 CANN Runtime 正确认到 4,5,6,7 这四个编号？"
+  },
+  {
+    "id": "DEV-D4-06",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "aclgraph_ee1023_sqcq_stream_event_notify_limits",
+    "style": "diagnostic_error_code",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在昇腾上用 vLLM-Ascend 开启 ACLGraph（特别是 PIECEWISE 或 FULL_AND_PIECEWISE 模式）做图捕获和回放时，经常撞 `Resource_Error(EE1023)`（比如 `Alloc Stream resource failed` / `Build SQ/CQ failed` 或 Notify/Event/异步拷贝队列资源不足）。怎么根据 plog 里的 `retCode` 快速区分到底是哪类硬件调度资源耗尽？各代芯片的 SQ/CQ、Stream、Event、Notify 资源上限是多少？有哪些排查和规避手段？"
+  },
+  {
+    "id": "DEV-D4-07",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "openubmc_thermal_power_sensor_event_oob_triage",
+    "style": "colloquial_slang",
+    "hardware": [
+      "BMC"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "机房有台昇腾机器跑着跑着老是掉算力怀疑单板过温降频，或者 PSU 供电抽风。在带外 openUBMC 里，怎么配合 event_mgmt、sensor_mgmt、thermal_mgmt、power_mgmt 这四个组件顺藤摸瓜，把当前告警、门限传感器、风扇/液冷调速策略和电源状态/黑匣子一次性查透？"
+  },
+  {
+    "id": "DEV-D4-08",
+    "split": "dev",
+    "domain": "D4_errors_hw_os_bmc",
+    "subtopic": "linux_os_iommu_numa_thp_ulimit_kernel_triage",
+    "style": "underspecified_triage",
+    "hardware": [
+      "generic",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们新上架一批昇腾 Linux 节点跑大模型训推，NPU 卡本身健康状态都是 OK，但压测发现卡间 P2P 带宽上不去、推理延迟 P99 抖动很大、存 Checkpoint 时偶发卡顿，容器里还偶尔报 host 内存申请失败或者新机器装驱动编不过。怀疑是 OS 系统层配置踩坑了，该先核对哪些关键信息、重点排查哪些 Linux 系统层配置？"
+  },
+  {
+    "id": "DEV-D5-01",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "bisheng_ascendc_kernel_compilation",
+    "style": "short_direct_howto",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "用毕昇编译器（bisheng）编 Ascend C 的 .asc 核函数基本命令怎么写？架构标志和常用选项怎么选？"
+  },
+  {
+    "id": "DEV-D5-02",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "triton_ascend_arch_constraints_debug",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "triton-ascend 在昇腾 NPU 上是如何将 Triton IR 编译落到设备二进制的？把 GPU Triton 算子迁到昇腾时最常踩哪些核心编程约束，遇到编译或精度问题一般怎么调试定位？"
+  },
+  {
+    "id": "DEV-D5-03",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "ocp_mxfp_dynamic_mx_quant_layout",
+    "style": "architecture_deepdive",
+    "hardware": [
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "在 A5 和 vllm-ascend 中落地 OCP MXFP8 / MXFP4（E8M0 shared scale）量化时，torch_npu.npu_dynamic_mx_quant 返回的 y 和 mxscale 在 dtype 与布局上有什么特殊约定，对接 npu_quant_matmul 时权重和 scale 又该如何排布？"
+  },
+  {
+    "id": "DEV-D5-04",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "pytorch_op_chip_support_and_aclnn_chain",
+    "style": "short_direct_howto",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "怎么在源码里查某个 PyTorch 算子在 310P / 910B / A3 上支不支持，以及它底层走了哪个 aclnn 算子？"
+  },
+  {
+    "id": "DEV-D5-05",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "atb_vs_ops_transformer_evolution",
+    "style": "version_migration_check",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "昇腾推理生态里同时存在 ATB（cann/ascend-transformer-boost）和 cann/ops-transformer，两者在定位和调用机制上有什么区别，从 310P/A2/A3 迁移到 A5 时推理侧（如 vllm-ascend）的演进方向是什么？"
+  },
+  {
+    "id": "DEV-D5-06",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "fractal_nz_layout_and_vllm_ascend_nz_config",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "310P",
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "新版 vllm-ascend 跑 BF16 模型时配 export VLLM_ASCEND_ENABLE_NZ=1 根本没效果，是不是已经彻底废弃 Fractal_NZ 全走 ND 了？NZ 相比 ND 在内存排布和矩阵算子上到底有什么收益？"
+  },
+  {
+    "id": "DEV-D5-07",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "amct_vs_msmodelslim_quant_workflows",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "昇腾这边做模型量化既有 cann/amct 又有 Ascend/msmodelslim，这两套工具定位到底咋区分，各自拿来量化大模型的典型工作流和交付产物有啥不同？"
+  },
+  {
+    "id": "DEV-D5-08",
+    "split": "dev",
+    "domain": "D5_kernels_compiler_quant",
+    "subtopic": "linear_attention_gla_kda_gdn_npu_adaptation",
+    "style": "colloquial_slang",
+    "hardware": [
+      "A2",
+      "A3",
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "像 GLA、KDA、GDN 这类线性注意力在昇腾 NPU 上到底是怎么做算子适配的？上游 flash-linear-attention 和 flash-linear-attention-npu 两条实现路径各自是怎么落地的？"
+  },
+  {
+    "id": "DEV-D6-01",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "a2_kv_pool_hccs_empty_ipc_key_put_stall",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A2"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": "gh_va_18804",
+    "prompt": "我们在 4 台 Atlas 800T A2（每机 8×910B3，HDK 26.0.rc1，CANN 9.2.0，`vllm-ascend v0.30.0rc2`，`mooncake-transfer-engine-npu 0.3.11.post1`）上做 GLM-5.3-Flash-w8a8 的 PD 分离 + Mooncake KV Pool（`MultiConnector` = `MooncakeConnectorV2(use_ascend_direct: true)` + `AscendStoreConnector(backend: mooncake, use_layerwise: false)`，Master 512GB 内存池 `eviction_high_watermark_ratio=0.9`、`default_kv_lease_ttl=11000`）。\n\n压测 96k 长前缀命中时，Master 内存只用到 314.44GB / 512GB（还有 38% 空闲、零告警零驱逐），但 P1 和 P0 两个 Prefill 引擎间隔 26 秒相继卡死，日志里持续打：\n```text\nERROR 10-15 02:36:50 [mooncake_backend.py:448] Failed to put 2 keys out of 2. error_codes=[-1]. Check memory and store capacity.\nWARNING [shm_broadcast.py:801] No available shared memory broadcast block found in 60 seconds\n```\n随后 P0 设备侧出现 `ProcessGroupHCCL` ALLGATHER/REDUCE_SCATTER dispatch timeout 风暴，但 `ShowDfxInfo` 显示 NPU 任务队列为空（`isValid=0`）。抓到同秒的 `debug/plog` 和 `run/plog` 发现如下报错链：\n```text\n[HIXL] Connect start: local P1:20761 -> remote P1:20202 (EndpointMatcher: \"same-instance falls back to device hccs\", handler=DIRECT)\n[ERROR] DRV: [devmm_svm.c:1898] halShmemOpenHandleByDevId <errno:0, 0> Invalid input. (str_len=0; vptr=0xfff38402e7c0)\n[ERROR] RUNTIME: [npu_driver.cc:591] OpenIpcMem: Call driver api failed, drvRetCode=3, name=, drvDevId=4.\n[ERROR] RUNTIME: [api_c_memory.cc:875] rtsIpcMemImportByKey: ErrCode=107000, desc=[driver error:invalid value]\n[ERROR] ... HcommProxy::ChannelCreate fail -> [Channel] Create failed (protocol=hccs, devPhyId=4 <-> devPhyId=5)\n```\n请帮忙定位：\n1. 池子还有 38% 空闲，为什么 `mooncake_backend.py` 报 `error_codes=[-1]. Check memory and store capacity`？\n2. `str_len=0`、`107000`、HCCS 建链失败以及整个 Prefill 引擎卡死的根因是什么？\n3. 在 800T A2 上应该怎么配环境变量和超时参数来彻底绕开并稳定运行？"
+  },
+  {
+    "id": "DEV-D6-02",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "mooncake_a3_hccs_host_segment_remotebuffer_fabricmem",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": "gh_eco_mooncake_4872",
+    "prompt": "Atlas 800I A3 超节点（CANN 9.2.0，vLLM 0.30.0，机间走 HCCS 无 RoCE 交换机）做 PD 分离，用 Mooncake Ascend Direct 跨机传输 KV 时，Host 侧 24GB global segment 发起单边 `put` 报错，而 `mem type:device` 的 KV buffer 正常：\n```text\n[hccl_one_sided_conn.cc:407] GetTransInfo: Can't find remoteBuffer by key[0x12e480060000][8192]\n[hccl_one_sided_service.cc:1242] InitAicpuTilingDataBuf: hcclRet -> 1\n[exception_handler.cc:24] HcclBatchPut: AICPU launch failed, code: 1\n[comm_channel.cc:469] operator(): ErrorNo: 103900 Failed to invoke DlHcclBatchPut, hccl_result = 1\n[adxl_engine_impl.cc:286] TransferSync: ErrorNo: 103900 Failed to TransferSync, operation:write, op_descs size:12, timeout:33064 ms\n```\n日志里可以看到注册的 24GB 都是 `mem type:host`（包括 prefill 自己的 host segment `0x12f0c0000000` 和 decode 的 `0x12e440000000`/`0x12e480000000`），且设置 `ASCEND_AUTO_CONNECT=1` 报错不变。\n我们怀疑是因为当前构建没合入 PR #4363（commit `02bb6b1`），导致 `registerLocalMemory()` 丢弃了 `remote_accessible` 参数、把 host segment 注册成了 local-only。请问：\n1. 这个对 PR #4363 的推断对不对？`MemDesc` 里 `remote_accessible` 实际是怎么映射的？\n2. 在 A3 纯 HCCS 场景下，Host 24GB global segment 做跨机 D2RH/RH2D 应该怎么配才正确？为什么老版本切换 HIXL 前能走通，现在不行了？"
+  },
+  {
+    "id": "DEV-D6-03",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "hccl_a5_dpu_batchsendrecv_recv_wqe_overflow_drain",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A5"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": "2026-11-14T14:00:00Z",
+    "source_bundle": "gc_hccl_968",
+    "prompt": "在 A5 1825 POD（CANN 9.2.2）上做跨超节点 8+8 测试，走 Host 网卡 RoCE 跑 `batchsendrecv_test`：\n```bash\nmpirun ... -np 8 --map-by ppr:1:node /usr/local/Ascend/cann-9.2.2/tools/hccl_test/bin/batchsendrecv_test -p 1 -b 512 -e 16g -f 2 -n 20 -w 10 -d fp32 -a aicpu_ts\n```\n512B 到 1GB 全部 success，超过 1GB 后报错 `retcode: 507001`，plog 关键日志如下：\n```text\n[INFO] HCCL(85709,batchsendrecv_test) [ins_temp_batch_send_recv_dpu.cc:221] [85740][InsTempBatchSendRecvDpu] [DPUKernelRun] my rank is [8], send rank is [7].\n[INFO] HCCL(85709,batchsendrecv_test) [cpu_primitives_c_adpt.cc:633] [85740][HcommChannelNotifyRecordOnThread] START. thread[0x0], channel[0xaaab09da2460], remoteNotifyIdx[0].\n[ERROR] HCCL(85709,batchsendrecv_test) [host_cpu_roce_channel.cc:869] [85740][HostCpuRoceChannel][NotifyRecord] ibv_post_send failed. ret:5, badWr->wr_id[0], badWr->sg_list->addr[19792486465536], badWr->wr.rdma.remote_addr[19792486465536], badWr->wr.ud.remote_qpn[34304], wqeNums_[0]=2047, qp_state[0] = [3]\n[ERROR] HCCL(85709,batchsendrecv_test) [ins_temp_batch_send_recv_dpu.cc:234] [85740][DPUKernelRun]call trace: hcclRet -> 19\n[ERROR] HCCL(85709,batchsendrecv_test) [kernel_launch.cc:42] [85740]Template[InsTempBatchSendRecvDpu] DPUKernelRun failed\n[ERROR] RUNTIME(85709,batchsendrecv_test) [task_recycle_cqrpt_base.cc:91] Task run failed, stream_id=61, pos=1355, task_sn=2021, sqe_type=7(notify wait), errType=0x20(sq sw status error), sqSwStatus=0x223.\n[ERROR] HCCL(85709,batchsendrecv_test) [dpuTaskException.cc:223] Task run failed, opIndex[657], algTag[BatchSendRecv_10.129.107.90_64000_0_1794628664527479_DpuBatchSendRecvSoleMesh_host], count[536870912], dataType[DataType::FP32]\n```\n结合 `cann/hccl` 和 `cann/hcomm` 当前源码，请定位为什么会在大数据量多轮迭代后稳定复现 `wqeNums_[0]=2047` 和 `ibv_post_send failed. ret:5`，具体问题出在哪个文件哪个分支，应该怎么修改源码修复？"
+  },
+  {
+    "id": "DEV-D6-04",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "op_plugin_npu_fusion_attention_npugraph_107025_sync",
+    "style": "real_issue_verbatim",
+    "hardware": [
+      "A2"
+    ],
+    "era": "mid",
+    "asof_cutoff_utc": null,
+    "source_bundle": "gh_eco_op_plugin_8",
+    "prompt": "在单卡 Ascend 910B3（CANN 9.1.0，驱动 25.5.6，`torch 2.10.0+cpu`，`torch_npu 2.10.0.post4`，`TASK_QUEUE_ENABLE=1`，`allow_internal_format=False`，`jit_compile=False`）上，使用原生 `torch.npu.NPUGraph` 捕获 `torch_npu.npu_fusion_attention` 时（`keep_prob=1.0`，`gen_mask_parallel=False`），默认 `sync=False` 必现报错 `107025`，但把 `sync` 改成 `True` 后捕获、重放与精度校验（对 eager `max_abs_diff=0`）全部通过。最小复现代码如下：\n```python\ndef compute():\n    return torch_npu.npu_fusion_attention(\n        q, k, v, head_num=20, input_layout=\"BNSD\",\n        atten_mask=blocked, scale=0.125, keep_prob=1.0,\n        pre_tockens=128, next_tockens=128, sparse_mode=0,\n        gen_mask_parallel=False, sync=sync,\n    )[0]\n\ngraph = torch.npu.NPUGraph()\nwith torch.npu.graph(graph):\n    actual = compute()\n```\n`sync=False` 时捕获结束阶段报错：\n```text\ncapture_end ... AclmdlRICaptureEnd ... error code is 107025\nThe type of the task is not event record nor capture record,\nstream_id=12, task_id=0, task_type=3 (EVENT_WAIT).\nrtStreamEndCapture execution failed, reason=capture model contains a stream\nthat was not joined to the original stream\n```\n请问：这个 `107025` 是 Runtime 的固有限制，还是 `op-plugin` 算子实现的 bug？具体源码根因是什么，业务侧规避方案和算子侧修复方案分别是什么？"
+  },
+  {
+    "id": "DEV-D6-05",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "wrong_premise_a2_hccl_aicpu_and_fabricmem_tb_unit",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "A2",
+      "A3"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "我们在 800I A2 上把 HCCL_OP_EXPANSION_MODE 设成 AI_CPU 来绕开 AIV 编图卡死，另外 Mooncake 配置里 fabric_memory.max_capacity='1' 只有 1GB 太小了我们想改成 512，这样改对吗？"
+  },
+  {
+    "id": "DEV-D6-06",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "wrong_premise_argmaxwithvalue_and_310p_dtype_auto",
+    "style": "wrong_premise_trap",
+    "hardware": [
+      "310P",
+      "A2"
+    ],
+    "era": "cross_era",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "看到 Qwen3 profiling 里 ArgMaxWithValue 占了 7ms，训练不用算准确率能不能直接删掉省时间？另外 310P 上 dtype='auto' 是不是会自动帮我切回 FP16 避开 BF16 报错？"
+  },
+  {
+    "id": "DEV-D6-07",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "underspecified_910b_glm51_no_available_memory_cache_blocks",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A2"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "2机16卡 910B 跑 GLM-5.1 启动报 ValueError: No available memory for the cache blocks，直接给个能跑的参数"
+  },
+  {
+    "id": "DEV-D6-08",
+    "split": "dev",
+    "domain": "D6_real_issues_traps_triage",
+    "subtopic": "underspecified_a3_moe_decode_tpot_eplb_preconditions",
+    "style": "underspecified_triage",
+    "hardware": [
+      "A3"
+    ],
+    "era": "latest",
+    "asof_cutoff_utc": null,
+    "source_bundle": null,
+    "prompt": "16 卡 A3 跑 MoE 大模型 decode TPOT 很慢，同事建议马上开 EPLB 负载均衡，我现在该直接开吗？"
+  }
+]

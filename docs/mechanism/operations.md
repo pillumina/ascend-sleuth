@@ -35,7 +35,7 @@
 | 每周批审收尾的检查 | 系统自动 | 知识库的覆盖缺口与结构问题 |
 | 深度轮（全库观测） | 人显式要求 | 跨轮聚合：归因聚类、容量、重跑未做的条目、指标漂移 |
 
-内容流程收尾只执行 `evolve-check`，它只记录信号，不产 EV 卡、不跑实验、不跑验证门。只有用户显式发起深度全库体检时，才走 `/skill:self-evolve`；深度轮只归类候选，不自动执行实验。
+内容流程收尾只执行 `evolve-check`，它只记录信号，不产 EV 卡、不跑实验、不跑验证门。只有用户显式发起深度全库体检时，才走 `/self-evolve`；深度轮只归类候选，不自动执行实验。
 
 部署可以声明演进角色：`sleuth.config.yaml` 的 `evolution.role`，读端 `scripts/evolve_mode.py`。`maintainer` 先落信号，行为质量进实验、内容缺口进 ingest，不自动产 EV 卡；`signal-only` 只落信号、不跑实验；`off` 只留一条跳过记录。只做内容沉淀的下游部署用 `signal-only`：本地卡号会与上游号段重号，冲突无法机械解决。
 
@@ -102,16 +102,16 @@
 
 | 动作 | 入口 |
 |---|---|
-| 批处理、升格、去重、结算、算分、退休 | `/skill:knowledge-groom` |
+| 批处理、升格、去重、结算、算分、退休 | `/knowledge-groom` |
 | 组装本期读数 | `python3 scripts/metrics_snapshot.py --kind live`，人复核后写 `metrics/timeline.d/` |
 | 产出现场读数 | `python3 scripts/metrics_field.py --apply`，写 `metrics/field.d/<部署>-<时间>.yaml` 并随 PR 提交 |
-| 批量拉取上游 issue | `/skill:issue-ingest` |
-| 补 issue 评测样本 | `/skill:eval-ingest`（底层 `sample ingest-issues`；补答案用 `sample set-answer`，审候选用 `sample review`） |
+| 批量拉取上游 issue | `/issue-ingest` |
+| 补 issue 评测样本 | `/eval-ingest`（底层 `sample ingest-issues`；补答案用 `sample set-answer`，审候选用 `sample review`） |
 | 跑一次体检 | `python3 scripts/evolution_health.py` |
 | 评审一项改进 | `python3 scripts/ev_measure.py <卡号> --run --record`（PASS 写进卡的 `measure_evidence`；会改 tracked 卡，在 worktree 里跑并随 PR 提交） |
 | 查看算法适配器 | `python3 scripts/evolve.py experiment list`；按 target 解析用 `experiment resolve --target skill` |
 | 查看搜索循环 | `python3 scripts/evolve.py loop list`；`loop show --loop <搜索循环名>` |
-| 跑搜索循环或多臂实验 | `loop init/next/apply/result`；`experiment arms init/next/apply/result` |
+| 跑搜索循环或多组对照实验 | `loop init/next/apply/result`；`experiment arms init/next/apply/result` |
 | 看完整 metrics 体检 | `python3 scripts/evolve.py health --json`（只读；`--check` 有 fail 退出 1，broken 退出 2；不带 `--check` 的读数命令仍退出 0，与 `metrics_health.py` 一致） |
 | 记录一个 baseline 提案 | `python3 scripts/evolve.py experiment propose --target skill --component <组件> --summary <一句话>`（只写本地实验记录，不跑模型、不合入） |
 | 查看本地实验记录 | `python3 scripts/evolve.py experiment records --limit 10` |
@@ -124,7 +124,7 @@
 | 源码访问效率 | `python3 scripts/evolve.py source-usage from-trace/evaluate/compare`；只读 trace/usage，不下载源码 |
 | 实验多源计划 | `python3 scripts/evolve.py rsi plan`（trace/metrics/replay → 归因/region/实验 spec）；`--replay .s2-replay` 读 issue 回放结果失败；`rsi status` 读回；agent 回写用 `rsi attribute/select --state <plan> --file <json>` |
 | holdout 隔离 | issue/issue 回放导入与手工 sample 新建/复核/升格都按 `eval/holdout.yaml` 的 issue 号拒绝；不把封存样本吸进候选池 |
-| 全库观测轮 | `/skill:self-evolve` |
+| 全库观测轮 | `/self-evolve` |
 
 只跑新增样本，不每周跑全量；判定那一次才跑全量。读数包含六项：可评样本数、最近一次全量回放的命中率、单次回放成本、距上次收尾检查的天数、未执行的检查命令数、内容体检的越界项。没测过的项写「未测」，不补零。
 
@@ -142,7 +142,7 @@ metrics 的消费分三步。诊断只写本地 trace；`trace_entry_activity.py
 
 读 `gates.yaml` 的 `freshness` 判断 live/structural 是否过期。过期或不可用会进 `next_actions`，提醒先跑 `trace_entry_activity --apply` 与 `metrics_snapshot`，不把旧读数当现状。
 
-维护者入口收敛到 `/skill:self-evolve`；skill 先调 `evolve run`，再按 `next_actions` 分支：
+维护者入口收敛到 `/self-evolve`；skill 先调 `evolve run`，再按 `next_actions` 分支：
 
 ```mermaid
 flowchart TD

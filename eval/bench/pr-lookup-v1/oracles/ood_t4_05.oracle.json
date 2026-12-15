@@ -1,0 +1,43 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t4_05",
+  "split": "ood",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "pd",
+  "hardware": "A2/A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-06-16T06:47:56Z",
+  "target_tags": [
+    "v0.18.0"
+  ],
+  "expected_status": "CROSS_REPO_ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "kvcache-ai/Mooncake",
+      "pr": 1624,
+      "sha": "834c416097c5669c711837738dec04508492152c",
+      "merged_at_utc": "2026-03-09T11:40:09Z",
+      "subject": "remove target segment desc cache when disconnect (#1624)",
+      "lag_days": 98.8
+    }
+  ],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cross_repo_mooncake",
+    "long_lag_99d",
+    "native_segfault"
+  ],
+  "summary": "跨仓已修 (L-1 Mooncake)：v0.18.0 Mooncake KVPool transfer timeout & segfault（99 天前已由 Mooncake#1624 修）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#10532",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/10532",
+    "issue_created_at_utc": "2026-06-16T06:47:56Z",
+    "redactions": [
+      "redacted 4 internal IP address(es)"
+    ]
+  }
+}

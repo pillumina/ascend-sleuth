@@ -1,0 +1,294 @@
+id: vllm-ascend-5948
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/5948
+input:
+  title: '[Bug]: CPUOffloadingConnector do not work'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\nCollecting environment information...\nPyTorch version:\
+    \ 2.8.0+cpu\nIs debug build: False\n\nOS: openEuler 24.03 (LTS-SP2) (aarch64)\n\
+    GCC version: (GCC) 12.3.1 (openEuler 12.3.1-99.oe2403sp2)\nClang version: Could\
+    \ not collect\nCMake version: version 4.2.1\nLibc version: glibc-2.38\n\nPython\
+    \ version: 3.11.13 (main, Nov 20 2025, 16:04:22) [GCC 12.3.1 (openEuler 12.3.1-98.oe2403sp2)]\
+    \ (64-bit runtime)\nPython platform: Linux-4.19.90-2107.6.0.0192.8.oe1.bclinux.aarch64-aarch64-with-glibc2.38\n\
+    \nCPU:\nArchitecture:                    aarch64\nCPU op-mode(s):            \
+    \      64-bit\nByte Order:                      Little Endian\nCPU(s):       \
+    \                   192\nOn-line CPU(s) list:             0-191\nVendor ID:  \
+    \                     HiSilicon\nModel name:                      Kunpeng-920\n\
+    Model:                           0\nThread(s) per core:              1\nCore(s)\
+    \ per cluster:             48\nSocket(s):                       -\nCluster(s):\
+    \                      4\nStepping:                        0x1\nBogoMIPS:    \
+    \                    200.00\nFlags:                           fp asimd evtstrm\
+    \ aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma dcpop\
+    \ asimddp asimdfhm ssbs\nL1d cache:                       12 MiB (192 instances)\n\
+    L1i cache:                       12 MiB (192 instances)\nL2 cache:           \
+    \             96 MiB (192 instances)\nL3 cache:                        192 MiB\
+    \ (8 instances)\nNUMA node(s):                    8\nNUMA node0 CPU(s):      \
+    \         0-23\nNUMA node1 CPU(s):               24-47\nNUMA node2 CPU(s):   \
+    \            48-71\nNUMA node3 CPU(s):               72-95\nNUMA node4 CPU(s):\
+    \               96-119\nNUMA node5 CPU(s):               120-143\nNUMA node6 CPU(s):\
+    \               144-167\nNUMA node7 CPU(s):               168-191\nVulnerability\
+    \ Itlb multihit:     Not affected\nVulnerability L1tf:              Not affected\n\
+    Vulnerability Mds:               Not affected\nVulnerability Meltdown:       \
+    \   Not affected\nVulnerability Mmio stale data:   Not affected\nVulnerability\
+    \ Spec store bypass: Mitigation; Speculative Store Bypass disabled via prctl\n\
+    Vulnerability Spectre v1:        Mitigation; __user pointer sanitization\nVulnerability\
+    \ Spectre v2:        Not affected\nVulnerability Srbds:             Not affected\n\
+    Vulnerability Tsx async abort:   Not affected\n\nVersions of relevant libraries:\n\
+    [pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.8.0+cpu\n[pip3] torch_npu==2.8.0\n\
+    [pip3] torchvision==0.23.0\n[pip3] transformers==4.57.5\n[conda] Could not collect\n\
+    vLLM Version: 0.13.0\nvLLM Ascend Version: 0.13.0rc2.dev220+g372f979aa (git sha:\
+    \ 372f979aa)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=1\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ASCEND_VISIBLE_DEVICES=5\nATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nASCEND_RUNTIME_OPTIONS=\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\nATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\n\
+    ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\nATB_COMPARE_TILING_EVERY_KERNEL=0\n\
+    ASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\nLD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    \n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.0                   Version: 25.2.0                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 5     910B2               | OK            | 97.8        42                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          59352/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | 5       0                 | 536           | VLLMEngineCor            | 55989\
+    \                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.3.RC2\ninnerversion=V100R001C23SPC002B210\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.3.RC2/aarch64-linux\n\
+    ```text\nYour output of above commands here\n```\n\n</details>\n\n\n### \U0001F41B\
+    \ Describe the bug\n\nI encountered an error while testing the CPU offload KV\
+    \ cache feature using the main branch merged with PR #4311. The startup command\
+    \ is as follows.\n```bash\nvllm serve /workspace/mnt/models/Qwen3-0.6B   --host\
+    \ 0.0.0.0   --port 1025   --served-model-name qwen   --max-model-len 32768   --max-num-batched-tokens\
+    \ 10240   --tensor-parallel-size 1   --kv-transfer-config '{\"kv_connector\":\"\
+    CPUOffloadingConnector\",\"kv_connector_module_path\":\"vllm_ascend.distributed.kv_transfer.kv_pool.cpu_offload.cpu_offload_connector\"\
+    ,\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"swap_in_threshold\"\
+    :0,\"cpu_swap_space_gb\":200}}'\n```\nError messages:\n```\n(EngineCore_DP0 pid=347)\
+    \ Process EngineCore_DP0:\n(EngineCore_DP0 pid=347) Traceback (most recent call\
+    \ last):\n(EngineCore_DP0 pid=347)   File \"/usr/local/python3.11.13/lib/python3.11/multiprocessing/process.py\"\
+    , line 314, in _bootstrap\n(EngineCore_DP0 pid=347)     self.run()\n(EngineCore_DP0\
+    \ pid=347)   File \"/usr/local/python3.11.13/lib/python3.11/multiprocessing/process.py\"\
+    , line 108, in run\n(EngineCore_DP0 pid=347)     self._target(*self._args, **self._kwargs)\n\
+    (EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 870, in run_engine_core\n(EngineCore_DP0 pid=347)     raise e\n(EngineCore_DP0\
+    \ pid=347)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 857, in\
+    \ run_engine_core\n(EngineCore_DP0 pid=347)     engine_core = EngineCoreProc(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=347)                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 637, in __init__\n(EngineCore_DP0 pid=347)     super().__init__(\n(EngineCore_DP0\
+    \ pid=347)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 102, in\
+    \ __init__\n(EngineCore_DP0 pid=347)     self.model_executor = executor_class(vllm_config)\n\
+    (EngineCore_DP0 pid=347)                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm/vllm/v1/executor/abstract.py\"\
+    , line 101, in __init__\n(EngineCore_DP0 pid=347)     self._init_executor()\n\
+    (EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm/vllm/v1/executor/uniproc_executor.py\"\
+    , line 47, in _init_executor\n(EngineCore_DP0 pid=347)     self.driver_worker.init_device()\n\
+    (EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\"\
+    , line 326, in init_device\n(EngineCore_DP0 pid=347)     self.worker.init_device()\
+    \  # type: ignore\n(EngineCore_DP0 pid=347)     ^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=347)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 246, in init_device\n(EngineCore_DP0 pid=347)     self.device = self._init_device()\n\
+    (EngineCore_DP0 pid=347)                   ^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=347)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 226, in _init_device\n(EngineCore_DP0 pid=347)     self._init_worker_distributed_environment()\n\
+    (EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 488, in _init_worker_distributed_environment\n(EngineCore_DP0 pid=347)\
+    \     ensure_kv_transfer_initialized(self.vllm_config)\n(EngineCore_DP0 pid=347)\
+    \   File \"/vllm-workspace/vllm/vllm/distributed/kv_transfer/kv_transfer_state.py\"\
+    , line 67, in ensure_kv_transfer_initialized\n(EngineCore_DP0 pid=347)     _KV_CONNECTOR_AGENT\
+    \ = KVConnectorFactory.create_connector(\n(EngineCore_DP0 pid=347)           \
+    \                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=347)\
+    \   File \"/vllm-workspace/vllm/vllm/distributed/kv_transfer/kv_connector/factory.py\"\
+    , line 52, in create_connector\n(EngineCore_DP0 pid=347)     connector_cls, compat_sig\
+    \ = cls._get_connector_class_with_compat(\n(EngineCore_DP0 pid=347)          \
+    \                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=347)   File \"/vllm-workspace/vllm/vllm/distributed/kv_transfer/kv_connector/factory.py\"\
+    , line 116, in _get_connector_class_with_compat\n(EngineCore_DP0 pid=347)    \
+    \ connector_module = importlib.import_module(connector_module_path)\n(EngineCore_DP0\
+    \ pid=347)                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=347)   File \"/usr/local/python3.11.13/lib/python3.11/importlib/__init__.py\"\
+    , line 126, in import_module\n(EngineCore_DP0 pid=347)     return _bootstrap._gcd_import(name[level:],\
+    \ package, level)\n(EngineCore_DP0 pid=347)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=347)   File \"<frozen importlib._bootstrap>\", line 1204,\
+    \ in _gcd_import\n(EngineCore_DP0 pid=347)   File \"<frozen importlib._bootstrap>\"\
+    , line 1176, in _find_and_load\n(EngineCore_DP0 pid=347)   File \"<frozen importlib._bootstrap>\"\
+    , line 1147, in _find_and_load_unlocked\n(EngineCore_DP0 pid=347)   File \"<frozen\
+    \ importlib._bootstrap>\", line 690, in _load_unlocked\n(EngineCore_DP0 pid=347)\
+    \   File \"<frozen importlib._bootstrap_external>\", line 940, in exec_module\n\
+    (EngineCore_DP0 pid=347)   File \"<frozen importlib._bootstrap>\", line 241, in\
+    \ _call_with_frames_removed\n(EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_offload_connector.py\"\
+    , line 26, in <module>\n(EngineCore_DP0 pid=347)     from vllm_ascend.distributed.kv_transfer.kv_pool.cpu_offload.metadata\
+    \ import (\n(EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/metadata.py\"\
+    , line 17, in <module>\n(EngineCore_DP0 pid=347)     from vllm_ascend.distributed.kv_transfer.kv_pool.cpu_offload.cpu_kv_cache_manager\
+    \ import \\\n(EngineCore_DP0 pid=347)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_kv_cache_manager.py\"\
+    , line 8, in <module>\n(EngineCore_DP0 pid=347)     from vllm.v1.core.kv_cache_utils\
+    \ import (BlockHash, KVCacheBlock,\n(EngineCore_DP0 pid=347) ImportError: cannot\
+    \ import name 'PrefixCachingMetrics' from 'vllm.v1.core.kv_cache_utils' (/vllm-workspace/vllm/vllm/v1/core/kv_cache_utils.py)\n\
+    ```\nThen I tried to remove the code related to PrefixCachingMetrics, and the\
+    \ service hangs after starting.\nThe code changes are as follows:\n```diff\ndiff\
+    \ --git a/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_kv_cache_manager.py\
+    \ b/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_kv_cache_manager.py\n\
+    index 5f838016..7d344206 100644\n--- a/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_kv_cache_manager.py\n\
+    +++ b/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_kv_cache_manager.py\n\
+    @@ -5,8 +5,7 @@ from typing import Optional\n from vllm.logger import logger\n\
+    \ from vllm.utils.hashing import sha256\n from vllm.v1.core.block_pool import\
+    \ BlockPool\n-from vllm.v1.core.kv_cache_utils import (BlockHash, KVCacheBlock,\n\
+    -                                         PrefixCachingMetrics)\n+from vllm.v1.core.kv_cache_utils\
+    \ import (BlockHash, KVCacheBlock)\n from vllm.v1.core.single_type_kv_cache_manager\
+    \ import \\\n     get_manager_for_kv_cache_spec\n from vllm.v1.kv_cache_interface\
+    \ import KVCacheSpec\n@@ -20,7 +19,6 @@ class CPUCacheStats:\n         self.enable_prefix_caching\
+    \ = enable_prefix_caching\n         self.log_stats = log_stats\n         self.prefix_cache_stats\
+    \ = PrefixCacheStats() if log_stats else None\n-        self.cpu_prefix_cache_metrics\
+    \ = PrefixCachingMetrics()\n         self.time_sec = int(time.time())\n \n   \
+    \  def log(self):\n@@ -28,8 +26,6 @@ class CPUCacheStats:\n         # Log the\
+    \ prefix cache hit rate every 10 seconds.\n         if current_time_sec - self.time_sec\
+    \ >= 10:\n             self.time_sec = current_time_sec\n-            logger.info(\"\
+    CPU Prefix cache hit rate: %.1f%%\",\n-                        self.cpu_prefix_cache_metrics.hit_rate\
+    \ * 100)\n \n     def make_prefix_cache_stats(self) -> Optional[PrefixCacheStats]:\n\
+    \         \"\"\"Get (and reset) the prefix cache stats.\n@@ -121,8 +117,6 @@ class\
+    \ CPUKVCacheManager:\n         assert self.cpu_cache_stats is not None and self.cpu_cache_stats.prefix_cache_stats\
+    \ is not None\n         self.cpu_cache_stats.set_cache_stats(request.num_tokens,\n\
+    \                                              num_computed_tokens)\n-       \
+    \ self.cpu_cache_stats.cpu_prefix_cache_metrics.observe(\n-            self.cpu_cache_stats.prefix_cache_stats)\n\
+    \         self.cpu_cache_stats.log()\n \n         return num_computed_tokens,\
+    \ False\ndiff --git a/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_offload_connector.py\
+    \ b/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_offload_connector.py\n\
+    index 60128eb6..b68a200d 100644\n--- a/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_offload_connector.py\n\
+    +++ b/vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_offload_connector.py\n\
+    @@ -75,7 +75,7 @@ class CPUOffloadingConnector(KVConnectorBase_V1):\n     def\
+    \ __init__(self,\n                  vllm_config: VllmConfig,\n               \
+    \   role: KVConnectorRole,\n-                 kv_cache_config: Optional[KVCacheConfig]\
+    \ = None):\n+                 kv_cache_config: Optional['KVCacheConfig'] = None):\n\
+    \         if not vllm_config.cache_config.enable_prefix_caching:\n           \
+    \  self.connector_scheduler: Optional[\n                 CPUOffloadingConnectorScheduler]\
+    \ = None\n```\nThe logs are as follows:\n```\n(EngineCore_DP0 pid=536) INFO 01-16\
+    \ 11:22:57 [parallel_state.py:1411] rank 0 in world size 1 is assigned as DP rank\
+    \ 0, PP rank 0, PCP rank 0, TP rank 0, EP rank 0\n[Gloo] Rank 0 is connected to\
+    \ 0 peer ranks. Expected number of connected peer ranks is : 0\n(EngineCore_DP0\
+    \ pid=536) INFO 01-16 11:22:57 [factory.py:64] Creating v1 connector with name:\
+    \ CPUOffloadingConnector and engine_id: 1fef32c6-67da-4091-bb17-5e1b83abaa3a-8ef1c61860e64e069dc9cea10c52a1a4\n\
+    (EngineCore_DP0 pid=536) INFO 01-16 11:22:57 [cpu_offload_connector.py:270] init\
+    \ CPUOffloadingConnectorWorker\n(EngineCore_DP0 pid=536) INFO 01-16 11:22:57 [metadata.py:49]\
+    \ metadata client for worker worker-536 started\n(EngineCore_DP0 pid=536) INFO\
+    \ 01-16 11:22:57 [scheduler.py:230] Chunked prefill is enabled with max_num_batched_tokens=2048.\n\
+    (EngineCore_DP0 pid=536) WARNING 01-16 11:22:57 [platform.py:195] Model config\
+    \ is missing. This may indicate that we are running a test case\n(EngineCore_DP0\
+    \ pid=536) INFO 01-16 11:22:57 [platform.py:258] PIECEWISE compilation enabled\
+    \ on NPU. use_inductor not supported - using only ACL Graph mode\n(EngineCore_DP0\
+    \ pid=536) WARNING 01-16 11:22:57 [utils.py:506] Got empty model config. This\
+    \ typically occurs when an empty vllm_config is initialized (e.g., in unit tests),\
+    \ where config updates are intentionally skipped.\n(EngineCore_DP0 pid=536) INFO\
+    \ 01-16 11:22:57 [metadata.py:99] cpu swap space: 214748364800 bytes\n(EngineCore_DP0\
+    \ pid=536) INFO 01-16 11:22:57 [metadata.py:261] Metadata server started.\n(EngineCore_DP0\
+    \ pid=536) INFO 01-16 11:22:57 [model_runner_v1.py:2328] Starting to load model\
+    \ /workspace/mnt/models/Qwen3-0.6B...\n(EngineCore_DP0 pid=536) INFO 01-16 11:22:58\
+    \ [compilation.py:862] Using OOT custom backend for compilation.\n(EngineCore_DP0\
+    \ pid=536) INFO 01-16 11:22:58 [compilation.py:862] Using OOT custom backend for\
+    \ compilation.\nLoading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?,\
+    \ ?it/s]\nLoading safetensors checkpoint shards: 100% Completed | 1/1 [00:01<00:00,\
+    \  1.36s/it]\nLoading safetensors checkpoint shards: 100% Completed | 1/1 [00:01<00:00,\
+    \  1.36s/it]\n(EngineCore_DP0 pid=536) \n(EngineCore_DP0 pid=536) INFO 01-16 11:22:59\
+    \ [default_loader.py:308] Loading weights took 1.48 seconds\n(EngineCore_DP0 pid=536)\
+    \ INFO 01-16 11:23:00 [model_runner_v1.py:2344] Loading model weights took 1.1397\
+    \ GB\n(EngineCore_DP0 pid=536) INFO 01-16 11:23:07 [backends.py:643] Using cache\
+    \ directory: /root/.cache/vllm/torch_compile_cache/6ec6c5b22d/rank_0_0/backbone\
+    \ for vLLM's torch.compile\n(EngineCore_DP0 pid=536) INFO 01-16 11:23:07 [backends.py:703]\
+    \ Dynamo bytecode transform time: 6.60 s\n(EngineCore_DP0 pid=536) INFO 01-16\
+    \ 11:23:23 [backends.py:278] Compiling a graph for compile range (1, 10240) takes\
+    \ 10.90 s\n(EngineCore_DP0 pid=536) INFO 01-16 11:23:23 [monitor.py:34] torch.compile\
+    \ takes 17.50 s in total\n(EngineCore_DP0 pid=536) INFO 01-16 11:23:24 [worker.py:301]\
+    \ Available memory: 56723489792, total memory: 65452113920\n(EngineCore_DP0 pid=536)\
+    \ INFO 01-16 11:23:24 [kv_cache_utils.py:1291] GPU KV cache size: 494,464 tokens\n\
+    (EngineCore_DP0 pid=536) INFO 01-16 11:23:24 [kv_cache_utils.py:1296] Maximum\
+    \ concurrency for 32,768 tokens per request: 15.09x\n(EngineCore_DP0 pid=536)\
+    \ INFO 01-16 11:23:24 [metadata.py:136] receive pp rank: 0, tp rank: 0\nCapturing\
+    \ CUDA graphs (mixed prefill-decode, PIECEWISE): 100%|████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████|\
+    \ 51/51 [00:06<00:00,  7.39it/s]\n(EngineCore_DP0 pid=536) INFO 01-16 11:23:32\
+    \ [gpu_model_runner.py:4587] Graph capturing finished in 8 secs, took 0.12 GiB\n\
+    (EngineCore_DP0 pid=536) INFO 01-16 11:23:32 [core.py:259] init engine (profile,\
+    \ create kv cache, warmup model) took 31.45 seconds\n(EngineCore_DP0 pid=536)\
+    \ INFO 01-16 11:23:32 [factory.py:64] Creating v1 connector with name: CPUOffloadingConnector\
+    \ and engine_id: 1fef32c6-67da-4091-bb17-5e1b83abaa3a-8ef1c61860e64e069dc9cea10c52a1a4\n\
+    (EngineCore_DP0 pid=536) INFO 01-16 11:23:32 [cpu_offload_connector.py:168] init\
+    \ CPUOffloadingConnectorScheduler\n(EngineCore_DP0 pid=536) INFO 01-16 11:23:32\
+    \ [metadata.py:49] metadata client for worker worker-536 started\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Two coupled issues broke `CPUOffloadingConnector` on `TP=1`: (1) upstream
+    vLLM renamed `PrefixCachingMetrics` to `CachingMetrics` and added `alignment_tokens`
+    to block lookup, and (2) `MetadataServer.ZMQRPCClient` defaulted its ZMQ socket
+    identity to `f''worker-{os.getpid()}''` evaluated at class-definition/PID granularity.
+    Under `TP=1`, vLLM uses `UniProcExecutor`, hosting both `CPUOffloadingConnectorWorker`
+    and `CPUOffloadingConnectorScheduler` in the same PID; both ZMQ DEALER clients
+    registered the exact same identity (`worker-536`), deadlocking the ZMQ ROUTER
+    handshake at startup. Fixed in `vllm-project/vllm-ascend#5963` by disambiguating
+    identities with `id(self)` (`f''worker-{os.getpid()}-{id(self)}''`) and aligning
+    `CPUKVCacheManager` / `CPUOffloadingConnector` with upstream vLLM.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#5963
+  fix_commit: 48e10de8c95d4971406b9a6c5bf81944f714eb89
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 5948
+  url: https://github.com/vllm-project/vllm-ascend/issues/5948
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-01-16T05:49:08Z'
+  closed_at: '2026-06-04T03:12:52Z'
+  asof_cutoff_utc: '2026-01-16T05:49:08Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 69b170b8b596
+    vllm-project/vllm: 73f635a75f8a
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5963
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5963
+  fixing_pr_merged_at: '2026-01-17T03:50:13Z'
+  fixing_pr_merge_shas:
+  - 48e10de8c95d4971406b9a6c5bf81944f714eb89
+  changed_files:
+  - vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_kv_cache_manager.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/cpu_offload_connector.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/cpu_offload/metadata.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L5); asof_cutoff_utc=2026-01-16T05:49:08Z

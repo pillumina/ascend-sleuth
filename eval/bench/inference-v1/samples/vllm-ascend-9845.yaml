@@ -1,0 +1,389 @@
+id: vllm-ascend-9845
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9845
+input:
+  title: '[Bug]: 昇腾A2四机PD混部，适配DSv4优化，添加MTP后Prefix Cache无命中，去掉相关配置后，有命中'
+  body: "### Your current environment\n\n昇腾A2四机PD混部场景，MTP的相关配置为：\n\n--speculative-config\
+    \ '{\n     \"num_speculative_tokens\": 1,\n     \"method\": \"mtp\",\n     \"\
+    enforce_eager\": true\n  }' \\\n\n叠加MTP的配置如下：\nNode0配置：\nlocal_ip=\"xxx\"\nnode0_ip=\"\
+    xxxx\"\n\nexport HCCL_IF_IP=$local_ip\nexport IFNAME=\"xxx\"\nexport GLOO_SOCKET_IFNAME=\"\
+    $IFNAME\"\nexport TP_SOCKET_IFNAME=\"$IFNAME\"\nexport HCCL_SOCKET_IFNAME=\"$IFNAME\"\
+    \nexport HCCL_BUFFSIZE=512\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    \nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ACL_OP_INIT_MODE=1\nexport VLLM_ENGINE_READY_TIMEOUT_S=3600\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\n\nexport TASK_QUEUE_ENABLE=1\n\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    \nexport HCCL_CONNECT_TIMEOUT=7200\nexport ASCEND_CONNECT_TIMEOUT=10000\nexport\
+    \ ASCEND_TRANSFER_TIMEOUT=10000\nexport VLLM_RPC_TIMEOUT=1800000\nexport VLLM_ASCEND_APPLY_DSV4_PATCH=1\n\
+    \nvllm serve /mnt/share/weight/DeepSeek-V4-Pro-w4a8-0505 \\\n  --host 0.0.0.0\
+    \ \\\n  --port 10010 \\\n  --max_model_len 135000 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --served-model-name dsv4 \\\n  --gpu-memory-utilization 0.9 \\\n\
+    \  --max-num-seqs 16 \\\n  --data-parallel-size 4 \\\n  --tensor-parallel-size\
+    \ 8 \\\n  --data-parallel-size-local 1 \\\n  --data-parallel-start-rank 0 \\\n\
+    \  --data-parallel-address $node0_ip  \\\n  --enable-expert-parallel \\\n  --quantization\
+    \ ascend \\\n  --no-enable-prefix-caching \\\n  --tokenizer-mode deepseek_v4 \\\
+    \n  --tool-call-parser deepseek_v4 \\\n  --enable-auto-tool-choice \\\n  --reasoning-parser\
+    \ deepseek_v4 \\\n  --async-scheduling \\\n  --safetensors-load-strategy 'prefetch'\
+    \ \\\n  --block-size 128 \\\n  --profiler-config '{\n     \"profiler\": \"torch\"\
+    ,\n     \"torch_profiler_dir\": \"./profiling_161\",\n     \"torch_profiler_with_stack\"\
+    : false\n  }' \\\n  --speculative-config '{\n     \"num_speculative_tokens\":\
+    \ 1,\n     \"method\": \"mtp\",\n     \"enforce_eager\": true\n  }' \\\n  --additional-config\
+    \ '{\n     \"ascend_compilation_config\":{\n        \"enable_npugraph_ex\":true,\n\
+    \        \"enable_static_kernel\":false\n     },\n     \"enable_cpu_binding\"\
+    : \"true\",\n     \"multistream_overlap_shared_expert\":true\n  }' \\\n  --compilation-config\
+    \ '{\n     \"cudagraph_mode\":\"FULL_DECODE_ONLY\"\n  }' \\\n  --model-loader-extra-config\
+    \ '{\n     \"enable_multithread_load\": \"true\",\n     \"num_threads\": 128\n\
+    \  }' \\\n> AllinOne161.log 2>&1 &\n\nNode1配置：\nlocal_ip=\"xxx\"\nnode0_ip=\"\
+    xxxx\"\n\nexport HCCL_IF_IP=$local_ip\nexport IFNAME=\"xxx\"\nexport GLOO_SOCKET_IFNAME=\"\
+    $IFNAME\"\nexport TP_SOCKET_IFNAME=\"$IFNAME\"\nexport HCCL_SOCKET_IFNAME=\"$IFNAME\"\
+    \nexport HCCL_BUFFSIZE=512\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    \nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ACL_OP_INIT_MODE=1\nexport VLLM_ENGINE_READY_TIMEOUT_S=3600\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\n\nexport TASK_QUEUE_ENABLE=1\n\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    \nexport HCCL_CONNECT_TIMEOUT=7200\nexport ASCEND_CONNECT_TIMEOUT=10000\nexport\
+    \ ASCEND_TRANSFER_TIMEOUT=10000\nexport VLLM_RPC_TIMEOUT=1800000\nexport VLLM_ASCEND_APPLY_DSV4_PATCH=1\n\
+    \nvllm serve /mnt/share/weight/DeepSeek-V4-Pro-w4a8-0505 \\\n  --host 0.0.0.0\
+    \ \\\n  --port 10010 \\\n  --max_model_len 135000 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --served-model-name dsv4 \\\n  --gpu-memory-utilization 0.9 \\\n\
+    \  --max-num-seqs 16 \\\n  --data-parallel-size 4 \\\n  --tensor-parallel-size\
+    \ 8 \\\n  --data-parallel-size-local 1 \\\n  --data-parallel-start-rank 1 \\\n\
+    \  --data-parallel-address $node0_ip  \\\n  --enable-expert-parallel \\\n  --quantization\
+    \ ascend \\\n  --no-enable-prefix-caching \\\n  --tokenizer-mode deepseek_v4 \\\
+    \n  --tool-call-parser deepseek_v4 \\\n  --enable-auto-tool-choice \\\n  --reasoning-parser\
+    \ deepseek_v4 \\\n  --async-scheduling \\\n  --safetensors-load-strategy 'prefetch'\
+    \ \\\n  --block-size 128 \\\n  --headless \\\n  --profiler-config '{\n     \"\
+    profiler\": \"torch\",\n     \"torch_profiler_dir\": \"./profiling_162\",\n  \
+    \   \"torch_profiler_with_stack\": false\n  }' \\\n  --speculative-config '{\n\
+    \     \"num_speculative_tokens\": 1,\n     \"method\": \"mtp\",\n     \"enforce_eager\"\
+    : true\n  }' \\\n  --additional-config '{\n     \"ascend_compilation_config\"\
+    :{\n        \"enable_npugraph_ex\":true,\n        \"enable_static_kernel\":false\n\
+    \     },\n     \"enable_cpu_binding\": \"true\",\n     \"multistream_overlap_shared_expert\"\
+    :true\n  }' \\\n  --compilation-config '{\n     \"cudagraph_mode\":\"FULL_DECODE_ONLY\"\
+    \n  }' \\\n  --model-loader-extra-config '{\n     \"enable_multithread_load\"\
+    : \"true\",\n     \"num_threads\": 128\n  }' \\\n> AllinOne162.log 2>&1 &\nNode2配置：\n\
+    local_ip=\"xxx\"\nnode0_ip=\"xxxx\"\n\nexport HCCL_IF_IP=$local_ip\nexport IFNAME=\"\
+    xxx\"\nexport GLOO_SOCKET_IFNAME=\"$IFNAME\"\nexport TP_SOCKET_IFNAME=\"$IFNAME\"\
+    \nexport HCCL_SOCKET_IFNAME=\"$IFNAME\"\nexport HCCL_BUFFSIZE=512\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    \nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ACL_OP_INIT_MODE=1\nexport VLLM_ENGINE_READY_TIMEOUT_S=3600\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\n\nexport TASK_QUEUE_ENABLE=1\n\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    \nexport HCCL_CONNECT_TIMEOUT=7200\nexport ASCEND_CONNECT_TIMEOUT=10000\nexport\
+    \ ASCEND_TRANSFER_TIMEOUT=10000\nexport VLLM_RPC_TIMEOUT=1800000\nexport VLLM_ASCEND_APPLY_DSV4_PATCH=1\n\
+    \nvllm serve /mnt/share/weight/DeepSeek-V4-Pro-w4a8-0505 \\\n  --host 0.0.0.0\
+    \ \\\n  --port 10010 \\\n  --max_model_len 135000 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --served-model-name dsv4 \\\n  --gpu-memory-utilization 0.9 \\\n\
+    \  --max-num-seqs 16 \\\n  --data-parallel-size 4 \\\n  --tensor-parallel-size\
+    \ 8 \\\n  --data-parallel-size-local 1 \\\n  --data-parallel-start-rank 2 \\\n\
+    \  --data-parallel-address $node0_ip  \\\n  --enable-expert-parallel \\\n  --quantization\
+    \ ascend \\\n  --no-enable-prefix-caching \\\n  --tokenizer-mode deepseek_v4 \\\
+    \n  --tool-call-parser deepseek_v4 \\\n  --enable-auto-tool-choice \\\n  --reasoning-parser\
+    \ deepseek_v4 \\\n  --async-scheduling \\\n  --safetensors-load-strategy 'prefetch'\
+    \ \\\n  --block-size 128 \\\n  --headless \\\n  --profiler-config '{\n     \"\
+    profiler\": \"torch\",\n     \"torch_profiler_dir\": \"./profiling_163\",\n  \
+    \   \"torch_profiler_with_stack\": false\n  }' \\\n  --speculative-config '{\n\
+    \     \"num_speculative_tokens\": 1,\n     \"method\": \"mtp\",\n     \"enforce_eager\"\
+    : true\n  }' \\\n  --additional-config '{\n     \"ascend_compilation_config\"\
+    :{\n        \"enable_npugraph_ex\":true,\n        \"enable_static_kernel\":false\n\
+    \     },\n     \"enable_cpu_binding\": \"true\",\n     \"multistream_overlap_shared_expert\"\
+    :true\n  }' \\\n  --compilation-config '{\n     \"cudagraph_mode\":\"FULL_DECODE_ONLY\"\
+    \n  }' \\\n  --model-loader-extra-config '{\n     \"enable_multithread_load\"\
+    : \"true\",\n     \"num_threads\": 128\n  }' \\\n> AllinOne163.log 2>&1 &\nNode3配置：\n\
+    local_ip=\"xxx\"\nnode0_ip=\"xxxx\"\n\nexport HCCL_IF_IP=$local_ip\nexport IFNAME=\"\
+    xxx\"\nexport GLOO_SOCKET_IFNAME=\"$IFNAME\"\nexport TP_SOCKET_IFNAME=\"$IFNAME\"\
+    \nexport HCCL_SOCKET_IFNAME=\"$IFNAME\"\nexport HCCL_BUFFSIZE=512\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    \nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ACL_OP_INIT_MODE=1\nexport VLLM_ENGINE_READY_TIMEOUT_S=3600\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\n\nexport TASK_QUEUE_ENABLE=1\n\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    \nexport HCCL_CONNECT_TIMEOUT=7200\nexport ASCEND_CONNECT_TIMEOUT=10000\nexport\
+    \ ASCEND_TRANSFER_TIMEOUT=10000\nexport VLLM_RPC_TIMEOUT=1800000\nexport VLLM_ASCEND_APPLY_DSV4_PATCH=1\n\
+    \nvllm serve /mnt/share/weight/DeepSeek-V4-Pro-w4a8-0505 \\\n  --host 0.0.0.0\
+    \ \\\n  --port 10010 \\\n  --max_model_len 135000 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --served-model-name dsv4 \\\n  --gpu-memory-utilization 0.9 \\\n\
+    \  --max-num-seqs 16 \\\n  --data-parallel-size 4 \\\n  --tensor-parallel-size\
+    \ 8 \\\n  --data-parallel-size-local 1 \\\n  --data-parallel-start-rank 3 \\\n\
+    \  --data-parallel-address $node0_ip  \\\n  --enable-expert-parallel \\\n  --quantization\
+    \ ascend \\\n  --no-enable-prefix-caching \\\n  --tokenizer-mode deepseek_v4 \\\
+    \n  --tool-call-parser deepseek_v4 \\\n  --enable-auto-tool-choice \\\n  --reasoning-parser\
+    \ deepseek_v4 \\\n  --async-scheduling \\\n  --safetensors-load-strategy 'prefetch'\
+    \ \\\n  --block-size 128 \\\n  --headless \\\n  --profiler-config '{\n     \"\
+    profiler\": \"torch\",\n     \"torch_profiler_dir\": \"./profiling_164\",\n  \
+    \   \"torch_profiler_with_stack\": false\n  }' \\\n  --speculative-config '{\n\
+    \     \"num_speculative_tokens\": 1,\n     \"method\": \"mtp\",\n     \"enforce_eager\"\
+    : true\n  }' \\\n  --additional-config '{\n     \"ascend_compilation_config\"\
+    :{\n        \"enable_npugraph_ex\":true,\n        \"enable_static_kernel\":false\n\
+    \     },\n     \"enable_cpu_binding\": \"true\",\n     \"multistream_overlap_shared_expert\"\
+    :true\n  }' \\\n  --compilation-config '{\n     \"cudagraph_mode\":\"FULL_DECODE_ONLY\"\
+    \n  }' \\\n  --model-loader-extra-config '{\n     \"enable_multithread_load\"\
+    : \"true\",\n     \"num_threads\": 128\n  }' \\\n> AllinOne164.log 2>&1 &\n\n\
+    ### \U0001F41B Describe the bug\n添加MTP后Prefix Cache无命中，如下所示\n(APIServer pid=33183)\
+    \ INFO 05-31 15:59:44 [metrics.py:101] SpecDecoding metrics: Mean acceptance length:\
+    \ 1.81, Accepted throughput: 7.00 tokens/s, Drafted throughput: 8.60 tokens/s,\
+    \ Accepted: 70 tokens, Drafted: 86 tokens, Per-position acceptance rate: 0.814,\
+    \ Avg Draft acceptance rate: 81.4%\n(APIServer pid=33183) INFO 05-31 15:59:54\
+    \ [loggers.py:271] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation\
+    \ throughput: 45.0 tokens/s, Running: 3 reqs, Waiting: 0 reqs, GPU KV cache usage:\
+    \ 5.0%, Prefix cache hit rate: 0.0%\n(APIServer pid=33183) INFO 05-31 15:59:54\
+    \ [metrics.py:101] SpecDecoding metrics: Mean acceptance length: 1.74, Accepted\
+    \ throughput: 19.20 tokens/s, Drafted throughput: 25.80 tokens/s, Accepted: 192\
+    \ tokens, Drafted: 258 tokens, Per-position acceptance rate: 0.744, Avg Draft\
+    \ acceptance rate: 74.4%\n(APIServer pid=33183) INFO 05-31 15:59:54 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 31.1 tokens/s, Running: 2 reqs, Waiting: 0 reqs, GPU KV cache usage: 7.4%, Prefix\
+    \ cache hit rate: 0.0%\n(APIServer pid=33183) INFO 05-31 15:59:54 [metrics.py:101]\
+    \ SpecDecoding metrics: Mean acceptance length: 1.81, Accepted throughput: 13.90\
+    \ tokens/s, Drafted throughput: 17.20 tokens/s, Accepted: 139 tokens, Drafted:\
+    \ 172 tokens, Per-position acceptance rate: 0.808, Avg Draft acceptance rate:\
+    \ 80.8%\n(APIServer pid=33183) INFO 05-31 15:59:54 [loggers.py:271] Engine 002:\
+    \ Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 30.7 tokens/s,\
+    \ Running: 2 reqs, Waiting: 0 reqs, GPU KV cache usage: 4.9%, Prefix cache hit\
+    \ rate: 0.0%\n(APIServer pid=33183) INFO 05-31 15:59:54 [metrics.py:101] SpecDecoding\
+    \ metrics: Mean acceptance length: 1.78, Accepted throughput: 13.50 tokens/s,\
+    \ Drafted throughput: 17.20 tokens/s, Accepted: 135 tokens, Drafted: 172 tokens,\
+    \ Per-position acceptance rate: 0.785, Avg Draft acceptance rate: 78.5%\n(APIServer\
+    \ pid=33183) INFO 05-31 15:59:54 [loggers.py:271] Engine 003: Avg prompt throughput:\
+    \ 0.0 tokens/s, Avg generation throughput: 16.1 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 4.5%, Prefix cache hit rate: 0.0%\n(APIServer pid=33183)\
+    \ INFO 05-31 15:59:54 [metrics.py:101] SpecDecoding metrics: Mean acceptance length:\
+    \ 1.87, Accepted throughput: 7.50 tokens/s, Drafted throughput: 8.60 tokens/s,\
+    \ Accepted: 75 tokens, Drafted: 86 tokens, Per-position acceptance rate: 0.872,\
+    \ Avg Draft acceptance rate: 87.2%\n(APIServer pid=33183) INFO 05-31 16:00:04\
+    \ [loggers.py:271] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation\
+    \ throughput: 45.1 tokens/s, Running: 3 reqs, Waiting: 0 reqs, GPU KV cache usage:\
+    \ 5.1%, Prefix cache hit rate: 0.0%\n(APIServer pid=33183) INFO 05-31 16:00:04\
+    \ [metrics.py:101] SpecDecoding metrics: Mean acceptance length: 1.77, Accepted\
+    \ throughput: 19.60 tokens/s, Drafted throughput: 25.50 tokens/s, Accepted: 196\
+    \ tokens, Drafted: 255 tokens, Per-position acceptance rate: 0.769, Avg Draft\
+    \ acceptance rate: 76.9%\n(APIServer pid=33183) INFO 05-31 16:00:04 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 31.8 tokens/s, Running: 2 reqs, Waiting: 0 reqs, GPU KV cache usage: 7.4%, Prefix\
+    \ cache hit rate: 0.0%\n(APIServer pid=33183) INFO 05-31 16:00:04 [metrics.py:101]\
+    \ SpecDecoding metrics: Mean acceptance length: 1.87, Accepted throughput: 14.80\
+    \ tokens/s, Drafted throughput: 17.00 tokens/s, Accepted: 148 tokens, Drafted:\
+    \ 170 tokens, Per-position acceptance rate: 0.871, Avg Draft acceptance rate:\
+    \ 87.1%\n(APIServer pid=33183) INFO 05-31 16:00:04 [loggers.py:271] Engine 002:\
+    \ Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 28.7 tokens/s,\
+    \ Running: 2 reqs, Waiting: 0 reqs, GPU KV cache usage: 4.9%, Prefix cache hit\
+    \ rate: 0.0%\n(APIServer pid=33183) INFO 05-31 16:00:04 [metrics.py:101] SpecDecoding\
+    \ metrics: Mean acceptance length: 1.67, Accepted throughput: 11.50 tokens/s,\
+    \ Drafted throughput: 17.20 tokens/s, Accepted: 115 tokens, Drafted: 172 tokens,\
+    \ Per-position acceptance rate: 0.669, Avg Draft acceptance rate: 66.9%\n(APIServer\
+    \ pid=33183) INFO 05-31 16:00:04 [loggers.py:271] Engine 003: Avg prompt throughput:\
+    \ 0.0 tokens/s, Avg generation throughput: 15.2 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 4.5%, Prefix cache hit rate: 0.0%\n(APIServer pid=33183)\
+    \ INFO 05-31 16:00:04 [metrics.py:101] SpecDecoding metrics: Mean acceptance length:\
+    \ 1.79, Accepted throughput: 6.70 tokens/s, Drafted throughput: 8.50 tokens/s,\
+    \ Accepted: 67 tokens, Drafted: 85 tokens, Per-position acceptance rate: 0.788,\
+    \ Avg Draft acceptance rate: 78.8%\n(APIServer pid=33183) INFO 05-31 16:00:14\
+    \ [loggers.py:271] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation\
+    \ throughput: 45.1 tokens/s, Running: 3 reqs, Waiting: 0 reqs, GPU KV cache usage:\
+    \ 5.1%, Prefix cache hit rate: 0.0%\n(APIServer pid=33183) INFO 05-31 16:00:14\
+    \ [metrics.py:101] SpecDecoding metrics: Mean acceptance length: 1.75, Accepted\
+    \ throughput: 19.30 tokens/s, Drafted throughput: 25.79 tokens/s, Accepted: 193\
+    \ tokens, Drafted: 258 tokens, Per-position acceptance rate: 0.748, Avg Draft\
+    \ acceptance rate: 74.8%\n(APIServer pid=33183) INFO 05-31 16:00:14 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 31.0 tokens/s, Running: 2 reqs, Waiting: 0 reqs, GPU KV cache usage: 7.4%, Prefix\
+    \ cache hit rate: 0.0%\n(APIServer pid=33183) INFO 05-31 16:00:14 [metrics.py:101]\
+    \ SpecDecoding metrics: Mean acceptance length: 1.80, Accepted throughput: 13.80\
+    \ tokens/s, Drafted throughput: 17.20 tokens/s, Accepted: 138 tokens, Drafted:\
+    \ 172 tokens, Per-position acceptance rate: 0.802, Avg Draft acceptance rate:\
+    \ 80.2%\n(APIServer pid=33183) INFO 05-31 16:00:14 [loggers.py:271] Engine 002:\
+    \ Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 30.7 tokens/s,\
+    \ Running: 2 reqs, Waiting: 0 reqs, GPU KV cache usage: 4.9%, Prefix cache hit\
+    \ rate: 0.0%\n(APIServer pid=33183) INFO 05-31 16:00:14 [metrics.py:101] SpecDecoding\
+    \ metrics: Mean acceptance length: 1.81, Accepted throughput: 13.70 tokens/s,\
+    \ Drafted throughput: 17.00 tokens/s, Accepted: 137 tokens, Drafted: 170 tokens,\
+    \ Per-position acceptance rate: 0.806, Avg Draft acceptance rate: 80.6%\n(APIServer\
+    \ pid=33183) INFO 05-31 16:00:14 [loggers.py:271] Engine 003: Avg prompt throughput:\
+    \ 0.0 tokens/s, Avg generation throughput: 15.2 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 4.5%, Prefix cache hit rate: 0.0%\n\n去掉相关配置后，有命中日志如下所示：\n\
+    (APIServer pid=124403) INFO:     80.48.37.190:44376 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=124403) INFO:     80.48.37.190:44382 - \"\
+    POST /v1/chat/completions HTTP/1.1\" 200 OK\n(APIServer pid=124403) INFO 06-01\
+    \ 14:02:14 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg\
+    \ generation throughput: 10.6 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU\
+    \ KV cache usage: 22.5%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:14 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 10.8 tokens/s, Running: 0 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:24 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:24 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 22.5%, Prefix cache hit rate: 43.7%\n(APIServer\
+    \ pid=124403) INFO 06-01 14:02:34 [loggers.py:271] Engine 000: Avg prompt throughput:\
+    \ 1638.5 tokens/s, Avg generation throughput: 8.6 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:34 [loggers.py:271] Engine 001: Avg prompt throughput: 1638.5\
+    \ tokens/s, Avg generation throughput: 8.4 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:44 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:44 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:54 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:02:54 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:03:04 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.6 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:03:04 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.6 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:03:14 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:03:14 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:03:24 [loggers.py:271] Engine 000: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO 06-01 14:03:24 [loggers.py:271] Engine 001: Avg prompt throughput: 0.0\
+    \ tokens/s, Avg generation throughput: 16.5 tokens/s, Running: 1 reqs, Waiting:\
+    \ 0 reqs, GPU KV cache usage: 6.4%, Prefix cache hit rate: 43.7%\n(APIServer pid=124403)\
+    \ INFO:     80.48.37.190:44376 - \"POST /v1/chat/completions HTTP/1.1\" 200 OK\n\
+    (APIServer pid=124403) INFO:     80.48.37.190:44382 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=124403) INFO 06-01 14:03:34 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 11.2 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, Prefix\
+    \ cache hit rate: 43.7%\n(APIServer pid=124403) INFO 06-01 14:03:34 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 11.4 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, Prefix\
+    \ cache hit rate: 43.7%\n(APIServer pid=124403) INFO 06-01 14:03:44 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:03:44 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 22.5%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:03:54 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 1638.6 tokens/s, Avg generation throughput:\
+    \ 8.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:03:54 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 1638.6 tokens/s, Avg generation throughput:\
+    \ 7.9 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:04 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:04 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:14 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:14 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:24 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:24 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:34 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:34 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:44 [loggers.py:271]\
+    \ Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%\n(APIServer pid=124403) INFO 06-01 14:04:44 [loggers.py:271]\
+    \ Engine 001: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput:\
+    \ 16.5 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 6.4%, Prefix\
+    \ cache hit rate: 58.3%"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Two layers explain the 0% prefix-cache hit rate reported for DeepSeek-V4
+    + MTP: (1) the initial bug report explicitly passes `--no-enable-prefix-caching`
+    on all 4 nodes in the MTP launch command, disabling prefix caching outright; and
+    (2) even after re-enabling prefix caching at pinned cutoff (`vllm-ascend@1076a86013`,
+    `vllm@023808c23d`), three coupled code defects break DeepSeek-V4 + MTP prefix
+    caching: (a) `CompressAttentionManager.cache_blocks` omits the `alignment_tokens`
+    kwarg expected by upstream `vllm#42258` (`TypeError`), (b) DeepSeek-V4 compressed
+    KV (`compressor_kv`) write and lookup paths mishandle `compress_ratio` in `vllm_ascend/core/single_type_kv_cache_manager.py`
+    and `vllm_ascend/patch/platform/patch_kv_cache_coordinator.py` (fixed in `vllm-ascend#9903`
+    for writes and `vllm-ascend#10297` for lookup), and (c) the MTP-specific 0%-hit
+    defect where upstream SWA prefix-cache masking omits the EAGLE/MTP lookahead block
+    (`vllm#44082`, `e9e08c49b9`) and `AscendHybridKVCacheCoordinator.verify_and_split_kv_cache_groups()`
+    fails to propagate `use_eagle=True` to `single_type_managers` (`vllm-ascend#11107`,
+    `cadefd2cb8`).'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#9903
+  fix_commit: f5c97749fa36f80648a56198e60800f3a0dac3ff
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9845
+  url: https://github.com/vllm-project/vllm-ascend/issues/9845
+  labels: []
+  created_at: '2026-06-01T14:31:35Z'
+  closed_at: '2026-07-27T16:08:43Z'
+  asof_cutoff_utc: '2026-06-01T14:31:35Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 1076a86013e2
+    vllm-project/vllm: 023808c23d23
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: model
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#9903
+  - vllm-project/vllm-ascend#10297
+  - vllm-project/vllm#44082
+  - vllm-project/vllm-ascend#11107
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/9903
+  - https://github.com/vllm-project/vllm-ascend/pull/10297
+  - https://github.com/vllm-project/vllm/pull/44082
+  - https://github.com/vllm-project/vllm-ascend/pull/11107
+  fixing_pr_merged_at: '2026-06-02T19:21:07Z'
+  fixing_pr_merge_shas:
+  - f5c97749fa36f80648a56198e60800f3a0dac3ff
+  - eef0b36b3cac8f6ae5a23ac56036ec678ad6ed79
+  - e9e08c49b966a7d36bd37745590f658e76a2082d
+  - cadefd2cb87a8b0dc6d4e80abc2d770121a92f42
+  changed_files:
+  - .github/workflows/scripts/test_config.yaml
+  - tests/ut/patch/platform/test_prefix_cache_cp_patches.py
+  - tests/ut/test_compressed_prefix_cache.py
+  - tests/v1/core/test_prefix_caching.py
+  - tests/v1/core/test_single_type_kv_cache_manager.py
+  - vllm/distributed/kv_transfer/kv_connector/v1/mooncake/store/coordinator.py
+  - vllm/v1/core/kv_cache_coordinator.py
+  - vllm/v1/core/single_type_kv_cache_manager.py
+  - vllm_ascend/core/single_type_kv_cache_manager.py
+  - vllm_ascend/patch/platform/patch_kv_cache_coordinator.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=model; difficulty=hard(L4); asof_cutoff_utc=2026-06-01T14:31:35Z

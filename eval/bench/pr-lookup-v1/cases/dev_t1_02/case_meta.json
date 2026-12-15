@@ -1,0 +1,16 @@
+{
+  "case_id": "dev_t1_02",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "pd",
+  "hardware": "A2/A3",
+  "symptom_type": "silent_protocol",
+  "asof_cutoff_utc": "2026-08-28T13:06:24Z",
+  "target_tags": [
+    "v0.23.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t1_02/prompt.md",
+  "prompt_chars": 3678,
+  "redactions": []
+}

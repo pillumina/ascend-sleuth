@@ -15,9 +15,9 @@ name: kb-checks
 on:
   push:
     branches: [main]
-    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", ".github/actions/**"]
+    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
   pull_request:
-    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", ".github/actions/**"]
+    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
 
 jobs:
   # ── 细网：这次改了哪一面 ──────────────────────────────────────────────────────
@@ -33,6 +33,8 @@ jobs:
   #   metrics-validation   ← metrics、code
   #   proposal-audit       ← proposals、code
   #   docs-index           ← docs（含 README；skill 名单取自 docs/_manifest.yaml，不扫 skills/）、code
+  #   code-glossary        ← docs、code、proposals、skills、panels（人读面增量代号扫描）
+  #   workflow-paths       ← code（改 scripts/ 时复验粗细网一致性）、all（改 workflow 自身时全量复验）
   #   holdout-integrity    ← eval、code
   #   eval-scorecard       ← eval、knowledge（case↔夹具的负载类型覆盖算在 case 上）、code
   #   unit-tests           ← scripts、tests、source-catalog.d（跑哪些测试按改动选，见强度让步）
@@ -145,7 +147,7 @@ jobs:
             if [ "$all" = true ] || printf '%s\n' "$changed" | grep -qE "$pat"; then v=true; fi
             echo "$name=$v" >> "$OUT"
           }
-          emit docs       '^docs/|^README\.md$'
+          emit docs       '^docs/|^README\.md$|^CLAUDE\.md$|^CONTEXT\.md$|^AGENTS\.md$'
           emit knowledge  '^knowledge/|^domains\.yaml$|^triage-tree\.yaml$|^triage-tree\.d/|^\.gitattributes$'
           emit references '^references/'
           emit metrics    '^metrics/'
@@ -153,7 +155,7 @@ jobs:
           emit eval       '^eval/'
           emit skills     '^skills/'
           emit code       '^scripts/|^tests/|^source-catalog\.d/|^config/|^sleuth\.config\.yaml$'
-          emit panels     '^dsh-plugins/|^trace-status\.yaml$'
+          emit panels     '^dsh-plugins/|^trace-status\.yaml$|^\.github/PULL_REQUEST_TEMPLATE/'
 
           # unit-tests 用这份列表按改动选测试（映射算法与回退条件在 scripts/select_unit_tests.py）。
           # 无基线时（all=true）列表只列 scripts/tests；选择脚本此时只按 --all 回退全量，不读内容。
@@ -295,6 +297,65 @@ jobs:
       # （metrics/field.yaml）。同一个脚本里先验源再验生成物（行形状 / 部署是否登记 /
       # 白名单字段 / 生成物与源一致），与上两条的分工同形。
       - run: python3 scripts/build_field.py --check
+
+  # 粗网与细网一致性：细网（changes job 的 emit）能算出来的面，workflow 级 paths:
+  # 必须盖得住——GitHub 只有 workflow 级 paths:，粗网不命中整个 workflow 就不起，
+  # job 里的 if: 没有机会求值。粗细网脱节时对应的门**静默不跑**：没人报错，
+  # 没人看到 check。本仓在这个坑上栽过两轮，所以固化成机械门。
+  workflow-paths:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.all == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      - run: python3 scripts/check_workflow_paths.py
+
+  # 代号词表一致性：机械可判的那部分进 CI。
+  # 为什么进 CI（准入三条逐条对照）：①机械可查——未登记代号与越界用途都是字面比对，
+  # 没有主观判断；②后果确定——代号未登记时解码器给不出含义，审读者只能裸读字面；
+  # ③复发≥2 次——同形冲突已实测发生多次（A1/A2/A3 同时是设计公理、roadmap 事项与
+  # 平台代号前缀；P0 同时是优先级与流程事项族）。
+  # 边界：**只查词表层**，不查行文可读性。prose 可读性是判断性规范，按
+  # docs/guide/git-workflow.md「人读性与代号约定」第 8 条不进 CI——那部分归独立预核的
+  # 黑话判定与 reviewer 抽审。把行文检查塞进 CI 只会逼出套话（原则六）。
+  # 为什么用增量模式而不是全量：全量扫描在**人读面**上仍有若干越界与未登记代号是存量欠账，
+  # 全量门会立刻让所有 PR 变红——那是逼人改历史档案。增量模式只判本次新增的行：
+  # 新增的越界即红，存量留在报告侧逐条清理。
+  code-glossary:
+    needs: changes
+    if: >-
+      needs.changes.outputs.docs == 'true' || needs.changes.outputs.code == 'true' ||
+      needs.changes.outputs.proposals == 'true' || needs.changes.outputs.skills == 'true' ||
+      needs.changes.outputs.panels == 'true' || needs.changes.outputs.all == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 增量扫描要能 diff 到 PR 基线；浅克隆拿不到基线提交，git diff 会失败。
+          # 取不到基线时脚本 fail closed（退出非零），不退化成只报不红的全量扫描。
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      # 增量模式：只判相对基线新增的行，命中即红。存量欠账不因此变红——
+      # 那要靠逐条清理，不是靠门禁逼人改历史（改历史就是篡改审计链）。
+      #
+      # 扫的是**人读面**：docs / skills / 方案文档 / 面板文案 / PR 模板 / 根文档。
+      # 不扫 references/、knowledge/、eval/——那是词条、case 与评估夹具的数据面，
+      # 字段名、平台代号、报错原文照原样保留（writing-norms §2 的原值例外），
+      # 拿人读面的规则去判它会误报（实测 eval/ 下 19 个（文件 × 代号）对命中，
+      # 全在 yaml 夹具与数据面）。
+      - name: 代号扫描（增量：未登记 / 越界）
+        run: |
+          set -eu
+          python3 scripts/render_review_summary.py --scan-changed docs/ skills/ \
+            proposals/ dsh-plugins/ .github/PULL_REQUEST_TEMPLATE/ README.md CONTEXT.md CLAUDE.md AGENTS.md \
+            --base "${{ github.event.pull_request.base.sha || github.event.before }}"
 
   proposal-audit:
     needs: changes

@@ -1,0 +1,16 @@
+{
+  "case_id": "ood_t4_02",
+  "split": "ood",
+  "track": "T4a_unfixed_neg",
+  "domain": "dist",
+  "hardware": "A2/A3",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-08-07T09:16:35Z",
+  "target_tags": [
+    "v0.23.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t4_02/prompt.md",
+  "prompt_chars": 3464,
+  "redactions": []
+}

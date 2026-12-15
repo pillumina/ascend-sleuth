@@ -1,0 +1,43 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t4_08",
+  "split": "ood",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "model",
+  "hardware": "A3",
+  "symptom_type": "silent_perf",
+  "asof_cutoff_utc": "2026-06-18T08:05:32Z",
+  "target_tags": [
+    "v0.22.1rc1"
+  ],
+  "expected_status": "CROSS_REPO_ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm",
+      "pr": 43447,
+      "sha": "a6183563b6f604ef7b481ce8ce7af359c6dc1b74",
+      "merged_at_utc": "2026-06-04T07:48:31Z",
+      "subject": "[Prefix Caching] DeepSeekv4 - Support selective prefix-cache retention for sliding-window KV cache (#43447)",
+      "lag_days": 14.0
+    }
+  ],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cross_repo_vllm",
+    "medium_lag_14d",
+    "zero_prefix_hit"
+  ],
+  "summary": "跨仓已修 (L0 vllm)：DeepSeek-V4-Flash-W8A8-MTP 完全相同串行请求 Prefix Cache 命中率恒 0%（14 天前已由 vllm#43447 修）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#10710",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/10710",
+    "issue_created_at_utc": "2026-06-18T08:05:32Z",
+    "redactions": [
+      "redacted 2 user home path(s)"
+    ]
+  }
+}

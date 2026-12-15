@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""组合实验：spec 校验、多臂比较、顺序链交接与断点续跑。"""
+"""组合实验：spec 校验、多组对照、顺序链交接与断点续跑。"""
 
 import json
 import subprocess

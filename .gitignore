@@ -50,6 +50,10 @@ postmortems/inbox/*
 .trae/
 .codebuddy/
 .codex/
+# MiniMax Code 的项目级 dot 目录：本机建的 skills 链接不进版本库；
+# 项目级 Hook 文件（.minimax/hooks.json）按 MiniMax Code 的说法随仓库提交。
+.minimax/*
+!.minimax/hooks.json
 
 # ============================================================
 # 源码分析用：按需拉取的上游源码（diagnose 深度排查），不入版本库

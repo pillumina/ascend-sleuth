@@ -1,0 +1,18 @@
+{
+  "case_id": "ood_t2_01",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "pd",
+  "hardware": "A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t2_01/prompt.md",
+  "prompt_chars": 1212,
+  "redactions": []
+}

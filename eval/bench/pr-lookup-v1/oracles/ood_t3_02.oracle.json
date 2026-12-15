@@ -1,0 +1,63 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_02",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "pd",
+  "hardware": "A2/A3",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.23.0",
+    "v0.24.0rc1",
+    "v0.32.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 11459,
+      "sha": "8116bcdc4528759e832a5dbd4d4cc7cee1786ca3",
+      "merged_at_utc": "2026-07-06T09:39:23Z",
+      "subject": "[BugFix][KV Pool] Fix MooncakeBackend lazy init failure on cross-thread store setup (#11459)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 19213,
+      "sha": "ccaf14ad31d7992249eab215bf7082197fd803bf",
+      "merged_at_utc": "2026-10-20T03:41:33Z",
+      "subject": "[BugFix][Attention] Fix MLA PROLOG_V3 tile size for non-128 KV pages (#19213)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#11459": {
+      "v0.23.0": "AFFECTED",
+      "v0.24.0rc1": "FIXED",
+      "v0.32.0rc1": "FIXED"
+    },
+    "vllm-project/vllm-ascend#19213": {
+      "v0.23.0": "AFFECTED",
+      "v0.24.0rc1": "AFFECTED",
+      "v0.32.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.23.0": "AFFECTED",
+    "v0.24.0rc1": "PARTIAL",
+    "v0.32.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "historical_tag_matrix",
+    "cross_thread_init"
+  ],
+  "summary": "值班止血：跨线程初始化 MooncakeBackend lazy init 失败 (#11459) 与非 128 KV page MLA PROLOG_V3 tile 越界 (#19213) 边界核验",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

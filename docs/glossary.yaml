@@ -1,17 +1,26 @@
 # ============================================================
 # 设计层代号词表 + **范围表**（机器可读，人读性工具的数据源）
 #
-# 两个用途：
+# 三个用途：
 #   1. **解码**：scripts/render_review_summary.py 把"人读文本里的代号"渲染成
 #      "首次出现即解码"的可读形式；未登记代号告警（防撞车与失忆，
 #      教训：WikiSkill 初稿 G1/G2/G3 撞治理缺口 G1–G8）。
 #   2. **限定生存范围**（`scope` 字段）：记账号（roadmap 事项 A/E/M/O/P、
 #      治理缺口 G、触发信号 T、落地阶段 Phase）**只在各自的计划文档里裸用**；
 #      在机制文档、PR body、EV 卡 prose 里要引用就写中文含义。
+#      **E/T 两族是例外**：EV 卡本来就在讲"哪条 roadmap 事项、哪个触发信号"，
+#      裸引 E/T 族是这类卡片的正常写法（机器表里它们的 scope 含 `proposals/**`）。
+#      门按这个口径判——同一族类两套待遇才是缺陷。
+#   3. **按文件消歧**（`variants` 字段）：同一个字面在不同的文件里指不同的东西时，
+#      用 variants 按文件给出各自的含义——scope 只说"能不能裸用"，variants 说"裸用时指哪个"。
+#      A1/A2/A3 是典型：A1–A4 在 docs/spec/design-theory.md、docs/spec/design-principles.md 里
+#      是设计公理，在 docs/plan/roadmap.md 里是 roadmap 事项。同一串字符两套含义，
+#      词表只有一条 entry 时解码器会给错答案（实测 A1 在 design-theory.md 被渲染成
+#      "roadmap 事项：Tier 3 postmortem frontmatter 结构化"，与该文件的公理无关）。
 #
 # 为什么需要第 2 条（而不是继续"登记即放行"）：登记表把"起个新代号"从**需要理由**
 # 变成**需要登记**——那是一道许可流程，不是成本流程；而读者要付的成本是**概念数**，
-# 不是"是否登记"。实测：全部 60 条代号登记齐全、扫描零告警，人却仍读不懂机制文档
+# 不是"是否登记"。实测：全部代号登记齐全、扫描零告警，人却仍读不懂机制文档
 # （7 篇 evolution 互引成完全图、跨文档 § 锚点约 100 处、A1/A2/A3 一词三义）。
 # 所以本表的第二职责是**限制代号出现在哪**，扫描器据此报"越界用途"。
 #
@@ -21,11 +30,13 @@
 #      skill 名）；记账号一律限定到其所有者文档；
 #   3. 机器字段（layer/status/method 等枚举值）不在本表——它们保持词法。
 #
-# 已知同形冲突（扫描器按 scope 消歧，勿再新增同类）：
+# 已知同形冲突（勿再新增同类）：
 #   `A1/A2/A3` 同时是**设计公理**（"理论 A2（资源有界）"）与 **roadmap 事项 ID**，
 #   且 `A2/A3/A5` 又是**平台代号**（A2-910B / A3-910C / A5-950）。因此 roadmap 架构
 #   系列的 scope 含 design-theory.md / design-principles.md：在那里它们指公理，是
-#   域内合法用法；两文档对同一 token 的含义不同，读者需按文件判断。
+#   域内合法用法（A5 在该文件指平台，其余指公理）。同一 token 在不同文件里指两件事时，
+#   用 `variants` 按文件各给一份
+#   含义——解码器自动按文件选，读者不必自己判断哪一义。
 #
 # 稳定文档层 vs 数据的分层先例：docs/guide/metrics.md（机制解释）vs
 # metrics/timeline.yaml（数据）——本文件类比 timeline.yaml。
@@ -38,7 +49,14 @@ version: 1
 #   meaning —— 完整解码含义（表格视图用，可含定义处指针）
 #   family  —— 所属代号系列
 #   scope   —— **允许裸用本代号的文件**；`["*"]` = 任意人读文本。
-#              不在此列的文件里出现即"越界用途"，扫描器会报（约定强度，不进 CI）
+#              不在此列的文件里出现即"越界用途"，扫描器会报
+#              （约定强度；词表层的这项检查由 kb-checks 的 code-glossary job 跑）
+#   variants —— **按文件区分的含义**：`{文件: {short, meaning, see}}`。同一个 token 在不同文件
+#              里指不同的东西时用它；解码器按被扫文件选含义，选不到就退回 entry 本身。
+#              see 可省；给了就覆盖 entry 级的 see（变体含义的出处通常不同于 entry 的）。
+#              文件名可写尾部通配（`docs/spec/*` 匹配该目录下所有文件）；精确路径优先。
+#              判准：只在"同一个字面在不同文件里是两件事"时才需要；同一文件内的歧义
+#              靠改写（写中文含义）解决，词表救不了。
 #   see     —— 定义处文档指针
 entries:
   - token: 类视图
@@ -46,145 +64,209 @@ entries:
     family: 容量与读侧
     scope: ["*"]
     meaning: (namespace × category) 的读侧一行一条视图 knowledge/_index/<ns>__<category>.list，容量判线的读入单元之一
-    see: adr/0004-capacity-governance.md
+    see: docs/adr/0004-capacity-governance.md
   - token: 读入账
     short: 一次诊断实读 token 账
     family: 容量与读侧
     scope: ["*"]
     meaning: 一次诊断会话实读 token 的账，index_read_cost.py 现算；类视图与 ns 兜底视图两项判线，先验层与阶段二候选全文只量不判
-    see: guide/metrics.md
+    see: docs/guide/metrics.md
   - token: 格子
     short: 容量治理单元
     family: 容量与读侧
     scope: ["CONTEXT.md", "docs/plan/roadmap.md", "docs/adr/0004-capacity-governance.md", "docs/guide/metrics.md", "metrics/gates.yaml"]
     meaning: (namespace × category) 容量治理单元，容量线按其读入 token 判
-    see: adr/0004-capacity-governance.md
+    see: docs/adr/0004-capacity-governance.md
   - token: L1
     short: 知识内容层
     family: 演进对象层
     scope: ["*"]
     meaning: 知识内容层：case / reference / triage 内容
-    see: mechanism/records.md §3.1
+    see: docs/mechanism/records.md §3.1
   - token: L2
     short: 流程与 skill 层
     family: 演进对象层
     scope: ["*"]
     meaning: 流程与 skill 层：diagnose/groom/to-* 实现、triage 分支、scripts、新 skill
-    see: mechanism/records.md §3.1
+    see: docs/mechanism/records.md §3.1
   - token: L3
     short: 工作流与编排层
     family: 演进对象层
     scope: ["*"]
     meaning: 工作流与编排层：流水线、groom 节奏、roadmap 机制、evolution 文档本身
-    see: mechanism/records.md §3.1
+    see: docs/mechanism/records.md §3.1
   - token: S1
     short: 现场反馈（工程师回报）
     family: 评分源
     scope: ["*"]
     meaning: 现场反馈：工程师回报 fix 是否解决 → case.confidence（唯一现场 resolve 口径）
-    see: mechanism/operations.md §3.4
+    see: docs/mechanism/operations.md §3.4
   - token: S2
     short: issue 回放校准集（内部代号）
     family: 评分源
     scope: ["*"]
     meaning: 内容验证：issue 回放对照外部 resolution → case.validation_record；人读面先写「issue 回放校准集」
-    see: mechanism/operations.md §3.4
+    see: docs/mechanism/operations.md §3.4
   - token: S3
     short: golden 回归门
     family: 评分源
     scope: ["*"]
     meaning: 回归防护：golden 回放，只作验证门不改 case 数据
-    see: mechanism/operations.md §3.4
+    see: docs/mechanism/operations.md §3.4
   - token: E1
     short: roadmap 事项：agent 自起草候选 case
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     meaning: roadmap 事项：agent 自起草候选 case
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E1：取数入口
+        meaning: 演练断言 E1：取数入口——新 worktree 无 exec-log 的真实起点
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: E2
     short: roadmap 事项：router 从 trace 错例演进
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     meaning: roadmap 事项：router 从 trace 错例演进
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E2：内容流程收尾
+        meaning: 演练断言 E2：内容流程收尾——落 exec-log 后读现场
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: E4
     short: roadmap 事项：trusted auto-promotion
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     meaning: roadmap 事项：trusted auto-promotion（自动升格 + 月度抽审）
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E4：无信号也可见
+        meaning: 演练断言 E4：evolve-check 无信号时也要可见
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: E5
     short: roadmap 事项：trace 结构挖掘
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     meaning: roadmap 事项：trace 结构挖掘（低判别力 quickly_check 等）
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E5：负例
+        meaning: 演练断言 E5：负例——其余三条规则必须真的红
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: E6
     short: roadmap 事项：proposal 影响视图
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     meaning: roadmap 事项（EV-2026-009 新登记）：proposal 影响视图——按组件聚合历史尝试，闸门=首个 L2 rejected/回滚簇
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E6：CI parity
+        meaning: 演练断言 E6：CI parity——kb-checks 的每条命令在本地逐条复跑
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: E7
     short: roadmap 事项：成功模式提取
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     meaning: roadmap 事项（EV-2026-009 新登记）：成功模式提取信号（evolve-check T8），闸门=常态运行中首次可复述成功模式
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E7：面板渲染断言
+        meaning: 演练断言 E7：面板渲染断言——ev-panel 执行现场区块 + 既有断言不回归
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: A2
     short: roadmap 事项：容量治理拆分
     family: roadmap 架构
     scope: ["docs/plan/roadmap.md", "docs/spec/design-theory.md", "docs/spec/design-principles.md"]
     meaning: roadmap 事项：格子容量治理与拆分
-    see: roadmap.md
+    variants:
+      docs/spec/design-theory.md:
+        short: 公理 A2：资源有界
+        meaning: 设计公理 A2（资源有界）：瓶颈不在算力，模型的上下文窗口与人的注意力都是有限预算
+        see: docs/spec/design-theory.md
+      docs/spec/design-principles.md:
+        short: 公理 A2：资源有界
+        meaning: 设计公理 A2（资源有界）：瓶颈不在算力，模型的上下文窗口与人的注意力都是有限预算
+        see: docs/spec/design-theory.md
+
+    see: docs/plan/roadmap.md
   - token: M5
     short: roadmap 事项：groom token 预算
     family: roadmap 可维护性
     scope: ["docs/plan/roadmap.md"]
     meaning: roadmap 事项：groom token 预算（结构性减负）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O6
     short: roadmap 事项：诊断报告
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     meaning: roadmap 事项：诊断报告（trace 派生的人读视图）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O7
     short: roadmap 事项：健康报表
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     meaning: roadmap 事项：健康报表（只读聚合 HTML 视图）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: G3
     short: 治理缺口：自我指涉
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     meaning: 治理缺口：系统改自己的 skill，防自我确认偏差
-    see: mechanism/evolution-mechanism.md §3.4
+    see: docs/mechanism/evolution-mechanism.md §3.4
   - token: G5
     short: 治理缺口：无全局上下文
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     meaning: 治理缺口：agent 每轮执行前无全局上下文
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: G6
     short: 治理缺口：无成本侧
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     meaning: 治理缺口：卡无成本侧字段
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: T4
     short: 信号：执行错无归属→L2 卡
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     meaning: evolve-check 信号：执行错反复出现且无归属组件 → L2 修订卡
     see: skills/evolve-check/SKILL.md
   - token: T8
     short: 信号：成功模式可复述→L2 卡
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     meaning: 同流程成功路径可复述 → L2 成功模式卡（成功侧信号）。注意与 evolve-check 信号表里的同名编号区分：那张表的 T8 是「体验/质量信号 → 记入评审报告、不产卡」，两者是不同的事，引用时必须写中文含义而不是裸编号
     see: skills/evolve-check/SKILL.md
+  - token: T9
+    short: 信号：人给的反馈
+    family: 触发信号
+    scope: ["proposals/**", "skills/evolve-check/SKILL.md", "docs/guide/metrics.md"]
+    meaning: 触发信号：人给的反馈（人在复盘或会话里直接指出的问题）
+    see: skills/evolve-check/SKILL.md
+  - token: T10
+    short: 信号：自审缺口
+    family: 触发信号
+    scope: ["proposals/**", "skills/evolve-check/SKILL.md", "docs/guide/metrics.md"]
+    meaning: 触发信号：自审缺口（本仓自查发现的能力缺口）
+    see: skills/evolve-check/SKILL.md
+  - token: T11
+    short: 信号：审计体检
+    family: 触发信号
+    scope: ["proposals/**", "skills/evolve-check/SKILL.md", "docs/guide/metrics.md"]
+    meaning: 触发信号：审计体检（审计或体检类检查发现的缺口）
+    see: skills/evolve-check/SKILL.md
+  - token: T12
+    short: 信号：源码取用失败
+    family: 触发信号
+    scope: ["proposals/**", "skills/evolve-check/SKILL.md", "docs/guide/metrics.md"]
+    meaning: 触发信号：源码取用失败（source_analysis 的 fetch_exit 非零或 verify 未命中）
+    see: docs/guide/metrics.md
   - token: evolve-check
     short: skill：收尾评估协议
     family: skill
@@ -201,80 +283,80 @@ entries:
     family: 落地阶段
     scope: ["docs/plan/roadmap.md", "docs/mechanism/status.md"]
     meaning: 落地阶段 A：文档采纳
-    see: mechanism/status.md §2
+    see: docs/mechanism/status.md §2
   - token: Phase D
     family: 落地阶段
     scope: ["docs/plan/roadmap.md", "docs/mechanism/status.md"]
     meaning: 落地阶段 D：自演进试点一轮
-    see: mechanism/status.md §2
+    see: docs/mechanism/status.md §2
   - token: Phase E
     family: 落地阶段
     scope: ["docs/plan/roadmap.md", "docs/mechanism/status.md"]
     meaning: 落地阶段 E：auto 扩权/参数校准常态化
-    see: mechanism/status.md §2
+    see: docs/mechanism/status.md §2
   - token: G1
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     short: 治理缺口：会话层缺失
     meaning: 治理缺口：会话层缺失（无会话协议）
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: G2
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     short: 治理缺口：无目标与停止
     meaning: 治理缺口：无目标函数与停止条件
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: G4
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     short: 治理缺口：同轮冲突
     meaning: 治理缺口：同轮多卡冲突无编排
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: G7
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     short: 治理缺口：无稳态降频
     meaning: 治理缺口：无稳态降频机制
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: G8
     family: 治理缺口
     scope: ["docs/plan/roadmap.md", "docs/mechanism/operations.md"]
     short: 治理缺口：无暂停重启
     meaning: 治理缺口：无暂停/重启机制
-    see: mechanism/operations.md §3.2
+    see: docs/mechanism/operations.md §3.2
   - token: T1
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     short: 信号：同根因沉淀≥3条→归纳 reference
     meaning: 信号：同根因沉淀≥3条→归纳 reference（详见 evolve-check 信号表（编号会随表增行而变，引用写中文含义））
     see: skills/evolve-check/SKILL.md
   - token: T2
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     short: 信号：miss 某 issue 族→补 case
     meaning: 信号：miss 某 issue 族→补 case（详见 evolve-check 信号表（编号会随表增行而变，引用写中文含义））
     see: skills/evolve-check/SKILL.md
   - token: T3
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     short: 信号：同一手动动作重复≥2次→固化流程
     meaning: 信号：同一手动动作重复≥2次→固化流程（详见 evolve-check 信号表（编号会随表增行而变，引用写中文含义））
     see: skills/evolve-check/SKILL.md
   - token: T5
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     short: 信号：新源/新类型首次出现→扩覆盖
     meaning: 信号：新源/新类型首次出现→扩覆盖（详见 evolve-check 信号表（编号会随表增行而变，引用写中文含义））
     see: skills/evolve-check/SKILL.md
   - token: T6
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     short: 信号：格子读入成本超评估线→评估能否再省
     meaning: 信号：格子阶段一实读超评估线→评估能否再省（详见 evolve-check 信号表（编号会随表增行而变，引用写中文含义））
     see: skills/evolve-check/SKILL.md
   - token: T7
     family: 触发信号
-    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md"]
+    scope: ["docs/plan/roadmap.md", "skills/evolve-check/SKILL.md", "proposals/**"]
     short: 信号：可复用链路跑通→沉淀 skill 候选
     meaning: 信号：可复用链路跑通→沉淀 skill 候选（详见 evolve-check 信号表（编号会随表增行而变，引用写中文含义））
     see: skills/evolve-check/SKILL.md
@@ -283,140 +365,195 @@ entries:
     scope: ["docs/plan/roadmap.md", "docs/spec/design-theory.md", "docs/spec/design-principles.md"]
     short: roadmap 事项：Tier 3 postmortem frontmatter 结构化
     meaning: roadmap  架构事项：Tier 3 postmortem frontmatter 结构化（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    variants:
+      docs/spec/design-theory.md:
+        short: 公理 A1：代价不对称
+        meaning: 设计公理 A1（代价不对称）：错误后果趋于无界的行动，证据获取成本有限
+        see: docs/spec/design-theory.md
+      docs/spec/design-principles.md:
+        short: 公理 A1：代价不对称
+        meaning: 设计公理 A1（代价不对称）：错误后果趋于无界的行动，证据获取成本有限
+        see: docs/spec/design-theory.md
+
+    see: docs/plan/roadmap.md
   - token: A3
     family: roadmap 架构
     scope: ["docs/plan/roadmap.md", "docs/spec/design-theory.md", "docs/spec/design-principles.md"]
     short: roadmap 事项：第二拆分轴（platform）ADR
     meaning: roadmap  架构事项：第二拆分轴（platform）ADR（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    variants:
+      docs/spec/design-theory.md:
+        short: 公理 A3：世界非平稳
+        meaning: 设计公理 A3（世界非平稳）：症状分布、日志格式与版本组合持续漂移，E 型系统必须持续演化
+        see: docs/spec/design-theory.md
+      docs/spec/design-principles.md:
+        short: 公理 A3：世界非平稳
+        meaning: 设计公理 A3（世界非平稳）：症状分布、日志格式与版本组合持续漂移，E 型系统必须持续演化
+        see: docs/spec/design-theory.md
+
+    see: docs/plan/roadmap.md
   - token: A4
     family: roadmap 架构
     scope: ["docs/plan/roadmap.md", "docs/spec/design-theory.md", "docs/spec/design-principles.md"]
     short: roadmap 事项：非单调版本兼容实测
     meaning: roadmap  架构事项：非单调版本兼容实测（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+
+    variants:
+      docs/spec/design-theory.md:
+        short: 公理 A4：失败模式不对称
+        meaning: 设计公理 A4（失败模式不对称）：语义推理核心的失败是静默的，确定性组件的失败是可观测的
+        see: docs/spec/design-theory.md
+      docs/spec/design-principles.md:
+        short: 公理 A4：失败模式不对称
+        meaning: 设计公理 A4（失败模式不对称）：语义推理核心的失败是静默的，确定性组件的失败是可观测的
+        see: docs/spec/design-theory.md
+    see: docs/plan/roadmap.md
   - token: A5
     family: roadmap 架构
     scope: ["docs/plan/roadmap.md", "docs/spec/design-theory.md", "docs/spec/design-principles.md"]
     short: roadmap 事项：容量推演重算
     meaning: roadmap  架构事项：容量推演重算（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    variants:
+      docs/spec/design-theory.md:
+        short: 平台 A5
+        meaning: 硬件平台代号 A5（Ascend 950 代）——design-theory.md 的示例里指平台，不是 roadmap 事项
+        see: docs/guide/git-workflow.md 平台对应表
+      docs/spec/design-principles.md:
+        short: 平台 A5
+        meaning: 硬件平台代号 A5（Ascend 950 代）——design-principles.md 的示例里指平台，不是 roadmap 事项
+        see: docs/guide/git-workflow.md 平台对应表
+    see: docs/plan/roadmap.md
   - token: E3
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     short: roadmap 事项：embedding intake 预分诊（推迟项）
     meaning: roadmap  可演进性事项：embedding intake 预分诊（推迟项）（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E3：有信号时产卡
+        meaning: 演练断言 E3：evolve-check 有信号时产卡并自落记录
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
   - token: M1
     family: roadmap 可维护性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：CODEOWNERS 转正 + 分支保护
     meaning: roadmap  可维护性事项：CODEOWNERS 转正 + 分支保护（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: M2
     family: roadmap 可维护性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：fixture replay 半自动化
     meaning: roadmap  可维护性事项：fixture replay 半自动化（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: M3
     family: roadmap 可维护性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：fixture 自动生成
     meaning: roadmap  可维护性事项：fixture 自动生成（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: M4
     family: roadmap 可维护性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：groom 报告留档规范
     meaning: roadmap  可维护性事项：groom 报告留档规范（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O1
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：指标常态化
     meaning: roadmap  可观测性事项：指标常态化（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O2
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：指标按团队分账
     meaning: roadmap  可观测性事项：指标按团队分账（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O3
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：反馈捕获率监测
     meaning: roadmap  可观测性事项：反馈捕获率监测（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O4
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：eval 覆盖报告
     meaning: roadmap  可观测性事项：eval 覆盖报告（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: O5
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：容量趋势预测
     meaning: roadmap  可观测性事项：容量趋势预测（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: P1
     family: roadmap 流程
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：流程事项：已移除（data-loss-risk 通知链路，见 roadmap 注）
     meaning: roadmap  流程事项：流程事项：已移除（data-loss-risk 通知链路，见 roadmap 注）（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: P2
     family: roadmap 流程
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：双签核验自查单
     meaning: roadmap  流程事项：双签核验自查单（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: P3
     family: roadmap 流程
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：fork 模式同步演练
     meaning: roadmap  流程事项：fork 模式同步演练（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: P4
     family: roadmap 流程
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：紧急路径实测复盘
     meaning: roadmap  流程事项：紧急路径实测复盘（需求/验收/闸门见 roadmap.md）
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: Phase B
     family: 落地阶段
     scope: ["docs/plan/roadmap.md", "docs/mechanism/status.md"]
     short: 落地阶段 B（归因事件聚合跑通）
     meaning: 落地阶段 B：归因事件按需聚合跑通 + L2 首条候选卡
-    see: mechanism/status.md §2
+    see: docs/mechanism/status.md §2
   - token: Phase C
     family: 落地阶段
     scope: ["docs/plan/roadmap.md", "docs/mechanism/status.md"]
     short: 落地阶段 C（golden 验证门常态化）
     meaning: 落地阶段 C：golden 验证门常态化
-    see: mechanism/status.md §2
+    see: docs/mechanism/status.md §2
   - token: Phase C2
     family: 落地阶段
     scope: ["docs/plan/roadmap.md", "docs/mechanism/status.md"]
     short: 落地阶段 C2（issue 回放校准集）
     meaning: 落地阶段 C2：issue 回放校准集建立
-    see: mechanism/status.md §2
+    see: docs/mechanism/status.md §2
   - token: O8
     family: roadmap 可观测性
     scope: ["docs/plan/roadmap.md"]
     short: roadmap 事项：交互型 replay 评测（interaction-replay）
     meaning: roadmap 可观测性事项：分期披露驱动 diagnose 交互评分（追问召回/决定性字段在链/过早结论），机制决议 EV-2026-012，设计
       docs/mechanism/interaction-replay.md
-    see: roadmap.md
+    see: docs/plan/roadmap.md
   - token: E8
     family: roadmap 可演进性
-    scope: ["docs/plan/roadmap.md"]
+    scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
     short: roadmap 事项：元层 eval 台（arena）
     meaning: roadmap 可演进性事项：train/val 分离 + golden/val 验收条件 + 影响记录，决议 EV-2026-013，设计 docs/mechanism/evaluation.md
-    see: roadmap.md
+    variants:
+      scripts/rehearse_evolve_loop.py:
+        short: 演练断言 E8：卡号分配安全
+        meaning: 演练断言 E8：卡号分配安全，不撞号不覆盖
+        see: scripts/rehearse_evolve_loop.py
+    see: docs/plan/roadmap.md
+  - token: E9
+    short: 演练断言：共享 exec-log
+    family: 演练断言
+    scope: ["scripts/rehearse_evolve_loop.py", "proposals/**"]
+    meaning: 演练断言 E9：共享 exec-log 的跨 worktree 可见性、worktree 清理不丢、并发不覆盖；演练里的 C 组即「候选未命中」那一组
+    see: scripts/rehearse_evolve_loop.py
 
 # 系列级说明（无固定字面 token 的系列；渲染告警与速查表用）
   # ---- 同形冲突的另两个含义：登记在此，使范围表能表达"同名两义" ----
@@ -425,29 +562,29 @@ entries:
   - token: P0
     short: 优先级（最高）
     family: 优先级
-    scope: ["docs/plan/rollout-assessment.md"]
+    scope: ["docs/plan/rollout-assessment.md", "proposals/**"]
     meaning: >-
       优先级标记（最高档），用于 rollout-assessment 的行动清单；
       **与 roadmap 流程事项 P1–P4 无关**——同形不同义，按文件区分
-    see: rollout-assessment.md
+    see: docs/plan/rollout-assessment.md
   - token: A2-910B
     short: 平台（A2 代 910B）
     family: 平台
     scope: ["*"]
     meaning: 硬件平台代号（Ascend 910B，A2 代）；与设计公理 A2、roadmap 架构事项 A2 同形不同义
-    see: git-workflow.md 平台对应表
+    see: docs/guide/git-workflow.md 平台对应表
   - token: A3-910C
     short: 平台（A3 代 910C）
     family: 平台
     scope: ["*"]
     meaning: 硬件平台代号（Ascend 910C，A3 代）；与设计公理 A3、roadmap 架构事项 A3 同形不同义
-    see: git-workflow.md 平台对应表
+    see: docs/guide/git-workflow.md 平台对应表
   - token: A5-950
     short: 平台（A5 代 950）
     family: 平台
     scope: ["*"]
     meaning: 硬件平台代号（Ascend 950，A5 代）
-    see: git-workflow.md 平台对应表
+    see: docs/guide/git-workflow.md 平台对应表
 
 
 families:

@@ -1,0 +1,59 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_07",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "model",
+  "hardware": "All",
+  "symptom_type": "release_audit",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23323,
+      "sha": "3a096dcead15fcb19ebd8aadf8d6c5e1120ba871",
+      "merged_at_utc": "2026-12-04T06:29:31Z",
+      "subject": "[BugFix] init GLM-5.3-Flash topk buffer padding with -1 (#23323)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 24297,
+      "sha": "729491825d80b2290fbc292a9fc4eb869119c9f7",
+      "merged_at_utc": "2026-12-03T12:12:42Z",
+      "subject": "[BugFix][Scheduler] Admit the first batch job when the KV reserve covers all free blocks (#24297)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#23323": {
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    },
+    "vllm-project/vllm-ascend#24297": {
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.32.0rc1": "AFFECTED",
+    "v0.34.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cherry_pick_compat",
+    "release_branch_diff"
+  ],
+  "summary": "发布线差异与回移核验：评估把 #23323 (GLM-5.3 topk padding) 与 #24297 (batch-job scheduler) 回移到 v0.32.0rc1 的冲突与依赖",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

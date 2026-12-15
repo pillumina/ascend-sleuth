@@ -16,7 +16,7 @@ description: >
 - `python3 scripts/evolve.py run` 的 `next_actions` 出现 `field_eval_short`；
 - 已有样本被吸收、test 失效或目标族缺口，需要补 field/core。
 
-不触发：用户要沉淀 case → `/skill:issue-ingest`；用户要跑一轮改进 → `/skill:self-evolve`。
+不触发：用户要沉淀 case → `/issue-ingest`；用户要跑一轮改进 → `/self-evolve`。
 
 ## 最小提示词
 
@@ -55,7 +55,7 @@ flowchart TD
 | 来源 | 判断 | 入口 |
 |---|---|---|
 | 走过 sleuth | 有 `traces/<session>.yaml` 与报告 | `sample new --from trace --trace <path>` |
-| 没走 sleuth | 有日志/定位文档，先有 case YAML | 先 `/skill:to-postmortem` 产 case，再 `sample new --from postmortem --case <path>` |
+| 没走 sleuth | 有日志/定位文档，先有 case YAML | 先 `/to-postmortem` 产 case，再 `sample new --from postmortem --case <path>` |
 | 已有 case（inbox 或 knowledge） | 已结单、有 root cause / fix | `sample new --from postmortem --case <path>`；先 dry-run |
 
 先跑 dry-run 看完整性与查重，不直接写队列：
@@ -140,7 +140,7 @@ python3 scripts/evolve.py sample status --id <id> --json
 ## 边界
 
 - 只建 candidate；不自动 active、不自动 promote core、不自动合并。
-- 不改 `knowledge/`、`references/`、case 草稿；case 沉淀走 `/skill:issue-ingest`。
+- 不改 `knowledge/`、`references/`、case 草稿；case 沉淀走 `/issue-ingest`。
 - 评论、关联 PR、resolution 不进入样本 `input`，防止泄题。
 - 类型来自 `expected.namespace/category`，不拿 issue label 猜；`samples.strata` 配每层 test 目标。
 - 所有人都能调用本 skill；写权限仍由 policy、CODEOWNERS、分支保护和人工 review 约束。

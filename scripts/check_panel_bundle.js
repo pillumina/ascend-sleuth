@@ -383,7 +383,34 @@ async function checkHost() {
     && afterDispose.parsed.result.ok === false
     && afterDispose.parsed.result.error.code === 'not-found',
     '卸载后端点已摘除', JSON.stringify(afterDispose.parsed))
+  await checkRootFallback(mod)
   await checkListCache(mod)
+}
+
+async function checkRootFallback(mod) {
+  // 整页「Ascend Sleuth」可以在没有会话时打开。这条用例把会话列表清空，
+  // 只给假 fs 的仓库检出：适配层要从常驻包自己的模块路径交出检出根，
+  // 知识库同步读数才能读到（否则是「解析不到仓库目录」→「读不到同步状态」）。
+  const record = { gets: [], tools: [], injects: [], route: undefined }
+  const ctx = makeHostCtx(record)
+  const origGet = ctx.get.bind(ctx)
+  const fake = makeFakeFs(repo)
+  for (const name of ['pr_status.py', 'kb_sync.py', 'ev_board_data.py', 'metrics_health.py']) {
+    fake.put('scripts/' + name, '')
+  }
+  const emptySessions = { get: () => null, list: () => [] }
+  ctx.get = (n) => (n === 'fs' ? fake : (n === 'sessions' ? emptySessions : origGet(n)))
+  const dispose = mod.apply(ctx)
+  const shown = await callRoute(record.route, 'ascend-kb-sync-show', {})
+  const value = shown.parsed && shown.parsed.result && shown.parsed.result.value
+  check(value !== undefined && value.ok === true && value.sync && value.sync.ok === true,
+    '整页无会话：知识库同步状态从常驻包自己的检出根读到',
+    JSON.stringify(value && value.sync).slice(0, 200))
+  check(value !== undefined && value.cwd === repo,
+    '整页无会话：同步脚本工作目录是常驻包检出根', JSON.stringify(value && value.cwd))
+  check(record.shellCommands.some((c) => /kb_sync\.py --show/.test(c)),
+    '整页无会话：kb_sync.py 真被调用')
+  dispose()
 }
 
 async function checkListCache(mod) {

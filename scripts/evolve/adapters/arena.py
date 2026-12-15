@@ -1,8 +1,8 @@
 """``eval_arena --stats`` 产出的配对读数。
 
 只做一件事：从 baseline / candidate 两份 stats 的逐条向量 ``issues`` 里数出
-配对检验需要的 ``b`` / ``c`` / ``n``。不写 arena 的影响账本，也不替调用方判定；
-账本与判词仍归 ``eval_arena.py`` / ``evolve.decision``。
+配对检验需要的 ``b`` / ``c`` / ``n``。不写 arena 的影响记录，也不替调用方判定；
+记录与结论仍归 ``eval_arena.py`` / ``evolve.decision``。
 
 过滤规则与 arena 的 ``vectors()`` 一致：
 

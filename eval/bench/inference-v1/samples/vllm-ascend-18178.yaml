@@ -1,0 +1,305 @@
+id: vllm-ascend-18178
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/18178
+input:
+  title: '[Bug] EPLB init fails with "HIXL EPLB register memory failed with status
+    103900" when speculative decoding (draft model) + expandable_segments:True on
+    Ascend A3'
+  body: "### Your current environment\n\n- Hardware: Ascend A3 \n- OS / Python: Python\
+    \ 3.11.10\n- image: dev-26.2.0.day20261009-800I-A3-py311-openEuler24.03-lts-aarch64\n\
+    - vllm: 0.30.0\n- vllm-ascend: 0.19.1rc2.dev2635+gac1b7bceb.d20261009\n- CANN\
+    \ / torch-npu: 9.2.0/2.10.0.post7\n\n### Environment variables\n\n### start-scripts\n\
+    p1\n```\n#!/usr/bin/bash\n\nexport VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000\n\
+    export HCCL_EXEC_TIMEOUT=1800\nexport HCCL_CONNECT_TIMEOUT=1800\n\nlocal_ip=<PRIVATE_IP>\n\
+    nic_name=$(ifconfig | grep -B1 \"inet.*$local_ip\" | head -1 | awk '{print $1}'\
+    \ | sed 's/://')\n\nexport VLLM_HOST_IP=$local_ip\nexport HCCL_IF_IP=$local_ip\n\
+    export GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\nexport\
+    \ HCCL_SOCKET_IFNAME=$nic_name\n\nexport LD_LIBRARY_PATH=/usr/local/python3.11.10/lib:/usr/local/lib:$LD_LIBRARY_PATH\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport HCCL_BUFFSIZE=1024\n\
+    export HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export TASK_QUEUE_ENABLE=1\nexport PYTHONHASHSEED=0\n\nexport VLLM_USE_V2_MODEL_RUNNER=1\n\
+    \nunset DYNAMIC_EPLB\nunset EXPERT_MAP_RECORD\nunset VLLM_ASCEND_ENABLE_FLASHCOMM1\n\
+    \nexport ASCEND_RT_VISIBLE_DEVICES=$1\n\nvllm serve /mnt/share_space/weight \\\
+    \n    --host 0.0.0.0 \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n  \
+    \  --data-parallel-rank $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port\
+    \ $6 \\\n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n \
+    \   --enable-eplb \\\n    --eplb-config.window_size 200 \\\n    --eplb-config.step_interval\
+    \ 200 \\\n    --eplb-config.num_redundant_experts 0 \\\n    --eplb-config.use_async\
+    \ true \\\n    --eplb-config.log_balancedness false \\\n    --enable-chunked-prefill\
+    \ \\\n    --enable-prefix-caching \\\n    --seed 1024 \\\n    --served-model-name\
+    \ glm5 \\\n    --max-model-len 200000 \\\n    --max-num-batched-tokens 8192 \\\
+    \n    --max-num-seqs 64 \\\n    --trust-remote-code \\\n    --gpu-memory-utilization\
+    \ 0.90 \\\n    --quantization ascend \\\n    --enable-auto-tool-choice \\\n  \
+    \  --tool-call-parser glm47 \\\n    --reasoning-parser glm45 \\\n    --enforce-eager\
+    \ \\\n    --additional-config '{\n        \"enable_dsa_cp\": true,\n        \"\
+    enable_fused_mc2\": 0,\n        \"eplb_config\": {\n            \"load_collection_phase\"\
+    : \"prefill\"\n        }\n    }' \\\n    --speculative-config '{\n        \"num_speculative_tokens\"\
+    : 1,\n        \"method\": \"mtp\",\n        \"enforce_eager\": true\n    }' \\\
+    \n    --kv-transfer-config '{\n        \"kv_connector\": \"MooncakeConnectorV1\"\
+    ,\n        \"kv_role\": \"kv_producer\",\n        \"kv_port\": \"30000\",\n  \
+    \      \"engine_id\": \"0\",\n        \"kv_connector_extra_config\": {\n     \
+    \       \"use_ascend_direct\": true,\n            \"prefill\": {\"dp_size\": 4,\
+    \ \"tp_size\": 8},\n            \"decode\": {\"dp_size\": 8, \"tp_size\": 4}\n\
+    \        }\n    }'\n```\n\np2\n```\n#!/usr/bin/bash\n\nexport VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000\n\
+    export HCCL_EXEC_TIMEOUT=1800\nexport HCCL_CONNECT_TIMEOUT=1800\n\nlocal_ip=<PRIVATE_IP>\n\
+    nic_name=$(ifconfig | grep -B1 \"inet.*$local_ip\" | head -1 | awk '{print $1}'\
+    \ | sed 's/://')\n\nexport VLLM_HOST_IP=$local_ip\nexport HCCL_IF_IP=$local_ip\n\
+    export GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\nexport\
+    \ HCCL_SOCKET_IFNAME=$nic_name\n\nexport LD_LIBRARY_PATH=/usr/local/python3.11.10/lib:/usr/local/lib:$LD_LIBRARY_PATH\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport HCCL_BUFFSIZE=1024\n\
+    export HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export TASK_QUEUE_ENABLE=1\nexport PYTHONHASHSEED=0\n\nexport VLLM_USE_V2_MODEL_RUNNER=1\n\
+    \nunset DYNAMIC_EPLB\nunset EXPERT_MAP_RECORD\nunset VLLM_ASCEND_ENABLE_FLASHCOMM1\n\
+    \nexport ASCEND_RT_VISIBLE_DEVICES=$1\n\nvllm serve /mnt/share_space/weight \\\
+    \n    --host 0.0.0.0 \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n  \
+    \  --data-parallel-rank $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port\
+    \ $6 \\\n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n \
+    \   --enable-eplb \\\n    --eplb-config.window_size 200 \\\n    --eplb-config.step_interval\
+    \ 200 \\\n    --eplb-config.num_redundant_experts 0 \\\n    --eplb-config.use_async\
+    \ true \\\n    --eplb-config.log_balancedness false \\\n    --enable-chunked-prefill\
+    \ \\\n    --enable-prefix-caching \\\n    --seed 1024 \\\n    --served-model-name\
+    \ glm5 \\\n    --max-model-len 200000 \\\n    --max-num-batched-tokens 8192 \\\
+    \n    --max-num-seqs 64 \\\n    --trust-remote-code \\\n    --gpu-memory-utilization\
+    \ 0.90 \\\n    --quantization ascend \\\n    --enable-auto-tool-choice \\\n  \
+    \  --tool-call-parser glm47 \\\n    --reasoning-parser glm45 \\\n    --enforce-eager\
+    \ \\\n    --additional-config '{\n        \"enable_dsa_cp\": true,\n        \"\
+    enable_fused_mc2\": 0,\n        \"eplb_config\": {\n            \"load_collection_phase\"\
+    : \"prefill\"\n        }\n    }' \\\n    --speculative-config '{\n        \"num_speculative_tokens\"\
+    : 1,\n        \"method\": \"mtp\",\n        \"enforce_eager\": true\n    }' \\\
+    \n    --kv-transfer-config '{\n        \"kv_connector\": \"MooncakeConnectorV1\"\
+    ,\n        \"kv_role\": \"kv_producer\",\n        \"kv_port\": \"30000\",\n  \
+    \      \"engine_id\": \"0\",\n        \"kv_connector_extra_config\": {\n     \
+    \       \"use_ascend_direct\": true,\n            \"prefill\": {\"dp_size\": 4,\
+    \ \"tp_size\": 8},\n            \"decode\": {\"dp_size\": 8, \"tp_size\": 4}\n\
+    \        }\n    }'\n```\n\n### \U0001F41B Describe the bug\n\nthe infer architecture\
+    \ error is below:\n```\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \ WorkerProc failed to start.\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944] Traceback (most recent call last):\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/executor/multiproc_executor.py\"\
+    , line 911, in worker_main\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     worker = WorkerProc(*args, **kwargs)\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/tracing/otel.py\"\
+    , line 178, in sync_wrapper\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     return func(*args, **kwargs)\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/executor/multiproc_executor.py\"\
+    , line 680, in __init__\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     self.worker.load_model()\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/worker/worker.py\"\
+    , line 844, in load_model\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     self.model_runner.load_model()\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/worker/v2/model_runner.py\"\
+    , line 271, in load_model\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     super().load_model(load_dummy_weights, *args,\
+    \ **kwargs)\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/worker/gpu/model_runner.py\"\
+    , line 516, in load_model\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     eplb_models_added |= self.eplb.maybe_register_model(\n\
+    (Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/worker/gpu/eplb_utils.py\"\
+    , line 105, in maybe_register_model\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10\
+    \ 10:53:33 [multiproc_executor.py:944]     self.state.add_model(moe_model, model_config)\n\
+    (Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_state.py\"\
+    , line 169, in add_model\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     super().add_model(model, model_config)\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/distributed/eplb/eplb_state.py\"\
+    , line 495, in add_model\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     communicator = create_eplb_communicator(\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]                \
+    \    ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/patch/platform/patch_eplb.py\"\
+    , line 350, in _create_eplb_communicator\n(Worker_DP3_TP2_EP26 pid=12610) ERROR\
+    \ 10-10 10:53:33 [multiproc_executor.py:944]     return AscendHixlEplbCommunicator(\n\
+    (Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP3_TP2_EP26 pid=12610) ERROR\
+    \ 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 187, in __init__\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     self._initialize(all_expert_weights, expert_buffer)\n\
+    (Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 246, in _initialize\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     self._register_tensor_segments(tensors)\n(Worker_DP3_TP2_EP26\
+    \ pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 298, in _register_tensor_segments\n(Worker_DP3_TP2_EP26 pid=12610) ERROR\
+    \ 10-10 10:53:33 [multiproc_executor.py:944]     self._register_region(start,\
+    \ size)\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 306, in _register_region\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     self._check_status(status, \"register memory\"\
+    )\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 363, in _check_status\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10 10:53:33\
+    \ [multiproc_executor.py:944]     raise RuntimeError(f\"HIXL EPLB {operation}\
+    \ failed with status {status}\")\n(Worker_DP3_TP2_EP26 pid=12610) ERROR 10-10\
+    \ 10:53:33 [multiproc_executor.py:944] RuntimeError: HIXL EPLB register memory\
+    \ failed with status 103900\n(EngineCore_DP3 pid=11629) INFO 10-10 10:53:34 [multiproc_executor.py:472]\
+    \ [shutdown] Executor: waiting for worker exit count=8\n(Worker_DP2_TP4_EP20 pid=14154)\
+    \ ERROR 10-10 10:53:34 [multiproc_executor.py:944] WorkerProc failed to start.\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \ Traceback (most recent call last):\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10\
+    \ 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/executor/multiproc_executor.py\"\
+    , line 911, in worker_main\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     worker = WorkerProc(*args, **kwargs)\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/tracing/otel.py\"\
+    , line 178, in sync_wrapper\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     return func(*args, **kwargs)\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]            ^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/executor/multiproc_executor.py\"\
+    , line 680, in __init__\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     self.worker.load_model()\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/worker/worker.py\"\
+    , line 844, in load_model\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     self.model_runner.load_model()\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/worker/v2/model_runner.py\"\
+    , line 271, in load_model\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     super().load_model(load_dummy_weights, *args,\
+    \ **kwargs)\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/worker/gpu/model_runner.py\"\
+    , line 516, in load_model\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     eplb_models_added |= self.eplb.maybe_register_model(\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/v1/worker/gpu/eplb_utils.py\"\
+    , line 105, in maybe_register_model\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10\
+    \ 10:53:34 [multiproc_executor.py:944]     self.state.add_model(moe_model, model_config)\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_state.py\"\
+    , line 169, in add_model\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     super().add_model(model, model_config)\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm/distributed/eplb/eplb_state.py\"\
+    , line 495, in add_model\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     communicator = create_eplb_communicator(\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]                \
+    \    ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/patch/platform/patch_eplb.py\"\
+    , line 350, in _create_eplb_communicator\n(Worker_DP2_TP4_EP20 pid=14154) ERROR\
+    \ 10-10 10:53:34 [multiproc_executor.py:944]     return AscendHixlEplbCommunicator(\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_DP2_TP4_EP20 pid=14154) ERROR\
+    \ 10-10 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 187, in __init__\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     self._initialize(all_expert_weights, expert_buffer)\n\
+    (Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 246, in _initialize\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     self._register_tensor_segments(tensors)\n(Worker_DP2_TP4_EP20\
+    \ pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 298, in _register_tensor_segments\n(Worker_DP2_TP4_EP20 pid=14154) ERROR\
+    \ 10-10 10:53:34 [multiproc_executor.py:944]     self._register_region(start,\
+    \ size)\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 306, in _register_region\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     self._check_status(status, \"register memory\"\
+    )\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34 [multiproc_executor.py:944]\
+    \   File \"/usr/local/python3.11.10/lib/python3.11/site-packages/vllm_ascend/distributed/eplb/eplb_communicator.py\"\
+    , line 363, in _check_status\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10 10:53:34\
+    \ [multiproc_executor.py:944]     raise RuntimeError(f\"HIXL EPLB {operation}\
+    \ failed with status {status}\")\n(Worker_DP2_TP4_EP20 pid=14154) ERROR 10-10\
+    \ 10:53:34 [multiproc_executor.py:944] RuntimeError: HIXL EPLB register memory\
+    \ failed with status 103900\n(EngineCore_DP2 pid=11636) INFO 10-10 10:53:34 [multiproc_executor.py:472]\
+    \ [shutdown] Executor: waiting for worker exit count=8\n```\n\nSpecially:\nWhen\
+    \ PYTORCH_NPU_ALLOC_CONF=expandable_segments:False with speculative decoding enabled,\
+    \ or expandable_segments:True with speculative decoding disabled, inference works\
+    \ normally; the error occurs only when both are enabled simultaneously."
+  title_spoiler_risk: true
+expected:
+  resolution: Cross-framework interaction between `vllm_ascend`'s `AscendHixlEplbCommunicator`
+    (`vllm_ascend/distributed/eplb/eplb_communicator.py`, `eplb_state.py`), `Ascend/pytorch`'s
+    `expandable_segments:True` NPU caching allocator, and `cann/hixl` memory registration.
+    Previously, each `add_model()` call (once for the main MoE model and a second
+    time for the MoE MTP draft model) created an independent HIXL communicator that
+    registered whole allocator snapshot segments. Under `expandable_segments:True`,
+    expandable virtual segments can grow in-place at the same base address or release
+    physical pages while registrations stay active, and the main-model and draft-model
+    communicators independently register overlapping 2MB-aligned ranges (exceeding/conflicting
+    with HIXL's registration table and causing HIXL status `103900`). Fixed in PR
+    `#18217` by giving each EPLB state one private `_HixlSession` initialized once
+    after all `add_model()` calls, registering merged union ranges across all registered
+    models with proper cleanup.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#18217
+  fix_commit: 846116e14a2b6ae1e8fbcb2dbe2d6e4ddadf1755
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 18178
+  url: https://github.com/vllm-project/vllm-ascend/issues/18178
+  labels:
+  - bug
+  created_at: '2026-10-10T03:54:44Z'
+  closed_at: '2026-10-14T01:23:41Z'
+  asof_cutoff_utc: '2026-10-10T03:54:44Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 53085cb4e93b
+    vllm-project/vllm: 2d69083c4a09
+    cann/hixl: fac0203cc317
+    Ascend/pytorch: 2d91fb5660f4
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - cann/hixl
+  - Ascend/pytorch
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#18217
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/18217
+  fixing_pr_merged_at: '2026-10-12T13:23:54Z'
+  fixing_pr_merge_shas:
+  - 846116e14a2b6ae1e8fbcb2dbe2d6e4ddadf1755
+  changed_files:
+  - .github/workflows/scripts/estimated_times.yaml
+  - docs/source/developer_guide/Design_Documents/model_runner_v2_eplb.md
+  - docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md
+  - tests/e2e/pull_request/two_card/test_hixl_eplb_registration.py
+  - tests/ut/distributed/eplb/test_hixl_communicator.py
+  - tests/ut/distributed/eplb/test_hixl_compat.py
+  - tests/ut/distributed/eplb/test_policy_load_stats.py
+  - tests/ut/distributed/eplb/test_state.py
+  - tests/ut/patch/platform/test_patch_eplb.py
+  - tests/ut/test_platform.py
+  - tests/ut/worker/test_worker_v1.py
+  - tests/ut/worker/v2/test_eplb_load_collection_phase.py
+  - vllm_ascend/distributed/eplb/eplb_communicator.py
+  - vllm_ascend/distributed/eplb/eplb_state.py
+  - vllm_ascend/distributed/eplb/hixl_compat.py
+  - vllm_ascend/patch/platform/patch_eplb.py
+  - vllm_ascend/platform.py
+  - vllm_ascend/worker/worker.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-18178.yaml
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - private_ip
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L5); asof_cutoff_utc=2026-10-10T03:54:44Z

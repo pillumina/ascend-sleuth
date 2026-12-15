@@ -1,10 +1,10 @@
 ---
 name: evolve-drive
 description: >
-  驱动自演进搜索循环、多臂组合实验或留一效用审计：读取搜索循环注册表与实验描述
+  驱动自演进搜索循环、多组对照实验或留一效用审计：读取搜索循环注册表与实验描述
   文件，在「取动作 → subagent 执行 → 回写状态」之间推进，直到预算耗尽或达到停止
   条件。用户说「跑一轮自演进实验 / 用 GEPA 或 SkillOpt 跑这个 skill 的实验 /
-  继续上一轮实验 / 跑一次多臂对照 / 审计知识冗余 / 哪些 case 或条目可以删」时用。
+  继续上一轮实验 / 跑一次多组对照实验 / 审计知识冗余 / 哪些 case 或条目可以删」时用。
   需要能起 subagent 的会话。
 ---
 
@@ -89,24 +89,24 @@ python3 scripts/evolve.py loop result --state "$STATE"
 
 报告写明最优候选与得分、接受与拒绝次数、目标执行与 worker 调用次数、停止原因。SkillOpt 的停止原因可能是 `complete`、`target_runs_budget`、`worker_calls_budget` 或 `max_steps`。
 
-## 多臂与顺序链
+## 多组对照与顺序链
 
-一个 spec 描述多个臂或一条链：
+一个 spec 描述多个组或一条链：
 
 ```yaml
 id: <实验名>
 target: skill
 component: <可变异区>
 composition: parallel        # parallel | sequential
-primary_arm: <主臂名>         # 进入最终判定的臂；多臂比较时预先声明，顺序链不填
-eval_role: dev               # 每臂结束后共同复评的样本角色
+primary_arm: <主组名>          # 进入最终判定的组；多组比较时预先声明，顺序链不填
+eval_role: dev               # 每组结束后共同复评的样本角色
 seed_text: <seed 文本>
 samples:
   train: [<训练样本 id>]
   dev: [<验证样本 id>]
   eval: [<评测样本 id>]
 arms:
-  - name: <臂名>
+  - name: <组名>
     loop: skillopt
     roles: {train: train, dev: dev}
     params: {epochs: 2, batch_size: 3}
@@ -121,9 +121,9 @@ python3 scripts/evolve.py experiment arms apply --state "$STATE" --kind evaluate
 python3 scripts/evolve.py experiment arms result --state "$STATE"
 ```
 
-`next` 通常返回 `{arm, loop, action}`，按 `action.actor` 分派；实验终止时返回 `{"kind": "stop"}`，先判 `kind` 再取 `action`。多臂按顺序执行，每臂有独立的目标执行预算；一臂结束后在 `eval_role` 上复评一次，得到可横向比较的读数。顺序链把前一臂的最优快照作文本 seed 交给下一臂。
+`next` 通常返回 `{arm, loop, action}`，按 `action.actor` 分派；实验终止时返回 `{"kind": "stop"}`，先判 `kind` 再取 `action`。多组按顺序执行，每组有独立的目标执行预算；一组结束后在 `eval_role` 上复评一次，得到可横向比较的读数。顺序链把前一组的最优快照作文本 seed 交给下一组。
 
-`primary_arm` 在运行前声明，不在测试集上选。臂间均分差只作读数；合入前把主臂候选生成提案，走 `experiment flow` 或 pilot 的配对门出 `Conclusion`。多臂都在同一测试集上比较会累积假接受，不能用 `result` 的均分替代配对结论。
+`primary_arm` 在运行前声明，不在测试集上选。组间均分差只作读数；合入前把主组候选生成提案，走 `experiment flow` 或 pilot 的配对门出 `Conclusion`。多组都在同一测试集上比较会累积假接受，不能用 `result` 的均分替代配对结论。
 
 ## 旧命令组
 
@@ -131,6 +131,6 @@ python3 scripts/evolve.py experiment arms result --state "$STATE"
 
 ## 收尾
 
-搜索循环的产物是候选文本或快照，不是合入。合入走正常知识 PR；审计循环的收缩队列只输出建议。报告给出状态路径、决策记录路径、每臂读数与停止原因，供下一轮或评审复核。
+搜索循环的产物是候选文本或快照，不是合入。合入走正常知识 PR；审计循环的收缩队列只输出建议。报告给出状态路径、决策记录路径、每组读数与停止原因，供下一轮或评审复核。
 
 断点续跑：状态全在 `$STATE`（单搜索循环另有动作文件），新会话直接从取动作继续。

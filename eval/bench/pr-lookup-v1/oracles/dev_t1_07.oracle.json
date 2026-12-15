@@ -1,0 +1,47 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t1_07",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "runtime",
+  "hardware": "A2",
+  "symptom_type": "hardware_error",
+  "asof_cutoff_utc": "2025-07-10T14:04:54Z",
+  "target_tags": [
+    "v0.9.0rc2"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 1416,
+      "sha": "2690697caa47ab8daee4083778020ea7c13c16c7",
+      "merged_at_utc": "2025-06-26T01:27:43Z",
+      "subject": "[Bugfix] Reset all unused positions to prevent out-of-bounds in GatherV3 (#1416)",
+      "lag_days": 14.5
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#1416": {
+      "v0.9.0rc2": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.9.0rc2": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "hardware_dump_only",
+    "medium_lag_15d"
+  ],
+  "summary": "Qwen2.5-VL V1 引擎 AIV 硬件 DumpHead 越界报错，无 Python 栈",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#1731",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/1731",
+    "issue_created_at_utc": "2025-07-10T14:04:54Z",
+    "redactions": []
+  }
+}

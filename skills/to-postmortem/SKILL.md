@@ -1,7 +1,7 @@
 ---
 name: to-postmortem
 description: >
-  把一次或多次昇腾问题定位沉淀成 case 草稿：用户说「把这次定位沉淀下来 / 复盘成 case /
+  把一次或多次昇腾问题定位整理成 case 草稿：用户说「把这次定位沉淀下来 / 复盘成 case /
   批量导入历史案例」时用。输入可以是内联粘贴、文件路径、整个目录，来源不限（agent 会话、
   网页对话、手工笔记、wiki 导出）；产出 postmortems/inbox/ 草稿 + postmortem.md，人确认后待审。
 ---
@@ -17,13 +17,13 @@ description: >
 **1. 内联粘贴**（单条，最常用）：
 
 ```
-/skill:to-postmortem "[把 Kimi/DeepSeek 对话、或手工排查笔记粘进来]"
+/to-postmortem "[把 Kimi/DeepSeek 对话、或手工排查笔记粘进来]"
 ```
 
 **2. 单个文件路径**（大文档，免复制粘贴）：
 
 ```
-/skill:to-postmortem ~/cases/custA/notes.md
+/to-postmortem ~/cases/custA/notes.md
 ```
 
 agent 读取文件，后续流程同内联。
@@ -31,13 +31,13 @@ agent 读取文件，后续流程同内联。
 **3. 多个文件**（一次沉淀几条相关 case，各自独立成文）：
 
 ```
-/skill:to-postmortem ~/cases/custA/notes.md ~/cases/custB/hang.md
+/to-postmortem ~/cases/custA/notes.md ~/cases/custB/hang.md
 ```
 
 **4. 目录**（批量导入历史案例，如从团队 wiki 导出的记录）：
 
 ```
-/skill:to-postmortem ~/cases/wiki-export/
+/to-postmortem ~/cases/wiki-export/
 ```
 
 扫描目录下 `.md`/`.txt`，每个文件各成一条。大文件逐个处理，不全量载入 context。目录模式就是批量导入历史案例的入口——不需要单独的批量导入 skill。
@@ -45,7 +45,7 @@ agent 读取文件，后续流程同内联。
 **5. 批量诊断会话**（面板「批量沉淀」生成，或用户说"把这些 session 都沉淀了"）：
 
 ```
-/skill:to-postmortem 批量沉淀这些 session：<session-id-a>、<session-id-b>
+/to-postmortem 批量沉淀这些 session：<session-id-a>、<session-id-b>
 ```
 
 session id 解析到 `traces/<id>.yaml`（`traces/` 锚主检出，用 `python3 scripts/shared_dir.py traces` 取绝对路径）；每个 session 各成一条草稿，批量确认命名空间、每单各跑语义校验（同上面的批量模式）。来源 trace 的 `sedimented.state` 逐单回写 `submitted`。
@@ -70,7 +70,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 - `.docx`：`python -m zipfile -e <file> out/`（Windows 无 Python 时用 `[System.IO.Compression.ZipFile]::ExtractToDirectory`）后读 `out/word/document.xml`，按 `<w:p>` 段落取 `<w:t>` 文本拼回；`out/word/media/` 是内嵌图片。
 - `.pptx`：`ppt/slides/slide*.xml`（备注在 `ppt/notesSlides/`）；`.xlsx`：`xl/sharedStrings.xml` + `xl/worksheets/sheet*.xml`；`.odt`/`.ods`/`.odp`：`content.xml`。
 - 这条路拿到的文本通常够沉淀（case 要的是症状/命令/根因，不是版式）；**丢掉的表格结构/排版如实记进 postmortem**，别假装完整。
-- 探索出的新路线跑通了，值得固化 → 收尾的伴随演进评估会看到"重复手动动作"信号并决定是否写成步骤（见 `/skill:evolve-check`），**不要在这里自己加卡**。
+- 探索出的新路线跑通了，值得固化 → 收尾的伴随演进评估会看到"重复手动动作"信号并决定是否写成步骤（见 `/evolve-check`），**不要在这里自己加卡**。
 - 真的都抽不出来 → **明确告诉用户"这份文件抽不出来，请转成 md 或贴文本"，不静默跳过附件**——附件里的报错原文正是 case 的 symptoms 证据。
 - **目录模式**的扫描范围随之扩展到上述扩展名，逐份取到文本后再成条。
 - **截图**：纯文本通道（anydoc 或 XML 提取）都只出文字，文档里的定位截图会被丢掉（anydoc 无占位、无告警）。`.docx`/`.pptx`/`.xlsx`/`.odt` 都是 zip，用 `python -m zipfile -e <file> out/` 取 `word/media/`（pptx 为 `ppt/media/`，xlsx 为 `xl/media/`），再用**自己的图片识别能力直接读图**（模型支持图片输入时）。
@@ -99,7 +99,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 根因在设备面、库里也有签名与样本齐的条目时，case 写 `related_entries: [<条目 id>]`
    - 根因在设备面、本次证据有设备面签名与真实样本、库里没有可指条目时，按域包的条目契约产条目草案（case 与条目同一 PR）
    - 只有「换件或升级后好了」而没有签名的，不产条目、也不写链接，根因写进 case（见 `sedimentation.md`）
-   - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/skill:knowledge-groom`
+   - 这里**不建目录**。开不开新目录由 groom 升格时判断，判据见 `/knowledge-groom`
    - 命名空间第二段只放框架名。平台差异写 case 的 `platforms` 字段，不按平台、芯片型号或驱动版本开目录
    - 完全没涉及框架（纯硬件/CANN/驱动报错）→ 选项变为 `[1] common/`，人按回车
    - `common/` 的边界判据：一条 case 的签名与 fix **依赖某个上层框架的特有概念或组件 → 归该框架 namespace；不依赖任何上层框架（换一个引擎结论不变）→ 归 `common/`**。现状承载四类（存量盘点，非穷尽；新形态按判据判，不按这份清单判）：宿主 OS 面（如 THP、IRQ、GC）、底座驱动/容器/固件、跨框架组件库语义（如 HCCL / Mooncake / HIXL 的环境变量与配置）、框架无关的数值与资源语义（如种子确定性、竞态、内存碎片）。id 用 `COMMON-` 前缀
@@ -116,7 +116,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
      - `investigation`：本地深度排查/源码分析定位（`source_ref` 佐证），无上游确认；
      - `engineer-report`：工程师现场回报验证过（最强现场证据，rare）。
      `detail` 记 issue/PR 号、文档路径或来源路径。无明确外部验证 → 不填 verification（如实：仅调查级）
-   - **产出报告里写一行升格条件预判**（别让草稿静默积压）：来源 session 未结单且 `verification: investigation` → 明说「本单过不了 groom 的升格条件；出路三条：等结单 / 补强外部证据 / owner 双签」；已结单 → 写「可过」；强证据档但未结单 → 写「可过，但需 owner 双签」。groom 的升格条件见 `/skill:knowledge-groom`（自诊断来源默认须结单）。
+   - **产出报告里写一行升格条件预判**（别让草稿静默积压）：来源 session 未结单且 `verification: investigation` → 明说「本单过不了 groom 的升格条件；出路三条：等结单 / 补强外部证据 / owner 双签」；已结单 → 写「可过」；强证据档但未结单 → 写「可过，但需 owner 双签」。groom 的升格条件见 `/knowledge-groom`（自诊断来源默认须结单）。
    - **来源是上游 issue / PR 时，标 `upstream: [{repo, issue|pr, url}]`**（case 内字段，非注释）——它是外部对照自动查证（`python3 scripts/verify_upstream_outcomes.py`）的唯一分母：有锚点的 case 才靠上游状态自动确认「内容对不对」，没有锚点的客户侧现网问题只能等现场回报。`issue` 与 `pr` 二选一，`url` 写原址让人点开；**只写这条 case 的来源那个**，正文里顺带提到的同族 issue 不算锚点（写多个会让查证对上错的那一个）。它判断不了「现场是否解决」，那只有现场能给。
    - 标 `novelty: new_pattern | variant | covered`（**pre-triage，对比现有 case 判定**）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定或该视图不存在，回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位候选，再全量读候选 case 本体比对 root_cause/fix——无重叠 → `new_pattern`；同主题不同形态 → `variant`（注明 `variant_of:<case-id>`）；已有 case 覆盖 → `covered`（注明 `covered_by:<case-id>`）。**给出证据**（如"同算子×同网络，增量=升级修复"），groom 复核该标签而非重判
    - 标 `category: interrupt | precision | performance` **三选一，无 other**（按症状判断——interrupt 是 hang/crash/OOM/启动失败、precision 是 NaN/数值发散/输出错误/乱码、performance 是吞吐/延迟）。分不进去 → 由人确认归入最接近的分类，不设 other
@@ -146,7 +146,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 - `postmortems/inbox/<case-id>.md`（postmortem 或指针）
 - `postmortems/inbox/<case-id>.case.yaml`（YAML 草稿）
 - 草稿 case YAML 顶层加 `created_at: <ISO-8601 带时区>`。它只给沉淀队列算年龄、提醒超过 2 周；升格写进 `knowledge/` 时删掉，它不是 case schema 字段。
-- inbox 是**待审队列**（见 `postmortems/inbox/README.md`）：每周 `/skill:knowledge-groom` 批处理三分类（new_pattern / variant_of / covered_by）后人审。审完：postmortem 转正 `../YYYY-QN/`（covered 也转正——Tier 3 语料（postmortem 层），不是丢弃）、new 的草稿升格 `knowledge/<ns>/`
+- inbox 是**待审队列**（见 `postmortems/inbox/README.md`）：每周 `/knowledge-groom` 批处理三分类（new_pattern / variant_of / covered_by）后人审。审完：postmortem 转正 `../YYYY-QN/`（covered 也转正——Tier 3 语料（postmortem 层），不是丢弃）、new 的草稿升格 `knowledge/<ns>/`
 
 **同一个问题只沉淀一次**——本 skill **只有新增路径、没有更新模式**，重复调用不会改已有条目：
 
@@ -178,7 +178,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 
 ## 评测集回流（可选）
 
-这条 case 若要进入评测集，本 skill 不建 sample；转 `/skill:eval-ingest`，用 `sample new --from postmortem --case <path>` 先 dry-run。它只产 candidate，补答案并复核后才 active；任何 harness 都能调用，不依赖 DSH。
+这条 case 若要进入评测集，本 skill 不建 sample；转 `/eval-ingest`，用 `sample new --from postmortem --case <path>` 先 dry-run。它只产 candidate，补答案并复核后才 active；任何 harness 都能调用，不依赖 DSH。
 
 ## 为什么是这个体系的核心
 

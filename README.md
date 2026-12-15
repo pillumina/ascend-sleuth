@@ -20,23 +20,49 @@
 
 定位结束后，新知识进待审队列，每周例行维护去重、升格为 case，同类问题下次直接命中。共性另归纳成先验知识。系统也按使用记录演进：未命中、执行出错、条目过期先记为 signal；深度轮只分诊，确定性 bug 走回归测试，内容缺口走内容 skill，行为质量才显式进入实验，高风险改动另做授权。所有改动最终仍走 PR 人审。
 
-skill 按 [Agent Skills](https://agentskills.io/) 标准打包。可在 pi、Claude Code、Codex、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
+skill 按 [Agent Skills](https://agentskills.io/) 标准打包。可在 pi、Claude Code、Codex、MiniMax Code、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
 
 ## 快速开始
 
 ### 安装
 
+一条命令装完：把仓 clone 到 `~/ascend-sleuth`，为已安装的 agent 建 skills 链接，再跑一次本机体检。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pillumina/ascend-sleuth/main/install.sh | sh -s -- --dir ~/ascend-sleuth
+```
+
+Windows PowerShell（脚本带 UTF-8 BOM，`irm` 取回的字符串要先去掉 BOM 才能当脚本解析）：
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/pillumina/ascend-sleuth/main/install.ps1).TrimStart([char]0xFEFF))) -Dir "$HOME\ascend-sleuth"
+```
+
+想装到别处：POSIX 把 `--dir` 换成你要的目录，PowerShell 换 `-Dir`，或设环境变量 `SLEUTH_INSTALL_DIR`。不写就是 `~/ascend-sleuth`。
+
+不想用 `curl | sh`、或想自己看每一步时，用等价的三行：
+
 ```bash
 git clone https://github.com/pillumina/ascend-sleuth.git
 cd ascend-sleuth
-python3 scripts/enable_agent_skills.py
+python3 scripts/install.py
 ```
 
-脚本检测本机已安装的 agent，为它们建项目级 skills 链接（幂等，可重复执行）。Linux 与 macOS 上 DSH 不跑这个脚本也够用：`.dsh/skills` 是仓库跟踪的 symlink，clone 后即可用。`git pull` 更新 SKILL.md 即时生效。
+`scripts/install.py` 做四件事：有需要时先 `git pull --ff-only`（工作区有改动就只提示、不拉），跑 `scripts/enable_agent_skills.py` 建链接并复核，跑 `scripts/doctor.py` 体检，最后打印下一步。它不装任何 Python 包：缺依赖时把体检给出的修复命令打出来，装不装由你决定。重跑同一条命令就是更新。
 
-Windows 上 Git 默认不还原 symlink，`.dsh/skills` 会落成文本文件，agent 发现不了 skills；脚本会把它建好，细节见 [windows-setup.md](docs/guide/windows-setup.md)。
+skills 是项目级的，不是全局安装：安装器只在检出目录里建链接，agent 只有在这个目录里开的会话才看得到它们。装完要把 agent 切到这个目录：命令行型先 `cd` 进去再启动，编辑器型与 DSH Desktop 把这个文件夹作为工程打开。在会话里调用 `/<name>`。安装器收尾会打印这个目录的绝对路径，以及每家已接好的 agent 怎么打开它。
 
-装完在 agent 中调用 `/skill:<name>`。知识库同步的默认行为与配置见 [部署与协作](docs/guide/git-workflow.md) 的「诊断读侧的同步」一节。
+知识库同步的默认行为与配置见 [部署与协作](docs/guide/git-workflow.md) 的「诊断读侧的同步」一节。
+
+不同 agent 与系统要做的事不一样：
+
+| 情况 | 要做什么 |
+|---|---|
+| Linux / macOS 上的 DSH | clone 完即可用：`.dsh/skills` 是仓库跟踪的 symlink |
+| 其他 agent（Claude Code、Cursor、Trae、CodeBuddy、Codex、MiniMax Code） | 项目级 skills 目录不进版本库，由 `enable_agent_skills.py` 在本机建。幂等，可重复执行 |
+| Windows | Git 默认不还原 symlink，`.dsh/skills` 会落成文本文件，agent 发现不了 skills；安装器会把它建好，细节见 [windows-setup.md](docs/guide/windows-setup.md) |
+
+`git pull` 更新 SKILL.md 后：DSH 热刷新即时生效，其余 agent 重新加载会话即可。
 
 ### 在 DeepSeek Harness 中加载面板
 
@@ -50,19 +76,19 @@ Windows 上 Git 默认不还原 symlink，`.dsh/skills` 会落成文本文件，
 
 ### 使用示例
 
-在 agent 中调用 `/skill:diagnose`，把客户给的症状、框架版本与日志片段粘贴给它：
+在 agent 中调用 `/diagnose`，把客户给的症状、框架版本与日志片段粘贴给它：
 
 ```
-/skill:diagnose
+/diagnose
 
 客户 A5-950 训练在 step ~3000 hang，all_to_all timeout，world_size=128。
 框架 mindspeed-llm 2.5.0。报错栈尾：
 [粘贴相关 rank 的日志片段]
 ```
 
-agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命中时输出四段：结论、依据链（含命中的 `<CASE-ID>`、历史 `hits` 与 `misdiagnoses`）、修复方案与 rollback、可靠度与残余风险。未命中时转深度排查。信息不足时，agent 指出还要向客户补什么。
+agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命中时输出四段：结论、证据链（含命中的 `<CASE-ID>`、历史 `hits` 与 `misdiagnoses`）、修复方案与 rollback、可靠度与残余风险。未命中时转深度排查。信息不足时，agent 指出还要向客户补什么。
 
-诊断全程写 trace。被打断时可用 `/skill:resume-diagnosis` 续接。
+诊断全程写 trace。被打断时可用 `/resume-diagnosis` 续接。
 
 ### 在其他项目中试用
 
@@ -109,9 +135,9 @@ knowledge/
 
 | 闭环 | 什么时候发生 | 入口 | 产出 |
 |---|---|---|---|
-| 诊断闭环 | 每次问题（分钟级） | `/skill:diagnose` | 修复建议 + trace |
-| 沉淀闭环 | 定位结束后 / 定期批量 | `/skill:to-postmortem`、`/skill:to-reference`、`/skill:issue-ingest` | 待审队列 → case / reference 词条 |
-| 演进闭环 | 内容流程收尾 / 全库体检轮 | `/skill:evolve-check`、`/skill:self-evolve` | signal → 分诊 → 确定性修复 / 内容 / 显式实验 / 高风险授权 → PR（人审） |
+| 诊断闭环 | 每次问题（分钟级） | `/diagnose` | 修复建议 + trace |
+| 沉淀闭环 | 定位结束后 / 定期批量 | `/to-postmortem`、`/to-reference`、`/issue-ingest` | 待审队列 → case / reference 词条 |
+| 演进闭环 | 内容流程收尾 / 全库体检轮 | `/evolve-check`、`/self-evolve` | signal → 分诊 → 确定性修复 / 内容 / 显式实验 / 高风险授权 → PR（人审） |
 
 ![ascend-sleuth 架构](docs/diagrams/ascend-sleuth-architecture.png)
 

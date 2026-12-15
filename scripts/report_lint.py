@@ -12,12 +12,13 @@
 不是合入门禁。
 
 检查项（都是结构性的，不评价内容质量）：
-  ① 必需小节齐全且非空（元信息 / TL;DR / 背景与现场材料 / 依据链 / 源码分析 / 机制图 /
-     修复方案 / 当前状态与下一步 / 沉淀建议；附录可选）
+  ① 必需小节齐全且非空（基本信息 / TL;DR / 背景与现场材料 / 证据链 / 修复方案 /
+     当前状态与下一步 / 修订记录）；源码分析、机制图、后续整理建议、附录有内容才写，
+     不写不报错，写了就不能是空壳
   ② TL;DR 是摘要不是正文（非空、行数有界）
   ③ mermaid 代码块成对闭合，且带语义配色（classDef）——图不配色等于退化成方框堆
   ④ 报告点名的 traces/ 证据路径真实存在（证据落盘纪律的机器面）
-  ⑤ 报告写了沉淀建议节时，trace 必须有 sediment_candidates（两侧同源，不许写两套）
+  ⑤ 报告写了后续整理建议节时，trace 必须有 sediment_candidates（两侧同源，不许写两套）
 
 退出码：0 通过；1 有失败项；2 用法/文件问题。
 """
@@ -31,21 +32,30 @@ from _cli import main_entry
 
 # 必需小节（按标题关键词匹配，允许编号与措辞小幅差异）
 REQUIRED_SECTIONS = [
-    ("元信息", 30),
+    ("基本信息", 30),
     ("TL;DR", 30),
     ("背景", 60),
-    ("依据链", 120),
-    ("源码分析", 60),
-    ("机制图", 30),
+    ("证据链", 120),
     ("修复方案", 80),
     ("当前状态", 40),
-    ("沉淀建议", 60),
-    ("附录", 40),        # 时间线 / 命令清单 / 环境备注——跨轮排查靠它
     ("修订记录", 10),    # 报告是活件且 traces/ 无 VCS 历史，变更记录得自带
 ]
-# 元信息必须自证"这份是初判还是已闭环"
+# 有内容才写的小节：整节可以省掉；写了就不能只放一个空标题
+OPTIONAL_SECTIONS = [
+    ("源码分析", 60),
+    ("机制图", 30),
+    ("后续整理建议", 60),
+    ("附录", 40),        # 时间线 / 命令清单 / 环境备注——跨轮排查靠它
+]
+# 基本信息必须自证"这份是初判还是已闭环"
 META_NEEDS = ["最后更新"]
-OPTIONAL_SECTIONS: list[str] = []
+
+# 改名前写出的报告用旧节名：自检仍认，新报告用上面的新名。
+SECTION_ALIASES = {
+    "基本信息": ("元信息",),
+    "证据链": ("依据链",),
+    "后续整理建议": ("沉淀建议",),
+}
 
 HEADING_RE = re.compile(r"^##\s+(.*)$", re.M)
 TRACES_PATH_RE = re.compile(r"traces/[A-Za-z0-9._/\-]+")
@@ -62,9 +72,10 @@ def split_sections(text: str) -> dict[str, str]:
 
 
 def find_section(sections: dict[str, str], keyword: str) -> tuple[str, str] | None:
-    for title, body in sections.items():
-        if keyword.lower() in title.lower():
-            return title, body
+    for name in (keyword, *SECTION_ALIASES.get(keyword, ())):
+        for title, body in sections.items():
+            if name.lower() in title.lower():
+                return title, body
     return None
 
 
@@ -104,14 +115,23 @@ def main() -> int:
     if not failures:
         ok(f"必需小节齐全且非空（{len(REQUIRED_SECTIONS)} 节）")
 
-    # ①b 元信息自证首次/已修订
-    meta = find_section(sections, "元信息")
+    # ①a 可选节：没写不报错；写了就不能是空壳
+    for keyword, min_chars in OPTIONAL_SECTIONS:
+        hit = find_section(sections, keyword)
+        if hit is None:
+            continue
+        body = hit[1].strip()
+        if len(body) < min_chars:
+            failures.append(f"可选小节「{hit[0]}」内容过短（{len(body)} 字 < {min_chars}）——没有内容就删掉这一节")
+
+    # ①b 基本信息自证首次/已修订
+    meta = find_section(sections, "基本信息")
     if meta is not None:
         absent = [k for k in META_NEEDS if k not in meta[1]]
         if absent:
-            failures.append("元信息缺「" + "」「".join(absent) + "」——读者无法判断这份是初判还是已闭环")
+            failures.append("基本信息缺「" + "」「".join(absent) + "」——读者无法判断这份是初判还是已闭环")
         else:
-            ok("元信息含最后更新")
+            ok("基本信息含最后更新")
 
     # ② TL;DR 是摘要不是正文
     tldr = find_section(sections, "TL;DR")
@@ -163,8 +183,8 @@ def main() -> int:
     else:
         ok(f"点名的 traces/ 路径都存在（{len(named)} 条）")
 
-    # ⑤ 沉淀建议与 trace 的 sediment_candidates 同源
-    if find_section(sections, "沉淀建议") is not None:
+    # ⑤ 后续整理建议与 trace 的 sediment_candidates 同源
+    if find_section(sections, "后续整理建议") is not None:
         if args.trace:
             trace_path = Path(args.trace)
         else:
@@ -176,7 +196,7 @@ def main() -> int:
         if not trace_path.is_absolute():
             trace_path = Path.cwd() / trace_path
         if not trace_path.is_file():
-            failures.append(f"报告有沉淀建议节，但配套 trace 找不到: {trace_path.name}")
+            failures.append(f"报告有后续整理建议节，但配套 trace 找不到: {trace_path.name}")
         else:
             try:
                 import yaml  # 报告自检依赖 PyYAML（与面板 host 的度量脚本同源依赖）
@@ -186,14 +206,14 @@ def main() -> int:
             doc = yaml.safe_load(trace_path.read_text(encoding="utf-8")) or {}
             cands = doc.get("sediment_candidates") or []
             if not cands:
-                failures.append("报告有沉淀建议节，但 trace 缺 sediment_candidates（两侧必须同源）")
+                failures.append("报告有后续整理建议节，但 trace 缺 sediment_candidates（两侧必须同源）")
             else:
-                body = find_section(sections, "沉淀建议")[1].lower()
+                body = find_section(sections, "后续整理建议")[1].lower()
                 absent = [str(c.get("kind")) for c in cands if c and str(c.get("kind", "")).lower() not in body]
                 if absent:
                     failures.append("trace 里有报告未提到的候选类型: " + "、".join(absent))
                 else:
-                    ok(f"沉淀建议与 trace 同源（{len(cands)} 条候选）")
+                    ok(f"后续整理建议与 trace 同源（{len(cands)} 条候选）")
 
     for label in checks:
         if not args.quiet:

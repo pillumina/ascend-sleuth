@@ -1,0 +1,61 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_14",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "runtime",
+  "hardware": "A2",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2025-07-02T11:16:52Z",
+  "target_tags": [
+    "v0.7.3.post1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 475,
+      "sha": "1d88dacf9f9656b78211dae045227096e47d5795",
+      "merged_at_utc": "2025-04-07T11:11:51Z",
+      "subject": "[V1][Platform] Add `supports_structured_output()` method to Platform (#475)",
+      "lag_days": 86.0
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 555,
+      "sha": "65c1f4579fb3cb85f0d56d5b08d4d226aac62d9d",
+      "merged_at_utc": "2025-04-18T08:47:55Z",
+      "subject": "[V1][Structured Output] Add `apply_grammar_bitmask()` method to model runner (#555)",
+      "lag_days": 75.1
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#475": {
+      "v0.7.3.post1": "AFFECTED"
+    },
+    "vllm-project/vllm-ascend#555": {
+      "v0.7.3.post1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.7.3.post1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "long_lag_86d",
+    "kylin_os"
+  ],
+  "summary": "Kylin10 + v0.7.3.post1 提示词要求 JSON 结构化输出时服务崩溃（75~86 天前修复）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#1592",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/1592",
+    "issue_created_at_utc": "2025-07-02T11:16:52Z",
+    "redactions": [
+      "redacted 1 user home path(s)",
+      "omitted 2 external image attachment(s)"
+    ]
+  }
+}

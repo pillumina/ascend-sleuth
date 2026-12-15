@@ -1,0 +1,153 @@
+id: vllm-ascend-16359
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/16359
+input:
+  title: '[Bug][Upstream]: RuntimeError: npu_chunk_gated_delta_rule:../third_party/op-plugin/op_plugin/ops/opapi/ChunkGatedDeltaRuleKernelNpuOpApi.cpp:57
+    NPU function error: call aclnnChunkGatedDeltaRule failed, error code is 161002'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n### \U0001F41B Describe the bug\n\nThis issue is identical to\
+    \ issue #14456, which has since been closed. However, the test case run on September\
+    \ 6th failed, exhibiting the same behavior as described in issue #14456. \n\n\n\
+    tests/models/multimodal/pooling/test_colqwen3_5.py\nhttps://github.com/vllm-project/vllm-ascend/actions/runs/34031576675/job/101482301137#annotation:13:10982\n\
+    \n\n  Traceback (most recent call last):\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\"\
+    , line 1342, in run_engine_core\n      engine_core.run_busy_loop()\n    File \"\
+    /__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/fault_tolerance/engine_core_sentinel.py\"\
+    , line 179, in run_with_fault_tolerance\n      busy_loop_func(self)\n    File\
+    \ \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\", line 1386,\
+    \ in run_busy_loop\n      self._process_engine_step()\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\"\
+    , line 1439, in _process_engine_step\n      outputs, model_executed = self.step_fn()\n\
+    \                                ^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/engine/core.py\"\
+    , line 596, in step\n      future = self.model_executor.execute_model(scheduler_output,\
+    \ non_block=True)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/executor/uniproc_executor.py\"\
+    , line 120, in execute_model\n      output.result()\n    File \"/usr/local/python3.12.13/lib/python3.12/concurrent/futures/_base.py\"\
+    , line 449, in result\n      return self.__get_result()\n             ^^^^^^^^^^^^^^^^^^^\n\
+    \    File \"/usr/local/python3.12.13/lib/python3.12/concurrent/futures/_base.py\"\
+    , line 401, in __get_result\n      raise self._exception\n  Processed prompts:\
+    \   0%|          | 0/1 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output:\
+    \ 0.00 toks/s]\n  Processed prompts:   0%|          | 0/1 [00:17<?, ?it/s, est.\
+    \ speed input: 0.00 toks/s, output: 0.00 toks/s]\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/executor/uniproc_executor.py\"\
+    , line 98, in collective_rpc\n      result = run_method(self.driver_worker, method,\
+    \ args, kwargs)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/serial_utils.py\"\
+    , line 510, in run_method\n      return func(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^\n\
+    \    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/v1/worker/worker_base.py\"\
+    , line 351, in execute_model\n      return self.worker.execute_model(scheduler_output)\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 683, in execute_model\n      output = self.model_runner.execute_model(scheduler_output,\
+    \ intermediate_tensors)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/utils/_contextlib.py\"\
+    , line 124, in decorate_context\n      return func(*args, **kwargs)\n        \
+    \     ^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2452, in execute_model\n      hidden_states = self._model_forward(\n  \
+    \                    ^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2985, in _model_forward\n      hidden_states = run_model()\n          \
+    \            ^^^^^^^^^^^\n    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1776, in _wrapped_call_impl\n      return self._call_impl(*args, **kwargs)\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1787, in _call_impl\n      return forward_call(*args, **kwargs)\n     \
+    \        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/colqwen3_5.py\"\
+    , line 200, in forward\n      hidden_states = super().forward(\n             \
+    \         ^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/qwen3_5.py\"\
+    , line 557, in forward\n      hidden_states = self.language_model.model(\n   \
+    \                   ^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/compilation/decorators.py\"\
+    , line 507, in __call__\n      return self.forward(*args, **kwargs)\n        \
+    \     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/qwen3_next.py\"\
+    , line 680, in forward\n      hidden_states, residual = layer(\n             \
+    \                   ^^^^^^\n    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1776, in _wrapped_call_impl\n      return self._call_impl(*args, **kwargs)\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1787, in _call_impl\n      return forward_call(*args, **kwargs)\n     \
+    \        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/models/qwen3_next.py\"\
+    , line 515, in forward\n      hidden_states = self.linear_attn(hidden_states=hidden_states)\n\
+    \                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File\
+    \ \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1776, in _wrapped_call_impl\n      return self._call_impl(*args, **kwargs)\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/nn/modules/module.py\"\
+    , line 1787, in _call_impl\n      return forward_call(*args, **kwargs)\n     \
+    \        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/__w/vllm-ascend/vllm-ascend/vllm_ascend/ops/gdn.py\"\
+    , line 239, in forward\n      torch.ops.vllm.qwen_gdn_attention_core(\n    File\
+    \ \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\", line\
+    \ 1209, in __call__\n      return self._op(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \    File \"/__w/vllm-ascend/vllm-ascend/vllm-empty/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py\"\
+    , line 1651, in qwen_gdn_attention_core\n      self._forward_core(\n    File \"\
+    /__w/vllm-ascend/vllm-ascend/vllm_ascend/ops/gdn.py\", line 535, in _forward_core\n\
+    \      AscendGatedDeltaNetAttention._chunk_gated_delta_rule_fused(\n    File \"\
+    /__w/vllm-ascend/vllm-ascend/vllm_ascend/ops/gdn.py\", line 142, in _chunk_gated_delta_rule_fused\n\
+    \      o, final_state = torch_npu.npu_chunk_gated_delta_rule(\n              \
+    \         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\"\
+    , line 1209, in __call__\n      return self._op(*args, **kwargs)\n           \
+    \  ^^^^^^^^^^^^^^^^^^^^^^^^^\n  RuntimeError: npu_chunk_gated_delta_rule:../third_party/op-plugin/op_plugin/ops/opapi/ChunkGatedDeltaRuleKernelNpuOpApi.cpp:57\
+    \ NPU function error: call aclnnChunkGatedDeltaRule failed, error code is 161002\n\
+    \  [ERROR] 2026-09-06-14:15:51 (PID:66012, Device:0, RankID:-1) ERR00100 PTA call\
+    \ acl api failed.\n  [PID: 66012] 2026-09-06-14:15:51.902.446 AclNN_Parameter_Error(EZ1001):\
+    \ Tensor params.query not implemented for DT_FLOAT16, should be in dtype support\
+    \ list [DT_BFLOAT16,].\n   [66012,66012][core.py:1351,run_engine_core]\n  [2026-09-06\
+    \ 14:15:51.920921][UC][I] [shutdown] MPClient: start timeout=default [65725,65725][core_client.py:686,shutdown]\n\
+    \  [2026-09-06 14:15:51.920973][UC][I] [shutdown] MPClient: stopping engine manager\
+    \ [65725,65725][core_client.py:688,shutdown]\n  [2026-09-06 14:15:51.921149][UC][I]\
+    \ [shutdown] Process manager: send sigterm to process EngineCore [65725,65725][utils.py:612,shutdown]\n\
+    \  [2026-09-06 14:15:52.351462][UC][I] [shutdown] MPClient: engine manager stopped\
+    \ [65725,65725][core_client.py:690,shutdown]\n  [2026-09-06 14:15:52.351519][UC][I]\
+    \ [shutdown] MPClient: cleaning up background resources [65725,65725][core_client.py:691,shutdown]\n\
+    \  [2026-09-06 14:15:52.352037][UC][I] [shutdown] MPClient: complete [65725,65725][core_client.py:693,shutdown]\n\
+    \  [2026-09-06 14:15:53.106587][UC][W] torch._C._host_emptyCache() only available\
+    \ in Pytorch >=2.5 [65725,65725][parallel_state.py:2187,cleanup_dist_env_and_memory]\n\
+    \  FAILED[2026-09-06 14:15:55.672075][UC][W] torch._C._host_emptyCache() only\
+    \ available in Pytorch >=2.5 [65725,65725][parallel_state.py:2187,cleanup_dist_env_and_memory]"
+  title_spoiler_risk: true
+expected:
+  resolution: '`aclnnChunkGatedDeltaRule` crashed with error code `161002` on fp16
+    models (e.g., ColQwen3.5) because the fused GDN prefill dispatch in `vllm_ascend/ops/gdn.py`
+    did not gate on `bfloat16` before calling the NPU fused operator. Fixed in vllm-project/vllm-ascend#18522
+    (`vllm_ascend/ops/gdn.py`): gate both fused prefill dispatches on `query_non_spec.dtype
+    == torch.bfloat16`, falling back to the fp16-capable Triton `chunk_gated_delta_rule`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#18522
+  fix_commit: 52ba694bb6cb4e1a7aae79c0c5023a4c164862d3
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 16359
+  url: https://github.com/vllm-project/vllm-ascend/issues/16359
+  labels:
+  - bug
+  - stale
+  created_at: '2026-09-11T08:10:35Z'
+  closed_at: '2026-10-30T02:54:56Z'
+  asof_cutoff_utc: '2026-09-11T08:10:35Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 9e5fc3dcf4e1
+  root_cause_axis: ops
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#18522
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/18522
+  fixing_pr_merged_at: '2026-10-15T14:14:10Z'
+  changed_files:
+  - tests/ut/ops/test_gdn_layerwise_kv.py
+  - vllm_ascend/ops/gdn.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=ops; difficulty=routine; asof_cutoff_utc=2026-09-11T08:10:35Z

@@ -138,6 +138,117 @@ return {
       @media (prefers-reduced-motion: reduce){
         .sleu-console,.sleu-console *{transition-duration:.001ms !important;animation-duration:.001ms !important;animation-delay:0ms !important}
       }
+
+      /* ── 知识库条目视图 ─────────────────────────────────────────────────
+         分段控件、筛选 chips、列表行（id mono + 评分右对齐 + 两行截断标题 + 徽标）、
+         分页与状态行。配色沿用面板角色：interrupt 红 / precision 紫 / performance 蓝，
+         来源徽标用欠账琥珀（外部导入）与可复用绿（诊断沉淀）。 */
+      .sleu-kb-seg{display:inline-flex;margin-top:14px;padding:3px;gap:2px;border:1px solid var(--hair);
+        border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-seg button{appearance:none;border:0;background:none;padding:6px 16px;border-radius:var(--r-sm);
+        font:inherit;font-size:var(--t-md);color:var(--dsw-alias-label-secondary);cursor:pointer;
+        transition:background-color var(--m-fast) var(--e-out),color var(--m-fast) var(--e-out)}
+      .sleu-kb-seg button:hover{color:var(--dsw-alias-label-primary)}
+      .sleu-kb-seg button[data-on="1"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);
+        font-weight:600;box-shadow:var(--elev-1)}
+      .sleu-kb-seg-count{margin-left:7px;padding:1px 7px;border-radius:var(--r-pill);font-size:var(--t-tiny);
+        font-weight:600;background:color-mix(in srgb,var(--acc-blue) 14%,transparent);color:var(--c-blue)}
+      .sleu-kb-search{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;
+        border:1px solid var(--hair);border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-search:focus-within{border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent)}
+      .sleu-kb-search input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:var(--t-md);
+        color:var(--dsw-alias-label-primary);outline:none}
+      .sleu-kb-search input::placeholder{color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-search kbd{padding:1px 6px;border:1px solid var(--hair);border-radius:var(--r-xs);
+        font-family:var(--font-mono);font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+      .sleu-kb-chip{appearance:none;border:1px solid var(--hair);background:var(--dsw-alias-bg-layer-1);
+        padding:3px 12px;border-radius:var(--r-pill);font:inherit;font-size:var(--t-sm);
+        color:var(--dsw-alias-label-secondary);cursor:pointer;
+        transition:border-color var(--m-fast) var(--e-out),color var(--m-fast) var(--e-out),background-color var(--m-fast) var(--e-out)}
+      .sleu-kb-chip:hover{color:var(--dsw-alias-label-primary)}
+      .sleu-kb-chip[data-on="1"]{border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent);
+        background:color-mix(in srgb,var(--acc-blue) 10%,transparent);color:var(--c-blue);font-weight:600}
+      .sleu-kb-group{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px}
+      .sleu-kb-sortctl{display:flex;align-items:center;gap:6px}
+      .sleu-kb-group-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-group-n{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      /* 可折叠组头（最近入库）：整行可点，箭头随开合转。按钮 reset 后沿用组头排版。 */
+      .sleu-kb-fold{display:flex;align-items:baseline;gap:8px;appearance:none;border:0;background:none;
+        padding:0;font:inherit;cursor:pointer;text-align:left}
+      .sleu-kb-fold:focus-visible{outline:none;border-radius:var(--r-xs);
+        box-shadow:0 0 0 3px color-mix(in srgb, var(--acc-blue) 22%, transparent)}
+      .sleu-kb-fold:hover .sleu-kb-group-t{color:var(--c-blue)}
+      .sleu-kb-fold-arrow{display:inline-block;width:12px;color:var(--dsw-alias-label-secondary);
+        transition:transform var(--m-fast) var(--e-out)}
+      .sleu-kb-fold[aria-expanded="true"] .sleu-kb-fold-arrow{transform:rotate(0deg)}
+      .sleu-kb-item{padding:11px 2px;border-bottom:1px solid var(--hair);cursor:pointer}
+      .sleu-kb-item:hover .sleu-kb-item-id{color:var(--c-blue)}
+      .sleu-kb-item-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+      .sleu-kb-item-id{font-family:var(--font-mono);font-size:var(--t-sm);font-weight:600;
+        color:var(--dsw-alias-label-primary);transition:color var(--m-fast) var(--e-out)}
+      .sleu-kb-item-score{font-family:var(--font-mono);font-size:var(--t-sm);
+        color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+      .sleu-kb-item-title{margin-top:3px;font-size:var(--t-md);line-height:var(--lh-base);
+        color:var(--dsw-alias-label-primary);
+        display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .sleu-kb-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+      .sleu-kb-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:var(--r-pill);
+        font-size:var(--t-tiny);border:1px solid var(--hair);color:var(--dsw-alias-label-secondary);
+        background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-badge i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--acc-gray);flex:0 0 auto}
+      .sleu-kb-badge.is-interrupt i{background:var(--acc-red)}
+      .sleu-kb-badge.is-precision i{background:var(--acc-purple)}
+      .sleu-kb-badge.is-performance i{background:var(--acc-blue)}
+      /* 细分（框架/域）主徽标：实底蓝 tint、加粗——案例最重要的归属信息 */
+      .sleu-kb-badge.is-sub{background:color-mix(in srgb,var(--acc-blue) 12%,transparent);
+        border-color:color-mix(in srgb,var(--acc-blue) 40%,transparent);color:var(--c-blue);font-weight:700}
+      /* 性质徽标带浅底：与点色同源的 tint */
+      .sleu-kb-badge.is-interrupt{background:var(--tint-red);border-color:color-mix(in srgb,var(--acc-red) 34%,transparent);color:var(--c-red)}
+      .sleu-kb-badge.is-precision{background:var(--tint-purple);border-color:color-mix(in srgb,var(--acc-purple) 34%,transparent);color:var(--c-purple)}
+      .sleu-kb-badge.is-performance{background:var(--tint-blue);border-color:color-mix(in srgb,var(--acc-blue) 34%,transparent);color:var(--c-blue)}
+      .sleu-kb-badge.is-interrupt i,.sleu-kb-badge.is-precision i,.sleu-kb-badge.is-performance i{background:currentColor}
+      /* 行动信号：数据风险红 / 需重启琥珀 */
+      .sleu-kb-badge.is-sev-data-loss-risk{background:var(--tint-red);border-color:color-mix(in srgb,var(--acc-red) 40%,transparent);color:var(--c-red);font-weight:700}
+      .sleu-kb-badge.is-sev-service-affecting{background:var(--tint-amber);border-color:color-mix(in srgb,var(--acc-amber) 40%,transparent);color:var(--c-amber)}
+      /* 兼容版本：mono 小字 */
+      .sleu-kb-badge.is-compat{font-family:var(--font-mono)}
+      /* chips 行首维度标签 */
+      .sleu-kb-chips-label{flex:0 0 auto;width:32px;font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary);
+        padding-top:3px}
+      .sleu-kb-badge.is-source-import{background:var(--tint-amber);border-color:color-mix(in srgb,var(--acc-amber) 34%,transparent);color:var(--c-amber)}
+      .sleu-kb-badge.is-source-diag{background:var(--tint-green);border-color:color-mix(in srgb,var(--acc-green) 34%,transparent);color:var(--c-green)}
+      .sleu-kb-pager{display:flex;align-items:center;gap:10px;margin-top:14px}
+      .sleu-kb-pager-n{font-size:var(--t-sm);color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+      .sleu-kb-status{display:flex;align-items:center;gap:7px;margin-top:12px;
+        font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-status i{width:6px;height:6px;border-radius:var(--r-pill);flex:0 0 auto;background:var(--acc-gray)}
+      .sleu-kb-status.is-ok i{background:var(--acc-green)}
+      .sleu-kb-status.is-stale i{background:var(--acc-amber)}
+      .sleu-kb-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px 16px;margin-top:12px;
+        padding:12px 14px;border:1px solid var(--hair);border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-2)}
+      .sleu-kb-meta-k{font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-meta-v{margin-top:2px;font-size:var(--t-sm);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+      .sleu-kb-sec{margin-top:16px}
+      .sleu-kb-sec-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-pre{margin-top:8px;padding:10px 12px;border:1px solid var(--hair);border-radius:var(--r-sm);
+        background:var(--dsw-alias-bg-layer-2);font-family:var(--font-mono);font-size:var(--t-tiny);
+        line-height:var(--lh-base);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;white-space:pre-wrap}
+      .sleu-kb-sec-n{margin-top:2px;font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-diag{margin:8px 0 0;padding-left:20px;font-size:var(--t-sm);line-height:var(--lh-base);color:var(--dsw-alias-label-primary)}
+      .sleu-kb-diag li{margin-top:6px}
+      .sleu-kb-back{margin-top:4px}
+      .sleu-kb-inline-code{padding:1px 5px;border:1px solid var(--hair);border-radius:var(--r-xs);
+        background:var(--dsw-alias-bg-layer-2);font-family:var(--font-mono);font-size:var(--t-tiny);
+        color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+      .sleu-kb-md strong{font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-pre-wrap{position:relative}
+      .sleu-kb-pre-copy{position:absolute;top:6px;right:8px;appearance:none;border:1px solid var(--hair);
+        border-radius:var(--r-xs);background:var(--dsw-alias-bg-layer-1);padding:2px 9px;
+        font:inherit;font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary);cursor:pointer;
+        transition:color var(--m-fast) var(--e-out),border-color var(--m-fast) var(--e-out)}
+      .sleu-kb-pre-copy:hover{color:var(--c-blue);border-color:color-mix(in srgb,var(--acc-blue) 45%,transparent)}
+      .sleu-mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
     `
     let cssDisposer = null
     if (styleHost !== undefined && styleHost !== null && typeof styleHost.insert === 'function') {
@@ -413,6 +524,11 @@ return {
       })
     }
 
+    // 同步页读数的进程内缓存（15 秒）：切 tab 回来不重跑三个子进程。按会话键控——
+    // 换会话（换检出）不能拿上一个会话的读数充数。
+    let KB_SHOW_MEM = { at: 0, sid: null, payload: null }
+    const KB_SHOW_MEM_TTL = 15000
+
     function KnowledgeView(props) {
       const sessionId = props && props.sessionId ? String(props.sessionId) : null
       const [status, setStatus] = React.useState(null)
@@ -436,19 +552,58 @@ return {
         setDraft((prev) => (keepDraft && prev ? prev : kbDraftOf(payload)))
         setDirty((prev) => (keepDraft ? prev : false))
       }, [])
-      const load = React.useCallback((silent) => {
-        const id = ++seq.n
-        if (!silent) setLoading(true)
-        host.call('ascend-kb-sync-show', { sessionId })
-          .then((payload) => {
-            if (id !== seq.n) return
-            adopt(payload, !!silent); setLoading(false); setLoadError(null)
-          })
+      // 重读中：手上已有上次读数（落盘缓存），页面照常显示，只在提示条标「刷新中」。
+      const [refreshing, setRefreshing] = React.useState(false)
+      const [staleAt, setStaleAt] = React.useState('')
+      // 重读失败但读数还在：提示条给出原因与「重试」，不清空页面。
+      const [refreshError, setRefreshError] = React.useState(null)
+      // 上次同步读数的落盘时间（kb_sync --cached）：首屏加载期间先在提示条标「刷新中」，
+      // 让进页的人在骨架条之外先看到「有过读数、正在更新」。
+      const [preAt, setPreAt] = React.useState('')
+      // 重读完成后的落点（公共）：更新读数与记忆缓存。force 表示动作（同步/保存）之后的
+      // 刷新——动作改了仓库状态，15 秒记忆缓存必须作废。
+      const finishShow = React.useCallback((id, payload, keepDraft) => {
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        if (id !== seqObj.n) return
+        KB_SHOW_MEM = { at: Date.now(), sid: sessionId, payload: payload }
+        adopt(payload, !!keepDraft); setLoading(false); setLoadError(null)
+        setRefreshing(false); setRefreshError(null); setStaleAt(''); setPreAt('')
+      }, [adopt, seq])
+      const readFull = React.useCallback((id, withSkeleton, keepDraft) => {
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        if (withSkeleton) setLoading(true)
+        return host.call('ascend-kb-sync-show', { sessionId })
+          .then((payload) => finishShow(id, payload, keepDraft))
           .catch((e) => {
-            // 静默刷新失败不清空页面：手上那份读数比空白更有用。
-            if (!silent && id === seq.n) { setLoadError(String((e && e.message) || e)); setLoading(false) }
+            if (id !== seqObj.n) return
+            const msg = String((e && e.message) || e)
+            // 手上已有读数（缓存先出的那次）：失败不清空页面，提示条给原因。
+            if (withSkeleton) { setLoadError(msg); setLoading(false) }
+            else { setRefreshing(false); setRefreshError(msg) }
           })
-      }, [sessionId, adopt, seq])
+      }, [sessionId, finishShow])
+      const load = React.useCallback((silent, opts) => {
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        const id = ++seqObj.n
+        const force = !!(opts && opts.force)
+        // 15 秒内存缓存：切 tab 回来不重跑三个子进程。动作之后的刷新带 force，不作此捷径。
+        if (!force && Date.now() - KB_SHOW_MEM.at < KB_SHOW_MEM_TTL
+          && KB_SHOW_MEM.sid === sessionId && KB_SHOW_MEM.payload) {
+          adopt(KB_SHOW_MEM.payload, !!silent); setLoading(false)
+          return
+        }
+        if (silent) { setRefreshing(true); readFull(id, false, true); return }
+        // 重试（force）直接重读，不先出任何缓存：按下重试的人要的是新读数。
+        if (force) { readFull(id, true); return }
+        // 首次进页：骨架照出，同时问落盘缓存的上次读数时间——它在就先标「刷新中」，
+        // 全量读数回来后这条让位。
+        host.call('ascend-kb-sync-cached', { sessionId })
+          .then((c) => {
+            if (id === seqObj.n && c && c.cached === true && c.at) setPreAt(String(c.at))
+          })
+          .catch(() => { /* 没有缓存或快查失败：骨架照旧，不编「上次读数」 */ })
+        readFull(id, true)
+      }, [sessionId, adopt, seq, readFull])
       React.useEffect(() => { load() }, [load])
       // 两种加载中：还没有任何读数（读数位用占位条），与已有读数正在重读（读数留着）。
       // 后者只从「重试」和换会话进来。两者都要在提示条上给进行中反馈并锁住动作：
@@ -500,7 +655,7 @@ return {
         setBusy('merge')
         setFlash(null)
         host.call('ascend-kb-sync-merge', { sessionId })
-          .then((r) => { setBusy(''); setFlash(kbMergeFlash(r)); load(true) })
+          .then((r) => { setBusy(''); setFlash(kbMergeFlash(r)); load(true, { force: true }) })
           .catch((e) => {
             setBusy('')
             setFlash({ kind: 'err', text: '同步失败：调用不到同步端点。', detail: String((e && e.message) || e) })
@@ -530,7 +685,7 @@ return {
             }
             setFlash({ kind: 'ok', text: '已保存到 ' + KB_SETTINGS_PATH + '。修改下次开单生效。' })
             setDirty(false)
-            load(true)
+            load(true, { force: true })
           })
           .catch((e) => {
             setBusy('')
@@ -565,7 +720,7 @@ return {
             }
             setIdentityEdit(false)
             setFlash({ kind: 'ok', text: '已把 ' + name + ' 设为归属仓。' })
-            load(true)
+            load(true, { force: true })
           })
           .catch((e) => {
             setBusy('')
@@ -616,8 +771,10 @@ return {
         : '立即同步')
 
       // 「重试」与「立即同步」同一做法：动作进行中不消失，置灰不可点。
+      // 「重试」要点名重读：带 force 绕过 15 秒记忆缓存，也不先出落盘缓存——
+      // 按下重试的人要的是新读数，先给旧读数再报失败等于没重试。
       const retryAction = () => React.createElement('button', {
-        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(),
+        type: 'button', style: KB_BTN, disabled: locked, onClick: () => load(null, { force: true }),
       }, '重试')
 
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
@@ -768,10 +925,28 @@ return {
           : { kind: 'err', text: '读取失败：' + loadError + '。', hint: '检查本页所在目录是不是仓库根，再刷新本页。' }
         readFailure.action = retryAction()
       }
+      // 缓存与重读的反馈，独立于上面的状态提示条：首屏加载中若落盘缓存说有过上次读数，
+      // 标「刷新中」；缓存先出后的重读同理；失败说原因。失败态只在手上已有读数时出现
+      // （首次进页的失败走 readFailure）。
+      let refreshStrip = null
+      if (loading && preAt) {
+        refreshStrip = { kind: 'muted', pending: true,
+          text: '上次同步读数（' + kbStamp(preAt) + '）· 刷新中' }
+      } else if (!loading && (refreshing || refreshError)) {
+        refreshStrip = refreshing
+          ? { kind: 'muted', pending: true, text: '上次读数' + (staleAt ? '（' + kbStamp(staleAt) + '）' : '') + ' · 刷新中' }
+          : { kind: 'warn', text: '刷新失败：' + refreshError + '。',
+            hint: staleAt ? '下面仍是上次读数（' + kbStamp(staleAt) + '）。' : '' }
+        if (refreshStrip && !refreshing) refreshStrip.action = retryAction()
+      }
+      const refreshNode = refreshStrip ? KbBanner(Object.assign({ key: 'refresh-strip' }, refreshStrip)) : null
       const bannerNode = readFailure
         ? [KbBanner(Object.assign({ key: 'read-failure' }, readFailure)),
           banner ? KbBanner(Object.assign({ key: 'status' }, banner)) : null]
         : (banner ? KbBanner(banner) : null)
+      const statusNode = bannerNode
+        ? (Array.isArray(bannerNode) ? [refreshNode].concat(bannerNode) : [refreshNode, bannerNode])
+        : refreshNode
 
       const remoteValue = draft ? draft.remote : ''
       const remoteOptions = pending
@@ -962,7 +1137,7 @@ return {
             value: pending ? React.createElement(KbBar, { width: 76, height: 18 })
               : (unread ? '读不到' : (lastChecked ? kbAgo(lastChecked) : '从未核对')),
             tone: pending ? '' : (unread || !lastChecked ? 'muted' : '') })),
-        bannerNode,
+        statusNode,
         sourceCard,
         switches,
         identityRow,
@@ -976,7 +1151,850 @@ return {
     }
 
     // 视图由本页自己登记：整页是唯一持有它的地方，不像指标/自演进那样由面板登记。
-    SLEUTH_VIEWS.knowledge = (props) => React.createElement(KnowledgeView, props)
+    // ── 知识库条目视图：浏览整库 case（含无 trace 的外部导入条目）────────────
+    //
+    // 诊断列表只读 traces/，groom / issue-ingest 导入的 case（无 source_session）在面板
+    // 任何地方都看不到。这一段读读侧视图 knowledge/_index/*.list，把整库列出来。
+    function kbCopyText(text) {
+      function fallbackCopy() {
+        if (typeof document === 'undefined') return false
+        try {
+          const ta = document.createElement('textarea')
+          ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+          document.body.appendChild(ta); ta.select()
+          const ok = document.execCommand('copy')
+          document.body.removeChild(ta)
+          return ok
+        } catch (e) { return false }
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy())
+      }
+      return Promise.resolve(fallbackCopy())
+    }
+
+    function KbCatBadge(props) {
+      const cat = String(props.category || '')
+      if (!cat) return null
+      return React.createElement('span', { className: 'sleu-kb-badge is-' + cat },
+        React.createElement('i', { 'aria-hidden': 'true' }), cat)
+    }
+
+    function KbSourceBadge(props) {
+      // 来源徽标：source_session 有值 → 「诊断沉淀」（绿）；缺省 → 「外部导入」（琥珀）。
+      return String(props.sourceSession || '')
+        ? React.createElement('span', { className: 'sleu-kb-badge is-source-diag' }, '诊断沉淀')
+        : React.createElement('span', { className: 'sleu-kb-badge is-source-import' }, '外部导入')
+    }
+
+    function KbEntryRow(props) {
+      const e = props.entry
+      const last = e.score !== null && e.score !== undefined || (props.dateKey === 'date' && e.date)
+      // 信息层级：细分（框架/域）是最重要的归属 → 实底主徽标与 id 同行；性质 / 来源 /
+      // 行动信号 / 验证 / 兼容版本为次级徽标行。severity 是行动信号：数据风险红、
+      // 需重启琥珀，benign 不占位。
+      const sev = e.severity === 'data-loss-risk' ? '数据风险'
+        : (e.severity === 'service-affecting' ? '需重启' : '')
+      return React.createElement('div', {
+        className: 'sleu-kb-item', role: 'button', tabIndex: 0,
+        onClick: props.onOpen,
+        onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onOpen() } },
+      },
+        React.createElement('div', { className: 'sleu-kb-item-head' },
+          e.ns ? React.createElement('span', { className: 'sleu-kb-badge is-sub' }, e.ns) : null,
+          React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
+          React.createElement('span', { className: 'sleu-kb-item-score' },
+            props.dateKey === 'date' && e.date ? e.date
+              : (e.score !== null && e.score !== undefined ? Number(e.score).toFixed(2) : ''))),
+        e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
+        React.createElement('div', { className: 'sleu-kb-badges' },
+          e.domain === 'hardware'
+            ? (e.category ? React.createElement('span', { className: 'sleu-kb-badge' }, e.category) : null)
+            : React.createElement(KbCatBadge, { category: e.category }),
+          React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
+          sev ? React.createElement('span', { className: 'sleu-kb-badge is-sev-' + e.severity }, sev) : null,
+          e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null,
+          e.compat ? React.createElement('span', { className: 'sleu-kb-badge is-compat' }, e.compat) : null),
+      )
+    }
+
+    function KbEntriesView(props) {
+      const sessionId = props && props.sessionId ? String(props.sessionId) : null
+
+      const [data, setData] = React.useState(null)
+      const [loading, setLoading] = React.useState(true)
+      const [error, setError] = React.useState(null)
+      const [page, setPage] = React.useState(1)
+      // 筛选三段：域（全部/软件/硬件）→ 细分（随域变化：框架或硬件域）→ 性质（只对软件侧）。
+      const [domain, setDomain] = React.useState('')
+      const [sub, setSub] = React.useState('')
+      const [cat, setCat] = React.useState('')
+      const [searchInput, setSearchInput] = React.useState('')
+      const [searchQ, setSearchQ] = React.useState('')
+      const [sort, setSort] = React.useState('score')
+      const [dir, setDir] = React.useState('desc')
+      // 搜索去抖 250ms：host 端过滤，前端只管节流按键。
+      React.useEffect(() => {
+        const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
+        return () => clearTimeout(t)
+      }, [searchInput])
+      const [seq] = React.useState(() => ({ n: 0 }))
+      const load = React.useCallback(() => {
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        const id = ++seqObj.n
+        host.call('ascend-kb-entries-list', { sessionId: sessionId, page: page, search: searchQ, domain: domain, sub: sub, category: cat, sort: sort, order: dir })
+          .then((payload) => {
+            if (id !== seqObj.n) return
+            setData(payload); setLoading(false); setError(null)
+          })
+          .catch((e) => {
+            if (id !== seqObj.n) return
+            setError(String((e && e.message) || e)); setLoading(false)
+          })
+      }, [sessionId, page, searchQ, domain, sub, cat, sort, dir, seq])
+      React.useEffect(() => { load() }, [load])
+      const [recent, setRecent] = React.useState(null)
+      // 组头默认收起：会话内 state，不进 localStorage（容器刷新即回默认，保持简单）。
+      const [recentOpen, setRecentOpen] = React.useState(false)
+      React.useEffect(() => {
+        host.call('ascend-kb-recent-cases', { sessionId: sessionId })
+          .then((r) => setRecent(r && Array.isArray(r.recent) ? r.recent : []))
+          .catch(() => setRecent([]))
+      }, [sessionId])
+
+      // 详情（替换列表，不是弹窗）：字段从 case 本体读，端点单独一条。
+      const [detail, setDetail] = React.useState(null)   // { file, id }
+      const [detailData, setDetailData] = React.useState(null)
+      const [detailLoading, setDetailLoading] = React.useState(false)
+      const [detailError, setDetailError] = React.useState(null)
+      const [copied, setCopied] = React.useState(false)
+      const [copiedReset, setCopiedReset] = React.useState(null)
+      const openDetail = React.useCallback((file, id) => {
+        setDetail({ file: file, id: id }); setDetailData(null); setDetailError(null); setDetailLoading(true)
+        if (props.onDetailChange) props.onDetailChange({ kind: 'case', file: file, id: id })
+        host.call('ascend-kb-entry-detail', { sessionId: sessionId, file: file, id: id })
+          .then((payload) => {
+            if (payload && payload.ok === true) { setDetailData(payload.entry); setDetailLoading(false) }
+            else { setDetailError(String((payload && payload.message) || '读不到 case 本体')); setDetailLoading(false) }
+          })
+          .catch((e) => { setDetailError(String((e && e.message) || e)); setDetailLoading(false) })
+      }, [sessionId])
+      const closeDetail = React.useCallback(() => {
+        setDetail(null); setDetailData(null); setDetailError(null); setDetailLoading(false)
+        if (props.onDetailChange) props.onDetailChange(null)
+      }, [])
+      // 返回语义：由跳转进来的详情，返回键回退跳转栈而不是回列表。
+      const closeOrBack = React.useCallback(() => {
+        if (props.jumpDepth > 0 && props.onJumpBack) props.onJumpBack()
+        else closeDetail()
+      }, [props.jumpDepth, props.onJumpBack, closeDetail])
+      // 跳转落点：从案例分段（或相关词条链）跳过来时，挂载即打开目标词条详情。
+      // 跳转只带 id 不带路径：ref-detail 端点会按 id 扫顶层目录兜底。
+      const jumpTarget = props && props.jumpTarget
+      React.useEffect(() => {
+        if (jumpTarget && jumpTarget.kind === 'ref' && jumpTarget.id) {
+          openDetail(jumpTarget.file || ('references/' + jumpTarget.id + '.yaml'), jumpTarget.id)
+        }
+      }, [jumpTarget && jumpTarget.n])
+      const copyId = React.useCallback(() => {
+        if (!detailData) return
+        kbCopyText(detailData.id).then((ok) => {
+          setCopied(!!ok)
+          if (copiedReset) clearTimeout(copiedReset)
+          setCopiedReset(setTimeout(() => setCopied(false), 2000))
+        })
+      }, [detailData, copiedReset])
+
+      const openInEditor = React.useCallback((file) => {
+        host.call('ascend-open-evidence', { sessionId: sessionId, path: file })
+      }, [sessionId])
+
+      const totalPages = data && data.total > 0 ? Math.ceil(data.total / (data.page_size || 50)) : 1
+      const rows = data && Array.isArray(data.rows) ? data.rows : []
+
+      if (detail) {
+        // 详情视图：替换列表。返回保留列表的筛选与页码——它们还在各 state 里。
+        const e = detailData
+        return React.createElement('div', { className: 'sleu-kb-entries' },
+          React.createElement('div', { className: 'sleu-kb-back' },
+            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeOrBack },
+              props.jumpDepth > 0 ? '← 返回上一层' : '← 返回列表')),
+          detailLoading ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 18, marginBottom: 8 } })))
+            : null,
+          detailError && !detailLoading
+            ? React.createElement('div', { className: 'sleu-kb-empty' },
+              'case 本体读不到：' + detailError + '。列表行还在，点「← 返回列表」继续浏览。')
+            : null,
+          e ? React.createElement('div', null,
+            React.createElement('div', { className: 'sleu-kb-item-head', style: { marginTop: 10 } },
+              React.createElement('span', { className: 'sleu-kb-item-id', style: { fontSize: 'var(--t-md)' } }, e.id),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 0 } },
+                React.createElement('button', { type: 'button', style: KB_BTN, onClick: copyId },
+                  copied ? '已复制' : '复制 case id'),
+                React.createElement('button', { type: 'button', style: KB_BTN,
+                  onClick: () => openInEditor(e.file) }, '打开文件')),
+            ),
+            e.title ? React.createElement('div', { className: 'sleu-kb-card-t', style: { marginTop: 6, lineHeight: 'var(--lh-base)' } }, e.title) : null,
+            React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 10 } },
+              React.createElement(KbSourceBadge, { sourceSession: e.source_session }),
+              e.domain === 'hardware'
+                ? React.createElement('span', { className: 'sleu-kb-badge' }, e.category)
+                : React.createElement(KbCatBadge, { category: e.category }),
+              e.severity === 'data-loss-risk' ? React.createElement('span', { className: 'sleu-kb-badge is-sev-data-loss-risk' }, '数据风险')
+                : (e.severity === 'service-affecting' ? React.createElement('span', { className: 'sleu-kb-badge is-sev-service-affecting' }, '需重启') : null),
+              e.verification ? React.createElement('span', { className: 'sleu-kb-badge' }, e.verification) : null,
+              e.compat ? React.createElement('span', { className: 'sleu-kb-badge is-compat' }, e.compat) : null),
+            // 来源说明：外部导入的条目没有诊断 session，这里把这一层说破，不让人去找。
+            !e.source_session ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 6 } },
+              '没有诊断 session；由 issue-ingest / groom 导入，source_session 缺省。') : null,
+            React.createElement('div', { className: 'sleu-kb-meta' },
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '命名空间'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.ns || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '性质'),
+                // hardware 条目的 category 承载的是域名，如实写域路径，不冒充三性质。
+                React.createElement('div', { className: 'sleu-kb-meta-v' },
+                  e.domain === 'hardware' ? (e.domain + '/' + (e.category || '—')) : (e.category || '—'))),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '评分'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.score !== null && e.score !== undefined ? Number(e.score).toFixed(2) : '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '验证'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.verification || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '兼容'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.compat || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '文件路径'),
+                React.createElement('div', { className: 'sleu-kb-meta-v sleu-mono' }, e.file))),
+            // 关联先验知识：case 的 ref_knowledge（CI 强校验引用存在性，点过去必命中）。
+            (e.ref_knowledge || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '关联先验知识'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.ref_knowledge.map((x, i) => React.createElement('button', {
+                  key: x.ref + '-' + i, type: 'button', className: 'sleu-kb-chip',
+                  onClick: () => { if (props.onJumpRef) props.onJumpRef(x.ref) },
+                },
+                  React.createElement('span', { className: 'sleu-kb-seg-count' }, REF_ROLE_LABEL[x.role] || x.role || '关联'),
+                  x.ref)))) : null,
+            Array.isArray(e.symptoms) && e.symptoms.length
+              ? React.createElement('div', { className: 'sleu-kb-sec' },
+                React.createElement('div', { className: 'sleu-kb-sec-t' }, '症状'),
+                React.createElement('ul', { className: 'sleu-kb-diag' },
+                  e.symptoms.map((s, i) => React.createElement('li', { key: i }, s))))
+              : null,
+            e.quickly_check && (e.quickly_check.primary || e.quickly_check.fallback)
+              ? React.createElement('div', { className: 'sleu-kb-sec' },
+                React.createElement('div', { className: 'sleu-kb-sec-t' }, 'quickly_check'),
+                e.quickly_check.primary
+                  ? React.createElement(React.Fragment, null,
+                    React.createElement('div', { className: 'sleu-kb-sec-n' }, 'primary' + (e.quickly_check.primary.rank_selector ? ' · ' + e.quickly_check.primary.rank_selector : '')),
+                    React.createElement(KbCopyPre, { text: e.quickly_check.primary.command_template
+                      + (e.quickly_check.primary.expected ? '\n期望匹配：' + e.quickly_check.primary.expected : '') }))
+                  : null,
+                e.quickly_check.fallback
+                  ? React.createElement(React.Fragment, null,
+                    React.createElement('div', { className: 'sleu-kb-sec-n' }, 'fallback' + (e.quickly_check.fallback.rank_selector ? ' · ' + e.quickly_check.fallback.rank_selector : '')),
+                    React.createElement(KbCopyPre, { text: e.quickly_check.fallback.command_template
+                      + (e.quickly_check.fallback.expected ? '\n期望匹配：' + e.quickly_check.fallback.expected : '') }))
+                  : null)
+              : null,
+            Array.isArray(e.diagnosis) && e.diagnosis.length
+              ? React.createElement('div', { className: 'sleu-kb-sec' },
+                React.createElement('div', { className: 'sleu-kb-sec-t' }, '诊断步骤'),
+                React.createElement('ol', { className: 'sleu-kb-diag' },
+                  e.diagnosis.map((s, i) => React.createElement('li', { key: i },
+                    s.check + (s.expected ? '（' + s.expected + '）' : '')))))
+              : null,
+            e.root_cause ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '根因'),
+              React.createElement('div', { className: 'sleu-kb-sec-n', style: { lineHeight: 'var(--lh-base)', color: 'var(--dsw-alias-label-primary)', fontSize: 'var(--t-sm)' } }, e.root_cause)) : null,
+            e.fix ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '修复'),
+              React.createElement('div', { className: 'sleu-kb-sec-n', style: { lineHeight: 'var(--lh-base)', color: 'var(--dsw-alias-label-primary)', fontSize: 'var(--t-sm)' } }, e.fix),
+              e.severity === 'data-loss-risk'
+                ? React.createElement('div', { className: 'sleu-kb-note', style: { color: 'var(--c-red)', marginTop: 6 } },
+                  'data-loss-risk：先停训练、保留现场、通知 owner，不直接应用修复。')
+                : (e.fix_side_effects && e.fix_side_effects.length
+                  ? React.createElement('div', { className: 'sleu-kb-note', style: { color: 'var(--c-amber)', marginTop: 6 } },
+                    'fix 副作用：' + e.fix_side_effects.join('、') + '。')
+                  : null)) : null)
+            : null,
+        )
+      }
+
+      const recentRows = Array.isArray(recent) ? recent : null
+      return React.createElement('div', { className: 'sleu-kb-entries' },
+        React.createElement('div', { className: 'sleu-kb-search' },
+          React.createElement('span', { 'aria-hidden': 'true', style: { color: 'var(--dsw-alias-label-secondary)' } }, '⌕'),
+          React.createElement('input', {
+            type: 'search', placeholder: '搜索 id / 标题 / 症状 / 报错字面量', value: searchInput,
+            'aria-label': '搜索知识库条目',
+            onChange: (ev) => setSearchInput(ev.target.value),
+          }),
+          React.createElement('kbd', null, '/')),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, '域'),
+          [['', '全部'], ['software', '软件侧'], ['hardware', '硬件侧']].map(p =>
+            React.createElement('button', { key: p[0] || 'all', type: 'button', className: 'sleu-kb-chip', 'data-on': domain === p[0] ? '1' : '0',
+              onClick: () => { setDomain(p[0]); setSub(''); setCat(''); setPage(1) } }, p[1]))),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, domain === 'hardware' ? '域' : '框架'),
+          (data && Array.isArray(data.subs) ? data.subs : []).map(s =>
+            React.createElement('button', { key: s.name, type: 'button', className: 'sleu-kb-chip', 'data-on': sub === s.name ? '1' : '0',
+              onClick: () => { setSub(s.name); setPage(1) } },
+              s.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, s.count)))),
+        // 性质行只对软件侧条目有意义（hardware 条目的 category 承载域名），硬件侧整行隐藏。
+        domain !== 'hardware'
+          ? React.createElement('div', { className: 'sleu-kb-chips' },
+            React.createElement('span', { className: 'sleu-kb-chips-label' }, '性质'),
+            React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': cat === '' ? '1' : '0',
+              onClick: () => { setCat(''); setPage(1) } }, '全部'),
+            (data && Array.isArray(data.categories) ? data.categories : []).map(c =>
+              React.createElement('button', { key: c, type: 'button', className: 'sleu-kb-chip', 'data-on': cat === c ? '1' : '0',
+                onClick: () => { setCat(c); setPage(1) } }, c)))
+          : null,
+        error && !loading
+          ? React.createElement('div', { className: 'sleu-kb-banner is-err', role: 'status' },
+            React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
+            React.createElement('div', { className: 'sleu-kb-bmain' },
+              React.createElement('div', null, '条目读不到：' + error),
+              React.createElement('div', { className: 'sleu-kb-bhint' }, '先跑 python3 scripts/build_index.py 生成读侧视图，再刷新本页。')))
+          : null,
+        loading && !data
+          ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 64, marginBottom: 10 } })))
+          : null,
+        data && data.ok === false
+          ? React.createElement('div', { className: 'sleu-kb-empty' }, '条目读不到：' + String(data.message || '') + (data.hint ? '。' + data.hint + '。' : ''))
+          : null,
+        data && data.ok !== false && recentRows && recentRows.length
+          ? React.createElement(React.Fragment, null,
+            // 组头默认收起（React state，不持久化）：展开是主动动作，不把一批收尾条目
+            // 永远压在筛选与列表之间。右侧给条数与最近一批的日期。
+            React.createElement('div', { className: 'sleu-kb-group' },
+              React.createElement('button', {
+                type: 'button', className: 'sleu-kb-fold', 'aria-expanded': recentOpen ? 'true' : 'false',
+                onClick: () => setRecentOpen(!recentOpen),
+              },
+                React.createElement('span', { className: 'sleu-kb-fold-arrow', 'aria-hidden': 'true' }, recentOpen ? '▾' : '▸'),
+                React.createElement('span', { className: 'sleu-kb-group-t' }, '最近入库'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  recentRows.length + ' 条 · 最近 ' + kbStamp(recentRows[0].at)))),
+            recentOpen ? recentRows.map((r, i) => React.createElement('div', {
+              key: r.id + '-' + i, className: 'sleu-kb-item',
+              onClick: () => { if (r.file) openDetail(r.file, r.id) },
+              role: r.file ? 'button' : undefined, tabIndex: r.file ? 0 : undefined,
+              onKeyDown: (ev) => { if (r.file && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openDetail(r.file, r.id) } },
+              style: r.file ? null : { cursor: 'default' },
+            },
+              React.createElement('div', { className: 'sleu-kb-item-head' },
+                React.createElement('span', { className: 'sleu-kb-item-id' }, r.id),
+                r.at ? React.createElement('span', { className: 'sleu-kb-item-score' }, kbAgo(r.at)) : null),
+              React.createElement('div', { className: 'sleu-kb-badges' },
+                React.createElement(KbCatBadge, { category: r.category })))) : null)
+          : null,
+        data && data.ok !== false
+          ? React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'sleu-kb-group' },
+              React.createElement('span', { className: 'sleu-kb-group-t' }, '全部条目'),
+              React.createElement('div', { className: 'sleu-kb-sortctl' },
+                React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
+                  'aria-label': '排序方式', value: sort,
+                  onChange: (ev) => {
+                    const k = ev.target.value
+                    setSort(k); setDir(k === 'id' ? 'asc' : 'desc'); setPage(1)
+                  } },
+                  React.createElement('option', { value: 'score' }, '评分'),
+                  React.createElement('option', { value: 'time' }, '时间'),
+                  React.createElement('option', { value: 'id' }, 'id')),
+                React.createElement('button', {
+                  type: 'button', className: 'sleu-kb-chip', 'aria-label': '排序方向',
+                  title: dir === 'desc' ? '倒序（点击切换为顺序）' : '顺序（点击切换为倒序）',
+                  onClick: () => { setDir(dir === 'desc' ? 'asc' : 'desc'); setPage(1) },
+                }, dir === 'desc' ? '↓ 倒序' : '↑ 顺序'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条')))),
+            rows.map(e => React.createElement(KbEntryRow, { key: e.id, entry: e, dateKey: sort === 'time' ? 'date' : '', onOpen: () => openDetail(e.file, e.id) })),
+            rows.length === 0
+              ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的条目。换个搜索词，或清掉筛选 chips。')
+              : null,
+            React.createElement('div', { className: 'sleu-kb-pager' },
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page <= 1 || loading,
+                onClick: () => setPage(page - 1) }, '上一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, page + ' / ' + totalPages),
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page >= totalPages || loading,
+                onClick: () => setPage(page + 1) }, '下一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, (data.page_size || 50) + ' 条/页')),
+            React.createElement('div', { className: 'sleu-kb-status' + (data.synced === true ? ' is-ok' : (data.index_rev ? ' is-stale' : '')) },
+              React.createElement('i', { 'aria-hidden': 'true' }),
+              React.createElement('span', null,
+                '索引 ' + (data.index_rev || '未知') + ' · ' + data.count + ' 条 · '
+                + (data.synced === true ? '与远端一致' : (data.index_rev ? '落后 origin/main，跑 python3 scripts/rebuild_generated.py --sync 后合并' : 'git 读不到，比不了远端')))))
+          : null,
+      )
+    }
+
+    // 知识库 tab 的分段：同步设置（原页面）与条目浏览。分段状态不进 URL，切走再回来
+    // 由 React 状态保留；条目视图的数据自己有缓存，切分段不重读。
+    // ── 先验知识视图（reference 背景类）────────────────────────────────────
+    // v1 范围 = summary 索引的背景类三型；summary 本身就是知识内容，列表行两行截断
+    // 让多数条目不用点开就能扫到答案；查表类不在此视图（浏览单元是族表）。
+    // ── 词条本体的 content 渲染 ────────────────────────────────────────────
+    // 三型三形态：fact=claim/evidence/details、methodology=flow[] 步骤、
+    // tool=invocation/commands/output_meaning/pitfalls。结论展开，证据与细节默认收起。
+    // 代码块 + 右上角一键复制：命令在词条里出现的意义就是要被拿去执行。
+    function KbCopyPre(props) {
+      const [copied, setCopied] = React.useState(false)
+      const [reset, setReset] = React.useState(null)
+      const copy = () => {
+        kbCopyText(String(props.text || '')).then((ok) => {
+          setCopied(!!ok)
+          if (reset) clearTimeout(reset)
+          setReset(setTimeout(() => setCopied(false), 2000))
+        })
+      }
+      return React.createElement('div', { className: 'sleu-kb-pre-wrap' },
+        React.createElement('pre', { className: 'sleu-kb-pre', style: props.style || null }, String(props.text || '')),
+        React.createElement('button', {
+          type: 'button', className: 'sleu-kb-pre-copy', onClick: copy, 'aria-label': '复制命令',
+        }, copied ? '已复制' : '复制'))
+    }
+
+    // ref_knowledge.role → 中文标签；未登记的 role 原样显示（不丢数据）。
+    const REF_ROLE_LABEL = {
+      'signature-source': '签名来源',
+      'fix-methodology': '修复方法论',
+      'root-cause-context': '根因背景',
+    }
+
+    function kbMdLite(text) {
+      // 轻量渲染：只处理 **粗体** 与 `code` 两种标记（词条正文的高频用法）；
+      // 其余字符原样，不引 markdown 库。
+      const s = String(text || '')
+      const out = []
+      const re = /(\*\*[^*]+\*\*|`[^`]+`)/g
+      let last = 0
+      let m = null
+      let k = 0
+      while ((m = re.exec(s)) !== null) {
+        if (m.index > last) out.push(s.slice(last, m.index))
+        if (m[0].charCodeAt(0) === 42) out.push(React.createElement('strong', { key: k++ }, m[0].slice(2, -2)))
+        else out.push(React.createElement('code', { key: k++, className: 'sleu-kb-inline-code' }, m[0].slice(1, -1)))
+        last = m.index + m[0].length
+      }
+      if (last < s.length) out.push(s.slice(last))
+      return out
+    }
+
+    function KbRefFold(props) {
+      const [open, setOpen] = React.useState(false)
+      return React.createElement('div', { className: 'sleu-kb-sec' },
+        React.createElement('button', {
+          type: 'button', className: 'sleu-kb-fold', 'aria-expanded': open ? 'true' : 'false',
+          onClick: () => setOpen(!open),
+        },
+          React.createElement('span', { className: 'sleu-kb-fold-arrow', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+          React.createElement('span', { className: 'sleu-kb-group-t' }, props.label)),
+        open ? React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 8 } }, props.children) : null)
+    }
+
+    function KbRefContent(props) {
+      const c = props.content
+      if (!c || typeof c !== 'object') return null
+      const isFact = c.claim !== undefined || c.evidence !== undefined
+      const isFlow = Array.isArray(c.flow)
+      const isTool = c.tool_name !== undefined || c.invocation !== undefined || c.commands !== undefined
+      const TABLE_KEYS = ['errors', 'patterns', 'variables', 'matrix', 'side_effects']
+      const tables = TABLE_KEYS.filter(k => Array.isArray(c[k]) && c[k].length
+        && c[k].every(x => x === null || typeof x !== 'object' ? false : true))
+      if (!isFact && !isFlow && !isTool && !tables.length) return null
+      const list = (arr) => React.createElement('ul', { className: 'sleu-kb-diag' },
+        arr.map((x, i) => React.createElement('li', { key: i }, kbMdLite(x))))
+      const steps = isFlow ? c.flow.filter(x => x && typeof x === 'object') : []
+      return React.createElement('div', null,
+        isFact ? React.createElement(React.Fragment, null,
+          c.claim ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '结论'),
+            React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)' } }, kbMdLite(c.claim))) : null,
+          c.details ? React.createElement(KbRefFold, { label: '细节' }, kbMdLite(c.details)) : null,
+          c.evidence ? React.createElement(KbRefFold, { label: '原文证据' }, kbMdLite(c.evidence)) : null)
+          : null,
+        isFlow ? React.createElement('div', { className: 'sleu-kb-sec' },
+          React.createElement('div', { className: 'sleu-kb-sec-t' }, '排查步骤'),
+          steps.map((s, i) => React.createElement('div', { key: i, style: { marginTop: 10 } },
+            React.createElement('div', { style: { fontWeight: 700, fontSize: 'var(--t-sm)' } },
+              'Step ' + (s.step != null ? s.step : i + 1) + ' · ' + kbMdLite(s.name || '')),
+            s.action ? React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } }, kbMdLite(s.action)) : null,
+            s.check ? React.createElement(KbCopyPre, { text: s.check }) : null,
+            s.when_to_use ? React.createElement('div', { className: 'sleu-kb-note', style: { marginTop: 4 } }, '适用：' + s.when_to_use) : null)))
+          : null,
+        tables.length ? React.createElement(React.Fragment, null,
+          tables.map(k => React.createElement('div', { key: k, className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '族表 · ' + k),
+            React.createElement('div', null, c[k].filter(x => x && typeof x === 'object').map((r, i) => {
+              const keys = Object.keys(r)
+              const headKey = keys.find(kk => kk !== undefined && String(r[kk]).length > 0) || keys[0]
+              const head = headKey ? String(r[headKey]) : '#' + (i + 1)
+              const rest = keys.filter(kk => kk !== headKey && r[kk] !== null && r[kk] !== undefined
+                && !(Array.isArray(r[kk]) && !r[kk].length) && String(Array.isArray(r[kk]) ? r[kk].join(' / ') : r[kk]).length > 0)
+              return React.createElement('div', { key: i, style: { marginTop: 10 } },
+                React.createElement('div', { style: { fontWeight: 700, fontSize: 'var(--t-sm)' } },
+                  React.createElement('code', { className: 'sleu-kb-inline-code' }, head)),
+                React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } },
+                  rest.map(kk => React.createElement('div', { key: kk },
+                    React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, kk + '：'),
+                    kbMdLite(Array.isArray(r[kk]) ? r[kk].join(' / ') : String(r[kk])))))
+              )
+            }))))) : null,
+        isTool ? React.createElement(React.Fragment, null,
+          c.tool_name ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '工具'),
+            React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)' } }, kbMdLite(c.tool_name))) : null,
+          c.invocation ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '使用场景'),
+            React.createElement('div', { className: 'sleu-kb-md', style: { marginTop: 6, fontSize: 'var(--t-sm)', lineHeight: 'var(--lh-base)' } }, kbMdLite(c.invocation))) : null,
+          c.commands && typeof c.commands === 'object' && !Array.isArray(c.commands) ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '命令'),
+            Object.keys(c.commands).map(k => React.createElement('div', { key: k, style: { marginTop: 8 } },
+              React.createElement('div', { className: 'sleu-kb-sec-n' }, k),
+              React.createElement(KbCopyPre, { text: String(c.commands[k]) })))) : null,
+          Array.isArray(c.output_meaning) && c.output_meaning.length ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '产物与含义'),
+            list(c.output_meaning)) : null,
+          Array.isArray(c.pitfalls) && c.pitfalls.length ? React.createElement('div', { className: 'sleu-kb-sec' },
+            React.createElement('div', { className: 'sleu-kb-sec-t' }, '坑'),
+            React.createElement('ul', { className: 'sleu-kb-diag' },
+              c.pitfalls.map((x, i) => React.createElement('li', { key: i, style: { color: 'var(--c-amber)' } }, kbMdLite(x))))) : null,
+          c.details ? React.createElement(KbRefFold, { label: '细节' }, kbMdLite(c.details)) : null)
+          : null)
+    }
+
+    function KbRefEntryRow(props) {
+      const e = props.entry
+      return React.createElement('div', {
+        className: 'sleu-kb-item', role: 'button', tabIndex: 0,
+        onClick: props.onOpen,
+        onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); props.onOpen() } },
+      },
+        React.createElement('div', { className: 'sleu-kb-item-head' },
+          React.createElement('span', { className: 'sleu-kb-item-id' }, e.id),
+          React.createElement('span', { className: 'sleu-kb-item-score' },
+            (props.dateKey === 'verified' && e.verified) ? e.verified : null),
+          React.createElement('span', { className: 'sleu-kb-badge' }, e.type || '—')),
+        e.title ? React.createElement('div', { className: 'sleu-kb-item-title' }, e.title) : null,
+        e.summary ? React.createElement('div', { className: 'sleu-kb-item-title', style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 'var(--t-sm)' } }, e.summary) : null,
+        e.platforms && e.platforms.length
+          ? React.createElement('div', { className: 'sleu-kb-badges' },
+            e.platforms.map(p => React.createElement('span', { key: p, className: 'sleu-kb-badge' }, p)))
+          : null,
+      )
+    }
+
+    function KbRefEntriesView(props) {
+      const sessionId = props && props.sessionId ? String(props.sessionId) : null
+      const [data, setData] = React.useState(null)
+      const [loading, setLoading] = React.useState(true)
+      const [error, setError] = React.useState(null)
+      const [page, setPage] = React.useState(1)
+      const [type, setType] = React.useState('')
+      const [platform, setPlatform] = React.useState('')
+      const [searchInput, setSearchInput] = React.useState('')
+      const [searchQ, setSearchQ] = React.useState('')
+      const [sort, setSort] = React.useState('id')
+      const [dir, setDir] = React.useState('asc')
+      React.useEffect(() => {
+        const t = setTimeout(() => { setSearchQ(String(searchInput || '').trim()); setPage(1) }, 250)
+        return () => clearTimeout(t)
+      }, [searchInput])
+      const [seq] = React.useState(() => ({ n: 0 }))
+      const load = React.useCallback(() => {
+        const seqObj = (seq && typeof seq === 'object') ? seq : { n: 0 }
+        const id = ++seqObj.n
+        host.call('ascend-ref-list', { sessionId: sessionId, page: page, search: searchQ, type: type, platform: platform, sort: sort, order: dir })
+          .then((payload) => {
+            if (id !== seqObj.n) return
+            setData(payload); setLoading(false); setError(null)
+          })
+          .catch((e) => {
+            if (id !== seqObj.n) return
+            setError(String((e && e.message) || e)); setLoading(false)
+          })
+      }, [sessionId, page, searchQ, type, platform, sort, dir, seq])
+      React.useEffect(() => { load() }, [load])
+
+      const [detail, setDetail] = React.useState(null)
+      const [detailData, setDetailData] = React.useState(null)
+      const [detailLoading, setDetailLoading] = React.useState(false)
+      const [detailError, setDetailError] = React.useState(null)
+      const [copied, setCopied] = React.useState(false)
+      const [copiedReset, setCopiedReset] = React.useState(null)
+      const openDetail = React.useCallback((file, id) => {
+        setDetail({ file: file }); setDetailData(null); setDetailError(null); setDetailLoading(true)
+        if (props.onDetailChange) props.onDetailChange({ kind: 'ref', file: file, id: id })
+        host.call('ascend-ref-detail', { sessionId: sessionId, file: file, id: id })
+          .then((payload) => {
+            if (payload && payload.ok === true) { setDetailData(payload.entry); setDetailLoading(false) }
+            else { setDetailError(String((payload && payload.message) || '读不到词条本体')); setDetailLoading(false) }
+          })
+          .catch((e) => { setDetailError(String((e && e.message) || e)); setDetailLoading(false) })
+      }, [sessionId])
+      const closeDetail = React.useCallback(() => {
+        setDetail(null); setDetailData(null); setDetailError(null); setDetailLoading(false)
+        if (props.onDetailChange) props.onDetailChange(null)
+      }, [])
+      // 返回语义：由跳转进来的详情，返回键回退跳转栈而不是回列表。
+      const closeOrBack = React.useCallback(() => {
+        if (props.jumpDepth > 0 && props.onJumpBack) props.onJumpBack()
+        else closeDetail()
+      }, [props.jumpDepth, props.onJumpBack, closeDetail])
+      // 跳转落点：从案例分段（或相关词条链）跳过来时，挂载即打开目标词条详情。
+      // 跳转只带 id 不带路径：ref-detail 端点会按 id 扫顶层目录兜底。
+      const jumpTarget = props && props.jumpTarget
+      React.useEffect(() => {
+        if (jumpTarget && jumpTarget.kind === 'ref' && jumpTarget.id) {
+          openDetail(jumpTarget.file || ('references/' + jumpTarget.id + '.yaml'), jumpTarget.id)
+        }
+      }, [jumpTarget && jumpTarget.n])
+      const copyId = React.useCallback(() => {
+        if (!detailData) return
+        kbCopyText(detailData.id).then((ok) => {
+          setCopied(!!ok)
+          if (copiedReset) clearTimeout(copiedReset)
+          setCopiedReset(setTimeout(() => setCopied(false), 2000))
+        })
+      }, [detailData, copiedReset])
+      const openInEditor = React.useCallback((file) => {
+        host.call('ascend-open-evidence', { sessionId: sessionId, path: file })
+      }, [sessionId])
+
+      const totalPages = data && data.total > 0 ? Math.ceil(data.total / (data.page_size || 50)) : 1
+      const rows = data && Array.isArray(data.rows) ? data.rows : []
+
+      if (detail) {
+        const e = detailData
+        return React.createElement('div', { className: 'sleu-kb-entries' },
+          React.createElement('div', { className: 'sleu-kb-back' },
+            React.createElement('button', { type: 'button', style: KB_BTN, onClick: closeOrBack },
+              props.jumpDepth > 0 ? '← 返回上一层' : '← 返回列表')),
+          detailLoading ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 18, marginBottom: 8 } })))
+            : null,
+          detailError && !detailLoading
+            ? React.createElement('div', { className: 'sleu-kb-empty' },
+              '词条本体读不到：' + detailError + '。索引行还在，点「← 返回列表」继续浏览。')
+            : null,
+          e ? React.createElement('div', null,
+            React.createElement('div', { className: 'sleu-kb-item-head', style: { marginTop: 10 } },
+              React.createElement('span', { className: 'sleu-kb-item-id', style: { fontSize: 'var(--t-md)' } }, e.id),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 0 } },
+                React.createElement('button', { type: 'button', style: KB_BTN, onClick: copyId },
+                  copied ? '已复制' : '复制 id'),
+                React.createElement('button', { type: 'button', style: KB_BTN,
+                  onClick: () => openInEditor(e.file) }, '打开文件')),
+            ),
+            e.title ? React.createElement('div', { className: 'sleu-kb-card-t', style: { marginTop: 6, lineHeight: 'var(--lh-base)' } }, e.title) : null,
+            React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 10 } },
+              React.createElement('span', { className: 'sleu-kb-badge' }, e.type || '—'),
+              e.status ? React.createElement('span', { className: 'sleu-kb-badge' }, e.status) : null,
+              e.last_verified ? React.createElement('span', { className: 'sleu-kb-badge' }, '验证 ' + e.last_verified) : null,
+              (e.platforms || []).map(p => React.createElement('span', { key: p, className: 'sleu-kb-badge' }, p))),
+            e.summary ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '摘要'),
+              React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-md)', lineHeight: 'var(--lh-prose)', color: 'var(--dsw-alias-label-primary)' } }, e.summary)) : null,
+            React.createElement(KbRefContent, { content: e.content }),
+            (e.frameworks || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '关联框架 / 工具'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.frameworks.map(f => React.createElement('span', { key: f, className: 'sleu-kb-badge' }, f)))) : null,
+            (e.sources || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '来源'),
+              React.createElement('ul', { className: 'sleu-kb-diag' },
+                e.sources.map((s, i) => React.createElement('li', { key: i },
+                  (s.type || '来源') + (s.verification ? '（' + s.verification + '）' : '')
+                  + (s.fetched_at ? ' · ' + s.fetched_at : '')
+                  + (s.url ? '：' : '') + (s.url || '')))))
+              : null,
+            (e.related_references || []).length ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '相关词条'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.related_references.map(rr => React.createElement('button', {
+                  key: rr, type: 'button', className: 'sleu-kb-chip sleu-mono',
+                  onClick: () => { if (props.onJumpRef) props.onJumpRef(rr) },
+                }, rr)))) : null,
+            // 来源案例：methodology 等词条记着它是从哪些 case 提炼的，可点回案例详情。
+            (e.sources || []).some(s => s.cases && s.cases.length) ? React.createElement('div', { className: 'sleu-kb-sec' },
+              React.createElement('div', { className: 'sleu-kb-sec-t' }, '来源案例'),
+              React.createElement('div', { className: 'sleu-kb-badges', style: { marginTop: 8 } },
+                e.sources.filter(s => s.cases && s.cases.length)
+                  .flatMap(s => s.cases)
+                  .map((cid, i) => React.createElement('button', {
+                    key: cid + '-' + i, type: 'button', className: 'sleu-kb-chip sleu-mono',
+                    onClick: () => { if (props.onJumpCase) props.onJumpCase(cid) },
+                  }, cid)))) : null,
+            React.createElement('div', { className: 'sleu-kb-meta' },
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '类型'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.type || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '状态'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.status || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '最后验证'),
+                React.createElement('div', { className: 'sleu-kb-meta-v' }, e.last_verified || '—')),
+              React.createElement('div', null,
+                React.createElement('div', { className: 'sleu-kb-meta-k' }, '文件路径'),
+                React.createElement('div', { className: 'sleu-kb-meta-v sleu-mono' }, e.file))))
+            : null,
+        )
+      }
+
+      return React.createElement('div', { className: 'sleu-kb-entries' },
+        React.createElement('div', { className: 'sleu-kb-search' },
+          React.createElement('span', { 'aria-hidden': 'true', style: { color: 'var(--dsw-alias-label-secondary)' } }, '⌕'),
+          React.createElement('input', {
+            type: 'search', placeholder: '搜索 id / 标题 / 摘要', value: searchInput,
+            'aria-label': '搜索先验知识条目',
+            onChange: (ev) => setSearchInput(ev.target.value),
+          })),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, '类型'),
+          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': type === '' ? '1' : '0',
+            onClick: () => { setType(''); setPage(1) } }, '全部'),
+          (data && Array.isArray(data.types) ? data.types : []).map(t =>
+            React.createElement('button', { key: t.name, type: 'button', className: 'sleu-kb-chip', 'data-on': type === t.name ? '1' : '0',
+              onClick: () => { setType(t.name); setPage(1) } },
+              t.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, t.count)))),
+        React.createElement('div', { className: 'sleu-kb-chips' },
+          React.createElement('span', { className: 'sleu-kb-chips-label' }, '平台'),
+          React.createElement('button', { type: 'button', className: 'sleu-kb-chip', 'data-on': platform === '' ? '1' : '0',
+            onClick: () => { setPlatform(''); setPage(1) } }, '全部平台'),
+          (data && Array.isArray(data.platforms) ? data.platforms : []).map(p =>
+            React.createElement('button', { key: p.name, type: 'button', className: 'sleu-kb-chip', 'data-on': platform === p.name ? '1' : '0',
+              onClick: () => { setPlatform(p.name); setPage(1) } },
+              p.name, React.createElement('span', { className: 'sleu-kb-seg-count' }, p.count)))),
+        error && !loading
+          ? React.createElement('div', { className: 'sleu-kb-banner is-err', role: 'status' },
+            React.createElement('span', { className: 'sleu-kb-bdot', 'aria-hidden': 'true' }),
+            React.createElement('div', { className: 'sleu-kb-bmain' },
+              React.createElement('div', null, '先验知识读不到：' + error),
+              React.createElement('div', { className: 'sleu-kb-bhint' }, '先跑 python3 scripts/build_ref_summary_index.py 生成索引，再刷新本页。')))
+          : null,
+        loading && !data
+          ? React.createElement('div', { style: { marginTop: 16 } },
+            [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 72, marginBottom: 10 } })))
+          : null,
+        data && data.ok === false
+          ? React.createElement('div', { className: 'sleu-kb-empty' }, '先验知识读不到：' + String(data.message || '') + (data.hint ? '。' + data.hint + '。' : ''))
+          : null,
+        data && data.ok !== false
+          ? React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'sleu-kb-group' },
+              React.createElement('span', { className: 'sleu-kb-group-t' }, '全部词条'),
+              React.createElement('div', { className: 'sleu-kb-sortctl' },
+                React.createElement('select', { className: 'sleu-kb-select', style: { minWidth: 0, appearance: 'auto' },
+                  'aria-label': '排序方式', value: sort,
+                  onChange: (ev) => {
+                    const k = ev.target.value
+                    setSort(k); setDir(k === 'verified' ? 'desc' : 'asc'); setPage(1)
+                  } },
+                  React.createElement('option', { value: 'id' }, 'id'),
+                  React.createElement('option', { value: 'verified' }, '验证时间')),
+                React.createElement('button', {
+                  type: 'button', className: 'sleu-kb-chip', 'aria-label': '排序方向',
+                  title: dir === 'desc' ? '倒序（点击切换为顺序）' : '顺序（点击切换为倒序）',
+                  onClick: () => { setDir(dir === 'desc' ? 'asc' : 'desc'); setPage(1) },
+                }, dir === 'desc' ? '↓ 倒序' : '↑ 顺序'),
+                React.createElement('span', { className: 'sleu-kb-group-n' },
+                  (data.total === data.count ? data.count + ' 条' : data.total + ' 条 / 全库 ' + data.count + ' 条')))),
+            rows.map(e => React.createElement(KbRefEntryRow, { key: e.id, entry: e, dateKey: sort === 'verified' ? 'verified' : '',
+              onOpen: () => openDetail(e.file || ('references/' + (e.type || '') + 's/' + e.id + '.yaml'), e.id.split('#')[0]) })),
+            rows.length === 0
+              ? React.createElement('div', { className: 'sleu-kb-empty' }, '没有命中的词条。换个搜索词，或清掉筛选 chips。')
+              : null,
+            React.createElement('div', { className: 'sleu-kb-pager' },
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page <= 1 || loading,
+                onClick: () => setPage(page - 1) }, '上一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, page + ' / ' + totalPages),
+              React.createElement('button', { type: 'button', style: KB_BTN, disabled: page >= totalPages || loading,
+                onClick: () => setPage(page + 1) }, '下一页'),
+              React.createElement('span', { className: 'sleu-kb-pager-n' }, (data.page_size || 50) + ' 条/页')))
+          : null,
+      )
+    }
+
+    function KbKnowledgeView(props) {
+      const [seg, setSeg] = React.useState('sync')
+      const [count, setCount] = React.useState(null)
+      const [refCount, setRefCount] = React.useState(null)
+      // 跨分段跳转栈：每一层记「从哪个分段跳的 + 当时打开的详情」。「← 返回上一层」
+      // 逐层回退并恢复当时的详情；不持久化（切走即清）。
+      const [navStack, setNavStack] = React.useState([])
+      // 当前详情镜像：跳转时压栈要用（各视图经 onDetailChange 上报）。
+      const [cur, setCur] = React.useState(null)
+      // 跳转指令：n 变化让目标视图重新打开详情。
+      const [jumpTarget, setJumpTarget] = React.useState(null)
+      const jumpSeq = React.useState(() => ({ n: 0 }))[0]
+      const pushAndJump = React.useCallback((kind, id, file) => {
+        setNavStack(s => [...s, { seg: seg, cur: cur }])
+        setJumpTarget({ kind: kind, id: id, file: file, n: ++jumpSeq.n })
+        setSeg(kind === 'case' ? 'cases' : 'refs')
+      }, [seg, cur, jumpSeq])
+      const onJumpRef = React.useCallback((refId) => { pushAndJump('ref', refId, null) }, [pushAndJump])
+      const onJumpCase = React.useCallback((caseId) => { pushAndJump('case', caseId, null) }, [pushAndJump])
+      const onJumpBack = React.useCallback(() => {
+        setNavStack(s => {
+          if (!s.length) return s
+          const prev = s[s.length - 1]
+          setJumpTarget({ kind: prev.cur ? prev.cur.kind : (prev.seg === 'cases' ? 'case' : 'ref'),
+            id: prev.cur ? prev.cur.id : null, file: prev.cur ? prev.cur.file : null, n: ++jumpSeq.n })
+          setSeg(prev.seg)
+          return s.slice(0, -1)
+        })
+      }, [jumpSeq])
+      const onDetailChange = React.useCallback((d) => { setCur(d) }, [])
+      // 分段计数懒取：第一次切到对应分段才问 host，切分段不连发两条 RPC。
+      React.useEffect(() => {
+        const sid = props && props.sessionId ? String(props.sessionId) : null
+        if (seg === 'cases' && count === null) {
+          host.call('ascend-kb-entries-list', { sessionId: sid, page: 1 })
+            .then((payload) => { if (payload && payload.ok === true) setCount(payload.count) })
+            .catch(() => { /* 总数拿不到就不显示，分段文字照常 */ })
+        }
+        if (seg === 'refs' && refCount === null) {
+          host.call('ascend-ref-list', { sessionId: sid, page: 1 })
+            .then((payload) => { if (payload && payload.ok === true) setRefCount(payload.count) })
+            .catch(() => { /* 同上 */ })
+        }
+      }, [seg, count, refCount, props])
+      return React.createElement('div', null,
+        React.createElement('div', { className: 'sleu-kb-seg', role: 'tablist', 'aria-label': '知识库分段' },
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'sync' ? 'true' : 'false',
+            'data-on': seg === 'sync' ? '1' : '0', onClick: () => setSeg('sync') }, '同步设置'),
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'cases' ? 'true' : 'false',
+            'data-on': seg === 'cases' ? '1' : '0', onClick: () => setSeg('cases') },
+            '案例', count !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, count) : null),
+          React.createElement('button', { type: 'button', role: 'tab', 'aria-selected': seg === 'refs' ? 'true' : 'false',
+            'data-on': seg === 'refs' ? '1' : '0', onClick: () => setSeg('refs') },
+            '先验知识', refCount !== null ? React.createElement('span', { className: 'sleu-kb-seg-count' }, refCount) : null)),
+        seg === 'sync'
+          ? React.createElement(KnowledgeView, props)
+          : (seg === 'cases'
+            ? React.createElement(KbEntriesView, Object.assign({}, props, {
+              jumpTarget: jumpTarget && jumpTarget.kind === 'case' ? jumpTarget : null,
+              jumpDepth: navStack.length, onJumpBack: onJumpBack,
+              onJumpRef: onJumpRef, onDetailChange: onDetailChange,
+            }))
+            : React.createElement(KbRefEntriesView, Object.assign({}, props, {
+              jumpTarget: jumpTarget && jumpTarget.kind === 'ref' ? jumpTarget : null,
+              jumpDepth: navStack.length, onJumpBack: onJumpBack,
+              onJumpRef: onJumpRef, onJumpCase: onJumpCase, onDetailChange: onDetailChange,
+            }))))
+    }
+
+    SLEUTH_VIEWS.knowledge = (props) => React.createElement(KbKnowledgeView, props)
 
     function ConsolePage(props) {
       const requested = props && VIEWS.some(item => item.id === props.view) ? props.view : VIEWS[0].id

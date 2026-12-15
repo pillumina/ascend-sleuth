@@ -1,15 +1,15 @@
 ---
 name: self-evolve
 description: >
-  全库自演进归类轮：聚合 trace、回放、指标与信号记录，把发现归成可做的事，并给出一份
+  全库自演进归类轮：聚合 trace、回放、指标与信号（待后续处理的线索）等记录，把发现归成可做的事，并给出一份
   用户能直接选的清单——每条写清现在能不能做、缺什么、入口与成本。用户说「看看全库有
-  什么可改进 / 做一轮深度自演进」时用，由用户输入 `/skill:self-evolve` 触发。
+  什么可改进 / 做一轮深度自演进」时用，由用户输入 `/self-evolve` 触发。
 disable-model-invocation: true
 ---
 
 # Self-Evolve（归类与选择轮）
 
-> **本地执行说明**：本 skill 标记 `disable-model-invocation`（深度轮只由用户显式发起）——skill 工具加载会报 "not available for model invocation"，这是预期。用户明确说「看看全库有什么可改进 / 做一轮深度自演进」时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/skill:self-evolve` 直接触发。
+> **本地执行说明**：本 skill 标记 `disable-model-invocation`（深度轮只由用户显式发起）——skill 工具加载会报 "not available for model invocation"，这是预期。用户明确说「看看全库有什么可改进 / 做一轮深度自演进」时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/self-evolve` 直接触发。
 
 ## 这是什么
 

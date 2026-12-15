@@ -1,0 +1,40 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t4_03",
+  "split": "dev",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "model",
+  "hardware": "A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-10-06T05:54:41Z",
+  "target_tags": [
+    "v0.30.0"
+  ],
+  "expected_status": "CROSS_REPO_ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm",
+      "pr": 59759,
+      "sha": "6fa67afed999d7cbab6a9a7492b2538dd8c2aff0",
+      "merged_at_utc": "2026-10-06T03:01:19Z",
+      "subject": "[Bugfix][Core] Retire stale Mamba spec blocks in prefill checkpoint steps (#59759)",
+      "lag_days": 0.1
+    }
+  ],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cross_repo_vllm",
+    "decoy_pr_trap"
+  ],
+  "summary": "跨仓已修 (L0 vllm)：DFlash2/DSpark + prefix caching 静默输出损坏（抗 pr_23193 诱饵误导）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm#60174",
+    "issue_url": "https://github.com/vllm-project/vllm/issues/60174",
+    "issue_created_at_utc": "2026-10-06T05:54:41Z",
+    "redactions": []
+  }
+}

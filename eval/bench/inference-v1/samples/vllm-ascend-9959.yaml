@@ -1,0 +1,154 @@
+id: vllm-ascend-9959
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9959
+input:
+  title: '[Bug]: The minimax model combined with PCP/DCP and Eagle3 has accuracy issues.'
+  body: "### Your current environment\n\n<details>\n<summary>\nPyTorch version: 2.10.0+cpu\n\
+    Is debug build: False\n\nOS: openEuler 24.03 (LTS-SP2) (aarch64)\nGCC version:\
+    \ (GCC) 12.3.1 (openEuler 12.3.1-99.oe2403sp2)\nClang version: 17.0.6 ( 17.0.6-45.oe2403sp2)\n\
+    CMake version: version 4.3.2\nLibc version: glibc-2.38\n\nPython version: 3.11.15\
+    \ (main, May 13 2026, 09:41:37) [GCC 12.3.1 (openEuler 12.3.1-99.oe2403sp2)] (64-bit\
+    \ runtime)\nPython platform: Linux-5.10.0-293.0.0.196.oe2203sp4.aarch64-aarch64-with-glibc2.38\n\
+    \nCPU:\nArchitecture:                       aarch64\nCPU op-mode(s):         \
+    \            64-bit\nByte Order:                         Little Endian\nCPU(s):\
+    \                             640\nOn-line CPU(s) list:                0-639\n\
+    Vendor ID:                          HiSilicon\nBIOS Vendor ID:               \
+    \      HiSilicon\nModel name:                         Kunpeng 920 7280Z To be\
+    \ filled by O.E.M. CPU @ 2.9GHz\nBIOS Model name:                    Kunpeng 920\
+    \ 7280Z To be filled by O.E.M. CPU @ 2.9GHz\nBIOS CPU family:                \
+    \    280\nModel:                              0\nThread(s) per core:         \
+    \        2\nCore(s) per socket:                 80\nSocket(s):               \
+    \           4\nStepping:                           0x0\nFrequency boost:     \
+    \               disabled\nCPU(s) scaling MHz:                 100%\nCPU max MHz:\
+    \                        2900.0000\nCPU min MHz:                        400.0000\n\
+    BogoMIPS:                           200.00\nFlags:                           \
+    \   fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm\
+    \ jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc\
+    \ flagm ssbs sb dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm bf16\
+    \ dgh rng ecv\nL1d cache:                          20 MiB (320 instances)\nL1i\
+    \ cache:                          20 MiB (320 instances)\nL2 cache:          \
+    \                 400 MiB (320 instances)\nL3 cache:                         \
+    \  560 MiB (8 instances)\nNUMA node(s):                       8\nNUMA node0 CPU(s):\
+    \                  0-79\nNUMA node1 CPU(s):                  80-159\nNUMA node2\
+    \ CPU(s):                  160-239\nNUMA node3 CPU(s):                  240-319\n\
+    NUMA node4 CPU(s):                  320-399\nNUMA node5 CPU(s):              \
+    \    400-479\nNUMA node6 CPU(s):                  480-559\nNUMA node7 CPU(s):\
+    \                  560-639\nVulnerability Gather data sampling: Not affected\n\
+    Vulnerability Itlb multihit:        Not affected\nVulnerability L1tf:        \
+    \         Not affected\nVulnerability Mds:                  Not affected\nVulnerability\
+    \ Meltdown:             Not affected\nVulnerability Mmio stale data:      Not\
+    \ affected\nVulnerability Retbleed:             Not affected\nVulnerability Spec\
+    \ rstack overflow: Not affected\nVulnerability Spec store bypass:    Not affected\n\
+    Vulnerability Spectre v1:           Mitigation; __user pointer sanitization\n\
+    Vulnerability Spectre v2:           Not affected\nVulnerability Srbds:       \
+    \         Not affected\nVulnerability Tsx async abort:      Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.10.0+cpu\n\
+    [pip3] torch_npu==2.10.0\n[pip3] torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n\
+    [pip3] transformers==5.5.3\n[conda] Could not collect\n\nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.0.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.0.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/cann-9.0.0/lib64:/usr/local/Ascend/cann-9.0.0/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.0.0/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.0.0/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling::/usr/local/lib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.0.0\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.0.0\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\nPYTORCH_NVML_BASED_CUDA_CHECK=1\n\
+    TORCHINDUCTOR_COMPILE_THREADS=1\n\n\nCANN:\npackage_name=Ascend-cann-toolkit\n\
+    version=9.0.0\ninnerversion=V100R001C10SPC001B250\ncompatible_version=[V100R001C21],[V100R001C22],[V100R001C23],[V100R001C25],[V100R001C10]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-9.0.0</summary>\n\n```text\n\
+    Running the GPQA dataset, with an accuracy of around 80%.\n```\n\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\nRunning the script that executes the minimax\
+    \ superposition of PCP/DCP functions causes the dataset accuracy to decrease:\
+    \ \nvllm serve /mnt/weight/MiniMax-M2.7-w8a8-quarot/ \\\n    --served-model-name\
+    \ \"minimax\" \\\n    --host 0.0.0.0 \\\n    --port 8004 \\\n    --tensor-parallel-size\
+    \ 16 \\\n    --data-parallel-size 1 \\\n    --enable-expert-parallel \\\n    --prefill-context-parallel-size\
+    \ 1 \\\n    --decode-context-parallel-size 2 \\\n    --max-num-seqs 32 \\\n  \
+    \  --safetensors-load-strategy 'prefetch' \\\n    --max-model-len 196608 \\\n\
+    \    --max-num-batched-tokens 16384 \\\n    --gpu-memory-utilization 0.8 \\\n\
+    \    --no-enable-prefix-caching \\\n    --enforce-eager \\\n    --trust-remote-code\
+    \ \\\n    --quantization ascend \\\n    --compilation-config '{\"cudagraph_mode\"\
+    : \"FULL_DECODE_ONLY\"}' \\\n    --additional-config '{\"enable_cpu_binding\"\
+    :true}' \\\n    --enable-auto-tool-choice \\\n    --tool-call-parser minimax_m2\
+    \ \\\n    --reasoning-parser minimax_m2_append_think \\\n    --speculative_config\
+    \ '{\"method\": \"eagle3\", \"model\": \"/mnt/weight/MiniMax-M2.7-eagle-model-2/\"\
+    , \"num_speculative_tokens\": 3}' \\\n    2>&1 | tee /home/<USER>/logs/log_$(date\
+    \ +%Y%m%d_%H%M%S).log\n\nRunning the GPQA dataset, the accuracy is around 80%,\
+    \ which is below expectations. The same issue exists when using pcp/dcp, and this\
+    \ issue is currently being fixed."
+  title_spoiler_risk: false
+expected:
+  resolution: In `vllm_ascend/worker/model_runner_v1.py` and `vllm_ascend/worker/pcp_utils.py`,
+    under context parallelism (`PCP`/`DCP`) combined with async speculative decoding
+    (`Eagle3`/`MTP`), draft verification asynchronously corrects `num_computed_tokens`
+    on device after optimistic CPU-side scheduling. However, CP decode state (`positions`,
+    `slot_mapping`, CP attention metadata, `seq_lens`, and Eagle/MTP pre-CP inputs)
+    remained built from the stale optimistic CPU lengths rather than the post-verification
+    corrected token counts, silently shifting KV positions/slots across DCP/PCP ranks
+    and degrading benchmark accuracy. Fixed in PR `#10032` by detecting active CP
+    + async spec-decode steps (`should_rebuild_async_inputs`), syncing corrected `seq_lens`
+    back to CPU mirrors, and rebuilding target input IDs, positions, slot mappings,
+    CP metadata, and Eagle/MTP pre-CP inputs from the corrected `num_computed_tokens`.
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#10032
+  fix_commit: ee88e356a0703e74cd6499b470f740b319d7dcb5
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9959
+  url: https://github.com/vllm-project/vllm-ascend/issues/9959
+  labels:
+  - bug
+  - triaged
+  - advanced-features
+  - long-seq
+  - minimax
+  - gqa-model
+  created_at: '2026-06-03T14:07:33Z'
+  closed_at: '2026-06-11T02:29:40Z'
+  asof_cutoff_utc: '2026-06-03T14:07:33Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: fcb30bebed4b
+    vllm-project/vllm: e5232679a349
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10032
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10032
+  fixing_pr_merged_at: '2026-06-10T02:37:51Z'
+  fixing_pr_merge_shas:
+  - ee88e356a0703e74cd6499b470f740b319d7dcb5
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+  - vllm_ascend/worker/pcp_utils.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L5); asof_cutoff_utc=2026-06-03T14:07:33Z

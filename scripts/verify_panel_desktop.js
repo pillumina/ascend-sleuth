@@ -36,7 +36,7 @@
 //   1. profile 里至少登记了面板包或 vllm-kb 其中一个；
 //   2. `dsh --profile <临时名> --dump-config` 退出 0，且每个已登记的包都有一段 `# == <包名>`；
 //   3. 临时实例打印 `dsh web:` 地址；
-//   4. 页面清单里有每个已登记包的 `<包名>/client.js`；
+//   4. 页面清单里有每个带 client 半的已登记包的 `<包名>/client.js`（纯 host 包不查）；
 //   5. 面板包已登记时，`ascend-traces-list` 这条 RPC 回 result.ok=true。
 //
 // 退出码：0 = 全通；1 = 有一条判据失败（输出里点名是哪一步，含"依赖有、bundles 没有"的登记
@@ -327,6 +327,21 @@ async function runVerification(options, io) {
     return 1
   }
   const expected = registered.map((item) => item.name)
+  // 纯 host 包（没有 client.js 产物）不上页面清单，别拿 client.js 判它们。
+  // --package 传入的包没有 artifacts：看它装进 profile 的清单有没有 dsh.client，读不到就按有 client 判。
+  const hasClient = (item) => {
+    if (item.artifacts) return item.artifacts.some((artifact) => artifact.endsWith('client.js'))
+    try {
+      const manifest = JSON.parse(stripBom(fs.readFileSync(path.join(read.dir, 'node_modules', item.name, 'package.json'), 'utf8')))
+      return Boolean(manifest && manifest.dsh && manifest.dsh.client)
+    } catch (e) {
+      return true
+    }
+  }
+  const clientExpected = packages
+    .filter(hasClient)
+    .map((item) => item.name)
+    .filter((name) => registered.some((item) => item.name === name))
   io.say('DSH_HOME  ' + home.home)
   io.say('profile   ' + active.profile + '（源目录 ' + read.dir + '）')
   io.say('dsh       ' + cli.label)
@@ -383,7 +398,7 @@ async function runVerification(options, io) {
     }
     io.say('会话 cookie ok（索引页 HTTP ' + session.status + '）')
 
-    const page = await checkPage(waited.found.base, session.cookie, expected, io)
+    const page = await checkPage(waited.found.base, session.cookie, clientExpected, io)
     if (!page.ok) return 1
 
     if (expected.includes(PANEL_NAME)) {
@@ -443,7 +458,7 @@ const FAKE_CLI = String.raw`'use strict'
 const http = require('http')
 const argv = process.argv.slice(2)
 if (argv.includes('--dump-config')) {
-  const lines = ['# == dsh-sleuth-panels', '- id: fake-panel', '# == dsh-sleuth-vllm-kb', '- id: fake-vllm', '# == dsh-sleuth-copilot', '- id: fake-copilot', '# == dsh-sleuth-canvas', '- id: fake-canvas']
+  const lines = ['# == dsh-sleuth-panels', '- id: fake-panel', '# == dsh-sleuth-vllm-kb', '- id: fake-vllm', '# == dsh-sleuth-copilot', '- id: fake-copilot', '# == dsh-sleuth-canvas', '- id: fake-canvas', '# == dsh-sleuth-autoclose', '- id: fake-autoclose']
   if (process.env.FAKE_CLI_DUMP_MODE === 'missing-vllm') {
     console.log(lines.slice(0, 2).join('\n'))
     process.exit(0)
@@ -493,8 +508,8 @@ function writeFakeHome(base) {
   // 故意带 BOM：自测同时验证"读入时剥 BOM、写回无 BOM"
   const manifest = {
     name: 'dsh-profile-demo',
-    dependencies: { 'dsh-sleuth-panels': 'link:/tmp/fake-panels', 'dsh-sleuth-vllm-kb': 'link:/tmp/fake-vllm', 'dsh-sleuth-copilot': 'link:/tmp/fake-copilot', 'dsh-sleuth-canvas': 'link:/tmp/fake-canvas' },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-sleuth-panels', 'dsh-sleuth-vllm-kb', 'dsh-sleuth-copilot', 'dsh-sleuth-canvas'], patchReload: 'live' } },
+    dependencies: { 'dsh-sleuth-panels': 'link:/tmp/fake-panels', 'dsh-sleuth-vllm-kb': 'link:/tmp/fake-vllm', 'dsh-sleuth-copilot': 'link:/tmp/fake-copilot', 'dsh-sleuth-canvas': 'link:/tmp/fake-canvas', 'dsh-sleuth-autoclose': 'link:/tmp/fake-autoclose' },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-sleuth-panels', 'dsh-sleuth-vllm-kb', 'dsh-sleuth-copilot', 'dsh-sleuth-canvas', 'dsh-sleuth-autoclose'], patchReload: 'live' } },
   }
   fs.writeFileSync(path.join(profile, 'package.json'), '\ufeff' + JSON.stringify(manifest, null, 2) + '\n', 'utf8')
   fs.writeFileSync(path.join(profile, 'cordis.patch.yml'), '[]\n', 'utf8')

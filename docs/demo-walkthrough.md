@@ -70,7 +70,7 @@ ascend-sleuth 是面向昇腾 NPU 训练与推理问题的诊断知识库。它�
 | `knowledge-groom` | 周批：审草稿、转正、重算置信度 |
 | `resume-diagnosis` | 续接被打断的诊断 |
 
-怎么开始用：clone 仓库后，用 DSH 打开目录，`/skill:` 列表直接列出本仓的 skill；其他 agent（Claude Code / Cursor / Codex…）跑一次 `python3 scripts/enable_agent_skills.py`，自动为已安装的 agent 建 skills 链接（Windows 上无开发者模式时自动退到 junction）。
+怎么开始用：clone 仓库后，用 DSH 打开目录，会话里即可调用本仓的 skill（如 `/diagnose`）；其他 agent（Claude Code / Cursor / Codex…）跑一次 `python3 scripts/enable_agent_skills.py`，自动为已安装的 agent 建 skills 链接（Windows 上无开发者模式时自动退到 junction）。
 
 ```bash
 git clone https://github.com/pillumina/ascend-sleuth.git
@@ -84,7 +84,7 @@ cd ascend-sleuth
 工程师丢来一段客户报错，只有报错本身，没带环境信息：
 
 ```
-/skill:diagnose
+/diagnose
 
 客户推理时报错：
 ERR00100 PTA call acl api failed, error code is 507015
@@ -175,7 +175,7 @@ fix: 升级 CANN ≥9.1.0.beta2（QuantBatchMatMulV3 修复合入 beta2），同
 severity 还有第三档，它的动作是停，不给 fix：
 
 ```
-/skill:diagnose（续）
+/diagnose（续）
 客户：FSDP2 断点续训后 checkpoint 文件大小异常，怀疑部分权重没写进去。
 
 [示例输出] 候选命中（severity: data-loss-risk——checkpoint 可能被污染）：
@@ -186,7 +186,7 @@ severity 还有第三档，它的动作是停，不给 fix：
 以上是命中路径。候选未命中时 agent 不会硬套，走 Tier 3 检索；若报错签名指向框架代码或算子，进入源码分析。下面是未命中的例子：
 
 ```
-/skill:diagnose（续）
+/diagnose（续）
 客户：8×Ascend，vllm-ascend 0.22.1rc1，NPU Graph 开启（默认）。
 32 并发请求（~39K token 上下文）时 EngineCore 崩溃，全 8 rank 同时报：
 aclnnScatterNdUpdate error 507011
@@ -234,7 +234,7 @@ aclnnScatterNdUpdate error 507011
 任何来源的调查都能汇入。诊断完说"沉淀一下这次"，agent 自动触发：
 
 ```
-[示例输出] /skill:to-postmortem 产出：
+[示例输出] /to-postmortem 产出：
 postmortems/inbox/VLLM-ASC-10122.case.yaml   # 结构化 case 草稿（draft）
 postmortems/inbox/VLLM-ASC-10122.md         # 原始记录（指针式）
   状态：draft（待审队列，不进诊断上下文）
@@ -244,7 +244,7 @@ postmortems/inbox/VLLM-ASC-10122.md         # 原始记录（指针式）
 先验知识（独立于事故的事实/方法论）走 `to-reference`。与 case 沉淀不同，**reference 产出即 `status: active`，PR review 即审核闸门，合入即生效**。没有 draft 中间态：未合入的 PR 分支不在 main，天然不进诊断上下文；深审门槛（如 case-derived methodology 需 ≥3 条 case 引用）在产出时由 CI 把关。
 
 ```
-/skill:to-reference --ingest-cases "[VLLM-ASC-12461, VLLM-ASC-14166, VLLM-ASC-10944, VLLM-ASC-10122]"
+/to-reference --ingest-cases "[VLLM-ASC-12461, VLLM-ASC-14166, VLLM-ASC-10944, VLLM-ASC-10122]"
 
 [示例输出] 识别共性：MoE 通信/路由/量化算子故障族（4 条 case 同 tag: moe）
 → 提炼 methodology：ascend-moe-comm-triage（4 形态分流排查）
@@ -255,7 +255,7 @@ postmortems/inbox/VLLM-ASC-10122.md         # 原始记录（指针式）
 人工输入的经验走 grill，产出前先对齐意图。用户放弃或否认的条目直接丢弃，不进 inbox：
 
 ```
-/skill:to-reference --file moe-comm-note.md（工程师笔记：MoE 双机通信慢的排查经验）
+/to-reference --file moe-comm-note.md（工程师笔记：MoE 双机通信慢的排查经验）
 
 [示例输出] 我理解你说的是：MoE 场景双机通信慢，优先查 HCCL 拓扑与 EP 配置，
 对吗？
@@ -270,7 +270,7 @@ grill 按置信度分级，不无差别多轮：来源明确、内容自包含�
 批量吸收上游 issue 走 `issue-ingest`，支持多源（GitHub `gh` / GitCode `gitcode` CLI，缓存格式统一，框架差异参数化）：
 
 ```
-/skill:issue-ingest --repo vllm-project/vllm-ascend --labels triaged
+/issue-ingest --repo vllm-project/vllm-ascend --labels triaged
 
 [示例输出] 拉取 500+ 条 triaged issue（精简元数据，≈0 token）
 [示例输出] 硬过滤：已处理 191 / 评论少 138 / 标题规则 45 → 20 条候选
@@ -311,7 +311,7 @@ GitCode 源有几个实测差异：不返回 `closed_at`（游标用 `updated_at
 
 ```
 [示例输出] knowledge_intake PR（参考真实 PR #45/#47）：
-  预分诊结论（groom 产出）· 脱敏自查 · CI：build_index --check / verify_references
+  初筛结论（groom 产出）· 脱敏自查 · CI：build_index --check / verify_references
   kb-checks 三检查绿 → merge → 索引重建 → case 进入 Tier 2
 ```
 

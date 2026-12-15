@@ -21,6 +21,18 @@ return {
     // （列一次 `scripts/` 看有没有 `ev_board_data.py`）。看板的数据文件仍然只经 shell 由 Python 读，
     // 本插件不读任何数据文件——fs 缺席时退回"会话列表第一个带 cwd 的"，与改动前一致。
     const fsSvc = ctx.get('fs')
+    // 常驻包把自己的检出根交进来（link 安装）。整页面板可以在没有会话时打开，
+    // 也可能只有别的工作区里的会话；只靠会话列表会解析不到仓库，知识库页就报
+    // 「读不到同步状态」。它排在会话列表之后：会话里有可跑的检出时仍跟会话，
+    // 都没有本仓检出时才用它。热加载路与拷进 profile 的副本没有这一项，照旧从会话找。
+    const pluginRoot = (() => {
+      try {
+        const root = ctx.get('sleuthRepoRoot')
+        return typeof root === 'string' && root ? root : ''
+      } catch (e) {
+        return ''
+      }
+    })()
 
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
@@ -59,6 +71,8 @@ return {
       for (const c of list) {
         if (c !== direct && await looksLikeBoardRoot(c)) return c
       }
+      // 会话列表里没有能跑看板的检出时，再用常驻包自己的检出根（整页无会话时靠它）。
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeBoardRoot(pluginRoot)) return pluginRoot
       return direct || (list.length ? list[0] : undefined)
     }
 
@@ -284,6 +298,8 @@ return {
       for (const c of list) {
         if (c !== direct && await looksLikeSleuthRoot(c)) return c
       }
+      // 会话列表里没有本仓检出时，再用常驻包自己的检出根（整页无会话时靠它）。
+      if (typeof pluginRoot === 'string' && pluginRoot && await looksLikeSleuthRoot(pluginRoot)) return pluginRoot
       return direct || (list.length ? list[0] : undefined)
     }
 
@@ -645,9 +661,13 @@ return {
     // 仍要能列远端、读到四个开关，而不是整页只剩一句"读不到"。
     const kbShowDisposer = harness.handle('ascend-kb-sync-show', async (args) => {
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
-      const syncRaw = await runSyncScript(sessionId, KB_SYNC_SCRIPT, '--show --json', 20000)
-      const settingsRaw = await runSyncScript(sessionId, PR_STATUS_SCRIPT, '--json', 20000)
-      const targetsRaw = await runSyncScript(sessionId, PR_STATUS_SCRIPT, '--list-targets --json', 20000)
+      // 三段读数互不依赖（一段读 kb_sync，两段读 pr_status）：并行跑，进页等待从串行和
+      // 降到最慢一段（kb_sync 的 --show）。
+      const [syncRaw, settingsRaw, targetsRaw] = await Promise.all([
+        runSyncScript(sessionId, KB_SYNC_SCRIPT, '--show --json', 20000),
+        runSyncScript(sessionId, PR_STATUS_SCRIPT, '--json', 20000),
+        runSyncScript(sessionId, PR_STATUS_SCRIPT, '--list-targets --json', 20000),
+      ])
       const settingsPart = syncSettingsOf(settingsRaw)
       const syncPart = syncStatusOf(syncRaw)
       if (syncPart.ok === true) syncPart.data.config = syncConfigOf(settingsPart, syncPart.data)
@@ -659,6 +679,21 @@ return {
         sync: syncPart,
         settings: settingsPart,
         targets: syncTargetsOf(targetsRaw),
+      }
+    })
+
+    // 上次同步读数的落盘时间：只问 `.local/kb-panel-cache.json` 的时间戳（由 kb_sync.py
+    // --show 成功时写入、--cached 读出），不起三个子进程。进页先拿它在提示条标
+    // 「上次同步读数 · 刷新中」，紧接着的全量重读替换。fs 不落面板：本插件不读数据文件。
+    const kbShowCachedDisposer = harness.handle('ascend-kb-sync-cached', async (args) => {
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      const r = await runSyncScript(sessionId, KB_SYNC_SCRIPT, '--cached --json', 8000)
+      if (!r.ok) return { ok: true, cached: false }
+      const doc = r.data
+      return {
+        ok: true,
+        cached: doc && doc.cached === true,
+        at: doc && typeof doc.cached_at === 'string' ? doc.cached_at : '',
       }
     })
 

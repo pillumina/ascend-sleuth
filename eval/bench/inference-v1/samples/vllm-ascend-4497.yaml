@@ -1,0 +1,207 @@
+id: vllm-ascend-4497
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/4497
+input:
+  title: '[Bug]: Accuracy issue for Prefill-Decode Disaggregation on Qwen2.5VL in
+    0.11.0rc2'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.7.1+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0\nClang version: Could not\
+    \ collect\nCMake version: version 4.2.0\nLibc version: glibc-2.35\n\nPython version:\
+    \ 3.11.13 (main, Nov 20 2025, 16:02:27) [GCC 11.4.0] (64-bit runtime)\nPython\
+    \ platform: Linux-5.10.0-136.12.0.86.r1526_92.hce2.aarch64-aarch64-with-glibc2.35\n\
+    \nCPU:\nArchitecture:                       aarch64\nCPU op-mode(s):         \
+    \            64-bit\nByte Order:                         Little Endian\nCPU(s):\
+    \                             192\nOn-line CPU(s) list:                0-191\n\
+    Vendor ID:                          HiSilicon\nBIOS Vendor ID:               \
+    \      HiSilicon\nModel name:                         Kunpeng-920\nBIOS Model\
+    \ name:                    HUAWEI Kunpeng 920 5250\nModel:                   \
+    \           0\nThread(s) per core:                 1\nCore(s) per socket:    \
+    \             48\nSocket(s):                          4\nStepping:           \
+    \                0x1\nBogoMIPS:                           200.00\nFlags:     \
+    \                         fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp\
+    \ asimdhp cpuid asimdrdm jscvt fcma dcpop asimddp asimdfhm ssbs\nL1d cache:  \
+    \                        12 MiB (192 instances)\nL1i cache:                  \
+    \        12 MiB (192 instances)\nL2 cache:                           96 MiB (192\
+    \ instances)\nL3 cache:                           192 MiB (8 instances)\nNUMA\
+    \ node(s):                       8\nNUMA node0 CPU(s):                  0-23\n\
+    NUMA node1 CPU(s):                  24-47\nNUMA node2 CPU(s):                \
+    \  48-71\nNUMA node3 CPU(s):                  72-95\nNUMA node4 CPU(s):      \
+    \            96-119\nNUMA node5 CPU(s):                  120-143\nNUMA node6 CPU(s):\
+    \                  144-167\nNUMA node7 CPU(s):                  168-191\nVulnerability\
+    \ Gather data sampling: Not affected\nVulnerability Itlb multihit:        Not\
+    \ affected\nVulnerability L1tf:                 Not affected\nVulnerability Mds:\
+    \                  Not affected\nVulnerability Meltdown:             Not affected\n\
+    Vulnerability Mmio stale data:      Not affected\nVulnerability Retbleed:    \
+    \         Not affected\nVulnerability Spec rstack overflow: Not affected\nVulnerability\
+    \ Spec store bypass:    Mitigation; Speculative Store Bypass disabled via prctl\n\
+    Vulnerability Spectre v1:           Mitigation; __user pointer sanitization\n\
+    Vulnerability Spectre v2:           Not affected\nVulnerability Srbds:       \
+    \         Not affected\nVulnerability Tsx async abort:      Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.7.1+cpu\n\
+    [pip3] torch_npu==2.7.1\n[pip3] torchvision==0.22.1\n[pip3] transformers==4.57.1\n\
+    [conda] Could not collect\nvLLM Version: 0.11.0\nvLLM Ascend Version: 0.11.0rc2\n\
+    \nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=1\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    \n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.3.rc1                 Version: 25.3.rc1                         \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B4               | OK            | 87.7        48                0\
+    \    / 0             |\n| 0                         | 0000:C1:00.0  | 0      \
+    \     0    / 0          2907 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 1     910B4               | OK            | 86.5        46                0\
+    \    / 0             |\n| 0                         | 0000:01:00.0  | 0      \
+    \     0    / 0          2899 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 2     910B4               | OK            | 84.8        48                0\
+    \    / 0             |\n| 0                         | 0000:C2:00.0  | 0      \
+    \     0    / 0          2898 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 3     910B4               | OK            | 90.5        48                0\
+    \    / 0             |\n| 0                         | 0000:02:00.0  | 0      \
+    \     0    / 0          2898 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 4     910B4               | OK            | 92.7        48                0\
+    \    / 0             |\n| 0                         | 0000:81:00.0  | 0      \
+    \     0    / 0          2898 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 5     910B4               | OK            | 87.4        49                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          2898 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 6     910B4               | OK            | 89.9        46                0\
+    \    / 0             |\n| 0                         | 0000:82:00.0  | 0      \
+    \     0    / 0          2899 / 32768         |\n+===========================+===============+====================================================+\n\
+    | 7     910B4               | OK            | 90.4        48                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          2899 / 32768         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.3.RC2\ninnerversion=V100R001C23SPC002B210\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.3.RC2/aarch64-linux\n\
+    ```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nP:\n```shell\nexport\
+    \ LD_PRELOAD=/usr/lib64/libjemalloc.so.2:/usr/lib64/libtcmalloc.so.4:$LD_PRELOAD\n\
+    export PYTORCH_NPU_ALLOC_CONF=\"max_split_size_mb:250\"\nexport CPU_AFFINITY_CONF=2\n\
+    \nexport MALLOC_CONF='background_thread:true,metadata_thp:auto,dirty_decay_ms:30000,muzzy_decay_ms:30000,abort_conf:true,percpu_arena:phycpu'\n\
+    \nexport VLLM_RPC_TIMEOUT=120\nexport TASK_QUEUE_ENABLE=1\nexport HCCL_OP_EXPANSION_MODE=AIV\n\
+    \nunset ftp_proxy\nunset https_proxy\nunset http_proxy\nexport HCCL_IF_IP=xxx.xxx.xxx.244\n\
+    export GLOO_SOCKET_IFNAME=\"enpxxx\"  # network card name\nexport TP_SOCKET_IFNAME=\"\
+    enpxxx\"\nexport HCCL_SOCKET_IFNAME=\"enpxxx\"\nexport HCCL_BUFFSIZE=2048\nexport\
+    \ OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\nexport LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:$LD_LIBRARY_PATH\n\
+    \nMODEL_PATH=/path/to/Qwen2.5-VL-72B-Instruct\n\nvllm serve $MODEL_PATH \\\n \
+    \ --host 0.0.0.0 --mm_processor_cache_type shm \\\n  --port 8004 \\\n  --api-server-count\
+    \ 1 \\\n  --data-parallel-size 1 \\\n  --tensor-parallel-size 8 \\\n  --data-parallel-address\
+    \ xxx.xxx.xxx.244 \\\n  --data-parallel-size-local 1 \\\n  --data-parallel-rpc-port\
+    \ 13389 \\\n  --distributed-executor-backend mp \\\n  --served-model-name qwen-vl\
+    \ \\\n  --max-model-len 32768 \\\n  --max-num-batched-tokens 32768 \\\n  --max-num_seqs\
+    \ 16 \\\n  --trust-remote-code \\\n  --gpu-memory-utilization 0.9 \\\n  --kv-transfer-config\
+    \ \\\n  '{\"kv_connector\": \"MooncakeConnector\",\n  \"kv_role\": \"kv_producer\"\
+    ,\n  \"kv_port\": \"30000\",\n  \"engine_id\": \"0\",\n  \"kv_connector_module_path\"\
+    : \"vllm_ascend.distributed.mooncake_connector\",\n  \"kv_connector_extra_config\"\
+    : {\n            \"prefill\": {\n                    \"dp_size\": 1,\n       \
+    \             \"tp_size\": 8\n             },\n             \"decode\": {\n  \
+    \                  \"dp_size\": 1,\n                    \"tp_size\": 8\n     \
+    \        }\n      }\n  }'\n```\nd:\n```shell\nexport LD_PRELOAD=/usr/lib64/libjemalloc.so.2:/usr/lib64/libtcmalloc.so.4:$LD_PRELOAD\n\
+    export PYTORCH_NPU_ALLOC_CONF=\"max_split_size_mb:250\"\nexport CPU_AFFINITY_CONF=2\n\
+    \nexport MALLOC_CONF='background_thread:true,metadata_thp:auto,dirty_decay_ms:30000,muzzy_decay_ms:30000,abort_conf:true,percpu_arena:phycpu'\n\
+    \nexport VLLM_RPC_TIMEOUT=120\nexport TASK_QUEUE_ENABLE=1\n\nexport HCCL_OP_EXPANSION_MODE=AIV\n\
+    \nunset ftp_proxy\nunset https_proxy\nunset http_proxy\nexport HCCL_IF_IP=xxx.xxx.xxx.214\n\
+    export GLOO_SOCKET_IFNAME=\"enpxxx\"  \nexport TP_SOCKET_IFNAME=\"enpxxx\"\nexport\
+    \ HCCL_SOCKET_IFNAME=\"enpxxx\"\nexport HCCL_BUFFSIZE=2048\nexport OMP_PROC_BIND=false\n\
+    export OMP_NUM_THREADS=10\nexport LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:$LD_LIBRARY_PATH\n\
+    \nMODEL_PATH=/path/to/Qwen2.5-VL-72B-Instruct\n\nvllm serve $MODEL_PATH \\\n \
+    \ --host 0.0.0.0 --mm_processor_cache_type shm \\\n  --port 8004  \\\n  --api-server-count\
+    \ 1 \\\n  --data-parallel-size 1 \\\n  --data-parallel-address xxx.xxx.xxx.214\
+    \ \\\n  --data-parallel-size-local 1 \\\n  --data-parallel-rpc-port 5964 \\\n\
+    \  --tensor-parallel-size 8 \\\n  --distributed-executor-backend mp \\\n  --served-model-name\
+    \ qwen-vl \\\n  --max-model-len 32768 \\\n  --max-num-batched-tokens 512 \\\n\
+    \  --no-enable-prefix-caching \\\n  --max-num_seqs 16 \\\n  --trust-remote-code\
+    \ \\\n  --gpu-memory-utilization 0.9 \\\n  --kv-transfer-config \\\n  '{\"kv_connector\"\
+    : \"MooncakeConnector\",\n  \"kv_role\": \"kv_consumer\",\n  \"kv_port\": \"30100\"\
+    ,\n  \"engine_id\": \"1\",\n  \"kv_connector_module_path\": \"vllm_ascend.distributed.mooncake_connector\"\
+    ,\n  \"kv_connector_extra_config\": {\n            \"prefill\": {\n          \
+    \          \"dp_size\": 1,\n                    \"tp_size\": 8\n             },\n\
+    \             \"decode\": {\n                    \"dp_size\": 1,\n           \
+    \         \"tp_size\": 8\n             }\n      }\n  }'\n```\n1P1D on Qwen2.5-VL-72B-Instruct/Qwen2.5-VL-72B-Instruct-w8a8\
+    \ with mooncake backend. For some input cases, the model consistently output random\
+    \ chars like below: \n<img width=\"667\" height=\"664\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/7782d298-852b-40e3-ba52-88f27966dd84\"\
+    \ />  "
+  title_spoiler_risk: false
+expected:
+  resolution: 'Qwen2.5-VL-72B in 1P1D disaggregated serving consistently produced
+    random garbled output across both Mooncake and LLMDataDist backends—not because
+    of KV transfer, but because `AscendMRotaryEmbedding.forward_oot` passed a non-contiguous
+    `positions` tensor directly to `torch_npu.npu_mrope`, corrupting multimodal rotary
+    positional embeddings. Fixed in vllm-project/vllm-ascend#4484 (`vllm_ascend/ops/rotary_embedding.py`):
+    pass `positions.contiguous()` to `torch_npu.npu_mrope`.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#4484
+  fix_commit: 9766cf91288912f6abbfdf3009c27006a7144540
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4497
+  url: https://github.com/vllm-project/vllm-ascend/issues/4497
+  labels:
+  - bug
+  created_at: '2025-11-27T07:50:07Z'
+  closed_at: '2025-12-08T10:00:18Z'
+  asof_cutoff_utc: '2025-11-27T07:50:07Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 84d7f5a10d4e
+  root_cause_axis: ops
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#4484
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/4484
+  fixing_pr_merged_at: '2025-12-08T11:19:17Z'
+  changed_files:
+  - vllm_ascend/ops/rotary_embedding.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=ops; difficulty=hard; asof_cutoff_utc=2025-11-27T07:50:07Z

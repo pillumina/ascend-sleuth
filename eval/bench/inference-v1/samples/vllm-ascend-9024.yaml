@@ -1,0 +1,150 @@
+id: vllm-ascend-9024
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9024
+input:
+  title: '[Bug]: IndexError when MTP speculative decoding + prefix caching enabled
+    simultaneously'
+  body: "### Your current environment\n\n<details>\n\n- vllm-ascend ：v0.19.1rc1-openeuler\n\
+    - HDK：25.3.rc1   \n- Docker： 18.09.0\n- Model：https://www.modelscope.cn/models/Eco-Tech/Qwen3.5-27B-w8a8-mtp\n\
+    \n- speculative-config (qwen3_5_mtp) 、enable-prefix-caching服务化配置一起开启时，服务能拉起，但是一发送curl请求后服务就崩溃了\n\
+    - speculative-config (qwen3_5_mtp) 、enable-prefix-caching二者去掉之一，服务能正常拉起且使用\n-\
+    \ Reproduction Steps：--speculative-config (qwen3_5_mtp) + --enable-prefix-caching\n\
+    - 报错位置：multiproc_executor.py:949\n- 错误：IndexError: list index out of range\n-\
+    \ 单独开启任一功能均正常\n\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\n\n\n`(Worker_TP3\
+    \ pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949] WorkerProc hit an\
+    \ exception.\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \ Traceback (most recent call last):\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 944, in worker_busy_loop\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     output = func(*args, **kwargs)\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]              ^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP3\
+    \ pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\"\
+    , line 332, in execute_model\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     return self.worker.execute_model(scheduler_output)\n(Worker_TP3 pid=359)\
+    \ ERROR 05-04 03:56:28 [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\", line 430, in execute_model\n\
+    (Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]     output\
+    \ = self.model_runner.execute_model(scheduler_output, intermediate_tensors)\n\
+    (Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]        \
+    \      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]   File \"\
+    /usr/local/python3.11.14/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     return func(*args, **kwargs)\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]            ^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP3 pid=359)\
+    \ ERROR 05-04 03:56:28 [multiproc_executor.py:949]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1597, in execute_model\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     mamba_utils.preprocess_mamba(\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]   File \"/vllm-workspace/vllm/vllm/v1/worker/mamba_utils.py\"\
+    , line 207, in preprocess_mamba\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     collect_mamba_copy_meta(\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/worker/mamba_utils.py\", line 124, in\
+    \ collect_mamba_copy_meta\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     copy_spec = state_copy_func(\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]                 ^^^^^^^^^^^^^^^^\n(Worker_TP3 pid=359)\
+    \ ERROR 05-04 03:56:28 [multiproc_executor.py:949]   File \"/vllm-workspace/vllm/vllm/model_executor/layers/mamba/mamba_utils.py\"\
+    , line 285, in get_temporal_copy_spec\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]     src_block_id = block_ids[cur_block_idx + num_accepted_tokens\
+    \ - 1]\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \                    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP3\
+    \ pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949] IndexError: list index\
+    \ out of range\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \ Traceback (most recent call last):\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 944, in worker_busy_loop\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]\
+    \     output = func(*args, **kwargs)\n(Worker_TP3 pid=359) ERROR 05-04 03:56:28\
+    \ [multiproc_executor.py:949]              ^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP3\
+    \ pid=359) ERROR 05-04 03:56:28 [multiproc_executor.py:949]   File \"/vllm-workspace/vllm/vllm/v1/worker/worker_base.py\"\
+    , line 332, in execute_model`\n\n1. --speculative-config (qwen3_5_mtp) 、--enable-prefix-caching一起开启时，服务能拉起，但是一发送curl请求后服务就崩溃了\n\
+    \n`export PYTORCH_NPU_ALLOC_CONF=\"expandable_segments:True\"\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nexport HCCL_BUFFSIZE=512\nexport OMP_NUM_THREADS=10\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export TASK_QUEUE_ENABLE=1\nexport VLLM_ASCEND_ENABLE_TOPK_OPTIMIZE=1\nexport\
+    \ VLLM_ASCEND_ENABLE_DENSE_OPTIMIZE=1\nexport VLLM_USE_V1=1\nexport VLLM_ASCEND_ENABLE_FUSED_MC2=1\n\
+    export VLLM_ASCEND_ENABLE_NZ=1\n\n\n\n\nvllm serve qwen35-27b/ \\\n    --served-model-name\
+    \ \"qwen35\" \\\n    --host 0.0.0.0 \\\n    --port 8000 \\\n    --enable-chunked-prefill\
+    \ \\\n    --max-num-batched-tokens 8192 \\\n    --tensor-parallel-size 4 \\\n\
+    \    --max-model-len 262144 \\\n    --max-num-seqs 128 \\\n    --gpu-memory-utilization\
+    \ 0.95 \\\n    --trust-remote-code \\\n    --async-scheduling \\\n    --enable-prefix-caching\
+    \ \\\n    --mm-processor-cache-gb 4 \\\n    --enable-auto-tool-choice \\\n   \
+    \ --tool-call-parser qwen3_coder \\\n    --reasoning-parser deepseek_r1 \\\n \
+    \   --allowed-local-media-path / \\\n    --speculative-config '{\"num_speculative_tokens\"\
+    :3, \"method\":\"qwen3_5_mtp\"}' \\\n    --compilation-config '{\"cudagraph_mode\"\
+    : \"FULL_DECODE_ONLY\",\"cudagraph_capture_sizes\": [1,4,8,12,16,24,32,48,52,56,60,64,68,72,76,80,84,88,92,96,100,104,108,112,116,120,124,128,132,136,192,256,384]}\n\
+    ' \\\n    --mm_processor_cache_type=\"shm\"  \\\n    --additional-config '{\"\
+    enable_cpu_binding\":true}'`"
+  title_spoiler_risk: false
+expected:
+  resolution: In `vllm_ascend/worker/model_runner_v1.py`, `_copy_valid_sampled_token_count`
+    entered `with torch.npu.stream(self.valid_sampled_token_count_copy_stream):` and
+    THEN called `self.valid_sampled_token_count_copy_stream.wait_stream(torch.npu.current_stream())`.
+    Because `current_stream()` inside the `with` block returned `valid_sampled_token_count_copy_stream`
+    itself, the stream waited on itself (a no-op) instead of the default compute stream,
+    creating a D2H race that read stale/dirty `valid_sampled_tokens_count` values
+    (`num_accepted_tokens`) on CPU and caused `mamba_utils.get_temporal_copy_spec`
+    to index out of `block_ids`. Fixed in `vllm-ascend#9456` by capturing `default_stream
+    = torch.npu.current_stream()` before entering the stream context.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#9456
+  fix_commit: 7e817f291bc23935d66440b3576a66c3933ef921
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9024
+  url: https://github.com/vllm-project/vllm-ascend/issues/9024
+  labels:
+  - bug
+  - triaged
+  - advanced-features
+  - mtp/speculative-decode
+  created_at: '2026-05-09T08:30:53Z'
+  closed_at: '2026-05-27T07:07:05Z'
+  asof_cutoff_utc: '2026-05-09T08:30:53Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: bd25f2e8fb6d
+    vllm-project/vllm: 530d37130278
+    Ascend/pytorch: e2b027bd975d
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - Ascend/pytorch
+  root_cause_axis: runtime
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#9456
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/9456
+  fixing_pr_merged_at: '2026-05-22T15:47:16Z'
+  fixing_pr_merge_shas:
+  - 7e817f291bc23935d66440b3576a66c3933ef921
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10097.yaml
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9024.yaml
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9482.yaml
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=runtime; difficulty=hard(L5); asof_cutoff_utc=2026-05-09T08:30:53Z

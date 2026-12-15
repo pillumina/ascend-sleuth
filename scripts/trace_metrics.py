@@ -1095,7 +1095,7 @@ def main():
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
     by_case, states = _load_inputs(root, Path(args.traces_dir) if args.traces_dir else None)
     if not states:
-        print("未找到任何 traces/*.yaml。先跑 /skill:diagnose 产生 trace。")
+        print("未找到任何 traces/*.yaml。先跑 /diagnose 产生 trace。")
         return
 
     m, detail = _compute_metrics(states, by_case)

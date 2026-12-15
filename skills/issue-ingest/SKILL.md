@@ -23,11 +23,11 @@ description: >
 ## 输入方式（按需交互：给得越全，问得越少）
 
 ```
-/skill:issue-ingest --repo vllm-project/vllm-ascend --labels triaged [--since <ISO时间>] [--min-comments 3] [--limit 20] [--mode auto|confirm]
-/skill:issue-ingest --repo vllm-project/vllm-ascend --issues 2767,3444,8359   # 只评估指定编号
-/skill:issue-ingest --host gitcode --repo cann/ops-nn --labels bug-report
-/skill:issue-ingest vllm-ascend                        # 半明确：调查后给建议
-/skill:issue-ingest "我想导入些昇腾训练框架的 issue"    # 不明确：引导问框架，再走半明确
+/issue-ingest --repo vllm-project/vllm-ascend --labels triaged [--since <ISO时间>] [--min-comments 3] [--limit 20] [--mode auto|confirm]
+/issue-ingest --repo vllm-project/vllm-ascend --issues 2767,3444,8359   # 只评估指定编号
+/issue-ingest --host gitcode --repo cann/ops-nn --labels bug-report
+/issue-ingest vllm-ascend                        # 半明确：调查后给建议
+/issue-ingest "我想导入些昇腾训练框架的 issue"    # 不明确：引导问框架，再走半明确
 ```
 
 | 用户给到什么 | agent 行为 |
@@ -114,7 +114,7 @@ python3 scripts/issue_filter.py --cached /tmp/issues-<repo>.json \
 
 ### 4. 沉淀 + 同步 pre-triage（~3-5K token/条，产资产）
 
-评估通过的 → 走 `/skill:to-postmortem` 逐条提炼（症状/根因/fix/命名空间建议），产出 case 草稿 + postmortem 进 `postmortems/inbox/`。批量时逐条执行，不合并多 issue 为一条 case。
+评估通过的 → 走 `/to-postmortem` 逐条提炼（症状/根因/fix/命名空间建议），产出 case 草稿 + postmortem 进 `postmortems/inbox/`。批量时逐条执行，不合并多 issue 为一条 case。
 
 **产出时同步 pre-triage**（省去提交时重复判断）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位现有 case 候选，再全量读候选本体比对 root_cause 与 fix，给 `new_pattern` / `variant_of:<case-id>` / `covered_by:<case-id>` + 证据（简要），写入 draft 头注释（如 `# pre-triage: variant_of VLLM-ASC-XXXX（同算子×同网络，增量=维护者确认升级修复）`）。groom 复核该标签而非重判。
 
@@ -132,7 +132,7 @@ python3 scripts/issue_filter.py --state ingest-state.json \
 ```
 拉取 N 条 → 候选 M 条 → 评估通过 K 条 → 沉淀 case 草稿 K 条 → inbox（待审；路径先 `python3 scripts/shared_dir.py inbox` 解析，锚主检出）
 已标记 J 条编号（含跳过）→ ingest-state.json（幂等）
-转正：维护者批量审 inbox（/skill:knowledge-groom）
+转正：维护者批量审 inbox（/knowledge-groom）
 ```
 
 ### 7. 收尾 evolve-check（伴随演进评估，默认执行）

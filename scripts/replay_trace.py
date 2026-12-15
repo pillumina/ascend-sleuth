@@ -19,7 +19,7 @@
 #   python3 scripts/replay_trace.py --gap-report     # 内容缺口（D）：高频 miss 症状聚合
 #   python3 scripts/replay_trace.py --session <id>   # 只处理指定 session
 #
-# 注意：真正的"重放执行"依赖 /skill:diagnose 的 replay 模式（M2 半自动化目标）。
+# 注意：真正的"重放执行"依赖 /diagnose 的 replay 模式（M2 半自动化目标）。
 # 本脚本当前做的是**结构级回放**：用轨迹中的路由/命中记录校验一致性，
 # 输出可供 replay 模式消费的输入-期望对。重放执行本身仍由 diagnose replay 完成。
 
@@ -118,7 +118,7 @@ def main():
     if args.session:
         traces = [t for t in traces if t.get("session_id") == args.session]
     if not traces:
-        print("traces/ 无记录。先跑 /skill:diagnose 产生轨迹。")
+        print("traces/ 无记录。先跑 /diagnose 产生轨迹。")
         return
 
     # ---- 弱断言：路由一致性（历史 routed 是否覆盖实际命中 case 的 namespace）----

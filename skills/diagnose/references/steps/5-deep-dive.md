@@ -99,7 +99,7 @@ rg -l '<症状关键词>' postmortems/    # top-3，读片段；含 inbox/ 未�
 
 trace 记 `{action: tier3, keyword: <kw>, files_read: [...]}`——Tier 3 挽救率（docs/guide/metrics.md）靠这条统计。
 
-都没有 → 诚实说「知识库没覆盖，需手动排查；定位完用 `/skill:to-postmortem` 沉淀」。人 + agent 联合分析。
+都没有 → 诚实说「知识库没覆盖，需手动排查；定位完用 `/to-postmortem` 沉淀」。人 + agent 联合分析。
 
 ### 源码分析（深度排查的子步骤）
 
@@ -130,4 +130,4 @@ trace 记 `{action: tier3, keyword: <kw>, files_read: [...]}`——Tier 3 挽救
 4. **追问用户验证**：对照预期/复现/补环境信息，验证根因假设。
 5. **follow-up**：查知识库是否已覆盖；再看上游是否已修复——**先按仓的 host 选通道**：GitHub 仓用 `gh search issues/prs`；GitCode 仓（CANN 各仓、torch-npu、MindSpeed）用 GitCode CLI 的 `gitcode search issues` / `gitcode issue view <编号> -R <owner/repo>`（未装或未登录时按 doctor 的 `gitcode` 项处理）。**CLI 不可用时可以用 web 搜索兜底，但只当线索**：把来源 URL 记进 trace（`source_analysis` 或证据的 `sources`），结论标「线索、未验证」，不得据此下「上游已修 / 未修」的结论；连搜索都查不到才记 `skipped` / `not-applicable`。拿到修复线索后按本文「上游修复的落地实证」走。
 6. **多层级**：根因指向更底层开源仓（torch-npu、CANN 各层）→ 同样流程分析其源码（`source_ref` 指向该仓）。CANN 已开源（gitcode 的 cann 组织，常用层与定位判据见 `references/software-facts/cann-source-location.yaml`），所以"未开源"不再是结论；**闭源的只有商业发布形态的二进制/驱动包**——那种情况下**承认局限**，给方向 + 建议联系华为。
-7. **沉淀**：根因清楚且知识库未覆盖 → `/skill:to-postmortem` 记 `source_ref: {repo, ref, file, line}`（`repo` 写 `org/repo`，与 `src_fetch.py` 同一写法，且要能在 `source-catalog.d/` 解析到）；**顺手**沉淀跨事故稳定的结构事实 → `/skill:to-reference`（software-fact / env-var-table / compat-matrix，判据："6 个月后/跨版本是否仍成立"）。
+7. **沉淀**：根因清楚且知识库未覆盖 → `/to-postmortem` 记 `source_ref: {repo, ref, file, line}`（`repo` 写 `org/repo`，与 `src_fetch.py` 同一写法，且要能在 `source-catalog.d/` 解析到）；**顺手**沉淀跨事故稳定的结构事实 → `/to-reference`（software-fact / env-var-table / compat-matrix，判据："6 个月后/跨版本是否仍成立"）。

@@ -1,0 +1,305 @@
+id: vllm-ascend-4992
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/4992
+input:
+  title: '[Bug]: HUNYUAN-ORC failed to run'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n### \U0001F41B Describe the bug\n\n```python\nfrom vllm import\
+    \ LLM, SamplingParams\nfrom PIL import Image\nfrom modelscope import AutoProcessor\n\
+    \nmodel_path = \"Tencent-Hunyuan/HunyuanOCR\"\nllm = LLM(model=model_path, trust_remote_code=True)\n\
+    processor = AutoProcessor.from_pretrained(model_path)\nsampling_params = SamplingParams(temperature=0,\
+    \ max_tokens=16384)\n\nimg_path = \"~/.cache/vllm/assets/vllm_public_assets/fig1.png\"\
+    \nimg = Image.open(img_path)\nmessages = [\n    {\"role\": \"user\", \"content\"\
+    : [\n        {\"type\": \"image\", \"image\": img_path},\n        {\"type\": \"\
+    text\", \"text\": \"Detect and recognize text in the image, and output the text\
+    \ coordinates in a formatted manner.\"}\n    ]}\n]\nprompt = processor.apply_chat_template(messages,\
+    \ tokenize=False, add_generation_prompt=True)\ninputs = {\"prompt\": prompt, \"\
+    multi_modal_data\": {\"image\": [img]}}\noutput = llm.generate([inputs], sampling_params)[0]\n\
+    print(output.outputs[0].text)\n```\n\n```shell\n\nLoading safetensors checkpoint\
+    \ shards:   0% Completed | 0/4 [00:00<?, ?it/s]\nLoading safetensors checkpoint\
+    \ shards:  25% Completed | 1/4 [00:01<00:03,  1.03s/it]\nLoading safetensors checkpoint\
+    \ shards:  50% Completed | 2/4 [00:02<00:02,  1.04s/it]\nLoading safetensors checkpoint\
+    \ shards:  75% Completed | 3/4 [00:03<00:01,  1.23s/it]\nLoading safetensors checkpoint\
+    \ shards: 100% Completed | 4/4 [00:04<00:00,  1.18s/it]\nLoading safetensors checkpoint\
+    \ shards: 100% Completed | 4/4 [00:04<00:00,  1.16s/it]\n(EngineCore_DP0 pid=51064)\n\
+    (EngineCore_DP0 pid=51064) INFO 12-13 12:09:53 [default_loader.py:308] Loading\
+    \ weights took 4.66 seconds\n(EngineCore_DP0 pid=51064) INFO 12-13 12:09:58 [model_runner_v1.py:2362]\
+    \ Loading model weights took 1.8976 GB\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843] EngineCore failed to start.\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843] Traceback (most recent call last):\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 834, in run_engine_core\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     engine_core = EngineCoreProc(*args, **kwargs)\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 610, in __init__\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     super().__init__(\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 109, in __init__\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]     num_gpu_blocks,\
+    \ num_cpu_blocks, kv_cache_config = self._initialize_kv_caches(\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]                              \
+    \                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 235, in _initialize_kv_caches\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     available_gpu_memory = self.model_executor.determine_available_memory()\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]                \
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/v1/executor/abstract.py\"\
+    , line 126, in determine_available_memory\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]     return self.collective_rpc(\"determine_available_memory\"\
+    )\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/v1/executor/uniproc_executor.py\"\
+    , line 75, in collective_rpc\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     result = run_method(self.driver_worker, method, args, kwargs)\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/v1/serial_utils.py\"\
+    , line 479, in run_method\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     return func(*args, **kwargs)\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=51064) ERROR\
+    \ 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\"\
+    , line 241, in determine_available_memory\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]     self.model_runner.profile_run()\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2285, in profile_run\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     hidden_states = self._dummy_run(\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]                     ^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     return func(*args, **kwargs)\n(EngineCore_DP0 pid=51064) ERROR\
+    \ 12-13 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2252, in _dummy_run\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     hidden_states = self._generate_dummy_run_hidden_states(\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2033, in _generate_dummy_run_hidden_states\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]     hidden_states = self.model(input_ids=input_ids,\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]                \
+    \     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     return self._call_impl(*args, **kwargs)\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     return forward_call(*args, **kwargs)\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_vision.py\"\
+    , line 999, in forward\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     hidden_states = self.language_model(\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]                     ^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     return self._call_impl(*args, **kwargs)\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     return forward_call(*args, **kwargs)\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 946, in forward\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     model_output = self.model(\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]                    ^^^^^^^^^^^\n(EngineCore_DP0 pid=51064) ERROR\
+    \ 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\"\
+    , line 514, in __call__\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     output = TorchCompileWithNoGuardsWrapper.__call__(self, *args, **kwargs)\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/compilation/wrapper.py\"\
+    , line 171, in __call__\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     return self._compiled_callable(*args, **kwargs)\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_dynamo/eval_frame.py\"\
+    , line 745, in compile_wrapper\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]     raise e.with_traceback(None) from e.__cause__  # User compiler\
+    \ error\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843] torch._dynamo.exc.Unsupported:\
+    \ Data-dependent assertion failed (cannot compile partial graph)\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   Explanation: Dynamo has determined\
+    \ when encountering a data-dependent assert failure that it should not compile\
+    \ the partial graph.\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \   Hint: This graph break is fundamental - it is unlikely that Dynamo will ever\
+    \ be able to trace through your code. Consider finding a workaround.\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   Hint: Use `torch._assert()`\
+    \ to raise a hard AssertionError when the check fails. This error will propagate\
+    \ back the user code that called the compiled function (i.e. Dynamo will not trace\
+    \ any exception handling).\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \   Hint: Remove the assert statement.\n(EngineCore_DP0 pid=51064) ERROR 12-13\
+    \ 12:10:00 [core.py:843]   Hint: Move the assert statement outside of any context\
+    \ managers in order to graph break with partial graph compilation (if fullgraph=False).\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\n(EngineCore_DP0\
+    \ pid=51064) ERROR 12-13 12:10:00 [core.py:843]   Developer debug context: value:\
+    \ ConstantVariable(bool: False)\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843] from user code:\n\
+    (EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]    File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 661, in forward\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     hidden_states, residual, kv_states = layer(\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 568, in forward\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     hidden_states, ori_kv_states = self.self_attn(\n(EngineCore_DP0 pid=51064)\
+    \ ERROR 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 229, in forward\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     q, k = self.rotary_emb(positions, q, k)\n(EngineCore_DP0 pid=51064) ERROR\
+    \ 12-13 12:10:00 [core.py:843]   File \"/vllm-workspace/vllm/vllm/model_executor/layers/rotary_embedding/xdrope.py\"\
+    , line 54, in forward\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \     assert positions.ndim == 2\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00\
+    \ [core.py:843]\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\
+    \ Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially\
+    \ if you're reporting a bug to PyTorch). For even more developer context, set\
+    \ TORCH_LOGS=\"+dynamo\"\n(EngineCore_DP0 pid=51064) ERROR 12-13 12:10:00 [core.py:843]\n\
+    (EngineCore_DP0 pid=51064) Process EngineCore_DP0:\n(EngineCore_DP0 pid=51064)\
+    \ Traceback (most recent call last):\n(EngineCore_DP0 pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/multiprocessing/process.py\"\
+    , line 314, in _bootstrap\n(EngineCore_DP0 pid=51064)     self.run()\n(EngineCore_DP0\
+    \ pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/multiprocessing/process.py\"\
+    , line 108, in run\n(EngineCore_DP0 pid=51064)     self._target(*self._args, **self._kwargs)\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 847, in run_engine_core\n(EngineCore_DP0 pid=51064)     raise e\n(EngineCore_DP0\
+    \ pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 834,\
+    \ in run_engine_core\n(EngineCore_DP0 pid=51064)     engine_core = EngineCoreProc(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 610, in __init__\n(EngineCore_DP0 pid=51064)     super().__init__(\n(EngineCore_DP0\
+    \ pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 109,\
+    \ in __init__\n(EngineCore_DP0 pid=51064)     num_gpu_blocks, num_cpu_blocks,\
+    \ kv_cache_config = self._initialize_kv_caches(\n(EngineCore_DP0 pid=51064)  \
+    \                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 235, in _initialize_kv_caches\n(EngineCore_DP0 pid=51064)     available_gpu_memory\
+    \ = self.model_executor.determine_available_memory()\n(EngineCore_DP0 pid=51064)\
+    \                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/executor/abstract.py\"\
+    , line 126, in determine_available_memory\n(EngineCore_DP0 pid=51064)     return\
+    \ self.collective_rpc(\"determine_available_memory\")\n(EngineCore_DP0 pid=51064)\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/executor/uniproc_executor.py\"\
+    , line 75, in collective_rpc\n(EngineCore_DP0 pid=51064)     result = run_method(self.driver_worker,\
+    \ method, args, kwargs)\n(EngineCore_DP0 pid=51064)              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/v1/serial_utils.py\"\
+    , line 479, in run_method\n(EngineCore_DP0 pid=51064)     return func(*args, **kwargs)\n\
+    (EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=51064)\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\", line\
+    \ 241, in determine_available_memory\n(EngineCore_DP0 pid=51064)     self.model_runner.profile_run()\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2285, in profile_run\n(EngineCore_DP0 pid=51064)     hidden_states = self._dummy_run(\n\
+    (EngineCore_DP0 pid=51064)                     ^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n(EngineCore_DP0 pid=51064)     return func(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2252, in _dummy_run\n(EngineCore_DP0 pid=51064)     hidden_states = self._generate_dummy_run_hidden_states(\n\
+    (EngineCore_DP0 pid=51064)                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2033, in _generate_dummy_run_hidden_states\n(EngineCore_DP0 pid=51064)\
+    \     hidden_states = self.model(input_ids=input_ids,\n(EngineCore_DP0 pid=51064)\
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=51064)\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(EngineCore_DP0 pid=51064)     return self._call_impl(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(EngineCore_DP0 pid=51064)     return forward_call(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_vision.py\"\
+    , line 999, in forward\n(EngineCore_DP0 pid=51064)     hidden_states = self.language_model(\n\
+    (EngineCore_DP0 pid=51064)                     ^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0\
+    \ pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n(EngineCore_DP0 pid=51064)     return self._call_impl(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n(EngineCore_DP0 pid=51064)     return forward_call(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 946, in forward\n(EngineCore_DP0 pid=51064)     model_output = self.model(\n\
+    (EngineCore_DP0 pid=51064)                    ^^^^^^^^^^^\n(EngineCore_DP0 pid=51064)\
+    \   File \"/vllm-workspace/vllm/vllm/compilation/decorators.py\", line 514, in\
+    \ __call__\n(EngineCore_DP0 pid=51064)     output = TorchCompileWithNoGuardsWrapper.__call__(self,\
+    \ *args, **kwargs)\n(EngineCore_DP0 pid=51064)              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/compilation/wrapper.py\"\
+    , line 171, in __call__\n(EngineCore_DP0 pid=51064)     return self._compiled_callable(*args,\
+    \ **kwargs)\n(EngineCore_DP0 pid=51064)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064)   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_dynamo/eval_frame.py\"\
+    , line 745, in compile_wrapper\n(EngineCore_DP0 pid=51064)     raise e.with_traceback(None)\
+    \ from e.__cause__  # User compiler error\n(EngineCore_DP0 pid=51064)     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=51064) torch._dynamo.exc.Unsupported: Data-dependent assertion\
+    \ failed (cannot compile partial graph)\n(EngineCore_DP0 pid=51064)   Explanation:\
+    \ Dynamo has determined when encountering a data-dependent assert failure that\
+    \ it should not compile the partial graph.\n(EngineCore_DP0 pid=51064)   Hint:\
+    \ This graph break is fundamental - it is unlikely that Dynamo will ever be able\
+    \ to trace through your code. Consider finding a workaround.\n(EngineCore_DP0\
+    \ pid=51064)   Hint: Use `torch._assert()` to raise a hard AssertionError when\
+    \ the check fails. This error will propagate back the user code that called the\
+    \ compiled function (i.e. Dynamo will not trace any exception handling).\n(EngineCore_DP0\
+    \ pid=51064)   Hint: Remove the assert statement.\n(EngineCore_DP0 pid=51064)\
+    \   Hint: Move the assert statement outside of any context managers in order to\
+    \ graph break with partial graph compilation (if fullgraph=False).\n(EngineCore_DP0\
+    \ pid=51064)\n(EngineCore_DP0 pid=51064)   Developer debug context: value: ConstantVariable(bool:\
+    \ False)\n(EngineCore_DP0 pid=51064)\n(EngineCore_DP0 pid=51064)\n(EngineCore_DP0\
+    \ pid=51064) from user code:\n(EngineCore_DP0 pid=51064)    File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 661, in forward\n(EngineCore_DP0 pid=51064)     hidden_states, residual,\
+    \ kv_states = layer(\n(EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 568, in forward\n(EngineCore_DP0 pid=51064)     hidden_states, ori_kv_states\
+    \ = self.self_attn(\n(EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/model_executor/models/hunyuan_v1.py\"\
+    , line 229, in forward\n(EngineCore_DP0 pid=51064)     q, k = self.rotary_emb(positions,\
+    \ q, k)\n(EngineCore_DP0 pid=51064)   File \"/vllm-workspace/vllm/vllm/model_executor/layers/rotary_embedding/xdrope.py\"\
+    , line 54, in forward\n(EngineCore_DP0 pid=51064)     assert positions.ndim ==\
+    \ 2\n(EngineCore_DP0 pid=51064)\n(EngineCore_DP0 pid=51064) Set TORCHDYNAMO_VERBOSE=1\
+    \ for the internal stack trace (please do this especially if you're reporting\
+    \ a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\
+    \n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Running `Tencent-Hunyuan/HunyuanOCR` crashed during model forward inside
+    upstream vLLM''s `xdrope.py` with `AssertionError: assert positions.ndim == 2`
+    because `NPUModelRunner` only computed and copied 2D `mrope_positions` and omitted
+    XD-RoPE position buffer preparation (`uses_xdrope_dim > 0` / `_calc_xdrope_positions`).
+    Fixed in vllm-project/vllm-ascend#5151 (`vllm_ascend/worker/model_runner_v1.py`):
+    add `uses_xdrope_dim` / `xdrope_positions` allocation and `_calc_xdrope_positions`
+    support for HunYuan-VL / HunyuanOCR.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#5151
+  fix_commit: 9a79cbaecbe351094dc894398d3852f05efc6dd8
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4992
+  url: https://github.com/vllm-project/vllm-ascend/issues/4992
+  labels:
+  - new model
+  created_at: '2025-12-13T12:16:25Z'
+  closed_at: '2025-12-23T02:46:55Z'
+  asof_cutoff_utc: '2025-12-13T12:16:25Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0f92d34a7073
+  root_cause_axis: model
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5151
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5151
+  fixing_pr_merged_at: '2025-12-23T02:46:54Z'
+  changed_files:
+  - tests/e2e/conftest.py
+  - tests/e2e/singlecard/test_vlm.py
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=model; difficulty=medium; asof_cutoff_utc=2025-12-13T12:16:25Z

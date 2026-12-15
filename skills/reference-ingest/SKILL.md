@@ -1,8 +1,8 @@
 ---
 name: reference-ingest
 description: >
-  从 GitCode 等可按 API 枚举的文档仓批量摄取官方文档，沉淀为 reference 先验词条：
-  用户说「把这个文档仓沉淀成 reference / 继续沉淀上一批」时用。增量扫描、按候选抓正文，
+  从 GitCode 等可按 API 枚举的文档仓批量摄取官方文档，整理为 reference 先验词条：
+  用户说「把这个文档仓沉淀成 reference / 继续沉淀上一批」时用。增量扫描、按候选文档抓正文，
   产出走 to-reference。
 ---
 
@@ -27,10 +27,10 @@ description: >
 ## 输入方式
 
 ```
-/skill:reference-ingest cann/hccl                    # 指定仓：扫全仓文档面并给候选
-/skill:reference-ingest --org cann --status          # 看记录：各源决策分布（哪些仓扫过、多少未评）
-/skill:reference-ingest cann/hccl --prefix docs/zh/user_guide/fault_diagnosis   # 指定子面（推荐：先吃结构化手册）
-/skill:reference-ingest "继续沉淀"                    # 续接：读记录找 pending 与未扫的源，按优先级推进
+/reference-ingest cann/hccl                    # 指定仓：扫全仓文档面并给候选
+/reference-ingest --org cann --status          # 看记录：各源决策分布（哪些仓扫过、多少未评）
+/reference-ingest cann/hccl --prefix docs/zh/user_guide/fault_diagnosis   # 指定子面（推荐：先吃结构化手册）
+/reference-ingest "继续沉淀"                    # 续接：读记录找 pending 与未扫的源，按优先级推进
 ```
 
 | 用户给到什么 | agent 行为 |
@@ -153,7 +153,7 @@ python3 scripts/build_ref_summary_index.py && python3 scripts/build_procedure_in
 python3 scripts/gc_docs.py status          # 记录核对：本批 harvested/skipped/pending 是否归零
 ```
 
-PR body 里必须写清的：**吃了哪些源与子面、跳过了哪些、未提取的图（`figures/*.png` 一类）**、`verification` 定义、以及 token 成本量级。批次结束接 `/skill:evolve-check`（流程摩擦与 miss 是演进信号）。
+PR body 里必须写清的：**吃了哪些源与子面、跳过了哪些、未提取的图（`figures/*.png` 一类）**、`verification` 定义、以及 token 成本量级。批次结束接 `/evolve-check`（流程摩擦与 miss 是演进信号）。
 
 ## 批次节奏
 
