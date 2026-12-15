@@ -253,10 +253,35 @@ async function invokeRoute(handler, method, path, bodyObj) {
 function makeMockCtx(services) {
   const listeners = new Map()
   const cleanups = []
+  const promptContexts = []
+  const toolGuards = []
   let registeredRoute = null
+
+  const userSp = (services && services.systemPrompt) || {}
+  const userTools = (services && services.tools) || {}
 
   const wrappedServices = {
     ...services,
+    systemPrompt: {
+      ...userSp,
+      context(entry) {
+        promptContexts.push(entry)
+        return () => {
+          const idx = promptContexts.indexOf(entry)
+          if (idx >= 0) promptContexts.splice(idx, 1)
+        }
+      },
+    },
+    tools: {
+      ...userTools,
+      guard(fn) {
+        toolGuards.push(fn)
+        return () => {
+          const idx = toolGuards.indexOf(fn)
+          if (idx >= 0) toolGuards.splice(idx, 1)
+        }
+      },
+    },
     webServer: {
       register(route) {
         registeredRoute = route
@@ -285,6 +310,8 @@ function makeMockCtx(services) {
   return {
     ctx,
     listeners,
+    promptContexts,
+    toolGuards,
     getRoute: () => registeredRoute,
     cleanupAll() {
       for (const c of cleanups) {
@@ -389,21 +416,29 @@ async function testCoreAndContractParity(repo) {
   assert.match(bypass, /严禁把「继续 \/ 好的」等泛化短句解读为沉淀或改库指令/)
   assert.match(bypass, /resume-diagnosis/)
   assert.match(bypass, /to-postmortem/)
-  assert.match(bypass, /<!-- step:N -->/)
+  assert.match(bypass, /\[\/\/\]: # \(step:N\)/)
   assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: '改插件时有个报错，顺便提一下 npu' } }), false)
   assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: 'Time sampled while preparing turn 1, step 1: /skill:diagnose' } }), false)
   assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: '/skill:diagnose HCCL timeout' } }), true)
   assert.equal(looksLikeDiagnoseEvent({ type: 'tool/call', data: { name: 'vllm_kb_code', arguments: { query: 'mm_limit' } } }), true)
 
+  assert.equal(extractStepMarker('排查结论如下\n\n[//]: # (step:3)'), 3)
+  assert.equal(extractStepMarker('[//]: # "step:4"'), 4)
+  assert.equal(extractStepMarker('[//]: <> (step:2)'), 2)
+  assert.equal(extractStepMarker('[step]: # (5)'), 5)
+  assert.equal(extractStepMarker('[//]: # (step:9)'), null)
   assert.equal(extractStepMarker('排查结论如下\n<!-- step:3 -->'), 3)
   assert.equal(extractStepMarker('<!-- step:1 --> 后面更新 <!-- STEP : 4 -->'), 4)
   assert.equal(extractStepMarker('<!-- step:9 -->'), null)
   assert.deepEqual(resolveMonotonicStep(3, 4), { step: 4, regressed: false })
   assert.deepEqual(resolveMonotonicStep(3, 2), { step: 3, regressed: true, rawStep: 2 })
   assert.equal(extractStepFromEvents([
-    { type: 'assistant/message', data: { content: 'step2 <!-- step:2 -->' } },
+    { type: 'assistant/message', data: { content: 'step2\n\n[//]: # (step:2)' } },
     { type: 'assistant/message', data: { content: 'step3 <!-- step:5 -->' } },
   ]), 5)
+  assert.equal(extractStepFromEvents([
+    { type: 'assistant/message', data: { content: [{ type: 'reasoning', text: '内部判断 [//]: # (step:4)' }, { type: 'text', text: '正文不含标记' }] } },
+  ]), 4)
 
   const fakeHomeWithKb = await mkdtemp(join(tmpdir(), 'sleuth-home-kb-'))
   try {
@@ -2047,7 +2082,14 @@ async function testDirectLlmTrackerAndOneShotFallback() {
           yield { type: 'text-delta', index: 1, text: outText.slice(20) }
           yield { type: 'block-end', index: 1, block: { type: 'text', text: outText } }
           yield { type: 'usage', usage: { inputTokens: 80, outputTokens: 120, cacheReadTokens: 15000 } }
-          yield { type: 'finish', reason: 'stop' }
+          yield {
+            type: 'finish',
+            reason: { kind: 'stop' },
+            replayState: {
+              response: { kind: 'pi-ai', version: 2, provider: req.provider, model: req.model },
+              blocks: [{ type: 'text' }],
+            },
+          }
         },
       },
       subagents: {
@@ -2071,10 +2113,25 @@ async function testDirectLlmTrackerAndOneShotFallback() {
       systemPrompt: {},
     })
 
-    // 确认 adapter 自身不再暴露 continueSubagent
+    // 确认 adapter 自身不再暴露 continueSubagent，且正确处理结构化 finish error
     const adapterCheck = createDshAdapter(mock.ctx)
     assert.equal(adapterCheck.continueSubagent, undefined, 'dsh-adapter must remove continueSubagent')
     assert.equal(adapterCheck.hasDirectLlm(), true)
+    const errAdapter = createDshAdapter(makeMockCtx({
+      llm: {
+        async *stream() {
+          yield { type: 'finish', reason: { kind: 'error', failure: { message: 'mock finish failure' } } }
+        },
+      },
+    }).ctx)
+    await assert.rejects(
+      () => errAdapter.streamDirectLlm({
+        provider: 'deepseek-official',
+        model: 'deepseek-chat',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+      }),
+      /mock finish failure/,
+    )
 
     apply(mock.ctx, { repo, disposeTimeoutMs: 50, writerFactory: () => writer })
     const onEv = mock.listeners.get('session/event')[0]
@@ -2110,6 +2167,11 @@ async function testDirectLlmTrackerAndOneShotFallback() {
     assert.equal(startCount, 0)
     assert.equal(llmRequests.length, 3)
     assert.equal(llmRequests[1].messages.length, 4, 'turn 2 should carry system + turn1 user/assistant + turn2 user')
+    assert.equal(llmRequests[1].messages[2].role, 'assistant')
+    assert.equal(llmRequests[1].messages[2].source.provider, 'deepseek-official')
+    assert.equal(llmRequests[1].messages[2].source.model, 'deepseek-chat')
+    assert.equal(llmRequests[1].messages[2].source.replayState.response.kind, 'pi-ai')
+    assert.equal(llmRequests[1].messages[2].source.replayState.response.version, 2)
     assert.equal(llmRequests[2].messages.length, 6, 'repair turn should include bad assistant JSON in context')
     assert.match(llmRequests[1].messages[3].content[0].text, /继续增量更新/)
     assert.match(llmRequests[2].messages[5].content[0].text, /JSON 提取失败/)
@@ -2205,6 +2267,128 @@ async function testDirectLlmTrackerAndOneShotFallback() {
   }
 }
 
+async function testPromptContextAndTracesToolGuard() {
+  const repo = await mkdtemp(join(tmpdir(), 'sleuth-guard-prompt-'))
+  const otherRepo = await mkdtemp(join(tmpdir(), 'other-guard-repo-'))
+  try {
+    await mkdir(join(repo, 'scripts'), { recursive: true })
+    await mkdir(join(repo, '.local'), { recursive: true })
+    await writeFile(join(repo, 'scripts', 'trace_begin.py'), '# stub\n', 'utf8')
+    await writeOffloadConfig(repo, { enabled: true })
+
+    const mainSession = {
+      id: 'session-guard01-main',
+      seq: 1,
+      header: { cwd: repo, origin: undefined },
+      snapshotEvents: () => [],
+    }
+    const subSession = {
+      id: 'session-guard02-sub',
+      seq: 1,
+      header: { cwd: repo, origin: 'subagent', parentSession: mainSession.id },
+      snapshotEvents: () => [],
+    }
+    const otherSession = {
+      id: 'session-guard03-other',
+      seq: 1,
+      header: { cwd: otherRepo, origin: undefined },
+      snapshotEvents: () => [],
+    }
+
+    const mock = makeMockCtx({
+      sessions: {
+        list: () => [mainSession, otherSession],
+        get: (id) => (id === mainSession.id ? mainSession : id === subSession.id ? subSession : id === otherSession.id ? otherSession : undefined),
+      },
+      agents: { get: (id) => ({ id }) },
+      subagents: {},
+    })
+
+    const writer = makeMockWriter()
+    apply(mock.ctx, { repo, writerFactory: () => writer })
+
+    // 1. 验证 systemPrompt.context() 已注册，且面对 DSH 真实的 ScopeKey 对象（{ scope: {}, agent: { id, session } }）可注入主会话、隔离 subagent 与非 sleuth 仓
+    assert.equal(mock.promptContexts.length, 1)
+    const entry = mock.promptContexts[0]
+    assert.equal(entry.name, 'sleuth-trace-offload')
+    assert.equal(entry.interpolate, false)
+
+    const dshMainCtx = { scope: { tag: 'scope-key' }, agent: { id: mainSession.id, session: mainSession } }
+    const dshSubCtx = { scope: { tag: 'scope-key' }, agent: { id: subSession.id, session: subSession } }
+    const dshOtherCtx = { scope: { tag: 'scope-key' }, agent: { id: otherSession.id, session: otherSession } }
+
+    const mainText = entry.text(dshMainCtx)
+    assert.match(mainText, /Trace 外置模式已开启/)
+    assert.match(mainText, /\[\/\/\]: # \(step:N\)/)
+    assert.equal(entry.text(dshSubCtx), '')
+    assert.equal(entry.text(dshOtherCtx), '')
+
+    // 验证 system-prompt/assemble 兜底也能识别 ScopeKey + agent.session，同时如果 contexts 已含条目不重复追加
+    const assembleHandler = mock.listeners.get('system-prompt/assemble')[0]
+    const fallbackOut = await assembleHandler({ contexts: [] }, dshMainCtx, async () => ({ contexts: [] }))
+    assert.equal(fallbackOut.contexts.filter((c) => c.name === 'sleuth-trace-offload').length, 1)
+    const noDupOut = await assembleHandler(
+      { contexts: [] },
+      dshMainCtx,
+      async () => ({ contexts: [{ name: 'sleuth-trace-offload', text: mainText }] }),
+    )
+    assert.equal(noDupOut.contexts.filter((c) => c.name === 'sleuth-trace-offload').length, 1)
+
+    // 2. 验证 tools.guard() 仅拦截主会话对 traces/ 的写入与记账脚本
+    assert.equal(mock.toolGuards.length, 1)
+    const guard = mock.toolGuards[0]
+    const runGuard = (session, name, args) => guard({
+      name,
+      arguments: args,
+      agent: { id: session.id, session },
+    })
+
+    // 拦截：write/edit traces/
+    assert.ok(runGuard(mainSession, 'write', { file_path: 'traces/2026-12-15-foo.yaml', content: 'x' }))
+    assert.ok(runGuard(mainSession, 'edit', { file_path: join(repo, 'traces', 'evidence', 'slug', 'a.md'), old_string: 'a', new_string: 'b' }))
+    assert.ok(runGuard(mainSession, 'write', { file_path: 'traces/2026-12-15-foo.report.md', content: '# r' }))
+    assert.ok(runGuard(mainSession, 'apply_patch', { patch: '*** Begin Patch\n*** Update File: traces/a.yaml\n@@\n-a\n+b\n' }))
+
+    // 拦截：pwsh/bash 运行记账脚本或写 traces/
+    assert.ok(runGuard(mainSession, 'pwsh', { command: 'python3 scripts/trace_begin.py --slug 2026-12-15-test --framework vllm-ascend --platform A2 --category interrupt' }))
+    assert.ok(runGuard(mainSession, 'bash', { command: 'python scripts/trace_content.py slug --field incident_timeline --file a.json' }))
+    assert.ok(runGuard(mainSession, 'pwsh', { command: 'python scripts/trace_transition.py slug --to resolved' }))
+    assert.ok(runGuard(mainSession, 'pwsh', { command: 'python scripts/verify_evidence.py traces/a.yaml' }))
+    assert.ok(runGuard(mainSession, 'pwsh', { command: 'Set-Content traces/a.yaml "abc"' }))
+    assert.ok(runGuard(mainSession, 'bash', { command: 'echo hi > traces/a.yaml' }))
+
+    // 放行：只读 traces/、查询脚本、sedimented 状态回写、KB/postmortems/worktree 原始工作流
+    assert.equal(runGuard(mainSession, 'read', { file_path: 'traces/2026-12-15-foo.yaml' }), undefined)
+    assert.equal(runGuard(mainSession, 'grep', { pattern: 'foo', path: 'traces' }), undefined)
+    assert.equal(runGuard(mainSession, 'pwsh', { command: 'python3 scripts/shared_dir.py traces' }), undefined)
+    assert.equal(runGuard(mainSession, 'pwsh', { command: 'python3 scripts/trace_metrics.py --json' }), undefined)
+    assert.equal(runGuard(mainSession, 'pwsh', { command: 'python3 scripts/trace_transition.py slug --field sedimented --state submitted' }), undefined)
+    assert.equal(runGuard(mainSession, 'pwsh', { command: 'git diff scripts/trace_begin.py' }), undefined)
+    assert.equal(runGuard(mainSession, 'write', { file_path: 'knowledge/inference/vllm-ascend/case.yaml', content: 'id: x' }), undefined)
+    assert.equal(runGuard(mainSession, 'edit', { file_path: 'postmortems/draft.md', old_string: 'a', new_string: 'b' }), undefined)
+    assert.equal(runGuard(mainSession, 'pwsh', { command: 'git worktree add ../wt/kb-fix -b kb/fix origin/main' }), undefined)
+
+    // 放行：子代理 & 非 sleuth 仓
+    assert.equal(runGuard(subSession, 'write', { file_path: 'traces/2026-12-15-foo.yaml', content: 'x' }), undefined)
+    assert.equal(runGuard(otherSession, 'write', { file_path: 'traces/2026-12-15-foo.yaml', content: 'x' }), undefined)
+
+    // 3. 通过 POST /config 关闭外置后，同步配置缓存立即失效，旁路注入与 tool guard 即刻关闭
+    const route = mock.getRoute()
+    const disableRes = await invokeRoute(route.handler, 'POST', '/config', { enabled: false })
+    assert.equal(disableRes.status, 200)
+    assert.equal(entry.text(dshMainCtx), '')
+    assert.equal(runGuard(mainSession, 'write', { file_path: 'traces/2026-12-15-foo.yaml', content: 'x' }), undefined)
+    assert.equal(runGuard(mainSession, 'pwsh', { command: 'python3 scripts/trace_begin.py --slug s' }), undefined)
+
+    mock.cleanupAll()
+    assert.equal(mock.promptContexts.length, 0)
+    assert.equal(mock.toolGuards.length, 0)
+  } finally {
+    await rm(repo, { recursive: true, force: true })
+    await rm(otherRepo, { recursive: true, force: true })
+  }
+}
+
 async function main() {
   const repo = await mkdtemp(join(tmpdir(), 'sleuth-trace-offload-'))
   let otherRepo = ''
@@ -2218,6 +2402,7 @@ async function main() {
 
     await testCoreAndContractParity(repo)
     await testRecoveryIsolationAndEndpoints(repo, otherRepo)
+    await testPromptContextAndTracesToolGuard()
     await testHangingDisposeAndTraceHint()
     await testGitWorktreeIsolation()
     await testLegacyStartFallback(repo)

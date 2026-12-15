@@ -3,10 +3,15 @@
 // DSH 宿主契约在 ./dsh-adapter.js，ascend-sleuth 读侧契约在 ./sleuth-contract.js，
 // 写侧补丁与 helper 调用在 ./sleuth-writer.js；本模块保持平台与写入协议无关。
 
+import { readFileSync } from 'node:fs'
 import { access, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { extractAssistantTextFromEvent, isHostNoiseText } from './dsh-adapter.js'
+import {
+  extractAssistantReasoningFromEvent,
+  extractAssistantTextFromEvent,
+  isHostNoiseText,
+} from './dsh-adapter.js'
 import {
   KNOWN_ACTIONS,
   OFFLOAD_STATE_REL,
@@ -116,6 +121,20 @@ export async function readOffloadConfig(mainRoot) {
   if (!mainRoot) return { ...DEFAULT_CONFIG }
   try {
     const raw = JSON.parse(await readFile(join(mainRoot, SETTINGS_REL), 'utf8'))
+    return normalizeConfig(raw && raw.trace_offload)
+  } catch {
+    return { ...DEFAULT_CONFIG }
+  }
+}
+
+/**
+ * Synchronous variant of `readOffloadConfig` for synchronous DSH hooks (`systemPrompt.context`, `tools.guard`).
+ * @param {string} mainRoot
+ */
+export function readOffloadConfigSync(mainRoot) {
+  if (!mainRoot) return { ...DEFAULT_CONFIG }
+  try {
+    const raw = JSON.parse(readFileSync(join(mainRoot, SETTINGS_REL), 'utf8'))
     return normalizeConfig(raw && raw.trace_offload)
   } catch {
     return { ...DEFAULT_CONFIG }
@@ -425,17 +444,20 @@ export function alignFromSeqByTs(events, maxTs, toSeq) {
 }
 
 /**
- * Extract the last valid `<!-- step:N -->` marker (1..6) from assistant text.
+ * Extract the last valid hidden step marker (1..6) from assistant text.
+ * Supports CommonMark link-reference comments (`[//]: # (step:N)`, `[//]: <> (step:N)`, `[step]: # (N)`)
+ * as well as legacy HTML comments (`<!-- step:N -->`).
  * @param {unknown} text
  * @returns {number | null}
  */
 export function extractStepMarker(text) {
   if (typeof text !== 'string' || !text) return null
-  const re = /<!--\s*step\s*:\s*([1-6])\s*-->/gi
+  const re =
+    /(?:\[\s*\/\/\s*\]\s*:\s*(?:#|<>)\s*[\("']\s*step\s*:\s*([1-6])\s*[\)"']|\[\s*(?:sleuth-)?step\s*\]\s*:\s*(?:#|<>)\s*[\("']\s*([1-6])\s*[\)"']|<!--\s*step\s*:\s*([1-6])\s*-->)/gi
   let found = null
   let m
   while ((m = re.exec(text)) !== null) {
-    const n = Number(m[1])
+    const n = Number(m[1] || m[2] || m[3])
     if (Number.isInteger(n) && n >= 1 && n <= 6) found = n
   }
   return found
@@ -459,7 +481,7 @@ export function resolveMonotonicStep(prevStep, candidateStep) {
 }
 
 /**
- * Scan a batch of events for the latest assistant `<!-- step:N -->` marker.
+ * Scan a batch of events for the latest assistant hidden step marker (text first, then reasoning fallback).
  * @param {readonly any[]} events
  * @returns {number | null}
  */
@@ -468,8 +490,11 @@ export function extractStepFromEvents(events) {
   let found = null
   for (const ev of events) {
     const txt = extractAssistantTextFromEvent(ev)
-    if (!txt) continue
-    const marker = extractStepMarker(txt)
+    let marker = txt ? extractStepMarker(txt) : null
+    if (marker === null) {
+      const reasoning = extractAssistantReasoningFromEvent(ev)
+      if (reasoning) marker = extractStepMarker(reasoning)
+    }
     if (marker !== null) found = marker
   }
   return found

@@ -141,6 +141,31 @@ export function extractAssistantTextFromEvent(event) {
 }
 
 /**
+ * Extract assistant reasoning/thinking plain text from a DSH `session/event`.
+ * @param {any} event
+ */
+export function extractAssistantReasoningFromEvent(event) {
+  if (!event || typeof event !== 'object') return ''
+  if (event.type !== 'assistant/message' && event.type !== 'message') return ''
+  const data = event.data
+  if (!data || typeof data !== 'object') return ''
+  const msg = data.message && typeof data.message === 'object' ? data.message : data
+  const role = msg.role || data.role
+  if (role && role !== 'assistant') return ''
+  const content = msg.content ?? data.content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((b) => (
+      b && typeof b === 'object' && (b.type === 'reasoning' || b.type === 'thinking')
+        ? String(b.text || b.thinking || b.reasoning || '')
+        : ''
+    ))
+    .filter(Boolean)
+    .join('\n')
+    .trim()
+}
+
+/**
  * Extract token usage object (e.g. `cacheReadTokens`, `inputTokens`, `totalTokens`) from a DSH `session/event`.
  * @param {any} event
  */
@@ -196,6 +221,8 @@ export function createDshAdapter(ctx) {
   let liveAgents = null
   let liveSubagents = null
   let liveLlm = null
+  let liveSystemPrompt = null
+  let liveTools = null
 
   ctx.inject(['agents'], (aCtx) => {
     liveAgents = aCtx.agents || aCtx.get('agents')
@@ -208,6 +235,14 @@ export function createDshAdapter(ctx) {
   ctx.inject(['llm'], (lCtx) => {
     liveLlm = lCtx.llm || lCtx.get('llm')
     return () => { liveLlm = null }
+  })
+  ctx.inject(['systemPrompt'], (spCtx) => {
+    liveSystemPrompt = spCtx.systemPrompt || spCtx.get('systemPrompt')
+    return () => { liveSystemPrompt = null }
+  })
+  ctx.inject(['tools'], (tCtx) => {
+    liveTools = tCtx.tools || tCtx.get('tools')
+    return () => { liveTools = null }
   })
 
   function getSessionsService() {
@@ -226,15 +261,27 @@ export function createDshAdapter(ctx) {
     return liveLlm || ctx.get('llm')
   }
 
+  function getSystemPromptService() {
+    return liveSystemPrompt || ctx.get('systemPrompt')
+  }
+
+  function getToolsService() {
+    return liveTools || ctx.get('tools')
+  }
+
   return {
     capabilities() {
       const llm = getLlmService()
+      const sp = getSystemPromptService()
+      const tools = getToolsService()
       return {
         sessions: Boolean(ctx.get('sessions')),
         agents: Boolean(getAgentsService()),
         subagents: Boolean(getSubagentsService()),
         llm: Boolean(llm && typeof llm.stream === 'function'),
-        systemPrompt: Boolean(ctx.get('systemPrompt')),
+        systemPrompt: Boolean(sp),
+        promptContext: Boolean(sp && typeof sp.context === 'function'),
+        toolsGuard: Boolean(tools && typeof tools.guard === 'function'),
         webServer: Boolean(ctx.get('webServer')),
       }
     },
@@ -321,6 +368,7 @@ export function createDshAdapter(ctx) {
       const seenTypes = new Set()
       let finishDetail = ''
       let usage = null
+      let replayState
       const ensurePart = (map, order, idx, blockType) => {
         const key = idx ?? 0
         if (!map.has(key)) {
@@ -398,6 +446,15 @@ export function createDshAdapter(ctx) {
           if (chunk.reason === 'error') {
             throw new Error('direct llm finished with reason=error')
           }
+          if (chunk.reason && typeof chunk.reason === 'object' && chunk.reason.kind === 'error') {
+            const failure = chunk.reason.failure
+            const msg = (failure && typeof failure.message === 'string' && failure.message)
+              || (() => { try { return JSON.stringify(chunk.reason).slice(0, 240) } catch { return 'error' } })()
+            throw new Error(`direct llm finished with error: ${msg}`)
+          }
+          if (chunk.replayState !== undefined) {
+            replayState = chunk.replayState
+          }
           const rawFinish = chunk.reason ?? chunk.finishReason ?? chunk.stopReason ?? chunk.message
           const formatDiag = (val) => {
             if (typeof val === 'string') return val.trim()
@@ -428,6 +485,7 @@ export function createDshAdapter(ctx) {
         text,
         usage,
         assistantBlocks: assistantBlocks.length > 0 ? assistantBlocks : [{ type: 'text', text }],
+        replayState,
       }
     },
 
@@ -461,17 +519,32 @@ export function createDshAdapter(ctx) {
       }
     },
 
+    resolveSessionFromAssembleContext(context) {
+      if (!context || typeof context !== 'object') return null
+      if (context.agent && context.agent.session) return context.agent.session
+      if (context.session) return context.session
+      if (typeof context.scope === 'string') return this.getSession(context.scope)
+      if (context.scope && typeof context.scope === 'object') {
+        if (context.scope.session) return context.scope.session
+        if (typeof context.scope.id === 'string') return this.getSession(context.scope.id)
+      }
+      return null
+    },
+
     isSubagentAssembly(assembly, context, activeSubagentIds) {
       const scope = context && context.scope
-      if (scope && activeSubagentIds.has(String(scope))) return true
+      if (typeof scope === 'string' && activeSubagentIds.has(scope)) return true
+      if (context && context.agent && context.agent.id !== undefined && activeSubagentIds.has(String(context.agent.id))) {
+        return true
+      }
       if (assembly && Array.isArray(assembly.contexts)) {
         for (const c of assembly.contexts) {
           if (c && /subagent|delegat/i.test(String(c.name || ''))) return true
         }
       }
-      if (scope) {
-        const s = this.getSession(scope)
-        if (isSubagentSession(s)) return true
+      const sess = this.resolveSessionFromAssembleContext(context)
+      if (sess && (activeSubagentIds.has(String(sess.id || '')) || isSubagentSession(sess))) {
+        return true
       }
       return false
     },
@@ -520,6 +593,32 @@ export function createDshAdapter(ctx) {
 
     onPromptAssemble(handler) {
       return ctx.on('system-prompt/assemble', handler)
+    },
+
+    registerPromptContext(entry) {
+      if (!ctx || typeof ctx.inject !== 'function') return
+      ctx.inject(['systemPrompt'], (spCtx) => {
+        const sp = (spCtx && spCtx.systemPrompt) || (spCtx && typeof spCtx.get === 'function' ? spCtx.get('systemPrompt') : null)
+        if (!sp || typeof sp.context !== 'function') return
+        if (typeof spCtx.effect === 'function') {
+          spCtx.effect(() => sp.context(entry), 'dsh-sleuth-trace-offload: 旁路上下文')
+        } else {
+          return sp.context(entry)
+        }
+      })
+    },
+
+    registerToolGuard(guardFn) {
+      if (!ctx || typeof ctx.inject !== 'function') return
+      ctx.inject(['tools'], (toolsCtx) => {
+        const svc = (toolsCtx && toolsCtx.tools) || (toolsCtx && typeof toolsCtx.get === 'function' ? toolsCtx.get('tools') : null)
+        if (!svc || typeof svc.guard !== 'function') return
+        if (typeof toolsCtx.effect === 'function') {
+          toolsCtx.effect(() => svc.guard(guardFn), 'dsh-sleuth-trace-offload: traces 写保护守卫')
+        } else {
+          return svc.guard(guardFn)
+        }
+      })
     },
 
     onSessionEvent(handler) {

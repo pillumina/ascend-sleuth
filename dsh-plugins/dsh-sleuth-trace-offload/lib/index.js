@@ -28,6 +28,7 @@ import {
   looksLikeDiagnoseEvent,
   planSyncBatches,
   readOffloadConfig,
+  readOffloadConfigSync,
   recoverOffloadState,
   resolveMonotonicStep,
   shortSessionId,
@@ -48,6 +49,8 @@ import {
   sessionModelOf,
 } from './dsh-adapter.js'
 import {
+  checkTraceWriteToolGuard,
+  findSleuthRootSync,
   looksLikeSleuthRoot,
 } from './sleuth-contract.js'
 import {
@@ -117,6 +120,7 @@ export function apply(ctx, pluginConfig = {}) {
   const recoveryPromises = new Map()
   const stateByRoot = new Map()
   const stateWriteQueues = new Map()
+  const syncConfigCache = new Map()
   const rootRunQueues = new Map()
   const trackerMessagesBySession = new Map()
   const singleTurnTargets = new Set()
@@ -169,6 +173,29 @@ export function apply(ctx, pluginConfig = {}) {
 
   function invalidateConfigCache() {
     configCache.at = 0
+    syncConfigCache.clear()
+  }
+
+  function resolveSleuthRootForCwdSync(cwd) {
+    if (!cwd) return ''
+    const key = resolve(String(cwd))
+    if (sleuthRootByCwd.has(key)) return sleuthRootByCwd.get(key)
+    const found = findSleuthRootSync(key)
+    sleuthRootByCwd.set(key, found)
+    return found
+  }
+
+  function getOffloadStatusForCwdSync(cwd) {
+    const sleuthRoot = resolveSleuthRootForCwdSync(cwd)
+    if (!sleuthRoot) return { sleuthRoot: '', enabled: false }
+    const now = Date.now()
+    const cached = syncConfigCache.get(sleuthRoot)
+    if (cached && now - cached.at < CONFIG_CACHE_TTL_MS) {
+      return { sleuthRoot, enabled: Boolean(cached.config && cached.config.enabled) }
+    }
+    const config = readOffloadConfigSync(sleuthRoot)
+    syncConfigCache.set(sleuthRoot, { at: now, config })
+    return { sleuthRoot, enabled: Boolean(config.enabled) }
   }
 
   async function resolveSleuthRootForCwd(cwd) {
@@ -680,7 +707,16 @@ export function apply(ctx, pluginConfig = {}) {
               const assistantContent = Array.isArray(llmRes.assistantBlocks) && llmRes.assistantBlocks.length > 0
                 ? llmRes.assistantBlocks
                 : [{ type: 'text', text: llmRes.text }]
-              return { llmRes, userMsg, assistantMsg: { role: 'assistant', content: assistantContent } }
+              const assistantSource = {
+                provider: target.provider,
+                model: target.model,
+                ...(llmRes.replayState !== undefined ? { replayState: llmRes.replayState } : {}),
+              }
+              return {
+                llmRes,
+                userMsg,
+                assistantMsg: { role: 'assistant', content: assistantContent, source: assistantSource },
+              }
             }
 
             try {
@@ -1027,22 +1063,60 @@ export function apply(ctx, pluginConfig = {}) {
     return loop
   }
 
-  // 1. 提示词旁路：仅在开启外置模式且目标为 ascend-sleuth 仓内主代理时注入（允许只读 traces/）。
+  // 1. 提示词旁路：优先通过官方 systemPrompt.context 动态注入（DSH 0.2.2+），并保留 system-prompt/assemble 兼容兜底；仅针对 ascend-sleuth 主代理。
+  dsh.registerPromptContext({
+    name: 'sleuth-trace-offload',
+    order: 250,
+    interpolate: false,
+    text: (context) => {
+      if (dsh.isSubagentAssembly(null, context, activeSubagentIds)) return ''
+      const sess = dsh.resolveSessionFromAssembleContext(context)
+      const { sleuthRoot, enabled } = getOffloadStatusForCwdSync(sessionCwdOf(sess))
+      if (!sleuthRoot || !enabled) return ''
+      return buildMainBypassContext()
+    },
+  })
+
   dsh.onPromptAssemble(async (assembly, context, next) => {
     const result = await next()
     if (dsh.isSubagentAssembly(result, context, activeSubagentIds)) return result
 
-    const scope = context && context.scope
-    const sess = scope ? dsh.getSession(scope) : null
+    const existing = Array.isArray(result.contexts) ? result.contexts : []
+    if (existing.some((c) => c && c.name === 'sleuth-trace-offload')) return result
+
+    const sess = dsh.resolveSessionFromAssembleContext(context)
     const sessionCwd = sessionCwdOf(sess)
     const sleuthRoot = await resolveSleuthRootForCwd(sessionCwd)
     if (!sleuthRoot) return result
 
     const config = await readOffloadConfig(sleuthRoot)
     if (!config.enabled) return result
-    const contexts = Array.isArray(result.contexts) ? result.contexts.slice() : []
+    const contexts = existing.slice()
     contexts.push({ name: 'sleuth-trace-offload', text: buildMainBypassContext() })
     return { ...result, contexts }
+  })
+
+  // 1.5 机制级写保护：仅拦截开启外置的 ascend-sleuth 主代理对 traces/ 的写入与记账脚本执行（放行只读、--field sedimented 及知识库流程）。
+  dsh.registerToolGuard((exec) => {
+    if (!exec || !exec.agent) return undefined
+    const sess = exec.agent.session
+    if (!sess || isSubagentSession(sess)) return undefined
+    if (activeSubagentIds.has(String(exec.agent.id || sess.id || ''))) return undefined
+
+    const cwd = sessionCwdOf(sess)
+    const { sleuthRoot, enabled } = getOffloadStatusForCwdSync(cwd)
+    if (!sleuthRoot || !enabled) return undefined
+
+    const denial = checkTraceWriteToolGuard({
+      toolName: exec.name,
+      args: exec.arguments,
+      cwd,
+      sleuthRoot,
+    })
+    if (denial) {
+      pushActivity('info', sess.id, `已拦截主代理写 traces/ 操作（${String(exec.name || '')}）`)
+    }
+    return denial
   })
 
   // 2. 会话事件监听：优先只读观测子代理进度，再按会话串行处理 ascend-sleuth 仓内主会话事件。
