@@ -9,6 +9,7 @@ Run from repo root:
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -231,6 +232,9 @@ class TestPRLookupRunner(unittest.TestCase):
                 encoding="utf-8",
             )
             cmd_str = f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}"
+            # Windows pipes default to the locale codec (cp936 on Chinese systems); force the
+            # child's stdio to UTF-8 so parent decoding with encoding="utf-8" always succeeds.
+            env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
 
             pf = subprocess.run(
                 [
@@ -247,6 +251,7 @@ class TestPRLookupRunner(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                env=env,
                 check=False,
             )
             self.assertEqual(pf.returncode, 0, msg=pf.stderr)
@@ -273,6 +278,7 @@ class TestPRLookupRunner(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                env=env,
                 check=False,
             )
             self.assertEqual(run.returncode, 0, msg=run.stderr)
