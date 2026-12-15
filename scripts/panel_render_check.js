@@ -2869,7 +2869,7 @@ _MS._run_no_pipe = no_fallback`)
         '- 现象：profile_run 崩溃',
         '- 先动什么：换更新的构建复跑',
         '',
-        '## 3 依据链',
+        '## 3 证据链',
         '',
         '| # | 结论 | 证据 |',
         '|---|---|---|',
@@ -2938,7 +2938,7 @@ _MS._run_no_pipe = no_fallback`)
         expect('展开态正文与报告入口同时在场（挪进操作栏不等于挪丢）',
           /轨迹|用户输入/.test(texts) && /收起报告/.test(texts))
         expect('报告默认停在 TL;DR 节（正文里先给结论）', /现象：profile_run 崩溃/.test(texts))
-        expect('只渲染所选那一节（依据链正文不上屏，避免把整份报告铺开）', !/该构建已脱离分支/.test(texts))
+        expect('只渲染所选那一节（证据链正文不上屏，避免把整份报告铺开）', !/该构建已脱离分支/.test(texts))
         expect('报告是只读入口（没有写入报告的 RPC）', !/ascend-write-report/.test(ascSrc))
       }
     }

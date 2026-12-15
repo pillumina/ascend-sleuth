@@ -86,7 +86,7 @@ skills 是项目级的，不是全局安装：安装器只在检出目录里建�
 [粘贴相关 rank 的日志片段]
 ```
 
-agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命中时输出四段：结论、依据链（含命中的 `<CASE-ID>`、历史 `hits` 与 `misdiagnoses`）、修复方案与 rollback、可靠度与残余风险。未命中时转深度排查。信息不足时，agent 指出还要向客户补什么。
+agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命中时输出四段：结论、证据链（含命中的 `<CASE-ID>`、历史 `hits` 与 `misdiagnoses`）、修复方案与 rollback、可靠度与残余风险。未命中时转深度排查。信息不足时，agent 指出还要向客户补什么。
 
 诊断全程写 trace。被打断时可用 `/resume-diagnosis` 续接。
 

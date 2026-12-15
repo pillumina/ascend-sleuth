@@ -319,7 +319,7 @@ gates:
           工具返回 ok:false 时先分类：http-4xx 且 detail 指明是参数问题（version 不带 v、镜像 tag 非法、缺参）
           → 按返回提示改正后**最多重试一次**，仍失败才回原路径；http-404 路由不存在、http-5xx、unreachable、
           not-configured、timeout → **不重试**，记 external_lookup 的 skipped 加对应 reason，回原路径。
-          两种都在依据链里标"离线/未验证"，不把工具不可用写成结论缺口。
+          两种都在证据链里标"离线/未验证"，不把工具不可用写成结论缺口。
         refs:
           - vllm-kb-versioned-code
           - vllm-kb-upstream-fix
