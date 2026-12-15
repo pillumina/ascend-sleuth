@@ -121,7 +121,7 @@
 | EV 卡 | `proposals/ideas/*.yaml` | 评审要 30 秒判定；groom 要回查 | 判据与结论要让评审不开全文即可判定（`predicted_effect.measure` 的存在理由）；`decisions` 只追加、不改写历史；内部字段名照抄 | `verify_proposals.py`（结构、枚举、字段溯源，不看行文） |
 | case / reference 词条 | `knowledge/**`、`references/**` | 工程师检索；agent 载入上下文 | 症状句要能直接当 grep 判据（保留报错原文与算子名）；`root_cause` / `fix` 只写结论与依据，不写推理过程 | `build_index.py`、`verify_references.py`（解析与引用） |
 | postmortem | `postmortems/**` | 复盘，并供后续沉淀 | 可观察事实与推断分开写：时间线只放事实，判断另起 | 无 |
-| 诊断对话输出 | 会话里 | 现场工程师，要立刻行动 | 覆盖结论、证据、动作与风险，按需要合并段落；一件事只说一遍；结论先行（呈现格式见 `skills/diagnose/references/steps/6-deliver.md`，该面里最典型的形态是命中 case 的 id + 中文标题 + 分数） | 无 |
+| 诊断对话输出 | 会话里 | 现场工程师，要立刻行动 | 覆盖结论、证据、动作与风险，按需要合并段落；一件事只说一遍；结论先行（呈现格式见 `skills/diagnose/references/steps/6-deliver.md`，该面里最典型的形态是命中 case 的 id + 标题 + 分数） | 无 |
 | 对话回复 | 会话里 | 没读过本仓文档，也不在诊断现场 | 段落顺序与写法写在 `CLAUDE.md` 的「回复口吻」条，本行不重复骨架。本行只管两件事：哪些词要展开——短代号（case id、条目 id、卡号、事项号、机制名、分组名）与本仓内部术语（只有读过 `docs/` 才这么说的词）；必须保留的原值见 §2 | 无 |
 | 设计 / 方案文档 | `proposals/*.md`（顶层方案文档，进 git） | 评审要与接手人，多数没参与讨论 | 方案要让没参加讨论的人能决定**做不做**，写四件事：要解决什么问题；选哪条路、这条路放弃什么、可能坏在哪；做到什么算完成；不做会怎样。讨论过程与逐条论证留在会话，不搬进文档 | 无 |
 | PR body / 评审摘要 | `.github/PULL_REQUEST_TEMPLATE/`（五类模板）、`scripts/render_review_summary.py` | 评审人 | 结构按模板的 `##` 区块；首节写背景与动机（触发 / 不做的代价 / 做完的变化），不写实现；Agent 预核意见只写模板该区块列的几项（结论、核对的版本、按严重度排的问题、覆盖清单、反例与可复跑命令、三项判定、报告指针；四类模板另加一条随变更对象定的判定项），命令输出与逐条证据留预核报告；正文用工程师口吻（短句、动词开头、给具体读数，不写过程叙述与自我评价），证据节只列要核的 3 到 5 条（见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节）；代号写中文含义（`docs/glossary.yaml` 的 `scope` 规则） | `pr-template`、`render_review_summary.py --scan` |
