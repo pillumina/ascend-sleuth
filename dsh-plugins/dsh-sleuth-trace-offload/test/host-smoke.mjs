@@ -422,6 +422,8 @@ async function testCoreAndContractParity(repo) {
   assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: '改插件时有个报错，顺便提一下 npu' } }), false)
   assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: 'Time sampled while preparing turn 1, step 1: /skill:diagnose' } }), false)
   assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: '/skill:diagnose HCCL timeout' } }), true)
+  assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: '/diagnose HCCL timeout' } }), true)
+  assert.equal(looksLikeDiagnoseEvent({ type: 'user/message', data: { content: '请执行 /resume-diagnosis' } }), true)
   assert.equal(looksLikeDiagnoseEvent({ type: 'tool/call', data: { name: 'vllm_kb_code', arguments: { query: 'mm_limit' } } }), true)
 
   assert.equal(extractStepMarker('排查结论如下\n\n[//]: # (step:3)'), 3)

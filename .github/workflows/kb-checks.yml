@@ -671,6 +671,9 @@ jobs:
       # 自动收尾：插件失败摘要 + 面板失败项读模型（sweep-log 缺失时走插件状态兜底）。
       - run: node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs
       - run: node dsh-plugins/dsh-sleuth-panels/test/autoclose-failure-smoke.mjs
+      # Trace 外置插件：Python helper 生命周期单测 + 宿主调度/旁路/守卫/契约一致性与真实 helper 集成冒烟。
+      - run: python3 -m unittest discover -s dsh-plugins/dsh-sleuth-trace-offload/test -p "test_*.py" -v
+      - run: SLEUTH_TEST_PYTHON=python3 node dsh-plugins/dsh-sleuth-trace-offload/test/host-smoke.mjs
       # 独立整页包 canvas：client 半是 `build.mjs` 从 client-src 拼出的生成物，先判产物与源一致；
       # 四条测试覆盖 host 读 traces（YAML 解析、路径穿越拒绝、RPC 信封）、布局引擎、页面渲染
       # 与注册面（main 的 key `sleuth-canvas` + sidebar.panellist 同 id）。不需要 DSH。

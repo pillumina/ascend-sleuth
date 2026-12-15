@@ -217,8 +217,8 @@ export function buildMainBypassContext() {
     '【Trace 外置模式已开启】',
     '后台插件正在自动从本会话事件流汇总诊断轨迹并落盘 `traces/`。为避免干扰当前问题定位：',
     '1. 诊断过程中，主代理禁止**新建或修改** `traces/` 下的轨迹与证据文件（`traces/<session_id>.yaml`、`traces/evidence/`、`traces/*.report.md`），禁止执行 `trace_begin.py`、`trace_content.py`、`trace_usage.py`、`link_harness_sessions.py`、`verify_evidence.py`、`report_lint.py` 及用于诊断过程记账的 `trace_transition.py`。',
-    '2. **允许只读** `traces/*.yaml` 与 `traces/*.report.md`：开屏相似单检测与 `/skill:resume-diagnosis` 恢复现场照常只读执行，但续接过程本身不再由主代理写入 `resume` 事件（交由后台子代理补记）。相似单只读历史 `traces/*.yaml` 仅作结论参考，严禁承接旧单的 `last_action` 作为本会话待办；若命中已 `resolved` 的旧单，只向用户提示旧结论并确认按新现场独立排查还是仅核对旧结论，不混用旧单沉淀开口。',
-    '3. 诊断会话内严禁把「继续 / 好的」等泛化短句解读为沉淀或改库指令；任何 `git worktree`、修改 `knowledge/` / `references/` / `postmortems/` 或 `git commit` 动作，必须等待用户显式调用 `/skill:to-postmortem`、`/skill:to-reference`、`/skill:knowledge-groom` 或明确要求改库后方可执行（仅 `/skill:to-postmortem` 后允许按该 skill 规则运行 `trace_transition.py --field sedimented` 回写沉淀状态），否则只做诊断答复与收尾，不得改动任何 tracked 文件与 git 分支。',
+    '2. **允许只读** `traces/*.yaml` 与 `traces/*.report.md`：开屏相似单检测与 `/resume-diagnosis` 恢复现场照常只读执行，但续接过程本身不再由主代理写入 `resume` 事件（交由后台子代理补记）。相似单只读历史 `traces/*.yaml` 仅作结论参考，严禁承接旧单的 `last_action` 作为本会话待办；若命中已 `resolved` 的旧单，只向用户提示旧结论并确认按新现场独立排查还是仅核对旧结论，不混用旧单沉淀开口。',
+    '3. 诊断会话内严禁把「继续 / 好的」等泛化短句解读为沉淀或改库指令；任何 `git worktree`、修改 `knowledge/` / `references/` / `postmortems/` 或 `git commit` 动作，必须等待用户显式调用 `/to-postmortem`、`/to-reference`、`/knowledge-groom` 或明确要求改库后方可执行（仅 `/to-postmortem` 后允许按该 skill 规则运行 `trace_transition.py --field sedimented` 回写沉淀状态），否则只做诊断答复与收尾，不得改动任何 tracked 文件与 git 分支。',
     '4. 正常保留所有面向用户的诊断交互（流程选择、缺口追问、`severity` 提示、修复方案与结果回报指令）。',
     '5. 每轮面向用户回复的末尾空一行，单独附一行 Markdown 隐藏注释标记 `[//]: # (step:N)`（`N` 为当前所处的 diagnose 流程步骤 1~6；必须与上一行之间保留一个空行，DSH 会将其解析为隐藏定义节点而不渲染到正文），供后台轨迹记录准确对齐步骤号。',
   ].join('\n')
@@ -249,7 +249,7 @@ export function looksLikeDiagnoseEvent(event) {
   }
 
   return (
-    /\/skill:(diagnose|resume-diagnosis)\b/i.test(rawText) ||
+    /(?:^|[\s(（])\/(?:skill:)?(diagnose|resume-diagnosis)\b/i.test(rawText) ||
     /\b(resume-diagnosis|triage-tree\.yaml)\b/i.test(rawText) ||
     /knowledge[\\/]_index[\\/]/i.test(rawText) ||
     /skills[\\/](diagnose|resume-diagnosis)[\\/]SKILL\.md/i.test(rawText)
