@@ -1291,26 +1291,26 @@ export function createSleuthWriter(options = {}) {
     const candidates = []
     const configured = splitPythonCommand(cachedOverride)
     if (configured) candidates.push(configured)
-    candidates.push(
-      { cmd: 'python3', args: [] },
-      { cmd: 'python', args: [] },
-      { cmd: 'py', args: ['-3'] },
-    )
+    for (const rawCand of ['python3', 'python', 'py -3']) {
+      const cand = splitPythonCommand(rawCand)
+      if (cand) candidates.push(cand)
+    }
+    const env = { ...process.env, PYTHONIOENCODING: 'utf-8' }
     for (const cand of candidates) {
       try {
-        const res = await execFileAsync(
+        const verRes = await execFileAsync(
           cand.cmd,
-          [...cand.args, '-c', 'import sys, yaml; print(sys.version)'],
-          {
-            timeout: 5000,
-            windowsHide: true,
-            env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-          },
+          [...cand.args, '--version'],
+          { timeout: 5000, windowsHide: true, env },
         )
-        const text = `${res.stdout || ''}${res.stderr || ''}`
-        if (/^3\./m.test(text)) {
-          return cand
-        }
+        const verText = `${verRes.stdout || ''}${verRes.stderr || ''}`
+        if (!verText.includes('Python 3')) continue
+        await execFileAsync(
+          cand.cmd,
+          [...cand.args, '-c', 'import yaml'],
+          { timeout: 5000, windowsHide: true, env },
+        )
+        return cand
       } catch {
         // 尝试下一个 Python 候选（Windows 上 python3 常为 Store 占位程序）。
       }
