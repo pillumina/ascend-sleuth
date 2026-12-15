@@ -311,7 +311,7 @@ GitCode 源有几个实测差异：不返回 `closed_at`（游标用 `updated_at
 
 ```
 [示例输出] knowledge_intake PR（参考真实 PR #45/#47）：
-  预分诊结论（groom 产出）· 脱敏自查 · CI：build_index --check / verify_references
+  初筛结论（groom 产出）· 脱敏自查 · CI：build_index --check / verify_references
   kb-checks 三检查绿 → merge → 索引重建 → case 进入 Tier 2
 ```
 

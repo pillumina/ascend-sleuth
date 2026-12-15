@@ -65,7 +65,7 @@ description: >
    后者给显式命令 `python3 scripts/kb_sync.py --merge --force`（跳过失败缓存直接试 ff-only，失败即报）。有漂移就先点出「这条 case 变了、按新内容重验」，再继续；没有 `kb_rev` 的旧单报「不可比」，不阻塞。
 1. 读活跃的 `traces/*.yaml`（每个并发诊断一个文件；模板见 `diagnosis_state.yaml.example`，含 `trace` 数组）。**多个时列出让工程师选续接哪个**
    - **先看有没有配套的人读报告** `traces/<session_id>.report.md`（diagnose 步骤 6 产出）：它把结论、证据链、源码分析、机制图、修复方案、**当前状态与下一步**、**沉淀候选**集中在一处。先读报告能最快恢复"这单在查什么、停在哪、待回报什么"，也直接告诉你**这次能沉淀什么知识**（顶层 `sediment_candidates` 是同一份内容的结构化版本）。读报告**不替代**读 trace：报告的结论要用 trace 的 `reason`/证据核对，两者冲突时以 trace 的现场记录为准并记下冲突。
-   - **报告是活件——续接中要顺手修订它**（不是只读）：把新证据并入第 3 节对应强度段、更新第 7 节"当前状态与下一步"、必要时补第 4/5 节、元信息"最后更新"与第 10 节追加一行修订记录；**同一份文件改到底，不另起一份**。规则见 `skills/diagnose/references/report-template.md` 第 2 节。
+   - **报告是活件——续接中要顺手修订它**（不是只读）：把新证据并入第 3 节对应强度段、更新第 7 节"当前状态与下一步"、必要时补第 4/5 节、基本信息"最后更新"与第 10 节追加一行修订记录；**同一份文件改到底，不另起一份**。规则见 `skills/diagnose/references/report-template.md` 第 2 节。
    - 报告不存在（老 session 或未走完步骤 6）→ 照下面第 2、3 步从 trace 恢复，不视为异常。
 2. **恢复完整现场（读 trace 全轨迹，不只元信息）**：
    - 复述：session_id、status、current_step、已排除的 case（`excluded_cases`）、当前 active_case、`last_action`（上次等你做什么）
@@ -78,7 +78,7 @@ description: >
 4. **续接必写 trace（与 diagnose 同要求，续接关键）**：确认续接开始后，往 `traces/<session_id>.yaml` 追加一条 `{role: agent, action: resume, harness_session: "$DSH_SESSION_ID", step: <current_step+1>, output: "续接 <session_id>，恢复到 step <N>"}`，**并刷新顶层 `updated_at: <ISO 时间>`**——这是诊断面板"最新活动置顶"的依据（续接 = 该 session 又活跃了）；后续续接中的关键决策同样带 `reason`（与 diagnose 的 trace 要求一致）。`harness_session` 写当前会话号，**顶层 `harness_session` 保持原始值不覆盖**：前者让状态条与跳转知道这一单在哪个会话被接手，后者继续用于成本 / 工具调用归因。续接中更正旧结论或来了新证据时，按三步走：
    - **先追加一条 user 事件**：`content` 写摘要，`evidence` 把新证据落进 `traces/evidence/<session_id>/`（铁律与 diagnose 相同，不写指纹）。
    - **再走 content 写入口**改 `summary` 与现场侧 / 日志过程 / 上游查证三段（`incident_timeline` / `failure_process` / `upstream_timeline`）：`python3 scripts/trace_transition.py <session_id> --field content --content-file <json> --by agent --json`。`kind` 取 `fact_corrected` / `conclusion_overturned` / `scope_changed` 等，`reason` 写触发来源；写入口按 id 比对自动生成一条 `revisions`。
-   - **最后修订报告**：对应小节、元信息「最后更新」、第 10 节修订记录各改一处；旧结论降级标注，不删。
+   - **最后修订报告**：对应小节、基本信息「最后更新」、第 10 节修订记录各改一处；旧结论降级标注，不删。
 
    **不要手改 YAML**：手改没有修订记录，`hashes` 对不上，`verify_trace_status.py --all` 会报出来。改当前值只走 content 写入口这一条路。
 

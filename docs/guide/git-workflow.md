@@ -247,9 +247,9 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 
 ### 4 开 PR 与选模板
 
-`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+预分诊+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条款+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、聚类检查与 verification 声明）、methodology（skill/脚本/文档：背景与动机+原则追溯+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移完整性检查单）。模板目录属上游方法论，随 fork 同步。
+`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+初筛结论+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条件+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、查重与归类、verification 声明）、methodology（skill/脚本/文档：背景与动机+设计原则+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移检查单）。模板目录属上游方法论，随 fork 同步。
 
-模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，内网或手动提交者可留空；有则写结论、按严重程度排的问题与详细意见指针三项，其余证据留在详细意见里。模板里的「机器可填」字段目前部分自动生成（固定回归样例的 `agent_review`、预分诊结论），完整自动生成在 roadmap 待定池。
+模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，内网或手动提交者可留空；有则写结论、按严重程度排的问题与详细意见指针三项，其余证据留在详细意见里。模板里的「机器可填」字段目前部分自动生成（固定回归样例的 `agent_review`、初筛结论），完整自动生成在 roadmap 待定池。
 
 frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法），原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
 

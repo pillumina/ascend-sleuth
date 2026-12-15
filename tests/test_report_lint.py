@@ -1,4 +1,4 @@
-"""report_lint 的可选节规则：没内容的节可以不写，写了就不能是空壳。"""
+"""report_lint 的节规则：可选节可以不写，写了不能是空壳；旧节名仍可识别。"""
 
 import subprocess
 import sys
@@ -7,10 +7,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import report_lint  # noqa: E402
 
 REQUIRED_ONLY = """# 测试报告
 
-## 0 元信息
+## 0 基本信息
 
 最后更新：2026-01-01。诊断日期：2026-01-01。环境与状态写在这里，够长就行。
 
@@ -22,9 +25,9 @@ REQUIRED_ONLY = """# 测试报告
 
 背景与现场材料写在这里，说明现象、材料与还缺什么。写满六十个字以上，方便通过内容长度门槛的检查，内容本身不作质量判断。再多写一点凑字数。
 
-## 3 依据链
+## 3 证据链
 
-依据链写在这里，列出证据与推断。写满一百二十个字以上，方便通过内容长度门槛的检查，内容本身不作质量判断。这里继续补充几句，把这一节的字数补足到门槛以上，避免因为内容过短被自检拦下。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。
+证据链写在这里，列出证据与推断。写满一百二十个字以上，方便通过内容长度门槛的检查，内容本身不作质量判断。这里继续补充几句，把这一节的字数补足到门槛以上，避免因为内容过短被自检拦下。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。
 
 ## 6 修复方案
 
@@ -40,7 +43,7 @@ REQUIRED_ONLY = """# 测试报告
 """
 
 
-class ReportLintOptionalSectionsTest(unittest.TestCase):
+class ReportLintSectionsTest(unittest.TestCase):
     def run_lint(self, text: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / "sample.report.md"
@@ -58,6 +61,14 @@ class ReportLintOptionalSectionsTest(unittest.TestCase):
         result = self.run_lint(REQUIRED_ONLY + "\n## 4 源码分析\n\n太短\n")
         self.assertEqual(result.returncode, 1)
         self.assertIn("可选小节", result.stdout)
+
+    def test_old_section_names_still_accepted(self):
+        old = REQUIRED_ONLY.replace("## 0 基本信息", "## 0 元信息").replace("## 3 证据链", "## 3 依据链")
+        result = self.run_lint(old)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_old_optional_section_alias_still_accepted(self):
+        self.assertIsNotNone(report_lint.find_section({"8 沉淀建议": "old"}, "后续整理建议"))
 
 
 if __name__ == "__main__":
