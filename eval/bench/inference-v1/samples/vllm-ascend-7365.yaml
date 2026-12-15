@@ -1,0 +1,196 @@
+id: vllm-ascend-7365
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/7365
+input:
+  title: '[Bug]: Speculation decoding: method: "draft_model" works incorrect on simple
+    example.'
+  body: "### Your current environment\n\n<details>\nCollecting environment information...\n\
+    PyTorch version: 2.9.0+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0\nClang version: Could not collect\n\
+    CMake version: version 4.2.3\nLibc version: glibc-2.35\n\nPython version: 3.10.20\
+    \ (main, Mar 11 2026, 17:41:27) [GCC 14.3.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.15.0-25-generic-aarch64-with-glibc2.35\n\nCPU:\nArchitecture:      \
+    \              aarch64\nCPU op-mode(s):                  64-bit\nByte Order: \
+    \                     Little Endian\nCPU(s):                          256\nOn-line\
+    \ CPU(s) list:             0-255\nVendor ID:                       HiSilicon\n\
+    Model name:                      Kunpeng-920\nModel:                         \
+    \  0\nThread(s) per core:              1\nCore(s) per socket:              64\n\
+    Socket(s):                       4\nStepping:                        0x1\nBogoMIPS:\
+    \                        200.00\nFlags:                           fp asimd evtstrm\
+    \ aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma dcpop\
+    \ asimddp asimdfhm ssbs\nL1d cache:                       16 MiB (256 instances)\n\
+    L1i cache:                       16 MiB (256 instances)\nL2 cache:           \
+    \             128 MiB (256 instances)\nL3 cache:                        256 MiB\
+    \ (8 instances)\nNUMA node(s):                    8\nNUMA node0 CPU(s):      \
+    \         0-31\nNUMA node1 CPU(s):               32-63\nNUMA node2 CPU(s):   \
+    \            64-95\nNUMA node3 CPU(s):               96-127\nNUMA node4 CPU(s):\
+    \               128-159\nNUMA node5 CPU(s):               160-191\nNUMA node6\
+    \ CPU(s):               192-223\nNUMA node7 CPU(s):               224-255\nVulnerability\
+    \ Itlb multihit:     Not affected\nVulnerability L1tf:              Not affected\n\
+    Vulnerability Mds:               Not affected\nVulnerability Meltdown:       \
+    \   Not affected\nVulnerability Spec store bypass: Mitigation; Speculative Store\
+    \ Bypass disabled via prctl\nVulnerability Spectre v1:        Mitigation; __user\
+    \ pointer sanitization\nVulnerability Spectre v2:        Not affected\nVulnerability\
+    \ Srbds:             Not affected\nVulnerability Tsx async abort:   Not affected\n\
+    \nVersions of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n\
+    [pip3] torch==2.9.0+cpu\n[pip3] torch_c_dlpack_ext==0.1.5\n[pip3] torch_npu==2.9.0\n\
+    [pip3] torchaudio==2.9.0\n[pip3] torchvision==0.24.0\n[pip3] transformers==4.57.6\n\
+    [pip3] triton-ascend==3.2.0\n[conda] numpy                                   \
+    \    1.26.4             pypi_0           pypi\n[conda] pyzmq                 \
+    \                      27.1.0             pypi_0           pypi\n[conda] torch\
+    \                                       2.9.0+cpu          pypi_0           pypi\n\
+    [conda] torch-c-dlpack-ext                          0.1.5              pypi_0\
+    \           pypi\n[conda] torch-npu                                   2.9.0  \
+    \            pypi_0           pypi\n[conda] torchaudio                       \
+    \           2.9.0              pypi_0           pypi\n[conda] torchvision    \
+    \                             0.24.0             pypi_0           pypi\n[conda]\
+    \ transformers                                4.57.6             pypi_0      \
+    \     pypi\n[conda] triton-ascend                               3.2.0        \
+    \      pypi_0           pypi\nvLLM Version: 0.17.0\nvLLM Ascend Version: 0.17.0rc1\n\
+    \nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-8.5.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-8.5.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/cann-8.5.0/lib64:/usr/local/Ascend/cann-8.5.0/lib64/plugin/opskernel:/usr/local/Ascend/cann-8.5.0/lib64/plugin/nnengine:/usr/local/Ascend/cann-8.5.0/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/cann-8.5.0/tools/aml/lib64:/usr/local/Ascend/cann-8.5.0/tools/aml/lib64/plugin:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-8.5.0\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-8.5.0\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.3.1                 Version: 25.2.3.1                         \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B3               | OK            | 97.6        46                0\
+    \    / 0             |\n| 0                         | 0000:C1:00.0  | 0      \
+    \     0    / 0          3604 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     910B3               | OK            | 94.8        46                0\
+    \    / 0             |\n| 0                         | 0000:C2:00.0  | 0      \
+    \     0    / 0          3390 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     910B3               | OK            | 96.8        45                0\
+    \    / 0             |\n| 0                         | 0000:81:00.0  | 0      \
+    \     0    / 0          3391 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     910B3               | OK            | 97.7        45                0\
+    \    / 0             |\n| 0                         | 0000:82:00.0  | 0      \
+    \     0    / 0          3390 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     910B3               | OK            | 94.2        50                0\
+    \    / 0             |\n| 0                         | 0000:01:00.0  | 0      \
+    \     0    / 0          3198 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     910B3               | OK            | 95.4        50                0\
+    \    / 0             |\n| 0                         | 0000:02:00.0  | 0      \
+    \     0    / 0          3197 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     910B3               | OK            | 99.6        52                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          3197 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     910B3               | OK            | 96.0        47                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          3197 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | 0       0                 | 3413246       | python                   | 116 \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.5.0\ninnerversion=V100R001C25SPC001B232\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-8.5.0\n</details>\n\n### \U0001F41B\
+    \ Describe the bug\n\n<details>\n</details>\n<summary>\n\nI updated my vllm /\
+    \ vllm-ascend to the 0.17.0 / 0.17.0rc1 and wanted to run speculative decoding\
+    \ method draft_model. I used this example from vllm  [documentation:](https://docs.vllm.ai/en/latest/features/speculative_decoding/draft_model/)\
+    \ \n</summary>\n\n```python\nfrom vllm import LLM, SamplingParams\nprompts = [\"\
+    The future of AI is\"]\nsampling_params = SamplingParams(temperature=0.8, top_p=0.95)\n\
+    \nllm = LLM(\n    model=\"Qwen/Qwen3-8B\",\n    tensor_parallel_size=1,\n    speculative_config={\n\
+    \        \"model\": \"Qwen/Qwen3-0.6B\",\n        \"num_speculative_tokens\":\
+    \ 5,\n        \"method\": \"draft_model\",\n    },\n)\noutputs = llm.generate(prompts,\
+    \ sampling_params)\n\nfor output in outputs:\n    prompt = output.prompt\n   \
+    \ generated_text = output.outputs[0].text\n    print(f\"Prompt: {prompt!r}, Generated\
+    \ text: {generated_text!r}\")\n```\n<summary> \nBut I get this error:\n</summary>\n\
+    \n```bash\nFile \"~/miniconda3/envs/v1lm_env/lib/python3.10/site-packages/vllm_ascend/spec_decodejeagle_proposer.py\"\
+    ,\nself.hidden_states[:num_tokens] = target_hidden_states\nRuntimeError: The expanded\
+    \ size of the tensor (1024) must match the existing size (4096) at non-singleton\
+    \ dimension 1. Target sizes: [5, 1024]. Tensor sizes: [5, 4096]\nline 1008, in\
+    \ set_inputs_first_pass\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In vllm_ascend/spec_decode/eagle_proposer.py, SpecDecodeBaseProposer
+    erroneously inherited from upstream vllm.v1.spec_decode.eagle.EagleProposer instead
+    of SpecDecodeBaseProposer and called super().__init__(vllm_config, device, runner),
+    dropping pass_hidden_states_to_model=False passed by AscendDraftModelProposer.
+    Because EagleProposer.__init__ hardcodes pass_hidden_states_to_model=True, net_num_new_slots_per_request
+    became 0 and needs_extra_input_slots became False, routing draft_model into the
+    EAGLE branch of set_inputs_first_pass() where copying target hidden states [5,
+    4096] into draft buffer [5, 1024] crashed with a shape mismatch. Furthermore,
+    once corrected into needs_extra_input_slots, upstream extend_all_queries_by_N()
+    (vllm/v1/spec_decode/utils.py) updates seq_lens via cad.replace() without updating
+    _seq_lens_cpu, leaving stale CPU sequence lengths for AscendAttentionMetadataBuilder.
+    Fixed in PR #7374 by re-basing AscendSpecDecodeBaseProposer(SpecDecodeBaseProposer)
+    and refreshing new_cad._seq_lens_cpu = new_cad.seq_lens.to(cpu).'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#7374
+  fix_commit: 4b6a559872b93ba8b3a66a2504fae09647c5bd5a
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 7365
+  url: https://github.com/vllm-project/vllm-ascend/issues/7365
+  labels: []
+  created_at: '2026-03-17T06:00:50Z'
+  closed_at: null
+  asof_cutoff_utc: '2026-03-17T06:00:50Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 4e62a2ae15cc
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: model
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#7374
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/7374
+  fixing_pr_merged_at: '2026-04-22T06:05:58Z'
+  fixing_pr_merge_shas:
+  - 4b6a559872b93ba8b3a66a2504fae09647c5bd5a
+  changed_files:
+  - tests/ut/spec_decode/test_eagle_proposer.py
+  - vllm_ascend/spec_decode/dflash_proposer.py
+  - vllm_ascend/spec_decode/draft_proposer.py
+  - vllm_ascend/spec_decode/eagle_proposer.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=model; difficulty=hard(L4); asof_cutoff_utc=2026-03-17T06:00:50Z

@@ -1,0 +1,135 @@
+id: vllm-ascend-8240
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/8240
+input:
+  title: '[Bug][P/D]: Inference Hangs After Enabling Recompute Scheduler'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n### \U0001F41B Describe the bug\nIn the PD separation scenario,\
+    \ the configuration is as follows:\nP Node\n```bash\nvllm serve GLM-w8a8 \\\n\
+    \    --host 0.0.0.0 \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n   \
+    \ --data-parallel-rank $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port\
+    \ $6 \\\n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n \
+    \   --speculative-config '{\"num_speculative_tokens\": 3, \"method\":\"deepseek_mtp\"\
+    }' \\\n    --profiler-config \\\n    '{\"profiler\": \"torch\",\n    \"torch_profiler_dir\"\
+    : \"./vllm_profile\",\n    \"torch_profiler_with_stack\": false}' \\\n    --seed\
+    \ 1024 \\\n    --served-model-name glm-5 \\\n    --max-model-len 133120 \\\n \
+    \   --additional-config '{\"enable_npugraph_ex\": true, \"fuse_muls_add\":true,\"\
+    multistream_overlap_shared_expert\":false,\"recompute_scheduler_enable\" : true,\"\
+    multistream_overlap_shared_expert\": true}' \\\n    --max-num-batched-tokens 4096\
+    \ \\\n    --trust-remote-code \\\n    --max-num-seqs 64 \\\n    --quantization\
+    \ ascend \\\n    --gpu-memory-utilization 0.95 \\\n    --no-enable-prefix-caching\
+    \ \\\n    --enforce-eager \\\n    --enable-auto-tool-choice \\\n    --tool-call-parser\
+    \ glm47 \\\n    --reasoning-parser glm45 \\\n    --kv-transfer-config \\\n   \
+    \ '{\"kv_connector\": \"MooncakeConnectorV1\",\n    \"kv_role\": \"kv_producer\"\
+    ,\n    \"kv_port\": \"30000\",\n    \"engine_id\": \"0\",\n    \"kv_connector_extra_config\"\
+    : {\n                \"use_ascend_direct\": true,\n                \"prefill\"\
+    : {\n                        \"dp_size\": 4,\n                        \"tp_size\"\
+    : 8\n                },\n                \"decode\": {\n                     \
+    \   \"dp_size\": 4,\n                        \"tp_size\": 8\n                }\n\
+    \        }\n    }'\n```\nD Node\n```bash\nvllm serve GLM-w8a8 \\\n    --host 0.0.0.0\
+    \ \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n    --data-parallel-rank\
+    \ $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port $6 \\\
+    \n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n    --speculative-config\
+    \ '{\"num_speculative_tokens\": 3,  \"method\":\"deepseek_mtp\"}' \\\n    --profiler-config\
+    \ \\\n    '{\"profiler\": \"torch\",\n    \"torch_profiler_dir\": \"./vllm_profile\"\
+    ,\n    \"torch_profiler_with_stack\": false}' \\\n    --seed 1024 \\\n    --served-model-name\
+    \ glm-5 \\\n    --max-model-len 150000 \\\n    --max-num-batched-tokens 128 \\\
+    \n    --compilation-config '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\", \"cudagraph_capture_sizes\"\
+    :[4, 8, 12, 16,20,24,28, 32]}' \\\n    --additional-config '{\"enable_npugraph_ex\"\
+    : true, \"fuse_muls_add\":true,\"multistream_overlap_shared_expert\":false,\"\
+    recompute_scheduler_enable\": true,\"multistream_overlap_shared_expert\": true}'\
+    \ \\\n    --trust-remote-code \\\n    --max-num-seqs 32 \\\n    --gpu-memory-utilization\
+    \ 0.92 \\\n    --async-scheduling \\\n    --no-enable-prefix-caching \\\n    --quantization\
+    \ ascend \\\n    --enable-auto-tool-choice \\\n    --tool-call-parser glm47 \\\
+    \n    --reasoning-parser glm45 \\\n    --kv-transfer-config \\\n    '{\"kv_connector\"\
+    : \"MooncakeConnectorV1\",\n    \"kv_role\": \"kv_consumer\",\n    \"kv_port\"\
+    : \"30100\",\n    \"engine_id\": \"1\",\n    \"kv_connector_extra_config\": {\n\
+    \                \"use_ascend_direct\": true,\n                \"prefill\": {\n\
+    \                        \"dp_size\": 4,\n                        \"tp_size\"\
+    : 8\n                },\n                \"decode\": {\n                     \
+    \   \"dp_size\": 4,\n                        \"tp_size\": 8\n                }\n\
+    \        }\n    }'\n```\nBatchsize 32, short sequences, during inference, the\
+    \ D instance hangs and the service crashes:\n```bash\nERROR 04-11 10:20:18 [core.py:1101]\
+    \ File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\", line 84,\
+    \ in result\n    return super().result()\n^^^^^^^^^^^^^^^^^^^^^^^^^\nERROR 04-11\
+    \ 10:20:18 [core.py:1101] File \"/usr/local/python3.11.4/lib/python3.11/concurrent/futures/_base.py\"\
+    , line 449, in result\n    return self._get_result()\n^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    ERROR 04-11 10:20:18 [core.py:1101] File \"/usr/local/python3.11.4/lib/python3.11/concurrent/futures/_base.py\"\
+    , line 401, in _get_result\n    raise self._exception\nERROR 04-11 10:20:18 [core.py:1101]\
+    \ File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\", line 88,\
+    \ in wait_for_response\n    response = self.aggregate(get_response())\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    ERROR 04-11 10:20:18 [core.py:1101] File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 378, in get_response\n    raise TimeoutError(f\"RPC call to {method} timed\
+    \ out.\") from e\nTimeoutError: RPC call to sample_tokens timed out.\n```"
+  title_spoiler_risk: true
+expected:
+  resolution: 'On a P/D Decode MoE deployment with DP=4, TP=8, EP=32, mtp=3, max_num_seqs=32,
+    max_num_batched_tokens=128, cudagraph_capture_sizes=[4..32], and recompute_scheduler_enable=True,
+    set_mc2_tokens_capacity() (vllm_ascend/ascend_forward_context.py) caps _mc2_tokens_capacity
+    at max_cudagraph_capture_size=32. In should_skip_allreduce_across_dp_group() (vllm_ascend/utils.py),
+    potential_max_tokens was set solely to max_cudagraph_capture_size (32), so needs_mc2(32)
+    evaluated True and caused NPUModelRunner (model_runner_v1.py) to skip cross-DP
+    CPU dist.all_reduce token-count synchronization. Because an actual decode batch
+    can reach min(max_num_batched_tokens, max_num_seqs * (1 + mtp)) = 128 tokens (>
+    32), some DP ranks exceed _mc2_tokens_capacity and select AllToAll/AllGather in
+    select_moe_comm_method() while other DP ranks with <= 32 tokens select MC2, causing
+    an HCCL collective mismatch hang surfacing as TimeoutError in sample_tokens. Fixed
+    by PRs #8227/#8252 setting potential_max_tokens = max(max_cudagraph_capture_size,
+    min(max_num_batched_tokens, max_num_seqs * uniform_decode_query_len)).'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#8227
+  fix_commit: 5750be95c219458a7cdfb813000fd35611bd2c4d
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8240
+  url: https://github.com/vllm-project/vllm-ascend/issues/8240
+  labels: []
+  created_at: '2026-04-14T08:46:35Z'
+  closed_at: null
+  asof_cutoff_utc: '2026-04-14T08:46:35Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 02a50c5d30a2
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8227
+  - vllm-project/vllm-ascend#8252
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/8227
+  - https://github.com/vllm-project/vllm-ascend/pull/8252
+  fixing_pr_merged_at: '2026-04-14T14:00:11Z'
+  fixing_pr_merge_shas:
+  - 5750be95c219458a7cdfb813000fd35611bd2c4d
+  - 70713c3fd4693f0a861a3d0b84a96517dced614f
+  changed_files:
+  - vllm_ascend/utils.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L5); asof_cutoff_utc=2026-04-14T08:46:35Z

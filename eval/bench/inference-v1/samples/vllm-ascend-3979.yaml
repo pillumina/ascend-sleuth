@@ -1,0 +1,80 @@
+id: vllm-ascend-3979
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/3979
+input:
+  title: '[Bug]: 推理后在openai格式请求中使用guided参数访问推理服务时会导致vllm崩溃'
+  body: "### Your current environment\n\nvllm-ascend版本:0.11.0\n运行模型qwq-32b-w8a8 (经测，其他模型有同样问题）\n\
+    硬件：Atlas 800I A2 推理版\n\n### \U0001F41B Describe the bug\n\n在推理完成后，使用“[结构化输出指南](https://vllm-ascend.readthedocs.io/zh-cn/latest/user_guide/feature_guide/structured_output.html)”中的请求脚本时会导致vllm服务端报错，然后服务中断。\n\
+    from openai import OpenAI\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\"\
+    ,\n    api_key=\"-\",\n)\n\ncompletion = client.chat.completions.create(\n   \
+    \ model=\"Qwen/Qwen2.5-3B-Instruct\",\n    messages=[\n        {\"role\": \"user\"\
+    , \"content\": \"Classify this sentiment: vLLM is wonderful!\"}\n    ],\n    extra_body={\"\
+    guided_choice\": [\"positive\", \"negative\"]},\n)\nprint(completion.choices[0].message.content)\n\
+    \n\n测试将extra_body这一行参数去掉后不会有问题。\n\n服务端报错如下：\n[结构化输出报错.txt](https://github.com/user-attachments/files/23331008/default.txt)"
+  title_spoiler_risk: false
+expected:
+  resolution: 'PR #2894 added an interception block in `vllm_ascend/platform.py` (`NPUPlatform.check_and_update_config`)
+    that silently forced `ascend_scheduler_config.enabled = True` for non-MLA LLMs
+    whenever `structured_outputs_config.backend == ''auto''` (the default) in order
+    to work around slow chunked-prefill kernels. Because `AscendScheduler` lacked
+    full compatibility with vLLM V1''s structured outputs / guided decoding state
+    machine, any OpenAI structured-output request crashed the engine. Reverted in
+    PR #3967 (`a1558b99c`) to restore vLLM''s default scheduler behavior.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#3967
+  fix_commit: a1558b99c2a0f8202fb453b0a7e8d8f7a6176733
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 3979
+  url: https://github.com/vllm-project/vllm-ascend/issues/3979
+  labels:
+  - bug
+  created_at: '2025-11-04T11:35:20Z'
+  closed_at: '2025-12-15T08:09:54Z'
+  asof_cutoff_utc: '2025-11-04T11:35:20Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 5f08e0720863
+    vllm-project/vllm: 03c4c4aa9deb
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: runtime
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#3967
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/3967
+  fixing_pr_merged_at: '2025-11-10T09:48:57Z'
+  fixing_pr_merge_shas:
+  - a1558b99c2a0f8202fb453b0a7e8d8f7a6176733
+  changed_files:
+  - tests/ut/test_platform.py
+  - vllm_ascend/platform.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=runtime; difficulty=hard(L4); asof_cutoff_utc=2025-11-04T11:35:20Z

@@ -1,0 +1,132 @@
+id: vllm-ascend-1170
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/1170
+input:
+  title: '[Bug]:DP Crash, After first request, process is crash, ''DPEngineCoreProc''
+    object has no attribute ''dp_rank'''
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n\n### \U0001F41B Describe the bug\n\nvllm tag v0.9.1  \nvllm-ascend\
+    \ main 7bdc606677705d072c1dc45f050a3c3471d6d379 \n\nvllm serve DeepSeek-V2-Lite\
+    \ --trust-remote-code --max-model-len=4096 --gpu-memory-utilization=0.95 --data-parallel-size\
+    \ 2 --data-parallel-size-local 2 --block_size 128 --enforce-eager\n\nvllm commit：https://github.com/vllm-project/vllm/pull/18502\n\
+    #940 is not correct \n\nAfter first request, process is crash . Error:\n```\n\
+    ....INFO:     127.0.0.1:51658 - \"POST /v1/completions HTTP/1.1\" 200 OK\nINFO\
+    \ 06-11 11:46:37 [loggers.py:118] Engine 000: Avg prompt throughput: 1.9 tokens/s,\
+    \ Avg generation throughput: 10.3 tokens/s, Running: 0 reqs, Waiting: 0 reqs,\
+    \ GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%\nINFO 06-11 11:46:37 [loggers.py:118]\
+    \ Engine 001: Avg prompt throughput: 1.5 tokens/s, Avg generation throughput:\
+    \ 10.0 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, Prefix\
+    \ cache hit rate: 0.0%\n(EngineCore_0 pid=2651) ERROR 06-11 11:46:39 [core.py:517]\
+    \ EngineCore encountered a fatal error.\n(EngineCore_0 pid=2651) ERROR 06-11 11:46:39\
+    \ [core.py:517] Traceback (most recent call last):\n(EngineCore_0 pid=2651) ERROR\
+    \ 06-11 11:46:39 [core.py:517]   File \"/home/<USER>/project/opensource/vllm/vllm/v1/engine/core.py\"\
+    , line 508, in run_engine_core\n(EngineCore_1 pid=2655) ERROR 06-11 11:46:39 [core.py:517]\
+    \ EngineCore encountered a fatal error.\n(EngineCore_0 pid=2651) ERROR 06-11 11:46:39\
+    \ [core.py:517]     engine_core.run_busy_loop()\n(EngineCore_1 pid=2655) ERROR\
+    \ 06-11 11:46:39 [core.py:517] Traceback (most recent call last):\n(EngineCore_0\
+    \ pid=2651) ERROR 06-11 11:46:39 [core.py:517]   File \"/home/<USER>/project/opensource/vllm/vllm/v1/engine/core.py\"\
+    , line 876, in run_busy_loop\n(EngineCore_1 pid=2655) ERROR 06-11 11:46:39 [core.py:517]\
+    \   File \"/home/<USER>/project/opensource/vllm/vllm/v1/engine/core.py\", line\
+    \ 508, in run_engine_core\n(EngineCore_0 pid=2651) ERROR 06-11 11:46:39 [core.py:517]\
+    \     if self.dp_rank == 0:\n(EngineCore_1 pid=2655) ERROR 06-11 11:46:39 [core.py:517]\
+    \     engine_core.run_busy_loop()\n(EngineCore_0 pid=2651) ERROR 06-11 11:46:39\
+    \ [core.py:517] AttributeError: 'DPEngineCoreProc' object has no attribute 'dp_rank'\n\
+    (EngineCore_1 pid=2655) ERROR 06-11 11:46:39 [core.py:517]   File \"/home/<USER>/project/opensource/vllm/vllm/v1/engine/core.py\"\
+    , line 876, in run_busy_loop\n(EngineCore_1 pid=2655) ERROR 06-11 11:46:39 [core.py:517]\
+    \     if self.dp_rank == 0:\n(EngineCore_1 pid=2655) ERROR 06-11 11:46:39 [core.py:517]\
+    \ AttributeError: 'DPEngineCoreProc' object has no attribute 'dp_rank'\nERROR\
+    \ 06-11 11:46:39 [async_llm.py:420] AsyncLLM output_handler failed.\nERROR 06-11\
+    \ 11:46:39 [async_llm.py:420] Traceback (most recent call last):\nERROR 06-11\
+    \ 11:46:39 [async_llm.py:420]   File \"/home/<USER>/project/opensource/vllm/vllm/v1/engine/async_llm.py\"\
+    , line 379, in output_handler\nERROR 06-11 11:46:39 [async_llm.py:420]     outputs\
+    \ = await engine_core.get_output_async()\nERROR 06-11 11:46:39 [async_llm.py:420]\
+    \   File \"/home/<USER>/project/opensource/vllm/vllm/v1/engine/core_client.py\"\
+    , line 790, in get_output_async\nERROR 06-11 11:46:39 [async_llm.py:420]     raise\
+    \ self._format_exception(outputs) from None\nERROR 06-11 11:46:39 [async_llm.py:420]\
+    \ vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue.\
+    \ See stack trace (above) for the root cause.\nINFO 06-11 11:46:39 [launcher.py:80]\
+    \ Shutting down FastAPI HTTP server.\n/usr/local/python3.10.17/lib/python3.10/multiprocessing/resource_tracker.py:224:\
+    \ UserWarning: resource_tracker: There appear to be 1 leaked shared_memory objects\
+    \ to clean up at shutdown\n  warnings.warn('resource_tracker: There appear to\
+    \ be %d '\nINFO 06-11 11:46:40 [coordinator.py:128] DP Coordinator process exiting\n\
+    /usr/local/python3.10.17/lib/python3.10/multiprocessing/resource_tracker.py:224:\
+    \ UserWarning: resource_tracker: There appear to be 1 leaked shared_memory objects\
+    \ to clean up at shutdown\n  warnings.warn('resource_tracker: There appear to\
+    \ be %d '\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Data-parallel serving crashed after the first request with `AttributeError:
+    ''DPEngineCoreProc'' object has no attribute ''dp_rank''` because `vllm-ascend`
+    monkey-patched `DPEngineCoreProc._init_data_parallel` in `patch_distributed.py`
+    and omitted setting `self.dp_rank` after upstream vLLM refactored DP rank initialization.
+    Fixed in vllm-project/vllm-ascend#1235 (`vllm_ascend/patch/platform/patch_common/patch_distributed.py`,
+    `vllm_ascend/patch/__init__.py`, `vllm_ascend/worker/worker_v1.py`): remove the
+    stale `_init_data_parallel` monkey-patch and align DP rank/device setup with upstream
+    vLLM.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#1235
+  fix_commit: 96fa7ff63b6866d1a13f821d7005eebbb1914183
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1170
+  url: https://github.com/vllm-project/vllm-ascend/issues/1170
+  labels:
+  - bug
+  - module:dp
+  created_at: '2025-06-11T07:22:19Z'
+  closed_at: '2025-06-16T15:09:54Z'
+  asof_cutoff_utc: '2025-06-11T07:22:19Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: e46dc142bf11
+  root_cause_axis: dist
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1235
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/1235
+  fixing_pr_merged_at: '2025-06-16T15:09:53Z'
+  changed_files:
+  - .github/workflows/accuracy_test.yaml
+  - .github/workflows/image_openeuler.yml
+  - .github/workflows/image_ubuntu.yml
+  - .github/workflows/nightly_benchmarks.yaml
+  - .github/workflows/vllm_ascend_test.yaml
+  - .github/workflows/vllm_ascend_test_long_term.yaml
+  - .github/workflows/vllm_ascend_test_pd.yaml
+  - Dockerfile
+  - Dockerfile.openEuler
+  - README.md
+  - README.zh.md
+  - docs/source/installation.md
+  - pyproject.toml
+  - requirements.txt
+  - setup.py
+  - tests/multicard/test_data_parallel.py
+  - vllm_ascend/patch/__init__.py
+  - vllm_ascend/patch/platform/patch_common/patch_distributed.py
+  - vllm_ascend/worker/worker_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions:
+  - home_username
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=dist; difficulty=medium; asof_cutoff_utc=2025-06-11T07:22:19Z

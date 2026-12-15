@@ -1,0 +1,101 @@
+id: vllm-ascend-9694
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9694
+input:
+  title: '[Bug]: qwen2.5 32b 0.18.0相较于0.11.0劣化20%'
+  body: "### Your current environment\n\n目前v0.11.0标准配套qwen2.5 32b吞吐601，0.18.0 release分支吞吐502，劣化20%。然后对比发现，0.11.0使用的是pa，0.18.0使用的是fia，把0.18.0的fia换成pa后，吞吐是557，提升10%，但是还是到不了0.11.0的601\n\
+    A+X\n\nv0.11.0:\nvllm vllm-ascend都是v0.11.0tag分支\ncann 8.3.RC2\n\nv0.18.0:\nvllm\
+    \ vllm-ascend都是releases/v0.18.0分支\ncann 9.0.0b160\n\n服务端：\nexport VLLM_USE_V1=1\n\
+    export HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport VLLM_ASCEND_ENABLE_NZ=0\nexport\
+    \ ASCEND_RT_VISIBLE_DEVICES=12,13,14,15\npython3 -m vllm.entrypoints.openai.api_server\
+    \ \\\n    --model=\"/data/weights/Qwen2.5-32B\" \\\n    --served-model-name auto\
+    \ \\\n    --max-num-seqs 48 \\\n    --max-model-len 22528 \\\n    --trust-remote-code\
+    \ \\\n    --distributed_executor_backend=mp \\\n    --tensor-parallel-size 4 \\\
+    \n    --port 6388 \\\n    --generation-config vllm \\\n    --compilation_config\
+    \ '{\"cudagraph_capture_sizes\":[4,8,12,24,48]}' \\\n\n客户端：\n TOKENIZER_MODEL=\"\
+    /data/weights/Qwen2.5-32B\"\n vllm bench serve \\\n      --backend vllm \\\n \
+    \     --trust-remote-code \\\n      --model \"\" \\\n      --tokenizer $TOKENIZER_MODEL\
+    \ \\\n      --dataset-name random \\\n      --random-input-len 2048 \\\n     \
+    \ --random-output-len 20480 \\\n      --ignore-eos \\\n      --num-prompts 24\
+    \ \\\n      --max-concurrency 24 \\\n      --request-rate 0.7 \\\n      --metric-percentiles\
+    \ \"50,90,99\" \\\n      --base-url http://localhost:6388 \\\n\n注：torch torch_npu\
+    \ ta都是按照requirements.txt 安装\n\n### \U0001F41B Describe the bug\n\n目前v0.11.0标准配套qwen2.5\
+    \ 32b吞吐601，0.18.0 release分支吞吐502，劣化20%。然后对比发现，0.11.0使用的是pa，0.18.0使用的是fia，把0.18.0的fia换成pa后，吞吐是557，提升10%，但是还是到不了0.11.0的601"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In `vllm_ascend/attention/attention_v1.py`, the decode-stage FIA call
+    (`npu_fused_infer_attention_score`) unconditionally passed a non-None `atten_mask`
+    and `sparse_mode=3` even when `attn_state == AscendAttentionState.DecodeOnly`,
+    across both the eager/`PIECEWISE` path (actually exercised by the reported issue''s
+    default `PIECEWISE` `--compilation_config`, `attention_v1.py:830` in `releases/v0.18.0`)
+    and the `FULL` ACLGraph replay/update path (`graph_task_update_begin`), forcing
+    FIA into a much slower masked decode kernel instead of unmasked decode (`atten_mask=None,
+    sparse_mode=0`). Fixed on `releases/v0.18.0` in `vllm-ascend#10302` (`57cbc0528e`,
+    covering both eager/`PIECEWISE` and `FULL` replay) and re-landed cleanly on `main`
+    in `vllm-ascend#17682` (`ed9cb57586`, keeping prefill, sliding-window, and spec-decode
+    masked; an earlier main port `#11266` was reverted by `#12605` for Gemma4 sliding-window/capture-replay
+    accuracy regression). Note `PR #9025` (`894798ba4d`, removing redundant `PIECEWISE`
+    sync) also explains a secondary share of the `v0.18.0` vs `v0.11.0` gap.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#17682
+  fix_commit: ed9cb5758671dc40ebeab3d6ce1a969699e30273
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9694
+  url: https://github.com/vllm-project/vllm-ascend/issues/9694
+  labels: []
+  created_at: '2026-05-29T03:38:06Z'
+  closed_at: null
+  asof_cutoff_utc: '2026-05-29T03:38:06Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 5122556f7238
+    vllm-project/vllm: 96367093722a
+    Ascend/op-plugin: 47c86d0563d8
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - Ascend/op-plugin
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10302
+  - vllm-project/vllm-ascend#17682
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10302
+  - https://github.com/vllm-project/vllm-ascend/pull/17682
+  fixing_pr_merged_at: '2026-06-22T08:58:39Z'
+  fixing_pr_merge_shas:
+  - 57cbc0528eafb3e4c25099f7ef9de9e54af3e2de
+  - ed9cb5758671dc40ebeab3d6ce1a969699e30273
+  changed_files:
+  - release_notes/fragments/17682.yaml
+  - tests/ut/attention/test_attention_v1.py
+  - tests/ut/attention/test_fia_non_pa_inputs.py
+  - vllm_ascend/attention/attention_v1.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L4); asof_cutoff_utc=2026-05-29T03:38:06Z

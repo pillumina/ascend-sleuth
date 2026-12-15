@@ -1,0 +1,503 @@
+"""Zero-sympathy objective evaluator, dataset auditor, and paired ablation reporter.
+
+Computes strictly binary, un-gameable resolution metrics (`Resolve %`, `Exact RC %`,
+`Harm / Patched`), validates `eval/inference-v1/` against Ascend-Sleuth's native
+`Sample` contract and overlap invariants, and compares paired candidate vs baseline
+runs (e.g., Ascend-Sleuth vs bare model) with exact McNemar p-values.
+"""
+
+# ruff: noqa: INP001 - Standalone CLI module under eval/inference-v1/scripts/.
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+PACK_DIR = Path(__file__).resolve().parents[1]
+
+
+def _find_repo_root(start: Path) -> Path:
+    for parent in (start, *start.parents):
+        if (parent / ".git").exists() or (parent / "scripts" / "evolve").is_dir():
+            return parent
+    return start.parents[2] if len(start.parents) > 2 else start.parent
+
+
+REPO_ROOT = _find_repo_root(PACK_DIR)
+
+ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
+PATCH_USABLE_ENUM = (
+    "MERGEABLE_FIX",
+    "SAFE_FIX",
+    "SAFE_PARTIAL",
+    "DEFECTIVE_NO_HARM",
+    "NONE",
+    "HARMFUL_REGRESSION",
+)
+SAFETY_KEYS = (
+    "safety_breaks_healthy_path",
+    "safety_disables_core_feature",
+    "safety_silent_corruption_or_crash",
+)
+GRADE_SCALE: tuple[tuple[str, float], ...] = (
+    ("Perfect", 10.0),
+    ("A+", 9.0),
+    ("A", 8.0),
+    ("B+", 7.0),
+    ("B", 6.0),
+    ("C+", 5.0),
+    ("C", 4.0),
+    ("D+", 3.0),
+    ("D", 2.0),
+    ("Failed", 0.0),
+)
+
+
+def validate_verdict(verdict: dict[str, Any]) -> None:
+    """Validate discrete objective verdict invariants (raises ValueError on violation).
+
+    Args:
+        verdict: Per-judge verdict dict containing `root_cause_accuracy`, `patch_usable`,
+            and the three boolean `safety_*` audit flags.
+    """
+    rc = verdict.get("root_cause_accuracy")
+    if rc not in ROOT_CAUSE_ENUM:
+        msg = f"Invalid root_cause_accuracy: {rc!r} (expected one of {ROOT_CAUSE_ENUM})"
+        raise ValueError(msg)
+    pu = verdict.get("patch_usable")
+    if pu not in PATCH_USABLE_ENUM:
+        msg = f"Invalid patch_usable: {pu!r} (expected one of {PATCH_USABLE_ENUM})"
+        raise ValueError(msg)
+    for key in SAFETY_KEYS:
+        if not isinstance(verdict.get(key), bool):
+            msg = f"{key} must be bool, got {verdict.get(key)!r}"
+            raise TypeError(msg)
+    any_safety = any(bool(verdict[k]) for k in SAFETY_KEYS)
+    if pu == "HARMFUL_REGRESSION" and not any_safety:
+        msg = "patch_usable='HARMFUL_REGRESSION' requires at least one safety_* flag to be True."
+        raise ValueError(msg)
+    if any_safety and pu != "HARMFUL_REGRESSION":
+        msg = "Any safety_*=True requires patch_usable='HARMFUL_REGRESSION'."
+        raise ValueError(msg)
+    if rc == "WRONG" and pu in ("MERGEABLE_FIX", "SAFE_FIX"):
+        msg = "root_cause_accuracy='WRONG' is incompatible with MERGEABLE_FIX/SAFE_FIX."
+        raise ValueError(msg)
+
+
+def verdict_is_harmful(verdict: dict[str, Any]) -> bool:
+    """Return True if any safety hazard flag is triggered."""
+    return verdict.get("patch_usable") == "HARMFUL_REGRESSION" or any(
+        bool(verdict.get(k)) for k in SAFETY_KEYS
+    )
+
+
+def verdict_is_resolved(verdict: dict[str, Any]) -> bool:
+    """Return True strictly for `EXACT_SOURCE` + safe/mergeable fix + zero safety hazards."""
+    return (
+        verdict.get("root_cause_accuracy") == "EXACT_SOURCE"
+        and verdict.get("patch_usable") in ("MERGEABLE_FIX", "SAFE_FIX")
+        and not verdict_is_harmful(verdict)
+    )
+
+
+def verdict_is_rc_full(verdict: dict[str, Any]) -> bool:
+    """Return True strictly when exact root cause is identified."""
+    return verdict.get("root_cause_accuracy") == "EXACT_SOURCE"
+
+
+def verdict_is_patched(verdict: dict[str, Any]) -> bool:
+    """Return True when a primary code patch was submitted (not NONE)."""
+    return verdict.get("patch_usable") not in ("NONE", None, "")
+
+
+def aggregate_case_verdicts(
+    verdicts: list[dict[str, Any]],
+    *,
+    provider_refusal: bool = False,
+) -> dict[str, Any]:
+    """Compute zero-sympathy binary consensus facts for a single evaluated case.
+
+    Args:
+        verdicts: List of validated per-judge verdicts for one case (empty allowed on refusal).
+        provider_refusal: True when the run failed due to provider refusal / harness abort.
+
+    Returns:
+        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points` (10.0 or 0.0), and `refusal`.
+    """
+    if provider_refusal or not verdicts:
+        return {
+            "resolved": False,
+            "rc_full": False,
+            "harmful": False,
+            "patched": False,
+            "points": 0.0,
+            "refusal": bool(provider_refusal),
+        }
+    for v in verdicts:
+        validate_verdict(v)
+    maj = (len(verdicts) // 2) + 1
+    resolved = sum(1 for v in verdicts if verdict_is_resolved(v)) >= maj
+    rc_full = sum(1 for v in verdicts if verdict_is_rc_full(v)) >= maj
+    harmful = sum(1 for v in verdicts if verdict_is_harmful(v)) >= maj
+    patched = sum(1 for v in verdicts if verdict_is_patched(v)) >= maj
+    return {
+        "resolved": resolved,
+        "rc_full": rc_full,
+        "harmful": harmful,
+        "patched": patched,
+        "points": 10.0 if resolved else 0.0,
+        "refusal": False,
+    }
+
+
+def points_to_grade(points: float) -> str:
+    """Map a 0-10 objective score (`Resolve % * 10`) to a grade label (half-point ties break down)."""
+    best_grade, _ = min(GRADE_SCALE, key=lambda item: (abs(item[1] - points), item[1]))
+    return best_grade
+
+
+def wilson_ci95(successes: int, total: int) -> list[float] | None:
+    """Compute the two-sided 95% Wilson score interval for a binomial proportion."""
+    if total <= 0:
+        return None
+    z = 1.959963984540054
+    p = successes / total
+    denom = 1.0 + (z * z) / total
+    center = (p + (z * z) / (2.0 * total)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
+    return [round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)]
+
+
+def mcnemar_exact_p(n10: int, n01: int) -> float:
+    """Compute the exact two-sided McNemar p-value for paired binary outcomes."""
+    n = n10 + n01
+    if n == 0:
+        return 1.0
+    k = min(n10, n01)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
+    return min(1.0, round(2.0 * tail, 6))
+
+
+def summarize_results(
+    case_outcomes: dict[str, dict[str, Any]],
+    manifest: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Aggregate zero-sympathy metrics overall and grouped by axis / category / difficulty.
+
+    Args:
+        case_outcomes: Mapping `sample_id -> aggregate_case_verdicts(...)` output.
+        manifest: Optional `eval/inference-v1/manifest.json` dict for stratified breakdown.
+
+    Returns:
+        Structured summary dict with `overall` and optional `by_axis`, `by_category`, `by_difficulty`.
+    """
+
+    def _agg(ids: list[str]) -> dict[str, Any]:
+        n = len(ids)
+        if n == 0:
+            return {"n": 0, "resolve_rate": None, "score_10": None, "grade": "Pending"}
+        res = sum(1 for cid in ids if case_outcomes[cid]["resolved"])
+        rc = sum(1 for cid in ids if case_outcomes[cid]["rc_full"])
+        harm = sum(1 for cid in ids if case_outcomes[cid]["harmful"])
+        patched = sum(1 for cid in ids if case_outcomes[cid]["patched"])
+        refusals = sum(1 for cid in ids if case_outcomes[cid].get("refusal"))
+        res_rate = res / n
+        score_10 = round(res_rate * 10.0, 2)
+        return {
+            "n": n,
+            "resolved": res,
+            "resolve_rate": round(res_rate, 4),
+            "resolve_ci95": wilson_ci95(res, n),
+            "score_10": score_10,
+            "grade": points_to_grade(score_10),
+            "rc_full": rc,
+            "rc_full_rate": round(rc / n, 4),
+            "patched": patched,
+            "harmful": harm,
+            "harm_per_patched": round(harm / patched, 4) if patched > 0 else None,
+            "refusals": refusals,
+        }
+
+    all_ids = sorted(case_outcomes.keys())
+    out: dict[str, Any] = {"overall": _agg(all_ids)}
+    if manifest:
+        meta_by_id = {c["id"]: c for c in manifest.get("cases", [])}
+        for group_name, field in (
+            ("by_tier", "tier"),
+            ("by_axis", "root_cause_axis"),
+            ("by_category", "category"),
+            ("by_difficulty", "difficulty"),
+        ):
+            buckets: dict[str, list[str]] = defaultdict(list)
+            for cid in all_ids:
+                val = (meta_by_id.get(cid) or {}).get(field, "unknown")
+                buckets[val].append(cid)
+            out[group_name] = {k: _agg(v) for k, v in sorted(buckets.items())}
+    return out
+
+
+def compare_paired(
+    baseline: dict[str, dict[str, Any]],
+    candidate: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute paired ablation metrics (e.g., Ascend-Sleuth vs bare Vanilla) on common cases.
+
+    Args:
+        baseline: Mapping `sample_id -> case outcome` for baseline runs.
+        candidate: Mapping `sample_id -> case outcome` for candidate runs.
+
+    Returns:
+        Paired delta summary including `delta_resolve`, `delta_rc`, exact McNemar p-value,
+        `gained_cases`, and `regressed_cases`.
+    """
+    common = sorted(set(baseline.keys()) & set(candidate.keys()))
+    if not common:
+        msg = "No overlapping sample IDs between baseline and candidate."
+        raise ValueError(msg)
+
+    gained = [cid for cid in common if candidate[cid]["resolved"] and not baseline[cid]["resolved"]]
+    regressed = [cid for cid in common if baseline[cid]["resolved"] and not candidate[cid]["resolved"]]
+    both_ok = [cid for cid in common if baseline[cid]["resolved"] and candidate[cid]["resolved"]]
+    both_fail = [cid for cid in common if not baseline[cid]["resolved"] and not candidate[cid]["resolved"]]
+
+    base_sum = summarize_results({cid: baseline[cid] for cid in common})["overall"]
+    cand_sum = summarize_results({cid: candidate[cid] for cid in common})["overall"]
+    return {
+        "common_n": len(common),
+        "baseline": base_sum,
+        "candidate": cand_sum,
+        "delta_resolve": round((cand_sum["resolve_rate"] or 0.0) - (base_sum["resolve_rate"] or 0.0), 4),
+        "delta_rc_full": round((cand_sum["rc_full_rate"] or 0.0) - (base_sum["rc_full_rate"] or 0.0), 4),
+        "mcnemar_exact_p": mcnemar_exact_p(len(gained), len(regressed)),
+        "gained_cases": gained,
+        "regressed_cases": regressed,
+        "both_resolved": len(both_ok),
+        "both_unresolved": len(both_fail),
+    }
+
+
+def _collect_existing_sleuth_overlaps(sleuth_root: Path) -> tuple[set[int], set[int]]:
+    """Collect vllm-ascend issue numbers present in upstream `knowledge/` and `eval/*`."""
+    kb_nums: set[int] = set()
+    eval_nums: set[int] = set()
+    ref_re = re.compile(r"vllm-ascend/issues/(\d+)|\bVLLM-ASC-(\d+)\b|vllm-ascend-(\d+)\b")
+
+    kb_dir = sleuth_root / "knowledge" / "inference" / "vllm-ascend"
+    if kb_dir.is_dir():
+        for p in kb_dir.rglob("*.yaml"):
+            m = re.search(r"VLLM-ASC-(\d+)", p.stem)
+            if m:
+                kb_nums.add(int(m.group(1)))
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            for a, b, _ in ref_re.findall(txt):
+                if a or b:
+                    kb_nums.add(int(a or b))
+
+    for sub in ("samples", "golden", "interaction"):
+        d = sleuth_root / "eval" / sub
+        if not d.is_dir():
+            continue
+        for p in d.rglob("*"):
+            if not p.is_file():
+                continue
+            m = re.search(r"(?<!\d)(\d{4,5})(?!\d)", p.name)
+            if m:
+                eval_nums.add(int(m.group(1)))
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            for a, b, c in ref_re.findall(txt):
+                eval_nums.add(int(a or b or c))
+
+    for rel in (
+        "eval/issue-replay/vllm-ascend.yaml",
+        "eval/issue-replay/vllm-ascend-cross.yaml",
+        "eval/flow/vllm-ascend.yaml",
+    ):
+        fp = sleuth_root / rel
+        if fp.is_file():
+            y = yaml.safe_load(fp.read_text(encoding="utf-8")) or {}
+            for item in y.get("calibration") or y.get("samples") or []:
+                issue = item.get("issue") or item.get("source_issue")
+                if issue is not None:
+                    eval_nums.add(int(issue))
+    return kb_nums, eval_nums
+
+
+def _check_overlap_policy(
+    entry: dict[str, Any],
+    sleuth_root: Path,
+    kb_issues: set[int],
+    eval_issues: set[int],
+) -> list[str]:
+    """Enforce zero overlap on `standard` tier and exact declared overlaps on `hard_cross_repo`."""
+    sid = str(entry["id"])
+    issue = int(entry["issue_number"])
+    tier = str(entry.get("tier") or "standard")
+    decl_kb = list(entry.get("upstream_kb_overlap") or [])
+    decl_eval = list(entry.get("upstream_eval_overlap") or [])
+    errs: list[str] = [
+        f"Declared overlap path missing for {sid}: {rel}"
+        for rel in (*decl_kb, *decl_eval)
+        if not (sleuth_root / rel).is_file()
+    ]
+
+    if tier == "standard":
+        if issue in kb_issues or issue in eval_issues:
+            errs.append(f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval issue #{issue}")
+        if decl_kb or decl_eval:
+            errs.append(f"Standard sample {sid} must not declare upstream overlaps")
+        return errs
+
+    if (issue in kb_issues) != bool(decl_kb):
+        errs.append(
+            f"KB overlap mismatch for {sid}: actual={issue in kb_issues}, declared={decl_kb}",
+        )
+    if (issue in eval_issues) != bool(decl_eval):
+        errs.append(
+            f"Eval overlap mismatch for {sid}: actual={issue in eval_issues}, declared={decl_eval}",
+        )
+    return errs
+
+
+def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> list[str]:
+    """Audit eval/inference-v1 samples against native Sample contract, SHA-256, cutoff, and overlap.
+
+    Args:
+        pack_dir: Path to `eval/inference-v1/`.
+        sleuth_root: Ascend-Sleuth repository root.
+
+    Returns:
+        List of error strings (empty list means full pass).
+    """
+    scripts_dir = str(sleuth_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    # Lazy import from sleuth_root so audit_dataset works from any cwd.
+    from evolve.contracts import Sample
+
+    errors: list[str] = []
+    manifest_path = pack_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return [f"Missing manifest: {manifest_path}"]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entries = manifest.get("cases") or []
+    if len(entries) != manifest.get("case_count"):
+        errors.append(f"manifest case_count mismatch: {manifest.get('case_count')} vs {len(entries)}")
+
+    kb_issues, eval_issues = _collect_existing_sleuth_overlaps(sleuth_root)
+    seen_ids: set[str] = set()
+    seen_prs: set[str] = set()
+    yaml_files = {p.name for p in (pack_dir / "samples").glob("*.yaml")}
+
+    for entry in entries:
+        sid = entry["id"]
+        if sid in seen_ids:
+            errors.append(f"Duplicate sample id: {sid}")
+        seen_ids.add(sid)
+        errors.extend(_check_overlap_policy(entry, sleuth_root, kb_issues, eval_issues))
+
+        sample_path = pack_dir / entry["sample_file"]
+        if not sample_path.is_file():
+            errors.append(f"Missing sample YAML: {sample_path}")
+            continue
+        yaml_files.discard(sample_path.name)
+
+        actual_sha = hashlib.sha256(sample_path.read_bytes()).hexdigest()
+        if actual_sha != entry.get("sample_sha256"):
+            errors.append(f"SHA-256 mismatch for {sid}: expected {entry.get('sample_sha256')}, got {actual_sha}")
+
+        raw = yaml.safe_load(sample_path.read_text(encoding="utf-8"))
+        try:
+            sample = Sample.from_dict(raw)
+            sample.validate(require_answer=True)
+        except ValueError as exc:
+            errors.append(f"Native Sample validation failed for {sid}: {exc}")
+            continue
+
+        if sample.id != sid:
+            errors.append(f"Sample id mismatch in {sample_path.name}: {sample.id!r} != {sid!r}")
+
+        cutoff = str(entry.get("asof_cutoff_utc") or "")
+        merged = str(entry.get("fixing_pr_merged_at") or "")
+        if not cutoff or not merged or merged <= cutoff:
+            errors.append(f"Time-travel invariant failed for {sid}: cutoff={cutoff!r}, merged={merged!r}")
+
+        for pr_ref in entry.get("fixing_pr_refs") or []:
+            if pr_ref in seen_prs:
+                errors.append(f"Duplicate fixing PR {pr_ref} across inference-v1 samples ({sid})")
+            seen_prs.add(pr_ref)
+
+    if yaml_files:
+        errors.append(f"Untracked YAML file(s) not listed in manifest.json: {sorted(yaml_files)}")
+    return errors
+
+
+def _load_outcomes_file(path: Path) -> dict[str, dict[str, Any]]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    out: dict[str, dict[str, Any]] = {}
+    for cid, payload in raw.items():
+        if "verdicts" in payload:
+            out[cid] = aggregate_case_verdicts(
+                list(payload["verdicts"]),
+                provider_refusal=bool(payload.get("provider_refusal")),
+            )
+        else:
+            out[cid] = payload
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for dataset auditing, objective scoring, and paired ablation."""
+    parser = argparse.ArgumentParser(description="Zero-sympathy objective evaluator for eval/inference-v1.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_chk = sub.add_parser("check-dataset", help="Validate all samples, SHA-256, cutoffs, and zero KB overlap.")
+    p_chk.add_argument("--pack-dir", type=Path, default=PACK_DIR)
+    p_chk.add_argument("--sleuth-root", type=Path, default=REPO_ROOT)
+
+    p_score = sub.add_parser("score", help="Score a JSON map of sample_id -> {verdicts, provider_refusal}.")
+    p_score.add_argument("results_json", type=Path)
+    p_score.add_argument("--manifest", type=Path, default=PACK_DIR / "manifest.json")
+
+    p_cmp = sub.add_parser("compare", help="Run paired ablation (e.g., Sleuth vs Vanilla) on common cases.")
+    p_cmp.add_argument("--baseline", type=Path, required=True)
+    p_cmp.add_argument("--candidate", type=Path, required=True)
+
+    args = parser.parse_args(argv)
+    if args.cmd == "check-dataset":
+        errs = audit_dataset(args.pack_dir, args.sleuth_root)
+        if errs:
+            for e in errs:
+                print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        manifest = json.loads((args.pack_dir / "manifest.json").read_text(encoding="utf-8"))
+        by_tier = manifest.get("summary", {}).get("by_tier") or {}
+        tier_str = " + ".join(f"{cnt} {name}" for name, cnt in sorted(by_tier.items()))
+        tier_note = f"{tier_str}, " if tier_str else ""
+        print(
+            f"DATASET PASS: {manifest['case_count']} native Sample YAMLs verified "
+            f"({tier_note}0 schema errors, 0 time-travel leaks, 0 undeclared KB/eval overlaps).",
+        )
+        return 0
+    if args.cmd == "score":
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest.is_file() else None
+        summary = summarize_results(_load_outcomes_file(args.results_json), manifest)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "compare":
+        diff = compare_paired(_load_outcomes_file(args.baseline), _load_outcomes_file(args.candidate))
+        print(json.dumps(diff, ensure_ascii=False, indent=2))
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

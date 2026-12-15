@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:46569f3939da)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:4cf923500bc8)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:01b8a940596e)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:46569f3939da) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:4cf923500bc8) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -475,7 +475,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.26'
+    const PANEL_VERSION = '0.11.27'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -2304,12 +2304,12 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // 拆到卡头下方与卡体深处两处，读者接不上各自的入口（旧版就是这么散的）。
       const docRow = (reportPath || s.sedimentCandidates)
         ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-            // 两个入口的词必须不同：一个在面板里读（TL;DR / 依据链 / 一键复制全文），
+            // 两个入口的词必须不同：一个在面板里读（TL;DR / 证据链 / 一键复制全文），
             // 一个把那**份文件**交给默认应用打开。旧的「看报告 / 打开报告」四个字里只差两个、
             // 且都以"报告"结尾，实测被读成同一个动作；「读正文」「用系统应用打开」又被读成
             // 术语（"正文"指什么、"系统应用"是什么）。现在两个词分指两样东西：报告 / 报告文件。
             reportPath ? React.createElement('button', {
-              type: 'button', onClick: toggleReport, title: '在面板里看这份报告：TL;DR / 依据链 / 修复方案，可一键复制全文',
+              type: 'button', onClick: toggleReport, title: '在面板里看这份报告：TL;DR / 证据链 / 修复方案，可一键复制全文',
               style: { background: reportOpen ? 'color-mix(in srgb, ' + T.brand + ' 10%, transparent)' : 'transparent', border: '1px solid ' + T.border, color: T.text, borderRadius: 'var(--r-pill)', padding: '2px 11px', fontSize: 'var(--t-tiny)', fontWeight: 600, cursor: 'pointer' },
             }, reportOpen ? '收起报告' : '看报告') : null,
             reportPath ? React.createElement('button', {

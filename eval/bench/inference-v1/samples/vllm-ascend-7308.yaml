@@ -1,0 +1,95 @@
+id: vllm-ascend-7308
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/7308
+input:
+  title: '[Bug]: 单卡多服务场景下，vllm-ascend HBM内存管理异常'
+  body: '### Your current environment
+
+
+    镜像：vllm-ascend:0.14.0RC1 / 0.15.0RC1 / 0.17.0RC1
+
+    模型：Qwen3-0.6B （方便复现，无关）
+
+
+    ### 🐛 Describe the bug
+
+
+    起因：使用vllm-ascend部署reranker或embedding类模型时，常有单卡部署多个模型的需求。按照vllm在GPU上的部署经验，使用vllm-ascend
+    0.14.0RC1在分别两个模型配置--gpu-memory-utilization 0.3后，第二个模型拉起失败，报错有`Available memory:
+    0`。
+
+
+    进行了如下测试：
+
+    - 第一个实例使用比例0.3，第二个实例使用比例0.6时能够拉起两个服务，`Available memory`对应值两个服务相同，似乎是按照*分配到*的逻辑来分配的HBM内存。
+
+    - 第一个实例使用比例0.8，第二个实例使用比例0.85时能够拉起两个服务，第二个实例的`Available memory`远超过了0.05倍，不符预期。
+
+    - 切换到0.15.0RC1版本，两个实例均使用0.3比例，第二个实例拉起报错：`Available KV cache memory: -1.33GB`，可用内存为负数。
+
+    - 切换到0.17.0RC1版本，表现和0.15.0RC1版本相同。
+
+
+    两个模型服务均存在时，第一个模型服务退出后，重拉时的表现也比较怪异，部分case下能够重拉，但没有观察到明显规律。
+
+
+    需要确认HBM内存纳管和KV cache 内存分配逻辑，以及为什么会有0和负数可用内存。目前的HBM内存管理逻辑严重影响了reranker和embedding类模型的使用。'
+  title_spoiler_risk: true
+expected:
+  resolution: 'Deploying multiple vLLM-Ascend instances on a single NPU card reported
+    `Available memory: 0` or negative `Available KV cache memory` because `NPUWorker`
+    counted pre-existing HBM used by the first instance (`init_non_torch_memory`)
+    inside the second instance''s own `non_torch_memory` overhead. Fixed in vllm-project/vllm-ascend#7427
+    (`vllm_ascend/worker/worker.py`): subtract `init_non_torch_memory` (using `non_torch_memory_increase`)
+    when computing `available_kv_cache_memory`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#7427
+  fix_commit: 5c0d02f6894ccb118e963fe654963a4e638d37ff
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 7308
+  url: https://github.com/vllm-project/vllm-ascend/issues/7308
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-03-16T08:53:07Z'
+  closed_at: '2026-03-23T06:23:01Z'
+  asof_cutoff_utc: '2026-03-16T08:53:07Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 22d0e1d3d769
+  root_cause_axis: runtime
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#7427
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/7427
+  fixing_pr_merged_at: '2026-03-23T06:23:00Z'
+  changed_files:
+  - .github/workflows/scripts/config.yaml
+  - tests/e2e/multicard/2-cards/test_offline_inference_distributed.py
+  - tests/e2e/singlecard/test_multi_instance.py
+  - tests/ut/worker/test_worker_multi_instance.py
+  - vllm_ascend/worker/worker.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=runtime; difficulty=routine; asof_cutoff_utc=2026-03-16T08:53:07Z

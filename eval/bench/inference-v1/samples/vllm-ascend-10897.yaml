@@ -1,0 +1,92 @@
+id: vllm-ascend-10897
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10897
+input:
+  title: '[Bug] LoRA cannot be used with graph mode under tensor parallelism'
+  body: "## Summary\n\nLoRA currently cannot be used together with graph mode under\
+    \ tensor parallelism. The issue can be reproduced by disabling `enforce_eager`\
+    \ and enabling multi-TP in the Qwen3.5 LoRA e2e test.\n\n## Reproducer\n\nUT file:\n\
+    \n`tests/e2e/pull_request/one_card/lora/test_qwen35_densemodel_lora.py`\n\nThe\
+    \ problematic case is equivalent to adding/running a graph-mode LoRA test with:\n\
+    \n```python\nllm = vllm.LLM(\n    model=MODEL_PATH,\n    max_model_len=4096,\n\
+    \    enable_lora=True,\n    max_loras=2,\n    max_num_seqs=4,\n    max_lora_rank=8,\n\
+    \    enforce_eager=False,\n    tensor_parallel_size=1,\n    trust_remote_code=True,\n\
+    )\n```\nThe problematic case is equivalent to adding/running a tp LoRA test with:\n\
+    \n```python\nllm = vllm.LLM(\n    model=MODEL_PATH,\n    max_model_len=4096,\n\
+    \    enable_lora=True,\n    max_loras=2,\n    max_num_seqs=4,\n    max_lora_rank=8,\n\
+    \    enforce_eager=True,\n    tensor_parallel_size=4,\n    trust_remote_code=True,\n\
+    )\n```\n\nRun:\n\n```bash\npytest tests/e2e/pull_request/one_card/lora/test_qwen35_densemodel_lora.py\n\
+    ```\n\n## Expected behavior\n\nLoRA inference should pass in graph mode with tensor\
+    \ parallelism, and the generated outputs should match the existing eager-mode\
+    \ LoRA expectations.\n\n## Actual behavior\n\nWhen `enforce_eager=False` and `tensor_parallel_size=4`,\
+    \ the LoRA path cannot be stacked with graph mode and the e2e test cannot pass\
+    \ reliably. The eager-mode LoRA path and eager-mode TP LoRA path are used as the\
+    \ baseline.\ntp error log：\n\n<img width=\"926\" height=\"491\" alt=\"Image\"\
+    \ src=\"https://github.com/user-attachments/assets/e1817526-317d-48ef-b0e6-a2cc2ef13335\"\
+    \ />\n\ngraph mode log：\n\n<img width=\"951\" height=\"499\" alt=\"Image\" src=\"\
+    https://github.com/user-attachments/assets/aed923b2-8bda-48ed-aa87-5694529edfee\"\
+    \ />\n\n## Notes\n\nThis indicates the LoRA graph-mode path still needs further\
+    \ design and validation, especially around tensor-parallel LoRA data flow and\
+    \ graph-mode execution. There is currently no explicit external customer performance\
+    \ requirement for LoRA graph mode, so this can be tracked and deferred to a later\
+    \ PoC-focused effort."
+  title_spoiler_risk: false
+expected:
+  resolution: 'Running Qwen3.5 LoRA with ACLGraph and multi-TP failed for two reasons:
+    (1) AscendC LoRA shrink kernels (`csrc/kernels/bgmv_shrink.cpp`, `sgmv_shrink.cpp`)
+    used block-aligned `DataCopy` on CopyOut, corrupting non-block-aligned `maxLoRARank_
+    * sizeof(Y_T)` outputs; (2) attention cudagraph replay and LoRA sharding handling
+    (`vllm_ascend/attention/attention_v1.py`, `vllm_ascend/lora/utils.py`) mishandled
+    TP/graph replay. Fixed in vllm-project/vllm-ascend#11940: switch shrink CopyOut
+    to `DataCopyPad` with explicit byte length and fix ACLGraph/TP LoRA dispatch.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#11940
+  fix_commit: b80fa2678fb6a2e205d07b5c97fbb4d4ad5254ad
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10897
+  url: https://github.com/vllm-project/vllm-ascend/issues/10897
+  labels:
+  - triaged
+  created_at: '2026-06-24T09:42:31Z'
+  closed_at: '2026-07-30T15:01:51Z'
+  asof_cutoff_utc: '2026-06-24T09:42:31Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: c09379425bd7
+  root_cause_axis: dist
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#11940
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/11940
+  fixing_pr_merged_at: '2026-07-30T15:01:50Z'
+  changed_files:
+  - .github/workflows/scripts/test_config.yaml
+  - csrc/kernels/bgmv_shrink.cpp
+  - csrc/kernels/sgmv_shrink.cpp
+  - tests/e2e/pull_request/two_card/lora/test_qwen35_densemodel_lora_tp.py
+  - vllm_ascend/attention/attention_v1.py
+  - vllm_ascend/lora/utils.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=dist; difficulty=medium; asof_cutoff_utc=2026-06-24T09:42:31Z

@@ -1,0 +1,210 @@
+id: vllm-ascend-19065
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/19065
+input:
+  title: '[Bug]: Qwen3.5-397B C8 V-scale corruption after partial asynchronous PD
+    imports'
+  body: "### Tracking status\n\nTrack the 397B static V-scale lifecycle problem separately\
+    \ from the 35B K-scale writeback race. **#19016 is on hold and should not be merged\
+    \ while this issue is being reviewed.** The standalone K-scale fix is tracked\
+    \ by #19064; this issue concerns the additional V-scale restoration required by\
+    \ the 397B configuration below. The corresponding release-branch candidate is\
+    \ #19017.\n\nA candidate restoration eliminates the captured corruption in the\
+    \ tested configuration. Its final main integration and end-to-end performance\
+    \ impact still need review and validation; this issue is not a claim that the\
+    \ candidate is already merged or that performance non-regression is established.\n\
+    \n### Your current environment\n\nRecorded reproduction environment, with private\
+    \ endpoints and local paths removed:\n\n| Component | Observed configuration |\n\
+    | --- | --- |\n| Hardware | Two nodes, eight Ascend 950DT NPUs per node |\n| Driver\
+    \ | 26.2.0.b021 |\n| CANN | 9.2.0 |\n| Python | 3.11.10 |\n| PyTorch / torch_npu\
+    \ | 2.10.0 / 2.10.0.post7 |\n| Triton-Ascend | 3.6.0 |\n| vLLM | 0.30.0+empty,\
+    \ custom build; exact upstream commit not recorded |\n| vLLM Ascend reproduction\
+    \ build | 0.30.0rc2.dev53+g0ac7880eb.d20261013, with the K-scale fix from #19017\
+    \ already installed |\n| Transformers | 5.14.1 |\n| Model | Qwen3.5-397B-A17B,\
+    \ W8A8C8 / MXFP8 KV, hybrid Full Attention and Mamba cache groups |\n| Prefill\
+    \ | TP8, DP1, eager execution |\n| Decode | TP4, DP2, MRv1, FULL_DECODE_ONLY |\n\
+    | Other settings | EP enabled, MTP3, asynchronous scheduling, prefix caching,\
+    \ memory utilization 0.90, max model length 133120 |\n| Connector | Built-in MooncakePullConnector,\
+    \ registered through the MooncakeConnectorV2 compatibility alias |\n\nThe image,\
+    \ dependencies, and weights were not changed during the controlled diagnosis.\
+    \ An independently identifiable public weight revision and firmware revision were\
+    \ not recorded. Validation used the compatible serving stack above, rather than\
+    \ the full main dependency stack. Main candidate snapshot: `ced152224accb53b0fa9f18d3daac082a022614c`;\
+    \ release candidate snapshot: `f928eec53c3146f29305fbadb8b4efb0ea29d105`.\n\n\
+    ### Describe the bug\n\nShort replies can look normal, but long GPQA generations\
+    \ start emitting continuous `!` near a total context length of 1536 tokens. MTP\
+    \ acceptance then remains zero while `drafted > 0` and requests are still generating.\
+    \ Idle `accepted=0, drafted=0` intervals are excluded from this observation. HTTP\
+    \ requests can still succeed while their generated text is corrupted.\n\nThis\
+    \ reproduces with the K-scale scatter fix already installed, so the K-scale fix\
+    \ alone does not resolve this 397B case.\n\nThe actual cache geometry is:\n\n\
+    | Cache geometry | Prefill | Decode |\n| --- | ---: | ---: |\n| Manager-page length,\
+    \ tokens | 1536 | 2560 |\n| Kernel-block length, tokens | 512 | 512 |\n| Kernel\
+    \ blocks per manager page | 3 | 5 |\n\nThe earlier 35B investigation had 2560-token\
+    \ manager pages on both sides; its geometry must not be substituted for this 3-to-5\
+    \ case. Unequal TP is part of the observed configuration, not sufficient evidence\
+    \ that tensor-parallel arithmetic itself is incorrect.\n\n### Reproduction\n\n\
+    1. Use the topology and cache geometry above, with C8, MTP3, graph decode, asynchronous\
+    \ scheduling, and the built-in Pull connector enabled. Confirm the effective manager-page\
+    \ sizes from startup logs, rather than assuming that both sides have the same\
+    \ size.\n2. Exercise cache reuse with a bounded concurrent GPQA workload. The\
+    \ original benchmark command was:\n\n   ```bash\n   ais_bench --models vllm_api_stream_chat\
+    \ \\\n     --datasets gpqa_gen_0_shot_cot_chat_prompt --debug\n   ```\n\n   Configure\
+    \ the API model entry to use the PD proxy and the same model/tokenizer/template\
+    \ on both sides. The full workload contains 198 GPQA Diamond requests, concurrency\
+    \ 64, temperature 0.6, top_p 0.95, top_k 20, and maximum output length 65536.\
+    \ The API model config and quantized weights are deployment-specific; the command\
+    \ alone is not a self-contained public model reproducer.\n3. For a bounded captured-request\
+    \ replay, four saved GPQA requests were sufficient: concurrency 4, maximum output\
+    \ 4096, temperature 0.6, top_p 0.95, top_k 20, and fixed per-request seeds. The\
+    \ first sustained token-0 (`!`) runs started at total context positions approximately\
+    \ **1537, 1537, 1535, and 1538**. MTP can process multiple tokens per step, so\
+    \ the boundary can have a small offset.\n4. Monitor generated text and active\
+    \ MTP counters. If adding diagnostics, compare each active Full Attention V-scale\
+    \ view with its checkpoint value before it is read. CPU reads can alter timing,\
+    \ so a synchronized diagnostic alone must not be treated as a fix.\n\nExpected:\
+    \ static V-scale bytes are valid across the entire decode manager page before\
+    \ attention uses it, including the tail not supplied by a partial prefill import.\
+    \ Generation remains finite and MTP does not stay at zero acceptance during active\
+    \ decoding.\n\nObserved: the first unfilled decode sub-block contains invalid\
+    \ V-scale bytes; generation becomes non-finite when it reaches that sub-block\
+    \ and then emits repeated `!`.\n\n### Localization and root-cause evidence\n\n\
+    1. A short request with only 98-206 tokens already had a corrupted V-scale region\
+    \ in decode sub-block offset **3**, the fourth 512-token sub-block. In representative\
+    \ 4096-byte views, **4081-4090 bytes** differed from the static checkpoint scales,\
+    \ including E8M0 NaN encodings (`255`). The request had not reached that region\
+    \ yet, explaining why short outputs could appear normal.\n2. At the first failing\
+    \ Full Attention layer (`layer_idx=3`), Q/K/V inputs were finite and the attention\
+    \ output was non-finite. Within the inspected effective range, K, V, and K-scale\
+    \ did not contain NaNs; the offset-3 V-scale region was still corrupted. Later\
+    \ layers became non-finite after this first attention failure.\n3. Hybrid Full\
+    \ Attention and Mamba cache groups reuse the same physical backing pages. Static\
+    \ scale bytes in a newly assigned Full Attention page cannot be assumed to retain\
+    \ checkpoint values after reuse.\n4. To avoid racing asynchronous DMA, the scheduler\
+    \ excludes an imported **entire decode manager page** from `new_block_ids_to_zero`.\
+    \ The existing MRv1 V-scale restoration is coupled to `_zero_block_ids`, so restoration\
+    \ is skipped for that page as well.\n5. In the observed non-DCP Pull path, the\
+    \ source/destination kernel-block lists are truncated to the shorter list. A three-sub-block\
+    \ prefill import does not initialize all five decode sub-blocks. The remaining\
+    \ tail can therefore retain stale V-scale bytes.\n\nThe bad V-scale region and\
+    \ its connection to the first non-finite attention output were captured directly.\
+    \ The stale-data explanation is consistent with page-reuse and import code; a\
+    \ complete time trace of every preceding Mamba write was not collected.\n\n###\
+    \ Controlled validation\n\nThe following A/B/A used the same four requests, seeds,\
+    \ concurrency, and output limits. Control and repair performed the same metadata\
+    \ CPU reads; the only experimental difference was whether static V scales were\
+    \ restored.\n\n| Stage | V-scale restoration | Corrupted requests | Weighted MTP\
+    \ acceptance | Active zero-acceptance windows |\n| --- | --- | ---: | ---: | ---:\
+    \ |\n| A1 | Disabled | 4/4 | 9.99% | 24/30 |\n| B | Enabled | 0/4 | 77.02% | 0/13\
+    \ |\n| A2 | Disabled again | 4/4 | 10.01% | 24/30 |\n\nAll three stages completed\
+    \ without HTTP failures. Control acceptance is nonzero in aggregate because tokens\
+    \ before the bad-page boundary can still be accepted.\n\nSubsequent validation\
+    \ of the scoped MRv1/Pull candidate kept C8, unequal TP, MTP3, asynchronous scheduling,\
+    \ prefix caching, and graph decode enabled:\n\n- The four original bad requests\
+    \ completed without the repeated-exclamation failure.\n- A full GPQA run of the\
+    \ simplified restoration scored **87.37% (173/198)**, with **198/198** successful\
+    \ requests. Weighted MTP acceptance was **76.32%**, with **0/135** active zero-acceptance\
+    \ windows across the original requests, warmup, and GPQA log interval.\n- A later\
+    \ full GPQA run with the `num_elements` kernel follow-up also scored **87.37%\
+    \ (173/198)**, with **198/198** successful requests, **76.19%** weighted MTP acceptance,\
+    \ and **0/90** active zero-acceptance windows sampled every 15 seconds. No systematic\
+    \ output-corruption flags were found. This is a separate run, not the same measurement\
+    \ as the preceding bullet.\n- The simplified candidate has 22 focused CPU regression\
+    \ tests. Existing non-C8 initialization behavior is covered. These tests do not\
+    \ replace transport, device, or full-main-stack validation.\n\nThese results establish\
+    \ recovery for the observed corruption in the tested topology. They do not establish\
+    \ general connector support, task-score equivalence to a non-C8 model, or end-to-end\
+    \ performance non-regression.\n\n### Candidate repair and remaining questions\n\
+    \nThe candidate in #19016 / #19017 records each V-scale cache's group ID and restores\
+    \ only static V scales for eligible active requests after asynchronous receive\
+    \ completion and existing Mamba copies, before the real forward. It keeps the\
+    \ ordinary allocation path and skips already-zeroed/invalid pages. Scope is restricted\
+    \ to a C8 consumer using the exact built-in Pull connector and no synchronous\
+    \ loads. It does not zero received K/V, add a global synchronize, or maintain\
+    \ per-request snapshots across steps.\n\nThe helper is called each forward, but\
+    \ stable decode returns before any V-scale copies. Across eight decode workers,\
+    \ **10,968** observed steady-decode calls issued **zero** V-scale copies; median\
+    \ instrumented host-check duration was **4.24 us**. Necessary admission/page-allocation\
+    \ restoration has nonzero event cost. These component measurements do **not**\
+    \ establish end-to-end performance impact.\n\nOpen follow-up items:\n\n- [x] Localize\
+    \ bad scales and first non-finite attention output.\n- [x] Establish controlled\
+    \ A/B/A causality and full-GPQA recovery in the observed topology.\n- [x] Separate\
+    \ the 35B K-scale fix into #19064.\n- [ ] Review the framework ownership of static-scale\
+    \ initialization and the use of existing allocation/receive-completion events.\n\
+    - [ ] Agree on the smallest safe main fix, with explicit connector scope and ordering\
+    \ after DMA completion and Mamba copies.\n- [ ] Retain regression coverage for\
+    \ the 3-to-5 partial-page tail, page reuse, admissions/resumes, non-C8 no-op behavior,\
+    \ and connector guards.\n- [ ] Complete full-main-stack integration and relevant\
+    \ lifecycle stress coverage.\n- [ ] Quantify uninstrumented end-to-end throughput,\
+    \ TTFT, and TPOT impact against a correctness-equivalent reference, including\
+    \ run-to-run noise. Disabling required restoration and accepting corrupted output\
+    \ is not a valid performance baseline.\n- [ ] Resume main-branch merge review\
+    \ only after these questions are resolved; keep #19016 on hold in the meantime.\n\
+    \nRaw cache dumps, full service logs, and deployment metadata are retained outside\
+    \ this public issue. No private endpoints, credentials, local weight paths, or\
+    \ request payloads are attached.\n"
+  title_spoiler_risk: true
+expected:
+  resolution: 'On hybrid Full-Attention + Mamba models with C8/MXFP8 KV cache and
+    asymmetric P/D page geometry, partial asynchronous Mooncake Pull admission skips
+    block zeroing on the imported decode manager page, leaving stale or NaN E8M0 static
+    V-scale bytes in the untransferred tail sub-blocks after page reuse and corrupting
+    long generations into repeated `!` with 0% MTP acceptance. Fixed in vllm-project/vllm-ascend#23135
+    (`vllm_ascend/worker/v2/kv_connector.py`, `vllm_ascend/worker/v2/model_runner.py`,
+    `vllm_ascend/worker/v2/model_states/mamba_hybrid.py`, `vllm_ascend/worker/worker.py`):
+    track C8 V-scale cache groups across nested connectors and restore static V scales
+    after Mooncake Pull receive completion and Mamba state copies before forward.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#23135
+  fix_commit: 21859ebf6069bfa6f21278a3f62ef7d8c6a69210
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 19065
+  url: https://github.com/vllm-project/vllm-ascend/issues/19065
+  labels:
+  - triaged
+  - qwen-3.5
+  - multimodal-understanding
+  created_at: '2026-10-17T06:22:40Z'
+  closed_at: '2026-11-28T12:15:40Z'
+  asof_cutoff_utc: '2026-10-17T06:22:40Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 93f8d0fcacde
+  root_cause_axis: pd
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#23135
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/23135
+  fixing_pr_merged_at: '2026-11-28T12:15:38Z'
+  changed_files:
+  - tests/ut/worker/test_c8_vscale_kv_connector.py
+  - tests/ut/worker/test_mamba_kv_connector.py
+  - tests/ut/worker/test_model_runner_v2.py
+  - vllm_ascend/worker/v2/kv_connector.py
+  - vllm_ascend/worker/v2/model_runner.py
+  - vllm_ascend/worker/v2/model_states/mamba_hybrid.py
+  - vllm_ascend/worker/worker.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=pd; difficulty=hard; asof_cutoff_utc=2026-10-17T06:22:40Z

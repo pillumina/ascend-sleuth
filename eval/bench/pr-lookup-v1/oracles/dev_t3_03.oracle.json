@@ -1,0 +1,65 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t3_03",
+  "split": "dev",
+  "track": "T3_hotfix_release",
+  "domain": "pd",
+  "hardware": "All",
+  "symptom_type": "module_review",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23459,
+      "sha": "28e99314da8b8854e6a915878910953abf8cc8dc",
+      "merged_at_utc": "2026-12-02T02:15:38Z",
+      "subject": "[BugFix] Load GLM-5.3-Flash redundant expert weights for EPLB (#23459)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23875,
+      "sha": "643831e6a02196f3147298d2dc97611ec70835a9",
+      "merged_at_utc": "2026-12-07T10:10:38Z",
+      "subject": "[BugFix][KV Pool] Check all replica GVAs in MemcacheBackend.batch_is_readable() (#23875)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 24578,
+      "sha": "084aa70ee6f3e2e939618e5249b8f5ccd774b862",
+      "merged_at_utc": "2026-12-08T13:32:47Z",
+      "subject": "[BugFix][KVTransfer] Fix Mooncake hybrid KV page mapping (#24578)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#23459": {
+      "v0.30.0.post2": "AFFECTED"
+    },
+    "vllm-project/vllm-ascend#23875": {
+      "v0.30.0.post2": "AFFECTED"
+    },
+    "vllm-project/vllm-ascend#24578": {
+      "v0.30.0.post2": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "module_archaeology",
+    "recall_precision_audit"
+  ],
+  "summary": "2026-12-01~12-11 EPLB 与 Mooncake/KV Pool 生产 BugFix 半月复盘及 post2 受影响判定",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

@@ -1,0 +1,275 @@
+id: vllm-ascend-2702
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/2702
+input:
+  title: '[Bug]: Failure in NPU Operator Compilation/Execution with Expert Parallelism
+    in Graph Mode (MoE/RoPE)'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.7.1+cpu\nIs debug build: False\n\nOS: openEuler 24.03 (LTS)\
+    \ (x86_64)\nGCC version: (GCC) 12.3.1 (openEuler 12.3.1-38.oe2403)\nClang version:\
+    \ Could not collect\nCMake version: version 4.1.0\nLibc version: glibc-2.38\n\n\
+    Python version: 3.11.6 (main, Jul  1 2025, 21:40:33) [GCC 12.3.1 (openEuler 12.3.1-38.oe2403)]\
+    \ (64-bit runtime)\nPython platform: Linux-5.10.112-100.alios7.x86_64-x86_64-with-glibc2.38\n\
+    \nCPU:\nArchitecture:                    x86_64\nCPU op-mode(s):             \
+    \     32-bit, 64-bit\nAddress sizes:                   46 bits physical, 57 bits\
+    \ virtual\nByte Order:                      Little Endian\nCPU(s):           \
+    \               192\nOn-line CPU(s) list:             0-191\nVendor ID:      \
+    \                 GenuineIntel\nModel name:                      Intel(R) Xeon(R)\
+    \ Platinum 8468\nCPU family:                      6\nModel:                  \
+    \         143\nThread(s) per core:              2\nCore(s) per socket:       \
+    \       48\nSocket(s):                       2\nStepping:                    \
+    \    8\nBogoMIPS:                        4200.00\nFlags:                     \
+    \      fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36\
+    \ clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm\
+    \ constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid\
+    \ aperfmperf tsc_known_freq pni pclmulqdq dtes64 ds_cpl vmx smx est tm2 ssse3\
+    \ sdbg fma cx16 xtpr pdcm pcid dca sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer\
+    \ aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb cat_l3 cat_l2\
+    \ cdp_l3 invpcid_single intel_ppin cdp_l2 ssbd mba ibrs ibpb stibp ibrs_enhanced\
+    \ tpr_shadow vnmi flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 hle avx2\
+    \ smep bmi2 erms invpcid rtm cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma\
+    \ clflushopt clwb intel_pt avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1\
+    \ xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local split_lock_detect avx_vnni\
+    \ avx512_bf16 wbnoinvd dtherm ida arat pln pts avx512vbmi umip pku ospke waitpkg\
+    \ avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg tme avx512_vpopcntdq\
+    \ rdpid bus_lock_detect cldemote movdiri movdir64b enqcmd fsrm uintr md_clear\
+    \ serialize tsxldtrk pconfig arch_lbr amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d\
+    \ arch_capabilities\nVirtualization:                  VT-x\nL1d cache:       \
+    \                4.5 MiB (96 instances)\nL1i cache:                       3 MiB\
+    \ (96 instances)\nL2 cache:                        192 MiB (96 instances)\nL3\
+    \ cache:                        210 MiB (2 instances)\nNUMA node(s):         \
+    \           2\nNUMA node0 CPU(s):               0-47,96-143\nNUMA node1 CPU(s):\
+    \               48-95,144-191\nVulnerability Itlb multihit:     Not affected\n\
+    Vulnerability L1tf:              Not affected\nVulnerability Mds:            \
+    \   Not affected\nVulnerability Meltdown:          Not affected\nVulnerability\
+    \ Spec store bypass: Vulnerable\nVulnerability Spectre v1:        Vulnerable:\
+    \ __user pointer sanitization and usercopy barriers only; no swapgs barriers\n\
+    Vulnerability Spectre v2:        Vulnerable, IBPB: disabled, STIBP: disabled\n\
+    Vulnerability Srbds:             Not affected\nVulnerability Tsx async abort:\
+    \   Not affected\n\nVersions of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3]\
+    \ pyzmq==27.0.1\n[pip3] torch==2.7.1+cpu\n[pip3] torch_npu==2.7.1.dev20250724\n\
+    [pip3] transformers==4.55.2\n[conda] Could not collect\nvLLM Version: 0.10.1rc2.dev334+g3462c1c52.d20250902\
+    \ (git sha: 3462c1c52, date: 20250902)\nvLLM Ascend Version: 0.10.0rc2.dev100+gcf96366.d20250902\
+    \ (git sha: cf96366, date: 20250902)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\n\
+    ATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\nATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=0\n\
+    ATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\nATB_LAYER_INTERNAL_TENSOR_REUSE=1\nASCEND_VISIBLE_DEVICES=0,8,6,14,4,12,7,15,3,11,1,9,2,10,5,13\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nASCEND_RUNTIME_OPTIONS=\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\nATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0\n\
+    ATB_LLM_COMM_BACKEND=hccl\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ASCEND_DOCKER_RUNTIME=True\nATB_COMPARE_TILING_EVERY_KERNEL=0\nATB_LLM_HCCL_ENABLE=1\n\
+    ASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\nLD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/x86_64:/usr/lib64/:/usr/local/lib:/usr/local/lib64/:/home/<USER>/inference/triton_default/lib:/home/<USER>/inference/triton_default/lib64:/usr/local/lib64/python3.11/site-packages/vllm_ascend:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/x86_64:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    \n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.0.rc1.1               Version: 25.0.rc1.1                       \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B2C              | OK            | 94.6        44                0\
+    \    / 0             |\n| 0                         | 0000:5A:00.0  | 0      \
+    \     0    / 0          3421 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     910B2C              | OK            | 99.5        45                0\
+    \    / 0             |\n| 0                         | 0000:19:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     910B2C              | OK            | 89.7        43                0\
+    \    / 0             |\n| 0                         | 0000:49:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     910B2C              | OK            | 90.8        43                0\
+    \    / 0             |\n| 0                         | 0000:39:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     910B2C              | OK            | 90.4        44                0\
+    \    / 0             |\n| 0                         | 0000:DA:00.0  | 0      \
+    \     0    / 0          3405 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     910B2C              | OK            | 92.6        46                0\
+    \    / 0             |\n| 0                         | 0000:99:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     910B2C              | OK            | 92.9        43                0\
+    \    / 0             |\n| 0                         | 0000:B8:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     910B2C              | OK            | 91.3        44                0\
+    \    / 0             |\n| 0                         | 0000:C8:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 8     910B2C              | OK            | 92.4        43                0\
+    \    / 0             |\n| 0                         | 0000:59:00.0  | 0      \
+    \     0    / 0          3417 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 9     910B2C              | OK            | 96.3        44                0\
+    \    / 0             |\n| 0                         | 0000:18:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 10    910B2C              | OK            | 90.3        43                0\
+    \    / 0             |\n| 0                         | 0000:48:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 11    910B2C              | OK            | 92.7        45                0\
+    \    / 0             |\n| 0                         | 0000:38:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 12    910B2C              | OK            | 94.7        44                0\
+    \    / 0             |\n| 0                         | 0000:D9:00.0  | 0      \
+    \     0    / 0          3405 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 13    910B2C              | OK            | 92.3        45                0\
+    \    / 0             |\n| 0                         | 0000:98:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 14    910B2C              | OK            | 90.7        44                0\
+    \    / 0             |\n| 0                         | 0000:B9:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 15    910B2C              | OK            | 92.3        45                0\
+    \    / 0             |\n| 0                         | 0000:C9:00.0  | 0      \
+    \     0    / 0          3404 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 8                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 9                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 10                                       \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 11                                       \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 12                                       \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 13                                       \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 14                                       \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 15                                       \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.2.RC1\ninnerversion=V100R001C22SPC001B231\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=x86_64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.2.RC1/x86_64-linux\n\
+    ```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nThe startup script is\
+    \ as follows:\n```python\n#!/bin/bash\nNODE_RANK=${1:-0}\nrm -rf .torchair_cache/\n\
+    \nexport VLLM_USE_V1=1\nexport VLLM_VERSION=0.9.1\nexport TASK_QUEUE_ENABLE=0\n\
+    export OMP_NUM_THREADS=6\n\nexport HCCL_BUFFSIZE=200\nexport HCCL_INTRA_PCIE_ENABLE=1\n\
+    export HCCL_INTRA_ROCE_ENABLE=0\n\nexport GLOO_SOCKET_IFNAME=\"bond0\"\nexport\
+    \ TP_SOCKET_IFNAME=\"bond0\"\nexport HCCL_SOCKET_IFNAME=\"bond0\"\nexport VLLM_BASE_PORT=9200\n\
+    \nexport MC_LOG_LEVEL=INFO\nexport MC_LOG_DIR=/home/<USER>/logs/mooncake\nexport\
+    \ GLOG_alsologtostderr=1\n\nexport PROMETHEUS_MULTIPROC_DIR=/tmp/\n\nWORK_DIR=/tmp/theta_workdir\n\
+    \nmkdir -p \"$WORK_DIR\"\nmkdir -p \"$MC_LOG_DIR\"\n\nvllm serve /mnt/deepseek/DeepSeek-R1-W8A8-VLLM\
+    \ \\\n    --port 8200 \\\n    --disable-log-requests \\\n    --served-model-name\
+    \ auto \\\n    --trust-remote-code \\\n    --distributed-executor-backend mp \\\
+    \n    --max-num-seqs 24 \\\n    --max-model-len 8192 \\\n    --max-num-batched-tokens\
+    \ 8192 \\\n    --block-size 128 \\\n    --gpu-memory-utilization 0.97 \\\n   \
+    \ --no-enable-prefix-caching \\\n    --data-parallel-size 1 \\\n    --tensor-parallel-size\
+    \ 16 \\\n    --enable-expert-parallel \\\n    --quantization ascend \\\n    --additional-config\
+    \ '{ \"torchair_graph_config\":{ \"enabled\":true, \"graph_batch_sizes\": [24]}}'\n\
+    ```\nThe error details are as follows:\n```text\n(EngineCore_0 pid=21001) ERROR\
+    \ 09-01 20:08:46 [core.py:712]         cos or sin batchSize must same as x batchSize.[FUNC:GetShapeAttrsInfo][FILE:interleave_rope_tiling.cpp][LINE:124]\n\
+    (EngineCore_0 pid=21001) ERROR 09-01 20:08:46 [core.py:712]         Op InterleaveRope\
+    \ tiling failed[FUNC:TbeOptilingPyInterfaceNew][FILE:op_tiling_py.cc][LINE:1746]\n\
+    (EngineCore_0 pid=21001) ERROR 09-01 20:08:46 [core.py:712]         Compile operator\
+    \ failed, cause: Template constraint, detailed information: Tiling func of op_type\
+    \ InterleaveRope failed, failure details:\n(EngineCore_0 pid=21001) ERROR 09-01\
+    \ 20:08:46 [core.py:712] Compile_info: {'device_id': '0', '_cube_vector_core_type':\
+    \ 'VectorCore'}\n(EngineCore_0 pid=21001) ERROR 09-01 20:08:46 [core.py:712] Inputs:\
+    \ {'shape': (32, 8, 1, 64), 'ori_shape': (32, 8, 1, 64), 'format': 'NCHW', 'sub_format':\
+    \ 0, 'ori_format': 'NCHW', 'dtype': 'bfloat16', 'addr_type': 0, 'total_shape':\
+    \ [32, 8, 1, 64], 'slice_offset': (), 'L1_addr_offset': 0, 'L1_fusion_type': -1,\
+    \ 'L1_workspace_size': -1, 'valid_shape': (), 'split_index': 0, 'atomic_type':\
+    \ '', 'input_c_values': 8, 'range': [[32, 32], [8, 8], [1, 1], [64, 64]], 'param_name':\
+    \ 'x_in__'}\n(EngineCore_0 pid=21001) ERROR 09-01 20:08:46 [core.py:712] {'shape':\
+    \ (24, 1, 1, 64), 'ori_shape': (24, 1, 1, 64), 'format': 'NCHW', 'sub_format':\
+    \ 0, 'ori_format': 'NCHW', 'dtype': 'bfloat16', 'addr_type': 0, 'total_shape':\
+    \ [24, 1, 1, 64], 'slice_offset': (), 'L1_addr_offset': 0, 'L1_fusion_type': -1,\
+    \ 'L1_workspace_size': -1, 'valid_shape': (), 'split_index': 0, 'atomic_type':\
+    \ '', 'input_c_values': 1, 'range': [[24, 24], [1, 1], [1, 1], [64, 64]], 'param_name':\
+    \ 'cos_in__'}\n(EngineCore_0 pid=21001) ERROR 09-01 20:08:46 [core.py:712] {'shape':\
+    \ (24, 1, 1, 64), 'ori_shape': (24, 1, 1, 64), 'format': 'NCHW', 'sub_format':\
+    \ 0, 'ori_format': 'NCHW', 'dtype': 'bfloat16', 'addr_type': 0, 'total_shape':\
+    \ [24, 1, 1, 64], 'slice_offset': (), 'L1_addr_offset': 0, 'L1_fusion_type': -1,\
+    \ 'L1_workspace_size': -1, 'valid_shape': (), 'split_index': 0, 'atomic_type':\
+    \ '', 'input_c_values': 1, 'range': [[24, 24], [1, 1], [1, 1], [64, 64]], 'param_name':\
+    \ 'sin_in__'}\n(EngineCore_0 pid=21001) ERROR 09-01 20:08:46 [core.py:712] Outputs:\
+    \ {'shape': (32, 8, 1, 64), 'ori_shape': (32, 8, 1, 64), 'format': 'NCHW', 'sub_format':\
+    \ 0, 'ori_format': 'NCHW', 'dtype': 'bfloat16', 'addr_type': 0, 'total_shape':\
+    \ [32, 8, 1, 64], 'slice_offset': (), 'L1_addr_offset': 0, 'L1_fusion_type': -1,\
+    \ 'L1_workspace_size': -1, 'valid_shape': (), 'split_index': 0, 'atomic_type':\
+    \ '', 'input_c_values': 8, 'range': [[32, 32], [8, 8], [1, 1], [64, 64]], 'param_name':\
+    \ 'y_out_'}\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: In `vllm_ascend/torchair/torchair_model_runner.py:check_torchair_graph_batch_sizes()`,
+    whenever `enable_expert_parallel` was enabled, every `graph_batch_size` was unconditionally
+    rounded up to a multiple of `tp_size` (`24 -> 32` for `tp=16`), even on A2 where
+    dispatch/combine does not require equal TP-divisible sizes and without updating
+    `max_num_reqs` on A3. Consequently, TorchAir traced `x_in` with batch size 32
+    while `cos`/`sin` buffers stayed sized to `max_num_reqs=24`, failing CANN `InterleaveRope`
+    tiling. Fixed in `vllm-project/vllm-ascend#2719` by gating TP-alignment (`_align_graph_size_divisible_by_tp_size`)
+    strictly to `AscendSocVersion.A3` and synchronizing `max_num_reqs` with `new_graph_batch_sizes`
+    across `torchair_model_runner.py` and `model_runner_v1.py`.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#2719
+  fix_commit: d3c3538ddc67ba8f4873637e2bc1052f9eb09e93
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 2702
+  url: https://github.com/vllm-project/vllm-ascend/issues/2702
+  labels:
+  - bug
+  created_at: '2025-09-02T09:08:33Z'
+  closed_at: '2025-09-08T06:52:34Z'
+  asof_cutoff_utc: '2025-09-02T09:08:33Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 9f1e054fe3df
+    Ascend/torchair: 0e7e829c2532
+  required_repos:
+  - vllm-project/vllm-ascend
+  - Ascend/torchair
+  root_cause_axis: runtime
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#2719
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/2719
+  fixing_pr_merged_at: '2025-09-08T06:52:34Z'
+  fixing_pr_merge_shas:
+  - d3c3538ddc67ba8f4873637e2bc1052f9eb09e93
+  changed_files:
+  - vllm_ascend/torchair/torchair_model_runner.py
+  - vllm_ascend/worker/model_runner_v1.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=runtime; difficulty=hard(L5); asof_cutoff_utc=2025-09-02T09:08:33Z

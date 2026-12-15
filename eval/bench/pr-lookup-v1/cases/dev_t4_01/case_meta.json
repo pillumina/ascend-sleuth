@@ -1,0 +1,16 @@
+{
+  "case_id": "dev_t4_01",
+  "split": "dev",
+  "track": "T4a_unfixed_neg",
+  "domain": "dist",
+  "hardware": "A3",
+  "symptom_type": "hang_or_stall",
+  "asof_cutoff_utc": "2026-08-14T12:00:00Z",
+  "target_tags": [
+    "v0.26.0rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t4_01/prompt.md",
+  "prompt_chars": 8537,
+  "redactions": []
+}

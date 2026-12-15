@@ -1,0 +1,125 @@
+id: vllm-ascend-7598
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/7598
+input:
+  title: '[Bug]: qwen3.5 mtp+graph cannot start vllm service'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n### \U0001F41B Describe the bug\n\n```\nvllm : bcf2be96120005e9aea171927f85055a6a5c0cf6\n\
+    vllm-ascend :  9d0b7c8e98032086204c0af22c342a845ab7f9c0\n```\n\n启动脚本：\n```\nexport\
+    \ ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\nexport PYTORCH_NPU_ALLOC_CONF=\"\
+    expandable_segments:True\"\nexport HCCL_IF_IP=\"xx.xx.xx.xx\"\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nexport HCCL_BUFFSIZE=1024\n\nexport OMP_NUM_THREADS=1\necho performance\
+    \ | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor\nsysctl -w vm.swappiness=0\n\
+    sysctl -w kernel.numa_balancing=0\nsysctl kernel.sched_migration_cost_ns=50000\n\
+    export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\nexport\
+    \ TASK_QUEUE_ENABLE=1\n\n\nvllm serve /sfs_turbo/models/Qwen3.5-397B-A17B-w8a8-mtp\
+    \ \\\n    --served-model-name auto \\\n    --host 0.0.0.0 \\\n    --port 8007\
+    \ \\\n    --data-parallel-size 1 \\\n    --tensor-parallel-size 16 \\\n    --enable-expert-parallel\
+    \ \\\n    --max-model-len 262144 \\\n    --max-num-batched-tokens 16384 \\\n \
+    \   --max-num-seqs 64 \\\n    --gpu-memory-utilization 0.95 \\\n    --speculative-config\
+    \ '{\"method\": \"qwen3_5_mtp\", \"num_speculative_tokens\": 5, \"enforce_eager\"\
+    : true}' \\\n    --trust-remote-code \\\n    --async-scheduling \\\n    --allowed-local-media-path\
+    \ / \\\n    --quantization ascend \\\n    --mm-processor-cache-gb 0 \\\n    --compilation-config\
+    \ '{\"cudagraph_capture_sizes\":[1,4,8,12,16,24,32,48,56,64], \"cudagraph_mode\"\
+    :\"FULL_DECODE_ONLY\"}' \\\n    --additional-config '{\"enable_cpu_binding\":true,\
+    \ \"multistream_overlap_shared_expert\": true}'\n```\n\n问题现象：拉起服务报错\n报错部分信息如下：\n\
+    ```\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \   File \"/usr/local/python3.11.14/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/utils.py\"\
+    , line 129, in call_func_at_runtime_with_args\n(Worker_TP9_EP9 pid=132222) ERROR\
+    \ 2026-03-24 09:29:23.538 [multiproc_executor.py:932]     out = normalize_as_list(f(args))\n\
+    (Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \                             ^^^^^^^\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24\
+    \ 09:29:23.538 [multiproc_executor.py:932]   File \"/usr/local/python3.11.14/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\"\
+    , line 724, in inner_fn\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538\
+    \ [multiproc_executor.py:932]     outs = compiled_fn(args)\n(Worker_TP9_EP9 pid=132222)\
+    \ ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]            ^^^^^^^^^^^^^^^^^\n\
+    (Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \   File \"/usr/local/python3.11.14/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py\"\
+    , line 526, in wrapper\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538\
+    \ [multiproc_executor.py:932]     return compiled_fn(runtime_args)\n(Worker_TP9_EP9\
+    \ pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]      \
+    \      ^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24\
+    \ 09:29:23.538 [multiproc_executor.py:932]   File \"/usr/local/python3.11.14/lib/python3.11/site-packages/torch/_functorch/_aot_autograd/utils.py\"\
+    , line 103, in g\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \     return f(*args)\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538\
+    \ [multiproc_executor.py:932]            ^^^^^^^^\n(Worker_TP9_EP9 pid=132222)\
+    \ ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]   File \"/usr/local/python3.11.14/lib/python3.11/site-packages/torch_npu/dynamo/torchair/npu_fx_compiler.py\"\
+    , line 461, in __call__\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538\
+    \ [multiproc_executor.py:932]     gm_result = self.run_kernel(*args, **kwargs)\n\
+    (Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP9_EP9 pid=132222)\
+    \ ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]   File \"/usr/local/python3.11.14/lib/python3.11/site-packages/torch/fx/graph_module.py\"\
+    , line 837, in call_wrapped\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538\
+    \ [multiproc_executor.py:932]     return self._wrapped_call(self, *args, **kwargs)\n\
+    (Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \   File \"/sfs_turbo/inference/lyf02488571/github-code/vllm-ascend/vllm_ascend/attention/attention_v1.py\"\
+    , line 581, in full_graph_fia\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538\
+    \ [multiproc_executor.py:932]     graph_params.events[num_tokens].append(event)\n\
+    (Worker_TP9_EP9 pid=132222) ERROR 2026-03-24 09:29:23.538 [multiproc_executor.py:932]\
+    \     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^\n(Worker_TP9_EP9 pid=132222) ERROR 2026-03-24\
+    \ 09:29:23.538 [multiproc_executor.py:932] KeyError: 60\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Qwen3.5 with MTP + ACLGraph failed at startup due to mismatched cudagraph
+    capture sizes after rounding operations: `self.cudagraph_batch_sizes` retained
+    stale initial sizes instead of updated post-rounding sizes. Fixed in vllm-project/vllm-ascend#8380
+    (`vllm_ascend/worker/model_runner_v1.py`): retrieve up-to-date capture sizes from
+    `self.cudagraph_dispatcher.get_capture_descs`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#8380
+  fix_commit: b72ade9acda04f7b5d7310e4cd07dfc448fc2539
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 7598
+  url: https://github.com/vllm-project/vllm-ascend/issues/7598
+  labels:
+  - bug
+  - triaged
+  - stale
+  - core-features
+  - quantization
+  - mtp/speculative-decode
+  - qwen-3.5
+  - advanced_features
+  - multimodal_understanding
+  - wait-feedback
+  created_at: '2026-03-24T09:53:36Z'
+  closed_at: '2026-08-11T06:42:35Z'
+  asof_cutoff_utc: '2026-03-24T09:53:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0e3186f07c0c
+  root_cause_axis: model
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8380
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/8380
+  fixing_pr_merged_at: '2026-04-17T14:46:16Z'
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=routine; asof_cutoff_utc=2026-03-24T09:53:36Z

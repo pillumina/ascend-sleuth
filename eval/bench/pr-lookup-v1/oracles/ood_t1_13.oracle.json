@@ -1,0 +1,47 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_13",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "runtime",
+  "hardware": "A2",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2025-12-10T03:19:49Z",
+  "target_tags": [
+    "v0.11.0rc3"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 3719,
+      "sha": "d9cdc658545695bd0769f6c762317ebc90c94348",
+      "merged_at_utc": "2025-10-25T07:36:32Z",
+      "subject": "Upgrade to new vllm commit (#3719)",
+      "lag_days": 45.8
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#3719": {
+      "v0.11.0rc3": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.11.0rc3": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "long_lag_46d",
+    "obscure_upgrade_title",
+    "openeuler"
+  ],
+  "summary": "openEuler 镜像跑 Qwen3-Reranker-8B 报 ImportError: STR_DTYPE_TO_TORCH_DTYPE（修复埋在 46 天前升级 PR #3719）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#4863",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/4863",
+    "issue_created_at_utc": "2025-12-10T03:19:49Z",
+    "redactions": []
+  }
+}

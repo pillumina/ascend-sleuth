@@ -1,0 +1,49 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_04",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "runtime",
+  "hardware": "310P",
+  "symptom_type": "silent_perf",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23881,
+      "sha": "0de8844d66fe9acd41f41c0d6c7d1831936e4b1a",
+      "merged_at_utc": "2026-12-08T02:28:34Z",
+      "subject": "[BugFix][310P] Restore AscendC LoRA kernels to fix LoRA performance r… (#23881)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#23881": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.34.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "310p_hardware",
+    "false_switch_trap",
+    "cpp_build_required"
+  ],
+  "summary": "310P 伪开关验真：310P LoRA 吞吐暴跌 (#23881)，核实调 max-lora-rank / enforce-eager 完全无效（缺 AscendC kernel 编译注册）",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

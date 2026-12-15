@@ -1,0 +1,46 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_11",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A2",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2025-05-19T09:46:59Z",
+  "target_tags": [
+    "v0.8.5rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 391,
+      "sha": "12390af075962456ecc8233d8dcce7064b75f390",
+      "merged_at_utc": "2025-03-28T01:48:43Z",
+      "subject": "feat: add w8a8_dynamic quant & support deepseek quant (#391)",
+      "lag_days": 52.3
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#391": {
+      "v0.8.5rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.8.5rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "long_lag_52d",
+    "historical_2025"
+  ],
+  "summary": "Qwen3-235B-A22B-AWQ AttributeError: AscendQuantConfig 缺 packed_modules_mapping（52 天前修复）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#900",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/900",
+    "issue_created_at_utc": "2025-05-19T09:46:59Z",
+    "redactions": []
+  }
+}

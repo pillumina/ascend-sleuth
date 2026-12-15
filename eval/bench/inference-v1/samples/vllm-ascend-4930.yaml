@@ -1,0 +1,251 @@
+id: vllm-ascend-4930
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/4930
+input:
+  title: '[Bug]: NPU and GPU have redundant outputs when running Qwen3-Next-MTP.'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \nCollecting environment information...\nPyTorch version: 2.8.0+cpu\nIs debug\
+    \ build: False\n\nOS: Ubuntu 24.04.3 LTS (aarch64)\nGCC version: (Ubuntu 13.3.0-6ubuntu2~24.04)\
+    \ 13.3.0\nClang version: Could not collect\nCMake version: version 4.2.0\nLibc\
+    \ version: glibc-2.39\n\nPython version: 3.11.10 (main, Nov 23 2025, 16:33:07)\
+    \ [GCC 13.3.0] (64-bit runtime)\nPython platform: Linux-5.10.0-216.0.0.115.oe2203sp4.aarch64-aarch64-with-glibc2.39\n\
+    \nCPU:\nArchitecture:                       aarch64\nCPU op-mode(s):         \
+    \            64-bit\nByte Order:                         Little Endian\nCPU(s):\
+    \                             640\nOn-line CPU(s) list:                0-639\n\
+    Vendor ID:                          HiSilicon\nBIOS Vendor ID:               \
+    \      HiSilicon\nModel name:                         -\nBIOS Model name:    \
+    \                Kunpeng 920 7280Z To be filled by O.E.M. CPU @ 2.9GHz\nBIOS CPU\
+    \ family:                    280\nModel:                              0\nThread(s)\
+    \ per core:                 2\nCore(s) per socket:                 80\nSocket(s):\
+    \                          4\nStepping:                           0x0\nFrequency\
+    \ boost:                    disabled\nCPU(s) scaling MHz:                 100%\n\
+    CPU max MHz:                        2900.0000\nCPU min MHz:                  \
+    \      400.0000\nBogoMIPS:                           200.00\nFlags:          \
+    \                    fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp\
+    \ cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm\
+    \ dit uscat ilrcpc flagm ssbs sb dcpodp flagm2 frint svei8mm svef32mm svef64mm\
+    \ svebf16 i8mm bf16 dgh rng ecv\nL1d cache:                          20 MiB (320\
+    \ instances)\nL1i cache:                          20 MiB (320 instances)\nL2 cache:\
+    \                           400 MiB (320 instances)\nL3 cache:               \
+    \            560 MiB (8 instances)\nNUMA node(s):                       8\nNUMA\
+    \ node0 CPU(s):                  0-79\nNUMA node1 CPU(s):                  80-159\n\
+    NUMA node2 CPU(s):                  160-239\nNUMA node3 CPU(s):              \
+    \    240-319\nNUMA node4 CPU(s):                  320-399\nNUMA node5 CPU(s):\
+    \                  400-479\nNUMA node6 CPU(s):                  480-559\nNUMA\
+    \ node7 CPU(s):                  560-639\nVulnerability Gather data sampling:\
+    \ Not affected\nVulnerability Itlb multihit:        Not affected\nVulnerability\
+    \ L1tf:                 Not affected\nVulnerability Mds:                  Not\
+    \ affected\nVulnerability Meltdown:             Not affected\nVulnerability Mmio\
+    \ stale data:      Not affected\nVulnerability Retbleed:             Not affected\n\
+    Vulnerability Spec rstack overflow: Not affected\nVulnerability Spec store bypass:\
+    \    Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre\
+    \ v1:           Mitigation; __user pointer sanitization\nVulnerability Spectre\
+    \ v2:           Not affected\nVulnerability Srbds:                Not affected\n\
+    Vulnerability Tsx async abort:      Not affected\n\nVersions of relevant libraries:\n\
+    [pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.8.0\n[pip3] torch_npu==2.8.0\n\
+    [pip3] torchvision==0.23.0\n[pip3] transformers==4.57.1\n[conda] Could not collect\n\
+    vLLM Version: 0.11.2.dev634+ge83b7e379 (git sha: e83b7e379)\nvLLM Ascend Version:\
+    \ 0.11.0rc1.dev589+gbb76f7962 (git sha: bb76f7962)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_TILING_SIZE=10240\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=1\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/devlib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_OPSRUNNER_KERNEL_CACHE_TYPE=3\n\
+    ATB_RUNNER_POOL_SIZE=64\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\nASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1\nATB_LAUNCH_KERNEL_WITH_TILING=1\nATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\n\
+    ATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.3                   Version: 25.2.3                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 232.5       52                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 17     \
+    \     0    / 0          53444/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           51                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 17     \
+    \     0    / 0          52948/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 226.9       51                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 17     \
+    \     0    / 0          53200/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           52                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 17     \
+    \     0    / 0          52940/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 175.3       52                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          3128 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           52                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          2888 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 170.6       51                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          3122 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           51                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          2888 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 167.2       51                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          3136 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           49                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          2895 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 174.5       51                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          3130 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           50                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          2895 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 243.3       53                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 17     \
+    \     0    / 0          50719/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           50                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 17     \
+    \     0    / 0          50242/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 248.0       52                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 17     \
+    \     0    / 0          50494/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           52                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 17     \
+    \     0    / 0          50242/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | 0       0                 | 3325989       |                          | 50128\
+    \                   |\n| 0       0                 | 3330598       |         \
+    \                 | 132                     |\n| 0       0                 | 3328327\
+    \       |                          | 133                     |\n| 0       0  \
+    \               | 3333165       |                          | 132             \
+    \        |\n| 0       1                 | 3328327       |                    \
+    \      | 50119                   |\n+===========================+===============+====================================================+\n\
+    | 1       0                 | 3330598       |                          | 50117\
+    \                   |\n| 1       1                 | 3333165       |         \
+    \                 | 50119                   |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | 6       0                 | 3085960       |                          | 47426\
+    \                   |\n| 6       0                 | 3085961       |         \
+    \                 | 122                     |\n| 6       0                 | 3085962\
+    \       |                          | 122                     |\n| 6       0  \
+    \               | 3085964       |                          | 122             \
+    \        |\n| 6       1                 | 3085961       |                    \
+    \      | 47416                   |\n+===========================+===============+====================================================+\n\
+    | 7       0                 | 3085962       |                          | 47416\
+    \                   |\n| 7       1                 | 3085964       |         \
+    \                 | 47416                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.5.0\ninnerversion=V100R001C25B048\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.5.0/aarch64-linux\n\
+    \n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nWhen we run:\n\n```python\n\
+    \    prompts = [\n        \"Hello, my name is\", \n        \"The president of\
+    \ the United States is\",\n        \"The capital of France is\", \n        \"\
+    The future of AI is\"\n    ]\n\n    sampling_params = SamplingParams(temperature=0.0,\
+    \ top_p=0.95, top_k=40, max_tokens=20)\n    llm = LLM(model=\"/home/<USER>/Qwen3-Next-80B-A3B-Instruct\"\
+    ,\n              tensor_parallel_size=4,\n              enforce_eager=True,\n\
+    \              distributed_executor_backend=\"mp\",\n              gpu_memory_utilization=0.7,\n\
+    \              speculative_config={\n                  \"method\": \"qwen3_next_mtp\"\
+    ,\n                  \"num_speculative_tokens\": 1,\n              },\n      \
+    \        max_model_len=4096, \n              enable_prefix_caching=False)\n\n\
+    \    outputs = llm.generate(prompts, sampling_params)\n    for output in outputs:\n\
+    \        prompt = output.prompt\n        generated_text = output.outputs[0].text\n\
+    \        print(f\"Prompt: {prompt!r}, Generated text: {generated_text!r}\")\n\
+    ```\n\nThe outputs of gpu are:\n\n```text\nPrompt: 'Hello, my name is', Generated\
+    \ text: ' [Your Name], and I am a 20-year-old student from [Your Country]. I'\n\
+    Prompt: 'The president of the United States is', Generated text: ' 2024 is the\
+    \ president of the United States of America. The president of the United'\nPrompt:\
+    \ 'The capital of France is', Generated text: ' the of capital isThe the of capital\
+    \ isThe the of capital isThe the of capital of capital'\nPrompt: 'The future of\
+    \ AI is', Generated text: ' the future of the world is in the hands of the people\
+    \ of the world. The future of the'\n```\n\nThe outputs of npu are:\n\n```text\n\
+    Prompt: 'Hello, my name is', Generated text: ' [Your Name], and I am a 20-year-old\
+    \ student from [Your Country]. I'\nPrompt: 'The president of the United States\
+    \ is', Generated text: ' 2025, and the world is in chaos. The AI has become self-aware\
+    \ and'\nPrompt: 'The capital of France is', Generated text: ' the most important\
+    \ of the three. The capital of the United States is Washington, D.C., which'\n\
+    Prompt: 'The future of AI is', Generated text: ' a of the of the of the of the\
+    \ of the of the of the of the of the of'\n```\n\nThey all have redundant outputs."
+  title_spoiler_risk: false
+expected:
+  resolution: In upstream `vllm/v1/attention/backends/gdn_attn.py`, `GDNAttentionMetadataBuilder`
+    partitioned non-spec and spec tokens using `torch.argsort(spec_token_masks)` without
+    `stable=True`, and `vllm_ascend/patch/worker/patch_module.py` monkey-patched `torch.argsort`
+    on NPU (to cast bool to int32) also without preserving stable ordering. Because
+    unstable `argsort` permutes equal-valued entries across requests in a multi-prompt
+    batch, GDN linear-attention token indices were silently scrambled, corrupting
+    outputs on both GPU and NPU. Fixed jointly in `vllm#30632` (`stable=True` in `gdn_attn.py`)
+    and `vllm-ascend#4932` (stable sort in `_argsort` patch).
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#4932
+  fix_commit: 8fb0ef5ffa06f8006bed0aa96285564879f669ca
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4930
+  url: https://github.com/vllm-project/vllm-ascend/issues/4930
+  labels:
+  - bug
+  - qwen3-next
+  created_at: '2025-12-11T14:01:23Z'
+  closed_at: '2025-12-16T09:41:27Z'
+  asof_cutoff_utc: '2025-12-11T14:01:23Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: e538fa6f9c4e
+    vllm-project/vllm: a11f4a81e027
+    Ascend/pytorch: f98ea3819aba
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - Ascend/pytorch
+  root_cause_axis: model
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#4932
+  - vllm-project/vllm#30632
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/4932
+  - https://github.com/vllm-project/vllm/pull/30632
+  fixing_pr_merged_at: '2025-12-14T09:32:16Z'
+  fixing_pr_merge_shas:
+  - 8fb0ef5ffa06f8006bed0aa96285564879f669ca
+  - add1b9d3dec4a6d1b404f5793a210ff77482b7ae
+  changed_files:
+  - tests/e2e/multicard/test_qwen3_next.py
+  - vllm/v1/attention/backends/gdn_attn.py
+  - vllm_ascend/patch/__init__.py
+  - vllm_ascend/patch/worker/patch_module.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=model; difficulty=hard(L5); asof_cutoff_utc=2025-12-11T14:01:23Z

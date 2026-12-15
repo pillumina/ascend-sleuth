@@ -1,0 +1,248 @@
+id: vllm-ascend-7854
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/7854
+input:
+  title: '[Bug]: Qwen3.5-397B w8a8 hybrid deployment returns garbled replies in high-concurrency
+    precision test'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.9.0+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\nClang version: 15.0.7\n\
+    CMake version: version 4.3.0\nLibc version: glibc-2.35\n\nPython version: 3.11.14\
+    \ (main, Feb 26 2026, 03:57:04) [GCC 11.4.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.10.0-182.0.0.95.r1941_123.hce2.aarch64-aarch64-with-glibc2.35\n\nCPU:\n\
+    Architecture:                         aarch64\nCPU op-mode(s):               \
+    \        64-bit\nByte Order:                           Little Endian\nCPU(s):\
+    \                               320\nOn-line CPU(s) list:                  0-319\n\
+    Vendor ID:                            HiSilicon\nBIOS Vendor ID:             \
+    \          HiSilicon\nBIOS Model name:                      Kunpeng 920 7285Z\n\
+    Model:                                0\nThread(s) per core:                 \
+    \  1\nCore(s) per socket:                   80\nSocket(s):                   \
+    \         4\nStepping:                             0x0\nFrequency boost:     \
+    \                 disabled\nCPU max MHz:                          3000.0000\n\
+    CPU min MHz:                          400.0000\nBogoMIPS:                    \
+    \         200.00\nFlags:                                fp asimd evtstrm aes pmull\
+    \ sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3\
+    \ sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg\
+    \ dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm bf16 dgh rng ecv\n\
+    L1d cache:                            20 MiB (320 instances)\nL1i cache:     \
+    \                       20 MiB (320 instances)\nL2 cache:                    \
+    \         400 MiB (320 instances)\nL3 cache:                             560 MiB\
+    \ (8 instances)\nNUMA node(s):                         8\nNUMA node0 CPU(s): \
+    \                   0-39\nNUMA node1 CPU(s):                    40-79\nNUMA node2\
+    \ CPU(s):                    80-119\nNUMA node3 CPU(s):                    120-159\n\
+    NUMA node4 CPU(s):                    160-199\nNUMA node5 CPU(s):            \
+    \        200-239\nNUMA node6 CPU(s):                    240-279\nNUMA node7 CPU(s):\
+    \                    280-319\nVulnerability Gather data sampling:   Not affected\n\
+    Vulnerability Itlb multihit:          Not affected\nVulnerability L1tf:      \
+    \             Not affected\nVulnerability Mds:                    Not affected\n\
+    Vulnerability Meltdown:               Not affected\nVulnerability Mmio stale data:\
+    \        Not affected\nVulnerability Reg file data sampling: Not affected\nVulnerability\
+    \ Retbleed:               Not affected\nVulnerability Spec rstack overflow:  \
+    \ Not affected\nVulnerability Spec store bypass:      Not affected\nVulnerability\
+    \ Spectre v1:             Mitigation; __user pointer sanitization\nVulnerability\
+    \ Spectre v2:             Not affected\nVulnerability Srbds:                 \
+    \ Not affected\nVulnerability Tsx async abort:        Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.9.0+cpu\n\
+    [pip3] torch_npu==2.9.0\n[pip3] torchaudio==2.9.0\n[pip3] torchvision==0.24.0\n\
+    [pip3] transformers==4.57.6\n[pip3] triton-ascend==3.2.0\n[conda] Could not collect\n\
+    vLLM Version: 0.18.0\nvLLM Ascend Version: 0.17.0rc2.dev143+gf83cb0e6d (git sha:\
+    \ f83cb0e6d)\n\nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-8.5.1\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-8.5.1/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/cann-8.5.1/tools/aml/lib64:/usr/local/Ascend/cann-8.5.1/tools/aml/lib64/plugin:/usr/local/Ascend/cann-8.5.1/lib64:/usr/local/Ascend/cann-8.5.1/lib64/plugin/opskernel:/usr/local/Ascend/cann-8.5.1/lib64/plugin/nnengine:/usr/local/Ascend/cann-8.5.1/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:/usr/local/python3.11.14/lib::/usr/local/lib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-8.5.1\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-8.5.1\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.1                   Version: 25.2.1                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 159.7       35                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 0      \
+    \     0    / 0          3159 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           35                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 0      \
+    \     0    / 0          2881 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 165.5       37                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 0      \
+    \     0    / 0          3141 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 0      \
+    \     0    / 0          2883 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 165.1       36                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          3145 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           35                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          2884 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 163.6       36                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          3142 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           35                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          2884 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 170.0       37                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          3139 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          2888 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 166.6       36                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          3135 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          2889 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 164.8       36                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 0      \
+    \     0    / 0          3142 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 0      \
+    \     0    / 0          2882 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 169.0       36                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 0      \
+    \     0    / 0          3139 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 0      \
+    \     0    / 0          2885 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.5.1\ninnerversion=V100R001C25SPC002B220\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-8.5.1\n```\n\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\n使用社区官方镜像，其中commit号：\nvllm-ascend: f83cb0e6dc4687329b39785fa88898d47fc38256\n\
+    vllm: bcf2be96120005e9aea171927f85055a6a5c0cf6\n启动脚本：\n```shell\nexport VLLM_USE_V1=1\n\
+    export VLLM_VERSION=0.18.0\nexport VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=380\n\n\
+    export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf\nexport PROMETHEUS_MULTIPROC_DIR=/tmp/\n\
+    \nexport COMMON_ARGS=\"\n    --trust-remote-code\n    --served-model-name auto\n\
+    \    --distributed-executor-backend mp\n    --model-loader-extra-config {\\\"\
+    enable_multithread_load\\\":true,\\\"num_threads\\\":8}\n    --enable-log-requests\n\
+    \    --enable-prompt-tokens-details\n    --otlp-traces-endpoint https://antcollector.alipay.com/namespace/aicloud/task/otlptrace/otlp/api/v1/traces\n\
+    \"\nexport HCCL_BUFFSIZE=1024\nexport VLLM_ASCEND_ENABLE_NZ=2\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export VLLM_ASCEND_ENABLE_FUSED_MC2=1\n\n#提升图编译速度\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\n#单线程\nexport OMP_NUM_THREADS=1\n#优先加载jemalloc内存分配器\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    #开启算子异步执行\nexport TASK_QUEUE_ENABLE=1\n\n#CPU性能配置\n#锁频\necho performance | tee\
+    \ /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor\n#禁止swap\nsysctl -w vm.swappiness=0\n\
+    #关闭numa平衡\nsysctl -w kernel.numa_balancing=0\n#减少调度，一次调度成本为50000ns\nsysctl kernel.sched_migration_cost_ns=50000\n\
+    \n\nnohup vllm serve /sfs_turbo/models/Qwen3.5-397B-A17B-w8a8-mtp \\\n    $COMMON_ARGS\
+    \ \\\n    --port 8006 \\\n    -tp 4 \\\n    -dp 4 \\\n    --max-model-len 262144\
+    \ \\\n    --max-num-batched-tokens 16384 \\\n    --max-num-seqs 128 \\\n    --gpu-memory-utilization\
+    \ 0.90 \\\n    --compilation-config '{\"cudagraph_capture_sizes\":[1,4,8,16,24,32,48,64,72,128],\
+    \ \"cudagraph_mode\":\"FULL_DECODE_ONLY\"}' \\\n    --speculative-config '{\"\
+    method\": \"qwen3_5_mtp\", \"num_speculative_tokens\": 3, \"enforce_eager\": true}'\
+    \ \\\n    --async-scheduling \\\n    --quantization ascend \\\n    --mm-processor-cache-gb\
+    \ 0 \\\n    --enable-expert-parallel \\\n    --additional-config '{\"enable_cpu_binding\"\
+    :true}' > only-revert-vllm-pr.log 2>&1 &\n```\n复现方法：高并发（1024）执行多模态数据集（OCRbench）精度测试脚本\n\
+    \n乱码情况：\n\n<img width=\"2465\" height=\"919\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/3be6b7d8-edf6-425c-9991-dffdd8bbb382\"\
+    \ />"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Under DP>1 with `VLLM_ASCEND_ENABLE_FUSED_MC2=1`, DP ranks pad token
+    counts across ranks before executing the fused `dispatch_ffn_combine` MoE kernel.
+    Without an active-token mask (`xactivemask`) in the W8A8 branch, padded tokens
+    were routed and combined alongside real tokens, corrupting expert outputs and
+    causing garbled replies and an 8-point accuracy drop under high concurrency. PR
+    #8560 added `xactivemask` support across the C++/AscendC host, tiling, and kernel
+    code (14 files), routing masked padding tokens (`xactivemask == 0`) to a dedicated
+    dummy padding expert at index `expertPerRank * EP` (`expertNum = expertPerRank
+    * EP + 1`) excluded from communication and computation.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#8560
+  fix_commit: a5622f56d906cf90ba54f604a2bc767de77d971a
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 7854
+  url: https://github.com/vllm-project/vllm-ascend/issues/7854
+  labels:
+  - bug
+  - triaged
+  - qwen-3.5
+  - multimodal-understanding
+  - wait-feedback
+  created_at: '2026-03-31T03:54:26Z'
+  closed_at: '2026-05-28T01:50:01Z'
+  asof_cutoff_utc: '2026-03-31T03:54:26Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 27924d03e39e
+    cann/ops-transformer: 8255723ac747
+    vllm-project/vllm: e31915063da3
+  required_repos:
+  - vllm-project/vllm-ascend
+  - cann/ops-transformer
+  - vllm-project/vllm
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8560
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/8560
+  fixing_pr_merged_at: '2026-04-28T02:26:31Z'
+  fixing_pr_merge_shas:
+  - a5622f56d906cf90ba54f604a2bc767de77d971a
+  changed_files:
+  - csrc/dispatch_ffn_combine/dispatch_ffn_combine_torch_adpt.h
+  - csrc/dispatch_ffn_combine/op_host/aclnn_dispatch_ffn_combine.cpp
+  - csrc/dispatch_ffn_combine/op_host/aclnn_dispatch_ffn_combine.h
+  - csrc/dispatch_ffn_combine/op_host/dispatch_ffn_combine_def.cpp
+  - csrc/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp
+  - csrc/dispatch_ffn_combine/op_kernel/dispatch_ffn_combine.cpp
+  - csrc/dispatch_ffn_combine/op_kernel/dispatch_ffn_combine.h
+  - csrc/dispatch_ffn_combine/op_kernel/dispatch_ffn_combine_kernel.hpp
+  - csrc/dispatch_ffn_combine/op_kernel/utils/block_epilogue_pertoken_v2.hpp
+  - csrc/torch_binding.cpp
+  - csrc/torch_binding_meta.cpp
+  - tests/e2e/nightly/single_node/ops/multicard_ops_a3/test_dispatch_ffn_combine.py
+  - vllm_ascend/ascend_forward_context.py
+  - vllm_ascend/ops/fused_moe/moe_comm_method.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/precision/VLLM-ASC-13863.yaml
+  - knowledge/inference/vllm-ascend/precision/VLLM-ASC-7854.yaml
+  upstream_eval_overlap:
+  - eval/flow/vllm-ascend.yaml
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L5); asof_cutoff_utc=2026-03-31T03:54:26Z

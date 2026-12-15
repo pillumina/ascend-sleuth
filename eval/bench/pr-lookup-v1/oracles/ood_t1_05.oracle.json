@@ -1,0 +1,49 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_05",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "dist",
+  "hardware": "A2",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2025-11-19T07:51:01Z",
+  "target_tags": [
+    "v0.11.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 4014,
+      "sha": "22005c64c1f8ab5260eeb164bd8cc385a24c64bb",
+      "merged_at_utc": "2025-11-06T12:02:03Z",
+      "subject": "[Bugfix] Add constraints for sequence parallelism (#4014)",
+      "lag_days": 12.8
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#4014": {
+      "v0.11.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.11.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "obscure_title",
+    "a2_vs_a3_diff"
+  ],
+  "summary": "DP8 场景下 A2 推理存在精度异常但 A3 正常（修复 PR 标题仅写 sequence parallelism）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#4273",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/4273",
+    "issue_created_at_utc": "2025-11-19T07:51:01Z",
+    "redactions": [
+      "omitted 1 external image attachment(s)"
+    ]
+  }
+}

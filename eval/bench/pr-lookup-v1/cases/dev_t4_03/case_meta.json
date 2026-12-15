@@ -1,0 +1,16 @@
+{
+  "case_id": "dev_t4_03",
+  "split": "dev",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "model",
+  "hardware": "A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-10-06T05:54:41Z",
+  "target_tags": [
+    "v0.30.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t4_03/prompt.md",
+  "prompt_chars": 5462,
+  "redactions": []
+}

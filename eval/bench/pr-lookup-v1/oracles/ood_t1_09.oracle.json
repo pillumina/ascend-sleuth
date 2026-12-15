@@ -1,0 +1,49 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_09",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "310P",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-05-30T09:29:03Z",
+  "target_tags": [
+    "v0.19.1rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 9104,
+      "sha": "4b1d43a6264fc9bbbbb06786922300326ac16216",
+      "merged_at_utc": "2026-05-25T08:18:15Z",
+      "subject": "[Performance][ops][310p] Support Qwen3.5-Dense ACLGraph with fused operators (#9104)",
+      "lag_days": 5.0
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#9104": {
+      "v0.19.1rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.19.1rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "310p_hardware",
+    "aclgraph_w8a8s",
+    "obscure_perf_title"
+  ],
+  "summary": "310P + W8A8S + FULL_DECODE_ONLY 图模式报 QuantBatchMatmulV3 ND/NZ 格式错误（由 #9104 修复）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#9769",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/9769",
+    "issue_created_at_utc": "2026-05-30T09:29:03Z",
+    "redactions": [
+      "redacted 2 internal IP address(es)"
+    ]
+  }
+}

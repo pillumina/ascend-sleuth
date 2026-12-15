@@ -1,0 +1,75 @@
+id: vllm-ascend-10537
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10537
+input:
+  title: '[Bug]: 结构化输出：请求携带response_format时，请求无响应'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nYour output of above commands here\n```\n\
+    \n</details>\n\n\n### \U0001F41B Describe the bug\n\n- 0.18:\n```\nexport VLLM_ASCEND_BALANCE_SCHEDULING=1\n\
+    \nvllm serve /mnt/weight/Qwen3-0.6B/ --served-model-name \"qwen\" --tensor-parallel-size\
+    \ 1 --enforce-eager\n```\n\n- 0.20:\n```\nvllm serve /mnt/weight/Qwen3-0.6B/ \\\
+    \n  --served-model-name \"qwen\" \\\n  --tensor-parallel-size 1 \\\n  --enforce-eager\
+    \ \\\n  --additional-config '{\"enable_balance_scheduling\": true}'\n```\n\n-\
+    \ Request\n```\ncurl http://localhost:8000/v1/chat/completions \\\n-H \"Content-Type:\
+    \ application/json\" \\\n-d '{\n\"model\": \"qwen\",\n\"messages\": [\n{\"role\"\
+    : \"system\", \"content\": \"你是专业的白酒商品信息提取专家，严格按照规则提取信息并输出JSON格式\"},\n{\"role\"\
+    : \"user\", \"content\": \"山西杏花村汾酒53度黄盖475ml*6瓶，整箱玻汾清香型国产高度白酒，66.00，汾酒官方旗舰店\"\
+    }\n],\n\"response_format\": {\"type\":\"json_object\"},\n\"chat_template_kwargs\"\
+    :{\"enable_thinking\":false}\n}'\n```\n\n- Respone： No Response"
+  title_spoiler_risk: false
+expected:
+  resolution: 'With `VLLM_ASCEND_BALANCE_SCHEDULING=1`, structured-output requests
+    (`response_format`, entering `WAITING_FOR_STRUCTURED_OUTPUT_GRAMMAR`) hung indefinitely
+    because `BalanceScheduler` and `SchedulerDynamicBatch` still used pre-vLLM-0.18
+    waiting-loop logic that ignored `self.skipped_waiting` and failed to align with
+    `_enqueue_waiting_request()`. Fixed in vllm-project/vllm-ascend#10559 (backport
+    #10509, `patch_balance_schedule.py`, `scheduler_dynamic_batch.py`): handle `self.skipped_waiting`
+    consistently with upstream vLLM.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#10559
+  fix_commit: fc9230c42d142972f3ad11a71716c1ac06aa41b4
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10537
+  url: https://github.com/vllm-project/vllm-ascend/issues/10537
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-06-16T07:27:42Z'
+  closed_at: '2026-06-22T03:18:44Z'
+  asof_cutoff_utc: '2026-06-16T07:27:42Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: a63d03fc42aa
+  root_cause_axis: runtime
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10559
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10559
+  fixing_pr_merged_at: '2026-06-22T03:18:43Z'
+  changed_files:
+  - vllm_ascend/core/scheduler_dynamic_batch.py
+  - vllm_ascend/patch/platform/patch_balance_schedule.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=runtime; difficulty=routine; asof_cutoff_utc=2026-06-16T07:27:42Z

@@ -2231,12 +2231,12 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // 拆到卡头下方与卡体深处两处，读者接不上各自的入口（旧版就是这么散的）。
       const docRow = (reportPath || s.sedimentCandidates)
         ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-            // 两个入口的词必须不同：一个在面板里读（TL;DR / 依据链 / 一键复制全文），
+            // 两个入口的词必须不同：一个在面板里读（TL;DR / 证据链 / 一键复制全文），
             // 一个把那**份文件**交给默认应用打开。旧的「看报告 / 打开报告」四个字里只差两个、
             // 且都以"报告"结尾，实测被读成同一个动作；「读正文」「用系统应用打开」又被读成
             // 术语（"正文"指什么、"系统应用"是什么）。现在两个词分指两样东西：报告 / 报告文件。
             reportPath ? React.createElement('button', {
-              type: 'button', onClick: toggleReport, title: '在面板里看这份报告：TL;DR / 依据链 / 修复方案，可一键复制全文',
+              type: 'button', onClick: toggleReport, title: '在面板里看这份报告：TL;DR / 证据链 / 修复方案，可一键复制全文',
               style: { background: reportOpen ? 'color-mix(in srgb, ' + T.brand + ' 10%, transparent)' : 'transparent', border: '1px solid ' + T.border, color: T.text, borderRadius: 'var(--r-pill)', padding: '2px 11px', fontSize: 'var(--t-tiny)', fontWeight: 600, cursor: 'pointer' },
             }, reportOpen ? '收起报告' : '看报告') : null,
             reportPath ? React.createElement('button', {

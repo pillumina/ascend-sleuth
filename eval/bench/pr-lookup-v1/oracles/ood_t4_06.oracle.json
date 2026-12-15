@@ -1,0 +1,45 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t4_06",
+  "split": "ood",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "ops",
+  "hardware": "A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-08-25T08:59:05Z",
+  "target_tags": [
+    "v0.26.0rc1"
+  ],
+  "expected_status": "CROSS_REPO_ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "cann/ops-transformer",
+      "pr": 9069,
+      "sha": "3311e26e5ee9bbc3610335ffe908b8a5eeaab570",
+      "merged_at_utc": "2026-07-23T13:25:06Z",
+      "subject": "fix mega_moe A3 int4 max_recv_toen_num more than except",
+      "lag_days": 32.8
+    }
+  ],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cross_repo_cann_ops",
+    "medium_lag_33d",
+    "silent_accuracy"
+  ],
+  "summary": "跨仓已修 (L-2 CANN ops-transformer)：CANN 9.1 MegaMoe W4A8 丢弃后续专家输出（33 天前已由 ops-transformer!9069 修）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#14926",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/14926",
+    "issue_created_at_utc": "2026-08-25T08:59:05Z",
+    "redactions": [
+      "stripped spoiler section: ### Workaround",
+      "stripped spoiler section: ### Root cause",
+      "stripped spoiler section: ### Suggested fix"
+    ]
+  }
+}

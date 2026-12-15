@@ -1,0 +1,377 @@
+id: vllm-ascend-1369
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/1369
+input:
+  title: '[Bug]: UnboundLocalError: local variable ''decode_hs_or_q_c'' referenced
+    before assignment'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.5.1\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0\nClang version: Could not collect\n\
+    CMake version: version 4.0.3\nLibc version: glibc-2.35\n\nPython version: 3.10.17\
+    \ (main, May  8 2025, 07:18:04) [GCC 11.4.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.10.0-136.108.0.188.u167.fos23.aarch64-aarch64-with-glibc2.35\n\nCPU:\n\
+    Architecture:                       aarch64\nCPU op-mode(s):                 \
+    \    64-bit\nByte Order:                         Little Endian\nCPU(s):      \
+    \                       192\nOn-line CPU(s) list:                0-191\nVendor\
+    \ ID:                          HiSilicon\nBIOS Vendor ID:                    \
+    \ HiSilicon\nModel name:                         Kunpeng-920\nBIOS Model name:\
+    \                    HUAWEI Kunpeng 920 5250\nModel:                         \
+    \     0\nThread(s) per core:                 1\nCore(s) per socket:          \
+    \       48\nSocket(s):                          4\nStepping:                 \
+    \          0x1\nFrequency boost:                    disabled\nCPU max MHz:   \
+    \                     2600.0000\nCPU min MHz:                        200.0000\n\
+    BogoMIPS:                           200.00\nFlags:                           \
+    \   fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm\
+    \ jscvt fcma dcpop asimddp asimdfhm ssbs\nL1d cache:                         \
+    \ 12 MiB (192 instances)\nL1i cache:                          12 MiB (192 instances)\n\
+    L2 cache:                           96 MiB (192 instances)\nL3 cache:        \
+    \                   192 MiB (8 instances)\nNUMA node(s):                     \
+    \  8\nNUMA node0 CPU(s):                  0-23\nNUMA node1 CPU(s):           \
+    \       24-47\nNUMA node2 CPU(s):                  48-71\nNUMA node3 CPU(s): \
+    \                 72-95\nNUMA node4 CPU(s):                  96-119\nNUMA node5\
+    \ CPU(s):                  120-143\nNUMA node6 CPU(s):                  144-167\n\
+    NUMA node7 CPU(s):                  168-191\nVulnerability Gather data sampling:\
+    \ Not affected\nVulnerability Itlb multihit:        Not affected\nVulnerability\
+    \ L1tf:                 Not affected\nVulnerability Mds:                  Not\
+    \ affected\nVulnerability Meltdown:             Not affected\nVulnerability Mmio\
+    \ stale data:      Not affected\nVulnerability Retbleed:             Not affected\n\
+    Vulnerability Spec store bypass:    Mitigation; Speculative Store Bypass disabled\
+    \ via prctl\nVulnerability Spectre v1:           Mitigation; __user pointer sanitization\n\
+    Vulnerability Spectre v2:           Not affected\nVulnerability Srbds:       \
+    \         Not affected\nVulnerability Tsx async abort:      Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.0.0\n[pip3] torch==2.5.1\n\
+    [pip3] torch-npu==2.5.1.post1.dev20250528\n[pip3] torchvision==0.20.1\n[pip3]\
+    \ transformers==4.52.4\n[conda] Could not collect\nvLLM Version: 0.9.1\nvLLM Ascend\
+    \ Version: 0.9.1rc1\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_TILING_SIZE=10240\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=0\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_OPSRUNNER_KERNEL_CACHE_TYPE=3\n\
+    ATB_RUNNER_POOL_SIZE=64\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\nASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1\nATB_LAUNCH_KERNEL_WITH_TILING=1\nATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\n\
+    ATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 24.1.0.3                 Version: 24.1.0.3                         \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B3               | OK            | 100.4       42                0\
+    \    / 0             |\n| 0                         | 0000:C1:00.0  | 0      \
+    \     0    / 0          3391 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     910B3               | OK            | 95.3        40                0\
+    \    / 0             |\n| 0                         | 0000:C2:00.0  | 0      \
+    \     0    / 0          3386 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     910B3               | OK            | 98.4        40                0\
+    \    / 0             |\n| 0                         | 0000:81:00.0  | 0      \
+    \     0    / 0          3387 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     910B3               | OK            | 103.6       40                0\
+    \    / 0             |\n| 0                         | 0000:82:00.0  | 0      \
+    \     0    / 0          3383 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     910B3               | OK            | 102.8       47                0\
+    \    / 0             |\n| 0                         | 0000:01:00.0  | 0      \
+    \     0    / 0          61917/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     910B3               | OK            | 100.8       47                0\
+    \    / 0             |\n| 0                         | 0000:02:00.0  | 0      \
+    \     0    / 0          61932/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     910B3               | OK            | 96.2        46                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          61916/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     910B3               | OK            | 103.5       46                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          61916/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | 4       0                 | 1933166       |                          | 58579\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 5       0                 | 1933167       |                          | 58579\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 6       0                 | 1933168       |                          | 58579\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 7       0                 | 1933169       |                          | 58579\
+    \                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.1.RC1\ninnerversion=V100R001C21SPC001B238\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.1.RC1/aarch64-linux\n\
+    ```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\n当我使用官方pull的0.9.1rc1的镜像，使用USE_VLLM_V1=1推理DeepSeek-R1-W8A8的torchair图模式，使用了2卡，将网络层数改为5层，在eager模式下可以正常推理，在torchair图模式下报如下错误：\n\
+    `UnboundLocalError: local variable 'decode_hs_or_q_c' referenced before assignment`\n\
+    详细报错如下：\n```\n(VllmWorker rank=0 pid=114263) INFO 06-23 16:26:53 [quantizer.py:88]\
+    \ Using the vLLM Ascend Quantizer version now!\nLoading safetensors checkpoint\
+    \ shards:   0% Completed | 0/8 [00:00<?, ?it/s]\n(VllmWorker rank=1 pid=114447)\
+    \ INFO 06-23 16:26:54 [quantizer.py:88] Using the vLLM Ascend Quantizer version\
+    \ now!\n[rank1]:[W623 16:26:54.863418440 compiler_depend.ts:2156] Warning: The\
+    \ indexFromRank 0is not equal indexFromCurDevice 1 , which might be normal if\
+    \ the number of devices on your collective communication server is inconsistent.Otherwise,\
+    \ you need to check if the current device is correct when calling the interface.If\
+    \ it's incorrect, it might have introduced an error. (function operator())\nLoading\
+    \ safetensors checkpoint shards:  25% Completed | 2/8 [00:00<00:00, 12.76it/s]\n\
+    Loading safetensors checkpoint shards:  50% Completed | 4/8 [00:02<00:03,  1.29it/s]\n\
+    Loading safetensors checkpoint shards:  62% Completed | 5/8 [00:02<00:01,  1.69it/s]\n\
+    Loading safetensors checkpoint shards:  88% Completed | 7/8 [00:03<00:00,  2.01it/s]\n\
+    Loading safetensors checkpoint shards: 100% Completed | 8/8 [00:04<00:00,  1.76it/s]\n\
+    Loading safetensors checkpoint shards: 100% Completed | 8/8 [00:04<00:00,  1.82it/s]\n\
+    (VllmWorker rank=0 pid=114263) \n(VllmWorker rank=0 pid=114263) INFO 06-23 16:26:58\
+    \ [default_loader.py:272] Loading weights took 4.43 seconds\n(VllmWorker rank=1\
+    \ pid=114447) INFO 06-23 16:26:58 [default_loader.py:272] Loading weights took\
+    \ 4.22 seconds\n(VllmWorker rank=0 pid=114263) INFO 06-23 16:26:59 [model_runner_v1.py:1848]\
+    \ Loading model weights took 8.1004 GB\n(VllmWorker rank=1 pid=114447) INFO 06-23\
+    \ 16:26:59 [model_runner_v1.py:1848] Loading model weights took 8.1004 GB\n[rank1]:[W623\
+    \ 16:27:05.639043890 compiler_depend.ts:28] Warning: The oprator of MoeInitRouting\
+    \ will be removed from Pytorch and switch to AscendSpeed after 630. (function\
+    \ operator())\n[rank0]:[W623 16:27:05.720933950 compiler_depend.ts:28] Warning:\
+    \ The oprator of MoeInitRouting will be removed from Pytorch and switch to AscendSpeed\
+    \ after 630. (function operator())\nINFO 06-23 16:27:05 [kv_cache_utils.py:715]\
+    \ GPU KV cache size: 9,874,688 tokens\nINFO 06-23 16:27:05 [kv_cache_utils.py:719]\
+    \ Maximum concurrency for 16 tokens per request: 77146.00x\nINFO 06-23 16:27:05\
+    \ [kv_cache_utils.py:715] GPU KV cache size: 9,876,352 tokens\nINFO 06-23 16:27:05\
+    \ [kv_cache_utils.py:719] Maximum concurrency for 16 tokens per request: 77159.00x\n\
+    (VllmWorker rank=0 pid=114263) INFO 06-23 16:27:05 [model_runner_v1.py:2045] Capturing\
+    \ torchair graph, this usually takes 0.5~1.5 mins.\n(VllmWorker rank=1 pid=114447)\
+    \ INFO 06-23 16:27:05 [model_runner_v1.py:2045] Capturing torchair graph, this\
+    \ usually takes 0.5~1.5 mins.\n(VllmWorker rank=0 pid=114263) /usr/local/python3.10.17/lib/python3.10/site-packages/torch_npu/dynamo/torchair/_ge_concrete_graph/fx2ge_converter.py:992:\
+    \ UserWarning: When enable frozen_parameter, Parameters will be considered frozen.Please\
+    \ make sure that the Parameters data address remain the same throughout the program\
+    \ runtime.\n(VllmWorker rank=0 pid=114263)   warnings.warn(f'When enable frozen_parameter,\
+    \ Parameters will be considered frozen.'\n(VllmWorker rank=1 pid=114447) /usr/local/python3.10.17/lib/python3.10/site-packages/torch_npu/dynamo/torchair/_ge_concrete_graph/fx2ge_converter.py:992:\
+    \ UserWarning: When enable frozen_parameter, Parameters will be considered frozen.Please\
+    \ make sure that the Parameters data address remain the same throughout the program\
+    \ runtime.\n(VllmWorker rank=1 pid=114447)   warnings.warn(f'When enable frozen_parameter,\
+    \ Parameters will be considered frozen.'\n....(VllmWorker rank=1 pid=114447) INFO\
+    \ 06-23 16:27:27 [model_runner_v1.py:2061] Batchsize 256 is compiled successfully:\
+    \ 1/1.\n(VllmWorker rank=0 pid=114263) INFO 06-23 16:27:27 [model_runner_v1.py:2061]\
+    \ Batchsize 256 is compiled successfully: 1/1.\n(VllmWorker rank=1 pid=114447)\
+    \ INFO 06-23 16:27:27 [model_runner_v1.py:2081] Graph capturing finished in 21\
+    \ secs, took 0.02 GiB\n(VllmWorker rank=0 pid=114263) INFO 06-23 16:27:27 [model_runner_v1.py:2081]\
+    \ Graph capturing finished in 21 secs, took 0.02 GiB\nINFO 06-23 16:27:27 [core.py:171]\
+    \ init engine (profile, create kv cache, warmup model) took 27.48 seconds\nAdding\
+    \ requests: 100%|████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████|\
+    \ 4/4 [00:00<00:00, 292.83it/s]\nProcessed prompts:   0%|                    \
+    \                                                                       | 0/4\
+    \ [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s](VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527] WorkerProc\
+    \ hit an exception.\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \ Traceback (most recent call last):\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 522, in worker_busy_loop\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     output = func(*args, **kwargs)\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\", line 178, in execute_model\n\
+    (VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     output = self.model_runner.execute_model(scheduler_output)\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /usr/local/python3.10.17/lib/python3.10/site-packages/torch/utils/_contextlib.py\"\
+    , line 116, in decorate_context\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return func(*args, **kwargs)\n(VllmWorker rank=1\
+    \ pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1472, in execute_model\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     aux_hidden_states) = (self._process_reqs(scheduler_output,\n\
+    (VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1164, in _process_reqs\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     hidden_states = self.model(\n(VllmWorker rank=1\
+    \ pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 753, in\
+    \ forward\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     hidden_states = self.model(input_ids, positions, kv_caches,\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 700, in\
+    \ forward\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     hidden_states, residual = layer(\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 593, in\
+    \ forward\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     hidden_states = self.self_attn(\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 489, in\
+    \ forward\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     output = self.mla_attn.impl.forward(self.mla_attn,\n(VllmWorker rank=1 pid=114447)\
+    \ ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/attention/mla_v1.py\"\
+    , line 1099, in forward\n(VllmWorker rank=1 pid=114447) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     self._q_proj_and_k_up_proj(decode_hs_or_q_c)\n(VllmWorker rank=1 pid=114447)\
+    \ ERROR 06-23 16:27:28 [multiproc_executor.py:527] UnboundLocalError: local variable\
+    \ 'decode_hs_or_q_c' referenced before assignment\n(VllmWorker rank=0 pid=114263)\
+    \ ERROR 06-23 16:27:28 [multiproc_executor.py:527] WorkerProc hit an exception.\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \ Traceback (most recent call last):\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]   File \"/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 522, in worker_busy_loop\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     output = func(*args, **kwargs)\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\", line 178, in execute_model\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     output = self.model_runner.execute_model(scheduler_output)\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /usr/local/python3.10.17/lib/python3.10/site-packages/torch/utils/_contextlib.py\"\
+    , line 116, in decorate_context\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return func(*args, **kwargs)\n(VllmWorker rank=0\
+    \ pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1472, in execute_model\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     aux_hidden_states) = (self._process_reqs(scheduler_output,\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1164, in _process_reqs\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     hidden_states = self.model(\n(VllmWorker rank=0\
+    \ pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 753, in\
+    \ forward\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     hidden_states = self.model(input_ids, positions, kv_caches,\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 700, in\
+    \ forward\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     hidden_states, residual = layer(\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 593, in\
+    \ forward\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     hidden_states = self.self_attn(\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1736, in _wrapped_call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23\
+    \ 16:27:28 [multiproc_executor.py:527]     return self._call_impl(*args, **kwargs)\n\
+    (VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/nn/modules/module.py\"\
+    , line 1747, in _call_impl\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28\
+    \ [multiproc_executor.py:527]     return forward_call(*args, **kwargs)\n(VllmWorker\
+    \ rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"\
+    /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v2.py\", line 489, in\
+    \ forward\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     output = self.mla_attn.impl.forward(self.mla_attn,\n(VllmWorker rank=0 pid=114263)\
+    \ ERROR 06-23 16:27:28 [multiproc_executor.py:527]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/attention/mla_v1.py\"\
+    , line 1099, in forward\n(VllmWorker rank=0 pid=114263) ERROR 06-23 16:27:28 [multiproc_executor.py:527]\
+    \     self._q_proj_and_k_up_proj(decode_hs_or_q_c)\n(VllmWorker rank=0 pid=114263)\
+    \ ERROR 06-23 16:27:28 [multiproc_executor.py:527] UnboundLocalError: local variable\
+    \ 'decode_hs_or_q_c' referenced before assignment\nERROR 06-23 16:27:28 [dump_input.py:69]\
+    \ Dumping input data\n```\n推理脚本如下：\n```\nimport os\n\nfrom vllm import LLM, SamplingParams\n\
+    \nos.environ[\"VLLM_USE_V1\"] = \"1\"\nos.environ[\"VLLM_WORKER_MULTIPROC_METHOD\"\
+    ] = \"spawn\"\n\nif __name__ == \"__main__\":\n    prompts = [\n        \"Hello,\
+    \ my name is\",\n        \"The president of the United States is\",\n        \"\
+    The capital of France is\",\n        \"The future of AI is\",\n    ]\n\n    #\
+    \ Create a sampling params object.\n    sampling_params = SamplingParams(max_tokens=16,\
+    \ temperature=0.0)\n    # Create an LLM.\n    llm = LLM(model=\"/home/models/DeepSeek-R1-W8A8-lite/\"\
+    ,\n              tensor_parallel_size=2,\n            #   enforce_eager=True,\n\
+    \              trust_remote_code=True,\n              max_model_len=16,\n    \
+    \          quantization=\"ascend\",\n              additional_config={\n     \
+    \           \"torchair_graph_config\": {\"enabled\": True},\n                #\
+    \ \"asacend_scheduler_config\": {\"enabled\": True,},\n              },\n    \
+    \          )\n\n    # Generate texts from the prompts.\n    for i in range(10):\n\
+    \        outputs = llm.generate(prompts, sampling_params)\n\n```\n"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Running DeepSeek-R1-W8A8 in vLLM V1 with TorchAir graph mode enabled
+    crashed during chunked-prefill / non-graph forward with `UnboundLocalError: local
+    variable ''decode_hs_or_q_c'' referenced before assignment` because `AscendMLAImpl.forward`
+    gated `kv_a_proj_with_mqa` and `decode_hs_or_q_c` / `k_pe` slicing behind `if
+    not self.torchair_graph_enabled` instead of `if not self.running_in_graph`, skipping
+    assignments whenever TorchAir was enabled globally while executing an eager/prefill
+    step. Fixed in vllm-project/vllm-ascend#1844 (`vllm_ascend/attention/mla_v1.py`):
+    remove the redundant `if not self.torchair_graph_enabled` guards inside `if not
+    self.running_in_graph`.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#1844
+  fix_commit: 4c8842da659b31af8aad1905b8d7a4f0736283ea
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1369
+  url: https://github.com/vllm-project/vllm-ascend/issues/1369
+  labels:
+  - bug
+  created_at: '2025-06-23T08:41:33Z'
+  closed_at: '2025-06-25T09:02:56Z'
+  asof_cutoff_utc: '2025-06-23T08:41:33Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 08cfc7cb4bd1
+  root_cause_axis: ops
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1844
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/1844
+  fixing_pr_merged_at: '2025-07-31T12:08:45Z'
+  changed_files:
+  - tests/e2e/multicard/test_torchair_graph_mode.py
+  - vllm_ascend/attention/mla_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=ops; difficulty=medium; asof_cutoff_utc=2025-06-23T08:41:33Z

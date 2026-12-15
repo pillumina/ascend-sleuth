@@ -1,0 +1,33 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t4_02",
+  "split": "ood",
+  "track": "T4a_unfixed_neg",
+  "domain": "dist",
+  "hardware": "A2/A3",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-08-07T09:16:35Z",
+  "target_tags": [
+    "v0.23.0"
+  ],
+  "expected_status": "NO_EXISTING_FIX",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [
+    "cann/hcomm!4878 (2026-08-26)"
+  ],
+  "hardness_tags": [
+    "unfixed_cann_hcomm",
+    "aclgraph"
+  ],
+  "summary": "未修负样本：FlashComm TP2 ACL 图捕获报 stream not joined（19 天后才由 cann/hcomm!4878 修复）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#13792",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/13792",
+    "issue_created_at_utc": "2026-08-07T09:16:35Z",
+    "redactions": []
+  }
+}

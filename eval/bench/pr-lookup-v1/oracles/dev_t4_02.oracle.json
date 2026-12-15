@@ -1,0 +1,36 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t4_02",
+  "split": "dev",
+  "track": "T4a_unfixed_neg",
+  "domain": "runtime",
+  "hardware": "310P",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-10-25T03:13:07Z",
+  "target_tags": [
+    "v0.30.0"
+  ],
+  "expected_status": "NO_EXISTING_FIX",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [],
+  "per_pr_tag_matrix": {},
+  "tag_matrix": {},
+  "unfixed_future_prs": [
+    "vllm-project/vllm-ascend#19984 (2026-10-28)"
+  ],
+  "hardness_tags": [
+    "310p_hardware",
+    "memory_accounting",
+    "unfixed_at_asof"
+  ],
+  "summary": "未修负样本：310P determine_available_memory 重复扣减其他进程显存致负 KV 预算（3.4 天后才由 #19984 修复）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#19726",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/19726",
+    "issue_created_at_utc": "2026-10-25T03:13:07Z",
+    "redactions": [
+      "stripped spoiler section: #### Suggested fix"
+    ]
+  }
+}

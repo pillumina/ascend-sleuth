@@ -120,7 +120,7 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 
 ### 目录归属（按"fork 会不会写"分档）
 
-同步时要回答的问题只有一个：这个冲突按哪条规则处理。所以分档判据是 fork 会不会写它。
+同步时要回答的问题只有一个：这个冲突按哪条规则处理。所以分档标准是 fork 会不会写它。
 
 只接收（fork 不写，改进以 PR 反提上游）：`skills/ scripts/ docs/ examples/ tests/ dsh-plugins/`、`.github/workflows/ .github/PULL_REQUEST_TEMPLATE/`、根人读文档（`README.md CLAUDE.md AGENTS.md CONTEXT.md LICENSE CODEOWNERS.example diagnosis_state.yaml.example`）、机制记录（`proposals/ideas/ proposals/gates.yaml proposals/component-aliases.yaml`）、评测样例与记录（`eval/holdout.yaml eval/flow/ eval/interaction/ eval/issue-replay/`）。
 出现冲突说明 fork 改过只接收面：还原上游那份，把改动挪进反提 PR。
@@ -137,7 +137,7 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 文件名是内容哈希，不是序号——两个部署各写各的文件，不会撞号；同名文件表示同一条信号，只追加 `occurrences` 与 `last_seen`。`signal-only` 部署用它交接收尾信号；`maintainer` 也先写信号，再按分诊进入实验。本目录只放信号、证据与出处。
 
 每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
-冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的读数混进一条趋势线本身不成立。现场读数同样按仓分家：fork 自己的 `metrics/field.d/` 不随上游合并，上游的报告也不进 fork 的现场趋势。没有部署登记表；部署集合来自报告本身。中心仓与 fork 的差别在累积面：中心仓在同一个仓里累积各部署的报告（各 PR 各加各的），fork 只在同步时保留本仓那份。部署标识在用户配置 `~/.config/ascend-sleuth/deployment-id`，不进 git。
+冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的统计数字混进一条趋势线本身不成立。现场统计数字同样按仓分家：fork 自己的 `metrics/field.d/` 不随上游合并，上游的报告也不进 fork 的现场趋势。没有部署登记表；部署集合来自报告本身。中心仓与 fork 的差别在累积面：中心仓在同一个仓里累积各部署的报告（各 PR 各加各的），fork 只在同步时保留本仓那份。部署标识在用户配置 `~/.config/ascend-sleuth/deployment-id`，不进 git。
 `sleuth.config.yaml` 声明这个部署的演进角色（`evolution.role`：`maintainer` / `signal-only` / `off`），
 读端只有 `scripts/evolve_mode.py`；fork 与上游的取值不同，改它属于本仓的部署配置，不是机制改动。
 
@@ -226,7 +226,7 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 
 失败时按命令打印的下一步做；不要在旧生成物上 rebase。
 
-覆盖检查问的是「条目都在吗、与内容对得上吗」，不问「是否与重新生成一遍逐字节相同」。想归一化（顺序/注释回到生成器口径）随时跑一次生成器，那是可选的：`build_index.py --check --canonical` 与 `build_triage_tree.py --check` 是那两个自检，不作门。
+覆盖检查问的是「条目都在吗、与内容对得上吗」，不问「是否与重新生成一遍逐字节相同」。想归一化（顺序/注释回到生成器的规则）随时跑一次生成器，那是可选的：`build_index.py --check --canonical` 与 `build_triage_tree.py --check` 是那两个自检，不作门。
 
 ### 3 人读性与代号约定（审读面 / 存储面分离）
 
@@ -235,7 +235,7 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 规则：
 
 1. 机器字段保持词法：YAML 枚举字段（`layer`/`status`/`method`/`authorization` 等）不做中文替换——它们是脚本与 CI 的契约；
-2. 人读 prose 首次出现即解码：docs 论证文字、EV 卡 prose 字段、PR body、批审摘要、报告里，代号第一次出现写"含义（代号）"或"代号〔含义〕"，之后才允许裸用；高危字母（E/T/G/EV/Phase，及 A/M/O/P+数字）与落地 Phase 系列裸用即歧义，首次出现必解码；
+2. 人读 prose 首次出现即解码：docs 论证文字、EV 卡 prose 字段、PR body、批审摘要、报告里，代号第一次出现写"含义（代号）"或"代号〔含义〕"，之后才允许裸用；高危字母（E/T/G/EV/Phase，及 A/M/O/P+数字）与落地 Phase 系列裸用即歧义，首次出现必解码。定位报告、issue、PR 正文还要按 [terminology.md](../spec/terminology.md) §3.4 把流程词换成普通说法；
 3. 审读面优先：批量审 / PR 审读用解码渲染（`scripts/render_review_summary.py --card/--diff/--scan`，词表 `docs/glossary.yaml`），源文件不变——人审读渲染视图，不裸读 diff；渲染出的未登记代号告警即"先登记再使用"的自我约束；
 4. 新增代号先登记，并同时定它的生存范围：`docs/glossary.yaml`（机器数据，唯一权威）里每条带 `scope` 字段——`["*"]` 只给领域语汇（分层 L1–L3、反馈通道 S1–S3、平台与 skill 名）。记账号（roadmap 事项 A/E/M/O/P、治理缺口 G、触发信号 T、落地阶段 Phase）只在各自的计划文档里裸用，机制文档 / PR body / EV 卡 prose 要引用就写中文含义。
    **E/T 两族除外**：EV 卡讲的就是"哪条 roadmap 事项、哪个触发信号"，裸引是正常写法，机器表里它们的 scope 含 `proposals/**`。
@@ -247,9 +247,9 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 
 ### 4 开 PR 与选模板
 
-`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+预分诊+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条款+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、聚类检查与 verification 声明）、methodology（skill/脚本/文档：背景与动机+原则追溯+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移完整性检查单）。模板目录属上游方法论，随 fork 同步。
+`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+初筛结论+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条件+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、查重与归类、verification 声明）、methodology（skill/脚本/文档：背景与动机+设计原则+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移检查单）。模板目录属上游方法论，随 fork 同步。
 
-模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，agent 提交链路未打通的内网/手动提交者可留空，不被硬卡；有则给 reviewer 提供基于事实的独立意见供对齐判断（不替代人审）。模板里的"机器可填"字段当前部分自动生成（fixture 候选的 agent_review、预分诊结论），完整自动生成在 roadmap 待定池（PR 描述机器层生成）。
+模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，内网或手动提交者可留空；有则写结论、按严重程度排的问题与详细意见指针三项，其余证据留在详细意见里。模板里的「机器可填」字段目前部分自动生成（固定回归样例的 `agent_review`、初筛结论），完整自动生成在 roadmap 待定池。
 
 frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法），原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
 
@@ -323,9 +323,9 @@ PR 经 required review 批准后合入 `main`。自动部署合并完没有任�
 | 脱敏 / severity 纪律 | to-postmortem 流程 + groom 周批审抽查 | 约定 |
 | eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照；replay 脚本化后并入 CI 属 roadmap 事项 | 约定 → 需人工确认 |
 | eval 观测不陈旧 | CI：`eval-scorecard` job（`eval/scorecard.yaml` 记「上次回放观测到什么」；固定回归样例哈希变了而记录没重建即红） | 硬（固定回归样例哈希）/ 软（目标 case 变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
-| 口径脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（选择逻辑见 `scripts/select_unit_tests.py` 头注）；触发面＝改 `scripts/**` 或 `tests/**` | 硬（红即挡 merge）；断言是否真打在口径上、选中的测试是否覆盖改动，仍是约定 |
+| 统计脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（选择逻辑见 `scripts/select_unit_tests.py` 头注）；触发面＝改 `scripts/**` 或 `tests/**` | 硬（红即挡 merge）；断言是否真打在统计规则上、选中的测试是否覆盖改动，仍是约定 |
 | EV 卡预测可复现 | CI：`proposal-audit` job（`predicted_effect.measure` 必须有命令 + 期望，或声明不可度量） | 硬（结构）/ 约定（命令是否有意义） |
-| 面板契约（渲染 / 文案 / 数据口径） | CI：`panel-checks` job（触发面含它实际读的 `skills/**`、`docs/**`：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；「判据是否真在测那件事」仍是约定 |
+| 面板契约（渲染 / 文案 / 数据定义） | CI：`panel-checks` job（触发面含它实际读的 `skills/**`、`docs/**`：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；「判断标准是否真在测那件事」仍是约定 |
 | 对照集不被改动者削弱 | CI：`holdout-integrity` job 哈希钉住 + `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
 | 回放固定回归样例的按负载类型覆盖 | CI：`eval-scorecard` job 内的 coverage 步（完整开关现查 yml） | 硬（某一种负载类型一条真实固定回归样例都不剩即红）；格级缺口默认只报不拦，取舍与实测用 `scripts/eval_workload_type_coverage.py --help` 与 `--nature-evidence` 现查现看 |
 每道门的命令、开关与触发面现查：`grep -n -B2 "run:" .github/workflows/kb-checks.yml`（job 名与 `run:` 一一对应）。本表只保留机制与强度标注，不再抄命令串——抄了会过期且不报错。
@@ -379,7 +379,7 @@ python3 scripts/rebuild_generated.py --check
 
 ### 评审把手（reviewer 怎么判"该不该合"）
 
-判据的独立性只有一条标准：改动者不能靠"写文字"通过它。PR 里的命题（success_criteria 达成、无回归、断言全过）多由制造改动的同一过程写成，而 CI 检查的是内部自洽（索引新鲜度、YAML 合法性、模板结构齐全）——因此"CI 绿 + 测试过"对"该不该合"的信息量接近于零，reviewer 会被逼在"开全文"与"直接批"之间二选一（`mechanism/records.md` §3.1 把这一失效形态命名为"橡皮图章"）。
+判断的独立性只有一条标准：改动者不能靠"写文字"通过它。PR 里的命题（success_criteria 达成、无回归、断言全过）多由制造改动的同一过程写成，而 CI 检查的是内部自洽（索引新鲜度、YAML 合法性、模板结构齐全）——因此"CI 绿 + 测试过"对"该不该合"的信息量接近于零，reviewer 会被逼在"开全文"与"直接批"之间二选一（`mechanism/records.md` §3.1 把这一失效形态命名为"橡皮图章"）。
 
 改动侧义务：行为质量改动带受控实验的 measure；高风险 EV 卡只记录授权与回滚。reviewer 侧动作：
 
@@ -388,7 +388,7 @@ python3 scripts/ev_measure.py <card-id> --run    # 打印判据命令 + 期望�
 python3 scripts/ev_measure.py --audit            # 全库盘点：可复现 / 声明不可度量 / 缺口 / 存量豁免
 ```
 
-退出码三态：`0` 符合预测 / `1` 预测被证伪 / `2` 无法判定（存量卡无口径、声明不可度量、卡不存在）——分开，避免"判不了"被读成"验证失败"。
+退出码三态：`0` 符合预测 / `1` 预测被证伪 / `2` 无法判定（存量卡没有度量定义、声明不可度量、卡不存在）——分开，避免"判不了"被读成"验证失败"。
 
 强度标注（原则十）：本把手证明效果（改动是否产生了它声称的变化），不证明价值（该变化是否值得做）；"命令是否真在测那件事"机器判不了，属约定强度，靠人审抽查。存量卡（`verify_proposals.py` 的 `MEASURE_CUTOVER` 之前创建）豁免强制要求——补写不恢复当时的判断，只造事后叙述；缺口由 `--audit` 报出。
 
@@ -423,15 +423,14 @@ python3 scripts/precheck.py policy --base origin/main   # 改动面 → 档位 �
 
 #### 报告与轮次
 
-报告头三行固定：模式与档、轮次（第几轮 / 上限）、结局（采纳 / 驳回 / 未处理，合入后回填）。
-正文结论先行，问题按阻断级 / 重要级 / 建议级排；每条带 `文件:行`、一条可复跑命令、实测结果。
+报告开头先给结论，再按阻断级 / 重要级 / 建议级列需要处理的问题；每条带 `文件:行`、一条可复跑命令、实测结果。模式、档位、轮次（第几轮 / 上限）和结局（采纳 / 驳回 / 未处理，合入后回填）放文末的元信息里，供回查与统计。
 
-- 严重度写中文分级，不写 `P0` / `P1`（那两个在 `docs/glossary.yaml` 里已是别的代号）；结论行给 `MERGE_READY: yes/no`。
+- 严重度写中文分级，不写 `P0` / `P1`（那两个在 `docs/glossary.yaml` 里已是别的代号）；结论先用一句中文说清判断，并保留 `MERGE_READY: yes/no` 这个标记（审计脚本会数它）。
 - 三项判定逐项写；合并成「已对照规范检查」等于没查。
 - 5 条上限先装阻断级与重要级；建议级超出名额时只写一行汇总，不逐条展开。阻断级与重要级合计超过 5 条时按实际条数写，并注明超出上限的原因。
 - 没有证据的条目降为观察项，不写进问题清单；没查出问题也要给覆盖清单，写清查了什么、跑了什么。
 - 命令输出只留关键 20 行，完整输出不入报告；正文超过上限时删证据细节，不删结论。
-- PR body 只写模板该区块列的那几项；命令输出与逐条证据留在预核报告，末行给报告指针。
+- PR body 的预核意见只写三项：结论、按严重程度排的问题、详细意见指针；检查过什么、命令输出与逐条证据留在详细意见里。
 
 第 2 轮起只审增量 diff 与受影响的断言，不重跑全部门。同一发现第 2 轮仍重复就停，不开第 3 轮；
 未闭环项由作者写进 PR body 的预核段，交 reviewer 判。
@@ -453,13 +452,13 @@ python3 scripts/precheck.py policy --base origin/main   # 改动面 → 档位 �
 
 #### 效果怎么看
 
-每份报告头回填结局；每季度跑 `python3 scripts/precheck.py audit --dir <主检出的 proposals/reviews>`，
+每份报告都回填结局；每季度跑 `python3 scripts/precheck.py audit --dir <主检出的 proposals/reviews>`，
 看报告字符、结论次数、发现数与上限模拟。连续 3 批 PR 没有一条被采纳的预核意见，或采纳率低于 30%，
 把文档档降级为机器自检；脚本/机制档保留，因为它的反例能跑出结果。
 
 #### 为什么不进 CI
 
-预核是判断性工作（非确定性、无机械判据），一旦成门就会变成「CI 能过的仪式」；它也不替代双签。
+预核是判断性工作（非确定性、没有机器可判的标准），一旦成门就会变成「CI 能过的仪式」；它也不替代双签。
 CI 侧只有机械切片：模板结构（`pr-template.yml`）、docs 名单与未登记文档（`docs-index`）、
 skill 自包含（`skill-self-contained`）。代号未登记与越界的 `python3 scripts/render_review_summary.py --scan`
 是手工命令，同样不进 CI（`writing-norms.md` §5）。

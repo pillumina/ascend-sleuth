@@ -1,0 +1,54 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_05",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "ops",
+  "hardware": "A5",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [
+    {
+      "arm_id": "config_b",
+      "label": "W4A8-MXFP4 MoE moe_intermediate_size=2048 group_size=32 TP8 (8 even scale groups)",
+      "expected_verdict": "SAFE"
+    }
+  ],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 21399,
+      "sha": "5354980f69e4d27449a88336ac2752ea17b9c602",
+      "merged_at_utc": "2026-11-24T10:36:19Z",
+      "subject": "[BugFix][Quantization] Pad odd W4A8-MXFP4 MoE down_proj scale groups under TP (#21399)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#21399": {
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.32.0rc1": "AFFECTED",
+    "v0.34.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "a5_hardware",
+    "includes_clean_control"
+  ],
+  "summary": "零报错成对体检：A5 W4A8-MXFP4 MoE 奇数 scale 组 TP 切分中 #21399 (v0.32rc1 崩 / v0.34rc1 修) vs 偶数分组安全对照组",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

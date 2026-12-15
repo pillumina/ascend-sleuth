@@ -1,0 +1,48 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_03",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "runtime",
+  "hardware": "A2",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23529,
+      "sha": "b55f6b05f3313d2c5c54ab01df2d7e11632ceee7",
+      "merged_at_utc": "2026-12-02T14:54:59Z",
+      "subject": "[BugFix] Drop redundant ACL_HOST_REG_PINNED in STANDARD host_register_flags (#23529)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#23529": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.34.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "host_hdk_upgrade",
+    "env_stack_coupling"
+  ],
+  "summary": "宿主机 HDK 升级止血：A2 升级 driver 26.2 后 Engram cpu_offload 启动报 aclrtHostRegisterV2 rc=107000 (#23529)",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

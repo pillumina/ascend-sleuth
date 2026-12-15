@@ -1,0 +1,75 @@
+id: vllm-ascend-1043
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/1043
+input:
+  title: '[Bug][V1]: Qwen/Qwen2.5-7B-Instruct accuracy  ceval-valid failed'
+  body: "### Your current environment\n\nvLLM Ascend main, v0.9.0\n\n### \U0001F41B\
+    \ Describe the bug\n\nhttps://github.com/vllm-project/vllm-ascend/actions/runs/15397909461/attempts/2#summary-43344496525\n\
+    \n# \U0001F3AF Qwen2.5-7B-Instruct Accuracy Test\n  <div>\n    <strong>vLLM version:</strong>\
+    \ vLLM: 0.9.0, vLLM Ascend: refs/pull/1040/merge <br>\n  </div>\n  <div>\n   \
+    \   <strong>Software Environment:</strong> CANN: 8.1.RC1, PyTorch: 2.5.1, torch-npu:\
+    \ 2.5.1 <br>\n  </div>\n  <div>\n      <strong>Hardware Environment</strong>:\
+    \ Atlas A2 Series <br>\n  </div>\n  <div>\n      <strong>Datasets</strong>: ceval-valid,gsm8k\
+    \ <br>\n  </div>\n  <div>\n      <strong>Command</strong>: \n\n  ```bash\n  export\
+    \ MODEL_ARGS='pretrained=Qwen/Qwen2.5-7B-Instruct, max_model_len=4096,dtype=auto,tensor_parallel_size=2,gpu_memory_utilization=0.6'\n\
+    lm_eval --model vllm --modlel_args $MODEL_ARGS --tasks ceval-valid,gsm8k \\ \n\
+    --apply_chat_template --fewshot_as_multiturn --num_fewshot 5 --batch_size 1\n\
+    \  ```\n  </div>\n  <div>&nbsp;</div>\n  \n| Task                  | Filter |\
+    \ n-shot | Metric   | Value   | Stderr |\n|-----------------------|-------:|-------:|----------|--------:|-------:|\n\
+    | ceval-valid(V1)                           | none   | 5      | acc    | ***0.2303***\
+    \ <----- | ± 0.0115 |\n| ceval-valid(V0)                           | none   |\
+    \ 5      | acc    | ***0.8001*** | ± 0.0105 |\n\n\n"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Evaluating `Qwen/Qwen2.5-7B-Instruct` on `ceval-valid` under vLLM V1
+    collapsed accuracy from `0.8001` (V0) to `0.2303` (V1, near random 4-way guessing)
+    because `NPUModelRunner` did not implement `prompt_logprobs` computation required
+    by `lm_eval` multiple-choice log-likelihood scoring. Fixed in vllm-project/vllm-ascend#1483
+    (`vllm_ascend/worker/model_runner_v1.py`): compute and return `prompt_logprobs_dict`
+    via `_get_prompt_logprobs_dict` in `ModelRunnerOutput`.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#1483
+  fix_commit: 5f4391652f4a62d791fa4b9dfa3fc9d802d5a250
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1043
+  url: https://github.com/vllm-project/vllm-ascend/issues/1043
+  labels:
+  - bug
+  created_at: '2025-06-03T01:57:36Z'
+  closed_at: '2025-06-28T01:38:53Z'
+  asof_cutoff_utc: '2025-06-03T01:57:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 92bc5576d889
+  root_cause_axis: runtime
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1483
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/1483
+  fixing_pr_merged_at: '2025-06-28T01:38:52Z'
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=runtime; difficulty=hard; asof_cutoff_utc=2025-06-03T01:57:36Z

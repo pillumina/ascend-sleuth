@@ -1,0 +1,19 @@
+{
+  "case_id": "ood_t1_14",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "runtime",
+  "hardware": "A2",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2025-07-02T11:16:52Z",
+  "target_tags": [
+    "v0.7.3.post1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t1_14/prompt.md",
+  "prompt_chars": 2031,
+  "redactions": [
+    "redacted 1 user home path(s)",
+    "omitted 2 external image attachment(s)"
+  ]
+}

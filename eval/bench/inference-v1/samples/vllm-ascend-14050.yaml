@@ -1,0 +1,210 @@
+id: vllm-ascend-14050
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/14050
+input:
+  title: '[Bug]: 使用vllm-ascend-0.25-rc1+CANN9.1.0，去跑GLM5.2-w4a8模型上，在 A3 上开启 VLLM_ASCEND_ENABLE_FUSED_MC2=1
+    后触发调用mega_moe会提示weight1[0] must be 2-dimension, but got 3 dim.报错'
+  body: '### Your current environment
+
+
+    vllm-ascend-0.25-rc1+CANN9.1.0
+
+    A3
+
+    参考这个PR https://github.com/vllm-project/vllm-ascend/commit/9e7281542efadb45608e887ea648ad2968a19484#diff-421c26d32d524c0cb746d7738206b35a2603f53906749364950ba9530a8c56f5
+
+
+    ### 🐛 Describe the bug
+
+
+    在跑GLM5.2-w4a8模型上，在 A3 上开启 VLLM_ASCEND_ENABLE_FUSED_MC2=1 后触发调用mega_moe会提示weight1[0]
+    must be 2-dimension, but got 3 dim.报错
+
+    配置如下：
+
+    export HCCL_OP_EXPANSION_MODE="AIV"
+
+    export HCCL_TRANSFER_TIMEOUT=600
+
+    export HCCL_EXEC_TIMEOUT=3600
+
+    export HCCL_CONNECT_TIMEOUT=3600
+
+    export OMP_PROC_BIND=false
+
+    export OMP_NUM_THREADS=1
+
+    export HCCL_BUFFSIZE=200
+
+    export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+
+    export VLLM_ASCEND_ENABLE_FLASHCOMM1=1
+
+    export VLLM_ASCEND_ENABLE_FUSED_MC2=1
+
+
+
+    vllm serve /data02/models/GLM-5.2-w4a8c8 \
+
+    --host 0.0.0.0 \
+
+    --port 8077 \
+
+    --safetensors-load-strategy prefetch \
+
+    --api-server-count 1 \
+
+    --data-parallel-size 2 \
+
+    --enable-expert-parallel \
+
+    --tensor-parallel-size 8 \
+
+    --seed 1024 \
+
+    --served-model-name glm-5 \
+
+    --tool-call-parser glm47 \
+
+    --reasoning-parser glm45 \
+
+    --enable-auto-tool-choice \
+
+    --max-num-seqs 12 \
+
+    --max-model-len 135000 \
+
+    --max-num-batched-tokens 8192 \
+
+    --trust-remote-code \
+
+    --gpu-memory-utilization 0.92 \
+
+    --quantization ascend \
+
+    --compilation-config ''{"cudagraph_mode": "FULL_DECODE_ONLY"}'' \
+
+    --additional-config ''{"enable_dsa_cp": true, "enable_balance_scheduling": true,"multistream_overlap_shared_expert":true}''
+    \
+
+    --speculative-config ''{"num_speculative_tokens": 3, "method": "deepseek_mtp","enforce_eager":true}''
+    ； 报错如下: File "/usr/local/Ascend/cann-9.1.0/python/site-packages/cann_ops_transformer/ops/mega_moe.py",
+    line 78, in _npu_mega_moe
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]     return
+    _op_module.npu_mega_moe(
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]            ^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]
+    RuntimeError: call aclnnMegaMoe failed, detail:[PID: 205470] 2026-08-11-07:18:56.912.153
+    Execution_Error(EZ1008): Failed to execute operator MegaMoe_4702. Reason: Failed
+    to execute tiling function.
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         Solution:
+    1.If the tiling function does not exist, check whether the tiling function is
+    registered successfully. 2.If the tiling function fails to be executed, check
+    the implementation logic of the tiling function.
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]
+    TraceBack (most recent call last):
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         weight1[0]
+    must be 2-dimension, but got 3 dim.[FUNC:CheckWeight1Input][FILE:mega_moe_tiling_arch22.cpp][LINE:654]
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         CheckWeight1Input
+    failed.[FUNC:MegaMoeA2A3CheckShapeAndSetTiling][FILE:mega_moe_tiling_arch22.cpp][LINE:866]
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         MegaMoeA2A3
+    CheckShapeAndSetTiling Failed[FUNC:MegaMoeA2A3TilingFuncImpl][FILE:mega_moe_tiling_arch22.cpp][LINE:1145]
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         Failed
+    to execute operator MegaMoe_4702. Reason: Failed to execute tiling function.
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         Check
+    NnopbaseExecutorDoTiling(executor) failed
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         Check
+    NnopbaseExecutorTilingAndUpdateBinInfo(executor) failed
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         Check
+    NnopbaseExecutorMatchCache(executor) failed
+
+    (Worker_DP1_TP3_EP11 pid=205470) ERROR 08-11 07:18:56 [multiproc_executor.py:1004]         Check
+    NnopbaseRunForWorkspace(*executor, workspaceSize) failed'
+  title_spoiler_risk: true
+expected:
+  resolution: When `VLLM_ASCEND_ENABLE_FUSED_MC2=1` enables the CANN MegaMoe (`cann_ops_transformer`)
+    path on Ascend A3 for mixed-precision main+MTP models (e.g., GLM-5.2 W4A8 main
+    model with unquantized BF16 MTP draft model), `AscendUnquantizedFusedMoEMethod`
+    in `vllm_ascend/ops/fused_moe/routed_experts.py` kept unquantized BF16 expert
+    weights (`w13_weight`, `w2_weight`) as 3-D stacked tensors instead of splitting
+    them into 2-D ND per-expert tensor lists (`w13_weight_list`, `w2_weight_list`),
+    and MegaMoe forward (`moe_comm_method.py`, `moe_utils.py`) reused the main model's
+    quantized weight type/scale settings instead of refreshing per-layer quantization
+    parameters, triggering `weight1[0] must be 2-dimension, but got 3 dim`. Fixed
+    in `vllm-ascend#13675`.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#13675
+  fix_commit: 858ffad5fe86cc18e894dbd2399872a07b7f7542
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 14050
+  url: https://github.com/vllm-project/vllm-ascend/issues/14050
+  labels: []
+  created_at: '2026-08-12T01:00:30Z'
+  closed_at: '2026-09-18T07:15:40Z'
+  asof_cutoff_utc: '2026-08-12T01:00:30Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: b6c62898e98a
+    vllm-project/vllm: 466855a2bfc5
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#13675
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/13675
+  fixing_pr_merged_at: '2026-08-17T06:26:45Z'
+  fixing_pr_merge_shas:
+  - 858ffad5fe86cc18e894dbd2399872a07b7f7542
+  changed_files:
+  - tests/ut/ops/test_fused_moe.py
+  - tests/ut/test_ascend_config.py
+  - tests/ut/test_ascend_forward_context.py
+  - vllm_ascend/ascend_config.py
+  - vllm_ascend/ascend_forward_context.py
+  - vllm_ascend/ops/fused_moe/moe_comm_method.py
+  - vllm_ascend/ops/fused_moe/moe_utils.py
+  - vllm_ascend/ops/fused_moe/routed_experts.py
+  - vllm_ascend/quantization/methods/w4a8.py
+  - vllm_ascend/quantization/methods/w8a8_dynamic.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L4); asof_cutoff_utc=2026-08-12T01:00:30Z

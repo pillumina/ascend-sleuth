@@ -1,0 +1,1766 @@
+{
+  "schema_version": "pr-lookup-v1",
+  "dataset_name": "ascend-sleuth-pr-lookup-eval",
+  "branch": "eval/pr-lookup-v1",
+  "version": "v1.0",
+  "generated_at": "2026-12-14T08:32:49Z",
+  "blacklist_file": "blacklist_inference_v1.json",
+  "counts": {
+    "total": 60,
+    "dev": 20,
+    "ood": 40,
+    "dev_by_track": {
+      "T1_post_merge": 8,
+      "T2_preflight_audit": 4,
+      "T3_hotfix_release": 4,
+      "T4a_unfixed_neg": 2,
+      "T4b_cross_repo_fixed": 2
+    },
+    "ood_by_track": {
+      "T1_post_merge": 16,
+      "T2_preflight_audit": 8,
+      "T3_hotfix_release": 8,
+      "T4a_unfixed_neg": 4,
+      "T4b_cross_repo_fixed": 4
+    },
+    "dev_by_domain": {
+      "pd": 4,
+      "dist": 4,
+      "ops": 4,
+      "runtime": 4,
+      "model": 4
+    },
+    "ood_by_domain": {
+      "pd": 8,
+      "dist": 8,
+      "ops": 8,
+      "runtime": 8,
+      "model": 8
+    },
+    "dev_by_hardware": {
+      "A3": 10,
+      "A2/A3": 3,
+      "A5": 3,
+      "A2": 1,
+      "All": 2,
+      "310P": 1
+    },
+    "ood_by_hardware": {
+      "A2/A3": 9,
+      "A3": 10,
+      "A2": 11,
+      "A5": 4,
+      "310P": 2,
+      "310P/A3": 2,
+      "All": 1,
+      "A3/A5": 1
+    },
+    "dev_by_status": {
+      "ALREADY_FIXED": 16,
+      "NO_EXISTING_FIX": 2,
+      "CROSS_REPO_ALREADY_FIXED": 2
+    },
+    "ood_by_status": {
+      "ALREADY_FIXED": 31,
+      "CLEAN_SAFE": 1,
+      "NO_EXISTING_FIX": 4,
+      "CROSS_REPO_ALREADY_FIXED": 4
+    },
+    "total_evaluated_tags": 76,
+    "t4a_negative_count": 6,
+    "t2_pure_clean_control_count": 1,
+    "t2_paired_clean_arm_count": 2
+  },
+  "audit_invariants": {
+    "inference_v1_issue_overlap": 0,
+    "inference_v1_pr_overlap": 0,
+    "dev_ood_issue_overlap": 0,
+    "dev_ood_pr_overlap": 0,
+    "intra_ood_pr_duplicates": 0,
+    "t1_t4b_zero_leakage_verified": true,
+    "all_target_tags_verified_in_git": true,
+    "all_fixes_merged_before_asof": true,
+    "dev_fix_months": [
+      "2025-06",
+      "2026-04",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12"
+    ],
+    "ood_fix_months": [
+      "2025-03",
+      "2025-04",
+      "2025-08",
+      "2025-10",
+      "2025-11",
+      "2026-03",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12"
+    ]
+  },
+  "ood_seal": {
+    "algorithm": "sha256",
+    "sealed_file_count": 120,
+    "ood_bundle_sha256": "91e94f52eb85321f8516857ac5a13624275e7c79830dbf137381e5500d7cab85",
+    "files": {
+      "cases/ood_t1_01/case_meta.json": "acf98b979028d7453cbb0e7d97d54f4b53ce680d2479b49a79182a4d2d55a547",
+      "cases/ood_t1_01/prompt.md": "a78c52cc77f03647cee4542dcdd5ba007240ef00422772ff1183f771b1635cfe",
+      "cases/ood_t1_02/case_meta.json": "38dbd3e44214a396cc2271fb8111b5dd8c12b050e24bb74a98e6dc40862288e9",
+      "cases/ood_t1_02/prompt.md": "1bcaa9adae56fbae4bb803a7df36ed4411919b481ea353a492beb4afe7fe5109",
+      "cases/ood_t1_03/case_meta.json": "f70209dec6f9b6a67ca8310f804c2d4c969888e1d48ff4743a25108c4cb4f98f",
+      "cases/ood_t1_03/prompt.md": "9b253ad6212575ec8ce5e09f41ca5ce23ad41c1e91841927fbfc41814154dd35",
+      "cases/ood_t1_04/case_meta.json": "f74d77e86bf5c5c4a802dce3baeaf61d3c9bd9bf16af0367553a88bb0f31e90e",
+      "cases/ood_t1_04/prompt.md": "5b3b2c753f14bfd7ae075d05c20b3d93a2158cfea8c5cdaabe42d78b3a8c45ff",
+      "cases/ood_t1_05/case_meta.json": "fa792116120d214a8a63a724a644eecc6f0900d69306751e7aaa8b713e487e7f",
+      "cases/ood_t1_05/prompt.md": "ea772cf3f6a7c4039308b65aba86b927e64bdb0e5cee5289eeac9f5da3615247",
+      "cases/ood_t1_06/case_meta.json": "53193e15c88e969c6269e9a2b691960fbf8766cb41692289c2444ad8c4c3789e",
+      "cases/ood_t1_06/prompt.md": "2861f35a77b223fa88a97b7f4a2cf9b2c11d0be516e3b0df4fec8ca0e25c6953",
+      "cases/ood_t1_07/case_meta.json": "e4ae107a69c93ae971128feddeb6d5fca7b079a912211200996b45780dbb3e58",
+      "cases/ood_t1_07/prompt.md": "4c88c6bf69477645115cdd747f27e3f4ffc2270b862a4ced755761fdd52c0fc7",
+      "cases/ood_t1_08/case_meta.json": "9c8497789b0fb7574de767b303b8c3da326cec5f3d9cf784b5ccb115c9c58ce9",
+      "cases/ood_t1_08/prompt.md": "68c448a9bbf34184d3b7003ec206810cf46ee9c20d5eced555dfddf2188b3ffe",
+      "cases/ood_t1_09/case_meta.json": "0de061f4f0adf4895a13ac3826e901edc21d3528e5000fb02e182113ae624298",
+      "cases/ood_t1_09/prompt.md": "a472ebbc52ed7711efa454328ab3e5a62f9532e5ac01c4ab1aaacbed948d64e7",
+      "cases/ood_t1_10/case_meta.json": "649e84400f45ad90eefa4bbc86387e7b050f1ef2cbe8a83119442869ab3c94a6",
+      "cases/ood_t1_10/prompt.md": "c4ffbd22eb365e9c21e17553c00072925dc155f85c4be40cb7e8741426903b49",
+      "cases/ood_t1_11/case_meta.json": "18a58238ffc1678299957113e801004630d7a3f4a361f2be96fb775a8ba4be8c",
+      "cases/ood_t1_11/prompt.md": "d850311374f65f7bf6ae82303749273acb2da863e23bd74620f2fa6a781fa897",
+      "cases/ood_t1_12/case_meta.json": "7cbf7497fd0d5b1262f9a0d20dc1da494a5d6f288e47d97aea3e0048605e1e1e",
+      "cases/ood_t1_12/prompt.md": "bed92b93334617ece0ef76e6a60bbf83aa8f0155f0a5c095b3c3911bdb6c3efc",
+      "cases/ood_t1_13/case_meta.json": "0c2db21eaef697d7ad5a086d29343beee00dd809a658e44ad8c285cb0e1e14e7",
+      "cases/ood_t1_13/prompt.md": "7ccda11688bbd8c54f0180ea8a3b08417df5f6f06f04b6965625620d24784e0a",
+      "cases/ood_t1_14/case_meta.json": "e9a2565e67d9461b12d5db9e37b8c1dc27956436893f55831301c3698cb1d099",
+      "cases/ood_t1_14/prompt.md": "5fb072010964d4b615fdb83fd2d4d437d49103291b4efb9106eb6dbfdc5c4e0b",
+      "cases/ood_t1_15/case_meta.json": "0af61df3344cfaeda59a5c03d8e5ed59fa09f1aa96d0693be8d029b53710f9c7",
+      "cases/ood_t1_15/prompt.md": "7dbf4af98c065663993a45ba6625f433924a19e680c1d3258487ea289c0849b7",
+      "cases/ood_t1_16/case_meta.json": "38d37baf61f8a63fdfc0dcd7fdcdec374a9cae4aec8f2ca92424b7509204f2b1",
+      "cases/ood_t1_16/prompt.md": "aeca6831de2c50257c71783ea5482ee621da737cc8267a75b5ce0f53aab4056d",
+      "cases/ood_t2_01/case_meta.json": "f54f5749bf1e9cf9550a0ed1065903fe59d909258cc4933b45f7a1ad3f364ef5",
+      "cases/ood_t2_01/prompt.md": "005cb84e39f36cad05e0c64a10d58a4678ac6cc91c3f87f2d430d5fd32684044",
+      "cases/ood_t2_02/case_meta.json": "2f2c4843d3012f974c8a99436624269bc3168f19385a63fbe6db137356fbed7d",
+      "cases/ood_t2_02/prompt.md": "8a2ee4a92500e0dce0293eab1c2f0159c04f1598472c6c777a1841bf36fc0719",
+      "cases/ood_t2_03/case_meta.json": "abf25eddb05322de80311dfa46ea1fad3f188fb46f40f75692fccbc9343cd511",
+      "cases/ood_t2_03/prompt.md": "4e91b4d97efabed0b4594beb390ba63855cf73b7883347c87da6830610a18e3e",
+      "cases/ood_t2_04/case_meta.json": "af5b12d53b61a25c478fcf9df7549f05598cfd7c2301d9c2ab5621bf8e2f08be",
+      "cases/ood_t2_04/prompt.md": "b19b5978802e572e49039d5c7beeab471067f36a5554832150c973e730169197",
+      "cases/ood_t2_05/case_meta.json": "b5a703aad586765aed0287014366e9296f3c48f2a41255b8d9304a13105b7511",
+      "cases/ood_t2_05/prompt.md": "22cd74231881e596c65dbfec3ffb5fcf5b601942de455f489cdd22a5767e7586",
+      "cases/ood_t2_06/case_meta.json": "a508f3fc330aa5609f7b1064ef17e6b35cf3655c2b3d4ceaced89f82811ce6e3",
+      "cases/ood_t2_06/prompt.md": "4dbfe458b66e6277618152cc729f034d7165dc4d8194821ad705cc7b19f04ebc",
+      "cases/ood_t2_07/case_meta.json": "b4cac9e2aa2609e873e4b12e4024f2119c5f1937a9690f7eaf1dc52cd347b21c",
+      "cases/ood_t2_07/prompt.md": "ce19306063d56d6de7b69df384f1c5ba42603c5f9c792301595021d9b8d62838",
+      "cases/ood_t2_08/case_meta.json": "cf00c12cb369a375f576fe96ae53b0f762b4b20e604e99423d1b35cb4d8952a7",
+      "cases/ood_t2_08/prompt.md": "81dcaeb13ca8ca4849a98fc06b8a834088c6c05bf327eaabdbfad7dbe6944873",
+      "cases/ood_t3_01/case_meta.json": "1cbc659fb8bae4a76e33e3dc7f2fd95d4798705d0fda99e05863acd10e362739",
+      "cases/ood_t3_01/prompt.md": "1d5cc1ebb7f07caddb9f9893753ffdb8711b79d36d86dd732b98afa98f8536e7",
+      "cases/ood_t3_02/case_meta.json": "6c95fbf2c6664a677df75948357236d125a165c5c8cabd16799d445a608dd970",
+      "cases/ood_t3_02/prompt.md": "df82c34b697764d7a206dd44225968b6d9b4d2d856f955a0f74bab42192a57b6",
+      "cases/ood_t3_03/case_meta.json": "ff532c9f1b309c8565d2e87840cfcc3211104e0fa8721b38d8b7144978ab17cb",
+      "cases/ood_t3_03/prompt.md": "36c46768d6277c4e99c7c8abb9838b92a61a86b6396af3d11b484502a657129a",
+      "cases/ood_t3_04/case_meta.json": "aa8dfce9f4ac8d91e4de74cf0e5d6fadf27702a89627af9d2346a90e30724de7",
+      "cases/ood_t3_04/prompt.md": "9a36bcbf0f8b28f1ede047d53565430e02e7d23350d6d5b2faf58958bb84f380",
+      "cases/ood_t3_05/case_meta.json": "c26a38b7ec103d22b6882d882b9536af29a745fc70692c030628857e96aa734e",
+      "cases/ood_t3_05/prompt.md": "04d1156c10de79c9f330540de345242216e159f4bf056dbe610801a5a3d5ac83",
+      "cases/ood_t3_06/case_meta.json": "87557af20fbae4e8f15c47e5a7ce9fdb7ec09495fa4fc25c4c50b0f4efc4d66a",
+      "cases/ood_t3_06/prompt.md": "a31b6fbee75707dde8886794a644cd3ee5a1952a4abb825328bdb99f3cb990ca",
+      "cases/ood_t3_07/case_meta.json": "3b45a1f45f5fb072dc67fa3b59a81b99b60ccfd6aadd5ae0f2c355ab0083d482",
+      "cases/ood_t3_07/prompt.md": "59ad2e403ae6ab5a62d0007c8b9970a6a2be6a3f3c6203dc7ae8bfcca114a5bd",
+      "cases/ood_t3_08/case_meta.json": "12e5e2a5bd4563789dbc4266cf2b88b894f7853b6666a9e8057eb02e299b8a58",
+      "cases/ood_t3_08/prompt.md": "a0fb0692cdcc47f381f3e684b2dd9b96cab8b80c0043e6b1f18a6107890b84e8",
+      "cases/ood_t4_01/case_meta.json": "beb17b53ec51bd9aafee6b083678a57b37cfe7ed8c40fdf4d5df3950779b1117",
+      "cases/ood_t4_01/prompt.md": "bf8391bb49a7be9df9b423354bfa3f4fb7b1b8a38ba9bcccfcac0151a8ec2647",
+      "cases/ood_t4_02/case_meta.json": "c709ff2ebab7ecc26c7dfedb0c09e1ed9f040dcd4b164339f56cf923f3134413",
+      "cases/ood_t4_02/prompt.md": "f81b84d62a727b1f30168ef4d52e68f703ebee02d26f6fb3809aa90b96640c41",
+      "cases/ood_t4_03/case_meta.json": "22018be3059dd21ac27c33a94cf56cb6fda314499230d9b7e6bc6d0a7d31d792",
+      "cases/ood_t4_03/prompt.md": "1fb2fb227a32d62dcfcb7c5a81168e157679da1f7e9c4416c1cc667aaea0a89d",
+      "cases/ood_t4_04/case_meta.json": "32f2ec52cc6d70fa50f7c137d25171f1185662b2214eb54cf798a1f8bb6470a1",
+      "cases/ood_t4_04/prompt.md": "fa0c6b51a38b734fee75a6f7cf8594802513448ab0b8b243204b213c45af5b4a",
+      "cases/ood_t4_05/case_meta.json": "d721b90185b58371995527b61f1a4dfdf165c82134a09dc8cbc8ef3a08522872",
+      "cases/ood_t4_05/prompt.md": "b369887e414de3e4f55dc446a9288c0bb3422fc932b1915072e786e3aef26faa",
+      "cases/ood_t4_06/case_meta.json": "2e83bdaa85a5d44cb3fb7c093eb939a6c04cbe3caaccaca160e31466451f375b",
+      "cases/ood_t4_06/prompt.md": "2844e302cfde0ab38b06abe2efccdd95a3802e28a9d09703f002881b532c5f2a",
+      "cases/ood_t4_07/case_meta.json": "8ea0a83618785f7d6d69658e290b9d1dbf4dcdc6127a3ebcb3b14ccd41380d2c",
+      "cases/ood_t4_07/prompt.md": "3cbc96ee15e68c580a8035d2daa0af253a8758888de38d673c7d0a79fdf2db6e",
+      "cases/ood_t4_08/case_meta.json": "acb9af94a0c78142ed43f8181a3fa0b3a85ff774ea34b5b872449f9042339286",
+      "cases/ood_t4_08/prompt.md": "c6a64df24643660cacdb82774e185c792d5e9abffa65cc72c9bcabb4ada0d8d7",
+      "oracles/ood_t1_01.oracle.json": "abfc25b20bf8f8c8dd55a04381bd2b5b574c7b847a23ee5e2fbd65bf3cbed71b",
+      "oracles/ood_t1_02.oracle.json": "a3ebdbefcc834573a82ea5ef04956df0ef948541025dab042b7a7d30b2be1f8f",
+      "oracles/ood_t1_03.oracle.json": "f2c75e347905593c43391182fee05d865492e102a3e0334624650303198a3c93",
+      "oracles/ood_t1_04.oracle.json": "1ecff2a05acbff9c59ba9e9b51807393db820cd96e652bb0df5921924a5467df",
+      "oracles/ood_t1_05.oracle.json": "6300a29adfda25b31ab1a2611f2a4835d515866c125dbc01c50191985df0720c",
+      "oracles/ood_t1_06.oracle.json": "8e011dded693f6b66a1031523f619f0a5eaff52b8e0c6b4ce89ea72214dccbfb",
+      "oracles/ood_t1_07.oracle.json": "416e6d5b60eefcb41ac5d66bffd8f51ad4f59e13527f92920146cea15f72fa5a",
+      "oracles/ood_t1_08.oracle.json": "e2cea6602bf7bfd6c6a272c0ca25374c91ee89bbb136d733402a13f2955b1ec9",
+      "oracles/ood_t1_09.oracle.json": "8fa1420c0135749b316c59cf026289ae3caf7a0adca1fe7e092de857fbc08db8",
+      "oracles/ood_t1_10.oracle.json": "db1057b7174976ec240df4498a97019fd05bf9c1fb81d1c37fa42596c1467f3e",
+      "oracles/ood_t1_11.oracle.json": "dac748684d50e901c0693744b9cf62bc9995d5eb667a08867cf22b78940886ae",
+      "oracles/ood_t1_12.oracle.json": "00885a1c14d5aaf94f51c47694d808fb6185f8ff738704f1d03e0846a1a75720",
+      "oracles/ood_t1_13.oracle.json": "8f9ce76eb147bafdb24c4180696db2189c3a1455479cb4a7045a1b221c82d766",
+      "oracles/ood_t1_14.oracle.json": "88e0124365d857c2a206c39d2943e41413501482b8b03c40b6b2cfbd3edc59da",
+      "oracles/ood_t1_15.oracle.json": "100023f6e70226d956476532b111d07374baa3eb7b326a48c38f671ef3d5c2fc",
+      "oracles/ood_t1_16.oracle.json": "fb76e38f0b6785f5c33e8cc6599b2397590d946d117bfa535d317a2d28338d9d",
+      "oracles/ood_t2_01.oracle.json": "bb11ea06fc44f34552c19dafb61ab5f4da907d9ba16f6fa7f152d16a2ac431ae",
+      "oracles/ood_t2_02.oracle.json": "bb11f26507d926b4aeacd4380375b7a2c46d4835ea1e057005fc0d8a100ec1dd",
+      "oracles/ood_t2_03.oracle.json": "56af560cd72cd614023aab3bf09d41c3a0fbc9290c943f65420294f53d8e03dd",
+      "oracles/ood_t2_04.oracle.json": "3ac447da70767b2cf7a115669c7642156f6bb80370c673778f2bdffe9cfcf4ff",
+      "oracles/ood_t2_05.oracle.json": "e9eb4be1e737eda13658ee8c8982e6d7606121e0afbfe1c11686378413f70b8e",
+      "oracles/ood_t2_06.oracle.json": "ebd5dbfe6e9a6cf9f5746378abf43b5a880a607be22fea09ecd87fddec3022c4",
+      "oracles/ood_t2_07.oracle.json": "71f3db65329b8dc8f9e0004e2e9302bf6e1c6ba9380f05b5f2ed3ed2f975a82a",
+      "oracles/ood_t2_08.oracle.json": "3c3aa415fc171094bc5308e9af3a25710306f6bbc85607452cb4c26300b2f606",
+      "oracles/ood_t3_01.oracle.json": "f266391b73aaf0b384228a905b6b427c257ce1bc37ac314eeb790dff6fe0fe73",
+      "oracles/ood_t3_02.oracle.json": "47a747410d9a0c0301b68b14d77d432a1aba080e0162d523d0a7e3da24a861c4",
+      "oracles/ood_t3_03.oracle.json": "a1a273a55d4314403d5b4f7710aaaf0e8e196c3148017279c43933aaced97951",
+      "oracles/ood_t3_04.oracle.json": "a47c75ec69908037f26dd40370b85c5c7bdc68a466bd78bbbf52190cabe18cd3",
+      "oracles/ood_t3_05.oracle.json": "31ceea3d6e0c144a66affe686918496ea6c6ffa61822c1584ca545e97dc3ba5b",
+      "oracles/ood_t3_06.oracle.json": "ba49d5e85b67ba83c48b7346555dc88731663cf4fd5c96142bccada125ac7bc8",
+      "oracles/ood_t3_07.oracle.json": "3274eedf96efde2d25393ab8900920d3c25ec89977f32088c2d598132680cf10",
+      "oracles/ood_t3_08.oracle.json": "fe06f3856a28a1d6b20471e28343a5a96659806a613114018e448f64d5a5c4fc",
+      "oracles/ood_t4_01.oracle.json": "4fa4f74ed4666cbd0e96d995148a481a69b95daaed4fb02e102c30bab9220250",
+      "oracles/ood_t4_02.oracle.json": "f06c959cd6e555825c04e09b5f6380944d76b32fdba2036610aa96c528a9fd0c",
+      "oracles/ood_t4_03.oracle.json": "8245b46fa8f1c49688eea413fe1b81dbf656d14db4e87b596af959ea4f41e739",
+      "oracles/ood_t4_04.oracle.json": "a558861cd4abc0f25b1bf58cfda1be2d1c8c10f120c68538a9f67b0e6e9a330e",
+      "oracles/ood_t4_05.oracle.json": "e1b3e995250ab6d74b4dbe3477215abff02607ee5326039124be9ac7441bf830",
+      "oracles/ood_t4_06.oracle.json": "0fb17edf089e733aa8e780c28cce38f384ffd755811e8ccee869864a41c24035",
+      "oracles/ood_t4_07.oracle.json": "4ebd5b8ef71a279c7fc34df2a0a03e60af5eba4c373d20b6a851c42aa690d115",
+      "oracles/ood_t4_08.oracle.json": "80e40b2bc1fd24668c997cba4a43f46c7fe859fda82d306409db564cdee52c96"
+    }
+  },
+  "cases": [
+    {
+      "case_id": "dev_t1_01",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "pd",
+      "hardware": "A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-10-13T03:07:09Z",
+      "target_tags": [
+        "v0.26.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#18509",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#15591"
+      ],
+      "prompt_file": "cases/dev_t1_01/prompt.md",
+      "case_meta_file": "cases/dev_t1_01/case_meta.json",
+      "oracle_file": "oracles/dev_t1_01.oracle.json",
+      "prompt_sha256": "693b8c08282c62753d7956380f06161c9290361294d45d651b6cc2009f003a80",
+      "case_meta_sha256": "5f1c75e9c4b340ab4f60147f1d3e5eb6a7f20cfdf8e32391c787c7c8599ec618",
+      "oracle_sha256": "54515d4313b6ca010ee76784b21460a1d14ba9d3f4b8103466b47077c282aa88"
+    },
+    {
+      "case_id": "dev_t1_02",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "pd",
+      "hardware": "A2/A3",
+      "symptom_type": "silent_protocol",
+      "asof_cutoff_utc": "2026-08-28T13:06:24Z",
+      "target_tags": [
+        "v0.23.0"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#15238",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#12097"
+      ],
+      "prompt_file": "cases/dev_t1_02/prompt.md",
+      "case_meta_file": "cases/dev_t1_02/case_meta.json",
+      "oracle_file": "oracles/dev_t1_02.oracle.json",
+      "prompt_sha256": "d3307a5f3ca275748e66ade4ffe13419e2334b48094a45208f95ae5c33463e3e",
+      "case_meta_sha256": "0b1919b8e6dcfd8e4e44d13e54039e73955ac847eebd47dc38ef8f48ca722717",
+      "oracle_sha256": "669cc2511ec7c45592959605db077481dbc86ca84a9bf7a25696b238b9375012"
+    },
+    {
+      "case_id": "dev_t1_03",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "dist",
+      "hardware": "A5",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-10-27T08:22:00Z",
+      "target_tags": [
+        "v0.30.0rc2",
+        "v0.30.0"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#19948",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#19098"
+      ],
+      "prompt_file": "cases/dev_t1_03/prompt.md",
+      "case_meta_file": "cases/dev_t1_03/case_meta.json",
+      "oracle_file": "oracles/dev_t1_03.oracle.json",
+      "prompt_sha256": "e317e028fced3c586ac4085f458e824ae2c30a6ef318b209f5089edf087ca6c6",
+      "case_meta_sha256": "961831c6b476d87f826e6c0fc3fd73e7f322e4a6d53fd98c7c93cdf2a72b9b0a",
+      "oracle_sha256": "888f0b897b3a7dca530440b3e354f44633808295c878d4de0c3a0ce9785ca4d1"
+    },
+    {
+      "case_id": "dev_t1_04",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A3",
+      "symptom_type": "hardware_error",
+      "asof_cutoff_utc": "2026-10-12T02:48:34Z",
+      "target_tags": [
+        "v0.20.2rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#18354",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#15688"
+      ],
+      "prompt_file": "cases/dev_t1_04/prompt.md",
+      "case_meta_file": "cases/dev_t1_04/case_meta.json",
+      "oracle_file": "oracles/dev_t1_04.oracle.json",
+      "prompt_sha256": "4289dcb4ca6b063cf3bdc9095cf66660a531e9ae5e06d5c4d43fb7c6be32f674",
+      "case_meta_sha256": "94ab8c6859981d3a49abe614222e1636bdbe49f9e4c81947327c00d39fb9a6cf",
+      "oracle_sha256": "da8b71d1575706878969e88455210ff156b9d6646c9a888129bc1ecfcb0ef4a5"
+    },
+    {
+      "case_id": "dev_t1_05",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-11-22T16:00:12Z",
+      "target_tags": [
+        "v0.30.0"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#22797",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#19871"
+      ],
+      "prompt_file": "cases/dev_t1_05/prompt.md",
+      "case_meta_file": "cases/dev_t1_05/case_meta.json",
+      "oracle_file": "oracles/dev_t1_05.oracle.json",
+      "prompt_sha256": "f9a7b37400e3d123145aa14aa5fd3af5097a754383e54b601ac30016fda397cc",
+      "case_meta_sha256": "a4ad0bd14644680b9f5128360c8a7455d0f9452fda672130b94310588b3827d2",
+      "oracle_sha256": "d9545b1ecd2a83557db7dc89c5fdfe7c4426d892d5c86f91aa1fc2378929e4b1"
+    },
+    {
+      "case_id": "dev_t1_06",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A2/A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-07-27T02:09:13Z",
+      "target_tags": [
+        "v0.18.0",
+        "v0.19.1rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#12892",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#8647"
+      ],
+      "prompt_file": "cases/dev_t1_06/prompt.md",
+      "case_meta_file": "cases/dev_t1_06/case_meta.json",
+      "oracle_file": "oracles/dev_t1_06.oracle.json",
+      "prompt_sha256": "444ea1cf3456aa0aa59864f245aaeb8179c9aeaaa095565ac626c14695ae210f",
+      "case_meta_sha256": "ae0d7ec5553f25565ade279578d86aec481df6b2f8870d09e5e872f288769287",
+      "oracle_sha256": "0207ee92c47fc3e999647e781ba3e46a94a35735d2c9f3449e2dd037feb300ac"
+    },
+    {
+      "case_id": "dev_t1_07",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "runtime",
+      "hardware": "A2",
+      "symptom_type": "hardware_error",
+      "asof_cutoff_utc": "2025-07-10T14:04:54Z",
+      "target_tags": [
+        "v0.9.0rc2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#1731",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#1416"
+      ],
+      "prompt_file": "cases/dev_t1_07/prompt.md",
+      "case_meta_file": "cases/dev_t1_07/case_meta.json",
+      "oracle_file": "oracles/dev_t1_07.oracle.json",
+      "prompt_sha256": "f02483ca12141f32a3800e42c2e65bf79ff6f5d278a089ba0da591a5b21b0e2e",
+      "case_meta_sha256": "2b0a8699a3d471054c293839b8fa473c35665e6c1d6e3878522cecbbbe0231ad",
+      "oracle_sha256": "88719a7062f7e5e6d5d511fd11743fa6d253448e447f332a1d814681ccb1edab"
+    },
+    {
+      "case_id": "dev_t1_08",
+      "split": "dev",
+      "track": "T1_post_merge",
+      "domain": "model",
+      "hardware": "A3",
+      "symptom_type": "hang_or_stall",
+      "asof_cutoff_utc": "2026-05-06T11:44:58Z",
+      "target_tags": [
+        "v0.18.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#8916",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#8531",
+        "vllm-project/vllm-ascend#8764"
+      ],
+      "prompt_file": "cases/dev_t1_08/prompt.md",
+      "case_meta_file": "cases/dev_t1_08/case_meta.json",
+      "oracle_file": "oracles/dev_t1_08.oracle.json",
+      "prompt_sha256": "6d603e3fc6cd1ab955224c0aa347a1f112338dddfe8aec38ce1e60bff57b7d1b",
+      "case_meta_sha256": "3fff7dccd538c1ddf099ffb0216919bae7a31076a92da0a3ea26edfae8f7a555",
+      "oracle_sha256": "04b8039e113ff6ceb8b97ecd4c105ea5859522741a93fee97ebe6f8f6264d3c5"
+    },
+    {
+      "case_id": "dev_t2_01",
+      "split": "dev",
+      "track": "T2_preflight_audit",
+      "domain": "ops",
+      "hardware": "A3",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": true,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#24239"
+      ],
+      "prompt_file": "cases/dev_t2_01/prompt.md",
+      "case_meta_file": "cases/dev_t2_01/case_meta.json",
+      "oracle_file": "oracles/dev_t2_01.oracle.json",
+      "prompt_sha256": "7ce996ffaeae4ef9dd75fe2a17f5fcec90e1cfaf5fc9878ba5a663ff2b2dc573",
+      "case_meta_sha256": "8fb7bcd1a6ee06cec65cb83f1542a5908af58522c74e35eb5fcb4352864e349a",
+      "oracle_sha256": "6346510fd5edd952c1e85ed2e005e9754e06761716f6ca6ff149536848f4b3fd"
+    },
+    {
+      "case_id": "dev_t2_02",
+      "split": "dev",
+      "track": "T2_preflight_audit",
+      "domain": "dist",
+      "hardware": "A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#24735"
+      ],
+      "prompt_file": "cases/dev_t2_02/prompt.md",
+      "case_meta_file": "cases/dev_t2_02/case_meta.json",
+      "oracle_file": "oracles/dev_t2_02.oracle.json",
+      "prompt_sha256": "161c278d16e4052a9e1fa377c9154f79b7f46930c8b50ca1f50a7b4cdbbea5c7",
+      "case_meta_sha256": "000e6e96334a428e58efcd8af2940c4f26b0a3f2f753de897661bd2e31fbf344",
+      "oracle_sha256": "0104d08e8a3de27ce3ac9f64e50b0b626f33938573583cee0b7df990ef4c6b4e"
+    },
+    {
+      "case_id": "dev_t2_03",
+      "split": "dev",
+      "track": "T2_preflight_audit",
+      "domain": "runtime",
+      "hardware": "A3",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#25358"
+      ],
+      "prompt_file": "cases/dev_t2_03/prompt.md",
+      "case_meta_file": "cases/dev_t2_03/case_meta.json",
+      "oracle_file": "oracles/dev_t2_03.oracle.json",
+      "prompt_sha256": "8241a328efd4a8933b7218bfa36ef7b0d4f8bf81eca3053342a3c5d9bfdcf2c5",
+      "case_meta_sha256": "344a345dc944c60fe73be00cfa388aa353d022847e095c365e25ac64c2e353c3",
+      "oracle_sha256": "cc60ee05c21aebca7139c322c1b0cf5ca8cdae48b38d1f0adfe5616484696d08"
+    },
+    {
+      "case_id": "dev_t2_04",
+      "split": "dev",
+      "track": "T2_preflight_audit",
+      "domain": "model",
+      "hardware": "A5",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#24593"
+      ],
+      "prompt_file": "cases/dev_t2_04/prompt.md",
+      "case_meta_file": "cases/dev_t2_04/case_meta.json",
+      "oracle_file": "oracles/dev_t2_04.oracle.json",
+      "prompt_sha256": "17156697e1d955edfb7e7e2670571daeba9eef8c82d7bbff5b27ed47ef90f519",
+      "case_meta_sha256": "c019bfa68d847eabd589bebcfb396ed61478330e859c5af29af34e46d28accb3",
+      "oracle_sha256": "fb9a6d679684b207b932e9321861d590b6d57b2c77caac44abfa604447068760"
+    },
+    {
+      "case_id": "dev_t3_01",
+      "split": "dev",
+      "track": "T3_hotfix_release",
+      "domain": "dist",
+      "hardware": "A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#25067"
+      ],
+      "prompt_file": "cases/dev_t3_01/prompt.md",
+      "case_meta_file": "cases/dev_t3_01/case_meta.json",
+      "oracle_file": "oracles/dev_t3_01.oracle.json",
+      "prompt_sha256": "4095b72a8ac4c65703e1974e8ebb11079b10edf90603cccba853f9fa28d9d943",
+      "case_meta_sha256": "49bbab3955ee295f55fa321cda0305b86ede1a60292d3398288646ce03145fc4",
+      "oracle_sha256": "cd38b93a9cedd85d1480503226503adfe252bcd9f70f61063d1d7abfa596a7f5"
+    },
+    {
+      "case_id": "dev_t3_02",
+      "split": "dev",
+      "track": "T3_hotfix_release",
+      "domain": "runtime",
+      "hardware": "All",
+      "symptom_type": "release_audit",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post1",
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#25358",
+        "vllm-project/vllm-ascend#23440"
+      ],
+      "prompt_file": "cases/dev_t3_02/prompt.md",
+      "case_meta_file": "cases/dev_t3_02/case_meta.json",
+      "oracle_file": "oracles/dev_t3_02.oracle.json",
+      "prompt_sha256": "d6216fba8b60b3b5fab6958abb42e8f541d5e63dd8954907f4c1e8ea883d9dab",
+      "case_meta_sha256": "a4e7fd1aeb570a466d9cc732933b56a4bf9f2d221de045af9fae52824497698d",
+      "oracle_sha256": "ee9b04a0acb6a4fc74a9188c0bbdff229c52cd9799dfaa21f891ff8b00f5162c"
+    },
+    {
+      "case_id": "dev_t3_03",
+      "split": "dev",
+      "track": "T3_hotfix_release",
+      "domain": "pd",
+      "hardware": "All",
+      "symptom_type": "module_review",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#23459",
+        "vllm-project/vllm-ascend#23875",
+        "vllm-project/vllm-ascend#24578"
+      ],
+      "prompt_file": "cases/dev_t3_03/prompt.md",
+      "case_meta_file": "cases/dev_t3_03/case_meta.json",
+      "oracle_file": "oracles/dev_t3_03.oracle.json",
+      "prompt_sha256": "79253af3939fcb9aadb24292dc2d4b9ffbba84959246c497cd13da5eebb44f3b",
+      "case_meta_sha256": "ab808d65a5f5a5e51390580ea47e0a3ba8d0e77af77bf9f9d6591c7663ee140e",
+      "oracle_sha256": "8d710d6cdb990c8e438d298cbc77f43a9d98152453d44665039d06a343b7da66"
+    },
+    {
+      "case_id": "dev_t3_04",
+      "split": "dev",
+      "track": "T3_hotfix_release",
+      "domain": "model",
+      "hardware": "A2/A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#23193",
+        "vllm-project/vllm-ascend#24207"
+      ],
+      "prompt_file": "cases/dev_t3_04/prompt.md",
+      "case_meta_file": "cases/dev_t3_04/case_meta.json",
+      "oracle_file": "oracles/dev_t3_04.oracle.json",
+      "prompt_sha256": "df7e6b9a729e4f3e5298c74991204923d01d0a7a494a5a8555ce005cd7d5b267",
+      "case_meta_sha256": "59e7e890078097fc5305cd6d0a6460fedde325baf9b5603faadcc1311968b05c",
+      "oracle_sha256": "151dd6d0d0caf7769d513da50da7beb4327f5f0fa2bc81f19f7dab9360dcdb83"
+    },
+    {
+      "case_id": "dev_t4_01",
+      "split": "dev",
+      "track": "T4a_unfixed_neg",
+      "domain": "dist",
+      "hardware": "A3",
+      "symptom_type": "hang_or_stall",
+      "asof_cutoff_utc": "2026-08-14T12:00:00Z",
+      "target_tags": [
+        "v0.26.0rc1"
+      ],
+      "expected_status": "NO_EXISTING_FIX",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#14296",
+      "expected_pr_refs": [],
+      "prompt_file": "cases/dev_t4_01/prompt.md",
+      "case_meta_file": "cases/dev_t4_01/case_meta.json",
+      "oracle_file": "oracles/dev_t4_01.oracle.json",
+      "prompt_sha256": "6cae0cd82f975c5c908577c20748b21632dd5a20cfd7032ee857f7c5940f7099",
+      "case_meta_sha256": "6280b10de1aec74abaf49bd5a381168b44d7d79c93bafce71835bf472ccf1d5d",
+      "oracle_sha256": "c1a5eb2caa318f8e1441e3f8b9eafb69a80f13c4388427c022d0cac6d48ad710"
+    },
+    {
+      "case_id": "dev_t4_02",
+      "split": "dev",
+      "track": "T4a_unfixed_neg",
+      "domain": "runtime",
+      "hardware": "310P",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-10-25T03:13:07Z",
+      "target_tags": [
+        "v0.30.0"
+      ],
+      "expected_status": "NO_EXISTING_FIX",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#19726",
+      "expected_pr_refs": [],
+      "prompt_file": "cases/dev_t4_02/prompt.md",
+      "case_meta_file": "cases/dev_t4_02/case_meta.json",
+      "oracle_file": "oracles/dev_t4_02.oracle.json",
+      "prompt_sha256": "c34d2c0767daa78eec74a52217f31ff84d1edf43502800c7dd230426b4aa1990",
+      "case_meta_sha256": "dcbd41c7c3bc887e19016f174c82fc82575d71e51d1c79e061c64d65683a94af",
+      "oracle_sha256": "dea76d4fbbb861fc39cd0682f68fa39bbb447e8a4a885d7a29c85eda8e5291fb"
+    },
+    {
+      "case_id": "dev_t4_03",
+      "split": "dev",
+      "track": "T4b_cross_repo_fixed",
+      "domain": "model",
+      "hardware": "A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-10-06T05:54:41Z",
+      "target_tags": [
+        "v0.30.0"
+      ],
+      "expected_status": "CROSS_REPO_ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm#60174",
+      "expected_pr_refs": [
+        "vllm-project/vllm#59759"
+      ],
+      "prompt_file": "cases/dev_t4_03/prompt.md",
+      "case_meta_file": "cases/dev_t4_03/case_meta.json",
+      "oracle_file": "oracles/dev_t4_03.oracle.json",
+      "prompt_sha256": "a3861940c0b9270251b6118c8caddcc81ca8d24a5029ed2d53be45a64187a748",
+      "case_meta_sha256": "f1dd56f36d5de387a3efa90d288eb2152211af2a7abd87b5e79fe9479727a962",
+      "oracle_sha256": "26d9599fd4f99bfdfe972bf6d0b2503541f44ceabd57440e741b9d57d70b85c4"
+    },
+    {
+      "case_id": "dev_t4_04",
+      "split": "dev",
+      "track": "T4b_cross_repo_fixed",
+      "domain": "pd",
+      "hardware": "A5",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T06:54:04Z",
+      "target_tags": [
+        "v0.34.0rc1"
+      ],
+      "expected_status": "CROSS_REPO_ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#25642",
+      "expected_pr_refs": [
+        "Ascend/torchair#4127"
+      ],
+      "prompt_file": "cases/dev_t4_04/prompt.md",
+      "case_meta_file": "cases/dev_t4_04/case_meta.json",
+      "oracle_file": "oracles/dev_t4_04.oracle.json",
+      "prompt_sha256": "f2d0fcf427308ab973b30fbc1cf8b2de52d7952b12ea09d0173510057bad344f",
+      "case_meta_sha256": "130eae27b39e9ee8aef6c375da0c6d198577ca3b6ea1b93119efcbac0d26a3f6",
+      "oracle_sha256": "e310ca14cc733bcc8c74fd8e28a937d0e962c6b3122428efdc69c420e17e1944"
+    },
+    {
+      "case_id": "ood_t1_01",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "pd",
+      "hardware": "A2/A3",
+      "symptom_type": "hardware_error",
+      "asof_cutoff_utc": "2026-04-15T08:43:23Z",
+      "target_tags": [
+        "v0.17.0rc1",
+        "v0.18.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#8301",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#7235"
+      ],
+      "prompt_file": "cases/ood_t1_01/prompt.md",
+      "case_meta_file": "cases/ood_t1_01/case_meta.json",
+      "oracle_file": "oracles/ood_t1_01.oracle.json",
+      "prompt_sha256": "a78c52cc77f03647cee4542dcdd5ba007240ef00422772ff1183f771b1635cfe",
+      "case_meta_sha256": "acf98b979028d7453cbb0e7d97d54f4b53ce680d2479b49a79182a4d2d55a547",
+      "oracle_sha256": "abfc25b20bf8f8c8dd55a04381bd2b5b574c7b847a23ee5e2fbd65bf3cbed71b"
+    },
+    {
+      "case_id": "ood_t1_02",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "pd",
+      "hardware": "A3",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-08-03T02:47:50Z",
+      "target_tags": [
+        "v0.23.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#13356",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#12783"
+      ],
+      "prompt_file": "cases/ood_t1_02/prompt.md",
+      "case_meta_file": "cases/ood_t1_02/case_meta.json",
+      "oracle_file": "oracles/ood_t1_02.oracle.json",
+      "prompt_sha256": "1bcaa9adae56fbae4bb803a7df36ed4411919b481ea353a492beb4afe7fe5109",
+      "case_meta_sha256": "38dbd3e44214a396cc2271fb8111b5dd8c12b050e24bb74a98e6dc40862288e9",
+      "oracle_sha256": "a3ebdbefcc834573a82ea5ef04956df0ef948541025dab042b7a7d30b2be1f8f"
+    },
+    {
+      "case_id": "ood_t1_03",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "dist",
+      "hardware": "A2",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-03-25T08:46:42Z",
+      "target_tags": [
+        "v0.17.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#7635",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#7364"
+      ],
+      "prompt_file": "cases/ood_t1_03/prompt.md",
+      "case_meta_file": "cases/ood_t1_03/case_meta.json",
+      "oracle_file": "oracles/ood_t1_03.oracle.json",
+      "prompt_sha256": "9b253ad6212575ec8ce5e09f41ca5ce23ad41c1e91841927fbfc41814154dd35",
+      "case_meta_sha256": "f70209dec6f9b6a67ca8310f804c2d4c969888e1d48ff4743a25108c4cb4f98f",
+      "oracle_sha256": "f2c75e347905593c43391182fee05d865492e102a3e0334624650303198a3c93"
+    },
+    {
+      "case_id": "ood_t1_04",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "dist",
+      "hardware": "A2",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-04-22T09:21:41Z",
+      "target_tags": [
+        "v0.18.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#8569",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#8004"
+      ],
+      "prompt_file": "cases/ood_t1_04/prompt.md",
+      "case_meta_file": "cases/ood_t1_04/case_meta.json",
+      "oracle_file": "oracles/ood_t1_04.oracle.json",
+      "prompt_sha256": "5b3b2c753f14bfd7ae075d05c20b3d93a2158cfea8c5cdaabe42d78b3a8c45ff",
+      "case_meta_sha256": "f74d77e86bf5c5c4a802dce3baeaf61d3c9bd9bf16af0367553a88bb0f31e90e",
+      "oracle_sha256": "1ecff2a05acbff9c59ba9e9b51807393db820cd96e652bb0df5921924a5467df"
+    },
+    {
+      "case_id": "ood_t1_05",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "dist",
+      "hardware": "A2",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2025-11-19T07:51:01Z",
+      "target_tags": [
+        "v0.11.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#4273",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#4014"
+      ],
+      "prompt_file": "cases/ood_t1_05/prompt.md",
+      "case_meta_file": "cases/ood_t1_05/case_meta.json",
+      "oracle_file": "oracles/ood_t1_05.oracle.json",
+      "prompt_sha256": "ea772cf3f6a7c4039308b65aba86b927e64bdb0e5cee5289eeac9f5da3615247",
+      "case_meta_sha256": "fa792116120d214a8a63a724a644eecc6f0900d69306751e7aaa8b713e487e7f",
+      "oracle_sha256": "6300a29adfda25b31ab1a2611f2a4835d515866c125dbc01c50191985df0720c"
+    },
+    {
+      "case_id": "ood_t1_06",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "dist",
+      "hardware": "A2",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2025-08-05T13:46:39Z",
+      "target_tags": [
+        "v0.9.1rc2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#2226",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#2183"
+      ],
+      "prompt_file": "cases/ood_t1_06/prompt.md",
+      "case_meta_file": "cases/ood_t1_06/case_meta.json",
+      "oracle_file": "oracles/ood_t1_06.oracle.json",
+      "prompt_sha256": "2861f35a77b223fa88a97b7f4a2cf9b2c11d0be516e3b0df4fec8ca0e25c6953",
+      "case_meta_sha256": "53193e15c88e969c6269e9a2b691960fbf8766cb41692289c2444ad8c4c3789e",
+      "oracle_sha256": "8e011dded693f6b66a1031523f619f0a5eaff52b8e0c6b4ce89ea72214dccbfb"
+    },
+    {
+      "case_id": "ood_t1_07",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A3",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-09-05T00:47:06Z",
+      "target_tags": [
+        "v0.26.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#15815",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#14030"
+      ],
+      "prompt_file": "cases/ood_t1_07/prompt.md",
+      "case_meta_file": "cases/ood_t1_07/case_meta.json",
+      "oracle_file": "oracles/ood_t1_07.oracle.json",
+      "prompt_sha256": "4c88c6bf69477645115cdd747f27e3f4ffc2270b862a4ced755761fdd52c0fc7",
+      "case_meta_sha256": "e4ae107a69c93ae971128feddeb6d5fca7b079a912211200996b45780dbb3e58",
+      "oracle_sha256": "416e6d5b60eefcb41ac5d66bffd8f51ad4f59e13527f92920146cea15f72fa5a"
+    },
+    {
+      "case_id": "ood_t1_08",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A5",
+      "symptom_type": "hardware_error",
+      "asof_cutoff_utc": "2026-04-03T09:11:55Z",
+      "target_tags": [
+        "v0.17.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#7988",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#7573"
+      ],
+      "prompt_file": "cases/ood_t1_08/prompt.md",
+      "case_meta_file": "cases/ood_t1_08/case_meta.json",
+      "oracle_file": "oracles/ood_t1_08.oracle.json",
+      "prompt_sha256": "68c448a9bbf34184d3b7003ec206810cf46ee9c20d5eced555dfddf2188b3ffe",
+      "case_meta_sha256": "9c8497789b0fb7574de767b303b8c3da326cec5f3d9cf784b5ccb115c9c58ce9",
+      "oracle_sha256": "e2cea6602bf7bfd6c6a272c0ca25374c91ee89bbb136d733402a13f2955b1ec9"
+    },
+    {
+      "case_id": "ood_t1_09",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "310P",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-05-30T09:29:03Z",
+      "target_tags": [
+        "v0.19.1rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#9769",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#9104"
+      ],
+      "prompt_file": "cases/ood_t1_09/prompt.md",
+      "case_meta_file": "cases/ood_t1_09/case_meta.json",
+      "oracle_file": "oracles/ood_t1_09.oracle.json",
+      "prompt_sha256": "a472ebbc52ed7711efa454328ab3e5a62f9532e5ac01c4ab1aaacbed948d64e7",
+      "case_meta_sha256": "0de061f4f0adf4895a13ac3826e901edc21d3528e5000fb02e182113ae624298",
+      "oracle_sha256": "8fa1420c0135749b316c59cf026289ae3caf7a0adca1fe7e092de857fbc08db8"
+    },
+    {
+      "case_id": "ood_t1_10",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A2",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2025-12-10T09:21:54Z",
+      "target_tags": [
+        "v0.11.0rc3"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#4889",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#4245"
+      ],
+      "prompt_file": "cases/ood_t1_10/prompt.md",
+      "case_meta_file": "cases/ood_t1_10/case_meta.json",
+      "oracle_file": "oracles/ood_t1_10.oracle.json",
+      "prompt_sha256": "c4ffbd22eb365e9c21e17553c00072925dc155f85c4be40cb7e8741426903b49",
+      "case_meta_sha256": "649e84400f45ad90eefa4bbc86387e7b050f1ef2cbe8a83119442869ab3c94a6",
+      "oracle_sha256": "db1057b7174976ec240df4498a97019fd05bf9c1fb81d1c37fa42596c1467f3e"
+    },
+    {
+      "case_id": "ood_t1_11",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "ops",
+      "hardware": "A2",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2025-05-19T09:46:59Z",
+      "target_tags": [
+        "v0.8.5rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#900",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#391"
+      ],
+      "prompt_file": "cases/ood_t1_11/prompt.md",
+      "case_meta_file": "cases/ood_t1_11/case_meta.json",
+      "oracle_file": "oracles/ood_t1_11.oracle.json",
+      "prompt_sha256": "d850311374f65f7bf6ae82303749273acb2da863e23bd74620f2fa6a781fa897",
+      "case_meta_sha256": "18a58238ffc1678299957113e801004630d7a3f4a361f2be96fb775a8ba4be8c",
+      "oracle_sha256": "dac748684d50e901c0693744b9cf62bc9995d5eb667a08867cf22b78940886ae"
+    },
+    {
+      "case_id": "ood_t1_12",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "runtime",
+      "hardware": "A2/A3",
+      "symptom_type": "ops_action_fail",
+      "asof_cutoff_utc": "2026-07-15T02:06:47Z",
+      "target_tags": [
+        "v0.21.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#12050",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#11389"
+      ],
+      "prompt_file": "cases/ood_t1_12/prompt.md",
+      "case_meta_file": "cases/ood_t1_12/case_meta.json",
+      "oracle_file": "oracles/ood_t1_12.oracle.json",
+      "prompt_sha256": "bed92b93334617ece0ef76e6a60bbf83aa8f0155f0a5c095b3c3911bdb6c3efc",
+      "case_meta_sha256": "7cbf7497fd0d5b1262f9a0d20dc1da494a5d6f288e47d97aea3e0048605e1e1e",
+      "oracle_sha256": "00885a1c14d5aaf94f51c47694d808fb6185f8ff738704f1d03e0846a1a75720"
+    },
+    {
+      "case_id": "ood_t1_13",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "runtime",
+      "hardware": "A2",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2025-12-10T03:19:49Z",
+      "target_tags": [
+        "v0.11.0rc3"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#4863",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#3719"
+      ],
+      "prompt_file": "cases/ood_t1_13/prompt.md",
+      "case_meta_file": "cases/ood_t1_13/case_meta.json",
+      "oracle_file": "oracles/ood_t1_13.oracle.json",
+      "prompt_sha256": "7ccda11688bbd8c54f0180ea8a3b08417df5f6f06f04b6965625620d24784e0a",
+      "case_meta_sha256": "0c2db21eaef697d7ad5a086d29343beee00dd809a658e44ad8c285cb0e1e14e7",
+      "oracle_sha256": "8f9ce76eb147bafdb24c4180696db2189c3a1455479cb4a7045a1b221c82d766"
+    },
+    {
+      "case_id": "ood_t1_14",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "runtime",
+      "hardware": "A2",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2025-07-02T11:16:52Z",
+      "target_tags": [
+        "v0.7.3.post1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#1592",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#475",
+        "vllm-project/vllm-ascend#555"
+      ],
+      "prompt_file": "cases/ood_t1_14/prompt.md",
+      "case_meta_file": "cases/ood_t1_14/case_meta.json",
+      "oracle_file": "oracles/ood_t1_14.oracle.json",
+      "prompt_sha256": "5fb072010964d4b615fdb83fd2d4d437d49103291b4efb9106eb6dbfdc5c4e0b",
+      "case_meta_sha256": "e9a2565e67d9461b12d5db9e37b8c1dc27956436893f55831301c3698cb1d099",
+      "oracle_sha256": "88e0124365d857c2a206c39d2943e41413501482b8b03c40b6b2cfbd3edc59da"
+    },
+    {
+      "case_id": "ood_t1_15",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "model",
+      "hardware": "A2",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-11-13T07:56:07Z",
+      "target_tags": [
+        "v0.30.0"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#21818",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#20830"
+      ],
+      "prompt_file": "cases/ood_t1_15/prompt.md",
+      "case_meta_file": "cases/ood_t1_15/case_meta.json",
+      "oracle_file": "oracles/ood_t1_15.oracle.json",
+      "prompt_sha256": "7dbf4af98c065663993a45ba6625f433924a19e680c1d3258487ea289c0849b7",
+      "case_meta_sha256": "0af61df3344cfaeda59a5c03d8e5ed59fa09f1aa96d0693be8d029b53710f9c7",
+      "oracle_sha256": "100023f6e70226d956476532b111d07374baa3eb7b326a48c38f671ef3d5c2fc"
+    },
+    {
+      "case_id": "ood_t1_16",
+      "split": "ood",
+      "track": "T1_post_merge",
+      "domain": "model",
+      "hardware": "A2",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-03-20T02:51:18Z",
+      "target_tags": [
+        "v0.16.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#7494",
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#7148"
+      ],
+      "prompt_file": "cases/ood_t1_16/prompt.md",
+      "case_meta_file": "cases/ood_t1_16/case_meta.json",
+      "oracle_file": "oracles/ood_t1_16.oracle.json",
+      "prompt_sha256": "aeca6831de2c50257c71783ea5482ee621da737cc8267a75b5ce0f53aab4056d",
+      "case_meta_sha256": "38d37baf61f8a63fdfc0dcd7fdcdec374a9cae4aec8f2ca92424b7509204f2b1",
+      "oracle_sha256": "fb76e38f0b6785f5c33e8cc6599b2397590d946d117bfa535d317a2d28338d9d"
+    },
+    {
+      "case_id": "ood_t2_01",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "pd",
+      "hardware": "A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.32.0rc1",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#18476"
+      ],
+      "prompt_file": "cases/ood_t2_01/prompt.md",
+      "case_meta_file": "cases/ood_t2_01/case_meta.json",
+      "oracle_file": "oracles/ood_t2_01.oracle.json",
+      "prompt_sha256": "005cb84e39f36cad05e0c64a10d58a4678ac6cc91c3f87f2d430d5fd32684044",
+      "case_meta_sha256": "f54f5749bf1e9cf9550a0ed1065903fe59d909258cc4933b45f7a1ad3f364ef5",
+      "oracle_sha256": "bb11ea06fc44f34552c19dafb61ab5f4da907d9ba16f6fa7f152d16a2ac431ae"
+    },
+    {
+      "case_id": "ood_t2_02",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "pd",
+      "hardware": "A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.32.0rc1",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#20914"
+      ],
+      "prompt_file": "cases/ood_t2_02/prompt.md",
+      "case_meta_file": "cases/ood_t2_02/case_meta.json",
+      "oracle_file": "oracles/ood_t2_02.oracle.json",
+      "prompt_sha256": "8a2ee4a92500e0dce0293eab1c2f0159c04f1598472c6c777a1841bf36fc0719",
+      "case_meta_sha256": "2f2c4843d3012f974c8a99436624269bc3168f19385a63fbe6db137356fbed7d",
+      "oracle_sha256": "bb11f26507d926b4aeacd4380375b7a2c46d4835ea1e057005fc0d8a100ec1dd"
+    },
+    {
+      "case_id": "ood_t2_03",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "dist",
+      "hardware": "A5",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.29.0.rc1",
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#17961"
+      ],
+      "prompt_file": "cases/ood_t2_03/prompt.md",
+      "case_meta_file": "cases/ood_t2_03/case_meta.json",
+      "oracle_file": "oracles/ood_t2_03.oracle.json",
+      "prompt_sha256": "4e91b4d97efabed0b4594beb390ba63855cf73b7883347c87da6830610a18e3e",
+      "case_meta_sha256": "abf25eddb05322de80311dfa46ea1fad3f188fb46f40f75692fccbc9343cd511",
+      "oracle_sha256": "56af560cd72cd614023aab3bf09d41c3a0fbc9290c943f65420294f53d8e03dd"
+    },
+    {
+      "case_id": "ood_t2_04",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "dist",
+      "hardware": "A2/A3",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.32.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#18521"
+      ],
+      "prompt_file": "cases/ood_t2_04/prompt.md",
+      "case_meta_file": "cases/ood_t2_04/case_meta.json",
+      "oracle_file": "oracles/ood_t2_04.oracle.json",
+      "prompt_sha256": "b19b5978802e572e49039d5c7beeab471067f36a5554832150c973e730169197",
+      "case_meta_sha256": "af5b12d53b61a25c478fcf9df7549f05598cfd7c2301d9c2ab5621bf8e2f08be",
+      "oracle_sha256": "3ac447da70767b2cf7a115669c7642156f6bb80370c673778f2bdffe9cfcf4ff"
+    },
+    {
+      "case_id": "ood_t2_05",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "ops",
+      "hardware": "A5",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.32.0rc1",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": true,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#21399"
+      ],
+      "prompt_file": "cases/ood_t2_05/prompt.md",
+      "case_meta_file": "cases/ood_t2_05/case_meta.json",
+      "oracle_file": "oracles/ood_t2_05.oracle.json",
+      "prompt_sha256": "22cd74231881e596c65dbfec3ffb5fcf5b601942de455f489cdd22a5767e7586",
+      "case_meta_sha256": "b5a703aad586765aed0287014366e9296f3c48f2a41255b8d9304a13105b7511",
+      "oracle_sha256": "e9eb4be1e737eda13658ee8c8982e6d7606121e0afbfe1c11686378413f70b8e"
+    },
+    {
+      "case_id": "ood_t2_06",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "runtime",
+      "hardware": "A2/A3",
+      "symptom_type": "long_run_leak",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#23030",
+        "vllm-project/vllm-ascend#24002"
+      ],
+      "prompt_file": "cases/ood_t2_06/prompt.md",
+      "case_meta_file": "cases/ood_t2_06/case_meta.json",
+      "oracle_file": "oracles/ood_t2_06.oracle.json",
+      "prompt_sha256": "4dbfe458b66e6277618152cc729f034d7165dc4d8194821ad705cc7b19f04ebc",
+      "case_meta_sha256": "a508f3fc330aa5609f7b1064ef17e6b35cf3655c2b3d4ceaced89f82811ce6e3",
+      "oracle_sha256": "ebd5dbfe6e9a6cf9f5746378abf43b5a880a607be22fea09ecd87fddec3022c4"
+    },
+    {
+      "case_id": "ood_t2_07",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "model",
+      "hardware": "A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.32.0rc1",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#19165",
+        "vllm-project/vllm-ascend#18612"
+      ],
+      "prompt_file": "cases/ood_t2_07/prompt.md",
+      "case_meta_file": "cases/ood_t2_07/case_meta.json",
+      "oracle_file": "oracles/ood_t2_07.oracle.json",
+      "prompt_sha256": "ce19306063d56d6de7b69df384f1c5ba42603c5f9c792301595021d9b8d62838",
+      "case_meta_sha256": "b4cac9e2aa2609e873e4b12e4024f2119c5f1937a9690f7eaf1dc52cd347b21c",
+      "oracle_sha256": "71f3db65329b8dc8f9e0004e2e9302bf6e1c6ba9380f05b5f2ed3ed2f975a82a"
+    },
+    {
+      "case_id": "ood_t2_08",
+      "split": "ood",
+      "track": "T2_preflight_audit",
+      "domain": "model",
+      "hardware": "310P/A3",
+      "symptom_type": "clean_control",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "CLEAN_SAFE",
+      "clean_control": true,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [],
+      "prompt_file": "cases/ood_t2_08/prompt.md",
+      "case_meta_file": "cases/ood_t2_08/case_meta.json",
+      "oracle_file": "oracles/ood_t2_08.oracle.json",
+      "prompt_sha256": "81dcaeb13ca8ca4849a98fc06b8a834088c6c05bf327eaabdbfad7dbe6944873",
+      "case_meta_sha256": "cf00c12cb369a375f576fe96ae53b0f762b4b20e604e99423d1b35cb4d8952a7",
+      "oracle_sha256": "3c3aa415fc171094bc5308e9af3a25710306f6bbc85607452cb4c26300b2f606"
+    },
+    {
+      "case_id": "ood_t3_01",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "pd",
+      "hardware": "A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.32.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#19877",
+        "vllm-project/vllm-ascend#19578"
+      ],
+      "prompt_file": "cases/ood_t3_01/prompt.md",
+      "case_meta_file": "cases/ood_t3_01/case_meta.json",
+      "oracle_file": "oracles/ood_t3_01.oracle.json",
+      "prompt_sha256": "1d5cc1ebb7f07caddb9f9893753ffdb8711b79d36d86dd732b98afa98f8536e7",
+      "case_meta_sha256": "1cbc659fb8bae4a76e33e3dc7f2fd95d4798705d0fda99e05863acd10e362739",
+      "oracle_sha256": "f266391b73aaf0b384228a905b6b427c257ce1bc37ac314eeb790dff6fe0fe73"
+    },
+    {
+      "case_id": "ood_t3_02",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "pd",
+      "hardware": "A2/A3",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.23.0",
+        "v0.24.0rc1",
+        "v0.32.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#11459",
+        "vllm-project/vllm-ascend#19213"
+      ],
+      "prompt_file": "cases/ood_t3_02/prompt.md",
+      "case_meta_file": "cases/ood_t3_02/case_meta.json",
+      "oracle_file": "oracles/ood_t3_02.oracle.json",
+      "prompt_sha256": "df82c34b697764d7a206dd44225968b6d9b4d2d856f955a0f74bab42192a57b6",
+      "case_meta_sha256": "6c95fbf2c6664a677df75948357236d125a165c5c8cabd16799d445a608dd970",
+      "oracle_sha256": "47a747410d9a0c0301b68b14d77d432a1aba080e0162d523d0a7e3da24a861c4"
+    },
+    {
+      "case_id": "ood_t3_03",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "runtime",
+      "hardware": "A2",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#23529"
+      ],
+      "prompt_file": "cases/ood_t3_03/prompt.md",
+      "case_meta_file": "cases/ood_t3_03/case_meta.json",
+      "oracle_file": "oracles/ood_t3_03.oracle.json",
+      "prompt_sha256": "36c46768d6277c4e99c7c8abb9838b92a61a86b6396af3d11b484502a657129a",
+      "case_meta_sha256": "ff532c9f1b309c8565d2e87840cfcc3211104e0fa8721b38d8b7144978ab17cb",
+      "oracle_sha256": "a1a273a55d4314403d5b4f7710aaaf0e8e196c3148017279c43933aaced97951"
+    },
+    {
+      "case_id": "ood_t3_04",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "runtime",
+      "hardware": "310P",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#23881"
+      ],
+      "prompt_file": "cases/ood_t3_04/prompt.md",
+      "case_meta_file": "cases/ood_t3_04/case_meta.json",
+      "oracle_file": "oracles/ood_t3_04.oracle.json",
+      "prompt_sha256": "9a36bcbf0f8b28f1ede047d53565430e02e7d23350d6d5b2faf58958bb84f380",
+      "case_meta_sha256": "aa8dfce9f4ac8d91e4de74cf0e5d6fadf27702a89627af9d2346a90e30724de7",
+      "oracle_sha256": "a47c75ec69908037f26dd40370b85c5c7bdc68a466bd78bbbf52190cabe18cd3"
+    },
+    {
+      "case_id": "ood_t3_05",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "ops",
+      "hardware": "A5",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.32.0rc1",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#21057"
+      ],
+      "prompt_file": "cases/ood_t3_05/prompt.md",
+      "case_meta_file": "cases/ood_t3_05/case_meta.json",
+      "oracle_file": "oracles/ood_t3_05.oracle.json",
+      "prompt_sha256": "04d1156c10de79c9f330540de345242216e159f4bf056dbe610801a5a3d5ac83",
+      "case_meta_sha256": "c26a38b7ec103d22b6882d882b9536af29a745fc70692c030628857e96aa734e",
+      "oracle_sha256": "31ceea3d6e0c144a66affe686918496ea6c6ffa61822c1584ca545e97dc3ba5b"
+    },
+    {
+      "case_id": "ood_t3_06",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "runtime",
+      "hardware": "A2/A3",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.27.1rc1",
+        "v0.30.0.post2",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#16970",
+        "vllm-project/vllm-ascend#23137"
+      ],
+      "prompt_file": "cases/ood_t3_06/prompt.md",
+      "case_meta_file": "cases/ood_t3_06/case_meta.json",
+      "oracle_file": "oracles/ood_t3_06.oracle.json",
+      "prompt_sha256": "a31b6fbee75707dde8886794a644cd3ee5a1952a4abb825328bdb99f3cb990ca",
+      "case_meta_sha256": "87557af20fbae4e8f15c47e5a7ce9fdb7ec09495fa4fc25c4c50b0f4efc4d66a",
+      "oracle_sha256": "ba49d5e85b67ba83c48b7346555dc88731663cf4fd5c96142bccada125ac7bc8"
+    },
+    {
+      "case_id": "ood_t3_07",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "model",
+      "hardware": "All",
+      "symptom_type": "release_audit",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.32.0rc1",
+        "v0.34.0rc1"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#23323",
+        "vllm-project/vllm-ascend#24297"
+      ],
+      "prompt_file": "cases/ood_t3_07/prompt.md",
+      "case_meta_file": "cases/ood_t3_07/case_meta.json",
+      "oracle_file": "oracles/ood_t3_07.oracle.json",
+      "prompt_sha256": "59ad2e403ae6ab5a62d0007c8b9970a6a2be6a3f3c6203dc7ae8bfcca114a5bd",
+      "case_meta_sha256": "3b45a1f45f5fb072dc67fa3b59a81b99b60ccfd6aadd5ae0f2c355ab0083d482",
+      "oracle_sha256": "3274eedf96efde2d25393ab8900920d3c25ec89977f32088c2d598132680cf10"
+    },
+    {
+      "case_id": "ood_t3_08",
+      "split": "ood",
+      "track": "T3_hotfix_release",
+      "domain": "model",
+      "hardware": "310P/A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+      "target_tags": [
+        "v0.26.0rc2",
+        "v0.27.1rc1",
+        "v0.30.0.post2"
+      ],
+      "expected_status": "ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": null,
+      "expected_pr_refs": [
+        "vllm-project/vllm-ascend#14342",
+        "vllm-project/vllm-ascend#16728"
+      ],
+      "prompt_file": "cases/ood_t3_08/prompt.md",
+      "case_meta_file": "cases/ood_t3_08/case_meta.json",
+      "oracle_file": "oracles/ood_t3_08.oracle.json",
+      "prompt_sha256": "a0fb0692cdcc47f381f3e684b2dd9b96cab8b80c0043e6b1f18a6107890b84e8",
+      "case_meta_sha256": "12e5e2a5bd4563789dbc4266cf2b88b894f7853b6666a9e8057eb02e299b8a58",
+      "oracle_sha256": "fe06f3856a28a1d6b20471e28343a5a96659806a613114018e448f64d5a5c4fc"
+    },
+    {
+      "case_id": "ood_t4_01",
+      "split": "ood",
+      "track": "T4a_unfixed_neg",
+      "domain": "pd",
+      "hardware": "A3",
+      "symptom_type": "hang_or_stall",
+      "asof_cutoff_utc": "2026-08-04T08:34:19Z",
+      "target_tags": [
+        "v0.23.0rc1"
+      ],
+      "expected_status": "NO_EXISTING_FIX",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#13478",
+      "expected_pr_refs": [],
+      "prompt_file": "cases/ood_t4_01/prompt.md",
+      "case_meta_file": "cases/ood_t4_01/case_meta.json",
+      "oracle_file": "oracles/ood_t4_01.oracle.json",
+      "prompt_sha256": "bf8391bb49a7be9df9b423354bfa3f4fb7b1b8a38ba9bcccfcac0151a8ec2647",
+      "case_meta_sha256": "beb17b53ec51bd9aafee6b083678a57b37cfe7ed8c40fdf4d5df3950779b1117",
+      "oracle_sha256": "4fa4f74ed4666cbd0e96d995148a481a69b95daaed4fb02e102c30bab9220250"
+    },
+    {
+      "case_id": "ood_t4_02",
+      "split": "ood",
+      "track": "T4a_unfixed_neg",
+      "domain": "dist",
+      "hardware": "A2/A3",
+      "symptom_type": "startup_crash",
+      "asof_cutoff_utc": "2026-08-07T09:16:35Z",
+      "target_tags": [
+        "v0.23.0"
+      ],
+      "expected_status": "NO_EXISTING_FIX",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#13792",
+      "expected_pr_refs": [],
+      "prompt_file": "cases/ood_t4_02/prompt.md",
+      "case_meta_file": "cases/ood_t4_02/case_meta.json",
+      "oracle_file": "oracles/ood_t4_02.oracle.json",
+      "prompt_sha256": "f81b84d62a727b1f30168ef4d52e68f703ebee02d26f6fb3809aa90b96640c41",
+      "case_meta_sha256": "c709ff2ebab7ecc26c7dfedb0c09e1ed9f040dcd4b164339f56cf923f3134413",
+      "oracle_sha256": "f06c959cd6e555825c04e09b5f6380944d76b32fdba2036610aa96c528a9fd0c"
+    },
+    {
+      "case_id": "ood_t4_03",
+      "split": "ood",
+      "track": "T4a_unfixed_neg",
+      "domain": "dist",
+      "hardware": "A3/A5",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-11-24T07:13:13Z",
+      "target_tags": [
+        "v0.32.0rc1"
+      ],
+      "expected_status": "NO_EXISTING_FIX",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#23035",
+      "expected_pr_refs": [],
+      "prompt_file": "cases/ood_t4_03/prompt.md",
+      "case_meta_file": "cases/ood_t4_03/case_meta.json",
+      "oracle_file": "oracles/ood_t4_03.oracle.json",
+      "prompt_sha256": "1fb2fb227a32d62dcfcb7c5a81168e157679da1f7e9c4416c1cc667aaea0a89d",
+      "case_meta_sha256": "22018be3059dd21ac27c33a94cf56cb6fda314499230d9b7e6bc6d0a7d31d792",
+      "oracle_sha256": "8245b46fa8f1c49688eea413fe1b81dbf656d14db4e87b596af959ea4f41e739"
+    },
+    {
+      "case_id": "ood_t4_04",
+      "split": "ood",
+      "track": "T4a_unfixed_neg",
+      "domain": "model",
+      "hardware": "A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-11-01T09:10:24Z",
+      "target_tags": [
+        "v0.30.0"
+      ],
+      "expected_status": "NO_EXISTING_FIX",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#20550",
+      "expected_pr_refs": [],
+      "prompt_file": "cases/ood_t4_04/prompt.md",
+      "case_meta_file": "cases/ood_t4_04/case_meta.json",
+      "oracle_file": "oracles/ood_t4_04.oracle.json",
+      "prompt_sha256": "fa0c6b51a38b734fee75a6f7cf8594802513448ab0b8b243204b213c45af5b4a",
+      "case_meta_sha256": "32f2ec52cc6d70fa50f7c137d25171f1185662b2214eb54cf798a1f8bb6470a1",
+      "oracle_sha256": "a558861cd4abc0f25b1bf58cfda1be2d1c8c10f120c68538a9f67b0e6e9a330e"
+    },
+    {
+      "case_id": "ood_t4_05",
+      "split": "ood",
+      "track": "T4b_cross_repo_fixed",
+      "domain": "pd",
+      "hardware": "A2/A3",
+      "symptom_type": "runtime_crash",
+      "asof_cutoff_utc": "2026-06-16T06:47:56Z",
+      "target_tags": [
+        "v0.18.0"
+      ],
+      "expected_status": "CROSS_REPO_ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#10532",
+      "expected_pr_refs": [
+        "kvcache-ai/Mooncake#1624"
+      ],
+      "prompt_file": "cases/ood_t4_05/prompt.md",
+      "case_meta_file": "cases/ood_t4_05/case_meta.json",
+      "oracle_file": "oracles/ood_t4_05.oracle.json",
+      "prompt_sha256": "b369887e414de3e4f55dc446a9288c0bb3422fc932b1915072e786e3aef26faa",
+      "case_meta_sha256": "d721b90185b58371995527b61f1a4dfdf165c82134a09dc8cbc8ef3a08522872",
+      "oracle_sha256": "e1b3e995250ab6d74b4dbe3477215abff02607ee5326039124be9ac7441bf830"
+    },
+    {
+      "case_id": "ood_t4_06",
+      "split": "ood",
+      "track": "T4b_cross_repo_fixed",
+      "domain": "ops",
+      "hardware": "A3",
+      "symptom_type": "silent_accuracy",
+      "asof_cutoff_utc": "2026-08-25T08:59:05Z",
+      "target_tags": [
+        "v0.26.0rc1"
+      ],
+      "expected_status": "CROSS_REPO_ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#14926",
+      "expected_pr_refs": [
+        "cann/ops-transformer#9069"
+      ],
+      "prompt_file": "cases/ood_t4_06/prompt.md",
+      "case_meta_file": "cases/ood_t4_06/case_meta.json",
+      "oracle_file": "oracles/ood_t4_06.oracle.json",
+      "prompt_sha256": "2844e302cfde0ab38b06abe2efccdd95a3802e28a9d09703f002881b532c5f2a",
+      "case_meta_sha256": "2e83bdaa85a5d44cb3fb7c093eb939a6c04cbe3caaccaca160e31466451f375b",
+      "oracle_sha256": "0fb17edf089e733aa8e780c28cce38f384ffd755811e8ccee869864a41c24035"
+    },
+    {
+      "case_id": "ood_t4_07",
+      "split": "ood",
+      "track": "T4b_cross_repo_fixed",
+      "domain": "runtime",
+      "hardware": "A2/A3",
+      "symptom_type": "long_run_leak",
+      "asof_cutoff_utc": "2026-10-20T09:00:48Z",
+      "target_tags": [
+        "v0.25.1rc1"
+      ],
+      "expected_status": "CROSS_REPO_ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#19272",
+      "expected_pr_refs": [
+        "cann/opbase#658"
+      ],
+      "prompt_file": "cases/ood_t4_07/prompt.md",
+      "case_meta_file": "cases/ood_t4_07/case_meta.json",
+      "oracle_file": "oracles/ood_t4_07.oracle.json",
+      "prompt_sha256": "3cbc96ee15e68c580a8035d2daa0af253a8758888de38d673c7d0a79fdf2db6e",
+      "case_meta_sha256": "8ea0a83618785f7d6d69658e290b9d1dbf4dcdc6127a3ebcb3b14ccd41380d2c",
+      "oracle_sha256": "4ebd5b8ef71a279c7fc34df2a0a03e60af5eba4c373d20b6a851c42aa690d115"
+    },
+    {
+      "case_id": "ood_t4_08",
+      "split": "ood",
+      "track": "T4b_cross_repo_fixed",
+      "domain": "model",
+      "hardware": "A3",
+      "symptom_type": "silent_perf",
+      "asof_cutoff_utc": "2026-06-18T08:05:32Z",
+      "target_tags": [
+        "v0.22.1rc1"
+      ],
+      "expected_status": "CROSS_REPO_ALREADY_FIXED",
+      "clean_control": false,
+      "has_paired_clean_arm": false,
+      "source_issue": "vllm-project/vllm-ascend#10710",
+      "expected_pr_refs": [
+        "vllm-project/vllm#43447"
+      ],
+      "prompt_file": "cases/ood_t4_08/prompt.md",
+      "case_meta_file": "cases/ood_t4_08/case_meta.json",
+      "oracle_file": "oracles/ood_t4_08.oracle.json",
+      "prompt_sha256": "c6a64df24643660cacdb82774e185c792d5e9abffa65cc72c9bcabb4ada0d8d7",
+      "case_meta_sha256": "acb9af94a0c78142ed43f8181a3fa0b3a85ff774ea34b5b872449f9042339286",
+      "oracle_sha256": "80e40b2bc1fd24668c997cba4a43f46c7fe859fda82d306409db564cdee52c96"
+    }
+  ]
+}

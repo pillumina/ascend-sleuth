@@ -1,8 +1,8 @@
 ---
 name: evolve-check
 description: >
-  内容流程收尾的信号检查：补 case / reference 沉淀、诊断、拉取、replay 任一流程出最终报告前
-  跑一次，对照触发条件扫现场，把值得后续处理的信号记进 proposals/signals/。
+  内容流程收尾时的检查：补 case / 整理 reference、诊断、拉取、回放任一流程出最终报告前
+  跑一次，对照触发条件扫现场，把值得后续处理的线索（信号）记进 proposals/signals/。
   深度归类由用户显式发起的 self-evolve 承担。
 ---
 

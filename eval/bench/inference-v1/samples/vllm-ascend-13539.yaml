@@ -1,0 +1,104 @@
+id: vllm-ascend-13539
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/13539
+input:
+  title: '[Bug]: 0.23.0rc1 版本max_tokens 异常校验失效，PD分离场景节点未报错。例如max_tokens+prompt_tokens
+    >max_model_length 或者max_tokens=0的场景'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    Your output of above commands here
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    测试case不会报错，decode节点不会报错，而是打回请求给Prefill节点，导致请求占用p节点的kv不释放，等待超时才释放。'
+  title_spoiler_risk: true
+expected:
+  resolution: 'In disaggregated P/D serving with load_balance_proxy_server_example.py
+    and MooncakeConnector, build_prefill_request() overrides max_tokens=1 and min_tokens=1
+    before sending to the P node, so requests with invalid max_tokens (e.g., max_tokens=0
+    or prompt_tokens + max_tokens > max_model_len) succeed on the P node, pinning
+    P-node KV blocks with delay_free_blocks=True and returning do_remote_prefill=True.
+    When the proxy forwards the original request to the D node, D-node API validation
+    rejects it with HTTP 400 and vLLM _with_kv_transfer_rejection_cleanup() calls
+    notify_kv_transfer_request_rejected(), submitting an abort_immediately=True request
+    so MooncakeConnectorScheduler.request_finished() runs. However, MooncakeConnectorScheduler.request_finished()
+    in vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py only handled
+    do_remote_decode + FINISHED_LENGTH_CAPPED and ignored requests still carrying
+    do_remote_prefill=True, so no empty receive / done-recv signal was ever sent to
+    free stranded KV blocks on the P node until VLLM_MOONCAKE_ABORT_REQUEST_TIMEOUT
+    expired. Compounding this, send_request_to_service() and stream_service_response_with_retry()
+    in examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py retried
+    HTTP 400 validation errors instead of failing fast; fixed by PR #14142 enqueueing
+    an empty receive on do_remote_prefill rejection and failing fast on HTTP 400 in
+    the proxy.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#14142
+  fix_commit: 1ba7ee4e0319e5a0333ed0e50042b91823f49c26
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 13539
+  url: https://github.com/vllm-project/vllm-ascend/issues/13539
+  labels: []
+  created_at: '2026-08-05T03:41:16Z'
+  closed_at: '2026-09-14T09:27:50Z'
+  asof_cutoff_utc: '2026-08-05T03:41:16Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0b5dd06ec999
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#14142
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/14142
+  fixing_pr_merged_at: '2026-08-19T12:31:27Z'
+  fixing_pr_merge_shas:
+  - 1ba7ee4e0319e5a0333ed0e50042b91823f49c26
+  changed_files:
+  - examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py
+  - tests/ut/kv_offload/test_mooncake_connector.py
+  - vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L4); asof_cutoff_utc=2026-08-05T03:41:16Z

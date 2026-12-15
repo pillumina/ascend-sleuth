@@ -1,8 +1,8 @@
 ---
 name: reference-ingest
 description: >
-  从 GitCode 等可按 API 枚举的文档仓批量摄取官方文档，沉淀为 reference 先验词条：
-  用户说「把这个文档仓沉淀成 reference / 继续沉淀上一批」时用。增量扫描、按候选抓正文，
+  从 GitCode 等可按 API 枚举的文档仓批量摄取官方文档，整理为 reference 先验词条：
+  用户说「把这个文档仓沉淀成 reference / 继续沉淀上一批」时用。增量扫描、按候选文档抓正文，
   产出走 to-reference。
 ---
 

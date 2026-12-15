@@ -1,0 +1,200 @@
+id: vllm-ascend-17991
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/17991
+input:
+  title: '[Bug]: FA3 crashes with mixed prefill and speculative-decoding batches'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.10.0+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\nClang version: 15.0.7\n\
+    CMake version: version 4.4.0\nLibc version: glibc-2.35\n\nPython version: 3.12.13\
+    \ (main, Jul  7 2026, 16:29:36) [GCC 11.4.0] (64-bit runtime)\nPython platform:\
+    \ Linux-4.19.90-vhulk2211.3.0.h1543.eulerosv2r10.aarch64-aarch64-with-glibc2.35\n\
+    \nCPU:\nArchitecture:                    aarch64\nCPU op-mode(s):            \
+    \      64-bit\nByte Order:                      Little Endian\nCPU(s):       \
+    \                   192\nOn-line CPU(s) list:             0-191\nVendor ID:  \
+    \                     HiSilicon\nModel name:                      Kunpeng-920\n\
+    Model:                           0\nThread(s) per core:              1\nCore(s)\
+    \ per cluster:             48\nSocket(s):                       -\nCluster(s):\
+    \                      4\nStepping:                        0x1\nBogoMIPS:    \
+    \                    200.00\nFlags:                           fp asimd evtstrm\
+    \ aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma dcpop\
+    \ asimddp asimdfhm ssbs\nL1d cache:                       12 MiB (192 instances)\n\
+    L1i cache:                       12 MiB (192 instances)\nL2 cache:           \
+    \             96 MiB (192 instances)\nL3 cache:                        192 MiB\
+    \ (8 instances)\nNUMA node(s):                    8\nNUMA node0 CPU(s):      \
+    \         0-23\nNUMA node1 CPU(s):               24-47\nNUMA node2 CPU(s):   \
+    \            48-71\nNUMA node3 CPU(s):               72-95\nNUMA node4 CPU(s):\
+    \               96-119\nNUMA node5 CPU(s):               120-143\nNUMA node6 CPU(s):\
+    \               144-167\nNUMA node7 CPU(s):               168-191\nVulnerability\
+    \ Itlb multihit:     Not affected\nVulnerability L1tf:              Not affected\n\
+    Vulnerability Mds:               Not affected\nVulnerability Meltdown:       \
+    \   Not affected\nVulnerability Mmio stale data:   Not affected\nVulnerability\
+    \ Retbleed:          Not affected\nVulnerability Spec store bypass: Mitigation;\
+    \ Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:     \
+    \   Mitigation; __user pointer sanitization\nVulnerability Spectre v2:       \
+    \ Not affected\nVulnerability Srbds:             Not affected\nVulnerability Tsx\
+    \ async abort:   Not affected\n\nVersions of relevant libraries:\n[pip3] numpy==1.26.4\n\
+    [pip3] pyzmq==27.1.0\n[pip3] torch==2.10.0+cpu\n[pip3] torch_npu==2.10.0.post2\n\
+    [pip3] torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n[pip3] transformers==5.5.4\n\
+    [conda] Could not collect\nvLLM Version: 0.23.0\nvLLM Ascend Version: 0.23.0rc1\n\
+    \nENV Variables:\nTORCH_EXTENSIONS_DIR=/home/ma-user/.cache/torch_extensions\n\
+    ASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\n\
+    ATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\nASCEND_VISIBLE_DEVICES=6,7,0,1,2,3,4,5\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_CXX_ABI=1\nASCEND_RUNTIME_OPTIONS=\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\nATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\n\
+    ASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.0.1\nATB_COMPARE_TILING_EVERY_KERNEL=0\n\
+    ASCEND_OPP_PATH=/usr/local/Ascend/cann-9.0.1/opp\nLD_LIBRARY_PATH=/usr/local/Ascend/cann-9.0.1/lib64:/usr/local/Ascend/cann-9.0.1/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.0.1/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.0.1/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/driver:/usr/host-lib:/usr/host-lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/lib:/usr/local/python3.12.13/lib\n\
+    TORCH_HOME=/home/ma-user/.cache/torch\nASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.0.1\n\
+    ATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\nASCEND_HOME_PATH=/usr/local/Ascend/cann-9.0.1\n\
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nTORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_ma-user\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.5.1                   Version: 25.5.1                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B3               | OK            | 95.7        49                0\
+    \    / 0             |\n| 0                         | 0000:C1:00.0  | 0      \
+    \     0    / 0          3426 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     910B3               | OK            | 94.9        49                0\
+    \    / 0             |\n| 0                         | 0000:01:00.0  | 0      \
+    \     0    / 0          3422 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     910B3               | OK            | 98.9        50                0\
+    \    / 0             |\n| 0                         | 0000:C2:00.0  | 0      \
+    \     0    / 0          3416 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     910B3               | OK            | 92.6        50                0\
+    \    / 0             |\n| 0                         | 0000:02:00.0  | 0      \
+    \     0    / 0          3415 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     910B3               | OK            | 97.4        48                0\
+    \    / 0             |\n| 0                         | 0000:81:00.0  | 0      \
+    \     0    / 0          3414 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     910B3               | OK            | 98.8        49                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          3414 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     910B3               | OK            | 93.7        50                0\
+    \    / 0             |\n| 0                         | 0000:82:00.0  | 0      \
+    \     0    / 0          3415 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     910B3               | OK            | 96.7        51                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          3414 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.0.1\ninnerversion=V100R001C10SPC002B220\n\
+    compatible_version=[V100R001C21],[V100R001C22],[V100R001C23],[V100R001C25],[V100R001C10]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-9.0.1\n\n```\n\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\nWith FA3 and ngram speculative decoding\
+    \ enabled, inference crashes with an aicore exception (507015) when decode and\
+    \ prefill requests share a batch.\nThe workload below combines short and long\
+    \ prompts with max_num_batched_tokens=256 to produce mixed batches. In my test,\
+    \ the unmodified version crashes at the first mixed batch. The same workload completes\
+    \ when speculative decoding is disabled.\n\n```python\nimport os\n\nos.environ[\"\
+    VLLM_BATCH_INVARIANT\"] = \"1\"\nos.environ[\"VLLM_ENABLE_V1_MULTIPROCESSING\"\
+    ] = \"0\"\n\nfrom vllm import LLM, SamplingParams\n\nREPEAT = \"ab \" * 12\nprompts\
+    \ = [\n    REPEAT,\n    REPEAT.replace(\"ab\", \"cd\"),\n    \"The quick brown\
+    \ fox jumps over the lazy dog. \" * 40,\n    \"In a hole in the ground there lived\
+    \ a hobbit. \" * 40,\n    \"The meaning of life is to be found in \" * 40,\n \
+    \   \"To be or not to be, that is the question. \" * 40,\n    \"Numbers 1 2 3\
+    \ 4 5 6 7 8 9 10 1 2 3 4 5 6 7 8 9 10 \" * 30,\n    \"Qwen is a large language\
+    \ model. \" * 40,\n]\n\nllm = LLM(\n    model=\"Qwen/Qwen3-0.6B\",\n    dtype=\"\
+    bfloat16\",\n    max_model_len=2048,\n    max_num_seqs=8,\n    max_num_batched_tokens=256,\n\
+    \    block_size=128,\n    enforce_eager=True,\n    gpu_memory_utilization=0.5,\n\
+    \    seed=0,\n    attention_config={\"backend\": \"FLASH_ATTN\"},\n    speculative_config={\n\
+    \        \"method\": \"ngram\",\n        \"num_speculative_tokens\": 2,\n    \
+    \    \"prompt_lookup_min\": 2,\n        \"prompt_lookup_max\": 4,\n    },\n)\n\
+    \nllm.generate(\n    prompts,\n    SamplingParams(temperature=0.0, max_tokens=24,\
+    \ ignore_eos=True),\n)\n```\n\n```text\nFile \".../vllm_ascend/attention/fa3_v1.py\"\
+    , line 122, in forward_impl\n    attn_metadata.seq_lens[:num_decodes].npu(),\n\
+    \nRuntimeError: ACL stream synchronize failed, error code:507015\n\n[Error]: The\
+    \ aicore execution is abnormal.\nEE9999: rtDeviceSynchronizeWithTimeout execution\
+    \ failed,\nreason=aicore exception\nKernel task happen error, retCode=0x26, [aicore\
+    \ exception].\n```"
+  title_spoiler_risk: true
+expected:
+  resolution: 'In `vllm_ascend/attention/fa3_v1.py:forward_impl`, mixed prefill +
+    speculative-decoding batches suffered three bugs: (1) prefill `block_tables` was
+    sliced as `block_tables[num_decode_tokens:, :]` instead of `block_tables[num_decodes:,
+    :]` — when speculative decoding emits >1 token per decode request (`num_decode_tokens
+    > num_decodes`), row indexing shifted out of bounds and crashed the AICORE kernel
+    (error 507015); (2) prefill `query_start_loc[num_decodes:]` was not rebased by
+    subtracting `num_decode_tokens`; and (3) decode attention hardcoded `causal=False`
+    instead of `num_decode_tokens > num_decodes`, violating causal masking during
+    multi-token verification. Fixed in PR #18068.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#18068
+  fix_commit: 5e1647cf998a27b3e0f13392a707c9438d51df81
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 17991
+  url: https://github.com/vllm-project/vllm-ascend/issues/17991
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-10-08T05:56:44Z'
+  closed_at: '2026-10-15T01:12:50Z'
+  asof_cutoff_utc: '2026-10-08T05:56:44Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0a52fdd60d16
+    vllm-project/vllm: 816173ca9d92
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#18068
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/18068
+  fixing_pr_merged_at: '2026-10-15T01:12:49Z'
+  fixing_pr_merge_shas:
+  - 5e1647cf998a27b3e0f13392a707c9438d51df81
+  changed_files:
+  - .github/workflows/scripts/estimated_times.yaml
+  - tests/e2e/pull_request/one_card/rlhf/consistency/test_attention_fa3.py
+  - tests/e2e/pull_request/one_card/rlhf/consistency/test_fa3_mixed_batches.py
+  - vllm_ascend/attention/fa3_v1.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L5); asof_cutoff_utc=2026-10-08T05:56:44Z

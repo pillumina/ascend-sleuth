@@ -1,0 +1,96 @@
+id: vllm-ascend-8427
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/8427
+input:
+  title: '[Bug]: Mooncake transfer failed后自愈，概率导致后续请求精度异常（答非所问，重复等）'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    Your output of above commands here
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    P/D节点间的hccl建链失败，造成D节点连接P节点时mooncake通信失败，报错如下：
+
+    Failed to transfer KV cache for request chatcmpl-xxxxxxxx: Mooncake transfer failed,
+    ret: -1
+
+
+    后续单独curl一个请求，输出重复的''\n'''
+  title_spoiler_risk: false
+expected:
+  resolution: 'When Mooncake P/D KV-cache transfer fails mid-flight (e.g., HCCL link
+    error), failed blocks were not marked invalid or cleanly propagated to abort the
+    request, allowing subsequent decode/reuse steps to consume corrupted/uninitialized
+    KV blocks and produce garbled or repetitive outputs. Fixed in vllm-project/vllm-ascend#8959
+    (`mooncake_connector.py`, `mooncake_layerwise_connector.py`): track invalid block
+    IDs on the receiver, propagate a `FAILED_SENDING_MSG` failure signal between producer
+    and consumer, mark failed blocks invalid, and terminate the affected request cleanly.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#8959
+  fix_commit: 4b3a2af7170936a0fc1505b85ba246886d433d39
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8427
+  url: https://github.com/vllm-project/vllm-ascend/issues/8427
+  labels:
+  - bug
+  - triaged
+  - stale
+  - core-features
+  - wait-feedback
+  created_at: '2026-04-20T02:18:07Z'
+  closed_at: '2026-08-11T02:29:39Z'
+  asof_cutoff_utc: '2026-04-20T02:18:07Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 1e57e0683123
+  root_cause_axis: pd
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8959
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/8959
+  fixing_pr_merged_at: '2026-05-08T13:32:10Z'
+  changed_files:
+  - tests/ut/kv_connector/test_mooncake_connector.py
+  - tests/ut/kv_connector/test_mooncake_layerwise_connector.py
+  - vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py
+  - vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_layerwise_connector.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=pd; difficulty=hard; asof_cutoff_utc=2026-04-20T02:18:07Z

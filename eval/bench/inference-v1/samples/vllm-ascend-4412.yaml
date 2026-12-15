@@ -1,0 +1,110 @@
+id: vllm-ascend-4412
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/4412
+input:
+  title: '[Bug]: KV pool accuracy issues'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```
+
+
+
+    ```
+
+
+    </details>
+
+    vllm-ascend 0.11.0
+
+
+    ### 🐛 Describe the bug
+
+
+    A2 2p1d p:tp16 d:ep32 After executing the GSM8K precision test dataset twice,
+    the second precision score is abnormal.
+
+
+    <img width="932" height="120" alt="Image" src="https://github.com/user-attachments/assets/48d365a6-3f57-43a6-a6a3-08808bf1f587"
+    />'
+  title_spoiler_risk: false
+expected:
+  resolution: 'NPUModelRunner.execute_model (vllm_ascend/worker/model_runner_v1.py)
+    invokes maybe_wait_for_kv_save() immediately after dispatching asynchronous NPU
+    forward kernels, and MooncakeEngine.wait_for_save()/save_kv_layer() (pre-cutoff
+    path vllm_ascend/distributed/mooncake/mooncake_engine.py, later renamed to kvpool/)
+    enqueue KV save tasks without recording an NPU event on the worker compute stream.
+    Inside background KVCacheStoreSendingThread and KVCacheStoreLayerSendingThread
+    (pre-cutoff path vllm_ascend/distributed/mooncake/kv_transfer.py), which never
+    call torch.npu.set_device, _handle_request calls thread-local torch.npu.current_stream().synchronize(),
+    failing to wait for the worker rank compute stream before m_store.put_batch/put
+    reads HBM. This data race stores corrupted KV blocks into the Mooncake KV pool
+    on run 1; on run 2 (with --no-enable-prefix-caching), pool cache hits load corrupted
+    KV blocks and collapse GSM8K accuracy. Fixed by PR #4574 (removing bogus current_stream
+    syncs and moving maybe_wait_for_kv_save after sampling) and PR #4976 (recording
+    torch.npu.Event on the main compute stream and calling current_event.synchronize()
+    in the sending threads).'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#4574
+  fix_commit: ff7061317fd1b8e2d7a56987592eb4bdf4b238c6
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4412
+  url: https://github.com/vllm-project/vllm-ascend/issues/4412
+  labels: []
+  created_at: '2025-11-24T13:46:31Z'
+  closed_at: '2026-06-01T06:50:21Z'
+  asof_cutoff_utc: '2025-11-24T13:46:31Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 5b1a7514eb10
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#4574
+  - vllm-project/vllm-ascend#4976
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/4574
+  - https://github.com/vllm-project/vllm-ascend/pull/4976
+  fixing_pr_merged_at: '2025-11-30T01:39:08Z'
+  fixing_pr_merge_shas:
+  - ff7061317fd1b8e2d7a56987592eb4bdf4b238c6
+  - 9c02fa9867712bbf056d1255a2e9b66e73ec9f88
+  changed_files:
+  - vllm_ascend/distributed/kvpool/config_data.py
+  - vllm_ascend/distributed/kvpool/kv_transfer.py
+  - vllm_ascend/distributed/kvpool/pool_worker.py
+  - vllm_ascend/worker/model_runner_v1.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L5); asof_cutoff_utc=2025-11-24T13:46:31Z

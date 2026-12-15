@@ -1,0 +1,18 @@
+{
+  "case_id": "ood_t4_05",
+  "split": "ood",
+  "track": "T4b_cross_repo_fixed",
+  "domain": "pd",
+  "hardware": "A2/A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-06-16T06:47:56Z",
+  "target_tags": [
+    "v0.18.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t4_05/prompt.md",
+  "prompt_chars": 65973,
+  "redactions": [
+    "redacted 4 internal IP address(es)"
+  ]
+}

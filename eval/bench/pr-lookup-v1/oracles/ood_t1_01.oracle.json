@@ -1,0 +1,51 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_01",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "pd",
+  "hardware": "A2/A3",
+  "symptom_type": "hardware_error",
+  "asof_cutoff_utc": "2026-04-15T08:43:23Z",
+  "target_tags": [
+    "v0.17.0rc1",
+    "v0.18.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 7235,
+      "sha": "4e62a2ae15ccc3b1344a31e8716f4a27da097858",
+      "merged_at_utc": "2026-03-17T02:08:32Z",
+      "subject": "[Bugfix] fix TransposeKvCacheByBlock op error report in plog (#7235)",
+      "lag_days": 29.3
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#7235": {
+      "v0.17.0rc1": "AFFECTED",
+      "v0.18.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.17.0rc1": "AFFECTED",
+    "v0.18.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "plog_only",
+    "medium_lag_29d",
+    "multi_node_1p1d"
+  ],
+  "summary": "v0.18.0rc1 四机 1P1D DeepSeek-V3.2 线上报 TransposeKvCacheByBlock plog 错误（29 天前由 #7235 修复）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#8301",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/8301",
+    "issue_created_at_utc": "2026-04-15T08:43:23Z",
+    "redactions": []
+  }
+}

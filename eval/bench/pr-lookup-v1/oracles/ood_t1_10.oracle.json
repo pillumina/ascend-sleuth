@@ -1,0 +1,49 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_10",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A2",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2025-12-10T09:21:54Z",
+  "target_tags": [
+    "v0.11.0rc3"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 4245,
+      "sha": "5a4e8cdebabd8293e9ff61b7014d758b71ebf32a",
+      "merged_at_utc": "2025-11-21T02:42:56Z",
+      "subject": "[Feat][BugFix]Support the Qwen3-Next-80B-A3B-Instruct quantization model&Fix the NZ issue (#4245)",
+      "lag_days": 19.3
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#4245": {
+      "v0.11.0rc3": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.11.0rc3": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "medium_lag_19d",
+    "aclnn_error"
+  ],
+  "summary": "Qwen3-Next-80B-A3B W8A8 报 aclnnGroupedMatmulSwigluQuantWeightNZ failed 161002",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#4889",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/4889",
+    "issue_created_at_utc": "2025-12-10T09:21:54Z",
+    "redactions": [
+      "omitted 1 external image attachment(s)"
+    ]
+  }
+}

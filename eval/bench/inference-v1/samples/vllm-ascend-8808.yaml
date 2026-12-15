@@ -1,0 +1,161 @@
+id: vllm-ascend-8808
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/8808
+input:
+  title: '[Bug]: vllm_ascend 0.18.0rc1 PD分离开启KV pool请求阻塞在P节点一直处于waiting状态'
+  body: "### Your current environment\n\n启动参数\n```【P】\nexport LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib\n\
+    export VLLM_ASCEND_ENABLE_MLAPO=1\nexport VLLM_ASCEND_ENABLE_NZ=1\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nnic_name=\"xxx\"\nlocal_ip=$(ifconfig $nic_name | awk '/inet / {print $2}')\n\
+    export HCCL_IF_IP=$local_ip\nexport GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\n\
+    export HCCL_SOCKET_IFNAME=$nic_name\nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\n\
+    export VLLM_USE_V1=1\nexport HCCL_BUFFSIZE=200\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export VLLM_ASCEND_BALANCE_SCHEDULING=1\nexport TASK_QUEUE_ENABLE=1\nexport CPU_AFFINITY_CONF=1\n\
+    export VLLM_ASCEND_ENABLE_FLASHCOMM1=1\nexport ASCEND_AGGREGATE_ENABLE=1\nexport\
+    \ ASCEND_TRANSPORT_PRINT=1\nexport ACL_OP_INIT_MODE=1\nexport VLLM_NIXL_ABORT_REQUEST_TIMEOUT=300000\n\
+    \nexport ASCEND_RT_VISIBLE_DEVICES=$1\n\nexport MOONCAKE_CONFIG_PATH=/mooncake/mooncake.json\n\
+    export HCCL_INTRA_ROCE_ENABLE=1\n\n\nvllm serve /models/GLM-5.1-w4a8 \\\n    --host\
+    \ 0.0.0.0 \\\n    --port $2 \\\n    --data-parallel-size $3 \\\n    --data-parallel-rank\
+    \ $4 \\\n    --data-parallel-address $5 \\\n    --data-parallel-rpc-port $6 \\\
+    \n    --tensor-parallel-size $7 \\\n    --enable-expert-parallel \\\n    --enable-chunked-prefill\
+    \ \\\n    --no-enable-prefix-caching \\\n    --seed 1024 \\\n    --served-model-name\
+    \ glm5 \\\n    --max-model-len 135168 \\\n    --max-num-batched-tokens 4096 \\\
+    \n    --trust-remote-code \\\n    --max-num-seqs 48 \\\n    --gpu-memory-utilization\
+    \ 0.95 \\\n    --quantization ascend \\\n    --async-scheduling \\\n    --enforce-eager\
+    \ \\\n    --enable-auto-tool-choice \\\n    --tool-call-parser glm47 \\\n    --reasoning-parser\
+    \ glm45 \\\n    --kv-transfer-config \\\n    '{\n        \"kv_connector\": \"\
+    MultiConnector\",\n        \"kv_role\": \"kv_producer\",\n        \"kv_connector_extra_config\"\
+    : {\n            \"connectors\": [\n            {\n                    \"kv_connector\"\
+    : \"MooncakeConnectorV1\",\n                    \"kv_role\": \"kv_producer\",\n\
+    \                    \"kv_port\": \"30000\",\n                    \"kv_connector_extra_config\"\
+    : {\n                        \"use_ascend_direct\": true,\n                  \
+    \      \"prefill\": {\n                            \"dp_size\": 2,\n         \
+    \                   \"tp_size\": 8\n                        },\n             \
+    \           \"decode\": {\n                            \"dp_size\": 4,\n     \
+    \                       \"tp_size\": 4\n                        }\n          \
+    \          }\n                },\n                {\n                    \"kv_connector\"\
+    : \"AscendStoreConnector\",\n                    \"kv_role\": \"kv_producer\"\
+    ,\n                    \"kv_connector_extra_config\":{\n                     \
+    \   \"backend\": \"mooncake\",\n                        \"lookup_rpc_port\":\"\
+    0\"\n                    }\n                }\n            ]\n        }\n    }'\
+    \ \\\n    --additional-config \\\n    '{\n        \"recompute_scheduler_enable\"\
+    :true,\n        \"multistream_overlap_shared_expert\":true,\n        \"fuse_qknorm_rope\"\
+    : false,\n        \"fuse_muls_add\": true,\n        \"enable_npugraph_ex\": true\n\
+    \    }' \\\n    --speculative-config '{\"num_speculative_tokens\": 3, \"method\"\
+    :\"deepseek_mtp\"}' \\\n    --profiler-config \\\n    '{\n        \"profiler\"\
+    : \"torch\",\n        \"torch_profiler_dir\": \"/home/<USER>\",\n        \"torch_profiler_with_stack\"\
+    : false\n    }' \\\n    2>&1 | tee glm.log\n\n【D】\nexport LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib\n\
+    export VLLM_ASCEND_ENABLE_MLAPO=1\nexport VLLM_ASCEND_ENABLE_NZ=1\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nnic_name=\"xxx\"\nlocal_ip=$(ifconfig $nic_name | awk '/inet / {print $2}')\n\
+    export HCCL_IF_IP=$local_ip\nexport GLOO_SOCKET_IFNAME=$nic_name\nexport TP_SOCKET_IFNAME=$nic_name\n\
+    export HCCL_SOCKET_IFNAME=$nic_name\nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=10\n\
+    export VLLM_USE_V1=1\nexport HCCL_BUFFSIZE=200\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export VLLM_ASCEND_BALANCE_SCHEDULING=1\nexport TASK_QUEUE_ENABLE=1\nexport CPU_AFFINITY_CONF=1\n\
+    export ASCEND_AGGREGATE_ENABLE=1\nexport ASCEND_TRANSPORT_PRINT=1\nexport ACL_OP_INIT_MODE=1\n\
+    export VLLM_NIXL_ABORT_REQUEST_TIMEOUT=300000\nexport ASCEND_RT_VISIBLE_DEVICES=$1\n\
+    \nexport MOONCAKE_CONFIG_PATH=/mooncake/mooncake.json\nexport HCCL_INTRA_ROCE_ENABLE=1\n\
+    \nvllm serve /models/GLM-5.1-w4a8 \\\n    --host 0.0.0.0 \\\n    --port $2 \\\n\
+    \    --data-parallel-size $3 \\\n    --data-parallel-rank $4 \\\n    --data-parallel-address\
+    \ $5 \\\n    --data-parallel-rpc-port $6 \\\n    --tensor-parallel-size $7 \\\n\
+    \    --enable-expert-parallel \\\n    --enable-chunked-prefill \\\n    --no-enable-prefix-caching\
+    \ \\\n    --seed 1024 \\\n    --served-model-name glm5 \\\n    --max-model-len\
+    \ 135168 \\\n    --max-num-batched-tokens 64 \\\n    --trust-remote-code \\\n\
+    \    --max-num-seqs 48 \\\n    --gpu-memory-utilization 0.95 \\\n    --async-scheduling\
+    \ \\\n    --quantization ascend \\\n    --enable-auto-tool-choice \\\n    --tool-call-parser\
+    \ glm47 \\\n    --reasoning-parser glm45 \\\n    --kv-transfer-config \\\n   \
+    \ '{\n        \"kv_connector\": \"MultiConnector\",\n        \"kv_role\": \"kv_consumer\"\
+    ,\n        \"kv_connector_extra_config\": {\n            \"connectors\": [\n \
+    \           {\n                    \"kv_connector\": \"MooncakeConnectorV1\",\n\
+    \                    \"kv_role\": \"kv_consumer\",\n                    \"kv_port\"\
+    : \"30100\",\n                    \"kv_connector_extra_config\": {\n         \
+    \               \"use_ascend_direct\": true,\n                        \"prefill\"\
+    : {\n                            \"dp_size\": 2,\n                           \
+    \ \"tp_size\": 8\n                        },\n                        \"decode\"\
+    : {\n                            \"dp_size\": 4,\n                           \
+    \ \"tp_size\": 4\n                        }\n                    }\n         \
+    \       },\n                {\n                    \"kv_connector\": \"AscendStoreConnector\"\
+    ,\n                    \"kv_role\": \"kv_consumer\",\n                    \"kv_connector_extra_config\"\
+    :{\n                        \"backend\": \"mooncake\",\n                     \
+    \   \"lookup_rpc_port\":\"0\"\n                    }\n                }\n    \
+    \        ]\n        }\n    }' \\\n    --compilation-config \\\n    '{\n      \
+    \  \"cudagraph_capture_sizes\": [1,4,8,12,16,20,24,28,32,36,40,48,56,64,80,96],\n\
+    \        \"cudagraph_mode\": \"FULL_DECODE_ONLY\"\n     }' \\\n    --additional-config\
+    \ \\\n    '{\n        \"recompute_scheduler_enable\":true,\n        \"multistream_overlap_shared_expert\"\
+    :true,\n        \"fuse_qknorm_rope\": false,\n        \"fuse_muls_add\": true,\n\
+    \        \"enable_npugraph_ex\": true\n    }' \\\n    --speculative-config '{\"\
+    num_speculative_tokens\": 3,  \"method\":\"deepseek_mtp\"}' \\\n    --profiler-config\
+    \ \\\n    '{\n        \"profiler\": \"torch\",\n        \"torch_profiler_dir\"\
+    : \"/home/<USER>\",\n        \"torch_profiler_with_stack\": false\n     }' \\\n\
+    \    2>&1 | tee glm.log\n\n```\n\n\n### \U0001F41B Describe the bug\n\nA2机器1P1D，vllm_ascend\
+    \ 0.18.0rc1官方镜像按如上配置部署GLM-5.1 w4a8服务，开启KV pool，请求调用P节点kv cache一直上涨，后续请求直接卡死一直处于waiting状态"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Cross-framework version-bump regression between vLLM v0.18 and vllm-ascend:
+    upstream vLLM v0.18 deferred KV connector finalization during target-model forward
+    when speculative decoding (MTP) is enabled, but `vllm_ascend/worker/model_runner_v1.py`
+    omitted the corresponding `finalize_kv_connector` call on the spec-decode path,
+    so KV Pool `Put` operations never fired and PD+KV-Pool requests deadlocked waiting.
+    Fixed in merged PR #7874.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#7874
+  fix_commit: 1225c613fb95153ea838b3d43de7d5e755bd65aa
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8808
+  url: https://github.com/vllm-project/vllm-ascend/issues/8808
+  labels:
+  - bug
+  - triaged
+  - kv-cache-pool
+  - core-features
+  created_at: '2026-04-29T08:45:52Z'
+  closed_at: '2026-05-14T09:25:26Z'
+  asof_cutoff_utc: '2026-04-01T14:41:09Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: a43ca1415e1c
+    kvcache-ai/Mooncake: ccf68da0401e
+    vllm-project/vllm: 2f5c3c1ec07f
+  required_repos:
+  - vllm-project/vllm-ascend
+  - kvcache-ai/Mooncake
+  - vllm-project/vllm
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#7874
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/7874
+  fixing_pr_merged_at: '2026-04-02T02:57:09Z'
+  fixing_pr_merge_shas:
+  - 1225c613fb95153ea838b3d43de7d5e755bd65aa
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10998.yaml
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-8808.yaml
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L4); asof_cutoff_utc=2026-04-01T14:41:09Z
