@@ -1,0 +1,16 @@
+{
+  "case_id": "ood_t4_03",
+  "split": "ood",
+  "track": "T4a_unfixed_neg",
+  "domain": "dist",
+  "hardware": "A3/A5",
+  "symptom_type": "silent_perf",
+  "asof_cutoff_utc": "2026-11-24T07:13:13Z",
+  "target_tags": [
+    "v0.32.0rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t4_03/prompt.md",
+  "prompt_chars": 4938,
+  "redactions": []
+}

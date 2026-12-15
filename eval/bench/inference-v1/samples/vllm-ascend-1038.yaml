@@ -1,0 +1,262 @@
+id: vllm-ascend-1038
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/1038
+input:
+  title: '[Bug]: Failed to complete vllm benchmark after enable VLLM_USE_V1=1 due
+    to gather_v3 error'
+  body: "### Your current environment\n\nvLLM v0.9.0\nvLLM Ascend main v0.9.0rc1.dev0531\n\
+    CANN:\npackage_name=Ascend-cann-toolkit\nversion=8.1.RC1\n\n\n200 prompt only\
+    \ 28 success, then serve crash.\n\nRuntimeError: ACL stream synchronize failed,\
+    \ error code:507035 \n```\n[rank0]:[W530 17:44:21.455843271 compiler_depend.ts:526]\
+    \ Warning: NPU warning, error code is 507035[Error]:\n[Error]: The vector core\
+    \ execution is abnormal.\n        Rectify the fault based on the error information\
+    \ in the ascend log.\nEH9999: Inner Error!\n        rtDeviceSynchronizeWithTimeout\
+    \ execute failed, reason=[vector core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    EH9999: [PID: 21632] 2025-05-30-17:44:21.283.810 wait for compute device to finish\
+    \ failed, runtime result = 507035.[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \        TraceBack (most recent call last):\n (function npuSynchronizeUsedDevices)\n\
+    [W530 17:44:21.458925982 compiler_depend.ts:508] Warning: NPU warning, error code\
+    \ is 507035[Error]:\n[Error]: The vector core execution is abnormal.\n       \
+    \ Rectify the fault based on the error information in the ascend log.\nEH9999:\
+    \ Inner Error!\n        rtDeviceSynchronizeWithTimeout execute failed, reason=[vector\
+    \ core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    EH9999: [PID: 21632] 2025-05-30-17:44:21.287.450 wait for compute device to finish\
+    \ failed, runtime result = 507035.[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \        TraceBack (most recent call last):\n (function npuSynchronizeDevice)\n\
+    [W530 17:44:21.460749068 compiler_depend.ts:151] Warning: NPU warning, error code\
+    \ is 507035[Error]:\n[Error]: The vector core execution is abnormal.\n       \
+    \ Rectify the fault based on the error information in the ascend log.\nEH9999:\
+    \ Inner Error!\n        rtDeviceSynchronizeWithTimeout execute failed, reason=[vector\
+    \ core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    EH9999: [PID: 21632] 2025-05-30-17:44:21.289.968 wait for compute device to finish\
+    \ failed, runtime result = 507035.[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \        TraceBack (most recent call last):\n```\n\n\n<details>\n<summary>Error\
+    \ details </summary>\n\n\n```text\nDumpHead: AIV-38, CoreType=AIV, block dim=40,\
+    \ total_block_num=40, block_remain_len=640, block_initial_space=1024, rsv=0, magic=5aa5bccd\n\
+    [ASSERT] [CANN_VERSION : 8.1.RC1][TimeStamp : 0] /home/<USER>/Ascend/8.1.RC1/opp/built-in/op_impl/ai_core/tbe/impl/dynamic/../ascendc/gather_v3/gather_v3_base.h:137:\
+    \ Assertion `(0 <= val\n&& val < this->gxSize_)' Index 326 out of range[0 257)!\n\
+    [rank0]:[W530 17:44:20.013492199 compiler_depend.ts:57] Warning: EZ9999: Inner\
+    \ Error!\nEZ9999: [PID: 21632] 2025-05-30-17:44:16.563.100 The error from device(chipId:4,\
+    \ dieId:0), serial number is 625, there is an aivec error exception, core id is\
+    \ 34, error code = 0, dump inf\no: pc start: 0x1240c00c3f34, current: 0x1240c00c4e3c,\
+    \ vec error info: 0xeb07dd6d84, mte error info: 0x8060000d4, ifu error info: 0x709401d220ac0,\
+    \ ccu error info: 0xf8401fc8338000b0, cube\nerror info: 0, biu error info: 0,\
+    \ aic error mask: 0x6500020bd000288, para base: 0x124100564000.[FUNC:ProcessStarsCoreErrorInfo][FILE:device_error_proc.cc][LINE:1434]\n\
+    \        TraceBack (most recent call last):\n       The extend info: errcode:(0,\
+    \ 0, 0) errorStr: timeout or trap error. fixp_error0 info: 0x60000d4, fixp_error1\
+    \ info: 0x8, fsmId:0, tslot:1, thread:0, ctxid:0, blk:38, sublk:0, subErr\nType:2.[FUNC:ProcessStarsCoreErrorInfo][FILE:device_error_proc.cc][LINE:1446]\n\
+    \       Kernel task happen error, retCode=0x31, [vector core exception].[FUNC:PreCheckTaskErr][FILE:davinci_kernel_task.cc][LINE:1366]\n\
+    \       AIV Kernel happen error, retCode=0x31.[FUNC:GetError][FILE:stream.cc][LINE:1119]\n\
+    \       Aicore kernel execute failed, device_id=0, stream_id=2, report_stream_id=2,\
+    \ task_id=23952, flip_num=3, fault kernel_name=GatherV3_7869a97190b9b4d296d9414a005b954b_high_performance_\n\
+    80330, fault kernel info ext=none, program id=22, hash=5015448876688064660.[FUNC:GetError][FILE:stream.cc][LINE:1119]\n\
+    \       [AIC_INFO] after execute:args print end[FUNC:GetError][FILE:stream.cc][LINE:1119]\n\
+    \       rtStreamSynchronize execute failed, reason=[vector core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    \       synchronize stream failed, runtime result = 507035[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \ (function copy_between_host_and_device_opapi)\nERROR 05-30 17:44:20 [dump_input.py:68]\
+    \ Dumping input data\n--- Logging error ---\nTraceback (most recent call last):\n\
+    \  File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 207, in execute_model\n\
+    \    return self.model_executor.execute_model(scheduler_output)\n  File \"/vllm-workspace/vllm/vllm/v1/executor/abstract.py\"\
+    , line 86, in execute_model\n    output = self.collective_rpc(\"execute_model\"\
+    ,\n  File \"/vllm-workspace/vllm/vllm/executor/uniproc_executor.py\", line 56,\
+    \ in collective_rpc\n    answer = run_method(self.driver_worker, method, args,\
+    \ kwargs)\n  File \"/vllm-workspace/vllm/vllm/utils.py\", line 2605, in run_method\n\
+    \    return func(*args, **kwargs)\n  File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\"\
+    , line 175, in execute_model\n    output = self.model_runner.execute_model(scheduler_output)\n\
+    \  File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/utils/_contextlib.py\"\
+    , line 116, in decorate_context\n    return func(*args, **kwargs)\n  File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 958, in execute_model\n    valid_sampled_token_ids = sampled_token_ids.tolist()\n\
+    RuntimeError: ACL stream synchronize failed, error code:507035\n\nDuring handling\
+    \ of the above exception, another exception occurred:\n\nTraceback (most recent\
+    \ call last):\n  File \"/usr/local/python3.10.17/lib/python3.10/logging/__init__.py\"\
+    , line 1100, in emit\n    msg = self.format(record)\n  File \"/usr/local/python3.10.17/lib/python3.10/logging/__init__.py\"\
+    , line 943, in format\n    return fmt.format(record)\n  File \"/vllm-workspace/vllm/vllm/logging_utils/formatter.py\"\
+    , line 13, in format\n    msg = logging.Formatter.format(self, record)\n  File\
+    \ \"/usr/local/python3.10.17/lib/python3.10/logging/__init__.py\", line 678, in\
+    \ format\n    record.message = record.getMessage()\n  File \"/usr/local/python3.10.17/lib/python3.10/logging/__init__.py\"\
+    , line 368, in getMessage\n    msg = msg % self.args\n  File \"/vllm-workspace/vllm/vllm/config.py\"\
+    , line 4476, in __str__\n    f\"model={self.model_config.model!r},\"\n  File \"\
+    /vllm-workspace/vllm/vllm/config.py\", line 3896, in __repr__\n    for k, v in\
+    \ asdict(self).items():\n  File \"/usr/local/python3.10.17/lib/python3.10/dataclasses.py\"\
+    , line 1238, in asdict\n    return _asdict_inner(obj, dict_factory)\n  File \"\
+    /usr/local/python3.10.17/lib/python3.10/dataclasses.py\", line 1245, in _asdict_inner\n\
+    \    value = _asdict_inner(getattr(obj, f.name), dict_factory)\n  File \"/usr/local/python3.10.17/lib/python3.10/dataclasses.py\"\
+    , line 1275, in _asdict_inner\n    return type(obj)((_asdict_inner(k, dict_factory),\n\
+    \  File \"/usr/local/python3.10.17/lib/python3.10/dataclasses.py\", line 1276,\
+    \ in <genexpr>\n    _asdict_inner(v, dict_factory))\n  File \"/usr/local/python3.10.17/lib/python3.10/dataclasses.py\"\
+    , line 1279, in _asdict_inner\n    return copy.deepcopy(obj)\n  File \"/usr/local/python3.10.17/lib/python3.10/copy.py\"\
+    , line 172, in deepcopy\n    y = _reconstruct(x, memo, *rv)\n  File \"/usr/local/python3.10.17/lib/python3.10/copy.py\"\
+    , line 273, in _reconstruct\n    y.__setstate__(state)\n  File \"/vllm-workspace/vllm/vllm/compilation/torch25_custom_graph_pass.py\"\
+    , line 39, in __setstate__\n    raise ValueError(\"Cannot unpickle CustomGraphPass\
+    \ because pickling\"\nValueError: Cannot unpickle CustomGraphPass because pickling\
+    \ is used for cache key uuid. Use torch>=2.6 with native uuid support for custom\
+    \ passes.\n\nCall stack:\n  File \"<string>\", line 1, in <module>\n  File \"\
+    /usr/local/python3.10.17/lib/python3.10/multiprocessing/spawn.py\", line 116,\
+    \ in spawn_main\n    exitcode = _main(fd, parent_sentinel)\n  File \"/usr/local/python3.10.17/lib/python3.10/multiprocessing/spawn.py\"\
+    , line 129, in _main\n    return self._bootstrap(parent_sentinel)\n  File \"/usr/local/python3.10.17/lib/python3.10/multiprocessing/process.py\"\
+    , line 314, in _bootstrap\n    self.run()\n  File \"/usr/local/python3.10.17/lib/python3.10/multiprocessing/process.py\"\
+    , line 108, in run\n    self._target(*self._args, **self._kwargs)\n  File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 493, in run_engine_core\n    engine_core.run_busy_loop()\n  File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 520, in run_busy_loop\n    self._process_engine_step()\n  File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 545, in _process_engine_step\n    outputs = self.step_fn()\n  File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 226, in step\n    model_output = self.execute_model(scheduler_output)\n\
+    \  File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\", line 210, in execute_model\n\
+    \    dump_engine_exception(self.vllm_config, scheduler_output,\n  File \"/vllm-workspace/vllm/vllm/logging_utils/dump_input.py\"\
+    , line 62, in dump_engine_exception\n    _dump_engine_exception(config, scheduler_output,\
+    \ scheduler_stats)\n  File \"/vllm-workspace/vllm/vllm/logging_utils/dump_input.py\"\
+    , line 70, in _dump_engine_exception\n    logger.error(\nUnable to print the message\
+    \ and arguments - possible formatting error.\n\nERROR 05-30 17:44:20 [dump_input.py:78]\
+    \ Dumping scheduler output for model execution:\nERROR 05-30 17:44:20 [dump_input.py:79]\
+    \ SchedulerOutput(scheduled_new_reqs=[NewRequestData(req_id=cmpl-5ec410889eb64440b81e6dd1f69da459-0,prompt_token_ids_len=200,mm_inputs=[],mm_hashes=[\n\
+    ],mm_positions=[],sampling_params=SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0,\
+    \ repetition_penalty=1.0, temperature=0.0, top_p=1.0, top_k=0, min_p=0.0, seed=None,\
+    \ stop=\n[], stop_token_ids=[151643], bad_words=[], include_stop_str_in_output=False,\
+    \ ignore_eos=False, max_tokens=128, min_tokens=0, logprobs=None, prompt_logprobs=None,\
+    \ skip_special_tokens=True,\n spaces_between_special_tokens=True, truncate_prompt_tokens=None,\
+    \ guided_decoding=None, extra_args=None),block_ids=[[87, 88]],num_computed_tokens=0,lora_request=None)],\
+    \ scheduled_cached_r\neqs=[CachedRequestData(req_id='cmpl-e9ba85e2ac3a49368a04f2c368491dca-0',\
+    \ resumed_from_preemption=false, new_token_ids=[26547], new_block_ids=[[86]],\
+    \ num_computed_tokens=256)], num_schedul\ned_tokens={cmpl-5ec410889eb64440b81e6dd1f69da459-0:\
+    \ 200, cmpl-e9ba85e2ac3a49368a04f2c368491dca-0: 1}, total_num_scheduled_tokens=201,\
+    \ scheduled_spec_decode_tokens={}, scheduled_encoder_in\nputs={}, num_common_prefix_blocks=[0],\
+    \ finished_req_ids=[], free_encoder_input_ids=[], structured_output_request_ids={},\
+    \ grammar_bitmask=null, kv_connector_metadata=null)\nERROR 05-30 17:44:20 [core.py:502]\
+    \ EngineCore encountered a fatal error.\nERROR 05-30 17:44:20 [core.py:502] Traceback\
+    \ (most recent call last):\nERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 493, in run_engine_core\nERROR 05-30 17:44:20 [core.py:502]     engine_core.run_busy_loop()\n\
+    ERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 520, in run_busy_loop\nERROR 05-30 17:44:20 [core.py:502]     self._process_engine_step()\n\
+    ERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 545, in _process_engine_step\nERROR 05-30 17:44:20 [core.py:502]     outputs\
+    \ = self.step_fn()\nERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 226, in step\nERROR 05-30 17:44:20 [core.py:502]     model_output = self.execute_model(scheduler_output)\n\
+    ERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 213, in execute_model\nERROR 05-30 17:44:20 [core.py:502]     raise err\n\
+    ERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 207, in execute_model\nERROR 05-30 17:44:20 [core.py:502]     return self.model_executor.execute_model(scheduler_output)\n\
+    ERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/v1/executor/abstract.py\"\
+    , line 86, in execute_model\nERROR 05-30 17:44:20 [core.py:502]     output = self.collective_rpc(\"\
+    execute_model\",\nERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm/vllm/executor/uniproc_executor.py\"\
+    , line 56, in collective_rpc\nERROR 05-30 17:44:20 [core.py:502]     answer =\
+    \ run_method(self.driver_worker, method, args, kwargs)\nERROR 05-30 17:44:20 [core.py:502]\
+    \   File \"/vllm-workspace/vllm/vllm/utils.py\", line 2605, in run_method\nERROR\
+    \ 05-30 17:44:20 [core.py:502]     return func(*args, **kwargs)\nERROR 05-30 17:44:20\
+    \ [core.py:502]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker_v1.py\"\
+    , line 175, in execute_model\nERROR 05-30 17:44:20 [core.py:502]     output =\
+    \ self.model_runner.execute_model(scheduler_output)\nERROR 05-30 17:44:20 [core.py:502]\
+    \   File \"/usr/local/python3.10.17/lib/python3.10/site-packages/torch/utils/_contextlib.py\"\
+    , line 116, in decorate_context\nERROR 05-30 17:44:20 [core.py:502]     return\
+    \ func(*args, **kwargs)\nERROR 05-30 17:44:20 [core.py:502]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 958, in execute_model\nERROR 05-30 17:44:20 [core.py:502]     valid_sampled_token_ids\
+    \ = sampled_token_ids.tolist()\nERROR 05-30 17:44:20 [core.py:502] RuntimeError:\
+    \ ACL stream synchronize failed, error code:507035\nERROR 05-30 17:44:20 [async_llm.py:408]\
+    \ AsyncLLM output_handler failed.\nERROR 05-30 17:44:20 [async_llm.py:408] Traceback\
+    \ (most recent call last):\nERROR 05-30 17:44:20 [async_llm.py:408]   File \"\
+    /vllm-workspace/vllm/vllm/v1/engine/async_llm.py\", line 366, in output_handler\n\
+    ERROR 05-30 17:44:20 [async_llm.py:408]     outputs = await engine_core.get_output_async()\n\
+    ERROR 05-30 17:44:20 [async_llm.py:408]   File \"/vllm-workspace/vllm/vllm/v1/engine/core_client.py\"\
+    , line 806, in get_output_async\nERROR 05-30 17:44:20 [async_llm.py:408]     raise\
+    \ self._format_exception(outputs) from None\nERROR 05-30 17:44:20 [async_llm.py:408]\
+    \ vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue.\
+    \ See stack trace (above) for the root cause.\nINFO:     Shutting down\nINFO:\
+    \     Waiting for application shutdown.\nINFO:     Application shutdown complete.\n\
+    INFO:     Finished server process [21326]\n[rank0]:[W530 17:44:21.455843271 compiler_depend.ts:526]\
+    \ Warning: NPU warning, error code is 507035[Error]:\n[Error]: The vector core\
+    \ execution is abnormal.\n        Rectify the fault based on the error information\
+    \ in the ascend log.\nEH9999: Inner Error!\n        rtDeviceSynchronizeWithTimeout\
+    \ execute failed, reason=[vector core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    EH9999: [PID: 21632] 2025-05-30-17:44:21.283.810 wait for compute device to finish\
+    \ failed, runtime result = 507035.[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \        TraceBack (most recent call last):\n (function npuSynchronizeUsedDevices)\n\
+    [W530 17:44:21.458925982 compiler_depend.ts:508] Warning: NPU warning, error code\
+    \ is 507035[Error]:\n[Error]: The vector core execution is abnormal.\n       \
+    \ Rectify the fault based on the error information in the ascend log.\nEH9999:\
+    \ Inner Error!\n        rtDeviceSynchronizeWithTimeout execute failed, reason=[vector\
+    \ core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    EH9999: [PID: 21632] 2025-05-30-17:44:21.287.450 wait for compute device to finish\
+    \ failed, runtime result = 507035.[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \        TraceBack (most recent call last):\n (function npuSynchronizeDevice)\n\
+    [W530 17:44:21.460749068 compiler_depend.ts:151] Warning: NPU warning, error code\
+    \ is 507035[Error]:\n[Error]: The vector core execution is abnormal.\n       \
+    \ Rectify the fault based on the error information in the ascend log.\nEH9999:\
+    \ Inner Error!\n        rtDeviceSynchronizeWithTimeout execute failed, reason=[vector\
+    \ core exception][FUNC:FuncErrorReason][FILE:error_message_manage.cc][LINE:53]\n\
+    EH9999: [PID: 21632] 2025-05-30-17:44:21.289.968 wait for compute device to finish\
+    \ failed, runtime result = 507035.[FUNC:ReportCallError][FILE:log_inner.cpp][LINE:161]\n\
+    \        TraceBack (most recent call last):\n (function empty_cache)\n```\n\n\
+    </details>\n\n\n### \U0001F41B Describe the bug\n0. Run image\n```\n# Update DEVICE\
+    \ according to your device (/dev/davinci[0-7])\nexport DEVICE=/dev/davinci4\n\
+    # Update the vllm-ascend image\n#export IMAGE=m.daocloud.io/quay.io/ascend/cann:8.1.rc1-910b-ubuntu22.04-py3.10\n\
+    export IMAGE=m.daocloud.io/quay.io/ascend/vllm-ascend:main\ndocker run --rm \\\
+    \n--name yikun-test \\\n--device $DEVICE \\\n--device /dev/davinci_manager \\\n\
+    --device /dev/devmm_svm \\\n--device /dev/hisi_hdc \\\n-v /usr/local/dcmi:/usr/local/dcmi\
+    \ \\\n-v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \\\n-v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/\
+    \ \\\n-v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info\
+    \ \\\n-v /etc/ascend_install.info:/etc/ascend_install.info \\\n-v /root/.cache:/root/.cache\
+    \ \\\n-it $IMAGE bash\n```\n2. start server\n```\nexport MODEL=Qwen/Qwen2.5-7B-Instruct\n\
+    export VLLM_USE_MODELSCOPE=true\nVLLM_USE_V1=1 VLLM_USE_MODELSCOPE=true python3\
+    \ -m vllm.entrypoints.openai.api_server --model $MODEL \\\n         --tensor-parallel-size\
+    \ 1 --swap-space 16 --disable-log-stats \\\n         --disable-log-requests  --load-format\
+    \ dummy\n```\n\n2. Run test\n```\nexport MODEL=Qwen/Qwen2.5-7B-Instruct\nexport\
+    \ VLLM_USE_MODELSCOPE=true\npip config set global.index-url https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple\n\
+    pip install -r /vllm-workspace/vllm-ascend/benchmarks/requirements-bench.txt\n\
+    python3 /vllm-workspace/vllm/benchmarks/benchmark_serving.py --model $MODEL --dataset-name\
+    \ random \\\n         --random-input-len 200 --num-prompts 200 --request-rate\
+    \ 1 \\\n         --save-result --result-dir ./\n```\n\n3. Server crashed at 29/200.\
+    \ only 28/200 pass"
+  title_spoiler_risk: true
+expected:
+  resolution: 'Running vLLM v1 benchmark crashed after ~28 prompts with `ACL stream
+    synchronize failed (507035)` / `GatherV3` out-of-bounds because ACLGraph batch
+    padding left stale dirty indices in unused slots of the `positions` buffer in
+    `NPUModelRunner._process_reqs`, which exceeded the attention mask dimension in
+    `get_splitfuse_attn_mask`. Fixed in vllm-project/vllm-ascend#1397 (`vllm_ascend/worker/model_runner_v1.py`,
+    related #1266): explicitly reset all unused `positions` entries to 0 to prevent
+    `GatherV3` OOB.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#1397
+  fix_commit: bf171525f2b3709571cab393e300e0609ecb9006
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1038
+  url: https://github.com/vllm-project/vllm-ascend/issues/1038
+  labels:
+  - bug
+  created_at: '2025-05-30T17:50:24Z'
+  closed_at: '2025-06-26T01:27:45Z'
+  asof_cutoff_utc: '2025-05-30T17:50:24Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d9fb027068c6
+  root_cause_axis: ops
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1397
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/1397
+  fixing_pr_merged_at: '2025-06-26T09:22:18Z'
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions:
+  - home_username
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=ops; difficulty=hard; asof_cutoff_utc=2025-05-30T17:50:24Z

@@ -1,0 +1,203 @@
+id: vllm-ascend-10998
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10998
+input:
+  title: '[Bug]: Qwen3.6-27B layerwise PD disagg + kv pool failed to get key'
+  body: "### Your current environment\n\nimage: v0.21.0rc1.tar.gz + PR 10565\ndeploy\
+    \ mode: pd disagg, layerwise connector + mooncake store\nmodel: qwen3.6-27b\n\
+    p script:\n```\nunset ftp_proxy\nunset https_proxy\nunset http_proxy\n# this obtained\
+    \ through ifconfig\n# nic_name is the network interface name corresponding to\
+    \ local_ip of the current node\nnic_name=\"eth0\"\nlocal_ip=\"xx.xx.xx.xx\"\n\n\
+    # [Optional] jemalloc\n# jemalloc is for better performance, if `libjemalloc.so`\
+    \ is installed on your machine, you can turn it on.\n# export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export MODEL_PATH=/opt/models/qwen27b\nexport VLLM_ENGINE_READY_TIMEOUT_S=30000\n\
+    export VLLM_NIXL_ABORT_REQUEST_TIMEOUT=30000\nexport IP_ADDRESS=$local_ip\nexport\
+    \ NETWORK_CARD_NAME=$nic_name\nexport HCCL_IF_IP=$IP_ADDRESS\nexport GLOO_SOCKET_IFNAME=$NETWORK_CARD_NAME\n\
+    export TP_SOCKET_IFNAME=$NETWORK_CARD_NAME\nexport HCCL_SOCKET_IFNAME=$NETWORK_CARD_NAME\n\
+    export VLLM_USE_V1=1\nexport HCCL_BUFFSIZE=1536\nexport LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:$LD_LIBRARY_PATH\n\
+    export PYTORCH_NPU_ALLOC_CONF=\"expandable_segments:True\"\nexport VLLM_TORCH_PROFILER_WITH_STACK=0\n\
+    export TASK_QUEUE_ENABLE=1\nexport HCCL_OP_EXPANSION_MODE=\"AIV\"\n\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    vllm serve ${MODEL_PATH} \\\n  --host ${IP_ADDRESS} \\\n  --port 30060 \\\n  --data-parallel-address\
+    \ ${IP_ADDRESS} \\\n  --max-num-seqs 64 \\\n  --data-parallel-rpc-port 6884 \\\
+    \n  --tensor-parallel-size 4 \\\n  --seed 1024 \\\n  --distributed-executor-backend\
+    \ mp \\\n  --served-model-name qwen3.6 \\\n  --max-model-len 163840 \\\n  --max-num-batched-tokens\
+    \ 1024 \\\n  --trust-remote-code \\\n  --enable-prefix-caching \\\n  --no-disable-hybrid-kv-cache-manager\
+    \ \\\n  --speculative_config '{\"method\": \"qwen3_5_mtp\", \"num_speculative_tokens\"\
+    : 3, \"enforce_eager\": true}' \\\n  --additional-config '{\"recompute_scheduler_enable\"\
+    : true, \"enable_cpu_binding\": true}' \\\n  --gpu-memory-utilization 0.9 \\\n\
+    \  --enforce-eager \\\n  --kv-transfer-config \\\n    '{\n    \"kv_connector\"\
+    : \"MultiConnector\",\n    \"kv_role\": \"kv_producer\",\n    \"kv_load_failure_policy\"\
+    : \"fail\",\n    \"kv_connector_extra_config\": {\n        \"connectors\": [\n\
+    \            {\n                \"kv_connector\": \"MooncakeLayerwiseConnector\"\
+    ,\n                \"kv_role\": \"kv_producer\",\n                \"kv_port\"\
+    : \"20001\",\n                \"kv_connector_extra_config\": {\n             \
+    \       \"prefill\": {\n                        \"dp_size\": 1,\n            \
+    \            \"tp_size\": 4\n                    },\n                    \"decode\"\
+    : {\n                        \"dp_size\": 1,\n                        \"tp_size\"\
+    : 4\n                    }\n                }\n            },\n            {\n\
+    \                \"kv_connector\": \"AscendStoreConnector\",\n               \
+    \ \"kv_role\": \"kv_producer\",\n                \"kv_connector_extra_config\"\
+    : {\n                    \"lookup_rpc_port\":\"0\",\n                    \"backend\"\
+    : \"mooncake\"\n                }\n            }  \n        ]\n    }\n    }'\n\
+    ```\nd script:\n```\nunset ftp_proxy\nunset https_proxy\nunset http_proxy\n#!/bin/bash\n\
+    # this obtained through ifconfig\n# nic_name is the network interface name corresponding\
+    \ to local_ip of the current node\nnic_name=\"eth0\"\nlocal_ip=\"xx.xx.xx.xx\"\
+    \nexport MODEL_PATH=/opt/models/qwen27b\n\nexport VLLM_ENGINE_READY_TIMEOUT_S=30000\n\
+    export VLLM_NIXL_ABORT_REQUEST_TIMEOUT=30000\nexport IP_ADDRESS=$local_ip\nexport\
+    \ NETWORK_CARD_NAME=$nic_name\nexport HCCL_IF_IP=$IP_ADDRESS\nexport GLOO_SOCKET_IFNAME=$NETWORK_CARD_NAME\n\
+    export TP_SOCKET_IFNAME=$NETWORK_CARD_NAME\nexport HCCL_SOCKET_IFNAME=$NETWORK_CARD_NAME\n\
+    \nexport VLLM_USE_V1=1\nexport HCCL_BUFFSIZE=1536\nexport LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:$LD_LIBRARY_PATH\n\
+    export PYTORCH_NPU_ALLOC_CONF=\"expandable_segments:True\"\nexport VLLM_TORCH_PROFILER_WITH_STACK=0\n\
+    export TASK_QUEUE_ENABLE=1\n\nexport HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    vllm serve ${MODEL_PATH} \\\n  --host ${IP_ADDRESS} \\\n  --port 30050 \\\n  --no-enable-prefix-caching\
+    \ \\\n  --max-num_seqs 32 \\\n  --data-parallel-rpc-port 6884 \\\n  --tensor-parallel-size\
+    \ 4 \\\n  --seed 1024 \\\n  --distributed-executor-backend mp \\\n  --served-model-name\
+    \ qwen3.6 \\\n  --max-model-len 163840 \\\n  --max-num-batched-tokens 128 \\\n\
+    \  --trust-remote-code \\\n  --no-disable-hybrid-kv-cache-manager \\\n  --speculative_config\
+    \ '{\"method\": \"qwen3_5_mtp\", \"num_speculative_tokens\": 3, \"enforce_eager\"\
+    : true}' \\\n  --additional-config '{\"recompute_scheduler_enable\": true, \"\
+    enable_cpu_binding\": true}' \\\n  --compilation-config '{\"cudagraph_mode\":\
+    \ \"FULL_DECODE_ONLY\"}' \\\n  --gpu-memory-utilization 0.96 \\\n  --kv-transfer-config\
+    \ \\\n    '{\n    \"kv_connector\": \"MultiConnector\",\n    \"kv_role\": \"kv_consumer\"\
+    ,\n    \"kv_load_failure_policy\": \"fail\",\n    \"kv_connector_extra_config\"\
+    : {\n        \"connectors\": [\n        {\n                \"kv_connector\": \"\
+    MooncakeLayerwiseConnector\",\n                \"kv_role\": \"kv_consumer\",\n\
+    \                \"kv_port\": \"20002\",\n                \"kv_connector_extra_config\"\
+    : {\n                    \"prefill\": {\n                        \"dp_size\":\
+    \ 1,\n                        \"tp_size\": 4\n                    },\n       \
+    \             \"decode\": {\n                        \"dp_size\": 1,\n       \
+    \                 \"tp_size\": 4\n                    }\n                }\n \
+    \           },\n            {\n                \"kv_connector\": \"AscendStoreConnector\"\
+    ,\n                \"kv_role\": \"kv_consumer\",\n                \"kv_connector_extra_config\"\
+    : {\n                    \"lookup_rpc_port\":\"0\",\n                    \"backend\"\
+    : \"mooncake\"\n                }\n            }\n        ]\n    }\n    }'\n```\n\
+    \n### \U0001F41B Describe the bug\n\nThe service occasionally throws errors during\
+    \ extended stability testing with long sequences. Kv pool failed to get key, and\
+    \ only for keys in group 1 2 3. \n```\n(Worker_TP1 pid=53994) ERROR 06-24 16:43:17\
+    \ [mooncake_backend.py:240] [vllm-ascend] [distributed] - Failed to get 3 keys\
+    \ out of 6. error_codes=[-704]. Check key existence and memory state.\n(Worker_TP1\
+    \ pid=53994) ERROR 06-24 16:43:17 [mooncake_backend.py:246] [vllm-ascend] [distributed]\
+    \ - Failed to get key details. keys=['Qwen3.5@pcp0@dcp0@head_or_tp_rank:1@pp_rank:0@group:0@cache_role:kv@cache_family:default@1027a6b8b93930994b5ca260be2e2e67fd996e9a21f4a033ff95ae534772fd31',\
+    \ 'Qwen3.5@pcp0@dcp0@head_or_tp_rank:1@pp_rank:0@group:0@cache_role:kv@cache_family:default@c0f522af2dd228c65e07f3245de02bb5c6325093281eceab8ea0a8be8dfab48b',\
+    \ 'Qwen3.5@pcp0@dcp0@head_or_tp_rank:1@pp_rank:0@group:1@cache_role:kv@cache_family:default@c0f522af2dd228c65e07f3245de02bb5c6325093281eceab8ea0a8be8dfab48b',\
+    \ 'Qwen3.5@pcp0@dcp0@head_or_tp_rank:1@pp_rank:0@group:2@cache_role:kv@cache_family:default@c0f522af2dd228c65e07f3245de02bb5c6325093281eceab8ea0a8be8dfab48b',\
+    \ 'Qwen3.5@pcp0@dcp0@head_or_tp_rank:1@pp_rank:0@group:3@cache_role:kv@cache_family:default@c0f522af2dd228c65e07f3245de02bb5c6325093281eceab8ea0a8be8dfab48b',\
+    \ 'Qwen3.5@pcp0@dcp0@head_or_tp_rank:1@pp_rank:0@group:0@cache_role:kv@cache_family:default@2ad3c347c67f31e26bd09baeb9ad2ab0cbd3f8abfb96f2ecdb9388b6f4b449cc'],\
+    \ result=[26738688, 26738688, -704, -704, -704, 26738688]\n```\nplog\n```\n[ERROR]\
+    \ HCCL(35177,):2026-06-23-16:27:56.471.485 [one_sided_service_adapt.cc:484] [35177][TaskExecStage][InvalidArgument]\
+    \ The parameter memHandle[0xfffe63fe5ee0] is invalid.\n[ERROR] HCCL(35177,):2026-06-23-16:27:56.471.499\
+    \ [one_sided_service_adapt.cc:526] [35177][HcclDeregisterGlobalMem]call trace:\
+    \ hcclRet -> 1\n[ERROR] GE(35177,):2026-06-23-16:27:56.471.529 [channel_msg_handler.cc:283]35177\
+    \ DeregisterMem: ErrorNo: 103900() [GE][MODULE]Call hccl api failed, ret: 0x1\n\
+    [ERROR] GE(35177,):2026-06-23-16:27:56.471.544 [adxl_inner_engine.cc:425]35177\
+    \ DeregisterMem: ErrorNo: 103900() [GE][MODULE]Failed to deregister mem\n[ERROR]\
+    \ GE(35177,):2026-06-23-16:27:56.471.558 [adxl_engine_impl.cc:93]35177 DeregisterMem:\
+    \ ErrorNo: 103900() [GE][MODULE]Failed to deregister mem\n[ERROR] GE(35177,):2026-06-23-16:27:56.471.569\
+    \ [adxl_engine_impl.cc:214]35177 DeregisterMem: ErrorNo: 103900() [GE][MODULE]Failed\
+    \ to deregister mem, mem_handle:0xfffe63fe5ee0\n[ERROR] HCCL(35177,):2026-06-23-16:27:56.474.280\
+    \ [one_sided_service_adapt.cc:484] [35177][TaskExecStage][InvalidArgument] The\
+    \ parameter memHandle[0xfffe63fe5fc0] is invalid.\n[ERROR] HCCL(35177,):2026-06-23-16:27:56.474.286\
+    \ [one_sided_service_adapt.cc:526] [35177][HcclDeregisterGlobalMem]call trace:\
+    \ hcclRet -> 1\n[ERROR] GE(35177,):2026-06-23-16:27:56.474.299 [channel_msg_handler.cc:283]35177\
+    \ DeregisterMem: ErrorNo: 103900() [GE][MODULE]Call hccl api failed, ret: 0x1\n\
+    [ERROR] GE(35177,):2026-06-23-16:27:56.474.311 [adxl_inner_engine.cc:425]35177\
+    \ DeregisterMem: ErrorNo: 103900() [GE][MODULE]Failed to deregister mem\n[ERROR]\
+    \ GE(35177,):2026-06-23-16:27:56.474.323 [adxl_engine_impl.cc:93]35177 DeregisterMem:\
+    \ ErrorNo: 103900() [GE][MODULE]Failed to deregister mem\n[ERROR] GE(35177,):2026-06-23-16:27:56.474.333\
+    \ [adxl_engine_impl.cc:214]35177 DeregisterMem: ErrorNo: 103900() [GE][MODULE]Failed\
+    \ to deregister mem, mem_handle:0xfffe63fe5fc0\n[ERROR] DRV(35177,):2026-06-23-16:27:57.196.361\
+    \ [drv_share_log.c:238][ascend][curpid:35177,35177][drv][devmm][share_log_read_in_single_module]Set\
+    \ free error. (ref_lock=1; ref_free=0; ref_count=2) Oper address failed. (va=0x12e4c0000000;\
+    \ ref_flag=0x108; ref_lock=0; ref_free:0; ref_count=2; convert=0; async=0)\n[ERROR]\
+    \ DRV(35177,):2026-06-23-16:27:57.196.375 [devmm_virt_interface.c:340][ascend][curpid:35177,35177][drv][devmm][devmm_virt_heap_free_pages]<errno:16,\
+    \ 13> Devmm_ioctl_free failed. (ptr=0x12e4c0000000; heap_type=4025417729)\n[ERROR]\
+    \ DRV(35177,):2026-06-23-16:27:57.196.380 [devmm_virt_base_heap.c:311][ascend][curpid:35177,35177][drv][devmm][devmm_free_to_base_heap]<errno:16,\
+    \ 13> Free ptr error. (ptr=0x12e4c0000000)\n[ERROR] RUNTIME(35177,):2026-06-23-16:27:57.196.390\
+    \ [npu_driver_mem.cc:772]35177 HostMemFree:[drv api] halMemFree failed: drvRetCode=17,\
+    \ host addr=0x12e4c0000000!\n[ERROR] RUNTIME(35177,):2026-06-23-16:27:57.196.436\
+    \ [api_error.cc:1437]35177 HostFree:Free host memory failed, host addr=0x12e4c0000000.\n\
+    [ERROR] RUNTIME(35177,):2026-06-23-16:27:57.196.453 [api_c_memory.cc:157]35177\
+    \ rtFreeHost:ErrCode=507899, desc=[driver error:internal error], InnerCode=0x7020022\n\
+    [ERROR] RUNTIME(35177,):2026-06-23-16:27:57.196.459 [error_message_manage.cc:65]35177\
+    \ FuncErrorReason:rtFreeHost execution failed, reason=driver error:internal error\n\
+    [ERROR] ASCENDCL(35177,):2026-06-23-16:27:57.196.726 [memory.cpp:550]35177 aclrtFreeHostImpl:free\
+    \ host memory failed, runtime result = 507899\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: In `vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py`,
+    `KVPoolWorker.lookup_scheduler()` computed each KV cache group's highest cached
+    token position independently (continuous forward scan for full-attention group
+    0, reverse scan for discontinuous align-mode Mamba groups 1–3) and then returned
+    `min(hits)`. Under partial Mooncake eviction where full-attention group 0 loses
+    a chunk boundary (e.g., 4K evicted -> hits 3K) while align-mode Mamba groups only
+    store state at chunk boundaries (4K, 8K, ... -> hit 4K), `min(3K, 4K) = 3K` advertises
+    a prefix hit at a token boundary where Mamba groups 1–3 have no stored key, causing
+    `get()` to fail with `-704`. Fixed in PR `#11131` by enumerating all valid hit
+    positions per group (`find_all_continuous_hit_positions` / `find_all_discontinuous_hit_positions`)
+    and selecting the maximum intersection (`_max_intersection_hit_position`).
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#11131
+  fix_commit: b3791c282790cceaae8644ea16f35d6a86b00883
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10998
+  url: https://github.com/vllm-project/vllm-ascend/issues/10998
+  labels:
+  - bug
+  - triaged
+  - advanced-features
+  created_at: '2026-06-26T03:31:14Z'
+  closed_at: '2026-06-30T13:11:16Z'
+  asof_cutoff_utc: '2026-06-26T03:31:14Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 64aee995561b
+    vllm-project/vllm: dbc49b6b99d0
+    kvcache-ai/Mooncake: a4de8b2bfa27
+    cann/hccl: 8286d4b08947
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - kvcache-ai/Mooncake
+  - cann/hccl
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#11131
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/11131
+  fixing_pr_merged_at: '2026-06-30T13:11:14Z'
+  fixing_pr_merge_shas:
+  - b3791c282790cceaae8644ea16f35d6a86b00883
+  changed_files:
+  - tests/ut/distributed/ascend_store/test_pool_worker.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10998.yaml
+  upstream_eval_overlap:
+  - eval/interaction/registry.yaml
+  - eval/issue-replay/vllm-ascend.yaml
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L5); asof_cutoff_utc=2026-06-26T03:31:14Z

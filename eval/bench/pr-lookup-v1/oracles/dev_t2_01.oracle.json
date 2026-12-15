@@ -1,0 +1,54 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t2_01",
+  "split": "dev",
+  "track": "T2_preflight_audit",
+  "domain": "ops",
+  "hardware": "A3",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [
+    {
+      "arm_id": "config_b",
+      "label": "DeepSeek-V3 W8A8 TP8 (local gate_up=512, divisible by 64)",
+      "expected_verdict": "SAFE"
+    }
+  ],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 24239,
+      "sha": "94c3aa6dcc89b25bdd298b705a5353bec22c9f7f",
+      "merged_at_utc": "2026-12-02T13:32:19Z",
+      "subject": "[BugFix][MoE] Guard W8A8/W4A8 shared-expert SwiGLU fusion on unaligned TP widths (#24239)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#24239": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.34.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "zero_log_preflight",
+    "includes_clean_control"
+  ],
+  "summary": "零报错双配置体检：GLM-4.6V-W8A8 TP8 必中 #24239 启动崩 vs DeepSeek-V3 TP8 安全对照组",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

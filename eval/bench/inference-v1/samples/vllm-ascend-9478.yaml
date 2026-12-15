@@ -1,0 +1,98 @@
+id: vllm-ascend-9478
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9478
+input:
+  title: '[Bug]: Qwen3-Next PCP with FULL_DECODE_ONLY can produce repeated exclamation
+    output'
+  body: "## Summary\n\nQwen3-Next-80B-A3B-Instruct-W8A8 can return repeated exclamation\
+    \ output when prefill context parallelism is enabled together with FULL_DECODE_ONLY\
+    \ graph mode. The same request passes when graph mode is disabled, so the failure\
+    \ appears specific to the PCP + full decode graph path.\n\nI observed this on\
+    \ vllm-ascend upstream/main commit 7e817f291 with vLLM 0.20.2.\n\n## Reproduction\
+    \ shape\n\nModel: /models/Qwen3-Next-80B-A3B-Instruct-W8A8\n\nServe shape:\n\n\
+    ```bash\nvllm serve /models/Qwen3-Next-80B-A3B-Instruct-W8A8 \\\n  --enable-expert-parallel\
+    \ \\\n  --max-num-seqs 8 \\\n  --safetensors-load-strategy prefetch \\\n  --seed\
+    \ 1024 \\\n  --quantization ascend \\\n  --tensor-parallel-size 4 \\\n  --served-model-name\
+    \ qwen3_next \\\n  --max-model-len 8192 \\\n  --max-num-batched-tokens 16536 \\\
+    \n  --no-enable-prefix-caching \\\n  --trust-remote-code \\\n  --prefill-context-parallel-size\
+    \ 2 \\\n  --decode-context-parallel-size 1 \\\n  --gpu-memory-utilization 0.9\
+    \ \\\n  --compilation-config '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}'\n```\n\
+    \nThen run a deterministic GSM8K smoke set with concurrency. One reproduced case\
+    \ failed by generating repeated exclamation marks instead of the expected numeric\
+    \ answer.\n\n## Observed results\n\n- PCP2TP4 + FULL_DECODE_ONLY: one focused\
+    \ GSM8K request failed with repeated exclamation output.\n- Same focused request\
+    \ with graph disabled: passed.\n\nAfter the fix, I validated:\n\n- PCP2TP4 + FULL_DECODE_ONLY,\
+    \ 10 GSM8K prompts, concurrency 10: 10/10 correct, no repeated exclamation output.\n\
+    - PCP4TP4 + FULL_DECODE_ONLY, 16 NPUs, 10 GSM8K prompts, concurrency 10: 10/10\
+    \ correct, no repeated exclamation output.\n\n## Suspected causes\n\nThe failure\
+    \ comes from a few PCP/full-graph state and padding issues around Qwen3-Next GDN\
+    \ and PCP attention:\n\n- GDN metadata needs to compact real active rows while\
+    \ preserving full-graph static buffer shapes.\n- PCP hybrid attention must zero-initialize\
+    \ the QKV padding workspace before restoring gathered QKV rows.\n- PCP GDN prefill\
+    \ state needs to be handed off between PCP ranks before chunk/GDN computation.\n\
+    \nI will link the PR with the fix."
+  title_spoiler_risk: false
+expected:
+  resolution: 'Running `Qwen3-Next-80B-A3B-Instruct-W8A8` with Prefill Context Parallelism
+    (PCP) and `FULL_DECODE_ONLY` ACLGraph emitted repeated exclamation marks (`!`)
+    because GDN linear attention and PCP hybrid attention lacked proper active-row
+    compaction under static graph buffers, zero-initialization of padded QKV workspaces,
+    and cross-PCP-rank prefill state handoff. Fixed in vllm-project/vllm-ascend#9497
+    (`vllm_ascend/ops/gdn.py`, `vllm_ascend/ops/triton/fla/chunk.py`, `vllm_ascend/patch/worker/patch_gdn_attn.py`,
+    `vllm_ascend/worker/model_runner_v1.py`, `vllm_ascend/worker/pcp_utils.py`): compact
+    GDN metadata for static full-graph shapes, zero-init PCP QKV buffers, and synchronize
+    GDN prefill states across PCP ranks.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#9497
+  fix_commit: b3da374f6489d77a6f6a54c4a885ceb25d45c4fc
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9478
+  url: https://github.com/vllm-project/vllm-ascend/issues/9478
+  labels:
+  - triaged
+  - advanced-features
+  - long-seq
+  created_at: '2026-05-22T22:35:58Z'
+  closed_at: '2026-05-30T07:12:25Z'
+  asof_cutoff_utc: '2026-05-22T22:35:58Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 7e817f291bc2
+  root_cause_axis: dist
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#9497
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/9497
+  fixing_pr_merged_at: '2026-05-28T03:44:26Z'
+  changed_files:
+  - tests/e2e/multicard/4-cards/long_sequence/test_basic.py
+  - tests/ut/ops/test_gdn_chunk_meta.py
+  - vllm_ascend/ops/gdn.py
+  - vllm_ascend/ops/triton/fla/chunk.py
+  - vllm_ascend/patch/worker/patch_gdn_attn.py
+  - vllm_ascend/worker/model_runner_v1.py
+  - vllm_ascend/worker/pcp_utils.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=dist; difficulty=hard; asof_cutoff_utc=2026-05-22T22:35:58Z

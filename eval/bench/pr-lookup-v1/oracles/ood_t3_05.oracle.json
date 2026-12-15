@@ -1,0 +1,48 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_05",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "ops",
+  "hardware": "A5",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 21057,
+      "sha": "2bae18a1a656c7373526f3215618a698b68b5f50",
+      "merged_at_utc": "2026-11-12T10:14:35Z",
+      "subject": "[BugFix][NPU] Restore AscendRMSNorm residual gate after A5 custom-op enablement (#21057)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#21057": {
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.32.0rc1": "AFFECTED",
+    "v0.34.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "a5_hardware",
+    "batch_invariance_trap"
+  ],
+  "summary": "A5 确定性止血：开启 VLLM_BATCH_INVARIANT=1 仍出现批次相关数值漂移 (#21057，v0.32rc1 中 / v0.34rc1 修)",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

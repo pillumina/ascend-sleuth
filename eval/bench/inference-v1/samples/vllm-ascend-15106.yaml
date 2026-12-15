@@ -1,0 +1,114 @@
+id: vllm-ascend-15106
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/15106
+input:
+  title: '[Bug]: v0.26.0rc版本高并发下面decode性能劣化'
+  body: '### Your current environment
+
+
+    A3 v0.26.0
+
+
+    ### 🐛 Describe the bug
+
+
+    机器：A3
+
+    并行策略：dp4dcp8
+
+    ## 并发为4的时候：
+
+
+    <img width="741" height="893" alt="Image" src="https://github.com/user-attachments/assets/ba0e881d-b046-4a75-884f-3f98a627bd46"
+    />
+
+
+    <img width="693" height="324" alt="Image" src="https://github.com/user-attachments/assets/29e4b2f2-6ce5-47e7-89d7-32f0e1237c7f"
+    />
+
+
+    ## 高并发的时候
+
+
+    <img width="690" height="964" alt="Image" src="https://github.com/user-attachments/assets/5aa6e95e-38a6-44d6-a519-ca991b39fea7"
+    />
+
+
+    <img width="1083" height="452" alt="Image" src="https://github.com/user-attachments/assets/9760a153-eca1-40d5-bc5b-a4e364fb6868"
+    />
+
+
+    ## stack调用栈：
+
+    <img width="1013" height="423" alt="Image" src="https://github.com/user-attachments/assets/de07381d-571d-4af3-8178-53543730343f"
+    />'
+  title_spoiler_risk: false
+expected:
+  resolution: 'Under dp4dcp8 Decode Context Parallelism with sparse attention (SFA,
+    evidenced in profiling by aten::_unique2 from sfa_cp.py:_build_compact_kv_gather_metadata)
+    and MTP speculative decoding, DCPManager in vllm_ascend/worker/dcp_utils.py unconditionally
+    calls generate_mtp_attention_mask_for_decode() in both generate_dcp_metadata()
+    and prepare_spec_decode_drafting_cp_metadata() without checking self.use_sparse.
+    Because SFA uses an MLA KV-cache spec (is_mla=True) yet AscendSFADCPMetadataBuilder/AscendSFADCPImpl
+    never consume dcp_mtp_attn_mask (only attention_cp.py and mla_cp.py do), every
+    decode step and every MTP draft substep wastes CPU time zeroing (aten::zero_/aten::fill_)
+    and populating the dense [num_decode_reqs, decode_threshold, max_model_len] boolean
+    CPU buffer and copying it H2D. At high concurrency this host-side work starves
+    the NPU streams (NOTIFY_WAIT bubbles) and severely degrades decode performance;
+    PRs #15130 and #15275 guard both mask-generation paths with `not self.use_sparse`.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#15275
+  fix_commit: 1a69fd913e625f84af4c243d3ab103b95f29618b
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 15106
+  url: https://github.com/vllm-project/vllm-ascend/issues/15106
+  labels: []
+  created_at: '2026-08-27T08:47:04Z'
+  closed_at: '2026-09-02T03:42:06Z'
+  asof_cutoff_utc: '2026-08-27T08:47:04Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 453f409a704e
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#15130
+  - vllm-project/vllm-ascend#15275
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/15130
+  - https://github.com/vllm-project/vllm-ascend/pull/15275
+  fixing_pr_merged_at: '2026-08-29T06:33:21Z'
+  fixing_pr_merge_shas:
+  - 1057a66065439126b51f5cff476b022a8c76d141
+  - 1a69fd913e625f84af4c243d3ab103b95f29618b
+  changed_files:
+  - vllm_ascend/worker/dcp_utils.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L5); asof_cutoff_utc=2026-08-27T08:47:04Z

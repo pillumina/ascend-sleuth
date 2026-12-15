@@ -1,0 +1,147 @@
+id: vllm-ascend-22416
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/22416
+input:
+  title: '[Bug]: DSV4.1 PCP prefix-cache hit with SWA bounded replay returns EOS on
+    Ascend A2'
+  body: "## Summary\n\nOn Ascend 910B2C, DeepSeek-V4.1-Flash (W4A8) with prefill context\
+    \ parallelism\n(PCP) answers correctly on a cold request, but a second, identical\
+    \ request that\nhits the prefix cache returns an empty string / EOS when\n`--enable-prefix-caching\
+    \ --swa-bounded-replay` are enabled.\n\nReproduced with replicated KV, the base\
+    \ installed `vllm_ascend` package, and no\nlocal overlay, on two independent releases:\n\
+    \n- vLLM 0.32.0 / vllm-ascend 0.32.0rc1\n- vLLM 0.32.1.dev27+g43d3f1dd7 / vllm-ascend\
+    \ 0.32.0rc2.dev7+g9178fdb73\n  (`VLLM_VERSION=0.32.0`)\n\nThe cold path is correct.\
+    \ Only the prefix-cache hit path is broken. This is not\nspecific to any owner/VMM\
+    \ KV feature or to a local patch - it reproduces on the\nstock package.\n\n##\
+    \ Environment\n\n| Item | Value |\n|---|---|\n| Hardware | Ascend 910B2C, 64 GB\
+    \ HBM per die, 16 dies |\n| CANN | 9.2.1 |\n| Model | DeepSeek-V4.1-Flash, W4A8,\
+    \ `model_type=deepseek_v41`, 1M context, 384 experts |\n| KV layout | replicated,\
+    \ no owner/VMM sharding, no overlay |\n| Prefix caching | on |\n| SWA bounded\
+    \ replay | on (`--swa-bounded-replay`) |\n| Parallelism | TP1, DP2, PCP8, EP16\
+    \ (two external-DP engines, 8 dies each) |\n| `--max-model-len` | 1048576 |\n\
+    | `--max-num-batched-tokens` | 16384 |\n| `--max-num-seqs` | 16 |\n| `--gpu-memory-utilization`\
+    \ | 0.93 |\n| `--block-size` | 128 |\n| Attention backend | eager (`--enforce-eager`)\
+    \ |\n\n## Affected versions (version output)\n\n```\nvllm 0.32.1.dev27+g43d3f1dd7\n\
+    vllm-ascend 0.32.0rc2.dev7+g9178fdb73\nVLLM_VERSION=0.32.0\n```\n\nThe earlier\
+    \ release reported `vllm 0.32.0` with `vllm-ascend 0.32.0rc1`.\n\n## Flags (per\
+    \ engine)\n\n```\n--tensor-parallel-size 1\n--prefill-context-parallel-size 8\n\
+    --data-parallel-size 2 --data-parallel-size-local 1 --data-parallel-start-rank\
+    \ <0|1>\n--data-parallel-address <pod_ip> --data-parallel-rpc-port 13399\n--enable-expert-parallel\n\
+    --served-model-name dsv41\n--max-model-len 1048576 --max-num-batched-tokens 16384\
+    \ --max-num-seqs 16\n--gpu-memory-utilization 0.93 --block-size 128 --enforce-eager\n\
+    --enable-prefix-caching --swa-bounded-replay\n--trust-remote-code --quantization\
+    \ ascend\n--safetensors-load-strategy lazy\n--tokenizer-mode deepseek_v41 --reasoning-parser\
+    \ deepseek_v41\n--engram-config '{\"cpu_offload\":true,\"dp_shared_memory\":true}'\n\
+    ```\n\nThe two engines see disjoint 8-die sets (`0-7` and `8-15`).\n\n### rc2\
+    \ startup prerequisites (configuration, not the bug)\n\nThe rc2 build additionally\
+    \ needs:\n\n```\n--additional-config '{\"engram_local_vmm\": false, \"enable_mc2_hierarchy_comm\"\
+    : true}'\n```\n\n- `engram_local_vmm=false`: the rc2 build does not ship the host-VMM\
+    \ shared\n  library; the default true fails at model load.\n- `enable_mc2_hierarchy_comm=true`:\
+    \ the rc2 MoE dispatch op requires a\n  non-empty `expertScales`; without hierarchy\
+    \ it fails during profiling with\n  `MoeDistributeDispatchV2 ... 561002` / `expertScales\
+    \ ... is empty`.\n\nWith these two options the engine starts and the hit bug still\
+    \ reproduces.\n\n## Minimal reproduction\n\n1. Start one engine with the flags\
+    \ above and wait for `/v1/models`.\n2. Build a deterministic prompt (~10K tokens):\n\
+    \n   ```\n   \"DETERMINISTIC-CODE-DOC \" + (\"alpha bravo ... zulu \" repeated)\
+    \ +\n   \" END-OF-DOCUMENT. The verification code is Q7X-4921-KLM. \"\n   \"Reply\
+    \ with exactly that code and nothing else. Answer: \"\n   ```\n\n3. Send it to\
+    \ `/v1/completions` once (cold request):\n\n   ```json\n   {\n     \"model\":\
+    \ \"dsv41\",\n     \"prompt\": \"<prompt>\",\n     \"temperature\": 0.0,\n   \
+    \  \"max_tokens\": 20,\n     \"return_token_ids\": true\n   }\n   ```\n\n4. Send\
+    \ the exact same request again to the same engine (prefix-cache hit).\n5. Compare\
+    \ `choices[0].text` / `choices[0].token_ids`.\n\nUse a single engine (not a load\
+    \ balancer), otherwise the second request may land\non an engine that did not\
+    \ cache the prompt.\n\n## Expected\n\nBoth requests return the verification code:\n\
+    \n```\nQ7X-4921-KLM.\nfinish_reason = \"stop\"\n```\n\n## Actual (rc2, 8K prompt)\n\
+    \nCold request:\n\n```json\n{\n  \"prompt_tokens\": 9962,\n  \"completion_tokens\"\
+    : 10,\n  \"text\": \"Q7X-4921-KLM.\",\n  \"token_ids\": [51, 25, 58, 15, 25880,\
+    \ 19, 12496, 39851, 16, 1],\n  \"finish_reason\": \"stop\"\n}\n```\n\nSecond (hit)\
+    \ request:\n\n```json\n{\n  \"prompt_tokens\": 9962,\n  \"completion_tokens\"\
+    : 1,\n  \"text\": \"\",\n  \"token_ids\": [1],\n  \"finish_reason\": \"stop\"\n\
+    }\n```\n\nThe 32K version behaves the same: cold `Q7X-4921-KLM.` (token ids\n\
+    `[51, 25, 58, 15, 25880, 19, 12496, 39851, 16, 1]`), hit `\"\"` with\n`token_ids=[1]`.\n\
+    \nA second deterministic prompt (a hex continuation) also diverges on hit:\n\n\
+    ```\ncold first 20 token ids: [20, 68, 19, 70, 22, 71, 23, 72, 24, 67, 25, 68,\
+    \ 26, 69, 27, 70, 18, 71, 19, 72]\nhit  first 20 token ids: [20, 71, 19, 68, 26,\
+    \ 70, 22, 72, 24, 67, 18, 69, 23, 71, 25, 68, 27, 70, 19, 72]\n```\n\n## Controls\
+    \ already tested\n\n- **Replicated KV, no owner/VMM sharding**: fails identically.\n\
+    - **Base installed package, no overlay**: fails identically (this is the\n  headline\
+    \ rc2 run).\n- **`--no-swa-bounded-replay`**: cold requests also return EOS; not\
+    \ a\n  workaround.\n- **Prefix caching off**: cold requests are correct. Two cold\
+    \ runs of the\n  passphrase prompt agree on the code (they differ only by a trailing\
+    \ period);\n  the hex prompt is identical across two cold runs.\n- **Replay is\
+    \ active, not downgraded**: the engine logs\n  `Ascend MRV2 decoder bounded replay:\
+    \ layers 21-39 keep each prefill's last\n  128 tokens.` and no `SWA bounded replay\
+    \ is disabled` warning.\n\n## Notes\n\n- Cold and hit have the same prompt length\
+    \ (9962 / 39734 tokens), so this is not\n  a truncation issue.\n- The hit is fast\
+    \ (roughly an order of magnitude faster than cold), i.e. the\n  cache is being\
+    \ used; the returned KV view appears wrong rather than missing.\n- The server\
+    \ is also nondeterministic between two identical *hit* runs on the\n  hex prompt,\
+    \ so token equality alone is not a clean discriminator. The\n  passphrase prompt\
+    \ is decisive: the cold answer is the exact expected code and\n  the hit answer\
+    \ is EOS.\n- Same behavior on 8-card PCP4 and 16-card PCP8, so it is not a PCP-size\n\
+    \  specific issue.\n\n## Impact\n\nA2 production prefix caching + `--swa-bounded-replay`\
+    \ is blocked for\nDeepSeek-V4.1 on Ascend. Workaround until the replay hit path\
+    \ is fixed: keep\nprefix caching off. Owner/VMM-sharded KV is not implicated;\
+    \ it is correct with\nprefix caching off.\n\n## Attachments to add when filing\n\
+    \n- Engine startup logs for both affected versions (replay line, no downgrade).\n\
+    - Raw cold/hit JSON for the 8K and 32K passphrase prompts.\n- Raw cold/hit JSON\
+    \ for the hex prompt.\n- The exact `vllm` / `vllm-ascend` version output."
+  title_spoiler_risk: false
+expected:
+  resolution: 'On DeepSeek-V4.1-Flash with PCP and `--enable-prefix-caching --swa-bounded-replay`,
+    cold requests succeeded while identical prefix-cache hits returned empty/EOS output
+    because `DecoderReplayState` skipped compacting the replay window whenever `num_padded
+    >= batch.num_tokens_after_padding` (comparing the global window against a single
+    PCP rank''s local shard width), failing to re-index the SWA replay window across
+    PCP ranks on cached hits. Fixed in vllm-project/vllm-ascend#22453 (`vllm_ascend/models/deepseek_v41/decoder_replay_state.py`):
+    always compact decoder replay across PCP ranks when cached prefix hits require
+    window re-indexing and compare against global shard width.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#22453
+  fix_commit: 0f63cfa1a52225f301ffd4a335b8daa3028c283f
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 22416
+  url: https://github.com/vllm-project/vllm-ascend/issues/22416
+  labels:
+  - advanced-features
+  - long-seq
+  created_at: '2026-11-19T04:15:59Z'
+  closed_at: '2026-11-25T13:40:04Z'
+  asof_cutoff_utc: '2026-11-19T04:15:59Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: b64139a5ec48
+  root_cause_axis: dist
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#22453
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/22453
+  fixing_pr_merged_at: '2026-11-25T13:40:02Z'
+  changed_files:
+  - tests/ut/models/test_deepseek_v41_decoder_replay_state.py
+  - vllm_ascend/models/deepseek_v41/decoder_replay_state.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=dist; difficulty=hard; asof_cutoff_utc=2026-11-19T04:15:59Z

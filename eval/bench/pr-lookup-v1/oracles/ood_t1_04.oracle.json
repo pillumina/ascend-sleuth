@@ -1,0 +1,45 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_04",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "dist",
+  "hardware": "A2",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-04-22T09:21:41Z",
+  "target_tags": [
+    "v0.18.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 8004,
+      "sha": "d94b1dc2d0c852cbd3fe8dd9ad6990232f32de1a",
+      "merged_at_utc": "2026-04-13T09:36:09Z",
+      "subject": "[v0.18.0][BugFix] Fix Qwen3.5 MoE flash comm v1 shared expert shape error of mtp layer on A2 (#8004)",
+      "lag_days": 9.0
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#8004": {
+      "v0.18.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.18.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "cross_model_title_trap"
+  ],
+  "summary": "A2 部署 Qwen3.6-35B-A3B 开启 VLLM_ASCEND_ENABLE_FLASHCOMM1 启动失败（修复 PR 标题写 Qwen3.5）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#8569",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/8569",
+    "issue_created_at_utc": "2026-04-22T09:21:41Z",
+    "redactions": []
+  }
+}

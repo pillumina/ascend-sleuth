@@ -1,0 +1,80 @@
+{
+  "dataset_name": "ascend-expert-qa",
+  "version": "v1.0",
+  "generated_at": "2026-12-14T04:19:07+00:00",
+  "total_tasks": 96,
+  "total_source_anchors": 673,
+  "ood_seal_policy": "ood/ is a sealed held-out split protected by SHA-256 hashes below. Iterate and tune only against dev/; run ood/ strictly for final evaluation.",
+  "splits": {
+    "dev": {
+      "task_count": 48,
+      "rubric_count": 48,
+      "source_anchor_count": 394,
+      "asof_task_count": 1,
+      "real_issue_task_count": 4,
+      "by_domain": {
+        "D1_tools_ops_profiling": 8,
+        "D2_deploy_config_versions": 8,
+        "D3_arch_mechanics": 8,
+        "D4_errors_hw_os_bmc": 8,
+        "D5_kernels_compiler_quant": 8,
+        "D6_real_issues_traps_triage": 8
+      },
+      "by_style": {
+        "architecture_deepdive": 8,
+        "colloquial_slang": 7,
+        "diagnostic_error_code": 4,
+        "real_issue_verbatim": 4,
+        "short_direct_howto": 9,
+        "underspecified_triage": 5,
+        "version_migration_check": 4,
+        "wrong_premise_trap": 7
+      },
+      "by_era": {
+        "cross_era": 16,
+        "early": 1,
+        "latest": 26,
+        "mid": 5
+      },
+      "files": {
+        "dev/tasks.json": "e8561b415ff5c7b0639a532a140fa13f0b3befab75ae96b8fe025a79407051e1",
+        "dev/rubrics.json": "4b3681ae731b58a98ea59130762229c4822da6522f6f37946dbfcae7e7372023"
+      }
+    },
+    "ood": {
+      "task_count": 48,
+      "rubric_count": 48,
+      "source_anchor_count": 279,
+      "asof_task_count": 8,
+      "real_issue_task_count": 4,
+      "by_domain": {
+        "D1_tools_ops_profiling": 8,
+        "D2_deploy_config_versions": 8,
+        "D3_arch_mechanics": 8,
+        "D4_errors_hw_os_bmc": 8,
+        "D5_kernels_compiler_quant": 8,
+        "D6_real_issues_traps_triage": 8
+      },
+      "by_style": {
+        "architecture_deepdive": 8,
+        "colloquial_slang": 7,
+        "diagnostic_error_code": 3,
+        "real_issue_verbatim": 4,
+        "short_direct_howto": 8,
+        "underspecified_triage": 7,
+        "version_migration_check": 4,
+        "wrong_premise_trap": 7
+      },
+      "by_era": {
+        "cross_era": 10,
+        "early": 3,
+        "latest": 28,
+        "mid": 7
+      },
+      "files": {
+        "ood/tasks.json": "2ac259f77e2cebd8d3b3eb166ce2040855df98cb11fbcc2a08190e3a2e225cfd",
+        "ood/rubrics.json": "6013a22bdc3defd71eabb58f45e15da610cdf173c55cf05c59f8d3fe9fbefb1e"
+      }
+    }
+  }
+}

@@ -1,0 +1,238 @@
+id: vllm-ascend-10204
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10204
+input:
+  title: '[Bug]: DSV4-Flash QLI ops MTE out of range when sequence length exceeds
+    300K on 950PR'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.10.0+cpu\nIs debug build: False\n\nOS: Ubuntu 24.04.3 LTS (x86_64)\n\
+    GCC version: (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nClang version: 15.0.7\n\
+    CMake version: version 4.3.2\nLibc version: glibc-2.39\n\nPython version: 3.10.20\
+    \ (main, Mar 11 2026, 17:46:40) [GCC 14.3.0] (64-bit runtime)\nPython platform:\
+    \ Linux-6.6.119-49.22.tl4.x86_64-x86_64-with-glibc2.39\n\nCPU:\nArchitecture:\
+    \                            x86_64\nCPU op-mode(s):                         \
+    \ 32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57\
+    \ bits virtual\nByte Order:                              Little Endian\nCPU(s):\
+    \                                  384\nOn-line CPU(s) list:                 \
+    \    0-383\nVendor ID:                               AuthenticAMD\nBIOS Vendor\
+    \ ID:                          Advanced Micro Devices, Inc.\nModel name:     \
+    \                         AMD EPYC 9K84 96-Core Processor\nBIOS Model name:  \
+    \                       AMD EPYC 9K84 96-Core Processor                 Unknown\
+    \ CPU @ 2.6GHz\nBIOS CPU family:                         107\nCPU family:    \
+    \                          25\nModel:                                   17\nThread(s)\
+    \ per core:                      2\nCore(s) per socket:                      96\n\
+    Socket(s):                               2\nStepping:                        \
+    \        1\nFrequency boost:                         enabled\nCPU(s) scaling MHz:\
+    \                      73%\nCPU max MHz:                             3703.3760\n\
+    CPU min MHz:                             1500.0000\nBogoMIPS:                \
+    \                5200.34\nFlags:                                   fpu vme de\
+    \ pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr\
+    \ sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good\
+    \ amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni\
+    \ pclmulqdq monitor ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes\
+    \ xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse\
+    \ 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext\
+    \ perfctr_llc mwaitx cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb\
+    \ stibp ibrs_enhanced vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a\
+    \ avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni\
+    \ avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total\
+    \ cqm_mbm_local avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd amd_ppin cppc\
+    \ arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists\
+    \ pausefilter pfthreshold avic v_vmsave_vmload vgif x2avic v_spec_ctrl vnmi avx512vbmi\
+    \ umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq\
+    \ la57 rdpid overflow_recov succor smca fsrm flush_l1d debug_swap\nVirtualization:\
+    \                          AMD-V\nL1d cache:                               6 MiB\
+    \ (192 instances)\nL1i cache:                               6 MiB (192 instances)\n\
+    L2 cache:                                192 MiB (192 instances)\nL3 cache:  \
+    \                              768 MiB (24 instances)\nNUMA node(s):         \
+    \                   2\nNUMA node0 CPU(s):                       0-95,192-287\n\
+    NUMA node1 CPU(s):                       96-191,288-383\nVulnerability Gather\
+    \ data sampling:      Not affected\nVulnerability Indirect target selection: Not\
+    \ affected\nVulnerability Itlb multihit:             Not affected\nVulnerability\
+    \ L1tf:                      Not affected\nVulnerability Mds:                \
+    \       Not affected\nVulnerability Meltdown:                  Not affected\n\
+    Vulnerability Mmio stale data:           Not affected\nVulnerability Reg file\
+    \ data sampling:    Not affected\nVulnerability Retbleed:                  Not\
+    \ affected\nVulnerability Spec rstack overflow:      Vulnerable\nVulnerability\
+    \ Spec store bypass:         Vulnerable\nVulnerability Spectre v1:           \
+    \     Vulnerable: __user pointer sanitization and usercopy barriers only; no swapgs\
+    \ barriers\nVulnerability Spectre v2:                Vulnerable; IBPB: disabled;\
+    \ STIBP: disabled; PBRSB-eIBRS: Not affected; BHI: Not affected\nVulnerability\
+    \ Srbds:                     Not affected\nVulnerability Tsa:                \
+    \       Vulnerable\nVulnerability Tsx async abort:           Not affected\nVulnerability\
+    \ Vmscape:                   Vulnerable\n\nVersions of relevant libraries:\n[pip3]\
+    \ numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.10.0+cpu\n[pip3] torch_npu==2.10.0.post1.dev20260522\n\
+    [pip3] torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n[pip3] transformers==4.57.6\n\
+    [pip3] triton-ascend==3.5.1.dev2026050822\n[conda] numpy                     \
+    \                  1.26.4                         pypi_0           pypi\n[conda]\
+    \ pyzmq                                       27.1.0                         pypi_0\
+    \           pypi\n[conda] torch                                       2.10.0+cpu\
+    \                     pypi_0           pypi\n[conda] torch-npu               \
+    \                    2.10.0.post1.dev20260522       pypi_0           pypi\n[conda]\
+    \ torchaudio                                  2.10.0+cpu                     pypi_0\
+    \           pypi\n[conda] torchvision                                 0.25.0+cpu\
+    \                     pypi_0           pypi\n[conda] transformers            \
+    \                    4.57.6                         pypi_0           pypi\n[conda]\
+    \ triton-ascend                               3.5.1.dev2026050822            pypi_0\
+    \           pypi\nvLLM Version: 0.1.dev17052+g9090368b6 (git sha: 9090368b6)\n\
+    vLLM Ascend Version: 0.16.0rc2.dev896+g2b8739c19 (git sha: 2b8739c19)\n\nENV Variables:\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.1.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.1.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/cann-9.1.0/lib64:/usr/local/Ascend/cann-9.1.0/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.1.0/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.1.0/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/x86_64:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/cann-9.1.0/devlib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.1.0\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\nPYTORCH_NVML_BASED_CUDA_CHECK=1\n\
+    TORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+-------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.7.rc1.1                               Version: 25.7.rc1.1       \
+    \                     |\n+--------+------------------+---------------+-----------------------------------------------------+\n\
+    | NPU ID | Name             | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)\
+    \ |\n|        |                  | Bus-Id        | NPU Util(%) Memory-Usage(MB)\
+    \  HBM-Usage(MB)         |\n+========+==================+===============+=====================================================+\n\
+    | 0      | Ascend950PR      | OK            | 202.6       52                0\
+    \     / 0             |\n|        |                  | 0000:03:00.0  | 0     \
+    \      0    / 0          4806  / 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 1      | Ascend950PR      | OK            | 210.2       56                0\
+    \     / 0             |\n|        |                  | 0000:2E:00.0  | 0     \
+    \      0    / 0          4799  / 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 2      | Ascend950PR      | OK            | 206.4       56                0\
+    \     / 0             |\n|        |                  | 0000:1C:00.0  | 0     \
+    \      0    / 0          4798  / 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 3      | Ascend950PR      | OK            | 212.7       53                0\
+    \     / 0             |\n|        |                  | 0000:16:00.0  | 0     \
+    \      0    / 0          4799  / 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 4      | Ascend950PR      | OK            | 323.3       63                0\
+    \     / 0             |\n|        |                  | 0000:9C:00.0  | 100   \
+    \      0    / 0          106888/ 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 5      | Ascend950PR      | OK            | 304.4       62                0\
+    \     / 0             |\n|        |                  | 0000:BB:00.0  | 99    \
+    \      0    / 0          106375/ 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 6      | Ascend950PR      | OK            | 304.8       62                0\
+    \     / 0             |\n|        |                  | 0000:B6:00.0  | 100   \
+    \      0    / 0          106376/ 114688        |\n+========+==================+===============+=====================================================+\n\
+    | 7      | Ascend950PR      | OK            | 293.6       58                0\
+    \     / 0             |\n|        |                  | 0000:84:00.0  | 16    \
+    \      0    / 0          106378/ 114688        |\n+========+==================+===============+=====================================================+\n\
+    +---------------------------+---------------+-----------------------------------------------------+\n\
+    | NPU ID                    | Process id    | Process name             | Process\
+    \ memory(MB)       |\n+===========================+===============+=====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                     |\n+===========================+===============+=====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                     |\n+===========================+===============+=====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                     |\n+===========================+===============+=====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                     |\n+===========================+===============+=====================================================+\n\
+    | 4                         | 2643474       | VLLMAPIServer            | 291 \
+    \                    |\n| 4                         | 2643472       | VLLMAPIServer\
+    \            | 291                     |\n| 4                         | 2643475\
+    \       | VLLMAPIServer            | 291                     |\n| 4          \
+    \               | 2643119       | vllm                     | 291             \
+    \        |\n| 4                         | 2645952       | VLLMWorker_DP      \
+    \      | 100596                  |\n| 4                         | 2643473    \
+    \   | VLLMAPIServer            | 291                     |\n| 4              \
+    \           | 2643468       | VLLMEngineCor            | 291                 \
+    \    |\n+===========================+===============+=====================================================+\n\
+    | 5                         | 2643469       | VLLMEngineCor            | 291 \
+    \                    |\n| 5                         | 2645954       | VLLMWorker_DP\
+    \            | 100738                  |\n+===========================+===============+=====================================================+\n\
+    | 6                         | 2645953       | VLLMWorker_DP            | 100676\
+    \                  |\n| 6                         | 2643470       | VLLMEngineCor\
+    \            | 291                     |\n+===========================+===============+=====================================================+\n\
+    | 7                         | 2645958       | VLLMWorker_DP            | 100738\
+    \                  |\n| 7                         | 2643471       | VLLMEngineCor\
+    \            | 291                     |\n+===========================+===============+=====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.1.0\ninnerversion=V100R001C11B075\n\
+    compatible_version=[V100R001C15],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23],[V100R001C10]\n\
+    arch=x86_64\nos=linux\npath=/usr/local/Ascend/cann-9.1.0\n```\n\n</details>\n\n\
+    \n### \U0001F41B Describe the bug\n\n# Scripts\n```python\n#!/usr/bin/bash\n\n\
+    TIMESTAMP=$(date +\"%Y%m%d_%H%M%S\")\nLOG_FILE=\"logs/test_${TIMESTAMP}.log\"\n\
+    \nexport OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=8\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export VLLM_ASCEND_ENABLE_FLASHCOMM1=1\n\nexport VLLM_USE_V1=1\n\nexport HCCL_BUFFSIZE=1024\n\
+    export VLLM_VERSION=\"0.20.0\"\n\nexport USE_MULTI_BLOCK_POOL=1\nexport USE_MULTI_GROUPS_KV_CACHE=1\n\
+    \nMODEL_WEIGHT=/data2/weights/DeepSeek-V4-Flash\n\nvllm serve $MODEL_WEIGHT \\\
+    \n  --max-model-len 512000 \\\n  --max-num-batched-tokens 4096 \\\n  --served-model-name\
+    \ ds \\\n  --gpu-memory-utilization 0.90 \\\n  --max-num-seqs 128 \\\n  --pipeline-parallel-size\
+    \ 1 \\\n  --data-parallel-size 4 \\\n  --prefill-context-parallel-size 1 \\\n\
+    \  --enable-expert-parallel \\\n  --port 8000 \\\n  --block-size 128 \\\n  --enable-chunked-prefill\
+    \ \\\n  --no-async-scheduling \\\n  --tokenizer-mode deepseek_v4 \\\n  --tool-call-parser\
+    \ deepseek_v4 \\\n  --enable-auto-tool-choice \\\n  --reasoning-parser deepseek_v4\
+    \ \\\n  --enable-prefix-caching \\\n  --enforce-eager \\\n  2>&1 | tee \"$LOG_FILE\"\
+    \n```\n\n# VLLM bench scripts\n```shell\nMODEL_BASE=/data2/weights/DeepSeek-V4-Flash\n\
+    MODEL_NAME=ds\nVLLM_IP=0.0.0.0\nVLLM_PORT=9000\n\nunset http_proxy\nunset https_proxy\n\
+    unset all_proxy\n\nvllm bench serve \\\n  --backend openai-chat \\\n  --model\
+    \ \"$MODEL_BASE\" \\\n  --served-model-name \"$MODEL_NAME\" \\\n  --host \"$VLLM_IP\"\
+    \ \\\n  --port \"$VLLM_PORT\" \\\n  --endpoint /v1/chat/completions \\\n  --dataset-name\
+    \ random \\\n  --random-input-len 384000 \\\n  --random-output-len 1 \\\n  --num-prompts\
+    \ 2 \\\n  --request-rate inf \\\n  --trust-remote-code \\\n  --max-concurrency\
+    \ 1\n```\n\n# Error Plog\n## Main Error\n```text\n[ERROR] RUNTIME(2257012,):2026-05-29-08:33:33.316.266\
+    \ [device_error_proc_c.cc:654]2258274 ProcessDavidStarsCoreErrorInfo:The extend\
+    \ info: errcode:(95) errorStr: The DDR address of the MTE instruction is out of\
+    \ range. subErrType: 0x4.\n[ERROR] RUNTIME(2257012,):2026-05-29-08:33:34.095.092\
+    \ [davinci_kernel_task.cc:1462]2258274 PrintErrorInfoForDavinciTask:[DFX_INFO]Aicore\
+    \ kernel execute failed, device_id=3, stream_id=61, report_stream_id=61, task_id=1252,\
+    \ flip_num=121, fault kernel_name=QuantLightningIndexer_c6b77d40eb8dde553cddd50dae91ec39_1124279332,\
+    \ fault kernel info ext=none, program id=95, hash=17866595142947152801.\n```\n\
+    \n## Full Plog\n[plog.log](https://github.com/user-attachments/files/28717021/plog.log)"
+  title_spoiler_risk: false
+expected:
+  resolution: 'DeepSeek-V4-Flash `QuantLightningIndexer` (QLI) failed with an MTE
+    DDR address out-of-range error on Ascend 950PR when sequence length exceeded 300K
+    because QLI host tiling workspace-size/offset calculation did not account for
+    the Ascend 950 long-sequence execution path. Fixed in vllm-project/vllm-ascend#10041
+    (`quant_lightning_indexer_tiling.cpp`, `arch35/quant_lightning_indexer_kernel.h`):
+    correct QLI workspace size calculation for Ascend 950.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#10041
+  fix_commit: 849a92e60b1e7b27036d90e0e5f5002c880fb845
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10204
+  url: https://github.com/vllm-project/vllm-ascend/issues/10204
+  labels:
+  - bug
+  - triage review
+  - wait-feedback
+  - deepseek-v4
+  created_at: '2026-06-08T15:48:49Z'
+  closed_at: '2026-06-13T09:33:46Z'
+  asof_cutoff_utc: '2026-06-08T15:48:49Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 9099b7f66d12
+  root_cause_axis: ops
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10041
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10041
+  fixing_pr_merged_at: '2026-06-13T09:33:45Z'
+  changed_files:
+  - csrc/attention/quant_lightning_indexer/op_host/quant_lightning_indexer_tiling.cpp
+  - csrc/attention/quant_lightning_indexer/op_kernel/arch35/quant_lightning_indexer_kernel.h
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=ops; difficulty=routine; asof_cutoff_utc=2026-06-08T15:48:49Z

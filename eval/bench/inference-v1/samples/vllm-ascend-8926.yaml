@@ -1,0 +1,274 @@
+id: vllm-ascend-8926
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/8926
+input:
+  title: '[Bug]: vllm-ascend v0.19.0rc1 部署 DeepSeek-V3.1-w4a8-mtp-QuaRot 模型，开启 PCP，投机解码报错'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    image：quay.io/ascend/vllm-ascend:v0.19.1rc1
+
+    Node：A2 * 2
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    启动脚本：
+
+    ```python
+
+    # Head node
+
+    nic_name=**
+
+    local_ip=**
+
+    master_addr=**
+
+
+    export HCCL_OP_EXPANSION_MODE="AIV"
+
+
+    export HCCL_IF_IP=${local_ip}
+
+    export GLOO_SOCKET_IFNAME=${nic_name}
+
+    export TP_SOCKET_IFNAME=${nic_name}
+
+    export HCCL_SOCKET_IFNAME=${nic_name}
+
+    export OMP_PROC_BIND=false
+
+    export OMP_NUM_THREADS=1
+
+    export VLLM_USE_V1=1
+
+    export HCCL_BUFFSIZE=768
+
+    export VLLM_ASCEND_ENABLE_MLAPO=1
+
+    export PYTORCH_NPU_ALLOC_CONF="expandable_segments:True"
+
+    export VLLM_ASCEND_ENABLE_FLASHCOMM1=1
+
+    export TASK_QUEUE_ENABLE=1
+
+
+    vllm serve ./DeepSeek-V3.1-w4a8-mtp-QuaRot \
+
+    --host 0.0.0.0 \
+
+    --port 8077 \
+
+    --nnodes 2 \
+
+    --node-rank 0 \
+
+    --master-addr ${master_addr} \
+
+    --master-port 7001 \
+
+    --tensor-parallel-size 8 \
+
+    --prefill-context-parallel-size 2 \
+
+    --enable-expert-parallel \
+
+    --seed 1024 \
+
+    --quantization ascend \
+
+    --served-model-name deepseek-v3.1 \
+
+    --trust-remote-code \
+
+    --max-num-seqs 512 \
+
+    --max-model-len 150K \
+
+    --max-num-batched-tokens 32768 \
+
+    --block-size 128 \
+
+    --gpu-memory-utilization 0.9 \
+
+    --no-enable-prefix-caching \
+
+    --async-scheduling \
+
+    --compilation-config ''{"cudagraph_mode":"FULL_DECODE_ONLY"}'' \
+
+    --speculative-config ''{"num_speculative_tokens": 3, "method":"deepseek_mtp"}''
+    \
+
+    > ./log_pcp2_$(date +"%Y%m%d").log 2>&1 &
+
+    ```
+
+
+    报错日志：
+
+    ```text
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]
+    WorkerProc hit an exception.
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]
+    Traceback (most recent call last):
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm/vllm/v1/executor/multiproc_executor.py", line 944, in worker_busy_loop
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     output
+    = func(*args, **kwargs)
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/usr/local/python3.11.14/lib/python3.11/site-packages/torch/utils/_contextlib.py",
+    line 120, in decorate_context
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     return
+    func(*args, **kwargs)
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py", line 462, in sample_tokens
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     return
+    self.model_runner.sample_tokens(grammar_output)
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/usr/local/python3.11.14/lib/python3.11/site-packages/torch/utils/_contextlib.py",
+    line 120, in decorate_context
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     return
+    func(*args, **kwargs)
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", line 1912,
+    in sample_tokens
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     propose_draft_token_ids(sampler_output.sampled_token_ids)
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", line 1871,
+    in propose_draft_token_ids
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     self._draft_token_ids
+    = self.propose_draft_token_ids(
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", line 1426,
+    in propose_draft_token_ids
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     draft_token_ids
+    = self.drafter._propose(
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/spec_decode/eagle_proposer.py", line
+    560, in _propose
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     num_tokens,
+    token_indices_to_sample, common_attn_metadata, long_seq_args = self.set_inputs_first_pass(
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]   File
+    "/vllm-workspace/vllm-ascend/vllm_ascend/spec_decode/eagle_proposer.py", line
+    1158, in set_inputs_first_pass
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]     cad.seq_lens_cpu[-num_prefill_reqs:]
+    = seq_lens_p
+
+    (Worker_PCP0_TP4_EP4 pid=653) ERROR 05-07 02:12:01 [multiproc_executor.py:949]
+    TypeError: ''NoneType'' object does not support item assignment
+
+    ```'
+  title_spoiler_risk: false
+expected:
+  resolution: Under async scheduling with PCP/DCP context parallelism and speculative
+    decoding, `CommonAttentionMetadata` leaves the Ascend `seq_lens_cpu` field as
+    `None` (to avoid blocking D2H copies) while upstream vLLM populates `_seq_lens_cpu`
+    via optimistic CPU mirrors. Both `vllm_ascend/spec_decode/eagle_proposer.py` (`set_inputs_first_pass`)
+    and `vllm_ascend/attention/context_parallel/attention_cp.py` / `attention/utils.py`
+    dereferenced `seq_lens_cpu` directly and lacked PCP/DCP async-scheduling metadata
+    adaptation for speculative proposals. Fixed in `vllm-ascend#8749` (+167/-12 across
+    `eagle_proposer.py`, `attention_cp.py`, and `attention/utils.py`), confirmed by
+    reporter.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#8749
+  fix_commit: 931604054fc1c15593d58bb6c41f5bea2ddb6eef
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8926
+  url: https://github.com/vllm-project/vllm-ascend/issues/8926
+  labels:
+  - bug
+  - triaged
+  - advanced-features
+  - long-seq
+  - mtp/speculative-decode
+  - llm-model
+  - deepseek
+  created_at: '2026-05-07T02:39:08Z'
+  closed_at: '2026-05-08T09:22:52Z'
+  asof_cutoff_utc: '2026-05-07T02:39:08Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: e7eb844494a4
+    vllm-project/vllm: 5a0a8fc1ea75
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8749
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/8749
+  fixing_pr_merged_at: '2026-05-08T07:15:29Z'
+  fixing_pr_merge_shas:
+  - 931604054fc1c15593d58bb6c41f5bea2ddb6eef
+  changed_files:
+  - .github/workflows/scripts/config.yaml
+  - tests/e2e/multicard/2-cards/spec_decode/test_spec_decode.py
+  - vllm_ascend/attention/context_parallel/attention_cp.py
+  - vllm_ascend/attention/utils.py
+  - vllm_ascend/spec_decode/eagle_proposer.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-8926.yaml
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L5); asof_cutoff_utc=2026-05-07T02:39:08Z

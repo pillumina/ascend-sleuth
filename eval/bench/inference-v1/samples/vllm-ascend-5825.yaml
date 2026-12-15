@@ -1,0 +1,295 @@
+id: vllm-ascend-5825
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/5825
+input:
+  title: '[Bug]: `eagle3` with `sp` will cause an accuracy problem in drafter model'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.8.0+cpu\nIs debug build: False\n\nOS: Ubuntu 24.04.3 LTS (aarch64)\n\
+    GCC version: (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0\nClang version: Could not collect\n\
+    CMake version: version 4.2.0\nLibc version: glibc-2.39\n\nPython version: 3.11.10\
+    \ (main, Dec 10 2025, 14:18:36) [GCC 13.3.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.10.0-216.0.0.115.oe2203sp4.aarch64-aarch64-with-glibc2.39\n\nCPU:\n\
+    Architecture:                       aarch64\nCPU op-mode(s):                 \
+    \    64-bit\nByte Order:                         Little Endian\nCPU(s):      \
+    \                       640\nOn-line CPU(s) list:                0-639\nVendor\
+    \ ID:                          HiSilicon\nBIOS Vendor ID:                    \
+    \ HiSilicon\nModel name:                         -\nBIOS Model name:         \
+    \           Kunpeng 920 7285Z To be filled by O.E.M. CPU @ 3.0GHz\nBIOS CPU family:\
+    \                    280\nModel:                              0\nThread(s) per\
+    \ core:                 2\nCore(s) per socket:                 80\nSocket(s):\
+    \                          4\nStepping:                           0x0\nFrequency\
+    \ boost:                    disabled\nCPU(s) scaling MHz:                 100%\n\
+    CPU max MHz:                        3000.0000\nCPU min MHz:                  \
+    \      400.0000\nBogoMIPS:                           200.00\nFlags:          \
+    \                    fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp\
+    \ cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm\
+    \ dit uscat ilrcpc flagm ssbs sb dcpodp flagm2 frint svei8mm svef32mm svef64mm\
+    \ svebf16 i8mm bf16 dgh rng ecv\nL1d cache:                          20 MiB (320\
+    \ instances)\nL1i cache:                          20 MiB (320 instances)\nL2 cache:\
+    \                           400 MiB (320 instances)\nL3 cache:               \
+    \            560 MiB (8 instances)\nNUMA node(s):                       8\nNUMA\
+    \ node0 CPU(s):                  0-79\nNUMA node1 CPU(s):                  80-159\n\
+    NUMA node2 CPU(s):                  160-239\nNUMA node3 CPU(s):              \
+    \    240-319\nNUMA node4 CPU(s):                  320-399\nNUMA node5 CPU(s):\
+    \                  400-479\nNUMA node6 CPU(s):                  480-559\nNUMA\
+    \ node7 CPU(s):                  560-639\nVulnerability Gather data sampling:\
+    \ Not affected\nVulnerability Itlb multihit:        Not affected\nVulnerability\
+    \ L1tf:                 Not affected\nVulnerability Mds:                  Not\
+    \ affected\nVulnerability Meltdown:             Not affected\nVulnerability Mmio\
+    \ stale data:      Not affected\nVulnerability Retbleed:             Not affected\n\
+    Vulnerability Spec rstack overflow: Not affected\nVulnerability Spec store bypass:\
+    \    Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre\
+    \ v1:           Mitigation; __user pointer sanitization\nVulnerability Spectre\
+    \ v2:           Not affected\nVulnerability Srbds:                Not affected\n\
+    Vulnerability Tsx async abort:      Not affected\n\nVersions of relevant libraries:\n\
+    [pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.8.0\n[pip3] torch_npu==2.8.0\n\
+    [pip3] torchvision==0.23.0\n[pip3] transformers==4.57.3\n[conda] Could not collect\n\
+    vLLM Version: 0.13.0\nvLLM Ascend Version: 0.13.0rc2.dev154+gff4c1a47b (git sha:\
+    \ ff4c1a47b)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_TILING_SIZE=10240\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=1\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/devlib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_OPSRUNNER_KERNEL_CACHE_TYPE=3\n\
+    ATB_RUNNER_POOL_SIZE=64\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\nASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1\nATB_LAUNCH_KERNEL_WITH_TILING=1\nATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\n\
+    ATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.3.rc1                 Version: 25.3.rc1                         \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 164.0       29                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 0      \
+    \     0    / 0          3142 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           30                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 0      \
+    \     0    / 0          2887 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 164.0       29                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 0      \
+    \     0    / 0          3107 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           28                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 0      \
+    \     0    / 0          2872 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 164.6       29                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          62308/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           29                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          61795/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 160.4       28                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          62073/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           29                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          61793/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 159.9       29                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          56095/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           29                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          55523/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 156.8       30                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          55841/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           29                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          55504/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 161.0       28                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 0      \
+    \     0    / 0          3139 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           27                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 0      \
+    \     0    / 0          2891 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 152.0       29                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 0      \
+    \     0    / 0          3134 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           28                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 0      \
+    \     0    / 0          2885 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | 2       0                 | 2268928       |                          | 126 \
+    \                    |\n| 2       0                 | 2268921       |        \
+    \                  | 58959                   |\n| 2       0                 |\
+    \ 2268924       |                          | 126                     |\n| 2  \
+    \     0                 | 2268925       |                          | 126     \
+    \                |\n| 2       1                 | 2268924       |            \
+    \              | 58953                   |\n+===========================+===============+====================================================+\n\
+    | 3       0                 | 2268925       |                          | 58953\
+    \                   |\n| 3       1                 | 2268928       |         \
+    \                 | 58953                   |\n+===========================+===============+====================================================+\n\
+    | 4       0                 | 2906560       |                          | 126 \
+    \                    |\n| 4       0                 | 2905025       |        \
+    \                  | 52747                   |\n| 4       0                 |\
+    \ 2907938       |                          | 126                     |\n| 4  \
+    \     0                 | 2909355       |                          | 126     \
+    \                |\n| 4       1                 | 2906560       |            \
+    \              | 52680                   |\n+===========================+===============+====================================================+\n\
+    | 5       0                 | 2907938       |                          | 52721\
+    \                   |\n| 5       1                 | 2909355       |         \
+    \                 | 52660                   |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.3.RC2\ninnerversion=V100R001C23SPC002B210\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.3.RC2/aarch64-linux\n\
+    \n```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nWhen running `eagle3`\
+    \ with `sp`, it will get a low acceptance rate. It is an accuracy problem of drafter\
+    \ model.\n\nFor simpilicity, we modified codes in `vllm-ascend/vllm_ascend/ascend_forward_context.py`.\n\
+    \nDelete the condition `and num_tokens > 1000` to judge whether `sp_enabled` is\
+    \ `True` or not.\n\nAfter deleting the condition, `sp` is always enabled.\n\n\
+    Then, we run the codes below:\n\n```python\nimport os\nimport gc\nimport torch\n\
+    \nfrom vllm.v1.metrics.reader import Counter, Vector\nfrom vllm import LLM, SamplingParams\n\
+    from vllm.distributed.parallel_state import (destroy_distributed_environment,\n\
+    \                                             destroy_model_parallel)\n\ndef clean_up():\n\
+    \    destroy_model_parallel()\n    destroy_distributed_environment()\n    gc.collect()\n\
+    \    torch.npu.empty_cache()\n\nos.environ[\"VLLM_VERSION\"]=\"0.13.0\"\nos.environ[\"\
+    VLLM_WORKER_MULTIPROC_METHOD\"]=\"spawn\"\nos.environ[\"VLLM_ASCEND_ENABLE_FLASHCOMM1\"\
+    ]=\"1\"\nos.environ[\"ASCEND_RT_VISIBLE_DEVICES\"]=\"12,13,14,15\"\n\n\nif __name__\
+    \ == '__main__':\n    from transformers import AutoTokenizer\n    tokenizer =\
+    \ AutoTokenizer.from_pretrained(\"/home/<USER>/Qwen3-30B-A3B\", trust_remote_code=True)\n\
+    \n    prompts = [\n        [\n            {\"role\": \"system\", \"content\":\
+    \ \"\"},\n            {\"role\": \"user\", \"content\": \"\\nRectangles $ABCD$\
+    \ and $EFGH$ are drawn such that $D,E,C,F$ are collinear. Also, $A,D,H,G$ all\
+    \ lie on a circle. If $BC=16,$ $AB=107,$ $FG=17,$ and $EF=184,$ what is the length\
+    \ of $CE$? [asy] import graph; unitsize(0.1cm);  pair A = (0,0);pair B = (70,0);pair\
+    \ C = (70,16);pair D = (0,16);pair E = (3,16);pair F = (90,16);pair G = (90,33);pair\
+    \ H = (3,33); dot(A^^B^^C^^D^^E^^F^^G^^H); label(\\\"$A$\\\", A, S);label(\\\"\
+    $B$\\\", B, S);label(\\\"$C$\\\", C, N);label(\\\"$D$\\\", D, N);label(\\\"$E$\\\
+    \", E, S);label(\\\"$F$\\\", F, S);label(\\\"$G$\\\", G, N);label(\\\"$H$\\\"\
+    , H, N); draw(E--D--A--B--C--E--H--G--F--C); [/asy]\\n\\nPlease reason step by\
+    \ step, and put your final answer within \\\\boxed{}.\"}\n        ]\n    ]\n \
+    \   \n    prompts = [tokenizer.apply_chat_template(\n        prompt,\n       \
+    \ tokenize=False,\n        add_generation_prompt=True\n    ) for prompt in prompts]\n\
+    \n    sampling_params = SamplingParams(temperature=0.6, top_p=0.95, top_k=40,\
+    \ max_tokens=1000)\n\n    num_spec_tokens = 32768\n    llm = LLM(\n          \
+    \  enforce_eager=True,\n            model=\"/home/<USER>/Qwen3-30B-A3B\",\n  \
+    \          enable_expert_parallel=True,\n            tensor_parallel_size=2,\n\
+    \            distributed_executor_backend=\"mp\",\n            gpu_memory_utilization=0.8,\n\
+    \            max_num_seqs=1,\n            max_model_len=32768,\n            disable_log_stats=False,\n\
+    \            async_scheduling=False,\n\n            speculative_config={\n   \
+    \             \"enforce_eager\":True,\n                \"method\": \"eagle3\"\
+    ,\n                \"model\": \"/home/<USER>/Qwen3-30B-A3B-EAGLE3\",\n       \
+    \         \"draft_tensor_parallel_size\": 1,\n                \"num_speculative_tokens\"\
+    : 3\n            },\n    )\n\n    outputs = llm.generate(prompts, sampling_params)\n\
+    \n    total_num_output_tokens = sum(\n        len(output.outputs[0].token_ids)\
+    \ for output in outputs\n    )\n\n    metrics = llm.get_metrics()\n    num_drafts\
+    \ = 0\n    num_draft_tokens = 0\n    num_accepted_tokens = 0\n    acceptance_counts\
+    \ = [0] * 6\n    for metric in metrics:\n        if metric.name == \"vllm:spec_decode_num_drafts\"\
+    :\n            assert isinstance(metric, Counter)\n            num_drafts += metric.value\n\
+    \        elif metric.name == \"vllm:spec_decode_num_draft_tokens\":\n        \
+    \    assert isinstance(metric, Counter)\n            num_draft_tokens += metric.value\n\
+    \        elif metric.name == \"vllm:spec_decode_num_accepted_tokens\":\n     \
+    \       assert isinstance(metric, Counter)\n            num_accepted_tokens +=\
+    \ metric.value\n        elif metric.name == \"vllm:spec_decode_num_accepted_tokens_per_pos\"\
+    :\n            assert isinstance(metric, Vector)\n            for pos in range(len(metric.values)):\n\
+    \                acceptance_counts[pos] += metric.values[pos]\n\n    print(\"\
+    -\" * 50)\n    print(f\"total_num_output_tokens: {total_num_output_tokens}\")\n\
+    \    print(f\"num_drafts: {num_drafts}\")\n    print(f\"num_draft_tokens: {num_draft_tokens}\"\
+    )\n    print(f\"num_accepted_tokens: {num_accepted_tokens}\")\n    acceptance_length\
+    \ = 1 + (num_accepted_tokens / num_drafts) if num_drafts > 0 else 1\n    print(f\"\
+    mean acceptance length: {acceptance_length:.2f}\")\n    print(\"-\" * 50)\n\n\n\
+    \    # print acceptance at each token position\n    for i in range(len(acceptance_counts)):\n\
+    \        acceptance_rate = acceptance_counts[i] / num_drafts if num_drafts > 0\
+    \ else 0\n        print(f\"acceptance at token {i}: {acceptance_rate:.2f}\")\n\
+    \n    del llm\n    clean_up()\n\n```\n\nThe output is:\n\n```text\n--------------------------------------------------\n\
+    total_num_output_tokens: 1000\nnum_drafts: 597\nnum_draft_tokens: 1791\nnum_accepted_tokens:\
+    \ 402\nmean acceptance length: 1.67\n--------------------------------------------------\n\
+    acceptance at token 0: 0.59\nacceptance at token 1: 0.08\nacceptance at token\
+    \ 2: 0.00\nacceptance at token 3: 0.00\nacceptance at token 4: 0.00\nacceptance\
+    \ at token 5: 0.00\n```\n\nThe acceptance rate of `token 0` and `token 1` are\
+    \ quite low.\n\nAnd if we commented `os.environ[\"VLLM_ASCEND_ENABLE_FLASHCOMM1\"\
+    ]=\"1\"` and `sp` is disabled.\n\nThe output is:\n\n```text\n--------------------------------------------------\n\
+    total_num_output_tokens: 1000\nnum_drafts: 437\nnum_draft_tokens: 1311\nnum_accepted_tokens:\
+    \ 564\nmean acceptance length: 2.29\n--------------------------------------------------\n\
+    acceptance at token 0: 0.62\nacceptance at token 1: 0.40\nacceptance at token\
+    \ 2: 0.27\nacceptance at token 3: 0.00\nacceptance at token 4: 0.00\nacceptance\
+    \ at token 5: 0.00\n```\n\nWe can see that the acceptance rate of `token 0` and\
+    \ `token 1` are normal when `sp` is disabled.\n\nSo, there is definitely an accuracy\
+    \ bug in drafter model with `sp`."
+  title_spoiler_risk: true
+expected:
+  resolution: 'When Eagle3 speculative decoding runs with Sequence Parallel (`enable_sp=True`)
+    on MoE target models (e.g., `Qwen3-30B-A3B` with a dense Eagle3 drafter), `vllm_ascend/spec_decode/eagle_proposer.py`
+    invoked `maybe_pad_and_reduce` at three draft-input sites (`eagle_proposer.py:253,365,518`)
+    on already-TP-replicated hidden states, summing/scaling draft hidden states by
+    `tp_size` and causing acceptance-length collapse (2.29 -> 1.67). Fixed in `vllm-ascend#5816`
+    (`48ec9782`) primarily by replacing `maybe_pad_and_reduce` with local TP-rank
+    slicing (`split_inputs_tp_to_sp` gated on `sp_enabled`); PR #5816 also bundled
+    secondary refinements (`is_drafter_moe_model` in `ascend_forward_context.py`/`utils.py`
+    and frontend eager isolation for drafter FX-graph safety).'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#5816
+  fix_commit: 48ec97821a04248cfd0bc17650d9543b4e9cf9e2
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 5825
+  url: https://github.com/vllm-project/vllm-ascend/issues/5825
+  labels:
+  - bug
+  created_at: '2026-01-12T14:15:27Z'
+  closed_at: '2026-01-14T01:08:36Z'
+  asof_cutoff_utc: '2026-01-12T14:15:27Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 86c4bea11610
+    vllm-project/vllm: 0565f1fdec86
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5816
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5816
+  fixing_pr_merged_at: '2026-01-14T01:00:38Z'
+  fixing_pr_merge_shas:
+  - 48ec97821a04248cfd0bc17650d9543b4e9cf9e2
+  changed_files:
+  - .github/workflows/_e2e_test.yaml
+  - tests/e2e/multicard/2-cards/spec_decode/test_spec_decode.py
+  - tests/e2e/singlecard/spec_decode/test_v1_spec_decode.py
+  - tests/ut/spec_decode/test_eagle_proposer.py
+  - vllm_ascend/ascend_forward_context.py
+  - vllm_ascend/spec_decode/eagle_proposer.py
+  - vllm_ascend/utils.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L5); asof_cutoff_utc=2026-01-12T14:15:27Z

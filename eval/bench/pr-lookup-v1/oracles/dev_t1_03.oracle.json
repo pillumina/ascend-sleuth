@@ -1,0 +1,49 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "dev_t1_03",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "dist",
+  "hardware": "A5",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-10-27T08:22:00Z",
+  "target_tags": [
+    "v0.30.0rc2",
+    "v0.30.0"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 19098,
+      "sha": "71f512407c15f140436717402a3e53e371fe5f27",
+      "merged_at_utc": "2026-10-18T07:30:32Z",
+      "subject": "[BugFix][v0.30.0][EPLB] Fence staging-buffer reuse before HIXL READs (#19098)",
+      "lag_days": 9.0
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#19098": {
+      "v0.30.0rc2": "AFFECTED",
+      "v0.30.0": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0rc2": "AFFECTED",
+    "v0.30.0": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "release_branch_fix"
+  ],
+  "summary": "W8A8-MXFP8 + MRv2 EPLB 异步重排 staging-buffer 复用竞态静默损坏权重",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#19948",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/19948",
+    "issue_created_at_utc": "2026-10-27T08:22:00Z",
+    "redactions": []
+  }
+}

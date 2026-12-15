@@ -1,0 +1,762 @@
+id: vllm-ascend-5784
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/5784
+input:
+  title: '[Bug, CI]: DeepSeek-R1-W8A8-longseq A3 multi-node run failed'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nPyTorch version: 2.8.0+cpu\nIs debug build:\
+    \ False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\nGCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.2)\
+    \ 11.4.0\nClang version: Could not collect\nCMake version: version 4.2.1\nLibc\
+    \ version: glibc-2.35\n\nPython version: 3.11.13 (main, Nov 20 2025, 16:57:00)\
+    \ [GCC 11.4.0] (64-bit runtime)\nPython platform: Linux-5.10.0-182.0.0.95.r1941_123.hce2.aarch64-aarch64-with-glibc2.35\n\
+    \nCPU:\nArchitecture:                         aarch64\nCPU op-mode(s):       \
+    \                64-bit\nByte Order:                           Little Endian\n\
+    CPU(s):                               320\nOn-line CPU(s) list:              \
+    \    0-319\nVendor ID:                            HiSilicon\nBIOS Vendor ID: \
+    \                      HiSilicon\nBIOS Model name:                      Kunpeng\
+    \ 920 7285Z\nModel:                                0\nThread(s) per core:    \
+    \               1\nCore(s) per socket:                   80\nSocket(s):      \
+    \                      4\nStepping:                             0x0\nFrequency\
+    \ boost:                      disabled\nCPU max MHz:                         \
+    \ 3000.0000\nCPU min MHz:                          400.0000\nBogoMIPS:       \
+    \                      200.00\nFlags:                                fp asimd\
+    \ evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt\
+    \ fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm\
+    \ ssbs sb paca pacg dcpodp flagm2 frint svei8mm svef32mm svef64mm svebf16 i8mm\
+    \ bf16 dgh rng ecv\nL1d cache:                            20 MiB (320 instances)\n\
+    L1i cache:                            20 MiB (320 instances)\nL2 cache:      \
+    \                       400 MiB (320 instances)\nL3 cache:                   \
+    \          560 MiB (8 instances)\nNUMA node(s):                         8\nNUMA\
+    \ node0 CPU(s):                    0-39\nNUMA node1 CPU(s):                  \
+    \  40-79\nNUMA node2 CPU(s):                    80-119\nNUMA node3 CPU(s):   \
+    \                 120-159\nNUMA node4 CPU(s):                    160-199\nNUMA\
+    \ node5 CPU(s):                    200-239\nNUMA node6 CPU(s):               \
+    \     240-279\nNUMA node7 CPU(s):                    280-319\nVulnerability Gather\
+    \ data sampling:   Not affected\nVulnerability Itlb multihit:          Not affected\n\
+    Vulnerability L1tf:                   Not affected\nVulnerability Mds:       \
+    \             Not affected\nVulnerability Meltdown:               Not affected\n\
+    Vulnerability Mmio stale data:        Not affected\nVulnerability Reg file data\
+    \ sampling: Not affected\nVulnerability Retbleed:               Not affected\n\
+    Vulnerability Spec rstack overflow:   Not affected\nVulnerability Spec store bypass:\
+    \      Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability\
+    \ Spectre v1:             Mitigation; __user pointer sanitization\nVulnerability\
+    \ Spectre v2:             Not affected\nVulnerability Srbds:                 \
+    \ Not affected\nVulnerability Tsx async abort:        Not affected\n\nVersions\
+    \ of relevant libraries:\n[pip3] numpy==1.26.4\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.8.0+cpu\n\
+    [pip3] torch_npu==2.8.0\n[pip3] torchvision==0.23.0\n[pip3] transformers==4.57.3\n\
+    [conda] Could not collect\nvLLM Version: 0.13.0\nvLLM Ascend Version: 0.1.dev2012+gded5f8aa9\
+    \ (git sha: ded5f8aa9)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\n\
+    ATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\nATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=1\n\
+    ATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\nATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\nATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\n\
+    ASCEND_TOOLKIT_HOME=/usr/local/Ascend/ascend-toolkit/latest\nATB_COMPARE_TILING_EVERY_KERNEL=0\n\
+    ASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp\nLD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/aarch64:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/ascend-toolkit/latest\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\n\
+    TORCH_DEVICE_BACKEND_AUTOLOAD=1\nPYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\
+    \n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.2.1                   Version: 25.2.1                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 162.2       36                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 0      \
+    \     0    / 0          3112 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 0      \
+    \     0    / 0          2887 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 167.3       36                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 0      \
+    \     0    / 0          3123 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 0      \
+    \     0    / 0          2884 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 159.7       37                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          3110 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          2885 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 161.3       36                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          3109 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           37                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          2883 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 163.4       36                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          3120 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          2876 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 170.4       36                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          3112 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          2894 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 165.4       38                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 0      \
+    \     0    / 0          3114 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           36                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 0      \
+    \     0    / 0          2891 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 168.7       36                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 0      \
+    \     0    / 0          3120 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           38                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 0      \
+    \     0    / 0          2880 / 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 3                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 6                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 7                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.3.RC2\ninnerversion=V100R001C23SPC002B210\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.3.RC2/aarch64-linux\n\
+    root@liteserver-for-vllm-ascend-00001:/data/mnj/code/vllm-ascend#\npackage_name=Ascend-cann-toolkit\n\
+    version=8.3.RC2\ninnerversion=V100R001C23SPC002B210\ncompatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/ascend-toolkit/8.3.RC2/aarch64-linux\n\
+    ```\n\n</details>\n\n\n### \U0001F41B Describe the bug\n\nDeepSeek-R1-W8A8-longseq\
+    \ A3 multi-node run failed:\ntests/e2e/nightly/multi_node/config/Qwen3-235B-W8A8-longseq.yaml\n\
+    **Short error log:**\n```\n(Worker_PCP1_TP4_DCP4_EP12 pid=1195585) INFO 01-12\
+    \ 01:31:33 [mooncake_connector.py:160] Force freed request: chatcmpl-ef4d6818-d419-4850-9b95-a3219a353310\n\
+    (EngineCore_DP0 pid=1194930) INFO 01-12 01:31:33 [mooncake_connector.py:1050]\
+    \ Delaying free of 1 blocks for request chatcmpl-d3a162d1-e802-40fa-a4ad-a6c037446f4d\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:41572 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\nINFO:     <PRIVATE_IP>:57484 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\n(EngineCore_DP0 pid=1194930) INFO 01-12 01:31:33 [mooncake_connector.py:1050]\
+    \ Delaying free of 1 blocks for request chatcmpl-615c1b16-028d-46dd-acd5-bd85769b0fd7\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:41582 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\nINFO:     <PRIVATE_IP>:57512 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:38814 - \"\
+    GET /health HTTP/1.1\" 200 OK\n(EngineCore_DP0 pid=1194930) INFO 01-12 01:31:36\
+    \ [mooncake_connector.py:1050] Delaying free of 1 blocks for request chatcmpl-1e549298-bf5a-466f-a6d5-fc402b1807a2\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:41572 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\nINFO:     <PRIVATE_IP>:57522 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:47762 - \"\
+    GET /health HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO 01-12 01:31:40 [loggers.py:248]\
+    \ Engine 000: Avg prompt throughput: 25.8 tokens/s, Avg generation throughput:\
+    \ 0.3 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 22.1%, Prefix\
+    \ cache hit rate: 0.0%, External prefix cache hit rate: 0.0%\n(Worker_PCP1_TP6_DCP6_EP14\
+    \ pid=1195701) INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP1_TP2_DCP2_EP10 pid=1195469)\
+    \ INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n\
+    (Worker_PCP1_TP5_DCP5_EP13 pid=1195643) INFO 01-12 01:31:40 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP1_TP0_DCP0_EP8\
+    \ pid=1195353) INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP0_TP4_DCP4_EP4 pid=1195121)\
+    \ INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n\
+    (Worker_PCP1_TP4_DCP4_EP12 pid=1195585) INFO 01-12 01:31:40 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP0_TP5_DCP5_EP5\
+    \ pid=1195179) INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP0_TP7_DCP7_EP7 pid=1195295)\
+    \ INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n\
+    (Worker_PCP0_TP2_DCP2_EP2 pid=1195005) INFO 01-12 01:31:40 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP0_TP6_DCP6_EP6\
+    \ pid=1195237) INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP1_TP3_DCP3_EP11 pid=1195527)\
+    \ INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n\
+    (Worker_PCP0_TP1_DCP1_EP1 pid=1194953) INFO 01-12 01:31:40 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP1_TP1_DCP1_EP9\
+    \ pid=1195411) INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP0_TP3_DCP3_EP3 pid=1195063)\
+    \ INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n\
+    (Worker_PCP0_TP0_DCP0_EP0 pid=1194945) INFO 01-12 01:31:40 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(Worker_PCP1_TP7_DCP7_EP15\
+    \ pid=1195760) INFO 01-12 01:31:40 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-c50987d6-5c32-4e6a-8843-48eeb67dc7a5\n(EngineCore_DP0 pid=1194930)\
+    \ INFO 01-12 01:31:41 [mooncake_connector.py:1050] Delaying free of 1 blocks for\
+    \ request chatcmpl-d744892f-f040-4f8f-b4b8-84f0f18d3361\n(APIServer pid=1194908)\
+    \ INFO:     <PRIVATE_IP>:41572 - \"POST /v1/chat/completions HTTP/1.1\" 200 OK\n\
+    INFO:     <PRIVATE_IP>:57050 - \"POST /v1/chat/completions HTTP/1.1\" 200 OK\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:47774 - \"GET /health HTTP/1.1\"\
+    \ 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:58242 - \"GET /health\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO 01-12 01:31:50 [loggers.py:248]\
+    \ Engine 000: Avg prompt throughput: 10.0 tokens/s, Avg generation throughput:\
+    \ 0.1 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 22.1%, Prefix\
+    \ cache hit rate: 0.0%, External prefix cache hit rate: 0.0%\n(EngineCore_DP0\
+    \ pid=1194930) INFO 01-12 01:31:52 [mooncake_connector.py:1050] Delaying free\
+    \ of 1 blocks for request chatcmpl-e8863c71-5bb5-4cd1-9023-4105241967b5\n(APIServer\
+    \ pid=1194908) INFO:     <PRIVATE_IP>:47968 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 200 OK\nINFO:     <PRIVATE_IP>:57030 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:58258 - \"GET /health\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:56464 - \"\
+    GET /health HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO 01-12 01:32:00 [loggers.py:248]\
+    \ Engine 000: Avg prompt throughput: 14.6 tokens/s, Avg generation throughput:\
+    \ 0.1 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 22.5%, Prefix\
+    \ cache hit rate: 0.0%, External prefix cache hit rate: 0.0%\n(Worker_PCP0_TP4_DCP4_EP4\
+    \ pid=1195121) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP3_DCP3_EP11 pid=1195527)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n\
+    (Worker_PCP0_TP6_DCP6_EP6 pid=1195237) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP0_DCP0_EP8\
+    \ pid=1195353) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP0_TP4_DCP4_EP4 pid=1195121)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n\
+    (Worker_PCP1_TP3_DCP3_EP11 pid=1195527) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP6_DCP6_EP6\
+    \ pid=1195237) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP1_TP6_DCP6_EP14 pid=1195701)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n\
+    (Worker_PCP1_TP0_DCP0_EP8 pid=1195353) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP1_DCP1_EP1\
+    \ pid=1194953) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP2_DCP2_EP10 pid=1195469)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n\
+    (Worker_PCP0_TP5_DCP5_EP5 pid=1195179) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP5_DCP5_EP13\
+    \ pid=1195643) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP0_TP3_DCP3_EP3 pid=1195063)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n\
+    (Worker_PCP1_TP6_DCP6_EP14 pid=1195701) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP1_DCP1_EP1\
+    \ pid=1194953) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP1_TP2_DCP2_EP10 pid=1195469)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n\
+    (Worker_PCP0_TP5_DCP5_EP5 pid=1195179) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP2_DCP2_EP2\
+    \ pid=1195005) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP5_DCP5_EP13 pid=1195643)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n\
+    (Worker_PCP0_TP3_DCP3_EP3 pid=1195063) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP2_DCP2_EP2\
+    \ pid=1195005) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP0_DCP0_EP0 pid=1194945)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n\
+    (Worker_PCP0_TP0_DCP0_EP0 pid=1194945) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP0_TP7_DCP7_EP7\
+    \ pid=1195295) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP0_TP7_DCP7_EP7 pid=1195295)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n\
+    (Worker_PCP1_TP4_DCP4_EP12 pid=1195585) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP4_DCP4_EP12\
+    \ pid=1195585) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP1_TP7_DCP7_EP15 pid=1195760)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n\
+    (Worker_PCP1_TP7_DCP7_EP15 pid=1195760) INFO 01-12 01:32:02 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n(Worker_PCP1_TP1_DCP1_EP9\
+    \ pid=1195411) INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-59284fa9-1440-44a3-ba2b-94c75f5b7f9a\n(Worker_PCP1_TP1_DCP1_EP9 pid=1195411)\
+    \ INFO 01-12 01:32:02 [mooncake_connector.py:160] Force freed request: chatcmpl-aadf9e6a-37ff-46b6-a645-93670b00c688\n\
+    (EngineCore_DP0 pid=1194930) INFO 01-12 01:32:02 [mooncake_connector.py:1050]\
+    \ Delaying free of 1 blocks for request chatcmpl-a514e74a-932e-4a44-94cd-fbcac389f9e7\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:57846 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\nINFO:     <PRIVATE_IP>:55110 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:56472 - \"\
+    GET /health HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO:     <PRIVATE_IP>:55592\
+    \ - \"GET /health HTTP/1.1\" 200 OK\n(APIServer pid=1194908) INFO 01-12 01:32:10\
+    \ [loggers.py:248] Engine 000: Avg prompt throughput: 12.1 tokens/s, Avg generation\
+    \ throughput: 0.1 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage:\
+    \ 22.1%, Prefix cache hit rate: 0.0%, External prefix cache hit rate: 0.0%\n(APIServer\
+    \ pid=1194908) INFO:     <PRIVATE_IP>:55608 - \"GET /health HTTP/1.1\" 200 OK\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:54436 - \"GET /health HTTP/1.1\"\
+    \ 200 OK\n(APIServer pid=1194908) INFO 01-12 01:32:20 [loggers.py:248] Engine\
+    \ 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s,\
+    \ Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 22.1%, Prefix cache hit\
+    \ rate: 0.0%, External prefix cache hit rate: 0.0%\n(APIServer pid=1194908) INFO:\
+    \     <PRIVATE_IP>:54444 - \"GET /health HTTP/1.1\" 200 OK\n(APIServer pid=1194908)\
+    \ INFO:     <PRIVATE_IP>:52298 - \"GET /health HTTP/1.1\" 200 OK\n(Worker_PCP1_TP1_DCP1_EP9\
+    \ pid=1195411) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP1_TP1_DCP1_EP9 pid=1195411)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n\
+    (Worker_PCP1_TP1_DCP1_EP9 pid=1195411) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP0_TP4_DCP4_EP4\
+    \ pid=1195121) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP1_TP4_DCP4_EP12 pid=1195585)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n\
+    (Worker_PCP0_TP1_DCP1_EP1 pid=1194953) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP0_TP4_DCP4_EP4\
+    \ pid=1195121) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP1_TP4_DCP4_EP12 pid=1195585)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n\
+    (Worker_PCP0_TP7_DCP7_EP7 pid=1195295) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP0_TP0_DCP0_EP0\
+    \ pid=1194945) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP0_TP1_DCP1_EP1 pid=1194953)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n\
+    (Worker_PCP0_TP4_DCP4_EP4 pid=1195121) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP1_TP7_DCP7_EP15\
+    \ pid=1195760) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP1_TP5_DCP5_EP13 pid=1195643)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n\
+    (Worker_PCP1_TP2_DCP2_EP10 pid=1195469) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP0_TP2_DCP2_EP2\
+    \ pid=1195005) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP1_TP4_DCP4_EP12 pid=1195585)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n\
+    (Worker_PCP0_TP7_DCP7_EP7 pid=1195295) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP1_TP0_DCP0_EP8\
+    \ pid=1195353) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP1_TP6_DCP6_EP14 pid=1195701)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n\
+    (Worker_PCP0_TP1_DCP1_EP1 pid=1194953) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP0_TP0_DCP0_EP0\
+    \ pid=1194945) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP1_TP3_DCP3_EP11 pid=1195527)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n\
+    (Worker_PCP1_TP7_DCP7_EP15 pid=1195760) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP1_TP5_DCP5_EP13\
+    \ pid=1195643) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP0_TP7_DCP7_EP7 pid=1195295)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n\
+    (Worker_PCP1_TP2_DCP2_EP10 pid=1195469) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP0_TP2_DCP2_EP2\
+    \ pid=1195005) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP1_TP3_DCP3_EP11 pid=1195527)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n\
+    (Worker_PCP1_TP0_DCP0_EP8 pid=1195353) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP1_TP6_DCP6_EP14\
+    \ pid=1195701) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP0_TP0_DCP0_EP0 pid=1194945)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n\
+    (Worker_PCP1_TP7_DCP7_EP15 pid=1195760) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP1_TP5_DCP5_EP13\
+    \ pid=1195643) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP0_TP3_DCP3_EP3 pid=1195063)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n\
+    (Worker_PCP1_TP2_DCP2_EP10 pid=1195469) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP0_TP2_DCP2_EP2\
+    \ pid=1195005) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP1_TP3_DCP3_EP11 pid=1195527)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n\
+    (Worker_PCP1_TP0_DCP0_EP8 pid=1195353) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP1_TP6_DCP6_EP14\
+    \ pid=1195701) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP0_TP6_DCP6_EP6 pid=1195237)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n\
+    (Worker_PCP0_TP5_DCP5_EP5 pid=1195179) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ea199e7b-65c4-4ba5-a0b7-4504dcef6e1d\n(Worker_PCP0_TP3_DCP3_EP3\
+    \ pid=1195063) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP0_TP6_DCP6_EP6 pid=1195237)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n\
+    (Worker_PCP0_TP5_DCP5_EP5 pid=1195179) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-3ecaf224-111d-4a56-8101-5c6c16b33ad7\n(Worker_PCP0_TP3_DCP3_EP3\
+    \ pid=1195063) INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request:\
+    \ chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(Worker_PCP0_TP6_DCP6_EP6 pid=1195237)\
+    \ INFO 01-12 01:32:32 [mooncake_connector.py:160] Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n\
+    (Worker_PCP0_TP5_DCP5_EP5 pid=1195179) INFO 01-12 01:32:32 [mooncake_connector.py:160]\
+    \ Force freed request: chatcmpl-ebf5810d-6603-440e-8933-a0f4f169c8ef\n(EngineCore_DP0\
+    \ pid=1194930) INFO 01-12 01:32:32 [mooncake_connector.py:1050] Delaying free\
+    \ of 1 blocks for request chatcmpl-dc853501-8799-400c-b8c4-5760cbb79d8d\n(APIServer\
+    \ pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 200 OK\nINFO:     <PRIVATE_IP>:57082 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 200 OK\n(EngineCore_DP0 pid=1194930) INFO 01-12 01:32:33 [mooncake_connector.py:1050]\
+    \ Delaying free of 1 blocks for request chatcmpl-fe9b54c0-7bf1-426e-9b70-7f61a39b1d2f\n\
+    (EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33 [core.py:868] EngineCore encountered\
+    \ a fatal error.\n(EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33 [core.py:868]\
+    \ Traceback (most recent call last):\n(EngineCore_DP0 pid=1194930) ERROR 01-12\
+    \ 01:32:33 [core.py:868]   File \"/data/mnj/code/vllm/vllm/v1/engine/core.py\"\
+    , line 859, in run_engine_core\n(EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33\
+    \ [core.py:868]     engine_core.run_busy_loop()\n(EngineCore_DP0 pid=1194930)\
+    \ ERROR 01-12 01:32:33 [core.py:868]   File \"/data/mnj/code/vllm/vllm/v1/engine/core.py\"\
+    , line 886, in run_busy_loop\n(EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33\
+    \ [core.py:868]     self._process_engine_step()\n(EngineCore_DP0 pid=1194930)\
+    \ ERROR 01-12 01:32:33 [core.py:868]   File \"/data/mnj/code/vllm/vllm/v1/engine/core.py\"\
+    , line 919, in _process_engine_step\n(EngineCore_DP0 pid=1194930) ERROR 01-12\
+    \ 01:32:33 [core.py:868]     outputs, model_executed = self.step_fn()\n(EngineCore_DP0\
+    \ pid=1194930) ERROR 01-12 01:32:33 [core.py:868]                            \
+    \   ^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33 [core.py:868]\
+    \   File \"/data/mnj/code/vllm/vllm/v1/engine/core.py\", line 358, in step\n(EngineCore_DP0\
+    \ pid=1194930) ERROR 01-12 01:32:33 [core.py:868]     engine_core_outputs = self.scheduler.update_from_output(\n\
+    (EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33 [core.py:868]              \
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=1194930)\
+    \ ERROR 01-12 01:32:33 [core.py:868]   File \"/data/mnj/code/vllm/vllm/v1/core/sched/scheduler.py\"\
+    , line 1223, in update_from_output\n(EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33\
+    \ [core.py:868]     self._update_from_kv_xfer_finished(kv_connector_output)\n\
+    (EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33 [core.py:868]   File \"/data/mnj/code/vllm/vllm/v1/core/sched/scheduler.py\"\
+    , line 1650, in _update_from_kv_xfer_finished\n(EngineCore_DP0 pid=1194930) ERROR\
+    \ 01-12 01:32:33 [core.py:868]     assert req_id in self.requests\n(EngineCore_DP0\
+    \ pid=1194930) ERROR 01-12 01:32:33 [core.py:868]            ^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=1194930) ERROR 01-12 01:32:33 [core.py:868] AssertionError\n\
+    (Worker_PCP0_TP4_DCP4_EP4 pid=1195121) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP1_TP0_DCP0_EP8 pid=1195353)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP1_TP1_DCP1_EP9 pid=1195411) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP0_TP7_DCP7_EP7 pid=1195295)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP0_TP0_DCP0_EP0 pid=1194945) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP0_TP3_DCP3_EP3 pid=1195063)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP0_TP6_DCP6_EP6 pid=1195237) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP1_TP3_DCP3_EP11 pid=1195527)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP1_TP4_DCP4_EP12 pid=1195585) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP0_TP2_DCP2_EP2 pid=1195005)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP0_TP1_DCP1_EP1 pid=1194953) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP0_TP5_DCP5_EP5 pid=1195179)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP1_TP2_DCP2_EP10 pid=1195469) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP1_TP7_DCP7_EP15 pid=1195760)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(Worker_PCP1_TP5_DCP5_EP13 pid=1195643) INFO 01-12 01:32:33 [multiproc_executor.py:709]\
+    \ Parent process exited, terminating worker\n(Worker_PCP1_TP6_DCP6_EP14 pid=1195701)\
+    \ INFO 01-12 01:32:33 [multiproc_executor.py:709] Parent process exited, terminating\
+    \ worker\n(APIServer pid=1194908) ERROR 01-12 01:32:33 [async_llm.py:538] AsyncLLM\
+    \ output_handler failed.\n(APIServer pid=1194908) ERROR 01-12 01:32:33 [async_llm.py:538]\
+    \ Traceback (most recent call last):\n(APIServer pid=1194908) ERROR 01-12 01:32:33\
+    \ [async_llm.py:538]   File \"/data/mnj/code/vllm/vllm/v1/engine/async_llm.py\"\
+    , line 490, in output_handler\n(APIServer pid=1194908) ERROR 01-12 01:32:33 [async_llm.py:538]\
+    \     outputs = await engine_core.get_output_async()\n(APIServer pid=1194908)\
+    \ ERROR 01-12 01:32:33 [async_llm.py:538]               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (APIServer pid=1194908) ERROR 01-12 01:32:33 [async_llm.py:538]   File \"/data/mnj/code/vllm/vllm/v1/engine/core_client.py\"\
+    , line 895, in get_output_async\n(APIServer pid=1194908) ERROR 01-12 01:32:33\
+    \ [async_llm.py:538]     raise self._format_exception(outputs) from None\n(APIServer\
+    \ pid=1194908) ERROR 01-12 01:32:33 [async_llm.py:538] vllm.v1.engine.exceptions.EngineDeadError:\
+    \ EngineCore encountered an issue. See stack trace (above) for the root cause.\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 1 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 2 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 3 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    All 3 attempts failed for /chat/completions.\nError occurred in disagg prefill\
+    \ proxy server - /chat/completions endpoint\nServer error '500 Internal Server\
+    \ Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nTraceback\
+    \ (most recent call last):\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\nINFO:\
+    \     <PRIVATE_IP>:57572 - \"POST /v1/chat/completions HTTP/1.1\" 500 Internal\
+    \ Server Error\nERROR:    Exception in ASGI application\nTraceback (most recent\
+    \ call last):\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/uvicorn/protocols/http/httptools_impl.py\"\
+    , line 409, in run_asgi\n    result = await app(  # type: ignore[func-returns-value]\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/uvicorn/middleware/proxy_headers.py\"\
+    , line 60, in __call__\n    return await self.app(scope, receive, send)\n    \
+    \       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/applications.py\"\
+    , line 1139, in __call__\n    await super().__call__(scope, receive, send)\n \
+    \ File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/applications.py\"\
+    , line 107, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/errors.py\"\
+    , line 186, in __call__\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/errors.py\"\
+    , line 164, in __call__\n    await self.app(scope, receive, _send)\n  File \"\
+    /usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/exceptions.py\"\
+    , line 63, in __call__\n    await wrap_app_handling_exceptions(self.app, conn)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/middleware/asyncexitstack.py\"\
+    , line 18, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 716, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 736, in app\n    await route.handle(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 290, in handle\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 119, in app\n    await wrap_app_handling_exceptions(app, request)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 105, in app\n    response = await f(request)\n               ^^^^^^^^^^^^^^^^\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 385, in app\n    raw_response = await run_endpoint_function(\n        \
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 284, in run_endpoint_function\n    return await dependant.call(**values)\n\
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 521, in wrapper\n    return handler_task.result()\n           ^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 870, in handle_chat_completions\n    return await _handle_completions(\"\
+    /chat/completions\", request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n(APIServer\
+    \ pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 500 Internal Server Error\nAttempt 1 failed for /chat/completions: Server error\
+    \ '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 2 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 3 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    All 3 attempts failed for /chat/completions.\nError occurred in disagg prefill\
+    \ proxy server - /chat/completions endpoint\nServer error '500 Internal Server\
+    \ Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nTraceback\
+    \ (most recent call last):\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\nINFO:\
+    \     <PRIVATE_IP>:54396 - \"POST /v1/chat/completions HTTP/1.1\" 500 Internal\
+    \ Server Error\nERROR:    Exception in ASGI application\nTraceback (most recent\
+    \ call last):\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/uvicorn/protocols/http/httptools_impl.py\"\
+    , line 409, in run_asgi\n    result = await app(  # type: ignore[func-returns-value]\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/uvicorn/middleware/proxy_headers.py\"\
+    , line 60, in __call__\n    return await self.app(scope, receive, send)\n    \
+    \       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/applications.py\"\
+    , line 1139, in __call__\n    await super().__call__(scope, receive, send)\n \
+    \ File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/applications.py\"\
+    , line 107, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/errors.py\"\
+    , line 186, in __call__\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/errors.py\"\
+    , line 164, in __call__\n    await self.app(scope, receive, _send)\n  File \"\
+    /usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/exceptions.py\"\
+    , line 63, in __call__\n    await wrap_app_handling_exceptions(self.app, conn)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/middleware/asyncexitstack.py\"\
+    , line 18, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 716, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 736, in app\n    await route.handle(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 290, in handle\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 119, in app\n    await wrap_app_handling_exceptions(app, request)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 105, in app\n    response = await f(request)\n               ^^^^^^^^^^^^^^^^\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 385, in app\n    raw_response = await run_endpoint_function(\n        \
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 284, in run_endpoint_function\n    return await dependant.call(**values)\n\
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 521, in wrapper\n    return handler_task.result()\n           ^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 870, in handle_chat_completions\n    return await _handle_completions(\"\
+    /chat/completions\", request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n(APIServer\
+    \ pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 500 Internal Server Error\nAttempt 1 failed for /chat/completions: Server error\
+    \ '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 2 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 3 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    All 3 attempts failed for /chat/completions.\nError occurred in disagg prefill\
+    \ proxy server - /chat/completions endpoint\nServer error '500 Internal Server\
+    \ Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nTraceback\
+    \ (most recent call last):\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\nINFO:\
+    \     <PRIVATE_IP>:54400 - \"POST /v1/chat/completions HTTP/1.1\" 500 Internal\
+    \ Server Error\nERROR:    Exception in ASGI application\nTraceback (most recent\
+    \ call last):\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/uvicorn/protocols/http/httptools_impl.py\"\
+    , line 409, in run_asgi\n    result = await app(  # type: ignore[func-returns-value]\n\
+    \             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/uvicorn/middleware/proxy_headers.py\"\
+    , line 60, in __call__\n    return await self.app(scope, receive, send)\n    \
+    \       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/applications.py\"\
+    , line 1139, in __call__\n    await super().__call__(scope, receive, send)\n \
+    \ File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/applications.py\"\
+    , line 107, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/errors.py\"\
+    , line 186, in __call__\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/errors.py\"\
+    , line 164, in __call__\n    await self.app(scope, receive, _send)\n  File \"\
+    /usr/local/python3.11.13/lib/python3.11/site-packages/starlette/middleware/exceptions.py\"\
+    , line 63, in __call__\n    await wrap_app_handling_exceptions(self.app, conn)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/middleware/asyncexitstack.py\"\
+    , line 18, in __call__\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 716, in __call__\n    await self.middleware_stack(scope, receive, send)\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 736, in app\n    await route.handle(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/routing.py\"\
+    , line 290, in handle\n    await self.app(scope, receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 119, in app\n    await wrap_app_handling_exceptions(app, request)(scope,\
+    \ receive, send)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 53, in wrapped_app\n    raise exc\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/starlette/_exception_handler.py\"\
+    , line 42, in wrapped_app\n    await app(scope, receive, sender)\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 105, in app\n    response = await f(request)\n               ^^^^^^^^^^^^^^^^\n\
+    \  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 385, in app\n    raw_response = await run_endpoint_function(\n        \
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.11.13/lib/python3.11/site-packages/fastapi/routing.py\"\
+    , line 284, in run_endpoint_function\n    return await dependant.call(**values)\n\
+    \           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 521, in wrapper\n    return handler_task.result()\n           ^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 870, in handle_chat_completions\n    return await _handle_completions(\"\
+    /chat/completions\", request)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n(APIServer\
+    \ pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions HTTP/1.1\"\
+    \ 500 Internal Server Error\nAttempt 1 failed for /chat/completions: Server error\
+    \ '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 2 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    (APIServer pid=1194908) INFO:     <PRIVATE_IP>:49602 - \"POST /v1/chat/completions\
+    \ HTTP/1.1\" 500 Internal Server Error\nAttempt 3 failed for /chat/completions:\
+    \ Server error '500 Internal Server Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\n\
+    For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\
+    All 3 attempts failed for /chat/completions.\nError occurred in disagg prefill\
+    \ proxy server - /chat/completions endpoint\nServer error '500 Internal Server\
+    \ Error' for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nTraceback\
+    \ (most recent call last):\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 689, in _handle_completions\n    instance_info = await _handle_select_instance(api,\
+    \ req_data,\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 644, in _handle_select_instance\n    response = await send_request_to_service(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 577, in send_request_to_service\n    raise last_exc\n  File \"/data/mnj/code/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py\"\
+    , line 566, in send_request_to_service\n    response.raise_for_status()\n  File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/httpx/_models.py\",\
+    \ line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request,\
+    \ response=self)\nhttpx.HTTPStatusError: Server error '500 Internal Server Error'\
+    \ for url 'http://<PRIVATE_IP>:8080/v1/chat/completions'\nFor more information\
+    \ check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n\nINFO:\
+    \     <PRIVATE_IP>:54416 - \"POST /v1/chat/completions HTTP/1.1\" 500 Internal\
+    \ Server Error\n```\n\n**Detail log file see attach.**\n\n[plog-1194945_20260112013238956.log](https://github.com/user-attachments/files/24556450/plog-1194945_20260112013238956.log)\n\
+    [vllm_server.log](https://github.com/user-attachments/files/24556449/vllm_server.log)"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In vllm_ascend/distributed/mooncake_connector.py, KVCacheTaskTracker
+    on the P node tracks delayed-free requests in delayed_free_requests and force-frees
+    any request exceeding VLLM_NIXL_ABORT_REQUEST_TIMEOUT in _retrieve_expired_requests(),
+    reporting it via finished_sending so vLLM Scheduler._update_from_kv_xfer_finished()
+    frees its blocks and deletes req_id from self.requests. However, KVCacheTaskTracker
+    does not track which requests are still active (reqs_to_process); when a late
+    KV-transfer completion notification subsequently arrives from the D node, update_done_task_count()
+    unconditionally re-adds the already-force-freed request_id to self.finished_requests
+    (and record_finished_requests). On the next step, get_finished() emits that request_id
+    in finished_sending a second time, tripping assert req_id in self.requests in
+    vllm/v1/core/sched/scheduler.py:_update_from_kv_xfer_finished() and crashing EngineCore.
+    Fixed by PR #5431 tracking active reqs_to_process, discarding them on force-free/completion/no-transfer,
+    and ignoring late update_done_task_count() calls for requests no longer in reqs_to_process.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#5431
+  fix_commit: e1bed43cffcc8d3ee2b466f1d504fa68f9728236
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 5784
+  url: https://github.com/vllm-project/vllm-ascend/issues/5784
+  labels: []
+  created_at: '2026-01-12T02:09:00Z'
+  closed_at: '2026-01-15T03:10:18Z'
+  asof_cutoff_utc: '2026-01-12T02:09:00Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 297f6deb0985
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5431
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5431
+  fixing_pr_merged_at: '2026-01-14T00:51:31Z'
+  fixing_pr_merge_shas:
+  - e1bed43cffcc8d3ee2b466f1d504fa68f9728236
+  changed_files:
+  - vllm_ascend/distributed/mooncake_connector.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - private_ip
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L4); asof_cutoff_utc=2026-01-12T02:09:00Z

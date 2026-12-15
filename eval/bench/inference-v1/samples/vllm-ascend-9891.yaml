@@ -1,0 +1,97 @@
+id: vllm-ascend-9891
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/9891
+input:
+  title: '[Bug]: Does DeepSeek V4 support enabling --enable-prompt-tokens-details
+    when using VLLM to start?'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\ndeepseekv4-flash-w8a8 images:deepseekv4\n\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\nStartup parameters：\n\n`#!/usr/bin/bash\n\
+    export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\nexport\
+    \ OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=8\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ACL_OP_INIT_MODE=1\nexport VLLM_ASCEND_ENABLE_FLASHCOMM1=1\n\nexport USE_MULTI_GROUPS_KV_CACHE=1\n\
+    \nexport TASK_QUEUE_ENABLE=1\nexport HCCL_OP_EXPANSION_MODE=\"AIV\"\nexport HCCL_BUFFSIZE=512\n\
+    \nexport USE_MULTI_BLOCK_POOL=1\n\nsysctl -w vm.swappiness=0\nsysctl -w kernel.numa_balancing=0\n\
+    sysctl kernel.sched_migration_cost_ns=50000\n\nvllm serve /data_disk0/MODELS/DeepSeek-V4-Flash-w8a8-mtp/\n\
+    --safetensors-load-strategy 'prefetch'\n--max-model-len 135168\n--max-num-batched-tokens\
+    \ 4096\n--served-model-name ds\n--gpu-memory-utilization 0.92\n--max-num-seqs\
+    \ 16\n--data-parallel-size 1\n--tensor-parallel-size 8\n--enable-expert-parallel\n\
+    --quantization ascend\n--port 7000\n--block-size 128\n--enable-chunked-prefill\n\
+    --enable-prefix-caching\n--enable-prompt-tokens-details\n--tokenizer-mode deepseek_v4\n\
+    --tool-call-parser deepseek_v4\n--enable-auto-tool-choice\n--reasoning-parser\
+    \ deepseek_v4\n--async-scheduling\n--additional-config '{\"enable_cpu_binding\"\
+    :true,\"multistream_overlap_shared_expert\":false}'\n--compilation-config '{\"\
+    cudagraph_mode\":\"FULL_DECODE_ONLY\",\"cudagraph_capture_sizes\":[2,4,6,8,10,12,14,16,18,20,22,24,32,36,40]}'\n\
+    --model-loader-extra-config '{\"enable_multithread_load\":true,\"num_threads\"\
+    :16}'\n--speculative-config '{\"num_speculative_tokens\": 1,\"method\": \"mtp\"\
+    }'`\n\nthe request:\n\n`curl -s http://xxxxxxxx:xx00/v1/chat/completions   -H\
+    \ \"Content-Type: application/json\"   -d '{\n    \"model\": \"ds\",\n    \"messages\"\
+    : [\n      {\"role\": \"system\", \"content\": \"你是一个专业的AI助手，请用中文回答问题。以下是一段很长的上下文信息用于测试前缀缓存：人工智能（Artificial\
+    \ Intelligence，简称AI）是计算机科学 的一个分支，它企图了解智能的实质，并生产出一种新的能以人类智能相似的方式做出反应的智能机器。研究包括机器人、语言识别、图像识别、自然语言处理和专家系统等。人工智能从诞生以来，理\
+    \ 论和技术日益成熟，应用领域也不断扩大，可以设想，未来人工智能带来的科技产品，将会是人类智慧的容器。人工智能可以对人的意识、思维的信息过程的模拟。人工智能不是人的智能，但能像人那\
+    \ 样思考，也可能超过人的智能。\"},\n      {\"role\": \"user\", \"content\": \"什么是人工智能？\"}\n\
+    \    ],\n    \"max_tokens\": 1000,\n    \"temperature\": 0,\n    \"stream\": true,\n\
+    \    \"stream_options\": {\"include_usage\": true}\n  }'`\n\n\nIn the returned\
+    \ request result, the streaming request does not contain the prompt-tokens-details\
+    \ parameter, and the non-streaming request contains the null value of prompt-tokens-details.However,\
+    \ testing on glm5 returns normal."
+  title_spoiler_risk: false
+expected:
+  resolution: 'With `--enable-prompt-tokens-details` enabled on DeepSeek-V4, streaming
+    responses omitted `prompt_tokens_details` and non-streaming responses returned
+    `null` whenever `num_cached_tokens` was `0`, because the usage-accounting patch
+    checked truthiness (`if self.enable_prompt_tokens_details and num_cached_tokens:`)
+    instead of `is not None` and failed to propagate `enable_prompt_tokens_details`
+    on `_UsageTrackingState`. Fixed in vllm-project/vllm-ascend#9911 (`vllm_ascend/patch/platform/patch_minimax_usage_accounting.py`):
+    check `num_cached_tokens is not None` and carry `enable_prompt_tokens_details`
+    in usage tracking.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#9911
+  fix_commit: 4de0a9e58801bec758ff2d74776f8df8c4aa14a2
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 9891
+  url: https://github.com/vllm-project/vllm-ascend/issues/9891
+  labels:
+  - bug
+  - triaged
+  - llm-model
+  - deepseek
+  created_at: '2026-06-02T09:39:00Z'
+  closed_at: '2026-06-05T02:10:26Z'
+  asof_cutoff_utc: '2026-06-02T09:39:00Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 85b678c47589
+  root_cause_axis: runtime
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#9911
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/9911
+  fixing_pr_merged_at: '2026-06-05T02:10:24Z'
+  changed_files:
+  - tests/ut/patch/platform/test_patch_minimax_usage_accounting.py
+  - vllm_ascend/patch/platform/patch_minimax_usage_accounting.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=runtime; difficulty=medium; asof_cutoff_utc=2026-06-02T09:39:00Z

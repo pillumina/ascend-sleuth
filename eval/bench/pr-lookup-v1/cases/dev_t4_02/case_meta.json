@@ -1,0 +1,18 @@
+{
+  "case_id": "dev_t4_02",
+  "split": "dev",
+  "track": "T4a_unfixed_neg",
+  "domain": "runtime",
+  "hardware": "310P",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2026-10-25T03:13:07Z",
+  "target_tags": [
+    "v0.30.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t4_02/prompt.md",
+  "prompt_chars": 8297,
+  "redactions": [
+    "stripped spoiler section: #### Suggested fix"
+  ]
+}

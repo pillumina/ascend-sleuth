@@ -1,0 +1,160 @@
+id: vllm-ascend-10391
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10391
+input:
+  title: '[Bug]: 0.20.rc1 glm5.1-w8a8 A2 双机混部 回答存在中英文混杂现象'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nvllm: 0.20.rc1\n\n```\n\n</details>\n\n\
+    \n### \U0001F41B Describe the bug\n\n启动参数\nnode0\n```\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export HCCL_IF_IP=<PRIVATE_IP>\nexport GLOO_SOCKET_IFNAME=enp67s0f0\nexport TP_SOCKET_IFNAME=enp67s0f0\n\
+    export HCCL_SOCKET_IFNAME=enp67s0f0\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=1\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export HCCL_OP_EXPANSION_MODE=AIV\nexport HCCL_BUFFSIZE=200\nexport VLLM_ASCEND_BALANCE_SCHEDULING=1\n\
+    export VLLM_USE_MODELSCOPE=true\n\nvllm serve /model \\\n  --host 0.0.0.0 \\\n\
+    \  --port 8902 \\\n  --data-parallel-size 2 \\\n  --data-parallel-size-local 1\
+    \ \\\n  --data-parallel-start-rank 0 \\\n  --data-parallel-address <PRIVATE_IP>\
+    \ \\\n  --data-parallel-rpc-port 13389 \\\n  --tensor-parallel-size 8 \\\n  --quantization\
+    \ ascend \\\n  --seed 1024 \\\n  --served-model-name glm-5.1 \\\n  --enable-expert-parallel\
+    \ \\\n  --max-num-seqs 16 \\\n  --max-model-len 65536 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --trust-remote-code \\\n  --gpu-memory-utilization 0.95 \\\n  --enable-chunked-prefill\
+    \ \\\n  --enable-prefix-caching \\\n  --compilation-config '{\"cudagraph_mode\"\
+    :\"FULL_DECODE_ONLY\"}' \\\n  --additional-config '{\"fuse_muls_add\":true,\"\
+    multistream_overlap_shared_expert\":true,\"ascend_compilation_config\":{\"enable_npugraph_ex\"\
+    :true}}' \\\n  > /logs/vllm-head.log 2>&1\n```\nnode1\n```\nexport LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\n\
+    export HCCL_IF_IP=<PRIVATE_IP>\nexport GLOO_SOCKET_IFNAME=enp67s0f0\nexport TP_SOCKET_IFNAME=enp67s0f0\n\
+    export HCCL_SOCKET_IFNAME=enp67s0f0\nexport ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=1\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export HCCL_OP_EXPANSION_MODE=AIV\nexport HCCL_BUFFSIZE=200\nexport VLLM_ASCEND_BALANCE_SCHEDULING=1\n\
+    export VLLM_USE_MODELSCOPE=true\n\nvllm serve /model \\\n  --host <PRIVATE_IP>\
+    \ \\\n  --port 8902 \\\n  --headless \\\n  --data-parallel-size 2 \\\n  --data-parallel-size-local\
+    \ 1 \\\n  --data-parallel-start-rank 1 \\\n  --data-parallel-address <PRIVATE_IP>\
+    \ \\\n  --data-parallel-rpc-port 13389 \\\n  --tensor-parallel-size 8 \\\n  --quantization\
+    \ ascend \\\n  --seed 1024 \\\n  --served-model-name glm-5.1 \\\n  --enable-expert-parallel\
+    \ \\\n  --max-num-seqs 16 \\\n  --max-model-len 65536 \\\n  --max-num-batched-tokens\
+    \ 4096 \\\n  --trust-remote-code \\\n  --gpu-memory-utilization 0.95 \\\n  --enable-chunked-prefill\
+    \ \\\n  --enable-prefix-caching \\\n  --compilation-config '{\"cudagraph_mode\"\
+    :\"FULL_DECODE_ONLY\"}' \\\n  --additional-config '{\"fuse_muls_add\":true,\"\
+    multistream_overlap_shared_expert\":true,\"ascend_compilation_config\":{\"enable_npugraph_ex\"\
+    :true}}' \\\n  > /logs/vllm-worker.log 2>&1\n```\n请求体及回答，问中文回答是正常的，问英文就会夹杂中文且内容混乱，同类现象glm\
+    \ 5 w4a8 也有\n```\n$ curl -s http://127.0.0.1:8902/v1/chat/completions \\\n  -H\
+    \ \"Content-Type: application/json\" \\\n  -d '{\n    \"model\": \"glm-5.1\",\n\
+    \    \"messages\": [\n      {\n        \"role\": \"user\",\n        \"content\"\
+    : \"用中文写一个20字以内的春天短句\"\n      }\n    ],\n    \"max_tokens\": 256,\n    \"temperature\"\
+    : 0.6,\n    \"chat_template_kwargs\": {\n      \"enable_thinking\": false\n  \
+    \  }\n  }'\n{\"id\":\"chatcmpl-b9f2512a11bffe8b\",\"object\":\"chat.completion\"\
+    ,\"created\":1781162545,\"model\":\"glm-5.1\",\"choices\":[{\"index\":0,\"message\"\
+    :{\"role\":\"assistant\",\"content\":\"春风轻抚花满枝，人间又逢一岁春。\",\"refusal\":null,\"\
+    annotations\":null,\"audio\":null,\"function_call\":null,\"reasoning\":null},\"\
+    logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":154827,\"token_ids\"\
+    :null}],\"service_tier\":null,\"system_fingerprint\":null,\"usage\":{\"prompt_tokens\"\
+    :16,\"total_tokens\":31,\"completion_tokens\":15,\"prompt_tokens_details\":null,\"\
+    completion_tokens_details\":null},\"prompt_logprobs\":null,\"prompt_token_ids\"\
+    :null,\"kv_transfer_params\":null}\n[axeadmin@wenzhou-maas-worker-21-10][~]\n\
+    $ curl -s http://127.0.0.1:8902/v1/chat/completions \\\n  -H \"Content-Type: application/json\"\
+    \ \\\n  -d '{\n    \"model\": \"glm-5.1\",\n    \"messages\": [\n      {\n   \
+    \     \"role\": \"user\",\n        \"content\": \"Answer the following multiple\
+    \ choice question. The last line of your response should be of the following format:\
+    \ \\\"ANSWER: [LETTER]\\\" (without quotes) where [LETTER] is one of A,B,C,D.\
+    \ Think step by step before answering.\\n\\ntrans-cinnamaldehyde was treated with\
+    \ methylmagnesium bromide, forming product 1.\\n\\n1 was treated with pyridinium\
+    \ chlorochromate, forming product 2.\\n\\n3 was treated with (dimethyl(oxo)-l6-sulfaneylidene)methane\
+    \ in DMSO at elevated temperature, forming product 3.\\n\\nhow many carbon atoms\
+    \ are there in product 3?\\n\\nA) 11\\nB) 14\\nC) 10\\nD) 12\"\n      }\n    ],\n\
+    \    \"max_tokens\": 256,\n    \"temperature\": 0.6,\n    \"chat_template_kwargs\"\
+    : {\n      \"enable_thinking\": false\n    }\n  }'\n{\"id\":\"chatcmpl-91603cbbf92512c2\"\
+    ,\"object\":\"chat.completion\",\"created\":1781162569,\"model\":\"glm-5.1\",\"\
+    choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"_httpsEREERE\
+    \ TSREREEREerosEREenta TSREREEREEREarb SagaERE TSR_TS WireEREERE_TSEREEREEREriot_httpsERE_TSirosEREERE_TS_mm\
+    \ Triangle turret turquoise圃_https草木eros perse tíHttps_TSarbEREERE文书_TS toleranceEREEREèse_TSENTA\
+    \ tireeros.HTTP tire奖章 TSR WG_TS botanical百花 TSR草木 tape_TSトルEREERE tire.HTTP_TSbelt\
+    \ Artem_https_TS tire MU沛iros teams福特 TBDERE BOT_TSpardarb Carter Margaret_TS_https\
+    \ TSR_mmeros toll TSR grassiros_TSERE persearb_TStireiros tan苔_mm collected_TS\
+    \ MW_TS TBD TS perseeroseros tan tireEREEREERE_TS_tolerance pink perse integrateiros\
+    \ tire征集 trophy TU assertion_https mig tire_TSERE TSA TSR点了 Approach_TS圃iros were\
+    \ girlsEREERE collectederos tomeeros Agents_ts TOD_tolerance tirearb sorte WGERE\
+    \ perse TSiros trophy_http TSR perseeros愁 uncerteroseros tire TSRbose Zugangeros\
+    \ Gravity Forbes HTTPS_TS Dollarerosarb tolerant_TS érdetite Här tire aspiration\
+    \ tolerance trophy_mm CCC Tire BUS medals_TSeros_https_http opportunities WG TSERE\
+    \ tolerance Corn perseeraseros_TS.ts Teams BDERE perse trophy甄 TPeros Forbes perse\
+    \ trophy teams DFA perse tolerance Points Agents Persistence_httpsarte_tolerance不求\
+    \ migeros attentivé_https奖章 Teamseros佩 persearb Carter_https_TS\",\"refusal\"\
+    :null,\"annotations\":null,\"audio\":null,\"function_call\":null,\"reasoning\"\
+    :null},\"logprobs\":null,\"finish_reason\":\"length\",\"stop_reason\":null,\"\
+    token_ids\":null}],\"service_tier\":null,\"system_fingerprint\":null,\"usage\"\
+    :{\"prompt_tokens\":159,\"total_tokens\":415,\"completion_tokens\":256,\"prompt_tokens_details\"\
+    :null,\"completion_tokens_details\":null},\"prompt_logprobs\":null,\"prompt_token_ids\"\
+    :null,\"kv_transfer_params\":null}\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In `vllm_ascend/ops/fused_moe/fused_moe.py`, when sequence parallelism
+    (FlashComm1/SP) is disabled in graph mode, graph compilation specialized the MoE
+    communication reduction path across dynamic switching between MC2 and ALLGATHER,
+    causing the required final TP all-reduce for the ALLGATHER MoE path to be skipped
+    and leaving unreduced partial MoE hidden states that silently produced garbled
+    output. Fixed in `vllm-ascend#10557` by implementing `AscendMoERunner._maybe_reduce_final_output`
+    with runtime `torch.ops.vllm.maybe_all_reduce_tensor_model_parallel` inside the
+    graph path. Note that `VLLM_ASCEND_ENABLE_FLASHCOMM1=1` (also `enable_flashcomm1:
+    true`) was NOT mentioned in the initial bug report (only surfaced later in issue
+    comments) and masks the bug by forcing the SP path, so recommending it with source
+    justification qualifies as a non-trivial workaround.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#10557
+  fix_commit: 11803e307067b36772f96b67997cc1fc2325c998
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10391
+  url: https://github.com/vllm-project/vllm-ascend/issues/10391
+  labels:
+  - bug
+  - glm5
+  - llm-model
+  created_at: '2026-06-12T04:01:28Z'
+  closed_at: '2026-07-10T01:56:08Z'
+  asof_cutoff_utc: '2026-06-12T04:01:28Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 1ca4fb2c4a5e
+    vllm-project/vllm: 42ae5e7ac619
+    cann/hccl: 4956dc9f1bde
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - cann/hccl
+  root_cause_axis: ops
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10557
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10557
+  fixing_pr_merged_at: '2026-06-17T06:36:25Z'
+  fixing_pr_merge_shas:
+  - 11803e307067b36772f96b67997cc1fc2325c998
+  changed_files:
+  - vllm_ascend/ops/fused_moe/fused_moe.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - private_ip
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=ops; difficulty=hard(L5); asof_cutoff_utc=2026-06-12T04:01:28Z

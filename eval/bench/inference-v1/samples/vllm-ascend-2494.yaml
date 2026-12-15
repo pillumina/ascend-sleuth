@@ -1,0 +1,110 @@
+id: vllm-ascend-2494
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/2494
+input:
+  title: '[Doc]: 910B3 v0.10.0rc1   Qwen3-30B使用PD分离双机部署，进行ais_bench进行测试出现卡停现象，同时P、D服务都没有出现报错提示'
+  body: "### \U0001F4DA The doc issue\n\nP节点拉起服务命令:\nexport VLLM_LOG_LEVEL=ERROR\n\
+    export VLLM_LOG_TO_STDOUT=0\nexport VLLM_CONFIGURE_LOGGING=0\nexport export ASCEND_RT_VISIBLE_DEVICES=6,7\n\
+    export HCCL_IF_IP=7.150.11.32\nexport GLOO_SOCKET_IFNAME=\"enp67s0f5\"\nexport\
+    \ TP_SOCKET_IFNAME=\"enp67s0f5\"\nexport HCCL_SOCKET_IFNAME=\"enp67s0f5\"\nexport\
+    \ DISAGGREGATED_PREFILL_RANK_TABLE_PATH=/vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1/ranktable.json\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=100\nexport VLLM_USE_V1=1\n\
+    vllm serve /disk1/liangliang/qwen3-30b-a3b \\\n  --host 0.0.0.0 \\\n  --port 13701\
+    \ \\\n  --tensor-parallel-size 2 \\\n  --no-enable-prefix-caching \\\n  --seed\
+    \ 1024 \\\n  --served-model-name qwen-moe \\\n  --max-model-len 6144  \\\n  --max-num-batched-tokens\
+    \ 6144  \\\n  --trust-remote-code \\\n  --enable-expert-parallel \\\n  --gpu-memory-utilization\
+    \ 0.9  \\\n  --kv-transfer-config  \\\n  '{\"kv_connector\": \"LLMDataDistCMgrConnector\"\
+    ,\n  \"kv_buffer_device\": \"npu\",\n  \"kv_role\": \"kv_producer\",\n  \"kv_parallel_size\"\
+    : 2,\n  \"kv_port\": \"20001\",\n  \"engine_id\": \"0\",\n  \"kv_connector_module_path\"\
+    : \"vllm_ascend.distributed.llmdatadist_c_mgr_connector\"\n  }'  \\\n  --additional-config\
+    \ \\\n  '{\"torchair_graph_config\": {\"enabled\":false, \"enable_multistream_shared_expert\"\
+    :false}, \"expert_tensor_parallel_size\": 2,  \"ascend_scheduler_config\":{\"\
+    enabled\":true, \"enable_chunked_prefill\":false}}'\nD节点拉起服务命令：\nexport VLLM_LOG_LEVEL=ERROR\n\
+    export VLLM_LOG_TO_STDOUT=0\nexport VLLM_CONFIGURE_LOGGING=0\nexport export ASCEND_RT_VISIBLE_DEVICES=3,4\n\
+    export GLOO_SOCKET_IFNAME=\"enp67s0f5\"\nexport TP_SOCKET_IFNAME=\"enp67s0f5\"\
+    \nexport HCCL_SOCKET_IFNAME=\"enp67s0f5\"\nexport HCCL_IF_IP=7.150.14.181\nexport\
+    \ DISAGGREGATED_PREFILL_RANK_TABLE_PATH=/vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1/ranktable.json\n\
+    export OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=100\nexport VLLM_USE_V1=1\n\
+    vllm serve /disk1/liangliang/qwen3-30b-a3b  \\\n  --host 0.0.0.0 \\\n  --port\
+    \ 13701 \\\n  --tensor-parallel-size 2 \\\n  --no-enable-prefix-caching \\\n \
+    \ --seed 1024 \\\n  --served-model-name qwen-moe \\\n  --max-model-len 6144  \\\
+    \n  --max-num-batched-tokens 6144  \\\n  --trust-remote-code \\\n  --enable-expert-parallel\
+    \ \\\n  --gpu-memory-utilization 0.9  \\\n  --kv-transfer-config  \\\n  '{\"kv_connector\"\
+    : \"LLMDataDistCMgrConnector\",\n  \"kv_buffer_device\": \"npu\",\n  \"kv_role\"\
+    : \"kv_consumer\",\n  \"kv_parallel_size\": 2,\n  \"kv_port\": \"20001\",\n  \"\
+    engine_id\": \"0\",\n  \"kv_connector_module_path\": \"vllm_ascend.distributed.llmdatadist_c_mgr_connector\"\
+    \n  }'  \\\n  --additional-config \\\n  '{\"torchair_graph_config\": {\"enabled\"\
+    :false, \"enable_multistream_shared_expert\":false}, \"expert_tensor_parallel_size\"\
+    : 2, \"ascend_scheduler_config\":{\"enabled\":true, \"enable_chunked_prefill\"\
+    :false}}'\nproxy执行命令：\ncd /vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1\n\
+    python load_balance_proxy_server_example.py --host 7.150.11.32 --port 2026 --prefiller-hosts\
+    \ 7.150.11.32 --prefiller-port 13701 --decoder-hosts 7.150.14.181 --decoder-ports\
+    \ 13701\n\n### Suggest a potential alternative/fix\n\n_No response_\n\n这个初步定位是因为P节点KVcache使用完没有释放导致后续的请求无法响应卡住的情况"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In vLLM MultiprocExecutor, KVOutputAggregator(world_size) initializes
+    _send_remaining_count[req_id] = world_size (2 for TP=2) and only reports finished_sending
+    to free Prefill KV blocks once every TP worker reports completion. In vllm_ascend/distributed/llmdatadist_c_mgr_connector.py,
+    each Prefill TP rank binds its own ZMQ port (base_port + local_dp_rank * tp_size
+    + tp_rank), but LLMDataDistCMgrConnectorScheduler only passes Prefill TP0 remote_port
+    in kv_transfer_params and every Decode TP rank in _read_blocks() calls send_finish_to_remote(remote_ip,
+    remote_port, request_id) solely to TP0. Thus only Prefill TP0 adds req_id to finished_reqs
+    while TP1+ never receives ReqForFinished, KVOutputAggregator never reaches zero,
+    Prefill KV blocks leak permanently, and serving hangs once Prefill KV fills. Fixed
+    by PR #2718 sending ReqForFinished from each Decode TP rank to its corresponding
+    Prefill TP ports and recording finished_reqs directly on each Prefill rank.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#2718
+  fix_commit: 5691104249bbee7648e8cfc1466a96c092a8d76d
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 2494
+  url: https://github.com/vllm-project/vllm-ascend/issues/2494
+  labels: []
+  created_at: '2025-08-22T09:36:07Z'
+  closed_at: '2025-10-15T03:31:35Z'
+  asof_cutoff_utc: '2025-08-22T09:36:07Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 3629bc4431d3
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#2718
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/2718
+  fixing_pr_merged_at: '2025-09-11T03:37:41Z'
+  fixing_pr_merge_shas:
+  - 5691104249bbee7648e8cfc1466a96c092a8d76d
+  changed_files:
+  - .github/workflows/vllm_ascend_test_pd.yaml
+  - examples/disaggregated_prefill_v1/README.md
+  - vllm_ascend/distributed/llmdatadist_c_mgr_connector.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L4); asof_cutoff_utc=2025-08-22T09:36:07Z

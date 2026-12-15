@@ -1,0 +1,17 @@
+{
+  "case_id": "dev_t2_02",
+  "split": "dev",
+  "track": "T2_preflight_audit",
+  "domain": "dist",
+  "hardware": "A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t2_02/prompt.md",
+  "prompt_chars": 1014,
+  "redactions": []
+}

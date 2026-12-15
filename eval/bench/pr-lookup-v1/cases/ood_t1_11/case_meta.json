@@ -1,0 +1,16 @@
+{
+  "case_id": "ood_t1_11",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A2",
+  "symptom_type": "startup_crash",
+  "asof_cutoff_utc": "2025-05-19T09:46:59Z",
+  "target_tags": [
+    "v0.8.5rc1"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/ood_t1_11/prompt.md",
+  "prompt_chars": 56383,
+  "redactions": []
+}

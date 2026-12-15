@@ -1,0 +1,141 @@
+id: vllm-ascend-5375
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/5375
+input:
+  title: '[Bug]: run test case in local failed: moe_expert_num = len(expert_map) TypeError:
+    object of type ''NoneType'' has no len()'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\ncode of v0.13.0\n```\n\n</details>\n\n\
+    \n### \U0001F41B Describe the bug\n\npytest -sv tests/e2e/singlecard/spec_decode_v1/test_v1_mtp_correctness.py::test_mtp1_correctness_eager\n\
+    \n(Worker_EP0 pid=168807)\n(Worker_EP0 pid=168807) INFO 12-25 12:19:14 [model_runner_v1.py:2224]\
+    \ Loading model weights took 11.2871 GB\n WorkerProc hit an exception.\n Traceback\
+    \ (most recent call last):\n   File \"/mnt/code/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 819, in worker_busy_loop\n     output = func(*args, **kwargs)\n       \
+    \       ^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n     return func(*args, **kwargs)\n         \
+    \   ^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/worker/worker.py\"\
+    , line 254, in determine_available_memory\n     self.model_runner.profile_run()\n\
+    \   File \"/mnt/code/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\", line\
+    \ 2194, in profile_run\n     self._dummy_run(mc2_tokens_capacity,\n   File \"\
+    /usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py\"\
+    , line 120, in decorate_context\n     return func(*args, **kwargs)\n         \
+    \   ^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2140, in _dummy_run\n     hidden_states = self._generate_dummy_run_hidden_states(\n\
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 1923, in _generate_dummy_run_hidden_states\n     hidden_states = self.model(input_ids=input_ids,\n\
+    \                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n     return self._call_impl(*args, **kwargs)\n\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n     return forward_call(*args, **kwargs)\n      \
+    \      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/model_executor/models/deepseek_v2.py\"\
+    , line 1470, in forward\n     hidden_states = self.model(\n                  \
+    \   ^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/compilation/decorators.py\", line\
+    \ 372, in __call__\n     return self.forward(*args, **kwargs)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \   File \"/mnt/code/vllm-ascend/vllm_ascend/patch/worker/patch_deepseek.py\"\
+    , line 47, in forward\n     hidden_states, residual = layer(positions, hidden_states,\
+    \ residual,\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n     return self._call_impl(*args, **kwargs)\n\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n     return forward_call(*args, **kwargs)\n      \
+    \      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/model_executor/models/deepseek_v2.py\"\
+    , line 1227, in forward\n     hidden_states = self.mlp(hidden_states)\n      \
+    \               ^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n     return self._call_impl(*args, **kwargs)\n\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n     return forward_call(*args, **kwargs)\n      \
+    \      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/model_executor/models/deepseek_v2.py\"\
+    , line 356, in forward\n     fused_moe_out = self.experts(\n                 \
+    \    ^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1773, in _wrapped_call_impl\n     return self._call_impl(*args, **kwargs)\n\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py\"\
+    , line 1784, in _call_impl\n     return forward_call(*args, **kwargs)\n      \
+    \      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 457, in forward\n     shared_out, fused_out = AscendFusedMoE.forward(\n\
+    \                             ^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/model_executor/custom_op.py\"\
+    , line 47, in forward\n     return self._forward_method(*args, **kwargs)\n   \
+    \         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/model_executor/custom_op.py\"\
+    , line 82, in forward_oot\n     return self.forward_native(*args, **kwargs)\n\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm/vllm/model_executor/layers/fused_moe/layer.py\"\
+    , line 1731, in forward_native\n     shared_output, fused_output = torch.ops.vllm.moe_forward_shared(\n\
+    \                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File\
+    \ \"/usr/local/python3.11.13/lib/python3.11/site-packages/torch/_ops.py\", line\
+    \ 1243, in __call__\n     return self._op(*args, **kwargs)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \   File \"/mnt/code/vllm/vllm/model_executor/layers/fused_moe/layer.py\", line\
+    \ 2118, in moe_forward_shared\n     return self.forward_impl(hidden_states, router_logits)\n\
+    \            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 481, in forward_impl\n     fused_output = AscendFusedMoE.forward_impl(\n\
+    \                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 367, in forward_impl\n     final_hidden_states = self.quant_method.apply(\n\
+    \                           ^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/fused_moe.py\"\
+    , line 124, in apply\n     return moe_comm_method.fused_experts(\n           \
+    \ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/moe_comm_method.py\"\
+    , line 121, in fused_experts\n     results = self.token_dispatcher.token_dispatch(\n\
+    \               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/token_dispatcher.py\"\
+    , line 198, in token_dispatch\n     kwargs_mc2 = self.get_dispatch_mc2_kwargs(hidden_states,\
+    \ topk_weights,\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \   File \"/mnt/code/vllm-ascend/vllm_ascend/ops/fused_moe/token_dispatcher.py\"\
+    , line 144, in get_dispatch_mc2_kwargs\n     moe_expert_num = len(expert_map)\n\
+    \                      ^^^^^^^^^^^^^^^\n TypeError: object of type 'NoneType'\
+    \ has no len()"
+  title_spoiler_risk: true
+expected:
+  resolution: 'Running DeepSeek MTP with tensor_parallel_size=1 and enable_expert_parallel=True
+    (ep_size=1) yields expert_map=None from vllm determine_expert_map. In vllm_ascend/ascend_forward_context.py:select_moe_comm_method(),
+    A3 skips the world_size==1 guard and selects MoECommType.MC2 instead of ALLGATHER,
+    crashing inside TokenDispatcherWithMC2.get_dispatch_mc2_kwargs() on len(expert_map).
+    Fixed in PR #5388 by falling back to ALLGATHER when get_ep_group().world_size
+    == 1.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#5388
+  fix_commit: 09390eaf32aa0113056c03c935f2311b939faa89
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 5375
+  url: https://github.com/vllm-project/vllm-ascend/issues/5375
+  labels: []
+  created_at: '2025-12-25T13:13:09Z'
+  closed_at: '2025-12-26T12:26:23Z'
+  asof_cutoff_utc: '2025-12-25T13:13:09Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 59f11dd1cbce
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: dist
+  difficulty: hard
+  difficulty_level: 4
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5388
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/5388
+  fixing_pr_merged_at: '2025-12-26T08:45:46Z'
+  fixing_pr_merge_shas:
+  - 09390eaf32aa0113056c03c935f2311b939faa89
+  changed_files:
+  - vllm_ascend/ascend_forward_context.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=dist; difficulty=hard(L4); asof_cutoff_utc=2025-12-25T13:13:09Z

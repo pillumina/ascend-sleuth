@@ -1,0 +1,195 @@
+id: vllm-ascend-8463
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/8463
+input:
+  title: '[Bug]:  The inference result of the gptoss-120b model is incorrect on vllm-ascend0.17.0.rc1.'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.9.0+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (x86_64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\nClang version: 15.0.7\n\
+    CMake version: version 4.3.1\nLibc version: glibc-2.35\n\nPython version: 3.11.14\
+    \ (main, Feb 26 2026, 04:48:50) [GCC 11.4.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.15.0-89-generic-x86_64-with-glibc2.35\n\nCPU:\nArchitecture:       \
+    \                x86_64\nCPU op-mode(s):                     32-bit, 64-bit\n\
+    Address sizes:                      46 bits physical, 57 bits virtual\nByte Order:\
+    \                         Little Endian\nCPU(s):                             192\n\
+    On-line CPU(s) list:                0-89\nOff-line CPU(s) list:              \
+    \ 90-191\nVendor ID:                          GenuineIntel\nModel name:      \
+    \                   Intel(R) Xeon(R) Platinum 8468\nCPU family:              \
+    \           6\nModel:                              143\nThread(s) per core:  \
+    \               2\nCore(s) per socket:                 48\nSocket(s):        \
+    \                  2\nStepping:                           8\nFrequency boost:\
+    \                    enabled\nCPU max MHz:                        2101.0000\n\
+    CPU min MHz:                        800.0000\nBogoMIPS:                      \
+    \     4200.00\nFlags:                              fpu vme de pse tsc msr pae\
+    \ mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2\
+    \ ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs\
+    \ bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni\
+    \ pclmulqdq dtes64 ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid dca\
+    \ sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand\
+    \ lahf_lm abm 3dnowprefetch cpuid_fault epb cat_l3 cat_l2 cdp_l3 invpcid_single\
+    \ intel_ppin cdp_l2 ssbd mba ibrs ibpb stibp ibrs_enhanced tpr_shadow vnmi flexpriority\
+    \ ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a\
+    \ avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb intel_pt avx512cd\
+    \ sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc\
+    \ cqm_mbm_total cqm_mbm_local split_lock_detect avx_vnni avx512_bf16 wbnoinvd\
+    \ dtherm ida arat pln pts avx512vbmi umip pku ospke waitpkg avx512_vbmi2 gfni\
+    \ vaes vpclmulqdq avx512_vnni avx512_bitalg tme avx512_vpopcntdq la57 rdpid bus_lock_detect\
+    \ cldemote movdiri movdir64b enqcmd fsrm md_clear serialize tsxldtrk pconfig arch_lbr\
+    \ amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities\nVirtualization:\
+    \                     VT-x\nL1d cache:                          4.5 MiB (96 instances)\n\
+    L1i cache:                          3 MiB (96 instances)\nL2 cache:          \
+    \                 192 MiB (96 instances)\nL3 cache:                          \
+    \ 210 MiB (2 instances)\nNUMA node(s):                       2\nNUMA node0 CPU(s):\
+    \                  0-47,96-143\nNUMA node1 CPU(s):                  48-95,144-191\n\
+    Vulnerability Gather data sampling: Not affected\nVulnerability Itlb multihit:\
+    \        Not affected\nVulnerability L1tf:                 Not affected\nVulnerability\
+    \ Mds:                  Not affected\nVulnerability Meltdown:             Not\
+    \ affected\nVulnerability Mmio stale data:      Not affected\nVulnerability Retbleed:\
+    \             Not affected\nVulnerability Spec rstack overflow: Not affected\n\
+    Vulnerability Spec store bypass:    Mitigation; Speculative Store Bypass disabled\
+    \ via prctl and seccomp\nVulnerability Spectre v1:           Mitigation; usercopy/swapgs\
+    \ barriers and __user pointer sanitization\nVulnerability Spectre v2:        \
+    \   Mitigation; Enhanced IBRS, IBPB conditional, RSB filling, PBRSB-eIBRS SW sequence\n\
+    Vulnerability Srbds:                Not affected\nVulnerability Tsx async abort:\
+    \      Not affected\n\nVersions of relevant libraries:\n[pip3] numpy==1.26.4\n\
+    [pip3] pyzmq==27.1.0\n[pip3] steprpc==0.2.6.dev5+torch2.9.0\n[pip3] torch==2.9.0+cpu\n\
+    [pip3] torch_npu==2.9.0\n[pip3] torchaudio==2.9.0+cpu\n[pip3] torchvision==0.24.0+cpu\n\
+    [pip3] transformers==4.57.6\n[pip3] triton-ascend==3.2.0\n[conda] Could not collect\n\
+    vLLM Version: 0.17.0\nvLLM Ascend Version: 0.17.0rc2.dev2+g9d8daae75.d20260405\
+    \ (git sha: 9d8daae75, date: 20260405)\n\nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ASCEND_TOOLKIT_ENV_SET=true\nATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ASCEND_WORK_PATH=/mnt/host0/ws-117d8765531fe87e-jlaunch-qj45r-cfcd2084\nASCEND_VISIBLE_DEVICES=8,9,10,11,12,13,14,15\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nASCEND_RUNTIME_OPTIONS=\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_NNAL_ENV_SET=true\n\
+    ASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-8.5.1\nASCEND_PROCESS_LOG_PATH=/mnt/host0/ws-117d8765531fe87e-jlaunch-qj45r-cfcd2084\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-8.5.1/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/cann-8.5.1/tools/aml/lib64:/usr/local/Ascend/cann-8.5.1/tools/aml/lib64/plugin:/usr/local/Ascend/cann-8.5.1/lib64:/usr/local/Ascend/cann-8.5.1/lib64/plugin/opskernel:/usr/local/Ascend/cann-8.5.1/lib64/plugin/nnengine:/usr/local/Ascend/cann-8.5.1/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:/usr/local/python3.11.14/lib::/usr/local/lib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-8.5.1\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-8.5.1\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.0.rc1.2               Version: 25.0.rc1.2.sph001                \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 8     910B2C              | OK            | 91.4        36                0\
+    \    / 0             |\n| 0                         | 0000:59:00.0  | 0      \
+    \     0    / 0          62405/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 9     910B2C              | OK            | 92.1        35                0\
+    \    / 0             |\n| 0                         | 0000:18:00.0  | 0      \
+    \     0    / 0          62400/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 10    910B2C              | OK            | 87.3        34                0\
+    \    / 0             |\n| 0                         | 0000:48:00.0  | 0      \
+    \     0    / 0          62398/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 11    910B2C              | OK            | 88.6        35                0\
+    \    / 0             |\n| 0                         | 0000:38:00.0  | 0      \
+    \     0    / 0          62398/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 12    910B2C              | OK            | 89.2        34                0\
+    \    / 0             |\n| 0                         | 0000:D9:00.0  | 0      \
+    \     0    / 0          62399/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 13    910B2C              | OK            | 100.1       36                0\
+    \    / 0             |\n| 0                         | 0000:98:00.0  | 0      \
+    \     0    / 0          62399/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 14    910B2C              | OK            | 86.8        34                0\
+    \    / 0             |\n| 0                         | 0000:B9:00.0  | 0      \
+    \     0    / 0          62397/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 15    910B2C              | OK            | 95.0        37                0\
+    \    / 0             |\n| 0                         | 0000:C9:00.0  | 0      \
+    \     0    / 0          62399/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | 8       0                 | 379           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 9       0                 | 387           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 10      0                 | 413           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 11      0                 | 493           | VLLMWorker_TP            | 59036\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 12      0                 | 533           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 13      0                 | 595           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 14      0                 | 650           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 15      0                 | 687           | VLLMWorker_TP            | 59035\
+    \                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=8.5.1\ninnerversion=V100R001C25SPC002B220\n\
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]\n\
+    arch=x86_64\nos=linux\npath=/usr/local/Ascend/cann-8.5.1\n```\n\n</details>\n\n\
+    \n### \U0001F41B Describe the bug\n\nStep1： run the following code：export VLLM_USE_V1=1\n\
+    export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7\nexport VLLM_ASCEND_ENABLE_NZ=0\n\
+    \nvllm serve /mnt/hw910test-jfs/models/gpt-oss-120b-BF16 \\\n   --served-model-name\
+    \ gpt-oss-120b-bf16 \\\n   --gpu-memory-utilization 0.95 \\\n   --port 9998 \\\
+    \n   --tensor-parallel-size 8 \\\n   --max-model-len 16384 \\\n   --enforce-eager\n\
+    \nRequest：\ncurl http://localhost:9998/v1/completions  -H \"Content-Type: application/json\"\
+    \   -d '{\"model\":\"gpt-oss-120b-bf16\", \"prompt\":\"你是谁\", \"temperature\"\
+    :0.0, \"max_tokens\":50, \"top_p\":0.9 }' }'\n\nResponse：\n{\"id\":\"cmpl-84a6a5eaf8ae3cfb\"\
+    ,\"object\":\"text_completion\",\"created\":1776684091,\"model\":\"gpt-oss-120b-bf16\"\
+    ,\"choices\":[{\"index\":0,\"text\":\" fracture soli Silk grandfather Vic Clip\
+    \ patches Bound Babe manoe SequZEN SSIepy aboveUP pragmatic distributors Amp Weis\
+    \ delegation propagated visibility taped organising tril Reconstruction improakker\
+    \ record pigquil accurate unob tack periods Recording aest Emb routers Vari mobility\
+    \ Fid competitortsi collectively extr diffuse ent propagated\",\"logprobs\":null,\"\
+    finish_reason\":\"length\",\"stop_reason\":null,\"token_ids\":null,\"prompt_logprobs\"\
+    :null,\"prompt_token_ids\":null}],\"service_tier\":null,\"system_fingerprint\"\
+    :null,\"usage\":{\"prompt_tokens\":2,\"total_tokens\":52,\"completion_tokens\"\
+    :50,\"cached_tokens\":0,\"prompt_tokens_details\":null},\"kv_transfer_params\"\
+    :null}"
+  title_spoiler_risk: false
+expected:
+  resolution: 'GPTOSS-120B produced incorrect inference outputs on v0.17.0rc1 because
+    upstream vLLM changed MoE `activation` from a plain string (`''swigluoai''`) to
+    a `MoEActivation` enum, causing string-equality checks in `unquant_apply_mlp`
+    to miss the GPTOSS activation branch silently. Fixed in vllm-project/vllm-ascend#8465
+    (`vllm_ascend/ops/fused_moe/moe_mlp.py`): handle enum-based `MoEActivation` values
+    in `unquant_apply_mlp`.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#8465
+  fix_commit: 756029b50dcce61d82d08291ae8dc5f9f88b2cba
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8463
+  url: https://github.com/vllm-project/vllm-ascend/issues/8463
+  labels:
+  - bug
+  created_at: '2026-04-20T11:34:36Z'
+  closed_at: '2026-04-21T00:59:15Z'
+  asof_cutoff_utc: '2026-04-20T11:34:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 5cea63796d9b
+  root_cause_axis: ops
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8465
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/8465
+  fixing_pr_merged_at: '2026-04-21T00:59:14Z'
+  changed_files:
+  - vllm_ascend/ops/fused_moe/moe_mlp.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=ops; difficulty=routine; asof_cutoff_utc=2026-04-20T11:34:36Z

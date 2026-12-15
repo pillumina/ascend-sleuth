@@ -1,0 +1,46 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_16",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "model",
+  "hardware": "A2",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-03-20T02:51:18Z",
+  "target_tags": [
+    "v0.16.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 7148,
+      "sha": "fb0d6dd17552f1d77b68b5b52331c0911a872e73",
+      "merged_at_utc": "2026-03-12T06:51:12Z",
+      "subject": "[main][bugfix] Fixed the problem of speculative decoding in FULL mode (#7148)",
+      "lag_days": 7.8
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#7148": {
+      "v0.16.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.16.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "multimodal_vl",
+    "spec_decode"
+  ],
+  "summary": "Qwen2.5-VL-7B 多模态启用 Eagle3 投机推理报错",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#7494",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/7494",
+    "issue_created_at_utc": "2026-03-20T02:51:18Z",
+    "redactions": []
+  }
+}

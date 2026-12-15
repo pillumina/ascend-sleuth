@@ -1,0 +1,431 @@
+id: vllm-ascend-13639
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/13639
+input:
+  title: '[Bug]: Speculative decoding hangs in FullGraph mode (MRV2)'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.10.0+cpu\nIs debug build: False\n\nOS: Ubuntu 24.04.4 LTS (aarch64)\n\
+    GCC version: (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nClang version: 15.0.7\n\
+    CMake version: version 4.4.0\nLibc version: glibc-2.39\n\nPython version: 3.11.10\
+    \ (main, Jul 18 2026, 00:39:46) [GCC 13.3.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.10.0-295.0.0.198.oe2203sp4.aarch64-aarch64-with-glibc2.39\n\nCPU:\n\
+    Architecture:                       aarch64\nCPU op-mode(s):                 \
+    \    64-bit\nByte Order:                         Little Endian\nCPU(s):      \
+    \                       384\nOn-line CPU(s) list:                0-383\nVendor\
+    \ ID:                          HiSilicon\nBIOS Vendor ID:                    \
+    \ HiSilicon\nModel name:                         -\nBIOS Model name:         \
+    \           Kunpeng 920 5250Y To be filled by O.E.M. CPU @ 2.0GHz\nBIOS CPU family:\
+    \                    280\nModel:                              0\nThread(s) per\
+    \ core:                 2\nCore(s) per socket:                 48\nSocket(s):\
+    \                          4\nStepping:                           0x0\nFrequency\
+    \ boost:                    disabled\nCPU(s) scaling MHz:                 100%\n\
+    CPU max MHz:                        2000.0000\nCPU min MHz:                  \
+    \      1200.0000\nBogoMIPS:                           200.00\nFlags:         \
+    \                     fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp\
+    \ asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve\
+    \ asimdfhm dit uscat ilrcpc flagm ssbs sb dcpodp sve2 sveaes svepmull svebitperm\
+    \ svesha3 svesm4 flagm2 frint svei8mm svebf16 i8mm bf16 dgh rng ecv\nL1d cache:\
+    \                          12 MiB (192 instances)\nL1i cache:                \
+    \          24 MiB (192 instances)\nL2 cache:                           192 MiB\
+    \ (192 instances)\nL3 cache:                           336 MiB (8 instances)\n\
+    NUMA node(s):                       8\nNUMA node0 CPU(s):                  0-47\n\
+    NUMA node1 CPU(s):                  48-95\nNUMA node2 CPU(s):                \
+    \  96-143\nNUMA node3 CPU(s):                  144-191\nNUMA node4 CPU(s):   \
+    \               192-239\nNUMA node5 CPU(s):                  240-287\nNUMA node6\
+    \ CPU(s):                  288-335\nNUMA node7 CPU(s):                  336-383\n\
+    Vulnerability Gather data sampling: Not affected\nVulnerability Itlb multihit:\
+    \        Not affected\nVulnerability L1tf:                 Not affected\nVulnerability\
+    \ Mds:                  Not affected\nVulnerability Meltdown:             Not\
+    \ affected\nVulnerability Mmio stale data:      Not affected\nVulnerability Retbleed:\
+    \             Not affected\nVulnerability Spec rstack overflow: Not affected\n\
+    Vulnerability Spec store bypass:    Not affected\nVulnerability Spectre v1:  \
+    \         Mitigation; __user pointer sanitization\nVulnerability Spectre v2: \
+    \          Mitigation; CSV2, but not BHB\nVulnerability Srbds:               \
+    \ Not affected\nVulnerability Tsx async abort:      Not affected\n\nVersions of\
+    \ relevant libraries:\n[pip3] mypy==2.3.0\n[pip3] mypy_extensions==1.1.0\n[pip3]\
+    \ numpy==2.2.6\n[pip3] pyzmq==27.1.0\n[pip3] torch==2.10.0\n[pip3] torch_npu==2.10.0.post2\n\
+    [pip3] torchaudio==2.10.0\n[pip3] torchvision==0.25.0\n[pip3] transformers==5.14.1\n\
+    [conda] Could not collect\nvLLM Version: 0.23.1rc1.dev1451+gd02df748b.d20260803\
+    \ (git sha: d02df748b, date: 20260803)\nvLLM Ascend Version: 0.19.1rc2.dev1341+g97f72b814.d20260803\
+    \ (git sha: 97f72b814, date: 20260803)\n\nENV Variables:\nATB_OPSRUNNER_KERNEL_CACHE_TILING_SIZE=10240\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_OPSRUNNER_SETUP_CACHE_ENABLE=1\nATB_WORKSPACE_MEM_ALLOC_GLOBAL=0\nATB_DEVICE_TILING_BUFFER_BLOCK_NUM=32\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.1.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.1.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64/common/:/usr/local/Ascend/driver/lib64/driver/:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_0/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling/lib/linux/:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/lib::/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/devlib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.1.0\nATB_OPSRUNNER_KERNEL_CACHE_TYPE=3\n\
+    ATB_RUNNER_POOL_SIZE=64\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\nASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0\n\
+    ATB_MATMUL_SHUFFLE_K_ENABLE=1\nATB_LAUNCH_KERNEL_WITH_TILING=1\nATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\n\
+    ATB_HOST_TILING_BUFFER_BLOCK_NUM=128\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\nVLLM_DISABLE_SHARED_EXPERTS_STREAM=1\n\
+    PYTORCH_NVML_BASED_CUDA_CHECK=1\nTORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.3.rc1                 Version: 25.3.rc1                         \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip  Phy-ID              | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     Ascend910           | OK            | 162.0       41                0\
+    \    / 0             |\n| 0     0                   | 0000:9D:00.0  | 0      \
+    \     0    / 0          3175 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 0     Ascend910           | OK            | -           41                0\
+    \    / 0             |\n| 1     1                   | 0000:9F:00.0  | 0      \
+    \     0    / 0          2884 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     Ascend910           | OK            | 163.2       41                0\
+    \    / 0             |\n| 0     2                   | 0000:99:00.0  | 0      \
+    \     0    / 0          3173 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 1     Ascend910           | OK            | -           40                0\
+    \    / 0             |\n| 1     3                   | 0000:9B:00.0  | 0      \
+    \     0    / 0          2882 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     Ascend910           | OK            | 159.3       42                0\
+    \    / 0             |\n| 0     4                   | 0000:95:00.0  | 0      \
+    \     0    / 0          3169 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 2     Ascend910           | OK            | -           42                0\
+    \    / 0             |\n| 1     5                   | 0000:97:00.0  | 0      \
+    \     0    / 0          2886 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     Ascend910           | OK            | 167.0       40                0\
+    \    / 0             |\n| 0     6                   | 0000:91:00.0  | 0      \
+    \     0    / 0          61823/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 3     Ascend910           | OK            | -           43                0\
+    \    / 0             |\n| 1     7                   | 0000:93:00.0  | 0      \
+    \     0    / 0          2893 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     Ascend910           | OK            | 156.6       42                0\
+    \    / 0             |\n| 0     8                   | 0000:8D:00.0  | 0      \
+    \     0    / 0          3160 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 4     Ascend910           | OK            | -           42                0\
+    \    / 0             |\n| 1     9                   | 0000:8F:00.0  | 0      \
+    \     0    / 0          2894 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     Ascend910           | OK            | 162.0       41                0\
+    \    / 0             |\n| 0     10                  | 0000:89:00.0  | 0      \
+    \     0    / 0          3142 / 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 5     Ascend910           | OK            | -           41                0\
+    \    / 0             |\n| 1     11                  | 0000:8B:00.0  | 0      \
+    \     0    / 0          2895 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     Ascend910           | OK            | 163.0       42                0\
+    \    / 0             |\n| 0     12                  | 0000:85:00.0  | 0      \
+    \     0    / 0          60875/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 6     Ascend910           | OK            | -           44                0\
+    \    / 0             |\n| 1     13                  | 0000:87:00.0  | 0      \
+    \     0    / 0          60586/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     Ascend910           | OK            | 158.5       42                0\
+    \    / 0             |\n| 0     14                  | 0000:81:00.0  | 0      \
+    \     0    / 0          60881/ 65536         |\n+------------------------------------------------------------------------------------------------+\n\
+    | 7     Ascend910           | OK            | -           42                0\
+    \    / 0             |\n| 1     15                  | 0000:83:00.0  | 0      \
+    \     0    / 0          60618/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 0                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 1                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 2                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | 3       0                 | 811032        |                          | 58716\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 4                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | No running processes found in NPU 5                                        \
+    \                    |\n+===========================+===============+====================================================+\n\
+    | 6       0                 | 2164668       |                          | 57759\
+    \                   |\n| 6       1                 | 2185805       |         \
+    \                 | 57759                   |\n+===========================+===============+====================================================+\n\
+    | 7       0                 | 2164667       |                          | 57778\
+    \                   |\n| 7       1                 | 2185882       |         \
+    \                 | 57778                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.1.0\ninnerversion=V100R001C11SPC001B230\n\
+    compatible_version=[V100R001C15],[V100R001C21],[V100R001C23],[V100R001C10]\narch=aarch64\n\
+    os=linux\npath=/usr/local/Ascend/cann-9.1.0\n\n```\n\n</details>\n\n\n### \U0001F41B\
+    \ Describe the bug\n\n**The bug description:**\n\nThe bug occurs when we start\
+    \ a vllm server like:\n```\nWEIGHT_PATH=\"/mnt/a800_weight/MiniMax-M2.7-w8a8-QuaRot\"\
+    \nEAGLE_PATH=\"/mnt/a800_weight/MiniMax-M2.7-eagle-model-2\"\nnic_name=\"enp194s0f0\"\
+    \nlocal_ip=\"90.90.97.14\"\nexport VLLM_USE_V2_MODEL_RUNNER=1\nexport HCCL_OP_EXPANSION_MODE=\"\
+    AIV\"\nexport HCCL_IF_IP=$local_ip\nexport GLOO_SOCKET_IFNAME=$nic_name\nexport\
+    \ TP_SOCKET_IFNAME=$nic_name\nexport HCCL_SOCKET_IFNAME=$nic_name\nexport HCCL_BUFFSIZE=1200\n\
+    export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\nexport OMP_NUM_THREADS=1\n\
+    echo performance | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor\n\
+    sysctl -w vm.swappiness=0\nsysctl -w kernel.numa_balancing=0\nsysctl kernel.sched_migration_cost_ns=50000\n\
+    export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libjemalloc.so.2:$LD_PRELOAD\nexport\
+    \ TASK_QUEUE_ENABLE=1\nexport ASCEND_RT_VISIBLE_DEVICES=8,9,10,11,12,13,14,15\n\
+    vllm serve ${WEIGHT_PATH}/ \\\n    --served-model-name \"minimax\" \\\n    --host\
+    \ 0.0.0.0 \\\n    --port 7000 \\\n    --tensor-parallel-size 4 \\\n    --data-parallel-size\
+    \ 2 \\\n    --enable-expert-parallel \\\n    --max-num-seqs 128 \\\n    --safetensors-load-strategy\
+    \ 'prefetch' \\\n    --max-model-len 70000 \\\n    --max-num-batched-tokens 16384\
+    \ \\\n    --gpu-memory-utilization 0.8 \\\n    --trust-remote-code \\\n    --quantization\
+    \ ascend \\\n    --enable-auto-tool-choice \\\n    --tool-call-parser minimax_m2\
+    \ \\\n    --speculative_config '{\"method\": \"eagle3\", \"model\": \"'\"${EAGLE_PATH}\"\
+    '/\", \"num_speculative_tokens\": 3}' \\    \n    --compilation-config '{\"cudagraph_mode\"\
+    : \"FULL_DECODE_ONLY\"}' \\\n    --additional-config '{\"enable_cpu_binding\"\
+    : true, \"enable_fused_mc2\": true, \"enable_flashcomm1\": false, \"ascend_compilation_config\"\
+    : {\"enable_npugraph_ex\": true}}'\n```\nWhen we go through these steps one by\
+    \ one,\n```\ncurl http://90.90.97.14:7000/v1/chat/completions   -H \"Content-Type:\
+    \ application/json\"   -d '{\n    \"model\": \"MiniMax-M2.7\",\n    \"messages\"\
+    : [\n      {\"role\": \"system\", \"content\": \"You are an assistant.\"},\n \
+    \     {\"role\": \"user\", \"content\": \"The weather's really nice today.\"}\n\
+    \    ],\n    \"temperature\": 0.7\n  }'\n```\n```\ncurl http://90.90.97.14:7000/v1/chat/completions\
+    \   -H \"Content-Type: application/json\"   -d '{\n    \"model\": \"MiniMax-M2.7\"\
+    ,\n    \"messages\": [\n      {\"role\": \"system\", \"content\": \"You are an\
+    \ assistant.\"},\n      {\"role\": \"user\", \"content\": \"Beijing is the capital\
+    \ of China.\"}\n    ],\n    \"temperature\": 0.7\n  }'\n```\n\nWe get a bug:\n\
+    ```\n(ApiServer_0 pid=574118) INFO:     Started server process [574118]\n(ApiServer_0\
+    \ pid=574118) INFO:     Waiting for application startup.\n(ApiServer_0 pid=574118)\
+    \ INFO:     Application startup complete.\n(ApiServer_1 pid=574119) INFO:    \
+    \ Application startup complete.\n(ApiServer_1 pid=574119) INFO:     90.90.97.14:40626\
+    \ - \"GET /health HTTP/1.1\" 200 OK\n(Worker_DP0_TP0_EP0 pid=574543) INFO 07-28\
+    \ 01:56:48 [aclgraph.py:129] DecodeEagleAclGraphManager: draft run_fullgraph with\
+    \ num_tokens=1\n(Worker_DP1_TP0_EP8 pid=574544) INFO 07-28 01:56:48 [aclgraph.py:129]\
+    \ DecodeEagleAclGraphManager: draft run_fullgraph with num_tokens=1\n(Worker_DP0_TP0_EP0\
+    \ pid=574543) INFO 07-28 01:56:48 [aclgraph_utils.py:92] run_fullgraph with num_tokens=4\n\
+    (Worker_DP1_TP0_EP8 pid=574544) INFO 07-28 01:56:52 [aclgraph_utils.py:92] run_fullgraph\
+    \ with num_tokens=4\n(Worker_DP1_TP0_EP8 pid=574544) INFO 07-28 01:57:14 [aclgraph.py:127]\
+    \ PrefillEagleAclGraphManager: draft prefill run_fullgraph with num_tokens=4\n\
+    (Worker_DP0_TP0_EP0 pid=574543) INFO 07-28 01:57:14 [aclgraph.py:127] PrefillEagleAclGraphManager:\
+    \ draft prefill run_fullgraph with num_tokens=4\n(ApiServer_1 pid=574119) INFO:\
+    \     90.90.97.14:40770 - \"POST /v1/completions HTTP/1.1\" 200 OK\n(EngineCore_DP0\
+    \ pid=573530) INFO 07-28 01:58:51 [shm_broadcast.py:705] No available shared memory\
+    \ broadcast block found in 60 seconds. This typically happens when some processes\
+    \ are hanging or doing some time-consuming work (e.g. compilation, weight/kv cache\
+    \ quantization).\n(EngineCore_DP1 pid=573735) INFO 07-28 01:58:51 [shm_broadcast.py:705]\
+    \ No available shared memory broadcast block found in 60 seconds. This typically\
+    \ happens when some processes are hanging or doing some time-consuming work (e.g.\
+    \ compilation, weight/kv cache quantization).\n(EngineCore_DP0 pid=573530) INFO\
+    \ 07-28 01:59:51 [shm_broadcast.py:705] No available shared memory broadcast block\
+    \ found in 60 seconds. This typically happens when some processes are hanging\
+    \ or doing some time-consuming work (e.g. compilation, weight/kv cache quantization).\n\
+    (EngineCore_DP1 pid=573735) INFO 07-28 01:59:51 [shm_broadcast.py:705] No available\
+    \ shared memory broadcast block found in 60 seconds. This typically happens when\
+    \ some processes are hanging or doing some time-consuming work (e.g. compilation,\
+    \ weight/kv cache quantization).\n(ApiServer_1 pid=574119) INFO:     90.90.97.14:39984\
+    \ - \"GET /metrics HTTP/1.1\" 200 OK\n(EngineCore_DP0 pid=573530) INFO 07-28 02:00:51\
+    \ [shm_broadcast.py:705] No available shared memory broadcast block found in 60\
+    \ seconds. This typically happens when some processes are hanging or doing some\
+    \ time-consuming work (e.g. compilation, weight/kv cache quantization).\n(EngineCore_DP1\
+    \ pid=573735) INFO 07-28 02:00:51 [shm_broadcast.py:705] No available shared memory\
+    \ broadcast block found in 60 seconds. This typically happens when some processes\
+    \ are hanging or doing some time-consuming work (e.g. compilation, weight/kv cache\
+    \ quantization).\n(EngineCore_DP0 pid=573530) INFO 07-28 02:01:51 [shm_broadcast.py:705]\
+    \ No available shared memory broadcast block found in 60 seconds. This typically\
+    \ happens when some processes are hanging or doing some time-consuming work (e.g.\
+    \ compilation, weight/kv cache quantization).\n(EngineCore_DP1 pid=573735) INFO\
+    \ 07-28 02:01:51 [shm_broadcast.py:705] No available shared memory broadcast block\
+    \ found in 60 seconds. This typically happens when some processes are hanging\
+    \ or doing some time-consuming work (e.g. compilation, weight/kv cache quantization).\n\
+    (EngineCore_DP0 pid=573530) INFO 07-28 02:02:51 [shm_broadcast.py:705] No available\
+    \ shared memory broadcast block found in 60 seconds. This typically happens when\
+    \ some processes are hanging or doing some time-consuming work (e.g. compilation,\
+    \ weight/kv cache quantization).\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [dump_input.py:72] Dumping input data for V1 LLM engine (v0.23.1rc1.dev1220+gfe784ff22.d20260727)\
+    \ with config: model='/mnt/a800_weight/DeepSeek-V3.1-w4a8-perchannle', speculative_config=SpeculativeConfig(method='mtp',\
+    \ model='/mnt/a800_weight/DeepSeek-V3.1-w4a8-perchannle', num_spec_tokens=3),\
+    \ tokenizer='/mnt/a800_weight/DeepSeek-V3.1-w4a8-perchannle', skip_tokenizer_init=False,\
+    \ tokenizer_mode=auto, revision=None, tokenizer_revision=None, trust_remote_code=True,\
+    \ dtype=torch.bfloat16, max_seq_len=32768, download_dir=None, load_format=auto,\
+    \ tensor_parallel_size=8, pipeline_parallel_size=1, data_parallel_size=2, decode_context_parallel_size=1,\
+    \ dcp_comm_backend=ag_rs, disable_custom_all_reduce=True, quantization=ascend,\
+    \ quantization_config=None, enforce_eager=False, enable_return_routed_experts=False,\
+    \ kv_cache_dtype=auto, device_config=npu, structured_outputs_config=StructuredOutputsConfig(backend='auto',\
+    \ disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='',\
+    \ reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None,\
+    \ otlp_traces_endpoint=None, collect_detailed_traces=None, kv_cache_metrics=False,\
+    \ kv_cache_metrics_sample=0.01, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False,\
+    \ enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False,\
+    \ jit_monitor_mode='warn', jit_monitor_verbose=False), seed=1024, served_model_name=deepseek_v3,\
+    \ enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None,\
+    \ compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path':\
+    \ None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'vllm_ascend.compilation.compiler_interface.AscendCompiler',\
+    \ 'custom_ops': ['all'], 'ir_enable_torch_wrap': False, 'splitting_ops': [], 'compile_mm_encoder':\
+    \ False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [],\
+    \ 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch':\
+    \ None, 'compile_sizes': [], 'compile_ranges_endpoints': [6000], 'inductor_compile_config':\
+    \ {'enable_auto_functionalized_v2': False, 'size_asserts': False, 'alignment_asserts':\
+    \ False, 'scalar_asserts': False, 'combo_kernels': True, 'benchmark_combo_kernel':\
+    \ True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_DECODE_ONLY:\
+    \ (2, 0)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4,\
+    \ 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144,\
+    \ 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288,\
+    \ 304, 320, 336, 352, 368, 384], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora':\
+    \ True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant':\
+    \ True, 'fuse_act_quant': True, 'fuse_attn_quant': False, 'enable_sp': False,\
+    \ 'fuse_gemm_comms': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion':\
+    \ False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache':\
+    \ False}, 'max_cudagraph_capture_size': 384, 'dynamic_shapes_config': {'type':\
+    \ <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing':\
+    \ False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers':\
+    \ []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'],\
+    \ fused_add_rms_norm=['native']), enable_flashinfer_autotune=True, enable_cutedsl_warmup=True,\
+    \ enable_bf16x3_router_gemm=False, moe_backend='auto', linear_backend='auto'),\
+    \ \n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [dump_input.py:79] Dumping\
+    \ scheduler output for model execution: SchedulerOutput(scheduled_new_reqs=[NewRequestData(req_id=cmpl-822c4b9a05d67fd0-0-aeb970a7,prompt_token_ids_len=12,prefill_token_ids_len=12,mm_features=[],sampling_params=SamplingParams(n=1,\
+    \ presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.0,\
+    \ top_p=1.0, top_k=0, min_p=0.0, seed=2, stop=[], stop_token_ids=[], bad_words=[],\
+    \ thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False,\
+    \ max_tokens=64, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True,\
+    \ spaces_between_special_tokens=True, structured_outputs=None, extra_args=None),block_ids=([1],),num_computed_tokens=0,lora_request=None,prompt_embeds_shape=None)],\
+    \ scheduled_cached_reqs=CachedRequestData(req_ids=[],resumed_req_ids=set(),new_token_ids_lens=[],all_token_ids_lens={},new_block_ids=[],num_computed_tokens=[],num_output_tokens=[]),\
+    \ num_scheduled_tokens={cmpl-822c4b9a05d67fd0-0-aeb970a7: 12}, total_num_scheduled_tokens=12,\
+    \ scheduled_spec_decode_tokens={}, scheduled_encoder_inputs={}, num_common_prefix_blocks=[0],\
+    \ finished_req_ids=[], free_encoder_mm_hashes=[], scheduled_encoder_input_stats=null,\
+    \ preempted_req_ids=[], has_structured_output_requests=false, pending_structured_output_tokens=false,\
+    \ num_invalid_spec_tokens=null, kv_connector_metadata=null, ec_connector_metadata=null,\
+    \ new_block_ids_to_zero=null, kv_cache_block_copies=null, num_spec_tokens_to_schedule=3)\n\
+    (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [dump_input.py:81] Dumping scheduler\
+    \ stats: SchedulerStats(num_running_reqs=1, num_waiting_reqs=0, num_skipped_waiting_reqs=0,\
+    \ step_counter=0, current_wave=0, kv_cache_usage=0.00029629629629635, iteration_details=None,\
+    \ prefix_cache_stats=PrefixCacheStats(reset=False, requests=0, queries=0, hits=0,\
+    \ preempted_requests=0, preempted_queries=0, preempted_hits=0), connector_prefix_cache_stats=None,\
+    \ kv_cache_eviction_events=[], spec_decoding_stats=None, kv_connector_stats=None,\
+    \ waiting_lora_adapters={}, running_lora_adapters={}, cudagraph_stats=None, perf_stats=None)\n\
+    (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332] EngineCore encountered\
+    \ a fatal error.\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \ Traceback (most recent call last):\n(EngineCore_DP0 pid=573530) ERROR 07-28\
+    \ 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 390, in get_response\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]     status, result = mq.dequeue(timeout=dequeue_timeout)\n(EngineCore_DP0\
+    \ pid=573530) ERROR 07-28 02:02:51 [core.py:1332]                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/distributed/device_communicators/shm_broadcast.py\"\
+    , line 779, in dequeue\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \     with self.acquire_read(timeout, indefinite) as buf:\n(EngineCore_DP0 pid=573530)\
+    \ ERROR 07-28 02:02:51 [core.py:1332]   File \"/usr/local/python3.11.10/lib/python3.11/contextlib.py\"\
+    , line 137, in __enter__\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \     return next(self.gen)\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]            ^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530) ERROR\
+    \ 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/distributed/device_communicators/shm_broadcast.py\"\
+    , line 698, in acquire_read\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]     self._spin_condition.wait(timeout_ms=read_timeout.timeout_ms())\n\
+    (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]              \
+    \                            ^^^^^^^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530)\
+    \ ERROR 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/distributed/device_communicators/shm_broadcast.py\"\
+    , line 647, in timeout_ms\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \     raise TimeoutError\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \ TimeoutError\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \ \n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332] The above\
+    \ exception was the direct cause of the following exception:\n(EngineCore_DP0\
+    \ pid=573530) ERROR 07-28 02:02:51 [core.py:1332] \n(EngineCore_DP0 pid=573530)\
+    \ ERROR 07-28 02:02:51 [core.py:1332] Traceback (most recent call last):\n(EngineCore_DP0\
+    \ pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/v1/engine/core.py\"\
+    , line 1323, in run_engine_core\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]     engine_core.run_busy_loop()\n(EngineCore_DP0 pid=573530)\
+    \ ERROR 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/v1/engine/core.py\"\
+    , line 2042, in run_busy_loop\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]     executed = self._process_engine_step()\n(EngineCore_DP0 pid=573530)\
+    \ ERROR 07-28 02:02:51 [core.py:1332]                ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/v1/engine/core.py\"\
+    , line 1403, in _process_engine_step\n(EngineCore_DP0 pid=573530) ERROR 07-28\
+    \ 02:02:51 [core.py:1332]     outputs, model_executed = self.step_fn()\n(EngineCore_DP0\
+    \ pid=573530) ERROR 07-28 02:02:51 [core.py:1332]                            \
+    \   ^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \   File \"/home/<USER>/vllm/vllm/v1/engine/core.py\", line 693, in step_with_batch_queue\n\
+    (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]     model_output\
+    \ = future.result()\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \                    ^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530) ERROR 07-28\
+    \ 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 91, in result\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \     return super().result()\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]            ^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530) ERROR\
+    \ 07-28 02:02:51 [core.py:1332]   File \"/usr/local/python3.11.10/lib/python3.11/concurrent/futures/_base.py\"\
+    , line 449, in result\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \     return self.__get_result()\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]            ^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530) ERROR\
+    \ 07-28 02:02:51 [core.py:1332]   File \"/usr/local/python3.11.10/lib/python3.11/concurrent/futures/_base.py\"\
+    , line 401, in __get_result\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]     raise self._exception\n(EngineCore_DP0 pid=573530) ERROR\
+    \ 07-28 02:02:51 [core.py:1332]   File \"/home/<USER>/vllm/vllm/v1/executor/multiproc_executor.py\"\
+    , line 95, in _wait_for_response\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51\
+    \ [core.py:1332]     response = self.aggregate(self.get_response())\n(EngineCore_DP0\
+    \ pid=573530) ERROR 07-28 02:02:51 [core.py:1332]                            \
+    \   ^^^^^^^^^^^^^^^^^^^\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \   File \"/home/<USER>/vllm/vllm/v1/executor/multiproc_executor.py\", line 392,\
+    \ in get_response\n(EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]\
+    \     raise TimeoutError(f\"RPC call to {method} timed out.\") from e\n(EngineCore_DP0\
+    \ pid=573530) ERROR 07-28 02:02:51 [core.py:1332] TimeoutError: RPC call to sample_tokens\
+    \ timed out.\n(EngineCore_DP0 pid=573530) INFO 07-28 02:02:51 [multiproc_executor.py:429]\
+    \ [shutdown] Executor: waiting for worker exit count=8\n(Worker_DP0_TP0_EP0 pid=574543)\
+    \ INFO 07-28 02:02:51 [multiproc_executor.py:793] Parent process exited, terminating\
+    \ worker queues`\n```"
+  title_spoiler_risk: true
+expected:
+  resolution: Both MRv1 and MRv2 initialized separate `torch.npu.Stream()` instances
+    (`update_stream`) for the main model and each speculative draft model (Eagle,
+    DFlash, DSpark, Autoregressive) to update ACLGraph parameter buffers. When host
+    submission outpaced device execution across consecutive iterations, independent
+    update streams between main and draft models caused circular `event_wait` dependencies
+    and deadlocked the device during FullGraph replay. Fixed in `vllm-ascend#13600`
+    (+108/-25 across 11 files) by unifying a single shared `update_stream` across
+    main and draft ACLGraph managers.
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#13600
+  fix_commit: ac19e1e647785be51d22a87f336ba03c02357e18
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 13639
+  url: https://github.com/vllm-project/vllm-ascend/issues/13639
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-08-05T12:21:07Z'
+  closed_at: '2026-08-10T06:09:57Z'
+  asof_cutoff_utc: '2026-08-05T12:21:07Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d3a301fdb8e1
+    vllm-project/vllm: beca88e59ea7
+    Ascend/pytorch: 8fba6a1d14f2
+    cann/runtime: 582609bd5ee4
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  - Ascend/pytorch
+  - cann/runtime
+  root_cause_axis: runtime
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#13600
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/13600
+  fixing_pr_merged_at: '2026-08-10T01:40:42Z'
+  fixing_pr_merge_shas:
+  - ac19e1e647785be51d22a87f336ba03c02357e18
+  changed_files:
+  - .github/workflows/scripts/test_config.yaml
+  - tests/e2e/pull_request/two_card/model_runner_v2/test_spec_decode_data_parallel.py
+  - vllm_ascend/spec_decode/llm_base_proposer.py
+  - vllm_ascend/worker/model_runner_v1.py
+  - vllm_ascend/worker/v2/aclgraph_utils.py
+  - vllm_ascend/worker/v2/model_runner.py
+  - vllm_ascend/worker/v2/spec_decode/autoregressive/speculator.py
+  - vllm_ascend/worker/v2/spec_decode/dflash/aclgraph.py
+  - vllm_ascend/worker/v2/spec_decode/dflash/speculator.py
+  - vllm_ascend/worker/v2/spec_decode/dspark/speculator.py
+  - vllm_ascend/worker/v2/spec_decode/eagle/aclgraph.py
+  upstream_kb_overlap:
+  - knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-13639.yaml
+  upstream_eval_overlap:
+  - eval/interaction/registry.yaml
+  - eval/issue-replay/vllm-ascend.yaml
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions:
+  - user_home_path
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=runtime; difficulty=hard(L5); asof_cutoff_utc=2026-08-05T12:21:07Z

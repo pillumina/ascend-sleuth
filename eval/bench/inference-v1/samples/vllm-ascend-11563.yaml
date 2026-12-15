@@ -1,0 +1,222 @@
+id: vllm-ascend-11563
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/11563
+input:
+  title: '[Bug]: Qwen3.x crashes on single-token input requests'
+  body: "### Your current environment\n\n<details>\n<summary>The output of `python\
+    \ collect_env.py`</summary>\n\n```text\nCollecting environment information...\n\
+    PyTorch version: 2.10.0+cpu\nIs debug build: False\n\nOS: Ubuntu 22.04.5 LTS (aarch64)\n\
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0\nClang version: 15.0.7\n\
+    CMake version: version 4.3.4\nLibc version: glibc-2.35\n\nPython version: 3.12.13\
+    \ (main, May 15 2026, 02:51:13) [GCC 11.4.0] (64-bit runtime)\nPython platform:\
+    \ Linux-5.15.0-138-generic-aarch64-with-glibc2.35\n\nCPU:\nArchitecture:     \
+    \                    aarch64\nCPU op-mode(s):                       64-bit\nByte\
+    \ Order:                           Little Endian\nCPU(s):                    \
+    \           192\nOn-line CPU(s) list:                  0-191\nVendor ID:     \
+    \                       HiSilicon\nModel name:                           Kunpeng-920\n\
+    Model:                                0\nThread(s) per core:                 \
+    \  1\nCore(s) per socket:                   48\nSocket(s):                   \
+    \         4\nStepping:                             0x1\nBogoMIPS:            \
+    \                 200.00\nFlags:                                fp asimd evtstrm\
+    \ aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma dcpop\
+    \ asimddp asimdfhm ssbs\nL1d cache:                            12 MiB (192 instances)\n\
+    L1i cache:                            12 MiB (192 instances)\nL2 cache:      \
+    \                       96 MiB (192 instances)\nL3 cache:                    \
+    \         192 MiB (8 instances)\nNUMA node(s):                         4\nNUMA\
+    \ node0 CPU(s):                    0-47\nNUMA node1 CPU(s):                  \
+    \  48-95\nNUMA node2 CPU(s):                    96-143\nNUMA node3 CPU(s):   \
+    \                 144-191\nVulnerability Gather data sampling:   Not affected\n\
+    Vulnerability Itlb multihit:          Not affected\nVulnerability L1tf:      \
+    \             Not affected\nVulnerability Mds:                    Not affected\n\
+    Vulnerability Meltdown:               Not affected\nVulnerability Mmio stale data:\
+    \        Not affected\nVulnerability Reg file data sampling: Not affected\nVulnerability\
+    \ Retbleed:               Not affected\nVulnerability Spec rstack overflow:  \
+    \ Not affected\nVulnerability Spec store bypass:      Mitigation; Speculative\
+    \ Store Bypass disabled via prctl\nVulnerability Spectre v1:             Mitigation;\
+    \ __user pointer sanitization\nVulnerability Spectre v2:             Not affected\n\
+    Vulnerability Srbds:                  Not affected\nVulnerability Tsx async abort:\
+    \        Not affected\n\nVersions of relevant libraries:\n[pip3] numpy==1.26.4\n\
+    [pip3] pyzmq==27.1.0\n[pip3] torch==2.10.0+cpu\n[pip3] torch_npu==2.10.0\n[pip3]\
+    \ torchaudio==2.10.0+cpu\n[pip3] torchvision==0.25.0+cpu\n[pip3] transformers==5.5.4\n\
+    [conda] Could not collect\nvLLM Version: 0.23.0\nvLLM Ascend Version: 0.19.1rc2.dev876+gef4c7b2ff.d20260707\
+    \ (git sha: ef4c7b2ff, date: 20260707)\n\nENV Variables:\nASCEND_TOOLKIT_LATEST_HOME=/usr/local/Ascend/ascend-toolkit/latest\n\
+    ATB_OPSRUNNER_KERNEL_CACHE_LOCAL_COUNT=1\nATB_STREAM_SYNC_EVERY_RUNNER_ENABLE=0\n\
+    ATB_STREAM_SYNC_EVERY_KERNEL_ENABLE=0\nATB_OPSRUNNER_KERNEL_CACHE_GLOABL_COUNT=5\n\
+    ATB_HOME_PATH=/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1\nASCEND_TOOLKIT_HOME=/usr/local/Ascend/cann-9.0.0\n\
+    ATB_COMPARE_TILING_EVERY_KERNEL=0\nASCEND_OPP_PATH=/usr/local/Ascend/cann-9.0.0/opp\n\
+    LD_LIBRARY_PATH=/usr/local/Ascend/cann-9.0.0/lib64:/usr/local/Ascend/cann-9.0.0/lib64/plugin/opskernel:/usr/local/Ascend/cann-9.0.0/lib64/plugin/nnengine:/usr/local/Ascend/cann-9.0.0/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/lib:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/examples:/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_1/tests/atbopstest:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64:/usr/local/Ascend/ascend-toolkit/latest/tools/aml/lib64/plugin:/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/opskernel:/usr/local/Ascend/ascend-toolkit/latest/lib64/plugin/nnengine:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe/op_tiling:/usr/local/python3.12.13/lib::/usr/local/lib\n\
+    ASCEND_AICPU_PATH=/usr/local/Ascend/cann-9.0.0\nATB_STREAM_SYNC_EVERY_OPERATION_ENABLE=0\n\
+    ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.0.0\nATB_MATMUL_SHUFFLE_K_ENABLE=1\n\
+    ATB_WORKSPACE_MEM_ALLOC_ALG_TYPE=1\nATB_SHARE_MEMORY_NAME_SUFFIX=\nTORCH_DEVICE_BACKEND_AUTOLOAD=1\n\
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor_root\nPYTORCH_NVML_BASED_CUDA_CHECK=1\n\
+    TORCHINDUCTOR_COMPILE_THREADS=1\n\n\nNPU:\n+------------------------------------------------------------------------------------------------+\n\
+    | npu-smi 25.5.0                   Version: 25.5.0                           \
+    \                    |\n+---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|\n\
+    | Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)\
+    \        |\n+===========================+===============+====================================================+\n\
+    | 0     910B3               | OK            | 95.0        40                0\
+    \    / 0             |\n| 0                         | 0000:C1:00.0  | 0      \
+    \     0    / 0          56154/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 1     910B3               | OK            | 92.1        37                0\
+    \    / 0             |\n| 0                         | 0000:C2:00.0  | 0      \
+    \     0    / 0          56109/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 2     910B3               | OK            | 88.3        38                0\
+    \    / 0             |\n| 0                         | 0000:81:00.0  | 0      \
+    \     0    / 0          8089 / 65536         |\n+===========================+===============+====================================================+\n\
+    | 3     910B3               | OK            | 88.6        38                0\
+    \    / 0             |\n| 0                         | 0000:82:00.0  | 0      \
+    \     0    / 0          40546/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 4     910B3               | OK            | 105.0       44                0\
+    \    / 0             |\n| 0                         | 0000:01:00.0  | 0      \
+    \     0    / 0          57652/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 5     910B3               | OK            | 97.2        43                0\
+    \    / 0             |\n| 0                         | 0000:02:00.0  | 0      \
+    \     0    / 0          57649/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 6     910B3               | OK            | 95.5        43                0\
+    \    / 0             |\n| 0                         | 0000:41:00.0  | 0      \
+    \     0    / 0          53139/ 65536         |\n+===========================+===============+====================================================+\n\
+    | 7     910B3               | OK            | 92.6        44                0\
+    \    / 0             |\n| 0                         | 0000:42:00.0  | 0      \
+    \     0    / 0          53011/ 65536         |\n+===========================+===============+====================================================+\n\
+    +---------------------------+---------------+----------------------------------------------------+\n\
+    | NPU     Chip              | Process id    | Process name             | Process\
+    \ memory(MB)      |\n+===========================+===============+====================================================+\n\
+    | 0       0                 | 107423        |                          | 52730\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 1       0                 | 113958        |                          | 52686\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 2       0                 | 3004698       |                          | 4679\
+    \                    |\n+===========================+===============+====================================================+\n\
+    | 3       0                 | 3022754       |                          | 109 \
+    \                    |\n| 3       0                 | 3014051       |        \
+    \                  | 472                     |\n+===========================+===============+====================================================+\n\
+    | 4       0                 | 263674        |                          | 54228\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 5       0                 | 263675        |                          | 54228\
+    \                   |\n+===========================+===============+====================================================+\n\
+    | 6       0                 | 1812656       |                          | 102 \
+    \                    |\n| 6       0                 | 1814291       |        \
+    \                  | 49623                   |\n| 6       0                 |\
+    \ 1814292       |                          | 62                      |\n+===========================+===============+====================================================+\n\
+    | 7       0                 | 1814292       |                          | 49623\
+    \                   |\n+===========================+===============+====================================================+\n\
+    \nCANN:\npackage_name=Ascend-cann-toolkit\nversion=9.0.0\ninnerversion=V100R001C10SPC001B250\n\
+    compatible_version=[V100R001C21],[V100R001C22],[V100R001C23],[V100R001C25],[V100R001C10]\n\
+    arch=aarch64\nos=linux\npath=/usr/local/Ascend/cann-9.0.0\n```\n\n</details>\n\
+    \n\n### \U0001F41B Describe the bug\n\nvllm serve command:\n```bash\nvllm serve\
+    \ Qwen/Qwen3.5-27B \\\n--served-model-name Qwen3.5-27B \\\n--tensor-parallel 2\
+    \ \\\n--host 0.0.0.0 \\\n--gpu-memory-utilization 0.9 \\\n--no-enable-prefix-caching\
+    \ \\\n--compilation-config '{\"cudagraph_mode\": \"FULL_DECODE_ONLY\"}' \\\n--async-scheduling\n\
+    ```\nsingle-token input requests:\n```bash\ncurl --location --request POST 'http://localhost:8000/v1/completions'\
+    \ \\\n    --header 'Content-Type: application/json' \\\n    --data '{ \n    \"\
+    model\": \"Qwen3.5-27B\", \n    \"prompt\": \"1\", \n    \"temperature\": 0.1,\n\
+    \    \"stream\": false,\n    \"max_tokens\": 100\n}'\n```\nERROR:\n```bash\n(Worker_TP0\
+    \ pid=280635) (Worker_TP1 pid=280638) ERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/gdn.py\", line 232, in\
+    \ update_conv1d_graph_params\n(Worker_TP0 pid=280635) ERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/worker.py\", line 708,\
+    \ in execute_model\nERROR 07-07 06:22:47 [multiproc_executor.py:987]     non_sdq_host,\
+    \ non_sd_cidx_host = get_causal_conv1d_update_host_args(meta)\n(Worker_TP1 pid=280638)\
+    \ (Worker_TP0 pid=280635) ERROR 07-07 06:22:47 [multiproc_executor.py:987]   \
+    \  output = self.model_runner.execute_model(scheduler_output, intermediate_tensors)\n\
+    ERROR 07-07 06:22:47 [multiproc_executor.py:987]                             \
+    \         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n(Worker_TP1 pid=280638) (Worker_TP0\
+    \ pid=280635) ERROR 07-07 06:22:47 [multiproc_executor.py:987]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    ERROR 07-07 06:22:47 [multiproc_executor.py:987]   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/gdn.py\"\
+    , line 87, in get_causal_conv1d_update_host_args\n(Worker_TP1 pid=280638) (Worker_TP0\
+    \ pid=280635) ERROR 07-07 06:22:47 [multiproc_executor.py:987]   File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/utils/_contextlib.py\"\
+    , line 124, in decorate_context\nERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \     fallback_meta = _check_and_get_host_args(attn_metadata, \"non_spec_decode_fallback_meta\"\
+    , \"causal_conv1d\")\n(Worker_TP1 pid=280638) (Worker_TP0 pid=280635) ERROR 07-07\
+    \ 06:22:47 [multiproc_executor.py:987]     return func(*args, **kwargs)\nERROR\
+    \ 07-07 06:22:47 [multiproc_executor.py:987]                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (Worker_TP0 pid=280635) (Worker_TP1 pid=280638) ERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \            ^^^^^^^^^^^^^^^^^^^^^\nERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/ops/gdn.py\", line 55, in _check_and_get_host_args\n\
+    (Worker_TP0 pid=280635) (Worker_TP1 pid=280638) ERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \     raise RuntimeError(f\"Expected attn_metadata.{field_name}.{sub_field_name}\
+    \ for Ascend GDN fallback path.\")\nERROR 07-07 06:22:47 [multiproc_executor.py:987]\
+    \   File \"/vllm-workspace/vllm-ascend/vllm_ascend/worker/model_runner_v1.py\"\
+    , line 2338, in execute_model\n(Worker_TP0 pid=280635) (Worker_TP1 pid=280638)\
+    \ ERROR 07-07 06:22:47 [multiproc_executor.py:987] RuntimeError: Expected attn_metadata.non_spec_decode_fallback_meta.causal_conv1d\
+    \ for Ascend GDN fallback path.\n```"
+  title_spoiler_risk: false
+expected:
+  resolution: 'Qwen3.x GDN models crashed on single-token input requests due to host-materialized
+    conv1d metadata handling and host-sync mismatches in `npu_causal_conv1d_custom`
+    / GDN chunk metadata paths. Fixed in vllm-project/vllm-ascend#11161 (`csrc/moe/causal_conv1d/`,
+    `vllm_ascend/ops/gdn.py`, `gdn_attn_builder.py`): move GDN `causal_conv1d` metadata
+    inputs to device tensors and align single-token and async-scheduling metadata
+    handling.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#11161
+  fix_commit: 432743d8393ec5b2725ac7ae6dacccf32992d2e1
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 11563
+  url: https://github.com/vllm-project/vllm-ascend/issues/11563
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-07-07T09:16:35Z'
+  closed_at: '2026-07-13T06:28:41Z'
+  asof_cutoff_utc: '2026-07-07T09:16:35Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 18aabe4d362a
+  root_cause_axis: model
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#11161
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/11161
+  fixing_pr_merged_at: '2026-07-10T01:24:53Z'
+  changed_files:
+  - csrc/moe/causal_conv1d/op_host/causal_conv1d_def.cpp
+  - csrc/moe/causal_conv1d/op_host/causal_conv1d_tiling.cpp
+  - csrc/moe/causal_conv1d/op_host/causal_conv1d_tiling_validation.h
+  - csrc/moe/causal_conv1d/op_kernel/causal_conv1d.h
+  - csrc/moe/causal_conv1d/op_kernel/causal_conv1d_fn.h
+  - csrc/moe/causal_conv1d/op_kernel/causal_conv1d_fn_tasks.h
+  - csrc/moe/causal_conv1d/op_kernel/causal_conv1d_tiling_data.h
+  - csrc/moe/causal_conv1d/op_kernel/causal_conv1d_update.h
+  - csrc/moe/causal_conv1d_v310/op_host/causal_conv1d_v310_def.cpp
+  - csrc/moe/causal_conv1d_v310/op_host/causal_conv1d_v310_tiling.cpp
+  - csrc/moe/causal_conv1d_v310/op_kernel/causal_conv1d_v310.h
+  - csrc/moe/causal_conv1d_v310/op_kernel/causal_conv1d_v310_tiling_data.h
+  - csrc/torch_binding.cpp
+  - csrc/torch_binding_meta.cpp
+  - tests/e2e/coverage.md
+  - tests/e2e/nightly/single_node/ops/singlecard_ops/test_causal_conv1d_310.py
+  - tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_causal_conv1d.py
+  - tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_gdn_chunk_meta.py
+  - tests/ut/_310p/ops/test_gdn_310.py
+  - tests/ut/compilation/a2/test_acl_graph.py
+  - tests/ut/ops/a2/test_gdn_chunk_meta.py
+  - tests/ut/ops/test_gdn_attn_builder.py
+  - vllm_ascend/_310p/ops/fla/gdn_310.py
+  - vllm_ascend/_310p/ops/gdn_attn_builder_310.py
+  - vllm_ascend/compilation/acl_graph.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=medium; asof_cutoff_utc=2026-07-07T09:16:35Z

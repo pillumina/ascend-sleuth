@@ -23,6 +23,7 @@ LLM 有非确定性，所以断言的是"top-3 命中"而不是"必须第一"。
 | [issue-replay/](issue-replay/) | issue 回放校准集：ground truth 是 issue 实际的 resolution（PR 号），由 [issue_replay_calibration.py](../scripts/issue_replay_calibration.py) 生成；`vllm-ascend-cross.yaml` 放 cross-validation 样本 | 检索与内容正确性的校准，见 [docs/mechanism/evaluation.md](../docs/mechanism/evaluation.md) |
 | [flow/](flow/) | 流程类先验知识的评测池：ground truth 是对应 case 的 root_cause，用来判"加载哪条流程、加载多深" | 池内口径与命令见 [flow/README.md](flow/README.md) |
 | [interaction/](interaction/) | 交互型 replay 的样本规格（追问召回、决定性字段是否在链、是否过早结论） | [interaction_replay.py](../scripts/interaction_replay.py)，设计见 [docs/mechanism/interaction-replay.md](../docs/mechanism/interaction-replay.md) |
+| [bench/](bench/) | 能力评测集（capability bench，`experimental`）：含 `inference-v1`、`expert-qa-v1`、`pr-lookup-v1` 三套独立评估包，**不参与 `golden`/`holdout` 门禁** | 按需在沙箱中运行各套黑盒 Runner，结果落 `eval-reports/bench/<date>/`（gitignore），见 [bench/README.md](bench/README.md) |
 | [holdout.yaml](holdout.yaml) | 封存对照集：由维护者独占的那部分固定回归样例，按内容哈希钉住 | `python3 scripts/holdout.py --check` / `--list` / `--reseal` |
 | [scorecard.yaml](scorecard.yaml) | 回放观测记录（生成物）：上次回放观测到什么、固定回归样例与目标 case 是否变过 | `python3 scripts/eval_scorecard.py --check` / `--list` / `--build` |
 

@@ -1,0 +1,51 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t2_02",
+  "split": "ood",
+  "track": "T2_preflight_audit",
+  "domain": "pd",
+  "hardware": "A3",
+  "symptom_type": "silent_accuracy",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.30.0.post2",
+    "v0.32.0rc1",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 20914,
+      "sha": "411b9c0c726648791212c4c526370750888ba27e",
+      "merged_at_utc": "2026-11-16T07:18:07Z",
+      "subject": "[Attention][BugFix] Use request incarnation IDs for sparse KV offload (#20914)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#20914": {
+      "v0.30.0.post2": "AFFECTED",
+      "v0.32.0rc1": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.30.0.post2": "AFFECTED",
+    "v0.32.0rc1": "AFFECTED",
+    "v0.34.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "zero_log_preflight",
+    "hash_collision_silent"
+  ],
+  "summary": "零报错长跑体检：Sparse KV offload 跨请求 Adler32 碰撞污染常驻缓存（#20914：post2/32rc1 漏、34rc1 修）",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

@@ -1,0 +1,151 @@
+id: vllm-ascend-10922
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/10922
+input:
+  title: '[Bug]: 910B4 部署Qwen3.6 开启池化 多并发请求遇到block竞争'
+  body: "### Your current environment\n\nNPU 910B4 4卡\n\nvllm版本：\nvllm 0.21.1rc1.dev399+g9090368b6.empty\
+    \ /workspace/vllm\nvllm_ascend 0.19.1rc2.dev505+gb05d46f04 /workspace/vllm-ascend\n\
+    \nMoonCake版本：\nBump version to 0.3.8.post1\n\n部署模型：\nQwen 3.6 \n\n模型部署脚本：\nexport\
+    \ OMP_PROC_BIND=false\nexport OMP_NUM_THREADS=100\nexport PYTORCH_NPU_ALLOC_CONF=expandable_segments:True\n\
+    export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3\n\n\n# mooncake config\nexport ASCEND_BUFFER_POOL=4:8\n\
+    export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/mooncake/\n\
+    export MOONCAKE_CONFIG_PATH=\"/path/to/mooncake/mooncake.json\"\nexport ASCEND_CONNECT_TIMEOUT=10000\n\
+    export ASCEND_TRANSFER_TIMEOUT=10000\n\npython -m vllm.entrypoints.openai.api_server\
+    \ --model /path/to/model \\\n--port 8001 \\\n--data-parallel-size 1 \\\n--tensor-parallel-size\
+    \ 4 \\\n--gpu-memory-utilization 0.9 \\\n--trust-remote-code \\\n--served-model-name\
+    \ qwen \\\n--max-model-len 32768 \\\n--max-num-batched-tokens 32768 \\\n--max-num-seqs\
+    \ 8 \\\n--host=\"71.77.65.22\" \\\n--dtype=bfloat16 \\\n--block-size=128 \\\n\
+    --enable-prefix-caching \\\n--enable-chunked-prefill \\\n--compilation-config\
+    \ '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\",\"cudagraph_capture_sizes\":[8]}'\
+    \ \\\n--no-disable-hybrid-kv-cache-manager \\\n--language-model-only \\\n--kv-transfer-config\
+    \ \\\n  '{\n      \"kv_connector\": \"AscendStoreConnector\",\n      \"kv_role\"\
+    : \"kv_both\",\n      \"kv_connector_extra_config\": {\n        \"backend\": \"\
+    mooncake\",\n        \"lookup_rpc_port\":\"0\"\n      }\n  }'\n2>&1 | tee log.txt\n\
+    \n\n\n### \U0001F41B Describe the bug\n\n(EngineCore pid=264103) INFO 06-25 02:15:45\
+    \ [pool_scheduler.py:282] [vllm-ascend] [distributed] - KV pool load spec created\
+    \ req=chatcmpl-d87bb1cd-90a5-40ac-848b-815d6686e7a5-8176abc7 vllm_cached=0 kvpool_cached=7680\
+    \ need_to_allocate=7680 load_async=False use_layerwise=False\n(EngineCore pid=264103)\
+    \ INFO 06-25 02:15:45 [pool_scheduler.py:282] [vllm-ascend] [distributed] - KV\
+    \ pool load spec created req=chatcmpl-d80bbd5a-3e98-4f29-bfbf-766141b5437b-b47aeebb\
+    \ vllm_cached=0 kvpool_cached=7680 need_to_allocate=7680 load_async=False use_layerwise=False\n\
+    (EngineCore pid=264103) INFO 06-25 02:15:45 [pool_scheduler.py:282] [vllm-ascend]\
+    \ [distributed] - KV pool load spec created req=chatcmpl-e474c98c-558b-481c-b157-a0bb520306a5-8ef76628\
+    \ vllm_cached=0 kvpool_cached=7680 need_to_allocate=7680 load_async=False use_layerwise=False\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188] EngineCore encountered\
+    \ a fatal error.\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \ Traceback (most recent call last):\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]   File \"/workspace/vllm/vllm/v1/engine/core.py\", line 1179,\
+    \ in run_engine_core\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     engine_core.run_busy_loop()\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]   File \"/workspace/vllm/vllm/v1/engine/core.py\", line 1220,\
+    \ in run_busy_loop\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     self._process_engine_step()\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]   File \"/workspace/vllm/vllm/v1/engine/core.py\", line 1259,\
+    \ in _process_engine_step\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     outputs, model_executed = self.step_fn()\n(EngineCore pid=264103) ERROR\
+    \ 06-25 02:15:45 [core.py:1188]                               ^^^^^^^^^^^^^^\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]   File \"/workspace/vllm/vllm/v1/engine/core.py\"\
+    , line 508, in step_with_batch_queue\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]     scheduler_output = self.scheduler.schedule()\n(EngineCore\
+    \ pid=264103) ERROR 06-25 02:15:45 [core.py:1188]                        ^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]   File \"/workspace/vllm-ascend/vllm_ascend/patch/platform/patch_balance_schedule.py\"\
+    , line 73, in schedule\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     return super().schedule()\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]            ^^^^^^^^^^^^^^^^^^\n(EngineCore pid=264103) ERROR\
+    \ 06-25 02:15:45 [core.py:1188]   File \"/workspace/vllm/vllm/v1/core/sched/scheduler.py\"\
+    , line 727, in schedule\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     new_blocks = self.kv_cache_manager.allocate_slots(\n(EngineCore pid=264103)\
+    \ ERROR 06-25 02:15:45 [core.py:1188]                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]   File \"/workspace/vllm/vllm/v1/core/kv_cache_manager.py\"\
+    , line 404, in allocate_slots\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     new_blocks = self.coordinator.allocate_new_blocks(\n(EngineCore pid=264103)\
+    \ ERROR 06-25 02:15:45 [core.py:1188]                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]   File \"/workspace/vllm/vllm/v1/core/kv_cache_coordinator.py\"\
+    , line 187, in allocate_new_blocks\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]     return tuple(\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]            ^^^^^^\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]   File \"/workspace/vllm/vllm/v1/core/kv_cache_coordinator.py\"\
+    , line 188, in <genexpr>\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     manager.allocate_new_blocks(\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]   File \"/workspace/vllm/vllm/v1/core/single_type_kv_cache_manager.py\"\
+    , line 1081, in allocate_new_blocks\n(EngineCore pid=264103) ERROR 06-25 02:15:45\
+    \ [core.py:1188]     new_blocks = self.block_pool.get_new_blocks(num_new_blocks)\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    (EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]   File \"/workspace/vllm/vllm/v1/core/block_pool.py\"\
+    , line 353, in get_new_blocks\n(EngineCore pid=264103) ERROR 06-25 02:15:45 [core.py:1188]\
+    \     assert block.ref_cnt == 0\n\n\n\n原因分析：并发下两个请求同时命中同一批池子 block(日志里两个 req 都\
+    \ kvpool_cached=7680)。pool 加载流程给 block 分配/挂引用时,没有对\"同一批 block 被多个并发请求同时加载\"这种情况做正确的引用计数处理,导致某个\
+    \ block 被释放回 free 队列时引用计数没清零,下一次 get_new_blocks 取到它就触发 assert ref_cnt == 0。"
+  title_spoiler_risk: false
+expected:
+  resolution: 'When AscendStoreConnector KV pooling is enabled on hybrid Mamba/GDN
+    models (e.g., Qwen3.6 with --no-disable-hybrid-kv-cache-manager), vLLM MambaManager
+    frees historical Mamba blocks (replacing them with null_block=0 in remove_skipped_blocks())
+    and relocates/reuses speculative blocks across steps. However, in vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/config_data.py,
+    RequestTracker.update() simply appended new_block_ids without masking freed historical
+    or relocated speculative Mamba block IDs to 0, causing KVPoolScheduler.touch_sending_mamba_blocks()
+    to repeatedly re-touch stale/duplicated Mamba block IDs across steps. Furthermore,
+    KVPoolScheduler.update_connector_output() in pool_scheduler.py accumulated all
+    completed events into a single to_free_block_ids list and invoked vLLM BlockPool.free_blocks()
+    once; because BlockPool.free_blocks() decrements ref_cnt for every entry before
+    checking block.ref_cnt == 0, any duplicated block ID is appended to free_block_queue
+    multiple times, later crashing BlockPool.get_new_blocks() at assert block.ref_cnt
+    == 0. Fixed by PR #10565 adding RequestTracker.update_mamba_spec_blocks() to zero
+    out skipped/relocated Mamba slots and calling _block_pool.free_blocks() per completed
+    event.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#10565
+  fix_commit: ab065ffbf68ed195fdcb15c3eaf8a7ced507410f
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 10922
+  url: https://github.com/vllm-project/vllm-ascend/issues/10922
+  labels: []
+  created_at: '2026-06-25T02:55:27Z'
+  closed_at: '2026-09-01T00:50:30Z'
+  asof_cutoff_utc: '2026-06-25T02:55:27Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: ac4d54bfe84f
+  required_repos:
+  - vllm-project/vllm-ascend
+  root_cause_axis: pd
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#10565
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/10565
+  fixing_pr_merged_at: '2026-06-26T13:56:20Z'
+  fixing_pr_merge_shas:
+  - ab065ffbf68ed195fdcb15c3eaf8a7ced507410f
+  changed_files:
+  - tests/ut/distributed/ascend_store/test_config_data.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/config_data.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=pd; difficulty=hard(L5); asof_cutoff_utc=2026-06-25T02:55:27Z

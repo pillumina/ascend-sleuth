@@ -1,0 +1,412 @@
+id: vllm-ascend-4519
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/4519
+input:
+  title: '[Bug]: qwen2.5-omni7b推理图片时报错'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    PyTorch version: 2.7.1+cpu
+
+    Is debug build: False
+
+
+    OS: Ubuntu 22.04.5 LTS (aarch64)
+
+    GCC version: (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0
+
+    Clang version: Could not collect
+
+    CMake version: version 4.2.0
+
+    Libc version: glibc-2.35
+
+
+    Python version: 3.11.13 (main, Nov  2 2025, 10:27:27) [GCC 11.4.0] (64-bit runtime)
+
+    Python platform: Linux-5.10.0-284.0.0.187.oe2203sp4.aarch64-aarch64-with-glibc2.35
+
+    [pip3] numpy==1.26.4
+
+    [pip3] pyzmq==27.1.0
+
+    [pip3] torch==2.7.1+cpu
+
+    [pip3] torch_npu==2.7.1
+
+    [pip3] torchvision==0.22.1
+
+    [pip3] transformers==4.57.1
+
+    [conda] Could not collect
+
+    vLLM Version: 0.11.2
+
+    vLLM Ascend Version: 0.11.0rc1.dev409+g136ea9ff5 (git sha: 136ea9ff5)
+
+    CANN:
+
+    package_name=Ascend-cann-toolkit
+
+    version=8.3.RC1
+
+    innerversion=V100R001C23SPC001B235
+
+    compatible_version=[V100R001C15],[V100R001C18],[V100R001C19],[V100R001C20],[V100R001C21],[V100R001C23]
+
+    arch=aarch64
+
+    os=linux
+
+    path=/usr/local/Ascend/ascend-toolkit/8.3.RC1/aarch64-linux
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    #!/bin/sh
+
+
+    local_ip="xxx"
+
+
+    export CPU_AFFINITY_CONF=1
+
+    export VLLM_TORCH_PROFILER_DIR=/mnt/xxx/profiler
+
+    export LD_PRELOAD=/mnt/xxx/libjemalloc.so.2:$LD_PRELOAD
+
+    export TASK_QUEUE_ENABLE=1
+
+    export VLLM_TORCH_PROFILER_WITH_STACK=0
+
+    export ASCEND_RT_VISIBLE_DEVICES=14
+
+    export VLLM_OPTIMIZATION_LEVEL=3
+
+
+    vllm serve /mnt/xxx/Qwen2.5-Omni-7B \
+
+    --served-model-name "qwen-omni" \
+
+    --host $local_ip \
+
+    --port 2136 \
+
+    --max-model-len 32768 \
+
+    --max-num-batched-tokens 16384 \
+
+    --seed 1024 \
+
+    --gpu-memory-utilization 0.8 \
+
+    --no-enable-prefix-caching \
+
+    --async-scheduling \
+
+    --allowed-local-media-path "/mnt/xxx/dataset/"
+
+
+    报错信息：
+
+    (EngineCore_DP0 pid=3440) Traceback (most recent call last):
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/concurrent/futures/_base.py",
+    line 424, in add_done_callback
+
+    (EngineCore_DP0 pid=3440)     fn(self)
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/v1/engine/core.py",
+    line 322, in callback
+
+    (EngineCore_DP0 pid=3440)     result = f.result()
+
+    (EngineCore_DP0 pid=3440)              ^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/concurrent/futures/_base.py",
+    line 449, in result
+
+    (EngineCore_DP0 pid=3440)     return self.__get_result()
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/concurrent/futures/_base.py",
+    line 401, in __get_result
+
+    (EngineCore_DP0 pid=3440)     raise self._exception
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/v1/executor/uniproc_executor.py",
+    line 79, in collective_rpc
+
+    (EngineCore_DP0 pid=3440)     result = run_method(self.driver_worker, method,
+    args, kwargs)
+
+    (EngineCore_DP0 pid=3440)              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/v1/serial_utils.py",
+    line 479, in run_method
+
+    (EngineCore_DP0 pid=3440)     return func(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/v1/worker/worker_base.py",
+    line 367, in execute_model
+
+    (EngineCore_DP0 pid=3440)     return self.worker.execute_model(scheduler_output,
+    *args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm-ascend/vllm_ascend/worker/worker_v1.py",
+    line 290, in execute_model
+
+    (EngineCore_DP0 pid=3440)     output = self.model_runner.execute_model(scheduler_output,
+
+    (EngineCore_DP0 pid=3440)              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/site-packages/torch/utils/_contextlib.py",
+    line 116, in decorate_context
+
+    (EngineCore_DP0 pid=3440)     return func(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm-ascend/vllm_ascend/worker/model_runner_v1.py",
+    line 2291, in execute_model
+
+    (EngineCore_DP0 pid=3440)     max_query_len) = (self._prepare_inputs(scheduler_output,
+
+    (EngineCore_DP0 pid=3440)                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm-ascend/vllm_ascend/worker/model_runner_v1.py",
+    line 1624, in _prepare_inputs
+
+    (EngineCore_DP0 pid=3440)     self._execute_mm_encoder(scheduler_output)
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm-ascend/vllm_ascend/worker/model_runner_v1.py",
+    line 1082, in _execute_mm_encoder
+
+    (EngineCore_DP0 pid=3440)     curr_group_outputs = self.model.embed_multimodal(**mm_kwargs_group)
+
+    (EngineCore_DP0 pid=3440)                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/model_executor/models/qwen2_5_omni_thinker.py",
+    line 1149, in embed_multimodal
+
+    (EngineCore_DP0 pid=3440)     image_embeddings = self._process_image_input(multimodal_input)
+
+    (EngineCore_DP0 pid=3440)                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/model_executor/models/qwen2_5_omni_thinker.py",
+    line 760, in _process_image_input
+
+    (EngineCore_DP0 pid=3440)     image_embeds = self.visual(pixel_values, grid_thw=grid_thw)
+
+    (EngineCore_DP0 pid=3440)                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py",
+    line 1751, in _wrapped_call_impl
+
+    (EngineCore_DP0 pid=3440)     return self._call_impl(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py",
+    line 1762, in _call_impl
+
+    (EngineCore_DP0 pid=3440)     return forward_call(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/model_executor/models/qwen2_5_vl.py",
+    line 928, in forward
+
+    (EngineCore_DP0 pid=3440)     hidden_states = blk(
+
+    (EngineCore_DP0 pid=3440)                     ^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/compilation/decorators.py",
+    line 335, in __call__
+
+    (EngineCore_DP0 pid=3440)     return self.forward(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/model_executor/models/qwen2_5_vl.py",
+    line 499, in forward
+
+    (EngineCore_DP0 pid=3440)     x_fused_norm, residual = self.norm2(x, residual=x_attn)
+
+    (EngineCore_DP0 pid=3440)                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py",
+    line 1751, in _wrapped_call_impl
+
+    (EngineCore_DP0 pid=3440)     return self._call_impl(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py",
+    line 1762, in _call_impl
+
+    (EngineCore_DP0 pid=3440)     return forward_call(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm/vllm/model_executor/custom_op.py",
+    line 46, in forward
+
+    (EngineCore_DP0 pid=3440)     return self._forward_method(*args, **kwargs)
+
+    (EngineCore_DP0 pid=3440)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/mnt/xxx/code/vllm-ascend/vllm_ascend/ops/layernorm.py",
+    line 115, in forward_oot
+
+    (EngineCore_DP0 pid=3440)     self, x, residual, self.next_need_quant_fusion_linear,
+
+    (EngineCore_DP0 pid=3440)                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440)   File "/usr/local/python3.11.13/lib/python3.11/site-packages/torch/nn/modules/module.py",
+    line 1940, in __getattr__
+
+    (EngineCore_DP0 pid=3440)     raise AttributeError(
+
+    (EngineCore_DP0 pid=3440) AttributeError: ''AscendRMSNorm'' object has no attribute
+    ''next_need_quant_fusion_linear''
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844] EngineCore encountered
+    a fatal error.
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844] Traceback (most recent
+    call last):
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]   File "/mnt/xxx/code/vllm/vllm/v1/engine/core.py",
+    line 835, in run_engine_core
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]     engine_core.run_busy_loop()
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]   File "/mnt/xxx/code/vllm/vllm/v1/engine/core.py",
+    line 862, in run_busy_loop
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]     self._process_engine_step()
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]   File "/mnt/xxx/code/vllm/vllm/v1/engine/core.py",
+    line 891, in _process_engine_step
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]     outputs, model_executed
+    = self.step_fn()
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]                               ^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]   File "/mnt/xxx/code/vllm/vllm/v1/engine/core.py",
+    line 439, in step_with_batch_queue
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]     engine_core_outputs
+    = self.scheduler.update_from_output(
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]   File "/mnt/xxx/code/vllm/vllm/v1/core/sched/scheduler.py",
+    line 969, in update_from_output
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]     sampled_token_ids
+    = model_runner_output.sampled_token_ids
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844]                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (EngineCore_DP0 pid=3440) ERROR 11-28 02:16:20 [core.py:844] AttributeError: ''NoneType''
+    object has no attribute ''sampled_token_ids''
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525] AsyncLLM output_handler
+    failed.
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525] Traceback (most recent
+    call last):
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525]   File "/mnt/xxx/code/vllm/vllm/v1/engine/async_llm.py",
+    line 477, in output_handler
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525]     outputs = await
+    engine_core.get_output_async()
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525]               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525]   File "/mnt/xxx/code/vllm/vllm/v1/engine/core_client.py",
+    line 883, in get_output_async
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525]     raise self._format_exception(outputs)
+    from None
+
+    (APIServer pid=3302) ERROR 11-28 02:16:20 [async_llm.py:525] vllm.v1.engine.exceptions.EngineDeadError:
+    EngineCore encountered an issue. See stack trace (above) for the root cause.'
+  title_spoiler_risk: false
+expected:
+  resolution: 'Qwen2.5-Omni-7B failed during image/video inference because its vision
+    tower uses `AscendRMSNorm`, whose custom attribute/property interacted improperly
+    with `set_forward_context()` during `_process_image_input()` and `_process_video_input()`.
+    Fixed in vllm-project/vllm-ascend#4568 (`vllm_ascend/patch/worker/patch_qwen2_5_omni.py`):
+    patch `Qwen2_5OmniThinkerForConditionalGeneration` image/video input processing
+    with Ascend-compatible handling.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#4568
+  fix_commit: e8e20c0bbf03420bb4dc6a953777a1b324527ced
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4519
+  url: https://github.com/vllm-project/vllm-ascend/issues/4519
+  labels:
+  - bug
+  created_at: '2025-11-28T02:29:38Z'
+  closed_at: '2026-06-04T07:19:42Z'
+  asof_cutoff_utc: '2025-11-28T02:29:38Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 755b63584430
+  root_cause_axis: model
+  difficulty: routine
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#4568
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/4568
+  fixing_pr_merged_at: '2025-12-01T01:18:55Z'
+  changed_files:
+  - vllm_ascend/patch/worker/__init__.py
+  - vllm_ascend/patch/worker/patch_qwen2_5_omni.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=model; difficulty=routine; asof_cutoff_utc=2025-11-28T02:29:38Z

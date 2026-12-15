@@ -1,0 +1,46 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_12",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "runtime",
+  "hardware": "A2/A3",
+  "symptom_type": "ops_action_fail",
+  "asof_cutoff_utc": "2026-07-15T02:06:47Z",
+  "target_tags": [
+    "v0.21.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 11389,
+      "sha": "7e5cfda32ac08aefca46eb7d2df08384bbae7435",
+      "merged_at_utc": "2026-07-03T06:34:19Z",
+      "subject": "[BugFix] fix vllm use v2 but vllm-ascend use v1 (#11389)",
+      "lag_days": 11.8
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#11389": {
+      "v0.21.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.21.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "obscure_title",
+    "rl_ops"
+  ],
+  "summary": "async-RL pause/resume API 测试失败（修复 PR 标题仅写 vllm v2 vs v1）",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#12050",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/12050",
+    "issue_created_at_utc": "2026-07-15T02:06:47Z",
+    "redactions": []
+  }
+}

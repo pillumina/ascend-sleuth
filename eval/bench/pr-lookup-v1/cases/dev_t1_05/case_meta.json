@@ -1,0 +1,19 @@
+{
+  "case_id": "dev_t1_05",
+  "split": "dev",
+  "track": "T1_post_merge",
+  "domain": "ops",
+  "hardware": "A3",
+  "symptom_type": "runtime_crash",
+  "asof_cutoff_utc": "2026-11-22T16:00:12Z",
+  "target_tags": [
+    "v0.30.0"
+  ],
+  "paired_arms": [],
+  "prompt_file": "cases/dev_t1_05/prompt.md",
+  "prompt_chars": 2072,
+  "redactions": [
+    "stripped spoiler section: ### Workaround we verified",
+    "stripped spoiler section: ### Request"
+  ]
+}

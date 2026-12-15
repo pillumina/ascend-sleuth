@@ -1,0 +1,104 @@
+id: vllm-ascend-18746
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/18746
+input:
+  title: '[Bug]: DeepSeek V4.1 Flash MRv2 FULL graph produces corrupted and repetitive
+    output on Ascend A3'
+  body: "### Your current environment\n\n## Environment\n\n- Hardware: Ascend A3,\
+    \ single node, 16 chips\n- Parallelism: DP2 × TP8 with expert parallelism\n- Model:\
+    \ DeepSeek-V4.1-Flash-W8A8\n- vLLM: `c4df37dfcc7f72ca41cd43801a468526ecf99a2b`\n\
+    - vLLM-Ascend main: `c2382c67aa6be12f1c822733cd47d021f61b0b23`\n- Model Runner:\
+    \ V2\n- CANN: `9.2.0`\n\nRelevant configuration:\n\n```text\n--data-parallel-size\
+    \ 2\n--tensor-parallel-size 8\n--enable-expert-parallel\n--no-enable-prefix-caching\n\
+    --speculative-config '{\"method\":\"dspark\",\"num_speculative_tokens\":5}'\n\
+    --compilation-config '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}'\n--async-scheduling\n\
+    ```\n\nAdditional configuration:\n\n```json\n{\n  \"ascend_compilation_config\"\
+    : {\n    \"enable_npugraph_ex\": true,\n    \"enable_static_kernel\": false\n\
+    \  },\n  \"enable_cpu_binding\": true,\n  \"enable_dsa_cp\": false,\n  \"enable_fused_mc2\"\
+    : 1,\n  \"enable_flashcomm1\": true,\n  \"multistream_overlap_shared_expert\"\
+    : true,\n  \"enable_shared_expert_dp\": true,\n  \"enable_force_eplb\": false\n\
+    }\n```\n\n\n### \U0001F41B Describe the bug\n\n## Reproduction\n\nUse deterministic\
+    \ requests with:\n\n```json\n{\n  \"temperature\": 0,\n  \"top_p\": 1,\n  \"seed\"\
+    : 0\n}\n```\n\nExamples:\n\n```text\nPrompt: What is 2 + 2? Reply with only the\
+    \ number.\nExpected: 4\n\nPrompt: The capital of France is\nExpected prefix: Paris.\n\
+    ```\n\n## Observed behavior\n\nThe failure is isolated to the MRv2 FULL graph\
+    \ path.\n\n| Runtime path | Result |\n|---|---|\n| MRv1 + dspark | Correct |\n\
+    | MRv2 eager, dspark disabled | Correct |\n| MRv2 eager + dspark | Correct |\n\
+    | MRv2 FULL graph, dspark disabled | Incorrect/repetitive |\n| MRv2 FULL graph\
+    \ + dspark | Incorrect/repetitive |\n\nTypical incorrect outputs include:\n\n\
+    ```text\nWe're're reading. Wait, the the the the the the...\nParis\n\nTheThe\n\
+    \nTheThe\n```\n\nThe issue reproduces with dspark disabled, so dspark is not required\
+    \ to trigger it. It also reproduces with prefix caching disabled.\n\nThe same\
+    \ behavior was observed in the `v41-v2` image with:\n\n```text\nvLLM 0.30.0, commit\
+    \ ced6857af\nvLLM-Ascend 0.30.0rc2.dev53, commit 0ac7880eb"
+  title_spoiler_risk: false
+expected:
+  resolution: 'In `vllm_ascend/models/deepseek_v41/engram/model_state.py`, `EngramModelState.prepare_attn`
+    had two coupled MRv2 `FULL_DECODE_ONLY` ACLGraph defects: (1) it sized and copied
+    `replay_start` only up to `input_batch.num_reqs` rather than zero-filling and
+    copying up to `input_batch.num_reqs_after_padding` to match FULL-graph `query_start_loc`/`seq_lens`,
+    and (2) it unconditionally injected `ReplayAttnMetadata(replay_start)` even when
+    `not replay_np.any()` (no active bounded replay), causing the optional `ori_topk_length`
+    input to alter the FULL graph attention path even when every boundary is zero.
+    Fixed in `vllm-ascend#18750` (`05abc83b`) by both zero-filling/copying `replay_start`
+    to `num_reqs_after_padding` on `CUDAGraphMode.FULL` AND gating `ReplayAttnMetadata`
+    on `replay_np.any()`.'
+  namespace: inference/vllm-ascend
+  category: precision
+  fix_pr: vllm-project/vllm-ascend#18750
+  fix_commit: 05abc83bffa092dc340c8fac5f0f04a629e3fa0e
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 18746
+  url: https://github.com/vllm-project/vllm-ascend/issues/18746
+  labels:
+  - bug
+  - llm-model
+  - deepseek
+  created_at: '2026-10-14T13:51:15Z'
+  closed_at: '2026-10-15T02:02:35Z'
+  asof_cutoff_utc: '2026-10-14T13:51:15Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: ca9660949f7c
+    vllm-project/vllm: 7115b70c0170
+  required_repos:
+  - vllm-project/vllm-ascend
+  - vllm-project/vllm
+  root_cause_axis: model
+  difficulty: hard
+  difficulty_level: 5
+  tier: hard_cross_repo
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#18750
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/18750
+  fixing_pr_merged_at: '2026-10-15T02:02:34Z'
+  fixing_pr_merge_shas:
+  - 05abc83bffa092dc340c8fac5f0f04a629e3fa0e
+  changed_files:
+  - tests/ut/worker/v2/test_deepseek_v41_engram_state.py
+  - vllm_ascend/models/deepseek_v41/engram/model_state.py
+  upstream_kb_overlap: []
+  upstream_eval_overlap: []
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T05:01:38+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T05:01:38+00:00'
+updated_at: '2026-12-14T05:01:38+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated hard cross-repo PR-verified inference eval sample (difficulty L4/L5)
+  actor: eval-inference-v1
+  at: '2026-12-14T05:01:38+00:00'
+notes: tier=hard_cross_repo; root_cause_axis=model; difficulty=hard(L5); asof_cutoff_utc=2026-10-14T13:51:15Z

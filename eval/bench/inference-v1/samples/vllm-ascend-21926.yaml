@@ -1,0 +1,167 @@
+id: vllm-ascend-21926
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/21926
+input:
+  title: '[Bug][PD] v0.32.0rc1 MooncakeHybridConnector dense KV views produce overlapping
+    registration regions'
+  body: "### Your current environment\n\nObserved on Ascend 910C (A3), CANN 9.2.1,\
+    \ Python 3.11.4, torch 2.10.0+cpu / torch-npu 2.10.0.post7; vLLM v0.32.0 + diagnostic\
+    \ commit 6ae26579e, vLLM-Ascend v0.32.0rc1 + diagnostic commit bf2ede1. Detailed\
+    \ provenance and limitations are in the report below. Full collect_env.py was\
+    \ not run; this is not presented as its output.\n\n### \U0001F41B Describe the\
+    \ bug\n\n### Summary\n\nOn vLLM-Ascend v0.32.0rc1, the **dense/non-hybrid branch\
+    \ of MooncakeHybridConnector** submits overlapping KV-view memory regions to Mooncake\
+    \ during startup. Both Prefill and Decode fail before any HTTP request with:\n\
+    \n```text\nTransfer Engine does not support overlapped memory region\nMooncake\
+    \ memory registration failed\n```\n\nThis report concerns `mooncake_hybrid_connector.py`,\
+    \ not the separate `mooncake_connector.py` V1 hybrid-attention path.\n\n### Observed\
+    \ environment and scope\n\n- Ascend 910C (A3), two chips on one host; TP=1 / DP=1\
+    \ / PP=1 per engine.\n- vLLM v0.32.0 baseline `5df63a7203cdb9328d824a27b682e77c7b9928be`;\
+    \ diagnostic tree `6ae26579e`.\n- vLLM-Ascend v0.32.0rc1 baseline `24487f4f48ee99cf45d86d1c504e645549b8c1ef`;\
+    \ diagnostic tree `bf2ede1`.\n- Python 3.11.4, torch 2.10.0+cpu, torch-npu 2.10.0.post7,\
+    \ CANN 9.2.1.\n- Model: `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`; BF16, V1\
+    \ runner, eager execution, 128-token blocks, local prefix caching disabled, no\
+    \ speculative decoding.\n- MultiConnector: MooncakeHybridConnector + AscendStoreConnector,\
+    \ Pool `load_async=true`, `kv_load_failure_policy=recompute`.\n- Mooncake `P2PHANDSHAKE`,\
+    \ protocol `ascend`, HCCS device communication, fabric-memory path disabled. SSD\
+    \ offload enabled with a fresh test directory.\n\nThe run used diagnostic overlays\
+    \ and existing native binaries, not a pristine official RC1 image. Both `register_kv_caches`\
+    \ method ASTs in the deployed Hybrid connector were compared with the RC1 tag\
+    \ and are identical. Native source inputs were compared by path with the prior\
+    \ build inputs: differences were CRLF/LF only. Mooncake is a locally built instrumented\
+    \ native library, not an official wheel. This does not substitute for a pristine-image\
+    \ control. A single-connector reproduction without AscendStore was not run; the\
+    \ observed traceback identifies the Hybrid connector registration call itself.\n\
+    \n### Direct registration input evidence\n\nA transparent wrapper printed the\
+    \ arguments of `GlobalTE.register_buffer`, then called the original method unchanged,\
+    \ preserving its return/exception. It did not merge/deduplicate buffers, change\
+    \ pointers/sizes, swallow errors, or insert device synchronization. The original\
+    \ startup failed first without this wrapper; observation was added afterward.\n\
+    \nBoth engines supplied **56 regions with 28 overlapping pairs**, zero identical\
+    \ duplicate pairs, and `registered_buffers=[]` before the call. Relative addresses\
+    \ of the first pair:\n\n| Engine | Region | Offset from first address (bytes)\
+    \ | Submitted length (bytes) |\n|---|---|---:|---:|\n| P | first K view | 0 |\
+    \ 283508736 |\n| P | first V view | 65536 | 283508736 |\n| D | first K view |\
+    \ 0 | 283574272 |\n| D | first V view | 65536 | 283574272 |\n\nThe same pairwise\
+    \ overlap pattern occurs across all 28 layers. The first native registration succeeds\
+    \ and the next overlapping view is rejected. Observed SSD host-buffer addresses\
+    \ are outside these device intervals; SSD alone is not sufficient to explain these\
+    \ overlaps.\n\n### Source-level finding (suspected attribution)\n\nAt the RC1\
+    \ tag, `MooncakeConnectorWorker.register_kv_caches` in `vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_hybrid_connector.py`\
+    \ builds dense-region entries from individual logical K/V `data_ptr()` values\
+    \ and logical tensor byte counts. The existing `collect_configured_register_regions(...)`\
+    \ + validation is guarded by `if self.use_hybrid`, so the dense path does not\
+    \ use that storage-aware collector.\n\nThe evidence suggests shared/interleaved\
+    \ dense K/V views need storage-aware registration too. **No registration fix has\
+    \ been applied or validated**, and this report does not claim that enabling eager\
+    \ or async load independently causes the defect; several settings changed together.\n\
+    \n### Reproduction settings\n\nWith the dependencies and model installed, start\
+    \ a Mooncake master and P/D services on separate devices, using V1 and the following\
+    \ service options (paths are placeholders):\n\n```bash\nexport VLLM_USE_V2_MODEL_RUNNER=0\n\
+    export PYTHONHASHSEED=0\nexport ASCEND_RT_VISIBLE_DEVICES=<device>\nexport ASCEND_GLOBAL_RESOURCE_CONFIG='{\"\
+    comm_resource_config\":{\"protocol_desc\":\"hccs:device\"}}'\nexport MOONCAKE_CONFIG_PATH=/path/to/mooncake.json\n\
+    \nvllm serve /path/to/DeepSeek-R1-Distill-Qwen-1.5B \\\n  --hf-overrides '{\"\
+    head_dim\":128}' \\\n  --tensor-parallel-size 1 \\\n  --max-model-len 2048 --max-num-batched-tokens\
+    \ 2048 --max-num-seqs 2 \\\n  --gpu-memory-utilization 0.30 \\\n  --block-size\
+    \ 128 --enforce-eager --seed 1024 \\\n  --no-enable-prefix-caching \\\n  --kv-transfer-config\
+    \ '<role-specific MultiConnector JSON>'\n```\n\nUse producer roles for P and consumer\
+    \ roles for D, distinct local ports, MooncakeHybridConnector peer tp/dp sizes\
+    \ both 1, and AscendStoreConnector `backend=mooncake, load_async=true, use_layerwise=false`.\
+    \ Failure occurs during KV registration; no chat or completion request is necessary.\
+    \ The model head_dim override equals the official config's derived dimension (1536\
+    \ / 12 = 128), but **no no-override hardware control was run**.\n\n\n<details><summary>Role-specific\
+    \ connector and Mooncake configuration</summary>\n\nP connector (D replaces all\
+    \ three roles with `kv_consumer`, uses its own engine ID and non-conflicting ports):\n\
+    \n```json\n{\"kv_connector\":\"MultiConnector\",\"kv_role\":\"kv_producer\",\"\
+    kv_load_failure_policy\":\"recompute\",\"engine_id\":\"P\",\"kv_connector_extra_config\"\
+    :{\"connectors\":[{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"\
+    kv_producer\",\"kv_port\":36000,\"kv_connector_extra_config\":{\"prefill\":{\"\
+    dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1},\"use_fabric_mem\"\
+    :false}},{\"kv_connector\":\"AscendStoreConnector\",\"kv_role\":\"kv_producer\"\
+    ,\"kv_connector_extra_config\":{\"backend\":\"mooncake\",\"lookup_rpc_port\":\"\
+    20\",\"use_layerwise\":false,\"load_async\":true}}]}}\n```\n\nMooncake config\
+    \ (fresh writable absolute offload path):\n\n```json\n{\"metadata_server\":\"\
+    P2PHANDSHAKE\",\"protocol\":\"ascend\",\"device_name\":\"\",\"master_server_address\"\
+    :\"127.0.0.1:50089\",\"global_segment_size\":\"1GB\",\"local_buffer_size\":\"\
+    64MB\",\"preferred_segment\":false,\"prefer_alloc_in_same_node\":true,\"enable_ssd_offload\"\
+    :true,\"ssd_offload_path\":\"/path/to/fresh-offload\",\"tenant_id\":\"fresh-repro-namespace\"\
+    }\n```\n\nThe master had `--enable_offload=true`. P was the only memory contributor;\
+    \ D used `MOONCAKE_GLOBAL_SEGMENT_SIZE=0` (native log confirmed memory mounting\
+    \ skipped). This is the observed setup, not a proven minimal prerequisite set.\n\
+    \n</details>\n\n### Expected behavior\n\nRegister valid physical backing intervals\
+    \ without submitting overlaps, while preserving the logical per-layer K/V addresses\
+    \ and strides used for transfer metadata. Alternatively, identify an unsupported-layout/configuration\
+    \ constraint explicitly.\n\n### Related reports checked / why this is separate\n\
+    \n- #16632 and #18355 concern `mooncake_connector.py` V1 hybrid-attention descriptor/storage\
+    \ ownership; this reproduction is the other connector's dense branch.\n- #16129\
+    \ changes padded-span calculation in the hybrid branch of `mooncake_hybrid_connector.py`,\
+    \ not this dense shared-view registration path.\n- #16564 addresses V2/hybrid\
+    \ overlapping regions.\n- #20351 concerns sparse-indexer hybrid models and empty\
+    \ placeholders, not this dense model.\n\nThese are related storage-registration\
+    \ concerns, but the checked reports/fixes do not establish coverage of this RC1\
+    \ dense path. Please confirm whether this is an intended unsupported configuration,\
+    \ a separate bug, or covered by another fix.\n\nNo business-source patch or success-after-fix\
+    \ claim is included. AI assistance was used to collect/analyze evidence and draft\
+    \ this report; observed failures and limitations are distinguished above.\n"
+  title_spoiler_risk: true
+expected:
+  resolution: '`MooncakeHybridConnector` registered each logical dense K/V cache tensor
+    view independently instead of registering the shared backing storage allocation
+    and propagating per-block strides, submitting overlapping device address ranges
+    to Mooncake and failing startup with `Transfer Engine does not support overlapped
+    memory region`. Fixed in vllm-project/vllm-ascend#21940 (`vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_hybrid_connector.py`):
+    register deduplicated backing storage regions (`collect_configured_register_regions`
+    / `split_if_not_byte_contiguous`) and carry `block_strides` in `MooncakeAgentMetadata`
+    for dense KV views.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#21940
+  fix_commit: 684b6880f4c60332df9d3cc6ce7fb61131290001
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 21926
+  url: https://github.com/vllm-project/vllm-ascend/issues/21926
+  labels:
+  - bug
+  - triaged
+  - stale
+  - core-features
+  - pd-disaggregation
+  - wait-feedback
+  created_at: '2026-11-16T02:25:52Z'
+  closed_at: '2026-11-28T02:10:03Z'
+  asof_cutoff_utc: '2026-11-16T02:25:52Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 46c3264a2f69
+  root_cause_axis: pd
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#21940
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/21940
+  fixing_pr_merged_at: '2026-11-28T02:10:01Z'
+  changed_files:
+  - tests/ut/kv_offload/test_mooncake_hybrid_connector.py
+  - vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_hybrid_connector.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=pd; difficulty=hard; asof_cutoff_utc=2026-11-16T02:25:52Z

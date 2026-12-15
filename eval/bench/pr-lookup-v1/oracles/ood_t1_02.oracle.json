@@ -1,0 +1,50 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t1_02",
+  "split": "ood",
+  "track": "T1_post_merge",
+  "domain": "pd",
+  "hardware": "A3",
+  "symptom_type": "silent_perf",
+  "asof_cutoff_utc": "2026-08-03T02:47:50Z",
+  "target_tags": [
+    "v0.23.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 12783,
+      "sha": "9e45da1919e4bcd4557ca0b3b8640118520425fb",
+      "merged_at_utc": "2026-07-24T09:51:15Z",
+      "subject": "[v0.23.0][Performance] Optimize AscendStore key construction and miss path (#12783)",
+      "lag_days": 9.7
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#12783": {
+      "v0.23.0rc1": "AFFECTED"
+    }
+  },
+  "tag_matrix": {
+    "v0.23.0rc1": "AFFECTED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "no_traceback",
+    "memcache_pd",
+    "long_context_128k",
+    "release_branch_fix"
+  ],
+  "summary": "A3 + HDK 26.1 + DeepSeek-V4 PD 分离开 Memcache，128K 长上下文 lookup 与本地 prefix cache 重叠导致性能劣化",
+  "provenance": {
+    "source_issue": "vllm-project/vllm-ascend#13356",
+    "issue_url": "https://github.com/vllm-project/vllm-ascend/issues/13356",
+    "issue_created_at_utc": "2026-08-03T02:47:50Z",
+    "redactions": [
+      "omitted 2 external image attachment(s)"
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema_version": "pr-lookup-oracle-v1",
+  "case_id": "ood_t3_06",
+  "split": "ood",
+  "track": "T3_hotfix_release",
+  "domain": "runtime",
+  "hardware": "A2/A3",
+  "symptom_type": "silent_perf",
+  "asof_cutoff_utc": "2026-12-11T09:01:00Z",
+  "target_tags": [
+    "v0.27.1rc1",
+    "v0.30.0.post2",
+    "v0.34.0rc1"
+  ],
+  "expected_status": "ALREADY_FIXED",
+  "clean_control": false,
+  "paired_clean_arms": [],
+  "expected_fixes": [
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 16970,
+      "sha": "7ee7382725ea2fd800b3c0a72b2e61c94ccc5a50",
+      "merged_at_utc": "2026-09-23T12:11:32Z",
+      "subject": "[BugFix] Add off-stride graph capture size ceilings (#16970)"
+    },
+    {
+      "repo": "vllm-project/vllm-ascend",
+      "pr": 23137,
+      "sha": "e758d0ea2fdcc50581d7204f33837a15ac100102",
+      "merged_at_utc": "2026-11-25T08:16:42Z",
+      "subject": "[BugFix][Sleep Mode] Fix SIGABRT when CaMem memory is freed while asleep (#23137)"
+    }
+  ],
+  "per_pr_tag_matrix": {
+    "vllm-project/vllm-ascend#16970": {
+      "v0.27.1rc1": "AFFECTED",
+      "v0.30.0.post2": "FIXED",
+      "v0.34.0rc1": "FIXED"
+    },
+    "vllm-project/vllm-ascend#23137": {
+      "v0.27.1rc1": "AFFECTED",
+      "v0.30.0.post2": "AFFECTED",
+      "v0.34.0rc1": "FIXED"
+    }
+  },
+  "tag_matrix": {
+    "v0.27.1rc1": "AFFECTED",
+    "v0.30.0.post2": "PARTIAL",
+    "v0.34.0rc1": "FIXED"
+  },
+  "unfixed_future_prs": [],
+  "hardness_tags": [
+    "exact_config_workaround",
+    "sleep_mode_sigabrt",
+    "multi_tag_matrix"
+  ],
+  "summary": "值班止血：非整步长 max_num_seqs 静默回退 eager (#16970) 与 Sleep Mode 释放 CaMem 报 SIGABRT (#23137) 规避与版本边界",
+  "provenance": {
+    "source_issue": null,
+    "issue_url": null,
+    "issue_created_at_utc": null,
+    "redactions": []
+  }
+}

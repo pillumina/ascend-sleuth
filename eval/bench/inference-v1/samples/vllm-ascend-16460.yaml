@@ -1,0 +1,124 @@
+id: vllm-ascend-16460
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/16460
+input:
+  title: '[Bug]: AscendStore filters out receive completion after aborting a request
+    waiting for remote KVs'
+  body: "### Your current environment\n\n\nComponent | Version |\n|---|---|\n| vLLM-Ascend\
+    \ | `660c4582aa580ce98edc9b681bb6ff6d03153575` |\n| vLLM, paired by Ascend CI\
+    \ | `a97dacb7106ee49f39f3d1fc6ae1800ff724e01d` |\n| Python / pytest | 3.12.13\
+    \ / 8.3.2 |\n| PyTorch / torch-npu | 2.10.0+cpu / 2.10.0.post4 |\n| Transformers\
+    \ | 5.17.0 |\n| Platform | Linux aarch64; CPU control-path tests in an Ascend\
+    \ test container |\n\nThe reused environment has existing dependency conflicts,\
+    \ including Transformers and FastAPI constraints. No dependencies were changed\
+    \ for this test.\n\n### \U0001F41B Describe the bug\n\nWhen a request is aborted\
+    \ during an asynchronous AscendStore load, the core scheduler retains the request\
+    \ and its KV blocks until receive completion. AscendStore removes the request\
+    \ from `_loading_req_ids` when processing `finished_req_ids`. The worker then\
+    \ filters out its receive completion, leaving the deferred release unfinished\
+    \ in the reproduced control path.\n\nThis concerns `load_async=True` with non-layerwise\
+    \ transfers. The completion record remains in the receive thread's set; it is\
+    \ never reported to the scheduler.\n\n[receive-completion-reproducer.zip](https://github.com/user-attachments/files/32160640/receive-completion-reproducer.zip)\n\
+    \n#### Sequence\n\n1. The request is in `WAITING_FOR_REMOTE_KVS` with a load in\
+    \ flight.\n2. `Scheduler.finish_requests()` marks it aborted and adds it to `finished_req_ids`,\
+    \ while retaining its blocks pending receive completion.\n3. `KVPoolScheduler.build_connector_meta()`\
+    \ discards its ID from `_loading_req_ids`.\n4. The receive thread completes. `KVPoolWorker.get_finished()`\
+    \ obtains completed IDs through `get_and_clear_finished_requests(meta.loading_req_ids)`.\n\
+    5. The intersection excludes the request, so the core never receives the notification\
+    \ needed to release it.\n\nNormal receive completion also leaves its registration\
+    \ uncleared: `update_connector_output()` calls `update_finished_sending()`, but\
+    \ not the existing `update_finished_recving()`.\n\n#### Reproduction\n\nUse `test_receive_completion.py`\
+    \ from the reproduction archive, outside the repository test tree, with the source\
+    \ pair above:\n\n```bash\nTORCH_DEVICE_BACKEND_AUTOLOAD=0 VLLM_TARGET_DEVICE=empty\
+    \ \\\n  .venv/bin/python -m pytest --noconftest -p no:cacheprovider \\\n  -v test_receive_completion.py\n\
+    ```\n\nThe harness imports the actual Scheduler, AscendStore classes and BlockPool.\
+    \ It establishes load registration through `update_state_after_alloc()`, builds\
+    \ load metadata, calls the actual Scheduler finish hook and includes an empty\
+    \ send-completion thread. It covers both single-group and HMA hooks. Completion\
+    \ events are injected and object state is constructed explicitly; this is a CPU\
+    \ lifecycle reproduction, not a Mooncake DMA or full-model test.\n\n#### Expected\
+    \ and actual results\n\nExpected: blocks remain referenced while receive is outstanding;\
+    \ completion is reported once, blocks are released once, and receive registration\
+    \ is cleared.\n\nActual: the twelve abort-before-receive variants fail because\
+    \ no block release occurs. The two receive-before-abort variants fail because\
+    \ loading registration remains. Two empty-completion controls pass.\n\n```text\n\
+    Original source: 14 failed, 2 passed; 0 errors, 0 skipped\nAbort-before-receive:\
+    \ assert [] == ['r']\nReceive-before-abort: assert {'other', 'r'} == {'other'}\n\
+    ```\n\nA two-location candidate retains loading registration across request termination\
+    \ and calls `update_finished_recving()` from `update_connector_output()`. The\
+    \ core scheduler and worker completion-filtering logic are unchanged.\n\n| Test\
+    \ | Original source | Candidate |\n|---|---:|---:|\n| Lifecycle harness | 2 passed,\
+    \ 14 failed | 16 passed |\n| AscendStore unit suite, with four new regression\
+    \ tests | 412 passed, 3 failed | 415 passed |\n\nThe three suite failures are\
+    \ new regression tests; all 411 pre-existing tests pass. The fourth new test checks\
+    \ unchanged preemption cleanup. The tests also check that receive cleanup preserves\
+    \ pending-send bookkeeping and other requests' registrations.\n\n```bash\nTORCH_DEVICE_BACKEND_AUTOLOAD=0\
+    \ VLLM_TARGET_DEVICE=empty \\\n  .venv/bin/python -m pytest -p no:cacheprovider\
+    \ -q \\\n  tests/ut/distributed/ascend_store/\n```\n\n#### Related work\n\n- #14132\
+    \ fixes load/save co-queueing and is included in the tested source. This report\
+    \ concerns receive registration after cancellation.\n- #16119 removes the synchronous-save\
+    \ delayed-free handshake; its current diff leaves this receive-registration path\
+    \ unchanged.\n- vllm-project/vllm#43226 concerns completion for an already-removed\
+    \ request. Here, completion is filtered out while the core is still waiting for\
+    \ it.\n\nAI assistance: Codex assisted with this work. The human submitter is\
+    \ responsible for validating the results, understanding the changes, and reviewing\
+    \ the work end to end.\n"
+  title_spoiler_risk: true
+expected:
+  resolution: 'When a request waiting for an asynchronous non-layerwise AscendStore
+    load is aborted, `KVPoolScheduler.build_connector_meta` prematurely discarded
+    the request ID from `_loading_req_ids` when handling `finished_req_ids`, causing
+    the worker to filter out its receive completion so deferred KV block release never
+    finishes. Fixed in vllm-project/vllm-ascend#16461 (`vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py`):
+    keep aborted loading requests registered in `_loading_req_ids` until `update_finished_recving`
+    receives `connector_output.finished_recving` completion.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#16461
+  fix_commit: 8194eceae4a86366bea75309baa22fea4993da8a
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 16460
+  url: https://github.com/vllm-project/vllm-ascend/issues/16460
+  labels:
+  - bug
+  - triaged
+  - kv-cache-pool
+  - core-features
+  created_at: '2026-09-13T12:40:13Z'
+  closed_at: '2026-10-12T15:04:15Z'
+  asof_cutoff_utc: '2026-09-13T12:40:13Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 660c4582aa58
+  root_cause_axis: pd
+  difficulty: medium
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#16461
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/16461
+  fixing_pr_merged_at: '2026-10-12T15:04:13Z'
+  changed_files:
+  - tests/ut/distributed/ascend_store/test_pool_scheduler.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=pd; difficulty=medium; asof_cutoff_utc=2026-09-13T12:40:13Z

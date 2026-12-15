@@ -1,0 +1,123 @@
+id: vllm-ascend-24146
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/24146
+input:
+  title: '[Bug]: SuperKernel fusion may serialize Cube/Vector overlap when QuantBatchMatmulV3
+    is excluded from static kernel compilation'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    Your output of above commands here
+
+    ```
+
+
+    </details>
+
+
+
+    ### 🐛 Describe the bug
+
+
+    ### Description
+
+
+    `QuantBatchMatmulV3` was added to the Static Kernel blacklist.
+
+
+    Our profiling shows that some Cube and Vector operations overlap when only
+
+    Static Kernel is enabled, but become serialized when SuperKernel is also
+
+    enabled, resulting in a performance regression.
+
+
+    We suspect this is related to excluding `QuantBatchMatmulV3` from Static
+
+    Kernel compilation.
+
+
+    ### Profiling
+
+
+    **Static Kernel only:** Cube and Vector operations overlap.
+
+
+    <img width="905" height="255" alt="image" src="https://github.com/user-attachments/assets/fe050436-b378-451c-9d4d-b271e1d7e04a"
+    />
+
+
+    **Static Kernel + SuperKernel:** The operations become serialized.
+
+
+    <img width="1627" height="207" alt="image" src="https://github.com/user-attachments/assets/06f40517-0abc-4c6b-b824-3127cc5895eb"
+    />
+
+
+    ### Related PR
+
+
+    https://github.com/vllm-project/vllm-ascend/pull/18869'
+  title_spoiler_risk: true
+expected:
+  resolution: 'Enabling SuperKernel fusion alongside Static Kernel (after `QuantBatchMatmulV3`
+    was excluded from Static Kernel compilation) serialized Cube and Vector multistream
+    overlap in DeepSeek-V4 indexer and MoE shared-expert paths, causing a throughput/latency
+    regression. Fixed in vllm-project/vllm-ascend#23353 (`vllm_ascend/models/deepseek_v4/indexer.py`,
+    `vllm_ascend/ops/fused_moe/fused_moe.py`): bracket the multistream Cube/Vector
+    overlap regions with `torch.npu.super_kernel_scope_begin(None)` / `super_kernel_scope_end(None)`
+    to preserve concurrent execution.'
+  namespace: inference/vllm-ascend
+  category: performance
+  fix_pr: vllm-project/vllm-ascend#23353
+  fix_commit: ece89b061b5cce1da458def0d36b8a6793a3af77
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 24146
+  url: https://github.com/vllm-project/vllm-ascend/issues/24146
+  labels:
+  - bug
+  created_at: '2026-12-01T13:54:13Z'
+  closed_at: '2026-12-02T08:41:52Z'
+  asof_cutoff_utc: '2026-12-01T13:54:13Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: f90f33cc3d29
+  root_cause_axis: ops
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#23353
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/23353
+  fixing_pr_merged_at: '2026-12-02T08:41:50Z'
+  changed_files:
+  - vllm_ascend/models/deepseek_v4/indexer.py
+  - vllm_ascend/ops/fused_moe/fused_moe.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=ops; difficulty=hard; asof_cutoff_utc=2026-12-01T13:54:13Z

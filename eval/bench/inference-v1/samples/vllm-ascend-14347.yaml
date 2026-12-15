@@ -1,0 +1,112 @@
+id: vllm-ascend-14347
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/14347
+input:
+  title: '[v0.23.0][Bug]: In the graph mode scenario, the operators `torch.ops._C_ascend.mla_preprocess`
+    and `torch.ops._C_ascend.batch_matmul_transpose` are used. In this case, plog
+    will produce the following error.'
+  body: '### Your current environment
+
+
+    <details>
+
+    <summary>The output of `python collect_env.py`</summary>
+
+
+    ```text
+
+    Your output of above commands here
+
+    ```
+
+
+    </details>
+
+
+
+
+    ### 🐛 Describe the bug
+
+
+    In the graph mode scenario, the operators `torch.ops._C_ascend.mla_preprocess`
+    and `torch.ops._C_ascend.batch_matmul_transpose` are used. In this case, plog
+    will produce the following error, **but it will not affect the actual usage**.
+
+    [ERROR] RUNTIME(212914,):2026-03-26-14:23:18.204.183 [api_c.cc:1097]212914 rtMemcpy:ErrCode=107030,
+    desc=[the current capture mode does not support this operation], InnerCode=0x703001c
+
+    [ERROR] RUNTIME(212914,):2026-03-26-14:23:18.204.187 [error_message_manager.cc:61]212914
+    FuncErrorReason:rtMemcpy execution failed, reason=the current capture mode does
+    not support this operation'
+  title_spoiler_risk: true
+expected:
+  resolution: 'During `torch.npu.graph` capture, `torch.ops._C_ascend.mla_preprocess`
+    emitted plog runtime error `107030` (`rtMemcpy: the current capture mode does
+    not support this operation`) because its raw custom-op Torch adapter computed
+    host tiling and performed a synchronous `aclrtMemcpy` to device memory inside
+    capture. Fixed in vllm-project/vllm-ascend#15182 (`csrc/mla_preprocess/`): migrate
+    `mla_preprocess` to the ACLNN two-stage interface compatible with NPU Graph capture.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#15182
+  fix_commit: 0f3d25f9f976c029cccda32246693e6cd8eb3a05
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 14347
+  url: https://github.com/vllm-project/vllm-ascend/issues/14347
+  labels:
+  - bug
+  - triaged
+  created_at: '2026-08-15T10:21:40Z'
+  closed_at: null
+  asof_cutoff_utc: '2026-08-15T10:21:40Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: f258cbbd898f
+  root_cause_axis: runtime
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#15182
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/15182
+  fixing_pr_merged_at: '2026-09-30T09:41:24Z'
+  changed_files:
+  - CMakeLists.txt
+  - csrc/build_aclnn.sh
+  - csrc/cmake/func.cmake
+  - csrc/mla_preprocess/CMakeLists.txt
+  - csrc/mla_preprocess/mla_preprocess_torch_adpt.h
+  - csrc/mla_preprocess/op_host/CMakeLists.txt
+  - csrc/mla_preprocess/op_host/mla_preprocess_def.cpp
+  - csrc/mla_preprocess/op_host/mla_preprocess_tiling.cpp
+  - csrc/mla_preprocess/op_host/mla_preprocess_tiling.h
+  - csrc/mla_preprocess/op_kernel/mla_preprocess.cpp
+  - csrc/mla_preprocess/op_kernel/mla_preprocess_mix_bf16.hpp
+  - csrc/mla_preprocess/op_kernel/mla_preprocess_mix_bf16_nq.hpp
+  - csrc/mla_preprocess/op_kernel/mla_preprocess_mix_bf16_qdown.hpp
+  - csrc/mla_preprocess/op_kernel/mla_preprocess_mix_fp16.hpp
+  - csrc/mla_preprocess/op_kernel/mla_preprocess_tiling_data.h
+  - csrc/ops.h
+  - tests/e2e/nightly/single_node/ops/singlecard_ops/test_mla_preprocess.py
+  - tests/e2e/nightly/single_node/ops/singlecard_ops/test_mla_preprocess_qdown.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T02:34:07+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T02:34:07+00:00'
+updated_at: '2026-12-14T02:34:07+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T02:34:07+00:00'
+notes: root_cause_axis=runtime; difficulty=hard; asof_cutoff_utc=2026-08-15T10:21:40Z

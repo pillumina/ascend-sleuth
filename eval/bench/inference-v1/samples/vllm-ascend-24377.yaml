@@ -1,0 +1,84 @@
+id: vllm-ascend-24377
+status: active
+object_type: diagnosis
+origin: core
+purpose: evaluation
+source: https://github.com/vllm-project/vllm-ascend/issues/24377
+input:
+  title: '[Bug][KV Pool] Layerwise send failure can close an active Mooncake GET session'
+  body: '### Environment
+
+
+    vLLM Ascend main `235cbb71af8b235a80798494d118dafb88253ac6`, pinned vLLM `c410543d9ffff03f5f6c4a8c0ae1d3ad082c4a15`,
+    Mooncake block-key hybrid layerwise pooling with prefetch enabled.
+
+
+    ### Reproduction
+
+
+    Using the CPU fixture in `test_mooncake_hybrid.py`, start a prefix hit and block
+    a prefetched layer inside `batch_copy_get`. Inject a sender exception when the
+    current layer''s save fence checks the send queue. The production worker calls
+    `batch_get_end` while the receiver''s copy is still active. The CPU store double
+    rejects the copy once it resumes because its GET session has closed.
+
+
+    The save fence should propagate the sender exception after the in-flight read
+    has finished and the GET session has been released. Queued reads should observe
+    the abort before submitting further range copies.'
+  title_spoiler_risk: true
+expected:
+  resolution: 'In Mooncake layerwise KV-pool prefetching, a concurrent sender failure
+    checked by the layer save fence could call `batch_get_end` while the receiver
+    thread was still executing `batch_copy_get` on an in-flight prefetched layer,
+    closing the active GET session and failing the read with `-600`. Fixed in vllm-project/vllm-ascend#24418
+    (`vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/kv_transfer.py`,
+    `vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py`):
+    guard the GET session lifecycle with a shared `load_session_lock` and abort event
+    so queued reads observe aborts cleanly and active prefetched copies complete before
+    releasing the session.'
+  namespace: inference/vllm-ascend
+  category: interrupt
+  fix_pr: vllm-project/vllm-ascend#24418
+  fix_commit: 5cbd8476cc6e81a7c5927d94b8cdfa54cd922b9e
+  confidence: issue-verified
+expected_kind: resolution
+non_diagnostic: false
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 24377
+  url: https://github.com/vllm-project/vllm-ascend/issues/24377
+  labels: []
+  created_at: '2026-12-02T20:45:56Z'
+  closed_at: '2026-12-03T11:28:12Z'
+  asof_cutoff_utc: '2026-12-02T20:45:56Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 235cbb71af8b
+  root_cause_axis: pd
+  difficulty: hard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#24418
+  fixing_pr_urls:
+  - https://github.com/vllm-project/vllm-ascend/pull/24418
+  fixing_pr_merged_at: '2026-12-03T11:28:11Z'
+  changed_files:
+  - release_notes/fragments/24418.yaml
+  - tests/ut/distributed/ascend_store/test_mooncake_hybrid.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/kv_transfer.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py
+provenance:
+  trigger: issue_import
+  captured_at: '2026-12-14T03:53:36+00:00'
+  sanitized: true
+  redactions: []
+  confidence: issue-verified
+  extraction: auto
+created_at: '2026-12-14T03:53:36+00:00'
+updated_at: '2026-12-14T03:53:36+00:00'
+history:
+- from: candidate
+  to: active
+  reason: curated PR-verified inference eval sample (zero overlap with main KB/eval)
+  actor: eval-inference-v1
+  at: '2026-12-14T03:53:36+00:00'
+notes: root_cause_axis=pd; difficulty=hard; asof_cutoff_utc=2026-12-02T20:45:56Z
