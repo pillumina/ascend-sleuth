@@ -1,0 +1,11 @@
+# ascend-sleuth Trace 外置插件（独立插件包）
+#
+# 形态：profile 级常驻插件。默认关闭（.local/settings.json 的 trace_offload.enabled=false），
+# 关闭时不注册 trace_note、不写 traces。
+# 开启后：主代理只用 trace_note 写关键判断；后台 session/event 收集器确定性写 trace，
+# 全路收尾时由后台报告任务读固定快照生成报告和面板字段。
+- insert:
+    - id: dsh-sleuth-trace-offload
+      name: 'dsh-sleuth-trace-offload'
+      config:
+        repo: ''

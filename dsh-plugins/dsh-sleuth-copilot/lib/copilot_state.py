@@ -469,6 +469,12 @@ def _extra(doc: dict, traces: Path, sample_lookup=None) -> dict:
         "sedimentCandidateList": candidates,
         "missingMaterials": _material_items(evidence_missing_full, _one_line(doc.get("summary"))),
         "sample": _sample_state(doc, sample_lookup),
+        "reportMode": str(doc.get("report_mode") or ""),
+        "reportStatus": str(doc.get("report_status") or ""),
+        "reportBasisSeq": doc.get("report_basis_seq"),
+        "reportBasisVersion": str(doc.get("report_basis_version") or ""),
+        "reportNewRecords": _safe_int(doc.get("report_new_records")),
+        "reportError": _short(doc.get("report_error"), TEXT_LIMIT),
     }
     # 三段时间线 + 修订明细不随薄行下发（80 单最坏会放大到数 MB）：总览详情选中行时再调
     # copilot-timeline 取 layers，步骤仍按「加载步骤」懒加载。
@@ -686,6 +692,12 @@ def main(argv=None) -> int:
                 "evidenceList": extra.get("evidenceList"),
                 "hasReport": extra.get("hasReport"),
                 "reportFile": extra.get("reportFile"),
+                "reportMode": extra.get("reportMode"),
+                "reportStatus": extra.get("reportStatus"),
+                "reportBasisSeq": extra.get("reportBasisSeq"),
+                "reportBasisVersion": extra.get("reportBasisVersion"),
+                "reportNewRecords": extra.get("reportNewRecords"),
+                "reportError": extra.get("reportError"),
                 "fixEmitted": extra.get("fixEmitted"),
                 "sedimentCandidateList": extra.get("sedimentCandidateList"),
                 "missingMaterials": extra.get("missingMaterials"),

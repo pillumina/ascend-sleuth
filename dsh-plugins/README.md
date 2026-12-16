@@ -74,7 +74,7 @@ id 取来渲染。**动态热加载路径没有这个对象**，面板因此退�
 一行（欠几天、命中哪个 case）。数据来自一条瘦 RPC `ascend-session-marks`，侧栏所有行共用一次取数
 （30 秒窗口），不逐行发请求。
 
-## 目录里还有三个非面板包
+## 目录里还有四个非面板包
 
 ### 诊断状态条：`dsh-sleuth-copilot`
 
@@ -97,6 +97,10 @@ id 取来渲染。**动态热加载路径没有这个对象**，面板因此退�
 
 vllm-kb 接入插件，两行：`vllm-kb-tools`（三个 `vllm_kb_*` 工具，默认关）与 `vllm-kb-ocr`（截图转文字，默认关）与 `vllm-kb-settings`（设置页左侧栏「vllm-kb」的配置与探测，默认开）。它不是可视化面板，也不占 `conversation.view` 的 tab——配置注册在设置页左侧栏（`settings.section`）。装法、配置字段与联调清单见 `dsh-sleuth-vllm-kb/README.md`。
 
+### Trace 外置插件：`dsh-sleuth-trace-offload`
+
+主代理用 `trace_note` 记录当场判断，后台从会话日志确定性生成 trace；全路收尾后后台生成报告，轻量档可关闭报告。它不是面板，不占 `conversation.view` 的 tab；设置页有独立的「Trace 外置」一项，默认关闭。配置在仓库根目录 `.local/settings.json` 的 `trace_offload` 段。装法、报告档位与兼容范围见 `dsh-sleuth-trace-offload/README.md`。
+
 ## 四条装载路（面板源码一份）
 
 面板源码是动态插件方言的函数体，四条路读同一份，按本机 DSH 给模型哪些工具选：
@@ -112,9 +116,9 @@ B、C、D 三条路用的是同一个插件管理器，差别只在谁去调它�
 或用户在界面上点。三条路装完落在 profile 的状态相同（`dependencies` 与 `dsh.profile.bundles`
 各一条、各一个 generation）；A 路是会话内的动态定义，不落 profile。
 
-**默认装六个包**：面板包、自动收尾插件、vllm-kb 接入插件、诊断状态条、诊断画布、实验台。
-`panel_install.js --all` 与 `skills/preload-panel` 的常驻安装路都按六个包走；六个包分开登记，
-装面板不会带上另外五个。
+**默认装七个包**：面板包、自动收尾插件、vllm-kb 接入插件、诊断状态条、诊断画布、实验台、trace 外置插件。
+`panel_install.js --all` 与 `skills/preload-panel` 的常驻安装路都按七个包走；七个包分开登记，
+装面板不会带上另外六个。
 
 自动收尾 `dsh-sleuth-autoclose` 单独登记 bundle，面板包不再代插它的行：代插会让这一行按面板包的
 `node_modules` 解析，而面板包以 `link:` 装进 profile 时那里是空的，行会停在「启用但未激活」。

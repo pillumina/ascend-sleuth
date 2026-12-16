@@ -281,7 +281,7 @@ def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> di
 
     # 报告落后：报告文件存在、有人写过回报、且最新 report 事件早于最新回报。
     # 待复核（other_way）时让位给复核流程；没有 report 事件的老单按待更新处理。
-    report_stale = False
+    report_stale = str(doc.get("report_status") or "") in ("stale", "failed")
     if report and not need_report_review:
         feedback_times = [_iso_ms((doc.get("feedback") or {}).get("confirmed_at"))
                           if isinstance(doc.get("feedback"), dict) else None]
@@ -297,7 +297,7 @@ def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> di
         if feedback_times:
             latest_feedback_ms = max(feedback_times)
             latest_report_ms = max(report_events) if report_events else None
-            report_stale = latest_report_ms is None or latest_feedback_ms > latest_report_ms
+            report_stale = report_stale or latest_report_ms is None or latest_feedback_ms > latest_report_ms
     vendor_confirmed = any(r.get("source") == "vendor" and r.get("result") in ("from_report", "other_way")
                            for r in reports)
     events = [e for e in (doc.get("transitions") or []) if isinstance(e, dict)]
@@ -380,6 +380,12 @@ def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> di
         "timeSource": time_source,
         "needReportReview": need_report_review,
         "reportStale": report_stale,
+        "reportMode": str(doc.get("report_mode") or ""),
+        "reportStatus": str(doc.get("report_status") or ""),
+        "reportBasisSeq": doc.get("report_basis_seq"),
+        "reportBasisVersion": str(doc.get("report_basis_version") or ""),
+        "reportNewRecords": doc.get("report_new_records") or 0,
+        "reportError": str(doc.get("report_error") or ""),
         "vendorConfirmed": vendor_confirmed,
         "upstreamPending": upstream_pending,
         "upstream": upstream,

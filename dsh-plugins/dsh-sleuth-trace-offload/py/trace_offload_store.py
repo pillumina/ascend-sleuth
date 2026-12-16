@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""trace_offload_store.py —— Trace 外置模式（issue #794）的确定性写入器。
+
+职责：
+  * 按 plan 把会话派生的 trace[]、facts、gaps 与元数据写入 traces/<slug>.yaml；
+  * 原样保留状态、摘要、反馈、沉淀等工作流字段，以及面板 / 报告字段；
+  * 同会话一把写锁、临时文件整体替换、标记本写入器生产的 trace；
+  * 把主代理判断触发的状态变化只应用一次（offload_applied_notes）；
+  * 报告任务的结构化结果写回（apply-report）与失败状态（report-fail）。
+
+不调用模型，不判断语义。用法：
+  python3 trace_offload_store.py apply --root <repo> --plan <plan.json>
+  python3 trace_offload_store.py apply-report --root <repo> --plan <plan.json>
+  python3 trace_offload_store.py report-fail --root <repo> --plan <plan.json>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+SCHEMA = "ascend-sleuth-trace/2"
+PRODUCER = "dsh-sleuth-trace-offload"
+LOCK_WAIT_SEC = 20.0
+LOCK_STALE_SEC = 120.0
+PANEL_FIELDS = ("incident_env", "incident_timeline", "failure_process", "upstream_timeline")
+HEADER_KEYS = (
+    "session_id", "harness_session", "model", "created_at", "updated_at", "ended_at",
+    "trace_schema", "trace_producer", "current_step", "facts", "gaps", "trace",
+    "offload_session_seq", "offload_substantive_seq", "offload_scope",
+    "offload_report_requested", "offload_report_requested_seq",
+    "report_mode", "report_status", "report_basis_seq", "report_basis_version", "report_new_records",
+    "offload_applied_notes", "offload_applied_reports",
+)
+DEFAULT_DOC = {
+    "status": "in_progress",
+    "current_step": 0,
+    "summary": "",
+    "created_at": "",
+    "updated_at": "",
+    "ended_at": "",
+    "report_file": "",
+    "report_mode": "",
+    "report_status": "",
+    "report_basis_seq": None,
+    "report_basis_version": "",
+    "report_error": "",
+    "severity": "",
+    "fix_emitted": None,
+    "stop_reason": "",
+    "resolved_at": "",
+    "detected_framework": "",
+    "detected_platform": "",
+    "detected_category": "",
+    "domain": "",
+    "layer": "",
+    "workload_type": "",
+    "workload_type_source": "",
+    "external_evidence": "",
+    "feedback": {"case": "", "outcome": "", "confirmed_at": ""},
+    "feedback_pending_since": "",
+    "last_action": "",
+    "excluded_cases": [],
+    "active_case": None,
+    "sedimented": {"state": "none", "case_id": "", "inbox_path": ""},
+    "sediment_candidates": [],
+    "reports": [],
+    "reviews": [],
+    "revisions": [],
+    "transitions": [],
+    "ending": None,
+    "gaps": [],
+    "trace": [],
+}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def _date_from_ts(ts) -> str:
+    try:
+        v = float(ts)
+        if v > 1e12:
+            v /= 1000.0
+        return datetime.fromtimestamp(v).strftime("%Y-%m-%d")
+    except Exception:
+        return datetime.now().strftime("%Y-%m-%d")
+
+
+def _load_yaml(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    with path.open("r", encoding="utf-8") as fh:
+        doc = yaml.safe_load(fh)
+    return doc if isinstance(doc, dict) else {}
+
+
+def _dump_yaml(doc: dict) -> str:
+    return yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, default_flow_style=False)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{time.time_ns()}")
+    with tmp.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _lock_path(root: Path, stem: str) -> Path:
+    d = root / "traces" / ".offload-locks"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{stem}.lock"
+
+
+def _acquire_lock(lock: Path) -> None:
+    deadline = time.time() + LOCK_WAIT_SEC
+    while True:
+        try:
+            os.mkdir(lock)
+            (lock / "pid").write_text(str(os.getpid()), encoding="utf-8")
+            return
+        except FileExistsError:
+            try:
+                age = time.time() - lock.stat().st_mtime
+                if age > LOCK_STALE_SEC:
+                    os.rmdir(lock) if not any(lock.iterdir()) else _rmtree_small(lock)
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.time() > deadline:
+                raise TimeoutError(f"trace write lock timeout: {lock}")
+            time.sleep(0.02)
+
+
+def _rmtree_small(d: Path) -> None:
+    for p in d.iterdir():
+        if p.is_file():
+            p.unlink(missing_ok=True)
+    try:
+        d.rmdir()
+    except OSError:
+        pass
+
+
+def _release_lock(lock: Path) -> None:
+    _rmtree_small(lock)
+
+
+def _filename_from_plan(plan: dict) -> str:
+    name = str(plan.get("filename") or "").strip()
+    if not name or "/" in name or "\\" in name or name.startswith(".") or not name.endswith(".yaml"):
+        raise ValueError("plan.filename 必须是不含路径的 .yaml 文件名")
+    return name
+
+
+def _find_existing(root: Path, harness_session: str, filename: str):
+    """返回 (path, conflict)。同会话已有 trace 时优先沿用它的文件名。"""
+    traces = root / "traces"
+    preferred = traces / filename
+    if preferred.is_file():
+        doc = _load_yaml(preferred)
+        marker = doc.get("trace_producer")
+        if not marker or str(doc.get("harness_session") or "") != harness_session:
+            return preferred, "existing trace is not produced by trace offload"
+        return preferred, ""
+    if harness_session:
+        try:
+            for p in sorted(traces.glob("*.yaml")):
+                if p.name.startswith("."):
+                    continue
+                try:
+                    doc = _load_yaml(p)
+                except Exception:
+                    continue
+                if str(doc.get("harness_session") or "") == harness_session:
+                    if not doc.get("trace_producer"):
+                        return p, "existing manual trace for this session"
+                    return p, ""
+        except FileNotFoundError:
+            pass
+    return preferred, ""
+
+
+def _set_transition(doc: dict, tr: dict, note: dict) -> None:
+    if not isinstance(tr, dict):
+        return
+    prev = str(doc.get("status") or "in_progress")
+    to = str(tr.get("to") or "").strip()
+    if not to:
+        return
+    at = _now_iso()
+    doc["status"] = to
+    if to in ("resolved", "escalated", "archived"):
+        if to == "resolved":
+            doc["resolved_at"] = _date_from_ts(note.get("ts"))
+        if not doc.get("ended_at"):
+            doc["ended_at"] = at
+    if "kind" in tr and tr["kind"] is not None:
+        ending = doc.get("ending") if isinstance(doc.get("ending"), dict) else {}
+        ending["kind"] = str(tr["kind"])
+        for k in ("handed_to", "duplicate_of", "note"):
+            if k in tr:
+                ending[k] = tr[k] or ""
+        doc["ending"] = ending
+    for k in ("severity", "fix_emitted", "stop_reason", "note"):
+        if k in tr:
+            doc[k] = tr[k]
+    if str(tr.get("summary") or "").strip():
+        doc["summary"] = tr["summary"]
+    if tr.get("note"):
+        doc["last_note"] = tr["note"]
+    transitions = doc.get("transitions")
+    if not isinstance(transitions, list):
+        transitions = []
+    transitions.append({
+        "action": "note-transition",
+        "at": at,
+        "by": "trace_note",
+        "from": prev,
+        "to": to,
+        "note": tr.get("note") or "",
+        "ending": doc.get("ending"),
+        "source": "trace_note",
+    })
+    doc["transitions"] = transitions[-30:]
+
+
+def _apply_note_effect(doc: dict, note: dict) -> None:
+    args = note.get("args") if isinstance(note.get("args"), dict) else {}
+    action = str(args.get("action") or note.get("action") or "")
+    ts = note.get("ts")
+    if str(args.get("summary") or "").strip():
+        doc["summary"] = str(args["summary"])
+    if args.get("last_action") is not None:
+        doc["last_action"] = str(args.get("last_action") or "")
+    if isinstance(args.get("excluded_cases"), list):
+        seen = [str(x) for x in (doc.get("excluded_cases") or []) if x is not None]
+        for x in args["excluded_cases"]:
+            v = str(x).strip() if not isinstance(x, dict) else str(x.get("id") or x.get("case") or "").strip()
+            if v and v not in seen:
+                seen.append(v)
+        doc["excluded_cases"] = seen
+    if isinstance(args.get("sediment_candidates"), list):
+        doc["sediment_candidates"] = [c for c in args["sediment_candidates"] if isinstance(c, dict)]
+    if action == "feedback":
+        fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
+        out = str(args.get("outcome") or "").strip()
+        if out:
+            fb["outcome"] = out
+            if out == "pending":
+                doc["feedback_pending_since"] = str(fb.get("confirmed_at") or "") or _now_iso()
+            else:
+                fb["confirmed_at"] = _date_from_ts(ts)
+                doc["feedback_pending_since"] = ""
+        if str(args.get("case") or "").strip():
+            fb["case"] = str(args["case"]).strip()
+        doc["feedback"] = fb
+    if action == "hit" and str(args.get("case") or "").strip():
+        doc["active_case"] = str(args["case"]).strip()
+    for k in ("detected_framework", "detected_platform", "detected_category", "domain",
+              "layer", "workload_type", "workload_type_source"):
+        if args.get(k) is not None and str(args.get(k)).strip():
+            doc[k] = args[k]
+    if str(args.get("scope") or "").strip():
+        doc["offload_scope"] = str(args["scope"]).strip()
+    if args.get("report_requested") is True or args.get("report") is True:
+        doc["offload_report_requested"] = True
+        if note.get("seq") is not None:
+            doc["offload_report_requested_seq"] = note.get("seq")
+    if isinstance(args.get("transition"), dict):
+        _set_transition(doc, args["transition"], note)
+    if args.get("missing") is not None:
+        doc["evidence_missing"] = str(args.get("missing") or "")
+        # 面板的「还缺什么」读 user 事件的 evidence.missing；把主代理声明的缺口挂到最近一条 user 事件上。
+        for ev in reversed(doc.get("trace") or []):
+            if isinstance(ev, dict) and ev.get("role") == "user":
+                evd = ev.get("evidence") if isinstance(ev.get("evidence"), dict) else {}
+                evd["missing"] = str(args.get("missing") or "")
+                ev["evidence"] = evd
+                break
+
+
+def _base_doc() -> dict:
+    doc = json.loads(json.dumps(DEFAULT_DOC))
+    doc["trace_schema"] = SCHEMA
+    doc["trace_producer"] = PRODUCER
+    return doc
+
+
+def _summary(doc: dict, path: Path, created: bool, conflict: str = "") -> dict:
+    return {
+        "ok": not conflict,
+        "code": "E_MANUAL_TRACE" if conflict else "",
+        "message": conflict,
+        "path": str(path),
+        "filename": path.name,
+        "created": created,
+        "report_mode": str(doc.get("report_mode") or ""),
+        "report_status": str(doc.get("report_status") or ""),
+        "report_basis_seq": doc.get("report_basis_seq"),
+        "report_file": str(doc.get("report_file") or ""),
+        "scope": str(doc.get("offload_scope") or ""),
+        "report_requested": bool(doc.get("offload_report_requested")),
+        "substantive_seq": doc.get("offload_substantive_seq") or 0,
+        "session_seq": doc.get("offload_session_seq") or 0,
+        "report_new_records": doc.get("report_new_records") or 0,
+        "summary": str(doc.get("summary") or ""),
+        "current_step": doc.get("current_step"),
+        "facts_count": doc.get("facts_count") or 0,
+        "facts_file": str(doc.get("facts_file") or ""),
+        "panel_fields": {k: doc.get(k) for k in PANEL_FIELDS if doc.get(k) not in (None, "", [], {})},
+    }
+
+
+def do_apply(root: Path, plan: dict) -> dict:
+    filename = _filename_from_plan(plan)
+    header_in = plan.get("header") if isinstance(plan.get("header"), dict) else {}
+    harness = str(header_in.get("harness_session") or "")
+    path, conflict = _find_existing(root, harness, filename)
+    if conflict:
+        return _summary({}, path, False, conflict)
+    stem = path.name[:-5]
+    lock = _lock_path(root, stem)
+    _acquire_lock(lock)
+    try:
+        existing = _load_yaml(path)
+        created = not path.is_file()
+        doc = existing if existing else _base_doc()
+        if existing and not doc.get("trace_producer"):
+            return _summary(doc, path, False, "existing trace is not produced by trace offload")
+        if created:
+            doc["trace_producer"] = PRODUCER
+            doc["trace_schema"] = SCHEMA
+        # Preserve report events previously appended by the writer while rebuilding trace[].
+        old_report_events = []
+        for ev in (existing.get("trace") if isinstance(existing.get("trace"), list) else []):
+            if isinstance(ev, dict) and ev.get("action") == "report" and ev.get("source") == "background_report":
+                old_report_events.append(ev)
+        # Session-derived header keys come from the plan. Raw fact excerpts live in a
+        # hidden sidecar so the main trace YAML stays near manual-trace size for panels.
+        facts_for_file = header_in.get("facts") if isinstance(header_in.get("facts"), list) else []
+        for k, v in header_in.items():
+            if k == "facts":
+                continue
+            if k in HEADER_KEYS or k.startswith("detected_") or k.startswith("offload_"):
+                doc[k] = v
+        doc.pop("facts", None)
+        doc["trace_schema"] = SCHEMA
+        doc["trace_producer"] = PRODUCER
+        doc["trace"] = list(header_in.get("trace") or []) + old_report_events
+        facts_rel = f".offload/{stem}.facts.jsonl"
+        facts_path = root / "traces" / facts_rel
+        facts_path.parent.mkdir(parents=True, exist_ok=True)
+        facts_tmp = facts_path.with_name(f".{facts_path.name}.tmp.{os.getpid()}.{time.time_ns()}")
+        with facts_tmp.open("w", encoding="utf-8", newline="\n") as fh:
+            for fact in facts_for_file:
+                fh.write(json.dumps(fact, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(facts_tmp, facts_path)
+        doc["facts_file"] = facts_rel
+        doc["facts_count"] = len(facts_for_file)
+        # Defaults for new docs (never overwrite existing workflow fields).
+        for k, v in DEFAULT_DOC.items():
+            if k not in doc:
+                doc[k] = json.loads(json.dumps(v))
+        applied = doc.get("offload_applied_notes")
+        if not isinstance(applied, list):
+            applied = []
+        applied_set = {str(x) for x in applied}
+        notes = plan.get("notes") if isinstance(plan.get("notes"), list) else []
+        notes.sort(key=lambda n: (n.get("seq") if isinstance(n.get("seq"), (int, float)) else 0, str(n.get("id") or "")))
+        for note in notes:
+            if not isinstance(note, dict):
+                continue
+            nid = str(note.get("id") or "").strip()
+            if not nid or nid in applied_set:
+                continue
+            _apply_note_effect(doc, note)
+            applied_set.add(nid)
+            applied.append(nid)
+        doc["offload_applied_notes"] = applied
+        # Report staleness: report's own event does not count; compare substantive seq.
+        sub = int(header_in.get("offload_substantive_seq") or 0)
+        basis = doc.get("report_basis_seq")
+        if doc.get("report_file") and basis is not None and sub > int(basis or 0):
+            if str(doc.get("report_status") or "") not in ("failed",):
+                doc["report_status"] = "stale"
+            doc["report_new_records"] = int(plan.get("report_new_records") or 0) or doc.get("report_new_records") or 0
+        _atomic_write(path, _dump_yaml(doc))
+        return _summary(doc, path, created)
+    finally:
+        _release_lock(lock)
+
+
+def _find_by_plan(root: Path, plan: dict) -> Path:
+    filename = _filename_from_plan(plan)
+    path = root / "traces" / filename
+    if path.is_file():
+        return path
+    harness = str(plan.get("harness_session") or "")
+    if harness:
+        for p in sorted((root / "traces").glob("*.yaml")):
+            if p.name.startswith("."):
+                continue
+            try:
+                doc = _load_yaml(p)
+            except Exception:
+                continue
+            if str(doc.get("harness_session") or "") == harness:
+                return p
+    return path
+
+
+def _find_for_harness(root: Path, harness: str, filename: str = "") -> Path:
+    if filename:
+        p = root / "traces" / filename
+        if p.is_file():
+            return p
+    for p in sorted((root / "traces").glob("*.yaml")):
+        if p.name.startswith("."):
+            continue
+        try:
+            doc = _load_yaml(p)
+        except Exception:
+            continue
+        if str(doc.get("harness_session") or "") == harness:
+            return p
+    return root / "traces" / filename if filename else Path()
+
+
+def do_apply_report(root: Path, plan: dict) -> dict:
+    update = plan.get("report_update") if isinstance(plan.get("report_update"), dict) else {}
+    filename = _filename_from_plan(plan) if plan.get("filename") else ""
+    path = _find_for_harness(root, str(plan.get("harness_session") or ""), filename)
+    if not path or not path.is_file():
+        return {"ok": False, "code": "E_NOT_FOUND", "message": "trace not found"}
+    lock = _lock_path(root, path.name[:-5])
+    _acquire_lock(lock)
+    try:
+        doc = _load_yaml(path)
+        if not doc.get("trace_producer"):
+            return _summary(doc, path, False, "existing trace is not produced by trace offload")
+        fields = update.get("panel_fields") if isinstance(update.get("panel_fields"), dict) else {}
+        changes = []
+        for key in PANEL_FIELDS:
+            if key not in fields:
+                continue
+            before = doc.get(key)
+            after = fields.get(key)
+            if before != after:
+                doc[key] = after
+                changes.append({"target": key, "before": before, "after": after})
+        if changes:
+            revisions = doc.get("revisions") if isinstance(doc.get("revisions"), list) else []
+            revisions.append({
+                "at": _now_iso(),
+                "by": "background_report",
+                "kind": "report_revision",
+                "changes": changes,
+                "reason": f"后台报告修订，依据会话事件到 #{update.get('basis_seq')}",
+            })
+            doc["revisions"] = revisions[-30:]
+        report_file = str(update.get("report_file") or doc.get("report_file") or "")
+        basis_seq = update.get("basis_seq")
+        basis_version = str(update.get("basis_version") or "")
+        if report_file:
+            doc["report_file"] = report_file
+        doc["report_status"] = "ok"
+        doc["report_basis_seq"] = basis_seq
+        doc["report_basis_version"] = basis_version
+        doc["report_error"] = ""
+        doc["report_new_records"] = 0
+        applied_reports = doc.get("offload_applied_reports")
+        if not isinstance(applied_reports, list):
+            applied_reports = []
+        rid = str(update.get("report_event_id") or f"report@{basis_seq}")
+        if rid not in applied_reports:
+            trace = doc.get("trace") if isinstance(doc.get("trace"), list) else []
+            trace.append({
+                "role": "agent",
+                "step": int(doc.get("current_step") or 0),
+                "ts": int(time.time() * 1000),
+                "action": "report",
+                "report_file": report_file,
+                "output": str(update.get("event_output") or f"后台生成报告，依据事件到 #{basis_seq}"),
+                "reason": "全路收尾后由后台报告任务生成",
+                "source": "background_report",
+                "basis_seq": basis_seq,
+                "basis_version": basis_version,
+            })
+            doc["trace"] = trace
+            applied_reports.append(rid)
+        doc["offload_applied_reports"] = applied_reports
+        _atomic_write(path, _dump_yaml(doc))
+        return _summary(doc, path, False)
+    finally:
+        _release_lock(lock)
+
+
+def do_report_fail(root: Path, plan: dict) -> dict:
+    filename = _filename_from_plan(plan) if plan.get("filename") else ""
+    path = _find_for_harness(root, str(plan.get("harness_session") or ""), filename)
+    if not path or not path.is_file():
+        return {"ok": False, "code": "E_NOT_FOUND", "message": "trace not found"}
+    lock = _lock_path(root, path.name[:-5])
+    _acquire_lock(lock)
+    try:
+        doc = _load_yaml(path)
+        if not doc.get("trace_producer"):
+            return _summary(doc, path, False, "existing trace is not produced by trace offload")
+        doc["report_status"] = "failed"
+        doc["report_error"] = str(plan.get("error") or "")[:800]
+        doc["report_failed_basis_seq"] = plan.get("basis_seq")
+        _atomic_write(path, _dump_yaml(doc))
+        return _summary(doc, path, False)
+    finally:
+        _release_lock(lock)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["apply", "apply-report", "report-fail"])
+    ap.add_argument("--root", required=True)
+    ap.add_argument("--plan", required=True, help="plan JSON 文件路径（- 为 stdin）")
+    args = ap.parse_args(argv)
+    root = Path(args.root).resolve()
+    if args.plan == "-":
+        plan = json.load(sys.stdin)
+    else:
+        plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    try:
+        if args.cmd == "apply":
+            out = do_apply(root, plan)
+        elif args.cmd == "apply-report":
+            out = do_apply_report(root, plan)
+        else:
+            out = do_report_fail(root, plan)
+    except Exception as exc:  # noqa: BLE001
+        out = {"ok": False, "code": "E_IO", "message": str(exc)}
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out.get("ok") else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

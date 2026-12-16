@@ -16,7 +16,7 @@ const { spawn, spawnSync } = require('node:child_process')
 
 const REPO = path.resolve(__dirname, '..', '..')
 
-// 默认装的六个包。spec 是仓库内目录，artifacts 是必须存在的产物（缺了说明生成器没跑）。
+// 默认装的七个包。spec 是仓库内目录，artifacts 是必须存在的产物（缺了说明生成器没跑）。
 // dsh-sleuth-autoclose 单独登记：面板包不再代插它的行，它自己的 patch 插自己的行。
 const PANEL_PACKAGES = [
   {
@@ -48,6 +48,11 @@ const PANEL_PACKAGES = [
     name: 'dsh-rsi-observatory',
     spec: 'dsh-plugins/dsh-rsi-observatory',
     artifacts: ['lib/client.js', 'host/index.js'],
+  },
+  {
+    name: 'dsh-sleuth-trace-offload',
+    spec: 'dsh-plugins/dsh-sleuth-trace-offload',
+    artifacts: ['lib/index.js', 'client.js', 'py/trace_offload_store.py'],
   },
 ]
 

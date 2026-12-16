@@ -37,7 +37,7 @@ DSH 会话中加载可视化面板、诊断状态条、诊断画布与实验台�
 node scripts/panel_status.js
 ```
 
-它一次报清四件事：DSH_HOME 与当前 profile 名、安装目录里的 dsh 命令行在不在、六个包在 profile 里
+它一次报清四件事：DSH_HOME 与当前 profile 名、安装目录里的 dsh 命令行在不在、七个包在 profile 里
 怎么登记（`dependencies` / `dsh.profile.bundles` / 快照安装（插件页或插件管理器把包复制到
 `.generations/live`）的 `pnpm.overrides` 与 `generationProjection`）、实际加载的版本与仓库版本差在哪。
 
@@ -58,12 +58,13 @@ DSH_HOME 位置、profile 名、命令行是否随包、token 是否落日志、
 | 没有上面两件、但有 `plugin_manager` | 路由二：常驻插件包（见附录） |
 | 要在装之前确认包能加载，或界面不可用 | 路由四：HTTP 脚本安装（先要有日志地址与 token） |
 
-**默认装六个包**：面板包 `dsh-sleuth-panels`、自动收尾 `dsh-sleuth-autoclose`、`dsh-sleuth-vllm-kb`
+**默认装七个包**：面板包 `dsh-sleuth-panels`、自动收尾 `dsh-sleuth-autoclose`、`dsh-sleuth-vllm-kb`
 （设置页左侧栏的「vllm-kb」一栏，四个 `vllm_kb_*` 工具默认关）、独立的 `dsh-sleuth-copilot`（输入框上方的
 诊断状态条与诊断工作台）、独立的 `dsh-sleuth-canvas`（左侧栏「诊断画布」整页，离线渲染 `traces/`）、
-独立的 `dsh-rsi-observatory`（侧栏「实验台」整页，只读实验记录库）。路由三对其余五个包各再跑一次
-`add`；路由五在插件页粘贴六次；路由四用 `--all` 一次装齐；路由二用 `install_bundle` 装六次。六个包
-分开登记：装面板不会带上另外五个。状态条与诊断画布都是独立包，卸掉它们不影响面板。
+独立的 `dsh-rsi-observatory`（侧栏「实验台」整页，只读实验记录库）、独立的 `dsh-sleuth-trace-offload`
+（Trace 外置插件，默认关闭；开启后主代理用 `trace_note` 记判断，后台生成 trace 和报告）。路由三对其余六个包各再跑一次
+`add`；路由五在插件页粘贴七次；路由四用 `--all` 一次装齐；路由二用 `install_bundle` 装七次。七个包
+分开登记：装面板不会带上另外六个。状态条与诊断画布都是独立包，卸掉它们不影响面板。
 
 `dsh-sleuth-autoclose` 是有插件行的独立 bundle：装它才有自动收尾的定时器。面板页的开关只启停后台
 任务；没装它时「自动收尾」页提示没有插件状态。
@@ -99,11 +100,13 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-copilot"
    <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-canvas"
    <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-rsi-observatory"
+   <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
    ```
 
-   六条都要跑：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（设置页左侧栏那一栏），
+   七条都要跑：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（设置页左侧栏那一栏），
    第四条装诊断状态条（输入框上方的交互层），第五条装诊断画布（左侧栏图标 + 主区整页），
-   第六条装实验台（侧栏「实验台」整页，只读实验记录库）。
+   第六条装实验台（侧栏「实验台」整页，只读实验记录库），第七条装 Trace 外置插件（默认关闭，
+   在设置页「Trace 外置」里开启并选择报告模式）。
    命令做三件事：在 profile 目录跑包管理器、把依赖写成 `link:<仓库路径>`、把包名加进
    `dsh.profile.bundles`。最后一项决定启动时加载它——只写了依赖没进 bundles，等于没装。
    输出里的 `Already up to date` 只说明包管理器没搬文件，装没装看下一行的 `dependencies:`。
@@ -143,9 +146,9 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
 
 ## 路由四：HTTP 脚本安装（日志地址可用时）
 
-1. **装**：`node scripts/panel_install.js --all`。六个包各自判版本：与仓库一致就按安装方式说明要不要
+1. **装**：`node scripts/panel_install.js --all`。七个包各自判版本：与仓库一致就按安装方式说明要不要
    重启，不一致才换装（换装后要重启，见「更新已装的面板」）；只想装其中一个时用 `--spec <包目录>`。
-2. **核对**：`node scripts/panel_install.js --all --check`，六个包的版本号都应与仓库里的一致。
+2. **核对**：`node scripts/panel_install.js --all --check`，七个包的版本号都应与仓库里的一致。
 
 `node scripts/panel_install.js` 走的是界面同一条通路：先 `GET <base>/?token=<token>` 换会话 cookie，
 再 `POST <base>/api/pluginManager/<方法>`，信封是
@@ -155,9 +158,9 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
 版本一致时再调 `setBundleEnabled(name, true)`；spec 不是本地路径时读不到包名，脚本以退出码 1 收场。
 
 - `--check` 只查状态，只对能定到包名的目标给判断（定不到包名或目标没装都退 1）。
-- `--sync` 在版本一致时按安装方式给结论；配 `--all` 才对六个包都生效，单跑只处理面板包。
+- `--sync` 在版本一致时按安装方式给结论；配 `--all` 才对七个包都生效，单跑只处理面板包。
 - `--remove` 卸载；`--spec <spec>` 换目标（包名、Git 地址、tarball 或本地绝对路径）；
-  `--all` 处理面板包、自动收尾、vllm-kb 接入插件、诊断状态条、诊断画布与实验台六个包；`--force` 跳过版本判断强制换装。
+  `--all` 处理面板包、自动收尾、vllm-kb 接入插件、诊断状态条、诊断画布、实验台与 Trace 外置插件七个包；`--force` 跳过版本判断强制换装。
 - 地址与 token 的取法同 `panel_rpc_probe.js`：先扫日志里的 `dsh web: …/?token=…` 行，取不到再传
   `--url` / `--token` / `--log`。
 - 退出码：0 = 操作完成（`application` 可能是 `restart-required`，要重启才加载新版本）｜2 = 拿不到
@@ -178,7 +181,8 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    再用同一条路径把 `<仓库绝对路径>/dsh-plugins/dsh-sleuth-autoclose`、
    `<仓库绝对路径>/dsh-plugins/dsh-sleuth-vllm-kb` 与
    `<仓库绝对路径>/dsh-plugins/dsh-sleuth-copilot`、`<仓库绝对路径>/dsh-plugins/dsh-sleuth-canvas`
-   与 `<仓库绝对路径>/dsh-plugins/dsh-rsi-observatory` 各粘一次。
+   与 `<仓库绝对路径>/dsh-plugins/dsh-rsi-observatory`、
+   `<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload` 各粘一次。
    该入口接受包名、Git 地址、压缩包或本地绝对路径。粘的是这个包目录，不是面板源目录
    `dsh-plugins/ascend-panel/`——后者没有 `package.json`，入口会拒。
 2. **读结果**：界面不给模型可读的 `application` / `warnings`，改读 profile 的 `package.json`
@@ -325,7 +329,7 @@ node scripts/verify_panel_desktop.js --profile <profile>
 再重启。桌面版插件页装过的包会在 profile 的 `pnpm.overrides` 里留一条指向 `.generations/live` 的
 覆盖，实际加载的是那一份快照；这类包继续走插件页更新，路由三的 link 不会替换它。
 
-`node scripts/panel_install.js --all --sync` 只对快照安装有意义：六个包各自比版本，不一致就换装，
+`node scripts/panel_install.js --all --sync` 只对快照安装有意义：七个包各自比版本，不一致就换装，
 换装后要重启。link 安装下它比的是同一份磁盘版本，判不出 host 半新旧；结论按安装方式给。
 `--all` 决定处理哪几个包；不加时只处理面板包。
 
@@ -393,9 +397,9 @@ version 与 `lib/client.js` 的 `PLUGIN_VERSION` 一起改，再按原路重装�
 ## 非面板包：vllm-kb 接入插件
 
 `dsh-plugins/dsh-sleuth-vllm-kb` 不是面板。它给设置页加左侧栏一项「vllm-kb」（配端点、启停、测
-连通），并注册四个 `vllm_kb_*` 工具。它在默认六包里一起装（路由三的第三条 `add`、路由四的 `--all`、
+连通），并注册四个 `vllm_kb_*` 工具。它在默认七包里一起装（路由三的第三条 `add`、路由四的 `--all`、
 路由五的第三次粘贴；自动收尾是第二条 `add` / 第二次粘贴，诊断状态条是第四条 `add` / 第四次粘贴，
-诊断画布是第五条 `add` / 第五次粘贴，实验台是第六条 `add` / 第六次粘贴）；
+诊断画布是第五条 `add` / 第五次粘贴，实验台是第六条 `add` / 第六次粘贴，Trace 外置是第七条 `add` / 第七次粘贴）；
 只有要单独补装时才用下面这两条：
 
 ```
@@ -405,6 +409,17 @@ node scripts/panel_install.js --spec "<仓库绝对路径>/dsh-plugins/dsh-sleut
 
 第一条要地址与 token，第二条不要。换装要重启才加载。装完在设置页左侧栏看到「vllm-kb」；
 工具行 `vllm-kb-tools` 与 `vllm-kb-ocr` 默认关，在插件页单独打开。
+
+## 非面板包：Trace 外置插件
+
+`dsh-plugins/dsh-sleuth-trace-offload` 不是面板，也不依赖面板包。它注册 `trace_note` 判断记录工具和设置页的「Trace 外置」一项（开关、报告模式、报告模型），默认关闭；开启后全路收尾生成报告，轻量档设置 `report: off` 时不生成报告。它在默认七包里一起装（路由三的第七条 `add`、路由四的 `--all`、路由五的第七次粘贴、路由二的第七次 `install_bundle`）；只有要单独补装时才用下面这两条：
+
+```
+node scripts/panel_install.js --spec "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
+<dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
+```
+
+第一条要地址与 token，第二条不要。当前只支持 DSH `0.3.0-rc.2` 到 `<0.4.0`；装完重启如提示 `restart-required` 再重启，默认关闭，不影响原手工 trace 路径。
 
 ## 依赖预检（激活前跑）
 
@@ -540,7 +555,7 @@ DSH Desktop（官方与社区发行版）主要用路由三/四/五；这一节�
 
 2. **装**：`plugin_manager install_bundle(target: <仓库绝对路径>/dsh-plugins/dsh-sleuth-panels)`；
    对 `<仓库绝对路径>/dsh-plugins/dsh-sleuth-autoclose`、`.../dsh-sleuth-vllm-kb`、`.../dsh-sleuth-copilot`、
-   `.../dsh-sleuth-canvas` 与 `.../dsh-rsi-observatory` 各再装一次。
+   `.../dsh-sleuth-canvas`、`.../dsh-rsi-observatory` 与 `.../dsh-sleuth-trace-offload` 各再装一次。
 
 3. **读安装结果**（`application` 与 `warnings` 决定是否已生效，不要拿日志或进程列表代替）：
    - `applied` → 已生效。
