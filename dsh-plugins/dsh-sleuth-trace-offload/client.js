@@ -20,24 +20,45 @@ window.__ModuleLoader__.load({
         font-family:var(--font-ui,-apple-system,"PingFang SC","Segoe UI",sans-serif)}
       .to-head{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
       .to-title{font-size:15px;font-weight:650}
-      .to-sub{color:var(--to-mut);font-size:12px}
+      .to-sub{color:var(--to-mut);font-size:12px;text-wrap:pretty}
       .to-card{border:1px solid var(--to-line);border-radius:12px;background:var(--to-soft);padding:14px 16px;margin-top:12px}
       .to-card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-weight:600}
-      .to-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;
-        border:1px solid var(--to-line);border-radius:10px;background:var(--to-bg)}
-      .to-switch-row[data-on="1"]{border-color:color-mix(in srgb,var(--to-acc) 55%,transparent)}
+      .to-switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;
+        border:1px solid var(--to-line);border-radius:10px;background:var(--to-bg);
+        transition:border-color .16s ease,background-color .16s ease}
+      .to-switch-row[data-on="1"]{border-color:color-mix(in srgb,var(--to-acc) 42%,transparent);
+        background:color-mix(in srgb,var(--to-acc) 5%,var(--to-bg));
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--to-acc) 12%,transparent)}
+      .to-switch-main{min-width:0;flex:1}
+      .to-switch-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .to-switch-name{font-weight:600}
+      .to-state{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;
+        border:1px solid var(--to-line);color:var(--to-mut);font-size:11px;font-weight:600;line-height:1.55;
+        white-space:nowrap;transition:color .16s ease,border-color .16s ease,background-color .16s ease}
+      .to-state[data-on="1"]{color:var(--to-ok);border-color:color-mix(in srgb,var(--to-ok) 42%,transparent);
+        background:color-mix(in srgb,var(--to-ok) 9%,transparent)}
+      .to-state-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+      .to-switch-btn{flex:none;white-space:nowrap}
       .to-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
       .to-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--to-mut)}
       .to-in,.to-sel{width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid var(--to-line);border-radius:7px;
         background:var(--to-bg);color:var(--to-fg);font:inherit;font-size:12.5px;outline:none}
       .to-in:focus,.to-sel:focus{border-color:var(--to-acc)}
-      .to-btn{appearance:none;border:1px solid var(--to-line);background:var(--to-bg);color:var(--to-fg);
-        font:inherit;font-size:12.5px;padding:6px 13px;border-radius:8px;cursor:pointer}
+      .to-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;
+        border:1px solid var(--to-line);background:var(--to-bg);color:var(--to-fg);
+        font:inherit;font-size:12.5px;padding:6px 13px;border-radius:8px;cursor:pointer;
+        transition:border-color .16s ease,background-color .16s ease,color .16s ease}
+      .to-btn:hover:not(:disabled){border-color:color-mix(in srgb,var(--to-fg) 30%,transparent)}
+      .to-btn:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--to-acc) 22%,transparent)}
       .to-btn-sm{font-size:11.5px;padding:3px 9px;border-radius:6px}
       .to-btn-primary{background:var(--to-acc);border-color:var(--to-acc);color:#fff}
+      .to-btn-primary:hover:not(:disabled){border-color:var(--to-acc);filter:brightness(1.05)}
       .to-btn-danger{border-color:color-mix(in srgb,var(--to-bad) 45%,transparent);color:var(--to-bad)}
       .to-btn:disabled{opacity:.5;cursor:default}
       .to-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+      .to-feedback{font-size:12px;color:var(--to-mut);white-space:nowrap;transition:color .16s ease}
+      .to-feedback[data-kind="dirty"]{color:var(--to-warn)}
+      .to-feedback[data-kind="saved"]{color:var(--to-ok)}
       .to-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11.5px;
         border:1px solid var(--to-line);color:var(--to-mut);margin-right:6px;margin-top:4px}
       .to-pill[data-ok="1"]{color:var(--to-ok);border-color:color-mix(in srgb,var(--to-ok) 45%,transparent)}
@@ -50,7 +71,7 @@ window.__ModuleLoader__.load({
       .to-badge[data-st="paused"]{color:var(--to-bad);border-color:color-mix(in srgb,var(--to-bad) 60%,transparent);
         background:color-mix(in srgb,var(--to-bad) 8%,transparent)}
       .to-badge[data-st="idle"]{color:var(--to-ok);border-color:color-mix(in srgb,var(--to-ok) 40%,transparent)}
-      .to-hint{margin-top:8px;color:var(--to-mut);font-size:12px;line-height:1.65}
+      .to-hint{margin-top:8px;color:var(--to-mut);font-size:12px;line-height:1.65;text-wrap:pretty}
       .to-err{color:var(--to-bad);font-size:12px;margin-top:6px}
       .to-msg{color:var(--to-ok);font-size:12px}
       .to-meta{font-size:12px;color:var(--to-mut);margin-top:6px}
@@ -124,7 +145,9 @@ window.__ModuleLoader__.load({
       const embedded = Boolean(props && props.embedded)
       const [status, setStatus] = React.useState(null)
       const [draft, setDraft] = React.useState(null)
+      const [baseline, setBaseline] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
+      const [saving, setSaving] = React.useState(false)
       const [saved, setSaved] = React.useState(false)
       const [notice, setNotice] = React.useState('')
       const [error, setError] = React.useState('')
@@ -134,6 +157,7 @@ window.__ModuleLoader__.load({
           .then((data) => {
             setStatus(data)
             setDraft((prev) => (prev === null ? data.config : prev))
+            setBaseline((prev) => (prev === null ? data.config : prev))
             setError('')
           })
           .catch((e) => setError(String((e && e.message) || e)))
@@ -145,12 +169,21 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [load])
 
+      const updateDraft = (patch) => {
+        setDraft((prev) => (prev ? { ...prev, ...patch } : prev))
+        setSaved(false)
+        setError('')
+      }
+
       const saveConfig = async (nextConfig) => {
         setBusy(true)
+        setSaving(true)
         setError('')
+        setSaved(false)
         try {
           const res = await api('/config', { method: 'POST', body: JSON.stringify(nextConfig) })
           setDraft(res.config)
+          setBaseline(res.config)
           setSaved(true)
           setTimeout(() => setSaved(false), 1800)
           load()
@@ -158,6 +191,7 @@ window.__ModuleLoader__.load({
           setError(String((e && e.message) || e))
         } finally {
           setBusy(false)
+          setSaving(false)
         }
       }
 
@@ -213,6 +247,7 @@ window.__ModuleLoader__.load({
       const stats = (status && status.stats) || {}
       const sessions = (status && Array.isArray(status.sessions)) ? status.sessions : []
       const activityLog = (status && Array.isArray(status.activityLog)) ? status.activityLog : []
+      const dirty = Boolean(baseline) && JSON.stringify(draft) !== JSON.stringify(baseline)
 
       const tabs = [
         h('div', { className: 'to-head' },
@@ -221,14 +256,21 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'to-card' },
           h('div', { className: 'to-switch-row', 'data-on': draft.enabled ? '1' : '0' },
-            h('div', null,
-              h('div', { style: { fontWeight: 600 } }, draft.enabled ? '已开启 Async Trace' : '未开启 Async Trace'),
-              h('div', { className: 'to-sub' }, '开关切换后立即生效，无需重启。配置保存在仓库根目录的 .local/settings.json。'),
+            h('div', { className: 'to-switch-main' },
+              h('div', { className: 'to-switch-head' },
+                h('span', { className: 'to-switch-name' }, 'Async Trace'),
+                h('span', { className: 'to-state', 'data-on': draft.enabled ? '1' : '0' },
+                  h('span', { className: 'to-state-dot', 'aria-hidden': 'true' }),
+                  draft.enabled ? '已开启' : '未开启',
+                ),
+              ),
+              h('div', { className: 'to-sub' }, '点击「保存配置」后生效，无需重启。配置保存在仓库根目录的 .local/settings.json。'),
             ),
             h('button', {
-              className: draft.enabled ? 'to-btn' : 'to-btn to-btn-primary',
+              type: 'button',
+              className: draft.enabled ? 'to-btn to-switch-btn' : 'to-btn to-btn-primary to-switch-btn',
               disabled: busy,
-              onClick: () => saveConfig({ ...draft, enabled: !draft.enabled }),
+              onClick: () => updateDraft({ enabled: !draft.enabled }),
             }, draft.enabled ? '关闭 Async Trace' : '开启 Async Trace'),
           ),
           h('div', { className: 'to-grid' },
@@ -237,7 +279,7 @@ window.__ModuleLoader__.load({
               h('select', {
                 className: 'to-sel',
                 value: draft.report === 'off' ? 'off' : 'full',
-                onChange: (e) => setDraft({ ...draft, report: e.target.value }),
+                onChange: (e) => updateDraft({ report: e.target.value }),
               },
                 h('option', { value: 'full' }, '完整报告（默认）'),
                 h('option', { value: 'off' }, '轻量模式（不生成报告）'),
@@ -255,7 +297,7 @@ window.__ModuleLoader__.load({
                   className: 'to-in',
                   value: draft.provider || '',
                   placeholder: '与主 Agent 相同',
-                  onChange: (e) => setDraft({ ...draft, provider: e.target.value }),
+                  onChange: (e) => updateDraft({ provider: e.target.value }),
                 }),
               ),
               h('label', { className: 'to-field' },
@@ -264,19 +306,25 @@ window.__ModuleLoader__.load({
                   className: 'to-in',
                   value: draft.model || '',
                   placeholder: '与主 Agent 相同',
-                  onChange: (e) => setDraft({ ...draft, model: e.target.value }),
+                  onChange: (e) => updateDraft({ model: e.target.value }),
                 }),
               ),
             ),
           ),
           h('div', { className: 'to-foot' },
             h('button', {
-              className: 'to-btn to-btn-primary',
-              disabled: busy,
+              type: 'button',
+              className: dirty ? 'to-btn to-btn-primary' : 'to-btn',
+              disabled: busy || !dirty,
               onClick: () => saveConfig(draft),
-            }, busy ? '处理中……' : '保存配置'),
-            h('button', { className: 'to-btn', disabled: busy, onClick: load }, '刷新状态'),
-            saved ? h('span', { className: 'to-msg' }, '已保存') : null,
+            }, '保存配置'),
+            h('button', { type: 'button', className: 'to-btn', disabled: busy, onClick: load }, '刷新状态'),
+            h('span', {
+              className: 'to-feedback',
+              'data-kind': saving ? 'saving' : (dirty ? 'dirty' : (saved ? 'saved' : 'idle')),
+              role: 'status',
+              'aria-live': 'polite',
+            }, saving ? '保存中……' : (dirty ? '有未保存的修改' : (saved ? '已保存' : ''))),
             notice ? h('span', { className: 'to-msg' }, notice) : null,
           ),
           error ? h('div', { className: 'to-err' }, error) : null,
