@@ -14,6 +14,22 @@ import rsi_prep as prep
 
 
 class PRTrackingTest(unittest.TestCase):
+    def test_refresh_unknown_host_and_bad_link_does_not_abort_known_pr(self):
+        self.create()
+        store = RSIStore(self.base)
+        private = "https://git.company.example/team/sub/project/-/merge_requests/7"
+        for url in (private, "not-a-pr-link"):
+            store.append("archive", {"delivery": {"url": url}}, proposal_id=self.proposal.id)
+        result = prep.action_proposal_prs(self.root, self.base, {"proposalId": self.proposal.id, "refresh": True})
+        self.assertTrue(result["ok"], result)
+        by_url = {item["url"]: item for item in result["deliveries"]}
+        self.assertEqual(by_url[self.f.prs[0]["url"]]["state"], "open")
+        self.assertEqual(by_url[private]["last_error"]["code"], "E_NO_ADAPTER")
+        self.assertEqual(by_url[private]["state"], "unknown")
+        self.assertEqual(by_url["not-a-pr-link"]["last_error"]["code"], "E_REGISTRATION")
+        self.assertTrue(result["warning"])
+        self.assertEqual(RSIStore(self.base).get_proposal(self.proposal.id), self.initial_proposal)
+
     def setUp(self):
         self.f = fixture.DeliveryTest()
         self.f.setUp()

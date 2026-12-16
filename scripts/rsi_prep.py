@@ -3272,6 +3272,8 @@ def action_proposal_prs(root, base, payload):
     if pid:
         _proposal_for_validation(base, payload)
     history = tracked_deliveries(root, base, pid, register=bool(payload.get("refresh")))
+    registration_errors = {item["url"]: item["last_error"] for item in history
+                           if (item.get("last_error") or {}).get("code") == "E_REGISTRATION"}
     warning = None
     if payload.get("refresh"):
         keys = list({item["pr_key"] for item in history if item.get("pr_key")})
@@ -3284,6 +3286,11 @@ def action_proposal_prs(root, base, payload):
             result = prs.refresh_records(root, keys=keys, force=True)
             warning = "部分 PR 查询失败，已保留上次确认的状态。" if not result.get("ok") else None
         history = tracked_deliveries(root, base, pid)
+        for item in history:
+            if item["url"] in registration_errors:
+                item.update(last_error=registration_errors[item["url"]], match=None, validation_applicable=None)
+        if registration_errors:
+            warning = "部分 PR 链接登记失败，其他记录已继续刷新；请查看各条原因。"
     return {"ok": True, "deliveries": history, "warning": warning,
             "ledgerPath": str(prs.ledger_path(root))}
 

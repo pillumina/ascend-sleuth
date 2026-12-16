@@ -226,6 +226,8 @@ main 对比从原始固定补丁重建完整候选树，再计算所选 main 到
 
 ### Proposal PR 追踪
 
+工作台与 Copilot 共用 `scripts/platforms/` 的域名适配器及逐条刷新流程。私有域名的有效 PR/MR 链接可先登记；没有对应适配器时，该条显示状态未知与缺少适配器，其他记录继续刷新。私有部署需要按实际域名配置适配器，不能仅凭链接路径猜平台。损坏链接的登记错误也单独显示，不中断整批刷新。
+
 创建 PR 成功时自动登记到现有 PR 台账；详情的备用入口也可关联 GitHub、GitLab 等已配置平台的 PR/MR 链接，不需要手填 Head Commit。提案一览显示 PR 状态，支持状态过滤和批量刷新；详情的「PR 追踪」显示历史 PR、Review、CI 与刷新按钮。展开后查看目标分支、冲突、查询时间、Head/Base 和对应的固定 Proposal，关联按钮可反查提案。
 
 实时平台信息只写既有 `postmortems/inbox/.groom/pr-state.json`。其中 `prs` 保持原草稿语义，`tracked_prs` 按平台、host、仓库和 PR 编号登记非草稿引用；Proposal 不进入 groom 草稿队列。RSIStore 的交付事件只保留关联键、固定 Proposal 引用、当时的交付 Head/Base 等审查事实，不在每次刷新时追加实时状态副本。同一 PR 被多个 Proposal 或草稿引用时，共用一次平台查询；URL 大小写、HTTP/HTTPS 与查询参数别名不重复查询。

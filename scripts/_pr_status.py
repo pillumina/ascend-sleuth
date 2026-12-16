@@ -937,14 +937,18 @@ def track_pr(root, url: str, reference: dict, initial=None) -> str:
     from types import SimpleNamespace
     import hashlib
     values, problem = _validate_pr_args(SimpleNamespace(draft="reference", url=url,
-        platform=None, repo=None, number=None, state=None, remote=None))
+        platform=None, repo=None, number=None, state=None, remote=None), allow_unknown_platform=True)
     if problem:
         raise LedgerError(problem)
     canonical = url.split("?", 1)[0].split("#", 1)[0].rstrip("/")
-    key = "PR-" + hashlib.sha256(repr(_check_group_key(values, load_adapters())).encode()).hexdigest()[:20]
+    adapters = load_adapters()
+    identity = _check_group_key(values, adapters)
+    key = "PR-" + hashlib.sha256(repr(identity).encode()).hexdigest()[:20]
     before = ledger_sha256(root)
     data = load_ledger(root)
     tracked = data.setdefault("tracked_prs", {})
+    key = next((saved_key for saved_key, saved in tracked.items()
+                if _check_group_key(saved, adapters) == identity), key)
     entry = tracked.setdefault(key, {k: values[k] for k in ("platform", "repo", "number", "url", "state")})
     entry["url"] = canonical
     refs = entry.setdefault("references", [])
@@ -1257,7 +1261,7 @@ def _number_from_url(url: str):
     return None
 
 
-def _validate_pr_args(args):
+def _validate_pr_args(args, *, allow_unknown_platform=False):
     draft = str(args.draft or "").strip()
     platform = str(args.platform or "").strip()
     repo = str(args.repo or "").strip()
@@ -1266,13 +1270,18 @@ def _validate_pr_args(args):
         return None, "--set 需要 --draft"
     if not url:
         return None, "--set 需要 --url"
-    if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+    try:
+        web_url = urllib.parse.urlsplit(url)
+        valid_web_url = web_url.scheme.lower() in ("http", "https") and bool(web_url.hostname)
+    except ValueError:
+        valid_web_url = False
+    if not valid_web_url:
         return None, "--set 的 --url 需要 http/https 地址"
     parsed = parse_remote_url(url)
     if not platform:
         adapter = adapter_for_host(load_adapters(), parsed.get("host"))
         platform = str(adapter.get("id") or "") if adapter else ""
-        if not platform:
+        if not platform and not allow_unknown_platform:
             return None, f"--set 无法从链接识别平台（host {parsed.get('host') or '空'}）"
     if not repo:
         repo = _repo_from_url(url)

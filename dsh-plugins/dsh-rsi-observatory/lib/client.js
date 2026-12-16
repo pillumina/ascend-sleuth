@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.24.1'
+    const PLUGIN_VERSION = '0.24.2'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 

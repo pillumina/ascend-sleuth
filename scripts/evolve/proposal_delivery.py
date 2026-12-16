@@ -327,13 +327,19 @@ def tracked_deliveries(root, base, proposal_id=None, *, register=False):
         pid = row.get("proposal_id")
         ref = {"kind": "proposal", "id": pid, "store": str(Path(base).resolve())}
         key = delivery.get("pr_key")
+        registration_error = None
         if register:
-            key = prs.track_pr(root, delivery["url"], ref)
-            ledger = prs.load_ledger(root)
-        if not key:
+            try:
+                key = prs.track_pr(root, delivery["url"], ref)
+                ledger = prs.load_ledger(root)
+            except (ValueError, OSError, prs.LedgerError) as exc:
+                registration_error = {"code": "E_REGISTRATION", "message": str(exc)}
+        if not key and not registration_error:
             adapters = prs.load_adapters()
+            identity = dict(delivery, repo=delivery.get("repo") or prs._repo_from_url(delivery["url"]),
+                            number=delivery.get("number") or prs._number_from_url(delivery["url"]))
             key = next((k for k, v in ledger.get("tracked_prs", {}).items()
-                if prs._check_group_key(v, adapters) == prs._check_group_key(delivery, adapters)), None)
+                if prs._check_group_key(v, adapters) == prs._check_group_key(identity, adapters)), None)
         live = ledger.get("tracked_prs", {}).get(key) or {}
         assessment = (live.get("assessments") or {}).get(ref["store"] + "#" + str(pid), {})
         # Old snapshots remain audit data, not evidence of the current platform state.
@@ -341,6 +347,8 @@ def tracked_deliveries(root, base, proposal_id=None, *, register=False):
             **{k: live.get(k) for k in (*prs.PR_FIELDS, "state", "checked_at", "attempted_at", "last_success_at", "last_error", "artifact_error", "references")})
         item.update(match=assessment.get("match"), validation_applicable=assessment.get("validation_applicable"),
                     assessment_error=assessment.get("error"))
+        if registration_error:
+            item.update(last_error=registration_error, match=None, validation_applicable=None)
         if live.get("last_error") or live.get("artifact_error"):
             item.update(match=None, validation_applicable=None)
         item["state"] = item.get("state") or "unknown"

@@ -1563,6 +1563,44 @@ class LogLockTest(unittest.TestCase):
 
 
 class SharedReferenceTest(RepoCase):
+    def test_unknown_host_reference_registers_and_refreshes_as_unavailable(self):
+        ref = {"kind": "proposal", "id": "P-private", "store": str(self.repo)}
+        url = "https://git.company.example/group/sub/repo/-/merge_requests/12"
+        key = pr.track_pr(self.repo, url, ref)
+        self.assertEqual(pr.track_pr(self.repo, url, ref), key)
+        other = pr.track_pr(self.repo, url.replace("git.company.example", "other.company.example"), ref)
+        self.assertNotEqual(key, other)
+        result = pr.refresh_records(self.repo, keys=[key], force=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["checked"][0]["error"], "E_NO_ADAPTER")
+        saved = pr.load_ledger(self.repo)["tracked_prs"][key]
+        self.assertEqual(saved["repo"], "group/sub/repo")
+        self.assertEqual(saved["number"], 12)
+        self.assertEqual(saved["url"], url)
+        self.assertEqual(saved["state"], "unknown")
+        self.assertEqual(len(saved["references"]), 1)
+        with self.assertRaises(pr.LedgerError):
+            pr.track_pr(self.repo, "https:///group/repo/pull/1", ref)
+        adapter = {"id": "company", "hosts": ["git.company.example"], "kind": "http", "requires": []}
+        with mock.patch.object(pr, "load_adapters", return_value=[adapter]), \
+                mock.patch.object(pr, "http_check", return_value=("open", "", None)) as query:
+            self.assertEqual(pr.track_pr(self.repo, url, ref), key)
+            refreshed = pr.refresh_records(self.repo, keys=[key], force=True)
+        self.assertTrue(refreshed["ok"])
+        self.assertEqual(query.call_count, 1)
+        saved = pr.load_ledger(self.repo)["tracked_prs"][key]
+        self.assertEqual(saved["platform"], "company")
+        self.assertEqual(saved["state"], "open")
+        confirmed = saved["last_success_at"]
+        with mock.patch.object(pr, "load_adapters", return_value=[]):
+            self.assertEqual(pr.track_pr(self.repo, url, ref), key)
+            pr.refresh_records(self.repo, keys=[key], force=True)
+        saved = pr.load_ledger(self.repo)["tracked_prs"][key]
+        self.assertEqual(saved["state"], "open")
+        self.assertEqual(saved["last_success_at"], confirmed)
+        self.assertEqual(saved["last_error"]["code"], "E_NO_ADAPTER")
+        self.assertEqual(len(pr.load_ledger(self.repo)["tracked_prs"]), 2)
+
     def test_failed_refresh_keeps_confirmed_draft_state_and_metadata(self):
         data = pr.empty_ledger()
         data['prs']['old-draft'] = {'platform': 'missing', 'repo': 'owner/repo', 'number': 1,
