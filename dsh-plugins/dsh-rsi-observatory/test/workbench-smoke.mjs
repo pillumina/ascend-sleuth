@@ -424,6 +424,13 @@ async function main() {
   check(textOf(tree).indexOf('Summary') >= 0 || textOf(tree).indexOf('Unnamed') >= 0,
     '提案详情有 Summary')
   check(textOf(tree).indexOf('未记录') >= 0, '缺失字段标未记录')
+  check(click(findButton(tree, '创建 PR')), '从详情创建 PR 任务')
+  tree = await draw()
+  const prTarget = findInput(tree, node => node.props['aria-label'] === '目标仓库')
+  check(prTarget && prTarget.props.value === 'https://git.example.com/team/project.git', '本地自动检测任意平台目标仓库')
+  check(click(findButton(tree, '生成 PR 指令')), '无需填写标题正文生成 PR 指令')
+  tree = await draw()
+  check(textOf(tree).includes('PR 任务已生成') && textOf(tree).includes('新建对话并填入指令'), '真实准备桥返回新对话与复制指令入口')
 
   check(click(findButton(tree, '派生新提案')), '从提案详情派生新提案')
   tree = await draw()

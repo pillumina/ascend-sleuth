@@ -3325,11 +3325,15 @@ def _delivery_action(root, base, payload, action):
             return {"ok": True, "refs": delivery.refresh_main(root, base, payload.get("target"))}
         if action == "defaults":
             return {"ok": True, **delivery.defaults(root)}
+        if action == "agent-defaults":
+            return {"ok": True, **delivery.agent_defaults(root)}
         row, record = _proposal_for_validation(base, payload)
         if _legacy_proposal(record):
             return {"ok": False, "reason": "no_candidate",
                     "errors": ["这条提案没有固定补丁（旧记录），不能创建 PR。" + LEGACY_PROPOSAL_HINT]}
         proposal = proposal_from_record(record)
+        if action == "agent-task":
+            return delivery.prepare_agent_task(root, base, proposal, payload)
         return (delivery.prepare if action == "preview" else delivery.create)(root, base, proposal, payload)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         return {"ok": False, "errors": [str(exc)]}
@@ -3868,6 +3872,8 @@ def action_explore_state(root: Path, base: Path, payload: Optional[Dict[str, Any
 
 
 ACTIONS = {
+    "proposal-pr-agent-defaults": lambda r, b, p: _delivery_action(r, b, p, "agent-defaults"),
+    "proposal-pr-agent-task": lambda r, b, p: _delivery_action(r, b, p, "agent-task"),
     "trace-step": lambda root, base, payload: _attribution(
         workbench_attribution.trace_step, root, payload),
     "scenario-files": action_scenario_files,

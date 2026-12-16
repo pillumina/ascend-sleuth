@@ -133,6 +133,82 @@ def defaults(root):
             "targetRepo": target, "targetBranch": "main", "remotes": options}
 
 
+def agent_defaults(root):
+    """Read local Git configuration only; no platform API or authentication required."""
+    def optional(*args):
+        try:
+            return git(root, *args).decode("utf-8").strip()
+        except CandidateError:
+            return ""
+    options = {name: optional("remote", "get-url", name)
+               for name in optional("remote").splitlines()}
+    branch = optional("symbolic-ref", "--quiet", "--short", "HEAD")
+    tracked = optional("config", "--get", "branch." + branch + ".remote") if branch else ""
+    merge = optional("config", "--get", "branch." + branch + ".merge") if branch else ""
+    target = tracked if tracked in options else next(iter(options)) if len(options) == 1 else ""
+    source = (optional("config", "--get", "branch." + branch + ".pushRemote") if branch else "")
+    source = source or optional("config", "--get", "remote.pushDefault") or target
+    if source not in options:
+        source = ""
+    remote_head = optional("symbolic-ref", "--quiet", "--short", "refs/remotes/" + target + "/HEAD") if target else ""
+    target_branch = merge.removeprefix("refs/heads/") if tracked == target and merge.startswith("refs/heads/") else remote_head.removeprefix(target + "/")
+    return {"targetRepo": options.get(target, ""), "targetBranch": target_branch,
+            "sourceRemote": source, "remotes": options, "currentBranch": branch,
+            "detection": "按当前分支的跟踪配置推断，请核对目标。" if target and target_branch else "本地配置不足以确定目标，请选择仓库和分支。"}
+
+
+def prepare_agent_task(root, base, proposal, payload):
+    values = agent_defaults(root)
+    target = str(payload.get("targetRepo", values["targetRepo"]) or "").strip()
+    branch = str(payload.get("targetBranch", values["targetBranch"]) or "").strip()
+    source = str(payload.get("sourceRemote", values["sourceRemote"]) or "").strip()
+    if not target:
+        raise DeliveryError("请指定要提交的目标仓库，可以填写远端名或仓库地址")
+    branch = _branch(root, branch)
+    if source not in values["remotes"]:
+        raise DeliveryError("请选择本地配置的来源远端")
+    target = values["remotes"].get(target, target)
+    fixed = inspect_git_patch(root, proposal_candidate(proposal))
+    directory = Path(base) / "workspace/deliveries" / proposal.id / ("agent-" + uuid.uuid4().hex)
+    directory.mkdir(parents=True, exist_ok=True)
+    record = directory / "proposal.json"
+    patch = directory / "proposal.patch"
+    experiments_path = directory / "experiments.json"
+    atomic_write_text(record, json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+    atomic_write_text(patch, proposal.artifact["diff"])
+    reference = {"id": proposal.id, "base_rev": fixed["base_rev"], "patch_sha256": fixed["sha256"]}
+    experiments = [r for r in open_store(base).read("experiment")
+                   if r.get("proposal_id") == proposal.id and (r.get("data") or {}).get("proposal_ref") == reference]
+    atomic_write_text(experiments_path, json.dumps(experiments, ensure_ascii=False, indent=2))
+    request = {"proposalId": proposal.id, "targetRepo": target, "targetBranch": branch,
+               "sourceRemote": source, "sourceRepo": values["remotes"][source],
+               "base_rev": fixed["base_rev"], "patchSha256": fixed["sha256"],
+               "proposalPath": str(record.resolve()), "patchPath": str(patch.resolve()),
+               "experimentsPath": str(experiments_path.resolve()), "draft": True}
+    atomic_write_text(directory / "request.json", json.dumps(request, ensure_ascii=False, indent=2))
+    instruction = "\n\n".join([
+        "# 为已有提案创建 Draft PR / MR", "仓库根目录：" + str(Path(root).resolve()),
+        "任务参数：" + json.dumps(request, ensure_ascii=False, indent=2),
+        "用户发送本指令后，由你执行提案提交。先读取仓库 CLAUDE.md、提案快照、原补丁及实际实验记录。"
+        "核对原补丁 SHA256 和固定基线，保留原提案与实验记录。",
+        "目标以任务参数为准，不默认改投 upstream。检查本地远端、目标分支、推送权限与平台认证；"
+        "核对来源远端的全部 push URL，不能推向未选择的仓库；多个推送地址有歧义时先向用户确认。"
+        "按实际平台选择可用 CLI 或连接器。不能使用平台工具时说明缺少的条件，不伪造 PR 链接，不打印认证凭据。",
+        "获取目标分支最新提交，在独立 worktree 和新 codex/ 分支准备原补丁，不修改当前工作区，不强制推送。"
+        "若补丁不能应用或目标基线改变导致需要修改补丁，先生成适配的新提案版本并重新验证，再提交；"
+        "不能把修改后的内容继续标为原提案或沿用旧验证。目标中已有的修改不重复提交。",
+        "即使补丁可以直接应用，只要目标基线与任务的原基线不同，旧验证结论也不适用于新基线。"
+        "未重新验证时只创建 Draft，并在正文写明原基线、目标基线与新基线尚未验证，不能把旧 accept 写成目标已验证。",
+        "根据最终真实 diff、提案目标及实际执行的检查自动撰写 PR 标题和正文，遵循仓库 PR 模板。"
+        "不要让用户代写实现方案或 PR 文案；未验证项明确写出，不宣称测试通过。",
+        "提交前按提案 ID、补丁 SHA256 和目标分支查询已有 PR / MR，避免重复创建。可用时复用已有匹配项；"
+        "否则将分支推送到任务指定来源远端，向任务指定目标仓库和分支创建 Draft PR / MR。"
+        "返回链接、目标和检查结果，并用仓库 proposal-delivery 关联入口登记链接；不支持自动关联的平台需说明并保留链接。",
+    ])
+    atomic_write_text(directory / "AGENT-TASK.md", instruction)
+    return {"ok": True, "instruction": instruction, "request": request, "dir": str(directory.resolve())}
+
+
 def _branch(root, value):
     if not isinstance(value, str) or not value or value.startswith("-"):
         raise DeliveryError("目标分支不合法")

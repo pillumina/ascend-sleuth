@@ -102,6 +102,40 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(values["sourceRepo"], "team/project")
         self.assertEqual(values["targetRepo"], "upstream/project")
 
+    def test_agent_pr_task_uses_local_tracking_and_custom_repository_without_github(self):
+        git(self.root, "config", "branch.main.remote", "fork")
+        git(self.root, "config", "branch.main.merge", "refs/heads/release")
+        git(self.root, "remote", "add", "company", "git@gitlab.example.com:team/project.git")
+        reference = {"id": self.proposal.id, "base_rev": self.proposal.artifact["base_rev"],
+                     "patch_sha256": self.proposal.artifact["sha256"]}
+        RSIStore(self.base).append("experiment", {"proposal_ref": reference, "proof": "matching"}, proposal_id=self.proposal.id)
+        RSIStore(self.base).append("experiment", {"proposal_ref": dict(reference, base_rev="different"), "proof": "old"}, proposal_id=self.proposal.id)
+        with mock.patch.object(delivery, "gh", side_effect=AssertionError("不应调用平台")), \
+                mock.patch.object(delivery, "_fetch_target", side_effect=AssertionError("不应联网")):
+            values = delivery.agent_defaults(self.root)
+            self.assertEqual(values["targetRepo"], "https://github.com/team/project.git")
+            self.assertEqual(values["targetBranch"], "release")
+            result = delivery.prepare_agent_task(self.root, self.base, self.proposal, {
+                "targetRepo": "company", "targetBranch": "feature/base", "sourceRemote": "fork"})
+        self.assertEqual(result["request"]["targetRepo"], "git@gitlab.example.com:team/project.git")
+        self.assertEqual(result["request"]["targetBranch"], "feature/base")
+        self.assertEqual(Path(result["request"]["patchPath"]).read_bytes(), self.proposal.artifact["diff"].encode("utf-8"))
+        self.assertIn("自动撰写 PR 标题和正文", result["instruction"])
+        self.assertIn("不默认改投 upstream", result["instruction"])
+        experiments = json.loads(Path(result["request"]["experimentsPath"]).read_text(encoding="utf-8"))
+        self.assertEqual([row["data"]["proof"] for row in experiments], ["matching"])
+        self.assertIn("旧验证结论也不适用于新基线", result["instruction"])
+        self.assertEqual(self.pushes, 0)
+        self.assertFalse(self.prs)
+
+    def test_agent_defaults_leaves_ambiguous_target_unselected(self):
+        git(self.root, "remote", "add", "other", "ssh://git@example.com/team/other.git")
+        values = delivery.agent_defaults(self.root)
+        self.assertEqual(values["targetRepo"], "")
+        self.assertEqual(values["targetBranch"], "")
+        with self.assertRaises(delivery.DeliveryError):
+            delivery.prepare_agent_task(self.root, self.base, self.proposal, {})
+
     def test_adaptation_task_pins_latest_target_not_local_head(self):
         import rsi_prep as prep
         preview = self.preview()

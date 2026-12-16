@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.23.2'
+    const PLUGIN_VERSION = '0.24.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -1861,7 +1861,6 @@ window.__ModuleLoader__.load({
 
     function ProposalDelivery(props) {
       const [result, setResult] = React.useState(null)
-      const [preview, setPreview] = React.useState(null)
       const [form, setForm] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
@@ -1879,19 +1878,12 @@ window.__ModuleLoader__.load({
           }).catch(function (e) { setError(String(e.message || e)); return null })
           .finally(function () { setBusy(false) })
       }
-      function inspect(values) {
-        act('proposal-pr-preview', values || {}).then(function (data) {
-          if (data && data.plan) setPreview(data)
-        })
-      }
       function begin() {
-        act('proposal-pr-defaults').then(function (data) {
+        act('proposal-pr-agent-defaults').then(function (data) {
           if (!data) return
-          const values = Object.assign({}, data, { title: props.item.name || '', body: '', draft: true })
-          setForm(values); inspect(values)
+          setForm(data)
         })
       }
-      const plan = preview && preview.plan
       return h('div', null,
         h('div', { class: 'rsi-row' },
           h('button', { class: 'rsi-btn rsi-primary', onClick: props.onVerify }, '验证提案'),
@@ -1899,44 +1891,27 @@ window.__ModuleLoader__.load({
           h('button', { class: 'rsi-btn', onClick: props.onDerive }, '派生新提案')),
         error ? h(ErrorBox, { message: error }) : null,
         result && result.warning ? h(ErrorBox, { message: result.warning }) : null,
-        form ? h('details', { class: 'rsi-fold', open: !plan },
-          h('summary', null, '修改目标或 PR 说明'),
+        form ? h('section', { class: 'rsi-card', 'aria-label': '创建 PR 任务' },
+          h('h3', null, '让 Agent 创建 PR'),
+          h('p', null, form.detection),
+          h('p', { class: 'rsi-hint' }, '核对目标后生成指令。Agent 会检查目标基线、认证和已有 PR，并根据真实改动自动撰写标题与正文；此页面不会直接调用 GitHub。'),
           h('div', { class: 'rsi-form-grid' },
-            [['targetRepo', '目标仓库'], ['targetBranch', '目标分支'], ['title', 'PR 标题'], ['body', 'PR 正文']].map(function (field) {
-              return h(Field, { key: field[0], label: field[1], wide: field[0] === 'body' }, h(field[0] === 'body' ? 'textarea' : 'input', {
-                class: field[0] === 'body' ? 'rsi-textarea' : 'rsi-input', value: form[field[0]], disabled: busy,
-                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value })); setPreview(null); setResult(null) },
+            [['targetRepo', '目标仓库'], ['targetBranch', '目标分支']].map(function (field) {
+              return h(Field, { key: field[0], label: field[1] }, h('input', {
+                class: 'rsi-input', value: form[field[0]] || '', disabled: busy, 'aria-label': field[1],
+                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value })); setResult(null) },
               }))
             }),
-            h(Field, { label: '来源仓库' }, h('select', { class: 'rsi-select', value: form.sourceRemote, disabled: busy,
-              onChange: function (e) { setForm(Object.assign({}, form, { sourceRemote: e.target.value })); setPreview(null); setResult(null) },
-            }, Object.keys(form.remotes || {}).map(function (remote) { return h('option', { key: remote, value: remote }, form.remotes[remote]) })))),
-          h('label', null, h('input', { type: 'checkbox', checked: form.draft === false, disabled: busy,
-            onChange: function (e) { setForm(Object.assign({}, form, { draft: !e.target.checked })); setPreview(null); setResult(null) } }), ' 创建普通 PR（默认 Draft）'),
-          h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { inspect(form) } }, '检查并预览')) : null,
-        plan ? h('section', { class: 'rsi-card', 'aria-label': '创建 PR 确认' },
-          h('h3', { class: 'rsi-h3' }, '确认创建 ' + (plan.draft ? 'Draft PR' : '普通 PR')),
-          h('p', null, props.item.name + ' · ' + plan.proposalId),
-          h('p', { class: 'rsi-meta' }, plan.sourceRepo + ':' + plan.branch + ' → ' + plan.targetRepo + ':' + plan.targetBranch),
-          h('p', { class: 'rsi-meta' }, '目标版本：' + plan.targetSha + ' · 获取时间：' + formatAt(plan.fetchedAt)),
-          h('strong', null, plan.title), h('pre', { class: 'rsi-code' }, plan.body),
-          h('p', { class: 'rsi-banner' }, preview.note),
-          h('p', null, preview.application.applies ? '固定补丁可以应用。目标基线变化时，旧验证结论不适用，可先创建 Draft PR，或适配新基线后重新验证。' : '原补丁无法直接应用到目标分支，尚未创建 PR。可以生成适配任务，由 Agent 处理冲突后导入新版本并重新验证。'),
-          (preview.application.conflicts || []).map(function (conflict, index) { return h(ErrorBox, { key: index, message: conflict.file + '：' + conflict.reason }) }),
-          h('p', null, '已有验证：' + ((preview.experiments || []).map(function (e) { return e.decision }).join('、') || '尚未验证')),
-          h('details', { class: 'rsi-fold' }, h('summary', null, '修改文件与 Diff（' + preview.files.length + '）'), h(DiffView, { diff: preview.diff })),
-          h('div', { class: 'rsi-row' },
-            plan.targetSha !== preview.originalBaseSha || !preview.application.applies ? h('button', {
-              class: 'rsi-btn', disabled: busy,
-              onClick: function () { act('proposal-task', { derive: true, deliveryPlanId: plan.id, deliveryConfirmation: preview.confirmation }) },
-            }, '适配最新目标分支') : null,
-            h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !preview.application.applies,
-              onClick: function () { act('proposal-pr-create', { planId: plan.id, confirmation: preview.confirmation, confirmed: true }).then(function (data) { if (data) { setPreview(null); setForm(null) } }) },
-            }, busy ? '正在创建…' : '确认创建 ' + (plan.draft ? 'Draft PR' : '普通 PR')),
-            h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { setPreview(null); setForm(null) } }, '取消'))) : null,
-        result && result.taskId && result.instruction ? h('section', { class: 'rsi-card' },
-          h('h3', null, '适配任务已生成'),
-          h('p', null, '把指令交给 Agent；完成后到生成提案页导入任务，再验证新版本。'),
+            h(Field, { label: '来源远端' }, h('select', { class: 'rsi-select', value: form.sourceRemote || '', disabled: busy, 'aria-label': '来源远端',
+              onChange: function (e) { setForm(Object.assign({}, form, { sourceRemote: e.target.value })); setResult(null) },
+            }, h('option', { value: '' }, '请选择'), Object.keys(form.remotes || {}).map(function (remote) {
+              return h('option', { key: remote, value: remote }, remote + ' · ' + form.remotes[remote])
+            })))),
+          h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !form.targetRepo || !form.targetBranch || !form.sourceRemote,
+            onClick: function () { act('proposal-pr-agent-task', { targetRepo: form.targetRepo, targetBranch: form.targetBranch, sourceRemote: form.sourceRemote }) },
+          }, '生成 PR 指令')) : null,
+        result && result.request && result.instruction ? h('section', { class: 'rsi-card' },
+          h('h3', null, 'PR 任务已生成'),
           h(AgentAction, { instruction: result.instruction, root: props.root })) : null,
         h('details', { class: 'rsi-fold' },
           h('summary', null, '导出补丁与手动关联 PR'),

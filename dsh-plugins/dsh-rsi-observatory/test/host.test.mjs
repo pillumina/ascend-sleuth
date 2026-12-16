@@ -228,6 +228,9 @@ test('rsi-prep 放行新的提案与验证动作', async () => {
     if (String(spec.command).includes('rsi_prep.py validation-package')) {
       return ok(JSON.stringify({ ok: true, id: 'v1', instruction: 'y' }))
     }
+    if (String(spec.command).includes('rsi_prep.py proposal-pr-agent-')) {
+      return ok(JSON.stringify({ ok: true, instruction: 'PR task' }))
+    }
     return undefined
   })
   const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
@@ -235,11 +238,13 @@ test('rsi-prep 放行新的提案与验证动作', async () => {
   for (const [action, payload] of [
     ['proposal-task', { name: 'x', requirement: 'y' }],
     ['validation-package', { proposalId: 'P-1' }],
+    ['proposal-pr-agent-defaults', {}],
+    ['proposal-pr-agent-task', { proposalId: 'P-1', targetRepo: 'another/repo', targetBranch: 'release' }],
   ]) {
     const response = await post(registered[0], 'rsi-prep', { sessionId: 's1', action, payload })
     assert.equal(response.body.result.ok, true, action)
   }
-  assert.equal(shell.calls.filter((call) => String(call.command).includes('rsi_prep.py')).length, 2)
+  assert.equal(shell.calls.filter((call) => String(call.command).includes('rsi_prep.py')).length, 4)
 })
 
 test('只读准备动作在缓存窗口内复用，写动作后作废，refresh 绕过缓存', async () => {

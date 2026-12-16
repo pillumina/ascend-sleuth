@@ -543,7 +543,7 @@ test('没有搜索记录时显示登记缺口并保留手工入口', async () =>
   assert.ok(findRuntimeInput(tree, n => n.props['aria-label'] === '提案修改范围'))
 })
 
-test('创建PR冲突后可直接生成适配任务并填入新对话', async () => {
+test('创建PR使用本地检测与Agent指令，目标可修改且无需填写标题正文', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
   const calls = []
@@ -551,27 +551,28 @@ test('创建PR冲突后可直接生成适配任务并填入新对话', async () 
     rpc: async () => PROPOSALS[0],
     prep: async (action, payload) => {
       calls.push({ action, payload })
-      if (action === 'proposal-pr-defaults') return { ok: true, targetRepo: 'team/repo', targetBranch: 'main', sourceRemote: 'fork', remotes: { fork: 'team/repo' } }
-      if (action === 'proposal-pr-preview') return { ok: true, originalBaseSha: 'old',
-        plan: { id: 'plan-1', targetSha: 'new', targetRepo: 'team/repo', targetBranch: 'main', draft: true },
-        confirmation: 'signed-preview', application: { applies: false, conflicts: [{ file: 'file.py', reason: 'patch does not apply' }] }, files: [], experiments: [] }
-      if (action === 'proposal-task') return { ok: true, taskId: 'adapt-task', instruction: '适配目标基线后重新验证' }
+      if (action === 'proposal-pr-agent-defaults') return { ok: true, targetRepo: 'git@example.com:team/repo.git', targetBranch: 'release', sourceRemote: 'fork', remotes: { fork: 'git@example.com:me/repo.git' } }
+      if (action === 'proposal-pr-agent-task') return { ok: true, request: { targetRepo: payload.targetRepo }, instruction: '根据实际diff自动生成PR标题和正文' }
+      if (action === 'proposal-pr-preview' || action === 'proposal-pr-create') throw new Error('不应直接调用GitHub')
       return { ok: true, tasks: [], refs: [], results: [] }
     } }
   let tree = await runtime.render(plugin.__test.ProposalPanel, props)
   findRuntimeButton(tree, '创建 PR').props.onClick()
   tree = await runtime.render(plugin.__test.ProposalPanel, props)
-  assert.equal(findRuntimeButton(tree, '确认创建 Draft PR').props.disabled, true)
-  assert.ok(runtimeText(tree).includes('尚未创建 PR'))
-  findRuntimeButton(tree, '适配最新目标分支').props.onClick()
+  const target = findRuntimeInput(tree, n => n.props['aria-label'] === '目标仓库')
+  assert.equal(target.props.value, 'git@example.com:team/repo.git')
+  assert.ok(!runtimeText(tree).includes('PR 标题'))
+  setRuntimeValue(target, 'https://gitlab.example.com/another/project.git')
   tree = await runtime.render(plugin.__test.ProposalPanel, props)
-  const task = calls.find(c => c.action === 'proposal-task')
+  findRuntimeButton(tree, '生成 PR 指令').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  const task = calls.find(c => c.action === 'proposal-pr-agent-task')
   assert.equal(task.payload.proposalId, 'P-1')
-  assert.equal(task.payload.derive, true)
-  assert.equal(task.payload.deliveryPlanId, 'plan-1')
-  assert.equal(task.payload.deliveryConfirmation, 'signed-preview')
+  assert.equal(task.payload.targetRepo, 'https://gitlab.example.com/another/project.git')
+  assert.equal(task.payload.targetBranch, 'release')
   assert.ok(findRuntimeButton(tree, '新建对话并填入指令'))
-  assert.equal(calls.filter(c => c.action === 'proposal-pr-create').length, 0)
+  assert.ok(findRuntimeButton(tree, '复制指令'))
+  assert.equal(calls.filter(c => ['proposal-pr-preview', 'proposal-pr-create', 'proposal-pr-defaults'].includes(c.action)).length, 0)
 })
 
 test('提案详情派生新提案可留空要求，自动沿用父提案范围', async () => {

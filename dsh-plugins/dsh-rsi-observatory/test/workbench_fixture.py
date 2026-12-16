@@ -110,6 +110,10 @@ def build(target):
     git(target, "config", "user.name", "Smoke")
     git(target, "add", ".")
     git(target, "commit", "-qm", "smoke fixture")
+    branch = git(target, "branch", "--show-current").decode().strip()
+    git(target, "remote", "add", "origin", "https://git.example.com/team/project.git")
+    git(target, "config", "branch." + branch + ".remote", "origin")
+    git(target, "config", "branch." + branch + ".merge", "refs/heads/release")
 
     base = target / ".s2-replay" / "evolve"
     generated = prep.action_generate(target, base, {"draft": {
