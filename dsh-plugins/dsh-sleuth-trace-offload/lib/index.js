@@ -416,10 +416,10 @@ export function apply(ctx, pluginConfig = {}) {
     if (!res.ok) {
       st.status = 'failed'
       st.lastError = res.message || res.code || '写入失败'
-      st.lastSkipReason = res.code === 'E_MANUAL_TRACE' ? 'manual-trace-conflict' : st.lastError
+      st.lastSkipReason = st.lastError
       stats.totalFailed += 1
       stats.lastError = st.lastError
-      pushActivity(activity, 'warn', st.id, `${res.code === 'E_MANUAL_TRACE' ? '已有手工 trace，保持手工模式' : 'trace 写入失败'}：${st.lastError}`)
+      pushActivity(activity, 'warn', st.id, `${res.code === 'E_MANUAL_TRACE' ? '跳过写入' : 'Trace 写入失败'}：${st.lastError}`)
       return
     }
     st.status = 'idle'
@@ -593,7 +593,7 @@ export function apply(ctx, pluginConfig = {}) {
           consecutiveFailures: st.consecutiveFailures,
           updatedAt: st.updatedAt,
           lastError: st.lastError,
-          lastResult: st.lastSummary ? `${st.lastSummary.filename} step=${st.lastSummary.current_step ?? ''}` : '',
+          lastResult: st.lastSummary ? `${st.lastSummary.filename}（当前步骤 ${st.lastSummary.current_step ?? 0}）` : '',
           lastSkipReason: st.lastSkipReason,
           active: true,
         }))
@@ -609,7 +609,7 @@ export function apply(ctx, pluginConfig = {}) {
         for await (const chunk of req) { body += chunk; if (body.length > 16384) { send(413, { error: '请求体过大' }); return } }
         let parsed = {}
         try { parsed = body ? JSON.parse(body) : {} } catch { send(400, { error: '请求体 JSON 格式错误' }); return }
-        if (!rootForStatus) { send(400, { error: '未定位到 ascend-sleuth 主干目录' }); return }
+        if (!rootForStatus) { send(400, { error: '未定位到 ascend-sleuth 仓库根目录' }); return }
         const saved = await writeOffloadConfig(rootForStatus, parsed)
         syncToolForConfig(rootForStatus)
         send(200, { ok: true, mainRoot: rootForStatus, config: saved })

@@ -81,7 +81,21 @@ window.__ModuleLoader__.load({
       running: '同步中',
       interrupted: '已中断',
       failed: '失败',
-      paused: '已熔断暂停',
+      paused: '已暂停',
+    }
+
+    const CAPABILITY_LABELS = {
+      sessions: '会话服务',
+      agents: 'Agent 服务',
+      subagents: '子 Agent 服务',
+      systemPrompt: '系统提示词',
+      webServer: 'Web 服务',
+    }
+
+    const LEVEL_LABELS = {
+      info: '信息',
+      warn: '警告',
+      error: '错误',
     }
 
     async function api(path, options) {
@@ -158,8 +172,8 @@ window.__ModuleLoader__.load({
           const upToDateCount = Array.isArray(res.alreadyUpToDate) ? res.alreadyUpToDate.length : 0
           setNotice(
             queuedCount > 0
-              ? `已触发 ${queuedCount} 个会话补同步`
-              : (upToDateCount > 0 ? '所有目标会话已同步到最新进度' : '当前没有需要补同步的活动会话'),
+              ? `已触发 ${queuedCount} 个会话同步`
+              : (upToDateCount > 0 ? '所有会话均已同步到最新进度' : '当前没有需要同步的会话'),
           )
           setTimeout(() => setNotice(''), 2500)
           load()
@@ -177,7 +191,7 @@ window.__ModuleLoader__.load({
         try {
           const res = await api('/abort', { method: 'POST', body: JSON.stringify(opts || {}) })
           const abortedCount = Array.isArray(res.aborted) ? res.aborted.length : 0
-          setNotice(abortedCount > 0 ? `已中止 ${abortedCount} 个 Trace 任务` : '当前无运行中的子代理任务')
+          setNotice(abortedCount > 0 ? `已中止 ${abortedCount} 个 Trace 任务` : '当前无运行中的子 Agent 任务')
           setTimeout(() => setNotice(''), 2500)
           load()
         } catch (e) {
@@ -203,19 +217,19 @@ window.__ModuleLoader__.load({
       const tabs = [
         h('div', { className: 'to-head' },
           embedded ? null : h('div', { className: 'to-title' }, 'Async Trace'),
-          h('div', { className: 'to-sub' }, '主代理即时记录关键判断，过程记录和报告在后台生成；默认关闭，不影响原手工流程。'),
+          h('div', { className: 'to-sub' }, '开启后，主 Agent 通过 trace_note 记录关键判断，后台根据会话事件生成诊断 Trace 与报告。默认关闭。'),
         ),
         h('div', { className: 'to-card' },
           h('div', { className: 'to-switch-row', 'data-on': draft.enabled ? '1' : '0' },
             h('div', null,
-              h('div', { style: { fontWeight: 600 } }, draft.enabled ? '已开启 Async Trace' : '未开启（默认沿用原手工记录流程）'),
-              h('div', { className: 'to-sub' }, '切换后立即生效，无需重启；配置保存在仓库的 .local/settings.json'),
+              h('div', { style: { fontWeight: 600 } }, draft.enabled ? '已开启 Async Trace' : '未开启 Async Trace'),
+              h('div', { className: 'to-sub' }, '开关切换后立即生效，无需重启。配置保存在仓库根目录的 .local/settings.json。'),
             ),
             h('button', {
               className: draft.enabled ? 'to-btn' : 'to-btn to-btn-primary',
               disabled: busy,
               onClick: () => saveConfig({ ...draft, enabled: !draft.enabled }),
-            }, draft.enabled ? '关闭 Async Trace' : '一键开启'),
+            }, draft.enabled ? '关闭 Async Trace' : '开启 Async Trace'),
           ),
           h('div', { className: 'to-grid' },
             h('label', { className: 'to-field', style: { gridColumn: '1 / -1' } },
@@ -226,29 +240,30 @@ window.__ModuleLoader__.load({
                 onChange: (e) => setDraft({ ...draft, report: e.target.value }),
               },
                 h('option', { value: 'full' }, '完整报告（默认）'),
-                h('option', { value: 'off' }, '不生成报告（轻量）'),
+                h('option', { value: 'off' }, '轻量模式（不生成报告）'),
               ),
             ),
           ),
-          h('div', { className: 'to-hint' }, '报告默认沿用主代理当前模型，一般不需要单独配置。只有希望报告使用其他模型时，才在高级设置里覆盖。'),
+          h('div', { className: 'to-hint' }, '完整报告在诊断收尾后由后台模型生成；轻量模式只记录关键判断和会话事件，不调用报告模型。'),
+          h('div', { className: 'to-hint' }, '报告默认使用主 Agent 当前会话的模型。需要改用其他模型时，可在高级设置中覆盖 Provider 或 Model。'),
           h('details', { className: 'to-adv' },
             h('summary', null, '高级设置'),
             h('div', { className: 'to-grid' },
               h('label', { className: 'to-field' },
-                h('span', null, '报告模型 Provider（可选覆盖，留空继承主代理）'),
+                h('span', null, '报告模型 Provider（留空则继承主 Agent）'),
                 h('input', {
                   className: 'to-in',
                   value: draft.provider || '',
-                  placeholder: '默认与主代理相同',
+                  placeholder: '与主 Agent 相同',
                   onChange: (e) => setDraft({ ...draft, provider: e.target.value }),
                 }),
               ),
               h('label', { className: 'to-field' },
-                h('span', null, '报告模型 Model（可选覆盖，留空继承主代理）'),
+                h('span', null, '报告模型 Model（留空则继承主 Agent）'),
                 h('input', {
                   className: 'to-in',
                   value: draft.model || '',
-                  placeholder: '默认与主代理相同',
+                  placeholder: '与主 Agent 相同',
                   onChange: (e) => setDraft({ ...draft, model: e.target.value }),
                 }),
               ),
@@ -259,7 +274,7 @@ window.__ModuleLoader__.load({
               className: 'to-btn to-btn-primary',
               disabled: busy,
               onClick: () => saveConfig(draft),
-            }, busy ? '处理中……' : '保存参数'),
+            }, busy ? '处理中……' : '保存配置'),
             h('button', { className: 'to-btn', disabled: busy, onClick: load }, '刷新状态'),
             saved ? h('span', { className: 'to-msg' }, '已保存') : null,
             notice ? h('span', { className: 'to-msg' }, notice) : null,
@@ -270,18 +285,18 @@ window.__ModuleLoader__.load({
           h('summary', null, '运行状态与活动日志'),
           h('div', { className: 'to-card' },
             h('div', { className: 'to-card-hd' },
-              h('span', null, '宿主能力探测与运行统计'),
+              h('span', null, '依赖服务与运行统计'),
               h('span', { className: 'to-sub' }, '每 3 秒刷新'),
             ),
             h('div', null,
               ['sessions', 'agents', 'subagents', 'systemPrompt', 'webServer'].map((k) =>
                 h('span', { key: k, className: 'to-pill', 'data-ok': caps[k] ? '1' : '0' },
-                  k + ': ' + (caps[k] ? '就绪' : '缺失'),
+                  (CAPABILITY_LABELS[k] || k) + '：' + (caps[k] ? '就绪' : '缺失'),
                 ),
               ),
             ),
             h('div', { className: 'to-meta' },
-              '当前仓库：' + ((status && status.mainRoot) || '未识别') + ' ｜ 进行中：' + (stats.activeJobs || 0) + ' ｜ 已同步：' + (stats.totalSynced || 0) + ' ｜ 失败：' + (stats.totalFailed || 0),
+              '当前仓库：' + ((status && status.mainRoot) || '未识别') + ' ｜ 报告生成中：' + (stats.activeJobs || 0) + ' ｜ 同步成功：' + (stats.totalSynced || 0) + ' ｜ 失败：' + (stats.totalFailed || 0),
             ),
             stats.lastResult ? h('div', { className: 'to-meta' }, '最近结果：' + stats.lastResult + '（' + stats.lastSyncAt + '）') : null,
             stats.lastError ? h('div', { className: 'to-err' }, '最近错误：' + stats.lastError) : null,
@@ -306,13 +321,13 @@ window.__ModuleLoader__.load({
                     }, s.status === 'paused' || s.status === 'failed' || s.status === 'interrupted' ? '重试' : '立即同步') : null,
                   ),
                   h('div', { className: 'to-meta' },
-                    '进度：' + s.lastSyncedSeq + ' / ' + (s.currentSeq != null ? s.currentSeq : '冷会话'),
+                    '进度：' + s.lastSyncedSeq + ' / ' + (s.currentSeq != null ? s.currentSeq : '未知'),
                     s.pendingEvents > 0 ? '（待同步 ' + s.pendingEvents + '）' : '',
                     s.consecutiveFailures > 0 ? ' ｜ 连续失败：' + s.consecutiveFailures : '',
-                    s.traceFile ? ' ｜ 记录：' + s.traceFile : '',
+                    s.traceFile ? ' ｜ Trace 文件：' + s.traceFile : '',
                   ),
                   s.lastResult ? h('div', { className: 'to-meta' }, '最近同步：' + s.lastResult) : null,
-                  s.lastSkipReason ? h('div', { className: 'to-meta' }, '最近跳过：' + s.lastSkipReason) : null,
+                  s.lastSkipReason && s.lastSkipReason !== s.lastError ? h('div', { className: 'to-meta' }, '最近跳过：' + s.lastSkipReason) : null,
                   s.lastError ? h('div', { className: 'to-err' }, '状态说明：' + s.lastError) : null,
                 ),
               ),
@@ -326,7 +341,7 @@ window.__ModuleLoader__.load({
               activityLog.map((item, idx) =>
                 h('div', { key: item.at + '-' + idx, className: 'to-log-row' },
                   h('span', { className: 'to-mono to-sub' }, shortTime(item.at)),
-                  h('span', { className: 'to-log-lv', 'data-lv': item.level || 'info' }, '[' + (item.level || 'info') + ']'),
+                  h('span', { className: 'to-log-lv', 'data-lv': item.level || 'info' }, '[' + (LEVEL_LABELS[item.level] || item.level || '信息') + ']'),
                   h('span', null, item.message),
                 ),
               ),

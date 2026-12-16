@@ -171,7 +171,7 @@ def _find_existing(root: Path, harness_session: str, filename: str):
         doc = _load_yaml(preferred)
         marker = doc.get("trace_producer")
         if not marker or str(doc.get("harness_session") or "") != harness_session:
-            return preferred, "existing trace is not produced by trace offload"
+            return preferred, "目标 Trace 已存在且不是由本插件生成，未覆盖"
         return preferred, ""
     if harness_session:
         try:
@@ -184,7 +184,7 @@ def _find_existing(root: Path, harness_session: str, filename: str):
                     continue
                 if str(doc.get("harness_session") or "") == harness_session:
                     if not doc.get("trace_producer"):
-                        return p, "existing manual trace for this session"
+                        return p, "该会话已有 Trace 且不是由本插件生成，未覆盖"
                     return p, ""
         except FileNotFoundError:
             pass
@@ -371,7 +371,7 @@ def do_apply(root: Path, plan: dict) -> dict:
         created = not path.is_file()
         doc = existing if existing else _base_doc()
         if existing and not doc.get("trace_producer") and not resume_from:
-            return _summary(doc, path, False, "existing trace is not produced by trace offload")
+            return _summary(doc, path, False, "目标 Trace 已存在且不是由本插件生成，未覆盖")
         if created:
             doc["trace_producer"] = PRODUCER
             doc["trace_schema"] = SCHEMA
@@ -545,13 +545,13 @@ def do_apply_report(root: Path, plan: dict) -> dict:
     filename = _filename_from_plan(plan) if plan.get("filename") else ""
     path = _find_for_harness(root, str(plan.get("harness_session") or ""), filename)
     if not path or not path.is_file():
-        return {"ok": False, "code": "E_NOT_FOUND", "message": "trace not found"}
+        return {"ok": False, "code": "E_NOT_FOUND", "message": "未找到目标 Trace"}
     lock = _lock_path(root, path.name[:-5])
     _acquire_lock(lock)
     try:
         doc = _load_yaml(path)
         if not doc.get("trace_producer"):
-            return _summary(doc, path, False, "existing trace is not produced by trace offload")
+            return _summary(doc, path, False, "目标 Trace 已存在且不是由本插件生成，未覆盖")
         fields = update.get("panel_fields") if isinstance(update.get("panel_fields"), dict) else {}
         changes = []
         for key in PANEL_FIELDS:
@@ -613,13 +613,13 @@ def do_report_fail(root: Path, plan: dict) -> dict:
     filename = _filename_from_plan(plan) if plan.get("filename") else ""
     path = _find_for_harness(root, str(plan.get("harness_session") or ""), filename)
     if not path or not path.is_file():
-        return {"ok": False, "code": "E_NOT_FOUND", "message": "trace not found"}
+        return {"ok": False, "code": "E_NOT_FOUND", "message": "未找到目标 Trace"}
     lock = _lock_path(root, path.name[:-5])
     _acquire_lock(lock)
     try:
         doc = _load_yaml(path)
         if not doc.get("trace_producer"):
-            return _summary(doc, path, False, "existing trace is not produced by trace offload")
+            return _summary(doc, path, False, "目标 Trace 已存在且不是由本插件生成，未覆盖")
         doc["report_status"] = "failed"
         doc["report_error"] = str(plan.get("error") or "")[:800]
         doc["report_failed_basis_seq"] = plan.get("basis_seq")
