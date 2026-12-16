@@ -40,8 +40,8 @@ const BUNDLE_NAME = 'dsh-sleuth-panels'
 const CHANNEL = '/ascend-sleuth-panels'
 
 // 面板清单：id 只用于日志前缀；host/client 是动态方言的源文件（唯一真源）。
-// sleuth-console 是 client-only：它不注册工具与 RPC，只把两个面板的视图装进一个整页
-// （main + sidebar.panellist）。三个源文件共用包里的 SLEUTH_VIEWS 登记表。
+// sleuth-console 与 sleuth-settings 是 client-only：前者把两个面板的视图装进一个整页
+// （main + sidebar.panellist），后者注册统一的 Ascend Sleuth 设置页；它们共用包里的 SLEUTH_VIEWS 登记表。
 const PANELS = [
   {
     id: 'ascend-panel',
@@ -56,6 +56,10 @@ const PANELS = [
   {
     id: 'sleuth-console',
     client: 'dsh-plugins/sleuth-console/console-client.js',
+  },
+  {
+    id: 'sleuth-settings',
+    client: 'dsh-plugins/sleuth-console/settings-client.js',
   },
 ]
 
@@ -355,7 +359,7 @@ function renderClient() {
     "// host.call(name, args) → ctx.get('connection').rpc.call(CHANNEL, name, args)。",
     '// React 由页面的模块表提供（与宿主同一份，不重复安装）。',
     '//',
-    '// SLEUTH_VIEWS 是三个源文件之间的登记表：两个面板把视图写进去，sleuth-console 的整页',
+    '// SLEUTH_VIEWS 是源文件之间的登记表：两个面板把视图写进去，sleuth-console 的整页',
     '// 按 id 取来渲染。动态热加载路径没有这个对象，面板因此退回 conversation.view 的 tab。',
     '',
   ].join('\n')

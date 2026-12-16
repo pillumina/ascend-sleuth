@@ -10,12 +10,12 @@
 |---|---|---|
 | `vllm-kb-tools` | 关 | 注册三个工具：`vllm_kb_code`、`vllm_kb_fix`、`vllm_kb_doc` |
 | `vllm-kb-ocr` | 关 | 只注册 `vllm_kb_ocr`（截图转文字）。模型能读图时不必开 |
-| `vllm-kb-settings` | 开 | 设置页左侧栏「vllm-kb」那一项背后的配置与探测路由，不注册工具 |
+| `vllm-kb-settings` | 开 | Ascend Sleuth 设置页的 vllm-kb 页签背后的配置与探测路由（面板包未装时单独注册左侧栏入口），不注册工具 |
 
 ## 装与配
 
 1. 装包：`node scripts/panel_install.js --all`（和面板包一起装/更新），或 `node scripts/panel_install.js --spec "$PWD/dsh-plugins/dsh-sleuth-vllm-kb"` 只装它；也可以在侧栏「插件」里粘贴本目录绝对路径。换装要重启 DSH Desktop。
-2. **设置页左侧栏**多一项「vllm-kb」，点进去：添加端点（名称 + 地址）、单选启用、点「测试」看 `/health` 的往返耗时与 embedding 状态（探的就是输入框里那条地址，改完直接测，不必先保存）。**OCR 走哪个地址**：与检索同一个 KB 端点（`POST :8000/ocr`）。从 vllm-kb 实现看，`/ocr` 是同一个 API 应用上的路由，PaddleOCR 由服务端通过 `ocr_provider=api` + `ocr_api_base` 调用，agent 不直连它。
+2. 在 DSH 设置页打开 **Ascend Sleuth → vllm-kb**（单独只装本插件时仍是左侧栏的「vllm-kb」一项），点进去：添加端点（名称 + 地址）、单选启用、点「测试」看 `/health` 的往返耗时与 embedding 状态（探的就是输入框里那条地址，改完直接测，不必先保存）。**OCR 走哪个地址**：与检索同一个 KB 端点（`POST :8000/ocr`）。从 vllm-kb 实现看，`/ocr` 是同一个 API 应用上的路由，PaddleOCR 由服务端通过 `ocr_provider=api` + `ocr_api_base` 调用，agent 不直连它。
 3. 打开插件页里本包的 `vllm-kb-tools` 行；需要截图转文字再单独开 `vllm-kb-ocr`（模型能读图就不用开）。
 4. 会话里就有 `vllm_kb_*` 四个工具了。
 

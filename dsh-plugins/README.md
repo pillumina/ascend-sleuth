@@ -95,11 +95,11 @@ id 取来渲染。**动态热加载路径没有这个对象**，面板因此退�
 
 ### vllm-kb 接入插件
 
-vllm-kb 接入插件，两行：`vllm-kb-tools`（三个 `vllm_kb_*` 工具，默认关）与 `vllm-kb-ocr`（截图转文字，默认关）与 `vllm-kb-settings`（设置页左侧栏「vllm-kb」的配置与探测，默认开）。它不是可视化面板，也不占 `conversation.view` 的 tab——配置注册在设置页左侧栏（`settings.section`）。装法、配置字段与联调清单见 `dsh-sleuth-vllm-kb/README.md`。
+vllm-kb 接入插件，两行：`vllm-kb-tools`（三个 `vllm_kb_*` 工具，默认关）与 `vllm-kb-ocr`（截图转文字，默认关）与 `vllm-kb-settings`（Ascend Sleuth 设置页的 vllm-kb 页签配置与探测，默认开）。它不是可视化面板，也不占 `conversation.view` 的 tab——配置注册在设置页（`settings.section`）。单独安装、没有统一设置页时仍会注册左侧栏的「vllm-kb」入口。装法、配置字段与联调清单见 `dsh-sleuth-vllm-kb/README.md`。
 
-### Trace 外置插件：`dsh-sleuth-trace-offload`
+### Async Trace 插件：`dsh-sleuth-trace-offload`
 
-主代理用 `trace_note` 记录当场判断，后台从会话日志确定性生成 trace；全路收尾后后台生成报告，轻量档可关闭报告。它不是面板，不占 `conversation.view` 的 tab；设置页有独立的「Trace 外置」一项，默认关闭。配置在仓库根目录 `.local/settings.json` 的 `trace_offload` 段。装法、报告档位与兼容范围见 `dsh-sleuth-trace-offload/README.md`。
+主代理用 `trace_note` 记录当场判断，后台从会话日志确定性生成 trace；全路收尾后后台生成报告，轻量档可关闭报告。它不是面板，不占 `conversation.view` 的 tab；设置页有 Ascend Sleuth 的 Async Trace 页签（单独安装时仍是左侧栏的 Async Trace 一项），默认关闭。配置在仓库根目录 `.local/settings.json` 的 `trace_offload` 段。装法、报告档位与兼容范围见 `dsh-sleuth-trace-offload/README.md`。
 
 ## 四条装载路（面板源码一份）
 
