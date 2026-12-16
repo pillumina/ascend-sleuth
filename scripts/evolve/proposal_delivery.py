@@ -142,6 +142,19 @@ def agent_defaults(root):
             return ""
     options = {name: optional("remote", "get-url", name)
                for name in optional("remote").splitlines()}
+    details = []
+    for name in options:
+        prefix = "refs/remotes/" + name + "/"
+        head = optional("symbolic-ref", "--quiet", "refs/remotes/" + name + "/HEAD")
+        branches = [ref[len(prefix):] for ref in optional("for-each-ref", "--format=%(refname)", prefix).splitlines()
+                    if ref.startswith(prefix) and ref != prefix + "HEAD"
+                    and not any(other.startswith(name + "/") and ref.startswith("refs/remotes/" + other + "/")
+                                for other in options)]
+        details.append({"name": name,
+                        "fetchUrls": optional("remote", "get-url", "--all", name).splitlines(),
+                        "pushUrls": optional("remote", "get-url", "--push", "--all", name).splitlines(),
+                        "defaultBranch": head[len(prefix):] if head.startswith(prefix) else "",
+                        "branches": branches})
     branch = optional("symbolic-ref", "--quiet", "--short", "HEAD")
     tracked = optional("config", "--get", "branch." + branch + ".remote") if branch else ""
     merge = optional("config", "--get", "branch." + branch + ".merge") if branch else ""
@@ -152,7 +165,8 @@ def agent_defaults(root):
         source = ""
     remote_head = optional("symbolic-ref", "--quiet", "--short", "refs/remotes/" + target + "/HEAD") if target else ""
     target_branch = merge.removeprefix("refs/heads/") if tracked == target and merge.startswith("refs/heads/") else remote_head.removeprefix(target + "/")
-    return {"targetRepo": options.get(target, ""), "targetBranch": target_branch,
+    return {"targetRepo": options.get(target, ""), "targetRemote": target, "targetBranch": target_branch,
+            "remoteOptions": details, "root": str(Path(root).resolve()),
             "sourceRemote": source, "remotes": options, "currentBranch": branch,
             "detection": "按当前分支的跟踪配置推断，请核对目标。" if target and target_branch else "本地配置不足以确定目标，请选择仓库和分支。"}
 

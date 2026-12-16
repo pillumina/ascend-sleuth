@@ -112,6 +112,9 @@ def build(target):
     git(target, "commit", "-qm", "smoke fixture")
     branch = git(target, "branch", "--show-current").decode().strip()
     git(target, "remote", "add", "origin", "https://git.example.com/team/project.git")
+    git(target, "remote", "add", "company", "https://git.company.example/team/project.git")
+    git(target, "update-ref", "refs/remotes/company/trunk", "HEAD")
+    git(target, "symbolic-ref", "refs/remotes/company/HEAD", "refs/remotes/company/trunk")
     git(target, "config", "branch." + branch + ".remote", "origin")
     git(target, "config", "branch." + branch + ".merge", "refs/heads/release")
 

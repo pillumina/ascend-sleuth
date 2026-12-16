@@ -551,7 +551,13 @@ test('创建PR使用本地检测与Agent指令，目标可修改且无需填写�
     rpc: async () => PROPOSALS[0],
     prep: async (action, payload) => {
       calls.push({ action, payload })
-      if (action === 'proposal-pr-agent-defaults') return { ok: true, targetRepo: 'git@example.com:team/repo.git', targetBranch: 'release', sourceRemote: 'fork', remotes: { fork: 'git@example.com:me/repo.git' } }
+      if (action === 'proposal-pr-agent-defaults') return { ok: true, targetRepo: 'git@example.com:team/repo.git', targetRemote: 'origin', targetBranch: 'release', sourceRemote: 'fork',
+        remotes: { fork: 'git@example.com:me/repo.git', origin: 'git@example.com:team/repo.git', company: 'https://git.company.com/team/repo.git' },
+        remoteOptions: [
+          { name: 'fork', fetchUrls: ['git@example.com:me/repo.git'], pushUrls: ['git@example.com:me/repo.git'], branches: [] },
+          { name: 'origin', fetchUrls: ['git@example.com:team/repo.git'], pushUrls: ['git@example.com:team/repo.git'], branches: ['release'], defaultBranch: 'release' },
+          { name: 'company', fetchUrls: ['https://git.company.com/team/repo.git'], pushUrls: ['ssh://git@push.company.com/team/repo.git'], branches: ['trunk', 'hotfix'], defaultBranch: 'trunk' },
+        ] }
       if (action === 'proposal-pr-agent-task') return { ok: true, request: { targetRepo: payload.targetRepo }, instruction: '根据实际diff自动生成PR标题和正文' }
       if (action === 'proposal-pr-preview' || action === 'proposal-pr-create') throw new Error('不应直接调用GitHub')
       return { ok: true, tasks: [], refs: [], results: [] }
@@ -561,15 +567,29 @@ test('创建PR使用本地检测与Agent指令，目标可修改且无需填写�
   tree = await runtime.render(plugin.__test.ProposalPanel, props)
   const target = findRuntimeInput(tree, n => n.props['aria-label'] === '目标仓库')
   assert.equal(target.props.value, 'git@example.com:team/repo.git')
+  const remoteSelect = findRuntimeInput(tree, n => n.props['aria-label'] === '目标远端')
+  assert.equal(remoteSelect.props.children.flat(Infinity).filter(n => n && n.type === 'option').length, 4)
+  setRuntimeValue(remoteSelect, 'company')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '目标仓库').props.value, 'https://git.company.com/team/repo.git')
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '目标分支').props.value, 'trunk')
+  assert.ok(runtimeText(tree).includes('ssh://git@push.company.com/team/repo.git'))
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '来源远端').props.value, 'fork')
+  setRuntimeValue(findRuntimeInput(tree, n => n.props['aria-label'] === '目标远端'), 'fork')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  assert.equal(findRuntimeInput(tree, n => n.props['aria-label'] === '目标分支').props.value, '')
+  assert.equal(findRuntimeButton(tree, '生成 PR 指令').props.disabled, true)
+  setRuntimeValue(findRuntimeInput(tree, n => n.props['aria-label'] === '目标远端'), 'company')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
   assert.ok(!runtimeText(tree).includes('PR 标题'))
-  setRuntimeValue(target, 'https://gitlab.example.com/another/project.git')
+  setRuntimeValue(findRuntimeInput(tree, n => n.props['aria-label'] === '目标仓库'), 'https://gitlab.example.com/another/project.git')
   tree = await runtime.render(plugin.__test.ProposalPanel, props)
   findRuntimeButton(tree, '生成 PR 指令').props.onClick()
   tree = await runtime.render(plugin.__test.ProposalPanel, props)
   const task = calls.find(c => c.action === 'proposal-pr-agent-task')
   assert.equal(task.payload.proposalId, 'P-1')
   assert.equal(task.payload.targetRepo, 'https://gitlab.example.com/another/project.git')
-  assert.equal(task.payload.targetBranch, 'release')
+  assert.equal(task.payload.targetBranch, 'trunk')
   assert.ok(findRuntimeButton(tree, '新建对话并填入指令'))
   assert.ok(findRuntimeButton(tree, '复制指令'))
   assert.equal(calls.filter(c => ['proposal-pr-preview', 'proposal-pr-create', 'proposal-pr-defaults'].includes(c.action)).length, 0)

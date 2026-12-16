@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.24.0'
+    const PLUGIN_VERSION = '0.24.1'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -1884,6 +1884,10 @@ window.__ModuleLoader__.load({
           setForm(data)
         })
       }
+      const remoteOptions = form && (form.remoteOptions || Object.keys(form.remotes || {}).map(function (name) {
+        return { name: name, fetchUrls: [form.remotes[name]], pushUrls: [], branches: [], defaultBranch: '' }
+      })) || []
+      const targetRemote = form && remoteOptions.find(function (item) { return item.name === form.targetRemote })
       return h('div', null,
         h('div', { class: 'rsi-row' },
           h('button', { class: 'rsi-btn rsi-primary', onClick: props.onVerify }, '验证提案'),
@@ -1893,20 +1897,43 @@ window.__ModuleLoader__.load({
         result && result.warning ? h(ErrorBox, { message: result.warning }) : null,
         form ? h('section', { class: 'rsi-card', 'aria-label': '创建 PR 任务' },
           h('h3', null, '让 Agent 创建 PR'),
+          form.root ? h('p', { class: 'rsi-meta' }, '检测仓库：' + form.root + ' · 当前分支：' + (form.currentBranch || 'detached HEAD')) : null,
           h('p', null, form.detection),
           h('p', { class: 'rsi-hint' }, '核对目标后生成指令。Agent 会检查目标基线、认证和已有 PR，并根据真实改动自动撰写标题与正文；此页面不会直接调用 GitHub。'),
           h('div', { class: 'rsi-form-grid' },
+            h(Field, { label: '目标远端', hint: '列出当前仓库的全部远端；也可以选择自定义地址。' },
+              h('select', { class: 'rsi-select', value: form.targetRemote || '', disabled: busy, 'aria-label': '目标远端',
+                onChange: function (e) {
+                  const name = e.target.value
+                  const item = remoteOptions.find(function (row) { return row.name === name })
+                  setForm(Object.assign({}, form, { targetRemote: name,
+                    targetRepo: item ? item.fetchUrls[0] || '' : form.targetRepo,
+                    targetBranch: item ? item.defaultBranch || '' : form.targetBranch }))
+                  setResult(null)
+                },
+              }, h('option', { value: '' }, '自定义仓库地址'), remoteOptions.map(function (item) {
+                return h('option', { key: item.name, value: item.name }, item.name + ' · ' + (item.fetchUrls || []).join('、'))
+              }))),
             [['targetRepo', '目标仓库'], ['targetBranch', '目标分支']].map(function (field) {
               return h(Field, { key: field[0], label: field[1] }, h('input', {
                 class: 'rsi-input', value: form[field[0]] || '', disabled: busy, 'aria-label': field[1],
-                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value })); setResult(null) },
+                list: field[0] === 'targetBranch' ? 'rsi-pr-target-branches' : undefined,
+                onChange: function (e) { setForm(Object.assign({}, form, { [field[0]]: e.target.value }, field[0] === 'targetRepo' ? { targetRemote: '' } : {})); setResult(null) },
               }))
             }),
+            h('datalist', { id: 'rsi-pr-target-branches' }, ((targetRemote && targetRemote.branches) || []).map(function (branch) {
+              return h('option', { key: branch, value: branch })
+            })),
             h(Field, { label: '来源远端' }, h('select', { class: 'rsi-select', value: form.sourceRemote || '', disabled: busy, 'aria-label': '来源远端',
               onChange: function (e) { setForm(Object.assign({}, form, { sourceRemote: e.target.value })); setResult(null) },
             }, h('option', { value: '' }, '请选择'), Object.keys(form.remotes || {}).map(function (remote) {
               return h('option', { key: remote, value: remote }, remote + ' · ' + form.remotes[remote])
             })))),
+          h('details', { class: 'rsi-fold' }, h('summary', null, '已检测远端（' + remoteOptions.length + '）'),
+            remoteOptions.map(function (item) { return h('div', { key: item.name },
+              h('strong', null, item.name),
+              h('p', null, 'fetch：' + (item.fetchUrls || []).join('、')),
+              h('p', null, 'push：' + (item.pushUrls || []).join('、'))) })),
           h('button', { class: 'rsi-btn rsi-primary', disabled: busy || !form.targetRepo || !form.targetBranch || !form.sourceRemote,
             onClick: function () { act('proposal-pr-agent-task', { targetRepo: form.targetRepo, targetBranch: form.targetBranch, sourceRemote: form.sourceRemote }) },
           }, '生成 PR 指令')) : null,

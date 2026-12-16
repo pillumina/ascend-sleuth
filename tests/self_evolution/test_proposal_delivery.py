@@ -136,6 +136,27 @@ class DeliveryTest(unittest.TestCase):
         with self.assertRaises(delivery.DeliveryError):
             delivery.prepare_agent_task(self.root, self.base, self.proposal, {})
 
+    def test_agent_defaults_lists_all_remote_urls_and_cached_branches(self):
+        git(self.root, "remote", "add", "origin", "https://github.com/upstream/project.git")
+        git(self.root, "remote", "add", "company", "https://git.company.example/team/project.git")
+        git(self.root, "update-ref", "refs/remotes/company/main", "HEAD")
+        git(self.root, "remote", "add", "company/team", "git@git.example.com:team/project.git")
+        git(self.root, "config", "--add", "remote.company/team.url", "https://mirror.example.com/team/project.git")
+        git(self.root, "config", "--add", "remote.company/team.pushurl", "ssh://git@push.example.com/team/project.git")
+        git(self.root, "config", "--add", "remote.company/team.pushurl", "ssh://git@backup.example.com/team/project.git")
+        git(self.root, "update-ref", "refs/remotes/company/team/release", "HEAD")
+        git(self.root, "symbolic-ref", "refs/remotes/company/team/HEAD", "refs/remotes/company/team/release")
+        with mock.patch.object(delivery, "gh", side_effect=AssertionError("不应联网")):
+            values = delivery.agent_defaults(self.root)
+        self.assertEqual(set(values["remotes"]), {"fork", "origin", "company", "company/team"})
+        rows = {row["name"]: row for row in values["remoteOptions"]}
+        self.assertEqual(set(rows), set(values["remotes"]))
+        self.assertEqual(len(rows["company/team"]["fetchUrls"]), 2)
+        self.assertEqual(len(rows["company/team"]["pushUrls"]), 2)
+        self.assertEqual(rows["company/team"]["defaultBranch"], "release")
+        self.assertEqual(rows["company/team"]["branches"], ["release"])
+        self.assertEqual(rows["company"]["branches"], ["main"])
+
     def test_adaptation_task_pins_latest_target_not_local_head(self):
         import rsi_prep as prep
         preview = self.preview()
