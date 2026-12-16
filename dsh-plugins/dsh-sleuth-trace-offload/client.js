@@ -22,7 +22,6 @@ window.__ModuleLoader__.load({
       .to-title{font-size:15px;font-weight:650}
       .to-sub{color:var(--to-mut);font-size:12px;text-wrap:pretty}
       .to-card{border:1px solid var(--to-line);border-radius:12px;background:var(--to-soft);padding:14px 16px;margin-top:12px}
-      .to-card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-weight:600}
       .to-switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;
         border:1px solid var(--to-line);border-radius:10px;background:var(--to-bg);
         transition:border-color .16s ease,background-color .16s ease}
@@ -59,8 +58,9 @@ window.__ModuleLoader__.load({
       .to-feedback{font-size:12px;color:var(--to-mut);white-space:nowrap;transition:color .16s ease}
       .to-feedback[data-kind="dirty"]{color:var(--to-warn)}
       .to-feedback[data-kind="saved"]{color:var(--to-ok)}
+      .to-pill-row{display:flex;flex-wrap:wrap;gap:6px}
       .to-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11.5px;
-        border:1px solid var(--to-line);color:var(--to-mut);margin-right:6px;margin-top:4px}
+        border:1px solid var(--to-line);color:var(--to-mut)}
       .to-pill[data-ok="1"]{color:var(--to-ok);border-color:color-mix(in srgb,var(--to-ok) 45%,transparent)}
       .to-pill[data-ok="0"]{color:var(--to-bad);border-color:color-mix(in srgb,var(--to-bad) 45%,transparent)}
       .to-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:500;
@@ -74,15 +74,18 @@ window.__ModuleLoader__.load({
       .to-hint{margin-top:8px;color:var(--to-mut);font-size:12px;line-height:1.65;text-wrap:pretty}
       .to-err{color:var(--to-bad);font-size:12px;margin-top:6px}
       .to-msg{color:var(--to-ok);font-size:12px}
-      .to-meta{font-size:12px;color:var(--to-mut);margin-top:6px}
       .to-list{display:flex;flex-direction:column;gap:8px}
-      .to-item{border:1px solid var(--to-line);border-radius:9px;background:var(--to-bg);padding:9px 11px}
+      .to-item{border:1px solid var(--to-line);border-radius:10px;background:var(--to-bg);padding:10px 12px}
       .to-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
       .to-item-left{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
       .to-mono{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:11.5px}
-      .to-log{max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;font-size:11.5px}
-      .to-log-row{display:flex;gap:8px;align-items:baseline;border-bottom:1px dashed var(--to-line);padding-bottom:3px}
+      .to-log{max-height:170px;overflow-y:auto;display:flex;flex-direction:column;font-size:12px}
+      .to-log-row{display:flex;gap:8px;align-items:baseline;padding:5px 0;line-height:1.55;
+        border-bottom:1px solid color-mix(in srgb,var(--to-fg) 8%,transparent)}
+      .to-log-row:first-child{padding-top:0}
       .to-log-row:last-child{border-bottom:none;padding-bottom:0}
+      .to-log-time{flex:none;font-variant-numeric:tabular-nums}
+      .to-log-msg{min-width:0;color:var(--to-fg);overflow-wrap:anywhere}
       .to-log-lv[data-lv="error"]{color:var(--to-bad)}
       .to-log-lv[data-lv="warn"]{color:var(--to-warn)}
       .to-log-lv[data-lv="info"]{color:var(--to-mut)}
@@ -93,11 +96,30 @@ window.__ModuleLoader__.load({
       .to-adv>summary::after{content:"›";color:var(--to-mut);font-size:15px;line-height:1;transition:transform .16s ease}
       .to-adv[open]>summary::after{transform:rotate(90deg)}
       .to-adv>.to-grid{margin-top:2px;padding-bottom:4px}
-      .to-adv>.to-card{background:var(--to-bg)}
-      .to-adv>.to-empty{color:var(--to-mut);font-size:12.5px;padding:0 0 12px}
-      .to-debug{margin-top:12px;background:var(--to-bg)}
-      .to-debug>.to-debug-body{padding:0 0 10px}
-      .to-debug>.to-debug-body>.to-hint{margin-top:0;margin-bottom:8px}
+      .to-status-body{display:flex;flex-direction:column;gap:12px;padding-bottom:14px}
+      .to-panel{border:1px solid var(--to-line);border-radius:10px;background:var(--to-bg);padding:12px 14px}
+      .to-panel-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;
+        font-size:12.5px;font-weight:600;line-height:1.45}
+      .to-panel-hd>.to-sub{font-size:11.5px;font-weight:400;line-height:1.45}
+      .to-facts{display:flex;flex-direction:column;gap:4px}
+      .to-fact{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:baseline;
+        font-size:12px;line-height:1.55}
+      .to-fact-k{color:var(--to-mut)}
+      .to-fact-v{min-width:0;color:var(--to-fg);overflow-wrap:anywhere}
+      .to-fact-v[data-bad="1"]{color:var(--to-bad)}
+      .to-item-facts{margin-top:8px}
+      .to-empty-title{font-size:12.5px;font-weight:600;line-height:1.45}
+      .to-empty-desc{margin-top:4px;font-size:12px;line-height:1.55;color:var(--to-mut);text-wrap:pretty}
+      .to-debug{margin-top:0;border-top:1px solid var(--to-line);padding-top:10px}
+      .to-debug>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;
+        gap:8px;padding:0;font-size:12px;font-weight:500;line-height:1.45;color:var(--to-mut)}
+      .to-debug>summary:hover{color:var(--to-fg)}
+      .to-debug>summary::-webkit-details-marker{display:none}
+      .to-debug>summary::after{content:"›";color:var(--to-mut);font-size:15px;line-height:1;transition:transform .16s ease}
+      .to-debug[open]>summary::after{transform:rotate(90deg)}
+      .to-debug-body{padding-top:10px}
+      .to-debug-body>.to-hint{margin-top:0;margin-bottom:8px;line-height:1.55}
+      .to-debug-stats{margin-top:8px;font-size:11.5px;line-height:1.55;color:var(--to-mut);text-wrap:pretty}
     `
 
     const SESSION_STATUS_LABELS = {
@@ -348,83 +370,115 @@ window.__ModuleLoader__.load({
           ),
           error ? h('div', { className: 'to-err' }, error) : null,
         ),
-        h('details', { className: 'to-adv' },
+        h('details', { className: 'to-adv to-status' },
           h('summary', null, '运行状态'),
-          h('div', { className: 'to-card' },
-            h('div', { className: 'to-card-hd' },
-              h('span', null, '运行概况'),
-              h('span', { className: 'to-sub' }, '每 3 秒刷新'),
+          h('div', { className: 'to-status-body' },
+            h('div', { className: 'to-panel' },
+              h('div', { className: 'to-panel-hd' },
+                h('span', null, '运行概况'),
+                h('span', { className: 'to-sub' }, '每 3 秒刷新'),
+              ),
+              h('div', { className: 'to-facts' },
+                h('div', { className: 'to-fact' },
+                  h('span', { className: 'to-fact-k' }, '当前仓库'),
+                  h('span', { className: 'to-fact-v' }, (status && status.mainRoot) || '未识别'),
+                ),
+                h('div', { className: 'to-fact' },
+                  h('span', { className: 'to-fact-k' }, '最近结果'),
+                  h('span', { className: 'to-fact-v' },
+                    stats.lastSyncAt
+                      ? (stats.lastResult || '已写入') + '（' + formatWhen(stats.lastSyncAt) + '）'
+                      : '还没有写入过 Trace',
+                  ),
+                ),
+                stats.lastError ? h('div', { className: 'to-fact' },
+                  h('span', { className: 'to-fact-k' }, '最近错误'),
+                  h('span', { className: 'to-fact-v', 'data-bad': '1' }, stats.lastError),
+                ) : null,
+              ),
             ),
-            h('div', { className: 'to-meta' }, '当前仓库：' + ((status && status.mainRoot) || '未识别')),
-            stats.lastSyncAt
-              ? h('div', { className: 'to-meta' }, '最近结果：' + stats.lastResult + '（' + formatWhen(stats.lastSyncAt) + '）')
-              : h('div', { className: 'to-meta' }, '还没有写入过 Trace。'),
-            stats.lastError ? h('div', { className: 'to-err' }, '最近错误：' + stats.lastError) : null,
-          ),
-          diagnosisSessions.length > 0 ? h('div', { className: 'to-card' },
-            h('div', { className: 'to-card-hd' },
-              h('span', null, '诊断会话（' + diagnosisSessions.length + '）'),
-              h('span', { className: 'to-sub' }, '自动写入，也可手动写入'),
-            ),
-            h('div', { className: 'to-list' },
-              diagnosisSessions.map((s) => {
-                const state = sessionState(s)
-                const retry = s.status === 'paused' || s.status === 'failed' || s.status === 'interrupted'
-                return h('div', { key: s.sessionId, className: 'to-item' },
-                  h('div', { className: 'to-item-top' },
-                    h('div', { className: 'to-item-left' },
-                      h('span', { className: 'to-badge', 'data-st': state.tone }, state.label),
-                      h('span', { className: 'to-sub' }, '会话'),
-                      h('span', { className: 'to-mono', title: s.sessionId }, s.sessionId.replace(/^session-/, '').slice(0, 12)),
+            diagnosisSessions.length > 0 ? h('div', { className: 'to-panel' },
+              h('div', { className: 'to-panel-hd' },
+                h('span', null, '诊断会话（' + diagnosisSessions.length + '）'),
+                h('span', { className: 'to-sub' }, '自动写入，也可手动写入'),
+              ),
+              h('div', { className: 'to-list' },
+                diagnosisSessions.map((s) => {
+                  const state = sessionState(s)
+                  const retry = s.status === 'paused' || s.status === 'failed' || s.status === 'interrupted'
+                  const hasFacts = Boolean(s.traceFile || s.lastError || (s.lastSkipReason && s.lastSkipReason !== s.lastError))
+                  return h('div', { key: s.sessionId, className: 'to-item' },
+                    h('div', { className: 'to-item-top' },
+                      h('div', { className: 'to-item-left' },
+                        h('span', { className: 'to-badge', 'data-st': state.tone }, state.label),
+                        h('span', { className: 'to-sub' }, '会话'),
+                        h('span', { className: 'to-mono', title: s.sessionId }, s.sessionId.replace(/^session-/, '').slice(0, 12)),
+                      ),
+                      s.active !== false && s.status !== 'running' ? h('button', {
+                        type: 'button',
+                        className: 'to-btn to-btn-sm',
+                        disabled: busy || !draft.enabled,
+                        onClick: () => triggerSync(s.sessionId),
+                      }, retry ? '重试写入' : '立即写入') : null,
                     ),
-                    s.active !== false && s.status !== 'running' ? h('button', {
-                      type: 'button',
-                      className: 'to-btn to-btn-sm',
-                      disabled: busy || !draft.enabled,
-                      onClick: () => triggerSync(s.sessionId),
-                    }, retry ? '重试写入' : '立即写入') : null,
-                  ),
-                  s.traceFile ? h('div', { className: 'to-meta' },
-                    'Trace 文件：' + s.traceFile + (s.currentStep != null ? '（当前步骤 ' + s.currentStep + '）' : ''),
-                  ) : null,
-                  s.traceFile && s.updatedAt ? h('div', { className: 'to-meta' }, '最近写入：' + formatWhen(s.updatedAt)) : null,
-                  s.lastSkipReason && s.lastSkipReason !== s.lastError ? h('div', { className: 'to-meta' }, '未写入原因：' + s.lastSkipReason) : null,
-                  s.lastError ? h('div', { className: 'to-err' }, '写入失败原因：' + s.lastError) : null,
-                )
-              }),
-            ),
-          ) : null,
-          activityLog.length > 0 ? h('div', { className: 'to-card' },
-            h('div', { className: 'to-card-hd' },
-              h('span', null, '最近活动（' + activityLog.length + '）'),
-            ),
-            h('div', { className: 'to-log' },
-              activityLog.map((item, idx) =>
-                h('div', { key: item.at + '-' + idx, className: 'to-log-row' },
-                  h('span', { className: 'to-mono to-sub' }, shortTime(item.at)),
-                  h('span', { className: 'to-log-lv', 'data-lv': item.level || 'info' }, '[' + (LEVEL_LABELS[item.level] || item.level || '信息') + ']'),
-                  h('span', null, item.message),
-                ),
+                    hasFacts ? h('div', { className: 'to-facts to-item-facts' },
+                      s.traceFile ? h('div', { className: 'to-fact' },
+                        h('span', { className: 'to-fact-k' }, 'Trace 文件'),
+                        h('span', { className: 'to-fact-v' }, s.traceFile),
+                      ) : null,
+                      s.traceFile && s.currentStep != null ? h('div', { className: 'to-fact' },
+                        h('span', { className: 'to-fact-k' }, '当前步骤'),
+                        h('span', { className: 'to-fact-v' }, String(s.currentStep)),
+                      ) : null,
+                      s.traceFile && s.updatedAt ? h('div', { className: 'to-fact' },
+                        h('span', { className: 'to-fact-k' }, '最近写入'),
+                        h('span', { className: 'to-fact-v' }, formatWhen(s.updatedAt)),
+                      ) : null,
+                      s.lastSkipReason && s.lastSkipReason !== s.lastError ? h('div', { className: 'to-fact' },
+                        h('span', { className: 'to-fact-k' }, '未写入原因'),
+                        h('span', { className: 'to-fact-v' }, s.lastSkipReason),
+                      ) : null,
+                      s.lastError ? h('div', { className: 'to-fact' },
+                        h('span', { className: 'to-fact-k' }, '失败原因'),
+                        h('span', { className: 'to-fact-v', 'data-bad': '1' }, s.lastError),
+                      ) : null,
+                    ) : null,
+                  )
+                }),
               ),
+            ) : h('div', { className: 'to-panel' },
+              h('div', { className: 'to-empty-title' }, '还没有诊断会话记录'),
+              h('div', { className: 'to-empty-desc' }, '开启 Async Trace 后开始诊断，这里会显示对应会话的 Trace 写入状态。'),
             ),
-          ) : null,
-          diagnosisSessions.length === 0 && activityLog.length === 0
-            ? h('div', { className: 'to-empty' }, '还没有诊断会话记录。开启 Async Trace 后开始诊断，这里会显示对应会话的 Trace 写入状态。')
-            : null,
-          h('details', { className: 'to-adv to-debug' },
-            h('summary', null, '排障信息'),
-            h('div', { className: 'to-debug-body' },
-              h('div', { className: 'to-hint' }, '以下是 Async Trace 依赖的 DSH 能力；全部显示「就绪」时无需处理。'),
-              h('div', null,
-                ['sessions', 'agents', 'subagents', 'systemPrompt', 'webServer'].map((k) =>
-                  h('span', { key: k, className: 'to-pill', 'data-ok': caps[k] ? '1' : '0' },
-                    (CAPABILITY_LABELS[k] || k) + '：' + (caps[k] ? '就绪' : '缺失'),
+            activityLog.length > 0 ? h('div', { className: 'to-panel' },
+              h('div', { className: 'to-panel-hd' },
+                h('span', null, '最近活动（' + activityLog.length + '）'),
+              ),
+              h('div', { className: 'to-log' },
+                activityLog.map((item, idx) =>
+                  h('div', { key: item.at + '-' + idx, className: 'to-log-row' },
+                    h('span', { className: 'to-mono to-sub to-log-time' }, shortTime(item.at)),
+                    h('span', { className: 'to-log-lv to-log-time', 'data-lv': item.level || 'info' }, LEVEL_LABELS[item.level] || item.level || '信息'),
+                    h('span', { className: 'to-log-msg' }, item.message),
                   ),
                 ),
               ),
-              h('div', { className: 'to-meta' },
-                '已读取会话事件 ' + (stats.eventsSeen || 0) + ' 条，识别诊断会话 ' + (stats.diagnoseMatched || 0) + ' 个，报告生成中 ' + (stats.activeJobs || 0) + ' 个；' +
-                '累计写入成功 ' + (stats.totalSynced || 0) + ' 次，失败 ' + (stats.totalFailed || 0) + ' 次。',
+            ) : null,
+            h('details', { className: 'to-debug' },
+              h('summary', null, '排障信息'),
+              h('div', { className: 'to-debug-body' },
+                h('div', { className: 'to-hint' }, '以下是 Async Trace 依赖的 DSH 能力；全部显示「就绪」时无需处理。'),
+                h('div', { className: 'to-pill-row' },
+                  ['sessions', 'agents', 'subagents', 'systemPrompt', 'webServer'].map((k) =>
+                    h('span', { key: k, className: 'to-pill', 'data-ok': caps[k] ? '1' : '0' },
+                      (CAPABILITY_LABELS[k] || k) + '：' + (caps[k] ? '就绪' : '缺失'),
+                    ),
+                  ),
+                ),
+                h('div', { className: 'to-debug-stats' },
+                  '已读取会话事件 ' + (stats.eventsSeen || 0) + ' 条，识别诊断会话 ' + (stats.diagnoseMatched || 0) + ' 个，报告生成中 ' + (stats.activeJobs || 0) + ' 个；' +
+                  '累计写入成功 ' + (stats.totalSynced || 0) + ' 次，失败 ' + (stats.totalFailed || 0) + ' 次。',
+                ),
               ),
             ),
           ),
