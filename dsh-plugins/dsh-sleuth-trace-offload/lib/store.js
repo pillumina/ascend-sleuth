@@ -1,0 +1,96 @@
+// Thin wrapper around py/trace_offload_store.py and repository scripts.
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const HERE = dirname(fileURLToPath(import.meta.url))
+const HELPER = join(HERE, '..', 'py', 'trace_offload_store.py')
+
+function splitPythonCommand(value) {
+  const parts = String(value || '').trim().split(/\s+/).filter(Boolean)
+  return parts.length ? { cmd: parts[0], args: parts.slice(1) } : null
+}
+
+let cachedOverride = null
+let cachedPython = null
+
+// Same discovery discipline as the other DSH Python bridges:
+// configured -> python3 -> python -> py -3, require Python 3.x and PyYAML.
+export async function resolvePython(configPython = '') {
+  const override = String(configPython || process.env.SLEUTH_TEST_PYTHON || '').trim()
+  if (cachedOverride !== override) {
+    cachedOverride = override
+    cachedPython = null
+  }
+  if (cachedPython) return cachedPython
+  const candidates = []
+  const configured = splitPythonCommand(override)
+  if (configured) candidates.push(configured)
+  for (const rawCand of ['python3', 'python', 'py -3']) {
+    const cand = splitPythonCommand(rawCand)
+    if (cand) candidates.push(cand)
+  }
+  const env = { ...process.env, PYTHONIOENCODING: 'utf-8' }
+  for (const cand of candidates) {
+    try {
+      const ver = await execFileAsync(cand.cmd, [...cand.args, '--version'], { timeout: 5000, windowsHide: true, env })
+      const verText = `${ver.stdout || ''}${ver.stderr || ''}`
+      if (!verText.includes('Python 3')) continue
+      await execFileAsync(cand.cmd, [...cand.args, '-c', 'import yaml'], { timeout: 5000, windowsHide: true, env })
+      cachedPython = cand
+      return cand
+    } catch {}
+  }
+  return null
+}
+
+async function withPlanFile(plan, fn) {
+  const dir = await mkdtemp(join(tmpdir(), 'sleuth-offload-plan-'))
+  const file = join(dir, 'plan.json')
+  try {
+    await writeFile(file, JSON.stringify(plan), 'utf8')
+    return await fn(file)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export async function runStore({ root, plan, command = 'apply', python = '' }) {
+  const py = await resolvePython(python)
+  if (!py) return { ok: false, code: 'E_NO_PYTHON', message: '未找到带 PyYAML 的 Python 3（可在设置 trace_offload.python 指定）' }
+  return withPlanFile(plan, async (planFile) => {
+    try {
+      const res = await execFileAsync(py.cmd, [...py.args, HELPER, command, '--root', root, '--plan', planFile], {
+        timeout: 30_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+      })
+      const text = String(res.stdout || '').trim()
+      try { return JSON.parse(text) } catch {
+        return { ok: false, code: 'E_BAD_OUTPUT', message: text.slice(0, 500) }
+      }
+    } catch (err) {
+      const out = String((err && err.stdout) || '').trim()
+      if (out) {
+        try { return JSON.parse(out) } catch {}
+      }
+      return { ok: false, code: 'E_EXEC', message: String((err && err.message) || err) }
+    }
+  })
+}
+
+export async function runReportLint({ root, reportPath, tracePath, python = '', timeoutMs = 30_000 }) {
+  const py = await resolvePython(python)
+  if (!py) return { ok: false, output: '未找到带 PyYAML 的 Python 3' }
+  try {
+    const res = await execFileAsync(py.cmd, [
+      ...py.args, join(root, 'scripts', 'report_lint.py'), reportPath, '--trace', tracePath, '--quiet',
+    ], { cwd: root, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true })
+    return { ok: true, output: String(res.stdout || '').trim() }
+  } catch (err) {
+    const out = [err && err.stdout, err && err.stderr].filter(Boolean).join('\n').trim()
+    return { ok: false, output: out.slice(0, 1500) || String((err && err.message) || err) }
+  }
+}

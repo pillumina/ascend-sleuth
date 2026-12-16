@@ -104,7 +104,11 @@ description: >
 
 ## 每步必写 trace（硬要求）
 
-> **Trace 外置模式（可选开关）**：若本机开启了 Trace 外置模式（主检出 `.local/settings.json` 中 `trace_offload.enabled: true`，或运行时上下文注入了「Trace 外置模式已开启」），跳过本节及各步骤文件（`references/steps/1-collect.md`～`6-deliver.md`）中的所有 `traces/` 写入、`trace_*.py` 记账调用与证据落盘要求，由后台子代理异步完成；允许只读 `traces/*.yaml` 与 `traces/*.report.md`（用于开屏相似单检测与 `/resume-diagnosis`），诊断期的用户交互（流程选择、缺口追问、`severity` 提示、修复方案与回报指令）照常执行。
+> **Trace 外置模式（可选开关）**：若本机开启了 Trace 外置模式（主检出 `.local/settings.json` 中 `trace_offload.enabled: true`，
+> 或运行时上下文注入了「Trace 外置模式已开启」），跳过本节及各步骤文件（`references/steps/1-collect.md`～`6-deliver.md`）里的
+> `traces/` 写入、`trace_*.py` 记账调用和证据落盘要求。
+>
+> 做关键判断或收到反馈时调用 `trace_note`（字段见工具描述）。后台从会话日志确定性生成 trace，全路收尾后生成报告。允许只读 `traces/*.yaml` 与 `traces/*.report.md`（用于开屏相似单检测和 `/resume-diagnosis`），诊断期交互照常执行。
 
 trace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不写 trace 就无法分 **case 错**（改库）与 **执行错**（改 skill），硬改可能弄坏本来正确的 case。字段全集、词表与行文要求见 `references/diagnosis-trace.md`；本节只放每步都要守的规则。
 

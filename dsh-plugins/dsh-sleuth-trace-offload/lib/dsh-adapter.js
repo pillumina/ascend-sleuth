@@ -11,6 +11,11 @@ const HOST_NOISE_PATTERNS = [
   /^\s*Time sampled while preparing turn\b/i,
   /^\s*<subagent[_-]?result\b[^>]*trace-offload-/i,
   /subagent\s+"trace-offload-/i,
+  /^\s*<skill_content\b/i,
+  /^\s*Current runtime context\b/i,
+  /^\s*background job\b.*\bfinished\b/i,
+  /^\s*Agent\s+[0-9a-f-]{8,}\s+sent a message:/i,
+  /^\s*Background subagent\s+[0-9a-f-]{8,}\s+finished\b/i,
 ]
 
 export function isHostNoiseText(text) {
@@ -627,6 +632,10 @@ export function createDshAdapter(ctx) {
 
     onSessionDisposed(handler) {
       return ctx.on('session/disposed', handler)
+    },
+
+    onTurnStopping(handler) {
+      return ctx.on('agent/turn-stopping', handler)
     },
 
     registerHttpPrefix(routePrefix, handler, description) {

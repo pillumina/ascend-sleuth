@@ -1,10 +1,10 @@
 {
   "name": "dsh-sleuth-trace-offload",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "ascend-sleuth Trace 外置插件：主代理专注定位并跳过 traces 写入，后台直连 LLM 多轮跟踪器从会话事件流汇总 traces 落盘。",
+  "description": "ascend-sleuth Trace 外置插件：主代理用 trace_note 记判断，后台确定性收集会话事实并写入 traces，后台报告按固定快照生成。",
   "engines": {
-    "dsh": ">=0.2.2-0 <0.4.0"
+    "dsh": ">=0.3.0-rc.2 <0.4.0"
   },
   "type": "module",
   "main": "./lib/index.js",
@@ -31,6 +31,6 @@
   },
   "meta": {
     "title": "Trace 外置",
-    "description": "主代理专注定位并跳过 traces 写入，后台隔离的多轮跟踪器自动从会话事件流汇总 traces 落盘。"
+    "description": "主代理只写关键判断，后台从会话事件生成 trace，并按固定快照生成报告与面板字段。"
   }
 }

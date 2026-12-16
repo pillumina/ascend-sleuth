@@ -1,7 +1,7 @@
 // dsh-sleuth-trace-offload/lib/sleuth-contract.js —— ascend-sleuth 读侧与主代理侧契约边界。
 //
 // 本文件负责：仓根识别、主代理旁路指令、诊断会话特征判定与 KNOWN_ACTIONS 词表；
-// 写侧补丁 schema 与 Python helper 调用在 ./sleuth-writer.js 与 ../py/trace_offload_apply.py。
+// 写侧由 collector.js、../py/trace_offload_store.py 完成；本文件只放主代理侧契约与只读判定。
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { access } from 'node:fs/promises'
@@ -81,7 +81,7 @@ export function findSleuthRootSync(cwd) {
 }
 
 const TRACE_WRITE_DENIAL =
-  'Trace 外置模式已开启：禁止主代理直接写入或编辑 traces/ 目录下的轨迹、证据或报告文件，后台跟踪器会自动异步落盘。请继续诊断并回复用户（允许只读 traces/）。'
+  'Trace 外置模式已开启：禁止主代理直接写入或编辑 traces/ 目录下的轨迹、证据或报告文件，也不执行 trace_*.py。请用 trace_note 记录关键判断，继续诊断并回复用户（允许只读 traces/）。'
 
 const FILE_WRITE_TOOLS = new Set([
   'write',
@@ -193,10 +193,7 @@ export function checkTraceWriteToolGuard({ toolName, args, cwd, sleuthRoot }) {
     const scriptMatch = FORBIDDEN_TRACE_SCRIPT_INTERP_RE.exec(cmd) || FORBIDDEN_TRACE_SCRIPT_DIRECT_RE.exec(cmd)
     if (scriptMatch) {
       const scriptName = scriptMatch[1]
-      if (/^trace_transition$/i.test(scriptName) && /--field(?:=|\s+)['"]?sedimented['"]?\b/i.test(cmd)) {
-        return undefined
-      }
-      return `Trace 外置模式已开启：禁止主代理运行 ${scriptName}.py 进行轨迹记账，后台跟踪器会自动调用仓库脚本落盘。请继续定位并回复用户。`
+      return `Trace 外置模式已开启：禁止主代理运行 ${scriptName}.py。请用 trace_note 记录关键判断；工作流字段由面板或后台写入器维护。`
     }
 
     if (TRACE_SHELL_WRITE_PATTERNS.some((re) => re.test(cmd))) {
@@ -212,15 +209,19 @@ export function checkTraceWriteToolGuard({ toolName, args, cwd, sleuthRoot }) {
  * Deliberately permits READ-ONLY access to `traces/` (for similar-case check and `resume-diagnosis`)
  * and allows explicit sedimentation write-backs (`to-postmortem`).
  */
-export function buildMainBypassContext() {
+export function buildMainBypassContext(reportMode = 'full') {
+  const reportOff = reportMode === 'off'
   return [
     '【Trace 外置模式已开启】',
-    '后台插件正在自动从本会话事件流汇总诊断轨迹并落盘 `traces/`。为避免干扰当前问题定位：',
-    '1. 诊断过程中，主代理禁止**新建或修改** `traces/` 下的轨迹与证据文件（`traces/<session_id>.yaml`、`traces/evidence/`、`traces/*.report.md`），禁止执行 `trace_begin.py`、`trace_content.py`、`trace_usage.py`、`link_harness_sessions.py`、`verify_evidence.py`、`report_lint.py` 及用于诊断过程记账的 `trace_transition.py`。',
-    '2. **允许只读** `traces/*.yaml` 与 `traces/*.report.md`：开屏相似单检测与 `/resume-diagnosis` 恢复现场照常只读执行，但续接过程本身不再由主代理写入 `resume` 事件（交由后台子代理补记）。相似单只读历史 `traces/*.yaml` 仅作结论参考，严禁承接旧单的 `last_action` 作为本会话待办；若命中已 `resolved` 的旧单，只向用户提示旧结论并确认按新现场独立排查还是仅核对旧结论，不混用旧单沉淀开口。',
-    '3. 诊断会话内严禁把「继续 / 好的」等泛化短句解读为沉淀或改库指令；任何 `git worktree`、修改 `knowledge/` / `references/` / `postmortems/` 或 `git commit` 动作，必须等待用户显式调用 `/to-postmortem`、`/to-reference`、`/knowledge-groom` 或明确要求改库后方可执行（仅 `/to-postmortem` 后允许按该 skill 规则运行 `trace_transition.py --field sedimented` 回写沉淀状态），否则只做诊断答复与收尾，不得改动任何 tracked 文件与 git 分支。',
-    '4. 正常保留所有面向用户的诊断交互（流程选择、缺口追问、`severity` 提示、修复方案与结果回报指令）。',
-    '5. 每轮面向用户回复的末尾空一行，单独附一行 Markdown 隐藏注释标记 `[//]: # (step:N)`（`N` 为当前所处的 diagnose 流程步骤 1~6；必须与上一行之间保留一个空行，DSH 会将其解析为隐藏定义节点而不渲染到正文），供后台轨迹记录准确对齐步骤号。',
+    reportOff
+      ? '后台插件会从会话事件自动生成 traces/ 记录；当前为轻量档，不生成报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或证据文件。允许只读 traces/*.yaml 与 traces/*.report.md。'
+      : '后台插件会从会话事件自动生成 traces/ 记录和报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML、证据或报告文件。允许只读 traces/*.yaml 与 traces/*.report.md。',
+    '每完成一个关键判断或收到用户反馈，就尽快调用 trace_note；一次可传多条 notes，但不要把整轮判断攒到最后一次调用。每条包含 step（1–6，按实际步骤原样填）、action（沿用现有动作词表）、output（给用户的结论或动作）、reason（判断依据）。hit/quickly_check 必填 case，feedback 必填 outcome，triage 必填 routed，reference_lookup 必填 purpose 与 outcome。',
+    '可附带：summary（收尾的一句话摘要）、last_action（还在等什么）、missing（缺什么材料）、excluded_cases、sediment_candidates、evidence_refs（工具调用 id、文件路径或命令行；不要填会话事件序号）。',
+    reportOff
+      ? '第一次判断用 scope 声明本次是 quick 还是 full；当前为轻量档，收尾不需要带 report: true（即使带了也不会生成报告）。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, summary, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。'
+      : '第一次判断用 scope 声明本次是 quick 还是 full；全路收尾判断带 report: true。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, summary, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。',
+    '不要调用任何 trace_*.py 记账脚本，也不要等待报告写完；继续诊断并按正常流程回复用户。',
   ].join('\n')
 }
 

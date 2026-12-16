@@ -1480,7 +1480,11 @@ async function main() {
         { id: 'dep-b', owner: 'bob', cadence_days: 14, last_report: '2026-11-01T10:00:00+08:00', sessions_total: 1 },
         { id: 'dep-c', owner: 'carol', cadence_days: 14, left_at: '2026-11-01', last_report: null }],
       weeks: [{ week: '2026-W49', deployments: ['dep-a'], sessions_total: 2 }], entries: [], references: [] }
-    const clean = san.sanitizeField(raw)
+    // 覆盖计数按真实当天日期计算；夹具日期固定，测试时固定 Date.now，避免过几天就变成超期。
+    const realNow = Date.now
+    Date.now = () => Date.parse(raw.asOf)
+    let clean
+    try { clean = san.sanitizeField(raw) } finally { Date.now = realNow }
     expect('脱敏后不含 deployments', clean.deployments === undefined)
     expect('脱敏后覆盖计数正确（报过 3 / 近期 1 / 超期 1）',
       clean.coverage.registered === 3 && clean.coverage.recent === 1

@@ -674,6 +674,7 @@ jobs:
       # Trace 外置插件：Python helper 生命周期单测 + 宿主调度/旁路/守卫/契约一致性与真实 helper 集成冒烟。
       - run: python3 -m unittest discover -s dsh-plugins/dsh-sleuth-trace-offload/test -p "test_*.py" -v
       - run: SLEUTH_TEST_PYTHON=python3 node dsh-plugins/dsh-sleuth-trace-offload/test/host-smoke.mjs
+      - run: SLEUTH_TEST_PYTHON=python3 node dsh-plugins/dsh-sleuth-trace-offload/test/acceptance-experiment.mjs
       # 独立整页包 canvas：client 半是 `build.mjs` 从 client-src 拼出的生成物，先判产物与源一致；
       # 四条测试覆盖 host 读 traces（YAML 解析、路径穿越拒绝、RPC 信封）、布局引擎、页面渲染
       # 与注册面（main 的 key `sleuth-canvas` + sidebar.panellist 同 id）。不需要 DSH。
