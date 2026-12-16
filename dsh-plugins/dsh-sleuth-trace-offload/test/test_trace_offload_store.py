@@ -155,6 +155,118 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(doc3["incident_env"], "A2 环境")
         self.assertEqual(out3["report_status"], "stale")
 
+
+    def test_resume_appends_to_old_trace_keeps_identity_and_uses_cumulative_sequence(self):
+        original = plan(filename="diag-1.yaml", seq=10, notes=[
+            {"id": "old:0", "seq": 2, "ts": 1000, "args": {
+                "step": 1, "action": "triage", "output": "旧判断", "reason": "旧理由",
+                "routed": ["inference/vllm-ascend"], "scope": "full",
+            }},
+        ])
+        original["header"].update({
+            "session_id": "diag-1", "harness_session": "session-old", "created_at": "2026-12-15T00:00:00.000Z",
+            "trace": [
+                {"role": "agent", "step": 1, "action": "triage", "output": "旧判断", "reason": "旧理由",
+                 "note_id": "old:0", "source_seq": 2, "source": "trace_note"},
+                {"role": "user", "step": 1, "ts": 1000, "content": "旧用户事件", "source_seq": 1},
+            ],
+        })
+        original["notes"][0]["args"].update({"routed": ["inference/vllm-ascend"], "scope": "full"})
+        base = store.do_apply(self.root, original)
+        self.assertTrue(base["ok"])
+        report = store.do_apply_report(self.root, {
+            "harness_session": "session-old", "filename": "diag-1.yaml",
+            "report_update": {
+                "report_file": "diag-1.report.md", "panel_fields": {"incident_env": "旧环境"},
+                "basis_seq": 10, "basis_version": "v10", "report_event_id": "report:10:old",
+            },
+        })
+        self.assertTrue(report["ok"])
+
+        resume = {
+            "filename": "diag-1.yaml", "resume_from": "diag-1",
+            "header": {
+                "session_id": "new-slug", "harness_session": "session-new", "current_step": 2,
+                "created_at": "2026-12-16T00:00:00.000Z", "updated_at": "2026-12-16T00:00:01.000Z",
+                "trace": [
+                    {"role": "user", "step": 2, "ts": 2000, "content": "新用户事件", "source_seq": 1},
+                    {"role": "agent", "step": 2, "action": "resume", "output": "续接 diag-1，恢复到 step 2",
+                     "reason": "恢复旧诊断", "scope": "full", "resume_from": "diag-1",
+                     "harness_session": "session-new", "note_id": "new:0", "source_seq": 2, "source": "trace_note"},
+                ],
+                "facts": [], "gaps": [], "offload_session_seq": 3, "offload_substantive_seq": 2,
+                "offload_scope": "full", "offload_report_requested": False,
+            },
+            "notes": [{"id": "new:0", "seq": 2, "ts": 2000, "args": {
+                "step": 2, "action": "resume", "output": "续接 diag-1，恢复到 step 2",
+                "reason": "恢复旧诊断", "scope": "full", "resume_from": "diag-1",
+            }}],
+        }
+        out = store.do_apply(self.root, resume)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["filename"], "diag-1.yaml")
+        self.assertEqual(out["resume_offset"], 10)
+        self.assertEqual(out["session_seq"], 13)
+        self.assertEqual(out["substantive_seq"], 12)
+        self.assertEqual(out["report_status"], "stale")
+        self.assertEqual(out["report_new_records"], 2)
+        doc = yaml.safe_load((self.root / "traces" / "diag-1.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(doc["session_id"], "diag-1")
+        self.assertEqual(doc["harness_session"], "session-old")
+        self.assertEqual(doc["created_at"], "2026-12-15T00:00:00.000Z")
+        self.assertEqual(doc["offload_seq_offset"], 10)
+        self.assertEqual(doc["offload_resume_session"], "session-new")
+        self.assertEqual(doc["offload_report_requested"], False)
+        self.assertEqual([e.get("action") for e in doc["trace"] if e.get("role") == "agent"],
+                         ["triage", "report", "resume"])
+        self.assertEqual([e.get("harness_session") for e in doc["trace"] if e.get("action") == "resume"], ["session-new"])
+        self.assertEqual(len([e for e in doc["trace"] if e.get("role") == "user"]), 2)
+        # 同一会话再次刷写：不重复追加旧事件或新事件，续接偏移不累加。
+        out2 = store.do_apply(self.root, resume)
+        self.assertEqual(out2["resume_offset"], 10)
+        self.assertEqual(out2["session_seq"], 13)
+        doc2 = yaml.safe_load((self.root / "traces" / "diag-1.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(len(doc2["trace"]), len(doc["trace"]))
+
+    def test_resume_can_take_over_manual_trace_and_missing_target_fails(self):
+        traces = self.root / "traces"
+        (traces / "old-manual.yaml").write_text(
+            "session_id: old-manual\nharness_session: session-original\ncreated_at: '2026-12-01T00:00:00.000Z'\n"
+            "status: in_progress\ntrace:\n- role: agent\n  action: triage\n  step: 1\n  output: 旧手工事件\n",
+            encoding="utf-8",
+        )
+        missing = store.do_apply(self.root, {
+            "filename": "new.yaml", "resume_from": "no-such-trace",
+            "header": {"session_id": "new", "harness_session": "session-new", "trace": [],
+                       "facts": [], "gaps": [], "offload_session_seq": 1, "offload_substantive_seq": 1},
+            "notes": [],
+        })
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["code"], "E_RESUME_TARGET_NOT_FOUND")
+        resume = {
+            "filename": "new.yaml", "resume_from": "old-manual",
+            "header": {"session_id": "new", "harness_session": "session-new", "current_step": 2,
+                       "created_at": "2026-12-16T00:00:00.000Z", "trace": [
+                           {"role": "agent", "step": 2, "action": "resume", "output": "续接手工单",
+                            "reason": "恢复", "harness_session": "session-new", "note_id": "res:0",
+                            "source_seq": 1, "source": "trace_note", "scope": "full"},
+                       ], "facts": [], "gaps": [], "offload_session_seq": 1,
+                       "offload_substantive_seq": 1, "offload_scope": "full", "offload_report_requested": False},
+            "notes": [{"id": "res:0", "seq": 1, "ts": 1000, "args": {
+                "step": 2, "action": "resume", "output": "续接手工单", "reason": "恢复",
+                "scope": "full", "resume_from": "old-manual",
+            }}],
+        }
+        out = store.do_apply(self.root, resume)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["filename"], "old-manual.yaml")
+        doc = yaml.safe_load((traces / "old-manual.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(doc["trace_producer"], store.PRODUCER)
+        self.assertEqual(doc["session_id"], "old-manual")
+        self.assertEqual(doc["harness_session"], "session-original")
+        self.assertEqual(doc["trace"][0]["output"], "旧手工事件")
+        self.assertEqual(doc["trace"][-1]["action"], "resume")
+
     def test_report_fail_does_not_change_judgments(self):
         out = store.do_apply(self.root, plan(seq=1))
         path = Path(out["path"])

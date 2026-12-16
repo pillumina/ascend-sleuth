@@ -234,6 +234,22 @@ async function main() {
   })
 
   // Full plugin integration with a fake DSH host and injected report model / lint.
+
+  await test('resume_from selects the target trace and marks the resume event with the current session', async () => {
+    assert.equal(validateNote({ step: 2, action: 'resume', output: '续接', reason: '恢复', scope: 'full', resume_from: 'diag-1' }).ok, true)
+    const events = [
+      user(1, 1000, '/resume-diagnosis'),
+      assistant(2, 1100, 'resume-call', [{ step: 2, action: 'resume', output: '续接 diag-1，恢复到 step 2', reason: '读旧 trace', scope: 'full', resume_from: 'diag-1' }]),
+      assistant(3, 1200, 'after', [{ step: 3, action: 'run_check', output: '继续检查', reason: '第二步', resume_from: 'other-trace' }]),
+    ]
+    const info = buildPlan({ sessionId: 'session-new', events, options: { nowMs: 1300 } })
+    assert.equal(info.plan.resume_from, 'diag-1')
+    const resumeEvent = info.plan.header.trace.find((e) => e.action === 'resume')
+    assert.equal(resumeEvent.harness_session, 'session-new')
+    assert.equal('resume_from' in resumeEvent, false)
+    assert.ok(info.gaps.some((g) => g.kind === 'conflicting_resume_from' && g.ref === 'other-trace'))
+  })
+
   await test('plugin integration: trace_note tool, turn-end report, failure status and retry', async () => {
     const root = await makeRoot()
     try {
@@ -401,6 +417,129 @@ flowchart TD
       assert.equal(state.ok, true)
       assert.equal(state.bound.extra.reportMode, 'off')
       assert.equal(state.bound.extra.hasReport, false)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('plugin integration: new-session resume writes old trace and revises the same report', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, handlers, registeredTools } = makeFakeCtx()
+      let reportCalls = 0
+      const prompts = []
+      const reportMd = (n) => `## 0 基本信息
+最后更新：2026-12-16
+${'x'.repeat(80)}
+
+## 1 TL;DR
+续接后的结论与下一步。${'x'.repeat(30)}
+
+## 2 背景与现场材料
+背景${'x'.repeat(80)}
+
+## 3 证据链
+\`\`\`bash
+grep -n error x.log
+\`\`\`
+证据${'x'.repeat(120)}
+
+## 5 机制图
+\`\`\`mermaid
+flowchart TD
+  A["问题"] --> B["结论"]
+  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D
+  classDef evid fill:#E0F2FE,stroke:#0284C7,color:#075985
+  classDef concl fill:#DCFCE7,stroke:#16A34A,color:#14532D
+  class A prob
+  class B concl
+\`\`\`
+图注：问题到结论的因果顺序。
+
+## 6 修复方案
+修复${'x'.repeat(100)}
+
+## 7 当前状态与下一步
+状态${'x'.repeat(60)}
+
+## 10 修订记录
+第 ${n} 次修订`
+      apply(ctx, {
+        repo: root,
+        reportModel: async (args) => {
+          reportCalls += 1
+          prompts.push(args.prompt)
+          return JSON.stringify({
+            report_md: reportMd(reportCalls),
+            panel_fields: { incident_env: reportCalls === 1 ? '旧环境' : '旧环境 + 新证据', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+          })
+        },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      assert.equal(registeredTools.length, 1)
+      const mkSend = (session) => async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      const oldSession = makeFakeSession(root, 'session-old')
+      const sendOld = mkSend(oldSession)
+      await sendOld(user(1, 1000, '/diagnose HCCL 报错'))
+      await sendOld(assistant(2, 1100, 'old-triage', [{ step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+      await sendOld(assistant(3, 1200, 'old-hit', [HIT]))
+      await sendOld({ seq: 4, time: 1250, type: 'turn/end', data: {} })
+      let file = ''
+      for (let i = 0; i < 80 && !file; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+        for (const cand of files.filter((f) => f.endsWith('.yaml') && !f.startsWith('.'))) {
+          const txt = await readFile(join(root, 'traces', cand), 'utf8')
+          if (/harness_session: session-old/.test(txt) && /report_status: ok/.test(txt)) file = cand
+        }
+      }
+      assert.ok(file, 'old session report should be generated')
+      assert.equal(reportCalls, 1)
+      const oldReportPath = join(root, 'traces', file.replace(/\.yaml$/, '.report.md'))
+      assert.match(await readFile(oldReportPath, 'utf8'), /第 1 次修订/)
+      const oldTraceBefore = await readFile(join(root, 'traces', file), 'utf8')
+      assert.match(oldTraceBefore, /action: hit/)
+
+      const newSession = makeFakeSession(root, 'session-new')
+      const sendNew = mkSend(newSession)
+      const resumeStem = file.replace(/\.yaml$/, '')
+      await sendNew(user(1, 2000, '/resume-diagnosis 继续上次那个'))
+      await sendNew(assistant(2, 2100, 'new-resume', [{ step: 2, action: 'resume', output: '续接旧单，恢复到第 2 步', reason: '读旧 trace 和报告', scope: 'full', resume_from: resumeStem }]))
+      await sendNew({ seq: 3, time: 2200, type: 'tool/call', data: { callId: 'new-read', name: 'read', arguments: { path: 'knowledge/x.yaml' } } })
+      await sendNew(assistant(4, 2300, 'new-hit', [{ step: 3, action: 'hit', case: 'DEMO-CASE-1', output: '结合新证据确认根因', reason: '旧结论加新证据', summary: '续接后的摘要', report: true, transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' } }]))
+      await sendNew({ seq: 5, time: 2350, type: 'turn/end', data: {} })
+      let newTrace = ''
+      for (let i = 0; i < 100; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        newTrace = await readFile(join(root, 'traces', file), 'utf8')
+        if (/report_status: ok/.test(newTrace) && /第 2 次修订/.test(await readFile(oldReportPath, 'utf8'))) break
+      }
+      assert.equal(reportCalls, 2)
+      assert.match(prompts[1], /第 1 次修订/, 'revised report prompt should carry the previous report')
+      assert.match(newTrace, /harness_session: session-old/)
+      assert.match(newTrace, /harness_session: session-new/)
+      assert.match(newTrace, /action: resume/)
+      assert.match(newTrace, /action: triage/)
+      assert.match(newTrace, /action: hit/)
+      assert.match(newTrace, /current_step: 3/)
+      assert.match(newTrace, /summary: 续接后的摘要/)
+      assert.match(newTrace, /offload_seq_offset: 4/)
+      assert.match(newTrace, /report_basis_seq: 9/)
+      assert.match(newTrace, /report_status: ok/)
+      assert.match(await readFile(oldReportPath, 'utf8'), /第 2 次修订/)
+      const filesAfter = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+      assert.equal(filesAfter.filter((f) => f.endsWith('.yaml')).length, 1, 'resume should not create a second trace file')
+      const { stdout: boundOut } = await execFileAsync('python3', [
+        join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+        '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-new',
+      ], { maxBuffer: 4 * 1024 * 1024 })
+      const bound = JSON.parse(boundOut)
+      assert.equal(bound.ok, true)
+      assert.ok(bound.bound, 'panel should bind the resuming session to the old trace')
+      assert.equal(bound.bound.file, file)
+      assert.ok((bound.bound.extra.resumeSessions || []).includes('session-new'))
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 

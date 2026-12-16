@@ -54,7 +54,7 @@ const REPORT_STYLE_CONTRACT = [
   '示例（只学版式，内容换成当前案例）：```mermaid\nflowchart LR\n  A["现象"] --> B["证据"]\n  B --> C["结论"]\n  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D\n  classDef evid fill:#E0F2FE,stroke:#0284C7,color:#075985\n  classDef concl fill:#DCFCE7,stroke:#16A34A,color:#14532D\n  class A prob\n  class B evid\n  class C concl\n```\n图注：从现象到结论的阅读顺序。',
 ].join('\n')
 
-export function buildReportPrompt({ sessionId, basisSeq, recordText, snapshotText, previousPanelFields }) {
+export function buildReportPrompt({ sessionId, basisSeq, recordText, snapshotText, previousPanelFields, previousReportText }) {
   return [
     '你在为一次昇腾 NPU 诊断写人读定位报告，并同时整理面板需要的结构化展示字段。',
     '你只负责阅读和写作；不要新增、删除或改写判断事件，也不要输出 YAML。',
@@ -82,6 +82,13 @@ export function buildReportPrompt({ sessionId, basisSeq, recordText, snapshotTex
     '没有证据的内容写清楚缺失或未验证，不要编造。面板字段只写有证据的内容，没有就空着。',
     '已有的面板字段（可据此修订，不要丢掉仍然有效的事实）：',
     JSON.stringify(previousPanelFields || {}).slice(0, 12000),
+    ...(previousReportText ? [
+      '',
+      '## 已有报告（本次应修订同一份报告，而不是另起一份）',
+      previousReportText,
+      '',
+      '请保留已有报告里仍然有效的结构、证据、结论与图；并入新证据、更新「最后更新」「当前状态与下一步」与「修订记录」，不要丢掉旧事实。',
+    ] : []),
   ].join('\n')
 }
 

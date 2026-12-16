@@ -191,6 +191,31 @@ def _find_existing(root: Path, harness_session: str, filename: str):
     return preferred, ""
 
 
+def _find_resume_target(root: Path, resume_from: str):
+    """把一个续接会话指向已有的诊断 trace（按 session_id 或文件名）。"""
+    name = str(resume_from or "").strip()
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    traces = root / "traces"
+    for candidate in (traces / name, traces / (name if name.endswith(".yaml") else name + ".yaml")):
+        if candidate.is_file():
+            return candidate
+    try:
+        paths = sorted(traces.glob("*.yaml"))
+    except FileNotFoundError:
+        return None
+    for p in paths:
+        if p.name.startswith("."):
+            continue
+        try:
+            doc = _load_yaml(p)
+        except Exception:
+            continue
+        if str(doc.get("session_id") or "") == name:
+            return p
+    return None
+
+
 def _set_transition(doc: dict, tr: dict, note: dict) -> None:
     if not isinstance(tr, dict):
         return
@@ -313,6 +338,7 @@ def _summary(doc: dict, path: Path, created: bool, conflict: str = "") -> dict:
         "report_requested": bool(doc.get("offload_report_requested")),
         "substantive_seq": doc.get("offload_substantive_seq") or 0,
         "session_seq": doc.get("offload_session_seq") or 0,
+        "resume_offset": int(doc.get("offload_seq_offset") or 0),
         "report_new_records": doc.get("report_new_records") or 0,
         "summary": str(doc.get("summary") or ""),
         "current_step": doc.get("current_step"),
@@ -326,7 +352,15 @@ def do_apply(root: Path, plan: dict) -> dict:
     filename = _filename_from_plan(plan)
     header_in = plan.get("header") if isinstance(plan.get("header"), dict) else {}
     harness = str(header_in.get("harness_session") or "")
-    path, conflict = _find_existing(root, harness, filename)
+    resume_from = str(plan.get("resume_from") or "").strip()
+    if resume_from:
+        path = _find_resume_target(root, resume_from)
+        if path is None or not path.is_file():
+            return {"ok": False, "code": "E_RESUME_TARGET_NOT_FOUND",
+                    "message": f"未找到要续接的 trace：{resume_from}"}
+        conflict = ""
+    else:
+        path, conflict = _find_existing(root, harness, filename)
     if conflict:
         return _summary({}, path, False, conflict)
     stem = path.name[:-5]
@@ -336,11 +370,35 @@ def do_apply(root: Path, plan: dict) -> dict:
         existing = _load_yaml(path)
         created = not path.is_file()
         doc = existing if existing else _base_doc()
-        if existing and not doc.get("trace_producer"):
+        if existing and not doc.get("trace_producer") and not resume_from:
             return _summary(doc, path, False, "existing trace is not produced by trace offload")
         if created:
             doc["trace_producer"] = PRODUCER
             doc["trace_schema"] = SCHEMA
+
+        # Values that must survive a resume write. Top-level session identity and
+        # created_at belong to the original diagnosis, not to the resuming session.
+        resume_meta = None
+        if resume_from:
+            original_trace = list(existing.get("trace") or []) if isinstance(existing, dict) else []
+            resume_meta = {
+                "trace": original_trace,
+                "session_id": existing.get("session_id") if isinstance(existing, dict) else None,
+                "harness_session": existing.get("harness_session") if isinstance(existing, dict) else None,
+                "created_at": existing.get("created_at") if isinstance(existing, dict) else None,
+                "model": existing.get("model") if isinstance(existing, dict) else None,
+                "scope": existing.get("offload_scope") if isinstance(existing, dict) else None,
+            }
+            prior_resume_session = str(doc.get("offload_resume_session") or "")
+            if prior_resume_session == harness:
+                offset = int(doc.get("offload_seq_offset") or 0)
+            else:
+                offset = int(doc.get("offload_session_seq") or 0)
+            raw_session_seq = int(header_in.get("offload_session_seq") or 0)
+            raw_substantive = int(header_in.get("offload_substantive_seq") or 0)
+        else:
+            offset = 0
+
         # Preserve report events previously appended by the writer while rebuilding trace[].
         old_report_events = []
         for ev in (existing.get("trace") if isinstance(existing.get("trace"), list) else []):
@@ -357,7 +415,48 @@ def do_apply(root: Path, plan: dict) -> dict:
         doc.pop("facts", None)
         doc["trace_schema"] = SCHEMA
         doc["trace_producer"] = PRODUCER
-        doc["trace"] = list(header_in.get("trace") or []) + old_report_events
+
+        added_count = 0
+        if resume_meta is not None:
+            # Keep the original diagnosis identity; new events are appended and
+            # event-level harness_session on the resume event points at this session.
+            if resume_meta["session_id"] not in (None, ""):
+                doc["session_id"] = resume_meta["session_id"]
+            if resume_meta["harness_session"] not in (None, ""):
+                doc["harness_session"] = resume_meta["harness_session"]
+            if resume_meta["created_at"] not in (None, ""):
+                doc["created_at"] = resume_meta["created_at"]
+            if resume_meta["model"] not in (None, ""):
+                doc["model"] = resume_meta["model"]
+            if not str(header_in.get("offload_scope") or "").strip() and resume_meta["scope"]:
+                doc["offload_scope"] = resume_meta["scope"]
+            doc["offload_seq_offset"] = offset
+            doc["offload_resume_session"] = harness
+            doc["offload_session_seq"] = offset + raw_session_seq
+            doc["offload_substantive_seq"] = offset + raw_substantive
+            merged = list(resume_meta["trace"])
+            seen_note_ids = {str(e.get("note_id")) for e in merged if isinstance(e, dict) and e.get("note_id")}
+            seen_users = {json.dumps(e, ensure_ascii=False, sort_keys=True)
+                          for e in merged if isinstance(e, dict) and e.get("role") == "user"}
+            for ev in (header_in.get("trace") or []):
+                if not isinstance(ev, dict):
+                    continue
+                if ev.get("note_id"):
+                    nid = str(ev.get("note_id"))
+                    if nid in seen_note_ids:
+                        continue
+                    seen_note_ids.add(nid)
+                elif ev.get("role") == "user":
+                    sig = json.dumps(ev, ensure_ascii=False, sort_keys=True)
+                    if sig in seen_users:
+                        continue
+                    seen_users.add(sig)
+                merged.append(ev)
+                added_count += 1
+            doc["trace"] = merged
+        else:
+            doc["trace"] = list(header_in.get("trace") or []) + old_report_events
+
         facts_rel = f".offload/{stem}.facts.jsonl"
         facts_path = root / "traces" / facts_rel
         facts_path.parent.mkdir(parents=True, exist_ok=True)
@@ -391,17 +490,19 @@ def do_apply(root: Path, plan: dict) -> dict:
             applied.append(nid)
         doc["offload_applied_notes"] = applied
         # Report staleness: report's own event does not count; compare substantive seq.
-        sub = int(header_in.get("offload_substantive_seq") or 0)
+        sub = int(doc.get("offload_substantive_seq") or 0)
         basis = doc.get("report_basis_seq")
-        if doc.get("report_file") and basis is not None and sub > int(basis or 0):
+        if doc.get("report_file") and (basis is None or sub > int(basis or 0)):
             if str(doc.get("report_status") or "") not in ("failed",):
                 doc["report_status"] = "stale"
-            doc["report_new_records"] = int(plan.get("report_new_records") or 0) or doc.get("report_new_records") or 0
+            if added_count > 0:
+                doc["report_new_records"] = max(int(doc.get("report_new_records") or 0), added_count)
+            else:
+                doc["report_new_records"] = int(plan.get("report_new_records") or 0) or doc.get("report_new_records") or 0
         _atomic_write(path, _dump_yaml(doc))
         return _summary(doc, path, created)
     finally:
         _release_lock(lock)
-
 
 def _find_by_plan(root: Path, plan: dict) -> Path:
     filename = _filename_from_plan(plan)

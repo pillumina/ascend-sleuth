@@ -21,6 +21,7 @@ const STRING_FIELDS = [
   'purpose', 'capability', 'ref_id', 'check', 'verdict', 'domain', 'layer', 'category',
   'branch', 'workload_type', 'workload_type_source', 'detected_framework', 'detected_platform',
   'detected_category', 'platform', 'repo', 'ref', 'primary', 'expected', 'actual',
+  'resume_from',
 ]
 
 function evSeq(ev, fallback) {
@@ -351,9 +352,16 @@ export function buildPlan({ sessionId, events, options = {} }) {
   const gaps = []
   let lastScope = ''
   let priorConclusion = null
+  let resumeFrom = ''
+  for (const n of notes) {
+    const rf = typeof n.args.resume_from === 'string' ? n.args.resume_from.trim() : ''
+    if (rf) { resumeFrom = rf; break }
+  }
   for (const n of notes) {
     const a = n.args
     if (a.scope) lastScope = a.scope
+    const rf = typeof a.resume_from === 'string' ? a.resume_from.trim() : ''
+    if (rf && rf !== resumeFrom) gaps.push({ kind: 'conflicting_resume_from', step: a.step, note_id: n.id, ref: rf })
     const evSeqs = facts.filter((f) => f.seq > prevNoteSeq && f.seq <= n.seq).map((f) => f.seq)
     const refs = Array.isArray(a.evidence_refs) ? a.evidence_refs : []
     const unresolved = refs.filter((r) => !facts.some((f) => factMatchesRef(f, r)))
@@ -378,7 +386,8 @@ export function buildPlan({ sessionId, events, options = {} }) {
       action: a.action,
       output: a.output,
       reason: a.reason,
-      ...Object.fromEntries(Object.entries(a).filter(([k]) => !['step', 'action', 'output', 'reason', 'scope', 'report_requested', 'report'].includes(k))),
+      ...Object.fromEntries(Object.entries(a).filter(([k]) => !['step', 'action', 'output', 'reason', 'scope', 'report_requested', 'report', 'resume_from'].includes(k))),
+      ...(a.action === 'resume' && resumeFrom ? { harness_session: sessionId } : {}),
       note_id: n.id,
       source_seq: n.seq,
       source: 'trace_note',
@@ -415,6 +424,7 @@ export function buildPlan({ sessionId, events, options = {} }) {
   const plan = {
     filename,
     header,
+    ...(resumeFrom ? { resume_from: resumeFrom } : {}),
     notes: notes.map((n) => ({ id: n.id, seq: n.seq, ts: n.ts, args: n.args })),
   }
   return { plan, notes, rejected, facts, gaps, trace: traceOut }
