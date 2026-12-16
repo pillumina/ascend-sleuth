@@ -62,3 +62,9 @@ SLEUTH_TEST_PYTHON=python3 node dsh-plugins/dsh-sleuth-trace-offload/test/real-c
 ```
 
 脚本读取该案例真实的 DSH 会话日志：默认在 `~/.dsh/sessions/` 下按会话编号查找，也可以用 `--session-log` 指定文件。它把手工 trace 里的主代理判断按原时间戳还原为 `trace_note` 调用。它把真实会话事件和这些判断一起送进收集器/写入器，输出 `comparison.json`、候选 trace、还原出的判断记录和报告提示词快照。报告对比由后台报告模型按 `report-prompt.txt` 写出 `generated-report.json`，再运行 `real-case-report-compare.mjs --out <目录>` 完成。
+
+## 新会话续接旧诊断（resume-diagnosis）
+
+新 DSH 会话开启 `/resume-diagnosis` 时，第一条 `trace_note` 带 `action: "resume"`、`resume_from: "<旧 trace 的 session_id 或文件名>"`、`step: 旧 current_step+1`、`scope: "full"`。写入器按 `resume_from` 找到旧 trace，保留顶层 `session_id` / `harness_session` / `created_at` 和原有事件，追加新会话的事件与 `resume` 事件（事件的 `harness_session` 是当前会话）；旧报告文件在同一文件上修订。`offload_session_seq` / `offload_substantive_seq` 用续接后的累计序号，报告依据序号也按累计值比较，避免新会话序号从 1 开始把旧报告误判为最新。
+
+旧的手工 trace 也可以作为续接目标：保留旧事件并补上插件来源标记。只有普通的新诊断命中已有手工 trace（没有 `resume_from`）时，才继续报 `E_MANUAL_TRACE` 冲突。

@@ -48,6 +48,7 @@ const NOTE_PROPERTIES = {
   last_action: { type: 'string', description: '还在等用户什么（面板等待提示）' },
   missing: { type: 'string', description: '还缺什么材料/证据' },
   scope: { type: 'string', enum: ['quick', 'full'], description: '第一次判断时声明本次诊断范围' },
+  resume_from: { type: 'string', description: '新会话续接旧诊断时，旧 trace 的 session_id（或文件名）；只在续接会话第一次 trace_note 时写' },
   report: { type: 'boolean', description: '全路收尾时设为 true，请求生成/修订报告' },
   report_requested: { type: 'boolean' },
   routed: { type: 'array', items: { type: 'string' } },
@@ -176,6 +177,7 @@ function makeInitialState(session) {
     traceFile: '',
     reportStatus: '',
     reportBasisSeq: null,
+    resumeOffset: 0,
     reportRunning: false,
     reportQueued: false,
     lastReportAttemptSubstantive: null,
@@ -276,12 +278,20 @@ export function apply(ctx, pluginConfig = {}) {
     const block = Number.isFinite(st.lastSeq) ? st.lastSeq : 0
     const events = readSessionEvents(st.session)
     const maxSeq = Math.max(0, ...events.map((e, i) => Number.isFinite(Number(e && e.seq)) ? Number(e.seq) : i + 1))
-    const basisSeq = maxSeq
+    const resumeOffset = Number(st.resumeOffset || (st.lastSummary && st.lastSummary.resume_offset) || 0)
+    const basisSeq = resumeOffset + maxSeq
     const planInfo = st.lastPlanInfo
     const recordText = planInfo ? buildRecordText(planInfo) : '{}'
-    const snapshotText = clipChars(buildReportSnapshotText(events, basisSeq), MAX_SNAPSHOT_CHARS)
+    const snapshotText = clipChars(buildReportSnapshotText(events, maxSeq), MAX_SNAPSHOT_CHARS)
     const previous = (st.lastSummary && st.lastSummary.panel_fields) || {}
-    const prompt = buildReportPrompt({ sessionId: st.id, basisSeq, recordText, snapshotText, previousPanelFields: previous })
+    let previousReportText = ''
+    try {
+      previousReportText = await readFile(join(st.root, 'traces', st.traceFile.replace(/\.yaml$/, '.report.md')), 'utf8')
+    } catch {}
+    const prompt = buildReportPrompt({
+      sessionId: st.id, basisSeq, recordText, snapshotText, previousPanelFields: previous,
+      previousReportText: clipChars(previousReportText, 16000),
+    })
     st.lastReportAttemptSubstantive = st.lastSummary ? st.lastSummary.substantive_seq : null
     const config = st.config || { ...DEFAULT_CONFIG }
     const maxAttempts = Math.max(1, Math.min(5, Number(config.maxReportAttempts) || 3))
@@ -417,6 +427,7 @@ export function apply(ctx, pluginConfig = {}) {
     st.lastSummary = res
     st.reportStatus = res.report_status || ''
     st.reportBasisSeq = res.report_basis_seq
+    st.resumeOffset = Number(res.resume_offset || 0)
     st.consecutiveFailures = 0
     st.lastError = ''
     st.updatedAt = new Date().toISOString()

@@ -218,6 +218,7 @@ export function buildMainBypassContext(reportMode = 'full') {
       : '后台插件会从会话事件自动生成 traces/ 记录和报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML、证据或报告文件。允许只读 traces/*.yaml 与 traces/*.report.md。',
     '每完成一个关键判断或收到用户反馈，就尽快调用 trace_note；一次可传多条 notes，但不要把整轮判断攒到最后一次调用。每条包含 step（1–6，按实际步骤原样填）、action（沿用现有动作词表）、output（给用户的结论或动作）、reason（判断依据）。hit/quickly_check 必填 case，feedback 必填 outcome，triage 必填 routed，reference_lookup 必填 purpose 与 outcome。',
     '可附带：summary（收尾的一句话摘要）、last_action（还在等什么）、missing（缺什么材料）、excluded_cases、sediment_candidates、evidence_refs（工具调用 id、文件路径或命令行；不要填会话事件序号）。',
+    '如果本次是新 DSH 会话的 resume-diagnosis：先只读旧 trace 和报告，第一条 trace_note 带 `action: "resume"`、`resume_from: "<旧 trace 的 session_id 或文件名>"`、实际 `step`、`scope: "full"`（续接会话后续判断不用再带 resume_from）。插件会把事件续写回旧 trace，顶层 session_id / harness_session / created_at 保持原值，resume 事件自动带当前会话的 harness_session；不要直接改 traces/ 下的 YAML、报告或证据文件。',
     reportOff
       ? '第一次判断用 scope 声明本次是 quick 还是 full；当前为轻量档，收尾不需要带 report: true（即使带了也不会生成报告）。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, summary, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。'
       : '第一次判断用 scope 声明本次是 quick 还是 full；全路收尾判断带 report: true。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, summary, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。',
