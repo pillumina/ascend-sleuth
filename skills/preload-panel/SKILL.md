@@ -62,9 +62,11 @@ DSH_HOME 位置、profile 名、命令行是否随包、token 是否落日志、
 （Ascend Sleuth 设置页的 vllm-kb 页签，四个 `vllm_kb_*` 工具默认关）、独立的 `dsh-sleuth-copilot`（输入框上方的
 诊断状态条与诊断工作台）、独立的 `dsh-sleuth-canvas`（左侧栏「诊断画布」整页，离线渲染 `traces/`）、
 独立的 `dsh-rsi-observatory`（侧栏「实验台」整页，只读实验记录库）、独立的 `dsh-sleuth-trace-offload`
-（Async Trace 插件，默认关闭；开启后主代理用 `trace_note` 记判断，后台生成 trace 和报告）。路由三对其余六个包各再跑一次
-`add`；路由五在插件页粘贴七次；路由四用 `--all` 一次装齐；路由二用 `install_bundle` 装七次。七个包
-分开登记：装面板不会带上另外六个。状态条与诊断画布都是独立包，卸掉它们不影响面板。
+（Async Trace 插件，默认关闭；开启后主代理用 `trace_note` 记判断，后台生成 trace 和报告）。路由三按第 0 步
+快检的结论补装：只对未装或登记不完整的包跑 `add`，已是 link 安装到本仓库、两处登记齐全的跳过；link 指向
+别的目录时仍要对该包重跑一次 `add`。路由五在插件页粘贴七次；路由四用 `--all` 一次装齐；路由二用
+`install_bundle` 装七次。七个包分开登记：装面板不会带上另外六个。状态条与诊断画布都是独立包，
+卸掉它们不影响面板。
 
 `dsh-sleuth-autoclose` 是有插件行的独立 bundle：装它才有自动收尾的定时器。面板页的开关只启停后台
 任务；没装它时「自动收尾」页提示没有插件状态。
@@ -103,7 +105,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
    ```
 
-   七条都要跑：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（Ascend Sleuth 设置页的 vllm-kb 页签），
+   七条是完整清单，按快检结论只跑缺的：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（Ascend Sleuth 设置页的 vllm-kb 页签），
    第四条装诊断状态条（输入框上方的交互层），第五条装诊断画布（左侧栏图标 + 主区整页），
    第六条装实验台（侧栏「实验台」整页，只读实验记录库），第七条装 Async Trace 插件（默认关闭，
    在 Ascend Sleuth 设置页的 Async Trace 里开启并选择报告模式）。
@@ -130,19 +132,35 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
 4. **验证**：按这个顺序，有结论就停。重启指完全退出 DSH Desktop 进程，关窗口不算。
 
    1. 先判要不要重启。插件页装的看 `application`：`applied` 跳过重启，`restart-required` 重启一次。
-      命令行装的不回显这个值。装完对刚装的包的前缀发不带 cookie 的 POST（如 `/sleuth-copilot`）：
-      401 已在跑，405 没加载，重启一次。
-   2. 加载后：工具在，说明 host 半加载了这次的面板包；刷新页面，诊断 tab 在且版本串等于包版本，
-      安装完成。版本串是构建时注入 `lib/client.js` 的 `PANEL_VERSION`，与包版本是否一致由
-      `node scripts/build_panel_bundle.js --check` 判定。装诊断画布的话看侧栏有没有「诊断画布」图标，
-      页面右下脚注的版本串等于 `dsh-plugins/dsh-sleuth-canvas/package.json` 的版本。
-   3. 工具不在 → host 半没加载，读「装上了但 tab 不出现」，重点查包能不能加载。
+      命令行装的不回显这个值。装完对刚装的包的 HTTP 前缀发一条不带 cookie 的 POST：401 说明该包的
+      host 半已在跑，405 说明没加载，重启一次。各包的前缀与没有前缀时的信号见下表。
+   2. host 半在跑以后核对浏览器半：请用户刷新页面，再打开对应界面。诊断 tab 的版本串由构建时注入
+      `lib/client.js` 的 `PANEL_VERSION` 决定，与包版本是否一致由 `node scripts/build_panel_bundle.js --check`
+      判定；画布看侧栏「诊断画布」图标与页面右下脚注的版本串（等于
+      `dsh-plugins/dsh-sleuth-canvas/package.json` 的版本）。vllm-kb 与 Async Trace 是 Ascend Sleuth
+      设置页的页签，刷新后打开设置页核对；自动收尾页能读到插件状态（不再是「没有插件状态」）。
+      没装面板包就没有诊断 tab 可看，不能用它当七个包都装好的判据。
+   3. 面板包的 host 半不在（没有 `ascend_trace_status` 工具，或 `POST /ascend-sleuth-panels` 回 405）→
+      读「装上了但 tab 不出现」，重点查包能不能加载。
    4. 要定位是哪一半没加载，跑 `node scripts/verify_panel_desktop.js --profile <profile>`
       （见「无 token 时的验证」）。
 
-   工具在只说明进程里有某份面板 host 半（可能是上一版，也可能是热加载装的那份），不证明是这次装的
-   版本；版本串是 host 从已加载的包里发给浏览器的产物版本，只说明浏览器半，浏览器缓存会让它旧，
-   有客户端热重载（HMR）的开发部署也可能让它先变。host 半换了没有，以工具与 RPC 为准。
+   各包 host 半的判据（请求发在 `<base>` 上，都不带会话 cookie）：
+
+   | 包 | 判据 |
+   |---|---|
+   | `dsh-sleuth-panels` | `POST /ascend-sleuth-panels` 回 401；会话工具清单有 `ascend_trace_status` |
+   | `dsh-sleuth-autoclose` | 没有 HTTP 前缀；加载后会写主检出的共享 inbox：`postmortems/inbox/.groom/autoclose-state.json`（worktree 里没有这份），看修改时间是不是本次加载 |
+   | `dsh-sleuth-vllm-kb` | `POST /vllm-kb/api` 回 401（默认启用的设置项 `vllm-kb-settings` 注册它；工具按插件页开关另算） |
+   | `dsh-sleuth-copilot` | `POST /sleuth-copilot` 回 401 |
+   | `dsh-sleuth-canvas` | `POST /sleuth-canvas` 回 401 |
+   | `dsh-rsi-observatory` | `POST /rsi-observatory` 回 401 |
+   | `dsh-sleuth-trace-offload` | `POST /trace-offload/api` 回 401；默认关闭，工具清单里没有 `trace_note` 是正常的 |
+
+   未知路径 `POST /definitely-not-a-route` 回 405，可作为「没加载」的对照。401 只说明进程里有这个包的
+   host 半（可能是上一版，也可能是热加载装的那份），不证明是这次装的版本；host 半换了没有，以工具与
+   RPC 为准。版本串是 host 从已加载的包里发给浏览器的产物版本，只说明浏览器半，浏览器缓存会让它旧，
+   有客户端热重载（HMR）的开发部署也可能让它先变。
 
 ## 路由四：HTTP 脚本安装（日志地址可用时）
 
@@ -262,13 +280,12 @@ jsonl 路径。错误码随 pnpm 版本变，node 系是 `ERR_PNPM_NO_OFFLINE_ME
    版本串只看浏览器半，host 半以工具与 RPC 为准。状态条没有模型侧工具，别用工具清单判它。
 4. **只有浏览器那一半没换**：tab 在、版本串是旧的 → 刷新页面；仍旧就关浏览器缓存
    （DevTools 勾 Disable cache）。
-5. **接口 401 或 405**：405 = 路由没注册（host 半没加载）；401 = 请求没带会话 cookie，
-   用带 token 的地址进过一次页面即可。
+5. **接口 401 或 405**：POST 回 405 或 GET 回 404 说明路由没注册（host 半没加载）；401 说明路由在，
+   请求只是没带会话 cookie，用带 token 的地址进过一次页面即可。
 
 **诊断画布没有 tab，侧栏图标不出现时**：它是独立整页包，症状是侧栏少一个「诊断画布」图标，不是少
-tab。host 半注册了 `/sleuth-canvas` 的 prefix 路由时，`GET <base>/sleuth-canvas/list` 回 405、
-未授权的 POST 回 401，对比未知路径的 404 可判路由在不在。页面右下脚注的版本串（`v<version>`）
-只说明浏览器半。
+tab。host 半注册了 `/sleuth-canvas` 的 prefix 路由时，`GET <base>/sleuth-canvas/list` 未带会话 cookie
+回 401，未知路径回 404，据此可判路由在不在。页面右下脚注的版本串（`v<version>`）只说明浏览器半。
 
 ## 无 token 时的验证（桌面版）
 
