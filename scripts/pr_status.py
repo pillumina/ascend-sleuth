@@ -20,6 +20,8 @@
 #   - 声明式：`scripts/platforms/<id>.yaml`，REST + token；本文件用 urllib 执行；
 #   - 可执行：`scripts/platforms/<id>.py`，暴露 ID/NAME/HOSTS/REQUIRES/check()/create_hint()/
 #     可选 selftest()。本文件用 importlib 加载，**import 时不跑子进程**——只有 check() 跑 CLI。
+#   - 部署侧可在 `ASCEND_SLEUTH_PLATFORM_DIR` 指定的绝对目录放同类 YAML/Python 文件；
+#     只读目录第一层，ID 或域名冲突、坏清单各自标为不可用，不覆盖内置项。
 #
 # 输出纪律：每条命令都往 stdout 写一份 UTF-8 JSON（--json-lines 除外；末尾一个换行）。
 # 业务失败（无适配器、无 token、网络错、CAS 冲突）`ok:false` 且退出 0（调用方只看 ok）；

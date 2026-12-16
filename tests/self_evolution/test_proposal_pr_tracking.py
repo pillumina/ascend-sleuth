@@ -220,6 +220,30 @@ class PRTrackingTest(unittest.TestCase):
         self.assertIsNone(item['validation_applicable'])
         self.assertTrue(item['artifact_error'])
 
+    def test_missing_commits_without_unique_local_remote_do_not_fabricate_url(self):
+        self.create()
+        git(self.root, 'remote', 'remove', 'fork')
+        self.f.prs[0]['headRefOid'] = 'f' * 40
+        item = self.refresh(prKey=self.key)
+        self.assertEqual(item['state'], 'open')
+        self.assertIsNone(item['match'])
+        self.assertIsNone(item['validation_applicable'])
+        self.assertIn('唯一匹配', item['artifact_error'])
+
+    def test_tracking_source_uses_explicit_or_unique_remote_without_path_guessing(self):
+        git(self.root, 'remote', 'add', 'company',
+            'ssh://git@gitlab.example.com:2222/team/sub/project.git')
+        entry = {'url': 'https://gitlab.example.com/team/sub/project/-/merge_requests/7',
+                 'repo': 'team/sub/project'}
+        self.assertEqual(delivery._tracking_source(self.root, entry), 'company')
+        self.assertEqual(delivery._tracking_source(self.root, dict(entry, remote='fork')), 'fork')
+        git(self.root, 'remote', 'add', 'company-https',
+            'https://gitlab.example.com/team/sub/project.git')
+        self.assertEqual(delivery._tracking_source(self.root, entry), '')
+        self.assertEqual(delivery._tracking_source(self.root, {
+            'url': 'https://gitlab.example.com/team/sub/project/-/merge_requests/7',
+            'repo': 'team/other'}), '')
+
 
 if __name__ == '__main__':
     unittest.main()

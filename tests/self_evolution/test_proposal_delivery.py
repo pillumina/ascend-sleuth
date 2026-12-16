@@ -157,6 +157,93 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(rows["company/team"]["branches"], ["release"])
         self.assertEqual(rows["company"]["branches"], ["main"])
 
+    def test_agent_task_exposes_capability_and_redacts_embedded_credentials(self):
+        git(self.root, "remote", "add", "company",
+            "https://user:secret-token@git.company.example/team/project.git")
+        with mock.patch.object(delivery, "gh", side_effect=AssertionError("不应联网")):
+            values = delivery.agent_defaults(self.root)
+            self.assertNotIn("secret-token", json.dumps(values))
+            self.assertNotIn("secret-token", values["remotes"]["company"])
+            self.assertEqual(values["capabilities"]["company"]["platform"], "")
+            self.assertFalse(values["capabilities"]["company"]["native_delivery_supported"])
+            self.assertTrue(values["capabilities"]["company"]["agent_delivery_supported"])
+            result = delivery.prepare_agent_task(self.root, self.base, self.proposal, {
+                "targetRepo": "company", "targetBranch": "main", "sourceRemote": "fork"})
+        self.assertNotIn("secret-token", json.dumps(result))
+        self.assertEqual(result["request"]["targetRemote"], "company")
+        self.assertEqual(result["request"]["targetRepo"], "https://***@git.company.example/team/project.git")
+        self.assertEqual(result["request"]["platform"], "")
+        self.assertFalse(result["request"]["capability"]["native_delivery_supported"])
+        self.assertTrue(result["request"]["capability"]["agent_delivery_supported"])
+        self.assertIn("状态自动查询", result["instruction"])
+        self.assertIn("原生自动交付", result["instruction"])
+
+    def test_custom_repository_url_with_credentials_is_rejected(self):
+        import rsi_prep as prep
+        with self.assertRaisesRegex(delivery.DeliveryError, "凭据"):
+            delivery.prepare_agent_task(self.root, self.base, self.proposal, {
+                "targetRepo": "https://user:secret@forge.example/team/project.git",
+                "targetBranch": "main", "sourceRemote": "fork"})
+        with mock.patch.object(delivery, "prepare", side_effect=AssertionError("不应进入原生预览")), \
+                mock.patch.object(delivery, "gh", side_effect=AssertionError("不应调用 gh")):
+            result = prep.ACTIONS["proposal-pr-preview"](self.root, self.base, {
+                "proposalId": self.proposal.id,
+                "targetRepo": "https://user:secret@github.com/team/project.git"})
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "credentials_in_url")
+
+    def test_non_native_preview_and_create_degrade_to_agent_before_github(self):
+        import rsi_prep as prep
+        git(self.root, "remote", "add", "company",
+            "git@gitlab.example.com:team/project.git")
+        payload = {"proposalId": self.proposal.id, "targetRepo": "company",
+                   "targetBranch": "main"}
+        with mock.patch.object(delivery, "prepare", side_effect=AssertionError("不应进入原生预览")), \
+                mock.patch.object(delivery, "create", side_effect=AssertionError("不应进入原生创建")), \
+                mock.patch.object(delivery, "gh", side_effect=AssertionError("不应调用 gh")):
+            for action in ("proposal-pr-preview", "proposal-pr-create"):
+                result = prep.ACTIONS[action](self.root, self.base, dict(payload))
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["reason"], "agent_delivery_required")
+                self.assertEqual(result["agentAction"], "proposal-pr-agent-task")
+                self.assertFalse(result["capability"]["native_delivery_supported"])
+                self.assertTrue(result["capability"]["agent_delivery_supported"])
+                self.assertIn("Agent", result["errors"][0])
+        with self.assertRaisesRegex(delivery.DeliveryError, "Agent"):
+            delivery.prepare(self.root, self.base, self.proposal, dict(payload))
+        self.assertEqual(self.pushes, 0)
+        self.assertFalse(self.prs)
+
+    def test_legacy_create_with_non_native_plan_target_degrades_before_github(self):
+        import rsi_prep as prep
+        identifier = "a" * 32
+        directory = self.base / "workspace/deliveries" / self.proposal.id
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / (identifier + ".json")).write_text(json.dumps({
+            "id": identifier, "proposalId": self.proposal.id,
+            "targetRepo": "https://gitlab.example.com/team/project.git",
+            "targetBranch": "main"}), encoding="utf-8")
+        with mock.patch.object(delivery, "create", side_effect=AssertionError("不应进入原生创建")), \
+                mock.patch.object(delivery, "gh", side_effect=AssertionError("不应调用 gh")):
+            result = prep.ACTIONS["proposal-pr-create"](self.root, self.base, {
+                "proposalId": self.proposal.id, "planId": identifier, "confirmed": True})
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "agent_delivery_required")
+        self.assertEqual(self.pushes, 0)
+
+    def test_main_refs_include_all_configured_remotes_without_adapter_gate(self):
+        git(self.root, "remote", "add", "company",
+            "https://gitlab.example.com/team/project.git")
+        refs = delivery.main_refs(self.root, self.base)
+        by_id = {ref["id"]: ref for ref in refs}
+        self.assertIn("remote:company", by_id)
+        self.assertEqual(by_id["remote:company"]["remote"], "company")
+        head = commit_rev(self.root, "refs/heads/main")
+        refreshed = delivery.refresh_main(self.root, self.base, "remote:company")
+        selected = next(ref for ref in refreshed if ref["id"] == "remote:company")
+        self.assertEqual(selected["sha"], head)
+        self.assertEqual(commit_rev(self.root, "refs/heads/main"), head)
+
     def test_adaptation_task_pins_latest_target_not_local_head(self):
         import rsi_prep as prep
         preview = self.preview()

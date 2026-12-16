@@ -56,6 +56,117 @@ def remotes(root):
     return result
 
 
+def _remote_urls(root):
+    """All configured remote names mapped to their first fetch URL."""
+    result = {}
+    try:
+        names = git(root, "remote").decode("utf-8").splitlines()
+    except CandidateError:
+        return result
+    for name in names:
+        try:
+            urls = git(root, "remote", "get-url", "--all", name).decode("utf-8").splitlines()
+        except CandidateError:
+            continue
+        if urls:
+            result[name] = urls[0]
+    return result
+
+
+def _redact_remote_url(url):
+    import _pr_status as prs
+    return prs._redact_url(str(url or ""))
+
+
+def _has_plaintext_credentials(url):
+    """Reject credentials embedded in custom HTTP(S)/SSH clone URLs."""
+    import _pr_status as prs
+    return prs.has_plaintext_credentials(url)
+
+
+def _resolve_target_url(root, target):
+    """Resolve a remote name or owner/repo to a URL for platform detection."""
+    import _pr_status as prs
+    text = str(target or "").strip()
+    if not text:
+        return ""
+    remotes_by_name = _remote_urls(root)
+    if text in remotes_by_name:
+        return remotes_by_name[text]
+    parsed = prs.parse_remote_url(text)
+    if parsed.get("host"):
+        return text
+    if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", text):
+        return "https://github.com/" + text
+    return text
+
+
+def delivery_capability(root, payload=None):
+    """Target platform capability: adapter present, local prerequisites ready, native delivery."""
+    import _pr_status as prs
+    payload = payload or {}
+    values = agent_defaults(root)
+    target = str(payload.get("targetRepo", values.get("targetRepo")) or "").strip()
+    url = _resolve_target_url(root, target)
+    adapter = prs.adapter_for_url(prs.load_adapters(), url) if url else None
+    return target, url, prs.platform_capability(adapter)
+
+
+def agent_delivery_required(root, payload, action):
+    """Response shape for legacy preview/create callers on non-native platforms."""
+    target, _url, capability = delivery_capability(root, payload)
+    if target and _has_plaintext_credentials(target):
+        return {
+            "ok": False,
+            "reason": "credentials_in_url",
+            "errors": ["目标仓库地址包含明文凭据，请改用本地远端名或移除凭据"],
+            "action": action,
+            "capability": capability,
+        }
+    if not target or capability.get("native_delivery_supported"):
+        return None
+    label = capability.get("platform_name") or capability.get("platform")
+    message = ((label + " 不支持原生 PR 创建；请改用 Agent 交付任务。")
+               if label else "目标平台不支持原生 PR 创建；请改用 Agent 交付任务。")
+    return {
+        "ok": False,
+        "reason": "agent_delivery_required",
+        "errors": [message],
+        "action": action,
+        "platform": capability.get("platform", ""),
+        "native_delivery_supported": False,
+        "capability": capability,
+        "agentAction": "proposal-pr-agent-task",
+        "fallback": {"action": "proposal-pr-agent-task",
+                     "proposalId": payload.get("proposalId") or ""},
+    }
+
+
+def _require_native_delivery(root, payload):
+    target, _url, capability = delivery_capability(root, payload)
+    if target and _has_plaintext_credentials(target):
+        raise DeliveryError("目标仓库地址包含明文凭据，请改用本地远端名或移除凭据")
+    if target and not capability.get("native_delivery_supported"):
+        label = capability.get("platform_name") or capability.get("platform")
+        raise DeliveryError((label + " 不支持原生 PR 创建；请改用 Agent 交付任务。")
+                            if label else "目标平台不支持原生 PR 创建；请改用 Agent 交付任务。")
+
+
+def plan_target(base, payload):
+    """Read a confirmed/preview plan's target only for early capability routing."""
+    proposal_id = str(payload.get("proposalId") or "").strip()
+    identifier = str(payload.get("planId") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", proposal_id) \
+            or not re.fullmatch(r"[0-9a-f]{32}", identifier):
+        return ""
+    path = Path(base) / "workspace/deliveries" / proposal_id / (identifier + ".json")
+    try:
+        plan = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(plan.get("targetRepo") or "") if isinstance(plan, dict) else ""
+
+
 def push_url(root, remote, repo):
     urls = git(root, "remote", "get-url", "--push", "--all", remote).decode().splitlines()
     if len(urls) != 1 or github_repo(urls[0]) != repo:
@@ -68,10 +179,20 @@ def main_refs(root, base):
     refs = [{"id": "local-main", "ref": "refs/heads/main", "label": "本地 main"}]
     primary = "fork" if "fork" in names else "origin" if "origin" in names else None
     upstream = "upstream" if "upstream" in names else "origin" if primary == "fork" and "origin" in names else None
-    for remote, key, label in ((primary, "remote-main", "远端"), (upstream, "upstream-main", "上游")):
-        if remote:
+    seen = set()
+    roles = [(primary, "remote-main", "远端"), (upstream, "upstream-main", "上游")]
+    for remote, key, label in roles:
+        if remote and remote not in seen:
+            seen.add(remote)
             refs.append({"id": key, "remote": remote, "ref": f"refs/remotes/{remote}/main",
                          "label": f"{label} {remote}/main"})
+    # Fetch is local Git: every configured remote can be selected, independent of PR adapters.
+    for remote in names:
+        if remote not in seen:
+            seen.add(remote)
+            refs.append({"id": "remote:" + remote, "remote": remote,
+                         "ref": f"refs/remotes/{remote}/main",
+                         "label": f"远端 {remote}/main"})
     history = open_store(base).read("archive")
     for item in refs:
         try:
@@ -135,53 +256,96 @@ def defaults(root):
 
 def agent_defaults(root):
     """Read local Git configuration only; no platform API or authentication required."""
+    import _pr_status as prs
+
     def optional(*args):
         try:
             return git(root, *args).decode("utf-8").strip()
         except CandidateError:
             return ""
-    options = {name: optional("remote", "get-url", name)
-               for name in optional("remote").splitlines()}
+    raw_options = {name: optional("remote", "get-url", name)
+                   for name in optional("remote").splitlines()}
+    options = {name: _redact_remote_url(url) for name, url in raw_options.items()}
+    adapters = prs.load_adapters()
+    capabilities = {
+        name: prs.platform_capability(prs.adapter_for_url(adapters, url))
+        for name, url in raw_options.items()
+    }
     details = []
-    for name in options:
+    for name in raw_options:
         prefix = "refs/remotes/" + name + "/"
         head = optional("symbolic-ref", "--quiet", "refs/remotes/" + name + "/HEAD")
         branches = [ref[len(prefix):] for ref in optional("for-each-ref", "--format=%(refname)", prefix).splitlines()
                     if ref.startswith(prefix) and ref != prefix + "HEAD"
                     and not any(other.startswith(name + "/") and ref.startswith("refs/remotes/" + other + "/")
-                                for other in options)]
+                                for other in raw_options)]
         details.append({"name": name,
-                        "fetchUrls": optional("remote", "get-url", "--all", name).splitlines(),
-                        "pushUrls": optional("remote", "get-url", "--push", "--all", name).splitlines(),
+                        "fetchUrls": [_redact_remote_url(url) for url in
+                                      optional("remote", "get-url", "--all", name).splitlines()],
+                        "pushUrls": [_redact_remote_url(url) for url in
+                                     optional("remote", "get-url", "--push", "--all", name).splitlines()],
                         "defaultBranch": head[len(prefix):] if head.startswith(prefix) else "",
-                        "branches": branches})
+                        "branches": branches,
+                        "capability": capabilities[name]})
     branch = optional("symbolic-ref", "--quiet", "--short", "HEAD")
     tracked = optional("config", "--get", "branch." + branch + ".remote") if branch else ""
     merge = optional("config", "--get", "branch." + branch + ".merge") if branch else ""
-    target = tracked if tracked in options else next(iter(options)) if len(options) == 1 else ""
+    target = tracked if tracked in raw_options else next(iter(raw_options)) if len(raw_options) == 1 else ""
     source = (optional("config", "--get", "branch." + branch + ".pushRemote") if branch else "")
     source = source or optional("config", "--get", "remote.pushDefault") or target
-    if source not in options:
+    if source not in raw_options:
         source = ""
     remote_head = optional("symbolic-ref", "--quiet", "--short", "refs/remotes/" + target + "/HEAD") if target else ""
     target_branch = merge.removeprefix("refs/heads/") if tracked == target and merge.startswith("refs/heads/") else remote_head.removeprefix(target + "/")
+    target_url = _resolve_target_url(root, options.get(target, ""))
+    target_capability = prs.platform_capability(prs.adapter_for_url(adapters, target_url))
     return {"targetRepo": options.get(target, ""), "targetRemote": target, "targetBranch": target_branch,
             "remoteOptions": details, "root": str(Path(root).resolve()),
             "sourceRemote": source, "remotes": options, "currentBranch": branch,
+            "capabilities": capabilities, "targetCapability": target_capability,
+            "platforms": [prs._profile(adapter) for adapter in adapters],
             "detection": "按当前分支的跟踪配置推断，请核对目标。" if target and target_branch else "本地配置不足以确定目标，请选择仓库和分支。"}
 
 
 def prepare_agent_task(root, base, proposal, payload):
+    import _pr_status as prs
+
     values = agent_defaults(root)
-    target = str(payload.get("targetRepo", values["targetRepo"]) or "").strip()
+    target_input = str(payload.get("targetRepo", values["targetRepo"]) or "").strip()
     branch = str(payload.get("targetBranch", values["targetBranch"]) or "").strip()
     source = str(payload.get("sourceRemote", values["sourceRemote"]) or "").strip()
-    if not target:
+    if not target_input:
         raise DeliveryError("请指定要提交的目标仓库，可以填写远端名或仓库地址")
     branch = _branch(root, branch)
     if source not in values["remotes"]:
         raise DeliveryError("请选择本地配置的来源远端")
-    target = values["remotes"].get(target, target)
+    target_remote = ""
+    if target_input in values["remotes"]:
+        target_remote = target_input
+    else:
+        target_remote = next((name for name, url in values["remotes"].items()
+                              if url in (target_input, _redact_remote_url(target_input))), "")
+    if target_remote:
+        target = values["remotes"][target_remote]
+    else:
+        if _has_plaintext_credentials(target_input):
+            raise DeliveryError("目标仓库地址包含明文凭据，请改用本地远端名或移除凭据")
+        target = target_input
+    target_url = _resolve_target_url(root, target)
+    capability = prs.platform_capability(
+        prs.adapter_for_url(prs.load_adapters(), target_url))
+    platform_label = capability.get("platform_name") or capability.get("platform") or "目标平台"
+    if capability.get("status_ready"):
+        status_note = f"状态自动查询：{platform_label} 适配器已就绪。"
+    elif capability.get("status_supported"):
+        status_note = (f"状态自动查询：{platform_label} 适配器未就绪"
+                       f"（{capability.get('reason') or '原因未知'}）。")
+    else:
+        status_note = "状态自动查询：本机没有目标平台的适配器，登记链接后状态不会自动更新。"
+    if capability.get("native_delivery_supported"):
+        native_note = "原生自动交付：可用（仅用于已有兼容接口；本任务仍由 Agent 执行）。"
+    else:
+        native_note = "原生自动交付：不支持；由 Agent 按目标平台实际能力完成。"
     fixed = inspect_git_patch(root, proposal_candidate(proposal))
     directory = Path(base) / "workspace/deliveries" / proposal.id / ("agent-" + uuid.uuid4().hex)
     directory.mkdir(parents=True, exist_ok=True)
@@ -194,18 +358,22 @@ def prepare_agent_task(root, base, proposal, payload):
     experiments = [r for r in open_store(base).read("experiment")
                    if r.get("proposal_id") == proposal.id and (r.get("data") or {}).get("proposal_ref") == reference]
     atomic_write_text(experiments_path, json.dumps(experiments, ensure_ascii=False, indent=2))
-    request = {"proposalId": proposal.id, "targetRepo": target, "targetBranch": branch,
+    request = {"proposalId": proposal.id, "targetRepo": _redact_remote_url(target),
+               "targetRemote": target_remote, "targetBranch": branch,
                "sourceRemote": source, "sourceRepo": values["remotes"][source],
                "base_rev": fixed["base_rev"], "patchSha256": fixed["sha256"],
                "proposalPath": str(record.resolve()), "patchPath": str(patch.resolve()),
-               "experimentsPath": str(experiments_path.resolve()), "draft": True}
+               "experimentsPath": str(experiments_path.resolve()), "draft": True,
+               "platform": capability.get("platform", ""), "capability": capability}
     atomic_write_text(directory / "request.json", json.dumps(request, ensure_ascii=False, indent=2))
     instruction = "\n\n".join([
         "# 为已有提案创建 Draft PR / MR", "仓库根目录：" + str(Path(root).resolve()),
         "任务参数：" + json.dumps(request, ensure_ascii=False, indent=2),
+        status_note + native_note,
         "用户发送本指令后，由你执行提案提交。先读取仓库 CLAUDE.md、提案快照、原补丁及实际实验记录。"
         "核对原补丁 SHA256 和固定基线，保留原提案与实验记录。",
         "目标以任务参数为准，不默认改投 upstream。检查本地远端、目标分支、推送权限与平台认证；"
+        "执行 Git 操作时优先引用任务参数中的本地远端名，不把凭据写入命令行、日志或任务快照。"
         "核对来源远端的全部 push URL，不能推向未选择的仓库；多个推送地址有歧义时先向用户确认。"
         "按实际平台选择可用 CLI 或连接器。不能使用平台工具时说明缺少的条件，不伪造 PR 链接，不打印认证凭据。",
         "获取目标分支最新提交，在独立 worktree 和新 codex/ 分支准备原补丁，不修改当前工作区，不强制推送。"
@@ -220,7 +388,9 @@ def prepare_agent_task(root, base, proposal, payload):
         "返回链接、目标和检查结果，并用仓库 proposal-delivery 关联入口登记链接；不支持自动关联的平台需说明并保留链接。",
     ])
     atomic_write_text(directory / "AGENT-TASK.md", instruction)
-    return {"ok": True, "instruction": instruction, "request": request, "dir": str(directory.resolve())}
+    return {"ok": True, "instruction": instruction, "request": request,
+            "platform": capability.get("platform", ""), "capability": capability,
+            "dir": str(directory.resolve())}
 
 
 def _branch(root, value):
@@ -253,6 +423,30 @@ def register_delivery(root, base, proposal_id, record, initial=None):
     return saved
 
 
+def _tracking_source(root, entry):
+    """Fetch only from an explicitly associated remote or the unique configured clone address."""
+    import _pr_status as prs
+    configured = _remote_urls(root)
+    explicit = str(entry.get("remote") or "").strip()
+    if explicit and explicit in configured:
+        return explicit
+    parsed = prs.parse_remote_url(entry.get("url") or "")
+    host = parsed.get("host") or ""
+    if not host:
+        return ""
+    repo = str(entry.get("repo") or prs._repo_from_url(entry.get("url") or "")).strip("/").lower()
+    if not repo:
+        return ""
+    matches = []
+    for name, url in configured.items():
+        remote = prs.parse_remote_url(url)
+        if remote.get("host") == host and remote.get("repo", "").lower() == repo:
+            matches.append((name, url))
+    if len({url for _, url in matches}) != 1:
+        return ""
+    return matches[0][0]
+
+
 def verify_tracking(root, entry):
     """Compare real PR changes with fixed artifacts, within the existing PR refresh batch."""
     result = dict(entry, assessments=dict(entry.get("assessments") or {}))
@@ -267,10 +461,11 @@ def verify_tracking(root, entry):
             commit_rev(root, head)
             commit_rev(root, base)
         except CandidateError:
-            import _pr_status as prs
-            host = prs.parse_remote_url(entry["url"])["host"]
-            git(root, "fetch", "--no-tags", "--no-write-fetch-head",
-                "https://" + host + "/" + entry["repo"] + ".git", head, base)
+            source = _tracking_source(root, entry)
+            if not source:
+                raise DeliveryError(
+                    "没有与本 PR 主机和仓库唯一匹配的本地远端；补丁一致性尚未确认")
+            git(root, "fetch", "--no-tags", source, "--no-write-fetch-head", head, base)
         ancestor = git(root, "merge-base", base, head).decode().strip()
         actual = git(root, "rev-parse", head + "^{tree}").decode().strip()
         for reference in references:
@@ -318,6 +513,7 @@ def verify_tracking(root, entry):
 def tracked_deliveries(root, base, proposal_id=None, *, register=False):
     """Project immutable delivery history onto the common ledger, without copying live state."""
     import _pr_status as prs
+    adapters = prs.load_adapters()
     rows = [r for r in open_store(base).read("archive") if r.get("data", {}).get("delivery", {}).get("url")
             and (not proposal_id or r.get("proposal_id") == proposal_id)]
     ledger = prs.load_ledger(root)
@@ -335,7 +531,6 @@ def tracked_deliveries(root, base, proposal_id=None, *, register=False):
             except (ValueError, OSError, prs.LedgerError) as exc:
                 registration_error = {"code": "E_REGISTRATION", "message": str(exc)}
         if not key and not registration_error:
-            adapters = prs.load_adapters()
             identity = dict(delivery, repo=delivery.get("repo") or prs._repo_from_url(delivery["url"]),
                             number=delivery.get("number") or prs._number_from_url(delivery["url"]))
             key = next((k for k, v in ledger.get("tracked_prs", {}).items()
@@ -345,6 +540,11 @@ def tracked_deliveries(root, base, proposal_id=None, *, register=False):
         # Old snapshots remain audit data, not evidence of the current platform state.
         item = dict(delivery, proposalId=pid, eventId=row["event_id"], at=row.get("at"), pr_key=key,
             **{k: live.get(k) for k in (*prs.PR_FIELDS, "state", "checked_at", "attempted_at", "last_success_at", "last_error", "artifact_error", "references")})
+        adapter = prs.adapter_for_url(adapters, delivery["url"])
+        capability = prs.platform_capability(adapter)
+        item.update(platform=capability.get("platform", ""),
+                    platform_name=capability.get("platform_name", ""),
+                    capability=capability)
         item.update(match=assessment.get("match"), validation_applicable=assessment.get("validation_applicable"),
                     assessment_error=assessment.get("error"))
         if registration_error:
@@ -421,6 +621,7 @@ def _existing(root, base, proposal_id, repo, branch):
 
 
 def prepare(root, base, proposal, payload):
+    _require_native_delivery(root, payload)
     values = defaults(root)
     target = payload.get("targetRepo") or values["targetRepo"]
     branch = payload.get("targetBranch") or "main"
@@ -498,6 +699,7 @@ def create(root, base, proposal, payload):
         if hashlib.sha256(raw).hexdigest() != payload.get("confirmation"):
             raise DeliveryError("确认内容已变化，请重新预览")
         plan = json.loads(raw)
+        _require_native_delivery(root, {"targetRepo": plan.get("targetRepo")})
         fixed = inspect_git_patch(root, proposal_candidate(proposal))
         if plan["proposalId"] != proposal.id or plan["patchSha256"] != fixed["sha256"]:
             raise DeliveryError("Proposal 版本与预览不一致")

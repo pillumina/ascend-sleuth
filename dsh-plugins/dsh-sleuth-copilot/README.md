@@ -322,8 +322,9 @@ host 还没加载新的写入类型时（升级后没重启 DSH，state 里没�
   已关闭的记录不再拦撤销；单独清一条已关闭记录用 `python3 scripts/pr_status.py --root . --forget --draft <key>`
   （只允许 `closed`，写前比对记录文件字节防并发覆盖）。trace 已说升格的草稿也拒绝撤销；已出队的用「恢复草稿」。
   `.undone/` 没有保留期，确认不再需要后手工删。
-- 平台适配器：`scripts/platforms/` 下一个 YAML（标准 REST）或一个 Python（CLI/特殊认证）；新增平台
-  只加一个文件，核心与界面不改。doctor 从清单里查 token 与命令，缺项降级，不代装。
+- 平台适配器：`scripts/platforms/` 下一个 YAML（标准 REST）或一个 Python（CLI/特殊认证），部署侧也可在
+  `ASCEND_SLEUTH_PLATFORM_DIR` 指定的绝对目录补充同类文件；新增平台只加一个文件，核心与界面不改。
+  doctor 从清单里查 token 与命令，缺项降级，不代装。
 - 指令：默认短指令（目标、批次、边界、记录写入位置），命令细节折叠；流程在
   `/knowledge-groom`，界面不抄第二份。
 - 写：目标选择写主检出的 `.local/settings.json`；查合入与手动改状态写 PR 记录（两者都带 CAS）。

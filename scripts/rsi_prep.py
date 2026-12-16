@@ -2839,19 +2839,23 @@ def action_proposal_compare(root: Path, base: Path, payload: Dict[str, Any]) -> 
     from evolve import proposal_delivery as delivery
     from evolve.proposal_engine import proposal_from_record, proposal_candidate
     from evolve.candidate import inspect_git_patch, git
-    if payload.get("target") in ("baseline", "local-main", "remote-main", "upstream-main"):
+    target = payload.get("target")
+    refs = delivery.main_refs(root, base) if target else []
+    legacy_targets = ("local-main", "remote-main", "upstream-main")
+    if target == "baseline" or (target and (target in legacy_targets
+                                            or any(ref["id"] == target for ref in refs))):
         row, record = _proposal_for_validation(base, dict(payload, proposalEventId=payload.get("eventA")))
         proposal = proposal_from_record(record)
-        if payload["target"] == "baseline":
+        if target == "baseline":
             revision = proposal.artifact.get("base_rev")
             label = "Baseline（提案原始版本）"
         else:
-            selected = next((r for r in delivery.main_refs(root, base) if r["id"] == payload["target"]), None)
+            selected = next((r for r in refs if r["id"] == target), None)
             if not selected or not selected.get("sha"):
                 return {"ok": False, "errors": ["所选 main 引用不存在；远端引用可先手动刷新"]}
             revision, label = selected["sha"], selected["label"]
         return dict(delivery.compare(root, proposal, revision), label=label,
-                    refs=delivery.main_refs(root, base))
+                    refs=refs)
     ids = [str(payload.get(key) or "") for key in ("eventA", "eventB")]
     if any(not NAME_RE.fullmatch(key) for key in ids):
         raise PrepError("E_ARGS", "版本事件编号不合法")
@@ -3334,6 +3338,14 @@ def _delivery_action(root, base, payload, action):
             return {"ok": True, **delivery.defaults(root)}
         if action == "agent-defaults":
             return {"ok": True, **delivery.agent_defaults(root)}
+        if action in ("preview", "create"):
+            if action == "create" and not payload.get("targetRepo"):
+                target = delivery.plan_target(base, payload)
+                if target:
+                    payload = dict(payload, targetRepo=target)
+            degraded = delivery.agent_delivery_required(root, payload, action)
+            if degraded:
+                return degraded
         row, record = _proposal_for_validation(base, payload)
         if _legacy_proposal(record):
             return {"ok": False, "reason": "no_candidate",

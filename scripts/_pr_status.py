@@ -38,6 +38,7 @@ from groom_common import (
 SCHEMA = "groom-pr-state/v1"
 LEDGER_REL = Path(".groom") / "pr-state.json"
 PLATFORMS_DIR = Path(__file__).resolve().parent / "platforms"
+PLATFORM_DIR_ENV = "ASCEND_SLEUTH_PLATFORM_DIR"
 STATES = ("open", "merged", "closed", "unknown")
 #: 只有这两个状态需要去平台查；merged/closed 是终态，不重复查。
 CHECKABLE = ("open", "unknown")
@@ -285,18 +286,42 @@ def _subst(text, adapter: dict, repo: str, number) -> str:
 
 
 def _redact_url(url: str) -> str:
-    """错误信息里的 URL：query 值全部打码（token 常在 query 里）。"""
+    """错误信息里的 URL：userinfo 与 query 值全部打码（token 常在两处）。"""
     try:
         parts = urllib.parse.urlsplit(url)
-        if parts.query:
+        netloc = parts.netloc
+        if "@" in netloc:
+            netloc = "***@" + netloc.rsplit("@", 1)[1]
+        if parts.query or netloc != parts.netloc:
             pairs = [(urllib.parse.quote(k), "***")
                      for k, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
             query = "&".join(f"{key}={value}" for key, value in pairs)
             return urllib.parse.urlunsplit(
-                (parts.scheme, parts.netloc, parts.path, query, parts.fragment))
+                (parts.scheme, netloc, parts.path, query, parts.fragment))
     except Exception:
         pass
     return url
+
+
+def has_plaintext_credentials(url) -> bool:
+    """HTTP(S) 的 userinfo 视为凭据；SSH 只有带密码部分才拒绝（`git@host` 不是凭据）。"""
+    text = str(url or "").strip()
+    if "://" not in text:
+        return False
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        return True
+    if "@" not in parts.netloc:
+        return False
+    userinfo = parts.netloc.rsplit("@", 1)[0]
+    if userinfo in ("***", "***:***"):
+        return False
+    if parts.scheme.lower() in ("http", "https"):
+        return True
+    if parts.scheme.lower() == "ssh":
+        return ":" in userinfo
+    return False
 
 
 def _norm_state(value) -> str:
@@ -393,22 +418,34 @@ def _manifest_problem(doc: dict) -> str:
 
 def _profile(adapter: dict) -> dict:
     """适配器的人读状态：清单是否完整、依赖与 token 在不在（不做网络探测）。"""
+    platform_id = adapter.get("id", "")
+    broken = bool(adapter.get("broken"))
     base = {
-        "id": adapter.get("id", ""),
+        "id": platform_id,
         "name": adapter.get("name", ""),
         "hosts": list(adapter.get("hosts") or []),
         "kind": adapter.get("kind", ""),
+        "source": adapter.get("source", ""),
         "auth_env": adapter.get("auth_env") or "",
         "requires": list(adapter.get("requires") or []),
         "install_hint": adapter.get("install_hint") or "",
-        "broken": bool(adapter.get("broken")),
+        "broken": broken,
+        "conflict": bool(adapter.get("conflict")),
         "reason": adapter.get("reason") or "",
         "token_ready": False,
         "requires_ok": False,
         "available": False,
+        "platform": platform_id,
+        "status_supported": not broken,
+        "status_ready": False,
+        "native_delivery_supported": bool(
+            not broken and platform_id == "github"
+            and adapter.get("source", "builtin") != "external"),
+        "agent_delivery_supported": True,
     }
-    if adapter.get("broken"):
-        base["reason"] = "清单损坏：" + (adapter.get("reason") or "未知原因")
+    if broken:
+        reason = adapter.get("reason") or "未知原因"
+        base["reason"] = reason if adapter.get("blocked") else "清单损坏：" + reason
         return base
     missing = [cmd for cmd in base["requires"] if shutil.which(cmd) is None]
     base["requires_ok"] = not missing
@@ -418,13 +455,40 @@ def _profile(adapter: dict) -> dict:
     elif not base["token_ready"]:
         base["reason"] = f"未配置 token 环境变量：{base['auth_env']}"
     base["available"] = base["requires_ok"] and base["token_ready"]
+    base["status_ready"] = base["available"]
     return base
+
+
+def platform_capability(adapter) -> dict:
+    """把「有没有适配器 / 本机条件是否就绪 / 是否支持原生交付」分开暴露。"""
+    if not adapter:
+        return {
+            "platform": "",
+            "platform_name": "",
+            "status_supported": False,
+            "status_ready": False,
+            "native_delivery_supported": False,
+            "agent_delivery_supported": True,
+            "reason": "本机没有对应平台的 PR 适配器",
+            "install_hint": "",
+        }
+    profile = _profile(adapter)
+    return {
+        "platform": profile["id"],
+        "platform_name": profile["name"],
+        "status_supported": profile["status_supported"],
+        "status_ready": profile["status_ready"],
+        "native_delivery_supported": profile["native_delivery_supported"],
+        "agent_delivery_supported": profile["agent_delivery_supported"],
+        "reason": profile["reason"],
+        "install_hint": profile["install_hint"],
+    }
 
 
 def _base_adapter(path: Path) -> dict:
     return {"id": path.stem, "name": path.stem, "hosts": [], "kind": "",
             "auth_env": None, "requires": [], "install_hint": "",
-            "path": str(path)}
+            "path": str(path), "source": "builtin"}
 
 
 def _load_yaml_adapter(path: Path) -> dict:
@@ -496,25 +560,76 @@ def _load_py_adapter(path: Path) -> dict:
     return adapter
 
 
-def load_adapters() -> list:
-    """读 `platforms/*.yaml` 与 `*.py`。清单坏了不抛：标 broken + reason，列表照出。"""
-    base = Path(PLATFORMS_DIR)
-    if not base.is_dir():
+def _platform_files(base: Path) -> list:
+    """只列目录第一层的适配器文件；不递归、不跟随目录名。"""
+    try:
+        paths = sorted(base.iterdir())
+    except OSError:
         return []
+    return [path for path in paths
+            if path.is_file() and not path.name.startswith((".", "_"))
+            and path.suffix in (".yaml", ".yml", ".py")]
+
+
+def load_adapters() -> list:
+    """读内置与可选外部目录的适配器清单；坏清单与冲突项隔离，不抛。"""
     adapters = []
-    seen = set()
-    for path in sorted(base.iterdir()):
-        if path.name.startswith((".", "_")) or not path.is_file():
-            continue
-        if path.suffix not in (".yaml", ".yml", ".py"):
-            continue
-        adapter = _load_yaml_adapter(path) if path.suffix in (".yaml", ".yml") \
-            else _load_py_adapter(path)
-        key = str(adapter.get("id") or path.stem)
-        if key in seen:
-            continue
-        seen.add(key)
-        adapters.append(adapter)
+    seen_ids = {}
+    seen_hosts = {}
+
+    def add_dir(base: Path, source: str) -> None:
+        for path in _platform_files(base):
+            adapter = _load_yaml_adapter(path) if path.suffix in (".yaml", ".yml") \
+                else _load_py_adapter(path)
+            adapter["source"] = source
+            adapter_id = str(adapter.get("id") or path.stem)
+            hosts = [str(h).strip().lower() for h in (adapter.get("hosts") or [])
+                     if str(h).strip()]
+            if source == "builtin":
+                if adapter_id in seen_ids:
+                    continue
+                adapters.append(adapter)
+                seen_ids[adapter_id] = source
+                for host in hosts:
+                    seen_hosts.setdefault(host, adapter_id)
+                continue
+            problems = []
+            if adapter_id in seen_ids:
+                where = "内置适配器" if seen_ids[adapter_id] == "builtin" else "先加载的外部适配器"
+                problems.append(f"ID {adapter_id} 与{where}冲突")
+            overlaps = [host for host in hosts if host in seen_hosts]
+            if overlaps:
+                problems.append("域名与已有适配器冲突：" + "、".join(
+                    f"{host}（已由 {seen_hosts[host]} 提供）" for host in overlaps))
+            if not adapter.get("broken") and adapter.get("kind") == "http":
+                spec = (adapter.get("spec") or {}).get("check") or {}
+                scheme = urllib.parse.urlsplit(str(spec.get("url") or "")).scheme.lower()
+                if scheme != "https":
+                    problems.append("外部 HTTP 适配器只允许 HTTPS check.url")
+            if problems:
+                adapter["broken"] = True
+                adapter["blocked"] = True
+                adapter["conflict"] = bool(adapter_id in seen_ids or overlaps)
+                adapter["reason"] = "；".join(
+                    [*problems, *([adapter["reason"]] if adapter.get("reason") else [])])
+                if adapter_id in seen_ids:
+                    # 冲突项仍可列出，但不占用内置项或先加载项的 ID，避免查询按 ID 命中错项。
+                    adapter["conflict_id"] = adapter_id
+                    adapter["id"] = f"{adapter_id}@{path.name}"
+                adapters.append(adapter)
+                continue
+            adapters.append(adapter)
+            seen_ids[adapter_id] = source
+            for host in hosts:
+                seen_hosts[host] = adapter_id
+
+    add_dir(Path(PLATFORMS_DIR), "builtin")
+    external = str(os.environ.get(PLATFORM_DIR_ENV) or "").strip()
+    if external:
+        path = Path(external).expanduser()
+        # 只接受显式绝对目录：相对路径会随进程 cwd 漂移，可能扫到项目目录。
+        if path.is_absolute() and path.is_dir():
+            add_dir(path, "external")
     return adapters
 
 
@@ -529,10 +644,14 @@ def adapter_for_host(adapters, host):
     host = str(host or "").strip().lower()
     if not host:
         return None
+    broken_match = None
     for adapter in adapters:
         if host in (adapter.get("hosts") or []):
-            return adapter
-    return None
+            if not adapter.get("broken"):
+                return adapter
+            if broken_match is None:
+                broken_match = adapter
+    return broken_match
 
 
 def adapter_for_url(adapters, url):
@@ -726,9 +845,10 @@ def list_targets(root) -> dict:
         parsed = parse_remote_url(url)
         adapter = adapter_for_host(adapters, parsed["host"])
         profile = _profile(adapter) if adapter else {}
+        capability = platform_capability(adapter)
         remotes.append({
             "name": name,
-            "url": url,
+            "url": _redact_url(url),
             "host": parsed["host"],
             "platform": adapter.get("id", "") if adapter else "",
             "platform_name": adapter.get("name", "") if adapter else "",
@@ -736,11 +856,18 @@ def list_targets(root) -> dict:
             "has_adapter": bool(adapter),
             "token_ready": bool(profile.get("token_ready")),
             "requires_ok": bool(profile.get("requires_ok")),
+            "status_supported": capability["status_supported"],
+            "status_ready": capability["status_ready"],
+            "native_delivery_supported": capability["native_delivery_supported"],
+            "agent_delivery_supported": capability["agent_delivery_supported"],
+            "reason": capability["reason"],
+            "capability": capability,
             "note": target.get("note", "") if target and target.get("remote") == name else "",
             "last_used": _last_used(ledger, name, parsed["repo"],
                                     adapter.get("id", "") if adapter else ""),
         })
     identity_out = {key: identity.get(key) for key in ("remote", "url", "explicit")}
+    identity_out["url"] = _redact_url(identity_out.get("url") or "")
     return {"target": target, "remotes": remotes, "identity": identity_out,
             "recommendation": _recommend(root, target, remotes, identity),
             # 面板写回时的 CAS 令牌：与 `--status` 的 `sha256` 同一算法。记录不存在时为 null。
@@ -825,6 +952,38 @@ def _exec_selftest(adapter: dict) -> list:
     return out
 
 
+_REAL_URLOPEN = urllib.request.urlopen
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """只跟随同源重定向：跨协议、跨主机或跨端口都拒绝，避免把认证头带到别处。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old = urllib.parse.urlsplit(req.full_url)
+        new = urllib.parse.urlsplit(newurl)
+        if (new.scheme.lower(), new.hostname, new.port) != (
+                old.scheme.lower(), old.hostname, old.port):
+            raise urllib.error.URLError("拒绝跨源重定向")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_http(request, timeout, restricted=False):
+    """外部适配器走带重定向限制的 opener；内置行为不变，测试替换 urlopen 时沿用替换函数。"""
+    if restricted and urllib.request.urlopen is _REAL_URLOPEN:
+        opener = urllib.request.build_opener(_SameOriginRedirectHandler())
+        return opener.open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def _same_origin(left: str, right: str) -> bool:
+    try:
+        a, b = urllib.parse.urlsplit(str(left or "")), urllib.parse.urlsplit(str(right or ""))
+        return (a.scheme.lower(), a.hostname, a.port) == (
+            b.scheme.lower(), b.hostname, b.port)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def http_check(adapter: dict, pr: dict):
     """执行 YAML 适配器的一次查询 → (state, detail, error)。error 是 {code, message} 或 None。"""
     spec = (adapter.get("spec") or {}).get("check") or {}
@@ -844,6 +1003,9 @@ def http_check(adapter: dict, pr: dict):
     if scheme not in ("http", "https"):
         return "unknown", "", {"code": "E_PLATFORM",
                                "message": f"适配器 URL 只允许 http/https：{scheme or '（无 scheme）'}"}
+    if adapter.get("source") == "external" and scheme != "https":
+        return "unknown", "", {"code": "E_PLATFORM",
+                               "message": "外部 HTTP 适配器只允许 HTTPS check.url"}
     headers = {}
     for key, value in (spec.get("headers") or {}).items():
         headers[str(key)] = _subst(str(value), adapter, repo, number)
@@ -853,8 +1015,13 @@ def http_check(adapter: dict, pr: dict):
     except (TypeError, ValueError):
         timeout = HTTP_TIMEOUT_S
     request = urllib.request.Request(url, headers=headers, method=method)
+    restricted = adapter.get("source") == "external"
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _open_http(request, timeout, restricted=restricted) as response:
+            final_url = getattr(response, "geturl", lambda: url)() or url
+            if restricted and not _same_origin(url, final_url):
+                return "unknown", "", {"code": "E_FETCH",
+                                       "message": "平台请求被重定向到了其他来源，已拒绝"}
             raw = response.read()
     except urllib.error.HTTPError as exc:
         return "unknown", "", {"code": "E_FETCH",
@@ -1208,7 +1375,7 @@ def cmd_set_target(root, args) -> int:
         "remote": remote, "base": base,
         # 无适配器的远端也能选：平台留空，界面显示「无适配器」（设计 5.7）。
         "platform": adapter.get("id", "") if adapter else "",
-        "url": url, "note": str(args.note or ""), "labels": labels,
+        "url": _redact_url(url), "note": str(args.note or ""), "labels": labels,
         "source": "user", "chosen_at": now_iso(),
     }
     data = load_ledger(root)

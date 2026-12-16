@@ -595,6 +595,51 @@ test('创建PR使用本地检测与Agent指令，目标可修改且无需填写�
   assert.equal(calls.filter(c => ['proposal-pr-preview', 'proposal-pr-create', 'proposal-pr-defaults'].includes(c.action)).length, 0)
 })
 
+test('创建PR在选择目标后显示平台能力与缺失原因，仍保留Agent交付入口', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const defaultForm = {
+    ok: true, targetRepo: 'https://gitlab.example.com/team/repo.git', targetRemote: 'company',
+    targetBranch: 'main', sourceRemote: 'fork',
+    remotes: { fork: 'git@example.com:me/repo.git', company: 'https://gitlab.example.com/team/repo.git' },
+    remoteOptions: [
+      { name: 'fork', fetchUrls: ['git@example.com:me/repo.git'], pushUrls: [], branches: [], defaultBranch: '' },
+      { name: 'company', fetchUrls: ['https://gitlab.example.com/team/repo.git'], pushUrls: [], branches: ['main'], defaultBranch: 'main' },
+    ],
+    capabilities: {
+      fork: { platform: '', platform_name: '', status_supported: false, status_ready: false,
+        native_delivery_supported: false, agent_delivery_supported: true,
+        reason: '本机没有对应平台的 PR 适配器', install_hint: '' },
+      company: { platform: 'gitlab', platform_name: 'GitLab', status_supported: true, status_ready: false,
+        native_delivery_supported: false, agent_delivery_supported: true,
+        reason: '缺少命令：glab', install_hint: '安装并登录 glab' },
+    },
+    platforms: [{ id: 'gitlab', name: 'GitLab', hosts: ['gitlab.com'], status_supported: true,
+      status_ready: false, native_delivery_supported: false, agent_delivery_supported: true,
+      reason: '缺少命令：glab', install_hint: '安装并登录 glab' }],
+  }
+  const props = { initialMode: 'detail', initialProposalId: 'P-1', boot: BOOT, proposals: PROPOSALS,
+    rpc: async () => PROPOSALS[0],
+    prep: async (action, payload) => {
+      if (action === 'proposal-pr-agent-defaults') return defaultForm
+      if (action === 'proposal-pr-agent-task') return { ok: true, request: { targetRepo: payload.targetRepo }, instruction: '生成 PR' }
+      return { ok: true, tasks: [], refs: [], results: [] }
+    } }
+  let tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  findRuntimeButton(tree, '创建 PR').props.onClick()
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('GitLab：状态暂不可自动查询（缺少命令：glab）'), text)
+  assert.ok(text.includes('该平台不支持原生 PR 创建，交付使用 Agent 任务'), text)
+  assert.equal(findRuntimeButton(tree, '生成 PR 指令').props.disabled, false)
+  setRuntimeValue(findRuntimeInput(tree, n => n.props['aria-label'] === '目标仓库'),
+    'https://forge.example.invalid/team/repo.git')
+  tree = await runtime.render(plugin.__test.ProposalPanel, props)
+  text = runtimeText(tree)
+  assert.ok(text.includes('状态暂不可自动查询（本机没有对应平台的 PR 适配器）'), text)
+  assert.ok(text.includes('仍可生成 Agent 任务'), text)
+})
+
 test('提案详情派生新提案可留空要求，自动沿用父提案范围', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
@@ -1066,6 +1111,22 @@ test('PR 查询失败保留平台状态并显示最后成功时间，缺失的�
   }] } })
   const text = textOf(tree)
   for (const label of ['Open', 'Draft 状态未知', 'Review：未知', 'CI：未知', 'permission denied', '最后成功查询', '尚未确认']) assert.ok(text.includes(label), label)
+})
+
+test('PR 追踪显示适配器能力与缺失原因，保留链接和历史状态', () => {
+  const { plugin } = loadPlugin()
+  const tree = plugin.__test.PRTracking({ item: { proposalId: 'P', deliveries: [{
+    url: 'https://forge.example.invalid/team/repo/-/merge_requests/1', number: 1,
+    repo: 'team/repo', state: 'open',
+    capability: { platform: 'forge', platform_name: 'Forge', status_supported: true,
+      status_ready: false, native_delivery_supported: false, agent_delivery_supported: true,
+      reason: '未配置 token 环境变量：FORGE_TOKEN',
+      install_hint: '导出只读 token 为 FORGE_TOKEN' },
+    last_error: { code: 'E_NO_AUTH', message: '未配置 token 环境变量：FORGE_TOKEN' },
+  }] } })
+  const text = textOf(tree)
+  for (const label of ['状态查询不可用', '未配置 token 环境变量：FORGE_TOKEN',
+    '导出只读 token 为 FORGE_TOKEN', '链接与历史状态会保留']) assert.ok(text.includes(label), label)
 })
 
 test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出准确说明', () => {

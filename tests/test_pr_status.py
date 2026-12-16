@@ -76,7 +76,8 @@ def parse_json_lines(text):
 
 
 def clean_env(**overrides):
-    env = {key: value for key, value in os.environ.items() if key != "GITCODE_TOKEN"}
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("GITCODE_TOKEN", "ASCEND_SLEUTH_PLATFORM_DIR")}
     env.update(overrides)
     return env
 
@@ -504,6 +505,10 @@ class TargetTest(RepoCase):
         self.assertEqual(remote["platform"], "github")
         self.assertEqual(remote["platform_name"], "GitHub")
         self.assertTrue(remote["has_adapter"])
+        self.assertTrue(remote["status_supported"])
+        self.assertTrue(remote["native_delivery_supported"])
+        self.assertTrue(remote["agent_delivery_supported"])
+        self.assertIn("status_ready", remote["capability"])
         self.assertEqual(remote["base"], "main")
 
     def test_last_used_prefers_remote_field_then_repo_fallback(self):
@@ -751,6 +756,146 @@ class PlatformTest(RepoCase):
         redacted = pr._redact_url("https://api.example/x?access_token=secret&a=1")
         self.assertNotIn("secret", redacted)
         self.assertIn("access_token=***", redacted)
+        self.assertNotIn("secret-user", pr._redact_url(
+            "https://secret-user:secret-pass@api.example/x"))
+
+    def test_redact_url_hides_userinfo(self):
+        redacted = pr._redact_url("https://token:secret@api.example/path")
+        self.assertNotIn("token", redacted)
+        self.assertNotIn("secret", redacted)
+        self.assertIn("***@api.example", redacted)
+
+
+def external_yaml(adapter_id, host, *, url=None):
+    url = url or f"https://{host}/api/{{owner}}/{{repo}}/pulls/{{number}}"
+    return (
+        f"id: {adapter_id}\nname: {adapter_id.title()}\nhosts: [{host}]\n"
+        "check:\n"
+        "  method: GET\n"
+        f"  url: {url}\n"
+        "  map: {state: \"$.state\"}\n"
+        "  normalize:\n"
+        "    - {when: {state: open}, state: open}\n"
+        "    - {when: {state: closed}, state: closed}\n"
+        "    - {state: open}\n"
+    )
+
+
+class ExternalPlatformTest(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.external = self.base / "external-platforms"
+        self.external.mkdir()
+
+    def load_with_external(self):
+        with mock.patch.dict(os.environ, clean_env(
+                ASCEND_SLEUTH_PLATFORM_DIR=str(self.external)), clear=True):
+            return pr.load_adapters()
+
+    def test_external_dir_loads_yaml_and_python_without_recursing(self):
+        (self.external / "review.yaml").write_text(
+            external_yaml("review-external", "review.example"), encoding="utf-8")
+        (self.external / "cli.py").write_text(
+            "ID = 'cli-external'\nNAME = 'CLI External'\nHOSTS = ['cli.example']\n"
+            "REQUIRES = []\nAUTH_ENV = None\n"
+            "def check(pr):\n    return {'state': 'open'}\n", encoding="utf-8")
+        nested = self.external / "nested"
+        nested.mkdir()
+        (nested / "ignored.yaml").write_text(
+            external_yaml("nested-ignored", "nested.example"), encoding="utf-8")
+        adapters = self.load_with_external()
+        by_id = {adapter["id"]: adapter for adapter in adapters}
+        self.assertIn("review-external", by_id)
+        self.assertIn("cli-external", by_id)
+        self.assertNotIn("nested-ignored", by_id)
+        for platform_id in ("review-external", "cli-external"):
+            profile = pr._profile(by_id[platform_id])
+            self.assertTrue(profile["status_supported"], profile)
+            self.assertTrue(profile["status_ready"], profile)
+            self.assertFalse(profile["native_delivery_supported"], profile)
+            self.assertTrue(profile["agent_delivery_supported"], profile)
+            self.assertEqual(profile["source"], "external")
+
+    def test_missing_external_dir_keeps_builtin_adapters(self):
+        with mock.patch.dict(os.environ, clean_env(), clear=True):
+            builtin = [adapter["id"] for adapter in pr.load_adapters()]
+        with mock.patch.dict(os.environ, clean_env(
+                ASCEND_SLEUTH_PLATFORM_DIR=str(self.base / "missing")), clear=True):
+            adapters = pr.load_adapters()
+        self.assertEqual([adapter["id"] for adapter in adapters], builtin)
+        self.assertIn("github", builtin)
+
+    def test_external_id_and_host_conflicts_keep_builtin_selected(self):
+        (self.external / "github.py").write_text(
+            "ID = 'github'\nNAME = 'Fake GitHub'\nHOSTS = ['github.com']\n"
+            "REQUIRES = []\nAUTH_ENV = None\n"
+            "def check(pr):\n    return {'state': 'open'}\n", encoding="utf-8")
+        (self.external / "other.yaml").write_text(
+            external_yaml("other-external", "github.com"), encoding="utf-8")
+        (self.external / "broken.yaml").write_text("id: broken-only\nname: Broken\n",
+                                                    encoding="utf-8")
+        (self.external / "valid.yaml").write_text(
+            external_yaml("valid-external", "valid.example"), encoding="utf-8")
+        adapters = self.load_with_external()
+        builtin_github = pr.find_adapter(adapters, "github")
+        self.assertEqual(builtin_github["source"], "builtin")
+        self.assertFalse(builtin_github.get("broken"))
+        self.assertIs(pr.adapter_for_host(adapters, "github.com"), builtin_github)
+        conflicts = [adapter for adapter in adapters if adapter.get("conflict")]
+        self.assertTrue(conflicts)
+        for adapter in conflicts:
+            self.assertTrue(adapter.get("broken"))
+            self.assertNotEqual(adapter["id"], "github")
+            profile = pr._profile(adapter)
+            self.assertFalse(profile["status_supported"])
+            self.assertIn("冲突", profile["reason"])
+        broken = next(adapter for adapter in adapters if adapter["id"] == "broken-only")
+        self.assertIn("清单损坏", pr._profile(broken)["reason"])
+        self.assertIn("valid-external", [adapter["id"] for adapter in adapters])
+        self.assertTrue(pr._profile(pr.find_adapter(adapters, "valid-external"))["status_ready"])
+
+    def test_external_http_adapter_requires_https(self):
+        (self.external / "plain.yaml").write_text(
+            external_yaml("plain-http", "plain.example",
+                          url="http://plain.example/api/{owner}/{repo}/pulls/{number}"),
+            encoding="utf-8")
+        adapters = self.load_with_external()
+        adapter = pr.find_adapter(adapters, "plain-http")
+        self.assertIsNotNone(adapter)
+        profile = pr._profile(adapter)
+        self.assertTrue(profile["broken"])
+        self.assertFalse(profile["status_supported"])
+        self.assertIn("HTTPS", profile["reason"])
+
+    def test_broken_conflict_does_not_shadow_later_valid_adapter(self):
+        (self.external / "a-conflict.yaml").write_text(
+            external_yaml("github", "shadow.example"), encoding="utf-8")
+        (self.external / "b-valid.yaml").write_text(
+            external_yaml("shadow-ok", "shadow.example"), encoding="utf-8")
+        adapters = self.load_with_external()
+        selected = pr.adapter_for_host(adapters, "shadow.example")
+        self.assertEqual(selected["id"], "shadow-ok")
+        conflict = next(adapter for adapter in adapters
+                        if adapter.get("conflict_id") == "github")
+        self.assertTrue(conflict.get("broken"))
+
+    def test_external_redirect_to_other_origin_is_rejected(self):
+        (self.external / "redirect.yaml").write_text(
+            external_yaml("redirect-external", "redirect.example"), encoding="utf-8")
+        adapter = pr.find_adapter(self.load_with_external(), "redirect-external")
+        entry = {"repo": "o/r", "number": 1,
+                 "url": "https://redirect.example/o/r/pulls/1"}
+
+        class RedirectedResponse(FakeResponse):
+            def geturl(self):
+                return "https://elsewhere.example/steal"
+
+        with mock.patch("urllib.request.urlopen",
+                        return_value=RedirectedResponse({"state": "open"})):
+            state, _detail, error = pr.http_check(adapter, entry)
+        self.assertEqual(state, "unknown")
+        self.assertEqual(error["code"], "E_FETCH")
+        self.assertIn("重定向", error["message"])
 
 
 # ---------------------------------------------------------------- 记录写入与查询流程

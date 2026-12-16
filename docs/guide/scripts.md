@@ -66,6 +66,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | `SLEUTH_RSI_STORE_BACKEND` / `SLEUTH_RSI_STORE_PATH` | 实验事件存储后端与路径覆盖 | `evolve/store/config.py` |
 | `ASCEND_SLEUTH_DEPLOYMENT` | 部署标识（指标/条目使用记录/现场读数分组）；缺省取用户配置 `deployment-id`，旧 `.local/deployment-id` 只读并迁移 | `entry_activity.py`、`metrics_field.py` |
 | `ASCEND_SLEUTH_CONFIG_DIR` | 覆盖用户配置目录（默认 `~/.config` / `%APPDATA%`），测试或多身份时用 | `entry_activity.py` |
+| `ASCEND_SLEUTH_PLATFORM_DIR` | 仓库外平台适配器的绝对目录（只读第一层 YAML/Python 文件）；与内置项冲突时保留内置项并标记冲突项 | `_pr_status.py` |
 | `DSH_HOME` / `XDG_DATA_HOME` / `APPDATA` | DSH 会话与平台数据目录 | `harness_usage.py`、`trace_entry_activity.py` |
 
 ## 6 没有自动测试的脚本

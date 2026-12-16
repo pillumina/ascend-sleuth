@@ -1816,6 +1816,81 @@ window.__ModuleLoader__.load({
       return original === actual ? '尚未实验验证' : '新基线尚未重新验证'
     }
 
+    function remoteHost(value) {
+      const text = String(value || '').trim()
+      if (!text) return ''
+      let rest = text
+      const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.exec(text)
+      if (scheme) {
+        rest = text.slice(scheme[0].length)
+      } else {
+        const scp = /^[^@/]+@([^:/]+):/.exec(text)
+        if (scp) return scp[1].toLowerCase()
+        if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(text)) return 'github.com'
+        return ''
+      }
+      const authority = rest.split('/')[0]
+      const hostPart = authority.includes('@') ? authority.slice(authority.lastIndexOf('@') + 1) : authority
+      return hostPart.replace(/^\[([^\]]+)\].*$/, '$1').replace(/:\d+$/, '').toLowerCase()
+    }
+
+    function capabilityForUrl(profiles, url) {
+      const host = remoteHost(url)
+      if (!host || !Array.isArray(profiles)) return null
+      const matchesHost = function (item) {
+        return (item.hosts || []).some(function (value) { return String(value).toLowerCase() === host })
+      }
+      const profile = profiles.find(function (item) { return !item.broken && matchesHost(item) })
+        || profiles.find(matchesHost)
+      if (!profile) return {
+        platform: '', platform_name: '', status_supported: false, status_ready: false,
+        native_delivery_supported: false, agent_delivery_supported: true,
+        reason: '本机没有对应平台的 PR 适配器', install_hint: '',
+      }
+      return {
+        platform: profile.id || '', platform_name: profile.name || '',
+        status_supported: !!profile.status_supported, status_ready: !!profile.status_ready,
+        native_delivery_supported: !!profile.native_delivery_supported,
+        agent_delivery_supported: profile.agent_delivery_supported !== false,
+        reason: profile.reason || '', install_hint: profile.install_hint || '',
+      }
+    }
+
+    function targetCapability(form) {
+      if (!form) return null
+      if (form.targetRemote && form.capabilities && form.capabilities[form.targetRemote]) {
+        return form.capabilities[form.targetRemote]
+      }
+      const url = form.targetRemote && form.remotes ? form.remotes[form.targetRemote] : form.targetRepo
+      return capabilityForUrl(form.platforms, url)
+    }
+
+    function capabilityText(capability) {
+      if (!capability) return ''
+      const label = capability.platform_name || capability.platform || ''
+      const prefix = label ? label + '：' : ''
+      let text = capability.status_ready
+        ? prefix + '状态可自动查询。'
+        : prefix + '状态暂不可自动查询（' + (capability.reason || '条件未就绪') + '）。'
+      if (!capability.native_delivery_supported) {
+        text += '该平台不支持原生 PR 创建，交付使用 Agent 任务。'
+      } else {
+        text += '原生 PR 创建仅保留给已有兼容接口，本页面使用 Agent 任务。'
+      }
+      if (!capability.status_ready) {
+        text += '仍可生成 Agent 任务；创建后登记链接，条件就绪后再刷新状态。'
+      }
+      return text
+    }
+
+    function trackingCapabilityHint(item) {
+      const capability = item && item.capability
+      if (!capability || capability.status_ready) return ''
+      let text = '状态查询不可用：' + (capability.reason || '本机条件未就绪') + '。'
+      if (capability.install_hint) text += capability.install_hint + '。'
+      return text + '链接与历史状态会保留；可打开链接人工确认，部署侧补好条件后再刷新。'
+    }
+
     function PRTracking(props) {
       const [history, setHistory] = React.useState(props.item.deliveries || [])
       const [busy, setBusy] = React.useState(false)
@@ -1837,6 +1912,7 @@ window.__ModuleLoader__.load({
         history.map(function (item) {
           const confirmed = item.match === true || item.match === false
           const validation = confirmed ? deliveryValidationText(item) || '原实验结论仍适用' : '修改一致性与验证适用性尚未确认'
+          const capabilityHint = trackingCapabilityHint(item)
           return h('article', { key: item.url, class: 'rsi-fold' },
             h('div', { class: 'rsi-row' },
               h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, (item.title || 'PR') + ' #' + item.number),
@@ -1845,6 +1921,7 @@ window.__ModuleLoader__.load({
               h('button', { class: 'rsi-btn', disabled: busy, onClick: function () { refresh(item.pr_key) } }, '刷新此 PR')),
             h('p', { class: 'rsi-meta' }, 'Review：' + (item.review || '未知') + ' · CI：' + ({ success: '通过', failure: '失败', pending: '进行中', none: '无检查' }[item.ci] || '未知')),
             h('p', { class: 'rsi-hint' }, validation),
+            capabilityHint ? h('p', { class: 'rsi-hint' }, capabilityHint) : null,
             item.last_error ? h(ErrorBox, { message: '查询失败：' + (item.last_error.message || item.last_error.code) + '；最后成功查询：' + formatAt(item.last_success_at) }) : null,
             item.artifact_error || item.assessment_error ? h(ErrorBox, { message: item.artifact_error || item.assessment_error }) : null,
             h('details', null, h('summary', null, '版本与关联详情'),
@@ -1888,6 +1965,7 @@ window.__ModuleLoader__.load({
         return { name: name, fetchUrls: [form.remotes[name]], pushUrls: [], branches: [], defaultBranch: '' }
       })) || []
       const targetRemote = form && remoteOptions.find(function (item) { return item.name === form.targetRemote })
+      const capability = targetCapability(form)
       return h('div', null,
         h('div', { class: 'rsi-row' },
           h('button', { class: 'rsi-btn rsi-primary', onClick: props.onVerify }, '验证提案'),
@@ -1899,6 +1977,7 @@ window.__ModuleLoader__.load({
           h('h3', null, '让 Agent 创建 PR'),
           form.root ? h('p', { class: 'rsi-meta' }, '检测仓库：' + form.root + ' · 当前分支：' + (form.currentBranch || 'detached HEAD')) : null,
           h('p', null, form.detection),
+          capabilityText(capability) ? h('p', { class: 'rsi-hint' }, capabilityText(capability)) : null,
           h('p', { class: 'rsi-hint' }, '核对目标后生成指令。Agent 会检查目标基线、认证和已有 PR，并根据真实改动自动撰写标题与正文；此页面不会直接调用 GitHub。'),
           h('div', { class: 'rsi-form-grid' },
             h(Field, { label: '目标远端', hint: '列出当前仓库的全部远端；也可以选择自定义地址。' },
@@ -2098,11 +2177,12 @@ window.__ModuleLoader__.load({
 
       function compare() {
         if (!selectedId || !selectedEventId || compareWith === 'baseline') return
+        const selectedRef = mainRefs.find(function (ref) { return ref.id === compareWith })
         setBusy('compare')
         setError('')
         setCompareResult(null)
         props.prep('proposal-compare', { proposalId: selectedId, eventA: selectedEventId, eventB: compareWith,
-          target: ['local-main', 'remote-main', 'upstream-main'].indexOf(compareWith) >= 0 ? compareWith : undefined }).then(function (data) {
+          target: selectedRef ? compareWith : undefined }).then(function (data) {
           setCompareResult(data)
           if (!data || data.ok === false) setError(errorText(data, '比较失败'))
         }).catch(function (failure) { setError(String(failure.message || failure)) })
@@ -2249,7 +2329,7 @@ window.__ModuleLoader__.load({
               h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'compare', onClick: compare },
                 busy === 'compare' ? '正在比较…' : '查看对比'),
               h('span', { class: 'rsi-hint' }, '比较完整候选文件状态，不会修改提案或当前检出。'),
-              ['remote-main', 'upstream-main'].indexOf(compareWith) >= 0 ? h('button', { class: 'rsi-btn', disabled: busy === 'fetch', onClick: function () {
+              mainRefs.some(function (ref) { return ref.id === compareWith && ref.remote }) ? h('button', { class: 'rsi-btn', disabled: busy === 'fetch', onClick: function () {
                 setBusy('fetch'); props.prep('proposal-refresh-main', { target: compareWith }).then(function (data) {
                   if (!data || !data.ok) throw new Error(errorText(data, '刷新失败')); setMainRefs(data.refs); setCompareResult(null)
                 }).catch(function (e) { setError(String(e.message || e)) }).finally(function () { setBusy('') })
