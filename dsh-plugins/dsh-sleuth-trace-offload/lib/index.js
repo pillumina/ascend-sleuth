@@ -348,6 +348,7 @@ export function apply(ctx, pluginConfig = {}) {
         st.reportBasisSeq = res.report_basis_seq
         stats.totalReports += 1
         stats.lastResult = `报告已生成：${st.traceFile.replace(/\.yaml$/, '.report.md')}`
+        stats.lastError = ''
         success = true
         break
       } catch (err) {
@@ -434,6 +435,7 @@ export function apply(ctx, pluginConfig = {}) {
     stats.totalSynced += 1
     stats.lastSyncAt = new Date().toISOString()
     stats.lastResult = `${res.created ? '新建' : '更新'} ${res.filename}（当前步骤 ${res.current_step ?? 0}）`
+    stats.lastError = ''
     await maybeStartReport(st, allowReport)
   }
 
@@ -588,6 +590,7 @@ export function apply(ctx, pluginConfig = {}) {
           currentSeq: st.lastSeq,
           pendingEvents: 0,
           traceFile: st.traceFile,
+          currentStep: st.lastSummary ? st.lastSummary.current_step : null,
           isDiagnose: st.isDiagnose,
           status: st.status,
           consecutiveFailures: st.consecutiveFailures,

@@ -95,14 +95,16 @@ window.__ModuleLoader__.load({
       .to-adv>.to-grid{margin-top:2px;padding-bottom:4px}
       .to-adv>.to-card{background:var(--to-bg)}
       .to-adv>.to-empty{color:var(--to-mut);font-size:12.5px;padding:0 0 12px}
+      .to-debug{margin-top:12px;background:var(--to-bg)}
+      .to-debug>.to-debug-body{padding:0 0 10px}
+      .to-debug>.to-debug-body>.to-hint{margin-top:0;margin-bottom:8px}
     `
 
-    const STATUS_LABELS = {
-      idle: '空闲',
-      running: '同步中',
-      interrupted: '已中断',
-      failed: '失败',
+    const SESSION_STATUS_LABELS = {
+      running: '写入中',
+      failed: '写入失败',
       paused: '已暂停',
+      interrupted: '已中断',
     }
 
     const CAPABILITY_LABELS = {
@@ -139,6 +141,22 @@ window.__ModuleLoader__.load({
       if (!iso) return ''
       const idx = iso.indexOf('T')
       return idx >= 0 ? iso.slice(idx + 1, idx + 9) : iso
+    }
+
+    function formatWhen(iso) {
+      if (!iso) return ''
+      const d = new Date(iso)
+      if (Number.isNaN(d.getTime())) return String(iso)
+      const pad = (n) => String(n).padStart(2, '0')
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+
+    function sessionState(s) {
+      if (s && s.status && SESSION_STATUS_LABELS[s.status]) {
+        return { tone: s.status, label: SESSION_STATUS_LABELS[s.status] }
+      }
+      if (s && s.traceFile) return { tone: 'idle', label: '已写入' }
+      return { tone: 'pending', label: '尚未写入' }
     }
 
     function Panel(props) {
@@ -206,8 +224,8 @@ window.__ModuleLoader__.load({
           const upToDateCount = Array.isArray(res.alreadyUpToDate) ? res.alreadyUpToDate.length : 0
           setNotice(
             queuedCount > 0
-              ? `已触发 ${queuedCount} 个会话同步`
-              : (upToDateCount > 0 ? '所有会话均已同步到最新进度' : '当前没有需要同步的会话'),
+              ? `已触发 ${queuedCount} 个会话的 Trace 写入`
+              : (upToDateCount > 0 ? '所有诊断会话的 Trace 均已是最新' : '当前没有需要写入 Trace 的诊断会话'),
           )
           setTimeout(() => setNotice(''), 2500)
           load()
@@ -246,6 +264,7 @@ window.__ModuleLoader__.load({
       const caps = (status && status.capabilities) || {}
       const stats = (status && status.stats) || {}
       const sessions = (status && Array.isArray(status.sessions)) ? status.sessions : []
+      const diagnosisSessions = sessions.filter((s) => s && s.isDiagnose)
       const activityLog = (status && Array.isArray(status.activityLog)) ? status.activityLog : []
       const dirty = Boolean(baseline) && JSON.stringify(draft) !== JSON.stringify(baseline)
 
@@ -330,60 +349,54 @@ window.__ModuleLoader__.load({
           error ? h('div', { className: 'to-err' }, error) : null,
         ),
         h('details', { className: 'to-adv' },
-          h('summary', null, '运行状态与活动日志'),
+          h('summary', null, '运行状态'),
           h('div', { className: 'to-card' },
             h('div', { className: 'to-card-hd' },
-              h('span', null, '依赖服务与运行统计'),
+              h('span', null, '运行概况'),
               h('span', { className: 'to-sub' }, '每 3 秒刷新'),
             ),
-            h('div', null,
-              ['sessions', 'agents', 'subagents', 'systemPrompt', 'webServer'].map((k) =>
-                h('span', { key: k, className: 'to-pill', 'data-ok': caps[k] ? '1' : '0' },
-                  (CAPABILITY_LABELS[k] || k) + '：' + (caps[k] ? '就绪' : '缺失'),
-                ),
-              ),
-            ),
-            h('div', { className: 'to-meta' },
-              '当前仓库：' + ((status && status.mainRoot) || '未识别') + ' ｜ 报告生成中：' + (stats.activeJobs || 0) + ' ｜ 同步成功：' + (stats.totalSynced || 0) + ' ｜ 失败：' + (stats.totalFailed || 0),
-            ),
-            stats.lastResult ? h('div', { className: 'to-meta' }, '最近结果：' + stats.lastResult + '（' + stats.lastSyncAt + '）') : null,
+            h('div', { className: 'to-meta' }, '当前仓库：' + ((status && status.mainRoot) || '未识别')),
+            stats.lastSyncAt
+              ? h('div', { className: 'to-meta' }, '最近结果：' + stats.lastResult + '（' + formatWhen(stats.lastSyncAt) + '）')
+              : h('div', { className: 'to-meta' }, '还没有写入过 Trace。'),
             stats.lastError ? h('div', { className: 'to-err' }, '最近错误：' + stats.lastError) : null,
           ),
-          sessions.length > 0 ? h('div', { className: 'to-card' },
+          diagnosisSessions.length > 0 ? h('div', { className: 'to-card' },
             h('div', { className: 'to-card-hd' },
-              h('span', null, '会话同步进度（' + sessions.length + '）'),
+              h('span', null, '诊断会话（' + diagnosisSessions.length + '）'),
+              h('span', { className: 'to-sub' }, '自动写入，也可手动写入'),
             ),
             h('div', { className: 'to-list' },
-              sessions.map((s) =>
-                h('div', { key: s.sessionId, className: 'to-item' },
+              diagnosisSessions.map((s) => {
+                const state = sessionState(s)
+                const retry = s.status === 'paused' || s.status === 'failed' || s.status === 'interrupted'
+                return h('div', { key: s.sessionId, className: 'to-item' },
                   h('div', { className: 'to-item-top' },
                     h('div', { className: 'to-item-left' },
-                      h('span', { className: 'to-badge', 'data-st': s.status || 'idle' }, STATUS_LABELS[s.status] || s.status || '空闲'),
+                      h('span', { className: 'to-badge', 'data-st': state.tone }, state.label),
+                      h('span', { className: 'to-sub' }, '会话'),
                       h('span', { className: 'to-mono', title: s.sessionId }, s.sessionId.replace(/^session-/, '').slice(0, 12)),
-                      h('span', { className: 'to-sub' }, s.active ? '活动会话' : '历史会话'),
                     ),
-                    s.active && s.status !== 'running' ? h('button', {
+                    s.active !== false && s.status !== 'running' ? h('button', {
+                      type: 'button',
                       className: 'to-btn to-btn-sm',
                       disabled: busy || !draft.enabled,
                       onClick: () => triggerSync(s.sessionId),
-                    }, s.status === 'paused' || s.status === 'failed' || s.status === 'interrupted' ? '重试' : '立即同步') : null,
+                    }, retry ? '重试写入' : '立即写入') : null,
                   ),
-                  h('div', { className: 'to-meta' },
-                    '进度：' + s.lastSyncedSeq + ' / ' + (s.currentSeq != null ? s.currentSeq : '未知'),
-                    s.pendingEvents > 0 ? '（待同步 ' + s.pendingEvents + '）' : '',
-                    s.consecutiveFailures > 0 ? ' ｜ 连续失败：' + s.consecutiveFailures : '',
-                    s.traceFile ? ' ｜ Trace 文件：' + s.traceFile : '',
-                  ),
-                  s.lastResult ? h('div', { className: 'to-meta' }, '最近同步：' + s.lastResult) : null,
-                  s.lastSkipReason && s.lastSkipReason !== s.lastError ? h('div', { className: 'to-meta' }, '最近跳过：' + s.lastSkipReason) : null,
-                  s.lastError ? h('div', { className: 'to-err' }, '状态说明：' + s.lastError) : null,
-                ),
-              ),
+                  s.traceFile ? h('div', { className: 'to-meta' },
+                    'Trace 文件：' + s.traceFile + (s.currentStep != null ? '（当前步骤 ' + s.currentStep + '）' : ''),
+                  ) : null,
+                  s.traceFile && s.updatedAt ? h('div', { className: 'to-meta' }, '最近写入：' + formatWhen(s.updatedAt)) : null,
+                  s.lastSkipReason && s.lastSkipReason !== s.lastError ? h('div', { className: 'to-meta' }, '未写入原因：' + s.lastSkipReason) : null,
+                  s.lastError ? h('div', { className: 'to-err' }, '写入失败原因：' + s.lastError) : null,
+                )
+              }),
             ),
           ) : null,
           activityLog.length > 0 ? h('div', { className: 'to-card' },
             h('div', { className: 'to-card-hd' },
-              h('span', null, '近期活动日志（' + activityLog.length + '）'),
+              h('span', null, '最近活动（' + activityLog.length + '）'),
             ),
             h('div', { className: 'to-log' },
               activityLog.map((item, idx) =>
@@ -395,7 +408,26 @@ window.__ModuleLoader__.load({
               ),
             ),
           ) : null,
-          sessions.length === 0 && activityLog.length === 0 ? h('div', { className: 'to-empty' }, '暂无运行记录。') : null,
+          diagnosisSessions.length === 0 && activityLog.length === 0
+            ? h('div', { className: 'to-empty' }, '还没有诊断会话记录。开启 Async Trace 后开始诊断，这里会显示对应会话的 Trace 写入状态。')
+            : null,
+          h('details', { className: 'to-adv to-debug' },
+            h('summary', null, '排障信息'),
+            h('div', { className: 'to-debug-body' },
+              h('div', { className: 'to-hint' }, '以下是 Async Trace 依赖的 DSH 能力；全部显示「就绪」时无需处理。'),
+              h('div', null,
+                ['sessions', 'agents', 'subagents', 'systemPrompt', 'webServer'].map((k) =>
+                  h('span', { key: k, className: 'to-pill', 'data-ok': caps[k] ? '1' : '0' },
+                    (CAPABILITY_LABELS[k] || k) + '：' + (caps[k] ? '就绪' : '缺失'),
+                  ),
+                ),
+              ),
+              h('div', { className: 'to-meta' },
+                '已读取会话事件 ' + (stats.eventsSeen || 0) + ' 条，识别诊断会话 ' + (stats.diagnoseMatched || 0) + ' 个，报告生成中 ' + (stats.activeJobs || 0) + ' 个；' +
+                '累计写入成功 ' + (stats.totalSynced || 0) + ' 次，失败 ' + (stats.totalFailed || 0) + ' 次。',
+              ),
+            ),
+          ),
         ),
       ]
 
