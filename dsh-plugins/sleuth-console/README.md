@@ -1,4 +1,4 @@
-# sleuth-console —— 整页「Ascend Sleuth」（常驻包里的第三个源文件）
+# sleuth-console —— 整页「Ascend Sleuth」与统一设置页
 
 > **跨面板契约不在本文件维护**：颜色角色、字号行高、文案规范、只读边界与依赖缺失时的退化口径，
 > 统一见 [../README.md](../README.md)（`dsh-plugins/README.md`）。本文件只写这一页的形式与装配。
@@ -45,6 +45,16 @@ if (typeof SLEUTH_VIEWS !== 'undefined' && SLEUTH_VIEWS !== null) {
 于是面板照旧注册 tab，本页的 apply 直接安静退出（不注册 `main`，也不报错）。两条路的界面形态因此
 不同，但视图组件是同一份。
 
+
+## 统一设置页（`settings-client.js`）
+
+dsh-sleuth-panels 的 client 产物里还有第四个源文件 `settings-client.js`：它在设置页注册唯一的顶层项 **Ascend Sleuth**，页内两个页签：
+
+- **vllm-kb**：由 dsh-sleuth-vllm-kb 的 client 注册进子 slot `ascend-sleuth.settings.vllm-kb`；
+- **Async Trace**：由 dsh-sleuth-trace-offload 的 client 注册进子 slot `ascend-sleuth.settings.async-trace`。
+
+两个子插件先注册各自的 `settings.section` 兜底入口；看到聚合页声明的子 slot 后撤销兜底，只贡献页签内容。聚合页卸载时子插件恢复自己的兜底入口；只装其中一个插件时，另一个页签不显示。切换页签不卸载面板，未保存的编辑不会丢。`settings-ui-smoke.mjs` 覆盖这些生命周期与页签状态。
+
 ## 图标
 
 `icon.svg` 是设计源，`console-client.js` 里内联同一组几何数据（方框 + 读数折线，两笔都用
@@ -65,4 +75,5 @@ if (typeof SLEUTH_VIEWS !== 'undefined' && SLEUTH_VIEWS !== null) {
   同 id、默认子页与切换各渲染出对应内容、视图缺失时有说明、图标与 `icon.svg` 同形。
 - `node scripts/check_panel_bundle.js`：产物里三个注册面齐、会话里只剩一个 tab、三个界面首屏各发出
   一条 RPC。
-- `node scripts/build_panel_bundle.js --check`：`lib/` 与三个源文件一致。
+- `node dsh-plugins/dsh-sleuth-panels/test/settings-ui-smoke.mjs`：统一设置页的两个页签、单插件兜底、聚合页卸载恢复。
+- `node scripts/build_panel_bundle.js --check`：`lib/` 与源文件一致。
