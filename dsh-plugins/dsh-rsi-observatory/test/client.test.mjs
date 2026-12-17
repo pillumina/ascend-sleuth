@@ -315,10 +315,10 @@ test('模块形态与三个注册面', () => {
   dispose()
 })
 
-test('顶部只有五个 Tab，没有首页', () => {
+test('一级入口按实验、提案、分析和资源组织', () => {
   const { plugin } = loadPlugin()
   const labels = plugin.__test.TABS.map((item) => item.label)
-  assert.equal(JSON.stringify(labels), JSON.stringify(['探索实验', '归因分析', '提案管理', '验证实验', '资源管理']))
+  assert.equal(JSON.stringify(labels), JSON.stringify(['实验', '提案与交付', '分析', '资源']))
   const text = visibleTextOf(panel('Page', { sessionId: '' }))
   for (const label of labels) assert.ok(text.includes(label), label)
   assert.ok(!text.includes('开始页'))
@@ -1644,7 +1644,7 @@ test('Page 把归因建议送入探索表单并保留归因绑定', async () => 
   }
   const { plugin } = loadPlugin(services, runtime.React)
   let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
-  findRuntimeButton(tree, '归因分析').props.onClick()
+  findRuntimeButton(tree, 'Trace 归因').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
   assert.ok(runtimeText(tree).includes('按建议创建探索实验'))
   findRuntimeButton(tree, '按建议创建探索实验').props.onClick()
@@ -1751,7 +1751,7 @@ test('Page 在归因绑定准备失败时留在归因分析并显示原因', asy
   }
   const { plugin } = loadPlugin(services, runtime.React)
   let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
-  findRuntimeButton(tree, '归因分析').props.onClick()
+  findRuntimeButton(tree, 'Trace 归因').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
   findRuntimeButton(tree, '按建议创建探索实验').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
@@ -1827,7 +1827,7 @@ test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出
   const item = PROPOSALS[0]
   const React = { ...makeReact(), useState(value) {
     const slot = index++
-    const overrides = { 0: 'detail', 5: item.proposalId, 6: 'E-2', 10: item }
+    const overrides = { 0: 'detail', 8: item.proposalId, 9: 'E-2', 13: item }
     return [Object.hasOwn(overrides, slot) ? overrides[slot] : value, next => writes.push([slot, next])]
   } }
   const { plugin } = loadPlugin({}, React)
@@ -1842,7 +1842,7 @@ test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出
   walk(tree)
   assert.ok(tracking)
   tracking.props.onOpenProposal(item.proposalId)
-  assert.ok(!writes.some(([slot, value]) => slot === 6 && value === ''))
+  assert.ok(!writes.some(([slot, value]) => slot === 9 && value === ''))
   const empty = plugin.__test.ProposalList({ proposals: [], emptyText: '没有符合所选 PR 状态的提案。' })
   assert.ok(textOf(empty).includes('没有符合所选 PR 状态'))
 })

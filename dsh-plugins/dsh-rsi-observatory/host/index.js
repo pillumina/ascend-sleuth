@@ -29,7 +29,7 @@ const PREP_ACTIONS = new Set([
   'proposal-compare', 'proposal-task', 'proposal-tasks', 'proposal-import',
   'proposal-export', 'proposal-delivery', 'proposal-prs',
   'proposal-refs', 'proposal-refresh-main', 'proposal-pr-defaults', 'proposal-pr-preview', 'proposal-pr-create',
-  'proposal-batch-preview',
+  'proposal-batch-preview', 'proposal-batch-validate', 'proposal-batch-prepare', 'proposal-batch-create',
   'validation-package', 'validation-packages', 'validation-package-load',
   'config-render',
   'scenario-files',

@@ -3491,7 +3491,7 @@ def _delivery_action(root, base, payload, action):
     from evolve import proposal_delivery as delivery
     from evolve.proposal_engine import proposal_from_record
     try:
-        if action == "batch-preview":
+        if action in ("batch-preview", "batch-validate", "batch-prepare", "batch-create"):
             selected = payload.get("items")
             if not isinstance(selected, list) or len(selected) < 2:
                 return {"ok": False, "errors": ["请至少选择两个提案版本"]}
@@ -3504,9 +3504,32 @@ def _delivery_action(root, base, payload, action):
                     return {"ok": False, "errors": ["所选版本没有固定补丁"]}
                 proposals.append(proposal_from_record(record))
             revision = str(payload.get("targetSha") or "").strip()
-            if not revision:
+            if action in ("batch-preview", "batch-validate") and not revision:
                 return {"ok": False, "errors": ["请选择目标 Commit"]}
-            return delivery.preview_batch(root, proposals, revision)
+            if action == "batch-preview":
+                return delivery.preview_batch(root, proposals, revision)
+            if action == "batch-prepare":
+                run_id = str(payload.get("validationId") or "")
+                if not NAME_RE.match(run_id):
+                    return {"ok": False, "errors": ["组合验证 id 不合法"]}
+                validation_path = base / "workspace" / "batches" / run_id / "batch-validation.json"
+                return delivery.prepare_batch_delivery(root, base, proposals, validation_path, payload)
+            if action == "batch-create":
+                return delivery.create_batch_delivery(root, base, proposals, payload)
+            paths, _, _, errors = _resolve_validation_samples(root, base, payload.get("samples"))
+            if errors:
+                return {"ok": False, "errors": errors}
+            from evolve.cli.common import policy_for
+            from evolve.stage_runner import load_argv
+            policy = policy_for(SimpleNamespace(root=str(root),
+                policy=str(payload.get("policy") or "") or None))
+            run_id = str(payload.get("id") or "")
+            if not NAME_RE.match(run_id):
+                return {"ok": False, "errors": ["组合验证 id 不合法"]}
+            output = base / "workspace" / "batches" / run_id
+            return delivery.validate_batch(root, proposals, revision, paths, output,
+                policy, load_argv(str(payload.get("runner") or "")),
+                Path(str(payload.get("judge") or "")))
         if action == "refs":
             return {"ok": True, "refs": delivery.main_refs(root, base)}
         if action == "refresh":
@@ -4094,6 +4117,9 @@ ACTIONS = {
     "proposal-pr-defaults": lambda r, b, p: _delivery_action(r, b, p, "defaults"),
     "proposal-pr-preview": lambda r, b, p: _delivery_action(r, b, p, "preview"),
     "proposal-batch-preview": lambda r, b, p: _delivery_action(r, b, p, "batch-preview"),
+    "proposal-batch-validate": lambda r, b, p: _delivery_action(r, b, p, "batch-validate"),
+    "proposal-batch-prepare": lambda r, b, p: _delivery_action(r, b, p, "batch-prepare"),
+    "proposal-batch-create": lambda r, b, p: _delivery_action(r, b, p, "batch-create"),
     "proposal-pr-create": lambda r, b, p: _delivery_action(r, b, p, "create"),
     "proposal-task": action_proposal_task,
     "proposal-tasks": action_proposal_tasks,

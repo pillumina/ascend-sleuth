@@ -19,11 +19,10 @@ window.__ModuleLoader__.load({
     const PANEL_LABEL = '实验台'
 
     const TABS = [
-      { id: 'explore', label: '探索实验', tip: '配置并生成可保存、恢复、复用的探索执行包；产出的记录带短名和唯一 ID。' },
-      { id: 'attribution', label: '归因分析', tip: '从至少一条诊断 Trace 生成归因任务，交给 Agent 产出结构化 JSON；这里只读历史结果。' },
-      { id: 'proposal', label: '提案管理', tip: '查看提案与记录的版本、比较改动、读详情；也可以生成新的提案任务。' },
-      { id: 'validation', label: '验证实验', tip: '从已有提案生成验证执行包；查看实验记录、详情与对比，并在对比内做帕累托分析。' },
-      { id: 'resources', label: '资源管理', tip: '样本、算法与本地执行包；只读清单与复用入口。' },
+      { id: 'experiments', label: '实验', tip: '新建、运行和复核实验' },
+      { id: 'proposal', label: '提案与交付', tip: '查看、组合和交付固定版本的提案' },
+      { id: 'analysis', label: '分析', tip: '跨实验比较和帕累托分析' },
+      { id: 'resources', label: '资源', tip: '样本、算法与本地执行包' },
     ]
 
     const PAGE_SIZE = 10
@@ -2565,6 +2564,9 @@ window.__ModuleLoader__.load({
       const [batchItems, setBatchItems] = React.useState({})
       const [batchTarget, setBatchTarget] = React.useState('')
       const [batchPreview, setBatchPreview] = React.useState(null)
+      const [batchValidation, setBatchValidation] = React.useState(null)
+      const [batchDelivery, setBatchDelivery] = React.useState(null)
+      const [batchForm, setBatchForm] = React.useState({ id: '', samples: '', runner: '', judge: '', policy: '', targetRepo: '', sourceRemote: '' })
       const [selectedId, setSelectedId] = React.useState(props.initialProposalId || '')
       const [selectedEventId, setSelectedEventId] = React.useState(props.initialEventId || '')
       const [compareWith, setCompareWith] = React.useState('baseline')
@@ -2580,6 +2582,19 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState('')
+      function selectedBatchItems() {
+        return proposals.filter(function (row) { return batchItems[row.proposalId] })
+          .map(function (row) { return { proposalEventId: batchItems[row.proposalId] } })
+      }
+      function batchAction(action, payload, accept) {
+        setBusy(action); setError('')
+        props.prep(action, Object.assign({ items: selectedBatchItems() }, payload)).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '组合操作失败'))
+          accept(data)
+          if (props.onRefresh) props.onRefresh()
+        }).catch(function (failure) { setError(String(failure.message || failure)) })
+          .finally(function () { setBusy('') })
+      }
       const [form, setForm] = React.useState({
         name: '', requirement: '', target: 'skill', component: '',
         attributionId: '', proposalId: '',
@@ -2794,14 +2809,9 @@ window.__ModuleLoader__.load({
             onChange: function (event) { setBatchTarget(event.target.value); setBatchPreview(null) } })),
           h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'batch',
             onClick: function () {
-              const items = proposals.filter(function (row) { return batchItems[row.proposalId] })
-                .map(function (row) { return { proposalEventId: batchItems[row.proposalId] } })
-              setBusy('batch'); setError('')
-              props.prep('proposal-batch-preview', { items: items, targetSha: batchTarget }).then(function (data) {
-                if (!data || data.ok === false) throw new Error(errorText(data, '组合预览失败'))
-                setBatchPreview(data)
-              }).catch(function (failure) { setError(String(failure.message || failure)) })
-                .finally(function () { setBusy('') })
+              batchAction('proposal-batch-preview', { targetSha: batchTarget }, function (data) {
+                setBatchPreview(data); setBatchValidation(null); setBatchDelivery(null)
+              })
             } }, busy === 'batch' ? '正在组合…' : '检查组合'),
           error ? h(ErrorBox, { message: error }) : null,
           batchPreview ? h('div', null,
@@ -2810,7 +2820,53 @@ window.__ModuleLoader__.load({
             h(DiffView, { diff: batchPreview.combinedDiff }),
             (batchPreview.items || []).map(function (item) { return h('details', { key: item.proposalId },
               h('summary', null, item.proposalId + ' · ' + item.patchSha256),
-              h(DiffView, { diff: item.diff })) })) : null)
+              h(DiffView, { diff: item.diff })) }),
+            h('h4', { class: 'rsi-h4' }, '组合正式验证'),
+            [['id', '验证 ID'], ['samples', '样本 ID（逗号分隔）'],
+              ['runner', 'Runner argv JSON'], ['judge', 'Judge JSON 路径'],
+              ['policy', 'Policy 文件路径']].map(function (field) {
+                return h('label', { key: field[0] }, field[1], h('input', {
+                  class: 'rsi-input', value: batchForm[field[0]],
+                  onChange: function (event) { setBatchForm(function (current) {
+                    return Object.assign({}, current, { [field[0]]: event.target.value })
+                  }) },
+                }))
+              }),
+            h('button', { class: 'rsi-btn', type: 'button', disabled: Boolean(busy),
+              onClick: function () {
+                batchAction('proposal-batch-validate', {
+                  targetSha: batchTarget, id: batchForm.id,
+                  samples: batchForm.samples.split(',').map(function (s) { return s.trim() }).filter(Boolean),
+                  runner: batchForm.runner, judge: batchForm.judge, policy: batchForm.policy,
+                }, function (data) { setBatchValidation(data); setBatchDelivery(null) })
+              } }, '运行组合验证'),
+            batchValidation ? h('div', null,
+              h('p', { class: 'rsi-meta' }, '整体判定：' + (batchValidation.record.decision || '未记录')
+                + ' · 记录：' + batchValidation.output),
+              h('h4', { class: 'rsi-h4' }, '创建一个 PR'),
+              [['targetRepo', '目标仓库 owner/repo'], ['sourceRemote', '来源远端']].map(function (field) {
+                return h('label', { key: field[0] }, field[1], h('input', {
+                  class: 'rsi-input', value: batchForm[field[0]],
+                  onChange: function (event) { setBatchForm(function (current) {
+                    return Object.assign({}, current, { [field[0]]: event.target.value })
+                  }) },
+                }))
+              }),
+              h('button', { class: 'rsi-btn', type: 'button', disabled: Boolean(busy),
+                onClick: function () {
+                  batchAction('proposal-batch-prepare', { validationId: batchForm.id,
+                    targetRepo: batchForm.targetRepo, sourceRemote: batchForm.sourceRemote },
+                  function (data) { setBatchDelivery(data) })
+                } }, '预览 PR 交付'),
+              batchDelivery ? h('div', null,
+                h('p', { class: 'rsi-meta' }, batchDelivery.plan.title + ' · ' + batchDelivery.plan.targetRepo),
+                h('pre', { class: 'rsi-pre' }, batchDelivery.plan.body),
+                h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: Boolean(busy),
+                  onClick: function () {
+                    batchAction('proposal-batch-create', { confirmed: true,
+                      planId: batchDelivery.plan.id, confirmation: batchDelivery.confirmation },
+                    function (data) { setNotice('已创建 PR：' + data.url); setBatchDelivery(null) })
+                  } }, '确认创建 Draft PR')) : null) : null) : null)
       } else if (mode === 'compare') {
         const comparePanel = compareWith === 'baseline'
           ? h('div', null,
@@ -3731,7 +3787,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState('')
-      const [view, setView] = React.useState('new')
+      const [view, setView] = React.useState(props.initialView || 'new')
       const [loadedInstruction, setLoadedInstruction] = React.useState('')
       const [packageBroken, setPackageBroken] = React.useState(false)
       const [recordFilter, setRecordFilter] = React.useState('all')
@@ -4482,7 +4538,7 @@ window.__ModuleLoader__.load({
       }, [sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (tab !== 'validation') return undefined
+        if (tab !== 'validation' && tab !== 'experiments') return undefined
         let alive = true
         const timer = setInterval(function () {
           prep('runs', {}, true).then(function (data) {
@@ -4536,6 +4592,31 @@ window.__ModuleLoader__.load({
       const counts = (list && list.counts) || {}
 
       function renderTab() {
+        if (tab === 'experiments') {
+          return h('div', { class: 'rsi-card' },
+            h('h2', { class: 'rsi-h3' }, '实验运行'),
+            h('p', { class: 'rsi-hint' }, '运行状态来自已登记的实验会话。搜索结果写入记录后可在运行与验证中审查。'),
+            h('div', { class: 'rsi-row' },
+              h('button', { class: 'rsi-btn rsi-primary', type: 'button',
+                onClick: function () { setTab('explore') } }, '新建探索实验'),
+              h('button', { class: 'rsi-btn', type: 'button',
+                onClick: function () { setTab('attribution') } }, '从 Trace 归因'),
+              h('button', { class: 'rsi-btn', type: 'button',
+                onClick: function () { setTab('validation') } }, '查看记录与验证')),
+            runs.length ? h('table', { class: 'rsi-table' },
+              h('thead', null, h('tr', null,
+                h('th', { scope: 'col' }, '实验'), h('th', { scope: 'col' }, '模式'),
+                h('th', { scope: 'col' }, '状态'), h('th', { scope: 'col' }, '当前动作'))),
+              h('tbody', null, runs.map(function (item) {
+                return h('tr', { key: item.prepId },
+                  h('td', null, item.prepId),
+                  h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
+                  h('td', null, item.stateError ? '状态不可读' : item.paused ? '已暂停'
+                    : item.waitingApproval ? '等待审批' : item.eventId ? '已完成'
+                      : item.pendingKind ? '待执行' : '等待下一动作'),
+                  h('td', null, item.pendingKind || '—'))
+              }))) : h(Empty, { text: '还没有已登记的实验运行。' }))
+        }
         if (tab === 'explore') {
           return h(ExplorePanel, {
             sessionId: sessionId, prep: prep, boot: boot, bootError: bootError,
@@ -4578,8 +4659,9 @@ window.__ModuleLoader__.load({
             onVerify: function (item) { setRestoreValidation({ proposalId: item.proposalId, proposalEventId: item.latestEventId }); setTab('validation') },
           })
         }
-        if (tab === 'validation') {
+        if (tab === 'validation' || tab === 'analysis') {
           return h(ValidationPanel, {
+            key: tab, initialView: tab === 'analysis' ? 'compare' : 'new',
             sessionId: sessionId, rpc: rpc, prep: prep, boot: boot, bootError: bootError,
             proposals: proposals || [], validationPackages: validationPackages,
             initialForm: restoreValidation,
@@ -4619,17 +4701,27 @@ window.__ModuleLoader__.load({
         h('header', { class: 'rsi-head' },
           h('div', null,
             h('h1', { class: 'rsi-title' }, '实验台'),
-            h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 探索 · 归因 · 提案 · 验证 · 资源 · ', PLUGIN_VERSION)),
+            h('p', { class: 'rsi-sub' }, 'Ascend Sleuth · 实验 · 提案与交付 · 分析 · 资源 · ', PLUGIN_VERSION)),
           h('div', { class: 'rsi-head-actions' },
             h('span', { class: 'rsi-source', title: sourceText }, sourceText),
             h('button', { class: 'rsi-btn', type: 'button', onClick: refresh }, '刷新'))),
         h('nav', { class: 'rsi-tabs', 'aria-label': '实验台主导航' }, TABS.map(function (item) {
+          const selected = item.id === 'experiments'
+            ? ['experiments', 'explore', 'attribution', 'validation'].includes(tab) : tab === item.id
           return h('button', {
             key: item.id, class: 'rsi-tab', type: 'button', title: item.tip,
-            'aria-pressed': tab === item.id ? 'true' : 'false',
+            'aria-pressed': selected ? 'true' : 'false',
             onClick: function () { setTab(item.id) },
           }, item.label)
         })),
+        ['experiments', 'explore', 'attribution', 'validation'].includes(tab)
+          ? h('nav', { class: 'rsi-row', 'aria-label': '实验操作' },
+            [['experiments', '运行概览'], ['explore', '新建与探索'], ['attribution', 'Trace 归因'],
+              ['validation', '运行与验证']].map(function (item) {
+                return h('button', { key: item[0], class: 'rsi-subtab', type: 'button',
+                  'aria-pressed': tab === item[0] ? 'true' : 'false',
+                  onClick: function () { setTab(item[0]) } }, item[1])
+              })) : null,
         listPhase === 'error' ? h(ErrorBox, { message: listError }) : null,
         listPhase === 'loading' && !list ? h('p', { class: 'rsi-loading' }, '正在读取实验记录…') : null,
         h('main', { class: 'rsi-main' }, renderTab()),

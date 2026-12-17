@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import yaml
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +43,42 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(len(preview["items"]), 2)
         self.assertIn("scripts/src_fetch.py", preview["combinedDiff"])
         self.assertIn("tests/test_src_fetch.py", preview["combinedDiff"])
+        samples = []
+        for number in range(4):
+            path = self.root.parent / f"S-{2000 + number}.yaml"
+            path.write_text(yaml.safe_dump({"id": f"S-{2000 + number}",
+                "source": f"github/x/{number}", "input": {"title": f"S-{number}"},
+                "expected": {"resolution": "ok"}}), encoding="utf-8")
+            samples.append(str(path))
+        judge = self.root.parent / "batch-judge.json"
+        judge.write_text(json.dumps({"baseline": {str(2000 + i): 0 for i in range(4)},
+            "candidate": {str(2000 + i): 1 for i in range(4)},
+            "meta": {"agent": "test", "calibration": {"passed": True}}}), encoding="utf-8")
+        command = [sys.executable, "-c",
+            "import os,pathlib;"
+            "pathlib.Path(os.environ['SLEUTH_TRACE']).write_text("
+            "'session_id: '+os.environ['SLEUTH_SHORT_ID']+'\\ntrace: []\\n');"
+            "pathlib.Path(os.environ['SLEUTH_OUT']).write_text('ok')"]
+        from tests.self_evolution.test_flow import _policy
+        validation = delivery.validate_batch(self.root, [self.proposal, second],
+            commit_rev(self.root, "HEAD"), samples, self.root.parent / "batch-pilot",
+            _policy(), command, judge)
+        self.assertTrue(validation["ok"])
+        self.assertEqual(validation["record"]["manifest"]["tree"], preview["manifest"]["tree"])
+        self.assertTrue((self.root.parent / "batch-pilot" / "batch-validation.json").is_file())
+        prepared = delivery.prepare_batch_delivery(self.root, self.base,
+            [self.proposal, second], self.root.parent / "batch-pilot" / "batch-validation.json",
+            {"targetRepo": "team/project", "sourceRemote": "fork"})
+        self.assertTrue(prepared["ok"])
+        payload = {"confirmed": True, "planId": prepared["plan"]["id"],
+                   "confirmation": prepared["confirmation"]}
+        created = delivery.create_batch_delivery(self.root, self.base,
+                                                   [self.proposal, second], payload)
+        self.assertTrue(created["ok"])
+        self.assertEqual(len(created["deliveries"]), 2)
+        self.assertEqual(created["deliveries"][0]["url"], created["deliveries"][1]["url"])
+        self.assertEqual(delivery.create_batch_delivery(self.root, self.base,
+            [self.proposal, second], payload)["url"], created["url"])
 
     def test_batch_preview_reports_overlapping_patch_conflict(self):
         record, _ = self.helper.finish(self.helper.task(), value=3)

@@ -98,6 +98,14 @@ def prepare(root: Path, candidate_path: Path, samples: List[str],
         from .candidate import git
         baseline_root = output / "baseline-worktree"
         git(root, "worktree", "add", "--detach", str(baseline_root), candidate["base_rev"])
+    return _prepare_tasks(root, output, candidate, workspace, baseline_root, info,
+                          samples, policy, baseline_traces)
+
+
+def _prepare_tasks(root: Path, output: Path, candidate: Dict[str, Any],
+                   workspace: Path, baseline_root: Path, info: Dict[str, Any],
+                   samples: List[str], policy: Optional[Dict[str, Any]],
+                   baseline_traces: Optional[Path]) -> Dict[str, Any]:
     sample_rows = _read_samples(samples, root=root)
     runs = ((policy or {}).get("cost") or {}).get("runs") or {}
     max_pairs = runs.get("max_pairs")
@@ -185,6 +193,35 @@ def prepare(root: Path, candidate_path: Path, samples: List[str],
             shutil.copyfile(trace_dir / f"{sid}.yaml", output / "baseline" / "traces" / f"{sid}.yaml")
             shutil.copyfile(out_dir / f"{sid}.out.md", output / "baseline" / "out" / f"{sid}.out.md")
     return tasks
+
+
+def prepare_combination(root: Path, preview: Dict[str, Any], samples: List[str],
+                        output: Path, policy: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """给已校验的组合补丁建立同一套 pilot 任务与隔离工作区。"""
+    from .candidate import git
+
+    root, output = Path(root), Path(output)
+    manifest = preview["manifest"]
+    revision = manifest["targetSha"]
+    if output.exists():
+        raise PilotError(f"output already exists: {output}")
+    output.mkdir(parents=True)
+    baseline_root = output / "baseline-worktree"
+    workspace = output / "candidate-worktree"
+    git(root, "worktree", "add", "--detach", str(baseline_root), revision)
+    git(root, "worktree", "add", "--detach", str(workspace), revision)
+    git(workspace, "apply", "--index", "--whitespace=error", "-",
+        input=preview["combinedDiff"].encode("utf-8"))
+    tree = git(workspace, "write-tree").decode().strip()
+    if tree != manifest["tree"]:
+        raise PilotError("组合工作区与预览内容不一致")
+    candidate = {"candidate_id": "batch-" + preview["confirmation"][:16],
+                 "base_rev": revision, "git_patch": preview["combinedDiff"],
+                 "patch_sha256": hashlib.sha256(preview["combinedDiff"].encode("utf-8")).hexdigest()}
+    info = {"base_rev": revision, "tree": tree, "sha256": candidate["patch_sha256"],
+            "items": manifest["items"]}
+    return _prepare_tasks(root, output, candidate, workspace, baseline_root, info,
+                          samples, policy, None)
 
 
 def collect(output: Path, judge: Optional[Path] = None) -> Dict[str, Any]:

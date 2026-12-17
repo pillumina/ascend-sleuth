@@ -289,6 +289,190 @@ def preview_batch(root, proposals, revision):
             "combinedDiff": combined, "items": items}
 
 
+def validate_batch(root, proposals, revision, samples, output, policy,
+                   runner_command, judge_path):
+    """组合补丁复用 pilot 的样本、Runner 和配对判定，记录整体结果。"""
+    from .pilot import prepare_combination, collect as pilot_collect, decide as pilot_decide
+    from .stage_runner import run as stage_run
+    from .flow import _load_judge, _reject_fallback
+
+    if not samples or not runner_command or not Path(judge_path).is_file():
+        raise DeliveryError("组合验证需要样本、Runner 命令和真实 Judge 文件")
+    preview = preview_batch(root, proposals, revision)
+    output = Path(output)
+    tasks = prepare_combination(root, preview, samples, output, policy)
+    stage_run(output, runner_command)
+    candidate_root = Path(tasks["arms"]["candidate"]["root"])
+    baseline_root = Path(tasks["arms"]["baseline"]["root"])
+    if git(candidate_root, "write-tree").decode().strip() != preview["manifest"]["tree"]:
+        raise DeliveryError("Runner 修改了组合补丁，验证结果不可记录")
+    try:
+        git(candidate_root, "diff", "--exit-code")
+    except CandidateError as exc:
+        raise DeliveryError("Runner 留下未暂存的改动，验证结果不可记录") from exc
+    if git(candidate_root, "ls-files", "--others", "--exclude-standard"):
+        raise DeliveryError("Runner 留下未跟踪文件，验证结果不可记录")
+    if (commit_rev(baseline_root, "HEAD") != preview["manifest"]["targetSha"]
+            or git(baseline_root, "status", "--porcelain")):
+        raise DeliveryError("Runner 修改了验证基线")
+    _reject_fallback(tasks)
+    _load_judge(Path(judge_path), tasks)
+    collected = pilot_collect(output, Path(judge_path))
+    result = pilot_decide(output, Path(judge_path), policy,
+                          proposal="batch-" + preview["confirmation"][:16])
+    record = {"schema": "rsi-proposal-batch-validation-v1",
+              "manifest": preview["manifest"], "confirmation": preview["confirmation"],
+              "combinedPatchSha256": hashlib.sha256(preview["combinedDiff"].encode("utf-8")).hexdigest(),
+              "judgeSha256": hashlib.sha256(Path(judge_path).read_bytes()).hexdigest(),
+              "decision": (result.get("conclusion") or {}).get("decision") or "unknown",
+              "conclusion": result.get("conclusion"), "collected": collected,
+              "at": now()}
+    atomic_write_text(output / "batch-validation.json",
+                      json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+    return {"ok": True, "record": record, "output": str(output)}
+
+
+def prepare_batch_delivery(root, base, proposals, validation_path, payload):
+    """固定批量交付的版本、验证和目标分支，供创建时复核。"""
+    _require_native_delivery(root, payload)
+    validation = json.loads(Path(validation_path).read_text(encoding="utf-8"))
+    if validation.get("schema") != "rsi-proposal-batch-validation-v1":
+        raise DeliveryError("组合验证记录格式不正确")
+    values = defaults(root)
+    target_repo = payload.get("targetRepo") or values["targetRepo"]
+    target_branch = _branch(root, payload.get("targetBranch") or "main")
+    source_remote = payload.get("sourceRemote") or values["sourceRemote"]
+    source_repo = remotes(root).get(source_remote)
+    if not source_repo:
+        raise DeliveryError("请选择已配置的 GitHub 来源仓库")
+    target_sha = _fetch_target(root, target_repo, target_branch)
+    preview = preview_batch(root, proposals, target_sha)
+    if (validation.get("confirmation") != preview["confirmation"]
+            or validation.get("manifest") != preview["manifest"]):
+        raise DeliveryError("组合验证的版本或目标基线与当前预览不一致，请重新验证")
+    identifier = uuid.uuid4().hex
+    title = str(payload.get("title") or "组合交付 " + "、".join(p.id for p in proposals))
+    body = str(payload.get("body") or "")
+    if not body:
+        body = ("组合提案\n\n" + "\n".join("- " + p.id + " · " + p.summary for p in proposals)
+                + "\n\n组合验证判定: " + str(validation.get("decision") or "unknown")
+                + "\n目标 Commit: " + target_sha
+                + "\n组合摘要: " + preview["confirmation"])
+    plan = {"id": identifier, "targetRepo": target_repo, "targetBranch": target_branch,
+            "targetSha": target_sha, "sourceRemote": source_remote, "sourceRepo": source_repo,
+            "pushUrl": push_url(root, source_remote, source_repo),
+            "branch": "codex/proposal-batch-" + preview["confirmation"][:10] + "-" + identifier[:8],
+            "title": title, "body": body, "draft": payload.get("draft", True) is not False,
+            "confirmation": preview["confirmation"], "manifest": preview["manifest"],
+            "validationPath": str(Path(validation_path).resolve()),
+            "validationSha256": hashlib.sha256(Path(validation_path).read_bytes()).hexdigest()}
+    directory = Path(base) / "workspace/deliveries/batches"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (identifier + ".json")
+    atomic_write_text(path, json.dumps(plan, ensure_ascii=False, sort_keys=True))
+    return {"ok": True, "plan": plan, "confirmation": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "combinedDiff": preview["combinedDiff"], "validation": validation}
+
+
+def create_batch_delivery(root, base, proposals, payload):
+    if payload.get("confirmed") is not True:
+        raise DeliveryError("请先确认组合交付预览")
+    identifier = str(payload.get("planId") or "")
+    if not re.fullmatch(r"[0-9a-f]{32}", identifier):
+        raise DeliveryError("组合交付预览不存在")
+    directory = Path(base) / "workspace/deliveries/batches"
+    path = directory / (identifier + ".json")
+    with log_lock(directory / "create") as locked:
+        if not locked:
+            raise DeliveryError("当前平台无法锁定交付")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != payload.get("confirmation"):
+            raise DeliveryError("组合交付确认内容已变化")
+        plan = json.loads(raw)
+        _require_native_delivery(root, {"targetRepo": plan["targetRepo"]})
+        validation = Path(plan["validationPath"])
+        if hashlib.sha256(validation.read_bytes()).hexdigest() != plan["validationSha256"]:
+            raise DeliveryError("组合验证记录已变化")
+        sha = _fetch_target(root, plan["targetRepo"], plan["targetBranch"])
+        if sha != plan["targetSha"]:
+            raise DeliveryError("目标分支已变化，请重新组合验证")
+        preview = preview_batch(root, proposals, sha)
+        if (preview["confirmation"] != plan["confirmation"]
+                or preview["manifest"] != plan["manifest"]):
+            raise DeliveryError("所选提案版本或补丁已变化")
+        gh(root, "auth", "status")
+        target = json.loads(gh(root, "api", "repos/" + plan["targetRepo"]))
+        source = json.loads(gh(root, "api", "repos/" + plan["sourceRepo"]))
+        if not source.get("permissions", {}).get("push"):
+            raise DeliveryError("来源仓库没有推送权限")
+        if source["full_name"] != target["full_name"]:
+            network = lambda r: r.get("source", r).get("full_name")
+            if network(source) != network(target):
+                raise DeliveryError("来源和目标仓库不属于同一 fork 网络")
+        if (remotes(root).get(plan["sourceRemote"]) != plan["sourceRepo"]
+                or push_url(root, plan["sourceRemote"], plan["sourceRepo"]) != plan["pushUrl"]):
+            raise DeliveryError("来源远端已变化")
+        work = directory / (identifier + "-worktree")
+        if not work.exists():
+            try:
+                commit_rev(root, "refs/heads/" + plan["branch"])
+                git(root, "worktree", "add", str(work), plan["branch"])
+            except CandidateError:
+                git(root, "worktree", "add", "-b", plan["branch"], str(work), sha)
+        if commit_rev(work, "HEAD") == sha:
+            if git(work, "status", "--porcelain"):
+                raise DeliveryError("交付工作区存在未提交改动")
+            git(work, "apply", "--index", "--whitespace=error", "-",
+                input=preview["combinedDiff"].encode("utf-8"))
+            if git(work, "write-tree").decode().strip() != plan["manifest"]["tree"]:
+                raise DeliveryError("交付内容与组合验证不一致")
+            git(work, "commit", "-m", plan["title"])
+        head = commit_rev(work, "HEAD")
+        if (git(work, "rev-parse", "HEAD^{tree}").decode().strip() != plan["manifest"]["tree"]
+                or git(work, "status", "--porcelain")):
+            raise DeliveryError("交付分支内容与预览不一致")
+        if git(work, "rev-list", "--parents", "-n", "1", "HEAD").decode().split()[1:] != [sha]:
+            raise DeliveryError("交付提交不基于已验证的目标版本")
+        owner = plan["sourceRepo"].split("/")[0]
+        matches = json.loads(gh(root, "pr", "list", "--repo", plan["targetRepo"],
+            "--head", owner + ":" + plan["branch"], "--base", plan["targetBranch"],
+            "--state", "all", "--json", "number,url,state,title,isDraft,headRefOid,baseRefOid,baseRefName"))
+        if matches:
+            pr = matches[0]
+        else:
+            git(work, "push", plan["pushUrl"], "HEAD:refs/heads/" + plan["branch"])
+            body_path = directory / (identifier + "-body.md")
+            atomic_write_text(body_path, plan["body"])
+            args = ["pr", "create", "--repo", plan["targetRepo"], "--base", plan["targetBranch"],
+                    "--head", owner + ":" + plan["branch"], "--title", plan["title"],
+                    "--body-file", str(body_path)]
+            if plan["draft"]:
+                args.append("--draft")
+            url = gh(root, *args)
+            pr = json.loads(gh(root, "pr", "view", url, "--repo", plan["targetRepo"],
+                "--json", "number,url,state,title,isDraft,headRefOid,baseRefOid,baseRefName"))
+        if pr.get("headRefOid") != head:
+            raise DeliveryError("PR 代码版本与组合交付分支不同")
+        deliveries = []
+        for item in plan["manifest"]["items"]:
+            existing = [row for row in tracked_deliveries(root, base, item["proposalId"])
+                        if row.get("url") == pr["url"]]
+            if existing:
+                deliveries.append(existing[-1])
+                continue
+            record = {"repo": plan["targetRepo"], "number": pr["number"], "url": pr["url"],
+                "base_sha": pr.get("baseRefOid"), "prepared_base_sha": sha, "head_sha": head,
+                "target_branch": plan["targetBranch"], "source_repo": plan["sourceRepo"],
+                "source_branch": plan["branch"], "state": pr.get("state"),
+                "proposal_ref": {"id": item["proposalId"], "base_rev": item["originalBase"],
+                                 "patch_sha256": item["patchSha256"]},
+                "batch_confirmation": plan["confirmation"],
+                "validation_applicable": pr.get("baseRefOid") == sha, "fetched_at": now()}
+            deliveries.append(register_delivery(root, base, item["proposalId"], record, initial=pr))
+        return {"ok": True, "deliveries": deliveries, "url": pr["url"],
+                "validationApplicable": pr.get("baseRefOid") == sha}
+
+
 def defaults(root):
     options = remotes(root)
     source = "fork" if "fork" in options else "origin" if "origin" in options else next(iter(options), "")
