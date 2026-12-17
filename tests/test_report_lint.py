@@ -27,6 +27,10 @@ REQUIRED_ONLY = """# 测试报告
 
 ## 3 证据链
 
+```bash
+echo ok
+```
+
 证据链写在这里，列出证据与推断。写满一百二十个字以上，方便通过内容长度门槛的检查，内容本身不作质量判断。这里继续补充几句，把这一节的字数补足到门槛以上，避免因为内容过短被自检拦下。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。再多写一点凑字数。
 
 ## 6 修复方案
@@ -87,6 +91,54 @@ class ReportLintSectionsTest(unittest.TestCase):
         result = self.run_lint(report)
         self.assertEqual(result.returncode, 1)
         self.assertIn("TL;DR 有 7 行非空内容", result.stdout)
+
+    def test_flowchart_without_required_classes_is_reported(self):
+        block = "```mermaid\nflowchart TD\n  A[\"问题\"] --> B[\"结论\"]\n```\n图注：因果顺序。\n"
+        result = self.run_lint(REQUIRED_ONLY + "\n## 5 机制图\n\n" + block)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("缺少 classDef 与 class 语义配色", result.stdout)
+
+    def test_flowchart_without_caption_is_reported(self):
+        block = (
+            "```mermaid\nflowchart TD\n  A[\"问题\"] --> B[\"结论\"]\n"
+            "  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D\n  class A prob\n```\n"
+        )
+        result = self.run_lint(REQUIRED_ONLY + "\n## 5 机制图\n\n" + block)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("图注", result.stdout)
+
+    def test_flowchart_with_classes_and_caption_passes(self):
+        block = (
+            "```mermaid\nflowchart TD\n  A[\"问题\"] --> B[\"结论\"]\n"
+            "  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D\n  class A prob\n```\n"
+            "图注：因果顺序。\n"
+        )
+        result = self.run_lint(REQUIRED_ONLY + "\n## 5 机制图\n\n" + block)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_sequence_diagram_passes_with_caption_and_without_classes(self):
+        block = "```mermaid\nsequenceDiagram\n  A->>B: 调用\n```\n图注：先后顺序。\n"
+        result = self.run_lint(REQUIRED_ONLY + "\n## 5 机制图\n\n" + block)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_evidence_chain_without_command_or_no_logs_is_reported(self):
+        report = REQUIRED_ONLY.replace("```bash\necho ok\n```\n\n", "")
+        result = self.run_lint(report)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("证据链缺少可复制的", result.stdout)
+
+    def test_evidence_chain_with_no_logs_note_passes(self):
+        report = REQUIRED_ONLY.replace("```bash\necho ok\n```\n\n", "本轮无日志材料（构造样例）。\n\n")
+        result = self.run_lint(report)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_long_table_and_appendix_still_pass(self):
+        table = "| 项 | 值 |\n|---|---|\n" + "\n".join(f"| 项 {i} | 值 {i} |" for i in range(26))
+        appendix = "补充说明。" * 800
+        self.assertGreater(len(appendix), 3500)
+        report = REQUIRED_ONLY + "\n" + table + "\n\n## 9 附录\n\n" + appendix + "\n"
+        result = self.run_lint(report)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
