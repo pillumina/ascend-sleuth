@@ -208,6 +208,70 @@ async function main() {
     assert.equal(after.plan.header.trace[0].note_id, 'pending-1:0')
   })
 
+  await test('trace_note call without receipt enters trace once its turn has ended, with a gap', async () => {
+    const note = { step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: [], scope: 'full' }
+    const call = assistant(1, 2000, 'lost-1', [note])
+    const ended = rawBuildPlan({
+      sessionId: 'session-lost-receipt',
+      events: [call, { seq: 2, time: 2010, type: 'turn/end', data: { turn: 1 } }],
+    })
+    assert.equal(ended.notes.length, 1, 'turn/end closes the wait window for a missing receipt')
+    assert.equal(ended.plan.header.trace[0].action, 'triage')
+    assert.equal(ended.plan.header.trace[0].note_id, 'lost-1:0')
+    assert.equal(ended.plan.header.trace[0].source, 'trace_note')
+    assert.ok(ended.gaps.some((g) => g.kind === 'missing_note_receipt'
+      && g.note_id === 'lost-1:0' && g.seq === 1 && g.step === 1), JSON.stringify(ended.gaps))
+    // A later turn/start is also evidence the call's turn is over (a killed process may never
+    // persist its turn/end).
+    const restarted = rawBuildPlan({
+      sessionId: 'session-lost-receipt',
+      events: [call, { seq: 2, time: 2010, type: 'turn/start', data: { turn: 2 } }],
+    })
+    assert.equal(restarted.notes.length, 1)
+    assert.ok(restarted.gaps.some((g) => g.kind === 'missing_note_receipt'))
+    // Without any later turn boundary the call stays pending; a later receipt still decides it.
+    assert.equal(rawBuildPlan({ sessionId: 'session-lost-receipt', events: [call] }).notes.length, 0)
+    const received = rawBuildPlan({
+      sessionId: 'session-lost-receipt',
+      events: [call, { seq: 2, time: 2010, type: 'turn/end', data: {} }, noteReceipt(3, 2020, 'lost-1', 'trace_note 被拒绝：bad')],
+    })
+    assert.equal(received.notes.length, 0, 'a real rejection receipt still wins over receipt-lost')
+    assert.equal(received.gaps.some((g) => g.kind === 'missing_note_receipt'), false)
+  })
+
+  await test('receipt-lost resume call is dropped and no longer defers the session', async () => {
+    const oldTrace = 'old-trace.yaml'
+    const resumeNote = { step: 2, action: 'resume', output: '续接旧 trace', reason: '读旧 trace', scope: 'full', resume_from: oldTrace }
+    const call = assistant(1, 2500, 'resume-lost', [resumeNote])
+    const ended = rawBuildPlan({
+      sessionId: 'session-resume-lost',
+      events: [call, { seq: 2, time: 2510, type: 'turn/end', data: { turn: 1 } }],
+    })
+    assert.equal(ended.notes.length, 0, 'an unconfirmed resume target must not be resumed')
+    assert.equal(ended.plan.resume_from, undefined)
+    assert.equal(ended.deferredResume, false, 'an orphaned resume call must not block later writes')
+    assert.equal(ended.plan.header.trace.length, 0)
+    assert.equal(ended.facts.length, 0, 'no empty shell trace is produced for this event slice')
+    assert.ok(ended.gaps.some((g) => g.kind === 'missing_note_receipt'
+      && g.note_id === 'resume-lost:0' && g.step === 2), JSON.stringify(ended.gaps))
+    // A later ordinary judgment is written; the conversation continues as a new trace.
+    const recovered = rawBuildPlan({
+      sessionId: 'session-resume-lost',
+      events: [
+        call,
+        { seq: 2, time: 2510, type: 'turn/end', data: { turn: 1 } },
+        { seq: 3, time: 2600, type: 'user/message', data: { message: { role: 'user', content: [{ type: 'text', text: '继续排' }] } } },
+        assistant(4, 2700, 'normal-2', [{ step: 1, action: 'triage', output: '按新单继续', reason: 'resume 未确认', routed: [], scope: 'full' }]),
+        noteReceipt(5, 2710, 'normal-2'),
+      ],
+    })
+    assert.equal(recovered.deferredResume, false)
+    assert.equal(recovered.notes.length, 1)
+    assert.equal(recovered.plan.resume_from, undefined)
+    assert.equal('deferred_resume' in recovered.plan, false)
+    assert.equal(recovered.plan.header.trace.find((e) => e.note_id === 'normal-2:0').action, 'triage')
+  })
+
   await test('invalid report_file is stripped from a valid note and recorded as a gap', async () => {
     const note = { step: 3, action: 'hit', case: 'DEMO-1', output: '修法', reason: '证据', summary: '摘要' }
     const events = [
