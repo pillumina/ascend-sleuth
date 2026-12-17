@@ -64,6 +64,7 @@ from evolve.cli.common import guard_isolated_samples  # noqa: E402
 from evolve.contracts import DECISIONS as VALIDATION_DECISIONS  # noqa: E402
 from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
+from evolve.experiment_session import ExperimentError, ExperimentSession  # noqa: E402
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
                           param_errors)
 from evolve.policy import DEFAULTS as POLICY_DEFAULTS  # noqa: E402
@@ -1852,6 +1853,11 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
         "armIndex": 0,
         "armCount": 0,
         "pendingKind": None,
+        "pending": None,
+        "automationMode": "manual",
+        "paused": False,
+        "waitingApproval": False,
+        "actionKey": None,
         "decisions": _nonempty_lines(decisions_path) if decisions_path else 0,
         "target": "",
         "component": "",
@@ -1886,6 +1892,15 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
     pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
     action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
     row["pendingKind"] = str(action.get("kind") or "") or None
+    row["pending"] = pending or None
+    automation = state.get("automation") if isinstance(state.get("automation"), dict) else {}
+    row["automationMode"] = str(automation.get("mode") or "manual")
+    row["paused"] = state.get("paused") is True
+    if pending and row["pendingKind"]:
+        content = json.dumps(pending, sort_keys=True, ensure_ascii=False)
+        row["actionKey"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        row["waitingApproval"] = (row["pendingKind"] in automation.get("approvals", [])
+                                  and state.get("approved_action") != row["actionKey"])
     row["target"] = str(spec.get("target") or "")
     row["component"] = str(spec.get("component") or "")
     row["budget"] = _run_budget(state)
@@ -2180,6 +2195,34 @@ def action_runs(root: Path, base: Path) -> Dict[str, Any]:
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "runs": runs,
     }
+
+
+def action_run_control(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    prep_id = str(payload.get("prepId") or "")
+    command = str(payload.get("command") or "")
+    if not NAME_RE.match(prep_id) or command not in ("pause", "resume", "approve"):
+        return {"ok": False, "errors": ["运行标识或控制动作不合法"]}
+    state_path = _candidate_state(root, base, prep_id)
+    if state_path is None:
+        return {"ok": False, "errors": ["没有找到该实验的运行状态"]}
+    try:
+        with log_lock(Path(str(state_path) + ".lock")) as locked:
+            if not locked:
+                raise ExperimentError("运行状态锁不可用")
+            session = ExperimentSession.from_dict(json.loads(state_path.read_text(encoding="utf-8")))
+            if command == "pause":
+                if session.phase == "done":
+                    raise ExperimentError("实验已经结束")
+                session.paused = True
+            elif command == "resume":
+                session.paused = False
+            else:
+                session.approve(str(payload.get("actionKey") or ""))
+            atomic_write_text(state_path, json.dumps(session.to_dict(), ensure_ascii=False, indent=2) + "\n")
+    except (OSError, ValueError, ExperimentError) as exc:
+        return {"ok": False, "errors": [str(exc)]}
+    return {"ok": True, "run": _run_row(base.parent.parent,
+            state_path.parent, _read_json(state_path.parent / "run.json") or {"state": str(state_path)})}
 
 
 # ---------------------------------------------------------------- 验证实验桥
@@ -4034,6 +4077,7 @@ ACTIONS = {
     "preps": lambda root, base, payload: action_preps(root, base),
     "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
+    "run-control": action_run_control,
     "candidate-read": action_candidate_read,
     "candidate-proposal": action_candidate_proposal,
     "proposal-candidate": action_proposal_candidate,

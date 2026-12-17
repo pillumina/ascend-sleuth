@@ -11,7 +11,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from functools import wraps
 from pathlib import Path
+from exec_log_path import log_lock
 
 import yaml
 from typing import Any, Dict, List, Optional
@@ -32,6 +34,17 @@ from .common import (PolicyError, action_result, add_action_result_args,
 EXIT_STATE = 1
 EXIT_INPUT = 2
 RUN_REGISTRATION_SCHEMA = "rsi-run-registration-v1"
+
+
+def _state_locked(command):
+    @wraps(command)
+    def guarded(args):
+        with log_lock(Path(str(args.state) + ".lock")) as locked:
+            if not locked:
+                print("error: state lock unavailable", file=sys.stderr)
+                return EXIT_STATE
+            return command(args)
+    return guarded
 
 
 def _load(path: Path) -> ExperimentSession:
@@ -170,6 +183,7 @@ def _update_run_registration(session: ExperimentSession, event: Dict[str, Any],
     write_json_atomic(path, raw)
 
 
+@_state_locked
 def cmd_arms_init(args: argparse.Namespace) -> int:
     state = Path(args.state)
     if state.exists() and not args.overwrite:
@@ -185,6 +199,9 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
         session.dataset = _dataset(session.spec, SampleStore(base=evolve_base(args)))
         session.config_snapshot = _config_snapshot(policy, args)
         session.record_source = _record_source(args)
+        mode = getattr(args, "automation_mode", "manual")
+        approvals = list(dict.fromkeys(getattr(args, "approve_kind", []) or []))
+        session.automation = {"mode": mode, "approvals": approvals}
         # run.json 与 state.prep 的 started_at 是同一个时刻，两处能对上。
         run = _prep_session(args, session, now_iso())
         spec = session.spec
@@ -208,12 +225,19 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
     return 0
 
 
+@_state_locked
 def cmd_arms_next(args: argparse.Namespace) -> int:
     state = Path(args.state)
     try:
         session = _load(state)
-        action = session.next_action()
-        _save(state, session)
+        if session.paused:
+            action = {"kind": "paused", "pending": session.pending}
+        else:
+            action = session.next_action()
+            _save(state, session)
+        if not session.paused and session.awaiting_approval():
+            action = {"kind": "waiting_approval", "action_key": session.action_key(),
+                      "pending": action}
         print(json.dumps(action, ensure_ascii=False, indent=2))
     except (ExperimentError, LoopError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -224,6 +248,38 @@ def cmd_arms_next(args: argparse.Namespace) -> int:
     return 0
 
 
+@_state_locked
+def cmd_arms_control(args: argparse.Namespace) -> int:
+    state = Path(args.state)
+    try:
+        session = _load(state)
+        if args.command == "pause":
+            if session.phase == "done":
+                raise ExperimentError("experiment has completed")
+            session.paused = True
+        elif args.command == "resume":
+            session.paused = False
+        elif args.command == "approve":
+            session.approve(args.action_key)
+        if args.command != "status":
+            _save(state, session)
+        print(json.dumps({"experiment": session.spec.id, "phase": session.phase,
+                          "paused": session.paused,
+                          "automation": session.automation,
+                          "pending": session.pending,
+                          "action_key": session.action_key(),
+                          "waiting_approval": session.awaiting_approval()},
+                         ensure_ascii=False, indent=2))
+    except (ExperimentError, LoopError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_STATE
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_INPUT
+    return 0
+
+
+@_state_locked
 def cmd_arms_apply(args: argparse.Namespace) -> int:
     state = Path(args.state)
     try:
@@ -482,11 +538,22 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     init.add_argument("--source-revision", default=None,
                       help="起始提交（默认取 --root 或当前目录的 HEAD；取不到就不记）")
     init.add_argument("--overwrite", action="store_true")
+    init.add_argument("--automation-mode", choices=("manual", "assisted", "automatic"),
+                      default="manual")
+    init.add_argument("--approve-kind", action="append", default=[],
+                      help="半自动运行中需审批的动作 kind，可重复指定")
     init.set_defaults(func=cmd_arms_init)
 
     nxt = sub.add_parser("next", help="取下一个 {arm, loop, action}")
     nxt.add_argument("--state", required=True)
     nxt.set_defaults(func=cmd_arms_next)
+
+    for name in ("status", "pause", "resume", "approve"):
+        control = sub.add_parser(name, help="查看或控制实验运行状态")
+        control.add_argument("--state", required=True)
+        if name == "approve":
+            control.add_argument("--action-key", required=True)
+        control.set_defaults(func=cmd_arms_control, command=name)
 
     apply_p = sub.add_parser("apply", help="按动作回写结果")
     apply_p.add_argument("--state", required=True)

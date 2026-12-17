@@ -10,11 +10,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
+import json
 
 import yaml
 from typing import Any, Dict, List, Optional
 
 from .experiment_spec import ExperimentSpec
+from .contracts import now_iso
 from .errors import EvolveError
 from .loops import Budget, LoopError, get_loop, restore_loop
 from .loops.baseline import BaselineLoop
@@ -49,6 +52,10 @@ class ExperimentSession:
         self.prep: Dict[str, Any] = {}
         self._arm_seed_text = ""
         self.measurements = Measurements()
+        self.automation: Dict[str, Any] = {}
+        self.paused = False
+        self.approved_action: Optional[str] = None
+        self.approvals: List[Dict[str, str]] = []
 
     # -- 状态推进 -------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
@@ -82,6 +89,10 @@ class ExperimentSession:
         return self.next_action()
 
     def apply(self, pending: Dict[str, Any], result: Dict[str, Any]) -> None:
+        if self.paused:
+            raise ExperimentError("experiment is paused")
+        if self.awaiting_approval():
+            raise ExperimentError("pending action requires approval")
         if self.pending is None:
             raise ExperimentError("no pending action")
         if pending != self.pending:
@@ -96,6 +107,30 @@ class ExperimentSession:
             self.loop.apply(action, result)
         self.measurements.record(action, usage)
         self.pending = None
+        self.approved_action = None
+
+    def action_key(self) -> Optional[str]:
+        if self.pending is None:
+            return None
+        content = json.dumps(self.pending, sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    def awaiting_approval(self) -> bool:
+        if self.pending is None or not self.automation:
+            return False
+        kind = str(self.pending.get("action", {}).get("kind") or "")
+        return (kind in self.automation.get("approvals", [])
+                and self.approved_action != self.action_key())
+
+    def approve(self, action_key: str) -> None:
+        if self.paused:
+            raise ExperimentError("experiment is paused")
+        if not self.awaiting_approval() or action_key != self.action_key():
+            raise ExperimentError("approval does not match pending action")
+        self.approved_action = action_key
+        self.approvals.append({"action_key": action_key,
+                               "kind": str(self.pending["action"].get("kind") or ""),
+                               "approved_at": now_iso()})
 
     # -- 组的起止 -------------------------------------------------------
     def _start_arm(self) -> None:
@@ -234,6 +269,10 @@ class ExperimentSession:
             "record_source": dict(self.record_source),
             "prep": dict(self.prep),
             "arm_seed_text": self._arm_seed_text,
+            "automation": dict(self.automation),
+            "paused": self.paused,
+            "approved_action": self.approved_action,
+            "approvals": list(self.approvals),
         }
 
     @classmethod
@@ -261,6 +300,18 @@ class ExperimentSession:
         session.arm_results = list(data.get("arm_results") or [])
         session.pending = data.get("pending")
         session.stop_reason = data.get("stop_reason")
+        automation = data.get("automation") or {}
+        if not isinstance(automation, dict):
+            raise ExperimentError("experiment automation must be an object")
+        session.automation = dict(automation)
+        session.paused = data.get("paused", False)
+        if not isinstance(session.paused, bool):
+            raise ExperimentError("experiment paused must be a boolean")
+        session.approved_action = data.get("approved_action")
+        approvals = data.get("approvals") or []
+        if not isinstance(approvals, list) or any(not isinstance(row, dict) for row in approvals):
+            raise ExperimentError("experiment approvals must be a list of objects")
+        session.approvals = list(approvals)
         for name in ("dataset", "config_snapshot", "record_source", "prep"):
             value = data.get(name)
             if value is not None and not isinstance(value, dict):

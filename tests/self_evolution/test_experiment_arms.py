@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from evolve.experiment_session import ExperimentSession  # noqa: E402
+from evolve.experiment_session import ExperimentError, ExperimentSession  # noqa: E402
 from evolve.experiment_spec import (ArmSpec, ExperimentSpec,  # noqa: E402
                                     ExperimentSpecError)
 from evolve.flow import run_proposal  # noqa: E402
@@ -64,6 +64,28 @@ def drive(session, limit=300):
 
 
 class ExperimentSpecTest(unittest.TestCase):
+    def test_approval_and_pause_survive_restore(self):
+        session = ExperimentSession(spec())
+        session.automation = {"mode": "assisted", "approvals": ["evaluate"]}
+        pending = session.next_action()
+        key = session.action_key()
+        self.assertTrue(session.awaiting_approval())
+        with self.assertRaises(ExperimentError):
+            session.apply(pending, scorer(pending["action"]))
+        session.paused = True
+        restored = ExperimentSession.from_dict(session.to_dict())
+        with self.assertRaises(ExperimentError):
+            restored.approve(key)
+        restored.paused = False
+        with self.assertRaises(ExperimentError):
+            restored.approve("stale-key")
+        restored.approve(key)
+        self.assertFalse(restored.awaiting_approval())
+        self.assertEqual(restored.approvals[0]["action_key"], key)
+        restored.apply(pending, scorer(pending["action"]))
+        self.assertIsNone(restored.approved_action)
+        self.assertEqual(len(ExperimentSession.from_dict(restored.to_dict()).approvals), 1)
+
     def test_valid_spec_defaults_primary_when_missing(self):
         data = spec(primary_arm="")
         validated = data.validate()
@@ -404,6 +426,34 @@ class ArmsRecordCliTest(unittest.TestCase):
         state.write_text(json.dumps(session.to_dict(), ensure_ascii=False, indent=2),
                          encoding="utf-8")
 
+    def test_cli_pauses_and_approves_exact_pending_action(self):
+        state = self.root / "state.json"
+        init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
+                         "--state", str(state), "--root", str(self.root),
+                         "--automation-mode", "assisted", "--approve-kind", "evaluate")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        nxt = self._run("experiment", "arms", "next", "--state", str(state))
+        self.assertEqual(nxt.returncode, 0, nxt.stderr)
+        waiting = json.loads(nxt.stdout)
+        self.assertEqual(waiting["kind"], "waiting_approval")
+        key = waiting["action_key"]
+        paused = self._run("experiment", "arms", "pause", "--state", str(state))
+        self.assertEqual(paused.returncode, 0, paused.stderr)
+        self.assertEqual(json.loads(self._run("experiment", "arms", "next",
+            "--state", str(state)).stdout)["kind"], "paused")
+        rejected = self._run("experiment", "arms", "approve", "--state", str(state),
+                             "--action-key", key)
+        self.assertNotEqual(rejected.returncode, 0)
+        resumed = self._run("experiment", "arms", "resume", "--state", str(state))
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        approved = self._run("experiment", "arms", "approve", "--state", str(state),
+                             "--action-key", key)
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        status = json.loads(self._run("experiment", "arms", "status",
+            "--state", str(state)).stdout)
+        self.assertFalse(status["waiting_approval"])
+        self.assertEqual(status["action_key"], key)
+
     def test_result_writes_search_record_once(self):
         state = self.root / "state.json"
         init = self._run("experiment", "arms", "init", "--spec", str(self._spec()),
@@ -593,6 +643,30 @@ class PreparedRunRegistrationTest(unittest.TestCase):
         self.assertEqual(Path(prep["manifest"]), (self.bundle / "manifest.json").resolve())
         self.assertEqual(Path(prep["spec"]), (self.bundle / "experiment.yaml").resolve())
         self.assertEqual(prep["started_at"], run["started_at"])
+
+    def test_workbench_can_pause_resume_and_approve_registered_run(self):
+        import rsi_prep
+
+        self._init("--automation-mode", "assisted", "--approve-kind", "evaluate")
+        waiting = json.loads(self._run("experiment", "arms", "next",
+                                  "--state", str(self.state)).stdout)
+        row = rsi_prep.action_runs(self.root, self.base)["runs"][0]
+        self.assertTrue(row["waitingApproval"])
+        self.assertEqual(row["actionKey"], waiting["action_key"])
+        paused = rsi_prep.action_run_control(self.root, self.base,
+            {"prepId": "prep-run-1", "command": "pause"})
+        self.assertTrue(paused["ok"], paused)
+        self.assertTrue(paused["run"]["paused"])
+        self.assertFalse(rsi_prep.action_run_control(self.root, self.base,
+            {"prepId": "prep-run-1", "command": "approve",
+             "actionKey": waiting["action_key"]})["ok"])
+        self.assertTrue(rsi_prep.action_run_control(self.root, self.base,
+            {"prepId": "prep-run-1", "command": "resume"})["ok"])
+        approved = rsi_prep.action_run_control(self.root, self.base,
+            {"prepId": "prep-run-1", "command": "approve",
+             "actionKey": waiting["action_key"]})
+        self.assertTrue(approved["ok"], approved)
+        self.assertFalse(approved["run"]["waitingApproval"])
 
     def test_result_records_prep_and_finishes_run_json(self):
         self._init("--actor", "alice", "--purpose", "跑一轮 gepa")

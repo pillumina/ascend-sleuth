@@ -3641,6 +3641,19 @@ window.__ModuleLoader__.load({
       const [experimentDetail, setExperimentDetail] = React.useState(null)
       const [experimentPhase, setExperimentPhase] = React.useState('idle')
       const [experimentError, setExperimentError] = React.useState('')
+      const [runControlError, setRunControlError] = React.useState('')
+
+      function controlRun(item, command) {
+        setRunControlError('')
+        props.prep('run-control', {
+          prepId: item.prepId, command: command, actionKey: item.actionKey,
+        }).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '运行控制失败'))
+          if (props.onRefresh) props.onRefresh()
+        }).catch(function (failure) {
+          setRunControlError(String(failure.message || failure))
+        })
+      }
       const [compareMode, setCompareMode] = React.useState('side-by-side')
       const [compareA, setCompareA] = React.useState('')
       const [compareB, setCompareB] = React.useState('')
@@ -3920,21 +3933,40 @@ window.__ModuleLoader__.load({
                     },
                   }),
                   h('h4', { class: 'rsi-h4' }, '运行中或待写记录的运行'),
+                  runControlError ? h(ErrorBox, { message: runControlError }) : null,
                   (props.runs || []).filter(function (item) { return !item.eventId }).length
                     ? h('table', { class: 'rsi-table' },
                       h('thead', null, h('tr', null,
                         h('th', { scope: 'col' }, '执行包'),
+                        h('th', { scope: 'col' }, '模式'),
                         h('th', { scope: 'col' }, '阶段'),
+                        h('th', { scope: 'col' }, '执行控制'),
                         h('th', { scope: 'col' }, '目标'),
-                        h('th', { scope: 'col' }, '开始时间'))),
+                        h('th', { scope: 'col' }, '开始时间'),
+                        h('th', { scope: 'col' }, '操作'))),
                       h('tbody', null, (props.runs || []).filter(function (item) {
                         return !item.eventId
                       }).map(function (item) {
                         return h('tr', { key: item.prepId || item.id },
                           h('td', null, item.prepId || item.id || '未记录'),
+                          h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
                           h('td', null, item.stateError ? 'state 不可读' : statusLabel(item.phase)),
+                          h('td', null, item.paused ? '已暂停'
+                            : item.waitingApproval ? '等待人工确认 · ' + (item.pendingKind || '待执行动作')
+                              : item.pendingKind ? '待执行 · ' + item.pendingKind : '等待下一动作'),
                           h('td', null, dash(item.target) + (item.component ? ' / ' + item.component : '')),
-                          h('td', null, formatAt(item.startedAt)))
+                          h('td', null, formatAt(item.startedAt)),
+                          h('td', null,
+                            item.pending ? h('details', null,
+                              h('summary', null, '查看待执行动作'),
+                              h('pre', null, JSON.stringify(item.pending, null, 2))) : null,
+                            item.waitingApproval && !item.paused ? h('button', {
+                              class: 'rsi-btn rsi-btn-sm', type: 'button',
+                              onClick: function () { controlRun(item, 'approve') },
+                            }, '批准当前动作') : null,
+                            item.stateError ? null : h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button',
+                              onClick: function () { controlRun(item, item.paused ? 'resume' : 'pause') },
+                            }, item.paused ? '恢复' : '暂停')))
                       })))
                     : h('p', { class: 'rsi-hint' }, '没有正在运行或待写记录的运行。运行中记录不进入结果比较。')))
           : view === 'compare'
