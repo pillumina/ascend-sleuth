@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""PR 守卫：`tests/` 下的跨平台可移植性陷阱。
+"""PR 守卫：测试的跨平台可移植性陷阱。
 
 为什么有这一道：Unit 测试在 CI 只跑 ubuntu-latest。依赖本机编码、路径分隔符、字节换行或平台
 专有 API 的用例在 Linux 上通过，合入后才在 Windows 上红。这类失败与业务回归在输出上不可区分，
 排查成本会记到错误的对象上。这里把能机械判定的形态在 PR 期拦下。
 
-规则编号 R1–R6（对应 docs/spec/test-portability.md 的 R1–R6）：
+只扫 `tests/` 下的 Python 测试（R1–R6）与 `dsh-plugins/**/test/**/*.mjs`、`*.js`
+（N1–N2）。
+
+Python 测试规则编号 R1–R6（对应 docs/spec/test-portability.md 的 R1–R6）：
   R1 文本模式的 open() / io.open() / Path.read_text() / Path.write_text() 没有 encoding。
   R2 subprocess 开了 text=True（或 universal_newlines=True）却没有 encoding。
   R3 子进程命令里写死解释器字面量 "python" / "python3" / "py"，应改用 sys.executable。
@@ -14,11 +17,19 @@
   R6 导入平台专有模块（fcntl / pwd / grp / termios / posix / msvcrt / winreg），
      或调用 os.fork / os.symlink / os.chmod，且没有被 skip 装饰器、平台分支或豁免覆盖。
 
-豁免：违规行写 `# portability-check: allow <具体理由>`。理由为空不算豁免。
+插件 Node 测试规则编号 N1–N2：
+  N1 直接用 execFile / execFileSync / spawn / spawnSync（含 promisify(execFile) 这类改名）
+     起 Python 子进程，调用选项里没有 env 属性。
+  N2 同类调用把解释器写成 python / python3 / py / python.exe 等字面量。
+
+豁免：违规行写 `# portability-check: allow <具体理由>`（Python）；
+`// portability-check: allow <具体理由>`（JS）。理由为空不算豁免。
 豁免只对违规所在行（输出里的行号那一行）生效。
 
-判法：只读 AST，不读字符串内容，所以夹具字符串里的 `open(`、`subprocess.run(` 一类文本不会误报。
+判法：Python 只读 AST，不读字符串内容，所以夹具字符串里的 `open(`、`subprocess.run(` 一类文本不会误报。
 直接写进字符串的 `"python3 scripts/x.py"` 命令也不报。
+JS 用一个最小的词法扫描：跳过注释与字符串、按括号配对取完整调用、追踪 promisify(execFile) 的改名，
+不校验 JS 语法。
 
 覆盖边界：
   R1、R2 只判有没有 encoding，不判值是不是 utf-8；`encoding=None` 按没有处理。
@@ -36,6 +47,19 @@
   R6 只看装饰器名，skip 条件方向写反（`@skipIf(os.name == "posix")`）也会被当作已跳过。
   R6 只认列出的模块与 os.fork / os.symlink / os.chmod；os.geteuid() 等其它平台专有调用不报。
   扫描范围：`<root>/tests/` 下所有 `*.py`（含 `groom_fixtures.py` 这类共享夹具）。
+  N1、N2 只认 execFile / execFileSync / spawn / spawnSync 与 `promisify(execFile)`、
+      `promisify(execFileSync)` 的直接改名；exec / execSync 的整串 shell 命令、
+      经变量拼的解释器或命令、从别的名字再导出的别名、解构改名都不认。
+  N1 把两类调用当作起 Python：首参是解释器字面量，或调用参数里有以 `.py` 结尾的字符串字面量。
+      经变量传入的选项对象认不出 env，会按缺 env 报，需要用豁免写明理由。
+  N1 只判选项对象里有没有 env 属性（含简写 `{ env }` 与字符串键 `'env'`），不判 env 的值。
+  N2 只认首参是解释器字面量的写法；经变量传入的解释器不报。
+  扫描范围：`<root>/dsh-plugins/**/test/**/*.mjs` 与 `*.js`（不含 node_modules）。
+      缺少 dsh-plugins 目录或 test 目录下没有 .mjs / .js 文件按扫描失败处理（退出码 2）。
+      `exec` / `execSync`、选项对象里的值、以及非字面量的命令形态靠评审；同类测试里只有
+      trace-offload 的 host-smoke 与 acceptance-experiment 由 plugin-smoke-windows 在 Windows 上跑。
+  JS 未闭合的字符串、模板字符串、块注释或调用括号会按扫描失败处理（退出码 2）。
+  JS 的报点行是调用函数名所在行（例如 `execFileAsync(` 那一行），不是 options 所在的结尾行。
 
 误报边界：
   R1 把任意对象的 read_text() / write_text() 都当文本 IO 调用，不核对象是不是 Path。
@@ -45,6 +69,7 @@
       判定为平台无关时加豁免注释。
   R5 会把只用于断言、不写盘的 `read_bytes().replace(b"\\n", b"\\r\\n")` 也报出；确无 Windows
       写盘风险时加豁免注释。
+  N1 会把参数里带 `.py` 字符串字面量的非 Python 调用也报出；确属数据时加豁免注释。
   豁免只认输出行号那一行；写在多行语句的其它行不生效，需挪到报告行号那一行。
 
 用法：
@@ -77,6 +102,19 @@ WINDOWS_ONLY = {"msvcrt", "winreg"}
 PLATFORM_CALLS = {"fork", "symlink", "chmod"}
 PLATFORM_CONSTANTS = {"nt", "posix", "win32", "linux", "darwin", "cygwin"}
 ALLOW_RE = re.compile(r"#\s*portability-check:\s*allow\b(?P<reason>.*)$")
+JS_EXEC_CALLS = {"execFile", "execFileSync", "spawn", "spawnSync"}
+JS_REGEX_PREFIX_KEYWORDS = {
+    "return", "case", "throw", "else", "do", "typeof", "instanceof",
+    "in", "of", "new", "delete", "void", "yield", "await",
+}
+JS_ALLOW_RE = re.compile(r"^//\s*portability-check:\s*allow\b(?P<reason>.*)$")
+
+
+@dataclass(frozen=True)
+class JsToken:
+    kind: str  # ident / string / template / template_expr / number / regex / punct
+    value: str
+    line: int
 
 
 @dataclass(frozen=True)
@@ -479,8 +517,374 @@ def scan_source(rel_path: str, source: str):
     return sorted(found.values(), key=lambda v: (v.line, v.code))
 
 
+# --------------------------------------------------------------------------- Node 测试扫描
+
+
+def _js_regex_allowed(prev, tokens) -> bool:
+    if prev is None:
+        return True
+    if prev.kind == "punct":
+        if prev.value != ")":
+            return prev.value not in {"]", "}"}
+        # `if (ok) /re/.test(s)`：右括号如果是 if/while/for/with 的条件结尾，后面是正则。
+        depth = 0
+        for k in range(len(tokens) - 1, -1, -1):
+            tok = tokens[k]
+            if tok.kind != "punct":
+                continue
+            if tok.value == ")":
+                depth += 1
+            elif tok.value == "(":
+                depth -= 1
+                if depth == 0:
+                    return (
+                        k > 0
+                        and tokens[k - 1].kind == "ident"
+                        and tokens[k - 1].value in {"if", "while", "for", "with"}
+                    )
+        return False
+    if prev.kind == "ident":
+        return prev.value in JS_REGEX_PREFIX_KEYWORDS
+    return False
+
+
+def _js_tokens(source: str):
+    """把 JS 源码切成最小 token 集合。返回 (tokens, comments)。注释为 (行号, 原文)。"""
+    tokens = []
+    comments = []
+    i, n, line = 0, len(source), 1
+    prev = None
+    while i < n:
+        ch = source[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+            continue
+        if ch in " \t\r\f\v":
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and source[i + 1] == "/":
+            start = i
+            while i < n and source[i] != "\n":
+                i += 1
+            comments.append((line, source[start:i]))
+            continue
+        if ch == "/" and i + 1 < n and source[i + 1] == "*":
+            start_line = line
+            i += 2
+            closed = False
+            while i < n:
+                if source[i] == "*" and i + 1 < n and source[i + 1] == "/":
+                    i += 2
+                    closed = True
+                    break
+                if source[i] == "\n":
+                    line += 1
+                i += 1
+            if not closed:
+                raise ScanError(f"第 {start_line} 行的块注释没有闭合")
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+            start_line = line
+            i += 1
+            chars = []
+            closed = False
+            while i < n:
+                c = source[i]
+                if c == "\\":
+                    if i + 1 < n:
+                        nxt = source[i + 1]
+                        if nxt == "\n":
+                            line += 1
+                            i += 2
+                            continue
+                        chars.append(nxt)
+                        i += 2
+                        continue
+                    i += 1
+                    continue
+                if c == quote:
+                    i += 1
+                    closed = True
+                    break
+                if c == "\n":
+                    line += 1
+                chars.append(c)
+                i += 1
+            if not closed:
+                raise ScanError(f"第 {start_line} 行的字符串没有闭合")
+            prev = JsToken("string", "".join(chars), start_line)
+            tokens.append(prev)
+            continue
+        if ch == "`":
+            start_line = line
+            i += 1
+            chars = []
+            has_expr = False
+            closed = False
+            while i < n:
+                c = source[i]
+                if c == "\\":
+                    if i + 1 < n:
+                        nxt = source[i + 1]
+                        if nxt == "\n":
+                            line += 1
+                            i += 2
+                            continue
+                        chars.append(nxt)
+                        i += 2
+                        continue
+                    i += 1
+                    continue
+                if c == "`":
+                    i += 1
+                    closed = True
+                    break
+                if c == "$" and i + 1 < n and source[i + 1] == "{":
+                    has_expr = True
+                if c == "\n":
+                    line += 1
+                chars.append(c)
+                i += 1
+            if not closed:
+                raise ScanError(f"第 {start_line} 行的模板字符串没有闭合")
+            kind = "template_expr" if has_expr else "template"
+            prev = JsToken(kind, "".join(chars), start_line)
+            tokens.append(prev)
+            continue
+        if ch == "/" and _js_regex_allowed(prev, tokens):
+            j = i + 1
+            in_class = False
+            closed = False
+            while j < n:
+                c = source[j]
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == "\n":
+                    break
+                if c == "[":
+                    in_class = True
+                elif c == "]":
+                    in_class = False
+                elif c == "/" and not in_class:
+                    j += 1
+                    while j < n and source[j].isalpha():
+                        j += 1
+                    closed = True
+                    break
+                j += 1
+            if closed:
+                prev = JsToken("regex", source[i:j], line)
+                tokens.append(prev)
+                i = j
+                continue
+        if ch.isdigit():
+            j = i + 1
+            while j < n and (source[j].isalnum() or source[j] in "._"):
+                j += 1
+            prev = JsToken("number", source[i:j], line)
+            tokens.append(prev)
+            i = j
+            continue
+        if ch.isalpha() or ch in "_$":
+            j = i + 1
+            while j < n and (source[j].isalnum() or source[j] in "_$"):
+                j += 1
+            prev = JsToken("ident", source[i:j], line)
+            tokens.append(prev)
+            i = j
+            continue
+        prev = JsToken("punct", ch, line)
+        tokens.append(prev)
+        i += 1
+    return tokens, comments
+
+
+def _split_call_args(tokens, open_idx: int):
+    """open_idx 指向 '('。返回 (args, close_idx)，args 是 token 列表组成的列表。"""
+    depth = 1
+    args = []
+    current = []
+    j = open_idx + 1
+    while j < len(tokens):
+        tok = tokens[j]
+        if tok.kind == "punct":
+            if tok.value in "([{":
+                depth += 1
+            elif tok.value in ")]}":
+                depth -= 1
+                if depth == 0:
+                    if current:
+                        args.append(current)
+                    return args, j
+            elif tok.value == "," and depth == 1:
+                args.append(current)
+                current = []
+                j += 1
+                continue
+        current.append(tok)
+        j += 1
+    raise ScanError(f"第 {tokens[open_idx].line} 行的调用括号没有闭合")
+
+
+def _object_literal_has_env(tokens, open_idx: int) -> bool:
+    depth = 1
+    j = open_idx + 1
+    while j < len(tokens):
+        tok = tokens[j]
+        if tok.kind == "punct":
+            if tok.value in "([{":
+                depth += 1
+            elif tok.value in ")]}":
+                depth -= 1
+                if depth == 0:
+                    return False
+            j += 1
+            continue
+        if depth == 1 and tok.value == "env" and tok.kind in {"ident", "string"}:
+            prev_val = tokens[j - 1].value if j - 1 >= 0 else ""
+            next_val = tokens[j + 1].value if j + 1 < len(tokens) else ""
+            if next_val == ":" or (
+                tok.kind == "ident" and prev_val in {"{", ","} and next_val in {",", "}"}
+            ):
+                return True
+        j += 1
+    return False
+
+
+def _has_env_option(arg_tokens) -> bool:
+    depth = 0
+    for i, tok in enumerate(arg_tokens):
+        if tok.kind != "punct":
+            continue
+        if tok.value == "{":
+            if depth == 0 and _object_literal_has_env(arg_tokens, i):
+                return True
+            depth += 1
+        elif tok.value in "([":
+            depth += 1
+        elif tok.value in ")]}":
+            depth -= 1
+    return False
+
+
+def _is_python_name(value: str) -> bool:
+    base = value.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+    return base in PYTHON_NAMES
+
+
+def _js_python_literal(arg_tokens) -> bool:
+    if len(arg_tokens) != 1:
+        return False
+    tok = arg_tokens[0]
+    return tok.kind in {"string", "template"} and _is_python_name(tok.value)
+
+
+def _js_has_py_string(arg_tokens) -> bool:
+    return any(
+        tok.kind in {"string", "template", "template_expr"} and tok.value.strip().lower().endswith(".py")
+        for tok in arg_tokens
+    )
+
+
+def scan_js_source(rel_path: str, source: str):
+    """扫一段插件 JS 测试源码，返回按行号与规则号排序的违规列表。"""
+    tokens, comments = _js_tokens(source)
+    exempt = set()
+    for line, text in comments:
+        match = JS_ALLOW_RE.search(text)
+        if match and match.group("reason").strip():
+            exempt.add(line)
+    aliases = set()
+    for i, tok in enumerate(tokens):
+        if tok.kind != "ident" or i + 2 >= len(tokens) or tokens[i + 1].value != "=":
+            continue
+        j = i + 2
+        while j + 1 < len(tokens) and tokens[j].kind == "ident" and tokens[j + 1].value == ".":
+            j += 2
+        if not (
+            j + 1 < len(tokens)
+            and tokens[j].kind == "ident"
+            and tokens[j].value == "promisify"
+            and tokens[j + 1].value == "("
+        ):
+            continue
+        j += 2
+        while j + 1 < len(tokens) and tokens[j].kind == "ident" and tokens[j + 1].value == ".":
+            j += 2
+        if (
+            j + 1 < len(tokens)
+            and tokens[j].kind == "ident"
+            and tokens[j].value in JS_EXEC_CALLS
+            and tokens[j + 1].value == ")"
+        ):
+            aliases.add(tok.value)
+    call_names = JS_EXEC_CALLS | aliases
+    found = {}
+
+    def add(line, code, message, fix):
+        if line in exempt:
+            return
+        key = (line, code)
+        if key not in found:
+            found[key] = Violation(rel_path, line, code, message, fix)
+
+    for i, tok in enumerate(tokens):
+        if tok.kind != "ident" or tok.value not in call_names:
+            continue
+        if i + 1 >= len(tokens) or tokens[i + 1].value != "(":
+            continue
+        if i > 0 and tokens[i - 1].kind == "ident" and tokens[i - 1].value == "function":
+            continue
+        args, _ = _split_call_args(tokens, i + 1)
+        if not args:
+            continue
+        first_is_python = _js_python_literal(args[0])
+        python_related = first_is_python or any(_js_has_py_string(arg) for arg in args)
+        if not python_related:
+            continue
+        if first_is_python:
+            add(
+                tok.line, "N2",
+                "调用把 Python 解释器写成了字面量；Windows 上可能没有这个可执行文件",
+                "改用所属插件的 resolvePython() 拿解释器，或直接调 runPython()",
+            )
+        if not any(_has_env_option(arg) for arg in args[1:]):
+            add(
+                tok.line, "N1",
+                "起 Python 子进程没有显式传 env；Windows 中文环境会按 cp936 解码 Python 的输出",
+                "传 env: pythonEnv()（含 PYTHONIOENCODING=utf-8 与 PYTHONUTF8=1），或用 runPython()",
+            )
+    return sorted(found.values(), key=lambda v: (v.line, v.code))
+
+
+def _js_test_files(root: Path) -> list:
+    """`<root>/dsh-plugins/**/test/**/*.mjs` 与 `*.js`；缺失或为空时抛 ScanError。"""
+    plugins = root / "dsh-plugins"
+    if not plugins.is_dir():
+        raise ScanError(f"{plugins} 不是目录")
+    files = []
+    try:
+        for path in plugins.rglob("*"):
+            if not path.is_file() or path.suffix not in {".mjs", ".js"}:
+                continue
+            rel_parts = path.relative_to(plugins).parts
+            if "node_modules" in rel_parts:
+                continue
+            if not any(part == "test" for part in rel_parts[:-1]):
+                continue
+            files.append(path)
+    except OSError as exc:
+        raise ScanError(f"{plugins} 列目录失败：{exc}") from exc
+    if not files:
+        raise ScanError(f"{plugins} 的 test 目录下没有 .mjs / .js 文件")
+    return sorted(files, key=lambda path: path.relative_to(root).as_posix())
+
+
 def scan_tree(root) -> list:
-    """扫 `<root>/tests/**/*.py`，路径按相对 root 的 POSIX 形态输出。"""
+    """扫 Python 测试与插件 Node 测试，路径按相对 root 的 POSIX 形态输出。"""
     root = Path(root)
     tests_dir = root / "tests"
     if not tests_dir.is_dir():
@@ -502,11 +906,18 @@ def scan_tree(root) -> list:
         except (OSError, UnicodeDecodeError) as exc:
             raise ScanError(f"{rel} 读不出 UTF-8 文本：{exc}") from exc
         violations.extend(scan_source(rel, source))
+    for path in _js_test_files(root):
+        rel = path.relative_to(root).as_posix()
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ScanError(f"{rel} 读不出 UTF-8 文本：{exc}") from exc
+        violations.extend(scan_js_source(rel, source))
     return sorted(violations, key=lambda v: (v.path, v.line, v.code))
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="扫描 tests/ 下的跨平台可移植性陷阱")
+    parser = argparse.ArgumentParser(description="扫描 Python 测试与插件 Node 测试的跨平台可移植性陷阱")
     parser.add_argument(
         "--root",
         default=None,
@@ -520,7 +931,7 @@ def main(argv=None) -> int:
         print(f"扫描失败：{exc}", file=sys.stderr)
         return 2
     if not violations:
-        print("tests/ 下未发现可移植性违规")
+        print("未发现可移植性违规")
         return 0
     for violation in violations:
         print(violation.format())

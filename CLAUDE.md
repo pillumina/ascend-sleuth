@@ -60,4 +60,4 @@ ascend-sleuth 是昇腾 NPU 训练/推理问题的 Agent Skills 诊断系统。�
 - **自动生成的文件由主干重建**：索引等生成的文件由合入后的主干 job 重建，PR 只交源文件（`generated-guard` 挡手改）。没有重建流水线的部署必须保留旧纪律或手动跑 `scripts/rebuild_generated.py --sync`，否则新 case 不进索引。
 - **Git gating:** KB changes land via PR — triage labels, `kb/high-risk` dual sign-off, CODEOWNERS review（见 `docs/guide/git-workflow.md`）；knowledge dirs never merge from upstream。
 - **提交前必跑**：逐条命令以 `.github/workflows/kb-checks.yml` 与 `pr-template.yml` 为准，不在本文件抄一份。更重的端到端演练 `python3 scripts/rehearse_evolve_loop.py` 不进 CI，不替代逐条 `--check`。
-- **测试跨平台**：`tests/` 下新增与修改按 `docs/spec/test-portability.md` 判定。
+- **测试跨平台**：`tests/` 与 `dsh-plugins/**/test/` 下新增与修改按 `docs/spec/test-portability.md` 判定。

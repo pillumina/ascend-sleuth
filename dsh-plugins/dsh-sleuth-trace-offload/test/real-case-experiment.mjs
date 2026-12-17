@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { buildPlan, buildReportSnapshotText } from '../lib/collector.js'
 import { buildReportPrompt } from '../lib/report.js'
-import { runStore } from '../lib/store.js'
+import { runStore, runPython } from '../lib/store.js'
 import { TRACE_NOTE_TOOL } from '../lib/index.js'
 const execFileAsync = promisify(execFile)
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -46,7 +46,7 @@ if (!OUT) throw new Error('请用 --out <dir> 指定输出目录')
 
 async function readYaml(path) {
   const code = 'import yaml,json,sys,datetime\ndef d(o):\n if isinstance(o,(datetime.date,datetime.datetime)): return o.isoformat()\n raise TypeError(type(o))\nprint(json.dumps(yaml.safe_load(open(sys.argv[1],encoding="utf-8")),ensure_ascii=False,default=d))'
-  const { stdout } = await execFileAsync('python3', ['-c', code, path], { maxBuffer: 32 * 1024 * 1024 })
+  const { stdout } = await runPython(['-c', code, path], { maxBuffer: 32 * 1024 * 1024 })
   return JSON.parse(stdout)
 }
 
@@ -70,7 +70,7 @@ async function copilotProjection(root, tracesDir, sessionId, timelineFile) {
   const base = [join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'), '--root', REPO, '--traces', tracesDir]
   if (timelineFile) base.push('--timeline', timelineFile)
   else base.push('--session', sessionId)
-  const { stdout } = await execFileAsync('python3', base, { maxBuffer: 8 * 1024 * 1024 })
+  const { stdout } = await runPython(base, { maxBuffer: 8 * 1024 * 1024 })
   return JSON.parse(stdout)
 }
 

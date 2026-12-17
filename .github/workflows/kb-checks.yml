@@ -38,9 +38,10 @@ jobs:
   #   holdout-integrity    ← eval、code
   #   eval-scorecard       ← eval、knowledge（case↔夹具的负载类型覆盖算在 case 上）、code
   #   unit-tests           ← scripts、tests、source-catalog.d（跑哪些测试按改动选，见强度让步）
-  #   test-portability     ← tests（被扫对象）、scripts（检查器自身）
+  #   test-portability     ← tests、dsh-plugins/**/test（被扫对象）、scripts（检查器自身）
   #   unit-tests-windows   ← scripts、tests、source-catalog.d（与 unit-tests 同一份选择，分 4 片）
   #   panel-checks         ← dsh-plugins、scripts、metrics、skills、docs、trace-status.yaml
+  #   plugin-smoke-windows ← dsh-plugins、scripts（插件测试会起 scripts/report_lint.py 等）
   #   skill-self-contained ← skills（只 grep skills/，不执行脚本，故不吃 code）
   #   arena-gate-rule      ← scripts（跑的是 --self-test，用合成样本）
   #
@@ -79,6 +80,10 @@ jobs:
   #   · panel-checks 还经 metrics_health.py --check → verify_references.py 读到 references/（删掉
   #     references/env-vars 时 metrics_health rc 1→2，会翻 panel_render_check.js 的 status===1 断言），
   #     但门组不含 references——这一层由 reference-validation 兜住（同一输入它必红），无静默放行。
+  #   · plugin-smoke-windows 只跑 trace-offload 的 host-smoke 与 acceptance-experiment 两条确定性
+  #     Node 套件（Linux 侧 panel-checks 也跑同一对）。它不跑 unit-tests-windows 的 Python 单测：
+  #     那个 job 只在 code 面触发且按 4 片轮转，改 dsh-plugins 的 PR 不会跑到它。real-case-experiment
+  #     要本机真实会话日志与 zstd，不进 CI。其余插件的 Node 测试不在 Windows 上跑。
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -535,20 +540,21 @@ jobs:
   # 测试可移植性静态检查：编码、路径分隔符、字节级换行夹具、平台专有 API、解释器字面量。
   # 这些写法在 Linux 上不触发失败，只会在 Windows 上暴露；Linux 单测没有 Windows 执行环境，
   # 此前只能等维护者在 Windows 上手动跑。编码类（R2）已有 tests/test_subprocess_encoding.py
-  # 在 scripts/ 与 tests/ 两面钉住；本 job 在 tests/ 面补 R1、R3–R6（R2 与它重复覆盖）。
+  # 在 scripts/ 与 tests/ 两面钉住；本 job 在 tests/ 面补 R1、R3–R6（R2 与它重复覆盖），
+  # 并在 dsh-plugins/**/test 的 .mjs / .js 上查 N1、N2。
   # 判定口径见 docs/spec/test-portability.md。
-  # 准入判据（CLAUDE.md）：①机械可判（AST 扫描，不联网、不装包）②后果确定（命中即红；误报靠
+  # 准入判据（CLAUDE.md）：①机械可判（AST 与词法扫描，不联网、不装包）②后果确定（命中即红；误报靠
   # 行内豁免逐条处理）③复发（Windows 上编码/路径类问题已出现两轮）。
   test-portability:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.panels == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      # 只读 AST，不装 pyyaml、不联网。
+      # 只读源码做 AST 与词法扫描，不装 pyyaml、不联网。
       - run: python3 scripts/check_test_portability.py
 
   # Windows 单测：同一份测试选择在 windows-latest 上再跑一遍。Linux 全绿而新增用例依赖 POSIX
@@ -689,6 +695,33 @@ jobs:
       - run: python3 dsh-plugins/dsh-sleuth-canvas/fixtures/build-fixtures.py
       - run: git diff --exit-code -- dsh-plugins/dsh-sleuth-canvas/fixtures
 
+  # Windows 默认管道编码是 cp936，而 Node 按 UTF-8 解码 Python 的输出；只有真正在 Windows 上跑
+  # 才会暴露「两个进程对同一段字节的编码假设不同」。只改插件的 PR 不会触发 unit-tests-windows
+  # （它的 if 是 code），所以单独成 job，按 panels 触发；不改任何编码环境变量，验证测试自己带 env。
+  plugin-smoke-windows:
+    name: plugin-smoke-windows
+    needs: changes
+    if: needs.changes.outputs.panels == 'true' || needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # Windows 上 setup-python 提供 python.exe，不写 python3；SLEUTH_TEST_PYTHON 交给 resolvePython()。
+      - run: python -m pip install pyyaml
+      - name: 在 Windows 上跑 trace-offload 的两条 Node 冒烟
+        shell: bash
+        env:
+          SLEUTH_TEST_PYTHON: python
+        run: |
+          set -eu
+          node dsh-plugins/dsh-sleuth-trace-offload/test/host-smoke.mjs
+          node dsh-plugins/dsh-sleuth-trace-offload/test/acceptance-experiment.mjs
+
   skill-self-contained:
     needs: changes
     if: needs.changes.outputs.skills == 'true'
@@ -735,4 +768,3 @@ jobs:
           python-version: "3.11"
       - run: pip install pyyaml
       - run: python3 scripts/eval_arena.py --self-test
-
