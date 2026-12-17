@@ -508,7 +508,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         return ''
       }
     }
-    // 人读时间：列表右上一行显示 MM-DD HH:mm（本地时区），完整时间放 title。
+    // 人读时间：列表右上一行显示 M-DD HH:mm（本地时区），完整时间放 title。
+    // 月份不补零（1 月是 "1-05"），日与时分补零。
     function fmtTime(iso) {
       if (!iso) return null
       const d = new Date(iso)
@@ -4105,10 +4106,6 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const fmtDate = (v) => {
         const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''))
         return m ? (m[2] + '-' + m[3]) : null
-      }
-      const ageDays = (v) => {
-        const t = Date.parse(String(v || ''))
-        return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
       }
       const nText = (v) => (v === null || v === undefined) ? NOT_RECORDED : String(v)
       if (!field.ok) {

@@ -2191,19 +2191,24 @@ return {
     }
     // 面板只需要团队合计与覆盖计数；逐部署的 id / owner / 指标不出 host。
     // 数据最小化放在这一层：客户端、devtools 或后续组件拿到的都只是聚合。
-    function _ageDaysOf(value) {
+    // `now` 是可选的「当前时刻」（毫秒）。默认取 `Date.now()`：覆盖计数按当天日期判近期/超期，
+    // 与 `scripts/metrics_health.py` 的口径一致。检查注入固定时刻，于是这段判定与运行日期无关
+    // （不注入时如果把期望值按编写当天的距离写死，过了那天整条断言变红）。
+    function _ageDaysOf(value, now) {
       const t = Date.parse(String(value || ''))
-      return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
+      const base = (now === undefined || now === null) ? Date.now() : Number(now)
+      if (!isFinite(t) || !isFinite(base)) return null
+      return Math.max(0, Math.round((base - t) / 86400000))
     }
-    function sanitizeField(view) {
+    function sanitizeField(view, now) {
       const deps = Array.isArray(view.deployments) ? view.deployments : []
       const limit = Number(view.stale_days) || 14
       const within = deps.filter((d) => {
-        const age = _ageDaysOf(d.last_report)
+        const age = _ageDaysOf(d.last_report, now)
         return age !== null && age <= limit
       }).length
       const stale = deps.filter((d) => {
-        const age = _ageDaysOf(d.last_report)
+        const age = _ageDaysOf(d.last_report, now)
         return age !== null && age > limit
       }).length
       const weeks = (view.weeks || []).map((w) => {

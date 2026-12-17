@@ -192,6 +192,7 @@ flowchart LR
 - **部署集合**：来自报告本身；没有登记表，也没有预期集合。报告带 `deployment`，中心按它分组求和，不要求预先登记。
 - **缺数据可见（弱化）**：`scripts/metrics_health.py` 只报「已有报告的部署最近一份超过全局阈值」与「一份现场报告都没有」，只出 warn；从没交过的部署不可见。逐部署明细只在 CLI 输出里，面板不显示。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
 - **条目复审**：中心按 id 跨部署求和，只出合计、不出按部署的条目明细；面板只显示团队合计与覆盖计数，不列每台部署的 id 或指标；`case_error` 进待复审 case，`execution_error` 单列线索，reference 的 `fix_basis` 只给次数、不算率；列表按 `gates.yaml` 的 `review_window_days` 取近期，累计计数保留；不自动退休。
+- **覆盖计数**：近期与超期按**当天日期**判——某台部署上次上报距今不超过 `stale_days` 天算近期，多于算超期；没有上报时间的部署既不算近期也不算超期。`stale_days` 取 `gates.yaml` 的 `field.report_stale_days`（默认 14 天），体检判超期用同一个阈值；面板按经过的时长四舍五入算天数，体检按日历日差算，边界上最多差一天。
 
 读完数的边界：`metrics/timeline.yaml` 仍是中心仓自己的事实快照，现场系列是独立一条，两者不相加。fork 的现场数据留在 fork，不随上游合并。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
