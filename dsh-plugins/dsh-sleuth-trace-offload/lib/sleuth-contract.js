@@ -227,35 +227,50 @@ export function buildMainBypassContext(reportMode = 'full') {
 }
 
 /**
- * Strict diagnose-session detection for `auto` trigger mode.
- * Only matches explicit sleuth diagnostic skills / KB retrieval tools / triage assets,
- * avoiding false positives when editing plugins or writing docs mentioning generic words like "报错" or "npu".
+ * Decide whether an event explicitly starts or continues an ascend-sleuth diagnosis.
+ *
+ * Only trust acts of intent: the user running `/diagnose` or `/resume-diagnosis`, the
+ * host activating that skill, or the sleuth KB retrieval tools being called. Assistant
+ * reasoning and ordinary tool arguments are NOT signals — editing or grepping
+ * `triage-tree.yaml`, `knowledge/_index/` or a diagnose `SKILL.md` happens in ordinary
+ * repo-fix sessions too, and the assistant's own reasoning must never flip a session
+ * into diagnosis mode by itself.
  * @param {any} event
  */
 export function looksLikeDiagnoseEvent(event) {
   if (!event || typeof event !== 'object') return false
   const type = event.type || ''
-  if (type !== 'user/message' && type !== 'assistant/message' && type !== 'tool/call' && type !== 'message') {
-    return false
-  }
   const data = event.data && typeof event.data === 'object' ? event.data : event
-  const rawText = extractEventPlainText(data)
-  if (!rawText || isHostNoiseText(rawText)) return false
 
   if (type === 'tool/call') {
     const toolName = String(data.name || data.toolName || '')
-    const argsText = JSON.stringify(data.arguments ?? data.input ?? {})
     if (/^vllm_kb_/i.test(toolName)) return true
-    if (toolName === 'skill' && /\b(diagnose|resume-diagnosis)\b/i.test(argsText)) return true
-    return /triage-tree\.yaml|knowledge[\\/]_index|skills[\\/](diagnose|resume-diagnosis)[\\/]SKILL\.md/i.test(argsText)
+    if (toolName === 'skill') return isDiagnoseSkillName(skillNameOfArgs(data.arguments ?? data.input))
+    return false
   }
+  if (type !== 'user/message' && type !== 'message') return false
 
-  return (
-    /(?:^|[\s(（])\/(?:skill:)?(diagnose|resume-diagnosis)\b/i.test(rawText) ||
-    /\b(resume-diagnosis|triage-tree\.yaml)\b/i.test(rawText) ||
-    /knowledge[\\/]_index[\\/]/i.test(rawText) ||
-    /skills[\\/](diagnose|resume-diagnosis)[\\/]SKILL\.md/i.test(rawText)
-  )
+  const rawText = extractEventPlainText(data)
+  if (!rawText) return false
+  // DSH expands a slash skill into a <skill_content name="diagnose"> message. It looks
+  // like host noise, but for these two skills it is the activation record.
+  if (/^\s*<skill_content\b[^>]*\bname=["'](diagnose|resume-diagnosis)["']/i.test(rawText)) return true
+  if (isHostNoiseText(rawText)) return false
+  return /^\s*\/(?:skill:)?(diagnose|resume-diagnosis)(?=\s|$)/i.test(rawText)
+}
+
+function skillNameOfArgs(args) {
+  let parsed = args
+  if (typeof parsed === 'string') {
+    try { parsed = JSON.parse(parsed) } catch { return '' }
+  }
+  if (!parsed || typeof parsed !== 'object') return ''
+  const raw = parsed.name ?? parsed.skill ?? parsed.skillName ?? ''
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+function isDiagnoseSkillName(name) {
+  return /^(?:[^/]*[/:])?(diagnose|resume-diagnosis)$/i.test(String(name || '').trim())
 }
 
 function extractEventPlainText(data) {

@@ -165,7 +165,9 @@ function makeInitialState(session) {
     session,
     id: session.id,
     root: '',
-    isDiagnose: false,
+    // Restored sessions may arrive without replaying old events through onSessionEvent;
+    // seed from the session history (which still carries the explicit diagnosis signal).
+    isDiagnose: readSessionEvents(session).some((ev) => looksLikeDiagnoseEvent(ev)),
     pendingTurnEnd: false,
     lastSeq: 0,
     timer: null,
@@ -240,6 +242,13 @@ export function apply(ctx, pluginConfig = {}) {
   function rootForSession(session) {
     if (configuredRepo) return configuredRepo
     return findSleuthRootSync(sessionCwdOf(session))
+  }
+
+  function isDiagnosisSession(session) {
+    if (!session) return false
+    const st = sessions.get(session.id)
+    if (st) return st.isDiagnose === true
+    return readSessionEvents(session).some((ev) => looksLikeDiagnoseEvent(ev))
   }
 
   function buildRecordText(planInfo) {
@@ -481,6 +490,7 @@ export function apply(ctx, pluginConfig = {}) {
       const cfg = readOffloadConfigSync(root)
       syncToolForConfig(root)
       if (!cfg.enabled) return ''
+      if (!isDiagnosisSession(sess)) return ''
       return buildMainBypassContext(cfg.report)
     },
   })
@@ -493,6 +503,7 @@ export function apply(ctx, pluginConfig = {}) {
     if (!root) return result
     const cfg = readOffloadConfigSync(root)
     if (!cfg.enabled) return result
+    if (!isDiagnosisSession(sess)) return result
     const existing = Array.isArray(result.contexts) ? result.contexts : []
     if (existing.some((c) => c && c.name === 'sleuth-trace-offload')) return result
     return { ...result, contexts: [...existing, { name: 'sleuth-trace-offload', text: buildMainBypassContext(cfg.report) }] }
@@ -530,8 +541,7 @@ export function apply(ctx, pluginConfig = {}) {
     st.config = cfg
     if (!cfg.enabled) return
     syncToolForConfig(root)
-    const isNote = extractRawNotes([event]).length > 0
-    if (!st.isDiagnose && (looksLikeDiagnoseEvent(event) || isNote)) {
+    if (!st.isDiagnose && looksLikeDiagnoseEvent(event)) {
       st.isDiagnose = true
       stats.diagnoseMatched += 1
     }

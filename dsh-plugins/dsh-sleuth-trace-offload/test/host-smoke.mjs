@@ -2,7 +2,7 @@
 // Deterministic acceptance-level tests for dsh-sleuth-trace-offload v2.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +14,7 @@ import { runStore, pythonEnv } from '../lib/store.js'
 import { extractJsonObject, validateReportPayload } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
-import { buildMainBypassContext } from '../lib/sleuth-contract.js'
+import { buildMainBypassContext, looksLikeDiagnoseEvent } from '../lib/sleuth-contract.js'
 const execFileAsync = promisify(execFile)
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -287,6 +287,73 @@ async function main() {
     assert.ok(info.gaps.some((g) => g.kind === 'conflicting_resume_from' && g.ref === 'other-trace'))
   })
 
+  await test('diagnose triggers require an explicit activation, not reasoning or repo tool args', async () => {
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, '/diagnose HCCL 报错')), true)
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, '/resume-diagnosis 2026-12-05-msmm-audio-baseline')), true)
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, '<skill_content name="diagnose"> 正文')), true)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'skill', arguments: { name: 'diagnose' } } }), true)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'skill', arguments: JSON.stringify({ name: 'resume-diagnosis' }) } }), true)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'vllm_kb_code', arguments: {} } }), true)
+
+    // Repo-fix sessions read, grep and reason about these files without diagnosing anything.
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, 'https://github.com/pillumina/ascend-sleuth/issues/796 这个问题')), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '这里改 triage-tree.yaml 与 knowledge/_index/，还要看 skills/diagnose/SKILL.md 和 resume-diagnosis' }] } } }), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'bash', arguments: { command: 'grep -rn triage-tree.yaml knowledge/_index skills/diagnose/SKILL.md .' } } }), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'read', arguments: { path: 'skills/diagnose/SKILL.md' } } }), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'skill', arguments: { name: 'grill-me' } } }), false)
+  })
+
+  await test('repo-fix session gets no prompt and no trace; explicit diagnosis signal turns both on', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, handlers, promptEntries } = makeFakeCtx()
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => { throw new Error('repo-fix session must not trigger a report') },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const promptText = (session) => {
+        const entry = promptEntries.find((e) => e && e.name === 'sleuth-trace-offload')
+        return entry ? entry.text({ session }) : ''
+      }
+      const mkSend = (session) => async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+
+      const repoFix = makeFakeSession(root, 'session-repo-fix')
+      const sendFix = mkSend(repoFix)
+      await sendFix(user(1, 1000, 'https://github.com/pillumina/ascend-sleuth/issues/796 这个问题'))
+      await sendFix(assistant(2, 1100, 'f1', [{ step: 1, action: 'triage', output: '本仓缺陷单，修检查脚本', reason: 'issue #796 指向 scripts/panel_render_check.js', routed: ['repo-fix'], scope: 'quick' }]))
+      await sendFix({ seq: 3, time: 1150, type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: { command: 'grep -rn "triage-tree.yaml\\|knowledge/_index/\\|skills/diagnose/SKILL.md" .' } } })
+      await sendFix(assistant(4, 1200, 'f2', [{ step: 2, action: 'run_check', output: '跑面板检查', reason: '复现失败项' }]))
+      await sendFix({ seq: 5, time: 1250, type: 'turn/end', data: {} })
+      assert.equal(promptText(repoFix), '', 'non-diagnosis session must not receive the offload prompt')
+      await new Promise((r) => setTimeout(r, 250))
+      const files = await readdir(join(root, 'traces'))
+      assert.equal(files.filter((f) => f.endsWith('.yaml')).length, 0, 'a trace_note call in a non-diagnosis session must not create a trace')
+
+      const diag = makeFakeSession(root, 'session-diag')
+      const sendDiag = mkSend(diag)
+      assert.equal(promptText(diag), '', 'before any diagnosis signal there is no prompt')
+      await sendDiag(user(1, 3000, '/diagnose HCCL 报错'))
+      assert.match(promptText(diag), /Trace 外置模式已开启/, 'explicit diagnosis signal injects the offload prompt')
+      await sendDiag(assistant(2, 3100, 'd1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+      let diagTrace = ''
+      for (let i = 0; i < 80 && !diagTrace; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        for (const f of await readdir(join(root, 'traces'))) {
+          if (!f.endsWith('.yaml')) continue
+          const txt = await readFile(join(root, 'traces', f), 'utf8')
+          if (/harness_session: session-diag/.test(txt)) diagTrace = txt
+        }
+      }
+      assert.ok(diagTrace, 'a real diagnosis session still gets its trace')
+      assert.match(diagTrace, /action: triage/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   await test('plugin integration: trace_note tool, turn-end report, failure status and retry', async () => {
     const root = await makeRoot()
     try {
@@ -383,6 +450,7 @@ flowchart TD
         failedSession.seq = Math.max(failedSession.seq, ev.seq)
         for (const h of handlers['session/event'] || []) h(failedSession, ev)
       }
+      await send2(user(0, 1990, '/diagnose HCCL 报错'))
       await send2(assistant(1, 2000, 'f1', [{ step: 1, action: 'triage', output: 'o', reason: 'r', routed: [], scope: 'full' }]))
       await send2(assistant(2, 2100, 'f2', [HIT]))
       await send2({ seq: 3, time: 2200, type: 'turn/end', data: {} })
@@ -587,6 +655,7 @@ function makeFakeCtx() {
   const handlers = {}
   const registeredTools = []
   const guards = []
+  const promptEntries = []
   const services = {
     tools: {
       register(tool) { registeredTools.push(tool); return () => {} },
@@ -594,7 +663,7 @@ function makeFakeCtx() {
       get() { return undefined },
       getAll() { return [] },
     },
-    systemPrompt: { context() { return () => {} } },
+    systemPrompt: { context(entry) { promptEntries.push(entry); return () => {} } },
     llm: { stream() { throw new Error('no live llm in test') } },
     agents: { get() { return null }, list() { return [] } },
     webServer: { register() { return () => {} } },
@@ -616,7 +685,7 @@ function makeFakeCtx() {
     get(name) { return services[name] },
     effect(fn) { try { const r = fn(); if (typeof r === 'function') void r } catch {} },
   }
-  return { ctx, handlers, registeredTools, guards }
+  return { ctx, handlers, registeredTools, guards, promptEntries }
 }
 
 function makeFakeSession(root, id) {
