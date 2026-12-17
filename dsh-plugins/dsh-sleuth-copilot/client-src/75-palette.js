@@ -28,8 +28,6 @@
       const [processOpenId, setProcessOpenId] = React.useState('')
       const [upstreamOpenId, setUpstreamOpenId] = React.useState('')
       const [toast, setToast] = React.useState('')
-      const [reportState, setReportState] = React.useState({ open: false, loading: false, text: '', error: '' })
-      const reportToken = React.useRef(0)
       const selectedRowRef = React.useRef('')
       const [undoBusy, setUndoBusy] = React.useState(false)
       const [sedSel, setSedSel] = React.useState(0)
@@ -163,4 +161,3 @@
         return ab - aa
       })
       const sedPick = sedSorted[Math.max(0, Math.min(sedSel, sedSorted.length - 1))] || null
-

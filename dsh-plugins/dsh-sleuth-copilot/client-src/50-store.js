@@ -25,6 +25,9 @@
       checkRun: null,
       // 这一轮查合入的停轮询句柄：切会话 / 插件卸载时要能打断在飞的轮询。
       checkStop: null,
+      // 回退用的面板内报告宽视图（宿主没有打开文件的接口时才用）。
+      reportViewer: { open: false, loading: false, text: '', error: '', path: '' },
+      reportViewerSeq: 0,
       version: 0,
       listeners: new Set(),
       timer: null,
@@ -339,6 +342,8 @@
         store.staleMessage = ''
         store.sediment = { phase: 'idle', data: null, message: '', at: 0 }
         store.sedimentSeq += 1
+        store.reportViewerSeq += 1
+        store.reportViewer = { open: false, loading: false, text: '', error: '', path: '' }
         // 切会话：上一轮的轮询与进度都不属于这一单，先停再清。
         if (typeof store.checkStop === 'function') {
           store.checkStop()
@@ -393,4 +398,3 @@
         return false
       }
     }
-
