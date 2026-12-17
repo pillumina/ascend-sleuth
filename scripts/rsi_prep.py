@@ -2197,6 +2197,39 @@ def action_runs(root: Path, base: Path) -> Dict[str, Any]:
     }
 
 
+def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    prep_id = str(payload.get("prepId") or "")
+    mode = str(payload.get("mode") or "manual")
+    approvals = payload.get("approvals") or []
+    if not NAME_RE.match(prep_id) or mode not in ("manual", "assisted"):
+        return {"ok": False, "errors": ["实验标识或执行方式不合法"]}
+    if (not isinstance(approvals, list) or any(
+            item not in ("evaluate", "reflect", "merge", "optimize") for item in approvals)):
+        return {"ok": False, "errors": ["审批动作不受支持"]}
+    bundle = _prep_root(base) / prep_id
+    if not bundle.is_dir() or not (bundle / "experiment.yaml").is_file():
+        return {"ok": False, "errors": ["没有找到可运行的探索实验执行包"]}
+    if (bundle / "state.json").exists() or (bundle / "run.json").exists():
+        return {"ok": False, "errors": ["实验已经启动，请从运行列表查看或恢复"]}
+    args = [sys.executable, str(Path(__file__).resolve().parent / "evolve.py"),
+            "experiment", "arms", "init", "--spec", str(bundle / "experiment.yaml"),
+            "--state", str(bundle / "state.json"), "--root", str(root),
+            "--policy", str(bundle / "policy.yaml"), "--automation-mode", mode]
+    for kind in dict.fromkeys(approvals if mode == "assisted" else []):
+        args.extend(["--approve-kind", kind])
+    try:
+        completed = subprocess.run(args, cwd=root, capture_output=True, text=True,
+                                   encoding="utf-8", timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "errors": [f"实验启动失败：{exc}"]}
+    if completed.returncode:
+        return {"ok": False, "errors": [completed.stderr.strip() or "实验初始化失败"]}
+    run = _read_json(bundle / "run.json")
+    if not run:
+        return {"ok": False, "errors": ["实验状态已创建，但运行登记缺失，请检查执行包"]}
+    return {"ok": True, "run": _run_row(base.parent.parent, bundle, run)}
+
+
 def action_run_control(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     prep_id = str(payload.get("prepId") or "")
     command = str(payload.get("command") or "")
@@ -4077,6 +4110,7 @@ ACTIONS = {
     "preps": lambda root, base, payload: action_preps(root, base),
     "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
+    "run-start": action_run_start,
     "run-control": action_run_control,
     "candidate-read": action_candidate_read,
     "candidate-proposal": action_candidate_proposal,

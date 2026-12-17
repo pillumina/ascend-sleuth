@@ -978,6 +978,8 @@ window.__ModuleLoader__.load({
       const [effectiveError, setEffectiveError] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [generated, setGenerated] = React.useState(null)
+      const [runMode, setRunMode] = React.useState('manual')
+      const [approvalKinds, setApprovalKinds] = React.useState(['reflect', 'merge', 'optimize'])
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const preps = Array.isArray(props.preps) ? props.preps : []
@@ -1102,8 +1104,36 @@ window.__ModuleLoader__.load({
           }
           setGenerated(Object.assign({}, data, {
             instruction: buildAgentInstruction(data.task, data.dir),
+            policyOnly: draft.algorithmKind === 'policy',
           }))
           setNotice('执行包已生成：' + data.id + '（' + (data.traceName || data.id) + '）')
+          if (props.onRefresh) props.onRefresh()
+        }).catch(function (failure) {
+          setError(String(failure.message || failure))
+        }).finally(function () { setBusy(false) })
+      }
+
+      function startRun() {
+        if (!generated || !generated.id) return
+        setBusy(true)
+        setError('')
+        props.prep('run-start', { prepId: generated.id, mode: runMode,
+          approvals: runMode === 'assisted' ? approvalKinds : [] }).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '启动失败'))
+          const instruction = [
+            '# 实验运行状态已建立',
+            '任务卡中的 arms init 已由实验台执行。不要再次初始化。请从 arms next 开始。',
+            '如果 arms next 返回 waiting_approval，先向用户说明待执行动作并等待确认。',
+            '用户可在实验台批准该动作。批准后重新调用 arms next，再继续执行。',
+            '不要把 waiting_approval 当作已完成的动作，也不要提前执行其中的 pending。',
+            '', generated.instruction || '',
+          ].join('\n')
+          setGenerated(function (current) { return Object.assign({}, current, { instruction: instruction }) })
+          const root = props.source && props.source.base
+            ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : ''
+          const launched = runMode === 'assisted' ? startAgentSession(instruction, root) : ''
+          setNotice('实验运行状态已建立；可在「验证实验 → 实验记录」查看。'
+            + (launched ? ' ' + agentSessionNotice(launched) : ''))
           if (props.onRefresh) props.onRefresh()
         }).catch(function (failure) {
           setError(String(failure.message || failure))
@@ -1122,6 +1152,7 @@ window.__ModuleLoader__.load({
               instruction: buildAgentInstruction((data.package || {}).task,
                 (data.package || {}).dir),
               restored: true,
+              policyOnly: true,
             })
             setView('new')
             setNotice('这是提案策略执行包；当前页面只显示它的指令，不再编辑策略参数。')
@@ -1339,6 +1370,25 @@ window.__ModuleLoader__.load({
                       '唯一 ID：' + (generated.id || '未记录'),
                       ' · 短名：' + (generated.traceName || '未记录')),
                     generated.dir ? h('div', { class: 'rsi-meta' }, '目录：' + generated.dir) : null),
+                  generated.policyOnly ? null : h('div', { class: 'rsi-row' },
+                    h('label', null, '执行方式 ', h('select', { class: 'rsi-select', value: runMode,
+                      onChange: function (event) { setRunMode(event.target.value) } },
+                      h('option', { value: 'manual' }, '人工'),
+                      h('option', { value: 'assisted' }, '半自动审批'))),
+                    h('button', { class: 'rsi-btn', type: 'button', disabled: busy,
+                      onClick: startRun }, busy ? '正在启动…' : '建立运行状态')),
+                  !generated.policyOnly && runMode === 'assisted' ? h('div', { class: 'rsi-row' },
+                    [['evaluate', '评估'], ['reflect', '反思修改'],
+                      ['merge', '合并修改'], ['optimize', '优化']].map(function (entry) {
+                      return h('label', { key: entry[0] }, h('input', { type: 'checkbox',
+                        checked: approvalKinds.includes(entry[0]),
+                        onChange: function (event) {
+                          setApprovalKinds(function (current) { return event.target.checked
+                            ? current.concat(entry[0]) : current.filter(function (kind) { return kind !== entry[0] }) })
+                        },
+                      }), entry[1])
+                    })) : null,
+                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '建立运行状态后，仍由 Agent 执行任务指令。半自动审批在所选搜索动作前暂停。'),
                   h(AgentAction, {
                     instruction: generated.instruction || '',
                     root: props.source && props.source.base ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : '',

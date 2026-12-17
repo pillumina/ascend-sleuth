@@ -668,6 +668,22 @@ class PreparedRunRegistrationTest(unittest.TestCase):
         self.assertTrue(approved["ok"], approved)
         self.assertFalse(approved["run"]["waitingApproval"])
 
+    def test_workbench_starts_session_once_with_approval_policy(self):
+        import rsi_prep
+
+        (self.bundle / "policy.yaml").write_text("{}\n", encoding="utf-8")
+        started = rsi_prep.action_run_start(self.root, self.base, {
+            "prepId": "prep-run-1", "mode": "assisted",
+            "approvals": ["reflect", "merge"]})
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(started["run"]["automationMode"], "assisted")
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(state["automation"]["approvals"], ["reflect", "merge"])
+        self.assertFalse(rsi_prep.action_run_start(self.root, self.base, {
+            "prepId": "prep-run-1", "mode": "manual"})["ok"])
+        self.assertFalse(rsi_prep.action_run_start(self.root, self.base, {
+            "prepId": "prep-run-1", "mode": "automatic"})["ok"])
+
     def test_result_records_prep_and_finishes_run_json(self):
         self._init("--actor", "alice", "--purpose", "跑一轮 gepa")
         self._drive_state(self.state)
