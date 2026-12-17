@@ -245,6 +245,50 @@ def compare(root, proposal, revision):
         "validationApplicable": revision == fixed["base_rev"]}
 
 
+def preview_batch(root, proposals, revision):
+    """在临时 index 上按选定顺序组合固定补丁，不修改工作区。"""
+    if len(proposals) < 2:
+        raise DeliveryError("请选择至少两个固定版本的提案")
+    revision = commit_rev(root, revision)
+    seen = set()
+    versions = {}
+    items = []
+    with tempfile.TemporaryDirectory(prefix="proposal-batch-") as td:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(td) / "index"))
+        git(root, "read-tree", revision, env=env)
+        previous = git(root, "write-tree", env=env).decode().strip()
+        for proposal in proposals:
+            fixed = inspect_git_patch(root, proposal_candidate(proposal))
+            digest = fixed["sha256"]
+            if digest in seen:
+                raise DeliveryError("选中的提案包含重复补丁：" + proposal.id)
+            if proposal.id in versions and versions[proposal.id] != digest:
+                raise DeliveryError("同一提案选中了两个不同版本：" + proposal.id)
+            seen.add(digest)
+            versions[proposal.id] = digest
+            try:
+                git(root, "apply", "--cached", "--whitespace=error", "-",
+                    input=proposal.artifact["diff"].encode("utf-8"), env=env)
+            except CandidateError as exc:
+                raise DeliveryError("组合补丁冲突（" + proposal.id + "）：" + str(exc)) from exc
+            current = git(root, "write-tree", env=env).decode().strip()
+            items.append({"proposalId": proposal.id, "patchSha256": digest,
+                          "originalBase": fixed["base_rev"],
+                          "diff": git(root, "diff", "--binary", "--full-index",
+                                      previous, current).decode("utf-8")})
+            previous = current
+        combined = git(root, "diff", "--binary", "--full-index",
+                       revision, previous).decode("utf-8")
+    if not combined:
+        raise DeliveryError("组合后没有实际改动")
+    manifest = {"targetSha": revision, "tree": previous,
+                "items": [{key: row[key] for key in ("proposalId", "patchSha256", "originalBase")}
+                          for row in items]}
+    confirmation = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode("utf-8")).hexdigest()
+    return {"ok": True, "manifest": manifest, "confirmation": confirmation,
+            "combinedDiff": combined, "items": items}
+
+
 def defaults(root):
     options = remotes(root)
     source = "fork" if "fork" in options else "origin" if "origin" in options else next(iter(options), "")

@@ -16,6 +16,40 @@ from tests.self_evolution import test_proposal_git as git_fixture
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_batch_preview_rejects_duplicate_fixed_patch(self):
+        with self.assertRaisesRegex(delivery.DeliveryError, "重复补丁"):
+            delivery.preview_batch(self.root, [self.proposal, self.proposal],
+                                   commit_rev(self.root, "HEAD"))
+
+    def test_batch_preview_combines_independent_fixed_versions(self):
+        task = self.helper.task()
+        work = Path(task["task"]["workspace"])
+        self.helper.write(work, "tests/test_src_fetch.py",
+                          "import unittest\nfrom scripts.src_fetch import fetch\n"
+                          "\nclass TestFetch(unittest.TestCase):\n"
+                          "    def test_fetch(self):\n        self.assertEqual(fetch(), 1)\n")
+        self.helper.write(Path(task["outputPath"]).parent, "proposal.json",
+                          json.dumps({"summary": "Cover source fetch", "expected": "test coverage",
+                                      "risk": "low", "rollback": "remove test"}))
+        imported = git_fixture.prep.action_proposal_import(self.root, self.base,
+                                                             {"taskId": task["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+        record = RSIStore(self.base).get_proposal(imported["proposalId"])
+        second = proposal_from_record(record)
+        preview = delivery.preview_batch(self.root, [self.proposal, second],
+                                         commit_rev(self.root, "HEAD"))
+        self.assertTrue(preview["ok"])
+        self.assertEqual(len(preview["items"]), 2)
+        self.assertIn("scripts/src_fetch.py", preview["combinedDiff"])
+        self.assertIn("tests/test_src_fetch.py", preview["combinedDiff"])
+
+    def test_batch_preview_reports_overlapping_patch_conflict(self):
+        record, _ = self.helper.finish(self.helper.task(), value=3)
+        second = proposal_from_record(record)
+        with self.assertRaisesRegex(delivery.DeliveryError, "组合补丁冲突"):
+            delivery.preview_batch(self.root, [self.proposal, second],
+                                   commit_rev(self.root, "HEAD"))
+
     def setUp(self):
         helper = git_fixture.GitProposalTest()
         helper.setUp()

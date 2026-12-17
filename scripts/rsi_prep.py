@@ -3491,6 +3491,22 @@ def _delivery_action(root, base, payload, action):
     from evolve import proposal_delivery as delivery
     from evolve.proposal_engine import proposal_from_record
     try:
+        if action == "batch-preview":
+            selected = payload.get("items")
+            if not isinstance(selected, list) or len(selected) < 2:
+                return {"ok": False, "errors": ["请至少选择两个提案版本"]}
+            proposals = []
+            for item in selected:
+                if not isinstance(item, dict) or not item.get("proposalEventId"):
+                    return {"ok": False, "errors": ["每个提案都必须指定固定版本"]}
+                _, record = _proposal_for_validation(base, item)
+                if _legacy_proposal(record):
+                    return {"ok": False, "errors": ["所选版本没有固定补丁"]}
+                proposals.append(proposal_from_record(record))
+            revision = str(payload.get("targetSha") or "").strip()
+            if not revision:
+                return {"ok": False, "errors": ["请选择目标 Commit"]}
+            return delivery.preview_batch(root, proposals, revision)
         if action == "refs":
             return {"ok": True, "refs": delivery.main_refs(root, base)}
         if action == "refresh":
@@ -4077,6 +4093,7 @@ ACTIONS = {
     "proposal-refresh-main": lambda r, b, p: _delivery_action(r, b, p, "refresh"),
     "proposal-pr-defaults": lambda r, b, p: _delivery_action(r, b, p, "defaults"),
     "proposal-pr-preview": lambda r, b, p: _delivery_action(r, b, p, "preview"),
+    "proposal-batch-preview": lambda r, b, p: _delivery_action(r, b, p, "batch-preview"),
     "proposal-pr-create": lambda r, b, p: _delivery_action(r, b, p, "create"),
     "proposal-task": action_proposal_task,
     "proposal-tasks": action_proposal_tasks,

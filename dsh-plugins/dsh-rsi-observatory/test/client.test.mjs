@@ -1827,7 +1827,7 @@ test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出
   const item = PROPOSALS[0]
   const React = { ...makeReact(), useState(value) {
     const slot = index++
-    const overrides = { 0: 'detail', 2: item.proposalId, 3: 'E-2', 7: item }
+    const overrides = { 0: 'detail', 5: item.proposalId, 6: 'E-2', 10: item }
     return [Object.hasOwn(overrides, slot) ? overrides[slot] : value, next => writes.push([slot, next])]
   } }
   const { plugin } = loadPlugin({}, React)
@@ -1842,7 +1842,7 @@ test('从 PR 返回当前 Proposal 保留版本选择，过滤无匹配时给出
   walk(tree)
   assert.ok(tracking)
   tracking.props.onOpenProposal(item.proposalId)
-  assert.ok(!writes.some(([slot, value]) => slot === 3 && value === ''))
+  assert.ok(!writes.some(([slot, value]) => slot === 6 && value === ''))
   const empty = plugin.__test.ProposalList({ proposals: [], emptyText: '没有符合所选 PR 状态的提案。' })
   assert.ok(textOf(empty).includes('没有符合所选 PR 状态'))
 })

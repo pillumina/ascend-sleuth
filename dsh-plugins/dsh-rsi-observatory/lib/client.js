@@ -2562,6 +2562,9 @@ window.__ModuleLoader__.load({
       })
       const [mode, setMode] = React.useState(props.initialMode || 'list')
       const [prFilter, setPrFilter] = React.useState('all')
+      const [batchItems, setBatchItems] = React.useState({})
+      const [batchTarget, setBatchTarget] = React.useState('')
+      const [batchPreview, setBatchPreview] = React.useState(null)
       const [selectedId, setSelectedId] = React.useState(props.initialProposalId || '')
       const [selectedEventId, setSelectedEventId] = React.useState(props.initialEventId || '')
       const [compareWith, setCompareWith] = React.useState('baseline')
@@ -2762,6 +2765,52 @@ window.__ModuleLoader__.load({
               onSelect: selectProposal,
               onVersion: function (eventId) { openCompare(eventId) },
             }))
+      } else if (mode === 'batch') {
+        body = h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '组合提案预览'),
+          h('p', { class: 'rsi-hint' }, '选择固定版本，按列表顺序应用到目标 Commit。冲突、重复和整体 Diff 以实际 Git 结果为准。'),
+          proposals.map(function (proposal) {
+            const versions = proposal.versions || []
+            const selected = batchItems[proposal.proposalId] || ''
+            return h('div', { class: 'rsi-row', key: proposal.proposalId },
+              h('label', null, h('input', { type: 'checkbox', checked: Boolean(selected),
+                onChange: function (event) {
+                  const version = versions[versions.length - 1]
+                  setBatchItems(function (current) { return Object.assign({}, current,
+                    { [proposal.proposalId]: event.target.checked && version ? version.eventId : '' }) })
+                  setBatchPreview(null)
+                } }), proposal.name || proposal.proposalId),
+              selected ? h('select', { class: 'rsi-select', value: selected,
+                onChange: function (event) {
+                  setBatchItems(function (current) { return Object.assign({}, current,
+                    { [proposal.proposalId]: event.target.value }) })
+                  setBatchPreview(null)
+                } }, versions.map(function (version) {
+                  return h('option', { key: version.eventId, value: version.eventId },
+                    version.eventId + ' · ' + (version.baseRev || '基线未记录'))
+                })) : null)
+          }),
+          h('label', null, '目标 Commit ', h('input', { class: 'rsi-input', value: batchTarget,
+            onChange: function (event) { setBatchTarget(event.target.value); setBatchPreview(null) } })),
+          h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy === 'batch',
+            onClick: function () {
+              const items = proposals.filter(function (row) { return batchItems[row.proposalId] })
+                .map(function (row) { return { proposalEventId: batchItems[row.proposalId] } })
+              setBusy('batch'); setError('')
+              props.prep('proposal-batch-preview', { items: items, targetSha: batchTarget }).then(function (data) {
+                if (!data || data.ok === false) throw new Error(errorText(data, '组合预览失败'))
+                setBatchPreview(data)
+              }).catch(function (failure) { setError(String(failure.message || failure)) })
+                .finally(function () { setBusy('') })
+            } }, busy === 'batch' ? '正在组合…' : '检查组合'),
+          error ? h(ErrorBox, { message: error }) : null,
+          batchPreview ? h('div', null,
+            h('p', { class: 'rsi-meta' }, '目标：' + batchPreview.manifest.targetSha
+              + ' · 组合确认码：' + batchPreview.confirmation),
+            h(DiffView, { diff: batchPreview.combinedDiff }),
+            (batchPreview.items || []).map(function (item) { return h('details', { key: item.proposalId },
+              h('summary', null, item.proposalId + ' · ' + item.patchSha256),
+              h(DiffView, { diff: item.diff })) })) : null)
       } else if (mode === 'compare') {
         const comparePanel = compareWith === 'baseline'
           ? h('div', null,
@@ -2960,7 +3009,7 @@ window.__ModuleLoader__.load({
 
       return h('div', null,
         h('div', { class: 'rsi-subtabs', role: 'tablist', 'aria-label': '提案管理分区' },
-          [['list', '提案一览'], ['compare', '改动对比'], ['detail', '提案详情'], ['generate', '生成提案']].map(function (item) {
+          [['list', '提案一览'], ['batch', '组合预览'], ['compare', '改动对比'], ['detail', '提案详情'], ['generate', '生成提案']].map(function (item) {
             return h('button', {
               key: item[0], class: 'rsi-subtab', type: 'button',
               'aria-pressed': mode === item[0] ? 'true' : 'false',
