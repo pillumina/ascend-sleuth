@@ -4432,6 +4432,18 @@ window.__ModuleLoader__.load({
         return function () { alive = false }
       }, [sessionId, refreshTick])
 
+      React.useEffect(function () {
+        if (tab !== 'validation') return undefined
+        let alive = true
+        const timer = setInterval(function () {
+          prep('runs', {}, true).then(function (data) {
+            if (!alive || !data || !Array.isArray(data.runs)) return
+            setRuns(data.runs)
+          }).catch(function () {})
+        }, 5000)
+        return function () { alive = false; clearInterval(timer) }
+      }, [sessionId, tab])
+
       function refresh() { setRefreshTick(function (value) { return value + 1 }) }
 
       async function openAttributionExplore(result, region) {
