@@ -148,6 +148,7 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 - 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
 - 没有部署登记表：部署集合来自报告本身。首次写入时部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`），一台机器一份，重 clone 不丢；旧 `.local/deployment-id` 只读并自动迁移。体检只报「已有报告的部署超期」与「一份报告都没有」，从没交过的部署不可见。
 - 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台报过 / M 台近期上报 / K 台超期），不列每台部署的 id 或指标；累计读数卡仍显示本部署标识（自己的，不是别人的）。逐部署明细用 `python3 scripts/metrics_health.py` 的 CLI 看。
+- 覆盖计数里的近期与超期按**当天日期**判：某台部署上次上报距今不超过 `stale_days` 天算近期，多于算超期；没有上报时间的部署既不算近期也不算超期。`stale_days` 取 `metrics/gates.yaml` 的 `field.report_stale_days`（默认 14 天），体检判超期用同一个阈值；两处算"距今天数"的方式不同（面板按经过的时长四舍五入，体检按日历日差算），边界上最多差一天。
 - 现场系列与 `metrics/timeline.yaml` 是两条：前者是各部署的观测，后者是中心仓自己的事实快照，两者不相加。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
 
 ### 快照 schema（`metrics/timeline.yaml`）

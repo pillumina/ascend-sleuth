@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:138a84f5c350)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:7e0f5eda7bfb)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:01b8a940596e)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:fb856709e31e)
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:138a84f5c350) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:7e0f5eda7bfb) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -476,7 +476,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.28'
+    const PANEL_VERSION = '0.11.29'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -582,7 +582,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         return ''
       }
     }
-    // 人读时间：列表右上一行显示 MM-DD HH:mm（本地时区），完整时间放 title。
+    // 人读时间：列表右上一行显示 M-DD HH:mm（本地时区），完整时间放 title。
+    // 月份不补零（1 月是 "1-05"），日与时分补零。
     function fmtTime(iso) {
       if (!iso) return null
       const d = new Date(iso)
@@ -4179,10 +4180,6 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const fmtDate = (v) => {
         const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''))
         return m ? (m[2] + '-' + m[3]) : null
-      }
-      const ageDays = (v) => {
-        const t = Date.parse(String(v || ''))
-        return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 86400000)) : null
       }
       const nText = (v) => (v === null || v === undefined) ? NOT_RECORDED : String(v)
       if (!field.ok) {
