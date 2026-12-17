@@ -40,6 +40,7 @@ DeepSeek Harness（DSH）插件：按 issue #794 的设计，把诊断 trace 中
 6. 面板需要的 `incident_env`、`incident_timeline`、`failure_process`、`upstream_timeline` 继续留在 trace，由报告任务返回结构化结果写入；`revisions` 由写入器在字段变化时追加。报告过期时旧字段保留并标 `report_status: stale`。
 7. 旧的手工 trace 不被覆盖：同会话已有 trace 且没有 `trace_producer` 标记时，写入器返回 `E_MANUAL_TRACE`，插件停在手工模式。
 8. 报告单任务、按固定快照生成；成功后追加带 `source: background_report` 的 `report` 事件，该事件不把报告自己标回过期。失败重试次数与间隔来自 `trace_offload.maxReportAttempts` / `reportBackoffMs`。
+9. 只有显式进入诊断的会话才注入外置提示词、才写 trace：用户发 `/diagnose` 或 `/resume-diagnosis`、宿主激活对应技能，或调用 `vllm_kb_*` 检索工具。在同一个仓库里修 issue、改插件，或用 grep/read 碰到 `triage-tree.yaml`、诊断 `SKILL.md` 的会话不算诊断会话；助手自己的推理文本和 `trace_note` 调用本身也不再触发诊断会话判定。
 
 ## 测试与验收实验
 
