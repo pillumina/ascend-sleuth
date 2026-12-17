@@ -308,7 +308,8 @@ export async function handleApiRequest(request, deps = {}) {
 
   if (method === 'GET' && suffix === '/config') {
     const { config, error } = await read()
-    return { status: 200, payload: { config, error } }
+    const tools = typeof deps.tools === 'function' ? deps.tools() : undefined
+    return { status: 200, payload: tools === undefined ? { config, error } : { config, error, tools } }
   }
 
   let payload = {}

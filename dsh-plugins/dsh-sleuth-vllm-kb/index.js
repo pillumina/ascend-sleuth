@@ -186,7 +186,7 @@ function registerSettings(ctx) {
           }
           const out = await handleApiRequest(
             { method: req.method, pathname, headers: req.headers, body },
-            { cache },
+            { cache, tools: () => readToolUsage(ctx) },
           )
           send(out.status, out.payload)
         } catch (error) {
@@ -196,6 +196,23 @@ function registerSettings(ctx) {
     }
     webCtx.effect(() => webCtx.webServer.register(route), 'vllm-kb: 配置与探测路由')
   })
+}
+
+/**
+ * 设置页概览行要的「工具行开没开」：按 tool 是否真的注册来判断，而不是猜配置文件。
+ * 三个检索工具任一在就算 retrieval；vllm_kb_ocr 单独一项。读不到工具注册表时返回 null，
+ * 让设置页显示「状态未知」，不把读不到说成没开。
+ */
+export function readToolUsage(ctx) {
+  try {
+    const has = (toolName) => Boolean(ctx.tools.get(toolName))
+    return {
+      retrieval: has('vllm_kb_code') || has('vllm_kb_fix') || has('vllm_kb_doc'),
+      ocr: has('vllm_kb_ocr'),
+    }
+  } catch (error) {
+    return null
+  }
 }
 
 export function apply(ctx, config = {}) {

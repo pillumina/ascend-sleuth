@@ -100,6 +100,16 @@ check('回退路径交出的参数与输出把 required 放在 object 上（tool
   }
   return true
 })
+check('readToolUsage 只看已注册的工具：检索 / OCR / 读不到返回 null', async () => {
+  const entry = await import(new URL('../dsh-plugins/dsh-sleuth-vllm-kb/index.js', import.meta.url).href)
+  const ctxWith = (names) => ({ tools: { get: (name) => (names.includes(name) ? { name } : undefined) } })
+  eq(entry.readToolUsage(ctxWith(['vllm_kb_fix'])), { retrieval: true, ocr: false })
+  eq(entry.readToolUsage(ctxWith(['vllm_kb_ocr'])), { retrieval: false, ocr: true })
+  eq(entry.readToolUsage(ctxWith(['vllm_kb_code', 'vllm_kb_ocr'])), { retrieval: true, ocr: true })
+  eq(entry.readToolUsage(ctxWith([])), { retrieval: false, ocr: false })
+  eq(entry.readToolUsage({ tools: { get() { throw new Error('no root') } } }), null)
+  return true
+})
 
 console.log('[1] 配置归一化')
 check('缺字段走默认值', () => {
@@ -332,6 +342,27 @@ check('带头 POST /config → 写回并清缓存', async () => {
   eq(out.status, 200)
   eq(saved.endpoints.length, 1)
   eq(cleared, true, '写配置应清探测缓存')
+  return true
+})
+check('带头 GET /config 带上工具行可用性（设置页概览用）', async () => {
+  const readConfig = async () => ({ config: core.normalizeConfig(null), error: null })
+  const withTools = await core.handleApiRequest(
+    { method: 'GET', pathname: '/config', headers: { 'x-vllm-kb': '1' } },
+    { readConfig, tools: () => ({ retrieval: true, ocr: false }) },
+  )
+  eq(withTools.status, 200)
+  eq(withTools.payload.config.endpoints, [])
+  eq(withTools.payload.tools, { retrieval: true, ocr: false })
+  const unknown = await core.handleApiRequest(
+    { method: 'GET', pathname: '/config', headers: { 'x-vllm-kb': '1' } },
+    { readConfig, tools: () => null },
+  )
+  eq(unknown.payload.tools, null)
+  const without = await core.handleApiRequest(
+    { method: 'GET', pathname: '/config', headers: { 'x-vllm-kb': '1' } },
+    { readConfig },
+  )
+  eq('tools' in without.payload, false)
   return true
 })
 check('非法 JSON → 400，不是 500', async () => {
