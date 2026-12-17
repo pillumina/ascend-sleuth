@@ -38,9 +38,10 @@ DeepSeek Harness（DSH）插件：按 issue #794 的设计，把诊断 trace 中
 4. `step` 按 1–6 原样保存，不做单调钳制；`current_step` 取最后一条主代理判断。隐藏 `[//]: # (step:N)` 标记和旧模型补丁路径已删除。
 5. 写入器只重算会话派生字段（`trace[]`、`gaps`、`current_step` 等），原始事实摘录写入 `traces/.offload/<slug>.facts.jsonl` 旁路文件，trace 只保留 `facts_file` 与 `facts_count`；面板和指标不读旁路文件，主 trace 保持在接近手工 trace 的量级。写入器原样保留 `status`、`summary`、`feedback`、`reports`、`sedimented` 等工作流字段，并保留面板脚本通过 `trace_transition.py` 写入的值。
 6. 面板需要的 `incident_env`、`incident_timeline`、`failure_process`、`upstream_timeline` 继续留在 trace，由报告任务返回结构化结果写入；`revisions` 由写入器在字段变化时追加。报告过期时旧字段保留并标 `report_status: stale`。
-7. 旧的手工 trace 不被覆盖：同会话已有 trace 且没有 `trace_producer` 标记时，写入器返回 `E_MANUAL_TRACE`，插件停在手工模式。
+7. 旧的手工 trace 不被覆盖：同会话已有 trace 且没有 `trace_producer` 标记时，写入器返回 `E_MANUAL_TRACE`，插件把该会话退回手工模式：停止该会话的后台写入与报告，撤销该会话的 `traces/` 写保护并停止注入外置提示词，改为注入一份稳定的手工回退说明（含冲突文件名与恢复外置的路径）。DSH 把运行时上下文作为持久快照只记录一次，文本不变不会重复发送，压缩移出后会重新注入。仓库级 `enabled` 和其他会话不受影响；回退状态不落盘，重启后会重新检测。
 8. 报告单任务、按固定快照生成；成功后追加带 `source: background_report` 的 `report` 事件，该事件不把报告自己标回过期。失败重试次数与间隔来自 `trace_offload.maxReportAttempts` / `reportBackoffMs`。
 9. 只有显式进入诊断的会话才注入外置提示词、才写 trace：用户发 `/diagnose` 或 `/resume-diagnosis`、宿主激活对应技能，或调用 `vllm_kb_*` 检索工具。在同一个仓库里修 issue、改插件，或用 grep/read 碰到 `triage-tree.yaml`、诊断 `SKILL.md` 的会话不算诊断会话；助手自己的推理文本和 `trace_note` 调用本身也不再触发诊断会话判定。
+10. 写保护：外置模式下主代理不能直接写 `traces/*.yaml`、`traces/*.report.md` 或执行 `trace_*.py`；用结构化文件工具写 `traces/evidence/**` 放行（按解析后的路径判定，`..` 越界、大小写变体与符号链接仍拒），shell 对 `traces/` 的常见写入方式（重定向、tee/touch、PowerShell 写命令、内联 Python 等）仍拒并提示改用文件工具。写保护按路径正则启发式匹配，不拦截所有 shell 写入形式。
 
 ## 测试与验收实验
 
@@ -50,7 +51,7 @@ SLEUTH_TEST_PYTHON=python3 node dsh-plugins/dsh-sleuth-trace-offload/test/host-s
 SLEUTH_TEST_PYTHON=python3 node dsh-plugins/dsh-sleuth-trace-offload/test/acceptance-experiment.mjs
 ```
 
-`host-smoke.mjs` 覆盖 `trace_note` 校验、收集器缺口与步骤回退、迟到事实不改判断、面板字段保留和手工 trace 冲突。它还覆盖报告 JSON 校验、copilot 读端投影、带假 DSH 宿主的 `turn/end` 报告成功/失败路径，以及 `report: off` 轻量档不调用报告模型并在面板标出报告模式。`acceptance-experiment.mjs` 是固定样例验收实验：输出场景断言、报告结构检查结果和主代理 note 参数/工具 schema 的字符数，用于比较主代理开销。
+`host-smoke.mjs` 覆盖 `trace_note` 校验、收集器缺口与步骤回退、迟到事实不改判断、面板字段保留、证据写入白名单和手工 trace 冲突回退。它还覆盖报告 JSON 校验、copilot 读端投影、带假 DSH 宿主的 `turn/end` 报告成功/失败路径，以及 `report: off` 轻量档不调用报告模型并在面板标出报告模式。`acceptance-experiment.mjs` 是固定样例验收实验：输出场景断言、报告结构检查结果和主代理 note 参数/工具 schema 的字符数，用于比较主代理开销。
 
 ## 真实案例回放对照（手工执行）
 

@@ -13,7 +13,7 @@ description: >
 > **Async Trace 已开启时（`trace_offload.enabled: true`）**：本 skill 里"手工写 trace、运行 trace_transition.py、直接修订 report.md"的步骤全部跳过，改为：
 > 1. 旧 trace 和报告仍按下面步骤只读恢复现场；第一条 `trace_note` 带 `action: "resume"`、`resume_from: "<旧 trace 的 session_id>"`（或文件名 stem）、`step: 旧 current_step+1`、`scope: "full"`，`output` 写恢复到的步骤，`reason` 写依据；
 > 2. 后续关键判断照常调用 `trace_note`（不用重复 `resume_from`）；后台把事件续写回原 trace，顶层 `session_id` / `harness_session` / `created_at` 保持原值，`resume` 事件自动带当前会话的 `harness_session`；
-> 3. 全路收尾时 `trace_note` 带 `report: true`，后台在**同一份报告文件**上修订；不要手工改 `traces/` 下的 YAML、报告或证据文件，新证据通过会话里的命令输出与 `trace_note` 记录。
+> 3. 全路收尾时 `trace_note` 带 `report: true`，后台在**同一份报告文件**上修订；不要手工改 `traces/` 下的 YAML 或报告文件，证据文件可写入 `traces/evidence/`，新证据通过会话里的命令输出与 `trace_note` 记录。
 > 4. 未开启 Async Trace 时，继续按下面的手工流程执行。
 
 ## 接手外来交接包（跨机那一半）

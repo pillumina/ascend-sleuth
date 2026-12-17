@@ -67,6 +67,7 @@ window.__ModuleLoader__.load({
         border:1px solid var(--to-line);color:var(--to-mut);background:var(--to-bg)}
       .to-badge[data-st="running"]{color:var(--to-acc);border-color:color-mix(in srgb,var(--to-acc) 50%,transparent)}
       .to-badge[data-st="interrupted"]{color:var(--to-warn);border-color:color-mix(in srgb,var(--to-warn) 50%,transparent)}
+      .to-badge[data-st="manual"]{color:var(--to-warn);border-color:color-mix(in srgb,var(--to-warn) 50%,transparent)}
       .to-badge[data-st="failed"]{color:var(--to-bad);border-color:color-mix(in srgb,var(--to-bad) 50%,transparent)}
       .to-badge[data-st="paused"]{color:var(--to-bad);border-color:color-mix(in srgb,var(--to-bad) 60%,transparent);
         background:color-mix(in srgb,var(--to-bad) 8%,transparent)}
@@ -125,6 +126,7 @@ window.__ModuleLoader__.load({
     const SESSION_STATUS_LABELS = {
       running: '写入中',
       failed: '写入失败',
+      manual: '已退回手工',
       paused: '已暂停',
       interrupted: '已中断',
     }
@@ -433,7 +435,7 @@ window.__ModuleLoader__.load({
                         h('span', { className: 'to-sub' }, '会话'),
                         h('span', { className: 'to-mono', title: s.sessionId }, s.sessionId.replace(/^session-/, '').slice(0, 12)),
                       ),
-                      s.active !== false && s.status !== 'running' ? h('button', {
+                      s.active !== false && s.status !== 'running' && s.status !== 'manual' ? h('button', {
                         type: 'button',
                         className: 'to-btn to-btn-sm',
                         disabled: busy || !draft.enabled,
