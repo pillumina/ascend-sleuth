@@ -59,7 +59,7 @@ DSH_HOME 位置、profile 名、命令行是否随包、token 是否落日志、
 | 要在装之前确认包能加载，或界面不可用 | 路由四：HTTP 脚本安装（先要有日志地址与 token） |
 
 **默认装七个包**：面板包 `dsh-sleuth-panels`、自动收尾 `dsh-sleuth-autoclose`、`dsh-sleuth-vllm-kb`
-（Ascend Sleuth 设置页的 vllm-kb 页签，四个 `vllm_kb_*` 工具默认关）、独立的 `dsh-sleuth-copilot`（输入框上方的
+（Ascend Sleuth 设置页的 vllm-kb 能力项，四个 `vllm_kb_*` 工具默认关）、独立的 `dsh-sleuth-copilot`（输入框上方的
 诊断状态条与诊断工作台）、独立的 `dsh-sleuth-canvas`（左侧栏「诊断画布」整页，离线渲染 `traces/`）、
 独立的 `dsh-rsi-observatory`（侧栏「实验台」整页，只读实验记录库）、独立的 `dsh-sleuth-trace-offload`
 （Async Trace 插件，默认关闭；开启后主代理用 `trace_note` 记判断，后台生成 trace 和报告）。路由三按第 0 步
@@ -105,7 +105,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
    ```
 
-   七条是完整清单，按快检结论只跑缺的：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（Ascend Sleuth 设置页的 vllm-kb 页签），
+   七条是完整清单，按快检结论只跑缺的：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（Ascend Sleuth 设置页的 vllm-kb 能力项），
    第四条装诊断状态条（输入框上方的交互层），第五条装诊断画布（左侧栏图标 + 主区整页），
    第六条装实验台（侧栏「实验台」整页，只读实验记录库），第七条装 Async Trace 插件（默认关闭，
    在 Ascend Sleuth 设置页的 Async Trace 里开启并选择报告模式）。
@@ -138,7 +138,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
       `lib/client.js` 的 `PANEL_VERSION` 决定，与包版本是否一致由 `node scripts/build_panel_bundle.js --check`
       判定；画布看侧栏「诊断画布」图标与页面右下脚注的版本串（等于
       `dsh-plugins/dsh-sleuth-canvas/package.json` 的版本）。vllm-kb 与 Async Trace 是 Ascend Sleuth
-      设置页的页签，刷新后打开设置页核对；自动收尾页能读到插件状态（不再是「没有插件状态」）。
+      设置页的两个能力项，刷新后打开设置页核对；自动收尾页能读到插件状态（不再是「没有插件状态」）。
       没装面板包就没有诊断 tab 可看，不能用它当七个包都装好的判据。
    3. 面板包的 host 半不在（没有 `ascend_trace_status` 工具，或 `POST /ascend-sleuth-panels` 回 405）→
       读「装上了但 tab 不出现」，重点查包能不能加载。
@@ -424,12 +424,12 @@ node scripts/panel_install.js --spec "<仓库绝对路径>/dsh-plugins/dsh-sleut
 <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-vllm-kb"
 ```
 
-第一条要地址与 token，第二条不要。换装要重启才加载。装完在 Ascend Sleuth 设置页的 vllm-kb 页签看到配置（单独只装本插件时仍是左侧栏「vllm-kb」一项）；
+第一条要地址与 token，第二条不要。换装要重启才加载。装完在 Ascend Sleuth 设置页的 vllm-kb 能力项看到配置（单独只装本插件时仍是左侧栏「vllm-kb」一项）；
 工具行 `vllm-kb-tools` 与 `vllm-kb-ocr` 默认关，在插件页单独打开。
 
 ## 非面板包：Async Trace 插件
 
-`dsh-plugins/dsh-sleuth-trace-offload` 不是面板，也不依赖面板包。它注册 `trace_note` 判断记录工具和 Ascend Sleuth 设置页的 Async Trace 页签（开关、报告模式、报告模型；单独安装时单独占设置页一项），默认关闭；开启后全路收尾生成报告，轻量档设置 `report: off` 时不生成报告。它在默认七包里一起装（路由三的第七条 `add`、路由四的 `--all`、路由五的第七次粘贴、路由二的第七次 `install_bundle`）；只有要单独补装时才用下面这两条：
+`dsh-plugins/dsh-sleuth-trace-offload` 不是面板，也不依赖面板包。它注册 `trace_note` 判断记录工具和 Ascend Sleuth 设置页的 Async Trace 能力项（开关、报告模式、报告模型；单独安装时单独占设置页一项），默认关闭；开启后全路收尾生成报告，轻量档设置 `report: off` 时不生成报告。它在默认七包里一起装（路由三的第七条 `add`、路由四的 `--all`、路由五的第七次粘贴、路由二的第七次 `install_bundle`）；只有要单独补装时才用下面这两条：
 
 ```
 node scripts/panel_install.js --spec "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"

@@ -1,4 +1,4 @@
-// @local/vllm-kb —— 客户端半：Ascend Sleuth 设置页的 vllm-kb 页签（无聚合页时单独注册设置项）。
+// @local/vllm-kb —— 客户端半：Ascend Sleuth 设置页的 vllm-kb 能力项（无聚合页时单独注册设置项）。
 //
 // 只做三件事：读配置、改配置、点探测。真正的请求在宿主半（index.js）。
 // 页面产物格式与 dsh-plugins/dsh-sleuth-panels/lib/client.js 一致（__ModuleLoader__.load + require('react')）。
@@ -136,6 +136,8 @@ window.__ModuleLoader__.load({
       const [probes, setProbes] = React.useState({})
       // 上次读进来或存下去的那份配置：和它不同就说明页面上的改动还没落盘。
       const [baseline, setBaseline] = React.useState('')
+      // vllm-kb-tools / vllm-kb-ocr 行当前有没有注册工具；null 表示宿主读不到。
+      const [tools, setTools] = React.useState(null)
 
       // 函数声明而不是 const：首次渲染在 config===null 处提前返回，const 定义不会执行，
       // 而上面的 effect 已经排进队列，回调再调用它就会报 "Cannot access before initialization"。
@@ -171,6 +173,7 @@ window.__ModuleLoader__.load({
             if (!alive) return
             setConfig(payload.config || EMPTY)
             setBaseline(JSON.stringify(payload.config || EMPTY))
+            setTools(payload.tools && typeof payload.tools === 'object' ? payload.tools : null)
             if (payload.error) setError(payload.error)
           })
           .catch((e) => { if (alive) setError(String((e && e.message) || e)) })
@@ -179,6 +182,25 @@ window.__ModuleLoader__.load({
         return () => { alive = false }
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [])
+
+      // 概览行上的状态只看已保存的配置（未保存的草稿不算生效），和工具行的注册情况。
+      let overviewStatus = null
+      let savedConfig = null
+      if (baseline) {
+        try { savedConfig = JSON.parse(baseline) } catch (e) { savedConfig = null }
+      }
+      if (savedConfig) {
+        const endpoints = Array.isArray(savedConfig.endpoints) ? savedConfig.endpoints : []
+        const active = endpoints.find((item) => item && item.id === savedConfig.active && String(item.base_url || '').trim() !== '')
+        if (!active) overviewStatus = { tone: 'off', label: '未配置' }
+        else if (tools === null) overviewStatus = { tone: 'warn', label: '状态未知' }
+        else if (tools.retrieval) overviewStatus = { tone: 'ok', label: '可用' }
+        else if (tools.ocr) overviewStatus = { tone: 'ok', label: '仅截图转文字' }
+        else overviewStatus = { tone: 'off', label: '未启用 · 工具行关闭' }
+      }
+      React.useEffect(() => {
+        if (typeof props === 'object' && props !== null && typeof props.onStatus === 'function') props.onStatus(overviewStatus)
+      }, [overviewStatus ? overviewStatus.tone + '|' + overviewStatus.label : ''])
 
       if (config === null) {
         return h('div', { className: 'vk-root' }, h(Style),

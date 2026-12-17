@@ -1,6 +1,8 @@
 // 统一设置页的布局与子 slot 冒烟：不需要浏览器，不需要真 DSH。
 // 验证：单独装 vllm-kb / Async Trace 仍有自己的设置入口；装上面板包后只保留一个
-// 「Ascend Sleuth」入口，两个页签按是否安装出现，切换不丢内容，聚合页卸载后兜底恢复。
+// 「Ascend Sleuth」入口；页内是能力列表（无页签）：默认全收起、点一行原地展开且一次只展开一项、
+// 记住上次展开项、只装一个插件时自动展开、状态徽标由子 plugin 通过 onStatus 上报、
+// 收起只是隐藏不卸载、聚合页卸载后兜底恢复。
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -8,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..', '..')
+const OPEN_KEY = 'ascend-sleuth.settings.open-capability'
 const failures = []
 let passed = 0
 function check(ok, label, detail) {
@@ -16,12 +19,22 @@ function check(ok, label, detail) {
   console.log('  FAIL ' + label + (detail ? ' —— ' + detail : ''))
 }
 
+// 展开记忆用 localStorage；Node 没有时给内存实现，并保证每个用例可清空。
+const store = new Map()
+const memoryStorage = {
+  getItem: (key) => (store.has(key) ? store.get(key) : null),
+  setItem: (key, value) => { store.set(key, String(value)) },
+  removeItem: (key) => { store.delete(key) },
+}
+try {
+  Object.defineProperty(globalThis, 'localStorage', { value: memoryStorage, configurable: true })
+} catch (e) { globalThis.localStorage = memoryStorage }
+
 function createSlots() {
   const entries = new Map()
   const declared = new Map([['settings.section', { kind: 'list', scope: 'root' }]])
   const waiters = new Set()
   const subscribers = new Map()
-  let seq = 0
   const emit = (key) => { for (const fn of subscribers.get(key) || []) { try { fn() } catch {} } }
   const notifyWaiters = () => {
     for (const w of [...waiters]) { if (!w.stopped) w.sync() }
@@ -92,6 +105,8 @@ function createSlots() {
 function makeReact() {
   const state = new Map()
   const effectDeps = new Map()
+  const effectCleanups = new Map()
+  const callbackMemo = new Map()
   let scope = 'root'; let idx = 0
   const key = () => scope + '#' + idx++
   const React = {
@@ -112,14 +127,30 @@ function makeReact() {
       const k = key()
       const prev = effectDeps.get(k)
       if (prev && Array.isArray(deps) && deps.length === prev.length && deps.every((v, i) => Object.is(v, prev[i]))) return
+      const oldCleanup = effectCleanups.get(k)
+      if (typeof oldCleanup === 'function') {
+        effectCleanups.delete(k)
+        try { oldCleanup() } catch (e) {}
+      }
       effectDeps.set(k, deps)
-      fn()
+      const cleanup = fn()
+      if (typeof cleanup === 'function') effectCleanups.set(k, cleanup)
+    },
+    useCallback(fn, deps) {
+      const k = key()
+      const prev = callbackMemo.get(k)
+      if (prev && Array.isArray(deps) && deps.length === prev.deps.length && deps.every((v, i) => Object.is(v, prev.deps[i]))) return prev.fn
+      callbackMemo.set(k, { fn, deps })
+      return fn
     },
   }
   return {
     React,
     begin() { idx = 0; scope = 'root' },
-    reset() { state.clear(); effectDeps.clear(); idx = 0; scope = 'root' },
+    reset() {
+      for (const cleanup of effectCleanups.values()) { try { cleanup() } catch (e) {} }
+      state.clear(); effectDeps.clear(); effectCleanups.clear(); callbackMemo.clear(); idx = 0; scope = 'root'
+    },
   }
 }
 
@@ -132,7 +163,16 @@ function walk(node, visit) {
   else if (children && typeof children === 'object') walk(children, visit)
 }
 
+function textOf(node) {
+  if (node == null) return ''
+  if (typeof node === 'string') return node
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node === 'object') return textOf(node.props && node.props.children)
+  return ''
+}
+
 function renderSettings(plugin, slots, rt, renderCalls) {
+  renderCalls.length = 0
   const renderSlot = (key, owner, opts) => {
     renderCalls.push({ key, owner, opts })
     return { type: 'SLOT_CONTENT', props: { probe: key }, text: key }
@@ -155,14 +195,34 @@ async function loadClient(rel) {
   return entry.factory((name) => { if (name === 'react') return ReactMock; throw new Error('unexpected ' + name) })
 }
 function labels(entries) { return entries.map((e) => e.options.label || e.options.id) }
-function tabsIn(tree) {
+function capsIn(tree) {
   const out = []
-  walk(tree, (n) => { if (n.type === 'button' && n.props && n.props.role === 'tab') out.push(n.text || (n.props.children && n.props.children[0])) })
+  walk(tree, (n) => { if (n.type === 'section' && n.props && n.props.className === 'sse-cap') out.push(n) })
   return out
 }
-function panelsIn(tree) {
+function capById(tree, id) { return capsIn(tree).find((n) => n.props['data-id'] === id) }
+function headOf(cap) {
+  let out = null
+  walk(cap, (n) => { if (n.type === 'button' && n.props && n.props.className === 'sse-cap-head') out = n })
+  return out
+}
+function bodyOf(cap) {
+  let out = null
+  walk(cap, (n) => { if (n.type === 'div' && n.props && n.props.className === 'sse-cap-body') out = n })
+  return out
+}
+function badgeOf(cap) {
+  let out = null
+  walk(cap, (n) => {
+    if (n.type === 'span' && n.props && n.props.className === 'sse-badge') {
+      out = { tone: n.props['data-tone'], text: textOf(n) }
+    }
+  })
+  return out
+}
+function tabButtons(tree) {
   const out = []
-  walk(tree, (n) => { if (n.type === 'div' && n.props && n.props.role === 'tabpanel') out.push(n.props) })
+  walk(tree, (n) => { if (n.type === 'button' && n.props && n.props.role === 'tab') out.push(n) })
   return out
 }
 
@@ -170,6 +230,7 @@ console.log('统一设置页冒烟')
 
 // 1) 未安装聚合页：两个插件各自注册兜底设置项
 {
+  store.clear()
   const slots = createSlots()
   const vllm = await loadClient('dsh-plugins/dsh-sleuth-vllm-kb/client.js')
   const trace = await loadClient('dsh-plugins/dsh-sleuth-trace-offload/client.js')
@@ -177,7 +238,7 @@ console.log('统一设置页冒烟')
   vllm.apply(ctx); trace.apply(ctx)
   const secs = slots.entries('settings.section')
   check(secs.length === 2, '没有聚合页时两个插件各自注册 settings.section', JSON.stringify(labels(secs)))
-  check(labels(secs).join(',') === 'vllm-kb,Async Trace', '兜底入口标签正确（Async Trace 已取代 Trace 外置）', JSON.stringify(labels(secs)))
+  check(labels(secs).join(',') === 'vllm-kb,Async Trace', '兜底入口标签正确', JSON.stringify(labels(secs)))
 
   // 2) 安装聚合页：两个兜底入口撤销，两个子 slot 出现，只有一个顶层入口
   const agg = settingsPlugin.apply(ctx)
@@ -188,20 +249,65 @@ console.log('统一设置页冒烟')
     '聚合页声明 vllm-kb 与 async-trace 两个子 slot')
   check(slots.entries('ascend-sleuth.settings.vllm-kb').length === 1 && slots.entries('ascend-sleuth.settings.async-trace').length === 1,
     '两个插件把内容注册到对应的子 slot')
-  // 3) 渲染：标签、隐藏态、嵌入标记
+
+  // 3) 首屏：两行都收起；没有页签；两个子面板都渲染（只是隐藏）
   const calls = []
   let tree = renderSettings(after[0], slots, rt, calls)
-  check(tabsIn(tree).join(',') === 'vllm-kb,Async Trace', '页签按约定显示 vllm-kb 与 Async Trace', JSON.stringify(tabsIn(tree)))
-  const p1 = panelsIn(tree)
-  check(p1.length === 2 && p1[0].hidden === false && p1[1].hidden === true, '默认显示 vllm-kb，Async Trace 隐藏但保持挂载', JSON.stringify(p1.map((p) => !!p.hidden)))
-  check(calls.every((c) => c.owner && c.owner.embedded === true), '两个子页都以嵌入模式渲染（不重复大标题）')
-  // 切换页签：调用按钮的 onClick 后再渲染（同一 ReactMock 实例保存 state）
-  const traceTab = (() => { let found = null; walk(tree, (n) => { if (n.type === 'button' && n.props && n.props.role === 'tab' && (n.text === 'Async Trace')) found = n }); return found })()
-  if (traceTab && typeof traceTab.props.onClick === 'function') traceTab.props.onClick()
+  check(tabButtons(tree).length === 0, '页内不再有页签')
+  let caps = capsIn(tree)
+  check(caps.length === 2 && caps.map((c) => c.props['data-id']).join(',') === 'vllm-kb,async-trace',
+    '能力行按固定顺序显示 vllm-kb 与 Async Trace', JSON.stringify(caps.map((c) => c.props['data-id'])))
+  check(caps.every((c) => c.props['data-open'] === 'false'), '首次进入两行都收起')
+  check(caps.every((c) => bodyOf(c).props.hidden === true), '收起时面板隐藏但仍渲染')
+  check(calls.length === 2 && calls.map((c) => c.key).join(',') === 'ascend-sleuth.settings.vllm-kb,ascend-sleuth.settings.async-trace',
+    '两个子 slot 都调用了 renderSlot，互不卸载', JSON.stringify(calls.map((c) => c.key)))
+  check(calls.every((c) => c.owner.embedded === true), '两个子页都以嵌入模式渲染（不重复大标题）')
+  check(calls.every((c) => typeof c.owner.onStatus === 'function'), '聚合页给两个子页都传 onStatus 回调')
+
+  // 4) 子页上报状态：徽标跟着渲染，文案由子页自己决定
+  calls[0].owner.onStatus({ tone: 'off', label: '未配置' })
+  calls[1].owner.onStatus({ tone: 'ok', label: '已启用 · 完整报告' })
   tree = renderSettings(after[0], slots, rt, calls)
-  const p2 = panelsIn(tree)
-  check(p2.length === 2 && p2[0].hidden === true && p2[1].hidden === false, '切到 Async Trace 后面板显示态正确')
-  // 4) 卸载聚合页：兜底恢复，子 slot 消失
+  caps = capsIn(tree)
+  check(JSON.stringify(badgeOf(capById(tree, 'vllm-kb'))) === JSON.stringify({ tone: 'off', text: '未配置' }),
+    'vllm-kb 的状态徽标显示子页上报的 tone 与文案', JSON.stringify(badgeOf(capById(tree, 'vllm-kb'))))
+  check(JSON.stringify(badgeOf(capById(tree, 'async-trace'))) === JSON.stringify({ tone: 'ok', text: '已启用 · 完整报告' }),
+    'Async Trace 的状态徽标显示子页上报的 tone 与文案', JSON.stringify(badgeOf(capById(tree, 'async-trace'))))
+
+  // 5) 点一行原地展开；再点另一行切换（一次只开一项）；收起不丢挂载
+  headOf(capById(tree, 'async-trace')).props.onClick()
+  tree = renderSettings(after[0], slots, rt, calls)
+  check(capById(tree, 'async-trace').props['data-open'] === 'true' && bodyOf(capById(tree, 'async-trace')).props.hidden === false,
+    '点 Async Trace 后原地展开它')
+  check(capById(tree, 'vllm-kb').props['data-open'] === 'false' && bodyOf(capById(tree, 'vllm-kb')).props.hidden === true,
+    '展开 Async Trace 时 vllm-kb 收起')
+  check(store.get(OPEN_KEY) === 'async-trace', '展开项记入 localStorage', String(store.get(OPEN_KEY)))
+  check(calls.length === 2, '展开时两个面板仍然都挂载（保留未保存的编辑）', String(calls.length))
+  check(badgeOf(capById(tree, 'vllm-kb')).text === '未配置', '切换展开项不会丢状态徽标')
+
+  headOf(capById(tree, 'vllm-kb')).props.onClick()
+  tree = renderSettings(after[0], slots, rt, calls)
+  check(capById(tree, 'vllm-kb').props['data-open'] === 'true' && capById(tree, 'async-trace').props['data-open'] === 'false',
+    '点 vllm-kb 后切换为只展开它')
+  check(store.get(OPEN_KEY) === 'vllm-kb', '切换后记住新的展开项')
+  check(headOf(capById(tree, 'vllm-kb')).props['aria-expanded'] === 'true'
+    && headOf(capById(tree, 'async-trace')).props['aria-expanded'] === 'false', 'aria-expanded 与展开状态一致')
+
+  headOf(capById(tree, 'vllm-kb')).props.onClick()
+  tree = renderSettings(after[0], slots, rt, calls)
+  check(capsIn(tree).every((c) => c.props['data-open'] === 'false'), '再点当前展开项后全部收起')
+  check(store.has(OPEN_KEY) === false, '全部收起后清掉展开记忆')
+  check(calls.length === 2, '全部收起时两个面板仍挂载')
+  check(badgeOf(capById(tree, 'vllm-kb')).text === '未配置', '全部收起后状态徽标仍在')
+
+  // 6) 重新进入：恢复上次展开项
+  store.set(OPEN_KEY, 'async-trace')
+  rt.reset()
+  tree = renderSettings(after[0], slots, rt, calls)
+  check(capById(tree, 'async-trace').props['data-open'] === 'true' && capById(tree, 'vllm-kb').props['data-open'] === 'false',
+    '重新进入时恢复上次展开的 Async Trace')
+
+  // 7) 卸载聚合页：兜底恢复，子 slot 消失
   agg()
   const restored = slots.entries('settings.section')
   check(restored.length === 2 && labels(restored).join(',') === 'vllm-kb,Async Trace', '聚合页卸载后两个兜底入口恢复', JSON.stringify(labels(restored)))
@@ -209,8 +315,9 @@ console.log('统一设置页冒烟')
     '聚合页卸载后子 slot 贡献被清理')
 }
 
-// 5) 只装 Async Trace：只有一个页签，不出现空的 vllm-kb
+// 8) 只装 Async Trace：只显示一行，并且自动展开它；手动收起后保持收起
 {
+  store.clear()
   rt.reset()
   const slots = createSlots()
   const trace = await loadClient('dsh-plugins/dsh-sleuth-trace-offload/client.js')
@@ -219,11 +326,133 @@ console.log('统一设置页冒烟')
   const agg = settingsPlugin.apply(ctx)
   const entry = slots.entries('settings.section')[0]
   const calls = []
-  const tree = renderSettings(entry, slots, rt, calls)
-  check(tabsIn(tree).join(',') === 'Async Trace', '只装 Async Trace 时只显示一个页签', JSON.stringify(tabsIn(tree)))
+  let tree = renderSettings(entry, slots, rt, calls)
+  let caps = capsIn(tree)
+  check(caps.length === 1 && caps[0].props['data-id'] === 'async-trace', '只装 Async Trace 时只显示一行', JSON.stringify(caps.map((c) => c.props['data-id'])))
+  check(caps[0].props['data-open'] === 'true' && bodyOf(caps[0]).props.hidden === false, '只装一个插件时自动展开它')
   check(calls.length === 1 && calls[0].key === 'ascend-sleuth.settings.async-trace', '没有 vllm-kb 时不渲染空面板')
+  headOf(caps[0]).props.onClick()
+  tree = renderSettings(entry, slots, rt, calls)
+  check(capsIn(tree)[0].props['data-open'] === 'false', '单项时手动收起后保持收起（不被重新展开）')
+  rt.reset()
+  tree = renderSettings(entry, slots, rt, calls)
+  check(capsIn(tree)[0].props['data-open'] === 'true', '单项重新进入仍自动展开')
   agg()
 }
+
+// 9) 子插件把概览状态报给聚合页：用 mock fetch 驱动真实的两个 client，
+// 只验证状态文案与 tone（页面上的徽标渲染已在上面用 onStatus 覆盖）。
+const realFetch = globalThis.fetch
+function mockFetch(routes) {
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    const hit = routes.find(([prefix]) => u.indexOf(prefix) === 0)
+    if (!hit) throw new Error('unexpected fetch ' + u)
+    const payload = typeof hit[1] === 'function' ? hit[1]() : hit[1]
+    if (payload instanceof Error) throw payload
+    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(payload)) }
+  }
+}
+async function flush() {
+  for (let i = 0; i < 4; i++) await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+const traceStatusPayload = {
+  ok: true,
+  mainRoot: '/tmp/ascend-sleuth',
+  config: { enabled: true, report: 'full', provider: '', model: '', python: '', maxReportAttempts: 3, reportBackoffMs: 250 },
+  capabilities: {},
+  stats: {},
+  sessions: [],
+  activeSubagents: [],
+  activityLog: [],
+}
+async function mountTraceStatus(config) {
+  rt.reset()
+  const slots = createSlots()
+  const trace = await loadClient('dsh-plugins/dsh-sleuth-trace-offload/client.js')
+  const ctx = { slots, inject() {} }
+  trace.apply(ctx)
+  settingsPlugin.apply(ctx)
+  mockFetch([['/trace-offload/api/status', Object.assign({}, traceStatusPayload, { config })]])
+  const entry = slots.entries('ascend-sleuth.settings.async-trace')[0]
+  const seen = []
+  rt.begin()
+  ReactMock.createElement(entry.component, { onStatus: (s) => seen.push(s) })
+  await flush()
+  rt.begin()
+  ReactMock.createElement(entry.component, { onStatus: (s) => seen.push(s) })
+  return seen[seen.length - 1] || null
+}
+
+console.log('\n子插件状态上报')
+{
+  const full = { enabled: true, report: 'full', provider: '', model: '', python: '', maxReportAttempts: 3, reportBackoffMs: 250 }
+  let st = await mountTraceStatus(full)
+  check(st && st.tone === 'ok' && st.label === '已启用 · 完整报告', 'Async Trace 开启 + 完整报告 → ok / 已启用 · 完整报告', JSON.stringify(st))
+  st = await mountTraceStatus(Object.assign({}, full, { report: 'off' }))
+  check(st && st.tone === 'ok' && st.label === '已启用 · 轻量档', 'Async Trace 开启 + 轻量档 → ok / 已启用 · 轻量档', JSON.stringify(st))
+  st = await mountTraceStatus(Object.assign({}, full, { enabled: false }))
+  check(st && st.tone === 'off' && st.label === '未启用', 'Async Trace 关闭 → off / 未启用', JSON.stringify(st))
+  rt.reset()
+}
+
+const vllmBase = { endpoints: [], active: '', probe_timeout_ms: 1000, probe_ttl_ms: 30000, request_timeout_ms: 15000 }
+const vllmActive = Object.assign({}, vllmBase, {
+  endpoints: [{ id: 'ep-1', label: '内网知识库', base_url: 'http://10.0.0.8:8000' }],
+  active: 'ep-1',
+})
+async function mountVllmStatus(config, tools, mutate) {
+  rt.reset()
+  const slots = createSlots()
+  const vllm = await loadClient('dsh-plugins/dsh-sleuth-vllm-kb/client.js')
+  const ctx = { slots, inject() {} }
+  vllm.apply(ctx)
+  settingsPlugin.apply(ctx)
+  mockFetch([['/vllm-kb/api/config', Object.assign({ config }, tools === undefined ? {} : { tools })]])
+  const entry = slots.entries('ascend-sleuth.settings.vllm-kb')[0]
+  const seen = []
+  rt.begin()
+  let tree = ReactMock.createElement(entry.component, { onStatus: (s) => seen.push(s) })
+  await flush()
+  rt.begin()
+  tree = ReactMock.createElement(entry.component, { onStatus: (s) => seen.push(s) })
+  if (typeof mutate === 'function') {
+    mutate(tree)
+    rt.begin()
+    tree = ReactMock.createElement(entry.component, { onStatus: (s) => seen.push(s) })
+    await flush()
+    rt.begin()
+    ReactMock.createElement(entry.component, { onStatus: (s) => seen.push(s) })
+  }
+  return seen[seen.length - 1] || null
+}
+
+{
+  let st = await mountVllmStatus(vllmBase, { retrieval: false, ocr: false })
+  check(st && st.tone === 'off' && st.label === '未配置', 'vllm-kb 无生效端点 → off / 未配置', JSON.stringify(st))
+  st = await mountVllmStatus(vllmActive, { retrieval: true, ocr: false })
+  check(st && st.tone === 'ok' && st.label === '可用', 'vllm-kb 有生效端点 + 检索工具行开着 → ok / 可用', JSON.stringify(st))
+  st = await mountVllmStatus(vllmActive, { retrieval: false, ocr: true })
+  check(st && st.tone === 'ok' && st.label === '仅截图转文字', 'vllm-kb 只有 OCR 行开着 → ok / 仅截图转文字', JSON.stringify(st))
+  st = await mountVllmStatus(vllmActive, { retrieval: false, ocr: false })
+  check(st && st.tone === 'off' && st.label === '未启用 · 工具行关闭', 'vllm-kb 两个工具行都关着 → off / 未启用 · 工具行关闭', JSON.stringify(st))
+  st = await mountVllmStatus(Object.assign({}, vllmActive, { active: 'ep-missing' }), { retrieval: true, ocr: false })
+  check(st && st.tone === 'off' && st.label === '未配置', 'vllm-kb 的 active 指向不存在的端点 → off / 未配置', JSON.stringify(st))
+  st = await mountVllmStatus(vllmActive, { retrieval: true, ocr: false }, (tree) => {
+    let urlInput = null
+    walk(tree, (n) => {
+      if (n.type === 'input' && n.props && n.props.value === 'http://10.0.0.8:8000') urlInput = n
+    })
+    if (urlInput === null) throw new Error('没找到 base_url 输入框')
+    urlInput.props.onChange({ target: { value: '' } })
+  })
+  check(st && st.tone === 'ok' && st.label === '可用', 'vllm-kb 改了尚未保存的草稿，概览状态仍按已保存配置（可用）', JSON.stringify(st))
+  st = await mountVllmStatus(vllmActive, undefined)
+  check(st && st.tone === 'warn' && st.label === '状态未知', 'vllm-kb 读不到工具行时 → warn / 状态未知（不冒充关闭）', JSON.stringify(st))
+  rt.reset()
+}
+globalThis.fetch = realFetch
 
 console.log('\n通过 ' + passed + ' 条，失败 ' + failures.length + ' 条')
 if (failures.length) { for (const f of failures) console.error('FAIL ' + f); process.exit(1) }

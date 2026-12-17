@@ -1,4 +1,4 @@
-// dsh-sleuth-trace-offload/client.js —— Ascend Sleuth 设置页的 Async Trace 页签配置与运行观测面板。
+// dsh-sleuth-trace-offload/client.js —— Ascend Sleuth 设置页的 Async Trace 能力项配置与运行观测面板。
 
 window.__ModuleLoader__.load({
   id: 'dsh-sleuth-trace-offload',
@@ -274,6 +274,25 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
+
+      // 概览行上的状态只看宿主读回来的已保存配置；草稿里的开关还没生效，不算。
+      const savedConfig = status && status.config ? status.config : null
+      let overviewStatus = null
+      if (savedConfig) {
+        if (savedConfig.enabled) {
+          overviewStatus = {
+            tone: 'ok',
+            label: '已启用 · ' + (savedConfig.report === 'off' ? '轻量档' : '完整报告'),
+          }
+        } else {
+          overviewStatus = { tone: 'off', label: '未启用' }
+        }
+      } else if (error) {
+        overviewStatus = { tone: 'warn', label: '状态读取失败' }
+      }
+      React.useEffect(() => {
+        if (typeof props === 'object' && props !== null && typeof props.onStatus === 'function') props.onStatus(overviewStatus)
+      }, [overviewStatus ? overviewStatus.tone + '|' + overviewStatus.label : ''])
 
       if (!draft) {
         return h('div', { className: 'to-root' },
