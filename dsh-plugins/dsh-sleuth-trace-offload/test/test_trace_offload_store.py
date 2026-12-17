@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 import importlib.util
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -280,6 +284,32 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(doc["report_status"], "failed")
         self.assertEqual(doc["report_error"], "lint failed")
         self.assertEqual(doc["trace"], before["trace"])
+
+    def test_cli_writes_non_gbk_panel_fields_on_gbk_stdout(self):
+        out = store.do_apply(self.root, plan(seq=1))
+        filename = Path(out["path"]).name
+        plan_path = self.root / "plan.json"
+        plan_path.write_text(json.dumps({
+            "harness_session": "session-abc12345", "filename": filename,
+            "report_update": {
+                "report_file": filename.replace(".yaml", ".report.md"),
+                "panel_fields": {"incident_env": {"note": "prefill ↔ decode 双向 🚀"}},
+                "basis_seq": 1, "basis_version": "v1", "report_event_id": "report:1:gbk",
+            },
+        }, ensure_ascii=False), encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="gbk", PYTHONUTF8="0")
+        proc = subprocess.run(
+            [sys.executable, str(HELPER), "apply-report", "--root", str(self.root), "--plan", str(plan_path)],
+            capture_output=True, env=env, timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+        payload = json.loads(proc.stdout.decode("utf-8"))
+        self.assertTrue(payload["ok"], payload)
+        self.assertEqual(payload["report_status"], "ok")
+        doc = yaml.safe_load(Path(out["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["report_status"], "ok")
+        self.assertEqual(doc["incident_env"], {"note": "prefill ↔ decode 双向 🚀"})
+        self.assertTrue(any(r.get("kind") == "report_revision" for r in doc.get("revisions", [])))
 
 
 if __name__ == "__main__":

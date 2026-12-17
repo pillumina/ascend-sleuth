@@ -629,6 +629,27 @@ def do_report_fail(root: Path, plan: dict) -> dict:
         _release_lock(lock)
 
 
+def _emit_json(out: dict) -> None:
+    """输出 UTF-8 JSON，不依赖宿主是否传入 PYTHONIOENCODING。
+
+    Windows 中文控制台/管道的默认编码是 GBK，``ensure_ascii=False`` 的输出
+    里一旦有 ↔、emoji 等字符，``print`` 就会抛 UnicodeEncodeError，报告
+    写回已经落盘，插件却只能拿到子进程失败。
+    """
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError, ValueError):
+        pass
+    text = json.dumps(out, ensure_ascii=False)
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        text.encode(encoding)
+    except (UnicodeEncodeError, LookupError):
+        # 流不能改编码时退回 ASCII 转义，JSON 语义不变
+        text = json.dumps(out, ensure_ascii=True)
+    print(text)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["apply", "apply-report", "report-fail"])
@@ -649,7 +670,7 @@ def main(argv=None) -> int:
             out = do_report_fail(root, plan)
     except Exception as exc:  # noqa: BLE001
         out = {"ok": False, "code": "E_IO", "message": str(exc)}
-    print(json.dumps(out, ensure_ascii=False))
+    _emit_json(out)
     return 0 if out.get("ok") else 0
 
 

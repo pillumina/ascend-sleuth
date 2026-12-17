@@ -15,6 +15,13 @@ function splitPythonCommand(value) {
   return parts.length ? { cmd: parts[0], args: parts.slice(1) } : null
 }
 
+// Windows 中文控制台与管道的默认编码是 GBK（cp936），Python 以 ensure_ascii=False
+// 打印 JSON 时遇到 ↔、emoji 就会抛 UnicodeEncodeError。所有 Python 子进程都走
+// 这一份 UTF-8 环境，别只在探测解释器时设置。
+export function pythonEnv(base = process.env) {
+  return { ...base, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+}
+
 let cachedOverride = null
 let cachedPython = null
 
@@ -34,7 +41,7 @@ export async function resolvePython(configPython = '') {
     const cand = splitPythonCommand(rawCand)
     if (cand) candidates.push(cand)
   }
-  const env = { ...process.env, PYTHONIOENCODING: 'utf-8' }
+  const env = pythonEnv()
   for (const cand of candidates) {
     try {
       const ver = await execFileAsync(cand.cmd, [...cand.args, '--version'], { timeout: 5000, windowsHide: true, env })
@@ -65,7 +72,7 @@ export async function runStore({ root, plan, command = 'apply', python = '' }) {
   return withPlanFile(plan, async (planFile) => {
     try {
       const res = await execFileAsync(py.cmd, [...py.args, HELPER, command, '--root', root, '--plan', planFile], {
-        timeout: 30_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+        timeout: 30_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: pythonEnv(),
       })
       const text = String(res.stdout || '').trim()
       try { return JSON.parse(text) } catch {
@@ -87,7 +94,7 @@ export async function runReportLint({ root, reportPath, tracePath, python = '', 
   try {
     const res = await execFileAsync(py.cmd, [
       ...py.args, join(root, 'scripts', 'report_lint.py'), reportPath, '--trace', tracePath, '--quiet',
-    ], { cwd: root, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true })
+    ], { cwd: root, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true, env: pythonEnv() })
     return { ok: true, output: String(res.stdout || '').trim() }
   } catch (err) {
     const out = [err && err.stdout, err && err.stderr].filter(Boolean).join('\n').trim()
