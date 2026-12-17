@@ -5,7 +5,9 @@
 夹具全部写在内存里的源码字符串，不落盘、不联网、不依赖本机平台。
 
 覆盖边界同脚本头注：R1、R2 只看有没有 encoding；R3 只认字面量与命令位置；
-R5 只在 read_bytes() 的同一表达式里判；R6 只认字面量导入与 os.<函数> 调用。
+R5 只在 read_bytes() 的同一表达式里判；R6 只认字面量导入与 os.<函数> 调用；
+N1 只认 execFile / spawn 一族与 promisify 改名、只看选项对象里有没有 env 属性；
+N2 只认首参是解释器字面量的写法。
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check_test_portability as ctp  # noqa: E402
 
 SAMPLE = "tests/sample.py"
+SAMPLE_JS = "dsh-plugins/dsh-sleuth-trace-offload/test/sample.mjs"
 
 
 def scan(source):
@@ -31,6 +34,14 @@ def scan(source):
 
 def codes(source):
     return [(violation.line, violation.code) for violation in scan(source)]
+
+
+def scan_js(source):
+    return ctp.scan_js_source(SAMPLE_JS, source)
+
+
+def js_codes(source):
+    return [(violation.line, violation.code) for violation in scan_js(source)]
 
 
 def run_main(argv):
@@ -258,6 +269,114 @@ class R6PlatformApiTest(unittest.TestCase):
         self.assertEqual([(2, "R6")], codes(source))
 
 
+class NodePythonRulesTest(unittest.TestCase):
+    def test_literal_python_without_env_reports_both_rules(self):
+        source = "execFile('python3', ['scripts/x.py'])\n"
+        self.assertEqual([(1, "N1"), (1, "N2")], js_codes(source))
+
+    def test_multiline_call_reports_on_callee_line(self):
+        source = (
+            "const execFileAsync = promisify(execFile)\n"
+            "await execFileAsync('python3', [\n"
+            "  join(REPO, 'scripts/x.py'),\n"
+            "], {\n"
+            "  maxBuffer: 4 * 1024 * 1024,\n"
+            "})\n"
+        )
+        self.assertEqual([(2, "N1"), (2, "N2")], js_codes(source))
+
+    def test_resolved_interpreter_missing_env_is_n1_only(self):
+        source = "await execFile(py.cmd, [join(REPO, 'scripts/x.py')], { maxBuffer: 1024 })\n"
+        self.assertEqual([(1, "N1")], js_codes(source))
+
+    def test_env_option_and_resolved_interpreter_are_clean(self):
+        for source in (
+            "await execFile(py.cmd, ['x.py'], { env: pythonEnv() })\n",
+            "await execFile(py.cmd, ['x.py'], { ...base, env })\n",
+            "await execFile(py.cmd, ['x.py'], { 'env': pythonEnv() })\n",
+            "spawn(py.cmd, ['x.py'], { env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual([], js_codes(source))
+
+    def test_spawn_and_renamed_promisify_are_covered(self):
+        self.assertEqual([(1, "N1"), (1, "N2")], js_codes("spawnSync('py', ['x.py'])\n"))
+        source = (
+            "const run = util.promisify(execFile)\n"
+            "run('python', ['x.py'])\n"
+        )
+        self.assertEqual([(2, "N1"), (2, "N2")], js_codes(source))
+
+    def test_non_python_child_processes_are_clean(self):
+        for source in (
+            "await execFile('zstd', ['-dc', SESSION_LOG], { maxBuffer: 1024 })\n",
+            "await execFile('git', ['-C', dir, 'rev-parse', '--git-common-dir'])\n",
+            "await execFile('git', ['show', 'python3'])\n",
+            "exec('python3 scripts/x.py')\n",
+            "runPython(['scripts/x.py'])\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual([], js_codes(source))
+
+    def test_template_path_argument_is_recognized(self):
+        source = "await execFile(py.cmd, [`${root}/x.py`], { maxBuffer: 1024 })\n"
+        self.assertEqual([(1, "N1")], js_codes(source))
+
+    def test_regex_with_quotes_does_not_break_scan(self):
+        source = (
+            "assert.match(txt, /report_mode: ['\"]?off/)\n"
+            "execFile('python3', ['x.py'])\n"
+        )
+        self.assertEqual([(2, "N1"), (2, "N2")], js_codes(source))
+
+    def test_regex_after_control_paren_does_not_break_scan(self):
+        source = (
+            "if (ok) /['\"]/.test(s)\n"
+            "execFile('python3', ['x.py'])\n"
+        )
+        self.assertEqual([(2, "N1"), (2, "N2")], js_codes(source))
+
+    def test_unclosed_call_is_a_scan_error(self):
+        with self.assertRaises(ctp.ScanError):
+            scan_js("execFile('python3', ['x.py']\n")
+
+
+class JsExemptionTest(unittest.TestCase):
+    def test_valid_line_comment_suppresses_call_line(self):
+        source = "execFile('python3', ['x.py'])  // portability-check: allow 参数只含 ASCII\n"
+        self.assertEqual([], js_codes(source))
+
+    def test_empty_reason_is_not_an_exemption(self):
+        source = "execFile('python3', ['x.py'])  // portability-check: allow   \n"
+        self.assertEqual([(1, "N1"), (1, "N2")], js_codes(source))
+
+    def test_marker_in_string_is_not_an_exemption(self):
+        source = (
+            "const note = '// portability-check: allow 不是注释'\n"
+            "execFile('python3', ['x.py'])\n"
+        )
+        self.assertEqual([(2, "N1"), (2, "N2")], js_codes(source))
+
+    def test_marker_on_previous_line_does_not_apply(self):
+        source = (
+            "// portability-check: allow 上一行的豁免不生效\n"
+            "execFile('python3', ['x.py'])\n"
+        )
+        self.assertEqual([(2, "N1"), (2, "N2")], js_codes(source))
+
+    def test_exemption_on_options_line_does_not_apply(self):
+        source = (
+            "execFile('python3', ['x.py'], {\n"
+            "  maxBuffer: 1024,  // portability-check: allow 输出只有 ASCII\n"
+            "})\n"
+        )
+        self.assertEqual([(1, "N1"), (1, "N2")], js_codes(source))
+
+    def test_hash_comment_form_is_not_a_js_exemption(self):
+        source = "execFile('python3', ['x.py'])  // # portability-check: allow 不是 JS 的写法\n"
+        self.assertEqual([(1, "N1"), (1, "N2")], js_codes(source))
+
+
 class ExemptionTest(unittest.TestCase):
     def test_valid_inline_exemption_suppresses_violation(self):
         source = 'open("a.txt")  # portability-check: allow 该文件固定是 ASCII 配置'
@@ -326,6 +445,9 @@ class CliTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         (root / "tests").mkdir()
+        js_test = root / "dsh-plugins" / "sample" / "test" / "placeholder.mjs"
+        js_test.parent.mkdir(parents=True)
+        js_test.write_text("export {}\n", encoding="utf-8")
         return root
 
     def write_fixture(self, root, name, source):
@@ -372,6 +494,59 @@ class CliTest(unittest.TestCase):
         (root / "tests" / "notes.txt").write_text('open("a.txt")\n', encoding="utf-8")
         self.write_fixture(root, "test_ok.py", "x = 1\n")
         self.assertEqual([], ctp.scan_tree(root))
+
+    def test_scan_tree_includes_plugin_node_tests(self):
+        root = self.make_repo()
+        self.write_fixture(root, "test_ok.py", "x = 1\n")
+        js = root / "dsh-plugins" / "demo" / "test" / "smoke.mjs"
+        js.parent.mkdir(parents=True)
+        js.write_text("execFile('python3', ['x.py'])\n", encoding="utf-8")
+        got = [(v.path, v.line, v.code) for v in ctp.scan_tree(root)]
+        self.assertEqual(
+            [
+                ("dsh-plugins/demo/test/smoke.mjs", 1, "N1"),
+                ("dsh-plugins/demo/test/smoke.mjs", 1, "N2"),
+            ],
+            got,
+        )
+
+    def test_plugin_js_outside_test_dir_is_not_scanned(self):
+        root = self.make_repo()
+        self.write_fixture(root, "test_ok.py", "x = 1\n")
+        for rel in ("dsh-plugins/demo/lib/helper.js", "dsh-plugins/demo/test-helpers/helper.mjs"):
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("execFile('python3', ['x.py'])\n", encoding="utf-8")
+        self.assertEqual([], ctp.scan_tree(root))
+
+    def test_unclosed_js_call_returns_two(self):
+        root = self.make_repo()
+        self.write_fixture(root, "test_ok.py", "x = 1\n")
+        js = root / "dsh-plugins" / "demo" / "test" / "broken.mjs"
+        js.parent.mkdir(parents=True)
+        js.write_text("execFile('python3', ['x.py']\n", encoding="utf-8")
+        code, _, err = run_main(["--root", str(root)])
+        self.assertEqual(2, code)
+        self.assertIn("扫描失败", err)
+
+    def test_missing_dsh_plugins_returns_two(self):
+        tmp = tempfile.TemporaryDirectory(prefix="check-test-portability-")
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "tests").mkdir()
+        (root / "tests" / "test_ok.py").write_text("x = 1\n", encoding="utf-8")
+        code, _, err = run_main(["--root", str(root)])
+        self.assertEqual(2, code)
+        self.assertIn("扫描失败", err)
+        self.assertIn("dsh-plugins", err)
+
+    def test_plugin_test_dir_without_node_tests_returns_two(self):
+        root = self.make_repo()
+        for path in (root / "dsh-plugins").rglob("*.mjs"):
+            path.unlink()
+        code, _, err = run_main(["--root", str(root)])
+        self.assertEqual(2, code)
+        self.assertIn("扫描失败", err)
 
     def test_missing_tests_directory_returns_two(self):
         tmp = tempfile.TemporaryDirectory(prefix="check-test-portability-")

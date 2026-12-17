@@ -55,6 +55,16 @@ export async function resolvePython(configPython = '') {
   return null
 }
 
+// 起一次 Python 子进程。解释器交给 resolvePython() 找，环境固定走 pythonEnv()，
+// 调用方不必各自记得带 UTF-8，也不需要写死 python3。
+export async function runPython(scriptArgs, { python = '', timeout = 30_000, maxBuffer = 4 * 1024 * 1024, cwd } = {}) {
+  const py = await resolvePython(python)
+  if (!py) throw new Error('未找到带 PyYAML 的 Python 3（可用 SLEUTH_TEST_PYTHON 或 trace_offload.python 指定）')
+  return execFileAsync(py.cmd, [...py.args, ...scriptArgs], {
+    timeout, maxBuffer, windowsHide: true, ...(cwd ? { cwd } : {}), env: pythonEnv(),
+  })
+}
+
 async function withPlanFile(plan, fn) {
   const dir = await mkdtemp(join(tmpdir(), 'sleuth-offload-plan-'))
   const file = join(dir, 'plan.json')

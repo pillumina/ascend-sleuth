@@ -1,21 +1,18 @@
 #!/usr/bin/env node
 // Deterministic acceptance-level tests for dsh-sleuth-trace-offload v2.
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import {
   buildPlan, extractRawNotes, validateNote, buildReportSnapshotText,
 } from '../lib/collector.js'
-import { runStore, pythonEnv } from '../lib/store.js'
+import { runStore, pythonEnv, runPython } from '../lib/store.js'
 import { extractJsonObject, validateReportPayload } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
 import { buildMainBypassContext, looksLikeDiagnoseEvent } from '../lib/sleuth-contract.js'
-const execFileAsync = promisify(execFile)
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 let passed = 0
@@ -249,7 +246,7 @@ async function main() {
           basis_seq: 3, basis_version: 'v3', report_event_id: 'report:3:y',
         },
       } })
-      const { stdout } = await execFileAsync('python3', [
+      const { stdout } = await runPython([
         join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
         '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-panel-read',
       ], { maxBuffer: 4 * 1024 * 1024 })
@@ -258,7 +255,7 @@ async function main() {
       assert.equal(state.bound.summary, '最终摘要')
       assert.equal(state.bound.extra.currentStep, 3)
       assert.equal(state.bound.extra.reportStatus, 'ok')
-      const { stdout: tOut } = await execFileAsync('python3', [
+      const { stdout: tOut } = await runPython([
         join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
         '--root', REPO, '--traces', join(root, 'traces'), '--timeline', res.filename,
       ], { maxBuffer: 4 * 1024 * 1024 })
@@ -514,7 +511,7 @@ flowchart TD
       assert.doesNotMatch(txt, /report_status: ok/)
       const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
       assert.equal(files.some((f) => f.endsWith('.report.md')), false)
-      const { stdout } = await execFileAsync('python3', [
+      const { stdout } = await runPython([
         join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
         '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-light',
       ], { maxBuffer: 4 * 1024 * 1024 })
@@ -636,7 +633,7 @@ flowchart TD
       assert.match(await readFile(oldReportPath, 'utf8'), /第 2 次修订/)
       const filesAfter = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
       assert.equal(filesAfter.filter((f) => f.endsWith('.yaml')).length, 1, 'resume should not create a second trace file')
-      const { stdout: boundOut } = await execFileAsync('python3', [
+      const { stdout: boundOut } = await runPython([
         join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
         '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-new',
       ], { maxBuffer: 4 * 1024 * 1024 })

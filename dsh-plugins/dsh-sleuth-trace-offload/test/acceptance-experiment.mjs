@@ -3,16 +3,13 @@
 // It checks trace materialization, crash recovery, gaps, duplicates, late facts,
 // panel projection, report structure/staleness and measures main-agent note overhead.
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { buildPlan, extractRawNotes } from '../lib/collector.js'
-import { runStore, runReportLint } from '../lib/store.js'
+import { runStore, runReportLint, runPython } from '../lib/store.js'
 import { TRACE_NOTE_TOOL } from '../lib/index.js'
-const execFileAsync = promisify(execFile)
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 const user = (seq, ts, text) => ({ seq, time: ts, type: 'user/message', data: { message: { role: 'user', content: [{ type: 'text', text }] } } })
@@ -175,12 +172,12 @@ async function main() {
     }
     // S8 panel projection check (status bar data + timeline layers).
     {
-      const { stdout } = await execFileAsync('python3', [join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'), '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-exp-full'], { maxBuffer: 4 * 1024 * 1024 })
+      const { stdout } = await runPython([join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'), '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-exp-full'], { maxBuffer: 4 * 1024 * 1024 })
       const st = JSON.parse(stdout)
       assert.equal(st.ok, true)
       assert.ok(st.bound && st.bound.summary)
       assert.equal(st.bound.extra.currentStep, 4)
-      const { stdout: tlOut } = await execFileAsync('python3', [join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'), '--root', REPO, '--traces', join(root, 'traces'), '--timeline', st.bound.file], { maxBuffer: 4 * 1024 * 1024 })
+      const { stdout: tlOut } = await runPython([join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'), '--root', REPO, '--traces', join(root, 'traces'), '--timeline', st.bound.file], { maxBuffer: 4 * 1024 * 1024 })
       const tl = JSON.parse(tlOut)
       assert.equal(tl.ok, true)
       assert.equal(tl.incidentEnv, 'A2')

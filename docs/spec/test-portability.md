@@ -2,7 +2,7 @@
 
 ## 1 管什么
 
-本规范约束 `tests/` 下的 Python 测试（含 `tests/groom_fixtures.py` 这类共享测试样例）。目标是同一份用例在 Windows、Linux、macOS 上给出同一结论，并且不依赖外网与本机运行时件。
+本规范约束 `tests/` 下的 Python 测试（含 `tests/groom_fixtures.py` 这类共享测试样例）与 `dsh-plugins/**/test/**/*.mjs`、`*.js` 插件测试。目标是同一份用例在 Windows、Linux、macOS 上给出同一结论，并且不依赖外网与本机运行时件。
 
 判定口径是行为：新增或修改的用例在任一平台失败，按本规范找原因是缺陷，不当作环境问题放过。
 
@@ -11,13 +11,13 @@
 ## 2 不管什么
 
 - 业务脚本自身的跨平台实现（例如 `scripts/trace_transition.py` 的换行保留逻辑）：由脚本自己的单测覆盖。本规范只约束测试怎么写，不替代对脚本的测试。
-- 面板前端（`dsh-plugins/**`）的渲染、文案与平台适配：由 `scripts/panel_render_check.js` 与 `scripts/check_panel_tokens.py` 管。
+- 插件包（`dsh-plugins/**`）的运行时实现、渲染、文案与平台适配：由各插件自己的测试、`scripts/panel_render_check.js` 与 `scripts/check_panel_tokens.py` 管。本规范只约束 `dsh-plugins/**/test/` 下的 `.mjs` / `.js` 测试怎么起 Python 子进程。
 - Windows 上让 agent 发现 skill：见 [windows-setup.md](../guide/windows-setup.md)。
 - 网络本身是否可达：本规范要求用例默认不等网络，不保证任何一台机器能连上 GitHub。
 
 ## 3 条目
 
-R1–R6 是硬要求。机器检查（下称机检）覆盖的形态在 §5 表与 `scripts/check_test_portability.py` 头注里列全；每条「怎么判定」只写该条的主要判据与最常用的边界，要求句比判据宽的部分靠评审与 `unit-tests-windows`。R7 也是硬要求，但机器判不了，强度按原则十的三档标成约定（硬 / 需人工确认 / 约定）。
+R1–R6 与 N1–N2 是硬要求。机器检查（下称机检）覆盖的形态在 §5 表与 `scripts/check_test_portability.py` 头注里列全；每条「怎么判定」只写该条的主要判据与最常用的边界。要求句比判据宽的部分靠评审与 CI 实际运行兜底：`unit-tests-windows` 跑 Python 单测；插件 Node 测试里只有 trace-offload 的 `host-smoke`、`acceptance-experiment` 由 `plugin-smoke-windows` 在 Windows 上跑，其余插件测试靠评审兜底，已接入 CI 的只在 Linux 侧 `panel-checks` 上跑。R7 也是硬要求，但机器判不了，强度按原则十的三档标成约定（硬 / 需人工确认 / 约定）。
 
 编号一旦发布不重用；删掉的条目留号并标注已废弃。
 
@@ -88,16 +88,37 @@ R1–R6 是硬要求。机器检查（下称机检）覆盖的形态在 §5 表�
 
 **正例**：模块级 `NETWORK = os.environ.get("ASCEND_SLEUTH_NETWORK_TESTS") == "1"`，加 `@unittest.skipUnless(NETWORK, "需要外网：设 ASCEND_SLEUTH_NETWORK_TESTS=1 才跑")`。
 
+### N1 插件测试起 Python 必须显式传 UTF-8 环境
+
+**要求**：`dsh-plugins/**/test/` 下的 `.mjs` / `.js` 测试直接用 `child_process` 的 `execFile`、`execFileSync`、`spawn`、`spawnSync`（含 `promisify(execFile)` 这类改名）启动 Python 子进程时，调用选项里必须显式传 `env`，且 `env` 同时含 `PYTHONIOENCODING=utf-8` 与 `PYTHONUTF8=1`（`pythonEnv()` 的取值）。推荐直接调用所属插件的 `runPython()`，它已经解析解释器并带上 UTF-8 环境。
+
+**怎么判定**：检查器 N1 报出调用选项里没有 `env` 属性的调用。它认首参是解释器字面量、或调用参数里出现以 `.py` 结尾的字符串字面量的调用；只看有没有 `env` 属性，不读 `env` 的值。`exec` / `execSync` 的整串 shell 命令、经变量传入的解释器或命令不判，靠评审；trace-offload 的两条套件另由 `plugin-smoke-windows` 在 Windows 上跑。经变量传入的选项对象识别不出 `env`，检查器会按缺 `env` 报，确认里面已带 env 时按 §4 加豁免说明理由。
+
+**反例**：`execFileAsync('python3', [script], { maxBuffer: 4 * 1024 * 1024 })`。中文 Windows 上 Python 输出按 cp936 编码，Node 按 UTF-8 解码，中文变成乱码。
+
+**正例**：`runPython([script])`，或 `execFileAsync(py.cmd, [script], { env: pythonEnv() })`。
+
+### N2 不写死 Python 解释器名
+
+**要求**：插件 `.mjs` / `.js` 测试不写 `python`、`python3`、`py`、`python.exe` 等解释器字面量。解释器由所属插件的 `resolvePython()` 解析（它认 `SLEUTH_TEST_PYTHON`，再依次试 `python3`、`python`、`py -3`），或直接调用 `runPython()`。Windows 的 `setup-python` 只提供 `python.exe`，`python3` 不保证存在。
+
+**怎么判定**：检查器 N2 报出 N1 同类调用里首参是解释器字面量的写法；经变量传入的解释器不判。
+
+**反例**：`execFileAsync('python3', [script])`。
+
+**正例**：`runPython([script])`，或 `execFileAsync(py.cmd, [script], { env: pythonEnv() })`。
+
 ## 4 有意保留的例外
 
 - 专测平台行为的用例可以只在一个平台跑，但必须带 skip 标记与具体理由。
 - 行内豁免注释 `# portability-check: allow <理由>`：该行违规确属平台无关时使用（例如 `git show` 的输出在 Windows 上也用 `/`）。理由要具体到为什么这里不会失真；空理由不算豁免。豁免只对所在行生效。
+- JS 测试文件的行内豁免写 `// portability-check: allow <理由>`，同样只对所在行生效；多行调用的报点行是调用函数名那一行（例如 `execFileAsync(` 所在行），不是 options 所在的结尾行。
 - 提示文案、文档、被测脚本输出里的 `python3 scripts/...`：那是给人复制的命令，不是测试启动的子进程，按原值保留。
 - 测试数据字符串里的 `/tmp/...`：只要没有传给真实文件系统调用，不要求改写。
 
 ## 5 哪几条能机检
 
-已进 CI：`scripts/check_test_portability.py`（job `test-portability`）只判 R1–R6 的下列形态。要求句比判据宽的部分靠评审与 `unit-tests-windows`。
+已进 CI：`scripts/check_test_portability.py`（job `test-portability`）只判 R1–R6 与 N1–N2 的下列形态。要求句比判据宽的部分靠评审、`unit-tests-windows`（Python 测试）与 `plugin-smoke-windows`（仅 trace-offload 的两条 Node 套件）。
 
 | 规则 | 检查器覆盖的形态 | 检查器不覆盖（靠评审与 Windows 单测） |
 |---|---|---|
@@ -107,14 +128,16 @@ R1–R6 是硬要求。机器检查（下称机检）覆盖的形态在 §5 表�
 | R4 | `startswith` / `endswith` 的单个字符串字面量以 `/` 开头 | `assertEqual(str(p), "a/b")` 等其它字符串比较形态 |
 | R5 | `read_bytes()` 同一表达式里直接 `replace(b"\n", b"\r\n")` | 先赋变量再二次转换 |
 | R6 | 列出的平台专有模块导入与 `os.fork` / `os.symlink` / `os.chmod` 调用，未被 skip 装饰器或平台分支覆盖 | 其它平台专有调用（如 `os.geteuid()`）；`try/except ImportError` 降级与 monkeypatch 掉模块的写法；skip 条件方向写反（检查器只看装饰器名） |
+| N1 | 插件测试里调用 `execFile` / `execFileSync` / `spawn` / `spawnSync` 及其 `promisify(execFile)` 改名时，首参是解释器字面量或参数含 `.py` 字符串字面量，选项对象里没有 `env` 属性 | `env` 的值是否含两个 UTF-8 变量；`exec` / `execSync` 的整串命令；经变量拼的解释器或命令；经变量传入的选项对象（会按缺 env 报，需豁免） |
+| N2 | 同类调用的首参是 `python` / `python3` / `py` / `python.exe` 等解释器字面量 | 经变量传入的解释器；解构改名或从别的名字再导出的别名 |
 
-`tests/test_subprocess_encoding.py` 已在 `scripts/` 与 `tests/` 两面钉住 R2 的编码不变量；本检查器在 `tests/` 面补 R1、R3–R6（R2 与它重复覆盖）。R7 不在机检范围。完整形态边界以检查器头注为准。
+`tests/test_subprocess_encoding.py` 已在 `scripts/` 与 `tests/` 两面钉住 R2 的编码不变量；本检查器在 `tests/` 面补 R1、R3–R6（R2 与它重复覆盖）。`tests/test_check_test_portability.py` 用合成样例钉住 R1–R6 与 N1–N2 的判定和豁免。R7 不在机检范围。完整形态边界以检查器头注为准。
 
 能写但没进：R7 的「网络用例必须带 skip」可以扫描模块里的 `urlopen`、`git clone` 调用，但用 monkeypatch 打桩网络调用的用例会被误报，未进 CI。
 
 只能人审：R7 全部；上表「检查器不覆盖」列；每条豁免的理由是否成立；skip 理由是否写对。
 
-CI 覆盖的平台是 Linux 与 Windows 两个。macOS 没有独立 job，R1–R7 在 macOS 上靠同一套规则与提交前实跑。
+CI 覆盖的平台是 Linux 与 Windows 两个。macOS 没有独立 job，R1–R7 与 N1–N2 在 macOS 上靠同一套规则与提交前实跑。
 
 ## 6 与相邻规范的关系
 
@@ -126,8 +149,8 @@ CI 覆盖的平台是 Linux 与 Windows 两个。macOS 没有独立 job，R1–R
 
 规范性引用：
 
-- `.github/workflows/kb-checks.yml`（`test-portability`、`unit-tests-windows` 两个 job）
-- `scripts/check_test_portability.py`（R1–R6 的判定实现）
+- `.github/workflows/kb-checks.yml`（`test-portability`、`unit-tests-windows`、`plugin-smoke-windows` 等 job）
+- `scripts/check_test_portability.py`（R1–R6 与 N1–N2 的判定实现）
 
 资料性引用：
 
