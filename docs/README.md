@@ -82,6 +82,7 @@
 - [roadmap.md](../docs/plan/roadmap.md) — 闸门驱动的演进计划（每个事项的入口条件与验收标准）
 - [rollout-assessment.md](../docs/plan/rollout-assessment.md) — 对照原则的四层就绪度评估与推广动作清单
 - [rsi-workbench-progress.md](../docs/plan/rsi-workbench-progress.md) — RSI 工作台已实现功能、测试记录、限制与后续工作入口
+- [rsi-workbench-reorg.md](../docs/plan/rsi-workbench-reorg.md) — RSI 工作台重组的未满足验收条件与执行接口边界
 
 **决策记录（查"当初为什么这样选"时读）**
 *你想推翻某个既有选择，需要先看它当时的论证与重评条件*

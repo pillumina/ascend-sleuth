@@ -5,7 +5,7 @@
 //   node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8777
 //   node dsh-plugins/dsh-rsi-observatory/test/workbench-smoke.mjs --base-url http://127.0.0.1:8777
 //
-// 它不证明排版与真实浏览器事件；证明的是五个 Tab 的首屏、真实数据、
+// 它不证明排版与真实浏览器事件；证明的是四个一级入口的首屏、真实数据、
 // 关键点击路径与「新建对话并填入指令」的服务调用。
 
 import { readFileSync, unlinkSync, appendFileSync } from 'node:fs'
@@ -158,6 +158,8 @@ function loadClient(services) {
     document: documentStub,
     navigator: { clipboard: { writeText() { return Promise.resolve() } } },
     console,
+    setInterval() { return 1 },
+    clearInterval() {},
   })
   vm.runInContext(source, context, { filename: 'client.js' })
   const runtime = makeRuntime()
@@ -342,10 +344,14 @@ async function main() {
   if (process.argv.includes('--debug')) {
     process.stdout.write('DEBUG explore text: ' + textOf(tree).slice(0, 1200) + '\n')
   }
-  for (const label of ['探索实验', '归因分析', '提案管理', '验证实验', '资源管理']) {
+  for (const label of ['实验', '提案与交付', '分析', '资源']) {
     check(textOf(tree).indexOf(label) >= 0, '顶部有 ' + label)
   }
-  check(textOf(tree).indexOf('新建探索实验') >= 0, '探索首屏有新建实验表单')
+  check(textOf(tree).indexOf('实验运行') >= 0, '实验首页显示运行概览')
+  check(textOf(tree).indexOf('新建探索实验') >= 0, '实验首页有新建探索入口')
+  let exploreNav = findButton(tree, '新建与探索')
+  check(click(exploreNav), '切到新建与探索')
+  tree = await draw()
 
   section('探索实验：首次加载后直接生成')
   const exploreRegion = findInput(tree, (node) => node.type === 'select'
@@ -406,8 +412,8 @@ async function main() {
     '配置字段来自真实 YAML')
 
   section('归因分析')
-  let attributionTab = findButton(tree, '归因分析')
-  check(click(attributionTab), '切到归因分析')
+  let attributionTab = findButton(tree, 'Trace 归因')
+  check(click(attributionTab), '切到 Trace 归因')
   tree = await draw()
   check(textOf(tree).indexOf(testTrace.id) >= 0, '列出真实 Trace')
   check(textOf(tree).indexOf('历史归因结果') >= 0, '显示历史归因入口')
@@ -456,8 +462,8 @@ async function main() {
   check(textOf(tree).indexOf('Trace 只作归因证据') >= 0, 'Trace 不会自动成为评估样本')
 
   section('提案管理')
-  let proposalTab = findButton(tree, '提案管理')
-  check(click(proposalTab), '切到提案管理')
+  let proposalTab = findButton(tree, '提案与交付')
+  check(click(proposalTab), '切到提案与交付')
   tree = await draw()
   check(textOf(tree).indexOf('提案一览') >= 0, '有提案一览')
   check(textOf(tree).indexOf(testProposal.name) >= 0, '列出真实提案')
@@ -535,8 +541,11 @@ async function main() {
   check(textOf(tree).indexOf('查看完整指令') >= 0, '提案任务给出完整指令')
 
   section('验证实验')
-  let validationTab = findButton(tree, '验证实验')
-  check(click(validationTab), '切到验证实验')
+  let experimentsTab = findButton(tree, '实验')
+  check(click(experimentsTab), '回到实验')
+  tree = await draw()
+  let validationTab = findButton(tree, '运行与验证')
+  check(click(validationTab), '切到运行与验证')
   tree = await draw()
   check(textOf(tree).indexOf('选择已有 Proposal') >= 0, '从已有 Proposal 选择')
   check(textOf(tree).indexOf('评分与约束') >= 0, '显示评分机制')
@@ -623,8 +632,8 @@ async function main() {
     || textOf(tree).indexOf('没有可进入前沿') >= 0, '帕累托展示排除项')
 
   section('资源管理')
-  let resourcesTab = findButton(tree, '资源管理')
-  check(click(resourcesTab), '切到资源管理')
+  let resourcesTab = findButton(tree, '资源')
+  check(click(resourcesTab), '切到资源')
   tree = await draw()
   check(textOf(tree).indexOf('样本') >= 0, '资源管理列出样本')
   check(textOf(tree).indexOf('算法') >= 0, '资源管理列出算法')

@@ -149,6 +149,9 @@ docs:
   - path: docs/plan/rsi-workbench-progress.md
     layer: plan
     purpose: RSI 工作台已实现功能、测试记录、限制与后续工作入口
+  - path: docs/plan/rsi-workbench-reorg.md
+    layer: plan
+    purpose: RSI 工作台重组的未满足验收条件与执行接口边界
   - path: docs/adr/
     layer: adr
     purpose: 架构决策记录（软版本匹配 / 不引入 RAG / 容量治理 / 先验知识层等）

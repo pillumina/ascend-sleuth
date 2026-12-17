@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from functools import wraps
 from pathlib import Path
@@ -21,7 +22,7 @@ from typing import Any, Dict, List, Optional
 from ..contracts import now_iso
 from ..experiment_session import ExperimentError, ExperimentSession, init_session
 from ..experiment_spec import ExperimentSpecError
-from ..loops import LoopError, get_loop
+from ..loops import LoopError, action_actor, get_loop
 from ..policy import policy_hash
 from ..recipes import RecipeError
 from ..records import RecordError
@@ -307,6 +308,92 @@ def cmd_arms_apply(args: argparse.Namespace) -> int:
     return 0
 
 
+@_state_locked
+def cmd_arms_drive(args: argparse.Namespace) -> int:
+    """Run registered actions through real external executors, one at a time.
+
+    Each executor receives the pending action as JSON on stdin and returns a JSON
+    result on stdout. The state and a completed result receipt are written
+    atomically so a restart does not repeat an already completed external call.
+    """
+    state = Path(args.state)
+    receipt_path = Path(str(state) + ".action-result.json")
+    try:
+        from ..stage_runner import StageError, load_argv
+        commands = {
+            "target": load_argv(args.target_command) if args.target_command else None,
+            "worker": load_argv(args.worker_command) if args.worker_command else None,
+            "judge": load_argv(args.judge_command) if args.judge_command else None,
+        }
+        for actor, command in commands.items():
+            if command is not None and (not command or not all(
+                    isinstance(part, str) and part for part in command)):
+                raise ExperimentError(f"{actor} command must be non-empty JSON argv")
+        if not any(commands.values()):
+            raise ExperimentError("at least one external executor command is required")
+        if args.max_actions < 1 or args.timeout < 1:
+            raise ExperimentError("max-actions and timeout must be positive")
+        completed = 0
+        while completed < args.max_actions:
+            session = _load(state)
+            if session.paused:
+                status = "paused"
+                break
+            pending = session.next_action()
+            _save(state, session)
+            if pending.get("kind") == "stop":
+                status = "done"
+                break
+            if session.awaiting_approval():
+                status = "waiting_approval"
+                break
+            action = pending["action"]
+            actor = action.get("actor")
+            if not actor:
+                loop = get_loop(str(pending.get("loop") or ""))
+                actor = action_actor(loop, str(action.get("kind") or ""))
+            if not actor:
+                raise ExperimentError(
+                    f"action kind {action.get('kind')!r} has no registered actor")
+            command = commands.get(actor)
+            if command is None:
+                status = "missing_executor:" + str(actor)
+                break
+            key = session.action_key()
+            receipt = None
+            if receipt_path.is_file():
+                stored = json.loads(receipt_path.read_text(encoding="utf-8"))
+                if stored.get("action_key") == key:
+                    receipt = stored.get("result")
+            if receipt is None:
+                process = subprocess.run(command, cwd=args.cwd or None,
+                                         input=json.dumps(pending, ensure_ascii=False),
+                                         capture_output=True, text=True, encoding="utf-8",
+                                         timeout=args.timeout, check=False)
+                if process.returncode:
+                    raise ExperimentError("external executor failed: " + process.stderr[-1500:])
+                receipt = json.loads(process.stdout)
+                if not isinstance(receipt, dict):
+                    raise ExperimentError("external executor must return a JSON object")
+                write_json_atomic(receipt_path, {"action_key": key, "result": receipt})
+            if action.get("action_id") is not None and "action_id" not in receipt:
+                receipt = {**receipt, "action_id": action["action_id"]}
+            session.apply(pending, receipt)
+            _save(state, session)
+            receipt_path.unlink(missing_ok=True)
+            completed += 1
+        else:
+            status = "limit"
+        print(json.dumps({"status": status, "applied": completed,
+                          "pending": session.pending, "action_key": session.action_key()},
+                         ensure_ascii=False, indent=2))
+        return 0 if not status.startswith("missing_executor:") else EXIT_STATE
+    except (ExperimentError, LoopError, StageError, OSError, ValueError,
+            subprocess.SubprocessError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_STATE
+
+
 def _mean(scores: Dict[str, Any]) -> Optional[float]:
     values = [float(value) for value in scores.values()
               if isinstance(value, (int, float)) and not isinstance(value, bool)]
@@ -559,6 +646,16 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     apply_p.add_argument("--state", required=True)
     add_action_result_args(apply_p)
     apply_p.set_defaults(func=cmd_arms_apply)
+
+    drive = sub.add_parser("drive", help="用外部执行命令推进已初始化实验")
+    drive.add_argument("--state", required=True)
+    drive.add_argument("--target-command", default="", help="目标评估器 JSON argv")
+    drive.add_argument("--worker-command", default="", help="优化 Worker JSON argv")
+    drive.add_argument("--judge-command", default="", help="判分器 JSON argv")
+    drive.add_argument("--cwd", default=None, help="外部命令的工作目录")
+    drive.add_argument("--timeout", type=float, default=600)
+    drive.add_argument("--max-actions", type=int, default=1)
+    drive.set_defaults(func=cmd_arms_drive)
 
     result = sub.add_parser("result", help="输出每组结果与主组读数")
     result.add_argument("--state", required=True)

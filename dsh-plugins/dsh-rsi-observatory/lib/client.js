@@ -1,7 +1,7 @@
-// dsh-rsi-observatory —— 浏览器半：五 Tab 实验工作台
+// dsh-rsi-observatory —— 实验、提案、分析和资源工作台
 //
 // 席位：main 的 keyed 条目 rsi-observatory（整页）+ sidebar.panellist（左侧图标「实验台」）。
-// 五个入口固定：探索实验、归因分析、提案管理、验证实验、资源管理。没有首页、没有重复入口。
+// 一级入口按用户任务组织；实验阶段通过实验内的操作导航进入。
 // 数据只来自 host 的 rsi-list / rsi-proposals / rsi-proposal / rsi-detail / rsi-compare / rsi-prep；本文件不读仓库文件。
 //
 // 产物格式与 dsh-sleuth-copilot 相同：window.__ModuleLoader__.load({ id, factory })，
@@ -1131,7 +1131,7 @@ window.__ModuleLoader__.load({
           const root = props.source && props.source.base
             ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : ''
           const launched = runMode === 'assisted' ? startAgentSession(instruction, root) : ''
-          setNotice('实验运行状态已建立；可在「验证实验 → 实验记录」查看。'
+          setNotice('实验运行状态已建立；可在「实验 → 运行概览」查看。'
             + (launched ? ' ' + agentSessionNotice(launched) : ''))
           if (props.onRefresh) props.onRefresh()
         }).catch(function (failure) {
@@ -1373,7 +1373,8 @@ window.__ModuleLoader__.load({
                     h('label', null, '执行方式 ', h('select', { class: 'rsi-select', value: runMode,
                       onChange: function (event) { setRunMode(event.target.value) } },
                       h('option', { value: 'manual' }, '人工'),
-                      h('option', { value: 'assisted' }, '半自动审批'))),
+                      h('option', { value: 'assisted' }, '半自动审批'),
+                      h('option', { value: 'automatic', disabled: true }, '全自动（待接入目标评估器与持续调度）'))),
                     h('button', { class: 'rsi-btn', type: 'button', disabled: busy,
                       onClick: startRun }, busy ? '正在启动…' : '建立运行状态')),
                   !generated.policyOnly && runMode === 'assisted' ? h('div', { class: 'rsi-row' },
@@ -1387,7 +1388,7 @@ window.__ModuleLoader__.load({
                         },
                       }), entry[1])
                     })) : null,
-                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '建立运行状态后，仍由 Agent 执行任务指令。半自动审批在所选搜索动作前暂停。'),
+                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '建立运行状态后，需要执行任务指令。半自动模式会在所选动作前等待审批；新会话只填入指令草稿，需人工发送。'),
                   h(AgentAction, {
                     instruction: generated.instruction || '',
                     root: props.source && props.source.base ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : '',
@@ -2843,6 +2844,13 @@ window.__ModuleLoader__.load({
             batchValidation ? h('div', null,
               h('p', { class: 'rsi-meta' }, '整体判定：' + (batchValidation.record.decision || '未记录')
                 + ' · 记录：' + batchValidation.output),
+              h('p', { class: 'rsi-meta' }, '配对结果 b/c/n：'
+                + ['b', 'c', 'n'].map(function (key) {
+                  const value = (batchValidation.record.conclusion || {})[key]
+                  return value === undefined || value === null ? '未记录' : String(value)
+                }).join('/')
+                + ' · 质量变化：' + ((batchValidation.record.conclusion || {}).delta_q === undefined
+                  ? '未记录' : String(batchValidation.record.conclusion.delta_q))),
               h('h4', { class: 'rsi-h4' }, '创建一个 PR'),
               [['targetRepo', '目标仓库 owner/repo'], ['sourceRemote', '来源远端']].map(function (field) {
                 return h('label', { key: field[0] }, field[1], h('input', {
@@ -2865,7 +2873,8 @@ window.__ModuleLoader__.load({
                   onClick: function () {
                     batchAction('proposal-batch-create', { confirmed: true,
                       planId: batchDelivery.plan.id, confirmation: batchDelivery.confirmation },
-                    function (data) { setNotice('已创建 PR：' + data.url); setBatchDelivery(null) })
+                    function (data) { setNotice('已创建 PR：' + data.url
+                      + (data.warning ? '。' + data.warning : '')); setBatchDelivery(null) })
                   } }, '确认创建 Draft PR')) : null) : null) : null)
       } else if (mode === 'compare') {
         const comparePanel = compareWith === 'baseline'
@@ -4108,6 +4117,7 @@ window.__ModuleLoader__.load({
                           h('td', null, item.stateError ? 'state 不可读' : statusLabel(item.phase)),
                           h('td', null, item.paused ? '已暂停'
                             : item.waitingApproval ? '等待人工确认 · ' + (item.pendingKind || '待执行动作')
+                              : item.phase === 'done' ? '已结束，未登记搜索记录'
                               : item.pendingKind ? '待执行 · ' + item.pendingKind : '等待下一动作'),
                           h('td', null, dash(item.target) + (item.component ? ' / ' + item.component : '')),
                           h('td', null, formatAt(item.startedAt)),
@@ -4115,11 +4125,11 @@ window.__ModuleLoader__.load({
                             item.pending ? h('details', null,
                               h('summary', null, '查看待执行动作'),
                               h('pre', null, JSON.stringify(item.pending, null, 2))) : null,
-                            item.waitingApproval && !item.paused ? h('button', {
+                            item.waitingApproval && !item.paused && item.phase !== 'done' ? h('button', {
                               class: 'rsi-btn rsi-btn-sm', type: 'button',
                               onClick: function () { controlRun(item, 'approve') },
                             }, '批准当前动作') : null,
-                            item.stateError ? null : h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button',
+                            item.stateError || item.phase === 'done' ? null : h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button',
                               onClick: function () { controlRun(item, item.paused ? 'resume' : 'pause') },
                             }, item.paused ? '恢复' : '暂停')))
                       })))
@@ -4469,7 +4479,7 @@ window.__ModuleLoader__.load({
 
     function Page(props) {
       const sessionId = asText(props && props.sessionId)
-      const [tab, setTab] = React.useState('explore')
+      const [tab, setTab] = React.useState('experiments')
       const [refreshTick, setRefreshTick] = React.useState(0)
       const [list, setList] = React.useState(null)
       const [listPhase, setListPhase] = React.useState('loading')
@@ -4482,6 +4492,7 @@ window.__ModuleLoader__.load({
       const [prepsError, setPrepsError] = React.useState('')
       const [validationPackages, setValidationPackages] = React.useState([])
       const [runs, setRuns] = React.useState([])
+      const [overviewError, setOverviewError] = React.useState('')
       const [candidateSource, setCandidateSource] = React.useState(null)
       const [sourceProposal, setSourceProposal] = React.useState('')
       const [restoreDraft, setRestoreDraft] = React.useState(null)
@@ -4551,6 +4562,17 @@ window.__ModuleLoader__.load({
 
       function refresh() { setRefreshTick(function (value) { return value + 1 }) }
 
+      function controlOverviewRun(item, command) {
+        setOverviewError('')
+        prep('run-control', { prepId: item.prepId, command: command,
+          actionKey: item.actionKey }).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '运行控制失败'))
+          refresh()
+        }).catch(function (failure) {
+          setOverviewError(String(failure.message || failure))
+        })
+      }
+
       async function openAttributionExplore(result, region) {
         const failure = validateAttributionSuggestion(result, region, boot)
         if (failure) return failure
@@ -4595,7 +4617,8 @@ window.__ModuleLoader__.load({
         if (tab === 'experiments') {
           return h('div', { class: 'rsi-card' },
             h('h2', { class: 'rsi-h3' }, '实验运行'),
-            h('p', { class: 'rsi-hint' }, '运行状态来自已登记的实验会话。搜索结果写入记录后可在运行与验证中审查。'),
+            h('p', { class: 'rsi-hint' }, '这里显示已登记的实验状态和审批动作。搜索结果写入记录后可在运行与验证中审查。Agent 会话草稿不代表任务已开始执行。'),
+            overviewError ? h(ErrorBox, { message: overviewError }) : null,
             h('div', { class: 'rsi-row' },
               h('button', { class: 'rsi-btn rsi-primary', type: 'button',
                 onClick: function () { setTab('explore') } }, '新建探索实验'),
@@ -4606,15 +4629,28 @@ window.__ModuleLoader__.load({
             runs.length ? h('table', { class: 'rsi-table' },
               h('thead', null, h('tr', null,
                 h('th', { scope: 'col' }, '实验'), h('th', { scope: 'col' }, '模式'),
-                h('th', { scope: 'col' }, '状态'), h('th', { scope: 'col' }, '当前动作'))),
+                h('th', { scope: 'col' }, '状态'), h('th', { scope: 'col' }, '当前动作'),
+                h('th', { scope: 'col' }, '操作'))),
               h('tbody', null, runs.map(function (item) {
                 return h('tr', { key: item.prepId },
                   h('td', null, item.prepId),
                   h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
                   h('td', null, item.stateError ? '状态不可读' : item.paused ? '已暂停'
                     : item.waitingApproval ? '等待审批' : item.eventId ? '已完成'
-                      : item.pendingKind ? '待执行' : '等待下一动作'),
-                  h('td', null, item.pendingKind || '—'))
+                      : item.phase === 'done' ? '已结束，未登记搜索记录'
+                        : item.pendingKind ? '待执行' : '等待下一动作'),
+                  h('td', null, item.pending ? h('details', null,
+                    h('summary', null, item.pendingKind || '查看待执行动作'),
+                    h('pre', null, JSON.stringify(item.pending, null, 2))) : '—'),
+                  h('td', null,
+                    item.waitingApproval && !item.paused && item.phase !== 'done' ? h('button', {
+                      class: 'rsi-btn rsi-btn-sm', type: 'button',
+                      onClick: function () { controlOverviewRun(item, 'approve') },
+                    }, '批准当前动作') : null,
+                    !item.stateError && item.phase !== 'done' && !item.eventId ? h('button', {
+                      class: 'rsi-btn rsi-btn-sm', type: 'button',
+                      onClick: function () { controlOverviewRun(item, item.paused ? 'resume' : 'pause') },
+                    }, item.paused ? '恢复' : '暂停') : null))
               }))) : h(Empty, { text: '还没有已登记的实验运行。' }))
         }
         if (tab === 'explore') {

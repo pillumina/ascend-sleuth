@@ -1,4 +1,4 @@
-// client 半测试：模块形态、五个 Tab、纯展示工具与各页首屏。
+// client 半测试：模块形态、主导航、纯展示工具与各页首屏。
 // 用 vm + mock React，不依赖 DSH、不碰浏览器；真实交互仍在宿主或本地替身里验收。
 
 import assert from 'node:assert/strict'
@@ -95,6 +95,8 @@ function loadPlugin(services = {}, reactOverride = null) {
     document: documentStub,
     navigator: { clipboard: { writeText() { return Promise.resolve() } } },
     console,
+    setInterval() { return 1 },
+    clearInterval() {},
   })
   vm.runInContext(src, context, { filename: 'client.js' })
   assert.ok(definition, 'client.js 应调用 window.__ModuleLoader__.load')
@@ -323,6 +325,34 @@ test('一级入口按实验、提案、分析和资源组织', () => {
   for (const label of labels) assert.ok(text.includes(label), label)
   assert.ok(!text.includes('开始页'))
   assert.ok(!text.includes('首页'))
+})
+
+test('实验首页显示真实待审动作并调用运行控制', async () => {
+  const runtime = makeStatefulRuntime()
+  const calls = []
+  const run = { prepId: 'EX-1', automationMode: 'assisted', phase: 'arm',
+    waitingApproval: true, actionKey: 'key-1', pendingKind: 'evaluate',
+    pending: { action: { kind: 'evaluate', sample_id: 's1' } } }
+  const doneRun = { prepId: 'EX-2', automationMode: 'manual', phase: 'done',
+    waitingApproval: false, pendingKind: null, pending: null }
+  const services = { connection: { rpc: { call: async (_channel, endpoint, payload) => {
+    if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
+    calls.push(payload)
+    if (payload.action === 'mount') return { ok: true, value: {
+      ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [],
+      runs: [run, doneRun], list: { experiments: [], searches: [] },
+    } }
+    return { ok: true, value: { ok: true, run } }
+  } } } }
+  const { plugin } = loadPlugin(services, runtime.React)
+  let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  assert.ok(runtimeText(tree).includes('等待审批'))
+  assert.ok(runtimeText(tree).includes('EX-1'))
+  assert.ok(runtimeText(tree).includes('已结束，未登记搜索记录'))
+  findRuntimeButton(tree, '批准当前动作').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  assert.ok(calls.some((entry) => entry.action === 'run-control'
+    && entry.payload.command === 'approve' && entry.payload.actionKey === 'key-1'))
 })
 
 test('文案映射保留未知枚举原值', () => {

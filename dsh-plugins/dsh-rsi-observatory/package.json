@@ -1,9 +1,9 @@
 {
   "name": "dsh-rsi-observatory",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "private": true,
   "type": "module",
-  "description": "Five-tab DSH workbench for controlled experiments, trace attribution, proposals, validation and resources in ascend-sleuth",
+  "description": "Four-section DSH workbench for experiments, proposals and delivery, analysis, and resources in ascend-sleuth",
   "exports": {
     ".": "./host/index.js",
     "./client": "./lib/client.js",
@@ -36,7 +36,7 @@
   },
   "meta": {
     "title": "实验台",
-    "description": "五 Tab 工作台：探索实验、归因分析、提案管理、验证实验、资源管理；执行包可保存、恢复、复用。"
+    "description": "实验台：实验、提案与交付、分析、资源；执行包可保存、恢复、复用。"
   },
   "main": "./host/index.js"
 }

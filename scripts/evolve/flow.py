@@ -72,8 +72,8 @@ def run_proposal(root: Path, proposal: Proposal, samples: List[str], output: Pat
     if (git(baseline_root, "rev-parse", "HEAD").decode().strip() != candidate["base_rev"]
             or git(baseline_root, "status", "--porcelain")):
         raise FlowError("runner changed the fixed baseline")
-    _reject_fallback(tasks)
-    judge_data = _load_judge(judge, tasks)
+    reject_fallback(tasks)
+    judge_data = load_judge(judge, tasks)
     collected = pilot_collect(output, judge=judge)
     result = pilot_decide(output, judge, policy, reuse_index=reuse_index,
                           proposal=proposal.id, card=card, exploratory=exploratory)
@@ -110,7 +110,7 @@ def _side_scores(judge: Dict[str, Any], side: str, samples: List[str]) -> Dict[s
     return {sample: float(raw[sample]) for sample in samples}
 
 
-def _load_judge(judge: Path, tasks: Dict[str, Any]) -> Dict[str, Any]:
+def load_judge(judge: Path, tasks: Dict[str, Any]) -> Dict[str, Any]:
     try:
         data = json.loads(Path(judge).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -132,7 +132,7 @@ def _load_judge(judge: Path, tasks: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
-def _reject_fallback(tasks: Dict[str, Any]) -> None:
+def reject_fallback(tasks: Dict[str, Any]) -> None:
     for sample in tasks.get("samples") or []:
         sid = str(sample.get("short_id") or sample.get("id"))
         for arm in tasks.get("arms") or {}:

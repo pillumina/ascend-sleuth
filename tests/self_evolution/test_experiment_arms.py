@@ -2,6 +2,7 @@
 """组合实验：spec 校验、多组对照、顺序链交接与断点续跑。"""
 
 import json
+import argparse
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from evolve.experiment_session import ExperimentError, ExperimentSession  # noqa: E402
+from evolve.cli.arms import cmd_arms_drive  # noqa: E402
 from evolve.experiment_spec import (ArmSpec, ExperimentSpec,  # noqa: E402
                                     ExperimentSpecError)
 from evolve.flow import run_proposal  # noqa: E402
@@ -64,6 +66,67 @@ def drive(session, limit=300):
 
 
 class ExperimentSpecTest(unittest.TestCase):
+    def test_drive_runs_real_executor_and_respects_approval(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td) / "state.json"
+            session = ExperimentSession(spec(
+                arms=[arm("control", "baseline", budget={"target_runs": 2})],
+                samples={"eval": ["s1"]}, primary_arm="control", eval_role="eval"))
+            session.automation = {"mode": "assisted", "approvals": ["evaluate"]}
+            state.write_text(json.dumps(session.to_dict()), encoding="utf-8")
+            command = json.dumps([sys.executable, "-c",
+                "import json,sys; json.load(sys.stdin); print(json.dumps({'score': 0.7}))"])
+            args = argparse.Namespace(state=str(state), target_command=command,
+                worker_command="", judge_command="", cwd=td, timeout=10, max_actions=1)
+            self.assertEqual(cmd_arms_drive(args), 0)
+            waiting = ExperimentSession.from_dict(json.loads(state.read_text(encoding="utf-8")))
+            self.assertTrue(waiting.awaiting_approval())
+            waiting.approve(waiting.action_key())
+            state.write_text(json.dumps(waiting.to_dict()), encoding="utf-8")
+            self.assertEqual(cmd_arms_drive(args), 0)
+            advanced = ExperimentSession.from_dict(json.loads(state.read_text(encoding="utf-8")))
+            self.assertEqual(advanced.loop.budget.spent("target_runs"), 1)
+            self.assertIsNone(advanced.pending)
+
+    def test_drive_reuses_completed_action_receipt_after_restart(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td) / "state.json"
+            session = ExperimentSession(spec(
+                arms=[arm("control", "baseline", budget={"target_runs": 2})],
+                samples={"eval": ["s1"]}, primary_arm="control", eval_role="eval"))
+            session.next_action()
+            state.write_text(json.dumps(session.to_dict()), encoding="utf-8")
+            receipt = Path(str(state) + ".action-result.json")
+            receipt.write_text(json.dumps({"action_key": session.action_key(),
+                "result": {"score": 0.8}}), encoding="utf-8")
+            args = argparse.Namespace(state=str(state),
+                target_command=json.dumps([sys.executable, "-c", "raise SystemExit(9)"]),
+                worker_command="", judge_command="", cwd=td, timeout=10, max_actions=1)
+            self.assertEqual(cmd_arms_drive(args), 0)
+            restored = ExperimentSession.from_dict(json.loads(state.read_text(encoding="utf-8")))
+            self.assertEqual(restored.loop.budget.spent("target_runs"), 1)
+            self.assertFalse(receipt.exists())
+
+    def test_drive_dispatches_search_target_and_worker_until_stop(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td) / "state.json"
+            session = ExperimentSession(spec(
+                arms=[arm("gepa", "gepa", params={"population": 2},
+                          budget={"target_runs": 3, "worker_calls": 2})],
+                samples={"eval": ["s1"]}, primary_arm="gepa", eval_role="eval"))
+            state.write_text(json.dumps(session.to_dict()), encoding="utf-8")
+            command = json.dumps([sys.executable, "-c",
+                "import json,sys; a=json.load(sys.stdin)['action']; "
+                "print(json.dumps({'score': 0.5} if a['kind']=='evaluate' "
+                "else {'text': a['skill']+' improved'}))"])
+            args = argparse.Namespace(state=str(state), target_command=command,
+                worker_command=command, judge_command="", cwd=td, timeout=10, max_actions=20)
+            self.assertEqual(cmd_arms_drive(args), 0)
+            finished = ExperimentSession.from_dict(json.loads(state.read_text(encoding="utf-8")))
+            self.assertEqual(finished.phase, "done")
+            self.assertEqual(finished.arm_results[0]["loop"], "gepa")
+            self.assertEqual(finished.arm_results[0]["budget"]["used"]["worker_calls"], 1)
+
     def test_approval_and_pause_survive_restore(self):
         session = ExperimentSession(spec())
         session.automation = {"mode": "assisted", "approvals": ["evaluate"]}

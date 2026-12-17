@@ -4,21 +4,22 @@
 
 | 工作项 | 当前状态 | 完成条件 |
 |---|---|---|
-| 三种模式共用实验状态 | 部分完成 | 人工、半自动、全自动均能从冻结输入运行到结果，停止后可恢复 |
-| Agent 会话联动 | 部分完成 | 实验能关联真实会话，并准确显示会话状态和待确认事项 |
-| 自动执行搜索动作 | 未完成 | 真实 Runner 和 Worker 消费 `next_action`，结果经 `apply` 写入，预算生效 |
+| 三种模式共用实验状态 | 部分完成 | 人工、半自动、全自动均能从冻结输入运行到结果，停止后可恢复。现有状态支持暂停和审批；尚无工作台常驻调度 |
+| Agent 会话联动 | 部分完成，宿主接口阻塞 | 实验能关联真实会话，并准确显示会话状态和待确认事项。当前只能打开并填入草稿 |
+| 自动执行搜索动作 | CLI 驱动已实现，部署接入未完成 | `arms drive` 能调用外部目标评估器和 Worker，按动作回写并计入预算；仍需真实执行命令和持续调度 |
 | 自动归因至正式验证 | 未完成 | Trace、候选、固定提案及正式验证具有可追溯来源 |
 | 组合提案预览 | 已完成 | 选定固定版本，在目标 Commit 上检查重复、冲突并展示整体及逐项 Diff |
 | 组合正式验证及收益评估 | 已实现，待实平台验收 | 真实组合补丁复用 pilot、Runner 和配对判定，记录整体结论。需在实际部署环境执行一次完整验证 |
 | 一个 PR 交付多个提案 | 已实现，待实平台验收 | 同一 PR 关联全部固定版本，内容、基线及验证记录在创建前复核。需在实际 GitHub 仓库完成一次 Draft PR 验收 |
-| 页面信息架构 | 部分完成 | 一级入口已调整为实验、提案与交付、分析、资源。仍需以实验为中心整合新建、运行、审批及结果详情 |
+| 页面信息架构 | 已完成 | 一级入口为实验、提案与交付、分析、资源；实验首页显示运行、待执行动作、审批、暂停和恢复。运行结果详情仍在二级入口 |
 | 端到端验收 | 未完成 | 三种模式和批量交付用真实执行链路验收，缺能力明确显示 |
 
 ## 当前已确认的执行接口边界
 
-- `scripts/evolve/experiment_session.py` 只产出动作并接收结果。`scripts/evolve/cli/arms.py` 提供逐动作 CLI。
-- `scripts/evolve/stage_runner.py` 与 `scripts/evolve/cli/experiment.py` 运行已提供的 Runner 命令，当前没有将所有搜索动作派发到模型 Worker 的常驻调度器。
-- `dsh-plugins/dsh-rsi-observatory/lib/client.js` 的 `startAgentSession` 调用 `uiWorkspace.startSession` 填入草稿。它没有返回可确认的会话标识，也没有自动发送、状态订阅或后台恢复接口。宿主只通过 `sessions.get/list` 读取已知会话信息。需要实际宿主接口或可验证的本地执行适配器，才能完成无人值守 Agent 会话联动。
-- 本机存在 `codex exec --json` 和 `codex exec resume`。这证明有可调查的非交互执行入口，尚不能证明其具备本工作台需要的搜索动作派发、外部目标评估、跨阶段总预算和审批恢复。接入前需逐项验证输出契约、资源计量与重启行为。
+- `scripts/evolve/experiment_session.py` 产出动作、接收结果并保存预算和审批。`scripts/evolve/cli/arms.py` 已有逐动作接口，新增 `drive`：通过 JSON stdin/stdout 调用外部执行命令，完成结果先写收据再更新状态。真实子进程测试覆盖审批、执行和预算扣减。一次调用默认只推进一个动作，便于调度器在动作间处理暂停。
+- `scripts/evolve/stage_runner.py` 的 Runner 命令只针对正式验证任务；不能直接代替搜索动作的目标评估器。`scripts/evolve/targets/registry.py` 登记目标与评估配置，但没有可直接调用的逐动作执行命令。部署方需提供目标评估器和优化 Worker 的 argv，并保证同一动作标识重试时不会重复产生副作用；还需一个在工作台关闭后持续调用 `arms drive` 的任务调度能力。
+- `dsh-plugins/dsh-rsi-observatory/lib/client.js` 的 `startAgentSession` 调用 `uiWorkspace.startSession` 填入草稿。它没有返回可确认的会话标识，也没有自动发送、状态订阅或后台恢复接口。宿主在 `dsh-plugins/dsh-rsi-observatory/host/index.js` 只通过 `sessions.get/list` 读取已知会话。缺少创建并启动会话、取得会话 ID、订阅状态及恢复的宿主接口，影响会话联动及工作台内无人值守运行。
+- 本机 `codex login status` 显示已登录。`codex exec --json` 实测返回真实 `thread_id`、`agent_message` 和 `turn.completed.usage`；WebSocket 连续超时后改用 HTTPS 才完成。它是独立 CLI 会话，尚无与 DSH 宿主会话的 ID 绑定，也未验证 `resume`、搜索动作结果格式及每次调用的超时预算。CLI 可作为优化 Worker 候选，但不能据此把 DSH 会话显示为运行中，也不能代替目标评估器。
+- 自动归因、候选固定为提案、正式验证需要外部模型执行与评估结果。现有 `rsi_prep.py`、`candidate.py`、`flow.py` 提供各阶段入口，未形成能在无人值守情况下串行调度这些入口并处理失败的任务。全自动模式的端到端验收仍受上述执行器与调度能力阻塞，界面未提供虚假的全自动启动按钮。
 
 上述边界不阻止组合验证、PR 交付、页面重组和已有执行过程的状态管理继续实施。

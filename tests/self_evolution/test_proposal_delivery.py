@@ -77,6 +77,9 @@ class DeliveryTest(unittest.TestCase):
         self.assertTrue(created["ok"])
         self.assertEqual(len(created["deliveries"]), 2)
         self.assertEqual(created["deliveries"][0]["url"], created["deliveries"][1]["url"])
+        for proposal in (self.proposal, second):
+            tracked = delivery.tracked_deliveries(self.root, self.base, proposal.id)
+            self.assertTrue(any(row.get("url") == created["url"] for row in tracked))
         self.assertEqual(delivery.create_batch_delivery(self.root, self.base,
             [self.proposal, second], payload)["url"], created["url"])
 

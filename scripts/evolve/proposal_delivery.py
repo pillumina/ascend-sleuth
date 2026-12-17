@@ -294,7 +294,7 @@ def validate_batch(root, proposals, revision, samples, output, policy,
     """组合补丁复用 pilot 的样本、Runner 和配对判定，记录整体结果。"""
     from .pilot import prepare_combination, collect as pilot_collect, decide as pilot_decide
     from .stage_runner import run as stage_run
-    from .flow import _load_judge, _reject_fallback
+    from .flow import load_judge, reject_fallback
 
     if not samples or not runner_command or not Path(judge_path).is_file():
         raise DeliveryError("组合验证需要样本、Runner 命令和真实 Judge 文件")
@@ -315,8 +315,8 @@ def validate_batch(root, proposals, revision, samples, output, policy,
     if (commit_rev(baseline_root, "HEAD") != preview["manifest"]["targetSha"]
             or git(baseline_root, "status", "--porcelain")):
         raise DeliveryError("Runner 修改了验证基线")
-    _reject_fallback(tasks)
-    _load_judge(Path(judge_path), tasks)
+    reject_fallback(tasks)
+    load_judge(Path(judge_path), tasks)
     collected = pilot_collect(output, Path(judge_path))
     result = pilot_decide(output, Path(judge_path), policy,
                           proposal="batch-" + preview["confirmation"][:16])
@@ -456,7 +456,10 @@ def create_batch_delivery(root, base, proposals, payload):
         deliveries = []
         for item in plan["manifest"]["items"]:
             existing = [row for row in tracked_deliveries(root, base, item["proposalId"])
-                        if row.get("url") == pr["url"]]
+                        if row.get("url") == pr["url"]
+                        and row.get("proposal_ref") == {
+                            "id": item["proposalId"], "base_rev": item["originalBase"],
+                            "patch_sha256": item["patchSha256"]}]
             if existing:
                 deliveries.append(existing[-1])
                 continue
@@ -469,8 +472,18 @@ def create_batch_delivery(root, base, proposals, payload):
                 "batch_confirmation": plan["confirmation"],
                 "validation_applicable": pr.get("baseRefOid") == sha, "fetched_at": now()}
             deliveries.append(register_delivery(root, base, item["proposalId"], record, initial=pr))
+        warning = None
+        if pr.get("baseRefOid") != sha:
+            warning = "PR 创建期间目标分支已变化，组合验证不适用于实际基线。"
+            body_path = directory / (identifier + "-body.md")
+            atomic_write_text(body_path, plan["body"] + "\n\n" + warning)
+            try:
+                gh(root, "pr", "edit", str(pr["number"]), "--repo", plan["targetRepo"],
+                   "--body-file", str(body_path))
+            except DeliveryError as exc:
+                warning += " PR 正文更新失败：" + str(exc)
         return {"ok": True, "deliveries": deliveries, "url": pr["url"],
-                "validationApplicable": pr.get("baseRefOid") == sha}
+                "validationApplicable": pr.get("baseRefOid") == sha, "warning": warning}
 
 
 def defaults(root):
