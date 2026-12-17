@@ -133,7 +133,8 @@ def main() -> int:
         else:
             ok("基本信息含最后更新")
 
-    # ② TL;DR 是摘要不是正文
+    # ② TL;DR 是摘要不是正文：只限非空行数，不设字符上限。
+    # 600 字符只是后台报告提示词的写作建议；规则与理由见 report-template.md「交付前自检」。
     tldr = find_section(sections, "TL;DR")
     if tldr is not None:
         lines = [ln for ln in tldr[1].splitlines() if ln.strip()]
