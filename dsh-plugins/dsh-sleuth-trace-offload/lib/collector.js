@@ -97,14 +97,45 @@ function roleOf(ev) {
   return role
 }
 
+function toolResultCallId(ev) {
+  const { data, msg } = messageOf(ev)
+  const source = msg.source && typeof msg.source === 'object' ? msg.source : {}
+  return String(msg.toolCallId || msg.callId || data.toolCallId || data.callId || source.callId || '')
+}
+
+function noteResultRejected(ev) {
+  const { data, msg } = messageOf(ev)
+  if (msg.isError === true || data.isError === true) return true
+  if (msg.ok === false || data.ok === false) return true
+  const text = contentText(msg.content ?? data.content ?? msg.text ?? data.text ?? msg).trim()
+  if (!text) return false
+  if (text.startsWith('trace_note 被拒绝') || text.startsWith('本会话已退回手工 trace')) return true
+  if (text.includes('trace_note 未记录')) return true
+  if (text.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed && typeof parsed === 'object' && parsed.ok === false) return true
+    } catch {}
+  }
+  return false
+}
+
 /**
- * Extract raw `trace_note` tool calls from committed session events.
+ * Extract `trace_note` tool calls from committed session events, classified by receipt.
  * Assistant messages carry tool-call blocks; DSH also logs a matching tool/call event.
  * Deduplicated by call id, taking the earliest committed occurrence (the assistant message).
+ * Calls whose result is not in the slice are pending for a later flush; rejected calls are skipped.
  */
-export function extractRawNotes(events) {
+export function extractRawNoteCalls(events) {
   const sorted = [...(events || [])].map((ev, i) => ({ ev, i, seq: evSeq(ev, i + 1) }))
     .sort((a, b) => a.seq - b.seq || a.i - b.i)
+  const resultsById = new Map()
+  for (const { ev } of sorted) {
+    if (ev.type !== 'tool/result') continue
+    const callId = toolResultCallId(ev)
+    if (!callId || resultsById.has(callId)) continue
+    resultsById.set(callId, ev)
+  }
   const byId = new Map()
   for (const { ev, seq } of sorted) {
     const { data, msg } = messageOf(ev)
@@ -128,7 +159,27 @@ export function extractRawNotes(events) {
       if (!byId.has(id)) byId.set(id, { id, seq, ts, args: parseArgs(data.arguments ?? data.input), rawArgs: data.arguments ?? data.input })
     }
   }
-  return [...byId.values()].sort((a, b) => a.seq - b.seq || String(a.id).localeCompare(String(b.id)))
+  const accepted = []
+  const pending = []
+  const rejectedCalls = []
+  for (const item of byId.values()) {
+    const result = resultsById.get(item.id)
+    if (!result) {
+      pending.push(item)
+      continue
+    }
+    if (noteResultRejected(result)) {
+      rejectedCalls.push(item)
+      continue
+    }
+    accepted.push(item)
+  }
+  const byOrder = (a, b) => a.seq - b.seq || String(a.id).localeCompare(String(b.id))
+  return { accepted: accepted.sort(byOrder), pending: pending.sort(byOrder), rejectedCalls: rejectedCalls.sort(byOrder) }
+}
+
+export function extractRawNotes(events) {
+  return extractRawNoteCalls(events).accepted
 }
 
 function isStr(v) { return typeof v === 'string' && v.trim().length > 0 }
@@ -218,6 +269,15 @@ export function validateNote(raw) {
   return { ok: errors.length === 0, errors, value: errors.length === 0 ? args : null }
 }
 
+export function isValidReportFile(value) {
+  if (typeof value !== 'string') return false
+  if (/[\x00-\x1f\x7f]/.test(value)) return false
+  const m = /^traces\/([^/\\]+)\.report\.md$/.exec(value)
+  if (!m) return false
+  const base = m[1]
+  return Boolean(base) && !base.startsWith('.') && !base.includes('..')
+}
+
 function factMatchesRef(fact, ref) {
   const r = String(ref ?? '').trim()
   if (!r) return false
@@ -297,7 +357,8 @@ export function buildPlan({ sessionId, events, options = {} }) {
   const dateStr = options.date || new Date(firstTs).toISOString().slice(0, 10)
   const filename = options.filename || `${dateStr}-trace-${shortIdOf(sessionId)}.yaml`
   const sessionSlug = filename.replace(/\.yaml$/, '')
-  const rawNotes = extractRawNotes(events)
+  const rawCalls = extractRawNoteCalls(events)
+  const rawNotes = rawCalls.accepted
   const notes = []
   const rejected = []
   let noteOrder = 0
@@ -357,8 +418,26 @@ export function buildPlan({ sessionId, events, options = {} }) {
     const rf = typeof n.args.resume_from === 'string' ? n.args.resume_from.trim() : ''
     if (rf) { resumeFrom = rf; break }
   }
+  // 会话第一条 trace_note 还没确认（回执未到或被拒）时，resume_from 可能还在 pending 里。
+  // 这时先不写，等回执把 resume 目标确认后再落，避免先按新会话建出第二份空壳 trace。
+  let deferredResume = false
+  if (!resumeFrom) {
+    const hasResumeIntent = (call) => {
+      const argsList = call.args && Array.isArray(call.args.notes) ? call.args.notes : [call.args]
+      return argsList.some((a) => a && typeof a === 'object'
+        && typeof a.resume_from === 'string' && a.resume_from.trim())
+    }
+    const pendingResume = rawCalls.pending.some(hasResumeIntent)
+    const rejectedResume = rawCalls.rejectedCalls.some(hasResumeIntent)
+    // 仍有回执未到的 resume 调用时继续等；被拒的 resume 调用若之后已有普通成功判断，就视为改走新会话，解除等待。
+    deferredResume = pendingResume || (rejectedResume && notes.length === 0)
+  }
   for (const n of notes) {
     const a = n.args
+    if (a.report_file !== undefined && !isValidReportFile(a.report_file)) {
+      gaps.push({ kind: 'invalid_report_file', step: a.step, note_id: n.id, ref: String(a.report_file) })
+      delete a.report_file
+    }
     if (a.scope) lastScope = a.scope
     const rf = typeof a.resume_from === 'string' ? a.resume_from.trim() : ''
     if (rf && rf !== resumeFrom) gaps.push({ kind: 'conflicting_resume_from', step: a.step, note_id: n.id, ref: rf })
@@ -425,9 +504,10 @@ export function buildPlan({ sessionId, events, options = {} }) {
     filename,
     header,
     ...(resumeFrom ? { resume_from: resumeFrom } : {}),
+    ...(deferredResume ? { deferred_resume: true } : {}),
     notes: notes.map((n) => ({ id: n.id, seq: n.seq, ts: n.ts, args: n.args })),
   }
-  return { plan, notes, rejected, facts, gaps, trace: traceOut }
+  return { plan, notes, rejected, facts, gaps, trace: traceOut, deferredResume }
 }
 
 /** Render a bounded, deterministic snapshot of raw session events for the report model. */

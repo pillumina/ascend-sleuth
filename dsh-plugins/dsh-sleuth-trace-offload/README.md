@@ -34,12 +34,12 @@ DeepSeek Harness（DSH）插件：按 issue #794 的设计，把诊断 trace 中
 
 1. 默认关闭（保守档）。配置来自仓库根目录 `.local/settings.json` 的 `trace_offload` 段；`enabled: false` 时不注册 `trace_note`、不写 trace，主代理按原手工路径写 trace 和报告。
 2. 开启后默认 `report: full`：主代理只调用 `trace_note`（一次可传多条 `notes`），后台生成 trace，全路收尾后生成报告。设置 `report: off` 可切到轻量档：仍记录判断和事实，但不调用报告模型，不生成 `report.md` 或后台报告字段；trace 写入 `report_mode: off`，面板显示轻量档未生成报告。轻量档下收尾不要求 `report: true`；此前已生成的旧报告保留，但不再更新。
-3. `trace_note` 字段不合法当场拒绝；合法调用之间漏写关键判断进入 `gaps`，不自动生成 `hit`、`feedback` 或收尾事件。
-4. `step` 按 1–6 原样保存，不做单调钳制；`current_step` 取最后一条主代理判断。隐藏 `[//]: # (step:N)` 标记和旧模型补丁路径已删除。
+3. `trace_note` 字段不合法当场拒绝；收集器按 `toolCallId` 关联回执，被拒绝的调用整条跳过，回执未到的先不落、等下一次 flush；resume 会话的 `resume_from` 还在未确认的 `trace_note` 里时也先不落盘，避免先按新会话建出第二份 trace，之后若已有普通成功判断则改按新会话继续。合法调用之间漏写关键判断进入 `gaps`，不自动生成 `hit`、`feedback` 或收尾事件。`report_file` 只接受 `traces/<单文件名>.report.md`，不合规的从判断里剥离并记入 `gaps`。
+4. `step` 按 1–6 原样保存，不做单调钳制；`current_step` 取最后一条主代理判断。隐藏 `[//]: # (step:N)` 标记和旧模型补丁路径已删除。收尾 `summary` 全路按手工五块写、合计不超过 600 字（第一句作标题句），快路一句话即可；同一条 note 同时写 note 级 `summary` 与 `transition.summary` 时以 note 级为准，后者只作旧调用的兜底。
 5. 写入器只重算会话派生字段（`trace[]`、`gaps`、`current_step` 等），原始事实摘录写入 `traces/.offload/<slug>.facts.jsonl` 旁路文件，trace 只保留 `facts_file` 与 `facts_count`；面板和指标不读旁路文件，主 trace 保持在接近手工 trace 的量级。写入器原样保留 `status`、`summary`、`feedback`、`reports`、`sedimented` 等工作流字段，并保留面板脚本通过 `trace_transition.py` 写入的值。
 6. 面板需要的 `incident_env`、`incident_timeline`、`failure_process`、`upstream_timeline` 继续留在 trace，由报告任务返回结构化结果写入；`revisions` 由写入器在字段变化时追加。报告过期时旧字段保留并标 `report_status: stale`。
 7. 旧的手工 trace 不被覆盖：同会话已有 trace 且没有 `trace_producer` 标记时，写入器返回 `E_MANUAL_TRACE`，插件把该会话退回手工模式：停止该会话的后台写入与报告，撤销该会话的 `traces/` 写保护并停止注入外置提示词，改为注入一份稳定的手工回退说明（含冲突文件名与恢复外置的路径）。DSH 把运行时上下文作为持久快照只记录一次，文本不变不会重复发送，压缩移出后会重新注入。仓库级 `enabled` 和其他会话不受影响；回退状态不落盘，重启后会重新检测。
-8. 报告单任务、按固定快照生成；成功后追加带 `source: background_report` 的 `report` 事件，该事件不把报告自己标回过期。失败重试次数与间隔来自 `trace_offload.maxReportAttempts` / `reportBackoffMs`。
+8. 报告单任务、按固定快照生成。任务开始时写入 `report_status: running` 与 `report_started_at`，成功写 `ok`（生成期间已有新记录则写 `stale` 并把新增记录数留在 `report_new_records`），失败写 `failed` 与 `report_error`；成功后追加带 `source: background_report` 的 `report` 事件，该事件不把报告自己标回过期。失败重试次数与间隔来自 `trace_offload.maxReportAttempts` / `reportBackoffMs`。
 9. 只有显式进入诊断的会话才注入外置提示词、才写 trace：用户发 `/diagnose` 或 `/resume-diagnosis`、宿主激活对应技能，或调用 `vllm_kb_*` 检索工具。在同一个仓库里修 issue、改插件，或用 grep/read 碰到 `triage-tree.yaml`、诊断 `SKILL.md` 的会话不算诊断会话；助手自己的推理文本和 `trace_note` 调用本身也不再触发诊断会话判定。
 10. 写保护：外置模式下主代理不能直接写 `traces/*.yaml`、`traces/*.report.md` 或执行 `trace_*.py`；用结构化文件工具写 `traces/evidence/**` 放行（按解析后的路径判定，`..` 越界、大小写变体与符号链接仍拒），shell 对 `traces/` 的常见写入方式（重定向、tee/touch、PowerShell 写命令、内联 Python 等）仍拒并提示改用文件工具。写保护按路径正则启发式匹配，不拦截所有 shell 写入形式。
 

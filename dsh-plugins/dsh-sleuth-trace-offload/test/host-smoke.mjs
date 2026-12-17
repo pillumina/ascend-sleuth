@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildPlan, extractRawNotes, validateNote, buildReportSnapshotText,
+  buildPlan as rawBuildPlan, extractRawNotes, validateNote, buildReportSnapshotText, isValidReportFile,
 } from '../lib/collector.js'
 import { runStore, pythonEnv, runPython } from '../lib/store.js'
 import { extractJsonObject, validateReportPayload } from '../lib/report.js'
@@ -28,6 +28,61 @@ function assistant(seq, ts, id, notes) {
 }
 function user(seq, ts, text) {
   return { seq, time: ts, type: 'user/message', data: { message: { role: 'user', content: [{ type: 'text', text }] } } }
+}
+function noteReceipt(seq, ts, id, text = '已记录 1 条判断', isError = false) {
+  return {
+    seq, time: ts, type: 'tool/result',
+    data: {
+      message: {
+        role: 'tool',
+        source: { kind: 'tool', callId: id },
+        toolCallId: id,
+        content: [{ type: 'text', text }],
+        isError,
+      },
+    },
+  }
+}
+function traceNoteCallsIn(ev) {
+  if (!ev || typeof ev !== 'object') return []
+  if (ev.type === 'assistant/message' || ev.type === 'message') {
+    const msg = ev.data && ev.data.message && typeof ev.data.message === 'object' ? ev.data.message : ev.data
+    const content = msg && Array.isArray(msg.content) ? msg.content : []
+    return content
+      .filter((b) => b && typeof b === 'object' && ['tool-call', 'tool_use', 'toolCall'].includes(b.type)
+        && String(b.name || b.toolName || '') === 'trace_note')
+      .map((b) => ({ id: String(b.id || b.callId || ''), seq: ev.seq, ts: ev.time }))
+      .filter((c) => c.id)
+  }
+  if (ev.type === 'tool/call') {
+    const data = ev.data && typeof ev.data === 'object' ? ev.data : {}
+    if (String(data.name || data.toolName || '') !== 'trace_note') return []
+    return [{ id: String(data.callId || data.id || ''), seq: ev.seq, ts: ev.time }].filter((c) => c.id)
+  }
+  return []
+}
+function withNoteReceipts(events) {
+  const have = new Set()
+  for (const ev of events || []) {
+    if (ev && ev.type === 'tool/result') {
+      const msg = (ev.data && ev.data.message) || ev.data || {}
+      const id = String(msg.toolCallId || msg.callId || (msg.source && msg.source.callId) || '')
+      if (id) have.add(id)
+    }
+  }
+  const out = []
+  for (const ev of events || []) {
+    out.push(ev)
+    for (const call of traceNoteCallsIn(ev)) {
+      if (have.has(call.id)) continue
+      have.add(call.id)
+      out.push(noteReceipt(call.seq, call.ts, call.id))
+    }
+  }
+  return out
+}
+function buildPlan(input) {
+  return rawBuildPlan({ ...input, events: withNoteReceipts(input.events) })
 }
 const HIT = {
   step: 3, action: 'hit', case: 'DEMO-CASE-1', output: '先改端口',
@@ -78,6 +133,19 @@ async function main() {
     assert.match(buildReportSnapshotText(events, 6), /case evidence/)
   })
 
+  await test('schema and prompt carry the five-block summary rule and report notice', async () => {
+    const noteProps = TRACE_NOTE_TOOL.parameters.properties.notes.items.properties
+    assert.match(noteProps.summary.description, /600 字/)
+    assert.match(noteProps.summary.description, /第一句/)
+    assert.match(noteProps.transition.properties.summary.description, /兜底/)
+    assert.match(noteProps.report_file.description, /traces\/<单文件名>\.report\.md/)
+    const full = buildMainBypassContext('full')
+    assert.match(full, /五块写，合计不超过 600 字/)
+    assert.match(full, /transition\.summary 只是旧入口的兜底/)
+    assert.match(full, /报告在后台生成，完成后在 Ascend Sleuth 面板查看/)
+    assert.doesNotMatch(buildMainBypassContext('off'), /报告在后台生成/)
+  })
+
   await test('malformed note calls are rejected and never enter trace', async () => {
     const info = buildPlan({
       sessionId: 'session-bad', events: [
@@ -99,6 +167,106 @@ async function main() {
     const info = buildPlan({ sessionId: 'session-dup', events })
     assert.equal(info.notes.length, 2)
     assert.deepEqual(new Set(info.notes.map((x) => x.id)), new Set(['same:0', 'other:0']))
+  })
+
+  await test('rejected trace_note call is skipped as a whole and resending keeps one copy', async () => {
+    const validA = { step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: ['inference/vllm-ascend'], scope: 'full' }
+    const validB = { step: 2, action: 'load_index', output: '读索引', reason: '找候选', considered_candidates: ['a', 'b'] }
+    const rejectedCall = assistant(1, 1000, 'call-bad', [validA, validB])
+    const rejectedResult = noteReceipt(2, 1010, 'call-bad', 'trace_note 被拒绝：notes[1]: reference_lookup 必填 purpose', false)
+    const resent = assistant(3, 1100, 'call-good', [validA, validB])
+    const okResult = noteReceipt(4, 1110, 'call-good')
+    const info = rawBuildPlan({ sessionId: 'session-reject', events: [rejectedCall, rejectedResult, resent, okResult] })
+    assert.equal(info.notes.length, 2)
+    assert.deepEqual(new Set(info.notes.map((x) => x.id)), new Set(['call-good:0', 'call-good:1']))
+    assert.equal(info.plan.header.trace.length, 2)
+    assert.equal(info.rejected.length, 0, 'a rejected call is skipped by receipt, not validated per note')
+
+    // 手工回退或 host 抛错（isError）同样视为整条拒绝。
+    for (const text of ['本会话已退回手工 trace，trace_note 未记录；请按手工 trace 路径维护', '{"ok":false,"message":"trace_note 被拒绝：bad"}']) {
+      const other = rawBuildPlan({
+        sessionId: 'session-reject-2',
+        events: [assistant(1, 1000, 'call-x', [validA]), noteReceipt(2, 1010, 'call-x', text)],
+      })
+      assert.equal(other.notes.length, 0, text)
+    }
+    const isError = rawBuildPlan({
+      sessionId: 'session-reject-3',
+      events: [assistant(1, 1000, 'call-y', [validA]), noteReceipt(2, 1010, 'call-y', 'host error', true)],
+    })
+    assert.equal(isError.notes.length, 0)
+  })
+
+  await test('trace_note call waits for its tool/result before entering trace', async () => {
+    const note = { step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: [], scope: 'full' }
+    const call = assistant(1, 1000, 'pending-1', [note])
+    const before = rawBuildPlan({ sessionId: 'session-pending', events: [call] })
+    assert.equal(before.notes.length, 0, 'no result yet must stay pending')
+    assert.equal(before.plan.header.trace.length, 0)
+    const after = rawBuildPlan({ sessionId: 'session-pending', events: [call, noteReceipt(2, 1010, 'pending-1')] })
+    assert.equal(after.notes.length, 1)
+    assert.equal(after.plan.header.trace[0].note_id, 'pending-1:0')
+  })
+
+  await test('invalid report_file is stripped from a valid note and recorded as a gap', async () => {
+    const note = { step: 3, action: 'hit', case: 'DEMO-1', output: '修法', reason: '证据', summary: '摘要' }
+    const events = [
+      assistant(1, 1000, 'rf', [{ ...note, report_file: 'traces/x.yaml' }, { ...note, report_file: 'traces/ok.report.md' }]),
+    ]
+    const info = buildPlan({ sessionId: 'session-rf', events })
+    assert.equal(info.notes.length, 2, 'invalid report_file must not reject the judgment')
+    const trace = info.plan.header.trace
+    assert.equal('report_file' in trace.find((e) => e.note_id === 'rf:0'), false)
+    assert.equal(trace.find((e) => e.note_id === 'rf:1').report_file, 'traces/ok.report.md')
+    assert.ok(info.gaps.some((g) => g.kind === 'invalid_report_file' && g.note_id === 'rf:0' && g.ref === 'traces/x.yaml'))
+    assert.equal(info.plan.notes[0].args.report_file, undefined)
+    assert.equal(isValidReportFile('traces/ok.report.md'), true)
+    assert.equal(isValidReportFile('traces/x.yaml'), false)
+    assert.equal(isValidReportFile('/tmp/x.report.md'), false)
+    assert.equal(isValidReportFile('traces/sub/x.report.md'), false)
+    assert.equal(isValidReportFile('traces/../x.report.md'), false)
+    assert.equal(isValidReportFile('traces/.x.report.md'), false)
+    assert.equal(isValidReportFile('traces/a\nb.report.md'), false)
+    assert.equal(isValidReportFile('traces/a\u0000b.report.md'), false)
+  })
+
+  await test('pending or rejected resume note defers the flush until its target is confirmed', async () => {
+    const oldTrace = 'old-trace.yaml'
+    const resumeNote = { step: 2, action: 'resume', output: '续接旧 trace', reason: '读旧 trace', scope: 'full', resume_from: oldTrace }
+    const call = assistant(1, 1000, 'resume-call', [resumeNote])
+    const readResult = { seq: 2, time: 1010, type: 'tool/result', data: { message: { role: 'tool', toolCallId: 'read-1', content: [{ type: 'text', text: 'evidence' }] } } }
+    const pending = rawBuildPlan({ sessionId: 'session-resume-pending', events: [call, readResult] })
+    assert.equal(pending.notes.length, 0)
+    assert.equal(pending.plan.resume_from, undefined)
+    assert.equal(pending.deferredResume, true, 'resume target must not be lost to a pending receipt window')
+    const ready = rawBuildPlan({ sessionId: 'session-resume-pending', events: [call, noteReceipt(2, 1010, 'resume-call')] })
+    assert.equal(ready.deferredResume, false)
+    assert.equal(ready.plan.resume_from, oldTrace)
+    const rejected = rawBuildPlan({
+      sessionId: 'session-resume-rejected',
+      events: [assistant(1, 1000, 'resume-bad', [resumeNote]), noteReceipt(2, 1010, 'resume-bad', 'trace_note 被拒绝：bad')],
+    })
+    assert.equal(rejected.notes.length, 0)
+    assert.equal(rejected.deferredResume, true, 'a rejected resume call may be resent; do not create a new trace first')
+    const recovered = rawBuildPlan({
+      sessionId: 'session-resume-rejected',
+      events: [
+        assistant(1, 1000, 'resume-bad', [resumeNote]),
+        noteReceipt(2, 1010, 'resume-bad', 'trace_note 被拒绝：bad'),
+        assistant(3, 1200, 'normal-1', [{ step: 1, action: 'triage', output: '按新单继续', reason: 'resume 调用未成功', routed: [], scope: 'full' }]),
+        noteReceipt(4, 1210, 'normal-1'),
+      ],
+    })
+    assert.equal(recovered.deferredResume, false, 'later accepted notes must release the rejected-resume latch')
+    assert.equal(recovered.notes.length, 1)
+    assert.equal(recovered.plan.resume_from, undefined)
+    assert.equal('deferred_resume' in recovered.plan, false)
+    const root = await makeRoot()
+    try {
+      const applied = await runStore({ root, plan: recovered.plan })
+      assert.ok(applied.ok, JSON.stringify(applied))
+      assert.match(await readFile(applied.path, 'utf8'), /action: triage/)
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 
   await test('feedback returning to step 4 stays 4 and late facts do not rewrite judgment rows', async () => {
@@ -129,7 +297,7 @@ async function main() {
       assert.doesNotMatch(after, /late tool result/)
       assert.notEqual(after, before)
       assert.match(after, /current_step: 4/)
-      assert.match(after, /facts_count: 3/)
+      assert.match(after, /facts_count: 5/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -346,6 +514,31 @@ async function main() {
       assert.equal(tl.incidentEnv, 'A2 vllm')
       assert.ok(Array.isArray(tl.incident) && tl.incident.length === 1)
       assert.ok(tl.failureProcess && tl.failureProcess.nodes.length === 1)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('copilot_state.py truncates over-600-char summary with a visible marker', async () => {
+    const root = await makeRoot()
+    try {
+      const longSummary = '结论短句。' + '现象与背景'.repeat(200)
+      const events = [
+        user(1, 1000, 'HCCL 报端口越界'),
+        assistant(2, 1100, 's1', [{
+          step: 4, action: 'hit', case: 'DEMO-1', output: '修端口', reason: '越界',
+          summary: longSummary,
+        }]),
+      ]
+      const info = buildPlan({ sessionId: 'session-long-summary', events, options: { nowMs: 1200 } })
+      const res = await runStore({ root, plan: info.plan })
+      assert.ok(res.ok)
+      const { stdout } = await runPython([
+        join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+        '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-long-summary',
+      ], { maxBuffer: 4 * 1024 * 1024 })
+      const state = JSON.parse(stdout)
+      assert.equal(state.ok, true)
+      assert.equal(state.bound.summary.length, 600)
+      assert.ok(state.bound.summary.endsWith('……'), 'truncated summary keeps the marker')
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -680,6 +873,102 @@ flowchart TD
   })
 
 
+  await test('report status shows running then ok/failed on desktop and headless paths', async () => {
+    const reportJson = JSON.stringify({
+      report_md: '## 0 基本信息\n最后更新：2026-12-17\n' + 'x'.repeat(260),
+      panel_fields: {
+        incident_env: 'A2', incident_timeline: [],
+        failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [],
+      },
+    })
+    const findTrace = async (root, sessionId) => {
+      for (const f of await readdir(join(root, 'traces'))) {
+        if (!f.endsWith('.yaml') || f.startsWith('.')) continue
+        const text = await readFile(join(root, 'traces', f), 'utf8')
+        if (text.includes(`harness_session: ${sessionId}`)) return { file: f, text }
+      }
+      return null
+    }
+    const waitFor = async (root, sessionId, re) => {
+      for (let i = 0; i < 120; i++) {
+        const found = await findTrace(root, sessionId)
+        if (found && re.test(found.text)) return found.text
+        await new Promise((r) => setTimeout(r, 30))
+      }
+      const last = await findTrace(root, sessionId)
+      return last ? last.text : ''
+    }
+    async function scenario({ webServer, fail }) {
+      const root = await makeRoot()
+      try {
+        const { ctx, handlers } = makeFakeCtx({ webServer })
+        let release
+        const gate = new Promise((resolve) => { release = resolve })
+        let entered = false
+        apply(ctx, {
+          repo: root,
+          reportModel: async () => {
+            entered = true
+            await gate
+            if (fail) throw new Error('model unavailable')
+            return reportJson
+          },
+          reportLint: () => ({ ok: true, output: '' }),
+        })
+        const sessionId = `session-report-${webServer ? 'desktop' : 'headless'}-${fail ? 'fail' : 'ok'}`
+        const session = makeFakeSession(root, sessionId)
+        const send = async (ev) => {
+          session.events.push(ev)
+          session.seq = Math.max(session.seq, ev.seq)
+          for (const h of handlers['session/event'] || []) h(session, ev)
+        }
+        await send(user(1, 1000, '/diagnose HCCL 报错'))
+        await send(assistant(2, 1100, 'r1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+        await send(assistant(3, 1200, 'r2', [HIT]))
+        const stopping = handlers['agent/turn-stopping'][0]({ agent: { session } })
+        if (!webServer) {
+          // headless 等整段任务：reportModel 尚未放行时也应能从 trace 读到 running。
+          const runningText = await waitFor(root, sessionId, /report_status: running/)
+          assert.match(runningText, /report_started_at: '?\d{4}-/)
+          assert.match(runningText, /report_status: running/)
+          release()
+          await stopping
+        } else {
+          // 桌面档 fire-and-forget：handler 先返回，报告在后台继续。
+          await stopping
+          const runningText = await waitFor(root, sessionId, /report_status: running/)
+          assert.match(runningText, /report_status: running/)
+          assert.match(runningText, /report_started_at: '?\d{4}-/)
+          for (let i = 0; i < 100 && !entered; i++) await new Promise((r) => setTimeout(r, 10))
+          assert.equal(entered, true)
+          const { stdout } = await runPython([
+            join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+            '--root', REPO, '--traces', join(root, 'traces'), '--session', sessionId,
+          ], { maxBuffer: 4 * 1024 * 1024 })
+          const state = JSON.parse(stdout)
+          assert.equal(state.bound.extra.reportStatus, 'running')
+          release()
+        }
+        const finalRe = fail ? /report_status: failed/ : /report_status: ok/
+        const finalText = await waitFor(root, sessionId, finalRe)
+        assert.match(finalText, finalRe)
+        if (fail) assert.match(finalText, /report_error: model unavailable/)
+        const { stdout } = await runPython([
+          join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+          '--root', REPO, '--traces', join(root, 'traces'), '--session', sessionId,
+        ], { maxBuffer: 4 * 1024 * 1024 })
+        const state = JSON.parse(stdout)
+        assert.equal(state.ok, true)
+        assert.equal(state.bound.extra.reportStatus, fail ? 'failed' : 'ok')
+        if (fail) assert.match(state.bound.extra.reportError, /model unavailable/)
+      } finally { await rm(root, { recursive: true, force: true }) }
+    }
+    await scenario({ webServer: true, fail: false })
+    await scenario({ webServer: true, fail: true })
+    await scenario({ webServer: false, fail: false })
+    await scenario({ webServer: false, fail: true })
+  })
+
   await test('plugin integration: lightweight report off skips report model and marks trace', async () => {
     const root = await makeRoot()
     try {
@@ -730,6 +1019,66 @@ flowchart TD
       assert.equal(state.ok, true)
       assert.equal(state.bound.extra.reportMode, 'off')
       assert.equal(state.bound.extra.hasReport, false)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('plugin integration: pending resume receipt does not create a second trace', async () => {
+    const root = await makeRoot()
+    try {
+      const oldInfo = buildPlan({
+        sessionId: 'session-old-trace',
+        events: [
+          user(1, 1000, '/diagnose 旧问题'),
+          assistant(2, 1100, 'old1', [{ step: 1, action: 'triage', output: '先查', reason: '旧理由', routed: ['inference/vllm-ascend'], scope: 'full', summary: '旧摘要' }]),
+        ],
+        options: { nowMs: 1200, filename: 'old-trace.yaml' },
+      })
+      const oldRes = await runStore({ root, plan: oldInfo.plan })
+      assert.ok(oldRes.ok)
+      const oldBefore = await readFile(oldRes.path, 'utf8')
+      const { ctx, handlers } = makeFakeCtx()
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => { throw new Error('no report should be generated here') },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const session = makeFakeSession(root, 'session-resume-pending', { autoReceipts: false })
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      await send(user(1, 2000, '/resume-diagnosis old-trace'))
+      // 同一条 assistant 消息里先调 read，再带 resume_from 的 trace_note；read 回执先到。
+      await send({
+        seq: 2, time: 2100, type: 'assistant/message',
+        data: {
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'tool-call', id: 'read-1', name: 'read', arguments: { path: 'knowledge/x.yaml' } },
+              { type: 'tool-call', id: 'note-resume', name: 'trace_note', arguments: JSON.stringify({ notes: [{ step: 2, action: 'resume', output: '续接旧 trace', reason: '读旧 trace', scope: 'full', resume_from: 'old-trace' }] }) },
+            ],
+          },
+        },
+      })
+      await send({ seq: 3, time: 2200, type: 'tool/result', data: { message: { role: 'tool', toolCallId: 'read-1', content: [{ type: 'text', text: 'evidence' }] } } })
+      await new Promise((r) => setTimeout(r, 200))
+      const during = (await readdir(join(root, 'traces'))).filter((f) => f.endsWith('.yaml'))
+      assert.deepEqual(during, ['old-trace.yaml'], 'pending resume receipt must not create a new trace')
+      assert.equal(await readFile(oldRes.path, 'utf8'), oldBefore)
+
+      await send(noteReceipt(4, 2300, 'note-resume'))
+      let after = ''
+      for (let i = 0; i < 80; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        after = await readFile(oldRes.path, 'utf8')
+        if (/offload_resume_session: session-resume-pending/.test(after)) break
+      }
+      assert.match(after, /offload_resume_session: session-resume-pending/)
+      assert.match(after, /action: resume/)
+      const filesAfter = (await readdir(join(root, 'traces'))).filter((f) => f.endsWith('.yaml'))
+      assert.deepEqual(filesAfter, ['old-trace.yaml'])
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -859,7 +1208,7 @@ flowchart TD
   console.log(`host smoke ok: ${passed} groups`)
 }
 
-function makeFakeCtx() {
+function makeFakeCtx(options = {}) {
   const handlers = {}
   const registeredTools = []
   const guards = []
@@ -877,6 +1226,7 @@ function makeFakeCtx() {
     agents: { get() { return null }, list() { return [] } },
     webServer: { register(route) { routes.push(route); return () => {} } },
   }
+  if (options.webServer === false) delete services.webServer
   function child(names) {
     const c = {
       effect(fn) { try { const r = fn(); if (typeof r === 'function') void r } catch {} },
@@ -915,13 +1265,28 @@ async function callOffloadRoute(routes, method, pathname, body) {
   return JSON.parse(raw)
 }
 
-function makeFakeSession(root, id) {
+function makeFakeSession(root, id, options = {}) {
   const s = {
     id, seq: 0, events: [],
     header: { cwd: root, origin: 'main' },
     snapshotEvents(from, to) { return s.events.filter((e) => e.seq >= from && e.seq <= to) },
     requestContext() { return {} },
     requestHeader() { return {} },
+  }
+  // 真实 DSH 会在 trace_note 工具返回后落一条 tool/result；测试夹具用同一 seq 补一条成功回执，
+  // 不改变原有事件序号断言。需要验证「等待回执 / 整条拒绝」的用例直接用 rawBuildPlan 显式构造回执。
+  const rawEvents = s.events
+  const rawPush = rawEvents.push.bind(rawEvents)
+  if (options.autoReceipts !== false) {
+    rawEvents.push = (...items) => {
+      for (const ev of items) {
+        rawPush(ev)
+        for (const call of traceNoteCallsIn(ev)) {
+          rawPush(noteReceipt(call.seq, call.ts, call.id))
+        }
+      }
+      return rawEvents.length
+    }
   }
   return s
 }

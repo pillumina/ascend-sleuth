@@ -446,6 +446,7 @@
               (() => {
                 const rs = String(extra.reportStatus || '')
                 const basis = extra.reportBasisVersion || (extra.reportBasisSeq != null ? 'v' + extra.reportBasisSeq : '')
+                if (rs === 'running') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.running'))
                 if (rs === 'failed') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.failed').replace('{error}', extra.reportError || '未知错误'))
                 if (rs === 'stale') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.stale').replace('{basis}', basis || '未记录').replace('{n}', String(extra.reportNewRecords || 0)))
                 if (rs === 'ok' && basis) return h('div', { className: 'scp-mono', role: 'status' }, tr('report.basis').replace('{basis}', basis))

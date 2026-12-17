@@ -45,7 +45,7 @@ const NOTE_PROPERTIES = {
   reason: { type: 'string', description: '当时的判断依据；漏写会成为缺口变量，不会自动生成' },
   case: { type: 'string' },
   outcome: { type: 'string', enum: ['pending', 'resolved', 'not_resolved', 'partial', 'hit', 'miss', 'skipped'] },
-  summary: { type: 'string', description: '收尾时给人读的一句话摘要' },
+  summary: { type: 'string', description: '收尾时给人读的摘要：全路第一句先写能单独读懂的问题与结论（状态条标题取这句），后面按现象（含读数）、排除链、根因、处置、状态五块写，合计不超过 600 字；快路一句话即可。同一条 note 同时写 summary 与 transition.summary 时以本条为准。' },
   last_action: { type: 'string', description: '还在等用户什么（面板等待提示）' },
   missing: { type: 'string', description: '还缺什么材料/证据' },
   scope: { type: 'string', enum: ['quick', 'full'], description: '第一次判断时声明本次诊断范围' },
@@ -64,7 +64,7 @@ const NOTE_PROPERTIES = {
   branch_taken: { type: 'string' },
   gap: { type: 'string' },
   conflict: { type: 'string' },
-  report_file: { type: 'string' },
+  report_file: { type: 'string', description: '只填 traces/<单文件名>.report.md 形式的相对路径，不要求文件已存在；其他写法会被丢弃并记入 gaps' },
   considered_candidates: { type: 'array', items: { type: 'string' } },
   namespaces: { type: 'array', items: { type: 'string' } },
   n_cases: { type: 'integer' },
@@ -94,7 +94,7 @@ const NOTE_PROPERTIES = {
       severity: { type: 'string', enum: ['benign', 'service-affecting', 'data-loss-risk'] },
       fix_emitted: { type: 'boolean' },
       stop_reason: { type: 'string' },
-      summary: { type: 'string' },
+      summary: { type: 'string', description: '旧入口的兜底：仅当本条 note 没写 summary 时才写入顶层 summary；新调用请用 note 级 summary。' },
       note: { type: 'string' },
       handed_to: { type: 'string' },
       duplicate_of: { type: 'string' },
@@ -334,6 +334,22 @@ export function apply(ctx, pluginConfig = {}) {
     })
     st.lastReportAttemptSubstantive = st.lastSummary ? st.lastSummary.substantive_seq : null
     const config = st.config || { ...DEFAULT_CONFIG }
+    try {
+      const started = await runStore({
+        root: st.root,
+        command: 'report-start',
+        plan: { harness_session: st.id, filename: st.traceFile, basis_seq: basisSeq },
+        python: config.python,
+      })
+      if (started && started.ok) {
+        st.reportStatus = started.report_status || 'running'
+        st.lastSummary = { ...(st.lastSummary || {}), ...started }
+      } else if (started) {
+        pushActivity(activity, 'warn', st.id, `报告状态写入失败：${started.message || started.code || '未知错误'}`)
+      }
+    } catch (err) {
+      pushActivity(activity, 'warn', st.id, `报告状态写入失败：${String((err && err.message) || err).slice(0, 120)}`)
+    }
     const maxAttempts = Math.max(1, Math.min(5, Number(config.maxReportAttempts) || 3))
     const backoffMs = Math.max(0, Number(config.reportBackoffMs) || 0)
     let lastError = ''
@@ -404,13 +420,14 @@ export function apply(ctx, pluginConfig = {}) {
         python: config.python,
       }).catch(() => {})
       st.reportStatus = 'failed'
-      st.lastSummary = { ...(st.lastSummary || {}), report_status: 'failed' }
+      st.lastSummary = { ...(st.lastSummary || {}), report_status: 'failed', report_error: lastError }
       stats.totalFailed += 1
       stats.lastError = lastError
       pushActivity(activity, 'warn', st.id, `报告失败（${lastError.slice(0, 120)}）`)
     } else {
       pushActivity(activity, 'info', st.id, `报告已写入 ${st.traceFile.replace(/\.yaml$/, '.report.md')}`)
     }
+    if (success && st.reportStatus === 'stale') st.reportQueued = true
     st.reportRunning = false
     stats.activeJobs = Math.max(0, stats.activeJobs - 1)
     if (st.reportQueued && !disposed) {
@@ -450,6 +467,7 @@ export function apply(ctx, pluginConfig = {}) {
     if (!events.length) return
     const planInfo = buildPlan({ sessionId: st.id, events, options: { model: sessionModelOf(st.session), reportMode: config.report } })
     st.lastPlanInfo = planInfo
+    if (planInfo.deferredResume) return
     if (planInfo.notes.length === 0 && planInfo.facts.length === 0) return
     st.status = 'running'
     const res = await runStore({ root, plan: planInfo.plan, python: config.python })

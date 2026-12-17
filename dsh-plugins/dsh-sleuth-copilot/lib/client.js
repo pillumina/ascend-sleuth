@@ -372,6 +372,10 @@ window.__ModuleLoader__.load({
       'report.basis': '报告依据：{basis}',
       'report.stale': '报告已过期：依据 {basis}，之后新增 {n} 条记录。',
       'report.failed': '报告生成失败：{error}',
+      'report.running': '报告生成中',
+      'report.chip.ok': '报告 {basis}',
+      'report.chip.stale': '报告 {basis} · 之后新增 {n} 条',
+      'report.chip.failed': '报告生成失败：{error}',
       'evidence.none': '本次没记证据文件',
       'candidates.none': '没有沉淀候选',
       'shortcut.open': '{keys} 打开工作台',
@@ -406,7 +410,7 @@ window.__ModuleLoader__.load({
       'form.duplicateOfHint': '写成 case:<编号> 或 session:<单号>，脚本只认这两种前缀',
       'form.ending': '收尾方式',
       'form.summary': '问题背景（写回收尾记录）',
-      'form.summaryHint': '一句话说清问题与结论；收尾会把它写进 trace 顶层 summary',
+      'form.summaryHint': '全路按现象、排除链、根因、处置、状态五块写，不超过 600 字；第一句先写问题与结论（状态条标题取这句）。收尾会把它写进 trace 顶层 summary',
       'form.state': '沉淀状态',
       'form.caseId': 'case 编号（可选）',
       'form.caseIdHint': '例如 VLLM-ASC-11312；升格后填',
@@ -1015,6 +1019,10 @@ window.__ModuleLoader__.load({
       'report.basis': 'Report basis: {basis}',
       'report.stale': 'Report is stale: based on {basis}; {n} newer records exist.',
       'report.failed': 'Report generation failed: {error}',
+      'report.running': 'Report generating',
+      'report.chip.ok': 'Report {basis}',
+      'report.chip.stale': 'Report {basis} · {n} newer records',
+      'report.chip.failed': 'Report generation failed: {error}',
       'evidence.none': 'No evidence files recorded',
       'candidates.none': 'No sediment candidates',
       'shortcut.open': '{keys} opens the workbench',
@@ -1049,7 +1057,7 @@ window.__ModuleLoader__.load({
       'form.duplicateOfHint': 'Use case:<id> or session:<session id>; the script accepts only these prefixes',
       'form.ending': 'Ending',
       'form.summary': 'Problem summary (written to the close record)',
-      'form.summaryHint': 'One line with the problem and conclusion; the close writes it to the top-level summary',
+      'form.summaryHint': 'Full-path diagnoses use five blocks (observations, exclusions, root cause, action, status) within 600 characters; the first sentence is the title. The close writes it to the top-level summary',
       'form.state': 'Sediment state',
       'form.caseId': 'Case id (optional)',
       'form.caseIdHint': 'e.g. VLLM-ASC-11312, after promotion',
@@ -2703,6 +2711,42 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     // 样本 chip 若在但没被选中，仍单独保留，弹层入口不随优先级被藏掉。
     function dockSampleChip(row, onSample) {
       return identityChips(row, onSample).find((chip) => chip.key === 'sample') || null
+    }
+
+    // 状态条上的报告状态：只在外置全路单有报告状态时出现，轻量档与手工 trace 不显示。
+    function reportChipFor(row) {
+      const extra = (row && row.extra) || {}
+      if (String(extra.reportMode || '') !== 'full') return null
+      const rs = String(extra.reportStatus || '')
+      const basis = String(extra.reportBasisVersion || '')
+        || (extra.reportBasisSeq !== null && extra.reportBasisSeq !== undefined ? 'v' + extra.reportBasisSeq : '')
+      const basisText = basis || tr('none')
+      const n = String(extra.reportNewRecords || 0)
+      if (rs === 'running') return { key: 'report', tone: 'brand', text: tr('report.running') }
+      if (rs === 'ok') {
+        return {
+          key: 'report', tone: 'success',
+          text: tr('report.chip.ok', { basis: basisText }),
+          title: tr('report.basis', { basis: basisText }),
+        }
+      }
+      if (rs === 'stale') {
+        return {
+          key: 'report', tone: 'warn',
+          text: tr('report.chip.stale', { basis: basisText, n }),
+          title: tr('report.stale', { basis: basisText, n }),
+        }
+      }
+      if (rs === 'failed') {
+        const error = String(extra.reportError || '').trim() || tr('none')
+        const shortError = error.length > 40 ? error.slice(0, 38) + '…' : error
+        return {
+          key: 'report', tone: 'error',
+          text: tr('report.chip.failed', { error: shortError }),
+          title: tr('report.failed', { error }),
+        }
+      }
+      return null
     }
 
     function chipsFor(row) {
@@ -5026,8 +5070,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         const action = primaryFor(primary, bound)
         const chip = dockChip(primary, s.stale, (sample) => setSamplePop(sample))
         const sampleChip = dockSampleChip(primary, (sample) => setSamplePop(sample))
-        const chips = !chip ? (sampleChip ? [sampleChip] : [])
-          : (sampleChip && sampleChip.key !== chip.key ? [chip, sampleChip] : [chip])
+        const reportStatusChip = reportChipFor(primary)
+        const chips = (!chip ? (sampleChip ? [sampleChip] : [])
+          : (sampleChip && sampleChip.key !== chip.key ? [chip, sampleChip] : [chip]))
+          .concat(reportStatusChip ? [reportStatusChip] : [])
         const metaBits = []
         if (status && status.label) metaBits.push(status.label)
         if (extra.platform) metaBits.push(extra.platform)
@@ -5181,7 +5227,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             'data-flash': flashStep ? 'true' : 'false',
           }), renderHandle(
             caseTitle(primary),
-            (flashStep || stepsShort(extra)) + (s.stale ? ' · ' + tr('chip.stale') : ''),
+            [flashStep || stepsShort(extra), s.stale ? tr('chip.stale') : '', reportStatusChip ? reportStatusChip.text : '']
+              .filter(Boolean).join(' · '),
             isPending(primary),
             kbTagText,
             kbTagLabel))
@@ -6855,6 +6902,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               (() => {
                 const rs = String(extra.reportStatus || '')
                 const basis = extra.reportBasisVersion || (extra.reportBasisSeq != null ? 'v' + extra.reportBasisSeq : '')
+                if (rs === 'running') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.running'))
                 if (rs === 'failed') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.failed').replace('{error}', extra.reportError || '未知错误'))
                 if (rs === 'stale') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.stale').replace('{basis}', basis || '未记录').replace('{n}', String(extra.reportNewRecords || 0)))
                 if (rs === 'ok' && basis) return h('div', { className: 'scp-mono', role: 'status' }, tr('report.basis').replace('{basis}', basis))

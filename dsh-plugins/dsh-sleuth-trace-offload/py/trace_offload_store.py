@@ -48,6 +48,7 @@ DEFAULT_DOC = {
     "report_file": "",
     "report_mode": "",
     "report_status": "",
+    "report_started_at": "",
     "report_basis_seq": None,
     "report_basis_version": "",
     "report_error": "",
@@ -240,8 +241,6 @@ def _set_transition(doc: dict, tr: dict, note: dict) -> None:
     for k in ("severity", "fix_emitted", "stop_reason", "note"):
         if k in tr:
             doc[k] = tr[k]
-    if str(tr.get("summary") or "").strip():
-        doc["summary"] = tr["summary"]
     if tr.get("note"):
         doc["last_note"] = tr["note"]
     transitions = doc.get("transitions")
@@ -264,7 +263,8 @@ def _apply_note_effect(doc: dict, note: dict) -> None:
     args = note.get("args") if isinstance(note.get("args"), dict) else {}
     action = str(args.get("action") or note.get("action") or "")
     ts = note.get("ts")
-    if str(args.get("summary") or "").strip():
+    note_summary = str(args.get("summary") or "").strip()
+    if note_summary:
         doc["summary"] = str(args["summary"])
     if args.get("last_action") is not None:
         doc["last_action"] = str(args.get("last_action") or "")
@@ -303,7 +303,11 @@ def _apply_note_effect(doc: dict, note: dict) -> None:
         if note.get("seq") is not None:
             doc["offload_report_requested_seq"] = note.get("seq")
     if isinstance(args.get("transition"), dict):
-        _set_transition(doc, args["transition"], note)
+        tr = args["transition"]
+        if not note_summary and str(tr.get("summary") or "").strip():
+            # 旧入口的兜底：只有本条 note 没写 summary 时才让 transition.summary 写顶层。
+            doc["summary"] = tr["summary"]
+        _set_transition(doc, tr, note)
     if args.get("missing") is not None:
         doc["evidence_missing"] = str(args.get("missing") or "")
         # 面板的「还缺什么」读 user 事件的 evidence.missing；把主代理声明的缺口挂到最近一条 user 事件上。
@@ -332,6 +336,7 @@ def _summary(doc: dict, path: Path, created: bool, conflict: str = "") -> dict:
         "created": created,
         "report_mode": str(doc.get("report_mode") or ""),
         "report_status": str(doc.get("report_status") or ""),
+        "report_started_at": str(doc.get("report_started_at") or ""),
         "report_basis_seq": doc.get("report_basis_seq"),
         "report_file": str(doc.get("report_file") or ""),
         "scope": str(doc.get("offload_scope") or ""),
@@ -350,6 +355,9 @@ def _summary(doc: dict, path: Path, created: bool, conflict: str = "") -> dict:
 
 def do_apply(root: Path, plan: dict) -> dict:
     filename = _filename_from_plan(plan)
+    if plan.get("deferred_resume"):
+        return {"ok": False, "code": "E_DEFERRED_RESUME",
+                "message": "resume 目标尚未确认，等待 trace_note 回执后再写入"}
     header_in = plan.get("header") if isinstance(plan.get("header"), dict) else {}
     harness = str(header_in.get("harness_session") or "")
     resume_from = str(plan.get("resume_from") or "").strip()
@@ -491,14 +499,19 @@ def do_apply(root: Path, plan: dict) -> dict:
         doc["offload_applied_notes"] = applied
         # Report staleness: report's own event does not count; compare substantive seq.
         sub = int(doc.get("offload_substantive_seq") or 0)
-        basis = doc.get("report_basis_seq")
-        if doc.get("report_file") and (basis is None or sub > int(basis or 0)):
-            if str(doc.get("report_status") or "") not in ("failed",):
+        basis_raw = doc.get("report_basis_seq")
+        basis = None
+        if basis_raw is not None and str(basis_raw).strip() != "":
+            try:
+                basis = int(basis_raw)
+            except (TypeError, ValueError):
+                basis = None
+        if doc.get("report_file") and (basis is None or sub > basis):
+            # 报告任务运行中仍显示 running；任务结束后按依据版本是否落后落 ok / stale。
+            if str(doc.get("report_status") or "") not in ("failed", "running"):
                 doc["report_status"] = "stale"
-            if added_count > 0:
-                doc["report_new_records"] = max(int(doc.get("report_new_records") or 0), added_count)
-            else:
-                doc["report_new_records"] = int(plan.get("report_new_records") or 0) or doc.get("report_new_records") or 0
+            # 依据版本号就是会话事件序号，差值即依据版本之后新增的会话记录数；basis 缺失时不知道依据版本，记 0。
+            doc["report_new_records"] = max(sub - basis, 0) if basis is not None else 0
         _atomic_write(path, _dump_yaml(doc))
         return _summary(doc, path, created)
     finally:
@@ -577,11 +590,13 @@ def do_apply_report(root: Path, plan: dict) -> dict:
         basis_version = str(update.get("basis_version") or "")
         if report_file:
             doc["report_file"] = report_file
-        doc["report_status"] = "ok"
+        sub = int(doc.get("offload_substantive_seq") or 0)
+        behind = basis_seq is not None and sub > int(basis_seq or 0)
+        doc["report_status"] = "stale" if behind else "ok"
         doc["report_basis_seq"] = basis_seq
         doc["report_basis_version"] = basis_version
         doc["report_error"] = ""
-        doc["report_new_records"] = 0
+        doc["report_new_records"] = max(sub - int(basis_seq or 0), 0) if behind else 0
         applied_reports = doc.get("offload_applied_reports")
         if not isinstance(applied_reports, list):
             applied_reports = []
@@ -629,6 +644,27 @@ def do_report_fail(root: Path, plan: dict) -> dict:
         _release_lock(lock)
 
 
+def do_report_start(root: Path, plan: dict) -> dict:
+    """报告任务开始时把状态置为 running，并记下开始时间。"""
+    filename = _filename_from_plan(plan) if plan.get("filename") else ""
+    path = _find_for_harness(root, str(plan.get("harness_session") or ""), filename)
+    if not path or not path.is_file():
+        return {"ok": False, "code": "E_NOT_FOUND", "message": "未找到目标 Trace"}
+    lock = _lock_path(root, path.name[:-5])
+    _acquire_lock(lock)
+    try:
+        doc = _load_yaml(path)
+        if not doc.get("trace_producer"):
+            return _summary(doc, path, False, "目标 Trace 已存在且不是由本插件生成，未覆盖")
+        doc["report_status"] = "running"
+        doc["report_started_at"] = _now_iso()
+        doc["report_error"] = ""
+        _atomic_write(path, _dump_yaml(doc))
+        return _summary(doc, path, False)
+    finally:
+        _release_lock(lock)
+
+
 def _emit_json(out: dict) -> None:
     """输出 UTF-8 JSON，不依赖宿主是否传入 PYTHONIOENCODING。
 
@@ -652,7 +688,7 @@ def _emit_json(out: dict) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["apply", "apply-report", "report-fail"])
+    ap.add_argument("cmd", choices=["apply", "apply-report", "report-fail", "report-start"])
     ap.add_argument("--root", required=True)
     ap.add_argument("--plan", required=True, help="plan JSON 文件路径（- 为 stdin）")
     args = ap.parse_args(argv)
@@ -666,6 +702,8 @@ def main(argv=None) -> int:
             out = do_apply(root, plan)
         elif args.cmd == "apply-report":
             out = do_apply_report(root, plan)
+        elif args.cmd == "report-start":
+            out = do_report_start(root, plan)
         else:
             out = do_report_fail(root, plan)
     except Exception as exc:  # noqa: BLE001

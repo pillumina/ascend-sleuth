@@ -919,6 +919,16 @@ async function mount(mode, options) {
     mark(payload.recent && payload.recent[0])
     ;(payload.all || []).forEach(mark)
   }
+  // 报告状态等 extra 字段的统一覆盖入口，避免每种状态都加一个 mode。
+  if (opts.rowExtra) {
+    const patch = (item) => {
+      if (!item) return
+      item.extra = Object.assign({}, item.extra, opts.rowExtra)
+    }
+    patch(payload.bound)
+    ;(payload.recent || []).forEach(patch)
+    ;(payload.all || []).forEach(patch)
+  }
   if (opts.noDirectWrite) {
     payload.hostWrites = []
   }
@@ -5067,6 +5077,48 @@ function clickWith(node, extra) {
     view = await t.settle()
     expect('状态条：候选样本浮层显示 id 与原因', view.text.includes('ID：13934') && view.text.includes('候选样本'))
   }
+}
+
+// ── 状态条与工作台的报告状态（#820）────────────────────────────────────
+{
+  const cases = [
+    { rs: 'running', text: '报告生成中' },
+    { rs: 'ok', basis: 'v3', seq: 3, text: '报告 v3' },
+    { rs: 'stale', basis: 'v3', seq: 3, newer: 2, text: '报告 v3 · 之后新增 2 条' },
+    { rs: 'failed', err: 'model unavailable', text: '报告生成失败：model unavailable' },
+  ]
+  for (const c of cases) {
+    const t = await mount('recent', {
+      rowExtra: {
+        reportMode: 'full', reportStatus: c.rs,
+        reportBasisVersion: c.basis || '', reportBasisSeq: c.seq ?? null,
+        reportNewRecords: c.newer || 0, reportError: c.err || '',
+      },
+    })
+    const view = t.view()
+    expect('报告状态条展开：' + c.rs, view.text.includes(c.text), view.text.slice(-400))
+  }
+  for (const extra of [
+    { reportMode: 'off', reportStatus: '' },
+    { reportMode: '', reportStatus: 'running' },
+  ]) {
+    const t = await mount('recent', { rowExtra: extra })
+    expect('报告状态条：轻量档与手工 trace 不显示 ' + JSON.stringify(extra),
+      !t.view().text.includes('报告生成中'), t.view().text.slice(-300))
+  }
+  const t = await mount('recent', { rowExtra: { reportMode: 'full', reportStatus: 'running' } })
+  click(findToolbar(t.view()))
+  const view = await t.settle()
+  const pal = byClass(view, 'scp-pal')[0]
+  expect('工作台详情：报告生成中', !!pal && nodeText(pal).includes('报告生成中'), view.text.slice(-500))
+  const failed = await mount('recent', {
+    rowExtra: { reportMode: 'full', reportStatus: 'failed', reportError: 'model unavailable' },
+  })
+  click(findToolbar(failed.view()))
+  const failedView = await failed.settle()
+  const failedPal = byClass(failedView, 'scp-pal')[0]
+  expect('工作台详情：报告生成失败与原因',
+    !!failedPal && nodeText(failedPal).includes('报告生成失败：model unavailable'), failedView.text.slice(-500))
 }
 
 // ── 截图导出（SCP_HTML_OUT=<目录> 时启用）────────────────────────────────
