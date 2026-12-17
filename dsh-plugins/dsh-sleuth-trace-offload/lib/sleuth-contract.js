@@ -256,11 +256,12 @@ export function buildMainBypassContext(reportMode = 'full') {
       ? '后台插件会从会话事件自动生成 traces/ 记录；当前为轻量档，不生成报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或报告文件；证据文件可写入 traces/evidence/。允许只读 traces/*.yaml 与 traces/*.report.md。'
       : '后台插件会从会话事件自动生成 traces/ 记录和报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或报告文件；证据文件可写入 traces/evidence/。允许只读 traces/*.yaml 与 traces/*.report.md。',
     '每完成一个关键判断或收到用户反馈，就尽快调用 trace_note；一次可传多条 notes，但不要把整轮判断攒到最后一次调用。每条包含 step（1–6，按实际步骤原样填）、action（沿用现有动作词表）、output（给用户的结论或动作）、reason（判断依据）。hit/quickly_check 必填 case，feedback 必填 outcome，triage 必填 routed，reference_lookup 必填 purpose 与 outcome。',
-    '可附带：summary（收尾的一句话摘要）、last_action（还在等什么）、missing（缺什么材料）、excluded_cases、sediment_candidates、evidence_refs（工具调用 id、文件路径或命令行；不要填会话事件序号）。',
+    '可附带：summary（收尾时给人读的摘要）、last_action（还在等什么）、missing（缺什么材料）、excluded_cases、sediment_candidates、evidence_refs（工具调用 id、文件路径或命令行；不要填会话事件序号）。',
+    'summary 的写法：全路收尾按现象（含读数）、排除链、根因、处置、状态五块写，合计不超过 600 字；第一句先写能单独读懂的问题与结论，状态条标题取这一句。快路一句话即可。知道来源（工单、群、会话标识）时在开头写明。transition.summary 只是旧入口的兜底，不要用它代替 note 级 summary。',
     '如果本次是新 DSH 会话的 resume-diagnosis：先只读旧 trace 和报告，第一条 trace_note 带 `action: "resume"`、`resume_from: "<旧 trace 的 session_id 或文件名>"`、实际 `step`、`scope: "full"`（续接会话后续判断不用再带 resume_from）。插件会把事件续写回旧 trace，顶层 session_id / harness_session / created_at 保持原值，resume 事件自动带当前会话的 harness_session；不要直接改 traces/ 下的 YAML 或报告文件（证据文件可写 traces/evidence/）。',
     reportOff
-      ? '第一次判断用 scope 声明本次是 quick 还是 full；当前为轻量档，收尾不需要带 report: true（即使带了也不会生成报告）。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, summary, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。'
-      : '第一次判断用 scope 声明本次是 quick 还是 full；全路收尾判断带 report: true。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, summary, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。',
+      ? '第一次判断用 scope 声明本次是 quick 还是 full；当前为轻量档，收尾不需要带 report: true（即使带了也不会生成报告）。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。'
+      : '第一次判断用 scope 声明本次是 quick 还是 full；全路收尾判断带 report: true。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。全路收尾的回复里说明报告在后台生成，完成后在 Ascend Sleuth 面板查看。',
     '不要调用任何 trace_*.py 记账脚本，也不要等待报告写完；继续诊断并按正常流程回复用户。',
   ].join('\n')
 }

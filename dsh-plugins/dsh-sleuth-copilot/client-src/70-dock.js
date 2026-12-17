@@ -734,8 +734,10 @@
         const action = primaryFor(primary, bound)
         const chip = dockChip(primary, s.stale, (sample) => setSamplePop(sample))
         const sampleChip = dockSampleChip(primary, (sample) => setSamplePop(sample))
-        const chips = !chip ? (sampleChip ? [sampleChip] : [])
-          : (sampleChip && sampleChip.key !== chip.key ? [chip, sampleChip] : [chip])
+        const reportStatusChip = reportChipFor(primary)
+        const chips = (!chip ? (sampleChip ? [sampleChip] : [])
+          : (sampleChip && sampleChip.key !== chip.key ? [chip, sampleChip] : [chip]))
+          .concat(reportStatusChip ? [reportStatusChip] : [])
         const metaBits = []
         if (status && status.label) metaBits.push(status.label)
         if (extra.platform) metaBits.push(extra.platform)
@@ -889,7 +891,8 @@
             'data-flash': flashStep ? 'true' : 'false',
           }), renderHandle(
             caseTitle(primary),
-            (flashStep || stepsShort(extra)) + (s.stale ? ' · ' + tr('chip.stale') : ''),
+            [flashStep || stepsShort(extra), s.stale ? tr('chip.stale') : '', reportStatusChip ? reportStatusChip.text : '']
+              .filter(Boolean).join(' · '),
             isPending(primary),
             kbTagText,
             kbTagLabel))

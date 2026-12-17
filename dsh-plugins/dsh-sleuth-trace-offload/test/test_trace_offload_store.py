@@ -74,6 +74,33 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(len(doc2["transitions"]), 1)
         self.assertEqual(doc2["offload_applied_notes"], ["c1:0", "c2:0"])
 
+    def test_note_summary_wins_over_transition_summary(self):
+        note_summary = "A3 推理报错：MoE routing TopK 越界。排除权重损坏；根因是 routing 阈值。先改阈值，等待回报。"
+        p = plan(seq=2, notes=[{
+            "id": "c1:0", "seq": 2, "ts": 2000, "args": {
+                "step": 4, "action": "hit", "case": "DEMO-CASE-1", "output": "先改阈值",
+                "reason": "routing 越界", "summary": note_summary,
+                "transition": {"to": "resolved", "kind": "root_cause", "summary": "已解决"},
+            },
+        }])
+        out = store.do_apply(self.root, p)
+        self.assertTrue(out["ok"])
+        doc = yaml.safe_load(Path(out["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["summary"], note_summary)
+
+    def test_transition_summary_is_fallback_only_when_note_summary_missing(self):
+        p = plan(seq=2, notes=[{
+            "id": "c1:0", "seq": 2, "ts": 2000, "args": {
+                "step": 4, "action": "hit", "case": "DEMO-CASE-1", "output": "先改阈值",
+                "reason": "routing 越界",
+                "transition": {"to": "resolved", "kind": "root_cause", "summary": "兜底的一句结论"},
+            },
+        }])
+        out = store.do_apply(self.root, p)
+        self.assertTrue(out["ok"])
+        doc = yaml.safe_load(Path(out["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["summary"], "兜底的一句结论")
+
     def test_manual_trace_is_not_overwritten(self):
         traces = self.root / "traces"
         (traces / "2026-12-15-trace-abc12345.yaml").write_text(
@@ -83,6 +110,14 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(out["code"], "E_MANUAL_TRACE")
         text = (traces / "2026-12-15-trace-abc12345.yaml").read_text(encoding="utf-8")
         self.assertNotIn("trace_producer", text)
+
+    def test_deferred_resume_plan_is_not_applied(self):
+        p = plan(seq=1)
+        p["deferred_resume"] = True
+        out = store.do_apply(self.root, p)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "E_DEFERRED_RESUME")
+        self.assertEqual(list((self.root / "traces").glob("*.yaml")), [])
 
     def test_workflow_fields_from_panel_are_preserved(self):
         p = plan(seq=1)
@@ -284,6 +319,104 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(doc["report_status"], "failed")
         self.assertEqual(doc["report_error"], "lint failed")
         self.assertEqual(doc["trace"], before["trace"])
+
+    def test_report_start_running_then_ok_and_stale_after_new_records(self):
+        out = store.do_apply(self.root, plan(seq=1))
+        path = Path(out["path"])
+        started = store.do_report_start(self.root, {
+            "harness_session": "session-abc12345", "filename": path.name,
+        })
+        self.assertTrue(started["ok"])
+        self.assertEqual(started["report_status"], "running")
+        self.assertTrue(started["report_started_at"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["report_status"], "running")
+        self.assertTrue(doc["report_started_at"])
+
+        rep = store.do_apply_report(self.root, {
+            "harness_session": "session-abc12345", "filename": path.name,
+            "report_update": {
+                "report_file": "2026-12-15-trace-abc12345.report.md",
+                "panel_fields": {"incident_env": "A2"},
+                "basis_seq": 1, "basis_version": "v1", "report_event_id": "report:1:a",
+            },
+        })
+        self.assertTrue(rep["ok"])
+        self.assertEqual(rep["report_status"], "ok")
+
+        # 报告生成期间又来新记录：状态保持 running，完成后依据版本落后就落 stale。
+        restarted = store.do_report_start(self.root, {
+            "harness_session": "session-abc12345", "filename": path.name,
+        })
+        self.assertEqual(restarted["report_status"], "running")
+        later = plan(seq=3, notes=[{
+            "id": "n:0", "seq": 3, "ts": 3000, "args": {
+                "step": 4, "action": "feedback", "case": "DEMO-CASE-1", "outcome": "not_resolved",
+                "output": "还没好", "reason": "复现",
+            },
+        }])
+        during = store.do_apply(self.root, later)
+        self.assertTrue(during["ok"])
+        self.assertEqual(during["report_status"], "running")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["report_status"], "running")
+        self.assertEqual(doc["report_new_records"], 2)
+
+        stale = store.do_apply_report(self.root, {
+            "harness_session": "session-abc12345", "filename": path.name,
+            "report_update": {
+                "report_file": "2026-12-15-trace-abc12345.report.md",
+                "panel_fields": {"incident_env": "A2"},
+                "basis_seq": 1, "basis_version": "v1", "report_event_id": "report:1:a",
+            },
+        })
+        self.assertTrue(stale["ok"])
+        self.assertEqual(stale["report_status"], "stale")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["report_status"], "stale")
+        self.assertEqual(doc["report_new_records"], 2)
+
+    def test_report_start_then_fail_sets_failed_and_error(self):
+        out = store.do_apply(self.root, plan(seq=1))
+        path = Path(out["path"])
+        self.assertTrue(store.do_report_start(self.root, {
+            "harness_session": "session-abc12345", "filename": path.name,
+        })["ok"])
+        res = store.do_report_fail(self.root, {
+            "harness_session": "session-abc12345", "filename": path.name,
+            "basis_seq": 1, "error": "model unavailable",
+        })
+        self.assertTrue(res["ok"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["report_status"], "failed")
+        self.assertEqual(doc["report_error"], "model unavailable")
+
+    def test_missing_report_basis_does_not_invent_new_record_count(self):
+        out = store.do_apply(self.root, plan(seq=1))
+        path = Path(out["path"])
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["report_file"] = "2026-12-15-trace-abc12345.report.md"
+        doc["report_status"] = "ok"
+        doc["report_basis_seq"] = None
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        later = store.do_apply(self.root, plan(seq=40))
+        self.assertEqual(later["report_status"], "stale")
+        self.assertEqual(later["report_new_records"], 0)
+
+    def test_empty_or_non_numeric_report_basis_is_tolerated(self):
+        for raw in ("", "not-a-number"):
+            with self.subTest(raw=raw):
+                out = store.do_apply(self.root, plan(seq=1))
+                path = Path(out["path"])
+                doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+                doc["report_file"] = "2026-12-15-trace-abc12345.report.md"
+                doc["report_status"] = "ok"
+                doc["report_basis_seq"] = raw
+                path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                later = store.do_apply(self.root, plan(seq=40))
+                self.assertTrue(later["ok"])
+                self.assertEqual(later["report_status"], "stale")
+                self.assertEqual(later["report_new_records"], 0)
 
     def test_cli_writes_non_gbk_panel_fields_on_gbk_stdout(self):
         out = store.do_apply(self.root, plan(seq=1))

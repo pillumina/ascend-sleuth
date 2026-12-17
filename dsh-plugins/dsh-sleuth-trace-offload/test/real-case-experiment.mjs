@@ -189,11 +189,20 @@ async function main() {
   let gi = 0
   for (const [ts, groupNotes] of groups.entries()) {
     gi += 1
+    const callId = `replay-note-${gi}`
     synthetic.push({
       time: Number(ts) || 0, order: 1, idx: gi,
       ev: {
         type: 'assistant/message', time: Number(ts) || 0,
-        data: { message: { role: 'assistant', content: [{ type: 'tool-call', id: `replay-note-${gi}`, name: 'trace_note', arguments: JSON.stringify({ notes: groupNotes }) }] } },
+        data: { message: { role: 'assistant', content: [{ type: 'tool-call', id: callId, name: 'trace_note', arguments: JSON.stringify({ notes: groupNotes }) }] } },
+      },
+    })
+    // Collector 只采回执到达且未被拒绝的 trace_note 调用；为还原的调用补一条成功回执。
+    synthetic.push({
+      time: Number(ts) || 0, order: 2, idx: gi,
+      ev: {
+        type: 'tool/result', time: Number(ts) || 0,
+        data: { message: { role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId, content: [{ type: 'text', text: `已记录 ${groupNotes.length} 条判断` }], isError: false } },
       },
     })
   }

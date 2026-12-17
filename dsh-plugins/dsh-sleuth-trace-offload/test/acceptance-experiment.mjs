@@ -18,6 +18,39 @@ const noteEvent = (seq, ts, id, notes, extraTool = false) => {
   if (extraTool) content.push({ type: 'tool-call', id: `${id}-read`, name: 'read', arguments: { path: 'knowledge/x.yaml' } })
   return { seq, time: ts, type: 'assistant/message', data: { message: { role: 'assistant', content } } }
 }
+const noteReceipt = (seq, ts, id) => ({
+  seq, time: ts, type: 'tool/result',
+  data: { message: { role: 'tool', source: { kind: 'tool', callId: id }, toolCallId: id, content: [{ type: 'text', text: '已记录 1 条判断' }], isError: false } },
+})
+const withNoteReceipts = (events) => {
+  const have = new Set()
+  for (const ev of events) {
+    if (ev.type !== 'tool/result') continue
+    const msg = (ev.data && ev.data.message) || ev.data || {}
+    const id = String(msg.toolCallId || msg.callId || (msg.source && msg.source.callId) || '')
+    if (id) have.add(id)
+  }
+  const out = []
+  for (const ev of events) {
+    out.push(ev)
+    if (ev.type === 'assistant/message') {
+      for (const b of (ev.data && ev.data.message && ev.data.message.content) || []) {
+        if (b && b.type === 'tool-call' && b.name === 'trace_note' && b.id && !have.has(String(b.id))) {
+          have.add(String(b.id))
+          out.push(noteReceipt(ev.seq, ev.time, String(b.id)))
+        }
+      }
+    } else if (ev.type === 'tool/call') {
+      const d = ev.data || {}
+      const id = String(d.callId || d.id || '')
+      if (String(d.name || '') === 'trace_note' && id && !have.has(id)) {
+        have.add(id)
+        out.push(noteReceipt(ev.seq, ev.time, id))
+      }
+    }
+  }
+  return out
+}
 const triage = (scope = 'quick') => ({ step: 1, action: 'triage', output: '开始排查', reason: '判域和方向', routed: ['inference/vllm-ascend'], scope })
 const hit = (extra = {}) => ({ step: 3, action: 'hit', case: 'DEMO-CASE-1', output: '先改端口', reason: '端口越界，占用已排除', summary: '实验结论摘要', ...extra })
 const reportJson = {
@@ -88,7 +121,7 @@ async function main() {
   try {
     // S1 quick path: no report requested, exact step, no fabricated events.
     {
-      const events = [user(1, 1000, '快路问题'), noteEvent(2, 1100, 'q1', [triage('quick')], true), noteEvent(3, 1200, 'q2', [hit()])]
+      const events = withNoteReceipts([user(1, 1000, '快路问题'), noteEvent(2, 1100, 'q1', [triage('quick')], true), noteEvent(3, 1200, 'q2', [hit()])])
       const info = buildPlan({ sessionId: 'session-exp-quick', events, options: { nowMs: 1300 } })
       const res = await runStore({ root, plan: info.plan })
       assert.ok(res.ok)
@@ -100,7 +133,7 @@ async function main() {
     }
     // S2 full path + feedback step regression + report + report staleness.
     {
-      const events = [user(1, 2000, '全路问题'), noteEvent(2, 2100, 'f1', [triage('full')]), noteEvent(3, 2200, 'f2', [hit({ report: true, transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' } })]), noteEvent(4, 2300, 'f3', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'not_resolved', output: '按建议改后仍复现', reason: '相同报错仍出现' }])]
+      const events = withNoteReceipts([user(1, 2000, '全路问题'), noteEvent(2, 2100, 'f1', [triage('full')]), noteEvent(3, 2200, 'f2', [hit({ report: true, transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' } })]), noteEvent(4, 2300, 'f3', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'not_resolved', output: '按建议改后仍复现', reason: '相同报错仍出现' }])])
       const info = buildPlan({ sessionId: 'session-exp-full', events, options: { nowMs: 2400 } })
       const res = await runStore({ root, plan: info.plan })
       assert.ok(res.ok); assert.equal(res.current_step, 4); assert.equal(res.scope, 'full'); assert.equal(res.report_requested, true)
@@ -110,7 +143,7 @@ async function main() {
       assert.equal(lint.ok, true, lint.output)
       const rep = await runStore({ root, command: 'apply-report', plan: { harness_session: 'session-exp-full', filename: res.filename, report_update: { report_file: res.filename.replace('.yaml', '.report.md'), panel_fields: reportJson.panel_fields, basis_seq: 4, basis_version: 'v4', report_event_id: 'exp-report-1' } } })
       assert.ok(rep.ok); assert.equal(rep.report_status, 'ok')
-      const later = buildPlan({ sessionId: 'session-exp-full', events: [...events, noteEvent(5, 2500, 'f4', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'partial', output: '部分缓解', reason: '补充反馈' }])], options: { nowMs: 2600 } })
+      const later = buildPlan({ sessionId: 'session-exp-full', events: withNoteReceipts([...events, noteEvent(5, 2500, 'f4', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'partial', output: '部分缓解', reason: '补充反馈' }])]), options: { nowMs: 2600 } })
       const stale = await runStore({ root, plan: later.plan })
       assert.equal(stale.report_status, 'stale')
       rows.push(metrics('full-path-feedback-report', events, info))
@@ -118,7 +151,7 @@ async function main() {
     }
     // S3 missing judgment -> visible gap, not synthesized event.
     {
-      const events = [user(1, 3000, '漏写判断'), noteEvent(2, 3100, 'm1', [triage('quick')]), noteEvent(3, 3200, 'm2', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'not_resolved', output: '没解决', reason: '复现' }])]
+      const events = withNoteReceipts([user(1, 3000, '漏写判断'), noteEvent(2, 3100, 'm1', [triage('quick')]), noteEvent(3, 3200, 'm2', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'not_resolved', output: '没解决', reason: '复现' }])])
       const info = buildPlan({ sessionId: 'session-exp-gap', events, options: { nowMs: 3300 } })
       assert.ok(info.gaps.some((g) => g.kind === 'feedback_without_preceding_judgment'))
       assert.equal(info.plan.header.trace.filter((e) => e.action === 'hit').length, 0)
@@ -127,7 +160,7 @@ async function main() {
     }
     // S4 crash/restart: apply once after note, then re-apply same session with fresh objects; note appears once.
     {
-      const events = [user(1, 4000, '崩溃恢复'), noteEvent(2, 4100, 'c1', [triage('full')]), noteEvent(3, 4200, 'c2', [hit({ report: true })])]
+      const events = withNoteReceipts([user(1, 4000, '崩溃恢复'), noteEvent(2, 4100, 'c1', [triage('full')]), noteEvent(3, 4200, 'c2', [hit({ report: true })])])
       const p1 = buildPlan({ sessionId: 'session-exp-crash', events, options: { nowMs: 4300 } })
       const r1 = await runStore({ root, plan: p1.plan })
       const p2 = buildPlan({ sessionId: 'session-exp-crash', events, options: { nowMs: 4400 } })
@@ -142,7 +175,7 @@ async function main() {
     // S5 duplicate/replay vs independent same content.
     {
       const one = triage('quick')
-      const events = [noteEvent(1, 5000, 'dup', [one]), { seq: 2, time: 5100, type: 'tool/call', data: { callId: 'dup', name: 'trace_note', arguments: { notes: [one] } } }, noteEvent(3, 5200, 'other', [one])]
+      const events = withNoteReceipts([noteEvent(1, 5000, 'dup', [one]), { seq: 2, time: 5100, type: 'tool/call', data: { callId: 'dup', name: 'trace_note', arguments: { notes: [one] } } }, noteEvent(3, 5200, 'other', [one])])
       const info = buildPlan({ sessionId: 'session-exp-dup', events })
       assert.equal(info.notes.length, 2)
       rows.push(metrics('duplicate-vs-independent', events, info))
@@ -150,7 +183,7 @@ async function main() {
     }
     // S6 late fact does not rewrite judgment rows.
     {
-      const events = [user(1, 6000, '迟到事实'), noteEvent(2, 6100, 'l1', [triage('quick')]), noteEvent(3, 6200, 'l2', [hit()])]
+      const events = withNoteReceipts([user(1, 6000, '迟到事实'), noteEvent(2, 6100, 'l1', [triage('quick')]), noteEvent(3, 6200, 'l2', [hit()])])
       const p1 = buildPlan({ sessionId: 'session-exp-late', events, options: { nowMs: 6300 } })
       const beforeHit = JSON.stringify(p1.plan.header.trace.find((e) => e.action === 'hit'))
       const withLate = [...events, { seq: 4, time: 6400, type: 'tool/result', data: { message: { role: 'tool', content: [{ type: 'text', text: 'late result' }] } } }]
@@ -161,8 +194,8 @@ async function main() {
     }
     // S7 two sessions concurrently + same session concurrent replay.
     {
-      const eventsA = [user(1, 7000, 'A'), noteEvent(2, 7100, 'a1', [triage('quick')])]
-      const eventsB = [user(1, 7200, 'B'), noteEvent(2, 7300, 'b1', [triage('quick')])]
+      const eventsA = withNoteReceipts([user(1, 7000, 'A'), noteEvent(2, 7100, 'a1', [triage('quick')])])
+      const eventsB = withNoteReceipts([user(1, 7200, 'B'), noteEvent(2, 7300, 'b1', [triage('quick')])])
       const pa = buildPlan({ sessionId: 'session-exp-conc-a', events: eventsA })
       const pb = buildPlan({ sessionId: 'session-exp-conc-b', events: eventsB })
       const outs = await Promise.all([runStore({ root, plan: pa.plan }), runStore({ root, plan: pb.plan }), runStore({ root, plan: pa.plan })])
