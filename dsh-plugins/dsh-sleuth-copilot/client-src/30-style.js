@@ -528,8 +528,26 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
 .scp-receipt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px var(--scp-sp-5);border-bottom:1px solid var(--scp-border);background:var(--scp-surface-2);font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);color:var(--scp-muted);flex:none;}
 .scp-receipt-strong{color:var(--scp-text);font-weight:var(--scp-fw-medium);}
 .scp-receipt .scp-btn{height:22px;padding:0 8px;font-size:var(--scp-fs-meta);}
+/* 状态条里的报告行：单独占一行，和沉淀草稿行同构，右侧动作按钮用 accent 底让它先被看见。 */
+.scp-dock-report{display:flex;align-items:center;gap:7px;min-width:0;margin-top:6px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--scp-accent) 24%,var(--scp-border));border-radius:8px;background:var(--scp-accent-soft);font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);}
+.scp-dock-report:hover{border-color:color-mix(in srgb,var(--scp-accent) 48%,var(--scp-border));}
+.scp-dock-report[data-tone="warn"]{border-color:color-mix(in srgb,var(--scp-warn) 28%,var(--scp-border));background:var(--scp-warn-soft);}
+.scp-dock-report[data-tone="error"]{border-color:color-mix(in srgb,var(--scp-bad) 28%,var(--scp-border));background:var(--scp-bad-soft);}
+.scp-dock-report-icon{flex:none;display:inline-flex;align-items:center;color:var(--scp-accent);}
+.scp-dock-report[data-tone="warn"] .scp-dock-report-icon{color:var(--scp-warn);}
+.scp-dock-report[data-tone="error"] .scp-dock-report-icon{color:var(--scp-bad);}
+.scp-dock-report-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scp-text);font-weight:var(--scp-fw-medium);}
+.scp-dock-report-spin{flex:none;width:10px;height:10px;border-radius:50%;border:2px solid color-mix(in srgb,var(--scp-accent) 30%,transparent);border-top-color:var(--scp-accent);animation:scp-rot .9s linear infinite;}
+.scp-dock-report-open{flex:none;appearance:none;border:0;background:var(--scp-accent);color:var(--scp-on-accent);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-semi);padding:3px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;}
+.scp-dock-report-open:hover:not(:disabled){filter:brightness(1.05);}
+.scp-dock-report-open:focus-visible{outline:2px solid var(--scp-accent);outline-offset:2px;}
+.scp-dock-report-open:disabled{opacity:.55;cursor:default;}
+@keyframes scp-rot{to{transform:rotate(360deg)}}
+/* 宿主没有打开文件的接口时的回退：整屏宽的弹层，正文可滚，顶部可复制报告路径。 */
+.scp-report-viewer{width:min(1120px,96vw);max-height:82vh;}
+.scp-report-viewer-body{flex:1 1 auto;min-height:0;overflow:auto;padding:0 var(--scp-sp-5) var(--scp-sp-5);}
+.scp-report-viewer-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--scp-fs-body);line-height:var(--scp-lh-prose);color:var(--scp-text);}
 @media (max-width:760px){.scp-batch{flex-wrap:wrap;gap:6px 8px;}.scp-batch .scp-spacer{display:none;}.scp-sed-step-label,.scp-sed-step-note{font-size:var(--scp-fs-cap);}.scp-target-row{flex-wrap:wrap;}}
 /* 减少动态效果：过渡全部归零（含状态条、菜单、选择器、复选框）；静置淡出仍是瞬时变化。 */
-@media (prefers-reduced-motion: reduce){.scp-handle,.scp-handle-title,.scp-handle-meta,.scp-ring,.scp-surface,.scp-scope,.scp-collapse,.scp-case,.scp-btn,.scp-icon,.scp-tick,.scp-pal-row,.scp-sed-row,.scp-chevron,.scp-check-action,.scp-filter-item,.scp-view-tab,.scp-menu-item,.scp-menu-note,.scp-tool-btn,.scp-picker-row,.scp-row-check,.scp-select-toggle,.scp-batch-item,.scp-dock-sed-open,.scp-pick{transition:none;}.scp-pal,.scp-menu,.scp-toast,.scp-picker,.scp-cmd,.scp-skel,.scp-ring{animation:none;}}`,
+@media (prefers-reduced-motion: reduce){.scp-handle,.scp-handle-title,.scp-handle-meta,.scp-ring,.scp-surface,.scp-scope,.scp-collapse,.scp-case,.scp-btn,.scp-icon,.scp-tick,.scp-pal-row,.scp-sed-row,.scp-chevron,.scp-check-action,.scp-filter-item,.scp-view-tab,.scp-menu-item,.scp-menu-note,.scp-tool-btn,.scp-picker-row,.scp-row-check,.scp-select-toggle,.scp-batch-item,.scp-dock-sed-open,.scp-dock-report-open,.scp-pick{transition:none;}.scp-pal,.scp-menu,.scp-toast,.scp-picker,.scp-cmd,.scp-skel,.scp-ring,.scp-dock-report-spin{animation:none;}}`,
     ].join('\n')
-

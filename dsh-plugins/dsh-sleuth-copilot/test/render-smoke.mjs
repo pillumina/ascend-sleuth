@@ -898,6 +898,8 @@ async function mount(mode, options) {
   const rpcCalls = []
   const drafts = []
   const openedSessions = []
+  const openedResources = []
+  const fetchCalls = []
   // 「去同步」要切到的整页面板；没有 layout 服务的降级路径由 opts.noLayout 覆盖。
   const selectedPanels = []
   // 进度端点的调用序号与 check-all 的挂起门：用例要验「主 RPC 还没回来时轮询已能拿到行」。
@@ -974,6 +976,12 @@ async function mount(mode, options) {
       selectedPanels.push(String(id))
     },
   }
+  // 宿主右侧栏服务：打开报告走 sidebarRight.openResource(address)（opt-in，默认缺席走回退宽视图）。
+  const sidebarRightHost = {
+    openResource(address) {
+      openedResources.push(String(address))
+    },
+  }
   const deferredInjects = []
   // apply 里登记的清理（插件级），t.dispose() 时反向跑一遍：知识库复查/标签轮询是 module 级的，
   // 只能从这里清，否则会挂住测试进程。
@@ -985,7 +993,13 @@ async function mount(mode, options) {
       return cleanup
     },
     inject(deps, callback) {
-      if (!Array.isArray(deps) || deps.indexOf('layout') < 0) return
+      if (!Array.isArray(deps)) return
+      if (deps.indexOf('sidebarRight') >= 0) {
+        if (!opts.sidebarRight) return
+        callback({ get(name) { return name === 'sidebarRight' ? sidebarRightHost : undefined } })
+        return
+      }
+      if (deps.indexOf('layout') < 0) return
       if (opts.noLayout) return
       const fire = () => callback({
         get(name) {
@@ -1080,6 +1094,7 @@ async function mount(mode, options) {
         }
       }
       if (name === 'slots') return slots
+      if (name === 'sidebarRight') return opts.sidebarRight ? sidebarRightHost : undefined
       // 探针路径：服务在时直接拿得到；noLayout / layoutScopeMissing / layoutDeferred 都先拿不到。
       if (name === 'layout') {
         return opts.noLayout || opts.layoutScopeMissing || opts.layoutDeferred ? undefined : layoutHost
@@ -1093,6 +1108,16 @@ async function mount(mode, options) {
   }
 
   moduleDefs.length = 0
+  // 重试按钮走 trace-offload 的本地 HTTP 端点；Node 的 fetch 不认相对 URL，这里给个替身。
+  globalThis.fetch = async (url, options) => {
+    const call = { url: String(url), options: options || {} }
+    fetchCalls.push(call)
+    if (String(url).indexOf('/trace-offload/api/report-retry') >= 0) {
+      const result = typeof opts.reportRetryResult === 'function' ? opts.reportRetryResult(call) : { ok: true, queued: true }
+      return { ok: true, status: 200, json: async () => result }
+    }
+    return { ok: false, status: 404, json: async () => ({ error: 'not found' }) }
+  }
   // 对照旧版 client（SCP_CLIENT_URL 指向）时，Node 会按文件路径缓存 ESM，query 救不了；
   // 每次复制成唯一临时文件，保证每个 mount 都真执行一遍模块顶层。
   let importSrc = CLIENT_URL
@@ -1139,6 +1164,8 @@ async function mount(mode, options) {
     rpcCalls,
     drafts,
     openedSessions,
+    openedResources,
+    fetchCalls,
     selectedPanels,
     async settle() {
       return inspect(await renderer.rerender())
@@ -1516,7 +1543,14 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   const reportCall = t.rpcCalls.filter((call) => call.endpoint === 'copilot-report').pop()
   expect('报告：带 traceFile 兜底（session_id 与文件名不一致时按文件读）',
     !!reportCall && reportCall.args.traceFile === ID + '.yaml', JSON.stringify(reportCall && reportCall.args))
-  click(findButton(withReport, '撤销上次收尾'))
+  // 没有 sidebarRight（默认替身）时走回退宽视图：报告在宽弹层里，关掉后回到工作台。
+  expect('报告：回退宽视图带关闭按钮', !!findAria(withReport, '关闭诊断工作台'))
+  click(findAria(withReport, '关闭诊断工作台'))
+  const afterViewer = await t.settle()
+  expect('报告：关闭宽视图后回到状态条', !!findToolbar(afterViewer))
+  click(findToolbar(afterViewer))
+  const reopened = await t.settle()
+  click(findButton(reopened, '撤销上次收尾'))
   await t.settle()
   const undo = t.lastTransition()
   expect('撤销：发 reopen 请求', undo && undo.kind === 'reopen', JSON.stringify(undo))
@@ -5119,6 +5153,92 @@ function clickWith(node, extra) {
   const failedPal = byClass(failedView, 'scp-pal')[0]
   expect('工作台详情：报告生成失败与原因',
     !!failedPal && nodeText(failedPal).includes('报告生成失败：model unavailable'), failedView.text.slice(-500))
+}
+
+// ── 报告直达入口（#826）：独立报告行、宿主侧栏、回退宽视图与重试 ──────────
+{
+  const okExtra = {
+    reportMode: 'full', reportStatus: 'ok', reportBasisVersion: 'v3', reportBasisSeq: 3,
+    reportFile: 'traces/' + ID + '.report.md',
+  }
+  const t = await mount('recent', { rowExtra: okExtra, sidebarRight: true })
+  const view = t.view()
+  const rows = byClass(view, 'scp-dock-report')
+  expect('报告入口：单独一行', rows.length === 1, view.text.slice(-400))
+  const chips = byClass(view, 'scp-chips')[0]
+  expect('报告入口：不再占状态 chip 位', !chips || !nodeText(chips).includes('报告 v3'), chips ? nodeText(chips) : '')
+  const open = findButton(view, '打开报告 ›')
+  expect('报告入口：有「打开报告」按钮', !!open)
+  expect('报告入口：有侧栏时不带回退提示', !String((open && open.props.title) || '').includes('宿主未提供'), String(open && open.props.title))
+  click(open)
+  await t.settle()
+  expect('报告入口：走 sidebarRight.openResource', t.openedResources.length === 1, JSON.stringify(t.openedResources))
+  expect('报告入口：给宿主的是 dsh-resource 文件地址',
+    t.openedResources[0] === 'dsh-resource://file/session/sess-1//repo/traces/' + ID + '.report.md', t.openedResources[0])
+  expect('报告入口：有侧栏时不发 copilot-report RPC', t.rpcCalls.filter((c) => c.endpoint === 'copilot-report').length === 0)
+}
+{
+  // 宿主没有 sidebarRight：回退面板内宽视图 + 复制路径，tooltip 说明原因。
+  const t = await mount('recent', {
+    rowExtra: {
+      reportMode: 'full', reportStatus: 'ok', reportBasisVersion: 'v3', reportBasisSeq: 3,
+      reportFile: 'traces/' + ID + '.report.md',
+    },
+  })
+  const view = t.view()
+  const open = findButton(view, '打开报告 ›')
+  expect('报告回退：入口 tooltip 说明宿主无打开接口',
+    !!open && String(open.props.title).includes('宿主未提供直接打开文件的接口'), String(open && open.props.title))
+  click(open)
+  const fallback = await t.settle()
+  expect('报告回退：宽视图展示报告', fallback.text.includes('根因：vendor TopKV2 kernel 崩溃'), fallback.text.slice(-400))
+  const copyPath = findButton(fallback, '复制路径')
+  expect('报告回退：有复制路径按钮', !!copyPath)
+  click(copyPath)
+  await t.settle()
+  expect('报告回退：复制的是报告路径', copied[copied.length - 1] === 'traces/' + ID + '.report.md', copied[copied.length - 1])
+}
+{
+  const t = await mount('recent', {
+    rowExtra: {
+      reportMode: 'full', reportStatus: 'stale', reportBasisVersion: 'v3', reportBasisSeq: 3,
+      reportNewRecords: 2, reportFile: 'traces/' + ID + '.report.md',
+    },
+  })
+  const view = t.view()
+  expect('报告入口：stale 在同一行标出新增', view.text.includes('报告 v3 · 之后新增 2 条'), view.text.slice(-300))
+  expect('报告入口：stale 也能打开', !!findButton(view, '打开报告 ›'))
+}
+{
+  const t = await mount('recent', { rowExtra: { reportMode: 'full', reportStatus: 'running' } })
+  const view = t.view()
+  expect('报告入口：生成中在独立行', byClass(view, 'scp-dock-report').length === 1 && view.text.includes('报告生成中'))
+  expect('报告入口：生成中不给打开/重试按钮', !findButton(view, '打开报告 ›') && !findButton(view, '重试'))
+}
+{
+  const t = await mount('recent', { rowExtra: { reportMode: 'full', reportStatus: 'failed', reportError: 'model unavailable' } })
+  const view = t.view()
+  expect('报告入口：失败显示原因', view.text.includes('报告生成失败：model unavailable'), view.text.slice(-300))
+  const retry = findButton(view, '重试')
+  expect('报告入口：失败给重试按钮', !!retry)
+  click(retry)
+  await t.settle()
+  const fetchCall = t.fetchCalls.filter((c) => c.url.indexOf('/trace-offload/api/report-retry') >= 0).pop()
+  expect('报告入口：重试调用 trace-offload 端点', !!fetchCall && fetchCall.options.method === 'POST', JSON.stringify(t.fetchCalls))
+  expect('报告入口：重试带当前会话 id', !!fetchCall && JSON.parse(fetchCall.options.body).sessionId === 'sess-1', fetchCall && fetchCall.options.body)
+  const after = await t.settle()
+  expect('报告入口：重试后提示已排队', after.text.includes('已重新排队生成报告'), after.text.slice(-300))
+}
+{
+  // 入口统一：工作台的「看报告」也走同一个 sidebarRight 动作并收起工作台。
+  const t = await mount('closed', { sidebarRight: true })
+  click(findToolbar(t.view()))
+  const view = await t.settle()
+  click(findButton(view, '看报告'))
+  const after = await t.settle()
+  expect('报告入口统一：工作台「看报告」走 sidebarRight', t.openedResources.length === 1, JSON.stringify(t.openedResources))
+  expect('报告入口统一：打开后工作台收起', byClass(after, 'scp-pal').length === 0, after.text.slice(0, 120))
+  expect('报告入口统一：没有另开回退宽视图弹层', t.rpcCalls.filter((c) => c.endpoint === 'copilot-report').length === 0)
 }
 
 // ── 截图导出（SCP_HTML_OUT=<目录> 时启用）────────────────────────────────

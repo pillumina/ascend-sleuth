@@ -1009,6 +1009,39 @@
           : [tr('palette.count', { n: rows.length })]
       if (data && Number(counts.pendingFeedback) > 0) subParts.push(tr('queue.pending', { n: Number(counts.pendingFeedback) }))
 
+      if (reportViewerOpen) {
+        const viewer = s.reportViewer
+        return h('div', {
+          className: 'scp-pal-backdrop',
+          onMouseDown: (event) => { if (event.target === event.currentTarget) closeReportViewer() },
+        },
+          h('div', {
+            className: 'scp-pal scp-report-viewer',
+            role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('report.viewerTitle'),
+            tabIndex: -1, ref: reportViewerRef,
+            onKeyDown: (event) => { if (event.key === 'Escape') closeReportViewer() },
+          },
+            h('div', { className: 'scp-pal-top' },
+              h('div', { className: 'scp-pal-heading' },
+                h('span', { className: 'scp-pal-title' }, tr('report.viewerTitle')),
+                h('span', { className: 'scp-pal-sub' }, viewer.path || '')),
+              viewer.path ? h('button', {
+                type: 'button', className: 'scp-btn',
+                onClick: () => { copyToClipboard(viewer.path).then(() => flash(tr('hint.copyPath'))) },
+              }, tr('action.copyPath')) : null,
+              h('button', {
+                type: 'button', className: 'scp-icon', 'aria-label': tr('palette.close'), title: tr('palette.close'),
+                onClick: () => closeReportViewer(),
+              }, IconClose())),
+            h('div', { className: 'scp-report-viewer-body' },
+              viewer.loading
+                ? h('div', { className: 'scp-mono', style: { padding: '12px 0' } }, tr('report.loading'))
+                : viewer.error
+                  ? h('div', { className: 'scp-form-error', role: 'alert', style: { padding: '12px 0' } }, viewer.error)
+                  : h('pre', { className: 'scp-report-viewer-text' }, viewer.text || '')),
+            toast ? h('span', { className: 'scp-toast', title: toast }, toast) : null))
+      }
+
       return h('div', {
         className: 'scp-pal-backdrop',
         onMouseDown: (event) => {
@@ -1147,4 +1180,3 @@
               h('div', { className: 'scp-pal-foot' }, h('span', {}, tr('cmd.hint'))))) : null,
           toast ? h('span', { className: 'scp-toast', title: toast }, toast) : null))
     }
-

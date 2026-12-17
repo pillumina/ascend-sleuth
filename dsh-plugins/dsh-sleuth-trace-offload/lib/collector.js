@@ -124,11 +124,20 @@ function noteResultRejected(ev) {
  * Extract `trace_note` tool calls from committed session events, classified by receipt.
  * Assistant messages carry tool-call blocks; DSH also logs a matching tool/call event.
  * Deduplicated by call id, taking the earliest committed occurrence (the assistant message).
- * Calls whose result is not in the slice are pending for a later flush; rejected calls are skipped.
+ * Calls whose result is not in the slice are pending while their turn is still open; rejected
+ * calls are skipped. Once a later turn boundary (turn/end or turn/start) exists, a call without
+ * a receipt is treated as judged-but-receipt-lost — the assistant message is in the committed
+ * log, the process may have died before writing the tool/result. Such calls are accepted with
+ * `receiptLost: true`. A receipt-lost resume call is dropped instead: its target cannot be
+ * confirmed, so it must not set resume_from or keep the whole session deferred forever.
  */
 export function extractRawNoteCalls(events) {
   const sorted = [...(events || [])].map((ev, i) => ({ ev, i, seq: evSeq(ev, i + 1) }))
     .sort((a, b) => a.seq - b.seq || a.i - b.i)
+  const boundarySeqs = sorted
+    .filter(({ ev }) => ev && (ev.type === 'turn/end' || ev.type === 'turn/start'))
+    .map(({ seq }) => seq)
+  const turnClosedAfter = (seq) => boundarySeqs.some((boundary) => boundary > seq)
   const resultsById = new Map()
   for (const { ev } of sorted) {
     if (ev.type !== 'tool/result') continue
@@ -162,10 +171,24 @@ export function extractRawNoteCalls(events) {
   const accepted = []
   const pending = []
   const rejectedCalls = []
+  const orphanedResumeCalls = []
+  const hasResumeIntent = (item) => {
+    const argsList = item.args && Array.isArray(item.args.notes) ? item.args.notes : [item.args]
+    return argsList.some((a) => a && typeof a === 'object'
+      && typeof a.resume_from === 'string' && a.resume_from.trim())
+  }
   for (const item of byId.values()) {
     const result = resultsById.get(item.id)
     if (!result) {
-      pending.push(item)
+      if (!turnClosedAfter(item.seq)) {
+        pending.push(item)
+        continue
+      }
+      if (hasResumeIntent(item)) {
+        orphanedResumeCalls.push(item)
+        continue
+      }
+      accepted.push({ ...item, receiptLost: true })
       continue
     }
     if (noteResultRejected(result)) {
@@ -175,7 +198,12 @@ export function extractRawNoteCalls(events) {
     accepted.push(item)
   }
   const byOrder = (a, b) => a.seq - b.seq || String(a.id).localeCompare(String(b.id))
-  return { accepted: accepted.sort(byOrder), pending: pending.sort(byOrder), rejectedCalls: rejectedCalls.sort(byOrder) }
+  return {
+    accepted: accepted.sort(byOrder),
+    pending: pending.sort(byOrder),
+    rejectedCalls: rejectedCalls.sort(byOrder),
+    orphanedResumeCalls: orphanedResumeCalls.sort(byOrder),
+  }
 }
 
 export function extractRawNotes(events) {
@@ -361,6 +389,7 @@ export function buildPlan({ sessionId, events, options = {} }) {
   const rawNotes = rawCalls.accepted
   const notes = []
   const rejected = []
+  const missingReceiptGaps = []
   let noteOrder = 0
   for (const rn of rawNotes) {
     const rawArgs = rn.args
@@ -374,6 +403,20 @@ export function buildPlan({ sessionId, events, options = {} }) {
         continue
       }
       notes.push({ id: c.id, seq: rn.seq, ts: rn.ts || firstTs, order: noteOrder++, args: v.value })
+      if (rn.receiptLost) {
+        missingReceiptGaps.push({ kind: 'missing_note_receipt', step: v.value.step, note_id: c.id, seq: rn.seq })
+      }
+    }
+  }
+  for (const oc of rawCalls.orphanedResumeCalls || []) {
+    const candidates = oc.args && Array.isArray(oc.args.notes)
+      ? oc.args.notes.map((note, idx) => ({ id: `${oc.id}:${idx}`, args: note }))
+      : [{ id: oc.id, args: oc.args }]
+    for (const c of candidates) {
+      const step = c.args && Number.isInteger(c.args.step) ? c.args.step : undefined
+      missingReceiptGaps.push({
+        kind: 'missing_note_receipt', ...(step !== undefined ? { step } : {}), note_id: c.id, seq: oc.seq,
+      })
     }
   }
   notes.sort((a, b) => a.seq - b.seq || a.order - b.order)
@@ -411,6 +454,7 @@ export function buildPlan({ sessionId, events, options = {} }) {
   const timeline = trace.map((e) => ({ seq: e.source_seq, kind: 'event', e }))
   let prevNoteSeq = 0
   const gaps = []
+  gaps.push(...missingReceiptGaps)
   let lastScope = ''
   let priorConclusion = null
   let resumeFrom = ''

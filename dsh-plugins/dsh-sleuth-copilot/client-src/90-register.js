@@ -144,6 +144,7 @@
         rpcCall = makeRpc(ctx)
         openSessionImpl = makeOpenSession(ctx)
         probeLayout(ctx)
+        probeSidebarRight(ctx)
         selectPanelImpl = makeSelectPanel()
         ctx.effect(() => registerLocale(ctx), 'sleuth-copilot: locale')
         ctx.effect(() => stopTimer, 'sleuth-copilot: poll timer')

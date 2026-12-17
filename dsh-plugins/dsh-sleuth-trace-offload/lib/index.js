@@ -183,6 +183,7 @@ function makeInitialState(session) {
     resumeOffset: 0,
     reportRunning: false,
     reportQueued: false,
+    reportForceQueued: false,
     lastReportAttemptSubstantive: null,
     lastError: '',
     lastSkipReason: '',
@@ -199,6 +200,8 @@ export function apply(ctx, pluginConfig = {}) {
   const configuredRepo = String(pluginConfig && pluginConfig.repo || '').trim()
   const injectedReportModel = typeof pluginConfig?.reportModel === 'function' ? pluginConfig.reportModel : null
   const injectedReportLint = typeof pluginConfig?.reportLint === 'function' ? pluginConfig.reportLint : null
+  const injectedRunStore = typeof pluginConfig?.runStore === 'function' ? pluginConfig.runStore : null
+  const callStore = (args) => (injectedRunStore ? injectedRunStore(args) : runStore(args))
   const activity = []
   const sessions = new Map()
   const activeSubagentIds = new Set()
@@ -334,21 +337,44 @@ export function apply(ctx, pluginConfig = {}) {
     })
     st.lastReportAttemptSubstantive = st.lastSummary ? st.lastSummary.substantive_seq : null
     const config = st.config || { ...DEFAULT_CONFIG }
-    try {
-      const started = await runStore({
-        root: st.root,
-        command: 'report-start',
-        plan: { harness_session: st.id, filename: st.traceFile, basis_seq: basisSeq },
-        python: config.python,
-      })
-      if (started && started.ok) {
-        st.reportStatus = started.report_status || 'running'
-        st.lastSummary = { ...(st.lastSummary || {}), ...started }
-      } else if (started) {
-        pushActivity(activity, 'warn', st.id, `报告状态写入失败：${started.message || started.code || '未知错误'}`)
+    // report-start 落 running；失败立刻重试一次。仍失败就把失败写进 trace，但继续生成——
+    // 报告若最终成功，apply-report 会把它写回 ok。
+    let started = null
+    let startFailure = ''
+    for (let attempt = 0; attempt < 2 && !(started && started.ok); attempt++) {
+      try {
+        const res = await callStore({
+          root: st.root,
+          command: 'report-start',
+          plan: { harness_session: st.id, filename: st.traceFile, basis_seq: basisSeq },
+          python: config.python,
+        })
+        if (res && res.ok) {
+          started = res
+          break
+        }
+        startFailure = (res && (res.code || res.message)) || '未知错误'
+      } catch (err) {
+        startFailure = String((err && err.message) || err)
       }
-    } catch (err) {
-      pushActivity(activity, 'warn', st.id, `报告状态写入失败：${String((err && err.message) || err).slice(0, 120)}`)
+    }
+    if (started && started.ok) {
+      st.reportStatus = started.report_status || 'running'
+      st.lastSummary = { ...(st.lastSummary || {}), ...started }
+    } else {
+      const reason = String(startFailure || '未知错误').slice(0, 200)
+      const reportStartError = `report-start: ${reason}`.slice(0, 800)
+      pushActivity(activity, 'warn', st.id, `报告状态写入失败：${reason}`)
+      st.reportStatus = 'failed'
+      st.lastSummary = { ...(st.lastSummary || {}), report_status: 'failed', report_error: reportStartError }
+      try {
+        await callStore({
+          root: st.root,
+          command: 'report-fail',
+          plan: { harness_session: st.id, filename: st.traceFile, basis_seq: basisSeq, error: reportStartError },
+          python: config.python,
+        })
+      } catch {}
     }
     const maxAttempts = Math.max(1, Math.min(5, Number(config.maxReportAttempts) || 3))
     const backoffMs = Math.max(0, Number(config.reportBackoffMs) || 0)
@@ -379,7 +405,7 @@ export function apply(ctx, pluginConfig = {}) {
         await rename(tmpPath, finalPath)
         tempWritten = false
         const hash = createHash('sha256').update(payload.report_md).digest('hex').slice(0, 8)
-        const res = await runStore({
+        const res = await callStore({
           root: st.root,
           command: 'apply-report',
           plan: {
@@ -413,7 +439,7 @@ export function apply(ctx, pluginConfig = {}) {
       }
     }
     if (!success) {
-      await runStore({
+      await callStore({
         root: st.root,
         command: 'report-fail',
         plan: { harness_session: st.id, filename: st.traceFile, basis_seq: basisSeq, error: lastError },
@@ -431,14 +457,20 @@ export function apply(ctx, pluginConfig = {}) {
     st.reportRunning = false
     stats.activeJobs = Math.max(0, stats.activeJobs - 1)
     if (st.reportQueued && !disposed) {
+      const force = st.reportForceQueued === true
       st.reportQueued = false
-      maybeStartReport(st, true).catch(() => {})
+      st.reportForceQueued = false
+      maybeStartReport(st, true, { force }).catch(() => {})
     }
   }
 
-  function maybeStartReport(st, allow) {
+  function maybeStartReport(st, allow, opts = {}) {
+    const force = opts.force === true
     if (disposed || !allow || st.reportRunning) {
-      if (st.reportRunning) st.reportQueued = true
+      if (st.reportRunning) {
+        st.reportQueued = true
+        if (force) st.reportForceQueued = true
+      }
       return Promise.resolve()
     }
     if (String((st.config || {}).report || 'full') === 'off') return Promise.resolve()
@@ -449,7 +481,7 @@ export function apply(ctx, pluginConfig = {}) {
     const basis = sum.report_basis_seq
     const needs = status !== 'ok' || (basis !== null && basis !== undefined && substantive > Number(basis))
     if (!needs) return Promise.resolve()
-    if (status === 'failed' && st.lastReportAttemptSubstantive === substantive) return Promise.resolve()
+    if (status === 'failed' && st.lastReportAttemptSubstantive === substantive && !force) return Promise.resolve()
     return runReportJob(st)
   }
 
@@ -470,7 +502,7 @@ export function apply(ctx, pluginConfig = {}) {
     if (planInfo.deferredResume) return
     if (planInfo.notes.length === 0 && planInfo.facts.length === 0) return
     st.status = 'running'
-    const res = await runStore({ root, plan: planInfo.plan, python: config.python })
+    const res = await callStore({ root, plan: planInfo.plan, python: config.python })
     if (!res.ok) {
       if (res.code === 'E_MANUAL_TRACE') {
         const reason = res.message || '目标 Trace 已存在且不是由本插件生成，未覆盖'
@@ -712,6 +744,33 @@ export function apply(ctx, pluginConfig = {}) {
           }
         }
         send(200, { ok: true, queued, skipped, alreadyUpToDate: [] })
+        return
+      }
+      if (req.method === 'POST' && pathname === '/report-retry') {
+        let body = ''
+        for await (const chunk of req) { body += chunk; if (body.length > 16384) { send(413, { error: '请求体过大' }); return } }
+        let parsed = {}
+        try { parsed = body ? JSON.parse(body) : {} } catch { send(400, { error: '请求体 JSON 格式错误' }); return }
+        const sessionId = parsed && parsed.sessionId ? String(parsed.sessionId) : ''
+        const st = sessionId ? sessions.get(sessionId) : null
+        const fail = (code, message) => send(200, { ok: false, code, message })
+        if (!st || !st.session) { fail('E_NO_SESSION', '找不到这个会话的运行状态，无法重试报告'); return }
+        if (st.manualFallback) { fail('E_MANUAL_TRACE', '本会话已退回手工 trace，插件不接管'); return }
+        if (String((st.config || {}).report || 'full') === 'off') { fail('E_REPORT_OFF', '这一单的报告已关闭'); return }
+        const sum = st.lastSummary || {}
+        if (String(sum.scope || '') !== 'full' || !sum.report_requested) { fail('E_NO_REPORT_REQUEST', '这一单还没有请求过报告，无法重试'); return }
+        if (st.reportRunning) {
+          st.reportQueued = true
+          st.reportForceQueued = true
+          send(200, { ok: true, queued: true })
+          return
+        }
+        // 不等报告跑完：只把强制重跑排进后台任务，客户端照常轮询 trace 状态。
+        maybeStartReport(st, true, { force: true }).catch((err) => {
+          st.lastError = String((err && err.message) || err)
+          stats.lastError = st.lastError
+        })
+        send(200, { ok: true, queued: true })
         return
       }
       if (req.method === 'POST' && pathname === '/abort') {
