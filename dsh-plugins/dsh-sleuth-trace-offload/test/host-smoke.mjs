@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 import {
   buildPlan, extractRawNotes, validateNote, buildReportSnapshotText,
 } from '../lib/collector.js'
-import { runStore } from '../lib/store.js'
+import { runStore, pythonEnv } from '../lib/store.js'
 import { extractJsonObject, validateReportPayload, validateReportStyle } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
@@ -180,6 +180,46 @@ async function main() {
       assert.equal(res.ok, false)
       assert.equal(res.code, 'E_MANUAL_TRACE')
     } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('apply-report writes arrow/emoji panel fields under a GBK console env', async () => {
+    assert.equal(pythonEnv({ PYTHONIOENCODING: 'gbk', PATH: 'keep-me' }).PYTHONIOENCODING, 'utf-8')
+    assert.equal(pythonEnv({ PYTHONUTF8: '0', PATH: 'keep-me' }).PYTHONUTF8, '1')
+    assert.equal(pythonEnv({ PYTHONIOENCODING: 'gbk', PATH: 'keep-me' }).PATH, 'keep-me')
+    const root = await makeRoot()
+    const prevIo = process.env.PYTHONIOENCODING
+    const prevUtf8 = process.env.PYTHONUTF8
+    try {
+      process.env.PYTHONIOENCODING = 'gbk'
+      process.env.PYTHONUTF8 = '0'
+      const events = [assistant(1, 1000, 'n1', [HIT])]
+      const info = buildPlan({ sessionId: 'session-gbk', events, options: { nowMs: 1100 } })
+      const r = await runStore({ root, plan: info.plan })
+      assert.ok(r.ok)
+      const rep = await runStore({ root, command: 'apply-report', plan: {
+        harness_session: 'session-gbk', filename: r.filename,
+        report_update: {
+          report_file: r.filename.replace('.yaml', '.report.md'),
+          panel_fields: {
+            incident_env: { note: 'prefill ↔ decode 双向 🚀' },
+            incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [],
+          },
+          basis_seq: 1, basis_version: 'v1', report_event_id: 'report:1:gbk',
+        },
+      } })
+      assert.equal(rep.ok, true, JSON.stringify(rep))
+      assert.equal(rep.report_status, 'ok')
+      const doc = await readFile(r.path, 'utf8')
+      assert.match(doc, /prefill ↔ decode 双向 🚀/)
+      assert.match(doc, /report_status: ok/)
+      assert.match(doc, /kind: report_revision/)
+    } finally {
+      if (prevIo === undefined) delete process.env.PYTHONIOENCODING
+      else process.env.PYTHONIOENCODING = prevIo
+      if (prevUtf8 === undefined) delete process.env.PYTHONUTF8
+      else process.env.PYTHONUTF8 = prevUtf8
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   await test('report JSON parsing, validation and lint-less payload checks', async () => {
