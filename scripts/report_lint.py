@@ -16,9 +16,11 @@
      当前状态与下一步 / 修订记录）；源码分析、机制图、后续整理建议、附录有内容才写，
      不写不报错，写了就不能是空壳
   ② TL;DR 是摘要不是正文（非空、行数有界）
-  ③ mermaid 代码块成对闭合，且带语义配色（classDef）——图不配色等于退化成方框堆
-  ④ 报告点名的 traces/ 证据路径真实存在（证据落盘纪律的机器面）
-  ⑤ 报告写了后续整理建议节时，trace 必须有 sediment_candidates（两侧同源，不许写两套）
+  ③ mermaid 代码块成对闭合，图型为 flowchart 或 sequenceDiagram，图后紧跟「图注：……」；
+     flowchart 带 classDef 与 class 语义配色
+  ④ 证据链有日志材料时至少有一块可复制命令的代码围栏；本轮无日志材料时写明
+  ⑤ 报告点名的 traces/ 证据路径真实存在（证据落盘纪律的机器面）
+  ⑥ 报告写了后续整理建议节时，trace 必须有 sediment_candidates（两侧同源，不许写两套）
 
 退出码：0 通过；1 有失败项；2 用法/文件问题。
 """
@@ -145,22 +147,48 @@ def main() -> int:
         else:
             ok(f"TL;DR 是摘要（{len(lines)} 行）")
 
-    # ③ mermaid 成对 + 语义配色
+    # ③ mermaid 成对 + 图型、语义配色与图注
     fences = re.findall(r"```mermaid\b", text)
     total_fences = len(re.findall(r"^```", text, re.M))
     if fences:
+        before = len(failures)
         if total_fences % 2 != 0:
             failures.append(f"代码块围栏不配对（共 {total_fences} 个 ```）——mermaid 块可能没闭合")
-        blocks = re.findall(r"```mermaid\b(.*?)```", text, re.S)
-        plain = [i + 1 for i, b in enumerate(blocks) if "classDef" not in b]
-        if plain:
-            failures.append("mermaid 图未定义语义配色（缺 classDef）：第 " + "、".join(map(str, plain)) + " 张")
-        else:
-            ok(f"mermaid 图 {len(blocks)} 张，均成对闭合且带 classDef")
+        blocks = list(re.finditer(r"```mermaid\b([\s\S]*?)```", text))
+        if len(blocks) != len(fences):
+            failures.append("mermaid 代码块围栏不配对，无法完整检查")
+        for i, m in enumerate(blocks, 1):
+            body = m.group(1)
+            kind = re.search(r"(?m)^\s*(flowchart|sequenceDiagram)\b", body)
+            if kind is None:
+                failures.append(f"Mermaid 图 {i} 缺少 flowchart 或 sequenceDiagram 图型")
+            elif kind.group(1) == "flowchart":
+                missing = []
+                if not re.search(r"\bclassDef\s+", body):
+                    missing.append("classDef")
+                if not re.search(r"\bclass\s+", body):
+                    missing.append("class")
+                if missing:
+                    failures.append(f"Mermaid 图 {i}（flowchart）缺少 {' 与 '.join(missing)} 语义配色")
+            if not re.match(r"\s*图注[：:]", text[m.end():]):
+                failures.append(f"Mermaid 图 {i} 后缺少紧跟的「图注：」说明")
+        if len(failures) == before:
+            ok(f"mermaid 图 {len(blocks)} 张，图型、配色与图注均合规")
     else:
         ok("无 mermaid 图（配置层问题可无图）")
 
-    # ④ 报告点名的 traces/ 证据路径必须真实存在
+    # ④ 证据链：有日志材料时要有一块可复制命令，无日志材料时写明
+    evidence = find_section(sections, "证据链")
+    if evidence is not None:
+        body = evidence[1]
+        if not re.search(r"```(?:bash|sh|shell|console)\b", body) and not re.search(
+            r"无日志材料|没有日志材料", body
+        ):
+            failures.append("证据链缺少可复制的 ```bash 命令块，也没有说明本轮无日志材料")
+        else:
+            ok("证据链有可复制命令块或已说明本轮无日志材料")
+
+    # ⑤ 报告点名的 traces/ 证据路径必须真实存在
     #
     # `traces/` 是**锚主检出**的运行时件（同一克隆的所有 worktree 共读共写，见
     # `scripts/exec_log_path.py` 的 `main_checkout`）：在 worktree 里跑本脚本时，
@@ -184,7 +212,7 @@ def main() -> int:
     else:
         ok(f"点名的 traces/ 路径都存在（{len(named)} 条）")
 
-    # ⑤ 后续整理建议与 trace 的 sediment_candidates 同源
+    # ⑥ 后续整理建议与 trace 的 sediment_candidates 同源
     if find_section(sections, "后续整理建议") is not None:
         if args.trace:
             trace_path = Path(args.trace)

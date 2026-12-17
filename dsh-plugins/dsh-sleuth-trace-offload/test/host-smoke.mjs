@@ -11,7 +11,7 @@ import {
   buildPlan, extractRawNotes, validateNote, buildReportSnapshotText,
 } from '../lib/collector.js'
 import { runStore, pythonEnv } from '../lib/store.js'
-import { extractJsonObject, validateReportPayload, validateReportStyle } from '../lib/report.js'
+import { extractJsonObject, validateReportPayload } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
 import { buildMainBypassContext } from '../lib/sleuth-contract.js'
@@ -222,31 +222,11 @@ async function main() {
     }
   })
 
-  await test('report JSON parsing, validation and lint-less payload checks', async () => {
+  await test('report JSON parsing and payload validation', async () => {
     const raw = '```json\n' + JSON.stringify({ report_md: '## 0 基本信息\n' + 'x'.repeat(300), panel_fields: { incident_env: 'e', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] } }) + '\n```'
     const parsed = extractJsonObject(raw)
     assert.equal(validateReportPayload(parsed).ok, true)
     assert.equal(validateReportPayload({ report_md: 'short' }).ok, false)
-    const goodMd = '## 3 证据链\n```bash\necho ok\n```\n证据' + 'x'.repeat(120) + '\n\n## 5 机制图\n```mermaid\nflowchart TD\n  A["问题"] --> B["结论"]\n  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D\n  class A prob\n```\n图注：因果顺序。'
-    assert.equal(validateReportStyle(goodMd).ok, true)
-    assert.equal(validateReportStyle('## 5 机制图\n```\nA --> B\n```').ok, false)
-  })
-
-  await test('TL;DR over 600 chars passes style check when it has at most 6 non-empty lines', async () => {
-    const sentence = '这一行写当前判断与关键证据，下一步与未验证边界写清楚，机制和细节移到后面的小节。'
-    const tldr = Array.from({ length: 6 }, (_, i) => `第 ${i + 1} 行：${sentence.repeat(3)}`).join('\n').slice(0, 650)
-    assert.equal(tldr.length, 650)
-    const styleMd = (body) => [
-      '## 3 证据链', '```bash', 'echo ok', '```', '证据' + 'x'.repeat(120),
-      '', '## 1 TL;DR', body,
-      '', '## 5 机制图', '```mermaid', 'flowchart TD', '  A["问题"] --> B["结论"]',
-      '  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D', '  class A prob', '```', '图注：因果顺序。',
-    ].join('\n')
-    assert.equal(validateReportStyle(styleMd(tldr)).ok, true)
-    const sevenLines = Array.from({ length: 7 }, (_, i) => `第 ${i + 1} 行：结论`).join('\n')
-    const style = validateReportStyle(styleMd(sevenLines))
-    assert.equal(style.ok, false)
-    assert.ok(style.errors.some((e) => e.includes('TL;DR 有 7 行非空内容')))
   })
 
   // Panel read compatibility via the real copilot state script.

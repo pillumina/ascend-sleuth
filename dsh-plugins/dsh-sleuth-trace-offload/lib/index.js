@@ -17,7 +17,7 @@ import {
 } from './sleuth-contract.js'
 import { buildPlan, buildReportSnapshotText, extractRawNotes, validateNote } from './collector.js'
 import { runStore, runReportLint, resolvePython } from './store.js'
-import { buildReportPrompt, extractJsonObject, validateReportPayload, validateReportStyle, reportTempName } from './report.js'
+import { buildReportPrompt, extractJsonObject, validateReportPayload, reportTempName } from './report.js'
 
 export const name = 'dsh-sleuth-trace-offload'
 export const inject = []
@@ -310,8 +310,6 @@ export function apply(ctx, pluginConfig = {}) {
         const payload = typeof raw === 'string' ? extractJsonObject(raw) : raw
         const val = validateReportPayload(payload)
         if (!val.ok) throw new Error(`报告输出不合法：${val.errors.join('；')}`)
-        const styleCheck = validateReportStyle(payload.report_md)
-        if (!styleCheck.ok) throw new Error(`报告版式检查失败：${styleCheck.errors.join('；')}`)
         await mkdir(join(st.root, 'traces'), { recursive: true })
         await writeFile(tmpPath, payload.report_md, 'utf8')
         tempWritten = true
