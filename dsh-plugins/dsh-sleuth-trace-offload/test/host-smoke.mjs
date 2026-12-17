@@ -1033,6 +1033,224 @@ flowchart TD
     await scenario({ webServer: false, fail: true })
   })
 
+  await test('report-start failure retries once and lands running when the retry succeeds', async () => {
+    const root = await makeRoot()
+    try {
+      const reportJson = JSON.stringify({
+        report_md: '## 0 基本信息\n最后更新：2026-12-17\n' + 'x'.repeat(260),
+        panel_fields: { incident_env: 'A2', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+      })
+      const { ctx, handlers } = makeFakeCtx({ webServer: false })
+      let startCalls = 0
+      let release
+      const gate = new Promise((resolve) => { release = resolve })
+      let entered = false
+      apply(ctx, {
+        repo: root,
+        runStore: async (args) => {
+          if (args.command === 'report-start') {
+            startCalls += 1
+            if (startCalls === 1) return { ok: false, code: 'E_LOCK_TIMEOUT', message: 'trace write lock timeout' }
+          }
+          return await runStore(args)
+        },
+        reportModel: async () => { entered = true; await gate; return reportJson },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const sessionId = 'session-start-retry'
+      const session = makeFakeSession(root, sessionId)
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      const findTrace = async (re) => {
+        for (let i = 0; i < 200; i++) {
+          const files = await readdir(join(root, 'traces'))
+          for (const f of files) {
+            if (!f.endsWith('.yaml') || f.startsWith('.')) continue
+            const text = await readFile(join(root, 'traces', f), 'utf8')
+            if (text.includes(`harness_session: ${sessionId}`) && re.test(text)) return text
+          }
+          await new Promise((r) => setTimeout(r, 30))
+        }
+        return ''
+      }
+      await send(user(1, 1000, '/diagnose HCCL 报错'))
+      await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: [], scope: 'full' }]))
+      await send(assistant(3, 1150, 'n2', [HIT]))
+      await send({ seq: 4, time: 1200, type: 'turn/end', data: {} })
+      const stopping = handlers['agent/turn-stopping'][0]({ agent: { session } })
+      const runningText = await findTrace(/report_status: '?running/)
+      assert.match(runningText, /report_status: '?running/)
+      assert.match(runningText, /report_started_at: '?\d{4}-/)
+      assert.equal(startCalls, 2, 'the first failed report-start must be retried exactly once')
+      for (let i = 0; i < 200 && !entered; i++) await new Promise((r) => setTimeout(r, 10))
+      assert.equal(entered, true)
+      release()
+      await stopping
+      assert.match(await findTrace(/report_status: ok/), /report_status: ok/)
+      assert.doesNotMatch(runningText, /report_error: report-start/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('report-start failure is written to the trace and report generation still completes', async () => {
+    const root = await makeRoot()
+    try {
+      const reportJson = JSON.stringify({
+        report_md: '## 0 基本信息\n最后更新：2026-12-17\n' + 'x'.repeat(260),
+        panel_fields: { incident_env: 'A2', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+      })
+      const { ctx, handlers, routes } = makeFakeCtx({ webServer: true })
+      let startCalls = 0
+      let release
+      const gate = new Promise((resolve) => { release = resolve })
+      apply(ctx, {
+        repo: root,
+        runStore: async (args) => {
+          if (args.command === 'report-start') {
+            startCalls += 1
+            return { ok: false, code: 'E_NOT_FOUND', message: '未找到目标 Trace' }
+          }
+          return await runStore(args)
+        },
+        reportModel: async () => { await gate; return reportJson },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const sessionId = 'session-start-dead'
+      const session = makeFakeSession(root, sessionId)
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      const findTrace = async (re) => {
+        for (let i = 0; i < 200; i++) {
+          const files = await readdir(join(root, 'traces'))
+          for (const f of files) {
+            if (!f.endsWith('.yaml') || f.startsWith('.')) continue
+            const text = await readFile(join(root, 'traces', f), 'utf8')
+            if (text.includes(`harness_session: ${sessionId}`) && re.test(text)) return text
+          }
+          await new Promise((r) => setTimeout(r, 30))
+        }
+        return ''
+      }
+      await send(user(1, 1000, '/diagnose HCCL 报错'))
+      await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: [], scope: 'full' }]))
+      await send(assistant(3, 1150, 'n2', [HIT]))
+      await send({ seq: 4, time: 1200, type: 'turn/end', data: {} })
+      await handlers['agent/turn-stopping'][0]({ agent: { session } })
+      const failedText = await findTrace(/report_status: ['"]?failed/)
+      assert.match(failedText, /report_status: ['"]?failed/)
+      assert.match(failedText, /report_error: ['"]?report-start: E_NOT_FOUND/)
+      assert.equal(startCalls, 2, 'report-start must be attempted twice before failing visibly')
+      const missing = await callOffloadRoute(routes, 'POST', '/report-retry', JSON.stringify({ sessionId: 'session-nope' }))
+      assert.equal(missing.ok, false)
+      assert.equal(missing.code, 'E_NO_SESSION')
+      release()
+      const okText = await findTrace(/report_status: ok/)
+      assert.match(okText, /report_status: ok/)
+      assert.match(okText, /report_error: ['"]{2}/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('report-retry endpoint forces a new report after a failed report job', async () => {
+    const root = await makeRoot()
+    try {
+      const reportJson = JSON.stringify({
+        report_md: '## 0 基本信息\n最后更新：2026-12-17\n' + 'x'.repeat(260),
+        panel_fields: { incident_env: 'A2', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+      })
+      const { ctx, handlers, routes } = makeFakeCtx({ webServer: true })
+      let modelCalls = 0
+      let failModel = true
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => {
+          modelCalls += 1
+          if (failModel) throw new Error('model unavailable')
+          return reportJson
+        },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const sessionId = 'session-retry'
+      const session = makeFakeSession(root, sessionId)
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      const findTrace = async (re) => {
+        for (let i = 0; i < 200; i++) {
+          const files = await readdir(join(root, 'traces'))
+          for (const f of files) {
+            if (!f.endsWith('.yaml') || f.startsWith('.')) continue
+            const text = await readFile(join(root, 'traces', f), 'utf8')
+            if (text.includes(`harness_session: ${sessionId}`) && re.test(text)) return text
+          }
+          await new Promise((r) => setTimeout(r, 30))
+        }
+        return ''
+      }
+      await send(user(1, 1000, '/diagnose HCCL 报错'))
+      await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: [], scope: 'full' }]))
+      await send(assistant(3, 1150, 'n2', [HIT]))
+      await send({ seq: 4, time: 1200, type: 'turn/end', data: {} })
+      await handlers['agent/turn-stopping'][0]({ agent: { session } })
+      const failedText = await findTrace(/report_status: ['"]?failed/)
+      assert.match(failedText, /report_error: model unavailable/)
+      const callsWhenFailed = modelCalls
+      failModel = false
+      const retried = await callOffloadRoute(routes, 'POST', '/report-retry', JSON.stringify({ sessionId }))
+      assert.equal(retried.ok, true)
+      const okText = await findTrace(/report_status: ok/)
+      assert.match(okText, /report_status: ok/)
+      assert.equal(modelCalls, callsWhenFailed + 1, 'forced retry runs the report model again after failure')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('plugin integration: receipt-lost trace_note lands in the trace after turn/end', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, handlers } = makeFakeCtx({ webServer: false })
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => { throw new Error('report must not run without report: true') },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const sessionId = 'session-lost-int'
+      const session = makeFakeSession(root, sessionId, { autoReceipts: false })
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      const traceText = async () => {
+        const files = (await readdir(join(root, 'traces'))).filter((f) => f.endsWith('.yaml') && !f.startsWith('.'))
+        let text = ''
+        for (const f of files) text += await readFile(join(root, 'traces', f), 'utf8')
+        return text
+      }
+      await send(user(1, 1000, '/diagnose HCCL 报错'))
+      await send(assistant(2, 1100, 'lost-int', [{ step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: [], scope: 'full' }]))
+      // 回合还没结束：无回执的调用保持 pending，不写进 trace。
+      await new Promise((r) => setTimeout(r, 120))
+      const before = await traceText()
+      assert.doesNotMatch(before, /action: triage/)
+      assert.doesNotMatch(before, /missing_note_receipt/)
+      await send({ seq: 3, time: 1200, type: 'turn/end', data: {} })
+      let text = ''
+      for (let i = 0; i < 120 && !/missing_note_receipt/.test(text); i++) {
+        await new Promise((r) => setTimeout(r, 30))
+        text = await traceText()
+      }
+      assert.match(text, /action: triage/)
+      assert.match(text, /missing_note_receipt/)
+      assert.match(text, /note_id: lost-int:0/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   await test('plugin integration: lightweight report off skips report model and marks trace', async () => {
     const root = await makeRoot()
     try {
