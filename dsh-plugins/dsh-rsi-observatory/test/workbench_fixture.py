@@ -196,6 +196,12 @@ def build(target):
     trace = target / "traces" / "smoke-trace.yaml"
     trace.parent.mkdir(parents=True, exist_ok=True)
     trace.write_text(TRACE, encoding="utf-8")
+    for index in range(2, 12):
+        text = TRACE.replace("title: 冒烟诊断记录", "title: 冒烟诊断记录 " + str(index))
+        if index == 11:
+            text += "\n- action: attribution\n  component: quickly_check\n  attribution_kind: execution\n  evidence: 未核对候选证据\n"
+        (trace.parent / ("smoke-trace-" + str(index).zfill(2) + ".yaml")).write_text(
+            text, encoding="utf-8")
     git(target, "init", "-q")
     git(target, "config", "user.email", "smoke@example.com")
     git(target, "config", "user.name", "Smoke")

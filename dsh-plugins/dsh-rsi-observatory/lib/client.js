@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.25.0'
+    const PLUGIN_VERSION = '0.26.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
 
     const PAGE_SIZE = 10
     const HISTORY_PAGE_SIZE = 2
+    const TRACE_PAGE_SIZE = 5
 
     const DECISION_LABEL = {
       accept: '通过', reject: '拒绝', insufficient: '证据不足',
@@ -574,6 +575,9 @@ window.__ModuleLoader__.load({
     function usePager(items, size) {
       const [page, setPage] = React.useState(0)
       const sliced = pageSlice(items, page, size)
+      React.useEffect(function () {
+        if (page !== sliced.page) setPage(sliced.page)
+      }, [page, sliced.page, items, size])
       return { items: sliced.items, page: sliced.page, pages: sliced.pages, total: sliced.total, setPage: setPage }
     }
 
@@ -967,6 +971,7 @@ window.__ModuleLoader__.load({
       })
       const [draftBooted, setDraftBooted] = React.useState(Boolean(boot) || Boolean(props.initialDraft))
       const [seedFiles, setSeedFiles] = React.useState([])
+      const [seedFilesReady, setSeedFilesReady] = React.useState(false)
       const [seedFile, setSeedFile] = React.useState('')
       const [seedBusy, setSeedBusy] = React.useState(false)
       const [effective, setEffective] = React.useState(null)
@@ -1004,6 +1009,7 @@ window.__ModuleLoader__.load({
         if (!boot || !draft || !draft.target || !draft.component) return undefined
         let alive = true
         setEffectiveError('')
+        setSeedFilesReady(false)
         // 种子文件与本次实际参数合成一次调用。
         props.prep('explore-state', { draft: draft }).then(function (data) {
           if (!alive) return
@@ -1012,6 +1018,7 @@ window.__ModuleLoader__.load({
             return
           }
           setSeedFiles(data.seedFiles || [])
+          setSeedFilesReady(true)
           const effective = data.effective || null
           if (effective && effective.ok === false) setEffectiveError(errorText(effective))
           else setEffective(effective)
@@ -1024,7 +1031,10 @@ window.__ModuleLoader__.load({
 
       function update(key, value) {
         setDraft(function (current) {
-          return Object.assign({}, current, { [key]: value })
+          const next = Object.assign({}, current, { [key]: value })
+          if (current.attribution && (key === 'target' || key === 'component')
+            && value !== current[key]) next.seed = {}
+          return next
         })
       }
 
@@ -1142,6 +1152,18 @@ window.__ModuleLoader__.load({
       const currentLoop = (boot.loops || []).find(function (item) { return item.id === draft.loop }) || {}
       const params = (effective && effective.params) || {}
       const budget = (effective && effective.budget) || {}
+      const attribution = draft && draft.attribution
+      const allowedSeedFiles = (seedFiles || []).filter(function (item) { return item.allowed })
+      let attributionSeedHint = ''
+      if (attribution && seedFilesReady && !(draft.seed && draft.seed.text) && !seedBusy) {
+        if (!allowedSeedFiles.length) {
+          attributionSeedHint = '没有找到该区域可读取的初始版本；请检查区域文件或手动填写初始版本。'
+        } else if (allowedSeedFiles.length > 1) {
+          attributionSeedHint = '该区域有多个可用初始版本，请在「初始版本」列表中选择；不会自动套用其他文件。'
+        } else {
+          attributionSeedHint = '请在「初始版本」列表中选择该区域的文件。'
+        }
+      }
       return h('div', null,
         h('div', { class: 'rsi-subtabs', role: 'tablist', 'aria-label': '探索实验分区' },
           h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'new' ? 'true' : 'false', onClick: function () { setView('new') } }, '新建实验'),
@@ -1168,6 +1190,17 @@ window.__ModuleLoader__.load({
             })
             : h('div', { class: 'rsi-grid' },
               h('div', null,
+                attribution ? h('div', { class: 'rsi-banner' },
+                  h('div', null,
+                    h('strong', null, '来自归因建议'),
+                    h('div', { class: 'rsi-meta' },
+                      '归因 ' + shortId(attribution.id, 16)
+                      + ' · 快照 ' + shortId(attribution.snapshotId, 12)
+                      + ' · 来源 ' + dash(attribution.sourceId)),
+                    h('p', { class: 'rsi-hint' },
+                      '目标与修改范围已按建议定位；Trace 只作归因证据，不会自动加入评估样本。请确认样本与预算；搜索得分不能替代独立验证。'),
+                    attributionSeedHint
+                      ? h('p', { class: 'rsi-hint', role: 'alert' }, attributionSeedHint) : null)) : null,
                 h('div', { class: 'rsi-card' },
                   h('h3', { class: 'rsi-h3' }, '新建探索实验'),
                   h('div', { class: 'rsi-form-grid' },
@@ -1180,6 +1213,7 @@ window.__ModuleLoader__.load({
                     h(Field, { label: '优化对象', tip: '是什么：这次改哪一类对象。\n作用：决定可选的修改范围和评估方式。\n修改影响：换对象后区域、样本和算法都会重新过滤。' },
                       h('select', {
                         class: 'rsi-select', value: draft.target, 'aria-label': '优化对象',
+                        disabled: Boolean(draft.attribution),
                         onChange: function (event) { update('target', event.target.value); update('component', '') },
                       }, (boot.targets || []).map(function (item) {
                         return h('option', { key: item.id, value: item.id }, targetLabel(item.id))
@@ -1187,6 +1221,7 @@ window.__ModuleLoader__.load({
                     h(Field, { label: '修改范围', tip: '是什么：仓库里允许改动的区域。\n作用：决定种子文件、候选正文和验证目标文件。\n修改影响：换区域后原来的种子与样本可能不再适用。' },
                       h('select', {
                         class: 'rsi-select', value: draft.component, 'aria-label': '修改范围',
+                        disabled: Boolean(draft.attribution),
                         onChange: function (event) { update('component', event.target.value) },
                       }, h('option', { value: '' }, '请选择'),
                         (boot.regions || []).filter(function (item) {
@@ -1661,6 +1696,52 @@ window.__ModuleLoader__.load({
       return parts.join(' · ') || '版本信息未记录'
     }
 
+    function attributionExploreDraft(result, region) {
+      const explanation = (region && region.explanation) || {}
+      const problem = asText(explanation.problem) || asText(region && region.description)
+      const suggestion = asText(explanation.suggestion) || asText(region && region.change)
+      const expected = asText(explanation.expectedBenefit)
+      const goal = [
+        problem ? '问题：' + problem : '',
+        suggestion ? '建议：' + suggestion : '',
+        expected ? '预期影响：' + expected + '（未验证）' : '',
+      ].filter(Boolean).join('\n')
+      return {
+        attribution: {
+          id: asText(result && result.id),
+          snapshotId: asText(result && result.snapshotId),
+          sourceId: asText(result && result.sourceId),
+        },
+        target: asText(region && region.target_kind),
+        component: asText(region && region.region),
+        goal: goal,
+      }
+    }
+
+    function validateAttributionSuggestion(result, region, boot) {
+      if (!result || !asText(result.id) || !asText(result.snapshotId) || !asText(result.sourceId)) {
+        return '归因结果缺少来源标识，不能创建探索实验；请刷新历史结果后重新确认。'
+      }
+      if (!region || !asText(region.region) || !asText(region.target_kind)) {
+        return '归因建议缺少目标或修改范围，不能创建探索实验。'
+      }
+      if (!boot) {
+        return '准备数据不可用，无法确认归因建议的目标与修改范围；请先刷新准备数据。'
+      }
+      const targets = (boot.targets || []).map(function (item) { return item.id })
+      if (targets.indexOf(region.target_kind) < 0) {
+        return '目标对象不可用：' + asText(region.target_kind) + '；请检查配置后重试。'
+      }
+      const regions = (boot.regions || []).filter(function (item) {
+        return item.targetKind === region.target_kind
+      })
+      if (!regions.some(function (item) { return item.id === region.region })) {
+        return '修改范围不可用：' + asText(region.region)
+          + ' 不属于目标 ' + asText(region.target_kind) + '；请检查配置后重试。'
+      }
+      return ''
+    }
+
     function TraceEvidence(props) {
       const [data, setData] = React.useState(null)
       const [error, setError] = React.useState('')
@@ -1741,7 +1822,8 @@ window.__ModuleLoader__.load({
             explanation.uncertainty ? h('p', { class: 'rsi-hint' }, '还不能确定：' + explanation.uncertainty) : null,
             h('dl', { class: 'rsi-kv' },
               h('dt', null, '区域'), h('dd', null, dash(region.region)),
-              h('dt', null, '文件/范围'), h('dd', null, (region.paths || []).join('、') || '未记录'),
+              h('dt', null, '文件/范围'), h('dd', null,
+                ((region.paths || region.files || []).join('、')) || '未记录'),
               h('dt', null, '完整修改建议'), h('dd', null, dash(region.change)),
               h('dt', null, '引文'), h('dd', null, h(CitationLine, { verification: region.citationVerification }))),
             region.citationVerification && (region.citationVerification.checks || []).length
@@ -1766,7 +1848,15 @@ window.__ModuleLoader__.load({
                   return h('li', { key: idx },
                     h('span', { class: 'rsi-meta' }, dash(item.traceId) + ' · ' + (item.hard ? '硬证据' : '线索') + '：'),
                     ' ' + dash(item.evidence))
-                }))) : null)
+                }))) : null,
+            h('div', { class: 'rsi-row', style: { marginTop: '10px' } },
+              h('button', {
+                class: 'rsi-btn rsi-primary', type: 'button',
+                onClick: function () {
+                  if (props.onUseSuggestion) props.onUseSuggestion(result, region)
+                },
+              }, '按建议创建探索实验'),
+              h('span', { class: 'rsi-hint' }, 'Trace 只作归因证据，不会自动加入评估样本。')))
         })) : h(Empty, { text: '这次归因没有可修改区域；结果里写了缺什么证据。' }))
     }
 
@@ -1781,6 +1871,11 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState('')
       const [loading, setLoading] = React.useState(true)
       const [focusId, setFocusId] = React.useState('')
+      const [traceNotice, setTraceNotice] = React.useState('')
+      const selectedRef = React.useMemo(function () { return { current: [] } }, [])
+      const suggestionGeneration = React.useMemo(function () { return { seq: 0 } }, [])
+      const traceRequest = React.useMemo(function () { return { seq: 0 } }, [])
+      selectedRef.current = selected
       const currentSha = {}
       for (const trace of traces) {
         if (trace && trace.id) currentSha[trace.id] = trace.sha256 || ''
@@ -1791,6 +1886,7 @@ window.__ModuleLoader__.load({
         return 0
       })
       const historyPager = usePager(orderedResults, HISTORY_PAGE_SIZE)
+      const tracePager = usePager(traces, TRACE_PAGE_SIZE)
 
       React.useEffect(function () {
         if (props.initialResult && props.initialResult.id) {
@@ -1800,13 +1896,56 @@ window.__ModuleLoader__.load({
       }, [props.initialResult])
 
       function loadTraces() {
+        const seq = traceRequest.seq + 1
+        traceRequest.seq = seq
         setLoading(true)
+        setError('')
         props.prep('traces', {}).then(function (data) {
+          if (traceRequest.seq !== seq) return
           if (!data || data.ok === false) throw new Error(errorText(data, 'Trace 列表读取失败'))
-          setTraces(data.traces || [])
+          const next = data.traces || []
+          setTraces(next)
           setTraceErrors(data.errors || [])
-        }).catch(function (failure) { setError(String(failure.message || failure)) })
-          .finally(function () { setLoading(false) })
+          const byId = {}
+          for (const item of next) byId[item.id] = item
+          const kept = []
+          const removed = []
+          const changed = []
+          for (const pick of selectedRef.current) {
+            const now = byId[pick.id]
+            if (!now) {
+              removed.push(pick.id)
+              continue
+            }
+            if (asText(now.sha256) !== asText(pick.sha256)) {
+              changed.push(pick.id)
+              continue
+            }
+            kept.push({ id: pick.id, sha256: asText(now.sha256) })
+          }
+          setSelected(kept)
+          if (removed.length || changed.length) {
+            const parts = []
+            if (removed.length) {
+              parts.push('已删除的 Trace：' + removed.map(function (id) {
+                return shortId(id, 16)
+              }).join('、'))
+            }
+            if (changed.length) {
+              parts.push('摘要变化的 Trace：' + changed.map(function (id) {
+                return shortId(id, 16)
+              }).join('、'))
+            }
+            setTraceNotice('刷新后已取消选择：' + parts.join('；')
+              + '。请重新确认版本后再勾选。')
+          } else {
+            setTraceNotice('')
+          }
+        }).catch(function (failure) {
+          if (traceRequest.seq === seq) setError(String(failure.message || failure))
+        }).finally(function () {
+          if (traceRequest.seq === seq) setLoading(false)
+        })
       }
 
       function loadHistory() {
@@ -1818,19 +1957,64 @@ window.__ModuleLoader__.load({
 
       React.useEffect(function () { loadTraces(); loadHistory() }, [])
 
-      function toggle(id) {
+      function toggle(trace) {
+        const id = trace.id
         setSelected(function (current) {
           const next = current.slice()
-          const index = next.indexOf(id)
+          const index = next.findIndex(function (item) { return item.id === id })
           if (index >= 0) next.splice(index, 1)
-          else next.push(id)
+          else next.push({ id: id, sha256: asText(trace.sha256) })
           return next
         })
       }
 
+      async function openSuggestion(result, region) {
+        if (!props.onOpenExplore) {
+          setError('当前页面没有探索实验入口，不能按建议创建探索实验。')
+          return
+        }
+        const known = (history.results || []).find(function (item) {
+          return item && item.id === result.id
+        })
+        if (!known || known.snapshotId !== result.snapshotId
+          || known.sourceId !== result.sourceId) {
+          setError('归因结果已失效或来源不匹配，不能创建探索实验；请刷新归因历史后重新确认。')
+          return
+        }
+        if (!(result.regions || []).some(function (item) {
+          return item && item.region === region.region
+            && item.target_kind === region.target_kind
+        })) {
+          setError('归因结果不再包含这个修改范围；请刷新归因历史后重新确认。')
+          return
+        }
+        setError('')
+        const generation = suggestionGeneration.seq + 1
+        suggestionGeneration.seq = generation
+        try {
+          const failure = await props.onOpenExplore(result, region)
+          if (suggestionGeneration.seq !== generation) return
+          if (failure) setError(String(failure))
+        } catch (failure) {
+          if (suggestionGeneration.seq === generation) {
+            setError(String(failure.message || failure))
+          }
+        }
+      }
+
       function createTask() {
-        const chosen = traces.filter(function (item) { return selected.indexOf(item.id) >= 0 })
-          .map(function (item) { return { id: item.id, sha256: item.sha256 } })
+        const byId = {}
+        for (const trace of traces) byId[trace.id] = trace
+        const stale = selected.find(function (pick) {
+          return !byId[pick.id] || asText(byId[pick.id].sha256) !== asText(pick.sha256)
+        })
+        if (stale) {
+          setError('已选 Trace 已删除或版本变化，请刷新 Trace 列表后重新确认。')
+          return
+        }
+        const chosen = selected.map(function (item) {
+          return { id: item.id, sha256: asText(item.sha256) }
+        })
         if (!chosen.length) {
           setError('至少选择一条 Trace。')
           return
@@ -1875,11 +2059,12 @@ window.__ModuleLoader__.load({
               h('th', { scope: 'col' }, 'Trace 短名 / ID'),
               h('th', { scope: 'col' }, '来源与环境'),
               h('th', { scope: 'col' }, '已记录归因'))),
-            h('tbody', null, traces.map(function (item) {
+            h('tbody', null, tracePager.items.map(function (item) {
               return h('tr', { key: item.id },
                 h('td', null, h('input', {
-                  type: 'checkbox', checked: selected.indexOf(item.id) >= 0,
-                  onChange: function () { toggle(item.id) },
+                  type: 'checkbox', disabled: loading,
+                  checked: selected.some(function (pick) { return pick.id === item.id }),
+                  onChange: function () { toggle(item) },
                 })),
                 h('td', null,
                   h('strong', null, item.title || '(无摘要)'),
@@ -1899,10 +2084,20 @@ window.__ModuleLoader__.load({
                         + dash(item.reportBasisVersion)) : null)),
                 h('td', null, String(item.recordedAttributions || 0) + ' 条'))
             }))) : (!loading ? h(Empty, { text: '没有可读的 Trace。' }) : null),
+          traces.length ? h(Paginator, {
+            page: tracePager.page, pages: tracePager.pages, total: tracePager.total,
+            setPage: tracePager.setPage,
+          }) : null,
+          traceNotice ? h('p', { class: 'rsi-hint', role: 'status' }, traceNotice) : null,
           h('div', { class: 'rsi-row', style: { marginTop: '10px' } },
+            h('button', {
+              class: 'rsi-btn', type: 'button', disabled: loading,
+              onClick: loadTraces,
+            }, loading ? '正在刷新…' : '刷新 Trace'),
             h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: !selected.length || busy === 'task', onClick: createTask },
               busy === 'task' ? '正在生成…' : '生成归因任务'),
-            h('span', { class: 'rsi-hint' }, '已选 ' + String(selected.length) + ' 条')),
+            h('span', { class: 'rsi-hint' },
+              '已选 ' + String(selected.length) + ' 条（全部页面）')),
           notice ? h(Notice, { text: notice }) : null,
           task ? h('div', null,
             h(AgentAction, { instruction: task.instruction, root: props.source && props.source.base ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : '' }),
@@ -1924,6 +2119,7 @@ window.__ModuleLoader__.load({
               historyPager.items.map(function (item) {
                 return h(AttributionResult, {
                   key: item.id, result: item, prep: props.prep, currentSha: currentSha,
+                  onUseSuggestion: openSuggestion,
                 })
               }),
               h(Paginator, { page: historyPager.page, pages: historyPager.pages, total: historyPager.total, setPage: historyPager.setPage }))
@@ -4108,6 +4304,7 @@ window.__ModuleLoader__.load({
       const [validationEventId, setValidationEventId] = React.useState('')
       const [attributionFocus, setAttributionFocus] = React.useState(null)
       const rpc = React.useMemo(function () { return makeRpc() }, [])
+      const attributionExploreGeneration = React.useMemo(function () { return { seq: 0 } }, [])
 
       function prep(action, payload, refresh) {
         return rpc('rsi-prep', {
@@ -4155,6 +4352,42 @@ window.__ModuleLoader__.load({
 
       function refresh() { setRefreshTick(function (value) { return value + 1 }) }
 
+      async function openAttributionExplore(result, region) {
+        const failure = validateAttributionSuggestion(result, region, boot)
+        if (failure) return failure
+        const generation = attributionExploreGeneration.seq + 1
+        attributionExploreGeneration.seq = generation
+        let data
+        try {
+          data = await prep('attribution-prepare', {
+            target: region.target_kind, component: region.region,
+            attribution: {
+              id: result.id, snapshotId: result.snapshotId, sourceId: result.sourceId,
+            },
+          })
+        } catch (failure) {
+          if (attributionExploreGeneration.seq !== generation) return ''
+          return '归因建议准备失败：' + String(failure.message || failure)
+        }
+        if (attributionExploreGeneration.seq !== generation) return ''
+        if (!data || data.ok === false) {
+          return '归因建议准备失败：' + errorText(data, '无法读取归因建议')
+        }
+        const patch = data.draftPatch || {}
+        const base = attributionExploreDraft(result, region)
+        setRestoreDraft(Object.assign({}, base, patch, {
+          attribution: patch.attribution || base.attribution,
+          target: patch.target || base.target,
+          component: patch.component || base.component,
+          goal: base.goal || patch.goal || '',
+          seed: patch.seed || {},
+        }))
+        setRestoreExplorePackage(null)
+        setCandidateSource(null)
+        setTab('explore')
+        return ''
+      }
+
       const source = (list && list.source) || (boot && { root: boot.root, base: boot.base }) || {}
       const sourceText = source.base ? source.base : (source.root || '运行时数据')
       const counts = (list && list.counts) || {}
@@ -4180,6 +4413,7 @@ window.__ModuleLoader__.load({
             sessionId: sessionId, prep: prep, source: source,
             initialResult: attributionFocus,
             onConsumeInitialResult: function () { setAttributionFocus(null) },
+            onOpenExplore: openAttributionExplore,
           })
         }
         if (tab === 'proposal') {
@@ -4337,7 +4571,9 @@ window.__ModuleLoader__.load({
       configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
       shortLabel, attributionHint, tipPlacement,
+      attributionExploreDraft, validateAttributionSuggestion,
       pageSlice, Paginator, PAGE_SIZE,
+      TRACE_PAGE_SIZE,
       buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
       fillComposer, fillNotice, setDeep, getDeep,
     }

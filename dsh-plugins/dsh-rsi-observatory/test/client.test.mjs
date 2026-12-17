@@ -1350,6 +1350,416 @@ test('Trace 版本区分轻量模式、报告过期与失败，引用只按历�
   assert.equal(calls[0].payload.step, 2)
 })
 
+test('归因建议带入来源、目标和初始版本，不把 Trace 当评估样本', async () => {
+  const { plugin } = loadPlugin()
+  const result = {
+    id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1',
+    regions: [
+      {
+        region: 'diagnose.routing_hints', target_kind: 'skill',
+        files: ['skills/diagnose/SKILL.md'],
+        explanation: {
+          title: '路由提示', problem: '工程师找不到对应现象',
+          suggestion: '按现象分组路由提示', expectedBenefit: '减少追问',
+        },
+      },
+      {
+        region: 'diagnose.verification_checklist', target_kind: 'skill',
+        files: ['skills/diagnose/SKILL.md'],
+        explanation: { problem: '验证候选过少', suggestion: '先检查证据' },
+      },
+    ],
+  }
+  const draft = plugin.__test.attributionExploreDraft(result, result.regions[0])
+  assert.equal(JSON.stringify(draft.attribution),
+    JSON.stringify({ id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1' }))
+  assert.equal(draft.target, 'skill')
+  assert.equal(draft.component, 'diagnose.routing_hints')
+  assert.ok(draft.goal.includes('问题：工程师找不到对应现象'))
+  assert.ok(draft.goal.includes('建议：按现象分组路由提示'))
+  assert.ok(draft.goal.includes('预期影响：减少追问（未验证）'))
+  assert.equal(draft.seed, undefined)
+  assert.equal(draft.samples, undefined)
+  assert.ok(!JSON.stringify(draft).includes('T-trace'))
+
+  const { validateAttributionSuggestion } = plugin.__test
+  assert.ok(validateAttributionSuggestion({}, result.regions[0], BOOT).includes('来源标识'))
+  assert.ok(validateAttributionSuggestion(result, {
+    region: 'diagnose.routing_hints', target_kind: 'unknown',
+  }, BOOT).includes('目标对象不可用'))
+  assert.ok(validateAttributionSuggestion(result, {
+    region: 'diagnose.missing', target_kind: 'skill',
+  }, BOOT).includes('修改范围不可用'))
+  assert.ok(validateAttributionSuggestion(result, result.regions[0], null).includes('准备数据不可用'))
+  assert.equal(validateAttributionSuggestion(result, result.regions[0], BOOT), '')
+
+  const clicked = []
+  const runtime = makeStatefulRuntime()
+  const loaded = loadPlugin({}, runtime.React)
+  const tree = await runtime.render(loaded.plugin.__test.AttributionResult, {
+    result,
+    onUseSuggestion: (value, region) => { clicked.push([value.id, region.region]) },
+  })
+  const buttons = []
+  walkRuntime(tree, (node) => {
+    if (node.$$el && node.type === 'button'
+      && runtimeText(node).includes('按建议创建探索实验')) buttons.push(node)
+  })
+  assert.equal(buttons.length, 2)
+  buttons[0].props.onClick()
+  buttons[1].props.onClick()
+  assert.deepEqual(clicked, [
+    ['A-1', 'diagnose.routing_hints'],
+    ['A-1', 'diagnose.verification_checklist'],
+  ])
+
+  const prepared = Object.assign({}, draft, {
+    seed: { kind: 'file', path: 'skills/diagnose/SKILL.md', text: '初始版本正文' },
+  })
+  const calls = []
+  const explore = await runtime.render(loaded.plugin.__test.ExplorePanel, {
+    boot: BOOT, prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'explore-state') {
+        return {
+          ok: true,
+          seedFiles: [{ path: 'skills/diagnose/SKILL.md', bytes: 20, allowed: true, why: '' }],
+          effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } },
+        }
+      }
+      if (action === 'generate') {
+        return { ok: true, id: 'prep-1', dir: '.s2-replay/evolve/workspace/prep/prep-1', task: '执行' }
+      }
+      return { ok: true }
+    },
+    preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
+    initialDraft: prepared,
+  }, 6)
+  assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '优化对象').props.value, 'skill')
+  assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '修改范围').props.value,
+    'diagnose.routing_hints')
+  assert.ok(findRuntimeInput(explore, (node) => node.type === 'textarea'
+    && String(node.props.value || '').includes('问题：工程师找不到对应现象')))
+  assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '初始版本').props.value,
+    '初始版本正文')
+  assert.ok(runtimeText(explore).includes('来自归因建议'))
+  assert.ok(runtimeText(explore).includes('Trace 只作归因证据'))
+  assert.ok(runtimeText(explore).includes('搜索得分不能替代独立验证'))
+  assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '选择样本 S-EVAL')
+    .props.checked, false)
+  assert.ok(!calls.some((call) => call.action === 'seed-slice'))
+  findRuntimeButton(explore, '生成执行包').props.onClick()
+  const generated = await runtime.render(loaded.plugin.__test.ExplorePanel, {
+    boot: BOOT, prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'explore-state') {
+        return {
+          ok: true,
+          seedFiles: [{ path: 'skills/diagnose/SKILL.md', bytes: 20, allowed: true, why: '' }],
+          effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } },
+        }
+      }
+      if (action === 'generate') {
+        return { ok: true, id: 'prep-1', dir: '.s2-replay/evolve/workspace/prep/prep-1', task: '执行' }
+      }
+      return { ok: true }
+    },
+    preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
+    initialDraft: prepared,
+  }, 4)
+  const generateCall = calls.find((call) => call.action === 'generate')
+  assert.ok(generateCall)
+  assert.equal(generateCall.payload.draft.attribution.snapshotId, 'snap-1')
+  assert.equal(generateCall.payload.draft.attribution.sourceId, 'source-1')
+  assert.equal(generateCall.payload.draft.target, 'skill')
+  assert.equal(generateCall.payload.draft.component, 'diagnose.routing_hints')
+  assert.equal(generateCall.payload.draft.seed.text, '初始版本正文')
+})
+
+test('Trace 选择每页 5 条，翻页保留勾选并提交全部已选', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const traces = Array.from({ length: 11 }, (_, index) => ({
+    id: 'T-' + String(index), sha256: 'sha-' + String(index),
+    title: 'Trace ' + String(index), createdAt: '2026-12-01T00:00:00Z',
+    recordedAttributions: 0,
+  }))
+  const taskCalls = []
+  const props = {
+    prep: async (action, payload) => {
+      if (action === 'traces') return { ok: true, traces, errors: [] }
+      if (action === 'attributions') return { ok: true, results: [], pending: [], errors: [] }
+      if (action === 'attribution-task') {
+        taskCalls.push(payload)
+        return { ok: true, task: { id: 'TASK-1' }, instruction: '读取 Trace' }
+      }
+      return { ok: true }
+    },
+  }
+  function checkboxes(tree) {
+    const found = []
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.type === 'input' && node.props.type === 'checkbox') found.push(node)
+    })
+    return found
+  }
+  let tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.ok(runtimeText(tree).includes('第 1 / 3 页 · 共 11 条'))
+  assert.equal(checkboxes(tree).length, 5)
+  checkboxes(tree)[0].props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.ok(runtimeText(tree).includes('第 2 / 3 页 · 共 11 条'))
+  assert.equal(checkboxes(tree).length, 5)
+  checkboxes(tree)[0].props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.ok(runtimeText(tree).includes('第 3 / 3 页 · 共 11 条'))
+  assert.equal(checkboxes(tree).length, 1)
+  checkboxes(tree)[0].props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.ok(runtimeText(tree).includes('已选 3 条（全部页面）'))
+  findRuntimeButton(tree, '生成归因任务').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.equal(taskCalls.length, 1)
+  assert.equal(JSON.stringify(taskCalls[0].traces), JSON.stringify([
+    { id: 'T-0', sha256: 'sha-0' },
+    { id: 'T-5', sha256: 'sha-5' },
+    { id: 'T-10', sha256: 'sha-10' },
+  ]))
+})
+
+test('刷新 Trace 后取消已删除或摘要变化的选择并回落页码', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  let traces = Array.from({ length: 11 }, (_, index) => ({
+    id: 'T-' + String(index), sha256: 'sha-' + String(index),
+    title: 'Trace ' + String(index), createdAt: '2026-12-01T00:00:00Z',
+    recordedAttributions: 0,
+  }))
+  const props = {
+    prep: async (action) => {
+      if (action === 'traces') return { ok: true, traces, errors: [] }
+      if (action === 'attributions') return { ok: true, results: [], pending: [], errors: [] }
+      return { ok: true }
+    },
+  }
+  function checkboxes(tree) {
+    const found = []
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.type === 'input' && node.props.type === 'checkbox') found.push(node)
+    })
+    return found
+  }
+  let tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  checkboxes(tree)[1].props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  checkboxes(tree)[2].props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  checkboxes(tree)[0].props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.ok(runtimeText(tree).includes('已选 3 条（全部页面）'))
+  traces = traces.filter((item) => item.id !== 'T-2').map((item) => (
+    item.id === 'T-10' ? Object.assign({}, item, { sha256: 'sha-10-new' }) : item
+  ))
+  findRuntimeButton(tree, '刷新 Trace').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  const notice = runtimeText(tree)
+  assert.ok(notice.includes('已删除的 Trace：T-2'))
+  assert.ok(notice.includes('摘要变化的 Trace：T-10'))
+  assert.ok(notice.includes('重新确认版本'))
+  assert.ok(notice.includes('已选 1 条（全部页面）'))
+  assert.ok(notice.includes('第 2 / 2 页 · 共 10 条'))
+  findRuntimeButton(tree, '上一页').props.onClick()
+  tree = await runtime.render(plugin.__test.AttributionPanel, props)
+  assert.equal(checkboxes(tree)[1].props.checked, true)
+  assert.equal(checkboxes(tree)[4].props.checked, false)
+})
+
+test('Page 把归因建议送入探索表单并保留归因绑定', async () => {
+  const runtime = makeStatefulRuntime()
+  const result = {
+    id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1',
+    summary: '归因结果', createdAt: '2026-12-01T00:00:00Z', trust: 'recorded-evidence',
+    regions: [{
+      region: 'diagnose.routing_hints', target_kind: 'skill',
+      files: ['skills/diagnose/SKILL.md'],
+      explanation: {
+        title: '路由提示', problem: '工程师找不到对应现象',
+        suggestion: '按现象分组路由提示', expectedBenefit: '减少追问',
+      },
+    }],
+  }
+  const calls = []
+  const services = {
+    connection: { rpc: { call: async (channel, endpoint, payload) => {
+      if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
+      calls.push({ action: payload.action, payload: payload.payload })
+      if (payload.action === 'mount') {
+        return { ok: true, value: {
+          ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [], runs: [],
+          list: { experiments: [], searches: [] },
+        } }
+      }
+      if (payload.action === 'traces') {
+        return { ok: true, value: { ok: true, traces: [], errors: [] } }
+      }
+      if (payload.action === 'attributions') {
+        return { ok: true, value: { ok: true, results: [result], pending: [], errors: [] } }
+      }
+      if (payload.action === 'explore-state') {
+        return { ok: true, value: {
+          ok: true,
+          seedFiles: [{ path: 'skills/diagnose/SKILL.md', bytes: 20, allowed: true, why: '' }],
+          effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } },
+        } }
+      }
+      if (payload.action === 'attribution-prepare') {
+        return { ok: true, value: {
+          ok: true,
+          draftPatch: {
+            target: 'skill', component: 'diagnose.routing_hints',
+            attribution: { id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1' },
+            goal: '完整修改建议',
+            seed: {
+              kind: 'file', path: 'skills/diagnose/SKILL.md',
+              text: '初始版本正文',
+            },
+          },
+          files: [{ path: 'skills/diagnose/SKILL.md', bytes: 20, allowed: true, why: '' }],
+          needsFileSelection: false,
+          notice: '已读取当前检出文件作为种子，可在种子步骤调整。',
+        } }
+      }
+      return { ok: true, value: { ok: true } }
+    } } },
+  }
+  const { plugin } = loadPlugin(services, runtime.React)
+  let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  findRuntimeButton(tree, '归因分析').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  assert.ok(runtimeText(tree).includes('按建议创建探索实验'))
+  findRuntimeButton(tree, '按建议创建探索实验').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 8)
+  const attributedTarget = findRuntimeInput(tree, (node) => node.props['aria-label'] === '优化对象')
+  const attributedRegion = findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围')
+  assert.equal(attributedTarget.props.value, 'skill')
+  assert.equal(attributedTarget.props.disabled, true)
+  assert.equal(attributedRegion.props.value, 'diagnose.routing_hints')
+  assert.equal(attributedRegion.props.disabled, true)
+  assert.ok(findRuntimeInput(tree, (node) => node.type === 'textarea'
+    && String(node.props.value || '').includes('问题：工程师找不到对应现象')))
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '初始版本').props.value,
+    '初始版本正文')
+  assert.ok(runtimeText(tree).includes('来自归因建议'))
+  assert.ok(runtimeText(tree).includes('来源 source-1'))
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL')
+    .props.checked, false)
+  const prepareCall = calls.find((call) => call.action === 'attribution-prepare')
+  assert.ok(prepareCall)
+  assert.equal(prepareCall.payload.target, 'skill')
+  assert.equal(prepareCall.payload.component, 'diagnose.routing_hints')
+  assert.equal(prepareCall.payload.attribution.id, 'A-1')
+  assert.equal(prepareCall.payload.attribution.snapshotId, 'snap-1')
+  assert.equal(prepareCall.payload.attribution.sourceId, 'source-1')
+})
+
+test('归因建议的目录区域有多个初始版本时只提示选择，不自动套用文件', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const boot = Object.assign({}, BOOT, {
+    regions: BOOT.regions.concat([{
+      id: 'knowledge.case_content', targetKind: 'knowledge', description: '单条 case 内容',
+    }]),
+  })
+  const result = {
+    id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1',
+    regions: [{ region: 'knowledge.case_content', target_kind: 'knowledge',
+      files: ['knowledge/'] }],
+  }
+  const region = result.regions[0]
+  assert.equal(plugin.__test.validateAttributionSuggestion(result, region, boot), '')
+  assert.equal(plugin.__test.attributionExploreDraft(result, region).target, 'knowledge')
+  assert.equal(plugin.__test.attributionExploreDraft(result, region).seed, undefined)
+  const draft = {
+    attribution: { id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1' },
+    target: 'knowledge', component: 'knowledge.case_content',
+    goal: '问题：x',
+  }
+  const calls = []
+  const tree = await runtime.render(plugin.__test.ExplorePanel, {
+    boot, prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'explore-state') {
+        return {
+          ok: true,
+          seedFiles: [
+            { path: 'knowledge/case-a.yaml', bytes: 20, allowed: true, why: '' },
+            { path: 'knowledge/case-b.yaml', bytes: 20, allowed: true, why: '' },
+          ],
+          effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } },
+        }
+      }
+      return { ok: true }
+    },
+    preps: [], list: { searches: [] }, source: {}, initialDraft: draft,
+  }, 6)
+  assert.ok(runtimeText(tree).includes('该区域有多个可用初始版本'))
+  assert.ok(runtimeText(tree).includes('不会自动套用其他文件'))
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '初始版本').props.value, '')
+  assert.ok(!calls.some((call) => call.action === 'seed-slice'))
+})
+
+test('Page 在归因绑定准备失败时留在归因分析并显示原因', async () => {
+  const runtime = makeStatefulRuntime()
+  const result = {
+    id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1',
+    summary: '归因结果', createdAt: '2026-12-01T00:00:00Z', trust: 'recorded-evidence',
+    regions: [{
+      region: 'diagnose.routing_hints', target_kind: 'skill',
+      explanation: { problem: '工程师找不到对应现象' },
+    }],
+  }
+  const services = {
+    connection: { rpc: { call: async (channel, endpoint, payload) => {
+      if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
+      if (payload.action === 'mount') {
+        return { ok: true, value: {
+          ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [], runs: [],
+          list: { experiments: [], searches: [] },
+        } }
+      }
+      if (payload.action === 'traces') return { ok: true, value: { ok: true, traces: [], errors: [] } }
+      if (payload.action === 'attributions') {
+        return { ok: true, value: { ok: true, results: [result], pending: [], errors: [] } }
+      }
+      if (payload.action === 'attribution-prepare') {
+        return { ok: true, value: {
+          ok: false, errors: ['Attribution history does not match the selected reference'],
+        } }
+      }
+      return { ok: true, value: { ok: true } }
+    } } },
+  }
+  const { plugin } = loadPlugin(services, runtime.React)
+  let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  findRuntimeButton(tree, '归因分析').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  findRuntimeButton(tree, '按建议创建探索实验').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  assert.ok(runtimeText(tree).includes('归因建议准备失败'))
+  assert.ok(runtimeText(tree).includes('Attribution history does not match'))
+  assert.equal(findRuntimeButton(tree, '生成执行包'), null)
+})
+
 test('PR 追踪展示平台状态、独立验证结论和反查入口，刷新携带固定关联', async () => {
   const { plugin } = loadPlugin()
   const calls = []

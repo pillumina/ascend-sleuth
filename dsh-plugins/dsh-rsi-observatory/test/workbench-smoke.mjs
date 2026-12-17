@@ -8,7 +8,8 @@
 // 它不证明排版与真实浏览器事件；证明的是五个 Tab 的首屏、真实数据、
 // 关键点击路径与「新建对话并填入指令」的服务调用。
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, unlinkSync, appendFileSync } from 'node:fs'
+import path from 'node:path'
 import vm from 'node:vm'
 
 const option = (name, fallback) => {
@@ -214,6 +215,16 @@ function findButton(tree, text) {
   return found
 }
 
+function findAllButtons(tree, text) {
+  const found = []
+  walk(tree, (node) => {
+    if (!node.$$el) return
+    if (node.type !== 'button' && !(node.props && node.props.role === 'button')) return
+    if (textOf(node).indexOf(text) >= 0) found.push(node)
+  })
+  return found
+}
+
 function findInput(tree, predicate) {
   let found = null
   walk(tree, (node) => {
@@ -402,6 +413,47 @@ async function main() {
   check(textOf(tree).indexOf('历史归因结果') >= 0, '显示历史归因入口')
   check(textOf(tree).indexOf('Agent 推断，需要人复核') >= 0 || textOf(tree).indexOf('Trace 里记录的归因') >= 0,
     '历史归因带可信程度')
+  check(textOf(tree).indexOf('第 1 / 3 页 · 共 11 条') >= 0, 'Trace 列表每页 5 条并显示总数')
+  let traceBoxes = findAllInputs(tree, node => node.props.type === 'checkbox')
+  check(traceBoxes.length === 5, 'Trace 第一页只显示 5 条')
+  setChecked(traceBoxes[1], true)
+  tree = await draw()
+  click(findButton(tree, '下一页'))
+  tree = await draw()
+  traceBoxes = findAllInputs(tree, node => node.props.type === 'checkbox')
+  setChecked(traceBoxes[0], true)
+  tree = await draw()
+  click(findButton(tree, '下一页'))
+  tree = await draw()
+  check(textOf(tree).indexOf('第 3 / 3 页 · 共 11 条') >= 0, 'Trace 第三页显示 1 条')
+  traceBoxes = findAllInputs(tree, node => node.props.type === 'checkbox')
+  check(traceBoxes.length === 1, 'Trace 末页只有 1 条')
+  setChecked(traceBoxes[0], true)
+  tree = await draw()
+  check(textOf(tree).indexOf('已选 3 条（全部页面）') >= 0, '翻页保留勾选并显示全部页面总数')
+  unlinkSync(path.join(ROOT, 'traces', 'smoke-trace-10.yaml'))
+  appendFileSync(path.join(ROOT, 'traces', 'smoke-trace.yaml'), '\n# refreshed\n')
+  click(findButton(tree, '刷新 Trace'))
+  tree = await draw()
+  check(textOf(tree).indexOf('已删除的 Trace：smoke-trace-10') >= 0, '刷新后提示已删除的 Trace')
+  check(textOf(tree).indexOf('摘要变化的 Trace：smoke-trace') >= 0, '刷新后提示摘要变化的 Trace')
+  check(textOf(tree).indexOf('重新确认版本') >= 0, '刷新后要求重新确认版本')
+  check(textOf(tree).indexOf('已选 1 条（全部页面）') >= 0, '刷新后保留未变化的选择')
+  check(textOf(tree).indexOf('第 2 / 2 页 · 共 10 条') >= 0, '刷新后页码回落到有效页')
+  const suggestionButtons = findAllButtons(tree, '按建议创建探索实验')
+  check(suggestionButtons.length >= 2, '两条归因建议各有探索入口')
+  click(suggestionButtons[1])
+  tree = await draw()
+  const suggestedRegion = findInput(tree, node => node.props['aria-label'] === '修改范围')
+  const suggestedTarget = findInput(tree, node => node.props['aria-label'] === '优化对象')
+  const suggestedSeed = findInput(tree, node => node.props['aria-label'] === '初始版本')
+  check(Boolean(suggestedTarget) && suggestedTarget.props.value === 'skill', '归因建议带入目标')
+  check(Boolean(suggestedRegion) && suggestedRegion.props.value === 'diagnose.verification_checklist',
+    '归因建议带入对应修改范围')
+  check(Boolean(suggestedSeed) && String(suggestedSeed.props.value).includes('路由提示与追问顺序'),
+    '归因建议读取对应初始版本')
+  check(textOf(tree).indexOf('来自归因建议') >= 0, '探索表单标明归因来源')
+  check(textOf(tree).indexOf('Trace 只作归因证据') >= 0, 'Trace 不会自动成为评估样本')
 
   section('提案管理')
   let proposalTab = findButton(tree, '提案管理')
