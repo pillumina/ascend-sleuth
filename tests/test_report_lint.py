@@ -70,6 +70,24 @@ class ReportLintSectionsTest(unittest.TestCase):
     def test_old_optional_section_alias_still_accepted(self):
         self.assertIsNotNone(report_lint.find_section({"8 沉淀建议": "old"}, "后续整理建议"))
 
+    def test_tldr_over_600_chars_passes_when_lines_within_limit(self):
+        sentence = "这一行写当前判断与关键证据，下一步与未验证边界写清楚，机制和细节移到后面的小节。"
+        tldr = "\n".join(f"第 {i} 行：{sentence * 3}" for i in range(1, 7))[:650]
+        self.assertEqual(len(tldr), 650)
+        self.assertEqual(len([ln for ln in tldr.splitlines() if ln.strip()]), 6)
+        report = REQUIRED_ONLY.replace(
+            "当前判断与下一步。写满三十个字符以上的摘要正文就好，这里再补几个字凑够门槛。", tldr)
+        result = self.run_lint(report)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_tldr_with_seven_nonempty_lines_is_still_reported(self):
+        tldr = "\n".join(f"第 {i} 行：结论" for i in range(1, 8))
+        report = REQUIRED_ONLY.replace(
+            "当前判断与下一步。写满三十个字符以上的摘要正文就好，这里再补几个字凑够门槛。", tldr)
+        result = self.run_lint(report)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("TL;DR 有 7 行非空内容", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

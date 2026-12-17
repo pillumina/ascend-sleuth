@@ -44,7 +44,7 @@ export function validateReportPayload(value) {
 const REPORT_STYLE_CONTRACT = [
   '报告的版式与现有手工报告保持一致，读者体验优先：',
   '1. 必需二级标题按顺序使用：## 0 基本信息（含「最后更新」）、## 1 TL;DR、## 2 背景与现场材料、## 3 证据链、## 6 修复方案、## 7 当前状态与下一步、## 10 修订记录。有内容时才写源码分析、机制图、后续整理建议、附录；不要写空壳小节。',
-  '2. ## 1 TL;DR 只放结论、关键证据和下一步，最多 6 行非空内容、整节不超过 600 字符；每行一句，机制与细节放到后面的小节。',
+  '2. ## 1 TL;DR 只放结论、关键证据和下一步，最多 6 行非空内容；尽量控制在 600 字符以内（写作建议，超过不拒收），每行一句，机制与细节放到后面的小节。',
   '3. 机制图必须用 ```mermaid 代码块（flowchart TD/LR 或 sequenceDiagram），不要用 ASCII 树、纯文本箭头或普通代码块代替。图里用 classDef 给问题、证据、结论三类着色（可用：prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D；evid fill:#E0F2FE,stroke:#0284C7,color:#075985；concl fill:#DCFCE7,stroke:#16A34A,color:#14532D），并用 class 指定节点。每个 Mermaid 图后紧跟一行「图注：……」，说明这张图讲什么、按什么顺序读。全路完整报告至少有 1 张带 classDef 和图注的 Mermaid 图；如果证据链包含候选排除或判定顺序，再加 1 张判定流程图（总共 1–3 张）。',
   '4. ## 3 证据链 的 3.1 日志定位过程按模板的「一步一块」写：每步写清查哪一层、可复制的 ```bash 命令、命中的证据原值（文件:行、数字、报错原文）以及据此下一步。只保留改变了下一步的命中或未命中，不粘贴大段输出，不要为每个数字重复解释。若本轮确实无日志材料，写明「本轮无日志材料（原因）」，可以不放命令。',
   '5. 全文保持手工报告的量级，先用短段落讲清因果，再给数据。不要在正文和附录重复同一事实。## 2 背景与现场材料 只写理解结论所需的现象、范围、目标和缺口，不重写证据链的推导。附录要短：9.1 用简洁列表列出实际使用的证据文件，9.2 只写复算口径，9.3 只放一次性可复制命令（不重复 3.1 的逐步命令）；整个附录控制在 3500 字符以内。',
@@ -114,7 +114,7 @@ export function validateReportStyle(reportMd) {
   if (tl) {
     const lines = tl[1].split(/\r?\n/).filter((x) => x.trim())
     if (lines.length > 6) errors.push(`TL;DR 有 ${lines.length} 行非空内容，最多 6 行`)
-    if (tl[1].trim().length > 600) errors.push(`TL;DR 有 ${tl[1].trim().length} 字符，超过 600 字符上限`)
+    // 不校验字符数：600 字符只是提示词里的写作建议；规则与理由见 report-template.md「交付前自检」。
   }
   const mermaid = [...md.matchAll(/```mermaid\s*\n([\s\S]*?)```/g)].map((m) => ({ full: m[0], body: m[1], end: m.index + m[0].length }))
   if (mermaid.length === 0) errors.push('完整报告至少需要 1 个 ```mermaid 机制图（不能用 ASCII 树或普通代码块代替）')

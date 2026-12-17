@@ -232,6 +232,23 @@ async function main() {
     assert.equal(validateReportStyle('## 5 机制图\n```\nA --> B\n```').ok, false)
   })
 
+  await test('TL;DR over 600 chars passes style check when it has at most 6 non-empty lines', async () => {
+    const sentence = '这一行写当前判断与关键证据，下一步与未验证边界写清楚，机制和细节移到后面的小节。'
+    const tldr = Array.from({ length: 6 }, (_, i) => `第 ${i + 1} 行：${sentence.repeat(3)}`).join('\n').slice(0, 650)
+    assert.equal(tldr.length, 650)
+    const styleMd = (body) => [
+      '## 3 证据链', '```bash', 'echo ok', '```', '证据' + 'x'.repeat(120),
+      '', '## 1 TL;DR', body,
+      '', '## 5 机制图', '```mermaid', 'flowchart TD', '  A["问题"] --> B["结论"]',
+      '  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D', '  class A prob', '```', '图注：因果顺序。',
+    ].join('\n')
+    assert.equal(validateReportStyle(styleMd(tldr)).ok, true)
+    const sevenLines = Array.from({ length: 7 }, (_, i) => `第 ${i + 1} 行：结论`).join('\n')
+    const style = validateReportStyle(styleMd(sevenLines))
+    assert.equal(style.ok, false)
+    assert.ok(style.errors.some((e) => e.includes('TL;DR 有 7 行非空内容')))
+  })
+
   // Panel read compatibility via the real copilot state script.
   await test('copilot_state.py projects new trace fields and timeline layers', async () => {
     const root = await makeRoot()
