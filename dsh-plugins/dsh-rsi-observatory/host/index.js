@@ -14,6 +14,7 @@
 //   应答 {type:'server-response', rpcId, result}，result 为 {ok,value} 或 {ok:false,error}
 // 不用 connection.rpc.handle（owner 绑在 connection 服务自己的 ctx，注册时读不到 webServer）。
 
+import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,7 +38,8 @@ const PREP_ACTIONS = new Set([
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
   'mount', 'explore-state',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
-  'runs', 'run-start', 'run-control', 'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
+  'runs', 'run-start', 'run-control', 'run-session', 'run-session-bind',
+  'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
   'validation-read', 'judge-preview', 'validation-finalize',
 ])
 const DEFAULT_CACHE_TTL_MS = 30000
@@ -455,11 +457,97 @@ export function apply(ctx, config) {
     return result.data
   }
 
+  async function withSessionStates(action, data) {
+    if ((action !== 'runs' && action !== 'mount') || !data || typeof data !== 'object') return data
+    const rows = Array.isArray(data.runs) ? data.runs : []
+    if (!rows.some((row) => row && typeof row.agentSessionId === 'string' && row.agentSessionId)) return data
+    const controller = ctx.get('sessionController')
+    if (!controller || typeof controller.state !== 'function') {
+      return Object.assign({}, data, { runs: rows.map((row) => row && row.agentSessionId
+        ? Object.assign({}, row, { agentSessionError: '当前 DSH 未提供会话状态接口' }) : row) })
+    }
+    const decorated = await Promise.all(rows.map(async (row) => {
+      if (!row || typeof row.agentSessionId !== 'string' || !row.agentSessionId) return row
+      try {
+        const state = await controller.state({ sessionId: row.agentSessionId }, new AbortController().signal)
+        return Object.assign({}, row, { agentSession: state })
+      } catch (error) {
+        return Object.assign({}, row, { agentSessionError: String((error && error.message) || error) })
+      }
+    }))
+    return Object.assign({}, data, { runs: decorated })
+  }
+
+  async function startRunSession(paneSessionId, body) {
+    const prepId = body && typeof body.prepId === 'string' ? body.prepId : ''
+    const instruction = body && typeof body.instruction === 'string' ? body.instruction : ''
+    if (!ID_RE.test(prepId)) throw codedError('E_ARGS', '实验标识形状不对')
+    if (!instruction.trim() || instruction.length > 200000) {
+      throw codedError('E_ARGS', '实验指令为空或超过 200000 个字符')
+    }
+    const controller = ctx.get('sessionController')
+    if (!controller || typeof controller.create !== 'function' || typeof controller.prompt !== 'function') {
+      throw codedError('E_NO_SESSION', '当前 DSH 不提供会话创建接口，指令没有发送。')
+    }
+    const cwd = await pickRepo(paneSessionId)
+    if (!cwd) throw codedError('E_NO_REPO', '定位不到含 ' + SCRIPT_REL + ' 的检出')
+    let workspaceId
+    const registry = ctx.get('workspaceRegistry')
+    if (registry && typeof registry.resolveByPath === 'function') {
+      try {
+        const workspace = await registry.resolveByPath(cwd)
+        if (workspace && typeof workspace.id === 'string') workspaceId = workspace.id
+      } catch (error) {
+        // 没有注册工作区时按 cwd 建会话。
+      }
+    }
+    let created
+    try {
+      created = await controller.create(workspaceId ? { workspaceId } : { cwd })
+    } catch (error) {
+      throw codedError('E_SESSION_CREATE', '创建实验会话失败：' + String((error && error.message) || error))
+    }
+    const agentSessionId = created && typeof created.sessionId === 'string' ? created.sessionId : ''
+    if (!agentSessionId) throw codedError('E_SESSION_CREATE', '会话创建结果没有 sessionId')
+    try {
+      await controller.prompt({
+        requestId: randomUUID(),
+        sessionId: agentSessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text: instruction }],
+      }, new AbortController().signal)
+    } catch (error) {
+      throw codedError('E_SESSION_PROMPT',
+        '实验会话 ' + agentSessionId + ' 已创建，但提交指令失败：' + String((error && error.message) || error),
+        { sessionId: agentSessionId })
+    }
+    let bound
+    try {
+      bound = await runPrep(paneSessionId, 'run-session-bind', { prepId, agentSessionId })
+    } catch (error) {
+      throw codedError('E_SESSION_BIND',
+        '实验会话 ' + agentSessionId + ' 已提交指令，但保存运行关联失败：'
+          + String((error && error.message) || error),
+        { sessionId: agentSessionId })
+    }
+    if (!bound || bound.ok === false) {
+      const detail = bound && Array.isArray(bound.errors) ? bound.errors.join('；') : ''
+      throw codedError('E_SESSION_BIND',
+        '实验会话 ' + agentSessionId + ' 已提交指令，但保存运行关联失败：' + (detail || '准备脚本没有确认'),
+        { sessionId: agentSessionId })
+    }
+    cache.clear()
+    return { ok: true, sessionId: agentSessionId, run: bound.run || null }
+  }
+
   async function handlePrep(payload) {
     const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
     const action = payload && typeof payload.action === 'string' ? payload.action : ''
     const body = payload && payload.payload && typeof payload.payload === 'object'
       ? payload.payload : {}
+    if (action === 'run-session') {
+      return startRunSession(sessionId, body)
+    }
     if (!READ_PREP_ACTIONS.has(action)) {
       const result = await runPrep(sessionId, action, body)
       cache.clear()
@@ -467,7 +555,8 @@ export function apply(ctx, config) {
     }
     const key = 'prep:' + sessionId + ':' + action + ':' + JSON.stringify(body)
     const forceRefresh = Boolean(payload && payload.refresh) || Boolean(body && body.refresh)
-    return cached(key, forceRefresh, () => runPrep(sessionId, action, body))
+    const result = await cached(key, forceRefresh, () => runPrep(sessionId, action, body))
+    return withSessionStates(action, result)
   }
 
   handlers.set('rsi-list', handleList)

@@ -1,6 +1,6 @@
 {
   "name": "dsh-rsi-observatory",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "private": true,
   "type": "module",
   "description": "Four-section DSH workbench for experiments, proposals and delivery, analysis, and resources in ascend-sleuth",

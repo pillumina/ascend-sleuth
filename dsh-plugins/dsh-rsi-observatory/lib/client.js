@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.26.0'
+    const PLUGIN_VERSION = '0.28.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
@@ -809,6 +809,38 @@ window.__ModuleLoader__.load({
       return copyText(instruction) ? 'copy' : 'failed'
     }
 
+    function openAgentSession(sessionId) {
+      const service = uiWorkspaceService
+      if (!sessionId || !service || typeof service.openSession !== 'function') return false
+      try {
+        service.openSession(sessionId)
+        return true
+      } catch (error) {
+        return false
+      }
+    }
+
+    const AGENT_SESSION_PENDING_LABEL = { approval: '等待审批', question: '等待回答', other: '等待输入' }
+
+    function agentSessionText(item) {
+      const id = asText(item && item.agentSessionId)
+      if (!id) return ''
+      if (item.agentSessionError) {
+        return '会话状态不可读：' + asText(item.agentSessionError).slice(0, 80)
+      }
+      const state = item.agentSession
+      if (!state || typeof state !== 'object') return '会话状态未读取'
+      if (state.active === false) return '会话未加载'
+      const parts = [state.running ? '会话运行中' : '会话空闲']
+      const pending = Array.isArray(state.pendingInput) ? state.pendingInput : []
+      if (pending.length) {
+        parts.push('待人工处理：' + pending.map(function (value) {
+          return AGENT_SESSION_PENDING_LABEL[value] || asText(value) || '输入'
+        }).join('、'))
+      }
+      return parts.join(' · ')
+    }
+
     function agentSessionNotice(result) {
       if (result === 'session') return '已新建对话 Session，完整指令已填入输入框；检查后按 Enter 发送。'
       if (result === 'copy-no-workspace') {
@@ -1130,10 +1162,29 @@ window.__ModuleLoader__.load({
           setGenerated(function (current) { return Object.assign({}, current, { instruction: instruction }) })
           const root = props.source && props.source.base
             ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : ''
-          const launched = runMode === 'assisted' ? startAgentSession(instruction, root) : ''
-          setNotice('实验运行状态已建立；可在「实验 → 运行概览」查看。'
-            + (launched ? ' ' + agentSessionNotice(launched) : ''))
-          if (props.onRefresh) props.onRefresh()
+          const baseNotice = '实验运行状态已建立；可在「实验 → 运行概览」查看。'
+          if (runMode !== 'assisted') {
+            setNotice(baseNotice)
+            if (props.onRefresh) props.onRefresh()
+            return null
+          }
+          return props.prep('run-session', {
+            prepId: generated.id, instruction: instruction,
+          }).then(function (sessionData) {
+            if (!sessionData || sessionData.ok === false) {
+              throw new Error(errorText(sessionData, '自动创建实验会话失败'))
+            }
+            setNotice(baseNotice + ' 已创建 Agent 会话并提交运行指令，可在运行概览查看会话状态。')
+          }).catch(function (failure) {
+            if (failure && failure.code === 'E_NO_SESSION') {
+              const launched = startAgentSession(instruction, root)
+              setNotice(baseNotice + ' ' + agentSessionNotice(launched))
+              return
+            }
+            setError('实验运行状态已建立，但自动创建会话失败：' + String(failure.message || failure))
+          }).finally(function () {
+            if (props.onRefresh) props.onRefresh()
+          })
         }).catch(function (failure) {
           setError(String(failure.message || failure))
         }).finally(function () { setBusy(false) })
@@ -1371,6 +1422,7 @@ window.__ModuleLoader__.load({
                     generated.dir ? h('div', { class: 'rsi-meta' }, '目录：' + generated.dir) : null),
                   generated.policyOnly ? null : h('div', { class: 'rsi-row' },
                     h('label', null, '执行方式 ', h('select', { class: 'rsi-select', value: runMode,
+                      'aria-label': '执行方式',
                       onChange: function (event) { setRunMode(event.target.value) } },
                       h('option', { value: 'manual' }, '人工'),
                       h('option', { value: 'assisted' }, '半自动审批'),
@@ -4115,10 +4167,12 @@ window.__ModuleLoader__.load({
                           h('td', null, item.prepId || item.id || '未记录'),
                           h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
                           h('td', null, item.stateError ? 'state 不可读' : statusLabel(item.phase)),
-                          h('td', null, item.paused ? '已暂停'
-                            : item.waitingApproval ? '等待人工确认 · ' + (item.pendingKind || '待执行动作')
-                              : item.phase === 'done' ? '已结束，未登记搜索记录'
-                              : item.pendingKind ? '待执行 · ' + item.pendingKind : '等待下一动作'),
+                          h('td', null,
+                            h('div', null, item.paused ? '已暂停'
+                              : item.waitingApproval ? '等待人工确认 · ' + (item.pendingKind || '待执行动作')
+                                : item.phase === 'done' ? '已结束，未登记搜索记录'
+                                : item.pendingKind ? '待执行 · ' + item.pendingKind : '等待下一动作'),
+                            item.agentSessionId ? h('div', { class: 'rsi-meta' }, agentSessionText(item)) : null),
                           h('td', null, dash(item.target) + (item.component ? ' / ' + item.component : '')),
                           h('td', null, formatAt(item.startedAt)),
                           h('td', null,
@@ -4131,7 +4185,15 @@ window.__ModuleLoader__.load({
                             }, '批准当前动作') : null,
                             item.stateError || item.phase === 'done' ? null : h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button',
                               onClick: function () { controlRun(item, item.paused ? 'resume' : 'pause') },
-                            }, item.paused ? '恢复' : '暂停')))
+                            }, item.paused ? '恢复' : '暂停'),
+                            item.agentSessionId ? h('button', {
+                              class: 'rsi-btn rsi-btn-sm', type: 'button',
+                              onClick: function () {
+                                if (!openAgentSession(item.agentSessionId)) {
+                                  setRunControlError('当前界面不能打开会话 ' + item.agentSessionId + '，请在侧栏查找该会话。')
+                                }
+                              },
+                            }, '打开会话') : null))
                       })))
                     : h('p', { class: 'rsi-hint' }, '没有正在运行或待写记录的运行。运行中记录不进入结果比较。')))
           : view === 'compare'
@@ -4617,7 +4679,7 @@ window.__ModuleLoader__.load({
         if (tab === 'experiments') {
           return h('div', { class: 'rsi-card' },
             h('h2', { class: 'rsi-h3' }, '实验运行'),
-            h('p', { class: 'rsi-hint' }, '这里显示已登记的实验状态和审批动作。搜索结果写入记录后可在运行与验证中审查。Agent 会话草稿不代表任务已开始执行。'),
+            h('p', { class: 'rsi-hint' }, '这里显示已登记的实验状态、会话状态和审批动作。搜索结果写入记录后可在运行与验证中审查；半自动启动会自动创建会话并提交指令。'),
             overviewError ? h(ErrorBox, { message: overviewError }) : null,
             h('div', { class: 'rsi-row' },
               h('button', { class: 'rsi-btn rsi-primary', type: 'button',
@@ -4629,8 +4691,8 @@ window.__ModuleLoader__.load({
             runs.length ? h('table', { class: 'rsi-table' },
               h('thead', null, h('tr', null,
                 h('th', { scope: 'col' }, '实验'), h('th', { scope: 'col' }, '模式'),
-                h('th', { scope: 'col' }, '状态'), h('th', { scope: 'col' }, '当前动作'),
-                h('th', { scope: 'col' }, '操作'))),
+                h('th', { scope: 'col' }, '状态'), h('th', { scope: 'col' }, '会话'),
+                h('th', { scope: 'col' }, '当前动作'), h('th', { scope: 'col' }, '操作'))),
               h('tbody', null, runs.map(function (item) {
                 return h('tr', { key: item.prepId },
                   h('td', null, item.prepId),
@@ -4639,6 +4701,9 @@ window.__ModuleLoader__.load({
                     : item.waitingApproval ? '等待审批' : item.eventId ? '已完成'
                       : item.phase === 'done' ? '已结束，未登记搜索记录'
                         : item.pendingKind ? '待执行' : '等待下一动作'),
+                  h('td', null, item.agentSessionId ? h('div', null,
+                    h('div', null, agentSessionText(item)),
+                    h('div', { class: 'rsi-meta', title: item.agentSessionId }, shortId(item.agentSessionId, 12))) : '—'),
                   h('td', null, item.pending ? h('details', null,
                     h('summary', null, item.pendingKind || '查看待执行动作'),
                     h('pre', null, JSON.stringify(item.pending, null, 2))) : '—'),
@@ -4650,7 +4715,15 @@ window.__ModuleLoader__.load({
                     !item.stateError && item.phase !== 'done' && !item.eventId ? h('button', {
                       class: 'rsi-btn rsi-btn-sm', type: 'button',
                       onClick: function () { controlOverviewRun(item, item.paused ? 'resume' : 'pause') },
-                    }, item.paused ? '恢复' : '暂停') : null))
+                    }, item.paused ? '恢复' : '暂停') : null,
+                    item.agentSessionId ? h('button', {
+                      class: 'rsi-btn rsi-btn-sm', type: 'button',
+                      onClick: function () {
+                        if (!openAgentSession(item.agentSessionId)) {
+                          setOverviewError('当前界面不能打开会话 ' + item.agentSessionId + '，请在侧栏查找该会话。')
+                        }
+                      },
+                    }, '打开会话') : null))
               }))) : h(Empty, { text: '还没有已登记的实验运行。' }))
         }
         if (tab === 'explore') {
@@ -4792,7 +4865,8 @@ window.__ModuleLoader__.load({
         }
         rpcCall = rpcFromCtx(ctx)
         const workspace = ctx.get('uiWorkspace')
-        uiWorkspaceService = workspace && typeof workspace.startSession === 'function' ? workspace : null
+        uiWorkspaceService = workspace && (typeof workspace.startSession === 'function'
+          || typeof workspace.openSession === 'function') ? workspace : null
         const workspaces = ctx.get('workspaces')
         workspacesService = workspaces && workspaces.list ? workspaces : null
         const disposers = []
@@ -4845,7 +4919,8 @@ window.__ModuleLoader__.load({
       attributionExploreDraft, validateAttributionSuggestion,
       pageSlice, Paginator, PAGE_SIZE,
       TRACE_PAGE_SIZE,
-      buildAgentInstruction, agentSessionNotice, matchWorkspaceId, startAgentSession,
+      buildAgentInstruction, agentSessionNotice, openAgentSession, agentSessionText,
+      matchWorkspaceId, startAgentSession,
       fillComposer, fillNotice, setDeep, getDeep,
     }
 

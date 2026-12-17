@@ -332,27 +332,49 @@ test('实验首页显示真实待审动作并调用运行控制', async () => {
   const calls = []
   const run = { prepId: 'EX-1', automationMode: 'assisted', phase: 'arm',
     waitingApproval: true, actionKey: 'key-1', pendingKind: 'evaluate',
-    pending: { action: { kind: 'evaluate', sample_id: 's1' } } }
+    pending: { action: { kind: 'evaluate', sample_id: 's1' } },
+    agentSessionId: 'sess-1',
+    agentSession: { active: true, running: true, pendingInput: ['question'] } }
   const doneRun = { prepId: 'EX-2', automationMode: 'manual', phase: 'done',
     waitingApproval: false, pendingKind: null, pending: null }
-  const services = { connection: { rpc: { call: async (_channel, endpoint, payload) => {
-    if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
-    calls.push(payload)
-    if (payload.action === 'mount') return { ok: true, value: {
-      ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [],
-      runs: [run, doneRun], list: { experiments: [], searches: [] },
-    } }
-    return { ok: true, value: { ok: true, run } }
-  } } } }
+  const services = {
+    connection: { rpc: { call: async (_channel, endpoint, payload) => {
+      if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
+      calls.push(payload)
+      if (payload.action === 'mount') return { ok: true, value: {
+        ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [],
+        runs: [run, doneRun], list: { experiments: [], searches: [] },
+      } }
+      return { ok: true, value: { ok: true, run } }
+    } } },
+    uiWorkspace: { openSession(id) { calls.push({ type: 'open', id }) } },
+  }
   const { plugin } = loadPlugin(services, runtime.React)
   let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
   assert.ok(runtimeText(tree).includes('等待审批'))
   assert.ok(runtimeText(tree).includes('EX-1'))
   assert.ok(runtimeText(tree).includes('已结束，未登记搜索记录'))
+  assert.ok(runtimeText(tree).includes('会话运行中'))
+  assert.ok(runtimeText(tree).includes('等待回答'))
   findRuntimeButton(tree, '批准当前动作').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
   assert.ok(calls.some((entry) => entry.action === 'run-control'
     && entry.payload.command === 'approve' && entry.payload.actionKey === 'key-1'))
+  findRuntimeButton(tree, '打开会话').props.onClick()
+  assert.ok(calls.some((entry) => entry.type === 'open' && entry.id === 'sess-1'))
+})
+
+test('会话状态文本区分待处理事项与读取失败', () => {
+  const { plugin } = loadPlugin()
+  const agentSessionText = plugin.__test.agentSessionText
+  assert.equal(agentSessionText({
+    agentSessionId: 's1', agentSession: { active: true, running: false, pendingInput: ['approval'] },
+  }), '会话空闲 · 待人工处理：等待审批')
+  assert.equal(agentSessionText({
+    agentSessionId: 's1', agentSession: { active: false, running: false, pendingInput: [] },
+  }), '会话未加载')
+  assert.equal(agentSessionText({ agentSessionId: 's1', agentSessionError: '未提供状态接口' }),
+    '会话状态不可读：未提供状态接口')
 })
 
 test('文案映射保留未知枚举原值', () => {
@@ -516,6 +538,54 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
   assert.equal(sessions[0].id, 'w1')
   assert.ok(sessions[0].options.prompt.includes('.s2-replay/evolve/workspace/prep/skill-routing-hints-gepa'))
   assert.ok(sessions[0].options.prompt.includes('运行 arms init，再循环 arms next/apply，最后写回搜索记录。'))
+})
+
+test('半自动建立运行状态时创建会话并提交指令', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const prep = async (action, payload) => {
+    calls.push({ action, payload })
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [], effective: { ok: true, params: {}, budget: { target_runs: 4 } } }
+    }
+    if (action === 'generate') {
+      return { ok: true, id: 'prep-1', traceName: '实验',
+        dir: '.s2-replay/evolve/workspace/prep/prep-1',
+        task: '运行 arms init，再循环 arms next/apply。' }
+    }
+    if (action === 'run-start') return { ok: true, run: { prepId: 'prep-1' } }
+    if (action === 'run-session') return { ok: true, sessionId: 'sess-1' }
+    if (action === 'runs') return { ok: true, runs: [] }
+    return { ok: true }
+  }
+  const props = { boot: BOOT, prep, preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' } }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围'),
+    'diagnose.routing_hints')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  const sample = findRuntimeInput(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL')
+  sample.props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.type === 'textarea'
+    && node.props['aria-label'] === '初始版本'), '初始正文')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  findRuntimeButton(tree, '生成执行包').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === '执行方式'), 'assisted')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  findRuntimeButton(tree, '建立运行状态').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 6)
+  const start = calls.find((call) => call.action === 'run-start')
+  const session = calls.find((call) => call.action === 'run-session')
+  assert.ok(start)
+  assert.equal(start.payload.mode, 'assisted')
+  assert.ok(session)
+  assert.equal(session.payload.prepId, 'prep-1')
+  assert.ok(session.payload.instruction.includes('arms next'))
+  assert.ok(runtimeText(tree).includes('已创建 Agent 会话并提交运行指令'))
 })
 
 test('从搜索候选生成提案无需填写修改方案，且保留完整来源和补充要求', async () => {

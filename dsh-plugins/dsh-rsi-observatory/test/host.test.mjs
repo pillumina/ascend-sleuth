@@ -376,6 +376,80 @@ test('rsi-prep 放行 runs 动作并原样返回运行列表', async () => {
   assert.ok(runsCall, '应调用准备脚本的 runs 动作')
 })
 
+test('rsi-prep run-session 创建会话并提交指令', async () => {
+  const calls = []
+  const controller = {
+    async create(request) {
+      calls.push({ type: 'create', request })
+      return { sessionId: 'sess-1' }
+    },
+    async prompt(request) {
+      calls.push({ type: 'prompt', request })
+      return { accepted: true }
+    },
+  }
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py run-session-bind')) {
+      return ok(JSON.stringify({ ok: true, run: { prepId: 'prep-1', agentSessionId: 'sess-1' } }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions(), sessionController: controller })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'run-session',
+    payload: { prepId: 'prep-1', instruction: '请开始实验' },
+  })
+  assert.equal(body.result.ok, true)
+  assert.equal(body.result.value.sessionId, 'sess-1')
+  assert.equal(calls[0].type, 'create')
+  assert.equal(calls[0].request.cwd, '/repo')
+  assert.equal(calls[1].type, 'prompt')
+  assert.equal(calls[1].request.sessionId, 'sess-1')
+  assert.equal(calls[1].request.content[0].text, '请开始实验')
+  assert.ok(shell.calls.some((call) => String(call.command).includes('rsi_prep.py run-session-bind')))
+})
+
+test('rsi-prep run-session 在没有会话接口时明确失败', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'run-session',
+    payload: { prepId: 'prep-1', instruction: '请开始实验' },
+  })
+  assert.equal(body.result.ok, false)
+  assert.equal(body.result.error.code, 'E_NO_SESSION')
+  assert.equal(shell.calls.length, 0)
+})
+
+test('rsi-prep runs 附带关联会话状态', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes('rsi_prep.py runs')) {
+      return ok(JSON.stringify({ runs: [
+        { prepId: 'EX-1', agentSessionId: 'sess-1' },
+        { prepId: 'EX-2' },
+      ] }))
+    }
+    return undefined
+  })
+  const controller = {
+    async state(request) {
+      assert.equal(request.sessionId, 'sess-1')
+      return { active: true, running: false, pendingInput: ['approval'] }
+    },
+  }
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions(), sessionController: controller })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'runs', payload: {},
+  })
+  assert.equal(body.result.ok, true)
+  assert.deepEqual(body.result.value.runs[0].agentSession,
+    { active: true, running: false, pendingInput: ['approval'] })
+  assert.equal(body.result.value.runs[1].agentSession, undefined)
+})
+
 test('rsi-prep 放行 preps 与 prep-load 动作', async () => {
   const shell = makeShell((spec) => {
     if (String(spec.command).includes('rsi_prep.py preps')) {

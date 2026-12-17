@@ -735,6 +735,31 @@ class PrepTest(unittest.TestCase):
         self.assertIsNone(row["finishedAt"])
         self.assertIsNone(row["eventId"])
 
+    def test_run_session_bind_records_agent_session(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        state = bundle / "state.json"
+        init = run_cli("experiment", "arms", "init",
+                       "--spec", str(self.root / generated["files"]["experiment"]),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(self.root / generated["files"]["policy"]))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        session_id = "01a2831a-6217-70e0-b084-2a1216ef0482"
+        bound = prep.action_run_session_bind(self.root, self.base, {
+            "prepId": "prep-gepa-test", "agentSessionId": session_id})
+        self.assertTrue(bound["ok"])
+        self.assertEqual(bound["run"]["agentSessionId"], session_id)
+        self.assertIsNotNone(bound["run"]["agentSessionBoundAt"])
+        runs = prep.action_runs(self.root, self.base)
+        self.assertEqual(runs["runs"][0]["agentSessionId"], session_id)
+        bad = prep.action_run_session_bind(self.root, self.base, {
+            "prepId": "prep-gepa-test", "agentSessionId": "bad/id"})
+        self.assertFalse(bad["ok"])
+        missing = prep.action_run_session_bind(self.root, self.base, {
+            "prepId": "missing", "agentSessionId": session_id})
+        self.assertFalse(missing["ok"])
+
     def test_runs_reports_state_outside_checkout_and_skips_broken_run(self):
         generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
         self.assertTrue(generated["ok"], generated.get("errors"))

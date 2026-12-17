@@ -84,6 +84,7 @@ from evolve.trace_source import TraceSourceError  # noqa: E402
 PREP_SCHEMA = "rsi-prep-v1"
 VALIDATION_SCHEMA = "rsi-validation-v1"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+AGENT_SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 TEXT_LIMIT = 4000
 SEED_LIMIT = 300_000
 CONFIG_KINDS = ("global", "recipe")
@@ -1858,6 +1859,8 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
         "paused": False,
         "waitingApproval": False,
         "actionKey": None,
+        "agentSessionId": str(run.get("agent_session_id") or "") or None,
+        "agentSessionBoundAt": run.get("agent_session_bound_at"),
         "decisions": _nonempty_lines(decisions_path) if decisions_path else 0,
         "target": "",
         "component": "",
@@ -2227,6 +2230,23 @@ def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     run = _read_json(bundle / "run.json")
     if not run:
         return {"ok": False, "errors": ["实验状态已创建，但运行登记缺失，请检查执行包"]}
+    return {"ok": True, "run": _run_row(base.parent.parent, bundle, run)}
+
+
+def action_run_session_bind(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """把已创建的 Agent 会话登记到实验运行，供面板显示会话状态。"""
+    prep_id = str(payload.get("prepId") or "")
+    agent_session_id = str(payload.get("agentSessionId") or "")
+    if not NAME_RE.match(prep_id) or not AGENT_SESSION_RE.match(agent_session_id):
+        return {"ok": False, "errors": ["运行标识或会话标识不合法"]}
+    bundle = _prep_root(base) / prep_id
+    run_path = bundle / "run.json"
+    run = _read_json(run_path)
+    if not run:
+        return {"ok": False, "errors": ["没有找到已登记的实验运行"]}
+    run["agent_session_id"] = agent_session_id
+    run["agent_session_bound_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    atomic_write_text(run_path, json.dumps(run, ensure_ascii=False, indent=2) + "\n")
     return {"ok": True, "run": _run_row(base.parent.parent, bundle, run)}
 
 
@@ -4155,6 +4175,7 @@ ACTIONS = {
     "runs": lambda root, base, payload: action_runs(root, base),
     "run-start": action_run_start,
     "run-control": action_run_control,
+    "run-session-bind": action_run_session_bind,
     "candidate-read": action_candidate_read,
     "candidate-proposal": action_candidate_proposal,
     "proposal-candidate": action_proposal_candidate,
