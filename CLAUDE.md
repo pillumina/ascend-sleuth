@@ -32,7 +32,7 @@ ascend-sleuth 是昇腾 NPU 训练/推理问题的 Agent Skills 诊断系统。�
 
 ## Soft match
 
-`compat` 版本匹配是**软**的：case 的 compat 区间与客户环境不匹配只降置信度，永不把 case 硬排除出候选集。
+`compat` 版本匹配是**软**的：case 的 compat 区间与客户环境不匹配或无法比较，只把 case 降为定位线索，永不硬排除出候选集；`mismatch` / `unknown` 不再算命中，不能引用它的 fix（规则见 `skills/diagnose/references/steps/4-verify.md`）。
 
 ## Multi-agent collaboration (worktree 约束)
 

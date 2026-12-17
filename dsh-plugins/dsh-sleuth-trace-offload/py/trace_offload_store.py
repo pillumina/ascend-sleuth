@@ -68,6 +68,7 @@ DEFAULT_DOC = {
     "feedback_pending_since": "",
     "last_action": "",
     "excluded_cases": [],
+    "cases_used": [],
     "active_case": None,
     "sedimented": {"state": "none", "case_id": "", "inbox_path": ""},
     "sediment_candidates": [],
@@ -275,6 +276,27 @@ def _apply_note_effect(doc: dict, note: dict) -> None:
             if v and v not in seen:
                 seen.append(v)
         doc["excluded_cases"] = seen
+    if isinstance(args.get("cases_used"), list):
+        merged = [dict(x) for x in (doc.get("cases_used") or [])
+                  if isinstance(x, dict) and str(x.get("id") or "").strip()]
+        for x in args["cases_used"]:
+            if not isinstance(x, dict):
+                continue
+            cid = str(x.get("id") or "").strip()
+            state = str(x.get("compat_state") or "").strip()
+            if not cid or state not in ("match", "mismatch", "unknown"):
+                continue
+            prev = next((m for m in merged if str(m.get("id") or "").strip() == cid), None)
+            fields = x.get("used_fields")
+            cleaned = [str(f).strip() for f in fields if isinstance(f, str) and f.strip()] \
+                if isinstance(fields, list) else []
+            if not cleaned and isinstance(prev, dict):
+                cleaned = [str(f).strip() for f in (prev.get("used_fields") or [])
+                           if isinstance(f, str) and f.strip()]
+            entry = {"id": cid, "compat_state": state, "used_fields": cleaned}
+            merged = [m for m in merged if str(m.get("id") or "").strip() != cid]
+            merged.append(entry)
+        doc["cases_used"] = merged
     if isinstance(args.get("sediment_candidates"), list):
         doc["sediment_candidates"] = [c for c in args["sediment_candidates"] if isinstance(c, dict)]
     if action == "feedback":

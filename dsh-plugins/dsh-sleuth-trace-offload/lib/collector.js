@@ -12,6 +12,7 @@ export const TRANSITION_STATUSES = Object.freeze(['resolved', 'escalated', 'arch
 export const SEVERITIES = Object.freeze(['benign', 'service-affecting', 'data-loss-risk'])
 export const OUTCOMES = Object.freeze(['hit', 'miss', 'skipped'])
 export const SCOPES = Object.freeze(['quick', 'full'])
+export const COMPAT_STATES = Object.freeze(['match', 'mismatch', 'unknown'])
 
 const TEXT_LIMIT = 300
 const USER_LIMIT = 1200
@@ -224,7 +225,7 @@ export function validateNote(raw) {
   const args = {}
   for (const k of Object.keys(raw)) {
     if (k === 'step' || k === 'action' || STRING_FIELDS.includes(k) || [
-      'outcome', 'routed', 'excluded_cases', 'sediment_candidates', 'evidence_refs',
+      'outcome', 'routed', 'excluded_cases', 'cases_used', 'sediment_candidates', 'evidence_refs',
       'scope', 'report', 'report_requested', 'transition', 'tool_calls', 'refs',
       'symptom', 'keyword', 'domain', 'layer', 'workload_type', 'workload_type_source',
       'detected_framework', 'detected_platform', 'detected_category', 'severity',
@@ -257,6 +258,20 @@ export function validateNote(raw) {
   }
   if (raw.excluded_cases !== undefined) {
     if (!Array.isArray(raw.excluded_cases) || raw.excluded_cases.some((x) => typeof x !== 'string' && (!x || typeof x !== 'object'))) errors.push('excluded_cases 必须是字符串或对象数组')
+  }
+  if (raw.cases_used !== undefined) {
+    if (!Array.isArray(raw.cases_used) || raw.cases_used.some((x) => !x || typeof x !== 'object' || Array.isArray(x))) {
+      errors.push('cases_used 必须是对象数组')
+    } else {
+      for (const x of raw.cases_used) {
+        if (typeof x.id !== 'string' || !x.id.trim()) errors.push('cases_used[].id 必须是非空字符串')
+        if (!COMPAT_STATES.includes(x.compat_state)) errors.push('cases_used[].compat_state 必须是 match / mismatch / unknown')
+        if (!Array.isArray(x.used_fields) || x.used_fields.length === 0
+          || x.used_fields.some((f) => typeof f !== 'string' || !f.trim())) {
+          errors.push('cases_used[].used_fields 必须是非空字符串数组')
+        }
+      }
+    }
   }
   if (raw.sediment_candidates !== undefined) {
     if (!Array.isArray(raw.sediment_candidates) || raw.sediment_candidates.some((x) => !x || typeof x !== 'object' || Array.isArray(x))) errors.push('sediment_candidates 必须是对象数组')

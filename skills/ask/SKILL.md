@@ -69,7 +69,7 @@ grep -n "<码或现象词>" references/errors/_code-gaps.yaml knowledge/_index/<
 - 同一命令最多跑两次，两次都在同一文件内换词；两次零命中只说明该文件没有，判「库里没有」按 §6 的两面范围。
 - `_summary-index.yaml` 一行一条，行内 `summary` 即背景。
 - 流程分片命中后读 `file` 指的词条完整 `flow`（每步 `action` 与 `check`），不得只看 `name:`；命中支的 `check` 点名另一个词条时，允许再读那 1 个，它再点名不再读；把该 `check` 里的分流判据写进候选说明（例：通信算子逐个没变慢 → 重叠变差）。
-- `.list` 一行一条 case，`id`、`title`、`symptoms`、`compat` 可直接引用；`compat` 不符只降置信度。
+- `.list` 一行一条 case，`id`、`title`、`symptoms`、`compat` 可直接引用；`compat` 不符或无法比较只当线索，不能直接引用它的 fix（规则见 `skills/diagnose/references/steps/4-verify.md`）。
 - 错误码表没有行 → `_code-gaps.yaml` 的 `seen_in` 指到有修法的表；`no_home` 段是「全库没有这个码」的清单。
 - 问「有没有对应的流程 / 词条」时先按类 5 写覆盖结论；只有通用流程就写「只有相关」，不写「命中」。
 

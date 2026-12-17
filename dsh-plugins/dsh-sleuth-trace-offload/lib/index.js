@@ -85,6 +85,19 @@ const NOTE_PROPERTIES = {
   detected_category: { type: 'string' },
   evidence_refs: { type: 'array', items: { type: 'string' }, description: '工具调用 id、文件路径或命令行；不填会话事件序号' },
   excluded_cases: { type: 'array', items: { type: 'string' } },
+  cases_used: {
+    type: 'array',
+    description: '本单最终用过的 case（含只当线索的）：每项 {id, compat_state, used_fields}；只过 quickly_check 被筛掉的不记。',
+    items: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        compat_state: { type: 'string', enum: ['match', 'mismatch', 'unknown'] },
+        used_fields: { type: 'array', items: { type: 'string' }, minItems: 1 },
+      },
+      required: ['id', 'compat_state', 'used_fields'],
+    },
+  },
   sediment_candidates: { type: 'array', items: { type: 'object', additionalProperties: true } },
   transition: {
     type: 'object', additionalProperties: false,

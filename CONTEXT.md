@@ -53,7 +53,7 @@ _避免_：command、plugin、tool
 _避免_：priority、urgency、影响
 
 **Soft Match（软匹配）**:
-case 的 `compat` 区间与客户环境的匹配方式；不匹配只降置信度不排除（机制语义见 CLAUDE.md「Soft match」）。
+case 的 `compat` 区间与客户环境的匹配方式；不匹配或无法比较只降为线索、不排除候选（机制语义见 CLAUDE.md「Soft match」）。
 _避免_：strict match、精确匹配
 
 **Reference（先验知识词条）**:

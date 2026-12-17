@@ -8,7 +8,7 @@
 
 - `knowledge/<ns>/` 下每个 case YAML 的字段：必需字段、可选字段、取值枚举。
 - 每个字段承载哪种证据：现场反馈（S1，来源 session 自己回报的解决记录）与外部对照（S2，issue 回放对照 issue resolution 得到的结论）各自记在哪个字段，为什么必须分开。
-- 版本匹配强度：`compat` 只降置信度，不硬排除。
+- 版本匹配强度：`compat` 判 `mismatch` / `unknown` 只把 case 降为线索、不硬排除；线索不算命中，不能引用它的 fix。
 - 入库禁令：哪些内容不允许进 case。
 
 ## 2 不管什么
@@ -123,14 +123,14 @@ case 文件，结算就变成每次改知识条目，观测与知识本体也就
 
 ### 3.9 版本匹配是软的
 
-`compat` 不匹配只降置信度，永不硬排除一条 case；未定义的维度跳过。
+`compat` 判 `mismatch` / `unknown` 只把 case 降为定位线索，永不硬排除一条 case；case 未定义的维度跳过。线索不算命中：只可引定位与检查判据（见 [4-verify](../../skills/diagnose/references/steps/4-verify.md)），不能引修复动作。
 
 ## 4 有意保留的例外
 
 - 字段名与枚举值照原样写：`quickly_check`、`service-affecting`、`pending-investigation`、`signature-source` 等。它们是脚本与 case 文件里的真实取值，翻译成中文读者对不上原文。
 - 使用记录里的现场解决计数与 `validation_record` 都在记「确认」，但不能合并：一个记消费者现场（S1），一个记外部对照（S2），合并等于一份证据数两次。两者也刻意分居两处：一个在 `metrics/` 的记录里，一个在 case 本体（它是这条内容的属性，跟着 case 走）。
 - `symptoms` 里的报错原文、算子名、版本号原样保留；它们是检索与 grep 的判据。
-- 「软匹配」是内容，不是措辞问题：不匹配只降置信度这一条不得为了行文好看改成硬排除。
+- 「软匹配」是内容，不是措辞问题：不匹配不等于排除，只把 case 降为线索这一条不得为了行文好看改成硬排除。
 
 ## 5 哪几条能机检
 

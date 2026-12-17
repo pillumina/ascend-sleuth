@@ -107,11 +107,63 @@ async function main() {
     assert.equal(bad.ok, false)
     assert.ok(bad.errors.length >= 3)
     assert.equal(validateNote({ step: 2, action: 'feedback', output: 'o', reason: 'r', outcome: 'bad' }).ok, false)
+    const used = validateNote({
+      step: 4, action: 'run_check', output: 'o', reason: 'r',
+      cases_used: [{ id: 'DEMO-1', compat_state: 'mismatch', used_fields: ['source_ref', 'quickly_check'] }],
+    })
+    assert.equal(used.ok, true)
+    assert.equal(validateNote({
+      step: 4, action: 'run_check', output: 'o', reason: 'r',
+      cases_used: [{ id: 'DEMO-1', compat_state: 'bad' }],
+    }).ok, false)
+    assert.equal(validateNote({
+      step: 4, action: 'run_check', output: 'o', reason: 'r',
+      cases_used: [{ id: 'DEMO-1', compat_state: 'match', used_fields: [1] }],
+    }).ok, false)
+    assert.equal(validateNote({
+      step: 4, action: 'run_check', output: 'o', reason: 'r',
+      cases_used: [{ id: 'DEMO-1', compat_state: 'mismatch' }],
+    }).ok, false)
+    assert.equal(validateNote({
+      step: 4, action: 'run_check', output: 'o', reason: 'r',
+      cases_used: [{ id: 'DEMO-1', compat_state: 'mismatch', used_fields: [] }],
+    }).ok, false)
     const res = await TRACE_NOTE_TOOL.execute({ notes: [{ ...HIT, transition: undefined, report: undefined }] })
     assert.equal(res.ok, true)
     const badRes = await TRACE_NOTE_TOOL.execute({ notes: [{ step: 0, action: 'hit', output: 'o', reason: 'r' }] })
     assert.equal(badRes.ok, false)
     assert.match(badRes.message, /被拒绝/)
+  })
+
+  await test('cases_used note reaches the trace top level through the store', async () => {
+    const events = [
+      user(1, 1000, '版本不匹配的案例'),
+      assistant(2, 1100, 'n1', [{
+        step: 4, action: 'run_check', output: '版本不匹配，当线索', reason: 'compat mismatch',
+        cases_used: [{ id: 'DEMO-1', compat_state: 'mismatch', used_fields: ['source_ref', 'quickly_check'] }],
+      }]),
+      assistant(3, 1200, 'n2', [{
+        step: 6, action: 'report', output: '收尾', reason: '补记录',
+        cases_used: [{ id: 'DEMO-1', compat_state: 'mismatch', used_fields: ['source_ref'] }],
+      }]),
+    ]
+    const info = buildPlan({ sessionId: 'session-cases', events, options: { nowMs: 1300 } })
+    assert.deepEqual(info.plan.notes[0].args.cases_used, [{
+      id: 'DEMO-1', compat_state: 'mismatch', used_fields: ['source_ref', 'quickly_check'],
+    }])
+    const root = await makeRoot()
+    try {
+      const applied = await runStore({ root, plan: info.plan })
+      assert.ok(applied.ok, JSON.stringify(applied))
+      const { stdout: casesUsedOut } = await runPython([
+        '-c',
+        'import sys,yaml,json; d=yaml.safe_load(open(sys.argv[1],encoding="utf-8")); print(json.dumps(d.get("cases_used"), ensure_ascii=False))',
+        applied.path,
+      ])
+      assert.deepEqual(JSON.parse(casesUsedOut), [
+        { id: 'DEMO-1', compat_state: 'mismatch', used_fields: ['source_ref'] },
+      ])
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 
   await test('collector builds notes, exact steps, default evidence and gaps', async () => {

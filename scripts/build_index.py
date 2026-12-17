@@ -397,7 +397,7 @@ def render_shard(ns, cells) -> str:
         (f"# 条目所在目录：{d}/（阶段二按它定位 case 本体）" if d else
          "# 本视图条目路径不统一：每行都带 file 字段（阶段二按它定位 case 本体）"),
         "# hash 不在读侧（只服务新鲜度门，在总表里）。",
-        "# 软匹配照旧：compat 不符只降置信度、不排除；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。",
+        "# 软匹配照旧：compat 不符或无法比较只当线索、不排除（不算命中、不给 fix）；sig 是报错字面量（逐字命中即强候选）、tok 是关键词。",
         "# 本文件**故意没配 merge=union**：同一格并发仍会在总表上撞一次——重跑 `python3 scripts/build_index.py`。",
         proto,
         "# 本分片：" + ns,
