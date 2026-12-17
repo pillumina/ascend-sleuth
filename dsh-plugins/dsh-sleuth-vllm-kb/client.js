@@ -1,4 +1,4 @@
-// @local/vllm-kb —— 客户端半：设置页左侧栏「vllm-kb」那一项。
+// @local/vllm-kb —— 客户端半：Ascend Sleuth 设置页的 vllm-kb 页签（无聚合页时单独注册设置项）。
 //
 // 只做三件事：读配置、改配置、点探测。真正的请求在宿主半（index.js）。
 // 页面产物格式与 dsh-plugins/dsh-sleuth-panels/lib/client.js 一致（__ModuleLoader__.load + require('react')）。
@@ -127,7 +127,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Panel() {
+    function Panel(props) {
+      const embedded = Boolean(props && props.embedded)
       const [config, setConfig] = React.useState(null)
       const [error, setError] = React.useState('')
       const [saved, setSaved] = React.useState(false)
@@ -181,7 +182,7 @@ window.__ModuleLoader__.load({
 
       if (config === null) {
         return h('div', { className: 'vk-root' }, h(Style),
-          h('div', { className: 'vk-head' }, h('div', { className: 'vk-title' }, 'vllm-kb')),
+          h('div', { className: 'vk-head' }, embedded ? null : h('div', { className: 'vk-title' }, 'vllm-kb')),
           error ? h('div', { className: 'vk-err' }, `配置读不到：${error}`) : h('div', { className: 'vk-empty' }, '读取配置…'))
       }
 
@@ -240,7 +241,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'vk-root' }, h(Style),
         h('div', { className: 'vk-head' },
-          h('div', { className: 'vk-title' }, 'vllm-kb'),
+          embedded ? null : h('div', { className: 'vk-title' }, 'vllm-kb'),
           h('div', { className: 'vk-sub' }, '外部只读知识库：按版本查源码、修复链、手册原文、截图转文字'),
         ),
         h('div', { className: 'vk-card' },
@@ -277,17 +278,39 @@ window.__ModuleLoader__.load({
     exports.name = PKG
     exports.inject = ['slots']
     exports.apply = function apply(ctx) {
-      const dispose = ctx.slots.inject('settings.section', () => ctx.slots.register({
-        name: 'settings.section',
-        id: 'dsh-sleuth-vllm-kb',
-        order: 120,
-        label: 'vllm-kb',
-      }, () => h(Panel, null)))
+      const slots = ctx.slots || (typeof ctx.get === 'function' ? ctx.get('slots') : undefined)
+      if (slots === undefined || slots === null) return
+      let fallback = null
+      let disposed = false
+      const registerFallback = () => {
+        if (fallback !== null) return
+        fallback = slots.inject('settings.section', () => slots.register({
+          name: 'settings.section',
+          id: 'dsh-sleuth-vllm-kb',
+          order: 120,
+          label: 'vllm-kb',
+        }, () => h(Panel, null)))
+      }
+      registerFallback()
+      const aggregated = slots.inject('ascend-sleuth.settings.vllm-kb', () => {
+        if (fallback !== null) {
+          try { fallback() } catch (e) { /* 聚合页已接管，兜底项清理失败不阻塞 */ }
+          fallback = null
+        }
+        const dispose = slots.register({ name: 'ascend-sleuth.settings.vllm-kb' }, (props) => h(Panel, props))
+        return () => {
+          try { dispose() } catch (e) { /* 聚合页卸载后恢复兜底 */ }
+          if (!disposed) registerFallback()
+        }
+      })
 
       return () => {
-        try {
-          if (typeof dispose === 'function') dispose()
-        } catch (e) { /* 卸载失败不影响其余插件 */ }
+        disposed = true
+        try { if (typeof aggregated === 'function') aggregated() } catch (e) { /* 卸载失败不影响其余插件 */ }
+        if (fallback !== null) {
+          try { fallback() } catch (e) {}
+          fallback = null
+        }
       }
     }
 

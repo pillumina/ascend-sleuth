@@ -1,0 +1,36 @@
+{
+  "name": "dsh-sleuth-trace-offload",
+  "version": "0.2.1",
+  "private": true,
+  "description": "ascend-sleuth Trace 外置插件：主 Agent 用 trace_note 记判断，后台确定性收集会话事实并写入 traces，后台报告按固定快照生成。",
+  "engines": {
+    "dsh": ">=0.3.0-rc.2 <0.4.0"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "py",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "meta": {
+    "title": "Trace 外置",
+    "description": "主 Agent 只写关键判断，后台从会话事件生成 trace，并按固定快照生成报告与面板字段。"
+  }
+}

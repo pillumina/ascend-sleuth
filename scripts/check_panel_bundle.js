@@ -698,6 +698,7 @@ async function checkClient() {
     { name: 'shell.overlay', id: 'sleu-ledger-overlay', order: 40 },
     { name: 'main', key: 'ascend-sleuth-console' },
     { name: 'sidebar.panellist', id: 'ascend-sleuth-console', order: 30 },
+    { name: 'settings.section', id: 'ascend-sleuth-settings', order: 120 },
   ]
   const seen = registrations.map(r => ({
     name: r.name,
@@ -706,7 +707,7 @@ async function checkClient() {
     order: r.order,
   }))
   check(JSON.stringify(seen) === JSON.stringify(expected),
-    '注册面：诊断 tab + 整页 main + 侧栏图标（名称 / id / order）', JSON.stringify(seen))
+    '注册面：诊断 tab + 整页 main + 侧栏图标 + 统一设置页（名称 / id / order）', JSON.stringify(seen))
   check(registrations.filter(r => r.name === 'conversation.view').length === 1,
     '会话里只有一个 tab（指标与自演进不再挂会话）',
     JSON.stringify(registrations.filter(r => r.name === 'conversation.view').map(r => r.id)))

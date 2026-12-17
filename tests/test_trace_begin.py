@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -97,6 +98,10 @@ class HeaderTest(unittest.TestCase):
 class CliTest(unittest.TestCase):
     def run_cli(self, *args, env=None):
         full_env = {"PATH": "/usr/bin:/bin"}
+        if sys.platform == "win32":
+            for k in ("SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT"):
+                if k in os.environ:
+                    full_env[k] = os.environ[k]
         if env:
             full_env.update(env)
         return subprocess.run(

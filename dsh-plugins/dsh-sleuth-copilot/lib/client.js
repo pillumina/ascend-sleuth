@@ -368,6 +368,10 @@ window.__ModuleLoader__.load({
       'history.review': '复核',
       'report.loading': '正在读报告…',
       'report.none': '这单还没有人读报告。',
+      'report.off': '轻量档未生成报告。',
+      'report.basis': '报告依据：{basis}',
+      'report.stale': '报告已过期：依据 {basis}，之后新增 {n} 条记录。',
+      'report.failed': '报告生成失败：{error}',
       'evidence.none': '本次没记证据文件',
       'candidates.none': '没有沉淀候选',
       'shortcut.open': '{keys} 打开工作台',
@@ -1008,6 +1012,9 @@ window.__ModuleLoader__.load({
       'history.review': 'review',
       'report.loading': 'Reading the report…',
       'report.none': 'No report yet.',
+      'report.basis': 'Report basis: {basis}',
+      'report.stale': 'Report is stale: based on {basis}; {n} newer records exist.',
+      'report.failed': 'Report generation failed: {error}',
       'evidence.none': 'No evidence files recorded',
       'candidates.none': 'No sediment candidates',
       'shortcut.open': '{keys} opens the workbench',
@@ -6847,7 +6854,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                   type: 'button', className: 'scp-check-action',
                   onClick: () => toggleReport(row),
                 }, reportState.open ? tr('action.hideReport') : tr('action.viewReport')),
-                h('span', { className: 'scp-check-state' }, extra.hasReport ? tr('label.hasReport') : tr('report.none'))),
+                h('span', { className: 'scp-check-state' }, extra.hasReport ? tr('label.hasReport') : (String(extra.reportMode || '') === 'off' ? tr('report.off') : tr('report.none')))),
+              (() => {
+                const rs = String(extra.reportStatus || '')
+                const basis = extra.reportBasisVersion || (extra.reportBasisSeq != null ? 'v' + extra.reportBasisSeq : '')
+                if (rs === 'failed') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.failed').replace('{error}', extra.reportError || '未知错误'))
+                if (rs === 'stale') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.stale').replace('{basis}', basis || '未记录').replace('{n}', String(extra.reportNewRecords || 0)))
+                if (rs === 'ok' && basis) return h('div', { className: 'scp-mono', role: 'status' }, tr('report.basis').replace('{basis}', basis))
+                return null
+              })(),
               reportState.open
                 ? (reportState.loading ? h('div', { className: 'scp-mono' }, tr('report.loading'))
                   : reportState.error ? h('div', { className: 'scp-form-error', role: 'alert' }, reportState.error)

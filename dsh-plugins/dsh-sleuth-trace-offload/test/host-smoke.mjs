@@ -1,0 +1,702 @@
+#!/usr/bin/env node
+// Deterministic acceptance-level tests for dsh-sleuth-trace-offload v2.
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import {
+  buildPlan, extractRawNotes, validateNote, buildReportSnapshotText,
+} from '../lib/collector.js'
+import { runStore, pythonEnv } from '../lib/store.js'
+import { extractJsonObject, validateReportPayload } from '../lib/report.js'
+import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
+import { normalizeConfig } from '../lib/core.js'
+import { buildMainBypassContext, looksLikeDiagnoseEvent } from '../lib/sleuth-contract.js'
+const execFileAsync = promisify(execFile)
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+
+let passed = 0
+async function test(name, fn) {
+  await fn()
+  passed += 1
+  console.log(`ok - ${name}`)
+}
+
+function tc(id, notes) { return { type: 'tool-call', id, name: 'trace_note', arguments: JSON.stringify({ notes }) } }
+function assistant(seq, ts, id, notes) {
+  return { seq, time: ts, type: 'assistant/message', data: { message: { role: 'assistant', content: [tc(id, notes)] } } }
+}
+function user(seq, ts, text) {
+  return { seq, time: ts, type: 'user/message', data: { message: { role: 'user', content: [{ type: 'text', text }] } } }
+}
+const HIT = {
+  step: 3, action: 'hit', case: 'DEMO-CASE-1', output: '先改端口',
+  reason: '端口越界；占用已排除', summary: '最终摘要',
+  transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' },
+  report: true,
+}
+
+async function makeRoot() {
+  const root = await mkdtemp(join(tmpdir(), 'trace-offload-v2-'))
+  await mkdir(join(root, 'traces'), { recursive: true })
+  await mkdir(join(root, '.local'), { recursive: true })
+  await writeFile(join(root, '.local', 'settings.json'), JSON.stringify({ trace_offload: { enabled: true } }), 'utf8')
+  return root
+}
+
+async function main() {
+  await test('note validation rejects malformed notes and accepts valid multi-note calls', async () => {
+    const good = validateNote({ step: 3, action: 'hit', case: 'DEMO-1', output: 'o', reason: 'r' })
+    assert.equal(good.ok, true)
+    const bad = validateNote({ step: 9, action: 'nope', output: '', reason: '' })
+    assert.equal(bad.ok, false)
+    assert.ok(bad.errors.length >= 3)
+    assert.equal(validateNote({ step: 2, action: 'feedback', output: 'o', reason: 'r', outcome: 'bad' }).ok, false)
+    const res = await TRACE_NOTE_TOOL.execute({ notes: [{ ...HIT, transition: undefined, report: undefined }] })
+    assert.equal(res.ok, true)
+    const badRes = await TRACE_NOTE_TOOL.execute({ notes: [{ step: 0, action: 'hit', output: 'o', reason: 'r' }] })
+    assert.equal(badRes.ok, false)
+    assert.match(badRes.message, /被拒绝/)
+  })
+
+  await test('collector builds notes, exact steps, default evidence and gaps', async () => {
+    const events = [
+      user(1, 1796780186000, 'HCCL 报端口越界'),
+      { seq: 2, time: 1796780186100, type: 'tool/call', data: { callId: 'r1', name: 'read', arguments: { path: 'knowledge/x.yaml' } } },
+      assistant(3, 1796780187000, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: ['inference/vllm-ascend'], scope: 'full' }]),
+      { seq: 4, time: 1796780188000, type: 'tool/result', data: { message: { role: 'tool', content: [{ type: 'text', text: 'case evidence' }] } } },
+      assistant(5, 1796780189000, 'n2', [{ ...HIT, evidence_refs: ['r1', 'missing-command'] }]),
+      assistant(6, 1796780190000, 'n3', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'not_resolved', output: '还是报错', reason: '复现' }]),
+    ]
+    const info = buildPlan({ sessionId: 'session-abc12345', events, options: { nowMs: 1796780191000 } })
+    assert.equal(info.notes.length, 3)
+    assert.equal(info.plan.header.current_step, 4)
+    assert.equal(info.plan.header.trace.find((e) => e.action === 'hit').step, 3)
+    assert.equal(info.plan.header.trace.find((e) => e.action === 'feedback').step, 4)
+    assert.ok(info.plan.header.trace.find((e) => e.action === 'hit').evidence.event_seqs.includes(4))
+    assert.ok(info.gaps.some((g) => g.kind === 'unresolved_evidence_ref' && g.ref === 'missing-command'))
+    assert.match(buildReportSnapshotText(events, 6), /case evidence/)
+  })
+
+  await test('malformed note calls are rejected and never enter trace', async () => {
+    const info = buildPlan({
+      sessionId: 'session-bad', events: [
+        assistant(1, 1000, 'bad', [{ step: 7, action: 'hit', output: 'x', reason: 'y' }]),
+      ],
+    })
+    assert.equal(info.notes.length, 0)
+    assert.equal(info.rejected.length, 1)
+    assert.equal(info.plan.header.trace.length, 0)
+  })
+
+  await test('same call id replay dedupes; independent identical notes both survive', async () => {
+    const n = { step: 1, action: 'triage', output: 'o', reason: 'r', routed: [], scope: 'quick' }
+    const events = [
+      assistant(1, 1000, 'same', [n]),
+      { seq: 2, time: 1100, type: 'tool/call', data: { callId: 'same', name: 'trace_note', arguments: { notes: [n] } } },
+      assistant(3, 1200, 'other', [n]),
+    ]
+    const info = buildPlan({ sessionId: 'session-dup', events })
+    assert.equal(info.notes.length, 2)
+    assert.deepEqual(new Set(info.notes.map((x) => x.id)), new Set(['same:0', 'other:0']))
+  })
+
+  await test('feedback returning to step 4 stays 4 and late facts do not rewrite judgment rows', async () => {
+    const base = [
+      user(1, 1000, '问题'),
+      { seq: 2, time: 1050, type: 'tool/call', data: { callId: 'c1', name: 'read', arguments: { path: 'x.log' } } },
+      assistant(3, 1100, 'n1', [{ step: 3, action: 'hit', case: 'DEMO-1', output: 'o', reason: 'r' }]),
+      assistant(4, 1200, 'n2', [{ step: 4, action: 'feedback', case: 'DEMO-1', outcome: 'not_resolved', output: '没解决', reason: '复现' }]),
+    ]
+    const root = await makeRoot()
+    try {
+      const p1 = buildPlan({ sessionId: 'session-step', events: base, options: { nowMs: 1300 } })
+      assert.equal(p1.plan.header.current_step, 4)
+      const r1 = await runStore({ root, plan: p1.plan })
+      assert.ok(r1.ok)
+      const before = await readFile(r1.path, 'utf8')
+      const hitBefore = buildPlan({ sessionId: 'session-step', events: base }).plan.header.trace.find((e) => e.action === 'hit')
+      const late = [...base, { seq: 5, time: 1400, type: 'tool/result', data: { message: { role: 'tool', callId: 'c1', content: [{ type: 'text', text: 'late tool result' }] } } }]
+      const p2 = buildPlan({ sessionId: 'session-step', events: late, options: { nowMs: 1500 } })
+      const hitAfter = p2.plan.header.trace.find((e) => e.action === 'hit')
+      assert.deepEqual(hitAfter, hitBefore)
+      const r2 = await runStore({ root, plan: p2.plan })
+      assert.ok(r2.ok)
+      const after = await readFile(r2.path, 'utf8')
+      const factsPath = join(root, 'traces', '.offload', r2.filename.replace(/\.yaml$/, '.facts.jsonl'))
+      const factsText = await readFile(factsPath, 'utf8')
+      assert.match(factsText, /late tool result/)
+      assert.doesNotMatch(after, /late tool result/)
+      assert.notEqual(after, before)
+      assert.match(after, /current_step: 4/)
+      assert.match(after, /facts_count: 3/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('writer preserves panel workflow edits, marks report stale, and keeps old panel fields', async () => {
+    const root = await makeRoot()
+    try {
+      const events = [
+        assistant(1, 1000, 'n1', [{ step: 1, action: 'triage', output: 'o', reason: 'r', routed: [], scope: 'full' }]),
+        assistant(2, 1100, 'n2', [HIT]),
+      ]
+      const info = buildPlan({ sessionId: 'session-panel', events, options: { nowMs: 1200 } })
+      const r = await runStore({ root, plan: info.plan })
+      assert.ok(r.ok)
+      // Simulate panel write via yaml edit (same fields trace_transition touches).
+      let text = await readFile(r.path, 'utf8')
+      text = text.replace('status: resolved', 'status: resolved\nreports:\n- at: "2026-12-15T01:00:00"\n  source: field\n  result: from_report')
+      await writeFile(r.path, text, 'utf8')
+      const reportPlan = {
+        harness_session: 'session-panel', filename: r.filename,
+        report_update: {
+          report_file: r.filename.replace('.yaml', '.report.md'),
+          panel_fields: { incident_env: 'A2', incident_timeline: [{ id: 'inc-1', what: 'err' }], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+          basis_seq: 2, basis_version: 'v2', report_event_id: 'report:2:x',
+        },
+      }
+      const rep = await runStore({ root, command: 'apply-report', plan: reportPlan })
+      assert.ok(rep.ok)
+      const p2 = buildPlan({ sessionId: 'session-panel', events: [...events, assistant(3, 1300, 'n3', [{ step: 4, action: 'feedback', case: 'DEMO-CASE-1', outcome: 'partial', output: '部分缓解', reason: '新反馈' }])], options: { nowMs: 1400 } })
+      const r3 = await runStore({ root, plan: p2.plan })
+      assert.equal(r3.report_status, 'stale')
+      const doc = await readFile(r.path, 'utf8')
+      assert.match(doc, /reports:/)
+      assert.match(doc, /incident_env: A2/)
+      assert.match(doc, /report_status: stale/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('manual trace is never overwritten', async () => {
+    const root = await makeRoot()
+    try {
+      const events = [assistant(1, 1000, 'n1', [HIT])]
+      const info = buildPlan({ sessionId: 'session-manual', events })
+      await writeFile(join(root, 'traces', info.plan.filename), 'session_id: x\nharness_session: session-manual\ntrace: []\n', 'utf8')
+      const res = await runStore({ root, plan: info.plan })
+      assert.equal(res.ok, false)
+      assert.equal(res.code, 'E_MANUAL_TRACE')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('apply-report writes arrow/emoji panel fields under a GBK console env', async () => {
+    assert.equal(pythonEnv({ PYTHONIOENCODING: 'gbk', PATH: 'keep-me' }).PYTHONIOENCODING, 'utf-8')
+    assert.equal(pythonEnv({ PYTHONUTF8: '0', PATH: 'keep-me' }).PYTHONUTF8, '1')
+    assert.equal(pythonEnv({ PYTHONIOENCODING: 'gbk', PATH: 'keep-me' }).PATH, 'keep-me')
+    const root = await makeRoot()
+    const prevIo = process.env.PYTHONIOENCODING
+    const prevUtf8 = process.env.PYTHONUTF8
+    try {
+      process.env.PYTHONIOENCODING = 'gbk'
+      process.env.PYTHONUTF8 = '0'
+      const events = [assistant(1, 1000, 'n1', [HIT])]
+      const info = buildPlan({ sessionId: 'session-gbk', events, options: { nowMs: 1100 } })
+      const r = await runStore({ root, plan: info.plan })
+      assert.ok(r.ok)
+      const rep = await runStore({ root, command: 'apply-report', plan: {
+        harness_session: 'session-gbk', filename: r.filename,
+        report_update: {
+          report_file: r.filename.replace('.yaml', '.report.md'),
+          panel_fields: {
+            incident_env: { note: 'prefill ↔ decode 双向 🚀' },
+            incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [],
+          },
+          basis_seq: 1, basis_version: 'v1', report_event_id: 'report:1:gbk',
+        },
+      } })
+      assert.equal(rep.ok, true, JSON.stringify(rep))
+      assert.equal(rep.report_status, 'ok')
+      const doc = await readFile(r.path, 'utf8')
+      assert.match(doc, /prefill ↔ decode 双向 🚀/)
+      assert.match(doc, /report_status: ok/)
+      assert.match(doc, /kind: report_revision/)
+    } finally {
+      if (prevIo === undefined) delete process.env.PYTHONIOENCODING
+      else process.env.PYTHONIOENCODING = prevIo
+      if (prevUtf8 === undefined) delete process.env.PYTHONUTF8
+      else process.env.PYTHONUTF8 = prevUtf8
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  await test('report JSON parsing and payload validation', async () => {
+    const raw = '```json\n' + JSON.stringify({ report_md: '## 0 基本信息\n' + 'x'.repeat(300), panel_fields: { incident_env: 'e', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] } }) + '\n```'
+    const parsed = extractJsonObject(raw)
+    assert.equal(validateReportPayload(parsed).ok, true)
+    assert.equal(validateReportPayload({ report_md: 'short' }).ok, false)
+  })
+
+  // Panel read compatibility via the real copilot state script.
+  await test('copilot_state.py projects new trace fields and timeline layers', async () => {
+    const root = await makeRoot()
+    try {
+      const events = [
+        user(1, 1000, 'HCCL 报端口越界'),
+        assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: ['inference/vllm-ascend'], scope: 'full', detected_platform: 'A2', detected_framework: 'vllm-ascend', detected_category: 'interrupt' }]),
+        assistant(3, 1200, 'n2', [HIT]),
+      ]
+      const info = buildPlan({ sessionId: 'session-panel-read', events, options: { nowMs: 1300 } })
+      const res = await runStore({ root, plan: info.plan })
+      assert.ok(res.ok)
+      await runStore({ root, command: 'apply-report', plan: {
+        harness_session: 'session-panel-read', filename: res.filename,
+        report_update: {
+          report_file: res.filename.replace('.yaml', '.report.md'),
+          panel_fields: { incident_env: 'A2 vllm', incident_timeline: [{ id: 'inc-1', at: '2026-12-15T01:00:00+08:00', what: '报错', source: 'log', step: 1 }], failure_process: { axis: 'time', nodes: [{ id: 'n1', what: '失败' }] }, upstream_timeline: [] },
+          basis_seq: 3, basis_version: 'v3', report_event_id: 'report:3:y',
+        },
+      } })
+      const { stdout } = await execFileAsync('python3', [
+        join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+        '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-panel-read',
+      ], { maxBuffer: 4 * 1024 * 1024 })
+      const state = JSON.parse(stdout)
+      assert.equal(state.ok, true)
+      assert.equal(state.bound.summary, '最终摘要')
+      assert.equal(state.bound.extra.currentStep, 3)
+      assert.equal(state.bound.extra.reportStatus, 'ok')
+      const { stdout: tOut } = await execFileAsync('python3', [
+        join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+        '--root', REPO, '--traces', join(root, 'traces'), '--timeline', res.filename,
+      ], { maxBuffer: 4 * 1024 * 1024 })
+      const tl = JSON.parse(tOut)
+      assert.equal(tl.ok, true)
+      assert.equal(tl.incidentEnv, 'A2 vllm')
+      assert.ok(Array.isArray(tl.incident) && tl.incident.length === 1)
+      assert.ok(tl.failureProcess && tl.failureProcess.nodes.length === 1)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  // Full plugin integration with a fake DSH host and injected report model / lint.
+
+  await test('resume_from selects the target trace and marks the resume event with the current session', async () => {
+    assert.equal(validateNote({ step: 2, action: 'resume', output: '续接', reason: '恢复', scope: 'full', resume_from: 'diag-1' }).ok, true)
+    const events = [
+      user(1, 1000, '/resume-diagnosis'),
+      assistant(2, 1100, 'resume-call', [{ step: 2, action: 'resume', output: '续接 diag-1，恢复到 step 2', reason: '读旧 trace', scope: 'full', resume_from: 'diag-1' }]),
+      assistant(3, 1200, 'after', [{ step: 3, action: 'run_check', output: '继续检查', reason: '第二步', resume_from: 'other-trace' }]),
+    ]
+    const info = buildPlan({ sessionId: 'session-new', events, options: { nowMs: 1300 } })
+    assert.equal(info.plan.resume_from, 'diag-1')
+    const resumeEvent = info.plan.header.trace.find((e) => e.action === 'resume')
+    assert.equal(resumeEvent.harness_session, 'session-new')
+    assert.equal('resume_from' in resumeEvent, false)
+    assert.ok(info.gaps.some((g) => g.kind === 'conflicting_resume_from' && g.ref === 'other-trace'))
+  })
+
+  await test('diagnose triggers require an explicit activation, not reasoning or repo tool args', async () => {
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, '/diagnose HCCL 报错')), true)
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, '/resume-diagnosis 2026-12-05-msmm-audio-baseline')), true)
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, '<skill_content name="diagnose"> 正文')), true)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'skill', arguments: { name: 'diagnose' } } }), true)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'skill', arguments: JSON.stringify({ name: 'resume-diagnosis' }) } }), true)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'vllm_kb_code', arguments: {} } }), true)
+
+    // Repo-fix sessions read, grep and reason about these files without diagnosing anything.
+    assert.equal(looksLikeDiagnoseEvent(user(1, 1000, 'https://github.com/pillumina/ascend-sleuth/issues/796 这个问题')), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '这里改 triage-tree.yaml 与 knowledge/_index/，还要看 skills/diagnose/SKILL.md 和 resume-diagnosis' }] } } }), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'bash', arguments: { command: 'grep -rn triage-tree.yaml knowledge/_index skills/diagnose/SKILL.md .' } } }), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'read', arguments: { path: 'skills/diagnose/SKILL.md' } } }), false)
+    assert.equal(looksLikeDiagnoseEvent({ seq: 1, time: 1000, type: 'tool/call', data: { name: 'skill', arguments: { name: 'grill-me' } } }), false)
+  })
+
+  await test('repo-fix session gets no prompt and no trace; explicit diagnosis signal turns both on', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, handlers, promptEntries } = makeFakeCtx()
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => { throw new Error('repo-fix session must not trigger a report') },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const promptText = (session) => {
+        const entry = promptEntries.find((e) => e && e.name === 'sleuth-trace-offload')
+        return entry ? entry.text({ session }) : ''
+      }
+      const mkSend = (session) => async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+
+      const repoFix = makeFakeSession(root, 'session-repo-fix')
+      const sendFix = mkSend(repoFix)
+      await sendFix(user(1, 1000, 'https://github.com/pillumina/ascend-sleuth/issues/796 这个问题'))
+      await sendFix(assistant(2, 1100, 'f1', [{ step: 1, action: 'triage', output: '本仓缺陷单，修检查脚本', reason: 'issue #796 指向 scripts/panel_render_check.js', routed: ['repo-fix'], scope: 'quick' }]))
+      await sendFix({ seq: 3, time: 1150, type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: { command: 'grep -rn "triage-tree.yaml\\|knowledge/_index/\\|skills/diagnose/SKILL.md" .' } } })
+      await sendFix(assistant(4, 1200, 'f2', [{ step: 2, action: 'run_check', output: '跑面板检查', reason: '复现失败项' }]))
+      await sendFix({ seq: 5, time: 1250, type: 'turn/end', data: {} })
+      assert.equal(promptText(repoFix), '', 'non-diagnosis session must not receive the offload prompt')
+      await new Promise((r) => setTimeout(r, 250))
+      const files = await readdir(join(root, 'traces'))
+      assert.equal(files.filter((f) => f.endsWith('.yaml')).length, 0, 'a trace_note call in a non-diagnosis session must not create a trace')
+
+      const diag = makeFakeSession(root, 'session-diag')
+      const sendDiag = mkSend(diag)
+      assert.equal(promptText(diag), '', 'before any diagnosis signal there is no prompt')
+      await sendDiag(user(1, 3000, '/diagnose HCCL 报错'))
+      assert.match(promptText(diag), /Trace 外置模式已开启/, 'explicit diagnosis signal injects the offload prompt')
+      await sendDiag(assistant(2, 3100, 'd1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+      let diagTrace = ''
+      for (let i = 0; i < 80 && !diagTrace; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        for (const f of await readdir(join(root, 'traces'))) {
+          if (!f.endsWith('.yaml')) continue
+          const txt = await readFile(join(root, 'traces', f), 'utf8')
+          if (/harness_session: session-diag/.test(txt)) diagTrace = txt
+        }
+      }
+      assert.ok(diagTrace, 'a real diagnosis session still gets its trace')
+      assert.match(diagTrace, /action: triage/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('plugin integration: trace_note tool, turn-end report, failure status and retry', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, handlers, registeredTools } = makeFakeCtx()
+      let reportCalls = 0
+      let failReport = false
+      const plugin = {
+        reportModel: async () => {
+          reportCalls += 1
+          if (failReport) throw new Error('model unavailable')
+          return JSON.stringify({
+            report_md: `## 0 基本信息
+最后更新：2026-12-15
+${'x'.repeat(120)}
+
+## 1 TL;DR
+先给结论和下一步动作，再列出关键证据。${'x'.repeat(30)}
+
+## 2 背景与现场材料
+背景${'x'.repeat(80)}
+
+## 3 证据链
+\`\`\`bash
+grep -n error x.log
+\`\`\`
+证据${'x'.repeat(150)}
+
+## 5 机制图
+\`\`\`mermaid
+flowchart TD
+  A["问题"] --> B["结论"]
+  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D
+  classDef evid fill:#E0F2FE,stroke:#0284C7,color:#075985
+  classDef concl fill:#DCFCE7,stroke:#16A34A,color:#14532D
+  class A prob
+  class B concl
+\`\`\`
+图注：问题到结论的因果顺序。
+
+## 6 修复方案
+修复${'x'.repeat(100)}
+
+## 7 当前状态与下一步
+状态${'x'.repeat(60)}
+
+## 10 修订记录
+初稿`, 
+            panel_fields: { incident_env: 'A2', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+          })
+        },
+        reportLint: () => ({ ok: true, output: '' }),
+      }
+      apply(ctx, { repo: root, ...plugin })
+      assert.equal(registeredTools.length, 1)
+      assert.equal(registeredTools[0].name, 'trace_note')
+      const session = makeFakeSession(root, 'session-integration')
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      await send(user(1, 1000, '/diagnose HCCL 报错'))
+      await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+      await send({ seq: 3, time: 1150, type: 'tool/call', data: { callId: 'r1', name: 'read', arguments: { path: 'knowledge/x.yaml' } } })
+      await send({ seq: 4, time: 1160, type: 'tool/result', data: { message: { role: 'tool', content: [{ type: 'text', text: 'evidence' }] } } })
+      await send(assistant(5, 1200, 'n2', [HIT]))
+      await send({ seq: 6, time: 1250, type: 'turn/end', data: {} })
+      const tracePath = join(root, 'traces', '2026-12-09-trace-session-.yaml')
+      // find actual trace file
+      let file = ''
+      for (let i = 0; i < 80 && !file; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+        const cand = files.find((f) => f.endsWith('.yaml') && !f.startsWith('.'))
+        if (cand) {
+          const txt = await readFile(join(root, 'traces', cand), 'utf8')
+          if (/report_status: ok/.test(txt)) file = cand
+        }
+      }
+      assert.ok(file, 'trace report should become ok')
+      assert.ok(reportCalls >= 1)
+      const txt = await readFile(join(root, 'traces', file), 'utf8')
+      assert.match(txt, /trace_producer: dsh-sleuth-trace-offload/)
+      assert.match(txt, /action: hit/)
+      assert.match(txt, /incident_env: A2/)
+      assert.match(txt, /action: report/)
+      const repExists = await readFile(join(root, 'traces', file.replace('.yaml', '.report.md')), 'utf8')
+      assert.match(repExists, /## 10 修订记录/)
+      // Report failure path on another session with same fake host
+      const failedSession = makeFakeSession(root, 'session-fail')
+      failReport = true
+      const send2 = async (ev) => {
+        failedSession.events.push(ev)
+        failedSession.seq = Math.max(failedSession.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(failedSession, ev)
+      }
+      await send2(user(0, 1990, '/diagnose HCCL 报错'))
+      await send2(assistant(1, 2000, 'f1', [{ step: 1, action: 'triage', output: 'o', reason: 'r', routed: [], scope: 'full' }]))
+      await send2(assistant(2, 2100, 'f2', [HIT]))
+      await send2({ seq: 3, time: 2200, type: 'turn/end', data: {} })
+      let failedDoc = ''
+      for (let i = 0; i < 80; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+        const cand = files.find((f) => f.endsWith('.yaml') && !f.startsWith('.') && f.includes('session-'))
+        const all = files.filter((f) => f.endsWith('.yaml') && !f.startsWith('.'))
+        for (const c of all) {
+          const t = await readFile(join(root, 'traces', c), 'utf8')
+          if (/harness_session: session-fail/.test(t) && /report_status: failed/.test(t)) failedDoc = t
+        }
+        if (failedDoc) break
+      }
+      assert.match(failedDoc, /report_status: failed/)
+      assert.match(failedDoc, /report_error: model unavailable/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+
+  await test('plugin integration: lightweight report off skips report model and marks trace', async () => {
+    const root = await makeRoot()
+    try {
+      await writeFile(join(root, '.local', 'settings.json'), JSON.stringify({ trace_offload: { enabled: true, report: 'off' } }), 'utf8')
+      assert.equal(normalizeConfig({ enabled: true, report: 'off' }).report, 'off')
+      assert.equal(normalizeConfig({ enabled: true }).report, 'full')
+      assert.match(buildMainBypassContext('off'), /轻量档/)
+      assert.match(buildMainBypassContext('off'), /不需要带 report: true/)
+      const { ctx, handlers, registeredTools } = makeFakeCtx()
+      let reportCalls = 0
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => { reportCalls += 1; throw new Error('lightweight must not call report model') },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      assert.equal(registeredTools.length, 1)
+      const session = makeFakeSession(root, 'session-light')
+      const send = async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      await send(user(1, 1000, '/diagnose HCCL 报错'))
+      await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+      await send(assistant(3, 1200, 'n2', [HIT]))
+      await send({ seq: 4, time: 1250, type: 'turn/end', data: {} })
+      let file = ''
+      for (let i = 0; i < 80 && !file; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+        const cand = files.find((f) => f.endsWith('.yaml') && !f.startsWith('.'))
+        if (cand) file = cand
+      }
+      assert.ok(file, 'lightweight trace should be written')
+      await new Promise((r) => setTimeout(r, 200))
+      assert.equal(reportCalls, 0)
+      const txt = await readFile(join(root, 'traces', file), 'utf8')
+      assert.match(txt, /report_mode: ['"]?off/)
+      assert.match(txt, /action: hit/)
+      assert.doesNotMatch(txt, /report_status: ok/)
+      const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+      assert.equal(files.some((f) => f.endsWith('.report.md')), false)
+      const { stdout } = await execFileAsync('python3', [
+        join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+        '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-light',
+      ], { maxBuffer: 4 * 1024 * 1024 })
+      const state = JSON.parse(stdout)
+      assert.equal(state.ok, true)
+      assert.equal(state.bound.extra.reportMode, 'off')
+      assert.equal(state.bound.extra.hasReport, false)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('plugin integration: new-session resume writes old trace and revises the same report', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, handlers, registeredTools } = makeFakeCtx()
+      let reportCalls = 0
+      const prompts = []
+      const reportMd = (n) => `## 0 基本信息
+最后更新：2026-12-16
+${'x'.repeat(80)}
+
+## 1 TL;DR
+续接后的结论与下一步。${'x'.repeat(30)}
+
+## 2 背景与现场材料
+背景${'x'.repeat(80)}
+
+## 3 证据链
+\`\`\`bash
+grep -n error x.log
+\`\`\`
+证据${'x'.repeat(120)}
+
+## 5 机制图
+\`\`\`mermaid
+flowchart TD
+  A["问题"] --> B["结论"]
+  classDef prob fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D
+  classDef evid fill:#E0F2FE,stroke:#0284C7,color:#075985
+  classDef concl fill:#DCFCE7,stroke:#16A34A,color:#14532D
+  class A prob
+  class B concl
+\`\`\`
+图注：问题到结论的因果顺序。
+
+## 6 修复方案
+修复${'x'.repeat(100)}
+
+## 7 当前状态与下一步
+状态${'x'.repeat(60)}
+
+## 10 修订记录
+第 ${n} 次修订`
+      apply(ctx, {
+        repo: root,
+        reportModel: async (args) => {
+          reportCalls += 1
+          prompts.push(args.prompt)
+          return JSON.stringify({
+            report_md: reportMd(reportCalls),
+            panel_fields: { incident_env: reportCalls === 1 ? '旧环境' : '旧环境 + 新证据', incident_timeline: [], failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [] },
+          })
+        },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      assert.equal(registeredTools.length, 1)
+      const mkSend = (session) => async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+      const oldSession = makeFakeSession(root, 'session-old')
+      const sendOld = mkSend(oldSession)
+      await sendOld(user(1, 1000, '/diagnose HCCL 报错'))
+      await sendOld(assistant(2, 1100, 'old-triage', [{ step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: ['inference/vllm-ascend'], scope: 'full' }]))
+      await sendOld(assistant(3, 1200, 'old-hit', [HIT]))
+      await sendOld({ seq: 4, time: 1250, type: 'turn/end', data: {} })
+      let file = ''
+      for (let i = 0; i < 80 && !file; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+        for (const cand of files.filter((f) => f.endsWith('.yaml') && !f.startsWith('.'))) {
+          const txt = await readFile(join(root, 'traces', cand), 'utf8')
+          if (/harness_session: session-old/.test(txt) && /report_status: ok/.test(txt)) file = cand
+        }
+      }
+      assert.ok(file, 'old session report should be generated')
+      assert.equal(reportCalls, 1)
+      const oldReportPath = join(root, 'traces', file.replace(/\.yaml$/, '.report.md'))
+      assert.match(await readFile(oldReportPath, 'utf8'), /第 1 次修订/)
+      const oldTraceBefore = await readFile(join(root, 'traces', file), 'utf8')
+      assert.match(oldTraceBefore, /action: hit/)
+
+      const newSession = makeFakeSession(root, 'session-new')
+      const sendNew = mkSend(newSession)
+      const resumeStem = file.replace(/\.yaml$/, '')
+      await sendNew(user(1, 2000, '/resume-diagnosis 继续上次那个'))
+      await sendNew(assistant(2, 2100, 'new-resume', [{ step: 2, action: 'resume', output: '续接旧单，恢复到第 2 步', reason: '读旧 trace 和报告', scope: 'full', resume_from: resumeStem }]))
+      await sendNew({ seq: 3, time: 2200, type: 'tool/call', data: { callId: 'new-read', name: 'read', arguments: { path: 'knowledge/x.yaml' } } })
+      await sendNew(assistant(4, 2300, 'new-hit', [{ step: 3, action: 'hit', case: 'DEMO-CASE-1', output: '结合新证据确认根因', reason: '旧结论加新证据', summary: '续接后的摘要', report: true, transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' } }]))
+      await sendNew({ seq: 5, time: 2350, type: 'turn/end', data: {} })
+      let newTrace = ''
+      for (let i = 0; i < 100; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        newTrace = await readFile(join(root, 'traces', file), 'utf8')
+        if (/report_status: ok/.test(newTrace) && /第 2 次修订/.test(await readFile(oldReportPath, 'utf8'))) break
+      }
+      assert.equal(reportCalls, 2)
+      assert.match(prompts[1], /第 1 次修订/, 'revised report prompt should carry the previous report')
+      assert.match(newTrace, /harness_session: session-old/)
+      assert.match(newTrace, /harness_session: session-new/)
+      assert.match(newTrace, /action: resume/)
+      assert.match(newTrace, /action: triage/)
+      assert.match(newTrace, /action: hit/)
+      assert.match(newTrace, /current_step: 3/)
+      assert.match(newTrace, /summary: 续接后的摘要/)
+      assert.match(newTrace, /offload_seq_offset: 4/)
+      assert.match(newTrace, /report_basis_seq: 9/)
+      assert.match(newTrace, /report_status: ok/)
+      assert.match(await readFile(oldReportPath, 'utf8'), /第 2 次修订/)
+      const filesAfter = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
+      assert.equal(filesAfter.filter((f) => f.endsWith('.yaml')).length, 1, 'resume should not create a second trace file')
+      const { stdout: boundOut } = await execFileAsync('python3', [
+        join(REPO, 'dsh-plugins/dsh-sleuth-copilot/lib/copilot_state.py'),
+        '--root', REPO, '--traces', join(root, 'traces'), '--session', 'session-new',
+      ], { maxBuffer: 4 * 1024 * 1024 })
+      const bound = JSON.parse(boundOut)
+      assert.equal(bound.ok, true)
+      assert.ok(bound.bound, 'panel should bind the resuming session to the old trace')
+      assert.equal(bound.bound.file, file)
+      assert.ok((bound.bound.extra.resumeSessions || []).includes('session-new'))
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  console.log(`host smoke ok: ${passed} groups`)
+}
+
+function makeFakeCtx() {
+  const handlers = {}
+  const registeredTools = []
+  const guards = []
+  const promptEntries = []
+  const services = {
+    tools: {
+      register(tool) { registeredTools.push(tool); return () => {} },
+      guard(fn) { guards.push(fn); return () => {} },
+      get() { return undefined },
+      getAll() { return [] },
+    },
+    systemPrompt: { context(entry) { promptEntries.push(entry); return () => {} } },
+    llm: { stream() { throw new Error('no live llm in test') } },
+    agents: { get() { return null }, list() { return [] } },
+    webServer: { register() { return () => {} } },
+  }
+  function child(names) {
+    const c = {
+      effect(fn) { try { const r = fn(); if (typeof r === 'function') void r } catch {} },
+      get(name) { return services[name] },
+    }
+    for (const n of names) c[n] = services[n]
+    return c
+  }
+  const ctx = {
+    inject(names, cb) {
+      const r = cb(child(names))
+      if (typeof r === 'function') void r
+    },
+    on(event, fn) { (handlers[event] ||= []).push(fn); return () => {} },
+    get(name) { return services[name] },
+    effect(fn) { try { const r = fn(); if (typeof r === 'function') void r } catch {} },
+  }
+  return { ctx, handlers, registeredTools, guards, promptEntries }
+}
+
+function makeFakeSession(root, id) {
+  const s = {
+    id, seq: 0, events: [],
+    header: { cwd: root, origin: 'main' },
+    snapshotEvents(from, to) { return s.events.filter((e) => e.seq >= from && e.seq <= to) },
+    requestContext() { return {} },
+    requestHeader() { return {} },
+  }
+  return s
+}
+
+main().catch((err) => { console.error(err); process.exit(1) })

@@ -442,7 +442,15 @@
                   type: 'button', className: 'scp-check-action',
                   onClick: () => toggleReport(row),
                 }, reportState.open ? tr('action.hideReport') : tr('action.viewReport')),
-                h('span', { className: 'scp-check-state' }, extra.hasReport ? tr('label.hasReport') : tr('report.none'))),
+                h('span', { className: 'scp-check-state' }, extra.hasReport ? tr('label.hasReport') : (String(extra.reportMode || '') === 'off' ? tr('report.off') : tr('report.none')))),
+              (() => {
+                const rs = String(extra.reportStatus || '')
+                const basis = extra.reportBasisVersion || (extra.reportBasisSeq != null ? 'v' + extra.reportBasisSeq : '')
+                if (rs === 'failed') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.failed').replace('{error}', extra.reportError || '未知错误'))
+                if (rs === 'stale') return h('div', { className: 'scp-mono', role: 'status' }, tr('report.stale').replace('{basis}', basis || '未记录').replace('{n}', String(extra.reportNewRecords || 0)))
+                if (rs === 'ok' && basis) return h('div', { className: 'scp-mono', role: 'status' }, tr('report.basis').replace('{basis}', basis))
+                return null
+              })(),
               reportState.open
                 ? (reportState.loading ? h('div', { className: 'scp-mono' }, tr('report.loading'))
                   : reportState.error ? h('div', { className: 'scp-form-error', role: 'alert' }, reportState.error)
