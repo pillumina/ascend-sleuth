@@ -13,7 +13,8 @@ import {
   createDshAdapter, isSubagentSession, isTurnEndEvent, sessionCwdOf, sessionModelOf,
 } from './dsh-adapter.js'
 import {
-  buildMainBypassContext, checkTraceWriteToolGuard, findSleuthRootSync, KNOWN_ACTIONS, looksLikeDiagnoseEvent,
+  buildMainBypassContext, buildManualFallbackContext, checkTraceWriteToolGuard, findSleuthRootSync, KNOWN_ACTIONS,
+  looksLikeDiagnoseEvent,
 } from './sleuth-contract.js'
 import { buildPlan, buildReportSnapshotText, extractRawNotes, validateNote } from './collector.js'
 import { runStore, runReportLint, resolvePython } from './store.js'
@@ -188,6 +189,8 @@ function makeInitialState(session) {
     updatedAt: new Date().toISOString(),
     consecutiveFailures: 0,
     status: 'idle',
+    manualFallback: false,
+    conflictFile: '',
   }
 }
 
@@ -208,11 +211,29 @@ export function apply(ctx, pluginConfig = {}) {
   let toolDisposer = null
   let disposed = false
 
+  function sessionAwareNoteTool() {
+    return {
+      ...TRACE_NOTE_TOOL,
+      async execute(args, exec) {
+        const sess = exec && exec.agent && exec.agent.session
+        const st = sess && sess.id ? sessions.get(sess.id) : null
+        if (st && st.manualFallback) {
+          return {
+            ok: false,
+            message: `本会话已退回手工 trace，trace_note 未记录；请按手工 trace 路径维护（${st.conflictFile ? `traces/${st.conflictFile}` : '已有 trace'}）。`,
+            errors: ['本会话已退回手工 trace'],
+          }
+        }
+        return TRACE_NOTE_TOOL.execute(args)
+      },
+    }
+  }
+
   function ensureToolRegistered(enabled) {
     if (!toolsService || disposed) return
     if (enabled && !toolDisposer) {
       try {
-        const ret = toolsService.register(TRACE_NOTE_TOOL)
+        const ret = toolsService.register(sessionAwareNoteTool())
         toolDisposer = typeof ret === 'function' ? ret : () => {}
       } catch (err) {
         stats.lastError = `trace_note 工具注册失败：${String(err && err.message || err)}`
@@ -249,6 +270,16 @@ export function apply(ctx, pluginConfig = {}) {
     const st = sessions.get(session.id)
     if (st) return st.isDiagnose === true
     return readSessionEvents(session).some((ev) => looksLikeDiagnoseEvent(ev))
+  }
+
+  function promptTextFor(sess, cfg) {
+    if (!cfg || cfg.enabled !== true) return ''
+    const st = sess ? sessions.get(sess.id) : null
+    if (st && st.manualFallback) {
+      return buildManualFallbackContext({ filename: st.conflictFile || '' })
+    }
+    if (!isDiagnosisSession(sess)) return ''
+    return buildMainBypassContext(cfg.report)
   }
 
   function buildRecordText(planInfo) {
@@ -413,6 +444,7 @@ export function apply(ctx, pluginConfig = {}) {
     const config = readOffloadConfigSync(root)
     st.config = config
     if (!config.enabled) return
+    if (st.manualFallback) return
     syncToolForConfig(root)
     const events = readSessionEvents(st.session)
     if (!events.length) return
@@ -422,12 +454,22 @@ export function apply(ctx, pluginConfig = {}) {
     st.status = 'running'
     const res = await runStore({ root, plan: planInfo.plan, python: config.python })
     if (!res.ok) {
+      if (res.code === 'E_MANUAL_TRACE') {
+        const reason = res.message || '目标 Trace 已存在且不是由本插件生成，未覆盖'
+        st.manualFallback = true
+        st.status = 'manual'
+        st.conflictFile = res.filename || ''
+        st.lastError = ''
+        st.lastSkipReason = res.filename ? `${reason}（traces/${res.filename}）` : reason
+        pushActivity(activity, 'warn', st.id, `已退回手工 trace：${st.lastSkipReason}`)
+        return
+      }
       st.status = 'failed'
       st.lastError = res.message || res.code || '写入失败'
       st.lastSkipReason = st.lastError
       stats.totalFailed += 1
       stats.lastError = st.lastError
-      pushActivity(activity, 'warn', st.id, `${res.code === 'E_MANUAL_TRACE' ? '跳过写入' : 'Trace 写入失败'}：${st.lastError}`)
+      pushActivity(activity, 'warn', st.id, `Trace 写入失败：${st.lastError}`)
       return
     }
     st.status = 'idle'
@@ -489,9 +531,7 @@ export function apply(ctx, pluginConfig = {}) {
       if (!root) return ''
       const cfg = readOffloadConfigSync(root)
       syncToolForConfig(root)
-      if (!cfg.enabled) return ''
-      if (!isDiagnosisSession(sess)) return ''
-      return buildMainBypassContext(cfg.report)
+      return promptTextFor(sess, cfg)
     },
   })
 
@@ -503,10 +543,11 @@ export function apply(ctx, pluginConfig = {}) {
     if (!root) return result
     const cfg = readOffloadConfigSync(root)
     if (!cfg.enabled) return result
-    if (!isDiagnosisSession(sess)) return result
     const existing = Array.isArray(result.contexts) ? result.contexts : []
     if (existing.some((c) => c && c.name === 'sleuth-trace-offload')) return result
-    return { ...result, contexts: [...existing, { name: 'sleuth-trace-offload', text: buildMainBypassContext(cfg.report) }] }
+    const text = promptTextFor(sess, cfg)
+    if (!text) return result
+    return { ...result, contexts: [...existing, { name: 'sleuth-trace-offload', text }] }
   })
 
   dsh.registerToolGuard((exec) => {
@@ -520,6 +561,8 @@ export function apply(ctx, pluginConfig = {}) {
       return { sleuthRoot: root, enabled: readOffloadConfigSync(root).enabled }
     })()
     if (!sleuthRoot || !enabled) return undefined
+    const st = sessions.get(sess.id)
+    if (st && st.manualFallback) return undefined
     return checkTraceWriteToolGuard({ toolName: exec.name, args: exec.arguments, cwd, sleuthRoot })
   })
 
@@ -541,6 +584,7 @@ export function apply(ctx, pluginConfig = {}) {
     st.config = cfg
     if (!cfg.enabled) return
     syncToolForConfig(root)
+    if (st.manualFallback) return
     if (!st.isDiagnose && looksLikeDiagnoseEvent(event)) {
       st.isDiagnose = true
       stats.diagnoseMatched += 1
@@ -601,6 +645,8 @@ export function apply(ctx, pluginConfig = {}) {
           currentStep: st.lastSummary ? st.lastSummary.current_step : null,
           isDiagnose: st.isDiagnose,
           status: st.status,
+          manualFallback: st.manualFallback,
+          conflictFile: st.conflictFile,
           consecutiveFailures: st.consecutiveFailures,
           updatedAt: st.updatedAt,
           lastError: st.lastError,
@@ -634,14 +680,20 @@ export function apply(ctx, pluginConfig = {}) {
         const target = parsed && parsed.sessionId ? sessions.get(String(parsed.sessionId)) : null
         const list = target ? [target] : [...sessions.values()]
         const queued = []
+        const skipped = []
         for (const st of list) {
           if (st && st.session) {
+            if (st.manualFallback) {
+              skipped.push({ sessionId: st.id, reason: '本会话已退回手工 trace，插件不接管' })
+              continue
+            }
             st.pendingTurnEnd = true
             await flushNow(st, { allowReport: true }).catch(() => {})
-            queued.push(st.id)
+            if (st.manualFallback) skipped.push({ sessionId: st.id, reason: '本会话已退回手工 trace，插件不接管' })
+            else queued.push(st.id)
           }
         }
-        send(200, { ok: true, queued, alreadyUpToDate: [] })
+        send(200, { ok: true, queued, skipped, alreadyUpToDate: [] })
         return
       }
       if (req.method === 'POST' && pathname === '/abort') {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deterministic acceptance-level tests for dsh-sleuth-trace-offload v2.
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,7 @@ import { runStore, pythonEnv, runPython } from '../lib/store.js'
 import { extractJsonObject, validateReportPayload } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
-import { buildMainBypassContext, looksLikeDiagnoseEvent } from '../lib/sleuth-contract.js'
+import { buildMainBypassContext, checkTraceWriteToolGuard, looksLikeDiagnoseEvent } from '../lib/sleuth-contract.js'
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 let passed = 0
@@ -176,6 +176,88 @@ async function main() {
       const res = await runStore({ root, plan: info.plan })
       assert.equal(res.ok, false)
       assert.equal(res.code, 'E_MANUAL_TRACE')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('write guard allows evidence files and still denies trace files and shell writes', async () => {
+    const root = await makeRoot()
+    try {
+      const allowed = [
+        { toolName: 'write', args: { file_path: 'traces/evidence/2026-12-17-demo/coverage.md' } },
+        { toolName: 'write', args: { file_path: join(root, 'traces', 'evidence', 'demo', 'coverage.md') } },
+        { toolName: 'edit', args: { path: 'traces/evidence/demo/note.txt' } },
+        { toolName: 'apply_patch', args: { patch: '*** Begin Patch\n*** Add File: traces/evidence/demo/patched.md\n+cited\n*** End Patch' } },
+        { toolName: 'write', args: { file_path: 'README.md' } },
+      ]
+      for (const c of allowed) {
+        assert.equal(
+          checkTraceWriteToolGuard({ ...c, cwd: root, sleuthRoot: root }),
+          undefined,
+          `${c.toolName} ${JSON.stringify(c.args)}`,
+        )
+      }
+      const denied = [
+        { toolName: 'write', args: { file_path: 'traces/x.yaml' } },
+        { toolName: 'write', args: { file_path: 'traces/x.report.md' } },
+        { toolName: 'write', args: { file_path: 'traces/evidence/../x.yaml' } },
+        { toolName: 'write', args: { file_path: 'traces/evidence-old/x.txt' } },
+        { toolName: 'write', args: { file_path: 'traces/.offload/x.jsonl' } },
+        { toolName: 'write', args: { file_path: 'traces/.offload-tmp/x.json' } },
+        { toolName: 'edit', args: { path: join(root, 'traces', 'x.yaml') } },
+        { toolName: 'apply_patch', args: { patch: '*** Begin Patch\n*** Update File: traces/evidence/../x.yaml\n@@\n-a\n+b\n*** End Patch' } },
+        { toolName: 'bash', args: { command: 'printf hi > traces/evidence/demo/a.txt' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_begin.py --slug demo' } },
+      ]
+      for (const c of denied) {
+        const denial = checkTraceWriteToolGuard({ ...c, cwd: root, sleuthRoot: root })
+        assert.equal(typeof denial, 'string', `${c.toolName} ${JSON.stringify(c.args)}`)
+      }
+      const shellDenial = checkTraceWriteToolGuard({
+        toolName: 'bash',
+        args: { command: 'printf hi > traces/evidence/demo/a.txt' },
+        cwd: root,
+        sleuthRoot: root,
+      })
+      assert.match(shellDenial, /证据/)
+      assert.match(shellDenial, /文件工具/)
+      if (process.platform === 'darwin' || process.platform === 'win32') {
+        const upper = checkTraceWriteToolGuard({
+          toolName: 'write',
+          args: { file_path: 'TRACES/x.yaml' },
+          cwd: root,
+          sleuthRoot: root,
+        })
+        assert.equal(typeof upper, 'string', 'case-insensitive filesystems must still deny uppercase traces paths')
+      }
+      if (process.platform !== 'win32') {
+        await mkdir(join(root, 'traces', 'evidence', 'demo'), { recursive: true })
+        await symlink(join(root, 'traces', 'x.yaml'), join(root, 'traces', 'evidence', 'demo', 'link.yaml'))
+        const linkDenial = checkTraceWriteToolGuard({
+          toolName: 'write',
+          args: { file_path: 'traces/evidence/demo/link.yaml' },
+          cwd: root,
+          sleuthRoot: root,
+        })
+        assert.equal(typeof linkDenial, 'string', 'an evidence symlink pointing at a trace file must stay denied')
+        await symlink('.', join(root, 'traces', 'evidence', 'demo', 'esc'))
+        const dotDotDenial = checkTraceWriteToolGuard({
+          toolName: 'write',
+          args: { file_path: 'traces/evidence/demo/esc/../coverage.md' },
+          cwd: root,
+          sleuthRoot: root,
+        })
+        assert.equal(typeof dotDotDenial, 'string', 'a symlink followed by .. must not be treated as evidence')
+        await symlink('..', join(root, 'traces', 'evidence', 'demo', 'dirlink'))
+        const dirLinkDenial = checkTraceWriteToolGuard({
+          toolName: 'write',
+          args: { file_path: 'traces/evidence/demo/dirlink/coverage.md' },
+          cwd: root,
+          sleuthRoot: root,
+        })
+        assert.equal(typeof dirLinkDenial, 'string', 'an evidence directory symlink must not be treated as evidence')
+      }
+      assert.doesNotMatch(buildMainBypassContext('full'), /YAML、证据或报告/)
+      assert.doesNotMatch(buildMainBypassContext('off'), /YAML 或证据文件/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -348,6 +430,135 @@ async function main() {
       }
       assert.ok(diagTrace, 'a real diagnosis session still gets its trace')
       assert.match(diagTrace, /action: triage/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('manual trace conflict hands the session back to manual mode without touching other sessions', async () => {
+    const root = await makeRoot()
+    try {
+      const manualPath = join(root, 'traces', 'manual-815.yaml')
+      await writeFile(manualPath, 'session_id: manual-815\nharness_session: session-conflict\ntrace: []\n', 'utf8')
+      const { ctx, handlers, registeredTools, guards, promptEntries, routes } = makeFakeCtx()
+      let reportCalls = 0
+      apply(ctx, {
+        repo: root,
+        reportModel: async () => { reportCalls += 1; throw new Error('fallback session must not start a report') },
+        reportLint: () => ({ ok: true, output: '' }),
+      })
+      const promptText = (session) => {
+        const entry = promptEntries.find((e) => e && e.name === 'sleuth-trace-offload')
+        return entry ? entry.text({ session }) : ''
+      }
+      const mkSend = (session) => async (ev) => {
+        session.events.push(ev)
+        session.seq = Math.max(session.seq, ev.seq)
+        for (const h of handlers['session/event'] || []) h(session, ev)
+      }
+
+      const session = makeFakeSession(root, 'session-conflict')
+      const send = mkSend(session)
+      await send(user(1, 1190000000000, '/diagnose 端口越界'))
+      await send(assistant(2, 1190000010000, 'c1', [{
+        step: 1, action: 'triage', output: '先查端口', reason: '报错指向端口越界',
+        routed: ['inference/vllm-ascend'], scope: 'full',
+      }]))
+      let notice = ''
+      for (let i = 0; i < 80 && !notice; i++) {
+        await new Promise((r) => setTimeout(r, 50))
+        const text = promptText(session)
+        if (text.includes('退回手工')) notice = text
+      }
+      assert.match(notice, /退回手工/)
+      assert.match(notice, /traces\/manual-815\.yaml/)
+      assert.match(notice, /新开一个 DSH 会话/)
+      assert.match(notice, /trace_offload/)
+      assert.match(notice, /告诉用户/)
+      assert.match(notice, /不要调用 trace_note/)
+      const repeated = promptText(session)
+      assert.equal(repeated, notice, 'provider text must be stable across assembly and refresh calls')
+      assert.match(notice, /trace_offload\.enabled/)
+      const assembly = await handlers['system-prompt/assemble'][0](
+        { contexts: [] },
+        { session },
+        async () => ({ contexts: [] }),
+      )
+      const added = assembly.contexts.find((c) => c.name === 'sleuth-trace-offload')
+      assert.ok(added, 'onPromptAssemble should add the offload context')
+      assert.equal(added.text, notice)
+
+      assert.equal(
+        guards[0]({ name: 'write', arguments: { file_path: join(root, 'traces', 'x.yaml') }, agent: { session } }),
+        undefined,
+        'the fallback session may write its manual trace',
+      )
+
+      const other = makeFakeSession(root, 'session-other')
+      const sendOther = mkSend(other)
+      await sendOther(user(1, 1190000100000, '/diagnose 另一个报错'))
+      assert.match(promptText(other), /Trace 外置模式已开启/)
+      assert.match(
+        guards[0]({ name: 'write', arguments: { file_path: join(root, 'traces', 'x.yaml') }, agent: { session: other } }),
+        /禁止主代理直接写入/,
+      )
+      assert.equal(
+        guards[0]({ name: 'write', arguments: { file_path: 'traces/evidence/other/a.md' }, agent: { session: other } }),
+        undefined,
+      )
+
+      const noteArgs = { notes: [{ step: 2, action: 'run_check', output: '继续查', reason: '看端口配置' }] }
+      const refused = await registeredTools[0].execute(noteArgs, { agent: { session } })
+      assert.equal(refused.ok, false)
+      assert.match(refused.message, /退回手工/)
+      assert.equal((await registeredTools[0].execute(noteArgs, { agent: { session: other } })).ok, true)
+
+      const before = await callOffloadRoute(routes, 'GET', '/status')
+      const row = before.sessions.find((s) => s.sessionId === 'session-conflict')
+      assert.equal(row.status, 'manual')
+      assert.match(row.lastSkipReason, /manual-815\.yaml/)
+      assert.equal(before.stats.totalFailed, 0)
+      const activityBefore = before.activityLog.filter((a) => a.sessionId === 'session-conflict').length
+      const syncResp = await callOffloadRoute(routes, 'POST', '/sync', JSON.stringify({ sessionId: 'session-conflict' }))
+      assert.deepEqual(syncResp.queued, [])
+      assert.equal(syncResp.skipped[0].sessionId, 'session-conflict')
+      assert.match(syncResp.skipped[0].reason, /退回手工/)
+
+      await send(assistant(3, 1190000020000, 'c2', [{
+        step: 2, action: 'run_check', output: '按手工 trace 继续', reason: '插件不接管',
+        summary: '已退回手工 trace', report: true,
+        transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' },
+      }]))
+      await send({ seq: 4, time: 1190000030000, type: 'turn/end', data: {} })
+      await new Promise((r) => setTimeout(r, 350))
+      const after = await callOffloadRoute(routes, 'GET', '/status')
+      const activityAfter = after.activityLog.filter((a) => a.sessionId === 'session-conflict').length
+      assert.equal(activityAfter, activityBefore, 'fallback should not retry the writer on later events')
+      assert.equal(after.stats.totalFailed, 0)
+      assert.equal(reportCalls, 0)
+      const yamlFiles = (await readdir(join(root, 'traces'))).filter((f) => f.endsWith('.yaml'))
+      assert.ok(yamlFiles.includes('manual-815.yaml'))
+      for (const f of yamlFiles) {
+        if (f === 'manual-815.yaml') continue
+        assert.doesNotMatch(
+          await readFile(join(root, 'traces', f), 'utf8'),
+          /harness_session: session-conflict/,
+          `fallback session must not get a new trace file: ${f}`,
+        )
+      }
+      assert.match(await readFile(manualPath, 'utf8'), /trace: \[\]/, 'manual trace must stay untouched')
+
+      const syncSession = makeFakeSession(root, 'session-sync')
+      await writeFile(join(root, 'traces', 'manual-sync.yaml'), 'session_id: manual-sync\nharness_session: session-sync\ntrace: []\n', 'utf8')
+      const sendSync = mkSend(syncSession)
+      await sendSync(user(1, 1190000200000, '/diagnose 再来一单'))
+      await sendSync(assistant(2, 1190000210000, 's1', [{
+        step: 1, action: 'triage', output: '先查', reason: '先收集证据',
+        routed: ['inference/vllm-ascend'], scope: 'full',
+      }]))
+      const firstSync = await callOffloadRoute(routes, 'POST', '/sync', JSON.stringify({ sessionId: 'session-sync' }))
+      assert.deepEqual(firstSync.queued, [])
+      assert.equal(firstSync.skipped[0].sessionId, 'session-sync')
+      const syncRow = (await callOffloadRoute(routes, 'GET', '/status')).sessions.find((s) => s.sessionId === 'session-sync')
+      assert.equal(syncRow.status, 'manual')
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -653,6 +864,7 @@ function makeFakeCtx() {
   const registeredTools = []
   const guards = []
   const promptEntries = []
+  const routes = []
   const services = {
     tools: {
       register(tool) { registeredTools.push(tool); return () => {} },
@@ -663,7 +875,7 @@ function makeFakeCtx() {
     systemPrompt: { context(entry) { promptEntries.push(entry); return () => {} } },
     llm: { stream() { throw new Error('no live llm in test') } },
     agents: { get() { return null }, list() { return [] } },
-    webServer: { register() { return () => {} } },
+    webServer: { register(route) { routes.push(route); return () => {} } },
   }
   function child(names) {
     const c = {
@@ -682,7 +894,25 @@ function makeFakeCtx() {
     get(name) { return services[name] },
     effect(fn) { try { const r = fn(); if (typeof r === 'function') void r } catch {} },
   }
-  return { ctx, handlers, registeredTools, guards, promptEntries }
+  return { ctx, handlers, registeredTools, guards, promptEntries, routes }
+}
+
+async function callOffloadRoute(routes, method, pathname, body) {
+  const route = routes.find((r) => r && r.path === '/trace-offload/api')
+  assert.ok(route, 'offload HTTP route should be registered')
+  let raw = ''
+  const res = {
+    setHeader() {},
+    writeHead() {},
+    end(text) { raw = String(text || '') },
+  }
+  const req = {
+    method,
+    url: `/trace-offload/api${pathname}`,
+    async *[Symbol.asyncIterator]() { if (body !== undefined) yield body },
+  }
+  await route.handler(req, res)
+  return JSON.parse(raw)
 }
 
 function makeFakeSession(root, id) {
