@@ -121,6 +121,49 @@ def _record_scored(base, experiment_id, *, baseline, candidate, scoring=None,
     return store
 
 
+def _record_pareto(base, experiment_id, *, score, tokens, model="model-a",
+                   scoring=None, judge="j" * 64, base_rev="base-1",
+                   policy_hash="policy-1", digests=None, exploratory=False,
+                   constraints=None, **overrides):
+    """写一条带完整准入字段的合成验证记录；tokens=None 表示诊断成本缺失。"""
+    proposal = _proposal()
+    proposal["artifact"]["base_rev"] = base_rev
+    experiment = _experiment()
+    experiment.update({
+        "eval_profile_id": "subagent_judge",
+        "scoring": scoring or SCORING,
+        "judge_sha256": judge,
+        "model": model,
+        "exploratory": exploratory,
+        "validation": {
+            "input": {"policy_sha256": policy_hash,
+                      "metrics": ["per_sample_success", "paired_b_c_n"],
+                      "sample_purposes": {"S-1": "evaluation", "S-2": "evaluation"}},
+            "sample_digests": (dict(digests) if digests is not None
+                               else {"S-1": "d1", "S-2": "d2"}),
+        },
+        "proposal_ref": {"id": "P-1", "base_rev": base_rev,
+                         "patch_sha256": "p" * 64},
+    })
+    experiment["candidate"] = {
+        "score": score, "samples": ["S-1", "S-2"],
+        "per_sample": {"S-1": score, "S-2": score},
+    }
+    experiment.update(overrides)
+    conclusion = _conclusion()
+    if constraints is not None:
+        conclusion["metrics"]["constraints"] = constraints
+    if tokens is None:
+        conclusion.pop("cost", None)
+    else:
+        conclusion["cost"] = {"tokens": {"baseline": 0, "candidate": tokens},
+                              "paired": 2, "missing": 0}
+    store = RSIStore(base)
+    store.record_experiment(proposal, experiment, conclusion, _tasks(), _collected(),
+                            "insufficient", experiment_id=experiment_id)
+    return store
+
+
 def _run(base, *args):
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args, "--json", "--base", str(base)],
@@ -327,6 +370,76 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertNotIn("missing_model", detail["gaps"])
             self.assertNotIn("no_scoring", detail["gaps"])
 
+    def test_validation_detail_maps_sample_digests_and_judge_metadata(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-J", score=0.5, tokens=100,
+                           judge_meta={"agent": "judge-x",
+                                       "calibration": {"passed": True}})
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            detail = json.loads(_run(base, "detail",
+                                     "--experiment", row["eventId"]).stdout)
+            self.assertEqual(detail["sampleDigests"], {"S-1": "d1", "S-2": "d2"})
+            self.assertEqual(detail["judge"]["agent"], "judge-x")
+            self.assertEqual(detail["judge"]["calibration"], {"passed": True})
+            self.assertEqual(detail["judge"]["sha256"], "j" * 64)
+            samples = next(item for item in detail["trust"]["items"]
+                           if item["key"] == "samples")
+            self.assertEqual(samples["state"], "recorded")
+
+    def test_validation_list_exposes_exploratory_flag(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-EXP", score=0.5, tokens=10, exploratory=True)
+            row = json.loads(_run(base, "list").stdout)["experiments"][0]
+            self.assertTrue(row["exploratory"])
+
+    def test_validation_detail_resolves_recorded_proposal_by_reference(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            proposal = _proposal()
+            proposal["artifact"].update({"sha256": "a" * 64, "base_rev": "base-x"})
+            reference = {"id": "P-1", "base_rev": "base-x",
+                         "patch_sha256": "a" * 64}
+            store = RSIStore(base)
+            store.append("proposal", {"proposal": proposal}, proposal_id="P-1")
+            experiment = _experiment()
+            experiment["proposal_ref"] = reference
+            store.append("experiment", {
+                "phase": "validation", "run_id": "EX-R/run",
+                "proposal_ref": reference, "experiment": experiment,
+                "conclusion": _conclusion(), "rollout": {},
+            }, experiment_id="EX-R", proposal_id="P-1")
+            detail = json.loads(_run(base, "detail", "--experiment", "EX-R").stdout)
+            self.assertEqual(detail["proposal"]["expected"], "知识读取量下降")
+            self.assertEqual(detail["experiment"]["proposalId"], "P-1")
+            change = next(item for item in detail["trust"]["items"]
+                          if item["key"] == "change")
+            self.assertEqual(change["state"], "recorded")
+
+    def test_validation_detail_does_not_guess_proposal_without_patch_identity(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            proposal = _proposal()
+            proposal["artifact"].update({"sha256": "a" * 64, "base_rev": "base-x"})
+            store = RSIStore(base)
+            store.append("proposal", {"proposal": proposal}, proposal_id="P-1")
+            experiment = _experiment()
+            experiment["proposal_ref"] = {"id": "P-1"}
+            store.append("experiment", {
+                "phase": "validation", "run_id": "EX-Q/run",
+                "proposal_ref": {"id": "P-1"}, "experiment": experiment,
+                "conclusion": _conclusion(), "rollout": {},
+            }, experiment_id="EX-Q", proposal_id="P-1")
+            rows = store.read()
+            for row in rows:
+                if row.get("kind") == "experiment":
+                    row["data"].pop("proposal", None)
+            detail = observatory.build_detail(
+                rows, store, "EX-Q", observatory.build_source(store))
+            self.assertEqual(detail["proposal"], {})
+            self.assertEqual(detail["experiment"]["proposalId"], "P-1")
+
     def test_search_record_lists_and_renders_search_stages(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "evolve"
@@ -519,6 +632,210 @@ class RsiObservatoryCompareTest(unittest.TestCase):
             self.assertIn("两个", proc.stderr)
 
 
+class RsiObservatoryParetoTest(unittest.TestCase):
+    def _pareto(self, base, keys, metrics=("score", "cost.tokens")):
+        args = ["compare", "--mode", "pareto"]
+        for key in keys:
+            args.extend(["--experiment", key])
+        for metric in metrics:
+            args.extend(["--metric", metric])
+        proc = _run(base, *args)
+        return proc, (json.loads(proc.stdout) if proc.returncode == 0 else None)
+
+    def _frontier(self, payload):
+        return {item["experimentId"] for item in payload["points"] if item["frontier"]}
+
+    def test_frontier_and_domination_use_direction_and_keep_equal_points(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            _record_pareto(base, "EX-C", score=0.6, tokens=120)
+            proc, payload = self._pareto(base, ["EX-A", "EX-B", "EX-C"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(payload["schema"], "rsi-observatory-pareto-v1")
+            directions = {item["id"]: item["direction"] for item in payload["metrics"]}
+            self.assertEqual(directions, {"score": "high", "cost.tokens": "low"})
+            self.assertEqual(self._frontier(payload), {"EX-A", "EX-B"})
+            points = {item["experimentId"]: item for item in payload["points"]}
+            by_event = {item["eventId"]: item["experimentId"] for item in payload["points"]}
+            self.assertEqual({by_event[item] for item in points["EX-C"]["dominatedBy"]},
+                             {"EX-A", "EX-B"})
+            self.assertFalse(points["EX-C"]["frontier"])
+            self.assertFalse(payload["selection"]["ranking"])
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.5, tokens=10)
+            _record_pareto(base, "EX-B", score=0.5, tokens=10)
+            proc, payload = self._pareto(base, ["EX-A", "EX-B"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(self._frontier(payload), {"EX-A", "EX-B"})
+            self.assertTrue(all(not item["dominatedBy"] for item in payload["points"]))
+
+    def test_non_validation_exploratory_and_missing_metrics_are_excluded(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            _record_pareto(base, "EX-EXP", score=0.9, tokens=10, exploratory=True)
+            _record_pareto(base, "EX-MISSING", score=0.9, tokens=None)
+            RSIStore(base).record_search({"stop_reason": "population"},
+                                         experiment_id="EX-SEARCH", run_id="search")
+            proc, payload = self._pareto(
+                base, ["EX-A", "EX-B", "EX-EXP", "EX-MISSING", "EX-SEARCH"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(self._frontier(payload), {"EX-A", "EX-B"})
+            reasons = {item["experimentId"]: "；".join(item["reasons"])
+                       for item in payload["excluded"]}
+            self.assertIn("探索性验证", reasons["EX-EXP"])
+            self.assertIn("指标未记录：cost.tokens", reasons["EX-MISSING"])
+            self.assertIn("搜索记录", reasons["EX-SEARCH"])
+
+    def test_condition_mismatch_excludes_only_the_differing_record(self):
+        cases = [
+            ("scoring", {"scoring": dict(SCORING, version="v2")}, "评分定义"),
+            ("scoring-direction", {"scoring": dict(SCORING, direction="lower_is_better")},
+             "评分定义"),
+            ("protocol", {"eval_profile_id": "rubric"}, "评测协议"),
+            ("judge", {"judge": "k" * 64}, "判定文件摘要"),
+            ("model", {"model": "model-b"}, "模型"),
+            ("sample-set", {"samples": ["S-1"]}, "样本集合"),
+            ("sample-purpose", {"sample_purposes": {
+                "S-1": "test", "S-2": "evaluation"}}, "样本用途"),
+            ("constraints", {"policy_hash": "policy-2"}, "约束快照"),
+            ("baseline", {"base_rev": "base-2"}, "固定基线"),
+            ("digests", {"digests": {"S-1": "changed", "S-2": "d2"}}, "样本内容摘要"),
+        ]
+        for name, kwargs, label in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as td:
+                base = Path(td) / "evolve"
+                _record_pareto(base, "EX-A", score=0.8, tokens=100)
+                _record_pareto(base, "EX-B", score=0.7, tokens=50)
+                _record_pareto(base, "EX-DIFF", score=0.95, tokens=20, **kwargs)
+                proc, payload = self._pareto(base, ["EX-A", "EX-B", "EX-DIFF"])
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(self._frontier(payload), {"EX-A", "EX-B"})
+                excluded = {item["experimentId"]: "；".join(item["reasons"])
+                            for item in payload["excluded"]}
+                self.assertIn(label, excluded["EX-DIFF"])
+
+    def test_missing_sample_digest_and_bool_metric_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            _record_pareto(base, "EX-NO-DIGEST", score=0.9, tokens=10,
+                           digests={"S-1": "d1"})
+            _record_pareto(base, "EX-BOOL", score=0.9, tokens=10,
+                           metrics={"case_hit": True})
+            proc, payload = self._pareto(
+                base, ["EX-A", "EX-B", "EX-NO-DIGEST"], ("score", "cost.tokens"))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            excluded = {item["experimentId"]: "；".join(item["reasons"])
+                        for item in payload["excluded"]}
+            self.assertIn("样本内容摘要缺失：S-2", excluded["EX-NO-DIGEST"])
+            proc, payload = self._pareto(
+                base, ["EX-A", "EX-B", "EX-BOOL"], ("case_hit", "cost.tokens"))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            excluded = {item["experimentId"]: "；".join(item["reasons"])
+                        for item in payload["excluded"]}
+            self.assertIn("指标不是有效数值：case_hit", excluded["EX-BOOL"])
+
+    def test_hard_constraint_failure_stays_in_evidence_without_entering_frontier(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            _record_pareto(base, "EX-HARD", score=0.99, tokens=1,
+                           constraints={"knowledge": {"decision": "reject"}})
+            proc, payload = self._pareto(base, ["EX-A", "EX-B", "EX-HARD"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(self._frontier(payload), {"EX-A", "EX-B"})
+            excluded = {item["experimentId"]: "；".join(item["reasons"])
+                        for item in payload["excluded"]}
+            self.assertIn("硬约束未通过", excluded["EX-HARD"])
+            status = {item["experimentId"]: item["status"] for item in payload["records"]}
+            self.assertEqual(status["EX-HARD"], "excluded")
+
+    def test_lower_is_better_scoring_flips_dominance_direction(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            scoring = dict(SCORING, direction="lower_is_better")
+            _record_pareto(base, "EX-A", score=0.8, tokens=100, scoring=scoring)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50, scoring=scoring)
+            proc, payload = self._pareto(base, ["EX-A", "EX-B"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            directions = {item["id"]: item["direction"] for item in payload["metrics"]}
+            self.assertEqual(directions["score"], "low")
+            self.assertEqual(self._frontier(payload), {"EX-B"})
+            points = {item["experimentId"]: item for item in payload["points"]}
+            self.assertTrue(points["EX-A"]["dominatedBy"])
+
+    def test_nan_and_more_than_twenty_records_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            rows = store.read()
+            for row in rows:
+                if row.get("kind") == "experiment" and row.get("experiment_id") == "EX-A":
+                    row["data"]["experiment"]["candidate"]["score"] = float("nan")
+            payload = observatory.build_pareto(
+                rows, ["EX-A", "EX-B"], ["score", "cost.tokens"], {}, base)
+            excluded = {item["experimentId"]: "；".join(item["reasons"])
+                        for item in payload["excluded"]}
+            self.assertIn("非有限数值", excluded["EX-A"])
+        with self.assertRaises(observatory.ObservatoryArgs):
+            observatory.build_pareto(
+                [], ["E-" + str(index) for index in range(21)], None, {}, Path("."))
+
+    def test_missing_sample_purpose_is_excluded(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            rows = store.read()
+            for row in rows:
+                if row.get("kind") == "experiment" and row.get("experiment_id") == "EX-A":
+                    row["data"]["experiment"]["validation"]["input"].pop(
+                        "sample_purposes", None)
+            payload = observatory.build_pareto(
+                rows, ["EX-A", "EX-B"], ["score", "cost.tokens"], {}, base)
+            excluded = {item["experimentId"]: "；".join(item["reasons"])
+                        for item in payload["excluded"]}
+            self.assertIn("样本用途未记录", excluded["EX-A"])
+
+    def test_efficiency_reject_is_not_a_hard_constraint_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            _record_pareto(base, "EX-EFF", score=0.95, tokens=20,
+                           constraints={"knowledge": {
+                               "decision": "reject",
+                               "reasons": ["efficiency_regressed"],
+                           }})
+            proc, payload = self._pareto(base, ["EX-A", "EX-B", "EX-EFF"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("EX-EFF", self._frontier(payload))
+
+    def test_pareto_rejects_bad_requests_and_preserves_legacy_compare(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            _record_pareto(base, "EX-A", score=0.8, tokens=100)
+            _record_pareto(base, "EX-B", score=0.7, tokens=50)
+            proc, _ = self._pareto(base, ["EX-A", "EX-A"])
+            self.assertEqual(proc.returncode, 2)
+            proc, _ = self._pareto(base, ["EX-A", "EX-B"], ("score", "usage.tokens"))
+            self.assertEqual(proc.returncode, 2)
+            proc, payload = self._pareto(base, ["EX-A", "EX-B"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            legacy = _run(base, "compare", "--experiment", "EX-A", "--experiment", "EX-B")
+            self.assertEqual(legacy.returncode, 0, legacy.stderr)
+            self.assertEqual(json.loads(legacy.stdout)["schema"],
+                             "rsi-observatory-compare-v1")
+
+
 POLICY = {
     "experiment": {
         "stages": {"attribute": "attribute.trace_rule", "judge": "judge.subagent"},
@@ -695,6 +1012,14 @@ class ResultCostSemanticsTest(unittest.TestCase):
         self.assertEqual(rows["cost.calls"]["sources"],
                          ["conclusion.metrics.cost_dimensions.tool_calls.candidate"] * 2)
 
+    def test_score_direction_follows_recorded_scoring_definition(self):
+        scoring = dict(SCORING, direction="lower_is_better")
+        selected = [{"phase": "validation", "scoring": scoring}] * 2
+        raws = [{"experiment": {"candidate": {"score": 0.5}}}] * 2
+        rows = {row["id"]: row for row in observatory._build_result_metrics(
+            selected, raws, True)}
+        self.assertEqual(rows["score"]["direction"], "low")
+
 
 class RsiObservatoryCompareSnapshotTest(unittest.TestCase):
     def _compare(self, base, *keys):
@@ -794,6 +1119,21 @@ class RsiObservatoryCompareSnapshotTest(unittest.TestCase):
             self.assertIn("prep", payload["snapshots"][0]["missing"])
             conditions = {row["key"]: row for row in payload["conditions"]}
             self.assertEqual(conditions["config.param.population"]["values"], [2, 4])
+
+    def test_event_snapshot_without_policy_does_not_break_compare(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "evolve"
+            store = RSIStore(base)
+            for name in ("event-a", "event-b"):
+                payload = _search_payload(
+                    _prep_spec(name, 2, 4, 0, {"eval": ["S-1"]}), tokens=10)
+                payload["config_snapshot"] = {}
+                store.record_search(payload, experiment_id=name, run_id=name + "/search")
+            proc, payload = self._compare(base, "event-a", "event-b")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual([item["source"] for item in payload["snapshots"]],
+                             ["event", "event"])
+            self.assertIn("policy", payload["snapshots"][0]["missing"])
 
     def test_no_snapshot_marks_conditions_missing(self):
         with tempfile.TemporaryDirectory() as td:

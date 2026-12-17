@@ -68,11 +68,42 @@ def trace_material(doc, source_id: str) -> Dict[str, Any]:
                       if isinstance(event, dict) and event.get("action"))
     workload_source = _text(header.get("workload_type_source"))
     dirty = header.get("kb_rev_dirty")
+    event_sessions = sorted({
+        _text(event.get("harness_session")) for event in doc.events
+        if isinstance(event, dict) and _text(event.get("harness_session"))
+    })
+    revisions = header.get("revisions")
+    basis_seq = header.get("report_basis_seq")
+    facts_count = header.get("facts_count")
+    report_mode = header.get("report_mode")
+    if report_mode is False:
+        report_mode = "off"
+    report_mode_text = _text(report_mode) or None
     return {
         "id": doc.id, "sha256": doc.sha256, "sourceId": source_id, "privacy": "local-only",
         "title": title[:SUMMARY_LIMIT] + ("…" if len(title) > SUMMARY_LIMIT else ""),
         "status": _text(header.get("status")) or None,
         "createdAt": _text(header.get("created_at")) or None,
+        "traceProducer": _text(header.get("trace_producer")) or None,
+        "traceSchema": _text(header.get("trace_schema")) or None,
+        "topSession": _text(header.get("harness_session")) or _text(header.get("session_id")) or None,
+        "sessions": event_sessions,
+        "reportMode": report_mode_text,
+        "reportStatus": _text(header.get("report_status")) or None,
+        "reportBasisSeq": basis_seq if isinstance(basis_seq, int) and not isinstance(basis_seq, bool) else None,
+        "reportBasisVersion": _text(header.get("report_basis_version")) or None,
+        "factsFile": _text(header.get("facts_file")) or None,
+        "factsCount": facts_count if isinstance(facts_count, int) and not isinstance(facts_count, bool) else None,
+        "revisionCount": len(revisions) if isinstance(revisions, list) else None,
+        "trace_producer": _text(header.get("trace_producer")) or None,
+        "trace_schema": _text(header.get("trace_schema")) or None,
+        "harness_session": _text(header.get("harness_session")) or None,
+        "report_mode": report_mode_text,
+        "report_status": _text(header.get("report_status")) or None,
+        "report_basis_seq": basis_seq if isinstance(basis_seq, int) and not isinstance(basis_seq, bool) else None,
+        "report_basis_version": _text(header.get("report_basis_version")) or None,
+        "facts_file": _text(header.get("facts_file")) or None,
+        "facts_count": facts_count if isinstance(facts_count, int) and not isinstance(facts_count, bool) else None,
         "events": len(doc.events),
         "actions": dict(sorted(actions.items())),
         "recordedAttributions": actions.get("attribution", 0),

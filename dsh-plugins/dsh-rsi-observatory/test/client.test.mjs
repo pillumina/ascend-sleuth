@@ -805,6 +805,249 @@ test('验证实验不要求 Seed 与搜索算法，展示评分和约束', () =>
   assert.ok(!text.includes('搜索循环（'))
 })
 
+test('验证实验 bootstrap 失败仍可查看记录、详情、样本版本与判定文件状态', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const detail = {
+    experiment: { eventId: 'E-val', experimentId: 'EX-1', phase: 'validation',
+      at: '2026-12-01T02:00:00Z', proposalId: 'P-1', exploratory: false },
+    record: { decision: 'accept', baseline: { score: 0.5 }, candidate: { score: 0.7 },
+      paired: { b: 2, c: 0, n: 2 } },
+    conclusion: { reason: '达到门槛' },
+    proposal: { id: 'P-1', summary: '改进检索', expected: '更快', risk: '低',
+      rollback: '恢复原说明', source: {} },
+    scoring: { id: 'subagent_judge', version: 'v1', scale: 'binary_0_1',
+      direction: 'higher_is_better' },
+    judge: { sha256: 'j'.repeat(64), agent: 'judge-x',
+      calibration: { passed: true }, location: 'judge.json' },
+    missing: ['model'], gaps: ['rolled_back'],
+    sourceRefs: { source_candidate_id: 'c1' },
+    samples: ['S-1'], sampleDigests: { 'S-1': 'old-digest' },
+    stages: [{ id: 'judge', label: '评分', state: 'recorded', summary: '逐样本评分', fields: [] }],
+    history: [{ eventId: 'E-val', kind: 'experiment', at: '2026-12-01T02:00:00Z',
+      summary: '实验记录 · accept', data: { experiment: { decision: 'accept' } } }],
+    trust: { level: 'high', items: [{ key: 'samples', label: '实验材料',
+      value: '2 个样本', state: 'recorded', note: '' }], warnings: [] },
+    notes: ['验证记录按记录里的阶段顺序排列'],
+    metricGuide: {},
+  }
+  const props = {
+    sessionId: 's1', boot: null, bootError: 'bootstrap failed',
+    proposals: [], validationPackages: [], runs: [{ prepId: 'run-1', phase: 'evaluate', target: 'skill', startedAt: '2026-12-01T00:00:00Z' }],
+    list: {
+      experiments: [{ eventId: 'E-val', experimentId: 'EX-1', phase: 'validation',
+        title: '验证 A', at: '2026-12-01T02:00:00Z', decision: 'accept', target: 'skill',
+        component: 'diagnose.knowledge_usage' }],
+      searches: [{ eventId: 'E-search', experimentId: 'EX-S', phase: 'search',
+        title: '探索 B', at: '2026-12-01T01:00:00Z', stopReason: 'population',
+        target: 'skill', component: 'diagnose.routing_hints' }],
+    },
+    rpc: async (endpoint, payload) => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'rsi-detail') return detail
+      return {}
+    },
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'read' && payload.kind === 'sample') {
+        return { ok: true, sample: { id: 'S-1', purpose: 'evaluation',
+          input: { title: '样本标题' }, expected: { resolution: '修复' }, rubric: null,
+          contentDigest: 'new-digest', currentDigest: 'new-digest', fileSha256: 'f'.repeat(64),
+          answerAccess: '可查看', version: '未记录' } }
+      }
+      if (action === 'judge-preview') {
+        return { ok: true, status: 'digest_mismatch', reason: '判定文件摘要与实验记录不一致', text: null }
+      }
+      return { ok: true }
+    },
+  }
+  let tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('bootstrap failed'))
+  assert.ok(text.includes('实验记录 2'))
+  assert.ok(text.includes('实验对比'))
+  findRuntimeButton(tree, '实验记录 2').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  text = runtimeText(tree)
+  assert.ok(text.includes('验证 A'))
+  assert.ok(text.includes('探索 B'))
+  assert.ok(text.includes('运行中或待写记录的运行'))
+  assert.ok(text.includes('run-1'))
+  findRuntimeButton(tree, '探索记录').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  assert.ok(runtimeText(tree).includes('探索 B'))
+  assert.ok(!runtimeText(tree).includes('验证 A'))
+  findRuntimeButton(tree, '验证记录').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  findRuntimeButton(tree, '验证 A').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  text = runtimeText(tree)
+  for (const label of ['预期：更快', '风险：低', '回滚：恢复原说明', '判定：通过',
+    'baseline 0.5 / candidate 0.7', '判定文件', '查看样本']) {
+    assert.ok(text.includes(label), label)
+  }
+  findRuntimeButton(tree, '查看样本').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  text = runtimeText(tree)
+  assert.ok(text.includes('内容已变化'))
+  assert.ok(text.includes('当前内容摘要：new-digest'))
+  findRuntimeButton(tree, '按摘要校验并查看判定文件').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  assert.ok(runtimeText(tree).includes('判定文件摘要与实验记录不一致'))
+  findRuntimeButton(tree, '返回实验记录').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  const filter = findRuntimeButton(tree, '验证记录')
+  assert.equal(filter.props['aria-pressed'], 'true')
+  assert.ok(runtimeText(tree).includes('验证 A'))
+  assert.ok(!runtimeText(tree).includes('探索 B'))
+})
+
+test('实验对比展示可比性、统计与条件，帕累托展示方向、前沿和排除原因', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const compareData = {
+    schema: 'rsi-observatory-compare-v1',
+    experiments: [
+      { eventId: 'E-a', experimentId: 'EX-A', phase: 'validation', title: '实验 A',
+        at: '2026-12-01T02:00:00Z', decision: 'accept' },
+      { eventId: 'E-b', experimentId: 'EX-B', phase: 'validation', title: '实验 B',
+        at: '2026-12-01T03:00:00Z', decision: 'reject' },
+    ],
+    snapshots: [{ eventId: 'E-a', source: 'event', phase: 'validation', missing: [] },
+      { eventId: 'E-b', source: 'event', phase: 'validation', missing: ['model'] }],
+    comparability: { verdict: '有条件可比', checks: [
+      { id: 'model', level: 'warn', title: '模型不同', detail: '模型 B 不同' },
+    ] },
+    statistics: { available: true, n: 4, confidenceInterval: { low: 0, high: 0.5, mean: 0.2 },
+      significance: { state: 'not_significant', reason: '样本少' }, note: '探索性统计' },
+    resultMetrics: [{ id: 'score', label: 'Score', direction: 'high', present: [true, true],
+      values: [0.5, 0.7], delta: 0.2, rate: 0.4, note: '', role: 'outcome' }],
+    conditions: [{ key: 'model', group: 'evaluation', label: '模型', values: ['a', 'b'],
+      present: [true, true], sources: ['event', 'event'], differs: true }],
+    perSample: { available: false, reason: '没有共同样本' },
+    notes: ['只并列展示'],
+    metricGuide: { score: { what: '主读数', how: '均值', why: '看整体', effect: '展示' } },
+  }
+  const paretoData = {
+    schema: 'rsi-observatory-pareto-v1',
+    metrics: [
+      { id: 'score', label: '主读数', direction: 'high', directionSource: 'scoring.direction' },
+      { id: 'cost.tokens', label: '诊断 Token', direction: 'low', directionSource: 'metric definition' },
+    ],
+    points: [
+      { eventId: 'E-a', experimentId: 'EX-A', phase: 'validation', title: '实验 A',
+        values: [0.8, 100], metricValues: { score: 0.8, 'cost.tokens': 100 },
+        frontier: true, dominatedBy: [] },
+      { eventId: 'E-b', experimentId: 'EX-B', phase: 'validation', title: '实验 B',
+        values: [0.7, 50], metricValues: { score: 0.7, 'cost.tokens': 50 },
+        frontier: true, dominatedBy: [] },
+    ],
+    frontier: ['E-a', 'E-b'],
+    excluded: [{ eventId: 'E-c', experimentId: 'EX-C', title: '实验 C',
+      reasons: ['探索性验证不进入前沿'] }],
+    notes: ['前沿不表示显著、accept 或可以交付'],
+  }
+  const props = {
+    sessionId: 's1', boot: BOOT, proposals: [], validationPackages: [],
+    list: {
+      experiments: [
+        { eventId: 'E-a', experimentId: 'EX-A', phase: 'validation', title: '实验 A',
+          at: '2026-12-01T02:00:00Z', decision: 'accept', target: 'skill' },
+        { eventId: 'E-b', experimentId: 'EX-B', phase: 'validation', title: '实验 B',
+          at: '2026-12-01T03:00:00Z', decision: 'reject', target: 'skill' },
+        { eventId: 'E-c', experimentId: 'EX-C', phase: 'validation', title: '实验 C',
+          at: '2026-12-01T04:00:00Z', decision: 'insufficient', target: 'skill',
+          exploratory: true },
+      ],
+      searches: [],
+    },
+    rpc: async (endpoint, payload) => {
+      assert.equal(endpoint, 'rsi-compare')
+      return payload.mode === 'pareto' ? paretoData : compareData
+    },
+    prep: async () => ({ ok: true }),
+  }
+  let tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  findRuntimeButton(tree, '实验对比').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  let text = runtimeText(tree)
+  for (const label of ['双实验对比', '帕累托（多实验）', '可比性结论', '有条件可比',
+    '模型不同', '统计判断', '实验 A', '实验 B']) {
+    assert.ok(text.includes(label), label)
+  }
+  findRuntimeButton(tree, '帕累托（多实验）').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  text = runtimeText(tree)
+  assert.ok(text.includes('探索性验证，不能进入前沿'))
+  findRuntimeInput(tree, n => n.props['aria-label'] === '选择帕累托记录 E-a').props.onChange()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  findRuntimeInput(tree, n => n.props['aria-label'] === '选择帕累托记录 E-b').props.onChange()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  text = runtimeText(tree)
+  for (const label of ['跨实验帕累托前沿', '越高越好', '越低越好', '前沿点', '未进入前沿的记录',
+    '探索性验证不进入前沿']) {
+    assert.ok(text.includes(label), label)
+  }
+})
+
+test('实验详情的迟到响应不会覆盖后选中的记录', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  let resolveFirst
+  const first = new Promise((resolve) => { resolveFirst = resolve })
+  let detailCalls = 0
+  function detailFor(name) {
+    return {
+      experiment: { eventId: 'E-' + name, experimentId: 'EX-' + name,
+        phase: 'validation', at: '2026-12-01T02:00:00Z', proposalId: 'P-' + name },
+      record: { decision: 'accept', baseline: { score: 0.5 },
+        candidate: { score: 0.7 }, paired: { b: 1, c: 0, n: 1 } },
+      conclusion: { reason: name },
+      proposal: { summary: '实验' + name, source: {} },
+      scoring: { id: 's', version: 'v1', scale: 'binary_0_1', direction: 'higher_is_better' },
+      judge: {}, missing: [], gaps: [], sourceRefs: {}, samples: [],
+      sampleDigests: {}, stages: [], history: [], trust: { level: 'high', items: [], warnings: [] },
+      notes: [], metricGuide: {},
+    }
+  }
+  const props = {
+    sessionId: 's1', boot: null, bootError: 'bootstrap failed',
+    proposals: [], validationPackages: [],
+    list: {
+      experiments: [
+        { eventId: 'E-one', experimentId: 'EX-one', phase: 'validation',
+          title: '记录一', at: '2026-12-01T02:00:00Z', decision: 'accept', target: 'skill' },
+        { eventId: 'E-two', experimentId: 'EX-two', phase: 'validation',
+          title: '记录二', at: '2026-12-01T03:00:00Z', decision: 'reject', target: 'skill' },
+      ],
+      searches: [],
+    },
+    rpc: async (endpoint, payload) => {
+      if (endpoint !== 'rsi-detail') return {}
+      detailCalls += 1
+      if (detailCalls === 1) return first
+      return detailFor('二')
+    },
+    prep: async () => ({ ok: true }),
+  }
+  let tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  findRuntimeButton(tree, '实验记录 2').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  findRuntimeButton(tree, '记录一').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  assert.ok(runtimeText(tree).includes('正在读取实验详情'))
+  findRuntimeButton(tree, '返回实验记录').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  findRuntimeButton(tree, '记录二').props.onClick()
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  assert.ok(runtimeText(tree).includes('实验二'))
+  resolveFirst(detailFor('一'))
+  tree = await runtime.render(plugin.__test.ValidationPanel, props)
+  assert.ok(runtimeText(tree).includes('实验二'))
+  assert.ok(!runtimeText(tree).includes('实验一'))
+})
+
 test('资源管理列出样本、算法、执行包且不重复入口', () => {
   const text = visibleTextOf(panel('ResourcesPanel', {
     boot: BOOT, preps: [], validationPackages: [], prep: async () => ({}),
@@ -1064,8 +1307,47 @@ test('Proposal 来源入口携带完整来源，人工与归因无需搜索 Cand
   assert.equal(opened, source)
   const manual = plugin.__test.CandidateSource({ item: { source: { kind: 'manual' } } })
   const attribution = plugin.__test.CandidateSource({ item: { source: { kind: 'attribution' } } })
-  assert.ok(textOf(manual).includes('没有关联算法搜索候选'))
+  assert.ok(textOf(manual).includes('没有关联 candidate'))
   assert.ok(textOf(attribution).includes('来源：归因建议'))
+})
+
+test('Trace 版本区分轻量模式、报告过期与失败，引用只按历史摘要打开', async () => {
+  const { plugin } = loadPlugin()
+  const { traceReportText, traceVersionMeta } = plugin.__test
+  assert.ok(traceReportText({ reportMode: 'off' }).includes('轻量模式'))
+  assert.ok(traceReportText({ reportStatus: 'stale' }).includes('过期'))
+  assert.ok(traceReportText({ reportStatus: 'failed' }).includes('失败'))
+  const meta = traceVersionMeta({ traceProducer: 'offload', traceSchema: 'v2',
+    topSession: 'top', sessions: ['session-1', 'session-2'], revisionCount: 2, factsCount: 3 })
+  assert.ok(meta.includes('offload') && meta.includes('session-1') && meta.includes('事实旁路'))
+
+  const runtime = makeStatefulRuntime()
+  const loaded = loadPlugin({}, runtime.React)
+  const calls = []
+  const result = {
+    summary: '归因结果',
+    materials: [{ id: 't1', title: '诊断', sha256: 'old-digest', reportMode: 'off' }],
+    regions: [{
+      region: 'diagnose.routing_hints',
+      citationVerification: { checks: [{ traceId: 't1', step: 2, matched: true }] },
+      evidence: [],
+    }],
+  }
+  const props = {
+    result,
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      throw new Error('诊断记录已变化或缺少历史摘要，请重新分析后核对')
+    },
+  }
+  let tree = await runtime.render(loaded.plugin.__test.AttributionResult, props)
+  assert.ok(runtimeText(tree).includes('轻量模式'))
+  findRuntimeButton(tree, '查看 Trace 第 2 条上下文').props.onClick()
+  tree = await runtime.render(loaded.plugin.__test.AttributionResult, props)
+  assert.ok(runtimeText(tree).includes('诊断记录已变化'))
+  assert.equal(calls[0].action, 'trace-step')
+  assert.equal(calls[0].payload.sha256, 'old-digest')
+  assert.equal(calls[0].payload.step, 2)
 })
 
 test('PR 追踪展示平台状态、独立验证结论和反查入口，刷新携带固定关联', async () => {

@@ -37,7 +37,7 @@ const PREP_ACTIONS = new Set([
   'mount', 'explore-state',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
   'runs', 'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
-  'validation-read', 'validation-finalize',
+  'validation-read', 'judge-preview', 'validation-finalize',
 ])
 const DEFAULT_CACHE_TTL_MS = 30000
 // 只读准备动作：同会话同参数在缓存窗口内复用，避免每次打开面板都重起 Python。
@@ -47,10 +47,15 @@ const READ_PREP_ACTIONS = new Set([
   'effective', 'seed-files', 'read', 'config-render', 'validate',
   'materials', 'protocol', 'scenario-files', 'runs',
   'candidate-read', 'proposal-candidate', 'proposal-compare', 'validation-read',
+  'judge-preview',
   'proposal-prs', 'proposal-pr-defaults', 'proposal-pr-preview',
   'mount', 'explore-state',
 ])
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const PARETO_METRICS = new Set([
+  'score', 'baseline_score', 'case_hit', 'root_cause', 'fix', 'routing',
+  'follow_ups', 'cost.tokens', 'cost.calls', 'cost.ms', 'steps',
+])
 const PYTHON_RE = /^[A-Za-z0-9._/\\-]+(?: -3)?$/
 const PYTHON_CANDIDATES = ['python3', 'python', 'py -3']
 
@@ -379,6 +384,40 @@ export function apply(ctx, config) {
   async function handleCompare(payload) {
     const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
     const refresh = Boolean(payload && payload.refresh)
+    if (payload && payload.mode === 'pareto') {
+      const rawIds = payload.experimentIds !== undefined
+        ? payload.experimentIds
+        : [payload.experimentA, payload.experimentB]
+      if (!Array.isArray(rawIds)) {
+        throw codedError('E_ARGS', 'pareto 需要 experimentIds 数组')
+      }
+      const ids = rawIds.map((value) => typeof value === 'string' ? value : '')
+      if (ids.length > 20 || ids.length < 2) {
+        throw codedError('E_ARGS', 'pareto 需要 2 到 20 条实验记录')
+      }
+      for (const key of ids) {
+        if (!ID_RE.test(key)) {
+          throw codedError('E_ARGS', 'experimentIds 形状不对：只接受字母、数字与 . _ -，长度 1–64')
+        }
+      }
+      if (new Set(ids).size !== ids.length) {
+        throw codedError('E_ARGS', 'experimentIds 不能重复')
+      }
+      const rawMetrics = payload.metrics === undefined ? ['score', 'cost.tokens'] : payload.metrics
+      if (!Array.isArray(rawMetrics) || rawMetrics.length !== 2
+          || rawMetrics.some((value) => typeof value !== 'string' || !PARETO_METRICS.has(value))
+          || new Set(rawMetrics).size !== rawMetrics.length) {
+        throw codedError('E_ARGS', 'pareto 需要两个不同的白名单指标')
+      }
+      const key = 'compare:pareto:' + sessionId + ':' + JSON.stringify(ids)
+        + ':' + JSON.stringify(rawMetrics)
+      const args = ['compare', '--mode', 'pareto']
+      for (const id of ids) args.push('--experiment', id)
+      for (const metric of rawMetrics) args.push('--metric', metric)
+      args.push('--json')
+      const result = await cached(key, refresh, () => runBridge(sessionId, args))
+      return result.data
+    }
     const first = payload && typeof payload.experimentA === 'string' ? payload.experimentA : ''
     const second = payload && typeof payload.experimentB === 'string' ? payload.experimentB : ''
     for (const key of [first, second]) {
@@ -537,5 +576,6 @@ export const __test = {
   PREP_SCRIPT,
   PREP_ACTIONS,
   ID_RE,
+  PARETO_METRICS,
   runShell,
 }

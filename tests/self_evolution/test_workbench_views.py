@@ -65,6 +65,21 @@ class WorkbenchViewsTest(unittest.TestCase):
         assert trust["level"] == "low"
         assert any("搜索记录" in warning for warning in trust["warnings"])
 
+    def test_trust_summary_reads_recorded_validation_sample_digests(self):
+        trust = trust_summary({
+            "phase": "validation",
+            "experiment": {
+                "samples": ["s1", "s2"],
+                "validation": {"sample_digests": {"s1": "d1", "s2": "d2"}},
+                "eval_profile_id": "subagent_judge",
+                "scoring": {"id": "s", "version": "1", "scale": "binary_0_1",
+                            "direction": "higher_is_better"},
+                "model": "m1",
+            },
+        })
+        states = {item["key"]: item["state"] for item in trust["items"]}
+        assert states["samples"] == "recorded"
+
     def test_every_compared_metric_has_a_guide_entry(self):
         for metric_id in RESULT_METRIC_LABELS:
             entry = METRIC_GUIDE[metric_id]

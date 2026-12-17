@@ -19,6 +19,7 @@
   python3 scripts/rsi_observatory.py proposals --json
   python3 scripts/rsi_observatory.py proposal --proposal <提案 id> --json
   python3 scripts/rsi_observatory.py compare --experiment A --experiment B --json
+  python3 scripts/rsi_observatory.py compare --mode pareto --experiment A --experiment B --metric score --metric cost.tokens --json
   python3 scripts/rsi_observatory.py export --out <目录> --actor <发布者> [--include-diff]
 
 退出码：0 成功；2 参数错；3 store 不可读（坏 JSON 行 / 未知后端）；4 找不到该实验；
@@ -46,6 +47,7 @@ from exec_log_path import resolve_checkout_dir  # noqa: E402
 from evolve.metrics import DEFAULT_METRICS  # noqa: E402
 from evolve.statistics import paired_diff_ci, exact_mcnemar_ge  # noqa: E402
 from evolve.store import KINDS, SCHEMA as STORE_SCHEMA, open_store, sha256_text  # noqa: E402
+from evolve.usage_dimensions import BY_COMPONENT  # noqa: E402
 
 VIEW_SCHEMA = "rsi-observatory-v1"
 EXPORT_SCHEMA = "rsi-observatory-export-v1"
@@ -64,6 +66,13 @@ CONDITION_GROUP_LABEL = {
     "materials": "实验材料",
     "constraints": "约束",
     "evaluation": "评分与判定",
+}
+
+DIRECTION_ALIASES = {
+    "high": "high",
+    "low": "low",
+    "higher_is_better": "high",
+    "lower_is_better": "low",
 }
 
 # 只从 RSI 已登记的指标表取 id/角色/方向/说明；不在这里另立一套评估体系。
@@ -395,6 +404,23 @@ def scoring_of(data: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if not fields["id"]:
         return None
     return {key: value for key, value in fields.items() if value}
+
+
+def judge_info_of(data: Dict[str, Any]) -> Dict[str, Any]:
+    """判定文件信息：摘要、元信息与事件里记录的位置；不在读侧扫描文件系统。"""
+    experiment = dict_of(data.get("experiment"))
+    validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
+    meta = dict_of(experiment.get("judge_meta"))
+    location = text_of(validation_input.get("judge")) or text_of(experiment.get("judge_path"))
+    return {
+        "sha256": text_of(experiment.get("judge_sha256")),
+        "agent": text_of(meta.get("agent")),
+        "calibration": meta.get("calibration"),
+        "meta": meta,
+        "location": location,
+        "recorded": bool(experiment.get("judge_sha256") or meta or location),
+        "readState": "not_loaded",
+    }
 
 
 def primary_score_of(data: Dict[str, Any]) -> Optional[float]:
@@ -756,6 +782,7 @@ def build_list(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[str, 
             "experimentId": experiment_id,
             "proposalId": proposal_id,
             "phase": phase_of(data),
+            "exploratory": bool(experiment.get("exploratory") or data.get("exploratory")),
             "runId": run_id_of(data),
             "title": (text_of(proposal.get("summary")) or text_of(experiment.get("summary"))
                       or text_of(data.get("purpose"))
@@ -999,7 +1026,7 @@ def evaluation_of(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "candidateScore": score_of(data, "candidate")}
 
 
-def trust_summary(data: Dict[str, Any]) -> Dict[str, Any]:
+def trust_summary(data: Dict[str, Any], proposal_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """回答一次实验用了什么材料、基于什么版本、改了什么、结论是什么、能信几分。
 
     每项只报已记录的值；缺失标 missing，不补填。state 取 recorded / partial / missing / na。
@@ -1008,13 +1035,14 @@ def trust_summary(data: Dict[str, Any]) -> Dict[str, Any]:
     experiment = dict_of(data.get("experiment"))
     dataset = dict_of(data.get("dataset"))
     samples = samples_of(data)
-    digests = dict_of(dataset.get("sample_digests")) or dict_of(experiment.get("sample_digests"))
+    digests = sample_digests_of(data)
     covered = [sample for sample in samples if digests.get(sample)]
     source = source_of(data)
     algorithm = algorithm_of(data)
     model = model_of(data)
     scoring = scoring_of(data)
-    proposal = dict_of(data.get("proposal"))
+    proposal = (dict_of(proposal_override) if proposal_override is not None
+                else dict_of(data.get("proposal")))
     artifact = dict_of(proposal.get("artifact"))
     evaluation = evaluation_of(data)
     paired = dict_of(evaluation.get("paired")) if evaluation else {}
@@ -1133,6 +1161,10 @@ def proposal_version(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "artifactKind": text_of(proposal.get("artifact_kind")),
         "status": text_of(proposal.get("status")),
         "parent": text_of(proposal.get("parent")) or None,
+        "expected": text_of(proposal.get("expected")),
+        "risk": text_of(proposal.get("risk")),
+        "rollback": text_of(proposal.get("rollback")),
+        "hypothesis": text_of(proposal.get("hypothesis")) or None,
         "candidateId": text_of(candidate.get("candidate_id")) or None,
         "hasCandidate": bool(artifact.get("sha256")),
         "patchSha256": artifact.get("sha256"),
@@ -1205,6 +1237,10 @@ def build_proposals(rows: List[Dict[str, Any]], source: Dict[str, Any]) -> Dict[
             "experimentIds": experiment_ids,
             "versionCount": len(versions),
             "decision": latest["decision"] or (decisions[-1] if decisions else ""),
+            "expected": latest.get("expected", ""),
+            "risk": latest.get("risk", ""),
+            "rollback": latest.get("rollback", ""),
+            "hypothesis": latest.get("hypothesis"),
             "headline": latest["headline"],
             "files": latest["files"],
             "hasCandidate": latest["hasCandidate"],
@@ -1286,9 +1322,25 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
     else:
         history = [target]
 
-    proposal, proposal_truncated = clip_text(dict_of(data.get("proposal")))
+    event_proposal = dict_of(data.get("proposal"))
+    if not event_proposal:
+        reference = dict_of(dict_of(data.get("experiment")).get("proposal_ref"))
+        proposal_id = text_of(reference.get("id")) or str(target.get("proposal_id") or "")
+        patch_sha = text_of(reference.get("patch_sha256"))
+        for row in (rows if proposal_id and patch_sha else []):
+            if row.get("kind") != "proposal":
+                continue
+            candidate = dict_of(dict_of(row.get("data")).get("proposal"))
+            if not candidate:
+                continue
+            same_id = str(row.get("proposal_id") or candidate.get("id") or "") == proposal_id
+            same_patch = text_of(dict_of(candidate.get("artifact")).get("sha256")) == patch_sha
+            if same_id and same_patch:
+                event_proposal = candidate
+                break
+    proposal, proposal_truncated = clip_text(event_proposal)
     if proposal:
-        proposal["changeSummary"] = proposal_change_summary(dict_of(data.get("proposal")),
+        proposal["changeSummary"] = proposal_change_summary(event_proposal,
                                                             evaluation_of(data))
         versions = proposal_versions(rows, str(target.get("proposal_id") or proposal.get("id") or ""))
         proposal["versions"], versions_truncated = clip_text(versions)
@@ -1310,16 +1362,23 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
             "proposalId": str(target.get("proposal_id") or ""),
             "phase": phase,
             "runId": run_id_of(data),
+            "exploratory": bool(dict_of(data.get("experiment")).get("exploratory")
+                                or data.get("exploratory")),
         },
         "proposal": proposal,
         "record": record,
         "conclusion": conclusion,
         "rollout": rollout,
         "search": search,
+        "workbench": dict_of(data.get("workbench")),
         "sourceRefs": source_of(data),
         "scoring": scoring_of(data),
+        "judge": judge_info_of(data),
+        "samples": samples_of(data),
+        "sampleDigests": sample_digests_of(data),
+        "baseRev": base_rev_of(data),
         "missing": missing_of(data),
-        "trust": trust_summary(data),
+        "trust": trust_summary(data, event_proposal),
         "metricGuide": METRIC_GUIDE,
         "delivery": delivery_for(rows, str(target.get("proposal_id") or ""),
                                  experiment_id),
@@ -1329,16 +1388,23 @@ def build_detail(rows: List[Dict[str, Any]], store: Any, key: str,
         "gaps": build_gaps(data, history),
         "truncated": any((proposal_truncated, record_truncated,
                           conclusion_truncated, rollout_truncated, search_truncated)),
-        "notes": ["验证记录按七个环节排列；搜索记录按数据集、消耗、候选与停止排列。",
+        "notes": ["验证记录按记录里的阶段顺序排列；旧记录回退到字段派生。",
+                  "搜索记录按数据集、消耗、candidates 与停止排列。",
                   "数据只来自实验记录库（RSIStore），不读派生文件。"],
     }
 
 
 def samples_of(data: Dict[str, Any]) -> List[str]:
     """验证记录用自己的 samples；搜索记录用 dataset.roles 里的样本 id。"""
-    samples = dict_of(data.get("experiment")).get("samples")
+    experiment = dict_of(data.get("experiment"))
+    samples = experiment.get("samples")
     if isinstance(samples, list) and samples:
         return [str(item) for item in samples if str(item).strip()]
+    validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
+    for key in ("sampleIds", "samples"):
+        fallback = validation_input.get(key)
+        if isinstance(fallback, list) and fallback:
+            return [str(item) for item in fallback if str(item).strip()]
     out: List[str] = []
     for ids in dict_of(dict_of(data.get("dataset")).get("roles")).values():
         for sample_id in ids or []:
@@ -1346,6 +1412,15 @@ def samples_of(data: Dict[str, Any]) -> List[str]:
             if text and text not in out:
                 out.append(text)
     return out
+
+
+def sample_digests_of(data: Dict[str, Any]) -> Dict[str, Any]:
+    """实验时样本内容摘要：验证记录在 experiment.validation，搜索记录在 dataset。"""
+    experiment = dict_of(data.get("experiment"))
+    validation = dict_of(experiment.get("validation"))
+    return (dict_of(dict_of(data.get("dataset")).get("sample_digests"))
+            or dict_of(experiment.get("sample_digests"))
+            or dict_of(validation.get("sample_digests")))
 
 
 def algorithm_of(data: Dict[str, Any]) -> Dict[str, str]:
@@ -1361,10 +1436,23 @@ def algorithm_of(data: Dict[str, Any]) -> Dict[str, str]:
 def model_of(data: Dict[str, Any]) -> Dict[str, str]:
     model = dict_of(data.get("model"))
     experiment = dict_of(data.get("experiment"))
+    validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
     return {
-        "id": text_of(model.get("id")) or text_of(experiment.get("model")),
+        "id": (text_of(model.get("id")) or text_of(experiment.get("model"))
+               or text_of(validation_input.get("model"))),
         "revision": text_of(model.get("revision")),
     }
+
+
+def base_rev_of(data: Dict[str, Any]) -> str:
+    """验证对象固定的原基线提交；只读事件里已有的引用，不回查当前工作区。"""
+    proposal = dict_of(data.get("proposal"))
+    artifact = dict_of(proposal.get("artifact"))
+    experiment = dict_of(data.get("experiment"))
+    validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
+    return (text_of(artifact.get("base_rev"))
+            or text_of(dict_of(experiment.get("proposal_ref")).get("base_rev"))
+            or text_of(dict_of(validation_input.get("proposal_ref")).get("base_rev")))
 
 
 def budget_of(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -1617,6 +1705,7 @@ def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> 
     prep_id = _prep_id_for(summary, data)
     prep = load_prep_bundle(base, prep_id) if prep_id else None
     experiment = dict_of(data.get("experiment"))
+    validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
     spec_snapshot = dict_of(data.get("spec_snapshot"))
     config_snapshot = dict_of(data.get("config_snapshot"))
     event_spec = spec_snapshot if spec_snapshot else {}
@@ -1712,7 +1801,9 @@ def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> 
         rounds = [item for item in (data.get("rounds") or []) if isinstance(item, dict)]
         primary_round = next((item for item in rounds
                               if text_of(item.get("arm")) == primary_arm), {})
-        policy = dict_of(config_snapshot.get("policy"))
+        policy = (dict_of(config_snapshot.get("policy"))
+                  or dict_of(validation_input.get("policy"))
+                  or dict_of(experiment.get("policy")))
         algorithm = {
             "primary": primary.get("loop", ""),
             "version": (text_of(dict_of(data.get("algorithm")).get("version"))
@@ -1756,7 +1847,13 @@ def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> 
         if not policy:
             missing.append("policy")
     else:
-        policy = {}
+        validation = dict_of(experiment.get("validation"))
+        validation_input = dict_of(validation.get("input"))
+        policy = (dict_of(config_snapshot.get("policy"))
+                  or dict_of(validation_input.get("policy"))
+                  or dict_of(experiment.get("policy")))
+        policy_hash = (text_of(config_snapshot.get("policy_hash"))
+                       or text_of(validation_input.get("policy_sha256")))
         algorithm = {
             "primary": text_of(experiment.get("algorithm")),
             "version": text_of(experiment.get("algorithm_version")),
@@ -1778,21 +1875,24 @@ def _snapshot_for(base: Path, summary: Dict[str, Any], data: Dict[str, Any]) -> 
             "arms": {},
         }
         validation_roles: Dict[str, List[str]] = {}
-        samples = experiment.get("samples")
+        samples = samples_of(data)
         if isinstance(samples, list) and samples:
             validation_roles["samples"] = [str(item) for item in samples]
+        digests = sample_digests_of(data)
         dataset = {
             "roles": validation_roles,
             "samples": _all_samples(validation_roles, samples),
-            "digests": {},
-            "missing": [],
+            "digests": digests,
+            "missing": [sample for sample in samples if not digests.get(sample)],
         }
         materials = {}
         evaluation = {
             "profile": text_of(experiment.get("eval_profile_id")),
             "scoring": scoring_of(data),
             "judge_sha256": text_of(experiment.get("judge_sha256")),
+            "judge_meta": dict_of(experiment.get("judge_meta")),
             "execution": text_of(experiment.get("execution")),
+            "metrics": validation_input.get("metrics"),
             "decision": decision_of(data),
             "stop_reason": text_of(data.get("stop_reason")),
             "paired": paired_of(data),
@@ -2072,8 +2172,7 @@ def _metric_number(value: Any) -> Optional[float]:
     return number_of(value)
 
 
-def _record_metric(data: Dict[str, Any], metric_id: str) -> Tuple[Any, str]:
-    """只在记录里找已写入的指标值；找不到就是缺失，不按当前策略重算。"""
+def _metric_sources(data: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
     experiment = dict_of(data.get("experiment"))
     sources = [
         ("experiment.metrics", dict_of(experiment.get("metrics"))),
@@ -2085,12 +2184,32 @@ def _record_metric(data: Dict[str, Any], metric_id: str) -> Tuple[Any, str]:
         sources.append(("rounds[{}].metrics".format(index), dict_of(dict_of(item).get("metrics"))))
     for index, item in enumerate(data.get("candidates") or []):
         sources.append(("candidates[{}].metrics".format(index), dict_of(dict_of(item).get("metrics"))))
-    for source, metrics in sources:
+    return sources
+
+
+def _record_metric(data: Dict[str, Any], metric_id: str) -> Tuple[Any, str]:
+    """只在记录里找已写入的指标值；找不到就是缺失，不按当前策略重算。"""
+    for source, metrics in _metric_sources(data):
         if metric_id not in metrics:
             continue
         value = _metric_number(metrics.get(metric_id))
         if value is not None:
             return value, source
+    return _MISSING, ""
+
+
+_INVALID_METRIC = object()
+
+
+def _strict_metric_value(data: Dict[str, Any], metric_id: str) -> Tuple[Any, str]:
+    """Pareto 坐标取值：拒绝布尔、null 和非数值，不改既有比较读数的展示口径。"""
+    for source, metrics in _metric_sources(data):
+        if metric_id not in metrics:
+            continue
+        value = metrics.get(metric_id)
+        if isinstance(value, bool) or number_of(value) is None:
+            return _INVALID_METRIC, source
+        return float(value), source
     return _MISSING, ""
 
 
@@ -2291,6 +2410,12 @@ def _build_result_metrics(selected: List[Dict[str, Any]],
         role = spec.role if spec else ("readout" if group in ("outcome", "usage", "paired")
                                        else "readout")
         direction = spec.direction if spec else (direction or "high")
+        if metric_id in ("score", "baseline_score"):
+            mapped = {DIRECTION_ALIASES.get(str(dict_of(item.get("scoring")).get("direction")))
+                      for item in selected}
+            mapped.discard(None)
+            if len(mapped) == 1:
+                direction = mapped.pop()
         description = spec.description if spec else description
         values: List[Any] = []
         sources: List[str] = []
@@ -2471,11 +2596,18 @@ def summarize_event(row: Dict[str, Any]) -> Dict[str, Any]:
                       or text_of(experiment.get("target_component"))
                       or text_of(data.get("component"))),
         "evalProfile": text_of(experiment.get("eval_profile_id")),
+        "exploratory": bool(experiment.get("exploratory") or data.get("exploratory")),
+        "execution": text_of(experiment.get("execution")),
         "decision": decision_of(data),
         "stopReason": text_of(data.get("stop_reason")),
         "scoring": scoring_of(data),
         "judgeSha256": text_of(experiment.get("judge_sha256")),
+        "judgeMeta": dict_of(experiment.get("judge_meta")),
         "samples": samples_of(data),
+        "sampleDigests": sample_digests_of(data),
+        "baseRev": base_rev_of(data),
+        "validationMetrics": dict_of(dict_of(experiment.get("validation")).get("input")).get("metrics"),
+        "solutionConstraints": dict_of(dict_of(dict_of(data.get("conclusion")).get("metrics")).get("constraints")),
         "algorithm": algorithm_of(data),
         "model": model_of(data),
         "budget": budget_of(data),
@@ -2779,6 +2911,360 @@ def build_compare(rows: List[Dict[str, Any]], keys: List[str],
                   "条件不同时只并列展示数值；差值不代表哪次更好。",
                   "跨实验比较只对照读数，不做帕累托筛选或排名；步骤数仅在记录提供时显示。",
                   "逐样本差值只在评分定义一致且记录完整时计算。"],
+    }
+
+
+PARETO_METRIC_IDS = (
+    "score", "baseline_score", "case_hit", "root_cause", "fix", "routing",
+    "follow_ups", "cost.tokens", "cost.calls", "cost.ms", "steps",
+)
+DEFAULT_PARETO_METRICS = ("score", "cost.tokens")
+
+
+def _pareto_direction(metric_id: str, selected: List[Dict[str, Any]]) -> Tuple[Optional[str], str]:
+    if metric_id in ("score", "baseline_score"):
+        mapped = {DIRECTION_ALIASES.get(str(dict_of(item.get("scoring")).get("direction")))
+                  for item in selected}
+        mapped.discard(None)
+        if len(mapped) == 1:
+            return mapped.pop(), "scoring.direction"
+        if not mapped:
+            return None, "评分定义没有可识别的方向"
+        return None, "所选记录的评分方向不一致"
+    if metric_id == "steps":
+        return "low", "steps readout (lower is better)"
+    spec = DEFAULT_METRICS.get(metric_id)
+    if spec is None:
+        return None, "未知指标"
+    if spec.direction not in ("high", "low"):
+        return None, "指标方向是 pass，只能作为约束"
+    return spec.direction, "metric definition"
+
+
+def _pareto_constraint_state(data: Dict[str, Any], snapshot: Dict[str, Any]) -> Tuple[str, List[str], str]:
+    """确认已记录的硬约束，并给出同组比较使用的约束身份。"""
+    experiment = dict_of(data.get("experiment"))
+    conclusion = dict_of(data.get("conclusion"))
+    constraints = dict_of(dict_of(conclusion.get("metrics")).get("constraints"))
+    validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
+    policy_hash = (text_of(snapshot.get("policy_hash"))
+                   or text_of(validation_input.get("policy_sha256")))
+    reasons: List[str] = []
+    if not constraints:
+        return "unknown", ["硬约束未记录"], policy_hash
+    efficiency_reasons = {
+        "efficiency_regressed", "no_efficiency_improvement", "elapsed_inconclusive",
+    }
+
+    def reasons_of(item: Dict[str, Any]) -> set:
+        return {str(reason) for reason in (item.get("reasons") or [])}
+
+    def summary(item: Dict[str, Any]) -> str:
+        verdict = text_of(item.get("decision")) or "unknown"
+        reasons_text = "、".join(sorted(reasons_of(item)))
+        return verdict + ("（" + reasons_text + "）" if reasons_text else "")
+
+    component = (text_of(experiment.get("target_component"))
+                 or text_of(dict_of(data.get("proposal")).get("component")))
+    required = BY_COMPONENT.get(component)
+    required_name = required.name if required else None
+    state = "passed"
+    if required_name and required_name in constraints:
+        item = dict_of(constraints.get(required_name))
+        verdict = text_of(item.get("decision"))
+        item_reasons = reasons_of(item)
+        if verdict == "reject":
+            if not (item_reasons and item_reasons.issubset(efficiency_reasons)):
+                state = "failed"
+                reasons.append("硬约束未通过：" + required_name + " " + summary(item))
+        elif verdict == "accept":
+            state = "passed"
+        elif item_reasons.issubset(efficiency_reasons):
+            state = "passed"
+        else:
+            state = "unknown"
+            reasons.append("硬约束无法确认：" + required_name + " " + summary(item))
+    else:
+        failed_names = [name for name, item in constraints.items()
+                        if text_of(dict_of(item).get("decision")) == "reject"
+                        and not reasons_of(dict_of(item)).issubset(efficiency_reasons)]
+        unknown_names = [name for name, item in constraints.items()
+                         if text_of(dict_of(item).get("decision")) in ("insufficient", "unknown")
+                         and not reasons_of(dict_of(item)).issubset(efficiency_reasons)]
+        if failed_names:
+            state = "failed"
+            reasons.append("硬约束未通过：" + "、".join(
+                name + " " + summary(dict_of(constraints[name])) for name in sorted(failed_names)))
+        elif unknown_names:
+            state = "unknown"
+            reasons.append("硬约束无法确认：" + "、".join(
+                name + " " + summary(dict_of(constraints[name])) for name in sorted(unknown_names)))
+    identity = policy_hash or _stable(sorted(constraints))
+    return state, reasons, identity
+
+
+def _pareto_conditions(selected: List[Dict[str, Any]],
+                       raws: List[Dict[str, Any]],
+                       snapshots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    records: List[Dict[str, Any]] = []
+    for index, summary in enumerate(selected):
+        data, snapshot = raws[index], snapshots[index]
+        experiment = dict_of(data.get("experiment"))
+        validation_input = dict_of(dict_of(experiment.get("validation")).get("input"))
+        reasons: List[str] = []
+        parts: Dict[str, Any] = {}
+        if summary.get("phase") == "search":
+            reasons.append("搜索记录不进入正式验证前沿")
+        elif summary.get("phase") != "validation":
+            reasons.append("不是正式验证记录")
+        if summary.get("exploratory"):
+            reasons.append("探索性验证不进入前沿")
+        scoring = _scoring_key(summary.get("scoring"))
+        if not scoring:
+            reasons.append("评分定义未记录")
+        parts["评分定义"] = scoring
+        profile = summary.get("evalProfile") or ""
+        if not profile:
+            reasons.append("评测协议未记录")
+        parts["评测协议"] = profile
+        judge = summary.get("judgeSha256") or ""
+        if not judge:
+            reasons.append("判定文件摘要未记录")
+        parts["判定文件摘要"] = judge
+        target = summary.get("target") or ""
+        if not target:
+            reasons.append("目标对象未记录")
+        parts["目标对象"] = target
+        execution = summary.get("execution") or ""
+        if not execution:
+            reasons.append("执行方式未记录")
+        parts["执行方式"] = execution
+        parts["运行环境"] = text_of(validation_input.get("environment"))
+        model = model_of(data)
+        if not model.get("id"):
+            reasons.append("模型未记录")
+        parts["模型"] = model
+        samples = sorted(summary.get("samples") or [])
+        if not samples:
+            reasons.append("样本集合为空")
+        digests = summary.get("sampleDigests") or {}
+        missing_digests = [sample for sample in samples if not digests.get(sample)]
+        if missing_digests:
+            reasons.append("样本内容摘要缺失：" + "、".join(missing_digests))
+        parts["样本集合"] = samples
+        parts["样本内容摘要"] = _stable({sample: digests.get(sample) for sample in samples})
+        context_purposes = {
+            text_of(item.get("id")): item.get("purpose")
+            for item in (experiment.get("sample_context") or [])
+            if isinstance(item, dict) and item.get("purpose")
+        }
+        purposes = (data.get("sample_purposes")
+                    or dict_of(experiment.get("sample_purposes"))
+                    or validation_input.get("sample_purposes")
+                    or context_purposes)
+        if purposes:
+            values = (list(purposes.values()) if isinstance(purposes, dict)
+                      else purposes if isinstance(purposes, list) else [purposes])
+            if any(str(item) != "evaluation" for item in values):
+                reasons.append("样本用途包含非 evaluation 记录")
+            parts["样本用途"] = _stable(purposes)
+        else:
+            reasons.append("样本用途未记录")
+            parts["样本用途"] = "未记录"
+        base_rev = summary.get("baseRev") or ""
+        if not base_rev:
+            reasons.append("固定基线未记录")
+        parts["固定基线"] = base_rev
+        state, constraint_reasons, identity = _pareto_constraint_state(data, snapshot)
+        reasons.extend(constraint_reasons)
+        parts["约束快照"] = identity
+        if summary.get("validationMetrics") is not None:
+            parts["验证指标"] = _stable(summary.get("validationMetrics"))
+        records.append({"index": index, "reasons": reasons, "parts": parts})
+    return records
+
+
+def build_pareto(rows: List[Dict[str, Any]], keys: List[str],
+                 metrics: Optional[List[str]], source: Dict[str, Any],
+                 base: Path) -> Dict[str, Any]:
+    """跨实验质量/成本前沿：只分析可比的正式验证记录，不改变原判定。"""
+    keys = [str(key) for key in keys if str(key).strip()]
+    if not keys:
+        raise ObservatoryArgs("pareto 至少需要一条实验记录")
+    if len(set(keys)) != len(keys):
+        raise ObservatoryArgs("pareto 需要不同的实验记录")
+    if len(keys) > 20:
+        raise ObservatoryArgs("pareto 最多支持 20 条记录")
+    metric_ids = list(metrics) if metrics else list(DEFAULT_PARETO_METRICS)
+    if len(metric_ids) != 2 or len(set(metric_ids)) != 2:
+        raise ObservatoryArgs("pareto 需要两个不同的指标")
+    for metric_id in metric_ids:
+        if metric_id not in PARETO_METRIC_IDS:
+            raise ObservatoryArgs("指标不支持作为 pareto 坐标：{}".format(metric_id))
+    selected = [summarize_event(find_target(rows, key)) for key in keys]
+    raws = [dict_of(find_target(rows, key).get("data")) for key in keys]
+    snapshots = [_snapshot_for(base, selected[index], raws[index])
+                 for index in range(len(selected))]
+    conditions = _pareto_conditions(selected, raws, snapshots)
+    directions: Dict[str, Optional[str]] = {metric_id: None for metric_id in metric_ids}
+    direction_notes: Dict[str, str] = {metric_id: "" for metric_id in metric_ids}
+    candidates: List[Dict[str, Any]] = []
+    for index, item in enumerate(selected):
+        row = conditions[index]
+        reasons = list(row["reasons"])
+        values: Dict[str, float] = {}
+        for metric_id in metric_ids:
+            direction, direction_note = _pareto_direction(metric_id, [item])
+            if direction is None:
+                reasons.append("{}：{}".format(metric_id, direction_note or "方向未知"))
+                continue
+            if metric_id in ("score", "baseline_score", "cost.tokens", "cost.calls",
+                             "cost.ms", "paired.b", "paired.c", "paired.n"):
+                value, _metric_source = _result_value(metric_id, raws[index], item)
+            else:
+                value, _metric_source = _strict_metric_value(raws[index], metric_id)
+                if value is _INVALID_METRIC:
+                    reasons.append("指标不是有效数值：{}".format(metric_id))
+                    continue
+                if value is _MISSING and metric_id == "steps":
+                    usage = dict_of(dict_of(raws[index].get("usage")).get("values"))
+                    candidate = usage.get("steps")
+                    if isinstance(candidate, bool) or number_of(candidate) is None:
+                        pass
+                    else:
+                        value = float(candidate)
+            if value is _MISSING:
+                reasons.append("指标未记录：{}".format(metric_id))
+                continue
+            if isinstance(value, bool) or number_of(value) is None:
+                reasons.append("指标不是有效数值：{}".format(metric_id))
+                continue
+            number = float(value)
+            if not math.isfinite(number):
+                reasons.append("指标包含非有限数值：{}".format(metric_id))
+                continue
+            values[metric_id] = number
+        candidates.append({"index": index, "summary": item, "raw": raws[index],
+                           "reasons": reasons, "parts": row["parts"], "values": values})
+
+    eligible = [item for item in candidates if not item["reasons"]]
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for item in eligible:
+        groups.setdefault(_stable(item["parts"]), []).append(item)
+    chosen_key = None
+    if groups:
+        chosen_key = min(groups, key=lambda key: (-len(groups[key]),
+                                                  min(member["index"] for member in groups[key])))
+    chosen = groups.get(chosen_key or "", [])
+    chosen_ids = {item["index"] for item in chosen}
+    for item in candidates:
+        if not item["reasons"] and item["index"] not in chosen_ids:
+            chosen_parts = chosen[0]["parts"] if chosen else {}
+            diffs = [label for label in item["parts"]
+                     if _stable(item["parts"][label]) != _stable(chosen_parts.get(label))]
+            item["reasons"].append("与所选可比组不一致：" +
+                                   ("、".join(diffs) if diffs else "条件不同"))
+    direction_source = [item["summary"] for item in chosen] if chosen else selected
+    for metric_id in metric_ids:
+        direction, note = _pareto_direction(metric_id, direction_source)
+        directions[metric_id] = direction
+        direction_notes[metric_id] = note
+
+    def dominates(left: Dict[str, Any], right: Dict[str, Any]) -> bool:
+        strict = False
+        for metric_id in metric_ids:
+            direction = directions.get(metric_id)
+            a, b = left["values"].get(metric_id), right["values"].get(metric_id)
+            if a is None or b is None:
+                return False
+            if direction == "high":
+                if a < b:
+                    return False
+                if a > b:
+                    strict = True
+            else:
+                if a > b:
+                    return False
+                if a < b:
+                    strict = True
+        return strict
+
+    for item in chosen:
+        item["dominatedBy"] = [
+            other["summary"]["eventId"] for other in chosen
+            if other is not item and dominates(other, item)
+        ]
+    frontier_ids = [item["summary"]["eventId"] for item in chosen if not item["dominatedBy"]]
+    points = [{
+        "eventId": item["summary"]["eventId"],
+        "experimentId": item["summary"]["experimentId"],
+        "proposalId": item["summary"]["proposalId"],
+        "title": item["summary"]["title"],
+        "at": item["summary"]["at"],
+        "phase": item["summary"]["phase"],
+        "decision": item["summary"]["decision"],
+        "values": [item["values"].get(metric_id) for metric_id in metric_ids],
+        "metricValues": {metric_id: item["values"].get(metric_id) for metric_id in metric_ids},
+        "frontier": not item["dominatedBy"],
+        "dominatedBy": item["dominatedBy"],
+    } for item in chosen]
+    excluded = [{
+        "eventId": item["summary"]["eventId"],
+        "experimentId": item["summary"]["experimentId"],
+        "title": item["summary"]["title"],
+        "reasons": list(dict.fromkeys(item["reasons"])),
+    } for item in candidates if item["reasons"]]
+    record_rows = []
+    for item in candidates:
+        excluded_here = bool(item["reasons"])
+        record_rows.append({
+            "eventId": item["summary"]["eventId"],
+            "experimentId": item["summary"]["experimentId"],
+            "proposalId": item["summary"]["proposalId"],
+            "title": item["summary"]["title"],
+            "status": "excluded" if excluded_here else (
+                "frontier" if not item.get("dominatedBy") else "dominated"),
+            "reasons": list(dict.fromkeys(item["reasons"])),
+        })
+    metric_rows = [{
+        "id": metric_id,
+        "label": RESULT_METRIC_LABELS.get(metric_id, metric_id),
+        "direction": directions.get(metric_id),
+        "directionSource": direction_notes.get(metric_id, ""),
+        "description": METRIC_GUIDE.get(metric_id, {}).get("what", ""),
+    } for metric_id in metric_ids]
+    return {
+        "schema": "rsi-observatory-pareto-v1",
+        "generatedAt": now_iso(),
+        "source": source,
+        "mode": "pareto",
+        "metrics": metric_rows,
+        "points": points,
+        "frontier": frontier_ids,
+        "excluded": excluded,
+        "records": record_rows,
+        "relations": [{"eventId": item["summary"]["eventId"],
+                       "dominatedBy": item["dominatedBy"]} for item in chosen],
+        "comparability": {
+            "groupEventIds": [item["summary"]["eventId"] for item in chosen],
+            "checks": [{
+                "id": "pareto_inputs",
+                "level": "info",
+                "title": "只能在一个可比的正式验证组内计算",
+                "detail": "搜索记录、探索性验证、缺关键条件或与其他记录不一致的记录不进入前沿。",
+            }],
+        },
+        "selection": {
+            "mode": "pareto",
+            "ranking": False,
+            "supported": bool(points),
+            "reason": "前沿只描述当前观测值的非支配关系，不表示显著、accept 或可以交付。",
+        },
+        "metricGuide": METRIC_GUIDE,
+        "notes": ["只使用记录里已有的两个数值指标；缺失、布尔、NaN 和无穷值不作坐标。",
+                  "只比较正式验证记录；搜索记录与 exploratory=true 记录不进入前沿。",
+                  "候选补丁和被研究的管线可以不同；评估协议、样本、模型、执行条件、固定基线与约束必须一致或明确记录。",
+                  "前沿不改变原 Decision，也不计算统计显著性。"],
     }
 
 
@@ -3099,7 +3585,11 @@ def command_compare(args: argparse.Namespace) -> int:
     base = resolve_base(args.root, args.base)
     store = open_store(base)
     rows = store.read()
-    payload = build_compare(rows, args.experiment, build_source(store), base)
+    if getattr(args, "mode", "side-by-side") == "pareto":
+        payload = build_pareto(rows, args.experiment, args.metric,
+                               build_source(store), base)
+    else:
+        payload = build_compare(rows, args.experiment, build_source(store), base)
     print(json.dumps(payload, ensure_ascii=False))
     return 0
 
@@ -3143,8 +3633,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     compare = sub.add_parser("compare", help="并列比较两次实验的条件与读数")
     common(compare)
+    compare.add_argument("--mode", choices=("side-by-side", "pareto"),
+                         default="side-by-side",
+                         help="side-by-side 并列两次实验；pareto 计算跨实验质量/成本前沿")
     compare.add_argument("--experiment", action="append", required=True,
-                         help="事件 id 或实验 id；需要两个不同的记录")
+                         help="事件 id 或实验 id；并列需要两个不同的记录，pareto 最多 20 条")
+    compare.add_argument("--metric", action="append", default=None,
+                         help="pareto 的两个指标 id；默认 score 与 cost.tokens")
     compare.set_defaults(func=command_compare)
 
     export = sub.add_parser("export", help="导出可发布的只读 JSON（按发布者命名空间）")

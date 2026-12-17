@@ -114,6 +114,7 @@ test('注册一条 prefix 路由并返回卸载函数', () => {
   assert.ok(__test.PREP_ACTIONS.has('validation-task'))
   assert.ok(__test.PREP_ACTIONS.has('validation-read'))
   assert.ok(__test.PREP_ACTIONS.has('validation-finalize'))
+  assert.ok(__test.PREP_ACTIONS.has('judge-preview'))
   assert.ok(__test.PREP_ACTIONS.has('proposal-task'))
   assert.ok(__test.PREP_ACTIONS.has('proposal-import'))
   assert.ok(__test.PREP_ACTIONS.has('proposal-refs'))
@@ -186,6 +187,53 @@ test('rsi-compare 拒绝非法 id 与同一个实验', async () => {
   assert.equal(same.body.result.ok, false)
   assert.equal(same.body.result.error.code, 'E_ARGS')
   assert.equal(shell.calls.length, 0)
+})
+
+test('rsi-compare pareto 校验记录集合与指标白名单并固定参数', async () => {
+  const shell = makeShell((spec) => {
+    if (String(spec.command).includes(' compare ') && String(spec.command).includes('--mode pareto')) {
+      return ok(JSON.stringify({ schema: 'rsi-observatory-pareto-v1' }))
+    }
+    return undefined
+  })
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-compare', {
+    mode: 'pareto', experimentIds: ['E-a', 'E-b', 'E-c'], metrics: ['score', 'cost.tokens'],
+  })
+  assert.equal(body.result.ok, true)
+  assert.equal(body.result.value.schema, 'rsi-observatory-pareto-v1')
+  const call = shell.calls.find((item) => String(item.command).includes(' compare '))
+  assert.ok(call.command.includes('compare --mode pareto --experiment E-a --experiment E-b --experiment E-c --metric score --metric cost.tokens --json'))
+  const before = shell.calls.length
+  const bad = await post(registered[0], 'rsi-compare', {
+    mode: 'pareto', experimentIds: ['E-a', 'E-a'], metrics: ['score', 'cost.tokens'],
+  })
+  assert.equal(bad.body.result.error.code, 'E_ARGS')
+  const badMetric = await post(registered[0], 'rsi-compare', {
+    mode: 'pareto', experimentIds: ['E-a', 'E-b'], metrics: ['score', 'usage.tokens'],
+  })
+  assert.equal(badMetric.body.result.error.code, 'E_ARGS')
+  const tooMany = await post(registered[0], 'rsi-compare', {
+    mode: 'pareto', experimentIds: Array.from({ length: 21 }, (_, i) => 'E-' + i),
+    metrics: ['score', 'cost.tokens'],
+  })
+  assert.equal(tooMany.body.result.error.code, 'E_ARGS')
+  assert.equal(shell.calls.length, before)
+})
+
+test('rsi-compare side-by-side 与 pareto 缓存键分开', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, {})
+  await post(registered[0], 'rsi-compare', { experimentA: 'E-a', experimentB: 'E-b' })
+  await post(registered[0], 'rsi-compare', {
+    mode: 'pareto', experimentIds: ['E-a', 'E-b'], metrics: ['score', 'cost.tokens'],
+  })
+  const compareCalls = shell.calls.filter((item) => String(item.command).includes(' compare '))
+  assert.equal(compareCalls.length, 2)
+  assert.ok(compareCalls[0].command.includes('compare --experiment E-a --experiment E-b --json'))
+  assert.ok(compareCalls[1].command.includes('--mode pareto'))
 })
 
 test('rsi-proposals 与 rsi-proposal 走同一只读桥', async () => {

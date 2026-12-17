@@ -5,6 +5,7 @@
 """
 
 import json
+import hashlib
 import shutil
 import sys
 from pathlib import Path
@@ -15,6 +16,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import rsi_prep as prep  # noqa: E402
 from evolve.candidate import git  # noqa: E402
+from evolve.samples import SampleStore, sample_digest  # noqa: E402
+from evolve.store import open_store  # noqa: E402
 
 
 SKILL = """\
@@ -55,6 +58,94 @@ trace:
   attribution_kind: execution
   evidence: 未追问负载类型
 """
+
+
+def add_validation_record(root, base, name, *, score, tokens, exploratory=False,
+                          scoring=None, digests=None, model="fixture-model"):
+    store = open_store(base)
+    proposal = {
+        "id": "P-smoke-" + name,
+        "target": "skill",
+        "target_component": "diagnose.routing_hints",
+        "summary": "冒烟验证 " + name,
+        "expected": "路由命中提升",
+        "risk": "低",
+        "rollback": "恢复原文件",
+        "artifact": {"files": ["skills/diagnose/SKILL.md"], "diff": "+smoke\n",
+                     "base_rev": "smoke-base"},
+        "candidate": {"candidate_id": "seed"},
+        "source": {"kind": "algorithm", "experiment_id": "smoke-search",
+                   "run_id": "smoke-search/gepa", "candidate_id": "seed",
+                   "text_digest": "seed"},
+    }
+    judge = base / "workspace" / "smoke-judge.json"
+    judge.parent.mkdir(parents=True, exist_ok=True)
+    judge.write_text(json.dumps({"meta": {"agent": "smoke-judge",
+                                          "calibration": {"passed": True}},
+                                 "baseline": {"S-EVAL": 0},
+                                 "candidate": {"S-EVAL": 1}}, ensure_ascii=False),
+                     encoding="utf-8")
+    judge_sha = hashlib.sha256(judge.read_bytes()).hexdigest()
+    sample_value = sample_digest(SampleStore(base=base).require("S-EVAL"))
+    experiment = {
+        "target_kind": "skill",
+        "target_component": "diagnose.routing_hints",
+        "algorithm": "agent_draft",
+        "execution": "subagent",
+        "decision": "accept",
+        "samples": ["S-EVAL"],
+        "sample_context": [{"id": "S-EVAL", "title": "冒烟评估样本"}],
+        "baseline": {"score": 0.2, "samples": ["S-EVAL"],
+                     "per_sample": {"S-EVAL": 0}},
+        "candidate": {"score": score, "samples": ["S-EVAL"],
+                      "per_sample": {"S-EVAL": score}},
+        "paired": {"b": 1, "c": 0, "n": 1},
+        "summary": "冒烟验证 " + name,
+        "proposal": "P-smoke-" + name,
+        "eval_profile_id": "subagent_judge",
+        "eval_ready": False,
+        "scoring": scoring or {"id": "subagent_judge", "version": "v1",
+                               "scale": "binary_0_1",
+                               "direction": "higher_is_better"},
+        "judge_sha256": judge_sha,
+        "model": model,
+        "exploratory": exploratory,
+        "validation": {
+            "input": {"policy_sha256": "smoke-policy",
+                      "metrics": ["per_sample_success", "paired_b_c_n"],
+                      "sample_purposes": {"S-EVAL": "evaluation"},
+                      "judge": str(judge)},
+            "sample_digests": {"S-EVAL": digests or sample_value},
+        },
+        "proposal_ref": {"id": "P-smoke-" + name, "base_rev": "smoke-base",
+                         "patch_sha256": "p" * 64},
+        "stage_reports": [
+            {"id": "attribute", "label": "问题归因", "state": "recorded",
+             "summary": "使用 1 个真实样本", "fields": ["S-EVAL"]},
+            {"id": "judge", "label": "评分", "state": "recorded",
+             "summary": "逐样本评分如下", "fields": ["S-EVAL：0 / 1"]},
+            {"id": "gate", "label": "结论", "state": "recorded",
+             "summary": "accept", "fields": ["accept"]},
+        ],
+    }
+    conclusion = {
+        "decision": "accept",
+        "reason": "冒烟比较",
+        "metrics": {"constraints": {"knowledge": {"decision": "accept",
+                                                  "paired": 1}}},
+        "alpha_eff": 0.1,
+        "b": 1, "c": 0, "n": 1,
+    }
+    if tokens is not None:
+        conclusion["cost"] = {"tokens": {"baseline": 0, "candidate": tokens},
+                              "paired": 1, "missing": 0}
+    store.record_experiment(
+        proposal, experiment, conclusion,
+        {"samples": [{"short_id": "S-EVAL"}],
+         "arms": {"baseline": {"trace_dir": ""}, "candidate": {"trace_dir": ""}},
+         "workspace": ""},
+        {"arms": {"baseline": [{}], "candidate": [{}]}},
+        "accept", experiment_id="EX-" + name)
 
 
 def create_proposal(root, base, name, summary, parent=""):
@@ -146,6 +237,31 @@ def build(target):
     if not traces:
         raise RuntimeError("冒烟 fixture 没有可读 Trace")
     analyze(target, base, traces, source)
+    digest = sample_digest(SampleStore(base=base).require("S-EVAL"))
+    open_store(base).record_search({
+        "trace_name": "冒烟搜索", "purpose": "边界验收",
+        "component": "diagnose.routing_hints", "stop_reason": "population",
+        "dataset": {"roles": {"eval": ["S-EVAL"]},
+                    "sample_digests": {"S-EVAL": digest}, "missing": []},
+        "usage": {"values": {"target_runs": 2}, "missing": []},
+        "rounds": [{"arm": "gepa", "stop_reason": "population",
+                    "best_score": 0.5, "eval_score": 0.4}],
+        "candidates": [{"arm": "gepa", "run_id": "smoke-search/gepa",
+                        "candidate_id": "seed", "mean_score": 0.5,
+                        "text_digest": "seed"}],
+    }, experiment_id="smoke-search", run_id="smoke-search/search")
+    add_validation_record(target, base, "A", score=0.8, tokens=100)
+    add_validation_record(target, base, "B", score=0.7, tokens=50)
+    add_validation_record(target, base, "C", score=0.6, tokens=120)
+    add_validation_record(target, base, "EXPLORE", score=0.9, tokens=10,
+                          exploratory=True)
+    add_validation_record(target, base, "MISSING", score=0.9, tokens=None)
+    add_validation_record(target, base, "DIGEST", score=0.9, tokens=10,
+                          digests="changed")
+    add_validation_record(target, base, "DIFF", score=0.95, tokens=20,
+                          scoring={"id": "subagent_judge", "version": "v2",
+                                   "scale": "binary_0_1",
+                                   "direction": "higher_is_better"})
     return target
 
 

@@ -5,7 +5,8 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from evolve.workbench_attribution import analyze, binding, catalog, history, trace_step
+from evolve.workbench_attribution import (analyze, binding, catalog, history,
+                                           trace_material, trace_step)
 from evolve.trace_source import LocalTraceSource
 
 
@@ -88,6 +89,29 @@ class WorkbenchAttributionTest(unittest.TestCase):
         assert facts["framework"] == {"field": "framework", "value": None,
                                       "source": "trace_begin 推断", "trust": "unknown"}
         assert item["recordedAttributions"] == 1
+
+    def test_trace_material_reads_producer_report_sessions_and_facts_without_loading_paths(self):
+        tmp_path = self.tmp_path()
+        source = _trace(tmp_path, body=(
+            "trace_producer: dsh-trace-offload\ntrace_schema: v2\n"
+            "report_mode: off\nreport_status: stale\nreport_basis_seq: 3\n"
+            "report_basis_version: v1\nfacts_file: traces/.offload/two.facts.jsonl\n"
+            "facts_count: 2\nrevisions:\n- {at: 2026-12-17}\n"
+            "session_id: top-session\nharness_session: top-session\n"
+            "trace:\n- {action: triage, harness_session: session-1}\n"
+            "- {action: note, harness_session: session-2}\n"))
+        item = trace_material(source.fetch_trace(source.list_traces()[0]), source.source_id)
+        assert item["traceProducer"] == "dsh-trace-offload"
+        assert item["traceSchema"] == "v2"
+        assert item["reportMode"] == "off"
+        assert item["reportStatus"] == "stale"
+        assert item["reportBasisSeq"] == 3
+        assert item["reportBasisVersion"] == "v1"
+        assert item["factsCount"] == 2
+        assert item["factsFile"] == "traces/.offload/two.facts.jsonl"
+        assert item["revisionCount"] == 1
+        assert item["topSession"] == "top-session"
+        assert item["sessions"] == ["session-1", "session-2"]
 
     def test_rule_attribution_without_events_points_to_agent(self):
         tmp_path = self.tmp_path()

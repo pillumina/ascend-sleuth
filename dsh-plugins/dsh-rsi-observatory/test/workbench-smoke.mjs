@@ -225,6 +225,16 @@ function findInput(tree, predicate) {
   return found
 }
 
+function findAllInputs(tree, predicate) {
+  const found = []
+  walk(tree, (node) => {
+    if (!node.$$el) return
+    if ((node.type === 'input' || node.type === 'textarea' || node.type === 'select')
+      && predicate(node)) found.push(node)
+  })
+  return found
+}
+
 function setValue(node, value) {
   if (!node || typeof node.props.onChange !== 'function') return false
   node.props.onChange({ target: { value } })
@@ -510,6 +520,55 @@ async function main() {
     check(serviceCalls.some((call) => call.type === 'session'
       && String(call.prompt).indexOf('experiment flow') >= 0), '新建对话填入验证指令')
   }
+
+  section('实验记录、证据与对比')
+  let recordsTab = findButton(tree, '实验记录')
+  check(Boolean(recordsTab), '验证实验有实验记录入口')
+  if (recordsTab) click(recordsTab)
+  tree = await draw()
+  check(textOf(tree).indexOf('按 eventId 定位') >= 0, '记录按 eventId 定位')
+  const recordButton = findButton(tree, '冒烟验证 A')
+  check(Boolean(recordButton), '记录列表有验证记录')
+  if (recordButton) click(recordButton)
+  tree = await draw(8)
+  check(textOf(tree).indexOf('预期：路由命中提升') >= 0, '详情展示提案预期')
+  check(textOf(tree).indexOf('判定：通过') >= 0, '详情展示已有判定')
+  check(textOf(tree).indexOf('评分定义') >= 0, '详情展示评分定义')
+  const sampleButton = findButton(tree, '查看样本')
+  check(Boolean(sampleButton), '详情有样本入口')
+  if (sampleButton) click(sampleButton)
+  tree = await draw(6)
+  check(textOf(tree).indexOf('当前内容摘要') >= 0, '样本显示当前内容摘要')
+  check(textOf(tree).indexOf('实验时内容摘要') >= 0, '样本区分实验时摘要')
+  const judgeButton = findButton(tree, '按摘要校验并查看判定文件')
+  check(Boolean(judgeButton), '详情有判定文件入口')
+  if (judgeButton) click(judgeButton)
+  tree = await draw(6)
+  check(textOf(tree).indexOf('摘要一致') >= 0, '判定文件按摘要校验后预览')
+  const backButton = findButton(tree, '返回实验记录')
+  if (backButton) click(backButton)
+  tree = await draw()
+  const compareTab = findButton(tree, '实验对比')
+  check(Boolean(compareTab), '验证实验有实验对比入口')
+  if (compareTab) click(compareTab)
+  tree = await draw(8)
+  check(textOf(tree).indexOf('可比性结论') >= 0, '对比先给可比性结论')
+  check(textOf(tree).indexOf('统计判断') >= 0, '对比展示统计判断')
+  const paretoTab = findButton(tree, '帕累托（多实验）')
+  check(Boolean(paretoTab), '对比内有帕累托模式')
+  if (paretoTab) click(paretoTab)
+  tree = await draw(6)
+  const boxes = findAllInputs(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox'
+    && String(node.props['aria-label'] || '').indexOf('选择帕累托记录 ') === 0
+    && !node.props.disabled)
+  for (const box of boxes.slice(0, 20)) setChecked(box, true)
+  tree = await draw(10)
+  check(textOf(tree).indexOf('跨实验帕累托前沿') >= 0, '帕累托模式展示前沿')
+  check(textOf(tree).indexOf('越高越好') >= 0 || textOf(tree).indexOf('越低越好') >= 0,
+    '帕累托展示指标方向')
+  check(textOf(tree).indexOf('未进入前沿的记录') >= 0
+    || textOf(tree).indexOf('没有可进入前沿') >= 0, '帕累托展示排除项')
 
   section('资源管理')
   let resourcesTab = findButton(tree, '资源管理')

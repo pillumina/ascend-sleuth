@@ -2,6 +2,7 @@
 """本地实验准备桥：配置读写校验、Seed、样本、材料、生效值、生成与记录链路。"""
 
 import json
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -112,6 +113,14 @@ class PrepTest(unittest.TestCase):
         self.assertIsInstance(data["preps"], list)
         self.assertIsInstance(data["validationPackages"], list)
         self.assertIsInstance(data["proposals"], list)
+        self.assertIn("experiments", data["list"])
+
+    def test_mount_keeps_history_when_bootstrap_fails(self):
+        with mock.patch.object(prep, "action_bootstrap", side_effect=RuntimeError("boom")):
+            data = prep.action_mount(self.root, self.base, {})
+        self.assertTrue(data["ok"], data)
+        self.assertFalse(data["bootstrap"]["ok"])
+        self.assertIn("boom", data["bootstrap"]["error"])
         self.assertIn("experiments", data["list"])
 
     def test_explore_state_bundles_seed_files_and_effective(self):
@@ -344,9 +353,103 @@ class PrepTest(unittest.TestCase):
             self.assertTrue(data["path"])
             self.assertEqual(data["version"], "未记录")
             if purpose == "regression":
+                self.assertTrue(data["contentDigest"])
+                self.assertEqual(data["contentDigest"], data["currentDigest"])
+                self.assertEqual(data["fileSha256"],
+                                 hashlib.sha256(sample.read_bytes()).hexdigest())
                 self.assertIn("resolution", data["expected"])
             else:
                 self.assertIsNone(data["expected"])
+                self.assertIsNone(data["rubric"])
+                self.assertIsNone(data["hasGroundTruth"])
+                self.assertIsNone(data["contentDigest"])
+                self.assertIsNone(data["currentDigest"])
+                self.assertIsNone(data["fileSha256"])
+                self.assertIn("受保护", data["digestAccess"])
+
+    def test_judge_preview_checks_location_scope_size_and_digest(self):
+        judge = self.root / "judge.json"
+        judge.write_text('{"meta": {"agent": "demo"}, "candidate": {"S-1": 1}}',
+                         encoding="utf-8")
+        digest = hashlib.sha256(judge.read_bytes()).hexdigest()
+        store = open_store(self.base)
+        store.append("experiment", {
+            "experiment": {
+                "judge_sha256": digest,
+                "validation": {"input": {"judge": str(judge)}},
+            },
+        }, experiment_id="EX-J")
+        event_id = next(row["event_id"] for row in store.read()
+                        if row.get("experiment_id") == "EX-J"
+                        and row.get("kind") == "experiment")
+        ok = prep.action_judge_preview(self.root, self.base, {"eventId": event_id})
+        self.assertTrue(ok["ok"], ok)
+        self.assertEqual(ok["status"], "ok")
+        self.assertIn("demo", ok["text"])
+        judge.write_text('{"meta": {"agent": "changed"}}', encoding="utf-8")
+        changed = prep.action_judge_preview(self.root, self.base, {"eventId": event_id})
+        self.assertEqual(changed["status"], "digest_mismatch")
+        self.assertIsNone(changed["text"])
+        outside = self.root.parent / (self.root.name + "-outside-judge.json")
+        outside.write_text("{}", encoding="utf-8")
+        self.addCleanup(lambda: outside.unlink(missing_ok=True))
+        store.append("experiment", {
+            "experiment": {
+                "judge_sha256": hashlib.sha256(outside.read_bytes()).hexdigest(),
+                "validation": {"input": {"judge": str(outside)}},
+            },
+        }, experiment_id="EX-OUTSIDE")
+        outside_event = next(row["event_id"] for row in store.read()
+                             if row.get("experiment_id") == "EX-OUTSIDE"
+                             and row.get("kind") == "experiment")
+        blocked = prep.action_judge_preview(self.root, self.base, {"eventId": outside_event})
+        self.assertEqual(blocked["status"], "outside_root")
+        self.assertIsNone(blocked["text"])
+
+        bad_event = prep.action_judge_preview(self.root, self.base, {"eventId": "bad;event"})
+        self.assertFalse(bad_event["ok"])
+        self.assertEqual(bad_event["reason"], "bad_event")
+        missing = prep.action_judge_preview(self.root, self.base, {"eventId": "missing"})
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["reason"], "not_found")
+
+        store.append("experiment", {
+            "experiment": {
+                "validation": {"input": {"judge": str(self.root / "missing-judge.json")}},
+            },
+        }, experiment_id="EX-MISSING-JUDGE")
+        missing_event = next(row["event_id"] for row in store.read()
+                             if row.get("experiment_id") == "EX-MISSING-JUDGE"
+                             and row.get("kind") == "experiment")
+        missing = prep.action_judge_preview(self.root, self.base, {"eventId": missing_event})
+        self.assertEqual(missing["status"], "missing")
+
+        judge.write_text('{"meta": {"agent": "nohash"}}', encoding="utf-8")
+        store.append("experiment", {
+            "experiment": {
+                "validation": {"input": {"judge": str(judge)}},
+            },
+        }, experiment_id="EX-NO-JUDGE-SHA")
+        no_sha_event = next(row["event_id"] for row in store.read()
+                            if row.get("experiment_id") == "EX-NO-JUDGE-SHA"
+                            and row.get("kind") == "experiment")
+        no_sha = prep.action_judge_preview(self.root, self.base, {"eventId": no_sha_event})
+        self.assertEqual(no_sha["status"], "digest_missing")
+
+        large = self.root / "large-judge.json"
+        large.write_bytes(b"x" * (prep.JUDGE_PREVIEW_LIMIT + 1))
+        store.append("experiment", {
+            "experiment": {
+                "judge_sha256": hashlib.sha256(large.read_bytes()).hexdigest(),
+                "validation": {"input": {"judge": str(large)}},
+            },
+        }, experiment_id="EX-LARGE-JUDGE")
+        large_event = next(row["event_id"] for row in store.read()
+                           if row.get("experiment_id") == "EX-LARGE-JUDGE"
+                           and row.get("kind") == "experiment")
+        too_large = prep.action_judge_preview(self.root, self.base, {"eventId": large_event})
+        self.assertEqual(too_large["status"], "too_large")
+        self.assertIsNone(too_large["text"])
 
     def test_list_and_load_prep_bundle(self):
         generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
@@ -984,6 +1087,7 @@ class WorkbenchProposalTest(PrepTest):
         validation = json.loads((bundle / "validation.json").read_text(encoding="utf-8"))
         self.assertEqual(validation["proposalId"], imported["proposalId"])
         self.assertEqual(validation["sampleIds"], ["S-2"])
+        self.assertEqual(validation["sample_purposes"], {"S-2": "evaluation"})
         draft = json.loads((bundle / "proposal.json").read_text(encoding="utf-8"))
         self.assertEqual(draft["target"], "skill")
         self.assertEqual(draft["artifact"]["sha256"], artifact["sha256"])

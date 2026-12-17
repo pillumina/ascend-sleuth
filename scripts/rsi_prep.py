@@ -9,7 +9,7 @@
 
 动作（host 经 ``rsi-prep`` RPC 调用）：
   bootstrap                       算法/目标/区域/recipe/样本/配置索引与默认值
-  read        {kind,id,path}      配置文件、种子文件、样本预览
+  read        {kind,id,path}      配置文件、种子文件、样本预览（当前内容摘要与保护答案分开）
   validate    {kind,id,text}      配置校验（不落盘）
   save        {kind,id,text,...}  校验后原子写，带 sha 冲突检测与备份
   config-defaults                 全局与 recipe 默认值（界面标「默认」）
@@ -30,6 +30,7 @@
   candidate-read {experimentId,candidateId,...} 从搜索 state 读候选正文与目标文件信息
   validation-save / validation-task / validation-read / validation-finalize
                                  旧候选交接动作；新页面使用 validation-package 系列
+  judge-preview {eventId}         按事件记录的路径、目录范围与摘要预览判定文件
 
 退出码：0 成功（业务错误也在 JSON 里，``ok=false``）；2 参数或未预期错误。
 """
@@ -446,22 +447,37 @@ def action_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
             raise PrepError("E_NOT_FOUND", str(exc)) from exc
         data = sample.to_dict()
         expected = data.get("expected") or {}
+        visible = sample.purpose not in ("test", "holdout")
+        local_path = store.path_for(sample.id)
+        core_path = store.core_path_for(sample.id)
+        source_path = (local_path if local_path.is_file()
+                       else core_path if core_path.is_file() else None)
+        content_digest = sample_digest(sample) if visible else None
         return {"ok": True, "kind": kind, "sample": {
             "id": sample.id, "status": sample.status, "purpose": sample.purpose,
             "objectType": sample.object_type, "origin": sample.origin,
             "source": sample.source,
             "input": {key: clip(value, TEXT_LIMIT)
                       for key, value in (sample.input or {}).items()},
-            "expectedKeys": sorted(expected) if isinstance(expected, dict) else [],
-            "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()),
-            "rubric": sample.rubric or {},
+            "expectedKeys": sorted(expected) if visible and isinstance(expected, dict) else [],
+            "hasGroundTruth": bool(str(expected.get("resolution") or "").strip()) if visible else None,
+            "rubric": (sample.rubric or {}) if visible else None,
+            "rubricKeys": sorted(sample.rubric or {}) if visible and isinstance(sample.rubric, dict) else [],
             "nonDiagnostic": bool(sample.non_diagnostic),
             "path": _sample_row(root, store, sample).get("path", ""),
             "version": "未记录",
+            "contentDigest": content_digest,
+            "currentDigest": content_digest,
+            "sampleDigest": content_digest,
+            "digestKind": "sample-content-v1",
+            "fileSha256": (hashlib.sha256(source_path.read_bytes()).hexdigest()
+                           if visible and source_path is not None else None),
+            "fileDigestKind": "file-bytes",
+            "digestAccess": "可查看" if visible else "受保护，不提供当前摘要",
             "expected": {key: clip(value, TEXT_LIMIT) if isinstance(value, str) else value
                          for key, value in expected.items()}
-            if sample.purpose not in ("test", "holdout") else None,
-            "answerAccess": "受保护，搜索不可见" if sample.purpose in ("test", "holdout") else "可查看",
+            if visible else None,
+            "answerAccess": "受保护，搜索不可见" if not visible else "可查看",
         }}
     raise PrepError("E_ARGS", f"未知的读取类型 {kind!r}")
 
@@ -2732,6 +2748,75 @@ def action_validation_read(root: Path, base: Path, payload: Dict[str, Any]) -> D
     }
 
 
+JUDGE_PREVIEW_LIMIT = 200_000
+
+
+def action_judge_preview(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """按事件里记录的位置预览判定文件；校验目录、大小与摘要，不执行、不扫描。"""
+    event_id = str(payload.get("eventId") or "").strip()
+    if not NAME_RE.match(event_id):
+        return {"ok": False, "reason": "bad_event", "errors": ["实验事件 id 不合法"]}
+    from evolve.store import open_store
+    rows = open_store(base).read()
+    row = next((item for item in rows
+                if item.get("kind") == "experiment"
+                and str(item.get("event_id") or "") == event_id), None)
+    if row is None:
+        return {"ok": False, "reason": "not_found", "errors": ["找不到实验事件"]}
+    data = dict_of_dict(row.get("data"))
+    experiment = dict_of_dict(data.get("experiment"))
+    validation = dict_of_dict(experiment.get("validation"))
+    validation_input = dict_of_dict(validation.get("input"))
+    expected = str(experiment.get("judge_sha256") or "").strip()
+    raw_location = str(validation_input.get("judge")
+                       or experiment.get("judge_path") or "").strip()
+    base_result = {
+        "ok": True, "eventId": event_id, "expectedSha256": expected,
+        "location": raw_location, "found": False, "readable": False,
+        "status": "unlocated", "text": None, "truncated": False,
+    }
+    if not raw_location:
+        return dict(base_result, reason="事件没有记录判定文件位置")
+    try:
+        path = inside(root, raw_location)
+    except PrepError as exc:
+        return dict(base_result, status="outside_root", reason=str(exc))
+    if not path.is_file():
+        return dict(base_result, status="missing",
+                    path=rel_path(root, path), reason="判定文件不存在")
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return dict(base_result, status="unreadable", path=rel_path(root, path),
+                    reason="读不到判定文件：" + str(exc))
+    if size > JUDGE_PREVIEW_LIMIT:
+        return dict(base_result, status="too_large", path=rel_path(root, path),
+                    bytes=size, reason="判定文件超过预览上限")
+    if not expected:
+        return dict(base_result, status="digest_missing", path=rel_path(root, path),
+                    bytes=size, reason="事件没有记录判定文件摘要，不能据此打开原文")
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return dict(base_result, status="unreadable", path=rel_path(root, path),
+                    reason="读不到判定文件：" + str(exc))
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected:
+        return dict(base_result, status="digest_mismatch", path=rel_path(root, path),
+                    bytes=len(raw), actualSha256=actual,
+                    reason="判定文件摘要与实验记录不一致")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return dict(base_result, status="unreadable", path=rel_path(root, path),
+                    bytes=len(raw), actualSha256=actual,
+                    reason="判定文件不是 UTF-8：" + str(exc))
+    return dict(base_result, found=True, readable=True, status="ok",
+                path=rel_path(root, path), bytes=len(raw), actualSha256=actual,
+                text=clip(text, TEXT_LIMIT), truncated=len(text) > TEXT_LIMIT,
+                reason="")
+
+
 def action_validation_finalize(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     name = str(payload.get("id") or "").strip()
     if not NAME_RE.match(name):
@@ -3505,6 +3590,13 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
         return {"ok": False, "errors": ["固定补丁不可验证：" + str(exc)]}
     draft = proposal
     validation["sample_sha256"] = {str((root / path).resolve()): hashlib.sha256((root / path).read_bytes()).hexdigest() for path in paths}
+    try:
+        sample_store = SampleStore(base=base)
+        validation["sample_purposes"] = {
+            sample_id: sample_store.require(sample_id).purpose for sample_id in sample_ids
+        }
+    except StoreError as exc:
+        return {"ok": False, "errors": ["样本用途读取失败：" + str(exc)]}
     validation["model"] = payload.get("model") or None
     validation["environment"] = payload.get("environment") or None
     from evolve.flow import SCORING, VALIDATION_METRICS
@@ -3866,12 +3958,18 @@ def action_mount(root: Path, base: Path, payload: Optional[Dict[str, Any]] = Non
         proposals.setdefault("warnings", []).append("PR 记录不可读：" + str(exc))
     preps = action_preps(root, base)
     packages = action_validation_packages(root, base)
+    runs = action_runs(root, base)
+    try:
+        bootstrap = action_bootstrap(root, base)
+    except Exception as exc:
+        bootstrap = {"ok": False, "error": "准备数据读取失败：" + str(exc)}
     return {
         "ok": True,
-        "bootstrap": action_bootstrap(root, base),
+        "bootstrap": bootstrap,
         "preps": preps.get("preps", []),
         "validationPackages": packages.get("packages", []),
         "validationPackageErrors": packages.get("errors", []),
+        "runs": runs.get("runs", []),
         "list": listing,
         "proposals": proposals.get("proposals", []),
         "warnings": proposals.get("warnings", []),
@@ -3943,6 +4041,7 @@ ACTIONS = {
     "validation-save": action_validation_save,
     "validation-task": action_validation_task,
     "validation-read": action_validation_read,
+    "judge-preview": action_judge_preview,
     "validation-finalize": action_validation_finalize,
 }
 
