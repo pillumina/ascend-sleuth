@@ -208,6 +208,7 @@ def _loop_row(loop_id: str) -> Dict[str, Any]:
         "targets": list(spec.targets),
         "roles": list(spec.required_roles),
         "params": dict(spec.params),
+        "paramHelp": spec.param_help,
         "actions": [action.to_dict() for action in spec.actions],
         "description": spec.description,
         "supportsFiles": spec.supports_files,

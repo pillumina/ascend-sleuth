@@ -34,7 +34,8 @@ description: >
 ## 3 要改的地方
 
 1. `scripts/evolve/loops/<名>.py`：循环本体，满足 `SearchLoop` 的 `next_action/apply/result/to_dict/from_dict`；不调用模型、不写知识文件。
-2. `scripts/evolve/loops/registry.py`：加一条 `LoopSpec`，写进 `LOOPS`。字段：`id`、`version`、`kind`、`targets`、`required_roles`、`fixed_roles`、`actions`、`factory`、`params`、`description`、`state_schema`、`restore`。
+2. `scripts/evolve/loops/registry.py`：加一条 `LoopSpec`，写进 `LOOPS`。字段：`id`、`version`、`kind`、`targets`、`required_roles`、`fixed_roles`、`actions`、`factory`、`params`、`param_help`、`description`、`state_schema`、`restore`。
+   - 对每个参数用 `_help(label, description, impact, example)` 登记中文名、实际用途和调整影响。数值写明范围、单位和边界，枚举解释各取值。示例可选，优先给出具体数字。详见接入指南 §2.2。
 3. `scripts/evolve/loops/__init__.py`：导入新常量并加入 `__all__`。
 4. `config/rsi/recipes/<名>.yaml`：`roles` 等于 `required_roles`；`params` 的键属于 `LoopSpec.params`；`budget` 只收 `target_runs/worker_calls/tokens`；`id` 等于文件名，`description/use_when/source` 必填。
 5. `tests/self_evolution/test_loop_contract.py`：断言新循环在 `loop_ids()`、`validate()` 通过、`restore_loop()` 往返。
@@ -52,7 +53,7 @@ A 档六项全过才算接入完成：
 1. 循环出现在 `loop_ids()`，`LoopSpec.validate()` 通过。
 2. recipe 校验通过，roles/params/budget 与循环一致。
 3. 确定性 mock 动作测试通过，不调用模型。
-4. 准备页可见：算法下拉、recipe、材料检查、生效值、生成包都能走通。
+4. 准备页可见：算法下拉、recipe、材料检查、生效值、生成包都能走通。逐项核对参数中文名和问号提示，切换算法后同名参数的说明应随之更新。
 5. 文档含来源、许可证、预算/用量、角色限制与偏差。
 6. 注册完整性测试通过：loop id/state_schema 唯一、每个 search loop 有 recipe、recipe 指向存在循环。
 

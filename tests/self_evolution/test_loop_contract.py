@@ -4,6 +4,7 @@
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -187,6 +188,18 @@ class DecisionLogTest(unittest.TestCase):
 
 
 class RegistryTest(unittest.TestCase):
+    def test_param_help_matches_each_loop(self):
+        for loop_id in loop_ids():
+            spec = get_loop(loop_id).validate()
+            self.assertEqual(spec.params.keys(), spec.param_help.keys())
+        spec = get_loop("gepa")
+        for help_map in ({}, dict(spec.param_help, extra={}),
+                         dict(spec.param_help, population={"label": " "}),
+                         dict(spec.param_help, population={"label": "数量", "description": "用途"})):
+            with self.assertRaisesRegex(LoopError, "gepa: .*param_help"):
+                replace(spec, param_help=help_map).validate()
+
+
     def test_all_registered_loops_validate(self):
         self.assertIn("gepa", loop_ids())
         self.assertIn("skillopt", loop_ids())

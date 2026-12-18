@@ -137,6 +137,13 @@ def _baseline_factory(cfg: Dict[str, Any]) -> BaselineLoop:
     )
 
 
+def _help(label: str, description: str, impact: str, example: str = "") -> Dict[str, str]:
+    info = {"label": label, "description": description, "impact": impact}
+    if example:
+        info["example"] = example
+    return info
+
+
 GEPA_LOOP = LoopSpec(
     id="gepa",
     version="v2",
@@ -153,6 +160,35 @@ GEPA_LOOP = LoopSpec(
     params={"population": 4, "seed": 0, "min_score": 0.0,
             "cost_increase_ratio": 0.10,
             "select_stage": "select.pareto", "propose_stage": "propose.agent"},
+    param_help={
+        "population": _help(
+            "候选总数上限",
+            "正整数，包含初始版本 C0。",
+            "调大可尝试更多版本，预算耗尽或没有可选父版本时仍会提前停止。",
+            "设为 4 时最多再生成 3 个候选。"),
+        "seed": _help(
+            "随机种子",
+            "记录实验的整数种子。",
+            "当前 GEPA 按分数选择父版本，改变种子不会让同一父版本再次被选中。"),
+        "min_score": _help(
+            "低分样本阈值",
+            "得分小于或等于阈值的样本会交给 Agent 分析。",
+            "调高会纳入更多样本，不会改变停止目标。",
+            "设为 0.5 时，得分 0.5 的样本也会纳入。"),
+        "cost_increase_ratio": _help(
+            "Token 增幅阈值",
+            "满分样本与 C0 相比，Token 增幅超过此比例才触发成本反思。比例不能为负。",
+            "调低会更敏感。缺少用量或基线为零时跳过。",
+            "设为 0.1，基线为 1000 时，超过 1100 才触发。"),
+        "select_stage": _help(
+            "父版本选择策略",
+            "select.best 选可用版本中均分最高的。select.pareto 先排除被其他版本全面压过的候选。",
+            "两者都跳过已反思的版本。select.none 只评初始版本。"),
+        "propose_stage": _help(
+            "候选生成方式",
+            "propose.agent 让 Agent 按反馈改写，propose.reflection 是旧名称。",
+            "propose.critique 要求逐条分析失败差异。propose.none 只评初始版本。"),
+    },
     description="根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。",
     state_schema="agent-gepa-v1",
     restore=GepaSession.from_dict,
@@ -175,6 +211,34 @@ REAPO_LOOP = LoopSpec(
     factory=_reapo_factory,
     params={"rounds": 3, "optimizer_model": "", "failure_limit": 15,
             "feedback_mode": "full", "rollback_policy": "agent", "seed": 0},
+    param_help={
+        "rounds": _help(
+            "改写轮数上限",
+            "最多改写几轮，填正整数，不计初始版本。",
+            "调大可尝试更多改写，每轮还要重新评估。",
+            "设为 3 最多改写 3 次。"),
+        "optimizer_model": _help(
+            "优化模型",
+            "传给优化动作的模型名称。",
+            "更换模型可能影响改写质量、耗时和费用。请填写执行端可用的模型。"),
+        "failure_limit": _help(
+            "反馈样本数上限",
+            "每次最多提供多少个未满分样本，填正整数。",
+            "调大能覆盖更多问题，也会增加反馈长度。",
+            "设为 5 时优先提供分数最低的 5 条。"),
+        "feedback_mode": _help(
+            "反馈详细程度",
+            "scores 只保留分数，feedback 增加文字反馈。",
+            "full 还保留可用的预期结果、实际结果和 Trace，方便核对失败原因。"),
+        "rollback_policy": _help(
+            "退化处理方式",
+            "agent 交给 Agent 判断是否回退。",
+            "on_regression 在训练均分低于父版本时自动回退，持平时不回退。"),
+        "seed": _help(
+            "优化器随机种子",
+            "传给优化动作的整数种子。",
+            "执行端支持时，固定种子有助于复现实验，但不能保证模型回答相同。"),
+    },
     description="分析失败或低分样本的共同原因，根据反馈修改提示词并重新测试，最后选择已评版本中均分最高的。",
     state_schema=REAPO_STATE_SCHEMA,
     restore=ReapoLoop.from_dict,
@@ -192,6 +256,21 @@ LOO_LOOP = LoopSpec(
     ),
     factory=_loo_factory,
     params={"units": [], "shrink_threshold": 0.0, "audit_set": ""},
+    param_help={
+        "units": _help(
+            "待审计规则",
+            "逐条移除并重新评估的规则列表。每条须有 id，可填写 label。",
+            "增加规则会增加对照评估次数。"),
+        "shrink_threshold": _help(
+            "精简建议阈值",
+            "规则效用等于保留规则与移除规则的平均分之差。",
+            "效用不高于此值时建议精简。调高会纳入更多规则，不会直接删除。",
+            "设为 0 时只建议精简没有提高均分的规则。"),
+        "audit_set": _help(
+            "审计样本集名称",
+            "报告中标记本次审计使用的样本集。",
+            "改名方便区分报告，不会替换实际绑定的样本。"),
+    },
     description="逐个比较保留和去掉某条规则后的效果，判断哪些内容有帮助，哪些可以考虑精简。",
     state_schema="loo-audit-v1",
     restore=LooAudit.from_dict,
@@ -215,6 +294,38 @@ SKILLOPT_LOOP = LoopSpec(
     params={"epochs": 3, "batch_size": 4, "reflection_minibatch": 2,
             "success_threshold": 0.0, "rejected_memory": 5,
             "max_steps": None, "seed": 0},
+    param_help={
+        "epochs": _help(
+            "训练轮数上限",
+            "最多完整遍历训练集几轮，填正整数。",
+            "每轮重新打乱样本。调大通常增加评估次数，仍受批次和预算限制。"),
+        "batch_size": _help(
+            "每批训练样本数",
+            "每批取多少条训练样本，填正整数。",
+            "调大后每批覆盖更多样本，每轮批次减少。",
+            "12 条样本每批 4 条，每轮共 3 批。"),
+        "reflection_minibatch": _help(
+            "每次反思样本数",
+            "成功和失败样本分开反思，每组最多包含这么多条，填正整数。",
+            "调小通常需要更多 Worker 调用。"),
+        "success_threshold": _help(
+            "成功分组阈值",
+            "取值 0 到 1，得分严格高于阈值才归入成功组。",
+            "调高会让更多样本进入失败组。",
+            "设为 0.8 时，得分 0.8 仍归入失败组。"),
+        "rejected_memory": _help(
+            "保留的失败改写数",
+            "保留最近多少份未被接受的改写供后续参考，填非负整数。",
+            "调大会增加上下文长度。设为 0 不保留。"),
+        "max_steps": _help(
+            "训练批次上限",
+            "整个训练过程最多处理多少批，填正整数或 null。",
+            "null 不额外限制批次。设为 5 时完成第 5 批就停止，即使还没跑完所有轮次。"),
+        "seed": _help(
+            "样本打乱种子",
+            "用于每轮打乱训练样本的整数种子。",
+            "固定种子和样本列表可复现分批顺序。换种子可能改变每批遇到的问题。"),
+    },
     description="按小批样本总结成功和失败，再改说明；用另一组样本检查，均分严格提高才保留。当前只含快更新。",
     state_schema="skillopt-fast-v1",
     restore=SkillOptLoop.from_dict,
@@ -266,7 +377,7 @@ def loop_table() -> List[Dict[str, Any]]:
     return [
         {"id": spec.id, "version": spec.version, "kind": spec.kind,
          "targets": list(spec.targets), "roles": list(spec.required_roles),
-         "supportsFiles": spec.supports_files,
+         "supportsFiles": spec.supports_files, "paramHelp": spec.param_help,
          "actions": [action.to_dict() for action in spec.actions],
          "description": spec.description}
         for spec in (LOOPS[key] for key in sorted(LOOPS))

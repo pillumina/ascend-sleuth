@@ -101,12 +101,12 @@ window.__ModuleLoader__.load({
         '按 skills/integrate-algorithm 的流程做：',
         '1. 读论文与参考实现，映射成本仓的 evaluate / reflect / optimize 等动作；',
         '2. 新增 scripts/evolve/loops/<name>.py；',
-        '3. 在 scripts/evolve/loops/registry.py 登记 LoopSpec；',
+        '3. 在 scripts/evolve/loops/registry.py 登记 LoopSpec，逐项填写 param_help 的中文名称、用途、调整影响和适用示例；',
         '4. 新增 config/rsi/recipes/<name>.yaml，roles 必须等于该循环的 required_roles；',
         '5. 跑 tests/self_evolution/test_loop_contract.py 与 test_recipes.py；',
         '6. 补 docs/guide/algorithm-recipes.md 的算法表。',
         '',
-        '验收：loop_ids() 含新 id；recipe 校验通过；两个测试全绿；之后在新建实验的算法下拉里可选。',
+        '验收：loop_ids() 含新 id；recipe 校验通过；两个测试全绿；新建实验可选该算法，逐项检查中文参数名和问号说明。',
       ].join('\n')
     }
     const LOOP_KIND_LABEL = { search: '搜索循环', control: '对照臂', audit: '审计循环' }
@@ -178,6 +178,9 @@ window.__ModuleLoader__.load({
       'sync.mode': '是什么：知识库同步方式。\n作用：auto 允许联网 fetch，offline 只读本地。\n修改影响：改 offline 后同步与远端版本读数会停。',
       'id': '是什么：配方名，对应 config/rsi/recipes/<id>.yaml。\n作用：实验用它选算法与参数。\n修改影响：改名会让引用它的实验找不到配方。',
       'loop': '是什么：配方使用的搜索循环。\n作用：决定候选怎么产生与选择。\n修改影响：换循环后参数白名单与动作都变。',
+      'budget.target_runs': '搜索时评估一个版本的一条样本计 1 次，初始版本也计入。每个版本评 3 条样本，12 次最多完整评估 4 个版本。',
+      'budget.worker_calls': '限制优化用的 Worker 调用次数。GEPA 每生成一个新候选计 1 次，SkillOpt 的反思与合并分别计次。评估样本另计。',
+      'budget.tokens': '限制搜索累计记录的 Token 用量。设为 1000000 表示 100 万。调用返回后才知道实际用量，最后一次可能超出上限。',
       'params': '是什么：搜索循环的参数。\n作用：控制候选数量、改写轮次等。\n修改影响：参数越界会在生成执行包时被拒绝。',
       'budget': '是什么：本次搜索的消耗上限。\n作用：达到上限后停止。\n修改影响：调大可能跑得更久，不保证结果更好。',
       'roles': '是什么：配方声明的样本角色。\n作用：实验按角色绑定样本。\n修改影响：改角色后旧样本绑定可能对不上。',
@@ -628,11 +631,18 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function configHelp(path) {
+    function paramTip(loop, key) {
+      const info = loop && loop.paramHelp && loop.paramHelp[key]
+      return info ? [info.description, info.example, info.impact].filter(Boolean).join('\n') : ''
+    }
+
+    function configHelp(path, loops) {
       const key = asText(path)
       if (CONFIG_HELP[key]) return CONFIG_HELP[key]
-      const tail = key.split('.').pop() || key
-      return '是什么：' + tail + ' 配置项。\n作用：控制对应流程的行为。\n修改影响：保存后按校验结果生效；不确定时保持默认。'
+      const match = key.match(/(?:^|\.)loops\.([^.]+)\.params\.([^.]+)$/)
+      if (match) return paramTip((loops || []).find(function (loop) { return loop.id === match[1] }), match[2])
+      const nested = key.match(/(?:^|\.)(params|budget)\.([^.]+)$/)
+      return nested ? CONFIG_HELP[nested[1] + '.' + nested[2]] || '' : ''
     }
 
     function searchLoopsForTarget(boot, target) {
@@ -1962,7 +1972,9 @@ window.__ModuleLoader__.load({
                       h('summary', null, '算法参数'),
                       h('p', { class: 'rsi-hint' }, '只对本次实验生效。切换算法或配方会重置参数和预算。'),
                       h('div', { class: 'rsi-form-grid' }, Object.keys(params).map(function (key) {
-                        return h(Field, { key: key, label: key, tip: configHelp('params.' + key) },
+                        const info = (currentLoop.paramHelp || {})[key]
+                        return h(Field, { key: key, label: info ? info.label + '（' + key + '）' : key,
+                          tip: paramTip(currentLoop, key) },
                           h(ConfigValue, { value: params[key], label: key,
                             onChange: function (value) { updateOverride('params', key, value) } }))
                       }))) : null,
@@ -2040,6 +2052,7 @@ window.__ModuleLoader__.load({
                       h('p', { class: 'rsi-hint' }, '参数来自 loops 默认、recipe 与全局策略；只改本次实验，不写回配置文件。'),
                       h('div', { class: 'rsi-form-grid' },
                         h(Field, { label: '最长运行时间',
+                          tip: '从实验启动开始计时，覆盖全部搜索轮次。到时后不再派发新动作，正在执行的评估可能稍后才结束。',
                           hint: '留空表示不设置时间上限；其他预算与目标分数仍然生效。' },
                           h('div', { class: 'rsi-row' },
                             h('input', { class: 'rsi-input', type: 'number', min: 0.01, step: 'any',
@@ -2056,12 +2069,13 @@ window.__ModuleLoader__.load({
                             },
                             h('option', { value: 'minutes' }, '分钟'),
                             h('option', { value: 'hours' }, '小时')))),
-                        h(Field, { label: '探索目标分数（0–1）' },
+                        h(Field, { label: '探索目标分数（0–1）',
+                          tip: '一个候选完成整组评估后，最优均分达到或超过该值就停止搜索。设为 0.9 表示均分达到 0.9 即可，无需每条样本都达到。留空不按分数提前停止。' },
                           h('input', { class: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
                             value: draft.targetScore === undefined ? '' : draft.targetScore,
                             onChange: function (event) { update('targetScore', event.target.value) } })),
                         Object.keys(budget).map(function (key) {
-                          return h(Field, { key: 'b-' + key, label: 'budget.' + key, tip: configHelp('budget') },
+                          return h(Field, { key: 'b-' + key, label: 'budget.' + key, tip: configHelp('budget.' + key) },
                             h('input', {
                               class: 'rsi-input', value: formatValue(budget[key]),
                               onChange: function (event) {
@@ -2262,14 +2276,14 @@ window.__ModuleLoader__.load({
           : (sameAsDefault ? '默认值：' : '默认：') + formatValue(defaultValue)
         if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
           return h('details', { class: 'rsi-fold', key: pathText, open: path.length < 2 },
-            h('summary', null, key, h(Tip, { text: configHelp(pathText) })),
+            h('summary', null, key, h(Tip, { text: configHelp(pathText, props.loops) })),
             h(ConfigFields, {
-              node: value, path: path, defaults: props.defaults,
+              node: value, path: path, defaults: props.defaults, loops: props.loops,
               onChange: props.onChange, root: props.root,
             }))
         }
         return h('div', { class: 'rsi-field', key: pathText },
-          h('span', { class: 'rsi-label' }, key, h(Tip, { text: configHelp(pathText) })),
+          h('span', { class: 'rsi-label' }, key, h(Tip, { text: configHelp(pathText, props.loops) })),
           h(ConfigValue, {
             value: value, path: path,
             onChange: function (next) { props.onChange(setDeep(props.root, path, next)) },
@@ -2380,7 +2394,7 @@ window.__ModuleLoader__.load({
           notice ? h(Notice, { text: notice }) : null,
           document && format === 'form'
             ? h('div', null, h(ConfigFields, {
-              node: document, path: [], defaults: defaults, root: document,
+              node: document, path: [], defaults: defaults, root: document, loops: boot.loops,
               onChange: function (next) { setDocument(next) },
             }))
             : format === 'text'

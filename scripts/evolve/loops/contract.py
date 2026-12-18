@@ -171,6 +171,7 @@ class LoopSpec:
     restore: Optional[Callable[[Dict[str, Any]], Any]] = None
     fixed_roles: Tuple[str, ...] = ()
     supports_files: bool = False
+    param_help: Dict[str, Dict[str, str]] = field(default_factory=dict)
 
     def validate(self) -> "LoopSpec":
         if not isinstance(self.id, str) or not self.id.strip():
@@ -190,6 +191,19 @@ class LoopSpec:
             raise LoopError(f"loop {self.id}: factory is not callable")
         if not isinstance(self.params, dict):
             raise LoopError(f"loop {self.id}: params must be an object")
+        if not isinstance(self.param_help, dict):
+            raise LoopError(f"loop {self.id}: param_help must be an object")
+        mismatch = self.params.keys() ^ self.param_help.keys()
+        if mismatch:
+            raise LoopError(f"loop {self.id}: params and param_help differ for {sorted(mismatch)}")
+        for name, info in self.param_help.items():
+            if not isinstance(info, dict):
+                raise LoopError(f"loop {self.id}: param_help.{name} must be an object")
+            for key in ("label", "description", "impact", "example"):
+                if key == "example" and key not in info:
+                    continue
+                if not isinstance(info.get(key), str) or not info[key].strip():
+                    raise LoopError(f"loop {self.id}: param_help.{name}.{key} must be non-empty text")
         if self.restore is not None and not callable(self.restore):
             raise LoopError(f"loop {self.id}: restore is not callable")
         if not isinstance(self.supports_files, bool):

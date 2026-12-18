@@ -629,12 +629,28 @@ test('差异行按 hunk 计算新旧行号', () => {
 test('配置说明都包含是什么、作用、修改影响', () => {
   const { plugin } = loadPlugin()
   const t = plugin.__test
-  for (const path of ['evolution.role', 'evolution.policy.decision.alpha', 'params.population', 'unknown.field']) {
+  for (const path of ['evolution.role', 'evolution.policy.decision.alpha']) {
     const text = t.configHelp(path)
     assert.ok(text.includes('是什么'), path)
     assert.ok(text.includes('作用'), path)
     assert.ok(text.includes('修改影响'), path)
   }
+})
+
+test('算法和预算提示解释具体行为，未登记字段不显示空泛说明', () => {
+  const { plugin } = loadPlugin()
+  const help = plugin.__test.configHelp
+  const loops = ['甲', '乙'].map(id => ({ id, paramHelp: {
+    rate: { label: '比例', description: id + '的用途', impact: '调整影响', example: '示例' },
+  } }))
+  for (const loop of loops) {
+    assert.equal(help('evolution.policy.experiment.loops.' + loop.id + '.params.rate', loops),
+      loop.id + '的用途\n示例\n调整影响')
+  }
+  assert.match(help('budget.target_runs'), /一条样本/)
+  assert.match(help('budget.worker_calls'), /反思与合并/)
+  assert.match(help('budget.tokens'), /累计/)
+  assert.equal(help('unknown.field'), '')
 })
 
 test('默认草稿取自原生注册表，评估角色始终可用', () => {
@@ -2342,6 +2358,9 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
   const boot = Object.assign({}, BOOT, {
+    loops: BOOT.loops.map(loop => ({ ...loop, paramHelp: {
+      population: { label: '候选总数上限', description: '包含初始版本', impact: '调大可增加尝试次数' },
+    } })),
     targets: BOOT.targets.concat([{ id: 'tooling', description: '分析工具' }]),
     regions: BOOT.regions.concat([{
       id: 'tooling.source_fetch', targetKind: 'tooling', description: '源码抓取工具',
@@ -2362,6 +2381,8 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree,
     (node) => node.props['aria-label'] === '选择修改范围 tooling.source_fetch').props.checked, true)
+  assert.ok(runtimeText(tree).includes('候选总数上限（population）'))
+  assert.ok(JSON.stringify(tree).includes('包含初始版本\\n调大可增加尝试次数'))
   const population = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === 'population')
   assert.equal(population().props.value, 4)
   population().props.onChange({ target: { value: '8' } })

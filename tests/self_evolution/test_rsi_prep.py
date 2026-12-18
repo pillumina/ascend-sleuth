@@ -97,6 +97,8 @@ class PrepTest(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertEqual([item["id"] for item in data["loops"]],
                          ["baseline", "gepa", "loo", "reapo", "skillopt"])
+        for loop in data["loops"]:
+            self.assertEqual(loop["paramHelp"], prep.get_loop(loop["id"]).param_help)
         self.assertIn("gepa-default", [item["id"] for item in data["recipes"]])
         self.assertIn("reapo-default", [item["id"] for item in data["recipes"]])
         self.assertEqual(data["proposalPolicies"][0]["id"], "alphaevolve")
