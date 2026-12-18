@@ -16,11 +16,17 @@
   <a href="https://pillumina.github.io/ascend-sleuth/"><img alt="Landing page" src="https://img.shields.io/badge/landing%20page-online-FF6B5B"></a>
 </p>
 
-训练或推理在昇腾 NPU 上中断、精度异常、性能退化时，把日志与版本信息交给 agent。它按症状路由，查先验知识（官方文档与已沉淀事实）框定方向，再加载候选 case 逐条验证。未命中时继续深度排查，可按版本拉源码分析。输出定位结论与修复方案。
+昇腾 NPU 上的训练与推理问题集中在中断（hang、crash、OOM）、精度异常（loss 发散、FP8 衰减）与性能退化（吞吐下降、通信占比过高）三类。根因高度重复，相关知识却散落在个人笔记、IM 聊天和 wiki 里；新 case 每周都在出现，A2-910B / A3-910C / A5-950 三代平台的差异还在扩大。
 
-定位结束后，新知识进待审队列，每周例行维护去重、升格为 case，同类问题下次直接命中。共性另归纳成先验知识。系统也按使用记录演进：未命中、执行出错、条目过期先记为 signal；深度轮只分诊，确定性 bug 走回归测试，内容缺口走内容 skill，行为质量才显式进入实验，高风险改动另做授权。所有改动最终仍走 PR 人审。
+ascend-sleuth 把这些经验整理成结构化知识库。遇到问题时，agent 按症状路由，查先验知识（官方文档与已沉淀事实）框定方向，再加载候选 case 逐条验证；未命中时继续深度排查，可按版本拉源码分析，最后输出定位结论与修复建议。
 
-skill 按 [Agent Skills](https://agentskills.io/) 标准打包。可在 pi、Claude Code、Codex、MiniMax Code、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
+定位结束后，新知识进入待审队列，由每周例行维护去重、升格为 case，共性归纳成先验知识。系统也依据使用记录演进：未命中、执行出错、条目过期先记为 signal；深度轮只分诊，确定性 bug 走回归测试，内容缺口走内容 skill，行为质量才进显式实验，高风险改动另做授权，所有改动最终经 PR 人审。
+
+skill 按 [Agent Skills](https://agentskills.io/) 标准打包，可在 pi、Claude Code、Codex、MiniMax Code、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
+
+![ascend-sleuth 架构](docs/diagrams/ascend-sleuth-architecture.svg)
+
+架构总览：诊断、沉淀、演进三条闭环与三层知识；细节见[工作原理](#工作原理)。
 
 ## 快速开始
 
@@ -64,16 +70,6 @@ skills 是项目级的，不是全局安装：安装器只在检出目录里建�
 
 `git pull` 更新 SKILL.md 后：DSH 热刷新即时生效，其余 agent 重新加载会话即可。
 
-### 在 DeepSeek Harness 中加载面板
-
-推荐用官方的 [DeepSeek Harness Desktop](https://www.deepseek.com/harness/)：诊断、知识库与演进状态在同一界面，日常操作都在这里完成。
-
-在 DSH 会话里调用 `/preload-panel`，面板插件随之装入，重启 DSH 生效。装好后界面多了三处：
-
-- 会话里的「诊断」tab：当前会话的轨迹、证据与沉淀状态。
-- 左侧栏「Ascend Sleuth」整页：知识库、指标、自演进。
-- 输入框上方的诊断状态条（copilot 插件）：本会话的诊断进度、在等什么与下一步动作。
-
 ### 使用示例
 
 在 agent 中调用 `/diagnose`，把客户给的症状、框架版本与日志片段粘贴给它：
@@ -90,6 +86,16 @@ agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命�
 
 诊断全程写 trace。被打断时可用 `/resume-diagnosis` 续接。
 
+### 在 DeepSeek Harness 中加载面板
+
+推荐用官方的 [DeepSeek Harness Desktop](https://www.deepseek.com/harness/)：诊断、知识库与演进状态在同一界面，日常操作都在这里完成。
+
+在 DSH 会话里调用 `/preload-panel`，面板插件随之装入，重启 DSH 生效。装好后界面多了三处：
+
+- 会话里的「诊断」tab：当前会话的轨迹、证据与沉淀状态。
+- 左侧栏「Ascend Sleuth」整页：知识库、指标、自演进。
+- 输入框上方的诊断状态条（copilot 插件）：本会话的诊断进度、在等什么与下一步动作。
+
 ### 在其他项目中试用
 
 ```bash
@@ -97,12 +103,6 @@ npx skills@latest add pillumina/ascend-sleuth -s diagnose -s to-postmortem -s to
 ```
 
 该方式安装的是 `skills/` 副本，更新需重新安装，也不沉淀回本仓。要在其他仓库中沉淀知识，按 [知识获取：三种起步形态](docs/guide/knowledge-acquisition.md) 配置。
-
-## 背景
-
-昇腾训练与推理的日常问题集中在三类：中断（hang、crash、OOM）、精度异常（loss 发散、FP8 衰减）、性能退化（吞吐下降、通信占比过高）。根因高度重复，相关知识却散落在个人笔记、IM 聊天与各处 wiki。新 case 每周都在出现，A2-910B / A3-910C / A5-950 三代平台的差异还在扩大，靠个人手工维护的知识库跟不上这个速度。
-
-ascend-sleuth 把这些经验沉淀为结构化知识库。诊断时按症状路由到已验证的 case。定位结束后，新知识进入待审队列，由例行维护完成去重、升格与退休。人工沉淀按周批处理，自动化导入源可以直接升格。
 
 ## 工作原理
 
@@ -139,8 +139,6 @@ knowledge/
 | 沉淀闭环 | 定位结束后 / 定期批量 | `/to-postmortem`、`/to-reference`、`/issue-ingest` | 待审队列 → case / reference 词条 |
 | 演进闭环 | 内容流程收尾 / 全库体检轮 | `/evolve-check`、`/self-evolve` | signal → 分诊 → 确定性修复 / 内容 / 显式实验 / 高风险授权 → PR（人审） |
 
-![ascend-sleuth 架构](docs/diagrams/ascend-sleuth-architecture.svg)
-
 每个机制配了什么护栏、每周实际要做什么，见 [自演进元机制](docs/mechanism/evolution-mechanism.md)。
 
 ## 适用范围与限制
@@ -155,11 +153,25 @@ knowledge/
 
 <!-- BEGIN generated: skill-roster (scripts/build_docs_index.py；由 docs/_manifest.yaml 生成，勿手改) -->
 本仓共 **16 个面向使用者的 skill**，按使用场景分 5 组：
-- **日常问答**（1）：`ask`（一句话能问完的问题直接答（码、变量值、MAC/SN 这类对象词、某类怎么定位、术语、库里有吗），症状定位转 diagnose）
-- **知识学习**（1）：`learn`（从知识库系统学一个主题：先摸底再按 0–5 级技能地图逐题教与考，进度存本地 learn-progress/，可续接）
-- **日常诊断**（2）：`diagnose` · `resume-diagnosis`
-- **知识沉淀**（4）：`to-postmortem` · `to-reference` · `issue-ingest` · `reference-ingest`
-- **维护与演进**（8）：`eval-ingest`（评测集补充入口：从 GitHub/本地 issue 建 candidate，补答案、复核入池；不产 case、不自动 active） · `knowledge-groom` · `self-evolve` · `evolve-drive`（搜索循环与组合实验驱动器，需能起 subagent 的会话） · `evolve-check`（内部协议，由内容流程收尾自动转接，不单独调用） · `skill-review`（内部协议，由用户显式触发做 skill 质量审视） · `preload-panel`（仅 DSH：按本机给模型的工具定装载路，有 cordis_define / cordis_run 热加载，有 plugin_manager 装常驻插件包，DSH Desktop 用安装目录自带的 dsh 命令行装（profile 记成 link），另有脚本经 /api 通路装与插件页粘贴两条备用路；含「装了但 tab 不出现」的排查顺序） · `doctor`（本机环境体检：一条命令报「哪些流程能跑、哪些会降级」并给修法；只读，不装包）
+
+| 场景 | skill | 说明 |
+|---|---|---|
+| 日常问答（1） | `ask` | 一句话能问完的问题直接答（码、变量值、MAC/SN 这类对象词、某类怎么定位、术语、库里有吗），症状定位转 diagnose |
+| 知识学习（1） | `learn` | 从知识库系统学一个主题：先摸底再按 0–5 级技能地图逐题教与考，进度存本地 learn-progress/，可续接 |
+| 日常诊断（2） | `diagnose` | — |
+|  | `resume-diagnosis` | — |
+| 知识沉淀（4） | `to-postmortem` | — |
+|  | `to-reference` | — |
+|  | `issue-ingest` | — |
+|  | `reference-ingest` | — |
+| 维护与演进（8） | `eval-ingest` | 评测集补充入口：从 GitHub/本地 issue 建 candidate，补答案、复核入池；不产 case、不自动 active |
+|  | `knowledge-groom` | — |
+|  | `self-evolve` | — |
+|  | `evolve-drive` | 搜索循环与组合实验驱动器，需能起 subagent 的会话 |
+|  | `evolve-check` | 内部协议，由内容流程收尾自动转接，不单独调用 |
+|  | `skill-review` | 内部协议，由用户显式触发做 skill 质量审视 |
+|  | `preload-panel` | 仅 DSH：按本机给模型的工具定装载路，有 cordis_define / cordis_run 热加载，有 plugin_manager 装常驻插件包，DSH Desktop 用安装目录自带的 dsh 命令行装（profile 记成 link），另有脚本经 /api 通路装与插件页粘贴两条备用路；含「装了但 tab 不出现」的排查顺序 |
+|  | `doctor` | 本机环境体检：一条命令报「哪些流程能跑、哪些会降级」并给修法；只读，不装包 |
 <!-- END generated: skill-roster -->
 
 每个 skill 的触发条件与操作细节见各自的 `skills/<name>/SKILL.md`。

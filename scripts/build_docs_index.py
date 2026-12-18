@@ -68,15 +68,19 @@ def render_skills(root: Path, doc, target: str) -> str:
 
     total = len(skills)
     groups = [sc for sc in order + [k for k in by_scope if k not in order] if by_scope.get(sc)]
-    # 组数是现算的：写死"三组"会在增删一个分组时静默说错。
-    parts = [f"本仓共 **{total} 个面向使用者的 skill**，按使用场景分 {len(groups)} 组："]
+    # 组数与每组成员数都是现算的：写死"三组"会在增删条目时静默说错。
+    parts = [
+        f"本仓共 **{total} 个面向使用者的 skill**，按使用场景分 {len(groups)} 组：",
+        "",
+        "| 场景 | skill | 说明 |",
+        "|---|---|---|",
+    ]
     for scope in groups:
         items = by_scope[scope]
-        names = []
-        for s in items:
-            n = s.get("note")
-            names.append(f"`{s['name']}`" if not n else f"`{s['name']}`（{n}）")
-        parts.append(f"- **{scope}**（{len(items)}）：" + " · ".join(names))
+        for idx, s in enumerate(items):
+            scene = f"{scope}（{len(items)}）" if idx == 0 else ""
+            note = (s.get("note") or "—").replace("|", "\\|")
+            parts.append(f"| {scene} | `{s['name']}` | {note} |")
     return "\n".join(parts)
 
 
