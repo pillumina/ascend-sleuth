@@ -6,7 +6,7 @@
 排查成本会记到错误的对象上。这里把能机械判定的形态在 PR 期拦下。
 
 只扫 `tests/` 下的 Python 测试（R1–R6）与 `dsh-plugins/**/test/**/*.mjs`、`*.js`
-（N1–N2）。
+（N1–N3）。
 
 Python 测试规则编号 R1–R6（对应 docs/spec/test-portability.md 的 R1–R6）：
   R1 文本模式的 open() / io.open() / Path.read_text() / Path.write_text() 没有 encoding。
@@ -17,10 +17,12 @@ Python 测试规则编号 R1–R6（对应 docs/spec/test-portability.md 的 R1�
   R6 导入平台专有模块（fcntl / pwd / grp / termios / posix / msvcrt / winreg），
      或调用 os.fork / os.symlink / os.chmod，且没有被 skip 装饰器、平台分支或豁免覆盖。
 
-插件 Node 测试规则编号 N1–N2：
+插件 Node 测试规则编号 N1–N3：
   N1 直接用 execFile / execFileSync / spawn / spawnSync（含 promisify(execFile) 这类改名）
      起 Python 子进程，调用选项里没有 env 属性。
   N2 同类调用把解释器写成 python / python3 / py / python.exe 等字面量。
+  N3 调用 symlink / symlinkSync（含 fs.symlinkSync 这类成员调用）创建符号链接，
+     且没有被 if (process.platform ...) { ... } 平台分支或豁免覆盖。
 
 豁免：违规行写 `# portability-check: allow <具体理由>`（Python）；
 `// portability-check: allow <具体理由>`（JS）。理由为空不算豁免。
@@ -54,6 +56,11 @@ JS 用一个最小的词法扫描：跳过注释与字符串、按括号配对�
       经变量传入的选项对象认不出 env，会按缺 env 报，需要用豁免写明理由。
   N1 只判选项对象里有没有 env 属性（含简写 `{ env }` 与字符串键 `'env'`），不判 env 的值。
   N2 只认首参是解释器字面量的写法；经变量传入的解释器不报。
+  N3 只认标识符 symlink / symlinkSync 后紧跟 "(" 的调用；经变量改名、解构改名、
+      封装进 helper 后再调用的写法不认。
+  N3 的平台分支只认 if (process.platform ...) 后带花括号的块（含 else 分支）；
+      不带花括号的单句、平台判断不来自 process.platform 的写法、
+      try/catch 回落写法都不算已覆盖（回落写法加行内豁免写明理由）。
   扫描范围：`<root>/dsh-plugins/**/test/**/*.mjs` 与 `*.js`（不含 node_modules）。
       缺少 dsh-plugins 目录或 test 目录下没有 .mjs / .js 文件按扫描失败处理（退出码 2）。
       `exec` / `execSync`、选项对象里的值、以及非字面量的命令形态靠评审；同类测试里只有
@@ -103,6 +110,7 @@ PLATFORM_CALLS = {"fork", "symlink", "chmod"}
 PLATFORM_CONSTANTS = {"nt", "posix", "win32", "linux", "darwin", "cygwin"}
 ALLOW_RE = re.compile(r"#\s*portability-check:\s*allow\b(?P<reason>.*)$")
 JS_EXEC_CALLS = {"execFile", "execFileSync", "spawn", "spawnSync"}
+JS_SYMLINK_CALLS = {"symlink", "symlinkSync"}
 JS_REGEX_PREFIX_KEYWORDS = {
     "return", "case", "throw", "else", "do", "typeof", "instanceof",
     "in", "of", "new", "delete", "void", "yield", "await",
@@ -729,6 +737,104 @@ def _split_call_args(tokens, open_idx: int):
     raise ScanError(f"第 {tokens[open_idx].line} 行的调用括号没有闭合")
 
 
+def _js_closing_block_end(tokens, idx: int):
+    """idx 指向 "{"，返回配对 "}" 之后的下标；未闭合按扫描失败处理。"""
+    depth = 1
+    j = idx + 1
+    while j < len(tokens):
+        if tokens[j].kind == "punct":
+            if tokens[j].value == "{":
+                depth += 1
+            elif tokens[j].value == "}":
+                depth -= 1
+                if depth == 0:
+                    return j + 1
+        j += 1
+    raise ScanError(f"第 {tokens[idx].line} 行的代码块括号没有闭合")
+
+
+def _js_block_statement_end(tokens, idx: int):
+    """返回从 idx 开始的 if 分支（花括号块）或 else if 链之后的下标；其它形态返回 None。"""
+    if idx >= len(tokens):
+        return None
+    tok = tokens[idx]
+    if tok.kind == "punct" and tok.value == "{":
+        return _js_closing_block_end(tokens, idx)
+    if tok.kind == "ident" and tok.value == "if":
+        return _js_if_chain_end(tokens, idx)
+    return None
+
+
+def _js_if_chain_end(tokens, idx: int):
+    """idx 指向 if，返回整个 if/else 链之后的下标；分支不是花括号块时返回 None。"""
+    n = len(tokens)
+    if idx + 1 >= n or tokens[idx + 1].value != "(":
+        return None
+    depth = 1
+    j = idx + 2
+    while j < n and depth:
+        if tokens[j].kind == "punct":
+            if tokens[j].value == "(":
+                depth += 1
+            elif tokens[j].value == ")":
+                depth -= 1
+        j += 1
+    if depth:
+        raise ScanError(f"第 {tokens[idx].line} 行的 if 条件括号没有闭合")
+    end = _js_block_statement_end(tokens, j)
+    if end is None:
+        return None
+    if end < n and tokens[end].kind == "ident" and tokens[end].value == "else":
+        k = end + 1
+        if k < n and tokens[k].kind == "ident" and tokens[k].value == "if":
+            branch_end = _js_if_chain_end(tokens, k)
+        else:
+            branch_end = _js_block_statement_end(tokens, k)
+        if branch_end is None:
+            return None
+        end = branch_end
+    return end
+
+
+def _js_platform_guard_spans(tokens):
+    """返回 if (process.platform ...) 分支覆盖的 token 下标区间 [start, end)。"""
+    spans = []
+    n = len(tokens)
+    for i, tok in enumerate(tokens):
+        if tok.kind != "ident" or tok.value != "if":
+            continue
+        if i + 1 >= n or tokens[i + 1].value != "(":
+            continue
+        condition_start = i + 2
+        depth = 1
+        j = condition_start
+        while j < n and depth:
+            if tokens[j].kind == "punct":
+                if tokens[j].value == "(":
+                    depth += 1
+                elif tokens[j].value == ")":
+                    depth -= 1
+            j += 1
+        if depth:
+            raise ScanError(f"第 {tok.line} 行的 if 条件括号没有闭合")
+        condition = tokens[condition_start:j - 1]
+        mentions_platform = any(
+            condition[k].kind == "ident"
+            and condition[k].value == "process"
+            and k + 2 < len(condition)
+            and condition[k + 1].value == "."
+            and condition[k + 2].kind == "ident"
+            and condition[k + 2].value == "platform"
+            for k in range(len(condition))
+        )
+        if not mentions_platform:
+            continue
+        end = _js_if_chain_end(tokens, i)
+        if end is not None:
+            spans.append((i, end))
+    return spans
+
+
 def _object_literal_has_env(tokens, open_idx: int) -> bool:
     depth = 1
     j = open_idx + 1
@@ -822,6 +928,7 @@ def scan_js_source(rel_path: str, source: str):
         ):
             aliases.add(tok.value)
     call_names = JS_EXEC_CALLS | aliases
+    platform_guards = _js_platform_guard_spans(tokens)
     found = {}
 
     def add(line, code, message, fix):
@@ -857,6 +964,21 @@ def scan_js_source(rel_path: str, source: str):
                 "起 Python 子进程没有显式传 env；Windows 中文环境会按 cp936 解码 Python 的输出",
                 "传 env: pythonEnv()（含 PYTHONIOENCODING=utf-8 与 PYTHONUTF8=1），或用 runPython()",
             )
+    for i, tok in enumerate(tokens):
+        if tok.kind != "ident" or tok.value not in JS_SYMLINK_CALLS:
+            continue
+        if i + 1 >= len(tokens) or tokens[i + 1].value != "(":
+            continue
+        if i > 0 and tokens[i - 1].kind == "ident" and tokens[i - 1].value == "function":
+            continue
+        if any(start <= i < end for start, end in platform_guards):
+            continue
+        add(
+            tok.line, "N3",
+            f"调用了 {tok.value}() 创建符号链接；Windows 上无开发者模式或管理员权限时抛 EPERM",
+            "在 process.platform 分支里处理 Windows（目录用 junction 或复制夹具），"
+            "或捕获失败回落到复制；确需直接建链接时加 // portability-check: allow <理由>",
+        )
     return sorted(found.values(), key=lambda v: (v.line, v.code))
 
 

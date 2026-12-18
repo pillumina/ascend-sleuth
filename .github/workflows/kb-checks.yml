@@ -541,7 +541,7 @@ jobs:
   # 这些写法在 Linux 上不触发失败，只会在 Windows 上暴露；Linux 单测没有 Windows 执行环境，
   # 此前只能等维护者在 Windows 上手动跑。编码类（R2）已有 tests/test_subprocess_encoding.py
   # 在 scripts/ 与 tests/ 两面钉住；本 job 在 tests/ 面补 R1、R3–R6（R2 与它重复覆盖），
-  # 并在 dsh-plugins/**/test 的 .mjs / .js 上查 N1、N2。
+  # 并在 dsh-plugins/**/test 的 .mjs / .js 上查 N1–N3（含符号链接调用）。
   # 判定口径见 docs/spec/test-portability.md。
   # 准入判据（CLAUDE.md）：①机械可判（AST 与词法扫描，不联网、不装包）②后果确定（命中即红；误报靠
   # 行内豁免逐条处理）③复发（Windows 上编码/路径类问题已出现两轮）。

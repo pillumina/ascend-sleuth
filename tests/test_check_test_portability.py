@@ -7,7 +7,8 @@
 覆盖边界同脚本头注：R1、R2 只看有没有 encoding；R3 只认字面量与命令位置；
 R5 只在 read_bytes() 的同一表达式里判；R6 只认字面量导入与 os.<函数> 调用；
 N1 只认 execFile / spawn 一族与 promisify 改名、只看选项对象里有没有 env 属性；
-N2 只认首参是解释器字面量的写法。
+N2 只认首参是解释器字面量的写法；N3 只认 symlink / symlinkSync 调用与
+if (process.platform ...) 花括号分支。
 """
 
 from __future__ import annotations
@@ -339,6 +340,97 @@ class NodePythonRulesTest(unittest.TestCase):
     def test_unclosed_call_is_a_scan_error(self):
         with self.assertRaises(ctp.ScanError):
             scan_js("execFile('python3', ['x.py']\n")
+
+
+class N3SymlinkRuleTest(unittest.TestCase):
+    def test_symlink_calls_are_reported(self):
+        for source in (
+            "symlinkSync(target, link)\n",
+            "await symlink(target, link)\n",
+            "fs.symlinkSync(target, link, 'dir')\n",
+            "await fs.promises.symlink(target, link)\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual([(1, "N3")], js_codes(source))
+
+    def test_multiline_symlink_call_reports_callee_line(self):
+        source = (
+            "symlinkSync(\n"
+            "  join(REPO, 'scripts'),\n"
+            "  join(SANDBOX, 'scripts'),\n"
+            "  'dir',\n"
+            ")\n"
+        )
+        self.assertEqual([(1, "N3")], js_codes(source))
+
+    def test_platform_branch_covers_both_branches(self):
+        source = (
+            "if (process.platform === 'win32') {\n"
+            "  cpSync(src, dst, { recursive: true })\n"
+            "} else {\n"
+            "  symlinkSync(src, dst, 'dir')\n"
+            "}\n"
+        )
+        self.assertEqual([], js_codes(source))
+
+    def test_platform_branch_without_else_covers_nested_calls(self):
+        source = (
+            "if (process.platform !== 'win32') {\n"
+            "  await symlink(target, link)\n"
+            "  await fs.promises.symlink(target, link2)\n"
+            "}\n"
+        )
+        self.assertEqual([], js_codes(source))
+
+    def test_platform_else_if_chain_is_covered(self):
+        source = (
+            "if (process.platform === 'win32') {\n"
+            "  copyFixture()\n"
+            "} else if (process.platform === 'darwin') {\n"
+            "  symlinkSync(src, dst, 'dir')\n"
+            "} else {\n"
+            "  symlinkSync(src, dst, 'dir')\n"
+            "}\n"
+        )
+        self.assertEqual([], js_codes(source))
+
+    def test_call_after_platform_branch_is_reported(self):
+        source = (
+            "if (process.platform === 'win32') {\n"
+            "  cpSync(src, dst)\n"
+            "}\n"
+            "symlinkSync(src, dst, 'dir')\n"
+        )
+        self.assertEqual([(4, "N3")], js_codes(source))
+
+    def test_non_platform_branch_does_not_cover_call(self):
+        source = (
+            "if (process.env.CI) {\n"
+            "  symlinkSync(src, dst, 'dir')\n"
+            "}\n"
+        )
+        self.assertEqual([(2, "N3")], js_codes(source))
+
+    def test_allow_comment_suppresses_symlink_call(self):
+        source = (
+            "try { symlinkSync(src, dst, 'dir') } catch { cpSync(src, dst, { recursive: true }) }"
+            "  // portability-check: allow 失败时回落到目录复制\n"
+        )
+        self.assertEqual([], js_codes(source))
+
+    def test_empty_reason_does_not_suppress_symlink_call(self):
+        source = "symlinkSync(src, dst, 'dir')  // portability-check: allow   \n"
+        self.assertEqual([(1, "N3")], js_codes(source))
+
+    def test_names_containing_symlink_are_clean(self):
+        for source in (
+            "symlinkOrCopy(src, dst)\n",
+            "copySymlinkSync(src, dst)\n",
+            "const link = 'symlinkSync(x)'\n",
+            "import { symlinkSync } from 'node:fs'\n",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual([], js_codes(source))
 
 
 class JsExemptionTest(unittest.TestCase):
