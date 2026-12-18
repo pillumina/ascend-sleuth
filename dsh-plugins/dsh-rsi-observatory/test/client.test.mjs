@@ -431,6 +431,9 @@ test('候选树只按记录中的父节点建树，缺失关系不推断', () =>
   assert.equal(t.monitorEventText({
     seq: 1, kind: 'evaluate', candidateId: 'c1', sampleId: 's1', score: 0.5,
   }), '评估完成：c1 · 样本 s1 · 评分 0.5')
+  assert.equal(t.monitorEventText({
+    seq: 2, kind: 'evaluate', eval: true, candidateId: 'seed', score: 1,
+  }), '复评完成：seed · 评分 1')
 })
 
 test('监控增量按事件序号与评估编号去重合并', () => {

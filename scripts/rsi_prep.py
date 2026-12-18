@@ -2066,6 +2066,7 @@ def _monitor_event(entry: Dict[str, Any], experiment_id: str) -> Dict[str, Any]:
         "loop": str(record.get("loop") or "") or None,
         "runId": str(record.get("run") or "") or None,
         "actionKind": str(record.get("action_kind") or kind) or None,
+        "eval": record.get("eval") is True,
     }
     for key in ("feedback", "usage", "action_id", "evaluation_id", "control"):
         if key in record:
@@ -2085,12 +2086,14 @@ def _monitor_evaluations(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         sample = str(event.get("sampleId") or "")
         if not sample:
             continue
-        key = (arm, candidate, sample)
+        scope = "eval" if event.get("eval") else "search"
+        key = (scope, arm, candidate, sample)
         if key in seen:
             continue
         seen.add(key)
         rows.append({
-            "evaluationId": f"{arm or '-'}:{candidate or '-'}:{sample}",
+            "evaluationId": f"{scope}:{arm or '-'}:{candidate or '-'}:{sample}",
+            "scope": scope,
             "source": "decision_log",
             "at": event.get("at"),
             "arm": arm or None,
@@ -2112,11 +2115,13 @@ def _monitor_fallback_evaluations(candidates: List[Dict[str, Any]],
         candidate_id = str(candidate.get("candidateId") or "")
         for sample_id, score in sorted((candidate.get("scores") or {}).items()):
             key = f"{arm or '-'}:{candidate_id or '-'}:{sample_id}"
-            if key in seen:
+            evaluation_id = f"search:{key}"
+            if evaluation_id in seen:
                 continue
-            seen.add(key)
+            seen.add(evaluation_id)
             rows.append({
-                "evaluationId": key, "source": "candidate_scores", "at": None,
+                "evaluationId": evaluation_id, "scope": "search",
+                "source": "candidate_scores", "at": None,
                 "arm": arm or None, "candidateId": candidate_id or None,
                 "sampleId": str(sample_id), "score": score, "tokens": None,
                 "seq": None,

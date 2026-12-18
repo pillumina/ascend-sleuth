@@ -899,6 +899,17 @@ class PrepTest(unittest.TestCase):
             "prepId": "missing", "runId": "missing"})
         self.assertFalse(bad["ok"])
 
+    def test_monitor_evaluations_keep_search_and_post_arm_eval_apart(self):
+        rows = prep._monitor_evaluations([
+            {"seq": 1, "kind": "evaluate", "arm": "gepa", "candidateId": "seed",
+             "sampleId": "S-1", "score": 0.0, "eval": False},
+            {"seq": 2, "kind": "evaluate", "arm": "gepa", "candidateId": "seed",
+             "sampleId": "S-1", "score": 1.0, "eval": True},
+        ])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row["scope"] for row in rows}, {"search", "eval"})
+        self.assertEqual(len({row["evaluationId"] for row in rows}), 2)
+
 
 class ValidationPrepTest(PrepTest):
     def test_candidate_proposal_builds_requirements_and_keeps_parent(self):

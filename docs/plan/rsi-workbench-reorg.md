@@ -27,15 +27,15 @@
 | 运行观察 | 新增 `run-monitor` 详情与按决策行号推进的增量事件；独立实验监控页显示候选树、逐次评估、事件时间线、预算、会话状态与新鲜度。候选正文选中后读取；关系缺失不推断 | 算法未保存的历史正文和拒绝原因无法补造；仍待宿主验收 |
 | 全自动 | 保持禁用，显示后台执行器未接入 | 需真实目标评估器、Worker 命令及持久调度接入，并验证无需人工接力 |
 
-真实宿主验收尝试：上一轮 Computer Use 的应用清单识别到 `com.deepseek.dsh` 的 DeepSeek Harness 窗口，但界面无可读信息和可操作截图，激活窗口失败，错误为 `GetCursorPos failed: Access is denied. (0x80070005)`。本轮对运行中的 DSH Web 地址直接请求 `/rsi-observatory/rsi-prep` 返回 HTTP 401，当前会话没有浏览器交互或宿主认证能力。另外在临时 `DSH_HOME` 里用 `dsh --profile web` 启动了真实 DSH 宿主，插件的 `/rsi-observatory` 路由已注册并应答；首次 `mount` 因宿主环境里的 `python3` 缺 PyYAML 失败。尚未在真实 DSH 中完成新建、启动会话与持续执行的验收；需要可访问的交互页面，或为真实宿主配置带 PyYAML 的 Python 后继续。该阻塞不代表宿主缺少 sessionController。
+真实宿主验收：本轮在临时 `DSH_HOME` 中启动 `dsh --profile web`，加载当前插件并配置带 PyYAML 的 Python；宿主注册 `/rsi-observatory` 路由后，经 RPC 完成 `generate → run-start → run-session`，创建真实 DSH 会话并提交运行指令，Agent 实际调用 `arms next/apply`。`run-monitor` 在运行中读到 `evaluate` 挂起、会话运行中、候选与事件增量。两次真实运行：`p0-accept-20261218b` 使用 active 样本 RUN3NP-BEHAV-001，seed 评估 1 后以 `perfect_score` 结束；`p0-accept-20261218d` 使用受控弱 seed 和 VAL-RSI-01（candidate 状态警告），seed 0 派生出 c1(seed) 1，搜索评估与臂后复评分列，target_runs 3/3，实验停止 `complete`、算法终止 `perfect_score`。首次启动还遇到宿主 `python3` 缺 PyYAML 和 Windows 盘符 Python 配置被拒，已修复后者并补测试。本轮没有在浏览器 DOM 中点击新建与启动；客户端渲染、按钮路径与自动定位由前端单测和开发宿主冒烟覆盖，桌面 profile 的网页点击仍待人工确认。
 
-本轮本地验证：实验状态、准备接口、Candidate、GEPA 与观测查询共 260 项 Python 测试通过；前端 64 项、宿主接口 32 项、开发宿主冒烟 119 项通过；测试可移植性检查、`git diff --check` 与提示词引用检查通过。冒烟覆盖真实 `run-monitor` 读取运行中的候选树、评估事件与运行状态；宿主接口测试覆盖分阶段恢复与只修复关联。开发宿主不使用真实 DSH 会话接口，不能替代真实宿主验收。执行预算、探索评分和正式验证结论分别说明，未将缺失能力标为完成。
+本轮本地验证：实验状态、准备接口、Candidate、GEPA 与观测查询共 263 项 Python 测试通过；前端 64 项、宿主接口 33 项、开发宿主冒烟 119 项通过；测试可移植性检查、`git diff --check` 与提示词引用检查通过。冒烟覆盖真实 `run-monitor` 读取运行中的候选树、评估事件与运行状态；宿主接口测试覆盖分阶段恢复、只修复关联与 Windows Python 路径。开发宿主不使用真实 DSH 会话接口，不能替代真实宿主验收。执行预算、探索评分和正式验证结论分别说明，未将缺失能力标为完成。
 
 ## 当前已确认的执行接口边界
 
 - `scripts/evolve/experiment_session.py` 产出动作、接收结果并保存预算和审批。`scripts/evolve/cli/arms.py` 已有逐动作接口，新增 `drive`：通过 JSON stdin/stdout 调用外部执行命令，完成结果先写收据再更新状态。真实子进程测试覆盖审批、执行和预算扣减。一次调用默认只推进一个动作，便于调度器在动作间处理暂停。
 - `scripts/evolve/stage_runner.py` 的 Runner 命令只针对正式验证任务；不能直接代替搜索动作的目标评估器。`scripts/evolve/targets/registry.py` 登记目标与评估配置，但没有可直接调用的逐动作执行命令。部署方需提供目标评估器和优化 Worker 的 argv，并保证同一动作标识重试时不会重复产生副作用。DSH 的 `schedule` 服务可持久保存定时指令并投递到既有或新建会话（Host 需运行），工作台尚未把 `arms drive` 推进登记为定时任务。
-- DSH 0.3.0-rc.1 的 Host `sessionController` 提供 `create/prompt/state`（`dsh-api-session-controller`），Client 提供生成的 `ctx.remote.session`。工作台在 Host 侧为半自动运行创建会话、提交运行指令，并把会话标识写入 `run.json`；运行概览显示会话运行中、空闲、未加载及待审批、待回答等输入，可打开会话。`uiWorkspace.startSession` 仍只填入草稿，供其他任务使用。未做真实 DSH 点击验收。
+- DSH 0.3.0-rc.1 的 Host `sessionController` 提供 `create/prompt/state`（`dsh-api-session-controller`），Client 提供生成的 `ctx.remote.session`。工作台在 Host 侧为半自动运行创建会话、提交运行指令，并把会话标识写入 `run.json`；实验监控显示会话运行中、空闲、未加载及待审批、待回答等输入，可打开会话。`uiWorkspace.startSession` 仍只填入草稿，供其他任务使用。已通过临时 web profile 的 RPC 验证真实宿主会话，未做浏览器点击验收。
 - 本机 `codex login status` 显示已登录。`codex exec --json` 实测返回真实 `thread_id`、`agent_message` 和 `turn.completed.usage`；WebSocket 连续超时后改用 HTTPS 才完成。它是独立 CLI 会话，尚无与 DSH 宿主会话的 ID 绑定，也未验证 `resume`、搜索动作结果格式及每次调用的超时预算。CLI 可作为优化 Worker 候选，但不能据此把 DSH 会话显示为运行中，也不能代替目标评估器。
 - 自动归因、候选固定为提案、正式验证需要外部模型执行与评估结果。现有 `rsi_prep.py`、`candidate.py`、`flow.py` 提供各阶段入口，未形成能在无人值守情况下串行调度这些入口并处理失败的任务。全自动模式的端到端验收仍受真实目标评估器、优化 Worker 配置与持续调度接入阻塞，界面未提供虚假的全自动启动按钮。
 

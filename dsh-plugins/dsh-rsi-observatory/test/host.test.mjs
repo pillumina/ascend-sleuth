@@ -649,6 +649,16 @@ test('缺 PyYAML 映射到 E_PYTHON_DEPS', async () => {
   assert.equal(body.result.error.code, 'E_PYTHON_DEPS')
 })
 
+test('Config.python 接受带盘符的 Windows 绝对路径', async () => {
+  const shell = makeShell()
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })
+  apply(ctx, { python: 'C:/Python312/python.exe' })
+  const { body } = await post(registered[0], 'rsi-list', { sessionId: '', refresh: true })
+  assert.equal(body.result.ok, true)
+  assert.ok(shell.calls.some((call) => String(call.command)
+    .startsWith('C:/Python312/python.exe scripts/rsi_observatory.py list ')))
+})
+
 test('结果按窗口复用，refresh 绕过窗口', async () => {
   const shell = makeShell()
   const { ctx, registered } = makeCtx({ shell, sessions: makeSessions() })

@@ -509,6 +509,7 @@ window.__ModuleLoader__.load({
 
     function monitorEventText(event) {
       const kind = asText(event && event.kind)
+      const evalPhase = Boolean(event && event.eval)
       const parts = []
       if (event && event.actionKind && kind === 'action_issued') parts.push('动作 ' + event.actionKind)
       if (event && event.candidateId) parts.push(event.candidateId)
@@ -517,7 +518,9 @@ window.__ModuleLoader__.load({
         parts.push('评分 ' + formatScore(event.score))
       }
       if (event && event.reason) parts.push(String(event.reason).slice(0, 120))
-      return monitorEventLabel(kind) + (parts.length ? '：' + parts.join(' · ') : '')
+      const label = evalPhase && kind === 'evaluate' ? '复评完成'
+        : evalPhase && kind === 'action_issued' ? '复评动作' : monitorEventLabel(kind)
+      return label + (parts.length ? '：' + parts.join(' · ') : '')
     }
 
     function mergeMonitorEvents(existing, incoming) {
@@ -5262,11 +5265,13 @@ window.__ModuleLoader__.load({
                 ? (evaluations.length
                   ? h('table', { class: 'rsi-table' },
                     h('thead', null, h('tr', null,
-                      h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, '样本'),
+                      h('th', { scope: 'col' }, '范围'), h('th', { scope: 'col' }, '候选'),
+                      h('th', { scope: 'col' }, '样本'),
                       h('th', { scope: 'col' }, '评分'), h('th', { scope: 'col' }, 'Token'),
                       h('th', { scope: 'col' }, '时间'))),
                     h('tbody', null, evaluations.slice().reverse().map(function (item) {
                       return h('tr', { key: String(item.evaluationId) },
+                        h('td', null, item.scope === 'eval' ? '臂后复评' : '搜索'),
                         h('td', null, dash(item.candidateId)),
                         h('td', null, dash(item.sampleId)),
                         h('td', null, formatScore(item.score)),

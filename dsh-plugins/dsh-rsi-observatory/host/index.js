@@ -59,7 +59,7 @@ const PARETO_METRICS = new Set([
   'score', 'baseline_score', 'case_hit', 'root_cause', 'fix', 'routing',
   'follow_ups', 'cost.tokens', 'cost.calls', 'cost.ms', 'steps',
 ])
-const PYTHON_RE = /^[A-Za-z0-9._/\\-]+(?: -3)?$/
+const PYTHON_RE = /^[A-Za-z0-9._:/\\-]+(?: -3)?$/
 const PYTHON_CANDIDATES = ['python3', 'python', 'py -3']
 
 function codedError(code, message, details) {

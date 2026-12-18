@@ -123,7 +123,12 @@ def _append_issued_event(session: ExperimentSession, pending: Dict[str, Any]) ->
     action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
     if not action:
         return
-    _append_event(session, "action_issued", **_action_fields(action))
+    fields = _action_fields(action)
+    if pending.get("loop"):
+        fields["loop"] = str(pending.get("loop"))
+    if pending.get("eval") is True:
+        fields["eval"] = True
+    _append_event(session, "action_issued", **fields)
 
 
 def _append_applied_event(session: ExperimentSession, pending: Dict[str, Any],
@@ -131,6 +136,10 @@ def _append_applied_event(session: ExperimentSession, pending: Dict[str, Any],
     action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
     kind = str(action.get("kind") or "")
     fields = _action_fields(action)
+    if pending.get("loop"):
+        fields["loop"] = str(pending.get("loop"))
+    if pending.get("eval") is True:
+        fields["eval"] = True
     parent = str(action.get("candidate_id") or action.get("candidateId") or "")
     after_ids = _candidate_ids(session)
     created = [item for item in after_ids if item not in before_ids]
