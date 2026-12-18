@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-18）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -44,7 +44,7 @@
 
 **已验证**：鼠标加 Tooling 后预览 7 个文件共 89.1 KiB；只留 Tooling 时 6 个文件 67.7 KiB；再勾一个 diagnose 子项时 Skills 为 indeterminate 且只新增该子项；Tab 聚焦 Tooling 后 Space 可关/开。见 `artifacts/06-after-tooling.json`、`07-only-tooling.json`、`08-partial-state.json`、`08-partial-category.jpg`。
 
-**残余影响**：没有目录树或路径搜索（B05，NOT IMPLEMENTED），仍需预览列表与手输 include/exclude；全部参数/全局字段未做到逐项专属提示。切换目标对象后优化对象仍会静默改变，未加确认提示（B04 FAIL）。
+**残余影响**：没有目录树或路径搜索（B05，NOT IMPLEMENTED），仍需预览列表与手输 include/exclude；全部参数/全局字段未做到逐项专属提示。切换目标对象或只勾 diagnose 子项时静默改写优化对象与清空种子的问题已在 B04 修复，见下文「B04 修复」；修复后仍会自动改写范围/对象，只是逐项说明，不提供「保持原选择」的阻止分支。
 
 ### UX-03 P0：test/holdout 样本出现在搜索样本列表并被允许勾选，后端却会在启动前拒绝
 
@@ -175,12 +175,34 @@
 
 **残余影响**：验收仍在隔离 dev 宿主，未启动真实 Agent 或模型；它证明逐项来源、优先级文案、请求中的 override 与执行包落盘隔离，不证明真实运行中并发实例或全局保存的竞争行为。未实际执行全局保存，所以保存成功、并发拒绝与备份恢复仍未验（J02 仍 NOT RUN）。显式配方与注册默认的链在浏览器实核；未选配方时叠加全局策略的链只在纯函数单测中核对，没有用真实 policy 配置走浏览器。既有 dev 替身、真实宿主与监控等残余不因本条关闭。
 
+### B04 修复 P0：切换优化对象、范围或算法时说明哪些选择会改变
+
+**用户操作**：在新建实验表单换优化对象（例如从「诊断说明与流程」切到「分析工具」）、取消或添加资产类别、只勾一个 diagnose 可改方面、切换运行配方或搜索算法。
+
+**预期**：每次改变都在当前选择附近说明：哪个选择变了，范围新增或移出了哪些具体项，种子是否清空，算法、配方、样本或本次参数预算会怎样变；不静默改成其他选项。
+
+**实际**：修复前从 Tooling 只勾一个 `diagnose.routing_hints` 时，优化对象静默变为 skill，手工种子被清空，没有提醒；未修改过覆盖时切换配方没有任何提示，算法切换的说明写在长表单底部，容易滚出视野。旧证据是 `artifacts/08-partial-state.json`。
+
+**修复**：
+
+- `lib/client.js` 新增 `loopChangePlan`、`scopeChangeNotice`、`expandScopeIds`、`orderedScopeIds`、`seedHasContent` 等纯函数，统一计算切换算法/配方时的配方回退、本次覆盖清空与样本过滤，以及对象或范围变更前后的对象、范围增删和种子变化说明。
+- 表单新增独立的内联变更说明状态，分别在「02 允许修改的范围」和「03 搜索与评估」卡片里以 `role="status"` 显示。范围或对象变更列出旧/新对象、新增与移除的可改方面 ID 和数量、种子清空；算法或配方变更列出旧/新算法与配方、参数和预算将按新设置重算、本次覆盖清空、移出样本数量和新算法要求的角色。说明不再写到长表单底部。
+- 范围或对象变更在目标、组件或算法未变时保留已加载的生效参数，避免范围增减让参数区消失；仅当新对象不再支持当前算法（如 ReAPO 下切到 Tooling）时，改用 GEPA 或首个可用算法，并在同一条说明里写清原因和随之发生的配方、覆盖与样本变化。仍然会替换为目标对象的全部可改方面并清空种子，只是明确告知。
+- `test/client.test.mjs` 新增 2 条测试（第 75、76 条），覆盖纯函数的对象/范围/种子与算法切换说明，以及从 ReAPO 切到不支持的对象时回退 GEPA 的界面行为。
+
+**已验证**：隔离 dev 宿主 `http://127.0.0.1:8781` 加全新 Chromium 上下文（1440×1000、中文界面），`b04-acceptance.mjs` 30 项检查全部通过，页面 console、pageerror 与请求失败日志为空。实际覆盖：取消 Skills 时说明移除项；只勾 Tooling 时对象切为分析工具并列出新增范围，算法、配方与样本保持不变；只勾 `diagnose.routing_hints` 时对象切回 skill、列出新增项并说明种子清空；直接从对象下拉切 Tooling 时列出移除项并说明种子清空；把 population 改为 2 后切到「不指定配方」，说明参数预算改用算法注册默认并叠加全局策略、本次覆盖清空且 population 回到 4；切回 gepa-default 后切 ReAPO，说明算法与配方旧新值、覆盖清空、移出样本数和 train 角色要求；ReAPO 下再切 Tooling，自动改用 GEPA/gepa-default 并说明原因。变更说明和截图时的位置都在视口内。
+
+证据：`artifacts/b04-acceptance.json`（30 项检查明细）、`artifacts/b04-acceptance.log`、截图 `artifacts/b04-01-partial-scope.jpg` 至 `artifacts/b04-05-retarget-fallback.jpg`；交付代码上的客户端 76、宿主 33、冒烟 120 项通过日志在 `artifacts/test-results/b04-*.txt`。Python 未改，214 项通过结果是此前保留的结果。
+
+**残余影响**：切换对象或类别仍会自动替换范围并清空手工种子，没有「保留原选择」的阻止分支；被移出的样本不会自动恢复，需要在对应样地区重新确认。未支持新对象时改用其他算法是自动回退，只覆盖了从 ReAPO 切到 Tooling 这一条；说明里只写参数与预算将按新设置重算，没有逐项列出每个参数的旧值与新值。验收仍在 dev 宿主，未覆盖真实宿主、真实 Agent、模型运行或重启后的状态。
+
 ## 尚未修复或未验收（残余）
+
+原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，不再列在下表；其余残余如下。
 
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
 |---|---|---|---|---|
 | R-01 | P1 | 一级导航、二级导航、页面标题三层堆叠；从首屏看仍然重复“实验 / 新建与探索 / 新建实验” | `artifacts/03-first-open-fixed.jpg`；A05 FAIL | 收拢二级入口到页内锚点或只保留一级+标题，另开小改动 |
-| R-02 | P1 | 切换优化对象会静默改变范围类别和优化对象；只预览变化，没有说明为什么 | 08-partial-state.json 中勾一个 diagnose 子项后对象回到 skill；B04 FAIL | 对象变化时提示“为保留 X 已切回/已改选范围”，或阻止自动变更并给选择 |
 | R-03 | P1 | 样本列表原文标题很长（整段 issue 描述），卡片被撑散；没有来源/输入/预期/路径详情页 | `artifacts/03-first-open-fixed.jpg`；D04 FAIL | 标题截断成单行 + “查看样本详情”抽屉/弹层，把来源和用途放详情 |
 | R-04 | P1 | 无可用样本时开始仍可点，依赖后端报错；修改草稿后旧错误仍在 | `16-after-use-gepa.json` 中按钮 enabled 且显示旧样本错误；J07 FAIL | 前端按当前草稿计算“可用样本为 0”并禁用，同时在草稿相关字段变化时清空旧 launchAlert |
 | R-05 | P1 | 点击开始生成包后仍留新建页，没有自动打开刚启动实验的监控 | step1 输出显示仍在新建页；E07 FAIL | 半自动成功后通过已有 `onOpenMonitor`/监控路由带入 prepId；真实会话接口需另验 |
@@ -199,7 +221,7 @@
 node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8781 --root D:\Record\wt-workbench-ux
 ```
 
-Playwright 三份脚本在 `D:\Record\ux-acceptance` 依赖之外，实际位于 `D:\Record\ux-playwright`，运行前设：
+Playwright 脚本实际位于 `D:\Record\ux-playwright`（依赖也在 `D:\Record\ux-playwright\node_modules`），运行前设：
 
 ```powershell
 $env:NODE_PATH='D:\Record\ux-playwright\node_modules'
@@ -208,6 +230,8 @@ node D:\Record\ux-playwright\acceptance-step2.mjs   # 范围、样本、预算�
 node D:\Record\ux-playwright\acceptance-step3.mjs   # 已选样本切 ReAPO 的清理
 node D:\Record\ux-playwright\acceptance-step4.mjs   # 5 秒慢请求下的双击/同任务三连点
 node D:\Record\ux-playwright\e08-unique-probe.mjs    # 唯一包名复现并发建立状态
+node D:\Record\ux-playwright\c09-acceptance.mjs      # 参数来源、覆盖隔离与全局保存入口
+node D:\Record\ux-playwright\b04-acceptance.mjs      # 对象/范围/配方/算法变更说明
 ```
 
 脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。

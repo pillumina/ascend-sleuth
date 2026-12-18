@@ -4,9 +4,9 @@
 
 **这不是 144 项全部通过的结果。** 本轮集中治理了首次打开、范围/样本/预算的可理解性与启动前校验，并用真实浏览器 DOM 走了一段路径；真实 DSH 宿主、真实 Agent、真实模型、监控/归因/交付/正式验证大部分没有运行。下表以实际点过或实际跑过为限；同一 ID 的备注写明通过范围。
 
-- 交付提交：`46201ba6`（已推送到 `stfdtj/rsi/workbench-ia`，提交链 `1b59cbbd` RRSI 接入 → `5079c562` 界面与 prep 修复 → `e8305f80` 测试/宿主支持 → `e90e106c` 文档与工件 → `745e2974` E08 重复提交修复 → `46201ba6` C09 参数来源与独立全局保存；见 Sunday-summary 的交付说明）
-- 状态计数：BLOCKED 8、FAIL 17、NOT IMPLEMENTED 1、NOT RUN 93、PASS 25
-- 最后回归时间：2026-12-18 21:40–22:13 +08:00；本轮没有更新验收清单文件本身。
+- 交付提交：`46201ba6`（已推送到 `stfdtj/rsi/workbench-ia`，提交链 `1b59cbbd` RRSI 接入 → `5079c562` 界面与 prep 修复 → `e8305f80` 测试/宿主支持 → `e90e106c` 文档与工件 → `745e2974` E08 重复提交修复 → `46201ba6` C09 参数来源与独立全局保存 → `c615f5e6` B04 目标/范围/算法变更说明；见 Sunday-summary 的交付说明）
+- 状态计数：BLOCKED 8、FAIL 16、NOT IMPLEMENTED 1、NOT RUN 93、PASS 26
+- 最后回归时间：2026-12-18 23:00–23:35 +08:00（B04 补验）；21:40–22:13 +08:00 的三段走查与重复提交探针结果保留；没有更新验收清单文件本身。
 - 环境简称：`dev 宿主 8781` = `dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8781 --root D:\Record\wt-workbench-ux`，复用真实 `host/index.js` 与 Python 准备桥，但 `uiWorkspace.startSession` 是替身，没有真实 DSH 宿主/Agent/模型。`Python 回归` = 四套 unittest。`静态核对` = 只读了实现/文案，没有浏览器实点。
 
 | ID | 优先级 | 结果 | 实际环境 | 观察与证据 | 修复 commit | 最后回归时间 |
@@ -22,7 +22,7 @@
 | B01 | P0 | PASS | dev 宿主 8781 | 首次打开已默认勾选 Skills 的 5 个 diagnose 细项，无需逐项勾；预览 1 个文件 21.4 KiB。 | e8305f80 | 2026-12-18 |
 | B02 | P0 | PASS | dev 宿主 8781 | 鼠标加选 Tooling、取消并重选 Skills、键盘聚焦 Tab 到 Tooling 后 Space 开关均通过；见 artifacts/06-after-tooling.json、07-only-tooling.json。 | e8305f80 | 2026-12-18 |
 | B03 | P1 | PASS | dev 宿主 8781 | 取消 Skills 后只保留 Tooling 子项时，Skills 为 indeterminate；选择数以可改方面和文件数/大小分开显示。 | e8305f80 | 2026-12-18 |
-| B04 | P0 | FAIL | dev 宿主 8781 | 切换算法/配方时会重置本次参数并提示（若改过），且会移出不合用样本；但从 Tooling 勾一个 diagnose 子项时优化对象静默变为 skill，没有说明。 | e8305f80 | 2026-12-18 |
+| B04 | P0 | PASS | dev 宿主 8781 + 新浏览器上下文 | 修复前从 Tooling 只勾一个 diagnose 子项时优化对象静默变为 skill、手工种子被清空且没有说明。修复后切换优化对象下拉、取消/添加 Tooling、只勾 diagnose.routing_hints、切换配方或算法时，对象/范围卡片或算法卡片内出现可见的变更说明：写明旧/新对象与算法、范围增删的具体 ID 和数量、种子是否清空、配方旧新值、本次参数与预算覆盖是否清空、移出样本数与新算法角色要求。范围或对象改变不会静默改算法、配方或样本；仅当当前算法不支持新对象（ReAPO 下切 Tooling）时改用 GEPA/gepa-default，并说明原因与随之移出的样本。证据见 `artifacts/b04-acceptance.json`（30 checks passed / 0 failed）、`b04-acceptance.log`、`b04-01-partial-scope.jpg` 至 `b04-05-retarget-fallback.jpg`；仅隔离 dev 宿主，未验证真实宿主或运行。 | c615f5e6 | 2026-12-18 |
 | B05 | P1 | NOT IMPLEMENTED | dev 宿主 8781 | 没有目录树或可搜索的路径列表；只有授权文件预览和手输 include/exclude 输入框。 | — | 2026-12-18 |
 | B06 | P0 | PASS | dev 宿主 8781 | 后台 scope-preview 返回 7 个文件的路径、大小与限制；界面列出每个文件并说明只改这些文件和授权范围、不写评分/安全/范围外文件；Tooling 提示明确不含全部分析器。 | e8305f80 | 2026-12-18 |
 | B07 | P0 | NOT RUN | 未执行 | 只在预览层确认了多文件授权；未让 GEPA 生成候选并核对实际收到的完整 files 映射。 | — | 2026-12-18 |
