@@ -1,0 +1,217 @@
+{
+  "before": 4,
+  "delayMs": 5000,
+  "trials": [
+    {
+      "trial": "mouse-dblclick",
+      "during": {
+        "start": [
+          {
+            "text": "正在启动…",
+            "disabled": true
+          },
+          {
+            "text": "正在生成…",
+            "disabled": true
+          }
+        ],
+        "notices": [
+          "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+          "已选 3 条（均为已启用的回归样本）"
+        ],
+        "alerts": [],
+        "topTabs": [
+          "实验",
+          "实验监控",
+          "提案与交付",
+          "分析",
+          "资源"
+        ]
+      },
+      "after": {
+        "start": [
+          {
+            "text": "开始实验",
+            "disabled": false
+          },
+          {
+            "text": "生成执行包",
+            "disabled": false
+          }
+        ],
+        "notices": [
+          "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+          "已选 3 条（均为已启用的回归样本）",
+          "实验运行状态已建立；可在「实验监控」查看。 已新建对话 Session，完整指令已填入输入框；检查后按 Enter 发送。",
+          "e08-slow-1797599685223-dbl唯一 ID：e08-slow-1797599685223-dbl · 短名：e08-slow-1797599685223-dbl目录：.s2-replay/evolve/workspace/prep/e08-slow-1797599685223-dbl"
+        ],
+        "alerts": [],
+        "topTabs": [
+          "实验",
+          "实验监控",
+          "提案与交付",
+          "分析",
+          "资源"
+        ]
+      },
+      "generateRequests": 1,
+      "runStartRequests": 1,
+      "packagesDelta": 1
+    },
+    {
+      "trial": "sync-dom-click-3x",
+      "clickResult": "clicked 3x",
+      "during": {
+        "start": [
+          {
+            "text": "正在启动…",
+            "disabled": true
+          },
+          {
+            "text": "正在生成…",
+            "disabled": true
+          }
+        ],
+        "notices": [
+          "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+          "已选 3 条（均为已启用的回归样本）",
+          "实验运行状态已建立；可在「实验监控」查看。 已新建对话 Session，完整指令已填入输入框；检查后按 Enter 发送。"
+        ],
+        "alerts": [],
+        "topTabs": [
+          "实验",
+          "实验监控",
+          "提案与交付",
+          "分析",
+          "资源"
+        ]
+      },
+      "after": {
+        "start": [
+          {
+            "text": "开始实验",
+            "disabled": false
+          },
+          {
+            "text": "生成执行包",
+            "disabled": false
+          }
+        ],
+        "notices": [
+          "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+          "已选 3 条（均为已启用的回归样本）",
+          "实验运行状态已建立；可在「实验监控」查看。 已新建对话 Session，完整指令已填入输入框；检查后按 Enter 发送。",
+          "e08-slow-1797599685223-sync唯一 ID：e08-slow-1797599685223-sync · 短名：e08-slow-1797599685223-sync目录：.s2-replay/evolve/workspace/prep/e08-slow-1797599685223-sync"
+        ],
+        "alerts": [],
+        "topTabs": [
+          "实验",
+          "实验监控",
+          "提案与交付",
+          "分析",
+          "资源"
+        ]
+      },
+      "generateRequests": 1,
+      "runStartRequests": 1,
+      "packagesDelta": 1
+    }
+  ],
+  "logs": [
+    "console info: %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold"
+  ],
+  "requests": [
+    {
+      "endpoint": "rsi-prep",
+      "action": "mount",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599682580
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "scope-preview",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599683029
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "explore-state",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599683030
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "generate",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599685494
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "run-start",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599691254
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "run-session",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599691648
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "mount",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599691654
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "scope-preview",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599692067
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "explore-state",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599692067
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "generate",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599694728
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "run-start",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599700483
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "run-session",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599700864
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "mount",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599700870
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "scope-preview",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599701301
+    },
+    {
+      "endpoint": "rsi-prep",
+      "action": "explore-state",
+      "url": "http://127.0.0.1:8781/rsi-observatory/rsi-prep",
+      "at": 1797599701302
+    }
+  ],
+  "delayedGenerateRequests": 2,
+  "packageCountAfter": 6
+}

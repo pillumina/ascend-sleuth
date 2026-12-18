@@ -4,9 +4,9 @@
 
 **这不是 144 项全部通过的结果。** 本轮集中治理了首次打开、范围/样本/预算的可理解性与启动前校验，并用真实浏览器 DOM 走了一段路径；真实 DSH 宿主、真实 Agent、真实模型、监控/归因/交付/正式验证大部分没有运行。下表以实际点过或实际跑过为限；同一 ID 的备注写明通过范围。
 
-- 交付提交：`e8305f80`（已推送到 `stfdtj/rsi/workbench-ia`，提交链 `1b59cbbd` RRSI 接入 → `5079c562` 界面与 prep 修复 → `e8305f80` 测试/宿主支持；见 Sunday-summary 的交付说明）
-- 状态计数：BLOCKED 8、FAIL 17、NOT IMPLEMENTED 1、NOT RUN 95、PASS 23
-- 最后回归时间：2026-12-18 19:30–19:45 +08:00；本轮没有更新验收清单文件本身。
+- 交付提交：`745e2974`（已推送到 `stfdtj/rsi/workbench-ia`，提交链 `1b59cbbd` RRSI 接入 → `5079c562` 界面与 prep 修复 → `e8305f80` 测试/宿主支持 → `e90e106c` 文档与工件 → `745e2974` E08 重复提交修复；见 Sunday-summary 的交付说明）
+- 状态计数：BLOCKED 8、FAIL 17、NOT IMPLEMENTED 1、NOT RUN 94、PASS 24
+- 最后回归时间：2026-12-18 21:00–21:25 +08:00；本轮没有更新验收清单文件本身。
 - 环境简称：`dev 宿主 8781` = `dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8781 --root D:\Record\wt-workbench-ux`，复用真实 `host/index.js` 与 Python 准备桥，但 `uiWorkspace.startSession` 是替身，没有真实 DSH 宿主/Agent/模型。`Python 回归` = 四套 unittest。`静态核对` = 只读了实现/文案，没有浏览器实点。
 
 | ID | 优先级 | 结果 | 实际环境 | 观察与证据 | 修复 commit | 最后回归时间 |
@@ -63,7 +63,7 @@
 | E05 | P1 | PASS | dev 宿主 8781 | 默认半自动，开始按钮在表单底部；运行方式选项有说明，全自动标为暂未开放。 | e8305f80 | 2026-12-18 |
 | E06 | P0 | PASS | dev 宿主 8781 | 全自动选项禁用并显示「暂未开放」，没有伪造调度。 | — | 2026-12-18 |
 | E07 | P0 | FAIL | dev 宿主 8781 | 生成后仍停留新建页，只给提示；没有自动跳到指定实验的监控，需要用户自己点「实验监控」。 | — | 2026-12-18 |
-| E08 | P0 | NOT RUN | 未执行 | 未测试双击、连点、慢请求、重复提交是否产生重复执行包/会话。 | — | 2026-12-18 |
+| E08 | P0 | PASS | dev 宿主 8781 | 修复前，真实鼠标双击只提交 1 次，但同一任务内 3 次 DOM 点击在 React 重渲染前发出 3 次 generate、3 次 run-start；新包只建出 1 个目录，随后 2 次 run-start 报 `state exists (use --overwrite)`。修复后，在 5 秒延迟的 generate 上，真实鼠标双击和同任务三连点都只发出 1 次 generate、1 次 run-start，新包 1 个，无错误；慢请求期间开始/生成按钮均禁用并显示正在启动/正在生成。只覆盖 dev 替身的客户端重入，不等于真实宿主多标签页、并发实例或重复会话审计。证据见 `artifacts/e08-before-fix-triple-click.json`、`e08-after-fix-triple-click.json`、`e08-double-submit.json`。 | 745e2974 | 2026-12-18 |
 | E09 | P0 | NOT RUN | 未执行 | 没有在浏览器里分阶段注入保存包、建运行、建会话、提交、保存关联失败并恢复；仅有单元测试覆盖部分失败路径。 | — | 2026-12-18 |
 | E10 | P0 | BLOCKED | 无真实模型 | 没有真实 next→execute→apply 持续推进记录。 | — | 2026-12-18 |
 | E11 | P0 | BLOCKED | 无真实模型 | 没有真实多轮候选/评估，无法验证任何停止条件或用量口径。 | — | 2026-12-18 |
@@ -150,9 +150,9 @@
 | K03 | P0 | BLOCKED | 无真实模型 | 没有真实端点、执行记录、用量、耗时或诊断改善证据。 | — | 2026-12-18 |
 | K04 | P1 | NOT RUN | 未执行 | 没有 100+ 候选/1000+ 事件压力数据或监控压力测试。 | — | 2026-12-18 |
 | K05 | P1 | NOT RUN | 未执行 | 只做了短时手工走查，没有 1h/4h/8h 响应、内存、请求频率、DOM 测量。 | — | 2026-12-18 |
-| K06 | P0 | NOT RUN | 未执行 | 未注入慢接口、断网、进程退出、页面重启、无效日志、竞争、重复事件。 | — | 2026-12-18 |
+| K06 | P0 | NOT RUN | 仅慢请求与重复点击 | 本轮注入了 5 秒 generate 延迟，并验证同任务重复点击只提交一次（E08）；未注入断网、进程退出、页面重启、无效日志或其它竞争/重复事件，不能算 K06 通过。 | 745e2974 | 2026-12-18 |
 | K07 | P0 | FAIL | 本地日志 | 记录了隔离 worktree、命令、测试输出与缺陷；没有真实模型预算、真实权限边界和全过程运行记录。 | — | 2026-12-18 |
-| K08 | P0 | FAIL | 全部已跑测试 | 实跑 client 71、host 33、smoke 120、Python 211；新增了样本隔离/固定角色单测，但自动推荐、scope-preview、预算 UI、冲突按钮、半选等没有各自新增专项单测，依赖既有测试与 Playwright 实点。 | e8305f80 | 2026-12-18 |
+| K08 | P0 | FAIL | 全部已跑测试 | 实跑 client 72、host 33、smoke 120、Python 214；新增了样本隔离/固定角色单测与慢请求重复提交 guard 单测，但自动推荐、scope-preview、预算 UI、冲突按钮、半选等没有各自新增专项单测，依赖既有测试与 Playwright 实点。 | 745e2974 | 2026-12-18 |
 | K09 | P1 | FAIL | dev/Playwright | 每个 Playwright 脚本使用新的 Chrome 上下文，但数据根目录复用了已有 prep 产物，没有用干净测试工作区重新走三条核心路径。 | — | 2026-12-18 |
 | K10 | P0 | PASS | Git | 只提交代码/测试/脱敏范围内的验收报告与工件；未提交执行包运行数据、凭据，也未碰主检出里的 alphaevolve 未提交工作。 | e8305f80 | 2026-12-18 |
 
@@ -162,4 +162,3 @@
 - 样例池当前只有 30 条搜索可用 regression 记录和若干 test/holdout 记录；没有真实 eval/dev/train 正式搜索样本。新手的「零配置可启动」是用回归样本走通的，界面明确标了警告，不能当作正式评测或改进收益。
 - 工件在 [artifacts/](artifacts/)：截图为 Chrome headless 1440×1000 的整页截图；JSON 是从 DOM 读出的状态快照；两个 trace zip 是 Playwright trace；console 文件是实际浏览器日志。没有对截图逐张做 OCR 或脱敏处理，样本标题来自仓库 `eval/samples` 的公开 issue 记录。
 - host/client/Python/smoke 测试通过不等于真实宿主、真实模型或清单逐项通过；测试计数见 Sunday-summary。
-

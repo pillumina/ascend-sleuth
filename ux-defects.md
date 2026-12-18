@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-18）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持），报告与工件追加在文档提交中。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -138,6 +138,20 @@
 
 **修复**：`dev/serve.mjs` 对 `/favicon.ico` 返回 204。重启 dev 后台进程后，`03-console.txt`、`05-scope-samples-budget-console.txt`、`17-reapo-drop-console.txt` 只剩 React DevTools 提示，没有 error 或 HTTP 4xx。此修复只作用于 dev 宿主，不是产品页面。
 
+### UX-09 P0：生成请求未返回时，同一任务重复点击会重复提交生成和运行状态
+
+**用户操作**：在 dev 宿主切到慢连接的 5 秒生成请求，连续点击「开始实验」；另用脚本在同一任务内连续触发 3 次按钮点击，模拟 React 还没把按钮禁用状态画出来时的重入。
+
+**预期**：即使请求还没返回，开始/生成只提交一次；按钮显示等待状态并禁用。
+
+**实际**：真实鼠标双击本身只提交 1 次。同一任务内 3 次点击修复前会发出 3 次 `generate` 和 3 次 `run-start`。使用唯一包名时只建出 1 个执行包目录，第 1 次运行状态建立成功，另 2 次得到 `error: state exists (use --overwrite)`；界面同时显示成功和失败提示。
+
+**根因**：`generate`、`startRun`、`retryLaunch` 只依赖 React 的 `busy` 状态禁用按钮；同一任务里按钮重渲染前，后续点击仍能进入处理函数，函数自身没有同步重入保护。
+
+**修复**：在 `lib/client.js` 的 `ExplorePanel` 增加分别保护生成、建立运行状态、重试的同步标记；进入异步操作前立即置位，完成或失败后在 `finally` 复位。生成内部自动调用建立运行状态时两个标记独立，不会互相挡住。新增 `test/client.test.mjs` 的慢请求连点单测（第 72 条）。
+
+**已验证**：修复后 5 秒延迟请求中，真实鼠标双击与同任务三连点都只发出 1 次 `generate`、1 次 `run-start`，只新建 1 个包且无错误；等待期间两个按钮均禁用并显示「正在启动…」/「正在生成…」。见 `artifacts/e08-before-fix-triple-click.json`、`e08-after-fix-triple-click.json`、`e08-double-submit.json` 和 `e08-after-fix-*.jpg`。只验证客户端单页面重入；多标签页、并发进程和真实宿主会话去重没有验证。
+
 ## 尚未修复或未验收（残余）
 
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
@@ -151,7 +165,7 @@
 | R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
-| R-10 | P1 | 自动推荐、半选、scope-preview、预算 UI、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测只覆盖用途隔离/固定角色清理 | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
+| R-10 | P1 | 自动推荐、半选、scope-preview、预算 UI、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理和重复提交，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
 | R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
 
 ## 复现命令
@@ -169,6 +183,8 @@ $env:NODE_PATH='D:\Record\ux-playwright\node_modules'
 node D:\Record\ux-playwright\acceptance-step1.mjs   # 首屏、默认启动、执行包生成
 node D:\Record\ux-playwright\acceptance-step2.mjs   # 范围、样本、预算、算法冲突
 node D:\Record\ux-playwright\acceptance-step3.mjs   # 已选样本切 ReAPO 的清理
+node D:\Record\ux-playwright\acceptance-step4.mjs   # 5 秒慢请求下的双击/同任务三连点
+node D:\Record\ux-playwright\e08-unique-probe.mjs    # 唯一包名复现并发建立状态
 ```
 
 脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。
