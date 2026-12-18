@@ -1,0 +1,74 @@
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 注册一条 prefix 路由并返回卸载函数 (1.1912ms)
+✔ rsi-list 返回 server-response 信封与 fixture 数据 (0.8744ms)
+✔ rsi-detail 把 experimentId 作为固定参数传给桥脚本 (0.4287ms)
+✔ rsi-compare 把两个实验作为固定参数传给桥脚本 (1.0652ms)
+✔ rsi-compare 拒绝非法 id 与同一个实验 (0.3316ms)
+✔ rsi-compare pareto 校验记录集合与指标白名单并固定参数 (0.5067ms)
+✔ rsi-compare side-by-side 与 pareto 缓存键分开 (1.6332ms)
+✔ rsi-proposals 与 rsi-proposal 走同一只读桥 (0.6798ms)
+✔ rsi-proposal 拒绝非法提案编号 (0.2093ms)
+✔ rsi-prep 放行新的提案与验证动作 (8.7195ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 只读准备动作在缓存窗口内复用，写动作后作废，refresh 绕过缓存 (10.2771ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep 把 payload 写临时文件并调用准备脚本 (1.3203ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep 放行 runs 动作并原样返回运行列表 (1.3389ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 批准实验后向原会话提交继续指令 (1.4911ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep run-session 创建会话并提交指令 (1.7659ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep run-session 在没有会话接口时明确失败 (0.1578ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep run-session 支持只提交指令或只修复关联 (3.021ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep run-session 提交失败时返回已有会话标识 (0.222ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep run-monitor 读取单个运行并附带会话状态 (1.2835ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep runs 附带关联会话状态 (1.6665ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep 放行 preps 与 prep-load 动作 (2.3985ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 诊断证据下钻经过 rsi-prep 白名单 (1.2271ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ rsi-prep 拒绝未知动作与未知端点 (0.2603ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ experimentId 形状不对时在起子进程之前拒绝 (0.1243ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 没有 shell 服务时返回 E_NO_SHELL (0.1273ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 定位不到检出时返回 E_NO_REPO (0.1172ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ store 读失败映射到 E_STORE 并保留 stderr 原文 (0.2603ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 缺 PyYAML 映射到 E_PYTHON_DEPS (0.1606ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ Config.python 接受带盘符的 Windows 绝对路径 (0.2041ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 结果按窗口复用，refresh 绕过窗口 (0.2675ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 失败结果同样按窗口复用，但可被 refresh 强制重试 (0.3263ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 非 POST 返回 405，未知端点返回 not-found (0.1248ms)
+[dsh-rsi-observatory] RPC 路由已注册: /rsi-observatory
+✔ 只有 execute 形状的 shell 也能跑通（execute + result） (0.2763ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 49.9446
