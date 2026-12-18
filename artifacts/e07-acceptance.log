@@ -1,0 +1,10 @@
+PASS 初始在探索页且没有选中任何实验运行 :: []
+PASS 点击开始后运行选择框自动选中本次生成的实验 :: prep-703cb7e890d3
+PASS 已从探索页切到实验监控 :: [{"text":"实验监控","cls":"rsi-tab"},{"text":"执行记录","cls":"rsi-subtab"}]
+PASS 监控直接显示所选实验标识或对应标题 :: true
+PASS 浏览器发出了所选实验的 run-monitor 请求 :: 1
+PASS dev 工作区输入框收到完整启动指令 :: length=4290
+PASS 没有错误提示或异常日志 :: {"alerts":[],"logs":[]}
+PASS 第二次启动自动选中新的实验标识 :: prep-703cb7e890d3 -> prep-f01f3fa44bca
+PASS 第二次启动同样直接进入实验监控 :: ["实验监控"]
+PASS 第二次启动后仍无错误提示 :: {"alerts":[],"logs":[]}

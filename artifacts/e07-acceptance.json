@@ -1,0 +1,170 @@
+{
+  "checkedAt": "2026-12-18T15:43:12.762Z",
+  "url": "http://127.0.0.1:8781",
+  "environment": "dev 替身宿主 8781（非真实 DSH 宿主）",
+  "checks": [
+    {
+      "name": "初始在探索页且没有选中任何实验运行",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "点击开始后运行选择框自动选中本次生成的实验",
+      "pass": true,
+      "detail": "prep-703cb7e890d3"
+    },
+    {
+      "name": "已从探索页切到实验监控",
+      "pass": true,
+      "detail": "[{\"text\":\"实验监控\",\"cls\":\"rsi-tab\"},{\"text\":\"执行记录\",\"cls\":\"rsi-subtab\"}]"
+    },
+    {
+      "name": "监控直接显示所选实验标识或对应标题",
+      "pass": true,
+      "detail": true
+    },
+    {
+      "name": "浏览器发出了所选实验的 run-monitor 请求",
+      "pass": true,
+      "detail": "1"
+    },
+    {
+      "name": "dev 工作区输入框收到完整启动指令",
+      "pass": true,
+      "detail": "length=4290"
+    },
+    {
+      "name": "没有错误提示或异常日志",
+      "pass": true,
+      "detail": "{\"alerts\":[],\"logs\":[]}"
+    },
+    {
+      "name": "第二次启动自动选中新的实验标识",
+      "pass": true,
+      "detail": "prep-703cb7e890d3 -> prep-f01f3fa44bca"
+    },
+    {
+      "name": "第二次启动同样直接进入实验监控",
+      "pass": true,
+      "detail": "[\"实验监控\"]"
+    },
+    {
+      "name": "第二次启动后仍无错误提示",
+      "pass": true,
+      "detail": "{\"alerts\":[],\"logs\":[]}"
+    }
+  ],
+  "before": {
+    "selects": [
+      {
+        "label": "优化对象",
+        "value": "skill"
+      },
+      {
+        "label": "搜索算法",
+        "value": "gepa"
+      },
+      {
+        "label": "运行配方",
+        "value": "gepa-default"
+      },
+      {
+        "label": "按样本用途筛选",
+        "value": ""
+      },
+      {
+        "label": null,
+        "value": ""
+      },
+      {
+        "label": "最长运行时间单位",
+        "value": "minutes"
+      }
+    ],
+    "alerts": [],
+    "devAgent": "开发替身：Agent 会收到的指令\n关闭"
+  },
+  "after": {
+    "selectValue": "prep-703cb7e890d3",
+    "selectedText": "让诊断技能更快找到路由线索验收一七九七六零八五九二七六二 · prep-703cb7e890d3",
+    "activeTab": [
+      {
+        "text": "实验监控",
+        "cls": "rsi-tab"
+      },
+      {
+        "text": "实验监控",
+        "cls": "rsi-tab"
+      }
+    ],
+    "status": [],
+    "alerts": [],
+    "selectedValues": [
+      {
+        "label": "实验运行",
+        "value": "prep-703cb7e890d3",
+        "text": "让诊断技能更快找到路由线索验收一七九七六零八五九二七六二 · prep-703cb7e890d3"
+      }
+    ],
+    "headings": [
+      "H1:实验台",
+      "H3:实验监控",
+      "H3:Candidate Tree",
+      "H3:候选详情",
+      "H3:实验指标变化",
+      "H3:运行记录"
+    ],
+    "devAgentLength": 4290,
+    "devAgentExcerpt": "开发替身：Agent 会收到的指令\n关闭# 实验运行状态已建立\n任务卡中的 arms init 已由实验台执行。不要再次初始化。请从 arms next 开始。\n实验开始和普通执行动作已经授权；不要为了开始实验、执行某个 arm 或普通动作再次请求用户确认。\n持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个 Candidate 完成后结束。每次动作前重新读取状态；暂停时禁止执行。结束时调用 arms result 登记结果。\n长时间执行单个评估动作时可调用 experiment arms heartbeat --state <state> 刷新心跳；该命令不改变实验状态。\n多文件候选动作会携带 files（路径到完整文本）；evaluate 按完整快照评测，reflect 必须回写完整 files 映射，不能只回填单文件或差异。\n算法自身返回 population、perfect_score、no_unreflected_pareto、worker_calls_budget、tokens_budget 或 budget 时是合法终止：记录停止原因并结束，不要为了消耗剩余预算自动重启。\n只有确实需要人做决策时才在对话中询问用户，例如已经找不到可继续的优化方案、需要决定是否停止；不要把普通动作或实验开始当作审批事项。\n\n# 执行受控实验\n\n执行包：`.s2-replay/evolve/workspace/prep/prep-703cb7e890d3`\n由你（Agent）执行这个执行包里的任务；用户只负责把这条指令发给你。\n\n# 实验任务：prep-703cb7e890d3\n\n> 目标：未填写\n> 目标预设：自定义探索；用途：探索，不能据此直接采纳\n> 修改范围：skill · diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage\n> 运行身份：prep-703cb7e890d3 · 起始提交 06695ab4\n> 种子摘要：c7909a16e6cf…\n\n\n## 输入\n\n- 搜索循环：gepa（primary arm gepa）\n- 样本角色：eval 3\n- 生效配置：`effective-config.json`；策略快照：`policy.yaml`；约束：`protocol.md`\n\n## 执行入口\n\n> 下面的命令由执行本次实验的 Agent 运行；用户不需要手动建状态、取动作或回写结果。\n\n```bash\n# 1. 建实验状态（在仓库根执行；Python 入口按仓库解析）\npython scripts/evol"
+  },
+  "monitorLines": [
+    "实验监控",
+    "实验监控",
+    "让诊断技能更快找到路由线索验收一七九七六零八五九二七六二 · prep-703cb7e890d3",
+    "让诊断技能更快找到路由线索（E07 验收） · E07",
+    "让诊断技能更快找到路由线索（验收） · prep-57e5d0e407d9",
+    "等待 Agent",
+    "gepa · 半自动执行 · 尚未关联会话 · 最近更新 0 秒前",
+    "# 实验运行状态已建立",
+    "执行包：`.s2-replay/evolve/workspace/prep/prep-703cb7e890d3`",
+    "# 实验任务：prep-703cb7e890d3",
+    "> 运行身份：prep-703cb7e890d3 · 起始提交 06695ab4",
+    "python scripts/evolve.py experiment arms init --spec \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/experiment.yaml\" --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\" --root \"D:/Record/wt-workbench-ux\" --policy \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/policy.yaml\" --actor \"<执行者>\" --purpose \"<本次目的>\"",
+    "python scripts/evolve.py experiment arms next --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\"",
+    "python scripts/evolve.py experiment arms apply --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\" --kind evaluate --score <0 或 1> --feedback \"<失败原因或空>\"",
+    "python scripts/evolve.py experiment arms apply --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\" --kind reflect --text-file <worker 输出文件>",
+    "python scripts/evolve.py experiment arms apply --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\" --kind merge --text-file <worker 输出文件>",
+    "python scripts/evolve.py experiment arms apply --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\" --kind optimize --result-file <worker 输出 JSON>",
+    "python scripts/evolve.py experiment arms result --state \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/state.json\" --root \"D:/Record/wt-workbench-ux\"",
+    "python scripts/evolve.py experiment flow --root \"D:/Record/wt-workbench-ux\" --proposal <proposal.json> --samples <样本文件路径> [<样本文件路径> …] --output <输出目录> --judge <judge.json> --runner-command '<runner argv JSON>' --policy \"D:/Record/wt-workbench-ux/.s2-replay/evolve/workspace/prep/prep-703cb7e890d3/policy.yaml\" --actor \"<执行者>\" --purpose \"<本次验证目的>\" --source-experiment-id <arms result 的 experiment> --source-run-id <candidate 所在 run_id> --source-candidate-id <candidate id>",
+    "- 执行驱动：由会话/subagent 执行动作",
+    "- 本实验配置包不调用模型；执行动作由驱动会话或 subagent 完成。"
+  ],
+  "runMonitorRequests": [
+    {
+      "type": "client-request",
+      "rpcId": "1797608611579",
+      "method": "rsi-prep",
+      "payload": {
+        "sessionId": "",
+        "action": "run-monitor",
+        "payload": {
+          "prepId": "prep-703cb7e890d3",
+          "runId": "prep-703cb7e890d3"
+        },
+        "refresh": true
+      }
+    }
+  ],
+  "second": {
+    "selectValue": "prep-f01f3fa44bca",
+    "activeTab": [
+      "实验监控"
+    ],
+    "alerts": []
+  },
+  "logs": [],
+  "passed": 10,
+  "failed": 0,
+  "consoleClean": true
+}
