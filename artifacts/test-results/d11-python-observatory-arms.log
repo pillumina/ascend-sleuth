@@ -1,0 +1,44 @@
+﻿python : ..............................................................................................................
+所在位置 行:1 字符: 178
++ ... ing]::UTF8; python -m unittest tests.self_evolution.test_rsi_observat ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (.................................:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+----------------------------------------------------------------------
+Ran 110 tests in 31.386s
+
+OK
+{
+  "status": "done",
+  "applied": 4,
+  "pending": null,
+  "action_key": null
+}
+{
+  "status": "limit",
+  "applied": 1,
+  "pending": null,
+  "action_key": null
+}
+{
+  "status": "waiting_approval",
+  "applied": 0,
+  "pending": {
+    "arm": "control",
+    "loop": "baseline",
+    "action": {
+      "kind": "evaluate",
+      "candidate_id": "seed",
+      "sample_id": "s1",
+      "skill": "seed text"
+    }
+  },
+  "action_key": "6dbfe504b61b08a0c256d4560854ca881828bd56b2cb0c0e91a3ffc665f7cf98"
+}
+{
+  "status": "limit",
+  "applied": 1,
+  "pending": null,
+  "action_key": null
+}

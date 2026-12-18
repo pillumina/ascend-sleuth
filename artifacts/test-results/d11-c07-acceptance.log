@@ -1,0 +1,242 @@
+PASS gepa 参数逐项可点：字段数符合注册表 :: {"expected":6,"actual":6,"recipe":"gepa-default","recipes":["","gepa-default"]}
+PASS 悬停 population 提示即时打开
+PASS 移出未固定提示后收起
+PASS 从 population 输入框 Shift+Tab 键盘聚焦提示并打开 :: {"activeIsTip":true,"expanded":"true","key":"是什么：候选总数上限（population）。"}
+PASS 点击固定后点气泡外区域关闭 :: {"pinnedBefore":true,"pinnedClosed":true}
+PASS 固定状态下再次点击同一提示关闭
+PASS gepa.population 点击固定后气泡完整可读且不出屏 :: {"key":"population","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":160.3,"top":516.2,"right":480.3,"bottom":699.5,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS gepa.population Esc 关闭
+PASS 配方提示区分覆盖：population 显示推荐 4 并说明叠加
+PASS 提示含默认、单位、示例、影响与配方来源
+PASS gepa.seed 点击固定后气泡完整可读且不出屏 :: {"key":"seed","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":481.7,"top":516.2,"right":801.7,"bottom":699.5,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS gepa.seed Esc 关闭
+PASS GEPA seed 提示如实说明配方仅记录该值、不参与选择
+PASS gepa.min_score 点击固定后气泡完整可读且不出屏 :: {"key":"min_score","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":154.5,"top":631.4,"right":474.5,"bottom":814.7,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS gepa.min_score Esc 关闭
+PASS gepa.cost_increase_ratio 点击固定后气泡完整可读且不出屏 :: {"key":"cost_increase_ratio","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":606.9,"top":631.4,"right":926.9,"bottom":796.1,"width":320,"height":164.8},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS gepa.cost_increase_ratio Esc 关闭
+PASS gepa.select_stage 点击固定后气泡完整可读且不出屏 :: {"key":"select_stage","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":3,"rect":{"left":178.8,"top":746.6,"right":498.8,"bottom":992,"width":320,"height":245.4},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS gepa.select_stage Esc 关闭
+PASS gepa.select_stage 枚举每个选项均有非空解释
+PASS gepa.propose_stage 点击固定后气泡完整可读且不出屏 :: {"key":"propose_stage","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":4,"rect":{"left":565.7,"top":746.6,"right":885.7,"bottom":992,"width":320,"height":245.4},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS gepa.propose_stage Esc 关闭
+PASS gepa.propose_stage 枚举每个选项均有非空解释
+PASS reapo 参数逐项可点：字段数符合注册表 :: {"expected":6,"actual":6,"recipe":"reapo-default","recipes":["","reapo-default"]}
+PASS reapo.rounds 点击固定后气泡完整可读且不出屏 :: {"key":"rounds","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":136.4,"top":640.6,"right":456.4,"bottom":805.3,"width":320,"height":164.8},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS reapo.rounds Esc 关闭
+PASS reapo.optimizer_model 点击固定后气泡完整可读且不出屏 :: {"key":"optimizer_model","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":555.4,"top":640.6,"right":875.4,"bottom":842.5,"width":320,"height":201.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS reapo.optimizer_model Esc 关闭
+PASS reapo.failure_limit 点击固定后气泡完整可读且不出屏 :: {"key":"failure_limit","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":177.5,"top":559,"right":497.5,"bottom":723.8,"width":320,"height":164.8},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS reapo.failure_limit Esc 关闭
+PASS reapo.feedback_mode 点击固定后气泡完整可读且不出屏 :: {"key":"feedback_mode","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":3,"rect":{"left":572.8,"top":447.4,"right":892.8,"bottom":723.8,"width":320,"height":276.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS reapo.feedback_mode Esc 关闭
+PASS reapo.feedback_mode 枚举每个选项均有非空解释
+PASS reapo.rollback_policy 点击固定后气泡完整可读且不出屏 :: {"key":"rollback_policy","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":2,"rect":{"left":183.6,"top":581.2,"right":503.6,"bottom":838.9,"width":320,"height":257.7},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS reapo.rollback_policy Esc 关闭
+PASS reapo.rollback_policy 枚举每个选项均有非空解释
+PASS reapo.seed 点击固定后气泡完整可读且不出屏 :: {"key":"seed","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":517.7,"top":655.6,"right":837.7,"bottom":838.9,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS reapo.seed Esc 关闭
+PASS rrsi 参数逐项可点：字段数符合注册表 :: {"expected":18,"actual":18,"recipe":"rrsi-default","recipes":["","rrsi-default"]}
+PASS rrsi.rounds 点击固定后气泡完整可读且不出屏 :: {"key":"rounds","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":136.4,"top":622,"right":456.4,"bottom":805.3,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.rounds Esc 关闭
+PASS rrsi.candidates 点击固定后气泡完整可读且不出屏 :: {"key":"candidates","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":531,"top":622,"right":851,"bottom":805.3,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.candidates Esc 关闭
+PASS rrsi.b_min 点击固定后气泡完整可读且不出屏 :: {"key":"b_min","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":142.5,"top":737.2,"right":462.5,"bottom":939.1,"width":320,"height":201.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.b_min Esc 关闭
+PASS rrsi.b_max 点击固定后气泡完整可读且不出屏 :: {"key":"b_max","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":529,"top":737.2,"right":849,"bottom":957.7,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.b_max Esc 关闭
+PASS rrsi.stall_window 点击固定后气泡完整可读且不出屏 :: {"key":"stall_window","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":171.9,"top":618.4,"right":491.9,"bottom":820.3,"width":320,"height":201.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.stall_window Esc 关闭
+PASS rrsi.prune_window 点击固定后气泡完整可读且不出屏 :: {"key":"prune_window","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":566.5,"top":618.4,"right":886.5,"bottom":820.3,"width":320,"height":201.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.prune_window Esc 关闭
+PASS rrsi.exploration_slots 点击固定后气泡完整可读且不出屏 :: {"key":"exploration_slots","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":197.3,"top":715,"right":517.3,"bottom":935.5,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.exploration_slots Esc 关闭
+PASS rrsi.noise_band 点击固定后气泡完整可读且不出屏 :: {"key":"noise_band","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":533.9,"top":733.6,"right":853.9,"bottom":935.5,"width":320,"height":201.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.noise_band Esc 关闭
+PASS rrsi.noise_trials 点击固定后气泡完整可读且不出屏 :: {"key":"noise_trials","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":193,"top":515.7,"right":513,"bottom":736.3,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.noise_trials Esc 关闭
+PASS rrsi.noise_z 点击固定后气泡完整可读且不出屏 :: {"key":"noise_z","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":509.5,"top":515.7,"right":829.5,"bottom":736.3,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.noise_z Esc 关闭
+PASS rrsi.beta0 点击固定后气泡完整可读且不出屏 :: {"key":"beta0","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":140.3,"top":630.9,"right":460.3,"bottom":851.4,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.beta0 Esc 关闭
+PASS rrsi.beta1 点击固定后气泡完整可读且不出屏 :: {"key":"beta1","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":524.1,"top":630.9,"right":844.1,"bottom":870,"width":320,"height":239.1},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.beta1 Esc 关闭
+PASS rrsi.w_s 点击固定后气泡完整可读且不出屏 :: {"key":"w_s","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":127.5,"top":746.1,"right":447.5,"bottom":966.6,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.w_s Esc 关闭
+PASS rrsi.w_c 点击固定后气泡完整可读且不出屏 :: {"key":"w_c","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":499.6,"top":746.1,"right":819.6,"bottom":966.6,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.w_c Esc 关闭
+PASS rrsi.w_n 点击固定后气泡完整可读且不出屏 :: {"key":"w_n","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":105.4,"top":608.8,"right":425.4,"bottom":829.3,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.w_n Esc 关闭
+PASS rrsi.components 点击固定后气泡完整可读且不出屏 :: {"key":"components","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":9,"rect":{"left":541,"top":404.2,"right":861,"bottom":829.3,"width":320,"height":425.1},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.components Esc 关闭
+PASS rrsi.components 枚举每个选项均有非空解释
+PASS rrsi.structural_components 点击固定后气泡完整可读且不出屏 :: {"key":"structural_components","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":9,"rect":{"left":220.9,"top":445,"right":540.9,"bottom":944.5,"width":320,"height":499.4},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.structural_components Esc 关闭
+PASS rrsi.structural_components 枚举每个选项均有非空解释
+PASS rrsi.seed 点击固定后气泡完整可读且不出屏 :: {"key":"seed","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":517.7,"top":761.1,"right":837.7,"bottom":944.5,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS rrsi.seed Esc 关闭
+PASS skillopt 参数逐项可点：字段数符合注册表 :: {"expected":7,"actual":7,"recipe":"skillopt-fast","recipes":["","skillopt-fast"]}
+PASS skillopt.epochs 点击固定后气泡完整可读且不出屏 :: {"key":"epochs","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":136.7,"top":605,"right":456.7,"bottom":788.3,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.epochs Esc 关闭
+PASS skillopt.batch_size 点击固定后气泡完整可读且不出屏 :: {"key":"batch_size","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":551.5,"top":605,"right":871.5,"bottom":769.7,"width":320,"height":164.8},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.batch_size Esc 关闭
+PASS skillopt.reflection_minibatch 点击固定后气泡完整可读且不出屏 :: {"key":"reflection_minibatch","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":229.5,"top":720.2,"right":549.5,"bottom":922.1,"width":320,"height":201.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.reflection_minibatch Esc 关闭
+PASS skillopt.success_threshold 点击固定后气泡完整可读且不出屏 :: {"key":"success_threshold","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":586,"top":720.2,"right":906,"bottom":903.5,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.success_threshold Esc 关闭
+PASS skillopt.rejected_memory 点击固定后气泡完整可读且不出屏 :: {"key":"rejected_memory","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":223,"top":620,"right":543,"bottom":803.3,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.rejected_memory Esc 关闭
+PASS skillopt.max_steps 点击固定后气泡完整可读且不出屏 :: {"key":"max_steps","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":540.7,"top":582.8,"right":860.7,"bottom":803.3,"width":320,"height":220.5},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.max_steps Esc 关闭
+PASS skillopt.seed 点击固定后气泡完整可读且不出屏 :: {"key":"seed","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":121.9,"top":735.2,"right":441.9,"bottom":918.5,"width":320,"height":183.3},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS skillopt.seed Esc 关闭
+PASS 预算摘要同时列出 5 项生效上限（含未设置项） :: 05 运行预算
+
+下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。
+
+评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置
+编辑配置
+
+预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。
+PASS GEPA 预算区写明动作边界、在途延迟、Token 可能超限与三项检查 :: 05 运行预算
+
+下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。
+
+评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置
+编辑配置
+
+预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。
+PASS 展开编辑配置后 5 个预算与目标字段各有提示按钮 :: 5
+PASS budget.maxSeconds 点击固定后气泡完整可读且不出屏 :: {"key":"maxSeconds","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":70,"top":548.8,"right":390,"bottom":806.5,"width":320,"height":257.7},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS budget.maxSeconds Esc 关闭
+PASS 最长运行时间提示给出分钟/小时与在途评估延迟
+PASS budget.targetScore 点击固定后气泡完整可读且不出屏 :: {"key":"targetScore","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":499.1,"top":548.8,"right":819.1,"bottom":806.5,"width":320,"height":257.7},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS budget.targetScore Esc 关闭
+PASS 目标分数提示写明主搜索臂、0–1 与 LOO 不支持
+PASS budget.target_runs 点击固定后气泡完整可读且不出屏 :: {"key":"target_runs","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":162.8,"top":650.2,"right":482.8,"bottom":945.1,"width":320,"height":294.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS budget.target_runs Esc 关闭
+PASS target_runs 提示说明单位次、默认 12 与动作边界
+PASS budget.worker_calls 点击固定后气泡完整可读且不出屏 :: {"key":"worker_calls","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":579.3,"top":650.2,"right":899.3,"bottom":945.1,"width":320,"height":294.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS budget.worker_calls Esc 关闭
+PASS worker_calls 提示列出实际检查算法与不检查的 LOO/基线
+PASS budget.tokens 点击固定后气泡完整可读且不出屏 :: {"key":"tokens","sections":["是什么：","作用：","单位与取值：","默认：","示例：","修改影响："],"enumCount":0,"rect":{"left":150,"top":678.3,"right":470,"bottom":973.2,"width":320,"height":294.9},"insideViewport":true,"onTop":true,"overflowY":"auto"}
+PASS budget.tokens Esc 关闭
+PASS tokens 提示如实说明 SkillOpt/LOO/基线不检查且 Token 可超限
+PASS 未设推荐值的 worker_calls/tokens 仍有可编辑输入框
+PASS 输入 1000000 Token 后摘要用个与 M 两种单位显示 :: 05 运行预算
+
+下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。
+
+评估 12 次 · Worker 调用 未设置 · 累计 Token 1000000 个（1M） · 最长运行时间未设置 · 目标分数未设置
+编辑配置
+
+生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。
+
+最长运行时间
+?
+分钟
+小时
+留空表示不设置时间上限；其他预算与目标分数仍然生效。
+探索目标分数（0–1）
+?
+最
+PASS 把时长单位切为小时并填 2 后摘要是直观的 2 小时 :: 05 运行预算
+
+下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。
+
+评估 12 次 · Worker 调用 未设置 · 累计 Token 1000000 个（1M） · 最长 2 小时 · 目标分数未设置
+编辑配置
+
+生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。
+
+最长运行时间
+?
+分钟
+小时
+留空表示不设置时间上限；其他预算与目标分数仍然生效。
+探索目标分数（0–1）
+?
+最多评估次数（target_runs）
+?
+来
+PASS 切到 SkillOpt 后 Token 仍显示在摘要，但口径明确当前不检查 :: 05 运行预算
+
+下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。
+
+评估 30 次 · Worker 调用 12 次 · 累计 Token 1000000 个（1M） · 最长 2 小时 · 目标分数未设置
+编辑配置
+
+生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。
+
+最长运行时间
+?
+分钟
+小时
+留空表示不设置时间上限；其他预算与目标分数仍然生效。
+探索目标分数（0–1）
+?
+最多评估次数（target_runs）
+?
+来源：配方 skillopt-fast；生效链：配方 skillopt-fast 30；正整数；留空表示不覆盖推荐值。
+最多 Worker 调用（worker_calls）
+?
+来源：配方 skillopt-fast；生效链：配方 skillopt-fast 12；正整数；留空表示不覆盖推荐值。
+最多累计 Token（tokens）
+?
+来源：本次实验覆盖；覆盖：未记录；正整数；留空表示不覆盖推荐值。
+
+预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用。Token 累计 当前未实现检查，设置后不会按它停止。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。
+PASS 390x700 窄窗下 RRSI components 气泡不裁切、不出屏 :: {"rect":{"left":41.1875,"top":365.625,"right":361.1875,"bottom":692,"width":320,"height":326.375},"viewport":{"width":390,"height":700},"scrollHeight":425,"clientHeight":326}
+PASS 窄窗长提示在气泡内滚动后能看到末尾，不裁切文本 :: {"overflowY":"auto","scrollHeight":425,"clientHeight":326,"scrollTopBefore":0,"scrollTopAfter":99}
+PASS 窄窗页面没有横向滚动扩宽 :: 390
+PASS 窄窗靠近底部的提示自动翻到字段上方且完整在屏内 :: {"bubble":{"top":492.65625,"bottom":676,"left":17.875,"right":337.875},"anchor":{"top":684,"bottom":700},"viewport":{"width":390,"height":700}}
+PASS 浏览器全程无 console error、页面异常、失败请求或 HTTP 4xx/5xx :: {"console":[],"pageerror":[],"requestfailed":[],"http":[]}
+
+{
+  "passed": 119,
+  "failed": 0,
+  "loopCounts": {
+    "gepa": {
+      "expected": 6,
+      "actual": 6,
+      "recipe": "gepa-default",
+      "recipes": [
+        "",
+        "gepa-default"
+      ]
+    },
+    "reapo": {
+      "expected": 6,
+      "actual": 6,
+      "recipe": "reapo-default",
+      "recipes": [
+        "",
+        "reapo-default"
+      ]
+    },
+    "rrsi": {
+      "expected": 18,
+      "actual": 18,
+      "recipe": "rrsi-default",
+      "recipes": [
+        "",
+        "rrsi-default"
+      ]
+    },
+    "skillopt": {
+      "expected": 7,
+      "actual": 7,
+      "recipe": "skillopt-fast",
+      "recipes": [
+        "",
+        "skillopt-fast"
+      ]
+    }
+  },
+  "errors": {
+    "console": [],
+    "pageerror": [],
+    "requestfailed": [],
+    "http": []
+  }
+}
