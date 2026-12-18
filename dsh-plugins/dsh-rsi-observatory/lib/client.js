@@ -1115,6 +1115,54 @@ window.__ModuleLoader__.load({
       return true
     }
 
+    // 提交前按当前草稿计算样本是否够用。与后端的用途隔离和角色要求对齐，
+    // 但不代替后端校验：这里只把常见缺样本挡在表单内，并给出可照做的下一步。
+    function sampleDraftCheck(boot, draft) {
+      const source = boot || {}
+      const current = draft || {}
+      const roles = rolesForDraft(source, current)
+      const loop = (source.loops || []).find(function (item) {
+        return item.id === current.loop
+      }) || {}
+      const byId = {}
+      ;(source.samples || []).forEach(function (sample) {
+        if (sample && sample.id) byId[asText(sample.id)] = sample
+      })
+      const available = (source.samples || []).filter(function (sample) {
+        return canUseSample(sample, loop)
+      }).length
+      const selection = current.samples || {}
+      const missing = []
+      let invalid = 0
+      roles.forEach(function (role) {
+        const raw = Array.isArray(selection[role]) ? selection[role] : []
+        const valid = new Set()
+        const seen = new Set()
+        raw.forEach(function (id) {
+          const key = asText(id)
+          if (seen.has(key)) return
+          seen.add(key)
+          if (byId[key] && canUseSample(byId[key], loop)) valid.add(key)
+          else invalid += 1
+        })
+        if (!valid.size) missing.push({ role: role, label: roleLabel(role), available: available })
+      })
+      const messages = []
+      if (invalid) {
+        messages.push('已选的 ' + String(invalid)
+          + ' 条样本不适用于当前算法、已停用或不存在，不能进入本次实验；请在对应样本区点「清空已选」，再重新勾选可用样本。')
+      }
+      const canTryGepa = loop.id && loop.id !== 'gepa'
+      missing.forEach(function (item) {
+        const hint = item.available
+          ? '请在下方「' + item.label + '」样本区勾选至少一条可用样本。'
+          : '当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本'
+            + (canTryGepa ? '，或改用 GEPA。' : '。')
+        messages.push('缺少「' + item.label + '（' + item.role + '）」：' + hint)
+      })
+      return { roles: roles, missing: missing, invalid: invalid, available: available, messages: messages }
+    }
+
     function diffRows(diff) {
       const text = asText(diff)
       const lines = text.split('\n')
@@ -1938,6 +1986,7 @@ window.__ModuleLoader__.load({
         draft && draft.recipe, draft && draft.control])
 
       function update(key, value) {
+        clearDraftError()
         setDraft(function (current) {
           const next = Object.assign({}, current, { [key]: value })
           if (current.attribution && (key === 'target' || key === 'component')
@@ -1946,7 +1995,15 @@ window.__ModuleLoader__.load({
         })
       }
 
+      // 草稿变了，上一次生成或启动留下的错误就不再适用于当前选择。
+      // launchIssue 是已保存执行包的恢复入口，保留到重试成功或下一次提交；
+      // 它与这条可清除的临时错误是两回事。
+      function clearDraftError() {
+        setError('')
+      }
+
       function updateSample(role, ids) {
+        clearDraftError()
         setDraft(function (current) {
           const samples = Object.assign({}, current.samples || {})
           samples[role] = ids
@@ -1955,6 +2012,7 @@ window.__ModuleLoader__.load({
       }
 
       function updateOverride(kind, key, value) {
+        clearDraftError()
         setDraft(function (current) {
           const override = Object.assign({}, current.override || {})
           const table = Object.assign({}, override[kind] || {})
@@ -1979,6 +2037,7 @@ window.__ModuleLoader__.load({
                 experimentName: current.experimentName || '',
               })
             })
+            clearDraftError()
             setNotice('已读取种子文件；可在下面继续编辑。')
           })
           .catch(function (failure) { setError(String(failure.message || failure)) })
@@ -1989,6 +2048,7 @@ window.__ModuleLoader__.load({
         if (value === draft.loop) return
         const plan = loopChangePlan(boot, draft, value)
         if (!plan) return
+        clearDraftError()
         setChangeNotice({ kind: 'algorithm', text: plan.notes.join(' ') })
         setEffective(null)
         setDraft(function (current) {
@@ -2001,6 +2061,7 @@ window.__ModuleLoader__.load({
 
       function chooseRecipe(value) {
         if (value === draft.recipe) return
+        clearDraftError()
         const edited = Boolean(draft.override && (
           Object.keys(draft.override.params || {}).length
           || Object.keys(draft.override.budget || {}).length))
@@ -2026,6 +2087,11 @@ window.__ModuleLoader__.load({
 
       function generate(startAfter) {
         if (submitGuards.generate) return
+        const sampleCheck = sampleDraftCheck(boot, draft)
+        if (sampleCheck.messages.length) {
+          clearDraftError()
+          return
+        }
         submitGuards.generate = true
         setBusy(true)
         setError('')
@@ -2228,6 +2294,8 @@ window.__ModuleLoader__.load({
       }
 
       const roles = rolesForDraft(boot, draft)
+      const sampleCheck = sampleDraftCheck(boot, draft)
+      const sampleBlocked = sampleCheck.messages.length > 0
       const loops = searchLoopsForTarget(boot, draft.target)
       const allRecipes = searchRecipesForTarget(boot, draft.target)
       const recipes = allRecipes.filter(function (item) {
@@ -2280,6 +2348,7 @@ window.__ModuleLoader__.load({
           rows: allRegions.filter(function (item) { return item.targetKind === 'knowledge' }) },
       ]
       function setScope(ids, explicitTarget) {
+        clearDraftError()
         const unique = Array.from(new Set(ids))
         const ordered = allRegions.filter(function (item) {
           return unique.includes(item.id)
@@ -2591,6 +2660,7 @@ window.__ModuleLoader__.load({
                         h('button', {
                           className: 'rsi-btn rsi-btn-sm', type: 'button',
                           onClick: function () {
+                            clearDraftError()
                             setNotice('已恢复当前算法与配方的推荐参数、预算和目标设置。')
                             setDraft(function (current) {
                               return Object.assign({}, current, {
@@ -2624,6 +2694,17 @@ window.__ModuleLoader__.load({
                             onChange: function (ids) { updateSample(role, ids) },
                           })))
                     })),
+                    sampleBlocked ? h('div', { className: 'rsi-span2 rsi-alert', role: 'alert',
+                      'aria-label': '样本未满足当前算法要求' },
+                      h('strong', null, '还不能开始：请先补齐本次实验需要的样本。'),
+                      sampleCheck.messages.map(function (message) {
+                        return h('div', { key: message }, message)
+                      })) : null,
+                    h('p', { className: 'rsi-hint', 'aria-label': '样本检查说明',
+                      style: { marginTop: '8px' } },
+                      sampleBlocked
+                        ? '上面按当前算法和已选数据算出可用样本。补齐或换用合适样本后，这条提示会自动消失。'
+                        : '已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。'),
                   h('details', { className: 'rsi-fold' },
                     h('summary', null, '高级算法设置'),
                     h(Field, {
@@ -2648,6 +2729,7 @@ window.__ModuleLoader__.load({
                         value: (draft.seed && draft.seed.text) || '',
                         placeholder: '初始版本的完整文本；也可以从上面的文件读取。',
                         onChange: function (event) {
+                          clearDraftError()
                           setDraft(function (current) {
                             const seed = Object.assign({ kind: 'inline' }, current.seed || {}, { text: event.target.value })
                             return Object.assign({}, current, { seed: seed })
@@ -2734,11 +2816,11 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'rsi-hint' }, '启动后可在实验监控中查看进度，执行包自动保存。'),
                   h('div', { className: 'rsi-row' },
                     h('button', { className: 'rsi-btn rsi-primary', type: 'button',
-                      disabled: busy || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
+                      disabled: busy || sampleBlocked || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
                       onClick: function () { generate(true) } }, busy ? '正在启动…' : '开始实验'),
                     h('details', null, h('summary', null, '其他操作'),
                       h('button', { className: 'rsi-btn', type: 'button',
-                        disabled: busy || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
+                        disabled: busy || sampleBlocked || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
                         onClick: function () { generate(false) } },
                         busy ? '正在生成…' : '生成执行包')))),
                 budgetErrors.length ? h('div', { className: 'rsi-alert', role: 'alert' },
@@ -6653,7 +6735,7 @@ window.__ModuleLoader__.load({
       mergeMonitorEvaluations, buildCandidateTree, candidateKey, candidateStatusLabel,
       configHelp, configLeafPaths, configHelpCoverage, loopChoiceTip, recipeChoiceTip,
       CONFIG_HELP, POLICY_HELP_ALIASES, VALIDATION_FIELD_TIPS, FORM_FIELD_TIPS,
-      configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
+      configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, sampleDraftCheck, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
       loopLabel, recipeLabel, loopChangePlan, expandScopeIds, orderedScopeIds, seedHasContent, scopeChangeNotice,
       shortLabel, attributionHint, tipPlacement,

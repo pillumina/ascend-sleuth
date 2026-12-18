@@ -1937,7 +1937,7 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
     seed: { kind: 'file', path: 'skills/diagnose/SKILL.md', text: '初始版本正文' },
   })
   const calls = []
-  const explore = await runtime.render(loaded.plugin.__test.ExplorePanel, {
+  const exploreProps = {
     boot: BOOT, prep: async (action, payload) => {
       calls.push({ action, payload })
       if (action === 'explore-state') {
@@ -1955,7 +1955,8 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
     preps: [], list: { searches: [] },
     source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
     initialDraft: prepared,
-  }, 6)
+  }
+  let explore = await runtime.render(loaded.plugin.__test.ExplorePanel, exploreProps, 6)
   assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '优化对象').props.value, 'skill')
   const exploreRegion = findRuntimeInput(explore,
     (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
@@ -1971,6 +1972,12 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
   assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '选择样本 S-EVAL')
     .props.checked, false)
   assert.ok(!calls.some((call) => call.action === 'seed-slice'))
+  assert.equal(findRuntimeButton(explore, '生成执行包').props.disabled, true,
+    '归因带入草稿没有样本时应先让用户确认样本，不自动把 Trace 当样本')
+  toggleRuntimeCheckbox(findRuntimeInput(explore,
+    (node) => node.props['aria-label'] === '选择样本 S-EVAL'), true)
+  explore = await runtime.render(loaded.plugin.__test.ExplorePanel, exploreProps, 2)
+  assert.equal(findRuntimeButton(explore, '生成执行包').props.disabled, false)
   findRuntimeButton(explore, '生成执行包').props.onClick()
   const generated = await runtime.render(loaded.plugin.__test.ExplorePanel, {
     boot: BOOT, prep: async (action, payload) => {
@@ -2861,6 +2868,147 @@ test('切换目标后不支持新对象的算法会改用可用算法并说明',
   assert.ok(text.includes('优化对象已从「诊断说明与流程」切为「分析工具」'))
   assert.ok(text.includes('修改范围由 2 个可改方面改为 1 个：新增 1 个（tooling.source_fetch）；移除 2 个（diagnose.routing_hints、diagnose.knowledge_usage）'))
   assert.ok(text.includes('原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」'))
+})
+
+test('样本预检按当前算法计算角色、可用数量和失效选择', () => {
+  const { plugin } = loadPlugin()
+  const checkSamples = plugin.__test.sampleDraftCheck
+  const boot = Object.assign({}, BOOT, {
+    loops: BOOT.loops.concat([{
+      id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'],
+      fixedRoles: ['train'], params: {}, description: '固定训练角色',
+    }]),
+    samples: [
+      { id: 'S-EVAL', purpose: 'evaluation', status: 'active', title: '评估样本' },
+      { id: 'S-REG', purpose: 'regression', status: 'active', title: '回归样本' },
+      { id: 'S-RET', purpose: 'evaluation', status: 'retired', title: '已停用样本' },
+      { id: 'S-TEST', purpose: 'test', status: 'active', title: '测试样本' },
+    ],
+  })
+  const ready = checkSamples(boot, { loop: 'gepa', samples: { eval: ['S-EVAL'] } })
+  assert.deepEqual(JSON.stringify(ready.messages), '[]')
+  assert.equal(ready.available, 2)
+  assert.equal(ready.missing.length, 0)
+
+  const empty = checkSamples(boot, { loop: 'gepa', samples: { eval: [] } })
+  assert.equal(empty.messages.length, 1)
+  assert.ok(empty.messages[0].includes('缺少「评估样本（eval）」'))
+  assert.ok(empty.messages[0].includes('勾选至少一条可用样本'))
+  assert.ok(!empty.messages[0].includes('ExperimentSpec'))
+
+  const invalid = checkSamples(boot, { loop: 'gepa', samples: { eval: ['S-EVAL', 'S-RET', 'S-UNKNOWN'] } })
+  assert.equal(invalid.invalid, 2)
+  assert.equal(invalid.messages.length, 1)
+  assert.ok(invalid.messages[0].includes('已选的 2 条样本不适用于当前算法、已停用或不存在'))
+  assert.ok(invalid.messages[0].includes('清空已选'))
+
+  const none = checkSamples(Object.assign({}, boot, {
+    samples: boot.samples.filter((item) => item.id !== 'S-EVAL'),
+  }), { loop: 'reapo', samples: {} })
+  assert.deepEqual(JSON.stringify(none.roles), JSON.stringify(['train', 'eval']))
+  assert.equal(none.available, 0)
+  assert.equal(none.missing.length, 2)
+  assert.ok(none.messages.every((message) => message.includes('当前样本池没有可用于当前算法的样本')))
+  assert.ok(none.messages.every((message) => message.includes('或改用 GEPA')))
+})
+
+test('清空样本后立即禁用开始并就地说明，修改草稿会清除旧提交错误', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const prep = async (action) => {
+    calls.push(action)
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } } }
+    }
+    if (action === 'scope-preview') {
+      return { ok: true, revision: 'rev', count: 1, totalBytes: 10,
+        files: [{ path: 'skills/diagnose/SKILL.md', bytes: 10 }] }
+    }
+    if (action === 'generate') {
+      return { ok: false, errors: ['样本文件暂时不可读；请检查样本目录后重试。'] }
+    }
+    return { ok: true }
+  }
+  const props = { boot: BOOT, prep, preps: [], list: { searches: [] }, source: {} }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  const evalBox = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL')
+  assert.equal(evalBox().props.checked, true, '默认推荐已选中可用评估样本')
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, false)
+  findRuntimeButton(tree, '开始实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.ok(runtimeText(tree).includes('样本文件暂时不可读'))
+  assert.equal(calls.filter((action) => action === 'generate').length, 1)
+
+  toggleRuntimeCheckbox(evalBox(), false)
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  const text = runtimeText(tree)
+  assert.ok(!text.includes('样本文件暂时不可读'), '草稿改变后旧提交错误不应继续显示')
+  assert.ok(text.includes('还不能开始：请先补齐本次实验需要的样本。'))
+  assert.ok(text.includes('缺少「评估样本（eval）」'))
+  assert.ok(text.indexOf('还不能开始：请先补齐本次实验需要的样本。') > text.indexOf('03 搜索与评估'))
+  assert.ok(text.indexOf('还不能开始：请先补齐本次实验需要的样本。') < text.indexOf('高级算法设置'),
+    '样本错误应靠近样本角色区，而不是只出现在表单底部')
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, true)
+  assert.equal(findRuntimeButton(tree, '生成执行包').props.disabled, true)
+  findRuntimeButton(tree, '开始实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(calls.filter((action) => action === 'generate').length, 1, '缺少样本时处理器也不应调用后端')
+
+  toggleRuntimeCheckbox(evalBox(), true)
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.ok(!runtimeText(tree).includes('还不能开始：请先补齐本次实验需要的样本。'))
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, false)
+  assert.equal(findRuntimeButton(tree, '生成执行包').props.disabled, false)
+})
+
+test('切到只接受固定训练角色的算法后样本被移出，旧错误清除且无可用样本时禁用', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const boot = Object.assign({}, BOOT, {
+    loops: BOOT.loops.concat([{
+      id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'],
+      fixedRoles: ['train'], params: {}, description: '按失败反馈改写提示词',
+    }]),
+    recipes: BOOT.recipes.concat([{ id: 'reapo-default', loop: 'reapo', params: {} }]),
+    samples: [{ id: 'S-REG', purpose: 'regression', status: 'active', title: '回归样本' }],
+  })
+  const prep = async (action) => {
+    calls.push(action)
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } } }
+    }
+    if (action === 'scope-preview') {
+      return { ok: true, revision: 'rev', count: 1, totalBytes: 10,
+        files: [{ path: 'skills/diagnose/SKILL.md', bytes: 10 }] }
+    }
+    if (action === 'generate') return { ok: false, errors: ['缺少 eval 角色样本；ExperimentSpec 校验失败'] }
+    return { ok: true }
+  }
+  const props = { boot, prep, preps: [], list: { searches: [] }, source: {} }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG').props.checked, true)
+  findRuntimeButton(tree, '开始实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.ok(runtimeText(tree).includes('缺少 eval 角色样本'))
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法'), 'reapo')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 3)
+  const text = runtimeText(tree)
+  assert.ok(!text.includes('缺少 eval 角色样本'))
+  assert.ok(!text.includes('ExperimentSpec 校验失败'))
+  assert.ok(text.includes('已从搜索角色移出 1 条不适用于新算法的样本'))
+  assert.ok(text.includes('缺少「训练样本（train）」'))
+  assert.ok(text.includes('缺少「评估样本（eval）」'))
+  assert.ok(text.includes('当前样本池没有可用于当前算法的样本'))
+  assert.ok(text.includes('或改用 GEPA'))
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), null)
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, true)
+  assert.equal(findRuntimeButton(tree, '生成执行包').props.disabled, true)
+  findRuntimeButton(tree, '开始实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(calls.filter((action) => action === 'generate').length, 1,
+    '没有适用样本时不应再次提交生成或启动')
 })
 
 test('慢请求中同一任务连点开始只生成并启动一次', async () => {
