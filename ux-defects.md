@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-18）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -196,21 +196,38 @@
 
 **残余影响**：切换对象或类别仍会自动替换范围并清空手工种子，没有「保留原选择」的阻止分支；被移出的样本不会自动恢复，需要在对应样地区重新确认。未支持新对象时改用其他算法是自动回退，只覆盖了从 ReAPO 切到 Tooling 这一条；说明里只写参数与预算将按新设置重算，没有逐项列出每个参数的旧值与新值。验收仍在 dev 宿主，未覆盖真实宿主、真实 Agent、模型运行或重启后的状态。
 
+### E07 修复 P0：点击「开始实验」后直接进入刚创建实验的监控
+
+**用户操作**：在「实验 → 新建实验」保持默认半自动运行方式，点「开始实验」，不回头打开「实验监控」或在运行列表里找刚才的包。
+
+**预期**：启动请求建立运行状态后，页面自动切到「实验监控」，并选中本次点击对应的实验；切换实验或多次启动时也一样。
+
+**实际**：修复前，宿主没有 `sessionController` 时 `run-session` 返回 `E_NO_SESSION`，客户端进入「新建会话或用剪贴板兜底」的分支，只显示「实验运行状态已建立；可在实验监控查看」和会话提示，仍停留在新建页，见旧的 `artifacts/04-after-start.jpg`。这正是 dev 默认半自动路径；列表里有旧的 prep 记录时，还需要用户自己认出新生成的那个。
+
+**根因**：`run-session` 成功、人工执行和保存会话关联重试的成功分支已经调用 `onOpenMonitor(prepId)`，但首次启动与 `retryLaunch` 的两条 `E_NO_SESSION` fallback 分支只 `setNotice`，漏了导航。`E04` 的提示文案不一致是另一个问题，本次没有修改。
+
+**修复**：在 `lib/client.js` 两条 `E_NO_SESSION` fallback 中，把完整指令交给现有 `startAgentSession` 后，分别调用 `onOpenMonitor(selected.id)`（首次启动）与 `onOpenMonitor(issue.prepId)`（修复关联重试）。已有的 `onOpenMonitor` 会同时设置本次 `monitorRun` 并切到监控页，因此 `MonitorPanel` 以该 prepId 为初值读取详情，不依赖列表顺序。`test/client.test.mjs` 新增 2 条测试（第 77、78 条），用带 `uiWorkspace.startSession` 与工作区列表的替身验证两条 fallback：指令原文一致、工作区 ID 正确、回传的 prepId 正确；绑定失败后的第一次点击仍不误导航。未改宿主、Python 或真实会话实现。
+
+**已验证**：隔离 dev 宿主 `http://127.0.0.1:8781`，全新 Chromium 上下文，1440×1000 中文界面，`e07-acceptance.mjs` 实跑 **10 passed / 0 failed**。首次点「开始实验」后自动进入监控，运行选择框值为新创建的 `prep-703cb7e890d3`，选中文本含本次目标名，页面出现该实验名与新的运行记录；浏览器实际发出 `run-monitor` 的 `prepId` 与 `runId` 都为 `prep-703cb7e890d3`；右下 dev 输入框收到 4290 字符的完整启动指令（含「实验运行状态已建立」「arms next」与「执行受控实验」），`role=alert` 0 条，console error/warning、pageerror、requestfailed 均为空。再返回探索页用另一个目标名启动，自动选中新的 `prep-f01f3fa44bca` 并再次进入监控，无错误。这证明在当前 dev 的 `E_NO_SESSION` fallback 路径上，用户不用手动点监控或从列表找实验；没有证明真实 DSH 的 `run-session` 成功分支、真实 Agent 会按指令开始执行。
+
+证据：`artifacts/e07-acceptance.json`、`e07-acceptance.log`、`e07-01-monitor-direct.jpg`、`e07-02-second-launch.jpg`；原始 `e07-rpc.json` 留在本机验收目录。交付代码上的客户端 78、宿主 33、冒烟 120 项通过日志在 `artifacts/test-results/e07-*.txt`。Python 未改，214 项通过结果是此前保留的结果。
+
+**残余影响**：通过范围仅限 dev 宿主默认半自动启动与修复关联重试的 fallback。`run-session` 成功后的真实 DSH 会话打开仍只由既有单测覆盖，没有真实宿主证据；人工执行与运行详情入口未重测；E04 的 dev 文案仍写「已新建对话 Session…按 Enter 发送」，与替身实际只显示指令不一致，不能据本次通过把它标为修好。监控只证明成功进入并请求了该实验详情，尚未有真实运行中的进度、停止或恢复证据。
+
 ## 尚未修复或未验收（残余）
 
-原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，不再列在下表；其余残余如下。
+原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，原 R-05（点「开始实验」后没有自动打开刚启动实验的监控）已由 E07 修复关闭；两者不再列在下表，其余残余如下。
 
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
 |---|---|---|---|---|
 | R-01 | P1 | 一级导航、二级导航、页面标题三层堆叠；从首屏看仍然重复“实验 / 新建与探索 / 新建实验” | `artifacts/03-first-open-fixed.jpg`；A05 FAIL | 收拢二级入口到页内锚点或只保留一级+标题，另开小改动 |
 | R-03 | P1 | 样本列表原文标题很长（整段 issue 描述），卡片被撑散；没有来源/输入/预期/路径详情页 | `artifacts/03-first-open-fixed.jpg`；D04 FAIL | 标题截断成单行 + “查看样本详情”抽屉/弹层，把来源和用途放详情 |
 | R-04 | P1 | 无可用样本时开始仍可点，依赖后端报错；修改草稿后旧错误仍在 | `16-after-use-gepa.json` 中按钮 enabled 且显示旧样本错误；J07 FAIL | 前端按当前草稿计算“可用样本为 0”并禁用，同时在草稿相关字段变化时清空旧 launchAlert |
-| R-05 | P1 | 点击开始生成包后仍留新建页，没有自动打开刚启动实验的监控 | step1 输出显示仍在新建页；E07 FAIL | 半自动成功后通过已有 `onOpenMonitor`/监控路由带入 prepId；真实会话接口需另验 |
 | R-06 | P0（宿主阻塞） | dev 替身不创建真实会话，但提示写“已新建对话 Session…按 Enter 发送”；真实 DSH 桌面 profile 仍指向主检出 0.29.0，本任务的 0.30.0 只在 worktree 的 dev 宿主 | E02/E03 BLOCKED；A01 NOT RUN | 在隔离真实 DSH profile 用真实 Agent 复验 A01/E02–E04；不要让真实安装替身完成/记录伪成功 |
 | R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
-| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源和独立全局保存动作，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
+| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明和 E07 启动/重试导航，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
 | R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
 
 ## 复现命令
@@ -232,6 +249,7 @@ node D:\Record\ux-playwright\acceptance-step4.mjs   # 5 秒慢请求下的双击
 node D:\Record\ux-playwright\e08-unique-probe.mjs    # 唯一包名复现并发建立状态
 node D:\Record\ux-playwright\c09-acceptance.mjs      # 参数来源、覆盖隔离与全局保存入口
 node D:\Record\ux-playwright\b04-acceptance.mjs      # 对象/范围/配方/算法变更说明
+node D:\Record\ux-playwright\e07-acceptance.mjs      # 两次半自动启动自动进入并选中对应实验监控
 ```
 
-脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。
+脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。E07 脚本每次用中文时间戳生成不同目标名，避免同名执行包被后端拒绝或把旧运行当成新运行。

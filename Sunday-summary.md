@@ -1,6 +1,6 @@
 # 工作台新手路径验收小结
 
-2026-12-18。结论是：新手现在可以不填配置、只点一次开始就生成执行包，也能在开始前看清要改哪些文件、样本为什么被移出、预算哪里不合法、多文件范围为什么会冲突；生成或建立运行状态还没返回时，连点只提交一次；修改本次实验参数时，也能逐项看清来源与叠加链，并与保存全局默认值分开。这个结论只覆盖隔离开发宿主里的界面和本地准备逻辑；真实宿主、真实 Agent、真实模型以及运行中的监控没有验收。
+2026-12-18。结论是：新手现在可以不填配置、只点一次开始就生成执行包，也能在开始前看清要改哪些文件、样本为什么被移出、预算哪里不合法、多文件范围为什么会冲突；生成或建立运行状态还没返回时，连点只提交一次；修改本次实验参数时，也能逐项看清来源与叠加链，并与保存全局默认值分开；在没有真实会话接口的默认半自动路径上，点「开始实验」后自动进入本次实验的监控，不用回列表找。这个结论只覆盖隔离开发宿主里的界面和本地准备逻辑；真实宿主、真实 Agent、真实模型以及运行中的监控没有验收。
 
 ## 交付了什么
 
@@ -13,43 +13,45 @@
 - `745e2974`：修复开始、建立运行状态和重试的重复提交窗口，并补一条慢请求连点单测；E08 的修复前后证据见 `artifacts/e08-*`。
 - `46201ba6`：逐项显示算法参数与预算的生效来源，说明注册默认、配方/全局策略与本次覆盖的顺序，并把「保存全局配置」作为独立动作写清；补两条客户端单测与插件 README，C09 的证据见 `artifacts/c09-*`。
 - `c615f5e6`：切换优化对象、范围、运行配方或搜索算法时，在对应卡片内逐项说明对象、可改方面、种子、配方、算法、样本与本次参数预算会怎样变；当前算法不支持新对象时改用可用算法并说明原因。补两条客户端单测，B04 的证据见 `artifacts/b04-*`。
+- `fa376f63`：首次启动和修复会话关联重试遇到 `E_NO_SESSION` 时，在把指令交给工作区后直接切到「实验监控」并选中本次实验；补两条客户端单测，E07 的证据见 `artifacts/e07-*`。没有修改真实会话接口，也没有把 E04 的 dev 文案不一致算作修好。
 
 交付按任务范围挑选了 RRSI 和 UX 修复相关文件。本地 main 上另有 300 余份知识与参考材料、项目记忆和运行状态快照，它们没有进入 fork；因此本地原测试树的完整树哈希不是交付哈希。交付后的代码文件与已验证版本一致。
 
 ## 实际点过的路径
 
-在 Chromium 1440×1000、中文界面、隔离 dev 宿主 `http://127.0.0.1:8781` 上走了三段核心脚本、两组重复提交探针和 C09 参数来源验收，均正常退出；B04 另用全新浏览器上下文走查对象、范围、配方与算法切换：
+在 Chromium 1440×1000、中文界面、隔离 dev 宿主 `http://127.0.0.1:8781` 上走了三段核心脚本、两组重复提交探针、C09 参数来源与 B04 变更说明验收，均正常退出；B04 与 E07 另用全新浏览器上下文走查：
 
-1. **第一次打开并开始**：首屏默认选中 Skills 的 5 个可改方面，推荐 3 条回归样本，范围预览显示 1 个文件 `skills/diagnose/SKILL.md · 21.4 KiB`。不填目标或名称，点一次「开始实验」，页面生成执行包并显示指令，仍停在新建页。没有启动真实 Agent。
+1. **第一次打开并开始（修复前走查，保留作为对照）**：首屏默认选中 Skills 的 5 个可改方面，推荐 3 条回归样本，范围预览显示 1 个文件 `skills/diagnose/SKILL.md · 21.4 KiB`。不填目标或名称，点一次「开始实验」，页面生成执行包并显示指令，当时仍停在新建页。没有启动真实 Agent；E07 修复后的同一默认路径见第 7 条。
 2. **看范围、改样本、试错预算**：鼠标和键盘都能开关类别；Tooling 预览列出 7 个文件、合计 89.1 KiB；部分选中时 Skills 显示半选。搜索、用途筛选、翻页、跨页保留已选数、清空都可用。清空样本后开始按钮仍可点，点击后收到后端校验提醒。预算填 `-1` 或 `2.5` 会就地指出错误并禁用开始/生成；恢复 `12` 后前端报错消失。
 3. **换算法冲突与样本角色**：多文件 Tooling 范围下切到 ReAPO，出现“只支持单文本候选”的冲突说明，开始/生成禁用，点击「改用 GEPA（支持多文件）」后恢复可用。直接切到 ReAPO 时，原先勾选的 3 条 regression 被移出，界面说明移出了 3 条以及新算法需要 train 角色，没有旧的后端错误提示。
 4. **慢请求与重复提交**：把生成执行包的请求延迟 5 秒后，真实鼠标双击「开始实验」只发出 1 次生成、1 次建立运行状态，只新建 1 个执行包。同一任务内连续触发 3 次点击在修复前会发出 3 次生成、3 次建立运行状态，导致 2 次 `state exists (use --overwrite)`；修复后同样只发出 1 次生成和 1 次建立运行状态，无报错。等待期间开始/生成按钮都已禁用。
 5. **单次参数来源与全局保存边界**：修复前算法参数没有来源文字，预算提示含混。修复后默认 `population=4` 展开为「算法注册默认 4 → 配方 gepa-default 4」，`target_runs=12` 来自配方；在本次实验把两项改为 2、3 后，逐项来源切为「本次实验覆盖」，`generate` 请求只带这两项 override，执行包磁盘与 experiment spec 生效值都是 2/3。全新浏览器上下文回到 4/12，对照包也是默认值。配置管理页实际加载 `sleuth.config.yaml`，有唯一独立「保存全局配置」按钮和影响范围说明；没有点击保存，全程全局配置与配方文件的 sha256、字节数、mtimeMs 不变。显式配方与注册默认的链在页面与单测中都核对；未选配方时叠加全局策略只由纯函数单测覆盖，没有真实 policy 值走浏览器。
 6. **选择变更逐项说明**：取消 Skills、只勾 Tooling、只勾一个 `diagnose.routing_hints`、直接切换优化对象时，对象/范围卡片内都会列出旧/新对象、范围增删的具体可改方面和数量、手工种子被清空，并在视口内停留可见。只勾 Tooling 不再改变算法、配方或已选样本；只勾一个 diagnose 子项时对象切回 skill，对象与范围的改变写在同一处。把本次 population 从 4 改为 2 后切到「不指定配方」，提示说明改用算法注册默认并叠加全局策略、本次覆盖清空，population 回到 4，样本不变；切回 gepa-default 再切 ReAPO，提示算法与配方旧新值、覆盖清空、移出 3 条样本和 train 角色要求。ReAPO 下再切到 Tooling 时改用 GEPA/gepa-default，说明不支持的原因、范围替换与种子清空。B04 的 30 项检查全部通过。
+7. **启动后直接进入本次实验的监控**：全新上下文在探索页点「开始实验」，dev 宿主默认半自动路径的 `run-session` 返回 `E_NO_SESSION`，客户端照旧把指令交给 dev 工作区，同时自动切到「实验监控」。运行选择框选中新创建的 `prep-703cb7e890d3`，页面显示其目标名与新运行记录，实际发出同一 prepId 的 `run-monitor`；右下 dev 输入框收到 4290 字符的完整指令。再回探索页用另一目标名启动，自动选中新的 `prep-f01f3fa44bca` 并再次进入监控；两次都没有 alert、console error/warning、pageerror 或 requestfailed。这里只验证了 dev 的 fallback，没有真实 DSH 会话或 Agent 执行；E04 的 dev 会话文案仍未修。E07 的 10 项检查全部通过。
 
-结果：默认路径必填项 0，点开始 1 次，手工重复输入 0；多文件冲突有同屏改用入口；预算错误不会带病提交；慢请求期间连点不重复提交；C09 的 30 项浏览器检查全部通过，单次覆盖不会带回新上下文或写回全局配置；B04 的 30 项浏览器检查全部通过，切换对象、范围、配方与算法时都会在对应卡片内说明变化。没有真实任务运行、真实监控或收益数字。
+结果：默认路径必填项 0，点开始 1 次，手工重复输入 0；多文件冲突有同屏改用入口；预算错误不会带病提交；慢请求期间连点不重复提交；C09 的 30 项浏览器检查全部通过，单次覆盖不会带回新上下文或写回全局配置；B04 的 30 项浏览器检查全部通过，切换对象、范围、配方与算法时都会在对应卡片内说明变化；E07 的 10 项浏览器检查全部通过，在 dev 默认半自动 fallback 上启动后直接选中本次实验监控。没有真实任务运行、真实监控进度或收益数字。
 
 ## 还有哪里不好用
 
 - **没有完成真实链路**：真实 DSH 宿主、真实 Runner/Judge 或模型、运行中的监控、归因闭环、正式验证都未验收；全自动仍明确标为暂未开放。执行包生成不等于运行成功。
-- **操作仍有几处会误导**：切换优化对象或类别仍会替换范围并清空手工种子，现在会逐项说明，但没有「保留原选择」的阻止分支；清空样本后「开始实验」仍可点，旧的后端错误在修正预算后仍会停留；生成执行包后没有一键进入监控或运行详情；提示里说已新建对话 Session，与 dev 替身的实际行为不一致。
+- **操作仍有几处会误导**：切换优化对象或类别仍会替换范围并清空手工种子，现在会逐项说明，但没有「保留原选择」的阻止分支；清空样本后「开始实验」仍可点，旧的后端错误在修正预算后仍会停留；单独点「生成执行包」仍留新建页，E07 修好的是点「开始实验」后的默认半自动 fallback 路径，没有独立的运行详情页；提示里说已新建对话 Session，与 dev 替身的实际行为不一致（E04 未修）。
 - **界面还不完整**：三层导航的跳转没有逐项验；目录树未实现；只有回归样本可推荐，当前样例池没有 eval/dev 正式用途样本；较长样本标题仍是内部或公开 issue 描述；若干高级字段仍是英文或只有通用帮助。
 - **测试缺口**：自动推荐、范围预览、预算、半选、冲突主要靠已有回归和浏览器走查，没有全部补成专项单元测试；重复提交目前只补了客户端守卫单测，多标签页、并发实例与真实宿主会话去重未验。干净工作区压力、低性能设备和真实数据量未验证。
 
-完整状态见 `acceptance-matrix.md`：144 个 ID 中 **26 PASS、16 FAIL、1 NOT IMPLEMENTED、8 BLOCKED、93 NOT RUN**。PASS 都限于表中写明的环境，不能读成 144 项或整个产品通过。细节和复现命令见 `ux-defects.md`。
+完整状态见 `acceptance-matrix.md`：144 个 ID 中 **27 PASS、15 FAIL、1 NOT IMPLEMENTED、8 BLOCKED、93 NOT RUN**。PASS 都限于表中写明的环境，不能读成 144 项或整个产品通过。细节和复现命令见 `ux-defects.md`。
 
 ## 跑了哪些测试
 
-以下在交付代码上执行。`c615f5e6` 只改浏览器客户端与客户端单测，未改宿主、Python 脚本或冒烟脚本；B04 浏览器脚本在修复后的同一工作树上运行，交付代码提交后重跑客户端、宿主与冒烟入口。C09 的浏览器检查与测试结果保留；更早在 `745e2974` 上完成的三段走查与重复提交探针结果也保留。
+以下在交付代码上执行。`fa376f63` 只改浏览器客户端与客户端单测，未改宿主、Python 脚本或冒烟脚本；E07 浏览器脚本在修复后的同一工作树上运行，代码提交后重跑客户端、宿主与冒烟入口。B04、C09 的浏览器检查与测试结果保留；更早在 `745e2974` 上完成的三段走查与重复提交探针结果也保留。
 
-- 浏览器走查脚本 `step1`–`step3`、`acceptance-step4.mjs`、`e08-unique-probe.mjs`、`c09-acceptance.mjs` 和 `b04-acceptance.mjs` 均退出码 0；C09 是 **30 checks passed / 0 failed**，B04 也是 **30 checks passed / 0 failed**，截图、状态 JSON、日志见 `artifacts/`。
-- 插件客户端：**76 pass / 0 fail**；宿主：**33 pass / 0 fail**（`c615f5e6` 上复跑，日志见 `artifacts/test-results/b04-client-test.txt`、`b04-host-test.txt`；C09 时的客户端 74 pass 日志仍保留在 `c09-client-test.txt`）。
-- 工作台冒烟入口：**120 passed / 0 failed**（经 `workbench-smoke-run.mjs` 准备临时 fixture，`c615f5e6` 上复跑，日志见 `artifacts/test-results/b04-smoke-test.txt`）。
+- 浏览器走查脚本 `step1`–`step3`、`acceptance-step4.mjs`、`e08-unique-probe.mjs`、`c09-acceptance.mjs`、`b04-acceptance.mjs` 和 `e07-acceptance.mjs` 均退出码 0；C09 是 **30 checks passed / 0 failed**，B04 也是 **30 checks passed / 0 failed**，E07 是 **10 passed / 0 failed**；截图、状态 JSON、日志见 `artifacts/`。
+- 插件客户端：**78 pass / 0 fail**；宿主：**33 pass / 0 fail**（`fa376f63` 上复跑，日志见 `artifacts/test-results/e07-client-test.txt`、`e07-host-test.txt`；B04 时的客户端 76 pass 日志仍保留在 `b04-client-test.txt`）。
+- 工作台冒烟入口：**120 passed / 0 failed**（经 `workbench-smoke-run.mjs` 准备临时 fixture，`fa376f63` 上复跑，日志见 `artifacts/test-results/e07-smoke-test.txt`；B04 时的日志仍保留在 `b04-smoke-test.txt`）。
 - Python 四个工作台相关套件：**214 tests OK**（Python 文件在 `e90e106c` 后未改，日志保留在 `artifacts/test-results/delivered-python-test.txt`）。
 - 这些都是不同粒度的检查，不能相加说成验收清单通过数。真实宿主、模型、线上监控验证为 0。
 
 ## 复验与工件
 
-在交付分支的 worktree 里启动 `node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --root D:\Record\wt-workbench-ux --port 8781`，浏览器打开 `http://127.0.0.1:8781`。自动化脚本在本机 `D:\Record\ux-playwright\acceptance-step1.mjs`、`step2.mjs`、`step3.mjs`、`acceptance-step4.mjs`、`e08-unique-probe.mjs`、`c09-probe.mjs` 与 `c09-acceptance.mjs`，运行时设置 `NODE_PATH=D:\Record\ux-playwright\node_modules`。`acceptance-step4.mjs` 会把 `generate` 请求延迟 5 秒后分别模拟鼠标双击和同任务三连点；`e08-unique-probe.mjs` 使用唯一包名复现修复前的并发建立状态失败；`c09-probe.mjs` 采集修复前参数与来源，`c09-acceptance.mjs` 用两个全新浏览器上下文核对本次覆盖、默认对照、执行包落盘与独立全局保存入口。C09 脚本未点击保存全局配置。
+在交付分支的 worktree 里启动 `node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --root D:\Record\wt-workbench-ux --port 8781`，浏览器打开 `http://127.0.0.1:8781`。自动化脚本在本机 `D:\Record\ux-playwright\acceptance-step1.mjs`、`step2.mjs`、`step3.mjs`、`acceptance-step4.mjs`、`e08-unique-probe.mjs`、`c09-probe.mjs`、`c09-acceptance.mjs`、`b04-acceptance.mjs` 与 `e07-acceptance.mjs`，运行时设置 `NODE_PATH=D:\Record\ux-playwright\node_modules`。`acceptance-step4.mjs` 会把 `generate` 请求延迟 5 秒后分别模拟鼠标双击和同任务三连点；`e08-unique-probe.mjs` 使用唯一包名复现修复前的并发建立状态失败；`c09-probe.mjs` 采集修复前参数与来源，`c09-acceptance.mjs` 用两个全新浏览器上下文核对本次覆盖、默认对照、执行包落盘与独立全局保存入口。C09 脚本未点击保存全局配置。`e07-acceptance.mjs` 用中文时间戳生成唯一目标名，两次启动都核对自动选中的 prepId、监控页面、run-monitor 与 dev 输入框指令；它不启动真实 Agent。
 
-截图和状态在 `artifacts/`；运行时控制台输出、测试日志和旧版对照截图（`artifacts/before/11-filter-test.jpg`）一并保留。较早的交付截图从 1440×1000 原始 PNG 转码为 1200×833 JPEG 以控制仓库体积；C09 的 7 张是 1440×1000、质量 50 的 JPEG，由本机原始 JPEG 转码以控制入库与上传体积。原始 PNG、C09 原始 JPEG、原始 Playwright trace 压缩包和录制数据留在本机验收目录，没有入库。E08 的 `e08-before-fix-triple-click.json` 与 `e08-after-fix-triple-click.json` 是唯一包名探针修复前后的实际输出，`e08-double-submit.json` 是修复后的双击/三连点对照。C09 的 7 张截图、`c09-acceptance.json`（30 项检查明细）和 `c09-acceptance.log` 在 `artifacts/c09-*`；修复前探针在 `artifacts/before/c09-probe.json` 与 `c09-probe.log`；交付代码上的客户端、宿主和冒烟日志在 `artifacts/test-results/c09-*.txt`。验收使用包名 `c09-override-20261218-140129` 与 `c09-control-20261218-140129`，只在隔离 worktree 的运行目录生成，不入库。截图没有做脱敏裁切，样本标题来自仓库已有公开样本；工件没有包含凭据或凭据日志。监控截图与收益图表没有做，也不以示意图代替。
+截图和状态在 `artifacts/`；运行时控制台输出、测试日志和旧版对照截图（`artifacts/before/11-filter-test.jpg`）一并保留。较早的交付截图从 1440×1000 原始 PNG 转码为 1200×833 JPEG 以控制仓库体积；C09 的 7 张是 1440×1000、质量 50 的 JPEG，由本机原始 JPEG 转码以控制入库与上传体积。原始 PNG、C09 原始 JPEG、原始 Playwright trace 压缩包和录制数据留在本机验收目录，没有入库。E08 的 `e08-before-fix-triple-click.json` 与 `e08-after-fix-triple-click.json` 是唯一包名探针修复前后的实际输出，`e08-double-submit.json` 是修复后的双击/三连点对照。C09 的 7 张截图、`c09-acceptance.json`（30 项检查明细）和 `c09-acceptance.log` 在 `artifacts/c09-*`；修复前探针在 `artifacts/before/c09-probe.json` 与 `c09-probe.log`；交付代码上的客户端、宿主和冒烟日志在 `artifacts/test-results/c09-*.txt`。验收使用包名 `c09-override-20261218-140129` 与 `c09-control-20261218-140129`，只在隔离 worktree 的运行目录生成，不入库。E07 的 `e07-01-monitor-direct.jpg` 与 `e07-02-second-launch.jpg` 是两次点击启动后直接进入所选实验监控的页面，`e07-acceptance.json` 与 `e07-acceptance.log` 记录 10 项检查全部通过，`e07-rpc.json` 与 dev 输入的原始长指令留在本机验收目录、不入库；对应交付日志在 `artifacts/test-results/e07-*.txt`。截图没有做脱敏裁切，样本标题来自仓库已有公开样本；工件没有包含凭据或凭据日志。监控截图只展示已进入实验、尚无真实运行的初始状态与 dev 指令替身，不是真实 Agent 运行画面；收益图表没有做，也不以示意图代替。
