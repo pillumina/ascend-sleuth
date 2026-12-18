@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-19）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -325,6 +325,34 @@
 证据：`artifacts/d05-acceptance.json`、`artifacts/d05-acceptance.log`、`d05-01-first-open.jpg`（首屏两级导航）、`d05-02-narrow-1280.jpg`（1280 宽）、`d05-03-config.jpg`（配置管理）、`d05-04-validation-flat.jpg`（新建验证直接展示）、`d05-05-records.jpg`（实验记录）、`d05-06-compare.jpg`（实验对比空记录）、`d05-07-analysis-no-subnav.jpg`（顶层分析无二级导航）；测试日志在 `artifacts/test-results/d05-client-test.txt`、`d05-host-test.txt`、`d05-workbench-smoke.txt`。
 
 **残余影响**：本次只验收导航层级与入口切换，未改业务内容、后端或真实执行。通过范围仅隔离 dev 宿主与复用的样例数据根（当时探索执行包 11 个、验证执行包与实验记录均为 0），对比与实验记录只验到空状态，不能证明有记录时的对比或详情、配置保存、生成执行包或真实运行。没有验证真实 DSH 宿主、Agent、模型、暗色、移动窄屏、放大缩放或完整键盘流程；1280×900 只是桌面窄视口。提案与交付、实验监控、资源页面内部已有的分区或折叠内容未改，不在本次通过范围。K08 仍为 FAIL，其余 FAIL/BLOCKED/NOT RUN 状态不变。
+
+### A06 修复 P1：中文术语、首次解释与高级范围公开名
+
+**用户操作**：首次打开实验台，先看页面用到的词；新建实验时展开高级范围逐个选可改方面；在算法、配方、验证、监控与资源视图之间切换，核对同一事物是否用同一个中文名、英文名词是否在第一次出现时解释。
+
+**预期**：默认用中文白话说明；Agent、Worker、rubric、seed、LOO 等英文名词第一次出现时给出含义；实验、候选、提案、验证、Trace、配方等词在各处一致；高级范围不再把 Region 内部编号和英文术语当主文案。真实样本标题、路径、ID、命令、评分值和后端错误原文不改写。
+
+**实际（修复前）**：提交 `e8305f80` 后，按钮和算法名已有中文，但首屏只有 5 个名词解释；高级范围直接显示 `diagnose.routing_hints` 等 Region 内部编号和英文说明；候选树、监控阶段、验证与提案入口仍夹有 Candidate Tree、eval、Summary、Proposal、Seed 等英文词。当时矩阵 A06 记为 FAIL，旧页面文本在 `D:\Record\ux-acceptance\a06-probe.txt`。
+
+**根因**：页面直接使用注册表里的范围编号、原始说明和内部枚举，公开名称只覆盖少量按钮；术语说明是零散提示，首次使用没有集中解释处。只改单个按钮会留下同一事物的中英文混用，也容易把后端需要识别原编号的实现细节一起暴露。
+
+**修复**：
+
+- `lib/client.js` 的 `GLOSSARY` 扩到 20 条，`Glossary()` 在主导航后、实验二级导航和主内容前默认展开，解释候选、提案、配方、Trace、基线、评分器、Token、PR、Pareto、LOO、Agent、Worker、rubric、seed、Region、样本角色、schema、CI 与 runner。它放在公共页面，第一次打开就能看到。
+- `REGION_PUBLIC` 为注册表 10 个可改方面提供中文公开名和白话说明。高级范围复选框的无障碍名称、可见正文和变更通知改用公开名；原始编号只保留在悬停标题与提交状态。未知范围仍回退到后端原值，不编造名称。
+- 算法、配方、目标与对象类型、PR 状态、配置字段、监控阶段和变更说明统一走公开映射，例如 `arm` 显示「执行当前算法臂」、`harness` 显示「智能体运行环境」、GEPA 显示「候选池与反思改进」。未知枚举或 fixture 文案原样保留；注册表编号、字段名和实际取值不因显示映射而改写。
+- 同步提案、PR、验证、样本、配置字段和资源页文案，并在 `test/client.test.mjs` 增加术语表默认展开与位置、10 个公开范围名与原值回退、算法/配方/对象/目标/PR 映射、监控阶段公开文字的断言；`test/workbench-smoke.mjs` 改为检查中文入口名与中文无障碍名称。
+
+**已验证**：隔离 dev 宿主 `http://127.0.0.1:8781` 与全新 Chromium 上下文（1440×1000，中文界面）下，`a06-d10-acceptance.mjs` 实跑 **11 passed / 0 failed**，console error、pageerror、失败请求与 HTTP 4xx/5xx 均为零。详细结果在 `artifacts/test-results/a06-d10-acceptance.json`，日志 `a06-d10-acceptance.log`，整页截图 `a06-d10-expanded.jpg`。
+
+- 页面实际渲染的术语表默认 `open`，位于主导航与主内容之间，可见且列出全部 20 条；其中包含 LOO、Agent、Worker、Region、seed、schema 等词条。
+- 实际点击「高级设置：逐个选择可改方面与额外路径」后出现 10 个可改方面，名称与说明全为中文；可见文字没有 `diagnose.*`、`knowledge.*`、`harness.*`、`tooling.*` 原始编号，也没有 Region、schema、triage、phase、evidence、rubric、grep、seed、judge 等英文术语。原始编号仍在每个复选框的悬停标题中。
+- 实际取消勾选「核验与证据检查」后，变更通知显示「修改范围由 5 个可改方面改为 4 个：移除 1 个（核验与证据检查）」，不含内部编号。随后点击「生成执行包」，在浏览器路由层截获客户端请求并阻止落盘；请求中的 `scopeRegions` 是 `diagnose.routing_hints`、`diagnose.trace_evidence`、`diagnose.source_usage`、`diagnose.knowledge_usage` 四个后端原编号，不含公开显示名，也不含已取消的编号。
+- 全页文本探针实跑 13 个默认或展开视图，`exit 0`；`artifacts/test-results/a06-d10-full-probe.log` 保存了主要英文词及出处。剩余英文主要是 GEPA、ReAPO、RRSI、SkillOpt 等算法名，术语表已解释的 Agent、Worker、Token、Trace、PR，配置键和原始标识 `gepa-default`、`target_runs`、`eventId`，以及真实样本标题、路径、命令与格式名。没有把样本标题或命令翻译成中文。
+
+本轮实跑 client **94 pass / 0 failed**、host **33 pass / 0 failed**、工作台冒烟 **120 passed / 0 failed**。日志为 `artifacts/test-results/d10-client-final.txt`、`d10-host.txt`、`d10-workbench-smoke.txt`。Python 文件未改，不重跑也不把上轮 214 项算作本轮结果。
+
+**限定与残余**：通过范围仅指隔离 dev 宿主与样例数据的默认或展开视图，以及上述可改方面交互、客户端请求载荷和自动化文案断言。没有逐一进入所有有真实数据的详情、错误、成功运行和历史记录状态，也没有验证真实 DSH 宿主、真实 Agent 或模型。生成请求是在浏览器路由层截获，未在本探针落盘；生成成功路径由冒烟测试覆盖。样本标题、路径、ID、哈希、命令、配置格式、后端原始报错和算法专名保留原样；评分指标 `case_hit`、判定方法 `paired_binary`、硬约束 `safety/fix/regression/test`、配置键和监控事件字段也作为真实值保留，只给所在字段中文标签，没有逐项翻译这些值，这是本条的保留边界。英文术语的首次解释依赖公共页面默认展开的术语表，若后续页面脱离公共页单独渲染，不能假定术语表仍存在。
 
 ## 尚未修复或未验收（残余）
 
