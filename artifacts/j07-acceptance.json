@@ -1,0 +1,579 @@
+{
+  "checkedAt": "2026-12-18T17:27:34.083Z",
+  "url": "http://127.0.0.1:8781",
+  "environment": "dev 替身宿主 8781；真实 React DOM、host/index.js 与 Python rsi_prep，不等于真实 DSH 宿主/Agent/模型",
+  "checks": [
+    {
+      "name": "空白新页有默认评估样本，开始/生成可用且没有样本错误",
+      "pass": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}] 样本=13934、16446、cpu-cache-miss"
+    },
+    {
+      "name": "全自动执行选项为不可用并明确标注暂未开放",
+      "pass": true,
+      "detail": "{\"exists\":true,\"disabled\":true,\"text\":\"全自动执行暂未开放\\n由后台执行器持续运行实验（暂未开放）\"}"
+    },
+    {
+      "name": "清空已选样本后立即出现一条就近的内联错误",
+      "pass": true,
+      "detail": "还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。"
+    },
+    {
+      "name": "样本错误位于样本角色区之后、高级算法设置之前，不是只在提交后的表单底部",
+      "pass": true,
+      "detail": "{\"cardTitle\":\"03 搜索与评估\",\"alertInsideSearchCard\":true,\"roleFieldCount\":1,\"afterLastRoleField\":true,\"beforeAdvanced\":true,\"alertTop\":870,\"lastRoleTop\":388,\"advancedTop\":960}"
+    },
+    {
+      "name": "错误只讲当前原因和下一步，没有旧的多条技术文案串接或英文尾",
+      "pass": true,
+      "detail": "[{\"role\":\"alert\",\"label\":\"样本未满足当前算法要求\",\"text\":\"还不能开始：请先补齐本次实验需要的样本。缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。\"}]"
+    },
+    {
+      "name": "无可用样本时开始与生成按钮都禁用",
+      "pass": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":true},{\"text\":\"生成执行包\",\"disabled\":true}]"
+    },
+    {
+      "name": "禁用状态下即使直接触发按钮事件也不调用 generate",
+      "pass": true,
+      "detail": "before=0 after=0"
+    },
+    {
+      "name": "重新勾选一条可用样本后内联错误自动消失，两个按钮恢复",
+      "pass": true,
+      "detail": "sample=13934 buttons=[{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}]"
+    },
+    {
+      "name": "真实后端错误探针前没有样本或预算预检阻挡",
+      "pass": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}]"
+    },
+    {
+      "name": "真实 rsi_prep 返回的中文错误已显示，且没有预算/样本内联错误混入",
+      "pass": true,
+      "detail": "[{\"role\":\"alert\",\"label\":\"\",\"text\":\"多文件范围不能只用手动单文本种子；请留空由固定基线自动建立 C0，或缩小到单文件范围\"}]"
+    },
+    {
+      "name": "修改草稿（清空种子）后旧的后端提交错误清除，不再驻留在已修复的草稿上",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "切到 ReAPO 后 regression 样本从可选项中移出",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "切到 ReAPO 后立即显示一条内联错误，说明训练与评估两个角色都缺",
+      "pass": true,
+      "detail": "还不能开始：请先补齐本次实验需要的样本。\n缺少「训练样本（train）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\n缺少「评估样本（eval）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。"
+    },
+    {
+      "name": "无可用样本时给出原因（样本池没有可用项）与下一步（先准备样本或改用 GEPA）",
+      "pass": true,
+      "detail": "还不能开始：请先补齐本次实验需要的样本。\n缺少「训练样本（train）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\n缺少「评估样本（eval）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。"
+    },
+    {
+      "name": "ReAPO 提示靠近样本区的变更说明仍保留：已移出不适用样本并要求 train",
+      "pass": true,
+      "detail": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB） 本次选择已改变搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。 还没有选样本 还没有选样本 已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB） 还没有选样本 还没有选样本"
+    },
+    {
+      "name": "ReAPO 切换后两个提交按钮禁用，页面提示没有可用样本",
+      "pass": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":true},{\"text\":\"生成执行包\",\"disabled\":true}]"
+    },
+    {
+      "name": "ReAPO 无可用样本时点击禁用按钮不提交，也没有旧错误/英文尾",
+      "pass": true,
+      "detail": "generate calls unchanged=true"
+    },
+    {
+      "name": "切回 GEPA 后有可用样本但未重新勾选，提示改为勾选下一步且仍禁用",
+      "pass": true,
+      "detail": "还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。"
+    },
+    {
+      "name": "切回 GEPA 后勾选一条可用样本，提示消失且开始按钮可用",
+      "pass": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}]"
+    },
+    {
+      "name": "慢请求前有可用样本且按钮就绪",
+      "pass": true
+    },
+    {
+      "name": "慢生成进行中按钮显示等待文案并禁用，不显示完成提示",
+      "pass": true,
+      "detail": "[{\"text\":\"正在启动…\",\"disabled\":true},{\"text\":\"正在生成…\",\"disabled\":true}]"
+    },
+    {
+      "name": "慢生成返回后出现完成反馈（执行包已生成与恢复入口），无错误提示",
+      "pass": true,
+      "detail": "[\"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\",\"已选 3 条（均为已启用的回归样本）\",\"执行包已生成：prep-fb9f6f50fe87（反馈状态验收一七九七六一四八五四零八三）\"]"
+    }
+  ],
+  "scenarios": {
+    "initial": {
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "sampleAlertText": "",
+      "sampleAlertCount": 0,
+      "checkedSamples": [
+        "13934",
+        "16446",
+        "cpu-cache-miss"
+      ],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": null,
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "cleared": {
+      "alerts": [
+        {
+          "role": "alert",
+          "label": "样本未满足当前算法要求",
+          "text": "还不能开始：请先补齐本次实验需要的样本。缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": true
+        },
+        {
+          "text": "生成执行包",
+          "disabled": true
+        }
+      ],
+      "sampleAlertText": "还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。",
+      "sampleAlertCount": 1,
+      "checkedSamples": [],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "还没有选样本"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "还没有选样本"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": {
+        "cardTitle": "03 搜索与评估",
+        "alertInsideSearchCard": true,
+        "roleFieldCount": 1,
+        "afterLastRoleField": true,
+        "beforeAdvanced": true,
+        "alertTop": 870,
+        "lastRoleTop": 388,
+        "advancedTop": 960
+      },
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "recovered": {
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "sampleAlertText": "",
+      "sampleAlertCount": 0,
+      "checkedSamples": [
+        "13934"
+      ],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 1 条（均为已启用的回归样本）"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 1 条（均为已启用的回归样本）"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": null,
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "realBackendError": {
+      "alerts": [
+        {
+          "role": "alert",
+          "label": "",
+          "text": "多文件范围不能只用手动单文本种子；请留空由固定基线自动建立 C0，或缩小到单文件范围"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "sampleAlertText": "",
+      "sampleAlertCount": 0,
+      "checkedSamples": [
+        "13934"
+      ],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "本次选择已改变修改范围由 5 个可改方面改为 7 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）。",
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 1 条（均为已启用的回归样本）"
+      ],
+      "sampleStateTexts": [
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 1 条（均为已启用的回归样本）"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": null,
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      },
+      "rpcActions": [
+        "mount",
+        "scope-preview",
+        "explore-state",
+        "scope-preview",
+        "generate"
+      ],
+      "newGenerateCalls": 1
+    },
+    "backendErrorCleared": {
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "sampleAlertText": "",
+      "sampleAlertCount": 0,
+      "checkedSamples": [
+        "13934"
+      ],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "本次选择已改变修改范围由 5 个可改方面改为 7 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）。",
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 1 条（均为已启用的回归样本）"
+      ],
+      "sampleStateTexts": [
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 1 条（均为已启用的回归样本）"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": null,
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "reapoSwitch": {
+      "initialChecked": [
+        "13934",
+        "16446",
+        "cpu-cache-miss"
+      ],
+      "alerts": [
+        {
+          "role": "alert",
+          "label": "样本未满足当前算法要求",
+          "text": "还不能开始：请先补齐本次实验需要的样本。缺少「训练样本（train）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。缺少「评估样本（eval）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": true
+        },
+        {
+          "text": "生成执行包",
+          "disabled": true
+        }
+      ],
+      "sampleAlertText": "还不能开始：请先补齐本次实验需要的样本。\n缺少「训练样本（train）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\n缺少「评估样本（eval）」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。",
+      "sampleAlertCount": 1,
+      "checkedSamples": [],
+      "visibleSampleIds": [],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "本次选择已改变搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。",
+        "还没有选样本",
+        "还没有选样本"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "还没有选样本",
+        "还没有选样本"
+      ],
+      "hasNoUsableSampleText": true,
+      "hasExperimentSpec": false,
+      "relative": {
+        "cardTitle": "03 搜索与评估",
+        "alertInsideSearchCard": true,
+        "roleFieldCount": 2,
+        "afterLastRoleField": true,
+        "beforeAdvanced": true,
+        "alertTop": 1716,
+        "lastRoleTop": 1458,
+        "advancedTop": 1824
+      },
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "backToGepa": {
+      "alerts": [
+        {
+          "role": "alert",
+          "label": "样本未满足当前算法要求",
+          "text": "还不能开始：请先补齐本次实验需要的样本。缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。"
+        }
+      ],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": true
+        },
+        {
+          "text": "生成执行包",
+          "disabled": true
+        }
+      ],
+      "sampleAlertText": "还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本（eval）」：请在下方「评估样本」样本区勾选至少一条可用样本。",
+      "sampleAlertCount": 1,
+      "checkedSamples": [],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "本次选择已改变搜索算法已从「ReAPO · 按失败反馈改写提示词」切为「GEPA · 候选池与反思改进」。 运行配方由「reapo-default」改为「gepa-default」。 生效参数与预算将按新算法和配方重新计算。",
+        "还没有选样本"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "还没有选样本"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": {
+        "cardTitle": "03 搜索与评估",
+        "alertInsideSearchCard": true,
+        "roleFieldCount": 1,
+        "afterLastRoleField": true,
+        "beforeAdvanced": true,
+        "alertTop": 688,
+        "lastRoleTop": 205,
+        "advancedTop": 778
+      },
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "busy": {
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "正在启动…",
+          "disabled": true
+        },
+        {
+          "text": "正在生成…",
+          "disabled": true
+        }
+      ],
+      "sampleAlertText": "",
+      "sampleAlertCount": 0,
+      "checkedSamples": [
+        "13934",
+        "16446",
+        "cpu-cache-miss"
+      ],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": null,
+      "generatedSummary": [],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      }
+    },
+    "done": {
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "sampleAlertText": "",
+      "sampleAlertCount": 0,
+      "checkedSamples": [
+        "13934",
+        "16446",
+        "cpu-cache-miss"
+      ],
+      "visibleSampleIds": [
+        "13934",
+        "16446",
+        "cpu-cache-miss",
+        "cpu-thread-switch",
+        "dispatch-batch-small",
+        "embedding-bwd-empty"
+      ],
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）",
+        "执行包已生成：prep-fb9f6f50fe87（反馈状态验收一七九七六一四八五四零八三）"
+      ],
+      "sampleStateTexts": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "hasNoUsableSampleText": false,
+      "hasExperimentSpec": false,
+      "relative": null,
+      "generatedSummary": [
+        "执行包与恢复操作"
+      ],
+      "automatic": {
+        "exists": true,
+        "disabled": true,
+        "text": "全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）"
+      },
+      "generateCalls": 1,
+      "notice": [
+        "执行包已生成：prep-fb9f6f50fe87（反馈状态验收一七九七六一四八五四零八三）"
+      ]
+    }
+  },
+  "logs": [],
+  "passed": 22,
+  "failed": 0,
+  "consoleClean": true
+}
