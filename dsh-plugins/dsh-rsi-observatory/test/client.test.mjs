@@ -849,13 +849,47 @@ test('算法和预算提示解释具体行为，未登记字段不显示空泛�
     rate: { label: '比例', description: id + '的用途', impact: '调整影响', example: '示例' },
   } }))
   for (const loop of loops) {
-    assert.equal(help('evolution.policy.experiment.loops.' + loop.id + '.params.rate', loops),
-      loop.id + '的用途\n示例\n调整影响')
+    const tip = help('evolution.policy.experiment.loops.' + loop.id + '.params.rate', loops)
+    assert.match(tip, /^是什么：比例（rate）。/)
+    assert.ok(tip.includes('作用：' + loop.id + '的用途'))
+    assert.ok(tip.includes('示例：示例') && tip.includes('修改影响：调整影响'))
+    assert.ok(tip.includes('默认：算法注册默认 未记录') && tip.includes('默认来源'))
   }
-  assert.match(help('budget.target_runs'), /一条样本/)
-  assert.match(help('budget.worker_calls'), /反思与合并/)
-  assert.match(help('budget.tokens'), /累计/)
+  assert.match(help('budget.target_runs'), /单位与取值：次[\s\S]*12 次[\s\S]*边界检查/)
+  assert.match(help('budget.worker_calls'), /GEPA、ReAPO、RRSI、SkillOpt[\s\S]*LOO 审计与基线对照[\s\S]*动作边界检查/)
+  assert.match(help('budget.tokens'), /SkillOpt、LOO 审计与基线对照当前不检查[\s\S]*不能中断在途请求[\s\S]*超过上限/)
   assert.equal(help('unknown.field'), '')
+})
+
+test('参数提示写出默认、单位、枚举逐项解释、示例与配方覆盖来源', () => {
+  const { plugin } = loadPlugin()
+  const { paramTip, paramDefaultText } = plugin.__test
+  const loop = {
+    id: 'gepa', params: { population: 4, seed: 0, select_stage: 'select.pareto', optimizer_model: 'm' },
+    paramHelp: {
+      population: { label: '候选池上限', description: '包含初始版本', unit: '个候选', example: '4', impact: '调大可增加尝试次数' },
+      seed: { label: '记录种子', description: '只作记录', unit: '整数', example: '0', impact: '当前不改选择' },
+      select_stage: { label: '选择节点', description: '决定哪些候选继续', unit: '枚举节点名', example: 'select.pareto', impact: '换节点改选择',
+        values: { 'select.best': '只留最优', 'select.pareto': '排除被全面压过的', 'select.none': '不继续选' } },
+      optimizer_model: { label: '优化模型', description: '交给 Worker 的模型名', unit: '模型名', example: 'qwen3', impact: '换模型改反馈', freeform: true },
+    },
+  }
+  const plain = paramTip(loop, 'population')
+  for (const text of ['是什么：候选池上限（population）。', '作用：包含初始版本', '单位与取值：个候选。',
+    '默认：算法注册默认 4。', '默认来源：算法注册默认；未选配方时再叠加全局策略，最后叠加本次实验覆盖。',
+    '示例：4', '修改影响：调大可增加尝试次数']) assert.ok(plain.includes(text), text)
+  const overridden = paramTip(loop, 'population', { id: 'gepa-default', params: { population: 2 } })
+  assert.ok(overridden.includes('配方：gepa-default 推荐 2，选中时叠加在注册默认之上。'))
+  const inherited = paramTip(loop, 'seed', { id: 'gepa-default', params: { population: 2 } })
+  assert.ok(inherited.includes('配方：gepa-default 未覆盖此项，沿用算法注册默认。'))
+  const stage = paramTip(loop, 'select_stage')
+  for (const [value, meaning] of Object.entries(loop.paramHelp.select_stage.values)) {
+    assert.ok(stage.includes('· ' + value + '：' + meaning), value)
+  }
+  assert.equal(paramDefaultText(null), 'null（不额外限制）')
+  assert.equal(paramDefaultText(''), '空串（由执行端选择）')
+  assert.equal(paramDefaultText(false), 'false（关闭）')
+  assert.equal(paramDefaultText(['control_flow', 'skill']), 'control_flow、skill')
 })
 
 test('真实引导与当前配置里每个可编辑叶、算法参数、配方和预算都有专属说明', () => {
@@ -881,6 +915,31 @@ test('真实引导与当前配置里每个可编辑叶、算法参数、配方�
   assert.ok(real.document && real.document.evolution && real.document.evolution.policy)
   const covered = t.configHelpCoverage(real, real.document)
   assert.equal(JSON.stringify(covered), '[]')
+  assert.equal(JSON.stringify(t.paramHelpCoverage(real)), '[]')
+  let checked = 0
+  for (const loop of real.loops) {
+    for (const key of Object.keys(loop.params || {})) {
+      checked += 1
+      const tip = t.paramTip(loop, key)
+      assert.ok(tip.includes('默认：') && tip.includes('单位与取值：') && tip.includes('示例：') && tip.includes('修改影响：'), loop.id + '.' + key)
+      assert.ok(!tip.includes('未登记') && !tip.includes('未记录'), loop.id + '.' + key)
+    }
+  }
+  assert.equal(checked, 40, '六个内置循环的实参全部生成提示')
+  // 引导数据是实参来源；刻意删掉单位、枚举解释、默认枚举项或自由文本标记时必须报告缺口。
+  const damaged = JSON.parse(JSON.stringify(real))
+  const gepa = damaged.loops.find((loop) => loop.id === 'gepa')
+  delete gepa.paramHelp.population.unit
+  gepa.paramHelp.select_stage.values['select.pareto'] = ''
+  gepa.params.select_stage = 'select.unknown'
+  const reapo = damaged.loops.find((loop) => loop.id === 'reapo')
+  reapo.paramHelp.optimizer_model.freeform = false
+  reapo.params.optimizer_model = 'qwen3'
+  const gaps = t.paramHelpCoverage(damaged)
+  for (const expected of ['paramHelp:gepa.population.unit', 'paramHelp:gepa.select_stage.values.select.pareto',
+    'paramHelp:gepa.select_stage.values.default', 'paramHelp:reapo.optimizer_model.values']) {
+    assert.ok(gaps.includes(expected), expected)
+  }
   // 审计器本身要能抓到没有专属说明的字段，不能恒为空。
   const missing = t.configHelpCoverage({ loops: [], recipes: [] }, { newField: 1 })
   assert.equal(JSON.stringify(missing), '["config:newField"]')
@@ -2599,6 +2658,112 @@ test('提示气泡按视口定位：贴边不出屏，靠近底部翻到上方',
   const low = tipPlacement({ left: 600, top: 740, width: 14, height: 14, bottom: 754 }, { width: 1200, height: 800 }, 300)
   assert.equal(low.above, true)
   assert.equal(low.top, 732)
+  const tallLow = tipPlacement({ left: 600, top: 740, width: 14, height: 14, bottom: 754 }, { width: 1200, height: 800 }, 300, 300)
+  assert.equal(tallLow.above, true)
+  assert.equal(tallLow.top, 732)
+  assert.equal(tallLow.maxHeight, 724)
+  const tallMiddle = tipPlacement({ left: 600, top: 300, width: 14, height: 14, bottom: 314 }, { width: 1200, height: 800 }, 300, 700)
+  assert.equal(tallMiddle.above, false, '上下都放不下时选空间更大的下方')
+  assert.equal(tallMiddle.maxHeight, 470)
+  const narrow = tipPlacement({ left: 30, top: 320, width: 14, height: 14, bottom: 334 }, { width: 320, height: 640 }, 320, 280)
+  assert.ok(narrow.left >= 8 && narrow.left + narrow.width <= 312, '窄窗气泡不出左右边界')
+  assert.ok(narrow.top + narrow.maxHeight <= 640 - 8, '最大高度给底部留出边距')
+  const lowerNarrow = tipPlacement({ left: 300, top: 450, width: 14, height: 14, bottom: 464 }, { width: 320, height: 640 }, 320, 280)
+  assert.equal(lowerNarrow.above, true, '下方空间不足时翻到上方')
+  assert.ok(lowerNarrow.top - lowerNarrow.maxHeight >= 8, '上方气泡高度不超过视口上边界')
+})
+
+test('提示按钮悬停或聚焦打开、点击固定、失焦不收起、Esc 与再次点击关闭', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const Tip = plugin.__test.Tip
+  const text = '是什么：候选池上限（population）。\n作用：包含初始版本。\n修改影响：调大可增加尝试次数。'
+  let tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.type, 'button')
+  assert.equal(tree.props.tabIndex, 0)
+  assert.equal(tree.props['aria-expanded'], false)
+  const rect = { left: 600, top: 300, width: 16, height: 16, bottom: 316 }
+  const node = { getBoundingClientRect: () => rect, contains: (target) => target === node }
+  let prevented = 0
+  const event = { currentTarget: node, key: 'Enter', preventDefault() { prevented += 1 }, stopPropagation() {} }
+  tree.props.onMouseEnter(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.props['aria-expanded'], true)
+  assert.ok(runtimeText(tree).includes('是什么：候选池上限') && runtimeText(tree).includes('修改影响：调大可增加尝试次数'))
+  tree.props.onMouseLeave(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.props['aria-expanded'], false, '未固定的悬停提示离开即收起')
+  tree.props.onFocus(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  tree.props.onClick(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.props['aria-expanded'], true)
+  assert.ok(JSON.stringify(tree).includes('rsi-tip-pop rsi-tip-pinned'))
+  assert.ok(runtimeText(tree).includes('是什么：候选池上限'))
+  tree.props.onBlur(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.props['aria-expanded'], true, '点击固定后失焦仍保留')
+  tree.props.onKeyDown({ ...event, key: 'Escape' })
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.props['aria-expanded'], false)
+  tree.props.onFocus(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  tree.props.onKeyDown(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.ok(prevented > 0 && tree.props['aria-expanded'], 'Enter 固定且不触发标签内默认动作')
+  tree.props.onKeyDown(event)
+  tree = await runtime.render(Tip, { text }, 2)
+  assert.equal(tree.props['aria-expanded'], false, '第二次 Enter 收起')
+  const loo = plugin.__test.budgetBoundaryText({ id: 'loo' })
+  assert.match(loo, /会检查：评估次数[\s\S]*Worker 调用、Token 累计 当前未实现检查[\s\S]*LOO 审计不支持目标分数/)
+  for (const id of ['skillopt', 'loo', 'baseline']) {
+    assert.match(plugin.__test.budgetBoundaryText({ id }), /当前算法会检查：[\s\S]*Token 累计 当前未实现检查/, id)
+  }
+  assert.ok(!plugin.__test.BUDGET_CHECKS.skill, '内置循环标识是 skillopt，未知简称不能套用其检查表')
+  assert.match(plugin.__test.budgetBoundaryText({ id: 'gepa' }), /会检查：评估次数、Worker 调用、Token 累计。/)
+  assert.match(plugin.__test.budgetBoundaryText({ id: 'custom' }), /不在内置检查表/)
+})
+
+test('点击固定提示在事件对象被清空后才执行状态更新仍保留气泡', () => {
+  let current = null
+  let initialized = false
+  const pending = []
+  const React = {
+    createElement(type, props, ...children) {
+      return { type, props: Object.assign({}, props || {}, children.length ? { children } : {}) }
+    },
+    useState(initial) {
+      if (!initialized) { current = initial; initialized = true }
+      return [current, (next) => pending.push(next)]
+    },
+    useEffect() {},
+  }
+  const flush = () => { while (pending.length) { const next = pending.shift(); current = typeof next === 'function' ? next(current) : next } }
+  const { plugin } = loadPlugin({}, React)
+  const Tip = plugin.__test.Tip
+  const text = '是什么：候选池上限（population）。\n作用：包含初始版本。\n修改影响：调大可增加尝试次数。'
+  const rect = { left: 600, top: 300, width: 16, height: 16, bottom: 316 }
+  const node = { getBoundingClientRect: () => rect, contains: (target) => target === node }
+  let tree = Tip({ text })
+  const hover = { currentTarget: node }
+  tree.props.onMouseEnter(hover)
+  flush()
+  tree = Tip({ text })
+  assert.equal(tree.props['aria-expanded'], true)
+  assert.ok(!JSON.stringify(tree).includes('rsi-tip-pinned'))
+  const click = { currentTarget: node, preventDefault() {}, stopPropagation() {} }
+  tree.props.onClick(click)
+  // React 派发结束后会把 SyntheticEvent.currentTarget 置空，状态更新函数再执行时不能再读它。
+  click.currentTarget = null
+  flush()
+  tree = Tip({ text })
+  assert.equal(tree.props['aria-expanded'], true)
+  assert.ok(JSON.stringify(tree).includes('rsi-tip-pop rsi-tip-pinned'), '点击后固定不依赖事件对象在更新时仍存活')
+  click.currentTarget = node
+  tree.props.onClick(click)
+  flush()
+  tree = Tip({ text })
+  assert.equal(tree.props['aria-expanded'], false, '再次点击关闭已固定提示')
 })
 
 test('关联归因下拉只放短名，选中后字段提示补回完整摘要', () => {
@@ -2773,6 +2938,14 @@ test('最长运行时间按分钟小时换算，空值不产生上限', async ()
   const unit = findRuntimeInput(tree, (node) => node.props['aria-label'] === '最长运行时间单位')
   assert.ok(input)
   assert.equal(unit.props.value, 'minutes')
+  for (const label of ['最多评估次数（target_runs）', '最多 Worker 调用（worker_calls）', '最多累计 Token（tokens）']) {
+    assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === label), label + ' 即使推荐为空也保留可编辑字段')
+  }
+  const budgetText = runtimeText(tree)
+  assert.ok(budgetText.includes('评估 未设置 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置'))
+  assert.ok(budgetText.includes('预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求'))
+  assert.ok(budgetText.includes('当前算法会检查：评估次数、Worker 调用、Token 累计。'))
+  assert.ok(budgetText.includes('来源：未设置上限；当前配方、全局策略和本次覆盖均未填写'))
 })
 
 test('探索实验按资产类别跨类别选择，算法与配方分层', async () => {
@@ -2803,7 +2976,8 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   assert.equal(findRuntimeInput(tree,
     (node) => node.props['aria-label'] === '选择修改范围 源码获取工具').props.checked, true)
   assert.ok(runtimeText(tree).includes('候选总数上限（population）'))
-  assert.ok(JSON.stringify(tree).includes('包含初始版本\\n调大可增加尝试次数'))
+  const renderedTree = JSON.stringify(tree)
+  assert.ok(renderedTree.includes('包含初始版本') && renderedTree.includes('调大可增加尝试次数'))
   const population = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === 'population')
   assert.equal(population().props.value, 4)
   population().props.onChange({ target: { value: '8' } })

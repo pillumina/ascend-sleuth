@@ -204,6 +204,23 @@ class LoopSpec:
                     continue
                 if not isinstance(info.get(key), str) or not info[key].strip():
                     raise LoopError(f"loop {self.id}: param_help.{name}.{key} must be non-empty text")
+            # 单位、枚举解释与自由文本标记是可选的；旧的自定义循环不填也合法。
+            if "unit" in info and (not isinstance(info["unit"], str) or not info["unit"].strip()):
+                raise LoopError(f"loop {self.id}: param_help.{name}.unit must be non-empty text")
+            if "freeform" in info and not isinstance(info["freeform"], bool):
+                raise LoopError(f"loop {self.id}: param_help.{name}.freeform must be boolean")
+            if "values" in info:
+                values = info["values"]
+                if not isinstance(values, dict) or not values:
+                    raise LoopError(f"loop {self.id}: param_help.{name}.values must be a non-empty object")
+                for value, meaning in values.items():
+                    if not isinstance(value, str) or not value.strip() or not isinstance(meaning, str) or not meaning.strip():
+                        raise LoopError(f"loop {self.id}: param_help.{name}.values must map non-empty names to explanations")
+                default = self.params[name]
+                if isinstance(default, str) and default not in values:
+                    raise LoopError(f"loop {self.id}: param_help.{name}.values does not explain default {default!r}")
+                if isinstance(default, list) and any(item not in values for item in default):
+                    raise LoopError(f"loop {self.id}: param_help.{name}.values does not explain every default item")
         if self.restore is not None and not callable(self.restore):
             raise LoopError(f"loop {self.id}: restore is not callable")
         if not isinstance(self.supports_files, bool):

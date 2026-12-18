@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from evolve.loops import (Budget, DecisionLog, LoopError, Snapshot,  # noqa: E402
                          get_loop, loop_ids, restore_loop, validate_action)
+from evolve.loops.registry import param_help_gaps  # noqa: E402
 from evolve.recipes import load_recipes  # noqa: E402
 from evolve.loops.baseline import BaselineLoop  # noqa: E402
 from evolve.loops.gepa import GepaSession  # noqa: E402
@@ -199,6 +200,51 @@ class RegistryTest(unittest.TestCase):
                          dict(spec.param_help, population={"label": "数量", "description": "用途"})):
             with self.assertRaisesRegex(LoopError, "gepa: .*param_help"):
                 replace(spec, param_help=help_map).validate()
+
+    def test_builtin_param_help_has_units_examples_and_enum_coverage(self):
+        total = 0
+        for loop_id in loop_ids():
+            spec = get_loop(loop_id).validate()
+            self.assertEqual(param_help_gaps(spec), [], loop_id)
+            for key, info in spec.param_help.items():
+                total += 1
+                self.assertTrue(info.get("unit"), f"{loop_id}.{key} unit")
+                self.assertTrue(info.get("example"), f"{loop_id}.{key} example")
+                if isinstance(spec.params[key], str) and spec.params[key]:
+                    if not info.get("freeform"):
+                        self.assertIn(spec.params[key], info.get("values", {}),
+                                      f"{loop_id}.{key} default explained")
+                if isinstance(spec.params[key], (list, tuple)):
+                    for item in spec.params[key]:
+                        self.assertIn(item, info.get("values", {}),
+                                      f"{loop_id}.{key} list default explained")
+        self.assertEqual(total, 40)
+        self.assertEqual(get_loop("reapo").param_help["optimizer_model"].get("freeform"), True)
+        self.assertEqual(len(get_loop("gepa").param_help["select_stage"]["values"]), 3)
+
+    def test_param_help_metadata_rejects_empty_or_unexplained_enum_values(self):
+        gepa = get_loop("gepa")
+        population = dict(gepa.param_help["population"])
+        for broken in (dict(population, unit=""), dict(population, unit="  "),
+                       dict(population, freeform="yes"), dict(population, values=[]),
+                       dict(population, values={}), dict(population, values={"4": " "}),
+                       dict(population, example="")):
+            with self.assertRaisesRegex(LoopError, "gepa: .*param_help"):
+                replace(gepa, param_help=dict(gepa.param_help, population=broken)).validate()
+        stage = dict(gepa.param_help["select_stage"])
+        with self.assertRaisesRegex(LoopError, "gepa: .*select_stage.*values"):
+            replace(gepa, param_help=dict(gepa.param_help, select_stage=dict(stage, values={
+                "select.best": "只留均分最高", "select.none": "不继续选",
+            }))).validate()
+        rrsi = get_loop("rrsi")
+        components = dict(rrsi.param_help["components"])
+        with self.assertRaisesRegex(LoopError, "rrsi: .*components.*values"):
+            replace(rrsi, param_help=dict(rrsi.param_help, components=dict(components, values={
+                "prompt": "只解释提示词",
+            }))).validate()
+        damaged = replace(gepa, param_help=dict(gepa.param_help, population=dict(population, unit="")))
+        self.assertIn("gepa.population.unit", param_help_gaps(damaged))
+
 
 
     def test_all_registered_loops_validate(self):

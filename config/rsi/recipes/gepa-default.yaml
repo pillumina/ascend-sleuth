@@ -8,7 +8,7 @@ roles:
 params:
   population: 4                # 候选池上限；小池子建议 2-4
   min_score: 0.0               # 低于等于该分数的样本进入失败反思
-  seed: 0                      # 打乱与选择的可复现种子
+  seed: 0                      # 仅记录，不参与 GEPA 的打乱或选择
   select_stage: select.pareto  # 候选选择节点
   propose_stage: propose.agent # 提案节点；定向批评改 propose.critique
 budget:

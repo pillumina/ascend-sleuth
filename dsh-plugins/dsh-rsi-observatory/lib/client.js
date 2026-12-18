@@ -412,11 +412,11 @@ window.__ModuleLoader__.load({
       'sync.mode': '是什么：知识库同步方式。\n作用：auto 允许联网 fetch，offline 只读本地。\n修改影响：改 offline 后同步与远端版本读数会停。',
       'id': '是什么：配方名，对应 config/rsi/recipes/<id>.yaml。\n作用：实验用它选算法与参数。\n修改影响：改名会让引用它的实验找不到配方。',
       'loop': '是什么：配方使用的搜索循环。\n作用：决定候选怎么产生与选择。\n修改影响：换循环后参数白名单与动作都变。',
-      'budget.target_runs': '是什么：最多目标评估执行次数（target_runs），单位是次。\n作用：搜索时评估一个版本的一条样本计 1 次，初始版本也计入。\n修改影响：调大能评估更多版本，调小更早停止；正整数。默认留空或使用算法/配方的推荐值（GEPA 默认配方为 12 次；不选配方且无覆盖时按 12 次），例如每个版本评 3 条样本，12 次最多完整评估 4 个版本，设为 100000 并不会保证结果更好。',
-      'budget.worker_calls': '是什么：最多 Worker 调用次数（worker_calls），单位是次。\n作用：限制优化用的 Worker 调用；GEPA 每生成一个新候选计 1 次，SkillOpt 的反思与合并分别计次，评估样本另计。\n修改影响：调大能生成或反思更多候选，调小更早停止；正整数。默认留空，沿用算法/配方推荐值；只有部分配方（如 ReAPO 默认 24 次）设上限，未设时不按 Worker 次数停。',
-      'budget.tokens': '是什么：最多累计 Token 用量（tokens），单位是 Token。\n作用：限制搜索累计记录的 Token 用量，设为 1000000 表示 100 万。\n修改影响：调大能跑更久、调小更早停止；正整数。默认留空，沿用算法/配方推荐值，注册配方当前未设 Token 上限即不按 Token 停；调用返回后才知道实际用量，最后一次可能超出上限。',
-      'params': '是什么：搜索循环的参数。\n作用：控制候选数量、改写轮次等。\n修改影响：参数越界会在生成执行包时被拒绝。',
-      'budget': '是什么：本次搜索的消耗上限。\n作用：达到上限后停止。\n修改影响：调大可能跑得更久，不保证结果更好。',
+      'budget.target_runs': '是什么：目标评估执行次数上限（target_runs）。\n作用：限制已记录的样本评估次数；每执行一条样本的一次目标评估记 1 次，初始版本、控制臂和候选评估都计入。\n单位与取值：次，正整数。\n默认：算法注册默认不设上限；留空时采用配方推荐值，再叠加全局策略；都没设置时循环兜底为 12 次。例如 gepa-default 推荐 12 次，RRSI 配方另有推荐值，以字段旁来源为准。\n示例：每个版本评 3 条样本，12 次最多完整评估 4 个版本；设为 100000 并不保证结果更好。\n修改影响：调大可评估更多版本，调小更早停止。它是派发下一动作前的边界检查，不中断已派发评估；当前部分算法会为未完成的一批样本预留次数，所以最后一两个动作可能因余量不足而提前停止。',
+      'budget.worker_calls': '是什么：优化 Worker 调用次数上限（worker_calls）。\n作用：GEPA、ReAPO、RRSI、SkillOpt 在优化动作前后检查并记账；GEPA 每生成一个新候选计 1 次，SkillOpt 的反思与合并分别计次，评估样本另计。LOO 审计与基线对照没有 Worker 动作。\n单位与取值：次，正整数；每次优化 Worker 动作计 1 次，不包含样本评估。\n默认：算法注册默认不设上限；留空时采用配方推荐值，再叠加全局策略；未设置或算法不检查时不按 Worker 次数停。例如 ReAPO 配方推荐 24 次。\n示例：GEPA 设为 2 表示最多生成 2 个候选提案动作，不包含这 2 个候选的样本评估。\n修改影响：调大可生成、反思或合并更多次，调小更早停止。它是动作边界检查：已派发的 Worker 调用会先返回，停止随后才生效。',
+      'budget.tokens': '是什么：累计 Token 用量上限（tokens）。\n作用：目前只有 GEPA、ReAPO、RRSI 检查并记录这项上限；SkillOpt、LOO 审计与基线对照当前不检查，填写或配方设置都不会按 Token 停止。\n单位与取值：Token 数，正整数；界面把 1000000 显示为 1M。\n默认：当前注册配方未设置 Token 上限；留空时采用配方推荐值，再叠加全局策略；都没有设置则不按 Token 停。\n示例：1000000 个 Token 就是 100 万 Token，界面会缩写为 1M。\n修改影响：在会检查的算法里，调大允许累计更多用量，调小更早停止。它是动作边界检查，已派发调用返回后才记账，不能中断在途请求；最后一次返回的用量可能让累计值超过上限。',
+      'params': '是什么：当前搜索循环的实参对象，例如 gepa 的 population、ReAPO 的 attempts。\n作用：控制候选数量、改写轮次、重试次数或启用组件；每项含义、取值、默认与影响见字段旁提示。\n修改影响：会先叠加在配方与全局策略上，再被本次实验覆盖；名称未知或值越界会在生成执行包时拒绝。',
+      'budget': '是什么：本次搜索的三项消耗上限对象，键为 target_runs、worker_calls、tokens。\n作用：在派发下一动作前检查对应算法的已记录用量，达到上限即给出相应停止原因；不是强平在途请求。\n默认：留空沿用配方的 budget 推荐值，再叠加全局策略，最后是本次「编辑配置」的覆盖。\n修改影响：调大可能运行更久，不保证结果更好；哪几项当前生效取决于算法，见预算区的口径说明。',
       'roles': '是什么：配方声明的样本角色。\n作用：实验按角色绑定样本。\n修改影响：改角色后旧样本绑定可能对不上。',
     }
 
@@ -444,8 +444,8 @@ window.__ModuleLoader__.load({
       scopeExclude: '是什么：从本次已授权范围中剔除的仓库内路径。\n作用：保留其余区间，但禁止候选修改这些文件或目录；每行一个相对仓库路径。\n修改影响：排除越多可改范围越小，候选触及被排除路径会被拒绝；留空不排除。例如：\nskills/diagnose/references/legacy.md',
       seed: '是什么：优化开始前的单文件文本，也就是 C0 初始版本。\n作用：搜索从这个版本出发；也可以从上方选择一个可用文件读入。\n修改影响：换种子会改变整条演进路径；留空时按固定 Git 基线自动建立 C0，手动填写仅用于单文件范围，支持多文件的算法应留空交给基线。',
       control: '是什么：是否在本次实验里额外加入一条未改动的基线对照臂。\n作用：开启后同时运行 baseline 控制臂，用同一批样本给出未改进版本的读数，便于与搜索候选比较。\n修改影响：开启会增加一次基线评估与对应消耗，但不改变搜索算法或参数；关闭则只跑当前算法。默认关闭。',
-      maxSeconds: '是什么：一次实验允许的最长运行时间。\n作用：从实验启动开始计时，覆盖全部搜索轮次；到时后不再派发新动作，正在执行的评估可能稍后才结束。\n修改影响：调大能运行更久，调小更早停止；留空不设时间上限，其他预算与目标分数仍然生效。单位由右侧下拉选分钟或小时，填正数，例如 30 分钟。',
-      targetScore: '是什么：可选的探索目标分数（0–1）。\n作用：一个候选完成整组评估后，最优均分达到或超过该值就停止搜索。设为 0.9 表示均分达到 0.9 即可，无需每条样本都达到。\n修改影响：调低更早停止，调高需要更高分；留空不按分数提前停止，默认留空，不是正式验证的通过结论。',
+      maxSeconds: '是什么：一次实验允许的最长运行时间（maxSeconds）。\n作用：从实验启动开始计时，覆盖全部搜索轮次；到时后不再派发新动作，正在执行的评估可能稍后才结束。\n单位与取值：正数，由右侧下拉选择分钟或小时，分别写入对应的秒数。\n默认：不设置，留空即不限时；它不是算法参数，配方与算法注册默认都不提供时长上限。\n示例：30 分钟适合短试跑；2 小时等于 7200 秒，适合多轮搜索。\n修改影响：调大可运行更久，调小更早停止；到时后只停止派发，不会中断正在执行的评估。留空不设时间上限，其他预算与目标分数仍然生效。',
+      targetScore: '是什么：可选的探索目标分数（targetScore）。\n作用：实验调度在派发下一动作前读取主搜索臂的最优均分；达到或超过该值就停止。\n单位与取值：0–1 的比例值，0.9 表示均分达到 0.9 即可，无需每条样本都达到。\n默认：不设置，默认留空，不按分数提前停止；它不是算法参数，配方与算法注册默认都不提供目标分数。\n示例：填 0.9；若主搜索臂的最优均分已达 0.9，下一次调度会停止。\n修改影响：调低更早停止，调高需要更高分；留空不按分数提前停止。这是探索提前停止阈值，不是正式验证的通过结论。LOO 审计不支持目标分数，设置后会在启动时被拒绝。',
     }
 
     // 遍历对象/数组叶路径，返回“路径 + 值”列表；空对象和数组也作为叶，交给说明表检查。
@@ -466,6 +466,37 @@ window.__ModuleLoader__.load({
       }
       if (key) result.push(key)
       return result
+    }
+
+    // 按注册表的实参逐项核对参数说明；缺口直接列到字段，便于维护时补齐。
+    function paramHelpCoverage(boot) {
+      const gaps = []
+      ;((boot || {}).loops || []).forEach(function (loop) {
+        const params = loop && loop.params && typeof loop.params === 'object' ? loop.params : {}
+        Object.keys(params).forEach(function (param) {
+          const info = (loop.paramHelp || {})[param] || {}
+          ;['label', 'description', 'impact', 'unit', 'example'].forEach(function (field) {
+            if (!asText(info[field])) gaps.push('paramHelp:' + loop.id + '.' + param + '.' + field)
+          })
+          const values = info.values && typeof info.values === 'object' && !Array.isArray(info.values)
+            ? info.values : null
+          if (values) {
+            Object.keys(values).forEach(function (value) {
+              if (!asText(values[value])) gaps.push('paramHelp:' + loop.id + '.' + param + '.values.' + value)
+            })
+            const defaultValue = params[param]
+            if (typeof defaultValue === 'string' && !Object.prototype.hasOwnProperty.call(values, defaultValue)) {
+              gaps.push('paramHelp:' + loop.id + '.' + param + '.values.default')
+            }
+            if (Array.isArray(defaultValue) && defaultValue.some(function (item) {
+              return !Object.prototype.hasOwnProperty.call(values, item)
+            })) gaps.push('paramHelp:' + loop.id + '.' + param + '.values.default')
+          } else if (typeof params[param] === 'string' && params[param] && info.freeform !== true) {
+            gaps.push('paramHelp:' + loop.id + '.' + param + '.values')
+          }
+        })
+      })
+      return gaps.sort()
     }
 
     // 审计所有当前真实可选项的专属提示覆盖；missing 为空表示枚举到的每一项都有说明。
@@ -508,12 +539,9 @@ window.__ModuleLoader__.load({
           const path = 'evolution.policy.experiment.loops.' + loop.id + '.params.' + param
           // 参数说明由注册表约束：label/description/impact 必填，页面顺序为描述、示例、影响。
           requireNonEmpty('param:' + loop.id + '.' + param, configHelp(path, loops))
-          const info = (loop.paramHelp || {})[param] || {}
-          if (!asText(info.label) || !asText(info.description) || !asText(info.impact)) {
-            missing.push('paramHelp:' + loop.id + '.' + param)
-          }
         })
       })
+      paramHelpCoverage(base).forEach(function (gap) { missing.push(gap) })
       ;(base.recipes || []).forEach(function (recipe) {
         if (!asText(recipe.description)) missing.push('recipe:' + recipe.id + '.description')
         if (!asText(recipe.use_when)) missing.push('recipe:' + recipe.id + '.use_when')
@@ -608,8 +636,10 @@ window.__ModuleLoader__.load({
 .rsi-empty{border:1px dashed var(--rsi-border);border-radius:9px;padding:18px;color:var(--rsi-muted);font-size:12px;line-height:1.6}
 .rsi-alert{border:1px solid color-mix(in srgb,var(--rsi-bad) 35%,transparent);background:color-mix(in srgb,var(--rsi-bad) 6%,transparent);color:var(--rsi-bad);border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.55;margin:8px 0}
 .rsi-old{border:1px solid var(--rsi-border);border-radius:8px;padding:8px 11px;font-size:11px;color:var(--rsi-muted);line-height:1.55;margin:4px 0 10px}
-.rsi-tip{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1px solid var(--rsi-border);align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--rsi-muted);cursor:help;position:relative;flex:none}
-.rsi-tip-pop{position:fixed;z-index:1000;pointer-events:none;white-space:pre-line;overflow-wrap:anywhere;background:#1f2937;color:#f9fafb;font-size:11px;font-weight:400;line-height:1.5;padding:7px 9px;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.rsi-tip{display:inline-flex;width:16px;height:16px;border-radius:50%;border:1px solid var(--rsi-border);align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--rsi-muted);cursor:help;position:relative;flex:none;background:transparent;padding:0;font-family:inherit}
+.rsi-tip:focus-visible{outline:2px solid var(--rsi-run);outline-offset:2px}
+.rsi-tip[aria-expanded="true"]{border-color:var(--rsi-run);color:var(--rsi-run)}
+.rsi-tip-pop{position:fixed;z-index:1000;pointer-events:auto;white-space:pre-line;overflow-wrap:anywhere;background:#1f2936;color:#f9fafb;font-size:12px;font-weight:400;line-height:1.55;text-align:left;padding:8px 10px;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.25);overflow-y:auto;box-sizing:border-box;cursor:text;user-select:text}
 .rsi-checks{display:grid;gap:2px;max-height:260px;overflow:auto;border:1px solid var(--rsi-border);border-radius:7px;padding:7px}
 .rsi-check{display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.45;cursor:pointer}
 .rsi-check input{margin-top:2px}
@@ -739,18 +769,27 @@ window.__ModuleLoader__.load({
     }
 
     // 提示框按视口定位：面板是滚动容器，绝对定位的气泡会被容器边缘裁掉。
-    function tipPlacement(rect, view, width) {
+    function tipPlacement(rect, view, width, height) {
       const box = rect || { left: 0, top: 0, width: 0, height: 0, bottom: 0 }
       const viewWidth = Math.max(240, Number(view && view.width) || 360)
       const viewHeight = Math.max(240, Number(view && view.height) || 640)
       const bubble = Math.max(160, Math.min(Number(width) || 300, viewWidth - 16))
       const center = box.left + (box.width || 0) / 2
-      const above = (box.bottom || 0) + 150 > viewHeight && (box.top || 0) > 150
+      const estimate = Math.max(0, Number(height) || 220)
+      const gap = 8
+      const belowTop = (box.bottom || 0) + gap
+      const belowSpace = Math.max(0, viewHeight - belowTop - gap)
+      const aboveBottom = (box.top || 0) - gap
+      const aboveSpace = Math.max(0, aboveBottom - gap)
+      const above = estimate <= belowSpace ? false
+        : estimate <= aboveSpace ? true : aboveSpace > belowSpace
+      const maxHeight = Math.max(0, above ? aboveSpace : belowSpace)
       return {
         width: bubble,
         left: Math.min(Math.max(8, center - bubble / 2), viewWidth - bubble - 8),
-        top: above ? (box.top || 0) - 8 : (box.bottom || 0) + 8,
+        top: above ? aboveBottom : Math.min(belowTop, viewHeight - gap),
         above: above,
+        maxHeight: maxHeight,
       }
     }
 
@@ -876,6 +915,38 @@ window.__ModuleLoader__.load({
       const hours = Math.floor(number / 3600)
       const minutes = Math.round((number % 3600) / 60)
       return hours + ' 小时' + (minutes ? ' ' + minutes + ' 分' : '')
+    }
+
+    // 每个内置循环实际检查哪些数值上限；仅登记已逐行核对的算法，未知算法不猜。
+    const BUDGET_CHECKS = {
+      gepa: ['target_runs', 'worker_calls', 'tokens'],
+      reapo: ['target_runs', 'worker_calls', 'tokens'],
+      rrsi: ['target_runs', 'worker_calls', 'tokens'],
+      skillopt: ['target_runs', 'worker_calls'],
+      loo: ['target_runs'],
+      baseline: ['target_runs'],
+    }
+    const BUDGET_CHECK_LABELS = {
+      target_runs: '评估次数', worker_calls: 'Worker 调用', tokens: 'Token 累计',
+    }
+
+    function budgetBoundaryText(loop) {
+      const id = loop && loop.id
+      const checked = BUDGET_CHECKS[id]
+      let scope
+      if (!checked) {
+        scope = '当前算法不在内置检查表里，是否检查各项额度取决于它的实现，请勿假定填了就会停。'
+      } else {
+        const ignored = ['worker_calls', 'tokens'].filter(function (key) { return !checked.includes(key) })
+        scope = '当前算法会检查：' + checked.map(function (key) { return BUDGET_CHECK_LABELS[key] }).join('、') + '。'
+          + (ignored.length ? ignored.map(function (key) { return BUDGET_CHECK_LABELS[key] }).join('、')
+            + ' 当前未实现检查，设置后不会按它停止。' : '')
+      }
+      return '预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。'
+        + '已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。'
+        + '部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。'
+        + scope
+        + '最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。'
     }
 
     function formatBytes(value) {
@@ -1053,9 +1124,45 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function paramTip(loop, key) {
+    function paramDefaultText(value) {
+      if (value === null) return 'null（不额外限制）'
+      if (value === undefined) return '未记录'
+      if (value === '') return '空串（由执行端选择）'
+      if (Array.isArray(value)) return value.length ? value.join('、') : '空列表 []'
+      if (typeof value === 'boolean') return value ? 'true（启用）' : 'false（关闭）'
+      return formatValue(value)
+    }
+
+    // 参数说明从注册表的实参、默认值、单位与枚举解释生成；配方只显示自己的推荐值。
+    function paramTip(loop, key, recipe) {
       const info = loop && loop.paramHelp && loop.paramHelp[key]
-      return info ? [info.description, info.example, info.impact].filter(Boolean).join('\n') : ''
+      if (!info) return ''
+      const lines = [
+        '是什么：' + (asText(info.label) || key) + '（' + key + '）。',
+        '作用：' + (asText(info.description) || '未登记'),
+        '单位与取值：' + (asText(info.unit) ? info.unit + '。' : '未登记。'),
+      ]
+      const baseDefault = loop.params && Object.prototype.hasOwnProperty.call(loop.params, key)
+        ? paramDefaultText(loop.params[key]) : '未记录'
+      lines.push('默认：算法注册默认 ' + baseDefault + '。')
+      if (recipe && recipe.id) {
+        const overridden = recipe.params && Object.prototype.hasOwnProperty.call(recipe.params, key)
+        lines.push(overridden
+          ? '配方：' + recipe.id + ' 推荐 ' + paramDefaultText(recipe.params[key]) + '，选中时叠加在注册默认之上。'
+          : '配方：' + recipe.id + ' 未覆盖此项，沿用算法注册默认。')
+      } else {
+        lines.push('默认来源：算法注册默认；未选配方时再叠加全局策略，最后叠加本次实验覆盖。')
+      }
+      const values = info.values && typeof info.values === 'object' && !Array.isArray(info.values) ? info.values : null
+      if (values && Object.keys(values).length) {
+        lines.push('枚举解释：')
+        Object.keys(values).forEach(function (value) {
+          lines.push('· ' + value + '：' + asText(values[value]))
+        })
+      }
+      if (asText(info.example)) lines.push('示例：' + info.example)
+      lines.push('修改影响：' + (asText(info.impact) || '未登记'))
+      return lines.join('\n')
     }
 
     function configHelp(path, loops) {
@@ -1493,33 +1600,98 @@ window.__ModuleLoader__.load({
 
     function Tip(props) {
       const text = asText(props && props.text)
-      const [spot, setSpot] = React.useState(null)
+      const [openState, setOpenState] = React.useState(null)
       if (!text) return null
-      function open(event) {
+      function place(event) {
         const node = event && event.currentTarget
-        if (!node || typeof node.getBoundingClientRect !== 'function') return
+        if (!node || typeof node.getBoundingClientRect !== 'function') return null
         const view = typeof window === 'undefined' ? null : { width: window.innerWidth, height: window.innerHeight }
-        setSpot(tipPlacement(node.getBoundingClientRect(), view, 300))
+        return { node: node, spot: tipPlacement(node.getBoundingClientRect(), view, 320, 240) }
       }
-      function close() { setSpot(null) }
-      React.useEffect(function () {
-        if (!spot || typeof window === 'undefined') return
-        window.addEventListener('scroll', close, true)
-        window.addEventListener('resize', close)
-        return function () {
-          window.removeEventListener('scroll', close, true)
-          window.removeEventListener('resize', close)
+      function show(event) {
+        const next = place(event)
+        if (!next) return
+        setOpenState(function (current) {
+          if (current && current.pinned) return current
+          return { node: next.node, spot: next.spot, pinned: false }
+        })
+      }
+      function hide() {
+        setOpenState(function (current) { return current && current.pinned ? current : null })
+      }
+      function toggle(event) {
+        if (event) {
+          event.preventDefault()
+          event.stopPropagation()
         }
-      }, [spot])
-      return h('span', {
-        className: 'rsi-tip', tabIndex: 0, role: 'img', 'data-tip': text,
-        'aria-label': '说明：' + text.replace(/\n/g, '；'),
-        onMouseEnter: open, onMouseLeave: close, onFocus: open, onBlur: close,
+        // React 事件处理结束后 currentTarget 会被清空；先取定位，再进入异步状态更新。
+        const next = place(event)
+        setOpenState(function (current) {
+          if (current && current.pinned) return null
+          return next ? { node: next.node, spot: next.spot, pinned: true } : current
+        })
+      }
+      function onKeyDown(event) {
+        if (!event) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          setOpenState(null)
+        } else if (event.key === 'Enter' || event.key === ' ') toggle(event)
+      }
+      React.useEffect(function () {
+        if (!openState || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+        function onEscape(event) {
+          if (event.key === 'Escape') setOpenState(null)
+        }
+        function onOutside(event) {
+          if (openState.pinned && openState.node && event.target && !openState.node.contains(event.target)) {
+            setOpenState(null)
+          }
+        }
+        function onScroll(event) {
+          const target = event && event.target
+          if (openState.node && target && (target === openState.node || openState.node.contains(target))) return
+          setOpenState(function (current) { return current && current.pinned ? current : null })
+        }
+        function onResize() { setOpenState(null) }
+        window.addEventListener('keydown', onEscape)
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('mousedown', onOutside)
+        }
+        window.addEventListener('scroll', onScroll, true)
+        window.addEventListener('resize', onResize)
+        return function () {
+          window.removeEventListener('keydown', onEscape)
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('mousedown', onOutside)
+          }
+          window.removeEventListener('scroll', onScroll, true)
+          window.removeEventListener('resize', onResize)
+        }
+      }, [openState])
+      const spot = openState ? openState.spot : null
+      return h('button', {
+        type: 'button', className: 'rsi-tip', tabIndex: 0, role: 'button', 'data-tip': text,
+        'aria-label': '参数说明：' + text.split('\n').slice(0, 2).join('；'),
+        'aria-expanded': Boolean(spot), 'aria-haspopup': 'dialog',
+        title: '悬停查看，点击固定；再点一下或按 Esc 关闭',
+        onClick: toggle, onKeyDown: onKeyDown,
+        onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide,
       }, '?', spot ? h('span', {
-        className: 'rsi-tip-pop', role: 'tooltip',
+        className: 'rsi-tip-pop' + (openState.pinned ? ' rsi-tip-pinned' : ''), role: 'dialog',
+        'aria-label': '参数说明正文',
         style: { left: spot.left + 'px', width: spot.width + 'px',
           top: spot.top + 'px',
+          maxHeight: spot.maxHeight + 'px',
           transform: spot.above ? 'translateY(-100%)' : 'none' },
+        onClick: function (event) { event.stopPropagation() },
+        onMouseEnter: function () {
+          if (openState.pinned) return
+          setOpenState(function (current) {
+            return current ? { node: current.node, spot: current.spot, pinned: true } : current
+          })
+        },
       }, text) : null)
     }
 
@@ -2859,15 +3031,19 @@ window.__ModuleLoader__.load({
       const maxSecondsValue = draft.maxSeconds === undefined || draft.maxSeconds === null
         || draft.maxSeconds === ''
         ? '' : Number((Number(draft.maxSeconds) / budgetUnitFactor).toFixed(2))
-      if (budget.target_runs) budgetParts.push('评估 ' + String(budget.target_runs) + ' 次')
-      if (budget.worker_calls) budgetParts.push('Worker ' + String(budget.worker_calls) + ' 次')
-      if (budget.tokens) budgetParts.push('Token ' + formatTokens(budget.tokens))
-      if (draft.maxSeconds) budgetParts.push('最长 ' + formatDuration(Number(draft.maxSeconds)))
+      budgetParts.push('评估 ' + (budget.target_runs ? String(budget.target_runs) + ' 次' : '未设置'))
+      budgetParts.push('Worker 调用 ' + (budget.worker_calls ? String(budget.worker_calls) + ' 次' : '未设置'))
+      budgetParts.push('累计 Token ' + (budget.tokens
+        ? String(budget.tokens) + ' 个（' + formatTokens(budget.tokens) + '）' : '未设置'))
+      budgetParts.push(draft.maxSeconds ? '最长 ' + formatDuration(Number(draft.maxSeconds)) : '最长运行时间未设置')
       if (draft.targetScore !== undefined && draft.targetScore !== '') {
         budgetParts.push('目标分数 ' + String(draft.targetScore))
+      } else {
+        budgetParts.push('目标分数未设置')
       }
-      const budgetSummary = budgetParts.length
-        ? budgetParts.join(' · ') : '预算来自算法配置与全局策略'
+      const budgetSummary = budgetParts.join(' · ')
+      const budgetBoundary = budgetBoundaryText(currentLoop)
+      const budgetKeys = Array.from(new Set(Object.keys(budget).concat(['target_runs', 'worker_calls', 'tokens'])))
       const previewFiles = (scopePreview && Array.isArray(scopePreview.files)) ? scopePreview.files : []
       const previewCount = previewFiles.length
       const previewBytes = previewFiles.reduce(function (sum, item) {
@@ -2900,6 +3076,8 @@ window.__ModuleLoader__.load({
         const score = Number(draft.targetScore)
         if (!Number.isFinite(score) || score < 0 || score > 1) {
           budgetErrors.push('探索目标分数必须在 0 到 1 之间；留空表示不按分数提前停止。')
+        } else if (currentLoop.id === 'loo') {
+          budgetErrors.push('LOO 审计不支持探索目标分数提前停止；请留空目标分数或换用支持目标分数的算法。')
         }
       }
       return h('div', null,
@@ -3130,7 +3308,7 @@ window.__ModuleLoader__.load({
                       h('div', { className: 'rsi-form-grid' }, Object.keys(params).map(function (key) {
                         const info = (currentLoop.paramHelp || {})[key]
                         return h(Field, { key: key, label: info ? info.label + '（' + key + '）' : key,
-                          tip: paramTip(currentLoop, key),
+                          tip: paramTip(currentLoop, key, selectedRecipe),
                           hint: configSourceText(paramDetails[key], Object.prototype.hasOwnProperty.call(overrides.params || {}, key)) },
                           h(ConfigValue, { value: params[key], label: key,
                             onChange: function (value) { updateOverride('params', key, value) } }))
@@ -3219,7 +3397,7 @@ window.__ModuleLoader__.load({
                     '实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。')),
                 h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '05 运行预算'),
-                  h('p', { className: 'rsi-hint' }, '达到预算上限或优化目标时停止。'),
+                  h('p', { className: 'rsi-hint' }, '下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。'),
                   h('div', { className: 'rsi-row' },
                     h('strong', null, budgetSummary),
                     h('details', null, h('summary', null, '编辑配置'),
@@ -3252,12 +3430,16 @@ window.__ModuleLoader__.load({
                           h('input', { className: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
                             value: draft.targetScore === undefined ? '' : draft.targetScore,
                             onChange: function (event) { update('targetScore', event.target.value) } })),
-                        Object.keys(budget).map(function (key) {
+                        budgetKeys.map(function (key) {
                           const label = budgetLabels[key] || ('预算 ' + key)
                           const integer = key === 'target_runs' || key === 'worker_calls' || key === 'tokens'
+                          const overridden = Object.prototype.hasOwnProperty.call(overrides.budget || {}, key)
+                          const sourceHint = budgetDetails[key] || overridden
+                            ? configSourceText(budgetDetails[key], overridden)
+                            : '来源：未设置上限；当前配方、全局策略和本次覆盖均未填写，填写正数即可为此项设置边界检查。'
                           return h(Field, { key: 'b-' + key, label: label,
                             tip: configHelp('budget.' + key, boot.loops),
-                            hint: configSourceText(budgetDetails[key], Object.prototype.hasOwnProperty.call(overrides.budget || {}, key))
+                            hint: sourceHint
                               + '；' + (integer ? '正整数；留空表示不覆盖推荐值。' : '正数；留空表示不覆盖推荐值。') },
                             h('input', {
                               className: 'rsi-input', type: 'number', min: integer ? 1 : 0.0001, step: integer ? 1 : 'any',
@@ -3268,7 +3450,8 @@ window.__ModuleLoader__.load({
                                 updateOverride('budget', key, value === '' ? '' : (Number.isFinite(number) ? number : value))
                               },
                             }))
-                        }))))),
+                        })))),
+                  h('p', { className: 'rsi-hint' }, budgetBoundary)),
                 h('div', { className: 'rsi-row', style: { justifyContent: 'space-between' } },
                   h('span', { className: 'rsi-hint' }, '启动后可在实验监控中查看进度，执行包自动保存。'),
                   h('div', { className: 'rsi-row' },
@@ -7277,7 +7460,8 @@ window.__ModuleLoader__.load({
       recipePublicDescription, recipePublicUseWhen, publicText,
       PR_STATE_LABEL, PR_REVIEW_LABEL, prStateLabel, prDraftLabel, prReviewLabel,
       LOOP_PUBLIC_LABEL, TARGET_LABEL, OBJECT_TYPE_LABEL, OBJECT_TYPE_USE,
-      configHelp, configLeafPaths, configHelpCoverage, loopChoiceTip, recipeChoiceTip,
+      configHelp, configLeafPaths, configHelpCoverage, paramHelpCoverage, paramTip, paramDefaultText,
+      budgetBoundaryText, BUDGET_CHECKS, loopChoiceTip, recipeChoiceTip,
       CONFIG_HELP, POLICY_HELP_ALIASES, VALIDATION_FIELD_TIPS, FORM_FIELD_TIPS,
       configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, sampleDraftCheck, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
