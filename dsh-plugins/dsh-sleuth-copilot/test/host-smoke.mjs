@@ -7,7 +7,7 @@
 
 import { exec, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,16 @@ import { fileURLToPath } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
 const REPO = join(ROOT, '..', '..')
+// 临时检出夹具目录：POSIX 走符号链接省一次拷贝；Windows 上建符号链接需要开发者模式
+// 或管理员权限（无权限抛 EPERM），直接复制目录。也避开 rmSync(SANDBOX) 在 Windows 上
+// 顺着目录链接删进检出的风险（见 scripts/panel_render_check.js 的注释）。
+function placeFixtureDir(src, dst) {
+  if (process.platform === 'win32') {
+    cpSync(src, dst, { recursive: true })
+  } else {
+    symlinkSync(src, dst, 'dir')
+  }
+}
 const TRACE_ID = '2026-09-08-copilot-smoke'
 const TRACE_FILE = TRACE_ID + '.yaml'
 // 自带一份最小 trace：CI 与 worktree 里都没有 traces/（运行时件、gitignored），
@@ -169,11 +179,11 @@ const TRACE3_FIXTURE = [
   '',
 ].join('\n')
 
-// ── 临时检出：scripts / knowledge / trace-status.yaml 走符号链接，traces 用自带夹具 ──
+// ── 临时检出：scripts / knowledge 链接（Windows 复制），trace-status.yaml 复制，traces 用自带夹具 ──
 const SANDBOX = mkdtempSync(join(tmpdir(), 'scp-host-'))
 mkdirSync(join(SANDBOX, 'traces'))
-symlinkSync(join(REPO, 'scripts'), join(SANDBOX, 'scripts'), 'dir')
-symlinkSync(join(REPO, 'knowledge'), join(SANDBOX, 'knowledge'), 'dir')
+placeFixtureDir(join(REPO, 'scripts'), join(SANDBOX, 'scripts'))
+placeFixtureDir(join(REPO, 'knowledge'), join(SANDBOX, 'knowledge'))
 copyFileSync(join(REPO, 'trace-status.yaml'), join(SANDBOX, 'trace-status.yaml'))
 writeFileSync(join(SANDBOX, 'traces', TRACE_FILE), TRACE_FIXTURE, 'utf8')
 writeFileSync(join(SANDBOX, 'traces', 'alt-smoke.md'), '# 诊断报告\n根因：夹具里的 vendor TopKV2 kernel。\n', 'utf8')
@@ -1201,9 +1211,21 @@ expect('报告：支持 traces/ 子目录', subReportValue && subReportValue.ok 
   && subReportValue.text.includes('子目录报告') && subReportValue.file === 'traces/exports/sub.report.md', JSON.stringify(subReportValue))
 const secretFile = join(SANDBOX, 'outside-secret.md')
 writeFileSync(secretFile, '不该被读到\n', 'utf8')
-symlinkSync(secretFile, join(TRACES, 'escape.md'))
+// Windows 上无开发者模式/管理员权限建不了文件符号链接，改用免管理员的目录 junction
+// 指向 traces/ 外的目录，同样验证 realpath 越界判据。
+let escapeReportFile
+if (process.platform !== 'win32') {
+  symlinkSync(secretFile, join(TRACES, 'escape.md'))
+  escapeReportFile = 'escape.md'
+} else {
+  const outsideDir = join(SANDBOX, 'outside-dir')
+  mkdirSync(outsideDir, { recursive: true })
+  writeFileSync(join(outsideDir, 'secret.md'), '不该被读到\n', 'utf8')
+  symlinkSync(outsideDir, join(TRACES, 'escape'), 'junction')
+  escapeReportFile = 'escape/secret.md'
+}
 const escapedReport = await readReport(rw, {
-  cwd: SANDBOX, tracesDir: TRACES, traceSessionId: TRACE_ID, reportFile: 'escape.md',
+  cwd: SANDBOX, tracesDir: TRACES, traceSessionId: TRACE_ID, reportFile: escapeReportFile,
 }, 'report-escape')
 const escapedValue = escapedReport.envelope.result.value
 expect('报告：符号链接越界被拒 E_SCHEMA', escapedValue && escapedValue.ok === false && escapedValue.code === 'E_SCHEMA', JSON.stringify(escapedValue))
@@ -1288,8 +1310,8 @@ writeFileSync(join(WT, '.git'), 'gitdir: ' + wtMeta + '\n')
 writeFileSync(join(wtMeta, 'commondir'), '../..\n')
 writeFileSync(join(wtMeta, 'gitdir'), join(WT, '.git') + '\n')
 writeFileSync(join(wtMeta, 'HEAD'), 'ref: refs/heads/main\n')
-symlinkSync(join(REPO, 'scripts'), join(WT, 'scripts'), 'dir')
-symlinkSync(join(REPO, 'knowledge'), join(WT, 'knowledge'), 'dir')
+placeFixtureDir(join(REPO, 'scripts'), join(WT, 'scripts'))
+placeFixtureDir(join(REPO, 'knowledge'), join(WT, 'knowledge'))
 copyFileSync(join(REPO, 'trace-status.yaml'), join(WT, 'trace-status.yaml'))
 const wtState = await request(rw, {
   type: 'client-request', rpcId: 'state-worktree', method: 'copilot-state',

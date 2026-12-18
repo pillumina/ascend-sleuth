@@ -17,7 +17,7 @@
 
 ## 3 条目
 
-R1–R6 与 N1–N2 是硬要求。机器检查（下称机检）覆盖的形态在 §5 表与 `scripts/check_test_portability.py` 头注里列全；每条「怎么判定」只写该条的主要判据与最常用的边界。要求句比判据宽的部分靠评审与 CI 实际运行兜底：`unit-tests-windows` 跑 Python 单测；插件 Node 测试里只有 trace-offload 的 `host-smoke`、`acceptance-experiment` 由 `plugin-smoke-windows` 在 Windows 上跑，其余插件测试靠评审兜底，已接入 CI 的只在 Linux 侧 `panel-checks` 上跑。R7 也是硬要求，但机器判不了，强度按原则十的三档标成约定（硬 / 需人工确认 / 约定）。
+R1–R6 与 N1–N3 是硬要求。机器检查（下称机检）覆盖的形态在 §5 表与 `scripts/check_test_portability.py` 头注里列全；每条「怎么判定」只写该条的主要判据与最常用的边界。要求句比判据宽的部分靠评审与 CI 实际运行兜底：`unit-tests-windows` 跑 Python 单测；插件 Node 测试里只有 trace-offload 的 `host-smoke`、`acceptance-experiment` 由 `plugin-smoke-windows` 在 Windows 上跑，其余插件测试靠评审兜底，已接入 CI 的只在 Linux 侧 `panel-checks` 上跑。R7 也是硬要求，但机器判不了，强度按原则十的三档标成约定（硬 / 需人工确认 / 约定）。
 
 编号一旦发布不重用；删掉的条目留号并标注已废弃。
 
@@ -108,6 +108,16 @@ R1–R6 与 N1–N2 是硬要求。机器检查（下称机检）覆盖的形态
 
 **正例**：`runPython([script])`，或 `execFileAsync(py.cmd, [script], { env: pythonEnv() })`。
 
+### N3 符号链接调用显式分平台或回落
+
+**要求**：`dsh-plugins/**/test/` 下的 `.mjs` / `.js` 测试不隐式依赖创建符号链接的权限。调用 `symlink`、`symlinkSync`（含 `fs.symlinkSync` 这类成员调用）时，必须放在 `if (process.platform ...) { ... }` 的平台分支里（Windows 侧改用免管理员的目录 junction、复制夹具或跳过并给出提示），或捕获失败回落到复制，或在行内写明豁免理由。
+
+**怎么判定**：检查器 N3 报出未被平台分支或行内豁免覆盖的 `symlink(` / `symlinkSync(` 调用。Windows 上无开发者模式或管理员权限时创建符号链接抛 `EPERM`，测试在 Linux/macOS 上通过但 Windows 上直接红。
+
+**反例**：`symlinkSync(join(REPO, 'scripts'), join(SANDBOX, 'scripts'), 'dir')`。
+
+**正例**：`if (process.platform === 'win32') { cpSync(src, dst, { recursive: true }) } else { symlinkSync(src, dst, 'dir') }`；或 `try { symlinkSync(src, dst, 'dir') } catch { cpSync(src, dst, { recursive: true }) }  // portability-check: allow 失败时回落到目录复制`。
+
 ## 4 有意保留的例外
 
 - 专测平台行为的用例可以只在一个平台跑，但必须带 skip 标记与具体理由。
@@ -118,7 +128,7 @@ R1–R6 与 N1–N2 是硬要求。机器检查（下称机检）覆盖的形态
 
 ## 5 哪几条能机检
 
-已进 CI：`scripts/check_test_portability.py`（job `test-portability`）只判 R1–R6 与 N1–N2 的下列形态。要求句比判据宽的部分靠评审、`unit-tests-windows`（Python 测试）与 `plugin-smoke-windows`（仅 trace-offload 的两条 Node 套件）。
+已进 CI：`scripts/check_test_portability.py`（job `test-portability`）只判 R1–R6 与 N1–N3 的下列形态。要求句比判据宽的部分靠评审、`unit-tests-windows`（Python 测试）与 `plugin-smoke-windows`（仅 trace-offload 的两条 Node 套件）。
 
 | 规则 | 检查器覆盖的形态 | 检查器不覆盖（靠评审与 Windows 单测） |
 |---|---|---|
@@ -130,14 +140,15 @@ R1–R6 与 N1–N2 是硬要求。机器检查（下称机检）覆盖的形态
 | R6 | 列出的平台专有模块导入与 `os.fork` / `os.symlink` / `os.chmod` 调用，未被 skip 装饰器或平台分支覆盖 | 其它平台专有调用（如 `os.geteuid()`）；`try/except ImportError` 降级与 monkeypatch 掉模块的写法；skip 条件方向写反（检查器只看装饰器名） |
 | N1 | 插件测试里调用 `execFile` / `execFileSync` / `spawn` / `spawnSync` 及其 `promisify(execFile)` 改名时，首参是解释器字面量或参数含 `.py` 字符串字面量，选项对象里没有 `env` 属性 | `env` 的值是否含两个 UTF-8 变量；`exec` / `execSync` 的整串命令；经变量拼的解释器或命令；经变量传入的选项对象（会按缺 env 报，需豁免） |
 | N2 | 同类调用的首参是 `python` / `python3` / `py` / `python.exe` 等解释器字面量 | 经变量传入的解释器；解构改名或从别的名字再导出的别名 |
+| N3 | 标识符是 `symlink` / `symlinkSync` 且后面紧跟 `(` 的调用，未被 `if (process.platform ...) { ... }` 平台分支（含 `else` 分支）或行内豁免覆盖 | 经变量改名、解构改名或封装进 helper 后的调用；不带花括号的单句分支；平台判断不来自 `process.platform` 的写法；`try`/`catch` 回落写法（按 §4 加豁免） |
 
-`tests/test_subprocess_encoding.py` 已在 `scripts/` 与 `tests/` 两面钉住 R2 的编码不变量；本检查器在 `tests/` 面补 R1、R3–R6（R2 与它重复覆盖）。`tests/test_check_test_portability.py` 用合成样例钉住 R1–R6 与 N1–N2 的判定和豁免。R7 不在机检范围。完整形态边界以检查器头注为准。
+`tests/test_subprocess_encoding.py` 已在 `scripts/` 与 `tests/` 两面钉住 R2 的编码不变量；本检查器在 `tests/` 面补 R1、R3–R6（R2 与它重复覆盖）。`tests/test_check_test_portability.py` 用合成样例钉住 R1–R6 与 N1–N3 的判定和豁免。R7 不在机检范围。完整形态边界以检查器头注为准。
 
 能写但没进：R7 的「网络用例必须带 skip」可以扫描模块里的 `urlopen`、`git clone` 调用，但用 monkeypatch 打桩网络调用的用例会被误报，未进 CI。
 
 只能人审：R7 全部；上表「检查器不覆盖」列；每条豁免的理由是否成立；skip 理由是否写对。
 
-CI 覆盖的平台是 Linux 与 Windows 两个。macOS 没有独立 job，R1–R7 与 N1–N2 在 macOS 上靠同一套规则与提交前实跑。
+CI 覆盖的平台是 Linux 与 Windows 两个。macOS 没有独立 job，R1–R7 与 N1–N3 在 macOS 上靠同一套规则与提交前实跑。
 
 ## 6 与相邻规范的关系
 
@@ -150,7 +161,7 @@ CI 覆盖的平台是 Linux 与 Windows 两个。macOS 没有独立 job，R1–R
 规范性引用：
 
 - `.github/workflows/kb-checks.yml`（`test-portability`、`unit-tests-windows`、`plugin-smoke-windows` 等 job）
-- `scripts/check_test_portability.py`（R1–R6 与 N1–N2 的判定实现）
+- `scripts/check_test_portability.py`（R1–R6 与 N1–N3 的判定实现）
 
 资料性引用：
 
