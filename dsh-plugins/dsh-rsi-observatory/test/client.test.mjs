@@ -1579,7 +1579,7 @@ test('Candidate 原文与生成入口传递固定来源，关联入口打开对�
   assert.deepEqual(calls.map(c => c.action), ['candidate-read', 'candidate-proposal'])
   for (const label of ['查看修改', '生成 Proposal', '查看已关联提案']) {
     const target = buttons.find(b => textOf(b).startsWith(label))
-    assert.ok(target.props.class.split(' ').includes('rsi-btn-sm'), label)
+  assert.ok(target.props.className.split(' ').includes('rsi-btn-sm'), label)
   }
   for (const call of calls) {
     assert.equal(call.payload.runId, 'EX/gepa')
@@ -1607,10 +1607,10 @@ test('搜索记录行的按钮用小号，且与记录名之间留出间距', ()
   const [row] = rows
   const line = row.children[0]
   assert.equal(line.type, 'div')
-  assert.equal(line.props.class, 'rsi-inline')
+  assert.equal(line.props.className, 'rsi-inline')
   const [label, button] = line.children
   assert.equal(label.type, 'strong')
-  assert.ok(button.props.class.split(' ').includes('rsi-btn-sm'))
+  assert.ok(button.props.className.split(' ').includes('rsi-btn-sm'))
 })
 
 test('Proposal 来源入口携带完整来源，人工与归因无需搜索 Candidate', () => {
@@ -2219,7 +2219,7 @@ test('提案一览只渲染当前页，翻页按钮带出页数', () => {
   function walk(node) {
     if (!node || typeof node !== 'object') return
     if (Array.isArray(node)) { node.forEach(walk); return }
-    if (node.props && node.props.class === 'rsi-proposal-block') rows.push(node)
+    if (node.props && node.props.className === 'rsi-proposal-block') rows.push(node)
     walk(node.children)
   }
   walk(tree)
@@ -2374,9 +2374,9 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   assert.ok(!runtimeText(tree).includes('Analyzers'))
-  assert.ok(runtimeText(tree).includes('工具脚本、分析器与数据处理逻辑'))
+  assert.ok(runtimeText(tree).includes('当前只登记了源码获取工具与源码目录；不包含全部分析器'))
   const tooling = findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择资产类别 Tooling')
+    (node) => node.props['aria-label'] === '选择资产类别 工具脚本（Tooling）')
   tooling.props.onChange({ target: { checked: true } })
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree,
@@ -2393,7 +2393,7 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   assert.equal(population().props.value, 4)
   const skills = findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择资产类别 Skills')
+    (node) => node.props['aria-label'] === '选择资产类别 诊断技能（Skills）')
   skills.props.onChange({ target: { checked: true } })
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree,
@@ -2421,4 +2421,51 @@ test('监控长时间无更新仍显示阶段，不变成状态未知', () => {
     stale: true, active: false, agentSession: { running: false, active: false },
     currentAction: { kind: 'evaluate' },
   })), 'unknown')
+})
+
+test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 regression', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const boot = Object.assign({}, BOOT, {
+    loops: BOOT.loops.map((loop) => Object.assign({}, loop, { fixedRoles: [] })).concat([
+      { id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'],
+        fixedRoles: ['train'], params: {}, description: '按失败反馈改写提示词' },
+    ]),
+    recipes: BOOT.recipes.concat([
+      { id: 'reapo-default', loop: 'reapo', description: 'ReAPO 默认配方', params: {} },
+    ]),
+    samples: BOOT.samples.concat([
+      { id: 'S-REG', purpose: 'regression', status: 'active', path: 'samples/S-REG.yaml', title: '回归样本' },
+    ]),
+  })
+  const prep = async (action) => {
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [], effective: { ok: true, params: {}, budget: { target_runs: 4 } } }
+    }
+    if (action === 'scope-preview') {
+      return { ok: true, revision: 'rev', count: 1, totalBytes: 10, files: [{ path: 'skills/diagnose/SKILL.md', bytes: 10 }] }
+    }
+    return { ok: true }
+  }
+  const props = { boot, prep, preps: [], list: { searches: [] }, source: {} }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL'), '评估用途样本仍可选')
+  assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), 'GEPA 可选回归样本')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-TEST'), null,
+    'test 用途样本不能进入搜索角色')
+  assert.ok(runtimeText(tree).includes('test 和 holdout 用途的样本不会列在搜索可选项中'))
+  toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL'), true)
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), true)
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG').props.checked, true)
+  const algorithm = findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法')
+  algorithm.props.onChange({ target: { value: 'reapo' } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), null,
+    '切换 ReAPO 后 regression 不再出现在可选项中')
+  assert.ok(runtimeText(tree).includes('已选 1 条'), '用途仍可用的已选样本保留在 eval 角色')
+  assert.ok(runtimeText(tree).includes('已从搜索角色移出 1 条不适用于新算法的样本'))
+  assert.ok(runtimeText(tree).includes('新算法要求 train 角色，请在对应样本区重新确认'))
+  assert.ok(runtimeText(tree).includes('此算法只从 train 角色取固定训练样本'))
 })

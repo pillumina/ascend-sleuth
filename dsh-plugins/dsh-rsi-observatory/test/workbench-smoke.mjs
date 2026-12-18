@@ -258,7 +258,7 @@ function findVersionButton(tree) {
   let last = null
   walk(tree, (node) => {
     if (node.$$el && node.type === 'button'
-      && String((node.props && node.props.class) || '').indexOf('rsi-tree-btn') >= 0) {
+      && String((node.props && node.props.className) || '').indexOf('rsi-tree-btn') >= 0) {
       last = node
     }
   })

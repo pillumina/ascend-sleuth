@@ -36,7 +36,7 @@ const PREP_ACTIONS = new Set([
   'scenario-files',
   'attribution-prepare',
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
-  'mount', 'explore-state',
+  'mount', 'explore-state', 'scope-preview',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
   'runs', 'run-monitor', 'run-start', 'run-control', 'run-session', 'run-session-bind',
   'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
@@ -52,7 +52,7 @@ const READ_PREP_ACTIONS = new Set([
   'candidate-read', 'proposal-candidate', 'proposal-compare', 'validation-read',
   'judge-preview',
   'proposal-prs', 'proposal-pr-defaults', 'proposal-pr-preview',
-  'mount', 'explore-state',
+  'mount', 'explore-state', 'scope-preview',
 ])
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PARETO_METRICS = new Set([

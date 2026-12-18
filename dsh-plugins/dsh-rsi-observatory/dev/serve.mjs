@@ -129,6 +129,11 @@ const server = http.createServer(async function (req, res) {
     res.end(readFileSync(path.join(pluginDir, 'lib', 'client.js')))
     return
   }
+  if (req.method === 'GET' && url.pathname === '/favicon.ico') {
+    res.writeHead(204)
+    res.end()
+    return
+  }
   if (route && url.pathname.startsWith(route.path)) {
     await route.handler(req, res)
     return
