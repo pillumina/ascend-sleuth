@@ -5117,8 +5117,8 @@ function clickWith(node, extra) {
 {
   const cases = [
     { rs: 'running', text: '报告生成中' },
-    { rs: 'ok', basis: 'v3', seq: 3, text: '报告 v3' },
-    { rs: 'stale', basis: 'v3', seq: 3, newer: 2, text: '报告 v3 · 之后新增 2 条' },
+    { rs: 'ok', basis: 'v3', seq: 3, text: '报告依据 v3' },
+    { rs: 'stale', basis: 'v3', seq: 3, newer: 2, text: '报告依据 v3 · 之后新增 2 条' },
     { rs: 'failed', err: 'model unavailable', text: '报告生成失败：model unavailable' },
   ]
   for (const c of cases) {
@@ -5166,10 +5166,24 @@ function clickWith(node, extra) {
   const rows = byClass(view, 'scp-dock-report')
   expect('报告入口：单独一行', rows.length === 1, view.text.slice(-400))
   const chips = byClass(view, 'scp-chips')[0]
-  expect('报告入口：不再占状态 chip 位', !chips || !nodeText(chips).includes('报告 v3'), chips ? nodeText(chips) : '')
+  expect('报告入口：不再占状态 chip 位', !chips || !nodeText(chips).includes('报告依据'), chips ? nodeText(chips) : '')
   const open = findButton(view, '打开报告 ›')
   expect('报告入口：有「打开报告」按钮', !!open)
   expect('报告入口：有侧栏时不带回退提示', !String((open && open.props.title) || '').includes('宿主未提供'), String(open && open.props.title))
+  expect('报告入口：按钮不带 scp-btn 类（避免全局 hover 覆盖成白底白字）',
+    String(open && open.props.className) === 'scp-dock-report-open', String(open && open.props.className))
+  const rootNode = view.nodes.find((node) => node.props && node.props['data-version'])
+  expect('报告入口：根节点不挂版本 title（按钮不再继承「诊断状态条」提示）',
+    !!rootNode && !rootNode.props.title, String(rootNode && rootNode.props.title))
+  expect('报告行：收紧为一行内联，不再有卡片外框与底色',
+    !cssRule('.scp-dock-report').includes('border-radius')
+      && !cssRule('.scp-dock-report').includes('background:')
+      && cssRule('.scp-dock-report').includes('padding:5px 2px 0'),
+    cssRule('.scp-dock-report'))
+  expect('报告行：按钮 hover 保留 accent 字色并换成 accent 轻底',
+    cssRule('.scp-dock-report-open:hover:not(:disabled)').includes('background:')
+      && cssRule('.scp-dock-report-open:hover:not(:disabled)').includes('color:var(--scp-accent)'),
+    cssRule('.scp-dock-report-open:hover:not(:disabled)'))
   click(open)
   await t.settle()
   expect('报告入口：走 sidebarRight.openResource', t.openedResources.length === 1, JSON.stringify(t.openedResources))
@@ -5206,7 +5220,7 @@ function clickWith(node, extra) {
     },
   })
   const view = t.view()
-  expect('报告入口：stale 在同一行标出新增', view.text.includes('报告 v3 · 之后新增 2 条'), view.text.slice(-300))
+  expect('报告入口：stale 在同一行标出新增', view.text.includes('报告依据 v3 · 之后新增 2 条'), view.text.slice(-300))
   expect('报告入口：stale 也能打开', !!findButton(view, '打开报告 ›'))
 }
 {
@@ -5234,11 +5248,30 @@ function clickWith(node, extra) {
   const t = await mount('closed', { sidebarRight: true })
   click(findToolbar(t.view()))
   const view = await t.settle()
+  const topReport = view.nodes.find((node) => node.type === 'button'
+    && String((node.props && node.props.className) || '').split(/\s+/).includes('scp-detail-report'))
+  expect('报告入口：详情顶部有「看报告」，不用滚到证据与沉淀',
+    !!topReport && nodeText(topReport) === '看报告', JSON.stringify(topReport && topReport.props))
+  expect('报告入口：顶部入口在证据与沉淀之前',
+    !!topReport && view.text.indexOf('看报告') < view.text.indexOf('证据与沉淀'), view.text.slice(0, 200))
+  expect('报告入口：顶部与证据段同名动作并存',
+    view.nodes.filter((node) => node.type === 'button' && nodeText(node) === '看报告').length === 2,
+    String(view.nodes.filter((node) => node.type === 'button' && nodeText(node) === '看报告').length))
   click(findButton(view, '看报告'))
   const after = await t.settle()
   expect('报告入口统一：工作台「看报告」走 sidebarRight', t.openedResources.length === 1, JSON.stringify(t.openedResources))
   expect('报告入口统一：打开后工作台收起', byClass(after, 'scp-pal').length === 0, after.text.slice(0, 120))
   expect('报告入口统一：没有另开回退宽视图弹层', t.rpcCalls.filter((c) => c.endpoint === 'copilot-report').length === 0)
+}
+{
+  // 没有报告的单不在首屏给空「看报告」按钮，证据段仍交代状态。
+  const t = await mount('recent')
+  click(findToolbar(t.view()))
+  const view = await t.settle()
+  const topReport = view.nodes.find((node) => node.type === 'button'
+    && String((node.props && node.props.className) || '').split(/\s+/).includes('scp-detail-report'))
+  expect('报告入口：没有报告时详情顶部不给「看报告」', !topReport)
+  expect('报告入口：没有报告时证据段仍保留看报告状态', view.text.includes('证据与沉淀'))
 }
 
 // ── 截图导出（SCP_HTML_OUT=<目录> 时启用）────────────────────────────────
@@ -5304,6 +5337,23 @@ if (process.env.SCP_HTML_OUT) {
     },
     'dock-collapsed': async () => {
       const t = await mount('recent', { prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} } })
+      await t.settle()
+      return t
+    },
+    'dock-report': async () => {
+      const t = await mount('recent', {
+        rowExtra: {
+          reportMode: 'full', reportStatus: 'ok', reportBasisVersion: 'v341', reportBasisSeq: 341,
+          reportFile: 'traces/' + ID + '.report.md',
+        },
+        sidebarRight: true,
+      })
+      await t.settle()
+      return t
+    },
+    'workbench-report': async () => {
+      const t = await mount('closed', { sidebarRight: true })
+      click(findToolbar(t.view()))
       await t.settle()
       return t
     },
