@@ -177,6 +177,14 @@ symlinkSync(join(REPO, 'knowledge'), join(SANDBOX, 'knowledge'), 'dir')
 copyFileSync(join(REPO, 'trace-status.yaml'), join(SANDBOX, 'trace-status.yaml'))
 writeFileSync(join(SANDBOX, 'traces', TRACE_FILE), TRACE_FIXTURE, 'utf8')
 writeFileSync(join(SANDBOX, 'traces', 'alt-smoke.md'), '# 诊断报告\n根因：夹具里的 vendor TopKV2 kernel。\n', 'utf8')
+// 证据文件夹具：文本、图片与二进制各一份，另加仓库根的相对路径证据。
+const EVIDENCE_DIR = join(SANDBOX, 'traces', 'evidence', TRACE_ID)
+mkdirSync(EVIDENCE_DIR, { recursive: true })
+writeFileSync(join(EVIDENCE_DIR, 'crash.log'), 'line 1\nline 2\nline 3\n', 'utf8')
+writeFileSync(join(EVIDENCE_DIR, 'evidence.txt'), 'evidence line 1\n', 'utf8')
+writeFileSync(join(EVIDENCE_DIR, 'shot.png'), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), 'binary')
+writeFileSync(join(EVIDENCE_DIR, 'blob.bin'), Buffer.from([0, 1, 2, 3, 255]))
+writeFileSync(join(SANDBOX, 'run.log'), 'root log\n', 'utf8')
 mkdirSync(join(SANDBOX, 'postmortems', 'inbox'), { recursive: true })
 // 沉淀队列要读 git（目标 commit / 知识库新鲜度）；临时检出建一个最小 commit。
 // 没有 git 的环境跳过沉淀端点断言，不把环境缺失算成代码失败。
@@ -706,6 +714,9 @@ expect('时间线：上游条目与来源', timelineValue && Array.isArray(timel
   && timelineValue.upstream[0].ref === '#13831'
   && timelineValue.upstream[0].source === 'commit'
   && timelineValue.upstreamTotal === 1, JSON.stringify(timelineValue && timelineValue.upstream))
+expect('时间线：证据预检状态（存在）', timelineValue && timelineValue.evidenceStatus
+  && timelineValue.evidenceStatus['traces/evidence/' + TRACE_ID + '/crash.log'] === 'ok'
+  && timelineValue.evidenceStatus['traces/evidence/' + TRACE_ID + '/evidence.txt'] === 'ok', JSON.stringify(timelineValue && timelineValue.evidenceStatus))
 expect('时间线：修订 changes 与原因', timelineValue && Array.isArray(timelineValue.revisions)
   && timelineValue.revisions[0].kind === 'fact_corrected'
   && timelineValue.revisions[0].changes[0].before.includes('自动恢复')
@@ -717,6 +728,51 @@ const timelineBad = await request(rw, {
   payload: { cwd: SANDBOX, tracesDir: TRACES, traceFile: '../x.yaml' },
 }, '/sleuth-copilot/copilot-timeline')
 expect('时间线：非法文件名被拒', timelineBad.envelope.result.value.ok === false && timelineBad.envelope.result.value.code === 'E_SCHEMA')
+// 证据预检：缺失与仓库外分别给 missing / outside。
+writeFileSync(join(TRACES, 'evidence-precheck.yaml'), [
+  'session_id: "evidence-precheck"',
+  'summary: "证据预检夹具"',
+  'incident_timeline:',
+  '  - id: inc-1',
+  '    what: "证据原件缺失"',
+  '    source: log',
+  '    evidence:',
+  '      files: ["traces/evidence/missing/nope.log", "../outside.log"]',
+  'trace: []',
+  '',
+].join('\n'), 'utf8')
+const precheckRead = await request(rw, {
+  type: 'client-request', rpcId: 'timeline-precheck', method: 'copilot-timeline',
+  payload: { cwd: SANDBOX, tracesDir: TRACES, traceFile: 'evidence-precheck.yaml' },
+}, '/sleuth-copilot/copilot-timeline')
+const precheckStatus = precheckRead.envelope && precheckRead.envelope.result && precheckRead.envelope.result.value && precheckRead.envelope.result.value.evidenceStatus
+expect('时间线：证据预检状态（缺失 / 仓库外）', !!precheckStatus
+  && precheckStatus['traces/evidence/missing/nope.log'] === 'missing'
+  && precheckStatus['../outside.log'] === 'outside', JSON.stringify(precheckStatus))
+// 证据打开前检查：存在 / 缺失 / 仓库外 / 图片 / 不支持类型 / 仓库根相对路径。
+const evidenceRpc = async (path, id) => {
+  const res = await request(rw, {
+    type: 'client-request', rpcId: id, method: 'copilot-evidence',
+    payload: { cwd: SANDBOX, tracesDir: TRACES, path },
+  }, '/sleuth-copilot/copilot-evidence')
+  return res.envelope && res.envelope.result && res.envelope.result.value
+}
+const evText = await evidenceRpc('traces/evidence/' + TRACE_ID + '/crash.log', 'evidence-1')
+expect('证据检查：文本存在并给出绝对路径', evText && evText.ok === true && evText.exists === true
+  && evText.kind === 'text' && evText.absPath === realpathSync(join(EVIDENCE_DIR, 'crash.log')), JSON.stringify(evText))
+const evImage = await evidenceRpc('traces/evidence/' + TRACE_ID + '/shot.png', 'evidence-2')
+expect('证据检查：图片按 image 返回', evImage && evImage.exists === true && evImage.kind === 'image', JSON.stringify(evImage))
+const evBlob = await evidenceRpc('traces/evidence/' + TRACE_ID + '/blob.bin', 'evidence-3')
+expect('证据检查：二进制不可预览', evBlob && evBlob.exists === true && evBlob.kind === 'unsupported', JSON.stringify(evBlob))
+const evRoot = await evidenceRpc('run.log', 'evidence-4')
+expect('证据检查：仓库根相对路径', evRoot && evRoot.exists === true && evRoot.kind === 'text'
+  && evRoot.absPath === realpathSync(join(SANDBOX, 'run.log')), JSON.stringify(evRoot))
+const evMissing = await evidenceRpc('traces/evidence/' + TRACE_ID + '/nope.log', 'evidence-5')
+expect('证据检查：不存在的文件给 missing', evMissing && evMissing.exists === false && evMissing.reason === 'missing', JSON.stringify(evMissing))
+const evOutside = await evidenceRpc('../outside.log', 'evidence-6')
+expect('证据检查：仓库外相对路径给 outside', evOutside && evOutside.exists === false && evOutside.reason === 'outside', JSON.stringify(evOutside))
+const evAbs = await evidenceRpc('/etc/hosts', 'evidence-7')
+expect('证据检查：绝对路径给 outside', evAbs && evAbs.exists === false && evAbs.reason === 'outside', JSON.stringify(evAbs))
 // 详情按需取时只解析目标文件：目标坏了按 E_PARSE / E_LOAD 单给，兄弟文件坏了不参与解析。
 writeFileSync(join(TRACES, 'broken-target.yaml'), 'session_id: [unclosed\n', 'utf8')
 const brokenTarget = await request(rw, {

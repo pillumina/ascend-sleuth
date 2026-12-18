@@ -709,6 +709,21 @@
         if (how === 'sidebar') flash(tr('hint.reportOpen'))
       }
 
+      // 证据片主点击：收起工作台后在右侧栏打开；回落时复制「路径[:行号]」并写出原因。
+      // 打开成功不另给提示：工作台收起与右侧栏出现文件本身就是反馈。
+      function openEvidence(target, filePath, line) {
+        const ref = line ? String(filePath) + ':' + line : String(filePath)
+        openEvidenceInSidebar(target, filePath, line).then((result) => {
+          if (result === 'sidebar') {
+            setPaletteOpen(false)
+            return
+          }
+          copyToClipboard(ref).then((ok) => flash(ok
+            ? tr('hint.evidenceFallback', { reason: tr('evidence.reason.' + result) })
+            : tr('hint.copyFailed')))
+        })
+      }
+
       function undoClose(target) {
         if (!target || undoBusy) return
         setUndoBusy(true)

@@ -117,13 +117,77 @@ def _change_value(value) -> str:
     return _short(value, CHANGE_LIMIT)
 
 
-def _timeline_layers(doc: dict) -> dict:
+def _evidence_rel(path) -> str:
+    """证据路径归一成仓库内相对路径；绝对路径与含 `..` 的路径返回空串（按仓库外算）。"""
+    text = _one_line(path).replace("\\", "/")
+    if not text or text.startswith("/") or (len(text) > 1 and text[1] == ":"):
+        return ""
+    parts = [part for part in text.split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts):
+        return ""
+    return "/".join(parts)
+
+
+def _evidence_status(path, root, traces) -> str:
+    """证据路径在加载时预检：`ok` / `missing` / `outside`。
+
+    `traces/...` 映射到解析出的 traces 目录（worktree 会话落到主检出那一份），
+    其余相对路径落在仓库根；解析后必须仍在对应目录内。
+    """
+    rel = _evidence_rel(path)
+    if not rel or root is None:
+        return "outside"
+    try:
+        if rel.startswith("traces/"):
+            if traces is None:
+                return "missing"
+            base = Path(traces).resolve()
+            target = (base / rel[len("traces/"):]).resolve()
+        else:
+            base = Path(root).resolve()
+            target = (base / rel).resolve()
+        if target != base and base not in target.parents:
+            return "outside"
+        return "ok" if target.is_file() else "missing"
+    except OSError:
+        return "missing"
+
+
+def _evidence_paths(doc: dict) -> list:
+    """面板四处证据入口引用到的全部路径（现场 / 故障过程 / 上游 / 证据与沉淀块）。"""
+    paths = []
+
+    def add(value):
+        text = _one_line(value)
+        if text and text not in paths:
+            paths.append(text)
+
+    for entry in _as_list(doc.get("incident_timeline")):
+        if isinstance(entry, dict):
+            for value in _as_list(_as_dict(entry.get("evidence")).get("files")):
+                add(value)
+    for node in _as_list(_as_dict(doc.get("failure_process")).get("nodes")):
+        if isinstance(node, dict):
+            add(_as_dict(node.get("evidence")).get("file"))
+    for entry in _as_list(doc.get("upstream_timeline")):
+        if isinstance(entry, dict):
+            for value in _as_list(_as_dict(entry.get("evidence")).get("files")):
+                add(value)
+    for entry in _as_list(doc.get("trace")):
+        if isinstance(entry, dict) and str(entry.get("role") or "") == "user":
+            for value in _as_list(_as_dict(entry.get("evidence")).get("files")):
+                add(value)
+    return paths
+
+
+def _timeline_layers(doc: dict, root=None, traces=None) -> dict:
     """面板详情用的三段时间线 + 修订记录：现场 / 日志过程 / 上游查证 / 修订。
 
     只搬 trace 里已有的字段，不推断、不回填。`None` 与缺键都按「未记录」给 `null`
     （旧单）；只有 `[]` 才是「查过但为空」。`revisions` 恒为列表。
     每层另给 `*Total`（截断前的条数），面板段头用总数并写明「显示前 N 条」，
-    不把截断藏起来。
+    不把截断藏起来。`evidenceStatus` 按路径给出预检结果：`ok` / `missing` / `outside`，
+    面板据此把缺失的证据片置灰；打开时 Host 仍会再查一次。
     """
     incident = None
     incident_total = 0
@@ -253,10 +317,14 @@ def _timeline_layers(doc: dict) -> dict:
         "upstreamTotal": upstream_total,
         "revisions": revisions,
         "revisionsTotal": revision_total,
+        "evidenceStatus": {
+            path: _evidence_status(path, root, traces)
+            for path in _evidence_paths(doc)
+        },
     }
 
 
-def _timeline(doc: dict) -> dict:
+def _timeline(doc: dict, root=None, traces=None) -> dict:
     """单条 trace 的步骤时间线与三段时间线 + 修订记录：只摘录已有内容，不重排、不推断。"""
     entries = []
     for entry in _as_list(doc.get("trace")):
@@ -287,7 +355,7 @@ def _timeline(doc: dict) -> dict:
         "updatedAt": _short(doc.get("updated_at"), 40),
         "timeline": entries,
     }
-    payload.update(_timeline_layers(doc))
+    payload.update(_timeline_layers(doc, root=root, traces=traces))
     return payload
 
 
@@ -569,7 +637,7 @@ def main(argv=None) -> int:
             return _fail("E_PARSE", "轨迹文件解析失败：" + str(exc))
         if not doc:
             return _fail("E_PARSE", "轨迹文件没有可读的事件：" + name)
-        return _ok(_timeline(doc))
+        return _ok(_timeline(doc, root=root, traces=traces))
 
     caps = {
         "canWrite": bool(args.can_write),

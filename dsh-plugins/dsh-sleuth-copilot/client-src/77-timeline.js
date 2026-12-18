@@ -30,6 +30,46 @@
         })
       })
 
+      // 证据片：主片点击在右侧栏打开（悬停写「在右侧打开 路径[:行号]」），旁边常驻小复制图标；
+      // Host 在时间线加载时预检过存在性，缺失 / 仓库外的片置灰并标「文件缺失」，点击仍会再查一次。
+      const evidenceStatus = layerData && layerData.evidenceStatus ? layerData.evidenceStatus : {}
+      function evidenceMissingFor(filePath) {
+        const status = evidenceStatus[filePath]
+        return status === 'missing' || status === 'outside'
+      }
+      function evidenceCopyButton(ref, key) {
+        return h('button', {
+          key: key,
+          type: 'button',
+          className: 'scp-evidence-copy',
+          title: tr('action.copyPath'),
+          'aria-label': tr('action.copyPath'),
+          onClick: (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+            copyAndFlash(ref)
+          },
+        }, h(IconCopy))
+      }
+      function evidenceNodes(filePath, line, keyPrefix) {
+        const ref = line ? String(filePath) + ':' + line : String(filePath)
+        const missing = evidenceMissingFor(filePath)
+        const nodes = [
+          h('button', {
+            key: keyPrefix + '-open',
+            type: 'button',
+            className: 'scp-link',
+            'data-missing': missing ? 'true' : 'false',
+            title: missing ? tr('evidence.missingTitle', { path: ref }) : tr('evidence.openTitle', { path: ref }),
+            onClick: () => openEvidence(row, filePath, line),
+          }, fileLineLabel(filePath, line)),
+          evidenceCopyButton(ref, keyPrefix + '-copy'),
+        ]
+        if (missing) {
+          nodes.push(h('span', { key: keyPrefix + '-missing', className: 'scp-chip', 'data-tone': 'warn', title: ref }, tr('evidence.missing')))
+        }
+        return nodes
+      }
+
       // 现场故障时间线：默认展开。加载中 / 读取失败各给一行；日期只有与上一条已知日期
       // 不同才写（同日不再重复），时点未知与只有日期各有自己的写法。
       const incidentBlock = (() => {
@@ -115,13 +155,7 @@
                           ? h('span', { key: 'corrected', className: 'scp-chip', 'data-tone': 'warn' }, tr('incident.corrected'))
                           : null,
                         item && item.atNote ? h('span', { key: 'at-note' }, inlineTokens(item.atNote)) : null,
-                        files.map((filePath, fileIndex) => h('button', {
-                          key: 'evidence-' + fileIndex,
-                          type: 'button',
-                          className: 'scp-link',
-                          title: line ? String(filePath) + ':' + line : String(filePath),
-                          onClick: () => copyAndFlash(line ? String(filePath) + ':' + line : String(filePath)),
-                        }, fileLineLabel(filePath, line))))))
+                        files.reduce((nodes, filePath, fileIndex) => nodes.concat(evidenceNodes(filePath, line, 'evidence-' + fileIndex)), []))))
                 }))
         }
         return h('div', { key: 'incident' },
@@ -172,13 +206,7 @@
                     node && node.quote ? h('div', { className: 'scp-lp-quote', title: node.quote }, node.quote) : null,
                     h('div', { className: 'scp-lp-meta' },
                       node && node.repeat ? h('span', { key: 'repeat' }, inlineTokens(node.repeat)) : null,
-                      filePath ? h('button', {
-                        key: 'evidence',
-                        type: 'button',
-                        className: 'scp-link',
-                        title: line ? filePath + ':' + line : filePath,
-                        onClick: () => copyAndFlash(line ? filePath + ':' + line : filePath),
-                      }, fileLineLabel(filePath, line)) : null)))
+                      ...(filePath ? evidenceNodes(filePath, line, 'process-' + index) : []))))
               }))
               : null,
             processOpen ? h('p', { className: 'scp-it-foot' }, tr('failureProcess.foot')) : null))
@@ -214,13 +242,7 @@
                     item && item.source
                       ? h('span', { key: 'source', className: 'scp-it-src' }, timelineSourceLabel(item.source))
                       : null,
-                    files.map((filePath, fileIndex) => h('button', {
-                      key: 'evidence-' + fileIndex,
-                      type: 'button',
-                      className: 'scp-link',
-                      title: String(filePath),
-                      onClick: () => copyAndFlash(String(filePath)),
-                    }, fileLabel(filePath)))))
+                    files.reduce((nodes, filePath, fileIndex) => nodes.concat(evidenceNodes(filePath, undefined, 'upstream-' + fileIndex)), [])))
               }))
             : h('div', { key: 'upstream-none', className: 'scp-up-note' }, tr('upstream.noFix')))
         const toggleNode = upstreamTimeline !== null && (hiddenCount > 0 || upstreamOpen)
@@ -425,9 +447,19 @@
             upstreamBlock,
             h('div', { className: 'scp-section-label' }, tr('section.evidence')),
             h('div', { className: 'scp-list-block' },
-              evidenceList.length ? evidenceList.map((filePath) => h('div', { key: filePath, className: 'scp-evidence-row' },
-                h('span', { className: 'scp-evidence-path', title: filePath }, filePath),
-                h('button', { type: 'button', className: 'scp-check-action', onClick: () => copyPathAndFlash(filePath, flash) }, tr('action.copyPath'))))
+              evidenceList.length ? evidenceList.map((filePath) => {
+                const missing = evidenceMissingFor(filePath)
+                return h('div', { key: filePath, className: 'scp-evidence-row' },
+                  h('button', {
+                    type: 'button',
+                    className: 'scp-evidence-path scp-evidence-open',
+                    'data-missing': missing ? 'true' : 'false',
+                    title: missing ? tr('evidence.missingTitle', { path: String(filePath) }) : tr('evidence.openTitle', { path: String(filePath) }),
+                    onClick: () => openEvidence(row, filePath),
+                  }, filePath),
+                  evidenceCopyButton(String(filePath), 'evidence-row-copy'),
+                  missing ? h('span', { className: 'scp-chip', 'data-tone': 'warn', title: String(filePath) }, tr('evidence.missing')) : null)
+              })
                 : h('div', { className: 'scp-mono' }, tr('evidence.none')),
               candidateList.length ? candidateList.map((candidate, index) => {
                 const produced = String(candidate.status || '') === 'produced'

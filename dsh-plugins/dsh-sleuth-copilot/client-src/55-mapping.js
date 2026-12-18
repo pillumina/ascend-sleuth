@@ -174,7 +174,16 @@
         if (Number.isFinite(number) && number >= 0) return number
         return Array.isArray(item) ? item.length : 0
       }
+      // 证据预检结果按路径原样带过：ok / missing / outside，其余取值不认。
+      const evidenceStatus = {}
+      const rawStatus = doc.evidenceStatus && typeof doc.evidenceStatus === 'object' && !Array.isArray(doc.evidenceStatus)
+        ? doc.evidenceStatus : {}
+      Object.keys(rawStatus).forEach((key) => {
+        const value = rawStatus[key]
+        if (value === 'ok' || value === 'missing' || value === 'outside') evidenceStatus[String(key)] = value
+      })
       return {
+        evidenceStatus,
         incidentEnv: String(doc.incidentEnv || ''),
         incident: listOrNull(doc.incident),
         incidentTotal: countOf(doc.incident, doc.incidentTotal),
