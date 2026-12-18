@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:178c31d6862b)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:b79f95a1e57d)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:a5ae2e8924f5)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:31661eed5430)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:178c31d6862b) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:a5ae2e8924f5) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -158,7 +158,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.30'
+    const PANEL_VERSION = '0.11.31'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -4276,7 +4276,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b79f95a1e57d) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:31661eed5430) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -5015,6 +5015,7 @@ return {
         merged_rev: merged ? syncStr(doc.local_rev) : '',
         previous_rev: merged ? syncStr(doc.local_rev_before) : '',
         behind: merged ? syncNum(doc.behind_before) : syncNum(doc.behind),
+        ahead: syncNum(doc.ahead),
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,

@@ -469,6 +469,7 @@ section('[知识库 · 客户端] 已是最新 / 开关关闭')
 {
   const payload = showPayload()
   payload.sync.data.behind = 0
+  payload.sync.data.remote_rev = payload.sync.data.local_rev
   payload.sync.data.config = { auto_check: false, auto_merge: true, source: 'personal' }
   const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
   const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
@@ -476,6 +477,76 @@ section('[知识库 · 客户端] 已是最新 / 开关关闭')
   check(text.indexOf('本机与远端一致') >= 0, '落后 0 时给「一致」提示', text.slice(0, 200))
   check(switchByLabel(tree, '自动检查更新').props['aria-checked'] === 'false', '开关关闭时 aria-checked=false')
   check(switchByLabel(tree, '自动合并').props['aria-checked'] === 'true', '另一个开关保持打开')
+}
+
+section('[知识库 · 客户端] 落后 0 不等于一致：领先、分叉与领先数读不到')
+{
+  // 截图同形：本机 v602aa76c、远端 v2efccb0e、落后 0；--show 的 ahead 是 1。
+  const payload = showPayload()
+  Object.assign(payload.sync.data, {
+    local_rev: '602aa76c', remote_rev: '2efccb0e', behind: 0, ahead: 1,
+  })
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => payload,
+    'ascend-kb-sync-merge': () => ({ ok: true, merged: false, reason_code: '', reason_text: '', ahead: 1 }),
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(text.indexOf('v602aa76c') >= 0 && text.indexOf('v2efccb0e') >= 0,
+    '本机与远端的版本号照实显示', text.slice(0, 260))
+  check(text.indexOf('本机领先远端 1 个提交，两端版本不一致') >= 0,
+    '领先时说明领先数与版本不一致', text.slice(0, 320))
+  check(text.indexOf('本机与远端一致') < 0, '落后 0、领先 1 时不说「本机与远端一致」', text.slice(0, 320))
+  check(text.indexOf('本次合并会带进') < 0, '领先时不再预告本次合并会带进改动面', text.slice(0, 400))
+
+  clickButton(tree, '立即同步')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('远端没有新提交；本机领先远端 1 个提交，没有要合并的内容') >= 0,
+    '点同步后说清远端没有新提交、本地仍领先', text.slice(0, 320))
+  check(text.indexOf('已经是最新，没有要合并的提交') < 0, '领先时同步回执不说「已经是最新」', text.slice(0, 320))
+}
+{
+  const payload = showPayload()
+  payload.sync.data.ahead = 2 // 默认 behind 是 12
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const text = textOf(await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(text.indexOf('本机与远端已分叉：落后 12 个提交，领先 2 个提交') >= 0,
+    '同时落后与领先时说清分叉的两端计数', text.slice(0, 320))
+  check(text.indexOf('本次合并会带进') < 0, '分叉时不再说本次合并会带进改动面', text.slice(0, 400))
+  check(text.indexOf('先处理本地提交再同步') >= 0, '分叉时给下一步', text.slice(0, 400))
+}
+{
+  // 权限受限的只读探测把 ahead 记成 unknown：落后 0 时版本号不同仍不能报「一致」。
+  const payload = showPayload()
+  Object.assign(payload.sync.data, {
+    local_rev: '602aa76c', remote_rev: '2efccb0e', behind: 0, ahead: null,
+  })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const text = textOf(await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(text.indexOf('本机与远端版本不同，且无法确认领先的提交数') >= 0,
+    '领先数读不出时版本不同仍说不同', text.slice(0, 320))
+  check(text.indexOf('本机与远端一致') < 0, '领先数读不出时不冒充「一致」', text.slice(0, 320))
+}
+{
+  // 探测后发现没有新提交：版本号相同才报「一致」。
+  const payload = showPayload()
+  Object.assign(payload.sync.data, {
+    local_rev: '602aa76c', remote_rev: '602aa76c', behind: 0, ahead: null,
+  })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const text = textOf(await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(text.indexOf('本机与远端一致') >= 0, '领先数读不出但两端版本号相同仍可报「一致」', text.slice(0, 320))
+}
+{
+  // 计数字段和版本号对不上时，读数是矛盾的，也不能沿用旧分支报「一致」。
+  const payload = showPayload()
+  Object.assign(payload.sync.data, {
+    local_rev: '602aa76c', remote_rev: '2efccb0e', behind: 0, ahead: 0,
+  })
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const text = textOf(await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(text.indexOf('本机与远端一致') < 0, '计数对不上版本号时不报「一致」', text.slice(0, 320))
 }
 
 section('[知识库 · 客户端] 同源校验：不是同一个仓')
@@ -548,6 +619,7 @@ section('[知识库 · 客户端] 默认 origin 不存在：不误报解析不�
   payload.sync.data.identity_explicit = false
   payload.sync.data.identity_resolved = false
   payload.sync.data.behind = 0
+  payload.sync.data.remote_rev = payload.sync.data.local_rev
   payload.targets.data.remotes = [
     { name: 'gitcode', url: 'git@gitcode.com:org/repo.git', host: 'gitcode.com', base: 'main', last_used: '' },
   ]
@@ -1323,6 +1395,7 @@ section('[知识库 · 客户端] 换会话重读：提示条只有进行中；�
     const payload = showPayload()
     payload.sync.data.local_rev = local
     payload.sync.data.behind = behind
+    payload.sync.data.remote_rev = behind === 0 ? local : '9f8e7d'
     return payload
   }
   const { runtime, main, calls } = await bootClient({
@@ -1936,6 +2009,9 @@ section('[知识库 · host] 正常读取')
   check(!!value && value.sync.data.local_rev === '1a2b3c' && value.sync.data.remote_rev === '9f8e7d'
     && value.sync.data.behind === 12 && value.sync.data.last_checked === showDoc.last_ok_at,
     'show：四个读数的原值都带出来', JSON.stringify(value && value.sync.data).slice(0, 260))
+  check(!!value && value.sync.data.ahead === 0,
+    'show：领先数原样带出（客户端据此区分领先与一致）',
+    JSON.stringify(value && value.sync.data).slice(0, 260))
   check(!!value && value.sync.data.surface && Number(value.sync.data.surface.panel) === 2,
     'show：改动面带出 panel 计数（面板据此预告要重启 DSH）',
     JSON.stringify(value && value.sync.data.surface))
@@ -1968,6 +2044,23 @@ section('[知识库 · host] 正常读取')
     'merge：成功结果带目标版本、原版本与差数', JSON.stringify(mergedValue))
   const mergeCmd = host.shell.commands.filter(c => /kb_sync\.py --merge/.test(c)).pop() || ''
   check(mergeCmd.indexOf('--force') >= 0, 'merge：手动同步带 --force（失败缓存只挡自动同步）', mergeCmd)
+
+  // 落后 0、领先 1：脚本没合并，面板要把领先数带回客户端，客户端才能说清这次是本地领先。
+  const aheadDoc = Object.assign({}, showDoc, { behind: 0, ahead: 1 })
+  const aheadHost = await bootHost(defaultPlan({
+    'kb_sync --show': () => okStdout(JSON.stringify(aheadDoc)),
+    'kb_sync --merge': () => okStdout(JSON.stringify({
+      ok: true, merge: 'none', local_rev: '1a2b3c', local_rev_before: '1a2b3c',
+      behind_before: 0, behind: 0, ahead: 1, reason: '',
+    })),
+  }))
+  const aheadShown = valueOf(await aheadHost.call('ascend-kb-sync-show', { sessionId: 's1' }))
+  check(!!aheadShown && aheadShown.sync.data.behind === 0 && aheadShown.sync.data.ahead === 1,
+    'show：落后 0、领先 1 的读数原样带出', JSON.stringify(aheadShown && aheadShown.sync.data).slice(0, 260))
+  const aheadMerged = valueOf(await aheadHost.call('ascend-kb-sync-merge', { sessionId: 's1' }))
+  check(!!aheadMerged && aheadMerged.ok === true && aheadMerged.merged === false
+    && aheadMerged.ahead === 1,
+    'merge：没有合并时也把领先数带回客户端', JSON.stringify(aheadMerged))
 
   // 上一次 fetch 失败过：重新打开本页也要带出原因与 git 原始输出（不能只靠点击那一下的 flash）。
   const prevFailedShow = Object.assign({}, showDoc, {

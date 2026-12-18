@@ -736,6 +736,7 @@ return {
         merged_rev: merged ? syncStr(doc.local_rev) : '',
         previous_rev: merged ? syncStr(doc.local_rev_before) : '',
         behind: merged ? syncNum(doc.behind_before) : syncNum(doc.behind),
+        ahead: syncNum(doc.ahead),
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,
