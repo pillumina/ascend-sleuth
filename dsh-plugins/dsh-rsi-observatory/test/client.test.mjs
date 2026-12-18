@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const src = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 
@@ -741,6 +743,118 @@ test('算法和预算提示解释具体行为，未登记字段不显示空泛�
   assert.match(help('budget.worker_calls'), /反思与合并/)
   assert.match(help('budget.tokens'), /累计/)
   assert.equal(help('unknown.field'), '')
+})
+
+test('真实引导与当前配置里每个可编辑叶、算法参数、配方和预算都有专属说明', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const repo = fileURLToPath(new URL('../../../', import.meta.url))
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+  const probe = [
+    'import json, pathlib, sys, yaml',
+    'root = pathlib.Path.cwd()',
+    'sys.path.insert(0, str(root / "scripts"))',
+    'import rsi_prep',
+    'boot = rsi_prep.action_bootstrap(root, root / ".s2-replay" / "evolve")',
+    'doc = yaml.safe_load((root / "sleuth.config.yaml").read_text(encoding="utf-8"))',
+    'print(json.dumps({"loops": boot["loops"], "recipes": boot["recipes"], "configDefaults": boot["configDefaults"], "document": doc}, ensure_ascii=False))',
+  ].join('\n')
+  const raw = execFileSync(python, ['-c', probe], {
+    cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONIOENCODING: 'utf-8' }),
+  })
+  const real = JSON.parse(raw)
+  assert.ok(real.loops.length >= 6, '应读到真实注册的算法')
+  assert.ok(real.recipes.length >= 5, '应读到真实注册的配方')
+  assert.ok(real.document && real.document.evolution && real.document.evolution.policy)
+  const covered = t.configHelpCoverage(real, real.document)
+  assert.equal(JSON.stringify(covered), '[]')
+  // 审计器本身要能抓到没有专属说明的字段，不能恒为空。
+  const missing = t.configHelpCoverage({ loops: [], recipes: [] }, { newField: 1 })
+  assert.equal(JSON.stringify(missing), '["config:newField"]')
+})
+
+test('配置别名、profile、动态范围与三种预算各有专属说明', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const pairs = [
+    ['evolution.policy.objective.primary', 'evolution.policy.objective.primary_metric'],
+    ['evolution.policy.cost.primary_dimension', 'evolution.policy.cost.primary_cost_metric'],
+    ['evolution.policy.cost.B', 'evolution.policy.cost.maximum_cost_increase_ratio'],
+    ['evolution.policy.cost.epsilon', 'evolution.policy.cost.minimum_cost_improvement'],
+    ['evolution.policy.cost.delta', 'evolution.policy.cost.max_quality_drop'],
+    ['evolution.policy.samples.field_eval', 'evolution.policy.samples.field_evaluation'],
+    ['evolution.policy.decision.alpha', 'evolution.profiles.latency.decision.alpha'],
+  ]
+  for (const [canonical, alias] of pairs) {
+    assert.ok(t.configHelp(canonical), canonical)
+    assert.ok(t.configHelp(alias), alias)
+    if (alias.startsWith('evolution.profiles.')) {
+      assert.match(t.configHelp(alias), /profile「latency」/)
+      assert.ok(t.configHelp(alias).includes(t.configHelp(canonical)))
+    } else {
+      assert.equal(t.configHelp(alias), t.configHelp(canonical), alias)
+    }
+  }
+  for (const path of [
+    'evolution.policy.autonomy.overrides.feedback.pool',
+    'evolution.policy.samples.strata.hard',
+  ]) {
+    const text = t.configHelp(path)
+    assert.ok(text.includes('是什么') && text.includes('作用') && text.includes('修改影响'), path)
+  }
+  for (const key of ['target_runs', 'worker_calls', 'tokens']) {
+    const text = t.configHelp('budget.' + key)
+    assert.ok(text.includes('默认') && (text.includes('单位') || text.includes('次') || text.includes('Token')), key)
+  }
+  assert.equal(t.configHelp('budget.not_a_budget_key', '不再有兜底文案'), '')
+  assert.equal(t.configHelp('budget.' + 'not_a_budget_key', '不再有兜底文案').includes('尚未登记'), false)
+  for (const key of Object.keys(t.CONFIG_HELP)) {
+    const text = t.CONFIG_HELP[key]
+    assert.ok(text.includes('是什么') && text.includes('作用') && text.includes('修改影响'), key)
+  }
+})
+
+test('算法与配方选择器枚举当前每个选项，字段说明覆盖含义、默认与示例', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const boot = {
+    loops: [
+      { id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'], params: { population: 4 }, description: '候选池与反思变异', supportsFiles: true },
+      { id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'], fixedRoles: ['train'], params: { rounds: 3 }, description: '单活跃版本优化' },
+    ],
+    recipes: [
+      { id: 'gepa-default', loop: 'gepa', description: 'GEPA 默认配方', use_when: '单评估集跑通', budget: { target_runs: 12 } },
+      { id: 'reapo-default', loop: 'reapo', description: 'ReAPO 默认配方', use_when: '有训练集', budget: { target_runs: 12, worker_calls: 24 } },
+    ],
+  }
+  const loopTip = t.loopChoiceTip(boot, 'skill', 'gepa')
+  assert.match(loopTip, /是什么.*作用.*修改影响/s)
+  for (const loop of boot.loops) {
+    assert.ok(loopTip.includes('（' + loop.id + '）'), loop.id)
+    assert.ok(loopTip.includes(loop.description), loop.id)
+  }
+  assert.ok(loopTip.includes('当前选中「GEPA'))
+  assert.ok(loopTip.includes('可改完整文件'))
+  assert.ok(loopTip.includes('固定只用 train'))
+  const recipeTip = t.recipeChoiceTip(boot, 'skill', 'gepa-default')
+  for (const recipe of boot.recipes) {
+    assert.ok(recipeTip.includes('· ' + recipe.id + '：'), recipe.id)
+    assert.ok(recipeTip.includes(recipe.description), recipe.id)
+    assert.ok(recipeTip.includes(recipe.use_when), recipe.id)
+  }
+  assert.match(recipeTip, /推荐预算：目标执行 12 次/)
+  assert.ok(recipeTip.includes('当前为「gepa-default」'))
+  assert.ok(!recipeTip.includes('[object Object]'))
+  assert.match(t.recipeChoiceTip(boot, 'skill', '', 'reapo'), /Worker 24 次/)
+  assert.ok(!t.recipeChoiceTip(boot, 'skill', '', 'reapo').includes('gepa-default'))
+  assert.match(t.loopChoiceTip(boot, 'knowledge', ''), /没有可用的搜索算法/)
+  for (const [name, tips] of [['validation', t.VALIDATION_FIELD_TIPS], ['form', t.FORM_FIELD_TIPS]]) {
+    for (const key of Object.keys(tips)) {
+      assert.ok(tips[key].includes('是什么') && tips[key].includes('作用') && tips[key].includes('修改影响'), name + ':' + key)
+      assert.match(tips[key], /默认|留空|可选|关闭|开启|示例|例如/, name + ':' + key)
+    }
+  }
+  assert.match(t.VALIDATION_FIELD_TIPS.repetitions, /默认 1/, '验证页重复次数默认值与表单一致')
 })
 
 test('默认草稿取自原生注册表，评估角色始终可用', () => {

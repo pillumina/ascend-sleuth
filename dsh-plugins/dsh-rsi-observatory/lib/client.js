@@ -161,37 +161,209 @@ window.__ModuleLoader__.load({
       ['steps', '步骤数'],
     ]
 
-    // 配置项说明：是什么、有什么用、改后影响。只写短句，页面不堆解释段落。
+    // 配置项说明：每个可编辑字段都有专属中文说明，不用通用兜底。
+    // 键使用 policy 的规范路径；旧配置键由 POLICY_HELP_ALIASES 解析到同一说明。
     const CONFIG_HELP = {
+      'schema': '是什么：配置文件格式标识。\n作用：校验这份 sleuth.config.yaml 是否符合当前结构。\n修改影响：只能保留 sleuth-config-v1；改成其他值，读取与保存都会被拒绝。',
+      'deployment.name': '是什么：这次部署的人工名称。\n作用：标明实验记录来自哪个部署；留空时记录来源回退到检出目录名。\n修改影响：改名只影响后续记录的来源标签，不迁移已有记录。',
       'evolution.role': '是什么：这个检出在自演进流程里的角色。\n作用：maintainer 可跑实验；signal-only 只记信号；off 关闭演进。\n修改影响：角色变化会改变可用的实验与记录入口，不改已有记录。',
       'evolution.store.backend': '是什么：实验记录的存储后端。\n作用：local 写 JSONL，memory 只在本次进程里。\n修改影响：换后端后旧记录不会自动迁移，列表只读新后端。',
       'evolution.store.path': '是什么：local 后端的 JSONL 路径，相对仓库根。\n作用：决定实验记录写到哪里。\n修改影响：改路径后旧记录留在原文件，页面看不到。',
       'evolution.pipeline': '是什么：实验流水线预设名。\n作用：决定六点阶段（归因、选点、选候选、提案、判分、门禁）的组合。\n修改影响：换预设会改变后续实验的流程与可比的判定口径。',
-      'evolution.policy.autonomy.default': '是什么：默认审批档位。\n作用：决定改动需要多少人审。\n修改影响：放宽档位会减少人工检查，风险更高的改动仍应逐项审。',
-      'evolution.policy.objective.primary_metric': '是什么：实验的主指标。\n作用：判定时先看它，再谈成本。\n修改影响：换主指标后新旧结论不可直接比较。',
-      'evolution.policy.objective.primary': '是什么：实验的主指标。\n作用：判定时先看它，再谈成本。\n修改影响：换主指标后新旧结论不可直接比较。',
-      'evolution.policy.objective.hard_constraints': '是什么：任一不通过就拒绝的硬约束。\n作用：安全、修复方向、回归与测试泄漏先于分数。\n修改影响：删掉约束会让不合格改动进入判定。',
-      'evolution.policy.decision.method': '是什么：判定方法。\n作用：paired_binary 表示同一批样本上的二元配对。\n修改影响：换方法会改变显著性口径，不能与旧结论混比。',
-      'evolution.policy.decision.alpha': '是什么：显著性阈值。\n作用：越小越严格。\n修改影响：调大更容易判为显著，误报风险也更高。',
-      'evolution.policy.samples.field_evaluation': '是什么：现场评估集的最小样本数。\n作用：少于它只能判证据不足。\n修改影响：调小会让小样本更容易进入判定。',
-      'evolution.policy.samples.core_regression': '是什么：core 回归样本目标数。\n作用：回归阶段至少覆盖这个数量。\n修改影响：调小会减少回归覆盖。',
-      'evolution.policy.cost.primary_cost_metric': '是什么：主成本维度。\n作用：比较新旧版本时按它算成本。\n修改影响：换维度后成本比不能直接沿用。',
-      'evolution.policy.cost.maximum_cost_increase_ratio': '是什么：允许的最大成本上涨比例。\n作用：超过就拒绝。\n修改影响：放宽会接受更贵的改动。',
-      'evolution.policy.rubrics.threshold': '是什么：评分维度的总分通过线。\n作用：低于它的结果不算通过。\n修改影响：调低会降低判定门槛。',
+      'evolution.pipeline_config': '是什么：流水线预设文件的路径列表，按顺序合并。\n作用：告诉程序从哪些 YAML 读取 pipelines 定义，后面的文件可覆盖或追加预设。\n修改影响：增删文件或改变顺序会改变可用预设与同名覆盖结果；路径越出仓库或文件不存在会被拒绝。例如：config/rsi/pipelines.yaml（多个路径用英文逗号分隔）。',
+      'evolution.policy.autonomy.default': '是什么：默认审批档位。\n作用：决定改动需要多少人审；规范值 A0–A5，旧配置名 observe、propose、batch_review、supervised_auto、policy_auto、full_auto 会映射到同档位。\n修改影响：调高会减少人工检查，风险更高的改动仍应逐项审；auto_merge 关闭时 A3 会自动降为 A2。',
+      'evolution.policy.autonomy.overrides.docs.non_normative': '是什么：非规范文档类改动（范围键 docs.non_normative）的专属审批档位。\n作用：精确覆盖 autonomy.default，决定这类改动走哪一档审批。\n修改影响：档位越高人工越少；auto_merge 关闭时 A3 仍降为 A2。未命中时用默认档位。',
+      'evolution.policy.autonomy.overrides.docs.normative': '是什么：规范文档类改动（范围键 docs.normative）的专属审批档位。\n作用：精确覆盖 autonomy.default，决定这类改动走哪一档审批。\n修改影响：档位越高人工越少；auto_merge 关闭时 A3 仍降为 A2。未命中时用默认档位。',
+      'evolution.policy.autonomy.overrides.feedback.candidate': '是什么：单条反馈候选类改动（范围键 feedback.candidate）的专属审批档位。\n作用：精确覆盖 autonomy.default，决定这类改动走哪一档审批。\n修改影响：档位越高人工越少；auto_merge 关闭时 A3 仍降为 A2。未命中时用默认档位。',
+      'evolution.policy.autonomy.overrides.feedback.pool': '是什么：反馈池类改动（范围键 feedback.pool）的专属审批档位。\n作用：精确覆盖 autonomy.default，决定这类改动走哪一档审批。\n修改影响：档位越高人工越少；auto_merge 关闭时 A3 仍降为 A2。未命中时用默认档位。',
+      'evolution.policy.autonomy.auto_merge.enabled': '是什么：是否允许自动合并的开关。\n作用：只有启用才允许 supervised_auto（A3）自动合并改动。\n修改影响：关闭更保守，A3 会降为 A2 批审；启用会增加无人复核的合并；默认关闭。',
+      'evolution.policy.objective.primary': '是什么：实验的主指标。\n作用：判定时先看它，再谈成本；可选 case_hit（命中期望知识）、root_cause（根因一致）、rubric（评分维度）。\n修改影响：换主指标后新旧结论不能直接比较；默认 case_hit，旧键 objective.primary_metric 等价。',
+      'evolution.policy.objective.hard_constraints': '是什么：任一不通过就拒绝的硬约束列表。\n作用：安全、修复方向、路由、根因、回归与测试泄漏先于分数；可选 safety、fix、routing、root_cause、regression、test。\n修改影响：删掉约束会让不合格改动进入判定；默认含 safety、fix、regression、test，用英文逗号分隔。',
+      'evolution.policy.decision.method': '是什么：判定方法。\n作用：paired_binary 在同一批样本上比较二元通过/不通过；paired_score 比较配对分数；cost_primary 走成本优先的成本路径。\n修改影响：换方法会改变显著性口径，不能与旧结论混比；默认 paired_binary。',
+      'evolution.policy.decision.alpha': '是什么：显著性阈值。\n作用：越小越严格，判定越难达到显著。\n修改影响：调大更容易判为显著，误报风险也更高；调小需要更多证据；默认 0.10，必须在 0 到 1 之间。',
+      'evolution.policy.samples.field_eval': '是什么：现场评估集的最小样本数。\n作用：少于它只能判证据不足；默认 9，填正整数。\n修改影响：调小会让小样本更容易进入判定，调大要求更多样本。旧键 samples.field_evaluation 等价。',
+      'evolution.policy.samples.core_regression': '是什么：core 回归样本目标数。\n作用：回归阶段至少覆盖这个数量；默认 30，填正整数。\n修改影响：调小会减少回归覆盖，调大覆盖更广但更费执行。',
+      'evolution.policy.samples.test': '是什么：test 集目标样本数。\n作用：规划留出测试集规模，不让搜索循环读取；默认 4，填正整数。\n修改影响：调小会减少最终检验的独立样本，调大需要更多样本。',
+      'evolution.policy.samples.split': '是什么：测试集切分方式。\n作用：hash 按稳定哈希分组，group 按同组样本整体切分避免同源泄漏。\n修改影响：换方式会改变哪些样本进入测试集，旧划分与结论不能复用；默认 hash。',
+      'evolution.policy.samples.strata': '是什么：按分层键指定目标样本数的映射。\n作用：为 samples.strata.<分层名> 设置非负整数目标数，约束各层规模。\n修改影响：增删分层或改数值会改变采样目标；未列出的分层不单独保量。例如：{"hard": 3, "routing": 2}。',
+      'evolution.policy.cost.primary_dimension': '是什么：主成本维度。\n作用：比较新旧成本时按它算；可选 tokens、calls、rounds、time。\n修改影响：换维度后成本比不能直接沿用；默认 tokens，旧键 cost.primary_cost_metric 等价，旧值 tool_calls、elapsed_time 会映射为 calls、time。',
+      'evolution.policy.cost.budget_metric': '是什么：成本预算的计量口径。\n作用：决定按哪种用量计算消耗；可选 billed、uncached、out、uncached_out、cache_read、calls、rounds、ms、time。\n修改影响：换口径会改变同一批调用的成本读数，不能直接与旧预算结论比较；默认 billed。',
+      'evolution.policy.cost.B': '是什么：允许的最大成本上涨比例（公式里的 B）。\n作用：候选成本上涨超过它就拒绝成本路径；填不小于 0 的小数。\n修改影响：调大放宽成本门槛并接受更贵的改动，调小更严格；默认 0.10，旧键 maximum_cost_increase_ratio 等价。',
+      'evolution.policy.cost.epsilon': '是什么：成本路径要求的最小成本下降比例（公式里的 ε）。\n作用：候选至少比基线省这么多才值得走成本优先的改动；填 0 到 1 之间的小数。\n修改影响：调大要求更大降幅，调小更容易通过；默认 0.10，旧键 minimum_cost_improvement 等价。',
+      'evolution.policy.cost.delta': '是什么：允许的主指标非劣容差（公式里的 δ）。\n作用：成本下降时质量最多可低多少；填不小于 0 的小数。\n修改影响：调大会允许更明显的质量让步，调小更严格；默认 0，旧键 max_quality_drop 等价。',
+      'evolution.policy.cost.runs.max_pairs': '是什么：pilot 一次最多跑多少对 baseline/candidate 样本。\n作用：限制主评估的配对预算；填非负整数，留空（null）表示按全部可用样本跑。\n修改影响：调小更早停、证据更少，调大评估更多；默认 9。',
+      'evolution.policy.cost.runs.max_tokens': '是什么：pilot 可用的 Token 预算上限。\n作用：达到该用量后不再继续派发配对评估；填非负整数，留空（null）表示不设 Token 上限。\n修改影响：调小更容易因预算提前停止，调大跑得更久；默认不设上限。',
+      'evolution.policy.cost.runs.early_stop': '是什么：是否启用配对评估的无效早停。\n作用：开启后每跑完一对就检查，即使剩余全胜也无法达到所需证据数就提前停止。\n修改影响：关闭会跑更多样本但不改变判定门槛；默认开启。',
+      'evolution.policy.cost.runs.baseline_reuse': '是什么：是否复用已有 baseline 运行结果。\n作用：开启时复用模型、知识库与输入均未变化的 baseline，只让 runner 跑候选。\n修改影响：关闭则每次重跑 baseline、用量增加；复用条件不满足时仍会拒绝复用；默认开启。',
+      'evolution.policy.cost.runs.regression_pairs': '是什么：常规候选的回归配对预算。\n作用：先对受影响子集跑这么多对回归；填非负整数。\n修改影响：调小省用量但回归覆盖更少，调大覆盖更多；默认 6。',
+      'evolution.policy.cost.runs.regression_full_pairs': '是什么：高风险或发版前的全量回归配对预算。\n作用：需要跑满回归时使用这个配对数；填非负整数。\n修改影响：调小减少全量覆盖，调大更完整但更费执行；默认 30。',
+      'evolution.policy.cost.runs.benchmark_runs': '是什么：benchmark 的重复运行次数。\n作用：决定基准测试每个场景跑多少遍以减小波动；填非负整数。\n修改影响：调小更快但读数波动更大，调大更稳定但更耗时；默认 3。',
       'evolution.policy.experiment.target': '是什么：默认优化对象。\n作用：新建实验时预选它。\n修改影响：只影响默认值，不改已有实验。',
       'evolution.policy.experiment.algorithm': '是什么：默认候选生成算法。\n作用：新建实验时预选。\n修改影响：只影响默认值，不改已有实验。',
-      'evolution.policy.experiment.recipe': '是什么：默认算法配方名。\n作用：从 config/rsi/recipes/ 选参数与预算。\n修改影响：换配方会改变搜索参数与消耗上限。',
-      'evolution.policy.experiment.loop': '是什么：默认搜索循环。\n作用：recipe 为空时直接指定算法。\n修改影响：只影响新实验的默认选择。',
-      'evolution.policy.experiment.seed': '是什么：默认随机种子。\n作用：让搜索可复现。\n修改影响：换种子后结果不能逐样本复现。',
+      'evolution.policy.experiment.recipe': '是什么：默认算法配方名。\n作用：从 config/rsi/recipes/ 选参数与预算。\n修改影响：换配方会改变搜索参数与消耗上限；与 experiment.loop 互斥，二者同时非空会被拒绝。',
+      'evolution.policy.experiment.loop': '是什么：默认搜索循环。\n作用：recipe 为空时直接指定算法。\n修改影响：只影响新实验的默认选择；与 experiment.recipe 互斥。',
+      'evolution.policy.experiment.loops': '是什么：各搜索循环的全局默认参数与预算映射。\n作用：未选配方时，键为循环 id，值可写 params 与 budget，供该循环的新实验叠加。\n修改影响：增删或改值会改变未选配方实验的生效参数；显式指定配方时不再叠加这里。例如：{"gepa": {"params": {"population": 6}, "budget": {"target_runs": 20}}}。',
+      'evolution.policy.experiment.budget': '是什么：全局实验预算覆盖映射。\n作用：按 target_runs、worker_calls、tokens 设置默认消耗上限，三个键都填正整数或 null。\n修改影响：调大可能跑得更久，不保证结果更好；留空用算法与配方默认。例如：{"target_runs": 24, "tokens": 500000}。',
+      'evolution.policy.experiment.seed': '是什么：默认随机种子，填非负整数。\n作用：让搜索可复现；默认 0。\n修改影响：换种子后结果不能逐样本复现。',
+      'evolution.policy.experiment.stages.attribute': '是什么：归因环节的流水线预设。\n作用：默认 attribute.trace_rule 从 trace 归因事件抽组件证据；attribute.agent 在规则不确定时由 Agent 补证据。\n修改影响：换预设会改变归因证据来源，不判定修复。',
+      'evolution.policy.experiment.stages.select_region': '是什么：选可改方面的流水线预设。\n作用：默认 select.region_hardcount 按硬归因数映射到 Region；select.region_agent 在多个 Region 接近时按证据选一个。\n修改影响：换预设会改变选中的可改范围，Agent 不能发明未注册的 Region。',
+      'evolution.policy.experiment.stages.select_candidate': '是什么：选父候选的流水线预设。\n作用：select.best 选均分最高者；select.pareto 排除被全面压过的版本；select.none 只评初始版本。\n修改影响：换预设会改变哪些候选继续被改进。',
+      'evolution.policy.experiment.stages.propose': '是什么：候选提案环节的流水线预设。\n作用：默认 propose.agent 由 Agent 按反馈改写；propose.critique 要求逐条对应失败差异；propose.none 不产候选。\n修改影响：换预设会改变候选生成方式与用量；propose.reflection 只是旧别名。',
+      'evolution.policy.experiment.stages.judge': '是什么：判分环节的流水线预设。\n作用：默认 judge.subagent 由独立 Judge 按 rubric 与预期给分。\n修改影响：换预设会改变评分来源，结论不能直接与旧口径比较。',
+      'evolution.policy.experiment.stages.gate': '是什么：最终门禁的流水线预设。\n作用：默认 gate.paired 做 baseline/candidate 配对比较并进入人工 gate。\n修改影响：换预设会改变改动能否接受的判定流程。',
+      'evolution.policy.rubrics.case_version': '是什么：评分规则使用的 case 模板版本名。\n作用：标记按哪版 rubric case 评审；默认 case-v1，必须是非空字符串。\n修改影响：换版本会改变评分口径，新旧分数不能直接混比。',
+      'evolution.policy.rubrics.reference_version': '是什么：评分规则使用的参考模板版本名。\n作用：标记 rubric 参考口径的版本；默认 ref-v1，必须是非空字符串。\n修改影响：换版本会改变参考标准，旧结论需按同版本解读。',
+      'evolution.policy.rubrics.threshold': '是什么：评分维度的总分通过线。\n作用：低于它的结果不算通过；默认 0.7，范围为 0 到 1。\n修改影响：调低会降低判定门槛、放宽通过，调高更严格。',
+      'evolution.policy.rubrics.double_label': '是什么：需要双人标注的样本量目标。\n作用：规划评分时抽取多少样本做独立双标以衡量一致性；默认 10，填正整数。\n修改影响：调小省人工但一致性证据更少，调大更可靠但更费时。',
+      'evolution.profiles': '是什么：按名称声明的策略 profile，只写相对主策略的差异。\n作用：新增 profile 会在 evolution.policy 之上叠加这里列出的覆盖项；例如只让 latency profile 把成本维度改成 elapsed_time。\n修改影响：不改默认策略，只有选择该 profile 的实验才生效；字段写法与 evolution.policy 相同。',
       'sync.mode': '是什么：知识库同步方式。\n作用：auto 允许联网 fetch，offline 只读本地。\n修改影响：改 offline 后同步与远端版本读数会停。',
       'id': '是什么：配方名，对应 config/rsi/recipes/<id>.yaml。\n作用：实验用它选算法与参数。\n修改影响：改名会让引用它的实验找不到配方。',
       'loop': '是什么：配方使用的搜索循环。\n作用：决定候选怎么产生与选择。\n修改影响：换循环后参数白名单与动作都变。',
-      'budget.target_runs': '搜索时评估一个版本的一条样本计 1 次，初始版本也计入。每个版本评 3 条样本，12 次最多完整评估 4 个版本。',
-      'budget.worker_calls': '限制优化用的 Worker 调用次数。GEPA 每生成一个新候选计 1 次，SkillOpt 的反思与合并分别计次。评估样本另计。',
-      'budget.tokens': '限制搜索累计记录的 Token 用量。设为 1000000 表示 100 万。调用返回后才知道实际用量，最后一次可能超出上限。',
+      'budget.target_runs': '是什么：最多目标评估执行次数（target_runs），单位是次。\n作用：搜索时评估一个版本的一条样本计 1 次，初始版本也计入。\n修改影响：调大能评估更多版本，调小更早停止；正整数。默认留空或使用算法/配方的推荐值（GEPA 默认配方为 12 次；不选配方且无覆盖时按 12 次），例如每个版本评 3 条样本，12 次最多完整评估 4 个版本，设为 100000 并不会保证结果更好。',
+      'budget.worker_calls': '是什么：最多 Worker 调用次数（worker_calls），单位是次。\n作用：限制优化用的 Worker 调用；GEPA 每生成一个新候选计 1 次，SkillOpt 的反思与合并分别计次，评估样本另计。\n修改影响：调大能生成或反思更多候选，调小更早停止；正整数。默认留空，沿用算法/配方推荐值；只有部分配方（如 ReAPO 默认 24 次）设上限，未设时不按 Worker 次数停。',
+      'budget.tokens': '是什么：最多累计 Token 用量（tokens），单位是 Token。\n作用：限制搜索累计记录的 Token 用量，设为 1000000 表示 100 万。\n修改影响：调大能跑更久、调小更早停止；正整数。默认留空，沿用算法/配方推荐值，注册配方当前未设 Token 上限即不按 Token 停；调用返回后才知道实际用量，最后一次可能超出上限。',
       'params': '是什么：搜索循环的参数。\n作用：控制候选数量、改写轮次等。\n修改影响：参数越界会在生成执行包时被拒绝。',
       'budget': '是什么：本次搜索的消耗上限。\n作用：达到上限后停止。\n修改影响：调大可能跑得更久，不保证结果更好。',
       'roles': '是什么：配方声明的样本角色。\n作用：实验按角色绑定样本。\n修改影响：改角色后旧样本绑定可能对不上。',
+    }
+
+    // 验证页的每个可编辑字段都有专属说明：含义、启用/填写方式、影响、默认与示例。
+    const VALIDATION_FIELD_TIPS = {
+      proposalId: '是什么：要验证的提案。\n作用：决定验证对象、候选正文与可选的版本。\n修改影响：换提案后版本、样本、judge 与输出都要重选；默认不选，请从已有提案里选一个，例如 路由误判修正。',
+      proposalEventId: '是什么：要验证的提案版本。\n作用：从该提案记录里的快照选一个；留空表示最新记录。\n修改影响：换版本会换候选正文，旧验证结果不能沿用；版本不是按时间推断的父子链。',
+      samples: '是什么：验证时使用的真实评估样本。\n作用：baseline 与 candidate 在同一批样本上比较；只列 purpose=evaluation 的样本。\n修改影响：换样本会改变结果的可比性；默认不选，需要手动勾选至少一条，例如 S-EVAL-01；test 与 holdout 不进入验证。',
+      model: '是什么：模型名称与版本。\n作用：记录本次验证在哪个模型上跑，写入条件与任务卡。\n修改影响：换模型后结论只适用于新模型，不能直接与旧记录比较；默认留空，由 Agent 按会话环境填写，例如 qwen3-32b@v1。',
+      environment: '是什么：运行环境说明。\n作用：记录硬件、运行时或镜像等影响结果的条件。\n修改影响：换环境后结果可能不同，结论适用范围随之改变；默认留空，例如 Ascend 910B · CANN 8.0 · 单卡。',
+      repetitions: '是什么：每条样本的重复运行次数。\n作用：多次运行取稳定读数，降低偶发波动；填正整数。\n修改影响：调大会更稳但更耗时，调小更快但波动更大；默认 1，通常可按运行环境设为 3 次或更多，例如 3。',
+      acceptance: '是什么：本次验收的说明或标准。\n作用：写清人工或门禁据以判断通过的条件，进入任务卡。\n修改影响：写得越明确越能约束结论解释，但不改变 judge 的 0/1 打分口径；默认留空，例如 无硬约束回归且均分不低于基线。',
+      judge: '是什么：独立评分器的输出文件路径。\n作用：给每条样本 baseline/candidate 的 0/1 分。\n修改影响：换 judge 会改变分数来源，必须可追溯；可留空，由 Agent 在会话里生成，例如 flow/judge.jsonl。',
+      output: '是什么：验证结果写到哪里。\n作用：runner 的产物与结论都放在这个目录。\n修改影响：已存在的目录不会被覆盖；可留空，默认执行包内 flow/，例如 flow/。',
+      packageId: '是什么：验证执行包的短名 ID。\n作用：在列表与目录里识别这次验证，与提案编号关联。\n修改影响：换 ID 只影响新执行包的标识，不改提案或参数；留空时按提案编号生成，例如 verify-route-01。',
+      runner: '是什么：执行一次评测的命令。\n作用：分别跑 baseline 与 candidate，产出可判分的结果。\n修改影响：runner 变了，结果不能直接与旧记录比较；可留空由 Agent 填，例如 python scripts/evolve/run_eval.py --sample {sample}。',
+      policy: '是什么：本次验证使用的策略快照路径。\n作用：固定判定、成本口径与硬约束，让结果可复算。\n修改影响：换策略后结论不可与旧记录直接比较；可留空使用仓库默认，例如 config/rsi/policy.snapshot.yaml。',
+    }
+
+    // 探索页除算法参数、预算、算法/配方选择器外的可编辑字段。
+    const FORM_FIELD_TIPS = {
+      experimentName: '是什么：这次实验的短名，可选。\n作用：写进执行记录与任务卡，方便在列表里认出它；唯一 ID 另行生成。\n修改影响：改名只影响新执行包的显示与追溯，不改算法、参数或已有记录。留空时按对象与算法自动生成，例如：路由提示按现象分组。',
+      goal: '是什么：这次实验想验证的问题或改进方向，可选。\n作用：写入任务卡，帮助执行 Agent 理解背景。\n修改影响：写得越具体越能约束改写方向；不会改预算或自动改变评判标准。例如：优先修复路由误判，同时不增加误报。',
+      scopeInclude: '是什么：在已选资产类别与 Region 之外，再明确授权的仓库内路径。\n作用：把改动范围精确到个别文件或目录；每行一个相对仓库路径。\n修改影响：路径必须落在已选授权范围内，越界或不存在会报错；留空表示不额外追加。例如：\nskills/diagnose/SKILL.md',
+      scopeExclude: '是什么：从本次已授权范围中剔除的仓库内路径。\n作用：保留其余区间，但禁止候选修改这些文件或目录；每行一个相对仓库路径。\n修改影响：排除越多可改范围越小，候选触及被排除路径会被拒绝；留空不排除。例如：\nskills/diagnose/references/legacy.md',
+      seed: '是什么：优化开始前的单文件文本，也就是 C0 初始版本。\n作用：搜索从这个版本出发；也可以从上方选择一个可用文件读入。\n修改影响：换种子会改变整条演进路径；留空时按固定 Git 基线自动建立 C0，手动填写仅用于单文件范围，支持多文件的算法应留空交给基线。',
+      control: '是什么：是否在本次实验里额外加入一条未改动的基线对照臂。\n作用：开启后同时运行 baseline 控制臂，用同一批样本给出未改进版本的读数，便于与搜索候选比较。\n修改影响：开启会增加一次基线评估与对应消耗，但不改变搜索算法或参数；关闭则只跑当前算法。默认关闭。',
+      maxSeconds: '是什么：一次实验允许的最长运行时间。\n作用：从实验启动开始计时，覆盖全部搜索轮次；到时后不再派发新动作，正在执行的评估可能稍后才结束。\n修改影响：调大能运行更久，调小更早停止；留空不设时间上限，其他预算与目标分数仍然生效。单位由右侧下拉选分钟或小时，填正数，例如 30 分钟。',
+      targetScore: '是什么：可选的探索目标分数（0–1）。\n作用：一个候选完成整组评估后，最优均分达到或超过该值就停止搜索。设为 0.9 表示均分达到 0.9 即可，无需每条样本都达到。\n修改影响：调低更早停止，调高需要更高分；留空不按分数提前停止，默认留空，不是正式验证的通过结论。',
+    }
+
+    // 遍历对象/数组叶路径，返回“路径 + 值”列表；空对象和数组也作为叶，交给说明表检查。
+    function configLeafPaths(value, prefix, rows) {
+      const result = rows || []
+      const key = prefix || ''
+      if (value === undefined) return result
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const keys = Object.keys(value)
+        if (!keys.length) {
+          if (key) result.push(key)
+          return result
+        }
+        keys.forEach(function (name) {
+          configLeafPaths(value[name], key ? key + '.' + name : name, result)
+        })
+        return result
+      }
+      if (key) result.push(key)
+      return result
+    }
+
+    // 审计所有当前真实可选项的专属提示覆盖；missing 为空表示枚举到的每一项都有说明。
+    function configHelpCoverage(boot, document) {
+      const base = boot || {}
+      const loops = base.loops || []
+      const missing = []
+      const seen = {}
+      function requireHelp(path, text) {
+        if (seen[path]) return
+        seen[path] = true
+        const value = asText(text)
+        if (!value) missing.push(path)
+        else if (value.indexOf('是什么') < 0 || value.indexOf('作用') < 0 || value.indexOf('修改影响') < 0) {
+          missing.push(path + '（缺含义/作用/修改影响）')
+        }
+      }
+      configLeafPaths(document, 'document').forEach(function (entry) {
+        const path = entry.replace(/^document\./, '')
+        requireHelp('config:' + path, configHelp(path, loops))
+      })
+      configLeafPaths((base.configDefaults || {}).global, 'defaults').forEach(function (entry) {
+        const path = entry.replace(/^defaults\./, '')
+        requireHelp('config:' + path, configHelp(path, loops))
+      })
+      Object.keys(CONFIG_HELP).forEach(function (path) {
+        requireHelp('config:' + path, CONFIG_HELP[path])
+      })
+      Object.keys(POLICY_HELP_ALIASES).forEach(function (alias) {
+        requireHelp('alias:' + alias, configHelp('evolution.policy.' + alias, loops))
+      })
+      function requireNonEmpty(path, text) {
+        if (seen[path]) return
+        seen[path] = true
+        if (!asText(text)) missing.push(path)
+      }
+      loops.forEach(function (loop) {
+        const params = loop && loop.params && typeof loop.params === 'object' ? loop.params : {}
+        Object.keys(params).forEach(function (param) {
+          const path = 'evolution.policy.experiment.loops.' + loop.id + '.params.' + param
+          // 参数说明由注册表约束：label/description/impact 必填，页面顺序为描述、示例、影响。
+          requireNonEmpty('param:' + loop.id + '.' + param, configHelp(path, loops))
+          const info = (loop.paramHelp || {})[param] || {}
+          if (!asText(info.label) || !asText(info.description) || !asText(info.impact)) {
+            missing.push('paramHelp:' + loop.id + '.' + param)
+          }
+        })
+      })
+      ;(base.recipes || []).forEach(function (recipe) {
+        if (!asText(recipe.description)) missing.push('recipe:' + recipe.id + '.description')
+        if (!asText(recipe.use_when)) missing.push('recipe:' + recipe.id + '.use_when')
+      })
+      ;['target_runs', 'worker_calls', 'tokens'].forEach(function (key) {
+        requireHelp('budget:' + key, configHelp('budget.' + key, loops))
+      })
+      Object.keys(VALIDATION_FIELD_TIPS).forEach(function (key) {
+        requireHelp('validation:' + key, VALIDATION_FIELD_TIPS[key])
+      })
+      Object.keys(FORM_FIELD_TIPS).forEach(function (key) {
+        requireHelp('form:' + key, FORM_FIELD_TIPS[key])
+      })
+      const targets = Array.from(new Set(loops.reduce(function (all, loop) {
+        return all.concat((loop && loop.targets) || [])
+      }, [])))
+      targets.forEach(function (target) {
+        const tip = loopChoiceTip(base, target, '')
+        const choices = searchLoopsForTarget(base, target)
+        choices.forEach(function (loop) {
+          if (!tip || tip.indexOf('（' + loop.id + '）') < 0 || tip.indexOf(asText(loop.description)) < 0) {
+            missing.push('selector:loop:' + target + ':' + loop.id)
+          }
+        })
+        searchRecipesForTarget(base, target).forEach(function (recipe) {
+          const recipeTip = recipeChoiceTip(base, target, '', recipe.loop)
+          if (!recipeTip || recipeTip.indexOf('· ' + recipe.id + '：') < 0 || recipeTip.indexOf(asText(recipe.description)) < 0
+            || recipeTip.indexOf(asText(recipe.use_when)) < 0) {
+            missing.push('selector:recipe:' + target + ':' + recipe.id)
+          }
+        })
+      })
+      return missing.sort()
+    }
+
+    // 配置文件同时接受规范键与历史键；历史键复用规范键的专属说明。
+    const POLICY_HELP_ALIASES = {
+      'objective.primary_metric': 'objective.primary',
+      'cost.primary_cost_metric': 'cost.primary_dimension',
+      'cost.maximum_cost_increase_ratio': 'cost.B',
+      'cost.minimum_cost_improvement': 'cost.epsilon',
+      'cost.max_quality_drop': 'cost.delta',
+      'samples.field_evaluation': 'samples.field_eval',
     }
 
     const CSS = `
@@ -658,7 +830,72 @@ window.__ModuleLoader__.load({
       const match = key.match(/(?:^|\.)loops\.([^.]+)\.params\.([^.]+)$/)
       if (match) return paramTip((loops || []).find(function (loop) { return loop.id === match[1] }), match[2])
       const nested = key.match(/(?:^|\.)(params|budget)\.([^.]+)$/)
-      return nested ? CONFIG_HELP[nested[1] + '.' + nested[2]] || '' : ''
+      if (nested) return CONFIG_HELP[nested[1] + '.' + nested[2]] || ''
+      const policy = key.match(/^evolution\.policy\.(.+)$/)
+      if (policy) {
+        const rest = policy[1]
+        const target = POLICY_HELP_ALIASES[rest] || rest
+        if (CONFIG_HELP['evolution.policy.' + target]) return CONFIG_HELP['evolution.policy.' + target]
+        const override = rest.match(/^autonomy\.overrides\.([^.]+(?:\.[^.]+)*)$/)
+        if (override) {
+          return '是什么：范围「' + override[1] + '」改动的专属审批档位。\n作用：精确覆盖 autonomy.default，只影响归到该范围键的改动。\n修改影响：档位越高人工越少；auto_merge 关闭时 A3 仍降为 A2，未命中的范围走默认档位。'
+        }
+        const stratum = rest.match(/^samples\.strata\.([^.]+)$/)
+        if (stratum) {
+          return '是什么：分层「' + stratum[1] + '」的目标样本数。\n作用：为这个分层设置非负整数配额，影响 samples.strata 的采样目标。\n修改影响：调大要求该层更多样本、覆盖更广，调小覆盖更少；默认未单列时不单独保量。'
+        }
+      }
+      // profile 只写与主策略的差异，字段语义沿用 evolution.policy 的同名项。
+      const profile = key.match(/^evolution\.profiles\.([^.]+)\.(.+)$/)
+      if (profile) {
+        const base = configHelp('evolution.policy.' + profile[2], loops)
+        return base ? '仅选择 profile「' + profile[1] + '」时生效的覆盖。\n' + base : ''
+      }
+      return ''
+    }
+
+    // 选择器直接枚举当前可选算法与配方，解释每个选项而不是只给静态定义。
+    function loopChoiceTip(boot, target, currentId) {
+      const loops = searchLoopsForTarget(boot, target)
+      if (!loops.length) return '当前优化对象没有可用的搜索算法；请先切换到受支持的优化对象，或在配置管理里检查循环注册。'
+      const lines = loops.map(function (loop) {
+        const roles = Array.isArray(loop.roles) ? loop.roles : []
+        const fixed = Array.isArray(loop.fixedRoles) ? loop.fixedRoles : []
+        return '· ' + (LOOP_PUBLIC_LABEL[loop.id] || loop.id) + '（' + loop.id + '）：'
+          + (asText(loop.description) || LOOP_KIND_LABEL[loop.kind] || '搜索算法')
+          + (roles.length ? '；样本角色 ' + roles.join('、') : '')
+          + (fixed ? '（固定只用 ' + fixed.join('、') + '）' : '')
+          + (loop.supportsFiles ? '；可改完整文件' : '；只改文本片段')
+      })
+      const current = (loops.find(function (loop) { return loop.id === currentId }) || {}).id
+      return '是什么：候选怎么产生与选择。\n作用：当前优化对象「' + asText(target) + '」可选的搜索算法如下，当前选中「' + loopLabel(current) + '」。\n'
+        + lines.join('\n')
+        + '\n修改影响：换算法会改变可编辑参数、样本角色与动作，旧算法专属参数不会带入新算法。'
+    }
+
+    function recipeChoiceTip(boot, target, currentId, loopId) {
+      const recipes = searchRecipesForTarget(boot, target)
+      const shown = loopId ? recipes.filter(function (recipe) { return recipe.loop === loopId }) : recipes
+      if (!shown.length) {
+        return loopId
+          ? '搜索算法「' + loopLabel(loopId) + '」当前没有可选配方；可留空配方，使用算法注册默认与全局策略，或换一个提供配方的算法。'
+          : '当前优化对象没有可用配方；可先在算法下拉里选择搜索算法并留空配方，使用算法注册默认与全局策略。'
+      }
+      const lines = shown.map(function (recipe) {
+        const budget = recipe && recipe.budget && typeof recipe.budget === 'object' ? recipe.budget : {}
+        const parts = []
+        if (Number.isFinite(budget.target_runs)) parts.push('目标执行 ' + String(budget.target_runs) + ' 次')
+        if (Number.isFinite(budget.worker_calls)) parts.push('Worker ' + String(budget.worker_calls) + ' 次')
+        if (Number.isFinite(budget.tokens)) parts.push('Token ' + String(budget.tokens) + ' 个')
+        return '· ' + recipe.id + '：' + asText(recipe.description)
+          + (asText(recipe.use_when) ? ' 适用：' + asText(recipe.use_when) : '')
+          + (parts.length ? ' 推荐预算：' + parts.join('、') + '。' : '')
+      })
+      const selected = shown.find(function (recipe) { return recipe.id === currentId })
+      return '是什么：配方向算法叠加一套已登记的推荐参数、预算与样本角色。\n作用：当前优化对象「' + asText(target) + '」可选配方如下，当前为「'
+        + (selected ? recipeLabel(selected.id) : '不指定配方（算法注册默认 + 全局策略）') + '」。\n'
+        + lines.join('\n')
+        + '\n修改影响：换配方会改变参数与消耗上限；留空只叠加全局策略与本次实验覆盖。'
     }
 
     const CONFIG_PRECEDENCE_HINT = '生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。'
@@ -2184,13 +2421,17 @@ window.__ModuleLoader__.load({
                   h('h3', { className: 'rsi-h3' }, '新建探索实验'),
                   h('h4', { className: 'rsi-h4' }, '01 优化目标'),
                   h('div', { className: 'rsi-form-grid' },
-                    h(Field, { label: '实验名称', hint: '留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。' },
+                    h(Field, { label: '实验名称',
+                      tip: FORM_FIELD_TIPS.experimentName,
+                      hint: '留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。' },
                       h('input', {
                         className: 'rsi-input', value: draft.experimentName || '',
                         placeholder: '可留空，例如：路由提示按现象分组',
                         onChange: function (event) { update('experimentName', event.target.value) },
                       })),
-                    h(Field, { label: '优化目标', hint: '可选；写清楚这次想验证什么，会进入任务卡。' },
+                    h(Field, { label: '优化目标',
+                      tip: FORM_FIELD_TIPS.goal,
+                      hint: '可选；写清楚这次想验证什么，会进入任务卡。' },
                       h('textarea', {
                         className: 'rsi-textarea', value: draft.goal || '',
                         onChange: function (event) { update('goal', event.target.value) },
@@ -2260,6 +2501,7 @@ window.__ModuleLoader__.load({
                                   h('span', { className: 'rsi-meta' }, ' · ' + asText(item.description))))
                             })),
                           h(Field, { label: '额外指定文件或目录',
+                            tip: FORM_FIELD_TIPS.scopeInclude,
                             hint: '每行一个相对仓库路径；必须在已选资产类别与 Region 的授权路径内。' },
                             h('textarea', { className: 'rsi-input', rows: 3,
                               'aria-label': '额外指定文件或目录',
@@ -2271,6 +2513,7 @@ window.__ModuleLoader__.load({
                                   .filter(Boolean))
                               } })),
                           h(Field, { label: '排除文件或目录',
+                            tip: FORM_FIELD_TIPS.scopeExclude,
                             hint: '每行一个相对仓库路径；从所选范围中剔除。' },
                             h('textarea', { className: 'rsi-input', rows: 2,
                               'aria-label': '排除文件或目录',
@@ -2315,7 +2558,7 @@ window.__ModuleLoader__.load({
                   h('h3', { className: 'rsi-h3' }, '03 搜索与评估'),
                   h('div', { className: 'rsi-form-grid' },
                     h(Field, { label: '搜索算法', hint: loopHint,
-                      tip: '是什么：候选怎么产生与选择。\n作用：决定搜索循环与参数。\n修改影响：换算法后参数、样本角色与消耗上限都会变。' },
+                      tip: loopChoiceTip(boot, draft.target, draft.loop) },
                       h('select', {
                         className: 'rsi-select', value: draft.loop || '', 'aria-label': '搜索算法',
                         onChange: function (event) { chooseLoop(event.target.value) },
@@ -2325,7 +2568,7 @@ window.__ModuleLoader__.load({
                           LOOP_PUBLIC_LABEL[item.id] || (item.id + ' · ' + (LOOP_KIND_LABEL[item.kind] || item.kind)))
                       }))),
                     h(Field, { label: '运行配方', hint: recipeHint,
-                      tip: '是什么：算法的一套可复用参数与预算。\n作用：决定本次搜索使用的参数和消耗上限。\n修改影响：换配方会换参数和预算，算法不变。' },
+                      tip: recipeChoiceTip(boot, draft.target, draft.recipe, draft.loop) },
                       h('select', {
                         className: 'rsi-select', value: draft.recipe || '', 'aria-label': '运行配方',
                         onChange: function (event) { chooseRecipe(event.target.value) },
@@ -2385,7 +2628,7 @@ window.__ModuleLoader__.load({
                     h('summary', null, '高级算法设置'),
                     h(Field, {
                       label: '初始版本（种子）',
-                      tip: '是什么：优化开始前的文本。\n作用：搜索从这个版本出发。\n修改影响：换种子会改变整条演进路径。',
+                      tip: FORM_FIELD_TIPS.seed,
                       hint: '留空时按固定 Git 基线自动建立 C0；手动填写仅用于单文件范围。',
                     },
                       h('div', { className: 'rsi-row' },
@@ -2416,7 +2659,8 @@ window.__ModuleLoader__.load({
                         type: 'checkbox', checked: Boolean(draft.control),
                         onChange: function (event) { update('control', event.target.checked) },
                       }),
-                      h('span', null, '加一条未改动基线对照臂（control）')))),
+                      h('span', null, '加一条未改动基线对照臂（control）',
+                        h(Tip, { text: FORM_FIELD_TIPS.control }))))),
                 h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '04 运行方式'),
                   [['assisted', '半自动执行', '自动准备实验，创建 Agent 会话并提交运行指令'],
@@ -2443,7 +2687,7 @@ window.__ModuleLoader__.load({
                       h('p', { className: 'rsi-hint' }, CONFIG_PRECEDENCE_HINT),
                       h('div', { className: 'rsi-form-grid' },
                         h(Field, { label: '最长运行时间',
-                          tip: '从实验启动开始计时，覆盖全部搜索轮次。到时后不再派发新动作，正在执行的评估可能稍后才结束。',
+                          tip: FORM_FIELD_TIPS.maxSeconds,
                           hint: '留空表示不设置时间上限；其他预算与目标分数仍然生效。' },
                           h('div', { className: 'rsi-row' },
                             h('input', { className: 'rsi-input', type: 'number', min: 0.01, step: 'any',
@@ -2465,7 +2709,7 @@ window.__ModuleLoader__.load({
                             h('option', { value: 'minutes' }, '分钟'),
                             h('option', { value: 'hours' }, '小时')))),
                         h(Field, { label: '探索目标分数（0–1）',
-                          tip: '一个候选完成整组评估后，最优均分达到或超过该值就停止搜索。设为 0.9 表示均分达到 0.9 即可，无需每条样本都达到。留空不按分数提前停止。' },
+                          tip: FORM_FIELD_TIPS.targetScore },
                           h('input', { className: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
                             value: draft.targetScore === undefined ? '' : draft.targetScore,
                             onChange: function (event) { update('targetScore', event.target.value) } })),
@@ -2473,7 +2717,7 @@ window.__ModuleLoader__.load({
                           const label = budgetLabels[key] || ('预算 ' + key)
                           const integer = key === 'target_runs' || key === 'worker_calls' || key === 'tokens'
                           return h(Field, { key: 'b-' + key, label: label,
-                            tip: configHelp('budget.' + key) || '当前字段尚未登记专属说明；请先保留推荐值，生成前会校验范围。',
+                            tip: configHelp('budget.' + key, boot.loops),
                             hint: configSourceText(budgetDetails[key], Object.prototype.hasOwnProperty.call(overrides.budget || {}, key))
                               + '；' + (integer ? '正整数；留空表示不覆盖推荐值。' : '正数；留空表示不覆盖推荐值。') },
                             h('input', {
@@ -5329,7 +5573,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'rsi-card' },
                 h('h3', { className: 'rsi-h3' }, '验证设置'),
                 h('div', { className: 'rsi-form-grid' },
-                  h(Field, { label: '选择已有 Proposal', tip: '是什么：要验证的提案。\n作用：决定验证对象与候选正文。\n修改影响：换提案后版本、样本与输出都要重选。' },
+                  h(Field, { label: '选择已有 Proposal', tip: VALIDATION_FIELD_TIPS.proposalId },
                     h('select', {
                       className: 'rsi-select', value: proposalId,
                       'aria-label': '选择已有 Proposal',
@@ -5339,7 +5583,8 @@ window.__ModuleLoader__.load({
                         return h('option', { key: item.proposalId, value: item.proposalId },
                           item.name + ' · ' + item.proposalId)
                       }))),
-                  h(Field, { label: '版本', hint: detail && detail.hasCandidate === false ? '这条提案没有候选正文，不能直接验证。' : null },
+                  h(Field, { label: '版本', tip: VALIDATION_FIELD_TIPS.proposalEventId,
+                    hint: detail && detail.hasCandidate === false ? '这条提案没有候选正文，不能直接验证。' : null },
                     h('select', {
                       className: 'rsi-select', value: proposalEventId,
                       onChange: function (event) { setProposalEventId(event.target.value) },
@@ -5351,7 +5596,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'rsi-span2' },
                     h(Field, {
                       label: '评估样本',
-                      tip: '是什么：验证时使用的真实评估样本。\n作用：baseline 与 candidate 在同一批样本上比较。\n修改影响：换样本会改变结果的可比性。',
+                      tip: VALIDATION_FIELD_TIPS.samples,
                       hint: '只列 purpose=evaluation 的样本；test/holdout 不进入验证。',
                     },
                       h(SampleChecks, {
@@ -5361,25 +5606,25 @@ window.__ModuleLoader__.load({
                   h('details', { className: 'rsi-fold rsi-span2' },
                     h('summary', null, '模型、环境与重复运行'),
                     [['model', '模型与版本'], ['environment', '运行环境'], ['repetitions', '重复次数'], ['acceptance', '验收说明']].map(function (field) {
-                      return h(Field, { key: field[0], label: field[1] }, h('input', {
+                      return h(Field, { key: field[0], label: field[1], tip: VALIDATION_FIELD_TIPS[field[0]] }, h('input', {
                         className: 'rsi-input', value: conditions[field[0]], 'aria-label': field[1],
                         type: field[0] === 'repetitions' ? 'number' : 'text',
                         onChange: function (e) { const value = field[0] === 'repetitions' ? Number(e.target.value) : e.target.value; setConditions(function (old) { return Object.assign({}, old, { [field[0]]: value }) }) },
                       }))
                     })
                   ),
-                  h(Field, { label: 'judge 文件', tip: '是什么：独立评分器的输出文件。\n作用：给每条样本 baseline/candidate 的 0/1 分。\n修改影响：换 judge 会改变分数来源，必须可追溯。', hint: '可留空，由 Agent 在会话里生成。' },
+                  h(Field, { label: 'judge 文件', tip: VALIDATION_FIELD_TIPS.judge, hint: '可留空，由 Agent 在会话里生成。' },
                     h('input', { className: 'rsi-input', value: judge, onChange: function (event) { setJudge(event.target.value) }, placeholder: '可留空' })),
-                  h(Field, { label: '输出目录', tip: '是什么：验证结果写到哪里。\n作用：runner 的产物与结论都放在这里。\n修改影响：已存在的目录不会被覆盖。' },
+                  h(Field, { label: '输出目录', tip: VALIDATION_FIELD_TIPS.output },
                     h('input', { className: 'rsi-input', value: output, onChange: function (event) { setOutput(event.target.value) }, placeholder: '可留空，默认执行包内 flow/ ' })),
-                  h(Field, { label: '执行包 id', hint: '留空时按提案编号生成。' },
+                  h(Field, { label: '执行包 id', tip: VALIDATION_FIELD_TIPS.packageId, hint: '留空时按提案编号生成。' },
                     h('input', {
                       className: 'rsi-input', value: packageId, 'aria-label': '执行包 id',
                       onChange: function (event) { setPackageId(event.target.value) }, placeholder: '可留空',
                     })),
-                  h(Field, { label: 'runner', tip: '是什么：执行一次评测的命令。\n作用：跑 baseline/candidate。\n修改影响：runner 变了，结果不能直接与旧记录比较。' },
+                  h(Field, { label: 'runner', tip: VALIDATION_FIELD_TIPS.runner },
                     h('input', { className: 'rsi-input', value: runner, onChange: function (event) { setRunner(event.target.value) }, placeholder: '可留空，由 Agent 填' })),
-                  h(Field, { label: '策略文件', tip: '是什么：本次验证使用的策略快照路径。\n作用：固定判定与成本口径。\n修改影响：换策略后结论不可与旧记录直接比较。' },
+                  h(Field, { label: '策略文件', tip: VALIDATION_FIELD_TIPS.policy },
                     h('input', { className: 'rsi-input', value: policy, onChange: function (event) { setPolicy(event.target.value) }, placeholder: '可留空，用仓库默认' }))),
                 error ? h(ErrorBox, { message: error }) : null,
                 notice ? h(Notice, { text: notice }) : null,
@@ -6406,7 +6651,9 @@ window.__ModuleLoader__.load({
       formatTokens, formatDuration, formatAge, budgetSeconds, monitorStatusLabel, monitorStatusTone,
       monitorDisplayStatus, monitorEventLabel, monitorEventText, mergeMonitorEvents,
       mergeMonitorEvaluations, buildCandidateTree, candidateKey, candidateStatusLabel,
-      configHelp, configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
+      configHelp, configLeafPaths, configHelpCoverage, loopChoiceTip, recipeChoiceTip,
+      CONFIG_HELP, POLICY_HELP_ALIASES, VALIDATION_FIELD_TIPS, FORM_FIELD_TIPS,
+      configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
       loopLabel, recipeLabel, loopChangePlan, expandScopeIds, orderedScopeIds, seedHasContent, scopeChangeNotice,
       shortLabel, attributionHint, tipPlacement,
