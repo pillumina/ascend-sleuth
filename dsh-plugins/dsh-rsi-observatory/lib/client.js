@@ -1392,12 +1392,12 @@ window.__ModuleLoader__.load({
         setDraftBooted(true)
       }, [boot, draftBooted])
       React.useEffect(function () {
-        if (!boot || !draft || !draft.target || !draft.component) return undefined
+        if (!boot || !draft || !draft.loop) return undefined
         let alive = true
         setEffectiveError('')
         setSeedFilesReady(false)
         // 种子文件与本次实际参数合成一次调用。
-        props.prep('explore-state', { draft: draft }).then(function (data) {
+        props.prep('explore-state', { draft: Object.assign({}, draft, { override: {} }) }).then(function (data) {
           if (!alive) return
           if (!data || data.ok === false) {
             setEffectiveError(errorText(data, '读取实际参数失败'))
@@ -1438,6 +1438,7 @@ window.__ModuleLoader__.load({
           const table = Object.assign({}, override[kind] || {})
           if (value === '' || value === null) delete table[key]
           else table[key] = value
+          if (kind === 'params' && key === 'seed') delete override.seed
           override[kind] = table
           return Object.assign({}, current, { override: override })
         })
@@ -1463,6 +1464,8 @@ window.__ModuleLoader__.load({
       }
 
       function chooseLoop(value) {
+        if (value === draft.loop) return
+        setEffective(null)
         setDraft(function (current) {
           const loopRecipes = (boot.recipes || []).filter(function (item) {
             return item.loop === value
@@ -1470,19 +1473,21 @@ window.__ModuleLoader__.load({
           const recipe = loopRecipes.some(function (item) { return item.id === current.recipe })
             ? current.recipe : ((loopRecipes[0] || {}).id || '')
           return Object.assign({}, current, {
-            loop: value, recipe: recipe, algorithmKind: 'loop',
+            loop: value, recipe: recipe, algorithmKind: 'loop', override: {},
           })
         })
       }
 
       function chooseRecipe(value) {
+        if (value === draft.recipe) return
+        setEffective(null)
         setDraft(function (current) {
-          if (!value) return Object.assign({}, current, { recipe: '' })
+          if (!value) return Object.assign({}, current, { recipe: '', override: {} })
           const recipe = (boot.recipes || []).find(function (item) {
             return item.id === value
           })
           return Object.assign({}, current, {
-            recipe: value, loop: recipe ? recipe.loop : current.loop, algorithmKind: 'loop',
+            recipe: value, override: {}, loop: recipe ? recipe.loop : current.loop, algorithmKind: 'loop',
           })
         })
       }
@@ -1693,14 +1698,11 @@ window.__ModuleLoader__.load({
         ? [
           selectedRecipe.description ? '用途：' + asText(selectedRecipe.description) : '',
           selectedRecipe.use_when ? '适用：' + asText(selectedRecipe.use_when) : '',
-          Object.keys(selectedRecipe.params || {}).length
-            ? '关键参数：' + JSON.stringify(selectedRecipe.params) : '',
-          Object.keys(selectedRecipe.budget || {}).length
-            ? '预算：' + JSON.stringify(selectedRecipe.budget) : '',
         ].filter(Boolean).join(' · ')
         : (draft.loop ? '未选择配方；使用算法默认参数与全局预算。' : '')
-      const params = (effective && effective.params) || {}
-      const budget = (effective && effective.budget) || {}
+      const overrides = (draft && draft.override) || {}
+      const params = Object.assign({}, effective && effective.params, overrides.params)
+      const budget = Object.assign({}, effective && effective.budget, overrides.budget)
       const attribution = draft && draft.attribution
       const allowedSeedFiles = (seedFiles || []).filter(function (item) { return item.allowed })
       let attributionSeedHint = ''
@@ -1955,6 +1957,15 @@ window.__ModuleLoader__.load({
                         return h('option', { key: item.id, value: item.id },
                           item.id + (item.description ? ' · ' + asText(item.description) : ''))
                       }))),
+                    effectiveError ? h(ErrorBox, { message: effectiveError }) : null,
+                    Object.keys(params).length ? h('details', { class: 'rsi-fold rsi-span2' },
+                      h('summary', null, '算法参数'),
+                      h('p', { class: 'rsi-hint' }, '只对本次实验生效。切换算法或配方会重置参数和预算。'),
+                      h('div', { class: 'rsi-form-grid' }, Object.keys(params).map(function (key) {
+                        return h(Field, { key: key, label: key, tip: configHelp('params.' + key) },
+                          h(ConfigValue, { value: params[key], label: key,
+                            onChange: function (value) { updateOverride('params', key, value) } }))
+                      }))) : null,
                     roles.map(function (role) {
                       return h('div', { class: 'rsi-span2', key: role },
                         h(Field, {
@@ -2023,7 +2034,6 @@ window.__ModuleLoader__.load({
                 h('div', { class: 'rsi-card' },
                   h('h3', { class: 'rsi-h3' }, '05 运行预算'),
                   h('p', { class: 'rsi-hint' }, '达到预算上限或优化目标时停止。'),
-                  effectiveError ? h(ErrorBox, { message: effectiveError }) : null,
                   h('div', { class: 'rsi-row' },
                     h('strong', null, budgetSummary),
                     h('details', null, h('summary', null, '编辑配置'),
@@ -2050,17 +2060,6 @@ window.__ModuleLoader__.load({
                           h('input', { class: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
                             value: draft.targetScore === undefined ? '' : draft.targetScore,
                             onChange: function (event) { update('targetScore', event.target.value) } })),
-                        Object.keys(params).map(function (key) {
-                          return h(Field, { key: 'p-' + key, label: key, tip: configHelp('params.' + key) },
-                            h('input', {
-                              class: 'rsi-input', value: formatValue(params[key]),
-                              onChange: function (event) {
-                                const value = event.target.value
-                                const number = Number(value)
-                                updateOverride('params', key, value === '' ? '' : (Number.isFinite(number) ? number : value))
-                              },
-                            }))
-                        }),
                         Object.keys(budget).map(function (key) {
                           return h(Field, { key: 'b-' + key, label: 'budget.' + key, tip: configHelp('budget') },
                             h('input', {
@@ -2227,7 +2226,7 @@ window.__ModuleLoader__.load({
       }
       if (typeof value === 'number') {
         return h('input', {
-          class: 'rsi-input', type: 'number', value: value,
+          class: 'rsi-input', type: 'number', value: value, 'aria-label': props.label,
           onChange: function (event) {
             const text = event.target.value
             props.onChange(text === '' ? '' : Number(text))
@@ -2281,10 +2280,6 @@ window.__ModuleLoader__.load({
 
     function ConfigPanel(props) {
       const boot = props.boot || {}
-      const [scope, setScope] = React.useState('global')
-      const [recipeId, setRecipeId] = React.useState(function () {
-        return ((boot.recipes || [])[0] || {}).id || ''
-      })
       const [document, setDocument] = React.useState(null)
       const [text, setText] = React.useState('')
       const [meta, setMeta] = React.useState(null)
@@ -2295,16 +2290,10 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState('')
 
       function load() {
-        if (scope === 'recipe' && !recipeId) {
-          setDocument(null)
-          setText('')
-          setMeta(null)
-          return
-        }
         setBusy('load')
         setError('')
         setResult(null)
-        const payload = scope === 'global' ? { kind: 'global' } : { kind: 'recipe', id: recipeId }
+        const payload = { kind: 'global' }
         props.prep('read', payload).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '读取失败'))
           setDocument(data.document || null)
@@ -2315,15 +2304,13 @@ window.__ModuleLoader__.load({
           .finally(function () { setBusy('') })
       }
 
-      React.useEffect(function () { load() }, [scope, recipeId])
+      React.useEffect(function () { load() }, [])
 
       function save() {
         setBusy('save')
         setError('')
         setResult(null)
-        const payload = scope === 'global'
-          ? { kind: 'global', expectedSha: meta && meta.sha256 }
-          : { kind: 'recipe', id: recipeId, expectedSha: meta && meta.sha256 }
+        const payload = { kind: 'global', expectedSha: meta && meta.sha256 }
         if (format === 'form') payload.document = document
         else payload.text = text
         props.prep('save', payload).then(function (data) {
@@ -2337,7 +2324,7 @@ window.__ModuleLoader__.load({
           setMeta(Object.assign({}, meta, { sha256: data.sha256 }))
           if (format === 'form') {
             // 保存后重读，原文模式与表单看到的是同一份磁盘内容。
-            props.prep('read', scope === 'global' ? { kind: 'global' } : { kind: 'recipe', id: recipeId })
+            props.prep('read', { kind: 'global' })
               .then(function (next) {
                 if (!next || next.ok === false) return
                 setText(next.text || '')
@@ -2355,7 +2342,7 @@ window.__ModuleLoader__.load({
         setBusy('validate')
         setError('')
         setResult(null)
-        const payload = scope === 'global' ? { kind: 'global' } : { kind: 'recipe', id: recipeId }
+        const payload = { kind: 'global' }
         if (format === 'form') payload.document = document
         else payload.text = text
         props.prep('validate', payload).then(function (data) {
@@ -2377,23 +2364,12 @@ window.__ModuleLoader__.load({
           .finally(function () { setBusy('') })
       }
 
-      const defaults = scope === 'global'
-        ? ((boot.configDefaults || {}).global || {})
-        : (((boot.configDefaults || {}).recipes || {})[recipeId] || {})
+      const defaults = (boot.configDefaults || {}).global || {}
 
       return h('div', null,
         h('div', { class: 'rsi-card' },
-          h('h3', { class: 'rsi-h3' }, '配置文件'),
-          h('p', { class: 'rsi-hint' }, '直接读取已有 YAML；字段表单展示实际值与默认值。保存前先校验，并检查文件是否被其他进程改过。'),
-          h('div', { class: 'rsi-row', style: { marginBottom: '10px' } },
-            h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': scope === 'global' ? 'true' : 'false', onClick: function () { setScope('global') } }, '全局配置'),
-            h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': scope === 'recipe' ? 'true' : 'false', onClick: function () { setScope('recipe') } }, '本次实验配置'),
-            scope === 'recipe' ? h('select', {
-              class: 'rsi-select', style: { maxWidth: '260px' }, value: recipeId,
-              onChange: function (event) { setRecipeId(event.target.value) },
-            }, (boot.recipes || []).map(function (item) {
-              return h('option', { key: item.id, value: item.id }, item.id + '（' + item.loop + '）')
-            })) : null),
+          h('h3', { class: 'rsi-h3' }, '全局配置'),
+          h('p', { class: 'rsi-hint' }, '这里保存全局默认值。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整。'),
           h('div', { class: 'rsi-row' },
             h('span', { class: 'rsi-meta' }, meta ? meta.path : '未读取'),
             h('span', { class: 'rsi-meta' }, meta && meta.sha256 ? 'sha ' + shortId(meta.sha256, 12) : ''),

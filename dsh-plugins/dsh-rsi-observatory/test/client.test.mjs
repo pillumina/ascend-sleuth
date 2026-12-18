@@ -1484,7 +1484,7 @@ function pluginAgentAction() {
 test('配置页可以按原文编辑', () => {
   const text = visibleTextOf(panel('ConfigPanel', { boot: BOOT, prep: async () => ({}) }))
   assert.ok(text.includes('全局配置'))
-  assert.ok(text.includes('本次实验配置'))
+  assert.ok(!text.includes('本次实验配置'))
   assert.ok(text.includes('按原文编辑'))
   assert.ok(text.includes('校验'))
   assert.ok(text.includes('保存'))
@@ -2350,7 +2350,7 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   const props = {
     boot, preps: [], list: { searches: [] },
     prep: async (action) => action === 'explore-state'
-      ? { ok: true, seedFiles: [], effective: { ok: true, params: {}, budget: {} } }
+      ? { ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: {} } }
       : { ok: true },
   }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
@@ -2362,6 +2362,15 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree,
     (node) => node.props['aria-label'] === '选择修改范围 tooling.source_fetch').props.checked, true)
+  const population = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === 'population')
+  assert.equal(population().props.value, 4)
+  population().props.onChange({ target: { value: '8' } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(population().props.value, 8)
+  const recipe = findRuntimeInput(tree, (node) => node.props['aria-label'] === '运行配方')
+  recipe.props.onChange({ target: { value: recipe.props.value ? '' : 'gepa-default' } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.equal(population().props.value, 4)
   const skills = findRuntimeInput(tree,
     (node) => node.props['aria-label'] === '选择资产类别 Skills')
   skills.props.onChange({ target: { checked: true } })

@@ -423,7 +423,7 @@ async function main() {
   check(click(configTab), '切到配置管理')
   tree = await draw()
   check(textOf(tree).indexOf('全局配置') >= 0, '配置管理区分全局配置')
-  check(textOf(tree).indexOf('本次实验配置') >= 0, '配置管理区分本次实验配置')
+  check(textOf(tree).indexOf('本次实验配置') < 0, '配置管理仅保留全局配置')
   check(textOf(tree).indexOf('evolution') >= 0 || textOf(tree).indexOf('schema') >= 0,
     '配置字段来自真实 YAML')
 
