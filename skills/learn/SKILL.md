@@ -47,6 +47,9 @@ grep -n "<术语>" skills/ask/references/glossary.md           # 平台术语
   `software-fact` 在 `references/software-facts/<id>.yaml`，`tool` 在 `references/tools/<id>.yaml`；
   查表类（错误码、环境变量、故障模式）与流程词条读命中行 `file` 指向的文件。
   性质取 `interrupt`、`precision`、`performance`。
+  `skills/ask/references/glossary.md` 不存在时（只装了 `learn` 的项目），术语改查
+  `references/_summary-index.yaml` 与 `references/platform-facts/`、`references/software-facts/`
+  条目的标题和摘要。
 - 读取节奏：先读索引与分片的命中行，再按当前子技能读支撑它的 1–3 个词条或 case 全文，
   读完再出题；不一次性把整个主题的条目全读进上下文。`_summary-index.yaml` 一行一条，
   `summary` 就是背景。流程词条要读命中行的 `file` 全文（`flow` 每步的 `action` 与
@@ -62,8 +65,9 @@ grep -n "<术语>" skills/ask/references/glossary.md           # 平台术语
     不自动展开成课程。
   - 外部内容标「外部资料」并给链接；只写实际查到的内容，未核实的标未核实；与库内词条冲突时
     以库内为准，说明版本或平台范围差异。当前环境没有检索工具或查不到时直说，不假装搜过。
-  - 外部资料只出现在对话里，不改词条、不写入知识库，也不记进进度文件的 `source_refs`
-    （它只记库内路径）；发现值得沉淀的内容建议用 `/to-reference`。
+  - 外部资料不写入知识库、不改词条；查到并实际用到的链接记进进度文件的 `external_refs`
+    （`url`、`title`、`note`），不记进只放库内路径的 `source_refs`；发现值得沉淀的内容
+    建议用 `/to-reference`。
 - 版本限定：引用 case 时保留它的 `compat` 范围；范围不符或无法比较时说明它只作参考案例，
   不把它的修复说成适用于所有版本。
 - 陌生简称：内部缩写与平台代号首次出现时解释它在当前场景中的作用。
@@ -86,8 +90,10 @@ grep -n "<术语>" skills/ask/references/glossary.md           # 平台术语
     -----------------------------------------------------------------
     <子技能 A>        [████████░░]  4/5  * 已独立掌握
     <子技能 B>        [██████░░░░]  3/5  <- 当前聚焦
-    <子技能 C>        [██░░░░░░░░]  1/5
+    <子技能 C>        [██░░░░░░░░]  1/5  ! 待复测
     -----------------------------------------------------------------
+
+有 `needs_retest: true` 的子技能在行尾标 `! 待复测`，`show progress` 与续接时都照此渲染。
 
 摸底结束后按第 8 节与 `references/progress-schema.md` 创建进度文件，并追加一条 `init` 路径事件。
 
@@ -145,14 +151,20 @@ python3 scripts/shared_dir.py learn-progress
 
 - 文件名：`<slug>.yaml`。slug 由主题转成小写 ASCII 与连字符，中文主题取能概括它的英文词，
   例如 `hang-triage`；`topic` 原值写在文件里。同一主题已有文件就复用。
+  写文件前核对已有文件的 `topic`：slug 已存在但 `topic` 不同（不同主题撞名）时换一个更具体的
+  slug（加关键词或 `-2` 后缀）或问用户，不覆盖原文件。
 - 字段与格式见同目录 `references/progress-schema.md`。核心字段：`topic`、`target_level`、
   `current_focus`、`subskills`（名称、等级、`source_refs`、定级依据摘要）、`misconceptions`、
-  `notes`、`history`、`kb_rev`、`status`、`created_at`、`updated_at`。
+  `notes`、`history`、`external_refs`、`kb_rev`、`status`、`created_at`、`updated_at`。
 - 写入时机：摸底结束建文件；之后每次等级变化、子技能切换、复习未过、综合测试、收尾、
   用户喊停时整份覆盖写，只存定级需要的摘要，不存逐轮问答原文。
 - `history` 只追加、不重写旧事件：摸底结束写 `init`；升级写 `level_up`、降级写 `level_down`；
   切换焦点写 `focus_switch`；间隔复习未过写 `review_fail`，同时降级时带上新等级；
   综合测试写 `assessment`；课程完成写 `completed`。每条只记时间、事件、子技能、等级与一句原因。
+- 查到并实际用到的外部资料记进 `external_refs`（`url`、`title`、`note`），供速查摘要与续接
+  读取；不用外部资料时不写该字段。
+- 进度文件读不出来或字段不符合 schema 时，告诉用户文件路径与问题，不猜其中的等级或进度；
+  用户决定重建时先把旧文件改名为 `<slug>.yaml.bak` 留底。
 - `source_refs` 的每一项只记库内相对路径与文件内容的短哈希（sha256 前 12 位），不记外部链接，
   用一条只读命令取哈希：
 
@@ -162,9 +174,10 @@ python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read(
 
 - 速查摘要存在同目录的 `<slug>.summary.md`，完成课程时自动生成，用户说「生成速查」时也可生成。
   内容包含主题与目标等级、带库内路径或 case id 出处的核心事实与阈值、误区与薄弱项、
-  本次实际查过的外部资料链接、待复测的子技能。摘要可读可改；文件已存在时先问用户是否覆盖，
-  用户明确要求重做时直接覆盖。
-- `kb_rev` 记保存时仓库的 `git rev-parse HEAD`。第一版不锁文件；同一主题同时只开一场。
+  `external_refs` 里实际查过的外部资料链接、待复测的子技能。摘要可读可改；文件已存在时先问
+  用户是否覆盖，用户明确要求重做时直接覆盖。
+- `kb_rev` 记保存时仓库的 `git rev-parse HEAD`；命令不可用或不在 git 仓库时写 `unknown`。
+  第一版不锁文件；同一主题同时只开一场。
 
 ## 9 续接课程
 
@@ -177,9 +190,10 @@ python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read(
      （主题、当前聚焦、更新时间），让用户选择或说一个新主题。
    - 「继续上次学的」：取 `updated_at` 最新的 `status: in_progress`。
 2. 命中已有进度时先做知识库漂移检查：
-   - 进度里的 `kb_rev` 与当前 `git rev-parse HEAD` 相同就跳过；
-   - 不同则对每个 `source_refs` 检查文件是否还在、内容短哈希是否与记录一致；
-   - 文件不存在或哈希变了，受影响的子技能标为待复测，先告诉用户
+   - 进度里的 `kb_rev` 与当前 `git rev-parse HEAD` 都可用且相同就跳过；
+   - 不同、任一方为 `unknown` 或 git 不可用时，对每个 `source_refs` 检查文件是否还在、
+     内容短哈希是否与记录一致；
+   - 文件不存在或哈希变了，受影响的子技能标为待复测，地图里对应子技能标 `! 待复测`，先告诉用户
      「知识库已更新：<子技能> 依赖的 <路径> 已变更或移除，需要重新验证」，不沿用旧等级；
      未受影响的子技能照常保留等级。
 3. 用一句话报告「上次学到 <主题>，当前聚焦 <子技能> x/5，整体 y%，更新于 <updated_at>」，
