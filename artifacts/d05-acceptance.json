@@ -1,0 +1,2816 @@
+{
+  "checkedAt": "2026-12-18T19:45:26.989Z",
+  "url": "http://127.0.0.1:8781",
+  "environment": "dev 替身宿主 8781（root=D:\\Record\\wt-workbench-ux）；真实 React DOM、host/index.js 与 Python rsi_prep；只验收一级与实验二级导航，不代表真实 DSH 宿主、Agent、模型或正式运行。",
+  "checks": [
+    {
+      "name": "首屏只有两级导航：主导航 5 项、实验操作 8 项",
+      "pass": true,
+      "detail": "[{\"aria\":\"实验台主导航\",\"buttons\":[\"实验\",\"实验监控\",\"提案与交付\",\"分析\",\"资源\"]},{\"aria\":\"实验操作\",\"buttons\":[\"新建实验\",\"探索执行包 11\",\"Trace 归因\",\"新建验证\",\"验证执行包 0\",\"实验记录 0\",\"实验对比\",\"配置管理\"]}]"
+    },
+    {
+      "name": "首屏二级导航只选中「新建实验」，并显示新建实验表单",
+      "pass": true,
+      "detail": "{\"pressed\":[\"新建实验\"],\"heading\":\"实验设置\"}"
+    },
+    {
+      "name": "首屏不再显示「新建与探索」旧入口，也没有探索或验证的内部 tablist",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "首屏页面向下只有纵向滚动：1440 宽下无页面级横向溢出",
+      "pass": true,
+      "detail": "{\"viewportWidth\":1440,\"viewportHeight\":1000,\"documentScrollWidth\":1440,\"documentScrollHeight\":2283,\"bodyScrollWidth\":1440,\"bodyScrollLeft\":0,\"mainScrollWidth\":1180,\"mainClientWidth\":1180}"
+    },
+    {
+      "name": "首屏两级导航的全部按钮都在视口宽度内可见，且按钮之间没有重叠",
+      "pass": true,
+      "detail": "{\"layout\":{\"insideViewport\":true,\"overlaps\":[],\"visibleButtons\":13,\"totalButtons\":13},\"navs\":[{\"rect\":{\"left\":130,\"right\":1310,\"top\":83,\"bottom\":126,\"width\":1180,\"height\":43,\"visible\":true},\"buttons\":[{\"text\":\"实验\",\"rect\":{\"left\":130,\"right\":190,\"top\":83,\"bottom\":125,\"width\":60,\"height\":42,\"visible\":true}},{\"text\":\"实验监控\",\"rect\":{\"left\":192,\"right\":284,\"top\":83,\"bottom\":125,\"width\":92,\"height\":42,\"visible\":true}},{\"text\":\"提案与交付\",\"rect\":{\"left\":286,\"right\":394,\"top\":83,\"bottom\":125,\"width\":108,\"height\":42,\"visible\":true}},{\"text\":\"分析\",\"rect\":{\"left\":396,\"right\":456,\"top\":83,\"bottom\":125,\"width\":60,\"height\":42,\"visible\":true}},{\"text\":\"资源\",\"rect\":{\"left\":458,\"right\":518,\"top\":83,\"bottom\":125,\"width\":60,\"height\":42,\"visible\":true}}]},{\"rect\":{\"left\":130,\"right\":1310,\"top\":142,\"bottom\":171,\"width\":1180,\"height\":29,\"visible\":true},\"buttons\":[{\"text\":\"新建实验\",\"rect\":{\"left\":130,\"right\":202,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}},{\"text\":\"探索执行包 11\",\"rect\":{\"left\":210,\"right\":312,\"top\":142,\"bottom\":171,\"width\":102,\"height\":29,\"visible\":true}},{\"text\":\"Trace 归因\",\"rect\":{\"left\":320,\"right\":404,\"top\":142,\"bottom\":171,\"width\":83,\"height\":29,\"visible\":true}},{\"text\":\"新建验证\",\"rect\":{\"left\":412,\"right\":484,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}},{\"text\":\"验证执行包 0\",\"rect\":{\"left\":492,\"right\":587,\"top\":142,\"bottom\":171,\"width\":95,\"height\":29,\"visible\":true}},{\"text\":\"实验记录 0\",\"rect\":{\"left\":595,\"right\":678,\"top\":142,\"bottom\":171,\"width\":83,\"height\":29,\"visible\":true}},{\"text\":\"实验对比\",\"rect\":{\"left\":686,\"right\":758,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}},{\"text\":\"配置管理\",\"rect\":{\"left\":766,\"right\":838,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}}]}]}"
+    },
+    {
+      "name": "1280×900 下两级导航全部按钮仍可见、未重叠且页面无横向溢出",
+      "pass": true,
+      "detail": "{\"layout\":{\"insideViewport\":true,\"overlaps\":[],\"visibleButtons\":13,\"totalButtons\":13},\"geometry\":{\"viewportWidth\":1280,\"viewportHeight\":900,\"documentScrollWidth\":1280,\"documentScrollHeight\":2283,\"bodyScrollWidth\":1280,\"bodyScrollLeft\":0,\"mainScrollWidth\":1180,\"mainClientWidth\":1180},\"navs\":[{\"rect\":{\"left\":50,\"right\":1230,\"top\":83,\"bottom\":126,\"width\":1180,\"height\":43,\"visible\":true},\"buttons\":[{\"text\":\"实验\",\"rect\":{\"left\":50,\"right\":110,\"top\":83,\"bottom\":125,\"width\":60,\"height\":42,\"visible\":true}},{\"text\":\"实验监控\",\"rect\":{\"left\":112,\"right\":204,\"top\":83,\"bottom\":125,\"width\":92,\"height\":42,\"visible\":true}},{\"text\":\"提案与交付\",\"rect\":{\"left\":206,\"right\":314,\"top\":83,\"bottom\":125,\"width\":108,\"height\":42,\"visible\":true}},{\"text\":\"分析\",\"rect\":{\"left\":316,\"right\":376,\"top\":83,\"bottom\":125,\"width\":60,\"height\":42,\"visible\":true}},{\"text\":\"资源\",\"rect\":{\"left\":378,\"right\":438,\"top\":83,\"bottom\":125,\"width\":60,\"height\":42,\"visible\":true}}]},{\"rect\":{\"left\":50,\"right\":1230,\"top\":142,\"bottom\":171,\"width\":1180,\"height\":29,\"visible\":true},\"buttons\":[{\"text\":\"新建实验\",\"rect\":{\"left\":50,\"right\":122,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}},{\"text\":\"探索执行包 11\",\"rect\":{\"left\":130,\"right\":232,\"top\":142,\"bottom\":171,\"width\":102,\"height\":29,\"visible\":true}},{\"text\":\"Trace 归因\",\"rect\":{\"left\":240,\"right\":324,\"top\":142,\"bottom\":171,\"width\":83,\"height\":29,\"visible\":true}},{\"text\":\"新建验证\",\"rect\":{\"left\":332,\"right\":404,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}},{\"text\":\"验证执行包 0\",\"rect\":{\"left\":412,\"right\":507,\"top\":142,\"bottom\":171,\"width\":95,\"height\":29,\"visible\":true}},{\"text\":\"实验记录 0\",\"rect\":{\"left\":515,\"right\":598,\"top\":142,\"bottom\":171,\"width\":83,\"height\":29,\"visible\":true}},{\"text\":\"实验对比\",\"rect\":{\"left\":606,\"right\":678,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}},{\"text\":\"配置管理\",\"rect\":{\"left\":686,\"right\":758,\"top\":142,\"bottom\":171,\"width\":72,\"height\":29,\"visible\":true}}]}]}"
+    },
+    {
+      "name": "实际点击二级「配置管理」后显示全局配置与保存入口，且只有「配置管理」被选中",
+      "pass": true,
+      "detail": "{\"pressed\":[\"配置管理\"],\"heading\":\"全局配置\"}"
+    },
+    {
+      "name": "点击一级「实验」回到新建实验，配置页消失且选中状态复位",
+      "pass": true,
+      "detail": "{\"pressed\":[\"新建实验\"],\"heading\":\"实验设置\"}"
+    },
+    {
+      "name": "实际点击「探索执行包」后显示列表或空状态，实验设置退出且选中状态正确",
+      "pass": true,
+      "detail": "{\"packageCount\":11,\"pressed\":[\"探索执行包 11\"],\"heading\":\"本地执行包\",\"snippet\":\"本地执行包\\n短名\\t类型/目标\\t状态\\t创建\\t操作\\n反馈状态验收一七九七六一四八五四零八三\\nprep-fb9f6f50fe87\\n\\t诊断说明与流程 · gepa\\t未运行\\t2026-12-19 01:28\\t\\n恢复\\n指令\\n\\n反馈状态验收一七九七六一四七七七一八四\\nprep-8acd5e791c65\\n\\t诊断说明与流程 · gepa\\t未运行\\t2026-12-19 01:26\\t\\n恢复\\n指令\\n\\n反馈状态验收一七九七六一四七零二七零零\\nprep-0d4723e3cb4c\\n\\t诊断说明与流程 · gepa\\t未运行\\t2026-12-19 01:25\\t\\n恢复\\n指令\\n\\n让诊断技能更快找到路由线索复验一七九七六零八五九二七六\"}"
+    },
+    {
+      "name": "实际点击「Trace 归因」后显示选择 Trace，实验设置退出且选中状态正确",
+      "pass": true,
+      "detail": "{\"pressed\":[\"Trace 归因\"],\"heading\":\"选择 Trace\"}"
+    },
+    {
+      "name": "实际点击二级「新建验证」后直接显示验证表单，没有第三层验证分区 tablist",
+      "pass": true,
+      "detail": "{\"pressed\":[\"新建验证\"],\"tablists\":[],\"heading\":\"验证设置\"}"
+    },
+    {
+      "name": "实际点击二级「验证执行包」后显示验证包列表或空状态，不再有内部验证分区",
+      "pass": true,
+      "detail": "{\"validationPackageCount\":0,\"pressed\":[\"验证执行包 0\"],\"heading\":\"验证执行包\",\"snippet\":\"验证执行包\\n还没有验证执行包。\"}"
+    },
+    {
+      "name": "实际点击二级「实验记录」后按 eventId 列出记录或空状态，选中状态正确",
+      "pass": true,
+      "detail": "{\"recordCount\":0,\"pressed\":[\"实验记录 0\"],\"heading\":\"实验记录\"}"
+    },
+    {
+      "name": "实际点击二级「实验对比」后显示对比视图或空记录提示，选中状态正确且无内部验证分区",
+      "pass": true,
+      "detail": "{\"recordCount\":0,\"pressed\":[\"实验对比\"],\"heading\":\"选择两条记录\",\"snippet\":\"双实验对比\\n帕累托（多实验）\\n选择两条记录\\n实验 A\\n实验 B\\n请选择\\n\\n条件来自各自记录；搜索与探索性验证不能与正式验证混排。\"}"
+    },
+    {
+      "name": "点击一级「分析」只保留一级导航，不再显示实验二级入口，并呈现实验对比内容",
+      "pass": true,
+      "detail": "{\"navs\":[{\"aria\":\"实验台主导航\",\"buttons\":[\"实验\",\"实验监控\",\"提案与交付\",\"分析\",\"资源\"]}],\"heading\":\"选择两条记录\",\"snippet\":\"双实验对比\\n帕累托（多实验）\\n选择两条记录\\n实验 A\\n实验 B\\n请选择\\n\\n条件来自各自记录；搜索与探索性验证不能与正式验证混排。\"}"
+    },
+    {
+      "name": "从一级「分析」点回「实验」恢复两级导航与新建实验，且没有横向溢出",
+      "pass": true,
+      "detail": "{\"navs\":2,\"heading\":\"实验设置\",\"geometry\":{\"viewportWidth\":1440,\"viewportHeight\":1000,\"documentScrollWidth\":1440,\"documentScrollHeight\":2201,\"bodyScrollWidth\":1440,\"bodyScrollLeft\":0,\"mainScrollWidth\":1180,\"mainClientWidth\":1180}}"
+    },
+    {
+      "name": "浏览器全程 console warning/error、页面异常、失败请求与 HTTP>=400 均为零",
+      "pass": true,
+      "detail": "[]"
+    }
+  ],
+  "scenarios": {
+    "initial": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "实验设置",
+      "mainText": "算法对照与 GEPA 示例（含基线、LOO）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\nAgent 运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能（Skills） · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本（Tooling） · 当前只登记了源码获取工具与源码目录；不包含全部分析器（2 个可改方面）\n知识条目（Knowledge） · 知识 case 与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\n\n预览授权与初始版本文件（1 个）\nskills/diagnose/SKILL.md · 21.4 KiB\n\n搜索只能修改这些文件及已选方面内的授权路径；评分样本、评分器、安全控制文件与范围外文件不会写入。排除项生效后不在此列表。\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 候选池 + 反思变异 + Pareto 选择，按目标执行预算停。\n用途：候选池 + 反思变异 + Pareto 选择，按目标执行预算停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求 train/dev 划分。\n算法参数（本次实验）\n评估样本（eval）\n?\n全部用途\n回归\n已选 3 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用带 eval / dev 角色的样本。\n\ntest 和 holdout 用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\n13934 · [bug]:[v0.26.0rc][glm5.2] Moonca…\n回归 · 已启用\n查看详情\n16446 · [Bug]: vllm serve hangs with vec…\n回归 · 已启用\n查看详情\ncpu-cache-miss · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情\ncpu-thread-switch · 每个训练迭代均有某一张卡 PyTorch 框架侧队列取出（Deq…\n回归 · 已启用\n查看详情\ndispatch-batch-small · Insight 打开 msprof.json / trace_v…\n回归 · 已启用\n查看详情\nembedding-bwd-empty · 训练出现 loss NaN，打印 grad 信息后首个 NaN …\n回归 · 已启用\n查看详情\n上一页\n第 1 / 5 页 · 共 30 条\n下一页\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求 train / dev / audit，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n达到预算上限或优化目标时停止。\n\n评估 12 次\n编辑配置\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\nAgent 运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n第一次用？先弄清这 5 个词\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 2194,
+        "width": 1180,
+        "height": 2009,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 2283,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BODY:实验台\n\nAscend Sleuth · 从目标到候选、验证与交付 · v0.3"
+    },
+    "narrow1280": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 50,
+            "right": 1230,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 50,
+                "right": 110,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 112,
+                "right": 204,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 206,
+                "right": 314,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 316,
+                "right": 376,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 378,
+                "right": 438,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 50,
+            "right": 1230,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 50,
+                "right": 122,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 232,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 240,
+                "right": 324,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 332,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 507,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 515,
+                "right": 598,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 606,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "实验设置",
+      "mainText": "算法对照与 GEPA 示例（含基线、LOO）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\nAgent 运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能（Skills） · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本（Tooling） · 当前只登记了源码获取工具与源码目录；不包含全部分析器（2 个可改方面）\n知识条目（Knowledge） · 知识 case 与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\n\n预览授权与初始版本文件（1 个）\nskills/diagnose/SKILL.md · 21.4 KiB\n\n搜索只能修改这些文件及已选方面内的授权路径；评分样本、评分器、安全控制文件与范围外文件不会写入。排除项生效后不在此列表。\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 候选池 + 反思变异 + Pareto 选择，按目标执行预算停。\n用途：候选池 + 反思变异 + Pareto 选择，按目标执行预算停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求 train/dev 划分。\n算法参数（本次实验）\n评估样本（eval）\n?\n全部用途\n回归\n已选 3 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用带 eval / dev 角色的样本。\n\ntest 和 holdout 用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\n13934 · [bug]:[v0.26.0rc][glm5.2] Moonca…\n回归 · 已启用\n查看详情\n16446 · [Bug]: vllm serve hangs with vec…\n回归 · 已启用\n查看详情\ncpu-cache-miss · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情\ncpu-thread-switch · 每个训练迭代均有某一张卡 PyTorch 框架侧队列取出（Deq…\n回归 · 已启用\n查看详情\ndispatch-batch-small · Insight 打开 msprof.json / trace_v…\n回归 · 已启用\n查看详情\nembedding-bwd-empty · 训练出现 loss NaN，打印 grad 信息后首个 NaN …\n回归 · 已启用\n查看详情\n上一页\n第 1 / 5 页 · 共 30 条\n下一页\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求 train / dev / audit，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n达到预算上限或优化目标时停止。\n\n评估 12 次\n编辑配置\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\nAgent 运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n第一次用？先弄清这 5 个词\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+      "mainRect": {
+        "left": 50,
+        "right": 1230,
+        "top": 185,
+        "bottom": 2194,
+        "width": 1180,
+        "height": 2009,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1280,
+        "viewportHeight": 900,
+        "documentScrollWidth": 1280,
+        "documentScrollHeight": 2283,
+        "bodyScrollWidth": 1280,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BODY:实验台\n\nAscend Sleuth · 从目标到候选、验证与交付 · v0.3"
+    },
+    "config": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "全局配置",
+      "mainText": "全局配置\n\n这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。\n\n未读取\n按原文编辑\n\n正在读取配置…\n\n配置读不出或不是 YAML 对象；切到原文模式修正。\n校验\n保存全局配置\n\n表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 488,
+        "width": 1180,
+        "height": 303,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:配置管理"
+    },
+    "backFromConfig": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "实验设置",
+      "mainText": "算法对照与 GEPA 示例（含基线、LOO）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\nAgent 运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能（Skills） · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本（Tooling） · 当前只登记了源码获取工具与源码目录；不包含全部分析器（2 个可改方面）\n知识条目（Knowledge） · 知识 case 与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\n\n预览授权与初始版本文件（1 个）\nskills/diagnose/SKILL.md · 21.4 KiB\n\n搜索只能修改这些文件及已选方面内的授权路径；评分样本、评分器、安全控制文件与范围外文件不会写入。排除项生效后不在此列表。\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 候选池 + 反思变异 + Pareto 选择，按目标执行预算停。\n用途：候选池 + 反思变异 + Pareto 选择，按目标执行预算停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求 train/dev 划分。\n算法参数（本次实验）\n评估样本（eval）\n?\n全部用途\n回归\n已选 3 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用带 eval / dev 角色的样本。\n\ntest 和 holdout 用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\n13934 · [bug]:[v0.26.0rc][glm5.2] Moonca…\n回归 · 已启用\n查看详情\n16446 · [Bug]: vllm serve hangs with vec…\n回归 · 已启用\n查看详情\ncpu-cache-miss · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情\ncpu-thread-switch · 每个训练迭代均有某一张卡 PyTorch 框架侧队列取出（Deq…\n回归 · 已启用\n查看详情\ndispatch-batch-small · Insight 打开 msprof.json / trace_v…\n回归 · 已启用\n查看详情\nembedding-bwd-empty · 训练出现 loss NaN，打印 grad 信息后首个 NaN …\n回归 · 已启用\n查看详情\n上一页\n第 1 / 5 页 · 共 30 条\n下一页\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求 train / dev / audit，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n达到预算上限或优化目标时停止。\n\n评估 12 次\n编辑配置\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\nAgent 运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n第一次用？先弄清这 5 个词\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 2194,
+        "width": 1180,
+        "height": 2009,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 2283,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:实验"
+    },
+    "packages": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "本地执行包",
+      "mainText": "本地执行包\n短名\t类型/目标\t状态\t创建\t操作\n反馈状态验收一七九七六一四八五四零八三\nprep-fb9f6f50fe87\n\t诊断说明与流程 · gepa\t未运行\t2026-12-19 01:28\t\n恢复\n指令\n\n反馈状态验收一七九七六一四七七七一八四\nprep-8acd5e791c65\n\t诊断说明与流程 · gepa\t未运行\t2026-12-19 01:26\t\n恢复\n指令\n\n反馈状态验收一七九七六一四七零二七零零\nprep-0d4723e3cb4c\n\t诊断说明与流程 · gepa\t未运行\t2026-12-19 01:25\t\n恢复\n指令\n\n让诊断技能更快找到路由线索复验一七九七六零八五九二七六二\nprep-f01f3fa44bca\n\t诊断说明与流程 · gepa\t进行中\t2026-12-18 23:43\t\n恢复\n指令\n\n让诊断技能更快找到路由线索验收一七九七六零八五九二七六二\nprep-703cb7e890d3\n\t诊断说明与流程 · gepa\t进行中\t2026-12-18 23:43\t\n恢复\n指令\n\n让诊断技能更快找到路由线索（E07 验收）\nE07\n\t诊断说明与流程 · gepa\t进行中\t2026-12-18 23:39\t\n恢复\n指令\n\nc09-control-20261218-140129\nc09-control-20261218-140129\n\t诊断说明与流程 · gepa\t未运行\t2026-12-18 22:01\t\n恢复\n指令\n\nc09-override-20261218-140129\nc09-override-20261218-140129\n\t诊断说明与流程 · gepa\t未运行\t2026-12-18 22:01\t\n恢复\n指令\n\nc09-control-20261218-140032\nc09-control-20261218-140032\n\t诊断说明与流程 · gepa\t未运行\t2026-12-18 22:00\t\n恢复\n指令\n\nc09-override-20261218-140032\nc09-override-20261218-140032\n\t诊断说明与流程 · gepa\t未运行\t2026-12-18 22:00\t\n恢复\n指令\n\n让诊断技能更快找到路由线索（验收）\nprep-57e5d0e407d9\n\t诊断说明与流程 · gepa\t进行中\t2026-12-18 18:47\t\n恢复\n指令",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 809,
+        "width": 1180,
+        "height": 624,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:探索执行包 11"
+    },
+    "attribution": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "选择 Trace",
+      "mainText": "选择 Trace\n\n归因从一条或多条诊断 Trace 出发。页面只生成任务与导入结果，不在这里生成提案。\n\n正在读取 Trace…\n\n正在刷新…\n生成归因任务\n已选 0 条（全部页面）\n历史归因结果\n还没有导入过归因结果。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 489,
+        "width": 1180,
+        "height": 304,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:Trace 归因"
+    },
+    "validation": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "验证设置",
+      "mainText": "验证设置\n选择已有 Proposal\n?\n请选择\n版本\n?\n最新记录\n评估样本\n?\n全部用途\n还没有选样本\n\ntest 和 holdout 用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\n没有可用样本\n只列 purpose=evaluation 的样本；test/holdout 不进入验证。\n模型、环境与重复运行\njudge 文件\n?\n可留空，由 Agent 在会话里生成。\n输出目录\n?\n执行包 id\n?\n留空时按提案编号生成。\nrunner\n?\n策略文件\n?\n生成验证执行包\n评分与约束（只读）\n\n这些是仓库已登记的评分标准与硬约束；本页不修改它们。\n\n主指标\ncase_hit\n判定方法\npaired_binary\n显著性阈值\n0.1\n最低评估样本\n9\n评分版本/阈值\ncase-v1 / 0.7\n硬约束\nsafety、fix、regression、test\n\n任一硬约束不通过即拒绝；分数不能覆盖这些约束。\n\n约束\n只接受 purpose=evaluation 的样本。\n不配置随机种子或搜索算法；这些属于探索阶段。\n不生成新 Proposal；验证只产出结果。\njudge 必须能追溯，且给每条样本 baseline/candidate 的 0/1 分。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 1368,
+        "width": 1180,
+        "height": 1183,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1456,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:新建验证"
+    },
+    "validationPackages": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "验证执行包",
+      "mainText": "验证执行包\n还没有验证执行包。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 465,
+        "width": 1180,
+        "height": 280,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:验证执行包 0"
+    },
+    "records": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "实验记录",
+      "mainText": "实验记录\n\n按 eventId 定位一次结果；同一实验重跑会显示为不同记录。探索与验证记录可筛选，运行中记录不进入结果比较。\n\n全部\n探索记录\n验证记录\n0 条 · 按 eventId 定位\n还没有符合筛选条件的实验记录。\n运行中的实验\n\n运行状态、待执行动作和暂停、停止操作在实验监控中集中查看；需要人工决策时在关联会话中说明。\n\n在实验监控查看运行",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 465,
+        "width": 1180,
+        "height": 280,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:实验记录 0"
+    },
+    "compare": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "选择两条记录",
+      "mainText": "双实验对比\n帕累托（多实验）\n选择两条记录\n实验 A\n实验 B\n请选择\n\n条件来自各自记录；搜索与探索性验证不能与正式验证混排。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 465,
+        "width": 1180,
+        "height": 280,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:实验对比"
+    },
+    "analysis": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "选择两条记录",
+      "mainText": "双实验对比\n帕累托（多实验）\n选择两条记录\n实验 A\n实验 B\n请选择\n\n条件来自各自记录；搜索与探索性验证不能与正式验证混排。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 142,
+        "bottom": 422,
+        "width": 1180,
+        "height": 280,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 1000,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:分析"
+    },
+    "returnedFromAnalysis": {
+      "navs": [
+        {
+          "ariaLabel": "实验台主导航",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 83,
+            "bottom": 126,
+            "width": 1180,
+            "height": 43,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 190,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验监控",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 192,
+                "right": 284,
+                "top": 83,
+                "bottom": 125,
+                "width": 92,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "提案与交付",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 286,
+                "right": 394,
+                "top": 83,
+                "bottom": 125,
+                "width": 108,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "分析",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 396,
+                "right": 456,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            },
+            {
+              "text": "资源",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 458,
+                "right": 518,
+                "top": 83,
+                "bottom": 125,
+                "width": 60,
+                "height": 42,
+                "visible": true
+              }
+            }
+          ]
+        },
+        {
+          "ariaLabel": "实验操作",
+          "rect": {
+            "left": 130,
+            "right": 1310,
+            "top": 142,
+            "bottom": 171,
+            "width": 1180,
+            "height": 29,
+            "visible": true
+          },
+          "buttons": [
+            {
+              "text": "新建实验",
+              "pressed": "true",
+              "disabled": false,
+              "rect": {
+                "left": 130,
+                "right": 202,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "探索执行包 11",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 210,
+                "right": 312,
+                "top": 142,
+                "bottom": 171,
+                "width": 102,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "Trace 归因",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 320,
+                "right": 404,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "新建验证",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 412,
+                "right": 484,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "验证执行包 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 492,
+                "right": 587,
+                "top": 142,
+                "bottom": 171,
+                "width": 95,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验记录 0",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 595,
+                "right": 678,
+                "top": 142,
+                "bottom": 171,
+                "width": 83,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "实验对比",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 686,
+                "right": 758,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            },
+            {
+              "text": "配置管理",
+              "pressed": "false",
+              "disabled": false,
+              "rect": {
+                "left": 766,
+                "right": 838,
+                "top": 142,
+                "bottom": 171,
+                "width": 72,
+                "height": 29,
+                "visible": true
+              }
+            }
+          ]
+        }
+      ],
+      "tablists": [],
+      "heading": "实验设置",
+      "mainText": "算法对照与 GEPA 示例（含基线、LOO）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\nAgent 运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能（Skills） · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本（Tooling） · 当前只登记了源码获取工具与源码目录；不包含全部分析器（2 个可改方面）\n知识条目（Knowledge） · 知识 case 与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 候选池 + 反思变异 + Pareto 选择，按目标执行预算停。\n用途：候选池 + 反思变异 + Pareto 选择，按目标执行预算停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求 train/dev 划分。\n算法参数（本次实验）\n评估样本（eval）\n?\n全部用途\n回归\n已选 3 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用带 eval / dev 角色的样本。\n\ntest 和 holdout 用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\n13934 · [bug]:[v0.26.0rc][glm5.2] Moonca…\n回归 · 已启用\n查看详情\n16446 · [Bug]: vllm serve hangs with vec…\n回归 · 已启用\n查看详情\ncpu-cache-miss · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情\ncpu-thread-switch · 每个训练迭代均有某一张卡 PyTorch 框架侧队列取出（Deq…\n回归 · 已启用\n查看详情\ndispatch-batch-small · Insight 打开 msprof.json / trace_v…\n回归 · 已启用\n查看详情\nembedding-bwd-empty · 训练出现 loss NaN，打印 grad 信息后首个 NaN …\n回归 · 已启用\n查看详情\n上一页\n第 1 / 5 页 · 共 30 条\n下一页\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求 train / dev / audit，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n达到预算上限或优化目标时停止。\n\n评估 12 次\n编辑配置\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\nAgent 运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n第一次用？先弄清这 5 个词\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+      "mainRect": {
+        "left": 130,
+        "right": 1310,
+        "top": 185,
+        "bottom": 2112,
+        "width": 1180,
+        "height": 1927,
+        "visible": true
+      },
+      "geometry": {
+        "viewportWidth": 1440,
+        "viewportHeight": 1000,
+        "documentScrollWidth": 1440,
+        "documentScrollHeight": 2201,
+        "bodyScrollWidth": 1440,
+        "bodyScrollLeft": 0,
+        "mainScrollWidth": 1180,
+        "mainClientWidth": 1180
+      },
+      "activeTag": "BUTTON:实验"
+    }
+  },
+  "logs": [],
+  "passed": 17,
+  "failed": 0,
+  "consoleClean": true
+}
