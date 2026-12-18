@@ -1,0 +1,74 @@
+PASS 干净 clone 在本轮首个动作前没有 .s2-replay 且 prep 目录不存在 :: {"runtimeBefore":false,"prepDirBefore":false,"prepsBefore":[]}
+PASS 干净 clone 的 HEAD 是已验提交 d70bd582 :: d70bd582e0e625a2fb71bbda9f07758f7d8f1333
+路径 1：新 Chromium 上下文，不输入任何字段，只点一次「开始实验」。
+PASS 路径 1 默认算法与配方为 gepa / gepa-default :: {"loop":{"value":"gepa","text":"GEPA · 候选池与反思改进"},"recipe":{"value":"gepa-default","text":"gepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。"}}
+PASS 路径 1 首屏自动选 5 个可改方面、1 个文件 21.4 KiB :: 已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）
+PASS 路径 1 首屏自动勾选 3 条回归样本 :: 已选 3 条（均为已启用的回归样本）
+PASS 路径 1 开始前没有 alert 且「开始实验」可用 :: {"alerts":[],"startEnabled":true}
+PASS 路径 1 点击前没有生成请求或 prep 产物 :: {"actions":["mount","scope-preview","explore-state"],"preps":[]}
+PASS 路径 1 只点一次开始后自动进入监控并选中新实验 :: {"prep1":"skill-routing-hints-gepa","activeTabs":["实验监控","执行记录"]}
+PASS 路径 1 监控显示所选实验或对应运行记录 :: {"monitorValue":"skill-routing-hints-gepa","monitorText":"诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa"}
+PASS 路径 1 浏览器实际发出 generate、run-start 与 run-monitor :: mount,scope-preview,explore-state,generate,run-start,run-session,run-monitor
+PASS 路径 1 run-monitor 请求指向本次创建的 prepId :: [{"action":"run-monitor","prepId":"skill-routing-hints-gepa","payloadKeys":["prepId","runId"]}]
+PASS 路径 1 dev 指令非空并包含实验启动内容 :: length=4333
+PASS 路径 1 运行选择后没有页面 alert :: []
+PASS 路径 1 干净 root 只新增 1 个 prep，ID 等于监控选中项 :: {"preps":["skill-routing-hints-gepa"],"prep1":"skill-routing-hints-gepa"}
+PASS 路径 1 新 prep 的 manifest.root/head 指回干净 clone 与 d70bd582 :: {"root":"D:\\Record\\ux-clean-d12","head":"d70bd582"}
+PASS 路径 1 manifest 是 rsi-prep-v1 实验包且范围 5 项、样本 3 条 :: {"schema":"rsi-prep-v1","kind":"experiment","regions":["diagnose.routing_hints","diagnose.verification_checklist","diagnose.trace_evidence","diagnose.source_usage","diagnose.knowledge_usage"],"sampleCount":3}
+PASS 路径 1 执行包 8 个声明文件实际落盘 :: {"AGENT-TASK.md":true,"effective-config.json":true,"experiment.yaml":true,"manifest.json":true,"policy.yaml":true,"protocol.md":true,"seed-files.json":true,"seed.txt":true}
+PASS 路径 1 effective-config 有效，GEPA/gepa-default、population=4、target_runs=12 :: {"ok":true,"loop":"gepa","recipe":"gepa-default","population":4,"target_runs":12}
+PASS 路径 1 全程 console/pageerror/requestfailed/HTTP 无异常 :: []
+路径 2：新 Chromium 上下文，改造范围、样本与预算，并实际生成第二个执行包。
+PASS 路径 2 新上下文仍是首屏默认 3 条样本，不继承路径 1 的选择 :: {"count":3,"loop":{"value":"gepa","text":"GEPA · 候选池与反思改进"}}
+PASS 路径 2 鼠标加选工具脚本后预览 7 个文件 89.1 KiB :: 已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）
+PASS 路径 2 Skills 与 Tooling 类别均为勾选，3 条样本与开始可用 :: {"categories":{"选择资产类别 诊断技能":{"checked":true,"indeterminate":false},"选择资产类别 工具脚本":{"checked":true,"indeterminate":false},"选择资产类别 知识条目":{"checked":false,"indeterminate":false}},"alerts":[]}
+PASS 路径 2 键盘 Space 可取消 Tooling 并回到 1 个文件 :: {"categories":{"选择资产类别 诊断技能":{"checked":true,"indeterminate":false},"选择资产类别 工具脚本":{"checked":false,"indeterminate":false},"选择资产类别 知识条目":{"checked":false,"indeterminate":false}},"preview":"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）"}
+PASS 路径 2 键盘 Space 再勾回 Tooling，预览与开始状态恢复 :: 已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）
+PASS 路径 2 展开高级设置后可见单项范围复选框且原为勾选 :: route=true
+PASS 路径 2 取消一个 Skills 子项后类别显示半选（indeterminate）且方面数变 6 :: {"skill":{"checked":false,"indeterminate":true},"preview":"已选 6 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）"}
+PASS 路径 2 再勾回该子项后半选消失并恢复 7 个方面 :: {"skill":{"checked":true,"indeterminate":false},"preview":"已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）"}
+PASS 路径 2 样本搜索 cpu 过滤出 6 行，含 cpu-thread-switch :: ["选择样本 cpu-cache-miss","选择样本 cpu-thread-switch","选择样本 irq-imbalance","选择样本 kernel-thread-switch","选择样本 seed-reset-determinism","选择样本 vllm-ascend-10626"]
+PASS 路径 2 过滤后仍保留 4 条总选择中可见的 1 条（默认 3 条 selection 未被清） :: {"selectionText":"已选 3 条（均为已启用的回归样本）","checkedVisibleSamples":["选择样本 cpu-cache-miss"]}
+PASS 路径 2 加选 cpu-thread-switch 后总选择为 4 条 :: {"selectionText":"已选 4 条（均为已启用的回归样本）","checkedVisible":["选择样本 cpu-cache-miss","选择样本 cpu-thread-switch"]}
+PASS 路径 2 清空样本搜索后 4 条原勾选全部可见，保留 3 条默认与新增 1 条 :: {"checked":["选择样本 13934","选择样本 16446","选择样本 cpu-cache-miss","选择样本 cpu-thread-switch"],"selection":"已选 4 条（均为已启用的回归样本）"}
+PASS 路径 2 按回归用途筛选后仍有 6 行/页且总选择保持 4 条 :: {"rows":6,"selection":"已选 4 条（均为已启用的回归样本）","alerts":[]}
+PASS 路径 2 回归筛选结果超过一页并提供下一页 :: page1=选择样本 13934,选择样本 16446,选择样本 cpu-cache-miss,选择样本 cpu-thread-switch,选择样本 dispatch-batch-small,选择样本 embedding-bwd-empty
+PASS 路径 2 翻到下一页后是另一组 6 行，已选 4 条仍保留 :: {"page2":["选择样本 fa-race-determinism","选择样本 fsdp-offload-sync-nan","选择样本 gil-preemption","选择样本 hccl-addr-align","选择样本 irq-imbalance","选择样本 kernel-thread-switch"],"selection":"已选 4 条（均为已启用的回归样本）"}
+PASS 路径 2 清空用途筛选后仍保留 4 条勾选 :: {"checked":["选择样本 13934","选择样本 16446","选择样本 cpu-cache-miss","选择样本 cpu-thread-switch"],"selection":"已选 4 条（均为已启用的回归样本）"}
+PASS 路径 2 清空后样本 0 条、开始禁用，并显示白话缺样本原因 :: {"selection":"还没有选样本","startEnabled":false,"alerts":["还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。"]}
+PASS 路径 2 清空样本没有旧后端串接错误 :: ["还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。"]
+PASS 路径 2 刷新同上下文的探索页后恢复默认 3 条样本且无 alert :: {"selection":"已选 3 条（均为已启用的回归样本）","alerts":[]}
+PASS 路径 2 重置后重新加选 cpu-thread-switch，生成前已选 4 条 :: {"selection":"已选 4 条（均为已启用的回归样本）","checked":["选择样本 13934","选择样本 16446","选择样本 cpu-cache-miss","选择样本 cpu-thread-switch"]}
+PASS 路径 2 填入本次实验名称与优化目标，目标写入独立 textarea :: {"experimentName":"D12-budget-tooling","goal":"确认 Tooling 多文件范围与试验预算"}
+PASS 路径 2 预算编辑展开后 target_runs 显示配方默认 12 :: {"value":"12","alerts":[]}
+PASS 路径 2 budget=-1 就地报“大于 0”并禁用开始 :: {"value":"-1","alerts":["还不能开始：请先修正下面的预算或目标设置。\n预算 target_runs 必须是大于 0 的数字（当前是 -1）。"],"startEnabled":false}
+PASS 路径 2 budget=2.5 就地报“必须是整数”并禁用开始 :: {"value":"2.5","alerts":["还不能开始：请先修正下面的预算或目标设置。\n预算 target_runs 必须是整数（当前是 2.5）。"],"startEnabled":false}
+PASS 路径 2 改为合法预算 8 后报错消失且开始恢复可用 :: {"value":"8","alerts":[],"startEnabled":true}
+PASS 路径 2 开始后自动进入监控，选中第二个且不同于路径 1 的实验 :: {"prep1":"skill-routing-hints-gepa","prep2":"D12-budget-tooling","activeTabs":["实验监控","执行记录"]}
+PASS 路径 2 本次启动也仅建立本次运行并收到指令 :: {"actions":["mount","scope-preview","explore-state","generate","run-start","run-session","run-monitor"],"devAgentLength":4467}
+PASS 路径 2 开始后没有 alert :: []
+PASS 路径 2 干净 root 现在正好 2 个 prep，分别为两次新建 :: ["D12-budget-tooling","skill-routing-hints-gepa"]
+PASS 路径 2 第二个包 manifest 回指干净 clone 且 head 匹配 :: {"root":"D:\\Record\\ux-clean-d12","head":"d70bd582"}
+PASS 路径 2 manifest 保留本次目标与改后的 4 条样本，包含 cpu-thread-switch :: {"goal":"确认 Tooling 多文件范围与试验预算","samples":["13934","16446","cpu-cache-miss","cpu-thread-switch"]}
+PASS 路径 2 manifest 范围扩到 Tooling，多文件范围大于默认 5 项 :: ["diagnose.routing_hints","diagnose.verification_checklist","diagnose.trace_evidence","diagnose.source_usage","diagnose.knowledge_usage","tooling.source_fetch","tooling.source_catalog"]
+PASS 路径 2 第二包 8 个声明文件实际落盘 :: {"AGENT-TASK.md":true,"effective-config.json":true,"experiment.yaml":true,"manifest.json":true,"policy.yaml":true,"protocol.md":true,"seed-files.json":true,"seed.txt":true}
+PASS 路径 2 effective-config 有效且 target_runs 覆盖为 8，仍为 GEPA/gepa-default :: {"ok":true,"loop":"gepa","recipe":"gepa-default","budget":{"target_runs":8}}
+PASS 路径 2 起效预算的 target_runs 来源为本次实验覆盖（如后端有返回） :: [{"key":"target_runs","effective":8,"source":"本次实验覆盖","layers":[{"source":"recipe:gepa-default","value":12},{"source":"本次实验覆盖","value":8}]}]
+PASS 路径 2 全程 console/pageerror/requestfailed/HTTP 无异常 :: []
+路径 3：新 Chromium 上下文，先直切 ReAPO 看样本角色，再在 Tooling 多文件范围切 ReAPO 看冲突与改用 GEPA。
+PASS 路径 3 新上下文恢复默认 GEPA/gepa-default 与 3 条 regression :: {"loop":{"value":"gepa","text":"GEPA · 候选池与反思改进"},"recipe":{"value":"gepa-default","text":"gepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。"},"selection":"已选 3 条（均为已启用的回归样本）"}
+PASS 路径 3 直切 ReAPO 后配方为 reapo-default，3 条 regression 被移出 :: {"loop":{"value":"reapo","text":"ReAPO · 按失败反馈改写提示词"},"recipe":{"value":"reapo-default","text":"reapo-default · 优化模型分析训练中的失败反馈，改写当前提示词并重新评估。"},"selection":"还没有选样本","visible":[]}
+PASS 路径 3 移出 3 条的变更说明与 train 角色要求可见 :: 本次选择已改变
+
+搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 训练样本 角色，请在对应样本区重新确认。
+PASS 路径 3 直切 ReAPO 后开始禁用，只有白话缺样本 alert，没有旧后端错误 :: ["还不能开始：请先补齐本次实验需要的样本。\n缺少「训练样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\n缺少「评估样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。"]
+PASS 路径 3 重置后加选 Tooling 得 7 个文件 89.1 KiB，开始可用 :: {"preview":"已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）","selection":"已选 3 条（均为已启用的回归样本）"}
+PASS 路径 3 多文件 + ReAPO 出现“只支持单文本候选”冲突说明 :: 当前范围有 7 个文件，但 reapo 只支持单文本候选。请改用 GEPA 联合修改，或在高级设置中缩小到一个文件；否则启动会被拒绝。
+PASS 路径 3 冲突下开始禁用并出现“改用 GEPA（支持多文件）”按钮 :: {"startEnabled":false,"repair":{"text":"改用 GEPA（支持多文件）","disabled":false},"loop":{"value":"reapo","text":"ReAPO · 按失败反馈改写提示词"}}
+PASS 路径 3 冲突下仍说明移出 3 条样本且没有旧后端错误 alert :: ["当前范围有 7 个文件，但 reapo 只支持单文本候选。请改用 GEPA 联合修改，或在高级设置中缩小到一个文件；否则启动会被拒绝。","还不能开始：请先补齐本次实验需要的样本。\n缺少「训练样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\n缺少「评估样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。"]
+PASS 路径 3 点“改用 GEPA”后回到 gepa/gepa-default，7 文件范围保留且冲突按钮消失 :: {"loop":{"value":"gepa","text":"GEPA · 候选池与反思改进"},"recipe":{"value":"gepa-default","text":"gepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。"},"preview":"已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）","alerts":["还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。"]}
+PASS 路径 3 改用 GEPA 后没有旧后端错误，但按已知 UX-04/06 残余样本未自动恢复，开始暂仍禁用 :: {"selection":"还没有选样本","startEnabled":false,"alerts":["还不能开始：请先补齐本次实验需要的样本。\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。"]}
+PASS 路径 3 在同一页重选 1 条可用样本后开始恢复可用，无 alert :: {"selection":"已选 1 条（均为已启用的回归样本）","startEnabled":true,"alerts":[]}
+PASS 路径 3 全程 console/pageerror/requestfailed/HTTP 无异常 :: []
+PASS 三条路径后干净 root 总计 2 个 prep；路径 3 未再生成包 :: ["D12-budget-tooling","skill-routing-hints-gepa"]
+PASS 三个全新浏览器上下文合计 console/pageerror/requestfailed/HTTP 全部为空 :: []

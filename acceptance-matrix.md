@@ -5,9 +5,9 @@
 **这不是 144 项全部通过的结果。** 本轮集中治理了首次打开、范围/样本/预算的可理解性与启动前校验，并用真实浏览器 DOM 走了一段路径；真实 DSH 宿主、真实 Agent、真实模型、监控/归因/交付/正式验证大部分没有运行。下表以实际点过或实际跑过为限；同一 ID 的备注写明通过范围。
 
 - 交付提交：`bce3277e`（已推送到 `stfdtj/rsi/workbench-ia`，提交链 `1b59cbbd` RRSI 接入 → `5079c562` 界面与 prep 修复 → `e8305f80` 测试/宿主支持 → `e90e106c` 文档与工件 → `745e2974` E08 重复提交修复 → `46201ba6` C09 参数来源与独立全局保存 → `c615f5e6` B04 目标、范围与算法变更说明 → `fa376f63` E07 启动后直接打开实验监控 → `08db4b8a` C05 搜索、配置与验证字段说明 → `98502188` J07 样本前置校验与草稿旧错清理 → `9b2d0126` C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例 → `521fafef` D04 样本列表紧凑显示与详情预览 → `4c235963` A05 实验导航收拢为两级 → `4d12bec8` A06 中文术语、首次解释与高级范围公开名 → `bce3277e` C06/C07/C08/E12/J03 参数与预算说明、默认来源和覆盖报告；其后证据与日志提交见 Git 记录）
-- 状态计数：BLOCKED 8、FAIL 4（K01、K07、K08、K09）、NOT IMPLEMENTED 1、NOT RUN 91、PASS 40
-- 最后回归时间：2026-12-19 06:34–06:43 +08:00（C06/C07/C08/E12/J03 浏览器验收与 client/host/smoke/Python 回归）；此前 A05、D04、C02/C03/C04、C05、E07、B04、C09、J07、A06 等结果保留；没有更新验收清单文件本身。
-- 环境简称：`dev 宿主 8781` = `dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8781 --root D:\Record\wt-workbench-ux`，复用真实 `host/index.js` 与 Python 准备桥，但 `uiWorkspace.startSession` 是替身，没有真实 DSH 宿主/Agent/模型。`Python 回归` = 六套 unittest，分两组跑（循环契约四套 189 项、观测与实验臂两套 110 项）。`静态核对` = 只读了实现/文案，没有浏览器实点。
+- 状态计数：BLOCKED 8、FAIL 3（K01、K07、K08）、NOT IMPLEMENTED 1、NOT RUN 91、PASS 41
+- 最后回归时间：2026-12-19 07:37–07:38 +08:00（K09 在干净 clone 上用全新浏览器上下文重走三条核心路径，69 项检查全部通过）；此前 06:34–06:43 的 C06/C07/C08/E12/J03 浏览器验收与 client/host/smoke/Python 回归，以及 A05、D04、C02/C03/C04、C05、E07、B04、C09、J07、A06 等结果保留；没有更新验收清单文件本身。
+- 环境简称：`dev 宿主 8781` = `dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8781 --root D:\Record\wt-workbench-ux`，复用真实 `host/index.js` 与 Python 准备桥，但 `uiWorkspace.startSession` 是替身，没有真实 DSH 宿主/Agent/模型。`K09 干净 clone` = `D:\Record\ux-clean-d12`（HEAD `d70bd582`，运行时目录由空开始）与 `dev 宿主 8782`，只用于 K09 重验，未改已验代码。`Python 回归` = 六套 unittest，分两组跑（循环契约四套 189 项、观测与实验臂两套 110 项）。`静态核对` = 只读了实现/文案，没有浏览器实点。
 
 | ID | 优先级 | 结果 | 实际环境 | 观察与证据 | 修复 commit | 最后回归时间 |
 |---|---|---|---|---|---|---|
@@ -153,7 +153,7 @@
 | K06 | P0 | NOT RUN | 仅慢请求与重复点击 | 本轮注入了 5 秒 generate 延迟，并验证同任务重复点击只提交一次（E08）；未注入断网、进程退出、页面重启、无效日志或其它竞争/重复事件，不能算 K06 通过。 | 745e2974 | 2026-12-18 |
 | K07 | P0 | FAIL | 本地日志 | 记录了隔离 worktree、命令、测试输出与缺陷；没有真实模型预算、真实权限边界和全过程运行记录。 | — | 2026-12-18 |
 | K08 | P0 | FAIL | 全部已跑测试 | 本轮实跑 client 97、host 33、smoke 120；Python 分两组实跑 189 + 110。新增参数提示六段与枚举解释、配方覆盖与未覆盖、预算摘要与口径边界、全部 40 个实参覆盖缺口、默认来源、提示键盘/悬停/点击固定/关闭状态、Tip 在异步 React updater 中读已清空 `currentTarget` 的回归、BUDGET_CHECKS 的 `skillopt` 标识、预算输入框缺失与段落在卡外的回归单测。仍 FAIL：自动推荐、scope-preview、预算校验、冲突按钮、半选等未各自补齐纯函数专项；真实宿主会话成功/失败路径没有端到端单测。日志：`artifacts/test-results/d11-client.log`、`d11-host.log`、`d11-workbench-smoke.txt`、`d11-python-selected.log`、`d11-python-observatory-arms.log`。 | bce3277e；此前 98502188、9b2d0126、521fafef、4c235963、4d12bec8 | 2026-12-19 |
-| K09 | P1 | FAIL | dev/Playwright | 每个 Playwright 脚本使用新的 Chrome 上下文，但数据根目录复用了已有 prep 产物，没有用干净测试工作区重新走三条核心路径。 | — | 2026-12-18 |
+| K09 | P1 | PASS | K09 干净 clone @ `d70bd582` + dev 宿主 8782 + 三个全新 Chromium 上下文（1440×1000、zh-CN） | 旧证据复用已有 prep，故本轮另建不含进度的干净 clone。首个动作前 `.s2-replay` 与 prep 目录均不存在。三条路径分用三个全新上下文，均不继承前一条的样本或草稿：① 不输入，点一次「开始实验」，自动进监控并选中 `skill-routing-hints-gepa`，发出 `generate`、`run-start`、`run-session`、`run-monitor`，落盘 1 包（8 个声明文件），manifest root 为本 clone、head 为 `d70bd582`，effective 有效且为 GEPA/gepa-default、population 4、target_runs 12，日志全空。② 实测鼠标加选与键盘 Space 开关 Tooling、取消单个可改方面后的半选与恢复、样本搜索/用途筛选/翻页/清空时跨页保留已选 4 条（含 `cpu-thread-switch`），清空后开始禁用并报白话缺样本原因；`target_runs` 为 -1、2.5 时就地报错并禁用，改为 8 后报错消失；填实验名称与独立优化目标后开始，自动进监控并选中 `D12-budget-tooling`，第二包 manifest.goal 与改后的 4 条样本、7 个可改方面均保留，effective target_runs 8 来源为「本次实验覆盖」，两包各 8 个声明文件。③ 全新上下文直切 ReAPO，3 条 regression 被移出，配方为 reapo-default，界面说明新算法需要 train 且开始禁用、无旧后端错误；重置并加选 Tooling 得 7 个文件 89.1 KiB，再切 ReAPO 出现「只支持单文本候选」冲突说明与「改用 GEPA（支持多文件）」按钮且开始禁用；点击后回 gepa/gepa-default、7 文件范围保留、冲突消失，但**不会自动恢复已移出的样本**（UX-04/06 已知残余），同页重选 1 条后开始恢复可用。三条路径后磁盘恰好 2 包，第三路径未生成包。证据：`artifacts/test-results/d12-k09-acceptance.json`、`d12-k09-acceptance.log`、`d12-k09-path1-monitor.jpg`、`d12-k09-path2-form.jpg`、`d12-k09-path3-conflict.jpg`、`d12-k09-path3-recovered.jpg`。**通过范围仅限 dev 替身在这三条路径上的表现**，不表示完整 A→I、真实 DSH 宿主/Agent/模型、压力、恢复或 1h 观察通过；K01 仍 FAIL、K07 仍 FAIL、K08 仍 FAIL。 | —（仅重验） | 2026-12-19 |
 | K10 | P0 | PASS | Git | 只提交代码/测试/脱敏范围内的验收报告与工件；未提交执行包运行数据、凭据，也未碰主检出里的 alphaevolve 未提交工作。 | e8305f80 | 2026-12-18 |
 
 ## 环境和证据限制

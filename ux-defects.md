@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-19）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名）→ `bce3277e`（C06/C07/C08/E12/J03 参数与预算说明、默认来源和覆盖报告；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名）→ `bce3277e`（C06/C07/C08/E12/J03 参数与预算说明、默认来源和覆盖报告；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主：此前各条为 `http://127.0.0.1:8781`，K09 干净重验为 `http://127.0.0.1:8782`。页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -373,23 +373,42 @@
 
 **已验证**：`artifacts/test-results/d11-c07-acceptance.json` 与日志显示 **119 passed / 0 failed**，console/pageerror/requestfailed/HTTP 错误为空。四个可选算法 37 项加预算 5 项共 **42 个提示**实际点击固定：六段齐全、枚举选项非空、配方推荐/未覆盖区分正确、位置在视口内且 `elementFromPoint` 命中、Esc 可关；悬停→移出、Shift+Tab 聚焦、点击固定→外部关闭→再点关闭均实跑。390×700 下 RRSI `components` 长提示全文可读，内部滚动 0→48px，无页面横向溢出，靠近底部翻到上方。截图：`d11-c07-desktop.jpg`、`d11-c06-narrow-components.jpg`、`d11-c06-narrow-components-end.jpg`。
 
-注册表单测覆盖全部六个循环 40 个实参；**LOO 的 3 个实参在普通搜索表单不可选**，仅经 registry `param_help_gaps` 与前端 `paramTip` 单测，不算浏览器实点。矩阵 C06/C07/E12/J03 通过；C08 的“通过”只表示注册参数与预算元数据核对，没有执行真实算法或测出真实 Token 消耗；SkillOpt/LOO/baseline 的 Token 不生效、LOO 无 Worker、LOO 目标分数不支持是已文案化的限制，不是已实现这些能力。K08 仍 FAIL、K09 仍 FAIL。
+注册表单测覆盖全部六个循环 40 个实参；**LOO 的 3 个实参在普通搜索表单不可选**，仅经 registry `param_help_gaps` 与前端 `paramTip` 单测，不算浏览器实点。矩阵 C06/C07/E12/J03 通过；C08 的“通过”只表示注册参数与预算元数据核对，没有执行真实算法或测出真实 Token 消耗；SkillOpt/LOO/baseline 的 Token 不生效、LOO 无 Worker、LOO 目标分数不支持是已文案化的限制，不是已实现这些能力。K08 仍 FAIL；K09 已由干净 clone 重验关闭，见 UX-22。
 
 本轮最终回归：client **97 pass / 0 failed**、host **33 pass / 0 failed**、工作台冒烟 **120 passed / 0 failed**；Python 循环契约四套 **189 OK**、观测与实验臂两套 **110 OK**。日志为 `d11-client.log`、`d11-host.log`、`d11-workbench-smoke.txt`、`d11-python-selected.log`、`d11-python-observatory-arms.log`。测试只证明上述函数、渲染与 dev 替身路径，不代表真实宿主或模型执行。
 
+### UX-22 P1：K09 的旧证据复用了已有 prep，改用干净 clone 与三个新上下文重验后关闭
+
+**用户操作**：在只准备了源码、没有历史 prep 或运行状态的工作区，用全新的浏览器上下文依次走三条核心路径：默认只点一次开始；改范围、样本与预算后再开始；多文件范围切 ReAPO 看冲突并用「改用 GEPA（支持多文件）」恢复。
+
+**预期**：结果不依赖旧缓存、手工补状态或旧执行包；新包的元数据指回本次工作区；正常操作不出现页面错误或失败请求。
+
+**实际（重验前）**：旧 Playwright 脚本虽然各自新建 Chrome 上下文，但数据根目录复用了已有 prep，K09 因此仍记 FAIL；不能从旧证据证明首次打开和生成包不依赖旧产物。三条路径的某些恢复语义也需要按当前实现重核，不能沿用旧摘要的过强表述。
+
+**重验**：
+
+- 从 worktree 以 `--no-hardlinks --branch rsi/workbench-ia-ux --single-branch` 建干净 clone `D:\Record\ux-clean-d12`，HEAD 为已验提交 `d70bd582`、tracked 工作树干净；不改 tracked 文件。首个动作前确认 `.s2-replay` 不存在、prep 目录不存在，只把临时产物写入该 clone 的运行目录，不提交。每次独立尝试前只清这个 clone 的 `.s2-replay`。
+- `c12-k09-acceptance.mjs` 启动三个全新 Chromium 上下文（1440×1000、zh-CN），路径间不共享存储或状态。在手动刷新以重置草稿的步骤前，等前一次切换触发的后台 `explore-state` 草稿保存结束，避免把导航取消在途 POST 记成页面错误；这不代替任何功能断言。
+- 路径 1 不输入任何内容，只点一次「开始实验」，自动进入监控并选中 `skill-routing-hints-gepa`；确有 `generate`、`run-start`、`run-session`、`run-monitor`，磁盘只多 1 包。manifest.root 为本 clone、manifest.head 为 `d70bd582`，8 个声明文件存在，effective 有效且为 GEPA/gepa-default、population 4、target_runs 12。
+- 路径 2 实点鼠标加选与键盘 Space 开关 Tooling、子项取消后的半选与恢复、样本搜索/用途筛选/翻页/清空及跨页保留 4 条（含 `cpu-thread-switch`）；清空后开始禁用并显示白话缺样本原因。`target_runs` 填 -1、2.5 就地报错并禁用，改回合法值 8 后报错消失、开始可用。实验名称与优化目标写入两个独立字段；开始后自动进监控并选中 `D12-budget-tooling`，第二包 goal、4 条样本、7 个可改方面和 8 个声明文件均在盘上，effective target_runs 为 8 且来源是「本次实验覆盖」。
+- 路径 3 全新上下文直切 ReAPO，3 条 regression 被移出，界面说明新算法需要 train 角色，配方为 reapo-default，开始禁用且没有旧后端串接错误。重置后加选 Tooling 得 7 个文件 89.1 KiB，再切 ReAPO 出现「只支持单文本候选」冲突与可用按钮「改用 GEPA（支持多文件）」；点击后回到 gepa/gepa-default，7 文件范围与预览保留，冲突说明和按钮消失。**点击后仍没有已选样本、开始仍禁用**；按 UX-04/06 已登记的残余，需要同页重选至少 1 条，重选后开始才恢复可用。第三路径没有生成新包，最终磁盘恰好 2 包。
+
+**结果**：最终一次实跑 **69 passed / 0 failed、errors=0、退出码 0**；三个上下文的 console error/warning、pageerror、requestfailed 与 HTTP 4xx/5xx 均为空，磁盘最终只有 `skill-routing-hints-gepa` 与 `D12-budget-tooling` 两个新 prep。证据为 `artifacts/test-results/d12-k09-acceptance.json`、`d12-k09-acceptance.log` 及 `d12-k09-path1-monitor.jpg`、`d12-k09-path2-form.jpg`、`d12-k09-path3-conflict.jpg`、`d12-k09-path3-recovered.jpg`；脚本在本机 `D:\Record\ux-playwright\c12-k09-acceptance.mjs`，不在仓库内。
+
+**限定**：本轮没有修改产品代码，只重验 dev 替身上的这三条路径，不升级为完整 A→I。`uiWorkspace.startSession` 仍是替身，未验真实 DSH 宿主/Agent/模型、真实评估、压力、故障注入或 1h 观察；K01、K07、K08 仍 FAIL，真实环境缺口见 R-06/R-07 与 K04/K05。
+
 ## 尚未修复或未验收（残余）
 
-原 R-01（一级、二级导航与页面标题三层堆叠）已由 A05 修复关闭，原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，原 R-05（点「开始实验」后没有自动打开刚启动实验的监控）已由 E07 修复关闭，原 R-03（样本长标题挤散列表且没有详情预览）已由 D04 修复关闭；四者不再列在下表，其余残余如下。
+原 R-01（一级、二级导航与页面标题三层堆叠）已由 A05 修复关闭，原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，原 R-05（点「开始实验」后没有自动打开刚启动实验的监控）已由 E07 修复关闭，原 R-03（样本长标题挤散列表且没有详情预览）已由 D04 修复关闭，原 R-04（清空样本后开始仍可点、修改草稿不清理旧错误）已由 J07 修复关闭；五者不再列在下表，其余残余如下。
 
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
 |---|---|---|---|---|
-| R-04 | P1 | 无可用样本时开始仍可点，依赖后端报错；修改草稿后旧错误仍在 | `16-after-use-gepa.json` 中按钮 enabled 且显示旧样本错误；J07 FAIL | 前端按当前草稿计算“可用样本为 0”并禁用，同时在草稿相关字段变化时清空旧 launchAlert |
 | R-06 | P0（宿主阻塞） | dev 替身不创建真实会话，但提示写“已新建对话 Session…按 Enter 发送”；真实 DSH 桌面 profile 仍指向主检出 0.29.0，本任务的 0.30.0 只在 worktree 的 dev 宿主 | E02/E03 BLOCKED；A01 NOT RUN | 在隔离真实 DSH profile 用真实 Agent 复验 A01/E02–E04；不要让真实安装替身完成/记录伪成功 |
 | R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
 | R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明、E07 启动/重试导航、C05 提示覆盖审计、J07 样本角色/失效选择/旧错清除、C02/C03/C04 对照枚举与折叠呈现、D04 紧凑行、详情不显示受保护内容、读取竞态/重试/探索页接线、A05 两级实验导航、验证分区拍平与分析页仅一级导航，以及 C06/C07/C08/E12/J03 的参数六段/枚举、默认来源、配方覆盖、预算口径、40 项缺口、Tip 状态与真实 React 清空 `currentTarget` 回归，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
-| R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
+| R-11 | P0（验证缺口） | 干净 clone 与三条核心路径已重验完成（K09 PASS，见 UX-22）；真实宿主/真实 Agent/模型、压力与 1h 观察仍未做，短路径重验不能替代完整运行 | K01、K07、K08 仍 FAIL；K02/K03 BLOCKED；K04/K05 NOT RUN；R-06/R-07 | 真实宿主/模型验收在获准的隔离 profile 另行安排，压力与长时观察另测；不把本轮 69 项短走查算作全链路通过 |
 | R-12 | P1 | LOO 只有用途说明，没有普通搜索启动入口，3 个 LOO 实参只在注册表与 `paramTip` 单测覆盖；基线对照臂只验收了既有复选框和提示，未实际开启运行 | C04 PASS 的范围仅是新指出口边界；C07/J03 的浏览器覆盖为四个可选算法 37 项，不含 LOO；`artifacts/c234-acceptance.json`、`c234-04-guide-full.jpg`、`artifacts/test-results/d11-c07-acceptance.json`；真实评估未做仍见 R-07 | 需要独立审计入口时另开小改动并设计审计样本与预算；真实执行在获准模型和隔离 profile 验收 |
 
 ## 复现命令
