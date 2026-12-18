@@ -576,6 +576,96 @@ test('一键启动在保存会话关联失败后可以只修复关联', async ()
   assert.deepEqual(monitorOpened, ['prep-1'])
 })
 
+async function startWithNoSession({ previewBindFailure = false } = {}) {
+  const runtime = makeStatefulRuntime()
+  const startCalls = []
+  const monitorOpened = []
+  const calls = []
+  const { plugin } = loadPlugin({
+    uiWorkspace: {
+      startSession(workspaceId, options) {
+        startCalls.push({ workspaceId, options })
+      },
+    },
+    workspaces: {
+      list: {
+        getSnapshot() {
+          return { items: [{ workspaceId: 'dev', path: '/repo' }] }
+        },
+      },
+    },
+  }, runtime.React)
+  let sessionAttempt = 0
+  const prep = async (action, payload) => {
+    calls.push({ action, payload })
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [],
+        effective: { ok: true, params: {}, budget: { target_runs: 4 } } }
+    }
+    if (action === 'generate') {
+      return { ok: true, id: 'prep-1', traceName: '实验',
+        dir: '.s2-replay/evolve/workspace/prep/prep-1',
+        task: '运行 arms init，再循环 arms next/apply。' }
+    }
+    if (action === 'run-start') return { ok: true, run: { prepId: 'prep-1' } }
+    if (action === 'run-session') {
+      sessionAttempt += 1
+      const failure = new Error(previewBindFailure && sessionAttempt === 1 ? '关联写入失败' : '当前宿主不能建立实验会话')
+      failure.code = previewBindFailure && sessionAttempt === 1 ? 'E_SESSION_BIND' : 'E_NO_SESSION'
+      if (failure.code === 'E_SESSION_BIND') failure.details = { sessionId: 'sess-1', stage: 'bind' }
+      throw failure
+    }
+    return { ok: true }
+  }
+  const props = { boot: BOOT, prep, preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
+    onOpenMonitor: function (id) { monitorOpened.push(id) } }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  toggleRuntimeCheckbox(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL'))
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.type === 'textarea'
+    && node.props['aria-label'] === '初始版本'), '初始正文')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  findRuntimeButton(tree, '开始实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 6)
+  return { runtime, plugin, props, calls, startCalls, monitorOpened,
+    getTree: () => tree, setTree: (next) => { tree = next } }
+}
+
+test('启动时宿主不提供实验会话接口，仍把完整指令交给工作区并直接打开该实验监控', async () => {
+  const flow = await startWithNoSession()
+  assert.deepEqual(flow.monitorOpened, ['prep-1'])
+  assert.equal(flow.startCalls.length, 1)
+  assert.equal(flow.startCalls[0].workspaceId, 'dev')
+  assert.ok(flow.startCalls[0].options.prompt.includes('# 实验运行状态已建立'))
+  assert.ok(flow.startCalls[0].options.prompt.includes('arms next'))
+  assert.equal(flow.startCalls[0].options.prompt, flow.calls.find((call) => call.action === 'run-session').payload.instruction)
+  assert.ok(runtimeText(flow.getTree()).includes('可在「实验监控」查看'))
+  assert.equal(flow.calls.find((call) => call.action === 'run-session').payload.prepId, 'prep-1')
+})
+
+test('修复会话关联时宿主不提供实验会话接口，仍直接打开原实验监控', async () => {
+  const flow = await startWithNoSession({ previewBindFailure: true })
+  assert.deepEqual(flow.monitorOpened, [])
+  assert.equal(flow.startCalls.length, 0)
+  assert.ok(runtimeText(flow.getTree()).includes('修复会话关联'))
+  findRuntimeButton(flow.getTree(), '修复会话关联').props.onClick()
+  flow.setTree(await flow.runtime.render(flow.plugin.__test.ExplorePanel, flow.props, 6))
+  const sessions = flow.calls.filter((call) => call.action === 'run-session')
+  assert.equal(sessions.length, 2)
+  assert.equal(sessions[1].payload.prepId, 'prep-1')
+  assert.equal(sessions[1].payload.sessionId, 'sess-1')
+  assert.equal(sessions[1].payload.resume, 'bind')
+  assert.equal(flow.startCalls.length, 1)
+  assert.equal(flow.startCalls[0].workspaceId, 'dev')
+  assert.equal(flow.startCalls[0].options.prompt, sessions[1].payload.instruction)
+  assert.deepEqual(flow.monitorOpened, ['prep-1'])
+})
+
 test('文案映射保留未知枚举原值', () => {
   const { plugin } = loadPlugin()
   const t = plugin.__test

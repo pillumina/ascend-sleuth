@@ -1861,6 +1861,7 @@ window.__ModuleLoader__.load({
             if (failure && failure.code === 'E_NO_SESSION') {
               const launched = startAgentSession(instruction, root)
               setNotice(baseNotice + ' ' + agentSessionNotice(launched))
+              if (props.onOpenMonitor) props.onOpenMonitor(selected.id)
               return
             }
             const code = (failure && failure.code) || ''
@@ -1937,6 +1938,7 @@ window.__ModuleLoader__.load({
           if (failure && failure.code === 'E_NO_SESSION') {
             const launched = startAgentSession(payload.instruction, issue.root || '')
             setNotice(agentSessionNotice(launched))
+            if (props.onOpenMonitor) props.onOpenMonitor(issue.prepId)
             return
           }
           const code = (failure && failure.code) || ''
