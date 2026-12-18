@@ -1,0 +1,879 @@
+{
+  "checkedAt": "2026-12-18T23:37:05.989Z",
+  "round": "d12-k09",
+  "url": "http://127.0.0.1:8782/",
+  "workspace": {
+    "root": "D:\\Record\\ux-clean-d12",
+    "head": "d70bd582e0e625a2fb71bbda9f07758f7d8f1333",
+    "runtimeBefore": false,
+    "prepDirBefore": false,
+    "prepsBefore": [],
+    "prepsAfterPath1": [
+      "skill-routing-hints-gepa"
+    ],
+    "prepsAfterPath2": [
+      "D12-budget-tooling",
+      "skill-routing-hints-gepa"
+    ],
+    "prepsFinal": [
+      "D12-budget-tooling",
+      "skill-routing-hints-gepa"
+    ],
+    "runtimeAfter": true
+  },
+  "contexts": [
+    {
+      "label": "path1-default-start",
+      "storageNew": true,
+      "viewport": "1440x1000",
+      "locale": "zh-CN",
+      "logs": [],
+      "rpc": [
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "generate",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "run-start",
+          "prepId": "skill-routing-hints-gepa",
+          "payloadKeys": [
+            "approvals",
+            "mode",
+            "prepId"
+          ]
+        },
+        {
+          "action": "run-session",
+          "prepId": "skill-routing-hints-gepa",
+          "payloadKeys": [
+            "instruction",
+            "prepId"
+          ]
+        },
+        {
+          "action": "run-monitor",
+          "prepId": "skill-routing-hints-gepa",
+          "payloadKeys": [
+            "prepId",
+            "runId"
+          ]
+        },
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        }
+      ],
+      "rpcActions": [
+        "mount",
+        "scope-preview",
+        "explore-state",
+        "generate",
+        "run-start",
+        "run-session",
+        "run-monitor"
+      ],
+      "screenshots": [
+        "d12-k09-path1-monitor.jpg"
+      ]
+    },
+    {
+      "label": "path2-form-and-budget",
+      "storageNew": true,
+      "viewport": "1440x1000",
+      "locale": "zh-CN",
+      "logs": [],
+      "rpc": [
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "generate",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "run-start",
+          "prepId": "D12-budget-tooling",
+          "payloadKeys": [
+            "approvals",
+            "mode",
+            "prepId"
+          ]
+        },
+        {
+          "action": "run-session",
+          "prepId": "D12-budget-tooling",
+          "payloadKeys": [
+            "instruction",
+            "prepId"
+          ]
+        },
+        {
+          "action": "run-monitor",
+          "prepId": "D12-budget-tooling",
+          "payloadKeys": [
+            "prepId",
+            "runId"
+          ]
+        },
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        }
+      ],
+      "rpcActions": [
+        "mount",
+        "scope-preview",
+        "explore-state",
+        "generate",
+        "run-start",
+        "run-session",
+        "run-monitor"
+      ],
+      "screenshots": [
+        "d12-k09-path2-form.jpg"
+      ]
+    },
+    {
+      "label": "path3-roles-and-conflict",
+      "storageNew": true,
+      "viewport": "1440x1000",
+      "locale": "zh-CN",
+      "logs": [],
+      "rpc": [
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "mount",
+          "prepId": "",
+          "payloadKeys": []
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "scope-preview",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        },
+        {
+          "action": "explore-state",
+          "prepId": "",
+          "payloadKeys": [
+            "draft"
+          ]
+        }
+      ],
+      "rpcActions": [
+        "mount",
+        "scope-preview",
+        "explore-state"
+      ],
+      "screenshots": [
+        "d12-k09-path3-conflict.jpg",
+        "d12-k09-path3-recovered.jpg"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "干净 clone 在本轮首个动作前没有 .s2-replay 且 prep 目录不存在",
+      "ok": true,
+      "detail": "{\"runtimeBefore\":false,\"prepDirBefore\":false,\"prepsBefore\":[]}"
+    },
+    {
+      "name": "干净 clone 的 HEAD 是已验提交 d70bd582",
+      "ok": true,
+      "detail": "d70bd582e0e625a2fb71bbda9f07758f7d8f1333"
+    },
+    {
+      "name": "路径 1 默认算法与配方为 gepa / gepa-default",
+      "ok": true,
+      "detail": "{\"loop\":{\"value\":\"gepa\",\"text\":\"GEPA · 候选池与反思改进\"},\"recipe\":{\"value\":\"gepa-default\",\"text\":\"gepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。\"}}"
+    },
+    {
+      "name": "路径 1 首屏自动选 5 个可改方面、1 个文件 21.4 KiB",
+      "ok": true,
+      "detail": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）"
+    },
+    {
+      "name": "路径 1 首屏自动勾选 3 条回归样本",
+      "ok": true,
+      "detail": "已选 3 条（均为已启用的回归样本）"
+    },
+    {
+      "name": "路径 1 开始前没有 alert 且「开始实验」可用",
+      "ok": true,
+      "detail": "{\"alerts\":[],\"startEnabled\":true}"
+    },
+    {
+      "name": "路径 1 点击前没有生成请求或 prep 产物",
+      "ok": true,
+      "detail": "{\"actions\":[\"mount\",\"scope-preview\",\"explore-state\"],\"preps\":[]}"
+    },
+    {
+      "name": "路径 1 只点一次开始后自动进入监控并选中新实验",
+      "ok": true,
+      "detail": "{\"prep1\":\"skill-routing-hints-gepa\",\"activeTabs\":[\"实验监控\",\"执行记录\"]}"
+    },
+    {
+      "name": "路径 1 监控显示所选实验或对应运行记录",
+      "ok": true,
+      "detail": "{\"monitorValue\":\"skill-routing-hints-gepa\",\"monitorText\":\"诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\"}"
+    },
+    {
+      "name": "路径 1 浏览器实际发出 generate、run-start 与 run-monitor",
+      "ok": true,
+      "detail": "mount,scope-preview,explore-state,generate,run-start,run-session,run-monitor"
+    },
+    {
+      "name": "路径 1 run-monitor 请求指向本次创建的 prepId",
+      "ok": true,
+      "detail": "[{\"action\":\"run-monitor\",\"prepId\":\"skill-routing-hints-gepa\",\"payloadKeys\":[\"prepId\",\"runId\"]}]"
+    },
+    {
+      "name": "路径 1 dev 指令非空并包含实验启动内容",
+      "ok": true,
+      "detail": "length=4333"
+    },
+    {
+      "name": "路径 1 运行选择后没有页面 alert",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "路径 1 干净 root 只新增 1 个 prep，ID 等于监控选中项",
+      "ok": true,
+      "detail": "{\"preps\":[\"skill-routing-hints-gepa\"],\"prep1\":\"skill-routing-hints-gepa\"}"
+    },
+    {
+      "name": "路径 1 新 prep 的 manifest.root/head 指回干净 clone 与 d70bd582",
+      "ok": true,
+      "detail": "{\"root\":\"D:\\\\Record\\\\ux-clean-d12\",\"head\":\"d70bd582\"}"
+    },
+    {
+      "name": "路径 1 manifest 是 rsi-prep-v1 实验包且范围 5 项、样本 3 条",
+      "ok": true,
+      "detail": "{\"schema\":\"rsi-prep-v1\",\"kind\":\"experiment\",\"regions\":[\"diagnose.routing_hints\",\"diagnose.verification_checklist\",\"diagnose.trace_evidence\",\"diagnose.source_usage\",\"diagnose.knowledge_usage\"],\"sampleCount\":3}"
+    },
+    {
+      "name": "路径 1 执行包 8 个声明文件实际落盘",
+      "ok": true,
+      "detail": "{\"AGENT-TASK.md\":true,\"effective-config.json\":true,\"experiment.yaml\":true,\"manifest.json\":true,\"policy.yaml\":true,\"protocol.md\":true,\"seed-files.json\":true,\"seed.txt\":true}"
+    },
+    {
+      "name": "路径 1 effective-config 有效，GEPA/gepa-default、population=4、target_runs=12",
+      "ok": true,
+      "detail": "{\"ok\":true,\"loop\":\"gepa\",\"recipe\":\"gepa-default\",\"population\":4,\"target_runs\":12}"
+    },
+    {
+      "name": "路径 1 全程 console/pageerror/requestfailed/HTTP 无异常",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "路径 2 新上下文仍是首屏默认 3 条样本，不继承路径 1 的选择",
+      "ok": true,
+      "detail": "{\"count\":3,\"loop\":{\"value\":\"gepa\",\"text\":\"GEPA · 候选池与反思改进\"}}"
+    },
+    {
+      "name": "路径 2 鼠标加选工具脚本后预览 7 个文件 89.1 KiB",
+      "ok": true,
+      "detail": "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）"
+    },
+    {
+      "name": "路径 2 Skills 与 Tooling 类别均为勾选，3 条样本与开始可用",
+      "ok": true,
+      "detail": "{\"categories\":{\"选择资产类别 诊断技能\":{\"checked\":true,\"indeterminate\":false},\"选择资产类别 工具脚本\":{\"checked\":true,\"indeterminate\":false},\"选择资产类别 知识条目\":{\"checked\":false,\"indeterminate\":false}},\"alerts\":[]}"
+    },
+    {
+      "name": "路径 2 键盘 Space 可取消 Tooling 并回到 1 个文件",
+      "ok": true,
+      "detail": "{\"categories\":{\"选择资产类别 诊断技能\":{\"checked\":true,\"indeterminate\":false},\"选择资产类别 工具脚本\":{\"checked\":false,\"indeterminate\":false},\"选择资产类别 知识条目\":{\"checked\":false,\"indeterminate\":false}},\"preview\":\"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\"}"
+    },
+    {
+      "name": "路径 2 键盘 Space 再勾回 Tooling，预览与开始状态恢复",
+      "ok": true,
+      "detail": "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）"
+    },
+    {
+      "name": "路径 2 展开高级设置后可见单项范围复选框且原为勾选",
+      "ok": true,
+      "detail": "route=true"
+    },
+    {
+      "name": "路径 2 取消一个 Skills 子项后类别显示半选（indeterminate）且方面数变 6",
+      "ok": true,
+      "detail": "{\"skill\":{\"checked\":false,\"indeterminate\":true},\"preview\":\"已选 6 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）\"}"
+    },
+    {
+      "name": "路径 2 再勾回该子项后半选消失并恢复 7 个方面",
+      "ok": true,
+      "detail": "{\"skill\":{\"checked\":true,\"indeterminate\":false},\"preview\":\"已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）\"}"
+    },
+    {
+      "name": "路径 2 样本搜索 cpu 过滤出 6 行，含 cpu-thread-switch",
+      "ok": true,
+      "detail": "[\"选择样本 cpu-cache-miss\",\"选择样本 cpu-thread-switch\",\"选择样本 irq-imbalance\",\"选择样本 kernel-thread-switch\",\"选择样本 seed-reset-determinism\",\"选择样本 vllm-ascend-10626\"]"
+    },
+    {
+      "name": "路径 2 过滤后仍保留 4 条总选择中可见的 1 条（默认 3 条 selection 未被清）",
+      "ok": true,
+      "detail": "{\"selectionText\":\"已选 3 条（均为已启用的回归样本）\",\"checkedVisibleSamples\":[\"选择样本 cpu-cache-miss\"]}"
+    },
+    {
+      "name": "路径 2 加选 cpu-thread-switch 后总选择为 4 条",
+      "ok": true,
+      "detail": "{\"selectionText\":\"已选 4 条（均为已启用的回归样本）\",\"checkedVisible\":[\"选择样本 cpu-cache-miss\",\"选择样本 cpu-thread-switch\"]}"
+    },
+    {
+      "name": "路径 2 清空样本搜索后 4 条原勾选全部可见，保留 3 条默认与新增 1 条",
+      "ok": true,
+      "detail": "{\"checked\":[\"选择样本 13934\",\"选择样本 16446\",\"选择样本 cpu-cache-miss\",\"选择样本 cpu-thread-switch\"],\"selection\":\"已选 4 条（均为已启用的回归样本）\"}"
+    },
+    {
+      "name": "路径 2 按回归用途筛选后仍有 6 行/页且总选择保持 4 条",
+      "ok": true,
+      "detail": "{\"rows\":6,\"selection\":\"已选 4 条（均为已启用的回归样本）\",\"alerts\":[]}"
+    },
+    {
+      "name": "路径 2 回归筛选结果超过一页并提供下一页",
+      "ok": true,
+      "detail": "page1=选择样本 13934,选择样本 16446,选择样本 cpu-cache-miss,选择样本 cpu-thread-switch,选择样本 dispatch-batch-small,选择样本 embedding-bwd-empty"
+    },
+    {
+      "name": "路径 2 翻到下一页后是另一组 6 行，已选 4 条仍保留",
+      "ok": true,
+      "detail": "{\"page2\":[\"选择样本 fa-race-determinism\",\"选择样本 fsdp-offload-sync-nan\",\"选择样本 gil-preemption\",\"选择样本 hccl-addr-align\",\"选择样本 irq-imbalance\",\"选择样本 kernel-thread-switch\"],\"selection\":\"已选 4 条（均为已启用的回归样本）\"}"
+    },
+    {
+      "name": "路径 2 清空用途筛选后仍保留 4 条勾选",
+      "ok": true,
+      "detail": "{\"checked\":[\"选择样本 13934\",\"选择样本 16446\",\"选择样本 cpu-cache-miss\",\"选择样本 cpu-thread-switch\"],\"selection\":\"已选 4 条（均为已启用的回归样本）\"}"
+    },
+    {
+      "name": "路径 2 清空后样本 0 条、开始禁用，并显示白话缺样本原因",
+      "ok": true,
+      "detail": "{\"selection\":\"还没有选样本\",\"startEnabled\":false,\"alerts\":[\"还不能开始：请先补齐本次实验需要的样本。\\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。\"]}"
+    },
+    {
+      "name": "路径 2 清空样本没有旧后端串接错误",
+      "ok": true,
+      "detail": "[\"还不能开始：请先补齐本次实验需要的样本。\\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。\"]"
+    },
+    {
+      "name": "路径 2 刷新同上下文的探索页后恢复默认 3 条样本且无 alert",
+      "ok": true,
+      "detail": "{\"selection\":\"已选 3 条（均为已启用的回归样本）\",\"alerts\":[]}"
+    },
+    {
+      "name": "路径 2 重置后重新加选 cpu-thread-switch，生成前已选 4 条",
+      "ok": true,
+      "detail": "{\"selection\":\"已选 4 条（均为已启用的回归样本）\",\"checked\":[\"选择样本 13934\",\"选择样本 16446\",\"选择样本 cpu-cache-miss\",\"选择样本 cpu-thread-switch\"]}"
+    },
+    {
+      "name": "路径 2 填入本次实验名称与优化目标，目标写入独立 textarea",
+      "ok": true,
+      "detail": "{\"experimentName\":\"D12-budget-tooling\",\"goal\":\"确认 Tooling 多文件范围与试验预算\"}"
+    },
+    {
+      "name": "路径 2 预算编辑展开后 target_runs 显示配方默认 12",
+      "ok": true,
+      "detail": "{\"value\":\"12\",\"alerts\":[]}"
+    },
+    {
+      "name": "路径 2 budget=-1 就地报“大于 0”并禁用开始",
+      "ok": true,
+      "detail": "{\"value\":\"-1\",\"alerts\":[\"还不能开始：请先修正下面的预算或目标设置。\\n预算 target_runs 必须是大于 0 的数字（当前是 -1）。\"],\"startEnabled\":false}"
+    },
+    {
+      "name": "路径 2 budget=2.5 就地报“必须是整数”并禁用开始",
+      "ok": true,
+      "detail": "{\"value\":\"2.5\",\"alerts\":[\"还不能开始：请先修正下面的预算或目标设置。\\n预算 target_runs 必须是整数（当前是 2.5）。\"],\"startEnabled\":false}"
+    },
+    {
+      "name": "路径 2 改为合法预算 8 后报错消失且开始恢复可用",
+      "ok": true,
+      "detail": "{\"value\":\"8\",\"alerts\":[],\"startEnabled\":true}"
+    },
+    {
+      "name": "路径 2 开始后自动进入监控，选中第二个且不同于路径 1 的实验",
+      "ok": true,
+      "detail": "{\"prep1\":\"skill-routing-hints-gepa\",\"prep2\":\"D12-budget-tooling\",\"activeTabs\":[\"实验监控\",\"执行记录\"]}"
+    },
+    {
+      "name": "路径 2 本次启动也仅建立本次运行并收到指令",
+      "ok": true,
+      "detail": "{\"actions\":[\"mount\",\"scope-preview\",\"explore-state\",\"generate\",\"run-start\",\"run-session\",\"run-monitor\"],\"devAgentLength\":4467}"
+    },
+    {
+      "name": "路径 2 开始后没有 alert",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "路径 2 干净 root 现在正好 2 个 prep，分别为两次新建",
+      "ok": true,
+      "detail": "[\"D12-budget-tooling\",\"skill-routing-hints-gepa\"]"
+    },
+    {
+      "name": "路径 2 第二个包 manifest 回指干净 clone 且 head 匹配",
+      "ok": true,
+      "detail": "{\"root\":\"D:\\\\Record\\\\ux-clean-d12\",\"head\":\"d70bd582\"}"
+    },
+    {
+      "name": "路径 2 manifest 保留本次目标与改后的 4 条样本，包含 cpu-thread-switch",
+      "ok": true,
+      "detail": "{\"goal\":\"确认 Tooling 多文件范围与试验预算\",\"samples\":[\"13934\",\"16446\",\"cpu-cache-miss\",\"cpu-thread-switch\"]}"
+    },
+    {
+      "name": "路径 2 manifest 范围扩到 Tooling，多文件范围大于默认 5 项",
+      "ok": true,
+      "detail": "[\"diagnose.routing_hints\",\"diagnose.verification_checklist\",\"diagnose.trace_evidence\",\"diagnose.source_usage\",\"diagnose.knowledge_usage\",\"tooling.source_fetch\",\"tooling.source_catalog\"]"
+    },
+    {
+      "name": "路径 2 第二包 8 个声明文件实际落盘",
+      "ok": true,
+      "detail": "{\"AGENT-TASK.md\":true,\"effective-config.json\":true,\"experiment.yaml\":true,\"manifest.json\":true,\"policy.yaml\":true,\"protocol.md\":true,\"seed-files.json\":true,\"seed.txt\":true}"
+    },
+    {
+      "name": "路径 2 effective-config 有效且 target_runs 覆盖为 8，仍为 GEPA/gepa-default",
+      "ok": true,
+      "detail": "{\"ok\":true,\"loop\":\"gepa\",\"recipe\":\"gepa-default\",\"budget\":{\"target_runs\":8}}"
+    },
+    {
+      "name": "路径 2 起效预算的 target_runs 来源为本次实验覆盖（如后端有返回）",
+      "ok": true,
+      "detail": "[{\"key\":\"target_runs\",\"effective\":8,\"source\":\"本次实验覆盖\",\"layers\":[{\"source\":\"recipe:gepa-default\",\"value\":12},{\"source\":\"本次实验覆盖\",\"value\":8}]}]"
+    },
+    {
+      "name": "路径 2 全程 console/pageerror/requestfailed/HTTP 无异常",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "路径 3 新上下文恢复默认 GEPA/gepa-default 与 3 条 regression",
+      "ok": true,
+      "detail": "{\"loop\":{\"value\":\"gepa\",\"text\":\"GEPA · 候选池与反思改进\"},\"recipe\":{\"value\":\"gepa-default\",\"text\":\"gepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。\"},\"selection\":\"已选 3 条（均为已启用的回归样本）\"}"
+    },
+    {
+      "name": "路径 3 直切 ReAPO 后配方为 reapo-default，3 条 regression 被移出",
+      "ok": true,
+      "detail": "{\"loop\":{\"value\":\"reapo\",\"text\":\"ReAPO · 按失败反馈改写提示词\"},\"recipe\":{\"value\":\"reapo-default\",\"text\":\"reapo-default · 优化模型分析训练中的失败反馈，改写当前提示词并重新评估。\"},\"selection\":\"还没有选样本\",\"visible\":[]}"
+    },
+    {
+      "name": "路径 3 移出 3 条的变更说明与 train 角色要求可见",
+      "ok": true,
+      "detail": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 训练样本 角色，请在对应样本区重新确认。"
+    },
+    {
+      "name": "路径 3 直切 ReAPO 后开始禁用，只有白话缺样本 alert，没有旧后端错误",
+      "ok": true,
+      "detail": "[\"还不能开始：请先补齐本次实验需要的样本。\\n缺少「训练样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\\n缺少「评估样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\"]"
+    },
+    {
+      "name": "路径 3 重置后加选 Tooling 得 7 个文件 89.1 KiB，开始可用",
+      "ok": true,
+      "detail": "{\"preview\":\"已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）\",\"selection\":\"已选 3 条（均为已启用的回归样本）\"}"
+    },
+    {
+      "name": "路径 3 多文件 + ReAPO 出现“只支持单文本候选”冲突说明",
+      "ok": true,
+      "detail": "当前范围有 7 个文件，但 reapo 只支持单文本候选。请改用 GEPA 联合修改，或在高级设置中缩小到一个文件；否则启动会被拒绝。"
+    },
+    {
+      "name": "路径 3 冲突下开始禁用并出现“改用 GEPA（支持多文件）”按钮",
+      "ok": true,
+      "detail": "{\"startEnabled\":false,\"repair\":{\"text\":\"改用 GEPA（支持多文件）\",\"disabled\":false},\"loop\":{\"value\":\"reapo\",\"text\":\"ReAPO · 按失败反馈改写提示词\"}}"
+    },
+    {
+      "name": "路径 3 冲突下仍说明移出 3 条样本且没有旧后端错误 alert",
+      "ok": true,
+      "detail": "[\"当前范围有 7 个文件，但 reapo 只支持单文本候选。请改用 GEPA 联合修改，或在高级设置中缩小到一个文件；否则启动会被拒绝。\",\"还不能开始：请先补齐本次实验需要的样本。\\n缺少「训练样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\\n缺少「评估样本」：当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本，或改用 GEPA。\"]"
+    },
+    {
+      "name": "路径 3 点“改用 GEPA”后回到 gepa/gepa-default，7 文件范围保留且冲突按钮消失",
+      "ok": true,
+      "detail": "{\"loop\":{\"value\":\"gepa\",\"text\":\"GEPA · 候选池与反思改进\"},\"recipe\":{\"value\":\"gepa-default\",\"text\":\"gepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。\"},\"preview\":\"已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）\",\"alerts\":[\"还不能开始：请先补齐本次实验需要的样本。\\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。\"]}"
+    },
+    {
+      "name": "路径 3 改用 GEPA 后没有旧后端错误，但按已知 UX-04/06 残余样本未自动恢复，开始暂仍禁用",
+      "ok": true,
+      "detail": "{\"selection\":\"还没有选样本\",\"startEnabled\":false,\"alerts\":[\"还不能开始：请先补齐本次实验需要的样本。\\n缺少「评估样本」：请在下方「评估样本」样本区勾选至少一条可用样本。\"]}"
+    },
+    {
+      "name": "路径 3 在同一页重选 1 条可用样本后开始恢复可用，无 alert",
+      "ok": true,
+      "detail": "{\"selection\":\"已选 1 条（均为已启用的回归样本）\",\"startEnabled\":true,\"alerts\":[]}"
+    },
+    {
+      "name": "路径 3 全程 console/pageerror/requestfailed/HTTP 无异常",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "三条路径后干净 root 总计 2 个 prep；路径 3 未再生成包",
+      "ok": true,
+      "detail": "[\"D12-budget-tooling\",\"skill-routing-hints-gepa\"]"
+    },
+    {
+      "name": "三个全新浏览器上下文合计 console/pageerror/requestfailed/HTTP 全部为空",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "passed": 69,
+  "failed": 0,
+  "errors": [],
+  "screenshots": [
+    {
+      "file": "d12-k09-path1-monitor.jpg",
+      "bytes": 100058
+    },
+    {
+      "file": "d12-k09-path2-form.jpg",
+      "bytes": 68630
+    },
+    {
+      "file": "d12-k09-path3-conflict.jpg",
+      "bytes": 76799
+    },
+    {
+      "file": "d12-k09-path3-recovered.jpg",
+      "bytes": 73555
+    }
+  ],
+  "path1": {
+    "prepId": "skill-routing-hints-gepa",
+    "manifest": {
+      "schema": "rsi-prep-v1",
+      "id": "skill-routing-hints-gepa",
+      "kind": "experiment",
+      "root": "D:\\Record\\ux-clean-d12",
+      "head": "d70bd582",
+      "goal": "",
+      "scopeRegions": [
+        "diagnose.routing_hints",
+        "diagnose.verification_checklist",
+        "diagnose.trace_evidence",
+        "diagnose.source_usage",
+        "diagnose.knowledge_usage"
+      ],
+      "sampleCount": 3,
+      "files": {
+        "experiment": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/experiment.yaml",
+        "seed": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/seed.txt",
+        "seedFiles": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/seed-files.json",
+        "policy": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/policy.yaml",
+        "effective": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/effective-config.json",
+        "protocol": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/protocol.md",
+        "task": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/AGENT-TASK.md",
+        "manifest": ".s2-replay/evolve/workspace/prep/skill-routing-hints-gepa/manifest.json"
+      }
+    },
+    "effective": {
+      "ok": true,
+      "errors": [],
+      "loop": "gepa",
+      "recipe": "gepa-default",
+      "target": "skill",
+      "component": "diagnose.routing_hints",
+      "params": {
+        "population": 4,
+        "seed": 0,
+        "min_score": 0,
+        "cost_increase_ratio": 0.1,
+        "select_stage": "select.pareto",
+        "propose_stage": "propose.agent"
+      },
+      "budget": {
+        "target_runs": 12
+      },
+      "budgetDetail": [
+        {
+          "key": "target_runs",
+          "effective": 12,
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "recipe:gepa-default",
+              "value": 12
+            }
+          ]
+        }
+      ]
+    },
+    "filesPresent": {
+      "AGENT-TASK.md": true,
+      "effective-config.json": true,
+      "experiment.yaml": true,
+      "manifest.json": true,
+      "policy.yaml": true,
+      "protocol.md": true,
+      "seed-files.json": true,
+      "seed.txt": true
+    },
+    "devAgentExcerpt": "开发替身：Agent 会收到的指令\n关闭# 实验运行状态已建立\n任务卡中的 arms init 已由实验台执行。不要再次初始化。请从 arms next 开始。\n实验开始和普通执行动作已经授权；不要为了开始实验、执行某个 arm 或普通动作再次请求用户确认。\n持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个候选完成后结束。每次动作前重新读取状态；暂停时禁止执行。结束时调用 arms result 登记结果。\n长时间执行单个评估动作时可调用 experiment arms heartbeat --state <state> 刷新心跳；该命令不改变实验状态。\n多文件候选动作会携带 files（路径到完整文本）；evaluate 按完整快照评测，reflect 必须回写完整 files 映射，不能只回填单文件或差异。\n算法自身返回 population、perfect_score、no_unreflected_pareto、worker_calls_budget、tokens_budget 或 budget 时是合法终止：记录停止原因并结束，不要为了消耗剩余预算自动重启。\n只有确实需要人做决策时才在对话中询问用户，例如已经找不到可继续的优化方案、需要决定是否停止；不要把普通动作或实验开始当作审批事项。\n\n# 执行受控实验\n\n执行包：`.s2-replay/evolve/workspace/prep/skill-routing-hints-gepa`\n由你（Agent）执行这个执行包里的任务；用户只负责把这条指令发给你。\n\n# 实验任务：skill-routing-hints-gepa\n\n> 目标：未填写\n> 目标预设：自定义探索；用途：探索，不能据此直接采纳\n> 修改范围：skill · diagnose.routing_hint"
+  },
+  "path2": {
+    "prepId": "D12-budget-tooling",
+    "manifest": {
+      "schema": "rsi-prep-v1",
+      "id": "D12-budget-tooling",
+      "kind": "experiment",
+      "root": "D:\\Record\\ux-clean-d12",
+      "head": "d70bd582",
+      "goal": "确认 Tooling 多文件范围与试验预算",
+      "scopeRegions": [
+        "diagnose.routing_hints",
+        "diagnose.verification_checklist",
+        "diagnose.trace_evidence",
+        "diagnose.source_usage",
+        "diagnose.knowledge_usage",
+        "tooling.source_fetch",
+        "tooling.source_catalog"
+      ],
+      "samples": {
+        "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+        "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+        "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8",
+        "cpu-thread-switch": "8a9d2fa3f79e270f84963ca07fc1964fc841cebced111a952f4090a96f558569"
+      },
+      "sampleCount": 4,
+      "files": {
+        "experiment": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/experiment.yaml",
+        "seed": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/seed.txt",
+        "seedFiles": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/seed-files.json",
+        "policy": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/policy.yaml",
+        "effective": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/effective-config.json",
+        "protocol": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/protocol.md",
+        "task": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/AGENT-TASK.md",
+        "manifest": ".s2-replay/evolve/workspace/prep/D12-budget-tooling/manifest.json"
+      }
+    },
+    "effective": {
+      "ok": true,
+      "errors": [],
+      "loop": "gepa",
+      "recipe": "gepa-default",
+      "target": "skill",
+      "component": "diagnose.routing_hints",
+      "params": {
+        "population": 4,
+        "seed": 0,
+        "min_score": 0,
+        "cost_increase_ratio": 0.1,
+        "select_stage": "select.pareto",
+        "propose_stage": "propose.agent"
+      },
+      "budget": {
+        "target_runs": 8
+      },
+      "budgetDetail": [
+        {
+          "key": "target_runs",
+          "effective": 8,
+          "source": "本次实验覆盖",
+          "layers": [
+            {
+              "source": "recipe:gepa-default",
+              "value": 12
+            },
+            {
+              "source": "本次实验覆盖",
+              "value": 8
+            }
+          ]
+        }
+      ]
+    },
+    "filesPresent": {
+      "AGENT-TASK.md": true,
+      "effective-config.json": true,
+      "experiment.yaml": true,
+      "manifest.json": true,
+      "policy.yaml": true,
+      "protocol.md": true,
+      "seed-files.json": true,
+      "seed.txt": true
+    },
+    "beforeStartActions": [
+      "mount",
+      "scope-preview",
+      "explore-state",
+      "scope-preview",
+      "scope-preview",
+      "scope-preview",
+      "scope-preview",
+      "explore-state",
+      "scope-preview",
+      "explore-state",
+      "mount",
+      "scope-preview",
+      "explore-state",
+      "scope-preview"
+    ]
+  },
+  "finishedAt": "2026-12-18T23:37:40.007Z"
+}
