@@ -130,6 +130,7 @@ python3 scripts/evolve.py experiment arms result --state "$STATE"
 半自动运行由实验台创建会话并提交指令。进入会话后按 `experiment arms next → 执行动作 → apply → next` 循环推进：
 
 - 每次取动作前重新读取状态；动作完成后立即 `apply`，再取下一动作。
+- 长时间执行单个评估动作时，如执行端支持，可调用 `experiment arms heartbeat --state <state>` 刷新运行心跳；该命令不改变 pending、预算或实验状态。
 - 不因已经生成一个候选、完成一次评估或拿到一份局部结果就结束会话。
 - 实验开始和普通执行动作已经授权，不要为了开始实验、执行某个 arm 或普通动作再次请求用户确认。
 - 返回 `paused` 时停止调用并等待用户在实验台恢复；如遇到旧运行的 `waiting_approval` 或确实需要人做决策的情况，在对话中说明并等待用户决定，不在实验台审批。只有找不到可继续的优化方案、需要决定是否停止等真正需要人判断时才询问。

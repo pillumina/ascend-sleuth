@@ -382,7 +382,7 @@ test('实验监控显示真实运行状态并调用运行控制', async () => {
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 8)
   assert.ok(runtimeText(tree).includes('等待对话确认'))
   assert.ok(runtimeText(tree).includes('EX-1'))
-  assert.ok(runtimeText(tree).includes('会话运行中'))
+  assert.ok(runtimeText(tree).includes('Agent 会话活跃'))
   assert.ok(runtimeText(tree).includes('等待回答'))
   assert.equal(findRuntimeButton(tree, '批准当前动作'), null)
   findRuntimeButton(tree, '暂停').props.onClick()
@@ -421,13 +421,21 @@ test('候选树只按记录中的父节点建树，缺失关系不推断', () =>
   assert.equal(tree.byKey['gepa:c5'].inheritance, 'missing')
   assert.equal(tree.byKey['gepa:c6'].children.length, 0)
   assert.equal(tree.byKey['other:c1'].inheritance, 'missing')
-  assert.equal(t.monitorDisplayStatus({ status: 'running', stale: true }), 'unknown')
+  assert.equal(t.monitorDisplayStatus({ status: 'running', stale: true }), 'running')
   assert.equal(t.monitorDisplayStatus({
-    status: 'running', stale: false, agentSession: { active: false },
-  }), 'unknown')
+    status: 'running', stale: false, agentSession: { active: false, running: false },
+  }), 'waiting_agent')
   assert.equal(t.monitorDisplayStatus({
-    status: 'running', stale: false, agentSession: { active: true },
+    status: 'running', stale: false, agentSession: { active: true, running: true },
   }), 'running')
+  assert.equal(t.monitorDisplayStatus({
+    status: 'waiting_result', stale: true, secondsSinceUpdate: 1400,
+    currentAction: { kind: 'evaluate' }, agentSession: { active: true, running: true },
+  }), 'waiting_result')
+  assert.equal(t.monitorDisplayStatus({
+    status: 'waiting_result', stale: true, secondsSinceUpdate: 1801,
+    currentAction: { kind: 'evaluate' }, agentSession: { active: true, running: false },
+  }), 'lost')
   assert.equal(t.monitorStatusLabel('waiting_approval'), '等待对话确认')
   assert.equal(t.monitorEventText({
     seq: 1, kind: 'evaluate', candidateId: 'c1', sampleId: 's1', score: 0.5,
@@ -495,7 +503,8 @@ test('实验监控展示候选树、缺失指标与候选正文', async () => {
     sessionId: 's-1', prep, runs: [{ prepId: 'EX-1', name: 'EX-1' }], initialRun: 'EX-1',
   }, 5)
   const text = runtimeText(tree)
-  assert.ok(text.includes('运行中'))
+  assert.ok(text.includes('等待评估结果'))
+  assert.ok(text.includes('Agent 会话活跃'))
   assert.ok(text.includes('当前最优评分'))
   assert.ok(text.includes('c1'))
   assert.ok(text.includes('评估完成：c1 · 样本 s1 · 评分 0.75'))
@@ -707,8 +716,10 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
     && node.props['aria-label'] === '初始版本')
   setRuntimeValue(seed, '初始正文')
   tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 2)
-  const algorithm = findRuntimeInput(tree, (node) => node.props['aria-label'] === '算法')
-  assert.equal(algorithm.props.value, 'recipe:gepa-alt')
+  const algorithm = findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法')
+  assert.equal(algorithm.props.value, 'gepa')
+  const recipe = findRuntimeInput(tree, (node) => node.props['aria-label'] === '运行配方')
+  assert.equal(recipe.props.value, 'gepa-alt')
   const generate = findRuntimeButton(tree, '生成执行包')
   assert.ok(generate)
   generate.props.onClick()
@@ -1544,13 +1555,13 @@ test('Candidate 原文与生成入口传递固定来源，关联入口打开对�
     walk(node.children)
   }
   walk(tree)
-  buttons.find(b => textOf(b) === '查看原文').props.onClick()
+  buttons.find(b => textOf(b) === '查看修改').props.onClick()
   buttons.find(b => textOf(b) === '生成 Proposal').props.onClick()
   buttons.find(b => textOf(b).includes('查看已关联提案')).props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(opened, 'P-version')
   assert.deepEqual(calls.map(c => c.action), ['candidate-read', 'candidate-proposal'])
-  for (const label of ['查看原文', '生成 Proposal', '查看已关联提案']) {
+  for (const label of ['查看修改', '生成 Proposal', '查看已关联提案']) {
     const target = buttons.find(b => textOf(b).startsWith(label))
     assert.ok(target.props.class.split(' ').includes('rsi-btn-sm'), label)
   }
@@ -1964,7 +1975,7 @@ test('Page 把归因建议送入探索表单并保留归因绑定', async () => 
   assert.equal(prepareCall.payload.attribution.sourceId, 'source-1')
 })
 
-test('归因建议的目录区域有多个初始版本时只提示选择，不自动套用文件', async () => {
+test('归因建议的初始版本可留空由固定基线建立，不自动套用文件', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
   const boot = Object.assign({}, BOOT, {
@@ -2004,8 +2015,8 @@ test('归因建议的目录区域有多个初始版本时只提示选择，不�
     },
     preps: [], list: { searches: [] }, source: {}, initialDraft: draft,
   }, 6)
-  assert.ok(runtimeText(tree).includes('该区域有多个可用初始版本'))
-  assert.ok(runtimeText(tree).includes('不会自动套用其他文件'))
+  assert.ok(runtimeText(tree).includes('初始版本可以留空'))
+  assert.ok(runtimeText(tree).includes('自动建立 C0'))
   assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '初始版本').props.value, '')
   assert.ok(!calls.some((call) => call.action === 'seed-slice'))
 })
@@ -2215,4 +2226,167 @@ test('历史归因结果两卡一页，后面的卡片不提前渲染', () => {
   assert.ok(text.includes('归因 0'))
   assert.ok(text.includes('归因 1'))
   assert.ok(!text.includes('归因 2'))
+})
+
+test('资源管理恢复接入算法与样本入口，样本每页五条', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const samples = Array.from({ length: 7 }, (_, index) => ({
+    id: 'S-' + String(index + 1), purpose: 'evaluation', status: 'active',
+    sourceKind: 'core', path: 'samples/S-' + String(index + 1) + '.yaml',
+    title: '样本 ' + String(index + 1),
+  }))
+  const boot = Object.assign({}, BOOT, { samples })
+  const props = { boot, preps: [], validationPackages: [], prep: async () => ({ ok: true }) }
+  let tree = await runtime.render(plugin.__test.ResourcesPanel, props, 2)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('接入样本'))
+  assert.ok(text.includes('接入算法'))
+  assert.ok(text.includes('python scripts/evolve.py sample new'))
+  assert.ok(text.includes('第 1 / 2 页 · 共 7 条'))
+  assert.ok(text.includes('S-1'))
+  assert.ok(!text.includes('S-6'))
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.ok(text.includes('第 2 / 2 页 · 共 7 条'))
+  assert.ok(text.includes('S-6'))
+  assert.ok(text.includes('S-7'))
+  assert.ok(!text.includes('S-1'))
+  const algorithmInput = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '接入算法')
+  assert.ok(algorithmInput)
+  setRuntimeValue(algorithmInput, 'GEPA')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 2)
+  assert.ok(runtimeText(tree).includes('GEPA'))
+})
+
+test('Candidate Diff 默认父候选对比，支持初始版本与完整原文', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const diffA = [
+    'diff --git a/skills/diagnose/SKILL.md b/skills/diagnose/SKILL.md',
+    '--- a/skills/diagnose/SKILL.md',
+    '+++ b/skills/diagnose/SKILL.md',
+    '@@ -1 +1 @@',
+    '-old route',
+    '+new route',
+    '',
+  ].join('\n')
+  const diffB = [
+    'diff --git a/scripts/src_fetch.py b/scripts/src_fetch.py',
+    '--- a/scripts/src_fetch.py',
+    '+++ b/scripts/src_fetch.py',
+    '@@ -1 +1 @@',
+    '-timeout = 30',
+    '+timeout = 10',
+    '',
+  ].join('\n')
+  const data = {
+    candidateId: 'c1', searchScore: 0.8,
+    snapshot: { id: 'c1', parentIds: ['seed'], files: ['skills/diagnose/SKILL.md', 'scripts/src_fetch.py'] },
+    content: { text: '', files: {
+      'skills/diagnose/SKILL.md': 'new route\n',
+      'scripts/src_fetch.py': 'timeout = 10\n',
+    } },
+    diffs: {
+      basis: 'files', label: '文件差异',
+      parent: { available: true, candidateId: 'seed', fileCount: 2, added: 2, deleted: 2,
+        files: [
+          { path: 'skills/diagnose/SKILL.md', added: 1, deleted: 1, diff: diffA },
+          { path: 'scripts/src_fetch.py', added: 1, deleted: 1, diff: diffB },
+        ] },
+      initial: { available: true, candidateId: 'seed', fileCount: 2, added: 2, deleted: 2,
+        files: [
+          { path: 'skills/diagnose/SKILL.md', added: 1, deleted: 1, diff: diffA },
+        ] },
+    },
+  }
+  let tree = await runtime.render(plugin.__test.CandidateChanges, { data }, 2)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('共修改 2 个文件'))
+  assert.ok(text.includes('+2 -2'))
+  assert.ok(text.includes('放大查看'))
+  assert.ok(text.includes('复制差异'))
+  assert.ok(text.includes('查看完整原文'))
+  const version = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '对比版本')
+  assert.equal(version.props.value, 'parent')
+  setRuntimeValue(version, 'initial')
+  tree = await runtime.render(plugin.__test.CandidateChanges, { data }, 2)
+  const selection = findRuntimeInput(tree, (node) => node.props['aria-label'] === '对比版本')
+  selection.props.onChange({ target: { value: 'initial' } })
+  tree = await runtime.render(plugin.__test.CandidateChanges, { data }, 2)
+  assert.ok(runtimeText(tree).includes('初始版本 seed'))
+})
+
+test('最长运行时间按分钟小时换算，空值不产生上限', async () => {
+  const { plugin } = loadPlugin()
+  assert.equal(plugin.__test.budgetSeconds('2', 'hours'), 7200)
+  assert.equal(plugin.__test.budgetSeconds('1.5', 'minutes'), 90)
+  assert.equal(plugin.__test.budgetSeconds('', 'minutes'), '')
+  assert.equal(plugin.__test.budgetSeconds('0', 'minutes'), '')
+  const runtime = makeStatefulRuntime()
+  const { plugin: hooked } = loadPlugin({}, runtime.React)
+  const tree = await runtime.render(hooked.__test.ExplorePanel, {
+    boot: BOOT, preps: [], list: { searches: [] },
+    prep: async () => ({ ok: true, seedFiles: [], effective: { ok: true, params: {}, budget: {} } }),
+  }, 4)
+  const input = findRuntimeInput(tree, (node) => node.props['aria-label'] === '最长运行时间')
+  const unit = findRuntimeInput(tree, (node) => node.props['aria-label'] === '最长运行时间单位')
+  assert.ok(input)
+  assert.equal(unit.props.value, 'minutes')
+})
+
+test('探索实验按资产类别跨类别选择，算法与配方分层', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const boot = Object.assign({}, BOOT, {
+    targets: BOOT.targets.concat([{ id: 'tooling', description: '分析工具' }]),
+    regions: BOOT.regions.concat([{
+      id: 'tooling.source_fetch', targetKind: 'tooling', description: '源码抓取工具',
+    }]),
+  })
+  const props = {
+    boot, preps: [], list: { searches: [] },
+    prep: async (action) => action === 'explore-state'
+      ? { ok: true, seedFiles: [], effective: { ok: true, params: {}, budget: {} } }
+      : { ok: true },
+  }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  const tooling = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择资产类别 Tooling')
+  tooling.props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 tooling.source_fetch').props.checked, true)
+  const skills = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择资产类别 Skills')
+  skills.props.onChange({ target: { checked: true } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints').props.checked, true)
+  assert.equal(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 tooling.source_fetch').props.checked, true)
+  assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法'))
+  assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '运行配方'))
+})
+
+test('监控长时间无更新仍显示阶段，不变成状态未知', () => {
+  const { plugin } = loadPlugin()
+  const display = plugin.__test.monitorDisplayStatus
+  const base = {
+    status: 'running', stale: true, secondsSinceUpdate: 9000,
+    agentSession: { running: true, active: true },
+  }
+  assert.equal(display(Object.assign({}, base, { currentAction: { kind: 'evaluate' } })), 'waiting_result')
+  assert.equal(display(Object.assign({}, base, { currentAction: { kind: 'reflect' } })), 'running')
+  assert.equal(display(Object.assign({}, base, {
+    secondsSinceUpdate: 100, agentSession: { running: false, active: true },
+    currentAction: { kind: 'reflect' },
+  })), 'waiting_agent')
+  assert.notEqual(display(Object.assign({}, base, {
+    stale: true, active: false, agentSession: { running: false, active: false },
+    currentAction: { kind: 'evaluate' },
+  })), 'unknown')
 })

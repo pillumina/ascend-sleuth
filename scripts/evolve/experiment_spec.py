@@ -74,6 +74,10 @@ class ExperimentSpec:
     eval_role: str = "dev"
     seed_text: str = ""
     seed: int = 0
+    scope_regions: List[str] = field(default_factory=list)
+    seed_files: Dict[str, str] = field(default_factory=dict)
+    seed_meta: Dict[str, Any] = field(default_factory=dict)
+    base_rev: str = ""
 
     def validate(self) -> "ExperimentSpec":
         if not self.id.strip():
@@ -84,6 +88,16 @@ class ExperimentSpec:
             )
         if not self.component.strip():
             raise ExperimentSpecError("component is required")
+        if not self.scope_regions:
+            self.scope_regions = [self.component]
+        if not isinstance(self.scope_regions, list) or any(
+                not isinstance(item, str) or not item.strip() for item in self.scope_regions):
+            raise ExperimentSpecError("scope_regions must be non-empty strings")
+        if self.seed_files:
+            if not isinstance(self.seed_files, dict) or any(
+                    not isinstance(key, str) or not isinstance(value, str)
+                    for key, value in self.seed_files.items()):
+                raise ExperimentSpecError("seed_files must be a path->text object")
         if self.composition not in COMPOSITIONS:
             raise ExperimentSpecError(
                 f"composition must be one of {list(COMPOSITIONS)}"
@@ -121,6 +135,9 @@ class ExperimentSpec:
 
         for arm in self.arms:
             self._validate_arm(arm)
+            if self.seed_files and not get_loop(arm.loop).supports_files:
+                raise ExperimentSpecError(
+                    f"arm {arm.name!r}: loop {arm.loop!r} does not support multi-file candidates")
 
         kinds = [get_loop(arm.loop).kind for arm in self.arms]
         audit_only = all(kind == "audit" for kind in kinds)
@@ -247,7 +264,7 @@ class ExperimentSpec:
         }
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        data = {
             "id": self.id, "target": self.target, "component": self.component,
             "composition": self.composition, "primary_arm": self.primary_arm,
             "eval_role": self.eval_role, "seed_text": self.seed_text,
@@ -255,6 +272,15 @@ class ExperimentSpec:
             "samples": {key: list(value) for key, value in self.samples.items()},
             "arms": [arm.to_dict() for arm in self.arms],
         }
+        if self.scope_regions:
+            data["scope_regions"] = list(self.scope_regions)
+        if self.seed_files:
+            data["seed_files"] = dict(self.seed_files)
+        if self.seed_meta:
+            data["seed_meta"] = dict(self.seed_meta)
+        if self.base_rev:
+            data["base_rev"] = self.base_rev
+        return data
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ExperimentSpec":
@@ -271,6 +297,17 @@ class ExperimentSpec:
             if not isinstance(value, (list, tuple)):
                 raise ExperimentSpecError(f"samples.{key} must be a list")
             samples[str(key)] = [str(item) for item in value]
+        raw_scope = data.get("scope_regions") or []
+        if not isinstance(raw_scope, list):
+            raise ExperimentSpecError("scope_regions must be a list")
+        raw_files = data.get("seed_files") or {}
+        if not isinstance(raw_files, dict) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in raw_files.items()):
+            raise ExperimentSpecError("seed_files must be a path->text object")
+        raw_meta = data.get("seed_meta") or {}
+        if not isinstance(raw_meta, dict):
+            raise ExperimentSpecError("seed_meta must be an object")
         return cls(
             id=str(data.get("id") or ""),
             target=str(data.get("target") or ""),
@@ -282,6 +319,10 @@ class ExperimentSpec:
             eval_role=str(data.get("eval_role") or "dev"),
             seed_text=str(data.get("seed_text") or ""),
             seed=int(data.get("seed") or 0),
+            scope_regions=[str(item) for item in raw_scope],
+            seed_files={str(key): str(value) for key, value in raw_files.items()},
+            seed_meta=dict(raw_meta),
+            base_rev=str(data.get("base_rev") or ""),
         )
 
 

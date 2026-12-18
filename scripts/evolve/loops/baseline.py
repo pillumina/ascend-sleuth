@@ -22,14 +22,24 @@ class BaselineLoop:
     id = "baseline"
     version = "v1"
 
-    def __init__(self, seed_skill: str, samples: List[str],
+    def __init__(self, seed_skill: str = "", samples: List[str] = None,
+                 seed_files: Optional[Dict[str, str]] = None,
                  target: str = "", component: str = "",
                  max_target_runs: Optional[int] = None,
                  budget: Optional[Budget] = None,
                  decision_log: Optional[DecisionLog] = None,
                  run_id: str = ""):
-        if not isinstance(seed_skill, str) or not seed_skill.strip():
-            raise LoopError("seed_skill is required")
+        samples = samples or []
+        files = {}
+        if seed_files is not None:
+            if not isinstance(seed_files, dict):
+                raise LoopError("seed_files must be a path->text object")
+            for path, text in seed_files.items():
+                if not isinstance(path, str) or not path.strip() or not isinstance(text, str):
+                    raise LoopError("seed_files must map paths to text")
+                files[path] = text
+        if not files and (not isinstance(seed_skill, str) or not seed_skill.strip()):
+            raise LoopError("seed_skill or seed_files is required")
         if not samples or not all(isinstance(s, str) and s.strip() for s in samples):
             raise LoopError("samples must be non-empty strings")
         if len(set(samples)) != len(samples):
@@ -40,9 +50,13 @@ class BaselineLoop:
         self.budget = budget or Budget(target_runs=max_target_runs)
         self.decision_log = decision_log
         self.run_id = str(run_id or "")
-        self.snapshot = Snapshot.from_text(
-            "seed", seed_skill, target=self.target, component=self.component,
-        )
+        if files:
+            self.snapshot = Snapshot(
+                id="seed", files=dict(files), target=self.target, component=self.component)
+        else:
+            self.snapshot = Snapshot.from_text(
+                "seed", seed_skill, target=self.target, component=self.component,
+            )
 
     @property
     def calls(self) -> int:
@@ -54,8 +68,13 @@ class BaselineLoop:
             return {"kind": "stop", "reason": "baseline_control"}
         if not self.budget.can_spend("target_runs"):
             return {"kind": "stop", "reason": "budget"}
-        return {"kind": "evaluate", "candidate_id": "seed",
-                "skill": self.snapshot.text, "sample_id": missing[0]}
+        action = {"kind": "evaluate", "candidate_id": "seed", "sample_id": missing[0]}
+        if self.snapshot.files:
+            action["files"] = dict(self.snapshot.files)
+            action["file_paths"] = sorted(self.snapshot.files)
+        else:
+            action["skill"] = self.snapshot.text
+        return action
 
     def record_evaluation(self, sample_id: str, score: Any, feedback: str = "") -> None:
         if sample_id not in self.samples:
@@ -98,6 +117,7 @@ class BaselineLoop:
             "loop": self.id,
             "best_id": "seed",
             "best_skill": self.snapshot.text,
+            "best_files": dict(self.snapshot.files) if self.snapshot.files else None,
             "best_score": mean,
             "scores": dict(self.snapshot.scores),
             "feedback": dict(self.snapshot.feedback),
@@ -126,6 +146,7 @@ class BaselineLoop:
         snapshot = Snapshot.from_dict(data.get("snapshot") or {})
         loop = cls(
             seed_skill=snapshot.text, samples=list(data.get("samples") or []),
+            seed_files=dict(snapshot.files) if snapshot.files else None,
             target=str(data.get("target") or ""),
             component=str(data.get("component") or ""),
             budget=Budget.from_dict(data.get("budget")),

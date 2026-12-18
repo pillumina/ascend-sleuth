@@ -122,6 +122,60 @@ class GitProposalTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hash"):
             inspect_git_patch(self.root, dict(candidate, git_patch=broken))
 
+    def test_cross_category_scope_preserves_joint_patch(self):
+        self.write(self.root, "skills/diagnose/SKILL.md", "route hint\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "add skill")
+        base_rev = commit_rev(self.root, "HEAD")
+        task = prep.action_proposal_task(self.root, self.base, {
+            "name": "Joint change", "requirement": "Change route and fetch together",
+            "target": "skill", "component": "diagnose.routing_hints",
+            "scopeRegions": ["diagnose.routing_hints", "tooling.source_fetch"],
+        })
+        self.assertTrue(task["ok"], task)
+        self.assertEqual(
+            task["task"]["scope_regions"],
+            ["diagnose.routing_hints", "tooling.source_fetch"])
+        work = Path(task["task"]["workspace"])
+        self.write(work, "skills/diagnose/SKILL.md", "route hint v2\n")
+        self.write(work, "scripts/src_fetch.py", "# cache\ndef fetch():\n    return 4\n")
+        self.write(Path(task["outputPath"]).parent, "proposal.json", json.dumps({
+            "summary": "Joint route and fetch change", "expected": "route and fetch updated",
+            "risk": "Callers may observe the new value", "rollback": "Restore base commit",
+            "evidence": ["joint candidate"],
+        }))
+        imported = prep.action_proposal_import(self.root, self.base, {"taskId": task["taskId"]})
+        self.assertTrue(imported["ok"], imported)
+        record = RSIStore(self.base).get_proposal(imported["proposalId"])
+        self.assertEqual(set(record["scope"]),
+                         {"diagnose.routing_hints", "tooling.source_fetch"})
+        proposal = proposal_from_record(record)
+        candidate = proposal_candidate(proposal)
+        self.assertEqual(set(candidate["scope"]),
+                         {"diagnose.routing_hints", "tooling.source_fetch"})
+        info = inspect_git_patch(self.root, candidate)
+        self.assertEqual(set(info["files"]),
+                         {"skills/diagnose/SKILL.md", "scripts/src_fetch.py"})
+        self.assertIn("skills/diagnose/SKILL.md", info["diff"])
+        self.assertIn("scripts/src_fetch.py", info["diff"])
+        self.assertEqual(info["base_rev"], base_rev)
+        sample = self.write(self.root, ".s2-replay/evolve/samples/S-2000.yaml", yaml.safe_dump({
+            "id": "S-2000", "status": "active", "object_type": "diagnosis",
+            "origin": "field", "purpose": "evaluation", "source": "local/test",
+            "input": {"title": "joint validation"},
+            "expected": {"resolution": "route and fetch updated"},
+            "expected_kind": "resolution", "non_diagnostic": False,
+        }, sort_keys=False))
+        package = prep.action_validation_package(self.root, self.base, {
+            "proposalId": imported["proposalId"], "samples": ["S-2000"],
+        })
+        self.assertTrue(package["ok"], package)
+        validation_bundle = self.root / package["dir"]
+        frozen = json.loads((validation_bundle / "proposal.json").read_text(encoding="utf-8"))
+        self.assertEqual(frozen["artifact"]["sha256"], record["artifact"]["sha256"])
+        self.assertEqual(set(frozen["scope"]),
+                         {"diagnose.routing_hints", "tooling.source_fetch"})
+
     def test_two_real_executions_children_and_delivery_version(self):
         record, work = self.finish(self.task())
         proposal = proposal_from_record(record)

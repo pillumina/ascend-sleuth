@@ -28,6 +28,15 @@ SAMPLE_ROLES = ("train", "dev", "eval", "audit", "feedback")
 ACTORS = ("target", "worker", "judge")
 
 
+def content_digest(files: Optional[Dict[str, str]] = None, text: str = "") -> str:
+    """摘要单文本或多文件候选内容；与旧 text_digest 对单文本保持一致。"""
+    if files:
+        payload = json.dumps({str(key): str(value) for key, value in files.items()},
+                             ensure_ascii=False, sort_keys=True).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+    return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()
+
+
 class LoopError(EvolveError, ValueError):
     """循环状态、动作或参数不合法。"""
 
@@ -161,6 +170,7 @@ class LoopSpec:
     state_schema: str = ""
     restore: Optional[Callable[[Dict[str, Any]], Any]] = None
     fixed_roles: Tuple[str, ...] = ()
+    supports_files: bool = False
 
     def validate(self) -> "LoopSpec":
         if not isinstance(self.id, str) or not self.id.strip():
@@ -182,6 +192,8 @@ class LoopSpec:
             raise LoopError(f"loop {self.id}: params must be an object")
         if self.restore is not None and not callable(self.restore):
             raise LoopError(f"loop {self.id}: restore is not callable")
+        if not isinstance(self.supports_files, bool):
+            raise LoopError(f"loop {self.id}: supports_files must be boolean")
         kinds = [spec.kind for spec in self.actions]
         if len(set(kinds)) != len(kinds):
             raise LoopError(f"loop {self.id}: duplicate action kinds")

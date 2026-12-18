@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List
 
-from .regions import REGIONS, resolve_region
+from .regions import REGIONS, resolve_region, resolve_scope
 from .targets.registry import TARGETS, get_target
 from .errors import EvolveError
 
@@ -70,6 +70,28 @@ def _target_spec(target: Any):
 
 def _file_allowed(file: str, spec, region) -> bool:
     return spec.artifact.allowed(file, region)
+
+
+def _candidate_scope_regions(data: Dict[str, Any], target, primary_region: str) -> List[Any]:
+    raw = data.get("scope") or data.get("scope_regions")
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raw = []
+    scope_ids = [str(item).strip() for item in raw if str(item).strip()]
+    if not scope_ids:
+        scope_ids = [primary_region] if primary_region else []
+    regions = resolve_scope(scope_ids)
+    if not regions or any(resolve_region(item) is None for item in scope_ids):
+        raise CandidateError("unknown or mismatched proposal region")
+    if not any(region.target_kind == target.id for region in regions):
+        raise CandidateError("scope does not include the proposal target")
+    if primary_region and not any(region.id == primary_region for region in regions):
+        primary = resolve_region(primary_region)
+        if (primary is None or primary.target_kind != target.id
+                or primary_region in REGIONS):
+            raise CandidateError("primary proposal region is not in scope")
+    return regions
 
 
 def validate_candidate(data: Any) -> Dict[str, Any]:
@@ -311,8 +333,14 @@ def capture_git_patch(workspace: Path, base: str) -> str:
 def validate_git_candidate(data: Dict[str, Any]) -> Dict[str, Any]:
     target = _target_spec(data.get("target_kind"))
     region = str(data.get("region") or data.get("target_component") or "")
-    if resolve_region(region) is None or resolve_region(region).target_kind != target.id:
+    primary = resolve_region(region)
+    if primary is None or primary.target_kind != target.id:
         raise CandidateError("unknown or mismatched proposal region")
+    try:
+        scope_regions = _candidate_scope_regions(data, target, region)
+    except CandidateError:
+        raise
+    scope_ids = [item.id for item in scope_regions]
     base = _text(data.get("base_rev"), "base_rev")
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
         raise CandidateError("formal proposal requires a full fixed base commit SHA")
@@ -322,6 +350,7 @@ def validate_git_candidate(data: Dict[str, Any]) -> Dict[str, Any]:
         raise CandidateError("proposal patch hash mismatch")
     return {"candidate_id": _text(data.get("candidate_id"), "candidate_id"),
             "target_kind": target.id, "target_component": region, "region": region,
+            "scope": scope_ids,
             "base_rev": _text(data.get("base_rev"), "base_rev"),
             "git_patch": patch, "patch_sha256": digest,
             "checks": _checks(data.get("checks"))}
@@ -334,7 +363,11 @@ def inspect_git_patch(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
     candidate = validate_git_candidate(candidate)
     base = commit_rev(root, candidate["base_rev"])
     spec = get_target(candidate["target_kind"])
-    region = resolve_region(candidate["region"])
+    scope_regions = [resolve_region(item) for item in (candidate.get("scope") or [candidate["region"]])]
+    scope_regions = [item for item in scope_regions if item is not None]
+    if not scope_regions:
+        raise CandidateError("proposal scope has no valid region")
+    max_text = max(get_target(item.target_kind).artifact.max_text for item in scope_regions)
     with tempfile.TemporaryDirectory(prefix="rsi-patch-") as td:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(td) / "index"))
         git(root, "read-tree", base, env=env)
@@ -348,12 +381,17 @@ def inspect_git_patch(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
             raise CandidateError("proposal has no actual modification")
         added_text = "\n".join(line[1:] for line in candidate["git_patch"].splitlines()
                                if line.startswith("+") and not line.startswith("+++"))
-        if len(added_text) > spec.artifact.max_text:
+        if len(added_text) > max_text:
             raise CandidateError("proposal exceeds target size limit")
         for file in files:
             # Tests are allowed only in the region's explicit companion test list.
-            if not (_file_allowed(file, spec, region) or file in region.test_paths):
-                raise CandidateError(f"file {file!r} is not allowed for region {region.id!r}")
+            matches = [(item, get_target(item.target_kind)) for item in scope_regions
+                       if _file_allowed(file, get_target(item.target_kind), item)]
+            is_test = any(file in item.test_paths for item in scope_regions)
+            if not matches and not is_test:
+                raise CandidateError(
+                    f"file {file!r} is not allowed for proposal scope "
+                    + ",".join(item.id for item in scope_regions))
             for rev in (base, tree):
                 entry = git(root, "ls-tree", "-z", rev, "--", file)
                 if entry and entry.split(b" ", 1)[0] not in (b"100644", b"100755"):
@@ -365,14 +403,16 @@ def inspect_git_patch(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
                     text = content.decode("utf-8")
                 except UnicodeDecodeError as exc:
                     raise CandidateError(f"proposal file must be UTF-8: {file}") from exc
-                if file in region.test_paths:
+                if is_test:
                     compile(text, file, "exec")
                 else:
-                    spec.artifact.check(file, text)
-        if spec.artifact.region_owns_skill and not any(
-                marker.lower() in candidate["git_patch"].lower() for marker in region.markers):
+                    matches[0][1].artifact.check(file, text)
+        if (len(scope_regions) == 1 and spec.artifact.region_owns_skill
+                and not any(marker.lower() in candidate["git_patch"].lower()
+                            for marker in scope_regions[0].markers)):
             raise CandidateError("patch does not identify its registered region")
         return {"base_rev": base, "tree": tree, "files": files,
+                "scope": [item.id for item in scope_regions],
                 "sha256": candidate["patch_sha256"], "diff": candidate["git_patch"],
                 "checks": [{"name": "git apply --check", "passed": True},
                            {"name": "allowed paths and syntax", "passed": True}]}

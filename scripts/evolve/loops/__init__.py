@@ -8,7 +8,7 @@
 from .budget import BUDGET_KINDS, Budget
 from .contract import (ACTORS, LOOP_KINDS, SAMPLE_ROLES, ActionSpec, LoopError,
                        LoopSpec, SearchLoop, Snapshot, action_actor,
-                       decision_record, param_errors, validate_action)
+                       content_digest, decision_record, param_errors, validate_action)
 from .decisions import DecisionLog, optional_log
 from .proposal import ProposalLoop
 from .registry import (BASELINE_LOOP, GEPA_LOOP, LOOPS, LOO_LOOP, SKILLOPT_LOOP,
@@ -18,6 +18,7 @@ __all__ = [
     "ACTORS", "LOOP_KINDS", "SAMPLE_ROLES", "ActionSpec", "Budget",
     "BUDGET_KINDS", "DecisionLog", "LoopError", "LoopSpec", "SearchLoop",
     "Snapshot", "ProposalLoop", "action_actor", "decision_record", "param_errors", "validate_action",
+    "content_digest",
     "optional_log", "LOOPS", "GEPA_LOOP", "LOO_LOOP", "BASELINE_LOOP",
     "SKILLOPT_LOOP",
     "get_loop", "list_loops", "loop_ids", "loop_table", "restore_loop",

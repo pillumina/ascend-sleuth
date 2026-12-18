@@ -302,6 +302,36 @@ class ExperimentSessionTest(unittest.TestCase):
         self.assertEqual(result["primary_arm"], "gepa")
         self.assertEqual(result["primary_eval_score"], 0.6)
 
+    def test_multifile_candidate_survives_reflection_and_eval(self):
+        session = ExperimentSession(spec(seed_text="", seed_files={
+            "skills/diagnose/SKILL.md": "seed text",
+            "scripts/src_fetch.py": "timeout = 30",
+        }))
+        for _ in range(300):
+            pending = session.next_action()
+            if pending.get("kind") == "stop":
+                break
+            action = pending["action"]
+            if action["kind"] == "evaluate":
+                session.apply(pending, {
+                    "score": 0.2 if action["sample_id"].startswith("s") else 0.6,
+                })
+            elif action["kind"] == "reflect":
+                files = dict(action["files"])
+                files["skills/diagnose/SKILL.md"] += " improved"
+                session.apply(pending, {"files": files})
+            else:
+                raise AssertionError(action["kind"])
+        result = session.result()
+        gepa = next(item for item in result["arms"] if item["arm"] == "gepa")
+        self.assertIn("improved", gepa["best_files"]["skills/diagnose/SKILL.md"])
+        self.assertEqual(gepa["best_files"]["scripts/src_fetch.py"], "timeout = 30")
+        self.assertTrue(gepa["best_files"])
+        self.assertIn("eval_score", gepa)
+        restored = ExperimentSession.from_dict(session.to_dict())
+        self.assertEqual(restored.to_dict()["spec"]["seed_files"],
+                         session.spec.seed_files)
+
     def test_sequential_hands_off_best_snapshot(self):
         session = ExperimentSession(spec(
             composition="sequential", primary_arm="",
@@ -765,6 +795,22 @@ class PreparedRunRegistrationTest(unittest.TestCase):
         self.assertEqual([row["control"] for row in controls], ["pause", "stop"])
         run = json.loads((self.bundle / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(run["stop_reason"], "user_stop")
+
+    def test_heartbeat_refreshes_run_without_changing_state(self):
+        self._init()
+        self._run("experiment", "arms", "next", "--state", str(self.state))
+        run_path = self.bundle / "run.json"
+        run = json.loads(run_path.read_text(encoding="utf-8"))
+        run["updated_at"] = "2020-01-01T00:00:00+00:00"
+        run["last_heartbeat_at"] = "2020-01-01T00:00:00+00:00"
+        run_path.write_text(json.dumps(run, ensure_ascii=False, indent=2), encoding="utf-8")
+        before = self.state.read_text(encoding="utf-8")
+        heartbeat = self._run("experiment", "arms", "heartbeat", "--state", str(self.state))
+        self.assertEqual(heartbeat.returncode, 0, heartbeat.stderr)
+        self.assertEqual(self.state.read_text(encoding="utf-8"), before)
+        refreshed = json.loads(run_path.read_text(encoding="utf-8"))
+        self.assertNotEqual(refreshed["last_heartbeat_at"], "2020-01-01T00:00:00+00:00")
+        self.assertTrue(refreshed["last_heartbeat_at"].endswith("+00:00"))
 
     def test_workbench_can_pause_resume_and_approve_registered_run(self):
         import rsi_prep

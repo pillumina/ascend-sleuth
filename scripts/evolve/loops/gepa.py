@@ -35,6 +35,7 @@ class AgentRsiSession:
     version = "v2"
 
     def __init__(self, seed_skill: str, samples: List[str],
+                 seed_files: Optional[Dict[str, str]] = None,
                  max_metric_calls: int = 12, population: int = 4,
                  seed: int = 0, min_score: float = 0.0,
                  target_skill: str = "", mutable_region: str = "",
@@ -44,8 +45,16 @@ class AgentRsiSession:
                  budget: Optional[Budget] = None,
                  decision_log: Optional[DecisionLog] = None,
                  run_id: str = "", cost_increase_ratio: float = 0.10):
-        if not isinstance(seed_skill, str) or not seed_skill.strip():
-            raise GepaError("seed_skill is required")
+        files = {}
+        if seed_files is not None:
+            if not isinstance(seed_files, dict):
+                raise GepaError("seed_files must be a path->text object")
+            for path, text in seed_files.items():
+                if not isinstance(path, str) or not path.strip() or not isinstance(text, str):
+                    raise GepaError("seed_files must map paths to text")
+                files[path] = text
+        if not files and (not isinstance(seed_skill, str) or not seed_skill.strip()):
+            raise GepaError("seed_skill or seed_files is required")
         if not samples or not all(isinstance(s, str) and s.strip() for s in samples):
             raise GepaError("samples must be non-empty strings")
         if len(set(samples)) != len(samples):
@@ -84,10 +93,13 @@ class AgentRsiSession:
             else:
                 selector = BestSelector()
         self.selector = selector
-        self.candidates: List[Snapshot] = [
-            Snapshot.from_text("seed", seed_skill, target=self.target_skill,
-                               component=self.mutable_region),
-        ]
+        if files:
+            seed = Snapshot(id="seed", files=dict(files), target=self.target_skill,
+                            component=self.mutable_region)
+        else:
+            seed = Snapshot.from_text("seed", seed_skill, target=self.target_skill,
+                                      component=self.mutable_region)
+        self.candidates: List[Snapshot] = [seed]
         self.reflected: List[str] = []
         self.pending_reflect: Optional[str] = None
         self.token_usage: Dict[str, Dict[str, int]] = {}
@@ -111,10 +123,14 @@ class AgentRsiSession:
         if incomplete:
             candidate = incomplete[0]
             missing = [s for s in self.samples if s not in candidate.scores]
-            return {
-                "kind": "evaluate", "candidate_id": candidate.id,
-                "skill": candidate.skill, "sample_id": missing[0],
-            }
+            action = {"kind": "evaluate", "candidate_id": candidate.id,
+                      "sample_id": missing[0]}
+            if candidate.files:
+                action["files"] = dict(candidate.files)
+                action["file_paths"] = sorted(candidate.files)
+            else:
+                action["skill"] = candidate.text
+            return action
         if self.select_stage.id == "select.none" or self.propose_stage.id == "propose.none":
             return {"kind": "stop", "reason": "baseline_control"}
         best = self.best()
@@ -134,10 +150,14 @@ class AgentRsiSession:
             for sid in self.samples if parent.scores[sid] <= self.min_score
         ]
         failures.extend(self._cost_failures(parent))
-        return {
-            "kind": "reflect", "candidate_id": parent.id,
-            "skill": parent.skill, "failures": failures,
-        }
+        action = {"kind": "reflect", "candidate_id": parent.id,
+                  "failures": failures}
+        if parent.files:
+            action["files"] = dict(parent.files)
+            action["file_paths"] = sorted(parent.files)
+        else:
+            action["skill"] = parent.text
+        return action
 
     def record_evaluation(self, candidate_id: str, sample_id: str,
                           score: float, feedback: str = "", tokens: Optional[int] = None) -> None:
@@ -175,18 +195,41 @@ class AgentRsiSession:
             and current[sid] > baseline[sid] * (1 + self.cost_increase_ratio)
         ]
 
-    def record_candidate(self, skill: str) -> Snapshot:
+    def record_candidate(self, skill: str = "",
+                         files: Optional[Dict[str, str]] = None) -> Snapshot:
         if self.pending_reflect is None:
             raise GepaError("no reflect action pending")
-        if not isinstance(skill, str) or not skill.strip():
-            raise GepaError("candidate skill is required")
         parent = self.pending_reflect
+        parent_candidate = self._candidate(parent)
+        normalized_files: Dict[str, str] = {}
+        if files is not None:
+            if not isinstance(files, dict) or not files:
+                raise GepaError("candidate files must be a non-empty path->text object")
+            for path, text in files.items():
+                if not isinstance(path, str) or not path.strip() or not isinstance(text, str):
+                    raise GepaError("candidate files must map paths to text")
+                normalized_files[path] = text
+        if parent_candidate.files:
+            if not normalized_files:
+                raise GepaError("reflect result for multi-file candidate requires files")
+        else:
+            if normalized_files:
+                raise GepaError("reflect result for text candidate requires text")
+            if not isinstance(skill, str) or not skill.strip():
+                raise GepaError("candidate skill is required")
         self.reflected.append(parent)
         self.pending_reflect = None
-        candidate = Snapshot.from_text(
-            f"c{len(self.candidates)}", skill, target=self.target_skill,
-            component=self.mutable_region, parent=parent,
-        )
+        candidate_id = f"c{len(self.candidates)}"
+        if normalized_files:
+            candidate = Snapshot(
+                id=candidate_id, files=normalized_files, target=self.target_skill,
+                component=self.mutable_region, parent=parent,
+            )
+        else:
+            candidate = Snapshot.from_text(
+                candidate_id, skill, target=self.target_skill,
+                component=self.mutable_region, parent=parent,
+            )
         self.candidates.append(candidate)
         self.budget.spend("worker_calls")
         if self.decision_log is not None:
@@ -209,11 +252,23 @@ class AgentRsiSession:
                 result["score"], str(result.get("feedback") or ""), result.get("tokens"),
             )
         elif kind == "reflect":
+            if self.pending_reflect is None:
+                raise GepaError("no reflect action pending")
+            parent = self._candidate(str(self.pending_reflect or ""))
+            snapshot = result.get("snapshot") if isinstance(result.get("snapshot"), dict) else {}
+            files = result.get("files")
+            if files is None:
+                files = snapshot.get("files")
+            if parent.files:
+                if not isinstance(files, dict) or not files:
+                    raise GepaError("reflect result for multi-file candidate requires files")
+                self.record_candidate(files=files)
+                return
             text = result.get("text")
             if text is None:
                 text = result.get("skill")
-            if text is None and isinstance(result.get("snapshot"), dict):
-                text = result["snapshot"].get("text")
+            if text is None:
+                text = snapshot.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise GepaError("reflect result requires candidate text")
             self.record_candidate(text)
@@ -267,6 +322,7 @@ class AgentRsiSession:
                        "propose": self.propose_stage.id},
             "best_id": best.id if best else None,
             "best_skill": best.skill if best else None,
+            "best_files": dict(best.files) if best and best.files else None,
             "best_score": (sum(best.scores.values()) / len(self.samples)) if best else None,
             "calls": self.calls,
             "max_metric_calls": self.max_metric_calls,
@@ -293,11 +349,7 @@ class AgentRsiSession:
             "mutable_region": self.mutable_region,
             "select_stage": self.select_stage.id,
             "propose_stage": self.propose_stage.id,
-            "candidates": [
-                {"id": c.id, "skill": c.skill, "parent": c.parent,
-                 "scores": dict(c.scores), "feedback": dict(c.feedback)}
-                for c in self.candidates
-            ],
+            "candidates": [c.to_dict() for c in self.candidates],
             "reflected": list(self.reflected),
             "pending_reflect": self.pending_reflect,
             "calls": self.calls,
@@ -327,10 +379,9 @@ class AgentRsiSession:
             raise GepaError(f"invalid candidate snapshot: {exc}") from exc
         if not candidates:
             raise GepaError("state has no candidates")
-        if candidates[0].files:
-            raise GepaError("GEPA candidates must be single-text snapshots")
         session = cls(
             seed_skill=candidates[0].text, samples=list(data["samples"]),
+            seed_files=dict(candidates[0].files) if candidates[0].files else None,
             max_metric_calls=int(data["max_metric_calls"]),
             population=int(data["population"]), seed=int(data.get("seed", 0)),
             min_score=float(data.get("min_score", 0.0)),

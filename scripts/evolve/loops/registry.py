@@ -49,7 +49,7 @@ def _gepa_factory(cfg: Dict[str, Any]) -> GepaSession:
     samples = data.get("eval") or data.get("train") or []
     seed = cfg.get("seed_text") or cfg.get("seed_skill") or ""
     return GepaSession(
-        seed, samples,
+        seed, samples, seed_files=cfg.get("seed_files") or None,
         max_metric_calls=_target_runs(cfg, 12),
         population=int(cfg.get("population") or 4),
         seed=int(cfg.get("seed") or 0),
@@ -128,6 +128,7 @@ def _baseline_factory(cfg: Dict[str, Any]) -> BaselineLoop:
     samples = data.get("eval") or data.get("train") or []
     return BaselineLoop(
         seed_skill=cfg.get("seed_text") or cfg.get("seed_skill") or "",
+        seed_files=cfg.get("seed_files") or None,
         samples=samples,
         target=str(cfg.get("target") or ""),
         component=str(cfg.get("component") or ""),
@@ -144,9 +145,9 @@ GEPA_LOOP = LoopSpec(
     required_roles=("eval",),
     actions=(
         ActionSpec("evaluate", "target", ("candidate_id", "sample_id"),
-                   "在样本上运行指定候选，返回 score 与 feedback"),
+                   "在样本上运行指定候选（单文本 skill 或完整 files 快照），返回 score 与 feedback"),
         ActionSpec("reflect", "worker", ("candidate_id",),
-                   "对失败样例做反思，返回变异后的候选文本"),
+                   "对失败样例做反思，返回变异后的候选文本或完整 files 快照"),
     ),
     factory=_gepa_factory,
     params={"population": 4, "seed": 0, "min_score": 0.0,
@@ -155,6 +156,7 @@ GEPA_LOOP = LoopSpec(
     description="根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。",
     state_schema="agent-gepa-v1",
     restore=GepaSession.from_dict,
+    supports_files=True,
 )
 
 REAPO_LOOP = LoopSpec(
@@ -233,6 +235,7 @@ BASELINE_LOOP = LoopSpec(
     description="对照组：只评 seed，不提案、不选新候选。",
     state_schema="baseline-control-v1",
     restore=BaselineLoop.from_dict,
+    supports_files=True,
 )
 
 # 接入验收（所有搜索循环）：
@@ -263,6 +266,7 @@ def loop_table() -> List[Dict[str, Any]]:
     return [
         {"id": spec.id, "version": spec.version, "kind": spec.kind,
          "targets": list(spec.targets), "roles": list(spec.required_roles),
+         "supportsFiles": spec.supports_files,
          "actions": [action.to_dict() for action in spec.actions],
          "description": spec.description}
         for spec in (LOOPS[key] for key in sorted(LOOPS))

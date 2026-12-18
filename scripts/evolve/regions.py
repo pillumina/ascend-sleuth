@@ -114,6 +114,32 @@ def resolve_region(identifier: str):
                       members[0].target_kind, union("paths"), union("markers"), union("test_paths"))
 
 
+def resolve_scope(identifier) -> List[RegionSpec]:
+    """解析多范围标识；支持 Region id、diagnose/tooling 分组和资产类别名。"""
+    tokens = identifier if isinstance(identifier, (list, tuple)) else str(identifier or "").split("+")
+    members: List[RegionSpec] = []
+    for raw in tokens:
+        token = str(raw or "").strip()
+        if not token:
+            continue
+        if token in REGIONS:
+            members.append(REGIONS[token])
+        elif token in ("diagnose", "tooling"):
+            members.extend(item for item in REGIONS.values() if item.skill == token)
+        elif token == "skills":
+            members.extend(item for item in REGIONS.values() if item.target_kind == "skill")
+        elif token == "knowledge":
+            members.extend(item for item in REGIONS.values() if item.target_kind == "knowledge")
+        elif token == "analyzers":
+            members.extend(item for item in REGIONS.values() if item.target_kind == "analyzers")
+        else:
+            return []
+    unique = {}
+    for member in members:
+        unique[member.id] = member
+    return list(unique.values())
+
+
 def recommend(components: Dict[str, Dict[str, int]]) -> List[Dict[str, object]]:
     """按硬归因数排序，返回可自动实验的区；没有就空。"""
     scored = []

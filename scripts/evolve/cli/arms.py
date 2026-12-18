@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 from ..contracts import now_iso
 from ..experiment_session import ExperimentError, ExperimentSession, init_session
 from ..experiment_spec import ExperimentSpecError
-from ..loops import LoopError, action_actor, get_loop
+from ..loops import LoopError, action_actor, content_digest, get_loop
 from ..loops.decisions import DecisionLog
 from ..policy import policy_hash
 from ..recipes import RecipeError
@@ -193,6 +193,22 @@ def _touch_run(session: ExperimentSession, **extra: Any) -> None:
         write_json_atomic(path, raw)
     except OSError as exc:
         print(f"warning: 运行心跳没有写入（{path}）：{exc}", file=sys.stderr)
+
+
+@_state_locked
+def cmd_arms_heartbeat(args: argparse.Namespace) -> int:
+    """刷新运行心跳；不改变 pending、预算或任何实验状态。"""
+    state = Path(args.state)
+    try:
+        session = _load(state)
+        _touch_run(session)
+        print(json.dumps({"experiment": session.spec.id, "heartbeat": True,
+                          "pending": session.pending},
+                         ensure_ascii=False, indent=2))
+    except (ExperimentError, LoopError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_STATE
+    return 0
 
 
 def _sample_digest(sample: Any) -> str:
@@ -615,7 +631,9 @@ def _arm_round(arm: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _candidate_entry(arm: Dict[str, Any], candidate_id: str, parent: Any,
-                     scores: Dict[str, Any], mean: Any, text: str) -> Dict[str, Any]:
+                     scores: Dict[str, Any], mean: Any, text: str,
+                     files: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    files = files if isinstance(files, dict) else {}
     return {
         "arm": str(arm.get("arm") or ""),
         "run_id": str(arm.get("run_id") or ""),
@@ -623,7 +641,8 @@ def _candidate_entry(arm: Dict[str, Any], candidate_id: str, parent: Any,
         "parent": parent,
         "scores": dict(scores),
         "mean_score": mean,
-        "text_digest": sha256_text(text) if text else None,
+        "text_digest": content_digest(files, text) if (files or text) else None,
+        "files": sorted(str(path) for path in files),
     }
 
 
@@ -640,7 +659,8 @@ def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
                       if isinstance(value, (int, float)) and not isinstance(value, bool)}
             entry = _candidate_entry(
                 arm, str(item.get("id") or ""), item.get("parent"),
-                scores, _mean(scores), str(item.get("text") or ""))
+                scores, _mean(scores), str(item.get("text") or item.get("skill") or ""),
+                item.get("files") if isinstance(item.get("files"), dict) else {})
             if isinstance(item.get("feedback"), dict):
                 entry["feedback"] = dict(item["feedback"])
             rows.append(entry)
@@ -651,13 +671,16 @@ def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
         # best_skill 取到，其余候选的摘要留空，交接校验会因此拒绝关联。
         best_id = str(arm.get("best_id") or "")
         best_skill = str(arm.get("best_skill") or "")
+        best_files = arm.get("best_files") if isinstance(arm.get("best_files"), dict) else {}
         for item in history:
             if not isinstance(item, dict):
                 continue
             candidate_id = str(item.get("id") or "")
             text = best_skill if candidate_id and candidate_id == best_id else ""
+            files = best_files if candidate_id == best_id else {}
             entry = _candidate_entry(
-                arm, candidate_id, item.get("parent"), dict(item.get("scores") or {}), item.get("score"), text)
+                arm, candidate_id, item.get("parent"), dict(item.get("scores") or {}),
+                item.get("score"), text, files)
             if isinstance(item.get("decision"), dict):
                 entry["decision"] = dict(item["decision"])
             rows.append(entry)
@@ -666,7 +689,8 @@ def _arm_candidates(arm: Dict[str, Any]) -> List[Dict[str, Any]]:
     if best_id:
         entry = _candidate_entry(arm, best_id, None, dict(arm.get("scores") or {}),
                                      arm.get("best_score"),
-                                     str(arm.get("best_skill") or ""))
+                                     str(arm.get("best_skill") or ""),
+                                     arm.get("best_files") if isinstance(arm.get("best_files"), dict) else {})
         if isinstance(arm.get("feedback"), dict):
             entry["feedback"] = dict(arm["feedback"])
         rows.append(entry)
@@ -731,13 +755,15 @@ def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[s
         "target": spec.target,
         "component": spec.component,
         "composition": spec.composition,
+        "scope_regions": list(spec.scope_regions),
         "primary_arm": primary,
         "stop_reason": str(result.get("stop_reason") or ""),
         "spec_snapshot": spec.to_dict(),
         "config_snapshot": dict(session.config_snapshot),
         "dataset": dict(session.dataset),
         "random_seed": spec.seed,
-        "initial_candidate_digest": sha256_text(spec.seed_text),
+        "initial_candidate_digest": content_digest(spec.seed_files, spec.seed_text),
+        "initial_candidate_files": sorted(spec.seed_files),
         "algorithm": {"id": loop_id, "version": _loop_version(loop_id)},
         "model": {"id": "", "revision": ""},
         "budget": {str(arm.get("arm") or ""): dict(arm.get("budget") or {})
@@ -816,6 +842,10 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     nxt = sub.add_parser("next", help="取下一个 {arm, loop, action}")
     nxt.add_argument("--state", required=True)
     nxt.set_defaults(func=cmd_arms_next)
+
+    heartbeat = sub.add_parser("heartbeat", help="刷新运行心跳，不改变实验状态")
+    heartbeat.add_argument("--state", required=True)
+    heartbeat.set_defaults(func=cmd_arms_heartbeat)
 
     for name in ("status", "pause", "resume", "approve", "stop"):
         control = sub.add_parser(name, help="查看或控制实验运行状态")

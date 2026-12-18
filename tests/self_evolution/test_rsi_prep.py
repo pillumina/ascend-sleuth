@@ -320,6 +320,38 @@ class PrepTest(unittest.TestCase):
         self.assertIn("实验任务", data["task"])
         self.assertIn("arms init", data["commands"]["init"])
 
+    def test_generate_auto_multifile_seed_from_scope(self):
+        (self.root / "scripts").mkdir(parents=True, exist_ok=True)
+        (self.root / "scripts" / "src_fetch.py").write_text("timeout = 30\n", encoding="utf-8")
+        catalog = self.root / "source-catalog.d"
+        catalog.mkdir(parents=True, exist_ok=True)
+        (catalog / "cann.yaml").write_text("id: cann\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "user.email",
+                        "prep@example.com"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "user.name", "Prep"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "prep fixture"], check=True)
+        draft = self.draft(
+            scopeRegions=["diagnose.routing_hints", "tooling.source_fetch"])
+        draft.pop("seed", None)
+        data = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(data["ok"], data.get("errors"))
+        spec = data["spec"]
+        self.assertEqual(spec["seed_text"], "")
+        self.assertEqual(
+            set(spec["seed_files"]),
+            {"skills/diagnose/SKILL.md", "scripts/src_fetch.py",
+             "source-catalog.d/cann.yaml"})
+        self.assertEqual(len(spec["seed_meta"]["regions"]), 2)
+        experiment = ExperimentSpec.from_dict(spec).validate()
+        session = ExperimentSession(experiment)
+        action = session.next_action()
+        self.assertEqual(action["action"]["kind"], "evaluate")
+        self.assertEqual(action["action"]["files"], spec["seed_files"])
+        restored = ExperimentSession.from_dict(session.to_dict())
+        self.assertEqual(restored.to_dict()["spec"]["seed_files"], spec["seed_files"])
+
     def test_goal_preset_freezes_policy_and_exploration_without_global_write(self):
         before = (self.root / "sleuth.config.yaml").read_bytes()
         draft = self.draft(goalPreset="calls", confirmMaterials=True)
@@ -910,6 +942,20 @@ class PrepTest(unittest.TestCase):
         self.assertEqual({row["scope"] for row in rows}, {"search", "eval"})
         self.assertEqual(len({row["evaluationId"] for row in rows}), 2)
 
+    def test_monitor_status_keeps_last_phase_while_waiting_for_result(self):
+        row = {
+            "pendingKind": "evaluate", "automationMode": "assisted",
+            "agentSessionId": "session-1", "stateError": None,
+            "finishedAt": None, "stopReason": None, "waitingApproval": False,
+            "paused": False,
+        }
+        state = {"phase": "arm", "paused": False}
+        self.assertEqual(prep._monitor_status(row, state), "waiting_result")
+        row["pendingKind"] = None
+        self.assertEqual(prep._monitor_status(row, state), "waiting_agent")
+        state.update({"phase": "done", "stop_reason": "complete"})
+        self.assertEqual(prep._monitor_status(row, state), "completed")
+
 
 class ValidationPrepTest(PrepTest):
     def test_candidate_proposal_builds_requirements_and_keeps_parent(self):
@@ -1000,6 +1046,78 @@ class ValidationPrepTest(PrepTest):
         })
         self.assertFalse(missing["ok"])
         self.assertEqual(missing["reason"], "state_missing")
+
+    def test_candidate_read_parent_and_initial_text_diffs(self):
+        bundle = self.base / "workspace" / "prep" / "demo"
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / "manifest.json").write_text(json.dumps({"id": "demo"}), encoding="utf-8")
+        seed = "旧路由提示\n"
+        changed = "新路由提示\n"
+        state = {
+            "candidates": [
+                {"id": "seed", "text": seed, "parent": None},
+                {"id": "c1", "text": changed, "parent": "seed"},
+            ]
+        }
+        (bundle / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        with mock.patch.object(prep, "_git_show", return_value=seed):
+            data = prep.action_candidate_read(self.root, self.base, {
+                "experimentId": "demo", "candidateId": "c1",
+                "target": "skill", "component": "diagnose.routing_hints",
+                "textDigest": prep.sha256_text(changed),
+            })
+        self.assertTrue(data["ok"])
+        diffs = data["diffs"]
+        self.assertEqual(diffs["label"], "候选文本差异")
+        self.assertTrue(diffs["parent"]["available"])
+        self.assertTrue(diffs["initial"]["available"])
+        self.assertEqual(diffs["parent"]["files"][0]["path"], "skills/diagnose/SKILL.md")
+        self.assertIn("-旧路由提示", diffs["parent"]["files"][0]["diff"])
+        self.assertIn("+新路由提示", diffs["parent"]["files"][0]["diff"])
+        self.assertIn("content", data)
+
+    def test_candidate_read_multifile_diff_and_missing_parent_is_explicit(self):
+        bundle = self.base / "workspace" / "prep" / "demo"
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / "manifest.json").write_text(json.dumps({"id": "demo"}), encoding="utf-8")
+        seed = {
+            "skills/diagnose/SKILL.md": "旧提示\n",
+            "scripts/src_fetch.py": "timeout = 30\n",
+        }
+        changed = {
+            "skills/diagnose/SKILL.md": "新提示\n",
+            "scripts/src_fetch.py": "timeout = 10\n",
+        }
+        state = {
+            "spec": {"scope_regions": ["diagnose.routing_hints", "tooling.source_fetch"]},
+            "candidates": [
+                {"id": "seed", "files": seed, "parent": None},
+                {"id": "c1", "files": changed, "parent": "seed"},
+                {"id": "c2", "files": changed, "parent": "missing"},
+            ],
+        }
+        (bundle / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        data = prep.action_candidate_read(self.root, self.base, {
+            "experimentId": "demo", "candidateId": "c1",
+            "target": "skill", "component": "diagnose.routing_hints",
+            "textDigest": prep.content_digest(changed),
+        })
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["textKind"], "files")
+        self.assertEqual(set(data["content"]["files"]), set(changed))
+        self.assertEqual(data["diffs"]["basis"], "files")
+        self.assertEqual(data["diffs"]["parent"]["fileCount"], 2)
+        self.assertEqual(data["diffs"]["initial"]["fileCount"], 2)
+        self.assertEqual(data["scopeRegions"], ["diagnose.routing_hints", "tooling.source_fetch"])
+        missing = prep.action_candidate_read(self.root, self.base, {
+            "experimentId": "demo", "candidateId": "c2",
+            "target": "skill", "component": "diagnose.routing_hints",
+            "textDigest": prep.content_digest(changed),
+        })
+        self.assertTrue(missing["ok"])
+        self.assertFalse(missing["diffs"]["parent"]["available"])
+        self.assertFalse(missing["diffs"]["initial"]["available"])
+        self.assertEqual(missing["diffs"]["parent"]["files"], [])
 
     def test_validation_save_writes_proposal_and_instruction(self):
         self._state(text=BIG_SKILL)

@@ -587,7 +587,7 @@ export function apply(ctx, config) {
           if (!controller || typeof controller.prompt !== 'function') throw new Error('当前宿主缺少会话提交接口')
           await controller.prompt({ requestId: randomUUID(), sessionId: result.run.agentSessionId,
             mode: 'queue', content: [{ type: 'text', text:
-              '实验控制状态已更新。继续原实验，从 experiment arms next 重新读取持久化状态，按原任务执行 next/apply 循环并登记结果；遇到暂停或停止立即遵守，不要重新初始化。如仍有待确认动作，在对话中说明并等待用户决定，不在实验台审批。' }] },
+              '实验控制状态已更新。继续原实验，从 experiment arms next 重新读取持久化状态，按原任务执行 next/apply 循环并登记结果；遇到暂停或停止立即遵守，不要重新初始化。多文件候选动作携带 files 完整映射，按快照评测并回写完整 files；长时间执行单个评估动作时可调用 experiment arms heartbeat --state <state> 刷新心跳。如仍有待确认动作，在对话中说明并等待用户决定，不在实验台审批。' }] },
           new AbortController().signal)
         } catch (error) {
           result.warning = '实验控制已保存，但继续执行指令未提交：' + String(error.message || error)

@@ -66,15 +66,15 @@ from evolve.contracts import DECISIONS as VALIDATION_DECISIONS  # noqa: E402
 from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
 from evolve.experiment_session import ExperimentError, ExperimentSession  # noqa: E402
-from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, get_loop, loop_ids,  # noqa: E402
-                          param_errors)
+from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, content_digest, get_loop,  # noqa: E402
+                          loop_ids, param_errors)
 from evolve.policy import DEFAULTS as POLICY_DEFAULTS  # noqa: E402
 from evolve.policy import load_config_policy, validate_policy  # noqa: E402
 from evolve.proposal_engine import proposal_from_draft  # noqa: E402
 from evolve.proposals import request as proposal_request  # noqa: E402
 from evolve.proposals import validate_draft  # noqa: E402
 from evolve.recipes import load_recipes  # noqa: E402
-from evolve.regions import REGIONS, resolve_region  # noqa: E402
+from evolve.regions import REGIONS, region_files, resolve_region, resolve_scope  # noqa: E402
 from evolve.samples import SampleStore, StoreError, sample_digest  # noqa: E402
 from evolve.targets.registry import TARGETS, get_target  # noqa: E402
 
@@ -88,6 +88,8 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 AGENT_SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 TEXT_LIMIT = 4000
 SEED_LIMIT = 300_000
+SEED_FILES_LIMIT = 100
+SEED_FILES_BYTES_LIMIT = 512 * 1024
 CONFIG_KINDS = ("global", "recipe")
 # 非原生提案策略：只生成独立命令与任务卡，不生成 ExperimentSpec。
 PROPOSAL_POLICIES = {
@@ -208,6 +210,7 @@ def _loop_row(loop_id: str) -> Dict[str, Any]:
         "params": dict(spec.params),
         "actions": [action.to_dict() for action in spec.actions],
         "description": spec.description,
+        "supportsFiles": spec.supports_files,
     }
 
 
@@ -892,6 +895,10 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     seed_text = str(seed.get("text") or "")
     target_id = str(draft.get("target") or "")
     component = str(draft.get("component") or "")
+    scope_raw = draft.get("scopeRegions") or ([component] if component else [])
+    if isinstance(scope_raw, str):
+        scope_raw = [scope_raw]
+    scope_regions = resolve_scope(scope_raw) if scope_raw else []
     effective = action_effective(root, base, {"draft": draft})
     rows: List[Dict[str, Any]] = []
 
@@ -901,14 +908,31 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                      "status": status, "detail": detail,
                      "nextAction": next_action})
 
-    if seed_text.strip():
+    if seed_text.strip() or (isinstance(seed.get("files"), dict) and seed.get("files")):
         add("seed", "初始 candidate 文本", "required", "prepared",
-            f"{len(seed_text)} 字符 · {sha256_text(seed_text)[:12]}…")
+            f"{len(seed_text)} 字符 · {sha256_text(seed_text)[:12]}…"
+            if seed_text.strip() else f"{len(seed.get('files'))} 个文件")
     else:
-        files = action_seed_files(root, {"target": target_id, "component": component})["files"]
-        add("seed", "初始 candidate 文本", "required", "convertible" if files else "missing",
-            f"{len(files)} 个可选文件" if files else "",
-            "" if files else "在「种子」页选文件或粘贴文本。")
+        files = {}
+        base_rev = str(draft.get("baseRev") or _git_head(root) or "")
+        if scope_regions and base_rev:
+            try:
+                files = _scope_seed_files(
+                    root, base_rev, scope_regions,
+                    draft.get("scopeInclude"), draft.get("scopeExclude"))
+            except PrepError:
+                files = {}
+        elif scope_regions:
+            try:
+                fallback = action_seed_files(
+                    root, {"target": target_id, "component": component})["files"]
+                files = {str(item.get("path")): "" for item in fallback
+                         if isinstance(item, dict) and item.get("path")}
+            except Exception:
+                files = {}
+        add("seed", "初始版本 C0", "required", "convertible" if files else "missing",
+            f"{len(files)} 个初始文件，由固定基线自动建立" if files else "",
+            "" if files else "无法从所选范围读取固定基线文件；请检查 Git 基线或缩小范围。")
     roles = sorted({role for loop in loops for role in loop.required_roles})
     # 搜索臂还需要一个共享评估角色（dev/eval）；ReAPO 只声明 train，准备页要补出来。
     if any(loop.kind == "search" for loop in loops) and not (set(roles) & {"dev", "eval"}):
@@ -918,17 +942,16 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         add(role, f"样本角色 {role}", "required",
             "prepared" if ids else "missing", f"{len(ids)} 条" if ids else "",
             "" if ids else f"在「样本」页为 {role} 选择样本。")
-    if target_id and component:
+    if target_id and scope_regions:
         spec = TARGETS.get(target_id)
-        region = resolve_region(component)
-        if spec is not None and region is not None and region.target_kind == target_id:
+        if spec is not None and target_id in {item.target_kind for item in scope_regions}:
             add("scope", "改动面", "required", "prepared",
-                f"{target_id} · {component}")
+                f"{target_id} · " + "、".join(item.id for item in scope_regions))
         else:
             add("scope", "改动面", "required", "missing", "",
-                "target 与区域缺失或不属于同一 target。")
+                "target 与修改范围缺失或范围不包含该对象。")
     else:
-        add("scope", "改动面", "required", "missing", "", "先选 target 与区域。")
+        add("scope", "改动面", "required", "missing", "", "先选修改范围。")
     if target_id in TARGETS:
         spec = TARGETS[target_id]
         try:
@@ -1355,11 +1378,23 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     warnings: List[str] = []
     if target_id not in TARGETS:
         errors.append(f"未知 target {target_id!r}")
+    scope_raw = draft.get("scopeRegions")
+    if not scope_raw:
+        scope_raw = [component] if component else []
+    if isinstance(scope_raw, str):
+        scope_raw = [scope_raw]
+    scope_regions = resolve_scope(scope_raw) if scope_raw else []
     region = resolve_region(component)
+    if region is None and scope_regions:
+        component = scope_regions[0].id
+        region = scope_regions[0]
     if region is None:
         errors.append(f"未知区域 {component!r}")
-    elif region.target_kind != target_id:
-        errors.append(f"区域 {component} 属于 {region.target_kind}，不是 {target_id}")
+    elif not scope_regions:
+        errors.append(f"修改范围 {component!r} 没有可解析的 Region")
+    elif target_id not in {item.target_kind for item in scope_regions}:
+        errors.append(
+            f"修改范围 {','.join(item.id for item in scope_regions)} 不包含目标 {target_id}")
     effective = action_effective(root, base, {"draft": draft})
     errors.extend(effective.get("errors") or [])
     warnings.extend(effective.get("warnings") or [])
@@ -1378,24 +1413,73 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     required = {role for loop in loops for role in loop.required_roles}
     for role in sorted(required - roles):
         errors.append(f"缺少 {role} 角色样本")
+    head = _git_head(root)
+    base_rev = str(draft.get("baseRev") or head or "")
     seed = draft.get("seed") if isinstance(draft.get("seed"), dict) else {}
     seed_text = str(seed.get("text") or "")
-    if not seed_text.strip():
-        errors.append("没有初始 candidate 文本")
-    if len(seed_text.encode("utf-8")) > SEED_LIMIT:
-        errors.append(f"种子文本超过 {SEED_LIMIT} 字节；先截取需要的行区间")
-    if seed.get("path"):
+    seed_files: Dict[str, str] = {}
+    seed_source = "manual" if seed_text.strip() else "scope"
+    seed_source_file = str(seed.get("path") or "")
+    explicit_files = seed.get("files") if isinstance(seed.get("files"), dict) else {}
+    scope_files: Dict[str, str] = {}
+    if scope_regions and base_rev:
         try:
-            seed_path = inside(root, str(seed["path"]))
-            allowed, why = _seed_allowed(root, target_id, component, seed_path)
-            if not allowed:
-                errors.append(f"种子路径：{why}")
-            if any(part.startswith(".") for part in Path(rel_path(root, seed_path)).parts):
-                errors.append("种子路径不接受隐藏目录或 .git/.s2-replay 内的文件")
+            scope_files = _scope_seed_files(
+                root, base_rev, scope_regions, draft.get("scopeInclude"), draft.get("scopeExclude"))
         except PrepError as exc:
             errors.append(str(exc))
+    elif scope_regions and not (seed_text.strip() or explicit_files):
+        errors.append("没有可用的固定 Git 基线，无法自动建立初始版本")
+    if explicit_files:
+        if any(not isinstance(key, str) or not isinstance(value, str)
+               for key, value in explicit_files.items()):
+            errors.append("初始多文件版本必须是路径到文本的映射")
+        else:
+            seed_files = {str(key): str(value) for key, value in explicit_files.items()}
+            seed_text = ""
+            seed_source = "manual"
+    elif seed_text.strip():
+        if len(scope_files) > 1 and any(loop.supports_files for loop in loops):
+            errors.append(
+                "多文件范围不能只用手动单文本种子；请留空由固定基线自动建立 C0，"
+                "或缩小到单文件范围")
+        if len(seed_text.encode("utf-8")) > SEED_LIMIT:
+            errors.append(f"种子文本超过 {SEED_LIMIT} 字节；先截取需要的行区间")
+        if seed.get("path"):
+            try:
+                seed_path = inside(root, str(seed["path"]))
+                allowed, why = _seed_allowed(root, target_id, component, seed_path)
+                if not allowed:
+                    errors.append(f"种子路径：{why}")
+                if any(part.startswith(".") for part in Path(rel_path(root, seed_path)).parts):
+                    errors.append("种子路径不接受隐藏目录或 .git/.s2-replay 内的文件")
+            except PrepError as exc:
+                errors.append(str(exc))
+    else:
+        if len(scope_files) == 1:
+            seed_source_file = next(iter(scope_files))
+            seed_text = scope_files[seed_source_file]
+            seed_source = "scope"
+        elif len(scope_files) > 1:
+            if any(not loop.supports_files for loop in loops):
+                errors.append("所选算法不支持多文件候选；请切换 GEPA 或缩小到单文件范围")
+            seed_files = dict(scope_files)
+            seed_source = "scope"
+        elif not errors:
+            errors.append("没有初始 candidate 文本，且无法从所选范围自动建立 C0")
+    if seed_files:
+        allowed_files = []
+        for path in seed_files:
+            if any(get_target(item.target_kind).artifact.allowed(path, item)
+                   for item in scope_regions):
+                allowed_files.append(path)
+        bad = sorted(set(seed_files) - set(allowed_files))
+        if bad:
+            errors.append("初始文件不在授权范围内：" + "、".join(bad))
+    if not seed_text.strip() and not seed_files:
+        errors.append("没有初始 candidate 文本")
     if region is not None and seed_text:
-        markers = [marker for marker in region.markers if marker]
+        markers = [marker for item in scope_regions for marker in item.markers if marker]
         if markers and not any(marker in seed_text for marker in markers):
             warnings.append("种子文本没有出现区域标记；确认改动面是否选对。")
     try:
@@ -1473,6 +1557,16 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     experiment_name = str(draft.get("experimentName") or "").strip() \
         or _default_experiment_id(target_id, component, loop_id)
     trace_name = _trace_name(draft, target_id, component, loop_id)
+    seed_meta = {
+        "source": seed_source,
+        "baseRev": base_rev,
+        "regions": [item.id for item in scope_regions],
+        "files": ({path: sha256_text(content) for path, content in seed_files.items()}
+                  if seed_files else {}),
+    }
+    if seed_source_file and seed_text:
+        seed_meta["path"] = seed_source_file
+        seed_meta["sha256"] = sha256_text(seed_text)
     spec: Dict[str, Any] = {
         "id": _safe_id(experiment_name, draft),
         "target": target_id,
@@ -1481,6 +1575,10 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "primary_arm": arm_name,
         "eval_role": eval_role,
         "seed_text": seed_text,
+        "seed_files": seed_files,
+        "seed_meta": seed_meta,
+        "scope_regions": [item.id for item in scope_regions],
+        "base_rev": base_rev,
         "seed": seed_value,
         "samples": selection,
         "arms": arms,
@@ -1513,7 +1611,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     except StoreError:
         pass
     created = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-    head = _git_head(root)
+    head = base_rev or _git_head(root)
     exploratory = (draft.get("goalPreset") not in GOAL_PRESETS
                    or bool(materials["summary"].get("blocked"))
                    or (bool(materials["summary"].get("counts", {}).get("confirm"))
@@ -1521,12 +1619,13 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     spec["workbench"] = {"goalPreset": draft.get("goalPreset") or "custom",
                          "exploratory": exploratory}
     spec_text = _dump_yaml(spec)
-    seed_sha = sha256_text(seed_text)
+    seed_sha = content_digest(seed_files, seed_text)
     policy_snapshot = _draft_policy(root, draft)
     policy_text = _dump_yaml(policy_snapshot)
     files = {
         "experiment": bundle / "experiment.yaml",
         "seed": bundle / "seed.txt",
+        "seedFiles": bundle / "seed-files.json",
         "policy": bundle / "policy.yaml",
         "effective": bundle / "effective-config.json",
         "protocol": bundle / "protocol.md",
@@ -1556,6 +1655,10 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "attribution": attribution,
         "parentCandidate": parent_candidate,
         "seedSha256": seed_sha,
+        "baseRev": base_rev,
+        "scopeRegions": [item.id for item in scope_regions],
+        "seedFiles": ({path: sha256_text(content) for path, content in seed_files.items()}
+                      if seed_files else {}),
         "policySha256": sha256_text(policy_text),
         "samples": sample_digests,
         "configSha256": sha256_text(read_text(global_path(root)))
@@ -1564,6 +1667,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     }
     atomic_write_text(files["experiment"], spec_text)
     atomic_write_text(files["seed"], seed_text)
+    atomic_write_text(files["seedFiles"],
+                      json.dumps(seed_files, ensure_ascii=False, indent=2) + "\n")
     atomic_write_text(files["policy"], policy_text)
     atomic_write_text(files["effective"],
                       json.dumps(effective, ensure_ascii=False, indent=2) + "\n")
@@ -1681,9 +1786,12 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         f"> 目标：{goal}",
         f"> 目标预设：{GOAL_PRESETS.get(draft.get('goalPreset'), {}).get('label', '自定义探索')}；"
         f"用途：{'探索，不能据此直接采纳' if spec.get('workbench', {}).get('exploratory') else '准备验证，采纳仍需独立评估'}",
-        f"> 优化对象：{spec['target']} · {spec['component']}",
+        f"> 修改范围：{spec['target']} · "
+        + "、".join(spec.get("scope_regions") or [spec["component"]]),
         f"> 运行身份：{spec['id']} · 起始提交 {head or 'unknown'}",
         f"> 种子摘要：{seed_sha[:12]}…",
+        (f"> 初始版本 C0：固定基线 {spec.get('base_rev') or head or 'unknown'} 上的 "
+         f"{len(spec.get('seed_files') or {})} 个文件") if spec.get("seed_files") else "",
         "",
         "## 输入",
         "",
@@ -1712,6 +1820,9 @@ def _task_markdown(draft: Dict[str, Any], spec: Dict[str, Any],
         "```",
         "",
         "动作字段以 `next` 返回为准；`apply` 按该动作的 required 字段回写。"
+        "多文件候选的动作会携带 `files`（路径到完整文本的映射）；"
+        "`evaluate` 必须按完整文件快照评测，`reflect` 必须返回完整的 `files` 映射，"
+        "不能只返回一个文件或只返回差异。",
         "动作协议见 `scripts/evolve/experiment_session.py`。",
         "",
         "## 交接验证",
@@ -2162,7 +2273,9 @@ def _monitor_candidates(row: Dict[str, Any], state: Dict[str, Any],
             "isInitial": candidate_id == "seed",
             "isBest": bool(best_by_arm.get(arm)) and best_by_arm.get(arm) == candidate_id,
             "textDigest": item.get("text_digest"),
+            "files": list(item.get("files") or []),
             "hasText": bool(item.get("text")),
+            "hasFiles": bool(item.get("files")),
             "hasDiff": bool(item.get("diff")),
         }
         source = sources.get(arm) if candidate_id == "seed" else None
@@ -2264,9 +2377,13 @@ def _monitor_status(row: Dict[str, Any], state: Dict[str, Any]) -> str:
         return "waiting_approval"
     if row.get("automationMode") in ("manual", "assisted") and not row.get("agentSessionId"):
         return "waiting_agent"
+    if row.get("pendingKind") == "evaluate":
+        return "waiting_result"
     if row.get("pendingKind"):
         return "running"
-    return "running" if state.get("phase") in ("arm", "eval") else "unknown"
+    if state.get("phase") in ("arm", "eval"):
+        return "waiting_agent"
+    return "unknown"
 
 
 def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -2384,6 +2501,20 @@ def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
             "actionKey": row.get("actionKey"),
             "waitingApproval": bool(row.get("waitingApproval")),
         }
+    if current_action is not None:
+        for entry in reversed(decisions["records"]):
+            record = entry.get("record") if isinstance(entry, dict) else None
+            if not isinstance(record, dict) or record.get("kind") != "action_issued":
+                continue
+            candidate = record.get("candidate") or record.get("candidate_id")
+            sample = record.get("sample_id")
+            if str(candidate or "") != str(current_action.get("candidateId") or ""):
+                continue
+            if current_action.get("sampleId") and str(sample or "") != str(current_action.get("sampleId")):
+                continue
+            if record.get("at"):
+                current_action["startedAt"] = record.get("at")
+                break
     updated_candidates = [
         _file_updated_at(path) for path in (run_path, state_path, decisions_path)
         if path is not None
@@ -2404,6 +2535,16 @@ def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
         finished = [item for item in arm_rows if not item.get("active")]
         if finished:
             algorithm_stop = finished[-1].get("stopReason")
+    heartbeat_at = run.get("last_heartbeat_at") or run.get("updated_at")
+    heartbeat_age = None
+    if heartbeat_at:
+        try:
+            heartbeat_age = max(0, int(
+                datetime.now(timezone.utc).timestamp()
+                - datetime.fromisoformat(str(heartbeat_at)).timestamp()))
+        except ValueError:
+            heartbeat_age = None
+    update_delayed = bool(seconds_since_update is not None and seconds_since_update > 900)
     return {
         "ok": True,
         "schema": "rsi-run-monitor-v1",
@@ -2418,9 +2559,11 @@ def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
         "phase": (current_action or {}).get("kind") or row.get("phase") or "unknown",
         "stage": row.get("phase"),
         "updatedAt": updated_at,
-        "lastHeartbeatAt": run.get("last_heartbeat_at") or run.get("updated_at"),
+        "lastHeartbeatAt": heartbeat_at,
+        "heartbeatAgeSeconds": heartbeat_age,
         "secondsSinceUpdate": seconds_since_update,
-        "stale": bool(seconds_since_update is not None and seconds_since_update > 900),
+        "stale": update_delayed,
+        "updateDelayed": update_delayed,
         "stopReason": state.get("stop_reason") or row.get("stopReason"),
         "algorithmStopReason": algorithm_stop,
         "paused": bool(row.get("paused")),
@@ -2650,6 +2793,9 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         if arm is None:
             return {"ok": False, "errors": ["实验配置包没有 arm"], "prep": row}
         seed_text = read_text(bundle / "seed.txt")
+        seed_files = spec.seed_files or (_read_json(bundle / "seed-files.json") or {})
+        if not isinstance(seed_files, dict):
+            seed_files = {}
         draft = {
             "experimentName": _reuse_id(prep_id),
             "target": spec.target,
@@ -2659,7 +2805,11 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             "scenarioPath": "",
             "loop": arm.loop,
             "recipe": str(arm.recipe or ""),
-            "seed": {"kind": "inline", "text": seed_text},
+            "seed": ({"kind": "inline", "text": seed_text}
+                     if seed_text or not seed_files
+                     else {"kind": "files", "files": dict(seed_files)}),
+            "scopeRegions": list(spec.scope_regions or [spec.component]),
+            "baseRev": spec.base_rev or str(manifest.get("baseRev") or ""),
             "samples": {key: list(value) for key, value in spec.samples.items()},
             "override": {
                 "params": dict(arm.params),
@@ -2966,6 +3116,218 @@ def _git_show(root: Path, revision: str, relative: str) -> Optional[str]:
     return proc.stdout
 
 
+def _git_files(root: Path, revision: str, prefix: str) -> List[str]:
+    if not revision or not NAME_RE.match(revision):
+        return []
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "ls-tree", "-r", "--name-only",
+             revision, "--", prefix],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=15, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0:
+        return []
+    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
+                      include: Any = None, exclude: Any = None) -> Dict[str, str]:
+    """从固定 Git 基线读取所选范围的初始文件，不静默挑第一个文件。"""
+    files: Dict[str, str] = {}
+    include_items = [str(item).strip() for item in (include or []) if str(item).strip()]
+    exclude_items = [str(item).strip().replace("\\", "/") for item in (exclude or [])
+                     if str(item).strip()]
+
+    def excluded(name: str) -> bool:
+        return any(name == item or name.startswith(item.rstrip("/") + "/")
+                   for item in exclude_items)
+
+    def names_for(raw: str) -> List[str]:
+        path = str(raw or "").replace("\\", "/").strip().lstrip("./")
+        if not path or any(part == ".." for part in Path(path).parts):
+            return []
+        listed = _git_files(root, base_rev, path.rstrip("/"))
+        if listed:
+            return listed
+        return [path] if "/" in path and _git_show(root, base_rev, path) is not None else []
+
+    def allowed_by_scope(name: str) -> bool:
+        for region in regions:
+            try:
+                target = get_target(region.target_kind)
+            except ValueError:
+                continue
+            if target.artifact.allowed(name, region):
+                return True
+        return False
+
+    def add(name: str) -> None:
+        if name in files or excluded(name):
+            return
+        content = _git_show(root, base_rev, name)
+        if content is None:
+            return
+        files[name] = content
+
+    for region in regions:
+        target = get_target(region.target_kind)
+        prefixes = list(region.paths) or region_files(region)
+        test_paths = list(region.test_paths or ())
+        for prefix in prefixes:
+            for name in names_for(prefix):
+                if not target.artifact.allowed(name, region):
+                    continue
+                if any(name == item or name.startswith(item.rstrip("/") + "/")
+                       for item in test_paths):
+                    continue
+                add(name)
+    for item in include_items:
+        for name in names_for(item):
+            if not allowed_by_scope(name):
+                raise PrepError(
+                    "E_SCOPE", f"额外路径 {name} 不在已选修改范围内，或不属于授权资产")
+            add(name)
+    if not files:
+        raise PrepError("E_SEED", "所选范围在固定 Git 基线没有可读取的文件，无法建立初始版本")
+    if len(files) > SEED_FILES_LIMIT:
+        raise PrepError(
+            "E_SEED", f"所选范围有 {len(files)} 个文件，超过自动初始版本上限 "
+            f"{SEED_FILES_LIMIT}；请缩小范围或额外指定文件")
+    total = sum(len(text.encode("utf-8")) for text in files.values())
+    if total > SEED_FILES_BYTES_LIMIT:
+        raise PrepError(
+            "E_SEED", f"所选范围初始内容共 {total} 字节，超过上限 "
+            f"{SEED_FILES_BYTES_LIMIT}；请缩小范围或额外指定文件")
+    return files
+
+
+def _snapshot_records(node: Any, candidate_id: str, depth: int = 0,
+                      found: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    found = found if found is not None else []
+    if depth > 10:
+        return found
+    if isinstance(node, dict):
+        ids = {str(node.get("id") or ""), str(node.get("candidate_id") or "")}
+        if candidate_id in ids:
+            files = node.get("files")
+            if not isinstance(files, dict) or any(
+                    not isinstance(key, str) or not isinstance(value, str)
+                    for key, value in files.items()):
+                files = {}
+            text = node.get("text")
+            if text is None:
+                for key in ("new_text", "best_skill", "skill"):
+                    if isinstance(node.get(key), str) and node[key].strip():
+                        text = node[key]
+                        break
+            text = str(text or "")
+            if files or text.strip():
+                found.append({
+                    "id": candidate_id, "text": text, "files": dict(files),
+                    "parent": node.get("parent"),
+                    "target": str(node.get("target") or ""),
+                    "component": str(node.get("component") or ""),
+                })
+                return found
+        if (node.get("best_id") == candidate_id
+                and isinstance(node.get("best_skill"), str) and node["best_skill"].strip()):
+            found.append({
+                "id": candidate_id, "text": node["best_skill"], "files": {},
+                "parent": node.get("parent"),
+                "target": str(node.get("target") or ""),
+                "component": str(node.get("component") or ""),
+            })
+            return found
+        for value in node.values():
+            _snapshot_records(value, candidate_id, depth + 1, found)
+    elif isinstance(node, list):
+        for value in node:
+            _snapshot_records(value, candidate_id, depth + 1, found)
+    return found
+
+
+def _unique_snapshots(scope: Any, candidate_id: str) -> List[Dict[str, Any]]:
+    unique: Dict[Any, Dict[str, Any]] = {}
+    for item in _snapshot_records(scope, candidate_id):
+        key = (item.get("text") or "",
+               tuple(sorted((item.get("files") or {}).items())),
+               str(item.get("parent") or ""))
+        unique.setdefault(key, item)
+    return list(unique.values())
+
+
+def _parent_id(snapshot: Dict[str, Any]) -> str:
+    parent = snapshot.get("parent")
+    if isinstance(parent, list):
+        return str(parent[0]) if parent else ""
+    return str(parent or "")
+
+
+def _initial_snapshot(scope: Any, snapshot: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    current = snapshot
+    visited = set()
+    while current:
+        if str(current.get("id") or "") == "seed":
+            return current
+        parent = _parent_id(current)
+        if not parent or parent in visited:
+            return None
+        visited.add(parent)
+        found = _unique_snapshots(scope, parent)
+        if len(found) != 1:
+            return None
+        current = found[0]
+    return None
+
+
+def _snapshot_file_map(snapshot: Optional[Dict[str, Any]], file_hint: str) -> Dict[str, str]:
+    if not isinstance(snapshot, dict):
+        return {}
+    files = snapshot.get("files")
+    if isinstance(files, dict) and files:
+        return {str(path): str(text) for path, text in files.items()}
+    text = snapshot.get("text")
+    if isinstance(text, str) and text:
+        return {file_hint or "候选正文": text}
+    return {}
+
+
+def _snapshot_comparison(before: Optional[Dict[str, Any]], after: Dict[str, Any],
+                         file_hint: str) -> Dict[str, Any]:
+    if before is None:
+        return {"available": False, "reason": "父候选或初始版本未记录", "files": [],
+                "fileCount": 0, "added": 0, "deleted": 0}
+    before_files = _snapshot_file_map(before, file_hint)
+    after_files = _snapshot_file_map(after, file_hint)
+    paths = sorted(set(before_files) | set(after_files))
+    rows: List[Dict[str, Any]] = []
+    for path in paths:
+        old = before_files.get(path, "")
+        new = after_files.get(path, "")
+        if old == new:
+            continue
+        status = "added" if not old and new else "deleted" if old and not new else "modified"
+        fromfile = "/dev/null" if status == "added" else "a/" + path
+        tofile = "/dev/null" if status == "deleted" else "b/" + path
+        lines = list(difflib.unified_diff(
+            old.splitlines(), new.splitlines(), fromfile=fromfile, tofile=tofile,
+            lineterm=""))
+        diff = "diff --git a/" + path + " b/" + path + "\n" + "\n".join(lines)
+        added = sum(1 for line in lines if line.startswith("+") and not line.startswith("+++"))
+        deleted = sum(1 for line in lines if line.startswith("-") and not line.startswith("---"))
+        rows.append({"path": path, "status": status, "added": added, "deleted": deleted,
+                     "diff": diff})
+    return {
+        "available": True, "files": rows, "fileCount": len(rows),
+        "added": sum(item["added"] for item in rows),
+        "deleted": sum(item["deleted"] for item in rows),
+        "basis": "files" if after.get("files") else "candidate-text",
+    }
+
+
 def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     experiment_id = str(payload.get("experimentId") or "").strip()
     candidate_id = str(payload.get("candidateId") or "").strip()
@@ -3001,8 +3363,13 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
         arm_record = next((r for r in search.get("rounds", []) if r.get("run_id") == run_id), {})
         algorithm = ({"id": arm_record.get("loop"), "version": arm_record.get("algorithm_version")}
                      if arm_record else search.get("algorithm") or {})
+        spec_snapshot = search.get("spec_snapshot") if isinstance(search.get("spec_snapshot"), dict) else {}
+        search_scope = (spec_snapshot.get("scope_regions") or search.get("scope_regions")
+                        or ([search.get("component")] if search.get("component") else []))
         metadata = {"source": source, "algorithm": algorithm, "searchScore": item.get("mean_score"),
-                    "searchScores": item.get("scores") or {}}
+                    "searchScores": item.get("scores") or {},
+                    "scopeRegions": list(search_scope) if isinstance(search_scope, list) else [],
+                    "baseRev": spec_snapshot.get("base_rev") or search.get("source_revision") or ""}
     state_path = _candidate_state(root, base, experiment_id)
     if state_path is None:
         return {"ok": False, "reason": "state_missing",
@@ -3013,25 +3380,62 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return {"ok": False, "reason": "state_unreadable",
                 "errors": [f"state 读不出：{exc}"], "statePath": rel_path(root, state_path)}
+    if not metadata.get("scopeRegions") and isinstance(state, dict):
+        state_spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+        state_scope = state_spec.get("scope_regions") or []
+        if isinstance(state_scope, list) and state_scope:
+            metadata["scopeRegions"] = [str(item) for item in state_scope]
     arm = str(payload.get("arm") or "")
-    texts = _candidate_texts(_candidate_scope(state, arm), candidate_id)
-    if len(texts) > 1:
+    scope = _candidate_scope(state, arm)
+    snapshots = _unique_snapshots(scope, candidate_id)
+    if len(snapshots) > 1:
         return {"ok": False, "reason": "ambiguous_candidate",
                 "errors": ["存在同名但内容不同的候选，请明确选择来源 arm"]}
-    text = next(iter(texts), None)
-    if text is None and candidate_id == "seed" and not arm:
+    snapshot = snapshots[0] if snapshots else None
+    if snapshot is None and candidate_id == "seed" and not arm:
         raw_seed = state.get("arm_seed_text") if isinstance(state, dict) else None
         if isinstance(raw_seed, str) and raw_seed.strip():
-            text = raw_seed
-    if text is None:
+            snapshot = {"id": "seed", "text": raw_seed, "files": {},
+                        "parent": None, "target": target, "component": component}
+    if snapshot is None:
         return {"ok": False, "reason": "candidate_text_missing",
-                "errors": ["state 里没有这条候选的正文；请从工作区/Agent 取，或手工粘贴。"],
+                "errors": ["state 里没有这条候选的内容；请从工作区/Agent 取，或手工粘贴。"],
                 "statePath": rel_path(root, state_path)}
-    digest = sha256_text(text)
+    text = str(snapshot.get("text") or "")
+    files = snapshot.get("files") if isinstance(snapshot.get("files"), dict) else {}
+    if not text and not files:
+        return {"ok": False, "reason": "candidate_text_missing",
+                "errors": ["state 里没有这条候选的内容；请从工作区/Agent 取，或手工粘贴。"],
+                "statePath": rel_path(root, state_path)}
+    digest = content_digest(files, text)
     digest_match = not expected or digest == expected
     file = _target_file(target, component)
     old = _git_show(root, source_revision, file) if file else None
-    kind, kind_reason = _text_kind(text, len(old) if old is not None else None)
+    if files:
+        kind, kind_reason = "files", "候选由完整文件版本组成"
+    else:
+        kind, kind_reason = _text_kind(text, len(old) if old is not None else None)
+    parent_id = _parent_id(snapshot)
+    parent_snapshot = None
+    parent_reason = "父候选未记录"
+    if parent_id:
+        parent_found = _unique_snapshots(scope, parent_id)
+        if len(parent_found) == 1:
+            parent_snapshot = parent_found[0]
+        else:
+            parent_reason = "父候选无法唯一定位" if parent_found else "父候选不在候选记录中"
+    initial = _initial_snapshot(scope, snapshot)
+    file_hint = file or (next(iter(sorted(files))) if len(files) == 1 else "候选正文")
+    def comparison(before, reason):
+        if before is None:
+            return {"available": False, "reason": reason, "files": [],
+                    "fileCount": 0, "added": 0, "deleted": 0}
+        return _snapshot_comparison(before, snapshot, file_hint)
+    parent_diff = comparison(parent_snapshot, parent_reason)
+    initial_diff = comparison(initial, "初始版本未记录")
+    parent_diff["candidateId"] = parent_id if parent_snapshot else None
+    initial_diff["candidateId"] = initial.get("id") if initial else None
+    basis = "files" if files else "candidate-text"
     return {
         "ok": digest_match,
         "reason": "" if digest_match else "digest_mismatch",
@@ -3042,6 +3446,18 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
         "textKind": kind,
         "textKindReason": kind_reason,
         "textLength": len(text),
+        "content": {"text": text, "files": dict(files)},
+        "snapshot": {
+            "id": candidate_id,
+            "parentIds": [parent_id] if parent_id else [],
+            "files": sorted(files),
+        },
+        "diffs": {
+            "basis": basis,
+            "label": "文件差异" if basis == "files" else "候选文本差异",
+            "parent": parent_diff,
+            "initial": initial_diff,
+        },
         "digestMatch": digest_match,
         "statePath": rel_path(root, state_path),
         "file": file,
@@ -3050,6 +3466,8 @@ def action_candidate_read(root: Path, base: Path, payload: Dict[str, Any]) -> Di
         "target": target,
         "component": component,
         "candidateId": candidate_id,
+        "arm": arm,
+        "scopeRegions": metadata.get("scopeRegions") or ([component] if component else []),
         **metadata,
         "linkedProposals": _candidate_proposals(base, source) if source else [],
     }
@@ -3079,6 +3497,7 @@ def action_candidate_proposal(root, base, payload):
         "requirement": "根据原始搜索候选确定修改方案，生成实际仓库修改，并完成必要检查。保留无关的现有行为；候选与当前代码冲突时说明冲突，不自行扩大修改范围。搜索评分不能替代正式验证。"
         + (("\n用户补充要求：\n" + str(payload["requirement"]).strip()) if str(payload.get("requirement") or "").strip() else ""),
         "target": candidate["target"], "component": candidate["component"],
+        "scopeRegions": candidate.get("scopeRegions") or [],
         "source": candidate["source"],
         "proposalId": payload.get("proposalId") or "",
     })
@@ -3097,7 +3516,10 @@ def action_proposal_candidate(root, base, payload):
         match = open_store(base).get_search_candidate(source["experiment_id"], source["run_id"], source["candidate_id"], source["search_event_id"])
         item, search = match["candidate"], match["search"]
         arm = next((r for r in search.get("rounds", []) if r.get("run_id") == source["run_id"]), {})
-        return {"ok": True, "source": source, "text": result.get("text") if result.get("ok") else None,
+        return {"ok": True, "source": source,
+                "text": result.get("text") if result.get("ok") else None,
+                "content": result.get("content"), "diffs": result.get("diffs"),
+                "snapshot": result.get("snapshot"),
                 "warning": "；".join(result.get("errors") or []),
                 "algorithm": ({"id": arm.get("loop"), "version": arm.get("algorithm_version")} if arm else search.get("algorithm") or {}),
                 "searchScore": item.get("mean_score"), "searchScores": item.get("scores") or {},
@@ -3714,7 +4136,9 @@ def _task_instruction(request, contract, attribution):
         json.dumps(attribution or {}, ensure_ascii=False, indent=2),
         "允许路径：" + ", ".join(contract.get("allowed_paths", [])),
         "禁止路径：" + ", ".join(contract.get("forbidden_paths", [])),
-        "对应区域：" + request["component"],
+        ("修改范围：" + "、".join(request.get("scope_regions") or [])
+         if len(request.get("scope_regions") or []) > 1
+         else "对应区域：" + request["component"]),
         "配套测试只允许该区域登记的 test_paths；不能修改评分器或封存样本。",
         "执行所需语法检查和定向单测；保留命令、退出码及结果，不能声称未执行的检查已通过。",
         "修改完成后写 JSON 到 `" + request["outputPath"] + "`：",
@@ -3742,6 +4166,7 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     requirement = str(payload.get("requirement") or "").strip()
     target = str(payload.get("target") or "").strip()
     component = str(payload.get("component") or "").strip()
+    derive_scope: List[str] = []
     if payload.get("derive") is True:
         parent_id = str(payload.get("proposalId") or "").strip()
         previous = _latest_proposal(base, parent_id) if parent_id else None
@@ -3750,6 +4175,7 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
         parent = previous[1]
         name = name or str(parent.get("summary") or parent_id).splitlines()[0]
         target, component = str(parent.get("target") or ""), str(parent.get("component") or "")
+        derive_scope = list(parent.get("scope") or [])
         requirement = ("根据父提案的已有修改与证据审查当前实现，确定需要补充的修改并完成相关检查。"
                        "保留父提案目标与无关行为；没有修改依据时说明原因。"
                        + (("\n用户补充要求：\n" + requirement) if requirement else ""))
@@ -3765,6 +4191,24 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     if region.target_kind != target:
         return {"ok": False, "errors": ["区域 {} 属于 {}，不是 {}".format(
             component, region.target_kind, target)]}
+    raw_scope = payload.get("scopeRegions") or payload.get("scope_regions") or derive_scope
+    if isinstance(raw_scope, str):
+        raw_scope = [raw_scope]
+    scope_ids = [str(item).strip() for item in raw_scope if str(item).strip()] \
+        if isinstance(raw_scope, list) else []
+    if not scope_ids:
+        scope_ids = [component]
+    scope_regions = resolve_scope(scope_ids)
+    if not scope_regions:
+        return {"ok": False, "errors": ["修改范围没有可解析的已登记 Region"]}
+    scope_ids = [item.id for item in scope_regions]
+    if component not in scope_ids:
+        scope_ids.append(component)
+    scope_ids = [component] + [item for item in scope_ids if item != component]
+    scope_regions = resolve_scope(scope_ids) or scope_regions
+    scope_ids = [item.id for item in scope_regions]
+    if target not in {item.target_kind for item in scope_regions}:
+        return {"ok": False, "errors": ["修改范围不包含目标 " + target]}
     try:
         proposal_id = _proposal_id_for(name, str(payload.get("proposalId") or ""))
     except PrepError as exc:
@@ -3787,10 +4231,30 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
                          "evidence": item.get("evidence", []), "citations": item.get("citations", [])}
                         for item in result.get("regions") or []],
         }
+    contract_evidence = [attribution.get("summary")] if attribution else []
+    contract_constraints = {"requirement": requirement, "proposal_name": name}
     try:
-        contract = proposal_request(target, component, evidence=(
-            [attribution.get("summary")] if attribution else []),
-            constraints={"requirement": requirement, "proposal_name": name})
+        if len(scope_regions) > 1:
+            contracts = [
+                proposal_request(item.target_kind, item.id, evidence=contract_evidence,
+                                 constraints=contract_constraints)
+                for item in scope_regions
+            ]
+            contract = dict(contracts[0])
+            contract["allowed_paths"] = sorted({
+                path for item in contracts for path in (item.get("allowed_paths") or [])})
+            contract["forbidden_paths"] = sorted({
+                path for item in contracts for path in (item.get("forbidden_paths") or [])})
+            contract["required_checks"] = sorted({
+                item for entry in contracts for item in (entry.get("required_checks") or [])})
+            contract["scope_regions"] = scope_ids
+            contract["prompt"] = (
+                "多范围联合修改；所有文件必须同时属于以下已登记 Region 的授权资产："
+                + "、".join(scope_ids))
+        else:
+            contract = proposal_request(
+                target, component, evidence=contract_evidence,
+                constraints=contract_constraints)
     except Exception as exc:
         return {"ok": False, "errors": ["提案合同读取失败：" + str(exc)]}
     candidate_origin = None
@@ -3834,6 +4298,8 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
         "outputPath": str(output),
         "createdAt": _now_stamp(),
     }
+    if len(scope_regions) > 1:
+        request["scope_regions"] = scope_ids
     if previous:
         previous_path = bundle / "previous.json"
         atomic_write_text(previous_path,
@@ -3852,8 +4318,8 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
     instruction = _task_instruction(request, contract, attribution)
     if candidate_origin:
         instruction += "\n\n原始搜索 Candidate 引用：" + json.dumps(candidate_origin, ensure_ascii=False)
-        instruction += "\n从已有 state 读取原文并按 run/arm 定位、核对 text_digest：" + request["candidateStatePath"]
-        instruction += "\n原文是修改依据，搜索评分不是正式验证结果。不要替换来源引用或原始内容哈希。"
+        instruction += "\n从已有 state 读取候选内容（单文本或完整文件映射），按 run/arm 定位并核对 text_digest：" + request["candidateStatePath"]
+        instruction += "\n候选内容是修改依据，搜索评分不是正式验证结果。不要替换来源引用或原始内容哈希；联合修改必须覆盖候选记录中的全部修改文件。"
     atomic_write_text(bundle / "request.json", json.dumps(request, ensure_ascii=False, indent=2) + "\n")
     atomic_write_text(bundle / "AGENT-TASK.md", instruction)
     return {
@@ -3926,6 +4392,14 @@ def action_proposal_import(root: Path, base: Path, payload: Dict[str, Any]) -> D
         return {"ok": False, "errors": ["提案 target_kind 与任务不一致"]}
     if requested_component and str(draft.get("target_component") or "") != requested_component:
         return {"ok": False, "errors": ["提案 target_component 与任务不一致"]}
+    requested_scope = request.get("scope_regions") or []
+    if requested_scope:
+        agent_scope = draft.get("scope_regions") or draft.get("scope") or []
+        if isinstance(agent_scope, str):
+            agent_scope = [agent_scope]
+        if agent_scope and [str(item) for item in agent_scope] != [str(item) for item in requested_scope]:
+            return {"ok": False, "errors": ["提案 scope 与任务不一致"]}
+        draft["scope_regions"] = list(requested_scope)
     if draft.get("error"):
         return {"ok": False, "errors": ["Agent 未生成补丁：" + str(draft["error"])]}
     if not request.get("base_rev") or not request.get("workspace"):

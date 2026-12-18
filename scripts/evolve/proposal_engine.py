@@ -46,6 +46,7 @@ class Proposal:
     scores: Dict[str, float] = field(default_factory=dict)
     feedback: Dict[str, str] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
+    scope: List[str] = field(default_factory=list)
 
     @property
     def skill(self) -> str:
@@ -54,12 +55,15 @@ class Proposal:
 
     def to_dict(self) -> Dict[str, Any]:
         if self.artifact.get("sha256"):
-            return {"id": self.id, "target": self.target, "component": self.component,
+            data = {"id": self.id, "target": self.target, "component": self.component,
                     "summary": self.summary, "artifact_kind": self.artifact_kind,
                     "artifact": self.artifact, "parent": self.parent, "source": self.source,
                     "expected": self.expected, "risk": self.risk, "rollback": self.rollback,
                     "evidence": self.evidence}
-        return {
+            if self.scope:
+                data["scope"] = list(self.scope)
+            return data
+        data = {
             "id": self.id, "target": self.target, "component": self.component,
             "summary": self.summary, "artifact_kind": self.artifact_kind,
             "artifact": self.artifact, "parent": self.parent,
@@ -72,6 +76,9 @@ class Proposal:
             "scores": dict(self.scores), "feedback": dict(self.feedback),
             "errors": list(self.errors), "at": now_iso(),
         }
+        if self.scope:
+            data["scope"] = list(self.scope)
+        return data
 
 
 def codec_errors(proposal: Proposal) -> List[str]:
@@ -81,6 +88,11 @@ def codec_errors(proposal: Proposal) -> List[str]:
     kind = proposal.artifact_kind
     if not isinstance(diff, str) or not diff.strip():
         errors.append("artifact.diff is required")
+    if len(proposal.scope) > 1:
+        from .regions import resolve_scope
+        scope_regions = resolve_scope(proposal.scope)
+        if len({region.target_kind for region in scope_regions}) > 1:
+            return errors
     if kind == "yaml":
         for path in files:
             if not str(path).endswith((".yaml", ".yml")):
@@ -105,6 +117,12 @@ def proposal_from_draft(proposal_id: str, draft: Dict[str, Any],
     target = str(draft.get("target_kind") or "")
     if target not in TARGETS:
         raise ProposalError(f"unknown target_kind {target!r}")
+    raw_scope = draft.get("scope_regions") or draft.get("scope") \
+        or (draft.get("candidate") or {}).get("scope") or []
+    if isinstance(raw_scope, str):
+        raw_scope = [raw_scope]
+    scope = [str(item) for item in raw_scope if str(item).strip()] \
+        if isinstance(raw_scope, list) else []
     patch = validate_draft(draft)
     payload = patch.payload
     change = payload.get("change") or {}
@@ -117,6 +135,7 @@ def proposal_from_draft(proposal_id: str, draft: Dict[str, Any],
         risk=payload.get("risk") or "", rollback=payload.get("rollback") or "",
         evidence=list(payload.get("evidence") or []),
         candidate=payload.get("candidate"),
+        scope=scope if len(scope) > 1 else [],
     )
     proposal.errors = codec_errors(proposal)
     return proposal
@@ -317,10 +336,13 @@ def proposal_candidate(proposal: Proposal) -> Dict[str, Any]:
             raise ProposalError("proposal identity does not match its fixed base and patch")
     if not a.get("sha256"):
         raise ProposalError("legacy suggestion has no verified patch; generate a new proposal")
-    return validate_git_candidate({"candidate_id": proposal.id,
+    candidate = {"candidate_id": proposal.id,
         "target_kind": proposal.target, "target_component": proposal.component,
         "region": proposal.component, "base_rev": a.get("base_rev"),
-        "git_patch": a.get("diff"), "patch_sha256": a.get("sha256")})
+        "git_patch": a.get("diff"), "patch_sha256": a.get("sha256")}
+    if proposal.scope:
+        candidate["scope"] = list(proposal.scope)
+    return validate_git_candidate(candidate)
 
 
 def proposal_from_record(record: Dict[str, Any]) -> Proposal:
@@ -339,12 +361,31 @@ def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
                          parent: Optional[str] = None, store_base: Optional[Path] = None) -> Proposal:
     from .candidate import (commit_rev, capture_git_patch, inspect_git_patch,
                             create_workspace, rollback_workspace, validate_candidate)
+    from .regions import REGIONS, resolve_region, resolve_scope
     target = str(draft.get("target_kind") or "")
     component = str(draft.get("target_component") or "")
+    candidate = draft.get("candidate")
+    raw_scope = draft.get("scope_regions") or draft.get("scope") \
+        or (candidate or {}).get("scope") or []
+    if isinstance(raw_scope, str):
+        raw_scope = [raw_scope]
+    scope_ids = [str(item).strip() for item in raw_scope if str(item).strip()] \
+        if isinstance(raw_scope, list) else []
+    if not scope_ids:
+        scope_ids = [component] if component else []
+    scope_regions = resolve_scope(scope_ids)
+    if not scope_regions:
+        raise ProposalError("proposal scope has no valid region")
+    scope_ids = [region.id for region in scope_regions]
+    if component and component not in scope_ids:
+        primary = resolve_region(component)
+        if primary is None or primary.target_kind != target or component in REGIONS:
+            raise ProposalError("primary proposal region is not in scope")
+    if target not in {region.target_kind for region in scope_regions}:
+        raise ProposalError("proposal scope does not include its target")
     for key in ("summary", "expected", "risk", "rollback"):
         if not isinstance(draft.get(key), str) or not draft[key].strip():
             raise ProposalError(f"draft.{key} is required")
-    candidate = draft.get("candidate")
     base = draft.get("base_rev") or (candidate or {}).get("base_rev")
     base = commit_rev(root, base)
     workspace = draft.get("workspace")
@@ -374,14 +415,18 @@ def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
     if draft.get("patch_sha256") and draft["patch_sha256"] != digest:
         raise ProposalError("fixed proposal patch hash mismatch")
     info = inspect_git_patch(root, {"candidate_id": name, "target_kind": target,
-        "region": component, "base_rev": base, "git_patch": patch, "patch_sha256": digest})
+        "region": component, "scope": scope_ids, "base_rev": base,
+        "git_patch": patch, "patch_sha256": digest})
     from .regions import resolve_region
     from .candidate import CHECK_TIMEOUT
-    test_files = [f for f in resolve_region(component).test_paths if f in info["files"]]
+    test_files = [f for region in scope_regions for f in region.test_paths
+                  if f in info["files"]]
+    test_files = list(dict.fromkeys(test_files))
     if test_files:
         with tempfile.TemporaryDirectory(prefix="rsi-checks-") as td:
             work = Path(td) / "work"
             execution = {"candidate_id": name, "target_kind": target, "region": component,
+                "scope": scope_ids,
                 "base_rev": base, "git_patch": patch, "patch_sha256": digest}
             try:
                 create_workspace(root, execution, work)
@@ -413,7 +458,8 @@ def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
                   "checks": info["checks"]}, parent=parent,
         source=source,
         expected=draft["expected"], risk=draft["risk"], rollback=draft["rollback"],
-        evidence=list(draft.get("evidence") or []))
+        evidence=list(draft.get("evidence") or []),
+        scope=scope_ids if len(scope_ids) > 1 else [])
 
 
 def git_common(root: Path) -> str:

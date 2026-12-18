@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 from .experiment_spec import ExperimentSpec
 from .contracts import now_iso
 from .errors import EvolveError
-from .loops import Budget, LoopError, get_loop, restore_loop
+from .loops import Budget, LoopError, content_digest, get_loop, restore_loop
 from .loops.baseline import BaselineLoop
 from .loops.measurements import Measurements, read_usage
 from .recipes import RecipeError, get_recipe
@@ -52,6 +52,7 @@ class ExperimentSession:
         # 本次运行对应的实验配置包；手写 spec 没有实验配置包，保持为空。
         self.prep: Dict[str, Any] = {}
         self._arm_seed_text = ""
+        self._arm_seed_files: Dict[str, str] = {}
         self.measurements = Measurements()
         self.automation: Dict[str, Any] = {}
         self.paused = False
@@ -164,10 +165,13 @@ class ExperimentSession:
     def _start_arm(self) -> None:
         arm = self.spec.arms[self.arm_index]
         seed_text = self.spec.seed_text
+        seed_files = dict(self.spec.seed_files)
         if self.spec.composition == "sequential" and self.arm_index > 0:
             previous = self.arm_results[-1]
             seed_text = str(previous.get("best_skill") or "")
-            if not seed_text:
+            previous_files = previous.get("best_files")
+            seed_files = dict(previous_files) if isinstance(previous_files, dict) else {}
+            if not seed_text and not seed_files:
                 raise ExperimentError(
                     f"sequential arm {arm.name!r} has no previous snapshot to seed"
                 )
@@ -175,12 +179,13 @@ class ExperimentSession:
                 "sourceArm": str(previous.get("arm") or ""),
                 "sourceCandidateId": str(previous.get("best_id") or ""),
                 "sourceRunId": str(previous.get("run_id") or ""),
-                "textDigest": sha256_text(seed_text),
+                "textDigest": content_digest(seed_files, seed_text),
             }
         spec = get_loop(arm.loop)
         cfg: Dict[str, Any] = dict(arm.params)
         cfg.update({
             "seed_text": seed_text,
+            "seed_files": seed_files or None,
             "data": self.spec.data_for(arm),
             "target": self.spec.target,
             "component": self.spec.component,
@@ -193,6 +198,7 @@ class ExperimentSession:
         cfg["worker_calls"] = arm.budget.get("worker_calls")
         cfg["tokens"] = arm.budget.get("tokens")
         self._arm_seed_text = seed_text
+        self._arm_seed_files = seed_files
         self.loop = spec.factory(cfg)
         self.measurements = Measurements()
         self.phase = "arm"
@@ -207,6 +213,8 @@ class ExperimentSession:
         if self._arm_seed_text:
             # 旧状态文件没有保存本臂的起始文本；拿不到就不写摘要，不拿空串冒充。
             result["seed_digest"] = sha256_text(self._arm_seed_text)
+        elif self._arm_seed_files:
+            result["seed_files_digest"] = content_digest(self._arm_seed_files)
         result["stop_reason"] = stop_reason or str(result.get("stop_reason") or "")
         self.arm_results.append(result)
         if self._wants_eval(result):
@@ -217,13 +225,15 @@ class ExperimentSession:
     def _wants_eval(self, result: Dict[str, Any]) -> bool:
         if self.spec.eval_role not in self.spec.samples:
             return False
-        return bool(result.get("best_skill")) and bool(self.spec.samples[self.spec.eval_role])
+        return bool(result.get("best_skill") or result.get("best_files")) \
+            and bool(self.spec.samples[self.spec.eval_role])
 
     def _start_eval(self, result: Dict[str, Any]) -> None:
         self.eval_arm = result["arm"]
         samples = list(self.spec.samples[self.spec.eval_role])
         self.eval_loop = BaselineLoop(
-            seed_skill=str(result["best_skill"]), samples=samples,
+            seed_skill=str(result.get("best_skill") or ""), samples=samples,
+            seed_files=dict(result["best_files"]) if isinstance(result.get("best_files"), dict) else None,
             target=self.spec.target, component=self.spec.component,
             budget=Budget(target_runs=len(samples)),
         )
@@ -309,6 +319,7 @@ class ExperimentSession:
             "record_source": dict(self.record_source),
             "prep": dict(self.prep),
             "arm_seed_text": self._arm_seed_text,
+            "arm_seed_files": dict(self._arm_seed_files),
             "automation": dict(self.automation),
             "paused": self.paused,
             "approved_action": self.approved_action,
@@ -366,6 +377,12 @@ class ExperimentSession:
                 raise ExperimentError(f"experiment state {name} must be an object")
             setattr(session, name, dict(value or {}))
         session._arm_seed_text = str(data.get("arm_seed_text") or "")
+        seed_files = data.get("arm_seed_files") or {}
+        if not isinstance(seed_files, dict) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in seed_files.items()):
+            raise ExperimentError("experiment arm_seed_files must be a path->text object")
+        session._arm_seed_files = {str(key): str(value) for key, value in seed_files.items()}
         if data.get("measurements"):
             session.measurements = Measurements.from_dict(data["measurements"])
         elif session.phase in ("arm", "eval"):

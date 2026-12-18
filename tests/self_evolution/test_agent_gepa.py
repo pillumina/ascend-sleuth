@@ -93,6 +93,35 @@ class AgentGepaTest(unittest.TestCase):
         with self.assertRaises(GepaError):
             session.record_candidate("x")  # no reflect pending
 
+    def test_multifile_seed_reflect_and_state_roundtrip(self):
+        seed_files = {
+            "skills/diagnose/SKILL.md": "old routing text",
+            "scripts/src_fetch.py": "timeout = 30",
+        }
+        session = GepaSession(
+            "", ["S-1"], seed_files=seed_files, max_metric_calls=8, population=3)
+        action = session.next_action()
+        self.assertEqual(action["kind"], "evaluate")
+        self.assertEqual(action["files"], seed_files)
+        session.record_evaluation("seed", "S-1", 0.0)
+        action = session.next_action()
+        self.assertEqual(action["kind"], "reflect")
+        self.assertEqual(action["files"], seed_files)
+        improved = {
+            "skills/diagnose/SKILL.md": "new routing text",
+            "scripts/src_fetch.py": "timeout = 10",
+        }
+        session.apply(action, {"files": improved})
+        action = session.next_action()
+        self.assertEqual(action["kind"], "evaluate")
+        self.assertEqual(action["files"], improved)
+        session.record_evaluation(action["candidate_id"], "S-1", 1.0)
+        restored = GepaSession.from_dict(session.to_dict())
+        self.assertEqual(restored.to_dict(), session.to_dict())
+        self.assertEqual(restored.candidates[-1].files, improved)
+        result = session.result()
+        self.assertEqual(result["best_files"], improved)
+
 
 if __name__ == "__main__":
     unittest.main()

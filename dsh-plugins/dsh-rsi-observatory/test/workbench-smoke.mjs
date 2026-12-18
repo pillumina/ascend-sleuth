@@ -356,7 +356,7 @@ async function main() {
   check(textOf(tree).indexOf('seed') >= 0 && textOf(tree).indexOf('c1') >= 0,
     '候选树列出初始版本与派生候选')
   check(textOf(tree).indexOf('评估完成') >= 0, '实验监控显示逐次执行事件')
-  check(textOf(tree).indexOf('运行中') >= 0, '实验监控显示运行状态')
+  check(textOf(tree).indexOf('等待评估结果') >= 0, '实验监控显示运行状态')
   const backExperiments = findButton(tree, '实验')
   check(click(backExperiments), '从实验监控回到实验')
   tree = await draw()
@@ -368,11 +368,15 @@ async function main() {
   const exploreRegion = findInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox'
     && node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
-  const exploreAlgorithm = findInput(tree, (node) => node.type === 'select'
-    && node.props['aria-label'] === '算法')
+  const exploreLoop = findInput(tree, (node) => node.type === 'select'
+    && node.props['aria-label'] === '搜索算法')
+  const exploreRecipe = findInput(tree, (node) => node.type === 'select'
+    && node.props['aria-label'] === '运行配方')
   check(Boolean(exploreRegion), '首屏有修改范围')
-  check(Boolean(exploreAlgorithm) && exploreAlgorithm.props.value === 'recipe:gepa-default',
-    '异步加载配置后采用默认搜索配方')
+  check(Boolean(exploreLoop) && exploreLoop.props.value === 'gepa',
+    '异步加载配置后采用默认搜索循环')
+  check(Boolean(exploreRecipe) && exploreRecipe.props.value === 'gepa-default',
+     '异步加载配置后采用默认搜索配方')
   if (exploreRegion) setChecked(exploreRegion, true)
   tree = await draw()
   const exploreSample = findInput(tree, (node) => node.type === 'input'
