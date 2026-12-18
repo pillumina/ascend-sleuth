@@ -2404,6 +2404,77 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '运行配方'))
 })
 
+test('实验参数逐项显示来源，本次覆盖与配方或全局策略分开', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  assert.equal(plugin.__test.configSourceName('loops.registry 默认'), '算法注册默认')
+  assert.equal(plugin.__test.configSourceName('recipe:gepa-default'), '配方 gepa-default')
+  assert.equal(plugin.__test.configSourceName('policy.experiment.loops.gepa.params'),
+    '全局策略（policy.experiment.loops.gepa.params）')
+  assert.equal(plugin.__test.configSourceName('循环默认（未显式配置）'), '未显式配置的循环默认值')
+  assert.equal(plugin.__test.configSourceText({
+    source: 'policy.experiment.loops.gepa.params',
+    layers: [
+      { source: 'loops.registry 默认', value: 4 },
+      { source: 'policy.experiment.loops.gepa.params', value: 4 },
+    ],
+  }, false), '来源：全局策略（policy.experiment.loops.gepa.params）；生效链：算法注册默认 4 → 全局策略（policy.experiment.loops.gepa.params） 4')
+  const boot = Object.assign({}, BOOT, {
+    defaults: { target: 'skill', loop: 'gepa', recipe: 'gepa-default' },
+  })
+  const props = {
+    boot, preps: [], list: { searches: [] },
+    prep: async (action) => action === 'explore-state'
+      ? {
+        ok: true, seedFiles: [], effective: {
+          ok: true,
+          params: { population: 4, cost_increase_ratio: 0.1 },
+          budget: { target_runs: 12 },
+          paramDetail: [
+            { key: 'population', effective: 4, source: 'recipe:gepa-default',
+              layers: [{ source: 'loops.registry 默认', value: 4 }, { source: 'recipe:gepa-default', value: 4 }] },
+            { key: 'cost_increase_ratio', effective: 0.1, source: 'loops.registry 默认',
+              layers: [{ source: 'loops.registry 默认', value: 0.1 }] },
+          ],
+          budgetDetail: [
+            { key: 'target_runs', effective: 12, source: 'recipe:gepa-default',
+              layers: [{ source: 'recipe:gepa-default', value: 12 }] },
+          ],
+        },
+      }
+      : { ok: true },
+  }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。'))
+  assert.ok(text.includes('来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4'))
+  assert.ok(text.includes('来源：算法注册默认；生效链：算法注册默认 0.1'))
+  assert.ok(text.includes('来源：配方 gepa-default；生效链：配方 gepa-default 12'))
+  assert.ok(text.includes('覆盖只写入当前执行包，不修改配方或全局配置'))
+
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === 'population'), '2')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  text = runtimeText(tree)
+  assert.ok(text.includes('来源：本次实验覆盖；覆盖：算法注册默认 4 → 配方 gepa-default 4'))
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === '最多评估次数（target_runs）'), '3')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  text = runtimeText(tree)
+  assert.ok(text.includes('来源：本次实验覆盖；覆盖：配方 gepa-default 12'))
+})
+
+test('全局配置使用独立的保存动作', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const prep = async () => ({
+    ok: true, document: { experiment: { loops: {} } }, text: '', path: 'sleuth.config.yaml',
+    sha256: 'abcdef1234567890',
+  })
+  const tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep }, 4)
+  const text = runtimeText(tree)
+  assert.ok(text.includes('生成执行包不会改动这里'))
+  assert.ok(findRuntimeButton(tree, '保存全局配置'))
+})
+
 test('监控长时间无更新仍显示阶段，不变成状态未知', () => {
   const { plugin } = loadPlugin()
   const display = plugin.__test.monitorDisplayStatus

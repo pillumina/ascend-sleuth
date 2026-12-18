@@ -661,6 +661,33 @@ window.__ModuleLoader__.load({
       return nested ? CONFIG_HELP[nested[1] + '.' + nested[2]] || '' : ''
     }
 
+    const CONFIG_PRECEDENCE_HINT = '生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。'
+
+    function configSourceName(source) {
+      const raw = asText(source)
+      if (!raw) return '未记录'
+      if (raw === 'loops.registry 默认') return '算法注册默认'
+      if (raw.indexOf('recipe:') === 0) return '配方 ' + raw.slice('recipe:'.length)
+      if (raw.indexOf('policy.experiment.loops.') === 0) return '全局策略（' + raw + '）'
+      if (raw === '循环默认（未显式配置）') return '未显式配置的循环默认值'
+      return raw
+    }
+
+    function configSourceText(detail, overridden) {
+      const base = detail && typeof detail === 'object' ? detail : {}
+      const layers = Array.isArray(base.layers) ? base.layers : []
+      const chain = layers.map(function (item) {
+        return configSourceName(item && item.source)
+          + (item && item.value !== undefined ? ' ' + formatValue(item.value) : '')
+      }).join(' → ')
+      if (overridden) {
+        return '来源：本次实验覆盖；覆盖：'
+          + (chain || configSourceName(base.source))
+      }
+      return '来源：' + configSourceName(base.source)
+        + (chain ? '；生效链：' + chain : '')
+    }
+
     function searchLoopsForTarget(boot, target) {
       return ((boot || {}).loops || []).filter(function (item) {
         return item.kind === 'search' && (item.targets || []).indexOf(target) >= 0
@@ -1879,10 +1906,18 @@ window.__ModuleLoader__.load({
           selectedRecipe.description ? '用途：' + asText(selectedRecipe.description) : '',
           selectedRecipe.use_when ? '适用：' + asText(selectedRecipe.use_when) : '',
         ].filter(Boolean).join(' · ')
-        : (draft.loop ? '未选择配方；使用算法默认参数与全局预算。' : '')
+        : (draft.loop ? '未选择配方；算法注册默认叠加全局策略。' : '')
       const overrides = (draft && draft.override) || {}
       const params = Object.assign({}, effective && effective.params, overrides.params)
       const budget = Object.assign({}, effective && effective.budget, overrides.budget)
+      const paramDetails = {}
+      ;((effective && effective.paramDetail) || []).forEach(function (item) {
+        if (item && item.key) paramDetails[item.key] = item
+      })
+      const budgetDetails = {}
+      ;((effective && effective.budgetDetail) || []).forEach(function (item) {
+        if (item && item.key) budgetDetails[item.key] = item
+      })
       const attribution = draft && draft.attribution
       const allowedSeedFiles = (seedFiles || []).filter(function (item) { return item.allowed })
       let attributionSeedHint = ''
@@ -2190,7 +2225,7 @@ window.__ModuleLoader__.load({
                         className: 'rsi-select', value: draft.recipe || '', 'aria-label': '运行配方',
                         onChange: function (event) { chooseRecipe(event.target.value) },
                       },
-                      h('option', { value: '' }, '不指定配方（使用算法默认参数）'),
+                      h('option', { value: '' }, '不指定配方（算法默认 + 全局策略）'),
                       recipes.map(function (item) {
                         return h('option', { key: item.id, value: item.id },
                           item.id + (item.description ? ' · ' + asText(item.description) : ''))
@@ -2212,10 +2247,12 @@ window.__ModuleLoader__.load({
                             })
                           },
                         }, '恢复推荐值')),
+                      h('p', { className: 'rsi-hint' }, CONFIG_PRECEDENCE_HINT),
                       h('div', { className: 'rsi-form-grid' }, Object.keys(params).map(function (key) {
                         const info = (currentLoop.paramHelp || {})[key]
                         return h(Field, { key: key, label: info ? info.label + '（' + key + '）' : key,
-                          tip: paramTip(currentLoop, key) },
+                          tip: paramTip(currentLoop, key),
+                          hint: configSourceText(paramDetails[key], Object.prototype.hasOwnProperty.call(overrides.params || {}, key)) },
                           h(ConfigValue, { value: params[key], label: key,
                             onChange: function (value) { updateOverride('params', key, value) } }))
                       }))) : null,
@@ -2293,7 +2330,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'rsi-row' },
                     h('strong', null, budgetSummary),
                     h('details', null, h('summary', null, '编辑配置'),
-                      h('p', { className: 'rsi-hint' }, '参数来自 loops 默认、recipe 与全局策略；只改本次实验，不写回配置文件。'),
+                      h('p', { className: 'rsi-hint' }, CONFIG_PRECEDENCE_HINT),
                       h('div', { className: 'rsi-form-grid' },
                         h(Field, { label: '最长运行时间',
                           tip: '从实验启动开始计时，覆盖全部搜索轮次。到时后不再派发新动作，正在执行的评估可能稍后才结束。',
@@ -2327,7 +2364,8 @@ window.__ModuleLoader__.load({
                           const integer = key === 'target_runs' || key === 'worker_calls' || key === 'tokens'
                           return h(Field, { key: 'b-' + key, label: label,
                             tip: configHelp('budget.' + key) || '当前字段尚未登记专属说明；请先保留推荐值，生成前会校验范围。',
-                            hint: integer ? '正整数；留空表示不覆盖配方默认值。' : '正数；留空表示不覆盖配方默认值。' },
+                            hint: configSourceText(budgetDetails[key], Object.prototype.hasOwnProperty.call(overrides.budget || {}, key))
+                              + '；' + (integer ? '正整数；留空表示不覆盖推荐值。' : '正数；留空表示不覆盖推荐值。') },
                             h('input', {
                               className: 'rsi-input', type: 'number', min: integer ? 1 : 0.0001, step: integer ? 1 : 'any',
                               'aria-label': label, value: formatValue(budget[key]),
@@ -2651,7 +2689,7 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { className: 'rsi-card' },
           h('h3', { className: 'rsi-h3' }, '全局配置'),
-          h('p', { className: 'rsi-hint' }, '这里保存全局默认值。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整。'),
+          h('p', { className: 'rsi-hint' }, '这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。'),
           h('div', { className: 'rsi-row' },
             h('span', { className: 'rsi-meta' }, meta ? meta.path : '未读取'),
             h('span', { className: 'rsi-meta' }, meta && meta.sha256 ? 'sha ' + shortId(meta.sha256, 12) : ''),
@@ -2674,7 +2712,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'rsi-row', style: { marginTop: '10px' } },
             format === 'text' ? h('button', { className: 'rsi-btn', type: 'button', onClick: parseText, disabled: busy === 'parse' }, '解析原文') : null,
             h('button', { className: 'rsi-btn', type: 'button', onClick: validate, disabled: Boolean(busy) }, '校验'),
-            h('button', { className: 'rsi-btn rsi-primary', type: 'button', onClick: save, disabled: Boolean(busy) }, '保存')),
+            h('button', { className: 'rsi-btn rsi-primary', type: 'button', onClick: save, disabled: Boolean(busy) }, '保存全局配置')),
           format === 'form' ? h('p', { className: 'rsi-hint' }, '表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。') : null,
           result && result.warnings && result.warnings.length
             ? h('ul', { className: 'rsi-list' }, result.warnings.map(function (item, index) {
@@ -6258,7 +6296,7 @@ window.__ModuleLoader__.load({
       formatTokens, formatDuration, formatAge, budgetSeconds, monitorStatusLabel, monitorStatusTone,
       monitorDisplayStatus, monitorEventLabel, monitorEventText, mergeMonitorEvents,
       mergeMonitorEvaluations, buildCandidateTree, candidateKey, candidateStatusLabel,
-      configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
+      configHelp, configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
       shortLabel, attributionHint, tipPlacement,
       attributionExploreDraft, validateAttributionSuggestion,
