@@ -352,7 +352,7 @@ async function main() {
   const monitorTab = findButton(tree, '实验监控')
   check(click(monitorTab), '切到实验监控')
   tree = await draw(8)
-  check(textOf(tree).indexOf('Candidate Tree') >= 0, '实验监控显示候选树')
+  check(textOf(tree).indexOf('候选关系') >= 0, '实验监控显示候选关系')
   check(textOf(tree).indexOf('seed') >= 0 && textOf(tree).indexOf('c1') >= 0,
     '候选树列出初始版本与派生候选')
   check(textOf(tree).indexOf('评估完成') >= 0, '实验监控显示逐次执行事件')
@@ -367,7 +367,7 @@ async function main() {
   section('探索实验：首次加载后直接生成')
   const exploreRegion = findInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox'
-    && node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
+    && node.props['aria-label'] === '选择修改范围 路由与追问顺序')
   const exploreLoop = findInput(tree, (node) => node.type === 'select'
     && node.props['aria-label'] === '搜索算法')
   const exploreRecipe = findInput(tree, (node) => node.type === 'select'
@@ -468,7 +468,7 @@ async function main() {
   tree = await draw()
   const suggestedRegion = findInput(tree, node => node.type === 'input'
     && node.props.type === 'checkbox'
-    && node.props['aria-label'] === '选择修改范围 diagnose.verification_checklist')
+    && node.props['aria-label'] === '选择修改范围 核验与证据检查')
   const suggestedTarget = findInput(tree, node => node.props['aria-label'] === '优化对象')
   const suggestedSeed = findInput(tree, node => node.props['aria-label'] === '初始版本')
   check(Boolean(suggestedTarget) && suggestedTarget.props.value === 'skill', '归因建议带入目标')
@@ -507,8 +507,8 @@ async function main() {
   const detailTab = findButton(tree, '提案详情')
   check(click(detailTab), '切到提案详情')
   tree = await draw()
-  check(textOf(tree).indexOf('Summary') >= 0 || textOf(tree).indexOf('Unnamed') >= 0,
-    '提案详情有 Summary')
+  check(textOf(tree).indexOf('摘要') >= 0 || textOf(tree).indexOf('未命名') >= 0,
+    '提案详情有摘要')
   check(textOf(tree).indexOf('未记录') >= 0, '缺失字段标未记录')
   check(click(findButton(tree, '创建 PR')), '从详情创建 PR 任务')
   tree = await draw()
@@ -542,7 +542,7 @@ async function main() {
   if (proposalSource) setValue(proposalSource, 'manual')
   tree = await draw()
   const nameInput = findInput(tree, (node) => node.type === 'input'
-    && node.props['aria-label'] === 'Proposal 名称')
+    && node.props['aria-label'] === '提案名称')
   const requirementInput = findInput(tree, (node) => node.type === 'textarea'
     && node.props['aria-label'] === '改动要求')
   const regionSelect = findInput(tree, (node) => node.type === 'select'
@@ -565,12 +565,12 @@ async function main() {
   let validationTab = findButton(tree, '新建验证')
   check(click(validationTab), '切到新建验证')
   tree = await draw()
-  check(textOf(tree).indexOf('选择已有 Proposal') >= 0, '从已有 Proposal 选择')
+  check(textOf(tree).indexOf('选择已有提案') >= 0, '从已有提案选择')
   check(textOf(tree).indexOf('评分与约束') >= 0, '显示评分机制')
   check(textOf(tree).indexOf('硬约束') >= 0, '显示约束')
   check(textOf(tree).indexOf('不配置随机种子或搜索算法') >= 0, '不要求 Seed 与搜索算法')
   const proposalSelect = findInput(tree, (node) => node.type === 'select'
-    && node.props['aria-label'] === '选择已有 Proposal')
+    && node.props['aria-label'] === '选择已有提案')
   check(Boolean(proposalSelect), '提案下拉包含真实提案')
   if (proposalSelect) {
     setValue(proposalSelect, testProposal.proposalId)

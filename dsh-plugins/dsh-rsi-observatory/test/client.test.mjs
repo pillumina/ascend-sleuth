@@ -368,6 +368,16 @@ test('Page 把探索分区收进二级导航，点击配置后可回到新建', 
   }
 
   let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  const shell = tree.props.children
+  assert.equal(shell.props.className, 'rsi-shell')
+  const pageChildren = shell.props.children
+  const glossaryIndex = pageChildren.findIndex((node) => node && node.type === 'details' && node.props['data-rsi-glossary'] === 'true')
+  assert.ok(glossaryIndex >= 0, '主导航后有可见的术语表')
+  assert.equal(pageChildren[glossaryIndex].props.open, true, '术语表默认展开，第一次使用无需再点开')
+  assert.ok(glossaryIndex > pageChildren.findIndex((node) => node && node.type === 'nav' && node.props['aria-label'] === '实验台主导航'))
+  assert.ok(glossaryIndex < pageChildren.findIndex((node) => node && node.type === 'main'))
+  assert.ok(runtimeText(pageChildren[glossaryIndex]).includes('智能体（Agent）'))
+  assert.ok(runtimeText(pageChildren[glossaryIndex]).includes('可改方面（Region）'))
   let buttons = experimentNavigation(tree)
   assert.equal(JSON.stringify(buttons.map((node) => runtimeText(node))),
     JSON.stringify(['新建实验', '探索执行包 0', 'Trace 归因', '新建验证', '验证执行包 0',
@@ -383,7 +393,7 @@ test('Page 把探索分区收进二级导航，点击配置后可回到新建', 
 
   buttons.find((node) => runtimeText(node) === '新建验证').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
-  assert.ok(runtimeText(tree).includes('选择已有 Proposal'))
+  assert.ok(runtimeText(tree).includes('选择已有提案'))
   buttons = experimentNavigation(tree)
   assert.equal(buttons.find((node) => runtimeText(node) === '新建验证').props['aria-pressed'], 'true')
   internalTablist = null
@@ -609,6 +619,7 @@ test('实验监控展示候选树、缺失指标与候选正文', async () => {
   const text = runtimeText(tree)
   assert.ok(text.includes('等待评估结果'))
   assert.ok(text.includes('Agent 会话活跃'))
+  assert.ok(text.includes('GEPA · 候选池与反思改进'), '运行头使用公开算法名')
   assert.ok(text.includes('当前最优评分'))
   assert.ok(text.includes('c1'))
   assert.ok(text.includes('评估完成：c1 · 样本 s1 · 评分 0.75'))
@@ -659,7 +670,7 @@ test('一键启动在保存会话关联失败后可以只修复关联', async ()
     onOpenMonitor: function (id) { monitorOpened.push(id) } }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   toggleRuntimeCheckbox(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序'))
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL'))
@@ -726,7 +737,7 @@ async function startWithNoSession({ previewBindFailure = false } = {}) {
     onOpenMonitor: function (id) { monitorOpened.push(id) } }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   toggleRuntimeCheckbox(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序'))
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL'))
@@ -937,7 +948,7 @@ test('算法与配方选择器枚举当前每个选项，字段说明覆盖含�
   }
   assert.ok(loopTip.includes('当前选中「GEPA'))
   assert.ok(loopTip.includes('可改完整文件'))
-  assert.ok(loopTip.includes('固定只用 train'))
+  assert.ok(loopTip.includes('固定只用 训练样本'))
   const recipeTip = t.recipeChoiceTip(boot, 'skill', 'gepa-default')
   for (const recipe of boot.recipes) {
     assert.ok(recipeTip.includes('· ' + recipe.id + '：'), recipe.id)
@@ -957,6 +968,103 @@ test('算法与配方选择器枚举当前每个选项，字段说明覆盖含�
     }
   }
   assert.match(t.VALIDATION_FIELD_TIPS.repetitions, /默认 1/, '验证页重复次数默认值与表单一致')
+})
+
+test('术语表解释常用英文词，公开说明不暴露内部范围名与英文术语', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const terms = t.GLOSSARY.map((entry) => entry.term).join('|')
+  for (const word of ['候选（candidate）', '提案（Proposal）', '配方（recipe）', '工作轨迹（Trace）',
+    '基线（baseline）', '评分器（judge）', '模型用量（Token）', '合并请求（PR）', '帕累托保留（Pareto）',
+    '逐条规则留一审计（LOO）',
+    '智能体（Agent）', '执行进程（Worker）', '评分规则（rubric）', '初始版本（seed）',
+    '可改方面（Region）', '配置格式（schema）', '自动检查（CI）', '执行命令（runner）']) {
+    assert.ok(terms.includes(word), word)
+  }
+  for (const entry of t.GLOSSARY) {
+    assert.ok(entry.text.length >= 20, entry.term + ' 应有白话说明')
+    assert.ok(!/[{}<>]/.test(entry.text), entry.term + ' 说明不夹带模板或标记')
+  }
+  const glossary = t.Glossary()
+  assert.equal(glossary.props.open, true)
+  assert.equal(glossary.props['data-rsi-glossary'], 'true')
+  assert.ok(textOf(glossary).includes('智能体（Agent）'))
+  assert.ok(!textOf(glossary).includes('[object Object]'))
+})
+
+test('可改方面使用中文公开名，未知项保留后端原值', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const ids = Object.keys(t.REGION_PUBLIC).sort()
+  assert.equal(ids.length, 10)
+  for (const id of ids) {
+    const publicRegion = t.regionPublic({ id, description: '后端原始说明' })
+    assert.equal(publicRegion.id, id, '发送给后端的范围编号不变')
+    assert.ok(publicRegion.label && publicRegion.label !== id, id + ' 应有中文公开名')
+    assert.ok(publicRegion.description.length >= 12, id + ' 应有白话说明')
+    const combined = publicRegion.label + ' ' + publicRegion.description
+    for (const jargon of ['schema', 'triage', 'phase', 'evidence', 'rubric', 'grep', 'end-to-end', 'ref']) {
+      assert.ok(!combined.toLowerCase().includes(jargon), id + ' 的公开说明仍含 ' + jargon)
+    }
+    assert.ok(!combined.includes(id), id + ' 的公开名和说明不重复内部编号')
+  }
+  for (const id of ['diagnose.routing_hints', 'diagnose.knowledge_usage', 'tooling.source_fetch']) {
+    assert.ok(t.regionPublic({ id }).label)
+  }
+  const custom = t.regionPublic({ id: 'custom.region', description: '自定义范围说明' })
+  assert.equal(custom.id, 'custom.region')
+  assert.equal(custom.label, 'custom.region')
+  assert.equal(custom.description, '自定义范围说明')
+})
+
+test('算法、配方、对象、目标与 PR 展示映射保留原值且统一中文', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  for (const description of Object.keys(t.PUBLIC_RECIPE_DESCRIPTION)) {
+    const shown = t.publicText(description, t.PUBLIC_RECIPE_DESCRIPTION)
+    assert.notEqual(shown, description)
+    assert.ok(!/Pareto|train\/dev|seed|judge/.test(shown), description)
+  }
+  for (const value of Object.keys(t.PUBLIC_RECIPE_USE_WHEN)) {
+    const shown = t.publicText(value, t.PUBLIC_RECIPE_USE_WHEN)
+    assert.notEqual(shown, value)
+    assert.ok(!/train\/dev|judge/.test(shown), value)
+  }
+  for (const value of Object.keys(t.PUBLIC_LOOP_DESCRIPTION)) {
+    const shown = t.publicText(value, t.PUBLIC_LOOP_DESCRIPTION)
+    assert.notEqual(shown, value)
+    assert.ok(!/seed/.test(shown), value)
+  }
+  assert.equal(t.recipePublicDescription({ description: 'fixture 自定义配方说明' }), 'fixture 自定义配方说明')
+  assert.equal(t.recipePublicUseWhen({ use_when: 'fixture 自定义适用条件' }), 'fixture 自定义适用条件')
+  assert.equal(t.publicText('fixture 自定义循环说明', t.PUBLIC_LOOP_DESCRIPTION), 'fixture 自定义循环说明')
+  assert.equal(t.loopLabel('alphaevolve'), 'AlphaEvolve · 按场景保留与选择候选')
+  assert.equal(t.targetLabel('harness'), '智能体运行环境')
+  assert.deepEqual(['diagnosis', 'case', 'reference', 'trace'].map(t.objectTypeLabel),
+    ['诊断回放', '知识条目', '先验词条', '工作轨迹'])
+  assert.deepEqual(['open', 'merged', 'closed', 'unknown', 'none', 'future'].map(t.prStateLabel),
+    ['开放中', '已合并', '已关闭', '状态未知', '未关联', '状态未知'])
+  assert.deepEqual([true, false, null].map(t.prDraftLabel), ['草稿', '可审查', '草稿状态未知'])
+  assert.deepEqual(['APPROVED', 'Changes Requested', 'REVIEW_REQUIRED', 'future_review', 'unknown'].map(t.prReviewLabel),
+    ['已批准', '要求修改', '等待审查', 'future_review', '未知'])
+  assert.equal(t.configFieldLabel('schema', 'schema'), '配置文件格式标识（schema）')
+  assert.equal(t.configFieldLabel('role', 'unknown.path'), '运行角色（role）')
+  assert.equal(t.configFieldLabel('custom', 'unknown.path'), 'custom', '未知字段保留原键')
+  assert.equal(t.gapLabel('missing_tokens'), '模型用量（Token）未记录')
+  assert.equal(t.conditionGroupLabel('seed'), '初始随机种子')
+})
+
+test('监控阶段和算法名称用公开文字，不把内部枚举或循环编号直接当阶段', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  assert.equal(t.monitorStageLabel('arm'), '执行当前算法臂')
+  assert.equal(t.monitorStageLabel('eval'), '逐样本评估')
+  assert.equal(t.monitorStageLabel('done'), '运行已收尾')
+  assert.equal(t.monitorStageLabel('unknown'), '阶段未记录')
+  assert.equal(t.monitorStageLabel('future_stage'), '未登记阶段')
+  assert.equal(t.monitorStageLabel(''), '未登记阶段')
+  assert.equal(t.loopLabel('gepa'), 'GEPA · 候选池与反思改进')
+  assert.equal(t.loopLabel('future_loop'), 'future_loop', '未知算法保留注册原值')
 })
 
 test('默认草稿取自原生注册表，评估角色始终可用', () => {
@@ -1027,7 +1135,7 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
   await runtime.render(plugin.__test.ExplorePanel, props, 2)
   let tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
   toggleRuntimeCheckbox(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序'))
   tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
   const sample = findRuntimeInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL')
@@ -1086,7 +1194,7 @@ test('半自动一键生成执行包、建立状态并提交会话指令', async
     source: { root: '/repo', base: '/repo/.s2-replay/evolve' } }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   toggleRuntimeCheckbox(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序'))
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   const sample = findRuntimeInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL')
@@ -1418,7 +1526,7 @@ test('验证实验不要求 Seed 与搜索算法，展示评分和约束', () =>
   const text = visibleTextOf(panel('ValidationPanel', {
     boot: BOOT, proposals: PROPOSALS, validationPackages: [], prep: async () => ({}),
   }))
-  assert.ok(text.includes('选择已有 Proposal'))
+  assert.ok(text.includes('选择已有提案'))
   assert.ok(text.includes('评估样本'))
   assert.ok(text.includes('评分与约束'))
   assert.ok(text.includes('主指标'))
@@ -1878,12 +1986,12 @@ test('Candidate 原文与生成入口传递固定来源，关联入口打开对�
   }
   walk(tree)
   buttons.find(b => textOf(b) === '查看修改').props.onClick()
-  buttons.find(b => textOf(b) === '生成 Proposal').props.onClick()
+  buttons.find(b => textOf(b) === '生成提案').props.onClick()
   buttons.find(b => textOf(b).includes('查看已关联提案')).props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(opened, 'P-version')
   assert.deepEqual(calls.map(c => c.action), ['candidate-read', 'candidate-proposal'])
-  for (const label of ['查看修改', '生成 Proposal', '查看已关联提案']) {
+  for (const label of ['查看修改', '生成提案', '查看已关联提案']) {
     const target = buttons.find(b => textOf(b).startsWith(label))
   assert.ok(target.props.className.split(' ').includes('rsi-btn-sm'), label)
   }
@@ -1893,7 +2001,7 @@ test('Candidate 原文与生成入口传递固定来源，关联入口打开对�
     assert.equal(call.payload.searchEventId, 'E-search-1')
     assert.equal(call.payload.textDigest, item.text_digest)
   }
-  assert.ok(textOf(tree).includes('算法搜索评分不等于正式 Proposal 验证结果'))
+  assert.ok(textOf(tree).includes('算法搜索评分不等于正式提案验证结果'))
 })
 
 test('搜索记录行的按钮用小号，且与记录名之间留出间距', () => {
@@ -2061,7 +2169,7 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
   let explore = await runtime.render(loaded.plugin.__test.ExplorePanel, exploreProps, 6)
   assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '优化对象').props.value, 'skill')
   const exploreRegion = findRuntimeInput(explore,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序')
   assert.equal(exploreRegion.props.checked, true)
   assert.equal(exploreRegion.props.disabled, true)
   assert.ok(findRuntimeInput(explore, (node) => node.type === 'textarea'
@@ -2282,7 +2390,7 @@ test('Page 把归因建议送入探索表单并保留归因绑定', async () => 
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 8)
   const attributedTarget = findRuntimeInput(tree, (node) => node.props['aria-label'] === '优化对象')
   const attributedRegion = findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序')
   assert.equal(attributedTarget.props.value, 'skill')
   assert.equal(attributedTarget.props.disabled, true)
   assert.equal(attributedRegion.props.checked, true)
@@ -2406,7 +2514,7 @@ test('PR 追踪展示平台状态、独立验证结论和反查入口，刷新�
   }] }, prep: async (action, payload) => { calls.push({ action, payload }); return { ok: true, deliveries: [] } },
     onOpenProposal: id => { opened = id } })
   const text = textOf(tree)
-  for (const label of ['缓存修改 #7', 'Merged', 'Ready for Review', 'APPROVED', 'CI：通过', '新基线尚未重新验证']) assert.ok(text.includes(label), label)
+  for (const label of ['缓存修改 #7', '已合并', '可审查', '已批准', '自动检查（CI）：通过', '新基线尚未重新验证']) assert.ok(text.includes(label), label)
   assert.ok(!text.includes('实验验证通过'))
   const buttons = []
   function walk(node) {
@@ -2417,7 +2525,7 @@ test('PR 追踪展示平台状态、独立验证结论和反查入口，刷新�
   }
   walk(tree)
   buttons.find(b => textOf(b) === '刷新此 PR').props.onClick()
-  buttons.find(b => textOf(b) === '查看 Proposal：P-fixed').props.onClick()
+  buttons.find(b => textOf(b) === '查看提案：P-fixed').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(opened, 'P-fixed')
   assert.equal(calls[0].action, 'proposal-prs')
@@ -2434,7 +2542,7 @@ test('PR 查询失败保留平台状态并显示最后成功时间，缺失的�
     last_success_at: '2026-12-13T12:00:00Z',
   }] } })
   const text = textOf(tree)
-  for (const label of ['Open', 'Draft 状态未知', 'Review：未知', 'CI：未知', 'permission denied', '最后成功查询', '尚未确认']) assert.ok(text.includes(label), label)
+  for (const label of ['开放中', '草稿状态未知', '审查状态（Review）：未知', '自动检查（CI）：未知', 'permission denied', '最后成功查询', '尚未确认']) assert.ok(text.includes(label), label)
 })
 
 test('PR 追踪显示适配器能力与缺失原因，保留链接和历史状态', () => {
@@ -2687,13 +2795,13 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   assert.ok(!runtimeText(tree).includes('Analyzers'))
-  assert.ok(runtimeText(tree).includes('当前只登记了源码获取工具与源码目录；不包含全部分析器'))
+  assert.ok(runtimeText(tree).includes('当前登记源码获取工具与源码仓库登记表，不包含全部分析器'))
   const tooling = findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择资产类别 工具脚本（Tooling）')
+    (node) => node.props['aria-label'] === '选择资产类别 工具脚本')
   tooling.props.onChange({ target: { checked: true } })
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 tooling.source_fetch').props.checked, true)
+    (node) => node.props['aria-label'] === '选择修改范围 源码获取工具').props.checked, true)
   assert.ok(runtimeText(tree).includes('候选总数上限（population）'))
   assert.ok(JSON.stringify(tree).includes('包含初始版本\\n调大可增加尝试次数'))
   const population = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === 'population')
@@ -2706,13 +2814,13 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
   assert.equal(population().props.value, 4)
   const skills = findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择资产类别 诊断技能（Skills）')
+    (node) => node.props['aria-label'] === '选择资产类别 诊断技能')
   skills.props.onChange({ target: { checked: true } })
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints').props.checked, true)
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序').props.checked, true)
   assert.equal(findRuntimeInput(tree,
-    (node) => node.props['aria-label'] === '选择修改范围 tooling.source_fetch').props.checked, true)
+    (node) => node.props['aria-label'] === '选择修改范围 源码获取工具').props.checked, true)
   assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法'))
   assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '运行配方'))
 })
@@ -2837,7 +2945,7 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
   assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), 'GEPA 可选回归样本')
   assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-TEST'), null,
     'test 用途样本不能进入搜索角色')
-  assert.ok(runtimeText(tree).includes('test 和 holdout 用途的样本不会列在搜索可选项中'))
+  assert.ok(runtimeText(tree).includes('测试和封存用途的样本不会列在搜索可选项中'))
   toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL'), true)
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), true)
@@ -2850,8 +2958,8 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
     '切换 ReAPO 后 regression 不再出现在可选项中')
   assert.ok(runtimeText(tree).includes('已选 1 条'), '用途仍可用的已选样本保留在 eval 角色')
   assert.ok(runtimeText(tree).includes('已从搜索角色移出 1 条不适用于新算法的样本'))
-  assert.ok(runtimeText(tree).includes('新算法要求 train 角色，请在对应样本区重新确认'))
-  assert.ok(runtimeText(tree).includes('此算法只从 train 角色取固定训练样本'))
+  assert.ok(runtimeText(tree).includes('新算法要求 训练样本 角色，请在对应样本区重新确认'))
+  assert.ok(runtimeText(tree).includes('此算法只从训练样本里取固定训练集'))
   assert.ok(runtimeText(tree).includes('搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」'))
   assert.ok(runtimeText(tree).includes('运行配方由「不指定配方（算法注册默认 + 全局策略）」改为「reapo-default」'))
 })
@@ -2955,7 +3063,7 @@ test('样本列表用短标题保留选择框，查看详情显示来源、类�
   const detailText = runtimeText(detail)
   for (const expected of [
     '样本 ID S-LONG', '来源 https://github.com/example/issues/10097',
-    '类型 诊断回放（diagnosis）', '用途/状态 回归 / 已启用',
+    '类型 诊断回放', '用途/状态 回归 / 已启用',
     '适用对象 历史 issue 回放：把现象重新跑一遍诊断。',
     '版本 未记录', '路径 eval/samples/S-LONG.yaml',
     '输入预览', '期望字段 case、confidence、resolution',
@@ -3022,7 +3130,7 @@ test('样本详情读取失败给出原因，切换样本忽略过期结果并�
     objectType: 'trace', source: 'field-a', input: { title: '样本 B' }, version: '未记录', expectedKeys: [] } })
   tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
   assert.equal(findDetailId(tree), 'S-B')
-  assert.ok(runtimeText(tree).includes('类型 工作轨迹（trace）'))
+  assert.ok(runtimeText(tree).includes('类型 工作轨迹'))
   assert.equal(findButton(tree, '查看样本详情 S-A').props.disabled, false, '前一读取被替换后行按钮恢复')
 
   pending[0].resolve({ ok: true, sample: { id: 'S-A', purpose: 'evaluation', status: 'active',
@@ -3085,7 +3193,7 @@ test('切换对象或范围会说明目标、范围与种子的变化，不静�
   }
   const notice = plugin.__test.scopeChangeNotice(boot, before, after)
   assert.ok(notice.includes('优化对象已从「分析工具」切为「诊断说明与流程」'))
-  assert.ok(notice.includes('修改范围由 1 个可改方面改为 2 个：新增 1 个（diagnose.routing_hints）'))
+  assert.ok(notice.includes('修改范围由 1 个可改方面改为 2 个：新增 1 个（路由与追问顺序）'))
   assert.ok(notice.includes('原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0'))
   assert.equal(plugin.__test.scopeChangeNotice(boot, after, after), '')
 
@@ -3125,26 +3233,26 @@ test('切换对象或范围会说明目标、范围与种子的变化，不静�
   }
   let tree = await runtime.render(hooked.__test.ExplorePanel, props, 4)
   assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'skill')
-  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择资产类别 诊断技能（Skills）'), false)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择资产类别 诊断技能'), false)
   tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
   let text = runtimeText(tree)
   assert.ok(text.includes('诊断说明与流程'))
   assert.ok(text.includes('修改范围由 2 个可改方面改为 0 个：移除 2 个'))
   assert.ok(text.includes('诊断说明与流程'))
-  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择资产类别 工具脚本（Tooling）'), true)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择资产类别 工具脚本'), true)
   tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'tooling')
   assert.ok(runtimeText(tree).includes('优化对象已从「诊断说明与流程」切为「分析工具」'))
-  assert.ok(runtimeText(tree).includes('修改范围由 0 个可改方面改为 1 个：新增 1 个（tooling.source_fetch）'))
+  assert.ok(runtimeText(tree).includes('修改范围由 0 个可改方面改为 1 个：新增 1 个（源码获取工具）'))
   setRuntimeValue(findRuntimeInput(tree, node => node.props['aria-label'] === '初始版本'), '手工初始版本')
   tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
-  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'), true)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择修改范围 路由与追问顺序'), true)
   tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
   assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'skill')
   assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '搜索算法').props.value, 'gepa')
   text = runtimeText(tree)
   assert.ok(text.includes('优化对象已从「分析工具」切为「诊断说明与流程」'))
-  assert.ok(text.includes('修改范围由 1 个可改方面改为 2 个：新增 1 个（diagnose.routing_hints）'))
+  assert.ok(text.includes('修改范围由 1 个可改方面改为 2 个：新增 1 个（路由与追问顺序）'))
   assert.ok(text.includes('原初始版本（种子）已清空'))
   assert.ok(text.includes('本次选择已改变'), '变更说明应出现在对象与范围卡片内')
   assert.ok(text.includes('多改法与不同样本优势'), '搜索算法保持可用，不被范围变更静默清空')
@@ -3180,7 +3288,7 @@ test('切换目标后不支持新对象的算法会改用可用算法并说明',
   assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '搜索算法').props.value, 'gepa')
   assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '运行配方').props.value, 'gepa-default')
   assert.ok(text.includes('优化对象已从「诊断说明与流程」切为「分析工具」'))
-  assert.ok(text.includes('修改范围由 2 个可改方面改为 1 个：新增 1 个（tooling.source_fetch）；移除 2 个（diagnose.routing_hints、diagnose.knowledge_usage）'))
+  assert.ok(text.includes('修改范围由 2 个可改方面改为 1 个：新增 1 个（源码获取工具）；移除 2 个（路由与追问顺序、知识检索策略）'))
   assert.ok(text.includes('原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」'))
 })
 
@@ -3206,7 +3314,7 @@ test('样本预检按当前算法计算角色、可用数量和失效选择', ()
 
   const empty = checkSamples(boot, { loop: 'gepa', samples: { eval: [] } })
   assert.equal(empty.messages.length, 1)
-  assert.ok(empty.messages[0].includes('缺少「评估样本（eval）」'))
+  assert.ok(empty.messages[0].includes('缺少「评估样本」'))
   assert.ok(empty.messages[0].includes('勾选至少一条可用样本'))
   assert.ok(!empty.messages[0].includes('ExperimentSpec'))
 
@@ -3259,7 +3367,7 @@ test('清空样本后立即禁用开始并就地说明，修改草稿会清除�
   const text = runtimeText(tree)
   assert.ok(!text.includes('样本文件暂时不可读'), '草稿改变后旧提交错误不应继续显示')
   assert.ok(text.includes('还不能开始：请先补齐本次实验需要的样本。'))
-  assert.ok(text.includes('缺少「评估样本（eval）」'))
+  assert.ok(text.includes('缺少「评估样本」'))
   assert.ok(text.indexOf('还不能开始：请先补齐本次实验需要的样本。') > text.indexOf('03 搜索与评估'))
   assert.ok(text.indexOf('还不能开始：请先补齐本次实验需要的样本。') < text.indexOf('高级算法设置'),
     '样本错误应靠近样本角色区，而不是只出现在表单底部')
@@ -3312,8 +3420,8 @@ test('切到只接受固定训练角色的算法后样本被移出，旧错误�
   assert.ok(!text.includes('缺少 eval 角色样本'))
   assert.ok(!text.includes('ExperimentSpec 校验失败'))
   assert.ok(text.includes('已从搜索角色移出 1 条不适用于新算法的样本'))
-  assert.ok(text.includes('缺少「训练样本（train）」'))
-  assert.ok(text.includes('缺少「评估样本（eval）」'))
+  assert.ok(text.includes('缺少「训练样本」'))
+  assert.ok(text.includes('缺少「评估样本」'))
   assert.ok(text.includes('当前样本池没有可用于当前算法的样本'))
   assert.ok(text.includes('或改用 GEPA'))
   assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), null)
@@ -3417,31 +3525,31 @@ test('算法对照行从注册表枚举，说明样本角色、停止条件与�
   assert.ok(byId.gepa.when.includes('失败反馈'))
   assert.ok(byId.gepa.how.includes('反思'))
   assert.ok(byId.gepa.stop.includes('population'))
-  assert.equal(byId.gepa.sample, '评估样本（eval）')
+  assert.equal(byId.gepa.sample, '评估样本')
   assert.equal(byId.gepa.multi, '支持联合修改多个已授权文件。')
   assert.deepEqual(byId.gepa.roles, ['eval'])
   assert.equal(byId.gepa.supportsFiles, true)
 
   assert.equal(byId.reapo.kind, '搜索循环')
-  assert.equal(byId.reapo.sample, '训练样本（train）；固定只用 训练样本（train），不接受替换角色')
+  assert.equal(byId.reapo.sample, '训练样本；固定只用 训练样本，不接受替换角色')
   assert.deepEqual(byId.reapo.fixedRoles, ['train'])
   assert.ok(byId.reapo.stop.includes('rounds'))
   assert.equal(byId.reapo.multi, '只支持单文本候选。')
-  assert.equal(byId.rrsi.sample, '训练样本（train）；固定只用 训练样本（train），不接受替换角色')
+  assert.equal(byId.rrsi.sample, '训练样本；固定只用 训练样本，不接受替换角色')
   assert.ok(byId.rrsi.stop.includes('筛查'))
-  assert.equal(byId.skillopt.sample, '训练样本（train） + 开发样本（dev）')
+  assert.equal(byId.skillopt.sample, '训练样本 + 开发样本')
   assert.equal(byId.skillopt.supportsFiles, false)
   assert.ok(byId.skillopt.stop.includes('epochs') && byId.skillopt.stop.includes('max_steps'))
   assert.ok(byId.skillopt.when.includes('开发样本'))
 
   assert.equal(byId.baseline.kind, '对照臂')
-  assert.equal(byId.baseline.sample, '评估样本（eval）')
+  assert.equal(byId.baseline.sample, '评估样本')
   assert.ok(byId.baseline.when.includes('不产生新候选'))
   assert.ok(byId.baseline.stop.includes('所有样本'))
   assert.equal(byId.baseline.supportsFiles, true)
   assert.ok(byId.baseline.multi.includes('不改文件'))
   assert.equal(byId.loo.kind, '审计循环')
-  assert.equal(byId.loo.sample, '审计样本（audit）')
+  assert.equal(byId.loo.sample, '审计样本')
   assert.ok(byId.loo.when.includes('不产生新改法'))
   assert.ok(byId.loo.stop.includes('审计预算'))
   assert.equal(byId.loo.supportsFiles, false)
@@ -3455,7 +3563,7 @@ test('算法对照行从注册表枚举，说明样本角色、停止条件与�
   assert.equal(fallback.how, '注册表里的新循环说明')
   assert.equal(fallback.stop, '按预算上限、目标分数或人工停止。')
   assert.equal(fallback.multi, '只支持单文本候选。')
-  assert.equal(fallback.sample, '评估样本（eval）')
+  assert.equal(fallback.sample, '评估样本')
 })
 
 test('新建实验页默认折叠展示全部算法对照、基线/LOO用途与GEPA示例', async () => {
@@ -3490,7 +3598,7 @@ test('新建实验页默认折叠展示全部算法对照、基线/LOO用途与G
   assert.ok(!guideNode.props.open, '算法对照卡默认折叠，不挤占首屏表单')
   assert.ok(!detailsNodes.some((node) => node.props.open === true), '默认不应展开其他折叠卡')
   const summaryNode = guideNode.props.children.find((child) => child && child.type === 'summary')
-  assert.equal(runtimeText(summaryNode).trim(), '算法对照与 GEPA 示例（含基线、LOO）')
+  assert.equal(runtimeText(summaryNode).trim(), '算法对照与 GEPA 示例（含基线与逐条规则留一审计）')
 
   const text = runtimeText(guideNode)
   assert.ok(text.includes('全部 6 个算法'))
@@ -3520,15 +3628,15 @@ test('新建实验页默认折叠展示全部算法对照、基线/LOO用途与G
   assert.deepEqual(tagsOf('baseline'), [], '当前标记只跟随正在选的搜索算法')
   assert.ok(rowText.baseline.includes('对照臂') && rowText.baseline.includes('可读多文件基线'))
   assert.ok(rowText.gepa.includes('population') && rowText.gepa.includes('支持联合修改多个已授权文件'))
-  assert.ok(rowText.loo.includes('LOO · 逐条规则留一审计') && rowText.loo.includes('审计样本（audit）') && rowText.loo.includes('不改完整文件'))
-  assert.ok(rowText.reapo.includes('固定只用 训练样本（train），不接受替换角色') && rowText.reapo.includes('rounds') && rowText.reapo.includes('只支持单文本候选'))
+  assert.ok(rowText.loo.includes('LOO · 逐条规则留一审计') && rowText.loo.includes('审计样本') && rowText.loo.includes('不改完整文件'))
+  assert.ok(rowText.reapo.includes('固定只用 训练样本，不接受替换角色') && rowText.reapo.includes('rounds') && rowText.reapo.includes('只支持单文本候选'))
   assert.ok(rowText.rrsi.includes('退火预算与信用分配') && rowText.rrsi.includes('筛查'))
-  assert.ok(rowText.skillopt.includes('SkillOpt · 小批反思与验证') && rowText.skillopt.includes('训练样本（train） + 开发样本（dev）') && rowText.skillopt.includes('max_steps'))
+  assert.ok(rowText.skillopt.includes('SkillOpt · 小批反思与验证') && rowText.skillopt.includes('训练样本 + 开发样本') && rowText.skillopt.includes('max_steps'))
 
-  assert.ok(text.includes('当前新建实验表单会单独要求勾选「评估样本（eval）」'))
+  assert.ok(text.includes('当前新建实验表单会单独要求勾选「评估样本」'))
   assert.ok(text.includes('目标分数、各项预算与人工停止控制'))
   assert.ok(text.includes('基线与 LOO：不是普通搜索算法'))
-  assert.ok(text.includes('baseline 和 LOO 不会出现在那里'))
+  assert.ok(text.includes('基线对照（baseline）和逐条规则留一审计（LOO）不会出现在那里'))
   assert.ok(text.includes('不产生新候选') && text.includes('加一条未改动基线对照臂（control）') && text.includes('会增加评估消耗'))
   assert.ok(text.includes('不生成新改法') && text.includes('本页不提供 LOO 的启动入口'))
   assert.ok(text.includes('GEPA 示例：失败反馈怎样留下各有长处的候选'))

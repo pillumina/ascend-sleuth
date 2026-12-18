@@ -70,38 +70,58 @@ window.__ModuleLoader__.load({
     const ROLE_LABEL = {
       train: '训练样本', dev: '开发样本', eval: '评估样本', audit: '审计样本',
     }
+    const PR_STATE_LABEL = {
+      all: '全部', open: '开放中', merged: '已合并', closed: '已关闭',
+      unknown: '状态未知', none: '未关联',
+    }
+    const PR_REVIEW_LABEL = {
+      approved: '已批准', changes_requested: '要求修改', pending: '待审查',
+      commented: '已评论', dismissed: '已驳回', review_required: '等待审查',
+    }
+    function prStateLabel(value) {
+      const key = asText(value)
+      return PR_STATE_LABEL[key] || (key ? '状态未知' : '未关联')
+    }
+    function prDraftLabel(value) {
+      return value === true ? '草稿' : value === false ? '可审查' : '草稿状态未知'
+    }
+    function prReviewLabel(value) {
+      const key = asText(value)
+      const normalized = key.toLowerCase().replace(/[ -]+/g, '_')
+      return PR_REVIEW_LABEL[normalized] || (normalized === 'unknown' ? '未知' : key || '未知')
+    }
     const TARGET_LABEL = {
       skill: '诊断说明与流程', knowledge: '知识条目',
-      tooling: '分析工具', harness: 'Agent 运行环境',
+      tooling: '分析工具', harness: '智能体运行环境',
     }
     const OBJECT_TYPE_LABEL = {
-      diagnosis: '诊断回放（diagnosis）',
-      case: '知识条目（case）',
-      reference: '先验词条（reference）',
-      trace: '工作轨迹（trace）',
+      diagnosis: '诊断回放',
+      case: '知识条目',
+      reference: '先验词条',
+      trace: '工作轨迹',
     }
     // 与 scripts/evolve/object_types.py 的说明保持一致；样本没有目标角色字段，
     // 适用对象只描述这类样本交给哪种评估任务。
     const OBJECT_TYPE_USE = {
       diagnosis: '历史 issue 回放：把现象重新跑一遍诊断。',
-      case: '一条知识沉淀：按 rubric 评来源、完整、具体、去重与可检索。',
-      reference: '一条先验词条：按 rubric 评事实、来源、范围与可复用。',
-      trace: '一条真实工作轨迹：按 rubric 评证据链、步骤与工具使用。',
+      case: '一条知识沉淀：按评分规则检查来源、完整性、具体程度、是否重复和能否检索。',
+      reference: '一条先验词条：按评分规则检查事实、来源、适用范围和能否复用。',
+      trace: '一条真实工作轨迹：按评分规则检查证据链、步骤与工具使用。',
     }
     const SAMPLE_COMMANDS = [
-      { id: 'trace', label: '从诊断 trace', arg: '<trace 文件>',
+      { id: 'trace', label: '从诊断工作轨迹', arg: '<工作轨迹文件>',
         template: function (arg) {
           return 'python scripts/evolve.py sample new --from trace --trace "' + arg + '"'
         } },
-      { id: 'case', label: '从 case 文件', arg: '<case YAML>',
+      { id: 'case', label: '从知识案例文件', arg: '<知识案例 YAML>',
         template: function (arg) {
           return 'python scripts/evolve.py sample new --from postmortem --case "' + arg + '"'
         } },
-      { id: 'issues', label: '从 GitHub issue', arg: '<owner/name>',
+      { id: 'issues', label: '从 GitHub 问题', arg: '<所有者/仓库名>',
         template: function (arg) {
           return 'python scripts/evolve.py sample ingest-issues --repo "' + arg + '"'
         } },
-      { id: 'pilot', label: '从 pilot 任务', arg: '<tasks.json>',
+      { id: 'pilot', label: '从试点任务', arg: '<试点任务文件>',
         template: function (arg) {
           return 'python scripts/evolve.py sample import-pilot --tasks "' + arg + '"'
         } },
@@ -131,6 +151,7 @@ window.__ModuleLoader__.load({
       skillopt: 'SkillOpt · 小批反思与验证',
       baseline: '基线对照 · 只评当前版本',
       loo: 'LOO · 逐条规则留一审计',
+      alphaevolve: 'AlphaEvolve · 按场景保留与选择候选',
     }
     // 新增循环只需在上表加公开名；专属说明缺省时退回注册表描述。
     // stop 只写循环自身的停止条件，本次实验的目标分数、预算与人工停止另行说明。
@@ -177,7 +198,7 @@ window.__ModuleLoader__.load({
       no_rollout: '缺少执行记录', rolled_back: '已回滚', id_collision: '编号重复',
       unknown_stop_reason: '停止原因未记录', no_candidates: '没有候选',
       candidate_without_digest: '候选缺文本摘要', no_dataset: '没有样本记录',
-      missing_model: '模型未记录', missing_tokens: 'tokens 未记录',
+      missing_model: '模型未记录', missing_tokens: '模型用量（Token）未记录',
       missing_actor: '执行者未记录', missing_purpose: '目的未记录',
       missing_source_revision: '起始提交未记录', no_candidate: '没有候选正文',
       not_written: 'Agent 尚未写回',
@@ -185,7 +206,7 @@ window.__ModuleLoader__.load({
     const PHASE_LABEL = { search: '探索实验', validation: '验证实验' }
     const DIRECTION_LABEL = { high: '越高越好', low: '越低越好', pass: '通过/不通过' }
     const CONDITION_GROUP_LABEL = {
-      algorithm: '算法', config: '配置参数', seed: 'Seed', dataset: '数据集',
+      algorithm: '算法', config: '配置参数', seed: '初始随机种子', dataset: '数据集',
       materials: '实验材料', constraints: '约束', evaluation: '评分与判定',
     }
     const COMPARE_SOURCE_LABEL = {
@@ -199,17 +220,139 @@ window.__ModuleLoader__.load({
     }
     const PARETO_METRIC_OPTIONS = [
       ['score', '主读数（分析质量）'],
-      ['baseline_score', 'baseline Score'],
-      ['case_hit', 'Case Hit'],
-      ['root_cause', 'Root Cause'],
-      ['fix', 'Fix'],
-      ['routing', 'Routing'],
-      ['follow_ups', 'Follow-ups'],
-      ['cost.tokens', '诊断 Token'],
+      ['baseline_score', '基线评分（baseline_score）'],
+      ['case_hit', '命中知识案例（case_hit）'],
+      ['root_cause', '根因一致（root_cause）'],
+      ['fix', '修复方向（fix）'],
+      ['routing', '路由正确（routing）'],
+      ['follow_ups', '追问建议（follow_ups）'],
+      ['cost.tokens', '诊断模型用量（cost.tokens）'],
       ['cost.calls', '工具调用'],
       ['cost.ms', '耗时'],
       ['steps', '步骤数'],
     ]
+
+    // 首次进入实验台时先给出这些词的白话解释。原始字段名仍保留在字段或
+    // 代码标识里，不随展示名一起改写，也不参与发送给后端的值。
+    const GLOSSARY = [
+      { term: '候选（candidate）', text: '一份准备评估和比较的改动版本。C0 是起点，C1、C2 等是随后生成的不同版本；候选不等于已经验证通过。' },
+      { term: '提案（Proposal）', text: '把选中的候选、改动和证据整理成固定版本，供人审阅和交付。生成提案不会直接修改代码库，也不等于已经发起合并。' },
+      { term: '配方（recipe）', text: '算法的一组参数和预算预设。算法决定怎样改，配方决定跑多少轮、评估多少次、使用哪些样本。' },
+      { term: '工作轨迹（Trace）', text: '一次任务留下的证据和执行步骤。它能帮助找改进点或挑评估样本；不会自动成为评估样本。' },
+      { term: '基线（baseline）', text: '未改动的当前版本或对照读数。搜索得分只能说明相对表现，不能代替独立验证。' },
+      { term: '评估次数', text: '一个候选在一条样本上跑完算一次。它既不是候选个数，也不是模型用量。' },
+      { term: '评分器（judge）', text: '按固定标准给每条样本打分的人或程序。验证时通常比较基线与候选的 0/1 分。' },
+      { term: '模型用量（Token）', text: '模型读写文本的计量单位，用来限制和比较调用量；不等于实际耗时或费用。' },
+      { term: '合并请求（PR）', text: '提案交付后提交给代码托管平台的合并请求。它的状态、审查和自动检查结果来自平台，未关联时不会推断。' },
+      { term: '帕累托保留（Pareto）', text: '不按一个平均分淘汰所有版本，而是保留各有长处、没有被另一个版本全面压过的候选。' },
+      { term: '逐条规则留一审计（LOO）', text: '逐条比较保留某条规则与去掉该规则的版本，只给审计读数，不生成新的候选改法。它不是普通搜索算法。' },
+      { term: '智能体（Agent）', text: '按指令执行任务的模型会话。这里用它生成候选或提交执行指令，会话状态和对话确认可在实验监控里查看。' },
+      { term: '执行进程（Worker）', text: '算法为生成候选、反思或合并而单独发出的一次执行调用。评估样本另计，不混入执行进程次数。' },
+      { term: '评分规则（rubric）', text: '评分器使用的标准、维度和通过线。它决定怎样给样本打分，不随一次实验的候选改写而变化。' },
+      { term: '初始版本（seed）', text: '搜索开始前未改动的版本 C0；也可以手动指定初始正文。它和随机种子的含义不同。' },
+      { term: '可改方面（Region）', text: '注册表授权的一组可修改内容，例如路由与追问顺序。页面显示中文名称；后端仍用原始编号保存修改范围。' },
+      { term: '样本角色（训练 / 开发 / 评估 / 审计）', text: '样本在这次实验里承担的任务。训练与开发集用于改进和选择，评估集用于搜索评分，审计集只做留一检查；测试与封存样本不进入搜索。' },
+      { term: '配置格式（schema）', text: '配置文件必须符合的结构。页面在字段名后用括号保留原始键名，方便和配置文件或命令行说明对照。' },
+      { term: '自动检查（CI）', text: '代码托管平台在合并请求上自动运行的测试与检查。结果来自平台，和本工作台的独立验证结论分开显示。' },
+      { term: '执行命令（runner）', text: '实际运行候选或评分器的命令。评分策略决定怎样判定，执行命令负责把判定跑出来。' },
+    ]
+
+    // 可改方面的公开名称。后端仍用 id 授权和保存范围；页面用“名称 + 说明”
+    // 呈现，并仅在次级位置显示 id，高级用户需要对照配置时仍能找到它。
+    const REGION_PUBLIC = {
+      'diagnose.routing_hints': {
+        label: '路由与追问顺序',
+        text: '管理分流判断、追问顺序与路由提示；不改诊断阶段、工具或输出格式。',
+      },
+      'diagnose.verification_checklist': {
+        label: '核验与证据检查',
+        text: '管理候选验证与证据核对的先后顺序；不改知识案例内容或输出格式。',
+      },
+      'diagnose.trace_evidence': {
+        label: '工作轨迹与证据保存',
+        text: '说明诊断步骤怎样写工作轨迹、怎样保存证据；不改工作轨迹的记录格式。',
+      },
+      'diagnose.source_usage': {
+        label: '源码访问策略',
+        text: '规定何时读缓存源码、固定哪个版本、搜索哪些路径，以及失败后何时停止；不改知识内容或输出格式。',
+      },
+      'diagnose.knowledge_usage': {
+        label: '知识检索策略',
+        text: '规定先读索引还是全文、找多少候选项、何时查先验词条以及何时停止；不改知识案例或输出格式。',
+      },
+      'knowledge.case_content': {
+        label: '知识案例内容',
+        text: '改单条知识案例的内容和区分能力；要通过评分规则与人工审核。',
+      },
+      'knowledge.reference_content': {
+        label: '先验知识词条',
+        text: '改单条先验知识词条的事实和适用范围；要通过评分规则与人工审核。',
+      },
+      'harness.scheduler': {
+        label: '调度与停止控制',
+        text: '改调度、控制流程、预算与停止条件；风险高，需要运行端到端回归检查。',
+      },
+      'tooling.source_fetch': {
+        label: '源码获取工具',
+        text: '改源码获取工具的缓存、重试、版本解析和失败停止；不改诊断说明里的操作指引。',
+      },
+      'tooling.source_catalog': {
+        label: '源码仓库登记表',
+        text: '维护源码仓库与问题签名的候选登记表；只改数据，不改解析代码。',
+      },
+    }
+
+    const CONFIG_GROUP_LABEL = {
+      schema: '配置格式', deployment: '部署信息', evolution: '演进流程',
+      role: '运行角色', store: '记录存储', pipeline: '流水线预设',
+      pipeline_config: '流水线文件', policy: '默认策略', profiles: '策略变体',
+      sync: '知识同步', mode: '同步方式', name: '名称',
+    }
+
+    // 注册表原文保留在原文件与工具说明里；页面在选择器、对照表和资源页
+    // 统一改用白话。只更新用户可见文本，不改注册表、配方或执行载荷。
+    const PUBLIC_RECIPE_DESCRIPTION = {
+      '候选池 + 反思变异 + Pareto 选择，按目标执行预算停。': '先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。',
+      '只把 seed 在样本上评一遍，不提案、不选新候选。': '只把初始版本在一次样本上评估，不生成提案或新候选。',
+      '优化代理分析训练反馈，改写并评估单个活跃版本。': '优化模型分析训练中的失败反馈，改写当前提示词并重新评估。',
+      '正则化自我改进：退火编辑预算、证据化信用分配、泄漏筛查、噪声带与成本约束的选择。': '逐步收紧改写额度，按证据分配改进方向，检查信息泄漏，并在噪声与成本限制内决定是否保留。',
+      '批次分组反思 + 全量验证集比较，严格高于现任才采纳。': '按训练小批次反思，再用完整开发集比较；只有明确更好的版本才替换当前版本。',
+    }
+
+    const PUBLIC_RECIPE_USE_WHEN = {
+      '只有一组评估样本，想先跑通候选池搜索；不要求 train/dev 划分。': '只有一组评估样本，想先跑通候选池搜索；不要求分开准备训练集和开发集。',
+      '有 train/dev 划分，目标是稳定小步提升，且能接受每轮多次目标执行。': '分别准备训练集和开发集，希望稳定小步提升，并接受每轮进行多次评估。',
+      '需要基线读数，或核对样本与 judge 是否能跑通。': '需要未改动版本的读数，或核对样本与评分器是否能跑通。',
+      '已准备独立训练集，需要由代理决定何时查看证据、评估与回退。': '已准备独立训练集，由优化模型决定何时查看证据、评估与回退。',
+    }
+
+    const PUBLIC_LOOP_DESCRIPTION = {
+      '退火编辑预算 + 证据化信用分配 + 泄漏筛查 + 噪声带与成本约束的选择；只读训练集。': '逐步收紧改写额度，按证据分配改进方向，检查信息泄漏，并在噪声与成本限制内决定是否保留；只读训练集。',
+      '对照组：只评 seed，不提案、不选新候选。': '对照组：只评初始版本，不生成提案或新候选。',
+    }
+
+    function publicText(value, table) {
+      const text = asText(value)
+      return (table && table[text]) || text
+    }
+
+    function recipePublicDescription(recipe) {
+      return publicText(recipe && recipe.description, PUBLIC_RECIPE_DESCRIPTION)
+    }
+
+    function recipePublicUseWhen(recipe) {
+      return publicText(recipe && recipe.use_when, PUBLIC_RECIPE_USE_WHEN)
+    }
+
+    function regionPublic(item) {
+      const source = item || {}
+      const known = REGION_PUBLIC[asText(source.id)]
+      return {
+        label: known ? known.label : (asText(source.id) || '可改方面'),
+        description: known ? known.text : asText(source.description),
+        id: asText(source.id),
+      }
+    }
 
     // 配置项说明：每个可编辑字段都有专属中文说明，不用通用兜底。
     // 键使用 policy 的规范路径；旧配置键由 POLICY_HELP_ALIASES 解析到同一说明。
@@ -388,17 +531,17 @@ window.__ModuleLoader__.load({
         return all.concat((loop && loop.targets) || [])
       }, [])))
       targets.forEach(function (target) {
-        const tip = loopChoiceTip(base, target, '')
-        const choices = searchLoopsForTarget(base, target)
-        choices.forEach(function (loop) {
-          if (!tip || tip.indexOf('（' + loop.id + '）') < 0 || tip.indexOf(asText(loop.description)) < 0) {
+          const tip = loopChoiceTip(base, target, '')
+          const choices = searchLoopsForTarget(base, target)
+          choices.forEach(function (loop) {
+            if (!tip || tip.indexOf('（' + loop.id + '）') < 0 || tip.indexOf(publicText(loop.description, PUBLIC_LOOP_DESCRIPTION)) < 0) {
             missing.push('selector:loop:' + target + ':' + loop.id)
           }
         })
-        searchRecipesForTarget(base, target).forEach(function (recipe) {
-          const recipeTip = recipeChoiceTip(base, target, '', recipe.loop)
-          if (!recipeTip || recipeTip.indexOf('· ' + recipe.id + '：') < 0 || recipeTip.indexOf(asText(recipe.description)) < 0
-            || recipeTip.indexOf(asText(recipe.use_when)) < 0) {
+          searchRecipesForTarget(base, target).forEach(function (recipe) {
+            const recipeTip = recipeChoiceTip(base, target, '', recipe.loop)
+            if (!recipeTip || recipeTip.indexOf('· ' + recipe.id + '：') < 0 || recipeTip.indexOf(recipePublicDescription(recipe)) < 0
+              || recipeTip.indexOf(recipePublicUseWhen(recipe)) < 0) {
             missing.push('selector:recipe:' + target + ':' + recipe.id)
           }
         })
@@ -527,6 +670,12 @@ window.__ModuleLoader__.load({
 .rsi-kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;font-size:12px;line-height:1.5;margin:0}
 .rsi-kv dt{color:var(--rsi-muted)}
 .rsi-kv dd{margin:0;word-break:break-word}
+.rsi-glossary{padding:10px 14px;margin-bottom:12px;background:color-mix(in srgb,var(--rsi-run) 3%,var(--dsw-alias-bg-layer-1,#fff))}
+.rsi-glossary>summary{cursor:pointer;font-size:13px;font-weight:650}
+.rsi-glossary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 22px;margin:10px 0 0}
+.rsi-glossary-grid>div{min-width:0;font-size:12px;line-height:1.55}
+.rsi-glossary-grid dt{font-weight:650}
+.rsi-glossary-grid dd{margin:1px 0 0;color:var(--rsi-muted);word-break:break-word}
 .rsi-banner{border:1px solid color-mix(in srgb,var(--rsi-run) 30%,transparent);background:color-mix(in srgb,var(--rsi-run) 6%,transparent);border-radius:9px;padding:10px 12px;margin:10px 0;font-size:12px;line-height:1.55}
 .rsi-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0}
 .rsi-kpi{border:1px solid var(--rsi-border);border-radius:9px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1,#fff)}
@@ -544,7 +693,7 @@ window.__ModuleLoader__.load({
 .rsi-kpi-warn{color:var(--rsi-warn)}
 .rsi-monitor-note{border-left:3px solid var(--rsi-warn);padding:6px 10px;margin:8px 0;font-size:12px;line-height:1.55;color:var(--rsi-warn);background:color-mix(in srgb,var(--rsi-warn) 5%,transparent);border-radius:0 6px 6px 0}
 .rsi-loading{color:var(--rsi-muted);font-size:12px;padding:14px 0}
-@media(max-width:900px){.rsi-grid{grid-template-columns:minmax(0,1fr)}.rsi-form-grid{grid-template-columns:minmax(0,1fr)}.rsi-span2{grid-column:auto}.rsi-kv{grid-template-columns:112px minmax(0,1fr)}.rsi-monitor-grid{grid-template-columns:minmax(0,1fr)}.rsi-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.rsi-grid{grid-template-columns:minmax(0,1fr)}.rsi-form-grid{grid-template-columns:minmax(0,1fr)}.rsi-span2{grid-column:auto}.rsi-kv{grid-template-columns:112px minmax(0,1fr)}.rsi-monitor-grid{grid-template-columns:minmax(0,1fr)}.rsi-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rsi-glossary-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.rsi-shell{padding:16px 14px 40px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `
@@ -763,6 +912,17 @@ window.__ModuleLoader__.load({
       return MONITOR_STATUS_TONE[asText(value)] || ''
     }
 
+    const MONITOR_STAGE_LABEL = {
+      arm: '执行当前算法臂',
+      eval: '逐样本评估',
+      done: '运行已收尾',
+      unknown: '阶段未记录',
+    }
+
+    function monitorStageLabel(value) {
+      return MONITOR_STAGE_LABEL[asText(value)] || '未登记阶段'
+    }
+
     function monitorDisplayStatus(data) {
       const base = asText(data && data.status) || 'unknown'
       const fixed = ['completed', 'stopped', 'failed', 'paused', 'waiting_approval',
@@ -928,6 +1088,16 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    // 表单默认值是用户看到的标签；原键名放在括号里，方便和配置文件、
+    // 按原文编辑以及工具说明逐项对照。未知字段没有说明，就只显示原键名。
+    function configFieldLabel(key, pathText, loops) {
+      const raw = asText(key)
+      const match = asText(configHelp(pathText, loops)).match(/^是什么：([^。\n]+)/)
+      const fromHelp = match && match[1].length <= 24 ? match[1] : ''
+      const label = fromHelp || CONFIG_GROUP_LABEL[raw] || ''
+      return label ? label + '（' + raw + '）' : raw
+    }
+
     // 选择器直接枚举当前可选算法与配方，解释每个选项而不是只给静态定义。
     function loopChoiceTip(boot, target, currentId) {
       const loops = searchLoopsForTarget(boot, target)
@@ -936,9 +1106,9 @@ window.__ModuleLoader__.load({
         const roles = Array.isArray(loop.roles) ? loop.roles : []
         const fixed = Array.isArray(loop.fixedRoles) ? loop.fixedRoles : []
         return '· ' + (LOOP_PUBLIC_LABEL[loop.id] || loop.id) + '（' + loop.id + '）：'
-          + (asText(loop.description) || LOOP_KIND_LABEL[loop.kind] || '搜索算法')
-          + (roles.length ? '；样本角色 ' + roles.join('、') : '')
-          + (fixed ? '（固定只用 ' + fixed.join('、') + '）' : '')
+          + (publicText(loop.description, PUBLIC_LOOP_DESCRIPTION) || LOOP_KIND_LABEL[loop.kind] || '搜索算法')
+          + (roles.length ? '；样本角色 ' + roles.map(roleLabel).join('、') : '')
+          + (fixed.length ? '（固定只用 ' + fixed.map(roleLabel).join('、') + '）' : '')
           + (loop.supportsFiles ? '；可改完整文件' : '；只改文本片段')
       })
       const current = (loops.find(function (loop) { return loop.id === currentId }) || {}).id
@@ -961,8 +1131,8 @@ window.__ModuleLoader__.load({
         if (Number.isFinite(budget.target_runs)) parts.push('目标执行 ' + String(budget.target_runs) + ' 次')
         if (Number.isFinite(budget.worker_calls)) parts.push('Worker ' + String(budget.worker_calls) + ' 次')
         if (Number.isFinite(budget.tokens)) parts.push('Token ' + String(budget.tokens) + ' 个')
-        return '· ' + recipe.id + '：' + asText(recipe.description)
-          + (asText(recipe.use_when) ? ' 适用：' + asText(recipe.use_when) : '')
+        return '· ' + recipe.id + '：' + recipePublicDescription(recipe)
+          + (asText(recipe.use_when) ? ' 适用：' + recipePublicUseWhen(recipe) : '')
           + (parts.length ? ' 推荐预算：' + parts.join('、') + '。' : '')
       })
       const selected = shown.find(function (recipe) { return recipe.id === currentId })
@@ -1029,7 +1199,7 @@ window.__ModuleLoader__.load({
         const guide = LOOP_GUIDE[loop.id] || {}
         const roles = Array.isArray(loop.roles) ? loop.roles : []
         const fixedRoles = Array.isArray(loop.fixedRoles) ? loop.fixedRoles : []
-        const roleText = function (role) { return ROLE_LABEL[role] ? ROLE_LABEL[role] + '（' + role + '）' : role }
+        const roleText = function (role) { return ROLE_LABEL[role] || role }
         let sample = roles.length ? roles.map(roleText).join(' + ') : '按算法注册表要求'
         if (fixedRoles.length) {
           sample += '；固定只用 ' + fixedRoles.map(roleText).join(' + ') + '，不接受替换角色'
@@ -1039,8 +1209,8 @@ window.__ModuleLoader__.load({
           label: LOOP_PUBLIC_LABEL[loop.id] || loop.id,
           kind: LOOP_KIND_LABEL[loop.kind] || loop.kind || '未记录',
           kindId: loop.kind || '',
-          when: guide.when || asText(loop.description) || '尚无专属说明。',
-          how: guide.how || asText(loop.description) || '按注册表声明的动作执行。',
+          when: guide.when || publicText(loop.description, PUBLIC_LOOP_DESCRIPTION) || '尚无专属说明。',
+          how: guide.how || publicText(loop.description, PUBLIC_LOOP_DESCRIPTION) || '按注册表声明的动作执行。',
           stop: guide.stop || '按预算上限、目标分数或人工停止。',
           sample: sample,
           roles: roles,
@@ -1091,7 +1261,7 @@ window.__ModuleLoader__.load({
           + ' 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。')
       }
       if (dropped && Array.isArray(nextLoop.fixedRoles) && nextLoop.fixedRoles.length) {
-        notes.push('新算法要求 ' + nextLoop.fixedRoles.join('、') + ' 角色，请在对应样本区重新确认。')
+        notes.push('新算法要求 ' + nextLoop.fixedRoles.map(roleLabel).join('、') + ' 角色，请在对应样本区重新确认。')
       }
       return {
         loop: nextValue, recipe: recipe, algorithmKind: 'loop',
@@ -1146,10 +1316,14 @@ window.__ModuleLoader__.load({
       const afterIds = orderedScopeIds(boot, newDraft)
       const added = afterIds.filter(function (id) { return beforeIds.indexOf(id) < 0 })
       const removed = beforeIds.filter(function (id) { return afterIds.indexOf(id) < 0 })
+      const publicName = function (id) {
+        const region = ((boot || {}).regions || []).find(function (item) { return item.id === id })
+        return regionPublic(region || { id: id }).label
+      }
       if (added.length || removed.length) {
         const parts = []
-        if (added.length) parts.push('新增 ' + String(added.length) + ' 个（' + added.join('、') + '）')
-        if (removed.length) parts.push('移除 ' + String(removed.length) + ' 个（' + removed.join('、') + '）')
+        if (added.length) parts.push('新增 ' + String(added.length) + ' 个（' + added.map(publicName).join('、') + '）')
+        if (removed.length) parts.push('移除 ' + String(removed.length) + ' 个（' + removed.map(publicName).join('、') + '）')
         notes.push('修改范围由 ' + String(beforeIds.length) + ' 个可改方面改为 '
           + String(afterIds.length) + ' 个：' + parts.join('；') + '。')
       }
@@ -1260,7 +1434,7 @@ window.__ModuleLoader__.load({
           ? '请在下方「' + item.label + '」样本区勾选至少一条可用样本。'
           : '当前样本池没有可用于当前算法的样本；请先登记并启用适用的样本'
             + (canTryGepa ? '，或改用 GEPA。' : '。')
-        messages.push('缺少「' + item.label + '（' + item.role + '）」：' + hint)
+        messages.push('缺少「' + item.label + '」：' + hint)
       })
       return { roles: roles, missing: missing, invalid: invalid, available: available, messages: messages }
     }
@@ -1501,7 +1675,7 @@ window.__ModuleLoader__.load({
       const files = Object.keys(content.files || {})
       return h('div', { className: 'rsi-candidate-changes' },
         h('div', { className: 'rsi-row' },
-          h('strong', null, 'Candidate ' + (data.candidateId || snapshot.id || '')),
+          h('strong', null, '候选 ' + (data.candidateId || snapshot.id || '')),
           data.arm ? h('span', { className: 'rsi-meta' }, 'arm ' + data.arm) : null,
           data.source && data.source.run_id
             ? h('span', { className: 'rsi-meta' }, 'run ' + data.source.run_id) : null,
@@ -1544,7 +1718,7 @@ window.__ModuleLoader__.load({
               }) : h('pre', { className: 'rsi-pre' }, content.text))
             : null) : null,
         tab === 'evaluation' ? h('div', null,
-          h('p', { className: 'rsi-hint' }, '搜索评分不等于正式 Proposal 验证结果。'),
+          h('p', { className: 'rsi-hint' }, '搜索评分不等于正式提案验证结果。'),
           h('pre', { className: 'rsi-pre' }, JSON.stringify({
             searchScore: data.searchScore === undefined ? null : data.searchScore,
             searchScores: data.searchScores || {},
@@ -1887,11 +2061,11 @@ window.__ModuleLoader__.load({
             onClick: function () { props.onChange([]) },
           }, '清空已选') : null),
         regressionOnly ? h('p', { className: 'rsi-hint' },
-          '回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用带 eval / dev 角色的样本。') : null,
+          '回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用评估样本或开发样本。') : null,
         h('p', { className: 'rsi-hint' },
           props.loop && Array.isArray(props.loop.fixedRoles) && props.loop.fixedRoles.length
-            ? '此算法只从 train 角色取固定训练样本：test、holdout 与 regression 用途不会列在可选项中。'
-            : 'test 和 holdout 用途的样本不会列在搜索可选项中。'),
+            ? '此算法只从训练样本里取固定训练集：测试、封存与回归用途不会列在可选项中。'
+            : '测试和封存用途的样本不会列在搜索可选项中。'),
         h('p', { className: 'rsi-hint' },
           '列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。'),
         h('div', { className: 'rsi-checks', style: { marginTop: '6px' } },
@@ -2034,19 +2208,19 @@ window.__ModuleLoader__.load({
         return h('li', { key: item.eventId },
           h('div', { className: 'rsi-inline' },
             h('strong', null, traceTitle(item)),
-            h('button', { className: 'rsi-btn rsi-btn-sm', onClick: function () { setSelected(item.eventId); setCandidate(null); setTask(null) } }, '查看 candidate')))
+            h('button', { className: 'rsi-btn rsi-btn-sm', onClick: function () { setSelected(item.eventId); setCandidate(null); setTask(null) } }, '查看候选')))
       }))
       return h('section', { 'aria-label': 'candidate' },
         h('button', { className: 'rsi-btn', disabled: busy, onClick: function () { setSelected(''); setCandidate(null); setTask(null) } }, '返回搜索列表'),
         h('h4', null, traceTitle(search)),
-        h('p', { className: 'rsi-hint' }, '算法搜索评分不等于正式 Proposal 验证结果。生成提案会创建 Agent 修改任务。'),
+        h('p', { className: 'rsi-hint' }, '算法搜索评分不等于正式提案验证结果。生成提案会创建 Agent 修改任务。'),
         (search.candidateRows || []).map(function (item) {
           return h('div', { className: 'rsi-card', key: item.run_id + '/' + item.candidate_id },
             h('strong', null, item.candidate_id),
             h('p', { className: 'rsi-meta' }, item.run_id + ' · 搜索评分：' + (item.mean_score === null || item.mean_score === undefined ? '未知' : item.mean_score)),
             h('div', { className: 'rsi-row' },
               h('button', { className: 'rsi-btn rsi-btn-sm', disabled: busy || !item.text_digest, onClick: function () { act('candidate-read', item) } }, '查看修改'),
-              h('button', { className: 'rsi-btn rsi-btn-sm rsi-primary', disabled: busy || !item.text_digest, onClick: function () { act('candidate-proposal', item) } }, '生成 Proposal'),
+              h('button', { className: 'rsi-btn rsi-btn-sm rsi-primary', disabled: busy || !item.text_digest, onClick: function () { act('candidate-proposal', item) } }, '生成提案'),
               (item.linkedProposals || []).map(function (p) { return h('button', { className: 'rsi-btn rsi-btn-sm', key: p.id, onClick: function () { props.onOpenProposal(p.id) } }, '查看已关联提案：' + (p.summary || p.id)) })))
         }),
         candidate ? h('section', { className: 'rsi-card', 'aria-label': 'candidate-diff' },
@@ -2072,9 +2246,9 @@ window.__ModuleLoader__.load({
       }, [props.item.proposalId])
       if (!origin.candidate_id) return h('p', { className: 'rsi-hint' }, origin.kind === 'attribution'
         ? '来源：归因建议，没有关联 candidate。' : '没有关联 candidate；验证输入仍由固定补丁产生。')
-      return h('section', { className: 'rsi-card' }, h('h3', { className: 'rsi-h3' }, 'candidate 来源'),
+      return h('section', { className: 'rsi-card' }, h('h3', { className: 'rsi-h3' }, '候选来源'),
         h('p', null, origin.candidate_id + ' · ' + origin.experiment_id + ' · ' + origin.run_id),
-        h('button', { className: 'rsi-btn', onClick: function () { props.onOpenCandidate(origin) } }, '查看原始搜索 candidate'),
+        h('button', { className: 'rsi-btn', onClick: function () { props.onOpenCandidate(origin) } }, '查看原始搜索候选'),
         data ? h('div', null,
           h('p', { className: 'rsi-hint' }, '算法：' + ((data.algorithm || {}).id || '未知') + ' · 搜索评分：' + (data.searchScore === null || data.searchScore === undefined ? '未知' : data.searchScore) + '。此分数不代表正式验证结果。'),
           data.warning ? h(ErrorBox, { message: data.warning }) : null,
@@ -2091,7 +2265,7 @@ window.__ModuleLoader__.load({
       const rows = loopGuideRows(boot)
       const currentId = asText(props.currentLoop)
       return h('details', { className: 'rsi-card', 'data-guide': 'algorithm-guide' },
-        h('summary', null, '算法对照与 GEPA 示例（含基线、LOO）'),
+        h('summary', null, '算法对照与 GEPA 示例（含基线与逐条规则留一审计）'),
         h('p', { className: 'rsi-hint' },
           '下表从当前算法注册表读取，列出全部 ' + String(rows.length)
           + ' 个算法。搜索算法用于产生新候选；基线对照和 LOO 是只拿读数或审计的辅助循环。'),
@@ -2126,12 +2300,12 @@ window.__ModuleLoader__.load({
                 h('td', null, row.multi))
             })))) : h('p', { className: 'rsi-hint' }, '当前注册表没有可对比的算法。'),
         h('p', { className: 'rsi-hint' },
-          '「所需样本」来自算法注册表。普通搜索还要有评估读数：准备流程接受 eval 或 dev 至少一类；当前新建实验表单会单独要求勾选「评估样本（eval）」，所以 ReAPO 和 RRSI 除训练样本外还要选 eval，SkillOpt 除训练与开发样本外也要选 eval。'),
+          '「所需样本」来自算法注册表。普通搜索还要有评估读数：准备流程接受评估样本或开发样本至少一类；当前新建实验表单会单独要求勾选「评估样本」，所以 ReAPO 和 RRSI 除训练样本外还要选评估样本，SkillOpt 除训练与开发样本外也要选评估样本。'),
         h('p', { className: 'rsi-hint' },
           '表里的停止条件只描述循环自身。本次实验仍受目标分数、各项预算与人工停止控制；评估读数是搜索分，不等于独立正式验证。'),
         h('h4', { className: 'rsi-h4' }, '基线与 LOO：不是普通搜索算法'),
         h('p', { className: 'rsi-text' },
-          '上方「搜索算法」下拉只列出搜索循环，主实验也必须是搜索循环；baseline 和 LOO 不会出现在那里。'),
+          '上方「搜索算法」下拉只列出搜索循环，主实验也必须是搜索循环；基线对照（baseline）和逐条规则留一审计（LOO）不会出现在那里。'),
         h('p', { className: 'rsi-text' },
           '基线对照（baseline）只评当前版本 C0，不产生新候选。在普通搜索的算法设置里勾选「加一条未改动基线对照臂（control）」，会让同一组评估样本也给出未改动版本的读数。它会增加评估消耗。'),
         h('p', { className: 'rsi-text' },
@@ -2148,7 +2322,7 @@ window.__ModuleLoader__.load({
             ' 反思 S1 的反馈，得到改路由提示的候选 C1；反思 S3 的反馈，得到补充根因证据要求的候选 C2。每个候选都在同一组 S1、S2、S3 上重新评估，不能只拿它擅长的样本算分。'),
           h('li', null,
             h('strong', null, '3. 保留各有长处的版本。'),
-            ' 假如 C1 提高了 S1 且其他样本不降，它就成为 S1 上表现最好的保留候选；C2 改善 S3，也同样留下。两个版本各有所长，没有谁能全面替代谁。若某个候选在每条样本上都不比另一个好、且至少一条更差，就被全面压过并淘汰。GEPA 默认保留这些没有被全面压过的 Pareto 候选，而不是只留一个平均分最高的版本。'),
+            ' 假如 C1 提高了 S1 且其他样本不降，它就成为 S1 上表现最好的保留候选；C2 改善 S3，也同样留下。两个版本各有所长，没有谁能全面替代谁。若某个候选在每条样本上都不比另一个好、且至少一条更差，就被全面压过并淘汰。GEPA 默认保留这些没有被全面压过的候选（帕累托保留，Pareto），而不是只留一个平均分最高的版本。'),
           h('li', null,
             h('strong', null, '4. 从还没反思过的保留候选继续。'),
             ' 下一轮挑选一个尚未反思的保留候选，继续看它失败样本上的反馈并生成改法，直到预算用完、所有评估样本达到满分且没有成本退化、候选数达到上限，或没有还可反思的保留候选。')),
@@ -2410,7 +2584,7 @@ window.__ModuleLoader__.load({
             '# 实验运行状态已建立',
             '任务卡中的 arms init 已由实验台执行。不要再次初始化。请从 arms next 开始。',
             '实验开始和普通执行动作已经授权；不要为了开始实验、执行某个 arm 或普通动作再次请求用户确认。',
-            '持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个 Candidate 完成后结束。每次动作前重新读取状态；暂停时禁止执行。结束时调用 arms result 登记结果。',
+            '持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个候选完成后结束。每次动作前重新读取状态；暂停时禁止执行。结束时调用 arms result 登记结果。',
             '长时间执行单个评估动作时可调用 experiment arms heartbeat --state <state> 刷新心跳；该命令不改变实验状态。',
             '多文件候选动作会携带 files（路径到完整文本）；evaluate 按完整快照评测，reflect 必须回写完整 files 映射，不能只回填单文件或差异。',
             '算法自身返回 population、perfect_score、no_unreflected_pareto、worker_calls_budget、tokens_budget 或 budget 时是合法终止：记录停止原因并结束，不要为了消耗剩余预算自动重启。',
@@ -2585,14 +2759,14 @@ window.__ModuleLoader__.load({
       }) || null
       const currentLoop = (boot.loops || []).find(function (item) { return item.id === draft.loop }) || {}
       const loopHint = currentLoop.id
-        ? [asText(currentLoop.description),
+        ? [publicText(currentLoop.description, PUBLIC_LOOP_DESCRIPTION),
           currentLoop.supportsFiles ? '支持多文件联合修改' : '仅支持单文本候选']
           .filter(Boolean).join(' · ')
         : ''
       const recipeHint = selectedRecipe
         ? [
-          selectedRecipe.description ? '用途：' + asText(selectedRecipe.description) : '',
-          selectedRecipe.use_when ? '适用：' + asText(selectedRecipe.use_when) : '',
+          selectedRecipe.description ? '用途：' + recipePublicDescription(selectedRecipe) : '',
+          selectedRecipe.use_when ? '适用：' + recipePublicUseWhen(selectedRecipe) : '',
         ].filter(Boolean).join(' · ')
         : (draft.loop ? '未选择配方；算法注册默认叠加全局策略。' : '')
       const overrides = (draft && draft.override) || {}
@@ -2619,11 +2793,11 @@ window.__ModuleLoader__.load({
       allRegions.forEach(function (item) { regionById[item.id] = item })
       const selectedRegions = orderedScopeIds(boot, draft)
       const scopeCategories = [
-        { id: 'skills', label: '诊断技能（Skills）', hint: '诊断流程、提示词与执行规范',
+        { id: 'skills', label: '诊断技能', hint: '诊断流程、提示词与执行规范',
           rows: allRegions.filter(function (item) { return item.targetKind === 'skill' }) },
-        { id: 'tooling', label: '工具脚本（Tooling）', hint: '当前只登记了源码获取工具与源码目录；不包含全部分析器',
+        { id: 'tooling', label: '工具脚本', hint: '当前登记源码获取工具与源码仓库登记表，不包含全部分析器',
           rows: allRegions.filter(function (item) { return item.targetKind === 'tooling' }) },
-        { id: 'knowledge', label: '知识条目（Knowledge）', hint: '知识 case 与先验知识词条',
+        { id: 'knowledge', label: '知识条目', hint: '知识案例与先验知识词条',
           rows: allRegions.filter(function (item) { return item.targetKind === 'knowledge' }) },
       ]
       function setScope(ids, explicitTarget) {
@@ -2840,19 +3014,20 @@ window.__ModuleLoader__.load({
                           h('p', { className: 'rsi-hint' }, '每个可改方面是一组文件的授权边界；不确定时按上面的资产类别选择即可。'),
                           h('div', { className: 'rsi-checks', role: 'group', 'aria-label': '细分修改范围' },
                             allRegions.map(function (item) {
+                              const publicRegion = regionPublic(item)
                               return h('label', { className: 'rsi-check', key: item.id },
                                 h('input', {
-                                  type: 'checkbox', 'aria-label': '选择修改范围 ' + item.id,
+                                  type: 'checkbox', 'aria-label': '选择修改范围 ' + publicRegion.label,
                                   checked: selectedRegions.includes(item.id),
                                   disabled: Boolean(draft.attribution),
                                   onChange: function (event) { toggleScopeRegion(item.id, event.target.checked) },
                                 }),
-                                h('span', null, h('strong', null, item.id),
-                                  h('span', { className: 'rsi-meta' }, ' · ' + asText(item.description))))
+                                h('span', { title: publicRegion.id }, h('strong', null, publicRegion.label),
+                                  h('span', { className: 'rsi-meta' }, ' · ' + publicRegion.description)))
                             })),
                           h(Field, { label: '额外指定文件或目录',
                             tip: FORM_FIELD_TIPS.scopeInclude,
-                            hint: '每行一个相对仓库路径；必须在已选资产类别与 Region 的授权路径内。' },
+                            hint: '每行一个相对仓库路径；必须在已选资产类别与可改方面的授权路径内。' },
                             h('textarea', { className: 'rsi-input', rows: 3,
                               'aria-label': '额外指定文件或目录',
                               disabled: Boolean(draft.attribution),
@@ -2926,7 +3101,7 @@ window.__ModuleLoader__.load({
                       h('option', { value: '' }, '不指定配方（算法默认 + 全局策略）'),
                       recipes.map(function (item) {
                         return h('option', { key: item.id, value: item.id },
-                          item.id + (item.description ? ' · ' + asText(item.description) : ''))
+                          item.id + (item.description ? ' · ' + recipePublicDescription(item) : ''))
                       }))),
                     changeNotice && changeNotice.kind === 'algorithm'
                       ? h('div', { className: 'rsi-span2' },
@@ -2963,11 +3138,11 @@ window.__ModuleLoader__.load({
                     roles.map(function (role) {
                       return h('div', { className: 'rsi-span2', key: role },
                         h(Field, {
-                          label: roleLabel(role) + '（' + role + '）',
-                      tip: '是什么：本次实验绑定到 ' + role + ' 角色的样本。\n作用：搜索或评估按角色读取样本。\n修改影响：换样本会改变结果的可比性。\n样本角色说明：eval 是搜索中的评估读数；train 用于训练或提出改法；dev 用于检查改法是否真的更好；audit 用于审计规则作用。',
+                          label: roleLabel(role),
+                      tip: '是什么：本次实验绑定到' + roleLabel(role) + '的样本。\n作用：搜索或评估按样本角色读取。\n修改影响：换样本会改变结果的可比性。\n样本角色说明：评估样本提供搜索中的评估读数；训练样本用于训练或提出改法；开发样本用于检查改法是否真的更好；审计样本用于审计规则作用。',
                           hint: role === 'eval'
-                            ? '至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求 train / dev / audit，切算法时请核对。'
-                            : '该算法要求 ' + role + ' 角色样本；具体数量取决于算法与配方。',
+                            ? '至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求训练、开发或审计样本，切算法时请核对。'
+                            : '该算法要求' + roleLabel(role) + '；具体数量取决于算法与配方。',
                         },
                           h(SampleChecks, {
                             items: boot.samples || [], selected: (draft.samples || {})[role] || [],
@@ -3151,14 +3326,14 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '算法说明'),
                   h('p', { className: 'rsi-text' }, (currentLoop.id ? (LOOP_PUBLIC_LABEL[currentLoop.id] || currentLoop.id) + '：' : '')
-                    + (currentLoop.description || '选择算法后显示说明。')),
+                    + (publicText(currentLoop.description, PUBLIC_LOOP_DESCRIPTION) || '选择算法后显示说明。')),
                   h('dl', { className: 'rsi-kv' },
                     h('dt', null, '类型'), h('dd', null, LOOP_KIND_LABEL[currentLoop.kind] || currentLoop.kind || '未记录'),
                     h('dt', null, '样本角色'), h('dd', null, (currentLoop.roles || []).map(roleLabel).join('、') || '未记录'),
                     h('dt', null, '目标对象'), h('dd', null, (currentLoop.targets || []).map(targetLabel).join('、') || '未记录'),
                     h('dt', null, '多文件'), h('dd', null, currentLoop.supportsFiles ? '支持联合修改多个已授权文件' : '只支持单文本候选'))),
                 h('details', { className: 'rsi-card' },
-                  h('summary', null, '第一次用？先弄清这 5 个词'),
+                  h('summary', null, '算法与预算的 5 个常见问题'),
                   h('dl', { className: 'rsi-kv' },
                     h('dt', null, '算法'), h('dd', null, '候选改法怎么产生、怎么保留。默认 GEPA 会在失败样本上反思，产生多个改法，优先保留在不同样本上各有长处的版本。'),
                     h('dt', null, '配方'), h('dd', null, '给某个算法预装的一套参数和预算，例如 gepa-default。算法决定怎么改，配方决定这次用多少轮、多少次评估。不知道选哪个就保持默认。'),
@@ -3300,14 +3475,14 @@ window.__ModuleLoader__.load({
           : (sameAsDefault ? '默认值：' : '默认：') + formatValue(defaultValue)
         if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
           return h('details', { className: 'rsi-fold', key: pathText, open: path.length < 2 },
-            h('summary', null, key, h(Tip, { text: configHelp(pathText, props.loops) })),
+            h('summary', null, configFieldLabel(key, pathText, props.loops), h(Tip, { text: configHelp(pathText, props.loops) })),
             h(ConfigFields, {
               node: value, path: path, defaults: props.defaults, loops: props.loops,
               onChange: props.onChange, root: props.root,
             }))
         }
         return h('div', { className: 'rsi-field', key: pathText },
-          h('span', { className: 'rsi-label' }, key, h(Tip, { text: configHelp(pathText, props.loops) })),
+          h('span', { className: 'rsi-label' }, configFieldLabel(key, pathText, props.loops), h(Tip, { text: configHelp(pathText, props.loops) })),
           h(ConfigValue, {
             value: value, path: path,
             onChange: function (next) { props.onChange(setDeep(props.root, path, next)) },
@@ -3972,7 +4147,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'rsi-meta' }, ' ' + String(item.versionCount || 0) + ' 个版本'))),
           h('div', { className: 'rsi-meta' }, item.proposalId + ' · ' + (item.headline || '未记录改动')),
           item.problem ? h('div', { className: 'rsi-hint' }, '问题：' + item.problem) : null,
-          (item.deliveries || []).map(function (p) { return h('a', { key: p.url, className: 'rsi-tag', href: p.url, target: '_blank', rel: 'noreferrer', onClick: function (e) { e.stopPropagation() } }, 'PR #' + p.number + ' · ' + (p.state || 'unknown')) }),
+          (item.deliveries || []).map(function (p) { return h('a', { key: p.url, className: 'rsi-tag', href: p.url, target: '_blank', rel: 'noreferrer', onClick: function (e) { e.stopPropagation() } }, '合并请求 PR · #' + p.number + ' · ' + prStateLabel(p.state)) }),
           h('div', { className: 'rsi-meta' },
             '目标：' + dash(item.target) + ' · 区域：' + dash(item.component)
             + ' · 最近记录：' + formatAt(item.at))),
@@ -4100,10 +4275,10 @@ window.__ModuleLoader__.load({
           return h('article', { key: item.url, className: 'rsi-fold' },
             h('div', { className: 'rsi-row' },
               h('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, (item.title || 'PR') + ' #' + item.number),
-              h(Pill, null, { open: 'Open', merged: 'Merged', closed: 'Closed', unknown: 'Unknown' }[item.state] || 'Unknown'),
-              h('span', null, item.draft === true ? 'Draft' : item.draft === false ? 'Ready for Review' : 'Draft 状态未知'),
+              h(Pill, null, prStateLabel(item.state)),
+              h('span', null, prDraftLabel(item.draft)),
               h('button', { className: 'rsi-btn', disabled: busy, onClick: function () { refresh(item.pr_key) } }, '刷新此 PR')),
-            h('p', { className: 'rsi-meta' }, 'Review：' + (item.review || '未知') + ' · CI：' + ({ success: '通过', failure: '失败', pending: '进行中', none: '无检查' }[item.ci] || '未知')),
+            h('p', { className: 'rsi-meta' }, '审查状态（Review）：' + prReviewLabel(item.review) + ' · 自动检查（CI）：' + ({ success: '通过', failure: '失败', pending: '进行中', none: '无检查' }[item.ci] || '未知')),
             h('p', { className: 'rsi-hint' }, validation),
             capabilityHint ? h('p', { className: 'rsi-hint' }, capabilityHint) : null,
             item.last_error ? h(ErrorBox, { message: '查询失败：' + (item.last_error.message || item.last_error.code) + '；最后成功查询：' + formatAt(item.last_success_at) }) : null,
@@ -4112,10 +4287,10 @@ window.__ModuleLoader__.load({
               h('p', null, '目标：' + item.repo + ' → ' + (item.target_branch || '分支未知')),
               h('p', null, '合入冲突：' + (item.conflict === true ? '存在' : item.conflict === false ? '无' : '未知')),
               h('p', { className: 'rsi-meta' }, '最近查询：' + formatAt(item.attempted_at || item.checked_at) + ' · 最后成功：' + formatAt(item.last_success_at)),
-              h('p', { className: 'rsi-meta' }, 'Head：' + (item.head_sha || '未知') + '\nBase：' + (item.base_sha || '未知')),
-              h('p', null, '修改与 Proposal：' + (item.match === true ? '一致' : item.match === false ? '已变化，需要重新验证' : '尚未确认')),
+              h('p', { className: 'rsi-meta' }, '最新提交（Head）：' + (item.head_sha || '未知') + '\n基线提交（Base）：' + (item.base_sha || '未知')),
+              h('p', null, '修改与提案：' + (item.match === true ? '一致' : item.match === false ? '已变化，需要重新验证' : '尚未确认')),
               (item.references || []).filter(function (r) { return r.kind === 'proposal' }).map(function (r) {
-                return h('button', { className: 'rsi-btn', key: r.store + r.id, onClick: function () { if (props.onOpenProposal) props.onOpenProposal(r.id) } }, '查看 Proposal：' + r.id)
+                return h('button', { className: 'rsi-btn', key: r.store + r.id, onClick: function () { if (props.onOpenProposal) props.onOpenProposal(r.id) } }, '查看提案：' + r.id)
               })))
         }))
     }
@@ -4219,14 +4394,14 @@ window.__ModuleLoader__.load({
       if (!item) return h(Empty, { text: '先在上面的提案列表里选一条。' })
       const records = item.records || []
       const source = item.source || {}
-      const sourceText = source.kind === 'algorithm' ? 'candidate（见 candidate 来源）' : Object.keys(source).filter(function (key) { return source[key] })
+      const sourceText = source.kind === 'algorithm' ? '候选取自候选来源' : Object.keys(source).filter(function (key) { return source[key] })
         .map(function (key) { return key + '=' + source[key] }).join(' · ')
       const attribution = item.workbench && item.workbench.attribution
       const missing = []
-      if (!item.summary) missing.push('Summary')
+      if (!item.summary) missing.push('摘要')
       if (!item.target) missing.push('目标对象')
       if (!item.component) missing.push('改动区域')
-      if (!item.decision) missing.push('Decision')
+      if (!item.decision) missing.push('判定结果')
       if (!records.length) missing.push('尚未实验验证')
       const latest = (item.versions || []).slice(-1)[0] || {}
       if (latest.legacy) missing.push('历史记录缺少已核验补丁，不能直接验证或交付')
@@ -4237,7 +4412,7 @@ window.__ModuleLoader__.load({
         h('h3', { className: 'rsi-h3' }, '提案详情'),
         h('dl', { className: 'rsi-kv' },
           h('dt', null, '提案编号'), h('dd', null, item.proposalId),
-          h('dt', null, 'Summary'), h('dd', null, dash(item.summary)),
+          h('dt', null, '摘要'), h('dd', null, dash(item.summary)),
           h('dt', null, '预期'), h('dd', null, dash(item.expected || latest.expected)),
           h('dt', null, '风险'), h('dd', null, dash(item.risk || latest.risk)),
           h('dt', null, '回滚'), h('dd', null, dash(item.rollback || latest.rollback)),
@@ -4245,7 +4420,7 @@ window.__ModuleLoader__.load({
             ? h('dt', null, '假设') : null,
           (item.hypothesis || latest.hypothesis)
             ? h('dd', null, item.hypothesis || latest.hypothesis) : null,
-          h('dt', null, 'Decision'), h('dd', null, decisionLabel(item.decision)),
+          h('dt', null, '判定结果'), h('dd', null, decisionLabel(item.decision)),
           h('dt', null, '目标对象'), h('dd', null, dash(item.target)),
           h('dt', null, '改动区域'), h('dd', null, dash(item.component)),
           h('dt', null, '状态'), h('dd', null, statusLabel(item.status)),
@@ -4501,10 +4676,10 @@ window.__ModuleLoader__.load({
       if (mode === 'list') {
         body = h('div', { className: 'rsi-card' },
           h('h3', { className: 'rsi-h3' }, '提案一览'),
-          h('p', { className: 'rsi-hint' }, '名称取 Summary 第一行；点开看记录里的真实版本，不按时间编造父子关系。'),
+          h('p', { className: 'rsi-hint' }, '名称取摘要第一行；点开看记录里的真实版本，不按时间编造父子关系。'),
           h('div', { className: 'rsi-row' },
             h('label', null, 'PR 状态 ', h('select', { className: 'rsi-select', value: prFilter, onChange: function (e) { setPrFilter(e.target.value) } },
-              [['all', '全部'], ['open', 'Open'], ['merged', 'Merged'], ['closed', 'Closed'], ['unknown', 'Unknown'], ['none', '未关联']].map(function (v) { return h('option', { key: v[0], value: v[0] }, v[1]) }))),
+              ['all', 'open', 'merged', 'closed', 'unknown', 'none'].map(function (value) { return h('option', { key: value, value: value }, prStateLabel(value)) }))),
             h('button', { className: 'rsi-btn', disabled: busy === 'prs', onClick: function () {
               setBusy('prs'); setError('')
               props.prep('proposal-prs', { refresh: true }).then(function (data) {
@@ -4616,7 +4791,7 @@ window.__ModuleLoader__.load({
                       planId: batchDelivery.plan.id, confirmation: batchDelivery.confirmation },
                     function (data) { setNotice('已创建 PR：' + data.url
                       + (data.warning ? '。' + data.warning : '')); setBatchDelivery(null) })
-                  } }, '确认创建 Draft PR')) : null) : null) : null)
+                  } }, '确认创建草稿合并请求（Draft PR）')) : null) : null) : null)
       } else if (mode === 'compare') {
         const comparePanel = compareWith === 'baseline'
           ? h('div', null,
@@ -4743,9 +4918,9 @@ window.__ModuleLoader__.load({
                 h('div', null, '修改范围：' + selectedCandidate.search.component),
                 h('p', { className: 'rsi-hint' }, '根据候选自动带入；生成任务时会核对原始正文与哈希。搜索评分不代表正式验证通过。')) : null) : null,
             h('div', { className: 'rsi-form-grid' },
-              h(Field, { label: 'Proposal 名称', hint: generationSource === 'candidate' ? '可选；留空时按候选自动命名。' : generationSource === 'proposal' ? '可选；留空时沿用父提案名称。' : '名称只用于识别；修改内容变化会生成新提案编号。' },
+              h(Field, { label: '提案名称', hint: generationSource === 'candidate' ? '可选；留空时按候选自动命名。' : generationSource === 'proposal' ? '可选；留空时沿用父提案名称。' : '名称只用于识别；修改内容变化会生成新提案编号。' },
                 h('input', {
-                  className: 'rsi-input', value: form.name, 'aria-label': 'Proposal 名称',
+                  className: 'rsi-input', value: form.name, 'aria-label': '提案名称',
                   onChange: function (event) { setForm(function (current) { return Object.assign({}, current, { name: event.target.value }) }) },
                 })),
               generationSource === 'manual' ? h(Field, { label: '目标对象' },
@@ -4763,7 +4938,7 @@ window.__ModuleLoader__.load({
                   (props.boot && props.boot.regions || []).filter(function (item) {
                     return item.targetKind === form.target
                   }).map(function (item) {
-                    return h('option', { key: item.id, value: item.id }, item.id + ' · ' + item.description)
+                    return h('option', { key: item.id, value: item.id }, regionPublic(item).label + ' · ' + regionPublic(item).description)
                   }))) : null,
               generationSource === 'manual' ? h(Field, { label: '关联归因结果', hint: attributionHint(attributionResults, form.attributionId) },
                 h('select', {
@@ -5198,7 +5373,7 @@ window.__ModuleLoader__.load({
             h('strong', null, item.title || item.eventId),
             h('div', { className: 'rsi-hint' }, (item.reasons || []).join('；')))
         }))) : null,
-        h('p', { className: 'rsi-hint' }, '前沿不表示显著、accept 或可以交付，也不改变原 Decision。'))
+        h('p', { className: 'rsi-hint' }, '前沿不表示效果显著、已经接受或可以交付，也不改变原判定结果。'))
     }
 
     function CandidateMatrix(props) {
@@ -5396,8 +5571,8 @@ window.__ModuleLoader__.load({
                 ? '摘要一致；以下只是文件预览。' : ('无法打开原文：' + (judgePreview.reason || judgePreview.status))),
               judgePreview.text ? h('pre', { className: 'rsi-pre' }, judgePreview.text) : null) : null),
           h('div', { className: 'rsi-card' },
-            h('h4', { className: 'rsi-h4' }, 'Proposal 语义与来源'),
-            h('p', null, 'Summary：' + dash(proposal.summary)),
+            h('h4', { className: 'rsi-h4' }, '提案语义与来源'),
+            h('p', null, '摘要：' + dash(proposal.summary)),
             h('p', null, '预期：' + dash(proposal.expected)),
             h('p', null, '风险：' + dash(proposal.risk)),
             h('p', null, '回滚：' + dash(proposal.rollback)),
@@ -5409,7 +5584,7 @@ window.__ModuleLoader__.load({
             proposal.source && proposal.source.candidate_id
               ? h('button', { className: 'rsi-btn rsi-btn-sm', type: 'button',
                 onClick: function () { if (props.onOpenCandidate) props.onOpenCandidate(proposal.source) } },
-                '查看原始 candidate') : null,
+                '查看原始候选') : null,
             delivery ? h('p', { className: 'rsi-hint' }, '交付：' + dash(delivery.repo)
               + ' #' + dash(delivery.number)
               + (delivery.url ? ' · ' + delivery.url : '')) : null),
@@ -5823,7 +5998,7 @@ window.__ModuleLoader__.load({
                 : h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '实验记录'),
                   h('p', { className: 'rsi-hint' },
-                    '按 eventId 定位一次结果；同一实验重跑会显示为不同记录。探索与验证记录可筛选，运行中记录不进入结果比较。'),
+                    '按记录编号（eventId）定位一次结果；同一实验重跑会显示为不同记录。探索与验证记录可筛选，运行中记录不进入结果比较。'),
                   h(ValidationRecordList, {
                     records: records, filter: recordFilter,
                     onFilter: setRecordFilter, selectedEventId: selectedEventId,
@@ -5884,7 +6059,7 @@ window.__ModuleLoader__.load({
                 : h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '选择可比实验与两个指标'),
                   h('p', { className: 'rsi-hint' },
-                    '最多选择 20 条正式验证记录；搜索记录、exploratory=true 和缺关键条件的记录会显示排除原因。'),
+                    '最多选择 20 条正式验证记录；搜索记录、探索性记录和缺关键条件的记录会显示排除原因。'),
                   h('div', { className: 'rsi-form-grid' },
                     h(Field, { label: 'X 指标' }, h('select', {
                       className: 'rsi-select', value: paretoMetrics[0], 'aria-label': 'X 指标',
@@ -5919,7 +6094,7 @@ window.__ModuleLoader__.load({
                         })),
                         h('td', null, item.title || item.eventId,
                           h('div', { className: 'rsi-meta' }, item.eventId + ' · ' + phaseLabel(item.phase)
-                            + (item.exploratory ? ' · exploratory=true' : ''))),
+                            + (item.exploratory ? ' · 探索性记录' : ''))),
                         h('td', { className: 'rsi-hint' }, eligible ? '可进入检查'
                           : (item.phase !== 'validation' ? '非正式验证，不能进入前沿'
                             : '探索性验证，不能进入前沿')))
@@ -5945,10 +6120,10 @@ window.__ModuleLoader__.load({
               h('div', { className: 'rsi-card' },
                 h('h3', { className: 'rsi-h3' }, '验证设置'),
                 h('div', { className: 'rsi-form-grid' },
-                  h(Field, { label: '选择已有 Proposal', tip: VALIDATION_FIELD_TIPS.proposalId },
+                  h(Field, { label: '选择已有提案', tip: VALIDATION_FIELD_TIPS.proposalId },
                     h('select', {
                       className: 'rsi-select', value: proposalId,
-                      'aria-label': '选择已有 Proposal',
+                      'aria-label': '选择已有提案',
                       onChange: function (event) { setProposalId(event.target.value); setProposalEventId(''); setGenerated(null) },
                     }, h('option', { value: '' }, '请选择'),
                       proposals.map(function (item) {
@@ -5969,7 +6144,7 @@ window.__ModuleLoader__.load({
                     h(Field, {
                       label: '评估样本',
                       tip: VALIDATION_FIELD_TIPS.samples,
-                      hint: '只列 purpose=evaluation 的样本；test/holdout 不进入验证。',
+                      hint: '只列用途为“评估”的样本；测试与封存样本不进入验证。',
                     },
                       h(SampleChecks, {
                         items: evaluationSamples, selected: samples,
@@ -5986,18 +6161,18 @@ window.__ModuleLoader__.load({
                       }))
                     })
                   ),
-                  h(Field, { label: 'judge 文件', tip: VALIDATION_FIELD_TIPS.judge, hint: '可留空，由 Agent 在会话里生成。' },
+                  h(Field, { label: '独立评分文件（评分器 judge）', tip: VALIDATION_FIELD_TIPS.judge, hint: '可留空，由 Agent 在会话里生成。' },
                     h('input', { className: 'rsi-input', value: judge, onChange: function (event) { setJudge(event.target.value) }, placeholder: '可留空' })),
                   h(Field, { label: '输出目录', tip: VALIDATION_FIELD_TIPS.output },
                     h('input', { className: 'rsi-input', value: output, onChange: function (event) { setOutput(event.target.value) }, placeholder: '可留空，默认执行包内 flow/ ' })),
-                  h(Field, { label: '执行包 id', tip: VALIDATION_FIELD_TIPS.packageId, hint: '留空时按提案编号生成。' },
+                  h(Field, { label: '执行包编号', tip: VALIDATION_FIELD_TIPS.packageId, hint: '留空时按提案编号生成。' },
                     h('input', {
-                      className: 'rsi-input', value: packageId, 'aria-label': '执行包 id',
+                      className: 'rsi-input', value: packageId, 'aria-label': '执行包编号',
                       onChange: function (event) { setPackageId(event.target.value) }, placeholder: '可留空',
                     })),
-                  h(Field, { label: 'runner', tip: VALIDATION_FIELD_TIPS.runner },
+                  h(Field, { label: '执行命令（runner）', tip: VALIDATION_FIELD_TIPS.runner },
                     h('input', { className: 'rsi-input', value: runner, onChange: function (event) { setRunner(event.target.value) }, placeholder: '可留空，由 Agent 填' })),
-                  h(Field, { label: '策略文件', tip: VALIDATION_FIELD_TIPS.policy },
+                  h(Field, { label: '评分策略文件', tip: VALIDATION_FIELD_TIPS.policy },
                     h('input', { className: 'rsi-input', value: policy, onChange: function (event) { setPolicy(event.target.value) }, placeholder: '可留空，用仓库默认' }))),
                 error ? h(ErrorBox, { message: error }) : null,
                 notice ? h(Notice, { text: notice }) : null,
@@ -6026,10 +6201,10 @@ window.__ModuleLoader__.load({
               h('div', { className: 'rsi-card' },
                 h('h3', { className: 'rsi-h3' }, '约束'),
                 h('ul', { className: 'rsi-list' },
-                  h('li', null, '只接受 purpose=evaluation 的样本。'),
+                  h('li', null, '只接受用途为“评估”的样本。'),
                   h('li', null, '不配置随机种子或搜索算法；这些属于探索阶段。'),
-                  h('li', null, '不生成新 Proposal；验证只产出结果。'),
-                  h('li', null, 'judge 必须能追溯，且给每条样本 baseline/candidate 的 0/1 分。')))))))
+                  h('li', null, '不生成新提案；验证只产出结果。'),
+                  h('li', null, '评分器（judge）必须能追溯，且给每条样本的基线与候选版本分别打 0/1 分。')))))))
     }
 
     // ---- 资源管理 --------------------------------------------------------------
@@ -6129,7 +6304,7 @@ window.__ModuleLoader__.load({
                     item.id + (item.title ? ' · ' + item.title : ''))),
                   h('td', null, purposeLabel(item.purpose)),
                   h('td', null, statusLabel(item.status)),
-                  h('td', null, item.sourceKind === 'core' ? '仓库 core' : item.sourceKind === 'runtime' ? '运行时库' : '未记录'))
+                  h('td', null, item.sourceKind === 'core' ? '仓库内置' : item.sourceKind === 'runtime' ? '运行时库' : '未记录'))
               }))),
             h(Paginator, { page: samplePager.page, pages: samplePager.pages, total: samplePager.total, setPage: samplePager.setPage }))
             : h(Empty, { text: '还没有样本。' }),
@@ -6148,7 +6323,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'rsi-card' },
           h('h3', { className: 'rsi-h3' }, '接入算法'),
           h(Field, { label: '算法名称、论文或仓库',
-            hint: '可填算法名、论文链接或参考实现；任务卡会按 skills/integrate-algorithm 的流程生成。' },
+            hint: '可填算法名、论文链接或参考实现；任务卡会按仓库的算法接入说明（skills/integrate-algorithm）生成。' },
             h('input', {
               className: 'rsi-input', value: algorithm, 'aria-label': '接入算法',
               placeholder: '例如 GEPA / https://arxiv.org/abs/…',
@@ -6160,11 +6335,11 @@ window.__ModuleLoader__.load({
             h('button', { className: 'rsi-btn', type: 'button',
               onClick: function () { setNotice(copyText(algorithmTask(algorithm)) ? '算法接入任务已复制。' : '复制失败；请填完参数后重试。') } }, '复制任务')),
           h('p', { className: 'rsi-hint' },
-            '接入由 Agent 按 skills/integrate-algorithm 执行：改循环模块与注册表、写 recipe、过测试；登记后算法自动出现在新建实验的下拉里。')),
+            '接入由 Agent 按 skills/integrate-algorithm 执行：改循环模块与注册表、写配方、过测试；登记后算法自动出现在新建实验的下拉里。')),
         notice ? h('p', { className: 'rsi-notice ok' }, notice) : null,
         h('div', { className: 'rsi-card' },
           h('h3', { className: 'rsi-h3' }, '算法'),
-          h('p', { className: 'rsi-hint' }, '来自 loops 注册表、recipe 与提案策略；页面只读。'),
+          h('p', { className: 'rsi-hint' }, '来自循环注册表、配方与提案策略；页面只读。'),
           h('table', { className: 'rsi-table' },
             h('thead', null, h('tr', null,
               h('th', { scope: 'col' }, '算法'),
@@ -6176,19 +6351,21 @@ window.__ModuleLoader__.load({
                 return recipe.loop === item.id
               })
               return h('tr', { key: 'loop-' + item.id },
-                h('td', null, item.id),
+                h('td', null, h('strong', null, LOOP_PUBLIC_LABEL[item.id] || item.id),
+                  h('div', { className: 'rsi-meta' }, h('code', null, item.id))),
                 h('td', null, LOOP_KIND_LABEL[item.kind] || item.kind),
                 h('td', null, (item.roles || []).map(roleLabel).join('、') || '未记录'),
-                h('td', null, h('div', null, item.description || '未记录'),
+                h('td', null, h('div', null, publicText(item.description, PUBLIC_LOOP_DESCRIPTION) || '未记录'),
                   h('div', { className: 'rsi-meta' },
                     loopRecipes.length
                       ? '配方：' + loopRecipes.map(function (recipe) {
-                        return recipe.id + (recipe.description ? '（' + asText(recipe.description) + '）' : '')
+                        return recipe.id + (recipe.description ? '（' + recipePublicDescription(recipe) + '）' : '')
                       }).join('；')
                       : '当前没有配方，使用算法默认参数。')))
             }).concat((boot.proposalPolicies || []).map(function (item) {
               return h('tr', { key: 'policy-' + item.id },
-                h('td', null, item.id + '（提案策略）'),
+                h('td', null, h('strong', null, LOOP_PUBLIC_LABEL[item.id] || item.id),
+                  h('div', { className: 'rsi-meta' }, h('code', null, item.id), ' · 提案策略')),
                 h('td', null, '非原生策略'),
                 h('td', null, '场景候选'),
                 h('td', null, item.description || '按场景文件选择提案'))
@@ -6475,7 +6652,7 @@ window.__ModuleLoader__.load({
                 data ? h('span', { className: 'rsi-pill ' + monitorStatusTone(shownStatus) },
                   monitorStatusLabel(shownStatus)) : null),
               data ? h('p', { className: 'rsi-sub' },
-                (data.loop || '算法未记录') + ' · ' + (data.automationMode === 'assisted' ? '半自动执行'
+                (data.loop ? loopLabel(data.loop) : '算法未记录') + ' · ' + (data.automationMode === 'assisted' ? '半自动执行'
                   : data.automationMode === 'manual' ? '人工执行' : asText(data.automationMode))
                 + ' · ' + (data.agentSessionId ? 'Agent 会话 ' + shortId(data.agentSessionId, 12) : '尚未关联会话')
                 + ' · 最近更新 ' + (data.updatedAt ? formatAge(data.secondsSinceUpdate) : '未记录')) : null),
@@ -6520,12 +6697,12 @@ window.__ModuleLoader__.load({
           h('div', { className: 'rsi-card' },
             h('div', { className: 'rsi-row' },
               h('span', { className: 'rsi-meta' }, '当前阶段'),
-              h('strong', null, actionText || (data.stage || '未记录')),
+              h('strong', null, actionText || monitorStageLabel(data.stage)),
               action && action.candidateId ? h('span', { className: 'rsi-meta' }, '候选 ' + action.candidateId) : null,
               action && action.sampleId ? h('span', { className: 'rsi-meta' }, '样本 ' + action.sampleId) : null,
               data.waitingApproval ? h('span', { className: 'rsi-pill warn' }, '等待对话确认') : null),
             action && action.kind === 'evaluate' ? h('p', { className: 'rsi-hint' },
-              '正在评估 Candidate ' + dash(action.candidateId)
+              '正在评估候选 ' + dash(action.candidateId)
               + (currentCandidate && currentCandidate.total
                 ? ' · 当前样本 ' + String(Math.min((currentCandidate.evaluated || 0) + 1, currentCandidate.total))
                   + ' / ' + String(currentCandidate.total)
@@ -6558,7 +6735,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'rsi-kpi-sub' }, '实际执行的评估调用；包含各臂复评')))),
           h('div', { className: 'rsi-monitor-grid' },
             h('div', { className: 'rsi-card' },
-              h('h3', { className: 'rsi-h3' }, 'Candidate Tree'),
+              h('h3', { className: 'rsi-h3' }, '候选关系'),
               h('p', { className: 'rsi-hint' }, '父子关系只取记录里的真实 parent；没有记录的节点不会被推断。'),
               tree.roots.length
                 ? h('ul', { className: 'rsi-tree', style: { borderLeft: '0', paddingLeft: '0' } },
@@ -6692,6 +6869,17 @@ window.__ModuleLoader__.load({
         }
         return outer && Object.prototype.hasOwnProperty.call(outer, 'value') ? outer.value : outer
       }
+    }
+
+    // 放在主导航之后、任何页面内容之前，切换标签后仍能回来查同一个词。
+    function Glossary() {
+      return h('details', {
+        className: 'rsi-card rsi-glossary', 'data-rsi-glossary': 'true', open: true,
+      },
+        h('summary', null, '常用术语：第一次使用先看这里'),
+        h('dl', { className: 'rsi-glossary-grid' }, GLOSSARY.map(function (entry) {
+          return h('div', { key: entry.term }, h('dt', null, entry.term), h('dd', null, entry.text))
+        })))
     }
 
     function Page(props) {
@@ -6972,6 +7160,7 @@ window.__ModuleLoader__.load({
             },
           }, item.label)
         })),
+        h(Glossary),
         experimentTabs.includes(tab)
           ? h('nav', { className: 'rsi-row rsi-expnav', 'aria-label': '实验操作' },
             experimentNavigation.map(function (item) {
@@ -7081,6 +7270,13 @@ window.__ModuleLoader__.load({
       formatTokens, formatDuration, formatAge, budgetSeconds, monitorStatusLabel, monitorStatusTone,
       monitorDisplayStatus, monitorEventLabel, monitorEventText, mergeMonitorEvents,
       mergeMonitorEvaluations, buildCandidateTree, candidateKey, candidateStatusLabel,
+      MONITOR_STAGE_LABEL, monitorStageLabel,
+      GLOSSARY, Glossary, REGION_PUBLIC, regionPublic,
+      CONFIG_GROUP_LABEL, configFieldLabel,
+      PUBLIC_RECIPE_DESCRIPTION, PUBLIC_RECIPE_USE_WHEN, PUBLIC_LOOP_DESCRIPTION,
+      recipePublicDescription, recipePublicUseWhen, publicText,
+      PR_STATE_LABEL, PR_REVIEW_LABEL, prStateLabel, prDraftLabel, prReviewLabel,
+      LOOP_PUBLIC_LABEL, TARGET_LABEL, OBJECT_TYPE_LABEL, OBJECT_TYPE_USE,
       configHelp, configLeafPaths, configHelpCoverage, loopChoiceTip, recipeChoiceTip,
       CONFIG_HELP, POLICY_HELP_ALIASES, VALIDATION_FIELD_TIPS, FORM_FIELD_TIPS,
       configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, sampleDraftCheck, diffRows,
