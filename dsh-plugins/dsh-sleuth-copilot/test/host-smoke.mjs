@@ -25,6 +25,16 @@ function placeFixtureDir(src, dst) {
     symlinkSync(src, dst, 'dir')
   }
 }
+
+// 收尾清理：Windows 上子进程/句柄可能稍后才释放，递归删除偶发 EPERM；重试几次仍失败时
+// 放弃删除（临时目录留给系统清理），不让收尾错误把通过的测试判成失败。
+function removeDirBestEffort(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  } catch {
+    // 清理失败不影响断言结果。
+  }
+}
 const TRACE_ID = '2026-09-08-copilot-smoke'
 const TRACE_FILE = TRACE_ID + '.yaml'
 // 自带一份最小 trace：CI 与 worktree 里都没有 traces/（运行时件、gitignored），
@@ -210,7 +220,8 @@ try {
 } catch {
   hasGit = false
 }
-const TRACES = realpathSync(join(SANDBOX, 'traces'))
+// Windows 上 realpathSync 不解 8.3 短名，与 Python / 插件侧的长路径比对会不等；native 走系统接口。
+const TRACES = realpathSync.native(join(SANDBOX, 'traces'))
 
 // ── 知识库更新提醒的假检出 ──────────────────────────────────────────────────
 // 检测只认主检出里的 scripts/kb_sync.py：主检出判定按 `.git` 目录走，脚本内容被假 shell
@@ -800,14 +811,14 @@ const evidenceRpc = async (path, id) => {
 }
 const evText = await evidenceRpc('traces/evidence/' + TRACE_ID + '/crash.log', 'evidence-1')
 expect('证据检查：文本存在并给出绝对路径', evText && evText.ok === true && evText.exists === true
-  && evText.kind === 'text' && evText.absPath === realpathSync(join(EVIDENCE_DIR, 'crash.log')), JSON.stringify(evText))
+  && evText.kind === 'text' && evText.absPath === realpathSync.native(join(EVIDENCE_DIR, 'crash.log')), JSON.stringify(evText))
 const evImage = await evidenceRpc('traces/evidence/' + TRACE_ID + '/shot.png', 'evidence-2')
 expect('证据检查：图片按 image 返回', evImage && evImage.exists === true && evImage.kind === 'image', JSON.stringify(evImage))
 const evBlob = await evidenceRpc('traces/evidence/' + TRACE_ID + '/blob.bin', 'evidence-3')
 expect('证据检查：二进制不可预览', evBlob && evBlob.exists === true && evBlob.kind === 'unsupported', JSON.stringify(evBlob))
 const evRoot = await evidenceRpc('run.log', 'evidence-4')
 expect('证据检查：仓库根相对路径', evRoot && evRoot.exists === true && evRoot.kind === 'text'
-  && evRoot.absPath === realpathSync(join(SANDBOX, 'run.log')), JSON.stringify(evRoot))
+  && evRoot.absPath === realpathSync.native(join(SANDBOX, 'run.log')), JSON.stringify(evRoot))
 const evMissing = await evidenceRpc('traces/evidence/' + TRACE_ID + '/nope.log', 'evidence-5')
 expect('证据检查：不存在的文件给 missing', evMissing && evMissing.exists === false && evMissing.reason === 'missing', JSON.stringify(evMissing))
 const evOutside = await evidenceRpc('../outside.log', 'evidence-6')
@@ -1359,7 +1370,7 @@ const wtWrite = await transition(rw, {
   }, 'write-worktree')
 const wtWriteValue = wtWrite.envelope.result.value
 expect('worktree：写落到主检出的 traces（reopen ok）', wtWriteValue && wtWriteValue.ok === true, JSON.stringify(wtWriteValue))
-rmSync(WT, { recursive: true, force: true })
+removeDirBestEffort(WT)
 
 // ── 写子进程的沙箱档位：跟随会话，不把完全权限降级 ──────────────────────────
 // 旧写法把写子进程的档位写死成 workspace-write：完全权限的会话在 Windows 上写不进去
@@ -2315,10 +2326,12 @@ function newKbHarness(payload, timers) {
   const worktreeValue = (await kbRpc(fromWorktree.harness, 'copilot-kb-recheck', {}, 'kb-recheck-wt')).envelope.result.value
   process.env.DSH_SLEUTH_KB_ROOT = savedRoot
   const worktreeCommand = fromWorktree.shell.calls.filter((command) => command.includes('kb_sync.py')).pop() || ''
+  const posixSlashes = (value) => String(value).replace(/\\/g, '/')
+  const worktreeCommandPosix = posixSlashes(worktreeCommand)
   expect('知识库：worktree 会话按主检查重',
     worktreeValue && worktreeValue.notice
-    && worktreeCommand.includes("--root '" + KB_REPO + "'")
-    && !worktreeCommand.includes("--root '" + worktree + "'"),
+    && worktreeCommandPosix.includes("--root '" + posixSlashes(KB_REPO) + "'")
+    && !worktreeCommandPosix.includes("--root '" + posixSlashes(worktree) + "'"),
     JSON.stringify({ value: worktreeValue, command: worktreeCommand }))
 
   // ⑪ 检出里没有 scripts/kb_sync.py：静默停用，不报错也不起子进程。
@@ -2425,8 +2438,8 @@ expect('知识库：卸载时收回可选注入的 timer fiber',
   && kbTimerHarness.injected.filter((item) => item.services.indexOf('timer') >= 0).length === 1
   && kbTimerHarness.injected.every((item) => item.services.indexOf('timer') < 0 || item.fiber.disposed === true),
   JSON.stringify(kbTimerHarness && kbTimerHarness.injected.map((item) => ({ services: item.services, disposed: item.fiber.disposed }))))
-rmSync(SANDBOX, { recursive: true, force: true })
-rmSync(KB_SANDBOX, { recursive: true, force: true })
+removeDirBestEffort(SANDBOX)
+removeDirBestEffort(KB_SANDBOX)
 delete process.env.DSH_SLEUTH_KB_ROOT
 
 process.stdout.write('\n' + checks + ' 条断言，' + failures + ' 条失败\n')
