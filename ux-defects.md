@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-19）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名）→ `bce3277e`（C06/C07/C08/E12/J03 参数与预算说明、默认来源和覆盖报告；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -245,7 +245,7 @@
 
 证据：`artifacts/c05-acceptance.json`、`c05-acceptance.log` 与 `artifacts/c05-01-algorithm-enum.jpg` 至 `c05-04-validation.jpg`；交付代码上客户端 **81 pass / 0 fail**、宿主 **33 pass / 0 fail**、冒烟 **120 passed / 0 failed**，日志在 `artifacts/test-results/c05-*.txt`。Python 未改，214 项通过结果是此前保留的结果。
 
-**残余影响**：说明表仍需随新增字段或新 loop 维护；审计覆盖本 worktree 当前引导全部 loop 参数与 5 个配方，但浏览器只实际切换了 gepa/reapo/rrsi/skillopt，且 `alphaevolve`、`reapo-retry` 并未在此 worktree 注册，没有核对其页面说明。通过范围是 dev 宿主的提示文本和枚举，未验证真实 DSH 宿主、Agent 执行，也未关闭 C07、J07、E04 等仍 FAIL 的条目。
+**残余影响**：说明表仍需随新增字段或新 loop 维护；审计覆盖本 worktree 当前引导全部 loop 参数与 5 个配方，但浏览器只实际切换了 gepa/reapo/rrsi/skillopt，且 `alphaevolve`、`reapo-retry` 并未在此 worktree 注册，没有核对其页面说明。通过范围是 dev 宿主的提示文本和枚举，未验证真实 DSH 宿主、Agent 执行。当轮未关闭的 C07 已由 UX-21 关闭，J07、E04 也已按各自范围记 PASS；这不代表真实宿主、Agent 或模型执行已验证。
 
 ### C02/C03/C04 修复 P1：新建实验页给出算法对照、基线/LOO 用途与 GEPA 过程示例
 
@@ -354,6 +354,29 @@
 
 **限定与残余**：通过范围仅指隔离 dev 宿主与样例数据的默认或展开视图，以及上述可改方面交互、客户端请求载荷和自动化文案断言。没有逐一进入所有有真实数据的详情、错误、成功运行和历史记录状态，也没有验证真实 DSH 宿主、真实 Agent 或模型。生成请求是在浏览器路由层截获，未在本探针落盘；生成成功路径由冒烟测试覆盖。样本标题、路径、ID、哈希、命令、配置格式、后端原始报错和算法专名保留原样；评分指标 `case_hit`、判定方法 `paired_binary`、硬约束 `safety/fix/regression/test`、配置键和监控事件字段也作为真实值保留，只给所在字段中文标签，没有逐项翻译这些值，这是本条的保留边界。英文术语的首次解释依赖公共页面默认展开的术语表，若后续页面脱离公共页单独渲染，不能假定术语表仍存在。
 
+### UX-21 P1：参数提示缺少默认来源、单位、枚举解释与预算动作边界；覆盖缺口不可见（C06/C07/C08/E12/J03）
+
+**用户操作**：在“新建实验”依次切到 GEPA、ReAPO、RRSI、SkillOpt，把鼠标移到参数问号上、用键盘聚焦、点击固定并向下滚动长说明；再看预算区的时长、目标分数、运行次数、Worker 动作与 Token 单位和口径。
+
+**预期**：每个输入框都能看到含义、作用、单位与取值、默认值及来源、示例、修改影响；枚举每个选项有中文解释；提示可点击固定且能完整阅读，不因窄窗或底部边界被裁掉。预算说明应指出哪些算法实际检查哪些上限、时长是否中断在途请求、Token 如何计数，并让人看出哪些实参有专属说明。
+
+**实际（修复前）**：多个字段只有一句用途，默认值缺少“不填用什么”的来源；枚举选项只有键名没有解释；未设预算时 Worker 动作和 Token 输入框不渲染，摘要也不完整；预算检查口径没有区分算法，段落在卡片外被空隙拆开；窄窗下提示字体小、正文不对齐且难滚动。修复过程中用真实浏览器又发现点击固定不稳定、SkillOpt 预算被报成“不在内置检查表”，说明单看文案断言会漏掉交互与标识错误。
+
+**根因**：注册表只有 label/description/impact/example，没有单位与枚举解释数据，默认来源靠各段手写，新增或改键时缺口没有检查；前端按有效 key 渲染预算输入并另写一套算法名，`skill` 拼写不等于真实 loop id `skillopt`；Tip 的点击切换在异步 `setState` updater 里读取 `event.currentTarget`，真实 React 会在异步执行前清空该字段，而旧单测不会。
+
+**修复**：
+
+- `scripts/evolve/loops/contract.py` 保留旧的三个字段合法，新增可选且受校验的 `unit`、`freeform`、`values`；提供 `values` 时默认字符串及默认列表每项必须是合法选项。
+- `scripts/evolve/loops/registry.py` 为六个内置循环全部 40 个实参补单位、示例、默认来源与修改影响，枚举逐项给中文解释，ReAPO `optimizer_model` 标为自由文本。新增 `param_help_gaps`，内置导入时缺口非空即报 `LoopError`；GEPA `seed` 配方注释与提示改为仅记录、不参与打乱或选择（值仍保留 0）。
+- `lib/client.js` 的 `paramTip` 统一生成是什么、作用、单位与取值、默认、示例、修改影响六段说明，并在默认段按配方区分推荐覆盖与未覆盖；`paramHelpCoverage` 与 `configHelpCoverage` 从实际渲染参数和默认值报告缺口；`BUDGET_CHECKS` 按 `gepa/reapo/rrsi` 三项、`skillopt` 运行与 Worker、`loo/baseline` 运行次数核对，未知算法不猜。预算摘要始终列出五项，三个主要输入框始终保留，Token 用原值与中文可读格式同时显示，时长保留分钟/小时说明。
+- 预算口径写清各算法实际检查与未检查项：Token 仅 GEPA/ReAPO/RRSI 检查，SkillOpt 与 LOO/baseline 不检查；时长只限制派发、不中断在途；预算在动作返回后记账，Token 可能超限；LOO 不支持目标分数。提示行为改为先读取当前点击目标再更新状态，支持悬停、键盘聚焦、点击固定、Esc/外部点击关闭、自动上下翻转、内部滚动和 12px 左对齐正文。
+
+**已验证**：`artifacts/test-results/d11-c07-acceptance.json` 与日志显示 **119 passed / 0 failed**，console/pageerror/requestfailed/HTTP 错误为空。四个可选算法 37 项加预算 5 项共 **42 个提示**实际点击固定：六段齐全、枚举选项非空、配方推荐/未覆盖区分正确、位置在视口内且 `elementFromPoint` 命中、Esc 可关；悬停→移出、Shift+Tab 聚焦、点击固定→外部关闭→再点关闭均实跑。390×700 下 RRSI `components` 长提示全文可读，内部滚动 0→48px，无页面横向溢出，靠近底部翻到上方。截图：`d11-c07-desktop.jpg`、`d11-c06-narrow-components.jpg`、`d11-c06-narrow-components-end.jpg`。
+
+注册表单测覆盖全部六个循环 40 个实参；**LOO 的 3 个实参在普通搜索表单不可选**，仅经 registry `param_help_gaps` 与前端 `paramTip` 单测，不算浏览器实点。矩阵 C06/C07/E12/J03 通过；C08 的“通过”只表示注册参数与预算元数据核对，没有执行真实算法或测出真实 Token 消耗；SkillOpt/LOO/baseline 的 Token 不生效、LOO 无 Worker、LOO 目标分数不支持是已文案化的限制，不是已实现这些能力。K08 仍 FAIL、K09 仍 FAIL。
+
+本轮最终回归：client **97 pass / 0 failed**、host **33 pass / 0 failed**、工作台冒烟 **120 passed / 0 failed**；Python 循环契约四套 **189 OK**、观测与实验臂两套 **110 OK**。日志为 `d11-client.log`、`d11-host.log`、`d11-workbench-smoke.txt`、`d11-python-selected.log`、`d11-python-observatory-arms.log`。测试只证明上述函数、渲染与 dev 替身路径，不代表真实宿主或模型执行。
+
 ## 尚未修复或未验收（残余）
 
 原 R-01（一级、二级导航与页面标题三层堆叠）已由 A05 修复关闭，原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，原 R-05（点「开始实验」后没有自动打开刚启动实验的监控）已由 E07 修复关闭，原 R-03（样本长标题挤散列表且没有详情预览）已由 D04 修复关闭；四者不再列在下表，其余残余如下。
@@ -365,9 +388,9 @@
 | R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
-| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明、E07 启动/重试导航、C05 提示覆盖审计、J07 样本角色/失效选择/旧错清除、C02/C03/C04 对照枚举与折叠呈现、D04 紧凑行、详情不显示受保护内容、读取竞态/重试/探索页接线，以及 A05 两级实验导航、验证分区拍平与分析页仅一级导航，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
+| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明、E07 启动/重试导航、C05 提示覆盖审计、J07 样本角色/失效选择/旧错清除、C02/C03/C04 对照枚举与折叠呈现、D04 紧凑行、详情不显示受保护内容、读取竞态/重试/探索页接线、A05 两级实验导航、验证分区拍平与分析页仅一级导航，以及 C06/C07/C08/E12/J03 的参数六段/枚举、默认来源、配方覆盖、预算口径、40 项缺口、Tip 状态与真实 React 清空 `currentTarget` 回归，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
 | R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
-| R-12 | P1 | LOO 只有用途说明，没有普通搜索启动入口；基线对照臂只验收了既有复选框和提示，未实际开启运行 | C04 PASS 的范围仅是新指出口边界；`artifacts/c234-acceptance.json`、`c234-04-guide-full.jpg`；真实评估未做仍见 R-07 | 需要独立审计入口时另开小改动并设计审计样本与预算；真实执行在获准模型和隔离 profile 验收 |
+| R-12 | P1 | LOO 只有用途说明，没有普通搜索启动入口，3 个 LOO 实参只在注册表与 `paramTip` 单测覆盖；基线对照臂只验收了既有复选框和提示，未实际开启运行 | C04 PASS 的范围仅是新指出口边界；C07/J03 的浏览器覆盖为四个可选算法 37 项，不含 LOO；`artifacts/c234-acceptance.json`、`c234-04-guide-full.jpg`、`artifacts/test-results/d11-c07-acceptance.json`；真实评估未做仍见 R-07 | 需要独立审计入口时另开小改动并设计审计样本与预算；真实执行在获准模型和隔离 profile 验收 |
 
 ## 复现命令
 
@@ -392,6 +415,7 @@ node D:\Record\ux-playwright\e07-acceptance.mjs      # 两次半自动启动自�
 node D:\Record\ux-playwright\j07-acceptance.mjs http://127.0.0.1:8781   # 样本前置错误、旧错清理与新建页各反馈状态
 node D:\Record\ux-playwright\c234-acceptance.mjs http://127.0.0.1:8781  # 算法对照、基线与 LOO 说明、GEPA 示例
 node D:\Record\ux-playwright\d04-acceptance.mjs http://127.0.0.1:8781  # 样本列表紧凑显示、真实 read 详情与输入预览
+node D:\Record\ux-playwright\c07-d11-acceptance.mjs http://127.0.0.1:8781  # 42 个参数/预算提示、React 交互与窄窗滚动
 ```
 
 脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。E07 与 J07 脚本每次用中文时间戳生成不同目标名，避免同名执行包被后端拒绝或把旧运行当成新运行。
