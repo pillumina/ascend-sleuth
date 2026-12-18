@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 704" width="1180" height="704" role="img" aria-labelledby="title desc">
+  <title id="title">Ascend Sleuth 架构总览</title>
+  <desc id="desc">工程师与诊断 agent 驱动三条闭环：诊断闭环按三层知识加载并验证候选，输出处置建议与 trace；沉淀闭环把现场记录、先验与 issue 送入 inbox，经 groom 周批升格写回知识；演进闭环把 trace、指标与信号归成动作，经 PR 人审合入。护栏：高危根因不给 fix，先停机保留现场并通知 owner；诊断不访问客户环境，修复由人执行。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#656d76"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5e9400"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .h { font-size: 12px; font-weight: 700; letter-spacing: 0.5px; fill: #656d76; }
+    .t { font-size: 17px; font-weight: 700; }
+    .s { font-size: 13px; fill: #424a53; }
+    .m { font-size: 11.5px; fill: #57606a; }
+    .q { font-size: 13.5px; font-style: italic; }
+    .tag { font-size: 11.5px; font-weight: 700; letter-spacing: 0.3px; }
+    .ct { font-size: 14px; font-weight: 700; }
+    .cs { font-size: 11.5px; fill: #57606a; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; fill: #57606a; }
+    .wire { fill: none; stroke: #656d76; stroke-width: 1.5; stroke-linejoin: round; }
+  </style>
+
+  <rect x="0.5" y="0.5" width="1179" height="703" rx="18" fill="#ffffff" stroke="#d0d7de"/>
+
+  <!-- Driver band -->
+  <rect x="40" y="24" width="1100" height="62" rx="12" fill="#f6f8fa" stroke="#5e9400" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="60" y="50" class="t">工程师 + 诊断 agent <tspan fill="#5e9400" style="font-size:16px">（/diagnose 等 skill）</tspan></text>
+  <text x="60" y="71" class="m">提供症状、日志与版本；诊断只输出建议，修复由人应用</text>
+  <text x="1120" y="50" class="m" text-anchor="end" style="font-size:12px">节奏：每次问题 → 定位结束后 → 周期体检</text>
+  <text x="1120" y="71" class="mono" text-anchor="end" style="font-size:10.5px">/diagnose · /to-postmortem · /self-evolve</text>
+  <line x1="558" y1="86" x2="558" y2="109" stroke="#5e9400" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-green)"/>
+
+  <!-- Left input panel -->
+  <rect x="40" y="112" width="156" height="500" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="58" y="140" class="h">诊断输入</text>
+
+  <rect x="58" y="152" width="120" height="64" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="70" y="178" class="ct">症状 · 报错</text>
+  <text x="70" y="199" class="cs">日志片段与现象</text>
+  <rect x="58" y="224" width="120" height="64" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="70" y="250" class="ct">版本 · 平台</text>
+  <text x="70" y="271" class="cs">框架 / 驱动 / 芯片</text>
+  <rect x="58" y="296" width="120" height="64" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="70" y="322" class="ct">关键证据</text>
+  <text x="70" y="343" class="cs">指标与复现信息</text>
+
+  <text x="58" y="394" class="tag" style="fill:#8250df">先验层</text>
+  <text x="58" y="416" class="ct">references</text>
+  <text x="58" y="438" class="cs">错误码 · 故障模式</text>
+  <text x="58" y="456" class="cs">工具与流程词条</text>
+  <text x="58" y="478" class="cs" style="fill:#8250df">不参与候选路由</text>
+
+  <line x1="58" y1="502" x2="178" y2="502" stroke="#d0d7de"/>
+  <text x="58" y="524" class="m">诊断只读</text>
+  <text x="58" y="542" class="m">工程师提供的材料</text>
+  <text x="58" y="568" class="m">信息不足时</text>
+  <text x="58" y="586" class="m">先问清缺什么</text>
+
+  <!-- Band 1: Diagnosis loop -->
+  <rect x="214" y="112" width="688" height="168" rx="12" fill="#f6f8fa" stroke="#5e9400" stroke-width="1.5"/>
+  <text x="234" y="138" class="tag" style="fill:#5e9400">诊断闭环 · 每次问题</text>
+  <text x="234" y="164" class="t">诊断闭环：从症状到处置建议</text>
+  <text x="880" y="163" class="q" text-anchor="end" style="fill:#5e9400">“该信哪条 case？”</text>
+  <text x="234" y="187" class="s">三层按需加载 → 验证候选 → severity 闸门，全程写 trace</text>
+
+  <rect x="234" y="200" width="150" height="54" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="248" y="223" class="ct">Tier 1 · 路由</text>
+  <text x="248" y="242" class="cs">症状 → namespace</text>
+  <rect x="400" y="200" width="150" height="54" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="414" y="223" class="ct">Tier 2 · 加载</text>
+  <text x="414" y="242" class="cs">索引视图 → 候选 ≤5</text>
+  <rect x="566" y="200" width="150" height="54" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="580" y="223" class="ct">验证</text>
+  <text x="580" y="242" class="cs">quickly_check · 证据</text>
+  <rect x="732" y="200" width="150" height="54" rx="10" fill="#ffffff" stroke="#b07a00"/>
+  <text x="746" y="223" class="ct">severity 闸门</text>
+  <text x="746" y="242" class="cs">给 fix 或停训保留现场</text>
+
+  <line x1="387" y1="227" x2="397" y2="227" class="wire" marker-end="url(#arrow)"/>
+  <line x1="553" y1="227" x2="563" y2="227" class="wire" marker-end="url(#arrow)"/>
+  <line x1="719" y1="227" x2="729" y2="227" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- Band 2: Sediment loop -->
+  <rect x="214" y="294" width="688" height="148" rx="12" fill="#f6f8fa" stroke="#0969da" stroke-width="1.5"/>
+  <text x="234" y="321" class="tag" style="fill:#0969da">沉淀闭环 · 定位结束后 / 批量</text>
+  <text x="234" y="347" class="t">沉淀闭环：从现场记录到可审知识</text>
+  <text x="880" y="346" class="q" text-anchor="end" style="fill:#0969da">“什么值得留下？”</text>
+  <text x="234" y="370" class="s">定位记录、先验与 issue 先入 inbox，周批去重、预分诊、升格或退休</text>
+
+  <rect x="234" y="384" width="204" height="46" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="248" y="404" class="ct">沉淀入口</text>
+  <text x="248" y="421" class="cs">定位记录 · 先验 · issue</text>
+  <rect x="456" y="384" width="204" height="46" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="470" y="404" class="ct">inbox 待审</text>
+  <text x="470" y="421" class="cs">草稿 · 预分诊三分类</text>
+  <rect x="678" y="384" width="204" height="46" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="692" y="404" class="ct">groom 周批</text>
+  <text x="692" y="421" class="cs">去重 · 升格 · 写回知识</text>
+
+  <line x1="441" y1="407" x2="452" y2="407" class="wire" marker-end="url(#arrow)"/>
+  <line x1="663" y1="407" x2="674" y2="407" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- Band 3: Evolution loop -->
+  <rect x="214" y="456" width="688" height="156" rx="12" fill="#f6f8fa" stroke="#8250df" stroke-width="1.5"/>
+  <text x="234" y="483" class="tag" style="fill:#8250df">演进闭环 · 周期 / 全库体检</text>
+  <text x="234" y="509" class="t">演进闭环：从信号到人审改动</text>
+  <text x="880" y="508" class="q" text-anchor="end" style="fill:#8250df">“哪件值得现在做？”</text>
+  <text x="234" y="532" class="s">信号归类后：bug 修复走回归，内容缺口走内容 skill，行为质量才进实验</text>
+
+  <rect x="234" y="545" width="150" height="54" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="248" y="568" class="ct">输入信号</text>
+  <text x="248" y="587" class="cs">trace · 指标 · 反馈</text>
+  <rect x="400" y="545" width="150" height="54" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="414" y="568" class="ct">self-evolve</text>
+  <text x="414" y="587" class="cs">体检 · 归类 · 选题</text>
+  <rect x="566" y="545" width="150" height="54" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="580" y="568" class="ct">分诊后动作</text>
+  <text x="580" y="587" class="cs" style="font-size:11px">修复 · 内容 · 实验 · 授权</text>
+  <rect x="732" y="545" width="150" height="54" rx="10" fill="#ffffff" stroke="#b07a00"/>
+  <text x="746" y="568" class="ct">PR 人审</text>
+  <text x="746" y="587" class="cs">合入才生效</text>
+
+  <line x1="387" y1="572" x2="397" y2="572" class="wire" marker-end="url(#arrow)"/>
+  <line x1="553" y1="572" x2="563" y2="572" class="wire" marker-end="url(#arrow)"/>
+  <line x1="719" y1="572" x2="729" y2="572" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- Right outputs panel -->
+  <rect x="920" y="112" width="220" height="500" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="938" y="140" class="h">产物与落点</text>
+
+  <rect x="934" y="150" width="192" height="116" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="934" y="166" width="3.5" height="84" rx="1.75" fill="#5e9400"/>
+  <text x="950" y="178" class="ct">修复建议与 trace</text>
+  <text x="950" y="200" class="cs">结论 · 证据链 · 置信度</text>
+  <text x="950" y="222" class="cs">诊断过程可回放</text>
+  <text x="950" y="244" class="mono">traces/&lt;session&gt;.yaml</text>
+
+  <rect x="934" y="300" width="192" height="116" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="934" y="316" width="3.5" height="84" rx="1.75" fill="#0969da"/>
+  <text x="950" y="328" class="ct">case / reference 词条</text>
+  <text x="950" y="350" class="cs">待审 → 周批升格</text>
+  <text x="950" y="372" class="cs">写回知识层</text>
+  <text x="950" y="394" class="mono">knowledge/ · references/</text>
+
+  <rect x="934" y="466" width="192" height="116" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="934" y="482" width="3.5" height="84" rx="1.75" fill="#8250df"/>
+  <text x="950" y="494" class="ct">信号 · 提案 · 指标</text>
+  <text x="950" y="516" class="cs">供归类、复审与下一轮</text>
+  <text x="950" y="538" class="cs">只落线索，不自动改知识</text>
+  <text x="950" y="560" class="mono">proposals/ · metrics/</text>
+
+  <text x="938" y="601" class="m">未命中兜底：<tspan class="mono" style="font-size:10.5px">postmortems/</tspan></text>
+
+  <!-- arrows into outputs -->
+  <line x1="906" y1="196" x2="915" y2="196" class="wire" marker-end="url(#arrow)"/>
+  <line x1="906" y1="368" x2="915" y2="368" class="wire" marker-end="url(#arrow)"/>
+  <line x1="906" y1="534" x2="915" y2="534" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- Guardrail strip -->
+  <rect x="40" y="624" width="1100" height="52" rx="12" fill="#f6f8fa" stroke="#b07a00" stroke-width="1.5"/>
+  <text x="60" y="645" class="tag" style="fill:#b07a00">护栏 · severity 闸门</text>
+  <text x="60" y="665" style="font-size:13.5px;font-weight:700">data-loss-risk 不给 fix：先停机</text>
+  <text x="1120" y="645" class="m" text-anchor="end" style="font-size:12px">高危根因：停训练 · 保留现场 · 通知 owner</text>
+  <text x="1120" y="665" class="m" text-anchor="end">诊断不访问客户环境 · 修复由人执行 · 知识改动经 PR 人审</text>
+</svg>
