@@ -25,7 +25,7 @@ description: >
 
 | 选择 | 走到哪一步为止 | 明确不做 |
 |---|---|---|
-| **快路**「先给最可能的结论 + 验证命令」 | 候选加载 → 命中即给结论 | 深度排查不在命中后自动展开；步骤 6 只出对话输出 + 一条最短 trace，报告与沉淀候选都不产 |
+| **快路**「先给最可能的结论 + 验证命令」 | 候选加载 → 命中即给结论 | 深度排查不在命中后自动展开（`mismatch` / `unknown` 的线索只给定位 + 核验命令，不翻源码）；步骤 6 只出对话输出 + 一条最短 trace，报告与沉淀候选都不产 |
 | **全路**「完整排查到根因」 | 未命中继续深度排查 → 位置报告 → 沉淀候选 | —— |
 | **紧急**「生产中断，先恢复」 | 按 `references/emergency.md` 先 stabilize | 不钻深度排查、不写 postmortem |
 
@@ -59,13 +59,13 @@ description: >
 2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。步骤 3、4、5 拿到设备面决定性证据时可改判（`domain_source: corrected`，规则在步骤 2 那份文件）。
    **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。
    → **必读** `references/steps/2-route.md`
-3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`；阶段 2.5 候选命中后读 `ref_knowledge` 取修复依据。
-   **完成判据**：候选 ≤5 且逐条有 `quickly_check` 结论；阶段 2.5 已取依据或记 `skipped` 加理由。
+3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`，并按现场运行版本算 `compat_state`（口径见步骤 4）；阶段 2.5 只给 `match` 的候选读 `ref_knowledge` 取修复依据，`mismatch` / `unknown` 只当线索、跳过阶段 2.5。
+   **完成判据**：候选 ≤5 且逐条有 `quickly_check` 结论与 `compat_state`；`match` 候选的阶段 2.5 已取依据或记 `skipped` 加理由。
    → **必读** `references/steps/3-cases.md`
-4. **验证 diagnosis checks**：对照已提供信息顺序验证；mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）；无 `fix_on_mismatch` → 标 `excluded_cases` 试下一个；版本按软匹配，不硬排除。
+4. **验证 diagnosis checks**：用步骤 3 算好的 `compat_state` 判命中；`match` 才可能命中，`mismatch` / `unknown` 不记 `hit`、只当线索（可引字段、核验路径见步骤 4），候选仍不排除。检查项对照已提供信息顺序验证：检查项 mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）；无 `fix_on_mismatch` → 标 `excluded_cases` 试下一个。
    命中前用已查到的背景事实反证一次修复前提：事实明确排除前提才否决，适用面对不上记 `unknown` 并写进第 0 步核验。`hit` 事件记支撑 fix 的 `ref_ids`。
    命中后若 case 带 `related_entries`，按链接读设备面条目；severity 取最严，缺决定性证据只给 `provisional` 与一条确认命令。
-   **完成判据**：命中进入步骤 6，全部排除进入步骤 5。
+   **完成判据**：`match` 命中进入步骤 6；没有命中时按线索或排除进入步骤 5。
    → 读 `references/steps/4-verify.md`
 5. **深度排查（未命中）**：**先取方法流程**（默认一条），并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；证据里有设备面线索时给一句采集面（不读硬件表）；都没有 → 诚实说「知识库未覆盖」并建议 `/to-postmortem`。
    **完成判据**：流程取用与 Tier 3 各留事件（含 `miss` 理由）；结论能指回证据或明确未覆盖。
@@ -81,7 +81,7 @@ description: >
 ## 始终要避的坑（内联，不必读 reference 就知道）
 
 - **两种缺信息，两个时机**：①路由信息（症状/框架/版本/平台/部署形态）不全 → 步骤 1 问，**按步骤 1 那张固定行覆盖表逐行核，"提取不到"就是待问项**（不靠当场自评"我是不是漏问了什么"——平台、触发位置、已试过什么这三行的漏问都发生在自评上）；②验证候选所需的精确配置值（某 `--additional-config` 字段/量化档/硬件型号）→ 本步按需问。别混、别让用户全量倒；**别在确认该字段前把 provisional 结论写成 `hit`**（先给低置信假设 + 明确要什么来验证）。
-- **版本软匹配**：compat 不符只降排序分数、不硬排除（soft match）；没填的维度跳过。
+- **版本软匹配**：compat 不符或无法比较只把 case 降为线索、不硬排除；`mismatch` / `unknown` 不算命中、只当线索（门控见步骤 4，缺值或读不懂都算 `unknown`）；case 没填的维度跳过。
 - **category 决定 quickly_check 形态**：interrupt→grep 签名；precision→数值阈值；performance→profiler 指标；**别混**。
 - **活锁 ≠ 组件故障**：同一请求/实体以固定节奏（~1s）重复打同一条日志、且计数冻结 → 判"控制循环活锁"（调度/接纳/抢占在反复重试却无法推进），**向控制循环上游走**——别把"发日志的组件"当故障组件（load/传输后端常只是表象，真实支点在调度/接纳/抢占层）。
 - **判别优先追问**：多假设并存时，先问能二分命中的那个问题（如"PD prefill 节点是否禁用了抢占？"这类**控制/调度**维度，而非数据流细节），再补数据流/传输细节——一刀命中，避免在错误维度上堆证据。
@@ -119,6 +119,7 @@ trace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不�
 - **收尾核对顶层 `harness_session`**：跑 `ascend_trace_status` 时，本单那一行带 `⚠缺会话号` 就是漏了——当场补 `python3 scripts/link_harness_sessions.py --trace <本单文件名> --session-id "$DSH_SESSION_ID" --apply`。要的是 `$DSH_SESSION_ID`，不是本单的 `session_id`；更早的历史漏写单用不带 `--session-id` 的跑法（脚本去会话日志里认名字）。
 - **每条 agent 事件必带 `output`**（哪怕一句）：核验了谁 / 用什么判据 / 结果 pass|fail|conflict。只写 `reason` 的人读视图是空白。
 - **`hit` 的 `case` 只写真 case id**：未命中、上游定案、跨队案例这类说明写进 `output`，不要写成 `case: "上游案在：#19191（…）"`——面板与条目使用记录都会把它当成 case id。
+- **顶层 `cases_used` 记本单用过的 case**：`{id, compat_state, used_fields}`，含只当线索的 `mismatch` / `unknown` case；只过 `quickly_check` 被筛掉的不记。口径见 `references/diagnosis-trace.md` 的「顶层 `cases_used`」。
 - **agent 事件**：`{role: agent, step, action, output, reason, ...}`，`action` 词表见 `references/diagnosis-trace.md`；`triage` 必带 `routed`；`report` 记 `report_file`（全路必写，快路不产报告也不写）；`reference_lookup` 必带 `purpose` 与 `outcome` 三态；`source_analysis` 必记 `tool_calls`，另记 `repo` / `ref` / `fetch_exit` / `verify`；`parallel_group` 记同批并发，`load_full` / `load_index` 记 `considered_candidates`。
 - **user 事件**：`{role: user, step, content, evidence}`——`content` 摘要（短）+ `evidence` 完整证据（`inline` 原文 / `files` 相对路径 / `sources` URL / `missing` 缺口）。
 - **`last_action`（每次提问后更新）**：以提问结束的一轮，顶层 `last_action` 写一句话，说明在等哪份材料、哪个决定或哪条命令输出；下一轮拿到回答后改写或清空。`evidence.missing` 只记那一轮缺的材料，历史事件不改写。面板与续接按 `last_action` 判断「等什么」，不按事件顺序推断。

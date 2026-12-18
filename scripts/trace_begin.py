@@ -313,6 +313,7 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
         "  confirmed_at: \"\"",
         "feedback_pending_since: \"\"",
         "excluded_cases: []",
+        "cases_used: []",
         "active_case: null",
         "last_action: \"\"",
         "trace: []",

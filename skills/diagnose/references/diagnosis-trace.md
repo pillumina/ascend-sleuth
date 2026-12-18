@@ -251,6 +251,21 @@ sediment_candidates:
 trace 特有的一条：**读者没有会话上下文，也没读过报告**。所以字段要能独立读懂——首次出现的简称当场展开，`output`（给用户）与 `reason`（决策依据）分开写；证据原值（case/issue 编号、`文件:行号`、命令、数字、报错原文）照抄，不翻译。
 
 
+## 顶层 `cases_used`（用过哪些 case）
+
+收尾时写本单最终采用过的 case，每条 `{id, compat_state, used_fields}`。含 `match` 的命中 case 与只当线索的 `mismatch` / `unknown` case；只过了 `quickly_check` 被筛掉、没采用的候选不写。一单没用过就写 `[]`。
+
+```yaml
+cases_used:
+  - {id: VLLM-ASC-12957, compat_state: mismatch, used_fields: [symptoms, quickly_check, source_ref]}
+  - {id: MSLLM-EP-HANG-001, compat_state: match, used_fields: [quickly_check, diagnosis, root_cause, fix]}
+```
+
+- `compat_state`：`match` / `mismatch` / `unknown`，口径见 `steps/4-verify.md` 的版本门控——拿现场运行版本对 case 的 `compat`，缺值或读不懂都算 `unknown`，不把缺值当匹配。
+- `used_fields`：这次实际引用的 case 字段名，必填、非空；写 schema 原名（如 `quickly_check`、`symptoms`、`diagnosis`、`source_ref`、`root_cause`、`fix`）。`mismatch` / `unknown` 的条目只出现步骤 4 白名单里的字段，不出现 `fix`、`fix_on_mismatch`、`fix_type`。
+- 只当线索的 case 不算命中：不记 `hit`、不写 `active_case`，`feedback.case` 按未命中填 `pending-investigation`。在报告第 3 节（证据链）写 `case_fix_suppressed: <case-id>`（说明这条 case 的 fix 因版本门控被压住、未引用），不写进给工程师的修复正文；trace 里由本条目的 `compat_state` 体现，不另设字段。
+- 外置 trace 模式用 `trace_note` 的 `cases_used` 写，按 `id` 去重（后写覆盖先写）；手工 trace 直接写顶层。
+
 ## 顶层 `severity` 与 `fix_emitted`（收尾时各写一次）
 
 ```yaml

@@ -148,7 +148,7 @@ knowledge/
 - 诊断 agent 不访问客户环境，也不改生产：日志、版本与报错由工程师提供，修复建议由人应用。
 - 诊断质量随 agent 变化：prompt 纪律是概率性的，换一个 agent 或换一次会话，结果与 trace 质量可能不同。团队内建议统一 agent。跨 agent 对比时先归因执行差异，再判断是不是知识本身错。
 - `data-loss-risk` 的根因不给修复方案，只输出停机、保留现场、通知 owner。
-- 版本匹配是软判据：`compat` 不匹配只降 confidence，不排除 case。
+- 版本匹配是软判据：`compat` 不匹配或无法比较只把 case 降为线索，不排除 case；这样的 case 不算命中，不能直接引用它的 fix。
 - 输出是给人看的建议，不对接 on-call 或 IM 通知链路。
 
 ## skill 清单

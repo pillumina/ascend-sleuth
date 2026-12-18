@@ -153,6 +153,54 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(doc["feedback"]["case"], "DEMO-CASE-1")
         self.assertEqual(doc["feedback"]["confirmed_at"], "1970-01-01")
 
+    def test_cases_used_accumulates_and_dedupes_by_id(self):
+        p = plan(seq=3, notes=[
+            {"id": "c1:0", "seq": 1, "ts": 1000, "args": {
+                "step": 4, "action": "run_check", "output": "版本不匹配，只当线索", "reason": "compat mismatch",
+                "cases_used": [
+                    {"id": "DEMO-CASE-1", "compat_state": "mismatch",
+                     "used_fields": ["symptoms", "quickly_check", "source_ref"]},
+                    {"id": "DEMO-CASE-2", "compat_state": "match",
+                     "used_fields": ["quickly_check", "fix"]},
+                ],
+            }},
+            {"id": "c2:0", "seq": 2, "ts": 2000, "args": {
+                "step": 6, "action": "report", "output": "收尾", "reason": "整理 case 清单",
+                "cases_used": [
+                    {"id": "DEMO-CASE-1", "compat_state": "mismatch",
+                     "used_fields": ["symptoms", "quickly_check", "source_ref", "diagnosis"]},
+                ],
+            }},
+        ])
+        out = store.do_apply(self.root, p)
+        self.assertTrue(out["ok"])
+        doc = yaml.safe_load(Path(out["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["cases_used"], [
+            {"id": "DEMO-CASE-2", "compat_state": "match",
+             "used_fields": ["quickly_check", "fix"]},
+            {"id": "DEMO-CASE-1", "compat_state": "mismatch",
+             "used_fields": ["symptoms", "quickly_check", "source_ref", "diagnosis"]},
+        ])
+
+    def test_cases_used_without_used_fields_keeps_previous_fields(self):
+        p = plan(seq=2, notes=[
+            {"id": "c1:0", "seq": 1, "ts": 1000, "args": {
+                "step": 4, "action": "run_check", "output": "线索", "reason": "mismatch",
+                "cases_used": [{"id": "DEMO-CASE-1", "compat_state": "mismatch",
+                                "used_fields": ["source_ref"]}],
+            }},
+            {"id": "c2:0", "seq": 2, "ts": 2000, "args": {
+                "step": 6, "action": "report", "output": "收尾", "reason": "补 compat_state",
+                "cases_used": [{"id": "DEMO-CASE-1", "compat_state": "mismatch"}],
+            }},
+        ])
+        out = store.do_apply(self.root, p)
+        self.assertTrue(out["ok"])
+        doc = yaml.safe_load(Path(out["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["cases_used"], [
+            {"id": "DEMO-CASE-1", "compat_state": "mismatch", "used_fields": ["source_ref"]},
+        ])
+
     def test_report_apply_writes_panel_fields_and_revision_then_stales(self):
         out = store.do_apply(self.root, plan(seq=1))
         path = Path(out["path"])
