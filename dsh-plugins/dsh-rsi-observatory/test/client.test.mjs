@@ -2754,6 +2754,218 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
   assert.ok(runtimeText(tree).includes('运行配方由「不指定配方（算法注册默认 + 全局策略）」改为「reapo-default」'))
 })
 
+test('样本列表用短标题保留选择框，查看详情显示来源、类型与输入预览且不展开答案', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const longTitle = 'Mamba 模型 + mamba_cache_mode=align 配置下推理抛 TypeError，最后两个实参重复，回归由 v0.20.2 分支引入，整段原始标题不应占满列表且不应在行内完整铺开-END'
+  const items = [
+    { id: 'S-LONG', purpose: 'regression', status: 'active', objectType: 'diagnosis', sourceKind: 'core',
+      path: 'eval/samples/S-LONG.yaml', title: longTitle },
+    { id: 'S-EVAL', purpose: 'evaluation', status: 'active', objectType: 'case', sourceKind: 'runtime',
+      path: '.s2-replay/evolve/samples/S-EVAL.yaml', title: '评估样本' },
+    { id: 'S-RETIRED', purpose: 'regression', status: 'retired', title: '已退休样本' },
+  ]
+  const requests = []
+  const changes = []
+  let answerRead
+  const props = {
+    items, selected: ['S-EVAL'], loop: { id: 'gepa', roles: ['eval'] },
+    onChange: (ids) => { changes.push(ids) },
+    prep: (action, payload) => {
+      requests.push({ action, payload })
+      return new Promise((resolve) => { answerRead = resolve })
+    },
+  }
+  let tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
+
+  const findRow = (label) => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.props['data-sample-row'] === label) found = node
+    })
+    return found
+  }
+  const findButton = (ariaLabel) => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.type === 'button' && node.props['aria-label'] === ariaLabel) found = node
+    })
+    return found
+  }
+  const findDetail = (id) => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.props['data-sample-detail'] === id) found = node
+    })
+    return found
+  }
+
+  assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-LONG'), '长标题样本仍有选择框')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-RETIRED'), null, '已退休样本不列出')
+  const compact = plugin.__test.sampleCompactTitle(longTitle)
+  assert.ok(compact.endsWith('…') && compact.length <= 33, '短标题应有省略号并限制长度')
+  const longRow = findRow('S-LONG')
+  assert.ok(longRow, '应渲染带样本编号的紧凑行')
+  const checkLabel = longRow.props.children[0]
+  assert.equal(checkLabel.type, 'label', '勾选框与短标题应在一个 label 内，点标题仍可切换选择')
+  assert.equal(checkLabel.props.className, 'rsi-check rsi-sample-check')
+  const labelText = runtimeText(checkLabel)
+  assert.ok(labelText.includes('S-LONG') && labelText.includes(compact), '行内显示编号与短标题')
+  assert.ok(labelText.includes('回归 · 已启用'), '行内保留用途与状态')
+  assert.ok(!labelText.includes(longTitle), '行内不铺出完整长标题')
+  const titleLine = checkLabel.props.children[1].props.children[0]
+  assert.equal(titleLine.props.className, 'rsi-sample-line')
+  assert.equal(titleLine.props.title, longTitle, '完整标题保留为悬停文本')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL').props.checked, true)
+
+  const openButton = findButton('查看样本详情 S-LONG')
+  assert.ok(openButton, '每个样本有独立的详情按钮')
+  assert.equal(openButton.props['aria-expanded'], false)
+  openButton.props.onClick()
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].action, 'read', '详情应通过现有 read 动作读取')
+  assert.equal(requests[0].payload.kind, 'sample')
+  assert.equal(requests[0].payload.id, 'S-LONG')
+  assert.deepEqual(changes, [], '查看详情不应改动样本选择')
+  assert.ok(runtimeText(tree).includes('正在读取样本 S-LONG 的详情…'), '读取中给出状态')
+  assert.equal(findButton('查看样本详情 S-LONG').props.disabled, true, '读取中禁用同一行的重复读取')
+
+  const detailSample = {
+    id: 'S-LONG', status: 'active', purpose: 'regression', objectType: 'diagnosis', origin: 'core',
+    source: 'https://github.com/example/issues/10097',
+    path: 'eval/samples/S-LONG.yaml', version: '未记录',
+    input: {
+      phenomenon: '完整现象描述：推理抛出 TypeError',
+      environment: 'Ascend 910B',
+      evidence: { case: 'CASE-1', references: ['https://example.test/ref'] },
+    },
+    expectedKeys: ['case', 'confidence', 'resolution'],
+    expected: { resolution: 'SECRET_ANSWER_SHOULD_NOT_RENDER' },
+    rubric: { secret: 'SECRET_RUBRIC_SHOULD_NOT_RENDER' },
+    contentDigest: 'digest-should-not-render', answerAccess: '可查看',
+  }
+  answerRead({ ok: true, kind: 'sample', sample: detailSample })
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
+  const detail = findDetail('S-LONG')
+  assert.ok(detail, '读取成功后显示样本详情卡')
+  assert.equal(detail.props['aria-label'], '样本详情 S-LONG')
+  const detailText = runtimeText(detail)
+  for (const expected of [
+    '样本 ID S-LONG', '来源 https://github.com/example/issues/10097',
+    '类型 诊断回放（diagnosis）', '用途/状态 回归 / 已启用',
+    '适用对象 历史 issue 回放：把现象重新跑一遍诊断。',
+    '版本 未记录', '路径 eval/samples/S-LONG.yaml',
+    '输入预览', '期望字段 case、confidence、resolution',
+  ]) {
+    assert.ok(detailText.includes(expected), '详情应显示：' + expected)
+  }
+  let inputPreview = null
+  walkRuntime(detail, (node) => {
+    if (node.$$el && node.type === 'pre' && node.props.className === 'rsi-pre') inputPreview = node
+  })
+  assert.ok(inputPreview, '详情应有输入预览区域')
+  assert.deepEqual(JSON.parse(runtimeText(inputPreview)), detailSample.input, '输入预览应展示完整输入对象')
+  assert.ok(!detailText.includes('SECRET_ANSWER_SHOULD_NOT_RENDER'), '普通详情不展示答案')
+  assert.ok(!detailText.includes('SECRET_RUBRIC_SHOULD_NOT_RENDER'), '普通详情不展示 rubric')
+  assert.ok(!detailText.includes('digest-should-not-render'), '普通详情不铺出摘要')
+  assert.equal(findButton('收起样本详情 S-LONG').props['aria-expanded'], true)
+
+  findButton('收起样本详情 S-LONG').props.onClick()
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  assert.equal(findDetail('S-LONG'), null, '收起后不再显示详情卡')
+  assert.equal(findButton('查看样本详情 S-LONG') !== null, true)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-LONG'), true)
+  assert.equal(changes.length, 1)
+  assert.deepEqual(Array.from(changes[0]), ['S-EVAL', 'S-LONG'], '查看和收起详情后勾选仍只提交选择变化')
+})
+
+test('样本详情读取失败给出原因，切换样本忽略过期结果并可重试', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const items = [
+    { id: 'S-A', purpose: 'evaluation', status: 'active', title: '样本 A' },
+    { id: 'S-B', purpose: 'evaluation', status: 'active', title: '样本 B' },
+  ]
+  const pending = []
+  const props = {
+    items, selected: [], loop: { id: 'gepa', roles: ['eval'] }, onChange: () => {},
+    prep: (action, payload) => new Promise((resolve, reject) => {
+      pending.push({ id: payload.id, resolve, reject })
+    }),
+  }
+  const findButton = (tree, ariaLabel) => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.type === 'button' && node.props['aria-label'] === ariaLabel) found = node
+    })
+    return found
+  }
+  const findDetailId = (tree) => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.props['data-sample-detail']) found = node.props['data-sample-detail']
+    })
+    return found
+  }
+
+  let tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  findButton(tree, '查看样本详情 S-A').props.onClick()
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  findButton(tree, '查看样本详情 S-B').props.onClick()
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  assert.deepEqual(pending.map((item) => item.id), ['S-A', 'S-B'], '切换读取不会取消已发出的请求，但只有最新请求可写入')
+
+  pending[1].resolve({ ok: true, sample: { id: 'S-B', purpose: 'evaluation', status: 'active',
+    objectType: 'trace', source: 'field-a', input: { title: '样本 B' }, version: '未记录', expectedKeys: [] } })
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
+  assert.equal(findDetailId(tree), 'S-B')
+  assert.ok(runtimeText(tree).includes('类型 工作轨迹（trace）'))
+  assert.equal(findButton(tree, '查看样本详情 S-A').props.disabled, false, '前一读取被替换后行按钮恢复')
+
+  pending[0].resolve({ ok: true, sample: { id: 'S-A', purpose: 'evaluation', status: 'active',
+    objectType: 'diagnosis', source: 'field-b', input: { title: '样本 A' }, version: '未记录', expectedKeys: [] } })
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
+  assert.equal(findDetailId(tree), 'S-B', '过期的 S-A 响应不能覆盖正在查看的 S-B')
+  assert.ok(!runtimeText(tree).includes('field-b'))
+
+  findButton(tree, '查看样本详情 S-A').props.onClick()
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  pending[2].reject(new Error('读取权限不足'))
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
+  assert.equal(findDetailId(tree), null, '读取失败时不显示旧详情或半份数据')
+  const failedText = runtimeText(tree)
+  assert.ok(failedText.includes('样本 S-A 的详情读取失败：读取权限不足'), '失败原因指向具体样本')
+  assert.equal(findButton(tree, '查看样本详情 S-A').props.disabled, false, '失败后可再次点击重试')
+
+  findButton(tree, '查看样本详情 S-A').props.onClick()
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 2)
+  pending[3].resolve({ ok: true, sample: { id: 'S-A', purpose: 'evaluation', status: 'active',
+    objectType: 'diagnosis', source: 'field-b', input: { title: '样本 A' }, version: '未记录', expectedKeys: [] } })
+  tree = await runtime.render(plugin.__test.SampleChecks, props, 3)
+  assert.equal(findDetailId(tree), 'S-A', '重试成功后显示正确样本')
+})
+
+test('探索实验把读取接口传给样本列表，样本详情的读取沿用同一 prep', () => {
+  const { plugin } = loadPlugin()
+  const prep = async () => ({ ok: true })
+  const tree = plugin.__test.ExplorePanel({
+    boot: BOOT, prep, preps: [], list: { searches: [] }, source: {},
+  })
+  const lists = []
+  const scan = (node) => {
+    if (Array.isArray(node)) { node.forEach(scan); return }
+    if (!node || typeof node !== 'object') return
+    if (node.type === plugin.__test.SampleChecks) lists.push(node)
+    scan(node.children)
+  }
+  scan(tree)
+  assert.ok(lists.length > 0, '探索实验应渲染样本列表')
+  for (const list of lists) {
+    assert.equal(list.props.prep, prep, '探索实验的每个样本列表都应收到页面 prep，详情按钮不能落回未接线提示')
+  }
+})
+
 test('切换对象或范围会说明目标、范围与种子的变化，不静默改写', async () => {
   const { plugin } = loadPlugin()
   const boot = Object.assign({}, BOOT, {

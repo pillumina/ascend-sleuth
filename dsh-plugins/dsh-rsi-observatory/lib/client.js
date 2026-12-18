@@ -74,6 +74,20 @@ window.__ModuleLoader__.load({
       skill: '诊断说明与流程', knowledge: '知识条目',
       tooling: '分析工具', harness: 'Agent 运行环境',
     }
+    const OBJECT_TYPE_LABEL = {
+      diagnosis: '诊断回放（diagnosis）',
+      case: '知识条目（case）',
+      reference: '先验词条（reference）',
+      trace: '工作轨迹（trace）',
+    }
+    // 与 scripts/evolve/object_types.py 的说明保持一致；样本没有目标角色字段，
+    // 适用对象只描述这类样本交给哪种评估任务。
+    const OBJECT_TYPE_USE = {
+      diagnosis: '历史 issue 回放：把现象重新跑一遍诊断。',
+      case: '一条知识沉淀：按 rubric 评来源、完整、具体、去重与可检索。',
+      reference: '一条先验词条：按 rubric 评事实、来源、范围与可复用。',
+      trace: '一条真实工作轨迹：按 rubric 评证据链、步骤与工具使用。',
+    }
     const SAMPLE_COMMANDS = [
       { id: 'trace', label: '从诊断 trace', arg: '<trace 文件>',
         template: function (arg) {
@@ -452,9 +466,18 @@ window.__ModuleLoader__.load({
 .rsi-old{border:1px solid var(--rsi-border);border-radius:8px;padding:8px 11px;font-size:11px;color:var(--rsi-muted);line-height:1.55;margin:4px 0 10px}
 .rsi-tip{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1px solid var(--rsi-border);align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--rsi-muted);cursor:help;position:relative;flex:none}
 .rsi-tip-pop{position:fixed;z-index:1000;pointer-events:none;white-space:pre-line;overflow-wrap:anywhere;background:#1f2937;color:#f9fafb;font-size:11px;font-weight:400;line-height:1.5;padding:7px 9px;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-.rsi-checks{display:grid;gap:4px;max-height:220px;overflow:auto;border:1px solid var(--rsi-border);border-radius:7px;padding:7px}
+.rsi-checks{display:grid;gap:2px;max-height:260px;overflow:auto;border:1px solid var(--rsi-border);border-radius:7px;padding:7px}
 .rsi-check{display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.45;cursor:pointer}
 .rsi-check input{margin-top:2px}
+.rsi-sample-row{display:flex;gap:8px;align-items:center;min-width:0;padding:2px 0;border-bottom:1px solid color-mix(in srgb,var(--rsi-border) 60%,transparent)}
+.rsi-sample-row:last-child{border-bottom:0}
+.rsi-sample-check{flex:1;min-width:0}
+.rsi-sample-main{display:flex;flex-direction:column;gap:1px;min-width:0}
+.rsi-sample-line{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rsi-sample-row>.rsi-btn{flex:none;white-space:nowrap}
+.rsi-sample-detail{min-width:0}
+.rsi-sample-detail>.rsi-between{align-items:center}
+.rsi-sample-detail .rsi-kv{grid-template-columns:88px minmax(0,1fr)}
 .rsi-tag{display:inline-block;border:1px solid var(--rsi-border);border-radius:5px;padding:1px 5px;font-size:10px;color:var(--rsi-muted);margin-left:4px}
 .rsi-list{list-style:none;margin:0;padding:0}
 .rsi-list li{padding:8px 0;border-bottom:1px solid var(--rsi-border);font-size:12px;line-height:1.5}
@@ -607,6 +630,15 @@ window.__ModuleLoader__.load({
 
     function roleLabel(value) {
       return ROLE_LABEL[asText(value)] || asText(value) || '样本'
+    }
+
+    function objectTypeLabel(value) {
+      const key = asText(value)
+      return OBJECT_TYPE_LABEL[key] || key || '未记录'
+    }
+
+    function objectTypeUse(value) {
+      return OBJECT_TYPE_USE[asText(value)] || '未登记这类样本的适用任务'
     }
 
     function targetLabel(value) {
@@ -1748,13 +1780,22 @@ window.__ModuleLoader__.load({
 
     // ---- 探索实验 --------------------------------------------------------------
 
+    function sampleCompactTitle(value) {
+      return shortLabel(asText(value).replace(/\s+/g, ' ').trim(), 32)
+    }
+
     function SampleChecks(props) {
       const [query, setQuery] = React.useState('')
       const [purpose, setPurpose] = React.useState('')
+      const [detail, setDetail] = React.useState(null)
+      const [detailBusy, setDetailBusy] = React.useState('')
+      const [detailError, setDetailError] = React.useState('')
+      const detailGeneration = React.useMemo(function () { return { seq: 0 } }, [])
       const selected = Array.isArray(props.selected) ? props.selected : []
       const usable = (props.items || []).filter(function (item) {
         return canUseSample(item, props.loop)
       })
+      const loopKey = props.loop && props.loop.id
       const purposes = Array.from(new Set(usable.map(function (item) {
         return asText(item.purpose)
       }).filter(Boolean)))
@@ -1770,6 +1811,57 @@ window.__ModuleLoader__.load({
       const regressionOnly = selectedRows.length && selectedRows.every(function (item) {
         return asText(item.purpose) === 'regression'
       })
+      const activeDetail = detail && usable.some(function (item) { return item.id === detail.id })
+        ? detail : null
+      const detailItem = activeDetail ? usable.find(function (item) { return item.id === activeDetail.id }) : null
+      const activeBusy = detailBusy && usable.some(function (item) { return asText(item.id) === asText(detailBusy) })
+        ? detailBusy : ''
+
+      // 算法切换后，旧算法下的样本详情不再适用；同时作废未完成的读取。
+      React.useEffect(function () {
+        detailGeneration.seq += 1
+        setDetail(null)
+        setDetailBusy('')
+        setDetailError('')
+      }, [loopKey])
+
+      function closeSample() {
+        detailGeneration.seq += 1
+        setDetail(null)
+        setDetailBusy('')
+        setDetailError('')
+      }
+
+      function openSample(id) {
+        const generation = detailGeneration.seq + 1
+        detailGeneration.seq = generation
+        setDetail(null)
+        setDetailBusy(id)
+        setDetailError('')
+        if (typeof props.prep !== 'function') {
+          setDetailBusy('')
+          setDetailError('当前页面没有样本详情读取接口，无法查看样本 ' + id + '。')
+          return
+        }
+        Promise.resolve().then(function () {
+          return props.prep('read', { kind: 'sample', id: id })
+        }).then(function (data) {
+          if (detailGeneration.seq !== generation) return
+          if (!data || data.ok === false) throw new Error(errorText(data, '样本读取失败'))
+          if (!data.sample || asText(data.sample.id) !== asText(id)) {
+            throw new Error('样本读取结果与所选编号不一致')
+          }
+          setDetail(data.sample)
+        }).catch(function (failure) {
+          if (detailGeneration.seq !== generation) return
+          setDetail(null)
+          setDetailError('样本 ' + id + ' 的详情读取失败：' + String((failure && failure.message) || failure))
+        }).finally(function () {
+          if (detailGeneration.seq !== generation) return
+          setDetailBusy('')
+        })
+      }
+
       return h('div', null,
         h('div', { className: 'rsi-row' },
           h('input', {
@@ -1799,30 +1891,73 @@ window.__ModuleLoader__.load({
           props.loop && Array.isArray(props.loop.fixedRoles) && props.loop.fixedRoles.length
             ? '此算法只从 train 角色取固定训练样本：test、holdout 与 regression 用途不会列在可选项中。'
             : 'test 和 holdout 用途的样本不会列在搜索可选项中。'),
+        h('p', { className: 'rsi-hint' },
+          '列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。'),
         h('div', { className: 'rsi-checks', style: { marginTop: '6px' } },
           pager.items.length ? pager.items.map(function (item) {
             const checked = selected.indexOf(item.id) >= 0
-            return h('label', { className: 'rsi-check', key: item.id },
-              h('input', {
-                type: 'checkbox', checked: checked,
-                'aria-label': '选择样本 ' + item.id,
-                onChange: function (event) {
-                  const want = event && event.target && typeof event.target.checked === 'boolean'
-                    ? event.target.checked : !checked
-                  const next = selected.slice()
-                  const index = next.indexOf(item.id)
-                  if (want && index < 0) next.push(item.id)
-                  else if (!want && index >= 0) next.splice(index, 1)
-                  props.onChange(next)
-                },
-              }),
-              h('span', null,
-                h('strong', null, item.id),
-                item.title ? ' · ' + item.title : '',
-                h('span', { className: 'rsi-meta' },
-                  ' · ' + purposeLabel(item.purpose) + ' · ' + statusLabel(item.status))))
+            const viewing = Boolean(activeDetail && activeDetail.id === item.id)
+            const loading = asText(activeBusy) === asText(item.id)
+            return h('div', { className: 'rsi-sample-row', key: item.id, 'data-sample-row': item.id },
+              h('label', { className: 'rsi-check rsi-sample-check' },
+                h('input', {
+                  type: 'checkbox', checked: checked,
+                  'aria-label': '选择样本 ' + item.id,
+                  onChange: function (event) {
+                    const want = event && event.target && typeof event.target.checked === 'boolean'
+                      ? event.target.checked : !checked
+                    const next = selected.slice()
+                    const index = next.indexOf(item.id)
+                    if (want && index < 0) next.push(item.id)
+                    else if (!want && index >= 0) next.splice(index, 1)
+                    props.onChange(next)
+                  },
+                }),
+                h('span', { className: 'rsi-sample-main' },
+                  h('span', { className: 'rsi-sample-line', title: item.title || undefined },
+                    h('strong', null, item.id),
+                    item.title ? ' · ' + sampleCompactTitle(item.title) : ''),
+                  h('span', { className: 'rsi-meta' },
+                    purposeLabel(item.purpose) + ' · ' + statusLabel(item.status)))),
+              h('button', {
+                className: 'rsi-btn rsi-btn-sm', type: 'button',
+                'aria-label': (viewing ? '收起样本详情 ' : '查看样本详情 ') + item.id,
+                'aria-expanded': viewing,
+                disabled: loading,
+                onClick: function () { if (viewing) closeSample(); else openSample(item.id) },
+              }, loading ? '读取中…' : viewing ? '收起详情' : '查看详情'))
           }) : h('span', { className: 'rsi-hint' }, query || purpose ? '当前筛选没有匹配样本' : '没有可用样本')),
-        h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }))
+        h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }),
+        activeDetail ? h('div', {
+          className: 'rsi-card rsi-sample-detail', style: { marginTop: '8px', marginBottom: '4px' },
+          'data-sample-detail': activeDetail.id, 'aria-label': '样本详情 ' + activeDetail.id,
+        },
+          h('div', { className: 'rsi-between' },
+            h('h4', { className: 'rsi-h4', style: { margin: '0' } }, '样本 ' + activeDetail.id),
+            h('button', {
+              className: 'rsi-btn rsi-btn-sm', type: 'button',
+              'aria-label': '关闭样本详情 ' + activeDetail.id, onClick: closeSample,
+            }, '关闭')),
+          h('dl', { className: 'rsi-kv', style: { marginTop: '8px' } },
+            h('dt', null, '样本 ID'), h('dd', null, asText(activeDetail.id)),
+            h('dt', null, '来源'), h('dd', null,
+              activeDetail.source && typeof activeDetail.source === 'object'
+                ? JSON.stringify(activeDetail.source) : dash(activeDetail.source)),
+            h('dt', null, '类型'), h('dd', null, objectTypeLabel(activeDetail.objectType)),
+            h('dt', null, '用途/状态'), h('dd', null,
+              purposeLabel(activeDetail.purpose) + ' / ' + statusLabel(activeDetail.status)),
+            h('dt', null, '适用对象'), h('dd', null, objectTypeUse(activeDetail.objectType)),
+            h('dt', null, '版本'), h('dd', null, dash(activeDetail.version)),
+            h('dt', null, '路径'), h('dd', null, dash(activeDetail.path || (detailItem && detailItem.path))),
+            h('dt', null, '输入预览'), h('dd', null,
+              h('pre', { className: 'rsi-pre' }, JSON.stringify(activeDetail.input || {}, null, 2))),
+            h('dt', null, '期望字段'), h('dd', null,
+              (Array.isArray(activeDetail.expectedKeys) ? activeDetail.expectedKeys : []).join('、') || '未记录')),
+          h('p', { className: 'rsi-hint' },
+            '详情只预览输入和期望字段名，不展示答案、评分 rubric 或其受保护内容。'))
+          : activeBusy ? h('p', { className: 'rsi-hint', role: 'status', 'aria-label': '样本详情读取中' },
+            '正在读取样本 ' + activeBusy + ' 的详情…')
+            : detailError ? h(ErrorBox, { message: detailError }) : null)
     }
 
     function defaultDraft(boot, initial) {
@@ -2832,6 +2967,7 @@ window.__ModuleLoader__.load({
                           h(SampleChecks, {
                             items: boot.samples || [], selected: (draft.samples || {})[role] || [],
                             loop: currentLoop,
+                            prep: props.prep,
                             onChange: function (ids) { updateSample(role, ids) },
                           })))
                     })),
@@ -5824,6 +5960,7 @@ window.__ModuleLoader__.load({
                     },
                       h(SampleChecks, {
                         items: evaluationSamples, selected: samples,
+                        prep: props.prep,
                         onChange: setSamples,
                       }))),
                   h('details', { className: 'rsi-fold rsi-span2' },
@@ -6869,6 +7006,7 @@ window.__ModuleLoader__.load({
       ExperimentDetail, CompareView, ParetoView, MetricHelp, StageTrack, HistoryList, TrustPanel,
       ConditionTable, ResultMetricTable, CompareStats, CandidateMatrix, ValidationRecordList,
       decisionLabel, decisionTone, statusLabel, purposeLabel, roleLabel, targetLabel, gapLabel,
+      objectTypeLabel, objectTypeUse, sampleCompactTitle,
       phaseLabel, compareSourceLabel, conditionGroupLabel, metricValueText, formatDelta, formatRate,
       traceReportText, traceVersionMeta,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,
