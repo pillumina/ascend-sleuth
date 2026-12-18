@@ -1,0 +1,59 @@
+PASS 打开 dev 实验台并处于新建探索实验
+PASS 新建实验每个带标签字段都有专属提示 :: 字段 19，缺提示 []
+PASS 算法参数、预算与高级字段没有通用兜底文案
+PASS 探索页每一项提示聚焦后都出现内容完整的浮层 :: 提示 20 项，不一致 []
+PASS 真实引导枚举出多个可选搜索算法 :: gepa、reapo、rrsi、skillopt
+PASS gepa：算法选择器提示枚举全部算法 :: gepa、reapo、rrsi、skillopt
+PASS gepa：配方选择器提示逐项解释当前可选配方 :: gepa-default
+PASS gepa：本次参数与已显示的预算字段都有专属提示 :: 参数 6，缺 []，预算 1/1
+PASS gepa：切换后页面无缺提示字段 :: []
+PASS reapo：算法选择器提示枚举全部算法 :: gepa、reapo、rrsi、skillopt
+PASS reapo：配方选择器提示逐项解释当前可选配方 :: reapo-default
+PASS reapo：本次参数与已显示的预算字段都有专属提示 :: 参数 6，缺 []，预算 2/2
+PASS reapo：切换后页面无缺提示字段 :: []
+PASS rrsi：算法选择器提示枚举全部算法 :: gepa、reapo、rrsi、skillopt
+PASS rrsi：配方选择器提示逐项解释当前可选配方 :: rrsi-default
+PASS rrsi：本次参数与已显示的预算字段都有专属提示 :: 参数 18，缺 []，预算 2/2
+PASS rrsi：切换后页面无缺提示字段 :: []
+PASS skillopt：算法选择器提示枚举全部算法 :: gepa、reapo、rrsi、skillopt
+PASS skillopt：配方选择器提示逐项解释当前可选配方 :: skillopt-fast
+PASS skillopt：本次参数与已显示的预算字段都有专属提示 :: 参数 7，缺 []，预算 2/2
+PASS skillopt：切换后页面无缺提示字段 :: []
+PASS RRSI 的算法提示浮层含算法名称与当前选中 :: 是什么：候选怎么产生与选择。
+作用：当前优化对象「skill」可选的搜索算法如下，当前选中「RRSI · 退火预算与信用分配」。
+· GEPA · 候选池与反思改进（gepa）：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继
+PASS RRSI 的配方提示浮层含 rrsi-default 与推荐预算 :: 是什么：配方向算法叠加一套已登记的推荐参数、预算与样本角色。
+作用：当前优化对象「skill」可选配方如下，当前为「rrsi-default」。
+· rrsi-default：正则化自我改进：退火编辑预算、证据化信用分配、泄漏筛查、噪声带与成本约束的选择。 适用：有一组训练样本，担心改动只拟合训练集；样本数至少 3，且
+PASS 全局配置每个叶字段都有专属提示 :: 叶字段 44，缺 []
+PASS 全局字段 schema 聚焦后显示专属说明 :: 是什么：配置文件格式标识。
+作用：校验这份 sleuth.config.yaml 是否符合当前结构。
+修改影响：只能保留 sleuth-config-v1；改成其他值，读取与保存都会被拒绝。
+PASS 全局字段 deployment.name 聚焦后显示专属说明 :: 是什么：这次部署的人工名称。
+作用：标明实验记录来自哪个部署；留空时记录来源回退到检出目录名。
+修改影响：改名只影响后续记录的来源标签，不迁移已有记录。
+PASS 全局字段 evolution.policy.cost.maximum_cost_increase_ratio 聚焦后显示专属说明 :: 是什么：允许的最大成本上涨比例（公式里的 B）。
+作用：候选成本上涨超过它就拒绝成本路径；填不小于 0 的小数。
+修改影响：调大放宽成本门槛并接受更贵的改动，调小更严格；默认 0.10，旧键 maximum_cost_increase_ra
+PASS 全局字段 evolution.profiles.latency.cost.primary_cost_metric 聚焦后显示专属说明 :: 仅选择 profile「latency」时生效的覆盖。
+是什么：主成本维度。
+作用：比较新旧成本时按它算；可选 tokens、calls、rounds、time。
+修改影响：换维度后成本比不能直接沿用；默认 tokens，旧键 cost.p
+PASS 全局字段 evolution.policy.autonomy.default 聚焦后显示专属说明 :: 是什么：默认审批档位。
+作用：决定改动需要多少人审；规范值 A0–A5，旧配置名 observe、propose、batch_review、supervised_auto、policy_auto、full_auto 会映射到同档位。
+修改影
+PASS 配置管理页没有通用兜底文案
+PASS 验证设置全部字段都有专属提示 :: 字段 选择已有 Proposal、版本、评估样本、模型与版本、运行环境、重复次数、验收说明、judge 文件、输出目录、执行包 id、runner、策略文件；缺 []
+PASS 验证字段「版本」聚焦后显示专属说明 :: 是什么：要验证的提案版本。
+作用：从该提案记录里的快照选一个；留空表示最新记录。
+修改影响：换版本会换候选正文，旧验证结果不能沿用；版本不是按时间推断的父子链。
+PASS 验证字段「重复次数」聚焦后显示专属说明 :: 是什么：每条样本的重复运行次数。
+作用：多次运行取稳定读数，降低偶发波动；填正整数。
+修改影响：调大会更稳但更耗时，调小更快但波动更大；默认 1，通常可按运行环境设为 3 次或更多，例如 3。
+PASS 验证字段「验收说明」聚焦后显示专属说明 :: 是什么：本次验收的说明或标准。
+作用：写清人工或门禁据以判断通过的条件，进入任务卡。
+修改影响：写得越明确越能约束结论解释，但不改变 judge 的 0/1 打分口径；默认留空，例如 无硬约束回归且均分不低于基线。
+PASS 验证字段「执行包 id」聚焦后显示专属说明 :: 是什么：验证执行包的短名 ID。
+作用：在列表与目录里识别这次验证，与提案编号关联。
+修改影响：换 ID 只影响新执行包的标识，不改提案或参数；留空时按提案编号生成，例如 verify-route-01。
+PASS 全程没有控制台错误、告警或失败请求 :: []

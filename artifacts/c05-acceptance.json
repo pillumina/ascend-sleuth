@@ -1,0 +1,473 @@
+{
+  "checkedAt": "2026-12-18T16:46:22.713Z",
+  "url": "http://127.0.0.1:8781",
+  "environment": "dev 替身宿主 8781（非真实 DSH 宿主）",
+  "checks": [
+    {
+      "name": "打开 dev 实验台并处于新建探索实验",
+      "pass": true
+    },
+    {
+      "name": "新建实验每个带标签字段都有专属提示",
+      "pass": true,
+      "detail": "字段 19，缺提示 []"
+    },
+    {
+      "name": "算法参数、预算与高级字段没有通用兜底文案",
+      "pass": true
+    },
+    {
+      "name": "探索页每一项提示聚焦后都出现内容完整的浮层",
+      "pass": true,
+      "detail": "提示 20 项，不一致 []"
+    },
+    {
+      "name": "真实引导枚举出多个可选搜索算法",
+      "pass": true,
+      "detail": "gepa、reapo、rrsi、skillopt"
+    },
+    {
+      "name": "gepa：算法选择器提示枚举全部算法",
+      "pass": true,
+      "detail": "gepa、reapo、rrsi、skillopt"
+    },
+    {
+      "name": "gepa：配方选择器提示逐项解释当前可选配方",
+      "pass": true,
+      "detail": "gepa-default"
+    },
+    {
+      "name": "gepa：本次参数与已显示的预算字段都有专属提示",
+      "pass": true,
+      "detail": "参数 6，缺 []，预算 1/1"
+    },
+    {
+      "name": "gepa：切换后页面无缺提示字段",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "reapo：算法选择器提示枚举全部算法",
+      "pass": true,
+      "detail": "gepa、reapo、rrsi、skillopt"
+    },
+    {
+      "name": "reapo：配方选择器提示逐项解释当前可选配方",
+      "pass": true,
+      "detail": "reapo-default"
+    },
+    {
+      "name": "reapo：本次参数与已显示的预算字段都有专属提示",
+      "pass": true,
+      "detail": "参数 6，缺 []，预算 2/2"
+    },
+    {
+      "name": "reapo：切换后页面无缺提示字段",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "rrsi：算法选择器提示枚举全部算法",
+      "pass": true,
+      "detail": "gepa、reapo、rrsi、skillopt"
+    },
+    {
+      "name": "rrsi：配方选择器提示逐项解释当前可选配方",
+      "pass": true,
+      "detail": "rrsi-default"
+    },
+    {
+      "name": "rrsi：本次参数与已显示的预算字段都有专属提示",
+      "pass": true,
+      "detail": "参数 18，缺 []，预算 2/2"
+    },
+    {
+      "name": "rrsi：切换后页面无缺提示字段",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "skillopt：算法选择器提示枚举全部算法",
+      "pass": true,
+      "detail": "gepa、reapo、rrsi、skillopt"
+    },
+    {
+      "name": "skillopt：配方选择器提示逐项解释当前可选配方",
+      "pass": true,
+      "detail": "skillopt-fast"
+    },
+    {
+      "name": "skillopt：本次参数与已显示的预算字段都有专属提示",
+      "pass": true,
+      "detail": "参数 7，缺 []，预算 2/2"
+    },
+    {
+      "name": "skillopt：切换后页面无缺提示字段",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "name": "RRSI 的算法提示浮层含算法名称与当前选中",
+      "pass": true,
+      "detail": "是什么：候选怎么产生与选择。\n作用：当前优化对象「skill」可选的搜索算法如下，当前选中「RRSI · 退火预算与信用分配」。\n· GEPA · 候选池与反思改进（gepa）：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继"
+    },
+    {
+      "name": "RRSI 的配方提示浮层含 rrsi-default 与推荐预算",
+      "pass": true,
+      "detail": "是什么：配方向算法叠加一套已登记的推荐参数、预算与样本角色。\n作用：当前优化对象「skill」可选配方如下，当前为「rrsi-default」。\n· rrsi-default：正则化自我改进：退火编辑预算、证据化信用分配、泄漏筛查、噪声带与成本约束的选择。 适用：有一组训练样本，担心改动只拟合训练集；样本数至少 3，且"
+    },
+    {
+      "name": "全局配置每个叶字段都有专属提示",
+      "pass": true,
+      "detail": "叶字段 44，缺 []"
+    },
+    {
+      "name": "全局字段 schema 聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：配置文件格式标识。\n作用：校验这份 sleuth.config.yaml 是否符合当前结构。\n修改影响：只能保留 sleuth-config-v1；改成其他值，读取与保存都会被拒绝。"
+    },
+    {
+      "name": "全局字段 deployment.name 聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：这次部署的人工名称。\n作用：标明实验记录来自哪个部署；留空时记录来源回退到检出目录名。\n修改影响：改名只影响后续记录的来源标签，不迁移已有记录。"
+    },
+    {
+      "name": "全局字段 evolution.policy.cost.maximum_cost_increase_ratio 聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：允许的最大成本上涨比例（公式里的 B）。\n作用：候选成本上涨超过它就拒绝成本路径；填不小于 0 的小数。\n修改影响：调大放宽成本门槛并接受更贵的改动，调小更严格；默认 0.10，旧键 maximum_cost_increase_ra"
+    },
+    {
+      "name": "全局字段 evolution.profiles.latency.cost.primary_cost_metric 聚焦后显示专属说明",
+      "pass": true,
+      "detail": "仅选择 profile「latency」时生效的覆盖。\n是什么：主成本维度。\n作用：比较新旧成本时按它算；可选 tokens、calls、rounds、time。\n修改影响：换维度后成本比不能直接沿用；默认 tokens，旧键 cost.p"
+    },
+    {
+      "name": "全局字段 evolution.policy.autonomy.default 聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：默认审批档位。\n作用：决定改动需要多少人审；规范值 A0–A5，旧配置名 observe、propose、batch_review、supervised_auto、policy_auto、full_auto 会映射到同档位。\n修改影"
+    },
+    {
+      "name": "配置管理页没有通用兜底文案",
+      "pass": true
+    },
+    {
+      "name": "验证设置全部字段都有专属提示",
+      "pass": true,
+      "detail": "字段 选择已有 Proposal、版本、评估样本、模型与版本、运行环境、重复次数、验收说明、judge 文件、输出目录、执行包 id、runner、策略文件；缺 []"
+    },
+    {
+      "name": "验证字段「版本」聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：要验证的提案版本。\n作用：从该提案记录里的快照选一个；留空表示最新记录。\n修改影响：换版本会换候选正文，旧验证结果不能沿用；版本不是按时间推断的父子链。"
+    },
+    {
+      "name": "验证字段「重复次数」聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：每条样本的重复运行次数。\n作用：多次运行取稳定读数，降低偶发波动；填正整数。\n修改影响：调大会更稳但更耗时，调小更快但波动更大；默认 1，通常可按运行环境设为 3 次或更多，例如 3。"
+    },
+    {
+      "name": "验证字段「验收说明」聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：本次验收的说明或标准。\n作用：写清人工或门禁据以判断通过的条件，进入任务卡。\n修改影响：写得越明确越能约束结论解释，但不改变 judge 的 0/1 打分口径；默认留空，例如 无硬约束回归且均分不低于基线。"
+    },
+    {
+      "name": "验证字段「执行包 id」聚焦后显示专属说明",
+      "pass": true,
+      "detail": "是什么：验证执行包的短名 ID。\n作用：在列表与目录里识别这次验证，与提案编号关联。\n修改影响：换 ID 只影响新执行包的标识，不改提案或参数；留空时按提案编号生成，例如 verify-route-01。"
+    },
+    {
+      "name": "全程没有控制台错误、告警或失败请求",
+      "pass": true,
+      "detail": "[]"
+    }
+  ],
+  "algorithms": [
+    {
+      "id": "gepa",
+      "label": "GEPA · 候选池与反思改进",
+      "paramCount": 6,
+      "paramLabels": [
+        "候选总数上限（population）",
+        "随机种子（seed）",
+        "低分样本阈值（min_score）",
+        "Token 增幅阈值（cost_increase_ratio）",
+        "父版本选择策略（select_stage）",
+        "候选生成方式（propose_stage）"
+      ],
+      "budgetTipLengths": [
+        193
+      ],
+      "algorithmsEnumerated": true,
+      "recipesEnumerated": true,
+      "recipeOptions": [
+        "gepa-default"
+      ]
+    },
+    {
+      "id": "reapo",
+      "label": "ReAPO · 按失败反馈改写提示词",
+      "paramCount": 6,
+      "paramLabels": [
+        "改写轮数上限（rounds）",
+        "优化模型（optimizer_model）",
+        "反馈样本数上限（failure_limit）",
+        "反馈详细程度（feedback_mode）",
+        "退化处理方式（rollback_policy）",
+        "优化器随机种子（seed）"
+      ],
+      "budgetTipLengths": [
+        193,
+        195
+      ],
+      "algorithmsEnumerated": true,
+      "recipesEnumerated": true,
+      "recipeOptions": [
+        "reapo-default"
+      ]
+    },
+    {
+      "id": "rrsi",
+      "label": "RRSI · 退火预算与信用分配",
+      "paramCount": 18,
+      "paramLabels": [
+        "搜索轮数上限（rounds）",
+        "每轮候选数（candidates）",
+        "后期编辑数上限（b_min）",
+        "前期编辑数上限（b_max）",
+        "停滞判断窗口（stall_window）",
+        "精简观察窗口（prune_window）",
+        "探索候选名额（exploration_slots）",
+        "默认噪声带（noise_band）",
+        "seed 重复评估次数（noise_trials）",
+        "噪声带倍数（noise_z）",
+        "基础成本容忍度（beta0）",
+        "成本容忍度增量（beta1）",
+        "小提升分数权重（w_s）",
+        "成本惩罚权重（w_c）",
+        "新组件奖励（w_n）",
+        "可编辑组件（components）",
+        "结构性组件（structural_components）",
+        "随机种子记录值（seed）"
+      ],
+      "budgetTipLengths": [
+        193,
+        195
+      ],
+      "algorithmsEnumerated": true,
+      "recipesEnumerated": true,
+      "recipeOptions": [
+        "rrsi-default"
+      ]
+    },
+    {
+      "id": "skillopt",
+      "label": "SkillOpt · 小批反思与验证",
+      "paramCount": 7,
+      "paramLabels": [
+        "训练轮数上限（epochs）",
+        "每批训练样本数（batch_size）",
+        "每次反思样本数（reflection_minibatch）",
+        "成功分组阈值（success_threshold）",
+        "保留的失败改写数（rejected_memory）",
+        "训练批次上限（max_steps）",
+        "样本打乱种子（seed）"
+      ],
+      "budgetTipLengths": [
+        193,
+        195
+      ],
+      "algorithmsEnumerated": true,
+      "recipesEnumerated": true,
+      "recipeOptions": [
+        "skillopt-fast"
+      ]
+    }
+  ],
+  "config": {
+    "fieldCount": 44,
+    "labels": [
+      "schema",
+      "name",
+      "role",
+      "backend",
+      "path",
+      "pipeline",
+      "pipeline_config",
+      "default",
+      "docs.non_normative",
+      "docs.normative",
+      "feedback.candidate",
+      "feedback.pool",
+      "enabled",
+      "primary_metric",
+      "hard_constraints",
+      "method",
+      "alpha",
+      "core_regression",
+      "field_evaluation",
+      "test",
+      "split",
+      "primary_cost_metric",
+      "budget_metric",
+      "maximum_cost_increase_ratio",
+      "minimum_cost_improvement",
+      "max_quality_drop",
+      "max_pairs",
+      "max_tokens",
+      "early_stop",
+      "baseline_reuse",
+      "regression_pairs",
+      "regression_full_pairs",
+      "benchmark_runs",
+      "target",
+      "algorithm",
+      "recipe",
+      "loop",
+      "seed",
+      "case_version",
+      "reference_version",
+      "threshold",
+      "double_label",
+      "primary_cost_metric",
+      "mode"
+    ]
+  },
+  "validation": {
+    "fieldCount": 12,
+    "fields": [
+      {
+        "label": "选择已有 Proposal",
+        "tipLength": 89
+      },
+      {
+        "label": "版本",
+        "tipLength": 80
+      },
+      {
+        "label": "评估样本",
+        "tipLength": 147
+      },
+      {
+        "label": "模型与版本",
+        "tipLength": 107
+      },
+      {
+        "label": "运行环境",
+        "tipLength": 99
+      },
+      {
+        "label": "重复次数",
+        "tipLength": 96
+      },
+      {
+        "label": "验收说明",
+        "tipLength": 107
+      },
+      {
+        "label": "judge 文件",
+        "tipLength": 121
+      },
+      {
+        "label": "输出目录",
+        "tipLength": 82
+      },
+      {
+        "label": "执行包 id",
+        "tipLength": 102
+      },
+      {
+        "label": "runner",
+        "tipLength": 149
+      },
+      {
+        "label": "策略文件",
+        "tipLength": 111
+      }
+    ]
+  },
+  "explore": {
+    "fields": [
+      {
+        "label": "实验名称",
+        "tipLength": 113
+      },
+      {
+        "label": "优化目标",
+        "tipLength": 104
+      },
+      {
+        "label": "优化对象",
+        "tipLength": 100
+      },
+      {
+        "label": "允许修改的范围",
+        "tipLength": 68
+      },
+      {
+        "label": "额外指定文件或目录",
+        "tipLength": 134
+      },
+      {
+        "label": "排除文件或目录",
+        "tipLength": 136
+      },
+      {
+        "label": "搜索算法",
+        "tipLength": 498
+      },
+      {
+        "label": "运行配方",
+        "tipLength": 213
+      },
+      {
+        "label": "候选总数上限（population）",
+        "tipLength": 64
+      },
+      {
+        "label": "随机种子（seed）",
+        "tipLength": 46
+      },
+      {
+        "label": "低分样本阈值（min_score）",
+        "tipLength": 70
+      },
+      {
+        "label": "Token 增幅阈值（cost_increase_ratio）",
+        "tipLength": 92
+      },
+      {
+        "label": "父版本选择策略（select_stage）",
+        "tipLength": 86
+      },
+      {
+        "label": "候选生成方式（propose_stage）",
+        "tipLength": 101
+      },
+      {
+        "label": "评估样本（eval）",
+        "tipLength": 130
+      },
+      {
+        "label": "初始版本（种子）",
+        "tipLength": 128
+      },
+      {
+        "label": "最长运行时间",
+        "tipLength": 138
+      },
+      {
+        "label": "探索目标分数（0–1）",
+        "tipLength": 132
+      },
+      {
+        "label": "最多评估次数（target_runs）",
+        "tipLength": 193
+      }
+    ],
+    "tipCount": 20
+  },
+  "logs": [],
+  "passed": 36,
+  "failed": 0,
+  "consoleClean": true
+}
