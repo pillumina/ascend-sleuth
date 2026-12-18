@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-19）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览；其后证据与日志提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -271,20 +271,42 @@
 
 **残余影响**：通过范围是新建探索页的说明、表格呈现与既有控件，不是算法运行记录。没有真实 Agent、模型、候选生成或评估；示例和表格的循环停止条件不能证明真实循环按此执行。LOO 仍没有启动入口，本次只是把它的用途与入口边界写清；baseline 对照臂没有实际开启或运行。指南信息来自当前 worktree 注册表，以后修改 loop 的角色、停止条件或多文件支持时需同步维护 `LOOP_GUIDE`，未知循环只能退到通用说明。浏览器只验收 1440×1000 亮色默认缩放，没有核对窄屏、暗色、放大、键盘全流程或初次使用者能否不看文档复述。K08 仍为 FAIL：新增两条客户端单测，但真实宿主会话与真实评估等仍有测试缺口；整体目标的其他条目状态未因本节通过而改变。
 
+### D04 修复 P1：样本列表不再被长标题挤散，可查看来源、类型与输入预览
+
+**用户操作**：在「新建探索实验 → 评估样本」查看默认样例列表，想辨认一条长标题样本，并在不改变勾选的情况下核对它的来源、类型、用途、输入、适用对象、版本与路径。
+
+**预期**：列表行保持稳定高度，复选框和查看入口位置固定；标题过长时只显示短标题与省略号；样本详情按需打开，展示真实输入预览，但不展示答案或评分规则。
+
+**实际**：修复前，列表直接把原始标题全量铺在复选框后。最长的一条为 166 字符，是一整段问题描述，换行后把行高和复选框位置撑散；页面没有样本详情入口，也看不到来源、类型、输入、适用对象、版本或路径。
+
+**根因**：旧 `SampleChecks` 在 `label` 内直接输出 `item.title`，列表没有单行限制，也没有详情状态；启动数据里的样本行只带编号、状态、用途、对象类型、来源类别、路径和标题，页面没有调用已有的样本 `read` 动作。
+
+**修复**：
+
+- `lib/client.js` 的 `SampleChecks` 将每行改为 `.rsi-sample-row`：左侧 `label` 保留复选框与「编号 · 短标题」首行，新增 `sampleCompactTitle` 把连续空白压成一个空格、最多保留 32 字后加省略号，完整原始标题只放进 `title` 悬停属性；第二行显示「用途 · 状态」。右侧「查看详情」是 `label` 之外的独立按钮，有固定宽度且不收缩，行高不随标题增长。
+- 列表与分页下方渲染样本详情卡，复用现有 `prep('read', { kind: 'sample', id })`，没有新增后端动作或改 Python。详情依次显示样本 ID、来源、类型、用途与状态、适用对象、版本、路径、输入预览和期望字段。来源为对象时序列化显示；类型标签与「适用对象」说明沿用 `scripts/evolve/object_types.py` 的描述；输入是真实 `sample.input` 的格式化 JSON；期望字段只列 `expectedKeys` 的名称。界面不渲染 expected 值、rubric 或 digest，版本直接采用后端返回值（本次样例为「未记录」）。
+- 详情只在点击后读取；请求带递增序号，切换样本、收起详情或切换算法后旧响应不覆盖当前内容，读取失败显示后端原因并可重试。底部「关闭」与行内按钮都可收起详情。探索页与验证表单都把 `props.prep` 传给 `SampleChecks`；首次浏览器点击发现探索页漏传后已补上并用单测固定，真实点击也确认读取成功。
+- `test/client.test.mjs` 新增三条测试：短标题与详情字段、输入一致且不展示答案/rubric/摘要；读取失败、过期响应忽略与重试；探索实验的样本列表实际收到页面 `prep`。未改 host、Python 或 API。
+
+**已验证**：隔离 dev 宿主 `http://127.0.0.1:8781`、全新 Chromium 上下文、1440×1000 中文界面下，`d04-acceptance.mjs` 实跑 **18 passed / 0 failed**，console warning/error、pageerror、requestfailed 与 HTTP≥400 均为零。6 行样本均保留独立复选框与详情按钮；最长标题 `cpu-cache-miss` 的原始标题长 166 字符，行内显示编号与 32 字短标题及省略号；各行复选框左缘均为 157 px，行高 40–41 px，按钮不与复选框重叠，1440 视口无页面级横向溢出。实际点击该行「查看详情」只发一次 `read`，详情显示来源 `msprof docs/zh/best_practices/cpu_cache_miss_conflict.md（MindStudio 26.2.0.B060_001）`、类型「诊断回放（diagnosis）」、适用对象「历史 issue 回放：把现象重新跑一遍诊断。」、版本「未记录」、路径 `eval/samples/cpu-cache-miss.yaml`；输入预览解析后与真实响应 `sample.input` 完全一致，期望字段为 `case、confidence、resolution`，文本中不含答案、rubric 或摘要值。查看、收起和关闭均未改变已选 3 条及选择摘要，输入预览无横向溢出。本轮另实跑 client **89 pass / 0 fail**、host **33 pass / 0 fail**、冒烟 **120 passed / 0 failed**；Python 未改，214 项通过结果沿用上轮，不称为本轮重跑。
+
+证据：`artifacts/d04-acceptance.json`、`artifacts/d04-acceptance.log`、`artifacts/d04-01-compact-list.jpg`（未打开详情时的紧凑列表）、`artifacts/d04-02-detail-source.jpg`（详情与来源字段）、`artifacts/d04-03-detail-card.jpg`（详情卡）、`artifacts/d04-04-detail-input.jpg`（输入预览与期望字段）；测试日志在 `artifacts/test-results/d04-client-test.txt`、`d04-host-test.txt`、`d04-workbench-smoke.txt`。截图保持脚本直接输出的 JPEG（视口图 1440×1000、详情卡 756×441），未裁切或二次压缩。
+
+**残余影响**：版本显示「未记录」是后端当前返回值，不表示样本没有版本；输入预览来自后端 `read` 返回的 `input`（后端按 4000 字符上限裁剪），不是另从磁盘完整读取文件；期望字段只展示名称，不提供受保护答案或评分内容的查看入口。通过范围是隔离 dev 宿主、1440×1000 亮色默认缩放与样例池公开 regression 样本（标题来自仓库公开 issue 记录），没有验证真实 DSH 宿主、Agent、模型、窄屏、暗色或键盘全流程，也不构成 D06 的真实泄漏演练。未改 Python 或后端 API；K08 仍为 FAIL，其余 FAIL/BLOCKED/NOT RUN 状态不变。
+
 ## 尚未修复或未验收（残余）
 
-原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，原 R-05（点「开始实验」后没有自动打开刚启动实验的监控）已由 E07 修复关闭；两者不再列在下表，其余残余如下。
+原 R-02（切换优化对象会静默改变范围类别和优化对象）已由 B04 修复关闭，原 R-05（点「开始实验」后没有自动打开刚启动实验的监控）已由 E07 修复关闭，原 R-03（样本长标题挤散列表且没有详情预览）已由 D04 修复关闭；三者不再列在下表，其余残余如下。
 
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
 |---|---|---|---|---|
 | R-01 | P1 | 一级导航、二级导航、页面标题三层堆叠；从首屏看仍然重复“实验 / 新建与探索 / 新建实验” | `artifacts/03-first-open-fixed.jpg`；A05 FAIL | 收拢二级入口到页内锚点或只保留一级+标题，另开小改动 |
-| R-03 | P1 | 样本列表原文标题很长（整段 issue 描述），卡片被撑散；没有来源/输入/预期/路径详情页 | `artifacts/03-first-open-fixed.jpg`；D04 FAIL | 标题截断成单行 + “查看样本详情”抽屉/弹层，把来源和用途放详情 |
 | R-04 | P1 | 无可用样本时开始仍可点，依赖后端报错；修改草稿后旧错误仍在 | `16-after-use-gepa.json` 中按钮 enabled 且显示旧样本错误；J07 FAIL | 前端按当前草稿计算“可用样本为 0”并禁用，同时在草稿相关字段变化时清空旧 launchAlert |
 | R-06 | P0（宿主阻塞） | dev 替身不创建真实会话，但提示写“已新建对话 Session…按 Enter 发送”；真实 DSH 桌面 profile 仍指向主检出 0.29.0，本任务的 0.30.0 只在 worktree 的 dev 宿主 | E02/E03 BLOCKED；A01 NOT RUN | 在隔离真实 DSH profile 用真实 Agent 复验 A01/E02–E04；不要让真实安装替身完成/记录伪成功 |
 | R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
-| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明、E07 启动/重试导航、C05 提示覆盖审计、J07 样本角色/失效选择/旧错清除以及 C02/C03/C04 对照枚举与折叠呈现，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
+| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明、E07 启动/重试导航、C05 提示覆盖审计、J07 样本角色/失效选择/旧错清除、C02/C03/C04 对照枚举与折叠呈现，以及 D04 紧凑行、详情不显示受保护内容、读取竞态/重试/探索页接线，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
 | R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
 | R-12 | P1 | LOO 只有用途说明，没有普通搜索启动入口；基线对照臂只验收了既有复选框和提示，未实际开启运行 | C04 PASS 的范围仅是新指出口边界；`artifacts/c234-acceptance.json`、`c234-04-guide-full.jpg`；真实评估未做仍见 R-07 | 需要独立审计入口时另开小改动并设计审计样本与预算；真实执行在获准模型和隔离 profile 验收 |
 
@@ -310,6 +332,7 @@ node D:\Record\ux-playwright\b04-acceptance.mjs      # 对象/范围/配方/算�
 node D:\Record\ux-playwright\e07-acceptance.mjs      # 两次半自动启动自动进入并选中对应实验监控
 node D:\Record\ux-playwright\j07-acceptance.mjs http://127.0.0.1:8781   # 样本前置错误、旧错清理与新建页各反馈状态
 node D:\Record\ux-playwright\c234-acceptance.mjs http://127.0.0.1:8781  # 算法对照、基线与 LOO 说明、GEPA 示例
+node D:\Record\ux-playwright\d04-acceptance.mjs http://127.0.0.1:8781  # 样本列表紧凑显示、真实 read 详情与输入预览
 ```
 
 脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。E07 与 J07 脚本每次用中文时间戳生成不同目标名，避免同名执行包被后端拒绝或把旧运行当成新运行。
