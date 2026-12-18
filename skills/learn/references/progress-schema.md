@@ -76,6 +76,7 @@ created_at: "YYYY-MM-DDTHH:MM:SS+08:00"
 updated_at: "YYYY-MM-DDTHH:MM:SS+08:00"
 ```
 
+`source_refs` 只记录库内文件，不记录外部网页链接；外部资料只用于对话中的补充说明。
 示例里的文件路径与哈希只是格式演示，实际写入进度时用本次检索到的真实路径与哈希。
 
 ## 写入与续接规则
