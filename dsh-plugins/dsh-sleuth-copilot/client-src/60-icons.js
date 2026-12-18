@@ -27,6 +27,12 @@
         h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }))
     }
 
+    function IconCopy() {
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('rect', { x: 5.5, y: 5.5, width: 7.5, height: 8, rx: 1.3 }),
+        h('path', { d: 'M3.2 10.6V4.2c0-.7.5-1.2 1.2-1.2h5.3' }))
+    }
+
     function IconDoc() {
       return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
         h('path', { d: 'M4 2.2h5l3 3v8.6H4V2.2z' }),

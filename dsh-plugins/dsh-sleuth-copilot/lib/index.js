@@ -14,7 +14,7 @@
 
 import { fileURLToPath } from 'node:url'
 import { dirname, join, sep } from 'node:path'
-import { mkdir, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
+import { mkdir, open, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -805,6 +805,80 @@ export function apply(ctx) {
     } catch (error) {
       return { ok: false, code: 'E_JSON', message: '数据脚本输出不是合法 JSON：' + errorText(error) }
     }
+  }
+
+  // 证据文件：时间线加载时由 Python 预检，点击打开前在这里再查一次，并给出宿主右侧栏
+  // 能直接用的绝对路径。只接受仓库内相对路径；`traces/...` 映射到解析出的 traces 目录
+  // （worktree 会话落到主检出那一份），解析后必须仍在对应目录内。
+  const EVIDENCE_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
+  const EVIDENCE_TEXT_EXTS = new Set([
+    'log', 'txt', 'text', 'md', 'markdown', 'json', 'yaml', 'yml', 'py', 'sh', 'bash', 'zsh',
+    'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'css', 'html', 'htm', 'xml', 'cfg', 'conf', 'ini',
+    'csv', 'tsv', 'patch', 'diff', 'go', 'rs', 'c', 'h', 'cpp', 'hpp', 'java', 'sql', 'toml',
+  ])
+  const EVIDENCE_OFFICE_EXTS = new Set(['xlsx', 'xls', 'docx', 'pptx', 'ppt', 'doc'])
+
+  function relativeEvidencePath(value) {
+    const raw = String(value == null ? '' : value).trim().replace(/\\/g, '/').replace(/^\.\//, '')
+    if (!raw || isAbsolutePath(raw) || /^[A-Za-z]:/.test(raw)) return ''
+    const parts = raw.split('/')
+    for (const part of parts) {
+      if (!part || part === '.' || part === '..') return ''
+    }
+    return parts.join('/')
+  }
+
+  async function evidenceKind(real) {
+    const leaf = real.split(/[\\/]/).pop() || ''
+    const dot = leaf.lastIndexOf('.')
+    const ext = dot > 0 ? leaf.slice(dot + 1).toLowerCase() : ''
+    if (EVIDENCE_IMAGE_EXTS.has(ext)) return 'image'
+    if (ext === 'pdf') return 'pdf'
+    if (EVIDENCE_TEXT_EXTS.has(ext)) return 'text'
+    if (EVIDENCE_OFFICE_EXTS.has(ext)) return 'office'
+    try {
+      const handle = await open(real, 'r')
+      try {
+        const buffer = Buffer.alloc(512)
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+        if (buffer.subarray(0, bytesRead).includes(0)) return 'unsupported'
+      } finally {
+        await handle.close()
+      }
+    } catch {
+      return 'unsupported'
+    }
+    return 'text'
+  }
+
+  async function checkEvidence(payload) {
+    const cwd = typeof payload.cwd === 'string' ? payload.cwd : ''
+    const root = await resolveRepoRoot(cwd)
+    if (root === null) return { ok: false, code: 'E_NO_ROOT', message: '当前工作区不是 ascend-sleuth 检出' }
+    const name = relativeEvidencePath(payload.path)
+    if (!name) return { ok: true, exists: false, reason: 'outside', kind: '' }
+    let base = root
+    let tail = name
+    if (name.startsWith('traces/')) {
+      const traces = await resolveTracesDir(payload, root)
+      if (traces.error) return { ok: false, ...traces.error }
+      if (traces.dir) base = traces.dir
+      tail = name.slice('traces/'.length)
+    }
+    const realBase = await realPathOrEmpty(base)
+    if (!realBase) return { ok: true, exists: false, reason: 'missing', kind: '' }
+    const real = await realPathOrEmpty(join(realBase, tail))
+    if (!real) return { ok: true, exists: false, reason: 'missing', kind: '' }
+    if (real !== realBase && real.indexOf(realBase + sep) !== 0) {
+      return { ok: true, exists: false, reason: 'outside', kind: '' }
+    }
+    try {
+      const info = await stat(real)
+      if (!info.isFile()) return { ok: true, exists: false, reason: 'missing', kind: '' }
+    } catch {
+      return { ok: true, exists: false, reason: 'missing', kind: '' }
+    }
+    return { ok: true, exists: true, absPath: real, kind: await evidenceKind(real) }
   }
 
   // ── 状态写入 ───────────────────────────────────────────────────────────────
@@ -1996,7 +2070,7 @@ export function apply(ctx) {
         const payload = body !== undefined && body.payload !== undefined ? body.payload : {}
         let result
         if (endpoint !== 'copilot-state' && endpoint !== 'copilot-transition' && endpoint !== 'copilot-report'
-          && endpoint !== 'copilot-timeline' && endpoint !== 'copilot-sediment' && endpoint !== 'copilot-pr-target'
+          && endpoint !== 'copilot-timeline' && endpoint !== 'copilot-evidence' && endpoint !== 'copilot-sediment' && endpoint !== 'copilot-pr-target'
           && endpoint !== 'copilot-pr-progress' && endpoint !== 'copilot-kb-dismiss' && endpoint !== 'copilot-kb-recheck') {
           result = { ok: false, error: { code: 'not-found', message: '未知的 RPC 端点: ' + endpoint, details: {} } }
         } else {
@@ -2010,6 +2084,8 @@ export function apply(ctx) {
               result = { ok: true, value: await readReport(payload) }
             } else if (endpoint === 'copilot-timeline') {
               result = { ok: true, value: await readTimeline(payload) }
+            } else if (endpoint === 'copilot-evidence') {
+              result = { ok: true, value: await checkEvidence(payload) }
             } else if (endpoint === 'copilot-sediment') {
               result = {
                 ok: true,

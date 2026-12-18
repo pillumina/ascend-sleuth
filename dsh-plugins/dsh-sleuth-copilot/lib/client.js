@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.30.1'
+    const PLUGIN_VERSION = '0.31.0'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -384,6 +384,15 @@ window.__ModuleLoader__.load({
       'report.openFallbackHint': '宿主未提供直接打开文件的接口，点击后在面板内宽视图展开；可一键复制报告路径。',
       'report.retryFailed': '无法重试报告：{message}',
       'evidence.none': '本次没记证据文件',
+      'evidence.openTitle': '在右侧打开 {path}',
+      'evidence.missing': '文件缺失',
+      'evidence.missingTitle': '文件缺失：{path}（点击复制路径）',
+      'evidence.reason.missing': '文件不存在',
+      'evidence.reason.outside': '路径不在仓库内',
+      'evidence.reason.unsupported': '这类文件不能在右侧栏预览',
+      'evidence.reason.no-sidebar': '当前宿主没有右侧栏',
+      'evidence.reason.failed': '右侧栏打不开这个文件',
+      'hint.evidenceFallback': '已复制路径：{reason}',
       'candidates.none': '没有沉淀候选',
       'shortcut.open': '{keys} 打开工作台',
       'hint.undo': '重新打开；只清掉收尾方式（ending），收尾时间与停止原因保留。',
@@ -1039,6 +1048,15 @@ window.__ModuleLoader__.load({
       'report.openFallbackHint': 'This host exposes no direct file-open interface, so the report opens in a wide in-panel viewer; you can copy its path.',
       'report.retryFailed': 'Could not retry the report: {message}',
       'evidence.none': 'No evidence files recorded',
+      'evidence.openTitle': 'Open {path} in the right sidebar',
+      'evidence.missing': 'File missing',
+      'evidence.missingTitle': 'File missing: {path} (click to copy path)',
+      'evidence.reason.missing': 'file not found',
+      'evidence.reason.outside': 'path is outside the repository',
+      'evidence.reason.unsupported': 'this file type cannot be previewed in the sidebar',
+      'evidence.reason.no-sidebar': 'no right sidebar in this host',
+      'evidence.reason.failed': 'the sidebar could not open this file',
+      'hint.evidenceFallback': 'Path copied: {reason}',
       'candidates.none': 'No sediment candidates',
       'shortcut.open': '{keys} opens the workbench',
       'hint.undo': 'Reopened; only the closing kind (ending) is cleared; the close time and stop reason stay.',
@@ -1786,6 +1804,14 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
 .scp-search:focus-within{border-color:var(--scp-accent);box-shadow:0 0 0 2px var(--scp-accent);}
 .scp-link{border:0;background:transparent;padding:0;font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-medium);line-height:var(--scp-lh-base);color:var(--scp-accent);cursor:pointer;text-align:left;overflow-wrap:anywhere;}
 .scp-link:hover{text-decoration:underline;}
+.scp-link[data-missing="true"]{color:var(--scp-muted);}
+.scp-evidence-copy{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:20px;height:20px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--scp-muted);cursor:pointer;line-height:1;}
+.scp-evidence-copy:hover{color:var(--scp-text);background:var(--scp-surface-2);}
+.scp-evidence-copy:focus-visible{outline:2px solid var(--scp-accent);outline-offset:1px;}
+.scp-evidence-open{border:0;background:transparent;padding:0;font-family:inherit;text-align:left;cursor:pointer;}
+.scp-evidence-open:hover{color:var(--scp-text);text-decoration:underline;}
+.scp-evidence-open[data-missing="true"]{color:var(--scp-faint);}
+.scp-evidence-open:focus-visible{outline:2px solid var(--scp-accent);outline-offset:2px;}
 .scp-pal-foot{display:flex;align-items:center;gap:var(--scp-sp-3);min-width:0;padding:10px var(--scp-sp-5);border-top:1px solid var(--scp-border);font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);color:var(--scp-muted);background:var(--scp-surface);}
 .scp-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:5px;border:1px solid var(--scp-border);background:var(--scp-surface-2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--scp-fs-cap);font-weight:var(--scp-fw-medium);color:var(--scp-muted);}
 .scp-version{font-size:var(--scp-fs-cap);color:var(--scp-faint);font-variant-numeric:tabular-nums;}
@@ -2654,7 +2680,16 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (Number.isFinite(number) && number >= 0) return number
         return Array.isArray(item) ? item.length : 0
       }
+      // 证据预检结果按路径原样带过：ok / missing / outside，其余取值不认。
+      const evidenceStatus = {}
+      const rawStatus = doc.evidenceStatus && typeof doc.evidenceStatus === 'object' && !Array.isArray(doc.evidenceStatus)
+        ? doc.evidenceStatus : {}
+      Object.keys(rawStatus).forEach((key) => {
+        const value = rawStatus[key]
+        if (value === 'ok' || value === 'missing' || value === 'outside') evidenceStatus[String(key)] = value
+      })
       return {
+        evidenceStatus,
         incidentEnv: String(doc.incidentEnv || ''),
         incident: listOrNull(doc.incident),
         incidentTotal: countOf(doc.incident, doc.incidentTotal),
@@ -3273,6 +3308,12 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     function IconClose() {
       return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' },
         h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }))
+    }
+
+    function IconCopy() {
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('rect', { x: 5.5, y: 5.5, width: 7.5, height: 8, rx: 1.3 }),
+        h('path', { d: 'M3.2 10.6V4.2c0-.7.5-1.2 1.2-1.2h5.3' }))
     }
 
     function IconDoc() {
@@ -6310,6 +6351,21 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (how === 'sidebar') flash(tr('hint.reportOpen'))
       }
 
+      // 证据片主点击：收起工作台后在右侧栏打开；回落时复制「路径[:行号]」并写出原因。
+      // 打开成功不另给提示：工作台收起与右侧栏出现文件本身就是反馈。
+      function openEvidence(target, filePath, line) {
+        const ref = line ? String(filePath) + ':' + line : String(filePath)
+        openEvidenceInSidebar(target, filePath, line).then((result) => {
+          if (result === 'sidebar') {
+            setPaletteOpen(false)
+            return
+          }
+          copyToClipboard(ref).then((ok) => flash(ok
+            ? tr('hint.evidenceFallback', { reason: tr('evidence.reason.' + result) })
+            : tr('hint.copyFailed')))
+        })
+      }
+
       function undoClose(target) {
         if (!target || undoBusy) return
         setUndoBusy(true)
@@ -6556,6 +6612,46 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         })
       })
 
+      // 证据片：主片点击在右侧栏打开（悬停写「在右侧打开 路径[:行号]」），旁边常驻小复制图标；
+      // Host 在时间线加载时预检过存在性，缺失 / 仓库外的片置灰并标「文件缺失」，点击仍会再查一次。
+      const evidenceStatus = layerData && layerData.evidenceStatus ? layerData.evidenceStatus : {}
+      function evidenceMissingFor(filePath) {
+        const status = evidenceStatus[filePath]
+        return status === 'missing' || status === 'outside'
+      }
+      function evidenceCopyButton(ref, key) {
+        return h('button', {
+          key: key,
+          type: 'button',
+          className: 'scp-evidence-copy',
+          title: tr('action.copyPath'),
+          'aria-label': tr('action.copyPath'),
+          onClick: (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+            copyAndFlash(ref)
+          },
+        }, h(IconCopy))
+      }
+      function evidenceNodes(filePath, line, keyPrefix) {
+        const ref = line ? String(filePath) + ':' + line : String(filePath)
+        const missing = evidenceMissingFor(filePath)
+        const nodes = [
+          h('button', {
+            key: keyPrefix + '-open',
+            type: 'button',
+            className: 'scp-link',
+            'data-missing': missing ? 'true' : 'false',
+            title: missing ? tr('evidence.missingTitle', { path: ref }) : tr('evidence.openTitle', { path: ref }),
+            onClick: () => openEvidence(row, filePath, line),
+          }, fileLineLabel(filePath, line)),
+          evidenceCopyButton(ref, keyPrefix + '-copy'),
+        ]
+        if (missing) {
+          nodes.push(h('span', { key: keyPrefix + '-missing', className: 'scp-chip', 'data-tone': 'warn', title: ref }, tr('evidence.missing')))
+        }
+        return nodes
+      }
+
       // 现场故障时间线：默认展开。加载中 / 读取失败各给一行；日期只有与上一条已知日期
       // 不同才写（同日不再重复），时点未知与只有日期各有自己的写法。
       const incidentBlock = (() => {
@@ -6641,13 +6737,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                           ? h('span', { key: 'corrected', className: 'scp-chip', 'data-tone': 'warn' }, tr('incident.corrected'))
                           : null,
                         item && item.atNote ? h('span', { key: 'at-note' }, inlineTokens(item.atNote)) : null,
-                        files.map((filePath, fileIndex) => h('button', {
-                          key: 'evidence-' + fileIndex,
-                          type: 'button',
-                          className: 'scp-link',
-                          title: line ? String(filePath) + ':' + line : String(filePath),
-                          onClick: () => copyAndFlash(line ? String(filePath) + ':' + line : String(filePath)),
-                        }, fileLineLabel(filePath, line))))))
+                        files.reduce((nodes, filePath, fileIndex) => nodes.concat(evidenceNodes(filePath, line, 'evidence-' + fileIndex)), []))))
                 }))
         }
         return h('div', { key: 'incident' },
@@ -6698,13 +6788,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                     node && node.quote ? h('div', { className: 'scp-lp-quote', title: node.quote }, node.quote) : null,
                     h('div', { className: 'scp-lp-meta' },
                       node && node.repeat ? h('span', { key: 'repeat' }, inlineTokens(node.repeat)) : null,
-                      filePath ? h('button', {
-                        key: 'evidence',
-                        type: 'button',
-                        className: 'scp-link',
-                        title: line ? filePath + ':' + line : filePath,
-                        onClick: () => copyAndFlash(line ? filePath + ':' + line : filePath),
-                      }, fileLineLabel(filePath, line)) : null)))
+                      ...(filePath ? evidenceNodes(filePath, line, 'process-' + index) : []))))
               }))
               : null,
             processOpen ? h('p', { className: 'scp-it-foot' }, tr('failureProcess.foot')) : null))
@@ -6740,13 +6824,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                     item && item.source
                       ? h('span', { key: 'source', className: 'scp-it-src' }, timelineSourceLabel(item.source))
                       : null,
-                    files.map((filePath, fileIndex) => h('button', {
-                      key: 'evidence-' + fileIndex,
-                      type: 'button',
-                      className: 'scp-link',
-                      title: String(filePath),
-                      onClick: () => copyAndFlash(String(filePath)),
-                    }, fileLabel(filePath)))))
+                    files.reduce((nodes, filePath, fileIndex) => nodes.concat(evidenceNodes(filePath, undefined, 'upstream-' + fileIndex)), [])))
               }))
             : h('div', { key: 'upstream-none', className: 'scp-up-note' }, tr('upstream.noFix')))
         const toggleNode = upstreamTimeline !== null && (hiddenCount > 0 || upstreamOpen)
@@ -6951,9 +7029,19 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             upstreamBlock,
             h('div', { className: 'scp-section-label' }, tr('section.evidence')),
             h('div', { className: 'scp-list-block' },
-              evidenceList.length ? evidenceList.map((filePath) => h('div', { key: filePath, className: 'scp-evidence-row' },
-                h('span', { className: 'scp-evidence-path', title: filePath }, filePath),
-                h('button', { type: 'button', className: 'scp-check-action', onClick: () => copyPathAndFlash(filePath, flash) }, tr('action.copyPath'))))
+              evidenceList.length ? evidenceList.map((filePath) => {
+                const missing = evidenceMissingFor(filePath)
+                return h('div', { key: filePath, className: 'scp-evidence-row' },
+                  h('button', {
+                    type: 'button',
+                    className: 'scp-evidence-path scp-evidence-open',
+                    'data-missing': missing ? 'true' : 'false',
+                    title: missing ? tr('evidence.missingTitle', { path: String(filePath) }) : tr('evidence.openTitle', { path: String(filePath) }),
+                    onClick: () => openEvidence(row, filePath),
+                  }, filePath),
+                  evidenceCopyButton(String(filePath), 'evidence-row-copy'),
+                  missing ? h('span', { className: 'scp-chip', 'data-tone': 'warn', title: String(filePath) }, tr('evidence.missing')) : null)
+              })
                 : h('div', { className: 'scp-mono' }, tr('evidence.none')),
               candidateList.length ? candidateList.map((candidate, index) => {
                 const produced = String(candidate.status || '') === 'produced'
@@ -8897,6 +8985,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       return String(extra.reportFile || (row && row.reportFile) || '').trim()
     }
 
+    // 会话地址：绝对路径按段编码后接在 /session/<会话号>/ 后面；报告与证据共用这一份拼法。
+    function fileResourceAddress(sessionId, path) {
+      const sid = String(sessionId || '')
+      const text = String(path || '').replace(/\\/g, '/')
+      if (!sid || !text) return ''
+      const encode = (segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')
+      return 'dsh-resource://file/session/' + encode(sid) + '/' + text.split('/').map(encode).join('/')
+    }
+
     function reportAddressFor(row) {
       const rel = reportPathOf(row)
       const sessionId = String(store.sessionId || (row && row.harnessSession) || '')
@@ -8907,8 +9004,35 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const path = tracesDir
         ? tracesDir.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + tail
         : clean
-      const encode = (segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')
-      return 'dsh-resource://file/session/' + encode(sessionId) + '/' + path.split('/').map(encode).join('/')
+      return fileResourceAddress(sessionId, path)
+    }
+
+    // 证据文件在右侧栏打开：先向 Host 再确认一次路径（存在、在仓库内、类型可预览），
+    // 再交给 sidebarRight；拿不到服务或任何一步不成立都返回原因，由调用方回落成复制路径。
+    // 返回值：'sidebar' | 'missing' | 'outside' | 'unsupported' | 'no-sidebar' | 'failed'。
+    function openEvidenceInSidebar(row, filePath, line) {
+      return rpcCall('copilot-evidence', {
+        cwd: store.cwd,
+        tracesDir: store.data && store.data.tracesDir,
+        path: filePath,
+      }).then((value) => {
+        // rpcCall 已经解掉外层信封，这里拿到的是 Host 返回的 value 本身。
+        const detail = value || {}
+        if (detail.ok !== true) return 'failed'
+        if (!detail.exists) return detail.reason === 'outside' ? 'outside' : 'missing'
+        if (detail.kind === 'unsupported') return 'unsupported'
+        if (!sidebarRightService || typeof sidebarRightService.openResource !== 'function') return 'no-sidebar'
+        const sessionId = String(store.sessionId || (row && row.harnessSession) || '')
+        const address = fileResourceAddress(sessionId, detail.absPath)
+        if (!address) return 'failed'
+        try {
+          if (line) sidebarRightService.openResource(address, { params: { line } })
+          else sidebarRightService.openResource(address)
+          return 'sidebar'
+        } catch {
+          return 'failed'
+        }
+      }, () => 'failed')
     }
 
     function openReportFallback(row) {

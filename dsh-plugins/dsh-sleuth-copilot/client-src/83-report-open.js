@@ -25,6 +25,15 @@
       return String(extra.reportFile || (row && row.reportFile) || '').trim()
     }
 
+    // 会话地址：绝对路径按段编码后接在 /session/<会话号>/ 后面；报告与证据共用这一份拼法。
+    function fileResourceAddress(sessionId, path) {
+      const sid = String(sessionId || '')
+      const text = String(path || '').replace(/\\/g, '/')
+      if (!sid || !text) return ''
+      const encode = (segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')
+      return 'dsh-resource://file/session/' + encode(sid) + '/' + text.split('/').map(encode).join('/')
+    }
+
     function reportAddressFor(row) {
       const rel = reportPathOf(row)
       const sessionId = String(store.sessionId || (row && row.harnessSession) || '')
@@ -35,8 +44,35 @@
       const path = tracesDir
         ? tracesDir.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + tail
         : clean
-      const encode = (segment) => encodeURIComponent(segment).replace(/%3A/gi, ':')
-      return 'dsh-resource://file/session/' + encode(sessionId) + '/' + path.split('/').map(encode).join('/')
+      return fileResourceAddress(sessionId, path)
+    }
+
+    // 证据文件在右侧栏打开：先向 Host 再确认一次路径（存在、在仓库内、类型可预览），
+    // 再交给 sidebarRight；拿不到服务或任何一步不成立都返回原因，由调用方回落成复制路径。
+    // 返回值：'sidebar' | 'missing' | 'outside' | 'unsupported' | 'no-sidebar' | 'failed'。
+    function openEvidenceInSidebar(row, filePath, line) {
+      return rpcCall('copilot-evidence', {
+        cwd: store.cwd,
+        tracesDir: store.data && store.data.tracesDir,
+        path: filePath,
+      }).then((value) => {
+        // rpcCall 已经解掉外层信封，这里拿到的是 Host 返回的 value 本身。
+        const detail = value || {}
+        if (detail.ok !== true) return 'failed'
+        if (!detail.exists) return detail.reason === 'outside' ? 'outside' : 'missing'
+        if (detail.kind === 'unsupported') return 'unsupported'
+        if (!sidebarRightService || typeof sidebarRightService.openResource !== 'function') return 'no-sidebar'
+        const sessionId = String(store.sessionId || (row && row.harnessSession) || '')
+        const address = fileResourceAddress(sessionId, detail.absPath)
+        if (!address) return 'failed'
+        try {
+          if (line) sidebarRightService.openResource(address, { params: { line } })
+          else sidebarRightService.openResource(address)
+          return 'sidebar'
+        } catch {
+          return 'failed'
+        }
+      }, () => 'failed')
     }
 
     function openReportFallback(row) {
