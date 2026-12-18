@@ -118,6 +118,42 @@ window.__ModuleLoader__.load({
       baseline: '基线对照 · 只评当前版本',
       loo: 'LOO · 逐条规则留一审计',
     }
+    // 新增循环只需在上表加公开名；专属说明缺省时退回注册表描述。
+    // stop 只写循环自身的停止条件，本次实验的目标分数、预算与人工停止另行说明。
+    const LOOP_GUIDE = {
+      gepa: {
+        when: '有评估样本，想根据失败反馈尝试多个改法，并保留各自擅长的候选。',
+        how: '对失败样本做反思，生成一个或多个候选；按每条样本上的表现保留没有被其他候选全面压过的版本，再从尚未反思的保留候选继续改。',
+        stop: '执行、Worker 或 Token 预算不足；所有评估样本达到满分且没有成本退化；候选数达到候选总数上限（population）；或没有还可反思的保留候选。',
+      },
+      reapo: {
+        when: '有训练样本，希望优化代理按失败原因改写单文本提示词，改差时可回退。',
+        how: '按训练样本的分数和失败反馈，让优化模型改写提示词，再重新评估；一轮使用整组训练样本。',
+        stop: '完成设定的改写轮数（rounds），或执行、Worker、Token 预算不足；每轮需要预留整组训练样本的执行额度。',
+      },
+      rrsi: {
+        when: '有训练样本，担心改法只拟合训练集，愿意用逐步收紧的预算、筛查和噪声带控制每次只做小改动。',
+        how: '从当前版本提出小改动，经过筛查，再按带噪声判断的评估结果与成本约束决定是否保留，然后进入下一轮。',
+        stop: '完成设定的轮数，或执行、Worker、Token 预算不足；候选在筛查或选择中被淘汰不等于实验结束。',
+      },
+      skillopt: {
+        when: '有训练和开发样本，希望小批反思、少量修改，并在开发样本上严格提高才替换当前版本。',
+        how: '在训练小批次上总结成功与失败，提出少量修改，再用开发样本检查；开发表现没有严格提高的改法不替换当前版本。',
+        stop: '完成设定的训练轮数（epochs）或达到训练批次上限（max_steps）；执行或 Worker 预算不足；开发集没有提高时继续尝试但不替换。',
+      },
+      baseline: {
+        when: '想先拿到未改动版本 C0 的读数，确认样本与评分器能否跑通；不产生新候选。',
+        how: '只评当前版本 C0，把同一组样本的读数留作对照；不改文件，也不提出候选。',
+        stop: '所有样本评完，或执行预算不足。',
+        multi: '可读多文件基线作为对照；不改文件。',
+      },
+      loo: {
+        when: '怀疑某些规则无用、拖慢或误导，想逐条去掉后比较影响；只做审计，不产生新改法。',
+        how: '对每条审计单元分别评完整版和去掉版，比较同一组样本上的分数差异，判断该条规则是否值得保留。',
+        stop: '每条审计单元的完整版和去掉版都评完，或审计预算不足。',
+        multi: '只审计单条规则；不改完整文件。',
+      },
+    }
     const TRUST_LABEL = {
       'recorded-evidence': 'Trace 里记录的归因',
       'agent-inferred': 'Agent 推断，需要人复核',
@@ -427,6 +463,11 @@ window.__ModuleLoader__.load({
 .rsi-table th,.rsi-table td{text-align:left;vertical-align:top;padding:6px 7px;border-bottom:1px solid var(--rsi-border)}
 .rsi-table th{font-weight:650;color:var(--rsi-muted);font-size:11px;white-space:nowrap}
 .rsi-table td{line-height:1.5}
+.rsi-guide-wrap{overflow-x:auto;margin:8px 0}
+.rsi-guide-table{table-layout:fixed;min-width:980px}
+.rsi-guide-table td{overflow-wrap:anywhere}
+.rsi-guide-table code{font-size:11px}
+.rsi-guide-table .rsi-tag{white-space:nowrap}
 .rsi-pre{white-space:pre-wrap;word-break:break-word;background:var(--rsi-soft);border-radius:7px;padding:9px;font-size:11px;line-height:1.5;max-height:280px;overflow:auto;margin:6px 0}
 .rsi-fold{margin:6px 0}
 .rsi-fold>summary{cursor:pointer;font-size:12px;font-weight:600;padding:2px 0}
@@ -947,6 +988,34 @@ window.__ModuleLoader__.load({
     function recipeLabel(value) {
       const key = asText(value)
       return key || '不指定配方（算法注册默认 + 全局策略）'
+    }
+
+    // 对照表从实际注册表枚举，新增循环不用再改表格；说明缺省时仍展示注册表事实。
+    function loopGuideRows(boot) {
+      return ((boot || {}).loops || []).map(function (loop) {
+        const guide = LOOP_GUIDE[loop.id] || {}
+        const roles = Array.isArray(loop.roles) ? loop.roles : []
+        const fixedRoles = Array.isArray(loop.fixedRoles) ? loop.fixedRoles : []
+        const roleText = function (role) { return ROLE_LABEL[role] ? ROLE_LABEL[role] + '（' + role + '）' : role }
+        let sample = roles.length ? roles.map(roleText).join(' + ') : '按算法注册表要求'
+        if (fixedRoles.length) {
+          sample += '；固定只用 ' + fixedRoles.map(roleText).join(' + ') + '，不接受替换角色'
+        }
+        return {
+          id: loop.id,
+          label: LOOP_PUBLIC_LABEL[loop.id] || loop.id,
+          kind: LOOP_KIND_LABEL[loop.kind] || loop.kind || '未记录',
+          kindId: loop.kind || '',
+          when: guide.when || asText(loop.description) || '尚无专属说明。',
+          how: guide.how || asText(loop.description) || '按注册表声明的动作执行。',
+          stop: guide.stop || '按预算上限、目标分数或人工停止。',
+          sample: sample,
+          roles: roles,
+          fixedRoles: fixedRoles,
+          supportsFiles: loop.supportsFiles === true,
+          multi: guide.multi || (loop.supportsFiles === true ? '支持联合修改多个已授权文件。' : '只支持单文本候选。'),
+        }
+      })
     }
 
     // 切换算法会同时改配方、重置本次覆盖并移出不合用样本。把这些变化集中成
@@ -1881,6 +1950,76 @@ window.__ModuleLoader__.load({
         error ? h(ErrorBox, { message: error }) : null)
     }
 
+    function AlgorithmGuide(props) {
+      const boot = props.boot || {}
+      const rows = loopGuideRows(boot)
+      const currentId = asText(props.currentLoop)
+      return h('details', { className: 'rsi-card', 'data-guide': 'algorithm-guide' },
+        h('summary', null, '算法对照与 GEPA 示例（含基线、LOO）'),
+        h('p', { className: 'rsi-hint' },
+          '下表从当前算法注册表读取，列出全部 ' + String(rows.length)
+          + ' 个算法。搜索算法用于产生新候选；基线对照和 LOO 是只拿读数或审计的辅助循环。'),
+        rows.length ? h('div', { className: 'rsi-guide-wrap' },
+          h('table', { className: 'rsi-table rsi-guide-table', 'aria-label': '全部注册算法对照表' },
+            h('colgroup', null,
+              h('col', { style: { width: '17%' } }),
+              h('col', { style: { width: '18%' } }),
+              h('col', { style: { width: '21%' } }),
+              h('col', { style: { width: '17%' } }),
+              h('col', { style: { width: '18%' } }),
+              h('col', { style: { width: '9%' } })),
+            h('thead', null, h('tr', null,
+              h('th', { scope: 'col' }, '算法'),
+              h('th', { scope: 'col' }, '适合什么任务'),
+              h('th', { scope: 'col' }, '如何产生候选'),
+              h('th', { scope: 'col' }, '所需样本'),
+              h('th', { scope: 'col' }, '循环自身何时停'),
+              h('th', { scope: 'col' }, '多文件'))),
+            h('tbody', null, rows.map(function (row) {
+              return h('tr', { key: row.id, 'data-loop': row.id },
+                h('td', null,
+                  h('strong', null, row.label),
+                  h('div', { className: 'rsi-meta' },
+                    h('code', null, row.id),
+                    ' · ' + row.kind,
+                    row.id === currentId ? h('span', { className: 'rsi-tag' }, '当前') : null)),
+                h('td', null, row.when),
+                h('td', null, row.how),
+                h('td', null, row.sample),
+                h('td', null, row.stop),
+                h('td', null, row.multi))
+            })))) : h('p', { className: 'rsi-hint' }, '当前注册表没有可对比的算法。'),
+        h('p', { className: 'rsi-hint' },
+          '「所需样本」来自算法注册表。普通搜索还要有评估读数：准备流程接受 eval 或 dev 至少一类；当前新建实验表单会单独要求勾选「评估样本（eval）」，所以 ReAPO 和 RRSI 除训练样本外还要选 eval，SkillOpt 除训练与开发样本外也要选 eval。'),
+        h('p', { className: 'rsi-hint' },
+          '表里的停止条件只描述循环自身。本次实验仍受目标分数、各项预算与人工停止控制；评估读数是搜索分，不等于独立正式验证。'),
+        h('h4', { className: 'rsi-h4' }, '基线与 LOO：不是普通搜索算法'),
+        h('p', { className: 'rsi-text' },
+          '上方「搜索算法」下拉只列出搜索循环，主实验也必须是搜索循环；baseline 和 LOO 不会出现在那里。'),
+        h('p', { className: 'rsi-text' },
+          '基线对照（baseline）只评当前版本 C0，不产生新候选。在普通搜索的算法设置里勾选「加一条未改动基线对照臂（control）」，会让同一组评估样本也给出未改动版本的读数。它会增加评估消耗。'),
+        h('p', { className: 'rsi-text' },
+          'LOO（逐条规则留一审计）用于怀疑某条规则无用、拖慢或误导时：逐条比较保留规则与去掉规则的版本，指出哪些内容可能值得精简，不生成新改法。它不是普通搜索的主算法，本页不提供 LOO 的启动入口。'),
+        h('h4', { className: 'rsi-h4' }, 'GEPA 示例：失败反馈怎样留下各有长处的候选'),
+        h('p', { className: 'rsi-hint' },
+          '下面是说明用法的示例。S1、S2、S3 和分数不是本次运行的结果，也不是真实评分。'),
+        h('ol', { className: 'rsi-list' },
+          h('li', null,
+            h('strong', null, '1. 先看同样的失败样本。'),
+            ' 假设只选 3 条评估样本 S1、S2、S3，初始版本 C0 的得分分别是 0、1、0。S1 失败是因为路由到了错误知识，S3 失败是因为缺少根因证据。'),
+          h('li', null,
+            h('strong', null, '2. 按失败反馈分别改。'),
+            ' 反思 S1 的反馈，得到改路由提示的候选 C1；反思 S3 的反馈，得到补充根因证据要求的候选 C2。每个候选都在同一组 S1、S2、S3 上重新评估，不能只拿它擅长的样本算分。'),
+          h('li', null,
+            h('strong', null, '3. 保留各有长处的版本。'),
+            ' 假如 C1 提高了 S1 且其他样本不降，它就成为 S1 上表现最好的保留候选；C2 改善 S3，也同样留下。两个版本各有所长，没有谁能全面替代谁。若某个候选在每条样本上都不比另一个好、且至少一条更差，就被全面压过并淘汰。GEPA 默认保留这些没有被全面压过的 Pareto 候选，而不是只留一个平均分最高的版本。'),
+          h('li', null,
+            h('strong', null, '4. 从还没反思过的保留候选继续。'),
+            ' 下一轮挑选一个尚未反思的保留候选，继续看它失败样本上的反馈并生成改法，直到预算用完、所有评估样本达到满分且没有成本退化、候选数达到上限，或没有还可反思的保留候选。')),
+        h('p', { className: 'rsi-hint' },
+          '最后留下的候选只有搜索读数；正式验证要在独立流程重跑，探索分不能替代它。'))
+    }
+
     function ExplorePanel(props) {
       const boot = props.boot || null
       const [view, setView] = React.useState('new')
@@ -2473,7 +2612,9 @@ window.__ModuleLoader__.load({
                 }).catch(function (failure) { setError(String(failure.message || failure)) })
               },
             })
-            : h('div', { className: 'rsi-grid' },
+            : h('div', null,
+              h(AlgorithmGuide, { boot: boot, currentLoop: draft.loop }),
+              h('div', { className: 'rsi-grid' },
               h('div', null,
                 attribution ? h('div', { className: 'rsi-banner' },
                   h('div', null,
@@ -2890,7 +3031,7 @@ window.__ModuleLoader__.load({
                     ? h(SearchCandidates, { searches: props.list.searches, prep: props.prep,
                       initialSource: props.initialCandidateSource, onOpenProposal: props.onOpenProposal,
                       onRefresh: props.onRefresh, root: props.source && (props.source.root || (props.source.base || '').replace(/[\\/]\.s2-replay[\\/].*$/, '')) })
-                    : h(Empty, { text: '还没有搜索记录。' })))))
+                    : h(Empty, { text: '还没有搜索记录。' }))))))
     }
 
     function ExecPackages(props) {
@@ -6719,7 +6860,8 @@ window.__ModuleLoader__.load({
     }
 
     plugin.__test = {
-      TABS, Page, ExplorePanel, AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
+      TABS, Page, ExplorePanel, AlgorithmGuide, LOOP_GUIDE, loopGuideRows,
+      AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
       MonitorPanel, MonitorTrend, CandidateTreeNode,
       AttributionResult, TraceEvidence,
       ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, PRTracking, CandidateSource, SearchCandidates, DiffView, CandidateChanges, diffFiles, SampleChecks,

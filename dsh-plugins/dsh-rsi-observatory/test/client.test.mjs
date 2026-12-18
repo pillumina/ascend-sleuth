@@ -3062,3 +3062,167 @@ test('慢请求中同一任务连点开始只生成并启动一次', async () =>
   assert.equal(calls.filter((action) => action === 'run-session').length, 1)
   assert.ok(runtimeText(next).includes('已创建 Agent 会话并提交运行指令'))
 })
+
+const GUIDE_LOOPS = [
+  {
+    id: 'baseline', kind: 'control', targets: ['skill'], roles: ['eval'], fixedRoles: [],
+    supportsFiles: true, params: {}, description: '只评 seed，不提案。',
+  },
+  {
+    id: 'gepa', kind: 'search', targets: ['skill'], roles: ['eval'], fixedRoles: [],
+    supportsFiles: true, params: { population: 4 }, description: '根据失败反馈尝试多个改法。',
+  },
+  {
+    id: 'loo', kind: 'audit', targets: ['skill'], roles: ['audit'], fixedRoles: [],
+    supportsFiles: false, params: {}, description: '逐条比较保留与去掉规则的效果。',
+  },
+  {
+    id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'], fixedRoles: ['train'],
+    supportsFiles: false, params: { rounds: 3 }, description: '按失败反馈改写提示词。',
+  },
+  {
+    id: 'rrsi', kind: 'search', targets: ['skill', 'tooling', 'knowledge'], roles: ['train'], fixedRoles: ['train'],
+    supportsFiles: false, params: {}, description: '退火预算与信用分配。',
+  },
+  {
+    id: 'skillopt', kind: 'search', targets: ['skill', 'tooling', 'knowledge'], roles: ['train', 'dev'], fixedRoles: [],
+    supportsFiles: false, params: { epochs: 3, max_steps: null }, description: '小批反思与开发集验证。',
+  },
+]
+
+test('算法对照行从注册表枚举，说明样本角色、停止条件与多文件支持', () => {
+  const { plugin } = loadPlugin()
+  const guide = plugin.__test.LOOP_GUIDE
+  const rows = plugin.__test.loopGuideRows(Object.assign({}, BOOT, { loops: GUIDE_LOOPS }))
+  assert.deepEqual(Array.from(rows, (row) => row.id), ['baseline', 'gepa', 'loo', 'reapo', 'rrsi', 'skillopt'])
+  assert.deepEqual(Object.keys(guide).sort(), ['baseline', 'gepa', 'loo', 'reapo', 'rrsi', 'skillopt'])
+
+  const byId = Object.fromEntries(rows.map((row) => [row.id, row]))
+  assert.equal(byId.gepa.label, 'GEPA · 候选池与反思改进')
+  assert.equal(byId.gepa.kind, '搜索循环')
+  assert.ok(byId.gepa.when.includes('失败反馈'))
+  assert.ok(byId.gepa.how.includes('反思'))
+  assert.ok(byId.gepa.stop.includes('population'))
+  assert.equal(byId.gepa.sample, '评估样本（eval）')
+  assert.equal(byId.gepa.multi, '支持联合修改多个已授权文件。')
+  assert.deepEqual(byId.gepa.roles, ['eval'])
+  assert.equal(byId.gepa.supportsFiles, true)
+
+  assert.equal(byId.reapo.kind, '搜索循环')
+  assert.equal(byId.reapo.sample, '训练样本（train）；固定只用 训练样本（train），不接受替换角色')
+  assert.deepEqual(byId.reapo.fixedRoles, ['train'])
+  assert.ok(byId.reapo.stop.includes('rounds'))
+  assert.equal(byId.reapo.multi, '只支持单文本候选。')
+  assert.equal(byId.rrsi.sample, '训练样本（train）；固定只用 训练样本（train），不接受替换角色')
+  assert.ok(byId.rrsi.stop.includes('筛查'))
+  assert.equal(byId.skillopt.sample, '训练样本（train） + 开发样本（dev）')
+  assert.equal(byId.skillopt.supportsFiles, false)
+  assert.ok(byId.skillopt.stop.includes('epochs') && byId.skillopt.stop.includes('max_steps'))
+  assert.ok(byId.skillopt.when.includes('开发样本'))
+
+  assert.equal(byId.baseline.kind, '对照臂')
+  assert.equal(byId.baseline.sample, '评估样本（eval）')
+  assert.ok(byId.baseline.when.includes('不产生新候选'))
+  assert.ok(byId.baseline.stop.includes('所有样本'))
+  assert.equal(byId.baseline.supportsFiles, true)
+  assert.ok(byId.baseline.multi.includes('不改文件'))
+  assert.equal(byId.loo.kind, '审计循环')
+  assert.equal(byId.loo.sample, '审计样本（audit）')
+  assert.ok(byId.loo.when.includes('不产生新改法'))
+  assert.ok(byId.loo.stop.includes('审计预算'))
+  assert.equal(byId.loo.supportsFiles, false)
+  assert.ok(byId.loo.multi.includes('不改完整文件'))
+
+  const fallback = plugin.__test.loopGuideRows({
+    loops: [{ id: 'newloop', kind: 'search', roles: ['eval'], supportsFiles: false, description: '注册表里的新循环说明' }],
+  })[0]
+  assert.equal(fallback.label, 'newloop')
+  assert.equal(fallback.when, '注册表里的新循环说明')
+  assert.equal(fallback.how, '注册表里的新循环说明')
+  assert.equal(fallback.stop, '按预算上限、目标分数或人工停止。')
+  assert.equal(fallback.multi, '只支持单文本候选。')
+  assert.equal(fallback.sample, '评估样本（eval）')
+})
+
+test('新建实验页默认折叠展示全部算法对照、基线/LOO用途与GEPA示例', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const boot = Object.assign({}, BOOT, {
+    loops: GUIDE_LOOPS,
+    recipes: [
+      { id: 'gepa-default', loop: 'gepa', description: 'GEPA 默认配方', params: { population: 4 } },
+      { id: 'reapo-default', loop: 'reapo', description: 'ReAPO 默认配方', params: {} },
+      { id: 'rrsi-default', loop: 'rrsi', description: 'RRSI 默认配方', params: {} },
+      { id: 'skillopt-fast', loop: 'skillopt', description: 'SkillOpt 默认配方', params: {} },
+    ],
+  })
+  const props = {
+    boot, preps: [], list: { searches: [] },
+    prep: async (action) => action === 'explore-state'
+      ? { ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } } }
+      : { ok: true },
+  }
+  const tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  let guideNode = null
+  let table = null
+  const detailsNodes = []
+  walkRuntime(tree, (node) => {
+    if (!node.$$el) return
+    if (node.type === 'details') detailsNodes.push(node)
+    if (node.props['data-guide'] === 'algorithm-guide') guideNode = node
+    if (node.type === 'table' && node.props['aria-label'] === '全部注册算法对照表') table = node
+  })
+  assert.ok(guideNode, '新建探索页应渲染算法对照卡')
+  assert.ok(!guideNode.props.open, '算法对照卡默认折叠，不挤占首屏表单')
+  assert.ok(!detailsNodes.some((node) => node.props.open === true), '默认不应展开其他折叠卡')
+  const summaryNode = guideNode.props.children.find((child) => child && child.type === 'summary')
+  assert.equal(runtimeText(summaryNode).trim(), '算法对照与 GEPA 示例（含基线、LOO）')
+
+  const text = runtimeText(guideNode)
+  assert.ok(text.includes('全部 6 个算法'))
+  assert.ok(table, '应有带无障碍名称的算法对照表')
+  const tableText = runtimeText(table)
+  for (const heading of ['算法', '适合什么任务', '如何产生候选', '所需样本', '循环自身何时停', '多文件']) {
+    assert.ok(tableText.includes(heading), '表头应包含 ' + heading)
+  }
+  const rows = []
+  walkRuntime(table, (node) => {
+    if (node.$$el && node.type === 'tr' && node.props['data-loop']) rows.push(node)
+  })
+  assert.deepEqual(rows.map((node) => node.props['data-loop']), ['baseline', 'gepa', 'loo', 'reapo', 'rrsi', 'skillopt'])
+  const rowText = Object.fromEntries(rows.map((node) => [node.props['data-loop'], runtimeText(node)]))
+  for (const [id, row] of Object.entries(rowText)) {
+    assert.ok(row.includes(id), '行内应显示注册表 id ' + id)
+  }
+  const tagsOf = (id) => {
+    const tags = []
+    walkRuntime(rows.find((node) => node.props['data-loop'] === id), (node) => {
+      if (node.$$el && node.props.className === 'rsi-tag') tags.push(runtimeText(node))
+    })
+    return tags
+  }
+  assert.ok(rowText.gepa.includes('GEPA · 候选池与反思改进'))
+  assert.deepEqual(tagsOf('gepa'), ['当前'])
+  assert.deepEqual(tagsOf('baseline'), [], '当前标记只跟随正在选的搜索算法')
+  assert.ok(rowText.baseline.includes('对照臂') && rowText.baseline.includes('可读多文件基线'))
+  assert.ok(rowText.gepa.includes('population') && rowText.gepa.includes('支持联合修改多个已授权文件'))
+  assert.ok(rowText.loo.includes('LOO · 逐条规则留一审计') && rowText.loo.includes('审计样本（audit）') && rowText.loo.includes('不改完整文件'))
+  assert.ok(rowText.reapo.includes('固定只用 训练样本（train），不接受替换角色') && rowText.reapo.includes('rounds') && rowText.reapo.includes('只支持单文本候选'))
+  assert.ok(rowText.rrsi.includes('退火预算与信用分配') && rowText.rrsi.includes('筛查'))
+  assert.ok(rowText.skillopt.includes('SkillOpt · 小批反思与验证') && rowText.skillopt.includes('训练样本（train） + 开发样本（dev）') && rowText.skillopt.includes('max_steps'))
+
+  assert.ok(text.includes('当前新建实验表单会单独要求勾选「评估样本（eval）」'))
+  assert.ok(text.includes('目标分数、各项预算与人工停止控制'))
+  assert.ok(text.includes('基线与 LOO：不是普通搜索算法'))
+  assert.ok(text.includes('baseline 和 LOO 不会出现在那里'))
+  assert.ok(text.includes('不产生新候选') && text.includes('加一条未改动基线对照臂（control）') && text.includes('会增加评估消耗'))
+  assert.ok(text.includes('不生成新改法') && text.includes('本页不提供 LOO 的启动入口'))
+  assert.ok(text.includes('GEPA 示例：失败反馈怎样留下各有长处的候选'))
+  assert.ok(text.includes('不是本次运行的结果，也不是真实评分'))
+  assert.ok(text.includes('S1、S2、S3') && text.includes('C1') && text.includes('C2') && text.includes('Pareto'))
+  assert.ok(text.includes('正式验证要在独立流程重跑，探索分不能替代它'))
+
+  const select = findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法')
+  const values = (select.props.children || []).map((option) => option.props.value)
+  assert.deepEqual(values, ['gepa', 'reapo', 'rrsi', 'skillopt'], '普通搜索下拉仍只列出搜索循环，不含对照与审计')
+})
