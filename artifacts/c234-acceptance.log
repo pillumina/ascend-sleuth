@@ -1,0 +1,40 @@
+PASS 新建探索实验页有算法对照折叠卡，默认折叠且标题清楚 :: {"open":false,"summary":"算法对照与 GEPA 示例（含基线、LOO）","tableVisible":false}
+PASS 算法对照卡位于表单双列之前，是全宽独立卡而不是右侧窄栏 :: {"documentScrollWidth":1440,"windowWidth":1440,"guideLeft":130,"guideRight":1310,"guideTop":218,"gridTop":282,"wrapClientWidth":1150,"wrapScrollWidth":1150,"tableLeft":145,"tableRight":1295,"cellsInsideTable":false,"maxCellRight":1295}
+PASS 默认未展开时首屏没有角色告警 :: []
+PASS 右侧搜索算法下拉仍只列搜索循环，不含 baseline 与 LOO :: [{"value":"gepa","text":"GEPA · 候选池与反思改进"},{"value":"reapo","text":"ReAPO · 按失败反馈改写提示词"},{"value":"rrsi","text":"RRSI · 退火预算与信用分配"},{"value":"skillopt","text":"SkillOpt · 小批反思与验证"}]
+PASS 搜索算法设置里存在未改动基线对照臂复选框（默认收在高级设置内） :: {"exists":true,"type":"checkbox","visibleBeforeOpeningAdvanced":false}
+PASS 点击标题后算法卡展开，对照表可见
+PASS 对照表从注册表枚举出全部六个算法，顺序为 baseline/gepa/loo/reapo/rrsi/skillopt :: ["baseline","gepa","loo","reapo","rrsi","skillopt"]
+PASS 表头覆盖适合任务、如何产生候选、所需样本、循环自身何时停与多文件 :: ["算法","适合什么任务","如何产生候选","所需样本","循环自身何时停","多文件"]
+PASS GEPA 行显示公开名、搜索类型、反思与 Pareto 保留、eval、population 和完整文件支持 :: GEPA · 候选池与反思改进
+gepa · 搜索循环当前
+	有评估样本，想根据失败反馈尝试多个改法，并保留各自擅长的候选。	对失败样本做反思，生成一个或多个候选；按每条样本上的表现保留没有被其他候选全面压过的版本，再从尚未反思的保留候选继续改。	评估样本（eval）	执行、Worker 或 Token 预算不足；所有评估样本达到满分且没有成本退化；候选数达到候选总数上限（population）；或没有还可反思的保留候选。	支持联合修改多个已授权文件。
+PASS ReAPO 行显示公开名、失败反馈改写、固定 train、rounds 与仅单文本 :: ReAPO · 按失败反馈改写提示词
+reapo · 搜索循环
+	有训练样本，希望优化代理按失败原因改写单文本提示词，改差时可回退。	按训练样本的分数和失败反馈，让优化模型改写提示词，再重新评估；一轮使用整组训练样本。	训练样本（train）；固定只用 训练样本（train），不接受替换角色	完成设定的改写轮数（rounds），或执行、Worker、Token 预算不足；每轮需要预留整组训练样本的执行额度。	只支持单文本候选。
+PASS RRSI 行显示公开名、训练角色固定与筛查/噪声带控制 :: RRSI · 退火预算与信用分配
+rrsi · 搜索循环
+	有训练样本，担心改法只拟合训练集，愿意用逐步收紧的预算、筛查和噪声带控制每次只做小改动。	从当前版本提出小改动，经过筛查，再按带噪声判断的评估结果与成本约束决定是否保留，然后进入下一轮。	训练样本（train）；固定只用 训练样本（train），不接受替换角色	完成设定的轮数，或执行、Worker、Token 预算不足；候选在筛查或选择中被淘汰不等于实验结束。	只支持单文本候选。
+PASS SkillOpt 行显示公开名、train+dev、epochs/max_steps 与单文本限制 :: SkillOpt · 小批反思与验证
+skillopt · 搜索循环
+	有训练和开发样本，希望小批反思、少量修改，并在开发样本上严格提高才替换当前版本。	在训练小批次上总结成功与失败，提出少量修改，再用开发样本检查；开发表现没有严格提高的改法不替换当前版本。	训练样本（train） + 开发样本（dev）	完成设定的训练轮数（epochs）或达到训练批次上限（max_steps）；执行或 Worker 预算不足；开发集没有提高时继续尝试但不替换。	只支持单文本候选。
+PASS baseline 行显示对照臂、只评 C0 不产生候选、可读多文件基线但不改文件 :: 基线对照 · 只评当前版本
+baseline · 对照臂
+	想先拿到未改动版本 C0 的读数，确认样本与评分器能否跑通；不产生新候选。	只评当前版本 C0，把同一组样本的读数留作对照；不改文件，也不提出候选。	评估样本（eval）	所有样本评完，或执行预算不足。	可读多文件基线作为对照；不改文件。
+PASS LOO 行显示审计循环、逐条去掉规则、audit 样本与不生成新改法 :: LOO · 逐条规则留一审计
+loo · 审计循环
+	怀疑某些规则无用、拖慢或误导，想逐条去掉后比较影响；只做审计，不产生新改法。	对每条审计单元分别评完整版和去掉版，比较同一组样本上的分数差异，判断该条规则是否值得保留。	审计样本（audit）	每条审计单元的完整版和去掉版都评完，或审计预算不足。	只审计单条规则；不改完整文件。
+PASS 只有当前选中的 GEPA 行带“当前”标记 :: [{"id":"baseline","tags":[]},{"id":"gepa","tags":["当前"]},{"id":"loo","tags":[]},{"id":"reapo","tags":[]},{"id":"rrsi","tags":[]},{"id":"skillopt","tags":[]}]
+PASS 文案说明样本角色来自注册表，并指出当前表单对 eval 的单独要求 :: 
+PASS 文案区分循环自身停止与本次目标、预算、人工停止及探索分边界 :: 
+PASS 基线与 LOO 的用途和不属于普通搜索入口写清楚 :: 
+PASS 文案例子明确标为假设示例，而不是本次结果或真实评分 :: 
+PASS GEPA 示例分四步说明 S1/S2/S3、C0→C1/C2、失败反馈、保留各有长处与未反思继续 :: steps=4
+PASS 示例说明全面压过的候选淘汰，且最终保留仍须独立正式验证 :: 
+PASS 1440 视口下对照表完整落在卡片内，无横向溢出或单元格越界 :: {"documentScrollWidth":1440,"windowWidth":1440,"guideLeft":130,"guideRight":1310,"guideTop":218,"gridTop":1316,"wrapClientWidth":1150,"wrapScrollWidth":1150,"tableLeft":145,"tableRight":1295,"cellsInsideTable":true,"maxCellRight":1295}
+PASS 展开对照与示例后没有页面级告警或请求错误 :: []
+PASS 展开高级算法设置后可以看到未改动基线对照臂复选框，悬停说明解释读数与消耗 :: 是什么：是否在本次实验里额外加入一条未改动的基线对照臂。
+作用：开启后同时运行 baseline 控制臂，用同一批样本给出未改进版本的读数，便于与搜索候选比较。
+修改影响：开启会增加一次基线评估与对应消耗，但不改变搜索算法或参数；关闭则只跑当前算法。默认关闭。
+PASS 切换为 ReAPO 后当前标记跟随移动，对照表仍完整枚举六者 :: [{"id":"baseline","tags":[]},{"id":"gepa","tags":[]},{"id":"loo","tags":[]},{"id":"reapo","tags":["当前"]},{"id":"rrsi","tags":[]},{"id":"skillopt","tags":[]}]
+PASS 浏览器全程 console warning/error、页面异常、失败请求与 HTTP>=400 均为零 :: []
