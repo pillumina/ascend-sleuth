@@ -551,6 +551,20 @@ export function apply(ctx, config) {
     if (!READ_PREP_ACTIONS.has(action)) {
       const result = await runPrep(sessionId, action, body)
       cache.clear()
+      if (action === 'run-control' && result && result.ok !== false
+          && (body.command === 'approve' || body.command === 'resume')
+          && result.run && result.run.agentSessionId) {
+        const controller = ctx.get('sessionController')
+        try {
+          if (!controller || typeof controller.prompt !== 'function') throw new Error('当前宿主缺少会话提交接口')
+          await controller.prompt({ requestId: randomUUID(), sessionId: result.run.agentSessionId,
+            mode: 'queue', content: [{ type: 'text', text:
+              '实验控制状态已更新。继续原实验，从 experiment arms next 重新读取持久化状态，按原任务执行 next/apply 循环并登记结果；遇到暂停、待审批或停止立即遵守，不要重新初始化。' }] },
+          new AbortController().signal)
+        } catch (error) {
+          result.warning = '实验控制已保存，但继续执行指令未提交：' + String(error.message || error)
+        }
+      }
       return result
     }
     const key = 'prep:' + sessionId + ':' + action + ':' + JSON.stringify(body)

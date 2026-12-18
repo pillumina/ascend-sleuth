@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List
 
-from .regions import REGIONS
+from .regions import REGIONS, resolve_region
 from .targets.registry import TARGETS, get_target
 from .errors import EvolveError
 
@@ -82,7 +82,7 @@ def validate_candidate(data: Any) -> Dict[str, Any]:
     target = target_spec.id
     component = _text(data.get("target_component"), "target_component")
     region = _text(data.get("region"), "region")
-    spec = REGIONS.get(region)
+    spec = resolve_region(region)
     if spec is None:
         raise CandidateError(f"unknown region {region!r}")
     if spec.target_kind != target:
@@ -185,7 +185,7 @@ def _resolve_target(root: Path, candidate: Dict[str, Any], *, must_exist: bool =
         relative = path.relative_to(root).as_posix()
     except ValueError as exc:
         raise CandidateError("candidate file escapes the repository") from exc
-    region = REGIONS[candidate["region"]]
+    region = resolve_region(candidate["region"])
     if not _file_allowed(relative, get_target(candidate["target_kind"]), region):
         raise CandidateError("candidate file escapes its region paths")
     if must_exist and not path.exists():
@@ -311,7 +311,7 @@ def capture_git_patch(workspace: Path, base: str) -> str:
 def validate_git_candidate(data: Dict[str, Any]) -> Dict[str, Any]:
     target = _target_spec(data.get("target_kind"))
     region = str(data.get("region") or data.get("target_component") or "")
-    if region not in REGIONS or REGIONS[region].target_kind != target.id:
+    if resolve_region(region) is None or resolve_region(region).target_kind != target.id:
         raise CandidateError("unknown or mismatched proposal region")
     base = _text(data.get("base_rev"), "base_rev")
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
@@ -334,7 +334,7 @@ def inspect_git_patch(root: Path, candidate: Dict[str, Any]) -> Dict[str, Any]:
     candidate = validate_git_candidate(candidate)
     base = commit_rev(root, candidate["base_rev"])
     spec = get_target(candidate["target_kind"])
-    region = REGIONS[candidate["region"]]
+    region = resolve_region(candidate["region"])
     with tempfile.TemporaryDirectory(prefix="rsi-patch-") as td:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(td) / "index"))
         git(root, "read-tree", base, env=env)

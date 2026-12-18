@@ -66,6 +66,26 @@ def drive(session, limit=300):
 
 
 class ExperimentSpecTest(unittest.TestCase):
+    def test_elapsed_limit_stops_pending_action_and_preserves_partial_result(self):
+        session = ExperimentSession(spec())
+        session.next_action()
+        session.automation = {"limits": {"max_seconds": 1}, "started_epoch": 1}
+        restored = ExperimentSession.from_dict(session.to_dict())
+        self.assertEqual(restored.next_action()["reason"], "time_limit")
+        self.assertTrue(restored.result()["done"])
+        self.assertEqual(len(restored.result()["arms"]), 1)
+        self.assertIsNone(restored.pending)
+
+    def test_user_stop_preserves_candidates_and_rejects_late_results(self):
+        session = ExperimentSession(spec())
+        pending = session.next_action()
+        session.stop()
+        restored = ExperimentSession.from_dict(session.to_dict())
+        self.assertEqual(restored.next_action(), {"kind": "stop", "reason": "user_stop"})
+        self.assertIsNotNone(restored.loop)
+        with self.assertRaises(ExperimentError):
+            restored.apply(pending, scorer(pending["action"]))
+
     def test_drive_runs_real_executor_and_respects_approval(self):
         with tempfile.TemporaryDirectory() as td:
             state = Path(td) / "state.json"

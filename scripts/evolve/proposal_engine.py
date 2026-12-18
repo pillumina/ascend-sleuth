@@ -375,9 +375,9 @@ def materialize_proposal(root: Path, name: str, draft: Dict[str, Any],
         raise ProposalError("fixed proposal patch hash mismatch")
     info = inspect_git_patch(root, {"candidate_id": name, "target_kind": target,
         "region": component, "base_rev": base, "git_patch": patch, "patch_sha256": digest})
-    from .regions import REGIONS
+    from .regions import resolve_region
     from .candidate import CHECK_TIMEOUT
-    test_files = [f for f in REGIONS[component].test_paths if f in info["files"]]
+    test_files = [f for f in resolve_region(component).test_paths if f in info["files"]]
     if test_files:
         with tempfile.TemporaryDirectory(prefix="rsi-checks-") as td:
             work = Path(td) / "work"

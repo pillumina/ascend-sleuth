@@ -91,6 +91,29 @@ REGIONS: Dict[str, RegionSpec] = {
 }
 
 
+def resolve_region(identifier: str):
+    """Combine registered scopes of one target without granting new paths."""
+    if identifier in REGIONS:
+        return REGIONS[identifier]
+    names = []
+    for name in str(identifier).split("+"):
+        names.extend([key for key, member in REGIONS.items() if member.skill == name]
+                     if name in ("diagnose", "tooling") else [name])
+    names = list(dict.fromkeys(names))
+    if len(names) < 2 or len(set(names)) != len(names):
+        return None
+    members = [REGIONS.get(name) for name in names]
+    if any(member is None for member in members):
+        return None
+    if len({(member.target_kind, member.skill) for member in members}) != 1:
+        return None
+    def union(field):
+        return tuple(dict.fromkeys(value for member in members for value in getattr(member, field)))
+    return RegionSpec(identifier, members[0].skill, union("components"),
+                      "；".join(member.description for member in members),
+                      members[0].target_kind, union("paths"), union("markers"), union("test_paths"))
+
+
 def recommend(components: Dict[str, Dict[str, int]]) -> List[Dict[str, object]]:
     """按硬归因数排序，返回可自动实验的区；没有就空。"""
     scored = []

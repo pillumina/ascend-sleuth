@@ -376,6 +376,22 @@ test('rsi-prep 放行 runs 动作并原样返回运行列表', async () => {
   assert.ok(runsCall, '应调用准备脚本的 runs 动作')
 })
 
+test('批准实验后向原会话提交继续指令', async () => {
+  const prompts = []
+  const shell = makeShell((spec) => String(spec.command).includes('rsi_prep.py run-control')
+    ? ok(JSON.stringify({ ok: true, run: { prepId: 'prep-1', agentSessionId: 'sess-1' } })) : undefined)
+  const { ctx, registered } = makeCtx({ shell, sessions: makeSessions(),
+    sessionController: { async prompt(request) { prompts.push(request); return { accepted: true } } } })
+  apply(ctx, {})
+  const { body } = await post(registered[0], 'rsi-prep', {
+    sessionId: 's1', action: 'run-control', payload: { prepId: 'prep-1', command: 'approve', actionKey: 'key-1' },
+  })
+  assert.equal(body.result.value.ok, true)
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].sessionId, 'sess-1')
+  assert.ok(prompts[0].content[0].text.includes('不要重新初始化'))
+})
+
 test('rsi-prep run-session 创建会话并提交指令', async () => {
   const calls = []
   const controller = {

@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 import hashlib
 import json
+import time
 
 import yaml
 from typing import Any, Dict, List, Optional
@@ -59,6 +60,21 @@ class ExperimentSession:
 
     # -- 状态推进 -------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
+        if self.phase == "done" or self.stop_reason in ("user_stop", "time_limit", "target_score"):
+            return {"kind": "stop", "reason": self.stop_reason or "complete"}
+        limits = self.automation.get("limits") or {}
+        seconds = limits.get("max_seconds")
+        if seconds and time.time() - self.automation.get("started_epoch", self.measurements.started) >= seconds:
+            self.stop("time_limit")
+        score = limits.get("target_score")
+        if (score is not None and self.loop is not None
+                and (not self.spec.primary_arm or self.spec.arms[self.arm_index].name == self.spec.primary_arm)):
+            # The algorithm decides which fully evaluated snapshot is best.
+            best = self.loop.result().get("best_score")
+            if best is not None and best >= score:
+                self.stop("target_score")
+        if self.stop_reason in ("user_stop", "time_limit", "target_score"):
+            return {"kind": "stop", "reason": self.stop_reason}
         if self.pending is not None:
             return self.pending
         if self.phase == "done":
@@ -89,6 +105,8 @@ class ExperimentSession:
         return self.next_action()
 
     def apply(self, pending: Dict[str, Any], result: Dict[str, Any]) -> None:
+        if self.stop_reason in ("user_stop", "time_limit", "target_score"):
+            raise ExperimentError("experiment was stopped by user")
         if self.paused:
             raise ExperimentError("experiment is paused")
         if self.awaiting_approval():
@@ -108,6 +126,14 @@ class ExperimentSession:
         self.measurements.record(action, usage)
         self.pending = None
         self.approved_action = None
+
+    def stop(self, reason="user_stop") -> None:
+        """Keep partial loop and candidates for inspection; disallow late results."""
+        self.stop_reason = reason
+        self.pending = None
+        self.approved_action = None
+        self.paused = False
+        self.measurements.finish()
 
     def action_key(self) -> Optional[str]:
         if self.pending is None:
@@ -222,6 +248,12 @@ class ExperimentSession:
 
     # -- 结果 -----------------------------------------------------------
     def result(self) -> Dict[str, Any]:
+        stopped = self.stop_reason in ("user_stop", "time_limit", "target_score")
+        arms = list(self.arm_results)
+        if stopped and self.loop is not None:
+            arm = self.spec.arms[self.arm_index]
+            arms.append(dict(self.loop.result(), arm=arm.name, loop=arm.loop,
+                             run_id=f"{self.spec.id}/{arm.name}", stop_reason=self.stop_reason))
         primary = self.spec.primary_arm or None
         primary_result = None
         if primary:
@@ -238,8 +270,8 @@ class ExperimentSession:
             "eval_role": self.spec.eval_role,
             "primary_arm": primary,
             "primary_eval_score": (primary_result or {}).get("eval_score"),
-            "arms": list(self.arm_results),
-            "done": self.phase == "done",
+            "arms": arms,
+            "done": self.phase == "done" or stopped,
             "stop_reason": self.stop_reason,
             "remaining": [arm.name for arm in self.spec.arms[self.arm_index:]],
             "dataset": dict(self.dataset),

@@ -39,6 +39,19 @@ def candidate(root: Path, old="quickly_check old line", new="quickly_check new l
 
 
 class CandidateTest(unittest.TestCase):
+    def test_combined_scope_preserves_registered_permissions(self):
+        from evolve.regions import resolve_region
+        scope = resolve_region("tooling.source_fetch+tooling.source_catalog")
+        self.assertEqual(scope.target_kind, "tooling")
+        self.assertIn("scripts/src_fetch.py", scope.paths)
+        self.assertIsNone(resolve_region("tooling.source_fetch+diagnose.routing_hints"))
+        self.assertIsNone(resolve_region("scripts/arbitrary.py"))
+        value = tool_candidate(Path('.'))
+        value.update(region=scope.id, target_component=scope.id)
+        self.assertEqual(validate_candidate(value)["region"], scope.id)
+        value.update(region="tooling", target_component="tooling")
+        self.assertEqual(validate_candidate(value)["region"], "tooling")
+
     def _repo(self, td: str):
         root = Path(td) / "repo"
         (root / "skills/diagnose").mkdir(parents=True)

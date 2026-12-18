@@ -73,7 +73,7 @@ from evolve.proposal_engine import proposal_from_draft  # noqa: E402
 from evolve.proposals import request as proposal_request  # noqa: E402
 from evolve.proposals import validate_draft  # noqa: E402
 from evolve.recipes import load_recipes  # noqa: E402
-from evolve.regions import REGIONS  # noqa: E402
+from evolve.regions import REGIONS, resolve_region  # noqa: E402
 from evolve.samples import SampleStore, StoreError, sample_digest  # noqa: E402
 from evolve.targets.registry import TARGETS, get_target  # noqa: E402
 
@@ -486,7 +486,7 @@ def action_read(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
 
 def _seed_allowed(root: Path, target_id: str, component: str,
                    path: Path) -> Tuple[bool, str]:
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     if not target_id:
         return False, "先选 target"
     if not region:
@@ -510,7 +510,7 @@ def _seed_allowed(root: Path, target_id: str, component: str,
 def action_seed_files(root: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     target_id = str(payload.get("target") or "")
     component = str(payload.get("component") or "")
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     rows: List[Dict[str, Any]] = []
     seen: set = set()
     candidates: List[Path] = []
@@ -919,7 +919,7 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             "" if ids else f"在「样本」页为 {role} 选择样本。")
     if target_id and component:
         spec = TARGETS.get(target_id)
-        region = REGIONS.get(component)
+        region = resolve_region(component)
         if spec is not None and region is not None and region.target_kind == target_id:
             add("scope", "改动面", "required", "prepared",
                 f"{target_id} · {component}")
@@ -1111,7 +1111,7 @@ def _trace_name(draft: Dict[str, Any], target: str, component: str, loop_id: str
     given = str(draft.get("traceName") or draft.get("experimentName") or "").strip()
     if given:
         return given[:60]
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     if region is not None:
         area = region.description.split("；")[0].strip()
     else:
@@ -1354,7 +1354,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     warnings: List[str] = []
     if target_id not in TARGETS:
         errors.append(f"未知 target {target_id!r}")
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     if region is None:
         errors.append(f"未知区域 {component!r}")
     elif region.target_kind != target_id:
@@ -1828,7 +1828,15 @@ def _run_budget(state: Dict[str, Any]) -> Dict[str, Any]:
         rows[str(arm.get("name") or "")] = {
             "target_runs": budget.get("target_runs"),
             "worker_calls": budget.get("worker_calls"),
+            "tokens": budget.get("tokens"),
         }
+    for result in state.get("arm_results") or []:
+        if result.get("arm") in rows:
+            rows[result["arm"]]["used"] = (result.get("budget") or {}).get("used", {})
+    active = state.get("loop") or {}
+    index = state.get("arm_index", 0)
+    if active and 0 <= index < len(arms):
+        rows[arms[index]["name"]]["used"] = ((active.get("state") or {}).get("budget") or {}).get("used", {})
     return rows
 
 
@@ -1898,6 +1906,7 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
     row["pending"] = pending or None
     automation = state.get("automation") if isinstance(state.get("automation"), dict) else {}
     row["automationMode"] = str(automation.get("mode") or "manual")
+    row["executionError"] = automation.get("execution_error")
     row["paused"] = state.get("paused") is True
     if pending and row["pendingKind"]:
         content = json.dumps(pending, sort_keys=True, ensure_ascii=False)
@@ -1907,6 +1916,46 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
     row["target"] = str(spec.get("target") or "")
     row["component"] = str(spec.get("component") or "")
     row["budget"] = _run_budget(state)
+    row["stopReason"] = state.get("stop_reason") or row.get("stopReason")
+    row["stopped"] = state.get("stop_reason") in ("user_stop", "time_limit", "target_score")
+    from evolve.cli.arms import _arm_candidates
+    histories = list(state.get("arm_results") or [])
+    try:
+        session = ExperimentSession.from_dict(state)
+        if session.loop is not None:
+            histories.append(dict(session.loop.result(), arm=arm, loop=loop))
+    except (ValueError, ExperimentError, KeyError, TypeError) as exc:
+        row["stateError"] = f"实验状态无法恢复：{exc}"
+        return row
+    row["candidates"] = [candidate for history in histories
+                         for candidate in _arm_candidates(history)]
+    for candidate in row["candidates"]:
+        texts = _candidate_texts(_candidate_scope(state, candidate.get("arm") or ""),
+                                 candidate["candidate_id"])
+        if len(texts) == 1:
+            candidate["text"] = next(iter(texts))
+    from difflib import unified_diff
+    for candidate in row["candidates"]:
+        parent = next((item for item in row["candidates"] if item.get("arm") == candidate.get("arm")
+                       and item["candidate_id"] == candidate.get("parent")), None)
+        if parent and "text" in parent and "text" in candidate:
+            candidate["diff"] = "".join(unified_diff(parent["text"].splitlines(True),
+                candidate["text"].splitlines(True), fromfile=parent["candidate_id"], tofile=candidate["candidate_id"]))
+    row["decisionLog"] = []
+    if decisions_path:
+        try:
+            decisions_path.resolve().relative_to(checkout.resolve())
+            from evolve.loops.decisions import DecisionLog
+            row["decisionLog"] = DecisionLog(decisions_path).last(100)
+        except (OSError, ValueError) as exc:
+            row["decisionLogError"] = str(exc)
+    manifest = _read_json(bundle / "manifest.json") or {}
+    row["name"] = str(manifest.get("traceName") or row["prepId"])
+    row["elapsedSeconds"] = max(0, int((session.measurements.finished or __import__('time').time()) -
+        session.automation.get("started_epoch", session.measurements.started)))
+    best_id = session.loop.result().get("best_id") if session.loop is not None else None
+    row["bestCandidate"] = next((item for item in row["candidates"]
+        if item.get("arm") == arm and item.get("candidate_id") == best_id), None)
     dataset = state.get("dataset") if isinstance(state.get("dataset"), dict) else {}
     roles = dataset.get("roles") if isinstance(dataset.get("roles"), dict) else {}
     row["datasetRoles"] = {
@@ -2220,6 +2269,9 @@ def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             "--policy", str(bundle / "policy.yaml"), "--automation-mode", mode]
     for kind in dict.fromkeys(approvals if mode == "assisted" else []):
         args.extend(["--approve-kind", kind])
+    for name, flag in (("maxSeconds", "--max-seconds"), ("targetScore", "--target-score")):
+        if payload.get(name) not in (None, ""):
+            args.extend([flag, str(payload[name])])
     try:
         completed = subprocess.run(args, cwd=root, capture_output=True, text=True,
                                    encoding="utf-8", timeout=60, check=False)
@@ -2253,7 +2305,7 @@ def action_run_session_bind(root: Path, base: Path, payload: Dict[str, Any]) -> 
 def action_run_control(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     prep_id = str(payload.get("prepId") or "")
     command = str(payload.get("command") or "")
-    if not NAME_RE.match(prep_id) or command not in ("pause", "resume", "approve"):
+    if not NAME_RE.match(prep_id) or command not in ("pause", "resume", "approve", "stop"):
         return {"ok": False, "errors": ["运行标识或控制动作不合法"]}
     state_path = _candidate_state(root, base, prep_id)
     if state_path is None:
@@ -2267,7 +2319,11 @@ def action_run_control(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
                 if session.phase == "done":
                     raise ExperimentError("实验已经结束")
                 session.paused = True
+            elif command == "stop":
+                session.stop()
             elif command == "resume":
+                if session.stop_reason == "user_stop":
+                    raise ExperimentError("已停止的实验不能恢复，请复用配置新建实验")
                 session.paused = False
             else:
                 session.approve(str(payload.get("actionKey") or ""))
@@ -2381,7 +2437,7 @@ def _text_kind(text: str, file_chars: Optional[int]) -> Tuple[str, str]:
 
 def _target_file(target: str, component: str) -> str:
     """由 region 推出可修改文件；推不出就留空，让调用方标缺失。"""
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     if region is None:
         return ""
     if target == "skill" and region.skill not in ("knowledge", "harness", "tooling"):
@@ -2563,7 +2619,7 @@ def action_candidate_fork(root: Path, base: Path, payload: Dict[str, Any]) -> Di
                        textDigest=candidate["textDigest"])
     if not payload.get("textDigest"):
         return {"ok": False, "errors": ["缺少记录的候选摘要，无法验证版本"]}
-    if payload.get("component") not in REGIONS or REGIONS[payload["component"]].target_kind != payload.get("target"):
+    if resolve_region(payload.get("component")) is None or resolve_region(payload["component"]).target_kind != payload.get("target"):
         return {"ok": False, "errors": ["候选目标与区域不匹配"]}
     parent = {key: payload.get(key) for key in
               ("experimentId", "runId", "searchEventId", "candidateId", "arm", "target", "component", "sourceRevision")}
@@ -2626,7 +2682,7 @@ def action_validation_save(root: Path, base: Path, payload: Dict[str, Any]) -> D
     rollback = str(payload.get("rollback") or "").strip()
     if target not in TARGETS:
         return {"ok": False, "errors": [f"未知 target {target!r}"]}
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     if region is None:
         return {"ok": False, "errors": [f"未知区域 {component!r}"]}
     if region.target_kind != target:
@@ -2774,7 +2830,7 @@ def action_validation_task(root: Path, base: Path, payload: Dict[str, Any]) -> D
     source_revision = str(payload.get("sourceRevision") or "").strip()
     if not text.strip():
         return {"ok": False, "errors": ["短提示为空"]}
-    if target not in TARGETS or REGIONS.get(component) is None:
+    if target not in TARGETS or resolve_region(component) is None:
         return {"ok": False, "errors": ["target/component 不合法"]}
     file = _target_file(target, component)
     if not file:
@@ -3201,7 +3257,7 @@ def action_proposal_task(root: Path, base: Path, payload: Dict[str, Any]) -> Dic
         return {"ok": False, "errors": ["请填写改动要求"]}
     if target not in TARGETS:
         return {"ok": False, "errors": ["未知 target {}".format(target or "（空）")]}
-    region = REGIONS.get(component)
+    region = resolve_region(component)
     if region is None:
         return {"ok": False, "errors": ["未知区域 {}".format(component or "（空）")]}
     if region.target_kind != target:
@@ -3684,7 +3740,7 @@ def action_validation_package(root: Path, base: Path, payload: Dict[str, Any]) -
                 "errors": ["这条提案没有固定补丁（旧记录），不能生成验证执行包。" + LEGACY_PROPOSAL_HINT]}
     target = str(proposal.get("target") or "")
     component = str(proposal.get("component") or "")
-    if target not in TARGETS or component not in REGIONS:
+    if target not in TARGETS or resolve_region(component) is None:
         return {"ok": False, "errors": ["提案的 target/component 不在当前改动面上"]}
     paths, sample_ids, warnings, sample_errors = _resolve_validation_samples(
         root, base, payload.get("samples"))

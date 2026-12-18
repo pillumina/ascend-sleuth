@@ -1009,7 +1009,7 @@ window.__ModuleLoader__.load({
       const [effectiveError, setEffectiveError] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [generated, setGenerated] = React.useState(null)
-      const [runMode, setRunMode] = React.useState('manual')
+      const [runMode, setRunMode] = React.useState('assisted')
       const [approvalKinds, setApprovalKinds] = React.useState(['reflect', 'merge', 'optimize'])
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
@@ -1124,7 +1124,7 @@ window.__ModuleLoader__.load({
         })
       }
 
-      function generate() {
+      function generate(startAfter) {
         setBusy(true)
         setError('')
         setGenerated(null)
@@ -1133,10 +1133,12 @@ window.__ModuleLoader__.load({
             setError(errorText(data, '生成失败'))
             return
           }
-          setGenerated(Object.assign({}, data, {
+          const prepared = Object.assign({}, data, {
             instruction: buildAgentInstruction(data.task, data.dir),
             policyOnly: draft.algorithmKind === 'policy',
-          }))
+          })
+          setGenerated(prepared)
+          if (startAfter === true && !prepared.policyOnly) return startRun(prepared)
           setNotice('执行包已生成：' + data.id + '（' + (data.traceName || data.id) + '）')
           if (props.onRefresh) props.onRefresh()
         }).catch(function (failure) {
@@ -1144,11 +1146,13 @@ window.__ModuleLoader__.load({
         }).finally(function () { setBusy(false) })
       }
 
-      function startRun() {
-        if (!generated || !generated.id) return
+      function startRun(prepared) {
+        const selected = prepared && prepared.id ? prepared : generated
+        if (!selected || !selected.id) return
         setBusy(true)
         setError('')
-        props.prep('run-start', { prepId: generated.id, mode: runMode,
+        return props.prep('run-start', { prepId: selected.id, mode: runMode,
+          maxSeconds: draft.maxSeconds, targetScore: draft.targetScore,
           approvals: runMode === 'assisted' ? approvalKinds : [] }).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '启动失败'))
           const instruction = [
@@ -1157,7 +1161,8 @@ window.__ModuleLoader__.load({
             '如果 arms next 返回 waiting_approval，先向用户说明待执行动作并等待确认。',
             '用户可在实验台批准该动作。批准后重新调用 arms next，再继续执行。',
             '不要把 waiting_approval 当作已完成的动作，也不要提前执行其中的 pending。',
-            '', generated.instruction || '',
+            '持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个 Candidate 完成后结束。每次动作前重新读取状态；暂停和待审批时禁止执行。结束时调用 arms result 登记结果。',
+            '', selected.instruction || '',
           ].join('\n')
           setGenerated(function (current) { return Object.assign({}, current, { instruction: instruction }) })
           const root = props.source && props.source.base
@@ -1169,7 +1174,7 @@ window.__ModuleLoader__.load({
             return null
           }
           return props.prep('run-session', {
-            prepId: generated.id, instruction: instruction,
+            prepId: selected.id, instruction: instruction,
           }).then(function (sessionData) {
             if (!sessionData || sessionData.ok === false) {
               throw new Error(errorText(sessionData, '自动创建实验会话失败'))
@@ -1301,10 +1306,17 @@ window.__ModuleLoader__.load({
                       }))),
                     h(Field, { label: '修改范围', tip: '是什么：仓库里允许改动的区域。\n作用：决定种子文件、候选正文和验证目标文件。\n修改影响：换区域后原来的种子与样本可能不再适用。' },
                       h('select', {
-                        class: 'rsi-select', value: draft.component, 'aria-label': '修改范围',
+                        class: 'rsi-select', multiple: true, value: (draft.component || '').split('+'), 'aria-label': '修改范围',
                         disabled: Boolean(draft.attribution),
-                        onChange: function (event) { update('component', event.target.value) },
-                      }, h('option', { value: '' }, '请选择'),
+                        onChange: function (event) {
+                          const selected = event.target.selectedOptions
+                            ? Array.from(event.target.selectedOptions).map(function (option) { return option.value }).filter(Boolean)
+                            : [event.target.value]
+                          update('component', selected.sort().join('+'))
+                        },
+                      }, h('option', { value: '' }, '请选择（可多选）'),
+                        draft.target === 'skill' ? h('option', { value: 'diagnose' }, 'diagnose · 全部已登记诊断范围') : null,
+                        draft.target === 'tooling' ? h('option', { value: 'tooling' }, 'tooling · 全部已登记工具范围') : null,
                         (boot.regions || []).filter(function (item) {
                           return item.targetKind === draft.target
                         }).map(function (item) {
@@ -1408,11 +1420,25 @@ window.__ModuleLoader__.load({
                         }))
                     }))),
                 h('div', { class: 'rsi-row' },
-                  h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy, onClick: generate },
-                    busy ? '正在生成…' : '生成执行包')),
+                  h('label', null, '最长运行秒数 ', h('input', { class: 'rsi-input', type: 'number', min: 1,
+                    value: draft.maxSeconds || '', onChange: function (event) { update('maxSeconds', event.target.value) } })),
+                  h('label', null, '探索目标分数（0–1） ', h('input', { class: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
+                    value: draft.targetScore === undefined ? '' : draft.targetScore,
+                    onChange: function (event) { update('targetScore', event.target.value) } })),
+                  h('label', null, '执行方式 ', h('select', { class: 'rsi-select', value: runMode,
+                    onChange: function (event) { setRunMode(event.target.value) } },
+                    h('option', { value: 'assisted' }, '半自动'),
+                    h('option', { value: 'manual' }, '人工'),
+                    h('option', { value: 'automatic', disabled: true }, '全自动（尚未接入后台执行器）'))),
+                  h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy,
+                    onClick: function () { generate(true) } }, busy ? '正在启动…' : '开始实验'),
+                  h('details', null, h('summary', null, '高级操作'),
+                    h('button', { class: 'rsi-btn', type: 'button', disabled: busy, onClick: generate },
+                      busy ? '正在生成…' : '生成执行包'))),
                 error ? h(ErrorBox, { message: error }) : null,
                 notice ? h(Notice, { text: notice }) : null,
-                generated ? h('div', { class: 'rsi-card' },
+                generated ? h('details', { class: 'rsi-card' },
+                  h('summary', null, '执行包与恢复操作'),
                   h('h3', { class: 'rsi-h3' }, generated.restored ? '已恢复的执行包' : '执行包已生成'),
                   h('div', { class: 'rsi-banner' },
                     h('div', null, h('strong', null, generated.traceName || generated.id || '执行包')),
@@ -1440,7 +1466,7 @@ window.__ModuleLoader__.load({
                         },
                       }), entry[1])
                     })) : null,
-                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '建立运行状态后，需要执行任务指令。半自动模式会在所选动作前等待审批；新会话只填入指令草稿，需人工发送。'),
+                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。审批前暂停当前动作。'),
                   h(AgentAction, {
                     instruction: generated.instruction || '',
                     root: props.source && props.source.base ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : '',
@@ -4629,6 +4655,7 @@ window.__ModuleLoader__.load({
         prep('run-control', { prepId: item.prepId, command: command,
           actionKey: item.actionKey }).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '运行控制失败'))
+          if (data.warning) setOverviewError(data.warning)
           refresh()
         }).catch(function (failure) {
           setOverviewError(String(failure.message || failure))
@@ -4695,9 +4722,9 @@ window.__ModuleLoader__.load({
                 h('th', { scope: 'col' }, '当前动作'), h('th', { scope: 'col' }, '操作'))),
               h('tbody', null, runs.map(function (item) {
                 return h('tr', { key: item.prepId },
-                  h('td', null, item.prepId),
+                  h('td', null, item.name || item.prepId),
                   h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
-                  h('td', null, item.stateError ? '状态不可读' : item.paused ? '已暂停'
+                  h('td', null, item.stateError ? '状态不可读' : item.stopped ? '已停止' : item.paused ? '已暂停'
                     : item.waitingApproval ? '等待审批' : item.eventId ? '已完成'
                       : item.phase === 'done' ? '已结束，未登记搜索记录'
                         : item.pendingKind ? '待执行' : '等待下一动作'),
@@ -4712,10 +4739,46 @@ window.__ModuleLoader__.load({
                       class: 'rsi-btn rsi-btn-sm', type: 'button',
                       onClick: function () { controlOverviewRun(item, 'approve') },
                     }, '批准当前动作') : null,
-                    !item.stateError && item.phase !== 'done' && !item.eventId ? h('button', {
+                    !item.stateError && !item.stopped && item.phase !== 'done' && !item.eventId ? h('button', {
                       class: 'rsi-btn rsi-btn-sm', type: 'button',
                       onClick: function () { controlOverviewRun(item, item.paused ? 'resume' : 'pause') },
                     }, item.paused ? '恢复' : '暂停') : null,
+                    !item.stateError && !item.stopped && item.phase !== 'done' && !item.eventId ? h('button', {
+                      class: 'rsi-btn rsi-btn-sm', type: 'button',
+                      onClick: function () { controlOverviewRun(item, 'stop') },
+                    }, '停止实验') : null,
+                    h('details', null, h('summary', null, '运行详情 · ' + String((item.candidates || []).length) + ' 个候选'),
+                      h('p', null, targetLabel(item.target) + ' · ' + (item.component || '未记录') + ' · ' + (item.loop || '未记录')),
+                      item.executionError ? h(ErrorBox, { message: item.executionError }) : null,
+                      h('p', null, '运行 ' + String(item.elapsedSeconds || 0) + ' 秒 · 当前探索均分最高候选：'
+                        + (item.bestCandidate ? item.bestCandidate.candidate_id + ' · ' + item.bestCandidate.mean_score : '尚无已评分候选')),
+                      h('p', { class: 'rsi-hint' }, '以下为探索评分；正式验证结论在提案验证记录中查看。'),
+                      (item.candidates || []).filter(function (candidate) { return typeof candidate.mean_score === 'number' }).length > 1
+                        ? h('svg', { viewBox: '0 0 300 100', role: 'img', 'aria-label': '按候选生成顺序展示探索评分趋势',
+                          style: { width: '300px', height: '100px' } },
+                          h('polyline', { fill: 'none', stroke: 'currentColor', strokeWidth: 2,
+                            points: (item.candidates || []).filter(function (candidate) {
+                              return candidate.arm === item.arm && typeof candidate.mean_score === 'number'
+                            }).map(function (candidate, index, candidates) {
+                              return (10 + index * 280 / Math.max(1, candidates.length - 1)) + ',' + (90 - candidate.mean_score * 80)
+                            }).join(' ') })) : null,
+                      h('table', { class: 'rsi-table' },
+                        h('thead', null, h('tr', null, h('th', null, '候选'), h('th', null, '父候选'), h('th', null, '探索均分'))),
+                        h('tbody', null, (item.candidates || []).map(function (candidate) {
+                          return h('tr', { key: (candidate.arm || '') + ':' + candidate.candidate_id },
+                            h('td', null, candidate.candidate_id,
+                              candidate.diff ? h('details', null, h('summary', null, '与父候选对比'),
+                                h('pre', null, candidate.diff)) : null,
+                              candidate.text ? h('details', null, h('summary', null, '查看候选正文'),
+                                h('pre', null, candidate.text)) : null), h('td', null, candidate.parent || '初始版本'),
+                            h('td', null, candidate.mean_score === null ? '未完成评估' : String(candidate.mean_score)))
+                        }))),
+                      h('details', null, h('summary', null, '最近执行与决策记录'),
+                        item.decisionLogError ? h(ErrorBox, { message: item.decisionLogError }) : null,
+                        h('pre', null, JSON.stringify(item.decisionLog || [], null, 2))),
+                      h('details', null, h('summary', null, '预算与技术记录'),
+                        h('pre', null, JSON.stringify({ budget: item.budget, candidates: item.candidates || [],
+                          stopReason: item.stopReason }, null, 2)))),
                     item.agentSessionId ? h('button', {
                       class: 'rsi-btn rsi-btn-sm', type: 'button',
                       onClick: function () {

@@ -540,7 +540,7 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
   assert.ok(sessions[0].options.prompt.includes('运行 arms init，再循环 arms next/apply，最后写回搜索记录。'))
 })
 
-test('半自动建立运行状态时创建会话并提交指令', async () => {
+test('半自动一键生成执行包、建立状态并提交会话指令', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)
   const calls = []
@@ -572,11 +572,7 @@ test('半自动建立运行状态时创建会话并提交指令', async () => {
   setRuntimeValue(findRuntimeInput(tree, (node) => node.type === 'textarea'
     && node.props['aria-label'] === '初始版本'), '初始正文')
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
-  findRuntimeButton(tree, '生成执行包').props.onClick()
-  tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
-  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === '执行方式'), 'assisted')
-  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
-  findRuntimeButton(tree, '建立运行状态').props.onClick()
+  findRuntimeButton(tree, '开始实验').props.onClick()
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 6)
   const start = calls.find((call) => call.action === 'run-start')
   const session = calls.find((call) => call.action === 'run-session')
@@ -835,11 +831,11 @@ test('探索实验首屏保留配置能力并说明 Trace 短名', () => {
   assert.ok(text.includes('修改范围'))
   assert.ok(text.includes('算法'))
   assert.ok(text.includes('初始版本'))
-  assert.ok(text.includes('生成执行包'))
+  assert.ok(text.includes('高级操作'))
   assert.ok(text.includes('最近产出的 Trace'))
   assert.ok(text.includes('短名'))
   assert.ok(text.includes('唯一 ID'))
-  assert.ok(!text.includes('开始'))
+  assert.ok(text.includes('开始实验'))
 })
 
 test('归因分析要求至少一条 Trace，且不生成 Proposal', () => {
@@ -1537,7 +1533,7 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
     initialDraft: prepared,
   }, 6)
   assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '优化对象').props.value, 'skill')
-  assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '修改范围').props.value,
+  assert.equal(String(findRuntimeInput(explore, (node) => node.props['aria-label'] === '修改范围').props.value),
     'diagnose.routing_hints')
   assert.ok(findRuntimeInput(explore, (node) => node.type === 'textarea'
     && String(node.props.value || '').includes('问题：工程师找不到对应现象')))
@@ -1753,7 +1749,7 @@ test('Page 把归因建议送入探索表单并保留归因绑定', async () => 
   const attributedRegion = findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围')
   assert.equal(attributedTarget.props.value, 'skill')
   assert.equal(attributedTarget.props.disabled, true)
-  assert.equal(attributedRegion.props.value, 'diagnose.routing_hints')
+  assert.equal(String(attributedRegion.props.value), 'diagnose.routing_hints')
   assert.equal(attributedRegion.props.disabled, true)
   assert.ok(findRuntimeInput(tree, (node) => node.type === 'textarea'
     && String(node.props.value || '').includes('问题：工程师找不到对应现象')))

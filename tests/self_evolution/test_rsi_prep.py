@@ -726,7 +726,8 @@ class PrepTest(unittest.TestCase):
         self.assertEqual(row["pendingKind"], "evaluate")
         self.assertGreaterEqual(row["decisions"], 1)
         self.assertEqual(row["budget"],
-                         {"gepa": {"target_runs": 4, "worker_calls": None}})
+                         {"gepa": {"target_runs": 4, "worker_calls": None, "tokens": None,
+                                   "used": {"target_runs": 1, "worker_calls": 1}}})
         self.assertEqual(row["datasetRoles"], {"eval": ["S-1"]})
         self.assertEqual(row["target"], "skill")
         self.assertEqual(row["component"], "diagnose.routing_hints")

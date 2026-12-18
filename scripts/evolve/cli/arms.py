@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import time
 import sys
 from functools import wraps
 from pathlib import Path
@@ -203,6 +204,14 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
         mode = getattr(args, "automation_mode", "manual")
         approvals = list(dict.fromkeys(getattr(args, "approve_kind", []) or []))
         session.automation = {"mode": mode, "approvals": approvals}
+        limits = {name: getattr(args, name, None) for name in ("max_seconds", "target_score")}
+        if limits["max_seconds"] is not None and not 0 < limits["max_seconds"] < float("inf"):
+            raise ExperimentError("max-seconds must be positive and finite")
+        if limits["target_score"] is not None and not 0 <= limits["target_score"] <= 1:
+            raise ExperimentError("target-score must be between 0 and 1")
+        if limits["target_score"] is not None and any(arm.loop == "loo" for arm in session.spec.arms):
+            raise ExperimentError("LOO audit does not support a best-candidate score threshold")
+        session.automation.update(limits=limits, started_epoch=time.time())
         # run.json 与 state.prep 的 started_at 是同一个时刻，两处能对上。
         run = _prep_session(args, session, now_iso())
         spec = session.spec
@@ -258,7 +267,11 @@ def cmd_arms_control(args: argparse.Namespace) -> int:
             if session.phase == "done":
                 raise ExperimentError("experiment has completed")
             session.paused = True
+        elif args.command == "stop":
+            session.stop()
         elif args.command == "resume":
+            if session.stop_reason == "user_stop":
+                raise ExperimentError("stopped experiment cannot resume")
             session.paused = False
         elif args.command == "approve":
             session.approve(args.action_key)
@@ -390,6 +403,13 @@ def cmd_arms_drive(args: argparse.Namespace) -> int:
         return 0 if not status.startswith("missing_executor:") else EXIT_STATE
     except (ExperimentError, LoopError, StageError, OSError, ValueError,
             subprocess.SubprocessError) as exc:
+        try:
+            failed = _load(state)
+            failed.automation["execution_error"] = str(exc)
+            failed.paused = True
+            _save(state, failed)
+        except (OSError, ValueError, LoopError):
+            pass
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_STATE
 
@@ -627,6 +647,8 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     init.add_argument("--overwrite", action="store_true")
     init.add_argument("--automation-mode", choices=("manual", "assisted", "automatic"),
                       default="manual")
+    init.add_argument("--max-seconds", type=float, default=None)
+    init.add_argument("--target-score", type=float, default=None)
     init.add_argument("--approve-kind", action="append", default=[],
                       help="半自动运行中需审批的动作 kind，可重复指定")
     init.set_defaults(func=cmd_arms_init)
@@ -635,7 +657,7 @@ def register(experiment_subparsers: argparse._SubParsersAction) -> None:
     nxt.add_argument("--state", required=True)
     nxt.set_defaults(func=cmd_arms_next)
 
-    for name in ("status", "pause", "resume", "approve"):
+    for name in ("status", "pause", "resume", "approve", "stop"):
         control = sub.add_parser(name, help="查看或控制实验运行状态")
         control.add_argument("--state", required=True)
         if name == "approve":
