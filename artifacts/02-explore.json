@@ -1,0 +1,182 @@
+{
+  "tabs": [],
+  "selects": [
+    {
+      "label": "优化对象",
+      "value": "skill",
+      "options": [
+        "harness=Agent 运行环境",
+        "knowledge=知识条目",
+        "skill=诊断说明与流程",
+        "tooling=分析工具"
+      ]
+    },
+    {
+      "label": "搜索算法",
+      "value": "gepa",
+      "options": [
+        "gepa=搜索循环 · gepa",
+        "reapo=搜索循环 · reapo",
+        "rrsi=搜索循环 · rrsi",
+        "skillopt=搜索循环 · skillopt"
+      ]
+    },
+    {
+      "label": "运行配方",
+      "value": "gepa-default",
+      "options": [
+        "=不指定配方（使用算法默认参数）",
+        "gepa-default=gepa-default · 候选池 + 反思变异 + Pareto 选择，按目标执行预算停。"
+      ]
+    },
+    {
+      "label": null,
+      "value": "",
+      "options": [
+        "=选择可用文件"
+      ]
+    },
+    {
+      "label": "最长运行时间单位",
+      "value": "minutes",
+      "options": [
+        "minutes=分钟",
+        "hours=小时"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "label": "选择资产类别 Skills",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择资产类别 Tooling",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择资产类别 Knowledge",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.routing_hints",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.verification_checklist",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.trace_evidence",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.source_usage",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.knowledge_usage",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 knowledge.case_content",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 knowledge.reference_content",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 harness.scheduler",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 tooling.source_fetch",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 tooling.source_catalog",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 13934",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 16446",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 cpu-cache-miss",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 cpu-thread-switch",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 dispatch-batch-small",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 embedding-bwd-empty",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 fa-race-determinism",
+      "checked": false,
+      "disabled": false
+    }
+  ],
+  "headings": [
+    "H1:实验台",
+    "H3:新建探索实验",
+    "H4:01 优化目标",
+    "H3:02 允许修改的范围",
+    "H3:03 搜索与评估",
+    "H3:04 运行方式",
+    "H3:05 运行预算",
+    "H3:算法说明",
+    "H3:最近产出的 Trace"
+  ],
+  "buttons": [
+    "刷新",
+    "实验",
+    "实验监控",
+    "提案与交付",
+    "分析",
+    "资源",
+    "新建与探索",
+    "Trace 归因",
+    "运行与验证",
+    "新建实验",
+    "执行包 0",
+    "配置管理",
+    "",
+    "开始实验",
+    "",
+    "关闭"
+  ],
+  "tabsAll": [
+    "探索实验分区"
+  ]
+}

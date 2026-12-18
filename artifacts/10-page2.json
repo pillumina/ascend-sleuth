@@ -1,0 +1,283 @@
+{
+  "selects": [
+    {
+      "label": "优化对象",
+      "value": "skill",
+      "display": "诊断说明与流程"
+    },
+    {
+      "label": "搜索算法",
+      "value": "gepa",
+      "display": "GEPA · 候选池与反思改进"
+    },
+    {
+      "label": "运行配方",
+      "value": "gepa-default",
+      "display": "gepa-default · 候选池 + 反思变异 + Pareto 选择，按目标执行预算停。"
+    },
+    {
+      "label": "按样本用途筛选",
+      "value": "",
+      "display": "全部用途"
+    },
+    {
+      "label": null,
+      "value": "",
+      "display": "选择可用文件"
+    },
+    {
+      "label": "最长运行时间单位",
+      "value": "minutes",
+      "display": "分钟"
+    }
+  ],
+  "checks": [
+    {
+      "label": "选择资产类别 诊断技能（Skills）",
+      "checked": false,
+      "indeterminate": true,
+      "disabled": false
+    },
+    {
+      "label": "选择资产类别 工具脚本（Tooling）",
+      "checked": true,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择资产类别 知识条目（Knowledge）",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.routing_hints",
+      "checked": true,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.verification_checklist",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.trace_evidence",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.source_usage",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 diagnose.knowledge_usage",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 knowledge.case_content",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 knowledge.reference_content",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 harness.scheduler",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 tooling.source_fetch",
+      "checked": true,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择修改范围 tooling.source_catalog",
+      "checked": true,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 fa-race-determinism",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 fsdp-offload-sync-nan",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 gil-preemption",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 hccl-addr-align",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 irq-imbalance",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": "选择样本 kernel-thread-switch",
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    },
+    {
+      "label": null,
+      "checked": false,
+      "indeterminate": false,
+      "disabled": false
+    }
+  ],
+  "status": [
+    "已选 3 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+    "已选 4 条（均为已启用的回归样本）"
+  ],
+  "alerts": [],
+  "notices": [],
+  "buttons": [
+    {
+      "text": "刷新",
+      "disabled": false
+    },
+    {
+      "text": "实验",
+      "disabled": false
+    },
+    {
+      "text": "实验监控",
+      "disabled": false
+    },
+    {
+      "text": "提案与交付",
+      "disabled": false
+    },
+    {
+      "text": "分析",
+      "disabled": false
+    },
+    {
+      "text": "资源",
+      "disabled": false
+    },
+    {
+      "text": "新建与探索",
+      "disabled": false
+    },
+    {
+      "text": "Trace 归因",
+      "disabled": false
+    },
+    {
+      "text": "运行与验证",
+      "disabled": false
+    },
+    {
+      "text": "新建实验",
+      "disabled": false
+    },
+    {
+      "text": "执行包 1",
+      "disabled": false
+    },
+    {
+      "text": "配置管理",
+      "disabled": false
+    },
+    {
+      "text": "恢复推荐值",
+      "disabled": false
+    },
+    {
+      "text": "清空已选",
+      "disabled": false
+    },
+    {
+      "text": "上一页",
+      "disabled": false
+    },
+    {
+      "text": "下一页",
+      "disabled": false
+    },
+    {
+      "text": "使用该文件",
+      "disabled": true
+    },
+    {
+      "text": "开始实验",
+      "disabled": false
+    },
+    {
+      "text": "生成执行包",
+      "disabled": false
+    },
+    {
+      "text": "关闭",
+      "disabled": false
+    }
+  ],
+  "detailsOpen": [
+    "高级设置：逐个选择可改方面与额外路径",
+    "预览授权与初始版本文件（7 个）"
+  ],
+  "previewFiles": [
+    "scripts/src_fetch.py · 58.3 KiB",
+    "skills/diagnose/SKILL.md · 21.4 KiB",
+    "source-catalog.d/cann.yaml · 5.4 KiB",
+    "source-catalog.d/deps.yaml · 1.7 KiB",
+    "source-catalog.d/inference.yaml · 1.1 KiB",
+    "source-catalog.d/torch.yaml · 468 B",
+    "source-catalog.d/training.yaml · 822 B"
+  ],
+  "visibleSampleChecks": [
+    {
+      "label": "选择样本 fa-race-determinism",
+      "checked": false
+    },
+    {
+      "label": "选择样本 fsdp-offload-sync-nan",
+      "checked": false
+    },
+    {
+      "label": "选择样本 gil-preemption",
+      "checked": false
+    },
+    {
+      "label": "选择样本 hccl-addr-align",
+      "checked": false
+    },
+    {
+      "label": "选择样本 irq-imbalance",
+      "checked": false
+    },
+    {
+      "label": "选择样本 kernel-thread-switch",
+      "checked": false
+    }
+  ]
+}

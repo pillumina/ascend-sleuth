@@ -1,0 +1,9 @@
+console info: %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold
+console error: Warning: Invalid DOM property `%s`. Did you mean `%s`?%s class className 
+    at h1
+    at div
+    at header
+    at div
+    at div
+    at Page (http://127.0.0.1:8781/client.js:5665:35)
+console error: Failed to load resource: the server responded with a status of 404 (Not Found)

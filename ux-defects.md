@@ -1,0 +1,174 @@
+# UX 缺陷与残余（2026-12-18）
+
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持），报告与工件追加在文档提交中。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+
+证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
+
+## 已修复
+
+### UX-01 P0：首次打开没有默认范围和样本，点“开始实验”后才发现缺样本
+
+**用户操作**：以全新状态打开“实验 → 新建与探索 → 新建实验”，不碰任何配置，直接点“开始实验”。
+
+**预期**：不知道 Region、样本角色和预算的新手也能按默认值启动，或至少一开始就看见需要改什么。
+
+**实际**：修复前没有默认范围、没有选中样本、没有有效预览；按钮看起来能点，点下去才被后端拒绝。第一次看到的是范围 JSON 和空样本区。
+
+**根因**：新建草稿只填了 target/loop/recipe，没有把可推导的范围和一小批可用样本放进草稿；范围预览接口当时也还不存在。
+
+**修复**：
+
+- `lib/client.js` 增加 `applyRecommendedDraft`、`recommendedEvalSamples`：Skills 目标默认授权其全部可改方面和首个组件；GEPA 样本为空时推荐至多 3 条 active、非 test/holdout/retired 的样本。归因带入的草稿不调用这段自动推荐。
+- `scripts/rsi_prep.py` 新增 `scope-preview` 动作并注册到 `host/index.js`；前端按实际授权文件列表预览数量与大小。空范围、无 Git 基线或接口失败时显示原因，禁用开始/生成。
+
+**已验证**：新 Chrome 窗口首屏自动勾选 5 个 diagnose 可改方面、3 条 regression，预览 1 个文件 21.4 KiB，开始按钮可用；一次点击生成执行包。见 `artifacts/03-initial-state.json`、`03-first-open-fixed.jpg`、`04-after-start.jpg`、`17-before-switch-samples.json`。
+
+**残余影响**：样例池只有 regression 搜索可用，没有 eval/dev/train；推荐是“能用”的默认，不是独立正式评测。界面明确标注“均为已启用的回归样本，不代表独立正式验证”。真实 Agent 并未执行该包。
+
+### UX-02 P0/P1：范围直接显示 JSON，类别名和 Tooling 说明会误导，半选状态不清
+
+**用户操作**：在“允许修改的范围”看勾选项、隐藏的细项，并尝试只选 Tooling。
+
+**预期**：范围用用户能读的类别、数量、文件路径和大小解释；Tooling 不应让人以为包含了全部分析器；部分选中可见。
+
+**实际**：修复前范围详情是 JSON 原文，Region 名称直接占主界面，Tooling 提示“工具脚本、分析器与数据处理逻辑”；取消 Skills 后类别没有稳定的半选表达；高级入口说明不够明确。
+
+**根因**：范围数据直接序列化展示，类别标签与提示是手写文案且和权限实际登记项脱节；类别 checkbox 没有设置 `indeterminate`。
+
+**修复**：
+
+- 类别显示为“诊断技能（Skills）/ 工具脚本（Tooling）/ 知识条目（Knowledge）”；Tooling 提示改为“当前只登记了源码获取工具与源码目录；不包含全部分析器”。
+- 预览改为 `授权文件预览` 列表（每项路径 · 字节数）；状态显示“已选 N 个可改方面，将授权并纳入初始版本 M 个文件（总大小）”；说明只改授权文件、不写评分/安全/范围外文件。预览条目多时默认折叠。
+- 高级入口改为“高级设置：逐个选择可改方面与额外路径”；类别 checkbox 设置 `aria-checked` 半选并在 ref 上同步 `indeterminate`。
+- RRSI 的 20 个参数在 `scripts/evolve/loops/registry.py` 补了专属中文 `param_help`；预算项增加了普通中文标签、单位与占位说明。
+
+**已验证**：鼠标加 Tooling 后预览 7 个文件共 89.1 KiB；只留 Tooling 时 6 个文件 67.7 KiB；再勾一个 diagnose 子项时 Skills 为 indeterminate 且只新增该子项；Tab 聚焦 Tooling 后 Space 可关/开。见 `artifacts/06-after-tooling.json`、`07-only-tooling.json`、`08-partial-state.json`、`08-partial-category.jpg`。
+
+**残余影响**：没有目录树或路径搜索（B05，NOT IMPLEMENTED），仍需预览列表与手输 include/exclude；全部参数/全局字段未做到逐项专属提示。切换目标对象后优化对象仍会静默改变，未加确认提示（B04 FAIL）。
+
+### UX-03 P0：test/holdout 样本出现在搜索样本列表并被允许勾选，后端却会在启动前拒绝
+
+**用户操作**：在样本区的“按样本用途筛选”选“测试”，再勾选或不清空原有选择并尝试开始。
+
+**预期**：既然受保护用途不能进入搜索，就不应在这里列为可选项。
+
+**实际**：修复前用途下拉可选“测试”，列出 6 条 `vllm-ascend-*` test 样本且复选框可勾；清空后启动仍由后端报“样本用途隔离”类错误。见修复前 `artifacts/before/11-filter-test.jpg`。
+
+**根因**：前端 `canUseSample` 只排除 retired，没有和 `rsi_prep.py` 的用途隔离逻辑对齐；建议样本函数则自己排除了 test/holdout，两套规则不一致。
+
+**修复**：`canUseSample(sample, loop)` 统一排除 retired 以及 purpose=test/holdout；Explore 的 SampleChecks 传入当前算法对象；用途下拉从可用样本生成，不再出现“测试”。提示说明 test/holdout 不会列入搜索选项。
+
+**已验证**：修复后首屏可用样本 30 条，用途下拉只有 `["全部用途","回归"]`；选回归后第 2 页仍显示 6 条/页且已选数保留。见 `artifacts/11-filter-regression.json/png`、`09-search-cpu.json`、`10-page2.json`、`03-initial-state.json`。真实 Agent 未运行，所以这是前端选项隔离验收，不等于完成了真实数据泄漏演练。
+
+### UX-04 P0/P1：选着 regression 切到 ReAPO/RRSI 时，仍保留旧选择，随后才报“固定 train 角色不能收 regression”
+
+**用户操作**：在 GEPA 下已有自动推荐的 3 条 regression，直接切换搜索算法为 ReAPO。
+
+**预期**：切换前/后立刻告诉用户哪些样本不再适用，并把它们移出选择或要求重选，而不是保留到启动才报错。
+
+**实际**：修复前切换算法只重置 override，不清理样本；ReAPO 的 train 角色拿到 regression，后端拒绝。前端也无从知道某个算法有固定角色。
+
+**根因**：`_loop_row` 未把 `LoopSpec.fixed_roles` 暴露到 bootstrap；前端只按 retired 过滤样本；切换算法没有数据清理。
+
+**修复**：
+
+- `scripts/rsi_prep.py::_loop_row` 增加 `fixedRoles`；`tests/self_evolution/test_rsi_prep.py` 断言每个 loop 的值与 `get_loop(...).fixed_roles` 一致。
+- `canUseSample` 在固定角色算法下排除 regression；SampleChecks 提示“只从 train 角色取固定训练样本”。
+- `chooseLoop` 按新算法过滤各角色已选样本，提示移出数量并告知新算法要求的角色；清空本次 override 的提示保留。
+
+**已验证**：新 Chrome 窗口首屏已选 3 条 regression，直接切 ReAPO 后 3 条被移出、可选列表为空，提示“已从搜索角色移出 3 条… 新算法要求 train 角色，请在对应样本区重新确认”，开始/生成此时仍可点但启动时缺少样本会被后端拒绝。见 `artifacts/17-reapo-drops-samples.json/png`、`17-reapo-drop-console.txt`。另有 `test/client.test.mjs` 新单测覆盖“保留仍合法的 eval 已选样本、移出 regression、显示提示”。
+
+**残余影响**：样例池当前没有 train 样本，ReAPO/RRSI 不能在这个根目录直接启动；需要先在资源/样本池准备合法训练样本。切换回 GEPA 不会自动恢复被移出的 regression。ReAPO 的 eval 角色下仍显示旧 GEPA 通用提示“GEPA 把已启用的回归样本…”，文案对新算法不完全贴合。
+
+### UX-05 P0：非法预算/目标值可以提交执行包
+
+**用户操作**：展开“编辑配置”，把“最多评估次数（target_runs）”改成 `-1`，再改成 `2.5`。
+
+**预期**：就地指出大于 0、必须是整数，开始/生成按钮不可用；不能把非法值交给后端或执行端。
+
+**实际**：修复前参数输入缺校验，负数或小数仍可尝试生成，错误靠后端拒绝或更晚暴露。
+
+**根因**：前端没有遍历有效预算和目标的校验层；disabled 条件只覆盖 busy/多文件冲突（当时冲突也还没有）。
+
+**修复**：`budgetErrors` 检查所有非空预算有限且 >0，`target_runs/worker_calls/tokens` 必须整数，maxSeconds >0，目标分数在 0–1；预算输入改为 number 并带 aria-label、min、step；错误以 `role=alert` 列在按钮下方；开始/生成同时检查预算错误、范围预览错误和多文件冲突。最长运行时间清空/0 时说明“不设时间上限”。增加“恢复推荐值”重置本次 override/预算/目标。
+
+**已验证**：`-1` 显示大于 0 错误且两按钮 disabled=true；`2.5` 显示整数错误；改回 12 后预算错误消失。见 `artifacts/14-budget-negative.json/png`、`14-budget-fraction.json`、`14-budget-restored.json`。
+
+**残余影响**：只实际逐项测了 target_runs；其他预算字段、工作组限制与跨字段组合未覆盖。清空样本后前端仍允许点开始（后端拒绝），旧后端错误在修改草稿后也可能继续显示。
+
+### UX-06 P0：多文件范围下选择只支持单文本的算法，限制到启动才说明
+
+**用户操作**：勾选 Skills + Tooling（7 个文件），选择 ReAPO。
+
+**预期**：看到为什么不适用、不能点击开始，并有一个一键改用支持多文件算法的办法。
+
+**实际**：修复前没有前端冲突检测；用户可能直到后端报错才发现。
+
+**根因**：bootstrap 已有 `supportsFiles`，但新建页没有把它和当前预览文件数、当前算法联合起来用。
+
+**修复**：`previewCount > 1 && currentLoop.supportsFiles === false` 时显示 `role=alert`，说明“当前范围有 7 个文件，但 reapo 只支持单文本候选…”，禁用开始/生成，并显示按钮“改用 GEPA（支持多文件）”；点击只切算法并沿用冲突处理。算法/配方选择附近也标明“仅支持单文本候选”。
+
+**已验证**：切 ReAPO 后出现冲突文案和按钮，开始/生成 disabled=true；点“改用 GEPA”后算法回到 gepa、预览 7 个文件仍在、冲突消失。见 `artifacts/15-switch-reapo-conflict.json/png`、`16-after-use-gepa.json/png`。
+
+**残余影响**：改为 GEPA 后原本被 UX-04 移出的样本不会自动恢复，需要重新选（证据 `16-after-use-gepa.json` 中已无样本）。若要保留样本，可先切算法再改范围，但当前没有“保留原样本”的恢复入口。
+
+### UX-07 P1：缺少样本的错误引用不存在的“样本页”，多条技术错误串接
+
+**用户操作**：清空所有已选样本，再点开始；以及选择 ReAPO 时缺少 train 样本。
+
+**预期**：一句白话讲清“在新建实验上方的样本角色区勾一条”，最好直接禁用/定位到样本区。
+
+**实际**：后端错误提示引用不存在的页面（如“在样本页选择样本”）；清空后一次返回 4 条串接文本，结尾是英文 `ExperimentSpec 校验失败：samples are required`。
+
+**根因**：rsi_prep 三处文案沿用旧信息架构；校验把多个层级的错误都追加到同一数组，前端用分隔符拼成一个框。
+
+**修复**：`scripts/rsi_prep.py` 三处改指向“新建实验的样本角色区”；前端已改按钮 `aria-label` 与就地预算错误。实测新文案已在浏览器出现。
+
+**残余影响**：仍会同时显示“还没有选择实验样本 / 缺少 eval 角色样本 / 评估角色 eval 没有对应样本 / ExperimentSpec 校验失败…”，没有合并去重，英文尾仍在（J07 FAIL）。点击开始后旧错误不会随下一次修改自动清空，而按钮此时可能已启用。这是计划中的下一轮 P1。
+
+### UX-08 P2：dev 宿主 favicon 404 污染控制台，难以判断 UI 是否真有错误
+
+**用户操作**：打开 dev 宿主页面并观察 console/请求失败。
+
+**预期**：验收记录里的错误只剩真实页面错误。
+
+**实际**：修复前每次都有 `Failed to load resource: 404`；页面功能正常但 console 噪声会掩盖真错误。
+
+**根因**：`dev/serve.mjs` 只处理 `/`、`/client.js` 等，没有 `/favicon.ico`。
+
+**修复**：`dev/serve.mjs` 对 `/favicon.ico` 返回 204。重启 dev 后台进程后，`03-console.txt`、`05-scope-samples-budget-console.txt`、`17-reapo-drop-console.txt` 只剩 React DevTools 提示，没有 error 或 HTTP 4xx。此修复只作用于 dev 宿主，不是产品页面。
+
+## 尚未修复或未验收（残余）
+
+| 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
+|---|---|---|---|---|
+| R-01 | P1 | 一级导航、二级导航、页面标题三层堆叠；从首屏看仍然重复“实验 / 新建与探索 / 新建实验” | `artifacts/03-first-open-fixed.jpg`；A05 FAIL | 收拢二级入口到页内锚点或只保留一级+标题，另开小改动 |
+| R-02 | P1 | 切换优化对象会静默改变范围类别和优化对象；只预览变化，没有说明为什么 | 08-partial-state.json 中勾一个 diagnose 子项后对象回到 skill；B04 FAIL | 对象变化时提示“为保留 X 已切回/已改选范围”，或阻止自动变更并给选择 |
+| R-03 | P1 | 样本列表原文标题很长（整段 issue 描述），卡片被撑散；没有来源/输入/预期/路径详情页 | `artifacts/03-first-open-fixed.jpg`；D04 FAIL | 标题截断成单行 + “查看样本详情”抽屉/弹层，把来源和用途放详情 |
+| R-04 | P1 | 无可用样本时开始仍可点，依赖后端报错；修改草稿后旧错误仍在 | `16-after-use-gepa.json` 中按钮 enabled 且显示旧样本错误；J07 FAIL | 前端按当前草稿计算“可用样本为 0”并禁用，同时在草稿相关字段变化时清空旧 launchAlert |
+| R-05 | P1 | 点击开始生成包后仍留新建页，没有自动打开刚启动实验的监控 | step1 输出显示仍在新建页；E07 FAIL | 半自动成功后通过已有 `onOpenMonitor`/监控路由带入 prepId；真实会话接口需另验 |
+| R-06 | P0（宿主阻塞） | dev 替身不创建真实会话，但提示写“已新建对话 Session…按 Enter 发送”；真实 DSH 桌面 profile 仍指向主检出 0.29.0，本任务的 0.30.0 只在 worktree 的 dev 宿主 | E02/E03 BLOCKED；A01 NOT RUN | 在隔离真实 DSH profile 用真实 Agent 复验 A01/E02–E04；不要让真实安装替身完成/记录伪成功 |
+| R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
+| R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
+| R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
+| R-10 | P1 | 自动推荐、半选、scope-preview、预算 UI、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测只覆盖用途隔离/固定角色清理 | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
+| R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
+
+## 复现命令
+
+在 `D:\Record\wt-workbench-ux` 下启动 dev 宿主（后台）：
+
+```powershell
+node dsh-plugins/dsh-rsi-observatory/dev/serve.mjs --port 8781 --root D:\Record\wt-workbench-ux
+```
+
+Playwright 三份脚本在 `D:\Record\ux-acceptance` 依赖之外，实际位于 `D:\Record\ux-playwright`，运行前设：
+
+```powershell
+$env:NODE_PATH='D:\Record\ux-playwright\node_modules'
+node D:\Record\ux-playwright\acceptance-step1.mjs   # 首屏、默认启动、执行包生成
+node D:\Record\ux-playwright\acceptance-step2.mjs   # 范围、样本、预算、算法冲突
+node D:\Record\ux-playwright\acceptance-step3.mjs   # 已选样本切 ReAPO 的清理
+```
+
+脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。
