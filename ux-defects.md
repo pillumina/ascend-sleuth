@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-18）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）。实际浏览器环境是隔离的 dev 宿主 `http://127.0.0.1:8781`：页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -152,6 +152,29 @@
 
 **已验证**：修复后 5 秒延迟请求中，真实鼠标双击与同任务三连点都只发出 1 次 `generate`、1 次 `run-start`，只新建 1 个包且无错误；等待期间两个按钮均禁用并显示「正在启动…」/「正在生成…」。见 `artifacts/e08-before-fix-triple-click.json`、`e08-after-fix-triple-click.json`、`e08-double-submit.json` 和 `e08-after-fix-*.jpg`。只验证客户端单页面重入；多标签页、并发进程和真实宿主会话去重没有验证。
 
+### UX-10 P0：单次参数来源与优先级不可见，全局保存动作不明确
+
+**用户操作**：在新建实验里查看算法参数、展开预算编辑，把本次 `population` 从 4 改为 2、`target_runs` 从 12 改为 3；另打开「配置管理」寻找保存全局默认值的入口。
+
+**预期**：每项能看出当前值来自算法注册默认、配方还是本次覆盖，并能理解这些层的顺序；单次修改只进入当前执行包；保存全局默认值是独立动作，且说明会影响哪些实验。
+
+**实际**：修复前算法参数区没有来源或优先级说明，预算提示只笼统写「参数来自 loops 默认、recipe 与全局策略；只改本次实验，不写回配置文件」。用户可以改数值，却无法从界面判断哪一层在生效，尤其不知道显式配方与全局策略的关系。配置管理的保存按钮只写「保存」，说明只写「这里保存全局默认值」，也未讲清它与单次生成执行包的边界。修复前探针见 `artifacts/before/c09-probe.json`、`c09-probe.log`，界面参数区没有来源文字。
+
+**根因**：`explore-state` 已返回逐项 `paramDetail`、`budgetDetail` 及每项的 `source`、`layers`，但 `ExplorePanel` 只取了 `effective.params`、`effective.budget` 的值，没有展示来源。配置管理本来是独立页签和保存函数，但按钮和说明没有把保存对象写清。
+
+**修复**：
+
+- `lib/client.js` 新增 `configSourceName` 与 `configSourceText`，把来源转成算法注册默认、配方、全局策略或未显式配置的循环默认值，并展开生效链；本次覆盖单独标为「来源：本次实验覆盖」并显示被覆盖的原链。新增 `CONFIG_PRECEDENCE_HINT` 说明实际顺序：先取算法注册默认；**显式选了配方时**叠加该配方，**未选配方时**才叠加全局策略；本次实验覆盖最后生效。覆盖只写当前执行包，不改配方或全局配置。
+- 每个算法参数字段和每个预算字段逐项显示来源；预算仍显示正整数/正数提示。「不指定配方」选项和配方提示改为「算法注册默认 + 全局策略」，不再写含混的「使用算法默认参数」。
+- `ConfigPanel` 说明改为全局默认值保存后影响之后新建的实验，生成执行包不会改动这里；保存按钮改为「保存全局配置」。`README.md` 同步说明。
+- `test/client.test.mjs` 新增两条测试（第 73、74 条），覆盖逐项来源渲染、修改后的覆盖链、独立全局保存按钮与说明，并用纯函数断言补了未选配方时的策略叠加链和循环默认值来源。后端 Python 未改。
+
+**已验证**：隔离 dev 宿主 `http://127.0.0.1:8781` 上，`c09-acceptance.mjs` 在真实 Chromium DOM 实跑 30 项检查，30 通过、0 失败，页面 console、pageerror 和请求日志为空。默认界面 `population=4` 显示「来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4」，`target_runs=12` 来源为配方，`cost_increase_ratio` 仅来自算法注册默认；两个编辑区均显示优先级说明。上下文 A 只改本次 `population=2`、`target_runs=3`，两项来源切换为本次覆盖并保留原链；`generate` 请求的 override 精确是 `{params:{population:2},budget:{target_runs:3}}`，执行包磁盘的 `effective-config.json` 与 experiment spec 生效值为 2/3、来源为本次覆盖，`experiment.yaml` 摘要与 manifest 一致。全新浏览器上下文 B 回到 4/12，生成请求不带旧 override，对照包磁盘也是 4/12。配置管理页实际加载 `sleuth.config.yaml`，有唯一「保存全局配置」按钮和上述说明；没有点击保存。全程全局配置与 `config/rsi/recipes/gepa-default.yaml` 的 sha256、字节数、mtimeMs 前后完全一致。
+
+证据：`artifacts/c09-acceptance.json`、`artifacts/c09-acceptance.log` 与 7 张截图 `artifacts/c09-01-default-algorithm.jpg` 至 `artifacts/c09-07-config-management.jpg`；C09 交付上的 `client 74 / host 33 / smoke 120` 测试日志在 `artifacts/test-results/c09-*.txt`。Python 未改，214 项通过结果是此前保留的结果。
+
+**残余影响**：验收仍在隔离 dev 宿主，未启动真实 Agent 或模型；它证明逐项来源、优先级文案、请求中的 override 与执行包落盘隔离，不证明真实运行中并发实例或全局保存的竞争行为。未实际执行全局保存，所以保存成功、并发拒绝与备份恢复仍未验（J02 仍 NOT RUN）。显式配方与注册默认的链在浏览器实核；未选配方时叠加全局策略的链只在纯函数单测中核对，没有用真实 policy 配置走浏览器。既有 dev 替身、真实宿主与监控等残余不因本条关闭。
+
 ## 尚未修复或未验收（残余）
 
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
@@ -165,7 +188,7 @@
 | R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
-| R-10 | P1 | 自动推荐、半选、scope-preview、预算 UI、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理和重复提交，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
+| R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源和独立全局保存动作，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
 | R-11 | P0（流程） | 未做干净工作区重跑，dev 数据根目录保留了本轮新生成的 prep；真实宿主/真实模型/压力/1h 观察也未做 | K09 FAIL、K01–K07 所列 | 从干净隔离 root 重走三条核心路径；压力与长时观察另行安排，不把本轮短走查算通过 |
 
 ## 复现命令

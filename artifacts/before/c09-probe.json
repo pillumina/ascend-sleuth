@@ -1,0 +1,323 @@
+{
+  "capturedDraft": {
+    "experimentName": "",
+    "target": "skill",
+    "component": "diagnose.routing_hints",
+    "scopeRegions": [
+      "diagnose.routing_hints",
+      "diagnose.verification_checklist",
+      "diagnose.trace_evidence",
+      "diagnose.source_usage",
+      "diagnose.knowledge_usage"
+    ],
+    "scopeInclude": [],
+    "scopeExclude": [],
+    "algorithmKind": "loop",
+    "loop": "gepa",
+    "recipe": "gepa-default",
+    "control": false,
+    "evalRole": "eval",
+    "goal": "",
+    "userRules": [],
+    "seed": {},
+    "samples": {
+      "eval": [
+        "13934",
+        "16446",
+        "cpu-cache-miss"
+      ]
+    },
+    "override": {},
+    "goalPreset": ""
+  },
+  "capturedScope": {
+    "experimentName": "",
+    "target": "skill",
+    "component": "diagnose.routing_hints",
+    "scopeRegions": [
+      "diagnose.routing_hints",
+      "diagnose.verification_checklist",
+      "diagnose.trace_evidence",
+      "diagnose.source_usage",
+      "diagnose.knowledge_usage"
+    ],
+    "scopeInclude": [],
+    "scopeExclude": [],
+    "algorithmKind": "loop",
+    "loop": "gepa",
+    "recipe": "gepa-default",
+    "control": false,
+    "evalRole": "eval",
+    "goal": "",
+    "userRules": [],
+    "seed": {},
+    "samples": {
+      "eval": [
+        "13934",
+        "16446",
+        "cpu-cache-miss"
+      ]
+    },
+    "override": {
+      "params": {},
+      "budget": {},
+      "seed": 0
+    },
+    "goalPreset": ""
+  },
+  "capturedEffective": {
+    "type": "server-response",
+    "rpcId": "1797601421435",
+    "result": {
+      "ok": true,
+      "value": {
+        "ok": true,
+        "seedFiles": [
+          {
+            "path": "skills/diagnose/SKILL.md",
+            "bytes": 21898,
+            "allowed": true,
+            "why": ""
+          }
+        ],
+        "effective": {
+          "ok": true,
+          "errors": [],
+          "loop": "gepa",
+          "target": "skill",
+          "component": "diagnose.routing_hints",
+          "recipe": "gepa-default",
+          "params": {
+            "population": 4,
+            "seed": 0,
+            "min_score": 0,
+            "cost_increase_ratio": 0.1,
+            "select_stage": "select.pareto",
+            "propose_stage": "propose.agent"
+          },
+          "budget": {
+            "target_runs": 12
+          },
+          "paramDetail": [
+            {
+              "key": "cost_increase_ratio",
+              "effective": 0.1,
+              "source": "loops.registry 默认",
+              "layers": [
+                {
+                  "source": "loops.registry 默认",
+                  "value": 0.1
+                }
+              ]
+            },
+            {
+              "key": "min_score",
+              "effective": 0,
+              "source": "recipe:gepa-default",
+              "layers": [
+                {
+                  "source": "loops.registry 默认",
+                  "value": 0
+                },
+                {
+                  "source": "recipe:gepa-default",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "key": "population",
+              "effective": 4,
+              "source": "recipe:gepa-default",
+              "layers": [
+                {
+                  "source": "loops.registry 默认",
+                  "value": 4
+                },
+                {
+                  "source": "recipe:gepa-default",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "key": "propose_stage",
+              "effective": "propose.agent",
+              "source": "recipe:gepa-default",
+              "layers": [
+                {
+                  "source": "loops.registry 默认",
+                  "value": "propose.agent"
+                },
+                {
+                  "source": "recipe:gepa-default",
+                  "value": "propose.agent"
+                }
+              ]
+            },
+            {
+              "key": "seed",
+              "effective": 0,
+              "source": "recipe:gepa-default",
+              "layers": [
+                {
+                  "source": "loops.registry 默认",
+                  "value": 0
+                },
+                {
+                  "source": "recipe:gepa-default",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "key": "select_stage",
+              "effective": "select.pareto",
+              "source": "recipe:gepa-default",
+              "layers": [
+                {
+                  "source": "loops.registry 默认",
+                  "value": "select.pareto"
+                },
+                {
+                  "source": "recipe:gepa-default",
+                  "value": "select.pareto"
+                }
+              ]
+            }
+          ],
+          "budgetDetail": [
+            {
+              "key": "target_runs",
+              "effective": 12,
+              "source": "recipe:gepa-default",
+              "layers": [
+                {
+                  "source": "recipe:gepa-default",
+                  "value": 12
+                }
+              ]
+            }
+          ],
+          "policy": {
+            "experiment": {
+              "target": "skill",
+              "algorithm": "baseline",
+              "recipe": "",
+              "loop": "",
+              "loops": {},
+              "stages": {
+                "attribute": "attribute.trace_rule",
+                "select_region": "select.region_hardcount",
+                "select_candidate": "select.best",
+                "propose": "propose.agent",
+                "judge": "judge.subagent",
+                "gate": "gate.paired"
+              },
+              "budget": {},
+              "seed": 0
+            },
+            "objective": {
+              "primary": "case_hit",
+              "hard_constraints": [
+                "safety",
+                "fix",
+                "regression",
+                "test"
+              ]
+            },
+            "decision": {
+              "method": "paired_binary",
+              "alpha": 0.1
+            },
+            "samples": {
+              "core_regression": 30,
+              "field_eval": 9,
+              "test": 4,
+              "split": "hash",
+              "strata": {}
+            },
+            "cost": {
+              "primary_dimension": "tokens",
+              "budget_metric": "billed",
+              "B": 0.1,
+              "epsilon": 0.1,
+              "delta": 0,
+              "runs": {
+                "max_pairs": 9,
+                "max_tokens": null,
+                "early_stop": true,
+                "baseline_reuse": true,
+                "regression_pairs": 6,
+                "regression_full_pairs": 30,
+                "benchmark_runs": 3
+              }
+            },
+            "autonomy": {
+              "default": "A2",
+              "overrides": {
+                "docs.non_normative": "A3",
+                "docs.normative": "A1",
+                "feedback.candidate": "A3",
+                "feedback.pool": "A2"
+              },
+              "auto_merge": {
+                "enabled": false
+              }
+            },
+            "rubrics": {
+              "case_version": "case-v1",
+              "reference_version": "ref-v1",
+              "threshold": 0.7,
+              "double_label": 10
+            }
+          }
+        }
+      }
+    }
+  },
+  "ui": {
+    "paramText": [
+      "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n候选总数上限（population）\n?\n随机种子（seed）\n?\n低分样本阈值（min_score）\n?\nToken 增幅阈值（cost_increase_ratio）\n?\n父版本选择策略（select_stage）\n?\n候选生成方式（propose_stage）\n?"
+    ],
+    "inputLabels": [
+      "可留空，例如：路由提示按现象分组",
+      "优化对象",
+      "选择资产类别 诊断技能（Skills）",
+      "选择资产类别 工具脚本（Tooling）",
+      "选择资产类别 知识条目（Knowledge）",
+      "选择修改范围 diagnose.routing_hints",
+      "选择修改范围 diagnose.verification_checklist",
+      "选择修改范围 diagnose.trace_evidence",
+      "选择修改范围 diagnose.source_usage",
+      "选择修改范围 diagnose.knowledge_usage",
+      "选择修改范围 knowledge.case_content",
+      "选择修改范围 knowledge.reference_content",
+      "选择修改范围 harness.scheduler",
+      "选择修改范围 tooling.source_fetch",
+      "选择修改范围 tooling.source_catalog",
+      "额外指定文件或目录",
+      "排除文件或目录",
+      "搜索算法",
+      "运行配方",
+      "population",
+      "seed",
+      "min_score",
+      "cost_increase_ratio",
+      "搜索样本",
+      "按样本用途筛选",
+      "选择样本 13934",
+      "选择样本 16446",
+      "选择样本 cpu-cache-miss",
+      "选择样本 cpu-thread-switch",
+      "选择样本 dispatch-batch-small",
+      "选择样本 embedding-bwd-empty",
+      "选择可用文件skills/diagnose/SKILL.md（21898 B）",
+      "初始版本",
+      "最长运行时间",
+      "最长运行时间单位",
+      "最多评估次数（target_runs）"
+    ],
+    "hash": ""
+  }
+}

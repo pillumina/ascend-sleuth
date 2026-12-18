@@ -1,0 +1,1865 @@
+{
+  "startedAt": "2026-12-18T14:01:29.155Z",
+  "url": "http://127.0.0.1:8781",
+  "names": {
+    "override": "c09-override-20261218-140129",
+    "control": "c09-control-20261218-140129"
+  },
+  "checks": [
+    {
+      "name": "默认参数可见来源：population 来自显式配方",
+      "pass": true,
+      "detail": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent"
+    },
+    {
+      "name": "默认参数可见来源：cost_increase_ratio 来自算法注册默认",
+      "pass": true,
+      "detail": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent"
+    },
+    {
+      "name": "默认预算可见来源：target_runs 来自显式配方",
+      "pass": true,
+      "detail": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：配方 gepa-default；生效链：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。"
+    },
+    {
+      "name": "算法参数区说明生效顺序与覆盖范围",
+      "pass": true,
+      "detail": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent"
+    },
+    {
+      "name": "预算编辑区说明生效顺序与独立保存入口",
+      "pass": true,
+      "detail": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：配方 gepa-default；生效链：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。"
+    },
+    {
+      "name": "默认表单值来自执行配置：population=4,target_runs=12",
+      "pass": true,
+      "detail": {
+        "population": "4",
+        "target_runs": "12"
+      }
+    },
+    {
+      "name": "后端返回逐项来源与叠加层",
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "errors": [],
+        "loop": "gepa",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "recipe": "gepa-default",
+        "params": {
+          "population": 4,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 12
+        },
+        "paramDetail": [
+          {
+            "key": "cost_increase_ratio",
+            "effective": 0.1,
+            "source": "loops.registry 默认",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0.1
+              }
+            ]
+          },
+          {
+            "key": "min_score",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "population",
+            "effective": 4,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 4
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 4
+              }
+            ]
+          },
+          {
+            "key": "propose_stage",
+            "effective": "propose.agent",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "propose.agent"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "propose.agent"
+              }
+            ]
+          },
+          {
+            "key": "seed",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "select_stage",
+            "effective": "select.pareto",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "select.pareto"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "select.pareto"
+              }
+            ]
+          }
+        ],
+        "budgetDetail": [
+          {
+            "key": "target_runs",
+            "effective": 12,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "recipe:gepa-default",
+                "value": 12
+              }
+            ]
+          }
+        ],
+        "policy": {
+          "experiment": {
+            "target": "skill",
+            "algorithm": "baseline",
+            "recipe": "",
+            "loop": "",
+            "loops": {},
+            "stages": {
+              "attribute": "attribute.trace_rule",
+              "select_region": "select.region_hardcount",
+              "select_candidate": "select.best",
+              "propose": "propose.agent",
+              "judge": "judge.subagent",
+              "gate": "gate.paired"
+            },
+            "budget": {},
+            "seed": 0
+          },
+          "objective": {
+            "primary": "case_hit",
+            "hard_constraints": [
+              "safety",
+              "fix",
+              "regression",
+              "test"
+            ]
+          },
+          "decision": {
+            "method": "paired_binary",
+            "alpha": 0.1
+          },
+          "samples": {
+            "core_regression": 30,
+            "field_eval": 9,
+            "test": 4,
+            "split": "hash",
+            "strata": {}
+          },
+          "cost": {
+            "primary_dimension": "tokens",
+            "budget_metric": "billed",
+            "B": 0.1,
+            "epsilon": 0.1,
+            "delta": 0,
+            "runs": {
+              "max_pairs": 9,
+              "max_tokens": null,
+              "early_stop": true,
+              "baseline_reuse": true,
+              "regression_pairs": 6,
+              "regression_full_pairs": 30,
+              "benchmark_runs": 3
+            }
+          },
+          "autonomy": {
+            "default": "A2",
+            "overrides": {
+              "docs.non_normative": "A3",
+              "docs.normative": "A1",
+              "feedback.candidate": "A3",
+              "feedback.pool": "A2"
+            },
+            "auto_merge": {
+              "enabled": false
+            }
+          },
+          "rubrics": {
+            "case_version": "case-v1",
+            "reference_version": "ref-v1",
+            "threshold": 0.7,
+            "double_label": 10
+          }
+        }
+      }
+    },
+    {
+      "name": "修改后 population 显示本次实验覆盖及被覆盖链",
+      "pass": true,
+      "detail": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：本次实验覆盖；覆盖：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent"
+    },
+    {
+      "name": "修改后 target_runs 显示本次实验覆盖及被覆盖来源",
+      "pass": true,
+      "detail": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：本次实验覆盖；覆盖：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。"
+    },
+    {
+      "name": "修改后表单保留本次实验值 2/3",
+      "pass": true,
+      "detail": {
+        "paramText": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：本次实验覆盖；覆盖：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent",
+        "budgetText": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：本次实验覆盖；覆盖：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。",
+        "population": "2",
+        "target_runs": "3"
+      }
+    },
+    {
+      "name": "c09-override-20261218-140129：生成动作成功",
+      "pass": true,
+      "detail": {
+        "transportOk": true,
+        "ok": true,
+        "id": "c09-override-20261218-140129",
+        "dir": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129"
+      }
+    },
+    {
+      "name": "生成请求只带 population=2 与 target_runs=3 的覆盖",
+      "pass": true,
+      "detail": {
+        "params": {
+          "population": 2
+        },
+        "budget": {
+          "target_runs": 3
+        },
+        "seed": 0
+      }
+    },
+    {
+      "name": "覆盖执行包 effective-config 的 params/budget 生效",
+      "pass": true,
+      "detail": {
+        "params": {
+          "population": 2,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 3
+        },
+        "errors": []
+      }
+    },
+    {
+      "name": "覆盖执行包 effective-config 标明来源为本次实验覆盖",
+      "pass": true,
+      "detail": {
+        "paramDetail": [
+          {
+            "key": "cost_increase_ratio",
+            "effective": 0.1,
+            "source": "loops.registry 默认",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0.1
+              }
+            ]
+          },
+          {
+            "key": "min_score",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "population",
+            "effective": 2,
+            "source": "本次实验覆盖",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 4
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 4
+              },
+              {
+                "source": "本次实验覆盖",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "key": "propose_stage",
+            "effective": "propose.agent",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "propose.agent"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "propose.agent"
+              }
+            ]
+          },
+          {
+            "key": "seed",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "select_stage",
+            "effective": "select.pareto",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "select.pareto"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "select.pareto"
+              }
+            ]
+          }
+        ],
+        "budgetDetail": [
+          {
+            "key": "target_runs",
+            "effective": 3,
+            "source": "本次实验覆盖",
+            "layers": [
+              {
+                "source": "recipe:gepa-default",
+                "value": 12
+              },
+              {
+                "source": "本次实验覆盖",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "覆盖执行包 experiment spec 的普通臂读取覆盖值",
+      "pass": true,
+      "detail": {
+        "name": "gepa",
+        "loop": "gepa",
+        "params": {
+          "population": 2,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 3
+        },
+        "recipe": "gepa-default"
+      }
+    },
+    {
+      "name": "覆盖执行包 experiment.yaml 摘要与 manifest 一致",
+      "pass": true,
+      "detail": {
+        "actual": "99c8d66623c6a6aa278fe40997e85ddc031a355442f33ce25c99d7c4d427f61f",
+        "manifest": "99c8d66623c6a6aa278fe40997e85ddc031a355442f33ce25c99d7c4d427f61f"
+      }
+    },
+    {
+      "name": "生成覆盖包后仍停留在新建实验页",
+      "pass": true,
+      "detail": {
+        "stayText": "新建实验\n执行包 4\n配置管理",
+        "pressedNew": "true"
+      }
+    },
+    {
+      "name": "生成覆盖包不改全局配置与配方",
+      "pass": true,
+      "detail": {
+        "global": {
+          "path": "D:\\Record\\wt-workbench-ux\\sleuth.config.yaml",
+          "bytes": 7346,
+          "sha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+          "mtimeMs": 1797586207198.559,
+          "mtimeUtc": "2026-12-18T09:30:07.199Z"
+        },
+        "recipe": {
+          "path": "D:\\Record\\wt-workbench-ux\\config\\rsi\\recipes\\gepa-default.yaml",
+          "bytes": 801,
+          "sha256": "642989d17d347981bc7c7b3ee1e2283cea4a25d873a8553006b2469e9e7a6886",
+          "mtimeMs": 1797586206571.408,
+          "mtimeUtc": "2026-12-18T09:30:06.571Z"
+        }
+      }
+    },
+    {
+      "name": "新上下文的 population 回到配方默认 4、target_runs 回到 12",
+      "pass": true,
+      "detail": {
+        "population": "4",
+        "target_runs": "12"
+      }
+    },
+    {
+      "name": "新上下文不含上次的本次实验覆盖标记",
+      "pass": true,
+      "detail": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent"
+    },
+    {
+      "name": "c09-control-20261218-140129：生成动作成功",
+      "pass": true,
+      "detail": {
+        "transportOk": true,
+        "ok": true,
+        "id": "c09-control-20261218-140129",
+        "dir": ".s2-replay/evolve/workspace/prep/c09-control-20261218-140129"
+      }
+    },
+    {
+      "name": "新上下文生成的默认包仍为 population=4、target_runs=12",
+      "pass": true,
+      "detail": {
+        "params": {
+          "population": 4,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 12
+        }
+      }
+    },
+    {
+      "name": "新上下文的默认包来源仍是显式配方",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "新上下文的生成请求没有继承旧覆盖",
+      "pass": true,
+      "detail": {
+        "params": {},
+        "budget": {},
+        "seed": 0
+      }
+    },
+    {
+      "name": "配置管理页说明全局保存会作用于之后的新实验",
+      "pass": true,
+      "detail": "全局配置\n\n这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。\n\nsleuth.config.yaml\nsha 35e1c07a575e…\n按原文编辑\nschema\n默认值：sleuth-config-v1\ndeployment\nname\n默认值：\nevolution\nrole\n?\n默认值：maintainer\nstore\npipeline\n?\npipeline_config\npolicy\nprofiles\nsync\nmode\n?\n默认值：auto\n校验\n保存全局配置\n\n表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。"
+    },
+    {
+      "name": "配置管理页存在独立的「保存全局配置」按钮且未执行",
+      "pass": true,
+      "detail": 1
+    },
+    {
+      "name": "配置管理页仍显示当前全局配置，没有因覆盖包写入本次值",
+      "pass": true,
+      "detail": "全局配置\n\n这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。\n\nsleuth.config.yaml\nsha 35e1c07a575e…\n按原文编辑\nschema\n默认值：sleuth-config-v1\ndeployment\nname\n默认值：\nevolution\nrole\n?\n默认值：maintainer\nstore\npipeline\n?\npipeline_config\npolicy\nprofiles\nsync\nmode\n?\n默认值：auto\n校验\n保存全局配置\n\n表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。"
+    },
+    {
+      "name": "整个 C09 验收只读配置：全局配置 hash、大小与 mtime 未变",
+      "pass": true,
+      "detail": {
+        "path": "D:\\Record\\wt-workbench-ux\\sleuth.config.yaml",
+        "bytes": 7346,
+        "sha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+        "mtimeMs": 1797586207198.559,
+        "mtimeUtc": "2026-12-18T09:30:07.199Z"
+      }
+    },
+    {
+      "name": "整个 C09 验收只读配置：配方 hash、大小与 mtime 未变",
+      "pass": true,
+      "detail": {
+        "path": "D:\\Record\\wt-workbench-ux\\config\\rsi\\recipes\\gepa-default.yaml",
+        "bytes": 801,
+        "sha256": "642989d17d347981bc7c7b3ee1e2283cea4a25d873a8553006b2469e9e7a6886",
+        "mtimeMs": 1797586206571.408,
+        "mtimeUtc": "2026-12-18T09:30:06.571Z"
+      }
+    },
+    {
+      "name": "浏览器控制台没有 error/warning 或页面异常",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "pageLogs": [],
+  "steps": [
+    {
+      "at": "2026-12-18T14:01:29.301Z",
+      "message": "上下文 A：首次打开新建实验"
+    },
+    {
+      "at": "2026-12-18T14:01:37.289Z",
+      "message": "上下文 A：仅改本次实验 population=2、target_runs=3"
+    },
+    {
+      "at": "2026-12-18T14:01:38.883Z",
+      "message": "上下文 A：生成覆盖值执行包"
+    },
+    {
+      "at": "2026-12-18T14:01:41.052Z",
+      "message": "上下文 B：全新浏览器上下文确认默认值没有继承覆盖"
+    },
+    {
+      "at": "2026-12-18T14:01:48.581Z",
+      "message": "上下文 B：只查看配置管理，确认全局保存是独立动作"
+    },
+    {
+      "at": "2026-12-18T14:01:49.314Z",
+      "message": "C09 验收结束"
+    }
+  ],
+  "filesBefore": {
+    "global": {
+      "path": "D:\\Record\\wt-workbench-ux\\sleuth.config.yaml",
+      "bytes": 7346,
+      "sha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+      "mtimeMs": 1797586207198.559,
+      "mtimeUtc": "2026-12-18T09:30:07.199Z"
+    },
+    "recipe": {
+      "path": "D:\\Record\\wt-workbench-ux\\config\\rsi\\recipes\\gepa-default.yaml",
+      "bytes": 801,
+      "sha256": "642989d17d347981bc7c7b3ee1e2283cea4a25d873a8553006b2469e9e7a6886",
+      "mtimeMs": 1797586206571.408,
+      "mtimeUtc": "2026-12-18T09:30:06.571Z"
+    }
+  },
+  "default": {
+    "response": {
+      "type": "server-response",
+      "rpcId": "1797602495109",
+      "result": {
+        "ok": true,
+        "value": {
+          "ok": true,
+          "seedFiles": [
+            {
+              "path": "skills/diagnose/SKILL.md",
+              "bytes": 21898,
+              "allowed": true,
+              "why": ""
+            }
+          ],
+          "effective": {
+            "ok": true,
+            "errors": [],
+            "loop": "gepa",
+            "target": "skill",
+            "component": "diagnose.routing_hints",
+            "recipe": "gepa-default",
+            "params": {
+              "population": 4,
+              "seed": 0,
+              "min_score": 0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 12
+            },
+            "paramDetail": [
+              {
+                "key": "cost_increase_ratio",
+                "effective": 0.1,
+                "source": "loops.registry 默认",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 0.1
+                  }
+                ]
+              },
+              {
+                "key": "min_score",
+                "effective": 0,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 0
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "key": "population",
+                "effective": 4,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 4
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 4
+                  }
+                ]
+              },
+              {
+                "key": "propose_stage",
+                "effective": "propose.agent",
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": "propose.agent"
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": "propose.agent"
+                  }
+                ]
+              },
+              {
+                "key": "seed",
+                "effective": 0,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 0
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "key": "select_stage",
+                "effective": "select.pareto",
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": "select.pareto"
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": "select.pareto"
+                  }
+                ]
+              }
+            ],
+            "budgetDetail": [
+              {
+                "key": "target_runs",
+                "effective": 12,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 12
+                  }
+                ]
+              }
+            ],
+            "policy": {
+              "experiment": {
+                "target": "skill",
+                "algorithm": "baseline",
+                "recipe": "",
+                "loop": "",
+                "loops": {},
+                "stages": {
+                  "attribute": "attribute.trace_rule",
+                  "select_region": "select.region_hardcount",
+                  "select_candidate": "select.best",
+                  "propose": "propose.agent",
+                  "judge": "judge.subagent",
+                  "gate": "gate.paired"
+                },
+                "budget": {},
+                "seed": 0
+              },
+              "objective": {
+                "primary": "case_hit",
+                "hard_constraints": [
+                  "safety",
+                  "fix",
+                  "regression",
+                  "test"
+                ]
+              },
+              "decision": {
+                "method": "paired_binary",
+                "alpha": 0.1
+              },
+              "samples": {
+                "core_regression": 30,
+                "field_eval": 9,
+                "test": 4,
+                "split": "hash",
+                "strata": {}
+              },
+              "cost": {
+                "primary_dimension": "tokens",
+                "budget_metric": "billed",
+                "B": 0.1,
+                "epsilon": 0.1,
+                "delta": 0,
+                "runs": {
+                  "max_pairs": 9,
+                  "max_tokens": null,
+                  "early_stop": true,
+                  "baseline_reuse": true,
+                  "regression_pairs": 6,
+                  "regression_full_pairs": 30,
+                  "benchmark_runs": 3
+                }
+              },
+              "autonomy": {
+                "default": "A2",
+                "overrides": {
+                  "docs.non_normative": "A3",
+                  "docs.normative": "A1",
+                  "feedback.candidate": "A3",
+                  "feedback.pool": "A2"
+                },
+                "auto_merge": {
+                  "enabled": false
+                }
+              },
+              "rubrics": {
+                "case_version": "case-v1",
+                "reference_version": "ref-v1",
+                "threshold": 0.7,
+                "double_label": 10
+              }
+            }
+          }
+        }
+      }
+    },
+    "paramText": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent",
+    "budgetText": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：配方 gepa-default；生效链：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。",
+    "values": {
+      "population": "4",
+      "target_runs": "12"
+    },
+    "effective": {
+      "ok": true,
+      "errors": [],
+      "loop": "gepa",
+      "target": "skill",
+      "component": "diagnose.routing_hints",
+      "recipe": "gepa-default",
+      "params": {
+        "population": 4,
+        "seed": 0,
+        "min_score": 0,
+        "cost_increase_ratio": 0.1,
+        "select_stage": "select.pareto",
+        "propose_stage": "propose.agent"
+      },
+      "budget": {
+        "target_runs": 12
+      },
+      "paramDetail": [
+        {
+          "key": "cost_increase_ratio",
+          "effective": 0.1,
+          "source": "loops.registry 默认",
+          "layers": [
+            {
+              "source": "loops.registry 默认",
+              "value": 0.1
+            }
+          ]
+        },
+        {
+          "key": "min_score",
+          "effective": 0,
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "loops.registry 默认",
+              "value": 0
+            },
+            {
+              "source": "recipe:gepa-default",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "key": "population",
+          "effective": 4,
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "loops.registry 默认",
+              "value": 4
+            },
+            {
+              "source": "recipe:gepa-default",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "key": "propose_stage",
+          "effective": "propose.agent",
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "loops.registry 默认",
+              "value": "propose.agent"
+            },
+            {
+              "source": "recipe:gepa-default",
+              "value": "propose.agent"
+            }
+          ]
+        },
+        {
+          "key": "seed",
+          "effective": 0,
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "loops.registry 默认",
+              "value": 0
+            },
+            {
+              "source": "recipe:gepa-default",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "key": "select_stage",
+          "effective": "select.pareto",
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "loops.registry 默认",
+              "value": "select.pareto"
+            },
+            {
+              "source": "recipe:gepa-default",
+              "value": "select.pareto"
+            }
+          ]
+        }
+      ],
+      "budgetDetail": [
+        {
+          "key": "target_runs",
+          "effective": 12,
+          "source": "recipe:gepa-default",
+          "layers": [
+            {
+              "source": "recipe:gepa-default",
+              "value": 12
+            }
+          ]
+        }
+      ],
+      "policy": {
+        "experiment": {
+          "target": "skill",
+          "algorithm": "baseline",
+          "recipe": "",
+          "loop": "",
+          "loops": {},
+          "stages": {
+            "attribute": "attribute.trace_rule",
+            "select_region": "select.region_hardcount",
+            "select_candidate": "select.best",
+            "propose": "propose.agent",
+            "judge": "judge.subagent",
+            "gate": "gate.paired"
+          },
+          "budget": {},
+          "seed": 0
+        },
+        "objective": {
+          "primary": "case_hit",
+          "hard_constraints": [
+            "safety",
+            "fix",
+            "regression",
+            "test"
+          ]
+        },
+        "decision": {
+          "method": "paired_binary",
+          "alpha": 0.1
+        },
+        "samples": {
+          "core_regression": 30,
+          "field_eval": 9,
+          "test": 4,
+          "split": "hash",
+          "strata": {}
+        },
+        "cost": {
+          "primary_dimension": "tokens",
+          "budget_metric": "billed",
+          "B": 0.1,
+          "epsilon": 0.1,
+          "delta": 0,
+          "runs": {
+            "max_pairs": 9,
+            "max_tokens": null,
+            "early_stop": true,
+            "baseline_reuse": true,
+            "regression_pairs": 6,
+            "regression_full_pairs": 30,
+            "benchmark_runs": 3
+          }
+        },
+        "autonomy": {
+          "default": "A2",
+          "overrides": {
+            "docs.non_normative": "A3",
+            "docs.normative": "A1",
+            "feedback.candidate": "A3",
+            "feedback.pool": "A2"
+          },
+          "auto_merge": {
+            "enabled": false
+          }
+        },
+        "rubrics": {
+          "case_version": "case-v1",
+          "reference_version": "ref-v1",
+          "threshold": 0.7,
+          "double_label": 10
+        }
+      }
+    }
+  },
+  "overrideUi": {
+    "paramText": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：本次实验覆盖；覆盖：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent",
+    "budgetText": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：本次实验覆盖；覆盖：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。",
+    "population": "2",
+    "target_runs": "3"
+  },
+  "c09-override-20261218-140129": {
+    "generated": {
+      "id": "c09-override-20261218-140129",
+      "traceName": "c09-override-20261218-140129",
+      "absolute": "D:\\Record\\wt-workbench-ux\\.s2-replay\\evolve\\workspace\\prep\\c09-override-20261218-140129",
+      "dir": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129",
+      "requestDraft": {
+        "experimentName": "c09-override-20261218-140129",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {
+            "population": 2
+          },
+          "budget": {
+            "target_runs": 3
+          },
+          "seed": 0
+        },
+        "goalPreset": ""
+      },
+      "effectivePath": "D:\\Record\\wt-workbench-ux\\.s2-replay\\evolve\\workspace\\prep\\c09-override-20261218-140129\\effective-config.json",
+      "effective": {
+        "ok": true,
+        "errors": [],
+        "loop": "gepa",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "recipe": "gepa-default",
+        "params": {
+          "population": 2,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 3
+        },
+        "paramDetail": [
+          {
+            "key": "cost_increase_ratio",
+            "effective": 0.1,
+            "source": "loops.registry 默认",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0.1
+              }
+            ]
+          },
+          {
+            "key": "min_score",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "population",
+            "effective": 2,
+            "source": "本次实验覆盖",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 4
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 4
+              },
+              {
+                "source": "本次实验覆盖",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "key": "propose_stage",
+            "effective": "propose.agent",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "propose.agent"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "propose.agent"
+              }
+            ]
+          },
+          {
+            "key": "seed",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "select_stage",
+            "effective": "select.pareto",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "select.pareto"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "select.pareto"
+              }
+            ]
+          }
+        ],
+        "budgetDetail": [
+          {
+            "key": "target_runs",
+            "effective": 3,
+            "source": "本次实验覆盖",
+            "layers": [
+              {
+                "source": "recipe:gepa-default",
+                "value": 12
+              },
+              {
+                "source": "本次实验覆盖",
+                "value": 3
+              }
+            ]
+          }
+        ],
+        "policy": {
+          "experiment": {
+            "target": "skill",
+            "algorithm": "baseline",
+            "recipe": "",
+            "loop": "",
+            "loops": {},
+            "stages": {
+              "attribute": "attribute.trace_rule",
+              "select_region": "select.region_hardcount",
+              "select_candidate": "select.best",
+              "propose": "propose.agent",
+              "judge": "judge.subagent",
+              "gate": "gate.paired"
+            },
+            "budget": {},
+            "seed": 0
+          },
+          "objective": {
+            "primary": "case_hit",
+            "hard_constraints": [
+              "safety",
+              "fix",
+              "regression",
+              "test"
+            ]
+          },
+          "decision": {
+            "method": "paired_binary",
+            "alpha": 0.1
+          },
+          "samples": {
+            "core_regression": 30,
+            "field_eval": 9,
+            "test": 4,
+            "split": "hash",
+            "strata": {}
+          },
+          "cost": {
+            "primary_dimension": "tokens",
+            "budget_metric": "billed",
+            "B": 0.1,
+            "epsilon": 0.1,
+            "delta": 0,
+            "runs": {
+              "max_pairs": 9,
+              "max_tokens": null,
+              "early_stop": true,
+              "baseline_reuse": true,
+              "regression_pairs": 6,
+              "regression_full_pairs": 30,
+              "benchmark_runs": 3
+            }
+          },
+          "autonomy": {
+            "default": "A2",
+            "overrides": {
+              "docs.non_normative": "A3",
+              "docs.normative": "A1",
+              "feedback.candidate": "A3",
+              "feedback.pool": "A2"
+            },
+            "auto_merge": {
+              "enabled": false
+            }
+          },
+          "rubrics": {
+            "case_version": "case-v1",
+            "reference_version": "ref-v1",
+            "threshold": 0.7,
+            "double_label": 10
+          }
+        }
+      },
+      "specArms": [
+        {
+          "name": "gepa",
+          "loop": "gepa",
+          "params": {
+            "population": 2,
+            "seed": 0,
+            "min_score": 0,
+            "cost_increase_ratio": 0.1,
+            "select_stage": "select.pareto",
+            "propose_stage": "propose.agent"
+          },
+          "budget": {
+            "target_runs": 3
+          },
+          "recipe": "gepa-default"
+        }
+      ]
+    },
+    "files": {
+      "manifest": {
+        "schema": "rsi-prep-v1",
+        "id": "c09-override-20261218-140129",
+        "kind": "experiment",
+        "traceName": "c09-override-20261218-140129",
+        "traceId": "c09-override-20261218-140129",
+        "createdAt": "2026-12-18T14:01:39+00:00",
+        "root": "D:\\Record\\wt-workbench-ux",
+        "head": "3245d3ed",
+        "goal": "",
+        "goalPreset": "custom",
+        "exploratory": true,
+        "materialConfirmation": false,
+        "userRules": [],
+        "specSha256": "99c8d66623c6a6aa278fe40997e85ddc031a355442f33ce25c99d7c4d427f61f",
+        "attribution": null,
+        "parentCandidate": null,
+        "seedSha256": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+        "baseRev": "3245d3ed",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "seedFiles": {},
+        "policySha256": "6a137bd89e4f88f5029bdb1aeee0b1273a17ff14abf257d9dc1ede2c8504d36c",
+        "samples": {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+          "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+          "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8"
+        },
+        "configSha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+        "files": {
+          "experiment": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/experiment.yaml",
+          "seed": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/seed.txt",
+          "seedFiles": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/seed-files.json",
+          "policy": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/policy.yaml",
+          "effective": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/effective-config.json",
+          "protocol": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/protocol.md",
+          "task": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/AGENT-TASK.md",
+          "manifest": ".s2-replay/evolve/workspace/prep/c09-override-20261218-140129/manifest.json"
+        }
+      },
+      "specShaMatches": true
+    }
+  },
+  "filesAfterOverride": {
+    "global": {
+      "path": "D:\\Record\\wt-workbench-ux\\sleuth.config.yaml",
+      "bytes": 7346,
+      "sha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+      "mtimeMs": 1797586207198.559,
+      "mtimeUtc": "2026-12-18T09:30:07.199Z"
+    },
+    "recipe": {
+      "path": "D:\\Record\\wt-workbench-ux\\config\\rsi\\recipes\\gepa-default.yaml",
+      "bytes": 801,
+      "sha256": "642989d17d347981bc7c7b3ee1e2283cea4a25d873a8553006b2469e9e7a6886",
+      "mtimeMs": 1797586206571.408,
+      "mtimeUtc": "2026-12-18T09:30:06.571Z"
+    }
+  },
+  "freshContext": {
+    "response": {
+      "type": "server-response",
+      "rpcId": "1797602505743",
+      "result": {
+        "ok": true,
+        "value": {
+          "ok": true,
+          "seedFiles": [
+            {
+              "path": "skills/diagnose/SKILL.md",
+              "bytes": 21898,
+              "allowed": true,
+              "why": ""
+            }
+          ],
+          "effective": {
+            "ok": true,
+            "errors": [],
+            "loop": "gepa",
+            "target": "skill",
+            "component": "diagnose.routing_hints",
+            "recipe": "gepa-default",
+            "params": {
+              "population": 4,
+              "seed": 0,
+              "min_score": 0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 12
+            },
+            "paramDetail": [
+              {
+                "key": "cost_increase_ratio",
+                "effective": 0.1,
+                "source": "loops.registry 默认",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 0.1
+                  }
+                ]
+              },
+              {
+                "key": "min_score",
+                "effective": 0,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 0
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "key": "population",
+                "effective": 4,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 4
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 4
+                  }
+                ]
+              },
+              {
+                "key": "propose_stage",
+                "effective": "propose.agent",
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": "propose.agent"
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": "propose.agent"
+                  }
+                ]
+              },
+              {
+                "key": "seed",
+                "effective": 0,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": 0
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "key": "select_stage",
+                "effective": "select.pareto",
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "loops.registry 默认",
+                    "value": "select.pareto"
+                  },
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": "select.pareto"
+                  }
+                ]
+              }
+            ],
+            "budgetDetail": [
+              {
+                "key": "target_runs",
+                "effective": 12,
+                "source": "recipe:gepa-default",
+                "layers": [
+                  {
+                    "source": "recipe:gepa-default",
+                    "value": 12
+                  }
+                ]
+              }
+            ],
+            "policy": {
+              "experiment": {
+                "target": "skill",
+                "algorithm": "baseline",
+                "recipe": "",
+                "loop": "",
+                "loops": {},
+                "stages": {
+                  "attribute": "attribute.trace_rule",
+                  "select_region": "select.region_hardcount",
+                  "select_candidate": "select.best",
+                  "propose": "propose.agent",
+                  "judge": "judge.subagent",
+                  "gate": "gate.paired"
+                },
+                "budget": {},
+                "seed": 0
+              },
+              "objective": {
+                "primary": "case_hit",
+                "hard_constraints": [
+                  "safety",
+                  "fix",
+                  "regression",
+                  "test"
+                ]
+              },
+              "decision": {
+                "method": "paired_binary",
+                "alpha": 0.1
+              },
+              "samples": {
+                "core_regression": 30,
+                "field_eval": 9,
+                "test": 4,
+                "split": "hash",
+                "strata": {}
+              },
+              "cost": {
+                "primary_dimension": "tokens",
+                "budget_metric": "billed",
+                "B": 0.1,
+                "epsilon": 0.1,
+                "delta": 0,
+                "runs": {
+                  "max_pairs": 9,
+                  "max_tokens": null,
+                  "early_stop": true,
+                  "baseline_reuse": true,
+                  "regression_pairs": 6,
+                  "regression_full_pairs": 30,
+                  "benchmark_runs": 3
+                }
+              },
+              "autonomy": {
+                "default": "A2",
+                "overrides": {
+                  "docs.non_normative": "A3",
+                  "docs.normative": "A1",
+                  "feedback.candidate": "A3",
+                  "feedback.pool": "A2"
+                },
+                "auto_merge": {
+                  "enabled": false
+                }
+              },
+              "rubrics": {
+                "case_version": "case-v1",
+                "reference_version": "ref-v1",
+                "threshold": 0.7,
+                "double_label": 10
+              }
+            }
+          }
+        }
+      }
+    },
+    "values": {
+      "population": "4",
+      "target_runs": "12"
+    },
+    "paramText": "算法参数（本次实验）\n\n只对本次实验生效。切换算法或配方会清空本次修改过的参数和预算。\n\n恢复推荐值\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n候选总数上限（population）\n?\n来源：配方 gepa-default；生效链：算法注册默认 4 → 配方 gepa-default 4\n随机种子（seed）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\n低分样本阈值（min_score）\n?\n来源：配方 gepa-default；生效链：算法注册默认 0 → 配方 gepa-default 0\nToken 增幅阈值（cost_increase_ratio）\n?\n来源：算法注册默认；生效链：算法注册默认 0.1\n父版本选择策略（select_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 select.pareto → 配方 gepa-default select.pareto\n候选生成方式（propose_stage）\n?\n来源：配方 gepa-default；生效链：算法注册默认 propose.agent → 配方 gepa-default propose.agent",
+    "budgetText": "编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：配方 gepa-default；生效链：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。"
+  },
+  "c09-control-20261218-140129": {
+    "generated": {
+      "id": "c09-control-20261218-140129",
+      "traceName": "c09-control-20261218-140129",
+      "absolute": "D:\\Record\\wt-workbench-ux\\.s2-replay\\evolve\\workspace\\prep\\c09-control-20261218-140129",
+      "dir": ".s2-replay/evolve/workspace/prep/c09-control-20261218-140129",
+      "requestDraft": {
+        "experimentName": "c09-control-20261218-140129",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {},
+          "budget": {},
+          "seed": 0
+        },
+        "goalPreset": ""
+      },
+      "effectivePath": "D:\\Record\\wt-workbench-ux\\.s2-replay\\evolve\\workspace\\prep\\c09-control-20261218-140129\\effective-config.json",
+      "effective": {
+        "ok": true,
+        "errors": [],
+        "loop": "gepa",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "recipe": "gepa-default",
+        "params": {
+          "population": 4,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 12
+        },
+        "paramDetail": [
+          {
+            "key": "cost_increase_ratio",
+            "effective": 0.1,
+            "source": "loops.registry 默认",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0.1
+              }
+            ]
+          },
+          {
+            "key": "min_score",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "population",
+            "effective": 4,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 4
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 4
+              }
+            ]
+          },
+          {
+            "key": "propose_stage",
+            "effective": "propose.agent",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "propose.agent"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "propose.agent"
+              }
+            ]
+          },
+          {
+            "key": "seed",
+            "effective": 0,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": 0
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "key": "select_stage",
+            "effective": "select.pareto",
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "loops.registry 默认",
+                "value": "select.pareto"
+              },
+              {
+                "source": "recipe:gepa-default",
+                "value": "select.pareto"
+              }
+            ]
+          }
+        ],
+        "budgetDetail": [
+          {
+            "key": "target_runs",
+            "effective": 12,
+            "source": "recipe:gepa-default",
+            "layers": [
+              {
+                "source": "recipe:gepa-default",
+                "value": 12
+              }
+            ]
+          }
+        ],
+        "policy": {
+          "experiment": {
+            "target": "skill",
+            "algorithm": "baseline",
+            "recipe": "",
+            "loop": "",
+            "loops": {},
+            "stages": {
+              "attribute": "attribute.trace_rule",
+              "select_region": "select.region_hardcount",
+              "select_candidate": "select.best",
+              "propose": "propose.agent",
+              "judge": "judge.subagent",
+              "gate": "gate.paired"
+            },
+            "budget": {},
+            "seed": 0
+          },
+          "objective": {
+            "primary": "case_hit",
+            "hard_constraints": [
+              "safety",
+              "fix",
+              "regression",
+              "test"
+            ]
+          },
+          "decision": {
+            "method": "paired_binary",
+            "alpha": 0.1
+          },
+          "samples": {
+            "core_regression": 30,
+            "field_eval": 9,
+            "test": 4,
+            "split": "hash",
+            "strata": {}
+          },
+          "cost": {
+            "primary_dimension": "tokens",
+            "budget_metric": "billed",
+            "B": 0.1,
+            "epsilon": 0.1,
+            "delta": 0,
+            "runs": {
+              "max_pairs": 9,
+              "max_tokens": null,
+              "early_stop": true,
+              "baseline_reuse": true,
+              "regression_pairs": 6,
+              "regression_full_pairs": 30,
+              "benchmark_runs": 3
+            }
+          },
+          "autonomy": {
+            "default": "A2",
+            "overrides": {
+              "docs.non_normative": "A3",
+              "docs.normative": "A1",
+              "feedback.candidate": "A3",
+              "feedback.pool": "A2"
+            },
+            "auto_merge": {
+              "enabled": false
+            }
+          },
+          "rubrics": {
+            "case_version": "case-v1",
+            "reference_version": "ref-v1",
+            "threshold": 0.7,
+            "double_label": 10
+          }
+        }
+      },
+      "specArms": [
+        {
+          "name": "gepa",
+          "loop": "gepa",
+          "params": {
+            "population": 4,
+            "seed": 0,
+            "min_score": 0,
+            "cost_increase_ratio": 0.1,
+            "select_stage": "select.pareto",
+            "propose_stage": "propose.agent"
+          },
+          "budget": {
+            "target_runs": 12
+          },
+          "recipe": "gepa-default"
+        }
+      ]
+    }
+  },
+  "configPage": {
+    "text": "全局配置\n\n这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。\n\nsleuth.config.yaml\nsha 35e1c07a575e…\n按原文编辑\nschema\n默认值：sleuth-config-v1\ndeployment\nname\n默认值：\nevolution\nrole\n?\n默认值：maintainer\nstore\npipeline\n?\npipeline_config\npolicy\nprofiles\nsync\nmode\n?\n默认值：auto\n校验\n保存全局配置\n\n表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。",
+    "saveGlobalCount": 1,
+    "configPath": "sleuth.config.yaml"
+  },
+  "filesAfter": {
+    "global": {
+      "path": "D:\\Record\\wt-workbench-ux\\sleuth.config.yaml",
+      "bytes": 7346,
+      "sha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+      "mtimeMs": 1797586207198.559,
+      "mtimeUtc": "2026-12-18T09:30:07.199Z"
+    },
+    "recipe": {
+      "path": "D:\\Record\\wt-workbench-ux\\config\\rsi\\recipes\\gepa-default.yaml",
+      "bytes": 801,
+      "sha256": "642989d17d347981bc7c7b3ee1e2283cea4a25d873a8553006b2469e9e7a6886",
+      "mtimeMs": 1797586206571.408,
+      "mtimeUtc": "2026-12-18T09:30:06.571Z"
+    }
+  },
+  "packages": {
+    "override": "c09-override-20261218-140129",
+    "control": "c09-control-20261218-140129"
+  },
+  "finishedAt": "2026-12-18T14:01:49.314Z",
+  "summary": {
+    "total": 30,
+    "passed": 30,
+    "failed": 0
+  }
+}
