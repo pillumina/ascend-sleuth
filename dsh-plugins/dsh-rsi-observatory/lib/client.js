@@ -1719,12 +1719,12 @@ window.__ModuleLoader__.load({
           if (!token) return
           if (regionById[token]) {
             ids.push(token)
-          } else if (token === 'diagnose' || token === 'tooling') {
+          } else if (token === 'diagnose') {
             allRegions.filter(function (item) { return item.skill === token })
               .forEach(function (item) { ids.push(item.id) })
-          } else if (token === 'skills' || token === 'knowledge' || token === 'analyzers') {
+          } else if (token === 'skills' || token === 'knowledge' || token === 'tooling' || token === 'analyzers') {
             const kind = token === 'skills' ? 'skill' : token
-            allRegions.filter(function (item) { return item.targetKind === kind })
+            allRegions.filter(function (item) { return token === 'analyzers' ? item.id === 'tooling.analyzers' : item.targetKind === kind })
               .forEach(function (item) { ids.push(item.id) })
           }
         })
@@ -1739,10 +1739,8 @@ window.__ModuleLoader__.load({
       const scopeCategories = [
         { id: 'skills', label: 'Skills', hint: '诊断流程、提示词与执行规范',
           rows: allRegions.filter(function (item) { return item.targetKind === 'skill' }) },
-        { id: 'tooling', label: 'Tooling', hint: '分析工具、脚本与数据',
+        { id: 'tooling', label: 'Tooling', hint: '工具脚本、分析器与数据处理逻辑',
           rows: allRegions.filter(function (item) { return item.targetKind === 'tooling' }) },
-        { id: 'analyzers', label: 'Analyzers', hint: '分析器',
-          rows: allRegions.filter(function (item) { return item.targetKind === 'analyzers' }) },
         { id: 'knowledge', label: 'Knowledge', hint: '知识条目与先验知识',
           rows: allRegions.filter(function (item) { return item.targetKind === 'knowledge' }) },
       ]

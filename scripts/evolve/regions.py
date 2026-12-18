@@ -131,7 +131,9 @@ def resolve_scope(identifier) -> List[RegionSpec]:
         elif token == "knowledge":
             members.extend(item for item in REGIONS.values() if item.target_kind == "knowledge")
         elif token == "analyzers":
-            members.extend(item for item in REGIONS.values() if item.target_kind == "analyzers")
+            # 旧类别只匹配明确登记的分析器，不能扩大到整个 Tooling。
+            if "tooling.analyzers" in REGIONS:
+                members.append(REGIONS["tooling.analyzers"])
         else:
             return []
     unique = {}

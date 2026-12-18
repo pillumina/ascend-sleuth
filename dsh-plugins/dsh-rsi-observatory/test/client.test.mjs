@@ -2354,6 +2354,8 @@ test('探索实验按资产类别跨类别选择，算法与配方分层', async
       : { ok: true },
   }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.ok(!runtimeText(tree).includes('Analyzers'))
+  assert.ok(runtimeText(tree).includes('工具脚本、分析器与数据处理逻辑'))
   const tooling = findRuntimeInput(tree,
     (node) => node.props['aria-label'] === '选择资产类别 Tooling')
   tooling.props.onChange({ target: { checked: true } })
