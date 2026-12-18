@@ -701,6 +701,125 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function loopLabel(value) {
+      const key = asText(value)
+      if (!key) return '未选择算法'
+      return LOOP_PUBLIC_LABEL[key] || key
+    }
+
+    function recipeLabel(value) {
+      const key = asText(value)
+      return key || '不指定配方（算法注册默认 + 全局策略）'
+    }
+
+    // 切换算法会同时改配方、重置本次覆盖并移出不合用样本。把这些变化集中成
+    // 可单测的纯函数，让算法选择与目标切换使用同一套规则和说明。
+    function loopChangePlan(boot, draft, value) {
+      const source = boot || {}
+      const current = draft || {}
+      const nextValue = asText(value)
+      if (nextValue === asText(current.loop)) return null
+      const nextLoop = (source.loops || []).find(function (item) {
+        return item.id === nextValue
+      }) || { id: nextValue }
+      const loopRecipes = (source.recipes || []).filter(function (item) {
+        return item.loop === nextValue
+      })
+      const recipe = loopRecipes.some(function (item) { return item.id === current.recipe })
+        ? current.recipe : ((loopRecipes[0] || {}).id || '')
+      const notes = ['搜索算法已从「' + loopLabel(current.loop) + '」切为「' + loopLabel(nextValue) + '」。']
+      if (recipe !== asText(current.recipe)) {
+        notes.push('运行配方由「' + recipeLabel(current.recipe) + '」改为「' + recipeLabel(recipe) + '」。')
+      }
+      notes.push('生效参数与预算将按新算法和配方重新计算。')
+      const override = current.override || {}
+      if (Object.keys(override.params || {}).length || Object.keys(override.budget || {}).length) {
+        notes.push('已清空本次修改过的算法参数和预算覆盖。')
+      }
+      const byId = {}
+      ;(source.samples || []).forEach(function (item) { byId[item.id] = item })
+      const nextSamples = {}
+      let dropped = 0
+      Object.keys(current.samples || {}).forEach(function (role) {
+        nextSamples[role] = (current.samples[role] || []).filter(function (id) {
+          const keep = canUseSample(byId[id], nextLoop)
+          if (!keep) dropped += 1
+          return keep
+        })
+      })
+      if (dropped) {
+        notes.push('已从搜索角色移出 ' + String(dropped)
+          + ' 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。')
+      }
+      if (dropped && Array.isArray(nextLoop.fixedRoles) && nextLoop.fixedRoles.length) {
+        notes.push('新算法要求 ' + nextLoop.fixedRoles.join('、') + ' 角色，请在对应样本区重新确认。')
+      }
+      return {
+        loop: nextValue, recipe: recipe, algorithmKind: 'loop',
+        override: {}, samples: nextSamples, notes: notes,
+      }
+    }
+
+    function expandScopeIds(boot, raw) {
+      const allRegions = (boot || {}).regions || []
+      const ids = []
+      ;(Array.isArray(raw) ? raw : String(raw || '').split('+')).forEach(function (value) {
+        const token = String(value || '').trim()
+        if (!token) return
+        if (allRegions.some(function (item) { return item.id === token })) {
+          ids.push(token)
+        } else if (token === 'diagnose') {
+          allRegions.filter(function (item) { return item.skill === token })
+            .forEach(function (item) { ids.push(item.id) })
+        } else if (token === 'skills' || token === 'knowledge' || token === 'tooling' || token === 'analyzers') {
+          const kind = token === 'skills' ? 'skill' : token
+          allRegions.filter(function (item) {
+            return token === 'analyzers' ? item.id === 'tooling.analyzers' : item.targetKind === kind
+          }).forEach(function (item) { ids.push(item.id) })
+        }
+      })
+      return Array.from(new Set(ids))
+    }
+
+    function orderedScopeIds(boot, draft) {
+      const current = draft || {}
+      const raw = Array.isArray(current.scopeRegions) && current.scopeRegions.length
+        ? current.scopeRegions
+        : (current.component || '').split('+').filter(Boolean)
+      const wanted = expandScopeIds(boot, raw)
+      return ((boot || {}).regions || []).filter(function (item) {
+        return wanted.indexOf(item.id) >= 0
+      }).map(function (item) { return item.id })
+    }
+
+    function seedHasContent(seed) {
+      return Boolean(seed && (asText(seed.text) || asText(seed.path)))
+    }
+
+    function scopeChangeNotice(boot, before, after) {
+      const oldDraft = before || {}
+      const newDraft = after || {}
+      const notes = []
+      if (asText(oldDraft.target) !== asText(newDraft.target)) {
+        notes.push('优化对象已从「' + targetLabel(oldDraft.target) + '」切为「' + targetLabel(newDraft.target) + '」。')
+      }
+      const beforeIds = orderedScopeIds(boot, oldDraft)
+      const afterIds = orderedScopeIds(boot, newDraft)
+      const added = afterIds.filter(function (id) { return beforeIds.indexOf(id) < 0 })
+      const removed = beforeIds.filter(function (id) { return afterIds.indexOf(id) < 0 })
+      if (added.length || removed.length) {
+        const parts = []
+        if (added.length) parts.push('新增 ' + String(added.length) + ' 个（' + added.join('、') + '）')
+        if (removed.length) parts.push('移除 ' + String(removed.length) + ' 个（' + removed.join('、') + '）')
+        notes.push('修改范围由 ' + String(beforeIds.length) + ' 个可改方面改为 '
+          + String(afterIds.length) + ' 个：' + parts.join('；') + '。')
+      }
+      if (seedHasContent(oldDraft.seed) && !seedHasContent(newDraft.seed)) {
+        notes.push('原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。')
+      }
+      return notes.join(' ')
+    }
+
     function defaultRecipeDraft(boot) {
       const source = boot || {}
       const target = (source.defaults || {}).target || 'skill'
@@ -1503,6 +1622,7 @@ window.__ModuleLoader__.load({
       const [runMode, setRunMode] = React.useState('assisted')
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
+      const [changeNotice, setChangeNotice] = React.useState(null)
       const [launchIssue, setLaunchIssue] = React.useState(null)
       const preps = Array.isArray(props.preps) ? props.preps : []
 
@@ -1630,37 +1750,14 @@ window.__ModuleLoader__.load({
 
       function chooseLoop(value) {
         if (value === draft.loop) return
-        const edited = Boolean(draft.override && (
-          Object.keys(draft.override.params || {}).length
-          || Object.keys(draft.override.budget || {}).length))
-        const nextLoop = (boot.loops || []).find(function (item) { return item.id === value }) || { id: value }
-        const byId = {}
-        ;(boot.samples || []).forEach(function (item) { byId[item.id] = item })
-        let dropped = 0
-        const nextSamples = {}
-        Object.keys(draft.samples || {}).forEach(function (role) {
-          nextSamples[role] = (draft.samples[role] || []).filter(function (id) {
-            const keep = canUseSample(byId[id], nextLoop)
-            if (!keep) dropped += 1
-            return keep
-          })
-        })
-        const notes = []
-        if (edited) notes.push('已切换算法，本次修改过的算法参数和预算已清空，改用新算法的推荐值。')
-        if (dropped) notes.push('已从搜索角色移出 ' + String(dropped) + ' 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。')
-        if (dropped && Array.isArray(nextLoop.fixedRoles) && nextLoop.fixedRoles.length) {
-          notes.push('新算法要求 ' + nextLoop.fixedRoles.join('、') + ' 角色，请在对应样本区重新确认。')
-        }
-        setNotice(notes.join(' '))
+        const plan = loopChangePlan(boot, draft, value)
+        if (!plan) return
+        setChangeNotice({ kind: 'algorithm', text: plan.notes.join(' ') })
         setEffective(null)
         setDraft(function (current) {
-          const loopRecipes = (boot.recipes || []).filter(function (item) {
-            return item.loop === value
-          })
-          const recipe = loopRecipes.some(function (item) { return item.id === current.recipe })
-            ? current.recipe : ((loopRecipes[0] || {}).id || '')
           return Object.assign({}, current, {
-            loop: value, recipe: recipe, algorithmKind: 'loop', override: {}, samples: nextSamples,
+            loop: plan.loop, recipe: plan.recipe, algorithmKind: plan.algorithmKind,
+            override: plan.override, samples: plan.samples,
           })
         })
       }
@@ -1670,17 +1767,22 @@ window.__ModuleLoader__.load({
         const edited = Boolean(draft.override && (
           Object.keys(draft.override.params || {}).length
           || Object.keys(draft.override.budget || {}).length))
-        setNotice(edited
-          ? '已切换配方，本次修改过的算法参数和预算已清空，改用新配方的推荐值。'
-          : '')
+        const nextLoop = value === '' ? draft.loop
+          : (((boot.recipes || []).find(function (item) { return item.id === value }) || {}).loop || draft.loop)
+        const notes = ['运行配方已从「' + recipeLabel(draft.recipe) + '」切为「' + recipeLabel(value) + '」。']
+        if (nextLoop !== draft.loop) {
+          notes.push('搜索算法随之从「' + loopLabel(draft.loop) + '」切为「' + loopLabel(nextLoop) + '」。')
+        }
+        notes.push(value
+          ? '生效参数与预算将按新配方重新计算。'
+          : '生效参数与预算将改用算法注册默认值；未选配方时会叠加全局策略。')
+        if (edited) notes.push('已清空本次修改过的算法参数和预算覆盖。')
+        setChangeNotice({ kind: 'algorithm', text: notes.join(' ') })
         setEffective(null)
         setDraft(function (current) {
           if (!value) return Object.assign({}, current, { recipe: '', override: {} })
-          const recipe = (boot.recipes || []).find(function (item) {
-            return item.id === value
-          })
           return Object.assign({}, current, {
-            recipe: value, override: {}, loop: recipe ? recipe.loop : current.loop, algorithmKind: 'loop',
+            recipe: value, override: {}, loop: nextLoop, algorithmKind: 'loop',
           })
         })
       }
@@ -1929,30 +2031,7 @@ window.__ModuleLoader__.load({
       const allRegions = boot.regions || []
       const regionById = {}
       allRegions.forEach(function (item) { regionById[item.id] = item })
-      function expandScopeIds(raw) {
-        const ids = []
-        ;(Array.isArray(raw) ? raw : String(raw || '').split('+')).forEach(function (value) {
-          const token = String(value || '').trim()
-          if (!token) return
-          if (regionById[token]) {
-            ids.push(token)
-          } else if (token === 'diagnose') {
-            allRegions.filter(function (item) { return item.skill === token })
-              .forEach(function (item) { ids.push(item.id) })
-          } else if (token === 'skills' || token === 'knowledge' || token === 'tooling' || token === 'analyzers') {
-            const kind = token === 'skills' ? 'skill' : token
-            allRegions.filter(function (item) { return token === 'analyzers' ? item.id === 'tooling.analyzers' : item.targetKind === kind })
-              .forEach(function (item) { ids.push(item.id) })
-          }
-        })
-        return Array.from(new Set(ids))
-      }
-      const scopeIds = Array.isArray(draft.scopeRegions) && draft.scopeRegions.length
-        ? expandScopeIds(draft.scopeRegions)
-        : expandScopeIds((draft.component || '').split('+').filter(Boolean))
-      const selectedRegions = allRegions.filter(function (item) {
-        return scopeIds.includes(item.id)
-      }).map(function (item) { return item.id })
+      const selectedRegions = orderedScopeIds(boot, draft)
       const scopeCategories = [
         { id: 'skills', label: '诊断技能（Skills）', hint: '诊断流程、提示词与执行规范',
           rows: allRegions.filter(function (item) { return item.targetKind === 'skill' }) },
@@ -1961,20 +2040,47 @@ window.__ModuleLoader__.load({
         { id: 'knowledge', label: '知识条目（Knowledge）', hint: '知识 case 与先验知识词条',
           rows: allRegions.filter(function (item) { return item.targetKind === 'knowledge' }) },
       ]
-      function setScope(ids) {
+      function setScope(ids, explicitTarget) {
         const unique = Array.from(new Set(ids))
         const ordered = allRegions.filter(function (item) {
           return unique.includes(item.id)
         }).map(function (item) { return item.id })
         const primary = regionById[ordered[0]] || null
-        setDraft(function (current) {
-          return Object.assign({}, current, {
-            scopeRegions: ordered,
-            component: ordered[0] || '',
-            target: primary ? primary.targetKind : (current.target || 'skill'),
-            seed: {},
-          })
+        const nextTarget = explicitTarget || (primary ? primary.targetKind : (draft.target || 'skill'))
+        const next = Object.assign({}, draft, {
+          scopeRegions: ordered,
+          component: ordered[0] || '',
+          target: nextTarget,
+          seed: {},
         })
+        const previousLoop = next.loop
+        const scopeNote = scopeChangeNotice(boot, draft, next)
+        let plan = null
+        if (nextTarget !== draft.target) {
+          const allowedLoops = searchLoopsForTarget(boot, nextTarget)
+          if (!allowedLoops.some(function (item) { return item.id === next.loop })) {
+            const replacement = allowedLoops.find(function (item) { return item.id === 'gepa' })
+              || allowedLoops[0] || null
+            if (replacement && replacement.id !== next.loop) plan = loopChangePlan(boot, next, replacement.id)
+          }
+        }
+        if (plan) {
+          Object.assign(next, {
+            loop: plan.loop, recipe: plan.recipe, algorithmKind: plan.algorithmKind,
+            override: plan.override, samples: plan.samples,
+          })
+        }
+        setDraft(next)
+        if (next.target !== draft.target || next.component !== draft.component || next.loop !== draft.loop) {
+          setEffective(null)
+        }
+        const planNote = plan
+          ? '原搜索算法「' + loopLabel(previousLoop) + '」不支持新优化对象，已切为「'
+            + loopLabel(plan.loop) + '」。' + (plan.notes.length > 1 ? ' ' + plan.notes.slice(1).join(' ') : '')
+          : ''
+        setChangeNotice(scopeNote || plan
+          ? { kind: 'scope', text: [scopeNote, planNote].filter(Boolean).join(' ') }
+          : null)
       }
       function toggleCategory(category, checked) {
         const ids = category.rows.map(function (item) { return item.id })
@@ -2090,7 +2196,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '02 允许修改的范围'),
                   h('div', { className: 'rsi-form-grid' },
-                    h(Field, { label: '优化对象', tip: '是什么：这次改哪一类对象。\n作用：决定可选的修改范围和评估方式。\n修改影响：换对象后区域、样本和算法都会重新过滤。' },
+                    h(Field, { label: '优化对象', tip: '是什么：这次改哪一类对象。\n作用：决定可选的修改范围和评估方式。\n修改影响：换对象会改为该对象的全部可改方面并清空初始版本；当前算法不支持新对象时，会改用可用算法并移出不合用样本，随后在下方逐项说明。' },
                       h('select', {
                         className: 'rsi-select', value: draft.target, 'aria-label': '优化对象',
                         disabled: Boolean(draft.attribution),
@@ -2099,14 +2205,7 @@ window.__ModuleLoader__.load({
                           const rows = allRegions.filter(function (item) {
                             return item.targetKind === value
                           })
-                          if (rows.length) setScope(rows.map(function (item) { return item.id }))
-                          else {
-                            setDraft(function (current) {
-                              return Object.assign({}, current, {
-                                target: value, component: '', scopeRegions: [], seed: {},
-                              })
-                            })
-                          }
+                          setScope(rows.map(function (item) { return item.id }), value)
                         },
                       }, (boot.targets || []).map(function (item) {
                         return h('option', { key: item.id, value: item.id }, targetLabel(item.id))
@@ -2115,7 +2214,7 @@ window.__ModuleLoader__.load({
                       h(Field, {
                         label: '允许修改的范围',
                         tip: '是什么：本次实验授权 Agent 修改的资产范围。\n作用：决定候选版本可以改哪里。\n修改影响：范围越大，联合修改越自由，验证要求也越多。',
-                        hint: '默认按可优化资产选择，可以跨类别联合修改；初始版本 C0 会按固定 Git 基线自动建立。',
+                        hint: '默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。',
                       },
                         h('div', { className: 'rsi-checks', role: 'group', 'aria-label': '修改范围' },
                           scopeCategories.map(function (category) {
@@ -2180,6 +2279,10 @@ window.__ModuleLoader__.load({
                                   .map(function (item) { return item.trim() })
                                   .filter(Boolean))
                               } }))),
+                        changeNotice && changeNotice.kind === 'scope'
+                          ? h('div', { className: 'rsi-banner rsi-span2', role: 'status', 'aria-label': '范围与对象变更说明' },
+                            h('strong', null, '本次选择已改变'),
+                            h('p', { className: 'rsi-hint' }, changeNotice.text)) : null,
                         selectedRegions.length
                           ? h('div', null,
                             h('p', { className: 'rsi-meta', role: 'status' },
@@ -2230,6 +2333,11 @@ window.__ModuleLoader__.load({
                         return h('option', { key: item.id, value: item.id },
                           item.id + (item.description ? ' · ' + asText(item.description) : ''))
                       }))),
+                    changeNotice && changeNotice.kind === 'algorithm'
+                      ? h('div', { className: 'rsi-span2' },
+                        h('div', { className: 'rsi-banner', role: 'status', 'aria-label': '算法与配方变更说明' },
+                          h('strong', null, '本次选择已改变'),
+                          h('p', { className: 'rsi-hint' }, changeNotice.text))) : null,
                     effectiveError ? h(ErrorBox, { message: effectiveError }) : null,
                     Object.keys(params).length ? h('details', { className: 'rsi-fold rsi-span2' },
                       h('summary', null, '算法参数（本次实验）'),
@@ -6298,6 +6406,7 @@ window.__ModuleLoader__.load({
       mergeMonitorEvaluations, buildCandidateTree, candidateKey, candidateStatusLabel,
       configHelp, configSourceName, configSourceText, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
+      loopLabel, recipeLabel, loopChangePlan, expandScopeIds, orderedScopeIds, seedHasContent, scopeChangeNotice,
       shortLabel, attributionHint, tipPlacement,
       attributionExploreDraft, validateAttributionSuggestion,
       pageSlice, Paginator, PAGE_SIZE,

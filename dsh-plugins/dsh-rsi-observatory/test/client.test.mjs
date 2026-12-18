@@ -2539,6 +2539,124 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
   assert.ok(runtimeText(tree).includes('已从搜索角色移出 1 条不适用于新算法的样本'))
   assert.ok(runtimeText(tree).includes('新算法要求 train 角色，请在对应样本区重新确认'))
   assert.ok(runtimeText(tree).includes('此算法只从 train 角色取固定训练样本'))
+  assert.ok(runtimeText(tree).includes('搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」'))
+  assert.ok(runtimeText(tree).includes('运行配方由「不指定配方（算法注册默认 + 全局策略）」改为「reapo-default」'))
+})
+
+test('切换对象或范围会说明目标、范围与种子的变化，不静默改写', async () => {
+  const { plugin } = loadPlugin()
+  const boot = Object.assign({}, BOOT, {
+    targets: BOOT.targets.concat([{ id: 'tooling', description: '分析工具' }]),
+    regions: BOOT.regions.concat([{
+      id: 'tooling.source_fetch', targetKind: 'tooling', description: '源码抓取工具',
+    }]),
+  })
+  const before = {
+    target: 'tooling', scopeRegions: ['tooling.source_fetch'],
+    seed: { kind: 'inline', text: '手工初始版本' },
+  }
+  const after = {
+    target: 'skill', scopeRegions: ['tooling.source_fetch', 'diagnose.routing_hints'], seed: {},
+  }
+  const notice = plugin.__test.scopeChangeNotice(boot, before, after)
+  assert.ok(notice.includes('优化对象已从「分析工具」切为「诊断说明与流程」'))
+  assert.ok(notice.includes('修改范围由 1 个可改方面改为 2 个：新增 1 个（diagnose.routing_hints）'))
+  assert.ok(notice.includes('原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0'))
+  assert.equal(plugin.__test.scopeChangeNotice(boot, after, after), '')
+
+  const loopBoot = Object.assign({}, BOOT, {
+    loops: BOOT.loops.concat([{
+      id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'],
+      fixedRoles: ['train'], params: {}, description: '固定训练角色',
+    }]),
+    recipes: BOOT.recipes.concat([{ id: 'reapo-default', loop: 'reapo', params: {} }]),
+    samples: BOOT.samples.concat([{
+      id: 'S-REG', purpose: 'regression', status: 'active', path: 'samples/S-REG.yaml', title: '回归样本',
+    }]),
+  })
+  const plan = plugin.__test.loopChangePlan(loopBoot, {
+    loop: 'gepa', recipe: 'gepa-default', override: { params: { population: 2 }, budget: {} },
+    samples: { eval: ['S-EVAL', 'S-REG'] },
+  }, 'reapo')
+  assert.equal(plan.loop, 'reapo')
+  assert.equal(plan.recipe, 'reapo-default')
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.override)), {})
+  assert.deepEqual(Array.from(plan.samples.eval), ['S-EVAL'])
+  assert.ok(plan.notes.join(' ').includes('搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」'))
+  assert.ok(plan.notes.join(' ').includes('运行配方由「gepa-default」改为「reapo-default」'))
+  assert.ok(plan.notes.join(' ').includes('已清空本次修改过的算法参数和预算覆盖'))
+  assert.ok(plan.notes.join(' ').includes('已从搜索角色移出 1 条'))
+
+  const runtime = makeStatefulRuntime()
+  const { plugin: hooked } = loadPlugin({}, runtime.React)
+  const uiBoot = Object.assign({}, boot, {
+    loops: BOOT.loops.map(loop => Object.assign({}, loop, { targets: ['skill', 'tooling', 'knowledge'] })),
+  })
+  const props = {
+    boot: uiBoot, preps: [], list: { searches: [] },
+    prep: async (action) => action === 'explore-state'
+      ? { ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: {} } }
+      : { ok: true },
+  }
+  let tree = await runtime.render(hooked.__test.ExplorePanel, props, 4)
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'skill')
+  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择资产类别 诊断技能（Skills）'), false)
+  tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('诊断说明与流程'))
+  assert.ok(text.includes('修改范围由 2 个可改方面改为 0 个：移除 2 个'))
+  assert.ok(text.includes('诊断说明与流程'))
+  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择资产类别 工具脚本（Tooling）'), true)
+  tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'tooling')
+  assert.ok(runtimeText(tree).includes('优化对象已从「诊断说明与流程」切为「分析工具」'))
+  assert.ok(runtimeText(tree).includes('修改范围由 0 个可改方面改为 1 个：新增 1 个（tooling.source_fetch）'))
+  setRuntimeValue(findRuntimeInput(tree, node => node.props['aria-label'] === '初始版本'), '手工初始版本')
+  tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, node => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'), true)
+  tree = await runtime.render(hooked.__test.ExplorePanel, props, 2)
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'skill')
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '搜索算法').props.value, 'gepa')
+  text = runtimeText(tree)
+  assert.ok(text.includes('优化对象已从「分析工具」切为「诊断说明与流程」'))
+  assert.ok(text.includes('修改范围由 1 个可改方面改为 2 个：新增 1 个（diagnose.routing_hints）'))
+  assert.ok(text.includes('原初始版本（种子）已清空'))
+  assert.ok(text.includes('本次选择已改变'), '变更说明应出现在对象与范围卡片内')
+  assert.ok(text.includes('多改法与不同样本优势'), '搜索算法保持可用，不被范围变更静默清空')
+})
+
+test('切换目标后不支持新对象的算法会改用可用算法并说明', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const boot = Object.assign({}, BOOT, {
+    targets: BOOT.targets.concat([{ id: 'tooling', description: '分析工具' }]),
+    regions: BOOT.regions.concat([{
+      id: 'tooling.source_fetch', targetKind: 'tooling', description: '源码抓取工具',
+    }]),
+    loops: BOOT.loops.map(loop => Object.assign({}, loop, { targets: ['skill', 'tooling'] })).concat([{
+      id: 'reapo', kind: 'search', targets: ['skill'], roles: ['train'], fixedRoles: ['train'], params: {},
+    }]),
+    recipes: BOOT.recipes.concat([{ id: 'reapo-default', loop: 'reapo', params: {} }]),
+  })
+  const props = {
+    boot, preps: [], list: { searches: [] },
+    prep: async (action) => action === 'explore-state'
+      ? { ok: true, seedFiles: [], effective: { ok: true, params: {}, budget: {} } }
+      : { ok: true },
+  }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  setRuntimeValue(findRuntimeInput(tree, node => node.props['aria-label'] === '搜索算法'), 'reapo')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 3)
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '搜索算法').props.value, 'reapo')
+  setRuntimeValue(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象'), 'tooling')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 3)
+  const text = runtimeText(tree)
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '优化对象').props.value, 'tooling')
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '搜索算法').props.value, 'gepa')
+  assert.equal(findRuntimeInput(tree, node => node.props['aria-label'] === '运行配方').props.value, 'gepa-default')
+  assert.ok(text.includes('优化对象已从「诊断说明与流程」切为「分析工具」'))
+  assert.ok(text.includes('修改范围由 2 个可改方面改为 1 个：新增 1 个（tooling.source_fetch）；移除 2 个（diagnose.routing_hints、diagnose.knowledge_usage）'))
+  assert.ok(text.includes('原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」'))
 })
 
 test('慢请求中同一任务连点开始只生成并启动一次', async () => {
