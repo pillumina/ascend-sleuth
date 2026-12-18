@@ -1,0 +1,1977 @@
+{
+  "startedAt": "2026-12-18T15:18:09.835Z",
+  "url": "http://127.0.0.1:8781",
+  "checks": [
+    {
+      "name": "初始表单为默认对象、算法与配方，已有默认范围和样本",
+      "pass": true,
+      "detail": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "regions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "samples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ]
+      }
+    },
+    {
+      "name": "初始没有任何变更说明",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "清空范围的当次操作在对象卡片内说明移除了哪些可改方面",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n修改范围由 5 个可改方面改为 0 个：移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。",
+        "role": "status",
+        "cardTitle": "02 允许修改的范围",
+        "displayed": true,
+        "top": 728,
+        "bottom": 813
+      }
+    },
+    {
+      "name": "取消 Skills 但尚未改选其他对象时优化对象仍为 skill",
+      "pass": true,
+      "detail": {
+        "target": "skill",
+        "regions": []
+      }
+    },
+    {
+      "name": "只勾 Tooling 时对象变为分析工具，变更说明列出新增范围与总数",
+      "pass": true,
+      "detail": {
+        "target": "tooling",
+        "regions": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "notice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 0 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 728,
+          "bottom": 813
+        }
+      }
+    },
+    {
+      "name": "只勾 Tooling 后算法/配方/样本未被静默改写",
+      "pass": true,
+      "detail": {
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "samples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ]
+      }
+    },
+    {
+      "name": "只勾 Tooling 后仍由同一个算法卡片显示推荐内容",
+      "pass": true,
+      "detail": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+    },
+    {
+      "name": "手工初始版本已写入并可在表单中读到",
+      "pass": true,
+      "detail": "B04 手工初始版本（切换范围前）"
+    },
+    {
+      "name": "只勾一个 diagnose 子项时优化对象切回 skill，并在对象卡片内明确说明",
+      "pass": true,
+      "detail": {
+        "target": "skill",
+        "notice": {
+          "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 975,
+          "bottom": 1061
+        }
+      }
+    },
+    {
+      "name": "变更说明列出本次新增的 diagnose.routing_hints 并保留 Tooling 范围",
+      "pass": true,
+      "detail": {
+        "before": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "after": [
+          "diagnose.routing_hints",
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "notice": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。"
+      }
+    },
+    {
+      "name": "变更说明明确告知手工初始版本被清空，而不是静默清空",
+      "pass": true,
+      "detail": {
+        "seed": "",
+        "notice": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。"
+      }
+    },
+    {
+      "name": "切换对象与范围未改变当前算法、配方或已选样本",
+      "pass": true,
+      "detail": {
+        "before": {
+          "loop": "gepa",
+          "recipe": "gepa-default",
+          "samples": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "after": {
+          "loop": "gepa",
+          "recipe": "gepa-default",
+          "samples": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        }
+      }
+    },
+    {
+      "name": "范围变更说明处于可见卡片内且不是隐藏提示",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+        "role": "status",
+        "cardTitle": "02 允许修改的范围",
+        "displayed": true,
+        "top": 975,
+        "bottom": 1061
+      }
+    },
+    {
+      "name": "截图时范围变更说明位于视口内",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+        "role": "status",
+        "cardTitle": "02 允许修改的范围",
+        "displayed": true,
+        "top": 914,
+        "bottom": 1000
+      }
+    },
+    {
+      "name": "直接切换优化对象时范围由该对象的全部可改方面替换，并在提示中逐项列明",
+      "pass": true,
+      "detail": {
+        "before": [
+          "diagnose.routing_hints",
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "after": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "notice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 3 个可改方面改为 2 个：移除 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": -795,
+          "bottom": -709
+        }
+      }
+    },
+    {
+      "name": "直接切换优化对象同样说明种子清空，且算法与样本保持",
+      "pass": true,
+      "detail": {
+        "seed": "",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "samples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "notice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 3 个可改方面改为 2 个：移除 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": -795,
+          "bottom": -709
+        }
+      }
+    },
+    {
+      "name": "切回 Skills 时范围新增与对象改变也被说明",
+      "pass": true,
+      "detail": {
+        "target": "skill",
+        "regions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "notice": {
+          "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 5 个：新增 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）；移除 2 个（tooling.source_fetch、tooling.source_catalog）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 457,
+          "bottom": 562
+        }
+      }
+    },
+    {
+      "name": "算法参数 population 已改为本次实验覆盖值 2",
+      "pass": true,
+      "detail": {
+        "population": "2",
+        "samples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ]
+      }
+    },
+    {
+      "name": "切换配方时说明旧配方、新来源、参数预算重算及本次覆盖已清空",
+      "pass": true,
+      "detail": {
+        "recipe": "",
+        "notice": {
+          "text": "本次选择已改变\n\n运行配方已从「gepa-default」切为「不指定配方（算法注册默认 + 全局策略）」。 生效参数与预算将改用算法注册默认值；未选配方时会叠加全局策略。 已清空本次修改过的算法参数和预算覆盖。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 720,
+          "bottom": 806
+        }
+      }
+    },
+    {
+      "name": "配方切换说明显示在算法与配方卡片中",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n运行配方已从「gepa-default」切为「不指定配方（算法注册默认 + 全局策略）」。 生效参数与预算将改用算法注册默认值；未选配方时会叠加全局策略。 已清空本次修改过的算法参数和预算覆盖。",
+        "role": "status",
+        "cardTitle": "03 搜索与评估",
+        "displayed": true,
+        "top": 720,
+        "bottom": 806
+      }
+    },
+    {
+      "name": "切换配方后本次 population 覆盖已回到算法默认 4，样本未变",
+      "pass": true,
+      "detail": {
+        "population": "4",
+        "samples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ]
+      }
+    },
+    {
+      "name": "恢复配方的提示说明新配方及参数预算重新计算，且未改样本",
+      "pass": true,
+      "detail": {
+        "recipe": "gepa-default",
+        "notice": {
+          "text": "本次选择已改变\n\n运行配方已从「不指定配方（算法注册默认 + 全局策略）」切为「gepa-default」。 生效参数与预算将按新配方重新计算。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 738,
+          "bottom": 806
+        },
+        "samples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ]
+      }
+    },
+    {
+      "name": "切换算法时说明算法与配方的旧值和新值，以及本次参数预算覆盖被清空",
+      "pass": true,
+      "detail": {
+        "loop": "reapo",
+        "recipe": "reapo-default",
+        "notice": {
+          "text": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已清空本次修改过的算法参数和预算覆盖。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 720,
+          "bottom": 824
+        }
+      }
+    },
+    {
+      "name": "切换算法时逐一说明移出哪些用途的样本及新算法要求",
+      "pass": true,
+      "detail": {
+        "beforeSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "afterSamples": [],
+        "notice": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已清空本次修改过的算法参数和预算覆盖。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。"
+      }
+    },
+    {
+      "name": "切换算法说明位于算法卡片且可见",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已清空本次修改过的算法参数和预算覆盖。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。",
+        "role": "status",
+        "cardTitle": "03 搜索与评估",
+        "displayed": true,
+        "top": 720,
+        "bottom": 824
+      }
+    },
+    {
+      "name": "截图时算法变更说明位于视口内",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已清空本次修改过的算法参数和预算覆盖。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。",
+        "role": "status",
+        "cardTitle": "03 搜索与评估",
+        "displayed": true,
+        "top": 720,
+        "bottom": 824
+      }
+    },
+    {
+      "name": "目标切到不支持的 Tooling 时改为可用 GEPA/gepa-default 并说明原因",
+      "pass": true,
+      "detail": {
+        "target": "tooling",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "notice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 5 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）；移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。 原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」。 运行配方由「reapo-default」改为「gepa-default」。 生效参数与预算将按新算法和配方重新计算。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": -596,
+          "bottom": -454
+        }
+      }
+    },
+    {
+      "name": "目标切换同时列出范围替换与种子清空，不静默扩大或清空",
+      "pass": true,
+      "detail": {
+        "before": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "after": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "seed": "",
+        "notice": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 5 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）；移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。 原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」。 运行配方由「reapo-default」改为「gepa-default」。 生效参数与预算将按新算法和配方重新计算。"
+      }
+    },
+    {
+      "name": "目标切换后的说明仍在对象与范围卡片内并可见",
+      "pass": true,
+      "detail": {
+        "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 5 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）；移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。 原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」。 运行配方由「reapo-default」改为「gepa-default」。 生效参数与预算将按新算法和配方重新计算。",
+        "role": "status",
+        "cardTitle": "02 允许修改的范围",
+        "displayed": true,
+        "top": -596,
+        "bottom": -454
+      }
+    },
+    {
+      "name": "浏览器 console、pageerror 与请求失败日志为空",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "steps": [
+    {
+      "at": "2026-12-18T15:18:10.071Z",
+      "message": "全新浏览器上下文打开隔离 dev 宿主新建实验"
+    },
+    {
+      "at": "2026-12-18T15:18:41.791Z",
+      "message": "仅取消 Skills，再只勾 Tooling；随后在高级设置中填写手工种子"
+    },
+    {
+      "at": "2026-12-18T15:18:43.327Z",
+      "message": "只保留 Tooling 的情况下勾选一个 diagnose 子项 diagnose.routing_hints（旧缺陷路径）"
+    },
+    {
+      "at": "2026-12-18T15:18:44.865Z",
+      "message": "再填入手工种子，并直接从优化对象下拉切到 Tooling"
+    },
+    {
+      "at": "2026-12-18T15:18:46.285Z",
+      "message": "切回 Skills 对象，准备修改本次参数后切换配方"
+    },
+    {
+      "at": "2026-12-18T15:18:47.578Z",
+      "message": "切换运行配方为“不指定配方”，观察本次覆盖是否说明重置"
+    },
+    {
+      "at": "2026-12-18T15:18:49.004Z",
+      "message": "恢复 gepa-default，再把本次 population 改为 2，然后切换搜索算法到 ReAPO"
+    },
+    {
+      "at": "2026-12-18T15:18:51.837Z",
+      "message": "ReAPO 仅支持 skill：填入手工种子后把优化对象切到 Tooling，核对算法兼容性、重置与说明"
+    }
+  ],
+  "snapshots": {
+    "01-initial": {
+      "at": "2026-12-18T15:18:41.791Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": null,
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "02-skills-unchecked": {
+      "at": "2026-12-18T15:18:42.349Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": false,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n修改范围由 5 个可改方面改为 0 个：移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 728,
+          "bottom": 813
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "03-tooling-only": {
+      "at": "2026-12-18T15:18:42.890Z",
+      "state": {
+        "target": "tooling",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "tooling",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": true,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": false,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": true,
+          "选择修改范围 tooling.source_catalog": true,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 0 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 728,
+          "bottom": 813
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 2 个可改方面",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "04-seeded-before-partial": {
+      "at": "2026-12-18T15:18:43.327Z",
+      "state": {
+        "target": "tooling",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "B04 手工初始版本（切换范围前）",
+        "population": "4",
+        "checkedRegions": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "tooling",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": true,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": false,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": true,
+          "选择修改范围 tooling.source_catalog": true,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "B04 手工初始版本（切换范围前）",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 0 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": -698,
+          "bottom": -612
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 2 个可改方面，将授权并纳入初始版本 6 个文件（67.7 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "05-partial-scope-after": {
+      "at": "2026-12-18T15:18:44.085Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "diagnose.routing_hints",
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": true,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": true,
+          "选择修改范围 tooling.source_catalog": true,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 975,
+          "bottom": 1061
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 3 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "05-partial-scope-after-shot": {
+      "at": "2026-12-18T15:18:44.865Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "diagnose.routing_hints",
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": true,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": true,
+          "选择修改范围 tooling.source_catalog": true,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 3 个：新增 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 914,
+          "bottom": 1000
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 3 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "06-direct-target-switch": {
+      "at": "2026-12-18T15:18:45.843Z",
+      "state": {
+        "target": "tooling",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "tooling",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": true,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": false,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": true,
+          "选择修改范围 tooling.source_catalog": true,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 3 个可改方面改为 2 个：移除 1 个（diagnose.routing_hints）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": -795,
+          "bottom": -709
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 2 个可改方面，将授权并纳入初始版本 6 个文件（67.7 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "07-back-to-skill": {
+      "at": "2026-12-18T15:18:47.016Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 5 个：新增 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）；移除 2 个（tooling.source_fetch、tooling.source_catalog）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 457,
+          "bottom": 562
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "08-population-override": {
+      "at": "2026-12-18T15:18:47.578Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "2",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "2",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「分析工具」切为「诊断说明与流程」。 修改范围由 2 个可改方面改为 5 个：新增 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）；移除 2 个（tooling.source_fetch、tooling.source_catalog）。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": 366,
+          "bottom": 471
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "09-recipe-cleared": {
+      "at": "2026-12-18T15:18:48.507Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": null,
+        "algorithmNotice": {
+          "text": "本次选择已改变\n\n运行配方已从「gepa-default」切为「不指定配方（算法注册默认 + 全局策略）」。 生效参数与预算将改用算法注册默认值；未选配方时会叠加全局策略。 已清空本次修改过的算法参数和预算覆盖。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 720,
+          "bottom": 806
+        },
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "10-recipe-restored": {
+      "at": "2026-12-18T15:18:49.725Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": null,
+        "algorithmNotice": {
+          "text": "本次选择已改变\n\n运行配方已从「不指定配方（算法注册默认 + 全局策略）」切为「gepa-default」。 生效参数与预算将按新配方重新计算。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 738,
+          "bottom": 806
+        },
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "11-before-algorithm-switch": {
+      "at": "2026-12-18T15:18:50.282Z",
+      "state": {
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "2",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [
+          "13934",
+          "16446",
+          "cpu-cache-miss"
+        ],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "2",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": true,
+          "选择样本 16446": true,
+          "选择样本 cpu-cache-miss": true,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": null,
+        "algorithmNotice": {
+          "text": "本次选择已改变\n\n运行配方已从「不指定配方（算法注册默认 + 全局策略）」切为「gepa-default」。 生效参数与预算将按新配方重新计算。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 738,
+          "bottom": 806
+        },
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": "根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    },
+    "12-reapo-after": {
+      "at": "2026-12-18T15:18:51.419Z",
+      "state": {
+        "target": "skill",
+        "loop": "reapo",
+        "recipe": "reapo-default",
+        "seed": "",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "reapo",
+          "运行配方": "reapo-default",
+          "rounds": "3",
+          "failure_limit": "15",
+          "seed": "0",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12",
+          "最多 Worker 调用（worker_calls）": "24"
+        },
+        "scopeNotice": null,
+        "algorithmNotice": {
+          "text": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已清空本次修改过的算法参数和预算覆盖。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 720,
+          "bottom": 824
+        },
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": ""
+      }
+    },
+    "12-reapo-after-shot": {
+      "at": "2026-12-18T15:18:51.837Z",
+      "state": {
+        "target": "skill",
+        "loop": "reapo",
+        "recipe": "reapo-default",
+        "seed": "",
+        "checkedRegions": [
+          "diagnose.knowledge_usage",
+          "diagnose.routing_hints",
+          "diagnose.source_usage",
+          "diagnose.trace_evidence",
+          "diagnose.verification_checklist"
+        ],
+        "selectedSamples": [],
+        "fields": {
+          "优化对象": "skill",
+          "选择资产类别 诊断技能（Skills）": true,
+          "选择资产类别 工具脚本（Tooling）": false,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": true,
+          "选择修改范围 diagnose.verification_checklist": true,
+          "选择修改范围 diagnose.trace_evidence": true,
+          "选择修改范围 diagnose.source_usage": true,
+          "选择修改范围 diagnose.knowledge_usage": true,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": false,
+          "选择修改范围 tooling.source_catalog": false,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "reapo",
+          "运行配方": "reapo-default",
+          "rounds": "3",
+          "failure_limit": "15",
+          "seed": "0",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12",
+          "最多 Worker 调用（worker_calls）": "24"
+        },
+        "scopeNotice": null,
+        "algorithmNotice": {
+          "text": "本次选择已改变\n\n搜索算法已从「GEPA · 候选池与反思改进」切为「ReAPO · 按失败反馈改写提示词」。 运行配方由「gepa-default」改为「reapo-default」。 生效参数与预算将按新算法和配方重新计算。 已清空本次修改过的算法参数和预算覆盖。 已从搜索角色移出 3 条不适用于新算法的样本（test、holdout 或固定 train 角色下的 regression）。 新算法要求 train 角色，请在对应样本区重新确认。",
+          "role": "status",
+          "cardTitle": "03 搜索与评估",
+          "displayed": true,
+          "top": 720,
+          "bottom": 824
+        },
+        "selectedRangeStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "loopHint": ""
+      }
+    },
+    "13-retarget-invalid-loop": {
+      "at": "2026-12-18T15:18:53.330Z",
+      "state": {
+        "target": "tooling",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "seed": "",
+        "population": "4",
+        "checkedRegions": [
+          "tooling.source_catalog",
+          "tooling.source_fetch"
+        ],
+        "selectedSamples": [],
+        "fields": {
+          "优化对象": "tooling",
+          "选择资产类别 诊断技能（Skills）": false,
+          "选择资产类别 工具脚本（Tooling）": true,
+          "选择资产类别 知识条目（Knowledge）": false,
+          "选择修改范围 diagnose.routing_hints": false,
+          "选择修改范围 diagnose.verification_checklist": false,
+          "选择修改范围 diagnose.trace_evidence": false,
+          "选择修改范围 diagnose.source_usage": false,
+          "选择修改范围 diagnose.knowledge_usage": false,
+          "选择修改范围 knowledge.case_content": false,
+          "选择修改范围 knowledge.reference_content": false,
+          "选择修改范围 harness.scheduler": false,
+          "选择修改范围 tooling.source_fetch": true,
+          "选择修改范围 tooling.source_catalog": true,
+          "额外指定文件或目录": "",
+          "排除文件或目录": "",
+          "搜索算法": "gepa",
+          "运行配方": "gepa-default",
+          "population": "4",
+          "seed": "0",
+          "min_score": "0",
+          "cost_increase_ratio": "0.1",
+          "搜索样本": "",
+          "按样本用途筛选": "",
+          "选择样本 13934": false,
+          "选择样本 16446": false,
+          "选择样本 cpu-cache-miss": false,
+          "选择样本 cpu-thread-switch": false,
+          "选择样本 dispatch-batch-small": false,
+          "选择样本 embedding-bwd-empty": false,
+          "初始版本": "",
+          "最长运行时间": "",
+          "最长运行时间单位": "minutes",
+          "最多评估次数（target_runs）": "12"
+        },
+        "scopeNotice": {
+          "text": "本次选择已改变\n\n优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 5 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）；移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。 原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」。 运行配方由「reapo-default」改为「gepa-default」。 生效参数与预算将按新算法和配方重新计算。",
+          "role": "status",
+          "cardTitle": "02 允许修改的范围",
+          "displayed": true,
+          "top": -596,
+          "bottom": -454
+        },
+        "algorithmNotice": null,
+        "selectedRangeStatus": "已选 2 个可改方面，将授权并纳入初始版本 6 个文件（67.7 KiB）",
+        "loopHint": "优化对象已从「诊断说明与流程」切为「分析工具」。 修改范围由 5 个可改方面改为 2 个：新增 2 个（tooling.source_fetch、tooling.source_catalog）；移除 5 个（diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。 原搜索算法「ReAPO · 按失败反馈改写提示词」不支持新优化对象，已切为「GEPA · 候选池与反思改进」。 运行配方由「reapo-default」改为「gepa-default」。 生效参数与预算将按新算法和配方重新计算。 根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改"
+      }
+    }
+  },
+  "pageLogs": [],
+  "scopeRequests": [
+    {
+      "at": "2026-12-18T15:18:40.664Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {},
+          "budget": {},
+          "seed": 0
+        },
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:42.379Z",
+      "draft": {
+        "experimentName": "",
+        "target": "tooling",
+        "component": "tooling.source_fetch",
+        "scopeRegions": [
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {},
+          "budget": {},
+          "seed": 0
+        },
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:43.367Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {},
+          "budget": {},
+          "seed": 0
+        },
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:45.132Z",
+      "draft": {
+        "experimentName": "",
+        "target": "tooling",
+        "component": "tooling.source_fetch",
+        "scopeRegions": [
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {},
+          "budget": {},
+          "seed": 0
+        },
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:46.291Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {
+          "params": {},
+          "budget": {},
+          "seed": 0
+        },
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:52.106Z",
+      "draft": {
+        "experimentName": "",
+        "target": "tooling",
+        "component": "tooling.source_fetch",
+        "scopeRegions": [
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": []
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    }
+  ],
+  "algorithmRequests": [
+    {
+      "at": "2026-12-18T15:18:40.664Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:41.829Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "",
+        "scopeRegions": [],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:42.379Z",
+      "draft": {
+        "experimentName": "",
+        "target": "tooling",
+        "component": "tooling.source_fetch",
+        "scopeRegions": [
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:43.367Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:45.132Z",
+      "draft": {
+        "experimentName": "",
+        "target": "tooling",
+        "component": "tooling.source_fetch",
+        "scopeRegions": [
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:46.291Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:47.591Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:49.010Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss"
+          ]
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:50.289Z",
+      "draft": {
+        "experimentName": "",
+        "target": "skill",
+        "component": "diagnose.routing_hints",
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "reapo",
+        "recipe": "reapo-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": []
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    },
+    {
+      "at": "2026-12-18T15:18:52.106Z",
+      "draft": {
+        "experimentName": "",
+        "target": "tooling",
+        "component": "tooling.source_fetch",
+        "scopeRegions": [
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "scopeInclude": [],
+        "scopeExclude": [],
+        "algorithmKind": "loop",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "control": false,
+        "evalRole": "eval",
+        "goal": "",
+        "userRules": [],
+        "seed": {},
+        "samples": {
+          "eval": []
+        },
+        "override": {},
+        "goalPreset": ""
+      }
+    }
+  ],
+  "summary": {
+    "checks": 30,
+    "passed": 30,
+    "failed": 0
+  },
+  "finishedAt": "2026-12-18T15:18:54.161Z",
+  "consoleErrorCount": 0
+}
