@@ -16,6 +16,8 @@ from .decisions import DecisionLog
 from .gepa import GepaSession
 from .loo import AuditUnit, LooAudit
 from .reapo import REAPO_STATE_SCHEMA, ReapoLoop
+from .rrsi import (DEFAULT_COMPONENTS, DEFAULT_STRUCTURAL, RRSI_STATE_SCHEMA,
+                   RrsiLoop)
 from .skillopt import SkillOptLoop
 from ..targets.registry import TARGETS
 
@@ -120,6 +122,24 @@ def _skillopt_factory(cfg: Dict[str, Any]) -> SkillOptLoop:
         component=str(cfg.get("component") or ""),
         budget=_budget(cfg, 12),
         decision_log=log, run_id=str(cfg.get("run_id") or ""),
+    )
+
+
+def _rrsi_factory(cfg: Dict[str, Any]) -> RrsiLoop:
+    data = cfg.get("data")
+    if not isinstance(data, dict) or set(data) != {"train"} or not isinstance(data["train"], list):
+        raise LoopError("RRSI accepts only data.train")
+    seed_text = cfg.get("seed_text")
+    if not isinstance(seed_text, str) or not seed_text.strip():
+        raise LoopError("RRSI requires seed_text")
+    params = {key: cfg.get(key, value) for key, value in RRSI_LOOP.params.items()}
+    return RrsiLoop(
+        seed_text, data["train"], **params,
+        target=str(cfg.get("target") or ""),
+        component=str(cfg.get("component") or ""),
+        budget=_budget(cfg, 12),
+        decision_log=DecisionLog(cfg["decision_log"]) if cfg.get("decision_log") else None,
+        run_id=str(cfg.get("run_id") or ""),
     )
 
 
@@ -244,6 +264,128 @@ REAPO_LOOP = LoopSpec(
     restore=ReapoLoop.from_dict,
 )
 
+RRSI_LOOP = LoopSpec(
+    id="rrsi",
+    version="v1",
+    kind="search",
+    targets=tuple(sorted(TARGETS)),
+    required_roles=("train",),
+    fixed_roles=("train",),
+    actions=(
+        ActionSpec("evaluate", "target", ("candidate_id", "sample_id", "phase", "skill"),
+                   "在训练样本上跑 seed 或候选，返回 score 与可选的 tokens"),
+        ActionSpec("propose", "worker",
+                   ("candidate_id", "round", "slot", "max_edits", "skill"),
+                   "按编辑预算与探索指令提出一个候选，返回文本与带组件的原子编辑"),
+        ActionSpec("screen", "judge",
+                   ("candidate_id", "skill", "edits", "components", "samples"),
+                   "评估前读候选改动，判是否编码了训练集专有内容"),
+    ),
+    factory=_rrsi_factory,
+    params={"rounds": 6, "candidates": 2, "b_min": 1, "b_max": 3,
+            "stall_window": 3, "prune_window": 4, "exploration_slots": 1,
+            "noise_band": 0.0, "noise_trials": 1, "noise_z": 2.0,
+            "beta0": 0.10, "beta1": 40.0, "w_s": 100.0, "w_c": 15.0, "w_n": 0.5,
+            "components": list(DEFAULT_COMPONENTS),
+            "structural_components": list(DEFAULT_STRUCTURAL),
+            "seed": 0},
+    param_help={
+        "rounds": _help(
+            "搜索轮数上限",
+            "最多进行几轮提议、筛查和评估，填正整数。",
+            "调大通常增加候选与评估次数，仍受动作边界预算限制。",
+            "设为 6 时最多完成 6 轮。"),
+        "candidates": _help(
+            "每轮候选数",
+            "每轮最多提出并评估几个候选，填正整数。",
+            "调大后每轮覆盖更多改法，也会增加筛查与逐样本评估次数。",
+            "设为 2 时每轮最多比较 2 个候选。"),
+        "b_min": _help(
+            "后期编辑数上限",
+            "轮次靠后时，一个候选最多包含几处独立编辑，填正整数。",
+            "调大让后期候选仍能一次修改多处，但更难判断哪处改动起作用。",
+            "设为 1 时最后一轮最多含 1 处编辑。"),
+        "b_max": _help(
+            "前期编辑数上限",
+            "搜索开始时，一个候选最多包含几处独立编辑，填正整数且不小于 b_min。",
+            "调大让早期更自由地改写；每轮的实际上限还会随轮次向 b_min 递减。",
+            "设为 3 时第一轮最多含 3 处编辑。"),
+        "stall_window": _help(
+            "停滞判断窗口",
+            "比较当前轮与多少轮之前的 incumbent 分数；变化不超过噪声带时视为停滞。",
+            "调大后需要更久没进展才触发探索和精简提示，可能更保守。",
+            "设为 3 时比较当前轮与 3 轮前。"),
+        "prune_window": _help(
+            "精简观察窗口",
+            "判断某个编辑组件近期是否值得保留时，回看最近多少轮的编辑记录。",
+            "调大纳入更早的得失记录，调小更关注最近表现；只影响提示，不直接删内容。",
+            "设为 4 时只看最近 4 轮。"),
+        "exploration_slots": _help(
+            "探索候选名额",
+            "检测到停滞后，每轮最多把前几个候选标成探索；填非负整数且不超过 candidates。",
+            "调大增加跳出局部最优的机会；设为 0 关闭强制探索提示。",
+            "设为 1 且停滞时，第 1 个候选带探索标记。"),
+        "noise_band": _help(
+            "默认噪声带",
+            "分数变化不超过此值时不当作有效提升；只在 seed 只评一次时使用。",
+            "调大提高接受门槛、减少追逐随机波动；设为 0 只在严格提升时接受。",
+            "设为 0.05 时，提升不超过 0.05 不算突破。"),
+        "noise_trials": _help(
+            "seed 重复评估次数",
+            "每条训练样本把初始版本重复评估几次，填正整数。",
+            "至少 2 次时会用重复分数估计噪声带；次数越多越能分辨波动，评估成本也按倍数增加。",
+            "设为 1 时每样本只评一次，并采用 noise_band。"),
+        "noise_z": _help(
+            "噪声带倍数",
+            "重复评估 seed 时，用几倍标准差乘根号 2 作为噪声带；填非负数。",
+            "调大更难接受小幅提升，调小更容易接受波动；重复次数小于 2 时不生效。",
+            "设为 2 时，噪声带约为重复均分标准差的 2.83 倍。"),
+        "beta0": _help(
+            "基础成本容忍度",
+            "分数明显提升超过噪声带时，允许成本比例增加的基础额度；填非负数。",
+            "调大更愿意用更高 Token 换提升，调小更看重省成本。",
+            "设为 0.1 且分数提升很小时，Token 可增加约 10%。"),
+        "beta1": _help(
+            "成本容忍度增量",
+            "分数每提升 1 分，在 beta0 之上额外允许的成本比例；填非负数。",
+            "调大让大提升更容易接受较高成本，调小则更保守。",
+            "设为 40 且分数提升 0.02 时，额外允许 80% 的成本增加。"),
+        "w_s": _help(
+            "小提升分数权重",
+            "提升落在噪声带内时，综合评分里每 1 分改进的权重；填非负数。",
+            "调大更偏好略高的分数；只有综合评分大于 0 才会接受。",
+            "设为 100 时，分数提升 0.01 贡献 1 分。"),
+        "w_c": _help(
+            "成本惩罚权重",
+            "提升落在噪声带内时，Token 成本每增加 100% 所扣的分数；填非负数。",
+            "调大更排斥多花 Token 的小改动，调小更容易接受。",
+            "设为 15 时，成本增加 50% 扣 7.5 分。"),
+        "w_n": _help(
+            "新组件奖励",
+            "提升落在噪声带内时，候选尝试此前未用过的编辑组件所加的分数；填非负数。",
+            "调大更鼓励换一种组件尝试，可能增加探索但未必提高分数。",
+            "设为 0.5 且试了新组件时，综合评分加 0.5。"),
+        "components": _help(
+            "可编辑组件",
+            "允许候选改写的组件名称列表，需为非空且不重复的字符串。",
+            "缩小列表会限制可改范围；扩大列表让 Agent 尝试更多组件。",
+            "默认包含 prompt、control_flow、config、skill 等。"),
+        "structural_components": _help(
+            "结构性组件",
+            "components 中视为结构改动的子集；必须是 components 的子集。",
+            "这个子集用于区分结构性尝试与普通组件编辑，不能包含列表外的名称。",
+            "默认包含 client_tool、skill、memory、subagent。"),
+        "seed": _help(
+            "随机种子记录值",
+            "随实验保存的整数种子。",
+            "当前 RRSI 的提议由 Agent 执行，筛查与接受步骤不使用该值；改它不会改变选择结果。",
+            "默认 0。"),
+    },
+    description="退火编辑预算 + 证据化信用分配 + 泄漏筛查 + 噪声带与成本约束的选择；只读训练集。",
+    state_schema=RRSI_STATE_SCHEMA,
+    restore=RrsiLoop.from_dict,
+)
+
 LOO_LOOP = LoopSpec(
     id="loo",
     version="v2",
@@ -356,7 +498,8 @@ BASELINE_LOOP = LoopSpec(
 # B/C 是待办，不阻塞 A；新循环在模块顶部加一行指向本节。
 LOOPS: Dict[str, LoopSpec] = {
     spec.id: spec.validate()
-    for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP, REAPO_LOOP)
+    for spec in (GEPA_LOOP, LOO_LOOP, BASELINE_LOOP, SKILLOPT_LOOP, REAPO_LOOP,
+                 RRSI_LOOP)
 }
 
 

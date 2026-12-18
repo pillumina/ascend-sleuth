@@ -1,0 +1,27 @@
+id: rrsi-default
+version: 1
+loop: rrsi
+description: 正则化自我改进：退火编辑预算、证据化信用分配、泄漏筛查、噪声带与成本约束的选择。
+use_when: 有一组训练样本，担心改动只拟合训练集；样本数至少 3，且每轮能跑 2 个候选。
+roles:
+  train: train                 # 循环只读 train，训练集同时用于提案反馈与选择
+params:
+  rounds: 4                    # 演化轮数 T；编辑预算按 t/T 退火，不透支就别调大
+  candidates: 2                # 每轮候选数 m；每多一个多花「样本数」次目标执行
+  b_min: 1                     # 末轮一个候选可含的原子编辑上限；1 最易归因
+  b_max: 3                     # 首轮上限；比 b_min 大的部分只在前几轮出现
+  stall_window: 3              # 停滞判定窗口 w；连续 w 轮涨幅不超 δ 视为停滞
+  prune_window: 4              # 组件产出窗口 n_prune；窗口内没有正涨幅的组件进删除清单
+  exploration_slots: 1         # 停滞时保留给未试过组件的槽数 m_draft
+  noise_band: 0.1              # noise_trials=1 时直接用的噪声带宽 δ
+  noise_trials: 2              # 重复评 seed 的次数 k；≥2 时 δ 由重复测量算出
+  noise_z: 2.0                 # δ = noise_z × 重复测量的标准差 × √2
+  beta0: 0.10                  # 没有可测涨幅时允许的 token 增长比例
+  beta1: 40.0                  # 分数每涨 0.01 允许的额外 token 比例
+  w_s: 100.0                   # 噪声带内的分数权重；0 表示带宽内分数不给分
+  w_c: 15.0                    # 噪声带内的成本权重
+  w_n: 0.5                     # 噪声带内首次触达结构性组件的权重
+budget:
+  target_runs: 40              # 目标执行次数；seed 的 k 次重复也计入
+  worker_calls: 24             # 提案与筛查调用次数；每轮 m 次提案 + m 次筛查
+source: scripts/evolve/loops/rrsi.py（上游 arXiv:2609.24972，google-research/rrsi@be50316）

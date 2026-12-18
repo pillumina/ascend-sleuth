@@ -96,11 +96,14 @@ class PrepTest(unittest.TestCase):
         data = prep.action_bootstrap(self.root, self.base)
         self.assertTrue(data["ok"])
         self.assertEqual([item["id"] for item in data["loops"]],
-                         ["baseline", "gepa", "loo", "reapo", "skillopt"])
+                         ["baseline", "gepa", "loo", "reapo", "rrsi", "skillopt"])
         for loop in data["loops"]:
             self.assertEqual(loop["paramHelp"], prep.get_loop(loop["id"]).param_help)
+            self.assertEqual(loop["fixedRoles"],
+                             list(prep.get_loop(loop["id"]).fixed_roles))
         self.assertIn("gepa-default", [item["id"] for item in data["recipes"]])
         self.assertIn("reapo-default", [item["id"] for item in data["recipes"]])
+        self.assertIn("rrsi-default", [item["id"] for item in data["recipes"]])
         self.assertEqual(data["proposalPolicies"][0]["id"], "alphaevolve")
         self.assertIn("skill", [item["id"] for item in data["targets"]])
         self.assertIn("diagnose.routing_hints",

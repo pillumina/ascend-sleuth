@@ -15,12 +15,16 @@ from evolve.recipes import RecipeError, get_recipe, load_recipes  # noqa: E402
 class RecipeLoadTest(unittest.TestCase):
     def test_shipped_recipes_load(self):
         recipes = load_recipes(ROOT)
-        self.assertEqual(sorted(recipes), ["control", "gepa-default", "reapo-default", "skillopt-fast"])
+        self.assertEqual(sorted(recipes), ["control", "gepa-default", "reapo-default",
+                                           "rrsi-default", "skillopt-fast"])
         self.assertEqual(recipes["control"].loop, "baseline")
         self.assertEqual(recipes["gepa-default"].loop, "gepa")
         self.assertEqual(recipes["skillopt-fast"].loop, "skillopt")
         self.assertEqual(recipes["skillopt-fast"].params["epochs"], 2)
         self.assertEqual(recipes["skillopt-fast"].budget["target_runs"], 30)
+        self.assertEqual(recipes["rrsi-default"].loop, "rrsi")
+        self.assertEqual(recipes["rrsi-default"].params["noise_trials"], 2)
+        self.assertEqual(recipes["rrsi-default"].budget["target_runs"], 40)
         self.assertEqual(get_recipe("skillopt-fast", ROOT).id, "skillopt-fast")
 
     def test_guide_lists_every_recipe(self):

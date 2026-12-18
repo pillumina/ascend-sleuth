@@ -17,6 +17,7 @@ from evolve.loops.baseline import BaselineLoop  # noqa: E402
 from evolve.loops.gepa import GepaSession  # noqa: E402
 from evolve.loops.loo import AuditUnit, LooAudit  # noqa: E402
 from evolve.loops.proposal import ProposalLoop  # noqa: E402
+from evolve.loops.rrsi import RrsiLoop, edit_budget  # noqa: E402
 from evolve.loops.skillopt import SkillOptLoop  # noqa: E402
 from evolve.proposal_engine import (GepaPolicy, ProposalArchive,  # noqa: E402
                                     ProposalEngine)
@@ -203,6 +204,7 @@ class RegistryTest(unittest.TestCase):
     def test_all_registered_loops_validate(self):
         self.assertIn("gepa", loop_ids())
         self.assertIn("skillopt", loop_ids())
+        self.assertIn("rrsi", loop_ids())
         for loop_id in loop_ids():
             get_loop(loop_id).validate()
         with self.assertRaises(LoopError):
@@ -254,6 +256,12 @@ class RegistryTest(unittest.TestCase):
         skillopt = SkillOptLoop("seed", ["s1"], ["d1"], epochs=1, batch_size=1)
         restored = restore_loop("skillopt", skillopt.to_dict())
         self.assertEqual(restored.result()["best_id"], "seed")
+
+        rrsi = RrsiLoop("seed", ["s1", "s2"], rounds=1, candidates=1,
+                        noise_trials=1, noise_band=0.0)
+        rrsi.apply(rrsi.next_action(), {"score": 0.5})
+        restored = restore_loop("rrsi", rrsi.to_dict())
+        self.assertEqual(restored.budget.spent("target_runs"), 1)
 
 
 class ConformanceTest(unittest.TestCase):
@@ -314,6 +322,101 @@ class ConformanceTest(unittest.TestCase):
         deep = [item for item in loop.evaluated if item[1] == "s2"]
         self.assertEqual(deep, [("c0", "s2"), ("c1", "s2")])
         self.assertEqual(loop.result()["survivors"], ["c0", "c1"])
+
+
+class RrsiTest(unittest.TestCase):
+    """RRSI 循环的确定性走查：加深预算、筛查、噪声带与成本规则各拦一次。"""
+
+    def _loop(self, **options):
+        values = dict(rounds=2, candidates=1, noise_trials=1, noise_band=0.0,
+                      b_min=1, b_max=2)
+        values.update(options)
+        return RrsiLoop("seed text", ["s1", "s2"], **values)
+
+    def _drive(self, loop, score_of, screen=None, tokens_of=None):
+        for _ in range(200):
+            action = loop.next_action()
+            kind = action["kind"]
+            if kind == "stop":
+                return action
+            if kind == "evaluate":
+                tokens = (tokens_of or (lambda cid: 100))(action["candidate_id"])
+                result = {"score": score_of(action["candidate_id"], action["sample_id"]),
+                          "tokens": tokens}
+            elif kind == "propose":
+                result = {"text": f"text {action['candidate_id']}",
+                          "edits": [{"component": "prompt", "hypothesis": "只改提示词"}]}
+            elif kind == "screen":
+                result = screen(action) if screen else {"ok": True, "reason": ""}
+            else:
+                raise AssertionError(f"unexpected action {kind!r}")
+            loop.apply(action, result)
+        raise AssertionError("loop did not stop")
+
+    def test_edit_budget_anneals_to_one(self):
+        schedule = [edit_budget(t, 4, 1, 4) for t in range(5)]
+        self.assertEqual(schedule[0], 4)
+        self.assertEqual(schedule[-1], 1)
+        self.assertEqual(schedule, sorted(schedule, reverse=True))
+        self.assertEqual(edit_budget(0, 4, 1, 1), 1)
+        self.assertEqual(edit_budget(9, 0, 2, 5), 5)
+
+    def test_round_accepts_gain_above_floor(self):
+        loop = self._loop()
+        action = self._drive(
+            loop, lambda cid, sid: 0.4 if cid == "seed" else 0.7)
+        self.assertEqual(action["reason"], "complete")
+        # 第二轮候选与现任同分：落在噪声带内，分数不给分，也没有新组件，故不采纳。
+        self.assertEqual(loop.result()["accepted_rounds"], 1)
+        self.assertEqual(loop.result()["best_id"], "t0c0")
+        self.assertEqual(loop.budget.spent("target_runs"), 2 + 2 * 1 * 2)
+
+    def test_cost_rule_blocks_expensive_gain(self):
+        loop = self._loop(beta0=0.0, beta1=0.0)
+        action = self._drive(loop, lambda cid, sid: 0.4 if cid == "seed" else 0.8,
+                             tokens_of=lambda cid: 100 if cid == "seed" else 500)
+        self.assertEqual(action["reason"], "complete")
+        self.assertEqual(loop.result()["best_id"], "seed")
+        self.assertTrue(any("cost change" in row["reason"] for row in loop.candidate_records))
+
+    def test_cheap_gain_is_accepted(self):
+        loop = self._loop()
+        self._drive(loop, lambda cid, sid: 0.4 if cid == "seed" else 0.8,
+                    tokens_of=lambda cid: 100 if cid == "seed" else 130)
+        self.assertEqual(loop.result()["best_id"], "t0c0")
+
+    def test_screen_rejection_skips_evaluation(self):
+        loop = self._loop()
+        action = self._drive(
+            loop, lambda cid, sid: 0.4 if cid == "seed" else 0.9,
+            screen=lambda item: {"ok": False, "reason": "写入了训练样本名"})
+        self.assertEqual(action["reason"], "complete")
+        self.assertEqual(loop.result()["best_id"], "seed")
+        self.assertEqual(loop.result()["screened_out"], 2)
+        self.assertEqual(loop.budget.spent("target_runs"), 2)
+        self.assertEqual(loop.budget.spent("worker_calls"), 4)
+
+    def test_propose_respects_edit_budget_and_component_vocabulary(self):
+        loop = self._loop(b_min=1, b_max=1)
+        loop.apply(loop.next_action(), {"score": 0.4})
+        loop.apply(loop.next_action(), {"score": 0.4})
+        action = loop.next_action()
+        self.assertEqual(action["kind"], "propose")
+        self.assertEqual(action["max_edits"], 1)
+        with self.assertRaises(LoopError):
+            loop.apply(action, {"text": "x", "edits": [
+                {"component": "prompt"}, {"component": "prompt"}]})
+        with self.assertRaises(LoopError):
+            loop.apply(action, {"text": "x", "edits": [{"component": "nope"}]})
+        loop.apply(action, {"text": "x", "edits": [{"component": "prompt"}]})
+        self.assertEqual(loop.round_candidates[0]["id"], "t0c0")
+
+    def test_restore_keeps_pending_seed(self):
+        loop = self._loop()
+        loop.apply(loop.next_action(), {"score": 0.5})
+        restored = restore_loop("rrsi", loop.to_dict())
+        self.assertEqual(restored.budget.spent("target_runs"), 1)
+        self.assertEqual(restored.next_action()["kind"], "evaluate")
 
 
 if __name__ == "__main__":

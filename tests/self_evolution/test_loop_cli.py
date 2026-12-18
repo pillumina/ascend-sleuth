@@ -33,13 +33,16 @@ class LoopCliTest(unittest.TestCase):
         result = run_cli("loop", "list", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         ids = [item["id"] for item in json.loads(result.stdout)]
-        self.assertEqual(ids, ["baseline", "gepa", "loo", "reapo", "skillopt"])
+        self.assertEqual(ids, ["baseline", "gepa", "loo", "reapo", "rrsi", "skillopt"])
         show = run_cli("loop", "show", "--loop", "skillopt")
         self.assertEqual(show.returncode, 0, show.stderr)
         data = json.loads(show.stdout)
         self.assertEqual(data["required_roles"], ["train", "dev"])
         self.assertIn("merge", [item["kind"] for item in data["actions"]])
         self.assertEqual(data["params"]["epochs"], 3)
+        rrsi = json.loads(run_cli("loop", "show", "--loop", "rrsi").stdout)
+        self.assertEqual(rrsi["required_roles"], ["train"])
+        self.assertIn("screen", [item["kind"] for item in rrsi["actions"]])
 
     def _policy_with_loop_defaults(self):
         return self.write("policy.yaml", (

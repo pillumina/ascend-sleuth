@@ -9,6 +9,7 @@
 | `control` | baseline | 先拿基线读数，或核对样本与 judge 能否跑通 | `eval` | 4 次目标执行 |
 | `gepa-default` | GEPA | 只有一组评估样本，先跑候选池搜索 | `eval` | 12 次目标执行 |
 | `reapo-default` | ReAPO | 由优化代理分析训练反馈、编辑和回退 | `train` | 12 次目标执行、24 次优化模型调用 |
+| `rrsi-default` | RRSI | 有训练样本，担心改动只拟合训练集 | `train` | 40 次目标执行、24 次 worker 调用 |
 | `skillopt-fast` | SkillOpt 快更新 | 有 train/dev 划分，目标是稳定小步提升 | `train` 与 `dev` | 30 次目标执行、12 次 worker 调用 |
 
 recipe 只管搜索循环与参数。六点节点组合仍由 `config/rsi/pipelines.yaml` 的预设决定，两者不互相替代。
@@ -174,3 +175,40 @@ python scripts/evolve.py experiment arms result --state $Arms
 [ReAPO 论文](https://arxiv.org/html/2611.36061v1)的第 3 节、算法 1 和附录 B、H、I、J、L 描述了 ReAct 工具交互、单路径、训练集选择和回退。Sleuth 保留这些要素，使用现有动作协议和评分器。运行时固定先评初始版本，且只允许编辑一个声明的文本区域。训练样本按全量评估，验证复评单列，测试与回归沿用现有验收流程。
 
 论文记录了单路径丢失互补行为和放大早期错误的情况。回退可以恢复旧文本，无法合并多个版本的长处。本文的 GEPA 指 Sleuth 的逐样本 Pareto 支配实现。论文比较的是上游 GEPA 的验证集前沿与抽样实现，不能从这份配置直接复现论文结果。
+
+## 7 运行 RRSI
+
+RRSI（Regularized Recursive Self-Improvement of Agent Harnesses，代理外壳的正则化递归自我改进）按论文算法 1 与算法 2 组织一轮搜索。一轮的顺序是提出候选、筛查泄漏、逐样本评估、按门限选择。
+
+### 来源
+
+| 项 | 值 |
+|---|---|
+| 论文 | [arXiv:2609.24972](https://arxiv.org/abs/2609.24972)，算法 1、算法 2、附录 D 与 E.1 |
+| 参考实现 | https://github.com/google-research/rrsi，固定 commit `be50316e1db05914068a973f322770ef08ed7ba1` |
+| 许可证 | Apache-2.0 |
+| 本仓实现 | [scripts/evolve/loops/rrsi.py](../../scripts/evolve/loops/rrsi.py) |
+
+退火预算用论文式 (4)，与参考实现 `rrsi/schedule.py` 的 `edit_budget` 同一公式。选择规则按论文算法 2 与 `rrsi/selection.py`：噪声带下限、成本允许量、带内加权三项都要过。默认超参取参考实现 `rrsi/config.py`（β0 0.10、β1 40、w_s 100、w_c 15、w_n 0.5、z 2.0）；论文表 5 的 δ 与 β1 按各自基准校准，不能直接照搬。论文与实现冲突时以实现为准。
+
+### 预算与用量
+
+- `budget.target_runs` 计 seed 的重复评估次数与「候选数 × 样本数」，每轮按整组预留，剩余额度不够一轮就停。
+- `budget.worker_calls` 计提案与筛查，每轮为候选数的两倍。
+- `evaluate` 回写 `tokens` 后，循环把它当成本读数算 ΔC；不上报时 ΔC 按 0 计，成本规则只看分数。
+- 停因：`complete`（跑满 `rounds`）、`target_runs_budget`、`worker_calls_budget`、`tokens_budget`。
+
+### 角色限制
+
+循环只读 `train`，并把它固定在 `train`：同一组样本既供提案反馈又供选择，这是论文 evolve set 的用法。测试与回归样本不进循环；候选冻结后仍按现有验收流程复评。
+
+### 与论文的偏差
+
+- 候选每个样本评一次；重复评估只用于 seed 校准 δ，不用于候选。
+- δ 由重复评 seed 的标准差乘 √2 得出；`noise_trials` 为 1 时退回 `noise_band` 参数，论文用 bootstrap。
+- 现任分数沿用上一次选择的读数，不每轮重跑。
+- 泄漏筛查是 `screen` 动作，由 judge 读候选改动判断；筛查不过直接丢弃，没有「退回提案修改」的修复轮。
+- 编辑组件由提案声明，必须落在 `components` 词表内。参考实现会从 diff 文本反推组件，本仓不反推。
+- 探索槽是给提案的指令；循环记录候选是否命中未试过的组件，不据此拒绝候选。
+- 论文的按域检查 `DomainGuard` 未实现；准入只由噪声带下限与成本规则决定。
+
