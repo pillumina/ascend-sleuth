@@ -505,7 +505,6 @@
           'data-version': PLUGIN_VERSION,
           role: 'region',
           'aria-label': tr('region'),
-          title: tr('region') + ' v' + PLUGIN_VERSION,
         }
 
         function renderHandle(title, meta, pending, kbTag, kbTagLabel) {
@@ -779,12 +778,12 @@
             h('span', { className: 'scp-dock-report-text', title: reportStatusChip.title || reportStatusChip.text }, reportStatusChip.text),
             h('span', { className: 'scp-spacer' }),
             canOpen ? h('button', {
-              type: 'button', className: 'scp-btn scp-dock-report-open',
+              type: 'button', className: 'scp-dock-report-open',
               title: reportOpenTitle || undefined,
               onClick: openThisReport,
             }, tr('report.open')) : null,
             canRetry ? h('button', {
-              type: 'button', className: 'scp-btn scp-dock-report-open',
+              type: 'button', className: 'scp-dock-report-open',
               disabled: reportBusy,
               onClick: retryThisReport,
             }, reportBusy ? tr('report.retrying') : tr('report.retry')) : null)

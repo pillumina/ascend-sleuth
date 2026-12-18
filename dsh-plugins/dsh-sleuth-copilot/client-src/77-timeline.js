@@ -318,7 +318,12 @@
 
       const side = row
         ? h('div', { className: 'scp-pal-side', style: { '--scp-tone': TONE_VAR[toneOf(row)] || TONE_VAR.brand } },
-            h('div', { className: 'scp-pal-titlecase', title: caseTitle(row) }, caseTitle(row)),
+            h('div', { className: 'scp-detail-head' },
+              h('div', { className: 'scp-pal-titlecase', title: caseTitle(row) }, caseTitle(row)),
+              extra.hasReport ? h('button', {
+                type: 'button', className: 'scp-detail-report',
+                onClick: () => viewReport(row),
+              }, tr('action.viewReport')) : null),
             h('div', { className: 'scp-identity' },
               h('span', { className: 'scp-badge' }, statusMeta(data.vocab, row.status).label),
               identityChips(row).slice(0, 3).map((chip) => h('span', {

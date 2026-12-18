@@ -209,6 +209,11 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
    正文层级，只让错误码、路径、函数调用走等宽字，靠字符宽度差异而不是字重区分。 */
 .scp-identity{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;}
 .scp-pal-titlecase{display:block;margin:0 0 var(--scp-sp-2);font-size:var(--scp-fs-row);font-weight:var(--scp-fw-semi);line-height:var(--scp-lh-base);color:var(--scp-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.scp-detail-head{display:flex;align-items:flex-start;gap:8px;min-width:0;margin:0 0 var(--scp-sp-2);}
+.scp-detail-head .scp-pal-titlecase{flex:1 1 auto;min-width:0;margin:0;}
+.scp-detail-report{flex:none;appearance:none;border:0;background:var(--scp-accent-soft);color:var(--scp-accent);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-semi);padding:2px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;}
+.scp-detail-report:hover{background:color-mix(in srgb,var(--scp-accent) 16%,transparent);}
+.scp-detail-report:focus-visible{outline:2px solid var(--scp-accent);outline-offset:2px;}
 .scp-identity .scp-badge,.scp-identity .scp-chip{height:20px;padding:0 8px;border-radius:5px;font-size:var(--scp-fs-meta);line-height:1;}
 .scp-identity-meta{margin-left:auto;flex:none;font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);font-variant-numeric:tabular-nums;color:var(--scp-muted);white-space:nowrap;}
 .scp-lede{margin:var(--scp-sp-3) 0 0;font-size:var(--scp-fs-row);font-weight:var(--scp-fw-regular);line-height:var(--scp-lh-prose);color:var(--scp-text);overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
@@ -528,18 +533,17 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
 .scp-receipt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px var(--scp-sp-5);border-bottom:1px solid var(--scp-border);background:var(--scp-surface-2);font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);color:var(--scp-muted);flex:none;}
 .scp-receipt-strong{color:var(--scp-text);font-weight:var(--scp-fw-medium);}
 .scp-receipt .scp-btn{height:22px;padding:0 8px;font-size:var(--scp-fs-meta);}
-/* 状态条里的报告行：单独占一行，和沉淀草稿行同构，右侧动作按钮用 accent 底让它先被看见。 */
-.scp-dock-report{display:flex;align-items:center;gap:7px;min-width:0;margin-top:6px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--scp-accent) 24%,var(--scp-border));border-radius:8px;background:var(--scp-accent-soft);font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);}
-.scp-dock-report:hover{border-color:color-mix(in srgb,var(--scp-accent) 48%,var(--scp-border));}
-.scp-dock-report[data-tone="warn"]{border-color:color-mix(in srgb,var(--scp-warn) 28%,var(--scp-border));background:var(--scp-warn-soft);}
-.scp-dock-report[data-tone="error"]{border-color:color-mix(in srgb,var(--scp-bad) 28%,var(--scp-border));background:var(--scp-bad-soft);}
-.scp-dock-report-icon{flex:none;display:inline-flex;align-items:center;color:var(--scp-accent);}
+/* 状态条里的报告行：和沉淀草稿行同构的一行内联文字，不做通栏卡片；右侧按钮用轻底色，悬停不改文字颜色。 */
+.scp-dock-report{display:flex;align-items:center;gap:6px;min-width:0;margin-top:1px;padding:5px 2px 0;border-top:1px solid var(--scp-border);font-size:var(--scp-fs-meta);line-height:var(--scp-lh-base);}
+.scp-dock-report-icon{flex:none;display:inline-flex;align-items:center;color:var(--scp-muted);}
 .scp-dock-report[data-tone="warn"] .scp-dock-report-icon{color:var(--scp-warn);}
 .scp-dock-report[data-tone="error"] .scp-dock-report-icon{color:var(--scp-bad);}
-.scp-dock-report-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scp-text);font-weight:var(--scp-fw-medium);}
+.scp-dock-report-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scp-muted);}
+.scp-dock-report[data-tone="warn"] .scp-dock-report-text{color:var(--scp-warn);}
+.scp-dock-report[data-tone="error"] .scp-dock-report-text{color:var(--scp-bad);}
 .scp-dock-report-spin{flex:none;width:10px;height:10px;border-radius:50%;border:2px solid color-mix(in srgb,var(--scp-accent) 30%,transparent);border-top-color:var(--scp-accent);animation:scp-rot .9s linear infinite;}
-.scp-dock-report-open{flex:none;appearance:none;border:0;background:var(--scp-accent);color:var(--scp-on-accent);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-semi);padding:3px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;}
-.scp-dock-report-open:hover:not(:disabled){filter:brightness(1.05);}
+.scp-dock-report-open{flex:none;appearance:none;border:0;background:var(--scp-accent-soft);color:var(--scp-accent);font:inherit;font-size:var(--scp-fs-cap);font-weight:var(--scp-fw-semi);padding:2px 7px;border-radius:6px;cursor:pointer;white-space:nowrap;}
+.scp-dock-report-open:hover:not(:disabled){background:color-mix(in srgb,var(--scp-accent) 16%,transparent);color:var(--scp-accent);}
 .scp-dock-report-open:focus-visible{outline:2px solid var(--scp-accent);outline-offset:2px;}
 .scp-dock-report-open:disabled{opacity:.55;cursor:default;}
 @keyframes scp-rot{to{transform:rotate(360deg)}}
