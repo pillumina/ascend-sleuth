@@ -57,6 +57,8 @@ class ExperimentSession:
         self.paused = False
         self.approved_action: Optional[str] = None
         self.approvals: List[Dict[str, str]] = []
+        # 顺序链的初始版本来源：记录上一臂的最优候选，供监控展示继承关系。
+        self.arm_seed_sources: Dict[str, Dict[str, Any]] = {}
 
     # -- 状态推进 -------------------------------------------------------
     def next_action(self) -> Dict[str, Any]:
@@ -169,6 +171,12 @@ class ExperimentSession:
                 raise ExperimentError(
                     f"sequential arm {arm.name!r} has no previous snapshot to seed"
                 )
+            self.arm_seed_sources[arm.name] = {
+                "sourceArm": str(previous.get("arm") or ""),
+                "sourceCandidateId": str(previous.get("best_id") or ""),
+                "sourceRunId": str(previous.get("run_id") or ""),
+                "textDigest": sha256_text(seed_text),
+            }
         spec = get_loop(arm.loop)
         cfg: Dict[str, Any] = dict(arm.params)
         cfg.update({
@@ -305,6 +313,8 @@ class ExperimentSession:
             "paused": self.paused,
             "approved_action": self.approved_action,
             "approvals": list(self.approvals),
+            "arm_seed_sources": {key: dict(value)
+                                 for key, value in self.arm_seed_sources.items()},
         }
 
     @classmethod
@@ -344,6 +354,12 @@ class ExperimentSession:
         if not isinstance(approvals, list) or any(not isinstance(row, dict) for row in approvals):
             raise ExperimentError("experiment approvals must be a list of objects")
         session.approvals = list(approvals)
+        sources = data.get("arm_seed_sources") or {}
+        if not isinstance(sources, dict) or any(
+                not isinstance(value, dict) for value in sources.values()):
+            raise ExperimentError("experiment arm_seed_sources must be an object of objects")
+        session.arm_seed_sources = {str(key): dict(value)
+                                    for key, value in sources.items()}
         for name in ("dataset", "config_snapshot", "record_source", "prep"):
             value = data.get(name)
             if value is not None and not isinstance(value, dict):

@@ -344,24 +344,36 @@ async function main() {
   if (process.argv.includes('--debug')) {
     process.stdout.write('DEBUG explore text: ' + textOf(tree).slice(0, 1200) + '\n')
   }
-  for (const label of ['实验', '提案与交付', '分析', '资源']) {
+  for (const label of ['实验', '实验监控', '提案与交付', '分析', '资源']) {
     check(textOf(tree).indexOf(label) >= 0, '顶部有 ' + label)
   }
-  check(textOf(tree).indexOf('实验运行') >= 0, '实验首页显示运行概览')
   check(textOf(tree).indexOf('新建探索实验') >= 0, '实验首页有新建探索入口')
+  check(textOf(tree).indexOf('实验监控') >= 0, '实验首页有独立监控入口')
+  const monitorTab = findButton(tree, '实验监控')
+  check(click(monitorTab), '切到实验监控')
+  tree = await draw(8)
+  check(textOf(tree).indexOf('Candidate Tree') >= 0, '实验监控显示候选树')
+  check(textOf(tree).indexOf('seed') >= 0 && textOf(tree).indexOf('c1') >= 0,
+    '候选树列出初始版本与派生候选')
+  check(textOf(tree).indexOf('评估完成') >= 0, '实验监控显示逐次执行事件')
+  check(textOf(tree).indexOf('运行中') >= 0, '实验监控显示运行状态')
+  const backExperiments = findButton(tree, '实验')
+  check(click(backExperiments), '从实验监控回到实验')
+  tree = await draw()
   let exploreNav = findButton(tree, '新建与探索')
   check(click(exploreNav), '切到新建与探索')
   tree = await draw()
 
   section('探索实验：首次加载后直接生成')
-  const exploreRegion = findInput(tree, (node) => node.type === 'select'
-    && node.props['aria-label'] === '修改范围')
+  const exploreRegion = findInput(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox'
+    && node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
   const exploreAlgorithm = findInput(tree, (node) => node.type === 'select'
     && node.props['aria-label'] === '算法')
   check(Boolean(exploreRegion), '首屏有修改范围')
   check(Boolean(exploreAlgorithm) && exploreAlgorithm.props.value === 'recipe:gepa-default',
     '异步加载配置后采用默认搜索配方')
-  if (exploreRegion) setValue(exploreRegion, 'diagnose.routing_hints')
+  if (exploreRegion) setChecked(exploreRegion, true)
   tree = await draw()
   const exploreSample = findInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 ' + testSample.id)
@@ -450,11 +462,13 @@ async function main() {
   check(suggestionButtons.length >= 2, '两条归因建议各有探索入口')
   click(suggestionButtons[1])
   tree = await draw()
-  const suggestedRegion = findInput(tree, node => node.props['aria-label'] === '修改范围')
+  const suggestedRegion = findInput(tree, node => node.type === 'input'
+    && node.props.type === 'checkbox'
+    && node.props['aria-label'] === '选择修改范围 diagnose.verification_checklist')
   const suggestedTarget = findInput(tree, node => node.props['aria-label'] === '优化对象')
   const suggestedSeed = findInput(tree, node => node.props['aria-label'] === '初始版本')
   check(Boolean(suggestedTarget) && suggestedTarget.props.value === 'skill', '归因建议带入目标')
-  check(Boolean(suggestedRegion) && suggestedRegion.props.value === 'diagnose.verification_checklist',
+  check(Boolean(suggestedRegion) && suggestedRegion.props.checked === true,
     '归因建议带入对应修改范围')
   check(Boolean(suggestedSeed) && String(suggestedSeed.props.value).includes('路由提示与追问顺序'),
     '归因建议读取对应初始版本')

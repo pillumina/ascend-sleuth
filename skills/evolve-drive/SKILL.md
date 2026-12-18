@@ -125,6 +125,17 @@ python3 scripts/evolve.py experiment arms result --state "$STATE"
 
 `primary_arm` 在运行前声明，不在测试集上选。组间均分差只作读数；合入前把主组候选生成提案，走 `experiment flow` 或 pilot 的配对门出 `Conclusion`。多组都在同一测试集上比较会累积假接受，不能用 `result` 的均分替代配对结论。
 
+## 持续推进与停止
+
+半自动运行由实验台创建会话并提交指令。进入会话后按 `experiment arms next → 执行动作 → apply → next` 循环推进：
+
+- 每次取动作前重新读取状态；动作完成后立即 `apply`，再取下一动作。
+- 不因已经生成一个候选、完成一次评估或拿到一份局部结果就结束会话。
+- 返回 `paused` 时停止调用并等待用户在实验台恢复；返回 `waiting_approval` 时说明待执行动作并等待批准，批准后重新调用 `next`。不要把待执行动作当作已完成。
+- 只有 `next` 明确返回 `stop`、预算耗尽、时间上限、目标分数、用户停止或执行失败时结束；结束时调用 `arms result` 登记结果。
+- 算法自身返回的停止原因（`population`、`perfect_score`、`no_unreflected_pareto`、`worker_calls_budget`、`tokens_budget`、`budget`）都是合法终止，不要为了消耗剩余预算自动重启同一个算法。
+- 报告里把实验级停止原因与算法终止原因分开写；`unknown` 或缺失的用量不能当成 0。
+
 ## 旧命令组
 
 `gepa` 与 `loo` 两个命令组保留兼容，读旧格式状态文件，协议与上面相同。新实验使用 `loop` 与 `experiment arms`；旧命令组不再新增能力。

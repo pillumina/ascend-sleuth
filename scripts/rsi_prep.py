@@ -22,6 +22,7 @@
   preps                           列出本地执行包（含策略包与损坏包）
   prep-load   {id}                读取执行包并还原成草稿
   runs                            扫描执行包的运行登记，列出进行中的搜索
+  run-monitor {prepId,runId,cursor} 读取一次运行的候选树、预算与增量事件
   traces / attribute / attributions / attribution-task / attribution-import  归因目录、任务与导入
   proposal-task / proposal-tasks / proposal-import                 提案生成任务、列表与导入
   proposal-compare               比较同一提案的两个记录版本
@@ -1969,6 +1970,483 @@ def _run_row(checkout: Path, bundle: Path, run: Dict[str, Any]) -> Dict[str, Any
     return row
 
 
+def _file_updated_at(path: Path) -> Optional[str]:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).replace(
+            microsecond=0).isoformat()
+    except OSError:
+        return None
+
+
+def _read_decisions_cursor(path: Optional[Path]) -> Dict[str, Any]:
+    """Tolerant JSONL reader with a stable 1-based line cursor.
+
+    The writer appends one line per record.  An incomplete trailing line (no
+    newline yet, or a value that does not parse) is not consumed: the next
+    poll sees it again once the writer finishes.  Cursor = the highest line
+    number consumed, not the number of valid records.
+    """
+    result: Dict[str, Any] = {
+        "records": [], "next": 0, "incomplete": False, "skipped": 0, "error": None,
+    }
+    if path is None:
+        return result
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        result["error"] = str(exc)
+        return result
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        text = raw.decode("utf-8", errors="replace")
+        result["error"] = f"决策记录含有非 UTF-8 字节：{exc}"
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        result["incomplete"] = True
+        complete = lines[:-1]
+    else:
+        complete = lines
+    last_seq = 0
+    for index, line in enumerate(complete, start=1):
+        last_seq = index
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            record = json.loads(stripped)
+        except json.JSONDecodeError:
+            result["skipped"] += 1
+            continue
+        if not isinstance(record, dict):
+            result["skipped"] += 1
+            continue
+        result["records"].append({"seq": index, "record": record})
+    result["next"] = last_seq
+    return result
+
+
+def _monitor_arm_from_event(record: Dict[str, Any], experiment_id: str) -> str:
+    arm = str(record.get("arm") or "")
+    if arm:
+        return arm
+    run = str(record.get("run") or "")
+    prefix = experiment_id + "/" if experiment_id else ""
+    if prefix and run.startswith(prefix):
+        return run[len(prefix):]
+    return ""
+
+
+def _event_parent_ids(value: Any) -> List[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item)]
+    if value is None:
+        return []
+    text = str(value)
+    return [text] if text else []
+
+
+def _monitor_event(entry: Dict[str, Any], experiment_id: str) -> Dict[str, Any]:
+    seq = int(entry.get("seq") or 0)
+    record = entry.get("record") or {}
+    kind = str(record.get("kind") or "")
+    event: Dict[str, Any] = {
+        "seq": seq,
+        "at": record.get("at") or None,
+        "kind": kind,
+        "arm": _monitor_arm_from_event(record, experiment_id) or None,
+        "candidateId": str(record.get("candidate") or record.get("candidate_id")
+                           or record.get("candidateId") or "") or None,
+        "parentIds": _event_parent_ids(record.get("parent") or record.get("parent_ids")
+                                       or record.get("parentIds")),
+        "sampleId": str(record.get("sample_id") or record.get("sampleId") or "") or None,
+        "score": record.get("score"),
+        "tokens": record.get("tokens"),
+        "reason": clip(record.get("reason") or "", 1000),
+        "loop": str(record.get("loop") or "") or None,
+        "runId": str(record.get("run") or "") or None,
+        "actionKind": str(record.get("action_kind") or kind) or None,
+    }
+    for key in ("feedback", "usage", "action_id", "evaluation_id", "control"):
+        if key in record:
+            value = record[key]
+            event[key] = value if key in ("usage", "control") else clip(value, 1000)
+    return event
+
+
+def _monitor_evaluations(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    seen: set = set()
+    for event in events:
+        if event.get("kind") != "evaluate":
+            continue
+        arm = str(event.get("arm") or "")
+        candidate = str(event.get("candidateId") or "")
+        sample = str(event.get("sampleId") or "")
+        if not sample:
+            continue
+        key = (arm, candidate, sample)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "evaluationId": f"{arm or '-'}:{candidate or '-'}:{sample}",
+            "source": "decision_log",
+            "at": event.get("at"),
+            "arm": arm or None,
+            "candidateId": candidate or None,
+            "sampleId": sample,
+            "score": event.get("score"),
+            "tokens": event.get("tokens"),
+            "seq": event.get("seq"),
+        })
+    return rows
+
+
+def _monitor_fallback_evaluations(candidates: List[Dict[str, Any]],
+                                  existing: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    rows = list(existing)
+    seen = {str(row.get("evaluationId") or "") for row in rows}
+    for candidate in candidates:
+        arm = str(candidate.get("arm") or "")
+        candidate_id = str(candidate.get("candidateId") or "")
+        for sample_id, score in sorted((candidate.get("scores") or {}).items()):
+            key = f"{arm or '-'}:{candidate_id or '-'}:{sample_id}"
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({
+                "evaluationId": key, "source": "candidate_scores", "at": None,
+                "arm": arm or None, "candidateId": candidate_id or None,
+                "sampleId": str(sample_id), "score": score, "tokens": None,
+                "seq": None,
+            })
+    return rows
+
+
+def _monitor_candidates(row: Dict[str, Any], state: Dict[str, Any],
+                        arm_samples: Dict[str, List[str]],
+                        best_by_arm: Dict[str, str],
+                        arm_sources: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    sources = arm_sources if isinstance(arm_sources, dict) else {}
+    for item in row.get("candidates") or []:
+        arm = str(item.get("arm") or "")
+        candidate_id = str(item.get("candidate_id") or "")
+        parent_ids = _event_parent_ids(item.get("parent"))
+        scores = {str(key): value for key, value in (item.get("scores") or {}).items()}
+        samples = arm_samples.get(arm) or []
+        total = len(samples) if samples else None
+        evaluated = len(scores)
+        if evaluated == 0:
+            status = "pending"
+        elif total is not None and evaluated < total:
+            status = "evaluating"
+        else:
+            status = "evaluated"
+        entry = {
+            "arm": arm,
+            "runId": str(item.get("run_id") or ""),
+            "candidateId": candidate_id,
+            "parentIds": parent_ids,
+            "scores": scores,
+            "meanScore": item.get("mean_score"),
+            "evaluated": evaluated,
+            "total": total,
+            "status": status,
+            "isInitial": candidate_id == "seed",
+            "isBest": bool(best_by_arm.get(arm)) and best_by_arm.get(arm) == candidate_id,
+            "textDigest": item.get("text_digest"),
+            "hasText": bool(item.get("text")),
+            "hasDiff": bool(item.get("diff")),
+        }
+        source = sources.get(arm) if candidate_id == "seed" else None
+        if isinstance(source, dict) and source:
+            entry["inheritedFrom"] = {
+                "arm": source.get("sourceArm"),
+                "candidateId": source.get("sourceCandidateId"),
+                "runId": source.get("sourceRunId"),
+                "textDigest": source.get("textDigest"),
+            }
+        rows.append(entry)
+    return rows
+
+
+def _monitor_budget(state: Dict[str, Any]) -> Dict[str, Any]:
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    arms = spec.get("arms") if isinstance(spec.get("arms"), list) else []
+    limits = {"target_runs": 0, "worker_calls": 0, "tokens": 0}
+    worker_known = True
+    token_known = True
+    for arm in arms:
+        if not isinstance(arm, dict):
+            continue
+        budget = arm.get("budget") if isinstance(arm.get("budget"), dict) else {}
+        limits["target_runs"] += int(budget.get("target_runs") or 0)
+        if budget.get("worker_calls") is None:
+            worker_known = False
+        else:
+            limits["worker_calls"] += int(budget.get("worker_calls") or 0)
+        if budget.get("tokens") is None:
+            token_known = False
+        else:
+            limits["tokens"] += int(budget.get("tokens") or 0)
+    used = {"target_runs": 0, "worker_calls": 0, "tokens": 0}
+    tokens_known = True
+    for result in state.get("arm_results") or []:
+        if not isinstance(result, dict):
+            continue
+        budget = result.get("budget") if isinstance(result.get("budget"), dict) else {}
+        values = budget.get("used") if isinstance(budget.get("used"), dict) else {}
+        used["target_runs"] += int(values.get("target_runs") or 0)
+        used["target_runs"] += int(result.get("eval_calls") or 0)
+        used["worker_calls"] += int(values.get("worker_calls") or 0)
+        if "tokens" in values:
+            used["tokens"] += int(values.get("tokens") or 0)
+        else:
+            tokens_known = False
+    active = state.get("loop") if isinstance(state.get("loop"), dict) else {}
+    active_values = ((active.get("state") or {}).get("budget") or {}).get("used") or {}
+    if isinstance(active_values, dict) and active_values:
+        used["target_runs"] += int(active_values.get("target_runs") or 0)
+        used["worker_calls"] += int(active_values.get("worker_calls") or 0)
+        if "tokens" in active_values:
+            used["tokens"] += int(active_values.get("tokens") or 0)
+        else:
+            tokens_known = False
+    eval_loop = state.get("eval_loop") if isinstance(state.get("eval_loop"), dict) else {}
+    eval_values = ((eval_loop.get("state") or {}).get("budget") or {}).get("used") or {}
+    if isinstance(eval_values, dict) and eval_values:
+        used["target_runs"] += int(eval_values.get("target_runs") or 0)
+        used["worker_calls"] += int(eval_values.get("worker_calls") or 0)
+    automation = state.get("automation") if isinstance(state.get("automation"), dict) else {}
+    automation_limits = automation.get("limits") if isinstance(automation.get("limits"), dict) else {}
+    totals = {
+        "target_runs": {"used": used["target_runs"], "limit": limits["target_runs"] or None},
+        "worker_calls": {"used": used["worker_calls"],
+                         "limit": limits["worker_calls"] if worker_known and limits["worker_calls"] else None},
+        "tokens": {"used": used["tokens"] if tokens_known else None,
+                   "limit": limits["tokens"] if token_known and limits["tokens"] else None},
+    }
+    missing = [] if tokens_known else ["tokens"]
+    return {
+        "arms": _run_budget(state),
+        "totals": totals,
+        "limits": {
+            "max_seconds": automation_limits.get("max_seconds"),
+            "target_score": automation_limits.get("target_score"),
+        },
+        "missing": missing,
+    }
+
+
+def _monitor_status(row: Dict[str, Any], state: Dict[str, Any]) -> str:
+    automation = state.get("automation") if isinstance(state.get("automation"), dict) else {}
+    if row.get("stateError"):
+        return "unknown"
+    if automation.get("execution_error"):
+        return "failed"
+    if state.get("phase") == "done" or row.get("finishedAt"):
+        reason = str(state.get("stop_reason") or row.get("stopReason") or "")
+        if reason and reason not in ("complete",):
+            return "stopped"
+        return "completed"
+    if state.get("stop_reason"):
+        return "stopped"
+    if state.get("paused") is True:
+        return "paused"
+    if row.get("waitingApproval"):
+        return "waiting_approval"
+    if row.get("automationMode") in ("manual", "assisted") and not row.get("agentSessionId"):
+        return "waiting_agent"
+    if row.get("pendingKind"):
+        return "running"
+    return "running" if state.get("phase") in ("arm", "eval") else "unknown"
+
+
+def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Read one run's live state, candidate tree, budget and event timeline.
+
+    This is read-only aggregation over the existing run.json, state.json and
+    decisions JSONL files.  The cursor is the line number consumed from the
+    decisions file; passing it returns only newer events.
+    """
+    prep_id = str(payload.get("prepId") or "")
+    if not NAME_RE.match(prep_id):
+        return {"ok": False, "errors": ["实验标识不合法"]}
+    run_id = str(payload.get("runId") or prep_id)
+    if not NAME_RE.match(run_id):
+        return {"ok": False, "errors": ["运行标识不合法"]}
+    bundle = _prep_root(base) / prep_id
+    run_path = bundle / "run.json"
+    run = _read_json(run_path)
+    if not run:
+        return {"ok": False, "errors": [f"没有找到实验运行 {prep_id!r}"]}
+    expected_id = str(run.get("prep_id") or prep_id)
+    state_path_text = str(run.get("state") or "")
+    state_path = Path(state_path_text)
+    if state_path_text and not state_path.is_absolute():
+        state_path = base.parent.parent / state_path_text
+    if not state_path_text or not state_path.is_file():
+        return {"ok": False, "errors": ["运行登记缺少可读取的 state 文件"]}
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {"ok": False, "errors": [f"state 文件读不出：{exc}"]}
+    if not isinstance(state, dict):
+        return {"ok": False, "errors": ["state 文件不是 JSON 对象"]}
+    spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
+    experiment_id = str(spec.get("id") or expected_id)
+    if run_id not in (prep_id, experiment_id):
+        return {"ok": False, "errors": [f"runId {run_id!r} 不属于实验 {prep_id!r}"]}
+    row = _run_row(base.parent.parent, bundle, run)
+    decisions_text = str(run.get("decisions") or state.get("decisions_path") or "")
+    decisions_path = Path(decisions_text) if decisions_text else None
+    if decisions_path is not None and not decisions_path.is_absolute():
+        decisions_path = base.parent.parent / decisions_path
+    decisions = _read_decisions_cursor(decisions_path)
+    cursor_raw = payload.get("cursor")
+    full = cursor_raw in (None, "")
+    cursor = None
+    reset = False
+    if not full:
+        try:
+            cursor = int(str(cursor_raw))
+        except (TypeError, ValueError):
+            full = True
+            cursor = None
+            reset = True
+    if cursor is not None and cursor > decisions["next"]:
+        # The log was archived, rotated or rebuilt: old cursor is meaningless.
+        full = True
+        reset = True
+        cursor = None
+    all_entries = decisions["records"]
+    selected_entries = all_entries if full else [
+        item for item in all_entries if int(item.get("seq") or 0) > cursor]
+    if full and len(selected_entries) > 300:
+        selected_entries = selected_entries[-300:]
+    events = [_monitor_event(item, experiment_id) for item in selected_entries]
+
+    arm_samples: Dict[str, List[str]] = {}
+    best_by_arm: Dict[str, str] = {}
+    arm_rows: List[Dict[str, Any]] = []
+    for result in state.get("arm_results") or []:
+        if not isinstance(result, dict):
+            continue
+        name = str(result.get("arm") or "")
+        arm_samples[name] = [str(item) for item in (result.get("search_samples") or [])]
+        if result.get("best_id"):
+            best_by_arm[name] = str(result.get("best_id"))
+        arm_rows.append({
+            "arm": name, "loop": str(result.get("loop") or ""),
+            "stopReason": result.get("stop_reason"),
+            "bestId": result.get("best_id"), "bestScore": result.get("best_score"),
+        })
+    try:
+        session = ExperimentSession.from_dict(state)
+        if session.loop is not None:
+            active_arm = row.get("arm") or ""
+            active_result = session.loop.result()
+            arm_samples.setdefault(active_arm, [str(item) for item in
+                                                (active_result.get("search_samples") or [])])
+            if active_result.get("best_id"):
+                best_by_arm[active_arm] = str(active_result["best_id"])
+            arm_rows.append({
+                "arm": active_arm, "loop": row.get("loop") or "",
+                "stopReason": None, "bestId": active_result.get("best_id"),
+                "bestScore": active_result.get("best_score"), "active": True,
+            })
+    except (ValueError, ExperimentError, KeyError, TypeError):
+        session = None
+
+    arm_sources = (state.get("arm_seed_sources")
+                   if isinstance(state.get("arm_seed_sources"), dict) else {})
+    candidates = _monitor_candidates(row, state, arm_samples, best_by_arm, arm_sources)
+    evaluations = _monitor_evaluations(events)
+    if full:
+        evaluations = _monitor_fallback_evaluations(candidates, evaluations)
+    current_action = None
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}
+    action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
+    if pending and action:
+        current_action = {
+            "kind": action.get("kind"),
+            "arm": pending.get("arm"),
+            "loop": pending.get("loop"),
+            "candidateId": action.get("candidate_id") or action.get("candidateId"),
+            "sampleId": action.get("sample_id") or action.get("sampleId"),
+            "actionKey": row.get("actionKey"),
+            "waitingApproval": bool(row.get("waitingApproval")),
+        }
+    updated_candidates = [
+        _file_updated_at(path) for path in (run_path, state_path, decisions_path)
+        if path is not None
+    ]
+    updated_candidates = [item for item in updated_candidates if item]
+    updated_at = max(updated_candidates) if updated_candidates else None
+    seconds_since_update = None
+    if updated_at:
+        try:
+            seconds_since_update = max(0, int(
+                datetime.now(timezone.utc).timestamp()
+                - datetime.fromisoformat(updated_at).timestamp()))
+        except ValueError:
+            seconds_since_update = None
+    best_candidate = next((item for item in candidates if item.get("isBest")), None)
+    algorithm_stop = None
+    if row.get("phase") == "done":
+        finished = [item for item in arm_rows if not item.get("active")]
+        if finished:
+            algorithm_stop = finished[-1].get("stopReason")
+    return {
+        "ok": True,
+        "schema": "rsi-run-monitor-v1",
+        "experimentId": experiment_id,
+        "runId": prep_id,
+        "prepId": prep_id,
+        "name": row.get("name") or prep_id,
+        "agentSessionId": row.get("agentSessionId"),
+        "agentSessionBoundAt": row.get("agentSessionBoundAt"),
+        "automationMode": row.get("automationMode") or "manual",
+        "status": _monitor_status(row, state),
+        "phase": (current_action or {}).get("kind") or row.get("phase") or "unknown",
+        "stage": row.get("phase"),
+        "updatedAt": updated_at,
+        "lastHeartbeatAt": run.get("last_heartbeat_at") or run.get("updated_at"),
+        "secondsSinceUpdate": seconds_since_update,
+        "stale": bool(seconds_since_update is not None and seconds_since_update > 900),
+        "stopReason": state.get("stop_reason") or row.get("stopReason"),
+        "algorithmStopReason": algorithm_stop,
+        "paused": bool(row.get("paused")),
+        "waitingApproval": bool(row.get("waitingApproval")),
+        "actionKey": row.get("actionKey"),
+        "stateError": row.get("stateError"),
+        "executionError": row.get("executionError"),
+        "target": row.get("target"),
+        "component": row.get("component"),
+        "loop": row.get("loop"),
+        "arm": row.get("arm"),
+        "arms": arm_rows,
+        "budget": _monitor_budget(state),
+        "datasetRoles": row.get("datasetRoles"),
+        "currentAction": current_action,
+        "bestCandidateId": (best_candidate or {}).get("candidateId"),
+        "bestCandidate": best_candidate,
+        "bestScore": (best_candidate or {}).get("meanScore"),
+        "candidates": candidates,
+        "evaluations": evaluations,
+        "events": events,
+        "eventCount": len(all_entries),
+        "nextCursor": str(decisions["next"]),
+        "cursorReset": reset,
+        "full": bool(full),
+        "warnings": [item for item in (decisions.get("error"),) if item],
+        "incomplete": decisions.get("incomplete"),
+        "skipped": decisions.get("skipped"),
+    }
+
+
 def _prep_root(base: Path) -> Path:
     return base / "workspace" / "prep"
 
@@ -2296,9 +2774,19 @@ def action_run_session_bind(root: Path, base: Path, payload: Dict[str, Any]) -> 
     run = _read_json(run_path)
     if not run:
         return {"ok": False, "errors": ["没有找到已登记的实验运行"]}
-    run["agent_session_id"] = agent_session_id
-    run["agent_session_bound_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-    atomic_write_text(run_path, json.dumps(run, ensure_ascii=False, indent=2) + "\n")
+    raw_state = str(run.get("state") or "")
+    state_path = Path(raw_state) if raw_state else run_path
+    if raw_state and not state_path.is_absolute():
+        state_path = base.parent.parent / state_path
+    with log_lock(Path(str(state_path) + ".lock")) as locked:
+        if not locked:
+            return {"ok": False, "errors": ["运行状态锁不可用"]}
+        # 重新读取，避免覆盖执行端刚写入的心跳。
+        run = _read_json(run_path) or run
+        run["agent_session_id"] = agent_session_id
+        run["agent_session_bound_at"] = datetime.now(timezone.utc).replace(
+            microsecond=0).isoformat()
+        atomic_write_text(run_path, json.dumps(run, ensure_ascii=False, indent=2) + "\n")
     return {"ok": True, "run": _run_row(base.parent.parent, bundle, run)}
 
 
@@ -2328,6 +2816,15 @@ def action_run_control(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
             else:
                 session.approve(str(payload.get("actionKey") or ""))
             atomic_write_text(state_path, json.dumps(session.to_dict(), ensure_ascii=False, indent=2) + "\n")
+            run_path = state_path.parent / "run.json"
+            stored = _read_json(run_path)
+            if stored is not None:
+                stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+                stored["updated_at"] = stamp
+                stored["last_heartbeat_at"] = stamp
+                if command == "stop":
+                    stored["stop_reason"] = session.stop_reason
+                atomic_write_text(run_path, json.dumps(stored, ensure_ascii=False, indent=2) + "\n")
     except (OSError, ValueError, ExperimentError) as exc:
         return {"ok": False, "errors": [str(exc)]}
     return {"ok": True, "run": _run_row(base.parent.parent,
@@ -4229,6 +4726,7 @@ ACTIONS = {
     "preps": lambda root, base, payload: action_preps(root, base),
     "prep-load": action_prep_load,
     "runs": lambda root, base, payload: action_runs(root, base),
+    "run-monitor": action_run_monitor,
     "run-start": action_run_start,
     "run-control": action_run_control,
     "run-session-bind": action_run_session_bind,

@@ -247,6 +247,11 @@ function setRuntimeValue(node, value) {
   node.props.onChange({ target: { value } })
 }
 
+function toggleRuntimeCheckbox(node, checked) {
+  assert.ok(node && typeof node.props.onChange === 'function', '应找到可切换的复选框')
+  node.props.onChange({ target: { checked: checked !== false } })
+}
+
 function render(node) {
   if (node === null || node === undefined || node === false) return []
   if (typeof node === 'string' || typeof node === 'number') return [String(node)]
@@ -317,43 +322,66 @@ test('模块形态与三个注册面', () => {
   dispose()
 })
 
-test('一级入口按实验、提案、分析和资源组织', () => {
+test('一级入口按实验、实验监控、提案、分析和资源组织', () => {
   const { plugin } = loadPlugin()
   const labels = plugin.__test.TABS.map((item) => item.label)
-  assert.equal(JSON.stringify(labels), JSON.stringify(['实验', '提案与交付', '分析', '资源']))
+  assert.equal(JSON.stringify(labels),
+    JSON.stringify(['实验', '实验监控', '提案与交付', '分析', '资源']))
   const text = visibleTextOf(panel('Page', { sessionId: '' }))
   for (const label of labels) assert.ok(text.includes(label), label)
   assert.ok(!text.includes('开始页'))
   assert.ok(!text.includes('首页'))
 })
 
-test('实验首页显示真实待审动作并调用运行控制', async () => {
+test('实验监控显示真实待审动作并调用运行控制', async () => {
   const runtime = makeStatefulRuntime()
   const calls = []
-  const run = { prepId: 'EX-1', automationMode: 'assisted', phase: 'arm',
-    waitingApproval: true, actionKey: 'key-1', pendingKind: 'evaluate',
-    pending: { action: { kind: 'evaluate', sample_id: 's1' } },
+  const monitor = {
+    ok: true, experimentId: 'EX-1', runId: 'EX-1', prepId: 'EX-1', name: 'EX-1',
+    status: 'waiting_approval', phase: 'evaluate', stage: 'arm',
+    automationMode: 'assisted', loop: 'gepa', arm: 'gepa',
+    waitingApproval: true, actionKey: 'key-1', paused: false,
     agentSessionId: 'sess-1',
-    agentSession: { active: true, running: true, pendingInput: ['question'] } }
-  const doneRun = { prepId: 'EX-2', automationMode: 'manual', phase: 'done',
-    waitingApproval: false, pendingKind: null, pending: null }
+    agentSession: { active: true, running: true, pendingInput: ['question'] },
+    updatedAt: '2026-12-18T02:00:00+00:00', secondsSinceUpdate: 5, stale: false,
+    bestScore: 0.5, stopReason: null, algorithmStopReason: null,
+    budget: { totals: { target_runs: { used: 1, limit: 4 }, tokens: { used: 50, limit: 1000 },
+      worker_calls: { used: 0, limit: null } } },
+    candidates: [
+      { arm: 'gepa', candidateId: 'seed', parentIds: [], meanScore: 0.5,
+        evaluated: 1, total: 1, status: 'evaluated', isInitial: true, isBest: true,
+        textDigest: 'a'.repeat(64) },
+    ],
+    evaluations: [{ evaluationId: 'gepa:seed:s1', candidateId: 'seed', sampleId: 's1',
+      score: 0.5, tokens: 50, at: '2026-12-18T02:00:00+00:00', source: 'decision_log' }],
+    events: [{ seq: 1, kind: 'evaluate', candidateId: 'seed', sampleId: 's1', score: 0.5,
+      at: '2026-12-18T02:00:00+00:00' }],
+    currentAction: { kind: 'evaluate', candidateId: 'seed', sampleId: 's1' },
+    nextCursor: '1', full: true, cursorReset: false,
+  }
   const services = {
     connection: { rpc: { call: async (_channel, endpoint, payload) => {
       if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
       calls.push(payload)
       if (payload.action === 'mount') return { ok: true, value: {
         ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [],
-        runs: [run, doneRun], list: { experiments: [], searches: [] },
+        runs: [{ prepId: 'EX-1', name: 'EX-1', automationMode: 'assisted', phase: 'arm',
+          waitingApproval: true, actionKey: 'key-1', pendingKind: 'evaluate',
+          agentSessionId: 'sess-1' }],
+        list: { experiments: [], searches: [] },
       } }
-      return { ok: true, value: { ok: true, run } }
+      if (payload.action === 'run-monitor') return { ok: true, value: monitor }
+      if (payload.action === 'run-control') return { ok: true, value: { ok: true, run: {} } }
+      return { ok: true, value: { ok: true } }
     } } },
     uiWorkspace: { openSession(id) { calls.push({ type: 'open', id }) } },
   }
   const { plugin } = loadPlugin(services, runtime.React)
   let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  findRuntimeButton(tree, '实验监控').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 8)
   assert.ok(runtimeText(tree).includes('等待审批'))
   assert.ok(runtimeText(tree).includes('EX-1'))
-  assert.ok(runtimeText(tree).includes('已结束，未登记搜索记录'))
   assert.ok(runtimeText(tree).includes('会话运行中'))
   assert.ok(runtimeText(tree).includes('等待回答'))
   findRuntimeButton(tree, '批准当前动作').props.onClick()
@@ -375,6 +403,164 @@ test('会话状态文本区分待处理事项与读取失败', () => {
   }), '会话未加载')
   assert.equal(agentSessionText({ agentSessionId: 's1', agentSessionError: '未提供状态接口' }),
     '会话状态不可读：未提供状态接口')
+})
+
+test('候选树只按记录中的父节点建树，缺失关系不推断', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const tree = t.buildCandidateTree([
+    { arm: 'gepa', candidateId: 'seed', parentIds: [], isInitial: true, status: 'evaluated' },
+    { arm: 'gepa', candidateId: 'c1', parentIds: ['seed'], status: 'evaluated' },
+    { arm: 'gepa', candidateId: 'c5', parentIds: ['c3'], status: 'evaluating' },
+    { arm: 'gepa', candidateId: 'c6', parentIds: ['c3', 'c5'], status: 'pending' },
+    { arm: 'other', candidateId: 'c1', parentIds: ['seed'], status: 'pending' },
+  ])
+  assert.equal(tree.roots.length, 3)
+  assert.equal(tree.byKey['gepa:seed'].children[0].key, 'gepa:c1')
+  assert.equal(tree.byKey['gepa:c5'].inheritance, 'missing')
+  assert.equal(tree.byKey['gepa:c6'].children.length, 0)
+  assert.equal(tree.byKey['other:c1'].inheritance, 'missing')
+  assert.equal(t.monitorDisplayStatus({ status: 'running', stale: true }), 'unknown')
+  assert.equal(t.monitorDisplayStatus({
+    status: 'running', stale: false, agentSession: { active: false },
+  }), 'unknown')
+  assert.equal(t.monitorDisplayStatus({
+    status: 'running', stale: false, agentSession: { active: true },
+  }), 'running')
+  assert.equal(t.monitorStatusLabel('waiting_approval'), '等待审批')
+  assert.equal(t.monitorEventText({
+    seq: 1, kind: 'evaluate', candidateId: 'c1', sampleId: 's1', score: 0.5,
+  }), '评估完成：c1 · 样本 s1 · 评分 0.5')
+})
+
+test('监控增量按事件序号与评估编号去重合并', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const events = t.mergeMonitorEvents(
+    [{ seq: 1, kind: 'evaluate' }, { seq: 2, kind: 'action_issued' }],
+    [{ seq: 2, kind: 'evaluate' }, { seq: 3, kind: 'reflect' }])
+  assert.equal(JSON.stringify(events.map((item) => item.seq)), JSON.stringify([1, 2, 3]))
+  assert.equal(events[1].kind, 'evaluate')
+  const evaluations = t.mergeMonitorEvaluations(
+    [{ evaluationId: 'x', source: 'candidate_scores', score: 0.1 }],
+    [{ evaluationId: 'x', source: 'decision_log', score: 0.2 }])
+  assert.equal(evaluations.length, 1)
+  assert.equal(evaluations[0].score, 0.2)
+})
+
+test('实验监控展示候选树、缺失指标与候选正文', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const monitor = {
+    ok: true, experimentId: 'EX-1', runId: 'EX-1', prepId: 'EX-1', name: 'EX-1',
+    status: 'running', phase: 'evaluate', stage: 'arm', automationMode: 'assisted',
+    loop: 'gepa', arm: 'gepa', agentSessionId: 'sess-1',
+    agentSession: { active: true, running: true, pendingInput: [] },
+    updatedAt: '2026-12-18T02:00:00+00:00', secondsSinceUpdate: 3, stale: false,
+    waitingApproval: false, paused: false, bestScore: 0.75,
+    budget: { totals: {
+      target_runs: { used: 2, limit: 4 },
+      tokens: { used: null, limit: 1000 },
+      worker_calls: { used: 1, limit: null },
+    } },
+    candidates: [
+      { arm: 'gepa', candidateId: 'seed', parentIds: [], meanScore: 0.5,
+        evaluated: 1, total: 1, status: 'evaluated', isInitial: true, isBest: false,
+        textDigest: 'a'.repeat(64) },
+      { arm: 'gepa', candidateId: 'c1', parentIds: ['seed'], meanScore: 0.75,
+        evaluated: 1, total: 1, status: 'evaluated', isInitial: false, isBest: true,
+        textDigest: 'b'.repeat(64) },
+    ],
+    evaluations: [{ evaluationId: 'gepa:c1:s1', candidateId: 'c1', sampleId: 's1',
+      score: 0.75, tokens: null, at: '2026-12-18T02:00:00+00:00', source: 'decision_log' }],
+    events: [{ seq: 1, kind: 'evaluate', candidateId: 'c1', sampleId: 's1',
+      score: 0.75, at: '2026-12-18T02:00:00+00:00' }],
+    currentAction: { kind: 'evaluate', candidateId: 'c1', sampleId: 's1' },
+    nextCursor: '1', full: true, cursorReset: false,
+  }
+  const prep = async (action, payload) => {
+    calls.push({ action, payload })
+    if (action === 'run-monitor') return monitor
+    if (action === 'candidate-read') {
+      return { ok: true, text: '候选正文', textLength: 4 }
+    }
+    return { ok: true }
+  }
+  let tree = await runtime.render(plugin.__test.MonitorPanel, {
+    sessionId: 's-1', prep, runs: [{ prepId: 'EX-1', name: 'EX-1' }], initialRun: 'EX-1',
+  }, 5)
+  const text = runtimeText(tree)
+  assert.ok(text.includes('运行中'))
+  assert.ok(text.includes('当前最优评分'))
+  assert.ok(text.includes('c1'))
+  assert.ok(text.includes('评估完成：c1 · 样本 s1 · 评分 0.75'))
+  assert.ok(text.includes('未记录'))
+  const candidate = findRuntimeButton(tree, 'c1')
+  assert.ok(candidate)
+  candidate.props.onClick()
+  tree = await runtime.render(plugin.__test.MonitorPanel, {
+    sessionId: 's-1', prep, runs: [{ prepId: 'EX-1', name: 'EX-1' }], initialRun: 'EX-1',
+  }, 5)
+  assert.ok(calls.some((call) => call.action === 'candidate-read'
+    && call.payload.candidateId === 'c1' && call.payload.arm === 'gepa'))
+  assert.ok(runtimeText(tree).includes('候选正文'))
+})
+
+test('一键启动在保存会话关联失败后可以只修复关联', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  const monitorOpened = []
+  let sessionAttempt = 0
+  const prep = async (action, payload) => {
+    calls.push({ action, payload })
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [],
+        effective: { ok: true, params: {}, budget: { target_runs: 4 } } }
+    }
+    if (action === 'generate') {
+      return { ok: true, id: 'prep-1', traceName: '实验',
+        dir: '.s2-replay/evolve/workspace/prep/prep-1',
+        task: '运行 arms init，再循环 arms next/apply。' }
+    }
+    if (action === 'run-start') return { ok: true, run: { prepId: 'prep-1' } }
+    if (action === 'run-session') {
+      sessionAttempt += 1
+      if (sessionAttempt === 1) {
+        const failure = new Error('关联写入失败')
+        failure.code = 'E_SESSION_BIND'
+        failure.details = { sessionId: 'sess-1', stage: 'bind' }
+        throw failure
+      }
+      return { ok: true, sessionId: 'sess-1' }
+    }
+    return { ok: true }
+  }
+  const props = { boot: BOOT, prep, preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
+    onOpenMonitor: function (id) { monitorOpened.push(id) } }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  toggleRuntimeCheckbox(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.type === 'input'
+    && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL'))
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.type === 'textarea'
+    && node.props['aria-label'] === '初始版本'), '初始正文')
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  findRuntimeButton(tree, '开始实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 6)
+  assert.ok(runtimeText(tree).includes('修复会话关联'))
+  assert.equal(monitorOpened.length, 0)
+  findRuntimeButton(tree, '修复会话关联').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 6)
+  const sessions = calls.filter((call) => call.action === 'run-session')
+  assert.equal(sessions.length, 2)
+  assert.equal(sessions[1].payload.sessionId, 'sess-1')
+  assert.equal(sessions[1].payload.resume, 'bind')
+  assert.deepEqual(monitorOpened, ['prep-1'])
 })
 
 test('文案映射保留未知枚举原值', () => {
@@ -505,8 +691,8 @@ test('首次异步加载配置后保留默认配方，直接生成会带上算�
   const props = { boot: null, prep, preps: [], list: { searches: [] }, source: { root: '/repo', base: '/repo/.s2-replay/evolve' } }
   await runtime.render(plugin.__test.ExplorePanel, props, 2)
   let tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
-  const region = findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围')
-  setRuntimeValue(region, 'diagnose.routing_hints')
+  toggleRuntimeCheckbox(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
   tree = await runtime.render(plugin.__test.ExplorePanel, Object.assign({}, props, { boot }), 3)
   const sample = findRuntimeInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL')
@@ -562,8 +748,8 @@ test('半自动一键生成执行包、建立状态并提交会话指令', async
   const props = { boot: BOOT, prep, preps: [], list: { searches: [] },
     source: { root: '/repo', base: '/repo/.s2-replay/evolve' } }
   let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
-  setRuntimeValue(findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围'),
-    'diagnose.routing_hints')
+  toggleRuntimeCheckbox(findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints'))
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   const sample = findRuntimeInput(tree, (node) => node.type === 'input'
     && node.props.type === 'checkbox' && node.props['aria-label'] === '选择样本 S-EVAL')
@@ -828,10 +1014,12 @@ test('探索实验首屏保留配置能力并说明 Trace 短名', () => {
   }))
   assert.ok(text.includes('新建探索实验'))
   assert.ok(text.includes('优化对象'))
-  assert.ok(text.includes('修改范围'))
-  assert.ok(text.includes('算法'))
-  assert.ok(text.includes('初始版本'))
-  assert.ok(text.includes('高级操作'))
+  assert.ok(text.includes('允许修改的范围'))
+  assert.ok(text.includes('03 搜索与评估'))
+  assert.ok(text.includes('04 运行方式'))
+  assert.ok(text.includes('05 运行预算'))
+  assert.ok(text.includes('高级算法设置'))
+  assert.ok(text.includes('其他操作'))
   assert.ok(text.includes('最近产出的 Trace'))
   assert.ok(text.includes('短名'))
   assert.ok(text.includes('唯一 ID'))
@@ -968,8 +1156,7 @@ test('验证实验 bootstrap 失败仍可查看记录、详情、样本版本与
   text = runtimeText(tree)
   assert.ok(text.includes('验证 A'))
   assert.ok(text.includes('探索 B'))
-  assert.ok(text.includes('运行中或待写记录的运行'))
-  assert.ok(text.includes('run-1'))
+  assert.ok(text.includes('运行中的实验'))
   findRuntimeButton(tree, '探索记录').props.onClick()
   tree = await runtime.render(plugin.__test.ValidationPanel, props)
   assert.ok(runtimeText(tree).includes('探索 B'))
@@ -1533,8 +1720,10 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
     initialDraft: prepared,
   }, 6)
   assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '优化对象').props.value, 'skill')
-  assert.equal(String(findRuntimeInput(explore, (node) => node.props['aria-label'] === '修改范围').props.value),
-    'diagnose.routing_hints')
+  const exploreRegion = findRuntimeInput(explore,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
+  assert.equal(exploreRegion.props.checked, true)
+  assert.equal(exploreRegion.props.disabled, true)
   assert.ok(findRuntimeInput(explore, (node) => node.type === 'textarea'
     && String(node.props.value || '').includes('问题：工程师找不到对应现象')))
   assert.equal(findRuntimeInput(explore, (node) => node.props['aria-label'] === '初始版本').props.value,
@@ -1746,10 +1935,11 @@ test('Page 把归因建议送入探索表单并保留归因绑定', async () => 
   findRuntimeButton(tree, '按建议创建探索实验').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 8)
   const attributedTarget = findRuntimeInput(tree, (node) => node.props['aria-label'] === '优化对象')
-  const attributedRegion = findRuntimeInput(tree, (node) => node.props['aria-label'] === '修改范围')
+  const attributedRegion = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 diagnose.routing_hints')
   assert.equal(attributedTarget.props.value, 'skill')
   assert.equal(attributedTarget.props.disabled, true)
-  assert.equal(String(attributedRegion.props.value), 'diagnose.routing_hints')
+  assert.equal(attributedRegion.props.checked, true)
   assert.equal(attributedRegion.props.disabled, true)
   assert.ok(findRuntimeInput(tree, (node) => node.type === 'textarea'
     && String(node.props.value || '').includes('问题：工程师找不到对应现象')))

@@ -14,16 +14,38 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const CHANNEL = '/rsi-observatory'
-    const PLUGIN_VERSION = '0.28.0'
+    const PLUGIN_VERSION = '0.29.0'
     const PANEL_ID = 'rsi-observatory'
     const PANEL_LABEL = '实验台'
 
     const TABS = [
       { id: 'experiments', label: '实验', tip: '新建、运行和复核实验' },
+      { id: 'monitor', label: '实验监控', tip: '观察搜索过程、候选与执行状态' },
       { id: 'proposal', label: '提案与交付', tip: '查看、组合和交付固定版本的提案' },
       { id: 'analysis', label: '分析', tip: '跨实验比较和帕累托分析' },
       { id: 'resources', label: '资源', tip: '样本、算法与本地执行包' },
     ]
+
+    const MONITOR_STATUS_LABEL = {
+      preparing: '准备中', waiting_agent: '等待 Agent', running: '运行中',
+      waiting_approval: '等待审批', paused: '已暂停', stopping: '停止中',
+      stopped: '已停止', completed: '已完成', failed: '失败', unknown: '状态未知',
+    }
+    const MONITOR_STATUS_TONE = {
+      running: 'run', completed: 'ok', stopped: '', waiting_approval: 'warn',
+      waiting_agent: 'warn', paused: 'warn', failed: 'bad', unknown: 'warn',
+      preparing: '', stopping: 'warn',
+    }
+    const MONITOR_EVENT_LABEL = {
+      run_started: '运行开始', action_issued: '等待执行下一动作',
+      evaluate: '评估完成', reflect: '生成候选', merge: '合并候选',
+      optimize: '优化候选', candidate: '生成候选', control: '运行控制',
+      evaluate_result: '评估完成',
+    }
+    const CANDIDATE_STATUS_LABEL = {
+      pending: '待评估', evaluating: '评估中', evaluated: '已评估',
+      failed: '失败',
+    }
 
     const PAGE_SIZE = 10
     const HISTORY_PAGE_SIZE = 2
@@ -220,8 +242,23 @@ window.__ModuleLoader__.load({
 .rsi-kv dt{color:var(--rsi-muted)}
 .rsi-kv dd{margin:0;word-break:break-word}
 .rsi-banner{border:1px solid color-mix(in srgb,var(--rsi-run) 30%,transparent);background:color-mix(in srgb,var(--rsi-run) 6%,transparent);border-radius:9px;padding:10px 12px;margin:10px 0;font-size:12px;line-height:1.55}
+.rsi-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0}
+.rsi-kpi{border:1px solid var(--rsi-border);border-radius:9px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1,#fff)}
+.rsi-kpi-label{font-size:11px;color:var(--rsi-muted);line-height:1.4}
+.rsi-kpi-value{font-size:18px;font-weight:650;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
+.rsi-kpi-sub{font-size:11px;color:var(--rsi-muted);line-height:1.4;margin-top:2px}
+.rsi-monitor-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(280px,.9fr);gap:14px;align-items:start}
+.rsi-cand-btn{display:flex;gap:8px;align-items:center;width:100%;appearance:none;border:1px solid transparent;background:transparent;color:inherit;font:inherit;font-size:12px;text-align:left;padding:6px 7px;border-radius:7px;cursor:pointer}
+.rsi-cand-btn:hover,.rsi-cand-btn[aria-pressed="true"]{background:var(--rsi-soft);border-color:var(--rsi-border)}
+.rsi-cand-id{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}
+.rsi-timeline{list-style:none;margin:0;padding:0}
+.rsi-timeline li{padding:7px 0;border-bottom:1px solid var(--rsi-border);font-size:12px;line-height:1.5}
+.rsi-timeline li:last-child{border-bottom:0}
+.rsi-timeline-time{color:var(--rsi-muted);font-size:11px;white-space:nowrap;margin-right:8px}
+.rsi-kpi-warn{color:var(--rsi-warn)}
+.rsi-monitor-note{border-left:3px solid var(--rsi-warn);padding:6px 10px;margin:8px 0;font-size:12px;line-height:1.55;color:var(--rsi-warn);background:color-mix(in srgb,var(--rsi-warn) 5%,transparent);border-radius:0 6px 6px 0}
 .rsi-loading{color:var(--rsi-muted);font-size:12px;padding:14px 0}
-@media(max-width:900px){.rsi-grid{grid-template-columns:minmax(0,1fr)}.rsi-form-grid{grid-template-columns:minmax(0,1fr)}.rsi-span2{grid-column:auto}.rsi-kv{grid-template-columns:112px minmax(0,1fr)}}
+@media(max-width:900px){.rsi-grid{grid-template-columns:minmax(0,1fr)}.rsi-form-grid{grid-template-columns:minmax(0,1fr)}.rsi-span2{grid-column:auto}.rsi-kv{grid-template-columns:112px minmax(0,1fr)}.rsi-monitor-grid{grid-template-columns:minmax(0,1fr)}.rsi-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.rsi-shell{padding:16px 14px 40px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `
@@ -375,6 +412,135 @@ window.__ModuleLoader__.load({
       if (value === undefined) return ''
       if (typeof value === 'object') return JSON.stringify(value)
       return String(value)
+    }
+
+    function formatTokens(value) {
+      if (value === null || value === undefined || value === '') return '未记录'
+      const number = Number(value)
+      if (!Number.isFinite(number)) return '未记录'
+      if (number >= 1000000) return (number / 1000000).toFixed(2).replace(/\.?0+$/, '') + 'M'
+      if (number >= 1000) return (number / 1000).toFixed(1).replace(/\.?0+$/, '') + 'K'
+      return String(number)
+    }
+
+    function formatDuration(seconds) {
+      if (seconds === null || seconds === undefined || seconds === '') return '未记录'
+      const number = Number(seconds)
+      if (!Number.isFinite(number) || number < 0) return '未记录'
+      if (number < 60) return Math.round(number) + ' 秒'
+      if (number < 3600) return Math.round(number / 60) + ' 分钟'
+      const hours = Math.floor(number / 3600)
+      const minutes = Math.round((number % 3600) / 60)
+      return hours + ' 小时' + (minutes ? ' ' + minutes + ' 分' : '')
+    }
+
+    function formatAge(seconds) {
+      if (seconds === null || seconds === undefined || seconds === '') return '未记录'
+      const number = Number(seconds)
+      if (!Number.isFinite(number) || number < 0) return '未记录'
+      if (number < 60) return Math.max(0, Math.round(number)) + ' 秒前'
+      if (number < 3600) return Math.round(number / 60) + ' 分钟前'
+      return Math.round(number / 3600) + ' 小时前'
+    }
+
+    function monitorStatusLabel(value) {
+      const key = asText(value)
+      return key ? (MONITOR_STATUS_LABEL[key] || key) : '状态未知'
+    }
+
+    function monitorStatusTone(value) {
+      return MONITOR_STATUS_TONE[asText(value)] || ''
+    }
+
+    function monitorDisplayStatus(data) {
+      const base = asText(data && data.status) || 'unknown'
+      if (base !== 'running' && base !== 'waiting_agent') return base
+      if (data && data.stateError) return 'unknown'
+      if (data && data.stale) return 'unknown'
+      const session = data && data.agentSession
+      if (session && session.active === false) return 'unknown'
+      return base
+    }
+
+    function candidateStatusLabel(value) {
+      return CANDIDATE_STATUS_LABEL[asText(value)] || asText(value) || '未记录'
+    }
+
+    function candidateKey(item) {
+      if (!item || typeof item !== 'object') return ''
+      return asText(item.arm) + ':' + asText(item.candidateId)
+    }
+
+    function buildCandidateTree(candidates) {
+      const rows = Array.isArray(candidates) ? candidates : []
+      const byKey = {}
+      rows.forEach(function (item) {
+        if (!item || typeof item !== 'object') return
+        const key = candidateKey(item)
+        if (!key || key === ':') return
+        byKey[key] = Object.assign({}, item, { key: key, children: [] })
+      })
+      const roots = []
+      Object.keys(byKey).forEach(function (key) {
+        const node = byKey[key]
+        const parents = (Array.isArray(node.parentIds) ? node.parentIds : [])
+          .map(asText).filter(Boolean)
+        const resolved = parents.map(function (id) {
+          return byKey[asText(node.arm) + ':' + id]
+        }).filter(function (parent) { return parent && parent.key !== node.key })
+        node.inheritance = resolved.length ? 'recorded' : (parents.length ? 'missing' : 'none')
+        if (resolved.length) {
+          resolved.forEach(function (parent) { parent.children.push(node) })
+        } else {
+          roots.push(node)
+        }
+      })
+      return {
+        roots: roots,
+        byKey: byKey,
+        rows: Object.keys(byKey).map(function (key) { return byKey[key] }),
+      }
+    }
+
+    function monitorEventLabel(value) {
+      const key = asText(value)
+      return key ? (MONITOR_EVENT_LABEL[key] || key) : '事件'
+    }
+
+    function monitorEventText(event) {
+      const kind = asText(event && event.kind)
+      const parts = []
+      if (event && event.actionKind && kind === 'action_issued') parts.push('动作 ' + event.actionKind)
+      if (event && event.candidateId) parts.push(event.candidateId)
+      if (event && event.sampleId) parts.push('样本 ' + event.sampleId)
+      if (event && event.score !== null && event.score !== undefined) {
+        parts.push('评分 ' + formatScore(event.score))
+      }
+      if (event && event.reason) parts.push(String(event.reason).slice(0, 120))
+      return monitorEventLabel(kind) + (parts.length ? '：' + parts.join(' · ') : '')
+    }
+
+    function mergeMonitorEvents(existing, incoming) {
+      const merged = new Map()
+      ;[].concat(existing || [], incoming || []).forEach(function (event) {
+        if (!event || event.seq === null || event.seq === undefined) return
+        merged.set(String(event.seq), event)
+      })
+      return Array.from(merged.values()).sort(function (left, right) {
+        return Number(left.seq || 0) - Number(right.seq || 0)
+      }).slice(-500)
+    }
+
+    function mergeMonitorEvaluations(existing, incoming) {
+      const merged = new Map()
+      ;[].concat(existing || [], incoming || []).forEach(function (item) {
+        if (!item || !item.evaluationId) return
+        const previous = merged.get(String(item.evaluationId))
+        if (!previous || previous.source === 'candidate_scores' || item.source !== 'candidate_scores') {
+          merged.set(String(item.evaluationId), item)
+        }
+      })
+      return Array.from(merged.values())
     }
 
     function traceTitle(item) {
@@ -1013,6 +1179,8 @@ window.__ModuleLoader__.load({
       const [approvalKinds, setApprovalKinds] = React.useState(['reflect', 'merge', 'optimize'])
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
+      const [launchIssue, setLaunchIssue] = React.useState(null)
+      const [autoSeedTried, setAutoSeedTried] = React.useState('')
       const preps = Array.isArray(props.preps) ? props.preps : []
 
       React.useEffect(function () {
@@ -1061,6 +1229,34 @@ window.__ModuleLoader__.load({
         return function () { alive = false }
       }, [boot, draft && draft.target, draft && draft.component, draft && draft.loop,
         draft && draft.recipe, draft && draft.control])
+
+      React.useEffect(function () {
+        if (!draft || draft.attribution || !seedFilesReady || seedBusy) return
+        if (draft.seed && draft.seed.text) return
+        const allowed = (seedFiles || []).filter(function (item) { return item.allowed })
+        if (allowed.length !== 1) return
+        const key = [draft.target, draft.component, allowed[0].path].join('|')
+        if (autoSeedTried === key) return
+        setAutoSeedTried(key)
+        setSeedBusy(true)
+        props.prep('seed-slice', {
+          path: allowed[0].path, target: draft.target, component: draft.component,
+        }).then(function (data) {
+          if (!data || data.ok === false || typeof data.text !== 'string' || !data.text) {
+            throw new Error(errorText(data, '读取初始版本失败'))
+          }
+          setDraft(function (current) {
+            if (current.seed && current.seed.text) return current
+            return Object.assign({}, current, {
+              seed: { kind: 'file', path: allowed[0].path, text: data.text },
+            })
+          })
+          setNotice('已自动读取初始版本：' + allowed[0].path)
+        }).catch(function (failure) {
+          setError('自动读取初始版本失败：' + String(failure.message || failure))
+        }).finally(function () { setSeedBusy(false) })
+      }, [seedFilesReady, seedFiles, draft && draft.target, draft && draft.component,
+        draft && draft.seed && draft.seed.text, autoSeedTried])
 
       function update(key, value) {
         setDraft(function (current) {
@@ -1127,6 +1323,7 @@ window.__ModuleLoader__.load({
       function generate(startAfter) {
         setBusy(true)
         setError('')
+        setLaunchIssue(null)
         setGenerated(null)
         props.prep('generate', { draft: draft }).then(function (data) {
           if (!data || data.ok === false) {
@@ -1151,6 +1348,7 @@ window.__ModuleLoader__.load({
         if (!selected || !selected.id) return
         setBusy(true)
         setError('')
+        setLaunchIssue(null)
         return props.prep('run-start', { prepId: selected.id, mode: runMode,
           maxSeconds: draft.maxSeconds, targetScore: draft.targetScore,
           approvals: runMode === 'assisted' ? approvalKinds : [] }).then(function (data) {
@@ -1162,36 +1360,113 @@ window.__ModuleLoader__.load({
             '用户可在实验台批准该动作。批准后重新调用 arms next，再继续执行。',
             '不要把 waiting_approval 当作已完成的动作，也不要提前执行其中的 pending。',
             '持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个 Candidate 完成后结束。每次动作前重新读取状态；暂停和待审批时禁止执行。结束时调用 arms result 登记结果。',
+            '算法自身返回 population、perfect_score、no_unreflected_pareto、worker_calls_budget、tokens_budget 或 budget 时是合法终止：记录停止原因并结束，不要为了消耗剩余预算自动重启。',
             '', selected.instruction || '',
           ].join('\n')
           setGenerated(function (current) { return Object.assign({}, current, { instruction: instruction }) })
           const root = props.source && props.source.base
             ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : ''
-          const baseNotice = '实验运行状态已建立；可在「实验 → 运行概览」查看。'
+          const baseNotice = '实验运行状态已建立；可在「实验监控」查看。'
           if (runMode !== 'assisted') {
             setNotice(baseNotice)
             if (props.onRefresh) props.onRefresh()
+            if (props.onOpenMonitor) props.onOpenMonitor(selected.id)
             return null
           }
           return props.prep('run-session', {
             prepId: selected.id, instruction: instruction,
           }).then(function (sessionData) {
             if (!sessionData || sessionData.ok === false) {
-              throw new Error(errorText(sessionData, '自动创建实验会话失败'))
+              const failure = new Error(errorText(sessionData, '自动创建实验会话失败'))
+              failure.code = sessionData && sessionData.error && sessionData.error.code
+              failure.details = sessionData && sessionData.error && sessionData.error.details
+              throw failure
             }
-            setNotice(baseNotice + ' 已创建 Agent 会话并提交运行指令，可在运行概览查看会话状态。')
+            setNotice(baseNotice + ' 已创建 Agent 会话并提交运行指令，可在实验监控查看会话状态。')
+            setLaunchIssue(null)
+            if (props.onOpenMonitor) props.onOpenMonitor(selected.id)
           }).catch(function (failure) {
             if (failure && failure.code === 'E_NO_SESSION') {
               const launched = startAgentSession(instruction, root)
               setNotice(baseNotice + ' ' + agentSessionNotice(launched))
               return
             }
-            setError('实验运行状态已建立，但自动创建会话失败：' + String(failure.message || failure))
+            const code = (failure && failure.code) || ''
+            const stage = code === 'E_SESSION_PROMPT' ? 'prompt'
+              : code === 'E_SESSION_BIND' ? 'bind'
+                : code === 'E_SESSION_CREATE' ? 'create' : 'session'
+            setLaunchIssue({
+              prepId: selected.id, stage: stage, code: code,
+              sessionId: failure && failure.details && failure.details.sessionId,
+              message: String((failure && failure.message) || failure),
+              instruction: instruction, root: root,
+            })
+            setError('实验运行状态已建立，但'
+              + (stage === 'prompt' ? '提交指令' : stage === 'bind' ? '保存会话关联' : '创建会话')
+              + '失败：' + String((failure && failure.message) || failure))
           }).finally(function () {
             if (props.onRefresh) props.onRefresh()
           })
         }).catch(function (failure) {
+          setLaunchIssue(function (current) {
+            return current || {
+              prepId: selected.id, stage: 'run-start',
+              code: (failure && failure.code) || '',
+              message: String((failure && failure.message) || failure),
+              instruction: selected.instruction || '', root: '',
+            }
+          })
           setError(String(failure.message || failure))
+        }).finally(function () { setBusy(false) })
+      }
+
+      function retryLaunch() {
+        const issue = launchIssue
+        if (!issue) return
+        if (issue.stage === 'run-start') {
+          setLaunchIssue(null)
+          return startRun(generated)
+        }
+        setBusy(true)
+        setError('')
+        const payload = {
+          prepId: issue.prepId,
+          instruction: issue.instruction || (generated && generated.instruction) || '',
+        }
+        if (issue.stage === 'prompt') {
+          payload.sessionId = issue.sessionId
+          payload.resume = 'prompt'
+        } else if (issue.stage === 'bind') {
+          payload.sessionId = issue.sessionId
+          payload.resume = 'bind'
+        }
+        props.prep('run-session', payload).then(function (sessionData) {
+          if (!sessionData || sessionData.ok === false) {
+            const failure = new Error(errorText(sessionData, '恢复启动失败'))
+            failure.code = sessionData && sessionData.error && sessionData.error.code
+            failure.details = sessionData && sessionData.error && sessionData.error.details
+            throw failure
+          }
+          setLaunchIssue(null)
+          setNotice('已创建 Agent 会话并提交运行指令，可在实验监控查看会话状态。')
+          if (props.onRefresh) props.onRefresh()
+          if (props.onOpenMonitor) props.onOpenMonitor(issue.prepId)
+        }).catch(function (failure) {
+          if (failure && failure.code === 'E_NO_SESSION') {
+            const launched = startAgentSession(payload.instruction, issue.root || '')
+            setNotice(agentSessionNotice(launched))
+            return
+          }
+          const code = (failure && failure.code) || ''
+          const stage = code === 'E_SESSION_PROMPT' ? 'prompt'
+            : code === 'E_SESSION_BIND' ? 'bind'
+              : code === 'E_SESSION_CREATE' ? 'create' : issue.stage
+          setLaunchIssue(Object.assign({}, issue, {
+            stage: stage, code: code,
+            sessionId: (failure && failure.details && failure.details.sessionId) || issue.sessionId,
+            message: String((failure && failure.message) || failure),
+          }))
+          setError('恢复启动失败：' + String((failure && failure.message) || failure))
         }).finally(function () { setBusy(false) })
       }
 
@@ -1250,6 +1525,44 @@ window.__ModuleLoader__.load({
           attributionSeedHint = '请在「初始版本」列表中选择该区域的文件。'
         }
       }
+      const regionRows = (boot.regions || []).filter(function (item) {
+        return item.targetKind === draft.target
+      })
+      const allRegionValue = draft.target === 'skill' ? 'diagnose'
+        : draft.target === 'tooling' ? 'tooling' : ''
+      const allRegionLabel = draft.target === 'skill' ? 'diagnose · 全部已登记诊断范围'
+        : draft.target === 'tooling' ? 'tooling · 全部已登记工具范围' : ''
+      const selectedRegions = (draft.component || '').split('+').filter(Boolean)
+      const allRegionsSelected = Boolean(allRegionValue)
+        && selectedRegions.length === 1 && selectedRegions[0] === allRegionValue
+      function toggleAllRegions(checked) {
+        update('component', checked ? allRegionValue : '')
+      }
+      function toggleRegion(id, checked) {
+        setDraft(function (current) {
+          const whole = Boolean(allRegionValue) && current.component === allRegionValue
+          let list = whole ? regionRows.map(function (item) { return item.id })
+            : (current.component || '').split('+').filter(function (item) {
+              return item && item !== allRegionValue
+            })
+          list = checked ? list.concat(id) : list.filter(function (item) { return item !== id })
+          list = Array.from(new Set(list)).sort()
+          if (allRegionValue && regionRows.length && list.length === regionRows.length) {
+            list = [allRegionValue]
+          }
+          return Object.assign({}, current, { component: list.join('+') })
+        })
+      }
+      const budgetParts = []
+      if (budget.target_runs) budgetParts.push('评估 ' + String(budget.target_runs) + ' 次')
+      if (budget.worker_calls) budgetParts.push('Worker ' + String(budget.worker_calls) + ' 次')
+      if (budget.tokens) budgetParts.push('Token ' + formatTokens(budget.tokens))
+      if (draft.maxSeconds) budgetParts.push('最长 ' + formatDuration(Number(draft.maxSeconds)))
+      if (draft.targetScore !== undefined && draft.targetScore !== '') {
+        budgetParts.push('目标分数 ' + String(draft.targetScore))
+      }
+      const budgetSummary = budgetParts.length
+        ? budgetParts.join(' · ') : '预算来自算法配置与全局策略'
       return h('div', null,
         h('div', { class: 'rsi-subtabs', role: 'tablist', 'aria-label': '探索实验分区' },
           h('button', { class: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'new' ? 'true' : 'false', onClick: function () { setView('new') } }, '新建实验'),
@@ -1289,6 +1602,7 @@ window.__ModuleLoader__.load({
                       ? h('p', { class: 'rsi-hint', role: 'alert' }, attributionSeedHint) : null)) : null,
                 h('div', { class: 'rsi-card' },
                   h('h3', { class: 'rsi-h3' }, '新建探索实验'),
+                  h('h4', { class: 'rsi-h4' }, '01 优化目标'),
                   h('div', { class: 'rsi-form-grid' },
                     h(Field, { label: '实验名称', hint: '留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。' },
                       h('input', {
@@ -1296,6 +1610,14 @@ window.__ModuleLoader__.load({
                         placeholder: '可留空，例如：路由提示按现象分组',
                         onChange: function (event) { update('experimentName', event.target.value) },
                       })),
+                    h(Field, { label: '优化目标', hint: '可选；写清楚这次想验证什么，会进入任务卡。' },
+                      h('textarea', {
+                        class: 'rsi-textarea', value: draft.goal || '',
+                        onChange: function (event) { update('goal', event.target.value) },
+                      })))),
+                h('div', { class: 'rsi-card' },
+                  h('h3', { class: 'rsi-h3' }, '02 允许修改的范围'),
+                  h('div', { class: 'rsi-form-grid' },
                     h(Field, { label: '优化对象', tip: '是什么：这次改哪一类对象。\n作用：决定可选的修改范围和评估方式。\n修改影响：换对象后区域、样本和算法都会重新过滤。' },
                       h('select', {
                         class: 'rsi-select', value: draft.target, 'aria-label': '优化对象',
@@ -1304,25 +1626,46 @@ window.__ModuleLoader__.load({
                       }, (boot.targets || []).map(function (item) {
                         return h('option', { key: item.id, value: item.id }, targetLabel(item.id))
                       }))),
-                    h(Field, { label: '修改范围', tip: '是什么：仓库里允许改动的区域。\n作用：决定种子文件、候选正文和验证目标文件。\n修改影响：换区域后原来的种子与样本可能不再适用。' },
-                      h('select', {
-                        class: 'rsi-select', multiple: true, value: (draft.component || '').split('+'), 'aria-label': '修改范围',
-                        disabled: Boolean(draft.attribution),
-                        onChange: function (event) {
-                          const selected = event.target.selectedOptions
-                            ? Array.from(event.target.selectedOptions).map(function (option) { return option.value }).filter(Boolean)
-                            : [event.target.value]
-                          update('component', selected.sort().join('+'))
-                        },
-                      }, h('option', { value: '' }, '请选择（可多选）'),
-                        draft.target === 'skill' ? h('option', { value: 'diagnose' }, 'diagnose · 全部已登记诊断范围') : null,
-                        draft.target === 'tooling' ? h('option', { value: 'tooling' }, 'tooling · 全部已登记工具范围') : null,
-                        (boot.regions || []).filter(function (item) {
-                          return item.targetKind === draft.target
-                        }).map(function (item) {
-                          return h('option', { key: item.id, value: item.id }, item.id + ' · ' + item.description)
-                        }))),
-                    h(Field, { label: '算法', tip: '是什么：候选怎么产生与选择。\n作用：决定搜索循环与参数。\n修改影响：换算法后参数、样本角色与消耗上限都会变。' },
+                    h('div', { class: 'rsi-span2' },
+                      h(Field, {
+                        label: '允许修改的范围',
+                        tip: '是什么：本次实验授权 Agent 修改的资产范围。\n作用：决定候选版本可以改哪里。\n修改影响：范围越大，联合修改越自由，验证要求也越多。',
+                        hint: '当前只开放同一优化对象内的范围组合；跨类别联合优化将在后续开放。',
+                      },
+                        h('div', { class: 'rsi-checks', role: 'group', 'aria-label': '修改范围' },
+                          allRegionValue ? h('label', { class: 'rsi-check' },
+                            h('input', {
+                              type: 'checkbox', 'aria-label': '选择修改范围 ' + allRegionValue,
+                              checked: allRegionsSelected, disabled: Boolean(draft.attribution),
+                              onChange: function (event) { toggleAllRegions(event.target.checked) },
+                            }), h('span', null, allRegionLabel)) : null,
+                          regionRows.map(function (item) {
+                            return h('label', { class: 'rsi-check', key: item.id },
+                              h('input', {
+                                type: 'checkbox', 'aria-label': '选择修改范围 ' + item.id,
+                                checked: allRegionsSelected || selectedRegions.includes(item.id),
+                                disabled: Boolean(draft.attribution),
+                                onChange: function (event) { toggleRegion(item.id, event.target.checked) },
+                              }),
+                              h('span', null, h('strong', null, item.id),
+                                h('span', { class: 'rsi-meta' }, ' · ' + asText(item.description))))
+                          }),
+                          !allRegionValue && !regionRows.length
+                            ? h('span', { class: 'rsi-hint' }, '这个优化对象暂无已登记的可修改范围。') : null),
+                        selectedRegions.length
+                          ? h('div', { class: 'rsi-row' },
+                            h('span', { class: 'rsi-meta' }, '已选择 ' + String(selectedRegions.length) + ' 个修改范围'),
+                            h('details', null, h('summary', null, '查看范围详情'),
+                              h('pre', { class: 'rsi-pre' }, JSON.stringify(selectedRegions.map(function (id) {
+                                const row = (boot.regions || []).find(function (item) { return item.id === id })
+                                return { region: id, description: row ? row.description : '',
+                                  paths: row ? (row.paths || []) : [] }
+                              }), null, 2))))
+                          : h('p', { class: 'rsi-hint' }, '还没有选择修改范围。'))))),
+                h('div', { class: 'rsi-card' },
+                  h('h3', { class: 'rsi-h3' }, '03 搜索与评估'),
+                  h('div', { class: 'rsi-form-grid' },
+                    h(Field, { label: '搜索算法', tip: '是什么：候选怎么产生与选择。\n作用：决定搜索循环与参数。\n修改影响：换算法后参数、样本角色与消耗上限都会变。' },
                       h('select', {
                         class: 'rsi-select', value: algorithmValue, 'aria-label': '算法',
                         onChange: function (event) { chooseAlgorithm(event.target.value) },
@@ -1334,10 +1677,7 @@ window.__ModuleLoader__.load({
                       recipes.map(function (item) {
                         return h('option', { key: 'recipe:' + item.id, value: 'recipe:' + item.id },
                           '配方 · ' + item.id + '（' + item.loop + '）')
-                      }))))),
-                h('div', { class: 'rsi-card' },
-                  h('h3', { class: 'rsi-h3' }, '样本与种子'),
-                  h('div', { class: 'rsi-form-grid' },
+                      }))),
                     roles.map(function (role) {
                       return h('div', { class: 'rsi-span2', key: role },
                         h(Field, {
@@ -1349,94 +1689,133 @@ window.__ModuleLoader__.load({
                             items: boot.samples || [], selected: (draft.samples || {})[role] || [],
                             onChange: function (ids) { updateSample(role, ids) },
                           })))
-                    }),
-                    h('div', { class: 'rsi-span2' },
-                      h('hr', { class: 'rsi-divider' }),
-                      h(Field, {
-                        label: '初始版本（种子）',
-                        tip: '是什么：优化开始前的文本。\n作用：搜索从这个版本出发。\n修改影响：换种子会改变整条演进路径。',
-                        hint: '从仓库文件读取全文，或直接在下面编辑。',
-                      },
-                        h('div', { class: 'rsi-row' },
-                          h('select', {
-                            class: 'rsi-select', style: { maxWidth: '420px' }, value: seedFile,
-                            onChange: function (event) { setSeedFile(event.target.value) },
-                          }, h('option', { value: '' }, '选择可用文件'),
-                            seedFiles.filter(function (item) { return item.allowed }).map(function (item) {
-                              return h('option', { key: item.path, value: item.path },
-                                item.path + '（' + item.bytes + ' B）')
-                            })),
-                          h('button', { class: 'rsi-btn', type: 'button', disabled: !seedFile || seedBusy, onClick: useSeedFile },
-                            seedBusy ? '读取中…' : '使用该文件')),
-                        h('textarea', {
-                          class: 'rsi-textarea', style: { marginTop: '8px', minHeight: '120px' },
-                          'aria-label': '初始版本',
-                          value: (draft.seed && draft.seed.text) || '',
-                          placeholder: '初始版本的完整文本；也可以从上面的文件读取。',
-                          onChange: function (event) {
-                            setDraft(function (current) {
-                              const seed = Object.assign({ kind: 'inline' }, current.seed || {}, { text: event.target.value })
-                              return Object.assign({}, current, { seed: seed })
-                            })
-                          },
-                        })),
-                      h(Field, { label: '实验目标', hint: '可选；写清楚这次想验证什么，会进入任务卡。' },
-                        h('textarea', {
-                          class: 'rsi-textarea', value: draft.goal || '',
-                          onChange: function (event) { update('goal', event.target.value) },
-                        }))),
-                    h('div', { class: 'rsi-span2' },
-                      h('label', { class: 'rsi-check' },
-                        h('input', {
-                          type: 'checkbox', checked: Boolean(draft.control),
-                          onChange: function (event) { update('control', event.target.checked) },
-                        }),
-                        h('span', null, '加一条未改动基线对照臂（control）'))))),
+                    })),
+                  h('details', { class: 'rsi-fold' },
+                    h('summary', null, '高级算法设置'),
+                    h(Field, {
+                      label: '初始版本（种子）',
+                      tip: '是什么：优化开始前的文本。\n作用：搜索从这个版本出发。\n修改影响：换种子会改变整条演进路径。',
+                      hint: '只有一个可用文件时会自动读取；也可以手动选择或直接编辑。',
+                    },
+                      h('div', { class: 'rsi-row' },
+                        h('select', {
+                          class: 'rsi-select', style: { maxWidth: '420px' }, value: seedFile,
+                          onChange: function (event) { setSeedFile(event.target.value) },
+                        }, h('option', { value: '' }, '选择可用文件'),
+                          seedFiles.filter(function (item) { return item.allowed }).map(function (item) {
+                            return h('option', { key: item.path, value: item.path },
+                              item.path + '（' + item.bytes + ' B）')
+                          })),
+                        h('button', { class: 'rsi-btn', type: 'button', disabled: !seedFile || seedBusy, onClick: useSeedFile },
+                          seedBusy ? '读取中…' : '使用该文件')),
+                      h('textarea', {
+                        class: 'rsi-textarea', style: { marginTop: '8px', minHeight: '120px' },
+                        'aria-label': '初始版本',
+                        value: (draft.seed && draft.seed.text) || '',
+                        placeholder: '初始版本的完整文本；也可以从上面的文件读取。',
+                        onChange: function (event) {
+                          setDraft(function (current) {
+                            const seed = Object.assign({ kind: 'inline' }, current.seed || {}, { text: event.target.value })
+                            return Object.assign({}, current, { seed: seed })
+                          })
+                        },
+                      })),
+                    h('label', { class: 'rsi-check' },
+                      h('input', {
+                        type: 'checkbox', checked: Boolean(draft.control),
+                        onChange: function (event) { update('control', event.target.checked) },
+                      }),
+                      h('span', null, '加一条未改动基线对照臂（control）')))),
                 h('div', { class: 'rsi-card' },
-                  h('h3', { class: 'rsi-h3' }, '本次实际参数'),
-                  h('p', { class: 'rsi-hint' }, '参数来自 loops 默认、recipe 与全局策略；只改本次实验，不写回配置文件。'),
+                  h('h3', { class: 'rsi-h3' }, '04 运行方式'),
+                  [['assisted', '半自动执行', '自动准备实验，创建 Agent 会话并提交运行指令'],
+                    ['manual', '人工执行', '只建立运行状态，指令由用户发送'],
+                    ['automatic', '全自动执行', '由后台执行器持续运行实验（暂未开放）']].map(function (entry) {
+                    const disabled = entry[0] === 'automatic'
+                    return h('label', { key: entry[0], class: 'rsi-check', style: { marginBottom: '8px' } },
+                      h('input', {
+                        type: 'radio', name: 'rsi-run-mode', value: entry[0],
+                        checked: runMode === entry[0], disabled: disabled,
+                        onChange: function () { if (!disabled) setRunMode(entry[0]) },
+                      }),
+                      h('span', null, h('strong', null, entry[1]), disabled ? h('span', { class: 'rsi-tag' }, '暂未开放') : null,
+                        h('div', { class: 'rsi-hint' }, entry[2])))
+                  }),
+                  runMode === 'assisted' ? h('div', { class: 'rsi-row' },
+                    [['evaluate', '评估'], ['reflect', '反思修改'],
+                      ['merge', '合并修改'], ['optimize', '优化']].map(function (entry) {
+                      return h('label', { key: entry[0] }, h('input', { type: 'checkbox',
+                        checked: approvalKinds.includes(entry[0]),
+                        onChange: function (event) {
+                          setApprovalKinds(function (current) { return event.target.checked
+                            ? current.concat(entry[0]) : current.filter(function (kind) { return kind !== entry[0] }) })
+                        },
+                      }), entry[1])
+                    })) : null),
+                h('div', { class: 'rsi-card' },
+                  h('h3', { class: 'rsi-h3' }, '05 运行预算'),
+                  h('p', { class: 'rsi-hint' }, '达到预算上限或优化目标时停止。'),
                   effectiveError ? h(ErrorBox, { message: effectiveError }) : null,
-                  h('div', { class: 'rsi-form-grid' },
-                    Object.keys(params).map(function (key) {
-                      return h(Field, { key: 'p-' + key, label: key, tip: configHelp('params.' + key) },
-                        h('input', {
-                          class: 'rsi-input', value: formatValue(params[key]),
-                          onChange: function (event) {
-                            const value = event.target.value
-                            const number = Number(value)
-                            updateOverride('params', key, value === '' ? '' : (Number.isFinite(number) ? number : value))
-                          },
-                        }))
-                    }),
-                    Object.keys(budget).map(function (key) {
-                      return h(Field, { key: 'b-' + key, label: 'budget.' + key, tip: configHelp('budget') },
-                        h('input', {
-                          class: 'rsi-input', value: formatValue(budget[key]),
-                          onChange: function (event) {
-                            const value = event.target.value
-                            const number = Number(value)
-                            updateOverride('budget', key, value === '' ? '' : (Number.isFinite(number) ? number : value))
-                          },
-                        }))
-                    }))),
-                h('div', { class: 'rsi-row' },
-                  h('label', null, '最长运行秒数 ', h('input', { class: 'rsi-input', type: 'number', min: 1,
-                    value: draft.maxSeconds || '', onChange: function (event) { update('maxSeconds', event.target.value) } })),
-                  h('label', null, '探索目标分数（0–1） ', h('input', { class: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
-                    value: draft.targetScore === undefined ? '' : draft.targetScore,
-                    onChange: function (event) { update('targetScore', event.target.value) } })),
-                  h('label', null, '执行方式 ', h('select', { class: 'rsi-select', value: runMode,
-                    onChange: function (event) { setRunMode(event.target.value) } },
-                    h('option', { value: 'assisted' }, '半自动'),
-                    h('option', { value: 'manual' }, '人工'),
-                    h('option', { value: 'automatic', disabled: true }, '全自动（尚未接入后台执行器）'))),
-                  h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy,
-                    onClick: function () { generate(true) } }, busy ? '正在启动…' : '开始实验'),
-                  h('details', null, h('summary', null, '高级操作'),
-                    h('button', { class: 'rsi-btn', type: 'button', disabled: busy, onClick: generate },
-                      busy ? '正在生成…' : '生成执行包'))),
+                  h('div', { class: 'rsi-row' },
+                    h('strong', null, budgetSummary),
+                    h('details', null, h('summary', null, '编辑配置'),
+                      h('p', { class: 'rsi-hint' }, '参数来自 loops 默认、recipe 与全局策略；只改本次实验，不写回配置文件。'),
+                      h('div', { class: 'rsi-form-grid' },
+                        h(Field, { label: '最长运行秒数' },
+                          h('input', { class: 'rsi-input', type: 'number', min: 1,
+                            value: draft.maxSeconds || '',
+                            onChange: function (event) { update('maxSeconds', event.target.value) } })),
+                        h(Field, { label: '探索目标分数（0–1）' },
+                          h('input', { class: 'rsi-input', type: 'number', min: 0, max: 1, step: 0.01,
+                            value: draft.targetScore === undefined ? '' : draft.targetScore,
+                            onChange: function (event) { update('targetScore', event.target.value) } })),
+                        Object.keys(params).map(function (key) {
+                          return h(Field, { key: 'p-' + key, label: key, tip: configHelp('params.' + key) },
+                            h('input', {
+                              class: 'rsi-input', value: formatValue(params[key]),
+                              onChange: function (event) {
+                                const value = event.target.value
+                                const number = Number(value)
+                                updateOverride('params', key, value === '' ? '' : (Number.isFinite(number) ? number : value))
+                              },
+                            }))
+                        }),
+                        Object.keys(budget).map(function (key) {
+                          return h(Field, { key: 'b-' + key, label: 'budget.' + key, tip: configHelp('budget') },
+                            h('input', {
+                              class: 'rsi-input', value: formatValue(budget[key]),
+                              onChange: function (event) {
+                                const value = event.target.value
+                                const number = Number(value)
+                                updateOverride('budget', key, value === '' ? '' : (Number.isFinite(number) ? number : value))
+                              },
+                            }))
+                        }))))),
+                h('div', { class: 'rsi-row', style: { justifyContent: 'space-between' } },
+                  h('span', { class: 'rsi-hint' }, '启动后可在实验监控中查看进度，执行包自动保存。'),
+                  h('div', { class: 'rsi-row' },
+                    h('button', { class: 'rsi-btn rsi-primary', type: 'button', disabled: busy,
+                      onClick: function () { generate(true) } }, busy ? '正在启动…' : '开始实验'),
+                    h('details', null, h('summary', null, '其他操作'),
+                      h('button', { class: 'rsi-btn', type: 'button', disabled: busy,
+                        onClick: function () { generate(false) } },
+                        busy ? '正在生成…' : '生成执行包')))),
                 error ? h(ErrorBox, { message: error }) : null,
                 notice ? h(Notice, { text: notice }) : null,
+                launchIssue ? h('div', { class: 'rsi-banner' },
+                  h('div', null,
+                    h('strong', null, launchIssue.stage === 'run-start' ? '运行状态没有建立'
+                      : launchIssue.stage === 'prompt' ? '会话已创建，指令还没有提交'
+                        : launchIssue.stage === 'bind' ? '指令已提交，会话关联没有保存'
+                          : 'Agent 会话没有创建'),
+                    h('p', { class: 'rsi-hint' }, '执行包已保存，不需要重新配置。'
+                      + (launchIssue.message ? ' ' + launchIssue.message : '')),
+                    h('button', {
+                      class: 'rsi-btn rsi-primary', type: 'button', disabled: busy,
+                      onClick: retryLaunch,
+                    }, busy ? '正在重试…' : launchIssue.stage === 'run-start' ? '重新建立运行状态'
+                      : launchIssue.stage === 'prompt' ? '重新提交指令'
+                        : launchIssue.stage === 'bind' ? '修复会话关联' : '重试创建会话'))) : null,
                 generated ? h('details', { class: 'rsi-card' },
                   h('summary', null, '执行包与恢复操作'),
                   h('h3', { class: 'rsi-h3' }, generated.restored ? '已恢复的执行包' : '执行包已生成'),
@@ -3883,19 +4262,6 @@ window.__ModuleLoader__.load({
       const [experimentDetail, setExperimentDetail] = React.useState(null)
       const [experimentPhase, setExperimentPhase] = React.useState('idle')
       const [experimentError, setExperimentError] = React.useState('')
-      const [runControlError, setRunControlError] = React.useState('')
-
-      function controlRun(item, command) {
-        setRunControlError('')
-        props.prep('run-control', {
-          prepId: item.prepId, command: command, actionKey: item.actionKey,
-        }).then(function (data) {
-          if (!data || data.ok === false) throw new Error(errorText(data, '运行控制失败'))
-          if (props.onRefresh) props.onRefresh()
-        }).catch(function (failure) {
-          setRunControlError(String(failure.message || failure))
-        })
-      }
       const [compareMode, setCompareMode] = React.useState('side-by-side')
       const [compareA, setCompareA] = React.useState('')
       const [compareB, setCompareB] = React.useState('')
@@ -4174,54 +4540,13 @@ window.__ModuleLoader__.load({
                       setRecordMode('detail')
                     },
                   }),
-                  h('h4', { class: 'rsi-h4' }, '运行中或待写记录的运行'),
-                  runControlError ? h(ErrorBox, { message: runControlError }) : null,
-                  (props.runs || []).filter(function (item) { return !item.eventId }).length
-                    ? h('table', { class: 'rsi-table' },
-                      h('thead', null, h('tr', null,
-                        h('th', { scope: 'col' }, '执行包'),
-                        h('th', { scope: 'col' }, '模式'),
-                        h('th', { scope: 'col' }, '阶段'),
-                        h('th', { scope: 'col' }, '执行控制'),
-                        h('th', { scope: 'col' }, '目标'),
-                        h('th', { scope: 'col' }, '开始时间'),
-                        h('th', { scope: 'col' }, '操作'))),
-                      h('tbody', null, (props.runs || []).filter(function (item) {
-                        return !item.eventId
-                      }).map(function (item) {
-                        return h('tr', { key: item.prepId || item.id },
-                          h('td', null, item.prepId || item.id || '未记录'),
-                          h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
-                          h('td', null, item.stateError ? 'state 不可读' : statusLabel(item.phase)),
-                          h('td', null,
-                            h('div', null, item.paused ? '已暂停'
-                              : item.waitingApproval ? '等待人工确认 · ' + (item.pendingKind || '待执行动作')
-                                : item.phase === 'done' ? '已结束，未登记搜索记录'
-                                : item.pendingKind ? '待执行 · ' + item.pendingKind : '等待下一动作'),
-                            item.agentSessionId ? h('div', { class: 'rsi-meta' }, agentSessionText(item)) : null),
-                          h('td', null, dash(item.target) + (item.component ? ' / ' + item.component : '')),
-                          h('td', null, formatAt(item.startedAt)),
-                          h('td', null,
-                            item.pending ? h('details', null,
-                              h('summary', null, '查看待执行动作'),
-                              h('pre', null, JSON.stringify(item.pending, null, 2))) : null,
-                            item.waitingApproval && !item.paused && item.phase !== 'done' ? h('button', {
-                              class: 'rsi-btn rsi-btn-sm', type: 'button',
-                              onClick: function () { controlRun(item, 'approve') },
-                            }, '批准当前动作') : null,
-                            item.stateError || item.phase === 'done' ? null : h('button', { class: 'rsi-btn rsi-btn-sm', type: 'button',
-                              onClick: function () { controlRun(item, item.paused ? 'resume' : 'pause') },
-                            }, item.paused ? '恢复' : '暂停'),
-                            item.agentSessionId ? h('button', {
-                              class: 'rsi-btn rsi-btn-sm', type: 'button',
-                              onClick: function () {
-                                if (!openAgentSession(item.agentSessionId)) {
-                                  setRunControlError('当前界面不能打开会话 ' + item.agentSessionId + '，请在侧栏查找该会话。')
-                                }
-                              },
-                            }, '打开会话') : null))
-                      })))
-                    : h('p', { class: 'rsi-hint' }, '没有正在运行或待写记录的运行。运行中记录不进入结果比较。')))
+                  h('h4', { class: 'rsi-h4' }, '运行中的实验'),
+                  h('p', { class: 'rsi-hint' },
+                    '运行状态、待执行动作和暂停、批准、停止操作在实验监控中集中查看。'),
+                  props.onOpenMonitor ? h('button', {
+                    class: 'rsi-btn', type: 'button',
+                    onClick: function () { props.onOpenMonitor() },
+                  }, '在实验监控查看运行') : null))
           : view === 'compare'
             ? h('div', null,
               h('div', { class: 'rsi-row', style: { marginBottom: '10px' } },
@@ -4538,6 +4863,441 @@ window.__ModuleLoader__.load({
             : h(Empty, { text: '还没有验证执行包。' }))))
     }
 
+    function MonitorTrend(props) {
+      const candidates = Array.isArray(props.candidates) ? props.candidates : []
+      const arms = []
+      candidates.forEach(function (item) {
+        const arm = asText(item && item.arm)
+        if (arm && arms.indexOf(arm) < 0) arms.push(arm)
+      })
+      if (!arms.length) return h(Empty, { text: '还没有可绘制的评分趋势。' })
+      return h('div', null, arms.map(function (arm) {
+        const rows = candidates.filter(function (item) {
+          return asText(item && item.arm) === arm && typeof item.meanScore === 'number'
+        })
+        if (!rows.length) {
+          return h('p', { key: 'trend-' + arm, class: 'rsi-hint' }, arm + '：还没有完整评分。')
+        }
+        const points = rows.map(function (item, index) {
+          return (10 + index * 280 / Math.max(1, rows.length - 1)) + ',' + (90 - item.meanScore * 80)
+        }).join(' ')
+        const first = rows[0].meanScore
+        const best = Math.max.apply(null, rows.map(function (item) { return item.meanScore }))
+        return h('div', { key: 'trend-' + arm },
+          h('div', { class: 'rsi-meta' }, arm + ' · 初始 ' + formatScore(first) + ' · 最高 ' + formatScore(best)),
+          h('svg', { viewBox: '0 0 300 100', role: 'img', 'aria-label': arm + ' 探索评分趋势',
+            style: { width: '300px', height: '100px', maxWidth: '100%' } },
+            h('polyline', { fill: 'none', stroke: 'currentColor', strokeWidth: 2, points: points })))
+      }))
+    }
+
+    function CandidateTreeNode(props) {
+      const node = props.node
+      const selected = props.selectedKey === node.key
+      return h('li', { class: 'rsi-tree-node' },
+        h('button', {
+          class: 'rsi-cand-btn', type: 'button', 'aria-pressed': selected ? 'true' : 'false',
+          onClick: function () { props.onSelect(node.key) },
+        },
+          h('span', { class: 'rsi-cand-id' }, node.candidateId),
+          node.arm && props.showArm ? h('span', { class: 'rsi-meta' }, node.arm) : null,
+          node.isBest ? h('span', { class: 'rsi-pill ok' }, '当前最优') : null,
+          node.isInitial ? h('span', { class: 'rsi-pill' }, '初始版本') : null,
+          h('span', { class: 'rsi-pill ' + (node.status === 'evaluated' ? 'ok' : node.status === 'failed' ? 'bad' : 'warn') },
+            candidateStatusLabel(node.status)),
+          h('span', { class: 'rsi-meta' },
+            typeof node.meanScore === 'number' ? formatScore(node.meanScore)
+              : (node.evaluated + '/' + (node.total === null || node.total === undefined ? '?' : node.total)))),
+        node.inheritance === 'missing'
+          ? h('div', { class: 'rsi-hint' },
+            '列出的父候选 ' + node.parentIds.join('、') + ' 不在本臂候选记录中') : null,
+        node.inheritance === 'none' && !node.isInitial
+          ? h('div', { class: 'rsi-hint' }, '继承关系未记录') : null,
+        node.inheritedFrom
+          ? h('div', { class: 'rsi-hint' },
+            '继承自 ' + dash(node.inheritedFrom.arm) + ' / ' + dash(node.inheritedFrom.candidateId)) : null,
+        node.children.length
+          ? h('ul', { class: 'rsi-tree' }, node.children.map(function (child) {
+            return h(CandidateTreeNode, {
+              key: child.key, node: child, selectedKey: props.selectedKey,
+              onSelect: props.onSelect, showArm: props.showArm,
+            })
+          })) : null)
+    }
+
+    function MonitorPanel(props) {
+      const runs = Array.isArray(props.runs) ? props.runs : []
+      const [selected, setSelected] = React.useState(
+        asText(props.initialRun) || asText((runs[0] || {}).prepId) || '')
+      const [data, setData] = React.useState(null)
+      const [events, setEvents] = React.useState([])
+      const [evaluations, setEvaluations] = React.useState([])
+      const [cursor, setCursor] = React.useState('')
+      const [phase, setPhase] = React.useState('idle')
+      const [error, setError] = React.useState('')
+      const [pollError, setPollError] = React.useState('')
+      const [reloadTick, setReloadTick] = React.useState(0)
+      const [detailTab, setDetailTab] = React.useState('events')
+      const [selectedCandidate, setSelectedCandidate] = React.useState('')
+      const [candidateDetail, setCandidateDetail] = React.useState(null)
+      const [candidateError, setCandidateError] = React.useState('')
+      const [controlError, setControlError] = React.useState('')
+
+      React.useEffect(function () {
+        if (props.initialRun) setSelected(asText(props.initialRun))
+      }, [props.initialRun])
+
+      React.useEffect(function () {
+        if (selected) return
+        const fallback = asText((runs[0] || {}).prepId)
+        if (fallback) setSelected(fallback)
+      }, [runs, selected])
+
+      React.useEffect(function () {
+        if (!selected) return undefined
+        let alive = true
+        setPhase('loading')
+        setError('')
+        setPollError('')
+        setControlError('')
+        setData(null)
+        setEvents([])
+        setEvaluations([])
+        setCursor('')
+        setSelectedCandidate('')
+        setCandidateDetail(null)
+        setCandidateError('')
+        props.prep('run-monitor', { prepId: selected, runId: selected }, true).then(function (result) {
+          if (!alive) return
+          if (!result || result.ok === false) throw new Error(errorText(result, '运行详情读取失败'))
+          setData(result)
+          setEvents(Array.isArray(result.events) ? result.events : [])
+          setEvaluations(Array.isArray(result.evaluations) ? result.evaluations : [])
+          setCursor(result.nextCursor === undefined || result.nextCursor === null
+            ? '' : String(result.nextCursor))
+          setPhase('ready')
+        }).catch(function (failure) {
+          if (!alive) return
+          setPhase('error')
+          setError(String(failure.message || failure))
+        })
+        return function () { alive = false }
+      }, [selected, props.sessionId, props.refreshKey, reloadTick])
+
+      React.useEffect(function () {
+        if (!selected || phase !== 'ready') return undefined
+        let alive = true
+        const timer = setInterval(function () {
+          props.prep('run-monitor', {
+            prepId: selected, runId: selected,
+            cursor: cursor === '' ? undefined : cursor,
+          }, true).then(function (result) {
+            if (!alive || !result || result.ok === false) return
+            const reset = Boolean(result.cursorReset) || Boolean(result.full)
+            setData(result)
+            if (reset) {
+              setEvents(Array.isArray(result.events) ? result.events : [])
+              setEvaluations(Array.isArray(result.evaluations) ? result.evaluations : [])
+            } else {
+              setEvents(function (current) {
+                return mergeMonitorEvents(current, result.events || [])
+              })
+              setEvaluations(function (current) {
+                return mergeMonitorEvaluations(current, result.evaluations || [])
+              })
+            }
+            if (result.nextCursor !== undefined && result.nextCursor !== null) {
+              setCursor(String(result.nextCursor))
+            }
+            setPollError('')
+          }).catch(function (failure) {
+            if (alive) setPollError(String(failure.message || failure))
+          })
+        }, 5000)
+        return function () { alive = false; clearInterval(timer) }
+      }, [selected, phase, cursor, props.sessionId])
+
+      React.useEffect(function () {
+        if (!selectedCandidate || !data || !data.experimentId) {
+          setCandidateDetail(null)
+          return undefined
+        }
+        const target = (data.candidates || []).find(function (item) {
+          return candidateKey(item) === selectedCandidate
+        })
+        if (!target) {
+          setCandidateDetail(null)
+          return undefined
+        }
+        let alive = true
+        setCandidateDetail(null)
+        setCandidateError('')
+        props.prep('candidate-read', {
+          experimentId: data.experimentId, candidateId: target.candidateId,
+          arm: target.arm, textDigest: target.textDigest || undefined,
+        }, false).then(function (result) {
+          if (!alive) return
+          if (!result || (result.ok === false && !result.text)) {
+            setCandidateError(errorText(result, '候选正文读取失败'))
+            return
+          }
+          setCandidateDetail(result)
+          if (result.ok === false) setCandidateError(errorText(result, '候选正文与记录不一致'))
+        }).catch(function (failure) {
+          if (alive) setCandidateError(String(failure.message || failure))
+        })
+        return function () { alive = false }
+      }, [selectedCandidate, data && data.experimentId, data && (data.candidates || []).length])
+
+      function controlRun(command) {
+        setControlError('')
+        props.prep('run-control', {
+          prepId: selected, command: command,
+          actionKey: data && data.actionKey ? data.actionKey : undefined,
+        }, false).then(function (result) {
+          if (!result || result.ok === false) throw new Error(errorText(result, '运行控制失败'))
+          if (result.warning) setPollError(result.warning)
+          setReloadTick(function (value) { return value + 1 })
+        }).catch(function (failure) {
+          setControlError(String(failure.message || failure))
+        })
+      }
+
+      if (!runs.length && !selected) {
+        return h('div', { class: 'rsi-card' },
+          h('h3', { class: 'rsi-h3' }, '实验监控'),
+          h(Empty, { text: '还没有已登记的实验运行。启动一次实验后，这里会显示搜索进度。' }))
+      }
+      const options = runs.slice()
+      if (selected && !options.some(function (item) { return asText(item.prepId) === selected })) {
+        options.unshift({ prepId: selected, name: (data && data.name) || selected })
+      }
+      const shownStatus = monitorDisplayStatus(data || {})
+      const tree = buildCandidateTree((data && data.candidates) || [])
+      const selectedNode = selectedCandidate ? tree.byKey[selectedCandidate] : null
+      const candidateArms = []
+      ;((data && data.candidates) || []).forEach(function (item) {
+        const arm = asText(item && item.arm)
+        if (arm && candidateArms.indexOf(arm) < 0) candidateArms.push(arm)
+      })
+      const showArm = candidateArms.length > 1
+      const totals = ((data && data.budget) || {}).totals || {}
+      const baseStatus = asText(data && data.status) || 'unknown'
+      const initial = ((data && data.candidates) || []).find(function (item) { return item.isInitial })
+      const action = data && data.currentAction
+      const actionText = action
+        ? ({ evaluate: '正在评估', reflect: '正在生成候选', merge: '正在合并候选',
+          optimize: '正在优化', paused: '已暂停' })[action.kind] || ('当前动作 ' + action.kind)
+        : null
+      const statusUncertain = (baseStatus === 'running' || baseStatus === 'waiting_agent') && (
+        Boolean(data && data.stale)
+        || Boolean(data && data.agentSessionId && !data.agentSession)
+        || Boolean(data && data.agentSession && data.agentSession.active === false))
+
+      return h('div', null,
+        h('div', { class: 'rsi-card' },
+          h('div', { class: 'rsi-between' },
+            h('div', null,
+              h('h3', { class: 'rsi-h3' }, '实验监控'),
+              h('div', { class: 'rsi-row' },
+                h('select', {
+                  class: 'rsi-select', style: { maxWidth: '360px' }, value: selected,
+                  'aria-label': '实验运行',
+                  onChange: function (event) { setSelected(event.target.value) },
+                }, options.map(function (item) {
+                  return h('option', { key: item.prepId, value: item.prepId },
+                    (item.name || item.prepId) + ' · ' + item.prepId)
+                })),
+                data ? h('span', { class: 'rsi-pill ' + monitorStatusTone(shownStatus) },
+                  monitorStatusLabel(shownStatus)) : null),
+              data ? h('p', { class: 'rsi-sub' },
+                (data.loop || '算法未记录') + ' · ' + (data.automationMode === 'assisted' ? '半自动执行'
+                  : data.automationMode === 'manual' ? '人工执行' : asText(data.automationMode))
+                + ' · ' + (data.agentSessionId ? 'Agent 会话 ' + shortId(data.agentSessionId, 12) : '尚未关联会话')
+                + ' · 最近更新 ' + (data.updatedAt ? formatAge(data.secondsSinceUpdate) : '未记录')) : null),
+              data && data.agentSessionId ? h('p', { class: 'rsi-hint' }, agentSessionText(data)) : null,
+            h('div', { class: 'rsi-row' },
+              data && data.agentSessionId ? h('button', {
+                class: 'rsi-btn', type: 'button',
+                onClick: function () {
+                  if (!openAgentSession(data.agentSessionId)) {
+                    setControlError('当前界面不能打开会话 ' + data.agentSessionId + '，请在侧栏查找该会话。')
+                  }
+                },
+              }, '打开会话') : null,
+              data && data.waitingApproval && !data.paused
+                ? h('button', { class: 'rsi-btn rsi-primary', type: 'button',
+                  onClick: function () { controlRun('approve') } }, '批准当前动作') : null,
+              data && !data.paused && ['running', 'waiting_agent', 'waiting_approval'].indexOf(baseStatus) >= 0
+                ? h('button', { class: 'rsi-btn', type: 'button',
+                  onClick: function () { controlRun('pause') } }, '暂停') : null,
+              data && data.paused && baseStatus !== 'completed' && baseStatus !== 'stopped'
+                ? h('button', { class: 'rsi-btn', type: 'button',
+                  onClick: function () { controlRun('resume') } }, '恢复') : null,
+              data && ['completed', 'stopped', 'failed', 'unknown', 'preparing'].indexOf(baseStatus) < 0
+                ? h('button', { class: 'rsi-btn', type: 'button',
+                  onClick: function () { controlRun('stop') } }, '停止') : null)),
+          phase === 'loading' ? h('p', { class: 'rsi-loading' }, '正在读取运行详情…') : null,
+          phase === 'error' ? h(ErrorBox, { message: error || '运行详情读取失败' }) : null,
+          pollError ? h('p', { class: 'rsi-hint', role: 'status' }, '轮询读取失败，保留上次结果：' + pollError) : null,
+          controlError ? h(ErrorBox, { message: controlError }) : null,
+          data && data.stateError ? h(ErrorBox, { message: '运行状态不可读：' + data.stateError }) : null,
+          data && data.executionError ? h(ErrorBox, { message: '执行错误：' + data.executionError }) : null,
+          data && data.stale ? h('div', { class: 'rsi-monitor-note', role: 'status' },
+            '上次执行更新于 ' + formatAge(data.secondsSinceUpdate)
+            + '。当前无法确认 Agent 是否仍在执行。') : null,
+          data && !data.stale && statusUncertain ? h('div', { class: 'rsi-monitor-note', role: 'status' },
+            '无法读取关联会话状态，当前不能确认 Agent 是否仍在执行。') : null,
+          data && data.agentSessionError ? h('p', { class: 'rsi-hint' },
+            '会话状态不可读：' + String(data.agentSessionError).slice(0, 160)) : null,
+          data && data.stopReason ? h('p', { class: 'rsi-hint' },
+            '实验停止原因：' + data.stopReason) : null,
+          data && data.algorithmStopReason ? h('p', { class: 'rsi-hint' },
+            '算法终止原因：' + data.algorithmStopReason) : null),
+        data ? h('div', null,
+          h('div', { class: 'rsi-card' },
+            h('div', { class: 'rsi-row' },
+              h('span', { class: 'rsi-meta' }, '当前阶段'),
+              h('strong', null, actionText || (data.stage || '未记录')),
+              action && action.candidateId ? h('span', { class: 'rsi-meta' }, '候选 ' + action.candidateId) : null,
+              action && action.sampleId ? h('span', { class: 'rsi-meta' }, '样本 ' + action.sampleId) : null,
+              data.waitingApproval ? h('span', { class: 'rsi-pill warn' }, '等待审批') : null),
+            h('div', { class: 'rsi-kpis' },
+              h('div', { class: 'rsi-kpi' },
+                h('div', { class: 'rsi-kpi-label' }, '当前最优评分（探索样本）'),
+                h('div', { class: 'rsi-kpi-value' }, formatScore(data.bestScore)),
+                h('div', { class: 'rsi-kpi-sub' },
+                  '初始 ' + (initial ? formatScore(initial.meanScore) : '未记录'))),
+              h('div', { class: 'rsi-kpi' },
+                h('div', { class: 'rsi-kpi-label' }, '累计 Token'),
+                h('div', { class: 'rsi-kpi-value' }, formatTokens((totals.tokens || {}).used)),
+                h('div', { class: 'rsi-kpi-sub' },
+                  '预算 ' + ((totals.tokens || {}).limit === null || (totals.tokens || {}).limit === undefined
+                    ? '未记录' : formatTokens(totals.tokens.limit)))),
+              h('div', { class: 'rsi-kpi' },
+                h('div', { class: 'rsi-kpi-label' }, '候选方案'),
+                h('div', { class: 'rsi-kpi-value' }, String(((data.candidates || []).filter(function (item) {
+                  return !item.isInitial
+                })).length)),
+                h('div', { class: 'rsi-kpi-sub' }, '不含初始版本；共 ' + String((data.candidates || []).length) + ' 个')),
+              h('div', { class: 'rsi-kpi' },
+                h('div', { class: 'rsi-kpi-label' }, '评估次数'),
+                h('div', { class: 'rsi-kpi-value' },
+                  String((totals.target_runs || {}).used === undefined ? '未记录' : totals.target_runs.used)
+                  + ' / ' + ((totals.target_runs || {}).limit === null || (totals.target_runs || {}).limit === undefined
+                    ? '未记录' : String(totals.target_runs.limit))),
+                h('div', { class: 'rsi-kpi-sub' }, '实际执行的评估调用；包含各臂复评')))),
+          h('div', { class: 'rsi-monitor-grid' },
+            h('div', { class: 'rsi-card' },
+              h('h3', { class: 'rsi-h3' }, 'Candidate Tree'),
+              h('p', { class: 'rsi-hint' }, '父子关系只取记录里的真实 parent；没有记录的节点不会被推断。'),
+              tree.roots.length
+                ? h('ul', { class: 'rsi-tree', style: { borderLeft: '0', paddingLeft: '0' } },
+                  tree.roots.map(function (node) {
+                    return h(CandidateTreeNode, {
+                      key: node.key, node: node, selectedKey: selectedCandidate,
+                      onSelect: setSelectedCandidate, showArm: showArm,
+                    })
+                  }))
+                : h(Empty, { text: '还没有候选。' })),
+            h('div', { class: 'rsi-card' },
+              h('h3', { class: 'rsi-h3' }, selectedNode
+                ? selectedNode.candidateId + ' · 候选详情' : '候选详情'),
+              selectedNode ? h('div', null,
+                h('dl', { class: 'rsi-kv' },
+                  h('dt', null, '评分'), h('dd', null, formatScore(selectedNode.meanScore)),
+                  h('dt', null, '状态'), h('dd', null,
+                    candidateStatusLabel(selectedNode.status)
+                    + (selectedNode.isBest ? ' · 当前最优' : '')),
+                  h('dt', null, '所属臂'), h('dd', null, dash(selectedNode.arm)),
+                  h('dt', null, '评估样本'), h('dd', null,
+                    String(selectedNode.evaluated || 0) + ' / '
+                    + (selectedNode.total === null || selectedNode.total === undefined
+                      ? '未记录' : String(selectedNode.total))),
+                  h('dt', null, '父候选'), h('dd', null,
+                    (selectedNode.parentIds || []).length
+                      ? selectedNode.parentIds.join('、')
+                        + (selectedNode.inheritance === 'missing' ? '（不在本臂记录中）' : '')
+                      : (selectedNode.isInitial ? '初始版本' : '继承关系未记录')),
+                  h('dt', null, '内容摘要'), h('dd', null,
+                    selectedNode.textDigest ? shortId(selectedNode.textDigest, 24) : '未记录')),
+                selectedNode.inheritedFrom ? h('dl', { class: 'rsi-kv' },
+                  h('dt', null, '继承来源'), h('dd', null,
+                    dash(selectedNode.inheritedFrom.arm) + ' / '
+                    + dash(selectedNode.inheritedFrom.candidateId))) : null,
+                selectedNode.hasDiff ? h('p', { class: 'rsi-hint' }, '这条候选记录包含与父候选的差异。') : null,
+                candidateError ? h(ErrorBox, { message: candidateError }) : null,
+                candidateDetail && candidateDetail.text
+                  ? h('details', { class: 'rsi-fold' },
+                    h('summary', null, '查看候选正文（' + String(candidateDetail.textLength || candidateDetail.text.length)
+                      + ' 字符）'),
+                    h('pre', { class: 'rsi-pre' }, candidateDetail.text))
+                  : h('p', { class: 'rsi-hint' }, '选择上面的候选后读取其正文；正文不随树轮询返回。'))
+                : h(Empty, { text: '在左侧选择一条候选查看评分、来源与正文。' }))),
+          h('div', { class: 'rsi-card' },
+            h('h3', { class: 'rsi-h3' }, '实验指标变化'),
+            h('p', { class: 'rsi-hint' }, '这里只画探索样本评分；正式验证结论在提案与交付中查看。'),
+            h(MonitorTrend, { candidates: (data && data.candidates) || [] })),
+          h('div', { class: 'rsi-card' },
+            h('h3', { class: 'rsi-h3' }, '运行记录'),
+            h('div', { class: 'rsi-subtabs' },
+              [['events', '执行记录'], ['evaluations', '逐次评估'], ['candidates', '候选方案'],
+                ['proposals', '关联提案']].map(function (entry) {
+                return h('button', { key: entry[0], class: 'rsi-subtab', type: 'button',
+                  'aria-pressed': detailTab === entry[0] ? 'true' : 'false',
+                  onClick: function () { setDetailTab(entry[0]) } }, entry[1])
+              })),
+            detailTab === 'events'
+              ? (events.length
+                ? h('ul', { class: 'rsi-timeline' }, events.slice().sort(function (left, right) {
+                  return Number(right.seq || 0) - Number(left.seq || 0)
+                }).map(function (event) {
+                  return h('li', { key: String(event.seq) },
+                    h('span', { class: 'rsi-timeline-time' },
+                      event.at ? formatAt(event.at) : '时间未记录'),
+                    monitorEventText(event))
+                }))
+                : h(Empty, { text: '还没有执行事件记录。' }))
+              : detailTab === 'evaluations'
+                ? (evaluations.length
+                  ? h('table', { class: 'rsi-table' },
+                    h('thead', null, h('tr', null,
+                      h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, '样本'),
+                      h('th', { scope: 'col' }, '评分'), h('th', { scope: 'col' }, 'Token'),
+                      h('th', { scope: 'col' }, '时间'))),
+                    h('tbody', null, evaluations.slice().reverse().map(function (item) {
+                      return h('tr', { key: String(item.evaluationId) },
+                        h('td', null, dash(item.candidateId)),
+                        h('td', null, dash(item.sampleId)),
+                        h('td', null, formatScore(item.score)),
+                        h('td', null, item.tokens === null || item.tokens === undefined
+                          ? '未记录' : formatTokens(item.tokens)),
+                        h('td', null, item.at ? formatAt(item.at) : '未记录'))
+                    })))
+                  : h(Empty, { text: '还没有逐次评估记录。' }))
+                : detailTab === 'candidates'
+                  ? ((data.candidates || []).length
+                    ? h('table', { class: 'rsi-table' },
+                      h('thead', null, h('tr', null,
+                        h('th', { scope: 'col' }, '候选'), h('th', { scope: 'col' }, '所属臂'),
+                        h('th', { scope: 'col' }, '父候选'), h('th', { scope: 'col' }, '状态'),
+                        h('th', { scope: 'col' }, '探索均分'))),
+                      h('tbody', null, (data.candidates || []).map(function (item) {
+                        return h('tr', { key: candidateKey(item) },
+                          h('td', null, item.candidateId),
+                          h('td', null, dash(item.arm)),
+                          h('td', null, (item.parentIds || []).length ? item.parentIds.join('、')
+                            : (item.isInitial ? '初始版本' : '继承关系未记录')),
+                          h('td', null, candidateStatusLabel(item.status)
+                            + (item.isBest ? ' · 当前最优' : '')),
+                          h('td', null, formatScore(item.meanScore)))
+                      })))
+                    : h(Empty, { text: '还没有候选方案。' }))
+                  : h('p', { class: 'rsi-hint' },
+                    '提案关联由候选正文摘要与固定版本确定；监控首版不在这里猜测提案归属。')))
+        : null)
+    }
+
     // ---- 整页 ------------------------------------------------------------------
 
     let rpcCall = null
@@ -4559,6 +5319,7 @@ window.__ModuleLoader__.load({
         if (outer && outer.ok === false) {
           const error = new Error((outer.error && outer.error.message) || 'RPC 调用失败')
           error.code = outer.error && outer.error.code
+          error.details = (outer.error && outer.error.details) || {}
           throw error
         }
         return outer && Object.prototype.hasOwnProperty.call(outer, 'value') ? outer.value : outer
@@ -4580,7 +5341,7 @@ window.__ModuleLoader__.load({
       const [prepsError, setPrepsError] = React.useState('')
       const [validationPackages, setValidationPackages] = React.useState([])
       const [runs, setRuns] = React.useState([])
-      const [overviewError, setOverviewError] = React.useState('')
+      const [monitorRun, setMonitorRun] = React.useState('')
       const [candidateSource, setCandidateSource] = React.useState(null)
       const [sourceProposal, setSourceProposal] = React.useState('')
       const [restoreDraft, setRestoreDraft] = React.useState(null)
@@ -4637,7 +5398,7 @@ window.__ModuleLoader__.load({
       }, [sessionId, refreshTick])
 
       React.useEffect(function () {
-        if (tab !== 'validation' && tab !== 'experiments') return undefined
+        if (tab !== 'validation' && tab !== 'monitor') return undefined
         let alive = true
         const timer = setInterval(function () {
           prep('runs', {}, true).then(function (data) {
@@ -4649,18 +5410,6 @@ window.__ModuleLoader__.load({
       }, [sessionId, tab])
 
       function refresh() { setRefreshTick(function (value) { return value + 1 }) }
-
-      function controlOverviewRun(item, command) {
-        setOverviewError('')
-        prep('run-control', { prepId: item.prepId, command: command,
-          actionKey: item.actionKey }).then(function (data) {
-          if (!data || data.ok === false) throw new Error(errorText(data, '运行控制失败'))
-          if (data.warning) setOverviewError(data.warning)
-          refresh()
-        }).catch(function (failure) {
-          setOverviewError(String(failure.message || failure))
-        })
-      }
 
       async function openAttributionExplore(result, region) {
         const failure = validateAttributionSuggestion(result, region, boot)
@@ -4703,93 +5452,7 @@ window.__ModuleLoader__.load({
       const counts = (list && list.counts) || {}
 
       function renderTab() {
-        if (tab === 'experiments') {
-          return h('div', { class: 'rsi-card' },
-            h('h2', { class: 'rsi-h3' }, '实验运行'),
-            h('p', { class: 'rsi-hint' }, '这里显示已登记的实验状态、会话状态和审批动作。搜索结果写入记录后可在运行与验证中审查；半自动启动会自动创建会话并提交指令。'),
-            overviewError ? h(ErrorBox, { message: overviewError }) : null,
-            h('div', { class: 'rsi-row' },
-              h('button', { class: 'rsi-btn rsi-primary', type: 'button',
-                onClick: function () { setTab('explore') } }, '新建探索实验'),
-              h('button', { class: 'rsi-btn', type: 'button',
-                onClick: function () { setTab('attribution') } }, '从 Trace 归因'),
-              h('button', { class: 'rsi-btn', type: 'button',
-                onClick: function () { setTab('validation') } }, '查看记录与验证')),
-            runs.length ? h('table', { class: 'rsi-table' },
-              h('thead', null, h('tr', null,
-                h('th', { scope: 'col' }, '实验'), h('th', { scope: 'col' }, '模式'),
-                h('th', { scope: 'col' }, '状态'), h('th', { scope: 'col' }, '会话'),
-                h('th', { scope: 'col' }, '当前动作'), h('th', { scope: 'col' }, '操作'))),
-              h('tbody', null, runs.map(function (item) {
-                return h('tr', { key: item.prepId },
-                  h('td', null, item.name || item.prepId),
-                  h('td', null, ({ manual: '人工', assisted: '半自动', automatic: '全自动' })[item.automationMode] || '未记录'),
-                  h('td', null, item.stateError ? '状态不可读' : item.stopped ? '已停止' : item.paused ? '已暂停'
-                    : item.waitingApproval ? '等待审批' : item.eventId ? '已完成'
-                      : item.phase === 'done' ? '已结束，未登记搜索记录'
-                        : item.pendingKind ? '待执行' : '等待下一动作'),
-                  h('td', null, item.agentSessionId ? h('div', null,
-                    h('div', null, agentSessionText(item)),
-                    h('div', { class: 'rsi-meta', title: item.agentSessionId }, shortId(item.agentSessionId, 12))) : '—'),
-                  h('td', null, item.pending ? h('details', null,
-                    h('summary', null, item.pendingKind || '查看待执行动作'),
-                    h('pre', null, JSON.stringify(item.pending, null, 2))) : '—'),
-                  h('td', null,
-                    item.waitingApproval && !item.paused && item.phase !== 'done' ? h('button', {
-                      class: 'rsi-btn rsi-btn-sm', type: 'button',
-                      onClick: function () { controlOverviewRun(item, 'approve') },
-                    }, '批准当前动作') : null,
-                    !item.stateError && !item.stopped && item.phase !== 'done' && !item.eventId ? h('button', {
-                      class: 'rsi-btn rsi-btn-sm', type: 'button',
-                      onClick: function () { controlOverviewRun(item, item.paused ? 'resume' : 'pause') },
-                    }, item.paused ? '恢复' : '暂停') : null,
-                    !item.stateError && !item.stopped && item.phase !== 'done' && !item.eventId ? h('button', {
-                      class: 'rsi-btn rsi-btn-sm', type: 'button',
-                      onClick: function () { controlOverviewRun(item, 'stop') },
-                    }, '停止实验') : null,
-                    h('details', null, h('summary', null, '运行详情 · ' + String((item.candidates || []).length) + ' 个候选'),
-                      h('p', null, targetLabel(item.target) + ' · ' + (item.component || '未记录') + ' · ' + (item.loop || '未记录')),
-                      item.executionError ? h(ErrorBox, { message: item.executionError }) : null,
-                      h('p', null, '运行 ' + String(item.elapsedSeconds || 0) + ' 秒 · 当前探索均分最高候选：'
-                        + (item.bestCandidate ? item.bestCandidate.candidate_id + ' · ' + item.bestCandidate.mean_score : '尚无已评分候选')),
-                      h('p', { class: 'rsi-hint' }, '以下为探索评分；正式验证结论在提案验证记录中查看。'),
-                      (item.candidates || []).filter(function (candidate) { return typeof candidate.mean_score === 'number' }).length > 1
-                        ? h('svg', { viewBox: '0 0 300 100', role: 'img', 'aria-label': '按候选生成顺序展示探索评分趋势',
-                          style: { width: '300px', height: '100px' } },
-                          h('polyline', { fill: 'none', stroke: 'currentColor', strokeWidth: 2,
-                            points: (item.candidates || []).filter(function (candidate) {
-                              return candidate.arm === item.arm && typeof candidate.mean_score === 'number'
-                            }).map(function (candidate, index, candidates) {
-                              return (10 + index * 280 / Math.max(1, candidates.length - 1)) + ',' + (90 - candidate.mean_score * 80)
-                            }).join(' ') })) : null,
-                      h('table', { class: 'rsi-table' },
-                        h('thead', null, h('tr', null, h('th', null, '候选'), h('th', null, '父候选'), h('th', null, '探索均分'))),
-                        h('tbody', null, (item.candidates || []).map(function (candidate) {
-                          return h('tr', { key: (candidate.arm || '') + ':' + candidate.candidate_id },
-                            h('td', null, candidate.candidate_id,
-                              candidate.diff ? h('details', null, h('summary', null, '与父候选对比'),
-                                h('pre', null, candidate.diff)) : null,
-                              candidate.text ? h('details', null, h('summary', null, '查看候选正文'),
-                                h('pre', null, candidate.text)) : null), h('td', null, candidate.parent || '初始版本'),
-                            h('td', null, candidate.mean_score === null ? '未完成评估' : String(candidate.mean_score)))
-                        }))),
-                      h('details', null, h('summary', null, '最近执行与决策记录'),
-                        item.decisionLogError ? h(ErrorBox, { message: item.decisionLogError }) : null,
-                        h('pre', null, JSON.stringify(item.decisionLog || [], null, 2))),
-                      h('details', null, h('summary', null, '预算与技术记录'),
-                        h('pre', null, JSON.stringify({ budget: item.budget, candidates: item.candidates || [],
-                          stopReason: item.stopReason }, null, 2)))),
-                    item.agentSessionId ? h('button', {
-                      class: 'rsi-btn rsi-btn-sm', type: 'button',
-                      onClick: function () {
-                        if (!openAgentSession(item.agentSessionId)) {
-                          setOverviewError('当前界面不能打开会话 ' + item.agentSessionId + '，请在侧栏查找该会话。')
-                        }
-                      },
-                    }, '打开会话') : null))
-              }))) : h(Empty, { text: '还没有已登记的实验运行。' }))
-        }
-        if (tab === 'explore') {
+        if (tab === 'experiments' || tab === 'explore') {
           return h(ExplorePanel, {
             sessionId: sessionId, prep: prep, boot: boot, bootError: bootError,
             list: list, source: source, preps: preps, prepsError: prepsError,
@@ -4802,6 +5465,16 @@ window.__ModuleLoader__.load({
               setRestoreExplorePackage(null)
             },
             onRefresh: refresh,
+            onOpenMonitor: function (prepId) {
+              if (prepId) setMonitorRun(prepId)
+              setTab('monitor')
+            },
+          })
+        }
+        if (tab === 'monitor') {
+          return h(MonitorPanel, {
+            sessionId: sessionId, prep: prep, runs: runs,
+            initialRun: monitorRun, refreshKey: refreshTick,
           })
         }
         if (tab === 'attribution') {
@@ -4845,6 +5518,7 @@ window.__ModuleLoader__.load({
             onOpenProposal: function (id) { setSourceProposal(id); setTab('proposal') },
             onOpenCandidate: function (origin) { setCandidateSource(origin); setTab('explore') },
             onOpenAttribution: function (attribution) { setAttributionFocus(attribution); setTab('attribution') },
+            onOpenMonitor: function () { setTab('monitor') },
             refreshKey: refreshTick,
             onConsumeRestore: function () {
               setRestoreValidation(null)
@@ -4888,10 +5562,11 @@ window.__ModuleLoader__.load({
         })),
         ['experiments', 'explore', 'attribution', 'validation'].includes(tab)
           ? h('nav', { class: 'rsi-row', 'aria-label': '实验操作' },
-            [['experiments', '运行概览'], ['explore', '新建与探索'], ['attribution', 'Trace 归因'],
+            [['explore', '新建与探索'], ['attribution', 'Trace 归因'],
               ['validation', '运行与验证']].map(function (item) {
                 return h('button', { key: item[0], class: 'rsi-subtab', type: 'button',
-                  'aria-pressed': tab === item[0] ? 'true' : 'false',
+                  'aria-pressed': (tab === 'experiments' && item[0] === 'explore') || tab === item[0]
+                    ? 'true' : 'false',
                   onClick: function () { setTab(item[0]) } }, item[1])
               })) : null,
         listPhase === 'error' ? h(ErrorBox, { message: listError }) : null,
@@ -4967,6 +5642,7 @@ window.__ModuleLoader__.load({
 
     plugin.__test = {
       TABS, Page, ExplorePanel, AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
+      MonitorPanel, MonitorTrend, CandidateTreeNode,
       AttributionResult, TraceEvidence,
       ConfigPanel, ConfigFields, VersionTree, ProposalList, ProposalDetail, PRTracking, CandidateSource, SearchCandidates, DiffView, diffFiles, SampleChecks,
       AgentAction, AgentStatus, ScoringCard, Tip, Field, deliveryValidationText,
@@ -4976,6 +5652,9 @@ window.__ModuleLoader__.load({
       phaseLabel, compareSourceLabel, conditionGroupLabel, metricValueText, formatDelta, formatRate,
       traceReportText, traceVersionMeta,
       formatAt, formatScore, formatValue, traceTitle, changeHeadline, versionLabel, versionRows,
+      formatTokens, formatDuration, formatAge, monitorStatusLabel, monitorStatusTone,
+      monitorDisplayStatus, monitorEventLabel, monitorEventText, mergeMonitorEvents,
+      mergeMonitorEvaluations, buildCandidateTree, candidateKey, candidateStatusLabel,
       configHelp, defaultRecipeDraft, defaultDraft, rolesForDraft, diffRows,
       searchLoopsForTarget, searchRecipesForTarget,
       shortLabel, attributionHint, tipPlacement,

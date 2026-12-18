@@ -38,7 +38,7 @@ const PREP_ACTIONS = new Set([
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
   'mount', 'explore-state',
   'effective', 'materials', 'protocol', 'generate', 'preps', 'prep-load',
-  'runs', 'run-start', 'run-control', 'run-session', 'run-session-bind',
+  'runs', 'run-monitor', 'run-start', 'run-control', 'run-session', 'run-session-bind',
   'candidate-read', 'candidate-fork', 'candidate-proposal', 'proposal-candidate', 'validation-save', 'validation-task',
   'validation-read', 'judge-preview', 'validation-finalize',
 ])
@@ -48,7 +48,7 @@ const READ_PREP_ACTIONS = new Set([
   'bootstrap', 'preps', 'validation-packages', 'validation-package-load', 'prep-load',
   'traces', 'attributions', 'proposal-tasks', 'proposal-refs',
   'effective', 'seed-files', 'read', 'config-render', 'validate',
-  'materials', 'protocol', 'scenario-files', 'runs',
+  'materials', 'protocol', 'scenario-files', 'runs', 'run-monitor',
   'candidate-read', 'proposal-candidate', 'proposal-compare', 'validation-read',
   'judge-preview',
   'proposal-prs', 'proposal-pr-defaults', 'proposal-pr-preview',
@@ -458,24 +458,30 @@ export function apply(ctx, config) {
   }
 
   async function withSessionStates(action, data) {
-    if ((action !== 'runs' && action !== 'mount') || !data || typeof data !== 'object') return data
+    if (!data || typeof data !== 'object') return data
+    if (action === 'run-monitor') {
+      if (typeof data.agentSessionId !== 'string' || !data.agentSessionId) return data
+      return await attachSessionState(data)
+    }
+    if (action !== 'runs' && action !== 'mount') return data
     const rows = Array.isArray(data.runs) ? data.runs : []
     if (!rows.some((row) => row && typeof row.agentSessionId === 'string' && row.agentSessionId)) return data
+    const decorated = await Promise.all(rows.map(attachSessionState))
+    return Object.assign({}, data, { runs: decorated })
+  }
+
+  async function attachSessionState(row) {
+    if (!row || typeof row.agentSessionId !== 'string' || !row.agentSessionId) return row
     const controller = ctx.get('sessionController')
     if (!controller || typeof controller.state !== 'function') {
-      return Object.assign({}, data, { runs: rows.map((row) => row && row.agentSessionId
-        ? Object.assign({}, row, { agentSessionError: '当前 DSH 未提供会话状态接口' }) : row) })
+      return Object.assign({}, row, { agentSessionError: '当前 DSH 未提供会话状态接口' })
     }
-    const decorated = await Promise.all(rows.map(async (row) => {
-      if (!row || typeof row.agentSessionId !== 'string' || !row.agentSessionId) return row
-      try {
-        const state = await controller.state({ sessionId: row.agentSessionId }, new AbortController().signal)
-        return Object.assign({}, row, { agentSession: state })
-      } catch (error) {
-        return Object.assign({}, row, { agentSessionError: String((error && error.message) || error) })
-      }
-    }))
-    return Object.assign({}, data, { runs: decorated })
+    try {
+      const state = await controller.state({ sessionId: row.agentSessionId }, new AbortController().signal)
+      return Object.assign({}, row, { agentSession: state })
+    } catch (error) {
+      return Object.assign({}, row, { agentSessionError: String((error && error.message) || error) })
+    }
   }
 
   async function startRunSession(paneSessionId, body) {
@@ -486,40 +492,62 @@ export function apply(ctx, config) {
       throw codedError('E_ARGS', '实验指令为空或超过 200000 个字符')
     }
     const controller = ctx.get('sessionController')
-    if (!controller || typeof controller.create !== 'function' || typeof controller.prompt !== 'function') {
-      throw codedError('E_NO_SESSION', '当前 DSH 不提供会话创建接口，指令没有发送。')
-    }
     const cwd = await pickRepo(paneSessionId)
     if (!cwd) throw codedError('E_NO_REPO', '定位不到含 ' + SCRIPT_REL + ' 的检出')
-    let workspaceId
-    const registry = ctx.get('workspaceRegistry')
-    if (registry && typeof registry.resolveByPath === 'function') {
-      try {
-        const workspace = await registry.resolveByPath(cwd)
-        if (workspace && typeof workspace.id === 'string') workspaceId = workspace.id
-      } catch (error) {
-        // 没有注册工作区时按 cwd 建会话。
+    const resume = body && (body.resume === 'prompt' || body.resume === 'bind') ? body.resume : ''
+    let agentSessionId = body && typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+    if (agentSessionId && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(agentSessionId)) {
+      throw codedError('E_ARGS', 'sessionId 形状不对')
+    }
+    if (!agentSessionId && resume) {
+      throw codedError('E_ARGS', '恢复会话操作需要提供已有 sessionId')
+    }
+    const canCreate = Boolean(controller && typeof controller.create === 'function')
+    const canPrompt = Boolean(controller && typeof controller.prompt === 'function')
+    if ((!agentSessionId && !canCreate) || (resume !== 'bind' && !canPrompt)) {
+      const needs = []
+      if (!agentSessionId && !canCreate) needs.push('创建会话')
+      if (resume !== 'bind' && !canPrompt) needs.push('提交指令')
+      throw codedError(
+        'E_NO_SESSION',
+        '当前 DSH 不提供' + needs.join('或') + '接口，指令没有发送。可以在实验监控中复制指令，按需填入会话。',
+        { canCreate: canCreate, canPrompt: canPrompt },
+      )
+    }
+    if (!agentSessionId) {
+      let workspaceId
+      const registry = ctx.get('workspaceRegistry')
+      if (registry && typeof registry.resolveByPath === 'function') {
+        try {
+          const workspace = await registry.resolveByPath(cwd)
+          if (workspace && typeof workspace.id === 'string') workspaceId = workspace.id
+        } catch (error) {
+          // 没有注册工作区时按 cwd 建会话。
+        }
       }
+      let created
+      try {
+        created = await controller.create(workspaceId ? { workspaceId } : { cwd })
+      } catch (error) {
+        throw codedError('E_SESSION_CREATE', '创建实验会话失败：' + String((error && error.message) || error))
+      }
+      agentSessionId = created && typeof created.sessionId === 'string' ? created.sessionId : ''
+      if (!agentSessionId) throw codedError('E_SESSION_CREATE', '会话创建结果没有 sessionId')
     }
-    let created
-    try {
-      created = await controller.create(workspaceId ? { workspaceId } : { cwd })
-    } catch (error) {
-      throw codedError('E_SESSION_CREATE', '创建实验会话失败：' + String((error && error.message) || error))
-    }
-    const agentSessionId = created && typeof created.sessionId === 'string' ? created.sessionId : ''
-    if (!agentSessionId) throw codedError('E_SESSION_CREATE', '会话创建结果没有 sessionId')
-    try {
-      await controller.prompt({
-        requestId: randomUUID(),
-        sessionId: agentSessionId,
-        mode: 'queue',
-        content: [{ type: 'text', text: instruction }],
-      }, new AbortController().signal)
-    } catch (error) {
-      throw codedError('E_SESSION_PROMPT',
-        '实验会话 ' + agentSessionId + ' 已创建，但提交指令失败：' + String((error && error.message) || error),
-        { sessionId: agentSessionId })
+    if (resume !== 'bind') {
+      try {
+        await controller.prompt({
+          requestId: randomUUID(),
+          sessionId: agentSessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text: instruction }],
+        }, new AbortController().signal)
+      } catch (error) {
+        throw codedError('E_SESSION_PROMPT',
+          '实验会话 ' + agentSessionId + ' 已创建，但提交指令失败：'
+            + String((error && error.message) || error),
+          { sessionId: agentSessionId, stage: 'prompt' })
+      }
     }
     let bound
     try {
@@ -528,13 +556,13 @@ export function apply(ctx, config) {
       throw codedError('E_SESSION_BIND',
         '实验会话 ' + agentSessionId + ' 已提交指令，但保存运行关联失败：'
           + String((error && error.message) || error),
-        { sessionId: agentSessionId })
+        { sessionId: agentSessionId, stage: 'bind' })
     }
     if (!bound || bound.ok === false) {
       const detail = bound && Array.isArray(bound.errors) ? bound.errors.join('；') : ''
       throw codedError('E_SESSION_BIND',
         '实验会话 ' + agentSessionId + ' 已提交指令，但保存运行关联失败：' + (detail || '准备脚本没有确认'),
-        { sessionId: agentSessionId })
+        { sessionId: agentSessionId, stage: 'bind' })
     }
     cache.clear()
     return { ok: true, sessionId: agentSessionId, run: bound.run || null }

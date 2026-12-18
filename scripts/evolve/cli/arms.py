@@ -24,6 +24,7 @@ from ..contracts import now_iso
 from ..experiment_session import ExperimentError, ExperimentSession, init_session
 from ..experiment_spec import ExperimentSpecError
 from ..loops import LoopError, action_actor, get_loop
+from ..loops.decisions import DecisionLog
 from ..policy import policy_hash
 from ..recipes import RecipeError
 from ..records import RecordError
@@ -56,6 +57,133 @@ def _load(path: Path) -> ExperimentSession:
 
 def _save(path: Path, session: ExperimentSession) -> None:
     write_state_json(path, session.to_dict())
+
+
+def _candidate_ids(session: ExperimentSession) -> List[str]:
+    if session.loop is None:
+        return []
+    result = session.loop.result()
+    rows = result.get("candidates") if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [str(item.get("id") or "") for item in rows
+            if isinstance(item, dict) and item.get("id")]
+
+
+def _append_event(session: ExperimentSession, kind: str, **extra: Any) -> None:
+    """Append one execution observation to the run's decisions JSONL.
+
+    The event is written by the executor (arms CLI), not by the monitor.
+    A failed append must not invalidate the already-persisted action result.
+    """
+    path = session.decisions_path
+    if not path:
+        return
+    arm = ""
+    loop_id = ""
+    if 0 <= session.arm_index < len(session.spec.arms):
+        arm = session.spec.arms[session.arm_index].name
+        loop_id = session.spec.arms[session.arm_index].loop
+    record: Dict[str, Any] = {
+        "run": f"{session.spec.id}/{arm}" if arm else session.spec.id,
+        "loop": loop_id or "experiment",
+        "kind": kind,
+        "step": 0,
+        "candidate": "",
+        "parent": "",
+        "score": None,
+        "baseline": None,
+        "accepted": None,
+        "reason": "",
+        "at": now_iso(),
+        "arm": arm,
+        "experiment_id": session.spec.id,
+    }
+    for key, value in extra.items():
+        if value is not None:
+            record[key] = value
+    try:
+        DecisionLog(path).append(record)
+    except (OSError, ValueError, LoopError) as exc:
+        print(f"warning: 运行观测记录没有写入（{path}）：{exc}", file=sys.stderr)
+
+
+def _action_fields(action: Dict[str, Any]) -> Dict[str, Any]:
+    fields: Dict[str, Any] = {"action_kind": str(action.get("kind") or "")}
+    candidate = action.get("candidate_id") or action.get("candidateId")
+    if candidate is not None:
+        fields["candidate"] = str(candidate)
+    sample = action.get("sample_id") or action.get("sampleId")
+    if sample is not None:
+        fields["sample_id"] = str(sample)
+    return fields
+
+
+def _append_issued_event(session: ExperimentSession, pending: Dict[str, Any]) -> None:
+    action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
+    if not action:
+        return
+    _append_event(session, "action_issued", **_action_fields(action))
+
+
+def _append_applied_event(session: ExperimentSession, pending: Dict[str, Any],
+                          result: Dict[str, Any], before_ids: List[str]) -> None:
+    action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
+    kind = str(action.get("kind") or "")
+    fields = _action_fields(action)
+    parent = str(action.get("candidate_id") or action.get("candidateId") or "")
+    after_ids = _candidate_ids(session)
+    created = [item for item in after_ids if item not in before_ids]
+    if created:
+        fields["candidate"] = created[-1]
+        if parent:
+            fields["parent"] = parent
+    elif kind in ("reflect", "merge", "optimize") and parent:
+        fields["parent"] = parent
+    if kind == "evaluate":
+        if "score" in result:
+            fields["score"] = result.get("score")
+        if result.get("feedback") is not None:
+            fields["feedback"] = str(result.get("feedback") or "")
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    tokens = result.get("tokens", usage.get("tokens"))
+    if tokens is not None:
+        fields["tokens"] = tokens
+    if isinstance(usage, dict) and usage:
+        fields["usage"] = dict(usage)
+    action_id = action.get("action_id")
+    if action_id is not None:
+        fields["action_id"] = action_id
+    if kind == "evaluate" and action.get("candidate_id") and action.get("sample_id"):
+        fields["evaluation_id"] = (
+            f"{pending.get('arm') or ''}:{action.get('candidate_id')}:{action.get('sample_id')}")
+    _append_event(session, kind, **fields)
+
+
+def _touch_run(session: ExperimentSession, **extra: Any) -> None:
+    """Write a light heartbeat to run.json so the monitor can judge freshness."""
+    bundle = str((session.prep or {}).get("bundle") or "")
+    if not bundle:
+        return
+    path = Path(bundle) / "run.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"warning: 运行心跳没有写入（{path}）：{exc}", file=sys.stderr)
+        return
+    if not isinstance(raw, dict):
+        print(f"warning: 运行心跳没有写入（{path}）：内容不是 JSON 对象",
+              file=sys.stderr)
+        return
+    stamp = now_iso()
+    raw["updated_at"] = stamp
+    raw["last_heartbeat_at"] = stamp
+    for key, value in extra.items():
+        raw[key] = value
+    try:
+        write_json_atomic(path, raw)
+    except OSError as exc:
+        print(f"warning: 运行心跳没有写入（{path}）：{exc}", file=sys.stderr)
 
 
 def _sample_digest(sample: Any) -> str:
@@ -147,11 +275,14 @@ def _prep_session(args: argparse.Namespace, session: ExperimentSession,
     run: Dict[str, Any] = {
         "schema": RUN_REGISTRATION_SCHEMA,
         "prep_id": session.prep["id"],
+        "experiment_id": session.spec.id,
         "spec": str(spec_path),
         "state": str(state_path),
         "decisions": decisions,
         "root": str(checkout),
         "started_at": started_at,
+        "updated_at": started_at,
+        "last_heartbeat_at": started_at,
     }
     for key in ("actor", "purpose"):
         value = session.record_source.get(key)
@@ -221,6 +352,8 @@ def cmd_arms_init(args: argparse.Namespace) -> int:
         _save(state, session)
         if run is not None:
             write_json_atomic(Path(session.prep["bundle"]) / "run.json", run)
+        _append_event(session, "run_started", automation_mode=mode,
+                      reason=str(session.spec.composition))
     except (ExperimentSpecError, LoopError, PolicyError, RecipeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_STATE
@@ -240,14 +373,18 @@ def cmd_arms_next(args: argparse.Namespace) -> int:
     state = Path(args.state)
     try:
         session = _load(state)
+        before = session.pending
         if session.paused:
             action = {"kind": "paused", "pending": session.pending}
         else:
             action = session.next_action()
             _save(state, session)
+        if session.pending is not None and session.pending != before:
+            _append_issued_event(session, session.pending)
         if not session.paused and session.awaiting_approval():
             action = {"kind": "waiting_approval", "action_key": session.action_key(),
                       "pending": action}
+        _touch_run(session)
         print(json.dumps(action, ensure_ascii=False, indent=2))
     except (ExperimentError, LoopError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -277,6 +414,9 @@ def cmd_arms_control(args: argparse.Namespace) -> int:
             session.approve(args.action_key)
         if args.command != "status":
             _save(state, session)
+            _append_event(session, "control", reason=args.command, control=args.command)
+            _touch_run(session, **({"stop_reason": session.stop_reason}
+                                   if args.command == "stop" else {}))
         print(json.dumps({"experiment": session.spec.id, "phase": session.phase,
                           "paused": session.paused,
                           "automation": session.automation,
@@ -308,8 +448,11 @@ def cmd_arms_apply(args: argparse.Namespace) -> int:
         action_id = pending["action"].get("action_id")
         if action_id is not None and "action_id" not in result:
             result["action_id"] = action_id
+        before_ids = _candidate_ids(session)
         session.apply(pending, result)
         _save(state, session)
+        _append_applied_event(session, pending, result, before_ids)
+        _touch_run(session)
         print(json.dumps({"arm": pending["arm"], "applied": kind},
                          ensure_ascii=False, indent=2))
     except (ExperimentError, LoopError) as exc:
@@ -352,8 +495,12 @@ def cmd_arms_drive(args: argparse.Namespace) -> int:
             if session.paused:
                 status = "paused"
                 break
+            before_pending = session.pending
             pending = session.next_action()
             _save(state, session)
+            if session.pending is not None and session.pending != before_pending:
+                _append_issued_event(session, session.pending)
+            _touch_run(session)
             if pending.get("kind") == "stop":
                 status = "done"
                 break
@@ -391,8 +538,11 @@ def cmd_arms_drive(args: argparse.Namespace) -> int:
                 write_json_atomic(receipt_path, {"action_key": key, "result": receipt})
             if action.get("action_id") is not None and "action_id" not in receipt:
                 receipt = {**receipt, "action_id": action["action_id"]}
+            before_ids = _candidate_ids(session)
             session.apply(pending, receipt)
             _save(state, session)
+            _append_applied_event(session, pending, receipt, before_ids)
+            _touch_run(session)
             receipt_path.unlink(missing_ok=True)
             completed += 1
         else:
@@ -601,6 +751,7 @@ def _search_record(session: ExperimentSession, result: Dict[str, Any]) -> Dict[s
     return record
 
 
+@_state_locked
 def cmd_arms_result(args: argparse.Namespace) -> int:
     try:
         session = _load(Path(args.state))

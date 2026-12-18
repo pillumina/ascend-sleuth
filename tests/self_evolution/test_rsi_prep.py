@@ -791,6 +791,114 @@ class PrepTest(unittest.TestCase):
         self.assertIn("不在检出", row["stateError"])
         self.assertEqual(row["decisions"], 0)
 
+    def test_run_monitor_returns_candidate_tree_events_and_increments(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        state = bundle / "state.json"
+        init = run_cli("experiment", "arms", "init",
+                       "--spec", str(self.root / generated["files"]["experiment"]),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(self.root / generated["files"]["policy"]),
+                       "--actor", "alice", "--purpose", "monitor test")
+        self.assertEqual(init.returncode, 0, init.stderr)
+
+        text_file = self.root / "reflect.txt"
+        text_file.write_text("improved routing text", encoding="utf-8")
+        applied = 0
+        while applied < 2:
+            pending = json.loads(run_cli("experiment", "arms", "next",
+                                         "--state", str(state)).stdout)
+            if pending.get("kind") == "stop":
+                break
+            action = pending["action"]
+            if action["kind"] == "evaluate":
+                result = run_cli("experiment", "arms", "apply", "--state", str(state),
+                                 "--kind", "evaluate", "--score", "0.25",
+                                 "--feedback", "missing route", "--tokens", "50")
+            elif action["kind"] == "reflect":
+                result = run_cli("experiment", "arms", "apply", "--state", str(state),
+                                 "--kind", "reflect", "--text-file", str(text_file))
+            else:
+                self.fail(f"unexpected action {action!r}")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            applied += 1
+        self.assertEqual(applied, 2)
+
+        first = prep.action_run_monitor(self.root, self.base, {
+            "prepId": "prep-gepa-test", "runId": "prep-gepa-test"})
+        self.assertTrue(first["ok"], first)
+        self.assertEqual(first["experimentId"], "prep-gepa-test")
+        self.assertEqual(first["runId"], "prep-gepa-test")
+        self.assertTrue(first["full"])
+        self.assertTrue(first["candidates"])
+        seed = next(item for item in first["candidates"] if item["candidateId"] == "seed")
+        child = next(item for item in first["candidates"] if item["candidateId"] != "seed")
+        self.assertEqual(seed["parentIds"], [])
+        self.assertEqual(child["parentIds"], ["seed"])
+        self.assertTrue(any(item["isBest"] for item in first["candidates"]))
+        self.assertIn("totals", first["budget"])
+        self.assertIn("target_runs", first["budget"]["totals"])
+        self.assertTrue(first["events"])
+        kinds = [item["kind"] for item in first["events"]]
+        self.assertIn("run_started", kinds)
+        self.assertIn("evaluate", kinds)
+        self.assertIn("reflect", kinds)
+        self.assertTrue(first["evaluations"])
+        self.assertTrue(first["nextCursor"].isdigit())
+
+        # 再做一个动作，再用旧游标查询：只返回新事件。
+        pending = json.loads(run_cli("experiment", "arms", "next",
+                                     "--state", str(state)).stdout)
+        if pending.get("kind") != "stop":
+            self.assertEqual(pending["action"]["kind"], "evaluate")
+            result = run_cli("experiment", "arms", "apply", "--state", str(state),
+                             "--kind", "evaluate", "--score", "0.5")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        second = prep.action_run_monitor(self.root, self.base, {
+            "prepId": "prep-gepa-test", "runId": "prep-gepa-test",
+            "cursor": first["nextCursor"]})
+        self.assertTrue(second["ok"], second)
+        self.assertFalse(second["full"])
+        self.assertFalse(second["cursorReset"])
+        old_seqs = {item["seq"] for item in first["events"]}
+        self.assertTrue(second["events"], "新动作应产生新事件")
+        self.assertTrue(all(item["seq"] not in old_seqs for item in second["events"]))
+        self.assertGreater(int(second["nextCursor"]), int(first["nextCursor"]))
+
+    def test_run_monitor_resets_stale_cursor_and_reads_partial_last_line(self):
+        path = self.root / "decisions.jsonl"
+        path.write_text('{"loop":"gepa","kind":"evaluate","at":"2026-12-18T00:00:00+00:00"}\n'
+                        '{"loop":"gepa","kind":"reflect"}\n'
+                        '{"loop":"gepa"', encoding="utf-8")
+        data = prep._read_decisions_cursor(path)
+        self.assertEqual(len(data["records"]), 2)
+        self.assertTrue(data["incomplete"])
+        self.assertEqual(data["next"], 2)
+        path.write_text(path.read_text(encoding="utf-8") + ',"kind":"control"}\n',
+                        encoding="utf-8")
+        data = prep._read_decisions_cursor(path)
+        self.assertEqual(len(data["records"]), 3)
+        self.assertEqual(data["next"], 3)
+
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        state = bundle / "state.json"
+        init = run_cli("experiment", "arms", "init",
+                       "--spec", str(self.root / generated["files"]["experiment"]),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(self.root / generated["files"]["policy"]))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        reset = prep.action_run_monitor(self.root, self.base, {
+            "prepId": "prep-gepa-test", "runId": "prep-gepa-test", "cursor": "999999"})
+        self.assertTrue(reset["ok"], reset)
+        self.assertTrue(reset["full"])
+        self.assertTrue(reset["cursorReset"])
+        bad = prep.action_run_monitor(self.root, self.base, {
+            "prepId": "missing", "runId": "missing"})
+        self.assertFalse(bad["ok"])
+
 
 class ValidationPrepTest(PrepTest):
     def test_candidate_proposal_builds_requirements_and_keeps_parent(self):

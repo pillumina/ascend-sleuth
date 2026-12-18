@@ -7,6 +7,7 @@
 import json
 import hashlib
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -232,6 +233,33 @@ def build(target):
     }})
     if not generated.get("ok"):
         raise RuntimeError("生成探索执行包失败：" + json.dumps(generated, ensure_ascii=False))
+    bundle = target / generated["dir"]
+    state_path = bundle / "state.json"
+
+    def run_evolve(*args):
+        completed = subprocess.run(
+            [sys.executable, str(target / "scripts" / "evolve.py"), *args],
+            cwd=str(target), capture_output=True, text=True, encoding="utf-8")
+        if completed.returncode:
+            raise RuntimeError("冒烟运行命令失败：" + completed.stderr)
+        return completed
+
+    run_evolve("experiment", "arms", "init",
+               "--spec", str(bundle / "experiment.yaml"),
+               "--state", str(state_path), "--root", str(target),
+               "--policy", str(bundle / "policy.yaml"))
+    run_evolve("experiment", "arms", "next", "--state", str(state_path))
+    run_evolve("experiment", "arms", "apply", "--state", str(state_path),
+               "--kind", "evaluate", "--score", "0.2", "--feedback", "路由未命中",
+               "--tokens", "50")
+    run_evolve("experiment", "arms", "next", "--state", str(state_path))
+    reflect = target / "smoke-reflect.txt"
+    reflect.write_text(SKILL + "\n## 补充\n\n路由提示改进。\n", encoding="utf-8")
+    run_evolve("experiment", "arms", "apply", "--state", str(state_path),
+               "--kind", "reflect", "--text-file", str(reflect))
+    run_evolve("experiment", "arms", "next", "--state", str(state_path))
+    prep.action_run_session_bind(target, base, {
+        "prepId": generated["id"], "agentSessionId": "smoke-session"})
 
     first = create_proposal(target, base, "冒烟路由提案", "路由提示按现象分组")
     create_proposal(target, base, "冒烟路由提案",

@@ -323,6 +323,12 @@ class ExperimentSessionTest(unittest.TestCase):
         first, second = session.result()["arms"]
         self.assertEqual(first["best_skill"], "better text")
         self.assertEqual(second["candidates"][0]["text"], "better text")
+        source = session.arm_seed_sources["second"]
+        self.assertEqual(source["sourceArm"], "first")
+        self.assertEqual(source["sourceCandidateId"], first["best_id"])
+        self.assertEqual(source["sourceRunId"], first["run_id"])
+        restored = ExperimentSession.from_dict(session.to_dict())
+        self.assertEqual(restored.arm_seed_sources, session.arm_seed_sources)
 
     def test_single_search_arm_becomes_primary(self):
         data = spec(
@@ -708,6 +714,7 @@ class PreparedRunRegistrationTest(unittest.TestCase):
         run = json.loads((self.bundle / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(run["schema"], "rsi-run-registration-v1")
         self.assertEqual(run["prep_id"], "prep-run-1")
+        self.assertEqual(run["experiment_id"], "prep-run-1")
         self.assertEqual(Path(run["spec"]), (self.bundle / "experiment.yaml").resolve())
         self.assertEqual(Path(run["state"]), self.state.resolve())
         self.assertEqual(Path(run["decisions"]),
@@ -718,6 +725,8 @@ class PreparedRunRegistrationTest(unittest.TestCase):
         self.assertEqual(run["purpose"], "跑一轮 gepa")
         for key in ("finished_at", "event_id", "stop_reason"):
             self.assertIsNone(run[key])
+        self.assertTrue(run["updated_at"].endswith("+00:00"))
+        self.assertEqual(run["last_heartbeat_at"], run["updated_at"])
 
         loaded = json.loads(self.state.read_text(encoding="utf-8"))
         prep = loaded["prep"]
@@ -726,6 +735,36 @@ class PreparedRunRegistrationTest(unittest.TestCase):
         self.assertEqual(Path(prep["manifest"]), (self.bundle / "manifest.json").resolve())
         self.assertEqual(Path(prep["spec"]), (self.bundle / "experiment.yaml").resolve())
         self.assertEqual(prep["started_at"], run["started_at"])
+
+    def test_cli_observations_include_lifecycle_events_and_heartbeat(self):
+        self._init("--actor", "alice", "--purpose", "跑一轮 gepa")
+        decisions = Path(str(self.state.resolve()) + ".decisions.jsonl")
+        self._run("experiment", "arms", "next", "--state", str(self.state))
+        self._run("experiment", "arms", "apply", "--state", str(self.state),
+                  "--kind", "evaluate", "--score", "0.25", "--tokens", "30")
+        rows = [json.loads(line) for line in
+                decisions.read_text(encoding="utf-8").splitlines()]
+        kinds = [row["kind"] for row in rows]
+        self.assertIn("run_started", kinds)
+        self.assertIn("action_issued", kinds)
+        self.assertIn("evaluate", kinds)
+        evaluate = next(row for row in rows if row["kind"] == "evaluate")
+        self.assertEqual(evaluate["candidate"], "seed")
+        self.assertEqual(evaluate["sample_id"], "s1")
+        self.assertEqual(evaluate["score"], 0.25)
+        self.assertEqual(evaluate["tokens"], 30)
+        self.assertEqual(evaluate["arm"], "gepa")
+        run = json.loads((self.bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertTrue(run["updated_at"].endswith("+00:00"))
+        self.assertEqual(run["last_heartbeat_at"], run["updated_at"])
+        self._run("experiment", "arms", "pause", "--state", str(self.state))
+        self._run("experiment", "arms", "stop", "--state", str(self.state))
+        rows = [json.loads(line) for line in
+                decisions.read_text(encoding="utf-8").splitlines()]
+        controls = [row for row in rows if row["kind"] == "control"]
+        self.assertEqual([row["control"] for row in controls], ["pause", "stop"])
+        run = json.loads((self.bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(run["stop_reason"], "user_stop")
 
     def test_workbench_can_pause_resume_and_approve_registered_run(self):
         import rsi_prep
