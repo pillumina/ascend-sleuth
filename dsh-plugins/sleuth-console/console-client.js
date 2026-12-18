@@ -339,6 +339,14 @@ return {
       if (!s) return ''
       return s.length > 9 ? s.slice(0, 7) : s
     }
+    // 两个版本号是不是同一提交。平时脚本给的是等长的 short sha；权限受限的只读探测给 7 位，
+    // 旧脚本可能给完整 sha。只要有一方是另一方的前缀就认同一提交，不把同一版本说成不同。
+    function kbSameRev(a, b) {
+      const x = String(a || '').trim().toLowerCase()
+      const y = String(b || '').trim().toLowerCase()
+      if (!/^[0-9a-f]{4,64}$/.test(x) || !/^[0-9a-f]{4,64}$/.test(y)) return false
+      return x.length <= y.length ? y.indexOf(x) === 0 : x.indexOf(y) === 0
+    }
     function kbPad(n) { return String(n).padStart(2, '0') }
     // 「上次核对」与「上次使用」共用：当天与昨天带时刻，更早给日期。
     function kbStamp(value) {
@@ -412,6 +420,12 @@ return {
       if (r.merged === false) {
         const why = r.reason_text ? String(r.reason_text).replace(/[。！？]$/, '') : kbReasonOf({ code: r.reason_code })
         if (!r.reason_code && !r.reason_text) {
+          const ahead = typeof r.ahead === 'number' ? r.ahead : 0
+          if (ahead > 0) {
+            return { kind: 'warn', code: '',
+              text: '远端没有新提交；本机领先远端 ' + ahead + ' 个提交，没有要合并的内容。',
+              hint: '远端有新提交时，本地提交会挡住快进合并；先处理本地提交。' }
+          }
           return { kind: 'ok', code: '', text: '已经是最新，没有要合并的提交。' }
         }
         // 来源有三种：自动归档目录以外的同名文件、清单超限、归档失败。下一步不同，分开说。
@@ -779,6 +793,9 @@ return {
 
       // 一块状态区（四个状态共用）：提示条只换样式与文案，动作位放「立即同步」。
       // 动作位单独算：同步可做时任何一条提示都带着它，做完一次动作不必先关掉提示才能再做。
+      const behindKnown = data && typeof data.behind === 'number'
+      const aheadKnown = data && typeof data.ahead === 'number'
+      const sameRev = kbSameRev(data && data.local_rev, data && data.remote_rev)
       let banner = null
       if (loading) {
         // 提示条加载中就说加载中：读数回来后同一条位置换成真实状态，读者不必重新找。
@@ -853,10 +870,14 @@ return {
       } else if (!data.last_checked) {
         banner = { kind: 'muted', text: '还没有核对过远端。',
           hint: '点「立即同步」拉一次远端，再按配置合并。' }
-      } else if (data.behind === null) {
+      } else if (!behindKnown) {
         banner = { kind: 'muted', text: '读不到落后的提交数（git rev-list 没有给出数字）。',
           hint: '稍后再点「立即同步」重试。' }
-      } else if (typeof data.behind === 'number' && data.behind > 0) {
+      } else if (aheadKnown && data.ahead > 0 && data.behind > 0) {
+        banner = { kind: 'warn',
+          text: '本机与远端已分叉：落后 ' + data.behind + ' 个提交，领先 ' + data.ahead + ' 个提交。'
+            + '快进合并会被本地提交挡住；先处理本地提交再同步。' }
+      } else if (data.behind > 0) {
         // 改动面的计数来自 kb_sync 的 --show：只列这次真会带进来的目录，不写死一份目录名。
         // 面板代码在 dsh-plugins/ 下，它更新时旧面板要重启才换，所以在合并前就把这一步说清楚。
         const KB_SURFACE_DIRS = [
@@ -903,6 +924,18 @@ return {
             + (panelIncoming ? '面板代码也会更新：重启 DSH 后生效；从插件页装的要先重装。' : '')
             + collisionNote,
         }
+      } else if (aheadKnown && data.ahead > 0) {
+        banner = { kind: 'warn',
+          text: '本机领先远端 ' + data.ahead + ' 个提交，两端版本不一致。',
+          hint: '远端有新提交时，本地提交会挡住快进合并；先处理本地提交。' }
+      } else if (!sameRev) {
+        // 「落后 0」不等于两端一致：本地可能领先，也可能这次只读到了落后的 0
+        //（权限受限的只读探测会把领先数记成 unknown）。版本号对不上时不能报「一致」。
+        banner = { kind: 'warn',
+          text: (data.local_rev && data.remote_rev)
+            ? '本机与远端版本不同，且无法确认领先的提交数。'
+            : '读不到两端的版本号，无法确认本机与远端一致。',
+          hint: '稍后再点「立即同步」重试。' }
       } else {
         banner = { kind: 'ok', text: '本机与远端一致。' }
       }
@@ -1103,7 +1136,6 @@ return {
           : null,
       )
 
-      const behindKnown = data && typeof data.behind === 'number'
       const behindTone = !behindKnown ? 'muted' : (data.behind > 0 ? 'warn' : 'ok')
       const behindNote = data && typeof data.skipped === 'number' && data.skipped > 0
         ? '另有 ' + data.skipped + ' 个提交跳过'
