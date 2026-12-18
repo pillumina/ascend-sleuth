@@ -5,7 +5,7 @@
 // 它证明不了浏览器的会话 cookie 与页面渲染；证明的是：路由注册、取数链路、能力位、
 // 状态写入的真实参数与返回（写操作全部在系统临时目录里的 trace 副本上做，仓库不被改）。
 
-import { exec, execSync } from 'node:child_process'
+import { exec, execFile, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -225,21 +225,52 @@ process.env.DSH_SLEUTH_KB_ROOT = KB_REPO
 const KB_STATE = join(KB_REPO, '.local', 'kb-sync-notify.json')
 const KB_SETTINGS = join(KB_REPO, '.local', 'settings.json')
 
+// Windows 上 DSH 的 shell 是 PowerShell 5.1（插件 shq() 按它的单引号字面量规则拼命令）；
+// 测试的假 shell 不能走 child_process.exec 的默认 cmd.exe，否则单引号会被原样塞进参数。
+// 用 -EncodedCommand 避开命令行二次转义；stdout 固定 UTF-8 与 Python 的 PYTHONIOENCODING 对齐；
+// 末尾把原生命令的 $LASTEXITCODE 透传成 powershell.exe 的退出码，失败了才不会被当成 0。
+function windowsShellScript(command) {
+  return [
+    'try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}',
+    '$OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+    String(command || ''),
+    '$ok = $?',
+    '$code = $LASTEXITCODE',
+    'if (-not $ok -and -not $code) { exit 1 }',
+    'if ($code) { exit $code }',
+    'exit 0',
+  ].join('\n')
+}
+
 function runCommand(spec) {
   return new Promise((resolve) => {
-    const child = exec(spec.command, {
+    const options = {
       cwd: spec.workdir,
       timeout: spec.timeoutMs || 30000,
       maxBuffer: 8 * 1024 * 1024,
       env: Object.assign({}, process.env, spec.env || {}),
-    }, (error, stdout, stderr) => {
+      windowsHide: true,
+    }
+    const done = (error, stdout, stderr) => {
       resolve({
         exitCode: error && typeof error.code === 'number' ? error.code : (error ? 1 : 0),
         timedOut: Boolean(error && error.killed),
         stdout: { text: stdout || '' },
         stderr: { text: stderr || '' },
       })
-    })
+    }
+    let child
+    if (process.platform === 'win32') {
+      const encoded = Buffer.from(windowsShellScript(spec.command), 'utf16le').toString('base64')
+      child = execFile(
+        'powershell.exe',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+        options,
+        done,
+      )
+    } else {
+      child = exec(spec.command, options, done)
+    }
     child.on('error', () => {
       resolve({ exitCode: 127, timedOut: false, stdout: { text: '' }, stderr: { text: 'exec failed' } })
     })
