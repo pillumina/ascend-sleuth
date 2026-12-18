@@ -1469,6 +1469,9 @@ window.__ModuleLoader__.load({
       const [effective, setEffective] = React.useState(null)
       const [effectiveError, setEffectiveError] = React.useState('')
       const [busy, setBusy] = React.useState(false)
+      const submitGuards = React.useMemo(function () {
+        return { generate: false, start: false, retry: false }
+      }, [])
       const [generated, setGenerated] = React.useState(null)
       const [runMode, setRunMode] = React.useState('assisted')
       const [error, setError] = React.useState('')
@@ -1656,6 +1659,8 @@ window.__ModuleLoader__.load({
       }
 
       function generate(startAfter) {
+        if (submitGuards.generate) return
+        submitGuards.generate = true
         setBusy(true)
         setError('')
         setLaunchIssue(null)
@@ -1675,12 +1680,14 @@ window.__ModuleLoader__.load({
           if (props.onRefresh) props.onRefresh()
         }).catch(function (failure) {
           setError(String(failure.message || failure))
-        }).finally(function () { setBusy(false) })
+        }).finally(function () { submitGuards.generate = false; setBusy(false) })
       }
 
       function startRun(prepared) {
+        if (submitGuards.start) return
         const selected = prepared && prepared.id ? prepared : generated
         if (!selected || !selected.id) return
+        submitGuards.start = true
         setBusy(true)
         setError('')
         setLaunchIssue(null)
@@ -1753,16 +1760,26 @@ window.__ModuleLoader__.load({
             }
           })
           setError(String(failure.message || failure))
-        }).finally(function () { setBusy(false) })
+        }).finally(function () { submitGuards.start = false; setBusy(false) })
       }
 
       function retryLaunch() {
         const issue = launchIssue
         if (!issue) return
         if (issue.stage === 'run-start') {
+          if (submitGuards.retry) return
+          submitGuards.retry = true
           setLaunchIssue(null)
-          return startRun(generated)
+          const pending = startRun(generated)
+          if (pending && typeof pending.finally === 'function') {
+            pending.finally(function () { submitGuards.retry = false })
+          } else {
+            submitGuards.retry = false
+          }
+          return pending
         }
+        if (submitGuards.retry) return
+        submitGuards.retry = true
         setBusy(true)
         setError('')
         const payload = {
@@ -1803,7 +1820,7 @@ window.__ModuleLoader__.load({
             message: String((failure && failure.message) || failure),
           }))
           setError('恢复启动失败：' + String((failure && failure.message) || failure))
-        }).finally(function () { setBusy(false) })
+        }).finally(function () { submitGuards.retry = false; setBusy(false) })
       }
 
       function restore(prepId) {

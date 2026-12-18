@@ -2469,3 +2469,55 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
   assert.ok(runtimeText(tree).includes('新算法要求 train 角色，请在对应样本区重新确认'))
   assert.ok(runtimeText(tree).includes('此算法只从 train 角色取固定训练样本'))
 })
+
+test('慢请求中同一任务连点开始只生成并启动一次', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  let releaseGenerate = null
+  let releaseRunStart = null
+  const prep = (action) => {
+    calls.push(action)
+    if (action === 'explore-state') {
+      return Promise.resolve({ ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } } })
+    }
+    if (action === 'generate') {
+      return new Promise((resolve) => {
+        releaseGenerate = () => resolve({ ok: true, id: 'prep-1', traceName: '实验',
+          dir: '.s2-replay/evolve/workspace/prep/prep-1', task: '运行 arms init。' })
+      })
+    }
+    if (action === 'run-start') {
+      return new Promise((resolve) => {
+        releaseRunStart = () => resolve({ ok: true, run: { prepId: 'prep-1' } })
+      })
+    }
+    if (action === 'run-session') return Promise.resolve({ ok: true, sessionId: 'sess-1' })
+    return Promise.resolve({ ok: true })
+  }
+  const props = { boot: BOOT, prep, preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' } }
+  const tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  const start = findRuntimeButton(tree, '开始实验')
+  assert.ok(start)
+  assert.equal(start.props.disabled, false)
+  start.props.onClick()
+  start.props.onClick()
+  start.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(calls.filter((action) => action === 'generate').length, 1,
+    '慢生成请求未返回前，重复点击不应再次提交生成')
+  assert.equal(calls.filter((action) => action === 'run-start').length, 0)
+  let next = await runtime.render(plugin.__test.ExplorePanel, props, 1)
+  assert.ok(runtimeText(next).includes('正在启动…'))
+  releaseGenerate()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  next = await runtime.render(plugin.__test.ExplorePanel, props, 2)
+  assert.equal(calls.filter((action) => action === 'run-start').length, 1)
+  releaseRunStart()
+  next = await runtime.render(plugin.__test.ExplorePanel, props, 6)
+  assert.equal(calls.filter((action) => action === 'generate').length, 1)
+  assert.equal(calls.filter((action) => action === 'run-start').length, 1)
+  assert.equal(calls.filter((action) => action === 'run-session').length, 1)
+  assert.ok(runtimeText(next).includes('已创建 Agent 会话并提交运行指令'))
+})
