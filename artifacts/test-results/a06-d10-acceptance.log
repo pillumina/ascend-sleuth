@@ -1,0 +1,14 @@
+﻿PASS 术语表默认展开且位于主内容之前 :: {"open":true,"visible":true,"beforeMain":true}
+PASS 术语表收录 20 个常用词条并解释 LOO :: 候选（candidate） | 提案（Proposal） | 配方（recipe） | 工作轨迹（Trace） | 基线（baseline） | 评估次数 | 评分器（judge） | 模型用量（Token） | 合并请求（PR） | 帕累托保留（Pareto） | 逐条规则留一审计（LOO） | 智能体（Agent） | 执行进程（Worker） | 评分规则（rubric） | 初始版本（seed） | 可改方面（Region） | 样本角色（训练 / 开发 / 评估 / 审计） | 配置格式（schema） | 自动检查（CI） | 执行命令（runner）
+PASS 高级范围可由用户点开并显示 10 个可改方面 :: {"open":true,"count":10}
+PASS 高级范围的可见文字没有原始 Region 编号 :: 无
+PASS 高级范围的可见文字没有英文内部术语 :: 无
+PASS 每个可改方面都有中文无障碍名称和中文正文 :: 选择修改范围 路由与追问顺序 | 选择修改范围 核验与证据检查 | 选择修改范围 工作轨迹与证据保存 | 选择修改范围 源码访问策略 | 选择修改范围 知识检索策略 | 选择修改范围 知识案例内容 | 选择修改范围 先验知识词条 | 选择修改范围 调度与停止控制 | 选择修改范围 源码获取工具 | 选择修改范围 源码仓库登记表
+PASS 可改方面的原始编号只保留在悬停标题和提交值中 :: diagnose.routing_hints | diagnose.verification_checklist | diagnose.trace_evidence | diagnose.source_usage | diagnose.knowledge_usage | knowledge.case_content | knowledge.reference_content | harness.scheduler | tooling.source_fetch | tooling.source_catalog
+PASS 取消一个可改方面后，变更说明用中文公开名解释移除 :: 本次选择已改变
+
+修改范围由 5 个可改方面改为 4 个：移除 1 个（核验与证据检查）。
+PASS 真实生成请求携带改动后的后端原编号，未发送公开显示名 :: {"expected":["diagnose.routing_hints","diagnose.trace_evidence","diagnose.source_usage","diagnose.knowledge_usage"],"sent":["diagnose.routing_hints","diagnose.trace_evidence","diagnose.source_usage","diagnose.knowledge_usage"]}
+PASS 生成请求的主范围编号仍取原始编号 :: {"component":"diagnose.routing_hints","target":"skill"}
+PASS 浏览器无 console error、页面异常、失败请求或 HTTP 4xx/5xx :: {"console":[],"pageerror":[],"requestfailed":[],"http":[]}
+{"passed":11,"failed":0,"jsonOut":"D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\a06-d10-acceptance.json","shotOut":"D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\a06-d10-expanded.jpg"}
