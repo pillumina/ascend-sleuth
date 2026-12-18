@@ -1,0 +1,187 @@
+{
+  "checkedAt": "2026-12-18T21:06:06.816Z",
+  "url": "http://127.0.0.1:8781",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "passed": 11,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "术语表默认展开且位于主内容之前",
+      "ok": true,
+      "detail": "{\"open\":true,\"visible\":true,\"beforeMain\":true}"
+    },
+    {
+      "name": "术语表收录 20 个常用词条并解释 LOO",
+      "ok": true,
+      "detail": "候选（candidate） | 提案（Proposal） | 配方（recipe） | 工作轨迹（Trace） | 基线（baseline） | 评估次数 | 评分器（judge） | 模型用量（Token） | 合并请求（PR） | 帕累托保留（Pareto） | 逐条规则留一审计（LOO） | 智能体（Agent） | 执行进程（Worker） | 评分规则（rubric） | 初始版本（seed） | 可改方面（Region） | 样本角色（训练 / 开发 / 评估 / 审计） | 配置格式（schema） | 自动检查（CI） | 执行命令（runner）"
+    },
+    {
+      "name": "高级范围可由用户点开并显示 10 个可改方面",
+      "ok": true,
+      "detail": "{\"open\":true,\"count\":10}"
+    },
+    {
+      "name": "高级范围的可见文字没有原始 Region 编号",
+      "ok": true,
+      "detail": "无"
+    },
+    {
+      "name": "高级范围的可见文字没有英文内部术语",
+      "ok": true,
+      "detail": "无"
+    },
+    {
+      "name": "每个可改方面都有中文无障碍名称和中文正文",
+      "ok": true,
+      "detail": "选择修改范围 路由与追问顺序 | 选择修改范围 核验与证据检查 | 选择修改范围 工作轨迹与证据保存 | 选择修改范围 源码访问策略 | 选择修改范围 知识检索策略 | 选择修改范围 知识案例内容 | 选择修改范围 先验知识词条 | 选择修改范围 调度与停止控制 | 选择修改范围 源码获取工具 | 选择修改范围 源码仓库登记表"
+    },
+    {
+      "name": "可改方面的原始编号只保留在悬停标题和提交值中",
+      "ok": true,
+      "detail": "diagnose.routing_hints | diagnose.verification_checklist | diagnose.trace_evidence | diagnose.source_usage | diagnose.knowledge_usage | knowledge.case_content | knowledge.reference_content | harness.scheduler | tooling.source_fetch | tooling.source_catalog"
+    },
+    {
+      "name": "取消一个可改方面后，变更说明用中文公开名解释移除",
+      "ok": true,
+      "detail": "本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（核验与证据检查）。"
+    },
+    {
+      "name": "真实生成请求携带改动后的后端原编号，未发送公开显示名",
+      "ok": true,
+      "detail": "{\"expected\":[\"diagnose.routing_hints\",\"diagnose.trace_evidence\",\"diagnose.source_usage\",\"diagnose.knowledge_usage\"],\"sent\":[\"diagnose.routing_hints\",\"diagnose.trace_evidence\",\"diagnose.source_usage\",\"diagnose.knowledge_usage\"]}"
+    },
+    {
+      "name": "生成请求的主范围编号仍取原始编号",
+      "ok": true,
+      "detail": "{\"component\":\"diagnose.routing_hints\",\"target\":\"skill\"}"
+    },
+    {
+      "name": "浏览器无 console error、页面异常、失败请求或 HTTP 4xx/5xx",
+      "ok": true,
+      "detail": "{\"console\":[],\"pageerror\":[],\"requestfailed\":[],\"http\":[]}"
+    }
+  ],
+  "glossary": {
+    "exists": true,
+    "open": true,
+    "visible": true,
+    "beforeMain": true,
+    "summary": "常用术语：第一次使用先看这里",
+    "terms": [
+      "候选（candidate）",
+      "提案（Proposal）",
+      "配方（recipe）",
+      "工作轨迹（Trace）",
+      "基线（baseline）",
+      "评估次数",
+      "评分器（judge）",
+      "模型用量（Token）",
+      "合并请求（PR）",
+      "帕累托保留（Pareto）",
+      "逐条规则留一审计（LOO）",
+      "智能体（Agent）",
+      "执行进程（Worker）",
+      "评分规则（rubric）",
+      "初始版本（seed）",
+      "可改方面（Region）",
+      "样本角色（训练 / 开发 / 评估 / 审计）",
+      "配置格式（schema）",
+      "自动检查（CI）",
+      "执行命令（runner）"
+    ],
+    "textChars": 1157,
+    "sample": "常用术语：第一次使用先看这里\n候选（candidate）\n一份准备评估和比较的改动版本。C0 是起点，C1、C2 等是随后生成的不同版本；候选不等于已经验证通过。\n提案（Proposal）\n把选中的候选、改动和证据整理成固定版本，供人审阅和交付。生成提案不会直接修改代码库，也不等于已经发起合并。\n配方（recipe）\n算法的一组参数和预算预设。算法决定怎样改，配方决定跑多少轮、评估多少次、使用哪些样本。\n工作轨迹（Trace）\n一次任务留下的证据和执行步骤。它能帮助找改进点或挑评估样本；不会自动成为评估样本。\n基线（baseline）\n未改动的当前版本或对照读数。搜索得分只能说明相对表现，不能代替独立验证。\n评估次数\n一个候选在一条样本上跑完算一次。它既不是候选个数，也不是模型用量。\n评分器（judge）\n按固定标准给每条样本打分的人或程序。验证时通常比较基线与候选的 0/1 分。\n模型用"
+  },
+  "scope": {
+    "open": true,
+    "text": "高级设置：逐个选择可改方面与额外路径\n\n每个可改方面是一组文件的授权边界；不确定时按上面的资产类别选择即可。\n\n路由与追问顺序 · 管理分流判断、追问顺序与路由提示；不改诊断阶段、工具或输出格式。\n核验与证据检查 · 管理候选验证与证据核对的先后顺序；不改知识案例内容或输出格式。\n工作轨迹与证据保存 · 说明诊断步骤怎样写工作轨迹、怎样保存证据；不改工作轨迹的记录格式。\n源码访问策略 · 规定何时读缓存源码、固定哪个版本、搜索哪些路径，以及失败后何时停止；不改知识内容或输出格式。\n知识检索策略 · 规定先读索引还是全文、找多少候选项、何时查先验词条以及何时停止；不改知识案例或输出格式。\n知识案例内容 · 改单条知识案例的内容和区分能力；要通过评分规则与人工审核。\n先验知识词条 · 改单条先验知识词条的事实和适用范围；要通过评分规则与人工审核。\n调度与停止控制 · 改调度、控制流程、预算与停止条件；风险高，需要运行端到端回归检查。\n源码获取工具 · 改源码获取工具的缓存、重试、版本解析和失败停止；不改诊断说明里的操作指引。\n源码仓库登记表 · 维护源码仓库与问题签名的候选登记表；只改数据，不改解析代码。\n额外指定文件或目录\n?\n每行一个相对仓库路径；必须在已选资产类别与可改方面的授权路径内。\n排除文件或目录\n?\n每行一个相对仓库路径；从所选范围中剔除。",
+    "boxes": [
+      {
+        "aria": "选择修改范围 路由与追问顺序",
+        "checked": true,
+        "visible": true,
+        "publicText": "路由与追问顺序 · 管理分流判断、追问顺序与路由提示；不改诊断阶段、工具或输出格式。",
+        "rawTitle": "diagnose.routing_hints"
+      },
+      {
+        "aria": "选择修改范围 核验与证据检查",
+        "checked": true,
+        "visible": true,
+        "publicText": "核验与证据检查 · 管理候选验证与证据核对的先后顺序；不改知识案例内容或输出格式。",
+        "rawTitle": "diagnose.verification_checklist"
+      },
+      {
+        "aria": "选择修改范围 工作轨迹与证据保存",
+        "checked": true,
+        "visible": true,
+        "publicText": "工作轨迹与证据保存 · 说明诊断步骤怎样写工作轨迹、怎样保存证据；不改工作轨迹的记录格式。",
+        "rawTitle": "diagnose.trace_evidence"
+      },
+      {
+        "aria": "选择修改范围 源码访问策略",
+        "checked": true,
+        "visible": true,
+        "publicText": "源码访问策略 · 规定何时读缓存源码、固定哪个版本、搜索哪些路径，以及失败后何时停止；不改知识内容或输出格式。",
+        "rawTitle": "diagnose.source_usage"
+      },
+      {
+        "aria": "选择修改范围 知识检索策略",
+        "checked": true,
+        "visible": true,
+        "publicText": "知识检索策略 · 规定先读索引还是全文、找多少候选项、何时查先验词条以及何时停止；不改知识案例或输出格式。",
+        "rawTitle": "diagnose.knowledge_usage"
+      },
+      {
+        "aria": "选择修改范围 知识案例内容",
+        "checked": false,
+        "visible": true,
+        "publicText": "知识案例内容 · 改单条知识案例的内容和区分能力；要通过评分规则与人工审核。",
+        "rawTitle": "knowledge.case_content"
+      },
+      {
+        "aria": "选择修改范围 先验知识词条",
+        "checked": false,
+        "visible": true,
+        "publicText": "先验知识词条 · 改单条先验知识词条的事实和适用范围；要通过评分规则与人工审核。",
+        "rawTitle": "knowledge.reference_content"
+      },
+      {
+        "aria": "选择修改范围 调度与停止控制",
+        "checked": false,
+        "visible": true,
+        "publicText": "调度与停止控制 · 改调度、控制流程、预算与停止条件；风险高，需要运行端到端回归检查。",
+        "rawTitle": "harness.scheduler"
+      },
+      {
+        "aria": "选择修改范围 源码获取工具",
+        "checked": false,
+        "visible": true,
+        "publicText": "源码获取工具 · 改源码获取工具的缓存、重试、版本解析和失败停止；不改诊断说明里的操作指引。",
+        "rawTitle": "tooling.source_fetch"
+      },
+      {
+        "aria": "选择修改范围 源码仓库登记表",
+        "checked": false,
+        "visible": true,
+        "publicText": "源码仓库登记表 · 维护源码仓库与问题签名的候选登记表；只改数据，不改解析代码。",
+        "rawTitle": "tooling.source_catalog"
+      }
+    ]
+  },
+  "afterToggleNotice": "本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（核验与证据检查）。",
+  "sentRegions": [
+    "diagnose.routing_hints",
+    "diagnose.trace_evidence",
+    "diagnose.source_usage",
+    "diagnose.knowledge_usage"
+  ],
+  "requestComponent": "diagnose.routing_hints",
+  "errors": {
+    "console": [],
+    "pageerror": [],
+    "requestfailed": [],
+    "http": []
+  },
+  "screenshot": "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\a06-d10-expanded.jpg"
+}
