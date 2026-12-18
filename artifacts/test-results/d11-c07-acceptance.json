@@ -1,0 +1,2305 @@
+{
+  "checkedAt": "2026-12-18T22:34:44.173Z",
+  "url": "http://127.0.0.1:8781",
+  "viewport": "1440x1000 then 390x700",
+  "locale": "zh-CN",
+  "environment": "本地 dev 替身宿主 8781；真实 React DOM、host 与 Python bootstrap；不代表真实 DSH 宿主、模型调用或算法执行",
+  "passed": 119,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "gepa 参数逐项可点：字段数符合注册表",
+      "ok": true,
+      "detail": "{\"expected\":6,\"actual\":6,\"recipe\":\"gepa-default\",\"recipes\":[\"\",\"gepa-default\"]}"
+    },
+    {
+      "name": "悬停 population 提示即时打开",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "移出未固定提示后收起",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "从 population 输入框 Shift+Tab 键盘聚焦提示并打开",
+      "ok": true,
+      "detail": "{\"activeIsTip\":true,\"expanded\":\"true\",\"key\":\"是什么：候选总数上限（population）。\"}"
+    },
+    {
+      "name": "点击固定后点气泡外区域关闭",
+      "ok": true,
+      "detail": "{\"pinnedBefore\":true,\"pinnedClosed\":true}"
+    },
+    {
+      "name": "固定状态下再次点击同一提示关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.population 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"population\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":160.3,\"top\":516.2,\"right\":480.3,\"bottom\":699.5,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "gepa.population Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "配方提示区分覆盖：population 显示推荐 4 并说明叠加",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "提示含默认、单位、示例、影响与配方来源",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.seed 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"seed\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":481.7,\"top\":516.2,\"right\":801.7,\"bottom\":699.5,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "gepa.seed Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "GEPA seed 提示如实说明配方仅记录该值、不参与选择",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.min_score 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"min_score\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":154.5,\"top\":631.4,\"right\":474.5,\"bottom\":814.7,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "gepa.min_score Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.cost_increase_ratio 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"cost_increase_ratio\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":606.9,\"top\":631.4,\"right\":926.9,\"bottom\":796.1,\"width\":320,\"height\":164.8},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "gepa.cost_increase_ratio Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.select_stage 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"select_stage\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":3,\"rect\":{\"left\":178.8,\"top\":746.6,\"right\":498.8,\"bottom\":992,\"width\":320,\"height\":245.4},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "gepa.select_stage Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.select_stage 枚举每个选项均有非空解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.propose_stage 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"propose_stage\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":4,\"rect\":{\"left\":565.7,\"top\":746.6,\"right\":885.7,\"bottom\":992,\"width\":320,\"height\":245.4},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "gepa.propose_stage Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gepa.propose_stage 枚举每个选项均有非空解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo 参数逐项可点：字段数符合注册表",
+      "ok": true,
+      "detail": "{\"expected\":6,\"actual\":6,\"recipe\":\"reapo-default\",\"recipes\":[\"\",\"reapo-default\"]}"
+    },
+    {
+      "name": "reapo.rounds 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"rounds\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":136.4,\"top\":640.6,\"right\":456.4,\"bottom\":805.3,\"width\":320,\"height\":164.8},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "reapo.rounds Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.optimizer_model 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"optimizer_model\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":555.4,\"top\":640.6,\"right\":875.4,\"bottom\":842.5,\"width\":320,\"height\":201.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "reapo.optimizer_model Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.failure_limit 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"failure_limit\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":177.5,\"top\":559,\"right\":497.5,\"bottom\":723.8,\"width\":320,\"height\":164.8},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "reapo.failure_limit Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.feedback_mode 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"feedback_mode\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":3,\"rect\":{\"left\":572.8,\"top\":447.4,\"right\":892.8,\"bottom\":723.8,\"width\":320,\"height\":276.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "reapo.feedback_mode Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.feedback_mode 枚举每个选项均有非空解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.rollback_policy 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"rollback_policy\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":2,\"rect\":{\"left\":183.6,\"top\":581.2,\"right\":503.6,\"bottom\":838.9,\"width\":320,\"height\":257.7},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "reapo.rollback_policy Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.rollback_policy 枚举每个选项均有非空解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reapo.seed 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"seed\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":517.7,\"top\":655.6,\"right\":837.7,\"bottom\":838.9,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "reapo.seed Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi 参数逐项可点：字段数符合注册表",
+      "ok": true,
+      "detail": "{\"expected\":18,\"actual\":18,\"recipe\":\"rrsi-default\",\"recipes\":[\"\",\"rrsi-default\"]}"
+    },
+    {
+      "name": "rrsi.rounds 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"rounds\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":136.4,\"top\":622,\"right\":456.4,\"bottom\":805.3,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.rounds Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.candidates 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"candidates\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":531,\"top\":622,\"right\":851,\"bottom\":805.3,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.candidates Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.b_min 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"b_min\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":142.5,\"top\":737.2,\"right\":462.5,\"bottom\":939.1,\"width\":320,\"height\":201.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.b_min Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.b_max 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"b_max\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":529,\"top\":737.2,\"right\":849,\"bottom\":957.7,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.b_max Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.stall_window 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"stall_window\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":171.9,\"top\":618.4,\"right\":491.9,\"bottom\":820.3,\"width\":320,\"height\":201.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.stall_window Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.prune_window 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"prune_window\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":566.5,\"top\":618.4,\"right\":886.5,\"bottom\":820.3,\"width\":320,\"height\":201.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.prune_window Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.exploration_slots 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"exploration_slots\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":197.3,\"top\":715,\"right\":517.3,\"bottom\":935.5,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.exploration_slots Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.noise_band 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"noise_band\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":533.9,\"top\":733.6,\"right\":853.9,\"bottom\":935.5,\"width\":320,\"height\":201.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.noise_band Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.noise_trials 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"noise_trials\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":193,\"top\":515.7,\"right\":513,\"bottom\":736.3,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.noise_trials Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.noise_z 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"noise_z\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":509.5,\"top\":515.7,\"right\":829.5,\"bottom\":736.3,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.noise_z Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.beta0 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"beta0\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":140.3,\"top\":630.9,\"right\":460.3,\"bottom\":851.4,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.beta0 Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.beta1 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"beta1\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":524.1,\"top\":630.9,\"right\":844.1,\"bottom\":870,\"width\":320,\"height\":239.1},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.beta1 Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.w_s 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"w_s\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":127.5,\"top\":746.1,\"right\":447.5,\"bottom\":966.6,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.w_s Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.w_c 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"w_c\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":499.6,\"top\":746.1,\"right\":819.6,\"bottom\":966.6,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.w_c Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.w_n 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"w_n\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":105.4,\"top\":608.8,\"right\":425.4,\"bottom\":829.3,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.w_n Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.components 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"components\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":9,\"rect\":{\"left\":541,\"top\":404.2,\"right\":861,\"bottom\":829.3,\"width\":320,\"height\":425.1},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.components Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.components 枚举每个选项均有非空解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.structural_components 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"structural_components\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":9,\"rect\":{\"left\":220.9,\"top\":445,\"right\":540.9,\"bottom\":944.5,\"width\":320,\"height\":499.4},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.structural_components Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.structural_components 枚举每个选项均有非空解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rrsi.seed 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"seed\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":517.7,\"top\":761.1,\"right\":837.7,\"bottom\":944.5,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "rrsi.seed Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt 参数逐项可点：字段数符合注册表",
+      "ok": true,
+      "detail": "{\"expected\":7,\"actual\":7,\"recipe\":\"skillopt-fast\",\"recipes\":[\"\",\"skillopt-fast\"]}"
+    },
+    {
+      "name": "skillopt.epochs 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"epochs\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":136.7,\"top\":605,\"right\":456.7,\"bottom\":788.3,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.epochs Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt.batch_size 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"batch_size\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":551.5,\"top\":605,\"right\":871.5,\"bottom\":769.7,\"width\":320,\"height\":164.8},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.batch_size Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt.reflection_minibatch 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"reflection_minibatch\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":229.5,\"top\":720.2,\"right\":549.5,\"bottom\":922.1,\"width\":320,\"height\":201.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.reflection_minibatch Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt.success_threshold 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"success_threshold\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":586,\"top\":720.2,\"right\":906,\"bottom\":903.5,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.success_threshold Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt.rejected_memory 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"rejected_memory\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":223,\"top\":620,\"right\":543,\"bottom\":803.3,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.rejected_memory Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt.max_steps 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"max_steps\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":540.7,\"top\":582.8,\"right\":860.7,\"bottom\":803.3,\"width\":320,\"height\":220.5},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.max_steps Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "skillopt.seed 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"seed\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":121.9,\"top\":735.2,\"right\":441.9,\"bottom\":918.5,\"width\":320,\"height\":183.3},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "skillopt.seed Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "预算摘要同时列出 5 项生效上限（含未设置项）",
+      "ok": true,
+      "detail": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。"
+    },
+    {
+      "name": "GEPA 预算区写明动作边界、在途延迟、Token 可能超限与三项检查",
+      "ok": true,
+      "detail": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。"
+    },
+    {
+      "name": "展开编辑配置后 5 个预算与目标字段各有提示按钮",
+      "ok": true,
+      "detail": "5"
+    },
+    {
+      "name": "budget.maxSeconds 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"maxSeconds\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":70,\"top\":548.8,\"right\":390,\"bottom\":806.5,\"width\":320,\"height\":257.7},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "budget.maxSeconds Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "最长运行时间提示给出分钟/小时与在途评估延迟",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "budget.targetScore 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"targetScore\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":499.1,\"top\":548.8,\"right\":819.1,\"bottom\":806.5,\"width\":320,\"height\":257.7},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "budget.targetScore Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "目标分数提示写明主搜索臂、0–1 与 LOO 不支持",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "budget.target_runs 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"target_runs\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":162.8,\"top\":650.2,\"right\":482.8,\"bottom\":945.1,\"width\":320,\"height\":294.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "budget.target_runs Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "target_runs 提示说明单位次、默认 12 与动作边界",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "budget.worker_calls 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"worker_calls\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":579.3,\"top\":650.2,\"right\":899.3,\"bottom\":945.1,\"width\":320,\"height\":294.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "budget.worker_calls Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "worker_calls 提示列出实际检查算法与不检查的 LOO/基线",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "budget.tokens 点击固定后气泡完整可读且不出屏",
+      "ok": true,
+      "detail": "{\"key\":\"tokens\",\"sections\":[\"是什么：\",\"作用：\",\"单位与取值：\",\"默认：\",\"示例：\",\"修改影响：\"],\"enumCount\":0,\"rect\":{\"left\":150,\"top\":678.3,\"right\":470,\"bottom\":973.2,\"width\":320,\"height\":294.9},\"insideViewport\":true,\"onTop\":true,\"overflowY\":\"auto\"}"
+    },
+    {
+      "name": "budget.tokens Esc 关闭",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tokens 提示如实说明 SkillOpt/LOO/基线不检查且 Token 可超限",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "未设推荐值的 worker_calls/tokens 仍有可编辑输入框",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "输入 1000000 Token 后摘要用个与 M 两种单位显示",
+      "ok": true,
+      "detail": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 1000000 个（1M） · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最"
+    },
+    {
+      "name": "把时长单位切为小时并填 2 后摘要是直观的 2 小时",
+      "ok": true,
+      "detail": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 1000000 个（1M） · 最长 2 小时 · 目标分数未设置\n编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来"
+    },
+    {
+      "name": "切到 SkillOpt 后 Token 仍显示在摘要，但口径明确当前不检查",
+      "ok": true,
+      "detail": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 30 次 · Worker 调用 12 次 · 累计 Token 1000000 个（1M） · 最长 2 小时 · 目标分数未设置\n编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：配方 skillopt-fast；生效链：配方 skillopt-fast 30；正整数；留空表示不覆盖推荐值。\n最多 Worker 调用（worker_calls）\n?\n来源：配方 skillopt-fast；生效链：配方 skillopt-fast 12；正整数；留空表示不覆盖推荐值。\n最多累计 Token（tokens）\n?\n来源：本次实验覆盖；覆盖：未记录；正整数；留空表示不覆盖推荐值。\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用。Token 累计 当前未实现检查，设置后不会按它停止。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。"
+    },
+    {
+      "name": "390x700 窄窗下 RRSI components 气泡不裁切、不出屏",
+      "ok": true,
+      "detail": "{\"rect\":{\"left\":41.1875,\"top\":365.625,\"right\":361.1875,\"bottom\":692,\"width\":320,\"height\":326.375},\"viewport\":{\"width\":390,\"height\":700},\"scrollHeight\":425,\"clientHeight\":326}"
+    },
+    {
+      "name": "窄窗长提示在气泡内滚动后能看到末尾，不裁切文本",
+      "ok": true,
+      "detail": "{\"overflowY\":\"auto\",\"scrollHeight\":425,\"clientHeight\":326,\"scrollTopBefore\":0,\"scrollTopAfter\":99}"
+    },
+    {
+      "name": "窄窗页面没有横向滚动扩宽",
+      "ok": true,
+      "detail": "390"
+    },
+    {
+      "name": "窄窗靠近底部的提示自动翻到字段上方且完整在屏内",
+      "ok": true,
+      "detail": "{\"bubble\":{\"top\":492.65625,\"bottom\":676,\"left\":17.875,\"right\":337.875},\"anchor\":{\"top\":684,\"bottom\":700},\"viewport\":{\"width\":390,\"height\":700}}"
+    },
+    {
+      "name": "浏览器全程无 console error、页面异常、失败请求或 HTTP 4xx/5xx",
+      "ok": true,
+      "detail": "{\"console\":[],\"pageerror\":[],\"requestfailed\":[],\"http\":[]}"
+    }
+  ],
+  "loopCounts": {
+    "gepa": {
+      "expected": 6,
+      "actual": 6,
+      "recipe": "gepa-default",
+      "recipes": [
+        "",
+        "gepa-default"
+      ]
+    },
+    "reapo": {
+      "expected": 6,
+      "actual": 6,
+      "recipe": "reapo-default",
+      "recipes": [
+        "",
+        "reapo-default"
+      ]
+    },
+    "rrsi": {
+      "expected": 18,
+      "actual": 18,
+      "recipe": "rrsi-default",
+      "recipes": [
+        "",
+        "rrsi-default"
+      ]
+    },
+    "skillopt": {
+      "expected": 7,
+      "actual": 7,
+      "recipe": "skillopt-fast",
+      "recipes": [
+        "",
+        "skillopt-fast"
+      ]
+    }
+  },
+  "tips": [
+    {
+      "name": "gepa.population",
+      "key": "population",
+      "length": 172,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 160.3,
+        "top": 516.2,
+        "right": 480.3,
+        "bottom": 699.5,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 492.2,
+        "bottom": 508.2,
+        "left": 312.3,
+        "right": 328.3
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true,
+      "text": "是什么：候选总数上限（population）。\n作用：正整数，包含初始版本 C0。\n单位与取值：个候选（正整数，含初始版本 C0）。\n默认：算法注册默认 4。\n配方：gepa-default 推荐 4，选中时叠加在注册默认之上。\n示例：设为 4 时最多再生成 3 个候选。\n修改影响：调大可尝试更多版本，预算耗尽或没有可选父版本时仍会提前停止。"
+    },
+    {
+      "name": "gepa.seed",
+      "key": "seed",
+      "length": 157,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 481.7,
+        "top": 516.2,
+        "right": 801.7,
+        "bottom": 699.5,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 492.2,
+        "bottom": 508.2,
+        "left": 633.7,
+        "right": 649.7
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true,
+      "text": "是什么：随机种子（seed）。\n作用：记录实验的整数种子。\n单位与取值：整数记录值。\n默认：算法注册默认 0。\n配方：gepa-default 推荐 0，选中时叠加在注册默认之上。\n示例：例如：7。只改变记录值，不改变当前选择结果。\n修改影响：当前 GEPA 按分数选择父版本，改变种子不会让同一父版本再次被选中。"
+    },
+    {
+      "name": "gepa.min_score",
+      "key": "min_score",
+      "length": 182,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 154.5,
+        "top": 631.4,
+        "right": 474.5,
+        "bottom": 814.7,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 607.4,
+        "bottom": 623.4,
+        "left": 306.5,
+        "right": 322.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "gepa.cost_increase_ratio",
+      "key": "cost_increase_ratio",
+      "length": 213,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 606.9,
+        "top": 631.4,
+        "right": 926.9,
+        "bottom": 796.1,
+        "width": 320,
+        "height": 164.8
+      },
+      "anchor": {
+        "top": 607.4,
+        "bottom": 623.4,
+        "left": 758.9,
+        "right": 774.9
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 165,
+      "clientHeight": 165,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "gepa.select_stage",
+      "key": "select_stage",
+      "length": 343,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 3,
+      "rect": {
+        "left": 178.8,
+        "top": 746.6,
+        "right": 498.8,
+        "bottom": 992,
+        "width": 320,
+        "height": 245.4
+      },
+      "anchor": {
+        "top": 722.6,
+        "bottom": 738.6,
+        "left": 330.8,
+        "right": 346.8
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 295,
+      "clientHeight": 245,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true,
+      "text": "是什么：父版本选择策略（select_stage）。\n作用：select.best 选可用版本中均分最高的。select.pareto 先排除被其他版本全面压过的候选。\n单位与取值：枚举（父版本选择策略）。\n默认：算法注册默认 select.pareto。\n配方：gepa-default 推荐 select.pareto，选中时叠加在注册默认之上。\n枚举解释：\n· select.best：选可用版本中均分最高的未反思候选。\n· select.pareto：先排除被其他版本在样本上全面压过的候选，再选未反思版本。\n· select.none：不选新父版本，只评初始版本。\n示例：例如：select.best。\n修改影响：两者都跳过已反思的版本。select.none 只评初始版本。"
+    },
+    {
+      "name": "gepa.propose_stage",
+      "key": "propose_stage",
+      "length": 413,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 4,
+      "rect": {
+        "left": 565.7,
+        "top": 746.6,
+        "right": 885.7,
+        "bottom": 992,
+        "width": 320,
+        "height": 245.4
+      },
+      "anchor": {
+        "top": 722.6,
+        "bottom": 738.6,
+        "left": 717.7,
+        "right": 733.7
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 332,
+      "clientHeight": 245,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "reapo.rounds",
+      "key": "rounds",
+      "length": 155,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 136.4,
+        "top": 640.6,
+        "right": 456.4,
+        "bottom": 805.3,
+        "width": 320,
+        "height": 164.8
+      },
+      "anchor": {
+        "top": 616.6,
+        "bottom": 632.6,
+        "left": 288.4,
+        "right": 304.4
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 165,
+      "clientHeight": 165,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "reapo.optimizer_model",
+      "key": "optimizer_model",
+      "length": 203,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 555.4,
+        "top": 640.6,
+        "right": 875.4,
+        "bottom": 842.5,
+        "width": 320,
+        "height": 201.9
+      },
+      "anchor": {
+        "top": 616.6,
+        "bottom": 632.6,
+        "left": 707.4,
+        "right": 723.4
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 202,
+      "clientHeight": 202,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "reapo.failure_limit",
+      "key": "failure_limit",
+      "length": 167,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 177.5,
+        "top": 559,
+        "right": 497.5,
+        "bottom": 723.8,
+        "width": 320,
+        "height": 164.8
+      },
+      "anchor": {
+        "top": 731.8,
+        "bottom": 747.8,
+        "left": 329.5,
+        "right": 345.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 165,
+      "clientHeight": 165,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "reapo.feedback_mode",
+      "key": "feedback_mode",
+      "length": 276,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 3,
+      "rect": {
+        "left": 572.8,
+        "top": 447.4,
+        "right": 892.8,
+        "bottom": 723.8,
+        "width": 320,
+        "height": 276.3
+      },
+      "anchor": {
+        "top": 731.8,
+        "bottom": 747.8,
+        "left": 724.8,
+        "right": 740.8
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 276,
+      "clientHeight": 276,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "reapo.rollback_policy",
+      "key": "rollback_policy",
+      "length": 266,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 2,
+      "rect": {
+        "left": 183.6,
+        "top": 581.2,
+        "right": 503.6,
+        "bottom": 838.9,
+        "width": 320,
+        "height": 257.7
+      },
+      "anchor": {
+        "top": 846.9,
+        "bottom": 862.9,
+        "left": 335.6,
+        "right": 351.6
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 258,
+      "clientHeight": 258,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "reapo.seed",
+      "key": "seed",
+      "length": 141,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 517.7,
+        "top": 655.6,
+        "right": 837.7,
+        "bottom": 838.9,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 846.9,
+        "bottom": 862.9,
+        "left": 669.7,
+        "right": 685.7
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.rounds",
+      "key": "rounds",
+      "length": 155,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 136.4,
+        "top": 622,
+        "right": 456.4,
+        "bottom": 805.3,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 598,
+        "bottom": 614,
+        "left": 288.4,
+        "right": 304.4
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.candidates",
+      "key": "candidates",
+      "length": 168,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 531,
+        "top": 622,
+        "right": 851,
+        "bottom": 805.3,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 598,
+        "bottom": 614,
+        "left": 683,
+        "right": 699
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.b_min",
+      "key": "b_min",
+      "length": 179,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 142.5,
+        "top": 737.2,
+        "right": 462.5,
+        "bottom": 939.1,
+        "width": 320,
+        "height": 201.9
+      },
+      "anchor": {
+        "top": 713.2,
+        "bottom": 729.2,
+        "left": 294.5,
+        "right": 310.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 202,
+      "clientHeight": 202,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.b_max",
+      "key": "b_max",
+      "length": 205,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 529,
+        "top": 737.2,
+        "right": 849,
+        "bottom": 957.7,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 713.2,
+        "bottom": 729.2,
+        "left": 681,
+        "right": 697
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.stall_window",
+      "key": "stall_window",
+      "length": 186,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 171.9,
+        "top": 618.4,
+        "right": 491.9,
+        "bottom": 820.3,
+        "width": 320,
+        "height": 201.9
+      },
+      "anchor": {
+        "top": 828.3,
+        "bottom": 844.3,
+        "left": 323.9,
+        "right": 339.9
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 202,
+      "clientHeight": 202,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.prune_window",
+      "key": "prune_window",
+      "length": 182,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 566.5,
+        "top": 618.4,
+        "right": 886.5,
+        "bottom": 820.3,
+        "width": 320,
+        "height": 201.9
+      },
+      "anchor": {
+        "top": 828.3,
+        "bottom": 844.3,
+        "left": 718.5,
+        "right": 734.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 202,
+      "clientHeight": 202,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.exploration_slots",
+      "key": "exploration_slots",
+      "length": 221,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 197.3,
+        "top": 715,
+        "right": 517.3,
+        "bottom": 935.5,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 943.5,
+        "bottom": 959.5,
+        "left": 349.3,
+        "right": 365.3
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.noise_band",
+      "key": "noise_band",
+      "length": 210,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 533.9,
+        "top": 733.6,
+        "right": 853.9,
+        "bottom": 935.5,
+        "width": 320,
+        "height": 201.9
+      },
+      "anchor": {
+        "top": 943.5,
+        "bottom": 959.5,
+        "left": 685.9,
+        "right": 701.9
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 202,
+      "clientHeight": 202,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.noise_trials",
+      "key": "noise_trials",
+      "length": 216,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 193,
+        "top": 515.7,
+        "right": 513,
+        "bottom": 736.3,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 491.7,
+        "bottom": 507.7,
+        "left": 345,
+        "right": 361
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.noise_z",
+      "key": "noise_z",
+      "length": 196,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 509.5,
+        "top": 515.7,
+        "right": 829.5,
+        "bottom": 736.3,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 491.7,
+        "bottom": 507.7,
+        "left": 661.5,
+        "right": 677.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.beta0",
+      "key": "beta0",
+      "length": 202,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 140.3,
+        "top": 630.9,
+        "right": 460.3,
+        "bottom": 851.4,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 606.9,
+        "bottom": 622.9,
+        "left": 292.3,
+        "right": 308.3
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.beta1",
+      "key": "beta1",
+      "length": 208,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 524.1,
+        "top": 630.9,
+        "right": 844.1,
+        "bottom": 870,
+        "width": 320,
+        "height": 239.1
+      },
+      "anchor": {
+        "top": 606.9,
+        "bottom": 622.9,
+        "left": 676.1,
+        "right": 692.1
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 239,
+      "clientHeight": 239,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.w_s",
+      "key": "w_s",
+      "length": 195,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 127.5,
+        "top": 746.1,
+        "right": 447.5,
+        "bottom": 966.6,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 722.1,
+        "bottom": 738.1,
+        "left": 279.5,
+        "right": 295.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.w_c",
+      "key": "w_c",
+      "length": 210,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 499.6,
+        "top": 746.1,
+        "right": 819.6,
+        "bottom": 966.6,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 722.1,
+        "bottom": 738.1,
+        "left": 651.6,
+        "right": 667.6
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.w_n",
+      "key": "w_n",
+      "length": 197,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 105.4,
+        "top": 608.8,
+        "right": 425.4,
+        "bottom": 829.3,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 837.3,
+        "bottom": 853.3,
+        "left": 257.4,
+        "right": 273.4
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.components",
+      "key": "components",
+      "length": 478,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 9,
+      "rect": {
+        "left": 541,
+        "top": 404.2,
+        "right": 861,
+        "bottom": 829.3,
+        "width": 320,
+        "height": 425.1
+      },
+      "anchor": {
+        "top": 837.3,
+        "bottom": 853.3,
+        "left": 693,
+        "right": 709
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 425,
+      "clientHeight": 425,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.structural_components",
+      "key": "structural_components",
+      "length": 549,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 9,
+      "rect": {
+        "left": 220.9,
+        "top": 445,
+        "right": 540.9,
+        "bottom": 944.5,
+        "width": 320,
+        "height": 499.4
+      },
+      "anchor": {
+        "top": 952.5,
+        "bottom": 968.5,
+        "left": 372.9,
+        "right": 388.9
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 499,
+      "clientHeight": 499,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "rrsi.seed",
+      "key": "seed",
+      "length": 170,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 517.7,
+        "top": 761.1,
+        "right": 837.7,
+        "bottom": 944.5,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 952.5,
+        "bottom": 968.5,
+        "left": 669.7,
+        "right": 685.7
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.epochs",
+      "key": "epochs",
+      "length": 171,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 136.7,
+        "top": 605,
+        "right": 456.7,
+        "bottom": 788.3,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 581,
+        "bottom": 597,
+        "left": 288.7,
+        "right": 304.7
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.batch_size",
+      "key": "batch_size",
+      "length": 164,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 551.5,
+        "top": 605,
+        "right": 871.5,
+        "bottom": 769.7,
+        "width": 320,
+        "height": 164.8
+      },
+      "anchor": {
+        "top": 581,
+        "bottom": 597,
+        "left": 703.5,
+        "right": 719.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 165,
+      "clientHeight": 165,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.reflection_minibatch",
+      "key": "reflection_minibatch",
+      "length": 194,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 229.5,
+        "top": 720.2,
+        "right": 549.5,
+        "bottom": 922.1,
+        "width": 320,
+        "height": 201.9
+      },
+      "anchor": {
+        "top": 696.2,
+        "bottom": 712.2,
+        "left": 381.5,
+        "right": 397.5
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 202,
+      "clientHeight": 202,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.success_threshold",
+      "key": "success_threshold",
+      "length": 184,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 586,
+        "top": 720.2,
+        "right": 906,
+        "bottom": 903.5,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 696.2,
+        "bottom": 712.2,
+        "left": 738,
+        "right": 754
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.rejected_memory",
+      "key": "rejected_memory",
+      "length": 185,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 223,
+        "top": 620,
+        "right": 543,
+        "bottom": 803.3,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 811.3,
+        "bottom": 827.3,
+        "left": 375,
+        "right": 391
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.max_steps",
+      "key": "max_steps",
+      "length": 229,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 540.7,
+        "top": 582.8,
+        "right": 860.7,
+        "bottom": 803.3,
+        "width": 320,
+        "height": 220.5
+      },
+      "anchor": {
+        "top": 811.3,
+        "bottom": 827.3,
+        "left": 692.7,
+        "right": 708.7
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 221,
+      "clientHeight": 221,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "skillopt.seed",
+      "key": "seed",
+      "length": 158,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 121.9,
+        "top": 735.2,
+        "right": 441.9,
+        "bottom": 918.5,
+        "width": 320,
+        "height": 183.3
+      },
+      "anchor": {
+        "top": 926.5,
+        "bottom": 942.5,
+        "left": 273.9,
+        "right": 289.9
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 183,
+      "clientHeight": 183,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "budget.maxSeconds",
+      "key": "maxSeconds",
+      "length": 254,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 70,
+        "top": 548.8,
+        "right": 390,
+        "bottom": 806.5,
+        "width": 320,
+        "height": 257.7
+      },
+      "anchor": {
+        "top": 814.5,
+        "bottom": 830.5,
+        "left": 222,
+        "right": 238
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 258,
+      "clientHeight": 258,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "budget.targetScore",
+      "key": "targetScore",
+      "length": 275,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 499.1,
+        "top": 548.8,
+        "right": 819.1,
+        "bottom": 806.5,
+        "width": 320,
+        "height": 257.7
+      },
+      "anchor": {
+        "top": 814.5,
+        "bottom": 830.5,
+        "left": 651.1,
+        "right": 667.1
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 258,
+      "clientHeight": 258,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true
+    },
+    {
+      "name": "budget.target_runs",
+      "key": "target_runs",
+      "length": 333,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 162.8,
+        "top": 650.2,
+        "right": 482.8,
+        "bottom": 945.1,
+        "width": 320,
+        "height": 294.9
+      },
+      "anchor": {
+        "top": 953.1,
+        "bottom": 969.1,
+        "left": 314.8,
+        "right": 330.8
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 295,
+      "clientHeight": 295,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true,
+      "text": "是什么：目标评估执行次数上限（target_runs）。\n作用：限制已记录的样本评估次数；每执行一条样本的一次目标评估记 1 次，初始版本、控制臂和候选评估都计入。\n单位与取值：次，正整数。\n默认：算法注册默认不设上限；留空时采用配方推荐值，再叠加全局策略；都没设置时循环兜底为 12 次。例如 gepa-default 推荐 12 次，RRSI 配方另有推荐值，以字段旁来源为准。\n示例：每个版本评 3 条样本，12 次最多完整评估 4 个版本；设为 100000 并不保证结果更好。\n修改影响：调大可评估更多版本，调小更早停止。它是派发下一动作前的边界检查，不中断已派发评估；当前部分算法会为未完成的一批样本预留次数，所以最后一两个动作可能因余量不足而提前停止。"
+    },
+    {
+      "name": "budget.worker_calls",
+      "key": "worker_calls",
+      "length": 376,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 579.3,
+        "top": 650.2,
+        "right": 899.3,
+        "bottom": 945.1,
+        "width": 320,
+        "height": 294.9
+      },
+      "anchor": {
+        "top": 953.1,
+        "bottom": 969.1,
+        "left": 731.3,
+        "right": 747.3
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 295,
+      "clientHeight": 295,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true,
+      "text": "是什么：优化 Worker 调用次数上限（worker_calls）。\n作用：GEPA、ReAPO、RRSI、SkillOpt 在优化动作前后检查并记账；GEPA 每生成一个新候选计 1 次，SkillOpt 的反思与合并分别计次，评估样本另计。LOO 审计与基线对照没有 Worker 动作。\n单位与取值：次，正整数；每次优化 Worker 动作计 1 次，不包含样本评估。\n默认：算法注册默认不设上限；留空时采用配方推荐值，再叠加全局策略；未设置或算法不检查时不按 Worker 次数停。例如 ReAPO 配方推荐 24 次。\n示例：GEPA 设为 2 表示最多生成 2 个候选提案动作，不包含这 2 个候选的样本评估。\n修改影响：调大可生成、反思或合并更多次，调小更早停止。它是动作边界检查：已派发的 Worker 调用会先返回，停止随后才生效。"
+    },
+    {
+      "name": "budget.tokens",
+      "key": "tokens",
+      "length": 333,
+      "sections": [
+        "是什么：",
+        "作用：",
+        "单位与取值：",
+        "默认：",
+        "示例：",
+        "修改影响："
+      ],
+      "enumCount": 0,
+      "rect": {
+        "left": 150,
+        "top": 678.3,
+        "right": 470,
+        "bottom": 973.2,
+        "width": 320,
+        "height": 294.9
+      },
+      "anchor": {
+        "top": 654.3,
+        "bottom": 670.3,
+        "left": 302,
+        "right": 318
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflowY": "auto",
+      "scrollHeight": 295,
+      "clientHeight": 295,
+      "insideViewport": true,
+      "onTop": true,
+      "enumOk": true,
+      "text": "是什么：累计 Token 用量上限（tokens）。\n作用：目前只有 GEPA、ReAPO、RRSI 检查并记录这项上限；SkillOpt、LOO 审计与基线对照当前不检查，填写或配方设置都不会按 Token 停止。\n单位与取值：Token 数，正整数；界面把 1000000 显示为 1M。\n默认：当前注册配方未设置 Token 上限；留空时采用配方推荐值，再叠加全局策略；都没有设置则不按 Token 停。\n示例：1000000 个 Token 就是 100 万 Token，界面会缩写为 1M。\n修改影响：在会检查的算法里，调大允许累计更多用量，调小更早停止。它是动作边界检查，已派发调用返回后才记账，不能中断在途请求；最后一次返回的用量可能让累计值超过上限。"
+    }
+  ],
+  "narrow": {
+    "present": true,
+    "text": "是什么：可编辑组件（components）。\n作用：允许候选改写的组件名称列表，需为非空且不重复的字符串。\n单位与取值：组件名称列表（非空、不重复）。\n默认：算法注册默认 prompt、control_flow、config、output_plumbing、context_mgmt、client_tool、skill、memory、subagent。\n配方：rrsi-default 未覆盖此项，沿用算法注册默认。\n枚举解释：\n· prompt：提示词类组件。\n· control_flow：控制流程类组件。\n· config：配置类组件。\n· output_plumbing：输出通路类组件。\n· context_mgmt：上下文管理类组件。\n· client_tool：客户端工具类组件。\n· skill：技能类组件。\n· memory：记忆类组件。\n· subagent：子代理类组件。\n示例：默认包含 prompt、control_flow、config、skill 等。\n修改影响：缩小列表会限制可改范围；扩大列表让 Agent 尝试更多组件。",
+    "expected": "是什么：可编辑组件（components）。\n作用：允许候选改写的组件名称列表，需为非空且不重复的字符串。\n单位与取值：组件名称列表（非空、不重复）。\n默认：算法注册默认 prompt、control_flow、config、output_plumbing、context_mgmt、client_tool、skill、memory、subagent。\n配方：rrsi-default 未覆盖此项，沿用算法注册默认。\n枚举解释：\n· prompt：提示词类组件。\n· control_flow：控制流程类组件。\n· config：配置类组件。\n· output_plumbing：输出通路类组件。\n· context_mgmt：上下文管理类组件。\n· client_tool：客户端工具类组件。\n· skill：技能类组件。\n· memory：记忆类组件。\n· subagent：子代理类组件。\n示例：默认包含 prompt、control_flow、config、skill 等。\n修改影响：缩小列表会限制可改范围；扩大列表让 Agent 尝试更多组件。",
+    "rect": {
+      "left": 41.1875,
+      "top": 365.625,
+      "right": 361.1875,
+      "bottom": 692,
+      "width": 320,
+      "height": 326.375
+    },
+    "anchor": {
+      "top": 341.625,
+      "bottom": 357.625
+    },
+    "viewport": {
+      "width": 390,
+      "height": 700
+    },
+    "overflowY": "auto",
+    "scrollHeight": 425,
+    "clientHeight": 326,
+    "scrollTopBefore": 0,
+    "scrollTopAfter": 99,
+    "childCount": 0,
+    "documentScrollWidth": 390
+  },
+  "low": {
+    "present": true,
+    "bubble": {
+      "top": 492.65625,
+      "bottom": 676,
+      "left": 17.875,
+      "right": 337.875
+    },
+    "anchor": {
+      "top": 684,
+      "bottom": 700
+    },
+    "viewport": {
+      "width": 390,
+      "height": 700
+    },
+    "text": "是什么：随机种子记录值（seed）。\n作用：随实验保存的整数种子。\n单位与取值：整数记录值。\n默认：算法注册默认 0。\n配方：rrsi-default 未覆盖此项，沿用算法注册默认。\n示例：例如：7。只改变记录值，不改变提议或选择结果。\n修改影响：当前 RRSI 的提议由 Agent 执行，筛查与接受步骤不使用该值；改它不会改变选择结果。"
+  },
+  "errors": {
+    "console": [],
+    "pageerror": [],
+    "requestfailed": [],
+    "http": []
+  },
+  "screenshots": {
+    "desktop": "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d11-c07-desktop.jpg",
+    "narrowTop": "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d11-c06-narrow-components.jpg",
+    "narrowEnd": "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d11-c06-narrow-components-end.jpg"
+  }
+}
