@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
@@ -603,7 +603,7 @@ function resultCode(value) {
   return String(value.code || (value.error && value.error.code) || '')
 }
 
-const mod = await import(join(ROOT, 'lib', 'index.js'))
+const mod = await import(pathToFileURL(join(ROOT, 'lib', 'index.js')).href)
 if (mod.name !== 'dsh-sleuth-copilot') throw new Error('unexpected plugin name')
 
 process.stdout.write('诊断状态条 · Host 冒烟\n')
