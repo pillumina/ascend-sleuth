@@ -139,7 +139,7 @@ knowledge/
 | 沉淀闭环 | 定位结束后 / 定期批量 | `/to-postmortem`、`/to-reference`、`/issue-ingest` | 待审队列 → case / reference 词条 |
 | 演进闭环 | 内容流程收尾 / 全库体检轮 | `/evolve-check`、`/self-evolve` | signal → 分诊 → 确定性修复 / 内容 / 显式实验 / 高风险授权 → PR（人审） |
 
-![ascend-sleuth 架构](docs/diagrams/ascend-sleuth-architecture.png)
+![ascend-sleuth 架构](docs/diagrams/ascend-sleuth-architecture.svg)
 
 每个机制配了什么护栏、每周实际要做什么，见 [自演进元机制](docs/mechanism/evolution-mechanism.md)。
 
