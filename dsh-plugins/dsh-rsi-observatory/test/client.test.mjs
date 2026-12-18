@@ -333,7 +333,7 @@ test('一级入口按实验、实验监控、提案、分析和资源组织', ()
   assert.ok(!text.includes('首页'))
 })
 
-test('实验监控显示真实待审动作并调用运行控制', async () => {
+test('实验监控显示真实运行状态并调用运行控制', async () => {
   const runtime = makeStatefulRuntime()
   const calls = []
   const monitor = {
@@ -380,14 +380,15 @@ test('实验监控显示真实待审动作并调用运行控制', async () => {
   let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
   findRuntimeButton(tree, '实验监控').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 8)
-  assert.ok(runtimeText(tree).includes('等待审批'))
+  assert.ok(runtimeText(tree).includes('等待对话确认'))
   assert.ok(runtimeText(tree).includes('EX-1'))
   assert.ok(runtimeText(tree).includes('会话运行中'))
   assert.ok(runtimeText(tree).includes('等待回答'))
-  findRuntimeButton(tree, '批准当前动作').props.onClick()
+  assert.equal(findRuntimeButton(tree, '批准当前动作'), null)
+  findRuntimeButton(tree, '暂停').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
   assert.ok(calls.some((entry) => entry.action === 'run-control'
-    && entry.payload.command === 'approve' && entry.payload.actionKey === 'key-1'))
+    && entry.payload.command === 'pause' && entry.payload.actionKey === 'key-1'))
   findRuntimeButton(tree, '打开会话').props.onClick()
   assert.ok(calls.some((entry) => entry.type === 'open' && entry.id === 'sess-1'))
 })
@@ -427,7 +428,7 @@ test('候选树只按记录中的父节点建树，缺失关系不推断', () =>
   assert.equal(t.monitorDisplayStatus({
     status: 'running', stale: false, agentSession: { active: true },
   }), 'running')
-  assert.equal(t.monitorStatusLabel('waiting_approval'), '等待审批')
+  assert.equal(t.monitorStatusLabel('waiting_approval'), '等待对话确认')
   assert.equal(t.monitorEventText({
     seq: 1, kind: 'evaluate', candidateId: 'c1', sampleId: 's1', score: 0.5,
   }), '评估完成：c1 · 样本 s1 · 评分 0.5')
@@ -767,9 +768,11 @@ test('半自动一键生成执行包、建立状态并提交会话指令', async
   const session = calls.find((call) => call.action === 'run-session')
   assert.ok(start)
   assert.equal(start.payload.mode, 'assisted')
+  assert.equal(start.payload.approvals.length, 0)
   assert.ok(session)
   assert.equal(session.payload.prepId, 'prep-1')
   assert.ok(session.payload.instruction.includes('arms next'))
+  assert.ok(session.payload.instruction.includes('不要为了开始实验'))
   assert.ok(runtimeText(tree).includes('已创建 Agent 会话并提交运行指令'))
 })
 

@@ -29,6 +29,8 @@
 
 真实宿主验收：本轮在临时 `DSH_HOME` 中启动 `dsh --profile web`，加载当前插件并配置带 PyYAML 的 Python；宿主注册 `/rsi-observatory` 路由后，经 RPC 完成 `generate → run-start → run-session`，创建真实 DSH 会话并提交运行指令，Agent 实际调用 `arms next/apply`。`run-monitor` 在运行中读到 `evaluate` 挂起、会话运行中、候选与事件增量。两次真实运行：`p0-accept-20261218b` 使用 active 样本 RUN3NP-BEHAV-001，seed 评估 1 后以 `perfect_score` 结束；`p0-accept-20261218d` 使用受控弱 seed 和 VAL-RSI-01（candidate 状态警告），seed 0 派生出 c1(seed) 1，搜索评估与臂后复评分列，target_runs 3/3，实验停止 `complete`、算法终止 `perfect_score`。首次启动还遇到宿主 `python3` 缺 PyYAML 和 Windows 盘符 Python 配置被拒，已修复后者并补测试。本轮没有在浏览器 DOM 中点击新建与启动；客户端渲染、按钮路径与自动定位由前端单测和开发宿主冒烟覆盖，桌面 profile 的网页点击仍待人工确认。
 
+审批策略：实验开始和普通 arm 动作默认授权，实验台不提供动作审批。只有确实需要人做决策时才由 Agent 在关联对话中说明并询问，例如已经找不到可继续的优化方案、需要决定是否停止。后端保留 approval 状态以兼容旧运行，新运行默认不设置动作审批。
+
 本轮本地验证：实验状态、准备接口、Candidate、GEPA 与观测查询共 263 项 Python 测试通过；前端 64 项、宿主接口 33 项、开发宿主冒烟 119 项通过；测试可移植性检查、`git diff --check` 与提示词引用检查通过。冒烟覆盖真实 `run-monitor` 读取运行中的候选树、评估事件与运行状态；宿主接口测试覆盖分阶段恢复、只修复关联与 Windows Python 路径。开发宿主不使用真实 DSH 会话接口，不能替代真实宿主验收。执行预算、探索评分和正式验证结论分别说明，未将缺失能力标为完成。
 
 ## 当前已确认的执行接口边界

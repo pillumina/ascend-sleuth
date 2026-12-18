@@ -131,7 +131,8 @@ python3 scripts/evolve.py experiment arms result --state "$STATE"
 
 - 每次取动作前重新读取状态；动作完成后立即 `apply`，再取下一动作。
 - 不因已经生成一个候选、完成一次评估或拿到一份局部结果就结束会话。
-- 返回 `paused` 时停止调用并等待用户在实验台恢复；返回 `waiting_approval` 时说明待执行动作并等待批准，批准后重新调用 `next`。不要把待执行动作当作已完成。
+- 实验开始和普通执行动作已经授权，不要为了开始实验、执行某个 arm 或普通动作再次请求用户确认。
+- 返回 `paused` 时停止调用并等待用户在实验台恢复；如遇到旧运行的 `waiting_approval` 或确实需要人做决策的情况，在对话中说明并等待用户决定，不在实验台审批。只有找不到可继续的优化方案、需要决定是否停止等真正需要人判断时才询问。
 - 只有 `next` 明确返回 `stop`、预算耗尽、时间上限、目标分数、用户停止或执行失败时结束；结束时调用 `arms result` 登记结果。
 - 算法自身返回的停止原因（`population`、`perfect_score`、`no_unreflected_pareto`、`worker_calls_budget`、`tokens_budget`、`budget`）都是合法终止，不要为了消耗剩余预算自动重启同一个算法。
 - 报告里把实验级停止原因与算法终止原因分开写；`unknown` 或缺失的用量不能当成 0。

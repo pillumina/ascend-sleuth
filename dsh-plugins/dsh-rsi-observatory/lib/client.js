@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
 
     const MONITOR_STATUS_LABEL = {
       preparing: '准备中', waiting_agent: '等待 Agent', running: '运行中',
-      waiting_approval: '等待审批', paused: '已暂停', stopping: '停止中',
+      waiting_approval: '等待对话确认', paused: '已暂停', stopping: '停止中',
       stopped: '已停止', completed: '已完成', failed: '失败', unknown: '状态未知',
     }
     const MONITOR_STATUS_TONE = {
@@ -1179,7 +1179,6 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [generated, setGenerated] = React.useState(null)
       const [runMode, setRunMode] = React.useState('assisted')
-      const [approvalKinds, setApprovalKinds] = React.useState(['reflect', 'merge', 'optimize'])
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [launchIssue, setLaunchIssue] = React.useState(null)
@@ -1354,16 +1353,15 @@ window.__ModuleLoader__.load({
         setLaunchIssue(null)
         return props.prep('run-start', { prepId: selected.id, mode: runMode,
           maxSeconds: draft.maxSeconds, targetScore: draft.targetScore,
-          approvals: runMode === 'assisted' ? approvalKinds : [] }).then(function (data) {
+          approvals: [] }).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '启动失败'))
           const instruction = [
             '# 实验运行状态已建立',
             '任务卡中的 arms init 已由实验台执行。不要再次初始化。请从 arms next 开始。',
-            '如果 arms next 返回 waiting_approval，先向用户说明待执行动作并等待确认。',
-            '用户可在实验台批准该动作。批准后重新调用 arms next，再继续执行。',
-            '不要把 waiting_approval 当作已完成的动作，也不要提前执行其中的 pending。',
-            '持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个 Candidate 完成后结束。每次动作前重新读取状态；暂停和待审批时禁止执行。结束时调用 arms result 登记结果。',
+            '实验开始和普通执行动作已经授权；不要为了开始实验、执行某个 arm 或普通动作再次请求用户确认。',
+            '持续调用 next、执行动作并 apply，直到算法停止、预算耗尽、用户停止或执行失败。不要在一个 Candidate 完成后结束。每次动作前重新读取状态；暂停时禁止执行。结束时调用 arms result 登记结果。',
             '算法自身返回 population、perfect_score、no_unreflected_pareto、worker_calls_budget、tokens_budget 或 budget 时是合法终止：记录停止原因并结束，不要为了消耗剩余预算自动重启。',
+            '只有确实需要人做决策时才在对话中询问用户，例如已经找不到可继续的优化方案、需要决定是否停止；不要把普通动作或实验开始当作审批事项。',
             '', selected.instruction || '',
           ].join('\n')
           setGenerated(function (current) { return Object.assign({}, current, { instruction: instruction }) })
@@ -1744,17 +1742,8 @@ window.__ModuleLoader__.load({
                       h('span', null, h('strong', null, entry[1]), disabled ? h('span', { class: 'rsi-tag' }, '暂未开放') : null,
                         h('div', { class: 'rsi-hint' }, entry[2])))
                   }),
-                  runMode === 'assisted' ? h('div', { class: 'rsi-row' },
-                    [['evaluate', '评估'], ['reflect', '反思修改'],
-                      ['merge', '合并修改'], ['optimize', '优化']].map(function (entry) {
-                      return h('label', { key: entry[0] }, h('input', { type: 'checkbox',
-                        checked: approvalKinds.includes(entry[0]),
-                        onChange: function (event) {
-                          setApprovalKinds(function (current) { return event.target.checked
-                            ? current.concat(entry[0]) : current.filter(function (kind) { return kind !== entry[0] }) })
-                        },
-                      }), entry[1])
-                    })) : null),
+                  h('p', { class: 'rsi-hint' },
+                    '实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。')),
                 h('div', { class: 'rsi-card' },
                   h('h3', { class: 'rsi-h3' }, '05 运行预算'),
                   h('p', { class: 'rsi-hint' }, '达到预算上限或优化目标时停止。'),
@@ -1833,22 +1822,11 @@ window.__ModuleLoader__.load({
                       'aria-label': '执行方式',
                       onChange: function (event) { setRunMode(event.target.value) } },
                       h('option', { value: 'manual' }, '人工'),
-                      h('option', { value: 'assisted' }, '半自动审批'),
+                      h('option', { value: 'assisted' }, '半自动'),
                       h('option', { value: 'automatic', disabled: true }, '全自动（待接入目标评估器与持续调度）'))),
                     h('button', { class: 'rsi-btn', type: 'button', disabled: busy,
                       onClick: startRun }, busy ? '正在启动…' : '建立运行状态')),
-                  !generated.policyOnly && runMode === 'assisted' ? h('div', { class: 'rsi-row' },
-                    [['evaluate', '评估'], ['reflect', '反思修改'],
-                      ['merge', '合并修改'], ['optimize', '优化']].map(function (entry) {
-                      return h('label', { key: entry[0] }, h('input', { type: 'checkbox',
-                        checked: approvalKinds.includes(entry[0]),
-                        onChange: function (event) {
-                          setApprovalKinds(function (current) { return event.target.checked
-                            ? current.concat(entry[0]) : current.filter(function (kind) { return kind !== entry[0] }) })
-                        },
-                      }), entry[1])
-                    })) : null,
-                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。审批前暂停当前动作。'),
+                  generated.policyOnly ? null : h('p', { class: 'rsi-hint' }, '半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。'),
                   h(AgentAction, {
                     instruction: generated.instruction || '',
                     root: props.source && props.source.base ? props.source.base.replace(/[\\/]\.s2-replay[\\/].*$/, '') : '',
@@ -4545,7 +4523,7 @@ window.__ModuleLoader__.load({
                   }),
                   h('h4', { class: 'rsi-h4' }, '运行中的实验'),
                   h('p', { class: 'rsi-hint' },
-                    '运行状态、待执行动作和暂停、批准、停止操作在实验监控中集中查看。'),
+                    '运行状态、待执行动作和暂停、停止操作在实验监控中集中查看；需要人工决策时在关联会话中说明。'),
                   props.onOpenMonitor ? h('button', {
                     class: 'rsi-btn', type: 'button',
                     onClick: function () { props.onOpenMonitor() },
@@ -5119,6 +5097,8 @@ window.__ModuleLoader__.load({
                 + ' · ' + (data.agentSessionId ? 'Agent 会话 ' + shortId(data.agentSessionId, 12) : '尚未关联会话')
                 + ' · 最近更新 ' + (data.updatedAt ? formatAge(data.secondsSinceUpdate) : '未记录')) : null),
               data && data.agentSessionId ? h('p', { class: 'rsi-hint' }, agentSessionText(data)) : null,
+              data && data.waitingApproval ? h('p', { class: 'rsi-hint' },
+                '当前动作等待人工确认；请在关联会话中处理。') : null,
             h('div', { class: 'rsi-row' },
               data && data.agentSessionId ? h('button', {
                 class: 'rsi-btn', type: 'button',
@@ -5128,9 +5108,6 @@ window.__ModuleLoader__.load({
                   }
                 },
               }, '打开会话') : null,
-              data && data.waitingApproval && !data.paused
-                ? h('button', { class: 'rsi-btn rsi-primary', type: 'button',
-                  onClick: function () { controlRun('approve') } }, '批准当前动作') : null,
               data && !data.paused && ['running', 'waiting_agent', 'waiting_approval'].indexOf(baseStatus) >= 0
                 ? h('button', { class: 'rsi-btn', type: 'button',
                   onClick: function () { controlRun('pause') } }, '暂停') : null,
@@ -5164,7 +5141,7 @@ window.__ModuleLoader__.load({
               h('strong', null, actionText || (data.stage || '未记录')),
               action && action.candidateId ? h('span', { class: 'rsi-meta' }, '候选 ' + action.candidateId) : null,
               action && action.sampleId ? h('span', { class: 'rsi-meta' }, '样本 ' + action.sampleId) : null,
-              data.waitingApproval ? h('span', { class: 'rsi-pill warn' }, '等待审批') : null),
+              data.waitingApproval ? h('span', { class: 'rsi-pill warn' }, '等待对话确认') : null),
             h('div', { class: 'rsi-kpis' },
               h('div', { class: 'rsi-kpi' },
                 h('div', { class: 'rsi-kpi-label' }, '当前最优评分（探索样本）'),
