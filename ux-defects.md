@@ -267,7 +267,7 @@
 
 **已验证**：隔离 dev 宿主 `http://127.0.0.1:8781`、全新 Chromium 上下文、1440×1000 中文界面，`c234-acceptance.mjs` 实跑 **26 passed / 0 failed**，console warning/error、pageerror、requestfailed 与 HTTP≥400 均为空。初始卡片折叠且位于表单双列之前，宽约 1180 px；展开后表头与六行顺序为 baseline、gepa、loo、reapo、rrsi、skillopt，只有 GEPA 带「当前」标记。切换主算法为 ReAPO 后标记移到 ReAPO，表仍六行。1440 下页面宽 1440，指南容器与表格无横向溢出，单元格都在表内。展开高级算法设置后可见未改动基线对照臂复选框，键盘聚焦说明提示显示它会在同一批样本增加一次基线评估与对应消耗。另实跑并保存本轮客户端 **86 pass / 0 fail**、宿主 **33 pass / 0 fail**、冒烟 **120 passed / 0 failed**；Python 未改，214 项通过结果是此前保留的结果，不称为本轮重跑。
 
-证据：`artifacts/c234-acceptance.json`、`artifacts/c234-acceptance.log`、`artifacts/c234-01-collapsed.jpg`（默认折叠首屏）、`c234-02-guide-open.jpg`（展开后视口）、`c234-03-guide-table.jpg`（表格）、`c234-04-guide-full.jpg`（完整指南卡）；测试日志在 `artifacts/test-results/c234-client-test.txt`、`c234-host-test.txt`、`c234-workbench-smoke.txt`。
+证据：`artifacts/c234-acceptance.json`、`artifacts/c234-acceptance.log`、`artifacts/c234-01-collapsed.jpg`（默认折叠首屏）、`c234-02-guide-open.jpg`（展开后视口）、`c234-03-guide-table.jpg`（表格）、`c234-04-guide-full.jpg`（完整指南卡）；测试日志在 `artifacts/test-results/c234-client-test.txt`、`c234-host-test.txt`、`c234-workbench-smoke.txt`。为适应远端推送大小，仓库内 02、03、04 三张截图保持原始像素尺寸，仅重编码为较低质量 JPEG（质量 20、50、20），未裁切；压缩前原图留在 `D:\Record\ux-acceptance\`。
 
 **残余影响**：通过范围是新建探索页的说明、表格呈现与既有控件，不是算法运行记录。没有真实 Agent、模型、候选生成或评估；示例和表格的循环停止条件不能证明真实循环按此执行。LOO 仍没有启动入口，本次只是把它的用途与入口边界写清；baseline 对照臂没有实际开启或运行。指南信息来自当前 worktree 注册表，以后修改 loop 的角色、停止条件或多文件支持时需同步维护 `LOOP_GUIDE`，未知循环只能退到通用说明。浏览器只验收 1440×1000 亮色默认缩放，没有核对窄屏、暗色、放大、键盘全流程或初次使用者能否不看文档复述。K08 仍为 FAIL：新增两条客户端单测，但真实宿主会话与真实评估等仍有测试缺口；整体目标的其他条目状态未因本节通过而改变。
 
