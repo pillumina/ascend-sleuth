@@ -183,6 +183,9 @@ CHECKOUT_DIRS = {
     # 自演进样本/结论/执行记录（.s2-replay/evolve/）：候选队列与结论只追加，worktree 清理
     # 时不能跟着消失；面板与 brief 读主检出那一份，写侧在 worktree 跑也要落同处。
     "evolve": Path(".s2-replay") / "evolve",
+    # learn skill 的学习进度（每主题一份 YAML）：gitignored，锚主检出——跨 worktree 共读共写，
+    # worktree 清理不丢；面板与指标不消费，只供 learn skill 续接时读取。
+    "learn-progress": Path("learn-progress"),
 }
 
 
