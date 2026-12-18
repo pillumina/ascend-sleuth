@@ -207,6 +207,7 @@ def _loop_row(loop_id: str) -> Dict[str, Any]:
         "kind": spec.kind,
         "targets": list(spec.targets),
         "roles": list(spec.required_roles),
+        "fixedRoles": list(spec.fixed_roles),
         "params": dict(spec.params),
         "paramHelp": spec.param_help,
         "actions": [action.to_dict() for action in spec.actions],
@@ -942,7 +943,7 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         ids = selection.get(role) or []
         add(role, f"样本角色 {role}", "required",
             "prepared" if ids else "missing", f"{len(ids)} 条" if ids else "",
-            "" if ids else f"在「样本」页为 {role} 选择样本。")
+            "" if ids else f"在新建实验的样本角色区为 {role} 选择样本。")
     if target_id and scope_regions:
         spec = TARGETS.get(target_id)
         if spec is not None and target_id in {item.target_kind for item in scope_regions}:
@@ -1406,7 +1407,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                  for role, ids in selection.items() if ids}
     roles = {role for role, ids in selection.items() if ids}
     if not roles:
-        errors.append("至少选择一组实验样本")
+        errors.append("还没有选择实验样本；请在新建实验上方的样本角色区至少勾选一条。")
     for role in roles:
         if role not in SAMPLE_ROLES:
             errors.append(f"未知样本角色 {role!r}")
@@ -1502,7 +1503,7 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     eval_role = _eval_role(selection, str(draft.get("evalRole") or ""))
     if eval_role not in selection:
         errors.append(
-            f"评估角色 {eval_role or '未选'} 没有对应样本；在「样本」页为 eval 或 dev 至少选一条。")
+            f"评估角色 {eval_role or '未选'} 没有对应样本；请在新建实验的样本角色区为 eval 或 dev 至少勾选一条。")
     fixed_loops = [loop for loop in loops if loop.fixed_roles]
     if fixed_loops:
         training = [sample_id for loop in fixed_loops
@@ -5156,6 +5157,35 @@ def action_explore_state(root: Path, base: Path, payload: Optional[Dict[str, Any
     }
 
 
+def action_scope_preview(root: Path, base: Path, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """在生成前预览所选范围实际会授权并纳入 C0 的文件，不改仓库。"""
+    draft = payload.get("draft") if isinstance(payload, dict) and isinstance(payload.get("draft"), dict) else {}
+    raw = draft.get("scopeRegions")
+    if isinstance(raw, str):
+        raw = [raw]
+    scope = resolve_scope(raw or []) if raw else []
+    if not scope:
+        return {"ok": False, "error": {"message": "还没有选择修改范围。请先选一个资产类别或可改方面。"}}
+    revision = str(draft.get("baseRev") or _git_head(root) or "")
+    if not revision:
+        return {"ok": False, "error": {"message": "这个检出没有固定 Git 基线，无法预览自动初始版本。"}}
+    try:
+        files = _scope_seed_files(
+            root, revision, scope, draft.get("scopeInclude"), draft.get("scopeExclude"))
+    except PrepError as exc:
+        return {"ok": False, "error": {"message": str(exc)}}
+    rows = [{"path": name, "bytes": len(text.encode("utf-8"))}
+            for name, text in sorted(files.items())]
+    return {
+        "ok": True,
+        "revision": revision,
+        "count": len(rows),
+        "totalBytes": sum(row["bytes"] for row in rows),
+        "files": rows,
+        "limits": {"files": SEED_FILES_LIMIT, "bytes": SEED_FILES_BYTES_LIMIT},
+    }
+
+
 ACTIONS = {
     "proposal-pr-agent-defaults": lambda r, b, p: _delivery_action(r, b, p, "agent-defaults"),
     "proposal-pr-agent-task": lambda r, b, p: _delivery_action(r, b, p, "agent-task"),
@@ -5194,6 +5224,7 @@ ACTIONS = {
     "bootstrap": lambda root, base, payload: action_bootstrap(root, base),
     "mount": action_mount,
     "explore-state": action_explore_state,
+    "scope-preview": action_scope_preview,
     "read": action_read,
     "validate": action_validate,
     "save": action_save,
