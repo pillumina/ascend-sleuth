@@ -335,6 +335,108 @@ test('一级入口按实验、实验监控、提案、分析和资源组织', ()
   assert.ok(!text.includes('首页'))
 })
 
+test('Page 把探索分区收进二级导航，点击配置后可回到新建', async () => {
+  const runtime = makeStatefulRuntime()
+  const services = {
+    connection: { rpc: { call: async (_channel, endpoint, payload) => {
+      if (endpoint !== 'rsi-prep') return { ok: true, value: {} }
+      if (payload.action === 'mount') {
+        return { ok: true, value: {
+          ok: true, bootstrap: BOOT, proposals: [], preps: [], validationPackages: [], runs: [],
+          list: { experiments: [], searches: [] },
+        } }
+      }
+      if (payload.action === 'explore-state') {
+        return { ok: true, value: {
+          ok: true, seedFiles: [],
+          effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } },
+        } }
+      }
+      return { ok: true, value: { ok: true } }
+    } } },
+  }
+  const { plugin } = loadPlugin(services, runtime.React)
+  function experimentNavigation(tree) {
+    const navs = []
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.type === 'nav') navs.push(node)
+    })
+    assert.equal(navs.length, 2, '只显示主导航和实验操作两级导航')
+    assert.equal(navs[0].props['aria-label'], '实验台主导航')
+    assert.equal(navs[1].props['aria-label'], '实验操作')
+    return navs[1].props.children
+  }
+
+  let tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
+  let buttons = experimentNavigation(tree)
+  assert.equal(JSON.stringify(buttons.map((node) => runtimeText(node))),
+    JSON.stringify(['新建实验', '探索执行包 0', 'Trace 归因', '新建验证', '验证执行包 0',
+      '实验记录 0', '实验对比', '配置管理']))
+  assert.equal(buttons[0].props['aria-pressed'], 'true')
+  let internalTablist = null
+  walkRuntime(tree, (node) => {
+    if (node.$$el && node.props && node.props['aria-label'] === '探索实验分区') internalTablist = node
+  })
+  assert.equal(internalTablist, null, '实验中不再同时渲染第三层分区按钮')
+  assert.ok(runtimeText(tree).includes('实验设置'))
+  assert.ok(!runtimeText(tree).includes('新建与探索'))
+
+  buttons.find((node) => runtimeText(node) === '新建验证').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  assert.ok(runtimeText(tree).includes('选择已有 Proposal'))
+  buttons = experimentNavigation(tree)
+  assert.equal(buttons.find((node) => runtimeText(node) === '新建验证').props['aria-pressed'], 'true')
+  internalTablist = null
+  walkRuntime(tree, (node) => {
+    if (node.$$el && node.props && node.props['aria-label'] === '验证实验分区') internalTablist = node
+  })
+  assert.equal(internalTablist, null, '验证分区在实验导航下直接展示，不再叠加一层分区按钮')
+
+  buttons.find((node) => runtimeText(node) === '验证执行包 0').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  assert.ok(runtimeText(tree).includes('还没有验证执行包'))
+  buttons = experimentNavigation(tree)
+  assert.equal(buttons.find((node) => runtimeText(node) === '验证执行包 0').props['aria-pressed'], 'true')
+
+  buttons.find((node) => runtimeText(node) === '实验记录 0').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  assert.ok(runtimeText(tree).includes('按 eventId 定位'))
+  buttons = experimentNavigation(tree)
+  assert.equal(buttons.find((node) => runtimeText(node) === '实验记录 0').props['aria-pressed'], 'true')
+
+  buttons.find((node) => runtimeText(node) === '实验对比').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  assert.ok(runtimeText(tree).includes('选择两条记录'))
+  buttons = experimentNavigation(tree)
+  assert.equal(buttons.find((node) => runtimeText(node) === '实验对比').props['aria-pressed'], 'true')
+
+  findRuntimeButton(tree, '分析').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  let navCount = 0
+  walkRuntime(tree, (node) => {
+    if (node.$$el && node.type === 'nav') navCount += 1
+  })
+  assert.equal(navCount, 1, '顶层分析只保留一级导航')
+  assert.ok(runtimeText(tree).includes('选择两条记录'))
+
+  findRuntimeButton(tree, '实验').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  buttons.find((node) => runtimeText(node) === '配置管理').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  assert.ok(runtimeText(tree).includes('全局配置'))
+  assert.ok(findRuntimeButton(tree, '保存全局配置'))
+  buttons = experimentNavigation(tree)
+  assert.equal(buttons.find((node) => runtimeText(node) === '配置管理').props['aria-pressed'], 'true')
+  assert.equal(buttons.find((node) => runtimeText(node) === '新建实验').props['aria-pressed'], 'false')
+
+  findRuntimeButton(tree, '实验').props.onClick()
+  tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 4)
+  assert.equal(findRuntimeButton(tree, '保存全局配置'), null)
+  assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索算法'))
+  buttons = experimentNavigation(tree)
+  assert.equal(buttons.find((node) => runtimeText(node) === '新建实验').props['aria-pressed'], 'true')
+})
+
 test('实验监控显示真实运行状态并调用运行控制', async () => {
   const runtime = makeStatefulRuntime()
   const calls = []
@@ -1249,7 +1351,7 @@ test('探索实验首屏保留配置能力并说明 Trace 短名', () => {
   const text = visibleTextOf(panel('ExplorePanel', {
     boot: BOOT, prep: async () => ({}), preps: [], list: { searches: [] }, source: {},
   }))
-  assert.ok(text.includes('新建探索实验'))
+  assert.ok(text.includes('实验设置'))
   assert.ok(text.includes('优化对象'))
   assert.ok(text.includes('允许修改的范围'))
   assert.ok(text.includes('03 搜索与评估'))

@@ -347,7 +347,7 @@ async function main() {
   for (const label of ['实验', '实验监控', '提案与交付', '分析', '资源']) {
     check(textOf(tree).indexOf(label) >= 0, '顶部有 ' + label)
   }
-  check(textOf(tree).indexOf('新建探索实验') >= 0, '实验首页有新建探索入口')
+  check(textOf(tree).indexOf('实验设置') >= 0, '实验首页有新建实验入口')
   check(textOf(tree).indexOf('实验监控') >= 0, '实验首页有独立监控入口')
   const monitorTab = findButton(tree, '实验监控')
   check(click(monitorTab), '切到实验监控')
@@ -360,8 +360,8 @@ async function main() {
   const backExperiments = findButton(tree, '实验')
   check(click(backExperiments), '从实验监控回到实验')
   tree = await draw()
-  let exploreNav = findButton(tree, '新建与探索')
-  check(click(exploreNav), '切到新建与探索')
+  let exploreNav = findButton(tree, '新建实验')
+  check(click(exploreNav), '切到新建实验')
   tree = await draw()
 
   section('探索实验：首次加载后直接生成')
@@ -562,8 +562,8 @@ async function main() {
   let experimentsTab = findButton(tree, '实验')
   check(click(experimentsTab), '回到实验')
   tree = await draw()
-  let validationTab = findButton(tree, '运行与验证')
-  check(click(validationTab), '切到运行与验证')
+  let validationTab = findButton(tree, '新建验证')
+  check(click(validationTab), '切到新建验证')
   tree = await draw()
   check(textOf(tree).indexOf('选择已有 Proposal') >= 0, '从已有 Proposal 选择')
   check(textOf(tree).indexOf('评分与约束') >= 0, '显示评分机制')

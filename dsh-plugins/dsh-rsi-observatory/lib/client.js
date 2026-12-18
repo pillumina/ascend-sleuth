@@ -445,6 +445,7 @@ window.__ModuleLoader__.load({
 .rsi-input:focus,.rsi-select:focus,.rsi-textarea:focus{outline:2px solid var(--rsi-run);outline-offset:1px}
 .rsi-textarea{min-height:86px;resize:vertical;line-height:1.55}
 .rsi-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rsi-expnav{margin-bottom:14px}
 .rsi-between{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 .rsi-btn{appearance:none;border:1px solid var(--rsi-border);border-radius:7px;background:var(--rsi-soft);color:inherit;font:inherit;font-size:12px;font-weight:600;padding:7px 11px;cursor:pointer}
 .rsi-btn:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
@@ -2157,7 +2158,11 @@ window.__ModuleLoader__.load({
 
     function ExplorePanel(props) {
       const boot = props.boot || null
-      const [view, setView] = React.useState('new')
+      const [internalView, setInternalView] = React.useState('new')
+      const view = props.externalNavigation && typeof props.view === 'string'
+        ? props.view : internalView
+      const setView = props.externalNavigation && typeof props.onViewChange === 'function'
+        ? props.onViewChange : setInternalView
       const [draft, setDraft] = React.useState(function () {
         return props.initialDraft
           ? defaultDraft(boot, props.initialDraft)
@@ -2724,7 +2729,7 @@ window.__ModuleLoader__.load({
         }
       }
       return h('div', null,
-        h('div', { className: 'rsi-subtabs', role: 'tablist', 'aria-label': '探索实验分区' },
+        props.externalNavigation ? null : h('div', { className: 'rsi-subtabs', role: 'tablist', 'aria-label': '探索实验分区' },
           h('button', { className: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'new' ? 'true' : 'false', onClick: function () { setView('new') } }, '新建实验'),
           h('button', { className: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'packages' ? 'true' : 'false', onClick: function () { setView('packages') } }, '执行包 ' + String(preps.length)),
           h('button', { className: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'config' ? 'true' : 'false', onClick: function () { setView('config') } }, '配置管理')),
@@ -2763,7 +2768,7 @@ window.__ModuleLoader__.load({
                     attributionSeedHint
                       ? h('p', { className: 'rsi-hint', role: 'alert' }, attributionSeedHint) : null)) : null,
                 h('div', { className: 'rsi-card' },
-                  h('h3', { className: 'rsi-h3' }, '新建探索实验'),
+                  h('h3', { className: 'rsi-h3' }, '实验设置'),
                   h('h4', { className: 'rsi-h4' }, '01 优化目标'),
                   h('div', { className: 'rsi-form-grid' },
                     h(Field, { label: '实验名称',
@@ -5532,11 +5537,19 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState('')
-      const [view, setView] = React.useState(props.initialView || 'new')
+      const [internalView, setInternalView] = React.useState(props.initialView || 'new')
+      const view = props.externalNavigation && typeof props.view === 'string'
+        ? props.view : internalView
+      const setView = props.externalNavigation && typeof props.onViewChange === 'function'
+        ? props.onViewChange : setInternalView
       const [loadedInstruction, setLoadedInstruction] = React.useState('')
       const [packageBroken, setPackageBroken] = React.useState(false)
       const [recordFilter, setRecordFilter] = React.useState('all')
-      const [recordMode, setRecordMode] = React.useState('list')
+      const [internalRecordMode, setInternalRecordMode] = React.useState('list')
+      const recordMode = props.externalNavigation && typeof props.recordMode === 'string'
+        ? props.recordMode : internalRecordMode
+      const setRecordMode = props.externalNavigation && typeof props.onRecordModeChange === 'function'
+        ? props.onRecordModeChange : setInternalRecordMode
       const [selectedEventId, setSelectedEventId] = React.useState('')
       const [experimentDetail, setExperimentDetail] = React.useState(null)
       const [experimentPhase, setExperimentPhase] = React.useState('idle')
@@ -5753,7 +5766,7 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', null,
-        h('div', { className: 'rsi-subtabs', role: 'tablist', 'aria-label': '验证实验分区' },
+        props.externalNavigation ? null : h('div', { className: 'rsi-subtabs', role: 'tablist', 'aria-label': '验证实验分区' },
           h('button', { className: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'new' ? 'true' : 'false', onClick: function () { setView('new') } }, '新建验证'),
           h('button', { className: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'packages' ? 'true' : 'false', onClick: function () { setView('packages') } }, '执行包 ' + String(packages.length)),
           h('button', { className: 'rsi-subtab', type: 'button', 'aria-pressed': view === 'records' && recordMode === 'list' ? 'true' : 'false', onClick: function () { setView('records'); setRecordMode('list') } }, '实验记录 ' + String(records.length)),
@@ -6684,6 +6697,9 @@ window.__ModuleLoader__.load({
     function Page(props) {
       const sessionId = asText(props && props.sessionId)
       const [tab, setTab] = React.useState('experiments')
+      const [experimentView, setExperimentView] = React.useState('new')
+      const [validationView, setValidationView] = React.useState('new')
+      const [validationRecordMode, setValidationRecordMode] = React.useState('list')
       const [refreshTick, setRefreshTick] = React.useState(0)
       const [list, setList] = React.useState(null)
       const [listPhase, setListPhase] = React.useState('loading')
@@ -6805,10 +6821,27 @@ window.__ModuleLoader__.load({
       const source = (list && list.source) || (boot && { root: boot.root, base: boot.base }) || {}
       const sourceText = source.base ? source.base : (source.root || '运行时数据')
       const counts = (list && list.counts) || {}
+      const experimentViewActive = tab === 'explore' ? 'new' : experimentView
+      const experimentTabs = ['experiments', 'explore', 'attribution', 'validation']
+      const recordCount = ((list && list.experiments) || []).length
+        + ((list && list.searches) || []).length
+      const experimentNavigation = [
+        ['experiments', 'new', '新建实验'],
+        ['experiments', 'packages', '探索执行包 ' + String(preps.length)],
+        ['attribution', '', 'Trace 归因'],
+        ['validation', 'new', '新建验证'],
+        ['validation', 'packages', '验证执行包 ' + String(validationPackages.length)],
+        ['validation', 'records', '实验记录 ' + String(recordCount)],
+        ['validation', 'compare', '实验对比'],
+        ['experiments', 'config', '配置管理'],
+      ]
 
       function renderTab() {
         if (tab === 'experiments' || tab === 'explore') {
           return h(ExplorePanel, {
+            externalNavigation: true,
+            view: experimentViewActive,
+            onViewChange: setExperimentView,
             sessionId: sessionId, prep: prep, boot: boot, bootError: bootError,
             list: list, source: source, preps: preps, prepsError: prepsError,
             initialDraft: restoreDraft,
@@ -6850,18 +6883,31 @@ window.__ModuleLoader__.load({
             refreshKey: refreshTick, onRefresh: refresh, source: source,
             onOpenValidationEvent: function (eventId) {
               setValidationEventId(eventId)
+              setValidationRecordMode('detail')
+              setValidationView('records')
               setTab('validation')
             },
             onOpenAttribution: function (attribution) {
               setAttributionFocus(attribution)
               setTab('attribution')
             },
-            onVerify: function (item) { setRestoreValidation({ proposalId: item.proposalId, proposalEventId: item.latestEventId }); setTab('validation') },
+            onVerify: function (item) {
+              setRestoreValidation({ proposalId: item.proposalId, proposalEventId: item.latestEventId })
+              setValidationRecordMode('list')
+              setValidationView('new')
+              setTab('validation')
+            },
           })
         }
         if (tab === 'validation' || tab === 'analysis') {
           return h(ValidationPanel, {
-            key: tab, initialView: tab === 'analysis' ? 'compare' : 'new',
+            key: tab,
+            externalNavigation: true,
+            view: tab === 'analysis' ? 'compare' : validationView,
+            onViewChange: setValidationView,
+            recordMode: validationRecordMode,
+            onRecordModeChange: setValidationRecordMode,
+            initialView: tab === 'analysis' ? 'compare' : 'new',
             sessionId: sessionId, rpc: rpc, prep: prep, boot: boot, bootError: bootError,
             proposals: proposals || [], validationPackages: validationPackages,
             initialForm: restoreValidation,
@@ -6888,11 +6934,14 @@ window.__ModuleLoader__.load({
           onOpenExplore: function (draft, packageInfo) {
             setRestoreDraft(draft)
             setRestoreExplorePackage(packageInfo || null)
+            setExperimentView('new')
             setTab('explore')
           },
           onOpenValidation: function (form, packageInfo) {
             setRestoreValidation(form)
             setRestoreValidationPackage(packageInfo || null)
+            setValidationRecordMode('list')
+            setValidationView('new')
             setTab('validation')
           },
         })
@@ -6909,21 +6958,40 @@ window.__ModuleLoader__.load({
             h('button', { className: 'rsi-btn', type: 'button', onClick: refresh }, '刷新'))),
         h('nav', { className: 'rsi-tabs', 'aria-label': '实验台主导航' }, TABS.map(function (item) {
           const selected = item.id === 'experiments'
-            ? ['experiments', 'explore', 'attribution', 'validation'].includes(tab) : tab === item.id
+            ? experimentTabs.includes(tab) : tab === item.id
           return h('button', {
             key: item.id, className: 'rsi-tab', type: 'button', title: item.tip,
             'aria-pressed': selected ? 'true' : 'false',
-            onClick: function () { setTab(item.id) },
+            onClick: function () {
+              if (item.id === 'experiments') {
+                setTab('experiments')
+                setExperimentView('new')
+              } else {
+                setTab(item.id)
+              }
+            },
           }, item.label)
         })),
-        ['experiments', 'explore', 'attribution', 'validation'].includes(tab)
-          ? h('nav', { className: 'rsi-row', 'aria-label': '实验操作' },
-            [['explore', '新建与探索'], ['attribution', 'Trace 归因'],
-              ['validation', '运行与验证']].map(function (item) {
-                return h('button', { key: item[0], className: 'rsi-subtab', type: 'button',
-                  'aria-pressed': (tab === 'experiments' && item[0] === 'explore') || tab === item[0]
-                    ? 'true' : 'false',
-                  onClick: function () { setTab(item[0]) } }, item[1])
+        experimentTabs.includes(tab)
+          ? h('nav', { className: 'rsi-row rsi-expnav', 'aria-label': '实验操作' },
+            experimentNavigation.map(function (item) {
+                const active = item[0] === 'experiments'
+                  ? (tab === 'experiments' || tab === 'explore') && experimentViewActive === item[1]
+                  : tab === item[0] && (tab !== 'validation' || validationView === item[1])
+                return h('button', { key: item[0] + ':' + item[1], className: 'rsi-subtab', type: 'button',
+                  'aria-pressed': active ? 'true' : 'false',
+                  onClick: function () {
+                    if (item[0] === 'experiments') {
+                      setTab('experiments')
+                      setExperimentView(item[1])
+                    } else if (item[0] === 'validation') {
+                      setTab('validation')
+                      setValidationView(item[1])
+                      if (item[1] === 'records') setValidationRecordMode('list')
+                    } else {
+                      setTab(item[0])
+                    }
+                  } }, item[2])
               })) : null,
         listPhase === 'error' ? h(ErrorBox, { message: listError }) : null,
         listPhase === 'loading' && !list ? h('p', { className: 'rsi-loading' }, '正在读取实验记录…') : null,
