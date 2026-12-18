@@ -89,7 +89,7 @@ grep -n "<术语>" skills/ask/references/glossary.md           # 平台术语
     <子技能 C>        [██░░░░░░░░]  1/5
     -----------------------------------------------------------------
 
-摸底结束后按第 8 节与 `references/progress-schema.md` 创建进度文件。
+摸底结束后按第 8 节与 `references/progress-schema.md` 创建进度文件，并追加一条 `init` 路径事件。
 
 ## 4 教学循环（每个子技能）
 
@@ -115,8 +115,9 @@ grep -n "<术语>" skills/ask/references/glossary.md           # 平台术语
 
 - 所有子技能达到目标等级（默认 4/5；用户要求完全掌握则 5/5）后，进行一次综合测试：
   每个子技能至少一题，另加一道跨子技能的综合题。
-- 通过后展示最终地图与最薄弱的几处小结，把进度文件 `status` 改为 `completed`；
-  没通过就回到教学循环补弱项。
+- 通过后展示最终地图与最薄弱的几处小结，把进度文件 `status` 改为 `completed`，
+  追加 `assessment` 与 `completed` 路径事件，并按第 8 节生成速查摘要；没通过就追加一条
+  `assessment`，在 `note` 写未通过，回到教学循环补弱项。
 - 用户随时可以喊停：说「先到这」时先把当前等级与笔记写入进度文件再结束。
 
 ## 7 用户随时可用的指令
@@ -125,6 +126,7 @@ grep -n "<术语>" skills/ask/references/glossary.md           # 平台术语
 - `harder` / `easier`：调整后续题目的难度。
 - `just tell me`：仅当前这一题改为直接给答案，之后回到提问模式。
 - `先到这`：保存进度并暂停。
+- `生成速查`：按第 8 节生成或重写当前主题的速查摘要；已有摘要文件时先问是否覆盖。
 - `save state`：输出一段紧凑的存档文本（主题、技能地图、主要误区与已覆盖内容），
   可以粘贴到新会话。
 - `resume from:` 后跟存档文本：恢复进度继续；本地有进度文件时以文件为准。
@@ -145,9 +147,12 @@ python3 scripts/shared_dir.py learn-progress
   例如 `hang-triage`；`topic` 原值写在文件里。同一主题已有文件就复用。
 - 字段与格式见同目录 `references/progress-schema.md`。核心字段：`topic`、`target_level`、
   `current_focus`、`subskills`（名称、等级、`source_refs`、定级依据摘要）、`misconceptions`、
-  `notes`、`kb_rev`、`status`、`created_at`、`updated_at`。
-- 写入时机：摸底结束建文件；之后每次等级变化、子技能切换、收尾、用户喊停时整份覆盖写。
-  只存定级需要的摘要，不存逐轮问答原文。
+  `notes`、`history`、`kb_rev`、`status`、`created_at`、`updated_at`。
+- 写入时机：摸底结束建文件；之后每次等级变化、子技能切换、复习未过、综合测试、收尾、
+  用户喊停时整份覆盖写，只存定级需要的摘要，不存逐轮问答原文。
+- `history` 只追加、不重写旧事件：摸底结束写 `init`；升级写 `level_up`、降级写 `level_down`；
+  切换焦点写 `focus_switch`；间隔复习未过写 `review_fail`，同时降级时带上新等级；
+  综合测试写 `assessment`；课程完成写 `completed`。每条只记时间、事件、子技能、等级与一句原因。
 - `source_refs` 的每一项只记库内相对路径与文件内容的短哈希（sha256 前 12 位），不记外部链接，
   用一条只读命令取哈希：
 
@@ -155,6 +160,10 @@ python3 scripts/shared_dir.py learn-progress
 python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()[:12])" <文件路径>
 ```
 
+- 速查摘要存在同目录的 `<slug>.summary.md`，完成课程时自动生成，用户说「生成速查」时也可生成。
+  内容包含主题与目标等级、带库内路径或 case id 出处的核心事实与阈值、误区与薄弱项、
+  本次实际查过的外部资料链接、待复测的子技能。摘要可读可改；文件已存在时先问用户是否覆盖，
+  用户明确要求重做时直接覆盖。
 - `kb_rev` 记保存时仓库的 `git rev-parse HEAD`。第一版不锁文件；同一主题同时只开一场。
 
 ## 9 续接课程
@@ -176,7 +185,7 @@ python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read(
 3. 用一句话报告「上次学到 <主题>，当前聚焦 <子技能> x/5，整体 y%，更新于 <updated_at>」，
    问一句「接着上次继续，还是重新摸底？」（默认继续）。
 4. 继续时不重跑完整摸底，从 `current_focus` 接着教；可以先出一道间隔复习题热身。
-   `status: completed` 的记录只展示最终地图与薄弱点，再问是否重开一轮。
+   `status: completed` 的记录只展示最终地图与薄弱点；有速查摘要时给出文件路径，再问是否重开一轮。
 5. `resume from:` 粘贴存档用于本地没有进度文件的情况；用它恢复后提醒用户这次未做知识库漂移检查。
 
 ## 10 硬规则
@@ -184,5 +193,6 @@ python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read(
 - 不编造：事实、数字、阈值与结论来自本次读到的词条或 case；结论与所引词条冲突时以词条为准。
 - 只教不下结论：用户带着现场报错要根因或修复时转 `/diagnose`，不在这里给诊断结论。
 - 读取有界：先索引后词条，每个子技能只读支撑它的词条，不超过 3 个，不批量加载整个主题。
-- 不写 `traces/`，不建诊断记录；只写 `learn-progress/` 下自己的进度文件。
+- 不写 `traces/`，不建诊断记录；只写 `learn-progress/` 下的进度文件与速查摘要，
+  不存逐轮问答原文。
 - 进度里的定级依据与误区摘要写用户实际表现，不替用户拔高等级。

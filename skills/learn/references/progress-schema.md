@@ -22,6 +22,7 @@
 | `subskills` | list | 子技能列表，见下。 |
 | `misconceptions` | list of string | 用户表现出的典型误解，供后续复测；每条一句话。 |
 | `notes` | string | 已覆盖内容与教学备注的简短摘要，不写逐轮对话。 |
+| `history` | list | 只追加的学习路径事件，见下；旧进度文件没有该字段时按空列表处理。 |
 | `kb_rev` | string | 最近一次写入时的 `git rev-parse HEAD`。 |
 | `created_at` / `updated_at` | string | ISO 8601 时间，带时区。 |
 
@@ -42,6 +43,16 @@
 |---|---|---|
 | `path` | string | 相对仓库根的文件路径，例如 `references/tools/ascend-msaicerr.yaml` 或 `knowledge/.../xxx.yaml`。 |
 | `sha256_12` | string | 写入时文件内容的 sha256 前 12 位十六进制，用来在续接时判断内容是否变过。 |
+
+`history[]` 每项字段：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `at` | string | ISO 8601 时间，带时区。 |
+| `event` | string | 事件类型：`init`（摸底结束建图）、`level_up`、`level_down`、`focus_switch`、`review_fail`（间隔复习未过）、`assessment`（综合测试结果）、`completed`。 |
+| `subskill` | string | 子技能 `id`；全局事件可省略。 |
+| `level` | int | 等级变化或复测后的新等级，可选。 |
+| `note` | string | 一句话原因或表现，可选；不写题目与回答原文。 |
 
 ## 示例
 
@@ -71,6 +82,18 @@ subskills:
 misconceptions:
   - 认为所有 hang 都应该先看框架日志，不管是否卡在硬件通信上。
 notes: 已完成 2 个子技能；下一题从日志时间线入手。
+history:
+  - at: "YYYY-MM-DDTHH:MM:SS+08:00"
+    event: init
+    note: 摸底完成，初始地图 2 个子技能。
+  - at: "YYYY-MM-DDTHH:MM:SS+08:00"
+    event: level_up
+    subskill: hang-vs-slow
+    level: 4
+    note: 2 次独立回答正确。
+  - at: "YYYY-MM-DDTHH:MM:SS+08:00"
+    event: focus_switch
+    subskill: log-evidence
 kb_rev: 4c5582a3
 created_at: "YYYY-MM-DDTHH:MM:SS+08:00"
 updated_at: "YYYY-MM-DDTHH:MM:SS+08:00"
@@ -78,13 +101,24 @@ updated_at: "YYYY-MM-DDTHH:MM:SS+08:00"
 
 `source_refs` 只记录库内文件，不记录外部网页链接；外部资料只用于对话中的补充说明。
 示例里的文件路径与哈希只是格式演示，实际写入进度时用本次检索到的真实路径与哈希。
+`history` 是后加的可选字段，`schema` 仍写 `ascend-sleuth-learn/1`；旧文件没有它时按空列表处理。
+
+## 速查摘要
+
+- 文件：与进度文件同目录的 `<slug>.summary.md`，位于被忽略的 `learn-progress/` 下，不进 git。
+- 生成时机：课程完成时自动生成；用户说「生成速查」时也可生成。文件已存在时先问用户是否覆盖，
+  用户明确要求重做时直接覆盖。
+- 内容：主题与目标等级；核心事实、阈值与命令（每条带库内词条路径或 case id 出处）；
+  误区与薄弱项；本次实际查过的外部资料链接；待复测的子技能。
+- 摘要面向用户随时翻阅，可手工修改；不存逐轮问答原文，外部链接也不写进 `source_refs`。
 
 ## 写入与续接规则
 
-1. 新课程摸底结束：按上面字段新建文件，`status: in_progress`。
-2. 等级变化、`current_focus` 切换、收尾、用户喊停：整份覆盖写，并更新 `updated_at`。
-   综合测试通过后把 `status` 改为 `completed`。
-3. 不存逐轮问答原文；`evidence`、`misconceptions`、`notes` 各控在一两句话内。
+1. 新课程摸底结束：按上面字段新建文件，`status: in_progress`，`history` 先记一条 `init`。
+2. 等级变化、`current_focus` 切换、复习未过、综合测试、收尾、用户喊停：整份覆盖写，并更新
+   `updated_at`；`history` 只追加新事件，不改写旧事件。综合测试通过后把 `status` 改为 `completed`，
+   并追加 `assessment` 与 `completed` 事件。
+3. `history` 只记事件摘要，不存逐轮问答原文；`evidence`、`misconceptions`、`notes` 各控在一两句话内。
 4. 续接时若 `kb_rev` 与当前 `git rev-parse HEAD` 不同，逐个检查 `source_refs`：
    文件不存在或 sha256 前 12 位不一致，就把对应 `subskills[].needs_retest` 置为 `true`，
    在对话里告诉用户哪项要重测；复测通过后更新等级、哈希并把标记改回 `false`。
