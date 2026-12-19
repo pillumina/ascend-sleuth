@@ -462,6 +462,93 @@ class PrepTest(unittest.TestCase):
         restored = ExperimentSession.from_dict(session.to_dict())
         self.assertEqual(restored.to_dict()["spec"]["seed_files"], spec["seed_files"])
 
+    def test_prep_load_restores_scope_runtime_limits_and_version_without_run_identity(self):
+        extra = self.root / "skills" / "diagnose" / "extra" / "note.md"
+        extra.parent.mkdir(parents=True, exist_ok=True)
+        extra.write_text("excluded\n", encoding="utf-8")
+        source = self.root / "scripts" / "src_fetch.py"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("timeout = 30\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "user.email",
+                        "prep@example.com"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "user.name", "Prep"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "prep fixture"], check=True)
+        old_head = prep._git_head(self.root)
+        draft = self.draft(
+            experimentName="d19-scope-roundtrip",
+            scopeRegions=["diagnose.routing_hints", "tooling.source_fetch"],
+            scopeInclude=["./skills/diagnose/SKILL.md", "skills/diagnose/SKILL.md"],
+            scopeExclude=[r".\skills\diagnose\extra\\"])
+        draft.pop("seed", None)
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        self.assertEqual(generated["spec"]["seed_meta"]["scopeInclude"],
+                         ["skills/diagnose/SKILL.md"])
+        self.assertEqual(generated["spec"]["seed_meta"]["scopeExclude"],
+                         ["skills/diagnose/extra"])
+        self.assertEqual(generated["manifest"]["scopeInclude"], ["skills/diagnose/SKILL.md"])
+        self.assertEqual(generated["manifest"]["scopeExclude"], ["skills/diagnose/extra"])
+        self.assertEqual(set(generated["spec"]["seed_files"]),
+                         {"skills/diagnose/SKILL.md", "scripts/src_fetch.py"})
+
+        bundle = self.root / generated["dir"]
+        manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        manifest["baseRev"] = old_head
+        manifest["head"] = old_head
+        (bundle / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        (bundle / "state.json").write_text(json.dumps({
+            "phase": "arm", "paused": True, "stop_reason": "budget",
+            "runId": "old-run", "sessionId": "old-session",
+            "pending": {"kind": "evaluate"},
+            "automation": {"mode": "automatic", "started_epoch": 123,
+                           "limits": {"max_seconds": 3600, "target_score": 0.85}},
+        }), encoding="utf-8")
+
+        loaded = prep.action_prep_load(self.root, self.base, {"id": generated["id"]})
+        self.assertTrue(loaded["ok"], loaded.get("errors"))
+        restored = loaded["draft"]
+        self.assertEqual(restored["scopeInclude"], ["skills/diagnose/SKILL.md"])
+        self.assertEqual(restored["scopeExclude"], ["skills/diagnose/extra"])
+        self.assertEqual(restored["maxSeconds"], 3600)
+        self.assertEqual(restored["targetScore"], 0.85)
+        self.assertIn("-reuse-", restored["experimentName"])
+        for identity in ("runId", "sessionId", "phase", "paused", "stop_reason",
+                         "pending", "automation", "mode", "started_epoch"):
+            self.assertNotIn(identity, restored)
+        self.assertEqual(set(loaded["package"]["version"]),
+                         {"baseRev", "currentRev", "changed"})
+        self.assertEqual(loaded["version"]["baseRev"], old_head)
+        self.assertEqual(loaded["version"]["currentRev"], old_head)
+        self.assertFalse(loaded["version"]["changed"])
+        self.assertFalse(any("版本已变化" in warning for warning in loaded["warnings"]))
+
+        with mock.patch.object(prep, "_git_head", return_value="newrev"):
+            changed = prep.action_prep_load(self.root, self.base, {"id": generated["id"]})
+        self.assertTrue(changed["version"]["changed"])
+        self.assertEqual(changed["version"]["baseRev"], old_head)
+        self.assertEqual(changed["version"]["currentRev"], "newrev")
+        self.assertEqual(changed["draft"]["baseRev"], old_head)
+        self.assertTrue(any("版本已变化" in warning for warning in changed["warnings"]))
+        self.assertEqual(changed["draft"]["scopeInclude"], ["skills/diagnose/SKILL.md"])
+        self.assertEqual(changed["draft"]["scopeExclude"], ["skills/diagnose/extra"])
+        # 恢复草稿携带历史 seed.files；之后在范围里排除其中一个文件，生成时必须同样剔除。
+        edited = changed["draft"]
+        edited["experimentName"] = "d19-explicit-scope-exclude"
+        edited["scopeExclude"] = ["scripts/src_fetch.py"]
+        regenerated = prep.action_generate(self.root, self.base, {"draft": edited})
+        self.assertTrue(regenerated["ok"], regenerated.get("errors"))
+        self.assertEqual(set(regenerated["spec"]["seed_files"]),
+                         {"skills/diagnose/SKILL.md"})
+        self.assertEqual(regenerated["spec"]["seed_meta"]["scopeExclude"],
+                         ["scripts/src_fetch.py"])
+        preview = prep.action_scope_preview(self.root, self.base, {"draft": edited})
+        self.assertEqual(preview["count"], 1)
+        self.assertEqual([row["path"] for row in preview["files"]],
+                         ["skills/diagnose/SKILL.md"])
+
     def test_scope_seed_limit_reports_total_and_directory_exclusion_recovers(self):
         from evolve.regions import resolve_scope
 

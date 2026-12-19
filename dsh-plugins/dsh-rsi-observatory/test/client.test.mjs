@@ -4186,3 +4186,420 @@ test('新建实验页默认折叠展示全部算法对照、基线/LOO用途与G
   const values = (select.props.children || []).map((option) => option.props.value)
   assert.deepEqual(values, ['gepa', 'reapo', 'rrsi', 'skillopt'], '普通搜索下拉仍只列出搜索循环，不含对照与审计')
 })
+
+test('执行包搜索按多个关键词同时命中，覆盖类型、策略、损坏状态与空查询', () => {
+  const { plugin } = loadPlugin()
+  const prep = {
+    id: 'pkg-d12', traceName: 'd12 预算工具实验', kind: 'experiment',
+    target: 'skill', loop: 'gepa', recipe: 'gepa-default', status: 'ready',
+  }
+  assert.equal(plugin.__test.prepMatchesQuery(prep, ''), true)
+  assert.equal(plugin.__test.prepMatchesQuery(prep, '   '), true)
+  assert.equal(plugin.__test.prepMatchesQuery(prep, 'd12 gepa'), true)
+  assert.equal(plugin.__test.prepMatchesQuery(prep, 'D12 GEPA'), true)
+  assert.equal(plugin.__test.prepMatchesQuery(prep, '探索 gepa-default ready'), true)
+  assert.equal(plugin.__test.prepMatchesQuery(prep, 'd12 不存在'), false)
+  assert.equal(plugin.__test.prepMatchesQuery(prep, 'gepa skillopt'), false)
+  assert.equal(plugin.__test.prepMatchesQuery(null, ''), true)
+
+  const policy = { id: 'pol-1', kind: 'policy', policy: 'route-policy', status: 'ready' }
+  assert.equal(plugin.__test.prepMatchesQuery(policy, '提案策略 route-policy'), true)
+  assert.equal(plugin.__test.prepMatchesQuery(policy, '探索实验'), false)
+
+  const broken = { id: 'val-9', kind: 'validation', proposalId: 'P-9', broken: true }
+  assert.equal(plugin.__test.prepMatchesQuery(broken, '损坏 P-9'), true)
+  assert.equal(plugin.__test.prepMatchesQuery(broken, '已损坏 broken 验证'), true)
+  assert.equal(plugin.__test.prepMatchesQuery(broken, '损坏 探索'), false)
+})
+
+test('资源管理搜索执行包重置分页，过滤本地与验证包，清空后恢复完整列表', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const preps = Array.from({ length: 12 }, (_, index) => {
+    const number = String(index + 1).padStart(2, '0')
+    return {
+      id: 'pkg-' + number, traceName: 'trace-' + number, kind: 'experiment',
+      target: 'skill', loop: 'gepa', status: 'ready',
+    }
+  })
+  const validationPackages = [
+    { id: 'val-1', name: '路由验证包', kind: 'validation', proposalId: 'P-1', status: 'ready', completedRuns: 1, expectedRuns: 2 },
+    { id: 'val-2', name: '预算验证包', kind: 'validation', proposalId: 'P-2', status: 'broken', broken: true, completedRuns: 0, expectedRuns: 1 },
+  ]
+  const props = { boot: BOOT, preps, validationPackages, prep: async () => ({ ok: true }) }
+  let tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  let text = runtimeText(tree)
+  const search = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索执行包')
+  const count = () => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.props['data-prep-count']) found = node
+    })
+    return found
+  }
+  assert.ok(search(), '资源页应有执行包搜索框')
+  assert.ok(text.includes('trace-01'))
+  assert.ok(!text.includes('trace-11'))
+  assert.equal(count().props['data-prep-count'], '12/12')
+  assert.equal(count().props['data-validation-count'], '2/2')
+
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.ok(text.includes('第 2 / 2 页 · 共 12 条'))
+  assert.ok(text.includes('trace-11'))
+  assert.ok(!text.includes('trace-01'))
+
+  setRuntimeValue(search(), '实验')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.equal(count().props['data-prep-count'], '12/12', '类型文本“实验”应命中全部实验执行包')
+  assert.equal(count().props['data-validation-count'], '0/2')
+  assert.ok(text.includes('第 1 / 2 页 · 共 12 条'), '搜索后应回到第一页')
+  assert.ok(text.includes('trace-01'))
+  assert.ok(!text.includes('trace-11'))
+  assert.ok(text.includes('没有匹配的验证执行包；试试其他关键词。'))
+  assert.ok(!text.includes('还没有验证执行包。'))
+
+  setRuntimeValue(search(), 'trace-01 gepa')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.equal(count().props['data-prep-count'], '1/12')
+  assert.ok(text.includes('trace-01'))
+  assert.ok(!text.includes('trace-02'))
+  assert.ok(!text.includes('下一页'), '单个命中项不应再显示分页')
+  assert.ok(text.includes('多个关键词须同时命中。'))
+
+  setRuntimeValue(search(), '路由')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.equal(count().props['data-prep-count'], '0/12')
+  assert.equal(count().props['data-validation-count'], '1/2')
+  assert.ok(text.includes('没有匹配的本地执行包；试试其他关键词。'))
+  assert.ok(text.includes('路由验证包'))
+  assert.ok(!text.includes('预算验证包'))
+  assert.equal(findRuntimeButton(tree, '在探索实验恢复'), null)
+  assert.ok(findRuntimeButton(tree, '在验证实验恢复'))
+
+  setRuntimeValue(search(), '损坏')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.equal(count().props['data-validation-count'], '1/2')
+  assert.ok(text.includes('预算验证包'))
+  assert.ok(!text.includes('路由验证包'))
+
+  setRuntimeValue(search(), '不存在关键词')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.equal(count().props['data-prep-count'], '0/12')
+  assert.equal(count().props['data-validation-count'], '0/2')
+  assert.ok(text.includes('没有匹配的本地执行包；试试其他关键词。'))
+  assert.ok(text.includes('没有匹配的验证执行包；试试其他关键词。'))
+  assert.equal(findRuntimeButton(tree, '在探索实验恢复'), null)
+  assert.equal(findRuntimeButton(tree, '在验证实验恢复'), null)
+
+  setRuntimeValue(search(), '')
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 3)
+  text = runtimeText(tree)
+  assert.equal(count().props['data-prep-count'], '12/12')
+  assert.equal(count().props['data-validation-count'], '2/2')
+  assert.ok(text.includes('trace-01'))
+  assert.ok(!text.includes('trace-11'), '清空搜索后回到第一页')
+  assert.ok(!text.includes('多个关键词须同时命中。'))
+})
+
+test('资源管理恢复执行包时把草稿和版本信息交给探索实验，失败时留在资源页提示', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const draft = {
+    experimentName: 'pkg-01-reuse', target: 'skill', component: 'diagnose.routing_hints',
+    scopeRegions: ['diagnose.routing_hints'],
+    scopeInclude: ['skills/diagnose/SKILL.md'],
+    scopeExclude: ['skills/diagnose/references/old.md'],
+    maxSeconds: 3600, targetScore: 0.85,
+  }
+  const version = {
+    baseRev: 'old0123456789abcdef0123456789abcdef01234567',
+    currentRev: 'new9876543210abcdef9876543210abcdef98765432',
+    changed: true,
+  }
+  const calls = []
+  const opened = []
+  const props = {
+    boot: BOOT,
+    preps: [{ id: 'pkg-01', traceName: '历史实验', kind: 'experiment', target: 'skill', status: 'ready' }],
+    validationPackages: [],
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'prep-load') {
+        return {
+          ok: true, draft,
+          package: {
+            id: 'pkg-01', traceName: '历史实验',
+            dir: '.s2-replay/evolve/workspace/prep/pkg-01',
+            task: '执行恢复后的实验', version,
+          },
+          prep: { traceName: '历史实验' },
+        }
+      }
+      return { ok: true }
+    },
+    onOpenExplore: (restoredDraft, restoredPackage) => opened.push([restoredDraft, restoredPackage]),
+  }
+  let tree = await runtime.render(plugin.__test.ResourcesPanel, props, 2)
+  const button = findRuntimeButton(tree, '在探索实验恢复')
+  assert.ok(button)
+  button.props.onClick()
+  tree = await runtime.render(plugin.__test.ResourcesPanel, props, 4)
+  const loads = calls.filter((call) => call.action === 'prep-load')
+  assert.equal(loads.length, 1)
+  assert.equal(loads[0].payload.id, 'pkg-01')
+  assert.equal(opened.length, 1)
+  assert.deepEqual(opened[0][0], draft, '恢复的字段、范围与预算沿用后端返回的草稿')
+  assert.deepEqual(opened[0][1].version, version, '版本信息须随执行包交给探索实验')
+  assert.equal(opened[0][1].id, 'pkg-01')
+
+  const failedRuntime = makeStatefulRuntime()
+  const { plugin: failedPlugin } = loadPlugin({}, failedRuntime.React)
+  let failedOpened = 0
+  const failedProps = Object.assign({}, props, {
+    prep: async () => ({ ok: false, error: { message: '执行包已损坏，无法恢复' } }),
+    onOpenExplore: () => { failedOpened += 1 },
+  })
+  let failedTree = await failedRuntime.render(failedPlugin.__test.ResourcesPanel, failedProps, 2)
+  findRuntimeButton(failedTree, '在探索实验恢复').props.onClick()
+  failedTree = await failedRuntime.render(failedPlugin.__test.ResourcesPanel, failedProps, 4)
+  assert.ok(runtimeText(failedTree).includes('执行包已损坏，无法恢复'))
+  assert.equal(failedOpened, 0, '恢复失败不应切换探索实验')
+})
+
+test('执行包子页搜索重置分页、保留恢复和指令操作', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const preps = Array.from({ length: 12 }, (_, index) => {
+    const number = String(index + 1).padStart(2, '0')
+    return {
+      id: 'pkg-' + number, traceName: 'exec-' + number, kind: 'experiment',
+      target: 'skill', loop: 'gepa', status: 'ready', createdAt: '2026-12-01T01:00:00Z',
+    }
+  })
+  const restored = []
+  const agent = []
+  const props = {
+    preps,
+    onRestore: (id) => restored.push(id),
+    onAgent: (item) => agent.push(item.id),
+  }
+  let tree = await runtime.render(plugin.__test.ExecPackages, props, 3)
+  const search = () => findRuntimeInput(tree, (node) => node.props['aria-label'] === '搜索执行包')
+  const count = () => {
+    let found = null
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.props['data-exec-count']) found = node
+    })
+    return found
+  }
+  assert.ok(search())
+  assert.equal(count().props['data-exec-count'], '12/12')
+  assert.ok(runtimeText(tree).includes('exec-01'))
+  assert.ok(!runtimeText(tree).includes('exec-11'))
+
+  findRuntimeButton(tree, '下一页').props.onClick()
+  tree = await runtime.render(plugin.__test.ExecPackages, props, 3)
+  assert.ok(runtimeText(tree).includes('第 2 / 2 页 · 共 12 条'))
+  assert.ok(runtimeText(tree).includes('exec-11'))
+  assert.ok(!runtimeText(tree).includes('exec-01'))
+
+  setRuntimeValue(search(), 'exec-01 gepa')
+  tree = await runtime.render(plugin.__test.ExecPackages, props, 3)
+  assert.equal(count().props['data-exec-count'], '1/12')
+  assert.ok(runtimeText(tree).includes('exec-01'))
+  assert.ok(!runtimeText(tree).includes('exec-02'))
+  assert.ok(!runtimeText(tree).includes('下一页'))
+  findRuntimeButton(tree, '恢复').props.onClick()
+  findRuntimeButton(tree, '指令').props.onClick()
+  assert.deepEqual(restored, ['pkg-01'])
+  assert.deepEqual(agent, ['pkg-01'])
+
+  setRuntimeValue(search(), '不存在关键词')
+  tree = await runtime.render(plugin.__test.ExecPackages, props, 3)
+  assert.equal(count().props['data-exec-count'], '0/12')
+  assert.ok(runtimeText(tree).includes('没有匹配的执行包；试试其他关键词。'))
+  assert.equal(findRuntimeButton(tree, '恢复'), null)
+  assert.equal(findRuntimeButton(tree, '指令'), null)
+
+  setRuntimeValue(search(), '')
+  tree = await runtime.render(plugin.__test.ExecPackages, props, 3)
+  assert.equal(count().props['data-exec-count'], '12/12')
+  assert.ok(runtimeText(tree).includes('exec-01'))
+  assert.ok(!runtimeText(tree).includes('exec-11'), '清空搜索后回到第一页')
+})
+
+test('版本变化提示写明两份提交、恢复边界与不恢复旧运行状态', () => {
+  const { plugin } = loadPlugin()
+  const notice = plugin.__test.restoreVersionNotice
+  assert.equal(notice(null), '这个执行包没有记录生成时的提交，无法判断版本是否变化。')
+  assert.equal(notice({ baseRev: '', currentRev: 'new9876543210' }),
+    '这个执行包没有记录生成时的提交，无法判断版本是否变化。')
+  assert.equal(notice({ baseRev: 'old0123456789abcdef' }),
+    '执行包基于提交 old012345678…；当前检出没有可核对的 Git 版本。')
+  assert.equal(notice({ baseRev: 'old0123456789abcdef', currentRev: 'old0123456789abcdef' }), '')
+  assert.equal(notice({ baseRev: 'old0123456789abcdef', currentRev: 'old0123456789abcdef', changed: false }), '')
+
+  const changed = notice({
+    baseRev: 'old0123456789abcdef0123456789abcdef01234567',
+    currentRev: 'new9876543210abcdef9876543210abcdef98765432',
+    changed: true,
+  })
+  assert.ok(changed.includes('版本已变化：执行包基于提交 old012345678…；当前检出 new987654321…。'))
+  assert.ok(changed.includes('恢复的是当时保存的字段、文件范围、样本、参数与预算；'))
+  assert.ok(changed.includes('不会恢复旧运行状态或会话。'))
+  assert.ok(changed.includes('重新生成仍以提交 old012345678… 为初始基线。'))
+})
+
+test('探索实验恢复历史执行包时显示版本变化，版本一致不提示', async () => {
+  const draft = {
+    experimentName: '历史实验',
+    target: 'skill', component: 'diagnose.routing_hints',
+    goal: '问题：工程师找不到对应现象',
+    scopeRegions: ['diagnose.routing_hints'],
+    goalScope: ['diagnose.routing_hints'],
+    scopeInclude: ['skills/diagnose/SKILL.md'],
+    scopeExclude: ['skills/diagnose/references/old.md'],
+    override: { params: { population: 7 }, budget: { target_runs: 9 } },
+    maxSeconds: 3600, targetScore: 0.85,
+    runId: 'run-old-123', sessionId: 'sess-old-456',
+  }
+  const version = {
+    baseRev: 'old0123456789abcdef0123456789abcdef01234567',
+    currentRev: 'new9876543210abcdef9876543210abcdef98765432',
+    changed: true,
+  }
+  const exploreProps = {
+    boot: BOOT, preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
+    prep: async (action) => action === 'explore-state'
+      ? { ok: true, seedFiles: [], effective: { ok: true, params: { population: 7 }, budget: { target_runs: 9 } } }
+      : { ok: true },
+    initialDraft: draft,
+    initialPackage: {
+      id: 'prep-old', traceName: '历史实验',
+      dir: '.s2-replay/evolve/workspace/prep/prep-old',
+      task: '执行历史实验', version,
+      runId: 'run-old-123', sessionId: 'sess-old-456',
+    },
+  }
+  function restoreAlerts(tree) {
+    const alerts = []
+    walkRuntime(tree, (node) => {
+      if (node.$$el && node.props['aria-label'] === '版本变化提示') alerts.push(node)
+    })
+    return alerts
+  }
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  let tree = await runtime.render(plugin.__test.ExplorePanel, exploreProps, 6)
+  let alerts = restoreAlerts(tree)
+  assert.equal(alerts.length, 1, '版本变化的恢复执行包应显示提示')
+  assert.equal(alerts[0].props['data-restore-version'], 'changed')
+  let alertText = runtimeText(alerts[0])
+  assert.ok(alertText.includes('版本已变化'))
+  assert.ok(alertText.includes('old012345678') && alertText.includes('new987654321'))
+  assert.ok(alertText.includes('字段、文件范围、样本、参数与预算'))
+  assert.ok(alertText.includes('不会恢复旧运行状态或会话'))
+  assert.ok(runtimeText(tree).includes('已恢复的执行包'))
+  assert.ok(!runtimeText(tree).includes('run-old-123'), '旧运行身份不进入恢复后的页面')
+  assert.ok(!runtimeText(tree).includes('sess-old-456'))
+
+  const sameRuntime = makeStatefulRuntime()
+  const { plugin: samePlugin } = loadPlugin({}, sameRuntime.React)
+  const sameProps = Object.assign({}, exploreProps, {
+    initialPackage: Object.assign({}, exploreProps.initialPackage, {
+      id: 'prep-same',
+      version: { baseRev: version.baseRev, currentRev: version.baseRev, changed: false },
+    }),
+  })
+  tree = await sameRuntime.render(samePlugin.__test.ExplorePanel, sameProps, 6)
+  assert.equal(restoreAlerts(tree).length, 0, '版本一致不显示变化提示')
+  assert.ok(!runtimeText(tree).includes('版本已变化'))
+  assert.ok(runtimeText(tree).includes('已恢复的执行包'))
+
+  const unverifiedRuntime = makeStatefulRuntime()
+  const { plugin: unverifiedPlugin } = loadPlugin({}, unverifiedRuntime.React)
+  const unverifiedProps = Object.assign({}, exploreProps, {
+    initialPackage: Object.assign({}, exploreProps.initialPackage, {
+      id: 'prep-unverified',
+      version: { baseRev: version.baseRev, currentRev: '', changed: true },
+    }),
+  })
+  tree = await unverifiedRuntime.render(unverifiedPlugin.__test.ExplorePanel, unverifiedProps, 6)
+  alerts = restoreAlerts(tree)
+  assert.equal(alerts.length, 1)
+  assert.equal(alerts[0].props['data-restore-version'], 'unverified')
+  assert.ok(runtimeText(alerts[0]).includes('执行包基于提交 old012345678…；当前检出没有可核对的 Git 版本。'))
+})
+
+test('探索实验从执行包子页恢复时显示版本提示，新建与生成入口保持可用', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const draft = {
+    experimentName: '旧包名称', target: 'skill', component: 'diagnose.routing_hints',
+    goal: '问题：工程师找不到对应现象',
+    scopeRegions: ['diagnose.routing_hints'],
+    goalScope: ['diagnose.routing_hints'],
+    scopeInclude: ['skills/diagnose/SKILL.md'],
+    scopeExclude: ['skills/diagnose/references/old.md'],
+    override: { params: { population: 7 }, budget: { target_runs: 9 } },
+    maxSeconds: 3600, targetScore: 0.85,
+  }
+  const version = {
+    baseRev: 'old0123456789abcdef0123456789abcdef01234567',
+    currentRev: 'new9876543210abcdef9876543210abcdef98765432',
+    changed: true,
+  }
+  const calls = []
+  const props = {
+    boot: BOOT, source: {}, list: { searches: [] },
+    preps: [{ id: 'prep-old', traceName: '历史实验', kind: 'experiment', target: 'skill', loop: 'gepa', status: 'ready' }],
+    prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'explore-state') {
+        return { ok: true, seedFiles: [], effective: { ok: true, params: { population: 7 }, budget: { target_runs: 9 } } }
+      }
+      if (action === 'prep-load') {
+        return {
+          ok: true, draft,
+          package: {
+            id: 'prep-old', traceName: '历史实验',
+            dir: '.s2-replay/evolve/workspace/prep/prep-old',
+            task: '执行历史实验', version,
+          },
+          prep: { traceName: '历史实验' },
+        }
+      }
+      return { ok: true }
+    },
+  }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 5)
+  assert.ok(runtimeText(tree).includes('实验设置'))
+  findRuntimeButton(tree, '执行包 1').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 5)
+  assert.ok(runtimeText(tree).includes('本地执行包'))
+  const restoreButton = findRuntimeButton(tree, '恢复')
+  assert.ok(restoreButton)
+  restoreButton.props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 6)
+  const text = runtimeText(tree)
+  assert.ok(text.includes('已恢复的执行包'))
+  let alert = null
+  walkRuntime(tree, (node) => {
+    if (node.$$el && node.props['aria-label'] === '版本变化提示') alert = node
+  })
+  assert.ok(alert, '从执行包子页恢复也要显示版本提示')
+  assert.equal(alert.props['data-restore-version'], 'changed')
+  assert.ok(runtimeText(alert).includes('版本已变化'))
+  assert.ok(text.includes('开始实验'))
+  assert.ok(findRuntimeButton(tree, '开始实验'), '恢复后仍可从当前草稿开始新实验')
+  assert.ok(findRuntimeButton(tree, '生成执行包'))
+  assert.ok(findRuntimeButton(tree, '执行包 1'), '执行包入口仍可回到列表')
+})
