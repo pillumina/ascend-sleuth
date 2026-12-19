@@ -3033,6 +3033,31 @@ window.__ModuleLoader__.load({
           return item !== id
         }))
       }
+      function detachAttribution() {
+        if (busy) return
+        clearDraftError()
+        setGenerated(null)
+        setLaunchIssue(null)
+        setChangeNotice(null)
+        setNotice('已解除归因绑定，当前对象、范围、优化目标和初始版本已保留；之后生成的执行包不再关联这条归因。已有执行包仍在执行包列表中，不会被改写。')
+        setDraft(function (current) {
+          const next = Object.assign({}, current)
+          delete next.attribution
+          return next
+        })
+      }
+      function startBlankExperiment() {
+        if (busy) return
+        clearDraftError()
+        setDraft(applyRecommendedDraft(boot, defaultDraft(boot)))
+        setSeedFile('')
+        setBudgetUnit('minutes')
+        setRunMode('assisted')
+        setGenerated(null)
+        setLaunchIssue(null)
+        setChangeNotice(null)
+        setNotice('已新建空白实验：恢复默认对象、全部可改方面和推荐样本，未关联归因建议。')
+      }
       const budgetParts = []
       const budgetUnitFactor = budgetUnit === 'hours' ? 3600 : 60
       const maxSecondsValue = draft.maxSeconds === undefined || draft.maxSeconds === null
@@ -3115,17 +3140,36 @@ window.__ModuleLoader__.load({
               h(AlgorithmGuide, { boot: boot, currentLoop: draft.loop }),
               h('div', { className: 'rsi-grid' },
               h('div', null,
-                attribution ? h('div', { className: 'rsi-banner' },
+                attribution ? h('div', { className: 'rsi-banner', role: 'region', 'aria-label': '归因建议与继承范围' },
                   h('div', null,
                     h('strong', null, '来自归因建议'),
                     h('div', { className: 'rsi-meta' },
                       '归因 ' + shortId(attribution.id, 16)
                       + ' · 快照 ' + shortId(attribution.snapshotId, 12)
                       + ' · 来源 ' + dash(attribution.sourceId)),
+                    h('p', { className: 'rsi-text' },
+                      '继承范围：优化对象「' + targetLabel(draft.target) + '」；可改方面：'
+                      + (selectedRegions.map(function (id) {
+                        return regionPublic(regionById[id] || { id: id }).label
+                      }).join('、') || '未记录')
+                      + '（共 ' + String(selectedRegions.length) + ' 个可改方面）。'),
                     h('p', { className: 'rsi-hint' },
-                      '目标与修改范围已按建议定位；Trace 只作归因证据，不会自动加入评估样本。请确认样本与预算；搜索得分不能替代独立验证。'),
+                      '为让本次实验及其后续验证仍对应这条归因建议，优化对象、可改方面和额外包含/排除路径已锁定。实验名称、优化目标、算法、配方、样本、预算和初始版本仍可修改。'),
+                    h('p', { className: 'rsi-hint' },
+                      'Trace 只作归因证据，不会自动加入评估样本。请确认样本与预算；搜索得分不能替代独立验证。'),
                     attributionSeedHint
-                      ? h('p', { className: 'rsi-hint', role: 'alert' }, attributionSeedHint) : null)) : null,
+                      ? h('p', { className: 'rsi-hint', role: 'alert' }, attributionSeedHint) : null,
+                    h('p', { className: 'rsi-hint' },
+                      '要修改锁定范围，可以解除绑定并保留当前设置，作为独立实验继续；也可以新建空白实验，从默认范围和推荐样本开始。两者都只影响当前表单，不会改写已保存的归因、执行包或运行记录。'),
+                    h('div', { className: 'rsi-row' },
+                      h('button', {
+                        className: 'rsi-btn rsi-btn-sm', type: 'button', disabled: busy,
+                        onClick: detachAttribution,
+                      }, '解除绑定，保留当前设置'),
+                      h('button', {
+                        className: 'rsi-btn rsi-btn-sm', type: 'button', disabled: busy,
+                        onClick: startBlankExperiment,
+                      }, '新建空白实验')))) : null,
                 h('div', { className: 'rsi-card' },
                   h('h3', { className: 'rsi-h3' }, '实验设置'),
                   h('h4', { className: 'rsi-h4' }, '01 优化目标'),

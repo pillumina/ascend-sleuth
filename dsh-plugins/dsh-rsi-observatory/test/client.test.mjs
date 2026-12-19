@@ -2274,6 +2274,123 @@ test('归因建议带入来源、目标和初始版本，不把 Trace 当评估�
   assert.equal(generateCall.payload.draft.target, 'skill')
   assert.equal(generateCall.payload.draft.component, 'diagnose.routing_hints')
   assert.equal(generateCall.payload.draft.seed.text, '初始版本正文')
+
+  assert.ok(runtimeText(generated).includes('执行包已生成'))
+  findRuntimeButton(generated, '解除绑定，保留当前设置').props.onClick()
+  const detached = await runtime.render(loaded.plugin.__test.ExplorePanel, exploreProps, 4)
+  assert.ok(!runtimeText(detached).includes('来自归因建议'))
+  assert.equal(findRuntimeInput(detached, (node) => node.props['aria-label'] === '优化对象')
+    .props.disabled, false)
+  assert.equal(findRuntimeInput(detached,
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序').props.disabled, false)
+  assert.equal(findRuntimeInput(detached,
+    (node) => node.props['aria-label'] === '选择资产类别 诊断技能').props.disabled, false)
+  assert.equal(findRuntimeInput(detached,
+    (node) => node.props['aria-label'] === '额外指定文件或目录').props.disabled, false)
+  assert.equal(findRuntimeInput(detached,
+    (node) => node.props['aria-label'] === '排除文件或目录').props.disabled, false)
+  assert.ok(findRuntimeInput(detached, (node) => node.type === 'textarea'
+    && String(node.props.value || '').includes('问题：工程师找不到对应现象')))
+  assert.equal(findRuntimeInput(detached, (node) => node.props['aria-label'] === '初始版本').props.value,
+    '初始版本正文')
+  assert.ok(runtimeText(detached).includes('已解除归因绑定'))
+  assert.ok(runtimeText(detached).includes('当前对象、范围、优化目标和初始版本已保留'))
+  assert.ok(!runtimeText(detached).includes('执行包已生成'))
+  assert.equal(findRuntimeButton(detached, '生成执行包').props.disabled, false)
+  findRuntimeButton(detached, '生成执行包').props.onClick()
+  await runtime.render(loaded.plugin.__test.ExplorePanel, exploreProps, 4)
+  const regenerated = calls.filter((call) => call.action === 'generate').slice(-1)[0]
+  assert.equal(regenerated.payload.draft.attribution, undefined)
+  assert.equal(regenerated.payload.draft.target, 'skill')
+  assert.equal(regenerated.payload.draft.component, 'diagnose.routing_hints')
+  assert.equal(regenerated.payload.draft.seed.text, '初始版本正文')
+})
+
+test('归因草稿说明锁定原因，可以新建空白实验恢复独立默认设置', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const draft = {
+    attribution: { id: 'A-1', snapshotId: 'snap-1', sourceId: 'source-1' },
+    experimentName: '路由提示实验',
+    target: 'skill', component: 'diagnose.routing_hints',
+    goal: '问题：工程师找不到对应现象',
+    scopeInclude: ['skills/diagnose/SKILL.md'],
+    scopeExclude: ['skills/diagnose/references/old.md'],
+    seed: { kind: 'file', path: 'skills/diagnose/SKILL.md', text: '初始版本正文' },
+    override: { params: { population: 7 }, budget: { target_runs: 9 }, seed: 0 },
+    maxSeconds: 120, targetScore: '0.9',
+  }
+  const calls = []
+  const exploreProps = {
+    boot: BOOT, prep: async (action, payload) => {
+      calls.push({ action, payload })
+      if (action === 'explore-state') {
+        return {
+          ok: true,
+          seedFiles: [{ path: 'skills/diagnose/SKILL.md', bytes: 20, allowed: true, why: '' }],
+          effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } },
+        }
+      }
+      return { ok: true }
+    },
+    preps: [], list: { searches: [] },
+    source: { root: '/repo', base: '/repo/.s2-replay/evolve' },
+    initialDraft: draft,
+  }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, exploreProps, 6)
+  const attributedText = runtimeText(tree)
+  assert.ok(attributedText.includes('继承范围：优化对象「诊断说明与流程」；可改方面：路由与追问顺序（共 1 个可改方面）。'))
+  assert.ok(attributedText.includes('为让本次实验及其后续验证仍对应这条归因建议'))
+  assert.ok(attributedText.includes('额外包含/排除路径已锁定'))
+  assert.ok(attributedText.includes('算法、配方、样本、预算和初始版本仍可修改'))
+  assert.ok(attributedText.includes('作为独立实验继续'))
+  assert.ok(attributedText.includes('从默认范围和推荐样本开始'))
+  assert.ok(attributedText.includes('不会改写已保存的归因、执行包或运行记录'))
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '额外指定文件或目录')
+    .props.disabled, true)
+  assert.equal(findRuntimeButton(tree, '解除绑定，保留当前设置').props.disabled, false)
+  assert.equal(findRuntimeButton(tree, '新建空白实验').props.disabled, false)
+  assert.ok(attributedText.includes('评估 9 次'))
+  assert.ok(attributedText.includes('目标分数 0.9'))
+
+  findRuntimeButton(tree, '新建空白实验').props.onClick()
+  tree = await runtime.render(plugin.__test.ExplorePanel, exploreProps, 6)
+  const blankText = runtimeText(tree)
+  assert.ok(!blankText.includes('来自归因建议'))
+  assert.ok(!blankText.includes('继承范围：'))
+  assert.ok(!blankText.includes('额外包含/排除路径已锁定'))
+  assert.ok(blankText.includes('已新建空白实验'))
+  assert.ok(blankText.includes('恢复默认对象、全部可改方面和推荐样本'))
+  assert.equal(blankText.includes('执行包已生成'), false)
+  assert.ok(blankText.includes('已选 2 个可改方面'))
+  assert.ok(blankText.includes('评估 4 次'))
+  assert.ok(blankText.includes('目标分数未设置'))
+  const target = findRuntimeInput(tree, (node) => node.props['aria-label'] === '优化对象')
+  assert.equal(target.props.disabled, false)
+  assert.equal(target.props.value, 'skill')
+  const routing = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 路由与追问顺序')
+  const knowledge = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择修改范围 知识检索策略')
+  assert.equal(routing.props.checked, true)
+  assert.equal(routing.props.disabled, false)
+  assert.equal(knowledge.props.checked, true)
+  assert.equal(knowledge.props.disabled, false)
+  const category = findRuntimeInput(tree,
+    (node) => node.props['aria-label'] === '选择资产类别 诊断技能')
+  assert.equal(category.props.checked, true)
+  assert.equal(category.props.disabled, false)
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '额外指定文件或目录')
+    .props.value, '')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '排除文件或目录')
+    .props.value, '')
+  assert.equal(findRuntimeInput(tree, (node) => node.props.placeholder
+    && node.props.placeholder.includes('可留空')).props.value, '')
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'textarea'
+    && node.props.className === 'rsi-textarea').props.value, '')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '初始版本').props.value, '')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL').props.checked, true)
+  assert.ok(!calls.some((call) => call.action === 'generate'))
 })
 
 test('Trace 选择每页 5 条，翻页保留勾选并提交全部已选', async () => {
