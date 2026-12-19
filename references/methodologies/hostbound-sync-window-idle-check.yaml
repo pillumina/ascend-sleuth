@@ -1,0 +1,47 @@
+id: hostbound-sync-window-idle-check
+type: methodology
+title: Host Bound 同步断点判读：先量同步窗口内设备是否空闲，不以 aclrtSynchronizeStream 调用次数判定
+summary: 判 Host Bound 时，同步接口（aclrtSynchronizeStream 等）调用次数多不等于同步造成空转；要单独量同步窗口内设备是否空闲，只有空转发生在同步窗口内才归因同步断点。
+
+sources:
+  - type: engineer-input
+    engineer: "本仓维护者（从诊断会话沉淀 Host Bound 判读经验）"
+    document: "2026-11-19 veomni A5-950 训练性能诊断会话沉淀候选：同步接口次数多不等于同步造成空转，必须单独量同步窗口内设备是否空闲"
+    input_session: "2026-11-19 veomni A5-950 训练性能诊断会话"
+    confirmed_at: 2026-12-19
+
+applies_to:
+  platforms: [cross]
+  categories: [performance]
+
+related_references: [profiler-host-bound-triage, hostbound-evidence-gate, performance-delimiting-and-comparison]
+
+status: active
+last_verified: 2026-12-19
+
+content:
+  evidence: >-
+    诊断会话 2026-11-19-run3-np-eager 的沉淀候选原文："判 Host Bound 时「同步接口次数多」不等于「同步造成空转」：必须单独量同步窗口内设备是否空闲。本次 509 次 aclrtSynchronizeStream 有 99.6% 落在设备忙碌期，真正的空转在同步结束后的重填空档（中位 0.90 ms、累计 480 ms）"。
+    同会话证据："trace step5 procedure_follow：同步窗口空闲 7.5 ms / 1727.2 ms，总空闲 1197.2 ms"。单次诊断会话数据，未逐字核对外部文档。
+  flow:
+    - step: 1
+      name: 圈出同步接口的调用窗口
+      action: >-
+        从 profiling 或 Host 调用记录里找出 aclrtSynchronizeStream 等同步接口的起止时间窗口，统计调用次数与总窗口时长。
+        调用次数多只说明同步调用频繁，不能直接当成设备空转的时间。
+      check: "同步接口调用次数、每个调用窗口的起止时间与窗口总时长"
+      when_to_use: 看到 aclrtSynchronizeStream / aten::item / .cpu() 等同步断点调用频繁，准备判断它是否造成设备空耗时
+    - step: 2
+      name: 在同步窗口内叠加设备时间线量空闲
+      action: >-
+        把设备任务时间线叠到同步窗口上，分别算同步窗口内的设备空闲时长或占比，以及窗口外的设备空转。
+        同步窗口内设备仍在忙，就不成立同步造成空转，不能拿同步调用次数或窗口时长当证据。
+      check: "同步窗口内设备空闲时长或占比；同步窗口外是否存在设备空转"
+      when_to_use: 已圈出同步窗口，准备判定同步断点是否造成设备空转时
+    - step: 3
+      name: 按空转实际位置决定归因
+      action: >-
+        只有同步窗口内设备确实空闲，才把空转归因到同步断点。
+        如果窗口内设备大部分在忙、空转落在同步结束后的重填空档，应把归因指向重填空档对应的调度或下发问题，不把同步调用次数写成根因。
+      check: "空转发生的位置是同步窗口内还是同步结束后的重填空档；结论与空转位置一致"
+      when_to_use: 量完同步窗口内外的设备空闲之后
