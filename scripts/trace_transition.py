@@ -7,8 +7,11 @@
 transition 事件；面板、skill、终端都调它。
 
 **它不做什么**：不判断「该不该收尾」（那是人的动作）；不改 `trace[]` 事件流；不改
-`feedback` 之外的任何轴（`--field outcome` 排 PR2）。`--field candidate` 只改
+`feedback` 之外的任何轴。`--field candidate` 只改
 `sediment_candidates` 里一条 reference 候选的 status/ref_id，不改 case 候选。
+**回报轴只有 `--field report` 一个入口**（现场回报写 `feedback.outcome` 与 `reports` 记录）：
+早先还有一个 `--field outcome` 占位参数，报「PR2 才实现」——而 `--field report` 已经能做同一件事，
+两个入口并存会让调用方以为回报没写入口。
 
 用法：
 
@@ -1162,7 +1165,7 @@ def main(argv=None) -> int:
     ap.add_argument("--correct-ending", action="store_true")
     ap.add_argument("--backfill-ending", action="store_true")
     ap.add_argument("--field", default=None,
-                    choices=["sedimented", "outcome", "report", "review", "content", "candidate"])
+                    choices=["sedimented", "report", "review", "content", "candidate"])
     ap.add_argument("--content-file", default=None,
                     help="--field content 的输入文件：JSON，含 set / kind / reason / evidence；"
                          "内容不落命令行，省得中文与引号过 shell")
@@ -1256,9 +1259,6 @@ def main(argv=None) -> int:
             args.revert_candidate = True
 
     root = Path(args.root) if args.root else Path(__file__).resolve().parents[1]
-    if args.field == "outcome":
-        print("PR2 才实现回报轴写入口；本 PR 只开放 --field sedimented", file=sys.stderr)
-        return CODE_EXIT["E_SCHEMA"]
     try:
         traces = Path(args.traces) if args.traces else resolve_traces(root)
         result = apply_transition(root, traces, args.session_id, args)

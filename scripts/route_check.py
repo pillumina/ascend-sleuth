@@ -16,6 +16,7 @@
 #   python3 scripts/route_check.py <case 文件>      # 报告：期望性质 / 首个命中 / 全部命中 / 跨性质重复词
 #   python3 scripts/route_check.py --wide-words     # 全库体检：同一正则出现在多个性质的清单
 #   python3 scripts/route_check.py --show-workload-types     # 打印负载类型层（合法负载类型 + 每种负载类型的目录面与检索顺序）
+#   python3 scripts/route_check.py --framework <名字> [--side training|inference]   # 框架名 → 检索面
 #
 # 退出码：0 期望性质与首个命中一致（或本条不参与路由，如 common/）；1 不一致、
 # 或路由表里有不可编译的正则（那时"没命中"不可信）；2 用法/读取错误。
@@ -28,12 +29,13 @@ from typing import Optional
 
 import yaml
 
-from _entry import workload_and_nature
+from _entry import framework_hits, workload_and_nature
 from _cli import main_entry
 
 REPO = Path(__file__).resolve().parents[1]
 TRIAGE = REPO / "triage-tree.yaml"
 SIDE_PLACEHOLDER = "<side>/"  # 聚合里的字面记号（取值为 training / inference），别改名
+FRAMEWORK_PLACEHOLDER = "<detected_framework>"  # 检索面里的框架槽位；它的值不按名字拼目录
 
 
 def load_tree(root: Path):
@@ -59,7 +61,7 @@ def case_text(case: dict) -> str:
     return " ".join(parts)
 
 
-def effective_branches(branches: list, workload_type: Optional[str], framework: Optional[str] = None,
+def effective_branches(branches: list, workload_type: Optional[str], framework_ns: Optional[dict] = None,
                        workload_types: Optional[list] = None):
     """给定负载类型，返回**实际参与判定**的性质分支（`<side>/`（记号）按该负载类型展开成具体目录）。
 
@@ -71,6 +73,13 @@ def effective_branches(branches: list, workload_type: Optional[str], framework: 
     `workload_types:` 现取，不在这里写死几个——将来加第三个负载类型时，忘改这里会让负载类型未知的诊断
     静默漏查新负载类型（没命中与漏查在输出上同形）。**聚合没给 `workload_types:` 时不猜**：宁可报错，
     也不退回一对写死的负载类型——那正是删掉 `branches:` 别名时不要的那种"读不到就悄悄用旧口径"。
+
+    `framework_ns` 是**反查到的命名空间**，按负载类型侧分桶（{"inference": [...], "training": [...]}）。
+    它替代了早先"把框架名拼进目录名"的做法：库外框架名与上游框架名（`vllm-omni`）拼出来的目录不存在，
+    检索面会静默缩到 `common/`。反查口径见 `_entry.framework_hits`（按 case 自己声明的
+    `compat.framework` 找它落在哪些目录）。桶里的空列表表示"这一侧没有 case 声明该框架" →
+    该侧不搜框架面，只留 `common/`；`framework_ns` 整个是 None 表示没人解析过 → 保留占位符原样
+    （占位符可见 = 没解析，不静默换成一个错的目录）。
     """
     side_ids = [str(s.get("id")) for s in (workload_types or []) if isinstance(s, dict) and s.get("id")]
     if not side_ids:
@@ -78,16 +87,22 @@ def effective_branches(branches: list, workload_type: Optional[str], framework: 
                          "（重跑 `python3 scripts/build_triage_tree.py`）")
     out = []
     for b in branches:
-        ns = []
+        entries = []   # (目录面, 该面所属的负载类型侧)；侧要跟着目录面走，反查结果才分得开
         for raw in b.get("search_namespaces") or []:
             if SIDE_PLACEHOLDER not in raw:
-                ns.append(raw)
+                entries.append((raw, ""))
             elif workload_type:
-                ns.append(raw.replace(SIDE_PLACEHOLDER, f"{workload_type}/"))
+                entries.append((raw.replace(SIDE_PLACEHOLDER, f"{workload_type}/"), workload_type))
             else:
-                ns += [raw.replace(SIDE_PLACEHOLDER, f"{s}/") for s in side_ids]
-        if framework:
-            ns = [n.replace("<detected_framework>", framework) for n in ns]
+                for s in side_ids:
+                    entries.append((raw.replace(SIDE_PLACEHOLDER, f"{s}/"), s))
+        ns = []
+        for raw, side in entries:
+            if FRAMEWORK_PLACEHOLDER in raw:
+                if framework_ns is not None and side in framework_ns:
+                    ns.extend(framework_ns[side])   # 空列表 = 这一侧没有声明该框架的 case
+                    continue
+            ns.append(raw)
         seen, uniq = set(), []
         for n in ns:
             if n not in seen:
@@ -156,10 +171,115 @@ def wide_words(branches: list):
     return [(pat, ids) for pat, ids in sorted(where.items()) if len(set(ids)) > 1]
 
 
+def resolve_framework_ns(root: Path, framework: str, sides: list) -> dict:
+    """框架名 → 各负载类型侧的检索面：``{侧: [命名空间/]}``。
+
+    反查口径是 case 自己声明的 ``compat.framework``（见 `_entry.framework_hits`）。
+    某一侧没有 case 声明该框架 → 该侧是空列表（这一侧只查 `common/`）。
+    """
+    out = {}
+    for s in sides:
+        # common/ 不进框架面：它在 search_namespaces 里是常驻项，两边都必拉
+        out[s] = [ns + "/" for ns, _ids in framework_hits(root, framework, side=s)
+                  if ns != "common"]
+    return out
+
+
+def directory_fallback(root: Path, framework: str, side: str) -> tuple:
+    """同名目录兜底：``<side>/<框架>/`` 里有 case，却没有一条声明这个框架名。
+
+    这说明 compat 声明与目录名不一致（写错了框架名或没写）——目录按名字仍能查到那批 case，
+    但这层不一致要报出来：它会让按声明反查的检索面丢掉这个目录。目录存在而里面没有 case
+    （空目录）也算一种——那不是声明不一致，是这个框架名还没有 case 落进来。
+    """
+    d = Path(root) / "knowledge" / side / framework
+    if not d.is_dir():
+        return "", 0, False
+    n = len([f for f in d.rglob("*.yaml") if f.name != "_index.yaml"])
+    return f"{side}/{framework}", n, True
+
+
+def framework_view(framework: str, side: str, root: Path, branches: list, workload_types: list) -> int:
+    """打印框架名对应的检索面：反查声明它的 case 落在哪些命名空间。
+
+    为什么不给一张"框架名 → 目录"的手维护别名表：别名表只能表达"归到哪"，
+    表达不了"根因在哪个仓"，而且会把一次判断固化成机器表。反查口径是 case 自己声明的
+    `compat.framework`——库外框架名、上游框架名与下游变体都是自然结果，不需要表。
+
+    退出码 0：查到了、或者确认库外框架，都是答案。读不到路由表返回 1。
+    """
+    all_sides = [str(w.get("id")) for w in workload_types if isinstance(w, dict) and w.get("id")]
+    if not all_sides:
+        print("路由表里没有 `workload_types:`——负载类型层未落地（重跑 `python3 scripts/build_triage_tree.py`）")
+        return 1
+    sides = [side] if side else all_sides
+    scope = f"负载类型 {side}" if side else "负载类型未知：训练与推理都查"
+    print(f"框架名 {framework}（{scope}）")
+    # 两侧都查：带 --side 时也要看得见「这个框架名在另一侧有 case」——那不是库外框架，
+    # 而是这一侧不是它。
+    hits_by_side = {s: framework_hits(root, framework, side=s) for s in all_sides}
+    resolved = resolve_framework_ns(root, framework, sides)
+    side_hits_by_side = {s: [(ns, ids) for ns, ids in hits_by_side[s] if ns != "common"]
+                         for s in all_sides}
+    common_ids = []
+    for s in all_sides:
+        for ns, ids in hits_by_side[s]:
+            if ns == "common":
+                common_ids += ids
+    for s in sides:
+        side_hits = side_hits_by_side[s]
+        if not side_hits:
+            fb_ns, fb_n, fb_exists = directory_fallback(root, framework, s)
+            elsewhere = [(o, ns, len(ids)) for o in all_sides if o != s
+                         for ns, ids in side_hits_by_side[o]]
+            if elsewhere:
+                where = "；".join(f"{o} 侧 {ns}/（{n} 条）" for o, ns, n in elsewhere)
+                print(f"  {s} 侧：没有 case 声明它——它在 {where}，这一侧不是它")
+            elif fb_n == 0 and fb_exists:
+                print(f"  {s} 侧：没有 case 声明它；同名目录 {fb_ns}/ 存在但里面没有 case（空目录）")
+            elif fb_n:
+                # 目录里有 case 却没一条声明这个框架名：compat 声明与目录名不一致。
+                # 目录按名字仍能查到那批 case，所以兜底走它，但把不一致报出来。
+                resolved[s] = [fb_ns + "/"]
+                print(f"  {s} 侧：没有 case 声明它；同名目录 {fb_ns}/ 里有 {fb_n} 条"
+                      f"（compat 声明与目录名不一致，按目录走，并记一笔这处不一致）")
+            else:
+                print(f"  {s} 侧：没有 case 声明它（库外框架，或上游框架名没登记）")
+        for ns, ids in side_hits:
+            shown = ", ".join(ids[:5]) + (" …" if len(ids) > 5 else "")
+            print(f"  {s} 侧：{ns}/（{len(ids)} 条 case 声明了它：{shown}）")
+        if len(side_hits) > 1:
+            print(f"  {s} 侧：这个名字落在 {len(side_hits)} 个命名空间——它是基础组件名"
+                  f"（CANN、torch-npu 这类），不是框架名；框架名只落一个目录")
+    common_unique = list(dict.fromkeys(common_ids))
+    if common_unique:
+        print(f"  common/：{len(common_unique)} 条 case 声明了它"
+              f"（common/ 必拉，不另算框架面）")
+    both = [s for s in all_sides if side_hits_by_side.get(s)]
+    if len(both) > 1:
+        print("  两侧都有 case 声明它 → 负载类型不能由这个框架名定"
+              "（workload_type_source 的 framework 一档不成立），改由材料或问话定")
+    cand = effective_branches(branches, side or None, framework_ns=resolved, workload_types=workload_types)
+    face = []
+    for b in cand:
+        for n in b.get("search_namespaces") or []:
+            if n not in face:
+                face.append(n)
+    print("检索面：" + ", ".join(face))
+    if len(face) > 3:
+        print(f"  ⚠ 检索面 {len(face)} 个命名空间，超过「最多加载 3 个」——"
+              f"这通常说明它是基础组件名，换用材料里的真实框架名")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="提交前自查：这条 case 会归到哪个性质分支")
     ap.add_argument("case_file", nargs="?", help="case 文件路径（knowledge/**/*.yaml）")
     ap.add_argument("--wide-words", action="store_true", help="只列跨性质重复的正则（全库体检）")
+    ap.add_argument("--framework", default=None,
+                    help="打印该框架名对应的检索面（按 case 声明的 compat.framework 反查命名空间）")
+    ap.add_argument("--side", default="", choices=["training", "inference"],
+                    help="--framework 的负载类型侧限定（不给则训练与推理都查）")
     ap.add_argument("--show-workload-types", action="store_true", help="打印负载类型层（合法负载类型 + 每种负载类型的目录面与检索顺序）")
     ap.add_argument("--root", type=Path, default=REPO)
     args = ap.parse_args()
@@ -189,8 +309,11 @@ def main() -> int:
             print(f"  {pat!r:<44} → {', '.join(ids)}")
         return 0
 
+    if args.framework:
+        return framework_view(args.framework, args.side, root, branches, workload_types)
+
     if not args.case_file:
-        ap.error("给一个 case 文件路径，或用 --wide-words / --show-workload-types")
+        ap.error("给一个 case 文件路径，或用 --wide-words / --show-workload-types / --framework <名字>")
 
     path = Path(args.case_file)
     if not path.is_absolute():

@@ -305,12 +305,16 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
        - 正文同时引两个框架的物 → 按 `source_ref.repo` 判，没有就用 `upstream.repo`，两者都没有交 owner
        - 判不了 → 留在 inbox 标 `needs-human-review` 交 owner
        - 只管新 case 放哪，既有 case 不因此搬迁
-       - 框架名指 `knowledge/` 下的目录名，不照抄 `compat` 的取值（那里还有 CANN、`torch-npu` 这类基础组件）
-       - 框架名对不上目录时，先看是不是某个目录的上游框架或下游变体（`vllm`、`vllm-omni` 都归 `vllm-ascend`）；对不上才按库外框架新建，不设条数门槛
+       - 落位用的框架名指 `knowledge/` 下的目录名，不照抄 `compat` 的取值（那里还有 CANN、`torch-npu` 这类基础组件）；`compat.framework` 记的是**归属**（根因在哪个仓），可以与目录名不同
+       - 框架名对不上目录时，**归属按根因在哪个仓判**（`source_ref.repo`，没有就用 `upstream.repo`），
+         落位按检索面判（这条 case 该跟哪批 case 一起被查到）：同一个框架名出现在两类 case 里是常事——
+         根因在 `vllm-omni` 的上游适配缺失（`compat.framework` 写 `vllm-omni`）与根因在 `vllm-ascend`、
+         只是发生在 vllm-omni 场景的 patch 副作用，落位与归属各不相同，不按名字像不像判；
+         库内目录能覆盖这条 case 的检索面就落那里，确实没有才按库外框架新建，不设条数门槛
        - 目录按 `knowledge/<负载类型>/<框架>/<性质>/` 建；缺性质层时 `route_check.py` 报 exit 2（`inference/sglang/` 是存量）
        - 新建目录按高风险变更走双签；双组路径还没覆盖 `knowledge/<负载类型>/` 时靠 `kb/high-risk` 标签
        - 同一轮补齐 README 目录树与 `NS_LABEL` 中文名
-       - 路由不用改，占位符就是 `<detected_framework>`；平台差异写 case 的 `platforms` 字段，不开平台目录
+       - 路由不用改：框架名那一格按 case 声明的 `compat.framework` 反查（`route_check.py --framework`），新建目录的 case 声明了它自己那个框架就被查得到；平台差异写 case 的 `platforms` 字段，不开平台目录
      - **升格条件（按来源分，不是一刀切）**：跑 `python3 scripts/verify_case_draft.py --gate <草稿路径>`。
        - **外部来源（issue-ingest / reference-ingest 管道、无 `source_session`）→ 跳过结单要求**。这类 case 的「结单」是维护者结论 / fix PR 已经替它确认过的（其 `verification` 档位即证明），现场没有 session 可结单；对它们要求现场结单等于把知识注入的主通道堵死。
        - **自诊断来源（带 `source_session`）→ 默认须结单**（两轴，与 `trace-status.yaml` 一致）：**命中单**看来源 trace 的 `feedback.outcome: resolved`（fix 被应用且问题消失）；**无命中单**没有 case 可归属，看来源 trace 的 `status: resolved`。没结单的不必进知识库，留在本地即可。

@@ -92,9 +92,12 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    [3] common/                   （跨框架，或不确定）
    ```
    - 选项只从**库内已有目录**和 `common/` 里出
-   - 框架名与库内目录名不一致时，先看是不是某个目录的上游框架或下游变体（如 `vllm`、`vllm-omni` 都归 `vllm-ascend`）→ 用那个目录，不按字面判成库外框架
-   - 对不上任何目录（库外框架）→ 选 `common/`
-   - 草稿头记 `# 建议命名空间：<负载类型>/<框架>/<性质>/`；库外框架记它该去的路径，查索引仍用 `common/`
+   - 框架名与库内目录名不一致时，**归属按根因在哪个仓判**（`source_ref.repo`，没有就用 `upstream.repo`），
+     落位按检索面判（这条 case 该跟哪批 case 一起被查到）：根因在 `vllm-omni` 的写 `compat.framework: vllm-omni`，
+     根因在 `vllm-ascend`、只是发生在 vllm-omni 场景的写 `vllm-ascend`——同一个框架名出现在两类 case 里是常事，
+     不按名字像不像判成库外框架
+   - 库里没有装着这个框架的 case 的目录（库外框架）→ 选 `common/`
+   - 草稿头记 `# 建议命名空间：<负载类型>/<框架>/<性质>/`；库外框架记它该去的路径（升格进库内目录后，诊断侧按 `compat.framework` 声明的框架名反查得到它），框架名反查不到时查索引仍用 `common/`
    - 主证据在设备面（`npu-smi` 健康/ECC/板卡、BMC/OS 设备日志、链路计数器）的问题走条目草案；框架栈里报设备错误码的仍落软件 case，用 `related_entries` 链接条目
    - 根因在设备面、库里也有签名与样本齐的条目时，case 写 `related_entries: [<条目 id>]`
    - 根因在设备面、本次证据有设备面签名与真实样本、库里没有可指条目时，按域包的条目契约产条目草案（case 与条目同一 PR）
