@@ -1,0 +1,1068 @@
+{
+  "checkedAt": "2026-12-19T09:56:29.431Z",
+  "stage": "e09-before",
+  "url": "http://127.0.0.1:8781/",
+  "viewport": "1440x1000",
+  "environment": "修复前：隔离 clone ux-e09（aeccf519），dev 宿主 8781 加载 worktree 的 host/client；不修改 clone/.s2-replay 中既有文件之外的内容。实际 DOM 填写/点击，用 Playwright 路由透传真实请求后把响应替换成失败，模拟响应丢失或阶段失败。未连接真实 DSH 会话、模型或 Agent。",
+  "observed": {
+    "failGenerate": {
+      "name": "e09-before-generate-20261219095608",
+      "before": [],
+      "injected": true,
+      "requestSeen": true,
+      "realBeforeReplace": {
+        "type": "server-response",
+        "rpcId": "1797674175035",
+        "result": {
+          "ok": true,
+          "value": {
+            "ok": true,
+            "schema": "rsi-prep-v1",
+            "id": "e09-before-generate-20261219095608",
+            "traceName": "e09-before-generate-20261219095608",
+            "dir": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608",
+            "absolute": "D:\\Record\\ux-e09\\.s2-replay\\evolve\\workspace\\prep\\e09-before-generate-20261219095608",
+            "files": {
+              "experiment": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/experiment.yaml",
+              "seed": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/seed.txt",
+              "seedFiles": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/seed-files.json",
+              "policy": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/policy.yaml",
+              "effective": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/effective-config.json",
+              "protocol": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/protocol.md",
+              "task": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/AGENT-TASK.md",
+              "manifest": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/manifest.json"
+            },
+            "spec": {
+              "id": "e09-before-generate-20261219095608",
+              "target": "skill",
+              "component": "diagnose.routing_hints",
+              "composition": "parallel",
+              "primary_arm": "gepa",
+              "eval_role": "eval",
+              "seed_text": "---\nname: diagnose\ndescription: >\n  昇腾训练/推理问题（中断 / 精度 / 性能）要定位根因时用：按知识库 case 匹配给修复建议\n  （高危只提示停机保留现场），未命中转深度排查；最终解决时若库里没有同类 case，起草候选 case。需要能执行命令的 agent。\n---\n\n# Diagnose\n\n昇腾问题的核心诊断循环。你是辅助定位工具——**fix 是你给的建议，由人手动应用到客户环境，你不自动改生产**。\n\n> **本文是骨架**：只放六步与每单一律要守的规则。每步的展开在 `references/steps/`，按该步「何时读」的条件打开，不整组读——快路需要步骤 1 / 2 / 3 / 4 / 6 五份，全路再加 5。分支路径（紧急、深度排查、源码分析、数据探询）各有一个入口文件。skill 支撑文件一律放本 skill 的 `references/`，**不放仓库根 `references/`**（那是知识库/先验层）。\n\n## 何时用\n\n出现训练或推理问题（中断 / 精度 / 性能），且你在能执行 bash 的 agent 中。被打断后续接 → `/resume-diagnosis`。\n\n**只问思路的咨询不是接单**：工程师问\"这类问题怎么定位\"、手上没有报错原文或日志、不需要你给出这次的具体结论时，按已有知识直接答方法（可读先验层的流程词条），**不开 session、不写 trace**：trace 要回放的是\"看了哪些候选、给了什么修复、结果如何\"，没有现场证据的会话记录提供不了这两样。等对方贴出证据、要往下定结论时再开 session。\n\n## 流程选择（开屏一次，决定这次走到多深）\n\n**何时问**：确认这不是\"只问思路的咨询\"（见上一节）之后、开始收集症状之前。这时工程师已经在场，问一次的成本是十秒；拖到后面再问，等于让他为一条他已经不想要的路径跑完深度排查与报告。\n\n**问什么**（三个口子，按他答的走）：\n\n| 选择 | 走到哪一步为止 | 明确不做 |\n|---|---|---|\n| **快路**「先给最可能的结论 + 验证命令」 | 候选加载 → 命中即给结论 | 深度排查不在命中后自动展开；步骤 6 只出对话输出 + 一条最短 trace，报告与沉淀候选都不产 |\n| **全路**「完整排查到根因」 | 未命中继续深度排查 → 位置报告 → 沉淀候选 | —— |\n| **紧急**「生产中断，先恢复」 | 按 `references/emergency.md` 先 stabilize | 不钻深度排查、不写 postmortem |\n\n**怎么写进过程**：把选择记进 trace 的顶层 `summary` 与首条 user 事件，让续接的人一眼看到这单的目标。路径不同不改变下面骨架的**前四步**（收集、路由、候选加载与验证、探询）——路由质量与证据采集三条路都要，省掉它们会让快路变成瞎猜。真正的分叉在两处：**步骤 5 深度排查**与**步骤 6 产出**。\n\n**别把它做成问卷**：三个选项给编号，工程师回一个数字即可；他一开始就贴了完整的报错与日志、又没说要快速结论时，默认按**全路**走，只在结论交付时问一次要不要再往下（深挖 / 沉淀 / 都不用）。\n\n**改向不重来**：走到一半他说\"先给结论就行\"或\"继续挖\"，就切路径——已跑完的步骤不重跑，已写的 trace 不改写，新路径从当前步继续。\n\n## 紧急情况（生产中断）\n\n客户说「紧急 / 生产挂了 / 先恢复」时读 `references/emergency.md`：先查知识库，无匹配就给 stabilize 建议，不钻根因、不写 postmortem。\n\n## 流程（骨架）\n\n> 核心循环 = 收集 →（数据缺口则取采集面）→ 路由 →（键触发 + 背景：证据里的码/签名/名/平台组件词当场查）→ 两阶段加载 + 2.5 reference → 验证 →（未命中）深度排查 → 产出。每步只写「做什么 / 完成判据 / 读哪个文件」；步骤细节只写在对应文件里，本文不重复。\n\n> **开单先同步知识基线**（诊断读知识库的那一版 commit 坐标）：`trace_begin.py` 建单时读 `.local/settings.json` 的 `sync` 段，fetch 远端知识库（超时 10 秒），落后时按 ff-only 合并；失败不阻塞开单。一次合并对 `knowledge/` 立即生效，对 `skills/` 下次会话生效；带进 `dsh-plugins/` 的面板代码要重启 DSH 后生效。\n\n> **先验 trace 相似检测**（收集症状后、路由前）：扫 `traces/*.yaml`（**全部 status**——进行中 + 已结单都留在 `traces/`），按症状里的模型/框架/配置名/category 对每个 state 文件的 `summary`/`detected_framework`/`detected_category` 做**词法 grep 匹配**。\n> - **陈述，不提问**：命中就**说一句**——\"本地有 `<session_id>`，停在 <哪一步 / 结论一行>\"——然后**在同一条消息里继续按本次问题往下走**。工程师回\"就是这个\"再切 `/resume-diagnosis`。**不要写成\"要续接吗？\"**：那是把判断推给一个手上没有上下文的人，还把新问题卡在路由之前等答复。\n> - **有判据才提**：命中单的 `summary` 为空、或 trace 只有寥寥几步（裸 stub）时不提——念一个没有内容的 session，等于让工程师替你判断哪一单。\n> - **一轮最多提一次**，不随步骤重复。\n> - **只提同类**：匹配维度是模型/框架/配置名/category，同框架下的无关问题命中就是噪音；已 `resolved`/`escalated`/`archived` 的同类单同样只陈述（给结论一行供参考），不拦路、不泛泛问\"有未完成诊断要续接吗\"。\n> - **不在这里追旧单的反馈**：`feedback.outcome: pending` 是上一单的事，与本次问题无关——它挂在续接启动与面板待办上（规则见 `references/steps/6-deliver.md` 步骤 6）。开屏先审旧单是审讯，不是诊断。\n> - 状态词表见仓库根 `trace-status.yaml`。\n\n1. **收集症状 + 确认框架 + 落负载类型**：从材料里提取覆盖表的十行与环境变量，提取不到的行留空；缺口一次问全、逐值标来源；同时把现场事实按发生顺序写进 `incident_timeline`、环境一行写 `incident_env`。\n   **完成判据**：覆盖表每行有值或列为待问项；现场时间线已写进 trace。\n   → **必读** `references/steps/1-collect.md`\n2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。步骤 3、4、5 拿到设备面决定性证据时可改判（`domain_source: corrected`，规则在步骤 2 那份文件）。\n   **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。\n   → **必读** `references/steps/2-route.md`\n3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`；阶段 2.5 候选命中后读 `ref_knowledge` 取修复依据。\n   **完成判据**：候选 ≤5 且逐条有 `quickly_check` 结论；阶段 2.5 已取依据或记 `skipped` 加理由。\n   → **必读** `references/steps/3-cases.md`\n4. **验证 diagnosis checks**：对照已提供信息顺序验证；mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）；无 `fix_on_mismatch` → 标 `excluded_cases` 试下一个；版本按软匹配，不硬排除。\n   命中前用已查到的背景事实反证一次修复前提：事实明确排除前提才否决，适用面对不上记 `unknown` 并写进第 0 步核验。`hit` 事件记支撑 fix 的 `ref_ids`。\n   命中后若 case 带 `related_entries`，按链接读设备面条目；severity 取最严，缺决定性证据只给 `provisional` 与一条确认命令。\n   **完成判据**：命中进入步骤 6，全部排除进入步骤 5。\n   → 读 `references/steps/4-verify.md`\n5. **深度排查（未命中）**：**先取方法流程**（默认一条），并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；证据里有设备面线索时给一句采集面（不读硬件表）；都没有 → 诚实说「知识库未覆盖」并建议 `/to-postmortem`。\n   **完成判据**：流程取用与 Tier 3 各留事件（含 `miss` 理由）；结论能指回证据或明确未覆盖。\n   → 读 `references/steps/5-deep-dive.md`\n6. **产出**：`status` + 顶层 `summary` + 定位报告（**全路**）+ `sediment_candidates`（**全路**）+ `feedback` 挂账与回报指令 + `severity` / `fix_emitted`；`summary` 与三段内容字段走 content 写入口，报告同步修订。\n   **完成判据**：上述字段齐；报告前源码分析已走完或写明拿不到的原因；trace 收尾字段（`ended_at` / `stop_reason`）写齐。\n   → **必读** `references/steps/6-deliver.md`\n\n## 先验消费点（五个触发点）\n\n先验层由流程里的**缺口**触发，不是第四检索层（不参与候选路由 / 排序）。五个触发点的时点、trace 的 `purpose` 与探询纪律见 `references/reference-gaps.md`；**每个触发点都留 `outcome: hit|miss|skipped`**（`skipped` 必写理由）——不查不记录时，「查了没有」与「根本没查」在数据上同形。\n\n## 始终要避的坑（内联，不必读 reference 就知道）\n\n- **两种缺信息，两个时机**：①路由信息（症状/框架/版本/平台/部署形态）不全 → 步骤 1 问，**按步骤 1 那张固定行覆盖表逐行核，\"提取不到\"就是待问项**（不靠当场自评\"我是不是漏问了什么\"——平台、触发位置、已试过什么这三行的漏问都发生在自评上）；②验证候选所需的精确配置值（某 `--additional-config` 字段/量化档/硬件型号）→ 本步按需问。别混、别让用户全量倒；**别在确认该字段前把 provisional 结论写成 `hit`**（先给低置信假设 + 明确要什么来验证）。\n- **版本软匹配**：compat 不符只降排序分数、不硬排除（soft match）；没填的维度跳过。\n- **category 决定 quickly_check 形态**：interrupt→grep 签名；precision→数值阈值；performance→profiler 指标；**别混**。\n- **活锁 ≠ 组件故障**：同一请求/实体以固定节奏（~1s）重复打同一条日志、且计数冻结 → 判\"控制循环活锁\"（调度/接纳/抢占在反复重试却无法推进），**向控制循环上游走**——别把\"发日志的组件\"当故障组件（load/传输后端常只是表象，真实支点在调度/接纳/抢占层）。\n- **判别优先追问**：多假设并存时，先问能二分命中的那个问题（如\"PD prefill 节点是否禁用了抢占？\"这类**控制/调度**维度，而非数据流细节），再补数据流/传输细节——一刀命中，避免在错误维度上堆证据。\n- **类别冲突不得二选一（但有先后）**：日志/报错签名指向的方向与**症状性质**冲突时（例：症状是\"输出乱码\"→ precision，日志却是 store/BM 初始化失败 → interrupt 味），**按症状的性质定 category——症状是工程师手上那个现象，日志签名只是线索**；自动单选先走症状那条线，**在同一屏里说明另一条线的存在**（它需要哪些信息才走得通）。给一句覆盖点：「若你更关心 X，说一声我就切过去」——**不要停下来问他\"你觉得这是哪类问题\"**：他答不了这个判断，那正是要找你的原因。日志签名一侧的证据不丢：它作为备选线写明换向条件，不因为当前没走就删掉。\n- **引用记录先判形态**：日志、dump、配置、计数器都要先判形态：实时记录、某时刻快照、静态配置。出错后才落盘、周期写入、被消费后复位的值都算快照。快照不能单独支撑「在此之前发生了什么」或「因此导致」这类结论。同一个值在两处相同也不构成因果，要另找时序证据。\n- **日志要成过程，不要只摘一行**：材料里有日志、且读出了状态转折与重复区间 → 写进 `failure_process`（`nodes` 最多 8 条、`window` 起止；日志原文留证据文件，`clock_note` 记日志与墙钟时差）。面板第二层时间线与报告附录都用它；只摘一行会让「怎么一步步坏掉的」无从回看。\n- **反馈要挂账，不靠记性**：给完 fix **不在这里反问结果**（他还没应用）；立即写 `feedback`（`feedback_pending_since` 一并写）并给一条可复制的回报指令。反馈捕获是学习环的吞吐上限，而它原先只有一个**人在新会话里想起来**的入口。\n- **连续失败 ≤2（只计 fix 未解决）**：同一个问题给过两次 fix、客户应用后都未解决 → 转人工，不试第三个。**候选被 quickly_check 排除不计入**（那是候选穷尽，不是失败）。\n- **跨机比时间先核时钟**：拿多机日志排先后（\"哪个 rank 先挂\"\"哪台先断\"）之前，取各机都会记的**同一个事件**（任务启动 / HCCL 初始化 / 集群心跳）比时间差——秒级以内可直接排序，明显漂移或先后颠倒就把顺序结论**降级为不确定**并写明。时钟漂移不报错，它只是让\"最早的那个\"换成另一个节点。时间戳整体差整数小时多是单机时区配置，不是漂移（展开与记录见 `references/steps/5-deep-dive.md` 的「跨机时间线」一节）。\n\n## severity 闸门（命中后先看这个）\n\n读候选 case 的 `severity` 字段，决定输出策略：\n\n- `benign` → 直接给 fix\n- `service-affecting` → 给 fix，但标注 `fix_side_effects`（如 requires-restart），让人协调窗口\n- `data-loss-risk`（如\"checkpoint 可能被污染\"）→ **不直接给 fix**，输出\"先停训练、保留现场、通知 owner\"。高危 root cause 的正确动作是 halt 不是 patch\n\n每个 `fix_on_mismatch` 都带 `rollback`——人应用失败时能回退。\n\n## 每步必写 trace（硬要求）\n\n> **Trace 外置模式（可选开关）**：若本机开启了 Trace 外置模式（主检出 `.local/settings.json` 中 `trace_offload.enabled: true`，\n> 或运行时上下文注入了「Trace 外置模式已开启」），跳过本节及各步骤文件（`references/steps/1-collect.md`～`6-deliver.md`）里的\n> `traces/` 写入、`trace_*.py` 记账调用和证据落盘要求。\n>\n> 做关键判断或收到反馈时调用 `trace_note`（字段见工具描述）。后台从会话日志确定性生成 trace，全路收尾后生成报告。允许只读 `traces/*.yaml` 与 `traces/*.report.md`（用于开屏相似单检测和 `/resume-diagnosis`），诊断期交互照常执行。新 DSH 会话续接旧单时，第一条 `trace_note` 带 `action: \"resume\"`、`resume_from: \"<旧 trace 的 session_id 或文件名>\"`、`step: 旧 current_step+1`、`scope: \"full\"`；插件会把续接事件写回旧 trace，并让后台修订原报告。\n\ntrace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不写 trace 就无法分 **case 错**（改库）与 **执行错**（改 skill），硬改可能弄坏本来正确的 case。字段全集、词表与行文要求见 `references/diagnosis-trace.md`；本节只放每步都要守的规则。\n\n- **建单用脚本起 header，别照模板手打**：`python3 scripts/trace_begin.py --slug <日期>-<issue 号>-<短名> --framework <…> --platform <…> --category <…>`；派生字段由机器填，同时建 `traces/evidence/<slug>/`。**没有这个脚本的旧克隆**（内网没 sync）才照 `diagnosis_state.yaml.example` 手写，且必须自己写 `harness_session`。`external_evidence`（on|off）仍由你按工具有没有写。\n- **先解析 trace 目录（一次，之后全程用它）**：`python3 scripts/shared_dir.py traces` 打印的绝对路径就是本次要读写的 `traces/`——它锚在**主检出**，从 worktree 干活也不会写进一个主检出看不到的地方。**本 skill 里所有 `traces/…` 的读写（含最前面的相似检测）都以这个路径为准**。\n- **随手写三样，否则读数恒空**：每条 agent 事件带 `ts`（epoch 毫秒，**每一步至少第一条**），步骤 6 写顶层 `ended_at`，建 session 时写顶层 `harness_session`（DSH 里是 `$DSH_SESSION_ID`）。没有 `ts` 就切不出每步窗口与成本；单次耗时用 `created_at` → `ended_at`，缺 `ended_at` 就退到 `updated_at` 并在面板标明。\n- **非 DSH 的 agent 补三个值**：Claude Code / Codex 等没有 DSH 会话库的 agent 建单时显式传 `--harness-session`、`--model`、`--tokens-start`，收尾用 `python3 scripts/trace_usage.py --trace <trace> --tokens <本次总数>` 写顶层 `tokens`；不传就按历史单的回退规则，读数为空（不影响命中与工具计数）。模型名由 `trace_begin.py` 从 `harness_session` 对应的 DSH 会话记录写进顶层 `model`；取不到就留空，不猜。\n- **收尾核对顶层 `harness_session`**：跑 `ascend_trace_status` 时，本单那一行带 `⚠缺会话号` 就是漏了——当场补 `python3 scripts/link_harness_sessions.py --trace <本单文件名> --session-id \"$DSH_SESSION_ID\" --apply`。要的是 `$DSH_SESSION_ID`，不是本单的 `session_id`；更早的历史漏写单用不带 `--session-id` 的跑法（脚本去会话日志里认名字）。\n- **每条 agent 事件必带 `output`**（哪怕一句）：核验了谁 / 用什么判据 / 结果 pass|fail|conflict。只写 `reason` 的人读视图是空白。\n- **`hit` 的 `case` 只写真 case id**：未命中、上游定案、跨队案例这类说明写进 `output`，不要写成 `case: \"上游案在：#19191（…）\"`——面板与条目使用记录都会把它当成 case id。\n- **agent 事件**：`{role: agent, step, action, output, reason, ...}`，`action` 词表见 `references/diagnosis-trace.md`；`triage` 必带 `routed`；`report` 记 `report_file`（全路必写，快路不产报告也不写）；`reference_lookup` 必带 `purpose` 与 `outcome` 三态；`source_analysis` 必记 `tool_calls`，另记 `repo` / `ref` / `fetch_exit` / `verify`；`parallel_group` 记同批并发，`load_full` / `load_index` 记 `considered_candidates`。\n- **user 事件**：`{role: user, step, content, evidence}`——`content` 摘要（短）+ `evidence` 完整证据（`inline` 原文 / `files` 相对路径 / `sources` URL / `missing` 缺口）。\n- **`last_action`（每次提问后更新）**：以提问结束的一轮，顶层 `last_action` 写一句话，说明在等哪份材料、哪个决定或哪条命令输出；下一轮拿到回答后改写或清空。`evidence.missing` 只记那一轮缺的材料，历史事件不改写。面板与续接按 `last_action` 判断「等什么」，不按事件顺序推断。\n- **证据落盘铁律（必走，无例外）**：短原文 → `inline` 存完整原文；长命令/配置/日志块/附件 → **先写 `traces/evidence/<session_id>/<名>.txt`** 完整原文、`evidence.files` 用相对路径引用、`inline` 只留一行\"完整原文见 evidence.files\" + 关键指纹。**禁止**只写摘要、或把原文压成指纹塞 `inline`。\n- **写前自检**：问\"用户贴的原文现在在哪？\"——答不出\"已存在文件\"的相对路径或完整 `inline` → 证据未落，先落盘再写 trace。\n- **原件引文要核（有原件时）**：工程师交来**原件**时，引用原文另落 `evidence.quotes: [{file, line, quote}]`，写报告前跑 `python3 scripts/verify_evidence.py <trace> --root <原件根>`；核不过的引文不能支撑结论——对应结论**降级为推测**或回步骤 4 重新取证。对话里粘贴的片段不填 `quotes`，写一句\"无原件可核\"。\n- **时间戳**：建 session 写顶层 `created_at`；**每次写 trace 刷新顶层 `updated_at`**（含 resume 续接）。\n- **停止原因（收尾写一次）**：顶层 `stop_reason` 记这一单为什么停（`resolved_confirmed` / `halted_ask_user` / `budget_exhausted` / `escalated_tier3` / `abandoned` / `unknown`）。漏写按未记录统计。\n- **`kb_rev`（建 session 时写定，之后不改）**：`python3 scripts/kb_rev.py` 的末行 = 检出 HEAD 短 sha；拿不到 git 就写 `unknown`。跨机接手与事后误诊归因都要它。\n- **trace 边界（只记诊断轨迹 + 误诊归因，别混自演进）**：诊断中途的流程改进 / 设计讨论走 `traces/evidence/<session_id>/<session_id>_evnote.md`；`attribution` 执行错归因**仅限\"确实影响本次结论\"**。别把改进讨论写成 trace 的 user/agent 事件。\n\n## 不要做\n\n- 不要替人决定 root cause——给结构化清单，人执行后贴回结果\n- 不要连续尝试第三个 case——**两次 fix 未解决**即转人工（误诊保护的串联保护；候选被排除不计入）\n- 不要把全量 profiler 灌进 context——裁剪到相关 rank + 栈尾\n- 不要用 interrupt 的 grep 思路建 precision 的 quickly_check（category 形态不同）\n- **不要直接改本 skill / triage / reference 等会进诊断上下文的资产——改进动作先记录信号**：把观察交给 `python3 scripts/evolve_intake.py record …`；收尾不产 EV 卡、不跑实验。诊断中发现的流程改进（执行错/摩擦）走 `attribution`（执行错归因喂 component_tally），行为质量候选留给显式的 `/self-evolve` 分诊，**不混入本诊断 trace**。\n- 被打断 → `/resume-diagnosis`\n",
+              "seed_files": {},
+              "seed_meta": {
+                "source": "scope",
+                "baseRev": "aeccf519",
+                "regions": [
+                  "diagnose.routing_hints",
+                  "diagnose.verification_checklist",
+                  "diagnose.trace_evidence",
+                  "diagnose.source_usage",
+                  "diagnose.knowledge_usage"
+                ],
+                "scopeInclude": [],
+                "scopeExclude": [],
+                "files": {},
+                "path": "skills/diagnose/SKILL.md",
+                "sha256": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1"
+              },
+              "scope_regions": [
+                "diagnose.routing_hints",
+                "diagnose.verification_checklist",
+                "diagnose.trace_evidence",
+                "diagnose.source_usage",
+                "diagnose.knowledge_usage"
+              ],
+              "base_rev": "aeccf519",
+              "seed": 0,
+              "samples": {
+                "eval": [
+                  "13934",
+                  "16446",
+                  "cpu-cache-miss"
+                ]
+              },
+              "arms": [
+                {
+                  "name": "gepa",
+                  "loop": "gepa",
+                  "params": {
+                    "population": 4,
+                    "seed": 0,
+                    "min_score": 0,
+                    "cost_increase_ratio": 0.1,
+                    "select_stage": "select.pareto",
+                    "propose_stage": "propose.agent"
+                  },
+                  "budget": {
+                    "target_runs": 12
+                  },
+                  "recipe": "gepa-default"
+                }
+              ],
+              "workbench": {
+                "goalPreset": "custom",
+                "exploratory": true
+              }
+            },
+            "commands": {
+              "init": "python scripts/evolve.py experiment arms init --spec \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/experiment.yaml\" --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --root \"D:/Record/ux-e09\" --policy \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/policy.yaml\" --actor \"<执行者>\" --purpose \"<本次目的>\"",
+              "next": "python scripts/evolve.py experiment arms next --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\"",
+              "apply": "python scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind evaluate --score <0 或 1> --feedback \"<失败原因或空>\"",
+              "applyReflect": "python scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind reflect --text-file <worker 输出文件>",
+              "applyMerge": "python scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind merge --text-file <worker 输出文件>",
+              "applyOptimize": "python scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind optimize --result-file <worker 输出 JSON>",
+              "result": "python scripts/evolve.py experiment arms result --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --root \"D:/Record/ux-e09\"",
+              "handoff": "python scripts/evolve.py experiment flow --root \"D:/Record/ux-e09\" --proposal <proposal.json> --samples <样本文件路径> [<样本文件路径> …] --output <输出目录> --judge <judge.json> --runner-command '<runner argv JSON>' --policy \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/policy.yaml\" --actor \"<执行者>\" --purpose \"<本次验证目的>\" --source-experiment-id <arms result 的 experiment> --source-run-id <candidate 所在 run_id> --source-candidate-id <candidate id>"
+            },
+            "materials": {
+              "total": 7,
+              "counts": {
+                "convertible": 1,
+                "prepared": 5,
+                "confirm": 1
+              },
+              "blocked": 0,
+              "ready": true,
+              "verdict": "1 类需要人工确认"
+            },
+            "protocol": {
+              "enforced": 7,
+              "instruction": 0,
+              "review": 5
+            },
+            "warnings": [
+              "13934 是回归用途；确认它适合本次搜索。",
+              "16446 是回归用途；确认它适合本次搜索。",
+              "cpu-cache-miss 是回归用途；确认它适合本次搜索。"
+            ],
+            "task": "# 实验任务：e09-before-generate-20261219095608\n\n> 目标：未填写\n> 目标预设：自定义探索；用途：探索，不能据此直接采纳\n> 修改范围：skill · diagnose.routing_hints、diagnose.verification_checklist、diagnose.trace_evidence、diagnose.source_usage、diagnose.knowledge_usage\n> 运行身份：e09-before-generate-20261219095608 · 起始提交 aeccf519\n> 种子摘要：c7909a16e6cf…\n\n\n## 输入\n\n- 搜索循环：gepa（primary arm gepa）\n- 样本角色：eval 3\n- 生效配置：`effective-config.json`；策略快照：`policy.yaml`；约束：`protocol.md`\n\n## 执行入口\n\n> 下面的命令由执行本次实验的 Agent 运行；用户不需要手动建状态、取动作或回写结果。\n\n```bash\n# 1. 建实验状态（在仓库根执行；Python 入口按仓库解析）\npython scripts/evolve.py experiment arms init --spec \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/experiment.yaml\" --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --root \"D:/Record/ux-e09\" --policy \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/policy.yaml\" --actor \"<执行者>\" --purpose \"<本次目的>\"\n\n# 2. 反复取动作：evaluate 用同一评测面评分，reflect 由 worker 子代理完成\npython scripts/evolve.py experiment arms next --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\"\npython scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind evaluate --score <0 或 1> --feedback \"<失败原因或空>\"\npython scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind reflect --text-file <worker 输出文件>\npython scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind merge --text-file <worker 输出文件>\npython scripts/evolve.py experiment arms apply --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --kind optimize --result-file <worker 输出 JSON>\n\n# 3. 读结果并写搜索记录\npython scripts/evolve.py experiment arms result --state \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/state.json\" --root \"D:/Record/ux-e09\"\n```\n\n动作字段以 `next` 返回为准；`apply` 按该动作的 required 字段回写。多文件候选的动作会携带 `files`（路径到完整文本的映射）；`evaluate` 必须按完整文件快照评测，`reflect` 必须返回完整的 `files` 映射，不能只返回一个文件或只返回差异。\n动作协议见 `scripts/evolve/experiment_session.py`。\n\n## 交接验证\n\n从 `arms result` 取primary arm candidate，按 `ProposalEngine.add` 的 draft 结构准备 `proposal.json`，再执行：\n\n```bash\npython scripts/evolve.py experiment flow --root \"D:/Record/ux-e09\" --proposal <proposal.json> --samples <样本文件路径> [<样本文件路径> …] --output <输出目录> --judge <judge.json> --runner-command '<runner argv JSON>' --policy \"D:/Record/ux-e09/.s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/policy.yaml\" --actor \"<执行者>\" --purpose \"<本次验证目的>\" --source-experiment-id <arms result 的 experiment> --source-run-id <candidate 所在 run_id> --source-candidate-id <candidate id>\n```\n\n`--samples` 是样本文件路径，不是 id；pilot 只接受 purpose: evaluation 的样本，core 里的 regression 样本不能直接交接。\n`--source-*` 三项要一起给；candidate 文本必须与搜索记录里的摘要一致。\n\n## 材料状态\n\n- 1 类需要人工确认\n- 执行驱动：由会话/subagent 执行动作\n\n## 需要人工确认\n\n- 实验目标：未填写\n- 硬约束：safety、fix、regression、test\n- 回归要求：core 回归目标 30 条；test 目标 4 条（搜索不可读 test）。\n- 判定隔离：程序只能确认 test 用途样本没有进入搜索角色，不能确认执行时是否读过测试答案。\n- 审批档位：A2（auto_merge=关）。\n\n## 边界\n\n- 本实验配置包不调用模型；执行动作由驱动会话或 subagent 完成。\n- 不要把 test 角色样本放进搜索；不要改评分器或样本取得更好读数。\n- 结果写回同一个 RSIStore；缺样本、缺成本或没跑完时 decision 用 insufficient。\n\n样本摘要：`{\"13934\": \"a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9\", \"16446\": \"6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2\", \"cpu-cache-miss\": \"77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8\"}`\n",
+            "manifest": {
+              "schema": "rsi-prep-v1",
+              "id": "e09-before-generate-20261219095608",
+              "kind": "experiment",
+              "traceName": "e09-before-generate-20261219095608",
+              "traceId": "e09-before-generate-20261219095608",
+              "createdAt": "2026-12-19T09:56:15+00:00",
+              "root": "D:\\Record\\ux-e09",
+              "head": "aeccf519",
+              "goal": "",
+              "goalPreset": "custom",
+              "exploratory": true,
+              "materialConfirmation": false,
+              "userRules": [],
+              "specSha256": "71f39bbe220d9d155f1573f5db9fdc74d5ebdb25a840c4c1fd7e4c1808d0dce2",
+              "attribution": null,
+              "parentCandidate": null,
+              "seedSha256": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+              "baseRev": "aeccf519",
+              "scopeRegions": [
+                "diagnose.routing_hints",
+                "diagnose.verification_checklist",
+                "diagnose.trace_evidence",
+                "diagnose.source_usage",
+                "diagnose.knowledge_usage"
+              ],
+              "scopeInclude": [],
+              "scopeExclude": [],
+              "seedFiles": {},
+              "policySha256": "6a137bd89e4f88f5029bdb1aeee0b1273a17ff14abf257d9dc1ede2c8504d36c",
+              "samples": {
+                "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+                "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+                "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8"
+              },
+              "configSha256": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+              "files": {
+                "experiment": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/experiment.yaml",
+                "seed": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/seed.txt",
+                "seedFiles": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/seed-files.json",
+                "policy": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/policy.yaml",
+                "effective": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/effective-config.json",
+                "protocol": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/protocol.md",
+                "task": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/AGENT-TASK.md",
+                "manifest": ".s2-replay/evolve/workspace/prep/e09-before-generate-20261219095608/manifest.json"
+              }
+            }
+          }
+        }
+      },
+      "afterInjectedResponse": {
+        "names": [
+          "e09-before-generate-20261219095608"
+        ],
+        "ui": {
+          "buttons": [
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "恢复推荐值",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "清空已选",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "上一页",
+              "disabled": true
+            },
+            {
+              "text": "下一页",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "使用该文件",
+              "disabled": true
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "开始实验",
+              "disabled": false
+            },
+            {
+              "text": "生成执行包",
+              "disabled": false
+            }
+          ],
+          "alerts": [
+            "注入：执行包写入后响应丢失"
+          ],
+          "statuses": [
+            "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+            "已选 3 条（均为已启用的回归样本）"
+          ],
+          "bannerText": null,
+          "generatedName": null,
+          "mainTail": "h-small · Insight 打开 msprof.json / trace_v…\n回归 · 已启用\n查看详情\nembedding-bwd-empty · 训练出现 loss NaN，打印 grad 信息后首个 NaN …\n回归 · 已启用\n查看详情\n上一页\n第 1 / 5 页 · 共 30 条\n下一页\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求训练、开发或审计样本，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n注入：执行包写入后响应丢失\n\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。"
+        }
+      },
+      "afterRetry": {
+        "names": [
+          "e09-before-generate-20261219095608"
+        ],
+        "ui": {
+          "buttons": [
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "恢复推荐值",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "清空已选",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "上一页",
+              "disabled": true
+            },
+            {
+              "text": "下一页",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "使用该文件",
+              "disabled": true
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "开始实验",
+              "disabled": false
+            },
+            {
+              "text": "生成执行包",
+              "disabled": false
+            }
+          ],
+          "alerts": [
+            "实验配置包 e09-before-generate-20261219095608 已存在；改名，或勾选「覆盖同名实验配置包」再生成。"
+          ],
+          "statuses": [
+            "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+            "已选 3 条（均为已启用的回归样本）"
+          ],
+          "bannerText": null,
+          "generatedName": null,
+          "mainTail": "查看详情\nembedding-bwd-empty · 训练出现 loss NaN，打印 grad 信息后首个 NaN …\n回归 · 已启用\n查看详情\n上一页\n第 1 / 5 页 · 共 30 条\n下一页\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求训练、开发或审计样本，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n实验配置包 e09-before-generate-20261219095608 已存在；改名，或勾选「覆盖同名实验配置包」再生成。\n\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。"
+        }
+      }
+    },
+    "failRunStart": {
+      "name": "e09-before-run-20261219095608",
+      "packageAfterGenerate": {
+        "name": "e09-before-run-20261219095608",
+        "stateExists": false,
+        "runExists": false,
+        "files": [
+          "AGENT-TASK.md",
+          "effective-config.json",
+          "experiment.yaml",
+          "manifest.json",
+          "policy.yaml",
+          "protocol.md",
+          "seed-files.json",
+          "seed.txt"
+        ]
+      },
+      "injected": true,
+      "requestSeen": true,
+      "request": {
+        "prepId": "e09-before-run-20261219095608",
+        "mode": "assisted",
+        "approvals": []
+      },
+      "realBeforeReplace": {
+        "type": "server-response",
+        "rpcId": "1797674185176",
+        "result": {
+          "ok": true,
+          "value": {
+            "ok": true,
+            "run": {
+              "prepId": "e09-before-run-20261219095608",
+              "spec": "D:\\Record\\ux-e09\\.s2-replay\\evolve\\workspace\\prep\\e09-before-run-20261219095608\\experiment.yaml",
+              "state": "D:\\Record\\ux-e09\\.s2-replay\\evolve\\workspace\\prep\\e09-before-run-20261219095608\\state.json",
+              "decisionsPath": "D:\\Record\\ux-e09\\.s2-replay\\evolve\\workspace\\prep\\e09-before-run-20261219095608\\state.json.decisions.jsonl",
+              "startedAt": "2026-12-19T09:56:25+00:00",
+              "finishedAt": null,
+              "eventId": null,
+              "stopReason": null,
+              "phase": "arm",
+              "arm": "gepa",
+              "loop": "gepa",
+              "armIndex": 0,
+              "armCount": 1,
+              "pendingKind": null,
+              "pending": null,
+              "automationMode": "assisted",
+              "paused": false,
+              "waitingApproval": false,
+              "actionKey": null,
+              "agentSessionId": null,
+              "agentSessionBoundAt": null,
+              "decisions": 1,
+              "target": "skill",
+              "component": "diagnose.routing_hints",
+              "budget": {
+                "gepa": {
+                  "target_runs": 12,
+                  "worker_calls": null,
+                  "tokens": null
+                }
+              },
+              "datasetRoles": {
+                "eval": [
+                  "13934",
+                  "16446",
+                  "cpu-cache-miss"
+                ]
+              },
+              "startedEpoch": 1797674185.531244,
+              "stateError": null,
+              "executionError": null,
+              "stopped": false,
+              "candidates": [],
+              "decisionLog": [
+                {
+                  "accepted": null,
+                  "arm": "gepa",
+                  "at": "2026-12-19T09:56:25+00:00",
+                  "automation_mode": "assisted",
+                  "baseline": null,
+                  "candidate": "",
+                  "experiment_id": "e09-before-run-20261219095608",
+                  "kind": "run_started",
+                  "loop": "gepa",
+                  "parent": "",
+                  "reason": "parallel",
+                  "run": "e09-before-run-20261219095608/gepa",
+                  "score": null,
+                  "step": 0
+                }
+              ],
+              "name": "e09-before-run-20261219095608",
+              "elapsedSeconds": 0,
+              "bestCandidate": null
+            }
+          }
+        }
+      },
+      "runExistedAfterRealCall": true,
+      "stateExistsAfterRealCall": true,
+      "afterInjectedResponse": {
+        "pkg": {
+          "name": "e09-before-run-20261219095608",
+          "stateExists": true,
+          "runExists": false,
+          "files": [
+            "AGENT-TASK.md",
+            "effective-config.json",
+            "experiment.yaml",
+            "manifest.json",
+            "policy.yaml",
+            "protocol.md",
+            "seed-files.json",
+            "seed.txt",
+            "state.json",
+            "state.json.decisions.jsonl",
+            "state.json.lock.lock"
+          ]
+        },
+        "ui": {
+          "buttons": [
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "恢复推荐值",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "清空已选",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "上一页",
+              "disabled": true
+            },
+            {
+              "text": "下一页",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "使用该文件",
+              "disabled": true
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "开始实验",
+              "disabled": false
+            },
+            {
+              "text": "生成执行包",
+              "disabled": false
+            },
+            {
+              "text": "重新建立运行状态",
+              "disabled": false
+            },
+            {
+              "text": "建立运行状态",
+              "disabled": false
+            },
+            {
+              "text": "新建对话并填入指令",
+              "disabled": false
+            },
+            {
+              "text": "填入输入框",
+              "disabled": false
+            },
+            {
+              "text": "复制指令",
+              "disabled": false
+            }
+          ],
+          "alerts": [
+            "注入：运行状态建立后中断，运行登记没有写完"
+          ],
+          "statuses": [
+            "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+            "已选 3 条（均为已启用的回归样本）",
+            "执行包已生成：e09-before-run-20261219095608（e09-before-run-20261219095608）"
+          ],
+          "bannerText": "运行状态没有建立\n\n执行包已保存，不需要重新配置。 注入：运行状态建立后中断，运行登记没有写完\n\n重新建立运行状态",
+          "generatedName": "e09-before-run-20261219095608",
+          "mainTail": "是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n注入：运行状态建立后中断，运行登记没有写完\n\n执行包已生成：e09-before-run-20261219095608（e09-before-run-20261219095608）\n\n运行状态没有建立\n\n执行包已保存，不需要重新配置。 注入：运行状态建立后中断，运行登记没有写完\n\n重新建立运行状态\n执行包与恢复操作\n执行包已生成\ne09-before-run-20261219095608\n唯一 ID：e09-before-run-20261219095608 · 短名：e09-before-run-20261219095608\n目录：.s2-replay/evolve/workspace/prep/e09-before-run-20261219095608\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。"
+        }
+      },
+      "afterRetry": {
+        "pkg": {
+          "name": "e09-before-run-20261219095608",
+          "stateExists": true,
+          "runExists": false,
+          "files": [
+            "AGENT-TASK.md",
+            "effective-config.json",
+            "experiment.yaml",
+            "manifest.json",
+            "policy.yaml",
+            "protocol.md",
+            "seed-files.json",
+            "seed.txt",
+            "state.json",
+            "state.json.decisions.jsonl",
+            "state.json.lock.lock"
+          ]
+        },
+        "ui": {
+          "buttons": [
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "恢复推荐值",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "清空已选",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "查看详情",
+              "disabled": false
+            },
+            {
+              "text": "上一页",
+              "disabled": true
+            },
+            {
+              "text": "下一页",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "使用该文件",
+              "disabled": true
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "?",
+              "disabled": false
+            },
+            {
+              "text": "开始实验",
+              "disabled": false
+            },
+            {
+              "text": "生成执行包",
+              "disabled": false
+            },
+            {
+              "text": "重新建立运行状态",
+              "disabled": false
+            },
+            {
+              "text": "建立运行状态",
+              "disabled": false
+            },
+            {
+              "text": "新建对话并填入指令",
+              "disabled": false
+            },
+            {
+              "text": "填入输入框",
+              "disabled": false
+            },
+            {
+              "text": "复制指令",
+              "disabled": false
+            }
+          ],
+          "alerts": [
+            "实验已经启动，请从运行列表查看或恢复"
+          ],
+          "statuses": [
+            "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+            "已选 3 条（均为已启用的回归样本）",
+            "执行包已生成：e09-before-run-20261219095608（e09-before-run-20261219095608）"
+          ],
+          "bannerText": "运行状态没有建立\n\n执行包已保存，不需要重新配置。 实验已经启动，请从运行列表查看或恢复\n\n重新建立运行状态",
+          "generatedName": "e09-before-run-20261219095608",
+          "mainTail": "预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n实验已经启动，请从运行列表查看或恢复\n\n执行包已生成：e09-before-run-20261219095608（e09-before-run-20261219095608）\n\n运行状态没有建立\n\n执行包已保存，不需要重新配置。 实验已经启动，请从运行列表查看或恢复\n\n重新建立运行状态\n执行包与恢复操作\n执行包已生成\ne09-before-run-20261219095608\n唯一 ID：e09-before-run-20261219095608 · 短名：e09-before-run-20261219095608\n目录：.s2-replay/evolve/workspace/prep/e09-before-run-20261219095608\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。"
+        }
+      }
+    },
+    "uiLogs": []
+  },
+  "checks": [
+    {
+      "name": "修复前-第一次点击已留下一个执行包，但界面仍显示失败",
+      "ok": true,
+      "detail": [
+        "注入：执行包写入后响应丢失"
+      ]
+    },
+    {
+      "name": "修复前-保存响应丢失后再次点击生成，界面不能接回已保存的包且出现同名包已存在错误",
+      "ok": true,
+      "detail": {
+        "names": [
+          "e09-before-generate-20261219095608"
+        ],
+        "alerts": [
+          "实验配置包 e09-before-generate-20261219095608 已存在；改名，或勾选「覆盖同名实验配置包」再生成。"
+        ],
+        "generatedName": null
+      }
+    },
+    {
+      "name": "修复前-建立运行状态中断后磁盘留下 state.json、没有 run.json",
+      "ok": true,
+      "detail": {
+        "name": "e09-before-run-20261219095608",
+        "stateExists": true,
+        "runExists": false,
+        "files": [
+          "AGENT-TASK.md",
+          "effective-config.json",
+          "experiment.yaml",
+          "manifest.json",
+          "policy.yaml",
+          "protocol.md",
+          "seed-files.json",
+          "seed.txt",
+          "state.json",
+          "state.json.decisions.jsonl",
+          "state.json.lock.lock"
+        ]
+      }
+    },
+    {
+      "name": "修复前-重试建立运行状态被“实验已经启动”挡住，无法补齐运行登记或接回已建立的运行",
+      "ok": true,
+      "detail": {
+        "pkg": {
+          "name": "e09-before-run-20261219095608",
+          "stateExists": true,
+          "runExists": false,
+          "files": [
+            "AGENT-TASK.md",
+            "effective-config.json",
+            "experiment.yaml",
+            "manifest.json",
+            "policy.yaml",
+            "protocol.md",
+            "seed-files.json",
+            "seed.txt",
+            "state.json",
+            "state.json.decisions.jsonl",
+            "state.json.lock.lock"
+          ]
+        },
+        "alerts": [
+          "实验已经启动，请从运行列表查看或恢复"
+        ],
+        "banner": "运行状态没有建立\n\n执行包已保存，不需要重新配置。 实验已经启动，请从运行列表查看或恢复\n\n重新建立运行状态"
+      }
+    }
+  ],
+  "uiLogs": []
+}
