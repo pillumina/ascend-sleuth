@@ -950,13 +950,48 @@ class PrepTest(unittest.TestCase):
         self.assertIn("--actor", first["commands"]["handoff"])
         self.assertIn("--samples <样本文件路径>", first["commands"]["handoff"])
         again = prep.action_generate(self.root, self.base, {"draft": self.draft()})
-        self.assertFalse(again["ok"])
-        self.assertTrue(again.get("exists"))
+        self.assertTrue(again["ok"], again.get("errors"))
+        self.assertTrue(again.get("recovered"))
+        self.assertEqual(again["id"], first["id"])
+        changed = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(goal="另一个实验目标")})
+        self.assertFalse(changed["ok"])
+        self.assertTrue(changed.get("exists"))
         (bundle / "state.json").write_text("{}", encoding="utf-8")
         forced = prep.action_generate(self.root, self.base, {
             "draft": self.draft(overwrite=True)})
         self.assertTrue(forced["ok"], forced.get("errors"))
         self.assertFalse((bundle / "state.json").exists())
+
+    def test_generate_same_request_adopts_saved_package_without_rewriting(self):
+        draft = self.draft()
+        first = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(first["ok"], first.get("errors"))
+        bundle = self.root / first["dir"]
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertTrue(manifest.get("requestDigest"))
+        self.assertEqual(manifest.get("warnings"), first.get("warnings"))
+        before = {path.name: path.read_bytes() for path in bundle.iterdir() if path.is_file()}
+        again = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(again["ok"], again.get("errors"))
+        self.assertTrue(again.get("recovered"))
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual(again["manifest"], manifest)
+        self.assertEqual(again["task"], first["task"])
+        self.assertEqual(again["commands"], first["commands"])
+        self.assertEqual(len(list((self.base / "workspace" / "prep").iterdir())), 1)
+        after = {path.name: path.read_bytes() for path in bundle.iterdir() if path.is_file()}
+        self.assertEqual(after, before)
+        changed = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(goal="另一个实验目标")})
+        self.assertFalse(changed["ok"])
+        self.assertTrue(changed.get("exists"))
+        manifest_path.unlink()
+        incomplete = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertFalse(incomplete["ok"])
+        self.assertTrue(incomplete.get("exists"))
+        self.assertFalse(manifest_path.exists())
 
     def test_generate_rejects_test_purpose_sample(self):
         path = self.root / "eval" / "samples" / "T-9.yaml"
@@ -991,6 +1026,100 @@ class PrepTest(unittest.TestCase):
         bundle = self.root / generated["dir"]
         self.assertTrue((bundle / "state.json").is_file())
         self.assertTrue((bundle / "run.json").is_file())
+
+    def test_run_start_retry_adopts_existing_state_and_run(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        payload = {"prepId": generated["id"], "mode": "manual", "maxSeconds": 120,
+                   "targetScore": 0.5}
+        started = prep.action_run_start(self.root, self.base, payload)
+        self.assertTrue(started["ok"], started)
+        bundle = self.root / generated["dir"]
+        state_before = (bundle / "state.json").read_bytes()
+        run_before = (bundle / "run.json").read_bytes()
+        decisions_before = (bundle / "state.json.decisions.jsonl").read_bytes()
+        again = prep.action_run_start(self.root, self.base, payload)
+        self.assertTrue(again["ok"], again)
+        self.assertTrue(again.get("recovered"))
+        self.assertNotIn("rebuiltRegistration", again)
+        self.assertEqual((bundle / "state.json").read_bytes(), state_before)
+        self.assertEqual((bundle / "run.json").read_bytes(), run_before)
+        self.assertEqual((bundle / "state.json.decisions.jsonl").read_bytes(),
+                         decisions_before)
+        self.assertEqual(len(prep.action_runs(self.root, self.base)["runs"]), 1)
+        changed = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "assisted", "approvals": ["reflect"],
+            "maxSeconds": 120, "targetScore": 0.5})
+        self.assertFalse(changed["ok"])
+        self.assertIn("执行方式或运行上限", " ".join(changed["errors"]))
+        self.assertEqual((bundle / "state.json").read_bytes(), state_before)
+        self.assertEqual((bundle / "run.json").read_bytes(), run_before)
+
+    def test_run_start_rebuilds_missing_registration_from_state_only(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        payload = {"prepId": generated["id"], "mode": "manual"}
+        started = prep.action_run_start(self.root, self.base, payload)
+        self.assertTrue(started["ok"], started)
+        bundle = self.root / generated["dir"]
+        state_before = (bundle / "state.json").read_bytes()
+        decisions_before = (bundle / "state.json.decisions.jsonl").read_bytes()
+        original_run = json.loads((bundle / "run.json").read_text(encoding="utf-8"))
+        (bundle / "run.json").unlink()
+        recovered = prep.action_run_start(self.root, self.base, payload)
+        self.assertTrue(recovered["ok"], recovered)
+        self.assertTrue(recovered.get("recovered"))
+        self.assertTrue(recovered.get("rebuiltRegistration"))
+        self.assertEqual((bundle / "state.json").read_bytes(), state_before)
+        self.assertEqual((bundle / "state.json.decisions.jsonl").read_bytes(),
+                         decisions_before)
+        rebuilt = json.loads((bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(rebuilt, original_run)
+        self.assertEqual(rebuilt["started_at"], original_run["started_at"])
+        self.assertEqual(recovered["run"]["prepId"], generated["id"])
+        self.assertIsNone(recovered["run"]["agentSessionId"])
+        self.assertEqual(len(prep.action_runs(self.root, self.base)["runs"]), 1)
+        (bundle / "run.json").unlink()
+        changed = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "assisted", "approvals": []})
+        self.assertFalse(changed["ok"])
+        self.assertFalse((bundle / "run.json").exists())
+        self.assertEqual((bundle / "state.json").read_bytes(), state_before)
+
+    def test_run_start_refuses_broken_state_or_registration_without_rewriting(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        payload = {"prepId": generated["id"], "mode": "manual"}
+        started = prep.action_run_start(self.root, self.base, payload)
+        self.assertTrue(started["ok"], started)
+        bundle = self.root / generated["dir"]
+        state_path = bundle / "state.json"
+        run_path = bundle / "run.json"
+        state_before = state_path.read_bytes()
+        run_path.write_text("{not json", encoding="utf-8")
+        bad_run = prep.action_run_start(self.root, self.base, payload)
+        self.assertFalse(bad_run["ok"])
+        self.assertIn("没有改动已有文件", " ".join(bad_run["errors"]))
+        self.assertEqual(state_path.read_bytes(), state_before)
+        self.assertEqual(run_path.read_text(encoding="utf-8"), "{not json")
+        run_path.write_text(json.dumps({"schema": "rsi-run-registration-v1",
+                                       "prep_id": "another-package", "state": str(state_path),
+                                       "spec": str(bundle / "experiment.yaml"),
+                                       "root": str(self.root), "started_at": "2000-01-01T00:00:00+00:00",
+                                       "decisions": str(bundle / "state.json.decisions.jsonl")},
+                                      ensure_ascii=False), encoding="utf-8")
+        foreign = prep.action_run_start(self.root, self.base, payload)
+        self.assertFalse(foreign["ok"])
+        self.assertIn("属于别的执行包", " ".join(foreign["errors"]))
+        self.assertEqual(state_path.read_bytes(), state_before)
+        run_path.unlink()
+        state_path.write_text(json.dumps({"state_schema": "rsi-experiment-v1", "prep": {
+            "id": generated["id"], "bundle": str(bundle), "started_at": "x"}}), encoding="utf-8")
+        broken_state = state_path.read_bytes()
+        bad_state = prep.action_run_start(self.root, self.base, payload)
+        self.assertFalse(bad_state["ok"])
+        self.assertEqual(state_path.read_bytes(), broken_state)
+        self.assertFalse(run_path.exists())
 
     def test_run_start_rejects_sample_disabled_after_generate(self):
         generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
