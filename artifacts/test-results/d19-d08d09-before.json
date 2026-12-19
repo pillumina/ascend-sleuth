@@ -1,0 +1,798 @@
+{
+  "checkedAt": "2026-12-19T08:22:46.408Z",
+  "round": "d19-d08d09-before",
+  "url": "http://127.0.0.1:8781/",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "environment": "修复前缺陷复现：dev 宿主 8781，启动的是隔离 clone 自带的旧 client/host，RPC 运行 clone 的旧 scripts/rsi_prep.py；仅临时修改 clone 运行时 D12 的 manifest/state 作为恢复夹具，验收后按字节恢复。不是真实 DSH、Agent 或模型。",
+  "clone": {
+    "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "status": ""
+  },
+  "checks": [
+    {
+      "name": "修复前-资源页没有执行包搜索框，也没有过滤计数或匹配空态",
+      "ok": true,
+      "detail": {
+        "searchInputs": 0,
+        "prepCountAttrs": []
+      }
+    },
+    {
+      "name": "修复前-资源页一次列出全部六个本地执行包，均只有恢复按钮",
+      "ok": true,
+      "detail": {
+        "itemCount": 6,
+        "restoreButtons": [
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复"
+        ]
+      }
+    },
+    {
+      "name": "修复前-从资源页可恢复 D12 并进入已恢复的执行包",
+      "ok": true,
+      "detail": {
+        "heading": "已恢复的执行包",
+        "nameInput": "D12-budget-tooling-reuse-20261219-1622"
+      }
+    },
+    {
+      "name": "修复前-恢复后没有版本变化提示，也不显示当时与当前提交",
+      "ok": true,
+      "detail": {
+        "versionAlerts": [],
+        "mentionsVersionChanged": false
+      }
+    },
+    {
+      "name": "修复前-恢复后额外指定与排除范围都是空值，未带出旧包 manifest 中保存的范围字段",
+      "ok": true,
+      "detail": {
+        "scopeIncludeValue": "",
+        "scopeExcludeValue": "",
+        "checkedRegions": 7
+      }
+    },
+    {
+      "name": "修复前-恢复后最长运行时间与目标分数都是空值，预算摘要显示未设置",
+      "ok": true,
+      "detail": {
+        "maxSecondsValue": "",
+        "targetScoreValue": "",
+        "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置"
+      }
+    },
+    {
+      "name": "修复前-旧后端仍保留原先已能恢复的部分：四个样本、target_runs 为 8",
+      "ok": true,
+      "detail": {
+        "sampleStatuses": [
+          "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+          "已选 4 条（均为已启用的回归样本）"
+        ],
+        "targetRunsValue": "8",
+        "checkedRegions": 7
+      }
+    },
+    {
+      "name": "修复前-旧运行状态字段没有出现在页面或控件中（旧版这部分行为已正确）",
+      "ok": true,
+      "detail": {
+        "pageMentionsOldMarkers": [],
+        "controlsMentionOldMarkers": []
+      }
+    },
+    {
+      "name": "修复前-探索实验的执行包分区同样没有搜索框和过滤计数，表格平铺六行",
+      "ok": true,
+      "detail": {
+        "searchInputs": 0,
+        "prepCountAttrs": [],
+        "tableRows": 6
+      }
+    }
+  ],
+  "passed": 9,
+  "failed": 0,
+  "uiLogs": [],
+  "observed": {
+    "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "status": "",
+    "cloneSha": {
+      "prep": "31207d91293668100389c64e1d43eee3749dd9c7a7e6177cb27c6ce0862b5f17",
+      "client": "6c70dc2ff7595a99eee19b8018ad239244d7063c410febfb971bdfb3e4fe2b61"
+    },
+    "worktreeSha": {
+      "prep": "18dc506887e599a7641863f0219a61d782d78980d92bc8fe669fede18a01c443",
+      "client": "1df1fef876cbe0bb064c9d06cc05265ff40c75b889ee66642470d3fc51b1a157"
+    },
+    "fixture": {
+      "manifestBeforeSha": "e0ee6ba7b4aa8bc7e584fbae5cc75278794923d4154374102f23e84f11a7c957",
+      "stateBeforeSha": "ceecf54fcc495b99e0cb88a6b0d842643364d21cf88362a558ef24939c5dc84b",
+      "scopeInclude": [
+        "scripts/src_fetch.py"
+      ],
+      "scopeExclude": [
+        "source-catalog.d/training.yaml"
+      ],
+      "oldStateLimits": {
+        "max_seconds": 3600,
+        "target_score": 0.85
+      },
+      "oldRunMarkers": [
+        "d19-old-run-9f3a",
+        "d19-old-session-7b2c",
+        "d19-old-pending",
+        "d19-old-stop-reason"
+      ],
+      "manifestRestored": true,
+      "stateRestored": true
+    },
+    "resources": {
+      "searchInputs": 0,
+      "prepCountAttrs": [],
+      "items": [
+        "D14-B11-newscope D14-B11-newscope · 诊断说明与流程 · 未运行 在探索实验恢复",
+        "D14-B11-restored D14-B11-restored · 诊断说明与流程 · 未运行 在探索实验恢复",
+        "D14-B11-file D14-B11-file · 诊断说明与流程 · 未运行 在探索实验恢复",
+        "D14-B11-auto D14-B11-auto · 诊断说明与流程 · 未运行 在探索实验恢复",
+        "D12-budget-tooling D12-budget-tooling · 诊断说明与流程 · 进行中 在探索实验恢复",
+        "诊断说明 · triage 提示、追问顺序、路由提示 · GEPA skill-routing-hints-gepa · 诊断说明与流程 · 进行中 在探索实验恢复"
+      ],
+      "itemCount": 6,
+      "restoreButtons": [
+        "在探索实验恢复",
+        "在探索实验恢复",
+        "在探索实验恢复",
+        "在探索实验恢复",
+        "在探索实验恢复",
+        "在探索实验恢复"
+      ],
+      "emptyTexts": [
+        "还没有验证执行包。"
+      ],
+      "tableRows": 0
+    },
+    "restored": {
+      "generatedHeading": "已恢复的执行包",
+      "cardText": "执行包与恢复操作\n已恢复的执行包\nD12-budget-tooling\n唯一 ID：D12-budget-tooling · 短名：D12-budget-tooling\n目录：.s2-replay/evolve/workspace/prep/D12-budget-tooling\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令",
+      "alerts": [],
+      "statuses": [
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "versionAlerts": [],
+      "mentionsVersionChanged": false,
+      "mentionsVersionNoticeWords": false,
+      "scopeIncludeValue": "",
+      "scopeExcludeValue": "",
+      "checkedRegions": [
+        "选择修改范围 路由与追问顺序",
+        "选择修改范围 核验与证据检查",
+        "选择修改范围 工作轨迹与证据保存",
+        "选择修改范围 源码访问策略",
+        "选择修改范围 知识检索策略",
+        "选择修改范围 源码获取工具",
+        "选择修改范围 源码仓库登记表"
+      ],
+      "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置",
+      "budgetCardText": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。",
+      "inputs": [
+        {
+          "label": "执行方式",
+          "aria": "执行方式",
+          "tag": "select",
+          "type": null,
+          "value": "assisted"
+        },
+        {
+          "label": "最长运行时间?",
+          "aria": "最长运行时间",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "探索目标分数（0–1）?",
+          "aria": null,
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "最多评估次数（target_runs）?",
+          "aria": "最多评估次数（target_runs）",
+          "tag": "input",
+          "type": "number",
+          "value": "8"
+        },
+        {
+          "label": "最多 Worker 调用（worker_calls）?",
+          "aria": "最多 Worker 调用（worker_calls）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "最多累计 Token（tokens）?",
+          "aria": "最多累计 Token（tokens）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        }
+      ],
+      "nameInput": "D12-budget-tooling-reuse-20261219-1622",
+      "sampleStatuses": [
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "pageMentionsOldMarkers": [],
+      "controlsMentionOldMarkers": [],
+      "buttons": [
+        {
+          "text": "刷新",
+          "disabled": false
+        },
+        {
+          "text": "实验",
+          "disabled": false
+        },
+        {
+          "text": "实验监控",
+          "disabled": false
+        },
+        {
+          "text": "提案与交付",
+          "disabled": false
+        },
+        {
+          "text": "分析",
+          "disabled": false
+        },
+        {
+          "text": "资源",
+          "disabled": false
+        },
+        {
+          "text": "新建实验",
+          "disabled": false
+        },
+        {
+          "text": "探索执行包 6",
+          "disabled": false
+        },
+        {
+          "text": "Trace 归因",
+          "disabled": false
+        },
+        {
+          "text": "新建验证",
+          "disabled": false
+        },
+        {
+          "text": "验证执行包 0",
+          "disabled": false
+        },
+        {
+          "text": "实验记录 0",
+          "disabled": false
+        },
+        {
+          "text": "实验对比",
+          "disabled": false
+        },
+        {
+          "text": "配置管理",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "清空已选",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "上一页",
+          "disabled": true
+        },
+        {
+          "text": "下一页",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": true
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "建立运行状态",
+          "disabled": false
+        },
+        {
+          "text": "新建对话并填入指令",
+          "disabled": false
+        },
+        {
+          "text": "填入输入框",
+          "disabled": false
+        },
+        {
+          "text": "复制指令",
+          "disabled": false
+        },
+        {
+          "text": "关闭",
+          "disabled": false
+        }
+      ],
+      "mentionsGenerate": false
+    },
+    "restoredAfterExpand": {
+      "generatedHeading": "已恢复的执行包",
+      "cardText": "执行包与恢复操作\n已恢复的执行包\nD12-budget-tooling\n唯一 ID：D12-budget-tooling · 短名：D12-budget-tooling\n目录：.s2-replay/evolve/workspace/prep/D12-budget-tooling\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令",
+      "alerts": [],
+      "statuses": [
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "versionAlerts": [],
+      "mentionsVersionChanged": false,
+      "mentionsVersionNoticeWords": false,
+      "scopeIncludeValue": "",
+      "scopeExcludeValue": "",
+      "checkedRegions": [
+        "选择修改范围 路由与追问顺序",
+        "选择修改范围 核验与证据检查",
+        "选择修改范围 工作轨迹与证据保存",
+        "选择修改范围 源码访问策略",
+        "选择修改范围 知识检索策略",
+        "选择修改范围 源码获取工具",
+        "选择修改范围 源码仓库登记表"
+      ],
+      "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置",
+      "budgetCardText": "05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n生效顺序：先取算法注册默认；选配方时叠加该配方，未选配方时叠加全局策略；最后叠加本次实验覆盖。覆盖只写入当前执行包，不修改配方或全局配置；要保存全局默认值，请到「配置管理」单独保存。\n\n最长运行时间\n?\n分钟\n小时\n留空表示不设置时间上限；其他预算与目标分数仍然生效。\n探索目标分数（0–1）\n?\n最多评估次数（target_runs）\n?\n来源：本次实验覆盖；覆盖：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。\n最多 Worker 调用（worker_calls）\n?\n来源：未设置上限；当前配方、全局策略和本次覆盖均未填写，填写正数即可为此项设置边界检查。；正整数；留空表示不覆盖推荐值。\n最多累计 Token（tokens）\n?\n来源：未设置上限；当前配方、全局策略和本次覆盖均未填写，填写正数即可为此项设置边界检查。；正整数；留空表示不覆盖推荐值。\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。",
+      "inputs": [
+        {
+          "label": "执行方式",
+          "aria": "执行方式",
+          "tag": "select",
+          "type": null,
+          "value": "assisted"
+        },
+        {
+          "label": "最长运行时间?",
+          "aria": "最长运行时间",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "探索目标分数（0–1）?",
+          "aria": null,
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "最多评估次数（target_runs）?",
+          "aria": "最多评估次数（target_runs）",
+          "tag": "input",
+          "type": "number",
+          "value": "8"
+        },
+        {
+          "label": "最多 Worker 调用（worker_calls）?",
+          "aria": "最多 Worker 调用（worker_calls）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "最多累计 Token（tokens）?",
+          "aria": "最多累计 Token（tokens）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        }
+      ],
+      "nameInput": "D12-budget-tooling-reuse-20261219-1622",
+      "sampleStatuses": [
+        "已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）",
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "pageMentionsOldMarkers": [],
+      "controlsMentionOldMarkers": [],
+      "buttons": [
+        {
+          "text": "刷新",
+          "disabled": false
+        },
+        {
+          "text": "实验",
+          "disabled": false
+        },
+        {
+          "text": "实验监控",
+          "disabled": false
+        },
+        {
+          "text": "提案与交付",
+          "disabled": false
+        },
+        {
+          "text": "分析",
+          "disabled": false
+        },
+        {
+          "text": "资源",
+          "disabled": false
+        },
+        {
+          "text": "新建实验",
+          "disabled": false
+        },
+        {
+          "text": "探索执行包 6",
+          "disabled": false
+        },
+        {
+          "text": "Trace 归因",
+          "disabled": false
+        },
+        {
+          "text": "新建验证",
+          "disabled": false
+        },
+        {
+          "text": "验证执行包 0",
+          "disabled": false
+        },
+        {
+          "text": "实验记录 0",
+          "disabled": false
+        },
+        {
+          "text": "实验对比",
+          "disabled": false
+        },
+        {
+          "text": "配置管理",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "清空已选",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "上一页",
+          "disabled": true
+        },
+        {
+          "text": "下一页",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": true
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "",
+          "disabled": false
+        },
+        {
+          "text": "建立运行状态",
+          "disabled": false
+        },
+        {
+          "text": "新建对话并填入指令",
+          "disabled": false
+        },
+        {
+          "text": "填入输入框",
+          "disabled": false
+        },
+        {
+          "text": "复制指令",
+          "disabled": false
+        },
+        {
+          "text": "关闭",
+          "disabled": false
+        }
+      ],
+      "mentionsGenerate": false
+    },
+    "packagesView": {
+      "searchInputs": 0,
+      "prepCountAttrs": [],
+      "items": [],
+      "itemCount": 0,
+      "restoreButtons": [],
+      "emptyTexts": [],
+      "tableRows": 6
+    },
+    "final": {
+      "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+      "status": "",
+      "packages": [
+        "D12-budget-tooling",
+        "D14-B11-auto",
+        "D14-B11-file",
+        "D14-B11-newscope",
+        "D14-B11-restored",
+        "skill-routing-hints-gepa"
+      ]
+    }
+  },
+  "rpcActions": [
+    {
+      "action": "mount"
+    },
+    {
+      "action": "scope-preview",
+      "draftName": ""
+    },
+    {
+      "action": "explore-state",
+      "draftName": ""
+    },
+    {
+      "action": "prep-load",
+      "prepId": "D12-budget-tooling"
+    },
+    {
+      "action": "scope-preview",
+      "draftName": "D12-budget-tooling-reuse-20261219-1622"
+    },
+    {
+      "action": "explore-state",
+      "draftName": "D12-budget-tooling-reuse-20261219-1622"
+    }
+  ]
+}

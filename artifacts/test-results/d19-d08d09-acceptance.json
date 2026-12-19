@@ -1,0 +1,2927 @@
+{
+  "checkedAt": "2026-12-19T09:05:07.256Z",
+  "round": "d19-d08d09-after",
+  "url": "http://127.0.0.1:8781/",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "environment": "修复后验收：dev 宿主 8781，由 worktree 启动 dev/serve.mjs（加载 worktree 的 host 与 client.js），--root 隔离 clone；因 RPC 在 clone 根目录运行 scripts/rsi_prep.py，验收期间把 worktree 的修复后版本临时叠加到 clone，结束后按原字节恢复。只临时修改 clone 运行时 D12-budget-tooling 的 manifest/state 作为恢复夹具；未改真实 DSH、Agent、模型或正式数据。运行状态按人工模式建立，未执行评估器或搜索。",
+  "clone": {
+    "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "status": ""
+  },
+  "overlay": {
+    "applied": false,
+    "prepared": {
+      "headBefore": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+      "statusBefore": "",
+      "originalIds": [
+        "D12-budget-tooling",
+        "D14-B11-auto",
+        "D14-B11-file",
+        "D14-B11-newscope",
+        "D14-B11-restored",
+        "skill-routing-hints-gepa"
+      ],
+      "clonePrepShaBefore": "31207d91293668100389c64e1d43eee3749dd9c7a7e6177cb27c6ce0862b5f17",
+      "worktreePrepSha": "7e9f811589ace8491e47a12c86ac3280660ae6405e494f1209c93aebe7682ccb",
+      "cloneClientShaBefore": "6c70dc2ff7595a99eee19b8018ad239244d7063c410febfb971bdfb3e4fe2b61",
+      "worktreeClientSha": "1df1fef876cbe0bb064c9d06cc05265ff40c75b889ee66642470d3fc51b1a157",
+      "fixtureManifestSha": "e0ee6ba7b4aa8bc7e584fbae5cc75278794923d4154374102f23e84f11a7c957",
+      "fixtureStateSha": "ceecf54fcc495b99e0cb88a6b0d842643364d21cf88362a558ef24939c5dc84b",
+      "fixtureScopeInclude": [
+        "scripts/src_fetch.py"
+      ],
+      "fixtureScopeExclude": [
+        "source-catalog.d/training.yaml"
+      ],
+      "fixtureLimits": {
+        "max_seconds": 3600,
+        "target_score": 0.85
+      },
+      "oldMarkers": [
+        "d19-old-run-9f3a",
+        "d19-old-session-7b2c",
+        "d19-old-pending",
+        "d19-old-stop-reason"
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "修复后-空白实验入口直接可用，无需先到资源页管理执行包",
+      "ok": true,
+      "detail": {
+        "name": "",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "generatedCard": false,
+        "buttons": [
+          "刷新",
+          "实验",
+          "实验监控",
+          "提案与交付",
+          "分析",
+          "资源",
+          "新建实验",
+          "探索执行包 6",
+          "Trace 归因",
+          "新建验证",
+          "验证执行包 0",
+          "实验记录 0",
+          "实验对比",
+          "配置管理",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "恢复推荐值",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "清空已选",
+          "查看详情",
+          "查看详情",
+          "查看详情",
+          "查看详情",
+          "查看详情",
+          "查看详情",
+          "上一页",
+          "下一页",
+          "?",
+          "使用该文件",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "?",
+          "开始实验",
+          "生成执行包",
+          "关闭"
+        ]
+      }
+    },
+    {
+      "name": "修复后-资源页提供可编辑的执行包搜索框，初始列出六个包并显示本地与验证计数",
+      "ok": true,
+      "detail": {
+        "searchInputs": 1,
+        "editable": true,
+        "itemCount": 6,
+        "restoreButtons": 6,
+        "prepCountAttrs": [
+          {
+            "prep": "6/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 6 / 6 个 · 验证执行包 0 / 0 个。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "修复后-资源页本地执行包计数与验证执行包计数分开，验证空态不被搜索词改变",
+      "ok": true,
+      "detail": [
+        {
+          "prep": "6/6",
+          "validation": "0/0",
+          "exec": null,
+          "text": "本地执行包 6 / 6 个 · 验证执行包 0 / 0 个。"
+        }
+      ]
+    },
+    {
+      "name": "修复后-资源页输入多关键词 D12 gepa 后只显示同时命中的 D12 执行包",
+      "ok": true,
+      "detail": {
+        "searchInputs": 1,
+        "searchValue": "D12 gepa",
+        "prepCountAttrs": [
+          {
+            "prep": "1/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 1 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ],
+        "items": [
+          "D12-budget-tooling D12-budget-tooling · 诊断说明与流程 · 进行中 在探索实验恢复"
+        ],
+        "rows": [],
+        "itemCount": 1,
+        "tableRowCount": 0,
+        "restoreButtons": [
+          "在探索实验恢复"
+        ],
+        "emptyTexts": [
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "还没有验证执行包。"
+        ]
+      }
+    },
+    {
+      "name": "修复后-资源页搜索后计数显示本地 1/6、验证 0/0",
+      "ok": true,
+      "detail": [
+        {
+          "prep": "1/6",
+          "validation": "0/0",
+          "exec": null,
+          "text": "本地执行包 1 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+        }
+      ]
+    },
+    {
+      "name": "修复后-资源页输入 D14 命中四个 D14 执行包，不混入 D12 或 skill-routing",
+      "ok": true,
+      "detail": {
+        "count": 4,
+        "attrs": [
+          {
+            "prep": "4/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 4 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "修复后-资源页无匹配时显示本地空态、计数 0/6、没有恢复按钮",
+      "ok": true,
+      "detail": {
+        "searchInputs": 1,
+        "searchValue": "不存在的执行包zzz",
+        "prepCountAttrs": [
+          {
+            "prep": "0/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 0 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ],
+        "items": [],
+        "rows": [],
+        "itemCount": 0,
+        "tableRowCount": 0,
+        "restoreButtons": [],
+        "emptyTexts": [
+          "没有匹配的本地执行包；试试其他关键词。",
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "没有匹配的本地执行包；试试其他关键词。",
+          "还没有验证执行包。"
+        ]
+      }
+    },
+    {
+      "name": "修复后-资源页无匹配时验证执行包仍计数 0/0 并保留原空态",
+      "ok": true,
+      "detail": {
+        "attrs": [
+          {
+            "prep": "0/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 0 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ],
+        "empty": [
+          "没有匹配的本地执行包；试试其他关键词。",
+          "还没有验证执行包。"
+        ]
+      }
+    },
+    {
+      "name": "修复后-清空资源页搜索词后恢复六个执行包及 6/6 计数",
+      "ok": true,
+      "detail": {
+        "itemCount": 6,
+        "attrs": [
+          {
+            "prep": "6/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 6 / 6 个 · 验证执行包 0 / 0 个。"
+          }
+        ],
+        "restoreButtons": 6
+      }
+    },
+    {
+      "name": "修复后-历史 D12 恢复后显示且只显示一条版本变化提示",
+      "ok": true,
+      "detail": [
+        {
+          "text": "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。",
+          "attr": "changed"
+        }
+      ]
+    },
+    {
+      "name": "修复后-版本提示给出当时提交与当前检出短 SHA，并说明恢复内容、不恢复运行状态或会话、重新生成的初始基线",
+      "ok": true,
+      "detail": {
+        "baseRev": "d70bd582",
+        "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+        "notice": "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。",
+        "expectedShort": [
+          "d70bd582",
+          "5124f868"
+        ]
+      }
+    },
+    {
+      "name": "修复后-恢复历史执行包后使用新实验名称，保留独立执行包 ID",
+      "ok": true,
+      "detail": {
+        "nameInput": "D12-budget-tooling-reuse-20261219-1704",
+        "cardText": "执行包与恢复操作\n已恢复的执行包\nD12-budget-tooling\n唯一 ID：D12-budget-tooling · 短名：D12-budget-tooling\n目录：.s2-replay/evolve/workspace/prep/D12-budget-tooling\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令"
+      }
+    },
+    {
+      "name": "修复后-恢复草稿带回保存的额外指定与排除路径，两个 textarea 的值与夹具一致",
+      "ok": true,
+      "detail": {
+        "scopeIncludeValue": "scripts/src_fetch.py",
+        "scopeExcludeValue": "source-catalog.d/training.yaml"
+      }
+    },
+    {
+      "name": "修复后-恢复草稿仍选中原来的七个可改方面，范围预览按排除路径生效为六个文件",
+      "ok": true,
+      "detail": {
+        "checkedRegions": [
+          "选择修改范围 路由与追问顺序",
+          "选择修改范围 核验与证据检查",
+          "选择修改范围 工作轨迹与证据保存",
+          "选择修改范围 源码访问策略",
+          "选择修改范围 知识检索策略",
+          "选择修改范围 源码获取工具",
+          "选择修改范围 源码仓库登记表"
+        ],
+        "scopeStatuses": [
+          "已选 7 个可改方面，将授权并纳入初始版本 6 个文件（88.3 KiB）"
+        ]
+      }
+    },
+    {
+      "name": "修复后-恢复草稿保留四条已启用回归样本",
+      "ok": true,
+      "detail": [
+        "已选 4 条（均为已启用的回归样本）"
+      ]
+    },
+    {
+      "name": "修复后-恢复草稿保留 GEPA 搜索算法与 gepa-default 配方、target_runs 为 8",
+      "ok": true,
+      "detail": {
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "targetRunsValue": "8"
+      }
+    },
+    {
+      "name": "修复后-恢复草稿带回 maxSeconds 3600 与 targetScore 0.85，预算输入与摘要分别显示 60 分钟/最长 1 小时和目标分数 0.85",
+      "ok": true,
+      "detail": {
+        "maxSecondsValue": "60",
+        "budgetUnit": "minutes",
+        "targetScoreValue": "0.85",
+        "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长 1 小时 · 目标分数 0.85"
+      }
+    },
+    {
+      "name": "修复后-旧 state 的 runId、sessionId、pending、stop_reason 没有进入页面文字或任何控件值",
+      "ok": true,
+      "detail": {
+        "pageMentionsOldMarkers": [],
+        "controlsMentionOldMarkers": []
+      }
+    },
+    {
+      "name": "修复后-恢复后仍可从当前页面继续新建或生成，开始、生成和探索执行包入口都在",
+      "ok": true,
+      "detail": {
+        "subtabs": [
+          "新建实验",
+          "探索执行包 6",
+          "Trace 归因",
+          "新建验证",
+          "验证执行包 0",
+          "实验记录 0",
+          "实验对比",
+          "配置管理"
+        ],
+        "start": {
+          "text": "开始实验",
+          "disabled": false
+        },
+        "generate": {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      }
+    },
+    {
+      "name": "修复后-探索实验的执行包分区也有可编辑搜索框，初始六行并显示 6/6",
+      "ok": true,
+      "detail": {
+        "searchInputs": 1,
+        "editable": true,
+        "rows": 6,
+        "attrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "6/6",
+            "text": "显示 6 / 6 个执行包。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "修复后-执行包分区搜索 D12 gepa 只保留一行 D12，计数 1/6，恢复与指令按钮仍在",
+      "ok": true,
+      "detail": {
+        "searchInputs": 1,
+        "searchValue": "D12 gepa",
+        "prepCountAttrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "1/6",
+            "text": "显示 1 / 6 个执行包。多个关键词须同时命中。"
+          }
+        ],
+        "items": [],
+        "rows": [
+          "D12-budget-tooling D12-budget-tooling 诊断说明与流程 · gepa 进行中 2026-12-19 07:37 恢复 指令"
+        ],
+        "itemCount": 0,
+        "tableRowCount": 1,
+        "restoreButtons": [
+          "恢复",
+          "指令"
+        ],
+        "emptyTexts": [],
+        "bodyEmptyTexts": []
+      }
+    },
+    {
+      "name": "修复后-执行包分区无匹配时显示空态、0/6 计数，没有恢复或指令按钮",
+      "ok": true,
+      "detail": {
+        "searchInputs": 1,
+        "searchValue": "不存在的执行包zzz",
+        "prepCountAttrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "0/6",
+            "text": "显示 0 / 6 个执行包。多个关键词须同时命中。"
+          }
+        ],
+        "items": [],
+        "rows": [],
+        "itemCount": 0,
+        "tableRowCount": 0,
+        "restoreButtons": [],
+        "emptyTexts": [
+          "没有匹配的执行包；试试其他关键词。"
+        ],
+        "bodyEmptyTexts": [
+          "没有匹配的执行包；试试其他关键词。"
+        ]
+      }
+    },
+    {
+      "name": "修复后-清空执行包分区搜索词后恢复六行与 6/6 计数",
+      "ok": true,
+      "detail": {
+        "rows": 6,
+        "attrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "6/6",
+            "text": "显示 6 / 6 个执行包。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "修复后-从执行包分区搜索结果真实恢复 D12，仍显示版本变化提示且保持同一份恢复字段",
+      "ok": true,
+      "detail": {
+        "heading": "已恢复的执行包",
+        "versionAlerts": [
+          {
+            "text": "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。",
+            "attr": "changed"
+          }
+        ],
+        "scopeInclude": "scripts/src_fetch.py",
+        "scopeExclude": "source-catalog.d/training.yaml",
+        "maxSeconds": "60"
+      }
+    },
+    {
+      "name": "修复后-从恢复草稿真实生成一个新执行包，原六个包之外只新增一个目录",
+      "ok": true,
+      "detail": {
+        "generatedOk": true,
+        "ids": [
+          "D12-budget-tooling-reuse-20261219-1704"
+        ]
+      }
+    },
+    {
+      "name": "修复后-生成请求携带恢复草稿的额外范围、排除范围、运行上限、目标分数、四条样本与 GEPA 配方",
+      "ok": true,
+      "detail": {
+        "action": "generate",
+        "draft": {
+          "experimentName": "D12-budget-tooling-reuse-20261219-1704",
+          "target": "skill",
+          "loop": "gepa",
+          "recipe": "gepa-default",
+          "samples": {
+            "eval": [
+              "13934",
+              "16446",
+              "cpu-cache-miss",
+              "cpu-thread-switch"
+            ]
+          },
+          "scopeInclude": [
+            "scripts/src_fetch.py"
+          ],
+          "scopeExclude": [
+            "source-catalog.d/training.yaml"
+          ],
+          "scopeRegions": [
+            "diagnose.routing_hints",
+            "diagnose.verification_checklist",
+            "diagnose.trace_evidence",
+            "diagnose.source_usage",
+            "diagnose.knowledge_usage",
+            "tooling.source_fetch",
+            "tooling.source_catalog"
+          ],
+          "maxSeconds": 3600,
+          "targetScore": 0.85,
+          "override": {
+            "params": {
+              "population": 4,
+              "seed": 0,
+              "min_score": 0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 8
+            },
+            "seed": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "修复后-新包生成后尚未建立运行状态，目录里没有 state.json 或 run.json，也没有旧运行身份标记",
+      "ok": true,
+      "detail": {
+        "files": [
+          "AGENT-TASK.md",
+          "effective-config.json",
+          "experiment.yaml",
+          "manifest.json",
+          "policy.yaml",
+          "protocol.md",
+          "seed-files.json",
+          "seed.txt"
+        ],
+        "stateExists": false,
+        "runExists": false,
+        "markersAnywhere": []
+      }
+    },
+    {
+      "name": "修复后-新包 manifest 持久化 scopeInclude/scopeExclude 与旧 manifest 一致",
+      "ok": true,
+      "detail": {
+        "id": "D12-budget-tooling-reuse-20261219-1704",
+        "traceName": "D12-budget-tooling-reuse-20261219-1704",
+        "kind": "experiment",
+        "baseRev": "d70bd582",
+        "head": "d70bd582",
+        "createdAt": "2026-12-19T09:05:02+00:00",
+        "scopeInclude": [
+          "scripts/src_fetch.py"
+        ],
+        "scopeExclude": [
+          "source-catalog.d/training.yaml"
+        ],
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "seedFiles": {
+          "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+          "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+          "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+          "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+          "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+          "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+        },
+        "samples": {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+          "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+          "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8",
+          "cpu-thread-switch": "8a9d2fa3f79e270f84963ca07fc1964fc841cebced111a952f4090a96f558569"
+        },
+        "files": {
+          "experiment": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/experiment.yaml",
+          "seed": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/seed.txt",
+          "seedFiles": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/seed-files.json",
+          "policy": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/policy.yaml",
+          "effective": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/effective-config.json",
+          "protocol": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/protocol.md",
+          "task": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/AGENT-TASK.md",
+          "manifest": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/manifest.json"
+        }
+      }
+    },
+    {
+      "name": "修复后-新包 experiment.yaml 的 seed_meta 持久化范围字段，排除项生效后 seed_files 为六个，samples.eval 保留四条",
+      "ok": true,
+      "detail": {
+        "seed_meta": {
+          "source": "manual",
+          "baseRev": "d70bd582",
+          "regions": [
+            "diagnose.routing_hints",
+            "diagnose.verification_checklist",
+            "diagnose.trace_evidence",
+            "diagnose.source_usage",
+            "diagnose.knowledge_usage",
+            "tooling.source_fetch",
+            "tooling.source_catalog"
+          ],
+          "files": {
+            "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+            "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+            "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+            "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+            "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+            "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+          },
+          "scopeInclude": [
+            "scripts/src_fetch.py"
+          ],
+          "scopeExclude": [
+            "source-catalog.d/training.yaml"
+          ]
+        },
+        "seed_files": [
+          "scripts/src_fetch.py",
+          "skills/diagnose/SKILL.md",
+          "source-catalog.d/cann.yaml",
+          "source-catalog.d/deps.yaml",
+          "source-catalog.d/inference.yaml",
+          "source-catalog.d/torch.yaml"
+        ],
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss",
+            "cpu-thread-switch"
+          ]
+        }
+      }
+    },
+    {
+      "name": "修复后-新包保留 GEPA 算法参数与 target_runs 预算为 8，配方仍为 gepa-default",
+      "ok": true,
+      "detail": {
+        "name": "gepa",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "params": {
+          "population": 4,
+          "seed": 0,
+          "min_score": 0,
+          "cost_increase_ratio": 0.1,
+          "select_stage": "select.pareto",
+          "propose_stage": "propose.agent"
+        },
+        "budget": {
+          "target_runs": 8
+        }
+      }
+    },
+    {
+      "name": "修复后-新包保留旧包保存的初始基线，不把当前检出当成生成基线",
+      "ok": true,
+      "detail": {
+        "manifestBaseRev": "d70bd582",
+        "experimentBaseRev": "d70bd582",
+        "oldBaseRev": "d70bd582",
+        "head": "5124f868a47fd3d9bbd64730ca948152ce036d54"
+      }
+    },
+    {
+      "name": "修复后-生成的新包能按人工模式真实建立 state.json 与 run.json",
+      "ok": true,
+      "detail": {
+        "files": [
+          "AGENT-TASK.md",
+          "effective-config.json",
+          "experiment.yaml",
+          "manifest.json",
+          "policy.yaml",
+          "protocol.md",
+          "run.json",
+          "seed-files.json",
+          "seed.txt",
+          "state.json",
+          "state.json.decisions.jsonl",
+          "state.json.lock.lock"
+        ],
+        "stateExists": true,
+        "runExists": true,
+        "alerts": []
+      }
+    },
+    {
+      "name": "修复后-新 state 的 automation.limits 保留 3600 秒与 0.85 目标分数",
+      "ok": true,
+      "detail": {
+        "automation": {
+          "mode": "manual",
+          "approvals": [],
+          "limits": {
+            "max_seconds": 3600,
+            "target_score": 0.85
+          },
+          "started_epoch": 1797671105.4664564
+        },
+        "phase": "arm"
+      }
+    },
+    {
+      "name": "修复后-新 state、run 及其他新包文件都不含旧 runId、sessionId、pending、stop_reason 标记",
+      "ok": true,
+      "detail": {
+        "markersAnywhere": [],
+        "stateKeys": [
+          "state_schema",
+          "spec",
+          "arm_index",
+          "phase",
+          "loop",
+          "eval_loop",
+          "eval_arm",
+          "arm_results",
+          "pending",
+          "stop_reason",
+          "measurements",
+          "decisions_path",
+          "dataset",
+          "config_snapshot",
+          "record_source",
+          "prep",
+          "arm_seed_text",
+          "arm_seed_files",
+          "automation",
+          "paused",
+          "approved_action",
+          "approvals",
+          "arm_seed_sources"
+        ],
+        "run": {
+          "schema": "rsi-run-registration-v1",
+          "prep_id": "D12-budget-tooling-reuse-20261219-1704",
+          "experiment_id": "D12-budget-tooling-reuse-20261219-1704",
+          "spec": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\experiment.yaml",
+          "state": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\state.json",
+          "decisions": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\state.json.decisions.jsonl",
+          "root": "D:\\Record\\ux-clean-d12",
+          "started_at": "2026-12-19T09:05:05+00:00",
+          "updated_at": "2026-12-19T09:05:05+00:00",
+          "last_heartbeat_at": "2026-12-19T09:05:05+00:00",
+          "finished_at": null,
+          "event_id": null,
+          "stop_reason": null
+        }
+      }
+    },
+    {
+      "name": "修复后-建立运行状态的请求携带相同的运行时长与目标分数，模式为人工，没有旧身份字段",
+      "ok": true,
+      "detail": {
+        "action": "run-start",
+        "prepId": "D12-budget-tooling-reuse-20261219-1704",
+        "mode": "manual",
+        "maxSeconds": 3600,
+        "targetScore": 0.85,
+        "approvals": [],
+        "draft": {}
+      }
+    },
+    {
+      "name": "修复后-整段真实页面交互没有控制台错误、页面异常或失败请求",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "修复后-恢复、生成和建立运行状态的请求记录中不含旧运行身份标记",
+      "ok": true,
+      "detail": {
+        "markers": [],
+        "actions": [
+          "prep-load",
+          "prep-load",
+          "generate",
+          "run-start"
+        ]
+      }
+    }
+  ],
+  "passed": 37,
+  "failed": 0,
+  "uiLogs": [],
+  "observed": {
+    "prepare": {
+      "headBefore": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+      "statusBefore": "",
+      "originalIds": [
+        "D12-budget-tooling",
+        "D14-B11-auto",
+        "D14-B11-file",
+        "D14-B11-newscope",
+        "D14-B11-restored",
+        "skill-routing-hints-gepa"
+      ],
+      "clonePrepShaBefore": "31207d91293668100389c64e1d43eee3749dd9c7a7e6177cb27c6ce0862b5f17",
+      "worktreePrepSha": "7e9f811589ace8491e47a12c86ac3280660ae6405e494f1209c93aebe7682ccb",
+      "cloneClientShaBefore": "6c70dc2ff7595a99eee19b8018ad239244d7063c410febfb971bdfb3e4fe2b61",
+      "worktreeClientSha": "1df1fef876cbe0bb064c9d06cc05265ff40c75b889ee66642470d3fc51b1a157",
+      "fixtureManifestSha": "e0ee6ba7b4aa8bc7e584fbae5cc75278794923d4154374102f23e84f11a7c957",
+      "fixtureStateSha": "ceecf54fcc495b99e0cb88a6b0d842643364d21cf88362a558ef24939c5dc84b",
+      "fixtureScopeInclude": [
+        "scripts/src_fetch.py"
+      ],
+      "fixtureScopeExclude": [
+        "source-catalog.d/training.yaml"
+      ],
+      "fixtureLimits": {
+        "max_seconds": 3600,
+        "target_score": 0.85
+      },
+      "oldMarkers": [
+        "d19-old-run-9f3a",
+        "d19-old-session-7b2c",
+        "d19-old-pending",
+        "d19-old-stop-reason"
+      ]
+    },
+    "overlayShaAfter": "7e9f811589ace8491e47a12c86ac3280660ae6405e494f1209c93aebe7682ccb",
+    "initial": {
+      "name": "",
+      "loop": "gepa",
+      "recipe": "gepa-default",
+      "generatedCard": false,
+      "buttons": [
+        "刷新",
+        "实验",
+        "实验监控",
+        "提案与交付",
+        "分析",
+        "资源",
+        "新建实验",
+        "探索执行包 6",
+        "Trace 归因",
+        "新建验证",
+        "验证执行包 0",
+        "实验记录 0",
+        "实验对比",
+        "配置管理",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "恢复推荐值",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "清空已选",
+        "查看详情",
+        "查看详情",
+        "查看详情",
+        "查看详情",
+        "查看详情",
+        "查看详情",
+        "上一页",
+        "下一页",
+        "?",
+        "使用该文件",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "?",
+        "开始实验",
+        "生成执行包",
+        "关闭"
+      ]
+    },
+    "resources": {
+      "initial": {
+        "searchInputs": 1,
+        "searchValue": "",
+        "prepCountAttrs": [
+          {
+            "prep": "6/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 6 / 6 个 · 验证执行包 0 / 0 个。"
+          }
+        ],
+        "items": [
+          "D14-B11-newscope D14-B11-newscope · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-restored D14-B11-restored · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-file D14-B11-file · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-auto D14-B11-auto · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D12-budget-tooling D12-budget-tooling · 诊断说明与流程 · 进行中 在探索实验恢复",
+          "诊断说明 · triage 提示、追问顺序、路由提示 · GEPA skill-routing-hints-gepa · 诊断说明与流程 · 进行中 在探索实验恢复"
+        ],
+        "rows": [],
+        "itemCount": 6,
+        "tableRowCount": 0,
+        "restoreButtons": [
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复"
+        ],
+        "emptyTexts": [
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "还没有验证执行包。"
+        ]
+      },
+      "searchEditable": true,
+      "filtered": {
+        "searchInputs": 1,
+        "searchValue": "D12 gepa",
+        "prepCountAttrs": [
+          {
+            "prep": "1/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 1 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ],
+        "items": [
+          "D12-budget-tooling D12-budget-tooling · 诊断说明与流程 · 进行中 在探索实验恢复"
+        ],
+        "rows": [],
+        "itemCount": 1,
+        "tableRowCount": 0,
+        "restoreButtons": [
+          "在探索实验恢复"
+        ],
+        "emptyTexts": [
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "还没有验证执行包。"
+        ]
+      },
+      "filteredD14": {
+        "searchInputs": 1,
+        "searchValue": "D14",
+        "prepCountAttrs": [
+          {
+            "prep": "4/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 4 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ],
+        "items": [
+          "D14-B11-newscope D14-B11-newscope · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-restored D14-B11-restored · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-file D14-B11-file · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-auto D14-B11-auto · 诊断说明与流程 · 未运行 在探索实验恢复"
+        ],
+        "rows": [],
+        "itemCount": 4,
+        "tableRowCount": 0,
+        "restoreButtons": [
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复"
+        ],
+        "emptyTexts": [
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "还没有验证执行包。"
+        ]
+      },
+      "noMatch": {
+        "searchInputs": 1,
+        "searchValue": "不存在的执行包zzz",
+        "prepCountAttrs": [
+          {
+            "prep": "0/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 0 / 6 个 · 验证执行包 0 / 0 个。多个关键词须同时命中。"
+          }
+        ],
+        "items": [],
+        "rows": [],
+        "itemCount": 0,
+        "tableRowCount": 0,
+        "restoreButtons": [],
+        "emptyTexts": [
+          "没有匹配的本地执行包；试试其他关键词。",
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "没有匹配的本地执行包；试试其他关键词。",
+          "还没有验证执行包。"
+        ]
+      },
+      "cleared": {
+        "searchInputs": 1,
+        "searchValue": "",
+        "prepCountAttrs": [
+          {
+            "prep": "6/6",
+            "validation": "0/0",
+            "exec": null,
+            "text": "本地执行包 6 / 6 个 · 验证执行包 0 / 0 个。"
+          }
+        ],
+        "items": [
+          "D14-B11-newscope D14-B11-newscope · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-restored D14-B11-restored · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-file D14-B11-file · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D14-B11-auto D14-B11-auto · 诊断说明与流程 · 未运行 在探索实验恢复",
+          "D12-budget-tooling D12-budget-tooling · 诊断说明与流程 · 进行中 在探索实验恢复",
+          "诊断说明 · triage 提示、追问顺序、路由提示 · GEPA skill-routing-hints-gepa · 诊断说明与流程 · 进行中 在探索实验恢复"
+        ],
+        "rows": [],
+        "itemCount": 6,
+        "tableRowCount": 0,
+        "restoreButtons": [
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复",
+          "在探索实验恢复"
+        ],
+        "emptyTexts": [
+          "还没有验证执行包。"
+        ],
+        "bodyEmptyTexts": [
+          "还没有验证执行包。"
+        ]
+      }
+    },
+    "restored": {
+      "generatedHeading": "已恢复的执行包",
+      "cardText": "执行包与恢复操作\n已恢复的执行包\nD12-budget-tooling\n唯一 ID：D12-budget-tooling · 短名：D12-budget-tooling\n目录：.s2-replay/evolve/workspace/prep/D12-budget-tooling\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令",
+      "alerts": [
+        "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。"
+      ],
+      "statuses": [
+        "已选 7 个可改方面，将授权并纳入初始版本 6 个文件（88.3 KiB）",
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "versionAlerts": [
+        {
+          "text": "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。",
+          "attr": "changed"
+        }
+      ],
+      "scopeIncludeValue": "scripts/src_fetch.py",
+      "scopeExcludeValue": "source-catalog.d/training.yaml",
+      "checkedRegions": [
+        "选择修改范围 路由与追问顺序",
+        "选择修改范围 核验与证据检查",
+        "选择修改范围 工作轨迹与证据保存",
+        "选择修改范围 源码访问策略",
+        "选择修改范围 知识检索策略",
+        "选择修改范围 源码获取工具",
+        "选择修改范围 源码仓库登记表"
+      ],
+      "scopeStatuses": [
+        "已选 7 个可改方面，将授权并纳入初始版本 6 个文件（88.3 KiB）"
+      ],
+      "sampleStatuses": [
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长 1 小时 · 目标分数 0.85",
+      "inputs": [
+        {
+          "label": "执行方式",
+          "aria": "执行方式",
+          "tag": "select",
+          "type": null,
+          "value": "assisted"
+        },
+        {
+          "label": "最长运行时间?",
+          "aria": "最长运行时间",
+          "tag": "input",
+          "type": "number",
+          "value": "60"
+        },
+        {
+          "label": "探索目标分数（0–1）?",
+          "aria": null,
+          "tag": "input",
+          "type": "number",
+          "value": "0.85"
+        },
+        {
+          "label": "最多评估次数（target_runs）?",
+          "aria": "最多评估次数（target_runs）",
+          "tag": "input",
+          "type": "number",
+          "value": "8"
+        },
+        {
+          "label": "最多 Worker 调用（worker_calls）?",
+          "aria": "最多 Worker 调用（worker_calls）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "最多累计 Token（tokens）?",
+          "aria": "最多累计 Token（tokens）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        }
+      ],
+      "loopValue": "gepa",
+      "recipeValue": "gepa-default",
+      "budgetUnit": "minutes",
+      "nameInput": "D12-budget-tooling-reuse-20261219-1704",
+      "subtabs": [
+        "新建实验",
+        "探索执行包 6",
+        "Trace 归因",
+        "新建验证",
+        "验证执行包 0",
+        "实验记录 0",
+        "实验对比",
+        "配置管理"
+      ],
+      "pageMentionsOldMarkers": [],
+      "controlsMentionOldMarkers": [],
+      "buttons": [
+        {
+          "text": "刷新",
+          "disabled": false
+        },
+        {
+          "text": "实验",
+          "disabled": false
+        },
+        {
+          "text": "实验监控",
+          "disabled": false
+        },
+        {
+          "text": "提案与交付",
+          "disabled": false
+        },
+        {
+          "text": "分析",
+          "disabled": false
+        },
+        {
+          "text": "资源",
+          "disabled": false
+        },
+        {
+          "text": "新建实验",
+          "disabled": false
+        },
+        {
+          "text": "探索执行包 6",
+          "disabled": false
+        },
+        {
+          "text": "Trace 归因",
+          "disabled": false
+        },
+        {
+          "text": "新建验证",
+          "disabled": false
+        },
+        {
+          "text": "验证执行包 0",
+          "disabled": false
+        },
+        {
+          "text": "实验记录 0",
+          "disabled": false
+        },
+        {
+          "text": "实验对比",
+          "disabled": false
+        },
+        {
+          "text": "配置管理",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "恢复推荐值",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "清空已选",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "上一页",
+          "disabled": true
+        },
+        {
+          "text": "下一页",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "使用该文件",
+          "disabled": true
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        },
+        {
+          "text": "建立运行状态",
+          "disabled": false
+        },
+        {
+          "text": "新建对话并填入指令",
+          "disabled": false
+        },
+        {
+          "text": "填入输入框",
+          "disabled": false
+        },
+        {
+          "text": "复制指令",
+          "disabled": false
+        },
+        {
+          "text": "关闭",
+          "disabled": false
+        }
+      ],
+      "parsed": {
+        "targetRunsValue": "8",
+        "maxSecondsValue": "60",
+        "targetScoreValue": "0.85"
+      }
+    },
+    "exec": {
+      "initial": {
+        "searchInputs": 1,
+        "searchValue": "",
+        "prepCountAttrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "6/6",
+            "text": "显示 6 / 6 个执行包。"
+          }
+        ],
+        "items": [],
+        "rows": [
+          "D14-B11-newscope D14-B11-newscope 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D14-B11-restored D14-B11-restored 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D14-B11-file D14-B11-file 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D14-B11-auto D14-B11-auto 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D12-budget-tooling D12-budget-tooling 诊断说明与流程 · gepa 进行中 2026-12-19 07:37 恢复 指令",
+          "诊断说明 · triage 提示、追问顺序、路由提示 · GEPA skill-routing-hints-gepa 诊断说明与流程 · gepa 进行中 2026-12-19 07:37 恢复 指令"
+        ],
+        "itemCount": 0,
+        "tableRowCount": 6,
+        "restoreButtons": [
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令"
+        ],
+        "emptyTexts": [],
+        "bodyEmptyTexts": []
+      },
+      "searchEditable": true,
+      "filtered": {
+        "searchInputs": 1,
+        "searchValue": "D12 gepa",
+        "prepCountAttrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "1/6",
+            "text": "显示 1 / 6 个执行包。多个关键词须同时命中。"
+          }
+        ],
+        "items": [],
+        "rows": [
+          "D12-budget-tooling D12-budget-tooling 诊断说明与流程 · gepa 进行中 2026-12-19 07:37 恢复 指令"
+        ],
+        "itemCount": 0,
+        "tableRowCount": 1,
+        "restoreButtons": [
+          "恢复",
+          "指令"
+        ],
+        "emptyTexts": [],
+        "bodyEmptyTexts": []
+      },
+      "noMatch": {
+        "searchInputs": 1,
+        "searchValue": "不存在的执行包zzz",
+        "prepCountAttrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "0/6",
+            "text": "显示 0 / 6 个执行包。多个关键词须同时命中。"
+          }
+        ],
+        "items": [],
+        "rows": [],
+        "itemCount": 0,
+        "tableRowCount": 0,
+        "restoreButtons": [],
+        "emptyTexts": [
+          "没有匹配的执行包；试试其他关键词。"
+        ],
+        "bodyEmptyTexts": [
+          "没有匹配的执行包；试试其他关键词。"
+        ]
+      },
+      "cleared": {
+        "searchInputs": 1,
+        "searchValue": "",
+        "prepCountAttrs": [
+          {
+            "prep": null,
+            "validation": null,
+            "exec": "6/6",
+            "text": "显示 6 / 6 个执行包。"
+          }
+        ],
+        "items": [],
+        "rows": [
+          "D14-B11-newscope D14-B11-newscope 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D14-B11-restored D14-B11-restored 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D14-B11-file D14-B11-file 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D14-B11-auto D14-B11-auto 诊断说明与流程 · gepa 未运行 2026-12-19 09:15 恢复 指令",
+          "D12-budget-tooling D12-budget-tooling 诊断说明与流程 · gepa 进行中 2026-12-19 07:37 恢复 指令",
+          "诊断说明 · triage 提示、追问顺序、路由提示 · GEPA skill-routing-hints-gepa 诊断说明与流程 · gepa 进行中 2026-12-19 07:37 恢复 指令"
+        ],
+        "itemCount": 0,
+        "tableRowCount": 6,
+        "restoreButtons": [
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令",
+          "恢复",
+          "指令"
+        ],
+        "emptyTexts": [],
+        "bodyEmptyTexts": []
+      },
+      "restored": {
+        "generatedHeading": "已恢复的执行包",
+        "cardText": "执行包与恢复操作\n已恢复的执行包\nD12-budget-tooling\n唯一 ID：D12-budget-tooling · 短名：D12-budget-tooling\n目录：.s2-replay/evolve/workspace/prep/D12-budget-tooling\n执行方式 \n人工\n半自动\n全自动（待接入目标评估器与持续调度）\n建立运行状态\n版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。\n\n半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。\n\n新建对话并填入指令\n填入输入框\n复制指令\n查看完整指令",
+        "alerts": [
+          "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。"
+        ],
+        "statuses": [
+          "已选 7 个可改方面，将授权并纳入初始版本 6 个文件（88.3 KiB）",
+          "已选 4 条（均为已启用的回归样本）",
+          "已恢复执行包 D12-budget-tooling；检查后再生成或直接使用指令。"
+        ],
+        "versionAlerts": [
+          {
+            "text": "版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线。",
+            "attr": "changed"
+          }
+        ],
+        "scopeIncludeValue": "scripts/src_fetch.py",
+        "scopeExcludeValue": "source-catalog.d/training.yaml",
+        "checkedRegions": [
+          "选择修改范围 路由与追问顺序",
+          "选择修改范围 核验与证据检查",
+          "选择修改范围 工作轨迹与证据保存",
+          "选择修改范围 源码访问策略",
+          "选择修改范围 知识检索策略",
+          "选择修改范围 源码获取工具",
+          "选择修改范围 源码仓库登记表"
+        ],
+        "scopeStatuses": [
+          "已选 7 个可改方面，将授权并纳入初始版本 6 个文件（88.3 KiB）"
+        ],
+        "sampleStatuses": [
+          "已选 4 条（均为已启用的回归样本）"
+        ],
+        "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长 1 小时 · 目标分数 0.85",
+        "inputs": [
+          {
+            "label": "执行方式",
+            "aria": "执行方式",
+            "tag": "select",
+            "type": null,
+            "value": "assisted"
+          },
+          {
+            "label": "最长运行时间?",
+            "aria": "最长运行时间",
+            "tag": "input",
+            "type": "number",
+            "value": "60"
+          },
+          {
+            "label": "探索目标分数（0–1）?",
+            "aria": null,
+            "tag": "input",
+            "type": "number",
+            "value": "0.85"
+          },
+          {
+            "label": "最多评估次数（target_runs）?",
+            "aria": "最多评估次数（target_runs）",
+            "tag": "input",
+            "type": "number",
+            "value": "8"
+          },
+          {
+            "label": "最多 Worker 调用（worker_calls）?",
+            "aria": "最多 Worker 调用（worker_calls）",
+            "tag": "input",
+            "type": "number",
+            "value": ""
+          },
+          {
+            "label": "最多累计 Token（tokens）?",
+            "aria": "最多累计 Token（tokens）",
+            "tag": "input",
+            "type": "number",
+            "value": ""
+          }
+        ],
+        "loopValue": "gepa",
+        "recipeValue": "gepa-default",
+        "budgetUnit": "minutes",
+        "nameInput": "D12-budget-tooling-reuse-20261219-1704",
+        "subtabs": [
+          "新建实验",
+          "探索执行包 6",
+          "Trace 归因",
+          "新建验证",
+          "验证执行包 0",
+          "实验记录 0",
+          "实验对比",
+          "配置管理"
+        ],
+        "pageMentionsOldMarkers": [],
+        "controlsMentionOldMarkers": [],
+        "buttons": [
+          {
+            "text": "刷新",
+            "disabled": false
+          },
+          {
+            "text": "实验",
+            "disabled": false
+          },
+          {
+            "text": "实验监控",
+            "disabled": false
+          },
+          {
+            "text": "提案与交付",
+            "disabled": false
+          },
+          {
+            "text": "分析",
+            "disabled": false
+          },
+          {
+            "text": "资源",
+            "disabled": false
+          },
+          {
+            "text": "新建实验",
+            "disabled": false
+          },
+          {
+            "text": "探索执行包 6",
+            "disabled": false
+          },
+          {
+            "text": "Trace 归因",
+            "disabled": false
+          },
+          {
+            "text": "新建验证",
+            "disabled": false
+          },
+          {
+            "text": "验证执行包 0",
+            "disabled": false
+          },
+          {
+            "text": "实验记录 0",
+            "disabled": false
+          },
+          {
+            "text": "实验对比",
+            "disabled": false
+          },
+          {
+            "text": "配置管理",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "恢复推荐值",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "清空已选",
+            "disabled": false
+          },
+          {
+            "text": "查看详情",
+            "disabled": false
+          },
+          {
+            "text": "查看详情",
+            "disabled": false
+          },
+          {
+            "text": "查看详情",
+            "disabled": false
+          },
+          {
+            "text": "查看详情",
+            "disabled": false
+          },
+          {
+            "text": "查看详情",
+            "disabled": false
+          },
+          {
+            "text": "查看详情",
+            "disabled": false
+          },
+          {
+            "text": "上一页",
+            "disabled": true
+          },
+          {
+            "text": "下一页",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "使用该文件",
+            "disabled": true
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "?",
+            "disabled": false
+          },
+          {
+            "text": "开始实验",
+            "disabled": false
+          },
+          {
+            "text": "生成执行包",
+            "disabled": false
+          },
+          {
+            "text": "建立运行状态",
+            "disabled": false
+          },
+          {
+            "text": "新建对话并填入指令",
+            "disabled": false
+          },
+          {
+            "text": "填入输入框",
+            "disabled": false
+          },
+          {
+            "text": "复制指令",
+            "disabled": false
+          },
+          {
+            "text": "关闭",
+            "disabled": false
+          }
+        ]
+      }
+    },
+    "generatedIds": [
+      "D12-budget-tooling-reuse-20261219-1704"
+    ],
+    "generatedRpc": {
+      "action": "generate",
+      "draft": {
+        "experimentName": "D12-budget-tooling-reuse-20261219-1704",
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss",
+            "cpu-thread-switch"
+          ]
+        },
+        "scopeInclude": [
+          "scripts/src_fetch.py"
+        ],
+        "scopeExclude": [
+          "source-catalog.d/training.yaml"
+        ],
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "maxSeconds": 3600,
+        "targetScore": 0.85,
+        "override": {
+          "params": {
+            "population": 4,
+            "seed": 0,
+            "min_score": 0,
+            "cost_increase_ratio": 0.1,
+            "select_stage": "select.pareto",
+            "propose_stage": "propose.agent"
+          },
+          "budget": {
+            "target_runs": 8
+          },
+          "seed": 0
+        }
+      }
+    },
+    "generatedPage": {
+      "generatedHeading": "执行包已生成",
+      "cardText": "执行包与恢复操作",
+      "alerts": [],
+      "statuses": [
+        "已选 7 个可改方面，正在计算将授权的文件数与大小…",
+        "已选 4 条（均为已启用的回归样本）",
+        "执行包已生成：D12-budget-tooling-reuse-20261219-1704（D12-budget-tooling-reuse-20261219-1704）"
+      ],
+      "versionAlerts": [],
+      "scopeIncludeValue": "scripts/src_fetch.py",
+      "scopeExcludeValue": "source-catalog.d/training.yaml",
+      "checkedRegions": [
+        "选择修改范围 路由与追问顺序",
+        "选择修改范围 核验与证据检查",
+        "选择修改范围 工作轨迹与证据保存",
+        "选择修改范围 源码访问策略",
+        "选择修改范围 知识检索策略",
+        "选择修改范围 源码获取工具",
+        "选择修改范围 源码仓库登记表"
+      ],
+      "scopeStatuses": [
+        "已选 7 个可改方面，正在计算将授权的文件数与大小…"
+      ],
+      "sampleStatuses": [
+        "已选 4 条（均为已启用的回归样本）"
+      ],
+      "budgetSummary": "评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长 1 小时 · 目标分数 0.85",
+      "inputs": [
+        {
+          "label": "执行方式",
+          "aria": "执行方式",
+          "tag": "select",
+          "type": null,
+          "value": "assisted"
+        },
+        {
+          "label": "最长运行时间?",
+          "aria": "最长运行时间",
+          "tag": "input",
+          "type": "number",
+          "value": "60"
+        },
+        {
+          "label": "探索目标分数（0–1）?",
+          "aria": null,
+          "tag": "input",
+          "type": "number",
+          "value": "0.85"
+        },
+        {
+          "label": "最多评估次数（target_runs）?",
+          "aria": "最多评估次数（target_runs）",
+          "tag": "input",
+          "type": "number",
+          "value": "8"
+        },
+        {
+          "label": "最多 Worker 调用（worker_calls）?",
+          "aria": "最多 Worker 调用（worker_calls）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        },
+        {
+          "label": "最多累计 Token（tokens）?",
+          "aria": "最多累计 Token（tokens）",
+          "tag": "input",
+          "type": "number",
+          "value": ""
+        }
+      ],
+      "loopValue": "gepa",
+      "recipeValue": "gepa-default",
+      "budgetUnit": "minutes",
+      "nameInput": "D12-budget-tooling-reuse-20261219-1704",
+      "subtabs": [
+        "新建实验",
+        "探索执行包 7",
+        "Trace 归因",
+        "新建验证",
+        "验证执行包 0",
+        "实验记录 0",
+        "实验对比",
+        "配置管理"
+      ],
+      "pageMentionsOldMarkers": [],
+      "controlsMentionOldMarkers": [],
+      "buttons": [
+        {
+          "text": "刷新",
+          "disabled": false
+        },
+        {
+          "text": "实验",
+          "disabled": false
+        },
+        {
+          "text": "实验监控",
+          "disabled": false
+        },
+        {
+          "text": "提案与交付",
+          "disabled": false
+        },
+        {
+          "text": "分析",
+          "disabled": false
+        },
+        {
+          "text": "资源",
+          "disabled": false
+        },
+        {
+          "text": "新建实验",
+          "disabled": false
+        },
+        {
+          "text": "探索执行包 7",
+          "disabled": false
+        },
+        {
+          "text": "Trace 归因",
+          "disabled": false
+        },
+        {
+          "text": "新建验证",
+          "disabled": false
+        },
+        {
+          "text": "验证执行包 0",
+          "disabled": false
+        },
+        {
+          "text": "实验记录 0",
+          "disabled": false
+        },
+        {
+          "text": "实验对比",
+          "disabled": false
+        },
+        {
+          "text": "配置管理",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "恢复推荐值",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "清空已选",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "查看详情",
+          "disabled": false
+        },
+        {
+          "text": "上一页",
+          "disabled": true
+        },
+        {
+          "text": "下一页",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "使用该文件",
+          "disabled": true
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "?",
+          "disabled": false
+        },
+        {
+          "text": "开始实验",
+          "disabled": true
+        },
+        {
+          "text": "生成执行包",
+          "disabled": true
+        },
+        {
+          "text": "建立运行状态",
+          "disabled": false
+        },
+        {
+          "text": "新建对话并填入指令",
+          "disabled": false
+        },
+        {
+          "text": "填入输入框",
+          "disabled": false
+        },
+        {
+          "text": "复制指令",
+          "disabled": false
+        },
+        {
+          "text": "关闭",
+          "disabled": false
+        }
+      ]
+    },
+    "generatedBeforeStart": {
+      "id": "D12-budget-tooling-reuse-20261219-1704",
+      "dir": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704",
+      "files": [
+        "AGENT-TASK.md",
+        "effective-config.json",
+        "experiment.yaml",
+        "manifest.json",
+        "policy.yaml",
+        "protocol.md",
+        "seed-files.json",
+        "seed.txt"
+      ],
+      "stateExists": false,
+      "runExists": false,
+      "manifest": {
+        "id": "D12-budget-tooling-reuse-20261219-1704",
+        "traceName": "D12-budget-tooling-reuse-20261219-1704",
+        "kind": "experiment",
+        "baseRev": "d70bd582",
+        "head": "d70bd582",
+        "createdAt": "2026-12-19T09:05:02+00:00",
+        "scopeInclude": [
+          "scripts/src_fetch.py"
+        ],
+        "scopeExclude": [
+          "source-catalog.d/training.yaml"
+        ],
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "seedFiles": {
+          "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+          "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+          "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+          "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+          "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+          "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+        },
+        "samples": {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+          "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+          "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8",
+          "cpu-thread-switch": "8a9d2fa3f79e270f84963ca07fc1964fc841cebced111a952f4090a96f558569"
+        },
+        "files": {
+          "experiment": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/experiment.yaml",
+          "seed": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/seed.txt",
+          "seedFiles": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/seed-files.json",
+          "policy": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/policy.yaml",
+          "effective": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/effective-config.json",
+          "protocol": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/protocol.md",
+          "task": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/AGENT-TASK.md",
+          "manifest": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/manifest.json"
+        }
+      },
+      "experiment": {
+        "keys": [
+          "arms",
+          "base_rev",
+          "component",
+          "composition",
+          "eval_role",
+          "id",
+          "primary_arm",
+          "samples",
+          "scope_regions",
+          "seed",
+          "seed_files",
+          "seed_meta",
+          "seed_text",
+          "target",
+          "workbench"
+        ],
+        "seed_meta": {
+          "source": "manual",
+          "baseRev": "d70bd582",
+          "regions": [
+            "diagnose.routing_hints",
+            "diagnose.verification_checklist",
+            "diagnose.trace_evidence",
+            "diagnose.source_usage",
+            "diagnose.knowledge_usage",
+            "tooling.source_fetch",
+            "tooling.source_catalog"
+          ],
+          "files": {
+            "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+            "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+            "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+            "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+            "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+            "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+          },
+          "scopeInclude": [
+            "scripts/src_fetch.py"
+          ],
+          "scopeExclude": [
+            "source-catalog.d/training.yaml"
+          ]
+        },
+        "scope_regions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss",
+            "cpu-thread-switch"
+          ]
+        },
+        "base_rev": "d70bd582",
+        "primary_arm": "gepa",
+        "arms": [
+          {
+            "name": "gepa",
+            "loop": "gepa",
+            "recipe": "gepa-default",
+            "params": {
+              "population": 4,
+              "seed": 0,
+              "min_score": 0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 8
+            }
+          }
+        ],
+        "seed_files": [
+          "scripts/src_fetch.py",
+          "skills/diagnose/SKILL.md",
+          "source-catalog.d/cann.yaml",
+          "source-catalog.d/deps.yaml",
+          "source-catalog.d/inference.yaml",
+          "source-catalog.d/torch.yaml"
+        ]
+      },
+      "markersAnywhere": [],
+      "state": null,
+      "run": null
+    },
+    "generatedAfterStart": {
+      "id": "D12-budget-tooling-reuse-20261219-1704",
+      "dir": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704",
+      "files": [
+        "AGENT-TASK.md",
+        "effective-config.json",
+        "experiment.yaml",
+        "manifest.json",
+        "policy.yaml",
+        "protocol.md",
+        "run.json",
+        "seed-files.json",
+        "seed.txt",
+        "state.json",
+        "state.json.decisions.jsonl",
+        "state.json.lock.lock"
+      ],
+      "stateExists": true,
+      "runExists": true,
+      "manifest": {
+        "id": "D12-budget-tooling-reuse-20261219-1704",
+        "traceName": "D12-budget-tooling-reuse-20261219-1704",
+        "kind": "experiment",
+        "baseRev": "d70bd582",
+        "head": "d70bd582",
+        "createdAt": "2026-12-19T09:05:02+00:00",
+        "scopeInclude": [
+          "scripts/src_fetch.py"
+        ],
+        "scopeExclude": [
+          "source-catalog.d/training.yaml"
+        ],
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "seedFiles": {
+          "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+          "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+          "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+          "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+          "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+          "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+        },
+        "samples": {
+          "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+          "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+          "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8",
+          "cpu-thread-switch": "8a9d2fa3f79e270f84963ca07fc1964fc841cebced111a952f4090a96f558569"
+        },
+        "files": {
+          "experiment": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/experiment.yaml",
+          "seed": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/seed.txt",
+          "seedFiles": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/seed-files.json",
+          "policy": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/policy.yaml",
+          "effective": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/effective-config.json",
+          "protocol": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/protocol.md",
+          "task": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/AGENT-TASK.md",
+          "manifest": ".s2-replay/evolve/workspace/prep/D12-budget-tooling-reuse-20261219-1704/manifest.json"
+        }
+      },
+      "experiment": {
+        "keys": [
+          "arms",
+          "base_rev",
+          "component",
+          "composition",
+          "eval_role",
+          "id",
+          "primary_arm",
+          "samples",
+          "scope_regions",
+          "seed",
+          "seed_files",
+          "seed_meta",
+          "seed_text",
+          "target",
+          "workbench"
+        ],
+        "seed_meta": {
+          "source": "manual",
+          "baseRev": "d70bd582",
+          "regions": [
+            "diagnose.routing_hints",
+            "diagnose.verification_checklist",
+            "diagnose.trace_evidence",
+            "diagnose.source_usage",
+            "diagnose.knowledge_usage",
+            "tooling.source_fetch",
+            "tooling.source_catalog"
+          ],
+          "files": {
+            "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+            "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+            "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+            "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+            "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+            "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+          },
+          "scopeInclude": [
+            "scripts/src_fetch.py"
+          ],
+          "scopeExclude": [
+            "source-catalog.d/training.yaml"
+          ]
+        },
+        "scope_regions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss",
+            "cpu-thread-switch"
+          ]
+        },
+        "base_rev": "d70bd582",
+        "primary_arm": "gepa",
+        "arms": [
+          {
+            "name": "gepa",
+            "loop": "gepa",
+            "recipe": "gepa-default",
+            "params": {
+              "population": 4,
+              "seed": 0,
+              "min_score": 0,
+              "cost_increase_ratio": 0.1,
+              "select_stage": "select.pareto",
+              "propose_stage": "propose.agent"
+            },
+            "budget": {
+              "target_runs": 8
+            }
+          }
+        ],
+        "seed_files": [
+          "scripts/src_fetch.py",
+          "skills/diagnose/SKILL.md",
+          "source-catalog.d/cann.yaml",
+          "source-catalog.d/deps.yaml",
+          "source-catalog.d/inference.yaml",
+          "source-catalog.d/torch.yaml"
+        ]
+      },
+      "markersAnywhere": [],
+      "state": {
+        "state_schema": "rsi-experiment-v1",
+        "spec": {
+          "id": "D12-budget-tooling-reuse-20261219-1704",
+          "target": "skill",
+          "component": "diagnose.routing_hints",
+          "composition": "parallel",
+          "primary_arm": "gepa",
+          "eval_role": "eval",
+          "seed_text": "",
+          "seed": 0,
+          "samples": {
+            "eval": [
+              "13934",
+              "16446",
+              "cpu-cache-miss",
+              "cpu-thread-switch"
+            ]
+          },
+          "arms": [
+            {
+              "name": "gepa",
+              "loop": "gepa",
+              "recipe": "gepa-default",
+              "params": {
+                "population": 4,
+                "min_score": 0,
+                "seed": 0,
+                "select_stage": "select.pareto",
+                "propose_stage": "propose.agent",
+                "cost_increase_ratio": 0.1
+              },
+              "budget": {
+                "target_runs": 8
+              },
+              "roles": {
+                "eval": "eval"
+              }
+            }
+          ],
+          "scope_regions": [
+            "diagnose.routing_hints",
+            "diagnose.verification_checklist",
+            "diagnose.trace_evidence",
+            "diagnose.source_usage",
+            "diagnose.knowledge_usage",
+            "tooling.source_fetch",
+            "tooling.source_catalog"
+          ],
+          "seed_files": {
+            "skills/diagnose/SKILL.md": "---\nname: diagnose\ndescription: >\n  昇腾训练/推理问题（中断 / 精度 / 性能）要定位根因时用：按知识库 case 匹配给修复建议\n  （高危只提示停机保留现场），未命中转深度排查；最终解决时若库里没有同类 case，起草候选 case。需要能执行命令的 agent。\n---\n\n# Diagnose\n\n昇腾问题的核心诊断循环。你是辅助定位工具——**fix 是你给的建议，由人手动应用到客户环境，你不自动改生产**。\n\n> **本文是骨架**：只放六步与每单一律要守的规则。每步的展开在 `references/steps/`，按该步「何时读」的条件打开，不整组读——快路需要步骤 1 / 2 / 3 / 4 / 6 五份，全路再加 5。分支路径（紧急、深度排查、源码分析、数据探询）各有一个入口文件。skill 支撑文件一律放本 skill 的 `references/`，**不放仓库根 `references/`**（那是知识库/先验层）。\n\n## 何时用\n\n出现训练或推理问题（中断 / 精度 / 性能），且你在能执行 bash 的 agent 中。被打断后续接 → `/resume-diagnosis`。\n\n**只问思路的咨询不是接单**：工程师问\"这类问题怎么定位\"、手上没有报错原文或日志、不需要你给出这次的具体结论时，按已有知识直接答方法（可读先验层的流程词条），**不开 session、不写 trace**：trace 要回放的是\"看了哪些候选、给了什么修复、结果如何\"，没有现场证据的会话记录提供不了这两样。等对方贴出证据、要往下定结论时再开 session。\n\n## 流程选择（开屏一次，决定这次走到多深）\n\n**何时问**：确认这不是\"只问思路的咨询\"（见上一节）之后、开始收集症状之前。这时工程师已经在场，问一次的成本是十秒；拖到后面再问，等于让他为一条他已经不想要的路径跑完深度排查与报告。\n\n**问什么**（三个口子，按他答的走）：\n\n| 选择 | 走到哪一步为止 | 明确不做 |\n|---|---|---|\n| **快路**「先给最可能的结论 + 验证命令」 | 候选加载 → 命中即给结论 | 深度排查不在命中后自动展开；步骤 6 只出对话输出 + 一条最短 trace，报告与沉淀候选都不产 |\n| **全路**「完整排查到根因」 | 未命中继续深度排查 → 位置报告 → 沉淀候选 | —— |\n| **紧急**「生产中断，先恢复」 | 按 `references/emergency.md` 先 stabilize | 不钻深度排查、不写 postmortem |\n\n**怎么写进过程**：把选择记进 trace 的顶层 `summary` 与首条 user 事件，让续接的人一眼看到这单的目标。路径不同不改变下面骨架的**前四步**（收集、路由、候选加载与验证、探询）——路由质量与证据采集三条路都要，省掉它们会让快路变成瞎猜。真正的分叉在两处：**步骤 5 深度排查**与**步骤 6 产出**。\n\n**别把它做成问卷**：三个选项给编号，工程师回一个数字即可；他一开始就贴了完整的报错与日志、又没说要快速结论时，默认按**全路**走，只在结论交付时问一次要不要再往下（深挖 / 沉淀 / 都不用）。\n\n**改向不重来**：走到一半他说\"先给结论就行\"或\"继续挖\"，就切路径——已跑完的步骤不重跑，已写的 trace 不改写，新路径从当前步继续。\n\n## 紧急情况（生产中断）\n\n客户说「紧急 / 生产挂了 / 先恢复」时读 `references/emergency.md`：先查知识库，无匹配就给 stabilize 建议，不钻根因、不写 postmortem。\n\n## 流程（骨架）\n\n> 核心循环 = 收集 →（数据缺口则取采集面）→ 路由 →（键触发 + 背景：证据里的码/签名/名/平台组件词当场查）→ 两阶段加载 + 2.5 reference → 验证 →（未命中）深度排查 → 产出。每步只写「做什么 / 完成判据 / 读哪个文件」；步骤细节只写在对应文件里，本文不重复。\n\n> **开单先同步知识基线**（诊断读知识库的那一版 commit 坐标）：`trace_begin.py` 建单时读 `.local/settings.json` 的 `sync` 段，fetch 远端知识库（超时 10 秒），落后时按 ff-only 合并；失败不阻塞开单。一次合并对 `knowledge/` 立即生效，对 `skills/` 下次会话生效；带进 `dsh-plugins/` 的面板代码要重启 DSH 后生效。\n\n> **先验 trace 相似检测**（收集症状后、路由前）：扫 `traces/*.yaml`（**全部 status**——进行中 + 已结单都留在 `traces/`），按症状里的模型/框架/配置名/category 对每个 state 文件的 `summary`/`detected_framework`/`detected_category` 做**词法 grep 匹配**。\n> - **陈述，不提问**：命中就**说一句**——\"本地有 `<session_id>`，停在 <哪一步 / 结论一行>\"——然后**在同一条消息里继续按本次问题往下走**。工程师回\"就是这个\"再切 `/resume-diagnosis`。**不要写成\"要续接吗？\"**：那是把判断推给一个手上没有上下文的人，还把新问题卡在路由之前等答复。\n> - **有判据才提**：命中单的 `summary` 为空、或 trace 只有寥寥几步（裸 stub）时不提——念一个没有内容的 session，等于让工程师替你判断哪一单。\n> - **一轮最多提一次**，不随步骤重复。\n> - **只提同类**：匹配维度是模型/框架/配置名/category，同框架下的无关问题命中就是噪音；已 `resolved`/`escalated`/`archived` 的同类单同样只陈述（给结论一行供参考），不拦路、不泛泛问\"有未完成诊断要续接吗\"。\n> - **不在这里追旧单的反馈**：`feedback.outcome: pending` 是上一单的事，与本次问题无关——它挂在续接启动与面板待办上（规则见 `references/steps/6-deliver.md` 步骤 6）。开屏先审旧单是审讯，不是诊断。\n> - 状态词表见仓库根 `trace-status.yaml`。\n\n1. **收集症状 + 确认框架 + 落负载类型**：从材料里提取覆盖表的十行与环境变量，提取不到的行留空；缺口一次问全、逐值标来源；同时把现场事实按发生顺序写进 `incident_timeline`、环境一行写 `incident_env`。\n   **完成判据**：覆盖表每行有值或列为待问项；现场时间线已写进 trace。\n   → **必读** `references/steps/1-collect.md`\n2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。步骤 3、4、5 拿到设备面决定性证据时可改判（`domain_source: corrected`，规则在步骤 2 那份文件）。\n   **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。\n   → **必读** `references/steps/2-route.md`\n3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`；阶段 2.5 候选命中后读 `ref_knowledge` 取修复依据。\n   **完成判据**：候选 ≤5 且逐条有 `quickly_check` 结论；阶段 2.5 已取依据或记 `skipped` 加理由。\n   → **必读** `references/steps/3-cases.md`\n4. **验证 diagnosis checks**：对照已提供信息顺序验证；mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）；无 `fix_on_mismatch` → 标 `excluded_cases` 试下一个；版本按软匹配，不硬排除。\n   命中前用已查到的背景事实反证一次修复前提：事实明确排除前提才否决，适用面对不上记 `unknown` 并写进第 0 步核验。`hit` 事件记支撑 fix 的 `ref_ids`。\n   命中后若 case 带 `related_entries`，按链接读设备面条目；severity 取最严，缺决定性证据只给 `provisional` 与一条确认命令。\n   **完成判据**：命中进入步骤 6，全部排除进入步骤 5。\n   → 读 `references/steps/4-verify.md`\n5. **深度排查（未命中）**：**先取方法流程**（默认一条），并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；证据里有设备面线索时给一句采集面（不读硬件表）；都没有 → 诚实说「知识库未覆盖」并建议 `/to-postmortem`。\n   **完成判据**：流程取用与 Tier 3 各留事件（含 `miss` 理由）；结论能指回证据或明确未覆盖。\n   → 读 `references/steps/5-deep-dive.md`\n6. **产出**：`status` + 顶层 `summary` + 定位报告（**全路**）+ `sediment_candidates`（**全路**）+ `feedback` 挂账与回报指令 + `severity` / `fix_emitted`；`summary` 与三段内容字段走 content 写入口，报告同步修订。\n   **完成判据**：上述字段齐；报告前源码分析已走完或写明拿不到的原因；trace 收尾字段（`ended_at` / `stop_reason`）写齐。\n   → **必读** `references/steps/6-deliver.md`\n\n## 先验消费点（五个触发点）\n\n先验层由流程里的**缺口**触发，不是第四检索层（不参与候选路由 / 排序）。五个触发点的时点、trace 的 `purpose` 与探询纪律见 `references/reference-gaps.md`；**每个触发点都留 `outcome: hit|miss|skipped`**（`skipped` 必写理由）——不查不记录时，「查了没有」与「根本没查」在数据上同形。\n\n## 始终要避的坑（内联，不必读 reference 就知道）\n\n- **两种缺信息，两个时机**：①路由信息（症状/框架/版本/平台/部署形态）不全 → 步骤 1 问，**按步骤 1 那张固定行覆盖表逐行核，\"提取不到\"就是待问项**（不靠当场自评\"我是不是漏问了什么\"——平台、触发位置、已试过什么这三行的漏问都发生在自评上）；②验证候选所需的精确配置值（某 `--additional-config` 字段/量化档/硬件型号）→ 本步按需问。别混、别让用户全量倒；**别在确认该字段前把 provisional 结论写成 `hit`**（先给低置信假设 + 明确要什么来验证）。\n- **版本软匹配**：compat 不符只降排序分数、不硬排除（soft match）；没填的维度跳过。\n- **category 决定 quickly_check 形态**：interrupt→grep 签名；precision→数值阈值；performance→profiler 指标；**别混**。\n- **活锁 ≠ 组件故障**：同一请求/实体以固定节奏（~1s）重复打同一条日志、且计数冻结 → 判\"控制循环活锁\"（调度/接纳/抢占在反复重试却无法推进），**向控制循环上游走**——别把\"发日志的组件\"当故障组件（load/传输后端常只是表象，真实支点在调度/接纳/抢占层）。\n- **判别优先追问**：多假设并存时，先问能二分命中的那个问题（如\"PD prefill 节点是否禁用了抢占？\"这类**控制/调度**维度，而非数据流细节），再补数据流/传输细节——一刀命中，避免在错误维度上堆证据。\n- **类别冲突不得二选一（但有先后）**：日志/报错签名指向的方向与**症状性质**冲突时（例：症状是\"输出乱码\"→ precision，日志却是 store/BM 初始化失败 → interrupt 味），**按症状的性质定 category——症状是工程师手上那个现象，日志签名只是线索**；自动单选先走症状那条线，**在同一屏里说明另一条线的存在**（它需要哪些信息才走得通）。给一句覆盖点：「若你更关心 X，说一声我就切过去」——**不要停下来问他\"你觉得这是哪类问题\"**：他答不了这个判断，那正是要找你的原因。日志签名一侧的证据不丢：它作为备选线写明换向条件，不因为当前没走就删掉。\n- **引用记录先判形态**：日志、dump、配置、计数器都要先判形态：实时记录、某时刻快照、静态配置。出错后才落盘、周期写入、被消费后复位的值都算快照。快照不能单独支撑「在此之前发生了什么」或「因此导致」这类结论。同一个值在两处相同也不构成因果，要另找时序证据。\n- **日志要成过程，不要只摘一行**：材料里有日志、且读出了状态转折与重复区间 → 写进 `failure_process`（`nodes` 最多 8 条、`window` 起止；日志原文留证据文件，`clock_note` 记日志与墙钟时差）。面板第二层时间线与报告附录都用它；只摘一行会让「怎么一步步坏掉的」无从回看。\n- **反馈要挂账，不靠记性**：给完 fix **不在这里反问结果**（他还没应用）；立即写 `feedback`（`feedback_pending_since` 一并写）并给一条可复制的回报指令。反馈捕获是学习环的吞吐上限，而它原先只有一个**人在新会话里想起来**的入口。\n- **连续失败 ≤2（只计 fix 未解决）**：同一个问题给过两次 fix、客户应用后都未解决 → 转人工，不试第三个。**候选被 quickly_check 排除不计入**（那是候选穷尽，不是失败）。\n- **跨机比时间先核时钟**：拿多机日志排先后（\"哪个 rank 先挂\"\"哪台先断\"）之前，取各机都会记的**同一个事件**（任务启动 / HCCL 初始化 / 集群心跳）比时间差——秒级以内可直接排序，明显漂移或先后颠倒就把顺序结论**降级为不确定**并写明。时钟漂移不报错，它只是让\"最早的那个\"换成另一个节点。时间戳整体差整数小时多是单机时区配置，不是漂移（展开与记录见 `references/steps/5-deep-dive.md` 的「跨机时间线」一节）。\n\n## severity 闸门（命中后先看这个）\n\n读候选 case 的 `severity` 字段，决定输出策略：\n\n- `benign` → 直接给 fix\n- `service-affecting` → 给 fix，但标注 `fix_side_effects`（如 requires-restart），让人协调窗口\n- `data-loss-risk`（如\"checkpoint 可能被污染\"）→ **不直接给 fix**，输出\"先停训练、保留现场、通知 owner\"。高危 root cause 的正确动作是 halt 不是 patch\n\n每个 `fix_on_mismatch` 都带 `rollback`——人应用失败时能回退。\n\n## 每步必写 trace（硬要求）\n\n> **Trace 外置模式（可选开关）**：若本机开启了 Trace 外置模式（主检出 `.local/settings.json` 中 `trace_offload.enabled: true`，\n> 或运行时上下文注入了「Trace 外置模式已开启」），跳过本节及各步骤文件（`references/steps/1-collect.md`～`6-deliver.md`）里的\n> `traces/` 写入、`trace_*.py` 记账调用和证据落盘要求。\n>\n> 做关键判断或收到反馈时调用 `trace_note`（字段见工具描述）。后台从会话日志确定性生成 trace，全路收尾后生成报告。允许只读 `traces/*.yaml` 与 `traces/*.report.md`（用于开屏相似单检测和 `/resume-diagnosis`），诊断期交互照常执行。新 DSH 会话续接旧单时，第一条 `trace_note` 带 `action: \"resume\"`、`resume_from: \"<旧 trace 的 session_id 或文件名>\"`、`step: 旧 current_step+1`、`scope: \"full\"`；插件会把续接事件写回旧 trace，并让后台修订原报告。\n\ntrace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不写 trace 就无法分 **case 错**（改库）与 **执行错**（改 skill），硬改可能弄坏本来正确的 case。字段全集、词表与行文要求见 `references/diagnosis-trace.md`；本节只放每步都要守的规则。\n\n- **建单用脚本起 header，别照模板手打**：`python3 scripts/trace_begin.py --slug <日期>-<issue 号>-<短名> --framework <…> --platform <…> --category <…>`；派生字段由机器填，同时建 `traces/evidence/<slug>/`。**没有这个脚本的旧克隆**（内网没 sync）才照 `diagnosis_state.yaml.example` 手写，且必须自己写 `harness_session`。`external_evidence`（on|off）仍由你按工具有没有写。\n- **先解析 trace 目录（一次，之后全程用它）**：`python3 scripts/shared_dir.py traces` 打印的绝对路径就是本次要读写的 `traces/`——它锚在**主检出**，从 worktree 干活也不会写进一个主检出看不到的地方。**本 skill 里所有 `traces/…` 的读写（含最前面的相似检测）都以这个路径为准**。\n- **随手写三样，否则读数恒空**：每条 agent 事件带 `ts`（epoch 毫秒，**每一步至少第一条**），步骤 6 写顶层 `ended_at`，建 session 时写顶层 `harness_session`（DSH 里是 `$DSH_SESSION_ID`）。没有 `ts` 就切不出每步窗口与成本；单次耗时用 `created_at` → `ended_at`，缺 `ended_at` 就退到 `updated_at` 并在面板标明。\n- **非 DSH 的 agent 补三个值**：Claude Code / Codex 等没有 DSH 会话库的 agent 建单时显式传 `--harness-session`、`--model`、`--tokens-start`，收尾用 `python3 scripts/trace_usage.py --trace <trace> --tokens <本次总数>` 写顶层 `tokens`；不传就按历史单的回退规则，读数为空（不影响命中与工具计数）。模型名由 `trace_begin.py` 从 `harness_session` 对应的 DSH 会话记录写进顶层 `model`；取不到就留空，不猜。\n- **收尾核对顶层 `harness_session`**：跑 `ascend_trace_status` 时，本单那一行带 `⚠缺会话号` 就是漏了——当场补 `python3 scripts/link_harness_sessions.py --trace <本单文件名> --session-id \"$DSH_SESSION_ID\" --apply`。要的是 `$DSH_SESSION_ID`，不是本单的 `session_id`；更早的历史漏写单用不带 `--session-id` 的跑法（脚本去会话日志里认名字）。\n- **每条 agent 事件必带 `output`**（哪怕一句）：核验了谁 / 用什么判据 / 结果 pass|fail|conflict。只写 `reason` 的人读视图是空白。\n- **`hit` 的 `case` 只写真 case id**：未命中、上游定案、跨队案例这类说明写进 `output`，不要写成 `case: \"上游案在：#19191（…）\"`——面板与条目使用记录都会把它当成 case id。\n- **agent 事件**：`{role: agent, step, action, output, reason, ...}`，`action` 词表见 `references/diagnosis-trace.md`；`triage` 必带 `routed`；`report` 记 `report_file`（全路必写，快路不产报告也不写）；`reference_lookup` 必带 `purpose` 与 `outcome` 三态；`source_analysis` 必记 `tool_calls`，另记 `repo` / `ref` / `fetch_exit` / `verify`；`parallel_group` 记同批并发，`load_full` / `load_index` 记 `considered_candidates`。\n- **user 事件**：`{role: user, step, content, evidence}`——`content` 摘要（短）+ `evidence` 完整证据（`inline` 原文 / `files` 相对路径 / `sources` URL / `missing` 缺口）。\n- **`last_action`（每次提问后更新）**：以提问结束的一轮，顶层 `last_action` 写一句话，说明在等哪份材料、哪个决定或哪条命令输出；下一轮拿到回答后改写或清空。`evidence.missing` 只记那一轮缺的材料，历史事件不改写。面板与续接按 `last_action` 判断「等什么」，不按事件顺序推断。\n- **证据落盘铁律（必走，无例外）**：短原文 → `inline` 存完整原文；长命令/配置/日志块/附件 → **先写 `traces/evidence/<session_id>/<名>.txt`** 完整原文、`evidence.files` 用相对路径引用、`inline` 只留一行\"完整原文见 evidence.files\" + 关键指纹。**禁止**只写摘要、或把原文压成指纹塞 `inline`。\n- **写前自检**：问\"用户贴的原文现在在哪？\"——答不出\"已存在文件\"的相对路径或完整 `inline` → 证据未落，先落盘再写 trace。\n- **原件引文要核（有原件时）**：工程师交来**原件**时，引用原文另落 `evidence.quotes: [{file, line, quote}]`，写报告前跑 `python3 scripts/verify_evidence.py <trace> --root <原件根>`；核不过的引文不能支撑结论——对应结论**降级为推测**或回步骤 4 重新取证。对话里粘贴的片段不填 `quotes`，写一句\"无原件可核\"。\n- **时间戳**：建 session 写顶层 `created_at`；**每次写 trace 刷新顶层 `updated_at`**（含 resume 续接）。\n- **停止原因（收尾写一次）**：顶层 `stop_reason` 记这一单为什么停（`resolved_confirmed` / `halted_ask_user` / `budget_exhausted` / `escalated_tier3` / `abandoned` / `unknown`）。漏写按未记录统计。\n- **`kb_rev`（建 session 时写定，之后不改）**：`python3 scripts/kb_rev.py` 的末行 = 检出 HEAD 短 sha；拿不到 git 就写 `unknown`。跨机接手与事后误诊归因都要它。\n- **trace 边界（只记诊断轨迹 + 误诊归因，别混自演进）**：诊断中途的流程改进 / 设计讨论走 `traces/evidence/<session_id>/<session_id>_evnote.md`；`attribution` 执行错归因**仅限\"确实影响本次结论\"**。别把改进讨论写成 trace 的 user/agent 事件。\n\n## 不要做\n\n- 不要替人决定 root cause——给结构化清单，人执行后贴回结果\n- 不要连续尝试第三个 case——**两次 fix 未解决**即转人工（误诊保护的串联保护；候选被排除不计入）\n- 不要把全量 profiler 灌进 context——裁剪到相关 rank + 栈尾\n- 不要用 interrupt 的 grep 思路建 precision 的 quickly_check（category 形态不同）\n- **不要直接改本 skill / triage / reference 等会进诊断上下文的资产——改进动作先记录信号**：把观察交给 `python3 scripts/evolve_intake.py record …`；收尾不产 EV 卡、不跑实验。诊断中发现的流程改进（执行错/摩擦）走 `attribution`（执行错归因喂 component_tally），行为质量候选留给显式的 `/self-evolve` 分诊，**不混入本诊断 trace**。\n- 被打断 → `/resume-diagnosis`\n",
+            "scripts/src_fetch.py": "#!/usr/bin/env python3\n\"\"\"src_fetch.py —— 确定性获取（复用 / 新拉）**对应版本**的分析用源码\n\n背景（两件事叠在一起，2026-09-14 一起修）：\n\n  ① **闸门说假话（\"本地没找到这个版本就去 web 搜索\"的直接成因）**。旧实现的\"复用优先\"分支在版本\n     不符时**无条件** `print(\"复用 <路径>\")` + `return 0`——fetch/checkout 失败也走这条。而 SKILL 的\n     契约是\"非零退出 = 未取得源码\"，于是 agent 拿到 exit 0 + 一个路径、grep 不到预期符号 → 判\"本地\n     没有这个版本\" → 转 web 搜索。**换成任何目录布局这个失败都会复发**（布局只让\"有没有这个版本\"\n     可判定，不会让\"版本不符\"变成失败），所以退出码是本脚本的第一契约，不是附带改进。\n     加剧因素：`--ref 0.26.0` 与真实 tag `v0.26.0` 只差一个前缀——现在做 v 前缀容错解析，解析不到时\n     列出可用 tag（旧实现静默判不匹配）。\n  ② **缓存不可共享**。缓存根原为 `__file__` 上两级（= 执行脚本的那个检出），而 `src-code/` 是\n     .gitignore 件 → 新 worktree 天然没有它、`git worktree remove` 连它一起删；\"平铺版本目录给多\n     agent 协作\"在共享面根本不成立。现在根解析到**主检出**（同一克隆共享，复用 exec_log_path 的既有\n     范式；`--local` 可强制回检出内）。\n\n布局（每个版本目录自包含、互不干扰）：\n\n    src-code/<org>/<repo>/<解析后的 ref>/                     # 例：…/vllm-ascend/v0.26.0/\n    src-code/<org>/<repo>/<解析后的 ref>/.git/src-fetch-meta.json   # 版本标记（离线核对用）\n\n  版本目录名 = **解析后的** ref（tag/分支名；commit 用 `sha-<12>`），于是「本地有没有这个版本」是一次\n  目录名可判定的检查，且 `source_ref.ref` 与目录名是同一个 token（案例 ↔ 源码互查免费）。\n  每个版本是一次独立浅克隆（`--depth 1`）：代价是一份工作树，换来版本间物理隔离——并发诊断下不存在\n  \"别人 checkout 走了我正在读的版本\"这类静默错证据（单目录 + 换版本 checkout 的旧布局正是如此）。\n\n退出码契约（agent 依此决定下一步，别只看输出里的路径）：\n\n    0  已在本地产出该 ref 的树**并通过核对**（stdout 最后一行 = 绝对路径）\n    2  用法/参数问题（未知仓库且无 --url、--prune 缺 --ref、--prune 目标不存在…）\n    3  ref 解析不了：源可达但找不到该 tag/分支（**附可用 tag 示例**——多半是 tag 名不同或版本说错）\n    4  拉取失败：候选源都不可达/克隆失败，或拉到的提交与 ref 不符（失败成因归类打印：\n       环境限制/网络/凭据/其他——「环境限制」如 Windows 超长路径，开 core.longpaths 即可重试）\n    5  本地有该版本的目录但**核对不通过**（内容不是该 ref / 被外部改动）→ 确认后 --force 重拉\n    6  树已取到，但 `--verify` 的签名没出现在里面：**不能证明**它是该仓该版本 → 别当定位证据\n\n  stdout 末行只有两种形态：**exit 0 时是版本目录的绝对路径**，非零时是一行显式的失败声明\n  （`✗ 未取得该版本源码`）——绝不会把某个版本目录当成结果给出来。旧实现正是在这里让 agent 误以为\n  拿到了对应版本源码（版本不符也 exit 0 + 打印路径）。\n\n用法：\n  python3 scripts/src_fetch.py vllm-ascend --ref v0.23.0\n  python3 scripts/src_fetch.py vllm-ascend --ref 0.26.0        # 自动容错到 v0.26.0\n  python3 scripts/src_fetch.py vllm-project/vllm-ascend --ref v0.23.0\n  python3 scripts/src_fetch.py Ascend/MindSpeed-LLM --ref v0.23.0        # gitcode\n  python3 scripts/src_fetch.py my-org/my-repo --ref <commit>    # 未知仓：依次试 GitHub 与 GitCode\n  python3 scripts/src_fetch.py my-org/my-repo --ref <commit> --url https://...   # 自定义/私有\n  python3 scripts/src_fetch.py --find \"aclnnQuantBatchMatMulV3\" --ref 8.1.RC1    # 只知道签名、不知道在哪个仓\n  python3 scripts/src_fetch.py --find \"HcclAllReduce failed\" --ref v9.1.1 --verify \"HcclAllReduce failed\"\n  python3 scripts/src_fetch.py vllm-ascend --ref v0.23.0 --verify \"Handshake base port\"   # 取到后验证\n  python3 scripts/src_fetch.py --list                    # 仓目录（按层）与 host\n  python3 scripts/src_fetch.py --list-orgs               # 目录里的组织：host、是否可枚举、仓数\n  python3 scripts/src_fetch.py --list-org-repos cann     # 可枚举组织现枚举，其余列目录仓\n  python3 scripts/src_fetch.py --self-test               # 目录结构 + 真实签名用例\n  python3 scripts/src_fetch.py --list-versions           # 本地缓存：有哪些仓库、哪些版本（体积/时间/HEAD）\n  python3 scripts/src_fetch.py vllm-ascend --ref v0.23.0 --prune        # 手工删版本（无自动 GC）\n\n仓目录（数据面）在仓库根的 `source-catalog.d/<层>.yaml`，加载与校验在 `scripts/source_catalog.py`：\n补一个仓只改数据（层文件的 `repos` 与 `self_test` 各加一条），不改本脚本；改完跑 `--self-test`。\n`--catalog <目录>` 可换成夹具目录（场景测试与私有部署用）。\n\n`--find` 的退出码语义与取源码一致，调用方照旧只看退出码：\n  0  候选里**只有一个仓**能解析出该 ref → 已按它取好源码（stdout 末行 = 路径）\n  3  候选 ≥2（或一个都解析不到）→ stdout 给了带判据的候选表，**问工程师选哪个**，别猜\n  4  拉取失败（与普通路径同义）\n\"\"\"\nimport argparse\nimport json\nimport os\nimport re\nimport shutil\nimport subprocess\nimport sys\nimport time\nfrom datetime import datetime\nfrom pathlib import Path\n\nfrom _stdio import write_text_lf\n\nfrom exec_log_path import WHERE_LABEL_SRC, describe_src, resolve_src_code  # noqa: E402  （共享缓存根解析的单一事实源）\n\nimport source_catalog  # noqa: E402  （仓目录：数据面在 source-catalog.d/，本脚本只做取用流程）\nfrom _cli import main_entry\n\n# 已知仓库 → 有序候选 URL host（按可信度排序；同一仓库不同 host 是常态，自动回退）\nHOSTS = {\n    \"github\": \"https://github.com/{owner}/{repo}.git\",\n    \"gitcode\": \"https://gitcode.com/{owner}/{repo}.git\",\n    \"gitee\": \"https://gitee.com/{owner}/{repo}.git\",\n}\n\n\nROOT = Path(__file__).resolve().parent.parent\n_CATALOG = None\n\n\ndef _catalog(catalog=None):\n    \"\"\"目录的单例入口：显式传入（main / 测试）优先，否则按脚本位置加载默认目录。\"\"\"\n    global _CATALOG\n    if catalog is not None:\n        return catalog\n    if _CATALOG is None:\n        _CATALOG = source_catalog.load_catalog(source_catalog.default_dir(ROOT))\n    return _CATALOG\n\n\ndef set_catalog(catalog):\n    global _CATALOG\n    _CATALOG = catalog\nEXIT_OK = 0\nEXIT_USAGE = 2\nEXIT_REF_UNRESOLVED = 3\nEXIT_FETCH_FAILED = 4\nEXIT_LOCAL_MISMATCH = 5\nEXIT_VERIFY_FAILED = 6          # 取到了树，但签名没出现在里面：不能证明是它\n\nMETA_NAME = \"src-fetch-meta.json\"     # 落在 <版本目录>/.git/ 下（不在工作树里，git status 看不见）\nTMP_PREFIX = \".tmp-\"\nTMP_STALE_SECONDS = 6 * 3600          # 半途被杀留下的临时克隆：超过这个岁数由下次运行顺手清掉\n\n\ndef die(code: int, msg: str, tail: str = \"✗ 未取得该版本源码\") -> int:\n    \"\"\"失败出口：原因 + 可执行的下一步走 stderr；stdout 只留一行**显式的失败声明**当末行。\n\n    末行契约（调用方只看末行也安全）：exit 0 → 末行是版本目录的绝对路径；非零 → 末行是这句声明。\n    旧实现失败时也打印路径，正是\"agent 以为拿到了对应版本源码\"的入口。\n    \"\"\"\n    print(f\"src_fetch: {msg}\", file=sys.stderr)\n    print(f\"{tail}（exit {code}）\")\n    return code\n\n\ndef norm_repo(repo: str) -> str:\n    \"\"\"规范化仓库标识：去空白、尾部 .git；返回用于查表的键。\"\"\"\n    return repo.strip().rstrip(\"/\").removesuffix(\".git\")\n\n\ndef classify_fetch_failure(output: str) -> str:\n    \"\"\"取回失败 → 成因归类（一句话，带修法）；判定依据是 git 的报错原文。\n\n    为什么必须区分：「环境限制」（如 Windows 260 字符路径下 checkout 超长文件名失败，\n    开 `core.longpaths` 即好）与「网络不通」的下一步完全不同，光看\"拉取失败\"会把\n    \"环境能修\"误判成\"上游拿不到\"。判定是关键词匹配，可能归不到类——归不到就如实说\"其他\"。\n    \"\"\"\n    e = (output or \"\").lower()\n    if \"filename too long\" in e or \"unable to create file\" in e:\n        return (\"环境限制：checkout 创建超长路径文件失败——\"\n                \"开 `git config --global core.longpaths true` 后重试同一命令\")\n    if any(k in e for k in (\"could not resolve host\", \"connection\", \"timed out\",\n                            \"unable to access\", \"ssl\", \"network\")):\n        return \"网络：源不可达或连接中断——私网/内网仓用 --url 给可达地址\"\n    if any(k in e for k in (\"authentication\", \"403\", \"401\", \"credential\")):\n        return \"凭据：该地址需要认证——确认凭据或改用有权限的镜像地址\"\n    if \"permission denied\" in e:\n        return \"本地权限：目录/文件权限不足（不是镜像凭据问题）——检查缓存目录与本机账号的写权限\"\n    return \"其他：成因看 stderr 列出的报错原文\"\n\n\ndef lookup(repo: str, catalog=None):\n    \"\"\"返回 (canonical_org/repo, [候选 (host, {owner,repo}) ...])；未知仓库返回 (输入归一值, None)。\n\n    已知表来自 `source-catalog.d/`（数据面），本函数只做归一与格式转换。\n    \"\"\"\n    cat = _catalog(catalog)\n    canonical, sources = cat.lookup(repo)\n    if sources is None:\n        return canonical, None\n    cands = [(src[\"host\"], {k: v for k, v in src.items() if k != \"host\"}) for src in sources]\n    return canonical, cands\n\n\ndef explicit_sources(owner: str, repo: str, first_host: str = \"github\"):\n    \"\"\"显式仓名的候选 host：先给的首选，再补 GitHub 与 GitCode（去重）。\n\n    只试 GitHub 时，只在 GitCode 上有的仓（cann 的若干层、Ascend 的若干仓）会把\"知道仓名\"\n    退化成\"必须先进已知表\"。这里只追加候选，不改首选顺序：首选解析得到就不试后面的，\n    当前能取到的仓取法不变。\n    \"\"\"\n    hosts = []\n    for host in (first_host, \"github\", \"gitcode\"):\n        if host in HOSTS and host not in hosts:\n            hosts.append(host)\n    return [(host, {\"owner\": owner, \"repo\": repo}) for host in hosts]\n\n\ndef clone_url(host: str, owner: str, repo: str) -> str:\n    return HOSTS[host].format(owner=owner, repo=repo)\n\n\n# ---------------------------------------------------------------- 源码位置发现（--find）\n# 为什么需要：报错签名只知道\"是 CANN 的哪一层\"，不知道\"在哪个仓\"。过去这里只有 exit 3 +\n# \"给 --url\"——把找地址的活推给工程师，而组织仓库清单是可枚举的（一条匿名 API）。这一节\n# 把「确定是哪个仓」从人的记忆变成可复现的一步：候选 → 逐个试 ref → 只有一个能解析就自动定。\ndef candidate_repos(org: str, sig: str, catalog=None):\n    \"\"\"签名 → [(仓短名, why, 命中分)]；实现在 source_catalog，数据在 source-catalog.d/。\"\"\"\n    return _catalog(catalog).candidates(org, sig)\n\n\ndef is_fallback_candidate(org: str, sig: str, repo: str, catalog=None) -> bool:\n    \"\"\"该候选是否只是兜底命中（公共前缀命中、没有判别词）：兜底不构成唯一候选。\"\"\"\n    return _catalog(catalog).is_fallback(org, sig, repo)\n\n\ndef self_test(catalog=None) -> int:\n    \"\"\"目录自测：结构校验 + 数据里的真实签名用例。\n\n    这类表坏了只表现为静默零候选（诊断中看起来像\"上游没有这个仓\"），\n    把不变量与真实签名钉成断言是唯一能让它响亮失败的形态。\n    \"\"\"\n    cat = _catalog(catalog)\n    problems = cat.validate()\n    if problems:\n        print(\"✗ src_fetch 目录自测失败：\", file=sys.stderr)\n        for problem in problems:\n            print(f\"  - {problem}\", file=sys.stderr)\n        return 1\n    failures = cat.run_self_tests()\n    if failures:\n        print(\"✗ src_fetch 签名用例失败：\", file=sys.stderr)\n        for failure in failures:\n            print(f\"  - {failure}\", file=sys.stderr)\n        return 1\n    candidates = sum(len(cat.discover_repos(org)) for org in cat.orgs)\n    print(f\"✓ src_fetch 目录自测通过（{len(cat.layers)} 层、{len(cat.repos)} 个仓、\"\n          f\"{candidates} 个签名候选仓、{len(cat.self_tests)} 条真实签名）\")\n    return 0\n\n\ndef org_repo_catalog(org: str, sig: str = \"\", offline: bool = False, limit: int = 3, catalog=None):\n    \"\"\"→ (candidates, note)：候选仓清单。catalog 拉不到（离线/被限流）时 note 说明原因。\n\n    复用 gc_docs 的 `/orgs/<org>/repos` 分页（同一事实源，不再写一份 API 客户端）。\n    `--offline` 只在**签名关键词表**上做匹配、不联网——这是 CI 与断网现场的降级路径。\n    零候选就如实返回零候选：不许用\"仓名是签名子串\"这种兜底（实测 `geometry error` 会被\n    判成 `ge` 层——假阳性比零候选更糟，它会让调用方拿着错仓去读源码）。\"\"\"\n    cat = _catalog(catalog)\n    cands = candidate_repos(org, sig, cat)\n    meta = cat.orgs.get(org)\n    if offline:\n        return cands[:limit], \"离线模式：未枚举组织仓库（候选来自签名关键词表）\"\n    if meta is not None and not meta.enumerable:\n        return cands[:limit], f\"组织「{org}」没有可枚举的公开清单（只有 GitCode 组织匿名可枚举），候选只来自签名关键词表\"\n    try:\n        import gc_docs                                        # 延迟导入：只有这条路要联网\n        rows = gc_docs.api_pages(f\"/orgs/{org}/repos\", per_page=100)\n    except Exception as e:                                    # 网络/限流：降级，不静默\n        return cands[:limit], f\"组织仓库清单拉取失败（{type(e).__name__}）——候选来自签名关键词表\"\n    desc = {r.get(\"path\") or r.get(\"name\"): (r.get(\"description\") or \"\") for r in rows}\n    if not cands:\n        return [], (f\"{org} 组织共 {len(rows)} 仓，但签名没命中任何已知层——\"\n                    f\"用 `python3 scripts/gc_docs.py repos --org {org}` 列全表，\"\n                    f\"或向工程师要报错目录\")\n    out = []\n    for repo, why, score in cands[:limit]:\n        if repo in desc:\n            out.append((repo, why, score))\n    missing = [c[0] for c in cands[:limit] if c[0] not in desc]\n    note = \"\"\n    if missing:\n        note = (f\"⚠ 组织里没有这些仓（曾用名/已改名/已归档？）：{', '.join(missing)}——\"\n                f\"用 `--list` 与 gc_docs repos 复核\")\n    return out, note\n\n\ndef print_candidates(org: str, cands, note: str, ref: str, header: str = \"候选源码仓\"):\n    \"\"\"打给人看（也打给 agent 读）：候选 + 判据 + 下一步命令。**不替人选**。\"\"\"\n    print(f\"{header}（{org} 组织，ref={ref or '(默认分支)'}）：\")\n    for i, (repo, why, _score) in enumerate(cands, 1):\n        print(f\"  {i}) {org}/{repo} —— {why}\")\n    if note:\n        print(f\"  {note}\")\n    if org == \"cann\":\n        print(\"  判据：报错栈里的命名空间/接口前缀（aclnn*/Hccl*/ge::/aclrt*）比算子名更硬；\"\n              \"拿不准就问工程师「这个报错在你们那的 CANN 安装目录里落在哪个子目录」。\")\n        if len(cands) > 1:\n            print(\"  建议：CANN 各仓共用同一套版本号，所以「版本对得上」不能唯一定位——\"\n                  \"决定的是报错栈里的命名空间/接口前缀。定不下来就问工程师一句：\"\n                  \"这个报错在你们那的 CANN 安装目录里落在哪个子目录。\")\n    else:\n        print(\"  判据：报错栈里的命名空间/接口前缀与模块路径比仓名更硬；拿不准就问工程师\"\n              \"这个报错对应哪个仓，或它落在安装目录的哪个子目录。\")\n\n\ndef resolve_across_candidates(cands, ref: str):\n    \"\"\"候选逐个试 ref → ([(host, slot, url, resolved), ...], [(repo, url, 原因), ...])。\n\n    \"只有一个能解析\"是**证据**而不是猜测：版本对不上的仓解析不出这个 tag，解析本身因此是一\n    次廉价自证。**多个都能解析时不能替人选**（同名 tag 很常见）——交回去由调用方按报错栈定。\n    \"\"\"\n    hits, tried = [], []\n    for host, slot in cands:\n        url = slot[\"url\"] if host == \"custom\" else clone_url(host, slot[\"owner\"], slot[\"repo\"])\n        print(f\"尝试解析 {url} 的 ref「{ref or '(默认分支)'}」\")\n        res, err = resolve_ref(url, ref)\n        if res:\n            hits.append((host, slot, url, res))\n            print(f\"  ✓ {slot.get('owner','')}/{slot.get('repo','')} 有该 ref\"\n                  f\"（{res['kind']} {res['name']}）\")\n        else:\n            tried.append((f\"{slot.get('owner','')}/{slot.get('repo','')}\", url, err))\n            print(f\"  ✗ 解析不到：{err}\")\n    return hits, tried\n\n\ndef progress(cmd):\n    \"\"\"把一条将执行的 git 命令打到 stdout（trace tool_calls 的原材料：哪个源不可达）。\"\"\"\n    print(\"  $\", \" \".join(cmd))\n\n\ndef git_out(cmd):\n    p = subprocess.run(cmd, capture_output=True, text=True, encoding=\"utf-8\", errors=\"replace\")\n    return p\n\n\ndef looks_like_sha(s: str) -> bool:\n    return bool(re.fullmatch(r\"[0-9a-fA-F]{7,40}\", (s or \"\").strip()))\n\n\ndef ref_aliases(ref: str):\n    \"\"\"ref 的写法变体（有序）：原样优先，其次 v 前缀容错（0.26.0 ↔ v0.26.0）。\n\n    为什么必须有：issue/环境里写的是版本号（0.26.0），上游 tag 常是 v0.26.0。旧实现只按原样 fetch，\n    失败后**静默**判\"不匹配\"并 exit 0——那是\"agent 以为拿到了对应版本\"的入口之一。\n    \"\"\"\n    r = (ref or \"\").strip()\n    out = [r]\n    if len(r) > 1 and r[0] in \"vV\" and r[1].isdigit():\n        out.append(r[1:])\n    elif r[:1].isdigit():\n        out.append(\"v\" + r)\n    return out\n\n\ndef refs_equivalent(a: str, b: str) -> bool:\n    \"\"\"两个 ref 写法是否指同一版本（仅用于本地复用的**容错匹配**；命中会明确打印出来）。\"\"\"\n    a, b = (a or \"\").strip(), (b or \"\").strip()\n    return a == b or a in ref_aliases(b) or b in ref_aliases(a)\n\n\ndef ls_remote(url: str, patterns):\n    \"\"\"`git ls-remote <url> <patterns...>` → (refname→sha 字典, 错误串)。(None, err) = 源不可达。\"\"\"\n    p = git_out([\"git\", \"ls-remote\", url, *patterns])\n    if p.returncode != 0:\n        text = (p.stderr or p.stdout or \"\").strip()\n        return None, text.splitlines()[-1] if text else \"ls-remote 失败\"\n    have = {}\n    for line in p.stdout.splitlines():\n        if \"\\t\" not in line:\n            continue\n        sha, name = line.split(\"\\t\", 1)\n        have[name.strip()] = sha.strip()\n    return have, \"\"\n\n\ndef remote_head(url: str):\n    \"\"\"远程默认分支 → ({kind: default, name, sha, requested}, \"\")；失败 (None, 原因)。\"\"\"\n    p = git_out([\"git\", \"ls-remote\", \"--symref\", url, \"HEAD\"])\n    if p.returncode != 0:\n        return None, \"ls-remote --symref 失败（源不可达）\"\n    branch, sha = \"\", \"\"\n    for line in p.stdout.splitlines():\n        if line.endswith(\"\\tHEAD\"):\n            if line.startswith(\"ref:\"):\n                branch = line.split()[1].removeprefix(\"refs/heads/\")\n            else:\n                sha = line.split(\"\\t\", 1)[0]\n    if not sha:\n        return None, \"远程 HEAD 不可解析\"\n    return {\"kind\": \"default\", \"name\": branch or \"HEAD\", \"sha\": sha, \"requested\": \"\"}, \"\"\n\n\ndef resolve_ref(url: str, ref: str):\n    \"\"\"把用户给的 ref 解析为 {kind, name, sha, requested}；解析不了 → (None, 原因)。\n\n    tag 优先于同名分支（源码分析几乎总是钉 tag）；annotated tag 取 `^{}`（提交）而非 tag 对象。\n    \"\"\"\n    r = (ref or \"\").strip()\n    if not r:\n        return remote_head(url)\n    if looks_like_sha(r):\n        return {\"kind\": \"commit\", \"name\": r.lower(), \"sha\": r.lower(), \"requested\": r}, \"\"\n    pats = []\n    for name in ref_aliases(r):\n        pats += [f\"refs/tags/{name}\", f\"refs/tags/{name}^{{}}\", f\"refs/heads/{name}\"]\n    have, err = ls_remote(url, pats)\n    if have is None:\n        return None, err\n    for name in ref_aliases(r):\n        tag, deref, br = f\"refs/tags/{name}\", f\"refs/tags/{name}^{{}}\", f\"refs/heads/{name}\"\n        if deref in have:\n            return {\"kind\": \"tag\", \"name\": name, \"sha\": have[deref], \"requested\": r}, \"\"\n        if tag in have:\n            return {\"kind\": \"tag\", \"name\": name, \"sha\": have[tag], \"requested\": r}, \"\"\n        if br in have:\n            return {\"kind\": \"branch\", \"name\": name, \"sha\": have[br], \"requested\": r}, \"\"\n    return None, f\"源可达但找不到「{r}」对应的 tag/分支（已试 v 前缀容错）\"\n\n\ndef numeric_version(name: str):\n    \"\"\"tag/分支名里的前导数字版本 → (0, 26, 0)（`v0.26.0rc1` 与 `0.26.0` 都得到 (0,26,0)）。\"\"\"\n    m = re.match(r\"[vV]?(\\d+(?:\\.\\d+)*)\", (name or \"\").strip())\n    return tuple(int(x) for x in m.group(1).split(\".\")) if m else ()\n\n\ndef version_key(name: str):\n    \"\"\"**版本序**排序 key：v0.26.0rc1 > v0.9.2rc1（按字典序则相反）。\"\"\"\n    parts = re.split(r\"(\\d+)\", (name or \"\").lstrip(\"vV\"))\n    return [(1, int(p)) if p.isdigit() else (0, p) for p in parts if p != \"\"]\n\n\ndef available_tags(url: str):\n    \"\"\"该源的全部 tag（不在这里筛选——怎么给由 tag_hint 按请求的 ref 决定）。\"\"\"\n    p = git_out([\"git\", \"ls-remote\", \"--tags\", url])\n    if p.returncode != 0:\n        return []\n    return sorted({ln.split(\"\\t\", 1)[1].split(\"refs/tags/\")[-1]\n                   for ln in p.stdout.splitlines()\n                   if \"\\t\" in ln and \"refs/tags/\" in ln and not ln.rstrip().endswith(\"^{}\")})\n\n\ndef tag_hint(ref: str, tags):\n    \"\"\"解析不到该 ref 时给**一行能照做**的提示 → str（无话说则空串）。\n\n    真实世界发现（vllm-ascend）：0.26 系列只发了 rc，`v0.26.0` 不存在、真实 tag 是 `v0.26.0rc1`；\n    而\"按字典序取末 10 个\"会把 `v0.26.0rc1` 埋在 `v0.9.x` 之后——最需要它的时候恰恰没给出来。\n    所以先找**版本号相同**的（rc/后缀差异），再退到同 major.minor 系列，最后才是版本序最新若干。\n    \"\"\"\n    if not tags:\n        return \"\"\n    base = numeric_version(ref)\n    if base:\n        same_num = sorted([t for t in tags if numeric_version(t) == base], key=version_key)\n        if same_num:\n            return f\"版本号相同、只差后缀的可用 tag：{', '.join(same_num[:6])}（请求的 tag 本身不存在）\"\n        if len(base) >= 2:\n            series = sorted([t for t in tags if numeric_version(t)[:2] == base[:2]], key=version_key)\n            if series:\n                return (f\"同 {'.'.join(str(x) for x in base[:2])} 系列的可用 tag：\"\n                        f\"{', '.join(series[-6:])}\")\n    return f\"该源版本序最新的 tag：{', '.join(sorted(tags, key=version_key)[-8:])}\"\n\n\ndef head_sha(path: Path):\n    p = subprocess.run([\"git\", \"rev-parse\", \"HEAD\"], cwd=str(path),\n                       capture_output=True, text=True, encoding=\"utf-8\", errors=\"replace\")\n    return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else None\n\n\ndef describe_head(path: Path) -> str:\n    \"\"\"人读用：精确 tag，否则短 hash。\"\"\"\n    for args in ([\"describe\", \"--tags\", \"--exact-match\"], [\"log\", \"-1\", \"--format=%h\"]):\n        p = subprocess.run([\"git\"] + args, cwd=str(path),\n                           capture_output=True, text=True, encoding=\"utf-8\", errors=\"replace\")\n        if p.returncode == 0 and p.stdout.strip():\n            return p.stdout.strip()\n    return \"?\"\n\n\ndef meta_path(version_dir: Path) -> Path:\n    return version_dir / \".git\" / META_NAME\n\n\ndef read_meta(version_dir: Path):\n    try:\n        return json.loads(meta_path(version_dir).read_text(encoding=\"utf-8\"))\n    except Exception:\n        return None\n\n\ndef write_meta(version_dir: Path, meta: dict):\n    write_text_lf(meta_path(version_dir), json.dumps(meta, ensure_ascii=False, indent=2) + \"\\n\")\n\n\ndef version_token(res: dict) -> str:\n    \"\"\"版本目录名 = 解析后的 ref（tag/分支名原样，commit 用 sha-<12>）。\"\"\"\n    if res[\"kind\"] == \"commit\":\n        return \"sha-\" + res[\"name\"][:12]\n    return str(res[\"name\"]).replace(\"/\", \"__\")\n\n\ndef iter_version_dirs(repo_dir: Path):\n    \"\"\"某仓库下已有的版本目录（排除临时克隆与点目录）。\"\"\"\n    if not repo_dir.is_dir():\n        return []\n    return [d for d in sorted(repo_dir.iterdir())\n            if d.is_dir() and not d.name.startswith(\".\") and (d / \".git\").exists()]\n\n\ndef verify_version_dir(version_dir: Path):\n    \"\"\"**离线**核对一个版本目录 → (ok, 原因, meta)。不联网也能判\"这个目录是不是那个版本\"。\n\n    依据是目录内 .git/src-fetch-meta.json 记录的实际 HEAD（克隆落地后回填），与当前 HEAD 对照——\n    目录被外部 checkout 走、克隆半途被杀，都在这里被判出来，而不是被静默复用。\n    \"\"\"\n    meta = read_meta(version_dir)\n    head = head_sha(version_dir)\n    if head is None:\n        return False, \"不是可用的 git 工作树（缺 .git 或仓库损坏）\", meta\n    if meta is None:\n        return False, \"无 src-fetch 版本标记（旧布局手工 clone 的目录？）——无法确认它是哪个版本\", meta\n    if head != str(meta.get(\"sha\", \"\")):\n        return False, (f\"HEAD {head[:12]} 与标记的 {str(meta.get('sha', ''))[:12]} 不一致\"\n                       \"（目录被外部改过/克隆未完成）\"), meta\n    return True, \"\", meta\n\n\ndef match_local_meta(meta, ref: str):\n    \"\"\"本地标记是否对应用户请求的 ref → \"exact\" | \"sha\" | \"tolerant\" | None。\"\"\"\n    if not meta:\n        return None\n    r = (ref or \"\").strip()\n    if not r:\n        return \"exact\" if meta.get(\"ref_kind\") == \"default\" else None\n    if meta.get(\"ref_name\") == r or meta.get(\"ref_requested\") == r:\n        return \"exact\"\n    if looks_like_sha(r) and str(meta.get(\"sha\", \"\")).startswith(r.lower()):\n        return \"sha\"\n    if refs_equivalent(str(meta.get(\"ref_name\", \"\")), r):\n        return \"tolerant\"\n    return None\n\n\ndef find_local(repo_dir: Path, ref: str):\n    \"\"\"本地匹配该 ref 的版本目录 → [(dir, how, ok, 原因, meta)]。**不联网**。\"\"\"\n    out = []\n    for d in iter_version_dirs(repo_dir):\n        meta = read_meta(d)\n        how = match_local_meta(meta, ref)\n        if how is None:\n            continue\n        ok, why, meta = verify_version_dir(d)\n        out.append((d, how, ok, why, meta))\n    return out\n\n\ndef dir_size(path: Path) -> int:\n    total = 0\n    for root, _dirs, files in os.walk(path):\n        for f in files:\n            try:\n                total += os.path.getsize(os.path.join(root, f))\n            except OSError:\n                pass\n    return total\n\n\ndef human_size(n: int) -> str:\n    v = float(n)\n    for unit in (\"B\", \"KB\", \"MB\", \"GB\"):\n        if v < 1024 or unit == \"GB\":\n            return f\"{v:.0f} {unit}\" if unit == \"B\" else f\"{v:.1f} {unit}\"\n        v /= 1024.0\n    return f\"{v:.1f} GB\"\n\n\ndef mtime_date(path: Path) -> str:\n    try:\n        return datetime.fromtimestamp(path.stat().st_mtime).date().isoformat()\n    except OSError:\n        return \"?\"\n\n\ndef cleanup_stale_tmp(repo_dir: Path):\n    \"\"\"顺手清掉半途被杀留下的临时克隆（超 TMP_STALE_SECONDS；best-effort，不报错）。\"\"\"\n    if not repo_dir.is_dir():\n        return\n    for d in repo_dir.glob(TMP_PREFIX + \"*\"):\n        try:\n            if time.time() - d.stat().st_mtime > TMP_STALE_SECONDS:\n                shutil.rmtree(d, ignore_errors=True)\n        except OSError:\n            pass\n\n\ndef _capture(cmd) -> tuple[bool, str]:\n    \"\"\"跑一条命令并收下输出（stdout+stderr 合流）→ (是否成功, 输出原文)。\"\"\"\n    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,\n                       text=True, encoding=\"utf-8\", errors=\"replace\")\n    return p.returncode == 0, p.stdout or \"\"\n\n\ndef clone_into(url: str, res: dict, tmp: Path, depth: str) -> tuple[bool, str]:\n    \"\"\"把对应版本浅克隆到 tmp（tmp 必须是不存在的路径）→ (是否成功, git 输出原文)。\n\n    `-c advice.detachedHead=false`：钉 tag 必然进 detached HEAD，而 git 那段\"你在游离头指针上\"的建议\n    会混进 agent 看到的输出里（trace tool_calls 的噪声），让它看起来像出了岔子——这里去掉。\n    输出原文供失败出口归类成因（classify_fetch_failure）；成功路径不打印它，行为不变。\n    \"\"\"\n    quiet = [\"git\", \"-c\", \"advice.detachedHead=false\"]\n    outs: list[str] = []\n\n    def step(cmd) -> bool:\n        progress(cmd)\n        ok, out = _capture(cmd)\n        outs.append(out)\n        return ok\n\n    if res[\"kind\"] == \"commit\":\n        if not step([*quiet, \"clone\", \"--depth\", depth, url, str(tmp)]):\n            return False, \"\\n\".join(outs)\n        if not step([\"git\", \"-C\", str(tmp), \"fetch\", \"--depth\", depth, \"origin\", res[\"name\"]]):\n            return False, \"\\n\".join(outs)\n        return step([*quiet, \"-C\", str(tmp), \"checkout\", \"--detach\", res[\"name\"]]), \"\\n\".join(outs)\n    ok = step([*quiet, \"clone\", \"--depth\", depth, \"--branch\", res[\"name\"], url, str(tmp)])\n    return ok, \"\\n\".join(outs)\n\n\ndef install_version(tmp: Path, target: Path, meta: dict):\n    \"\"\"临时克隆 → 版本目录（原子 rename；并发时失败者复用赢家）→ (结果, 说明)。\"\"\"\n    write_meta(tmp, meta)\n    if target.exists():\n        ok, why, _ = verify_version_dir(target)\n        shutil.rmtree(tmp, ignore_errors=True)\n        return (\"reused\", \"另一进程已产出该版本\") if ok else (\"conflict\", why)\n    try:\n        os.rename(tmp, target)          # 同文件系统内原子；目标已存在则抛 OSError\n    except OSError:\n        ok, why, _ = verify_version_dir(target)\n        shutil.rmtree(tmp, ignore_errors=True)\n        return (\"reused\", \"另一进程并发产出，已复用\") if ok else (\"conflict\", why)\n    return \"installed\", \"\"\n\n\ndef list_versions(cache_root: Path, only_repo: str = \"\"):\n    \"\"\"本地缓存清单：有哪些仓库、哪些版本（体积/时间/HEAD）。\"\"\"\n    print(f\"源码缓存：{cache_root}\")\n    if not cache_root.is_dir():\n        print(\"  （还没有任何源码缓存）\")\n        return\n    repos = []\n    for org in sorted(p for p in cache_root.iterdir() if p.is_dir() and not p.name.startswith(\".\")):\n        for repo in sorted(p for p in org.iterdir() if p.is_dir() and not p.name.startswith(\".\")):\n            repos.append((f\"{org.name}/{repo.name}\", repo))\n    if only_repo:\n        key = norm_repo(only_repo).lower()\n        tail = key.split(\"/\")[-1]\n        repos = [(name, p) for name, p in repos if name.lower() == key or name.split(\"/\")[-1].lower() == tail]\n    if not repos:\n        print(f\"  （没有匹配「{only_repo}」的仓库缓存）\")\n        return\n    for name, repo_dir in repos:\n        versions = iter_version_dirs(repo_dir)\n        legacy = (repo_dir / \".git\").exists()\n        print(f\"\\n{name}  —— {len(versions)} 个版本\" + (\"  ⚠ 另有旧布局单检出\" if legacy else \"\"))\n        if not versions:\n            print(\"  （无版本目录）\")\n        for d in versions:\n            meta = read_meta(d)\n            ok, why, _ = verify_version_dir(d)\n            head = str((meta or {}).get(\"sha\", \"\"))[:12] or str(head_sha(d) or \"?\")[:12]\n            print(f\"  {d.name:<24} {human_size(dir_size(d)):>9}  {mtime_date(d)}  HEAD={head}\"\n                  + (\"\" if ok else f\"  ⚠ {why}\"))\n        if legacy:\n            print(f\"  ⚠ 旧布局单检出（{describe_head(repo_dir)}）：{repo_dir}/.git\")\n            print(\"    不参与版本复用、新版也不会动它；要留就手工 mv 进 <版本>/ 目录，否则删掉即可\")\n\n\ndef prune_version(repo_dir: Path, ref: str) -> int:\n    \"\"\"手工删除某版本目录（无自动 GC：正在被别的 agent 分析的版本不能自己消失）。\"\"\"\n    cands = [d for d in iter_version_dirs(repo_dir)\n             if d.name == ref or match_local_meta(read_meta(d), ref)]\n    if not cands:\n        have = \", \".join(d.name for d in iter_version_dirs(repo_dir)) or \"（无）\"\n        return die(EXIT_USAGE, f\"本地没有匹配「{ref}」的版本目录（现有：{have}）\", tail=\"✗ 未执行删除\")\n    if len(cands) > 1:\n        return die(EXIT_USAGE, f\"「{ref}」匹配到多个版本目录：{', '.join(d.name for d in cands)}——请用完整目录名\",\n                   tail=\"✗ 未执行删除\")\n    print(f\"删除 {cands[0]}（{human_size(dir_size(cands[0]))}）\")\n    shutil.rmtree(cands[0])\n    return EXIT_OK\n\n\n# ---------------------------------------------------------------- 目录查看与验证\ndef candidate_sources(catalog, org: str, short: str):\n    \"\"\"候选仓 → (canonical, [(host, slot), ...])；构造不出地址时第二项为 None。\n\n    目录登记过的仓用它的 sources（含 custom 与私有地址，`fast_path: false` 的签名候选仓也算）。\n    组织是 custom host 且仓没登记时不能凭空拼地址：调用方要报用法错，不能拼出没有 url 的 slot。\n    \"\"\"\n    canonical = f\"{org}/{short}\"\n    sources = catalog.sources_for(canonical)\n    if sources:\n        return canonical, [(src[\"host\"], {k: v for k, v in src.items() if k != \"host\"}) for src in sources]\n    meta = catalog.orgs.get(org)\n    if meta is not None and meta.host == \"custom\":\n        return canonical, None\n    host = meta.host if meta else \"gitcode\"\n    return canonical, [(host, {\"owner\": org, \"repo\": short})]\n\n\ndef die_no_url(canonical: str, org: str) -> int:\n    return die(EXIT_USAGE,\n               f\"组织「{org}」的 host 是 custom，但候选仓「{canonical}」没有登记可用的 url——\"\n               f\"把它写进 source-catalog.d 的 sources，或用 --url 显式给地址\")\n\n\ndef print_catalog(catalog) -> int:\n    \"\"\"--list：按层列仓、别名与 host，末尾给组织。\"\"\"\n    print(f\"源码仓目录：{catalog.base}（{len(catalog.layers)} 层、{len(catalog.repos)} 个仓）\")\n    for layer in catalog.layers:\n        repos = [repo for repo in catalog.repos.values() if repo.layer == layer]\n        if not repos:\n            continue\n        title = catalog.titles.get(layer, \"\")\n        print(f\"[{layer}]\" + (f\" {title}\" if title else \"\"))\n        for repo in repos:\n            hosts = \"、\".join(str(src.get(\"host\")) for src in repo.sources)\n            aliases = f\"  别名：{'、'.join(repo.aliases)}\" if repo.aliases else \"\"\n            flag = \"\" if repo.fast_path else \"  仅签名候选\"\n            print(f\"  {repo.canonical}  host：{hosts}{aliases}{flag}\")\n    for org in catalog.orgs.values():\n        state = \"可枚举\" if org.enumerable else \"不可枚举\"\n        print(f\"组织：{org.name}（{org.host}，{state}，{len(catalog.org_repos(org.name))} 个已登记的仓）\")\n    return EXIT_OK\n\n\ndef print_orgs(catalog) -> int:\n    \"\"\"--list-orgs：零候选时先看有哪些组织可枚举。\"\"\"\n    if not catalog.orgs:\n        print(\"目录里没有登记组织\")\n        return EXIT_OK\n    for org in catalog.orgs.values():\n        state = \"可枚举\" if org.enumerable else \"不可枚举\"\n        print(f\"{org.name}\\t{org.host}\\t{state}\\t{len(catalog.org_repos(org.name))} 个已登记的仓\")\n        if org.note:\n            print(f\"  说明：{org.note}\")\n    return EXIT_OK\n\n\ndef print_org_repos(catalog, org_name: str, offline: bool = False) -> int:\n    \"\"\"--list-org-repos：可枚举组织现枚举（GitCode 匿名），其余列目录里已登记的仓。\"\"\"\n    org = catalog.orgs.get(org_name)\n    repos = catalog.org_repos(org_name)\n    if org is None and not repos:\n        return die(EXIT_USAGE, f\"目录里没有登记组织「{org_name}」（--list-orgs 看已有组织）\")\n    if org is not None and org.enumerable and not offline:\n        try:\n            import gc_docs\n            rows = gc_docs.api_pages(f\"/orgs/{org_name}/repos\", per_page=100)\n        except Exception as e:\n            print(f\"组织清单拉取失败（{type(e).__name__}）——改为只列目录里已登记的仓\", file=sys.stderr)\n            rows = None\n        if rows is not None:\n            print(f\"{org_name}/ 共 {len(rows)} 个公开仓：\")\n            for row in rows:\n                name = row.get(\"path\") or row.get(\"name\") or \"\"\n                desc = (row.get(\"description\") or \"\").strip().replace(\"\\n\", \" \")\n                if len(desc) > 60:\n                    desc = desc[:60] + \"…\"\n                print(f\"  {org_name}/{name}  {desc}\")\n            return EXIT_OK\n    if not repos:\n        return die(EXIT_USAGE, f\"组织「{org_name}」不可枚举，目录里也没有登记它的仓\")\n    print(f\"目录里登记的「{org_name}」仓：\")\n    for repo in repos:\n        print(f\"  {repo.canonical}  {repo.why}\")\n    return EXIT_OK\n\n\ndef grep_signature(target: Path, sig: str) -> list[str]:\n    \"\"\"在已取到的树里搜字面量。git grep 优先；不可用时退回逐文件搜（跳过二进制与 .git）。\"\"\"\n    try:\n        proc = subprocess.run([\"git\", \"-C\", str(target), \"grep\", \"-n\", \"-F\", \"-e\", sig],\n                              capture_output=True, text=True, encoding=\"utf-8\", errors=\"replace\")\n    except OSError:\n        proc = None\n    if proc is not None:\n        if proc.returncode == 0:\n            return [line for line in proc.stdout.splitlines() if line]\n        if proc.returncode == 1:\n            return []\n    hits = []\n    needle = sig.encode(\"utf-8\")\n    for path in target.rglob(\"*\"):\n        if not path.is_file():\n            continue\n        rel = path.relative_to(target)\n        if \".git\" in rel.parts:\n            continue\n        try:\n            data = path.read_bytes()\n        except OSError:\n            continue\n        if b\"\\x00\" in data or needle not in data:\n            continue\n        for number, line in enumerate(data.decode(\"utf-8\", \"replace\").splitlines(), 1):\n            if sig in line:\n                hits.append(f\"{rel}:{number}:{line.strip()[:160]}\")\n        if len(hits) >= 500:\n            break\n    return hits\n\n\ndef finish_ok(target: Path, args) -> int:\n    \"\"\"成功出口：带 --verify 就先验证，命中才按 exit 0 收尾，未命中 exit 6。\"\"\"\n    if args.verify is not None:\n        hits = grep_signature(target, args.verify)\n        if not hits:\n            return die(EXIT_VERIFY_FAILED,\n                       f\"签名「{args.verify}」没有出现在 {target} 里：不能证明这是该版本的源码\"\n                       \"（仓或版本可能不对，也可能签名只在二进制里）。不要拿这份树当定位证据\",\n                       tail=\"✗ 验证未通过\")\n        print(f\"验证命中 {len(hits)} 处（{args.verify}）：\")\n        for line in hits[:20]:\n            print(f\"  {line}\")\n        if len(hits) > 20:\n            print(f\"  …其余 {len(hits) - 20} 处略\")\n    print(str(target))\n    return EXIT_OK\n\n\ndef print_discovery_next_steps(org: str, sig: str, ref: str) -> None:\n    \"\"\"零候选时的下一步：把\"找不到就问人\"之前的可复现动作列全。\"\"\"\n    print(\"下一步（按这个顺序试）：\")\n    print(\"  1) 列可枚举组织：python3 scripts/src_fetch.py --list-orgs\")\n    print(f\"  2) 列组织仓：python3 scripts/src_fetch.py --list-org-repos {org}\")\n    print(f\"  3) 搜到仓名后取回并验证：python3 scripts/src_fetch.py <org/repo> \"\n          f\"--ref {ref or '<版本>'} --verify \\\"{sig}\\\"\")\n    print(\"  4) 验证不过再问工程师：这个报错在安装目录里落在哪个子目录，或对应哪个仓\")\n\n\ndef main() -> int:\n    ap = argparse.ArgumentParser(description=\"确定性获取对应版本的源码\")\n    ap.add_argument(\"repo\", nargs=\"?\", help=\"仓库标识（已知名 / org/repo；未知需 --url）\")\n    ap.add_argument(\"--ref\", default=\"\", help=\"版本 tag/commit（源码分析依赖对应版本；空 = 默认分支）\")\n    ap.add_argument(\"--url\", default=\"\", help=\"自定义/私有 clone URL（内网、未知仓库时提供；脚本不碰凭据）\")\n    ap.add_argument(\"--dest\", default=None, help=\"本地缓存根目录（默认主检出 src-code/，见 --local）\")\n    ap.add_argument(\"--local\", action=\"store_true\", help=\"缓存根用当前检出（默认锚到主检出，跨 worktree 共享）\")\n    ap.add_argument(\"--force\", action=\"store_true\", help=\"本地目录版本不符/损坏时删掉重拉（否则非零退出）\")\n    ap.add_argument(\"--depth\", default=\"1\", help=\"clone 深度（默认浅拉 1，够 grep/读）\")\n    ap.add_argument(\"--list\", action=\"store_true\", help=\"列出已知仓库与 host\")\n    ap.add_argument(\"--list-versions\", action=\"store_true\", help=\"列出本地缓存的仓库与版本\")\n    ap.add_argument(\"--prune\", action=\"store_true\", help=\"删除 --ref 指定的本地版本目录（无自动 GC）\")\n    ap.add_argument(\"--find\", nargs=\"?\", const=\"\", default=None, metavar=\"签名\",\n                    help=\"只知道报错签名、不知道在哪个仓时用：枚举组织仓 → 给候选 → 能唯一解析就自动取\"\n                         \"（签名必填；枚举别的组织配 --org）\")\n    ap.add_argument(\"--org\", default=\"cann\", help=\"--find 枚举的组织（默认 cann）\")\n    ap.add_argument(\"--offline\", action=\"store_true\",\n                    help=\"不联网：候选只来自签名关键词表，组织清单只列目录里登记过的仓\")\n    ap.add_argument(\"--self-test\", action=\"store_true\",\n                    help=\"校验源码仓目录（结构 + 数据里的真实签名用例）；表坏了只会静默零候选\")\n    ap.add_argument(\"--root\", default=None, help=\"仓库根目录（默认：本脚本上两级）\")\n    ap.add_argument(\"--catalog\", default=None,\n                    help=\"源码仓目录（默认仓库根 source-catalog.d/；场景测试与私有部署用）\")\n    ap.add_argument(\"--verify\", metavar=\"签名\", default=None,\n                    help=\"取到或复用源码后，在树里搜这个字面量：命中 exit 0 并打印文件与行，未命中 exit 6\")\n    ap.add_argument(\"--list-orgs\", action=\"store_true\", help=\"列出目录里的组织（host、是否可枚举、仓数）\")\n    ap.add_argument(\"--list-org-repos\", metavar=\"组织\", default=None,\n                    help=\"列出某组织的仓：可枚举组织现枚举，其余列目录里已登记的仓\")\n    args = ap.parse_args()\n\n    root = Path(args.root).resolve() if args.root else ROOT\n    catalog = source_catalog.load_catalog(\n        Path(args.catalog).expanduser().resolve() if args.catalog else source_catalog.default_dir(root))\n    set_catalog(catalog)\n\n    if args.self_test:\n        return self_test(catalog)\n    if catalog.problems:\n        for problem in catalog.problems:\n            print(f\"⚠ 源码仓目录：{problem}\", file=sys.stderr)\n        if args.catalog:\n            return die(EXIT_USAGE, f\"--catalog 指向的目录不可用：{args.catalog}（原因见上）\")\n\n    if args.verify is not None and not args.verify.strip():\n        return die(EXIT_USAGE, \"--verify 需要非空签名（例：--verify \\\"HcclAllReduce failed\\\"）\")\n\n    if args.list:\n        return print_catalog(catalog)\n\n    if args.list_orgs:\n        return print_orgs(catalog)\n\n    if args.list_org_repos is not None:\n        return print_org_repos(catalog, args.list_org_repos, args.offline)\n    # --dest 归一为绝对路径：契约是\"stdout 末行 = 绝对路径\"，相对路径会让调用方拼错地方\n    explicit = Path(args.dest).expanduser().resolve() if args.dest else None\n    cache_root, where = resolve_src_code(root, explicit=explicit, local=args.local)\n\n    if args.list_versions:\n        print(f\"（{WHERE_LABEL_SRC.get(where, where)}）\")\n        list_versions(cache_root, args.repo or \"\")\n        return EXIT_OK\n\n    # `--find` 的签名是**显式值**，不占「仓名」这个位置参数：`nargs=\"?\"` 会把\n    # `--find --offline \"签名\"` 里的 \"签名\" 当成位置参数 repo（实测：仓='/签名'、签名空 →\n    # 走\"去 GitHub 试这个仓名\"），把不带签名的调用变成猜地址。写错命令行不该有静默语义。\n    find_sig = args.find or \"\"\n    if not args.repo and args.find is None:\n        return die(EXIT_USAGE, \"未指定 repo（--list 看已支持仓库，--list-versions 看本地缓存）\")\n\n    canonical, cands = lookup(args.repo or \"\", catalog)\n    if args.url:\n        cands = [(\"custom\", {\"url\": args.url})]\n        canonical = canonical or norm_repo(args.repo or \"\")\n        print(f\"自定义 URL：{args.url}\")\n\n    # 源码位置发现：只知道签名、不知道在哪个仓时，先枚举组织仓给候选，再逐个试 ref。\n    # 只有一个能解析 → 直接按它取（证据是\"版本对得上\"）；≥2 → 交回工程/工程师选，不猜。\n    if args.find is not None and not find_sig:\n        return die(EXIT_USAGE, \"--find 必须给报错签名（例：--find \\\"HcclAllReduce failed\\\"）——\"\n                               \"没有签名就没有候选判据（枚举整个组织等于把 82 仓全表丢给调用方）\")\n    if args.find is not None and cands is None and not args.url:\n        found, note = org_repo_catalog(args.org, find_sig, offline=args.offline, catalog=catalog)\n        if found:\n            print_candidates(args.org, found, note, args.ref,\n                             header=f\"签名「{find_sig}」的候选源码仓\")\n        # 显式给了仓名 → **以它为准**（人的指定比脚本的候选更权威；静默改用另一个仓\n        # 会让判断链断在这里，而输出看起来一切正常）。候选表照打，作为\"脚本本来会猜哪个\"的对照。\n        if args.repo:\n            given = norm_repo(args.repo)\n            org_host = catalog.orgs[args.org].host if args.org in catalog.orgs else \"gitcode\"\n            if org_host == \"custom\":\n                return die(EXIT_USAGE,\n                           f\"组织「{args.org}」的 host 是 custom，未登记的仓「{given}」需要 --url，\"\n                           f\"或先把它写进 source-catalog.d 的 sources\")\n            if \"/\" in given:                     # org/repo 形态：尊重给的 org，不再套 --org\n                owner, rname = given.split(\"/\", 1)\n            else:                                # 裸仓名：按 --org 组织下试，再回退到 GitHub 同名仓\n                owner, rname = args.org, given\n            candidates = explicit_sources(owner, rname, first_host=org_host)\n            canonical, cands = f\"{candidates[0][1]['owner']}/{candidates[0][1]['repo']}\", candidates\n            why = f\"签名没命中已知层，按你给的仓名试：{canonical}\" if not found else \\\n                  f\"以你给的仓名 {canonical} 为准（候选表仅作对照；不对就按候选编号重跑）\"\n            print(why + (\"（「%s」没进已知表也没有 /——按组织仓名处理）\" % args.repo\n                         if \"/\" not in given else \"\"))\n        elif not found:\n            if note:\n                print(f\"  说明：{note}\")\n            print_discovery_next_steps(args.org, find_sig, args.ref)\n            return die(EXIT_REF_UNRESOLVED,\n                       f\"签名「{find_sig}」在 {args.org} 里没命中任何候选仓\"\n                       + (f\"；{note}\" if note else \"\"))\n        else:\n            if args.offline and len(found) == 1:\n                # `--offline` 是「不联网」的承诺：唯一候选也不能顺手去联网核对 ref 再拉取\n                # （那样断网现场会得到一条拉取失败，看起来像\"上游没有这个仓\"）。\n                # 只有本地已核对通过的同版本才能复用，否则如实说清楚要什么。\n                canonical, cands = candidate_sources(catalog, args.org, found[0][0])\n                if cands is None:\n                    return die_no_url(canonical, args.org)\n                org_part, repo_part = canonical.split(\"/\", 1)\n                local = find_local(cache_root / org_part / repo_part, args.ref)\n                ok_local = [d for d, _how, ok, _why, _m in local if ok]\n                if ok_local:\n                    print(f\"离线模式：本地已有核对通过的版本 → 复用 {ok_local[0]}\")\n                else:\n                    return die(EXIT_REF_UNRESOLVED,\n                               f\"离线模式只给候选、不拉取：签名唯一命中 {args.org}/{found[0][0]}，\"\n                               f\"但本地没有它的「{args.ref or '(默认分支)'}」缓存。\"\n                               f\"去掉 --offline 可按该候选拉取；或先确认它是哪个仓再拉\")\n            only_fallback = (len(found) == 1\n                             and is_fallback_candidate(args.org, find_sig, found[0][0]))\n            if len(found) == 1 and not only_fallback:\n                canonical, cands = candidate_sources(catalog, args.org, found[0][0])\n                if cands is None:\n                    return die_no_url(canonical, args.org)\n                print(f\"唯一候选 → {canonical}\")\n            elif only_fallback:\n                return die(EXIT_REF_UNRESOLVED,\n                           f\"签名只命中到「{args.org}/{found[0][0]}」这一层的**公共前缀**\"\n                           f\"（没有判别词：算子名/接口名）——它能证明是这一层，不能证明就是这个仓。\"\n                           f\"按报错栈里的算子名/接口名重试 `--find`，或问工程师那个报错在 CANN \"\n                           f\"安装目录里落在哪个子目录；确认是它再跑 \"\n                           f\"`python3 scripts/src_fetch.py {args.org}/{found[0][0]} --ref {args.ref}`\")\n            else:\n                if args.offline:\n                    names = \"、\".join(f\"{args.org}/{name}\" for name, _w, _s in found)\n                    print_discovery_next_steps(args.org, find_sig, args.ref)\n                    return die(EXIT_REF_UNRESOLVED,\n                               f\"离线模式只给候选、不联网：{len(found)} 个候选都可能\"\n                               f\"（{names}）——去掉 --offline 再逐个试 ref，或先确认是哪个仓\")\n                cds, canonical_by_url = [], {}\n                for name, _w, _s in found:\n                    canonical_i, sources = candidate_sources(catalog, args.org, name)\n                    if sources is None:\n                        return die_no_url(canonical_i, args.org)\n                    for host, slot in sources:\n                        url = slot[\"url\"] if host == \"custom\" else clone_url(host, slot[\"owner\"], slot[\"repo\"])\n                        canonical_by_url[url] = canonical_i\n                        cds.append((host, slot))\n                hits, tried = resolve_across_candidates(cds, args.ref)\n                if not hits:\n                    print(\"  没有候选能解析出这个 ref——候选里选一个给准确版本，或让工程师报出\"\n                          \"CANN 安装目录下的子目录名：\", file=sys.stderr)\n                    for repo, url, err in tried:\n                        print(f\"    {repo}: {err}\", file=sys.stderr)\n                    return die(EXIT_REF_UNRESOLVED,\n                               f\"{len(found)} 个候选都没有 ref「{args.ref or '(默认分支)'}」\")\n                if len(hits) == 1:\n                    canonical = canonical_by_url.get(hits[0][2], hits[0][1].get(\"repo\", \"\"))\n                    cands = [hits[0][:2]]\n                    print(f\"唯一能解析该 ref 的候选 → {canonical}（按它取）\")\n                else:\n                    names = \"、\".join(canonical_by_url.get(h[2]) or h[1].get(\"repo\", \"\") for h in hits)\n                    return die(EXIT_REF_UNRESOLVED,\n                               f\"{len(hits)} 个候选都有 ref「{args.ref or '(默认分支)'}」——\"\n                               f\"同名 tag 不足以定位，**不能替人选**：{names}。\"\n                               f\"按报错栈的命名空间定一个，再跑 `python3 scripts/src_fetch.py \"\n                               f\"{args.org}/<repo> --ref {args.ref}`；\"\n                               f\"或问工程师那个报错在 CANN 安装目录里落在哪个子目录\")\n\n    if cands is None:\n        if \"/\" in canonical:\n            owner, repo_name = canonical.split(\"/\", 1)\n            cands = explicit_sources(owner, repo_name)\n            print(f\"未知仓库，依次试 GitHub 与 GitCode：{canonical}\")\n        else:\n            return die(EXIT_USAGE, f\"未知仓库「{args.repo}」（无 / 且不在已知表）——给 --url 或 org/repo\")\n\n    org, repo = canonical.split(\"/\", 1)\n    repo_dir = cache_root / org / repo\n\n    if args.prune:\n        if not args.ref:\n            return die(EXIT_USAGE, \"--prune 需要 --ref 指明删哪个版本（--list-versions 看现有版本）\", tail=\"✗ 未执行删除\")\n        if not repo_dir.is_dir():\n            return die(EXIT_USAGE, f\"本地没有该仓库的缓存：{repo_dir}\", tail=\"✗ 未执行删除\")\n        return prune_version(repo_dir, args.ref)\n\n    # ① 本地优先（**不联网**）：版本目录名 + 目录内标记就是答案\n    local = find_local(repo_dir, args.ref)\n    for d, how, ok, why, meta in local:\n        if ok:\n            note = \"（按 v 前缀容错匹配）\" if how == \"tolerant\" else \"\"\n            print(f\"复用 {d}（{meta.get('ref_kind')} {meta.get('ref_name')}，HEAD 已核对{note}）\")\n            print(f\"缓存：{describe_src(cache_root, where)}\")\n            return finish_ok(d, args)\n    bad_local = [(d, why) for d, _how, ok, why, _m in local if not ok]\n\n    if args.offline:\n        if bad_local:\n            d, why = bad_local[0]\n            return die(EXIT_LOCAL_MISMATCH,\n                       f\"离线模式只复用本地缓存：{d} 核对不通过（{why}）——去掉 --offline 会联网重拉\")\n        return die(EXIT_REF_UNRESOLVED,\n                   f\"离线模式只复用本地缓存：本地没有「{args.ref or '(默认分支)'}」的版本——\"\n                   \"去掉 --offline 才会联网拉取\")\n\n    # ② 需要联网：解析 ref（逐候选源）；解析不到就非零退出，并给可用 tag\n    resolved, url_used, failures = None, \"\", []\n    for host, slot in cands:\n        url = slot[\"url\"] if host == \"custom\" else clone_url(host, slot[\"owner\"], slot[\"repo\"])\n        print(f\"尝试解析 {url} 的 ref「{args.ref or '(默认分支)'}」\")\n        res, err = resolve_ref(url, args.ref)\n        if res:\n            resolved, url_used = res, url\n            break\n        failures.append(f\"{url}: {err}\")\n        hint = tag_hint(args.ref, available_tags(url))\n        if hint:\n            print(f\"    {hint}\")\n\n    if resolved is None:\n        for line in failures:\n            print(f\"  ✗ {line}\", file=sys.stderr)\n        if bad_local:\n            d, why = bad_local[0]\n            return die(EXIT_LOCAL_MISMATCH,\n                       f\"本地有该版本的目录但核对不通过：{d}（{why}）——\"\n                       \"确认它就是该版本就用 --force 重拉（会删掉该目录）\")\n        return die(EXIT_REF_UNRESOLVED,\n                   f\"未能解析 ref「{args.ref or '(默认分支)'}」：仓名可能不对，或 tag 名与预期不同\"\n                   \"（已自动容错 v 前缀）。先确认仓名（`gh search repos <关键词>`），再看上面列出的\"\n                   \"可用 tag 重试，或让用户确认版本号。**不要用 web 搜索代替取对应版本源码**\")\n\n    # ③ 版本目录已在（token 命中但标记不符/损坏）\n    target = repo_dir / version_token(resolved)\n    if target.exists() and not (target / \".git\").exists():\n        if not any(target.iterdir()):     # 空壳目录不携带任何信息，直接清掉\n            print(f\"清理空目录 {target}（无 .git、也无内容）\")\n            shutil.rmtree(target)\n    if target.exists():\n        ok, why, _ = verify_version_dir(target)\n        if ok:\n            print(f\"复用 {target}（本地已有该版本，HEAD 已核对）\")\n            print(f\"缓存：{describe_src(cache_root, where)}\")\n            return finish_ok(target, args)\n        if not args.force:\n            return die(EXIT_LOCAL_MISMATCH,\n                       f\"本地已有 {target} 但核对不通过：{why}——\"\n                       \"确认它就是该版本就加 --force 重拉（会删掉该目录后重新克隆）\")\n        print(f\"--force：删除核对不通过的 {target}\")\n        shutil.rmtree(target)\n\n    # ④ 拉取：临时目录 → 校验 → 原子 rename 进版本目录\n    cleanup_stale_tmp(repo_dir)\n    repo_dir.mkdir(parents=True, exist_ok=True)\n    tmp = repo_dir / f\"{TMP_PREFIX}{version_token(resolved)}-{os.getpid()}\"\n    shutil.rmtree(tmp, ignore_errors=True)\n    print(f\"拉取 {resolved['name']}（{resolved['kind']}）→ {target}\")\n    cloned, clone_out = clone_into(url_used, resolved, tmp, args.depth)\n    if not cloned:\n        shutil.rmtree(tmp, ignore_errors=True)\n        tail = [line for line in clone_out.strip().splitlines() if line.strip()][-5:]\n        if tail:\n            print(\"  git 报错（末 5 行）：\", file=sys.stderr)\n            for line in tail:\n                print(f\"    {line}\", file=sys.stderr)\n        return die(EXIT_FETCH_FAILED,\n                   f\"拉取失败（成因：{classify_fetch_failure(clone_out)}）：{url_used}\"\n                   f\"（ref {resolved['name']}）——「拿不到该版本源码」的结论要带上这里的成因；\"\n                   \"注意：本地已有的**其他**版本仍在，但该版本确实没取到\")\n    head = head_sha(tmp)\n    expect = str(resolved[\"sha\"])\n    ok_sha = bool(head) and (head == expect or (resolved[\"kind\"] == \"commit\" and head.startswith(expect)))\n    if not ok_sha:\n        shutil.rmtree(tmp, ignore_errors=True)\n        return die(EXIT_FETCH_FAILED,\n                   f\"拉到的 HEAD（{str(head)[:12]}）与 {resolved['name']} 解析出的提交（{expect[:12]}）不一致——\"\n                   \"拒绝把它当成本版本源码\")\n    meta = {\n        \"repo\": canonical, \"url\": url_used, \"ref_requested\": args.ref,\n        \"ref_kind\": resolved[\"kind\"], \"ref_name\": resolved[\"name\"],\n        \"sha\": head, \"fetched_at\": datetime.now().isoformat(timespec=\"seconds\"),\n    }\n    result, why = install_version(tmp, target, meta)\n    if result == \"conflict\":\n        return die(EXIT_LOCAL_MISMATCH,\n                   f\"目标目录 {target} 在本次拉取期间被其他进程产出且核对不通过：{why}（重试或 --force）\")\n    print(f\"{'产出' if result == 'installed' else '复用'} {target}\"\n          + (f\"（{why}）\" if why else \"（新增版本；其他版本目录保留不动）\"))\n    print(f\"缓存：{describe_src(cache_root, where)}\")\n    return finish_ok(target, args)\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main_entry(main))\n",
+            "source-catalog.d/cann.yaml": "# CANN 开源面（gitcode 的 cann 组织）。组织仓清单可现枚举，这里不写死数量。\n# 只收「错误签名会直接点到名字」的层，不把组织全表搬进 known：其余层由\n# `--list-org-repos cann` 现枚举。新增一个仓只改本文件，不改脚本。\nlayer: cann\ntitle: CANN 开源仓（gitcode 的 cann 组织）\n\norgs:\n  - name: cann\n    host: gitcode\n    enumerable: true\n    note: 组织仓清单匿名可枚举（/orgs/cann/repos，per_page 上限 100）\n\n# 已知表：别名直接命中时按 sources 顺序取（host 从可信到备份）。\n# fast_path: false 的仓只参与签名候选，不占已知表。\nrepos:\n  - repo: cann/ops-nn\n    sources:\n      - {host: gitcode, owner: cann, repo: ops-nn}\n    why: aclnn 神经网络类算子（Conv/MatMul/Attention 等）\n    discover:\n      all_of: [aclnn]\n      discriminators: [conv, matmul, attention]\n      fallback: true\n      primary: [aclnnop, opapi]\n\n  - repo: cann/ops-transformer\n    sources:\n      - {host: gitcode, owner: cann, repo: ops-transformer}\n    why: aclnn transformer 类算子\n    # 不设 all_of：MC2 分发/聚合算子（MoeDistributeDispatchV3 这类）的报错常只用 op 类名，\n    # 签名里没有 aclnn——卡 all_of 会对这类签名确定性判零（实测：--find 得零候选、exit 3，\n    # 而同一仓指名 --ref 一次就能取回）。any_of 收族词（moe/mc2/alltoall）不收泛词\n    # （dispatch/combine）：泛词会让「task dispatch failed」这类无关签名误判成唯一候选。\n    discover:\n      any_of: [attention, flash, increment, paged, rotary, moe, mc2, alltoall]\n      primary: [flashattention, pagedattention]\n\n  - repo: cann/ops-math\n    sources:\n      - {host: gitcode, owner: cann, repo: ops-math}\n    why: aclnn 数学类算子\n    discover:\n      all_of: [aclnn]\n      any_of: [matmul, quantbatchmatmul, add, mul, softmax, norm]\n      primary: [quantbatchmatmul, softmax]\n\n  - repo: cann/ops-cv\n    sources:\n      - {host: gitcode, owner: cann, repo: ops-cv}\n    why: aclnn 图像类算子\n    discover:\n      all_of: [aclnn]\n      any_of: [conv, roi, resize, crop]\n\n  - repo: cann/hccl\n    sources:\n      - {host: gitcode, owner: cann, repo: hccl}\n    why: 集合通信（Hccl* 接口、通信域/rank 表）\n    discover:\n      any_of: [hccl, hccltest, allreduce, allgather, reducescatter, alltoall, broadcast]\n      primary: [hccl, hccltest, allreduce, allgather, reducescatter, alltoall]\n\n  - repo: cann/hcomm\n    sources:\n      - {host: gitcode, owner: cann, repo: hcomm}\n    why: HCCL 的通信基础库（通信资源/单边通信）\n    discover:\n      any_of: [hcomm, hcommres]\n      primary: [hcomm, hcommres]\n\n  - repo: cann/ge\n    sources:\n      - {host: gitcode, owner: cann, repo: ge}\n    why: \"图编译器与执行器（ge:: 命名空间）\"\n    discover:\n      any_of: [ge, geapi, graphengine, geir]\n      primary: [ge, geapi, graphengine, geir]\n\n  - repo: cann/metadef\n    sources:\n      - {host: gitcode, owner: cann, repo: metadef}\n    why: 算子元数据定义（算子原型/属性注册）\n    discover:\n      any_of: [metadef, opproto, implytype]\n      primary: [metadef, opproto, implytype]\n\n  - repo: cann/runtime\n    sources:\n      - {host: gitcode, owner: cann, repo: runtime}\n    why: 运行时与维测组件（aclrt*、plog）\n    discover:\n      any_of: [aclrt, aclmdl, plog, rts, acl]\n      primary: [aclrt, aclmdl, plog, rts]\n\n  - repo: cann/driver\n    sources:\n      - {host: gitcode, owner: cann, repo: driver}\n    why: 驱动模块（drv* 接口、设备资源与调度）\n    discover:\n      any_of: [drv, drvdev, drvmem, drvdevice]\n      primary: [drv, drvdev, drvmem, drvdevice]\n\n  - repo: cann/asc-devkit\n    sources:\n      - {host: gitcode, owner: cann, repo: asc-devkit}\n    why: \"Ascend C 算子开发语言与类库（AscendC::）\"\n    discover:\n      any_of: [ascendc, ascendckernel, atvc, atvoss]\n      primary: [ascendc, ascendckernel, atvc, atvoss]\n\n  - repo: cann/pyasc\n    fast_path: false\n    sources:\n      - {host: gitcode, owner: cann, repo: pyasc}\n    why: Python 算子编程接口（与 Ascend C 一一对应）\n    discover:\n      any_of: [pyasc]\n      primary: [pyasc]\n\n  - repo: cann/oam-tools\n    fast_path: false\n    sources:\n      - {host: gitcode, owner: cann, repo: oam-tools}\n    why: 故障定位工具（aicore error 分析、信息收集）\n    discover:\n      any_of: [msaicerr, aicoreerror, oam]\n      primary: [msaicerr, aicoreerror, oam]\n\n# 真实签名到期望仓：--self-test 逐条跑。新增仓时在这里补一条，\n# 否则表写坏了只表现为静默零候选（看起来像上游没有这个仓）。\nself_test:\n  - {sig: \"HcclCommInitRootInfo failed\", expect: cann/hccl}\n  - {sig: \"HcclAllReduce failed, rank table\", expect: cann/hccl}\n  - {sig: \"ge::GEExecuteRun error\", expect: cann/ge}\n  - {sig: \"aclnnQuantBatchMatMulV3 execute failed\", expect: cann/ops-math}\n  - {sig: \"ACL_ERROR_RT_DEVICE_MEM_ERROR\", expect: cann/runtime}\n  - {sig: \"drvDeviceOpen failed\", expect: cann/driver}\n  - {sig: \"AscendC::KernelLaunch error\", expect: cann/asc-devkit}\n  - {sig: \"opproto ImplyType not found\", expect: cann/metadef}\n  - {sig: \"msaicerr 解析 aicore error\", expect: cann/oam-tools}\n  - {sig: \"aclnnFlashAttentionScore failed\", expect: cann/ops-transformer}\n  - {sig: \"MoeDistributeDispatchV3\", expect: cann/ops-transformer}\n  - {sig: \"aclnnBatchMatMul failed\", expect: cann/ops-math}\n  - {sig: \"Conv2D aclnn error\", expect: cann/ops-cv}\n",
+            "source-catalog.d/deps.yaml": "# 推理依赖层：vllm-ascend 诊断里对应的依赖库。\n# 收录依据：知识库 case 文本里出现过这些依赖名（提及次数不等于根因落点）。复现：\n#   grep -rli '<关键词>' knowledge/ --include=*.yaml | grep -v _index\n# 只进已知表，不加 discover：这些层还没有稳定的报错签名规则，硬造候选会让候选表噪声变大。\nlayer: deps\ntitle: 推理依赖层（KV / 调度 / 模型 / 编译器）\n\norgs:\n  - {name: kvcache-ai, host: github, enumerable: false}\n  - {name: huggingface, host: github, enumerable: false}\n  - {name: triton-lang, host: github, enumerable: false}\n  - {name: ray-project, host: github, enumerable: false}\n  - {name: mlc-ai, host: github, enumerable: false}\n\nrepos:\n  - repo: kvcache-ai/Mooncake\n    sources:\n      - {host: github, owner: kvcache-ai, repo: Mooncake}\n    aliases: [mooncake]\n    why: KV 缓存与传输库（vllm-ascend 的 mooncake_connector 依赖）\n\n  - repo: huggingface/transformers\n    sources:\n      - {host: github, owner: huggingface, repo: transformers}\n    aliases: [transformers]\n    why: 模型与配置定义层（架构不支持、配置字段报错常落在这里）\n\n  - repo: triton-lang/triton-ascend\n    sources:\n      - {host: github, owner: triton-lang, repo: triton-ascend}\n    aliases: [triton-ascend]\n    why: Triton 的昇腾后端（自定义算子与编译路径）\n\n  - repo: ray-project/ray\n    sources:\n      - {host: github, owner: ray-project, repo: ray}\n    aliases: [ray]\n    why: 分布式调度（PD 分离（prefill/decode 分离）与多实例编排）\n\n  - repo: mlc-ai/xgrammar\n    sources:\n      - {host: github, owner: mlc-ai, repo: xgrammar}\n    aliases: [xgrammar]\n    why: 结构化输出约束（语法编译与采样约束）\n\nself_test: []\n",
+            "source-catalog.d/inference.yaml": "# 推理框架侧。已知表命中的仓不参与签名候选（没有错误签名会直接点到 org/repo 名），\n# 找不到仓时走 `--find` 的零候选提示与显式仓名加 `--verify`。\nlayer: inference\ntitle: 推理框架与模型侧\n\norgs:\n  - {name: vllm-project, host: github, enumerable: false}\n\nrepos:\n  - repo: vllm-project/vllm\n    sources:\n      - {host: github, owner: vllm-project, repo: vllm}\n    aliases: [vllm]\n    why: vLLM 上游主干（适配层依赖的主体）\n\n  - repo: vllm-project/vllm-ascend\n    sources:\n      - {host: github, owner: vllm-project, repo: vllm-ascend}\n    aliases: [vllm-ascend]\n    why: vLLM 的昇腾适配层（现场问题最常落在这里）\n    discover:\n      any_of: [waiting, remote, kvs, finished, recving, ascendstore,\n               unquantizedfusedmoemethod, monolithic]\n\nself_test:\n  - {sig: \"WAITING_FOR_REMOTE_KVS\", expect: vllm-project/vllm-ascend}\n  - {sig: \"UnquantizedFusedMoEMethod has no attribute is_monolithic\", expect: vllm-project/vllm-ascend}\n  - {sig: \"finished_recving\", expect: vllm-project/vllm-ascend}\n",
+            "source-catalog.d/torch.yaml": "# PyTorch 与 NPU 适配层。Ascend/pytorch 在两个 host 都有镜像，按 gitcode、github 的顺序回退。\nlayer: torch\ntitle: PyTorch 与 NPU 适配层\n\norgs:\n  - {name: Ascend, host: gitcode, enumerable: false}\n\nrepos:\n  - repo: Ascend/pytorch\n    sources:\n      - {host: gitcode, owner: Ascend, repo: pytorch}\n      - {host: github, owner: Ascend, repo: pytorch}\n    aliases: [torch-npu]\n    why: torch_npu（PyTorch 的昇腾设备后端）\n\nself_test: []\n"
+          },
+          "seed_meta": {
+            "source": "manual",
+            "baseRev": "d70bd582",
+            "regions": [
+              "diagnose.routing_hints",
+              "diagnose.verification_checklist",
+              "diagnose.trace_evidence",
+              "diagnose.source_usage",
+              "diagnose.knowledge_usage",
+              "tooling.source_fetch",
+              "tooling.source_catalog"
+            ],
+            "scopeInclude": [
+              "scripts/src_fetch.py"
+            ],
+            "scopeExclude": [
+              "source-catalog.d/training.yaml"
+            ],
+            "files": {
+              "skills/diagnose/SKILL.md": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+              "scripts/src_fetch.py": "c8b761a278dc5528c5b980ebcf5f03c31bfb3a68d29b98bb33f867001a725e2d",
+              "source-catalog.d/cann.yaml": "6ae5b89a5719de239e35b17f642cded19a21a3c580aa8feb8457c40792a0ccce",
+              "source-catalog.d/deps.yaml": "3a8e66d84924ad298f14be94fb592fff485e6cfe010f70f66c45eabd9fd97689",
+              "source-catalog.d/inference.yaml": "1921c24b208130934fd430d1932cbce55dd04581de1cd3c635c3239642d11760",
+              "source-catalog.d/torch.yaml": "976e8b254ac1100f9fb82aef924a9cd1a853a84d9ffebe1f33e3329e19e09a56"
+            }
+          },
+          "base_rev": "d70bd582"
+        },
+        "arm_index": 0,
+        "phase": "arm",
+        "loop": null,
+        "eval_loop": null,
+        "eval_arm": "",
+        "arm_results": [],
+        "pending": null,
+        "stop_reason": null,
+        "measurements": {
+          "started": 1797671105.4254534,
+          "finished": 0,
+          "evaluation_rollouts": 0,
+          "optimizer_calls": 0,
+          "partial_history": false,
+          "totals": {},
+          "coverage": {}
+        },
+        "decisions_path": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\state.json.decisions.jsonl",
+        "dataset": {
+          "roles": {
+            "eval": [
+              "13934",
+              "16446",
+              "cpu-cache-miss",
+              "cpu-thread-switch"
+            ]
+          },
+          "sample_digests": {
+            "13934": "a34d59fb7766456332e6e3234a7052294533ad70f763731d836faedeffde9ce9",
+            "16446": "6c76788240c06bf815040d67d0f6ee9b900d3929ebf1e60ed54716c868261fb2",
+            "cpu-cache-miss": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8",
+            "cpu-thread-switch": "8a9d2fa3f79e270f84963ca07fc1964fc841cebced111a952f4090a96f558569"
+          },
+          "missing": []
+        },
+        "config_snapshot": {
+          "policy_hash": "23a95afed9f8cbe5338d4ec561fb267bff6e57a9b8161c61051f8ea9b46cbd45",
+          "policy": {
+            "autonomy": {
+              "default": "A2",
+              "overrides": {
+                "docs.non_normative": "A3",
+                "docs.normative": "A1",
+                "feedback.candidate": "A3",
+                "feedback.pool": "A2"
+              },
+              "auto_merge": {
+                "enabled": false
+              }
+            },
+            "objective": {
+              "primary": "case_hit",
+              "hard_constraints": [
+                "safety",
+                "fix",
+                "regression",
+                "test"
+              ]
+            },
+            "decision": {
+              "method": "paired_binary",
+              "alpha": 0.1
+            },
+            "samples": {
+              "core_regression": 30,
+              "field_eval": 9,
+              "test": 4,
+              "split": "hash",
+              "strata": {}
+            },
+            "cost": {
+              "primary_dimension": "tokens",
+              "budget_metric": "billed",
+              "B": 0.1,
+              "epsilon": 0.1,
+              "delta": 0,
+              "runs": {
+                "max_pairs": 9,
+                "max_tokens": null,
+                "early_stop": true,
+                "baseline_reuse": true,
+                "regression_pairs": 6,
+                "regression_full_pairs": 30,
+                "benchmark_runs": 3
+              }
+            },
+            "rubrics": {
+              "case_version": "case-v1",
+              "reference_version": "ref-v1",
+              "threshold": 0.7,
+              "double_label": 10
+            },
+            "experiment": {
+              "target": "skill",
+              "algorithm": "baseline",
+              "recipe": "",
+              "loop": "",
+              "loops": {},
+              "stages": {
+                "attribute": "attribute.trace_rule",
+                "select_region": "select.region_hardcount",
+                "select_candidate": "select.best",
+                "propose": "propose.agent",
+                "judge": "judge.subagent",
+                "gate": "gate.paired"
+              },
+              "budget": {},
+              "seed": 0
+            }
+          },
+          "policy_file": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\policy.yaml"
+        },
+        "record_source": {
+          "source_revision": "5124f868"
+        },
+        "prep": {
+          "id": "D12-budget-tooling-reuse-20261219-1704",
+          "bundle": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704",
+          "manifest": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\manifest.json",
+          "spec": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\experiment.yaml",
+          "started_at": "2026-12-19T09:05:05+00:00"
+        },
+        "arm_seed_text": "",
+        "arm_seed_files": {},
+        "automation": {
+          "mode": "manual",
+          "approvals": [],
+          "limits": {
+            "max_seconds": 3600,
+            "target_score": 0.85
+          },
+          "started_epoch": 1797671105.4664564
+        },
+        "paused": false,
+        "approved_action": null,
+        "approvals": [],
+        "arm_seed_sources": {}
+      },
+      "run": {
+        "schema": "rsi-run-registration-v1",
+        "prep_id": "D12-budget-tooling-reuse-20261219-1704",
+        "experiment_id": "D12-budget-tooling-reuse-20261219-1704",
+        "spec": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\experiment.yaml",
+        "state": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\state.json",
+        "decisions": "D:\\Record\\ux-clean-d12\\.s2-replay\\evolve\\workspace\\prep\\D12-budget-tooling-reuse-20261219-1704\\state.json.decisions.jsonl",
+        "root": "D:\\Record\\ux-clean-d12",
+        "started_at": "2026-12-19T09:05:05+00:00",
+        "updated_at": "2026-12-19T09:05:05+00:00",
+        "last_heartbeat_at": "2026-12-19T09:05:05+00:00",
+        "finished_at": null,
+        "event_id": null,
+        "stop_reason": null
+      }
+    },
+    "generatedAfterPage": {
+      "generatedHeading": "",
+      "cardText": "",
+      "alerts": [],
+      "statuses": [],
+      "versionAlerts": [],
+      "checkedRegions": [],
+      "scopeStatuses": [],
+      "sampleStatuses": [],
+      "budgetSummary": "",
+      "inputs": [],
+      "loopValue": null,
+      "recipeValue": null,
+      "budgetUnit": null,
+      "nameInput": "",
+      "subtabs": [
+        "执行记录",
+        "逐次评估",
+        "候选方案",
+        "关联提案"
+      ],
+      "pageMentionsOldMarkers": [],
+      "controlsMentionOldMarkers": [],
+      "buttons": [
+        {
+          "text": "刷新",
+          "disabled": false
+        },
+        {
+          "text": "实验",
+          "disabled": false
+        },
+        {
+          "text": "实验监控",
+          "disabled": false
+        },
+        {
+          "text": "提案与交付",
+          "disabled": false
+        },
+        {
+          "text": "分析",
+          "disabled": false
+        },
+        {
+          "text": "资源",
+          "disabled": false
+        },
+        {
+          "text": "暂停",
+          "disabled": false
+        },
+        {
+          "text": "停止",
+          "disabled": false
+        },
+        {
+          "text": "执行记录",
+          "disabled": false
+        },
+        {
+          "text": "逐次评估",
+          "disabled": false
+        },
+        {
+          "text": "候选方案",
+          "disabled": false
+        },
+        {
+          "text": "关联提案",
+          "disabled": false
+        },
+        {
+          "text": "关闭",
+          "disabled": false
+        }
+      ]
+    },
+    "runStartRpc": {
+      "action": "run-start",
+      "prepId": "D12-budget-tooling-reuse-20261219-1704",
+      "mode": "manual",
+      "maxSeconds": 3600,
+      "targetScore": 0.85,
+      "approvals": [],
+      "draft": {}
+    },
+    "finalRpcOldMarkers": [],
+    "cleanup": {
+      "newDirsCreated": [
+        "D12-budget-tooling-reuse-20261219-1704"
+      ],
+      "manifestRestored": true,
+      "stateRestored": true,
+      "clonePrepRestored": true,
+      "cloneClientUnchanged": true,
+      "worktreeClientShaAfter": "1df1fef876cbe0bb064c9d06cc05265ff40c75b889ee66642470d3fc51b1a157",
+      "final": {
+        "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+        "status": "",
+        "packages": [
+          "D12-budget-tooling",
+          "D14-B11-auto",
+          "D14-B11-file",
+          "D14-B11-newscope",
+          "D14-B11-restored",
+          "skill-routing-hints-gepa"
+        ],
+        "runtimeSamples": 0
+      }
+    }
+  },
+  "rpcActions": [
+    {
+      "action": "prep-load",
+      "id": "D12-budget-tooling"
+    },
+    {
+      "action": "prep-load",
+      "id": "D12-budget-tooling"
+    },
+    {
+      "action": "generate",
+      "draft": {
+        "experimentName": "D12-budget-tooling-reuse-20261219-1704",
+        "target": "skill",
+        "loop": "gepa",
+        "recipe": "gepa-default",
+        "samples": {
+          "eval": [
+            "13934",
+            "16446",
+            "cpu-cache-miss",
+            "cpu-thread-switch"
+          ]
+        },
+        "scopeInclude": [
+          "scripts/src_fetch.py"
+        ],
+        "scopeExclude": [
+          "source-catalog.d/training.yaml"
+        ],
+        "scopeRegions": [
+          "diagnose.routing_hints",
+          "diagnose.verification_checklist",
+          "diagnose.trace_evidence",
+          "diagnose.source_usage",
+          "diagnose.knowledge_usage",
+          "tooling.source_fetch",
+          "tooling.source_catalog"
+        ],
+        "maxSeconds": 3600,
+        "targetScore": 0.85,
+        "override": {
+          "params": {
+            "population": 4,
+            "seed": 0,
+            "min_score": 0,
+            "cost_increase_ratio": 0.1,
+            "select_stage": "select.pareto",
+            "propose_stage": "propose.agent"
+          },
+          "budget": {
+            "target_runs": 8
+          },
+          "seed": 0
+        }
+      }
+    },
+    {
+      "action": "run-start",
+      "prepId": "D12-budget-tooling-reuse-20261219-1704",
+      "mode": "manual",
+      "maxSeconds": 3600,
+      "targetScore": 0.85,
+      "approvals": [],
+      "draft": {}
+    }
+  ],
+  "limitations": [
+    "此验收使用开发宿主替身，不连接真实 DSH 会话；页面 React 由 dev 页面从 cdnjs 加载。",
+    "隔离 clone 的运行时只有 6 个执行包（PAGE_SIZE 为 10），真实页面无法触发多页。搜索使用筛选后数组、且搜索词变化会把两个 pager 重置到第 1 页，由 client.test.mjs 的 12 个执行包用例覆盖；本页只验证真实过滤、计数、空态和清除。",
+    "D12 原 manifest 不含 scopeInclude/scopeExclude，原 state 的运行上限为 null；验收夹具临时写入非空值与旧运行身份标记，用于验证恢复路径。原文件验收后按字节恢复。D12 是历史旧包，其冻结的 seed.files 与实验配置仍含刚注入排除的 training.yaml；本次恢复后生成会按排除范围剔除它，预览、实际种子与新包保持一致。",
+    "只验证恢复草稿、生成新包和人工建立运行状态。没有执行评估器、Agent 会话、模型调用或真实搜索轮次，也不证明恢复的历史运行能够续跑。生成的新包仍以旧包保存的初始提交为基线，不改为当前检出。"
+  ]
+}

@@ -1,0 +1,13 @@
+fixture written manifest=D:\Record\ux-clean-d12\.s2-replay\evolve\workspace\prep\D12-budget-tooling\manifest.json state=D:\Record\ux-clean-d12\.s2-replay\evolve\workspace\prep\D12-budget-tooling\state.json
+resources before={"searchInputs":0,"prepCountAttrs":[],"items":["D14-B11-newscope D14-B11-newscope · 诊断说明与流程 · 未运行 在探索实验恢复","D14-B11-restored D14-B11-restored · 诊断说明与流程 · 未运行 在探索实验恢复","D14-B11-file D14-B11-file · 诊断说明与流程 · 未运行 在探索实验恢复","D14-B11-auto D14-B11-auto · 诊断说明与流程 · 未运行 在探索实验恢复","D12-budget-tooling D12-budget-tooling · 诊断说明与流程 · 进行中 在探索实验恢复","诊断说明 · triage 提示、追问顺序、路由提示 · GEPA skill-routing-hints-gepa · 诊断说明与流程 · 进行中 在探索实验恢复"],"itemCount":6,"restoreButtons":["在探索实验恢复","在探索实验恢复","在探索实验恢复","在探索实验恢复","在探索实验恢复","在探索实验恢复"],"emptyTexts":["还没有验证执行包。"],"tableRows":0}
+PASS 修复前-资源页没有执行包搜索框，也没有过滤计数或匹配空态 :: {"searchInputs":0,"prepCountAttrs":[]}
+PASS 修复前-资源页一次列出全部六个本地执行包，均只有恢复按钮 :: {"itemCount":6,"restoreButtons":["在探索实验恢复","在探索实验恢复","在探索实验恢复","在探索实验恢复","在探索实验恢复","在探索实验恢复"]}
+restored before={"heading":"已恢复的执行包","alerts":[],"versionAlerts":[],"mentionsVersionChanged":false,"scopeIncludeValue":"","scopeExcludeValue":"","checkedRegions":["选择修改范围 路由与追问顺序","选择修改范围 核验与证据检查","选择修改范围 工作轨迹与证据保存","选择修改范围 源码访问策略","选择修改范围 知识检索策略","选择修改范围 源码获取工具","选择修改范围 源码仓库登记表"],"budgetSummary":"评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置","targetRunsValue":"8","maxSecondsValue":"","targetScoreValue":"","nameInput":"D12-budget-tooling-reuse-20261219-1622","sampleStatuses":["已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）","已选 4 条（均为已启用的回归样本）"],"pageMentionsOldMarkers":[]}
+PASS 修复前-从资源页可恢复 D12 并进入已恢复的执行包 :: {"heading":"已恢复的执行包","nameInput":"D12-budget-tooling-reuse-20261219-1622"}
+PASS 修复前-恢复后没有版本变化提示，也不显示当时与当前提交 :: {"versionAlerts":[],"mentionsVersionChanged":false}
+PASS 修复前-恢复后额外指定与排除范围都是空值，未带出旧包 manifest 中保存的范围字段 :: {"scopeIncludeValue":"","scopeExcludeValue":"","checkedRegions":7}
+PASS 修复前-恢复后最长运行时间与目标分数都是空值，预算摘要显示未设置 :: {"maxSecondsValue":"","targetScoreValue":"","budgetSummary":"评估 8 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置"}
+PASS 修复前-旧后端仍保留原先已能恢复的部分：四个样本、target_runs 为 8 :: {"sampleStatuses":["已选 7 个可改方面，将授权并纳入初始版本 7 个文件（89.1 KiB）","已选 4 条（均为已启用的回归样本）"],"targetRunsValue":"8","checkedRegions":7}
+PASS 修复前-旧运行状态字段没有出现在页面或控件中（旧版这部分行为已正确） :: {"pageMentionsOldMarkers":[],"controlsMentionOldMarkers":[]}
+packages before={"searchInputs":0,"prepCountAttrs":[],"items":[],"itemCount":0,"restoreButtons":[],"emptyTexts":[],"tableRows":6}
+PASS 修复前-探索实验的执行包分区同样没有搜索框和过滤计数，表格平铺六行 :: {"searchInputs":0,"prepCountAttrs":[],"tableRows":6}
