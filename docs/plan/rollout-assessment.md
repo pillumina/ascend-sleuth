@@ -72,7 +72,7 @@
 
 | 项 | 现状 |
 |---|---|
-| groom 周批 | 机制完整（R1-R7），跑过首轮（draft 转正 3 条），无持续周批记录 |
+| groom 例行维护 | 机制完整（R1-R7），跑过首轮（draft 转正 3 条），无持续例行维护记录 |
 | 双签 owner | CODEOWNERS.example 占位，领域 owner / 体系维护人角色未落实 |
 | 反馈闭环 | 机制在，但 case confidence 几乎全是初始值，**没人回报过 fix 结果** |
 | to-reference 使用 | 已实际执行 4 批导入（日志/故障处理/错误码/envvar，PR #35-#40），经真实导入验证 |

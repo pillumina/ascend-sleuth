@@ -7,13 +7,13 @@
 
 ## 1 做完得到什么
 
-改动合入 `main`，并且过了「门控映射表」里与它相关的门。知识库变更与 groom 的周批次都走 PR 合入。
+改动合入 `main`，并且过了「门控映射表」里与它相关的门。知识库变更与 groom 的例行维护批次都走 PR 合入。
 
 ## 2 前置条件
 
 ### 分支模型
 
-- `main` 应开启保护、禁止直接 push；当前仓库尚未开启（冷启动可先不开，见下条）。所有知识库变更（包括 groom 的周批次）都走 PR。**开启保护后，把 `DEPLOY_KEY` 对应的 deploy key 加进 ruleset 的 bypass 列表**；`GITHUB_TOKEN` 不能直接绕过。没配好时生成物只能靠人工重建。
+- `main` 应开启保护、禁止直接 push；当前仓库尚未开启（冷启动可先不开，见下条）。所有知识库变更（包括 groom 的例行维护批次）都走 PR。**开启保护后，把 `DEPLOY_KEY` 对应的 deploy key 加进 ruleset 的 bypass 列表**；`GITHUB_TOKEN` 不能直接绕过。没配好时生成物只能靠人工重建。
 - 冷启动或单人阶段可先不开保护；kb-checks CI 从第一天就启用，它是唯一不依赖人的强制检查。
 
 ### 多 agent 并行（worktree 约束）
@@ -32,7 +32,7 @@ git worktree remove ../ascend-sleuth-s<session>
 1. 工作区隔离：worktree 隔离工作区文件 / index / HEAD / 未提交改动，各 session 在自己 worktree 内任意修改，不污染他人检出（`git checkout` 携带未提交改动的问题从根上消失）。
 2. 共享面（worktree 不隔离）：`.git` 对象库与 refs 全局共享，分支名 `kb/<用途>` 必须全局唯一；共享状态文件（ingest-state.json 的 processed、metrics/timeline.yaml、index 分片、postmortems/inbox/）在各 worktree 是各自分支的副本，合流时显式解决 merge 冲突：processed 数组合并、索引分片重跑一次生成器即可（它是生成物，不必逐行解）、inbox 清空先确认无他人草稿。
 3. 未进 git 的运行时件：一律锚到主检出（别再假设"未跟踪文件会被 git 拦住"）。实测（git 2.39）：`.gitignore` 覆盖的未跟踪件不计入 dirty，`git worktree remove` 不报错、也不需要 `--force`，随 worktree 静默一并删掉；只有"已跟踪且被修改"的文件才会被拦下并提示 `--force`。所以：
-   - 跨 session 复用的记录（`metrics/skill-exec-log.yaml`、`metrics/ev-measure-log.yaml`、`metrics/entry-activity.local/` 本机明细、`src-code/` 源码缓存、`traces/`、`postmortems/inbox/` 草稿、`proposals/{sessions,tasks,reviews,experiments}/`、`learn-progress/` 学习进度）路径一律解析到主检出——`scripts/exec_log_path.py` 是唯一事实源，agent 侧入口是 `python3 scripts/shared_dir.py <名字>`（打印绝对路径；`--list` 看全部）。写侧别用相对路径：写进 worktree 的记录，主检出那一份读者（诊断面板 / 周批指标 / `settle_trace_feedback.py` 等结算脚本）看不到，而且 worktree 一清就没了——"记录了但没人看得见"与"读不到就当成没有"会同时发生。
+   - 跨 session 复用的记录（`metrics/skill-exec-log.yaml`、`metrics/ev-measure-log.yaml`、`metrics/entry-activity.local/` 本机明细、`src-code/` 源码缓存、`traces/`、`postmortems/inbox/` 草稿、`proposals/{sessions,tasks,reviews,experiments}/`、`learn-progress/` 学习进度）路径一律解析到主检出——`scripts/exec_log_path.py` 是唯一事实源，agent 侧入口是 `python3 scripts/shared_dir.py <名字>`（打印绝对路径；`--list` 看全部）。写侧别用相对路径：写进 worktree 的记录，主检出那一份读者（诊断面板 / 知识整理指标 / `settle_trace_feedback.py` 等结算脚本）看不到，而且 worktree 一清就没了——"记录了但没人看得见"与"读不到就当成没有"会同时发生。
    - 读 `traces/` 的脚本（`trace_metrics.py` / `settle_trace_feedback.py` / `component_tally.py` / `replay_trace.py` / `metrics_snapshot.py`）默认就取主检出那一份，不必手工指定。
    - 仍是检出内、会随 worktree 静默消失的只剩 dev 期产物：`.s2-replay/`、`.ixn-replay/`、`.flow-replay/`、`.auto-fetch/`、`eval-reports/`（不是知识记录；要留就在收工前挪出来）。
 4. 串行操作：涉及 ingest-state.json 的 fetch / `--mark-imported` / 游标更新必须串行（read-modify-write 无锁，并发写互相覆盖）；groom 清空 inbox 前先确认无其他 session 未提交草稿。
@@ -74,7 +74,7 @@ worktree 与 detached HEAD 不自动合并。worktree 里通常在做提 PR 的�
 
 查看配置与状态用 `python3 scripts/kb_sync.py --show`（只读，不联网）；改配置用 `python3 scripts/pr_status.py --set-sync`（`--remote` / `--branch` / `--disable` / `--auto-merge off` / `--check-reminders on|off` / `--check-minutes 分钟` / `--check-full-access on|off`），改归属仓用 `--set-identity --remote <名字>`，不要手改 JSON。
 
-`sync.enabled` 只拦自动路径：开单时 `trace_begin.py` 的自动 fetch 与自动合并看它。后台提醒检查与手动同步不受它影响：提醒检查走 `python3 scripts/kb_sync.py --check`（只 fetch、不合并），手动「立即同步」走 `--merge --force`。`sync.auto_merge` 只管自动路径里的合并；groom 是显式动作，不看 `sync.enabled` 与 `sync.auto_merge`，关掉自动检查后周批仍会 fetch。要让整机不联网，用 `sleuth.config.yaml` 的 `sync.mode: "offline"`。
+`sync.enabled` 只拦自动路径：开单时 `trace_begin.py` 的自动 fetch 与自动合并看它。后台提醒检查与手动同步不受它影响：提醒检查走 `python3 scripts/kb_sync.py --check`（只 fetch、不合并），手动「立即同步」走 `--merge --force`。`sync.auto_merge` 只管自动路径里的合并；groom 是显式动作，不看 `sync.enabled` 与 `sync.auto_merge`，关掉自动检查后知识整理仍会 fetch。要让整机不联网，用 `sleuth.config.yaml` 的 `sync.mode: "offline"`。
 
 `sync.check_enabled` 与 `sync.check_minutes` 管后台提醒检查。`check_enabled` 默认 true，关掉后不再检查，也不在诊断状态条提示知识库落后。`check_minutes` 是检查间隔，默认 30 分钟；读侧越界会夹到 5–720，写侧越界拒绝（`E_ARGS`）。
 `sync.check_full_access` 管这条检查的沙箱档位，默认 true：true 时以完全权限跑 `--check`（只 fetch、不改检出，但要读 git 凭据）；false 时跟随部署默认档（不是完全权限时收成 `workspace-write` + 主检出）。面板知识库页有对应开关，写侧是 `--check-full-access on|off`。
@@ -133,7 +133,7 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 追加型共享源（两边都写，且同一仓内多人同周并发追加）：`metrics/entry-activity.d/`。
 它与「两边都写」的差别在追加的粒度：一周一个文件、一行一条自包含记录（每行带 `deployment`），配了 `merge=union`——同周并发时各人各写各的行、两侧都留住，行序不影响结果（前提是「一行一条」，见 `.gitattributes` 的注释）。读端按 `deployment` 分组，一个部署出一份生成物 `metrics/entry-activity/<部署>.yaml`，不跨部署合并：合并两侧的行只解决同部署的并发，两份部署的计数不会被加成一条排行。它与 `metrics/timeline.d/` 一样按自然周命名，一个文件里可能装两个部署的行。
 
-追加型（一信号一文件，跨部署不冲突）：`proposals/signals/`（落在主检出，周批收进 PR）。
+追加型（一信号一文件，跨部署不冲突）：`proposals/signals/`（落在主检出，知识整理例行维护收进 PR）。
 文件名是内容哈希，不是序号——两个部署各写各的文件，不会撞号；同名文件表示同一条信号，只追加 `occurrences` 与 `last_seen`。`signal-only` 部署用它交接收尾信号；`maintainer` 也先写信号，再按分诊进入实验。本目录只放信号、证据与出处。
 
 每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
@@ -320,7 +320,7 @@ PR 经 required review 批准后合入 `main`。自动部署合并完没有任�
 | YAML 语法 + 生成物新鲜度 | CI：PR 先重建生成物再跑各 `--check`；main 由 `rebuild-generated` job 重建并提交 | 硬（自动部署）；手工部署降为约定，靠人工重建 |
 | 命名空间变更审批 | `CODEOWNERS` + 分支保护 required review | 硬（开启保护后） |
 | 高风险双签 | `kb/high-risk` 标签 + CODEOWNERS 双组路径（每组至少一人批） | 需人工确认（两个 approval 是否来自两组需人核验，见下） |
-| 脱敏 / severity 纪律 | to-postmortem 流程 + groom 周批审抽查 | 约定 |
+| 脱敏 / severity 纪律 | to-postmortem 流程 + groom 例行维护抽查 | 约定 |
 | eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照；replay 脚本化后并入 CI 属 roadmap 事项 | 约定 → 需人工确认 |
 | eval 观测不陈旧 | CI：`eval-scorecard` job（`eval/scorecard.yaml` 记「上次回放观测到什么」；固定回归样例哈希变了而记录没重建即红） | 硬（固定回归样例哈希）/ 软（目标 case 变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
 | 统计脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（选择逻辑见 `scripts/select_unit_tests.py` 头注）；触发面＝改 `scripts/**` 或 `tests/**` | 硬（红即挡 merge）；断言是否真打在统计规则上、选中的测试是否覆盖改动，仍是约定 |

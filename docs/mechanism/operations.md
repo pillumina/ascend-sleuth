@@ -32,7 +32,7 @@
 | 入口 | 谁发起 | 覆盖什么 |
 |---|---|---|
 | 内容流程收尾的伴随评估 | 系统自动 | 这一轮产生的数据：新沉淀、未命中、重复动作、流程摩擦 |
-| 每周批审收尾的检查 | 系统自动 | 知识库的覆盖缺口与结构问题 |
+| 例行维护收尾的检查 | 系统自动 | 知识库的覆盖缺口与结构问题 |
 | 深度轮（全库观测） | 人显式要求 | 跨轮聚合：归因聚类、容量、重跑未做的条目、指标漂移 |
 
 内容流程收尾只执行 `evolve-check`，它只记录信号，不产 EV 卡、不跑实验、不跑验证门。只有用户显式发起深度全库体检时，才走 `/self-evolve`；深度轮只归类候选，不自动执行实验。
@@ -269,7 +269,7 @@ issue 回放校准集的 selection 与 test 分离是规模条件：池子撑不
 
 ### 5.1 已落地
 
-- 三个入口：`skills/evolve-check/SKILL.md`（只记信号）、`skills/self-evolve/SKILL.md`（归类与候选）、`skills/knowledge-groom/SKILL.md`（每周批审）；重型实验只由显式选择候选后进入。
+- 三个入口：`skills/evolve-check/SKILL.md`（只记信号）、`skills/self-evolve/SKILL.md`（归类与候选）、`skills/knowledge-groom/SKILL.md`（例行维护）；重型实验只由显式选择候选后进入。
 - 部署级演进角色：`sleuth.config.yaml` 的 `evolution.role` 与 `scripts/evolve_mode.py`。
 - 积压水位、合入点回写与单一分子实现：`scripts/ev_proposal.py --waterline`、`--mark-merged --from-prs`。
 - 内容流程执行记录与聚合进 timeline。
@@ -300,7 +300,7 @@ issue 回放校准集的 selection 与 test 分离是规模条件：池子撑不
 |---|---|
 | 收尾伴随评估 | `skills/evolve-check/SKILL.md` |
 | 深度观测轮 | `skills/self-evolve/SKILL.md` |
-| 每周批审 | `skills/knowledge-groom/SKILL.md` |
+| 例行维护 | `skills/knowledge-groom/SKILL.md` |
 | 演进角色 | `scripts/evolve_mode.py`、`sleuth.config.yaml` 的 `evolution.role` |
 | 积压水位与合入点 | `scripts/ev_proposal.py --waterline`、`--mark-merged --from-prs` |
 | 周读数 | `scripts/metrics_snapshot.py --kind live`、`scripts/build_timeline.py`；现场读数 `scripts/metrics_field.py --apply`、`scripts/build_field.py` |

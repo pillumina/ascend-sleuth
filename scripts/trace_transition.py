@@ -52,10 +52,10 @@ import yaml  # noqa: E402
 
 import _trace_content as tc  # noqa: E402
 from _cli import main_entry
-from _stdio import write_text_lf  # noqa: E402
 from _trace_state import (  # noqa: E402
-    SCHEME, actions_for, case_kind, derive, is_terminal, load_vocab, status_meta,
+    SCHEME, actions_for, case_kind, derive, is_terminal, load_vocab,
 )
+from metrics.schema import MAX_DIAGNOSIS_STEP, SOURCE_PANEL, SOURCE_PANEL_RETRACT  # noqa: E402
 from verify_references import is_entry_file  # noqa: E402
 from _yaml import load_text  # noqa: E402
 from exec_log_path import log_lock, resolve_traces  # noqa: E402
@@ -66,9 +66,8 @@ TOUCHED = {"status", "ending", "resolved_at", "updated_at", "stop_reason", "tran
            # 不能把它们判成越权改动。
            "incident_env", "incident_timeline", "failure_process", "upstream_timeline",
            "revisions",
-           # 回报 / 复核通道写的就是这三个键：不在白名单里时，第二次回报或回报后再复核
-           # 会被自己的写入后校验判成越权改动并回滚（E_IO）。
-           "reports", "reviews", "feedback"}
+           # 写入口会改这些顶层键（回报 / 复核 / 撤销）；缺一个就会被写入后校验判成越权改动并回滚。
+           "reports", "reviews", "feedback", "trace"}
 CODE_EXIT = {"E_SCHEMA": 2, "E_STATE_CHANGED": 3, "E_IO": 4, "E_PERM": 5,
              "E_NOT_FOUND": 6, "E_SCHEMA_VERSION": 7, "E_NO_CHANGE": 8}
 
@@ -271,6 +270,107 @@ def apply_content(doc: dict, text: str, args) -> tuple[str, dict]:
     return new_text, {"revision": revision, "changed": changed}
 
 
+def _trace_event_step(doc: dict) -> int:
+    try:
+        n = int(doc.get("current_step") or 6)
+    except (TypeError, ValueError):
+        n = 6
+    return n if 1 <= n <= MAX_DIAGNOSIS_STEP else MAX_DIAGNOSIS_STEP
+
+
+def _append_trace_event(text: str, doc: dict, event: dict) -> str:
+    """在顶层 trace 列表末尾追加一条 flow mapping 事件，保留其余事件原格式。"""
+    event = dict(event)
+    event.setdefault("role", "agent")
+    event.setdefault("step", _trace_event_step(doc))
+    line = "  - " + json.dumps(tc.to_jsonable(event), ensure_ascii=False, sort_keys=True) + "\n"
+    spans = top_level_spans(text)
+    if "trace" in spans:
+        start, end = spans["trace"]
+        block = text[start:end]
+        first_nl = block.find("\n")
+        head = block if first_nl == -1 else block[:first_nl]
+        rest = "" if first_nl == -1 else block[first_nl + 1:]
+        tail_val = head.split(":", 1)[1].strip() if ":" in head else ""
+        if tail_val == "[]" or (tail_val == "" and not rest.strip()):
+            block = "trace:\n"
+        elif not block.endswith("\n"):
+            block += "\n"
+        return text[:start] + block + line + text[end:]
+    sep = "" if text.endswith("\n") else "\n"
+    return text + sep + "trace:\n" + line
+
+
+def _hit_case_of(events) -> str:
+    hit = ""
+    for ev in events:
+        if isinstance(ev, dict) and ev.get("action") == "hit" and str(ev.get("case") or "").strip():
+            hit = str(ev["case"]).strip()
+    return hit
+
+
+def _real_case_id(value) -> str:
+    raw = str(value or "").strip()
+    return raw if case_kind(raw) == "case" else ""
+
+
+def _report_case_id(doc: dict, merged: dict, events: list, *, include_history: bool = False) -> str:
+    """面板回报 / 撤销要落到事件的真实 case id；占位串与空值不当 case。"""
+    cid = _real_case_id(merged.get("case")) or _real_case_id(doc.get("active_case"))
+    if cid:
+        return cid
+    if include_history:
+        for ev in reversed(events):
+            if isinstance(ev, dict) and ev.get("action") == "feedback":
+                cid = _real_case_id(ev.get("case"))
+                if cid:
+                    return cid
+    return _real_case_id(_hit_case_of(events))
+
+
+def _has_feedback_event(events, case_id: str = "") -> bool:
+    for ev in events:
+        if isinstance(ev, dict) and ev.get("action") == "feedback":
+            if not case_id or str(ev.get("case") or "").strip() in ("", case_id):
+                return True
+    return False
+
+
+_GATE_HINTS = {
+    "triage.routed": "缺带 routed 的 triage 事件",
+    "conclusion_event": "缺结论事件（hit / miss / tier3）",
+    "stop_reason": "缺 stop_reason（用 --stop-reason 显式给出）",
+    "feedback.outcome": "命中单已给 fix 但未挂 feedback.outcome",
+}
+
+
+def _closing_gate_missing(doc: dict, updates: dict, args) -> list:
+    events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
+    # 旧单可能只有 user 事件、没有诊断动作记录：不追溯阻断；有动作记录的单必须过闸。
+    if not any(e.get("action") for e in events):
+        return []
+    missing = []
+    routed = any(
+        (e.get("action") == "triage" and isinstance(e.get("routed"), list) and e.get("routed"))
+        or (e.get("action") == "triage_semantic" and str(e.get("namespace") or "").strip())
+        for e in events
+    )
+    if not routed:
+        missing.append("triage.routed")
+    if not any(e.get("action") in ("hit", "miss", "tier3") for e in events):
+        missing.append("conclusion_event")
+    if not (str(doc.get("stop_reason") or "").strip()
+            or str(getattr(args, "stop_reason", None) or "").strip()):
+        missing.append("stop_reason")
+    hit_case = _hit_case_of(events)
+    fix_emitted = updates.get("fix_emitted", doc.get("fix_emitted"))
+    fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
+    has_fb = str(fb.get("outcome") or "").strip() or _has_feedback_event(events, hit_case)
+    if hit_case and fix_emitted and not has_fb:
+        missing.append("feedback.outcome")
+    return missing
+
+
 def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
     """现场回报：只记事实。source=field 才写 feedback.outcome；厂商答复单独存，不进解决率。"""
     src = str(args.report_source or "")
@@ -298,7 +398,20 @@ def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
             active = doc.get("active_case")
             if isinstance(active, str) and active.strip():
                 merged["case"] = active.strip()
+        events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
+        case_id = _report_case_id(doc, merged, events)
+        if case_id and case_kind(str(merged.get("case") or "")) != "case":
+            merged["case"] = case_id
         new_text = put_block(new_text, "feedback", block_mapping("feedback", merged))
+        entries = merged.get("entries") if isinstance(merged.get("entries"), list) else None
+        if case_id or entries:
+            ev = {"action": "feedback", "at": now_iso(), "outcome": outcome,
+                  "source": SOURCE_PANEL, "output": entry["note"], "reason": "面板现场回报"}
+            if case_id:
+                ev["case"] = case_id
+            if entries:
+                ev["entries"] = entries
+            new_text = _append_trace_event(new_text, doc, ev)
     new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
     return new_text, doc
 
@@ -345,6 +458,13 @@ def apply_retract_report(doc: dict, text: str, args, traces: Path, vocab: dict) 
     else:
         new_text = put_block(text, "reports", "reports: []\n")
     new_text = put_block(new_text, "feedback", block_mapping("feedback", merged))
+    events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
+    case_id = _report_case_id(doc, merged, events, include_history=True)
+    if case_id:
+        ev = {"action": "feedback", "at": now_iso(), "outcome": merged.get("outcome") or "pending",
+              "source": SOURCE_PANEL_RETRACT, "output": "", "reason": "撤销回报"}
+        ev["case"] = case_id
+        new_text = _append_trace_event(new_text, doc, ev)
     new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
 
     log_path = Path(args.undo_log) if getattr(args, "undo_log", None) else (
@@ -373,6 +493,21 @@ def apply_review(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
         "at": now_iso(), "by": args.by or "cli", "verdict": verdict,
         "note": str(args.review_note or "")}]
     new_text = put_block(text, "reviews", list_block("reviews", reviews))
+    if verdict in ("case_error", "execution_error"):
+        events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
+        misdiag = [str(e.get("case")).strip() for e in events
+                   if e.get("action") == "feedback" and e.get("outcome") in ("not_resolved", "partial")
+                   and str(e.get("case") or "").strip()]
+        fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
+        case_id = _real_case_id(misdiag[-1] if misdiag else fb.get("case"))
+        if not case_id:
+            case_id = _real_case_id(doc.get("active_case")) or _real_case_id(_hit_case_of(events))
+        ev = {"action": "attribution", "at": now_iso(), "verdict": verdict,
+              "component": "report_review", "output": str(args.review_note or ""),
+              "reason": "现场回报复核结论"}
+        if case_id:
+            ev["case"] = case_id
+        new_text = _append_trace_event(new_text, doc, ev)
     new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
     return new_text, doc
 
@@ -780,6 +915,12 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
                 target_status = target[0]
             if target_status == cur_status and action["id"] != "correct-ending":
                 raise Fail("E_SCHEMA", "目标状态与当前状态相同")
+            if action["id"].startswith("close-") or action["id"] == "correct-ending":
+                missing = _closing_gate_missing(doc, updates, args)
+                if missing:
+                    raise Fail("E_GATE",
+                               "收尾检查未通过：" + "；".join(_GATE_HINTS.get(m, m) for m in missing),
+                               requirements=missing)
             if action["id"] == "correct-ending" and target_status != cur_status:
                 # 跨状态：重开 + 收尾两条事件（历史可回放，不是原地改一个字）
                 events.append({"action": "reopen", "at": at, "from": cur_status, "to": "in_progress",
@@ -797,9 +938,9 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
             new_text = put_block(new_text, "ending", ending_block(ending))
             if new_status == "resolved" and (cur_status != "resolved" or not str(doc.get("resolved_at") or "").strip()):
                 new_text = put_block(new_text, "resolved_at", scalar_block("resolved_at", today_iso()))
-            if action["id"].startswith("close-") and not doc.get("stop_reason"):
+            if (action["id"].startswith("close-") or action["id"] == "correct-ending") and args.stop_reason:
                 new_text = put_block(new_text, "stop_reason",
-                                     scalar_block("stop_reason", args.stop_reason or "closed_by_user"))
+                                     scalar_block("stop_reason", args.stop_reason))
 
         for field, value in updates.items():
             if field == "fix_emitted":

@@ -112,11 +112,12 @@ class _TraceCase(unittest.TestCase):
 class WriterTest(_TraceCase):
     def test_close_escalated_writes_ending_event_and_stop_reason(self):
         self.make()
-        tt.apply_transition(ROOT, self.traces, "s1", args(to="escalated", handed_to="张工"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(to="escalated", handed_to="张工", stop_reason="escalated_tier3"))
         doc = self.load()
         self.assertEqual(doc["status"], "escalated")
         self.assertEqual(doc["ending"]["kind"], "handed_off")
-        self.assertEqual(doc["stop_reason"], "closed_by_user")
+        self.assertEqual(doc["stop_reason"], "escalated_tier3")
         self.assertEqual(len(doc["transitions"]), 1)
         self.assertIsNone(doc["transitions"][0]["prev_ending"])
         # 块标量里的假状态不能被改
@@ -806,13 +807,16 @@ class SelfCheckTest(_TraceCase):
     """收尾自检：进入终态时对当前单报字段问题，不阻止收尾。"""
 
     def test_missing_output_is_reported(self):
-        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: "", routed: [inference/vllm-ascend/]}\n'
+                              '  - {role: agent, step: 4, action: miss, output: "未命中"}\n')
         result = tt.apply_transition(ROOT, self.traces, "s1",
                                      args(to="resolved", stop_reason="resolved_confirmed"))
         self.assertTrue(any("没有 output" in w for w in result.get("warnings", [])), result)
 
     def test_external_lookup_hit_without_output_is_reported(self):
-        self.make_plain(extra='  - {role: agent, step: 5, action: external_lookup, '
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, routed: [inference/vllm-ascend/]}\n'
+                              '  - {role: agent, step: 4, action: miss}\n'
+                              '  - {role: agent, step: 5, action: external_lookup, '
                               'capability: vllm_code, outcome: hit, reason: "查了版本"}\n')
         result = tt.apply_transition(ROOT, self.traces, "s1",
                                      args(to="resolved", stop_reason="resolved_confirmed"))
@@ -826,7 +830,8 @@ class SelfCheckTest(_TraceCase):
         self.assertTrue(any("root_cause_status" in w for w in result.get("warnings", [])), result)
 
     def test_clean_close_has_no_warnings(self):
-        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: "判断为训练中断"}\n')
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: "判断为训练中断", routed: [training/mindspeed-llm/]}\n'
+                              '  - {role: agent, step: 4, action: miss, output: "未命中"}\n')
         result = tt.apply_transition(ROOT, self.traces, "s1",
                                      args(to="resolved", stop_reason="resolved_confirmed"))
         self.assertNotIn("warnings", result)
@@ -863,7 +868,8 @@ class SelfCheckTest(_TraceCase):
         self.assertNotIn("warnings", result)
 
     def test_main_prints_the_warnings(self):
-        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: ""}\n')
+        self.make_plain(extra='  - {role: agent, step: 2, action: triage, output: "", routed: [training/mindspeed-llm/]}\n'
+                              '  - {role: agent, step: 4, action: miss, output: "未命中"}\n')
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             rc = tt.main(["s1", "--root", str(ROOT), "--traces", str(self.traces),
@@ -872,6 +878,119 @@ class SelfCheckTest(_TraceCase):
         self.assertEqual(rc, 0, out.getvalue())
         self.assertIn("收尾自检", out.getvalue())
         self.assertIn("没有 output", out.getvalue())
+
+
+class WriteEventTest(_TraceCase):
+    """回报 / 撤销 / 复审经唯一写入口追加事件；收尾检查拒绝缺项。"""
+
+    BODY = """session_id: s1
+status: in_progress
+summary: "训练挂起"
+severity: service-affecting
+fix_emitted: true
+active_case: VLLM-ASC-1
+updated_at: "2026-10-30T09:00:00+08:00"
+trace:
+  - {role: agent, step: 2, action: triage, routed: [inference/vllm-ascend/]}
+  - {role: agent, step: 4, action: hit, case: VLLM-ASC-1}
+"""
+
+    def write_body(self):
+        path = self.traces / "s1.yaml"
+        path.write_text(self.BODY, encoding="utf-8")
+        return path
+
+    def test_report_appends_feedback_event_and_keeps_existing_events(self):
+        self.write_body()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 by="user", source="panel"))
+        doc = self.load()
+        self.assertEqual([e.get("action") for e in doc["trace"]], ["triage", "hit", "feedback"])
+        ev = doc["trace"][-1]
+        self.assertEqual((ev["case"], ev["outcome"], ev["source"]), ("VLLM-ASC-1", "resolved", "panel"))
+
+    def test_retract_appends_pending_withdrawal_event(self):
+        path = self.write_body()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 by="user", source="panel"))
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(retract_report=True, expect_sha256=sha,
+                                 retract_source="field", retract_result="from_report", retract_note="",
+                                 by="user", source="panel", undo_log=str(self.dir / "undo.jsonl")))
+        evs = [e for e in self.load()["trace"] if e.get("action") == "feedback"]
+        self.assertEqual([e["outcome"] for e in evs], ["resolved", "pending"])
+        self.assertEqual(evs[-1]["source"], "panel-retract")
+
+    def test_review_case_error_appends_attribution_event(self):
+        self.write_body()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="none",
+                                 by="user", source="panel"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="review", verdict="case_error", review_note="判别力不足",
+                                 by="user", source="panel"))
+        attrs = [e for e in self.load()["trace"] if e.get("action") == "attribution"]
+        self.assertEqual(len(attrs), 1)
+        self.assertEqual((attrs[0]["verdict"], attrs[0]["case"]), ("case_error", "VLLM-ASC-1"))
+
+    def test_report_on_no_hit_placeholder_writes_no_feedback_event(self):
+        path = self.traces / "s1.yaml"
+        path.write_text(
+            "session_id: s1\nstatus: resolved\nsummary: \"未命中\"\n"
+            "severity: service-affecting\nfix_emitted: false\n"
+            "active_case: pending-investigation\n"
+            "updated_at: \"2026-10-30T09:00:00+08:00\"\n"
+            "trace:\n"
+            "  - {role: agent, step: 2, action: triage, routed: [inference/vllm-ascend/]}\n"
+            "  - {role: agent, step: 4, action: miss}\n", encoding="utf-8")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 by="user", source="panel"))
+        doc = self.load()
+        self.assertEqual([e.get("action") for e in doc["trace"]], ["triage", "miss"])
+        self.assertEqual(doc["feedback"]["outcome"], "resolved")
+
+    def test_correct_ending_is_gated_and_can_write_stop_reason(self):
+        path = self.traces / "s1.yaml"
+        path.write_text(
+            "session_id: s1\nstatus: resolved\nsummary: \"已定位\"\n"
+            "severity: service-affecting\nfix_emitted: false\n"
+            "resolved_at: 2026-10-29\nending: {kind: root_cause}\n"
+            "updated_at: \"2026-10-30T09:00:00+08:00\"\n"
+            "trace:\n"
+            "  - {role: agent, step: 2, action: triage, routed: [inference/vllm-ascend/]}\n"
+            "  - {role: agent, step: 4, action: miss}\n", encoding="utf-8")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(correct_ending=True, to="archived", kind="withdrawn"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        self.assertIn("stop_reason", ctx.exception.extra.get("requirements") or [])
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(correct_ending=True, to="archived", kind="withdrawn",
+                                 stop_reason="unknown"))
+        doc = self.load()
+        self.assertEqual((doc["status"], doc["stop_reason"]), ("archived", "unknown"))
+
+    def test_close_gate_rejects_missing_triage_routed(self):
+        path = self.traces / "s1.yaml"
+        path.write_text("""session_id: s1
+status: in_progress
+summary: "训练挂起"
+severity: service-affecting
+fix_emitted: false
+updated_at: "2026-10-30T09:00:00+08:00"
+trace:
+  - {role: agent, step: 2, action: triage}
+  - {role: agent, step: 4, action: miss}
+""", encoding="utf-8")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        self.assertIn("triage.routed", ctx.exception.extra.get("requirements") or [])
 
 
 if __name__ == "__main__":

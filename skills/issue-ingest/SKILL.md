@@ -11,8 +11,8 @@ description: >
 从上游仓库的 closed issue 批量沉淀 case。适合：团队想吸收某框架（vllm-ascend / vllm / mindspeed-llm…）的 issue 里的排障知识，而不想逐条手工翻 issue。
 
 **自动化边界（拉取→沉淀全自动；升格分场景）**：本 skill 自动完成"拉取 → 过滤 → 评估 → 沉淀草稿 → 标记已导入"，产出 `status: draft` 的 case 草稿进 `postmortems/inbox/`——**不进诊断上下文**。升格分两种：
-- **默认（人工审后转正）**：维护者批量审 inbox（knowledge-groom 周批）后转正——知识生效点（draft → active）是人；
-- **自动化升格（owner 预授权源）**：本 skill 即 owner 配置的持续管道，其产出的草稿 verification 链完整（upstream-fix-merged 等外部验证）+ pre-triage 判别完成——**可直接调 knowledge-groom 升格入库提 PR**，不等周批（同 2026-W36 round2 全自动轮 22 case 先例；groom SKILL「触发场景区分」）。逐条人审不是自动化源的必经环节。
+- **默认（人工审后转正）**：维护者批量审 inbox（knowledge-groom 例行维护）后转正——知识生效点（draft → active）是人；
+- **自动化升格（owner 预授权源）**：本 skill 即 owner 配置的持续管道，其产出的草稿 verification 链完整（upstream-fix-merged 等外部验证）+ pre-triage 判别完成——**可直接调 knowledge-groom 升格入库提 PR**，不等例行维护（同 2026-W36 round2 全自动轮 22 case 先例；groom SKILL「触发场景区分」）。逐条人审不是自动化源的必经环节。
 
 ## 前置环境（不满足先处理，不跳过）
 
@@ -144,7 +144,7 @@ python3 scripts/issue_filter.py --state ingest-state.json \
 遵循；**先按它的第 0 步读部署角色**），对照它的触发条件表看本轮现场：新 issue
 类型 / 新错误码无覆盖、拉取与评估环节有重复手动动作，命中就记信号。同族归纳缺口由 `knowledge-groom` 每轮扫，不记。
 **归纳 reference 只在 case 已升格入库后做**——本管道直接
-升格的批次可当轮做；落在 inbox 等周批的由 `knowledge-groom` 的 R8 执行
+升格的批次可当轮做；落在 inbox 等例行维护的由 `knowledge-groom` 的 R8 执行
 （`sources[].cases` 不得引用未升格的草稿 id，CI 会红）。
 无信号则报告加一行"evolve-check：无演进信号"。演进评估与流程报告一并给出。
 

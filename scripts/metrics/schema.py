@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -30,6 +31,26 @@ KNOWN_ACTIONS = {
 }
 
 KNOWN_PURPOSES = {"collect", "signature", "fix", "background", "procedure", "cross_domain"}
+
+#: 反馈结果的三态与撤销占位（与 trace-status.yaml 的 report_results 对应）。
+FEEDBACK_OUTCOMES = ("resolved", "not_resolved", "partial")
+FEEDBACK_PENDING = "pending"
+#: 会话终态（与 trace-status.yaml 的 transitions 对应）；比率只统计终态且非重复的会话。
+TERMINAL_STATUSES = frozenset({"resolved", "escalated", "archived"})
+#: 事件写入来源标识：面板回报与撤销。
+SOURCE_PANEL = "panel"
+SOURCE_PANEL_RETRACT = "panel-retract"
+
+
+def parse_iso_date(value):
+    """ISO 日期时间前 10 位 → date；解析不出返回 None（不猜）。"""
+    text = str(value or "")[:10]
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        return None
 KNOWN_OUTCOMES = {"hit", "miss", "skipped"}
 KNOWN_VERIFY = {"hit", "miss", "skipped"}
 KNOWN_EXTERNAL = {"on", "off"}
@@ -112,10 +133,22 @@ KNOWN_FRAMEWORKS = _load_known_frameworks(capability_map=CAPABILITY_FRAMEWORKS)
 SCHEMA = "ascend-sleuth-field/1"
 DEPLOYMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
-RATIO_FIELDS = ("routed_accuracy", "misdiagnosis_rate", "trace_completeness")
-COUNT_FIELDS = ("sessions_total", "tier2_hit")
+LEGACY_RATIO_FIELDS = ("routed_accuracy", "misdiagnosis_rate", "trace_completeness")
+LATER_RATIO_FIELDS = ("hit_rate", "resolution_rate")
+RATIO_FIELDS = LEGACY_RATIO_FIELDS + LATER_RATIO_FIELDS
+#: 旧版报告的必填计数与比率；其余字段是后加的，读取旧报告时按 0 / null 补齐。
+LEGACY_COUNT_FIELDS = ("sessions_total", "tier2_hit")
+LATER_COUNT_FIELDS = ("sessions_in_progress", "sessions_duplicate", "unreported_hits",
+                      "pending_hit_sessions")
+COUNT_FIELDS = LEGACY_COUNT_FIELDS + LATER_COUNT_FIELDS
+MAX_FIELDS = ("oldest_pending_days",)
 MAP_COUNT_FIELDS = ("feedback_capture", "triage_miss_classes")
-FIELD_FIELDS = COUNT_FIELDS + RATIO_FIELDS + ("by_category_hit", "stop_reasons") + MAP_COUNT_FIELDS
+REQUIRED_FIELD_FIELDS = (LEGACY_COUNT_FIELDS + LEGACY_RATIO_FIELDS
+                         + ("by_category_hit", "stop_reasons") + MAP_COUNT_FIELDS)
+FIELD_FIELDS = (COUNT_FIELDS + MAX_FIELDS + RATIO_FIELDS
+                + ("by_category_hit", "stop_reasons") + MAP_COUNT_FIELDS)
+#: 诊断流程固定六步（trace_note 的 step 上限）；集中在这里，避免散落的 6。
+MAX_DIAGNOSIS_STEP = 6
 FEEDBACK_KEYS = ("resolved", "not_resolved", "partial")
 MISS_KEYS = ("lexical_gap", "semantic_path", "routed_unrecorded", "no_triage_event")
 SOURCE_KEYS = ("deployment", "mode", "generated_at", "metrics", "sources", "notes", "skipped_traces",

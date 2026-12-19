@@ -4,7 +4,7 @@
 
 ## 1 做完得到什么
 
-把上游 issue（GitHub 的 vllm-ascend、GitCode 的 cann 各仓等 closed issue）筛选、评估、沉淀为 case。自动化止步于产 draft，升格分场景（原则五：自动化产出建议，人做决定）。draft 默认进 inbox 批量审；owner 预授权的自动化源（本管道即配置的持续管道）产出的草稿 verification 链完整，可直接调 groom 升格，不等周批。知识生效点（draft → active）默认由人，自动化源的直接升格是 owner 预授权的例外。
+把上游 issue（GitHub 的 vllm-ascend、GitCode 的 cann 各仓等 closed issue）筛选、评估、沉淀为 case。自动化止步于产 draft，升格分场景（原则五：自动化产出建议，人做决定）。draft 默认进 inbox 批量审；owner 预授权的自动化源（本管道即配置的持续管道）产出的草稿 verification 链完整，可直接调 groom 升格，不等例行维护。知识生效点（draft → active）默认由人，自动化源的直接升格是 owner 预授权的例外。
 
 管道流程是已落地部分；定时任务自动化是蓝图，见「定时任务设计（未落地，方案）」。
 
@@ -66,7 +66,7 @@ python3 scripts/issue_filter.py --state ingest-state.json \
   --source "github/vllm-project/vllm-ascend" --mark-imported 14660,14655
 ```
 
-6. 转正。升格分场景：draft 默认进 inbox，owner 批量审（groom，人工按周批）→ active；owner 预授权源（本管道）的 draft 可直接 groom 升格 → active。
+6. 转正。升格分场景：draft 默认进 inbox，owner 批量审（groom，人工例行维护）→ active；owner 预授权源（本管道）的 draft 可直接 groom 升格 → active。
 
 ### 池选择
 

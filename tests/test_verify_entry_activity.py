@@ -88,13 +88,21 @@ class UniqueKeyTest(Fixture):
 
 
 class WeekTest(Fixture):
-    def test_run_week_must_match_file_week(self):
-        """run 落在哪一周，就得写在那一周的文件里——归周错了看板上看不出来。"""
+    def test_row_week_cannot_be_later_than_run_week(self):
+        """事件时间可以早于运行周，但不能晚于运行周。"""
         row = ("- {run: 2026-10-17-2124, deployment: ascend-sleuth, kind: case, id: "
                + self.case_id + ", selected: 1, loaded: 0, resolved: 0, misdiagnosed: 0, self_resolved: 0, excluded: 0}")
-        self.write("2026-W41.yaml", [row])       # 故意的：W42 的行写进了 W41
+        self.write("2026-W43.yaml", [row])       # 故意的：W42 的运行写进未来周
         _code, problems, _ = self.run_verify()
-        self.assertTrue(any("落在" in p and "写在" in p for p in problems), problems)
+        self.assertTrue(any("晚于" in p for p in problems), problems)
+
+    def test_event_week_before_run_week_is_allowed(self):
+        """反馈事件发生在更早的周：行落在事件周的文件里，允许。"""
+        row = ("- {run: 2026-10-17-2124, deployment: ascend-sleuth, kind: case, id: "
+               + self.case_id + ", selected: 0, loaded: 0, resolved: 1, misdiagnosed: 0, self_resolved: 0, excluded: 0}")
+        self.write("2026-W41.yaml", [row])
+        _code, problems, _ = self.run_verify()
+        self.assertEqual([p for p in problems if "晚于" in p], [])
 
     def test_baseline_run_is_not_week_checked(self):
         """搬运行用 `baseline-<日期>` 当 run，没有周，不该被判归周失败。"""

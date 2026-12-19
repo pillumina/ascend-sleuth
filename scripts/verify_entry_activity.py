@@ -7,10 +7,10 @@
 
 四条判据（都可机械判、后果确定、且都是这份文件族特有的失效形态）：
 
-  ① 文件名与 run 归周     `run` 是写入机器的本地时间戳，文件名是它所在的周。两者不一致时
-                          「按文件名归周」（文档 4 节的边界表），但必须报出来——不报的话，
-                          跨周界那一次运行写进哪一周就成了无声的事实，趋势线会静默错位。
-  ② (run, kind, id) 唯一  这是行的唯一键。重复 = 同一件事被写了两次，聚合会把它加成两倍。
+  ① 文件名与事件归周     文件名是行的 ISO 周：结算行取 feedback 事件时间（`at` / `confirmed_at`），
+                          选中 / 加载 / 工具行取 trace 的 `created_at`，缺失才退回运行周。`run` 是
+                          写入机器的本地时间戳；行归周可以早于 run 所在周（事件发生在更早），但不得晚于它。
+  ② (deployment, run, week, kind, id) 唯一  这是行的唯一键；多台部署或同一 run 落到不同周的行不冲突。
                           同一行被 union 重复保留（字节相同）不算重复，先按字节去重。
   ③ id 存在               案例 / 先验 id 必须能在知识库里查到（含 `_archive/`）。查不到的行
                           不计入排行、列入清理清单——不报的话，退休或改 id 之后旧记录会永远
@@ -84,18 +84,18 @@ def verify(root: Path):
         where = f"{r['_file']}:{r['_line']}"
         for b in ea.check_row_shape(r):
             problems.append(f"{where}: {b}")
-        key = (str(r.get("run")), r.get("kind"), str(r.get("id")))
+        key = (str(r.get("deployment")), str(r.get("run")), str(r.get("_week")), r.get("kind"), str(r.get("id")))
         sig = ea.format_row({k: v for k, v in r.items() if not k.startswith("_")})
         if key in seen:
             if seen[key] != sig:
-                dupes.append(f"{where}: (run, kind, id) 重复且内容不同：{key}")
+                dupes.append(f"{where}: (deployment, run, week, kind, id) 重复且内容不同：{key}")
             else:
                 notes.append(f"{where}: 与上一行逐字节相同（union 重复保留），只算一次")
         else:
             seen[key] = sig
         w = ea.week_of_run(str(r.get("run") or ""))
-        if w and w != r.get("_week"):
-            week_mismatch.append(f"{where}: run {r['run']} 落在 {w}，写在 {r['_file']}（按文件名归周）")
+        if w and w != r.get("_week") and str(r.get("_week") or "") > w:
+            week_mismatch.append(f"{where}: 行落在 {r.get('_week')}，晚于 run {r['run']} 所在的 {w}（按事件时间落周时不得晚于运行周）")
 
     cases, refs = known_ids(root)
     for r in rows:
@@ -153,7 +153,7 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=1))
     elif code == 0:
         print(f"✓ 条目使用记录通过：{report['rows']} 行、{len(report['deployments'])} 个部署；"
-              f"(run, kind, id) 唯一、id 都能在知识库里查到、生成物与部署名一致。")
+              f"(deployment, run, week, kind, id) 唯一、id 都能在知识库里查到、生成物与部署名一致。")
     return code
 
 

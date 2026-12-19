@@ -55,7 +55,7 @@ ascend-sleuth 是面向昇腾 NPU 训练与推理问题的诊断知识库。它�
 - case（Tier 2 条目）：一个问题的完整闭环，症状 → 检查 → 根因 → fix。沉淀在 `knowledge/`。
 - reference（先验知识层条目）：独立事实或方法论，如"507015 错误码含义"、"MoE 算子故障排查流程"。沉淀在 `references/`。
 - postmortem（Tier 3 底稿）：原始调查记录，未结构化。进 `postmortems/inbox/` 待审。
-- groom：周批维护，把待审草稿分诊、转正、重算置信度；索引由主干 job 在合入后重建。
+- groom：例行维护维护，把待审草稿分诊、转正、重算置信度；索引由主干 job 在合入后重建。
 - confidence：case 的可信度（0-1）。新 case 按调查质量给初始值，随用户反馈校准，详见第 4 节。
 - pre-triage：沉淀时预判新 case 是全新模式（`new_pattern`）、已有 case 的变体（`variant_of`）、还是已被覆盖（`covered_by`）。
 
@@ -67,7 +67,7 @@ ascend-sleuth 是面向昇腾 NPU 训练与推理问题的诊断知识库。它�
 | `to-postmortem` | 把调查沉淀成 case 草稿 |
 | `to-reference` | 把事实/方法论沉淀成 reference |
 | `issue-ingest` | 批量导入上游 issue 成为 case 草稿 |
-| `knowledge-groom` | 周批：审草稿、转正、重算置信度 |
+| `knowledge-groom` | 例行维护：审草稿、转正、重算置信度 |
 | `resume-diagnosis` | 续接被打断的诊断 |
 
 怎么开始用：clone 仓库后，用 DSH 打开目录，会话里即可调用本仓的 skill（如 `/diagnose`）；其他 agent（Claude Code / Cursor / Codex…）跑一次 `python3 scripts/enable_agent_skills.py`，自动为已安装的 agent 建 skills 链接（Windows 上无开发者模式时自动退到 junction）。
@@ -288,7 +288,7 @@ GitCode 源有几个实测差异：不返回 `closed_at`（游标用 `updated_at
 
 ## 3. Groom 预分诊 + PR 门控（演化循环）
 
-`knowledge-groom` 周批处理待审队列。agent 给建议，人决定：
+`knowledge-groom` 例行维护处理待审队列。agent 给建议，人决定：
 
 ```
 [示例输出] inbox 预分诊（每条约 30 秒人确认）：
@@ -362,7 +362,7 @@ trace 记 {action: attribution, verdict: case_error|execution_error, evidence}
 ```
 
 ```
-[示例输出] groom 周批结算（scripts/settle_trace_feedback.py）：
+[示例输出] groom 例行维护结算（scripts/settle_trace_feedback.py）：
   结算：VLLM-ASC-10122 hits 0→1（resolved 才 +1；命中本身不计入——
     命中是系统检索行为，不代表 case 有效，可信反馈才是置信度信号）
   not_resolved / partial → misdiagnoses += 1

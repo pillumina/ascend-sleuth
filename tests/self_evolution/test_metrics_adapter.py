@@ -38,6 +38,20 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(entry["references"], 1)
         self.assertEqual(entry["cold_cases"], 172)
 
+    def test_field_latest_overrides_legacy_live_diagnosis_metrics(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = write_metrics(Path(td))
+            (root / "metrics" / "field.yaml").write_text(
+                "as_of: '2026-12-03T10:00:00+08:00'\nweeks:\n"
+                "  - {week: 2026-W49, sessions_total: 20, tier2_hit: 9, "
+                "feedback_capture: {resolved: 5, not_resolved: 1, partial: 0}}\n",
+                encoding="utf-8")
+            metrics = load_metrics(root)
+        self.assertEqual(metrics["sessions_total"], 20)
+        self.assertEqual(metrics["tier2_hit"], 9)
+        self.assertEqual(metrics["feedback"], {"resolved": 5, "not_resolved": 1, "partial": 0})
+        self.assertEqual(metrics["case_total"], 42)
+
     def test_live_period_age_marks_stale_against_gates(self):
         with tempfile.TemporaryDirectory() as td:
             root = write_metrics(Path(td))

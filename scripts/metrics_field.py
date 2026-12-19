@@ -12,7 +12,7 @@
 #   python3 scripts/metrics_field.py --force    # 没有变化也写一份（默认跳过，避免重复报告）
 #   python3 scripts/metrics_field.py --json     # 机器读（测试/体检）
 #
-# 口径三件事（细节见 field_report.py 头注）：
+# 口径三件事（细节见 scripts/metrics/field.py 头注）：
 #   ① 每份报告是**截至此刻的全量累计**，不是增量——晚到的现场回报改同一 session 的结论，
 #      下一份报告覆盖它，中心侧只需"每台部署取最新一份"。
 #   ② 本机状态 `.local/field-state.json` 按 session 保存指标；trace 被清理不丢历史。
@@ -20,11 +20,9 @@
 
 import argparse
 import json
-import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 import yaml
 
@@ -283,21 +281,31 @@ def _run(root: Path, args, now: datetime):
         if changed_any or report_path is not None:
             fr.save_state(root, state)
 
+    _src_rows, _ = ea.read_source(root)
+    has_case_rows = any(str(r.get("kind")) == "case"
+                        and (not dep or str(r.get("deployment") or "") == dep)
+                        for r in _src_rows)
+    missing_case_rows = bool(metrics["tier2_hit"] and not has_case_rows)
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, default=str))
-        return 0
+        return 1 if missing_case_rows else 0
 
     print(f"现场读数 · 部署 {dep_label}")
     print(f"  本机 traces：{len(rows)} 个 session（{_where(root)}），状态里累计 {total_sessions} 个")
     print(f"  本轮：新增 {new}，结论有更新 {changed}")
-    print(f"  累计：sessions_total={metrics['sessions_total']} · tier2_hit={metrics['tier2_hit']}"
+    print(f"  累计：sessions_total={metrics['sessions_total']}"
+          f"（在办 {metrics['sessions_in_progress']}，重复 {metrics['sessions_duplicate']}）"
+          f" · tier2_hit={metrics['tier2_hit']}（未回报 {metrics['unreported_hits']}）"
+          f" · hit_rate={_ratio_text(metrics['hit_rate'])}"
+          f" · resolution_rate={_ratio_text(metrics['resolution_rate'])}"
           f" · routed_accuracy={_ratio_text(metrics['routed_accuracy'])}"
           f" · misdiagnosis_rate={_ratio_text(metrics['misdiagnosis_rate'])}"
-          f" · feedback_capture={_fb_text(metrics['feedback_capture'])}")
+          f" · feedback_capture={_fb_text(metrics['feedback_capture'])}"
+          f" · 待回报命中单={metrics['pending_hit_sessions']}（最久 {metrics['oldest_pending_days']} 天）")
     print(f"  条目段：case {len(entries)} 条 / reference {len(references)} 条（只收有坏结局的）")
-    if metrics["tier2_hit"] and not entries:
-        print("  提示：有命中但没有条目记录。先跑 settle_trace_feedback.py --apply 与 "
-              "trace_entry_activity.py --apply，再重跑本命令。")
+    if missing_case_rows:
+        print("  ✗ 有命中但没有条目记录。先跑 settle_trace_feedback.py --apply 与 "
+              "trace_entry_activity.py --apply，再重跑本命令。", file=sys.stderr)
     if report_path is None:
         print("  没有新诊断或结论变化，不写新报告（--force 强制写一份）")
     elif payload["applied"]:
@@ -306,7 +314,7 @@ def _run(root: Path, args, now: datetime):
         print(f"  将写入 {payload['file']}（加 --apply 落盘）")
     if not total_sessions:
         print("  提示：还没有任何 session。先跑诊断，再跑这条命令。")
-    return 0
+    return 1 if missing_case_rows else 0
 
 
 def _ratio_text(val) -> str:

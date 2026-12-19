@@ -120,8 +120,8 @@ class TraceMetricsTest(_MetricsHarness):
         self.assertEqual(m["routed_accuracy"], {"ok": 1, "total": 1})
 
     # ---------------------------------------------------------------- 误诊率
-    def test_misdiagnosis_denominator_is_tier2_hit(self):
-        """误诊率 = 反馈 not_resolved/partial 的命中 session / 命中 session 总数。"""
+    def test_misdiagnosis_denominator_is_reported_hits(self):
+        """误诊率 = 反馈 not_resolved/partial 的命中 session / 有回报的命中 session；未回报单列。"""
         self.write_session(
             "s1-bad", case=self.case_a,
             extra="  - role: agent\n    action: feedback\n    case: %s\n    outcome: not_resolved\n" % self.case_a)
@@ -131,7 +131,8 @@ class TraceMetricsTest(_MetricsHarness):
         self.write_session("s3-nofeedback", case=self.case_a)
         m = self.metrics()
         self.assertEqual(m["tier2_hit"], 3)
-        self.assertEqual(m["misdiagnosis_rate"], {"ok": 1, "total": 3})
+        self.assertEqual(m["misdiagnosis_rate"], {"ok": 1, "total": 2})
+        self.assertEqual(m["unreported_hits"], 1)
         self.assertEqual(m["feedback_capture"], {"resolved": 1, "not_resolved": 1, "partial": 0})
 
     # ---------------------------------------------------------------- reference 三态

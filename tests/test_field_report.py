@@ -281,5 +281,27 @@ class RenderTest(unittest.TestCase):
         self.assertIn("deployments: [dep-a]", text)
 
 
+class OldReportCompatTest(unittest.TestCase):
+    """旧形状的现场报告（缺 2026-12 新增字段）仍被接受，normalize 按 0 补齐。"""
+
+    def test_missing_later_fields_is_accepted_and_zero_filled(self):
+        doc = source("dep-old", "2026-11-01T10:00:00+08:00", metrics(sessions=2, tier2=1))
+        for key in ("sessions_in_progress", "sessions_duplicate", "unreported_hits",
+                    "pending_hit_sessions", "oldest_pending_days"):
+            doc["metrics"].pop(key, None)
+        doc["metrics"].pop("hit_rate", None)
+        doc["metrics"].pop("resolution_rate", None)
+        self.assertEqual(fr.validate_source(doc), [])
+        got = fr.normalize_metrics(doc["metrics"])
+        for key in ("sessions_in_progress", "sessions_duplicate", "unreported_hits",
+                    "pending_hit_sessions", "oldest_pending_days"):
+            self.assertEqual(got[key], 0, key)
+        for key in ("hit_rate", "resolution_rate"):
+            self.assertIsNone(got[key], key)
+        view, errors = fr.build_view([doc])
+        self.assertEqual(errors, [])
+        self.assertEqual(view["deployments"][0]["pending_hit_sessions"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -297,6 +297,9 @@ export function validateNote(raw) {
   }
   if (action === 'hit' || action === 'quickly_check') {
     if (!isStr(raw.case)) errors.push(`${action} 必填 case`)
+    else if (action === 'hit' && /[()\s]/.test(raw.case)) {
+      errors.push('hit.case 必须是知识库 case id，不能写族名或先验词条（如 known-issue-family(...)）；族/先验命中请改用 reference_lookup')
+    }
   }
   if (action === 'triage') {
     if (!Array.isArray(raw.routed)) errors.push('triage 必填 routed 数组')

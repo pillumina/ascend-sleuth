@@ -1,30 +1,30 @@
 # metrics 阈值与可解读性下限（**数据，不是散文**）
 #
-# 谁读：`scripts/metrics_health.py`（闭环检测器）；`docs/guide/metrics.md` 的周批流程第 2 步。
+# 谁读：`scripts/metrics_health.py`（闭环检测器）；`docs/guide/metrics.md` 的组期流程第 2 步。
 # id 必须唯一：重复条目只取第一条的阈值，其余静默失效；`metrics_health.py --check` 退 2 并点名。
 #
 # 为什么单独成文件（2026-09-10 审计）：
 #   阈值原先散在 `docs/plan/roadmap.md`（闸门叙述）、ADR-0004（容量数值）、`docs/guide/metrics.md`（口径）
 #   与 groom 的信号表里，**没有任何一处能被脚本读** —— 于是"指标越界"永远不会自己喊：
 #   实测某格 `interrupt=85/30`（soft_cap 的 2.8 倍）、结构快照 10 天没更新、反馈捕获为 0
-#   （命中/误诊没有分母），而周批第 4 步 `verify_metrics.py --check` 照样 exit 0
+#   （命中/误诊没有分母），而知识整理第 4 步 `verify_metrics.py --check` 照样 exit 0
 #   （它只验结构：period 唯一 / 字段白名单 / 比例字段合法）。
 #   阈值落成数据 = 检测器有判据可读（原则二：不变量写进结构），且改判据只改一处。
 #
 # 改这里 = 改判据：同步 `docs/guide/metrics.md` 的「闸门与可解读性」节、`docs/plan/roadmap.md` 的闸门描述。
 
 freshness:
-  # 诊断侧 live 快照：超期 = 趋势断档（季度回顾要读连续 live 快照）
+  # 哪些天数只作提醒、不参与 metrics_health.py --check 的失败退出码。
+  # 知识整理由人按需触发（一周多次或数周一次都合法），固定天数不能当失败条件。
   live_snapshot_max_age_days: 7
-  # 结构侧（容量 / case 数 / reference 数）：超期 = 治理信号过期（格子压线时最要命）
   structural_max_age_days: 7
 
 # 现场读数（各部署上报，见 docs/mechanism/diagnosis-observability.md 的「现场读数」节）。
 # 这两条只出 warn、不出 fail：中心不能强迫另一台机器跑命令，缺数据是事实而不是违规。
 # 判据的读端是 `scripts/metrics_health.py` 的 _compute_field。
 field:
-  # 一台部署最近一份报告超过这个天数 = 超期未上报（两个周批周期）。部署集合来自报告本身，
-  # 没有登记表，所以只能发现「已有报告、后来断了」，发现不了「从没报过」。
+  # 一台部署最近一份报告超过这个天数 = 超期未上报（提醒，不阻断）。
+  # 部署集合来自报告本身；不做全局名册（各部署只看自己的上报与团队覆盖计数）。
   report_stale_days: 14
   # 复审列表的"近期"窗口：计数仍报累计，但待复审列表只列这个窗口内有坏结局的条目。
   # 旧账留在数据里、退出行动面；初始参数，随后校准。
@@ -74,17 +74,17 @@ gates:
     dimension: feedback_capture_total
     op: "<="
     value: 0
-    meaning: 本期捕获到 fix 结果的 session 为 0
-    action: 命中率/误诊率/归因比无分母——不得据此下"无异常"结论；groom 摘要提示补反馈
+    meaning: 最新现场读数有命中但捕获到 fix 结果的 session 为 0
+    action: 回报 fix 结果后重跑 python3 scripts/metrics_field.py --apply；知识整理摘要提示补反馈
   # 条目使用记录的新鲜度：记录一周一周地来，断了就是断档——而分数是它的派生值，
-  # 记录越旧，排序越像在按"很久以前的表现"排。14 天 = 两个周批周期：
+  # 记录越旧，排序越像在按"很久以前的表现"排。14 天是两个常见的整理间隔：
   # 一周没跑属于正常节律（假期、没有新诊断），两周没跑说明汇总这一步没人在做。
   # 判据在体检器里按**当天日期**算；索引生成物不按当天算（否则 --check 会在没有知识变更时变红）。
   - id: entry_activity_stale_days
     dimension: entry_activity_age_days
     op: ">"
     value: 14
-    meaning: 条目使用记录已超过两个周批周期没有新增
+    meaning: 条目使用记录已有较长时间没有新增
     action: 跑 python3 scripts/trace_entry_activity.py --apply 汇总本机诊断，再重建生成物；分数仍在用旧记录
 
 # 可解读性下限：分母为 0（或来源无数据）的指标必须被标成"不可解读"，而不是安静地写成 0
@@ -96,14 +96,10 @@ health:
   case_low_confidence_alert_ratio: 0.4 # 低置信占比超过它 → 告警
   reference_stale_days: 90             # 先验的 last_verified 超过它 → 算「过期未核」
 
-readability:
-  - metric: misdiagnosis_rate
-    rule: source_nonzero
-    source: feedback_capture
-    why: 反馈捕获为 0 时，命中样本从未被人验证过——"0/N"只表示"没人回报"，不表示"没有误诊"
-  - metric: attribution_ratio
-    rule: any_gt_0
-    why: 全 0 会被读成"无归因问题"，实际是"没有一个 not_resolved 触发过归因"（没数据）
+# 诊断侧指标已收敛到 metrics/field.yaml：误诊率/反馈的不可解读提示改由现场读数体检给出
+# （metrics_health.py 的 _compute_field：没有反馈回报、或有命中单未回报时标出缺口）。
+# live 期只保留结构侧与内容流程侧，不再声明 live 指标的可解读性规则。
+readability: []
 
 # 指标强度档：**每个指标的数是怎么来的**（数据，不是散文）。四种取值，取自
 # docs/mechanism/diagnosis-observability.md 3.6 的最后一问「这个数怎么来的」：
@@ -116,20 +112,27 @@ readability:
 #       新指标没声明就报红，而不是安静地没有强度。增删指标时改这里一处。
 metric_strength:
   sessions_total: 确定性
-  tier2_hit: 确定性
-  routed_accuracy: 确定性
+  sessions_in_progress: 确定性
+  sessions_duplicate: 确定性
+  tier2_hit: 自报
+  unreported_hits: 自报
+  pending_hit_sessions: 自报
+  oldest_pending_days: 自报
+  routed_accuracy: 自报
   misdiagnosis_rate: 人工
-  by_category_hit: 确定性
+  hit_rate: 自报
+  resolution_rate: 人工
+  by_category_hit: 自报
   attribution_ratio: 自报
   confidence_distribution: 确定性
   feedback_capture: 人工
-  trace_completeness: 确定性
-  vocab_compliance: 确定性
-  tier3: 确定性
-  reference: 确定性
-  reference_detail: 确定性
-  cross_domain_sessions: 确定性
-  cross_domain_unlinked: 确定性
+  trace_completeness: 自报
+  vocab_compliance: 自报
+  tier3: 自报
+  reference: 自报
+  reference_detail: 自报
+  cross_domain_sessions: 自报
+  cross_domain_unlinked: 自报
   candidate_recall: 确定性
   rank_distribution: 确定性
   cross_replay_rank1: 确定性
@@ -146,18 +149,18 @@ metric_strength:
   ixn_premature: 确定性
   ixn_question_recall_heldout: 确定性
   ixn_question_recall_self: 确定性
-  # 诊断 trace 侧的记录字段（trace_metrics.py 产出的 live 快照）：计数与派生分布是确定性；
-  # 外部查证的两项是 agent 记录的声明（工具在不在、调了几次），按自报计。
-  stop_reasons: 确定性
-  stop_reason_unrecorded: 确定性
-  parallel_group_events: 确定性
-  considered_candidates_events: 确定性
+  # 诊断 trace 侧的记录字段（trace_metrics.py 产出的 live 快照）：输入来自 agent 调 trace_note
+  # 写下的事件，脚本只是确定性地汇总，按最弱一环标「自报」；会话数由 trace 文件直接计数，仍是确定性。
+  stop_reasons: 自报
+  stop_reason_unrecorded: 自报
+  parallel_group_events: 自报
+  considered_candidates_events: 自报
   trace_record_violations: 确定性
   trace_record_violations_total: 确定性
-  triage_miss_classes: 确定性
-  triage_miss_sessions: 确定性
-  reference_outcomes: 确定性
-  reference_purposes: 确定性
+  triage_miss_classes: 自报
+  triage_miss_sessions: 自报
+  reference_outcomes: 自报
+  reference_purposes: 自报
   external_evidence: 自报
   external_lookups: 自报
   external_record_violations: 确定性

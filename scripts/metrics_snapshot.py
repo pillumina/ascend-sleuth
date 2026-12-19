@@ -4,11 +4,11 @@
 # 为什么需要（2026-09-10 审计实测）：
 #   `docs/guide/metrics.md` 写"所有指标由 trace_metrics.py 计算（单一数据源）"——**不成立**：
 #   timeline 里的指标实际来自四类来源：
-#     ① 诊断侧   `trace_metrics.py`（traces/*.yaml）
+#     ① 诊断侧   已收敛到 metrics/field.yaml，本快照不再写（只留结构侧与内容流程侧）
 #     ② 结构侧   `index_counts.py` 现算（容量格子 / case 总数）+ `verify_references.py`（词条数）
 #     ③ 内容流程 `log_skill_exec.py` → `tail_exec_log.py --summary`（收尾次数 / 无信号次数）
 #     ④ 评测侧   ixn / golden / S2 等按需产出（本命令不臆造，缺就如实不写）
-#   周批流程第 1 步只跑 trace_metrics → ②③④ 全靠人手工搬运 → 实测结构指标 10 天没进快照
+#   旧流程第 1 步只跑 trace_metrics → ②③④ 全靠人手工搬运 → 实测结构指标 10 天没进快照
 #   （快照 `case_total 52` vs 现实 **158**，某格 `85/30` 已是 soft_cap 的 2.8 倍，
 #   而快照里那次还是 `36/30`）。本命令把 ①②③ 拼成一份骨架（④ 按需），每块标 source，
 #   人复核后**写成当期源文件**（`metrics/timeline.d/<期号>.yaml`）——消除手工搬运这个环节；
@@ -37,7 +37,6 @@ from pathlib import Path
 
 import yaml
 
-from exec_log_path import resolve as resolve_exec_log     # noqa: F401  （路径语义单一事实源）
 from tail_exec_log import aggregate as aggregate_exec_log, load_records
 from _cli import main_entry
 
@@ -87,41 +86,6 @@ def _run(root: Path, args: list):
             msg = " ".join(str(e2).split())
             return 127, (f"子进程无法执行（{type(e).__name__}: {' '.join(str(e).split())}；"
                          f"文件重定向回退也失败：{type(e2).__name__}: {msg[:160]}）")
-
-
-def resolve_trace_root(root: Path):
-    """traces/ 该读哪一份：优先**主检出**（各检出各一份的运行时件；worktree 里往往为空），
-    退化到当前检出；两处都没有则如实说"没有"。返回 (根目录, where, session 数)。
-
-    为什么需要（2026-09-10 实测）：`traces/` 是 .gitignore 运行时件、各 worktree 各一份，
-    而周批的指标生产者要读它——**在 worktree 里跑周批会静默产出空诊断指标**
-    （"未找到任何 traces/*.yaml"），而仓库纪律要求 agent 都在 worktree 里干活。
-    """
-    from exec_log_path import main_checkout
-    main = main_checkout(root)
-    for cand, where in ((main, "主检出（同一克隆共享侧）"), (root, "当前检出")):
-        if cand is None:
-            continue
-        files = sorted((cand / "traces").glob("*.yaml")) if (cand / "traces").is_dir() else []
-        if files:
-            return cand, where, len(files)
-    return (main or root), "两处都没有 traces/*.yaml", 0
-
-
-def collect_trace(root: Path):
-    """诊断侧：复用 trace_metrics.py 的既有计算（不重实现），取其 YAML 块。"""
-    trace_root, where, n = resolve_trace_root(root)
-    rc, out = _run(root, ["scripts/trace_metrics.py", "--emit-yaml-only", "--root", str(trace_root)])
-    if rc != 0:
-        return None, f"trace_metrics.py 失败（exit {rc}）：{out.strip().splitlines()[-1][:120] if out.strip() else '无输出'}", None
-    try:
-        doc = yaml.safe_load(out)
-        metrics = (doc or {}).get("metrics")
-        if not isinstance(metrics, dict):
-            return None, f"trace_metrics.py 输出里没有 metrics（traces 来源：{where}，{n} 个 session）", None
-        return metrics, None, f"trace_metrics.py（traces/*.yaml ← {where}，{n} 个 session）"
-    except Exception as e:
-        return None, f"trace_metrics.py 输出解析失败：{e}", None
 
 
 def collect_structural(root: Path):
@@ -211,13 +175,8 @@ def next_available_period(root: Path, base: str):
 def build_metrics(root: Path):
     """三块拼一份 metrics；拿不到的块如实缺席并记录原因。"""
     metrics, sources, missing = {}, {}, []
-
-    trace, err, src = collect_trace(root)
-    if trace:
-        metrics.update(trace)
-        sources["diagnose_side"] = src
-    else:
-        missing.append(f"诊断侧：{err}")
+    # 诊断侧比率收敛到 metrics/field.yaml 一条读源；本快照只保留结构侧与内容流程侧。
+    sources["diagnose_side"] = "已收敛到 metrics/field.yaml（本快照不再写诊断侧指标）"
 
     structural, s_notes = collect_structural(root)
     if structural["case_total"] is not None:

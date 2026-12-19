@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import trace_metrics as TM  # noqa: E402
+from metrics import compute as MC  # noqa: E402
 
 # case id → (namespace, category, score)；分数只用于置信度分布。
 BY_CASE = {
@@ -50,7 +51,7 @@ STATES = [
         ],
     },
     {
-        "session_id": "s2", "status": "not_resolved", "stop_reason": "halted_ask_user",
+        "session_id": "s2", "status": "escalated", "stop_reason": "halted_ask_user",
         "kb_behind": 0, "kb_merge": "none", "external_evidence": "off",
         "trace": [
             {"role": "user", "content": "训练跑着跑着就变慢了，也说不上哪里不对"},
@@ -83,9 +84,16 @@ STATES = [
 
 EXPECTED_METRICS = {
     "sessions_total": 3,
+    "sessions_in_progress": 0,
+    "sessions_duplicate": 0,
     "tier2_hit": 2,
+    "unreported_hits": 0,
+    "pending_hit_sessions": 0,
+    "oldest_pending_days": 0,
     "routed_accuracy": {"ok": 1, "total": 2},
     "misdiagnosis_rate": {"ok": 1, "total": 2},
+    "hit_rate": {"ok": 2, "total": 3},
+    "resolution_rate": {"ok": 1, "total": 2},
     "by_category_hit": {"interrupt": {"hit": 1, "total": 1},
                         "performance": {"hit": 1, "total": 1}},
     "attribution_ratio": {"case_error": 1, "execution_error": 2},
@@ -119,17 +127,20 @@ EXPECTED_METRICS = {
 EXPECTED_ROWS = [
     "| 指标 | 值 |",
     "|---|---|",
-    "| 诊断 session 数 | 3（活跃 + 历史） |",
-    "| Tier 2 命中 session | 2 |",
-    "| 误诊率（命中但反馈 not_resolved/partial） | 1/2 (50%)",
+    "| 诊断 session 数 | 3（其中在办 0；重复 0；活跃 + 历史） |",
+    "| Tier 2 命中 session（已结单且非重复） | 2（未回报 0） |",
+    "| 命中单占比（已结单且非重复 session 里命中真实 case） | 2/3 (67%)",
+    "| 命中后解决率（有回报命中单里反馈 resolved） | 1/2 (50%)",
+    "| 误诊率（有回报的命中单里反馈 not_resolved/partial） | 1/2 (50%)",
     "| 按类命中（hit session / 该 category session） | interrupt 1/1；performance 1/1",
     "| 执行-误诊归因比（case 错 / 执行错） | case 1 / execution 2",
     "| 置信度分布 | 2/3 低置信（score<0.5）；中高置信 1",
     "| 路由准确率 | 1/2 (50%)",
     "| 结果反馈捕获 | 2/2（resolved 1 / not_resolved 1 / partial 0）",
+    "| 待回报命中单 / 最久天数 | 0 / 0 天 |",
     "| trace 完整性（proxy：含 triage + 过滤步） | 3/3 (100%)",
     "| trace 词表合规（词表外 action） | 21/21",
-    "| Tier 3 兜底使用 / 其中挽救（resolved 且无 Tier 2 命中） | 1 / 0 |",
+    "| Tier 3 兜底使用 / 其中收尾挽救（诊断收尾 resolved 且无 Tier 2 命中） | 1 / 0 |",
     "| triage miss 归类 | lexical_gap 0（token 在场却没接住→进 E2 错例池）；"
     "semantic_path 1（本来无 token，级联正常换挡）；routed 未记录 1（E2 取数字段缺口）",
     "| 零执行评估所需的记录 | 停止原因已记 2/3（未记录 1）；同批并发标记（parallel_group）事件 0；"
@@ -137,7 +148,7 @@ EXPECTED_ROWS = [
     "| reference 引用次数（去重 ref） | 1（1 个 ref） |",
     "| reference 触发三态（hit/miss/skipped） | hit 1、skipped 1（合计 2） |",
     "| reference 消费点分布（collect/signature/background/fix/procedure） | fix 1、background 1 |",
-    "|   REF-A | hits 1，引用后 resolved 1/1 (100%) |",
+    "|   REF-A | hits 1，引用后诊断收尾 1/1 (100%) |",
     "| reference 平台分布 | A2-910B 1 |",
     "| 跨面读取（读条目 / 根因跨面未读条目） | 0 / 0 |",
 ]
@@ -205,6 +216,102 @@ class ComputeMetricsTest(_Computed):
             "b1: fetch_exit 应为整数（'1'）",
             "b1: verify 应为 hit/miss/skipped（'maybe'）",
         ])
+
+
+class FeedbackCaptureScopeTest(unittest.TestCase):
+    """反馈捕获与命中率同口径：只数已结单且非重复的命中会话。"""
+
+    def test_non_hit_and_in_progress_feedback_are_not_counted(self):
+        states = [
+            {"session_id": "s-inprogress", "status": "in_progress",
+             "trace": [{"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
+                       {"action": "hit", "case": "CASE-A"},
+                       {"action": "feedback", "case": "CASE-A", "outcome": "resolved"}]},
+            {"session_id": "s-nohit", "status": "resolved",
+             "trace": [{"action": "triage", "routed": [], "category": "interrupt"},
+                       {"action": "miss"},
+                       {"action": "feedback", "outcome": "resolved"}]},
+            {"session_id": "s-hit", "status": "resolved",
+             "trace": [{"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
+                       {"action": "hit", "case": "CASE-B"},
+                       {"action": "feedback", "case": "CASE-B", "outcome": "partial"}]},
+        ]
+        m, _detail = TM._compute_metrics(states, BY_CASE)
+        self.assertEqual(m["tier2_hit"], 1)
+        self.assertEqual(m["feedback_capture"], {"resolved": 0, "not_resolved": 0, "partial": 1})
+        self.assertEqual(m["misdiagnosis_rate"], {"ok": 1, "total": 1})
+        captured = sum(m["feedback_capture"].values())
+        self.assertLessEqual(captured, m["tier2_hit"])
+
+
+class EligibleSessionScopeTest(unittest.TestCase):
+    """未结单与重复单不进比率分母；重复单单独计数；命中与解决拆成两个比率。"""
+
+    def test_in_progress_and_duplicate_are_excluded_but_counted(self):
+        states = [
+            {"session_id": "s-progress", "status": "in_progress",
+             "trace": [{"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
+                       {"action": "hit", "case": "CASE-A"},
+                       {"action": "feedback", "case": "CASE-A", "outcome": "resolved"}]},
+            {"session_id": "s-dup", "status": "archived", "ending": {"kind": "duplicate", "duplicate_of": "session:s-ok"},
+             "trace": [{"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
+                       {"action": "hit", "case": "CASE-A"}]},
+            {"session_id": "s-ok", "status": "resolved",
+             "trace": [{"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
+                       {"action": "hit", "case": "CASE-A"}]},
+        ]
+        m, _detail = TM._compute_metrics(states, BY_CASE)
+        self.assertEqual(m["sessions_total"], 3)
+        self.assertEqual(m["sessions_in_progress"], 1)
+        self.assertEqual(m["sessions_duplicate"], 1)
+        self.assertEqual(m["tier2_hit"], 1)
+        self.assertEqual(m["hit_rate"], {"ok": 1, "total": 1})
+        self.assertEqual(m["unreported_hits"], 1)
+        self.assertEqual(m["trace_completeness"], {"ok": 1, "total": 1})
+        self.assertEqual(m["by_category_hit"], {"interrupt": {"hit": 1, "total": 1}})
+
+    def test_feedback_is_scoped_to_hit_case_and_retract_returns_pending(self):
+        base = [
+            {"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
+            {"action": "hit", "case": "CASE-A"},
+            {"action": "feedback", "case": "CASE-A", "outcome": "resolved"},
+            {"action": "feedback", "case": "CASE-B", "outcome": "not_resolved"},
+        ]
+        m, _detail = TM._compute_metrics(
+            [{"session_id": "s1", "status": "resolved", "trace": base}], BY_CASE)
+        self.assertEqual(m["feedback_capture"], {"resolved": 1, "not_resolved": 0, "partial": 0})
+        self.assertEqual(m["misdiagnosis_rate"], {"ok": 0, "total": 1})
+        self.assertEqual(m["resolution_rate"], {"ok": 1, "total": 1})
+        retracted = base + [{"action": "feedback", "case": "CASE-A", "outcome": "pending",
+                             "source": "panel-retract"}]
+        m2, _detail = TM._compute_metrics(
+            [{"session_id": "s1", "status": "resolved", "updated_at": "2026-12-01T10:00:00+08:00",
+              "trace": retracted}], BY_CASE)
+        self.assertEqual(m2["feedback_capture"], {"resolved": 0, "not_resolved": 0, "partial": 0})
+        self.assertIsNone(m2["misdiagnosis_rate"])
+        self.assertIsNone(m2["resolution_rate"])
+        self.assertEqual(m2["unreported_hits"], 1)
+        self.assertEqual(m2["pending_hit_sessions"], 1)
+
+    def test_attribution_is_dropped_when_feedback_flips_away_from_misdiagnosis(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "s1.yaml"
+            p.write_text(
+                "session_id: s1\nstatus: resolved\ntrace:\n"
+                "  - {action: hit, case: CASE-A}\n"
+                "  - {action: feedback, case: CASE-A, outcome: not_resolved}\n"
+                "  - {action: attribution, case: CASE-A, verdict: case_error}\n"
+                "  - {action: feedback, case: CASE-A, outcome: resolved}\n",
+                encoding="utf-8")
+            self.assertEqual(TM.session_attribution(Path(td), Path(td)).get("s1"), None)
+            p.write_text(
+                "session_id: s1\nstatus: resolved\ntrace:\n"
+                "  - {action: hit, case: CASE-A}\n"
+                "  - {action: feedback, case: CASE-A, outcome: not_resolved}\n"
+                "  - {action: attribution, case: CASE-A, verdict: case_error}\n",
+                encoding="utf-8")
+            attr = TM.session_attribution(Path(td), Path(td))["s1"]
+            self.assertEqual((attr["case"], attr["verdict"]), ("CASE-A", "case_error"))
 
 
 class SliceComputeTest(_Computed):
@@ -333,7 +440,7 @@ class ExternalFrameworkCheckTest(unittest.TestCase):
     KNOWN = {"vllm-ascend", "vllm", "mindspeed-llm", "sglang", "verl"}
 
     def _detail(self, framework, outcome="hit", capability="versioned-code"):
-        with mock.patch.object(TM, "KNOWN_FRAMEWORKS", self.KNOWN):
+        with mock.patch.object(MC, "KNOWN_FRAMEWORKS", self.KNOWN):
             states = [{
                 "session_id": "s", "status": "resolved", "detected_framework": framework,
                 "trace": [{"role": "agent", "action": "external_lookup",
@@ -373,7 +480,7 @@ class ExternalFrameworkCheckTest(unittest.TestCase):
             "trace": [{"role": "agent", "action": "external_lookup",
                        "capability": "versioned-code", "outcome": "hit"}],
         }]
-        with mock.patch.object(TM, "KNOWN_FRAMEWORKS", self.KNOWN):
+        with mock.patch.object(MC, "KNOWN_FRAMEWORKS", self.KNOWN):
             m, _detail = TM._compute_metrics(states, {})
         self.assertEqual(m["external_record_violations_total"], 1)
         self.assertEqual(len(m["external_record_violations"]), 1)

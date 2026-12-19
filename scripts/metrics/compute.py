@@ -15,9 +15,39 @@ from .schema import (
     ATTRIBUTION_KIND_MAP, KNOWN_ACTIONS, KNOWN_PURPOSES, KNOWN_OUTCOMES,
     KNOWN_VERIFY, KNOWN_CAPABILITIES, CAPABILITY_FRAMEWORKS, KNOWN_FRAMEWORKS,
     KNOWN_EXTERNAL, KNOWN_EXTERNAL_REASONS, KNOWN_STOP_REASONS, KNOWN_KB_MERGE,
-    normalize_framework,
+    normalize_framework, FEEDBACK_OUTCOMES, FEEDBACK_PENDING, TERMINAL_STATUSES,
+    parse_iso_date,
 )
 from .trace import ns_map_from_index, read_trace_file
+
+
+def _is_duplicate_session(st: dict) -> bool:
+    ending = st.get("ending") if isinstance(st.get("ending"), dict) else {}
+    return bool(str(ending.get("duplicate_of") or "").strip())
+
+
+def _latest_feedback_outcome(events, case_id=None) -> Optional[str]:
+    """同一 (session, case) 最后一条有效 feedback 事件的 outcome（含 pending，表示已撤销/未回报）。"""
+    latest = None
+    for t in events:
+        if not isinstance(t, dict) or t.get("action") != "feedback":
+            continue
+        out = t.get("outcome")
+        if out not in FEEDBACK_OUTCOMES + (FEEDBACK_PENDING,):
+            continue
+        ev_case = str(t.get("case") or "").strip()
+        if case_id and ev_case and ev_case != case_id:
+            continue
+        latest = out
+    return latest
+
+
+def _days_since_date(value) -> Optional[int]:
+    d = parse_iso_date(value)
+    if d is None:
+        return None
+    return max(0, (datetime.now().date() - d).days)
+
 
 
 def _compute_metrics(states: list, by_case: dict):
@@ -88,6 +118,13 @@ def _compute_metrics(states: list, by_case: dict):
     cat_hit = {}
     # 误诊率（metrics.md 定义）：反馈 not_resolved/partial 的命中 session / Tier2 命中 session
     misdiagnosed = 0
+    reported_hit_sessions = 0
+    unreported_hits = 0
+    sessions_in_progress = 0
+    sessions_duplicate = 0
+    eligible_sessions = 0
+    pending_hit_sessions = 0
+    oldest_pending_days = 0
     # 执行-误诊归因比（metrics.md 定义）：attribution 事件 verdict 分布——case 错 vs 执行错。
     # 归因由 diagnose 在反馈 not_resolved 后读 trace 判定（SKILL 硬要求），此处只统计落点。
     attr = {"case_error": 0, "execution_error": 0}
@@ -106,6 +143,15 @@ def _compute_metrics(states: list, by_case: dict):
     for st in states:
         trace = st.get("trace") or []
         sid = str(st.get("session_id") or "?")
+        status = str(st.get("status") or "")
+        is_concluded = status in TERMINAL_STATUSES
+        is_duplicate = _is_duplicate_session(st)
+        if not is_concluded:
+            sessions_in_progress += 1
+        if is_duplicate:
+            sessions_duplicate += 1
+        if is_concluded and not is_duplicate:
+            eligible_sessions += 1
         sr = st.get("stop_reason")
         if sr:
             # 只接字符串：写成列表或字典是实际会出现的错法，未加守卫时整个读数脚本会中断、
@@ -177,7 +223,7 @@ def _compute_metrics(states: list, by_case: dict):
              if t.get("action") in ("triage", "triage_semantic") and t.get("category")),
             None,
         )
-        if cat:
+        if cat and is_concluded and not is_duplicate:
             cat_total[cat] = cat_total.get(cat, 0) + 1
         for t in trace:
             a = t.get("action")
@@ -303,41 +349,61 @@ def _compute_metrics(states: list, by_case: dict):
                 if lack:
                     record_bad.append(
                         f"{sid}: 取全文的候选不在 considered_candidates 里 {lack}")
-        if "triage" in actions and (
-            "quickly_check" in actions or "load_full" in actions or "hit" in actions
-        ):
+        if (is_concluded and not is_duplicate and "triage" in actions and (
+                "quickly_check" in actions or "load_full" in actions or "hit" in actions
+        )):
             complete += 1
 
         hit_case = None
         routed = []
-        fb_outcome = None
         for t in trace:
             a = t.get("action")
             if a == "triage":
                 routed += [str(r).rstrip("/") for r in (t.get("routed") or [])]
             elif a == "triage_semantic":
-                # 语义路由兜底也是路由决策（E2 学习数据源）——计入路由准确率，
-                # 否则语义路由错例不可见（路由准确率只覆盖 triage 会漏掉兜底路径）
                 ns = t.get("namespace")
                 if ns:
                     routed.append(str(ns).rstrip("/"))
-            elif a == "hit":
-                hit_case = t.get("case") or hit_case
-            elif a == "feedback":
-                out = t.get("outcome")
-                if out in fb:
-                    fb[out] += 1
-                    fb_outcome = out
-
+            elif a == "hit" and t.get("case"):
+                hit_case = t.get("case")
+        # 只认真实 knowledge case id；族名等非 case id 不计入命中
+        declared_hit_case = hit_case
+        if declared_hit_case and declared_hit_case not in by_case:
+            record_bad.append(f"{sid}: hit.case 不是知识库 case id（{declared_hit_case!r}）")
+            hit_case = None
+        # 同一 (session, case) 以最后一条有效 feedback 事件为准
+        fb_outcome = _latest_feedback_outcome(trace, hit_case)
+        if declared_hit_case and is_concluded and not is_duplicate:
+            top_fb = st.get("feedback") if isinstance(st.get("feedback"), dict) else {}
+            top_case = str(top_fb.get("case") or "").strip()
+            top_pending = (str(top_fb.get("outcome") or "").strip() == FEEDBACK_PENDING
+                           and (not top_case or top_case == hit_case))
+            is_pending = (fb_outcome == FEEDBACK_PENDING or top_pending)
+            if hit_case and is_pending:
+                pending_hit_sessions += 1
+                since = (str(top_fb.get("feedback_pending_since") or "").strip()
+                         or str(st.get("updated_at") or st.get("created_at") or ""))
+                days = _days_since_date(since)
+                if days is not None:
+                    oldest_pending_days = max(oldest_pending_days, days)
         if hit_case:
-            tier2_hit += 1
-            if cat:
-                cat_hit[cat] = cat_hit.get(cat, 0) + 1
-            if fb_outcome in ("not_resolved", "partial"):
-                misdiagnosed += 1
+            # 比率只统计已结单且非重复会话；in_progress 只计入 sessions_total / sessions_in_progress
+            if is_concluded and not is_duplicate:
+                tier2_hit += 1
+                if cat:
+                    cat_hit[cat] = cat_hit.get(cat, 0) + 1
+                # 反馈捕获与命中率同一口径：只统计已结单、非重复的命中会话
+                if fb_outcome in fb:
+                    fb[fb_outcome] += 1
+                if fb_outcome in FEEDBACK_OUTCOMES:
+                    reported_hit_sessions += 1
+                    if fb_outcome in ("not_resolved", "partial"):
+                        misdiagnosed += 1
+                else:
+                    unreported_hits += 1
             info = by_case.get(hit_case)
             ns = info[0] if isinstance(info, tuple) else info
-            if routed and ns:
+            if is_concluded and not is_duplicate and routed and ns:
                 routed_total += 1
                 if any(r == ns or r.endswith("/" + ns) or ns.endswith("/" + r) for r in routed):
                     routed_ok += 1
@@ -374,9 +440,19 @@ def _compute_metrics(states: list, by_case: dict):
     # ---- 统一指标 dict（单一数据源：markdown 概览与 YAML 快照同源）----
     m = {
         "sessions_total": n,
+        "sessions_in_progress": sessions_in_progress,
+        "sessions_duplicate": sessions_duplicate,
         "tier2_hit": tier2_hit,
+        "unreported_hits": unreported_hits,
+        "pending_hit_sessions": pending_hit_sessions,
+        "oldest_pending_days": oldest_pending_days,
         "routed_accuracy": {"ok": routed_ok, "total": routed_total} if routed_total else None,
-        "misdiagnosis_rate": {"ok": misdiagnosed, "total": tier2_hit} if tier2_hit else None,
+        "misdiagnosis_rate": ({"ok": misdiagnosed, "total": reported_hit_sessions}
+                              if reported_hit_sessions else None),
+        "hit_rate": ({"ok": tier2_hit, "total": eligible_sessions}
+                     if eligible_sessions else None),
+        "resolution_rate": ({"ok": fb["resolved"], "total": reported_hit_sessions}
+                            if reported_hit_sessions else None),
         "by_category_hit": {c: {"hit": cat_hit.get(c, 0), "total": cat_total[c]}
                             for c in sorted(cat_total)} or None,
         "attribution_ratio": {"case_error": attr["case_error"],
@@ -384,7 +460,7 @@ def _compute_metrics(states: list, by_case: dict):
         "confidence_distribution": {"low": n_low, "total": len(scores)} if scores else None,
         "feedback_capture": {"resolved": fb["resolved"], "not_resolved": fb["not_resolved"],
                              "partial": fb["partial"]},
-        "trace_completeness": {"ok": complete, "total": n},
+        "trace_completeness": {"ok": complete, "total": eligible_sessions},
         "vocab_compliance": {"ok": vocab_total - len(vocab_bad), "total": vocab_total},
         "tier3": {"used": tier3_used, "saved": tier3_saved},
         # triage miss 两类（EV-2026-110）：lexical_gap 进 E2 错例池，semantic_path 是级联正常换挡
@@ -430,6 +506,13 @@ def _compute_metrics(states: list, by_case: dict):
         "routed_ok": routed_ok,
         "routed_total": routed_total,
         "misdiagnosed": misdiagnosed,
+        "reported_hit_sessions": reported_hit_sessions,
+        "unreported_hits": unreported_hits,
+        "sessions_in_progress": sessions_in_progress,
+        "sessions_duplicate": sessions_duplicate,
+        "eligible_sessions": eligible_sessions,
+        "pending_hit_sessions": pending_hit_sessions,
+        "oldest_pending_days": oldest_pending_days,
         "cat_total": cat_total,
         "cat_hit": cat_hit,
         "attr": attr,
@@ -515,14 +598,19 @@ def session_attribution(root: Path, traces_dir: Optional[Path] = None):
         # 归因对象是**实际误诊的那个 case**：从 `feedback` 的 outcome 取，不是从 hit 取。
         # hit 只说明这一单命中了哪个 case；同一个 session 里可能有多次 hit，而误诊的对象
         # 以 feedback 事件为准。没有 not_resolved / partial 的 session 不产生归因。
-        misdiag_cases = []
+        latest_outcomes = {}
+        order = []
         for ev in (st.get("trace") or []):
-            if not isinstance(ev, dict):
+            if not isinstance(ev, dict) or ev.get("action") != "feedback":
                 continue
-            if (ev.get("action") == "feedback"
-                    and ev.get("outcome") in ("not_resolved", "partial")
-                    and ev.get("case")):
-                misdiag_cases.append(str(ev["case"]))
+            cid = str(ev.get("case") or "").strip()
+            ev_out = ev.get("outcome")
+            if not cid or ev_out not in ("resolved", "not_resolved", "partial", "pending"):
+                continue
+            if cid not in latest_outcomes:
+                order.append(cid)
+            latest_outcomes[cid] = ev_out
+        misdiag_cases = [c for c in order if latest_outcomes.get(c) in ("not_resolved", "partial")]
         if not misdiag_cases:
             continue
         case_id = misdiag_cases[-1]
@@ -530,6 +618,9 @@ def session_attribution(root: Path, traces_dir: Optional[Path] = None):
         fix_refs = set()
         for ev in (st.get("trace") or []):
             if not isinstance(ev, dict) or ev.get("action") != "attribution":
+                continue
+            ev_case = str(ev.get("case") or "").strip()
+            if ev_case and ev_case != case_id:
                 continue
             if ev.get("attribution_scope") == "fix_basis":
                 comp = str(ev.get("component") or "")
@@ -559,7 +650,7 @@ def session_metrics(root: Path, traces_dir: Optional[Path] = None):
 
     为什么必须逐 session：现场读数要把每台部署的计数记在本地状态里——晚到的回报只改一个
     session 的结论，删掉的 trace 不能把历史一起抹掉。跨 session 求和与状态管理由调用方
-    （`metrics_field.py`）负责，本函数只保证"每个 session 的指标与周批算出来的同一套"。
+    （`metrics_field.py`）负责，本函数只保证"每个 session 的指标与现场读数算出来的同一套"。
 
     返回 `(rows, errors)`：`rows` 是 `[(session_file_stem, metrics)]`，`errors` 是解析失败的
     如实记录（不静默丢单）。

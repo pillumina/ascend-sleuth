@@ -1,8 +1,8 @@
 ---
 name: knowledge-groom
 description: >
-  昇腾知识库周批（例行维护）：同步远端、比对草稿与现有 case、批处理 inbox 待审队列、把合格草稿转为正式 case、维护 references、
-  重建索引，出变更摘要 + 待审项交 owner 审。用户说「跑周批 / groom / 清 inbox / 知识库体检」时用，由用户输入 `/knowledge-groom` 触发，agent 直接 read 本文件、不走 skill 工具。
+  昇腾知识库例行维护：同步远端、比对草稿与现有 case、批处理 inbox 待审队列、把合格草稿转为正式 case、维护 references、
+  重建索引，出变更摘要 + 待审项交 owner 审。用户说「跑例行维护 / groom / 清 inbox / 知识库体检」时用，由用户输入 `/knowledge-groom` 触发，agent 直接 read 本文件、不走 skill 工具。
 disable-model-invocation: true
 ---
 
@@ -14,13 +14,13 @@ disable-model-invocation: true
 
 ## 触发
 
-手动运行，建议每周一次；连续四周无新 postmortem 时可改双周——**这是人的节奏判断，不是脚本行为**（本仓没有 cadence 实现，别把它读成自动调度）。
+手动运行，节律由维护者决定（一周多次或数周一次都合法）——**这是人的节奏判断，不是脚本行为**（本仓没有 cadence 实现，别把它读成自动调度）。
 
 **触发场景区分**：
-- **人工使用场景（默认周批）**：人通过 diagnose/to-postmortem 等沉淀的草稿——攒 inbox
-  到周批统一处理，人审 ~30s/条后升格提 PR（人的注意力是稀缺资源，批处理是预算分配，
+- **人工使用场景（默认批量处理）**：人通过 diagnose/to-postmortem 等沉淀的草稿——攒 inbox
+  到本次例行维护统一处理，人审 ~30s/条后升格提 PR（人的注意力是稀缺资源，批处理是预算分配，
   原则九）；
-- **自动化 ingest 场景（可直接升格，不等周批）**：issue-ingest / issue 回放校准集（S2）补 case 等自动化
+- **自动化 ingest 场景（可直接升格，不等例行维护）**：issue-ingest / issue 回放校准集（S2）补 case 等自动化
   链路产出的草稿——verification 链完整（upstream-fix-merged 等外部验证）+ agent 已过
   语义校验 + pre-triage 判别完成，质量前提与人工场景不同，**产出后可直接走本流程升格
   入库提 PR**（同 2026-W36 round2 全自动轮 22 case 升格先例）。前提：owner 已预授权该
@@ -40,7 +40,7 @@ disable-model-invocation: true
    - 先验层规模/退化（R7）：按文件数/metrics 判断，不逐文件读。
 2. **全量重扫默认关闭，改信号触发**：
    - R3（引用发现，需扫 case 正文）：**默认不跑**——仅当本轮 新升格 case ≥5 且 owner 要求时执行
-     （R3 本就是可选项；防"每周全量扫 128 case 正文"常设成本）；
+     （R3 本就是可选项；防"每轮全量扫 128 case 正文"常设成本）；
    - 汇总与算分（步骤 3.6 与 4）：汇总与算分都是脚本（`trace_entry_activity.py`、`score_entries.py`），
      只读它们的输出摘要；步骤 4 是全库一次算完，不做逐条判断（公式住在脚本里，见 docs/mechanism/diagnosis-observability.md 3.4）；
    - 先验层跳过规则：`references/` 本轮没有变更时，R1/R5/R5.5/R6 不跑，摘要写一句"references 无变更，跳过维护"；R7 索引触发检测、R8 缺口候选、R9 固定回归样例候选、R10 流程留出检验每轮跑；R2 走主流程第 2 步，R4 走信号表，R3 默认不跑。
@@ -290,7 +290,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 1. **intake 队列处理（升格的前置）**：处理 `postmortems/inbox/`（`/to-postmortem` / `/issue-ingest` 的产出都落这里；**先解析一次**：`python3 scripts/shared_dir.py inbox` 给出主检出的绝对路径——草稿是锚在主检出的共享队列，在 worktree 里用相对 `postmortems/inbox/` 会读成一个空队列）：
    - **先读本轮评估状态**：先按 0.2 确认提 PR 目标，再跑 `python3 scripts/groom_status.py` 看 assessment / 候选 / 人决定 / 新鲜度与实际比较的目标 ref。没有本地评估状态文件（sidecar）的草稿先补跑上一节语义比对，不拿旧索引判、也不直接升格。
    - **stale 的草稿**：先看原因是知识前进、草稿改动，还是目标缺失/不一致。目标类原因先修目标，不要直接重跑；只有评估真的过期才重跑，且不用旧结论。
-   - **节律**：单仓集中可周批；**分布式（成员本地 inbox，远程仓不存）在提交主仓时处理**——产出时已做 pre-triage（见下），groom 复核确认而非重判；
+   - **节律**：单仓集中可按例行维护批量处理；**分布式（成员本地 inbox，远程仓不存）在提交主仓时处理**——产出时已做 pre-triage（见下），groom 复核确认而非重判；
    - 逐条**复核预分诊**（agent 判断，给证据；当前不引入 embedding，论证见 docs/adr/0002——可选论证层）：`new_pattern` / `variant_of:<case-id>` / `covered_by:<case-id>` + 置信度。比对对象与候选来自 sidecar 的 `provenance.candidates`；需要复核时读候选全文核对 root_cause/fix（成本预算第 3 条：不全文重读全库）。**draft 头注释已带 to-postmortem/issue-ingest 产出的分诊建议 → 一并核对证据是否成立**（建议与决定分离：判断在产出时做，groom 是审核者）；
    **先判后看（顺序纪律，改不了的自觉就别指望）**：复核候选前，先只读草稿与 sidecar 的 `evidence` 轴，自己写一句判断——症状签名（错误码/关键日志行/数值阈值）、根因假设、修复族方向；再打开候选全文**取证**（我这条假设能否被候选解释，还是只是"看起来像"）。先看候选再判断，判的是**像不像**而不是**对不对**：候选一旦在眼前，语义相近就会把判断拉过去（尤其是措辞相似但根因不同的 draft）。判断行写进批审清单：先写自己的判断，再写与 sidecar / 候选的对照结论；两者不一致时**以证据为准**，别用"候选里有类似的"当理由；
    - 产出**批审清单**交 owner 处理（像清 PR inbox，~30 秒/条）：
@@ -340,7 +340,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    变更摘要固定一行：提炼 X 组 / 回链 Y 组 / 复审 Z 组（`ref_gap_index` 可处理 ≥3 的行）；本轮提炼 N 条，待 owner 定 M 组；tag 维度：机制族候选 K 组，模型名族与环境特性族合计 L 组（只计数，不进候选）。三档都没到阈值时写 0，不省略；脚本跑失败时写失败原因，不拿 0 顶替。
    具体提炼什么由 owner 决定。owner 认可后，agent 在同一轮执行 `/to-reference --ingest-cases "[id1, id2...]"`，候选只引用已升格的 case；判据与执行规则见「先验知识层」一节的 R8。
 3. **值重复检测**：框架 case 的 `expected`/`fix_on_mismatch` 是否硬编码了 `common/` 权威记录拥有的值？是 → 标 must-fix，要求改成引用。
-3.5. **现场回报结算**：跑 `python3 scripts/settle_trace_feedback.py`。游标默认落在 gitignored 的共享运行时件 `.settle-state.json`，故本步**不进 git、也不该由单次诊断自己开 PR**。这里是现场回报入库的**唯一入口**，一次覆盖当期全部事件。`--state` 仅用于显式指定或测试。它把 traces/ 里的 `feedback` 事件折成**条目使用记录**里的计数行（`metrics/entry-activity.d/<周>.yaml` 的 `kind: case`）。**不改案例文件**：脚本默认 dry-run，确认 diff 后 `--apply`。**幂等规则（按 session 逐事件记已落地）**：补一条新 feedback 只结算新增的那条，**不重放**已落地事件（重放会虚增）；事件对应的 case 还没落 knowledge/ 时**保持待结算**并在下次重跑时补上，游标不越过它前进；事件序列被改写（非追加）时脚本拒绝结算并告警，不猜。**只读复核**：`python3 scripts/settle_trace_feedback.py --audit` 交叉核对「游标说已结算」与「记录里看得见计数」，报出「已结算但无效果」的条目。这是发现证据静默丢失的唯一手段；出条目就删该 session 的游标条目后重跑。**结算规则（owner 设计决策，未变）**：只有 `feedback.resolved` 才 `resolved += 1`——命中（hit 事件）是系统检索行为，不代表 case 有效；可信反馈（用户确认"诊断解决了问题"）才是有效性信号。`not_resolved`/`partial` → `misdiagnosed += 1`；`self_resolved`/`validation_record` 结算语义见 `docs/spec/case-schema.md` §3.2-3.4，此处不重复。**无 feedback 事件时如实跳过**（反馈回收未发生 = 现状，不编造）。
+3.5. **现场回报结算**：跑 `python3 scripts/settle_trace_feedback.py`。游标默认落在 gitignored 的共享运行时件 `.settle-state.json`，故本步**不进 git、也不该由单次诊断自己开 PR**。这里是现场回报入库的**唯一入口**，一次覆盖当期全部事件。`--state` 仅用于显式指定或测试。它把 traces/ 里的 `feedback` 事件折成**条目使用记录**里的计数行（`metrics/entry-activity.d/<周>.yaml` 的 `kind: case`）。**不改案例文件**：脚本默认 dry-run，确认 diff 后 `--apply`。**幂等与最新结论规则**：按 `(session, case)` 以最后一条有效 feedback 事件为准；结论翻转或撤销时追加冲销或改判行（不重放、不虚增），冲销行写回原结论的事件周、新结论写当前事件周；行的 `week` 取事件自身时间（`at` / `confirmed_at`），缺失才退回运行周；事件对应的 case 还没落 knowledge/ 时**保持待结算**并在下次重跑时补上，游标不越过它前进；事件序列被改写（非追加）时脚本拒绝结算并告警，不猜。**只读复核**：`python3 scripts/settle_trace_feedback.py --audit` 交叉核对「游标说已结算」与「记录里看得见计数」，报出「已结算但无效果」的条目。这是发现证据静默丢失的唯一手段；出条目就删该 session 的游标条目后重跑。**结算规则（owner 设计决策，未变）**：只有 `feedback.resolved` 才 `resolved += 1`——命中（hit 事件）是系统检索行为，不代表 case 有效；可信反馈（用户确认"诊断解决了问题"）才是有效性信号。`not_resolved`/`partial` → `misdiagnosed += 1`；`self_resolved`/`validation_record` 结算语义见 `docs/spec/case-schema.md` §3.2-3.4，此处不重复。**无 feedback 事件时如实跳过**（反馈回收未发生 = 现状，不编造）。
 
 3.5b. **S2 验证结算（validation_record 输入，与 3.5 并行）**：跑 `python3 scripts/settle_s2_feedback.py`（游标与 3.5 同一份 gitignored 共享件）。它把 `.s2-replay/*.result.yaml` 的 S2 replay 结果确定性结算进 case 的 `validation_record`。幂等同 3.5；默认 dry-run，确认 diff 后 `--apply`。**S2 结算语义（对照外部 ground truth、与现场 resolve 计数分开不混算）见 `docs/spec/case-schema.md` §3.4，此处不重复**。`inconsistent`（命中 case 但结论与 resolution 不符）是**复审信号**。按脚本输出候选清单走 case 复审（内容错/过时/判别力不足 → 改 case 或 rejected，走 knowledge_modification PR）。排序提示：`validation_record.consistent > 0` 的 case 在同等 score 下优先（内容被外部验证）。**无 result 文件时如实跳过**。
 
@@ -350,8 +350,9 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
    - `kind: ref` —— 先验的 `lookups` 与三态（hit / miss / skipped）、消费点（purpose）；
    - `kind: tool` —— 按工具的次数、p50 / p90 耗时、失败与超时数（来自会话日志，**按会话 id 关联**；关联不上就缺席，不补估值）；
    - 同时写本机明细 `metrics/entry-activity.local/<session_id>.yaml`（含逐次工具调用与 token 账单，gitignored、锚主检出——面板读它）。
+   - 行按事件时间落周：选中 / 加载 / 工具行取 trace 的 `created_at` 所在 ISO 周，缺失才退回运行周。
 
-   增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。这些行只在本机累积，**不进 PR**（该目录随 PR 提交的只有与本次内容绑定的搬运行）；跨部署的比率走 8.5b 的现场读数。
+   增量按「每个会话的累计计数快照」算：轨迹是追加型的，同一会话后面补上的事件要靠快照差值才能进记录（按「处理过一次就跳过」会让它们永远进不来）。**无新事实时不写任何行**。写完重建生成物：`python3 scripts/build_entry_activity.py`。这些聚合行（不含 session id 与客户原文）随本次 PR 提交，供中心算分；逐会话明细仍只留本机；跨部署的比率走 8.5b 的现场读数。
 
 3.7. **外部对照查证（可选，只对有 `upstream` 锚点的 case）**：跑 `python3 scripts/verify_upstream_outcomes.py`（默认 dry-run，确认后 `--apply`）。它按案例的 `upstream` 锚点查上游 issue / PR 状态，把结局写进该 case 的 `validation_record`。**它判断不了「现场是否解决」**——那只有现场回报能给（3.5）。没有锚点的 case 如实报「不可对照」。
 4. **算分（脚本，全库一次）**：跑 `python3 scripts/score_entries.py`。分数**不再由 agent 判断重算、也不住在 case 文件里**。它是「条目使用记录的计数」与「冷启动先验」的派生值，只落在索引生成物里（统计规则与公式见 docs/mechanism/diagnosis-observability.md 3.4）。你做的是**读它的输出并核对**，不是逐条拍分：
@@ -380,11 +381,11 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 7. **同 namespace 合并建议**：相似 case 对自动提示。
 8. **索引维护（收尾不提交生成物）**：所有 KB 变更（升格 / 合并 / 退休 / 补内容）完成后先本地预览。跑 `python3 scripts/rebuild_generated.py --check` 会重建索引、路由聚合、reference 索引、timeline 与条目使用记录并校验。它也会写工作区，看完用 `git checkout -- <生成物>` 还原。**有合入后重建 job 的部署由主干 job 提交生成物，PR 不带**；无重建 job 的部署两种纪律按 CLAUDE.md「生成物归主干」条二选一，此处不重复。生成物会顺手把第 4 步算出来的分数写进索引，并在头注按**模式**披露这一次的分数来源（有记录 / 退回先验 / 两者并存）。门是**覆盖检查**（每条 case 的索引行都在、与内容对得上），另有两条内容门：全库条目 id 唯一、案例文件名与 id 一致。`--check` 报问题 = 变更不完整、索引行被手改过，或那两条内容门不通过。要归一化（顺序/注释回到生成器规则）就重跑一次；`--canonical` 是那个自检（不作门）。软退休的 case 移 `_archive/` 后自动从活跃索引消失。
 
-8.5. **周界：组装本期读数（一周一次）**：只有**周界那一次** groom 跑 `python3 scripts/metrics_snapshot.py`，把诊断侧 / 结构侧 / 内容流程侧拼成一份新期文件写进 `metrics/timeline.d/`，复核分母后随 PR 提交；`metrics/timeline.yaml` 由主干 job 重建（本地可跑 `python3 scripts/build_timeline.py` 预览，但不提交）。期文件一周一期，不跟着每次运行增长——日粒度里每次运行只有一两次诊断，比例读数全是 0/1 与 1/1，噪声盖过信号。
+8.5. **组期：组装本期读数（需要留档时）**：在需要留档的本次知识整理跑 `python3 scripts/metrics_snapshot.py`，把结构侧 / 内容流程侧拼成一份新期文件写进 `metrics/timeline.d/`，复核分母后随 PR 提交（诊断侧命中 / 误诊 / 路由 / 反馈 / 归因已收敛到 `metrics/field.yaml`，不写进 live 期）；`metrics/timeline.yaml` 由主干 job 重建（本地可跑 `python3 scripts/build_timeline.py` 预览，但不提交）。期号按 ISO 周编号，同周多次运行由生成器自动加后缀；不要求每周跑。
 
-   条目使用记录与本期读数是**两个粒度**：记录每次运行都追加（一行一条，3.5 / 3.6 写），期文件只在周界组装（这一步）。读端读的是生成物（`metrics/entry-activity/<部署>.yaml` 与 `metrics/timeline.yaml`），不读源。
+   条目使用记录与本期读数是**两个粒度**：记录每次运行都追加（一行一条，3.5 / 3.6 写），期文件按需组装（这一步）。读端读的是生成物（`metrics/entry-activity/<部署>.yaml`、`metrics/timeline.yaml` 与 `metrics/field.yaml`），不读源。
 
-8.5b. **现场读数上报（跨部署）**：跑 `python3 scripts/metrics_field.py` 看 dry-run，确认后加 `--apply` 写一份 `metrics/field.d/<部署>-<时间>.yaml`，随本次 PR 提交。它只带诊断侧的比率与分母，不带 session id；同一台部署再跑时写的是**全量累计**——晚到的现场回报会覆盖同一 session 的旧结论，不做增量减法。**第一次写入**会把部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`；旧 `.local/deployment-id` 自动迁移），不需要手工登记。本机没有新诊断或结论没变时不写新报告（`--force` 才强制写）；生成物 `metrics/field.yaml` 由主干 job 重建。
+8.5b. **现场读数上报（跨部署）**：跑 `python3 scripts/metrics_field.py` 看 dry-run，确认后加 `--apply` 写一份 `metrics/field.d/<部署>-<时间>.yaml`，随本次 PR 提交。它只带诊断侧的比率与分母，不带 session id；同一台部署再跑时写的是**全量累计**——晚到的现场回报会覆盖同一 session 的旧结论，不做增量减法。**退出码非零即停**（例如有命中但本机没有条目记录时先跑 3.5 / 3.6 再重跑），不带着不一致继续提交；收尾再跑 `python3 scripts/metrics_health.py --check` 看体检结论。**第一次写入**会把部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`；旧 `.local/deployment-id` 自动迁移），不需要手工登记。本机没有新诊断或结论没变时不写新报告（`--force` 才强制写）；生成物 `metrics/field.yaml` 由主干 job 重建。
 
 8.6. **收信号（提交前）**：跑 `python3 scripts/evolve_signals.py sweep --into .`，把主检出里还没进 git 的信号复制进本轮检出（原件移进 `.swept/`，避免合入时撞未跟踪文件）；变更摘要写「本轮带上 N 条信号」。信号落主检出是因为它不随修复 PR 入库（见 `proposals/signals/README.md`）；`pending` 子命令列未入库清单。
 
