@@ -357,6 +357,50 @@ class PrepTest(unittest.TestCase):
         restored = ExperimentSession.from_dict(session.to_dict())
         self.assertEqual(restored.to_dict()["spec"]["seed_files"], spec["seed_files"])
 
+    def test_scope_seed_limit_reports_total_and_directory_exclusion_recovers(self):
+        from evolve.regions import resolve_scope
+
+        scope = resolve_scope(["diagnose.routing_hints"])
+        names = ["skills/diagnose/SKILL.md"] + [
+            f"skills/diagnose/extra/part-{index:03d}.md" for index in range(100)
+        ]
+        texts = {name: ("core" if index == 0 else "x") for index, name in enumerate(names)}
+        with mock.patch.object(prep, "_git_files", return_value=names), \
+                mock.patch.object(prep, "_git_show", side_effect=lambda root, rev, name: texts.get(name)):
+            with self.assertRaises(prep.PrepError) as caught:
+                prep._scope_seed_files(self.root, "rev", scope)
+            message = str(caught.exception)
+            self.assertIn("101 个文件", message)
+            self.assertIn("104 B（104 字节）", message)
+            self.assertIn("最多 100 个文件、512 KiB（524288 字节）", message)
+            self.assertIn("“高级设置”的“排除文件或目录”", message)
+            self.assertIn("只会增加文件，不能缩小范围", message)
+            recovered = prep.action_scope_preview(self.root, self.base, {"draft": {
+                "scopeRegions": ["diagnose.routing_hints"],
+                "baseRev": "rev",
+                "scopeExclude": ["skills/diagnose/extra"],
+            }})
+            self.assertTrue(recovered["ok"], recovered.get("error"))
+            self.assertEqual(recovered["count"], 1)
+            self.assertEqual([row["path"] for row in recovered["files"]], ["skills/diagnose/SKILL.md"])
+
+    def test_scope_seed_preview_reports_actual_bytes_and_512_kib_limit(self):
+        from evolve.regions import resolve_scope
+
+        scope = resolve_scope(["diagnose.routing_hints"])
+        names = ["skills/diagnose/SKILL.md", "skills/diagnose/extra.md"]
+        texts = {names[0]: "a" * 400000, names[1]: "b" * 200000}
+        draft = {"scopeRegions": ["diagnose.routing_hints"], "baseRev": "rev"}
+        with mock.patch.object(prep, "_git_files", return_value=names), \
+                mock.patch.object(prep, "_git_show", side_effect=lambda root, rev, name: texts.get(name)):
+            data = prep.action_scope_preview(self.root, self.base, {"draft": draft})
+        self.assertFalse(data["ok"])
+        message = data["error"]["message"]
+        self.assertIn("2 个文件", message)
+        self.assertIn("585.9 KiB（600000 字节）", message)
+        self.assertIn("最多 100 个文件、512 KiB（524288 字节）", message)
+        self.assertIn("排除文件或目录", message)
+
     def test_goal_preset_freezes_policy_and_exploration_without_global_write(self):
         before = (self.root / "sleuth.config.yaml").read_bytes()
         draft = self.draft(goalPreset="calls", confirmMaterials=True)

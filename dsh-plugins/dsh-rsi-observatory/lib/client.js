@@ -2519,6 +2519,7 @@ window.__ModuleLoader__.load({
       const [seedFilesReady, setSeedFilesReady] = React.useState(false)
       const [scopePreview, setScopePreview] = React.useState(null)
       const [scopePreviewError, setScopePreviewError] = React.useState('')
+      const [scopePreviewLoading, setScopePreviewLoading] = React.useState(false)
       const [seedFile, setSeedFile] = React.useState('')
       const [seedBusy, setSeedBusy] = React.useState(false)
       const [budgetUnit, setBudgetUnit] = React.useState('minutes')
@@ -2567,22 +2568,28 @@ window.__ModuleLoader__.load({
         if (!boot || !draft || !(draft.scopeRegions || []).length) {
           setScopePreview(null)
           setScopePreviewError('')
+          setScopePreviewLoading(false)
           return undefined
         }
         let alive = true
+        setScopePreview(null)
         setScopePreviewError('')
+        setScopePreviewLoading(true)
         props.prep('scope-preview', { draft: draft }).then(function (data) {
           if (!alive) return
           if (!data || data.ok === false) {
             setScopePreview(null)
             setScopePreviewError(errorText(data, '无法预览所选范围的文件'))
+            setScopePreviewLoading(false)
             return
           }
           setScopePreview(data)
+          setScopePreviewLoading(false)
         }).catch(function (failure) {
           if (!alive) return
           setScopePreview(null)
           setScopePreviewError(String(failure.message || failure))
+          setScopePreviewLoading(false)
         })
         return function () { alive = false }
       }, [boot, scopeKey])
@@ -3235,10 +3242,17 @@ window.__ModuleLoader__.load({
                           ? h('div', null,
                             h('p', { className: 'rsi-meta', role: 'status' },
                               '已选 ' + String(selectedRegions.length) + ' 个可改方面'
-                              + (previewCount ? '，将授权并纳入初始版本 ' + String(previewCount)
-                                + ' 个文件（' + formatBytes(previewBytes) + '）' : '')),
+                              + (scopePreviewLoading
+                                ? '，正在计算将授权的文件数与大小…'
+                                : (previewCount ? '，将授权并纳入初始版本 ' + String(previewCount)
+                                  + ' 个文件（' + formatBytes(previewBytes) + '）' : ''))),
                             scopePreviewError ? h('p', { className: 'rsi-alert', role: 'alert' },
                               scopePreviewError) : null,
+                            scopePreview && scopePreview.limits && previewCount
+                              ? h('p', { className: 'rsi-hint' },
+                                '自动初始版本上限：最多 ' + String(scopePreview.limits.files)
+                                + ' 个文件、' + formatBytes(scopePreview.limits.bytes)
+                                + '；超出时不会生成或截断初始版本。') : null,
                             previewCount ? h('details', { className: 'rsi-fold', open: previewCount <= 8 },
                               h('summary', null, '预览授权与初始版本文件（' + String(previewCount) + ' 个）'),
                               h('ul', { className: 'rsi-list', 'aria-label': '授权文件预览' }, previewFiles.map(function (file) {
@@ -3456,11 +3470,11 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'rsi-hint' }, '启动后可在实验监控中查看进度，执行包自动保存。'),
                   h('div', { className: 'rsi-row' },
                     h('button', { className: 'rsi-btn rsi-primary', type: 'button',
-                      disabled: busy || sampleBlocked || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
+                      disabled: busy || scopePreviewLoading || sampleBlocked || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
                       onClick: function () { generate(true) } }, busy ? '正在启动…' : '开始实验'),
                     h('details', null, h('summary', null, '其他操作'),
                       h('button', { className: 'rsi-btn', type: 'button',
-                        disabled: busy || sampleBlocked || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
+                        disabled: busy || scopePreviewLoading || sampleBlocked || budgetErrors.length > 0 || multiFileConflict || Boolean(scopePreviewError),
                         onClick: function () { generate(false) } },
                         busy ? '正在生成…' : '生成执行包')))),
                 budgetErrors.length ? h('div', { className: 'rsi-alert', role: 'alert' },

@@ -3558,6 +3558,57 @@ test('清空样本后立即禁用开始并就地说明，修改草稿会清除�
   assert.equal(findRuntimeButton(tree, '生成执行包').props.disabled, false)
 })
 
+test('范围预览重算期间不沿用旧文件数，加载与超限错误都禁用开始', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const calls = []
+  let releaseSecond
+  let previewCalls = 0
+  const prep = async (action) => {
+    calls.push(action)
+    if (action === 'explore-state') {
+      return { ok: true, seedFiles: [], effective: { ok: true, params: { population: 4 }, budget: { target_runs: 4 } } }
+    }
+    if (action === 'scope-preview') {
+      previewCalls += 1
+      if (previewCalls === 1) {
+        return { ok: true, revision: 'rev', count: 1, totalBytes: 10,
+          files: [{ path: 'skills/diagnose/SKILL.md', bytes: 10 }],
+          limits: { files: 100, bytes: 524288 } }
+      }
+      return new Promise((resolve) => { releaseSecond = resolve })
+    }
+    if (action === 'generate') return { ok: true }
+    return { ok: true }
+  }
+  const props = { boot: BOOT, prep, preps: [], list: { searches: [] }, source: {} }
+  let tree = await runtime.render(plugin.__test.ExplorePanel, props, 4)
+  assert.ok(runtimeText(tree).includes('将授权并纳入初始版本 1 个文件'))
+  assert.ok(runtimeText(tree).includes('自动初始版本上限：最多 100 个文件、512 KiB'))
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, false)
+
+  const scopeBox = findRuntimeInput(tree, (node) => String(node.props['aria-label'] || '').startsWith('选择修改范围 ')
+    && node.props.checked === true)
+  toggleRuntimeCheckbox(scopeBox, false)
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 3)
+  let text = runtimeText(tree)
+  assert.ok(text.includes('正在计算将授权的文件数与大小…'), '重算时应说明正在统计新范围')
+  assert.ok(!text.includes('将授权并纳入初始版本 1 个文件'), '不能把旧范围的文件数当成新范围结果')
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, true)
+  assert.equal(findRuntimeButton(tree, '生成执行包').props.disabled, true)
+
+  const limitError = '所选范围会纳入 434 个文件，共 4.5 MiB（4718592 字节），超过自动初始版本上限：'
+    + '最多 100 个文件、512 KiB（524288 字节）。请在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录。'
+  releaseSecond({ ok: false, error: { message: limitError } })
+  tree = await runtime.render(plugin.__test.ExplorePanel, props, 3)
+  text = runtimeText(tree)
+  assert.ok(text.includes(limitError), '超限后应就地显示实际大小、限制和缩小范围的方法')
+  assert.ok(!text.includes('正在计算将授权的文件数与大小…'))
+  assert.equal(findRuntimeButton(tree, '开始实验').props.disabled, true)
+  assert.equal(findRuntimeButton(tree, '生成执行包').props.disabled, true)
+  assert.equal(calls.filter((action) => action === 'generate').length, 0)
+})
+
 test('切到只接受固定训练角色的算法后样本被移出，旧错误清除且无可用样本时禁用', async () => {
   const runtime = makeStatefulRuntime()
   const { plugin } = loadPlugin({}, runtime.React)

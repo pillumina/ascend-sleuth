@@ -3194,15 +3194,23 @@ def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
             add(name)
     if not files:
         raise PrepError("E_SEED", "所选范围在固定 Git 基线没有可读取的文件，无法建立初始版本")
-    if len(files) > SEED_FILES_LIMIT:
-        raise PrepError(
-            "E_SEED", f"所选范围有 {len(files)} 个文件，超过自动初始版本上限 "
-            f"{SEED_FILES_LIMIT}；请缩小范围或额外指定文件")
     total = sum(len(text.encode("utf-8")) for text in files.values())
-    if total > SEED_FILES_BYTES_LIMIT:
+    if len(files) > SEED_FILES_LIMIT or total > SEED_FILES_BYTES_LIMIT:
+        def size_label(value: int) -> str:
+            if value < 1024:
+                return f"{value} B"
+            if value < 1024 * 1024:
+                return f"{value / 1024:.1f}".rstrip("0").rstrip(".") + " KiB"
+            return f"{value / (1024 * 1024):.2f}".rstrip("0").rstrip(".") + " MiB"
+
         raise PrepError(
-            "E_SEED", f"所选范围初始内容共 {total} 字节，超过上限 "
-            f"{SEED_FILES_BYTES_LIMIT}；请缩小范围或额外指定文件")
+            "E_SEED",
+            f"所选范围会纳入 {len(files)} 个文件，共 {size_label(total)}（{total} 字节），"
+            f"超过自动初始版本上限：最多 {SEED_FILES_LIMIT} 个文件、"
+            f"{size_label(SEED_FILES_BYTES_LIMIT)}（{SEED_FILES_BYTES_LIMIT} 字节）。"
+            "请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的"
+            "“排除文件或目录”中填写要排除的文件或子目录后再试；"
+            "“额外指定文件或目录”只会增加文件，不能缩小范围。")
     return files
 
 
