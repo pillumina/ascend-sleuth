@@ -533,6 +533,71 @@
 
 **限定**：只验收页面的样本选择、生成与手动建立运行状态路径，以及与这些点击对应的 RPC；没有在浏览器绕过页面直接调用 CLI `arms init` 或别的运行入口，不能据此声称所有入口都已验证。浏览器里候选只验了不出现在选项和恢复旧包，退休、用途不兼容、其他固定角色的筛选与启动拒绝由 Python 单测或既有逻辑覆盖，未逐项实点；固定角色场景只实测 ReAPO 不列 regression，以及 Python 中生成后把固定训练集样本改为 regression 被拒。样本是复制公开 regression 样本改 id 的合成 fixture，不是新增真实评估集；没有真实 DSH/Agent/模型、实际搜索、评估或评分。验收时是 clone 的已提交后端加临时叠加的 worktree 修复源码，不是从提交 `a44bbe95` 重新 clone；验收后 clone tracked clean、4 个 fixture 与 6 个 d18 运行时包已删，只保留原 6 包，运行产物未入库。复跑前须知：`d18-d05-before.mjs` 会修改并保留改后的 `d05-hash.yaml`（结束时只还原 missing fixture），`d18-d05-acceptance.mjs` 重跑前要清理已生成的 after 包；两个脚本不在仓库内。
 
+### UX-29 P1：执行包列表不可搜索，历史包只能逐行找（D08）
+
+**用户操作**：在资源页和「探索执行包」分区查找历史包 `D12-budget-tooling` 或若干 `D14` 开头的包；输入无匹配的关键词后清空；从两处恢复同一个 D12，再换一个实验名生成新包。
+
+**预期**：两处都能搜索并即时显示过滤后的数量与总数，无匹配时有明确空态，清空后恢复完整列表；恢复和查看指令仍可用，不因筛选改写原包，也不影响验证区的空态与计数；空白新建入口不需先进入资源页。
+
+**实际（修复前）**：同一 clone 的 before 探针共 9 项（含 D09）都通过复现旧行为。资源页没有搜索框、过滤计数或搜索无结果时的空态，6 个包平铺；探索执行包分区同样没有搜索。资源页原有行内恢复可用，空白新建入口也可直接生成，本轮没有把入口改成依赖资源页。
+
+**根因**：`client.js` 的资源列表和 `ExplorePanel` 直接渲染包数组，没有搜索输入状态与过滤结果；只有整个列表为空和验证区自己的空态，不能表示搜索无命中。
+
+**修复（提交 `9de44b0e`）**：
+
+- 两处都加入可编辑的「搜索执行包」输入，在本地按包的可读字段做多关键词同时命中的过滤；计数同时显示过滤后的数量和总数，清空恢复全部。
+- 搜索无命中时有明确的空结果提示，不显示包行内的恢复或查看指令按钮；验证区的 0/0 计数和原有空态不受筛选影响。
+- 恢复和查看指令仍作用于原包，包 ID 不变；复用只使用新的实验名生成新包。空白新建入口保持原行为：实验名为空、默认 GEPA 与 gepa-default，无需先进入资源页。
+
+**已验证（修复后）**：after 共 **37 passed / 0 failed、uiLogs 空**（含 D09）。资源页搜索 `D12 gepa` 只剩 D12，显示 1/6；搜索 `D14` 命中 4 个，显示 4/6；输入不存在的关键词显示 0/6 与空结果提示，不出现恢复/指令按钮，验证区仍为 0/0 和原空态；清空后恢复 6 个包与 6/6。资源和探索执行包两处命中 D12 都能打开真实的恢复草稿，行内操作保留；复用后原包 ID 仍是 D12，在原 6 包之外只新增一个不同实验名的包。空白新建入口没有被搜索拦住，表单与默认算法、配方正常，能直接生成。浏览器最终 `checkedAt` 为 2026-12-19T09:05:07.256Z。提交前同一修复代码实跑 client **109 pass / 0 fail**、smoke **120 passed / 0 failed**。
+
+**证据**：`artifacts/test-results/d19-d08d09-before.json`/`.log`、`d19-d08d09-acceptance.json`/`.log`、`d19-d08-resources-before.jpg`、`d19-d08-resources-after.jpg`、`d19-d08-restore-version-before.jpg`、`d19-d08-restore-version-after.jpg`、`d19-d09-exec-search-after.jpg`、`d19-d09-restore-before.jpg`、`d19-d09-restore-after.jpg`、`d19-d09-generated-after.jpg`、`d19-d09-run-state-after.jpg`、`d19-client-test.log`、`d19-workbench-smoke.log`。新增客户端用例在提交 `1d149e0d`，验收数据与回归日志在 `dbd90c6f`，截图分九个提交入库。
+
+**限定**：真实页面只有 6 个包，少于每页 10 个；筛选或搜索词变化后两个分页器回到第 1 页只由 `test/client.test.mjs` 的 12 包用例覆盖，未在浏览器真实翻多页。验收环境是隔离 clone、dev 宿主替身和临时叠加的修复源码，不是从产品提交重新 clone 的整包；没有真实 DSH、Agent、模型或运行。
+
+### UX-30 P0：恢复历史执行包时丢失已保存的范围与运行上限，也没有版本变化提示（D09）
+
+**用户操作**：恢复一个基于旧提交、保存过额外包含/排除路径、`maxSeconds` 与 `targetScore` 的历史包；核对恢复草稿后生成执行包，再以人工模式建立运行状态。
+
+**预期**：恢复当时保存的可改方面、文件范围、样本、算法配方、参数与预算，包括运行上限；不恢复旧会话、运行身份、暂停或待处理动作；页面要告知执行包基于哪个提交、当前检出哪个提交，以及重新生成的初始基线是哪一版。
+
+**实际（修复前）**：从资源页和探索执行包分区真实恢复 `D12-budget-tooling` 时，标题为「已恢复的执行包」，实验名换成复用名，执行包 ID 仍为 D12；7 个可改方面、4 条样本、GEPA/gepa-default 与 `target_runs=8` 能恢复。但保存的 `scopeInclude: ["scripts/src_fetch.py"]` 与 `scopeExclude: ["source-catalog.d/training.yaml"]` 没有回到界面，两个范围文本框为空，预览仍是 7 个文件；`maxSeconds` 与 `targetScore` 输入为空、摘要显示未设置；页面没有版本告警，用户无法判断恢复字段来自哪一提交、新包会以哪个版本为初始基线。旧 state 里的 `runId`、`sessionId`、`pending`、`stop_reason` 在修复前也没有进入页面或控件，运行身份不恢复这一点原本就正确。
+
+**根因**：`scripts/rsi_prep.py` 的 `action_generate` 没有把范围包含/排除写入新包的 `seed_meta` 等持久化字段，`action_prep_load` 也没有从 spec/manifest 回填范围与本次运行上限；`_prep_row` 不返回包的初始基线提交，页面因而拿不到可比较的版本信息；`client.js` 没有恢复版本差异的提示区域。
+
+**修复（提交 `9de44b0e`）**：
+
+- `action_generate` 将规范化后的 `scopeInclude` 与 `scopeExclude` 写入 manifest、实验 spec 的 `seed_meta` 等位置。`action_prep_load` 从已保存的 spec/manifest 回填范围和 `maxSeconds`、`targetScore`，仍不恢复运行身份或待处理动作。
+- `_prep_row` 返回执行包的 `baseRev`，恢复响应同时给出 `baseRev`、`currentRev` 与比较结果；页面只在版本变化时显示一条告警，说明基线提交与当前提交、恢复的是当时保存的字段/范围/样本/参数/预算，不会恢复旧运行状态或会话，重新生成仍以原基线开始。提交短码按页面惯例显示 8 位，没有「改用当前版本」按钮。
+- 客户端把恢复的运行上限回填为现有输入单位与摘要，服务端继续在建立运行状态时把 `maxSeconds`、`targetScore` 写入本次 state 的 limits；`generate` 本身不创建 state/run。
+
+**已验证（修复后）**：同一 clone 与新 Chromium 上下文（1440×1000、zh-CN）上，从资源页和探索执行包两处恢复 D12 都显示「已恢复的执行包」与一条 `data-restore-version="changed"` 告警；实际短码为基线 `d70bd582`、当前 `5124f868`，页面文案为「版本已变化：执行包基于提交 d70bd582；当前检出 5124f868。恢复的是当时保存的字段、文件范围、样本、参数与预算；不会恢复旧运行状态或会话。重新生成仍以提交 d70bd582 为初始基线」。草稿中两个范围文本框分别为 `scripts/src_fetch.py`、`source-catalog.d/training.yaml`，预览为 6 文件（不含 `training.yaml`）；7 个可改方面仍选中，4 条样本已选，GEPA/gepa-default、`target_runs=8`、`maxSeconds` 输入 60 minutes、`targetScore=0.85` 及摘要「最长 1 小时」「目标分数 0.85」均恢复，页面和控件没有旧身份标记。generate 载荷的范围、7 个可改方面、参数与预算正确；最终新包 `D12-budget-tooling-reuse-20261219-1704` 的 manifest 为 `baseRev=head=d70bd582`，experiment 的 `base_rev=d70bd582`，范围包含/排除写入 manifest 与 `seed_meta`，4 条样本、GEPA 参数、`target_runs=8` 保留，最终 `seed_files` 与 `seed_meta.files` 都是排除后的 6 文件；生成阶段无 state/run 或旧标记。随后真实发出人工模式 run-start，RPC 顶层为 `{action:"run-start", prepId:"D12-budget-tooling-reuse-20261219-1704", mode:"manual", maxSeconds:3600, targetScore:0.85, approvals:[], draft:{}}`；新 state 为 `rsi-experiment-v1`、phase `arm`、`paused:false`、`runId:null`、`sessionId:null`、automation `manual`、limits 为 `max_seconds:3600`、`target_score:0.85`，新 run.json 开始记录没有旧标记，新旧两包及 RPC 记录均无旧身份值。after 共 **37 passed / 0 failed、uiLogs 空**；提交前同一修复代码实跑 `test_rsi_prep` **178 tests OK**、client **109 pass / 0 fail**、host **33 pass / 0 fail**、smoke **120 passed / 0 failed**。第一次 after 在显式种子排除上还发现一个补充问题，已一并修复，见 UX-31。
+
+**证据**：`artifacts/test-results/d19-d08d09-before.json`/`.log`、`d19-d08d09-acceptance.json`/`.log`、`d19-python-test.log`、`d19-client-test.log`、`d19-host-test.log`、`d19-workbench-smoke.log`、`d19-d08-resources-before.jpg`、`d19-d08-restore-version-before.jpg`、`d19-d08-resources-after.jpg`、`d19-d08-restore-version-after.jpg`、`d19-d09-restore-before.jpg`、`d19-d09-restore-after.jpg`、`d19-d09-exec-search-after.jpg`、`d19-d09-generated-after.jpg`、`d19-d09-run-state-after.jpg`。产品修复在 `9de44b0e`，单测在 `1d149e0d`，验收与回归日志在 `dbd90c6f`。
+
+**限定**：D12 是故意不自洽的历史包夹具。验收只在 clone 的运行时副本上临时给它种入范围、上限和旧身份标记，没有改真实包；它原有冻结 `seed_files` 仍包含后来被排除的 `training.yaml`，这只用于检验恢复草稿和重新生成是否遵守排除规则，不代表真实包本身自洽。验收后 manifest、state 与 clone 的 prep 已恢复原字节，复用包已删除，运行时合成样本为 0。页面显示当前版本为 8 位短码，版本告警是只读说明，未提供「改用当前版本」；新包保留旧初始基线 `d70bd582`。验收只到恢复草稿、真实生成执行包、人工建立 state/run，环境是 dev 宿主替身和临时叠加的修复源码；没有真实 DSH 会话、Agent、模型、评估器或搜索轮次，不能证明旧运行能续跑。
+
+### UX-31 P1：恢复草稿的显式种子绕过排除范围，预览与实际生成的文件数不一致（D09 补充）
+
+**用户操作**：按 UX-30 修复后恢复带 `scopeExclude` 的历史包，看到预览为 6 文件；不改范围直接生成包，核对包内实际授权的 `seed_files`。
+
+**预期**：范围包含与排除规则同时作用于自动种子和恢复时带回的显式种子；预览列出多少文件，生成包就实际写入多少文件，排除的文件不能重新进入实验。
+
+**实际（发现于第一次 after 验收）**：恢复草稿的预览已经正确显示 6 文件，manifest 与 `seed_meta` 也写入了 `scopeInclude`、`scopeExclude`，但新包的 `seed.files` 仍含 7 项，`source-catalog.d/training.yaml` 绕过了排除规则。第一次 after 运行的输出随后被最终通过结果覆盖，没有保留为入库工件；该问题由新增的回归用例和最终验收重新核对，不能把第一次运行的中间数字当作现有 JSON 的字段。
+
+**根因**：`action_prep_load` 恢复时把旧包内容作为 `seed={"kind":"files","files":...}` 带回，`action_generate` 的 `explicit_files` 分支优先采用显式映射，原本不应用范围的排除规则；排除只写在 `_scope_seed_files` 的自动种子路径里，恢复后的显式种子没有经过同一过滤。
+
+**修复（提交 `9de44b0e`）**：
+
+- 从 `_scope_seed_files` 抽出 `_scope_path_excluded(name, exclude_items)`（文件本身或目录前缀匹配），自动与显式两条路径共用同一规则。
+- `action_generate` 的 `explicit_files` 分支在建立 `seed_files` 前按规范化后的 `scope_exclude` 过滤显式映射；手工或显式文件没有 `scopeExclude` 时行为不变。新增 `_normalize_scope_entries` 对范围条目做同一套归一，再由 `action_generate` 持久化。
+
+**已验证（修复后）**：最终 after 的新复用包中，manifest、experiment 的 `seed_files` 与 `seed_meta.files` 都为排除后的 6 项（`skills/diagnose/SKILL.md`、`scripts/src_fetch.py`、`source-catalog.d/cann/deps/inference/torch.yaml` 等），不含 `source-catalog.d/training.yaml`，预览同为 6 文件；告警、样本、GEPA 参数与预算仍正确。`tests/self_evolution/test_rsi_prep.py` 在既有恢复用例 `test_prep_load_restores_scope_runtime_limits_and_version_without_run_identity` 末尾追加断言：恢复草稿的 `seed.files` 后把 `scopeExclude` 改为 `scripts/src_fetch.py`，重新生成只保留 `skills/diagnose/SKILL.md` 一个显式种子，`seed_meta.scopeExclude` 持久化，`action_scope_preview` 也是 1 文件。提交前实跑 `test_rsi_prep` **178 tests OK**、client **109 pass / 0 fail**、host **33 pass / 0 fail**、smoke **120 passed / 0 failed**；after **37 passed / 0 failed、uiLogs 空**。
+
+**证据**：`artifacts/test-results/d19-d08d09-acceptance.json`/`.log`、`d19-python-test.log`、`d19-client-test.log`、`d19-host-test.log`、`d19-workbench-smoke.log` 与最终新包的 `d19-d09-generated-after.jpg`。修复在 `9de44b0e`，单测在 `1d149e0d`，最终验收日志在 `dbd90c6f`。
+
+**限定**：只验证恢复历史包触发的显式种子路径和普通带 `scopeExclude` 的生成；没有遍历所有手工种子与范围组合，也不把该条读成独立安全审计。未改真实旧包的冻结数据；验收后 clone 的 prep、manifest、state 恢复原字节，临时复用包已删。没有真实 DSH、Agent、模型或评估器执行。
+
 ## 仅重验通过（未改产品代码）
 
 ### B11 P1：单文件种子可读取和手工改写，清空后回到自动基线，变更范围清掉旧种子
