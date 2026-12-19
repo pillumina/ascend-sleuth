@@ -4,6 +4,8 @@
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
+E09 修复的交付提交为 `18d6a6ed`，单测提交为 `7244c765`。验收用本机 Playwright 测试宿主 8783，加载 worktree 真实的插件 host、client 和 Python 准备脚本，root 为隔离 clone `D:\Record\ux-e09`。会话阶段用记录 create/prompt/bind 的本地假 `sessionController`，只验证 host/client 的失败恢复编排与真实 Python 持久化；未连接真实 DSH 会话、模型或 Agent。
+
 ## 已修复
 
 ### UX-01 P0：首次打开没有默认范围和样本，点“开始实验”后才发现缺样本
@@ -597,6 +599,47 @@
 **证据**：`artifacts/test-results/d19-d08d09-acceptance.json`/`.log`、`d19-python-test.log`、`d19-client-test.log`、`d19-host-test.log`、`d19-workbench-smoke.log` 与最终新包的 `d19-d09-generated-after.jpg`。修复在 `9de44b0e`，单测在 `1d149e0d`，最终验收日志在 `dbd90c6f`。
 
 **限定**：只验证恢复历史包触发的显式种子路径和普通带 `scopeExclude` 的生成；没有遍历所有手工种子与范围组合，也不把该条读成独立安全审计。未改真实旧包的冻结数据；验收后 clone 的 prep、manifest、state 恢复原字节，临时复用包已删。没有真实 DSH、Agent、模型或评估器执行。
+
+
+### UX-32 P0：执行包已完整写入但生成响应丢失，界面没有卡片，再次生成被同名冲突挡住（E09）
+
+**用户操作**：输入一个全新的实验名并点生成，请求已在磁盘写入完整执行包，但响应在返回界面之前丢失；界面只显示失败。不改草稿，再点一次生成。
+
+**预期**：用户不知道第一次已写盘时可以重试；如果重试，应接回同一请求已保存的完整执行包并显示成功，不重复写文件、不要求改名或覆盖，也不进入会话。
+
+**实际（修复前）**：在测试宿主 8783 注入 generate 响应丢失，真实请求返回 `ok:true`，磁盘上已生成 `e09-before-generate-20261219095608` 的 8 个声明文件；界面只弹「注入：执行包写入后响应丢失」，没有执行包卡片和完整指令。直接重试后仍只有同一个目录，页面却提示「实验配置包 e09-before-generate-20261219095608 已存在；改名，或勾选『覆盖同名实验配置包』再生成」，没有接回已保存的包。before 的 2 个 generate 检查都复现了该旧行为，浏览器日志为空。证据：`artifacts/test-results/e09-before.json`/`.log` 与 `artifacts/e09-before-generate-lost.jpg`、`e09-before-generate-retry.jpg`。
+
+**根因**：`action_generate` 只在目标包不存在时生成；已有同名包一律返回冲突，即使它正是相同请求且已完整落盘。客户端也没有表达「这是接回的原包而非新生成」的状态。
+
+**修复（提交 `18d6a6ed`，单测 `7244c765`）**：
+
+- `scripts/rsi_prep.py` 为生成请求增加 `requestDigest`（规范排序、紧凑且不允许 NaN 的 JSON 后计算 SHA-256），并写入 manifest。遇到同名目录时，只有 manifest 为实验执行包、ID 与请求摘要一致、8 个声明文件齐全、spec/policy/seed 的 SHA-256 与规格校验均通过的完整包才接回；返回与原生成响应同形，并加 `recovered: true`。不匹配、缺摘要或校验失败仍走原冲突；只有显式覆盖才按原逻辑归档并重建。
+- `client.js` 根据 `recovered` 标记把卡片标题显示为「已接回此前保存的执行包」，并在提示中说明已接回哪个包、没有重复生成；不改生成与启动的既有去重守卫。
+
+**已验证（修复后）**：同一测试宿主上，响应丢失时真实请求已写完整 8 个文件。再次点击生成后显示「已接回此前保存的执行包」与原包名，没有同名冲突告警；前后目录清单、8 个文件的大小与全部 SHA-256 不变，未调用创建会话。修复后浏览器为 19 passed / 0 failed、uiLogs 空（五场景合计），其中 generate 场景 3 项。最终代码实跑 `test_rsi_prep` **190 tests OK**、client **109/109**、host **33/33**、smoke **120 passed / 0 failed**。证据：`artifacts/test-results/e09-after.json`/`.log` 与 `artifacts/e09-after-generate-lost.jpg`、`e09-after-generate-recovered.jpg`。
+
+**限定**：只验证默认生成路径的响应丢失与重试接回，以及恢复后文件字节不变；未覆盖磁盘写到一半失败、进程崩溃、generate 的 policy 分支，也未验证没有 `requestDigest` 的旧 manifest 历史包可以接回。版本不符或损坏的候选仍被拒绝，但拒绝不等同一般化的字节级幂等证明；显式覆盖仍会重建。
+
+### UX-33 P0：运行状态已写出但运行登记缺失，重试被「实验已经启动」挡住（E09）
+
+**用户操作**：生成执行包后首次启动，state 已写入磁盘，但 run.json 尚未登记或已丢失；界面提示运行状态没有建立并提供「重新建立运行状态」。点重试。
+
+**预期**：重试应利用已存在的 state 补齐运行登记，保留原启动时间与设置，再继续创建会话；不应把半完成状态当成已启动而阻止恢复，也不应重新初始化 state/decisions。
+
+**实际（修复前）**：注入运行状态建立后中断，真实调用后磁盘有 state.json 与 decisions，却没有 run.json；界面 banner 显示「运行状态没有建立」并保留重试按钮。点击重试后，页面弹出「实验已经启动，请从运行列表查看或恢复」，磁盘仍没有 run.json，banner 停留在失败状态；用户既无法从列表看到运行，也无法补齐登记。before 的 2 个 run-start 检查复现了该旧行为，浏览器日志为空。证据：`artifacts/test-results/e09-before.json`/`.log` 与 `artifacts/e09-before-run-lost.jpg`、`e09-before-run-retry.jpg`。
+
+**根因**：`action_run_start` 把已存在的 state 或 run 一律当成已启动，只报「实验已经启动」，没有识别相同启动请求留下的半完成状态，也没有从 state 接回或补建 run.json 的分支。
+
+**修复（提交 `18d6a6ed`，单测 `7244c765`）**：
+
+- `scripts/rsi_prep.py` 增加 run-start 匹配与登记校验：核对 schema、执行包身份、manifest/spec/root 路径、`started_at` 及 mode、最长运行时间、目标分数、审批等设置；已有合法 state 与 run 时接回，run 缺失时从 state 重建 run.json，再继续后续会话动作。坏 state 或坏 run 明确拒绝，不覆盖原文件；run.json 缺失时先检查 state 再取锁，不留下多余锁文件。
+- 保留首次启动失败后的原重试按钮与状态文案；重试仍走同一启动入口，由后端判定是接回、补建还是继续会话，不重新初始化 state/decisions。
+
+**已验证（修复后）**：同一测试宿主中，首启只调用一次 run-start；中断后 state 与 decisions 的原哈希保留，run.json 不存在。点重试后 run.json 从 state 重建，去掉绑定字段后与首次写出的 run 深等，`started_at`、设置与路径均保留，state/decisions 哈希不变；随后只创建一个会话并提交一次，最终运行登记绑定该会话。修复后浏览器 19 passed / 0 failed、uiLogs 空，其中运行登记恢复场景 4 项；最终代码实跑 `test_rsi_prep` **190 tests OK**、client **109/109**、host **33/33**、smoke **120 passed / 0 failed**。证据：`artifacts/test-results/e09-after.json`/`.log` 与 `artifacts/e09-after-run-lost.jpg`、`e09-after-run-recovered.jpg`。
+
+**限定**：浏览器只验证 state 存在而 run.json 缺失这一种半完成状态。单测另覆盖已有 run-start 接回、仅 state 时补建 run 以及坏 state/run 被拒且不覆盖；未验证磁盘中途写失败、进程崩溃恢复，或 run-session 整体成功响应丢失、绑定前崩溃后的重复提交风险，也未验证所有历史 state/run 格式的兼容性。
+
+**E09 的会话阶段共同边界**：after 的 19 项还实际点击了三种会话失败及恢复——创建失败后重试只创建一次；提交失败后重试复用原会话、只成功提交一次；保存关联失败后重试只补绑定，不重建会话也不重提交，三者都不重跑 run-start、不改写 state/decisions 或原运行字段。这部分运行在本机测试宿主 8783 与假 `sessionController` 上，只证明 host/client 的失败恢复编排及真实 Python 持久化；未连接真实 DSH 会话、模型、Agent 或评估器。E09 标 PASS 的范围仅限上述已观察路径，不代表整张清单或真实全链路通过。
 
 ## 仅重验通过（未改产品代码）
 
