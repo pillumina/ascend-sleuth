@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import field_report as fr  # noqa: E402
+from metrics import field as fr  # noqa: E402
 
 
 def metrics(sessions=1, tier2=0, routed=None, misdiag=None, cats=None, fb=None):

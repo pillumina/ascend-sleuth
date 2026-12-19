@@ -37,23 +37,11 @@ SOURCE_DIR_REL = Path("metrics") / "field.d"
 GENERATED_REL = Path("metrics") / "field.yaml"
 STATE_REL = Path(".local") / "field-state.json"
 
-SCHEMA = "ascend-sleuth-field/1"
-DEPLOYMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-
-#: 跨部署可交的字段（白名单）。带 id 的字段一律不进：`reference_detail`（词条 id）、
-#: `triage_miss_sessions`（session id）留在本机；它们只服务本机排查与面板明细。
-RATIO_FIELDS = ("routed_accuracy", "misdiagnosis_rate", "trace_completeness")
-COUNT_FIELDS = ("sessions_total", "tier2_hit")
-MAP_COUNT_FIELDS = ("feedback_capture", "triage_miss_classes")
-FIELD_FIELDS = COUNT_FIELDS + RATIO_FIELDS + ("by_category_hit", "stop_reasons") + MAP_COUNT_FIELDS
-FEEDBACK_KEYS = ("resolved", "not_resolved", "partial")
-MISS_KEYS = ("lexical_gap", "semantic_path", "routed_unrecorded", "no_triage_event")
-SOURCE_KEYS = ("deployment", "mode", "generated_at", "metrics", "sources", "notes", "skipped_traces",
-               "skipped_entry_rows", "entries", "references")
-#: 条目段只收有坏结局的条目：case 收 misdiagnosed>0，reference 收 fix_basis>0。
-CASE_REVIEW_KEYS = ("selected", "loaded", "resolved", "misdiagnosed", "case_error",
-                    "execution_error", "unattributed", "attribution_conflict")
-REF_REVIEW_KEYS = ("lookups", "hit", "miss", "skipped", "fix_basis")
+from metrics.schema import (  # noqa: E402
+    SCHEMA, DEPLOYMENT_ID_RE, RATIO_FIELDS, COUNT_FIELDS, MAP_COUNT_FIELDS,
+    FIELD_FIELDS, FEEDBACK_KEYS, MISS_KEYS, SOURCE_KEYS, CASE_REVIEW_KEYS,
+    REF_REVIEW_KEYS,
+)
 
 
 # ---------------------------------------------------------------- 形状与求和
@@ -369,7 +357,7 @@ def entry_sections(root: Path, deployment: str, attribution: dict = None, proble
     数据源是**源行**，不是生成物：生成物可能旧，读旧版本不会报错，只会少算条目。
     聚合调用 `entry_activity` 的同一套计数键，本机排行与中心复审因此同源。
     """
-    import entry_activity as ea
+    from . import entries as ea
 
     rows, read_problems = ea.read_source(root)
     if problems is not None:

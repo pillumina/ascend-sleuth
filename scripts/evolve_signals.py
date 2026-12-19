@@ -67,7 +67,7 @@ def repo_root(start: Path = None) -> Path:
 def deployment_of(root: Path) -> str:
     """部署标识：与指标侧同一口径（环境变量优先，其次主检出目录名）。"""
     try:
-        from entry_activity import deployment
+        from metrics.entries import deployment
         return deployment(root)
     except Exception:
         return Path(main_checkout(Path(root)) or root).resolve().name

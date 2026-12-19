@@ -2025,7 +2025,7 @@ print(json.dumps(n))
 import sys, subprocess, json, io, contextlib
 sys.path.insert(0, 'scripts')
 ${patchCode}
-import metrics_health as MH
+from metrics import health as MH
 buf = io.StringIO()
 sys.argv = ['metrics_health.py', '--json']
 with contextlib.redirect_stdout(buf):
@@ -4488,7 +4488,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
   // 实际是没人报结果。所以这里把"新口径必须读、旧件必须仍能读"两侧都钉住。
   {
     const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
-    const mhSrc = fs.readFileSync(path.join(repo, 'scripts/metrics_health.py'), 'utf8')
+    const mhSrc = fs.readFileSync(path.join(repo, 'scripts/metrics/health.py'), 'utf8')
     expect('host 读新口径 feedback.outcome === pending',
       /String\(fb\.outcome \|\| ''\) === 'pending'/.test(hostSrc))
     expect('host 兼容旧 trace 的 feedback_pending（历史件仍要显示待回报）',

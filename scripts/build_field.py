@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-import field_report as fr  # noqa: E402
+from metrics import field as fr  # noqa: E402
 from _cli import main_entry  # noqa: E402
 from _stdio import write_text_lf  # noqa: E402
 

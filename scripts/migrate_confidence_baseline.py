@@ -38,7 +38,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import entry_activity as ea  # noqa: E402
+from metrics import entries as ea  # noqa: E402
 from _cli import main_entry  # noqa: E402
 from _stdio import write_text_lf  # noqa: E402
 
