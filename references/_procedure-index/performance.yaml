@@ -6,7 +6,7 @@
 #   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：
 #   references/_procedure-index.yaml
 #
-# 本片流程条数：16    本片加载成本：约 2371 token
+# 本片流程条数：17    本片加载成本：约 2527 token
 entries:
 - id: ascend-hardware-detect-triage
   title: 硬件与压力检测判读（asys diagnose 四模式 → Pass/Warn/Fail → [ERROR] AML 错误码前缀分流 → 电压恢复）
@@ -26,6 +26,14 @@ entries:
   platforms:
   - cross
   file: references/methodologies/ascend-profiling-collection-planning.yaml
+- id: ascend950-host-bound-a5-affinity-and-tqe
+  title: A5（950）单机 Host-Bound 协同优化流程（NUMA/L3 绑核 → TASK_QUEUE_ENABLE=2 → tcmalloc；案例 TPS 714→879）
+  summary: A5 单机 8 卡 Host-Bound 的调优顺序：先 rank→NPU→NUMA→L3 宽松池绑核并关 numa_balancing，再开 TASK_QUEUE_ENABLE=2，再换 tcmalloc，案例累计 +23.1%。
+  categories:
+  - performance
+  platforms:
+  - A5-950
+  file: references/methodologies/ascend950-host-bound-a5-affinity-and-tqe.yaml
 - id: cpu-binding-inspection-procedure
   title: Host 绑核体检与改动流程（采集只读快照 → 规则体检 → 保守方案与回滚 → 改动前后对照）
   summary: 绑核体检的执行流程：只读快照 → 质量降级 → 规则体检 → 保守方案与回滚 → 改动前后对照。
