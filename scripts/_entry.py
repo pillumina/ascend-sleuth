@@ -100,6 +100,54 @@ def framework_of(rel: Path) -> str:
     return parts[0] if parts else ""
 
 
+def case_frameworks(case: dict) -> list[str]:
+    """case 自己声明的框架名（``compat[].framework``，去重保序）。
+
+    归属信息写在 case 身上：目录名是**检索面的单元**（一次搜索拿全相关候选），
+    「这条 case 属于哪个框架」由 ``compat.framework`` 表达。两个问题分开，
+    目录名就不必等于框架名。
+    """
+    out: list[str] = []
+    for c in case.get("compat") or []:
+        if not isinstance(c, dict):
+            continue
+        fw = str(c.get("framework") or "").strip()
+        if fw and fw not in out:
+            out.append(fw)
+    return out
+
+
+def framework_hits(root: Path, framework: str, *, side: str = "", domain_roots=()) -> list[tuple]:
+    """框架名 → ``[(命名空间, 声明该框架的 case id), ...]``，case 多的命名空间在前。
+
+    为什么反查而不按名字拼目录：库外框架名与上游框架名（``vllm-omni``、``veomni``）
+    拼出来的目录不存在，检索面会静默缩到 ``common/``——那批 case 没被查，
+    输出却与「查过了」同形。case 自己声明了适用框架，按声明反查就落到真实目录。
+
+    ``side`` 非空时只取该负载类型侧的命名空间（路由先定负载类型再取候选目录面），
+    但 ``common/`` 始终收——它不属任何一侧，且框架无关的 case 就落在那里。
+    """
+    want = framework.strip().lower()
+    if not want:
+        return []
+    found: dict[str, list[str]] = {}
+    for _path, rel, doc in iter_case_docs(root, skip_bad=True):
+        ns = namespace_of(rel, domain_roots)
+        if side and ns != "common" and not ns.startswith(f"{side}/"):
+            continue
+        for case in doc.get("cases") or []:
+            if not isinstance(case, dict):
+                continue
+            if any(f.lower() == want for f in case_frameworks(case)):
+                found.setdefault(ns, []).append(str(case.get("id") or ""))
+    return [(ns, ids) for ns, ids in sorted(found.items(), key=lambda kv: (-len(kv[1]), kv[0]))]
+
+
+def framework_namespaces(root: Path, framework: str, *, side: str = "", domain_roots=()) -> list[str]:
+    """框架名 → 声明了它的 case 所在命名空间（见 :func:`framework_hits`）。"""
+    return [ns for ns, _ids in framework_hits(root, framework, side=side, domain_roots=domain_roots)]
+
+
 def category_dir_of(rel: Path, categories, domain_roots=()) -> str:
     """相对 knowledge/ 的路径里表达索引轴的那一层；没有则返回空串。
 

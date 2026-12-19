@@ -135,10 +135,33 @@ class RouteCheckTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             RC.effective_branches(self.branches, None)
 
-    def test_effective_branches_inlines_detected_framework(self):
-        cand = RC.effective_branches(self.branches, "training", framework="verl",
+    def test_effective_branches_substitutes_resolved_namespaces(self):
+        """框架槽位放的是**反查到的命名空间**，不再是把框架名拼进目录名。"""
+        cand = RC.effective_branches(self.branches, "training",
+                                     framework_ns={"training": ["training/verl/"]},
                                      workload_types=self.workload_types)
         self.assertEqual(cand[0]["search_namespaces"][0], "training/verl/")
+
+    def test_effective_branches_empty_resolution_drops_framework_face(self):
+        """解析出空列表 = 这一侧没有 case 声明该框架 → 该侧不搜框架面，只留 common/。"""
+        cand = RC.effective_branches(self.branches, "training", framework_ns={"training": []},
+                                     workload_types=self.workload_types)
+        self.assertEqual(cand[0]["search_namespaces"], ["common/"])
+
+    def test_effective_branches_without_resolution_keeps_placeholder(self):
+        """没人解析过 → 占位符原样留着：占位符可见 = 没解析，不静默换成一个错的目录。"""
+        cand = RC.effective_branches(self.branches, "training", workload_types=self.workload_types)
+        self.assertEqual(cand[0]["search_namespaces"],
+                         ["training/<detected_framework>/", "common/"])
+
+    def test_effective_branches_resolves_each_side_separately(self):
+        """负载类型未知 → 两侧各用自己的反查结果（框架名在两侧的落点可以不同）。"""
+        cand = RC.effective_branches(self.branches, None,
+                                     framework_ns={"training": ["training/verl/"],
+                                                   "inference": ["inference/vllm-ascend/"]},
+                                     workload_types=self.workload_types)
+        self.assertEqual(cand[0]["search_namespaces"],
+                         ["training/verl/", "inference/vllm-ascend/", "common/"])
 
     def test_nature_id_is_the_branch_id_not_workload_type_plus_nature(self):
         """分层之后分支名就是性质名——`training_interrupt` 这种形状不该再出现。"""
@@ -208,6 +231,122 @@ class RouteCheckTest(unittest.TestCase):
         """common/ 的共性 case 不参与路由（框架无关）→ 不该硬套一个期望性质，也不判负载类型。"""
         p = self.write_case("common/performance/X.yaml")
         self.assertEqual(RC.case_workload_type_and_nature(p, self.root), ("", ""))
+
+    def test_cli_framework_prints_resolved_search_face(self):
+        """`--framework`：框架名 → 检索面。反查 case 声明的 compat.framework，不是拼目录名。"""
+        p = self.root / "knowledge" / "inference" / "vllm-ascend" / "interrupt"
+        p.mkdir(parents=True, exist_ok=True)
+        (p / "X.yaml").write_text(
+            "cases:\n  - id: T-OMNI\n    title: \"t\"\n    category: interrupt\n"
+            "    tags: [t]\n    compat:\n      - framework: vllm-omni\n"
+            "        ranges: [\"0.1.0\"]\n"
+            "    confidence: {score: 0.5}\n    symptoms:\n      - \"s\"\n",
+            encoding="utf-8")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "vllm-omni", "--side", "inference",
+                            "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("inference/vllm-ascend/", r.stdout)
+        self.assertIn("T-OMNI", r.stdout)
+
+    def test_cli_framework_unknown_name_searches_common_only(self):
+        """库外框架名 → 只查 common/，输出里不出现不存在的目录。"""
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "veomni", "--side", "inference",
+                            "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("检索面：common/", r.stdout)
+        self.assertNotIn("inference/veomni", r.stdout)
+
+    def _write_case_with_framework(self, rel, cid, fw):
+        path = self.root / "knowledge" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "cases:\n  - id: %s\n    title: \"t\"\n    category: interrupt\n    tags: [t]\n"
+            "    compat:\n      - framework: %s\n"
+            "        ranges: [\"0.1.0\"]\n"
+            "    confidence: {score: 0.5}\n    symptoms:\n      - \"s\"\n" % (cid, fw),
+            encoding="utf-8")
+        return path
+
+    def test_cli_framework_reports_common_declarations(self):
+        """common/ 里的声明要报出来：common/ 必拉，它不另算框架面，但"没人声明"这句话不能是假的。"""
+        self._write_case_with_framework("common/interrupt/Y.yaml", "T-COMMON", "hixl")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "hixl", "--side", "inference",
+                            "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("common/", r.stdout)
+        self.assertIn("检索面：common/", r.stdout)
+
+    def test_cli_framework_falls_back_to_same_named_directory(self):
+        """目录里有 case 却没一条声明这个框架名 → 按目录兜底，并把不一致报出来。"""
+        self.write_case("inference/sglang/interrupt/X.yaml", cid="T-NOCOMPAT")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "sglang", "--side", "inference",
+                            "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("compat 声明与目录名不一致", r.stdout)
+        self.assertIn("检索面：inference/sglang/, common/", r.stdout)
+
+    def test_cli_framework_flags_component_name_spanning_namespaces(self):
+        """一个名字落在多个命名空间 → 它是基础组件名不是框架名，报告要说明。"""
+        self._write_case_with_framework("inference/vllm-ascend/interrupt/A.yaml", "T-A", "cann")
+        self._write_case_with_framework("inference/sglang/interrupt/B.yaml", "T-B", "cann")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "cann", "--side", "inference",
+                            "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("基础组件名", r.stdout)
+        self.assertIn("inference/vllm-ascend/", r.stdout)
+        self.assertIn("inference/sglang/", r.stdout)
+
+    def test_cli_framework_reports_both_sides_hit(self):
+        """两侧都命中 → 负载类型不能由这个框架名定，命令要把这条说出来（否则这一档静默成立）。"""
+        self._write_case_with_framework("inference/vllm-ascend/interrupt/A.yaml", "T-A", "hdk")
+        self._write_case_with_framework("training/verl/interrupt/B.yaml", "T-B", "hdk")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "hdk", "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("两侧都有 case 声明它", r.stdout)
+        self.assertIn("改由材料或问话定", r.stdout)
+
+    def test_cli_framework_reports_other_side_instead_of_unknown(self):
+        """带 --side 时，框架名在另一侧有 case → 报「另一侧有」，不能报成库外框架。"""
+        self._write_case_with_framework("inference/vllm-ascend/interrupt/A.yaml", "T-A", "vllm-omni")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "vllm-omni", "--side", "training",
+                            "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("inference 侧 inference/vllm-ascend/", r.stdout)
+        self.assertNotIn("库外框架", r.stdout)
+
+    def test_cli_framework_counts_common_declarations_once(self):
+        """common/ 的声明按 case id 算一次：两侧都查时不能算两遍。"""
+        self._write_case_with_framework("common/interrupt/Y.yaml", "T-COMMON", "hixl")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "hixl", "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("common/：1 条 case 声明了它", r.stdout)
+
+    def test_cli_framework_warns_when_face_exceeds_three(self):
+        """检索面超过「最多加载 3 个」要报出来——它通常意味着这是基础组件名。"""
+        self._write_case_with_framework("inference/vllm-ascend/interrupt/A.yaml", "T-A", "cann")
+        self._write_case_with_framework("inference/sglang/interrupt/B.yaml", "T-B", "cann")
+        self._write_case_with_framework("training/verl/interrupt/C.yaml", "T-C", "cann")
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/route_check.py"),
+                            "--framework", "cann", "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("超过「最多加载 3 个」", r.stdout)
 
     def test_wide_words_lists_cross_nature_patterns(self):
         """分层后这个词单的形状变了：列的是**同一形态被两个性质同时认领**（跨负载类型重复已不存在）。"""
