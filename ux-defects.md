@@ -1,6 +1,6 @@
 # UX 缺陷与残余（2026-12-19）
 
-本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名）→ `bce3277e`（C06/C07/C08/E12/J03 参数与预算说明、默认来源和覆盖报告）→ `94e8caa6`（B12 超限提示与预览重算禁用；其后证据与文档提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主：此前各条为 `http://127.0.0.1:8781`，K09 干净重验与 B12 为 `http://127.0.0.1:8782`。B12 验收使用只含已验提交 `d70bd582` 的 clone `D:\Record\ux-clean-d12`，在提交 `94e8caa6` 前把 worktree 中待提交的 `client.js` 与 `rsi_prep.py` 临时复制进去验收，随后恢复 clone 的 tracked clean，未把验收改动提交到 clone；它不是从 `94e8caa6` 重新 clone 后跑的。B11 只重验单文件种子的既有行为，未改产品代码；验收时同一 clone 已检出 `4d21f8b4` 且 tracked clean（没有临时叠加），用 `dev 宿主 8781` 和新浏览器上下文，运行目录原有两个 K09 包，验收后新增四个 B11 包。B14 交付提交为 `c1a016d8`（证据 `f8bf8786`、`11008270`、`1ca2e2ed`、`e1a0fd92`）；验收时 clone 已检出 `5124f868`、tracked clean、运行目录仍是原有 6 包，`dev 宿主 8781` 的 `/client.js` 每次从 worktree 读取当轮修复后、当时尚未提交的 `client.js`，Python 后端与归因数据来自 clone，因此是未提交前端源码加已提交 clone 后端的组合，不是从新提交重新 clone 后验收的。B14 的归因数据由 clone 的 `evolve.workbench_attribution` `catalog()` 与 `analyze()` 对样例诊断 Trace `traces/d16-b14-plan.yaml` 生成，不是真实 Agent 或模型运行。页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
+本轮修复在隔离 worktree 完成，并已推送到 fork 的 `rsi/workbench-ia`；交付提交链为 `1b59cbbd`（RRSI 接入）→ `5079c562`（界面与 prep 修复）→ `e8305f80`（测试与宿主支持）→ `e90e106c`（报告与工件）→ `745e2974`（E08 重复提交修复）→ `46201ba6`（C09 参数来源与独立全局保存）→ `c615f5e6`（B04 目标、范围与算法变更说明）→ `fa376f63`（E07 启动后直接打开实验监控）→ `08db4b8a`（C05 搜索、配置与验证字段说明）→ `98502188`（J07 样本前置校验与草稿旧错清理）→ `9b2d0126`（C02/C03/C04 算法对照、基线与 LOO 说明和 GEPA 示例）→ `521fafef`（D04 样本列表紧凑显示与详情预览）→ `4c235963`（A05 实验导航收拢为两级）→ `4d12bec8`（A06 中文术语、首次解释与高级范围公开名）→ `bce3277e`（C06/C07/C08/E12/J03 参数与预算说明、默认来源和覆盖报告）→ `94e8caa6`（B12 超限提示与预览重算禁用；其后证据与文档提交见 Git 记录）。实际浏览器环境是隔离的 dev 宿主：此前各条为 `http://127.0.0.1:8781`，K09 干净重验与 B12 为 `http://127.0.0.1:8782`。B12 验收使用只含已验提交 `d70bd582` 的 clone `D:\Record\ux-clean-d12`，在提交 `94e8caa6` 前把 worktree 中待提交的 `client.js` 与 `rsi_prep.py` 临时复制进去验收，随后恢复 clone 的 tracked clean，未把验收改动提交到 clone；它不是从 `94e8caa6` 重新 clone 后跑的。B11 只重验单文件种子的既有行为，未改产品代码；验收时同一 clone 已检出 `4d21f8b4` 且 tracked clean（没有临时叠加），用 `dev 宿主 8781` 和新浏览器上下文，运行目录原有两个 K09 包，验收后新增四个 B11 包。B14 交付提交为 `c1a016d8`（证据 `f8bf8786`、`11008270`、`1ca2e2ed`、`e1a0fd92`）；验收时 clone 已检出 `5124f868`、tracked clean、运行目录仍是原有 6 包，`dev 宿主 8781` 的 `/client.js` 每次从 worktree 读取当轮修复后、当时尚未提交的 `client.js`，Python 后端与归因数据来自 clone，因此是未提交前端源码加已提交 clone 后端的组合，不是从新提交重新 clone 后验收的。B14 的归因数据由 clone 的 `evolve.workbench_attribution` `catalog()` 与 `analyze()` 对样例诊断 Trace `traces/d16-b14-plan.yaml` 生成，不是真实 Agent 或模型运行。J02 修复的交付提交为 `84938407`（证据 `44366986`、截图 `928d69b6` 与 `00d375b8`）。J01/J02 验收时 clone 仍检出 `5124f868`，把 worktree 当轮改后的 `scripts/rsi_prep.py` 临时叠加进去（与当时未提交的 worktree 文件同哈希），`dev 宿主 8781` 从 worktree 读取当轮 `client.js` 与 `host/index.js`，Python 后端、配置与运行时目录来自 clone；这是未提交前端/后端修复加已提交 clone 配置和数据的组合，不是从 `84938407` 重新 clone 后验收的。验收真实保存并外部并发写入 clone 的 tracked `sleuth.config.yaml`，每次由脚本恢复，最终回到原始 sha256 `35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de`；clone 的 prep 目录始终是原有 6 包，新增的只有 gitignore 下的运行时配置备份。页面、React DOM、`host/index.js` 请求处理和 Python `rsi_prep.py` 都是真实文件；`uiWorkspace.startSession` 是页面内替身，没有真实 DSH 宿主、真实 Agent 或真实模型。下面的“通过”只指这一段环境观察到的事实。
 
 证据目录在本文件旁的 `artifacts/`；完整本地原始日志另在 `D:\Record\ux-acceptance\`。截图没有做脱敏裁切，样本标题来自仓库 `eval/samples` 的公开 issue 记录，不含凭据或客户案例。
 
@@ -471,6 +471,45 @@
 
 **限定与残余**：这是归因说明与表单出口的界面验收，归因数据来自样例诊断 Trace 与 clone 后端的规则分析，不是真实 Agent、模型或真实任务运行。只验证了说明、禁用范围、解除绑定、空白重置、随后改范围与生成载荷单测；没有真实点击生成执行包或启动独立的探索/验证，因此“之后生成的载荷不再带 attribution”只由客户端单测覆盖。验收环境是 worktree 当时未提交的 `client.js` 与 clone 中 `5124f868` 的后端/数据，不是从 `c1a016d8` 重新 clone 的整包；混合环境的边界见文首。没有改后端绑定语义、权限或其他未通过条目，既有真实宿主缺口与 K01/K07/K08 仍保留。
 
+### UX-26 P1：切换全局配置的表单与原文会静默丢未保存草稿，解析提示与实际保存相反（J02）
+
+**用户操作**：在「配置管理 → 全局配置」的表单里改部署名称，再点「按原文编辑」保存；或在原文里改名称、加注释后点「解析原文」再保存；或改完原文不点解析，直接点「返回字段表单」再保存。
+
+**预期**：切换编辑模式不能丢掉已经输入的内容；如果没有未保存改动，原文模式应仍是打开时带注释的原文。保存前要能知道当前模式会不会保留注释，结果应与提示一致。尚未保存的草稿可以随切换保留，但读取、切换、校验或失败保存都不应自行写盘。
+
+**实际（修复前）**：真实浏览器探针 `d17-j02-before-probe.log` 记录了三处问题。表单把 `deployment.name` 填为 `probe-form-name` 后切原文，textarea 仍是 4910 字符的旧原文、不含新值；点保存时实际提交的是旧原文，磁盘名称仍为空、没有 `probe-form-name`，却提示保存成功并新建了备份，表单草稿静默丢失。原文填 `probe-text-name` 并新增 `# probe-comment-preserve` 后点「解析原文」，提示仍写“下一步保存会重排 YAML，注释不保留。”且留在原文模式；随后保存原文，磁盘同时有名称和新增注释，提示与实际相反。原文填 `probe-text-to-form` 并新增 `# probe-comment-drop` 后不点解析、直接点「返回字段表单」，textarea 消失，表单显示旧文档的空名称，无提示；再保存只写入空名称，原文草稿和注释都静默丢失并新建备份。探针末尾页面无横向溢出、浏览器日志为空。同一次探针还确认：表单填 `probe-stale-form` 后由脚本外部把磁盘改为 `probe-external-change`，再保存会提示“文件在打开后被其他进程改过；先刷新再保存。”，磁盘保留外部内容、sha256 未变、没有新增备份。**保存时的并发拒绝原本就正常，不是本轮修好的缺陷，也没有在修复中改坏。**
+
+**修复（提交 `84938407`）**：
+
+- `dsh-plugins/dsh-rsi-observatory/lib/client.js` 的 `ConfigPanel` 用 `formDirty` 记录表单是否有未保存编辑。表单无改动时从字段切到原文只切显示状态，保留读取或上次保存时的 `text` 与原注释；有改动时先用 `config-render {document}` 把当前字段转成原文，再切到原文并提示“不含原有注释”，不写盘。原文切回字段先调用 `config-render {text}`，成功才替换文档并显示“已按原文解析为字段，尚未保存”，说明之后保存会重排且不保留原文注释；YAML 无效则在原文模式报错并保留输入，用户可先修正。按钮在忙碌时禁用，避免切换中的重复提交。
+- 「解析原文」的提示改为“已按原文解析为字段，仍停留在原文模式。保存原文会保留注释；返回字段表单后再保存会重排 YAML，不保留原注释。”；原文与表单两种模式在保存前各有可见提示，校验通过时也说明当前模式的注释去留。实测原文保存保留注释、表单保存重排并移除注释，与提示一致。
+- 编辑表单或原文会清掉旧 notice/result/确认态；保存、校验、切换或解析出错时给出错误。既有 `save` 的 `expectedSha` 冲突拒绝、原子写和自动备份保留，不因切换草稿而提前写盘。
+
+**已验证**：修复后用新的 Chromium 上下文（1440×1000、zh-CN）走查，JSON `checkedAt` 为 2026-12-19T04:57:46.332Z，**26 passed / 0 failed、uiLogs=[]**。表单草稿 `d17-j02-form-draft` 切原文后 textarea 含 `name: d17-j02-form-draft`、无原注释头，notice 说明不含原注释；返回字段后 name 输入框为同一值且提示尚未保存；仅切换磁盘 sha256 未变。重新加载后未改字段切原文，textarea 与打开时 4910 字符原文逐字相等且含原注释头。原文加 `d17-j02-text-save` 与 `# d17-j02-preserve-comment`，点解析后仍停留原文且提示准确；保存后磁盘逐字等于提交文本并含新注释，新增备份逐字等于保存前原文且 sha256 等于初始值。返回字段看到 `d17-j02-text-save`，改成 `d17-j02-form-save` 保存后 YAML 重排、原注释消失，新备份等于上一份原文。表单再填 `d17-j02-stale-form` 并外部追加并发注释后保存，提示刷新再保存，磁盘与备份均未变。坏 YAML `schema: [\n` 返回字段被拒并留在原文修正，磁盘未变。证据：`artifacts/test-results/d17-j02-acceptance.json`、`.log`、修复前 `d17-j02-before-probe.log` 与截图 `d17-j02-text-comments.jpg`。
+
+同一修复代码在提交前实跑插件客户端 **102 pass / 0 fail**（新增 3 条：表单草稿随切换、原文来回切换保留注释与提示、备份确认恢复及冲突）、宿主 **33 pass / 0 fail**、工作台冒烟 **120 passed / 0 failed**、`test_rsi_prep` **157 tests OK**。日志：`artifacts/test-results/d17-client-tests.log`、`d17-host-tests.log`、`d17-workbench-smoke.log`、`d17-prep-tests.log`。未重跑其他 Python 套件、其他 JS 套件或全仓 discover。
+
+**限定**：只验证全局配置页；不是对任意配置字段逐类改值，也没有真实 DSH 宿主、Agent 或模型参与。并发由脚本直接改盘模拟，不是两个真实并行运行。验收环境是 worktree 当轮未提交的修复前端/后端加 clone `5124f868` 的配置和运行时数据，当时 clone 只额外叠加同哈希的 prep 脚本；提交内容与验收代码一致，但不是从 `84938407` 重新 clone。自动测试与浏览器验收都在提交前执行，提交后没有另跑全量回归。切换时保留的是草稿，不改变“表单保存会重排 YAML、不保留原注释”的既有写入语义。
+
+### UX-27 P1：全局配置只能自动生成备份，界面没有查看和恢复入口（J02）
+
+**用户操作**：保存全局配置后想找回上一份；或打开配置备份目录，发现已经有多份保存时留下的 `*-sleuth.config.yaml`。
+
+**预期**：能从配置页看见可用的备份、知道恢复会覆盖当前全局默认值并只影响之后新建的实验；恢复前要确认，恢复后还能找回到恢复前的当前内容，若期间配置被别的进程改过应拒绝覆盖。
+
+**实际（修复前）**：后端保存已自动把旧内容写入 `.s2-replay/evolve/workspace/backups`，探针时已有 3 份；但配置卡片只有「按原文编辑」「校验」「保存全局配置」三个按钮，页面没有备份计数、列表、恢复按钮或提示，脚本查 `backupMention`、`restoreMention` 均为 false，日志为空。自动备份机制存在，但用户在界面无法发现或使用它。
+
+**修复（提交 `84938407`）**：
+
+- `scripts/rsi_prep.py` 新增 `config-backups`：只读取 `workspace/backups` 下名字符合 `YYYYMMDDTHHMMSSffffff-<配置文件名>` 的普通文件，按倒序返回最近 50 份与总数，并给出当前配置 sha256；不把 prep 归档目录或任意文件算作备份。新增 `config-restore`：只支持已有 `CONFIG_KINDS`；拒绝包含路径分隔符、后缀或时间戳格式不对、不存在或不是目标配置备份的文件，错误码分别有可操作说明；可核对客户端持有的 `backupSha`，读取后在配置锁内复核 `expectedSha`，不匹配返回 `conflict`，不写盘也不新建备份；恢复内容先经过既有 `action_validate`，校验失败不写；校验通过后先把当前配置另存为安全备份，再原子写入并返回新 sha256、安全备份路径与被恢复的文件名。
+- `dsh-plugins/dsh-rsi-observatory/host/index.js` 将两个动作纳入 prep 白名单，其中恢复不是只读动作。`client.js` 的 `ConfigPanel` 新增备份折叠区，显示总数、加载失败不挡配置读取；有备份时逐行显示可读时间、sha 前 12 位和字节数，无备份时说明首次保存前的旧内容会留在哪里。点击「恢复此备份」只进入行内确认，显示「确认用这份备份覆盖当前全局配置？」以及「确认恢复这份备份」「取消恢复」；确认时才发 `config-restore`。成功后提示恢复的备份、恢复前当前配置另存为哪一份并可再恢复，随后重新读取配置和备份列表；失败显示原因并保留当前内容。整个流程没有 `window.confirm` 或原生弹窗，忙碌时按钮禁用，超过 50 份时明确只显示最近 50 份与总数。
+
+**已验证**：修复后浏览器中展开备份区，总数与终态文件数一致，按显示时间与 sha 前 12 位找到最新两份。首次点击只出现确认，磁盘仍是外部并发写入后的内容；点取消后确认消失，磁盘 sha 与备份数不变；再确认恢复，磁盘逐字回到 `d17-j02-text-save` 原文（含 `# d17-j02-preserve-comment`），表单输入框同步显示该名称，notice 写明恢复的备份和“恢复前的当前配置另存为…，需要时可再恢复”，新增安全备份逐字等于恢复前的当前配置（包含 `# d17-j02-external-concurrent`）。恢复后再次由脚本外部追加快照前的并发注释并尝试恢复另一份，页面提示“当前配置在打开后被其他进程改过；先刷新再恢复。”，磁盘 sha、并发内容与备份数均不变。页面操作还验证了先取消、后确认以及恢复后 UI 重读。证据：`artifacts/test-results/d17-j02-acceptance.json`、`.log` 与截图 `d17-j02-backups.jpg`。
+
+`test_rsi_prep` **157 tests OK** 中新增三项：`test_config_backups_restore_conflict_and_rebackup` 覆盖两次保存的备份、过期 `expectedSha` 与错误 `backupSha` 冲突不覆盖、恢复后自动再备份以及按备份再恢复；`test_config_restore_rejects_unknown_invalid_or_foreign_backups` 覆盖无效 YAML 不写不备份、四种路径/后缀非法名、不存在文件和非法 kind；`test_recipe_backups_only_list_that_recipe` 覆盖 recipe 备份隔离。日志 `artifacts/test-results/d17-prep-tests.log`。客户端新增 3 条测试（表单草稿随切换、原文来回切换保留注释及准确提示、备份确认恢复和冲突），并将一条既有跨 vm realm 对象断言改为按 JSON 序列化比较，**102 pass / 0 fail**；host 扩写既有动作白名单检查，**33 pass / 0 fail**；smoke **120 passed / 0 failed**。三项日志均见 `artifacts/test-results/d17-client-tests.log`、`d17-host-tests.log`、`d17-workbench-smoke.log`。
+
+**限定**：浏览器只验收了「配置管理 → 全局配置」的恢复 UI；recipe 的备份列表与恢复仅由 Python 单测覆盖，未验证 recipe 编辑界面入口。未验真实 DSH/Agent/模型；恢复只改全局默认配置文件，不主动重写已有执行包或运行中实验，因此“只影响之后新建的实验”按保存语义理解，未重走新建或运行。验收时未提交修复前端与后端加 clone 已提交数据；运行时新增的备份只在 clone 的 gitignore 目录，没有入库。50 份上限的截断展示没有在浏览器或单测中构造超过 50 份的列表，仅按代码路径核对，不能读成该项已实测。
+
 ## 仅重验通过（未改产品代码）
 
 ### B11 P1：单文件种子可读取和手工改写，清空后回到自动基线，变更范围清掉旧种子
@@ -528,6 +567,7 @@ node D:\Record\ux-playwright\c13-b12-acceptance.mjs  # B12 超限提示、重算
 node D:\Record\ux-playwright\c14-b11-acceptance.mjs  # B11 单文件种子预览、手工、清空恢复与换范围（固定连 8781；clone 检出 4d21f8b4，首个验收前 prep 仅两个 K09 包，生成四个 D14-B11-*）
 node D:\Record\ux-playwright\c15-b13-acceptance.mjs  # B13 范围穿越/绝对/不存在输入的拒绝与恢复（固定连 8781；clone 检出 4d21f8b4 并叠加提交 5124f868 的 scripts/rsi_prep.py，只预览不生成）
 python D:\Record\ux-playwright\c15-b13-boundary-probe.py  # B13 候选路径白名单、封存目标和目录 junction 的隔离探针；只读 worktree 的 candidate 代码，fixture 在临时目录
+node D:\Record\ux-playwright\c17-j02-acceptance.mjs  # J01/J02：固定连 8781 与 clone D:\Record\ux-clean-d12；会真实保存/外部改盘/恢复 clone 的 sleuth.config.yaml，开头与结束 git checkout 恢复，结束时 prep 目录仍应为原 6 包；验收后还需把 clone 的 scripts/rsi_prep.py git checkout 回已提交版本
 ```
 
 脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。E07 与 J07 脚本每次用中文时间戳生成不同目标名，避免同名执行包被后端拒绝或把旧运行当成新运行。B11 复跑前还须清掉 clone 运行目录里旧的 `D14-B11-*` 四个包，并确认该 clone 仍检出 `4d21f8b4`；这些包是验收产物，不入库。
