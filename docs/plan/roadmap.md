@@ -40,7 +40,7 @@
 |---|---|
 | 架构 | 三层检索、生成索引 `_index.yaml`、triage-tree 路由、字段级平台分发、软版本匹配、双部署模式 |
 | 可演进性 | 现场反馈闭环（`feedback_pending` 结构化捕获，现场解决计数写入条目使用记录）、intake 队列、三分类预分诊 |
-| 可维护性 | groom 周批处理、git 门控（标签/CODEOWNERS/双签）、kb-checks CI、golden eval 框架 |
+| 可维护性 | groom 例行维护处理、git 门控（标签/CODEOWNERS/双签）、kb-checks CI、golden eval 框架 |
 | 可观测性 | trace 词表、`trace_metrics.py`、`metrics/timeline.yaml` 数据、`docs/guide/metrics.md` 指标定义、容量表 |
 | 流程 | severity 闸门、串联保护（两次未解决转人工）、日志裁剪、脱敏、随机审序 |
 

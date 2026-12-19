@@ -841,27 +841,44 @@ def collect_timeline(root):
         return []
     RATIOS = ("routed_accuracy", "misdiagnosis_rate", "candidate_recall")
     SCALARS = ("tier2_hit", "sessions_total")
+    field_path = root / "metrics" / "field.yaml"
+    field_weeks = {}
+    if field_path.exists():
+        fdoc = load_yaml(field_path)
+        if isinstance(fdoc, dict):
+            for w in fdoc.get("weeks") or []:
+                if isinstance(w, dict) and w.get("week"):
+                    field_weeks[str(w["week"])] = w
     out = []
     for p in d.get("periods") or []:
         if not isinstance(p, dict):
             continue
         m = p.get("metrics") or {}
+        mw = re.search(r"(\d{4}-W\d{2})", str(p.get("period") or ""))
+        fw = field_weeks.get(mw.group(1)) if mw else None
         row = {
             "period": p.get("period"),
             "kind": p.get("kind"),
             "title": (p.get("title") or "")[:60],
         }
+        def _pick(key):
+            v = m.get(key)
+            if key not in m and fw:
+                v = fw.get(key)
+            return v
         for k in RATIOS:
-            v = m.get(k)
+            v = _pick(k)
             if isinstance(v, dict) and "ok" in v:
                 row[k] = {"ok": v.get("ok"), "total": v.get("total")}
             elif isinstance(v, (int, float)):
                 row[k] = {"ok": v, "total": None}
         for k in SCALARS:
-            v = m.get(k)
+            v = _pick(k)
             if isinstance(v, (int, float)):
                 row[k] = v
         fc = m.get("feedback_capture")
+        if not isinstance(fc, dict) and fw:
+            fc = fw.get("feedback_capture")
         if isinstance(fc, dict):
             row["feedback_capture_total"] = sum(
                 v for v in fc.values() if isinstance(v, (int, float)))

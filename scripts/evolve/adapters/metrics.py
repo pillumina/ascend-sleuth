@@ -59,6 +59,22 @@ def _period_summary(period: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]
     }
 
 
+def _field_latest(root: Path) -> Optional[Dict[str, Any]]:
+    """现场读数最新一周的诊断侧指标；没有生成物或没有周数据时返回 None（旧仓退回 live）。"""
+    path = root / "metrics" / "field.yaml"
+    if not path.exists():
+        return None
+    try:
+        document = _read_yaml(path)
+    except ValueError:
+        return None
+    weeks = document.get("weeks") if isinstance(document, dict) else None
+    if not isinstance(weeks, list) or not weeks:
+        return None
+    latest = weeks[-1]
+    return latest if isinstance(latest, dict) else None
+
+
 def _timeline(root: Path) -> Dict[str, Any]:
     path = root / TIMELINE_REL
     if not path.exists():
@@ -78,7 +94,8 @@ def _timeline(root: Path) -> Dict[str, Any]:
     )
     latest_metrics = (latest_live or {}).get("metrics") or {}
     structural_metrics = (latest_structural or {}).get("metrics") or {}
-    feedback = latest_metrics.get("feedback_capture")
+    field_metrics = _field_latest(root)
+    feedback = (field_metrics or latest_metrics).get("feedback_capture")
     return {
         "available": True,
         "path": str(path),
@@ -86,8 +103,8 @@ def _timeline(root: Path) -> Dict[str, Any]:
         "latest_period": _period_summary(latest),
         "latest_live_period": _period_summary(latest_live),
         "latest_structural_period": _period_summary(latest_structural),
-        "sessions_total": latest_metrics.get("sessions_total"),
-        "tier2_hit": latest_metrics.get("tier2_hit"),
+        "sessions_total": (field_metrics or latest_metrics).get("sessions_total"),
+        "tier2_hit": (field_metrics or latest_metrics).get("tier2_hit"),
         "case_total": structural_metrics.get("case_total"),
         "feedback": feedback if isinstance(feedback, dict) else None,
     }

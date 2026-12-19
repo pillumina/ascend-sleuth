@@ -15,51 +15,20 @@
 # 字段缺失时降级计算，不硬崩。小样本时比例波动大——解读前先看分母。
 
 import json
-import re
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 import yaml
-from exec_log_path import resolve_traces
 
-# trace action 固定词表（与 skills/diagnose/SKILL.md「每步必写 trace」一致）
-# 词表外 action = 诊断纪律违规，写入时靠 SKILL.md 约束，此处确定性检出
-# reference_lookup（ADR-0008）：diagnose 查询先验知识层的五个触发点（数据缺口 / 键触发 /
-# 背景层 / 修复依据 / 方法缺口，见 skills/diagnose/references/diagnosis-trace.md）——reference 命中统计
-# （hits/last_hit）与引用后 resolve 率的数据源；resolve 从该 session 最终 status 派生，
-# 不新增单独事件。事件自带的两组取值各管一件事：`outcome`（hit/miss/skipped）是本行三态，
-# `purpose` 是消费点分布。
-# triage_semantic（triage 演进 PR #53）：triage 未命中时 agent 语义路由兜底——路由准确率
-#   统计与 E2（router 从 trace 错例演进）的数据源。
-# source_analysis（源码分析路径 PR #53）：深度排查走源码定位——沉淀/多层级评估的观测。
-# attribution（误诊归因）：反馈 not_resolved 后读 trace 判定 case 错 / 执行错——归因比指标
-#   的数据源（metrics.md「执行-误诊归因比」），无此落点则该指标无法统计。
-#   注意：attribution 事件的 component 字段（执行错归因下沉，diagnose SKILL 写入）的
-#   聚合统计由 scripts/component_tally.py 按需聚合承担（归因事件入 trace——无常驻记录表，
-#   docs/mechanism/pipeline §2）——本脚本只计 verdict 分布（case_error/execution_error 汇总指标），
-#   不重复统计 component，避免双源口径漂移。component 字段不会被词表检查拦截（非 action）。
-# `attribution_kind` → 归因比的两个桶。生产端写的是 execution|improvement|design
-# （见 skills/diagnose 的 diagnosis-procedure 与 trace schema），而归因比只分
-# 「case 错（知识库要改）」与「执行错（流程要改）」两类：
-#   execution            → execution_error（执行的流程步骤错了）
-#   improvement / design → case_error（这条内容不够判别、或设计有缺口，归到要改库那一侧）
-# 映射只在这一处定义（component_tally.py 的读法与之同源，改这里要一并核它）。
-from _lexical import has_lexical_signal  # noqa: E402
+# 事件词表、指标定义与计算在 metrics/schema.py、metrics/compute.py；这里只做装配与渲染。
 from _cli import main_entry
 from metrics.schema import (  # noqa: E402
-    ATTRIBUTION_KIND_MAP, KNOWN_ACTIONS, KNOWN_PURPOSES, KNOWN_OUTCOMES,
-    KNOWN_VERIFY, KNOWN_CAPABILITIES, CAPABILITY_FRAMEWORKS, KNOWN_FRAMEWORKS,
-    KNOWN_EXTERNAL, KNOWN_EXTERNAL_REASONS, KNOWN_STOP_REASONS, KNOWN_KB_MERGE,
-    normalize_framework, _load_external_capabilities, _load_capability_frameworks,
-    _load_known_frameworks,
+    KNOWN_CAPABILITIES, KNOWN_FRAMEWORKS, KNOWN_OUTCOMES, KNOWN_STOP_REASONS,
+    KNOWN_VERIFY, _load_capability_frameworks, _load_known_frameworks,
 )
 from metrics.trace import load_states, ns_map_from_index  # noqa: E402
-from metrics.compute import (  # noqa: E402
-    _compute_metrics, _attribution_ref_ids, _iso_week_of,
-    session_attribution, session_metrics,
-)
+from metrics.compute import _compute_metrics, session_attribution, session_metrics  # noqa: E402
 
 
 def _load_inputs(root: Path, traces_dir: Optional[Path] = None):
@@ -101,12 +70,18 @@ def _compute_source_usage(detail: dict) -> dict:
 
 def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
                      show_kb_baseline: bool = False, show_source_usage: bool = False) -> str:
-    """渲染侧：人读 markdown 概览（指标表 + 周批说明）。"""
+    """渲染侧：人读 markdown 概览（指标表 + 知识整理说明）。"""
     n = detail["n"]
     tier2_hit = detail["tier2_hit"]
     routed_ok = detail["routed_ok"]
     routed_total = detail["routed_total"]
     misdiagnosed = detail["misdiagnosed"]
+    reported_hit_sessions = detail["reported_hit_sessions"]
+    unreported_hits = detail["unreported_hits"]
+    sessions_in_progress = detail["sessions_in_progress"]
+    sessions_duplicate = detail["sessions_duplicate"]
+    hit_rate = m["hit_rate"]
+    resolution_rate = m["resolution_rate"]
     cat_total = detail["cat_total"]
     cat_hit = detail["cat_hit"]
     attr = detail["attr"]
@@ -147,11 +122,18 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
     rows = [
         "| 指标 | 值 |",
         "|---|---|",
-        f"| 诊断 session 数 | {m['sessions_total']}（活跃 + 历史） |",
-        f"| Tier 2 命中 session | {m['tier2_hit']} |",
-        f"| 误诊率（命中但反馈 not_resolved/partial） | "
-        + (f"{misdiagnosed}/{tier2_hit} ({misdiagnosed / tier2_hit:.0%})" if tier2_hit
-           else "无可算样本（需 hit + feedback outcome）"),
+        f"| 诊断 session 数 | {m['sessions_total']}（其中在办 {sessions_in_progress}；重复 {sessions_duplicate}；活跃 + 历史） |",
+        f"| Tier 2 命中 session（已结单且非重复） | {m['tier2_hit']}（未回报 {unreported_hits}） |",
+        "| 命中单占比（已结单且非重复 session 里命中真实 case） | "
+        + (f"{hit_rate['ok']}/{hit_rate['total']} ({hit_rate['ok'] / hit_rate['total']:.0%})"
+           if hit_rate and hit_rate.get("total") else "无可算样本"),
+        "| 命中后解决率（有回报命中单里反馈 resolved） | "
+        + (f"{resolution_rate['ok']}/{resolution_rate['total']} "
+           f"({resolution_rate['ok'] / resolution_rate['total']:.0%})"
+           if resolution_rate and resolution_rate.get("total") else "无可算样本（需有回报的命中单）"),
+        f"| 误诊率（有回报的命中单里反馈 not_resolved/partial） | "
+        + (f"{misdiagnosed}/{reported_hit_sessions} ({misdiagnosed / reported_hit_sessions:.0%})" if reported_hit_sessions
+           else "无可算样本（需有回报的命中单）"),
         f"| 按类命中（hit session / 该 category session） | "
         + ("；".join(f"{c} {cat_hit.get(c, 0)}/{cat_total[c]}" for c in sorted(cat_total))
            if cat_total else "无可算样本（需 trace 含 triage.category）"),
@@ -165,10 +147,14 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
            else "无可算样本（需 trace 含 triage.routed + hit.case）"),
         f"| 结果反馈捕获 | {sum(fb.values())}/{tier2_hit}"
         f"（resolved {fb['resolved']} / not_resolved {fb['not_resolved']} / partial {fb['partial']}）",
-        f"| trace 完整性（proxy：含 triage + 过滤步） | {complete}/{n} ({complete / n:.0%})",
+        f"| 待回报命中单 / 最久天数 | {m['pending_hit_sessions']} / {m['oldest_pending_days']} 天 |",
+        "| trace 完整性（proxy：含 triage + 过滤步） | "
+        + (f"{m['trace_completeness']['ok']}/{m['trace_completeness']['total']} "
+           f"({m['trace_completeness']['ok'] / m['trace_completeness']['total']:.0%})"
+           if m['trace_completeness']['total'] else "无可算样本"),
         f"| trace 词表合规（词表外 action） | {vocab_total - len(vocab_bad)}/{vocab_total}"
         + (f"（违规：{'、'.join(vocab_bad[:5])}{'…' if len(vocab_bad) > 5 else ''}）" if vocab_bad else ""),
-        f"| Tier 3 兜底使用 / 其中挽救（resolved 且无 Tier 2 命中） | {tier3_used} / {tier3_saved} |",
+        f"| Tier 3 兜底使用 / 其中收尾挽救（诊断收尾 resolved 且无 Tier 2 命中） | {tier3_used} / {tier3_saved} |",
         (f"| triage miss 归类 | lexical_gap {len(miss_lex)}（token 在场却没接住→进 E2 错例池）"
          f"；semantic_path {len(miss_sem)}（本来无 token，级联正常换挡）"
          f"；routed 未记录 {len(miss_unrec)}（E2 取数字段缺口）"
@@ -228,7 +214,7 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
         for rid, hits in sorted(ref_hits.items(), key=lambda x: -x[1]):
             res = ref_resolved.get(rid, 0)
             rate = f"{res}/{hits} ({res / hits:.0%})" if hits else "0"
-            rows.append(f"|   {rid} | hits {hits}，引用后 resolved {rate} |")
+            rows.append(f"|   {rid} | hits {hits}，引用后诊断收尾 {rate} |")
         if ref_platforms:
             rows.append(
                 "| reference 平台分布 | "
@@ -282,7 +268,7 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
     # `--emit-yaml-only` 是机器读路径（供 metrics_snapshot.py 组合快照）：不出人读 markdown，
     # 否则调用方要在一堆 markdown 里找 YAML 块（实测会直接解析失败）。
     return ("\n".join(rows)
-            + "\n\n<!-- metrics 在周批时机汇总（**任何人跑周批时都可做**，不是某个角色的专属动作）：人复核后把这一期写进 metrics/timeline.d/<期号>.yaml，再跑 python3 scripts/build_timeline.py 重建生成物 metrics/timeline.yaml（每期一个源文件，团队共享）。工程师不需要提交 metrics——他们只做诊断（本地 trace）+ 回报 fix 结果（case confidence 走 PR）。小样本比例波动大，解读先看分母。机器可读快照：python3 scripts/trace_metrics.py --emit-yaml -->")
+            + "\n\n<!-- metrics 在本次知识整理需要留档时汇总（**任何人跑知识整理时都可做**，不是某个角色的专属动作）：人复核后把这一期写进 metrics/timeline.d/<期号>.yaml，再跑 python3 scripts/build_timeline.py 重建生成物 metrics/timeline.yaml（每期一个源文件，团队共享）。工程师不需要提交 metrics——他们只做诊断（本地 trace）+ 回报 fix 结果（条目计数与现场读数走知识整理 PR）。小样本比例波动大，解读先看分母。机器可读快照：python3 scripts/trace_metrics.py --emit-yaml -->")
 
 
 def _render_json(m: dict) -> str:
@@ -325,8 +311,7 @@ def main():
     ap.add_argument("--emit-yaml", action="store_true",
                     help="额外输出 YAML 快照骨架（人复核后 append 进 metrics/timeline.yaml）")
     ap.add_argument("--emit-yaml-only", action="store_true",
-                    help="只输出 YAML（块末的 periods 片段，不带人读 markdown）——供 "
-                         "scripts/metrics_snapshot.py 组合快照时取诊断侧那一块")
+                    help="只输出 YAML（块末的 periods 片段，不带人读 markdown）")
     ap.add_argument("--root", default=None,
                     help="仓库根（默认：脚本上两级）。**traces/ 是各检出各一份的运行时件**——"
                          "在 worktree 里跑本脚本读不到主检出的 trace，需显式传主检出根；"

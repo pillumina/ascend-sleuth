@@ -98,11 +98,11 @@ class SettleTest(unittest.TestCase):
                     out[k] += int(r.get(k, 0) or 0)
         return out
 
-    def run_settle(self, apply=False):
+    def run_settle(self, apply=False, run=RUN):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = stf.settle(self.traces, self.state, apply, self.root,
-                              kb_root=self.kb, run=RUN)
+                              kb_root=self.kb, run=run)
         self.assertIn(code, (0, 2))
         return buf.getvalue()
 
@@ -253,15 +253,41 @@ class SettleTest(unittest.TestCase):
         self.assertIn("已结算", out2)
 
     def test_incremental_settle_applies_only_new_events(self):
-        """补一条新 feedback → 只结算新增的那条（EV-2026-109 修的就是这里）。"""
+        """补一条新 feedback → 按最后结论改判：resolved 冲销为 0，misdiagnosed 记 1。"""
         self.write_case()
         self.write_trace("2026-09-16-10007-consumer")
         self.run_settle(apply=True)
         self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
         with (self.traces / "2026-09-16-10007-consumer.yaml").open("a", encoding="utf-8") as fh:
-            fh.write("  - role: agent\n    action: feedback\n    case: SETTLE-1\n    outcome: resolved\n")
+            fh.write("  - role: agent\n    action: feedback\n    case: SETTLE-1\n    outcome: not_resolved\n")
         self.run_settle(apply=True)
-        self.assertEqual(self.counts("SETTLE-1")["resolved"], 2)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        self.assertEqual(self.counts("SETTLE-1")["misdiagnosed"], 1)
+
+    def test_cross_week_reversal_offsets_the_original_week(self):
+        """跨周改判：冲销记在第一次结论所在的周，新结论记在事件当周，衰减不残差。"""
+        self.write_case()
+        sid = "2026-10-05-10008-consumer"
+        (self.traces / f"{sid}.yaml").write_text(
+            "session_id: %s\nstatus: resolved\ntrace:\n"
+            "  - {role: agent, action: feedback, case: SETTLE-1, outcome: resolved, "
+            "at: '2026-10-05T09:00:00+08:00'}\n" % sid, encoding="utf-8")
+        self.run_settle(apply=True, run="2026-10-16-0920")
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
+        with (self.traces / f"{sid}.yaml").open("a", encoding="utf-8") as fh:
+            fh.write("  - {role: agent, action: feedback, case: SETTLE-1, outcome: not_resolved, "
+                     "at: '2026-10-20T09:00:00+08:00'}\n")
+        self.run_settle(apply=True, run="2026-10-23-0920")
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        self.assertEqual(self.counts("SETTLE-1")["misdiagnosed"], 1)
+        rows = [r for r in self.rows() if r.get("kind") == "case" and r.get("id") == "SETTLE-1"]
+        by_week = {}
+        for r in rows:
+            slot = by_week.setdefault(r["_week"], {"resolved": 0, "misdiagnosed": 0})
+            slot["resolved"] += int(r.get("resolved", 0) or 0)
+            slot["misdiagnosed"] += int(r.get("misdiagnosed", 0) or 0)
+        self.assertEqual(by_week["2026-W41"], {"resolved": 0, "misdiagnosed": 0})
+        self.assertEqual(by_week["2026-W43"], {"resolved": 0, "misdiagnosed": 1})
 
     def test_rewritten_sequence_is_refused_not_guessed(self):
         """事件序列被改写（非追加）→ 拒绝结算并告警：重放会虚增、当作已落地会丢证据。"""
@@ -328,6 +354,40 @@ class SettleTest(unittest.TestCase):
         self.assertEqual(rc, 0, buf.getvalue())
         self.assertIn("无「已结算但无效果」", buf.getvalue())
 
+    def test_audit_and_cursor_follow_conclusion_reversal(self):
+        """改判后记录是冲销后的净额，游标复核与 --audit 都按最后结论核对。"""
+        self.write_case()
+        self.write_trace("2026-09-16-10026-consumer")
+        self.run_settle(apply=True)
+        with (self.traces / "2026-09-16-10026-consumer.yaml").open("a", encoding="utf-8") as fh:
+            fh.write("  - {role: agent, action: feedback, case: SETTLE-1, outcome: not_resolved}\n")
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        self.assertEqual(self.counts("SETTLE-1")["misdiagnosed"], 1)
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        rebuilt = stf._case_rows_from_cursor(state.get("_trace_feedback") or {})
+        self.assertEqual(rebuilt["SETTLE-1"]["misdiagnosed"], 1)
+        self.assertEqual(rebuilt["SETTLE-1"]["resolved"], 0)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = stf.audit(self.traces, self.state, self.root)
+        self.assertEqual(rc, 0, buf.getvalue())
+
+    def test_audit_is_clean_after_panel_retract_withdrawal(self):
+        """面板撤销写 pending + panel-retract：计数归零后 --audit 不应再按旧 resolved 报未落地。"""
+        self.write_case()
+        self.write_trace("2026-09-16-10027-consumer")
+        self.run_settle(apply=True)
+        with (self.traces / "2026-09-16-10027-consumer.yaml").open("a", encoding="utf-8") as fh:
+            fh.write("  - {role: agent, action: feedback, case: SETTLE-1, "
+                     "outcome: pending, source: panel-retract}\n")
+        self.run_settle(apply=True)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 0)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = stf.audit(self.traces, self.state, self.root)
+        self.assertEqual(rc, 0, buf.getvalue())
+
     # ---------------------------------------------------------------- dry-run
     def test_dry_run_writes_nothing(self):
         self.write_case()
@@ -367,6 +427,18 @@ class SettleTest(unittest.TestCase):
         self.write_trace("2026-09-16-10012-consumer")
         out = self.run_settle(apply=True)
         self.assertIn("解析失败", out)
+        self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
+
+
+    def test_old_pending_event_does_not_look_like_rewritten_sequence(self):
+        """旧 trace 里无 source 的 pending 事件不进游标哈希：老游标仍算已结算。"""
+        self.write_case()
+        self.write_trace("2026-09-16-10013-consumer")
+        self.run_settle(apply=True)
+        with (self.traces / "2026-09-16-10013-consumer.yaml").open("a", encoding="utf-8") as fh:
+            fh.write("  - {role: agent, action: feedback, case: SETTLE-1, outcome: pending}\n")
+        out = self.run_settle(apply=True)
+        self.assertNotIn("序列被改写", out)
         self.assertEqual(self.counts("SETTLE-1")["resolved"], 1)
 
 

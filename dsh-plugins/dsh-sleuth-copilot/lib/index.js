@@ -943,6 +943,8 @@ export function apply(ctx) {
       if (payload.endingKind) body.kind = String(payload.endingKind)
       if (payload.handedTo) body.handed_to = String(payload.handedTo)
       if (payload.duplicateOf) body.duplicate_of = String(payload.duplicateOf)
+      // 面板收尾由用户触发：未显式给停止原因时按 closed_by_user 显式传给写入口（脚本本身不再缺省填）。
+      body.stop_reason = String(payload.stopReason || 'closed_by_user')
       for (const key of ['summary', 'severity', 'fix_emitted']) {
         if (payload[key] !== undefined && payload[key] !== null) body[key] = payload[key]
       }

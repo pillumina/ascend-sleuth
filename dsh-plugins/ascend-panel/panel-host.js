@@ -4083,6 +4083,10 @@ return {
       for (const key of ['summary', 'severity', 'fix_emitted']) {
         if (payload[key] !== undefined && payload[key] !== null) body[key] = payload[key]
       }
+      // 面板收尾由用户触发：写入口要求显式停止原因，这里按「用户在面板收尾」传 closed_by_user。
+      if (String(action).startsWith('close-')) {
+        body.stop_reason = String(payload.stop_reason || 'closed_by_user')
+      }
       const payloadName = '.payload-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.json'
       let payloadAbs = null
       try {

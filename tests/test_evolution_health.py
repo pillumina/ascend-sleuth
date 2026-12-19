@@ -40,5 +40,17 @@ class DuplicateGateIdTest(unittest.TestCase):
                             payload["errors"])
 
 
+class CaptureTest(unittest.TestCase):
+    def test_capture_reads_field_latest_week(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "metrics").mkdir()
+            (root / "metrics" / "field.yaml").write_text(
+                "weeks:\n  - {week: 2026-W49, feedback_capture: {resolved: 2, not_resolved: 1, partial: 0}}\n",
+                encoding="utf-8")
+            got = EH.collect_capture(root)
+        self.assertEqual((got["present"], got["total"], got["period"]), (True, 3, "2026-W49"))
+
+
 if __name__ == "__main__":
     unittest.main()

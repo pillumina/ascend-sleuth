@@ -109,7 +109,18 @@ def collect_arena_reuse(root: Path):
 
 
 def collect_capture(root: Path):
-    """现场反馈捕获（最新 live 快照）——能力轴唯一的标签来源。缺席如实标注，不写 0 冒充。"""
+    """现场反馈捕获（现场读数最新一周，旧仓退回 live 快照）——能力轴唯一的标签来源。"""
+    from metrics import field as fr
+    view = fr.load_view(root)
+    weeks = (view or {}).get("weeks") if isinstance(view, dict) else None
+    if isinstance(weeks, list) and weeks:
+        latest = weeks[-1] if isinstance(weeks[-1], dict) else {}
+        fc = latest.get("feedback_capture")
+        if not isinstance(fc, dict):
+            return {"present": False, "total": None, "period": latest.get("week"),
+                    "why": f"现场读数最新一周（{latest.get('week')}）没有 feedback_capture 字段"}
+        total = sum(v for v in fc.values() if isinstance(v, (int, float)))
+        return {"present": True, "total": total, "period": latest.get("week"), "raw": fc}
     path = root / "metrics" / "timeline.yaml"
     if not path.exists():
         return {"present": False, "total": None, "why": "没有 metrics/timeline.yaml"}

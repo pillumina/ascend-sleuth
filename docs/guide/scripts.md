@@ -30,7 +30,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | `shared_dir.py` | agent 侧的同一件事的 CLI 入口 | agent 需要问「这份记录该落哪」时 |
 | `_trace_state.py` | trace 词表、状态投影 | 读 `traces/` 的脚本共用 |
 | `groom_common.py` | groom 系列的草稿/评估读取 | groom 相关脚本 |
-| `entry_activity.py` | 条目使用记录的本机明细写入 | 知识库面板与指标 |
+| `metrics/` | 指标词表、trace 解析、计算、条目使用记录、现场读数与体检（`schema` / `trace` / `compute` / `entries` / `field` / `health`） | metrics 相关脚本；新增指标先改这里 |
 | `_settings.py` | `.local/settings.json` 的 schema、默认值、CAS 写 | 读/写部署配置 |
 | `_kb_sync.py` / `_pr_status.py` | 同步与 PR 记录的库层（入口脚本只留 CLI） | 改这两个流程的规则时 |
 | `_ev_cards.py` | 合入指针判定（`ev_proposal` 与 `ev_board_data` 的唯一口径） | 读积压/水位时 |
@@ -64,8 +64,8 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | `SLEUTH_DSH_ALLOW_STORED` | 允许用已存凭据跑 headless | `agent_adapter.py` |
 | `DEEPSEEK_API_KEY` | headless 认证 | `agent_adapter.py` |
 | `SLEUTH_RSI_STORE_BACKEND` / `SLEUTH_RSI_STORE_PATH` | 实验事件存储后端与路径覆盖 | `evolve/store/config.py` |
-| `ASCEND_SLEUTH_DEPLOYMENT` | 部署标识（指标/条目使用记录/现场读数分组）；缺省取用户配置 `deployment-id`，旧 `.local/deployment-id` 只读并迁移 | `entry_activity.py`、`metrics_field.py` |
-| `ASCEND_SLEUTH_CONFIG_DIR` | 覆盖用户配置目录（默认 `~/.config` / `%APPDATA%`），测试或多身份时用 | `entry_activity.py` |
+| `ASCEND_SLEUTH_DEPLOYMENT` | 部署标识（指标/条目使用记录/现场读数分组）；缺省取用户配置 `deployment-id`，旧 `.local/deployment-id` 只读并迁移 | `metrics/entries.py`、`metrics_field.py`、`trace_entry_activity.py` |
+| `ASCEND_SLEUTH_CONFIG_DIR` | 覆盖用户配置目录（默认 `~/.config` / `%APPDATA%`），测试或多身份时用 | `metrics/entries.py` |
 | `DSH_HOME` / `XDG_DATA_HOME` / `APPDATA` | DSH 会话与平台数据目录 | `harness_usage.py`、`trace_entry_activity.py` |
 
 ## 6 没有自动测试的脚本

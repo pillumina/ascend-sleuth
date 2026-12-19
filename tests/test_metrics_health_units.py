@@ -378,5 +378,44 @@ class FreshnessRenderTest(unittest.TestCase):
             "warn", "数据新鲜度", "诊断侧 live 快照：recorded_at 不可解析（'not-a-date'）"))
 
 
+class FieldFeedbackGateTest(unittest.TestCase):
+    """反馈捕获闸门读现场读数最新一周，不再读已不写诊断指标的 live 快照。"""
+
+    GATE = [{"id": "feedback_capture_floor", "dimension": "feedback_capture_total",
+             "op": "<=", "value": 0, "meaning": "反馈为 0", "action": "补回报"}]
+
+    def findings(self, view):
+        return MH._render_gate_findings(self.GATE, None, Path("."), view)
+
+    def test_hits_without_feedback_fails(self):
+        view = {"weeks": [{"week": "2026-W49", "tier2_hit": 2,
+                           "feedback_capture": {"resolved": 0, "not_resolved": 0, "partial": 0}}]}
+        got = self.findings(view)
+        self.assertEqual(got[0][0], "fail")
+        self.assertIn("命中 2", got[0][2])
+
+    def test_no_hits_is_not_a_failure(self):
+        view = {"weeks": [{"week": "2026-W49", "tier2_hit": 0,
+                           "feedback_capture": {"resolved": 0, "not_resolved": 0, "partial": 0}}]}
+        got = self.findings(view)
+        self.assertEqual(got[0][0], "ok")
+
+    def test_reported_hit_passes_and_missing_week_warns(self):
+        view = {"weeks": [{"week": "2026-W49", "tier2_hit": 1,
+                           "feedback_capture": {"resolved": 1, "not_resolved": 1, "partial": 0}}]}
+        self.assertEqual(self.findings(view)[0][0], "ok")
+        self.assertEqual(self.findings({"weeks": []})[0][0], "warn")
+        self.assertEqual(self.findings(None)[0][0], "warn")
+
+
+class LiveSnapshotWithoutDiagnosisMetricsTest(unittest.TestCase):
+    """新形状 live 期不再有诊断侧指标：没有 live 可解读性规则时体检不得因此退 2。"""
+
+    def test_audit_is_clean_without_readability_rules(self):
+        live_m = {"case_total": 10, "reference_total": 20, "content_flow_runs": 0}
+        audit = MH._compute_audit(inputs(readability=()), capacity(live_ok=True), live_m, [])
+        self.assertEqual(audit.exit_code, 0, audit.broken)
+
+
 if __name__ == "__main__":
     unittest.main()

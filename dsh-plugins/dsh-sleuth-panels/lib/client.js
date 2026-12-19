@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:bc19525c27c2)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:5edb250375d3)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:01b8a940596e)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:cdcb5dd40750)
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:bc19525c27c2) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:5edb250375d3) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -2527,6 +2527,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         } else if (stAct) {
           body.to = stAct.id.replace('close-', '')
           if (p['ending.kind']) body.kind = p['ending.kind']
+          body.stop_reason = 'closed_by_user'
         }
         if (p['ending.handed_to']) body.handed_to = p['ending.handed_to']
         if (p['ending.duplicate_of']) body.duplicate_of = p['ending.duplicate_of']
@@ -4208,13 +4209,25 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             '覆盖：' + coverage.registered + ' 台报过 · ' + coverage.recent + ' 台近期上报'
             + (coverage.stale ? ' · ' + coverage.stale + ' 台超期' : ''))
         : null
-      const weekRow = (w) => React.createElement('div', { key: 'wk:' + w.week, style: rowStyle },
-        React.createElement('code', { className: 'sleu-mono', style: { fontSize: 'var(--t-sm)', flexShrink: 0 } }, w.week),
-        React.createElement('span', { style: muted }, (Number(w.deployment_count) || 0) + ' 台部署'),
-        React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
-          '诊断 ' + nText(w.sessions_total) + ' · 命中 ' + nText(w.tier2_hit) + ' · 误诊 ' + fmtRatio(w.misdiagnosis_rate)
-          + ' · 路由 ' + fmtRatio(w.routed_accuracy)),
-      )
+      const weekRow = (w) => {
+        const debt = (Number(w.unreported_hits) ? ' · 未回报命中 ' + w.unreported_hits : '')
+          + (Number(w.pending_hit_sessions)
+            ? ' · 挂账待回报 ' + w.pending_hit_sessions + '（最久 ' + nText(w.oldest_pending_days) + ' 天）' : '')
+        return React.createElement('div', { key: 'wk:' + w.week, style: rowStyle },
+          React.createElement('code', { className: 'sleu-mono', style: { fontSize: 'var(--t-sm)', flexShrink: 0 } }, w.week),
+          React.createElement('span', { style: muted }, (Number(w.deployment_count) || 0) + ' 台部署'),
+          React.createElement('span', { style: { fontSize: 'var(--t-sm)' } },
+            '诊断 ' + nText(w.sessions_total)
+            + (Number(w.sessions_in_progress) ? '（在办 ' + w.sessions_in_progress + '）' : '')
+            + (Number(w.sessions_duplicate) ? '（重复 ' + w.sessions_duplicate + '）' : '')
+            + ' · 命中 ' + nText(w.tier2_hit)
+            + ' · 命中单占比 ' + fmtRatio(w.hit_rate)
+            + ' · 命中后解决率 ' + fmtRatio(w.resolution_rate)
+            + ' · 误诊 ' + fmtRatio(w.misdiagnosis_rate)
+            + ' · 路由 ' + fmtRatio(w.routed_accuracy)
+            + debt),
+        )
+      }
       const reviewWindow = Number(field.reviewWindowDays) || 90
       const weekEnd = (week) => {
         const m = /^(\d{4})-W(\d{2})$/.exec(String(week || ''))
@@ -4725,17 +4738,23 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const livePeriods = periods.filter(p => p.kind === 'live').slice().sort((a, b) => newer(a, b))
       const lastLive = livePeriods.length ? livePeriods[livePeriods.length - 1] : null
       let feedbackAlert = null
-      if (lastLive && lastLive.metrics) {
-        const fb = lastLive.metrics.feedback_capture
-        const hits = lastLive.metrics.tier2_hit
-        if (fb && typeof fb === 'object' && (fb.resolved === 0 || fb.resolved === undefined) && (fb.not_resolved === 0 || fb.not_resolved === undefined) && (fb.partial === 0 || fb.partial === undefined) && hits > 0) {
-          const fbCmdText = '回报 fix 结果：请逐个确认 traces/ 中已定位 case 的 session（含 feedback.outcome: pending 的）fix 应用后是否解决。按 resolved / not_resolved / partial 回报并写 feedback 事件；trace_metrics 据此更新误诊率与 confidence。'
+      {
+        const fieldView = (r && r.field && r.field.ok) ? r.field : null
+        const fieldWeeks = fieldView && Array.isArray(fieldView.weeks) ? fieldView.weeks : []
+        const latestField = fieldWeeks.length ? fieldWeeks[fieldWeeks.length - 1] : null
+        const fb = latestField && latestField.feedback_capture
+        const hits = Number(latestField && latestField.tier2_hit) || 0
+        const fbTotal = (fb && typeof fb === 'object')
+          ? ['resolved', 'not_resolved', 'partial'].reduce((n, k) => n + (Number(fb[k]) || 0), 0)
+          : 0
+        if (latestField && hits > 0 && fbTotal === 0) {
+          const fbCmdText = '回报 fix 结果：请逐个确认 traces/ 中已定位 case 的 session（含 feedback.outcome: pending 的）fix 应用后是否解决。按 resolved / not_resolved / partial 用面板回报或 trace_note 记 feedback 事件；随后知识整理的结算会把计数写进条目使用记录与现场读数。'
           feedbackAlert = React.createElement('div', { style: { marginBottom: 12, border: '1px solid ' + T.warn, borderRadius: 'var(--r-md)', overflow: 'hidden' } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', background: 'color-mix(in srgb, ' + T.warn + ' 8%, transparent)' } },
               React.createElement(Dot, { color: T.warn }),
-              React.createElement('span', { style: { fontSize: 'var(--t-md)', fontWeight: 700, color: T.warn, whiteSpace: 'nowrap' } }, '本期快照的反馈捕获为 0'),
+              React.createElement('span', { style: { fontSize: 'var(--t-md)', fontWeight: 700, color: T.warn, whiteSpace: 'nowrap' } }, '现场读数最新一周的反馈捕获为 0'),
               React.createElement('span', { style: { fontSize: 'var(--t-md)', color: T.text, flex: 1 } },
-                hits + ' 次命中还没人回报结果——所以「误诊率」「误诊归因」标着不可解读（那不是 0，是没数据）'),
+                hits + ' 个命中单还没人回报结果——「命中后解决率」「误诊率」现在没有分母（那不是 0，是没数据）'),
               React.createElement('button', { type: 'button', onClick: () => { setFbCmd(!fbCmd); setCopied(null) }, style: fbCmd ? btnPurple : btnGhost }, fbCmd ? '隐藏指令' : '回报'),
             ),
             fbCmd ? React.createElement('div', { style: { padding: '8px 12px', background: T.bg, borderTop: '1px solid ' + T.warn, fontSize: 'var(--t-sm)' } },

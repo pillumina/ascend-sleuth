@@ -13,7 +13,7 @@
 | 内容流程收尾的伴随演进 | [operations.md](operations.md) 3.1 | 已落地 | `python3 scripts/status_check.py --skill evolve-check` |
 | 部署级演进角色 `evolution.role` | [operations.md](operations.md) 3.1 | 已落地 | `python3 scripts/evolve_mode.py` |
 | 全库体检轮 | [operations.md](operations.md) 3.1 | 已落地 | `python3 scripts/status_check.py --skill self-evolve` |
-| 每周批审 | [operations.md](operations.md) 3.3 | 已落地 | `python3 scripts/status_check.py --skill knowledge-groom` |
+| 例行维护 | [operations.md](operations.md) 3.3 | 已落地 | `python3 scripts/status_check.py --skill knowledge-groom` |
 | 信号记录（下游部署的收尾交接） | [signals/README.md](../../proposals/signals/README.md) | 已落地 | `python3 scripts/evolve_signals.py list` |
 | 演进记录入口 `evolve_intake` 与信号生命周期 | [evolve-check/SKILL.md](../../skills/evolve-check/SKILL.md) 第 3 步 | 已落地 | `python3 scripts/evolve_intake.py record --help` |
 | 改进项的过程档案、状态机与卡 schema 校验（含 `status_lag`，与面板同一判断） | [records.md](records.md) 3.1 | 已落地 | `python3 scripts/verify_proposals.py --check`；`grep -n "状态滞后" scripts/verify_proposals.py` |
@@ -161,7 +161,7 @@
 
 | 正文里说 | 代码与文件里的名字 |
 |---|---|
-| 改进项、改进项卡、卡；收尾检查、全库体检轮与每周批审 | `proposals/ideas/` 下的卡；`evolve-check`、`self-evolve`、`knowledge-groom`（各自的 `/<name>`） |
+| 改进项、改进项卡、卡；收尾检查、全库体检轮与例行维护 | `proposals/ideas/` 下的卡；`evolve-check`、`self-evolve`、`knowledge-groom`（各自的 `/<name>`） |
 | 判据、体检器 | `proposals/gates.yaml`、`scripts/evolution_health.py`、`metrics/gates.yaml`、`scripts/metrics_health.py` |
 | 候选水位读数 | `scripts/ev_proposal.py --waterline` |
 | 回写合入指针 | `scripts/ev_proposal.py --mark-merged`、`--mark-merged --from-prs` |

@@ -26,7 +26,7 @@
 # 幂等：结算游标记在 ingest-state.json 的 sources.<key>.s2_feedback 下
 #   （key = issue + result 内容 hash——同 settle_trace_feedback 哲学，重复跑不重复累积）。
 #
-# 用法（groom 周批 / replay 批量后，串行）：
+# 用法（知识整理例行维护 / replay 批量后，串行）：
 #   python3 scripts/settle_s2_feedback.py --state ingest-state.json [--dry-run|--apply]
 #   --dry-run（默认）：输出将要发生的 diff，不写任何文件
 #   --apply：写回 case YAML（diff 走 knowledge_modification PR——脚本本身不改 git）

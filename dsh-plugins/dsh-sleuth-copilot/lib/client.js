@@ -3505,6 +3505,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (p.kind === 'correct-ending') flags.push('--correct-ending')
         body.to = target
         addEnding()
+        if (String(p.kind || '').startsWith('close')) {
+          body.stop_reason = String(p.stopReason || 'closed_by_user')
+        }
         if (p.summary !== undefined) body.summary = String(p.summary)
         if (p.severity !== undefined) body.severity = String(p.severity)
         if (p.fix_emitted === true || p.fix_emitted === false) body.fix_emitted = p.fix_emitted

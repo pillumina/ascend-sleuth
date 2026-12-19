@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""entry_activity.py —— 条目使用记录的**格式与读写口径**（单一事实源，四个脚本共用）。
+"""metrics/entries.py —— 条目使用记录的**格式与读写口径**（单一事实源，四个脚本共用）。
 
 为什么要有这个模块：条目使用记录有三处会各写一份口径的地方——汇总脚本写源、生成器读源写生成物、
 校验脚本判源与生成物——口径写在三个文件里就是三份实现，迟早对不上（本仓反复出现的形态）。
@@ -14,10 +14,12 @@
 **行级**文本合并——嵌套结构里两人各插一段会拼出非法 YAML。所以每条记录压成一个 flow mapping
 写在一行里；`purpose` 这类小映射也在行内展开，不做块状缩进。
 
-行的三个键 `(run, kind, id)` 是唯一键：`run` 是一次**脚本运行**的时间戳（`YYYY-MM-DD-HHMM`；
-搬运行是 `baseline-<日期>`），`kind` 取 `case` / `ref` / `tool` / `baseline`，`id` 是条目 id 或
-工具名。同一次知识整理里汇总与结算各印自己的 `run`（各自是一次运行），因此同一个 case 在同一轮
-整理里可能有两行、字段互补；聚合按 id 求和，不按行取最后一条。
+行的唯一键是 `(deployment, run, week, kind, id)`：`run` 是一次**脚本运行**的时间戳
+（`YYYY-MM-DD-HHMM`；搬运行是 `baseline-<日期>`），`week` 是这一行归属的 ISO 周（反馈行取事件时间
+`at` / `confirmed_at`，选中与加载行取 trace 的 `created_at`，缺失才退回运行周），`kind` 取
+`case` / `ref` / `tool` / `baseline`，`id` 是条目 id 或工具名。同一次知识整理里汇总与结算各印
+自己的 `run`（各自是一次运行），因此同一个 case 在同一轮整理里可能有两行、字段互补；聚合按 id
+求和，不按行取最后一条。
 
 计数键**全部写出（含 0）**：行是自包含的，缺键与 0 两种写法的读端要各判一次，而判错的那一次
 是静默的（少写一个键会被读成"这轮没查过"而不是"这轮查了 0 次"）。唯一的例外是 `purpose`：
@@ -62,12 +64,12 @@ HEADER = (
     "#       scripts/migrate_confidence_baseline.py（搬运：案例文件里原有的累计值，kind: baseline）\n"
     "# 谁读：scripts/build_entry_activity.py 聚合成 metrics/entry-activity/<部署>.yaml，读端只读生成物。\n"
     "#\n"
-    "# 本机运行行（kind: case / ref / tool）**不进 PR**：它们是这台机器的诊断数据，与所改内容无关，\n"
-    "# 跨部署的现场读数走另一条通道（scripts/metrics_field.py → metrics/field.d/，只带比率与分母）。\n"
-    "# 进 PR 的只有与该 PR 内容绑定的搬运行（kind: baseline）。\n"
+    "# 聚合行（kind: case / ref / tool）随知识整理 PR 提交，供中心算分（不含 session id 与客户原文）；\n"
+    "# 逐会话明细在 metrics/entry-activity.local/（gitignored），不进 PR。\n"
+    "# 现场比率走另一条通道（scripts/metrics_field.py → metrics/field.d/）。\n"
     "#\n"
     "# 不要改已经写下的行：追加是唯一写动作。同一周多人各写各的行，配 merge=union（行级合并）两侧都留住。\n"
-    "# 行的唯一键是 (run, kind, id)；同一行被重复保留只算一次，键相同而内容不同的两行判重复（校验脚本报红）。\n"
+    "# 行的唯一键是 (deployment, run, week, kind, id)；与上一行逐字节相同只算一次，内容不同判重复。\n"
 )
 
 GENERATED_HEADER = (
@@ -85,6 +87,8 @@ GENERATED_HEADER = (
 KINDS = ("case", "ref", "tool", "baseline")
 
 #: 每种 kind 的计数键（**全部写出，缺省即 0 是禁止的**——见模块头注）。
+#: case 行允许为负的计数键：翻转或撤销会写冲销行。
+SIGNED_CASE_KEYS = ("resolved", "misdiagnosed", "self_resolved")
 COUNT_KEYS = {
     "case": ("selected", "loaded", "resolved", "misdiagnosed", "self_resolved", "excluded"),
     "ref": ("lookups", "hit", "miss", "skipped"),
@@ -449,7 +453,7 @@ def check_row_shape(row: dict):
         elif k.endswith("_ms"):
             if v < 0:
                 bad.append(f"{k} 不应为负（{v}）")
-        elif v < 0:
+        elif v < 0 and not (kind == "case" and k in SIGNED_CASE_KEYS):
             bad.append(f"{k} 不应为负（{v}）")
     if kind == "ref":
         pur = row.get("purpose")

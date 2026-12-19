@@ -25,7 +25,7 @@
 `settle_trace_feedback.py`（它有逐事件的幂等游标与「自证 vs 独立命中」的判定）。两个脚本各印自己的
 `run` 时间戳、各写各的行，同一个 case 在同一轮整理里因此可能有两行、字段互补——聚合按 id 求和。
 
-用法（groom 周批，串行）：
+用法（知识整理例行维护，串行）：
 
   python3 scripts/trace_entry_activity.py                 # dry-run：只打印将要写的行
   python3 scripts/trace_entry_activity.py --apply         # 追加进源文件 + 更新游标 + 写本机明细
@@ -39,7 +39,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -852,8 +851,8 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
 
     case_files, case_ver, case_src_sess = case_index(root)
     ref_files, ref_alias = ref_index(root)
-    case_rows, ref_rows, tool_rows = {}, {}, {}
-    covered, notes, detail_written = set(), [], 0
+    case_rows_by_week, ref_rows_by_week, tool_rows_by_week = {}, {}, {}
+    covered_by_week, notes, detail_written = {}, [], 0
     degraded: list[str] = []      # 这次没找到会话日志、但已有明细里本来有数据的会话
     unattributed = {}
 
@@ -866,6 +865,15 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
             continue
         facts = trace_facts(st)
         facts, unatt = normalize_refs(facts, ref_alias)
+        # 事件时间落周：优先用 trace 的 created_at，缺失才退回本次运行周（与结算行同一规则）。
+        week = (ea.week_of_value(str(st.get("created_at") or "")[:10])
+                or ea.week_of_run(run))
+        if week is None:
+            print(f"run {run!r} 归不了周且 trace 缺有效 created_at——拒绝写入", file=sys.stderr)
+            return 2
+        week_case_rows = case_rows_by_week.setdefault(week, {})
+        week_ref_rows = ref_rows_by_week.setdefault(week, {})
+        week_tool_rows = tool_rows_by_week.setdefault(week, {})
         for u in unatt:
             unattributed[u] = unattributed.get(u, 0) + 1
         cid_for_strength = facts["hit_case"] or (facts["sedimented"].get("case_id")
@@ -911,7 +919,7 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
             # 切片位置按「有耗时的调用」的下标算：没有 tool/result 的调用不进 durs，
             # 用 calls 当索引会让切片整体偏移（实测会切空并把分位记成 0）。
             durs = stats["durs"][int(before.get("durs", 0) or 0):]
-            t = tool_rows.setdefault(name, {"calls": 0, "errors": 0, "timeouts": 0, "_d": []})
+            t = week_tool_rows.setdefault(name, {"calls": 0, "errors": 0, "timeouts": 0, "_d": []})
             t["calls"] += max(0, added_calls)
             t["errors"] += max(0, added_err)
             t["timeouts"] += max(0, added_to)
@@ -924,7 +932,7 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
             d = _delta(new_cases[cid], (prev.get("cases") or {}).get(cid) or {}, ea.COUNT_KEYS["case"])
             if not d:
                 continue
-            row = case_rows.setdefault(cid, {k: 0 for k in ea.COUNT_KEYS["case"]})
+            row = week_case_rows.setdefault(cid, {k: 0 for k in ea.COUNT_KEYS["case"]})
             for k, v in d.items():
                 row[k] += v
             touched_cases.add(cid)
@@ -933,14 +941,14 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
             dp = _delta_purpose(new_refs[rid], (prev.get("refs") or {}).get(rid) or {})
             if not d and not dp:
                 continue
-            row = ref_rows.setdefault(rid, {**{k: 0 for k in ea.COUNT_KEYS["ref"]}, "purpose": {}})
+            row = week_ref_rows.setdefault(rid, {**{k: 0 for k in ea.COUNT_KEYS["ref"]}, "purpose": {}})
             for k, v in d.items():
                 row[k] += v
             for p, v in dp.items():
                 row["purpose"][p] = row["purpose"].get(p, 0) + v
 
         if touched_cases:
-            covered.add(sid)
+            covered_by_week.setdefault(week, set()).add(sid)
 
         if apply:
             doc = session_doc(st, sid, facts, log, log_note, case_files, root)
@@ -974,27 +982,39 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
             })
             cursor[sid] = new_prev
 
-    rows = []
     dep = ea.deployment(root)
     chk, rev = ea.checkout_rev(root), ea.kb_rev(root)
-    n_sessions = len(covered)
-    for cid in sorted(case_rows):
-        rows.append({"run": run, "deployment": dep, "checkout": chk, "kb_rev": rev,
-                     "sessions": n_sessions, "kind": "case", "id": cid, **case_rows[cid]})
-    for rid in sorted(ref_rows):
-        r = ref_rows[rid]
-        rows.append({"run": run, "deployment": dep, "checkout": chk, "kb_rev": rev,
-                     "sessions": n_sessions, "kind": "ref", "id": rid,
-                     **{k: r[k] for k in ea.COUNT_KEYS["ref"]}, "purpose": r["purpose"]})
-    for name in sorted(tool_rows):
-        t = tool_rows[name]
-        rows.append({"run": run, "deployment": dep, "checkout": chk, "kb_rev": rev,
-                     "kind": "tool", "id": name, "calls": t["calls"],
-                     "p50_ms": percentile(t["_d"], 0.5), "p90_ms": percentile(t["_d"], 0.9),
-                     "errors": t["errors"], "timeouts": t["timeouts"]})
+    weeks_with_data = sorted(set(case_rows_by_week) | set(ref_rows_by_week) | set(tool_rows_by_week))
+    rows_by_week = {}
+    for week in weeks_with_data:
+        n_sessions = len(covered_by_week.get(week) or ())
+        rows = []
+        for cid in sorted(case_rows_by_week.get(week) or {}):
+            rows.append({"run": run, "deployment": dep, "checkout": chk, "kb_rev": rev,
+                         "sessions": n_sessions, "kind": "case", "id": cid,
+                         **case_rows_by_week[week][cid]})
+        for rid in sorted(ref_rows_by_week.get(week) or {}):
+            r = ref_rows_by_week[week][rid]
+            rows.append({"run": run, "deployment": dep, "checkout": chk, "kb_rev": rev,
+                         "sessions": n_sessions, "kind": "ref", "id": rid,
+                         **{k: r[k] for k in ea.COUNT_KEYS["ref"]}, "purpose": r["purpose"]})
+        for name in sorted(tool_rows_by_week.get(week) or {}):
+            t = tool_rows_by_week[week][name]
+            rows.append({"run": run, "deployment": dep, "checkout": chk, "kb_rev": rev,
+                         "kind": "tool", "id": name, "calls": t["calls"],
+                         "p50_ms": percentile(t["_d"], 0.5), "p90_ms": percentile(t["_d"], 0.9),
+                         "errors": t["errors"], "timeouts": t["timeouts"]})
+        if rows:
+            rows_by_week[week] = rows
+    all_rows = [(wk, r) for wk in sorted(rows_by_week) for r in rows_by_week[wk]]
+    n_total = len(all_rows)
 
-    print(f"覆盖 {n_sessions} 个会话；计划写 {len(rows)} 行"
-          f"（case {len(case_rows)} / ref {len(ref_rows)} / tool {len(tool_rows)}）。")
+    sessions_touched = sum(len(v) for v in covered_by_week.values())
+    if all_rows:
+        dist = "、".join(f"{wk} {len(rows_by_week[wk])} 行" for wk in sorted(rows_by_week))
+        print(f"覆盖 {sessions_touched} 个会话；计划写 {n_total} 行（按周分布：{dist}）。")
+    else:
+        print(f"覆盖 {sessions_touched} 个会话；计划写 0 行。")
     for n in notes:
         print(n)
     if unattributed:
@@ -1002,10 +1022,6 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
         for u, n in sorted(unattributed.items()):
             print(f"  · {u}（{n} 次）")
     if local_only:
-        # 只重建本机明细：面板可以安全地自动调用（写的是 gitignored 运行时件）。
-        # 不写 `metrics/entry-activity.d/` 的周增量行、不动共享游标——那两件归周批：游标更新
-        # 没有锁、且按"上次游标之后"计增量，面板自动跑会把用户聊天里的工具调用记进诊断指标。
-        # 放在「没有新行就返回」之前：明细已经写了，不能打印成"不写任何行"。
         if not apply:
             print("\n--dry-run（默认）：未写任何文件。")
             return 0
@@ -1014,22 +1030,21 @@ def build_records(root: Path, traces_dir: Path, sessions_root, session_ids, appl
             print("以下会话没找到会话日志，已保留原明细（不覆盖）：" + "、".join(degraded), file=sys.stderr)
             return 2
         return 0
-    if not rows:
+    if not all_rows:
         print("本轮没有新的条目使用增量（记录已是最新）——不写任何行。")
         return 0
-    for r in rows:
+    for _wk, r in all_rows:
         print("  " + ea.format_row(r))
     if not apply:
         print("\n--dry-run（默认）：未写任何文件。确认后加 --apply。")
         return 0
 
-    week = ea.week_of_run(run)
-    if week is None:
-        print(f"run {run!r} 归不了周——拒绝写入", file=sys.stderr)
-        return 2
-    f = ea.append_rows(root, week, rows)
+    written_files = []
+    for week in sorted(rows_by_week):
+        written_files.append(ea.append_rows(root, week, rows_by_week[week]))
     save_state(state_path, state)
-    print(f"\n已追加 {len(rows)} 行 → {f}")
+    for f in written_files:
+        print(f"\n已追加 → {f}")
     print(f"本机明细 {detail_written} 份 → {local_dir}")
     print(f"游标已更新 → {state_path}")
     return 0

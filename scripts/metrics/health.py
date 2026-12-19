@@ -2,7 +2,7 @@
 # metrics_health.py —— 指标闭环体检（新鲜度 / 越界 / 可解读性）
 #
 # 为什么需要（2026-09-10 审计实测）：
-#   `docs/guide/metrics.md` 的周批流程是「跑 metrics_snapshot → 人复核 → 写当期源文件 → build_timeline → verify_metrics」。
+#   `docs/guide/metrics.md` 的组期流程是「跑 metrics_snapshot → 人复核 → 写当期源文件 → build_timeline → verify_metrics」。
 #   实测按这个流程走一遍，**不会**被告知三类真问题：
 #     ① 结构指标（容量/条数）已 10 天没进快照：快照 `case_total 52` vs 现实 **158**；
 #        某格 `interrupt=85/30`（soft_cap 的 2.8 倍），而快照里那次还是 `36/30`；
@@ -12,8 +12,9 @@
 #   不判这三件事 —— 即"数据 → 判据 → 动作"这条腿上**没有检测器**，指标坏了只能靠人
 #   季度回顾时想起来。本脚本补这条腿：判据一律读 `metrics/gates.yaml`（数据，不写死）。
 #
-# 退出码：默认 0（报告即真相）；`--check` 时有越界/陈旧/不可解读 → 非零。
-#   **不进 CI**：安静的一周没有新快照是正常状态，硬门会假红；它服务于周批与季度回顾。
+# 退出码：默认 0（报告即真相）；`--check` 时只有越界（容量/反馈下限）或检测器自身未评估 → 非零；
+# 新鲜度与记录陈旧只作提醒，不参与退出码（知识整理节律由人按需决定）。
+#   **不进 CI**：较长时间没有新快照是正常状态，硬门会假红；它服务于知识整理与季度回顾。
 #
 # 用法：
 #   python3 scripts/metrics_health.py            # 人读体检
@@ -22,7 +23,6 @@
 
 import argparse
 import json
-import tempfile
 from dataclasses import dataclass, field as dc_field
 from datetime import date
 from pathlib import Path
@@ -266,11 +266,35 @@ def _select_latest(periods):
 
 
 
+def _field_readability_findings(view: dict) -> list:
+    """诊断侧指标的可解读性：现场读数最新一周有无反馈回报 / 未回报缺口。"""
+    weeks = (view or {}).get("weeks") or []
+    if not weeks:
+        return []
+    latest_metrics = weeks[-1]
+    feedback_counts = latest_metrics.get("feedback_capture") if isinstance(latest_metrics, dict) else None
+    feedback_total = (sum(int(v or 0) for v in feedback_counts.values()
+                          if isinstance(v, int) and not isinstance(v, bool))
+                     if isinstance(feedback_counts, dict) else 0)
+    hit_total = int(latest_metrics.get("tier2_hit") or 0)
+    unreported = int(latest_metrics.get("unreported_hits") or 0)
+    pending = int(latest_metrics.get("pending_hit_sessions") or 0)
+    if hit_total and feedback_total == 0 and pending == 0:
+        return [("warn", "现场读数",
+                 "最新现场读数有命中但没有任何反馈回报：误诊率不可解读（不是零误诊）",
+                 "回报 fix 结果后在部署上重跑 python3 scripts/metrics_field.py --apply", None)]
+    if unreported > 0:
+        gap = f"（其中挂账待回报 {pending} 个）" if pending else ""
+        return [("warn", "现场读数",
+                 f"有 {unreported} 个命中单未回报{gap}：误诊率只覆盖已回报部分",
+                 "回报 fix 结果后重跑上报；未回报单不进误诊率分母", None)]
+    return []
+
+
 def _compute_field(root: Path, field_gates: dict):
     """现场读数面：报告的新鲜度与解析缺口。只出 warn——中心不能强迫另一台机器跑命令。
 
-    没有登记表：部署集合来自报告本身，所以只能发现「已有报告、后来断了」，发现不了
-    「从没报过」。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
+    部署集合来自报告本身。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
     """
     from . import field as fr
 
@@ -316,6 +340,7 @@ def _compute_field(root: Path, field_gates: dict):
                          f"{len(overdue)} 台部署最近一份报告超过 {stale} 天",
                          "在这些部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
                          None))
+
     # 本机视角：用户配置或旧 .local 里有标识才出这条；只提示自己，不点名别人。
     from .entries import deployment as deployment_id
     local = deployment_id(root, create=False)
@@ -372,6 +397,7 @@ def _compute_field(root: Path, field_gates: dict):
                          f"{len(ref_leads)} 条 reference 有 fix_basis 归因",
                          "按词条复审；这是线索不是判决，不自动退役", None))
 
+    findings.extend(_field_readability_findings(view))
     state = {
         "enabled": bool(sources),
         "deployments": len(latest),
@@ -391,7 +417,7 @@ def _compute_field(root: Path, field_gates: dict):
         "execution_leads": len(exec_leads),
         "reference_leads": len(ref_leads),
     }
-    return findings, state
+    return findings, state, view
 
 
 def _render_no_data_findings(periods):
@@ -415,7 +441,7 @@ def _render_freshness_findings(last_live, last_struct, fresh):
         if age is None:
             findings.append(("warn", "数据新鲜度", f"{label}：recorded_at 不可解析（{doc.get('recorded_at')!r}）", None, None))
         elif limit is not None and age > limit:
-            findings.append(("fail", "数据新鲜度",
+            findings.append(("warn", "数据新鲜度",
                              f"{label}：最后 {doc.get('period')}（{doc.get('recorded_at')}，{age} 天前）超期 {limit} 天",
                              "跑 metrics_snapshot.py 组装本期 → 写源文件 → build_timeline.py",
                              f"{plain_label}已经 {age} 天没更新（惯例是每 {limit} 天一次）——"
@@ -567,7 +593,7 @@ def _render_capacity_findings(gates, capacity: _Capacity):
     return findings
 
 
-def _render_gate_findings(gates, last_live, root: Path):
+def _render_gate_findings(gates, last_live, root: Path, field_view=None):
     """渲染侧：逐条闸门的判定结果（记录层 / 反馈捕获 / 未实现的 dimension）。"""
     findings = []
     for g in gates:
@@ -595,7 +621,7 @@ def _render_gate_findings(gates, last_live, root: Path):
                                  f"记录里最新一次运行（{anchor}）归不了周——新鲜度判不了", None,
                                  "使用记录的时间戳认不出来，判断不了它是不是过期"))
             elif op_holds(op, age, val):
-                findings.append(("fail", "记录层",
+                findings.append(("warn", "记录层",
                                  f"使用记录最新一次运行在 {anchor}，距今 {age} 天 —— {g.get('meaning')}",
                                  g.get("action"),
                                  f"条目使用记录已经 {age} 天没更新——排序分数正在用越来越旧的现场表现"))
@@ -605,22 +631,32 @@ def _render_gate_findings(gates, last_live, root: Path):
                                  f"按记录算分 {meta.get('with_records')} 条、退回先验 "
                                  f"{meta.get('prior_only')} 条）", None, None))
         elif dim == "feedback_capture_total":
-            live_m = ((last_live or {}).get("metrics") or {})
-            fc = live_m.get("feedback_capture")
+            weeks = (field_view or {}).get("weeks") or []
+            latest = weeks[-1] if weeks else None
+            if not isinstance(latest, dict):
+                findings.append(("warn", "反馈", "现场读数还没有可评估的周数据（没有部署报告）",
+                                 g.get("action"),
+                                 "还没有部署上报现场读数，无法判断修复反馈是否被捕获"))
+                continue
+            fc = latest.get("feedback_capture")
+            hits_n = int(latest.get("tier2_hit") or 0)
             if not isinstance(fc, dict):
-                findings.append(("warn", "反馈", "最新 live 快照没有 feedback_capture 字段", g.get("action"),
-                                 "这次快照没记下修复反馈，无法判断命中是否有效"))
+                findings.append(("warn", "反馈", f"现场读数 {latest.get('week')} 没有 feedback_capture 字段",
+                                 g.get("action"),
+                                 "这份现场读数没记下修复反馈，无法判断命中是否有效"))
+                continue
+            total = sum(int(v or 0) for v in fc.values()
+                        if isinstance(v, int) and not isinstance(v, bool))
+            if hits_n > 0 and op_holds(op, total, val):
+                findings.append(("fail", "反馈",
+                                 f"现场读数 {latest.get('week')} 捕获反馈 {total} 条（命中 {hits_n}）—— {g.get('meaning')}",
+                                 g.get("action"),
+                                 f"{hits_n} 个命中单，但没有任何一条回报修复结果——"
+                                 f"所以「命中是否真的解决问题」「有没有误诊」现在都判断不了"))
             else:
-                total = sum(v for v in fc.values() if isinstance(v, int))
-                if op_holds(op, total, val):
-                    hits_n = live_m.get("tier2_hit")
-                    seen = f"{hits_n} 次命中" if isinstance(hits_n, int) and hits_n > 0 else "已有命中"
-                    findings.append(("fail", "反馈", f"最新 live 快照 {last_live.get('period')} 捕获反馈 {total} 条 —— {g.get('meaning')}",
-                                     g.get("action"),
-                                     f"{seen}，但没有任何一条回报修复结果——"
-                                     f"所以「命中是否真的解决问题」「有没有误诊」现在都判断不了"))
-                else:
-                    findings.append(("ok", "反馈", f"捕获反馈 {total} 条", None, None))
+                findings.append(("ok", "反馈",
+                                 f"现场读数 {latest.get('week')} 捕获反馈 {total} 条（命中 {hits_n}）",
+                                 None, None))
         else:
             findings.append(("warn", "越界", f"gates.yaml 里的 dimension '{dim}' 没有对应评估实现", None, None))
     return findings
@@ -900,7 +936,7 @@ def main():
     findings.extend(_render_freshness_findings(last_live, last_struct, inputs.fresh))
 
     # —— ②b 现场读数（各部署上报的覆盖率与新鲜度）——
-    field_findings, field_state = _compute_field(root, inputs.field)
+    field_findings, field_state, field_view = _compute_field(root, inputs.field)
     findings.extend(field_findings)
 
     # —— ③ 越界（判据来自 gates.yaml；容量用**当前现实**，不是快照里的旧值）——
@@ -913,7 +949,7 @@ def main():
     capacity = _compute_capacity(root, inputs.gates, structural, last_struct, s_notes)
     findings.extend(_render_capacity_findings(inputs.gates, capacity))
 
-    findings.extend(_render_gate_findings(inputs.gates, last_live, root))
+    findings.extend(_render_gate_findings(inputs.gates, last_live, root, field_view))
 
     # —— ④ 可解读性 ——
     live_m = ((last_live or {}).get("metrics") or {})
