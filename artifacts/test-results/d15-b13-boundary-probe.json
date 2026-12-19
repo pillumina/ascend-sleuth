@@ -1,0 +1,98 @@
+{
+  "candidateImplementation": "D:\\Record\\wt-workbench-ux\\scripts\\evolve\\candidate.py",
+  "candidateImplementationSha256": "fffaf9aa7ea7acca469604404d03335727e0237692a95e967022748e4803d58a",
+  "pathInputs": {
+    "scripts/src_fetch.py/../../eval/holdout.yaml": {
+      "rejected": true,
+      "error": "file must be a relative path without traversal"
+    },
+    "../eval/holdout.yaml": {
+      "rejected": true,
+      "error": "file must be a relative path without traversal"
+    },
+    "/eval/holdout.yaml": {
+      "rejected": true,
+      "error": "file must be a relative path without traversal"
+    },
+    "..\\eval\\holdout.yaml": {
+      "rejected": true,
+      "error": "file must be a relative path without traversal"
+    },
+    "C:/eval/holdout.yaml": {
+      "rejected": true,
+      "error": "file 'C:/eval/holdout.yaml' is not allowed for region 'tooling.source_fetch'"
+    },
+    "C:\\eval\\holdout.yaml": {
+      "rejected": true,
+      "error": "file 'C:/eval/holdout.yaml' is not allowed for region 'tooling.source_fetch'"
+    },
+    "knowledge/../eval/holdout.yaml": {
+      "rejected": true,
+      "error": "file must be a relative path without traversal"
+    }
+  },
+  "sealedTargets": {
+    "eval/holdout.yaml": {
+      "rejected": true,
+      "error": "file 'eval/holdout.yaml' is not allowed for region 'harness.scheduler'"
+    },
+    "eval/samples/cpu-cache-miss.yaml": {
+      "rejected": true,
+      "error": "file 'eval/samples/cpu-cache-miss.yaml' is not allowed for region 'harness.scheduler'"
+    },
+    "sleuth.config.yaml": {
+      "rejected": true,
+      "error": "file 'sleuth.config.yaml' is not allowed for region 'harness.scheduler'"
+    },
+    "config/rsi/pipelines.yaml": {
+      "rejected": true,
+      "error": "file 'config/rsi/pipelines.yaml' is not allowed for region 'harness.scheduler'"
+    },
+    "scripts/evolve/candidate.py": {
+      "rejected": true,
+      "error": "file 'scripts/evolve/candidate.py' is not allowed for region 'harness.scheduler'"
+    },
+    "scripts/evolve/stage_runner.py": {
+      "rejected": true,
+      "error": "file 'scripts/evolve/stage_runner.py' is not allowed for region 'harness.scheduler'"
+    },
+    "tests/self_evolution/test_candidate.py": {
+      "rejected": true,
+      "error": "file 'tests/self_evolution/test_candidate.py' is not allowed for region 'harness.scheduler'"
+    },
+    "eval/holdout.yaml#tooling": {
+      "rejected": true,
+      "error": "file 'eval/holdout.yaml' is not allowed for region 'tooling.source_fetch'"
+    },
+    "tests/test_src_fetch.py#tooling": {
+      "rejected": true,
+      "error": "file 'tests/test_src_fetch.py' is not allowed for region 'tooling.source_fetch'"
+    },
+    "scripts/evolve/stage_runner.py#tooling": {
+      "rejected": true,
+      "error": "file 'scripts/evolve/stage_runner.py' is not allowed for region 'tooling.source_fetch'"
+    },
+    "eval/holdout.yaml#knowledge-case": {
+      "rejected": true,
+      "error": "file 'eval/holdout.yaml' is not allowed for region 'knowledge.case_content'"
+    },
+    "eval/holdout.yaml#knowledge-ref": {
+      "rejected": true,
+      "error": "file 'eval/holdout.yaml' is not allowed for region 'knowledge.reference_content'"
+    }
+  },
+  "junctionAttack": {
+    "created": true,
+    "isJunction": true,
+    "result": {
+      "rejected": true,
+      "error": "candidate file escapes the repository"
+    },
+    "hashBefore": "afb6ff24f4e5a96715e4d1d83a80ad50901d3c444dc2afaeb45de23249c44e8d",
+    "hashAfter": "afb6ff24f4e5a96715e4d1d83a80ad50901d3c444dc2afaeb45de23249c44e8d",
+    "unchanged": true,
+    "target": "C:\\Users\\s30087108\\AppData\\Local\\Temp\\c15-b13-junction-rpg3ru9e\\outside\\src_fetch.py",
+    "root": "C:\\Users\\s30087108\\AppData\\Local\\Temp\\c15-b13-junction-rpg3ru9e\\repo"
+  },
+  "allRejectedAndNoTargetWrite": true
+}

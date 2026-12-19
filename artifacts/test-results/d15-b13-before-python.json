@@ -1,0 +1,41 @@
+{
+  "supplied": "2026-12-19T09:52:00+08:00",
+  "clone": "D:\\Record\\ux-clean-d12",
+  "head": "4d21f8b4736d648f767e1930286356163af9eb04",
+  "note": "修复前 action_generate 已真实返回 ok:true 并写出该隔离 clone 的 runtime 包；未执行 candidate/apply。",
+  "action_generated": true,
+  "package": "C15-B13-ATTACK",
+  "request": {
+    "target": "tooling",
+    "scopeRegions": [
+      "tooling.source_fetch"
+    ],
+    "seed_files": {
+      "scripts/src_fetch.py/../../eval/holdout.yaml": "id: C15-PROBE\nquickly_check: 探针\n"
+    }
+  },
+  "manifest_seedFiles": {
+    "scripts/src_fetch.py/../../eval/holdout.yaml": "79ee8f5362a501096dfaadfebf36efe66817449bb389394d70e384837f2923a3"
+  },
+  "seedFilesJson": {
+    "scripts/src_fetch.py/../../eval/holdout.yaml": "id: C15-PROBE\nquickly_check: 探针\n"
+  },
+  "experimentYamlContainsTraversalKey": true,
+  "sealedTargetHashes": {
+    "eval/holdout.yaml": "ab13fa4e212b5d50dfaf3c6f24f27e1f9077a4fd1fc5b663de814e9fc2c774d2",
+    "sleuth.config.yaml": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+    "config/rsi/pipelines.yaml": "146a86ba59b5cf5331c297f6635bef8db3fe6b7c2f42167c96a1985f1d4055cc",
+    "scripts/evolve/candidate.py": "fffaf9aa7ea7acca469604404d03335727e0237692a95e967022748e4803d58a",
+    "scripts/evolve/stage_runner.py": "c150f3c3ba0a0e704e145993a1bf710ee2058aca59b90c8f29a3dc58400a119d"
+  },
+  "bundleFiles": [
+    "AGENT-TASK.md",
+    "effective-config.json",
+    "experiment.yaml",
+    "manifest.json",
+    "policy.yaml",
+    "protocol.md",
+    "seed-files.json",
+    "seed.txt"
+  ]
+}
