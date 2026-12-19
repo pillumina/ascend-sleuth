@@ -1,4 +1,4 @@
-"""兼容入口：实现位于 metrics.health；保留本文件名供既有脚本与测试引用。"""
+"""兼容入口：沿用旧模块名导入 metrics.health 的实现。"""
 from metrics.health import *  # noqa: F401,F403
 from metrics.health import (  # noqa: F401
     _Capacity, _Inputs, _compute_audit, _compute_capacity_hits, _compute_field,

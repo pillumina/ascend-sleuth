@@ -1,7 +1,6 @@
-"""metrics.trace —— trace 文件的读取与知识索引映射（读取层）。
+"""trace 文件读取与知识索引映射。
 
-所有脚本读 traces/*.yaml 都走这里；解析失败的 trace 按调用方需要记入错误或告警，
-不静默丢单。
+解析失败的 trace 按调用方需要记入错误或告警，不静默丢单。
 """
 from __future__ import annotations
 

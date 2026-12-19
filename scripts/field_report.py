@@ -1,2 +1,2 @@
-"""兼容入口：实现位于 metrics.field；保留本文件名供既有脚本与测试引用。"""
+"""兼容入口：沿用旧模块名导入 metrics.field 的实现。"""
 from metrics.field import *  # noqa: F401,F403

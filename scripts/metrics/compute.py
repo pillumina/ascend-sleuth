@@ -1,6 +1,6 @@
-"""metrics.compute —— 纯计算：单会话指标、归因与逐会话切片（不依赖渲染与 CLI）。
+"""单会话指标、归因与逐会话切片计算（不依赖渲染与 CLI）。
 
-口径只在这里实现一次；trace_metrics.py 与 metrics_field.py 都调用它。
+统计规则只在这里实现一次；trace_metrics.py 与 metrics_field.py 共用。
 """
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
-"""metrics.schema —— 事件词表、字段白名单与指标契约的唯一定义处。
+"""事件词表、字段白名单与指标契约的唯一定义处。
 
-这些常量原先散在 trace_metrics.py 与 field_report.py 里；迁到此处后，脚本只引用这里，
-测试与文档校验对齐这一份。
+脚本、校验与文档只对齐本模块；调整词表或字段时在这里改一处。
 """
 from __future__ import annotations
 
