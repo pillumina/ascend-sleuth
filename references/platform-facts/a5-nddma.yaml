@@ -14,8 +14,9 @@ applies_to:
   platforms: [A5-950]
   categories: [performance]
 
+related_references: [a5-3510-arch-migration-deltas]
 status: active
-last_verified: 2026-08-28
+last_verified: 2026-12-19
 
 content:
   claim: "昇腾950 新增 NDDMA（N-dimensional Direct Memory Access）指令：支持对全局内存数据做最多 5 个维度的重排操作后存储至 Vector Core 的 Unified Buffer，可同时完成数据搬运与重排/转置；硬化地址生成逻辑加快地址生成，内置缓存最大限度降低冗余访存；自动发掘数据局部性，将多个数据元素粒度的读操作转换为 128 字节读操作。"

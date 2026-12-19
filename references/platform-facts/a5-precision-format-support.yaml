@@ -14,8 +14,9 @@ applies_to:
   platforms: [A5-950]
   categories: [precision]
 
+related_references: [a5-3510-arch-migration-deltas]
 status: active
-last_verified: 2026-08-28
+last_verified: 2026-12-19
 
 content:
   claim: "昇腾950 系列全面支持 TF32、FP16、BF16、FP8、MXFP8、HiF8、INT8 及 MXFP4 等多种精度格式，其中 MXFP4/MXFP8/HiF8 为原生新增的低精度格式（针对 Transformer 训练推理与 FlashAttention 等算子做了专项优化）。"

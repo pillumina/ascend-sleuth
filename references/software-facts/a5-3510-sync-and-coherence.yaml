@@ -11,7 +11,7 @@ sources:
 applies_to:
   platforms: [A5-950]
   categories: [interrupt, precision, performance]
-related_references: [a5-3510-hardware-constraints, a5-3510-arch-migration-deltas, crosscore-vs-mutex, op-internal-sync-and-reduction, pto-a5-cross-core-sync-pipe-pairing]
+related_references: [a5-3510-hardware-constraints, a5-3510-arch-migration-deltas, a5-3510-ub-bank-structure, crosscore-vs-mutex, op-internal-sync-and-reduction, pto-a5-cross-core-sync-pipe-pairing]
 status: active
 last_verified: 2026-12-19
 content:

@@ -14,8 +14,9 @@ applies_to:
   platforms: [A5-950]
   categories: [interrupt, performance]
 
+related_references: [a5-3510-arch-migration-deltas]
 status: active
-last_verified: 2026-08-28
+last_verified: 2026-12-19
 
 content:
   claim: "昇腾950 Memory 层次（表 4-2）：L1 Buffer 512KB/AI Core；L0A Buffer 64KB/AI Core；L0B Buffer 64KB/AI Core；L0C Buffer 256KB/AI Core；Unified Buffer（UB）512KB/AI Core；CPU L1 Cache 64KB/CPU Core；CPU L2 Cache 1MB/CPU Core；L3 Cache 4MB/CPU Cluster；L2 Cache 最高 128MB；高速片上内存 950PR 最高 128GB、950DT 最高 96/144GB。L2 主要服务 AIC/AIV 的 AI 计算，L3 主要服务 AI CPU 的通用计算。"

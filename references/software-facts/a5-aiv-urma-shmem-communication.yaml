@@ -8,6 +8,16 @@ sources:
     version: cann-learning-hub master（commit ca12abc5de83fb24f28d105c576f29c7823f1bcf，2026-12-19 抓取）：昇腾950 AIV直驱URMA的SHMEM跨PE通信实践
     fetched_at: 2026-12-19
     verification: cross-checked-source
+  - type: official-doc
+    url: https://gitcode.com/cann/cann-learning-hub/blob/master/blogs/operator/ascend950_aiv_urma_shmem_communication/images/symmetric_heap_address_mapping.png
+    version: cann-learning-hub master（commit ca12abc5de83）：图3 PGAS/SHMEM 对称内存地址模型（已读图）
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+  - type: official-doc
+    url: https://gitcode.com/cann/cann-learning-hub/blob/master/blogs/operator/ascend950_aiv_urma_shmem_communication/images/remote_write_and_signal_data_flow.png
+    version: cann-learning-hub master（commit ca12abc5de83）：图5 PE-major 布局与远端偏移推导（已读图）
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
 applies_to:
   platforms: [A5-950]
   frameworks: [shmem]
@@ -17,9 +27,9 @@ status: active
 last_verified: 2026-12-19
 content:
   claim: |-
-    **A5 上 AIV 直驱 UDMA/SHMEM 的通信模型**：传统路径是 Host 调通信 API、Device 只计算；UDMA 让 AIV 在 kernel 内直接提交 RMA/AMO，使通信成为算子数据面的一部分（「直驱」指 AIV 发起远端访问请求，不管理物理链路与通信域生命周期）。**分工**：控制面（Host）负责 SHMEM 初始化、对称内存分配、通信域建立、jetty/EID 映射、device state 下发；数据面（AIV）负责组织本地 src、传对称指针 + pe、提交 WQE、per-PE `udma_quiet`、signal/AMO 通知与后续消费。常用 Device API：`aclshmemx_udma_put_nbi(dst, src, buf, elem_size, pe)`、`get_nbi`、`put_signal_nbi(dst, src, elem_size, sig_addr, signal, pe)`、`quiet(pe)`（等待本端发往该 PE 的已提交 UDMA 操作完成，带 PE 参数，区别于通用 `aclshmem_quiet()`）、`atomic_add`。**地址模型不对称**：`src` 是本端任意本地 GM 指针（不要求落在对称对象上），`dst` 是本地的对称指针 + 目标 `pe`——RMA 接口按 `heap_base[pe] + offset` 定位远端同一对象，前提是所有 PE 同步调用 `aclshmem_malloc(size)` 分配相同大小（相邻 heap 等距）。**完成语义分三层**：`put_nbi`/`get_nbi` 返回只表示 WQE 已发起，不代表远端数据可见；`aclshmemx_udma_quiet(pe)` 表示本端发往该 pe 的已提交操作完成（只适合约束本端资源生命周期，**不是 team barrier**，不表示其他 PE 完成）；目标端可消费需靠 `put_signal_nbi` + `aclshmem_signal_wait_until`、AMO counter（多源写同一目标时表达到达计数）或 team barrier。同步原则：tile 内用 PE 级完成语义，阶段切换用 team barrier，只有所有 PE 都要进入下一阶段才用全局 barrier。**适用形态**：连续、可聚合、目标端可推导（按 PE 聚成连续段、地址由对称对象+固定偏移推导、完成条件可用 per-PE quiet/signal/AMO 表达）；数据粒度过小、远端通信段不规则或完成条件只能靠全局 barrier 时，应先做 AIV 数据重排/layout 约束/阶段拆分。
+    **A5 上 AIV 直驱 UDMA/SHMEM 的通信模型**：传统路径是 Host 调通信 API、Device 只计算；UDMA 让 AIV 在 kernel 内直接提交 RMA/AMO，使通信成为算子数据面的一部分（「直驱」指 AIV 发起远端访问请求，不管理物理链路与通信域生命周期）。**分工**：控制面（Host）负责 SHMEM 初始化、对称内存分配、通信域建立、jetty/EID 映射、device state 下发；数据面（AIV）负责组织本地 src、传对称指针 + pe、提交 WQE、per-PE `udma_quiet`、signal/AMO 通知与后续消费。常用 Device API：`aclshmemx_udma_put_nbi(dst, src, buf, elem_size, pe)`、`get_nbi`、`put_signal_nbi(dst, src, elem_size, sig_addr, signal, pe)`、`quiet(pe)`（等待本端发往该 PE 的已提交 UDMA 操作完成，带 PE 参数，区别于通用 `aclshmem_quiet()`）、`atomic_add`。**地址模型不对称**：`src` 是本端任意本地 GM 指针（不要求落在对称对象上），`dst` 是本地的对称指针 + 目标 `pe`——RMA 接口按 `heap_base[pe] + offset` 定位远端同一对象，前提是所有 PE 同步调用 `aclshmem_malloc(size)` 分配相同大小（相邻 heap 等距）。**通信段布局（图3/图5）**：PE-major 布局把 PE 维度放在最外层，使每个目标 PE 的通信段连续（`src = src_base + dst_pe * pe_stride`、`dst = remote_dst_base + my_pe * pe_stride`）；SHMEM 保证各 PE 上对称对象偏移一致（远端地址 = remote `dst_symm` base + `src_pe * pe_stride`）。**完成语义分三层**：`put_nbi`/`get_nbi` 返回只表示 WQE 已发起，不代表远端数据可见；`aclshmemx_udma_quiet(pe)` 表示本端发往该 pe 的已提交操作完成（只适合约束本端资源生命周期，**不是 team barrier**，不表示其他 PE 完成）；目标端可消费需靠 `put_signal_nbi` + `aclshmem_signal_wait_until`、AMO counter（多源写同一目标时表达到达计数）或 team barrier。同步原则：tile 内用 PE 级完成语义，阶段切换用 team barrier，只有所有 PE 都要进入下一阶段才用全局 barrier。**适用形态**：连续、可聚合、目标端可推导（按 PE 聚成连续段、地址由对称对象+固定偏移推导、完成条件可用 per-PE quiet/signal/AMO 表达）；数据粒度过小、远端通信段不规则或完成条件只能靠全局 barrier 时，应先做 AIV 数据重排/layout 约束/阶段拆分。
   evidence: |-
-    ascend950_aiv_urma_shmem_communication.md 第 105-123 行（UDMA 为 Device 侧数据面接口；常用 Device API 列表；『nbi = non-blocking immediate：接口调用后立即返回，不等待远端完成；后续完成语义需要通过 quiet、signal或AMO counter 显式表达』）；第 168-178 行（AIV 本地 src 任意本地指针即可；dst 传入本地对称指针 + pe，按 heap_base[pe] + offset 定位；『put_nbi 返回表示请求已经发起，不表示远端写入已经完成』）；第 182-188 行（控制面 Host：初始化、对称内存、通信域、jetty/EID 映射、device state；数据面 AIV：本地 src、对称指针+pe、WQE 提交、per-PE udma_quiet、signal/AMO）；第 226/237 行（『put_nbi 的两个地址参数语义不对称——src 是本端任意本地指针，dst 必须是对称内存上的指针』；『本地的对称指针 + pe』）；第 81-101 行（所有 PE 同步 aclshmem_malloc 相同大小，heap_base[pe] + offset，相邻 heap 等距）；完成语义三层次表与同步原则（第 288-304 行附近，含 quiet(pe) 不是 team barrier、signal/AMO/barrier 的适用）。
+    ascend950_aiv_urma_shmem_communication.md 第 105-123 行（UDMA 为 Device 侧数据面接口；常用 Device API 列表；『nbi = non-blocking immediate：接口调用后立即返回，不等待远端完成；后续完成语义需要通过 quiet、signal或AMO counter 显式表达』）；第 168-178 行（AIV 本地 src 任意本地指针即可；dst 传入本地对称指针 + pe，按 heap_base[pe] + offset 定位；『put_nbi 返回表示请求已经发起，不表示远端写入已经完成』）；第 182-188 行（控制面 Host：初始化、对称内存、通信域、jetty/EID 映射、device state；数据面 AIV：本地 src、对称指针+pe、WQE 提交、per-PE udma_quiet、signal/AMO）；第 226/237 行（『put_nbi 的两个地址参数语义不对称——src 是本端任意本地指针，dst 必须是对称内存上的指针』；『本地的对称指针 + pe』）；第 81-101 行（所有 PE 同步 aclshmem_malloc 相同大小，heap_base[pe] + offset，相邻 heap 等距）；完成语义三层次表与同步原则（第 288-304 行附近，含 quiet(pe) 不是 team barrier、signal/AMO/barrier 的适用）；图3 已读图：『远端地址 = remote dst_symm base + src_pe * pe_stride；SHMEM 保证各 PE 上对称对象偏移一致』；图5 已读图：『PE-major 将 PE 维度放在最外层，使每个目标 PE 的通信段连续，UDMA 可按目标 PE 提交 put』及公式 `src = src_base + dst_pe * pe_stride`、`dst = remote_dst_base + my_pe * pe_stride`。
   pitfalls:
     - "`aclshmemx_udma_quiet(pe)` 只等本端发往该 PE 的已提交操作完成，把它当 team barrier 会漏掉其他 PE 的进度"
     - "各 PE 分配的对称内存大小不一致会破坏 `heap_base[pe] + offset` 的等距关系，导致地址公式失效"
