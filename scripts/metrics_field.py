@@ -30,9 +30,9 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import entry_activity as ea  # noqa: E402
-import field_report as fr  # noqa: E402
-import trace_metrics as tm  # noqa: E402
+from metrics import entries as ea  # noqa: E402
+from metrics import field as fr  # noqa: E402
+from metrics import compute as tm  # noqa: E402
 from _cli import main_entry  # noqa: E402
 from _fs import atomic_write_text  # noqa: E402
 from exec_log_path import main_checkout  # noqa: E402

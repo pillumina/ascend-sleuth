@@ -22,7 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import entry_activity as ea  # noqa: E402
+from metrics import entries as ea  # noqa: E402
 import trace_entry_activity as tea  # noqa: E402
 
 TRACE = {

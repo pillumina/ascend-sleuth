@@ -21,10 +21,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import entry_activity as ea  # noqa: E402
+from metrics import entries as ea  # noqa: E402
 import trace_metrics as tm  # noqa: E402
-import field_report as fr  # noqa: E402
-import metrics_health as mh  # noqa: E402
+from metrics import field as fr  # noqa: E402
+from metrics import health as mh  # noqa: E402
 
 INDEX = """namespaces:
   inference/vllm-ascend:

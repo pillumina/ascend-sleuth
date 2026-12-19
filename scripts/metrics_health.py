@@ -1,12 +1,6 @@
-"""兼容入口：沿用旧模块名导入 metrics.health 的实现。"""
-from metrics.health import *  # noqa: F401,F403
-from metrics.health import (  # noqa: F401
-    _Capacity, _Inputs, _compute_audit, _compute_capacity_hits, _compute_field,
-    _compute_prev_cells, _line_tok, _load_inputs, _render_capacity_findings,
-    _render_freshness_findings, _render_readability_findings, _render_text,
-    _select_latest, main,
-)
+"""指标闭环体检的命令行入口；实现在 metrics.health。"""
 from _cli import main_entry
+from metrics.health import main
 
 if __name__ == "__main__":
     raise SystemExit(main_entry(main))

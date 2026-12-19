@@ -357,7 +357,7 @@ def entry_sections(root: Path, deployment: str, attribution: dict = None, proble
     数据源是**源行**，不是生成物：生成物可能旧，读旧版本不会报错，只会少算条目。
     聚合调用 `entry_activity` 的同一套计数键，本机排行与中心复审因此同源。
     """
-    import entry_activity as ea
+    from . import entries as ea
 
     rows, read_problems = ea.read_source(root)
     if problems is not None:

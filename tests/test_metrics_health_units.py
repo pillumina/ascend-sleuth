@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import metrics_health as MH  # noqa: E402
+from metrics import health as MH  # noqa: E402
 
 GATES = [
     {"id": "cell_read_soft_tok", "dimension": "capacity_cell_read_tok",

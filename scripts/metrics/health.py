@@ -85,7 +85,7 @@ def op_holds(op: str, value, threshold) -> bool:
 
 def ea_generated_rel() -> str:
     """记录生成物的目录（人话输出里点明读的是哪一份）。"""
-    import entry_activity as _ea
+    from . import entries as _ea
     return str(_ea.GENERATED_DIR_REL)
 
 
@@ -272,7 +272,7 @@ def _compute_field(root: Path, field_gates: dict):
     没有登记表：部署集合来自报告本身，所以只能发现「已有报告、后来断了」，发现不了
     「从没报过」。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
     """
-    import field_report as fr
+    from . import field as fr
 
     sources, source_errors = fr.load_sources(root)
     findings = []
@@ -317,7 +317,7 @@ def _compute_field(root: Path, field_gates: dict):
                          "在这些部署上跑 python3 scripts/metrics_field.py --apply，把报告随 PR 交上来",
                          None))
     # 本机视角：用户配置或旧 .local 里有标识才出这条；只提示自己，不点名别人。
-    from entry_activity import deployment as deployment_id
+    from .entries import deployment as deployment_id
     local = deployment_id(root, create=False)
     if local:
         stamp = latest.get(local)

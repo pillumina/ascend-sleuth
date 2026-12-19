@@ -45,7 +45,7 @@ import yaml
 
 from _stdio import write_text_lf
 from exec_log_path import resolve_rel, resolve_traces
-import entry_activity as ea
+from metrics import entries as ea
 from _cli import main_entry
 
 TRACES_DIR = Path("traces")   # 相对名；实际取哪一份由 resolve_traces() 决定（主检出共享侧）

@@ -62,6 +62,6 @@
 
 - 中心趋势从一条变成两条：中央事实（`timeline.yaml`）与现场读数（`field.yaml`）。报告里引用哪个数要说清楚。
 - 部署迁移到新机器就是新的部署标识，旧机器的历史留在旧标识下；交接时两台各用各的标识，计数不合并。
-- 字段白名单与用户配置路径需要人维护。白名单变化要同时改 `scripts/field_report.py`、`docs/mechanism/diagnosis-observability.md`、`docs/guide/metrics.md` 与本篇。
+- 字段白名单与用户配置路径需要人维护。白名单变化要同时改 `scripts/metrics/field.py`、`docs/mechanism/diagnosis-observability.md`、`docs/guide/metrics.md` 与本篇。
 - 体检只报 warn 意味着它不会挡 merge；中心侧真正能挡的是 `build_field.py --check`（源形状、生成物一致）与生成物守卫。
 - 现场读数只覆盖诊断侧比率。条目排序分数仍只由本机记录决定，这是有意保留的边界：分数服务于本机检索，不需要跨部署可比。

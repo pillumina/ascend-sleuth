@@ -2025,7 +2025,7 @@ print(json.dumps(n))
 import sys, subprocess, json, io, contextlib
 sys.path.insert(0, 'scripts')
 ${patchCode}
-import metrics_health as MH
+from metrics import health as MH
 buf = io.StringIO()
 sys.argv = ['metrics_health.py', '--json']
 with contextlib.redirect_stdout(buf):
