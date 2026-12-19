@@ -3732,28 +3732,49 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function configBackupTime(name) {
+      const match = String(name || '').match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{6})-/)
+      if (!match) return String(name || '')
+      return match[1] + '-' + match[2] + '-' + match[3] + ' ' + match[4] + ':' + match[5]
+        + ':' + match[6] + '.' + match[7]
+    }
+
     function ConfigPanel(props) {
       const boot = props.boot || {}
       const [document, setDocument] = React.useState(null)
       const [text, setText] = React.useState('')
       const [meta, setMeta] = React.useState(null)
       const [format, setFormat] = React.useState('form')
+      const [formDirty, setFormDirty] = React.useState(false)
       const [result, setResult] = React.useState(null)
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState('')
+      const [backups, setBackups] = React.useState([])
+      const [backupInfo, setBackupInfo] = React.useState({ currentSha: '', total: 0 })
+      const [confirmRestore, setConfirmRestore] = React.useState('')
+
+      function loadBackups() {
+        return props.prep('config-backups', { kind: 'global' }).then(function (data) {
+          if (!data || data.ok === false) return
+          setBackups(Array.isArray(data.backups) ? data.backups : [])
+          setBackupInfo({ currentSha: data.currentSha || '', total: Number(data.total) || 0 })
+        }).catch(function () { /* 备份列表读不出不挡住配置读取；保存和恢复仍由后端校验。 */ })
+      }
 
       function load() {
         setBusy('load')
         setError('')
         setResult(null)
-        const payload = { kind: 'global' }
-        props.prep('read', payload).then(function (data) {
+        setConfirmRestore('')
+        props.prep('read', { kind: 'global' }).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '读取失败'))
           setDocument(data.document || null)
           setText(data.text || '')
           setMeta(data)
           setFormat('form')
+          setFormDirty(false)
+          loadBackups()
         }).catch(function (failure) { setError(String(failure.message || failure)) })
           .finally(function () { setBusy('') })
       }
@@ -3764,6 +3785,7 @@ window.__ModuleLoader__.load({
         setBusy('save')
         setError('')
         setResult(null)
+        setConfirmRestore('')
         const payload = { kind: 'global', expectedSha: meta && meta.sha256 }
         if (format === 'form') payload.document = document
         else payload.text = text
@@ -3776,6 +3798,8 @@ window.__ModuleLoader__.load({
           setResult(data)
           setNotice('已保存：' + (data.saved || '') + (data.backup ? '；备份：' + data.backup : ''))
           setMeta(Object.assign({}, meta, { sha256: data.sha256 }))
+          setFormDirty(false)
+          loadBackups()
           if (format === 'form') {
             // 保存后重读，原文模式与表单看到的是同一份磁盘内容。
             props.prep('read', { kind: 'global' })
@@ -3784,6 +3808,7 @@ window.__ModuleLoader__.load({
                 setText(next.text || '')
                 setDocument(next.document || null)
                 setMeta(next)
+                setFormDirty(false)
               }).catch(function () {})
           } else {
             setText(text)
@@ -3796,13 +3821,14 @@ window.__ModuleLoader__.load({
         setBusy('validate')
         setError('')
         setResult(null)
+        setConfirmRestore('')
         const payload = { kind: 'global' }
         if (format === 'form') payload.document = document
         else payload.text = text
         props.prep('validate', payload).then(function (data) {
           setResult(data)
           if (!data || data.ok === false) setError(errorText(data, '校验失败'))
-          else setNotice('校验通过。')
+          else setNotice('校验通过。' + (format === 'text' ? '原文模式保存会保留当前注释。' : '照此保存会重排 YAML，不保留原注释。'))
         }).catch(function (failure) { setError(String(failure.message || failure)) })
           .finally(function () { setBusy('') })
       }
@@ -3810,10 +3836,80 @@ window.__ModuleLoader__.load({
       function parseText() {
         setBusy('parse')
         setError('')
+        setResult(null)
+        setConfirmRestore('')
         props.prep('config-render', { text: text }).then(function (data) {
           if (!data || data.ok === false) throw new Error(errorText(data, '解析失败'))
           setDocument(data.document)
-          setNotice('已按原文解析；下一步保存会重排 YAML，注释不保留。')
+          setFormDirty(false)
+          setNotice('已按原文解析为字段，仍停留在原文模式。保存原文会保留注释；返回字段表单后再保存会重排 YAML，不保留原注释。')
+        }).catch(function (failure) { setError(String(failure.message || failure)) })
+          .finally(function () { setBusy('') })
+      }
+
+      function switchFormat() {
+        if (busy) return
+        setError('')
+        setResult(null)
+        setConfirmRestore('')
+        if (format === 'form') {
+          if (!formDirty) {
+            setFormat('text')
+            setNotice('已切到原文模式：这里仍是打开或保存时的原文，保存原文会保留其中的注释。')
+            return
+          }
+          setBusy('switch')
+          props.prep('config-render', { document: document }).then(function (data) {
+            if (!data || data.ok === false) throw new Error(errorText(data, '无法把当前表单转成原文'))
+            setText(data.text || '')
+            setDocument(data.document || document)
+            setFormat('text')
+            setFormDirty(false)
+            setNotice('已把表单当前的编辑转成原文（不含原有注释）。保存原文会保留你在原文里写的注释；返回字段表单后保存会重排 YAML。')
+          }).catch(function (failure) { setError(String(failure.message || failure)) })
+            .finally(function () { setBusy('') })
+          return
+        }
+        setBusy('switch')
+        props.prep('config-render', { text: text }).then(function (data) {
+          if (!data || data.ok === false) throw new Error(errorText(data, '原文里有 YAML 错误，先在原文里修正后再返回表单'))
+          setDocument(data.document)
+          setFormat('form')
+          setFormDirty(false)
+          setNotice('已按原文解析为字段，尚未保存。离开前请点「保存全局配置」；在表单保存会重排 YAML，不保留原文里的注释。')
+        }).catch(function (failure) { setError(String(failure.message || failure)) })
+          .finally(function () { setBusy('') })
+      }
+
+      function restoreBackup(item) {
+        if (busy || !item) return
+        setBusy('restore')
+        setError('')
+        setResult(null)
+        setNotice('')
+        props.prep('config-restore', {
+          kind: 'global', name: item.name, backupSha: item.sha256, expectedSha: meta && meta.sha256,
+        }).then(function (data) {
+          if (!data || data.ok === false) {
+            setResult(data || null)
+            setError(errorText(data, '恢复备份失败'))
+            return
+          }
+          setResult(data)
+          setConfirmRestore('')
+          setNotice('已恢复备份 ' + configBackupTime(item.name) + '；恢复前的当前配置另存为：'
+            + (data.backup || '（无旧内容）') + '，需要时可再恢复。')
+          setMeta(Object.assign({}, meta, { sha256: data.sha256 }))
+          return props.prep('read', { kind: 'global' }).then(function (next) {
+            if (!next || next.ok === false) return
+            setText(next.text || '')
+            setDocument(next.document || null)
+            setMeta(next)
+            setFormDirty(false)
+            loadBackups()
+          }).catch(function (failure) {
+            setError('备份已恢复，但重新读取配置失败：' + String(failure.message || failure))
+          })
         }).catch(function (failure) { setError(String(failure.message || failure)) })
           .finally(function () { setBusy('') })
       }
@@ -3827,7 +3923,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'rsi-row' },
             h('span', { className: 'rsi-meta' }, meta ? meta.path : '未读取'),
             h('span', { className: 'rsi-meta' }, meta && meta.sha256 ? 'sha ' + shortId(meta.sha256, 12) : ''),
-            h('button', { className: 'rsi-btn', type: 'button', onClick: function () { setFormat(format === 'form' ? 'text' : 'form') } },
+            h('button', { className: 'rsi-btn', type: 'button', onClick: switchFormat, disabled: Boolean(busy) },
               format === 'form' ? '按原文编辑' : '返回字段表单')),
           busy === 'load' ? h('p', { className: 'rsi-loading' }, '正在读取配置…') : null,
           error ? h(ErrorBox, { message: error }) : null,
@@ -3835,23 +3931,59 @@ window.__ModuleLoader__.load({
           document && format === 'form'
             ? h('div', null, h(ConfigFields, {
               node: document, path: [], defaults: defaults, root: document, loops: boot.loops,
-              onChange: function (next) { setDocument(next) },
+              onChange: function (next) {
+                setDocument(next)
+                setFormDirty(true)
+                setNotice('')
+                setResult(null)
+                setConfirmRestore('')
+              },
             }))
             : format === 'text'
               ? h('textarea', {
                 className: 'rsi-textarea', style: { minHeight: '260px' },
-                value: text, onChange: function (event) { setText(event.target.value) },
+                value: text, onChange: function (event) {
+                  setText(event.target.value)
+                  setNotice('')
+                  setResult(null)
+                  setConfirmRestore('')
+                },
               })
               : h(Empty, { text: '配置读不出或不是 YAML 对象；切到原文模式修正。' }),
           h('div', { className: 'rsi-row', style: { marginTop: '10px' } },
-            format === 'text' ? h('button', { className: 'rsi-btn', type: 'button', onClick: parseText, disabled: busy === 'parse' }, '解析原文') : null,
+            format === 'text' ? h('button', { className: 'rsi-btn', type: 'button', onClick: parseText, disabled: Boolean(busy) }, '解析原文') : null,
             h('button', { className: 'rsi-btn', type: 'button', onClick: validate, disabled: Boolean(busy) }, '校验'),
             h('button', { className: 'rsi-btn rsi-primary', type: 'button', onClick: save, disabled: Boolean(busy) }, '保存全局配置')),
-          format === 'form' ? h('p', { className: 'rsi-hint' }, '表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。') : null,
+          format === 'form'
+            ? h('p', { className: 'rsi-hint' }, '保存前请确认：表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。')
+            : h('p', { className: 'rsi-hint' }, '保存前请确认：原文模式保存会按当前文本写入并保留其中的注释；返回字段表单后保存会重排 YAML，不保留原注释。'),
           result && result.warnings && result.warnings.length
             ? h('ul', { className: 'rsi-list' }, result.warnings.map(function (item, index) {
               return h('li', { key: index }, String(item))
-            })) : null))
+            })) : null,
+          h('details', { className: 'rsi-fold', style: { marginTop: '12px' } },
+            h('summary', null, '配置备份（' + String(backupInfo.total || backups.length) + '）'),
+            !backups.length
+              ? h('p', { className: 'rsi-hint' }, '还没有可恢复的备份。首次保存前，系统会把当时的全局配置留在 .s2-replay/evolve/workspace/backups；之后每次保存或恢复前也会另存一份。')
+              : h('div', null,
+                h('p', { className: 'rsi-hint' }, '备份来自以前的保存；恢复会用所选旧内容覆盖当前全局配置，因此只影响之后新建的实验。恢复前会先把当前内容另存一份，可再恢复回来。'),
+                h('ul', { className: 'rsi-list' }, backups.map(function (item) {
+                  const label = configBackupTime(item.name)
+                  return h('li', { key: item.name },
+                    h('span', null, label + ' · sha ' + shortId(item.sha256, 12) + ' · ' + String(item.bytes || 0) + ' 字节 '),
+                    confirmRestore === item.name
+                      ? h('span', null,
+                        h('span', { className: 'rsi-hint' }, '确认用这份备份覆盖当前全局配置？'),
+                        h('button', { className: 'rsi-btn rsi-primary', type: 'button', disabled: Boolean(busy), onClick: function () { restoreBackup(item) } }, '确认恢复这份备份'),
+                        h('button', { className: 'rsi-btn', type: 'button', disabled: Boolean(busy), onClick: function () { setConfirmRestore('') } }, '取消恢复'))
+                      : h('button', { className: 'rsi-btn', type: 'button', disabled: Boolean(busy), onClick: function () { setConfirmRestore(item.name); setError(''); setResult(null); setNotice('') } },
+                        '恢复此备份（' + label.slice(5, 16) + '）'))
+                })),
+                backupInfo.total > backups.length
+                  ? h('p', { className: 'rsi-hint' }, '只显示最近 ' + String(backups.length) + ' 份，共 ' + String(backupInfo.total) + ' 份。')
+                  : null)
+          )
+        ))
     }
 
     // ---- 归因分析 --------------------------------------------------------------

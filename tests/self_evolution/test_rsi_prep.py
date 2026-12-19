@@ -171,6 +171,111 @@ class PrepTest(unittest.TestCase):
             "kind": "global", "text": text, "expectedSha": first["sha256"]})
         self.assertTrue(second["ok"], second)
 
+    def test_config_backups_restore_conflict_and_rebackup(self):
+        path = self.root / "sleuth.config.yaml"
+        current = prep.action_read(self.root, self.base, {"kind": "global"})
+        self.assertEqual(prep.action_config_backups(self.root, self.base, {"kind": "global"})["backups"], [])
+        v2 = current["text"] + "\n# prep 第二版\n"
+        first = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": v2, "expectedSha": current["sha256"]})
+        self.assertTrue(first["ok"], first)
+        v3 = v2 + "# prep 第三版\n"
+        second = prep.action_save(self.root, self.base, {
+            "kind": "global", "text": v3, "expectedSha": first["sha256"]})
+        self.assertTrue(second["ok"], second)
+        self.assertEqual(path.read_text(encoding="utf-8"), v3)
+
+        listing = prep.action_config_backups(self.root, self.base, {"kind": "global"})
+        self.assertTrue(listing["ok"])
+        self.assertEqual(listing["total"], 2)
+        self.assertEqual(listing["currentSha"], second["sha256"])
+        latest, oldest = listing["backups"]
+        self.assertEqual(latest["sha256"], first["sha256"])
+        self.assertEqual(oldest["sha256"], current["sha256"])
+        self.assertEqual(latest["bytes"], len(v2.encode("utf-8")))
+        self.assertTrue(latest["path"].endswith("/" + latest["name"])
+                        or latest["path"].endswith("\\" + latest["name"]))
+
+        stale = prep.action_config_restore(self.root, self.base, {
+            "kind": "global", "name": latest["name"], "backupSha": latest["sha256"],
+            "expectedSha": current["sha256"]})
+        self.assertFalse(stale["ok"])
+        self.assertTrue(stale["conflict"])
+        self.assertEqual(path.read_text(encoding="utf-8"), v3)
+        self.assertEqual(len(prep.action_config_backups(self.root, self.base, {"kind": "global"})["backups"]), 2)
+        changed_backup = prep.action_config_restore(self.root, self.base, {
+            "kind": "global", "name": latest["name"], "backupSha": "not-the-backup",
+            "expectedSha": second["sha256"]})
+        self.assertFalse(changed_backup["ok"])
+        self.assertTrue(changed_backup["conflict"])
+        self.assertEqual(path.read_text(encoding="utf-8"), v3)
+
+        restored = prep.action_config_restore(self.root, self.base, {
+            "kind": "global", "name": latest["name"], "backupSha": latest["sha256"],
+            "expectedSha": second["sha256"]})
+        self.assertTrue(restored["ok"], restored)
+        self.assertEqual(restored["restored"], latest["name"])
+        self.assertEqual(restored["sha256"], first["sha256"])
+        self.assertTrue(restored["backup"])
+        self.assertEqual(path.read_text(encoding="utf-8"), v2)
+        after = prep.action_config_backups(self.root, self.base, {"kind": "global"})
+        self.assertEqual(after["total"], 3)
+        safety = next(row for row in after["backups"] if row["path"] == restored["backup"])
+        self.assertEqual(safety["sha256"], second["sha256"])
+
+        back_to_v3 = prep.action_config_restore(self.root, self.base, {
+            "kind": "global", "name": safety["name"], "backupSha": safety["sha256"],
+            "expectedSha": restored["sha256"]})
+        self.assertTrue(back_to_v3["ok"], back_to_v3)
+        self.assertEqual(path.read_text(encoding="utf-8"), v3)
+        self.assertEqual(prep.action_config_backups(self.root, self.base, {"kind": "global"})["total"], 4)
+
+    def test_config_restore_rejects_unknown_invalid_or_foreign_backups(self):
+        path = self.root / "sleuth.config.yaml"
+        original = path.read_text(encoding="utf-8")
+        current = prep.action_read(self.root, self.base, {"kind": "global"})
+        backups = self.base / "workspace" / "backups"
+        backups.mkdir(parents=True, exist_ok=True)
+        invalid_name = "20260101T000000000000-sleuth.config.yaml"
+        (backups / invalid_name).write_text("schema: [\n", encoding="utf-8")
+        bad = prep.action_config_restore(self.root, self.base, {
+            "kind": "global", "name": invalid_name, "expectedSha": current["sha256"]})
+        self.assertFalse(bad["ok"])
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+        self.assertEqual(len(list(backups.iterdir())), 1, "无效备份不应先写恢复前备份")
+        for name in ["../sleuth.config.yaml", "nested/20260101T000000000000-sleuth.config.yaml",
+                     "20260101T000000000000-other.yaml", "20260101T000000000000-sleuth.config.yaml/"]:
+            with self.assertRaises(prep.PrepError) as raised:
+                prep.action_config_restore(self.root, self.base, {
+                    "kind": "global", "name": name, "expectedSha": current["sha256"]})
+            self.assertEqual(raised.exception.code, "E_ARGS")
+        with self.assertRaises(prep.PrepError) as missing:
+            prep.action_config_restore(self.root, self.base, {
+                "kind": "global", "name": "20260101T000000000001-sleuth.config.yaml",
+                "expectedSha": current["sha256"]})
+        self.assertEqual(missing.exception.code, "E_BACKUP_NOT_FOUND")
+        with self.assertRaises(prep.PrepError) as wrong_kind:
+            prep.action_config_backups(self.root, self.base, {"kind": "seed"})
+        self.assertEqual(wrong_kind.exception.code, "E_ARGS")
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_recipe_backups_only_list_that_recipe(self):
+        saved = prep.action_save(self.root, self.base, {
+            "kind": "recipe", "id": "gepa-default",
+            "text": prep.action_read(self.root, self.base, {"kind": "recipe", "id": "gepa-default"})["text"],
+            "expectedSha": prep.action_read(self.root, self.base, {"kind": "recipe", "id": "gepa-default"})["sha256"]})
+        self.assertTrue(saved["ok"], saved)
+        global_config = prep.action_read(self.root, self.base, {"kind": "global"})
+        prep.action_save(self.root, self.base, {
+            "kind": "global", "text": global_config["text"] + "\n# 全局备份\n",
+            "expectedSha": global_config["sha256"]})
+        recipe_rows = prep.action_config_backups(self.root, self.base, {"kind": "recipe", "id": "gepa-default"})["backups"]
+        global_rows = prep.action_config_backups(self.root, self.base, {"kind": "global"})["backups"]
+        self.assertEqual(len(recipe_rows), 1)
+        self.assertTrue(recipe_rows[0]["name"].endswith("-gepa-default.yaml"))
+        self.assertEqual(len(global_rows), 1)
+        self.assertTrue(global_rows[0]["name"].endswith("-sleuth.config.yaml"))
+
     def test_recipe_validate_save_and_backup(self):
         current = prep.action_read(self.root, self.base,
                                    {"kind": "recipe", "id": "gepa-default"})

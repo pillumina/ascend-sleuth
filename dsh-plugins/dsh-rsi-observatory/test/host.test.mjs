@@ -126,6 +126,8 @@ test('注册一条 prefix 路由并返回卸载函数', () => {
   assert.ok(__test.PREP_ACTIONS.has('validation-packages'))
   assert.ok(__test.PREP_ACTIONS.has('mount'))
   assert.ok(__test.PREP_ACTIONS.has('explore-state'))
+  assert.ok(__test.PREP_ACTIONS.has('config-backups'))
+  assert.ok(__test.PREP_ACTIONS.has('config-restore'))
 })
 
 test('rsi-list 返回 server-response 信封与 fixture 数据', async () => {

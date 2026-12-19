@@ -32,7 +32,7 @@ const PREP_ACTIONS = new Set([
   'proposal-refs', 'proposal-refresh-main', 'proposal-pr-defaults', 'proposal-pr-preview', 'proposal-pr-create',
   'proposal-batch-preview', 'proposal-batch-validate', 'proposal-batch-prepare', 'proposal-batch-create',
   'validation-package', 'validation-packages', 'validation-package-load',
-  'config-render',
+  'config-render', 'config-backups', 'config-restore',
   'scenario-files',
   'attribution-prepare',
   'bootstrap', 'read', 'validate', 'save', 'seed-files', 'seed-slice',
@@ -47,7 +47,7 @@ const DEFAULT_CACHE_TTL_MS = 30000
 const READ_PREP_ACTIONS = new Set([
   'bootstrap', 'preps', 'validation-packages', 'validation-package-load', 'prep-load',
   'traces', 'attributions', 'proposal-tasks', 'proposal-refs',
-  'effective', 'seed-files', 'read', 'config-render', 'validate',
+  'effective', 'seed-files', 'read', 'config-render', 'config-backups', 'validate',
   'materials', 'protocol', 'scenario-files', 'runs', 'run-monitor',
   'candidate-read', 'proposal-candidate', 'proposal-compare', 'validation-read',
   'judge-preview',

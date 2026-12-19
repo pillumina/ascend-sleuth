@@ -3187,6 +3187,189 @@ test('全局配置使用独立的保存动作', async () => {
   assert.ok(findRuntimeButton(tree, '保存全局配置'))
 })
 
+function configBackend(initialText, initialDocument) {
+  const state = { text: initialText, document: initialDocument, sha256: 'sha-current' }
+  const calls = []
+  const prep = async (action, payload = {}) => {
+    calls.push({ action, payload })
+    if (action === 'read') {
+      return { ok: true, kind: 'global', path: 'sleuth.config.yaml', exists: true,
+        text: state.text, document: state.document, sha256: state.sha256 }
+    }
+    if (action === 'config-render') {
+      if (payload.document) {
+        const name = payload.document.deployment.name
+        return { ok: true, text: '# 重排\ndeployment:\n  name: "' + name + '"\n', document: payload.document }
+      }
+      if (/schema: \[/.test(payload.text)) {
+        return { ok: false, errors: ['YAML 不是有效的配置对象，请在原文里修正'] }
+      }
+      const match = payload.text.match(/name: "([^"]*)"/)
+      return { ok: true, text: payload.text, document: { deployment: { name: match ? match[1] : '' } } }
+    }
+    if (action === 'save') {
+      if (payload.expectedSha !== state.sha256) {
+        return { ok: false, conflict: true, errors: ['文件在打开后被其他进程改过；先刷新再保存。'] }
+      }
+      if ('document' in payload) {
+        state.document = payload.document
+        state.text = '# 重排\ndeployment:\n  name: "' + payload.document.deployment.name + '"\n'
+      } else {
+        state.text = payload.text
+        state.document = { deployment: { name: payload.text.match(/name: "([^"]*)"/)[1] } }
+      }
+      state.sha256 = 'sha-saved'
+      return { ok: true, saved: 'sleuth.config.yaml', sha256: state.sha256, backup: '.s2-replay/evolve/workspace/backups/old-sleuth.config.yaml' }
+    }
+    if (action === 'validate') return { ok: true }
+    return { ok: true, backups: [], total: 0 }
+  }
+  return { prep, calls, state }
+}
+
+test('配置表单切到原文会带上未保存编辑，原文改后返回表单会重新解析', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const backend = configBackend('# 原始注释\ndeployment:\n  name: ""\n', { deployment: { name: '' } })
+  let tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  assert.ok(runtimeText(tree).includes('保存前请确认：表单保存会重排 YAML，不保留原注释'))
+  let input = findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input')
+  assert.equal(input.props.value, '')
+  setRuntimeValue(input, '表单修改')
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input').props.value, '表单修改')
+  findRuntimeButton(tree, '按原文编辑').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  const serialized = backend.calls.filter((call) => call.action === 'config-render' && call.payload.document)
+  assert.equal(serialized.length, 1)
+  assert.equal(serialized[0].payload.document.deployment.name, '表单修改')
+  assert.ok(findRuntimeInput(tree, (node) => node.type === 'textarea').props.value.includes('表单修改'))
+  assert.ok(runtimeText(tree).includes('已把表单当前的编辑转成原文'))
+  assert.ok(runtimeText(tree).includes('不含原有注释'))
+  findRuntimeButton(tree, '保存全局配置').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  let saveCall = backend.calls.filter((call) => call.action === 'save').pop()
+  assert.ok(saveCall.payload.text.includes('表单修改'))
+  assert.ok(!('document' in saveCall.payload))
+  assert.ok(runtimeText(tree).includes('已保存：sleuth.config.yaml'))
+
+  const textarea = findRuntimeInput(tree, (node) => node.type === 'textarea')
+  setRuntimeValue(textarea, 'deployment:\n  name: "原文修改"\n# 原文注释\n')
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  findRuntimeButton(tree, '返回字段表单').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  const parsed = backend.calls.filter((call) => call.action === 'config-render' && call.payload.text).pop()
+  assert.ok(parsed.payload.text.includes('原文修改'))
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input').props.value, '原文修改')
+  assert.ok(runtimeText(tree).includes('已按原文解析为字段，尚未保存'))
+  assert.ok(runtimeText(tree).includes('不保留原文里的注释'))
+  findRuntimeButton(tree, '保存全局配置').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  saveCall = backend.calls.filter((call) => call.action === 'save').pop()
+  assert.equal(saveCall.payload.document.deployment.name, '原文修改')
+  assert.ok(!('text' in saveCall.payload))
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input').props.value, '原文修改')
+})
+
+test('配置原文未改字段时来回切换保留原注释，解析提示不误称原文保存会丢注释', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const original = '# 保留注释\ndeployment:\n  name: "原值"\n'
+  const backend = configBackend(original, { deployment: { name: '原值' } })
+  let tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  findRuntimeButton(tree, '按原文编辑').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'textarea').props.value, original)
+  assert.ok(runtimeText(tree).includes('仍是打开或保存时的原文'))
+  assert.ok(runtimeText(tree).includes('保存原文会保留其中的注释'))
+  assert.equal(backend.calls.filter((call) => call.action === 'config-render').length, 0)
+  assert.ok(runtimeText(tree).includes('保存前请确认：原文模式保存会按当前文本写入并保留其中的注释'))
+
+  findRuntimeButton(tree, '解析原文').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  assert.ok(findRuntimeInput(tree, (node) => node.type === 'textarea'), '解析原文后仍停留在原文模式')
+  assert.ok(runtimeText(tree).includes('已按原文解析为字段，仍停留在原文模式'))
+  assert.ok(runtimeText(tree).includes('保存原文会保留注释'))
+  assert.ok(!runtimeText(tree).includes('下一步保存会重排 YAML，注释不保留'))
+
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.type === 'textarea'), 'schema: [\n')
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  findRuntimeButton(tree, '返回字段表单').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  assert.ok(findRuntimeInput(tree, (node) => node.type === 'textarea'), '原文无效时留在原文模式修正')
+  assert.ok(runtimeText(tree).includes('YAML 不是有效的配置对象'))
+
+  setRuntimeValue(findRuntimeInput(tree, (node) => node.type === 'textarea'), '# 另一注释\ndeployment:\n  name: "新值"\n')
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  findRuntimeButton(tree, '返回字段表单').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input').props.value, '新值')
+  assert.ok(runtimeText(tree).includes('已按原文解析为字段，尚未保存'))
+})
+
+test('全局配置可从备份列表确认恢复，冲突时不覆盖当前内容', async () => {
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React)
+  const backend = configBackend('deployment:\n  name: "当前"\n', { deployment: { name: '当前' } })
+  backend.prep = (base => async (action, payload = {}) => {
+    if (action === 'config-backups') {
+      backend.calls.push({ action, payload })
+      return { ok: true, kind: 'global', currentSha: backend.state.sha256, total: 2, backups: [
+        { name: '20261219T121520862740-sleuth.config.yaml', path: '.s2-replay/evolve/workspace/backups/20261219T121520862740-sleuth.config.yaml', sha256: 'backup-new-sha', bytes: 120 },
+        { name: '20261219T121517353790-sleuth.config.yaml', path: '.s2-replay/evolve/workspace/backups/20261219T121517353790-sleuth.config.yaml', sha256: 'backup-old-sha', bytes: 110 },
+      ] }
+    }
+    if (action === 'config-restore') {
+      backend.calls.push({ action, payload })
+      if (payload.expectedSha !== backend.state.sha256) {
+        return { ok: false, conflict: true, errors: ['当前配置在打开后被其他进程改过；先刷新再恢复。'] }
+      }
+      backend.state.document = { deployment: { name: '已恢复' } }
+      backend.state.text = 'deployment:\n  name: "已恢复"\n'
+      backend.state.sha256 = 'sha-restored'
+      return { ok: true, saved: 'sleuth.config.yaml', sha256: 'sha-restored', restored: payload.name,
+        backup: '.s2-replay/evolve/workspace/backups/20261219T122000000000-sleuth.config.yaml' }
+    }
+    return base(action, payload)
+  })(backend.prep)
+  let tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 4)
+  assert.ok(runtimeText(tree).includes('配置备份（2）'))
+  assert.ok(runtimeText(tree).includes('2026-12-19 12:15:20.862740'))
+  assert.ok(runtimeText(tree).includes('恢复此备份（12-19 12:15）'))
+  findRuntimeButton(tree, '恢复此备份').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  assert.ok(runtimeText(tree).includes('确认用这份备份覆盖当前全局配置？'))
+  assert.equal(backend.calls.filter((call) => call.action === 'config-restore').length, 0)
+  findRuntimeButton(tree, '取消恢复').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  assert.ok(!runtimeText(tree).includes('确认用这份备份覆盖当前全局配置？'))
+  assert.equal(backend.calls.filter((call) => call.action === 'config-restore').length, 0)
+
+  findRuntimeButton(tree, '恢复此备份').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  findRuntimeButton(tree, '确认恢复这份备份').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 5)
+  const restoreCall = backend.calls.filter((call) => call.action === 'config-restore').pop()
+  assert.equal(JSON.stringify(restoreCall.payload), JSON.stringify({
+    kind: 'global', name: '20261219T121520862740-sleuth.config.yaml',
+    backupSha: 'backup-new-sha', expectedSha: 'sha-current',
+  }))
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input').props.value, '已恢复')
+  assert.ok(runtimeText(tree).includes('已恢复备份 2026-12-19 12:15:20.862740'))
+  assert.ok(runtimeText(tree).includes('恢复前的当前配置另存为'))
+  assert.ok(runtimeText(tree).includes('需要时可再恢复'))
+
+  backend.state.sha256 = 'sha-external'
+  const readsBeforeConflict = backend.calls.filter((call) => call.action === 'read').length
+  findRuntimeButton(tree, '恢复此备份').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 2)
+  findRuntimeButton(tree, '确认恢复这份备份').props.onClick()
+  tree = await runtime.render(plugin.__test.ConfigPanel, { boot: BOOT, prep: backend.prep }, 5)
+  assert.ok(runtimeText(tree).includes('当前配置在打开后被其他进程改过；先刷新再恢复。'))
+  assert.equal(findRuntimeInput(tree, (node) => node.type === 'input' && node.props.className === 'rsi-input').props.value, '已恢复')
+  assert.equal(backend.calls.filter((call) => call.action === 'read').length, readsBeforeConflict)
+})
+
 test('监控长时间无更新仍显示阶段，不变成状态未知', () => {
   const { plugin } = loadPlugin()
   const display = plugin.__test.monitorDisplayStatus

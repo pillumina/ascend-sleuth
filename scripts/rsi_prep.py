@@ -12,6 +12,8 @@
   read        {kind,id,path}      配置文件、种子文件、样本预览（当前内容摘要与保护答案分开）
   validate    {kind,id,text}      配置校验（不落盘）
   save        {kind,id,text,...}  校验后原子写，带 sha 冲突检测与备份
+  config-backups {kind,id}         列出配置保存时留下的可恢复备份
+  config-restore {kind,id,name,...} 校验并恢复一份备份，恢复前再备份当前配置
   config-defaults                 全局与 recipe 默认值（界面标「默认」）
   seed-files  {target,component}  可作为种子的文件
   seed-slice  {path,start,end}    按行截取种子
@@ -713,6 +715,82 @@ def action_save(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, An
         atomic_write_text(path, text)
         result.update({"saved": rel_path(root, path), "sha256": sha256_text(text),
                        "backup": rel_path(root, backup) if backup else ""})
+        return result
+
+
+def _config_backup_rows(root: Path, base: Path, path: Path) -> List[Dict[str, Any]]:
+    """只列出自动保存产生的配置备份；不把 prep 归档目录或任意文件当成备份。"""
+    directory = base / "workspace" / "backups"
+    suffix = "-" + path.name
+    rows: List[Dict[str, Any]] = []
+    if not directory.is_dir():
+        return rows
+    for item in sorted(directory.iterdir(), key=lambda entry: entry.name, reverse=True):
+        name = item.name
+        if not item.is_file() or not name.endswith(suffix):
+            continue
+        stamp = name[:-len(suffix)]
+        if not re.fullmatch(r"\d{8}T\d{12}", stamp):
+            continue
+        try:
+            text = read_text(item)
+        except OSError:
+            continue
+        rows.append({"name": name, "path": rel_path(root, item),
+                     "sha256": sha256_text(text), "bytes": len(text.encode("utf-8"))})
+    return rows
+
+
+def _config_target(root: Path, payload: Dict[str, Any]) -> Tuple[str, Path]:
+    kind = str(payload.get("kind") or "")
+    if kind not in CONFIG_KINDS:
+        raise PrepError("E_ARGS", f"配置备份只支持 {list(CONFIG_KINDS)}，收到 {kind!r}")
+    if kind == "global":
+        return kind, global_path(root)
+    return kind, recipe_path(root, str(payload.get("id") or ""))
+
+
+def action_config_backups(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind, path = _config_target(root, payload)
+    current = read_text(path) if path.is_file() else ""
+    rows = _config_backup_rows(root, base, path)
+    return {"ok": True, "kind": kind, "id": payload.get("id"),
+            "path": rel_path(root, path), "currentSha": sha256_text(current),
+            "backups": rows[:50], "total": len(rows)}
+
+
+def action_config_restore(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
+    kind, path = _config_target(root, payload)
+    name = str(payload.get("name") or "")
+    suffix = "-" + path.name
+    stamp = name[:-len(suffix)] if name.endswith(suffix) else ""
+    if "/" in name or "\\" in name or not re.fullmatch(r"\d{8}T\d{12}", stamp):
+        raise PrepError("E_ARGS", "备份名称无效；请从当前配置的备份列表里重新选择。")
+    source = base / "workspace" / "backups" / name
+    if not source.is_file():
+        raise PrepError("E_BACKUP_NOT_FOUND", "找不到这份配置备份；请刷新备份列表后重试。")
+    text = read_text(source)
+    backup_sha = sha256_text(text)
+    expected_backup = str(payload.get("backupSha") or "")
+    if expected_backup and expected_backup != backup_sha:
+        return {"ok": False, "conflict": True, "errors": ["备份文件在读取后发生变化；请刷新备份列表后重试。"]}
+    lock = base / "workspace" / "locks" / (
+        "config-" + sha256_text(rel_path(root, path))[:12])
+    with log_lock(lock):
+        current = read_text(path) if path.is_file() else ""
+        current_sha = sha256_text(current)
+        expected = str(payload.get("expectedSha") or "")
+        if expected != current_sha:
+            return {"ok": False, "conflict": True,
+                    "errors": ["当前配置在打开后被其他进程改过；先刷新再恢复。"],
+                    "currentSha": current_sha, "expectedSha": expected}
+        result = action_validate(root, base, {"kind": kind, "id": payload.get("id"), "text": text})
+        if not result.get("ok"):
+            return result
+        safety = _backup(base, path, current)
+        atomic_write_text(path, text)
+        result.update({"saved": rel_path(root, path), "sha256": sha256_text(text),
+                       "backup": rel_path(root, safety) if safety else "", "restored": name})
         return result
 
 
@@ -5239,6 +5317,8 @@ ACTIONS = {
         workbench_attribution.trace_step, root, payload),
     "scenario-files": action_scenario_files,
     "config-render": action_config_render,
+    "config-backups": action_config_backups,
+    "config-restore": action_config_restore,
     "attribution-prepare": action_attribution_prepare,
     "proposal-compare": action_proposal_compare,
     "proposal-refs": lambda r, b, p: _delivery_action(r, b, p, "refs"),
