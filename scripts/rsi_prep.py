@@ -1502,10 +1502,17 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
     seed_source_file = str(seed.get("path") or "")
     explicit_files = seed.get("files") if isinstance(seed.get("files"), dict) else {}
     scope_files: Dict[str, str] = {}
+    scope_include: List[str] = []
+    scope_exclude: List[str] = []
+    try:
+        scope_include = _normalize_scope_entries(draft.get("scopeInclude"), "额外路径")
+        scope_exclude = _normalize_scope_entries(draft.get("scopeExclude"), "排除路径")
+    except PrepError as exc:
+        errors.append(str(exc))
     if scope_regions and base_rev:
         try:
             scope_files = _scope_seed_files(
-                root, base_rev, scope_regions, draft.get("scopeInclude"), draft.get("scopeExclude"))
+                root, base_rev, scope_regions, scope_include, scope_exclude)
         except PrepError as exc:
             errors.append(str(exc))
     elif scope_regions and not (seed_text.strip() or explicit_files):
@@ -1524,6 +1531,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                     continue
                 if path in normalized_files:
                     errors.append(f"初始文件路径 {key} 与其他输入指向同一个仓库路径。")
+                    continue
+                if _scope_path_excluded(path, scope_exclude):
                     continue
                 normalized_files[path] = str(value)
             seed_files = normalized_files
@@ -1654,6 +1663,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "source": seed_source,
         "baseRev": base_rev,
         "regions": [item.id for item in scope_regions],
+        "scopeInclude": list(scope_include),
+        "scopeExclude": list(scope_exclude),
         "files": ({path: sha256_text(content) for path, content in seed_files.items()}
                   if seed_files else {}),
     }
@@ -1750,6 +1761,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
         "seedSha256": seed_sha,
         "baseRev": base_rev,
         "scopeRegions": [item.id for item in scope_regions],
+        "scopeInclude": list(scope_include),
+        "scopeExclude": list(scope_exclude),
         "seedFiles": ({path: sha256_text(content) for path, content in seed_files.items()}
                       if seed_files else {}),
         "policySha256": sha256_text(policy_text),
@@ -2733,6 +2746,7 @@ def _prep_row(root: Path, base: Path, bundle: Path) -> Dict[str, Any]:
         "policy": str(manifest.get("policy") or ""),
         "target": "",
         "component": "",
+        "baseRev": str(manifest.get("baseRev") or manifest.get("head") or ""),
         "status": _prep_status(bundle),
         "files": dict(manifest.get("files") or {}),
         "broken": False,
@@ -2902,6 +2916,10 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
                      if seed_text or not seed_files
                      else {"kind": "files", "files": dict(seed_files)}),
             "scopeRegions": list(spec.scope_regions or [spec.component]),
+            "scopeInclude": list((spec.seed_meta or {}).get("scopeInclude")
+                                 or manifest.get("scopeInclude") or []),
+            "scopeExclude": list((spec.seed_meta or {}).get("scopeExclude")
+                                 or manifest.get("scopeExclude") or []),
             "baseRev": spec.base_rev or str(manifest.get("baseRev") or ""),
             "samples": {key: list(value) for key, value in spec.samples.items()},
             "override": {
@@ -2915,6 +2933,20 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             "goal": str(manifest.get("goal") or ""),
             "userRules": list(manifest.get("userRules") or []),
         }
+        # 运行时长与目标分数是用户当时设置的运行上限，不携带运行身份。
+        recorded_state = _read_json(bundle / "state.json") or {}
+        recorded_automation = recorded_state.get("automation") if isinstance(
+            recorded_state.get("automation"), dict) else {}
+        recorded_limits = recorded_automation.get("limits") if isinstance(
+            recorded_automation.get("limits"), dict) else {}
+        max_seconds = recorded_limits.get("max_seconds")
+        if isinstance(max_seconds, (int, float)) and not isinstance(max_seconds, bool) \
+                and max_seconds > 0:
+            draft["maxSeconds"] = max_seconds
+        target_score = recorded_limits.get("target_score")
+        if isinstance(target_score, (int, float)) and not isinstance(target_score, bool) \
+                and 0 <= target_score <= 1:
+            draft["targetScore"] = target_score
         seen = set()
         try:
             store = SampleStore(base=base)
@@ -2951,8 +2983,27 @@ def action_prep_load(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         "files": files, "commands": commands, "task": task,
         "manifest": manifest, "schema": PREP_SCHEMA,
     }
+    recorded_revision = str(manifest.get("baseRev") or manifest.get("head") or "")
+    current_revision = _git_head(root)
+    revision_changed = bool(recorded_revision and current_revision
+                            and recorded_revision != current_revision)
+    version = {
+        "baseRev": recorded_revision,
+        "currentRev": current_revision,
+        "changed": revision_changed,
+    }
+    package["version"] = version
+    if not recorded_revision:
+        warnings.append("执行包未记录生成版本，无法判断当前检出是否变化。")
+    elif not current_revision:
+        warnings.append("当前检出读不到 Git 版本，无法核对执行包是否来自同一版本。")
+    elif revision_changed:
+        warnings.append(
+            f"版本已变化：执行包基于提交 {recorded_revision[:12]}；当前检出 "
+            f"{current_revision[:12]}。恢复的是当时保存的字段、文件范围、样本、参数与预算；"
+            "不会恢复旧运行状态或会话。重新生成仍以原提交为初始基线。")
     return {"ok": True, "schema": PREP_SCHEMA, "prep": row, "draft": draft,
-            "package": package, "warnings": warnings}
+            "package": package, "version": version, "warnings": warnings}
 
 
 def action_runs(root: Path, base: Path) -> Dict[str, Any]:
@@ -3303,6 +3354,24 @@ def _relative_scope_path(raw: Any, label: str = "路径") -> str:
     return "/".join(parts)
 
 
+def _normalize_scope_entries(value: Any, label: str) -> List[str]:
+    """把额外路径／排除路径收成去重后的仓库相对路径，顺序保持界面输入。"""
+    items = [value] if isinstance(value, str) else (value if isinstance(value, list) else [])
+    result: List[str] = []
+    for item in items:
+        if not str(item).strip():
+            continue
+        path = _relative_scope_path(item, label)
+        if path not in result:
+            result.append(path)
+    return result
+
+
+def _scope_path_excluded(name: str, exclude_items: List[str]) -> bool:
+    return any(name == item or name.startswith(item.rstrip("/") + "/")
+               for item in exclude_items)
+
+
 def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
                       include: Any = None, exclude: Any = None) -> Dict[str, str]:
     """从固定 Git 基线读取所选范围的初始文件，不静默挑第一个文件。"""
@@ -3310,10 +3379,6 @@ def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
     include_items = [str(item).strip() for item in (include or []) if str(item).strip()]
     exclude_items = [_relative_scope_path(item, "排除路径") for item in (exclude or [])
                      if str(item).strip()]
-
-    def excluded(name: str) -> bool:
-        return any(name == item or name.startswith(item.rstrip("/") + "/")
-                   for item in exclude_items)
 
     def names_for(path: str) -> List[str]:
         if not path:
@@ -3334,7 +3399,7 @@ def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
         return False
 
     def add(name: str) -> None:
-        if name in files or excluded(name):
+        if name in files or _scope_path_excluded(name, exclude_items):
             return
         content = _git_show(root, base_rev, name)
         if content is None:

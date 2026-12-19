@@ -763,6 +763,37 @@ window.__ModuleLoader__.load({
       return text.length > max ? text.slice(0, max) + '…' : text
     }
 
+    // 执行包搜索：多个关键词须同时命中；匹配 ID、短名、类型、目标、算法、配方与状态。
+    function prepMatchesQuery(item, query) {
+      const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+      if (!tokens.length) return true
+      const row = item || {}
+      const kindText = row.kind === 'policy' ? '提案策略 策略' : row.kind === 'validation' ? '验证 执行包' : '探索 实验 执行包'
+      const source = [
+        row.id, row.traceName, row.name, row.kind, row.target,
+        row.target ? targetLabel(row.target) : '', row.component,
+        row.loop, row.policy, row.recipe, row.proposalId, row.status,
+        row.status ? statusLabel(row.status) : '', row.broken ? '已损坏 损坏 broken' : '',
+        kindText,
+      ].filter(Boolean).join(' ').toLowerCase()
+      return tokens.every(function (token) { return source.includes(token) })
+    }
+
+    // 恢复历史执行包时的版本提示；版本一致或无法核对时分别不提示或如实说明。
+    function restoreVersionNotice(version) {
+      const info = version || {}
+      const baseRev = String(info.baseRev || '').trim()
+      const currentRev = String(info.currentRev || '').trim()
+      if (!baseRev) return '这个执行包没有记录生成时的提交，无法判断版本是否变化。'
+      if (!currentRev) {
+        return '执行包基于提交 ' + shortId(baseRev, 12) + '；当前检出没有可核对的 Git 版本。'
+      }
+      if (baseRev === currentRev) return ''
+      return '版本已变化：执行包基于提交 ' + shortId(baseRev, 12) + '；当前检出 '
+        + shortId(currentRev, 12) + '。恢复的是当时保存的字段、文件范围、样本、参数与预算；'
+        + '不会恢复旧运行状态或会话。重新生成仍以提交 ' + shortId(baseRev, 12) + ' 为初始基线。'
+    }
+
     function attributionHint(results, id) {
       const picked = (results || []).find(function (item) { return item.id === id })
       return picked ? '已选：' + asText(picked.summary || picked.id) : '可选；只列出已导入的历史结果。'
@@ -2567,6 +2598,7 @@ window.__ModuleLoader__.load({
               dir: props.initialPackage.dir,
               instruction: buildAgentInstruction(props.initialPackage.task, props.initialPackage.dir),
               restored: true,
+              version: props.initialPackage.version || null,
             })
           }
           if (props.onConsumeRestore) props.onConsumeRestore()
@@ -2919,6 +2951,7 @@ window.__ModuleLoader__.load({
                 (data.package || {}).dir),
               restored: true,
               policyOnly: true,
+              version: data.package && data.package.version || null,
             })
             setView('new')
             setNotice('这是提案策略执行包；当前页面只显示它的指令，不再编辑策略参数。')
@@ -2932,6 +2965,7 @@ window.__ModuleLoader__.load({
             instruction: buildAgentInstruction((data.package || {}).task,
               (data.package || {}).dir),
             restored: true,
+            version: data.package && data.package.version || null,
           })
           setNotice('已恢复执行包 ' + prepId + '；检查后再生成或直接使用指令。')
         }).catch(function (failure) { setError(String(failure.message || failure)) })
@@ -3575,6 +3609,11 @@ window.__ModuleLoader__.load({
                       h('option', { value: 'automatic', disabled: true }, '全自动（待接入目标评估器与持续调度）'))),
                     h('button', { className: 'rsi-btn', type: 'button', disabled: busy,
                       onClick: startRun }, busy ? '正在启动…' : '建立运行状态')),
+                  generated.version && restoreVersionNotice(generated.version)
+                    ? h('div', { className: 'rsi-alert', role: 'alert', 'aria-label': '版本变化提示',
+                      'data-restore-version': generated.version.baseRev && generated.version.currentRev
+                        ? 'changed' : 'unverified' },
+                    restoreVersionNotice(generated.version)) : null,
                   generated.policyOnly ? null : h('p', { className: 'rsi-hint' }, '半自动模式创建会话并提交指令；宿主缺少提交接口时填入草稿，并提示人工发送。'),
                   h(AgentAction, {
                     instruction: generated.instruction || '',
@@ -3610,18 +3649,36 @@ window.__ModuleLoader__.load({
 
     function ExecPackages(props) {
       const preps = props.preps || []
+      const [prepQuery, setPrepQuery] = React.useState('')
+      const filtered = preps.filter(function (item) { return prepMatchesQuery(item, prepQuery) })
+      const pager = usePager(filtered, PAGE_SIZE)
       if (props.error) return h(ErrorBox, { message: props.error })
       if (!preps.length) return h(Empty, { text: '还没有执行包。生成一个后可以在这里恢复或查看指令。' })
       return h('div', { className: 'rsi-card' },
         h('h3', { className: 'rsi-h3' }, '本地执行包'),
-        h('table', { className: 'rsi-table' },
+        h('div', { className: 'rsi-row' },
+          h(Field, { label: '搜索执行包' },
+            h('input', {
+              className: 'rsi-input', type: 'search', value: prepQuery,
+              'aria-label': '搜索执行包',
+              placeholder: '按名称、ID、类型、目标、算法或状态筛选',
+              onChange: function (event) {
+                setPrepQuery(event.target.value)
+                pager.setPage(0)
+              },
+            }))),
+        h('p', { className: 'rsi-hint', 'data-exec-count': filtered.length + '/' + preps.length },
+          '显示 ' + filtered.length + ' / ' + preps.length + ' 个执行包。'
+            + (prepQuery.trim() ? '多个关键词须同时命中。' : '')),
+        filtered.length ? h('div', null,
+          h('table', { className: 'rsi-table' },
           h('thead', null, h('tr', null,
             h('th', { scope: 'col' }, '短名'),
             h('th', { scope: 'col' }, '类型/目标'),
             h('th', { scope: 'col' }, '状态'),
             h('th', { scope: 'col' }, '创建'),
             h('th', { scope: 'col' }, '操作'))),
-          h('tbody', null, preps.map(function (item) {
+          h('tbody', null, pager.items.map(function (item) {
             return h('tr', { key: item.id },
               h('td', null,
                 h('strong', null, item.traceName || item.id),
@@ -3633,7 +3690,9 @@ window.__ModuleLoader__.load({
               h('td', null, h('div', { className: 'rsi-row' },
                 h('button', { className: 'rsi-btn', type: 'button', onClick: function () { props.onRestore(item.id) } }, '恢复'),
                 h('button', { className: 'rsi-btn', type: 'button', onClick: function () { props.onAgent(item) } }, '指令'))))
-          }))))
+          }))),
+          h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }))
+          : h(Empty, { text: '没有匹配的执行包；试试其他关键词。' }))
     }
 
     // ---- 配置管理 --------------------------------------------------------------
@@ -6608,12 +6667,17 @@ window.__ModuleLoader__.load({
       const [arg, setArg] = React.useState('')
       const [algorithm, setAlgorithm] = React.useState('')
       const [notice, setNotice] = React.useState('')
+      const [prepQuery, setPrepQuery] = React.useState('')
       const preps = props.preps || []
       const validationPackages = props.validationPackages || []
+      const filteredPreps = preps.filter(function (item) { return prepMatchesQuery(item, prepQuery) })
+      const filteredValidation = validationPackages.filter(function (item) {
+        return prepMatchesQuery(item, prepQuery)
+      })
       const samples = boot.samples || []
       const samplePager = usePager(samples, 5)
-      const prepPager = usePager(preps, PAGE_SIZE)
-      const validationPager = usePager(validationPackages, PAGE_SIZE)
+      const prepPager = usePager(filteredPreps, PAGE_SIZE)
+      const validationPager = usePager(filteredValidation, PAGE_SIZE)
       const sampleCommand = SAMPLE_COMMANDS.find(function (item) { return item.id === kind })
         || SAMPLE_COMMANDS[0]
       const command = sampleCommand.template(String(arg || '').trim() || sampleCommand.arg)
@@ -6762,8 +6826,27 @@ window.__ModuleLoader__.load({
             })))),
         h('div', { className: 'rsi-card' },
           h('h3', { className: 'rsi-h3' }, '本地执行包'),
+          (preps.length || validationPackages.length) ? h('div', null,
+            h('div', { className: 'rsi-row' },
+              h(Field, { label: '搜索执行包' },
+                h('input', {
+                  className: 'rsi-input', type: 'search', value: prepQuery,
+                  'aria-label': '搜索执行包',
+                  placeholder: '按名称、ID、类型、目标、算法或状态筛选',
+                  onChange: function (event) {
+                    setPrepQuery(event.target.value)
+                    prepPager.setPage(0)
+                    validationPager.setPage(0)
+                  },
+                }))),
+            h('p', { className: 'rsi-hint', 'data-prep-count': filteredPreps.length + '/' + preps.length,
+              'data-validation-count': filteredValidation.length + '/' + validationPackages.length },
+            '本地执行包 ' + filteredPreps.length + ' / ' + preps.length + ' 个 · 验证执行包 '
+              + filteredValidation.length + ' / ' + validationPackages.length + ' 个。'
+              + (prepQuery.trim() ? '多个关键词须同时命中。' : ''))) : null,
           preps.length ? h('div', null,
-            h('ul', { className: 'rsi-list' }, prepPager.items.map(function (item) {
+            filteredPreps.length ? h('div', null,
+              h('ul', { className: 'rsi-list' }, prepPager.items.map(function (item) {
               return h('li', { key: 'prep-' + item.id },
                 h('div', { className: 'rsi-between' },
                   h('div', null,
@@ -6771,11 +6854,13 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'rsi-meta' }, item.id + ' · ' + (item.kind === 'policy' ? '提案策略' : targetLabel(item.target))
                       + ' · ' + statusLabel(item.status))),
                   h('button', { className: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { restorePrep(item.id) } }, '在探索实验恢复')))
-            })),
-            h(Paginator, { page: prepPager.page, pages: prepPager.pages, total: prepPager.total, setPage: prepPager.setPage }))
+              })),
+              h(Paginator, { page: prepPager.page, pages: prepPager.pages, total: prepPager.total, setPage: prepPager.setPage }))
+              : h(Empty, { text: '没有匹配的本地执行包；试试其他关键词。' }))
             : h(Empty, { text: '还没有探索执行包。' }),
           validationPackages.length ? h('div', null,
-            h('ul', { className: 'rsi-list' }, validationPager.items.map(function (item) {
+            filteredValidation.length ? h('div', null,
+              h('ul', { className: 'rsi-list' }, validationPager.items.map(function (item) {
               return h('li', { key: 'val-' + item.id },
                 h('div', { className: 'rsi-between' },
                   h('div', null,
@@ -6784,8 +6869,9 @@ window.__ModuleLoader__.load({
                     + ' · ' + (item.broken ? '已损坏' : statusLabel(item.status)
                       + ' ' + String(item.completedRuns || 0) + '/' + String(item.expectedRuns || 1)))),
                   h('button', { className: 'rsi-btn rsi-btn-sm', type: 'button', onClick: function () { restoreValidation(item.id) } }, '在验证实验恢复')))
-            })),
-            h(Paginator, { page: validationPager.page, pages: validationPager.pages, total: validationPager.total, setPage: validationPager.setPage }))
+              })),
+              h(Paginator, { page: validationPager.page, pages: validationPager.pages, total: validationPager.total, setPage: validationPager.setPage }))
+              : h(Empty, { text: '没有匹配的验证执行包；试试其他关键词。' }))
             : h(Empty, { text: '还没有验证执行包。' }))))
     }
 
@@ -7645,6 +7731,7 @@ window.__ModuleLoader__.load({
 
     plugin.__test = {
       TABS, Page, ExplorePanel, AlgorithmGuide, LOOP_GUIDE, loopGuideRows,
+      ExecPackages, prepMatchesQuery, restoreVersionNotice,
       AttributionPanel, ProposalPanel, ValidationPanel, ResourcesPanel,
       MonitorPanel, MonitorTrend, CandidateTreeNode,
       AttributionResult, TraceEvidence,
