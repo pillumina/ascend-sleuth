@@ -479,7 +479,7 @@ section('[知识库 · 客户端] 已是最新 / 开关关闭')
   check(switchByLabel(tree, '自动合并').props['aria-checked'] === 'true', '另一个开关保持打开')
 }
 
-section('[知识库 · 客户端] 落后 0 不等于一致：领先、分叉与领先数读不到')
+section('[知识库 · 客户端] 落后 0 不等于一致：落后优先、领先与领先数读不到')
 {
   // 截图同形：本机 v602aa76c、远端 v2efccb0e、落后 0；--show 的 ahead 是 1。
   const payload = showPayload()
@@ -511,10 +511,21 @@ section('[知识库 · 客户端] 落后 0 不等于一致：领先、分叉与�
   payload.sync.data.ahead = 2 // 默认 behind 是 12
   const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
   const text = textOf(await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' }))
-  check(text.indexOf('本机与远端已分叉：落后 12 个提交，领先 2 个提交') >= 0,
-    '同时落后与领先时说清分叉的两端计数', text.slice(0, 320))
-  check(text.indexOf('本次合并会带进') < 0, '分叉时不再说本次合并会带进改动面', text.slice(0, 400))
-  check(text.indexOf('先处理本地提交再同步') >= 0, '分叉时给下一步', text.slice(0, 400))
+  check(text.indexOf('落后 12 个提交；本机领先远端 2 个提交') >= 0,
+    '远端也领先时先显示本机落后于远端，并补上本机领先数', text.slice(0, 320))
+  check(text.indexOf('本机与远端已分叉') < 0, '同时落后与领先时不再显示「分叉」', text.slice(0, 320))
+  check(text.indexOf('本次合并会带进') < 0, '本地同时领先时不预告本次合并会带进改动面', text.slice(0, 400))
+  check(text.indexOf('先处理本地提交再同步') >= 0, '本地同时领先时给下一步', text.slice(0, 400))
+}
+{
+  const payload = showPayload()
+  payload.sync.data.ahead = null // behind 仍是 12
+  const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
+  const text = textOf(await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' }))
+  check(text.indexOf('落后 12 个提交。领先数读不到') >= 0,
+    '领先数读不到时，已读到的落后仍优先显示', text.slice(0, 320))
+  check(text.indexOf('本次合并会带进') < 0, '领先数读不到时不预告合并会带进改动面', text.slice(0, 400))
+  check(text.indexOf('本机与远端一致') < 0, '有落后时不报一致', text.slice(0, 320))
 }
 {
   // 权限受限的只读探测把 ahead 记成 unknown：落后 0 时版本号不同仍不能报「一致」。

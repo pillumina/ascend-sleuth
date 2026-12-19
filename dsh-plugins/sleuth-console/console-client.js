@@ -873,10 +873,16 @@ return {
       } else if (!behindKnown) {
         banner = { kind: 'muted', text: '读不到落后的提交数（git rev-list 没有给出数字）。',
           hint: '稍后再点「立即同步」重试。' }
-      } else if (aheadKnown && data.ahead > 0 && data.behind > 0) {
+      } else if (data.behind > 0 && aheadKnown && data.ahead > 0) {
+        // 先判远端是否有领先本机的提交：behind > 0 时一律先显示本机落后于远端。
+        // 本机同时也有领先提交时 ff-only 会被挡住，不能沿用「本次合并会带进」的预告。
         banner = { kind: 'warn',
-          text: '本机与远端已分叉：落后 ' + data.behind + ' 个提交，领先 ' + data.ahead + ' 个提交。'
+          text: '落后 ' + data.behind + ' 个提交；本机领先远端 ' + data.ahead + ' 个提交。'
             + '快进合并会被本地提交挡住；先处理本地提交再同步。' }
+      } else if (data.behind > 0 && !aheadKnown) {
+        banner = { kind: 'warn',
+          text: '落后 ' + data.behind + ' 个提交。领先数读不到，无法确认本机是否有领先于远端的提交。',
+          hint: '稍后再点「立即同步」重试。' }
       } else if (data.behind > 0) {
         // 改动面的计数来自 kb_sync 的 --show：只列这次真会带进来的目录，不写死一份目录名。
         // 面板代码在 dsh-plugins/ 下，它更新时旧面板要重启才换，所以在合并前就把这一步说清楚。
