@@ -1,0 +1,794 @@
+{
+  "checkedAt": "2026-12-19T04:57:46.332Z",
+  "round": "d17-j02",
+  "url": "http://127.0.0.1:8781/",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "runtime": {
+    "cloneRoot": "D:\\Record\\ux-clean-d12",
+    "worktreeClient": "D:\\Record\\wt-workbench-ux\\dsh-plugins\\dsh-rsi-observatory\\lib\\client.js",
+    "worktreeHost": "D:\\Record\\wt-workbench-ux\\dsh-plugins\\dsh-rsi-observatory\\host\\index.js",
+    "clonePrepStagedFromWorktree": "scripts/rsi_prep.py 与 worktree 同哈希（临时叠加到 clone，验收后恢复）",
+    "cloneConfig": "D:\\Record\\ux-clean-d12\\sleuth.config.yaml"
+  },
+  "clone": {
+    "headBefore": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "headAfter": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "statusBefore": "M scripts/rsi_prep.py",
+    "statusAfter": "M scripts/rsi_prep.py"
+  },
+  "checks": [
+    {
+      "name": "J01-全局配置首屏明确是全局默认值，和当前实验分开，保存入口独立",
+      "ok": true,
+      "detail": {
+        "heading": "全局配置",
+        "intro": "这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。",
+        "buttons": [
+          "按原文编辑",
+          "校验",
+          "保存全局配置",
+          "恢复此备份（12-19 12:55）",
+          "恢复此备份（12-19 12:55）",
+          "恢复此备份（12-19 12:55）",
+          "恢复此备份（12-19 12:54）",
+          "恢复此备份（12-19 12:54）",
+          "恢复此备份（12-19 12:54）",
+          "恢复此备份（12-19 12:53）",
+          "恢复此备份（12-19 12:53）",
+          "恢复此备份（12-19 12:53）",
+          "恢复此备份（12-19 12:51）",
+          "恢复此备份（12-19 12:51）",
+          "恢复此备份（12-19 12:51）",
+          "恢复此备份（12-19 12:49）",
+          "恢复此备份（12-19 12:49）",
+          "恢复此备份（12-19 12:49）",
+          "恢复此备份（12-19 12:15）",
+          "恢复此备份（12-19 12:15）",
+          "恢复此备份（12-19 12:15）"
+        ],
+        "nameInput": ""
+      }
+    },
+    {
+      "name": "J02-初始备份列表可展开并列出既有配置备份",
+      "ok": true,
+      "detail": {
+        "summary": "配置备份（18）",
+        "backupCount": 18,
+        "restoreButtons": 18,
+        "newest": [
+          {
+            "display": "2026-12-19 12:55:51.145825",
+            "sha12": "20a9c0209b24"
+          },
+          {
+            "display": "2026-12-19 12:55:57.094807",
+            "sha12": "db1535fcfecf"
+          }
+        ]
+      }
+    },
+    {
+      "name": "J02-表单模式在保存前显示 YAML 注释影响提示",
+      "ok": true,
+      "detail": {
+        "hints": [
+          "保存前请确认：表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。",
+          "备份来自以前的保存；恢复会用所选旧内容覆盖当前全局配置，因此只影响之后新建的实验。恢复前会先把当前内容另存一份，可再恢复回来。"
+        ]
+      }
+    },
+    {
+      "name": "J02-表单改值后切原文会带上当前编辑，不再显示旧原文",
+      "ok": true,
+      "detail": {
+        "text": {
+          "length": 1533,
+          "hasOriginalHead": false,
+          "lines": [
+            "  name: d17-j02-form-draft"
+          ]
+        },
+        "notices": [
+          "已把表单当前的编辑转成原文（不含原有注释）。保存原文会保留你在原文里写的注释；返回字段表单后保存会重排 YAML。"
+        ]
+      }
+    },
+    {
+      "name": "J02-原文模式在保存前显示保留注释的提示",
+      "ok": true,
+      "detail": {
+        "hints": [
+          "已把表单当前的编辑转成原文（不含原有注释）。保存原文会保留你在原文里写的注释；返回字段表单后保存会重排 YAML。",
+          "保存前请确认：原文模式保存会按当前文本写入并保留其中的注释；返回字段表单后保存会重排 YAML，不保留原注释。",
+          "备份来自以前的保存；恢复会用所选旧内容覆盖当前全局配置，因此只影响之后新建的实验。恢复前会先把当前内容另存一份，可再恢复回来。"
+        ]
+      }
+    },
+    {
+      "name": "J02-原文改后返回字段表单会重新解析字段并提示尚未保存",
+      "ok": true,
+      "detail": {
+        "nameInput": "d17-j02-form-draft",
+        "notices": [
+          "已按原文解析为字段，尚未保存。离开前请点「保存全局配置」；在表单保存会重排 YAML，不保留原文里的注释。"
+        ]
+      }
+    },
+    {
+      "name": "J02-仅切换模式不写磁盘配置",
+      "ok": true,
+      "detail": {
+        "sha": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+        "initialSha": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de"
+      }
+    },
+    {
+      "name": "J02-未改字段切原文时保留打开时的原始注释",
+      "ok": true,
+      "detail": {
+        "text": {
+          "length": 4910,
+          "hasOriginalHead": true,
+          "lines": []
+        },
+        "notices": [
+          "已切到原文模式：这里仍是打开或保存时的原文，保存原文会保留其中的注释。"
+        ]
+      }
+    },
+    {
+      "name": "J02-解析原文后的提示说明仍停留原文模式、保存原文保留注释",
+      "ok": true,
+      "detail": {
+        "notices": [
+          "已按原文解析为字段，仍停留在原文模式。保存原文会保留注释；返回字段表单后再保存会重排 YAML，不保留原注释。"
+        ],
+        "stillTextarea": true
+      }
+    },
+    {
+      "name": "J02-原文保存按当前文本写入并保留新增注释，客户端同步显示已保存与备份",
+      "ok": true,
+      "detail": {
+        "disk": {
+          "length": 4955,
+          "hasOriginalHead": true,
+          "lines": [
+            "  name: \"d17-j02-text-save\"",
+            "# d17-j02-preserve-comment"
+          ]
+        },
+        "notices": [
+          "已保存：sleuth.config.yaml；备份：.s2-replay/evolve/workspace/backups/20261219T125724563852-sleuth.config.yaml"
+        ],
+        "backupsBefore": [
+          "20261219T121517353790-sleuth.config.yaml",
+          "20261219T121520862740-sleuth.config.yaml",
+          "20261219T121526636927-sleuth.config.yaml",
+          "20261219T124926438868-sleuth.config.yaml",
+          "20261219T124928894144-sleuth.config.yaml",
+          "20261219T124934801176-sleuth.config.yaml",
+          "20261219T125144645815-sleuth.config.yaml",
+          "20261219T125146629005-sleuth.config.yaml",
+          "20261219T125152506769-sleuth.config.yaml",
+          "20261219T125304931474-sleuth.config.yaml",
+          "20261219T125306897852-sleuth.config.yaml",
+          "20261219T125312799116-sleuth.config.yaml",
+          "20261219T125430841706-sleuth.config.yaml",
+          "20261219T125433177710-sleuth.config.yaml",
+          "20261219T125439110603-sleuth.config.yaml",
+          "20261219T125548740082-sleuth.config.yaml",
+          "20261219T125551145825-sleuth.config.yaml",
+          "20261219T125557094807-sleuth.config.yaml"
+        ],
+        "backupsAfter": [
+          "20261219T121517353790-sleuth.config.yaml",
+          "20261219T121520862740-sleuth.config.yaml",
+          "20261219T121526636927-sleuth.config.yaml",
+          "20261219T124926438868-sleuth.config.yaml",
+          "20261219T124928894144-sleuth.config.yaml",
+          "20261219T124934801176-sleuth.config.yaml",
+          "20261219T125144645815-sleuth.config.yaml",
+          "20261219T125146629005-sleuth.config.yaml",
+          "20261219T125152506769-sleuth.config.yaml",
+          "20261219T125304931474-sleuth.config.yaml",
+          "20261219T125306897852-sleuth.config.yaml",
+          "20261219T125312799116-sleuth.config.yaml",
+          "20261219T125430841706-sleuth.config.yaml",
+          "20261219T125433177710-sleuth.config.yaml",
+          "20261219T125439110603-sleuth.config.yaml",
+          "20261219T125548740082-sleuth.config.yaml",
+          "20261219T125551145825-sleuth.config.yaml",
+          "20261219T125557094807-sleuth.config.yaml",
+          "20261219T125724563852-sleuth.config.yaml"
+        ]
+      }
+    },
+    {
+      "name": "J02-原文保存前的旧内容进入备份，备份内容等于保存前原文",
+      "ok": true,
+      "detail": {
+        "backup": "20261219T125724563852-sleuth.config.yaml"
+      }
+    },
+    {
+      "name": "J02-原文保存后返回表单看到刚保存的值",
+      "ok": true,
+      "detail": {
+        "nameInput": "d17-j02-text-save"
+      }
+    },
+    {
+      "name": "J02-表单保存重排 YAML、写入表单值并移除原注释，保存前提示与结果一致",
+      "ok": true,
+      "detail": {
+        "disk": {
+          "length": 1532,
+          "hasOriginalHead": false,
+          "lines": [
+            "  name: d17-j02-form-save"
+          ]
+        },
+        "backupAdd": "20261219T125726893900-sleuth.config.yaml",
+        "hints": [
+          "已保存：sleuth.config.yaml；备份：.s2-replay/evolve/workspace/backups/20261219T125726893900-sleuth.config.yaml",
+          "保存前请确认：表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。",
+          "备份来自以前的保存；恢复会用所选旧内容覆盖当前全局配置，因此只影响之后新建的实验。恢复前会先把当前内容另存一份，可再恢复回来。"
+        ]
+      }
+    },
+    {
+      "name": "J02-并发改动后保存被拒绝并给出刷新步骤，不覆盖外部修改也不误留备份",
+      "ok": true,
+      "detail": {
+        "notices": [
+          "文件在打开后被其他进程改过；先刷新再保存。"
+        ],
+        "disk": {
+          "length": 1562,
+          "hasOriginalHead": false,
+          "lines": [
+            "  name: d17-j02-form-save",
+            "# d17-j02-external-concurrent"
+          ]
+        },
+        "backupsBefore": [
+          "20261219T121517353790-sleuth.config.yaml",
+          "20261219T121520862740-sleuth.config.yaml",
+          "20261219T121526636927-sleuth.config.yaml",
+          "20261219T124926438868-sleuth.config.yaml",
+          "20261219T124928894144-sleuth.config.yaml",
+          "20261219T124934801176-sleuth.config.yaml",
+          "20261219T125144645815-sleuth.config.yaml",
+          "20261219T125146629005-sleuth.config.yaml",
+          "20261219T125152506769-sleuth.config.yaml",
+          "20261219T125304931474-sleuth.config.yaml",
+          "20261219T125306897852-sleuth.config.yaml",
+          "20261219T125312799116-sleuth.config.yaml",
+          "20261219T125430841706-sleuth.config.yaml",
+          "20261219T125433177710-sleuth.config.yaml",
+          "20261219T125439110603-sleuth.config.yaml",
+          "20261219T125548740082-sleuth.config.yaml",
+          "20261219T125551145825-sleuth.config.yaml",
+          "20261219T125557094807-sleuth.config.yaml",
+          "20261219T125724563852-sleuth.config.yaml",
+          "20261219T125726893900-sleuth.config.yaml"
+        ],
+        "backupsAfter": [
+          "20261219T121517353790-sleuth.config.yaml",
+          "20261219T121520862740-sleuth.config.yaml",
+          "20261219T121526636927-sleuth.config.yaml",
+          "20261219T124926438868-sleuth.config.yaml",
+          "20261219T124928894144-sleuth.config.yaml",
+          "20261219T124934801176-sleuth.config.yaml",
+          "20261219T125144645815-sleuth.config.yaml",
+          "20261219T125146629005-sleuth.config.yaml",
+          "20261219T125152506769-sleuth.config.yaml",
+          "20261219T125304931474-sleuth.config.yaml",
+          "20261219T125306897852-sleuth.config.yaml",
+          "20261219T125312799116-sleuth.config.yaml",
+          "20261219T125430841706-sleuth.config.yaml",
+          "20261219T125433177710-sleuth.config.yaml",
+          "20261219T125439110603-sleuth.config.yaml",
+          "20261219T125548740082-sleuth.config.yaml",
+          "20261219T125551145825-sleuth.config.yaml",
+          "20261219T125557094807-sleuth.config.yaml",
+          "20261219T125724563852-sleuth.config.yaml",
+          "20261219T125726893900-sleuth.config.yaml"
+        ]
+      }
+    },
+    {
+      "name": "J02-刷新后备份列表反映新增备份，最新两份列出",
+      "ok": true,
+      "detail": {
+        "summary": "配置备份（20）",
+        "restoreButtons": 20,
+        "newest": [
+          {
+            "display": "2026-12-19 12:57:24.563852",
+            "sha12": "35e1c07a575e"
+          },
+          {
+            "display": "2026-12-19 12:57:26.893900",
+            "sha12": "20a9c0209b24"
+          }
+        ],
+        "textHead": "配置备份（20）备份来自以前的保存；恢复会用所选旧内容覆盖当前全局配置，因此只影响之后新建的实验。恢复前会先把当前内容另存一份，可再恢复回来。2026-12-19 12:57:26.893900 · sha 20a9c0209b24… · 7391 字节 恢复此备份（12-19 12:57）2026-12-19 12:57:24.563852 · sha 35e1c07a575e… · 7346 字节 恢复此备份（12-19 12:57）2026-12-19 12:55:57.094807 · sha db1535fcfecf… · 1562 字节 恢复此备份（12-19 12:55）2026-12-19 12:55:51.145825 · sha 20a9c0209b24… · 7391 字节 恢复此备份（12-19 12:55）2026-12-19 12:55:48.740082 · sha 35e1c07a575e… · 7346 字节 恢复此备份（12-19 12:55）2026-12-19 12:54:39.110603 · sha db1535fcfecf… · 1562 字节 恢复此备份（12-19 12:54）2026-12-19 12:54:33.177710 · sha 20a9c0209b24… · 7391 字节 恢复此备份（12-19 12:54）2026-12-19 12:54:30.841706 · sha 35e1c07a575e… · 7346 字节 恢复此备份（12-19 12:54）2026-12-19 12:53:12.799116 · "
+      }
+    },
+    {
+      "name": "J02-恢复前要求确认，仅点恢复按钮不改磁盘",
+      "ok": true,
+      "detail": {
+        "confirmShown": true,
+        "disk": {
+          "length": 1562,
+          "hasOriginalHead": false,
+          "lines": [
+            "  name: d17-j02-form-save",
+            "# d17-j02-external-concurrent"
+          ]
+        }
+      }
+    },
+    {
+      "name": "J02-取消恢复后不写配置、不新增备份",
+      "ok": true,
+      "detail": {
+        "diskSha": "db1535fcfecfe2337d228da37a6df1fc7e31641d755e2928b2e3837a93624a64",
+        "backups": 20
+      }
+    },
+    {
+      "name": "J02-确认恢复后磁盘回到所选备份内容，ui 表单同步刷新",
+      "ok": true,
+      "detail": {
+        "safetyBackup": "20261219T125732801255-sleuth.config.yaml",
+        "disk": {
+          "length": 4955,
+          "hasOriginalHead": true,
+          "lines": [
+            "  name: \"d17-j02-text-save\"",
+            "# d17-j02-preserve-comment"
+          ]
+        },
+        "nameInput": "d17-j02-text-save",
+        "notices": [
+          "已恢复备份 2026-12-19 12:57:26.893900；恢复前的当前配置另存为：.s2-replay/evolve/workspace/backups/20261219T125732801255-sleuth.config.yaml，需要时可再恢复。"
+        ]
+      }
+    },
+    {
+      "name": "J02-恢复前自动另存当前配置，恢复后可再恢复回去",
+      "ok": true,
+      "detail": {
+        "safetyBackup": "20261219T125732801255-sleuth.config.yaml",
+        "safetySha": "db1535fcfecfe2337d228da37a6df1fc7e31641d755e2928b2e3837a93624a64",
+        "notices": [
+          "已恢复备份 2026-12-19 12:57:26.893900；恢复前的当前配置另存为：.s2-replay/evolve/workspace/backups/20261219T125732801255-sleuth.config.yaml，需要时可再恢复。"
+        ]
+      }
+    },
+    {
+      "name": "J02-恢复时发现当前配置被外部改动会拒绝并提示先刷新，不覆盖也不新增备份",
+      "ok": true,
+      "detail": {
+        "notices": [
+          "当前配置在打开后被其他进程改过；先刷新再恢复。"
+        ],
+        "backupsBefore": [
+          "20261219T121517353790-sleuth.config.yaml",
+          "20261219T121520862740-sleuth.config.yaml",
+          "20261219T121526636927-sleuth.config.yaml",
+          "20261219T124926438868-sleuth.config.yaml",
+          "20261219T124928894144-sleuth.config.yaml",
+          "20261219T124934801176-sleuth.config.yaml",
+          "20261219T125144645815-sleuth.config.yaml",
+          "20261219T125146629005-sleuth.config.yaml",
+          "20261219T125152506769-sleuth.config.yaml",
+          "20261219T125304931474-sleuth.config.yaml",
+          "20261219T125306897852-sleuth.config.yaml",
+          "20261219T125312799116-sleuth.config.yaml",
+          "20261219T125430841706-sleuth.config.yaml",
+          "20261219T125433177710-sleuth.config.yaml",
+          "20261219T125439110603-sleuth.config.yaml",
+          "20261219T125548740082-sleuth.config.yaml",
+          "20261219T125551145825-sleuth.config.yaml",
+          "20261219T125557094807-sleuth.config.yaml",
+          "20261219T125724563852-sleuth.config.yaml",
+          "20261219T125726893900-sleuth.config.yaml",
+          "20261219T125732801255-sleuth.config.yaml"
+        ],
+        "backupsAfter": [
+          "20261219T121517353790-sleuth.config.yaml",
+          "20261219T121520862740-sleuth.config.yaml",
+          "20261219T121526636927-sleuth.config.yaml",
+          "20261219T124926438868-sleuth.config.yaml",
+          "20261219T124928894144-sleuth.config.yaml",
+          "20261219T124934801176-sleuth.config.yaml",
+          "20261219T125144645815-sleuth.config.yaml",
+          "20261219T125146629005-sleuth.config.yaml",
+          "20261219T125152506769-sleuth.config.yaml",
+          "20261219T125304931474-sleuth.config.yaml",
+          "20261219T125306897852-sleuth.config.yaml",
+          "20261219T125312799116-sleuth.config.yaml",
+          "20261219T125430841706-sleuth.config.yaml",
+          "20261219T125433177710-sleuth.config.yaml",
+          "20261219T125439110603-sleuth.config.yaml",
+          "20261219T125548740082-sleuth.config.yaml",
+          "20261219T125551145825-sleuth.config.yaml",
+          "20261219T125557094807-sleuth.config.yaml",
+          "20261219T125724563852-sleuth.config.yaml",
+          "20261219T125726893900-sleuth.config.yaml",
+          "20261219T125732801255-sleuth.config.yaml"
+        ]
+      }
+    },
+    {
+      "name": "J02-原文无效时拒绝返回表单并留在原文模式修正，不保存坏配置",
+      "ok": true,
+      "detail": {
+        "notices": [
+          "YAML 不是有效的配置对象，请在原文中修正"
+        ],
+        "stillTextarea": true,
+        "diskSha": "59ca866167371972062fc78a8e54cee8326adf2242036a5d6ae632a7480190ca"
+      }
+    },
+    {
+      "name": "J01-当前实验预算覆盖只留在本次草稿，不写全局配置文件",
+      "ok": true,
+      "detail": {
+        "budgetBefore": "12",
+        "budgetAfter": "7",
+        "configSha": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+        "cleanSha": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de"
+      }
+    },
+    {
+      "name": "J01-另一个独立页面读到的全局配置仍是原值，已有执行包目录未变",
+      "ok": true,
+      "detail": {
+        "secondView": {
+          "text": "全局配置\n\n这里保存全局默认值，会影响之后新建的实验。单次实验的算法参数请在「新建实验 → 搜索与评估」中调整；生成执行包不会改动这里。\n\nsleuth.config.yaml\nsha 35e1c07a575e…\n按原文编辑\n配置文件格式标识（schema）\n?\n默认值：sleuth-config-v1\n部署信息（deployment）\n这次部署的人工名称（name）\n?\n默认值：\n演进流程（evolution）\n这个检出在自演进流程里的角色（role）\n?\n默认值：maintainer\n记录存储（store）\n实验流水线预设名（pipeline）\n?\n流水线预设文件的路径列表，按顺序合并（pipeline_config）\n?\n默认策略（policy）\n策略变体（profiles）?\n知识同步（sync）\n知识库同步方式（mode）\n?\n默认值：auto\n校验\n保存全局配置\n\n保存前请确认：表单保存会重排 YAML，不保留原注释；需要保留注释时用原文模式只改值。\n\n配置备份（21）",
+          "sha": "sha 35e1c07a575e…"
+        },
+        "prepDirsBefore": 62,
+        "prepDirsAfter": 62,
+        "prepTreeUnchanged": true
+      }
+    },
+    {
+      "name": "J01-预算字段在本次草稿中明确标出“来源：本次实验覆盖”",
+      "ok": true,
+      "detail": {
+        "overrideHint": "来源：本次实验覆盖；覆盖：配方 gepa-default 12；正整数；留空表示不覆盖推荐值。"
+      }
+    },
+    {
+      "name": "全程无 console 错误、页面异常、请求失败或 HTTP 错误",
+      "ok": true,
+      "detail": {
+        "uiLogs": []
+      }
+    },
+    {
+      "name": "验收结束时 clone HEAD 未变，配置已恢复，临时改动只剩待恢复的 prep 脚本",
+      "ok": true,
+      "detail": {
+        "head": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+        "status": "M scripts/rsi_prep.py"
+      }
+    }
+  ],
+  "passed": 26,
+  "failed": 0,
+  "uiLogs": [],
+  "observed": {
+    "headBefore": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "statusBefore": "M scripts/rsi_prep.py",
+    "initial": {
+      "initialSha": "35e1c07a575ea571e8a7c58ff0c95790e4d8674cf10aaa4532a516bab5b957de",
+      "initialBackups": [
+        "20261219T121517353790-sleuth.config.yaml",
+        "20261219T121520862740-sleuth.config.yaml",
+        "20261219T121526636927-sleuth.config.yaml",
+        "20261219T124926438868-sleuth.config.yaml",
+        "20261219T124928894144-sleuth.config.yaml",
+        "20261219T124934801176-sleuth.config.yaml",
+        "20261219T125144645815-sleuth.config.yaml",
+        "20261219T125146629005-sleuth.config.yaml",
+        "20261219T125152506769-sleuth.config.yaml",
+        "20261219T125304931474-sleuth.config.yaml",
+        "20261219T125306897852-sleuth.config.yaml",
+        "20261219T125312799116-sleuth.config.yaml",
+        "20261219T125430841706-sleuth.config.yaml",
+        "20261219T125433177710-sleuth.config.yaml",
+        "20261219T125439110603-sleuth.config.yaml",
+        "20261219T125548740082-sleuth.config.yaml",
+        "20261219T125551145825-sleuth.config.yaml",
+        "20261219T125557094807-sleuth.config.yaml"
+      ],
+      "initialPreps": [
+        "D12-budget-tooling",
+        "D12-budget-tooling\\AGENT-TASK.md",
+        "D12-budget-tooling\\effective-config.json",
+        "D12-budget-tooling\\experiment.yaml",
+        "D12-budget-tooling\\manifest.json",
+        "D12-budget-tooling\\policy.yaml",
+        "D12-budget-tooling\\protocol.md",
+        "D12-budget-tooling\\run.json",
+        "D12-budget-tooling\\seed-files.json",
+        "D12-budget-tooling\\seed.txt",
+        "D12-budget-tooling\\state.json",
+        "D12-budget-tooling\\state.json.decisions.jsonl",
+        "D12-budget-tooling\\state.json.lock.lock",
+        "D14-B11-auto",
+        "D14-B11-auto\\AGENT-TASK.md",
+        "D14-B11-auto\\effective-config.json",
+        "D14-B11-auto\\experiment.yaml",
+        "D14-B11-auto\\manifest.json",
+        "D14-B11-auto\\policy.yaml",
+        "D14-B11-auto\\protocol.md",
+        "D14-B11-auto\\seed-files.json",
+        "D14-B11-auto\\seed.txt",
+        "D14-B11-file",
+        "D14-B11-file\\AGENT-TASK.md",
+        "D14-B11-file\\effective-config.json",
+        "D14-B11-file\\experiment.yaml",
+        "D14-B11-file\\manifest.json",
+        "D14-B11-file\\policy.yaml",
+        "D14-B11-file\\protocol.md",
+        "D14-B11-file\\seed-files.json",
+        "D14-B11-file\\seed.txt",
+        "D14-B11-newscope",
+        "D14-B11-newscope\\AGENT-TASK.md",
+        "D14-B11-newscope\\effective-config.json",
+        "D14-B11-newscope\\experiment.yaml",
+        "D14-B11-newscope\\manifest.json",
+        "D14-B11-newscope\\policy.yaml",
+        "D14-B11-newscope\\protocol.md",
+        "D14-B11-newscope\\seed-files.json",
+        "D14-B11-newscope\\seed.txt",
+        "D14-B11-restored",
+        "D14-B11-restored\\AGENT-TASK.md",
+        "D14-B11-restored\\effective-config.json",
+        "D14-B11-restored\\experiment.yaml",
+        "D14-B11-restored\\manifest.json",
+        "D14-B11-restored\\policy.yaml",
+        "D14-B11-restored\\protocol.md",
+        "D14-B11-restored\\seed-files.json",
+        "D14-B11-restored\\seed.txt",
+        "skill-routing-hints-gepa",
+        "skill-routing-hints-gepa\\AGENT-TASK.md",
+        "skill-routing-hints-gepa\\effective-config.json",
+        "skill-routing-hints-gepa\\experiment.yaml",
+        "skill-routing-hints-gepa\\manifest.json",
+        "skill-routing-hints-gepa\\policy.yaml",
+        "skill-routing-hints-gepa\\protocol.md",
+        "skill-routing-hints-gepa\\run.json",
+        "skill-routing-hints-gepa\\seed-files.json",
+        "skill-routing-hints-gepa\\seed.txt",
+        "skill-routing-hints-gepa\\state.json",
+        "skill-routing-hints-gepa\\state.json.decisions.jsonl",
+        "skill-routing-hints-gepa\\state.json.lock.lock"
+      ],
+      "stagedPrepSha": "f7ce25a21e75aa9a7ce6d71472edcb2ae030ba7e0fd956d024012acb7d0dc0e8",
+      "worktreePrepSha": "f7ce25a21e75aa9a7ce6d71472edcb2ae030ba7e0fd956d024012acb7d0dc0e8"
+    }
+  },
+  "rpcActions": [
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-render",
+      "hasDocument": true,
+      "documentName": "d17-j02-form-draft",
+      "hasText": false
+    },
+    {
+      "action": "config-render",
+      "hasDocument": false,
+      "hasText": true,
+      "textState": {
+        "length": 1533,
+        "hasOriginalHead": false,
+        "lines": [
+          "  name: d17-j02-form-draft"
+        ]
+      }
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-render",
+      "hasDocument": false,
+      "hasText": true,
+      "textState": {
+        "length": 4955,
+        "hasOriginalHead": true,
+        "lines": [
+          "  name: \"d17-j02-text-save\"",
+          "# d17-j02-preserve-comment"
+        ]
+      }
+    },
+    {
+      "action": "save",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": true,
+      "textState": {
+        "length": 4955,
+        "hasOriginalHead": true,
+        "lines": [
+          "  name: \"d17-j02-text-save\"",
+          "# d17-j02-preserve-comment"
+        ]
+      },
+      "expectedSha": "35e1c07a575e"
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-render",
+      "hasDocument": false,
+      "hasText": true,
+      "textState": {
+        "length": 4955,
+        "hasOriginalHead": true,
+        "lines": [
+          "  name: \"d17-j02-text-save\"",
+          "# d17-j02-preserve-comment"
+        ]
+      }
+    },
+    {
+      "action": "save",
+      "kind": "global",
+      "hasDocument": true,
+      "documentName": "d17-j02-form-save",
+      "hasText": false,
+      "expectedSha": "20a9c0209b24"
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "save",
+      "kind": "global",
+      "hasDocument": true,
+      "documentName": "d17-j02-stale-form",
+      "hasText": false,
+      "expectedSha": "4b23efeb3a7f"
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-restore",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false,
+      "name": "20261219T125726893900-sleuth.config.yaml",
+      "backupSha": "20a9c0209b24",
+      "expectedSha": "db1535fcfecf"
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-restore",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false,
+      "name": "20261219T125726893900-sleuth.config.yaml",
+      "backupSha": "20a9c0209b24",
+      "expectedSha": "20a9c0209b24"
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-render",
+      "hasDocument": false,
+      "hasText": true,
+      "textState": {
+        "length": 10,
+        "hasOriginalHead": false,
+        "lines": []
+      }
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "read",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    },
+    {
+      "action": "config-backups",
+      "kind": "global",
+      "hasDocument": false,
+      "hasText": false
+    }
+  ],
+  "screenshotsRaw": [
+    "D:\\Record\\ux-playwright\\d17-originals\\d17-j02-text-comments-raw.jpg",
+    "D:\\Record\\ux-playwright\\d17-originals\\d17-j02-backups-raw.jpg"
+  ]
+}
