@@ -74,7 +74,7 @@ worktree 与 detached HEAD 不自动合并。worktree 里通常在做提 PR 的�
 
 查看配置与状态用 `python3 scripts/kb_sync.py --show`（只读，不联网）；改配置用 `python3 scripts/pr_status.py --set-sync`（`--remote` / `--branch` / `--disable` / `--auto-merge off` / `--check-reminders on|off` / `--check-minutes 分钟` / `--check-full-access on|off`），改归属仓用 `--set-identity --remote <名字>`，不要手改 JSON。
 
-`--show` 给出的 `behind` 和 `ahead` 分别数本机落后、领先同步远端多少个提交。面板先判 `behind > 0`：有就显示本机落后于远端（本机同时领先时再补一句领先数，并说明快进合并会被本地提交挡住）；`behind == 0` 才看 `ahead > 0`，显示本机有领先于远端的提交。不能用 `behind == 0` 判「本机与远端一致」：只有两端版本号相同才显示一致；权限受限的只读探测会把 `ahead` 记成 `unknown`，这时按版本号判断。
+`--show` 给出的 `behind` 和 `ahead` 分别数本机落后、领先同步远端多少个提交。面板先判 `behind > 0`：有就显示本机落后于远端（本机同时领先时再补一句领先数，并说明快进合并会被本地提交挡住）；`behind == 0` 才看 `ahead > 0`，显示本机有领先于远端的提交。不能用 `behind == 0` 判「本机与远端一致」：只有两端版本号相同才显示一致；权限受限的只读探测会把 `ahead` 记成 `unknown`，这时按版本号判断。本地与远端各有提交时，`--merge` 会先用 `git cherry` 按改动内容检查本地领先的提交：发现同一改动已在远端时不合并（`reason: local-commits-in-remote`），提示复核是否直接用远端内容覆盖本地提交。
 
 `sync.enabled` 只拦自动路径：开单时 `trace_begin.py` 的自动 fetch 与自动合并看它。后台提醒检查与手动同步不受它影响：提醒检查走 `python3 scripts/kb_sync.py --check`（只 fetch、不合并），手动「立即同步」走 `--merge --force`。`sync.auto_merge` 只管自动路径里的合并；groom 是显式动作，不看 `sync.enabled` 与 `sync.auto_merge`，关掉自动检查后知识整理仍会 fetch。要让整机不联网，用 `sleuth.config.yaml` 的 `sync.mode: "offline"`。
 

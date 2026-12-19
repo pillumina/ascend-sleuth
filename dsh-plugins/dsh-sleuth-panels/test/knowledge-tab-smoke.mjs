@@ -1728,6 +1728,25 @@ section('[知识库 · 客户端] 同步结果：成功 / 未自动合并 / 失�
     '同源校验不一致时不给合并，并写清原因', textOf(t5).slice(0, 240))
   check(!!findButton(t5, '把 origin 设为归属仓'), '同源校验不一致的提示带「设为归属仓」按钮')
 
+  const localEquivalent = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: false, reason_code: 'E_LOCAL_EQUIVALENT',
+      reason_text: '本地提交的内容已在远端，已停止同步',
+      equivalent_local_commits: ['602aa76c', 'deadbeef'],
+    }),
+  })
+  let t6 = await localEquivalent.runtime.render(localEquivalent.main.component, { view: 'knowledge', sessionId: 's1' })
+  clickButton(t6, '立即同步')
+  t6 = await localEquivalent.runtime.render(localEquivalent.main.component, { view: 'knowledge', sessionId: 's1' })
+  const localEquivalentText = textOf(t6)
+  check(localEquivalentText.indexOf('已停止同步：本机 2 个提交的内容在远端已有相同内容') >= 0,
+    '本地提交的内容已在远端：显示已停止同步与提交数', localEquivalentText.slice(0, 400))
+  check(localEquivalentText.indexOf('请复核是否直接用远端内容覆盖本地提交') >= 0,
+    '本地提交内容与远端相同时，建议复核是否覆盖本地提交', localEquivalentText.slice(0, 400))
+  check(localEquivalentText.indexOf('处理工作区或本地提交后，再点「立即同步」') < 0,
+    '同内容命中时不再只说通用的「处理本地提交」', localEquivalentText.slice(0, 400))
+
   const nothing = await bootClient({
     'ascend-kb-sync-show': () => showPayload(),
     'ascend-kb-sync-merge': () => ({ ok: true, merged: false, reason_code: '', reason_text: '' }),
@@ -2331,6 +2350,20 @@ section('[知识库 · host] 状态与失败分类')
     check(!!value && value.ok === true && value.merged === false && value.reason_code === 'E_UNTRACKED'
       && Array.isArray(value.blocking_paths) && value.blocking_paths[0] === 'knowledge/a.yaml',
       '未跟踪文件会挡住合并：归到 E_UNTRACKED 并带清单', JSON.stringify(value))
+  }
+
+  const equivalentMerge = Object.assign({}, showDoc, {
+    ok: true, merge: 'none', reason: 'local-commits-in-remote',
+    equivalent_local_commits: ['602aa76c', 'deadbeef'],
+  })
+  {
+    const host = await bootHost(defaultPlan({ 'kb_sync --merge': () => okStdout(JSON.stringify(equivalentMerge)) }))
+    const value = valueOf(await host.call('ascend-kb-sync-merge', {}))
+    check(!!value && value.ok === true && value.merged === false && value.reason_code === 'E_LOCAL_EQUIVALENT'
+      && Array.isArray(value.equivalent_local_commits)
+      && value.equivalent_local_commits.length === 2
+      && value.equivalent_local_commits[0] === '602aa76c',
+      '本地提交内容已在远端：归到 E_LOCAL_EQUIVALENT 并带出提交号', JSON.stringify(value))
   }
 
   const rescuedMerge = Object.assign({}, showDoc, {

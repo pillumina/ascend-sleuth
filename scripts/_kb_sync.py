@@ -585,6 +585,7 @@ def _empty_base(remote: str, branch: str, config: str, config_error: str = "") -
         "remote_rev": None,
         "behind": "unknown",
         "ahead": "unknown",
+        "equivalent_local_commits": [],
         "surface": {key: 0 for key in SURFACE_KEYS},
         # 合并前同名文件：上游本次新增/修改、本机同名的未跟踪文件（含非空目录）。None = 还没算或算不出。
         "collisions": None,
@@ -784,6 +785,14 @@ def sync(root: Path, *, do_fetch: bool = True, do_merge: bool = False,
         return result
 
     reason = _merge_blocker(root, branch, f"{remote}/{branch}", timeout)
+    if reason == "not-ancestor":
+        # 双方各有提交时，本机的提交可能只是远端已有改动的副本（cherry-pick / rebase）。
+        # 有同内容就停止同步，把提交清单交回面板提示复核，不替读者覆盖本地提交。
+        equivalent = _equivalent_local_commits(root, f"{remote}/{branch}", timeout)
+        if equivalent:
+            result.update(merge="none", reason="local-commits-in-remote",
+                          equivalent_local_commits=equivalent)
+            return result
     if reason:
         result["reason"] = reason
         return result
@@ -868,6 +877,24 @@ def _merge_blocker(root: Path, branch: str, remote_ref: str, timeout: float) -> 
     except (OSError, subprocess.SubprocessError):
         return "not-ancestor"
     return "" if proc.returncode == 0 else "not-ancestor"
+
+
+def _equivalent_local_commits(root: Path, remote_ref: str, timeout: float):
+    """本地领先的提交里，远端已有相同改动内容的那部分（git cherry 的 `-` 行）。
+
+    比的是补丁内容（patch-id），不看提交号：远端 cherry-pick 或 rebase 后的同一改动
+    换了 SHA 也能认出来。git 不能跑或输出不是预期形状时返回 []，沿用原来的
+    not-ancestor 结论。
+    """
+    text = _git_text(root, ["cherry", remote_ref, "HEAD"], timeout)
+    if not text:
+        return []
+    found = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "-":
+            found.append(parts[1])
+    return found
 
 
 def _record_fetch_failure(root: Path, result: dict, reason: str, error: str = "",
@@ -978,6 +1005,7 @@ MERGE_REASONS = {
     "worktree": "当前检出是 linked worktree",
     "branch-mismatch": "当前分支与配置分支不一致",
     "not-ancestor": "HEAD 不是远端分支的祖先",
+    "local-commits-in-remote": "本地提交的内容已在远端",
     "dirty": "工作区有未提交改动",
     "untracked-collision": "本地有未跟踪的同名文件或目录会挡住合并",
     "merge-in-progress": "有进行中的 merge/rebase/cherry-pick",
@@ -1146,6 +1174,10 @@ def render_sync(result: dict) -> str:
             lines.append("  需要取回：把归档目录里的文件移回原路径。")
     else:
         lines.append(f"知识库已是 {remote_ref} {result.get('remote_rev')}。")
+    if result.get("reason") == "local-commits-in-remote":
+        equivalent = result.get("equivalent_local_commits") or []
+        count = f"本机 {len(equivalent)} 个提交" if equivalent else "本机提交"
+        lines.append(f"  {count}的内容在远端已有相同内容；请复核是否直接用远端内容覆盖本地提交（会丢弃本地提交）。")
     if result.get("identity_explicit") and not result.get("identity_resolved"):
         lines.append("归属仓解析不到；把 settings 的 identity.remote 改成本机已有的远端。")
     elif result.get("same_repo") is False:

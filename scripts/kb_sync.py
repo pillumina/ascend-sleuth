@@ -69,8 +69,11 @@ detached HEAD 不自动合并——合并会改当前检出的 HEAD，而 worktr
   ok       true / false
   reason   "" | timeout | network | credential | permission-denied | no-remote |
            not-a-repo | lock | exit-<n> | offline | disabled | dirty |
-           branch-mismatch | not-ancestor | merge-in-progress | auto-merge-off |
-           not-ff | untracked-collision | same-repo | identity-unresolved
+           branch-mismatch | not-ancestor | local-commits-in-remote |
+           merge-in-progress | auto-merge-off | not-ff | untracked-collision |
+           same-repo | identity-unresolved
+           local-commits-in-remote = 本地领先的提交里有远端已有相同内容的（git cherry），
+           停止同步，equivalent_local_commits 带对应提交号
            credential = 认不出凭据：https 的 401/403 / Authentication failed、
            SSH 的 `Permission denied (publickey)` / `Host key verification failed.`
   fetch_error  本次 fetch 失败时 git 原始输出的一行（凭据类取 ssh / git 的原因行，其余取末条
@@ -80,6 +83,8 @@ detached HEAD 不自动合并——合并会改当前检出的 HEAD，而 worktr
            manual（`--merge` / `--sync` 带 `--force` 的路径）/ auto（自动路径）；
            没有记录时为空
   merge    ff-only | none
+  equivalent_local_commits  本地领先、但远端已有相同改动内容的提交（完整 SHA）；
+           只有 reason=local-commits-in-remote 时非空
   surface  各键计数：knowledge / routing / reference / methodology / panel / other；
            ff-only 合并成功时表示本次合并带进来的改动面，没有合并时表示本地落后于远端的改动面
   surface_known  false 表示 surface 计数不可用（只在 degraded 时出现）

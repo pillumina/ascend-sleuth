@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:28a961a2cbd1)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:31661eed5430)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:cfa2bc0bb506)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:f6d908d0c36e)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:28a961a2cbd1) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:cfa2bc0bb506) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -158,7 +158,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.32'
+    const PANEL_VERSION = '0.11.33'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -4280,7 +4280,7 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:31661eed5430) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:f6d908d0c36e) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
@@ -4706,6 +4706,9 @@ return {
       if (r === 'untracked-collision') {
         return { code: 'E_UNTRACKED', message: '本地有未跟踪的同名文件或目录会挡住合并' }
       }
+      if (r === 'local-commits-in-remote') {
+        return { code: 'E_LOCAL_EQUIVALENT', message: '本地提交的内容已在远端，已停止同步' }
+      }
       if (r === 'not-ff' || r === 'not-ancestor') return { code: 'E_NOT_FF', message: '本地提交不能快进' }
       if (r === 'branch-mismatch') return { code: 'E_BRANCH', message: '当前不在配置分支上' }
       if (r === 'merge-in-progress') return { code: 'E_MERGE_IN_PROGRESS', message: '上一次合并还没结束' }
@@ -5020,6 +5023,8 @@ return {
         previous_rev: merged ? syncStr(doc.local_rev_before) : '',
         behind: merged ? syncNum(doc.behind_before) : syncNum(doc.behind),
         ahead: syncNum(doc.ahead),
+        equivalent_local_commits: Array.isArray(doc.equivalent_local_commits)
+          ? doc.equivalent_local_commits.map(v => String(v)) : [],
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,

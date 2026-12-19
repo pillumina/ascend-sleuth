@@ -285,6 +285,7 @@ return {
       E_DIRTY: '工作区有未提交改动',
       E_UNTRACKED: '本地有未跟踪的同名文件或目录会挡住合并',
       E_NOT_FF: '本地提交不能快进',
+      E_LOCAL_EQUIVALENT: '本地提交的内容已在远端，已停止同步',
       E_WORKTREE: '当前在 worktree 里',
       E_PERM: '当前会话不能写仓库',
       E_UNSUPPORTED: '本机脚本还不支持这个操作',
@@ -329,6 +330,7 @@ return {
       if (code === 'E_DIRTY') return '先提交或 git stash，再点「立即同步」。'
       if (code === 'E_UNTRACKED') return '把这些文件移走或提交后，再点「立即同步」。'
       if (code === 'E_NOT_FF') return '本地提交不能快进；处理后再同步。'
+      if (code === 'E_LOCAL_EQUIVALENT') return '请复核是否直接用远端内容覆盖本地提交；覆盖会丢弃本地提交。'
       if (code === 'E_WORKTREE') return '在 worktree 里不自动合并；回主检出再试。'
       if (code === 'E_SAME_REPO') return '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。'
       if (code === 'E_IDENTITY') return '改回 origin（默认），或把该远端补回来。'
@@ -448,6 +450,14 @@ return {
             text: '没有自动合并：本地有' + (blockedPaths.length ? ' ' + blockedPaths.length + ' 个' : '')
               + '未跟踪的同名文件或目录会挡住合并。',
             hint: kbHintFor('E_UNTRACKED'), detail: blockedPaths.join('\n') }
+        }
+        if (r.reason_code === 'E_LOCAL_EQUIVALENT') {
+          const equivalent = Array.isArray(r.equivalent_local_commits) ? r.equivalent_local_commits : []
+          return { kind: 'warn', code: 'E_LOCAL_EQUIVALENT',
+            text: '已停止同步：' + (equivalent.length ? '本机 ' + equivalent.length + ' 个提交' : '本机提交')
+              + '的内容在远端已有相同内容，请复核是否直接用远端内容覆盖本地提交。',
+            hint: '覆盖会丢弃本地提交；确认不再需要这些提交后再覆盖。',
+            detail: equivalent.map(v => kbShortRev(String(v))).join('\n') }
         }
         const moved = Array.isArray(r.rescued) && r.rescued.length
           ? ' 已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。' : ''

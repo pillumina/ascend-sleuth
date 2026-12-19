@@ -1008,6 +1008,44 @@ class MergeTest(ConfiguredCase):
         self.assertEqual(doc["merge"], "none")
         self.assertEqual(doc["reason"], "not-ancestor")
 
+    def test_same_patch_in_remote_stops_merge_and_lists_local_commit(self):
+        # 本地与远端各有一个内容相同的提交（提交号不同）：必须停止，不写工作区；
+        # 把本机那份提交带回去，让面板提示复核是否直接覆盖本地提交。
+        (self.repo / "knowledge" / "same.yaml").write_text("cases: []\n", encoding="utf-8")
+        git(self.repo, "add", "knowledge/same.yaml")
+        git(self.repo, "commit", "-qm", "local same patch")
+        local = git(self.repo, "rev-parse", "HEAD")
+        self.upstream({"knowledge/same.yaml": "cases: []\n"})
+        before = git(self.repo, "rev-parse", "HEAD")
+        code, doc = self.run_cli("--merge", "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["merge"], "none")
+        self.assertEqual(doc["reason"], "local-commits-in-remote")
+        self.assertEqual(doc["equivalent_local_commits"], [local])
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), before)
+        self.assertEqual(doc["behind"], 1)
+        self.assertEqual(doc["ahead"], 1)
+        self.assertIn("请复核是否直接用远端内容覆盖本地提交", kb_sync.render_sync(doc))
+
+    def test_any_same_patch_among_local_commits_stops_merge(self):
+        # 本机领先 2 个提交，只有第一个在远端有同内容：有命中就停止，清单只列命中的。
+        (self.repo / "knowledge" / "same.yaml").write_text("cases: []\n", encoding="utf-8")
+        git(self.repo, "add", "knowledge/same.yaml")
+        git(self.repo, "commit", "-qm", "local content also upstream")
+        same = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "local.txt").write_text("x\n", encoding="utf-8")
+        git(self.repo, "add", "local.txt")
+        git(self.repo, "commit", "-qm", "local only")
+        self.upstream({"knowledge/same.yaml": "cases: []\n"})
+        _code, doc = self.run_cli("--merge", "--json")
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["merge"], "none")
+        self.assertEqual(doc["reason"], "local-commits-in-remote")
+        self.assertEqual(doc["equivalent_local_commits"], [same])
+        self.assertEqual(doc["ahead"], 2)
+        self.assertEqual(doc["behind"], 1)
+
     def test_dirty_working_tree_blocks_merge(self):
         self.upstream({"knowledge/a.yaml": "cases: []\n"})
         (self.repo / "README.md").write_text("dirty\n", encoding="utf-8")

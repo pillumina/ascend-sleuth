@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:10143892c657)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:bfad02ea00d5)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:23a70633fc11)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:a83345409251)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:cdcb5dd40750)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:10143892c657) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:bfad02ea00d5) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -476,7 +476,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.32'
+    const PANEL_VERSION = '0.11.33'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -7102,7 +7102,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:23a70633fc11) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:a83345409251) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7390,6 +7390,7 @@ return {
       E_DIRTY: '工作区有未提交改动',
       E_UNTRACKED: '本地有未跟踪的同名文件或目录会挡住合并',
       E_NOT_FF: '本地提交不能快进',
+      E_LOCAL_EQUIVALENT: '本地提交的内容已在远端，已停止同步',
       E_WORKTREE: '当前在 worktree 里',
       E_PERM: '当前会话不能写仓库',
       E_UNSUPPORTED: '本机脚本还不支持这个操作',
@@ -7434,6 +7435,7 @@ return {
       if (code === 'E_DIRTY') return '先提交或 git stash，再点「立即同步」。'
       if (code === 'E_UNTRACKED') return '把这些文件移走或提交后，再点「立即同步」。'
       if (code === 'E_NOT_FF') return '本地提交不能快进；处理后再同步。'
+      if (code === 'E_LOCAL_EQUIVALENT') return '请复核是否直接用远端内容覆盖本地提交；覆盖会丢弃本地提交。'
       if (code === 'E_WORKTREE') return '在 worktree 里不自动合并；回主检出再试。'
       if (code === 'E_SAME_REPO') return '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。'
       if (code === 'E_IDENTITY') return '改回 origin（默认），或把该远端补回来。'
@@ -7553,6 +7555,14 @@ return {
             text: '没有自动合并：本地有' + (blockedPaths.length ? ' ' + blockedPaths.length + ' 个' : '')
               + '未跟踪的同名文件或目录会挡住合并。',
             hint: kbHintFor('E_UNTRACKED'), detail: blockedPaths.join('\n') }
+        }
+        if (r.reason_code === 'E_LOCAL_EQUIVALENT') {
+          const equivalent = Array.isArray(r.equivalent_local_commits) ? r.equivalent_local_commits : []
+          return { kind: 'warn', code: 'E_LOCAL_EQUIVALENT',
+            text: '已停止同步：' + (equivalent.length ? '本机 ' + equivalent.length + ' 个提交' : '本机提交')
+              + '的内容在远端已有相同内容，请复核是否直接用远端内容覆盖本地提交。',
+            hint: '覆盖会丢弃本地提交；确认不再需要这些提交后再覆盖。',
+            detail: equivalent.map(v => kbShortRev(String(v))).join('\n') }
         }
         const moved = Array.isArray(r.rescued) && r.rescued.length
           ? ' 已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。' : ''

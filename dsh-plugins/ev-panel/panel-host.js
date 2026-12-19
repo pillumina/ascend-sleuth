@@ -423,6 +423,9 @@ return {
       if (r === 'untracked-collision') {
         return { code: 'E_UNTRACKED', message: '本地有未跟踪的同名文件或目录会挡住合并' }
       }
+      if (r === 'local-commits-in-remote') {
+        return { code: 'E_LOCAL_EQUIVALENT', message: '本地提交的内容已在远端，已停止同步' }
+      }
       if (r === 'not-ff' || r === 'not-ancestor') return { code: 'E_NOT_FF', message: '本地提交不能快进' }
       if (r === 'branch-mismatch') return { code: 'E_BRANCH', message: '当前不在配置分支上' }
       if (r === 'merge-in-progress') return { code: 'E_MERGE_IN_PROGRESS', message: '上一次合并还没结束' }
@@ -737,6 +740,8 @@ return {
         previous_rev: merged ? syncStr(doc.local_rev_before) : '',
         behind: merged ? syncNum(doc.behind_before) : syncNum(doc.behind),
         ahead: syncNum(doc.ahead),
+        equivalent_local_commits: Array.isArray(doc.equivalent_local_commits)
+          ? doc.equivalent_local_commits.map(v => String(v)) : [],
         reason_code: blocked ? blocked.code : '',
         reason_text: blocked ? blocked.message : '',
         surface: surface,
