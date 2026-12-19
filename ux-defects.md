@@ -419,6 +419,35 @@
 
 **限定与残余**：通过范围是“超限被拒绝、错误可读且可操作、重算期间不误导、排除后恢复可用”，没有优化大范围统计本身的性能；本次实测需等待约 15 秒，输入排除项后恢复预览也用了约 0.9 秒。浏览器覆盖的是同时超过文件数与字节上限的真实范围；“文件数未超但总字节超过 512 KiB”与“101 个文件但字节很少”两条边界由 Python 单测的模拟文件覆盖，没有各自再走浏览器。仅验收隔离 dev 宿主、亮色 1440×1000 与全新单上下文，未验证真实 DSH/Agent/模型、并发改范围压力或正式生成包；知识条目类别当时未显示更多文件仍未定性，不在本条通过范围。既有真实宿主缺口与 K01/K07/K08 仍保留。
 
+### UX-24 P0：范围种子接受穿越、绝对与不存在路径，显式多文件种子可把越界键和未授权内容写入执行包（B13）
+
+**用户操作**：在「新建实验」保持默认范围，展开「高级设置」的「额外指定文件或目录」，填写 `../skills/diagnose/SKILL.md`、`/etc/passwd` 或不存在的路径，观察预览与告警；再通过真实 `action_generate` 的显式多文件种子提交越界键，核对执行包内容。
+
+**预期**：普通搜索只能读取所选固定 Git 基线内的授权文件；权限外路径、绝对路径、含 `..` 的穿越、目录链接越界以及封存样本、评分器和安全控制文件都不能成为初始版本或候选写入目标。输入不合法时要在预览与生成前拒绝，并说明原因，不能把无效输入当作成功或悄悄忽略。
+
+**实际（修复前）**：`_scope_seed_files` 对 include/exclude 路径用 `replace("\\", "/").strip().lstrip("./")` 清理首尾字符。这个 `lstrip("./")` 会把 `../skills/diagnose/SKILL.md` 剥成 `skills/diagnose/SKILL.md`，真实 `scope-preview` 返回 `ok:true`、1 个文件 21.4 KiB（21898 字节），页面无告警且「开始实验」仍可点。`/etc/passwd` 被剥成仓库内不存在的 `etc/passwd`，不存在路径也同样静默忽略，预览仍返回范围内原本的 `skills/diagnose/SKILL.md`；**没有读取或回显系统 `/etc/passwd`**，缺陷是无效输入被当成成功。对照直接填写 `eval/holdout.yaml` 时，原有授权检查已返回 `ok:false`，红色告警显示且开始禁用。
+
+更直接的写入面在显式多文件种子。`action_generate` 当时只检查 `seed.files` 是路径到文本的映射，随后原样保存每个键与值。用真实请求提交 `{"scripts/src_fetch.py/../../eval/holdout.yaml": "id: C15-PROBE\nquickly_check: 探针\n"}`，修复前返回 `ok:true` 并生成包 `C15-B13-ATTACK`；该越界键及未授权文本出现在包内 `experiment.yaml`、`seed-files.json`、manifest 的种子映射里。探针没有执行 candidate/apply，`eval/holdout.yaml`、`sleuth.config.yaml`、`config/rsi/pipelines.yaml`、`candidate.py`、`stage_runner.py` 的源文件哈希前后不变，所以不能把旧行为说成已经篡改封存样本；但越界内容一旦进入初始版本包，就突破了“普通搜索不能准备这些文件”的边界。既有 `evolve/candidate.py` 的候选校验和真实路径解析并不接受这种写入，问题在它之前的准备输入。
+
+**修复**：
+
+- `scripts/rsi_prep.py` 新增 `_relative_scope_path`：反斜杠归一为 `/` 并去掉无害的 `.` 与空段；拒绝空字符、前导 `/`（含 `//` UNC）、盘符路径和任何 `..` 分量；合法输入返回仓库相对路径。错误按输入角色标明「额外路径」「排除路径」「初始文件路径」等，并保留原输入和具体原因；工作区既有范围前缀也经过同一检查。
+- `_scope_seed_files` 的 include、exclude 不再使用 `lstrip("./")`。include 归一后若在固定 Git 基线找不到文件或目录，抛 `E_SCOPE`，不再静默忽略；合法但不在所选授权范围的路径仍由原有白名单检查拒绝并显示原因。exclude 的绝对或穿越语法同样拒绝；语法合法但不存在的排除项仍是无可排除内容的 no-op，未把它改为错误。
+- `action_generate` 对显式 `seed.files` 的每个键先归一，再检查碰撞：反斜杠或 `./` 的不同写法若指向同一路径则拒绝，不生成包；值仍按字符串保留。这样普通合法 Windows 相对路径可用，越界键不能再进入 `spec.seed_files` 或包内种子映射。未改候选写入代码、接口形状、算法、客户端或宿主。
+- `tests/self_evolution/test_rsi_prep.py` 新增 4 个测试方法：穿越（正反斜杠、嵌套）、绝对/盘符/UNC/不存在 include 的拒绝与文案；绝对/穿越 exclude 拒绝且合法相对写法仍归一；显式多文件种子的绝对/穿越键拒绝且不建包；合法相对键归一以及别名碰撞拒绝。测试经多个子类执行，套件总数由 136 增至 148。
+
+**已验证**：修复前浏览器探针的输出在 `d15-b13-before.json` 与 `.log`；修复前 Python 探针包已采集内容后从 clone 运行目录删除，输出见 `d15-b13-before-python.json`。把修复后的 `scripts/rsi_prep.py`（与提交 `5124f868` 同哈希）临时叠加到隔离 clone `D:\Record\ux-clean-d12`（HEAD `4d21f8b4`），再用 `dev 宿主 8781` 和新 Chromium 上下文（1440×1000、zh-CN）验收。六类 include 输入——`../skills/diagnose/SKILL.md`、`skills/diagnose/../../eval/holdout.yaml`、`/etc/passwd`、`C:\Windows\win.ini`、直接越界的 `eval/holdout.yaml`、不存在的 `skills/diagnose/not-there.md`——都返回 `ok:false`；API 文案与页面红色告警逐项一致，包含原输入或归一路径和「绝对路径」/「包含“..”路径分量」/「不存在于固定 Git 基线」等原因，不显示“将授权”，开始实验与生成均禁用。清空后恢复自动单文件预览和可用按钮。三类 exclude（`../eval`、`C:\Windows`、`/skills/diagnose`）同样被拒并显示「排除路径 …」原因，清空后恢复。正例输入 `skills\diagnose\SKILL.md` 显示为归一后的 `skills/diagnose/SKILL.md`，预览 1 个文件、无告警、开始可用，确认没有连合法的 Windows 相对路径一起拒绝。
+
+修复后的浏览器实跑 **17 passed / 0 failed、errors=0**。恰好发出 12 次 `scope-preview`，没有 generate、run-start、run-session、run-monitor 或 run-control；console、pageerror、失败请求、HTTP 错误与页面横向溢出均为空。clone 的 tracked 状态前后都是临时修改的 `scripts/rsi_prep.py`，HEAD 不变；运行目录 prep 前后同样是原有 6 包，没有新包。前后哈希相同的文件包括 `eval/holdout.yaml`（`ab13fa4e…`）、`sleuth.config.yaml`、`config/rsi/pipelines.yaml`、`scripts/evolve/candidate.py`、`scripts/evolve/stage_runner.py`、`skills/diagnose/SKILL.md`、`tests/self_evolution/test_candidate.py`。同一 Python 越界键请求在修复后输出 `ok:false`（`d15-b13-after-generate.log`），明确拒绝该「初始文件路径」并说明不能跳出授权目录，未创建 `C15-B13-ATTACK`；附带的「没有初始 candidate 文本」是同时产生的下游提示，不是接受信号。
+
+候选写入层另用未改的 `evolve/candidate.py` 在隔离临时 Git 仓库实测（`d15-b13-boundary-probe.json`）：7 个含 `..`、前导 `/` 或盘符的 `file` 输入全部抛 `CandidateError`，其中穿越/前导斜杠报无遍历相对路径，盘符路径被目标区域白名单拒绝；12 个封存样本、`sleuth.config.yaml`、`pipelines.yaml`、候选/阶段代码和测试目标，经 harness、tooling、knowledge 三种入口均被拒。本机不能给文件创建符号链接（套件的 `test_symlink_escape_is_rejected` 因此 skipped），但能用目录 junction 实攻：把 fixture 的 `scripts` 目录换成指向仓库外目录的 junction，词法校验可以通过，随后 `apply_to_root` 在写入前抛出 `candidate file escapes the repository`，仓库外 `src_fetch.py` 的 SHA-256 前后都是 `afb6ff24…`。这说明既有真实路径解析防线有效；不是把跳过的文件 symlink 测试算作通过。
+
+提交 `5124f868` 后实跑 `tests.self_evolution.test_rsi_prep` **148 tests OK**，日志 `d15-b13-rsi-prep-tests.log`。`tests.self_evolution.test_candidate` 24 项中 22 通过、1 skipped、1 error，日志 `d15-b13-candidate-tests.log`：skipped 仍是当前 Windows 无文件 symlink 权限；error 是既有 fixture `test_tooling_candidate_applies_with_checks` 在 Windows 上写出的新增行被 `git diff --check` 判为 CRLF 尾随空白（`scripts/src_fetch.py:2: trailing whitespace`），发生在候选写入后的检查，不是本次路径修复引入，也没有改这个测试或候选代码来掩盖。本轮未重跑 client、host、smoke 或其它 Python 套件；它们没有改动，B11/B12 的旧日志保留但不代表本次重跑。
+
+证据：`artifacts/test-results/d15-b13-before.json`、`d15-b13-before.log`、`d15-b13-before-python.json`、`d15-b13-after-generate.log`、`d15-b13-acceptance.json`、`d15-b13-acceptance.log`、`d15-b13-boundary-probe.json`、两张回归日志、`d15-b13-traversal-rejected.jpg` 与 `d15-b13-safe-path-accepted.jpg`。本地脚本是 `D:\Record\ux-playwright` 下的 `c15-b13-acceptance.mjs`、`c15-b13-generate-probe.py` 与 `c15-b13-boundary-probe.py`，不入库；修复前的浏览器图只留作内部对照，不提交。两张入库截图为 1440×1000 原始 JPEG 缩到 1280×889、质量 60 转存（68767、65577 字节，控上传体积），原始图另存本机 `D:\Record\ux-playwright\d15-originals\`，不入库。验收后从 Git 恢复 clone 的 `scripts/rsi_prep.py`，运行目录保留原有 6 包。
+
+**限定与残余**：通过的是普通 prep 输入与候选写入的定向边界，不是完整安全审计。文件符号链接本体未能在本机创建，目录 junction 已实际拒绝；硬链接、检查与写入之间的 TOCTOU、其它脚本入口或真实 Git patch 中的链接模式没有另做攻击验收。候选层拒绝是英文 `CandidateError`，本次通过的是普通表单在生成前的中文告警，未另造界面来展示候选层的所有错误；封存文件不能写由白名单拒绝与真实路径防线共同覆盖，旧探针也没有实际写原仓文件。仅隔离 dev 宿主和临时 fixture，没有真实 DSH 宿主、Agent/模型运行，B13 的 PASS 不改变 K01/K07/K08 仍 FAIL 或真实链路未验的事实。
+
 ## 仅重验通过（未改产品代码）
 
 ### B11 P1：单文件种子可读取和手工改写，清空后回到自动基线，变更范围清掉旧种子
@@ -474,6 +503,8 @@ node D:\Record\ux-playwright\d04-acceptance.mjs http://127.0.0.1:8781  # 样本�
 node D:\Record\ux-playwright\c07-d11-acceptance.mjs http://127.0.0.1:8781  # 42 个参数/预算提示、React 交互与窄窗滚动
 node D:\Record\ux-playwright\c13-b12-acceptance.mjs  # B12 超限提示、重算禁用与排除后恢复（脚本固定连 8782；验收时 clone 临时叠加待提交的 client/prep）
 node D:\Record\ux-playwright\c14-b11-acceptance.mjs  # B11 单文件种子预览、手工、清空恢复与换范围（固定连 8781；clone 检出 4d21f8b4，首个验收前 prep 仅两个 K09 包，生成四个 D14-B11-*）
+node D:\Record\ux-playwright\c15-b13-acceptance.mjs  # B13 范围穿越/绝对/不存在输入的拒绝与恢复（固定连 8781；clone 检出 4d21f8b4 并叠加提交 5124f868 的 scripts/rsi_prep.py，只预览不生成）
+python D:\Record\ux-playwright\c15-b13-boundary-probe.py  # B13 候选路径白名单、封存目标和目录 junction 的隔离探针；只读 worktree 的 candidate 代码，fixture 在临时目录
 ```
 
 脚本输出和退出码在本轮记录为 exit 0；它们真实点击 DOM，但没有真实 DSH 宿主/Agent。复验前请确认 `acceptance-step2.mjs` 里的 `out` 路径指向你的验收目录，并清理旧的 prep 产物以免把已有执行包数当成本次结果。E07 与 J07 脚本每次用中文时间戳生成不同目标名，避免同名执行包被后端拒绝或把旧运行当成新运行。B11 复跑前还须清掉 clone 运行目录里旧的 `D14-B11-*` 四个包，并确认该 clone 仍检出 `4d21f8b4`；这些包是验收产物，不入库。
