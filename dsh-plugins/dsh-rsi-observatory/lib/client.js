@@ -7004,7 +7004,10 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         if (!selected || phase !== 'ready') return undefined
         let alive = true
+        let inFlight = false
         const timer = setInterval(function () {
+          if (!alive || inFlight) return
+          inFlight = true
           props.prep('run-monitor', {
             prepId: selected, runId: selected,
             cursor: cursor === '' ? undefined : cursor,
@@ -7029,6 +7032,8 @@ window.__ModuleLoader__.load({
             setPollError('')
           }).catch(function (failure) {
             if (alive) setPollError(String(failure.message || failure))
+          }).finally(function () {
+            inFlight = false
           })
         }, 5000)
         return function () { alive = false; clearInterval(timer) }
@@ -7137,6 +7142,10 @@ window.__ModuleLoader__.load({
                   : data.automationMode === 'manual' ? '人工执行' : asText(data.automationMode))
                 + ' · ' + (data.agentSessionId ? 'Agent 会话 ' + shortId(data.agentSessionId, 12) : '尚未关联会话')
                 + ' · 最近更新 ' + (data.updatedAt ? formatAge(data.secondsSinceUpdate) : '未记录')) : null),
+              data ? h('p', { className: 'rsi-sub' },
+                '目标 ' + targetLabel(data.target)
+                + (data.component ? ' · 范围 ' + data.component : '')
+                + ' · 开始时间 ' + (data.startedAt ? formatAt(data.startedAt) : '未记录')) : null,
               data && data.agentSessionId ? h('p', { className: 'rsi-hint' }, monitorSessionLabel(data)) : null,
               data && data.waitingApproval ? h('p', { className: 'rsi-hint' },
                 '当前动作等待人工确认；请在关联会话中处理。') : null,

@@ -2103,7 +2103,12 @@ def _run_state_problem(checkout: Path, raw_state: str) -> str:
 
 
 def _run_arm_row(state: Dict[str, Any]) -> Tuple[str, str, int, int]:
-    """当前臂：pending 上有就用它，否则按 arm_index 取 spec 的臂。"""
+    """当前臂：pending 上有就用它，否则按 arm_index 取 spec 的臂。
+
+    一个臂收尾后 arm_index 已经指到下一个臂或等于臂数，此时没有当前
+    loop。回退到最后一条真实 arm_results 记录的臂和算法，不用 spec
+    猜一个没执行过的臂；没有记录时仍返回空。
+    """
     spec = state.get("spec") if isinstance(state.get("spec"), dict) else {}
     arms = spec.get("arms") if isinstance(spec.get("arms"), list) else []
     try:
@@ -2116,6 +2121,23 @@ def _run_arm_row(state: Dict[str, Any]) -> Tuple[str, str, int, int]:
     if (not arm or not loop) and 0 <= index < len(arms) and isinstance(arms[index], dict):
         arm = arm or str(arms[index].get("name") or "")
         loop = loop or str(arms[index].get("loop") or "")
+    results = [item for item in state.get("arm_results") or [] if isinstance(item, dict)]
+    if results:
+        last = results[-1]
+        last_arm = str(last.get("arm") or "")
+        last_loop = str(last.get("loop") or "")
+        if not last_loop and last_arm:
+            last_loop = next((str(item.get("loop") or "") for item in arms
+                              if isinstance(item, dict)
+                              and str(item.get("name") or "") == last_arm), "")
+        if not arm and last_arm:
+            arm = last_arm
+        if not loop and last_arm and last_arm == arm:
+            loop = last_loop
+        if arm == last_arm and not 0 <= index < len(arms):
+            index = next((offset for offset, item in enumerate(arms)
+                          if isinstance(item, dict)
+                          and str(item.get("name") or "") == arm), index)
     return arm, loop, index, len(arms)
 
 
@@ -2711,6 +2733,13 @@ def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
     ]
     updated_candidates = [item for item in updated_candidates if item]
     updated_at = max(updated_candidates) if updated_candidates else None
+    started_at = str(run.get("started_at") or "") or None
+    if not started_at and row.get("startedEpoch") is not None:
+        try:
+            started_at = datetime.fromtimestamp(
+                float(row["startedEpoch"]), tz=timezone.utc).replace(microsecond=0).isoformat()
+        except (TypeError, ValueError, OverflowError, OSError):
+            started_at = None
     seconds_since_update = None
     if updated_at:
         try:
@@ -2748,6 +2777,7 @@ def action_run_monitor(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[
         "status": _monitor_status(row, state),
         "phase": (current_action or {}).get("kind") or row.get("phase") or "unknown",
         "stage": row.get("phase"),
+        "startedAt": started_at,
         "updatedAt": updated_at,
         "lastHeartbeatAt": heartbeat_at,
         "heartbeatAgeSeconds": heartbeat_age,
