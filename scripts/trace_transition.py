@@ -19,6 +19,7 @@ transition 事件；面板、skill、终端都调它。
   python3 scripts/trace_transition.py <sid> --field sedimented --state submitted --inbox-path …
   python3 scripts/trace_transition.py <sid> --field content --content-file /tmp/content.json --by agent --json
   python3 scripts/trace_transition.py <sid> --field candidate --candidate-summary "<摘要>" --ref-id <ref-id> --by agent --source agent
+  python3 scripts/trace_transition.py <sid> --field candidate --candidate-summary "<摘要>" --revert-candidate --by agent --source agent
   python3 scripts/trace_transition.py <sid> --to archived --kind withdrawn --expect-sha256 <hex> --json
   python3 scripts/trace_transition.py <sid> --json --payload-base64 <b64>
   （`--payload-base64` 是给「复制到任意终端」用的：base64 是纯 ASCII 单行，bash / zsh /
@@ -543,25 +544,34 @@ def _reference_ids(root: Path) -> tuple[set[str], bool]:
 
 
 def apply_candidate(doc: dict, text: str, args, root: Path) -> tuple[str, dict, dict]:
-    """把一条 reference 候选标成「已产出」并记下词条 id。
+    """把一条 reference 候选标成「已产出」并记下词条 id；`--revert-candidate` 时还原为 proposed。
 
     为什么由写入口做：这是 trace 里唯一一处「诊断产出了先验词条」的落点。没有它，
     只产出词条、没命中 case 的单在 trace 里只能写 `sedimented: none`，面板会一直把它
     算成「待复核」。只接受 `kind: reference`，只从 proposed/drafted 改成 produced，
     不改 case 候选的沉淀状态（那条轴由 to-postmortem/groom 回写）。
+
+    `--revert-candidate` 是撤销路径：PR 没提交、被关闭/拒绝或本地产出被撤回时，把
+    produced 还原成 proposed 并清掉 ref_id（不要求词条还在 references/ 里，因为 PR 未合入时
+    它本来就不在主干）。只接受当前为 produced 的 reference 候选。
     """
     candidates = doc.get("sediment_candidates")
     if not isinstance(candidates, list) or not candidates:
         raise Fail("E_SCHEMA", "这单没有 sediment_candidates，没有可回写的候选")
+    revert = bool(getattr(args, "revert_candidate", False))
     ref_id = str(getattr(args, "ref_id", None) or "").strip()
-    if not ref_id:
-        raise Fail("E_SCHEMA", "需要一个 --ref-id（产出词条的 id）", requirements=["ref_id"])
-    if not REF_ID_RE.match(ref_id):
+    if not revert:
+        if not ref_id:
+            raise Fail("E_SCHEMA", "需要一个 --ref-id（产出词条的 id）", requirements=["ref_id"])
+        if not REF_ID_RE.match(ref_id):
+            raise Fail("E_SCHEMA", f"--ref-id '{ref_id}' 不是词条 id 形态（小写字母/数字/连字符）",
+                       requirements=["ref_id"])
+        known, broken = _reference_ids(root)
+        if known and not broken and ref_id not in known:
+            raise Fail("E_SCHEMA", f"references/ 里没有 id 为 {ref_id} 的词条；先产出词条再回写，或确认 id 没写错",
+                       requirements=["ref_id"])
+    elif ref_id and not REF_ID_RE.match(ref_id):
         raise Fail("E_SCHEMA", f"--ref-id '{ref_id}' 不是词条 id 形态（小写字母/数字/连字符）",
-                   requirements=["ref_id"])
-    known, broken = _reference_ids(root)
-    if known and not broken and ref_id not in known:
-        raise Fail("E_SCHEMA", f"references/ 里没有 id 为 {ref_id} 的词条；先产出词条再回写，或确认 id 没写错",
                    requirements=["ref_id"])
 
     idx = getattr(args, "candidate_index", None)
@@ -602,6 +612,26 @@ def apply_candidate(doc: dict, text: str, args, root: Path) -> tuple[str, dict, 
     if kind != "reference":
         raise Fail("E_SCHEMA", f"sediment_candidates[{i}] 是 {kind or '未标 kind'} 候选，只能标记 reference 候选")
     status = str(cand.get("status") or "proposed")
+    summary_text = str(cand.get("summary") or "")
+
+    if revert:
+        if status != "produced":
+            raise Fail("E_NO_CHANGE", f"这条候选当前是 {status}，不是 produced，无需撤销",
+                       current=status)
+        current_ref = str(cand.get("ref_id") or "")
+        if ref_id and current_ref != ref_id:
+            raise Fail("E_SCHEMA", f"这条候选标的是 {current_ref}，与 --ref-id {ref_id} 不一致",
+                       current=current_ref)
+        updated = dict(cand)
+        updated["status"] = "proposed"
+        updated.pop("ref_id", None)
+        rows = list(candidates)
+        rows[i] = updated
+        new_text = put_block(text, "sediment_candidates", list_block("sediment_candidates", rows))
+        new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
+        return new_text, doc, {"candidateIndex": i, "reverted": True,
+                               "previousRefId": current_ref, "summary": summary_text}
+
     if status == "produced":
         if str(cand.get("ref_id") or "") == ref_id:
             raise Fail("E_NO_CHANGE", "这条候选已经标记为产出", ref_id=ref_id)
@@ -617,8 +647,7 @@ def apply_candidate(doc: dict, text: str, args, root: Path) -> tuple[str, dict, 
     rows[i] = updated
     new_text = put_block(text, "sediment_candidates", list_block("sediment_candidates", rows))
     new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
-    return new_text, doc, {"candidateIndex": i, "refId": ref_id, "summary": str(cand.get("summary") or "")}
-
+    return new_text, doc, {"candidateIndex": i, "refId": ref_id, "summary": summary_text}
 
 def sedimented_block(doc: dict, state: str, case_id: str, inbox_path: str) -> str:
     current = doc.get("sedimented") if isinstance(doc.get("sedimented"), dict) else {}
@@ -1157,6 +1186,8 @@ def main(argv=None) -> int:
                     help="--field candidate：候选摘要（与 trace 里逐字一致；唯一匹配才写）")
     ap.add_argument("--ref-id", default=None,
                     help="--field candidate：产出词条的 id（写进候选的 ref_id）")
+    ap.add_argument("--revert-candidate", action="store_true",
+                    help="--field candidate：把已标 produced 的 reference 候选还原为 proposed 并清掉 ref_id（PR 关闭/拒绝时用）")
     ap.add_argument("--by", default="cli", choices=["user", "agent", "cli"])
     ap.add_argument("--source", default="cli", choices=["panel", "cli", "agent", "import"])
     ap.add_argument("--expect-sha256", default=None)
@@ -1216,11 +1247,13 @@ def main(argv=None) -> int:
                     "verdict": "verdict",
                     "review_note": "review_note", "content_file": "content_file",
                     "candidate_index": "candidate_index", "candidate_summary": "candidate_summary",
-                    "ref_id": "ref_id"}.get(key)
+                    "ref_id": "ref_id", "revert_candidate": "revert_candidate"}.get(key)
             if attr and getattr(args, attr, None) in (None, ""):
                 setattr(args, attr, value)
         if payload.get("reopen"):
             args.reopen = True
+        if payload.get("revert_candidate"):
+            args.revert_candidate = True
 
     root = Path(args.root) if args.root else Path(__file__).resolve().parents[1]
     if args.field == "outcome":
@@ -1233,7 +1266,13 @@ def main(argv=None) -> int:
             print(json.dumps(result, ensure_ascii=False))
         elif args.field == "candidate":
             c = result.get("candidate") or {}
-            print(f"已回写：候选 #{c.get('candidateIndex')} → produced（{c.get('refId')}）")
+            excerpt = str(c.get("summary") or "")
+            excerpt = excerpt[:36] + ("…" if len(excerpt) > 36 else "")
+            who = f"第 {int(c.get('candidateIndex', 0)) + 1} 条 reference 候选"
+            if c.get("reverted"):
+                print(f"已撤销回写：{who} → proposed（原 ref_id：{c.get('previousRefId') or '无'}）｜摘要：{excerpt}")
+            else:
+                print(f"已回写：{who} → produced（{c.get('refId')}）｜摘要：{excerpt}")
         else:
             print(f"已记录：{result.get('from')} → {result.get('to')}（{args.session_id}）")
         if result.get("warnings"):

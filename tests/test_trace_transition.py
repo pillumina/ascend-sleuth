@@ -60,7 +60,7 @@ def args(**kw):
                     handed_to=None, duplicate_of=None, note=None, summary=None, severity=None,
                     fix_emitted=None, stop_reason=None, by="user", source="panel",
                     expect_sha256=None, field=None, state=None, case_id=None, inbox_path=None,
-                    candidate_index=None, candidate_summary=None, ref_id=None,
+                    candidate_index=None, candidate_summary=None, ref_id=None, revert_candidate=False,
                     dry_run=False, scheme_version=None)
     defaults.update(kw)
     return argparse.Namespace(**defaults)
@@ -771,6 +771,37 @@ class CandidateWriteTest(_TraceCase):
             self.apply(
                                 args(field="candidate", candidate_index=0,
                                      ref_id="no-such-ref-id-xyz"))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_revert_marks_proposed_and_clears_ref_id(self):
+        self.make(extra=CANDS)
+        self.apply(args(field="candidate", candidate_index=0, ref_id="test-ref"))
+        result = self.apply(args(field="candidate", candidate_index=0, revert_candidate=True))
+        self.assertTrue(result["candidate"].get("reverted"))
+        self.assertEqual(result["candidate"].get("previousRefId"), "test-ref")
+        doc = self.load()
+        self.assertEqual(doc["sediment_candidates"][0]["status"], "proposed")
+        self.assertNotIn("ref_id", doc["sediment_candidates"][0])
+        self.assertEqual(doc["sediment_candidates"][1]["status"], "proposed")
+
+    def test_revert_requires_produced(self):
+        self.make(extra=CANDS)
+        with self.assertRaises(tt.Fail) as ctx:
+            self.apply(args(field="candidate", candidate_index=0, revert_candidate=True))
+        self.assertEqual(ctx.exception.code, "E_NO_CHANGE")
+
+    def test_revert_ref_id_mismatch_rejected(self):
+        self.make(extra=CANDS)
+        self.apply(args(field="candidate", candidate_index=0, ref_id="test-ref"))
+        with self.assertRaises(tt.Fail) as ctx:
+            self.apply(args(field="candidate", candidate_index=0, ref_id="other-ref",
+                            revert_candidate=True))
+        self.assertEqual(ctx.exception.code, "E_SCHEMA")
+
+    def test_revert_case_candidate_rejected(self):
+        self.make(extra=CANDS)
+        with self.assertRaises(tt.Fail) as ctx:
+            self.apply(args(field="candidate", candidate_index=1, revert_candidate=True))
         self.assertEqual(ctx.exception.code, "E_SCHEMA")
 
     def test_already_produced_is_no_change(self):

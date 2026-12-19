@@ -148,7 +148,7 @@ sediment_candidates:
 
 判"能不能当 reference"的判定标准：换个事故、换个客户还成立吗？只对本次个案成立的内容属于 case（走 to-postmortem）。
 
-`produced` 只用于 `kind: reference`：to-reference 产出词条后把对应候选从 `proposed`/`drafted` 改成 `produced` 并写 `ref_id`（写入口是 `scripts/trace_transition.py --field candidate`）。它回答"这单产出了哪些词条"，也让面板把"已产出"与"待复核"分开；case 候选的沉淀状态仍由 `sedimented` 那条轴记，不写 `produced`。
+`produced` 只用于 `kind: reference`：to-reference 产出词条后把对应候选从 `proposed`/`drafted` 改成 `produced` 并写 `ref_id`（写入口是 `scripts/trace_transition.py --field candidate`）。它回答"这单产出了哪些词条"，也让面板把"已产出"与"待复核"分开；case 候选的沉淀状态仍由 `sedimented` 那条轴记，不写 `produced`。PR 被关闭/拒绝/撤回时用 `--revert-candidate` 还原为 `proposed` 并清掉 `ref_id`。
 
 ### `procedure_follow` 事件（方法缺口消费点）
 
