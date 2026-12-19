@@ -1523,6 +1523,73 @@ class PrepTest(unittest.TestCase):
         state.update({"phase": "done", "stop_reason": "complete"})
         self.assertEqual(prep._monitor_status(row, state), "completed")
 
+    def test_run_arm_row_falls_back_to_the_last_recorded_arm(self):
+        arms = [{"name": "gepa", "loop": "gepa"}, {"name": "skillopt", "loop": "skillopt"}]
+        done = {
+            "spec": {"arms": arms}, "arm_index": 2, "phase": "done",
+            "pending": None, "arm_results": [{"arm": "gepa", "loop": "gepa"},
+                                              {"arm": "skillopt", "loop": "skillopt"}],
+        }
+        self.assertEqual(prep._run_arm_row(done), ("skillopt", "skillopt", 1, 2))
+        only_gepa = dict(done, arm_results=[{"arm": "gepa", "loop": "gepa"}])
+        self.assertEqual(prep._run_arm_row(only_gepa), ("gepa", "gepa", 0, 2))
+        no_loop = dict(done, arm_results=[{"arm": "gepa"}])
+        self.assertEqual(prep._run_arm_row(no_loop), ("gepa", "gepa", 0, 2))
+        self.assertEqual(prep._run_arm_row(dict(done, arm_results=[])), ("", "", 2, 2))
+
+        active = {
+            "spec": {"arms": arms}, "arm_index": 1, "phase": "arm",
+            "pending": None, "arm_results": [{"arm": "gepa", "loop": "gepa"}],
+        }
+        self.assertEqual(prep._run_arm_row(active), ("skillopt", "skillopt", 1, 2))
+        pending = dict(active, arm_index=0, pending={"arm": "gepa", "loop": "gepa"})
+        self.assertEqual(prep._run_arm_row(pending), ("gepa", "gepa", 0, 2))
+
+    def test_run_monitor_keeps_algorithm_after_the_last_arm_finished(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        bundle = self.root / generated["dir"]
+        state = bundle / "state.json"
+        init = run_cli("experiment", "arms", "init",
+                       "--spec", str(self.root / generated["files"]["experiment"]),
+                       "--state", str(state), "--root", str(self.root),
+                       "--policy", str(self.root / generated["files"]["policy"]))
+        self.assertEqual(init.returncode, 0, init.stderr)
+        text_file = self.root / "reflect.txt"
+        text_file.write_text(SKILL + "\n\n补充路由证据。", encoding="utf-8")
+        for _ in range(60):
+            pending = json.loads(run_cli("experiment", "arms", "next",
+                                         "--state", str(state)).stdout)
+            if pending.get("kind") == "stop":
+                break
+            action = pending["action"]
+            if action["kind"] == "evaluate":
+                result = run_cli("experiment", "arms", "apply", "--state", str(state),
+                                 "--kind", "evaluate", "--score", "0.5",
+                                 "--feedback", "路由已命中", "--tokens", "10")
+            elif action["kind"] == "reflect":
+                result = run_cli("experiment", "arms", "apply", "--state", str(state),
+                                 "--kind", "reflect", "--text-file", str(text_file))
+            else:
+                self.fail(f"unexpected action {action!r}")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.fail("实验没有在 60 个动作内收尾")
+
+        saved = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["phase"], "done")
+        self.assertEqual(saved["arm_index"], len(saved["spec"]["arms"]))
+        self.assertFalse(saved.get("loop"))
+        monitor = prep.action_run_monitor(self.root, self.base, {
+            "prepId": "prep-gepa-test", "runId": "prep-gepa-test"})
+        self.assertTrue(monitor["ok"], monitor)
+        self.assertEqual(monitor["status"], "completed")
+        self.assertEqual(monitor["loop"], "gepa")
+        self.assertEqual(monitor["arm"], "gepa")
+        run_record = json.loads((bundle / "run.json").read_text(encoding="utf-8"))
+        self.assertTrue(run_record.get("started_at"))
+        self.assertEqual(monitor["startedAt"], run_record["started_at"])
+
 
 class ValidationPrepTest(PrepTest):
     def test_candidate_proposal_builds_requirements_and_keeps_parent(self):

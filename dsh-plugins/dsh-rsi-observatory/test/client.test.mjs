@@ -84,7 +84,7 @@ function makeReact() {
   }
 }
 
-function loadPlugin(services = {}, reactOverride = null) {
+function loadPlugin(services = {}, reactOverride = null, globals = null) {
   let definition = null
   const documentStub = {
     head: { appendChild() {} },
@@ -92,14 +92,14 @@ function loadPlugin(services = {}, reactOverride = null) {
       return { dataset: {}, textContent: '', remove() {}, setAttribute() {} }
     },
   }
-  const context = vm.createContext({
+  const context = vm.createContext(Object.assign({
     window: { __ModuleLoader__: { load(value) { definition = value } } },
     document: documentStub,
     navigator: { clipboard: { writeText() { return Promise.resolve() } } },
     console,
     setInterval() { return 1 },
     clearInterval() {},
-  })
+  }, globals || {}))
   vm.runInContext(src, context, { filename: 'client.js' })
   assert.ok(definition, 'client.js 应调用 window.__ModuleLoader__.load')
   assert.equal(definition.id, 'dsh-rsi-observatory')
@@ -454,6 +454,8 @@ test('实验监控显示真实运行状态并调用运行控制', async () => {
     ok: true, experimentId: 'EX-1', runId: 'EX-1', prepId: 'EX-1', name: 'EX-1',
     status: 'waiting_approval', phase: 'evaluate', stage: 'arm',
     automationMode: 'assisted', loop: 'gepa', arm: 'gepa',
+    target: 'skill', component: 'diagnose.routing_hints',
+    startedAt: '2026-12-18T02:00:00+00:00',
     waitingApproval: true, actionKey: 'key-1', paused: false,
     agentSessionId: 'sess-1',
     agentSession: { active: true, running: true, pendingInput: ['question'] },
@@ -498,6 +500,8 @@ test('实验监控显示真实运行状态并调用运行控制', async () => {
   assert.ok(runtimeText(tree).includes('EX-1'))
   assert.ok(runtimeText(tree).includes('Agent 会话活跃'))
   assert.ok(runtimeText(tree).includes('等待回答'))
+  assert.ok(runtimeText(tree).includes('目标 诊断说明与流程 · 范围 diagnose.routing_hints'))
+  assert.ok(runtimeText(tree).includes('开始时间 2026-12-18'))
   assert.equal(findRuntimeButton(tree, '批准当前动作'), null)
   findRuntimeButton(tree, '暂停').props.onClick()
   tree = await runtime.render(plugin.__test.Page, { sessionId: 's-1' }, 6)
@@ -633,6 +637,62 @@ test('实验监控展示候选树、缺失指标与候选正文', async () => {
   assert.ok(calls.some((call) => call.action === 'candidate-read'
     && call.payload.candidateId === 'c1' && call.payload.arm === 'gepa'))
   assert.ok(runtimeText(tree).includes('候选正文'))
+})
+
+test('监控轮询在上一轮未返回时不叠加请求，失败后下一轮仍可重试', async () => {
+  const intervals = []
+  const timers = {
+    setInterval(fn, ms) { intervals.push({ fn, ms }); return intervals.length },
+    clearInterval(id) { const item = intervals[id - 1]; if (item) item.cleared = true },
+  }
+  const runtime = makeStatefulRuntime()
+  const { plugin } = loadPlugin({}, runtime.React, timers)
+  const base = {
+    ok: true, experimentId: 'EX-1', runId: 'EX-1', prepId: 'EX-1', name: 'EX-1',
+    status: 'completed', phase: 'done', stage: 'done', automationMode: 'manual',
+    loop: 'gepa', arm: 'gepa', agentSessionId: null, waitingApproval: false, paused: false,
+    budget: { totals: {} }, candidates: [], evaluations: [], events: [],
+    nextCursor: '1', full: true, cursorReset: false,
+  }
+  let polls = 0
+  let settle = null
+  const prep = (action, payload) => {
+    if (action !== 'run-monitor') return Promise.resolve({ ok: true })
+    polls += 1
+    if (polls === 1) return Promise.resolve(base)
+    return new Promise((resolve, reject) => { settle = { resolve, reject, payload } })
+  }
+  await runtime.render(plugin.__test.MonitorPanel, {
+    sessionId: 's-1', prep, runs: [{ prepId: 'EX-1', name: 'EX-1' }], initialRun: 'EX-1',
+  }, 5)
+  const timer = intervals.find((item) => item.ms === 5000)
+  assert.ok(timer, '首屏完成后应安装 5 秒轮询')
+  assert.equal(polls, 1)
+
+  timer.fn()
+  assert.equal(polls, 2)
+  assert.equal(settle.payload.cursor, '1')
+  timer.fn()
+  timer.fn()
+  timer.fn()
+  assert.equal(polls, 2, '上一轮挂起期间不应再发轮询请求')
+
+  settle.reject(new Error('网络超时'))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  timer.fn()
+  assert.equal(polls, 3, '失败结束后下一轮应能重试')
+  timer.fn()
+  assert.equal(polls, 3, '重试挂起期间仍不叠加')
+
+  settle.resolve(Object.assign({}, base, {
+    full: false, nextCursor: '2',
+    events: [{ seq: 2, kind: 'reflect', candidateId: 'c1' }],
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  timer.fn()
+  assert.equal(polls, 4, '成功结束后下一轮应能继续')
+  settle.resolve(Object.assign({}, base, { full: false, nextCursor: '2' }))
+  await new Promise((resolve) => setTimeout(resolve, 0))
 })
 
 test('一键启动在保存会话关联失败后可以只修复关联', async () => {
