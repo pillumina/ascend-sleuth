@@ -1,0 +1,23 @@
+clone=D:\Record\ux-clean-d12 head=4d21f8b4736d648f767e1930286356163af9eb04 statusBefore=""
+prep before=["D12-budget-tooling","skill-routing-hints-gepa"]
+PASS 初始范围只有一个基线文件且C0输入为空 :: {"seedText":"","seedSelect":{"value":"","options":[["","选择可用文件"],["skills/diagnose/SKILL.md","skills/diagnose/SKILL.md（21898 B）"]]},"previewStatus":"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）"}
+PASS 初始可生成 :: [{"text":"开始实验","disabled":false}]
+PASS 初始版本提供当前单文件基线供预览 :: {"value":"","options":[["","选择可用文件"],["skills/diagnose/SKILL.md","skills/diagnose/SKILL.md（21898 B）"]]}
+PASS 未选择文件时读取按钮尚不可用 :: [{"text":"使用该文件","disabled":true},{"text":"开始实验","disabled":false}]
+PASS 留空时生成固定基线自动C0执行包 :: {"ok":true,"id":"D14-B11-auto"}
+PASS 自动C0正文来自固定基线的诊断单文件且未标记手工 :: {"source":"scope","path":"skills/diagnose/SKILL.md","sha":"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1","bytes":21898,"manifestSha":"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1"}
+PASS 选择可用文件后读取按钮可用 :: [{"text":"使用该文件","disabled":false},{"text":"开始实验","disabled":false},{"text":"生成执行包","disabled":false}]
+PASS 单文件手工种子入口读入完整C0正文 :: {"previewLength":11373,"expectedLength":11373,"statuses":["已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）","已选 3 条（均为已启用的回归样本）","已读取种子文件；可在下面继续编辑。"]}
+PASS 读取文件后可以改为单文件手工正文 :: {"length":11403,"marker":true}
+PASS 生成包实际使用手工种子文本而不是固定基线 :: {"source":"manual","path":"skills/diagnose/SKILL.md","sha":"df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9","manifestSha":"df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9","marker":true}
+PASS 清空初始版本后文本为空，界面说明留空会建立自动C0 :: {"seedText":"","statuses":["已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）","已选 3 条（均为已启用的回归样本）","执行包已生成：D14-B11-file（D14-B11-file）"],"alerts":[]}
+PASS 清空后恢复自动种子，包内不含旧手工正文 :: {"source":"scope","path":"skills/diagnose/SKILL.md","sha":"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1","oldMarker":false,"id":"D14-B11-restored"}
+PASS 变更范围前手工种子确实在草稿中 :: {"length":45}
+PASS 变更允许修改范围会清空旧手工种子并明确说明将重建C0 :: {"seedText":"","statuses":["本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。","已选 4 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）","已选 3 条（均为已启用的回归样本）","执行包已生成：D14-B11-restored（D14-B11-restored）"],"previewStatus":"已选 4 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）"}
+PASS 范围变化后预览仍是单文件且草稿不含旧手工文本 :: {"checkedRegions":["选择修改范围 核验与证据检查","选择修改范围 工作轨迹与证据保存","选择修改范围 源码访问策略","选择修改范围 知识检索策略"],"seedLength":0}
+PASS 新范围生成的C0只取当前固定基线，不含旧范围手工种子 :: {"source":"scope","sha":"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1","oldMarker":false,"regions":["diagnose.verification_checklist","diagnose.trace_evidence","diagnose.source_usage","diagnose.knowledge_usage"]}
+PASS 全流程页面无横向溢出且无控制台或网络错误 :: {"overflow":0,"uiLogs":[]}
+PASS 只产生执行包，未请求启动或运行链路 :: ["generate","seed-slice","generate","generate","generate"]
+PASS 隔离克隆仍为同一提交且跟踪文件干净，仅运行时新增四个包 :: {"head":"4d21f8b4736d648f767e1930286356163af9eb04","status":"","newPackages":["D14-B11-auto","D14-B11-file","D14-B11-newscope","D14-B11-restored"]}
+PASS 所有生成包都独立且正文/摘要区分正确 :: {"autoId":"D14-B11-auto","manualId":"D14-B11-file","restoredId":"D14-B11-restored","newScopeId":"D14-B11-newscope","baseDigest":"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1","restoredDigest":"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1","manualDigest":"df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9"}
+RESULT passed=20 failed=0

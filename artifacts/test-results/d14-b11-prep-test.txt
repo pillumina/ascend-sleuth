@@ -1,0 +1,277 @@
+﻿python : test_bootstrap_lists_native_surfaces (tests.self_evolution.test_rsi_prep.PrepTest.test_bootstrap_lists_native_
+surfaces) ... ok
+所在位置 行:1 字符: 209
++ ... ing]::UTF8; python -m unittest tests.self_evolution.test_rsi_prep -v  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_bootstrap_...urfaces) ... ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_broken_prep_is_listed_but_not_loadable (tests.self_evolution.test_rsi_prep.PrepTest.test_broken_prep_is_listed_but
+_not_loadable) ... ok
+test_config_save_digest_survives_crlf_input (tests.self_evolution.test_rsi_prep.PrepTest.test_config_save_digest_surviv
+es_crlf_input) ... ok
+test_effective_layers_and_override (tests.self_evolution.test_rsi_prep.PrepTest.test_effective_layers_and_override) ...
+ ok
+test_explore_state_bundles_seed_files_and_effective (tests.self_evolution.test_rsi_prep.PrepTest.test_explore_state_bun
+dles_seed_files_and_effective) ... ok
+test_generate_and_record_chain (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_and_record_chain)
+从生成的 spec 建状态、确定性驱动、写搜索记录，再经 open_store 读出。 ... ok
+test_generate_auto_multifile_seed_from_scope (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_auto_multifile_
+seed_from_scope) ... ok
+test_generate_bundle_and_spec (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_bundle_and_spec) ... ok
+test_generate_non_native_policy_card (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_non_native_policy_card)
+ ... ok
+test_generate_policy_snapshot_commands_and_no_overwrite (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_poli
+cy_snapshot_commands_and_no_overwrite) ... ok
+test_generate_rejects_control_recipe_as_primary (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_rejects_cont
+rol_recipe_as_primary) ... ok
+test_generate_rejects_missing_materials (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_rejects_missing_mate
+rials) ... ok
+test_generate_rejects_test_purpose_sample (tests.self_evolution.test_rsi_prep.PrepTest.test_generate_rejects_test_purpo
+se_sample) ... ok
+test_global_validate_save_conflict_and_backup (tests.self_evolution.test_rsi_prep.PrepTest.test_global_validate_save_co
+nflict_and_backup) ... ok
+test_goal_preset_freezes_policy_and_exploration_without_global_write (tests.self_evolution.test_rsi_prep.PrepTest.test_
+goal_preset_freezes_policy_and_exploration_without_global_write) ... ok
+test_judge_preview_checks_location_scope_size_and_digest (tests.self_evolution.test_rsi_prep.PrepTest.test_judge_previe
+w_checks_location_scope_size_and_digest) ... ok
+test_list_and_load_policy_bundle (tests.self_evolution.test_rsi_prep.PrepTest.test_list_and_load_policy_bundle) ... ok
+test_list_and_load_prep_bundle (tests.self_evolution.test_rsi_prep.PrepTest.test_list_and_load_prep_bundle) ... ok
+test_materials_ready_and_missing (tests.self_evolution.test_rsi_prep.PrepTest.test_materials_ready_and_missing) ... ok
+test_monitor_evaluations_keep_search_and_post_arm_eval_apart (tests.self_evolution.test_rsi_prep.PrepTest.test_monitor_
+evaluations_keep_search_and_post_arm_eval_apart) ... ok
+test_monitor_status_keeps_last_phase_while_waiting_for_result (tests.self_evolution.test_rsi_prep.PrepTest.test_monitor
+_status_keeps_last_phase_while_waiting_for_result) ... ok
+test_mount_keeps_history_when_bootstrap_fails (tests.self_evolution.test_rsi_prep.PrepTest.test_mount_keeps_history_whe
+n_bootstrap_fails) ... ok
+test_mount_returns_first_screen_data_in_one_call (tests.self_evolution.test_rsi_prep.PrepTest.test_mount_returns_first_
+screen_data_in_one_call) ... ok
+test_protocol_items (tests.self_evolution.test_rsi_prep.PrepTest.test_protocol_items) ... ok
+test_protocol_scoring_uses_effective_defaults_and_overrides (tests.self_evolution.test_rsi_prep.PrepTest.test_protocol_
+scoring_uses_effective_defaults_and_overrides) ... ok
+test_reapo_prep_adds_eval_role_and_recipe (tests.self_evolution.test_rsi_prep.PrepTest.test_reapo_prep_adds_eval_role_a
+nd_recipe) ... ok
+test_reapo_prep_rejects_regression_train_sample (tests.self_evolution.test_rsi_prep.PrepTest.test_reapo_prep_rejects_re
+gression_train_sample) ... ok
+test_recipe_validate_save_and_backup (tests.self_evolution.test_rsi_prep.PrepTest.test_recipe_validate_save_and_backup)
+ ... ok
+test_run_monitor_resets_stale_cursor_and_reads_partial_last_line (tests.self_evolution.test_rsi_prep.PrepTest.test_run_
+monitor_resets_stale_cursor_and_reads_partial_last_line) ... ok
+test_run_monitor_returns_candidate_tree_events_and_increments (tests.self_evolution.test_rsi_prep.PrepTest.test_run_mon
+itor_returns_candidate_tree_events_and_increments) ... ok
+test_run_session_bind_records_agent_session (tests.self_evolution.test_rsi_prep.PrepTest.test_run_session_bind_records_
+agent_session) ... ok
+test_runs_lists_in_progress_prepared_run (tests.self_evolution.test_rsi_prep.PrepTest.test_runs_lists_in_progress_prepa
+red_run) ... ok
+test_runs_reports_state_outside_checkout_and_skips_broken_run (tests.self_evolution.test_rsi_prep.PrepTest.test_runs_re
+ports_state_outside_checkout_and_skips_broken_run) ... ok
+test_sample_answers_are_visible_except_protected_purposes (tests.self_evolution.test_rsi_prep.PrepTest.test_sample_answ
+ers_are_visible_except_protected_purposes) ... ok
+test_scope_seed_limit_reports_total_and_directory_exclusion_recovers (tests.self_evolution.test_rsi_prep.PrepTest.test_
+scope_seed_limit_reports_total_and_directory_exclusion_recovers) ... ok
+test_scope_seed_preview_reports_actual_bytes_and_512_kib_limit (tests.self_evolution.test_rsi_prep.PrepTest.test_scope_
+seed_preview_reports_actual_bytes_and_512_kib_limit) ... ok
+test_seed_read_slice_and_outside_root (tests.self_evolution.test_rsi_prep.PrepTest.test_seed_read_slice_and_outside_roo
+t) ... ok
+test_validate_recipe_rejects_path_like_id (tests.self_evolution.test_rsi_prep.PrepTest.test_validate_recipe_rejects_pat
+h_like_id) ... ok
+test_bootstrap_lists_native_surfaces (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_bootstrap_lists_native
+_surfaces) ... ok
+test_broken_prep_is_listed_but_not_loadable (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_broken_prep_is_
+listed_but_not_loadable) ... ok
+test_candidate_proposal_builds_requirements_and_keeps_parent (tests.self_evolution.test_rsi_prep.ValidationPrepTest.tes
+t_candidate_proposal_builds_requirements_and_keeps_parent) ... ok
+test_candidate_proposal_preserves_source_error (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_candidate_pr
+oposal_preserves_source_error) ... ok
+test_candidate_read_classifies_full_text (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_candidate_read_cla
+ssifies_full_text) ... ok
+test_candidate_read_finds_state_text_and_target_file (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_candid
+ate_read_finds_state_text_and_target_file) ... ok
+test_candidate_read_flags_digest_mismatch_and_missing_state (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test
+_candidate_read_flags_digest_mismatch_and_missing_state) ... ok
+test_candidate_read_multifile_diff_and_missing_parent_is_explicit (tests.self_evolution.test_rsi_prep.ValidationPrepTes
+t.test_candidate_read_multifile_diff_and_missing_parent_is_explicit) ... ok
+test_candidate_read_parent_and_initial_text_diffs (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_candidate
+_read_parent_and_initial_text_diffs) ... ok
+test_config_save_digest_survives_crlf_input (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_config_save_dig
+est_survives_crlf_input) ... ok
+test_default_candidate_names_distinguish_search_sources (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_def
+ault_candidate_names_distinguish_search_sources) ... ok
+test_effective_layers_and_override (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_effective_layers_and_ove
+rride) ... ok
+test_explore_state_bundles_seed_files_and_effective (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_explore
+_state_bundles_seed_files_and_effective) ... ok
+test_generate_and_record_chain (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_and_record_chain)
+从生成的 spec 建状态、确定性驱动、写搜索记录，再经 open_store 读出。 ... ok
+test_generate_auto_multifile_seed_from_scope (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_auto_
+multifile_seed_from_scope) ... ok
+test_generate_bundle_and_spec (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_bundle_and_spec) ...
+ ok
+test_generate_non_native_policy_card (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_non_native_po
+licy_card) ... ok
+test_generate_policy_snapshot_commands_and_no_overwrite (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_gen
+erate_policy_snapshot_commands_and_no_overwrite) ... ok
+test_generate_rejects_control_recipe_as_primary (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_re
+jects_control_recipe_as_primary) ... ok
+test_generate_rejects_missing_materials (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_rejects_mi
+ssing_materials) ... ok
+test_generate_rejects_test_purpose_sample (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_generate_rejects_
+test_purpose_sample) ... ok
+test_global_validate_save_conflict_and_backup (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_global_valida
+te_save_conflict_and_backup) ... ok
+test_goal_preset_freezes_policy_and_exploration_without_global_write (tests.self_evolution.test_rsi_prep.ValidationPrep
+Test.test_goal_preset_freezes_policy_and_exploration_without_global_write) ... ok
+test_judge_preview_checks_location_scope_size_and_digest (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_ju
+dge_preview_checks_location_scope_size_and_digest) ... ok
+test_list_and_load_policy_bundle (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_list_and_load_policy_bundl
+e) ... ok
+test_list_and_load_prep_bundle (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_list_and_load_prep_bundle) .
+.. ok
+test_materials_ready_and_missing (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_materials_ready_and_missin
+g) ... ok
+test_monitor_evaluations_keep_search_and_post_arm_eval_apart (tests.self_evolution.test_rsi_prep.ValidationPrepTest.tes
+t_monitor_evaluations_keep_search_and_post_arm_eval_apart) ... ok
+test_monitor_status_keeps_last_phase_while_waiting_for_result (tests.self_evolution.test_rsi_prep.ValidationPrepTest.te
+st_monitor_status_keeps_last_phase_while_waiting_for_result) ... ok
+test_mount_keeps_history_when_bootstrap_fails (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_mount_keeps_h
+istory_when_bootstrap_fails) ... ok
+test_mount_returns_first_screen_data_in_one_call (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_mount_retu
+rns_first_screen_data_in_one_call) ... ok
+test_protocol_items (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_protocol_items) ... ok
+test_protocol_scoring_uses_effective_defaults_and_overrides (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test
+_protocol_scoring_uses_effective_defaults_and_overrides) ... ok
+test_reapo_prep_adds_eval_role_and_recipe (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_reapo_prep_adds_e
+val_role_and_recipe) ... ok
+test_reapo_prep_rejects_regression_train_sample (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_reapo_prep_
+rejects_regression_train_sample) ... ok
+test_recipe_validate_save_and_backup (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_recipe_validate_save_a
+nd_backup) ... ok
+test_run_monitor_resets_stale_cursor_and_reads_partial_last_line (tests.self_evolution.test_rsi_prep.ValidationPrepTest
+.test_run_monitor_resets_stale_cursor_and_reads_partial_last_line) ... ok
+test_run_monitor_returns_candidate_tree_events_and_increments (tests.self_evolution.test_rsi_prep.ValidationPrepTest.te
+st_run_monitor_returns_candidate_tree_events_and_increments) ... ok
+test_run_session_bind_records_agent_session (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_run_session_bin
+d_records_agent_session) ... ok
+test_runs_lists_in_progress_prepared_run (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_runs_lists_in_prog
+ress_prepared_run) ... ok
+test_runs_reports_state_outside_checkout_and_skips_broken_run (tests.self_evolution.test_rsi_prep.ValidationPrepTest.te
+st_runs_reports_state_outside_checkout_and_skips_broken_run) ... ok
+test_sample_answers_are_visible_except_protected_purposes (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_s
+ample_answers_are_visible_except_protected_purposes) ... ok
+test_scope_seed_limit_reports_total_and_directory_exclusion_recovers (tests.self_evolution.test_rsi_prep.ValidationPrep
+Test.test_scope_seed_limit_reports_total_and_directory_exclusion_recovers) ... ok
+test_scope_seed_preview_reports_actual_bytes_and_512_kib_limit (tests.self_evolution.test_rsi_prep.ValidationPrepTest.t
+est_scope_seed_preview_reports_actual_bytes_and_512_kib_limit) ... ok
+test_seed_read_slice_and_outside_root (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_seed_read_slice_and_o
+utside_root) ... ok
+test_validate_recipe_rejects_path_like_id (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_validate_recipe_r
+ejects_path_like_id) ... ok
+test_validation_save_rejects_hint_text (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_validation_save_reje
+cts_hint_text) ... ok
+test_validation_save_writes_proposal_and_instruction (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_valida
+tion_save_writes_proposal_and_instruction) ... ok
+test_validation_task_read_and_finalize_round_trip (tests.self_evolution.test_rsi_prep.ValidationPrepTest.test_validatio
+n_task_read_and_finalize_round_trip) ... ok
+test_bootstrap_lists_native_surfaces (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_bootstrap_lists_nat
+ive_surfaces) ... ok
+test_broken_prep_is_listed_but_not_loadable (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_broken_prep_
+is_listed_but_not_loadable) ... ok
+test_config_save_digest_survives_crlf_input (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_config_save_
+digest_survives_crlf_input) ... ok
+test_derive_requires_parent_and_manual_still_requires_goal (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.te
+st_derive_requires_parent_and_manual_still_requires_goal) ... ok
+test_derive_without_requirements_reads_parent_snapshot (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_d
+erive_without_requirements_reads_parent_snapshot) ... ok
+test_effective_layers_and_override (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_effective_layers_and_
+override) ... ok
+test_explore_state_bundles_seed_files_and_effective (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_expl
+ore_state_bundles_seed_files_and_effective) ... ok
+test_generate_and_record_chain (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_and_record_chain
+)
+从生成的 spec 建状态、确定性驱动、写搜索记录，再经 open_store 读出。 ... ok
+test_generate_auto_multifile_seed_from_scope (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_au
+to_multifile_seed_from_scope) ... ok
+test_generate_bundle_and_spec (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_bundle_and_spec) 
+... ok
+test_generate_non_native_policy_card (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_non_native
+_policy_card) ... ok
+test_generate_policy_snapshot_commands_and_no_overwrite (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_
+generate_policy_snapshot_commands_and_no_overwrite) ... ok
+test_generate_records_readable_trace_name (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_recor
+ds_readable_trace_name) ... ok
+test_generate_rejects_control_recipe_as_primary (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate
+_rejects_control_recipe_as_primary) ... ok
+test_generate_rejects_missing_materials (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_rejects
+_missing_materials) ... ok
+test_generate_rejects_test_purpose_sample (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_generate_rejec
+ts_test_purpose_sample) ... ok
+test_global_validate_save_conflict_and_backup (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_global_val
+idate_save_conflict_and_backup) ... ok
+test_goal_preset_freezes_policy_and_exploration_without_global_write (tests.self_evolution.test_rsi_prep.WorkbenchPropo
+salTest.test_goal_preset_freezes_policy_and_exploration_without_global_write) ... ok
+test_judge_preview_checks_location_scope_size_and_digest (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test
+_judge_preview_checks_location_scope_size_and_digest) ... ok
+test_legacy_proposal_export_and_pr_point_at_derive (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_legac
+y_proposal_export_and_pr_point_at_derive) ... ok
+test_legacy_proposal_without_verified_patch_is_rejected (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_
+legacy_proposal_without_verified_patch_is_rejected) ... ok
+test_list_and_load_policy_bundle (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_list_and_load_policy_bu
+ndle) ... ok
+test_list_and_load_prep_bundle (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_list_and_load_prep_bundle
+) ... ok
+test_materials_ready_and_missing (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_materials_ready_and_mis
+sing) ... ok
+test_monitor_evaluations_keep_search_and_post_arm_eval_apart (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.
+test_monitor_evaluations_keep_search_and_post_arm_eval_apart) ... ok
+test_monitor_status_keeps_last_phase_while_waiting_for_result (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest
+.test_monitor_status_keeps_last_phase_while_waiting_for_result) ... ok
+test_mount_keeps_history_when_bootstrap_fails (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_mount_keep
+s_history_when_bootstrap_fails) ... ok
+test_mount_returns_first_screen_data_in_one_call (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_mount_r
+eturns_first_screen_data_in_one_call) ... ok
+test_proposal_import_reports_missing_and_invalid_draft (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_p
+roposal_import_reports_missing_and_invalid_draft) ... ok
+test_proposal_task_and_import_gives_same_id_and_new_versions (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.
+test_proposal_task_and_import_gives_same_id_and_new_versions) ... ok
+test_proposal_task_requires_known_target_and_region (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_prop
+osal_task_requires_known_target_and_region) ... ok
+test_protocol_items (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_protocol_items) ... ok
+test_protocol_scoring_uses_effective_defaults_and_overrides (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.t
+est_protocol_scoring_uses_effective_defaults_and_overrides) ... ok
+test_reapo_prep_adds_eval_role_and_recipe (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_reapo_prep_add
+s_eval_role_and_recipe) ... ok
+test_reapo_prep_rejects_regression_train_sample (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_reapo_pr
+ep_rejects_regression_train_sample) ... ok
+test_recipe_validate_save_and_backup (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_recipe_validate_sav
+e_and_backup) ... ok
+test_run_monitor_resets_stale_cursor_and_reads_partial_last_line (tests.self_evolution.test_rsi_prep.WorkbenchProposalT
+est.test_run_monitor_resets_stale_cursor_and_reads_partial_last_line) ... ok
+test_run_monitor_returns_candidate_tree_events_and_increments (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest
+.test_run_monitor_returns_candidate_tree_events_and_increments) ... ok
+test_run_session_bind_records_agent_session (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_run_session_
+bind_records_agent_session) ... ok
+test_runs_lists_in_progress_prepared_run (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_runs_lists_in_p
+rogress_prepared_run) ... ok
+test_runs_reports_state_outside_checkout_and_skips_broken_run (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest
+.test_runs_reports_state_outside_checkout_and_skips_broken_run) ... ok
+test_sample_answers_are_visible_except_protected_purposes (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.tes
+t_sample_answers_are_visible_except_protected_purposes) ... ok
+test_scope_seed_limit_reports_total_and_directory_exclusion_recovers (tests.self_evolution.test_rsi_prep.WorkbenchPropo
+salTest.test_scope_seed_limit_reports_total_and_directory_exclusion_recovers) ... ok
+test_scope_seed_preview_reports_actual_bytes_and_512_kib_limit (tests.self_evolution.test_rsi_prep.WorkbenchProposalTes
+t.test_scope_seed_preview_reports_actual_bytes_and_512_kib_limit) ... ok
+test_seed_read_slice_and_outside_root (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_seed_read_slice_an
+d_outside_root) ... ok
+test_validate_recipe_rejects_path_like_id (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_validate_recip
+e_rejects_path_like_id) ... ok
+test_validation_package_status_and_broken_packages (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_valid
+ation_package_status_and_broken_packages) ... ok
+test_validation_package_uses_recorded_proposal_and_evaluation_sample (tests.self_evolution.test_rsi_prep.WorkbenchPropo
+salTest.test_validation_package_uses_recorded_proposal_and_evaluation_sample) ... ok
+test_validation_path_cannot_bypass_sample_purpose (tests.self_evolution.test_rsi_prep.WorkbenchProposalTest.test_valida
+tion_path_cannot_bypass_sample_purpose) ... ok
+
+----------------------------------------------------------------------
+Ran 136 tests in 38.617s
+
+OK

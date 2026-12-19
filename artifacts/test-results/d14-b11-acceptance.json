@@ -1,0 +1,344 @@
+{
+  "checkedAt": "2026-12-19T01:15:57.617Z",
+  "round": "d14-b11",
+  "url": "http://127.0.0.1:8781/",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "clone": {
+    "root": "D:\\Record\\ux-clean-d12",
+    "head": "4d21f8b4736d648f767e1930286356163af9eb04",
+    "statusBefore": "",
+    "statusAfter": "",
+    "prepDirsBefore": [
+      "D12-budget-tooling",
+      "skill-routing-hints-gepa"
+    ],
+    "prepDirsAfter": [
+      "D12-budget-tooling",
+      "D14-B11-auto",
+      "D14-B11-file",
+      "D14-B11-newscope",
+      "D14-B11-restored",
+      "skill-routing-hints-gepa"
+    ]
+  },
+  "checks": [
+    {
+      "name": "初始范围只有一个基线文件且C0输入为空",
+      "ok": true,
+      "detail": "{\"seedText\":\"\",\"seedSelect\":{\"value\":\"\",\"options\":[[\"\",\"选择可用文件\"],[\"skills/diagnose/SKILL.md\",\"skills/diagnose/SKILL.md（21898 B）\"]]},\"previewStatus\":\"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\"}"
+    },
+    {
+      "name": "初始可生成",
+      "ok": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":false}]"
+    },
+    {
+      "name": "初始版本提供当前单文件基线供预览",
+      "ok": true,
+      "detail": "{\"value\":\"\",\"options\":[[\"\",\"选择可用文件\"],[\"skills/diagnose/SKILL.md\",\"skills/diagnose/SKILL.md（21898 B）\"]]}"
+    },
+    {
+      "name": "未选择文件时读取按钮尚不可用",
+      "ok": true,
+      "detail": "[{\"text\":\"使用该文件\",\"disabled\":true},{\"text\":\"开始实验\",\"disabled\":false}]"
+    },
+    {
+      "name": "留空时生成固定基线自动C0执行包",
+      "ok": true,
+      "detail": "{\"ok\":true,\"id\":\"D14-B11-auto\"}"
+    },
+    {
+      "name": "自动C0正文来自固定基线的诊断单文件且未标记手工",
+      "ok": true,
+      "detail": "{\"source\":\"scope\",\"path\":\"skills/diagnose/SKILL.md\",\"sha\":\"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1\",\"bytes\":21898,\"manifestSha\":\"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1\"}"
+    },
+    {
+      "name": "选择可用文件后读取按钮可用",
+      "ok": true,
+      "detail": "[{\"text\":\"使用该文件\",\"disabled\":false},{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}]"
+    },
+    {
+      "name": "单文件手工种子入口读入完整C0正文",
+      "ok": true,
+      "detail": "{\"previewLength\":11373,\"expectedLength\":11373,\"statuses\":[\"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\",\"已选 3 条（均为已启用的回归样本）\",\"已读取种子文件；可在下面继续编辑。\"]}"
+    },
+    {
+      "name": "读取文件后可以改为单文件手工正文",
+      "ok": true,
+      "detail": "{\"length\":11403,\"marker\":true}"
+    },
+    {
+      "name": "生成包实际使用手工种子文本而不是固定基线",
+      "ok": true,
+      "detail": "{\"source\":\"manual\",\"path\":\"skills/diagnose/SKILL.md\",\"sha\":\"df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9\",\"manifestSha\":\"df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9\",\"marker\":true}"
+    },
+    {
+      "name": "清空初始版本后文本为空，界面说明留空会建立自动C0",
+      "ok": true,
+      "detail": "{\"seedText\":\"\",\"statuses\":[\"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\",\"已选 3 条（均为已启用的回归样本）\",\"执行包已生成：D14-B11-file（D14-B11-file）\"],\"alerts\":[]}"
+    },
+    {
+      "name": "清空后恢复自动种子，包内不含旧手工正文",
+      "ok": true,
+      "detail": "{\"source\":\"scope\",\"path\":\"skills/diagnose/SKILL.md\",\"sha\":\"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1\",\"oldMarker\":false,\"id\":\"D14-B11-restored\"}"
+    },
+    {
+      "name": "变更范围前手工种子确实在草稿中",
+      "ok": true,
+      "detail": "{\"length\":45}"
+    },
+    {
+      "name": "变更允许修改范围会清空旧手工种子并明确说明将重建C0",
+      "ok": true,
+      "detail": "{\"seedText\":\"\",\"statuses\":[\"本次选择已改变\\n\\n修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。\",\"已选 4 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\",\"已选 3 条（均为已启用的回归样本）\",\"执行包已生成：D14-B11-restored（D14-B11-restored）\"],\"previewStatus\":\"已选 4 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\"}"
+    },
+    {
+      "name": "范围变化后预览仍是单文件且草稿不含旧手工文本",
+      "ok": true,
+      "detail": "{\"checkedRegions\":[\"选择修改范围 核验与证据检查\",\"选择修改范围 工作轨迹与证据保存\",\"选择修改范围 源码访问策略\",\"选择修改范围 知识检索策略\"],\"seedLength\":0}"
+    },
+    {
+      "name": "新范围生成的C0只取当前固定基线，不含旧范围手工种子",
+      "ok": true,
+      "detail": "{\"source\":\"scope\",\"sha\":\"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1\",\"oldMarker\":false,\"regions\":[\"diagnose.verification_checklist\",\"diagnose.trace_evidence\",\"diagnose.source_usage\",\"diagnose.knowledge_usage\"]}"
+    },
+    {
+      "name": "全流程页面无横向溢出且无控制台或网络错误",
+      "ok": true,
+      "detail": "{\"overflow\":0,\"uiLogs\":[]}"
+    },
+    {
+      "name": "只产生执行包，未请求启动或运行链路",
+      "ok": true,
+      "detail": "[\"generate\",\"seed-slice\",\"generate\",\"generate\",\"generate\"]"
+    },
+    {
+      "name": "隔离克隆仍为同一提交且跟踪文件干净，仅运行时新增四个包",
+      "ok": true,
+      "detail": "{\"head\":\"4d21f8b4736d648f767e1930286356163af9eb04\",\"status\":\"\",\"newPackages\":[\"D14-B11-auto\",\"D14-B11-file\",\"D14-B11-newscope\",\"D14-B11-restored\"]}"
+    },
+    {
+      "name": "所有生成包都独立且正文/摘要区分正确",
+      "ok": true,
+      "detail": "{\"autoId\":\"D14-B11-auto\",\"manualId\":\"D14-B11-file\",\"restoredId\":\"D14-B11-restored\",\"newScopeId\":\"D14-B11-newscope\",\"baseDigest\":\"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1\",\"restoredDigest\":\"c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1\",\"manualDigest\":\"df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9\"}"
+    }
+  ],
+  "passed": 20,
+  "failed": 0,
+  "uiLogs": [],
+  "observed": {
+    "statusBefore": "",
+    "prepDirsBefore": [
+      "D12-budget-tooling",
+      "skill-routing-hints-gepa"
+    ],
+    "initial": {
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "alerts": [],
+      "noticeTexts": [],
+      "allButtons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        }
+      ],
+      "seedText": "",
+      "seedLength": 0,
+      "seedSelect": {
+        "value": "",
+        "options": [
+          [
+            "",
+            "选择可用文件"
+          ],
+          [
+            "skills/diagnose/SKILL.md",
+            "skills/diagnose/SKILL.md（21898 B）"
+          ]
+        ]
+      },
+      "experimentName": "",
+      "checkedRegions": [
+        "选择修改范围 路由与追问顺序",
+        "选择修改范围 核验与证据检查",
+        "选择修改范围 工作轨迹与证据保存",
+        "选择修改范围 源码访问策略",
+        "选择修改范围 知识检索策略"
+      ],
+      "previewStatus": "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+      "bodyOverflow": 0
+    },
+    "auto": {
+      "id": "D14-B11-auto",
+      "seedLength": 11373,
+      "seedBytes": 21898,
+      "seedSource": "scope",
+      "seedPath": "skills/diagnose/SKILL.md",
+      "seedSha": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "seedTextSha256": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "manifestSha": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "seedFiles": {},
+      "scopeRegions": [
+        "diagnose.routing_hints",
+        "diagnose.verification_checklist",
+        "diagnose.trace_evidence",
+        "diagnose.source_usage",
+        "diagnose.knowledge_usage"
+      ],
+      "containsEditMarker": false,
+      "containsOldMarker": false
+    },
+    "loadedFile": {
+      "previewLength": 11373,
+      "matchesBaseline": true,
+      "statuses": [
+        "已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）",
+        "已读取种子文件；可在下面继续编辑。"
+      ],
+      "sliceOk": true
+    },
+    "manual": {
+      "id": "D14-B11-file",
+      "seedLength": 11403,
+      "seedBytes": 21928,
+      "seedSource": "manual",
+      "seedPath": "skills/diagnose/SKILL.md",
+      "seedSha": "df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9",
+      "seedTextSha256": "df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9",
+      "manifestSha": "df33a99d0c552690b8bcc06b86912f945bd7c7550cf1ecbb4dc64cf5d78d9ac9",
+      "seedFiles": {},
+      "scopeRegions": [
+        "diagnose.routing_hints",
+        "diagnose.verification_checklist",
+        "diagnose.trace_evidence",
+        "diagnose.source_usage",
+        "diagnose.knowledge_usage"
+      ],
+      "containsEditMarker": true,
+      "containsOldMarker": false
+    },
+    "restored": {
+      "id": "D14-B11-restored",
+      "seedLength": 11373,
+      "seedBytes": 21898,
+      "seedSource": "scope",
+      "seedPath": "skills/diagnose/SKILL.md",
+      "seedSha": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "seedTextSha256": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "manifestSha": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "seedFiles": {},
+      "scopeRegions": [
+        "diagnose.routing_hints",
+        "diagnose.verification_checklist",
+        "diagnose.trace_evidence",
+        "diagnose.source_usage",
+        "diagnose.knowledge_usage"
+      ],
+      "containsEditMarker": false,
+      "containsOldMarker": false
+    },
+    "scopeChanged": {
+      "statuses": [
+        "本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+        "已选 4 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+        "已选 3 条（均为已启用的回归样本）",
+        "执行包已生成：D14-B11-restored（D14-B11-restored）"
+      ],
+      "alerts": [],
+      "noticeTexts": [
+        "优化对象\n?\n智能体运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能 · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本 · 当前登记源码获取工具与源码仓库登记表，不包含全部分析器（2 个可改方面）\n知识条目 · 知识案例与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n每个可改方面是一组文件的授权边界；不确定时按上面的资产类别选择即可。\n\n路由与追问顺序 · 管理分流判断、追问顺序与路由提示；不改诊断阶段、工具或输出格式。\n核验与证据检查 · 管理候选验证与证据核对的先后顺序；不改知识案例内容或输出格式。\n工作轨迹与证据保存 · 说明诊断步骤怎样写工作轨迹、怎样保存证据；不改工作轨迹的记录格式。\n源码访问策略 · 规定何时读缓存源码、固定哪个版本、搜索哪些路径，以及失败后何时停止；不改知识内容或输出格式。\n知识检索策略 · 规定先读索引还是全文、找多少候选项、何时查先验词条以及何时停止；不改知识案例或输出格式。\n知识案例内容 · 改单条知识案例的内容和区分能力；要通过评分规则与人工审核。\n先验知识词条 · 改单条先验知识词条的事实和适用范围；要通过评分规则与人工审核。\n调度与停止控制 · 改调度、控制流程、预算与停止条件；风险高，需要运行端到端回归检查。\n源码获取工具 · 改源码获取工具的缓存、重试、版本解析和失败停止；不改诊断说明里的操作指引。\n源码仓库登记表 · 维护源码仓库与问题签名的候选登记表；只改数据，不改解析代码。\n额外指定文件或目录\n?\n每行一个相对仓库路径；必须在已选资产类别与可改方面的授权路径内。\n排除文件或目录\n?\n每行一个相对仓库路径；从所选范围中剔除。\n本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git",
+        "允许修改的范围\n?\n诊断技能 · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本 · 当前登记源码获取工具与源码仓库登记表，不包含全部分析器（2 个可改方面）\n知识条目 · 知识案例与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n每个可改方面是一组文件的授权边界；不确定时按上面的资产类别选择即可。\n\n路由与追问顺序 · 管理分流判断、追问顺序与路由提示；不改诊断阶段、工具或输出格式。\n核验与证据检查 · 管理候选验证与证据核对的先后顺序；不改知识案例内容或输出格式。\n工作轨迹与证据保存 · 说明诊断步骤怎样写工作轨迹、怎样保存证据；不改工作轨迹的记录格式。\n源码访问策略 · 规定何时读缓存源码、固定哪个版本、搜索哪些路径，以及失败后何时停止；不改知识内容或输出格式。\n知识检索策略 · 规定先读索引还是全文、找多少候选项、何时查先验词条以及何时停止；不改知识案例或输出格式。\n知识案例内容 · 改单条知识案例的内容和区分能力；要通过评分规则与人工审核。\n先验知识词条 · 改单条先验知识词条的事实和适用范围；要通过评分规则与人工审核。\n调度与停止控制 · 改调度、控制流程、预算与停止条件；风险高，需要运行端到端回归检查。\n源码获取工具 · 改源码获取工具的缓存、重试、版本解析和失败停止；不改诊断说明里的操作指引。\n源码仓库登记表 · 维护源码仓库与问题签名的候选登记表；只改数据，不改解析代码。\n额外指定文件或目录\n?\n每行一个相对仓库路径；必须在已选资产类别与可改方面的授权路径内。\n排除文件或目录\n?\n每行一个相对仓库路径；从所选范围中剔除。\n本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。\n\n已选 4 个可改方面，将授权并纳入初始版",
+        "本次选择已改变\n\n修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+        "修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。",
+        "修改范围由 5 个可改方面改为 4 个：移除 1 个（路由与追问顺序）。 原初始版本（种子）已清空；开始时会按固定 Git 基线重新建立 C0。"
+      ],
+      "allButtons": [
+        {
+          "text": "使用该文件",
+          "disabled": false
+        },
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "seedText": "",
+      "seedLength": 0,
+      "seedSelect": {
+        "value": "skills/diagnose/SKILL.md",
+        "options": [
+          [
+            "",
+            "选择可用文件"
+          ],
+          [
+            "skills/diagnose/SKILL.md",
+            "skills/diagnose/SKILL.md（21898 B）"
+          ]
+        ]
+      },
+      "experimentName": "D14-B11-restored",
+      "checkedRegions": [
+        "选择修改范围 核验与证据检查",
+        "选择修改范围 工作轨迹与证据保存",
+        "选择修改范围 源码访问策略",
+        "选择修改范围 知识检索策略"
+      ],
+      "previewStatus": "已选 4 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）",
+      "bodyOverflow": 0
+    },
+    "newScope": {
+      "id": "D14-B11-newscope",
+      "seedLength": 11373,
+      "seedBytes": 21898,
+      "seedSource": "scope",
+      "seedPath": "skills/diagnose/SKILL.md",
+      "seedSha": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "seedTextSha256": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "manifestSha": "c7909a16e6cf9aa91ceaa75e328f7ca8caf416ce8f2bf3f2843b47681144b8b1",
+      "seedFiles": {},
+      "scopeRegions": [
+        "diagnose.verification_checklist",
+        "diagnose.trace_evidence",
+        "diagnose.source_usage",
+        "diagnose.knowledge_usage"
+      ],
+      "containsEditMarker": false,
+      "containsOldMarker": false
+    },
+    "prepDirsAfter": [
+      "D12-budget-tooling",
+      "D14-B11-auto",
+      "D14-B11-file",
+      "D14-B11-newscope",
+      "D14-B11-restored",
+      "skill-routing-hints-gepa"
+    ],
+    "newPackages": [
+      "D14-B11-auto",
+      "D14-B11-file",
+      "D14-B11-newscope",
+      "D14-B11-restored"
+    ]
+  },
+  "screenshots": [
+    "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d14-b11-seed-loaded.jpg",
+    "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d14-b11-seed-cleared.jpg"
+  ],
+  "rpcActions": [
+    "generate",
+    "seed-slice",
+    "generate",
+    "generate",
+    "generate"
+  ]
+}
