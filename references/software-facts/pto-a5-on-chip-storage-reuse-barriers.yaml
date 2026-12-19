@@ -1,0 +1,22 @@
+id: pto-a5-on-chip-storage-reuse-barriers
+type: software-fact
+title: PTO A5 片上缓冲复用屏障与 TASSIGN 约定（L1/L0A/L0B/L0C/UB 的 pipe 归属、consumer→producer 屏障、默认基址 0x10 挂死）
+summary: A5 上片上缓冲跨迭代复用按 consumer_i→producer_i+1 插 set/wait；TASSIGN 不查 tile 间重叠，未 TASSIGN 的 UB tile 默认 0x10 非对齐会静默挂死。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/pto-isa/blob/master/docs/en/isa/a5-on-chip-storage-reuse.md
+    version: pto-isa master（commit a25d735a50f45b2b12792e82f000e0648a0c55d5，2026-12-19 抓取）：A5 On-Chip Storage Reuse and Barrier Conventions
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  frameworks: [pto-isa]
+  categories: [interrupt, precision, performance]
+related_references: [l1-l0-bank-and-conflict, n-buffer-multi-level-pingpong, mte2-preload-queue-depth, pto-a5-cross-core-sync-pipe-pairing]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5 上 PTO 流水是异步的（`TLOAD`/`TMOV`/`TMATMUL`/`TSTORE`/向量操作在不同 pipe），缓冲跨迭代复用必须按生产者/消费者 pipe 插屏障**。pipe 归属：L1 矩阵 tile 由 `PIPE_MTE2` 生产（GM→L1）、`PIPE_MTE1` 消费（L1→L0A/L0B）；L0A/L0B 由 `PIPE_MTE1` 生产、`PIPE_M`（`TMATMUL`）消费；L0C/ACC 由 `PIPE_M` 生产、`PIPE_FIX`（`TMOV`/`TSTORE`）消费；UB tile 由 `PIPE_MTE2`（GM→UB）、`PIPE_V`（向量写）、`PIPE_FIX`（L0C→UB 的 `TMOV`）生产，由 `PIPE_V`（向量读）或 `PIPE_MTE3`（`TSTORE` UB→GM）消费。**复用屏障规则**：第 i 轮消费者仍在跑、第 i+1 轮要覆写同一缓冲时，从**第 i 轮消费 pipe** 到**第 i+1 轮生产 pipe** 插 `set_flag(consumer_pipe_i, producer_pipe_i+1, EVENT_IDn)` / `wait_flag(...)`（set 在消费 pipe 上表示读完了，wait 在生产 pipe 上表示别覆写）。**两条反模式**：①缺 M→MTE2 屏障（`set_flag(PIPE_M, PIPE_MTE2, EVENT_ID0)`）时，下一次 `TLOAD`→`TMOV` 会在上一轮 `TMATMUL` 尚未读完 L0B 时覆写它，结果像 `x @ W1[:, :8]` 的「看似合理但错的值」，不是硬件异常；②`PIPE_V` 的 `TCOLEXPANDADD` 消费刚由 `TLOAD` 装入 UB 的 tile 时，`set_flag(PIPE_MTE2, PIPE_V)`/`wait_flag(PIPE_MTE2, PIPE_V)` **必须在该 V 操作之前**执行（在消费者入口，不是 load 之后），否则读到陈旧/零数据（来源实测 out diff 0.39~2.71，256/256 用例全错）。**TASSIGN 的 UB 多 tile 布局**：当前 `TASSIGN` 检查（SA-0351~0354）只查单 tile 容量、对齐与越界，**不检查 tile 间重叠**——两个 `TASSIGN` 偏移重叠会静默互相覆盖；安全间距为 tile 物理大小（rows × RowStride × element size）向上取 32 字节对齐（1KB tile 至少留 `0x400`，留 `0x200` 会重叠尾部 512B）。**从未被 `TASSIGN` 的 tile 会回落到默认基址 `0x10`，不是 32 字节对齐，A5 上首次向量操作会静默挂死**；每个 UB tile 首次使用前都要显式 `TASSIGN` 到对齐基址（即使它看起来从 0 开始）。
+  evidence: |-
+    a5-on-chip-storage-reuse.md 第 3 行（Scope：A5 Ascend 950PR/950DT，跨迭代/跨流水级复用 L0A/L0B/L0C/UB 时 set_flag/wait_flag/pipe_barrier 的插入位置）；第 7 行：『When a buffer (e.g. L0B) is reused for the next tile while the previous TMATMUL is still reading it, the refill overwrites the operand mid-multiply and the result is silently wrong — no hardware fault, just wrong values.』；第 9-17 行 Pipe ownership by buffer 表；第 19-28 行 Barrier insertion rule（set_flag 在 consumer pipe，wait_flag 在 producer pipe 的配对）；第 40 行示例 `set_flag(PIPE_M, PIPE_MTE2, EVENT_ID0)` / `wait_flag(...)`；第 45-49 行反模式 A/B（缺 M→MTE2 屏障导致 `x @ W1[:, :8]` 类错值；V 操作早于 MTE2→V 屏障导致 stale/zero，out diff 0.39~2.71、256/256 用例错）；第 53-58 行 UB 多 tile 布局两条规则（TASSIGN 重叠不检查、1KB tile 间距 0x400 而非 0x200；未 TASSIGN 默认基址 0x10 非对齐，首次向量操作 A5 静默挂死）；第 60 行引用 TASSIGN.md 检查集 SA-0351~0354 与样例 `tests/npu/a5/src/st/testcase/tmatmul/tmatmul_kernel.cpp`。

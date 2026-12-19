@@ -1,0 +1,21 @@
+id: a5-3510-sync-and-coherence
+type: software-fact
+title: A5（3510）同步与缓存一致性约束（重复 SetFlag 未定义、CrossCoreSetFlag 超 15 次卡死、标量写 GM 的 DCache 一致性）
+summary: 3510 的同步/一致性强约束：同 pipe 同 eventID 重复 SetFlag 未定义、CrossCoreSetFlag 计数超 15 次需反向同步、核间同步须 mix、标量写 GM 需清 DCache。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/programming_guide/advanced_programming/hardware_implementation/hardware_constraints/npu_arch_3510.md
+    version: asc-devkit master（commit 689a03215f6e4df48618b7f23520a6795c90d909，2026-12-19 抓取）：NPU架构版本3510 硬件约束以及解决方案建议
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  categories: [interrupt, precision, performance]
+related_references: [a5-3510-hardware-constraints, a5-3510-arch-migration-deltas, crosscore-vs-mutex, op-internal-sync-and-reduction, pto-a5-cross-core-sync-pipe-pairing]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5（3510）同步与缓存一致性上的硬约束**：①核内流水——`set`/`wait` 同步不匹配时状态会残留、影响后续算子；**同一流水、同一 eventID 下连续使用 `SetFlag` 会引发未定义行为**（如连续两次 `AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(0)`），用孪生调试/mssanitizer 提前识别。②核间同步——使用核间同步接口的核函数必须用 `mix` 函数限定符；`CrossCoreSetFlag`/`CrossCoreWaitFlag` 模式为 0、1、2 时模板参数 `pipe` 不支持设置 `PIPE_ALL`、`PIPE_S`，模式 4 不支持 `PIPE_ALL`；**`CrossCoreSetFlag` 计数器存在限制，超出 15 次需要做一次反向同步，否则会出现卡死**（mssanitizer 可对超出场景提前报错）。③缓存一致性——标量写 GM 时数据会缓存在 DCache，**硬件不保证 DCache 与 GM 一致性**，需用 `DataCacheCleanAndInvalid` 保证一致性，或预期不走 DCache 读写时用 `ReadGmBypassDCache`/`WriteGmBypassDCache`。诊断含义：出现「同步状态残留 / 后续算子异常」「重复 SetFlag 后才坏」「连续 CrossCore 超过 15 次后卡死」「标量写 GM 后设备读到旧值」时，先按这三条查而不是只看算子计算逻辑。
+  evidence: |-
+    hardware_constraints/npu_arch_3510.md 第 31 行：『set/wait同步不匹配，状态会残留，影响后续算子。』；第 32 行：『相同流水、相同eventID下，连续使用SetFlag会引发未定义行为，例如：AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(0); AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(0);』；第 33 行：『使用核间同步接口的核函数必须用mix函数限定符。』；第 34 行：『CrossCoreSetFlag和CrossCoreWaitFlag模式为0、1、2时，模板参数pipe不支持设置为PIPE_ALL，PIPE_S。模式4不支持PIPE_ALL。』；第 35 行：『CrossCoreSetFlag计数器存在限制，超出15次需要做一次反向同步，否则会出现卡死。』；第 36 行：『标量写GM时，数据会被缓存在DCache。硬件不保证DCache和GM一致性，需要用户保证。可使用DataCacheCleanAndInvalid来保证一致性…ReadGmBypassDCache/WriteGmBypassDCache』。

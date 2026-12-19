@@ -1,0 +1,22 @@
+id: pto-auto-mode-programming-constraints
+type: software-fact
+title: PTO Auto 模式编程约束（不能用 TASSIGN、用 TRESHAPE 与 sub-tile aliasing 表达 alias、tile 地址运行期不可变、double/multi buffering 不推荐）
+summary: PTO Auto 模式的硬规则：TASSIGN 不可用而用 TRESHAPE/sub-tile aliasing 表达 alias，tile 地址分配后不可改；控制流需简单可静态分析。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/pto-isa/blob/master/docs/zh/auto_mode/Kernel_Developer_Rules_And_Limitations.md
+    version: pto-isa master（commit a25d735a50f45b2b12792e82f000e0648a0c55d5，2026-12-19 抓取）：kernel 开发者使用 auto 模式的规则和限制
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  frameworks: [pto-isa]
+  categories: [precision, performance, interrupt]
+related_references: [pto-a5-cross-core-sync-pipe-pairing, pto-a5-on-chip-storage-reuse-barriers, a5-3510-hardware-constraints]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **PTO Auto 模式不遵守下列规则会导致三类后果：无法编译（源码报错或编译器挂掉）、结果错误（如精度问题）、性能差**。**控制流**：①隔离循环第一次/最后一次迭代的条件必须用固定表达，便于编译器静态分析并剥离首末迭代（如 `if (tile_id == 0)` / `if (tile_id == total_tiles-1)`）；②内层循环中的循环不变 `if`（判断不依赖归纳变量）必须外提到循环外；③用于决定 PTO 指令是否执行的复杂条件，先统一赋给一个 `bool` 变量再用于 `if/else if`。**目前非常不推荐使用 double/multi buffering**：尚未完全支持，kernel 稍复杂时双缓冲涉及大量动态控制流，自动同步极难分析。**内存/alias**：Auto 模式不能使用 `TASSIGN`，编译器无法得知两个 tile 的 alias 关系，必须显式声明——两个 tile 首地址相同用 `TRESHAPE(tileB, tileA)`；表达 tileB 是 tileA 的 subview（带 rowOffset/colOffset）用 sub-tile aliasing；Auto 模式下两者不是可执行 PTO 指令，只是给编译器的 alias 提示，不能用来改 tile 地址（同一 tile 上重复用作输出是未定义行为）。**核心思维**：Auto 编译器为每个 tile 自动分配内存且一次性分配，tile 一旦定义，其地址不能在运行期改变（不能写 `TASSIGN(tile, 0x100 * i)` 这类运行期地址计算）。
+  evidence: |-
+    Kernel_Developer_Rules_And_Limitations.md 第 6-8 行：『1. 无法编译（可能是源码层面编译报错，或者编译器挂掉） 2. 结果错误（例如，精度问题） 3. 差劲的性能』；第 15 行「1.1 隔离第一个和最后一个循环的迭代」与示例；第 33-35 行「1.2 循环中的循环不变条件需要被外提」；第 67 行：『针对一个较复杂的条件判断逻辑…强烈建议将其统一用一个bool变量表达之后，再用此bool变量用作 if/else if 判断』；第 93 行：『1.4 - 目前非常不推荐使用double/multi buffering』及『目前对于double/multi buffering没有完全支持』；第 99 行：『AUTO模式下由于不能使用 TASSIGN，编译器无法自动得知两个tile之间的alias关系』；第 101-114 行 TRESHAPE 表达相同首地址；第 117-135 行 sub-tile aliasing 表达 subview；第 138 行：『Tile一旦被定义了，其地址不能在运行时被改变』；第 158-165 行：auto 模式下 TRESHAPE/sub-tile aliasing 只是编译器提示、重复用作输出为未定义行为。

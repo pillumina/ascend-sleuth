@@ -1,0 +1,21 @@
+id: a5-3510-hardware-constraints
+type: platform-fact
+title: A5（3510）硬件约束：对齐、搬运粒度、算力与缓存（UB/L1 32B、L0A/B 512B、L0C 64/1024B、float 1/16 half、ICache 32/16KB）
+summary: 3510 的硬件约束表：各存储单元对齐、GM 单次 ≥16KB、API 地址重叠规则、Subnormal 不支持、float Cube 1/16、ICache/DCache 容量与多核取指。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/programming_guide/advanced_programming/hardware_implementation/hardware_constraints/npu_arch_3510.md
+    version: asc-devkit master（commit 689a03215f6e4df48618b7f23520a6795c90d909，2026-12-19 抓取）：NPU架构版本3510 硬件约束以及解决方案建议（Ascend 950PR&950DT系列产品）
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  categories: [interrupt, precision, performance]
+related_references: [a5-3510-sync-and-coherence, a5-3510-arch-migration-deltas, a5-3510-ub-bank-structure, ub-capacity-and-budget, fractal-nz-layout]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5（NPU_ARCH 3510，Ascend 950PR/950DT）硬件约束要点**：**对齐**——Unified Buffer 与 L1 Buffer 32Byte 对齐，L0A/L0B 512Byte，L0C 64/1024Byte，BiasTable 64Byte，Fixpipe 64/128Byte；UB 非对齐用 `LoadUnalign`/`StoreUnalign`（支持 1Byte 对齐，首地址非对齐非连续且 UB 访存 bound 时受影响）；L0C 上 Mmad 计算按 1024B 对齐、搬出按 64B；Fixpipe relu 64B、quant 128B。**API 地址重叠**——单次迭代内源操作数与目的操作数必须 100% 完全重叠（不支持部分重叠）；多次迭代间不支持前序迭代的目的操作数与后序迭代的源操作数重叠（部分双目 API Add/Sub/Mul/Max/Min/AddRelu/SubRelu 在 half/int32/float 下例外：仅目的操作数与第二个源操作数重叠且 `src1RepStride` 或 `dstRepStride` 为 0）。**GM 搬运**——单次搬运 ≥16KB 通常发挥最佳带宽；搬运按 128B/256B/512B 拆分，非对齐向上取整，tiling 尽量让内轴 128/256/512B 对齐。**计算**——Ln/Exp/Sqrt/Rsqrt/Reciprocal/Div 等接口不支持 Subnormal，需要时配置对应 `FTZ_FALSE` 算法；Cube 计算 float 算力为 half 的 1/16（建议 HF32，算力为 half 的 1/2）；Cube 搬入与 Cube 计算均不支持 `int4b_t`（可改用 `fp4x2_e2m1_t`/`fp4x2_e1m2_t` 或 Vector 转 int8 再经 UB→L1 搬）；L0A 矩阵分形从 Zz 变 Nz；不支持 4:2 结构化稀疏（`LoadDataWithSparse`/`MmadWithSparse` 不可用）。**指令队列与缓存**——Cube/Vector 与 MTE1/MTE2/MTE3 指令队列达到深度会阻塞该核其他全部指令下发，可能导致流水断流；AIC ICache 32KB、AIV ICache 16KB，不同核从同一 GM 取指令数据并行访问会降性能（小 shape 可减少启动核数）；SIMD DCache 32KB、SIMT DCache 128KB。**UB 内部结构**见 `a5-3510-ub-bank-structure`。
+  evidence: |-
+    hardware_constraints/npu_arch_3510.md 第 11 行（产品型号 Ascend 950PR&950DT 系列产品）；第 13 行对齐约束表（『Unified Buffer：32Byte对齐。 L1 Buffer：32Byte对齐。 L0A Buffer/L0B Buffer：512Byte对齐。 L0C Buffer：64/1024Byte对齐。 BiasTable Buffer：64Byte对齐。 Fixpipe Buffer：64/128Byte对齐。』及 LoadUnalign/StoreUnalign 1Byte）；第 14 行 API 通用约束（『单次迭代内：源操作数与目的操作数必须100%完全重叠，不支持部分重叠。』『多次迭代间：不支持前序迭代的目的操作数与后序迭代的源操作数重叠』及双目 API 例外）；第 15 行 GM：『单次搬运数据长度16KB以上时，可发挥带宽的最佳性能』；第 16 行：『数据搬运会被拆成128B/256B/512B不同长度进行搬运，非对齐会向上取整』；第 18 行：『Ln、Exp、Sqrt、Rsqrt、Reciprocal、Div等接口不支持Subnormal计算』；第 24/28 行：Cube 搬入与计算不支持 int4b_t；第 26 行：L0A 分形从 Zz 变为 Nz；第 27 行：不支持 4:2 结构化稀疏；第 29 行：『Cube计算场景float算力为half算力的1/16』；第 30 行：指令队列深度阻塞；第 37/38 行 ICache 32KB/16KB 与多核同 GM 取指降性能；第 39 行：SIMD DCache 32KB、SIMT DCache 128KB。

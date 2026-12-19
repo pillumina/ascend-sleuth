@@ -1,0 +1,24 @@
+id: a5-rank-table-and-topology-file
+type: software-fact
+title: A5（950）HCCL rank table 与拓扑文件配置（配合 /usr/local/Ascend/driver/topo/、JSON 2.0、EID/IPv4、Die/Port 端口）
+summary: A5 rank table 必须配合出厂拓扑文件初始化 HCCL；含 JSON 2.0 字段、EID/IPv4 地址、Die/Port 端口格式与 1GB 上限。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/hccl/blob/master/docs/zh/user_guide/cluster_info_config/rank_table_config_a5.md
+    version: hccl master（commit 0e4b2654dddb，2026-12-19 抓取）：rank table配置资源信息（Ascend 950PR&950DT系列产品）
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  frameworks: [hccl]
+  categories: [interrupt]
+related_references: [a5-950-topology, a5-interconnect-ub2, hccl-comm-init-and-link-faults]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5（950PR/950DT）初始化 HCCL 通信域时，rank table 文件必须配合拓扑文件使用**：拓扑文件位于 `/usr/local/Ascend/driver/topo/`，出厂自动配置、无需手工配置。rank table 为 JSON 格式（最大支持 1GB），顶层有 `status`（可用标识，`completed` 为可用）、`version`（2.0）、`rank_count` 与 `rank_list`；每个 rank 有 `rank_id`/`local_id`/`device_id`/`device_port`/`host_port` 与 `level_list`。拓扑文件（version 2.0）以 `peer_list`、`edge_list` 描述物理连接：`net_layer` 0=Server 内、1=Server 间（取值 0–7）；`link_type` 为 `PEER2PEER` 或 `PEER2NET`；`protocols` 支持 `UB_CTP`/`UB_RTP`/`ROCE`/`HCCS`/`TCP`/`UB_MEM`/`UBOE`；`local_a_ports`/`local_b_ports` 每项格式为 `Die ID/端口ID`（如 `1/0` 表示 Die1 的 0 号端口，列表长度 1~32）；`topo_type` 取 `CLOS`（默认）或 `1DMESH`；`position` 取 `HOST` 或 `DEVICE`。rank table 的 `level_list[]` 中 `net_type` 可用 `TOPO_FILE_DESC`（net_layer 0）或 `CLOS`，`rank_addr_list[].addr_type` 取 `EID`（通过 HCCN TOOL 查询获取）、`IPv4` 或 `IPv6`（IPv4/IPv6 只用于 Host 网卡场景，且该网卡与 NPU 只有一跳 PCIE-SW 连接），可配 `plane_id`。诊断含义：A5 的地址与端口口径（EID 串 + Die/Port）与 A2/A3 不同，HCCL 初始化失败先查拓扑文件是否存在、net_layer/net_type 与地址类型是否匹配。
+  evidence: |-
+    rank_table_config_a5.md 第 3 行：『对Ascend 950PR&950DT系列产品，rank table文件需要配合拓扑文件初始化HCCL通信域。』；第 7 行：『rank table文件大小最大支持1GB。』；第 12 行：『拓扑文件配置了物理拓扑信息和路由信息，存储路径为“/usr/local/Ascend/driver/topo/”，无需用户手工配置，产品出厂时自动配置』；第 72/74/76/80 行：`net_layer` 取值 [0,7]、`protocols` 七种取值、`local_a_ports` 格式 Die ID/端口ID 且长度 1~32、`topo_type` CLOS/1DMESH；第 89-91 行：`status`/`version`/`rank_count`；第 256/277 行：EID 类型示例与『通过HCCN TOOL查询获取的EID』；第 381 行：`addr_type` 支持 EID/IPv4/IPv6 的说明。
+  details: |-
+    A5 与 A2/A3 的差异点：端口用 `Die/Port` 字符串、Device 侧地址可用 64 位十六进制 EID（HCCN TOOL 查询）、net_layer 0 用 `TOPO_FILE_DESC` 而跨机层用 `CLOS` 且可带 `plane_id`。排障时先确认 rank table 与拓扑文件同时存在且版本均为 2.0。

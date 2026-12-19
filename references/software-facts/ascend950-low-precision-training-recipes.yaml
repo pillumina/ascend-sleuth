@@ -1,0 +1,22 @@
+id: ascend950-low-precision-training-recipes
+type: software-fact
+title: A5（950）低精度训练格式语义与 recipe 选型（MXFP8 / Block FP8 真实低精，Fake Quant 与 QAT 走 Q/DQ，HiF8 per-tensor current scaling）
+summary: 950DT 低精度训练中 MXFP8/Block FP8 走真实低精矩阵乘，Fake Quant/MXFP4 QAT/KV QAT 走 Q/DQ；recipe 分 all_mxfp8/mix/all_block_fp8/all_hif8。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/cann-recipes-docs/blob/master/train/llm_pretrain/ascend950/zh/low_precision_training.md
+    version: cann-recipes-docs master（commit 7105f9b3425189fd91da7363902eb1fd55f2c6bc，2026-12-19 抓取）：基于DeepSeek的昇腾950低精度量化训练实践
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  frameworks: [torchtitan, torch_npu]
+  categories: [precision, performance]
+related_references: [hif8-and-mxfp8-low-precision-training, hif8-type-contract, float8-cast-bit-mapping, a5-precision-format-support]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5（950DT）低精度训练先按计算语义区分格式**：`MXFP8` 与 `Block FP8` 可用于前向、输入梯度、权重梯度的**真实低精矩阵乘**；`FP8 Fake Quant`、`MXFP4 QAT`、`KV QAT` 执行量化—反量化（Q/DQ）并返回高精 Tensor，反向用 STE；`Lightning Indexer`（LI）的 FP8/MXFP8/MXFP4/HiF8 由低精融合算子直接计算。格式语义：`MXFP8` 为 FP8 `qdata` + E8M0 block scale（默认每 32 个元素共享 scale）；`Block FP8` 为 FP8 权重码 + 沿矩阵两个方向组织的两组 E8M0 scale（基础块 32×32），激活用双轴 MX 量化、权重用 Block MX 量化；`Block MXFP8` 权重每个 32×32 块只量化一次，前向沿 -1 轴与反向沿 -2 轴共享同一份 qdata 与块系数（标准 MXFP8 前后向量化不一致，这是权重用 Block 的原因）；`HiF8` 用 `torch_npu.hifloat8`，矩阵乘路径权重/激活/激活梯度都用 per-tensor scale（FP32 标量）current tensor scaling；`FP8 Fake Quant` 用 E4M3FN 或 E5M2 + 沿收缩维 Per-Row scale；动态 FP8 在 LI 中用 per-token-head scale；KV MXFP4/MXFP8 用 BF16 scale 做 Q/DQ。**TorchTitan-NPU recipe 映射**（Attention/dense/shared expert | Routed grouped experts）：`all_mxfp8` = MXFP8 | MXFP8；`mix` = MXFP8 | Block FP8；`all_block_fp8` = Block FP8 | Block FP8（可配合 FSDP 低精 all-gather）；`all_hif8` = HiFloat8 | HiFloat8（per-tensor current scaling，暂不支持 FSDP 预量化）。需要真实低精矩阵乘选 MXFP8 或 Block FP8；让 routed expert 权重学习适应 4-bit 舍入误差时在含 Block FP8 的 recipe 上加 `enable_mxfp4_qat`；量化 LI Q/K 用 `--extension.quantization.li-quantization fp8|mxfp8|mxfp4|hif8`；参数/optimizer state/checkpoint 仍以高精格式管理，低精只存在于算子输入、临时量化码及可选 FSDP all-gather 载荷。**模型案例（950DT DeepSeek V4-Flash）**：MXFP8 训练相对 BF16 约 1.2x、HiFloat8 约 1.3x 端到端加速（单案例实践值）。
+  evidence: |-
+    low_precision_training.md 第 10 行：『采用 950DT 在DeepSeek V4-Flash 模型上实践，MXFP8训练相较BF16，可实现1.2x端到端性能加速，HiFloat8训练相较BF16，可实现1.3x端到端性能加速。』；第 22 行：原生支持 HiF8/MXFP8/FP8/MXFP4；第 26 行：『MXFP8 和 Block FP8 可用于前向、输入梯度和权重梯度的真实低精矩阵乘；FP8 Fake Quant、MXFP4 QAT 以及 KV QAT执行量化—反量化（Q/DQ），返回的仍是高精 Tensor；Lightning Indexer（LI）的 FP8、MXFP8、MXFP4 和 HiF8 则由低精融合算子直接计算。』；第 30-38 行格式表（FP8 Fake Quant、MXFP8、MXFP4、Block FP8 32×32、动态 FP8、HiF8 LI、HiF8 矩阵乘、KV MXFP4/MXFP8）；第 46-49 行 recipe 映射表（all_mxfp8/mix/all_block_fp8/all_hif8）；第 53-55 行选型建议（真实低精选 MXFP8/Block FP8；enable_mxfp4_qat；LI 量化）；第 125-127 行 Block MXFP8 权重一次量化、前后共享 qdata 与块系数以保持前反向数值一致；第 179 行 all_hif8 暂不支持 FSDP 预量化与 MXFP4 伪量化。
