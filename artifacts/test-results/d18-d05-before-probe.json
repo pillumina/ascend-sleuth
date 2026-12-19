@@ -1,0 +1,336 @@
+{
+  "checkedAt": "2026-12-19T05:40:09.455Z",
+  "round": "d18-d05-before",
+  "url": "http://127.0.0.1:8781/",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "environment": "dev 宿主 8781，worktree client/host + clone backend（临时叠加同哈希 rsi_prep.py）；隔离的是 clone 运行时样本库，非真实 DSH/Agent/模型；以下均为修复前探针。",
+  "clone": {
+    "headBefore": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "headAfter": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "statusBefore": "M scripts/rsi_prep.py",
+    "statusAfter": "M scripts/rsi_prep.py"
+  },
+  "checks": [
+    {
+      "name": "修复前-候选样本可被勾选并显示「回归 · 候选」，页面未在勾选时阻止",
+      "ok": true,
+      "detail": {
+        "found": true,
+        "rowText": "d05-candidate · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 候选\n查看详情",
+        "checked": true
+      }
+    },
+    {
+      "name": "修复前-生成执行包后页面把候选样本包当作正常生成结果，未显示任何“样本不是 active”的原因",
+      "ok": true,
+      "detail": {
+        "notices": [],
+        "roles": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）",
+          "执行包已生成：d18-d05-cand-before（d18-d05-cand-before）"
+        ],
+        "cardHead": "执行包与恢复操作"
+      }
+    },
+    {
+      "name": "修复前-候选样本仍能建立运行状态并产生 state.json/run.json（未启用样本没有被启动前拦截）",
+      "ok": true,
+      "detail": {
+        "stateExists": true,
+        "runExists": true,
+        "tail": "实验监控\nd18-d05-cand-before · d18-d05-cand-before\nD12-budget-tooling · D12-budget-tooling\n诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\n等待 Agent\n\nGEPA · 候选池与反思改进 · 人工执行 · 尚未关联会话 · 最近更新 1 秒前\n\n暂停\n停止\n当前阶段\n执行当前算法臂\n当前最优评分（探索样本）\n未记录\n初始 未记录\n累计 Token\n0\n预算 未记录\n候选方案\n0\n不含初始版本；共 0 个\n评估次数\n0 / 12\n实际执行的评估调用；包含各臂复评\n候选关系\n\n父子关系只取记录里的真实 parent；没有记录的节点不会被推断。\n\n还没有候选。\n候选详情\n在左侧选择一条候选查看评分、来源与正文。\n实验指标变化\n\n这里只画探索样本评分；正式验证结论在提案与交付中查看。\n\n还没有可绘制的评分趋势。\n运行记录\n执行记录\n逐次评估\n候选方案\n关联提案\n2026-12-19 13:39运行开始：parallel"
+      }
+    },
+    {
+      "name": "修复前-用于哈希变化探针的已启用样本可勾选",
+      "ok": true,
+      "detail": {
+        "found": true,
+        "rowText": "d05-hash · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情",
+        "checked": true
+      }
+    },
+    {
+      "name": "修复前-哈希变化探针已生成执行包并记录了原样本摘要，随后外部修改样本内容",
+      "ok": true,
+      "detail": {
+        "recordedDigest": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8",
+        "hashBeforeSha": "54ac773e3291570608d9c490bb1f9eea047ce5baa038dbc521918051ff25f85d",
+        "hashAfterSha": "a28546694f6d75e2f2a058adf96f5cfcb42fd612bf094edbddda82198d5158f0"
+      }
+    },
+    {
+      "name": "修复前-样本内容已变仍能建立运行状态，旧执行包未被启动前拒绝",
+      "ok": true,
+      "detail": {
+        "stateExists": true,
+        "runExists": true,
+        "tail": "实验监控\nd18-d05-hash-before · d18-d05-hash-before\nd18-d05-cand-before · d18-d05-cand-before\nD12-budget-tooling · D12-budget-tooling\n诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\n等待 Agent\n\nGEPA · 候选池与反思改进 · 人工执行 · 尚未关联会话 · 最近更新 1 秒前\n\n暂停\n停止\n当前阶段\n执行当前算法臂\n当前最优评分（探索样本）\n未记录\n初始 未记录\n累计 Token\n0\n预算 未记录\n候选方案\n0\n不含初始版本；共 0 个\n评估次数\n0 / 12\n实际执行的评估调用；包含各臂复评\n候选关系\n\n父子关系只取记录里的真实 parent；没有记录的节点不会被推断。\n\n还没有候选。\n候选详情\n在左侧选择一条候选查看评分、来源与正文。\n实验指标变化\n\n这里只画探索样本评分；正式验证结论在提案与交付中查看。\n\n还没有可绘制的评分趋势。\n运行记录\n执行记录\n逐次评估\n候选方案\n关联提案\n2026-12-19 13:40运行开始：parallel"
+      }
+    },
+    {
+      "name": "修复前-用于缺失探针的已启用样本可勾选",
+      "ok": true,
+      "detail": {
+        "found": true,
+        "rowText": "d05-missing · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情",
+        "checked": true
+      }
+    },
+    {
+      "name": "修复前-样本已被移出样本库仍能建立运行状态，旧执行包未被启动前拒绝",
+      "ok": true,
+      "detail": {
+        "stateExists": true,
+        "runExists": true,
+        "tail": "实验监控\nd18-d05-missing-before · d18-d05-missing-before\nd18-d05-hash-before · d18-d05-hash-before\nd18-d05-cand-before · d18-d05-cand-before\nD12-budget-tooling · D12-budget-tooling\n诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\n等待 Agent\n\nGEPA · 候选池与反思改进 · 人工执行 · 尚未关联会话 · 最近更新 1 秒前\n\n暂停\n停止\n当前阶段\n执行当前算法臂\n当前最优评分（探索样本）\n未记录\n初始 未记录\n累计 Token\n0\n预算 未记录\n候选方案\n0\n不含初始版本；共 0 个\n评估次数\n0 / 12\n实际执行的评估调用；包含各臂复评\n候选关系\n\n父子关系只取记录里的真实 parent；没有记录的节点不会被推断。\n\n还没有候选。\n候选详情\n在左侧选择一条候选查看评分、来源与正文。\n实验指标变化\n\n这里只画探索样本评分；正式验证结论在提案与交付中查看。\n\n还没有可绘制的评分趋势。\n运行记录\n执行记录\n逐次评估\n候选方案\n关联提案\n2026-12-19 13:40运行开始：parallel"
+      }
+    }
+  ],
+  "passed": 8,
+  "failed": 0,
+  "uiLogs": [],
+  "observed": {
+    "headBefore": "5124f868a47fd3d9bbd64730ca948152ce036d54",
+    "statusBefore": "M scripts/rsi_prep.py",
+    "prepSha": "f7ce25a21e75aa9a7ce6d71472edcb2ae030ba7e0fd956d024012acb7d0dc0e8",
+    "worktreePrepSha": "f7ce25a21e75aa9a7ce6d71472edcb2ae030ba7e0fd956d024012acb7d0dc0e8",
+    "candidate": {
+      "snapshot": {
+        "cardText": "执行包与恢复操作",
+        "generated": true,
+        "roles": [
+          {
+            "role": "status",
+            "aria": null,
+            "text": "已选 5 个可改方面，正在计算将授权的文件数与大小…"
+          },
+          {
+            "role": "status",
+            "aria": null,
+            "text": "已选 1 条（均为已启用的回归样本）"
+          },
+          {
+            "role": "status",
+            "aria": null,
+            "text": "执行包已生成：d18-d05-cand-before（d18-d05-cand-before）"
+          }
+        ],
+        "notices": [],
+        "errors": [],
+        "sampleRows": [
+          {
+            "id": "d05-candidate",
+            "text": "d05-candidate · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 候选\n查看详情"
+          }
+        ],
+        "selStatus": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）"
+        ],
+        "mainTextTail": "算法对照与 GEPA 示例（含基线与逐条规则留一审计）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\n智能体运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能 · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本 · 当前登记源码获取工具与源码仓库登记表，不包含全部分析器（2 个可改方面）\n知识条目 · 知识案例与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面，正在计算将授权的文件数与大小…\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。\n用途：先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求分开准备训练集和开发集。\n算法参数（本次实验）\n评估样本\n?\n全部用途\n回归\n已选 1 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用评估样本或开发样本。\n\n测试和封存用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\nd05-candidate · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 候选\n查看详情\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求训练、开发或审计样本，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n执行包已生成：d18-d05-cand-before（d18-d05-cand-before）\n\n执行包与恢复操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+        "mainTextSamplePart": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）",
+          "已选"
+        ]
+      },
+      "package": {
+        "id": "d18-d05-cand-before",
+        "samples": {
+          "d05-candidate": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8"
+        }
+      },
+      "afterStart": {
+        "stateExists": true,
+        "runExists": true,
+        "snapshot": {
+          "cardText": null,
+          "generated": false,
+          "roles": [],
+          "notices": [],
+          "errors": [],
+          "sampleRows": [],
+          "selStatus": [],
+          "mainTextTail": "实验监控\nd18-d05-cand-before · d18-d05-cand-before\nD12-budget-tooling · D12-budget-tooling\n诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\n等待 Agent\n\nGEPA · 候选池与反思改进 · 人工执行 · 尚未关联会话 · 最近更新 1 秒前\n\n暂停\n停止\n当前阶段\n执行当前算法臂\n当前最优评分（探索样本）\n未记录\n初始 未记录\n累计 Token\n0\n预算 未记录\n候选方案\n0\n不含初始版本；共 0 个\n评估次数\n0 / 12\n实际执行的评估调用；包含各臂复评\n候选关系\n\n父子关系只取记录里的真实 parent；没有记录的节点不会被推断。\n\n还没有候选。\n候选详情\n在左侧选择一条候选查看评分、来源与正文。\n实验指标变化\n\n这里只画探索样本评分；正式验证结论在提案与交付中查看。\n\n还没有可绘制的评分趋势。\n运行记录\n执行记录\n逐次评估\n候选方案\n关联提案\n2026-12-19 13:39运行开始：parallel",
+          "mainTextSamplePart": []
+        }
+      }
+    },
+    "hash": {
+      "package": {
+        "id": "d18-d05-hash-before",
+        "samples": {
+          "d05-hash": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8"
+        }
+      },
+      "hashBeforeSha": "54ac773e3291570608d9c490bb1f9eea047ce5baa038dbc521918051ff25f85d",
+      "hashAfterSha": "a28546694f6d75e2f2a058adf96f5cfcb42fd612bf094edbddda82198d5158f0",
+      "snapshot": {
+        "cardText": "执行包与恢复操作",
+        "generated": true,
+        "roles": [
+          {
+            "role": "status",
+            "aria": null,
+            "text": "已选 5 个可改方面，正在计算将授权的文件数与大小…"
+          },
+          {
+            "role": "status",
+            "aria": null,
+            "text": "已选 1 条（均为已启用的回归样本）"
+          },
+          {
+            "role": "status",
+            "aria": null,
+            "text": "执行包已生成：d18-d05-hash-before（d18-d05-hash-before）"
+          }
+        ],
+        "notices": [],
+        "errors": [],
+        "sampleRows": [
+          {
+            "id": "d05-hash",
+            "text": "d05-hash · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情"
+          }
+        ],
+        "selStatus": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）"
+        ],
+        "mainTextTail": "算法对照与 GEPA 示例（含基线与逐条规则留一审计）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\n智能体运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能 · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本 · 当前登记源码获取工具与源码仓库登记表，不包含全部分析器（2 个可改方面）\n知识条目 · 知识案例与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面，正在计算将授权的文件数与大小…\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。\n用途：先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求分开准备训练集和开发集。\n算法参数（本次实验）\n评估样本\n?\n全部用途\n回归\n已选 1 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用评估样本或开发样本。\n\n测试和封存用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\nd05-hash · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求训练、开发或审计样本，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n执行包已生成：d18-d05-hash-before（d18-d05-hash-before）\n\n执行包与恢复操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+        "mainTextSamplePart": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）",
+          "已选"
+        ]
+      },
+      "afterStart": {
+        "stateExists": true,
+        "runExists": true,
+        "snapshot": {
+          "cardText": null,
+          "generated": false,
+          "roles": [],
+          "notices": [],
+          "errors": [],
+          "sampleRows": [],
+          "selStatus": [],
+          "mainTextTail": "实验监控\nd18-d05-hash-before · d18-d05-hash-before\nd18-d05-cand-before · d18-d05-cand-before\nD12-budget-tooling · D12-budget-tooling\n诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\n等待 Agent\n\nGEPA · 候选池与反思改进 · 人工执行 · 尚未关联会话 · 最近更新 1 秒前\n\n暂停\n停止\n当前阶段\n执行当前算法臂\n当前最优评分（探索样本）\n未记录\n初始 未记录\n累计 Token\n0\n预算 未记录\n候选方案\n0\n不含初始版本；共 0 个\n评估次数\n0 / 12\n实际执行的评估调用；包含各臂复评\n候选关系\n\n父子关系只取记录里的真实 parent；没有记录的节点不会被推断。\n\n还没有候选。\n候选详情\n在左侧选择一条候选查看评分、来源与正文。\n实验指标变化\n\n这里只画探索样本评分；正式验证结论在提案与交付中查看。\n\n还没有可绘制的评分趋势。\n运行记录\n执行记录\n逐次评估\n候选方案\n关联提案\n2026-12-19 13:40运行开始：parallel",
+          "mainTextSamplePart": []
+        }
+      }
+    },
+    "missing": {
+      "package": {
+        "id": "d18-d05-missing-before",
+        "samples": {
+          "d05-missing": "77eaa4f0ce1b54a33b53762b7eeca3bafd993d16c62a5d628ac2a7253091d9e8"
+        }
+      },
+      "snapshot": {
+        "cardText": "执行包与恢复操作",
+        "generated": true,
+        "roles": [
+          {
+            "role": "status",
+            "aria": null,
+            "text": "已选 5 个可改方面，正在计算将授权的文件数与大小…"
+          },
+          {
+            "role": "status",
+            "aria": null,
+            "text": "已选 1 条（均为已启用的回归样本）"
+          },
+          {
+            "role": "status",
+            "aria": null,
+            "text": "执行包已生成：d18-d05-missing-before（d18-d05-missing-before）"
+          }
+        ],
+        "notices": [],
+        "errors": [],
+        "sampleRows": [
+          {
+            "id": "d05-missing",
+            "text": "d05-missing · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情"
+          }
+        ],
+        "selStatus": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）"
+        ],
+        "mainTextTail": "算法对照与 GEPA 示例（含基线与逐条规则留一审计）\n实验设置\n01 优化目标\n实验名称\n?\n留空时按对象与算法自动生成；执行记录会带上这个短名和唯一 ID。\n优化目标\n?\n可选；写清楚这次想验证什么，会进入任务卡。\n02 允许修改的范围\n优化对象\n?\n智能体运行环境\n知识条目\n诊断说明与流程\n分析工具\n允许修改的范围\n?\n诊断技能 · 诊断流程、提示词与执行规范（5 个可改方面）\n工具脚本 · 当前登记源码获取工具与源码仓库登记表，不包含全部分析器（2 个可改方面）\n知识条目 · 知识案例与先验知识词条（2 个可改方面）\n高级设置：逐个选择可改方面与额外路径\n\n已选 5 个可改方面，正在计算将授权的文件数与大小…\n\n默认按可优化资产选择，可以跨类别联合修改；更改对象或范围后请看下面的变更说明，初始版本 C0 会按固定 Git 基线自动建立。\n03 搜索与评估\n搜索算法\n?\nGEPA · 候选池与反思改进\nReAPO · 按失败反馈改写提示词\nRRSI · 退火预算与信用分配\nSkillOpt · 小批反思与验证\n根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。 · 支持多文件联合修改\n运行配方\n?\n不指定配方（算法默认 + 全局策略）\ngepa-default · 先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。\n用途：先保留多种候选，再根据失败反馈改写；比较后留下各有长处的版本，达到评估预算就停。 · 适用：只有一组评估样本，想先跑通候选池搜索；不要求分开准备训练集和开发集。\n算法参数（本次实验）\n评估样本\n?\n全部用途\n回归\n已选 1 条（均为已启用的回归样本）\n清空已选\n\n回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用评估样本或开发样本。\n\n测试和封存用途的样本不会列在搜索可选项中。\n\n列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。\n\nd05-missing · 对标 A+X 平台，A+K 平台 TPOT（单 Token 耗时…\n回归 · 已启用\n查看详情\n至少选一条。GEPA 把已启用的回归样本也当搜索读数（搜索得分不等于正式验证）。其他算法可能要求训练、开发或审计样本，切算法时请核对。\n\n已满足当前算法的样本角色要求；这里只检查样本用途和选择，不代表评测已经运行。\n\n高级算法设置\n04 运行方式\n半自动执行\n自动准备实验，创建 Agent 会话并提交运行指令\n人工执行\n只建立运行状态，指令由用户发送\n全自动执行暂未开放\n由后台执行器持续运行实验（暂未开放）\n\n实验开始和普通执行动作不需要逐项审批；只有确实需要人做决策时，Agent 会在关联对话中说明并询问。\n\n05 运行预算\n\n下面是本次生效的上限；数值上限按动作边界检查，达到条件后停止，不中断已在执行的请求。\n\n评估 12 次 · Worker 调用 未设置 · 累计 Token 未设置 · 最长运行时间未设置 · 目标分数未设置\n编辑配置\n\n预算口径：评估次数、Worker 调用、Token 是派发下一动作前的边界检查，不中断已在执行的请求。已派发的请求会执行到返回才记录用量，停止会延后，最后一次 Token 用量可能让累计值超过上限。部分算法还会为当前未完成的一批评估预留次数，余量不足时可能提前停止。当前算法会检查：评估次数、Worker 调用、Token 累计。最长运行时间与目标分数由实验调度在派发下一动作前检查；LOO 审计不支持目标分数。\n\n启动后可在实验监控中查看进度，执行包自动保存。\n开始实验\n其他操作\n生成执行包\n\n执行包已生成：d18-d05-missing-before（d18-d05-missing-before）\n\n执行包与恢复操作\n算法说明\n\nGEPA · 候选池与反思改进：根据失败反馈尝试多个改法，默认保留在不同样本上各有长处的版本继续改进。\n\n类型\n搜索循环\n样本角色\n评估样本\n目标对象\n智能体运行环境、知识条目、诊断说明与流程、分析工具\n多文件\n支持联合修改多个已授权文件\n算法与预算的 5 个常见问题\n最近产出的 Trace\n\n执行包由 Agent 跑完后写回搜索记录；短名反映实验内容，ID 保持唯一。\n\n还没有搜索记录。",
+        "mainTextSamplePart": [
+          "已选 5 个可改方面，正在计算将授权的文件数与大小…",
+          "已选 1 条（均为已启用的回归样本）",
+          "已选"
+        ]
+      },
+      "afterStart": {
+        "stateExists": true,
+        "runExists": true,
+        "snapshot": {
+          "cardText": null,
+          "generated": false,
+          "roles": [],
+          "notices": [],
+          "errors": [],
+          "sampleRows": [],
+          "selStatus": [],
+          "mainTextTail": "实验监控\nd18-d05-missing-before · d18-d05-missing-before\nd18-d05-hash-before · d18-d05-hash-before\nd18-d05-cand-before · d18-d05-cand-before\nD12-budget-tooling · D12-budget-tooling\n诊断说明 · triage 提示、追问顺序、路由提示 · GEPA · skill-routing-hints-gepa\n等待 Agent\n\nGEPA · 候选池与反思改进 · 人工执行 · 尚未关联会话 · 最近更新 1 秒前\n\n暂停\n停止\n当前阶段\n执行当前算法臂\n当前最优评分（探索样本）\n未记录\n初始 未记录\n累计 Token\n0\n预算 未记录\n候选方案\n0\n不含初始版本；共 0 个\n评估次数\n0 / 12\n实际执行的评估调用；包含各臂复评\n候选关系\n\n父子关系只取记录里的真实 parent；没有记录的节点不会被推断。\n\n还没有候选。\n候选详情\n在左侧选择一条候选查看评分、来源与正文。\n实验指标变化\n\n这里只画探索样本评分；正式验证结论在提案与交付中查看。\n\n还没有可绘制的评分趋势。\n运行记录\n执行记录\n逐次评估\n候选方案\n关联提案\n2026-12-19 13:40运行开始：parallel",
+          "mainTextSamplePart": []
+        }
+      }
+    }
+  },
+  "rpcActions": [
+    {
+      "action": "generate",
+      "name": "d18-d05-cand-before",
+      "samples": {
+        "eval": [
+          "d05-candidate"
+        ]
+      },
+      "loop": "gepa"
+    },
+    {
+      "action": "run-start",
+      "prepId": "d18-d05-cand-before",
+      "mode": "manual"
+    },
+    {
+      "action": "generate",
+      "name": "d18-d05-hash-before",
+      "samples": {
+        "eval": [
+          "d05-hash"
+        ]
+      },
+      "loop": "gepa"
+    },
+    {
+      "action": "run-start",
+      "prepId": "d18-d05-hash-before",
+      "mode": "manual"
+    },
+    {
+      "action": "generate",
+      "name": "d18-d05-missing-before",
+      "samples": {
+        "eval": [
+          "d05-missing"
+        ]
+      },
+      "loop": "gepa"
+    },
+    {
+      "action": "run-start",
+      "prepId": "d18-d05-missing-before",
+      "mode": "manual"
+    }
+  ]
+}
