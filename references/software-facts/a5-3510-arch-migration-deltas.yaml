@@ -1,0 +1,26 @@
+id: a5-3510-arch-migration-deltas
+type: software-fact
+title: 2201→3510（A5 950）架构迁移变更（删 L1→GM 与 GM→L0A/L0B、增 UB→L1 与 L0C→UB 与 ND-DMA、UB bank 变 8×2×16KB）
+summary: 2201→3510 的通路、指令与容量变更清单：删三条数据通路与 SetLoadDataBoundary/AIPP 等，增 UB→L1、L0C→UB、ND-DMA、Mutex，UB bank 结构改变。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/cross_gen_migration_guide/3510_arch_migration/2201_to_3510_arch_changes.md
+    version: asc-devkit master（commit 689a03215f6e4df48618b7f23520a6795c90d909，2026-12-19 抓取）：2201到3510架构变更
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+  - type: official-doc
+    url: https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/cross_gen_migration_guide/instructions_for_new_features/3510_new_features.md
+    version: asc-devkit master（commit 689a03215f6e4df48618b7f23520a6795c90d909，2026-12-19 抓取）：3510新特性使用说明
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  categories: [interrupt, precision, performance]
+related_references: [a5-3510-hardware-constraints, a5-3510-sync-and-coherence, a5-3510-ub-bank-structure, a5-nddma, a5-cv-fusion, cv-fusion-fixpipe-ub, a5-memory-hierarchy, a5-precision-format-support, mx-quantized-matmul]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5（3510）相对 2201（910B/C）的架构迁移变更**：新增多条数据通路、AI Core 核数增加、UB 容量提升、新增 SSBuffer（AIC/AIV 通过 Scalar 访问）、支持 SIMT 与 SIMD/SIMT 混合、AIV 采用 RegBase 架构（可直接操作 Vector Register）。**通路的删与增**：删除 L1 Buffer→GM（`DataCopy`/`DumpTensor` 不能再从 L1 直写 GM）；删除 GM→L0A/L0B（`LoadData` 需拆成 GM→L1 与 L1→L0A/L0B 两步）；新增 UB→L1（`DataCopy` UBToL1）；新增 L0C→UB 单向通路（`Fixpipe`，通路口径与收益判据见 `cv-fusion-fixpipe-ub`、`a5-cv-fusion`）；新增 ND-DMA（`DataCopy` GMToUB 多维搬运，机制见 `a5-nddma`）；`LoadData` 扩展支持 MX 场景与 DN 分形（L1→L0A 不再支持 transpose）；`Fixpipe` 新增 NZ2DN 随路转换；`DataCopy` 支持 L1↔GM 与 GM↔UB 的 loop 模式搬运；删除 L0A/L0B 初始化相关硬件指令（`Fill` 不支持直接初始化 L0A/L0B）。**计算与 API 影响**：Cube 不支持 s4（`int4b_t` 需先转 `int8_t`）；Cube 不支持 L0A 上 ZZ→ZN 分形变化；Vector Core 由 Membase 切 RegBase；硬件不支持 Subnormal，基础/高阶 API 用软件仿真（未传 config 时受 `--cce-ftz` 影响，默认 `true`）；不支持 4:2 稀疏矩阵计算（`LoadDataWithSparse`/`MmadWithSparse`）。**删除/新增接口与结构**：不再支持 `SetLoadDataBoundary`；移除 `CheckLocalMemoryIA`；移除 `GetReduceRepeatMaxMinSpr`（改用 RegBase `Reduce` 手动实现）；AIPP 硬件指令删除改软仿（`SetAippFunctions`/`LoadImageToLocal` 性能可能下降）；新增 `Mutex`（核内异步流水间的锁式同步）；新增核间同步控制模式 4；UB 由 2201 的 16 个 bank group×3 bank×4KB 变为 3510 的 8 个 bank group×2 bank×16KB（结构与冲突判读见 `a5-3510-ub-bank-structure`）。低精度格式支持见 `a5-precision-format-support` 与 `mx-quantized-matmul`；容量层次见 `a5-memory-hierarchy`。
+  evidence: |-
+    2201_to_3510_arch_changes.md 第 7-15 行（新增特性总述：多条数据通路、UB 容量提升、SSBuffer、SIMT 与混合、RegBase）；第 23-30 行搬运单元变更表：『删除L1 Buffer到GM的数据通路』『删除GM到L0A Buffer、L0B Buffer的数据通路』『新增UB到L1 Buffer的数据通路』『新增ND-DMA指令』『新增L0C Buffer到UB的单向数据通路』『新增DN分形、L1 Buffer->L0A Buffer不再支持transpose』『Fixpipe新增NZ2DN随路转换』『DataCopy搬运维度增强』『删除了与L0A Buffer和L0B Buffer初始化相关的硬件指令』；第 38-44 行计算单元：『Cube计算单元不支持s4类型』『Cube计算单元不支持L0A上ZZ到ZN的分形变化』『Vector Core Membase架构切换到Regbase架构』『硬件不支持Subnormal功能…编译选项--cce-ftz…默认为true』『不支持4:2稀疏矩阵的计算』；第 53 行：『2201架构上UB分为16个bank group，每个bank group包含3个bank，每个bank大小为4KB。3510架构上UB分为8个bank group，每个bank group包含2个bank，每个bank大小为16KB。』；第 61 行新增 Mutex；第 70/71/72 行 AIPP 软仿、CheckLocalMemoryIA 与 GetReduceRepeatMaxMinSpr 移除；3510_new_features.md 特性总览标题（UB→L1、L1→UB、L0C→UB、ND-DMA、loop 模式、MX、NZ2DN 等）。

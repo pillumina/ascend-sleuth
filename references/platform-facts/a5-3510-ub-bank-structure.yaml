@@ -1,0 +1,21 @@
+id: a5-3510-ub-bank-structure
+type: platform-fact
+title: A5（3510）UB Bank 结构与冲突判读（256KB、8 bank group × 2 bank × 16KB、低位交织、单拍两读或一读一写）
+summary: 3510 的 UB 由 8 个 bank group、每组 2 个 bank、每 bank 16KB 组成，低位交织；同组单拍仅支持两读或一读一写，不支持两写。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/avoid_ub_bank_conflict/avoid_bank_conflict_npu_arch_3510.md
+    version: asc-devkit master（commit 689a03215f6e4df48618b7f23520a6795c90d909，2026-12-19 抓取）：避免bank冲突（NPU架构版本3510）
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  categories: [performance]
+related_references: [l1-l0-bank-and-conflict, a5-3510-hardware-constraints, a5-3510-sync-and-coherence, a5-3510-arch-migration-deltas, ub-capacity-and-budget, a5-memory-hierarchy, operator-bottleneck-attribution]
+status: active
+last_verified: 2026-12-19
+content:
+  claim: |-
+    **A5（3510）UB 的 bank 结构**：3510 官方 bank 文档的单 UB/AIV 物理容量口径为 **256KB**（`ub-capacity-and-budget` 记运行期可用值 248KiB、白皮书 `a5-memory-hierarchy` 记 512KB/AI Core，三者分母口径不同，容量预算以 `ub-capacity-and-budget` 为准）；包含 **8 个 bank group，每个 bank group 包含 2 个 bank，每个 bank 大小 16KB**，每个 bank 由 512 行组成、每行 32B，采用**低位地址交织**；地址编码为 `UB_ADDR[17:0] = {BANK_DEPTH[8:0], BANK[0], BG[2:0], BANK_WIDTH[4:0]}`。每个 bank 分 4 个 subbank，每 subbank 宽 8B，subbank 只在 gather/scatter 场景被感知，连续读写只感知 bank。**单拍访问能力**：同一个 bank group 单拍支持两次读操作，或一次读操作和一次写操作；**不支持同一个 bank group 单拍完成两次写操作**。冲突分三类：读写冲突（读与写同时访问同一 bank，或两读一写同时访问同一 bank group）；写写冲突（多个写操作同时访问同一 bank group）；读读冲突（两个读操作同时访问同一 bank，或两个以上读操作同时访问同一 bank group）。**gather/scatter**：数据分布在不同 subbank 不冲突；同一 subbank 同一起始地址不冲突（相同索引值不冲突）；同一 subbank 不同起始地址冲突；gather/scatter 会与连续访存指令/MTE 搬运指令冲突。**规避**：地址重叠可减少读指令（两读起始地址重叠时硬件优化为一条）；离散访存把数据分散到不同 subbank；计算逻辑上把逐列改为逐行可避免同一 Repeat 内 8 个 DataBlock 落在同一 bank group 的读读冲突（来源例：float shape (8,64) 每元素加 1）。
+  evidence: |-
+    avoid_bank_conflict_npu_arch_3510.md 第 11 行：『Unified Buffer（UB）缓存总大小为256KB，包含8个bank group，每个bank group包含2个bank。每个bank大小为16KB，由512行组成，每行长度为32B，采用低位地址交织。』；第 16 行：『UB_ADDR[17:0] = {BANK_DEPTH[8:0], BANK[0], BG[2:0], BANK_WIDTH[4:0]}』；第 29 行：『每个bank可分为4个subbank，每个subbank宽度为8B，subbank仅在gather/scatter场景被感知，连续读写只感知到bank。』；第 37 行：『同一个bank group单拍支持两次读操作，或者一次读操作和一次写操作；不支持同一个bank group单拍完成两次写操作。』；第 39-41 行三类冲突定义；第 246-248 行 gather/scatter 三条规则；第 257 行地址重叠减少读指令；第 261 行分散到不同 subbank；第 265 行（float shape (8,64) 加 1）逐列改为逐行避免同一 Repeat 冲突。

@@ -1,0 +1,46 @@
+id: ascend950-host-bound-a5-affinity-and-tqe
+type: methodology
+title: A5（950）单机 Host-Bound 协同优化流程（NUMA/L3 绑核 → TASK_QUEUE_ENABLE=2 → tcmalloc；案例 TPS 714→879）
+summary: A5 单机 8 卡 Host-Bound 的调优顺序：先 rank→NPU→NUMA→L3 宽松池绑核并关 numa_balancing，再开 TASK_QUEUE_ENABLE=2，再换 tcmalloc，案例累计 +23.1%。
+sources:
+  - type: official-doc
+    url: https://gitcode.com/cann/cann-recipes-docs/blob/master/train/llm_pretrain/ascend950/zh/training_agents.md
+    version: cann-recipes-docs master（commit 7105f9b3425189fd91da7363902eb1fd55f2c6bc，2026-12-19 抓取）：训练 Agent 性能调优与精度异常诊断实践（KPBot Host-Bound 协同优化，单机 DSV4 1K 场景）
+    fetched_at: 2026-12-19
+    verification: cross-checked-source
+applies_to:
+  platforms: [A5-950]
+  frameworks: [torch_npu, mindspeed]
+  categories: [performance]
+related_references: [cpu-binding-affinity-triage, profiler-host-bound-triage, hostbound-evidence-gate, operator-tuning-experiment-method, ascend-profiling-collection-planning]
+status: active
+last_verified: 2026-12-19
+content:
+  flow:
+    - step: 1
+      action: |-
+        先确认瓶颈在 Host 侧且属于「下发连续性不足」而不是单点资源打满：来源案例中 8 个 worker 进程无任何 CPU 绑定、在全部 384 核上自由调度，采样显示 worker 与其 NPU 跨 socket 运行、worker 在不同核间迁移导致 L3 cache 局部性丧失、上下文切换 41,362 次/s 中大量由跨核迁移触发。
+      check: |-
+        看 step 级耗时、NPU 空闲率与 profiler 的 host 侧采样；NPU 仍有可观空闲（来源案例亲和性优化后 NPU 空闲率约 34%）时，继续查 Host→Device 下发连续性，而不是只盯设备侧算子
+    - step: 2
+      action: |-
+        **按拓扑做亲和性绑核**：鲲鹏 950 有 384 核、4 个 NUMA 节点（每节点 96 核），L3 cache 每 Cluster 32MB。先做 rank→NPU(local_rank)→NUMA node 一一绑定；再按「L3 宽松池」每域 16 核绑定（禁止单核独占下发主线程），来源映射为 node3 的 288-303/304-319/320-335/336-351 对应 NPU0-3，node1 的 96-111/112-127/128-143/144-159 对应 NPU4-7；并关闭自动 NUMA 页迁移：`echo 0 > /proc/sys/kernel/numa_balancing`。
+      check: |-
+        worker 跨 NUMA 数应从 7/8 降到 0；案例 TPS 714→785（+10%）、elapsed/step 11.47→10.43s、free_time_pct 40.7%→34.5%
+    - step: 3
+      action: |-
+        在 torchrun 环境注入 `TASK_QUEUE_ENABLE=2`，开启 torch_npu 的 task_queue 算子下发队列 Level 2 优化，提高 host→device 算子下发连续性。
+      check: |-
+        单变量叠加后 TPS 785→852（+8.5%）、elapsed/step 10.43→9.60s、node_launch avg 7.932→7.232 us、free_time_pct 34.5%→31.5%
+    - step: 4
+      action: |-
+        替换内存分配性能库：对比 jemalloc 与 tcmalloc 后选 tcmalloc（per-thread cache 消除多线程 malloc 锁竞争），以 `LD_PRELOAD` 加载（来源命令：`export LD_PRELOAD=/usr/lib64/libtcmalloc.so.4`）。
+      check: |-
+        案例 TPS 852→879（约 +3%），jemalloc 为 878；本次对比中 tcmalloc 更优
+    - step: 5
+      action: |-
+        编译优化作为后续层：BiSheng 编译器的 LTO+PGO、架构参数/向量化/指令选择选项（来源流程矩阵将此列在最后一步，收益数据标注「待更新」）。
+      check: |-
+        这一步来源未给出可复现收益数字，改动前需在目标场景自测基线后再决定是否采用
+  verified_by_testing: |-
+    来源为单机 8 卡 A5 的单案例实践（DeepSeek V4 1K 训练，KPBot 协同优化）：基线 714 TPS → 亲和性 785 → TASK_QUEUE_ENABLE=2 852 → tcmalloc 879（累计 +23.1%）。收益数字绑定该环境与配置，只能作为方向参考，不当作通用定论。
