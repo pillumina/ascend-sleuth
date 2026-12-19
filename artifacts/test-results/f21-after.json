@@ -1,0 +1,458 @@
+{
+  "url": "http://127.0.0.1:8784/",
+  "environment": "dev/serve.mjs 端口 8784，--root 指向隔离 clone ux-f21；浏览器加载 worktree 的 lib/client.js 与 host/index.js，Python 由 clone 的 scripts/rsi_prep.py 执行。两个运行由真实 arms CLI 驱动合成文本生成，不连接 DSH 会话、真实模型或正式验证。",
+  "checks": [
+    {
+      "name": "默认定位刚启动的新运行，并保留已结束实验供选择",
+      "ok": true,
+      "detail": {
+        "value": "f21-new-run",
+        "options": [
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "headings": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "alerts": [],
+        "status": [],
+        "algorithmRecorded": true,
+        "algorithmMissing": false,
+        "firstLines": [
+          "实验监控",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "已完成",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 12 分钟前",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "实验停止原因：complete",
+          "算法终止原因：population",
+          "当前阶段",
+          "运行已收尾",
+          "当前最优评分（探索样本）",
+          "0.8",
+          "初始 0.675",
+          "累计 Token",
+          "536",
+          "预算 未记录",
+          "候选方案",
+          "1",
+          "不含初始版本；共 2 个",
+          "评估次数",
+          "6 / 12",
+          "实际执行的评估调用；包含各臂复评",
+          "候选关系",
+          "父子关系只取记录里的真实 parent；没有记录的节点不会被推断。"
+        ]
+      }
+    },
+    {
+      "name": "已结束运行的算法由真实实验规格显示出来",
+      "ok": true,
+      "detail": [
+        "实验监控",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "已完成",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 12 分钟前"
+      ]
+    },
+    {
+      "name": "完成态同时显示停止原因、当前最优与算法终止原因",
+      "ok": true,
+      "detail": [
+        "实验监控",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "已完成",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 12 分钟前",
+        "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+        "打开会话",
+        "会话状态不可读：当前 DSH 未提供会话状态接口",
+        "实验停止原因：complete",
+        "算法终止原因：population",
+        "当前阶段",
+        "运行已收尾",
+        "当前最优评分（探索样本）",
+        "0.8",
+        "初始 0.675",
+        "累计 Token",
+        "536",
+        "预算 未记录",
+        "候选方案",
+        "1"
+      ]
+    },
+    {
+      "name": "慢轮询开始后 6.2 秒内没有与未完成请求重叠的第二条轮询",
+      "ok": true,
+      "detail": {
+        "label": "slowPolling",
+        "starts": [
+          {
+            "ms": 3889,
+            "prepId": "f21-new-run",
+            "cursor": "18",
+            "at": "2026-12-19T12:01:38.002Z"
+          }
+        ],
+        "ends": [],
+        "active": 1,
+        "maxActive": 1,
+        "t0": 1797681694113
+      }
+    },
+    {
+      "name": "慢请求最终只形成一个并发轮询（总计不超过 2 条，含首屏后的第一条）",
+      "ok": true,
+      "detail": {
+        "label": "slowPolling",
+        "starts": [
+          {
+            "ms": 3889,
+            "prepId": "f21-new-run",
+            "cursor": "18",
+            "at": "2026-12-19T12:01:38.002Z"
+          }
+        ],
+        "ends": [
+          {
+            "ms": 15892,
+            "prepId": "f21-new-run",
+            "cursor": "18",
+            "delay": 12000
+          }
+        ],
+        "active": 0,
+        "maxActive": 1,
+        "t0": 1797681694113
+      }
+    },
+    {
+      "name": "慢请求返回后仍合并新增事件，不清空原有运行记录",
+      "ok": true,
+      "detail": {
+        "markerVisible": true,
+        "stats": {
+          "label": "slowPolling",
+          "starts": [
+            {
+              "ms": 3889,
+              "prepId": "f21-new-run",
+              "cursor": "18",
+              "at": "2026-12-19T12:01:38.002Z"
+            }
+          ],
+          "ends": [
+            {
+              "ms": 15892,
+              "prepId": "f21-new-run",
+              "cursor": "18",
+              "delay": 12000
+            }
+          ],
+          "active": 0,
+          "maxActive": 1,
+          "t0": 1797681694113
+        }
+      }
+    },
+    {
+      "name": "旧实验慢回包到达后不覆盖已切回的新实验",
+      "ok": true,
+      "detail": {
+        "stats": {
+          "label": "slowSwitch",
+          "starts": [
+            {
+              "ms": 6,
+              "prepId": "f21-old-run",
+              "cursor": null,
+              "at": "2026-12-19T12:01:52.830Z"
+            },
+            {
+              "ms": 516,
+              "prepId": "f21-new-run",
+              "cursor": null,
+              "at": "2026-12-19T12:01:53.340Z"
+            },
+            {
+              "ms": 5731,
+              "prepId": "f21-new-run",
+              "cursor": "19",
+              "at": "2026-12-19T12:01:58.555Z"
+            }
+          ],
+          "ends": [
+            {
+              "ms": 7018,
+              "prepId": "f21-old-run",
+              "cursor": null,
+              "delay": 7000
+            }
+          ],
+          "active": 0,
+          "maxActive": 1,
+          "t0": 1797681712824
+        },
+        "backToNew": true,
+        "selected": "f21-new-run",
+        "oldMarkerPresent": false,
+        "newMarkerPresent": true,
+        "alerts": []
+      }
+    },
+    {
+      "name": "切换实验期间没有警报，数据仍来自当前选择",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "离开监控页后停止轮询，没有继续发出 run-monitor 请求",
+      "ok": true,
+      "detail": {
+        "baselineStarts": 0,
+        "stats": {
+          "label": "leaveMonitor",
+          "starts": [],
+          "ends": [],
+          "active": 0,
+          "maxActive": 0,
+          "t0": 1797681722983
+        },
+        "nowOnProposal": true,
+        "stillHasMonitorData": false
+      }
+    },
+    {
+      "name": "监控页面关闭后旧轮询不再发请求",
+      "ok": true,
+      "detail": {
+        "baselineStarts": 1,
+        "stats": {
+          "label": "closingPage",
+          "starts": [
+            {
+              "ms": 4179,
+              "prepId": "f21-new-run",
+              "cursor": null,
+              "at": "2026-12-19T12:02:15.233Z"
+            }
+          ],
+          "ends": [],
+          "active": 0,
+          "maxActive": 0,
+          "t0": 1797681731054
+        }
+      }
+    },
+    {
+      "name": "浏览器控制台没有错误",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "observed": {
+    "stage": "after",
+    "checkedAt": "2026-12-19T12:01:29.032Z",
+    "syntheticData": true,
+    "realModel": false,
+    "delays": {},
+    "polling": {
+      "addedDecision": {
+        "file": "D:\\Record\\ux-f21\\.s2-replay\\evolve\\workspace\\prep\\f21-new-run\\state.json.decisions.jsonl",
+        "at": "2026-12-19T12:01:34.114Z",
+        "record": {
+          "run": "f21-new-run/gepa",
+          "loop": "gepa",
+          "kind": "reflect",
+          "step": 0,
+          "candidate": "c1",
+          "parent": "seed",
+          "score": null,
+          "at": "2026-12-19T12:01:34.114Z",
+          "arm": "gepa",
+          "experiment_id": "f21-new-run",
+          "reason": "F21_SYNTHETIC_EVENT_ADDED_DURING_SLOW_POLL"
+        }
+      },
+      "afterFirstStartPlus6200ms": {
+        "label": "slowPolling",
+        "starts": [
+          {
+            "ms": 3889,
+            "prepId": "f21-new-run",
+            "cursor": "18",
+            "at": "2026-12-19T12:01:38.002Z"
+          }
+        ],
+        "ends": [],
+        "active": 1,
+        "maxActive": 1,
+        "t0": 1797681694113
+      },
+      "firstSlowStarted": true,
+      "afterFirstStartPlus12700ms": {
+        "label": "slowPolling",
+        "starts": [
+          {
+            "ms": 3889,
+            "prepId": "f21-new-run",
+            "cursor": "18",
+            "at": "2026-12-19T12:01:38.002Z"
+          }
+        ],
+        "ends": [
+          {
+            "ms": 15892,
+            "prepId": "f21-new-run",
+            "cursor": "18",
+            "delay": 12000
+          }
+        ],
+        "active": 0,
+        "maxActive": 1,
+        "t0": 1797681694113
+      },
+      "timelineContainsMarker": true
+    },
+    "switching": {
+      "stats": {
+        "label": "slowSwitch",
+        "starts": [
+          {
+            "ms": 6,
+            "prepId": "f21-old-run",
+            "cursor": null,
+            "at": "2026-12-19T12:01:52.830Z"
+          },
+          {
+            "ms": 516,
+            "prepId": "f21-new-run",
+            "cursor": null,
+            "at": "2026-12-19T12:01:53.340Z"
+          },
+          {
+            "ms": 5731,
+            "prepId": "f21-new-run",
+            "cursor": "19",
+            "at": "2026-12-19T12:01:58.555Z"
+          }
+        ],
+        "ends": [
+          {
+            "ms": 7018,
+            "prepId": "f21-old-run",
+            "cursor": null,
+            "delay": 7000
+          }
+        ],
+        "active": 0,
+        "maxActive": 1,
+        "t0": 1797681712824
+      },
+      "backToNew": true,
+      "selected": "f21-new-run",
+      "oldMarkerPresent": false,
+      "newMarkerPresent": true,
+      "alerts": []
+    },
+    "leaving": {
+      "baselineStarts": 0,
+      "stats": {
+        "label": "leaveMonitor",
+        "starts": [],
+        "ends": [],
+        "active": 0,
+        "maxActive": 0,
+        "t0": 1797681722983
+      },
+      "nowOnProposal": true,
+      "stillHasMonitorData": false
+    },
+    "closing": {
+      "baselineStarts": 1,
+      "stats": {
+        "label": "closingPage",
+        "starts": [
+          {
+            "ms": 4179,
+            "prepId": "f21-new-run",
+            "cursor": null,
+            "at": "2026-12-19T12:02:15.233Z"
+          }
+        ],
+        "ends": [],
+        "active": 0,
+        "maxActive": 0,
+        "t0": 1797681731054
+      }
+    },
+    "initial": {
+      "value": "f21-new-run",
+      "options": [
+        {
+          "value": "f21-new-run",
+          "text": "f21-new-run · f21-new-run"
+        },
+        {
+          "value": "f21-old-run",
+          "text": "f21-old-run · f21-old-run"
+        }
+      ],
+      "headings": [
+        "实验监控",
+        "候选关系",
+        "候选详情",
+        "实验指标变化",
+        "运行记录"
+      ],
+      "alerts": [],
+      "status": [],
+      "algorithmRecorded": true,
+      "algorithmMissing": false,
+      "firstLines": [
+        "实验监控",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "已完成",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 12 分钟前",
+        "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+        "打开会话",
+        "会话状态不可读：当前 DSH 未提供会话状态接口",
+        "实验停止原因：complete",
+        "算法终止原因：population",
+        "当前阶段",
+        "运行已收尾",
+        "当前最优评分（探索样本）",
+        "0.8",
+        "初始 0.675",
+        "累计 Token",
+        "536",
+        "预算 未记录",
+        "候选方案",
+        "1",
+        "不含初始版本；共 2 个",
+        "评估次数",
+        "6 / 12",
+        "实际执行的评估调用；包含各臂复评",
+        "候选关系",
+        "父子关系只取记录里的真实 parent；没有记录的节点不会被推断。"
+      ]
+    },
+    "uiLogs": [],
+    "checkedAtEnd": "2026-12-19T12:02:22.568Z"
+  }
+}

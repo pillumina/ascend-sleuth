@@ -1,0 +1,689 @@
+{
+  "url": "http://127.0.0.1:8784/",
+  "environment": "dev/serve.mjs 端口 8784，--root 指向隔离 clone ux-f21；浏览器加载 worktree 的 lib/client.js 与 host/index.js，Python 由 clone 的 scripts/rsi_prep.py 执行。进行中运行由真实 arms CLI 停在 pending reflect；完成态运行由真实 arms CLI 收尾。未连接 DSH 会话、真实模型或正式验证。",
+  "checks": [
+    {
+      "name": "默认定位刚启动的进行中运行，并保留已结束运行供选择",
+      "ok": true,
+      "detail": {
+        "value": "f01-running-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "运行中",
+          "当前最优",
+          "初始版本",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "运行中",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f01-syntheti… · 最近更新 3 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 20:07",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "暂停",
+          "停止",
+          "无法读取关联会话状态；当前保留上次已知执行阶段。",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "当前阶段",
+          "正在生成候选",
+          "候选 seed",
+          "当前最优评分（探索样本）",
+          "0.5",
+          "初始 0.5",
+          "累计 Token",
+          "240",
+          "预算 未记录",
+          "候选方案",
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "进行中运行显示名称、算法与关联会话",
+      "ok": true,
+      "detail": {
+        "value": "f01-running-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "运行中",
+          "当前最优",
+          "初始版本",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "运行中",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f01-syntheti… · 最近更新 3 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 20:07",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "暂停",
+          "停止",
+          "无法读取关联会话状态；当前保留上次已知执行阶段。",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "当前阶段",
+          "正在生成候选",
+          "候选 seed",
+          "当前最优评分（探索样本）",
+          "0.5",
+          "初始 0.5",
+          "累计 Token",
+          "240",
+          "预算 未记录",
+          "候选方案",
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "进行中运行显示目标与开始时间",
+      "ok": true,
+      "detail": {
+        "value": "f01-running-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "运行中",
+          "当前最优",
+          "初始版本",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "运行中",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f01-syntheti… · 最近更新 3 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 20:07",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "暂停",
+          "停止",
+          "无法读取关联会话状态；当前保留上次已知执行阶段。",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "当前阶段",
+          "正在生成候选",
+          "候选 seed",
+          "当前最优评分（探索样本）",
+          "0.5",
+          "初始 0.5",
+          "累计 Token",
+          "240",
+          "预算 未记录",
+          "候选方案",
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "切到已结束运行后显示完成态、算法、目标与开始时间",
+      "ok": true,
+      "detail": {
+        "value": "f21-new-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "已完成",
+          "初始版本",
+          "已评估",
+          "当前最优",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "已完成",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 9 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 16:00",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "实验停止原因：complete",
+          "算法终止原因：population",
+          "当前阶段",
+          "运行已收尾",
+          "当前最优评分（探索样本）",
+          "0.8",
+          "初始 0.675",
+          "累计 Token",
+          "536",
+          "预算 未记录",
+          "候选方案",
+          "1",
+          "不含初始版本；共 2 个",
+          "评估次数"
+        ]
+      }
+    },
+    {
+      "name": "已结束运行保留停止原因、算法终止原因和最优评分",
+      "ok": true,
+      "detail": {
+        "value": "f21-new-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "已完成",
+          "初始版本",
+          "已评估",
+          "当前最优",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "已完成",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 9 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 16:00",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "实验停止原因：complete",
+          "算法终止原因：population",
+          "当前阶段",
+          "运行已收尾",
+          "当前最优评分（探索样本）",
+          "0.8",
+          "初始 0.675",
+          "累计 Token",
+          "536",
+          "预算 未记录",
+          "候选方案",
+          "1",
+          "不含初始版本；共 2 个",
+          "评估次数"
+        ]
+      }
+    },
+    {
+      "name": "较早的已结束运行同样可选，算法不从缺失的当前臂推断",
+      "ok": true,
+      "detail": {
+        "value": "f21-old-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "已完成",
+          "初始版本",
+          "已评估",
+          "当前最优",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "已完成",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 9 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 16:00",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "实验停止原因：complete",
+          "算法终止原因：population",
+          "当前阶段",
+          "运行已收尾",
+          "当前最优评分（探索样本）",
+          "0.775",
+          "初始 0.575",
+          "累计 Token",
+          "536",
+          "预算 未记录",
+          "候选方案",
+          "1",
+          "不含初始版本；共 2 个",
+          "评估次数"
+        ]
+      }
+    },
+    {
+      "name": "从已结束运行切回进行中运行后状态恢复为运行中",
+      "ok": true,
+      "detail": {
+        "value": "f01-running-run",
+        "options": [
+          {
+            "value": "f01-running-run",
+            "text": "f01-running-run · f01-running-run"
+          },
+          {
+            "value": "f21-new-run",
+            "text": "f21-new-run · f21-new-run"
+          },
+          {
+            "value": "f21-old-run",
+            "text": "f21-old-run · f21-old-run"
+          }
+        ],
+        "pills": [
+          "运行中",
+          "当前最优",
+          "初始版本",
+          "已评估"
+        ],
+        "alerts": [],
+        "heading": [
+          "实验监控",
+          "候选关系",
+          "候选详情",
+          "实验指标变化",
+          "运行记录"
+        ],
+        "hasOpenSession": true,
+        "lines": [
+          "实验监控",
+          "f01-running-run · f01-running-run",
+          "f21-new-run · f21-new-run",
+          "f21-old-run · f21-old-run",
+          "运行中",
+          "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f01-syntheti… · 最近更新 3 分钟前",
+          "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 20:07",
+          "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+          "打开会话",
+          "暂停",
+          "停止",
+          "无法读取关联会话状态；当前保留上次已知执行阶段。",
+          "会话状态不可读：当前 DSH 未提供会话状态接口",
+          "当前阶段",
+          "正在生成候选",
+          "候选 seed",
+          "当前最优评分（探索样本）",
+          "0.5",
+          "初始 0.5",
+          "累计 Token",
+          "240",
+          "预算 未记录",
+          "候选方案",
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "浏览器控制台没有错误",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "observed": {
+    "syntheticData": true,
+    "realModel": false,
+    "checkedAt": "2026-12-19T12:10:06.990Z",
+    "initial": {
+      "value": "f01-running-run",
+      "options": [
+        {
+          "value": "f01-running-run",
+          "text": "f01-running-run · f01-running-run"
+        },
+        {
+          "value": "f21-new-run",
+          "text": "f21-new-run · f21-new-run"
+        },
+        {
+          "value": "f21-old-run",
+          "text": "f21-old-run · f21-old-run"
+        }
+      ],
+      "pills": [
+        "运行中",
+        "当前最优",
+        "初始版本",
+        "已评估"
+      ],
+      "alerts": [],
+      "heading": [
+        "实验监控",
+        "候选关系",
+        "候选详情",
+        "实验指标变化",
+        "运行记录"
+      ],
+      "hasOpenSession": true,
+      "lines": [
+        "实验监控",
+        "f01-running-run · f01-running-run",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "运行中",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f01-syntheti… · 最近更新 3 分钟前",
+        "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 20:07",
+        "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+        "打开会话",
+        "暂停",
+        "停止",
+        "无法读取关联会话状态；当前保留上次已知执行阶段。",
+        "会话状态不可读：当前 DSH 未提供会话状态接口",
+        "当前阶段",
+        "正在生成候选",
+        "候选 seed",
+        "当前最优评分（探索样本）",
+        "0.5",
+        "初始 0.5",
+        "累计 Token",
+        "240",
+        "预算 未记录",
+        "候选方案",
+        "0"
+      ]
+    },
+    "endedNew": {
+      "value": "f21-new-run",
+      "options": [
+        {
+          "value": "f01-running-run",
+          "text": "f01-running-run · f01-running-run"
+        },
+        {
+          "value": "f21-new-run",
+          "text": "f21-new-run · f21-new-run"
+        },
+        {
+          "value": "f21-old-run",
+          "text": "f21-old-run · f21-old-run"
+        }
+      ],
+      "pills": [
+        "已完成",
+        "初始版本",
+        "已评估",
+        "当前最优",
+        "已评估"
+      ],
+      "alerts": [],
+      "heading": [
+        "实验监控",
+        "候选关系",
+        "候选详情",
+        "实验指标变化",
+        "运行记录"
+      ],
+      "hasOpenSession": true,
+      "lines": [
+        "实验监控",
+        "f01-running-run · f01-running-run",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "已完成",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 9 分钟前",
+        "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 16:00",
+        "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+        "打开会话",
+        "会话状态不可读：当前 DSH 未提供会话状态接口",
+        "实验停止原因：complete",
+        "算法终止原因：population",
+        "当前阶段",
+        "运行已收尾",
+        "当前最优评分（探索样本）",
+        "0.8",
+        "初始 0.675",
+        "累计 Token",
+        "536",
+        "预算 未记录",
+        "候选方案",
+        "1",
+        "不含初始版本；共 2 个",
+        "评估次数"
+      ]
+    },
+    "endedOld": {
+      "value": "f21-old-run",
+      "options": [
+        {
+          "value": "f01-running-run",
+          "text": "f01-running-run · f01-running-run"
+        },
+        {
+          "value": "f21-new-run",
+          "text": "f21-new-run · f21-new-run"
+        },
+        {
+          "value": "f21-old-run",
+          "text": "f21-old-run · f21-old-run"
+        }
+      ],
+      "pills": [
+        "已完成",
+        "初始版本",
+        "已评估",
+        "当前最优",
+        "已评估"
+      ],
+      "alerts": [],
+      "heading": [
+        "实验监控",
+        "候选关系",
+        "候选详情",
+        "实验指标变化",
+        "运行记录"
+      ],
+      "hasOpenSession": true,
+      "lines": [
+        "实验监控",
+        "f01-running-run · f01-running-run",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "已完成",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f21-syntheti… · 最近更新 9 分钟前",
+        "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 16:00",
+        "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+        "打开会话",
+        "会话状态不可读：当前 DSH 未提供会话状态接口",
+        "实验停止原因：complete",
+        "算法终止原因：population",
+        "当前阶段",
+        "运行已收尾",
+        "当前最优评分（探索样本）",
+        "0.775",
+        "初始 0.575",
+        "累计 Token",
+        "536",
+        "预算 未记录",
+        "候选方案",
+        "1",
+        "不含初始版本；共 2 个",
+        "评估次数"
+      ]
+    },
+    "backToRunning": {
+      "value": "f01-running-run",
+      "options": [
+        {
+          "value": "f01-running-run",
+          "text": "f01-running-run · f01-running-run"
+        },
+        {
+          "value": "f21-new-run",
+          "text": "f21-new-run · f21-new-run"
+        },
+        {
+          "value": "f21-old-run",
+          "text": "f21-old-run · f21-old-run"
+        }
+      ],
+      "pills": [
+        "运行中",
+        "当前最优",
+        "初始版本",
+        "已评估"
+      ],
+      "alerts": [],
+      "heading": [
+        "实验监控",
+        "候选关系",
+        "候选详情",
+        "实验指标变化",
+        "运行记录"
+      ],
+      "hasOpenSession": true,
+      "lines": [
+        "实验监控",
+        "f01-running-run · f01-running-run",
+        "f21-new-run · f21-new-run",
+        "f21-old-run · f21-old-run",
+        "运行中",
+        "GEPA · 候选池与反思改进 · 人工执行 · Agent 会话 f01-syntheti… · 最近更新 3 分钟前",
+        "目标 诊断说明与流程 · 范围 diagnose.routing_hints · 开始时间 2026-12-19 20:07",
+        "Agent 会话状态不可读：当前 DSH 未提供会话状态接口",
+        "打开会话",
+        "暂停",
+        "停止",
+        "无法读取关联会话状态；当前保留上次已知执行阶段。",
+        "会话状态不可读：当前 DSH 未提供会话状态接口",
+        "当前阶段",
+        "正在生成候选",
+        "候选 seed",
+        "当前最优评分（探索样本）",
+        "0.5",
+        "初始 0.5",
+        "累计 Token",
+        "240",
+        "预算 未记录",
+        "候选方案",
+        "0"
+      ]
+    },
+    "uiLogs": [],
+    "checkedAtEnd": "2026-12-19T12:10:26.013Z"
+  }
+}
