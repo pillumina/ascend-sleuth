@@ -3402,6 +3402,7 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
     ]),
     samples: BOOT.samples.concat([
       { id: 'S-REG', purpose: 'regression', status: 'active', path: 'samples/S-REG.yaml', title: '回归样本' },
+      { id: 'S-CAND', purpose: 'regression', status: 'candidate', path: 'samples/S-CAND.yaml', title: '候选样本' },
     ]),
   })
   const prep = async (action) => {
@@ -3419,7 +3420,10 @@ test('搜索样本不列出 test/holdout；固定 train 算法切换时移出 re
   assert.ok(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), 'GEPA 可选回归样本')
   assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-TEST'), null,
     'test 用途样本不能进入搜索角色')
+  assert.equal(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-CAND'), null,
+    '未启用的候选样本不能进入搜索角色')
   assert.ok(runtimeText(tree).includes('测试和封存用途的样本不会列在搜索可选项中'))
+  assert.ok(runtimeText(tree).includes('候选和已退休样本也不会列出'))
   toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-EVAL'), true)
   tree = await runtime.render(plugin.__test.ExplorePanel, props, 2)
   toggleRuntimeCheckbox(findRuntimeInput(tree, (node) => node.props['aria-label'] === '选择样本 S-REG'), true)
@@ -3779,6 +3783,7 @@ test('样本预检按当前算法计算角色、可用数量和失效选择', ()
       { id: 'S-REG', purpose: 'regression', status: 'active', title: '回归样本' },
       { id: 'S-RET', purpose: 'evaluation', status: 'retired', title: '已停用样本' },
       { id: 'S-TEST', purpose: 'test', status: 'active', title: '测试样本' },
+      { id: 'S-CAND', purpose: 'regression', status: 'candidate', title: '候选样本' },
     ],
   })
   const ready = checkSamples(boot, { loop: 'gepa', samples: { eval: ['S-EVAL'] } })
@@ -3797,6 +3802,14 @@ test('样本预检按当前算法计算角色、可用数量和失效选择', ()
   assert.equal(invalid.messages.length, 1)
   assert.ok(invalid.messages[0].includes('已选的 2 条样本不适用于当前算法、已停用或不存在'))
   assert.ok(invalid.messages[0].includes('清空已选'))
+  assert.ok(invalid.messages[0].includes('S-RET 未启用（当前状态：已退休）'))
+  assert.ok(invalid.messages[0].includes('S-UNKNOWN 不存在'))
+
+  const candidate = checkSamples(boot, { loop: 'gepa', samples: { eval: ['S-CAND'] } })
+  assert.equal(candidate.invalid, 1)
+  assert.ok(candidate.messages[0].includes('S-CAND 未启用（当前状态：候选）'))
+  assert.ok(candidate.messages[0].includes('清空已选'))
+  assert.equal(candidate.available, 2, '候选样本不计入可用样本')
 
   const none = checkSamples(Object.assign({}, boot, {
     samples: boot.samples.filter((item) => item.id !== 'S-EVAL'),

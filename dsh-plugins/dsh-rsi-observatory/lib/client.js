@@ -1487,10 +1487,10 @@ window.__ModuleLoader__.load({
       return roles
     }
 
-    // 搜索角色不接受 test/holdout；固定 train 角色的算法（ReAPO、RRSI）也不接受
-    // regression。与 rsi_prep 的样本用途隔离检查保持一致，避免选了以后才被拒。
+    // 只有已启用的样本能进入实验；搜索角色不接受 test/holdout，固定 train 角色
+    // 的算法（ReAPO、RRSI）也不接受 regression。与 rsi_prep 的启动前检查保持一致。
     function canUseSample(sample, loop) {
-      if (!sample || sample.status === 'retired') return false
+      if (!sample || sample.status !== 'active') return false
       const purpose = asText(sample.purpose)
       if (purpose === 'test' || purpose === 'holdout') return false
       const fixed = loop && Array.isArray(loop.fixedRoles) ? loop.fixedRoles : []
@@ -1516,6 +1516,7 @@ window.__ModuleLoader__.load({
       }).length
       const selection = current.samples || {}
       const missing = []
+      const invalidReasons = []
       let invalid = 0
       roles.forEach(function (role) {
         const raw = Array.isArray(selection[role]) ? selection[role] : []
@@ -1526,14 +1527,27 @@ window.__ModuleLoader__.load({
           if (seen.has(key)) return
           seen.add(key)
           if (byId[key] && canUseSample(byId[key], loop)) valid.add(key)
-          else invalid += 1
+          else {
+            invalid += 1
+            const sample = byId[key]
+            if (!sample) invalidReasons.push(key + ' 不存在')
+            else if (sample.status !== 'active') {
+              invalidReasons.push(key + ' 未启用（当前状态：' + statusLabel(sample.status) + '）')
+            } else if (asText(sample.purpose) === 'test' || asText(sample.purpose) === 'holdout') {
+              invalidReasons.push(key + ' 的用途是' + purposeLabel(sample.purpose))
+            } else {
+              invalidReasons.push(key + ' 的用途与当前算法的固定样本角色不兼容')
+            }
+          }
         })
         if (!valid.size) missing.push({ role: role, label: roleLabel(role), available: available })
       })
       const messages = []
       if (invalid) {
         messages.push('已选的 ' + String(invalid)
-          + ' 条样本不适用于当前算法、已停用或不存在，不能进入本次实验；请在对应样本区点「清空已选」，再重新勾选可用样本。')
+          + ' 条样本不适用于当前算法、已停用或不存在，不能进入本次实验；'
+          + (invalidReasons.length ? '原因：' + invalidReasons.join('；') + '。' : '')
+          + '请在对应样本区点「清空已选」，再重新勾选可用样本。')
       }
       const canTryGepa = loop.id && loop.id !== 'gepa'
       missing.forEach(function (item) {
@@ -1543,7 +1557,8 @@ window.__ModuleLoader__.load({
             + (canTryGepa ? '，或改用 GEPA。' : '。')
         messages.push('缺少「' + item.label + '」：' + hint)
       })
-      return { roles: roles, missing: missing, invalid: invalid, available: available, messages: messages }
+      return { roles: roles, missing: missing, invalid: invalid, invalidReasons: invalidReasons,
+        available: available, messages: messages }
     }
 
     function diffRows(diff) {
@@ -2236,8 +2251,8 @@ window.__ModuleLoader__.load({
           '回归样本可用于 GEPA 搜索，但它们是已启用的回归任务，不代表独立正式验证；可在下方改选，或换用评估样本或开发样本。') : null,
         h('p', { className: 'rsi-hint' },
           props.loop && Array.isArray(props.loop.fixedRoles) && props.loop.fixedRoles.length
-            ? '此算法只从训练样本里取固定训练集：测试、封存与回归用途不会列在可选项中。'
-            : '测试和封存用途的样本不会列在搜索可选项中。'),
+            ? '此算法只从训练样本里取固定训练集：候选、退休、测试、封存与回归用途不会列在可选项中。'
+            : '测试和封存用途的样本不会列在搜索可选项中；候选和已退休样本也不会列出。只有已启用的样本可选。'),
         h('p', { className: 'rsi-hint' },
           '列表只显示编号、短标题和用途/状态；点「查看详情」核对来源、类型、适用对象、版本、路径与完整输入预览。'),
         h('div', { className: 'rsi-checks', style: { marginTop: '6px' } },
@@ -2273,7 +2288,9 @@ window.__ModuleLoader__.load({
                 disabled: loading,
                 onClick: function () { if (viewing) closeSample(); else openSample(item.id) },
               }, loading ? '读取中…' : viewing ? '收起详情' : '查看详情'))
-          }) : h('span', { className: 'rsi-hint' }, query || purpose ? '当前筛选没有匹配样本' : '没有可用样本')),
+          }) : h('span', { className: 'rsi-hint' }, query || purpose
+            ? '当前筛选没有匹配的可选样本；候选、退休、测试或封存样本不会列出，只有已启用的适用样本可选。'
+            : '没有可用样本；候选、退休、测试或封存样本不会列出，只有已启用的适用样本可选。')),
         h(Paginator, { page: pager.page, pages: pager.pages, total: pager.total, setPage: pager.setPage }),
         activeDetail ? h('div', {
           className: 'rsi-card rsi-sample-detail', style: { marginTop: '8px', marginBottom: '4px' },

@@ -1072,9 +1072,9 @@ def action_materials(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
             add("sample-scope", "样本用途隔离", "required", "prepared",
                 "没有受保护用途样本进入搜索角色")
         if inactive:
-            add("sample-status", "样本状态", "confirm", "confirm",
-                "非 active 样本：" + "、".join(sorted(set(inactive))),
-                "确认这些 candidate/退休样本可以用于本次实验。")
+            add("sample-status", "样本状态", "required", "missing",
+                "未启用样本：" + "、".join(sorted(set(inactive))),
+                "只有已启用的样本可以进入实验；请换用已启用的样本。")
     add("driver", "执行驱动", "confirm", "confirm", "由会话/subagent 执行动作",
         "确认驱动能完成 evaluate/reflect；不能时搜索会停在评估动作。")
     if effective.get("budget", {}).get("target_runs"):
@@ -1585,7 +1585,9 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                 elif sample.purpose == "regression":
                     warnings.append(f"{sample_id} 是回归用途；确认它适合本次搜索。")
                 if sample.status != "active":
-                    warnings.append(f"{sample_id} 状态是 {sample.status}，不是 active。")
+                    errors.append(
+                        f"{sample_id} 未启用（状态是 {sample.status}，不是 active），"
+                        "不能进入搜索；请改用已启用的样本。")
     except StoreError as exc:
         errors.append(f"样本不存在：{exc}")
 
@@ -2973,6 +2975,50 @@ def action_runs(root: Path, base: Path) -> Dict[str, Any]:
     }
 
 
+def _run_start_sample_errors(base: Path, spec: ExperimentSpec,
+                             manifest: Dict[str, Any]) -> List[str]:
+    """启动前按当前样本库复核执行包里的样本，避免使用缺失、未启用或被改过的数据。"""
+    store = SampleStore(base=base)
+    recorded = manifest.get("samples") if isinstance(manifest.get("samples"), dict) else {}
+    fixed_roles = any(get_loop(arm.loop).fixed_roles for arm in spec.arms)
+    status_labels = {"candidate": "候选", "retired": "已退休"}
+    errors: List[str] = []
+    seen = set()
+    for ids in spec.samples.values():
+        for raw_id in ids:
+            sample_id = str(raw_id)
+            if sample_id in seen:
+                continue
+            seen.add(sample_id)
+            try:
+                sample = store.require(sample_id)
+            except StoreError:
+                errors.append(
+                    f"样本 {sample_id} 已缺失：样本库里找不到它，不能启动本次实验；"
+                    "请恢复该样本，或重新选择可用的已启用样本后生成执行包。")
+                continue
+            if sample.status != "active":
+                label = status_labels.get(sample.status, sample.status)
+                errors.append(
+                    f"样本 {sample_id} 未启用（当前状态：{label}），不能进入本次实验；"
+                    "请改用已启用的样本。")
+            if sample.purpose in ("test", "holdout") or (
+                    fixed_roles and sample.purpose == "regression"):
+                errors.append(
+                    f"样本 {sample_id} 的用途是 {sample.purpose}，与当前算法的样本角色不兼容，"
+                    "不能进入搜索；请改用用途适用的已启用样本。")
+            expected = recorded.get(sample_id)
+            if not isinstance(expected, str) or not expected:
+                errors.append(
+                    f"执行包没有记录样本 {sample_id} 的内容摘要，无法确认内容一致；"
+                    "请重新生成执行包。")
+            elif sample_digest(sample) != expected:
+                errors.append(
+                    f"样本 {sample_id} 的内容摘要已变（哈希变化），与生成执行包时不一致，"
+                    "不能启动；请重新生成执行包，或恢复原样本内容后再试。")
+    return errors
+
+
 def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     prep_id = str(payload.get("prepId") or "")
     mode = str(payload.get("mode") or "manual")
@@ -2987,6 +3033,18 @@ def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
         return {"ok": False, "errors": ["没有找到可运行的探索实验执行包"]}
     if (bundle / "state.json").exists() or (bundle / "run.json").exists():
         return {"ok": False, "errors": ["实验已经启动，请从运行列表查看或恢复"]}
+    try:
+        raw_spec = yaml.safe_load(read_text(bundle / "experiment.yaml"))
+        spec = ExperimentSpec.from_dict(raw_spec)
+        spec.validate()
+    except Exception as exc:
+        return {"ok": False, "errors": [f"实验配置无效，未建立运行：{exc}"]}
+    manifest = _read_json(bundle / "manifest.json")
+    if manifest is None:
+        return {"ok": False, "errors": ["执行包缺少可读的 manifest.json，无法核对样本；请重新生成执行包。"]}
+    sample_errors = _run_start_sample_errors(base, spec, manifest)
+    if sample_errors:
+        return {"ok": False, "errors": sample_errors}
     args = [sys.executable, str(Path(__file__).resolve().parent / "evolve.py"),
             "experiment", "arms", "init", "--spec", str(bundle / "experiment.yaml"),
             "--state", str(bundle / "state.json"), "--root", str(root),

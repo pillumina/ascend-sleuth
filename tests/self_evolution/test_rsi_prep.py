@@ -881,6 +881,103 @@ class PrepTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertTrue(any("test" in item for item in result["errors"]))
 
+    def test_generate_rejects_candidate_status_sample(self):
+        path = self.root / "eval" / "samples" / "C-9.yaml"
+        path.write_text(SAMPLE.replace("id: S-1", "id: C-9")
+                        .replace("status: active", "status: candidate"),
+                        encoding="utf-8")
+        result = prep.action_generate(self.root, self.base, {
+            "draft": self.draft(samples={"eval": ["C-9"]})})
+        self.assertFalse(result["ok"])
+        joined = " ".join(result["errors"])
+        self.assertIn("C-9", joined)
+        self.assertIn("未启用", joined)
+        self.assertIn("candidate", joined)
+        self.assertFalse((self.base / "workspace" / "prep" / "prep-gepa-test").exists())
+
+    def test_run_start_accepts_active_sample_and_creates_state(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        started = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "manual"})
+        self.assertTrue(started["ok"], started)
+        bundle = self.root / generated["dir"]
+        self.assertTrue((bundle / "state.json").is_file())
+        self.assertTrue((bundle / "run.json").is_file())
+
+    def test_run_start_rejects_sample_disabled_after_generate(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        path = self.root / "eval" / "samples" / "S-1.yaml"
+        path.write_text(SAMPLE.replace("status: active", "status: candidate"),
+                        encoding="utf-8")
+        started = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "manual"})
+        self.assertFalse(started["ok"])
+        joined = " ".join(started["errors"])
+        self.assertIn("S-1", joined)
+        self.assertIn("未启用", joined)
+        self.assertIn("候选", joined)
+        bundle = self.root / generated["dir"]
+        self.assertFalse((bundle / "state.json").exists())
+        self.assertFalse((bundle / "run.json").exists())
+
+    def test_run_start_rejects_sample_changed_after_generate(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        path = self.root / "eval" / "samples" / "S-1.yaml"
+        path.write_text(SAMPLE.replace("resolution: 修复路由", "resolution: 修复路由（已修改）"),
+                        encoding="utf-8")
+        started = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "manual"})
+        self.assertFalse(started["ok"])
+        joined = " ".join(started["errors"])
+        self.assertIn("S-1", joined)
+        self.assertIn("哈希变化", joined)
+        bundle = self.root / generated["dir"]
+        self.assertFalse((bundle / "state.json").exists())
+        self.assertFalse((bundle / "run.json").exists())
+
+    def test_run_start_rejects_missing_sample_after_generate(self):
+        generated = prep.action_generate(self.root, self.base, {"draft": self.draft()})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        (self.root / "eval" / "samples" / "S-1.yaml").unlink()
+        started = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "manual"})
+        self.assertFalse(started["ok"])
+        joined = " ".join(started["errors"])
+        self.assertIn("S-1", joined)
+        self.assertIn("已缺失", joined)
+        bundle = self.root / generated["dir"]
+        self.assertFalse((bundle / "state.json").exists())
+        self.assertFalse((bundle / "run.json").exists())
+
+    def test_run_start_rejects_regression_sample_in_fixed_role(self):
+        train_sample = self.root / "eval" / "samples" / "S-2.yaml"
+        train_sample.write_text(SAMPLE.replace("id: S-1", "id: S-2").replace(
+            "purpose: regression", "purpose: evaluation").replace(
+            "github/example/repo#1", "github/example/repo#2"), encoding="utf-8")
+        eval_sample = self.root / "eval" / "samples" / "S-3.yaml"
+        eval_sample.write_text(SAMPLE.replace("id: S-1", "id: S-3").replace(
+            "purpose: regression", "purpose: evaluation").replace(
+            "github/example/repo#1", "github/example/repo#3"), encoding="utf-8")
+        draft = self.draft(loop="reapo", recipe="reapo-default",
+                           samples={"train": ["S-2"], "eval": ["S-3"]},
+                           override={"params": {}, "budget": {"target_runs": 3}, "seed": 0})
+        generated = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(generated["ok"], generated.get("errors"))
+        train_sample.write_text(train_sample.read_text(encoding="utf-8").replace(
+            "purpose: evaluation", "purpose: regression"), encoding="utf-8")
+        started = prep.action_run_start(self.root, self.base, {
+            "prepId": generated["id"], "mode": "manual"})
+        self.assertFalse(started["ok"])
+        joined = " ".join(started["errors"])
+        self.assertIn("S-2", joined)
+        self.assertIn("样本角色不兼容", joined)
+        bundle = self.root / generated["dir"]
+        self.assertFalse((bundle / "state.json").exists())
+        self.assertFalse((bundle / "run.json").exists())
+
     def test_generate_non_native_policy_card(self):
         scenario = {
             "target_kind": "skill",
