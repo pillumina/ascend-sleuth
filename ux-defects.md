@@ -6,6 +6,8 @@
 
 E09 修复的交付提交为 `18d6a6ed`，单测提交为 `7244c765`。验收用本机 Playwright 测试宿主 8783，加载 worktree 真实的插件 host、client 和 Python 准备脚本，root 为隔离 clone `D:\Record\ux-e09`。会话阶段用记录 create/prompt/bind 的本地假 `sessionController`，只验证 host/client 的失败恢复编排与真实 Python 持久化；未连接真实 DSH 会话、模型或 Agent。
 
+本轮 F01/F21 修复提交为 `c5c45cd7`，单测提交为 `c1e4d006`；验收 JSON 与回归日志提交为 `31109fdf`，六张截图分别提交为 `d6ce9fa6`、`8abcc979`、`099dbeb9`、`093c71cf`、`03a6acc0`、`3d60f730`（证据末端为 `3d60f730`）。验收用隔离 clone `D:\Record\ux-f21`（仍检出 `87c4093b`，临时叠加 worktree 当轮改后的 `scripts/rsi_prep.py`，未提交到 clone）、dev 宿主 8784 与新 Chromium 上下文；dev 宿主从 worktree 读取 `client.js` 与 `host/index.js`，Python 由 clone 执行。三个运行由真实 `experiment arms` CLI 处理合成文本并写入 clone 运行时目录：两个已收尾，一个停在 pending reflect 且绑定合成会话 ID；`run.json` 的部分展示字段由种子脚本覆写以固定测试时间。没有真实 DSH 会话、模型、Agent 或正式评估；dev 宿主没有 `sessionController`，关联会话状态不可读。F21 的修复前后浏览器检查在第三个运行加入前完成，F01 检查在加入后进行。验收时修复尚未提交，提交内容与验收代码一致；验收后 8784 已停止监听。
+
 ## 已修复
 
 ### UX-01 P0：首次打开没有默认范围和样本，点“开始实验”后才发现缺样本
@@ -641,6 +643,43 @@ E09 修复的交付提交为 `18d6a6ed`，单测提交为 `7244c765`。验收用
 
 **E09 的会话阶段共同边界**：after 的 19 项还实际点击了三种会话失败及恢复——创建失败后重试只创建一次；提交失败后重试复用原会话、只成功提交一次；保存关联失败后重试只补绑定，不重建会话也不重提交，三者都不重跑 run-start、不改写 state/decisions 或原运行字段。这部分运行在本机测试宿主 8783 与假 `sessionController` 上，只证明 host/client 的失败恢复编排及真实 Python 持久化；未连接真实 DSH 会话、模型、Agent 或评估器。E09 标 PASS 的范围仅限上述已观察路径，不代表整张清单或真实全链路通过。
 
+### UX-34 P0：已结束运行的算法显示「算法未记录」，监控头部缺少目标与开始时间（F01）
+
+**用户操作**：在独立一级「实验监控」页查看刚启动的运行，再从下拉列表切到一个已经收尾的运行。核对头部显示的名称、目标、算法、开始时间、关联会话与停止原因。
+
+**预期**：默认选中刚启动的运行；进行中与已结束运行都可选，并各自显示名称、目标、算法、开始时间与关联会话入口。已结束运行不应丢掉实际执行过的算法。
+
+**实际（修复前）**：两个已结束合成运行收尾后，头部首行是「算法未记录 · 人工执行 · Agent 会话…」；监控响应和头部也没有目标与开始时间，只能看到名称、执行方式、会话与最近更新。进行中的运行算法正常。F21 的 before 探针复现了算法缺失，F01 的浏览器验收在修复后确认切换与元数据显示。证据：`artifacts/test-results/f21-before.json`、`artifacts/f21-before-monitor-initial.jpg`。
+
+**根因**：单臂运行收尾后 `phase=done`，`arm_index` 已等于 `len(spec.arms)`，状态中不再保留当前 `loop`；`_run_arm_row` 只检查 pending 或按当前下标取 spec，下标越界便返回空算法。`action_run_monitor` 只返回最近更新时间，没有返回开始时间；客户端头部也没有目标与开始时间行。
+
+**修复（提交 `c5c45cd7`，单测 `c1e4d006`）**：
+
+- `scripts/rsi_prep.py` 的 `_run_arm_row` 在没有 pending、当前下标也取不到臂时，回退到最后一条真实 `arm_results` 记录的 `arm`/`loop`；记录缺 `loop` 时按同名 spec 臂补齐，下标指回该臂在 spec 中的位置；没有真实结果记录或没有执行过任何臂时不猜算法。进行中臂与 pending 的原有优先级不变。
+- `action_run_monitor` 新增 `startedAt`：优先取 `run.json` 的 `started_at`；缺失时由运行列表的 `startedEpoch` 转成 UTC ISO 时间，都没有则返回空。`client.js` 的监控头部新增目标、可选范围与开始时间，开始时间缺失时显示「未记录」。
+
+**已验证（修复后）**：同一 dev 宿主上，运行下拉按开始时间倒序列出 `f01-running-run`（进行中）、`f21-new-run`、`f21-old-run`，默认选中刚启动的进行中项。进行中运行显示名称、GEPA、Agent 会话、目标「诊断说明与流程」、范围 `diagnose.routing_hints`、开始时间 `2026-12-19 20:07` 与「打开会话」；切到 `f21-new-run` 显示已完成、GEPA、同一目标、开始时间 `16:00`，并保留停止原因 `complete`、算法终止原因 `population`、当前最优 0.8；较早运行显示 GEPA 与最优 0.775；切回进行中项恢复「运行中」。浏览器验收 **8 passed / 0 failed**、uiLogs 空。最终修复代码实跑 `test_rsi_prep` **196 tests OK**（新增回退与真实 arms 收尾后的监控断言）、client **110 pass / 0 fail**（新增头部目标与时间断言）；host 33、smoke 120 通过。证据：`artifacts/test-results/f01-acceptance.json`、`f01-21-rsi-prep-test.txt`、`f01-21-client-test.txt`、`f01-21-host-test.txt`、`f01-21-workbench-smoke.txt`，以及 `artifacts/f01-running-default.jpg`、`f01-ended-selected.jpg`。
+
+**限定**：三个运行是真实 CLI 驱动的合成运行，不是真实 Agent 或模型；时间展示由种子脚本固定，浏览器只核对 UTC+8 本地时区。dev 宿主没有 `sessionController`，页面显示的是合成会话 ID 与入口，会话真实状态不可读；真实 DSH 状态属于 F24，未由本项验收。回退显示的是最后一条真实结果记录的臂，不推断未执行臂，也不补造缺失的历史事件。
+
+### UX-35 P0：慢轮询与未完成请求重叠，挂起期间每 5 秒无限叠加请求（F21）
+
+**用户操作**：打开一个运行中的或已完成但仍保留轮询的监控页，让下一次带 cursor 的 `run-monitor` 长时间不返回；等待 6 秒以上，观察是否持续发出新请求。随后切换实验、离开监控页并关闭页面。
+
+**预期**：上一轮轮询未结束时不再发下一条，慢响应返回后合并新增事件；失败或成功结束后下一轮还能继续。切换实验时旧回包不能覆盖新选择，离开页面或关闭页面后停止轮询。
+
+**实际（修复前）**：在真实浏览器路由中把带 cursor 的 `run-monitor` 延迟 12 秒，首屏后第一条轮询在约 4.4 秒发出，约 9.4 秒又发第二条、约 14.4 秒发第三条；6.2 秒内已出现第二条，全程 `maxActive=3`。before 的 11 项中 3 项失败：已结束运行算法缺失（见 UX-34）以及慢轮询的两条防重检查。旧实验的慢初始回包不覆盖新实验、离开监控页不再请求、关闭页面不再请求均通过。证据：`artifacts/test-results/f21-before.json`、`artifacts/f21-before-monitor-initial.jpg`、`f21-before-monitor-slow-poll.jpg`。
+
+**根因**：`MonitorPanel` 的轮询 effect 用 `setInterval` 每 5 秒调用一次 `run-monitor`，没有记录上一轮是否仍在进行。原有 cleanup 只让旧 effect 的回包失效并清除 interval，不能阻止同一 effect 内请求叠加。
+
+**修复（提交 `c5c45cd7`，单测 `c1e4d006`）**：
+
+- `client.js` 在该 effect 内增加 `inFlight` 标记：定时回调在未存活或上一轮未结束时直接返回；发出请求前置位，在 Promise 的 `finally` 中复位，成功与失败都能在结束后继续下一轮。原有的 `alive` cleanup、成功合并事件、失败提示和 cursor 依赖保持不变。
+
+**已验证（修复后）**：同一浏览器脚本中，12 秒慢轮询在 6.2 秒内只有 1 条请求，全程 1 条开始、1 条结束、`maxActive=1`；慢回包返回后仍合并新事件且保留原有运行记录。无 cursor 的旧运行初始请求延迟 7 秒时快速切到新运行，旧回包被丢弃，页面保留新选择且无警报。离开监控页与关闭第二页面后新增请求均为 0。after **11 passed / 0 failed**、uiLogs 空。客户端新增单测用受控定时器验证：挂起时连续触发三次不叠加；失败结束后下一轮可重试；重试挂起仍不叠加；成功结束后继续下一轮。最终修复代码实跑 client **110 pass / 0 fail**、host **33 pass / 0 fail**、smoke **120 passed / 0 failed**、`test_rsi_prep` **196 tests OK**。证据：`artifacts/test-results/f21-after.json`、`f21-before.json`、`f01-21-client-test.txt`、`artifacts/f21-after-monitor-initial.jpg`、`f21-after-monitor-slow-poll.jpg`。
+
+**限定**：通过的是合成运行、真实浏览器 DOM 与路由注入的固定延迟；未验证真实网络超时、断网、服务端挂起数分钟、多个标签页并发或真实 DSH/Agent/模型。快速切换旧回包不覆盖新实验、离开与关闭停止轮询是既有行为，修复只增加上一轮未结束时的防重，不改变这些行为。`inFlight` 假定 `props.prep` 返回 Promise（正常 RPC 路径）；同步抛出的非典型调用不在本次覆盖内。
+
 ## 仅重验通过（未改产品代码）
 
 ### B11 P1：单文件种子可读取和手工改写，清空后回到自动基线，变更范围清掉旧种子
@@ -662,7 +701,7 @@ E09 修复的交付提交为 `18d6a6ed`，单测提交为 `7244c765`。验收用
 | 编号 | 优先级 | 现象/缺口 | 证据或原因 | 建议下一步 |
 |---|---|---|---|---|
 | R-06 | P0（宿主阻塞） | dev 替身不创建真实会话，但提示写“已新建对话 Session…按 Enter 发送”；真实 DSH 桌面 profile 仍指向主检出 0.29.0，本任务的 0.30.0 只在 worktree 的 dev 宿主 | E02/E03 BLOCKED；A01 NOT RUN | 在隔离真实 DSH profile 用真实 Agent 复验 A01/E02–E04；不要让真实安装替身完成/记录伪成功 |
-| R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F、交付 H、正式验证 I 整段未验 | F/G/H/I/K02–K06 全部 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
+| R-07 | P0（外部阻塞） | 没有真实 Agent/模型的多轮搜索、停止、恢复、监控读图与收益证据；监控 F 仅 F01/F21 在合成运行上通过，其余交互、交付 H、正式验证 I 未验 | F01/F21 已按 UX-34/UX-35 限定通过；其余 F 与 G/H/I/K02–K06 仍为 NOT RUN/BLOCKED | 在获准模型和临时 profile 上跑小预算 GEPA 多文件实验；在此之前 Sunday 验收须标“真实链路未验” |
 | R-08 | P1 | 高级范围没有目录树/可搜索路径，只有预览列表与手输 | B05 NOT IMPLEMENTED | 复用 host 已有 seedFiles/清单做只读文件浏览器，保持授权边界不变 |
 | R-09 | P1 | 默认推荐只能用 regression，缺少 eval/dev/train 样本；ReAPO/RRSI 当前根目录无 train 样本可用 | 03-initial-state.json 中 3 条全 regression；17 切 ReAPO 后无可见样本 | 在隔离测试数据补充合法用途样本；界面已说明回归不代表独立验证 |
 | R-10 | P1 | 自动推荐、半选、scope-preview、预算校验、冲突按钮等主要靠 Playwright/既有回归，未各自新增专项单测 | K08 FAIL；client 新增单测覆盖用途隔离、固定角色清理、重复提交、参数来源、独立全局保存、B04 变更说明、E07 启动/重试导航、C05 提示覆盖审计、J07 样本角色/失效选择/旧错清除、C02/C03/C04 对照枚举与折叠呈现、D04 紧凑行、详情不显示受保护内容、读取竞态/重试/探索页接线、A05 两级实验导航、验证分区拍平与分析页仅一级导航，以及 C06/C07/C08/E12/J03 的参数六段/枚举、默认来源、配方覆盖、预算口径、40 项缺口、Tip 状态与真实 React 清空 `currentTarget` 回归、D05 的候选/已退休/未知样本提示与草稿原因，Python 覆盖 D05 的未启用、哈希变化、缺失和固定角色启动拒绝，其余仍主要靠 Playwright | 抽纯函数（recommendedEvalSamples、budgetErrors、冲突判断）补 node 单测并保持 Playwright 路径 |
