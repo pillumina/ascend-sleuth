@@ -401,6 +401,106 @@ class PrepTest(unittest.TestCase):
         self.assertIn("最多 100 个文件、512 KiB（524288 字节）", message)
         self.assertIn("排除文件或目录", message)
 
+    def test_scope_seed_rejects_traversal_absolute_and_missing_extra_paths(self):
+        from evolve.regions import resolve_scope
+
+        scope = resolve_scope(["diagnose.routing_hints"])
+        names = ["skills/diagnose/SKILL.md", "eval/holdout.yaml"]
+        texts = {names[0]: "route", names[1]: "sealed: true\n"}
+        cases = {
+            "../skills/diagnose/SKILL.md": "包含“..”路径分量",
+            r"..\skills\diagnose\SKILL.md": "包含“..”路径分量",
+            "skills/diagnose/../../eval/holdout.yaml": "包含“..”路径分量",
+            "/etc/passwd": "是绝对路径",
+            "//server/share/file": "是绝对路径",
+            "C:/Windows/win.ini": "是绝对路径",
+            r"C:\Windows\win.ini": "是绝对路径",
+            "skills/diagnose/not-there.md": "不存在于固定 Git 基线",
+        }
+        def listed(root, rev, prefix):
+            return [name for name in names
+                    if name == prefix or name.startswith(prefix.rstrip("/") + "/")]
+
+        with mock.patch.object(prep, "_git_files", side_effect=listed), \
+                mock.patch.object(prep, "_git_show", side_effect=lambda root, rev, name: texts.get(name)):
+            for raw, expected in cases.items():
+                with self.subTest(raw=raw), self.assertRaises(prep.PrepError) as caught:
+                    prep._scope_seed_files(self.root, "rev", scope, [raw])
+                self.assertEqual(caught.exception.code, "E_SCOPE")
+                self.assertIn(expected, str(caught.exception))
+                self.assertIn(raw.replace("\\", "/"), str(caught.exception))
+            with self.assertRaises(prep.PrepError) as caught:
+                prep._scope_seed_files(self.root, "rev", scope, ["eval/holdout.yaml"])
+            self.assertIn("不在已选修改范围内", str(caught.exception))
+
+    def test_scope_seed_rejects_unsafe_excludes_but_keeps_relative_forms(self):
+        from evolve.regions import resolve_scope
+
+        scope = resolve_scope(["diagnose.routing_hints"])
+        names = ["skills/diagnose/SKILL.md", "skills/diagnose/extra/note.md"]
+        texts = {name: "route" for name in names}
+        with mock.patch.object(prep, "_git_files", return_value=names), \
+                mock.patch.object(prep, "_git_show", side_effect=lambda root, rev, name: texts.get(name)):
+            for raw, expected in {
+                "../eval": "包含“..”路径分量",
+                r"..\eval": "包含“..”路径分量",
+                "/skills/diagnose": "是绝对路径",
+                "C:/Windows": "是绝对路径",
+            }.items():
+                with self.subTest(raw=raw), self.assertRaises(prep.PrepError) as caught:
+                    prep._scope_seed_files(self.root, "rev", scope, None, [raw])
+                self.assertEqual(caught.exception.code, "E_SCOPE")
+                self.assertIn(expected, str(caught.exception))
+            kept = prep._scope_seed_files(
+                self.root, "rev", scope, [r".\skills\diagnose\extra\note.md"],
+                ["./skills/diagnose/extra/"])
+            self.assertEqual(sorted(kept), ["skills/diagnose/SKILL.md"])
+            data = prep.action_scope_preview(self.root, self.base, {"draft": {
+                "scopeRegions": ["diagnose.routing_hints"], "baseRev": "rev",
+                "scopeInclude": ["../eval/holdout.yaml"],
+            }})
+            self.assertFalse(data["ok"])
+            self.assertIn("包含“..”路径分量", data["error"]["message"])
+
+    def test_generate_rejects_absolute_or_traversal_in_explicit_seed_files(self):
+        for index, raw in enumerate((
+                "scripts/src_fetch.py/../../eval/holdout.yaml",
+                "/scripts/src_fetch.py",
+                "C:/eval/holdout.yaml",
+                r"..\eval\holdout.yaml",
+        )):
+            draft = self.draft(
+                experimentName=f"b13-bad-seed-{index}", target="tooling",
+                component="tooling.source_fetch",
+                scopeRegions=["tooling.source_fetch"],
+                seed={"kind": "files", "files": {raw: "sealed: true\n"}})
+            data = prep.action_generate(self.root, self.base, {"draft": draft})
+            with self.subTest(raw=raw):
+                self.assertFalse(data["ok"])
+                self.assertTrue(any(
+                    "初始文件路径" in error
+                    and ("包含“..”路径分量" in error or "是绝对路径" in error)
+                    for error in data["errors"]), data["errors"])
+                self.assertFalse((self.base / "workspace" / "prep" / draft["experimentName"]).exists())
+
+    def test_generate_normalizes_safe_seed_file_key_and_rejects_alias_collision(self):
+        draft = self.draft(
+            experimentName="b13-safe-seed", target="skill",
+            component="diagnose.routing_hints", scopeRegions=["diagnose.routing_hints"],
+            seed={"kind": "files", "files": {r".\skills\diagnose\SKILL.md": SKILL}})
+        data = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertTrue(data["ok"], data.get("errors"))
+        self.assertEqual(list(data["spec"]["seed_files"]), ["skills/diagnose/SKILL.md"])
+        draft["experimentName"] = "b13-alias-seed"
+        draft["seed"]["files"] = {
+            "skills/diagnose/SKILL.md": SKILL,
+            "./skills/diagnose/SKILL.md": SKILL + "\n",
+        }
+        data = prep.action_generate(self.root, self.base, {"draft": draft})
+        self.assertFalse(data["ok"])
+        self.assertTrue(any("指向同一个仓库路径" in error for error in data["errors"]))
+        self.assertFalse((self.base / "workspace" / "prep" / draft["experimentName"]).exists())
+
     def test_goal_preset_freezes_policy_and_exploration_without_global_write(self):
         before = (self.root / "sleuth.config.yaml").read_bytes()
         draft = self.draft(goalPreset="calls", confirmMaterials=True)

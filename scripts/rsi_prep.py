@@ -1437,7 +1437,18 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                for key, value in explicit_files.items()):
             errors.append("初始多文件版本必须是路径到文本的映射")
         else:
-            seed_files = {str(key): str(value) for key, value in explicit_files.items()}
+            normalized_files: Dict[str, str] = {}
+            for key, value in explicit_files.items():
+                try:
+                    path = _relative_scope_path(key, "初始文件路径")
+                except PrepError as exc:
+                    errors.append(str(exc))
+                    continue
+                if path in normalized_files:
+                    errors.append(f"初始文件路径 {key} 与其他输入指向同一个仓库路径。")
+                    continue
+                normalized_files[path] = str(value)
+            seed_files = normalized_files
             seed_text = ""
             seed_source = "manual"
     elif seed_text.strip():
@@ -3135,21 +3146,41 @@ def _git_files(root: Path, revision: str, prefix: str) -> List[str]:
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
+def _relative_scope_path(raw: Any, label: str = "路径") -> str:
+    """把界面与 API 的路径输入收成仓库相对路径；拒绝绝对路径与上级目录。"""
+    text = str(raw or "").replace("\\", "/").strip()
+    if not text:
+        return ""
+    if "\x00" in text:
+        raise PrepError("E_SCOPE", f"{label}包含无效的空字符；请填写仓库内的相对路径。")
+    if text.startswith("/") or re.match(r"^[A-Za-z]:", text):
+        raise PrepError(
+            "E_SCOPE", f"{label} {text} 是绝对路径；只接受仓库内的相对路径，"
+            "不能使用盘符、前导斜杠或 UNC 路径。")
+    if any(part == ".." for part in text.split("/")):
+        raise PrepError(
+            "E_SCOPE", f"{label} {text} 包含“..”路径分量；只接受仓库内的相对路径，"
+            "不能跳出授权目录。")
+    parts = [part for part in text.split("/") if part not in ("", ".")]
+    if not parts:
+        raise PrepError("E_SCOPE", f"{label} {text} 不是可用的仓库内相对路径。")
+    return "/".join(parts)
+
+
 def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
                       include: Any = None, exclude: Any = None) -> Dict[str, str]:
     """从固定 Git 基线读取所选范围的初始文件，不静默挑第一个文件。"""
     files: Dict[str, str] = {}
     include_items = [str(item).strip() for item in (include or []) if str(item).strip()]
-    exclude_items = [str(item).strip().replace("\\", "/") for item in (exclude or [])
+    exclude_items = [_relative_scope_path(item, "排除路径") for item in (exclude or [])
                      if str(item).strip()]
 
     def excluded(name: str) -> bool:
         return any(name == item or name.startswith(item.rstrip("/") + "/")
                    for item in exclude_items)
 
-    def names_for(raw: str) -> List[str]:
-        path = str(raw or "").replace("\\", "/").strip().lstrip("./")
-        if not path or any(part == ".." for part in Path(path).parts):
+    def names_for(path: str) -> List[str]:
+        if not path:
             return []
         listed = _git_files(root, base_rev, path.rstrip("/"))
         if listed:
@@ -3179,7 +3210,8 @@ def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
         prefixes = list(region.paths) or region_files(region)
         test_paths = list(region.test_paths or ())
         for prefix in prefixes:
-            for name in names_for(prefix):
+            path = _relative_scope_path(prefix, "范围路径")
+            for name in names_for(path):
                 if not target.artifact.allowed(name, region):
                     continue
                 if any(name == item or name.startswith(item.rstrip("/") + "/")
@@ -3187,7 +3219,13 @@ def _scope_seed_files(root: Path, base_rev: str, regions: List[Any],
                     continue
                 add(name)
     for item in include_items:
-        for name in names_for(item):
+        path = _relative_scope_path(item, "额外路径")
+        names = names_for(path)
+        if not names:
+            raise PrepError(
+                "E_SCOPE", f"额外路径 {item} 不存在于固定 Git 基线，"
+                "或不是可读取的仓库文件；请检查拼写与仓库相对路径。")
+        for name in names:
             if not allowed_by_scope(name):
                 raise PrepError(
                     "E_SCOPE", f"额外路径 {name} 不在已选修改范围内，或不属于授权资产")
