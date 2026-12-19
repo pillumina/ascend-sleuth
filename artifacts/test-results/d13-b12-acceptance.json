@@ -1,0 +1,247 @@
+{
+  "checkedAt": "2026-12-19T00:19:27.293Z",
+  "round": "d13-b12",
+  "url": "http://127.0.0.1:8782/",
+  "viewport": "1440x1000",
+  "locale": "zh-CN",
+  "clone": {
+    "root": "D:\\Record\\ux-clean-d12",
+    "head": "d70bd582e0e625a2fb71bbda9f07758f7d8f1333",
+    "statusBefore": "M dsh-plugins/dsh-rsi-observatory/lib/client.js\n M scripts/rsi_prep.py",
+    "statusAfter": "M dsh-plugins/dsh-rsi-observatory/lib/client.js\n M scripts/rsi_prep.py",
+    "prepDirsBefore": [
+      "D12-budget-tooling",
+      "skill-routing-hints-gepa"
+    ],
+    "prepDirsAfter": [
+      "D12-budget-tooling",
+      "skill-routing-hints-gepa"
+    ]
+  },
+  "checks": [
+    {
+      "name": "初始预览返回固定基线文件与限制",
+      "ok": true,
+      "detail": "{\"ok\":true,\"revision\":\"d70bd582\",\"count\":1,\"totalBytes\":21898,\"files\":[{\"path\":\"skills/diagnose/SKILL.md\",\"bytes\":21898}],\"limits\":{\"files\":100,\"bytes\":524288}}"
+    },
+    {
+      "name": "初始界面显示实际大小与自动初始版本限制",
+      "ok": true,
+      "detail": "{\"statuses\":[\"已选 5 个可改方面，将授权并纳入初始版本 1 个文件（21.4 KiB）\",\"已选 3 条（均为已启用的回归样本）\"],\"hints\":[\"自动初始版本上限：最多 100 个文件、512 KiB；超出时不会生成或截断初始版本。\"],\"buttons\":[{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}]}"
+    },
+    {
+      "name": "重算期间明确显示正在统计，不沿用旧范围文件数",
+      "ok": true,
+      "detail": "{\"elapsedMs\":67,\"statuses\":[\"本次选择已改变\\n\\n修改范围由 5 个可改方面改为 6 个：新增 1 个（调度与停止控制）。\",\"已选 6 个可改方面，正在计算将授权的文件数与大小…\",\"已选 3 条（均为已启用的回归样本）\"],\"alerts\":[],\"buttons\":[{\"text\":\"开始实验\",\"disabled\":true},{\"text\":\"生成执行包\",\"disabled\":true}],\"previewRows\":0}"
+    },
+    {
+      "name": "重算期间开始实验和生成执行包均已禁用",
+      "ok": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":true},{\"text\":\"生成执行包\",\"disabled\":true}]"
+    },
+    {
+      "name": "选择调度与停止控制后启动前因超限被拒绝",
+      "ok": true,
+      "detail": "{\"actualFiles\":434,\"actualBytes\":6219011,\"message\":\"所选范围会纳入 434 个文件，共 5.93 MiB（6219011 字节），超过自动初始版本上限：最多 100 个文件、512 KiB（524288 字节）。请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录后再试；“额外指定文件或目录”只会增加文件，不能缩小范围。\",\"response\":{\"ok\":false,\"error\":{\"message\":\"所选范围会纳入 434 个文件，共 5.93 MiB（6219011 字节），超过自动初始版本上限：最多 100 个文件、512 KiB（524288 字节）。请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录后再试；“额外指定文件或目录”只会增加文件，不能缩小范围。\"}}}"
+    },
+    {
+      "name": "超限提示同时显示实际文件数、实际大小、两项上限与缩小范围的方法",
+      "ok": true,
+      "detail": "所选范围会纳入 434 个文件，共 5.93 MiB（6219011 字节），超过自动初始版本上限：最多 100 个文件、512 KiB（524288 字节）。请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录后再试；“额外指定文件或目录”只会增加文件，不能缩小范围。"
+    },
+    {
+      "name": "超限后不再显示旧文件预览，也不声称会授权文件",
+      "ok": true,
+      "detail": "{\"statuses\":[\"本次选择已改变\\n\\n修改范围由 5 个可改方面改为 6 个：新增 1 个（调度与停止控制）。\",\"已选 6 个可改方面\",\"已选 3 条（均为已启用的回归样本）\"],\"previewRows\":0,\"alerts\":[\"所选范围会纳入 434 个文件，共 5.93 MiB（6219011 字节），超过自动初始版本上限：最多 100 个文件、512 KiB（524288 字节）。请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录后再试；“额外指定文件或目录”只会增加文件，不能缩小范围。\"]}"
+    },
+    {
+      "name": "超限后开始实验与生成执行包均禁用",
+      "ok": true,
+      "detail": "[{\"text\":\"开始实验\",\"disabled\":true},{\"text\":\"生成执行包\",\"disabled\":true}]"
+    },
+    {
+      "name": "在高级设置排除文件或子目录后可恢复预览",
+      "ok": true,
+      "detail": "{\"ok\":true,\"revision\":\"d70bd582\",\"count\":4,\"totalBytes\":35005,\"files\":[{\"path\":\"eval/regression-map.yaml\",\"bytes\":264},{\"path\":\"eval/scorecard.yaml\",\"bytes\":12009},{\"path\":\"eval/test-stage.yaml\",\"bytes\":834},{\"path\":\"skills/diagnose/SKILL.md\",\"bytes\":21898}],\"limits\":{\"files\":100,\"bytes\":524288}}"
+    },
+    {
+      "name": "恢复后显示缩小后的实际文件数与大小、保留上限说明且无超限警报",
+      "ok": true,
+      "detail": "{\"statuses\":[\"本次选择已改变\\n\\n修改范围由 5 个可改方面改为 6 个：新增 1 个（调度与停止控制）。\",\"已选 6 个可改方面，将授权并纳入初始版本 4 个文件（34.2 KiB）\",\"已选 3 条（均为已启用的回归样本）\"],\"alerts\":[],\"hints\":[\"自动初始版本上限：最多 100 个文件、512 KiB；超出时不会生成或截断初始版本。\"],\"previewRows\":4}"
+    },
+    {
+      "name": "缩小范围后开始实验和生成执行包恢复可用且文件清单只含保留文件",
+      "ok": true,
+      "detail": "{\"buttons\":[{\"text\":\"开始实验\",\"disabled\":false},{\"text\":\"生成执行包\",\"disabled\":false}],\"previewPaths\":[\"eval/regression-map.yaml\",\"eval/scorecard.yaml\",\"eval/test-stage.yaml\",\"skills/diagnose/SKILL.md\"]}"
+    },
+    {
+      "name": "全程没有生成、启动运行或创建会话的请求",
+      "ok": true,
+      "detail": "[\"mount\",\"scope-preview\",\"explore-state\",\"scope-preview\",\"scope-preview\"]"
+    },
+    {
+      "name": "超限拒绝既未截断文件，也未写出新执行包",
+      "ok": true,
+      "detail": "[\"D12-budget-tooling\",\"skill-routing-hints-gepa\"]"
+    },
+    {
+      "name": "预览与拒绝没有改动隔离克隆的 Git 跟踪文件",
+      "ok": true,
+      "detail": "{\"before\":\"M dsh-plugins/dsh-rsi-observatory/lib/client.js\\n M scripts/rsi_prep.py\",\"after\":\"M dsh-plugins/dsh-rsi-observatory/lib/client.js\\n M scripts/rsi_prep.py\"}"
+    },
+    {
+      "name": "浏览器控制台、页面与网络均无错误",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "页面没有横向溢出",
+      "ok": true,
+      "detail": "{\"scrollWidth\":1440,\"clientWidth\":1440}"
+    }
+  ],
+  "passed": 16,
+  "failed": 0,
+  "errors": [],
+  "observed": {
+    "initialPreview": {
+      "ok": true,
+      "revision": "d70bd582",
+      "count": 1,
+      "totalBytes": 21898,
+      "files": [
+        {
+          "path": "skills/diagnose/SKILL.md",
+          "bytes": 21898
+        }
+      ],
+      "limits": {
+        "files": 100,
+        "bytes": 524288
+      }
+    },
+    "loading": {
+      "elapsedMs": 67,
+      "statuses": [
+        "本次选择已改变\n\n修改范围由 5 个可改方面改为 6 个：新增 1 个（调度与停止控制）。",
+        "已选 6 个可改方面，正在计算将授权的文件数与大小…",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": true
+        },
+        {
+          "text": "生成执行包",
+          "disabled": true
+        }
+      ],
+      "previewRows": 0
+    },
+    "limitPreview": {
+      "elapsedMs": 14881,
+      "response": {
+        "ok": false,
+        "error": {
+          "message": "所选范围会纳入 434 个文件，共 5.93 MiB（6219011 字节），超过自动初始版本上限：最多 100 个文件、512 KiB（524288 字节）。请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录后再试；“额外指定文件或目录”只会增加文件，不能缩小范围。"
+        }
+      }
+    },
+    "limitUi": {
+      "statuses": [
+        "本次选择已改变\n\n修改范围由 5 个可改方面改为 6 个：新增 1 个（调度与停止控制）。",
+        "已选 6 个可改方面",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "alerts": [
+        "所选范围会纳入 434 个文件，共 5.93 MiB（6219011 字节），超过自动初始版本上限：最多 100 个文件、512 KiB（524288 字节）。请取消部分可改方面或改选文件更少的范围，也可以在“高级设置”的“排除文件或目录”中填写要排除的文件或子目录后再试；“额外指定文件或目录”只会增加文件，不能缩小范围。"
+      ],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": true
+        },
+        {
+          "text": "生成执行包",
+          "disabled": true
+        }
+      ],
+      "previewRows": 0,
+      "hints": []
+    },
+    "limitElapsedMs": 14881,
+    "recoveredPreview": {
+      "elapsedMs": 945,
+      "response": {
+        "ok": true,
+        "revision": "d70bd582",
+        "count": 4,
+        "totalBytes": 35005,
+        "files": [
+          {
+            "path": "eval/regression-map.yaml",
+            "bytes": 264
+          },
+          {
+            "path": "eval/scorecard.yaml",
+            "bytes": 12009
+          },
+          {
+            "path": "eval/test-stage.yaml",
+            "bytes": 834
+          },
+          {
+            "path": "skills/diagnose/SKILL.md",
+            "bytes": 21898
+          }
+        ],
+        "limits": {
+          "files": 100,
+          "bytes": 524288
+        }
+      }
+    },
+    "recoveredUi": {
+      "statuses": [
+        "本次选择已改变\n\n修改范围由 5 个可改方面改为 6 个：新增 1 个（调度与停止控制）。",
+        "已选 6 个可改方面，将授权并纳入初始版本 4 个文件（34.2 KiB）",
+        "已选 3 条（均为已启用的回归样本）"
+      ],
+      "alerts": [],
+      "buttons": [
+        {
+          "text": "开始实验",
+          "disabled": false
+        },
+        {
+          "text": "生成执行包",
+          "disabled": false
+        }
+      ],
+      "previewRows": 4,
+      "previewPaths": [
+        "eval/regression-map.yaml",
+        "eval/scorecard.yaml",
+        "eval/test-stage.yaml",
+        "skills/diagnose/SKILL.md"
+      ],
+      "hints": [
+        "自动初始版本上限：最多 100 个文件、512 KiB；超出时不会生成或截断初始版本。"
+      ]
+    },
+    "actions": [
+      "mount",
+      "scope-preview",
+      "explore-state",
+      "scope-preview",
+      "scope-preview"
+    ],
+    "uiLogs": []
+  },
+  "screenshots": [
+    "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d13-b12-limit.jpg",
+    "D:\\Record\\wt-workbench-ux\\artifacts\\test-results\\d13-b12-recovered.jpg"
+  ]
+}
