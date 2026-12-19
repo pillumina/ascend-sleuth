@@ -67,7 +67,8 @@ from evolve.cli.common import guard_isolated_samples  # noqa: E402
 from evolve.contracts import DECISIONS as VALIDATION_DECISIONS  # noqa: E402
 from evolve.evaluations.registry import get_eval_profile  # noqa: E402
 from evolve.experiment_spec import ExperimentSpec  # noqa: E402
-from evolve.experiment_session import ExperimentError, ExperimentSession  # noqa: E402
+from evolve.experiment_session import (EXPERIMENT_STATE_SCHEMA, ExperimentError,  # noqa: E402
+                                       ExperimentSession)
 from evolve.loops import (BUDGET_KINDS, SAMPLE_ROLES, content_digest, get_loop,  # noqa: E402
                           loop_ids, param_errors)
 from evolve.policy import DEFAULTS as POLICY_DEFAULTS  # noqa: E402
@@ -115,6 +116,15 @@ class PrepError(Exception):
 def sha256_text(text: str) -> str:
     import hashlib
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _draft_request_digest(draft: Dict[str, Any]) -> str:
+    """同一份生成请求的可比摘要；键顺序不影响结果。"""
+    try:
+        return sha256_text(json.dumps(draft, sort_keys=True, ensure_ascii=False,
+                                      separators=(",", ":"), allow_nan=False))
+    except (TypeError, ValueError):
+        return ""
 
 
 def clip(value: Any, limit: int = TEXT_LIMIT) -> str:
@@ -1427,8 +1437,77 @@ def action_scenario_files(root, base, payload):
     return {"ok": True, "files": rows}
 
 
+def _adopt_generated(root: Path, base: Path, bundle: Path, prep_id: str,
+                     request_digest: str, draft: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """接回上一次已经写完的同一份生成请求；内容不完整就不认领。"""
+    manifest = _read_json(bundle / "manifest.json")
+    if not manifest or manifest.get("kind") != "experiment" \
+            or manifest.get("id") != prep_id or not request_digest \
+            or manifest.get("requestDigest") != request_digest:
+        return None
+    required = ("experiment.yaml", "seed.txt", "seed-files.json", "policy.yaml",
+                "effective-config.json", "protocol.md", "AGENT-TASK.md", "manifest.json")
+    if any(not (bundle / name).is_file() for name in required):
+        return None
+    try:
+        spec_text = read_text(bundle / "experiment.yaml")
+        policy_text = read_text(bundle / "policy.yaml")
+        seed_text = read_text(bundle / "seed.txt")
+        seed_files = json.loads(read_text(bundle / "seed-files.json"))
+        if sha256_text(spec_text) != manifest.get("specSha256"):
+            return None
+        if sha256_text(policy_text) != manifest.get("policySha256"):
+            return None
+        if not isinstance(seed_files, dict) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in seed_files.items()):
+            return None
+        if content_digest(seed_files, seed_text) != manifest.get("seedSha256"):
+            return None
+        spec = yaml.safe_load(spec_text)
+        if not isinstance(spec, dict):
+            return None
+        ExperimentSpec.from_dict(spec).validate()
+        task = read_text(bundle / "AGENT-TASK.md")
+    except Exception:
+        # 缺字段、坏 YAML、校验失败或读文件失败都按“不能接回”处理，
+        # 不把程序错误伪装成恢复成功，也不覆盖磁盘上的原包。
+        return None
+    files = {
+        "experiment": bundle / "experiment.yaml",
+        "seed": bundle / "seed.txt",
+        "seedFiles": bundle / "seed-files.json",
+        "policy": bundle / "policy.yaml",
+        "effective": bundle / "effective-config.json",
+        "protocol": bundle / "protocol.md",
+        "task": bundle / "AGENT-TASK.md",
+        "manifest": bundle / "manifest.json",
+    }
+    commands = _commands(root, files["experiment"], bundle / "state.json", files["policy"])
+    materials = action_materials(root, base, {"draft": draft})
+    protocol = action_protocol(root, base, {"draft": draft})
+    return {
+        "ok": True,
+        "recovered": True,
+        "schema": PREP_SCHEMA,
+        "id": prep_id,
+        "traceName": str(manifest.get("traceName") or prep_id),
+        "dir": rel_path(root, bundle),
+        "absolute": str(bundle),
+        "files": {key: rel_path(root, path) for key, path in files.items()},
+        "spec": spec,
+        "commands": commands,
+        "materials": materials.get("summary") or {},
+        "protocol": protocol.get("counts") or {},
+        "warnings": list(manifest.get("warnings") or []),
+        "task": task,
+        "manifest": manifest,
+    }
+
+
 def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+    request_digest = _draft_request_digest(draft)
     parent_candidate = draft.get("parentCandidate")
     if parent_candidate:
         if draft.get("algorithmKind") == "policy":
@@ -1696,10 +1775,13 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
 
     prep_id = spec["id"]
     bundle = base / "workspace" / "prep" / prep_id
-    if bundle.exists() and any(bundle.iterdir()) and not draft.get("overwrite"):
-        return {"ok": False, "exists": True,
-                "errors": [f"实验配置包 {prep_id} 已存在；改名，或勾选「覆盖同名实验配置包」再生成。"]}
-    if bundle.exists() and draft.get("overwrite"):
+    if bundle.exists() and any(bundle.iterdir()):
+        adopted = _adopt_generated(root, base, bundle, prep_id, request_digest, draft)
+        if adopted is not None:
+            return adopted
+        if not draft.get("overwrite"):
+            return {"ok": False, "exists": True,
+                    "errors": [f"实验配置包 {prep_id} 已存在；改名，或勾选「覆盖同名实验配置包」再生成。"]}
         _archive_bundle_runtime(base, bundle)
     protocol = action_protocol(root, base, {"draft": draft})
     materials = action_materials(root, base, {"draft": draft})
@@ -1767,6 +1849,8 @@ def action_generate(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str
                       if seed_files else {}),
         "policySha256": sha256_text(policy_text),
         "samples": sample_digests,
+        "requestDigest": request_digest,
+        "warnings": list(warnings),
         "configSha256": sha256_text(read_text(global_path(root)))
         if global_path(root).is_file() else "",
         "files": {key: rel_path(root, path) for key, path in files.items()},
@@ -3070,6 +3154,133 @@ def _run_start_sample_errors(base: Path, spec: ExperimentSpec,
     return errors
 
 
+def _run_start_matches(state: Dict[str, Any], payload: Dict[str, Any]) -> bool:
+    """重试只有沿用同一套启动设置时才接回，不悄悄改执行方式或上限。"""
+    automation = state.get("automation") if isinstance(state.get("automation"), dict) else {}
+    mode = str(payload.get("mode") or "manual")
+    if str(automation.get("mode") or "manual") != mode:
+        return False
+    approvals = list(dict.fromkeys(
+        (payload.get("approvals") or []) if mode == "assisted" else []))
+    if list(automation.get("approvals") or []) != approvals:
+        return False
+    limits = automation.get("limits") if isinstance(automation.get("limits"), dict) else {}
+    for field, key in (("maxSeconds", "max_seconds"), ("targetScore", "target_score")):
+        recorded = limits.get(key)
+        requested = payload.get(field)
+        if requested in (None, ""):
+            requested = None
+        if (recorded is None) != (requested is None):
+            return False
+        if recorded is not None:
+            try:
+                if float(recorded) != float(requested):
+                    return False
+            except (TypeError, ValueError):
+                return False
+    return True
+
+
+def _registration_problem(run: Dict[str, Any], state: Dict[str, Any], session: ExperimentSession,
+                          bundle: Path, prep_id: str, root: Path) -> str:
+    """已有 run.json 必须能指回同一个包、同一份 state 和同一个起始时刻。"""
+    if str(run.get("schema") or "") != "rsi-run-registration-v1":
+        return "运行登记的 schema 不是 rsi-run-registration-v1"
+    if str(run.get("prep_id") or "") != prep_id:
+        return "运行登记属于别的执行包"
+    if str(run.get("experiment_id") or "") != str((state.get("spec") or {}).get("id") or ""):
+        return "运行登记里的实验标识与状态不一致"
+    expected = {
+        "state": (bundle / "state.json").resolve(),
+        "spec": (bundle / "experiment.yaml").resolve(),
+        "root": root.resolve(),
+    }
+    for key, path in expected.items():
+        raw = str(run.get(key) or "")
+        try:
+            if not raw or Path(raw).resolve() != path:
+                return f"运行登记的 {key} 路径与这个执行包不一致"
+        except (OSError, ValueError):
+            return f"运行登记的 {key} 路径无法解析"
+    decisions = str(Path(session.decisions_path).resolve()) if session.decisions_path else ""
+    if str(run.get("decisions") or "") != decisions:
+        return "运行登记的决策记录路径与状态不一致"
+    started = str((state.get("prep") or {}).get("started_at") or "")
+    if not started or str(run.get("started_at") or "") != started:
+        return "运行登记与状态的起始时刻不一致"
+    return ""
+
+
+def _existing_run_start(root: Path, base: Path, bundle: Path, prep_id: str,
+                        payload: Dict[str, Any]) -> Dict[str, Any]:
+    """已有状态时只接回或补写缺失的 run.json，绝不再次初始化实验。"""
+    state_path = bundle / "state.json"
+    run_path = bundle / "run.json"
+    if not state_path.is_file():
+        return {"ok": False,
+                "errors": ["已有运行登记但状态文件缺失；没有改动已有文件，请检查执行包。"]}
+    with log_lock(Path(str(state_path) + ".lock")) as locked:
+        if not locked:
+            return {"ok": False, "errors": ["运行状态锁不可用，没有改动已有文件"]}
+        if not state_path.is_file():
+            return {"ok": False,
+                    "errors": ["已有运行登记但状态文件缺失；没有改动已有文件，请检查执行包。"]}
+        state = _read_json(state_path)
+        if state is None:
+            return {"ok": False,
+                    "errors": ["已有运行状态文件但读不出 JSON 对象；没有改动已有文件，请检查执行包。"]}
+        if state.get("state_schema") != EXPERIMENT_STATE_SCHEMA:
+            return {"ok": False,
+                    "errors": ["已有运行状态不是可恢复的 rsi-experiment-v1；没有改动已有文件，请检查执行包。"]}
+        try:
+            session = ExperimentSession.from_dict(state)
+        except (ExperimentError, ValueError, KeyError, TypeError) as exc:
+            return {"ok": False,
+                    "errors": [f"已有运行状态无法校验：{exc}；没有改动已有文件，请检查执行包。"]}
+        recorded = state.get("prep") if isinstance(state.get("prep"), dict) else {}
+        if str(recorded.get("id") or "") != prep_id \
+                or str(Path(str(recorded.get("bundle") or "")).resolve()) != str(bundle.resolve()) \
+                or str(Path(str(recorded.get("spec") or "")).resolve()) \
+                != str((bundle / "experiment.yaml").resolve()) \
+                or str(Path(str(recorded.get("manifest") or "")).resolve()) \
+                != str((bundle / "manifest.json").resolve()) \
+                or not str(recorded.get("started_at") or ""):
+            return {"ok": False,
+                    "errors": ["已有运行状态不属于这个执行包，或缺少可核对的登记字段；没有改动已有文件，请检查执行包。"]}
+        manifest = _read_json(bundle / "manifest.json")
+        if not manifest or manifest.get("kind") != "experiment" \
+                or str(manifest.get("id") or "") != prep_id:
+            return {"ok": False,
+                    "errors": ["执行包缺少与运行状态匹配的 manifest.json；没有改动已有文件，请检查执行包。"]}
+        if not _run_start_matches(state, payload):
+            return {"ok": False,
+                    "errors": ["这个执行包已有运行状态，但执行方式或运行上限与本次不同；没有改动已有状态。"
+                               "请从运行列表查看或恢复；需要不同设置时请新建实验。"]}
+        if run_path.exists():
+            run = _read_json(run_path)
+            if run is None:
+                return {"ok": False,
+                        "errors": ["运行登记文件存在但读不出 JSON 对象；没有改动已有文件，请检查执行包。"]}
+            problem = _registration_problem(run, state, session, bundle, prep_id, root)
+            if problem:
+                return {"ok": False,
+                        "errors": [problem + "；没有改动已有文件，请检查执行包。"]}
+            return {"ok": True, "run": _run_row(root, bundle, run), "recovered": True}
+        from evolve.cli.arms import _prep_session
+        args = SimpleNamespace(spec=str(bundle / "experiment.yaml"), state=str(state_path),
+                               root=str(root))
+        try:
+            rebuilt = _prep_session(args, session, str(recorded["started_at"]))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return {"ok": False,
+                    "errors": [f"运行登记无法从已有状态重建：{exc}；没有覆盖状态文件。"]}
+        if not rebuilt:
+            return {"ok": False, "errors": ["已有状态不能生成实验运行登记；没有覆盖状态文件。"]}
+        atomic_write_text(run_path, json.dumps(rebuilt, ensure_ascii=False, indent=2) + "\n")
+        return {"ok": True, "run": _run_row(root, bundle, rebuilt), "recovered": True,
+                "rebuiltRegistration": True}
+
+
 def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
     prep_id = str(payload.get("prepId") or "")
     mode = str(payload.get("mode") or "manual")
@@ -3083,7 +3294,7 @@ def action_run_start(root: Path, base: Path, payload: Dict[str, Any]) -> Dict[st
     if not bundle.is_dir() or not (bundle / "experiment.yaml").is_file():
         return {"ok": False, "errors": ["没有找到可运行的探索实验执行包"]}
     if (bundle / "state.json").exists() or (bundle / "run.json").exists():
-        return {"ok": False, "errors": ["实验已经启动，请从运行列表查看或恢复"]}
+        return _existing_run_start(root, base, bundle, prep_id, payload)
     try:
         raw_spec = yaml.safe_load(read_text(bundle / "experiment.yaml"))
         spec = ExperimentSpec.from_dict(raw_spec)

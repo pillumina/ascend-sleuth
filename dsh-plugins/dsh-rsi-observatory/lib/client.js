@@ -2786,10 +2786,14 @@ window.__ModuleLoader__.load({
           const prepared = Object.assign({}, data, {
             instruction: buildAgentInstruction(data.task, data.dir),
             policyOnly: draft.algorithmKind === 'policy',
+            adopted: data.recovered === true,
           })
           setGenerated(prepared)
           if (startAfter === true && !prepared.policyOnly) return startRun(prepared)
-          setNotice('执行包已生成：' + data.id + '（' + (data.traceName || data.id) + '）')
+          setNotice((prepared.adopted
+            ? '已接回此前保存的执行包：' : '执行包已生成：')
+            + data.id + '（' + (data.traceName || data.id) + '）'
+            + (prepared.adopted ? '；没有重复生成。' : ''))
           if (props.onRefresh) props.onRefresh()
         }).catch(function (failure) {
           setError(String(failure.message || failure))
@@ -3593,7 +3597,8 @@ window.__ModuleLoader__.load({
                         : launchIssue.stage === 'bind' ? '修复会话关联' : '重试创建会话'))) : null,
                 generated ? h('details', { className: 'rsi-card' },
                   h('summary', null, '执行包与恢复操作'),
-                  h('h3', { className: 'rsi-h3' }, generated.restored ? '已恢复的执行包' : '执行包已生成'),
+                  h('h3', { className: 'rsi-h3' }, generated.adopted ? '已接回此前保存的执行包'
+                    : generated.restored ? '已恢复的执行包' : '执行包已生成'),
                   h('div', { className: 'rsi-banner' },
                     h('div', null, h('strong', null, generated.traceName || generated.id || '执行包')),
                     h('div', { className: 'rsi-meta' },
