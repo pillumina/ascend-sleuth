@@ -205,7 +205,7 @@ class Sample:
             raise ContractError(f"unknown sample field(s): {', '.join(sorted(unknown))}")
         try:
             sample = cls(
-                id=data.get("id", ""),
+                id=str(data.get("id", "") or ""),
                 status=data.get("status", "candidate"),
                 object_type=data.get("object_type", "diagnosis"),
                 origin=data.get("origin", "field"),
