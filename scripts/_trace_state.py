@@ -48,6 +48,14 @@ def _as_list(value) -> list[str]:
     return [str(value)]
 
 
+def _missing_text(value) -> str:
+    """`evidence.missing` 可能是 YAML 列表；str() 直转会上屏 "['a', 'b']" 原始串。
+    列表用中文分号连接，标量折叠空白——面板只吃字符串。"""
+    if isinstance(value, (list, tuple)):
+        value = "；".join(str(item).strip() for item in value if str(item).strip())
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
 def load_vocab(root: Path | str) -> dict:
     """读 `trace-status.yaml`：状态、收尾方式、转移表。文件坏了就直接抛（不静默用默认值）。"""
     doc = load_file(Path(root) / "trace-status.yaml") or {}
@@ -339,7 +347,7 @@ def derive(doc: dict, kb_case_ids: set[str], kb_cases: dict | None = None) -> di
                     continue
                 evd = ev.get("evidence")
                 if isinstance(evd, dict) and evd.get("missing"):
-                    waiting_for = re.sub(r"\s+", " ", str(evd["missing"])).strip()
+                    waiting_for = _missing_text(evd["missing"])
                     break
 
     # 等谁：一条状态轴上的人读分类，不是新状态。优先级：等上游（已收尾、等外部）>

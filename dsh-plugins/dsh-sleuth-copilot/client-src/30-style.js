@@ -172,7 +172,10 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
 .scp-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--scp-text);font:inherit;font-size:var(--scp-fs-body);line-height:1.5;}
 .scp-search input::placeholder{color:var(--scp-faint);}
 .scp-search .scp-kbd{flex:none;}
-.scp-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--scp-sp-2);padding:0 2px;}
+.scp-filters{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px;}
+.scp-toolbar-row{display:flex;align-items:center;gap:6px;margin:0 0 var(--scp-sp-2);}
+.scp-toolbar-row .scp-filters{margin:0;flex:1;min-width:0;}
+.scp-select-slot{flex:none;display:inline-flex;align-items:center;}
 .scp-filter-item{display:inline-flex;align-items:center;gap:5px;height:var(--scp-ctl-h-sm);padding:0 10px;border:1px solid transparent;border-radius:999px;background:var(--scp-surface-2);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-medium);line-height:1;color:var(--scp-muted);cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease;}
 .scp-filter-item:hover{background:var(--scp-surface-3);color:var(--scp-text);}
 .scp-filter-item[data-on="true"]{background:var(--scp-accent-soft);border-color:var(--scp-accent-line);color:var(--scp-accent);font-weight:var(--scp-fw-semi);}

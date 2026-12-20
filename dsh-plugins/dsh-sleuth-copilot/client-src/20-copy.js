@@ -385,6 +385,7 @@
       'palette.empty': '没有符合条件的诊断。',
       'palette.emptyAll': '还没有诊断记录。跑一次 /diagnose 之后，这里会列出全库的诊断。',
       'palette.emptyFiltered': '当前筛选没有匹配的诊断。',
+      'side.emptyFiltered': '左侧没有匹配的诊断单。',
       'palette.clearFilters': '清除筛选与搜索',
       'palette.loading': '正在读 traces/…',
       'palette.unavailable': '读不到 traces/：{message}',

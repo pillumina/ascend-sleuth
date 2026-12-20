@@ -566,16 +566,20 @@
                   },
                 }, tr('action.more')))
             })())
-        : (data && filtered.length === 0 ? null : h('div', { className: 'scp-pal-side' },
+        // 筛选无命中时右侧不再留整块空白：空态占位说明「没有选中项」，不像渲染失败。
+        : h('div', { className: 'scp-pal-side' },
           h('div', { className: 'scp-pal-empty' },
             emptyMark,
-            !data ? tr('palette.loading') : tr('palette.emptyFiltered'))))
+            data && filtered.length === 0
+              ? tr('side.emptyFiltered')
+              : (!data ? tr('palette.loading') : tr('palette.emptyFiltered'))))
 
       const actionMenu = menuOpen && row && !loadFailed && view === 'diagnosis'
         ? h('div', { className: 'scp-actions-menu', role: 'dialog', 'aria-label': tr('menu.title'), ref: actionMenuRef, tabIndex: -1 },
           h(WritePanel, {
             row,
             data,
+            inPalette: true,
             autoForm: menuForm,
             onClose: () => { setMenuOpen(false); setMenuForm(null) },
             onDone: () => { setMenuOpen(false); setMenuForm(null); refresh(true) },

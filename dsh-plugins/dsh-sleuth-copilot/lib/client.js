@@ -486,6 +486,7 @@ window.__ModuleLoader__.load({
       'palette.empty': '没有符合条件的诊断。',
       'palette.emptyAll': '还没有诊断记录。跑一次 /diagnose 之后，这里会列出全库的诊断。',
       'palette.emptyFiltered': '当前筛选没有匹配的诊断。',
+      'side.emptyFiltered': '左侧没有匹配的诊断单。',
       'palette.clearFilters': '清除筛选与搜索',
       'palette.loading': '正在读 traces/…',
       'palette.unavailable': '读不到 traces/：{message}',
@@ -652,6 +653,7 @@ window.__ModuleLoader__.load({
       'sel.receiptCheck': '查合入 {n} 份',
       'sel.hint': '空格勾选 · Shift 连选 · Cmd/Ctrl+Z 撤销选择',
       'sediment.primary.groom': '继续 groom',
+      'sediment.primary.groomBatch': '继续 groom（整批）',
       'sediment.primary.pr': '生成提 PR 指令',
       'sediment.primary.check': '查合入状态',
       'sediment.primary.close': '生成收尾指令',
@@ -1150,6 +1152,7 @@ window.__ModuleLoader__.load({
       'palette.empty': 'No diagnosis matches.',
       'palette.emptyAll': 'No diagnoses yet. Run /diagnose once and this list shows every diagnosis.',
       'palette.emptyFiltered': 'No diagnosis matches the current filter.',
+      'side.emptyFiltered': '左侧没有匹配的诊断单。',
       'palette.clearFilters': 'Clear filters and search',
       'palette.loading': 'Reading traces/…',
       'palette.unavailable': 'Cannot read traces/: {message}',
@@ -1315,6 +1318,7 @@ window.__ModuleLoader__.load({
       'sel.receiptCheck': 'Checked {n}',
       'sel.hint': 'Space selects · Shift extends · Cmd/Ctrl+Z undoes selection',
       'sediment.primary.groom': 'Continue groom',
+      'sediment.primary.groomBatch': 'Continue groom (whole queue)',
       'sediment.primary.pr': 'Generate PR prompt',
       'sediment.primary.check': 'Check merge status',
       'sediment.primary.close': 'Generate close prompt',
@@ -1463,7 +1467,6 @@ window.__ModuleLoader__.load({
     function shortcutOpenLabel() {
       return tr('shortcut.open', { keys: shortcutKeys('open') })
     }
-
     // ── 样式 ────────────────────────────────────────────────────────────────
     const CSS = [
       // 中性色跟随宿主主题变量（dsw alias），宿主没定义时退回本插件字面量；语义 tone 色保持自有。
@@ -1638,7 +1641,10 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
 .scp-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--scp-text);font:inherit;font-size:var(--scp-fs-body);line-height:1.5;}
 .scp-search input::placeholder{color:var(--scp-faint);}
 .scp-search .scp-kbd{flex:none;}
-.scp-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--scp-sp-2);padding:0 2px;}
+.scp-filters{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px;}
+.scp-toolbar-row{display:flex;align-items:center;gap:6px;margin:0 0 var(--scp-sp-2);}
+.scp-toolbar-row .scp-filters{margin:0;flex:1;min-width:0;}
+.scp-select-slot{flex:none;display:inline-flex;align-items:center;}
 .scp-filter-item{display:inline-flex;align-items:center;gap:5px;height:var(--scp-ctl-h-sm);padding:0 10px;border:1px solid transparent;border-radius:999px;background:var(--scp-surface-2);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-medium);line-height:1;color:var(--scp-muted);cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease;}
 .scp-filter-item:hover{background:var(--scp-surface-3);color:var(--scp-text);}
 .scp-filter-item[data-on="true"]{background:var(--scp-accent-soft);border-color:var(--scp-accent-line);color:var(--scp-accent);font-weight:var(--scp-fw-semi);}
@@ -2595,14 +2601,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const max = Number(extra && extra.maxSteps) || 6
       // 超过诊断流程的步数（续接、报告修订会把步号继续往上记）：分母不再表示进度，只报步号。
       if (current > max) return tr('stepsOver', { n: current })
-      return tr('steps', { n: current > 0 ? current : '—', m: max })
+      // 一步没做就写 0，不写「—」：同一列里 0/6 与 5/6 可以直接比大小，破折号不行。
+      return tr('steps', { n: current, m: max })
     }
 
     function stepsShort(extra) {
       const current = Number(extra && extra.currentStep) || 0
       const max = Number(extra && extra.maxSteps) || 6
       if (current > max) return tr('stepsOver', { n: current })
-      return tr('stepsShort', { n: current > 0 ? current : '—', m: max })
+      return tr('stepsShort', { n: current, m: max })
     }
 
     // 现场时间线的时间写到材料给到的那一级：日期必有、时刻可能缺。解析不出就是 null，
@@ -3280,7 +3287,6 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       if (filter === 'sediment') return rows.filter((row) => !!(row.derived && row.derived.needSed))
       return rows
     }
-
     // ── 图标 ────────────────────────────────────────────────────────────────
     function IconRefresh() {
       return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' },
@@ -3674,7 +3680,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     }
 
     function WritePanel(props) {
-      const { row, data, onClose, onDone, onFlash, onDraft, autoForm } = props
+      // inPalette：菜单挂在工作台详情区时为 true。「诊断工作台」入口只在输入区状态条的
+      // 菜单里有意义（从那里打开工作台）；工作台内部再放一个就是自引用死链，不渲染。
+      const { row, data, onClose, onDone, onFlash, onDraft, autoForm, inPalette } = props
       const vocab = (data && data.vocab) || {}
       const canWrite = !!((data && data.capabilities && data.capabilities.canWrite))
       const disabledReason = writeDisabledReason(data)
@@ -4366,14 +4374,14 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           if (onClose) onClose()
           refresh(true)
         },
-      }, {
+      }, ...(inPalette ? [] : [{
         key: 'ledger',
         label: tr('action.ledger'),
         onSelect: () => {
           if (onClose) onClose()
           setPaletteOpen(true, row.sessionId)
         },
-      }]
+      }])]
       groups.unshift({ key: 'frequent', title: tr('group.frequent'), items: frequentItems })
       if (store.sessionId) {
         navItems.push({
@@ -4424,7 +4432,6 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         error ? h('div', { className: 'scp-form-error', role: 'alert', style: { padding: '4px 6px' } }, error) : null,
         fallbackBlock())
     }
-
     // ── 面 1：状态条 ───────────────────────────────────────────────────────
     // 安静的一行：状态点 + 可点的跟踪范围 + 人读案例标题 + 状态 + 进度 + 一个主操作。
     // 默认收起（偏好可改），第二行（元信息 / 在等什么 / 身份标签）按需展开。
@@ -5491,6 +5498,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       // 选中项按 sessionId 记住，10 秒刷新重排后仍停在同一条单上；只按数组下标存，
       // 别处更新一单就会静默换到另一单，动作会落到读者没在看的那条上。
       const selectedIdRef = React.useRef('')
+      // 清搜索 / 清筛选前的最后一条有效选中：搜索把选中挤掉时记住它，清除后回得去。
+      const lastGoodIdRef = React.useRef('')
       function selectIndex(next) {
         const row = visibleRows[next]
         selectedIdRef.current = row ? row.sessionId : ''
@@ -5875,6 +5884,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (id) {
           const index = visibleRows.findIndex((row) => row.sessionId === id)
           if (index >= 0) {
+            lastGoodIdRef.current = id
             if (index !== selected) setSelected(index)
             return
           }
@@ -6499,13 +6509,23 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             onKeyDown: (event) => { if (event.key === 'Escape') { setSearchText(''); event.stopPropagation() } },
           }),
           h('span', { className: 'scp-kbd' }, '/')),
-        h('div', { className: 'scp-filters', role: 'group', 'aria-label': tr('palette.filterLabel') },
-          filterButtons, selectingOn ? null : selectToggle),
+        // 筛选是过滤视图，「选择」是交互模式开关：分成两组排，模式开关靠右，语义不再混在一排同类 chip 里。
+        h('div', { className: 'scp-toolbar-row' },
+          h('div', { className: 'scp-filters', role: 'group', 'aria-label': tr('palette.filterLabel') },
+            filterButtons),
+          selectingOn ? null : h('div', { className: 'scp-select-slot' }, selectToggle)),
         !data ? skeleton
           : visibleRows.length === 0 ? h('div', { className: 'scp-pal-empty' }, emptyMark, tr('palette.emptyFiltered'),
             h('button', {
               type: 'button', className: 'scp-btn',
-              onClick: () => { setSearchText(''); savePrefs({ paletteFilter: 'all' }); selectIndex(0) },
+              onClick: () => {
+                setSearchText('')
+                savePrefs({ paletteFilter: 'all' })
+                // 回到清除前选中的那一条；它不在了才回落到第一行。
+                const keep = lastGoodIdRef.current
+                const next = keep ? rows.findIndex((row) => row.sessionId === keep) : -1
+                selectIndex(next >= 0 ? next : 0)
+              },
             }, tr('palette.clearFilters')))
             : visibleRows.map((item, index) => {
               const extra = item.extra || {}
@@ -7151,16 +7171,20 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                   },
                 }, tr('action.more')))
             })())
-        : (data && filtered.length === 0 ? null : h('div', { className: 'scp-pal-side' },
+        // 筛选无命中时右侧不再留整块空白：空态占位说明「没有选中项」，不像渲染失败。
+        : h('div', { className: 'scp-pal-side' },
           h('div', { className: 'scp-pal-empty' },
             emptyMark,
-            !data ? tr('palette.loading') : tr('palette.emptyFiltered'))))
+            data && filtered.length === 0
+              ? tr('side.emptyFiltered')
+              : (!data ? tr('palette.loading') : tr('palette.emptyFiltered'))))
 
       const actionMenu = menuOpen && row && !loadFailed && view === 'diagnosis'
         ? h('div', { className: 'scp-actions-menu', role: 'dialog', 'aria-label': tr('menu.title'), ref: actionMenuRef, tabIndex: -1 },
           h(WritePanel, {
             row,
             data,
+            inPalette: true,
             autoForm: menuForm,
             onClose: () => { setMenuOpen(false); setMenuForm(null) },
             onDone: () => { setMenuOpen(false); setMenuForm(null); refresh(true) },
@@ -8050,7 +8074,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               type: 'button', className: 'scp-btn scp-btn--ghost', onClick: clearSelection,
             }, tr('sel.exit'))
             : h('button', {
-              type: 'button', className: 'scp-btn scp-btn--primary',
+              // 同 diagWholeBatch：诊断视图批次条不与详情区主操作抢实心蓝；
+              // 沉淀视图批次条是设计上的主操作（批次条主操作跟当前筛选），保持不变。
+              type: 'button', className: view === 'diagnosis' ? 'scp-btn' : 'scp-btn scp-btn--primary',
               disabled: primaryBlocked || checkBusy === '__all__',
               onClick: runSelPrimary,
             }, checkingLabel || selPrimaryLabel()),
@@ -8101,7 +8127,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                 m: checkRun.total,
               })
               : tr('sediment.refreshing'))
-            : sedPrimaryLabel),
+            : (sedBatchKind === 'groom' && sedPrimaryLabel === tr('sediment.primary.groom')
+              // 批次条作用域是整批，详情里的同名单条按钮作用域是当前行；groom 两处文案原本
+              // 完全一样，读者分不清点下去动的是谁——批次条这颗带上作用域。
+              ? tr('sediment.primary.groomBatch')
+              : sedPrimaryLabel)),
           sedUndoRows.length >= 2
             ? h('button', {
               type: 'button', className: 'scp-btn scp-btn--ghost',
@@ -8126,9 +8156,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             : null),
         h('div', { className: 'scp-batch-line' },
           h('span', { className: 'scp-spacer' }),
+          // 诊断视图的详情区已有自己的主操作（沉淀为 case / 续接诊断）：批次条降为次级样式，
+          // 一屏只留一颗实心蓝，读者不用在两个「沉淀」之间猜该点哪个。
           h('button', {
             type: 'button',
-            className: 'scp-btn scp-btn--primary',
+            className: 'scp-btn',
             onClick: () => openBatchSediment(),
           }, tr('diag.batch.fillCount', { n: diagSedentable.length })))) : null
 

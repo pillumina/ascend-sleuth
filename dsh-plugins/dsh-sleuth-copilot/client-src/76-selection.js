@@ -230,6 +230,7 @@
         if (id) {
           const index = visibleRows.findIndex((row) => row.sessionId === id)
           if (index >= 0) {
+            lastGoodIdRef.current = id
             if (index !== selected) setSelected(index)
             return
           }
@@ -854,13 +855,23 @@
             onKeyDown: (event) => { if (event.key === 'Escape') { setSearchText(''); event.stopPropagation() } },
           }),
           h('span', { className: 'scp-kbd' }, '/')),
-        h('div', { className: 'scp-filters', role: 'group', 'aria-label': tr('palette.filterLabel') },
-          filterButtons, selectingOn ? null : selectToggle),
+        // 筛选是过滤视图，「选择」是交互模式开关：分成两组排，模式开关靠右，语义不再混在一排同类 chip 里。
+        h('div', { className: 'scp-toolbar-row' },
+          h('div', { className: 'scp-filters', role: 'group', 'aria-label': tr('palette.filterLabel') },
+            filterButtons),
+          selectingOn ? null : h('div', { className: 'scp-select-slot' }, selectToggle)),
         !data ? skeleton
           : visibleRows.length === 0 ? h('div', { className: 'scp-pal-empty' }, emptyMark, tr('palette.emptyFiltered'),
             h('button', {
               type: 'button', className: 'scp-btn',
-              onClick: () => { setSearchText(''); savePrefs({ paletteFilter: 'all' }); selectIndex(0) },
+              onClick: () => {
+                setSearchText('')
+                savePrefs({ paletteFilter: 'all' })
+                // 回到清除前选中的那一条；它不在了才回落到第一行。
+                const keep = lastGoodIdRef.current
+                const next = keep ? rows.findIndex((row) => row.sessionId === keep) : -1
+                selectIndex(next >= 0 ? next : 0)
+              },
             }, tr('palette.clearFilters')))
             : visibleRows.map((item, index) => {
               const extra = item.extra || {}

@@ -89,14 +89,15 @@
       const max = Number(extra && extra.maxSteps) || 6
       // 超过诊断流程的步数（续接、报告修订会把步号继续往上记）：分母不再表示进度，只报步号。
       if (current > max) return tr('stepsOver', { n: current })
-      return tr('steps', { n: current > 0 ? current : '—', m: max })
+      // 一步没做就写 0，不写「—」：同一列里 0/6 与 5/6 可以直接比大小，破折号不行。
+      return tr('steps', { n: current, m: max })
     }
 
     function stepsShort(extra) {
       const current = Number(extra && extra.currentStep) || 0
       const max = Number(extra && extra.maxSteps) || 6
       if (current > max) return tr('stepsOver', { n: current })
-      return tr('stepsShort', { n: current > 0 ? current : '—', m: max })
+      return tr('stepsShort', { n: current, m: max })
     }
 
     // 现场时间线的时间写到材料给到的那一级：日期必有、时刻可能缺。解析不出就是 null，
@@ -774,4 +775,3 @@
       if (filter === 'sediment') return rows.filter((row) => !!(row.derived && row.derived.needSed))
       return rows
     }
-
