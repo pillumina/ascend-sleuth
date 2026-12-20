@@ -19,6 +19,7 @@ LLM 有非确定性，所以断言的是"top-3 命中"而不是"必须第一"。
 | 目录 / 文件 | 是什么 | 谁在跑 |
 |---|---|---|
 | [golden/](golden/) | 固定回归样例：固定输入（症状、框架、日志片段）+ 期望输出（namespace、case、fix 关键内容）。构造示例与真实投影两类 | 改 skill 前后各跑一遍 replay，见 [docs/guide/eval.md](../docs/guide/eval.md) |
+| [truth-sources.yaml](truth-sources.yaml) | 固定回归样例的判据来源分层：每条样本的正确性锚点强度（external-pr / user-confirmed / hit-only），按档读数不混总 | `eval_scorecard.py --check` 校验每条都已标档，档位本身靠人审 |
 | [ask/](ask/) | /ask 快问快答的分层评测集：答案键、角色、两轮追问策略与评分规则 | 人工四步子 agent 流程，见 [ask/README.md](ask/README.md) |
 | [issue-replay/](issue-replay/) | issue 回放校准集：ground truth 是 issue 实际的 resolution（PR 号），由 [issue_replay_calibration.py](../scripts/issue_replay_calibration.py) 生成；`vllm-ascend-cross.yaml` 放 cross-validation 样本 | 检索与内容正确性的校准，见 [docs/mechanism/evaluation.md](../docs/mechanism/evaluation.md) |
 | [flow/](flow/) | 流程类先验知识的评测池：ground truth 是对应 case 的 root_cause，用来判"加载哪条流程、加载多深" | 池内口径与命令见 [flow/README.md](flow/README.md) |
@@ -42,3 +43,19 @@ LLM 有非确定性，所以断言的是"top-3 命中"而不是"必须第一"。
 - 不在 CI 里做强断言：检索与匹配随真实固定回归样例规模变化，等级是"约定"，见 [docs/guide/eval.md](../docs/guide/eval.md) 的门禁分级。
 - 不放真实客户数据：公开仓只放构造示例，真实固定回归样例进私有仓，脱敏在入仓前完成。
 - 不回传评测反馈到知识侧：被评测的 issue 不再沉淀，避免用评测样本训练自己，见 [docs/mechanism/interaction-replay.md](../docs/mechanism/interaction-replay.md)。
+
+## 6 判据来源分层
+
+固定回归样例的期望输出大多来自"当时诊断命中的 case"，而那条 case 沉淀自同一条诊断轨迹——
+判据是自投影的。于是「检索没退化」与「诊断是对的」在同一批题上不可区分。`eval/truth-sources.yaml`
+给每条样本标注正确性锚点的强度，三档：
+
+| 档位 | 含义 | 读数资格 |
+|---|---|---|
+| `external-pr` | 期望 case 能对上外部事实：来源 issue 的实际修复 PR、issue-replay 校准集的 resolution、或 cross-validation 一致 | 可作正确性结论 |
+| `user-confirmed` | 诊断轨迹有工程师确认解决的反馈，无外部 PR 锚 | 可作回归结论，正确性是间接的 |
+| `hit-only` | 只有"当时命中"的观测 | 只读作"检索没退化"，不读作"诊断是对的" |
+
+scorecard 的 `--list` 按档分组报命中构成；`--check` 红的是"缺标"与"账本和映射不一致"，
+不判档位标得对不对——档位是人的判断。新固定回归样例入池必须同时标档；缺证据就标
+`hit-only`，宁低勿高。
