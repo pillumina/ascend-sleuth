@@ -9,6 +9,8 @@
       // 选中项按 sessionId 记住，10 秒刷新重排后仍停在同一条单上；只按数组下标存，
       // 别处更新一单就会静默换到另一单，动作会落到读者没在看的那条上。
       const selectedIdRef = React.useRef('')
+      // 清搜索 / 清筛选前的最后一条有效选中：搜索把选中挤掉时记住它，清除后回得去。
+      const lastGoodIdRef = React.useRef('')
       function selectIndex(next) {
         const row = visibleRows[next]
         selectedIdRef.current = row ? row.sessionId : ''

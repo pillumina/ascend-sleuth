@@ -154,6 +154,7 @@
       'sel.receiptCheck': 'Checked {n}',
       'sel.hint': 'Space selects · Shift extends · Cmd/Ctrl+Z undoes selection',
       'sediment.primary.groom': 'Continue groom',
+      'sediment.primary.groomBatch': 'Continue groom (whole queue)',
       'sediment.primary.pr': 'Generate PR prompt',
       'sediment.primary.check': 'Check merge status',
       'sediment.primary.close': 'Generate close prompt',
@@ -302,4 +303,3 @@
     function shortcutOpenLabel() {
       return tr('shortcut.open', { keys: shortcutKeys('open') })
     }
-

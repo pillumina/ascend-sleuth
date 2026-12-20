@@ -463,6 +463,7 @@ function makeRow(overrides) {
       platform: 'A3-910C', category: 'interrupt', framework: 'vllm-ascend',
       excludedCases: ['VLLM-ASC-7993', 'VLLM-ASC-9887', 'VLLM-ASC-10500'],
       evidenceFiles: 1, evidenceList: ['traces/evidence/' + ID + '/crash.log'],
+      errorSignature: 'RuntimeError: error code 507035, fftsplus aivector error',
       evidenceMissing: '缺 device-side plog', hasReport: false,
       reportFile: '', sedimentCandidateList: [{ kind: 'case', summary: 'vendor TopKV2 kernel 崩溃' }],
       missingMaterials: ['device-side plog（容器未持久化 /root/ascend/log）'],
@@ -593,6 +594,7 @@ function makeState(mode) {
         currentStep: 6, maxSteps: 6, eventCount: 9, userSteps: 1, agentSteps: 8,
         platform: 'A3-910C', category: 'interrupt', framework: 'vllm-ascend',
         excludedCases: [], evidenceFiles: 1, evidenceList: ['traces/evidence/x/p0.log'],
+        errorSignature: 'RuntimeError: error code 507035, fftsplus aivector error',
         evidenceMissing: '', hasReport: true, reportFile: 'traces/x.report.md', sedimentCandidateList: [], missingMaterials: [],
         sample: { id: '13934', state: 'ready', reasons: [], duplicates: [] },
       },
@@ -635,6 +637,7 @@ function makeState(mode) {
         platform: 'A3-910C', category: 'interrupt', framework: 'vllm-ascend',
         excludedCases: ['VLLM-ASC-7993'], evidenceFiles: 1,
         evidenceList: ['traces/evidence/' + ID + '/crash.log'], evidenceMissing: '',
+        errorSignature: 'RuntimeError: error code 507035, fftsplus aivector error',
         hasReport: true, reportFile: 'traces/' + ID + '.report.md',
         sedimentCandidateList: [{ kind: 'case', summary: 'vendor TopKV2 kernel 崩溃' }],
         missingMaterials: ['P 节点 hang 时刻栈'],
@@ -2154,9 +2157,14 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('工作台：标题在', view.text.includes('诊断工作台'))
   expect('工作台：列出人读案例标题', view.text.includes('vllm-ascend GLM-5.3 在 A3 跑推理时 MoE routing TopK 触发 vector core exception'))
   expect('工作台：筛选按钮带计数', view.text.includes('全部 1') && view.text.includes('待回报 1'))
+  // 错误签名独立等宽行：签名不被标题截断吃掉。
+  expect('列表：签名行完整可见', view.text.includes('RuntimeError: error code 507035, fftsplus aivector error'), view.text.slice(0, 600))
   const listNodes = byClass(view, 'scp-pal-list')
+  // 筛选与「选择」模式开关分两组：外面包一层工具行，筛选组仍是列表的直接区块。
   expect('工作台：筛选在左列、不在标题栏', byClass(view, 'scp-filters').length === 1
     && !!listNodes[0] && (listNodes[0].children || []).some((node) => typeof (node.props && node.props.className) === 'string'
+      && node.props.className.split(/\s+/).includes('scp-toolbar-row'))
+    && byClass(view, 'scp-toolbar-row')[0].children.some((node) => typeof (node.props && node.props.className) === 'string'
       && node.props.className.split(/\s+/).includes('scp-filters')))
   expect('工作台：视图切换带 tab 语义', byClass(view, 'scp-view-tab').every((node) => node.props.role === 'tab'
     && (node.props['aria-selected'] === 'true' || node.props['aria-selected'] === 'false')))
@@ -2207,6 +2215,20 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   let view = await t.settle()
   expect('批量沉淀：默认筛选下也出现批次条', byClass(view, 'scp-batch').length === 1
     && !!findButton(view, '沉淀当前筛选 1 单'), view.text.slice(-300))
+  // 诊断视图批次条降为次级样式：详情区的主操作独占实心蓝，一屏只有一颗。
+  expect('批量沉淀：批次条按钮不作实心蓝', (() => {
+    const btn = findButton(view, '沉淀当前筛选 1 单')
+    return !!btn && !String((btn.props && btn.props.className) || '').includes('scp-btn--primary')
+  })(), JSON.stringify((findButton(view, '沉淀当前筛选 1 单') || {}).props))
+  // 工作台内的「更多操作」菜单不再给「诊断工作台」自引用入口（它只在输入区状态条的菜单里出现）。
+  const moreInPalette = findButton(view, '更多操作')
+  if (moreInPalette) {
+    click(moreInPalette)
+    view = await t.settle()
+    expect('工作台菜单：不给自引用的工作台入口', !findButton(view, '诊断工作台'))
+    pressKey('Escape')
+    view = await t.settle()
+  }
   const sedimentFilter = byClass(view, 'scp-filter-item').find((node) => nodeText(node).includes('可沉淀'))
   click(sedimentFilter)
   view = await t.settle()
@@ -5060,14 +5082,38 @@ function clickWith(node, extra) {
   const t = await mount('multi', { prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
   click(findToolbar(t.view()))
   let view = await settleTimes(t, 2)
+  // 先选中第二行，再搜索再清除：选中回得去，不回落到第一行。
+  click(byClass(view, 'scp-pal-row')[1])
+  view = await t.settle()
   const search = findInput(view, '搜索单号 / case / 关键词')
   search.props.onChange({ target: { value: 'zzz-没有这一单' } })
   view = await t.settle()
   expect('空态：筛选无命中用自己的文案', view.text.includes('当前筛选没有匹配的诊断') && !view.text.includes('还没有诊断记录'), view.text.slice(-300))
   expect('空态：筛选无命中给清除入口', !!findButton(view, '清除筛选与搜索'))
+  // 空态占位盖到右栏：不再留一块看着像渲染失败的空白。
+  expect('空态：右侧给占位说明', byClass(view, 'scp-pal-side').length === 1
+    && view.text.includes('左侧没有匹配的诊断单'), view.text.slice(-300))
   click(findButton(view, '清除筛选与搜索'))
   view = await t.settle()
   expect('空态：清除后回到列表', byClass(view, 'scp-pal-row').length >= 2, String(byClass(view, 'scp-pal-row').length))
+  expect('空态：清除后恢复之前选中的行', byClass(view, 'scp-pal-row')[1]
+    && byClass(view, 'scp-pal-row')[1].props['aria-current'] === 'true',
+  JSON.stringify(byClass(view, 'scp-pal-row').map((row) => row.props['aria-current'])))
+}
+
+{
+  // 同源标注：multi 两行同框架同签名，各带「同类 1 条」，点击跳到姊妹单。
+  const t = await mount('multi', { prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
+  click(findToolbar(t.view()))
+  let view = await settleTimes(t, 2)
+  expect('列表：同源行带同类标注', view.nodes.filter((node) => node.type === 'button'
+    && nodeText(node) === '同类 1 条').length === 2, view.text.slice(0, 600))
+  click(byClass(view, 'scp-pal-row')[0])
+  view = await t.settle()
+  click(byClass(view, 'scp-row-peers')[0])
+  view = await t.settle()
+  const after = byClass(view, 'scp-pal-row').findIndex((row) => row.props['aria-current'] === 'true')
+  expect('列表：点同类标注跳到姊妹单', after === 1, 'selected -> ' + after)
 }
 
 {

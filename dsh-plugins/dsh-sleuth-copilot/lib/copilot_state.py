@@ -40,6 +40,14 @@ def _one_line(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
+def _flat_text(value) -> str:
+    """`evidence.missing` 可能是 YAML 列表；str() 直转会把 "['a', 'b']" 原样上屏。
+    列表用中文分号连接成一句话，其余走 _one_line。"""
+    if isinstance(value, (list, tuple)):
+        value = "；".join(str(item).strip() for item in value if str(item).strip())
+    return _one_line(value)
+
+
 def _short(text, limit: int) -> str:
     value = _one_line(text)
     if len(value) <= limit:
@@ -345,7 +353,7 @@ def _timeline(doc: dict, root=None, traces=None) -> dict:
         if files:
             item["evidenceFiles"] = files[:10]
         if evidence.get("missing"):
-            item["evidenceMissing"] = _short(evidence.get("missing"), 180)
+            item["evidenceMissing"] = _short(_flat_text(evidence.get("missing")), 180)
         if entry.get("report_file"):
             item["reportFile"] = str(entry.get("report_file"))
         entries.append(item)
@@ -459,7 +467,7 @@ def _extra(doc: dict, traces: Path, sample_lookup=None) -> dict:
                     evidence_list.append(text)
             evidence_files += len(_as_list(evidence.get("files")))
             if evidence.get("missing") and not evidence_missing_full:
-                evidence_missing_full = _one_line(evidence.get("missing"))
+                evidence_missing_full = _flat_text(evidence.get("missing"))
         elif role == "agent":
             agent_steps += 1
             if str(entry.get("action") or "") == "resume":
@@ -737,6 +745,7 @@ def main(argv=None) -> int:
             "severity": session.get("severity"),
             "fixEmitted": session.get("fixEmitted"),
             "summary": session.get("summary"),
+            "errorSignature": session.get("errorSignature"),
             "updatedAt": session.get("updatedAt"),
             "displayTone": session.get("displayTone"),
             "derived": session.get("derived"),

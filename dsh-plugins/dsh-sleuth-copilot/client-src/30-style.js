@@ -172,7 +172,14 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
 .scp-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--scp-text);font:inherit;font-size:var(--scp-fs-body);line-height:1.5;}
 .scp-search input::placeholder{color:var(--scp-faint);}
 .scp-search .scp-kbd{flex:none;}
-.scp-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--scp-sp-2);padding:0 2px;}
+.scp-filters{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px;}
+.scp-toolbar-row{display:flex;align-items:center;gap:6px;margin:0 0 var(--scp-sp-2);}
+.scp-toolbar-row .scp-filters{margin:0;flex:1;min-width:0;}
+.scp-select-slot{flex:none;display:inline-flex;align-items:center;}
+/* 错误签名行：等宽、不参与标题截断，超长走省略号 + 悬停全文；同源标注是可点的次级 chip。 */
+.scp-pal-row-sig{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--scp-fs-cap);line-height:1.5;color:var(--scp-muted);}
+.scp-row-peers{display:inline-flex;align-items:center;height:18px;margin-top:2px;padding:0 7px;border:1px solid var(--scp-border);border-radius:5px;background:var(--scp-surface-2);font:inherit;font-size:var(--scp-fs-cap);font-weight:var(--scp-fw-semi);line-height:1;color:var(--scp-muted);cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease;}
+.scp-row-peers:hover{background:var(--scp-surface-3);color:var(--scp-text);}
 .scp-filter-item{display:inline-flex;align-items:center;gap:5px;height:var(--scp-ctl-h-sm);padding:0 10px;border:1px solid transparent;border-radius:999px;background:var(--scp-surface-2);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-medium);line-height:1;color:var(--scp-muted);cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease;}
 .scp-filter-item:hover{background:var(--scp-surface-3);color:var(--scp-text);}
 .scp-filter-item[data-on="true"]{background:var(--scp-accent-soft);border-color:var(--scp-accent-line);color:var(--scp-accent);font-weight:var(--scp-fw-semi);}

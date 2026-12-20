@@ -318,7 +318,9 @@
               type: 'button', className: 'scp-btn scp-btn--ghost', onClick: clearSelection,
             }, tr('sel.exit'))
             : h('button', {
-              type: 'button', className: 'scp-btn scp-btn--primary',
+              // 同 diagWholeBatch：诊断视图批次条不与详情区主操作抢实心蓝；
+              // 沉淀视图批次条是设计上的主操作（批次条主操作跟当前筛选），保持不变。
+              type: 'button', className: view === 'diagnosis' ? 'scp-btn' : 'scp-btn scp-btn--primary',
               disabled: primaryBlocked || checkBusy === '__all__',
               onClick: runSelPrimary,
             }, checkingLabel || selPrimaryLabel()),
@@ -369,7 +371,11 @@
                 m: checkRun.total,
               })
               : tr('sediment.refreshing'))
-            : sedPrimaryLabel),
+            : (sedBatchKind === 'groom' && sedPrimaryLabel === tr('sediment.primary.groom')
+              // 批次条作用域是整批，详情里的同名单条按钮作用域是当前行；groom 两处文案原本
+              // 完全一样，读者分不清点下去动的是谁——批次条这颗带上作用域。
+              ? tr('sediment.primary.groomBatch')
+              : sedPrimaryLabel)),
           sedUndoRows.length >= 2
             ? h('button', {
               type: 'button', className: 'scp-btn scp-btn--ghost',
@@ -394,9 +400,11 @@
             : null),
         h('div', { className: 'scp-batch-line' },
           h('span', { className: 'scp-spacer' }),
+          // 诊断视图的详情区已有自己的主操作（沉淀为 case / 续接诊断）：批次条降为次级样式，
+          // 一屏只留一颗实心蓝，读者不用在两个「沉淀」之间猜该点哪个。
           h('button', {
             type: 'button',
-            className: 'scp-btn scp-btn--primary',
+            className: 'scp-btn',
             onClick: () => openBatchSediment(),
           }, tr('diag.batch.fillCount', { n: diagSedentable.length })))) : null
 

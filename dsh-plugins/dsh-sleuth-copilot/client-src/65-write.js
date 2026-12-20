@@ -278,7 +278,9 @@
     }
 
     function WritePanel(props) {
-      const { row, data, onClose, onDone, onFlash, onDraft, autoForm } = props
+      // inPalette：菜单挂在工作台详情区时为 true。「诊断工作台」入口只在输入区状态条的
+      // 菜单里有意义（从那里打开工作台）；工作台内部再放一个就是自引用死链，不渲染。
+      const { row, data, onClose, onDone, onFlash, onDraft, autoForm, inPalette } = props
       const vocab = (data && data.vocab) || {}
       const canWrite = !!((data && data.capabilities && data.capabilities.canWrite))
       const disabledReason = writeDisabledReason(data)
@@ -970,14 +972,14 @@
           if (onClose) onClose()
           refresh(true)
         },
-      }, {
+      }, ...(inPalette ? [] : [{
         key: 'ledger',
         label: tr('action.ledger'),
         onSelect: () => {
           if (onClose) onClose()
           setPaletteOpen(true, row.sessionId)
         },
-      }]
+      }])]
       groups.unshift({ key: 'frequent', title: tr('group.frequent'), items: frequentItems })
       if (store.sessionId) {
         navItems.push({
@@ -1028,4 +1030,3 @@
         error ? h('div', { className: 'scp-form-error', role: 'alert', style: { padding: '4px 6px' } }, error) : null,
         fallbackBlock())
     }
-
