@@ -24,6 +24,13 @@
 
 真实固定回归样例不需要手工编造：`traces/`（完整交互轨迹）是主要来源，`scripts/replay_trace.py --emit-fixtures` 从 status=resolved 且 feedback.outcome=resolved 的 trace 自动派生 fixture 候选（输入=user 事件原文，期望=实际命中 case），人确认后入 `eval/golden/`。断言分两层：只有反馈闭环确认的 trace 能作正确性基准（强断言），未确认的只能做弱断言（行为差异回归）。postmortem 是次级来源（含未走 diagnose 的调查）。脱敏复用 to-postmortem 的同一步骤；无法充分脱敏的条目移入团队私有仓库。
 
+这条派生路径有一个结构性后果：期望输出来自"当时命中的 case"，而那条 case 沉淀自同一条 trace——
+判据是自投影的，golden 无回归不等于诊断结论正确。`eval/truth-sources.yaml` 给每条固定回归样例标注
+正确性锚点的强度（external-pr：对上外部修复 PR 或 issue 实际 resolution；user-confirmed：trace 反馈
+闭环但无外部锚；hit-only：只有"当时命中"的观测），scorecard 读数按档分组。命中读数引用规则：
+`hit-only` 档只证明"检索没退化"，不进正确性结论；回归结论三档都可用。档位的定义、读数资格与
+入池要求见 [eval/README.md](../../eval/README.md) 的「判据来源分层」一节。
+
 ### 套件如何演化
 
 套件随知识库一起增长，由 groom 在例行流程中维护。维护动作分两类，节奏不同。
