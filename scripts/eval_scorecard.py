@@ -17,6 +17,11 @@
 #     硬判红会变成对每次 case 变更的阻塞，与错误代价不匹配。
 #   - **硬门（契约冲突）**：fixture 的 assertion 是 `top-3`（不含 or-miss-documented）、
 #     账本却记着 miss → 红。这是夹具自述期望与观测的矛盾，改哪一侧都是人的决定，机器只负责喊。
+#   - **硬门（判据来源分层）**：每条夹具必须在 eval/truth-sources.yaml 里标 truth_source，
+#     取值只许 external-pr / user-confirmed / hit-only；夹具改了映射没跟着改（或反之）→ 红。
+#     golden 的期望大多来自"当时命中的 case"，而 case 沉淀自同一条 trace——不分层，
+#     「检索没退化」与「诊断是对的」在读数上不可区分（自投影判据）。该门管的是"每条都标了"，
+#     不判标注本身对不对——档位是人的判断，机器只负责喊缺标。
 #   - **不判准确率**：账本记的是"上次观测到什么"，不是"现在能不能命中"。
 #     准确率门禁仍要 agent 跑回放（docs/guide/eval.md 门禁分级），本脚本不假装它是硬门。
 #
@@ -49,6 +54,11 @@ from _stdio import write_text_lf
 SCORECARD = "eval/scorecard.yaml"
 GOLDEN = "eval/golden"
 INDEX = "knowledge/_index.yaml"
+TRUTH_SOURCES = "eval/truth-sources.yaml"
+
+# truth_source 三档（定义与读数资格见 eval/README.md「判据来源分层」）：判据的独立性由外到内递减，
+# 读数时分档读，不混总。
+TRUTH_LEVELS = ("external-pr", "user-confirmed", "hit-only")
 
 # 头注里的观测行：「candidates=Y rank=2 path=primary」。path 可缺（历史记录形态不一），
 # 缺时不猜——只记 rank 与 candidates，原文留在 raw 字段供人核。
@@ -112,6 +122,19 @@ def load_fixture(path: Path) -> dict:
     }
 
 
+def load_truth_sources(root: Path) -> dict:
+    """{fixture 文件名: truth_source}——判据来源分层（eval/truth-sources.yaml，数据手维护）。"""
+    p = root / TRUTH_SOURCES
+    if not p.exists():
+        return {}
+    doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    out = {}
+    for e in doc.get("entries") or []:
+        if isinstance(e, dict) and e.get("fixture"):
+            out[str(e["fixture"])] = str(e.get("truth_source") or "")
+    return out
+
+
 def index_case_hashes(root: Path) -> dict:
     """{case_id: hash} —— 取自生成的 knowledge/_index.yaml（build_index --check 保证它新鲜）。"""
     p = root / INDEX
@@ -146,9 +169,11 @@ def recorded_before(root: Path, fixture: str) -> str | None:
 # ---------------------------------------------------------------- 子命令
 def build_entries(root: Path) -> list:
     hashes = index_case_hashes(root)
+    truth = load_truth_sources(root)
     entries = []
     for f in sorted((root / GOLDEN).glob("*.fixture.yaml")):
         e = load_fixture(f)
+        e["truth_source"] = truth.get(f.name)
         e["fixture_sha256"] = sha256_of(f)
         e["case_sha256"] = hashes.get(e["case_id"])
         e["observed"]["recorded_before"] = recorded_before(root, f.name)
@@ -193,6 +218,25 @@ def fmt_agg(a: dict) -> str:
             f"，未记录 {a['not_recorded']}")
 
 
+def fmt_by_truth(entries: list) -> str:
+    """按 truth_source 分档的读数——判据强度不同，命中率不该混在一个数里。"""
+    parts = []
+    for level in TRUTH_LEVELS:
+        es = [e for e in entries if e.get("truth_source") == level
+              and not e["fixture"].startswith("example.")]
+        if not es:
+            continue
+        t1 = sum(1 for e in es if e["observed"].get("rank") == 1)
+        t3 = sum(1 for e in es if e["observed"].get("rank") is not None
+                 and e["observed"].get("rank") <= 3)
+        parts.append(f"{level} {len(es)}（第一 {t1}／前三 {t3}）")
+    unlabeled = [e for e in entries if not e.get("truth_source")
+                 and not e["fixture"].startswith("example.")]
+    if unlabeled:
+        parts.append(f"未标 {len(unlabeled)}")
+    return "；".join(parts)
+
+
 def cmd_build(root: Path) -> int:
     entries = build_entries(root)
     write_text_lf(root / SCORECARD, dump_yaml(entries))
@@ -203,6 +247,7 @@ def cmd_build(root: Path) -> int:
 def cmd_list(root: Path) -> int:
     entries = build_entries(root)  # 只读：现算现看，不写文件
     print(f"scorecard：{fmt_agg(aggregate(entries))}")
+    print(f"  按判据来源：{fmt_by_truth(entries)}")
     stale_case = [e for e in entries if e["case_id"] and e["case_sha256"]
                   and e["case_sha256"] != current_case_hash(root, e["case_id"])]
     if stale_case:
@@ -226,6 +271,7 @@ def cmd_check(root: Path) -> int:
     fixtures = {f.name: f for f in sorted((root / GOLDEN).glob("*.fixture.yaml"))}
     by_name = {str(e["fixture"]): e for e in entries}
     hashes = index_case_hashes(root)
+    truth = load_truth_sources(root)
 
     bad, warn = [], []
     for name, f in fixtures.items():
@@ -240,6 +286,17 @@ def cmd_check(root: Path) -> int:
                        "重跑回放 → 更新头注「回放结果」→ 再 --build")
             continue
         cur = load_fixture(f)
+        ts = truth.get(name)
+        if name.startswith("example."):
+            pass  # 构造示例不参与判据分层（同下方 case 索引豁免的理由：常驻噪声盖掉真信号）
+        elif ts is None:
+            bad.append(f"{name}: truth-sources.yaml 缺本条的 truth_source——"
+                       "判据来源分层是读数前提，标档（external-pr / user-confirmed / hit-only）后入映射")
+        elif ts not in TRUTH_LEVELS:
+            bad.append(f"{name}: truth_source={ts!r} 不是合法档位（{', '.join(TRUTH_LEVELS)}）")
+        elif str(e.get("truth_source") or "") != ts:
+            bad.append(f"{name}: 账本 truth_source={e.get('truth_source')!r} 与映射 {ts!r} 不一致"
+                       "——映射改了要重跑 --build")
         if cur["case_id"] != str(e.get("case_id") or ""):
             bad.append(f"{name}: 账本 case_id={e.get('case_id')!r} 与夹具 expected={cur['case_id']!r} 不一致")
         obs = e.get("observed") or {}

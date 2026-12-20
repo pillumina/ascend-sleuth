@@ -1,0 +1,100 @@
+# eval/truth-sources.yaml —— 固定回归样例的判据来源分层（数据，手维护）
+#
+# 为什么需要它：golden 的期望输出大多来自「当时命中的 case」，而那条 case 沉淀自同一条
+# 诊断 trace——判据是自投影的，「检索没退化」与「诊断是对的」在同一批题上不可区分。
+# 本文件给每条 fixture 标注正确性锚点的强度，读数按档分组、不混总。档位定义与读数资格
+# 见 eval/README.md「判据来源分层」。
+#
+# 档位（只许三档，宁低勿高）：
+#   external-pr     期望 case 能对上外部事实：上游已合入修复 PR、issue-replay 校准集的
+#                   expected.resolution、或 cross-validation 一致
+#   user-confirmed  诊断轨迹有工程师确认解决的反馈（trace feedback.outcome=resolved），无外部锚
+#   hit-only        只有「当时命中」的观测
+#
+# 判定只依据仓内证据（case 的 verification/source_ref、issue-replay、traces/ 反馈）。
+# 档位是人的判断：--check 红的是缺标与账本不一致，不判档位标得对不对。
+# 判定日期：2026-12-20，逐条依据写在各条 basis；新增夹具入池必须同时标档。
+
+version: 1
+entries:
+  - fixture: MSLLM-1655.fixture.yaml
+    truth_source: hit-only
+    basis: case verification=upstream-maintainer-confirmed（维护者定论根因）但 references 只指 gitcode issue 本身、无已合入修复 PR；issue-replay 校准集不含 MindSpeed-LLM；traces/ 无该 case 记录
+  - fixture: MSLLM-1780.fixture.yaml
+    truth_source: hit-only
+    basis: case 头注引 contributor 修复 MR !4987（过 UT/smoke）但未记录 merged 状态；traces/ 无该 case 记录——缺「已合入」证据
+  - fixture: SGL-PD-HEAP-001.fixture.yaml
+    truth_source: hit-only
+    basis: case 来源是内部 postmortem，fix 跟踪指 gitcode:Ascend/memfabric_hybrid/issues/347（issue 而非已合入 PR）；fixture 头注自述日志为构造
+  - fixture: VLLM-ASC-12461.fixture.yaml
+    truth_source: hit-only
+    basis: case fix=升级 0.20.2rc1+（维护者经变体 #9503 确认），无修复 PR；validation_record 仅 self_consistent=1；issue-replay 无 #12461 条目；traces 提及的记录 outcome 非 resolved
+  - fixture: VLLM-ASC-12642.fixture.yaml
+    truth_source: hit-only
+    basis: case fix=升级 triton-ascend 3.2.2（官方确认版本，无 PR 号）；issue-replay 无 #12642 条目；traces/ 无该 case 记录——外部确认存在但达不到三档定义的任一锚
+  - fixture: VLLM-ASC-12685.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，fix PR #12826（用户确认「修改过后已成功拉起服务」）+ 并入来源修复 #14852
+  - fixture: VLLM-ASC-12723.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，references 指 PR #12963
+  - fixture: VLLM-ASC-12901.fixture.yaml
+    truth_source: hit-only
+    basis: case 头注明写「无 PR」，fix=用户实测升级 v0.23.0rc1-a3 镜像；issue-replay 无 #12901 条目；traces/ 无该 case 记录
+  - fixture: VLLM-ASC-12957.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，fix PR #14269（删 batch_matmul_transpose 快路径），报障人在 issue 确认「#14269 fix it」
+  - fixture: VLLM-ASC-12983.fixture.yaml
+    truth_source: hit-only
+    basis: case 头注明写「无 PR」，官方称修复依赖后续 CANN/torch-npu 发布；traces/ 无该 case 记录
+  - fixture: VLLM-ASC-12989.fixture.yaml
+    truth_source: hit-only
+    basis: case 头注明写修复依赖未来驱动版本，workaround=--enforce-eager；traces/ 无该 case 记录
+  - fixture: VLLM-ASC-13050.fixture.yaml
+    truth_source: hit-only
+    basis: case fix=0.23.0 正式版（用户评论确认解决）、无 PR 号；issue-replay 无 #13050 条目；traces 提及仅为无关字符串
+  - fixture: VLLM-ASC-13086.fixture.yaml
+    truth_source: hit-only
+    basis: case 官方确认版本不支持 950、issue 标 wontfix、无 PR；investigation_quality=low
+  - fixture: VLLM-ASC-13329.fixture.yaml
+    truth_source: hit-only
+    basis: case 头注明写「无 PR」，作者自证改用 dspark method 可用；investigation_quality=low；traces 提及但 outcome 无 resolved
+  - fixture: VLLM-ASC-13356.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，fix PR #12783 已合入（头注注明用户未回测、issue stale 关闭）
+  - fixture: VLLM-ASC-13379.fixture.yaml
+    truth_source: hit-only
+    basis: 期望 case=VLLM-ASC-13329（本条是其第二输入），该 case 无修复 PR、作者自证 workaround
+  - fixture: VLLM-ASC-13446.fixture.yaml
+    truth_source: external-pr
+    basis: case fix PR #13510 merged（上游 doc fix）；issue-replay #13446 有 expected.resolution「[Doc][BugFix] Fix Qwen3-Reranker deploy guide」
+  - fixture: VLLM-ASC-13508.fixture.yaml
+    truth_source: hit-only
+    basis: case maintainer 确认修复已落 main 但「无独立 PR 号」，无法核对；issue-replay 无 #13508 条目
+  - fixture: VLLM-ASC-13710.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，references 指 PR #14025
+  - fixture: VLLM-ASC-13934.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，references 指 PR #13968、#13965
+  - fixture: VLLM-ASC-13964.fixture.yaml
+    truth_source: external-pr
+    basis: case verification source=upstream-fix-merged，fix PR #13518，作者评论「Closing as resolved by #13518」
+  - fixture: VLLM-ASC-13973.fixture.yaml
+    truth_source: hit-only
+    basis: case fix=config workaround enable_shared_expert_dp（官方评论确认）+ block table 宽度改回，无 PR 号；traces/ 无该 case 记录
+  - fixture: VLLM-ASC-14166.fixture.yaml
+    truth_source: hit-only
+    basis: case 头注明写「无 PR」，fix=用户实测 torch-npu 2.10.0.post4；investigation_quality=low
+  - fixture: VLLM-ASC-14320.fixture.yaml
+    truth_source: hit-only
+    basis: case verification 标 upstream-fix-merged 且 detail 写 fix PR #12592，但同文件 reference 注明 #12592 是引入回归的 PCP-removal 重构——verification 与 fix 跟踪自相矛盾（真实 fix 无 PR 号），宁低勿高
+  - fixture: VLLM-ASC-14467.fixture.yaml
+    truth_source: external-pr
+    basis: 期望 case=VLLM-ASC-12685（本条是其第二输入，已并入该 case），case verification=upstream-fix-merged（PR #12826 + #14852）
+  - fixture: VLLM-PD-MTE-REPEAT.fixture.yaml
+    truth_source: hit-only
+    basis: 期望 case=VLLM-ASC-9887，case 头注明写「无官方 fix PR」、verification=investigation；输入取自外部报告但只断言 top-3 归类，非根因锚
+  - fixture: VLLM-PD-PORT-65536.fixture.yaml
+    truth_source: hit-only
+    basis: 期望 case=VLLM-ASC-8938，case 只有社区确认（设置 kv_port 后未复现）+ validation_record self_consistent=1，无 PR、issue-replay 无 #8938
