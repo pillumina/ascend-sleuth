@@ -86,6 +86,14 @@ class SampleContractTest(unittest.TestCase):
         for value in ("", "../x", "a/b", ".hidden", ".."):
             self.assertTrue(any("id is required" in m for m in make_sample(id=value).errors()))
 
+    def test_numeric_id_coerced_to_str_on_read(self):
+        # eval/samples 里手写 YAML 可能给裸数字 id（id: 13934 解析成 int）；
+        # 不规范化会让 read_all() 按 id 排序时 int 与 str 比较崩溃。
+        data = make_sample(id=13934).to_dict()
+        sample = Sample.from_dict(data)
+        self.assertEqual(sample.id, "13934")
+        self.assertIsInstance(sample.id, str)
+
     def test_unknown_field_rejected_on_read(self):
         data = make_sample().to_dict()
         data["surprise"] = True
