@@ -386,6 +386,8 @@
       'palette.emptyAll': '还没有诊断记录。跑一次 /diagnose 之后，这里会列出全库的诊断。',
       'palette.emptyFiltered': '当前筛选没有匹配的诊断。',
       'side.emptyFiltered': '左侧没有匹配的诊断单。',
+      'row.peers': '同类 {n} 条',
+      'row.peersHint': '另有 {n} 条同框架、同错误签名的记录，点击跳到下一条',
       'palette.clearFilters': '清除筛选与搜索',
       'palette.loading': '正在读 traces/…',
       'palette.unavailable': '读不到 traces/：{message}',

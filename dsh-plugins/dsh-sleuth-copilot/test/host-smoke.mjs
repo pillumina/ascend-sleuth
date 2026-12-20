@@ -43,7 +43,8 @@ const TRACE_FIXTURE = [
   'session_id: "' + TRACE_ID + '"',
   'status: in_progress',
   'current_step: 3',
-  'summary: "Copilot host smoke 夹具：A3-910C w8a8c8，验证取数、能力位与状态写入；不依赖真实 traces/。"',
+  'summary: "Copilot host smoke 夹具：A3-910C w8a8c8，验证取数、能力位与状态写入；不依赖真实 traces/。'
++  '  rank 0 抛 ValueError: audio_packet_counts mismatch: got 3, expected 4"',
   'created_at: "2026-09-08T15:29:00+08:00"',
   'updated_at: "2026-09-08T15:29:00+08:00"',
   'detected_framework: vllm-ascend',
@@ -680,6 +681,7 @@ expect('读：全库列表非空', stateValue && Array.isArray(stateValue.all) &
 expect('读：traces 目录指向副本', stateValue && stateValue.tracesDir === TRACES, stateValue && stateValue.tracesDir)
 const row = stateValue && stateValue.all && stateValue.all[0]
 expect('读：带内容指纹', row && /^[0-9a-f]{64}$/.test(row.contentSha256))
+expect('读：错误签名取自 summary 的 Error 句', row && row.errorSignature === 'ValueError: audio_packet_counts mismatch: got 3, expected 4', JSON.stringify(row && row.errorSignature))
 expect('读：带上游查询能力位', stateValue && stateValue.upstream && typeof stateValue.upstream.ready === 'boolean', JSON.stringify(stateValue && stateValue.upstream))
 expect('读：证据文件清单', row && Array.isArray(row.extra.evidenceList) && row.extra.evidenceList.length === 1 && row.extra.evidenceList[0].includes('crash.log'), JSON.stringify(row && row.extra))
 expect('读：沉淀候选清单', row && Array.isArray(row.extra.sedimentCandidateList) && row.extra.sedimentCandidateList[0].summary.includes('TopKV2'), JSON.stringify(row && row.extra))

@@ -745,6 +745,7 @@ def main(argv=None) -> int:
             "severity": session.get("severity"),
             "fixEmitted": session.get("fixEmitted"),
             "summary": session.get("summary"),
+            "errorSignature": session.get("errorSignature"),
             "updatedAt": session.get("updatedAt"),
             "displayTone": session.get("displayTone"),
             "derived": session.get("derived"),

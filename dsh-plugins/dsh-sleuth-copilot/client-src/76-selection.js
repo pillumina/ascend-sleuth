@@ -18,6 +18,19 @@
         ? visibleBase.filter((item) => selSet.has(idOfRow(item)))
         : visibleBase
       const selVisibleRows = visibleBase.filter((item) => selSet.has(idOfRow(item)))
+      // 同源分组键：同框架 + 同错误签名的单互相是姊妹单。签名取自取数层的 errorSignature
+      // （正则认 Error/Exception 与 error code N，宁缺勿错，见 _trace_state.py），客户端不再猜。
+      const sigPeerMap = new Map()
+      if (view === 'diagnosis') {
+        visibleRows.forEach((item) => {
+          const sig = String((item.extra && item.extra.errorSignature) || String(item.errorSignature || '')).trim()
+          if (!sig) return
+          const key = String((item.extra && item.extra.framework) || '') + '::' + sig
+          const list = sigPeerMap.get(key) || []
+          list.push(String(item.sessionId || ''))
+          sigPeerMap.set(key, list)
+        })
+      }
       const invalidSel = selIds.filter((id) => !rowById.has(id))
       const outsideSel = selRows.length - selVisibleRows.length
       const selectedCount = selIds.length
@@ -880,6 +893,11 @@
               if (extra.framework) metaPieces.push(extra.framework)
               const id = String(item.sessionId || '')
               const checked = selSet.has(id)
+              // 错误签名与同源标注：签名行保证「是哪类错」不被标题截断吃掉；
+              // 同框架同签名的行互相标注条数，点一下跳到下一条姊妹单。
+              const errorSignatureText = String(extra.errorSignature || item.errorSignature || '').trim()
+              const peerKey = errorSignatureText ? String(extra.framework || '') + '::' + errorSignatureText : ''
+              const peerCount = peerKey ? (sigPeerMap.get(peerKey) || []).length : 0
               return h('div', { key: id, className: 'scp-row-wrap' },
                 h('button', {
                   key: 'check',
@@ -919,6 +937,23 @@
                     h('span', { className: 'scp-pal-row-line' },
                       h('span', { className: 'scp-pal-row-title', title: caseTitle(item) }, caseTitle(item)),
                       h('span', { className: 'scp-pal-row-step' }, stepsShort(extra))),
+                    errorSignatureText ? h('span', { className: 'scp-pal-row-sig', title: errorSignatureText }, errorSignatureText) : null,
+                    peerCount > 1 ? h('button', {
+                      key: 'peers',
+                      type: 'button',
+                      className: 'scp-row-peers',
+                      title: tr('row.peersHint', { n: peerCount - 1 }),
+                      onClick: (event) => {
+                        const e = event || {}
+                        if (typeof e.stopPropagation === 'function') e.stopPropagation()
+                        // 同签名（同框架）的下一姊妹单：签名行解决「是哪类错」，这颗解决「另一条在哪」。
+                        const peers = sigPeerMap.get(peerKey) || []
+                        const at = peers.indexOf(String(item.sessionId || ''))
+                        const nextId = peers[(at + 1) % peers.length]
+                        const next = visibleRows.findIndex((row) => row.sessionId === nextId)
+                        if (next >= 0) selectIndex(next)
+                      },
+                    }, tr('row.peers', { n: peerCount - 1 })) : null,
                     h('span', { className: 'scp-pal-row-meta' },
                       h('span', { className: 'scp-pal-row-meta-main' },
                         [statusMeta(data.vocab, item.status).label].concat(metaPieces).join(' · '),

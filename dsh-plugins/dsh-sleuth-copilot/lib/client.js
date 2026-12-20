@@ -487,6 +487,8 @@ window.__ModuleLoader__.load({
       'palette.emptyAll': '还没有诊断记录。跑一次 /diagnose 之后，这里会列出全库的诊断。',
       'palette.emptyFiltered': '当前筛选没有匹配的诊断。',
       'side.emptyFiltered': '左侧没有匹配的诊断单。',
+      'row.peers': '同类 {n} 条',
+      'row.peersHint': '另有 {n} 条同框架、同错误签名的记录，点击跳到下一条',
       'palette.clearFilters': '清除筛选与搜索',
       'palette.loading': '正在读 traces/…',
       'palette.unavailable': '读不到 traces/：{message}',
@@ -1152,7 +1154,9 @@ window.__ModuleLoader__.load({
       'palette.empty': 'No diagnosis matches.',
       'palette.emptyAll': 'No diagnoses yet. Run /diagnose once and this list shows every diagnosis.',
       'palette.emptyFiltered': 'No diagnosis matches the current filter.',
-      'side.emptyFiltered': '左侧没有匹配的诊断单。',
+      'side.emptyFiltered': 'Left column has no matching diagnosis.',
+      'row.peers': '{n} similar',
+      'row.peersHint': '{n} more records with the same framework and error signature; click to jump to the next one',
       'palette.clearFilters': 'Clear filters and search',
       'palette.loading': 'Reading traces/…',
       'palette.unavailable': 'Cannot read traces/: {message}',
@@ -1645,6 +1649,10 @@ body[data-ds-dark-theme] .scp-view-tab[data-on="true"],[data-theme="dark"] .scp-
 .scp-toolbar-row{display:flex;align-items:center;gap:6px;margin:0 0 var(--scp-sp-2);}
 .scp-toolbar-row .scp-filters{margin:0;flex:1;min-width:0;}
 .scp-select-slot{flex:none;display:inline-flex;align-items:center;}
+/* 错误签名行：等宽、不参与标题截断，超长走省略号 + 悬停全文；同源标注是可点的次级 chip。 */
+.scp-pal-row-sig{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--scp-fs-cap);line-height:1.5;color:var(--scp-muted);}
+.scp-row-peers{display:inline-flex;align-items:center;height:18px;margin-top:2px;padding:0 7px;border:1px solid var(--scp-border);border-radius:5px;background:var(--scp-surface-2);font:inherit;font-size:var(--scp-fs-cap);font-weight:var(--scp-fw-semi);line-height:1;color:var(--scp-muted);cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease;}
+.scp-row-peers:hover{background:var(--scp-surface-3);color:var(--scp-text);}
 .scp-filter-item{display:inline-flex;align-items:center;gap:5px;height:var(--scp-ctl-h-sm);padding:0 10px;border:1px solid transparent;border-radius:999px;background:var(--scp-surface-2);font:inherit;font-size:var(--scp-fs-label);font-weight:var(--scp-fw-medium);line-height:1;color:var(--scp-muted);cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease;}
 .scp-filter-item:hover{background:var(--scp-surface-3);color:var(--scp-text);}
 .scp-filter-item[data-on="true"]{background:var(--scp-accent-soft);border-color:var(--scp-accent-line);color:var(--scp-accent);font-weight:var(--scp-fw-semi);}
@@ -5672,6 +5680,19 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         ? visibleBase.filter((item) => selSet.has(idOfRow(item)))
         : visibleBase
       const selVisibleRows = visibleBase.filter((item) => selSet.has(idOfRow(item)))
+      // 同源分组键：同框架 + 同错误签名的单互相是姊妹单。签名取自取数层的 errorSignature
+      // （正则认 Error/Exception 与 error code N，宁缺勿错，见 _trace_state.py），客户端不再猜。
+      const sigPeerMap = new Map()
+      if (view === 'diagnosis') {
+        visibleRows.forEach((item) => {
+          const sig = String((item.extra && item.extra.errorSignature) || String(item.errorSignature || '')).trim()
+          if (!sig) return
+          const key = String((item.extra && item.extra.framework) || '') + '::' + sig
+          const list = sigPeerMap.get(key) || []
+          list.push(String(item.sessionId || ''))
+          sigPeerMap.set(key, list)
+        })
+      }
       const invalidSel = selIds.filter((id) => !rowById.has(id))
       const outsideSel = selRows.length - selVisibleRows.length
       const selectedCount = selIds.length
@@ -6534,6 +6555,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               if (extra.framework) metaPieces.push(extra.framework)
               const id = String(item.sessionId || '')
               const checked = selSet.has(id)
+              // 错误签名与同源标注：签名行保证「是哪类错」不被标题截断吃掉；
+              // 同框架同签名的行互相标注条数，点一下跳到下一条姊妹单。
+              const errorSignatureText = String(extra.errorSignature || item.errorSignature || '').trim()
+              const peerKey = errorSignatureText ? String(extra.framework || '') + '::' + errorSignatureText : ''
+              const peerCount = peerKey ? (sigPeerMap.get(peerKey) || []).length : 0
               return h('div', { key: id, className: 'scp-row-wrap' },
                 h('button', {
                   key: 'check',
@@ -6573,6 +6599,23 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                     h('span', { className: 'scp-pal-row-line' },
                       h('span', { className: 'scp-pal-row-title', title: caseTitle(item) }, caseTitle(item)),
                       h('span', { className: 'scp-pal-row-step' }, stepsShort(extra))),
+                    errorSignatureText ? h('span', { className: 'scp-pal-row-sig', title: errorSignatureText }, errorSignatureText) : null,
+                    peerCount > 1 ? h('button', {
+                      key: 'peers',
+                      type: 'button',
+                      className: 'scp-row-peers',
+                      title: tr('row.peersHint', { n: peerCount - 1 }),
+                      onClick: (event) => {
+                        const e = event || {}
+                        if (typeof e.stopPropagation === 'function') e.stopPropagation()
+                        // 同签名（同框架）的下一姊妹单：签名行解决「是哪类错」，这颗解决「另一条在哪」。
+                        const peers = sigPeerMap.get(peerKey) || []
+                        const at = peers.indexOf(String(item.sessionId || ''))
+                        const nextId = peers[(at + 1) % peers.length]
+                        const next = visibleRows.findIndex((row) => row.sessionId === nextId)
+                        if (next >= 0) selectIndex(next)
+                      },
+                    }, tr('row.peers', { n: peerCount - 1 })) : null,
                     h('span', { className: 'scp-pal-row-meta' },
                       h('span', { className: 'scp-pal-row-meta-main' },
                         [statusMeta(data.vocab, item.status).label].concat(metaPieces).join(' · '),

@@ -38,6 +38,22 @@ FALLBACK_STYLE = {"color": "var(--c-gray)", "accent": "var(--acc-gray)", "order"
 # 欠账/风险/可复用的颜色语义在面板 README 的颜色角色表里；这里只给状态列。
 NEGATIVE_OUTCOMES = {"not_resolved", "partial"}
 
+# 错误签名：列表把「是哪类错」从描述性开头里拆出来单行展示的依据。只认两种写法：
+# 以 Error / Exception 结尾的类名带一句现场（ValueError: xxx …），与设备侧 error code N。
+# 其余不猜——签名是给「同签名归并」用的键，宁缺勿错。
+ERROR_SIGNATURE_RE = re.compile(
+    r"(?:[A-Za-z_][\w.]*(?:Error|Exception)\b[^;；\n]{0,160})"
+    r"|(?:error code \d+[^;；\n]{0,80})"
+)
+
+
+def error_signature(text) -> str:
+    match = ERROR_SIGNATURE_RE.search(re.sub(r"\s+", " ", str(text or "")))
+    if not match:
+        return ""
+    value = match.group(0).strip()
+    return value[:160] + "……" if len(value) > 162 else value
+
 
 def _as_list(value) -> list[str]:
     """YAML 里同一个键可能写成标量也可能写成列表；这里统一成列表（标量按单元素处理）。"""
@@ -763,6 +779,7 @@ def project(traces_root: Path | str, kb_root: Path | str, caps: dict | None = No
             },
             "activeCase": (None if doc.get("active_case") is None else str(doc.get("active_case"))),
             "summary": str(doc.get("summary") or ""),
+            "errorSignature": error_signature(doc.get("summary")),
             "severity": str(doc.get("severity") or ""),
             "fixEmitted": doc.get("fix_emitted"),
             "updatedAt": str(doc.get("updated_at") or ""),
