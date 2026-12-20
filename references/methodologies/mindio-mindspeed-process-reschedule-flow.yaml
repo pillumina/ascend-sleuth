@@ -1,0 +1,84 @@
+id: mindio-mindspeed-process-reschedule-flow
+type: methodology
+title: MindIO + MindSpeed 进程级重调度流程（recover：停训 → 逐组 rebuild → 首次集合通信建 HCCL 域 → 恢复）
+summary: MindIO + MindSpeed-LLM 进程级重调度（recover）流程：停训、退故障节点、OP_PT_COMM 触发 rebuild_group 逐组重建（1.1→1.9 日志）、首次集合通信才建 HCCL 域，以及按日志定位失败步骤和判读 ret:1 与回退。
+sources:
+- type: official-doc
+  url: https://gitcode.com/Ascend/mind-cluster
+  version: master @ 314ba1b01b27776899627a597b23e337ceed7a58（2026-12-18）：component/clusterd recover 状态机、component/taskd recover 插件、ascend-operator / ascend-for-volcano 的进程级重调度入口、component/mindio/tft Controller 与 Processor，以及 docs/zh/scheduling 的进程级重调度文档
+  fetched_at: 2026-12-21
+  verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/Ascend/MindSpeed-LLM
+  version: master @ a7074e6b4fcbf112bd4c831fcd55f097b800a32e：mindspeed_llm/core/high_availability/tft_arf_group_repair.py、tft_train_initialize.py、tft_replica_group.py 与 elastic_training_scale_out_rebuild.py
+  fetched_at: 2026-12-21
+  verification: cross-checked-source
+- type: official-doc
+  url: https://gitcode.com/Ascend/pytorch
+  version: master @ 38ecce8181c630d90b8e5a7fab491e3dbace92d5：torch_npu/distributed/distributed_c10d.py 的 reinit_process_group 与 torch_npu/csrc/distributed/ProcessGroupHCCL.cpp 的 deleteTCPStoreKey / abortAndClearHcclComm / broadcastMasterID / getHCCLComm；Delete TCP store key failed. 的行号另对过 v26.1.0-pytorch2.7.1（a783f11e）与 v26.1.1-pytorch2.7.1（6c4b8cb）
+  fetched_at: 2026-12-21
+  verification: cross-checked-source
+applies_to:
+  platforms:
+  - cross
+  frameworks:
+  - mindcluster
+  - mindio-tft
+  - mindspeed-llm
+  - torch_npu
+  versions:
+    mind-cluster: master @ 314ba1b01b27776899627a597b23e337ceed7a58（2026-12-18）
+    mindspeed-llm: master @ a7074e6b4fcbf112bd4c831fcd55f097b800a32e
+    torch_npu: master @ 38ecce8181c630d90b8e5a7fab491e3dbace92d5；Delete TCP store key failed. 另核 v26.1.0 / v26.1.1-pytorch2.7.1 的 1523 行
+  categories:
+  - interrupt
+related_references:
+- ascend-hccl-comm-fault-triage
+- hccl-comm-init-and-link-faults
+- ascend-process-interrupt-triage
+- hccl-log-key-info-fields
+status: active
+last_verified: 2026-12-21
+content:
+  flow:
+  - step: 1
+    name: 确认这次是进程级 recover，而不是 retry 或 recover-in-place
+    action: '入口配置是任务标签 fault-scheduling: grace 加注解 recover-strategy: recover。Ascend Operator 据此把策略翻成容器环境变量 PROCESS_RECOVER=on、HIGH_AVAILABILITY=recover、HCCL_ASYNC_ERROR_HANDLING=0（component/ascend-operator/pkg/controllers/v1/env.go:378-442），并给 PodGroup 打 process-recover-enable=on（component/ascend-operator/pkg/controllers/v1/job.go:538-550）。ClusterD 的 EventController 走停训与全局故障后，firstChooseStrategy 按 retry → recover-in-place → recover → elastic → dump → exit 的优先级选策略（component/clusterd/pkg/application/recover/controller.go:1113-1123、1181-1208）。只有选中 recover 才走这条逐组 rebuild 路径：retry 调 reinit_process_group(rebuild_link=False) 复用旧链路，recover-in-place 原地重启故障 worker，都不经过 OP_PT_COMM 的 rebuild_link=True。'
+    check: 看任务 YAML 的 recover-strategy 与 PodGroup 的 process-recover-enable=on，再看 ClusterD 日志的 choose strategy:recover（controller.go:1260）。策略是 retry 或 recover-in-place 时，后面的 1.1→1.9 日志判据不适用。
+    when_to_use: 现场出现 pt communication operate failed、start rebuild all process group 或故障 Pod 被重建，先确认这次策略是 recover。
+  - step: 2
+    name: 退故障节点 → 只删故障 Pod → Operator 补建 Pod
+    action: ClusterD 先下发 stop_train（component/clusterd/pkg/application/recover/controller.go:718-729），等停训完成报告后走全局故障和策略选择；TaskD 的 RecoverPlugin 收到 recover 后给故障节点 Agent 发 ExitAgentCode，Agent 退出、容器非零退出，Pod 变 Failed（component/taskd/taskd/go/framework_backend/manager/plugins/recover/recover.go:121-170）。Volcano 因 process-recover-enable=on 判定 IsProcessReschedulingJob（component/ascend-for-volcano/internal/rescheduling/job.go:529-531），updateFaultJobWhenNewPodError 把新 Failed 的 task 标为 IsFaultTask（同文件 548-578），isNormalTaskCanBeDelete 对非故障 task 返回 false（同文件 446-448），所以只删故障 Pod。Ascend Operator 的 reconcilePods 按 replica index 发现空槽位就补建 Pod（component/ascend-operator/pkg/controllers/v1/pod.go:132-152），新 Pod 由 Volcano 重新调度到健康节点。
+    check: 看 PodGroup 标签仍是 process-recover-enable=on；只有故障 rank 的 Pod 走 Failed → 删除 → 新 Pod，健康 Pod 不重建。
+    when_to_use: 看到某个节点 Pod 重建、同任务健康 rank 仍在运行时，确认删除范围是否属于进程级 recover。
+  - step: 3
+    name: 新训练进程向 MindIO 注册，Controller 等全员到齐
+    action: 新 Pod 里的训练进程创建 MindIO Processor 并调用 Start()：先 Connect2Controller()（重试次数由环境变量 TTP_RETRY_TIMES 控制，默认 10，component/mindio/tft/src/csrc/framework/processor/processor.cpp:395-435、1722-1741；docs/zh/scheduling/06_api/13_environment_variable_description.md:405），再 Register2Controller() 并起心跳。同一 rank 的新连接到达时 Controller 的 HandleNewConnection 先 Close() 旧连接再登记新连接（component/mindio/tft/src/csrc/framework/controller/controller.cpp:2839-2859）。ARFRepair 先 ARFWait(true) 等新 worker 全部注册（controller.cpp:2286-2297）；这之前还会向各 Processor 下发 OP_DEVICE_STOP、OP_DEVICE_CLEAN（docs/zh/scheduling/08_advanced_knowledge/进程级重调度.md:89-112），两者只停设备、清设备，不删 TCPStore key。
+    check: 'Processor 日志有 connect to: ... success（processor.cpp:1739），Controller 能收到新 rank 的连接与注册；全员到齐前不会进入 OP_PT_COMM。'
+    when_to_use: 重建停在开头，或部分节点没有进入后续同步日志时。
+  - step: 4
+    name: OP_PT_COMM 触发 MindSpeed-LLM 注册的 rebuild_group 回调
+    action: 全员注册后 ARFRepair 调 HcclCommGroupRepair（component/mindio/tft/src/csrc/framework/controller/controller.cpp:2299）；它把 sn、repairId 与故障 rank 填进 RebuildGroupMsg，向所有 rank 下发 TTP_MSG_OP_PT_COMM（controller.cpp:3185-3218）。Processor 的 HandlePtComm 收到后执行 EventProcess(PROCESSOR_EVENT_PT_COMM_OPERATE, ...)（processor.cpp:1500-1516），进入 ttp_decorator.execute_rebuild_group，调用已注册的 rebuild_group 回调（component/mindio/tft/src/python/framework_ttp/ttp_decorator.py:447-455、694-700）。回调由训练框架注册：MindSpeed-LLM 在 tft_register_processor() 中把 arf_rebuild_process_group_callback 注册给 tft_register_rebuild_group_handler（mindspeed_llm/core/high_availability/tft_train_initialize.py:81-116）。MindIO 只调注册进来的函数；回调为空时 execute_rebuild_group 直接返回 RET_OK，不做重建。
+    check: TTP 日志出现 receive pt comm operation message（processor.cpp:1503）后，紧跟着 MindSpeed-LLM 的 1.1 rank:... start rebuild all process group。只有收到消息而没有 1.1，先查回调是否注册、是否走 MindSpeed-LLM 注册链。
+    when_to_use: 确认已经进入重建通信组阶段，准备用 MindSpeed 的 1.x 日志定位时。
+  - step: 5
+    name: 回调准备 + 重建默认组（1.1 → 1.2）
+    action: arf_rebuild_process_group_callback 先把 TORCH_DIST_INIT_BARRIER 设为 1、update_arf_reboot_flag(False)，打印 1.1 rank:{rank} start rebuild all process group（mindspeed_llm/core/high_availability/tft_arf_group_repair.py:51-58），然后 torch.distributed.reinit_process_group(group=None, rebuild_link=True)（60 行），返回后打印 1.2 rank:{rank} rebuild the default distributed process group done（61 行）。torch_npu 的 reinit_process_group 先打印 reinit process group, ... 与 reinit hccl comm start（torch_npu/distributed/distributed_c10d.py:510-536），对含 hccl 的组先 _delete_tcpstore_key() 再 abort_hccl_comm('reinit')，最后 reinit hccl comm end。_delete_tcpstore_key() 删 store_->deleteKey("0") 与 TCPStoreKeyList_ 里的旧 RootInfo/version key；任一抛异常会被 catch(...) 清空 key 列表后返回，打 E 日志 Delete TCP store key failed.（master 的 torch_npu/csrc/distributed/ProcessGroupHCCL.cpp:1634；v26.1.0 / v26.1.1-pytorch2.7.1 在 1523 行），不向 Python 抛异常（1624-1642 行）。接着 abortAndClearHcclComm 清空 devHCCLCommMap_ 并把 hcclCommCounter_ 归零（1644-1652 行）。这一步只删旧 key、废弃旧通信域，还没建新通信域。
+    check: 同 rank 的 1.x 日志里，1.1 ... start rebuild all process group 之后、1.2 ... rebuild the default distributed process group done 之前是默认组 reinit 区间。Delete TCP store key failed. 只是被 catch 的清理告警，单条不等于重建失败；还要看随后是否出现 store get/set 失败或超时。
+    when_to_use: 看第一个 rebuild 段日志，或要判断一条 Delete TCP store key failed. 落在哪一组时。
+  - step: 6
+    name: 逐组 reinit（1.3 → 1.9 → replica → 特殊组 → 总耗时）
+    action: '默认组之后顺序固定（行号均指 mindspeed_llm/core/high_availability/tft_arf_group_repair.py）：init_data_parallel_group → 1.3 ... rebuild data parallel group done（65 行）；init_data_parallel_with_cp_group → 1.4 ... rebuild data parallel group with cp done（69）；init_context_parallel_group → 1.5 ... rebuild context parallel group done（73）；init_model_parallel_group → 1.6 ... rebuild model parallel group done（77）；init_tensor_parallel_group → 1.7 ... rebuild tensor parallel group done（81）；init_pipeline_parallel_group → 1.8 ... rebuild pipeline parallel group done（85）；init_expert_related_parallel_group 重建 8 类 expert 组后打 1.9 ... rebuild expert related parallel group done（89）。随后 ttp_initialize_replica_dp_group(..., is_first=False) 重建 replica 组（93-102 行，无编号日志）；arf_build_other_group 重建 MindSpeed-LLM 特殊组（105-106 行，逐项 initialize ... 日志在 350/360/371/382/389 行）；update_model_and_optim_related_group(optimizer) 更新 optimizer 的 Gloo 组引用，置 TORCH_DIST_INIT_BARRIER=0，最后打 [rebuild] rank: {rank}, rebuild total time consumed:{...}s（108-111 行）。每个非空 HCCL 组各自 reinit_process_group(..., rebuild_link=True)；Gloo 组先 create_group(..., backend="gloo") 建新、再 destroy_sub_process_group(旧组)（DP 见 143-152 行，replica 见 tft_replica_group.py:117-123）。某组指针为 None 时只打 ... group is None 的 warning 并跳过（141、162、180、187、194、204、211、218 行），不中断回调。'
+    check: 取同 rank 最后一个 1.x ... done 定组：1.1～1.2 之间是默认组；1.2～1.3 之间是 DP；之后依次是 DP+CP（1.4）、CP（1.5）、MP（1.6）、TP（1.7）、PP（1.8）、expert（1.9）；1.9 之后到总耗时之前是 replica / MindSpeed 特殊组。group is None 只是该 rank 的组不存在，跳过不算失败。同句 1.1 ... start rebuild all process group 也出现在 elastic_training_scale_out_rebuild.py:96 的扩容路径，看下一句：扩容是 1.1 ... destroy_all_process_group done → 1.2 ... init_all_process_group done（98-100 行），本回调是 1.2 ... rebuild the default distributed process group done。
+    when_to_use: 进程级重调度卡在 rebuild 中，要用 1.x 日志定位最后完成的组时。
+  - step: 7
+    name: 回调返回后继续修复流程；新 HCCL 通信域到首次集合通信才建
+    action: 回调返回后 MindIO Controller 按状态机继续 OP_REPAIR → OP_ROLLBACK → OP_NOTIFY_NORMAL（docs/zh/scheduling/08_advanced_knowledge/进程级重调度.md:126-139）；RepairCallback 会打 start rollback 与 start notify all rank normal...（controller.cpp:1243-1295），ARFRepair 在 rebuild 之后还有一次 ARFWait(false)（controller.cpp:2305-2309）。新 HCCL 通信域不在 rebuild 里建：该组下一次集合通信走 getHCCLComm（缓存未命中）→ createHCCLComm → createHCCLCommOrigin → broadcastMasterID（rank 0 用 store_->set 发布 RootInfo 与 version key，其余 rank 用 store_->get；key 从 hcclCommCounter_=0 起从 "0" 重新开始）→ HCCLComm::create_config / HcclCommInitRootInfoConfig（torch_npu/csrc/distributed/ProcessGroupHCCL.cpp:3159-3194、2743-2778、3442-3482），成功后打 Create hccl comm by hcclCommInitRootInfoConfig success（3477 行）。每个被 reinit 的组各自在自己的首次集合通信时建一次。之后正常节点经参数面把 CKPT 传给新进程恢复参数，再继续训练（docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/01_solutions_principles/01_fault_handling.md:197-213）。
+    check: 看到 [rebuild] ... rebuild total time consumed 只说明 MindSpeed 回调走完；要确认某个组的新 HCCL 域已建，还要看它后续出现 Create hccl comm by hcclCommInitRootInfoConfig success（或后续 [comm init] set/get 与集合通信继续）。只见 1.x done 而没有这句时，新通信域还没被首次集合通信触发。
+    when_to_use: 1.x 日志都 done 但训练没恢复，或要判断重建走到哪一段时。
+  - step: 8
+    name: 失败判读：ret:1、reply success 与回退
+    action: '重建回调抛异常时，execute_rebuild_group 捕获并记录 An error occurred: 的 Python 栈后返回 RET_ERROR（ttp_decorator.py:447-455）。Processor::HandlePtComm 把失败状态写入回复并打印 pt communication operate failed, ret: 1（processor.cpp:1511）；随后仍会 Send 这个回复，Send 成功就打印 reply pt comm operation result success（1517-1520 行），它只说明失败回复发出去了。之后常见 receive exit message（processor.cpp:1327）→ processor exit done（488 行）→ end wait next action.. ret: 1, waitRet 0（1877-1895 行）；ret 来自 waitResult_，waitRet 是 sem_wait 的返回值，waitRet 0 只是信号量等待正常返回。重建组回调默认超时 TTP_NORMAL_ACTION_TIME_LIMIT 为 180 秒（docs/zh/scheduling/06_api/13_environment_variable_description.md:409）。恢复失败后 ClusterD 的 handleFaultRetry 把 PodGroup 的 process-recover-enable 改成 pause（controller.go:1552-1586），Volcano 不再按进程级只删故障 Pod，回退到 Job 级删全部 Pod（job.go:446-448；reschedule_v2.go:79-103）。'
+    check: '出现 pt communication operate failed, ret: 1 时，先用同 rank 的 1.x 日志看最后一个 done 定失败组，再找 execute_rebuild_group 记录的 Python 异常栈。不要用 reply ... success 或 waitRet 0 判为恢复成功。若只有 Delete TCP store key failed. 而 1.x 都 done，它不是根因；随后出现 store get/set 失败、RootInfo 超时或 HCCL 超时，再往 TCPStore 服务端与网络方向查。'
+    when_to_use: 看到 ret:1、processor exit、process-recover-enable 被改成 pause，或只有 Delete TCP store key failed. 时。
+  verified_by_testing: false
