@@ -184,6 +184,9 @@ cold_never_looked_up:
 - mc2-megamoe-token-capacity
 - memory-leak-and-oom-triage
 - memory-symptom-triage
+- mindcluster-pod-vs-process-reschedule-flow
+- mindcluster-reschedule-level-routing
+- mindio-mindspeed-process-reschedule-flow
 - misc-error-codes
 - model-inference-fault-patterns
 - moe-dispatch-combine

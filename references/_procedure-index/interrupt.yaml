@@ -6,7 +6,7 @@
 #   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：
 #   references/_procedure-index.yaml
 #
-# 本片流程条数：15    本片加载成本：约 2309 token
+# 本片流程条数：18    本片加载成本：约 2767 token
 entries:
 - id: ascend-aicore-error-triage
   title: AI Core Error 问题定位（RAS → NPU 硬件 → 软件 → msaicerr 分析）
@@ -106,6 +106,30 @@ entries:
   platforms:
   - cross
   file: references/methodologies/memory-leak-and-oom-triage.yaml
+- id: mindcluster-pod-vs-process-reschedule-flow
+  title: MindCluster Pod 级与进程级重调度差异（判定、两套流程、升级阈值与回退）
+  summary: MindCluster Pod 级与进程级重调度不是同一流程：用 pod-rescheduling 与 recover-strategy 派生标签判级别，对照只删故障 Pod 下的进程处理差异、TaskD/Volcano/MindIO 分工、升级阈值与 fail/fallback。
+  categories:
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/mindcluster-pod-vs-process-reschedule-flow.yaml
+- id: mindcluster-reschedule-level-routing
+  title: MindCluster 重调度级别分流（Job / Pod / 进程级 recover、retry、recover-in-place）
+  summary: MindCluster 重调度级别分流：按 recover-strategy、pod-rescheduling、fault-scheduling 判 Job / Pod / 进程级（retry、recover、recover-in-place）；含三档流程、升级阈值与回退。
+  categories:
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/mindcluster-reschedule-level-routing.yaml
+- id: mindio-mindspeed-process-reschedule-flow
+  title: MindIO + MindSpeed 进程级重调度流程（recover：停训 → 逐组 rebuild → 首次集合通信建 HCCL 域 → 恢复）
+  summary: MindIO + MindSpeed-LLM 进程级重调度（recover）流程：停训、退故障节点、OP_PT_COMM 触发 rebuild_group 逐组重建（1.1→1.9 日志）、首次集合通信才建 HCCL 域，以及按日志定位失败步骤和判读 ret:1 与回退。
+  categories:
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/mindio-mindspeed-process-reschedule-flow.yaml
 - id: msllm-startup-version-env-triage
   title: mindspeed-llm 训练启动失败排查（版本/环境配套面 + import 失败判别）
   summary: mindspeed-llm 训练启动即失败的常见根因分流：import 失败先判别"版本/安装面 vs 代码漂移面"（features_manager 缺符号=版本不配套；tasks.checkpoint.models 缺失=上游删模块未同步后端）；算子重复注册（CANN 版本过旧 vs 多版本 mindspeed）；特性未适配（batch_p2p_comm 等需升级 PTA 或关闭）。按报错签…
