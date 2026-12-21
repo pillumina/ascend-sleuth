@@ -26,7 +26,7 @@ natures:
       - ["显存.*(缓慢|持续).*(增长|上涨)", "reserved.*(上涨|增长)", "allocated.*不涨", "显存.*(累积|泄漏)", "显存.*OOM"]
       - ["op_statistic", "aclopCompile", "算子编译", "访存密集", "\\bNonZero\\b", "batch.*(过小|偏小)"]
       - ["dequeue", "同步接口", "aclrtSynchronizeStream", "耗时.*抖动", "吞吐.*(不足|偏低|下降)"]
-    search_namespaces:            # 按顺序搜索，最多加载 3 个；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
+    search_namespaces:            # 按顺序搜索，最多加载 3 个（框架面只落 1 个命名空间；落在 ≥2 个说明是基础组件名）；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
       - <side>/<detected_framework>/
       - common/
     fallback: Tier 3
