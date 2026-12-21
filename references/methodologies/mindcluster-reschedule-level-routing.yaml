@@ -1,0 +1,84 @@
+id: mindcluster-reschedule-level-routing
+type: methodology
+title: MindCluster 重调度级别分流（Job / Pod / 进程级 recover、retry、recover-in-place）
+summary: MindCluster 重调度级别分流：按 recover-strategy、pod-rescheduling、fault-scheduling 判 Job / Pod / 进程级（retry、recover、recover-in-place）；含三档流程、升级阈值与回退。
+
+sources:
+  - type: official-doc
+    url: "https://gitcode.com/Ascend/mind-cluster"
+    version: "master @ 314ba1b01b27776899627a597b23e337ceed7a58（2026-12-18）：docs/zh/scheduling 的 01_fault_handling.md、01_configuring_fault_handling_policies.md、15_yaml_configuration.md；component/ascend-for-volcano/internal/rescheduling、component/ascend-operator/pkg/controllers/v1、component/clusterd/pkg/application/recover、component/taskd 的 recover 插件"
+    fetched_at: 2026-12-21
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [cross]
+  frameworks: [mindcluster, mindio-tft, mindspeed-llm]
+  versions:
+    mind-cluster: "master @ 314ba1b01b27776899627a597b23e337ceed7a58（2026-12-18）"
+  categories: [interrupt]
+
+related_references: [mindio-mindspeed-process-reschedule-flow]
+
+status: active
+last_verified: 2026-12-21
+
+content:
+  flow:
+    - step: 1
+      name: 先判级别：有 recover-strategy 看进程级，否则看 pod-rescheduling，再否则 Job 级
+      action: >-
+        重调度总开关是任务标签 fault-scheduling：grace 或 force 才启用；off、缺省或其他值不启用断点续训重调度（docs/zh/scheduling/06_api/15_yaml_configuration.md:23）。默认粒度是 Job 级，只有新增 pod-rescheduling: on 才启用 Pod 级，只有新增 recover-strategy 注解才启用进程级家族（docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/02_configuration/01_configuring_fault_handling_policies.md:1255-1258）。判定顺序：有 recover-strategy 注解（recover、recover-in-place、retry、elastic-training、dump、exit 的任意组合）→ 进程级，Ascend Operator 会自动给 PodGroup 打 process-recover-enable=on 并注入 PROCESS_RECOVER=on、HIGH_AVAILABILITY=recover、HCCL_ASYNC_ERROR_HANDLING=0 等环境（component/ascend-operator/pkg/controllers/v1/job.go:538-550、env.go:378-442）；没配 recover-strategy、但 pod-rescheduling: on 且配了 fault-scheduling: grace → Pod 级；两者都没有、但 fault-scheduling 为 grace 或 force → Job 级。两套标签同时在时按进程级：singlePodReschedulingUpgrade 在 process-recover-enable=on 时直接 return，Volcano 的删除判断走 IsProcessReschedulingJob 分支（component/ascend-for-volcano/internal/rescheduling/reschedule.go:439-449、job.go:446-448）。
+      check: >-
+        看任务 YAML 的 metadata.annotations.recover-strategy 与 metadata.labels 的 fault-scheduling、pod-rescheduling，再看 PodGroup 是否被 Operator 打上 process-recover-enable=on。还要看 ClusterD 选出的具体策略，不能只凭 process-recover-enable=on 就判成 recover。
+      when_to_use: 遇到重调度相关的日志、Pod 被删或作业重启，第一步先确认这次到底是哪一级、哪条策略。
+
+    - step: 2
+      name: Job 级：每个调度 session 重建 FaultJob，按 grace / force 删全部 Pod 再重新拉起
+      action: >-
+        Volcano 插件 ReScheduler.Execute() 每个调度 session 依次 AddFaultNodeWithSession、AddFaultJobWithSession、RestartFaultJobs（component/ascend-for-volcano/internal/rescheduling/frame.go:39-70），从节点/卡注解与 Pod Failed 状态构造 FaultJob 和 IsFaultTask。Job 级下 isNormalTaskCanBeDelete 对普通 task 也返回 true（job.go:409-450），restartSingleFaultJob 按 fault-scheduling 的值分派（job.go:718-737）：grace 走 GraceDeleteJob → graceDeletePods，逐个 ForceDeletePodByTaskInf（job.go:646-705）；force 走 ForceDeleteJob → forceDeletePods（job.go:364-400）；external-* 只给故障 Pod 打状态注解（job.go:739-788）；off 不删。grace 超过 huawei.com/recover.grace-over-time（默认 900 秒，internal/rescheduling/type.go:94）会被 RestartNeedForceDeleteJobs 转强删。fault-retry-times 是业务面故障的无条件重试次数：每次重调度扣 1，0 或未配不启用，用完 isFaultJobCanRestarted 返回 false（job.go:607-633）。全部 Pod 被删后 Ascend Operator 的 reconcilePods 按 replica 槽位全部补建（component/ascend-operator/pkg/controllers/v1/pod.go:123-155），Volcano 过滤故障节点/卡重新调度，训练容器重启后按首次启动流程初始化并从磁盘 Checkpoint 恢复（docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/01_solutions_principles/01_fault_handling.md:73-110）。
+      check: >-
+        任务是 fault-scheduling: grace 或 force、且没有 recover-strategy 与 pod-rescheduling: on；看到整个 Job 的 Pod 都被删除后全部重建（不是只删故障 Pod）。grace 可能先在 eviction 中停一会再删，超过 grace 时间转强删。
+      when_to_use: 看到全 Job 重启、或确认默认重调度粒度时。
+
+    - step: 3
+      name: Pod 级：只删故障 Pod，但所有容器的训练进程都要销毁后重新拉起
+      action: >-
+        pod-rescheduling: on 且 PendingSessionNum < 12 时 IsJobSingleRescheduling 为 true（component/ascend-for-volcano/internal/rescheduling/job.go:521-526）；isNormalTaskCanBeDelete 在这一分支对非故障 task 返回 false（job.go:427-441），所以只删故障 task 的 Pod。官方流程是：先销毁当前任务中故障的 Pod 和容器，并通知其他训练容器中的管理进程销毁所有训练进程；隔离故障设备；重新创建并调度故障 Pod；新容器起来后，通知所有容器的管理进程重新拉起训练进程（docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/01_solutions_principles/01_fault_handling.md:111-146）。所以别的 Pod 虽然没换，里面的训练进程也全部停了再重拉，仍要重新初始化；Pod 级省的是资源调度与 Pod 创建时间，不能省训练初始化时间（同文件 39-41 行）。前提是镜像里装了 TaskD 并开 9601 端口，任务 YAML 配 pod-rescheduling: on 与 fault-scheduling: grace（docs/zh/scheduling/04_usage/05_fault_recovery/01_resumable_training/02_configuration/01_configuring_fault_handling_policies.md:104-132）。
+      check: >-
+        任务只有 pod-rescheduling: on（没有 recover-strategy）；Pod 列表变化是只删故障 Pod 后补一个，其他 Pod 不重建而容器内训练进程重新拉起（看 TaskD 与训练日志）。看到只删故障 Pod 本身不能判成 Pod 级，也要查 process-recover-enable。
+      when_to_use: >-
+        任务是 pod-rescheduling: on 的场景，或要把 Pod 级与进程级 recover 区分开时。
+
+    - step: 4
+      name: Pod 级何时升级：PendingSessionNum 到阈值、master 故障，或 recover_policy_path=pod 锁住
+      action: >-
+        singlePodReschedulingUpgrade 在 pod-rescheduling: on 且 process-recover-enable 不是 on 时给 PendingSessionNum 加 1（component/ascend-for-volcano/internal/rescheduling/reschedule.go:439-461）：普通任务到 PendingTimes=12 就把 DeleteExecutedFlag 复位，下一轮 Volcano 按 Job 级删整个 Job；超节点/多级任务到 SpPendingTimes=6 时也复位（reschedule.go:454-456；阈值在 component/ascend-for-volcano/common/util/constants.go:336-338），触发超节点/虚拟超节点一级的升级。master 故障时 isNormalTaskCanBeDelete 直接返回 true，删全部 task（job.go:420-422）。PodGroup 注解 huawei.com/recover_policy_path: pod 会让 allowUpgradePodRescheduling() 为 false（job.go:452-454；component/ascend-for-volcano/common/util/constants.go:235-237），禁止升级。process-recover-enable=on 的进程级任务不参与 Pod 级升级（reschedule.go:446-448）。文档也写明 Pod 级不能恢复时回退到 Job 级（01_fault_handling.md:113）。
+      check: >-
+        看 Volcano 日志的 PendingSessionNum 与是否发生整 Job 删除；看 PodGroup 的 huawei.com/recover_policy_path 与故障 Pod 是否 master/rank0。12 是普通任务的 session 数，6 是超节点/多级任务的阈值，不要混。
+      when_to_use: Pod 级只删故障 Pod 但后来整 Job 被删，或想阻止升级时。
+
+    - step: 5
+      name: 进程级：recover-strategy 决定 retry / recover / recover-in-place，只有 recover 走完整重建链
+      action: >-
+        recover-strategy 是逗号分隔的候选策略：retry（进程级在线恢复）、recover（进程级别重调度，故障后迁移故障 Pod 到健康节点）、recover-in-place（进程级原地恢复，不迁移 Pod，只重启故障进程）、elastic-training、dump、exit（docs/zh/scheduling/06_api/15_yaml_configuration.md:21）。ClusterD 的 EventController 按支持能力求交后选优先级 retry → recover-in-place → recover → elastic → dump → exit（component/clusterd/pkg/application/recover/controller.go:1113-1123、1181-1208）。三条主路径的差别：retry 不退出 Pod，clean_callback 用 reinit_process_group(rebuild_link=False) → resume_hccl_comm 复用旧链路；recover-in-place 由 TaskD 给故障节点 Agent 发 RestartWorkersCode，原地重启故障 worker，不迁移 Pod（component/taskd/taskd/go/framework_backend/manager/plugins/recover/recover.go:143-157）；recover 给 Agent 发 ExitAgentCode，Pod 变 Failed 后 Volcano 只删故障 Pod，新 Pod 里进程再向 MindIO 注册，经 OP_PT_COMM 调 MindSpeed-LLM 的 rebuild_group 回调逐组重建通信组（recover.go:159-168；完整步骤见 mindio-mindspeed-process-reschedule-flow）。
+      check: >-
+        看任务注解 recover-strategy 的候选与 ClusterD 日志的 choose strategy:...。注意 process-recover-enable=on 只表示进程级家族已开启，不等于选中的是 recover；recover-in-place 与 retry 都不会出现新 Pod 替换故障 Pod 的那一步。
+      when_to_use: recover-strategy 存在、PodGroup 有 process-recover-enable=on，需要区分三种子策略时。
+
+    - step: 6
+      name: 辨析：进程级与 Pod 级不是同一描述，只在「Volcano 只删故障 Pod」这一层相似
+      action: >-
+        两者在调度器侧容易看成同一件事：process-recover-enable=on 与 pod-rescheduling=on 都会让 isNormalTaskCanBeDelete 对非故障 task 返回 false（component/ascend-for-volcano/internal/rescheduling/job.go:427-448），Volcano 都表现为只删故障 Pod。但机制不同：Pod 级由 Volcano 的 IsJobSingleRescheduling 加 TaskD 进程管理驱动，只删故障 Pod，同时销毁其他容器里的全部训练进程再重拉，所有进程仍要重新初始化；进程级由 ClusterD 的 recover.EventController 状态机、MindIO Controller/Processor 和训练框架的高可用适配驱动，健康节点的训练进程不重启，走停训、清设备、重建通信组、参数面 P2P 传 CKPT（官方对照：01_fault_handling.md:111-146 与 148-157、199-213）。而且进程级里只有 recover 才退出故障 Pod（recover-in-place 不迁移 Pod，retry 连 Pod 都不动）。所以不能把 process-recover-enable=on 说成 Pod 级重调度，也不能因为两者都只删故障 Pod 就当成同一条流程。
+      check: >-
+        看到只删故障 Pod 后继续看 PodGroup 标签：process-recover-enable: on 是进程级，pod-rescheduling: on 才是 Pod 级（两者都在时按进程级，见第 1 步）。再看健康节点的训练进程：重拉全部进程且重新初始化的是 Pod 级；仍在运行、只做停训/清设备/重建通信组的是进程级。
+      when_to_use: 回答进程级重调度和 Pod 级重调度是否同一回事，或判断一条只删故障 Pod 的记录属于哪一级时。
+
+    - step: 7
+      name: 失败后的回退：Pod 级回 Job 级，进程级 pause 后也回 Job 级，Volcano pending 还会回 Pod 级
+      action: >-
+        文档写明 Pod 级不能恢复时回退到 Job 级（01_fault_handling.md:113）；进程级不能恢复时回退到 Job 级或 Pod 级（同文件 157 行）。代码路径：ClusterD 的 handleFaultRetry 把 PodGroup 的 process-recover-enable 改成 pause（component/clusterd/pkg/application/recover/controller.go:1552-1586），Volcano 的 IsProcessReschedulingJob 随即为 false，回退到 Job 级删全部 Pod；等 Job Running 后 ClusterD 再把标签改回 on。Volcano 侧 processPendingRules 在进程级任务不能继续等时，会把 PendingSessionNum 复位并重置 DeleteExecutedFlag，日志是 process recover failed, back to pod rescheduling（component/ascend-for-volcano/internal/rescheduling/reschedule_v2.go:79-103）。Job 级是最后一层：fault-retry-times 用完或没有可用节点就停，不会自己再升级。
+      check: >-
+        看 PodGroup 标签是否被改成了 process-recover-enable: pause；Volcano 日志有无 process recover failed, back to pod rescheduling；Pod 被全删前是否经历了一轮进程级恢复失败或 Pod 级 pending 超限。
+      when_to_use: 进程级或 Pod 级失败后突然出现整 Job 删除时。
+
+  verified_by_testing: false
