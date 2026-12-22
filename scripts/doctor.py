@@ -273,6 +273,17 @@ def check_python():
             "fix": "" if state == OK else "装 Python 3.10 或更高（CI 在 3.11 上验证）"}
 
 
+def _shell_exe(exe: str) -> str:
+    """解释器路径写成可原样复制的一行命令首 token。
+
+    含空格的路径要加双引号；Windows 的 PowerShell 对行首引号字符串还要前置调用运算符 `&`。
+    """
+    if not any(ch.isspace() for ch in exe):
+        return exe
+    quoted = f'"{exe}"'
+    return f"& {quoted}" if sys.platform.startswith("win") else quoted
+
+
 def check_third_party():
     rows = []
     found = module_importers()
@@ -289,22 +300,25 @@ def check_third_party():
                          "detail": detail, "fix": ""})
             continue
         pip_name = PIP_NAME.get(name, name)
-        fix = f"{sys.executable} -m pip install {pip_name}"
+        python_exe = _shell_exe(sys.executable)
+        fix = f"{python_exe} -m pip install {pip_name}"
         fix_note = (f"pip 名与 import 名不同时按发行包名装；"
-                    f"内网离线：{sys.executable} -m pip install --no-index --find-links <wheel 目录> {pip_name}")
+                    f"内网离线：{python_exe} -m pip install --no-index --find-links <wheel 目录> {pip_name}")
         hard = sorted(info["hard"])
         if hard:
             rows.append({"id": name, "label": label, "kind": "package", "state": BLOCK,
                          "detail": f"未安装；{len(hard)} 个脚本无条件 import 它（如 {'、'.join(hard[:3])}）",
                          "note": "缺它时那些脚本在 import 阶段就退出，不是跑到一半才失败",
-                         "fix": fix, "fix_note": fix_note})
+                         "fix": fix, "fix_note": fix_note,
+                         "fix_kind": "install-package", "fix_auto": True})
         else:
             files = sorted(info["files"])
             rows.append({"id": name, "label": label, "kind": "package", "state": DEGRADE,
                          "detail": (f"未安装；{len(files)} 个脚本在 try/except 或平台条件里用它"
                                     f"（{'、'.join(files[:2])}）" if files else "未安装"),
                          "note": "缺席时那些脚本自己退化，不会崩",
-                         "fix": fix, "fix_note": fix_note})
+                         "fix": fix, "fix_note": fix_note,
+                         "fix_kind": "install-package", "fix_auto": True})
     return rows
 
 
@@ -354,7 +368,7 @@ def check_gh():
             "note": "只有批量导入 issue 与诊断时的上游修复核查用它；缺了这两处如实说明不可查证；"
                     "装完还要登录（gh auth login），登录必须由人在交互终端完成",
             "fix": "按平台装 gh",
-            "fix_kind": "install-cli", "fix_auto": True}
+            "fix_kind": "manual", "fix_auto": False}
 
 
 GITCODE_INSTALL = "npx -y atomgit-cli@latest install"

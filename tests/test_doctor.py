@@ -208,6 +208,70 @@ class GitCodeCheckTest(unittest.TestCase):
         self.assertIn("gh", rows["批量导入上游 issue（GitHub）"])
 
 
+class FixMetadataTest(unittest.TestCase):
+    """fix_auto 只给「命令已给出」的安装项：问答按它决定要不要代跑。"""
+
+    def test_missing_packages_are_auto_installable(self):
+        info = {
+            "yaml": {"hard": {"a.py"}, "files": {"a.py"}},
+            "zstandard": {"hard": set(), "files": {"b.py"}},
+        }
+        with mock.patch.object(doctor, "module_importers", return_value=info), \
+                mock.patch.object(doctor, "resolve_spec", return_value=None):
+            rows = {row["id"]: row for row in doctor.check_third_party()}
+        for name in ("yaml", "zstandard"):
+            row = rows[name]
+            self.assertTrue(row["fix_auto"], name)
+            self.assertEqual(row["fix_kind"], "install-package", name)
+            self.assertIn("-m pip install", row["fix"], name)
+
+    def test_package_fix_quotes_interpreter_path(self):
+        info = {"yaml": {"hard": {"a.py"}, "files": {"a.py"}}}
+        exe = r"C:\Program Files\Python311\python.exe"
+        with mock.patch.object(doctor, "module_importers", return_value=info), \
+                mock.patch.object(doctor, "resolve_spec", return_value=None), \
+                mock.patch.object(doctor.sys, "executable", exe), \
+                mock.patch.object(doctor.sys, "platform", "win32"):
+            row = doctor.check_third_party()[0]
+        quoted = f'"{exe}"'
+        self.assertIn(f"& {quoted} -m pip install", row["fix"])
+        self.assertIn(f"& {quoted} -m pip install", row["fix_note"])
+
+    def test_package_fix_quotes_interpreter_path_on_posix(self):
+        info = {"yaml": {"hard": {"a.py"}, "files": {"a.py"}}}
+        exe = "/opt/My Python/python3.11"
+        with mock.patch.object(doctor, "module_importers", return_value=info), \
+                mock.patch.object(doctor, "resolve_spec", return_value=None), \
+                mock.patch.object(doctor.sys, "executable", exe), \
+                mock.patch.object(doctor.sys, "platform", "linux"):
+            row = doctor.check_third_party()[0]
+        self.assertIn(f'"{exe}" -m pip install', row["fix"])
+        self.assertIn(f'"{exe}" -m pip install', row["fix_note"])
+
+    def test_gh_install_is_manual_until_a_command_is_given(self):
+        with mock.patch.object(doctor, "tool_version", return_value=None):
+            row = doctor.check_gh()
+        self.assertFalse(row["fix_auto"])
+        self.assertEqual(row["fix_kind"], "manual")
+
+    def test_fix_auto_rows_carry_runnable_commands(self):
+        info = {"yaml": {"hard": {"a.py"}, "files": {"a.py"}}}
+        with mock.patch.object(doctor, "module_importers", return_value=info), \
+                mock.patch.object(doctor, "resolve_spec", return_value=None), \
+                mock.patch.object(doctor, "tool_version",
+                                  side_effect=lambda name: "v22" if name == "node" else None), \
+                mock.patch.object(doctor.sys, "executable",
+                                  r"C:\Program Files\Python311\python.exe"), \
+                mock.patch.object(doctor.sys, "platform", "win32"):
+            rows = doctor.check_third_party() + [doctor.check_gh(), doctor.check_gitcode()]
+        auto = [row for row in rows if row.get("fix_auto")]
+        self.assertTrue(auto)
+        for row in auto:
+            if row["fix"].startswith("npx "):
+                continue
+            self.assertRegex(row["fix"], r'^& "[^"]+" -m pip install \S+$', row)
+
+
 class LocalModuleTest(unittest.TestCase):
     """本仓模块不能报成缺失的第三方包。
 
