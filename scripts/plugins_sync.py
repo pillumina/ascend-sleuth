@@ -128,11 +128,15 @@ def plan_plugins(report: dict, repo_dir: Path) -> list[dict]:
 
         if kind == "link":
             link_target = dependency[len("link:"):] if isinstance(dependency, str) and dependency.startswith("link:") else None
-            if bundle and link_target and same_path(link_target, repo_dir):
+            # link 的目标是「包目录」（<repo>/dsh-plugins/<name>），不是仓库根：
+            # 拿仓库根去比会把每个真实安装都误判成指向别的目录。
+            package_dir = entry.get("package_dir")
+            points_here = bool(package_dir and link_target and same_path(link_target, package_dir))
+            if bundle and points_here:
                 entry["action"] = PLUGIN_KEEP
             else:
                 entry["action"] = PLUGIN_INSTALL
-                entry["reason"] = "link 指向别的目录" if link_target and not same_path(link_target, repo_dir) else "登记不完整"
+                entry["reason"] = "link 指向别的目录" if link_target and not points_here else "登记不完整"
         elif kind in ("快照", "版本"):
             if not entry["local_version"]:
                 entry["action"] = PLUGIN_BLOCKED
@@ -241,7 +245,8 @@ def describe_package_status(status: dict, repo_dir: Path) -> str:
         return f"{name}：登记不完整（缺 dsh.profile.bundles；已装 {installed or '？'}）"
     if kind == "link":
         target = dependency[len("link:"):] if isinstance(dependency, str) and dependency.startswith("link:") else None
-        where = "本仓" if target and same_path(target, repo_dir) else "别的目录"
+        package_dir = repo.get("dir")
+        where = "本仓" if target and package_dir and same_path(target, package_dir) else "别的目录"
         return f"{name}：link 安装（指向{where}，仓库 {local or '？'}）"
     label = "快照安装" if kind == "快照" else "按版本安装"
     line = f"{name}：{label} {installed or '？'}"

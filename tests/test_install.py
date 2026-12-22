@@ -159,17 +159,23 @@ class PlanPluginsTest(unittest.TestCase):
         self.assertEqual(install.PLUGIN_INSTALL, entry["action"])
         self.assertIn("登记不完整", entry["reason"])
 
-    def test_complete_link_to_this_checkout_is_kept(self):
-        entry = self._one(self._pkg(kind="link", bundle=True, dependency="link:/repo"))
+    def test_complete_link_to_this_package_dir_is_kept(self):
+        # 真实 link 的目标是包目录（<repo>/dsh-plugins/<name>），不是仓库根
+        entry = self._one(self._pkg(kind="link", bundle=True, dependency="link:/repo/dsh-sleuth-panels"))
         self.assertEqual(install.PLUGIN_KEEP, entry["action"])
 
     def test_link_to_another_checkout_is_reinstalled(self):
-        entry = self._one(self._pkg(kind="link", bundle=True, dependency="link:/elsewhere"))
+        entry = self._one(self._pkg(kind="link", bundle=True, dependency="link:/elsewhere/dsh-sleuth-panels"))
+        self.assertEqual(install.PLUGIN_INSTALL, entry["action"])
+        self.assertIn("别的目录", entry["reason"])
+
+    def test_link_to_repo_root_is_not_this_package_dir(self):
+        entry = self._one(self._pkg(kind="link", bundle=True, dependency="link:/repo"))
         self.assertEqual(install.PLUGIN_INSTALL, entry["action"])
         self.assertIn("别的目录", entry["reason"])
 
     def test_incomplete_link_is_reinstalled(self):
-        entry = self._one(self._pkg(kind="link", bundle=False, dependency="link:/repo"))
+        entry = self._one(self._pkg(kind="link", bundle=False, dependency="link:/repo/dsh-sleuth-panels"))
         self.assertEqual(install.PLUGIN_INSTALL, entry["action"])
         self.assertIn("登记不完整", entry["reason"])
 
@@ -307,8 +313,10 @@ class DescribePluginStatusTest(unittest.TestCase):
               "repo": {"dir": "/repo/a", "version": "1.0.0", "missing": []}, "installedVersion": None}, "未装"),
             ({"name": "b", "error": None, "kind": "快照", "bundle": True,
               "repo": {"dir": "/repo/b", "version": "1.2.0", "missing": []}, "installedVersion": "1.0.0"}, "落后"),
-            ({"name": "c", "error": None, "kind": "link", "bundle": True, "dependency": "link:/repo",
+            ({"name": "c", "error": None, "kind": "link", "bundle": True, "dependency": "link:/repo/c",
               "repo": {"dir": "/repo/c", "version": "1.0.0", "missing": []}, "installedVersion": None}, "指向本仓"),
+            ({"name": "d", "error": None, "kind": "link", "bundle": True, "dependency": "link:/repo",
+              "repo": {"dir": "/repo/d", "version": "1.0.0", "missing": []}, "installedVersion": None}, "指向别的目录"),
         ]
         for status, want in cases:
             with self.subTest(name=status["name"]):
