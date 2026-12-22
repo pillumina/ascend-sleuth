@@ -42,7 +42,7 @@ def _pkg(name="dsh-sleuth-panels", kind="未登记", bundle=False, dependency=No
 class BuildStatusTest(unittest.TestCase):
     def test_mixed_packages_summary_and_counts(self):
         packages = [
-            _pkg("a", kind="link", bundle=True, dependency="link:/repo"),
+            _pkg("a", kind="link", bundle=True, dependency="link:/repo/a"),
             _pkg("b", kind="快照", bundle=True, installed="0.9.0", local="1.0.0"),
             _pkg("c"),
             _pkg("d", kind="快照", bundle=False, installed="1.0.0", local="1.0.0"),
@@ -66,7 +66,7 @@ class BuildStatusTest(unittest.TestCase):
 
     def test_all_latest_summary(self):
         status = plugins_sync.build_status_from_report(
-            _report([_pkg("a", kind="link", bundle=True, dependency="link:/repo")]), Path("/repo"))
+            _report([_pkg("a", kind="link", bundle=True, dependency="link:/repo/a")]), Path("/repo"))
         self.assertEqual("已装 1/1，全部最新", status["summary"])
         self.assertEqual(0, status["pending_count"])
         self.assertFalse(status["can_apply"])
@@ -112,7 +112,9 @@ class CollectStatusTest(unittest.TestCase):
             repo = Path(tmp)
             marker = repo / ".local" / "m.json"
             plugins_sync.write_restart_pending(repo, ["a"], marker_path=marker, now_ms=2000)
-            report = _report([_pkg("a", kind="link", bundle=True, dependency=f"link:{repo}")])
+            pkg = _pkg("a", kind="link", bundle=True, dependency=f"link:{repo}/a")
+            pkg["repo"]["dir"] = str(repo / "a")
+            report = _report([pkg])
             with mock.patch.object(plugins_sync, "read_plugin_status", return_value=(0, report, "")):
                 pending = plugins_sync.collect_status(repo, "node", host_start_ms=1000, marker_path=marker)
                 stale = plugins_sync.collect_status(repo, "node", host_start_ms=3000, marker_path=marker)
@@ -233,7 +235,11 @@ class BuildRestartPlanTest(unittest.TestCase):
 
 class ApplyPluginsTest(unittest.TestCase):
     def _link_self(self, repo, name="dsh-sleuth-panels"):
-        return _pkg(name, kind="link", bundle=True, dependency=f"link:{repo}")
+        # 真实 layout：仓库根 / <repo>，包目录 <repo>/dsh-plugins/<name>
+        directory = Path(repo) / "dsh-plugins" / name
+        item = _pkg(name, kind="link", bundle=True, dependency=f"link:{directory}")
+        item["repo"]["dir"] = str(directory)
+        return item
 
     def _stale(self):
         return _pkg("dsh-sleuth-panels", kind="快照", bundle=True, installed="0.9.0", local="1.0.0")
@@ -384,7 +390,7 @@ class CliEnvTest(unittest.TestCase):
         report = _report([_pkg("dsh-sleuth-panels")], web=None)
         report["dshHome"] = "/Users/x/.dsh"
         after = _report([_pkg("dsh-sleuth-panels", kind="link", bundle=True,
-                             dependency="link:/repo")], web=None)
+                             dependency="link:/repo/dsh-sleuth-panels")], web=None)
         runner = mock.Mock(return_value=(0, "added"))
         with mock.patch.object(plugins_sync, "read_plugin_status", side_effect=[(0, report, ""), (0, after, ""), ]):
             plugins_sync.apply_plugins(Path("/repo"), "node", runner=runner)
