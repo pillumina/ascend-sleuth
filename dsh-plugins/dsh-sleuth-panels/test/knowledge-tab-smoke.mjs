@@ -346,8 +346,8 @@ section('[知识库 · 客户端] 默认态（落后 12）')
     && text.indexOf('references/ 1') >= 0 && text.indexOf('dsh-plugins/ 2') >= 0,
     '落后时按改动面列本次带进的目录与条数', text.slice(0, 320))
   check(text.indexOf('skills/') < 0, '改动面没有 skills 时不列 skills/', text.slice(0, 320))
-  check(text.indexOf('面板代码也会更新：重启 DSH 后生效') >= 0,
-    '落后时若带面板代码，提示要重启 DSH', text.slice(0, 320))
+  check(text.indexOf('面板代码也会更新：刷新页面加载界面改动，宿主半有改动需重启 DSH') >= 0,
+    '落后时若带面板代码，按刷新/重启分档提示', text.slice(0, 320))
   check(text.indexOf('同步源') >= 0, '同步源卡片在')
   const opts = optionsOf(tree)
   check(opts.some(t => t.indexOf('origin · github.com') >= 0), '远端下拉列出名字与 host', JSON.stringify(opts).slice(0, 200))
@@ -1616,8 +1616,8 @@ section('[知识库 · 客户端] 同步结果：成功 / 未自动合并 / 失�
   check(text.indexOf('已同步到 v9f8e7d') >= 0, '成功提示给到目标版本', text.slice(0, 240))
   check(text.indexOf('原 v1a2b3c') >= 0 && text.indexOf('落后 12 个提交') >= 0, '成功提示给到原版本与差数')
   check(text.indexOf('git reset --hard ORIG_HEAD') >= 0, '成功提示给回滚命令')
-  check(text.indexOf('面板代码也更新了：重启 DSH 后生效') >= 0,
-    '同步带进面板代码时，成功提示说清要重启 DSH', text.slice(0, 320))
+  check(text.indexOf('面板代码也会更新：刷新页面加载界面改动，宿主半有改动需重启 DSH') >= 0,
+    '同步带进面板代码时，成功提示按刷新/重启分档说明', text.slice(0, 320))
 
   const notMerged = await bootClient({
     'ascend-kb-sync-show': () => showPayload(),
@@ -1776,6 +1776,154 @@ section('[知识库 · 客户端] 凭据失败：提示按「后台检查用完�
     '已用完全权限仍失败时，提示去终端复核凭据并说明可能是旧失败', onText.slice(0, 680))
 }
 
+section('[知识库 · 客户端] DSH 插件块：状态、明细、安装与待重启')
+{
+  const pluginStatusDoc = (over) => Object.assign({
+    ok: true, state: 'ok', profile: 'web', channel: 'cli', total: 7, ready: 5, pending_count: 2,
+    summary: '5/7 已就绪，2 个待装', can_apply: true, apply_block_reason: '',
+    packages: [
+      { name: 'dsh-sleuth-panels', state: 'keep', kind: 'link', text: 'dsh-sleuth-panels：link 安装（指向本仓，仓库 0.11.30）' },
+      { name: 'dsh-rsi-observatory', state: 'install', kind: '未登记', text: 'dsh-rsi-observatory：未装' },
+    ],
+    blocked: [],
+    restart_pending: { active: false, packages: [], written_at_ms: null, message: '' },
+  }, over || {})
+  const base = pluginStatusDoc()
+  const appliedStatus = pluginStatusDoc({
+    ready: 7, pending_count: 0, summary: '已装 7/7，全部最新', can_apply: false,
+    packages: base.packages.map(p => p.state === 'keep' ? p : Object.assign({}, p, {
+      state: 'keep', kind: 'link', text: p.name + '：link 安装（指向本仓，仓库 1.0.0）',
+    })),
+    restart_pending: { active: true, packages: ['dsh-rsi-observatory'], written_at_ms: 123,
+      message: '已安装或更新 1 个插件，需完全退出并重开 DSH Desktop 生效：dsh-rsi-observatory' },
+  })
+  const applyDoc = {
+    ok: true, state: 'done',
+    message: '已完成；刷新页面看是否生效，没变再完全退出并重开 DSH Desktop。',
+    actions: [], failed: [], deferred: [], blocked: [], verify_failed: [], verify_error: '',
+    restart: { need_restart: [], refresh_only: [], unknown: ['dsh-rsi-observatory'],
+      message: '刷新页面看是否生效，没变再完全退出并重开 DSH Desktop：dsh-rsi-observatory' },
+    status: appliedStatus,
+  }
+  const { runtime, main, calls } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-plugins-status': () => pluginStatusDoc(),
+    'ascend-plugins-apply': () => applyDoc,
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  let text = textOf(tree)
+  check(calls.some(c => c.endpoint === 'ascend-plugins-status'), '打开知识库页查插件状态',
+    JSON.stringify(calls.map(c => c.endpoint)))
+  check(text.indexOf('DSH 插件') >= 0 && text.indexOf('5/7 已就绪，2 个待装') >= 0, '插件块显示汇总状态', text.slice(0, 400))
+  const applyBtn = findButton(tree, '安装/更新 DSH 插件')
+  check(!!applyBtn && applyBtn.props.disabled === false, '有待处理项时给主按钮')
+  check(text.indexOf('dsh-rsi-observatory：未装') < 0, '七个包明细默认收起')
+  clickButton(tree, '七个包明细')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  check(text.indexOf('dsh-rsi-observatory：未装') >= 0, '展开后看到逐包明细')
+  clickButton(tree, '安装/更新 DSH 插件')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  text = textOf(tree)
+  const applyCall = calls.filter(c => c.endpoint === 'ascend-plugins-apply').pop()
+  check(!!applyCall && applyCall.payload.sessionId === 's1', '点主按钮发 ascend-plugins-apply',
+    JSON.stringify(applyCall && applyCall.payload))
+  check(text.indexOf('已装 7/7，全部最新') >= 0, '执行后状态刷新为已装齐')
+  check(text.indexOf('需完全退出并重开 DSH Desktop 生效') >= 0, '待重启提示保留在插件块里', text.slice(0, 500))
+  check(!!findButton(tree, '重新检查'), '已装齐后主按钮让位给「重新检查」')
+}
+
+section('[知识库 · 客户端] DSH 插件块：缺 Node / 无通道 / 部分失败')
+{
+  const baseStatus = (over) => Object.assign({
+    ok: true, state: 'ok', profile: 'web', channel: 'cli', total: 7, ready: 5, pending_count: 2,
+    summary: '5/7 已就绪，2 个待装', can_apply: true, apply_block_reason: '',
+    packages: [{ name: 'dsh-rsi-observatory', state: 'install', kind: '未登记', text: 'dsh-rsi-observatory：未装' }],
+    blocked: [],
+    restart_pending: { active: false, packages: [], written_at_ms: null, message: '' },
+  }, over || {})
+  {
+    const { runtime, main } = await bootClient({
+      'ascend-kb-sync-show': () => showPayload(),
+      'ascend-plugins-status': () => baseStatus({
+        state: 'no-node', reason: '本机没有 Node（插件检查脚本要用它）',
+        summary: '无法检查：本机没有 Node（插件检查脚本要用它）', total: 0, ready: 0,
+        pending_count: 0, can_apply: false, packages: [],
+      }),
+    })
+    const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    const text = textOf(tree)
+    check(text.indexOf('无法检查：本机没有 Node') >= 0, '缺 Node 时插件块直接说无法检查', text.slice(0, 400))
+    check(!findButton(tree, '安装/更新 DSH 插件'), '缺 Node 时不给安装主按钮')
+    check(!!findButton(tree, '重新检查'), '缺 Node 时保留「重新检查」')
+  }
+  {
+    const { runtime, main } = await bootClient({
+      'ascend-kb-sync-show': () => showPayload(),
+      'ascend-plugins-status': () => baseStatus({
+        channel: 'none', can_apply: false,
+        apply_block_reason: '找不到 DSH 命令行，也没有运行中实例的地址与 token',
+      }),
+    })
+    const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    const text = textOf(tree)
+    check(text.indexOf('当前不能直接安装') >= 0 && text.indexOf('python3 scripts/install.py --no-update --no-doctor') >= 0,
+      '没有安装通道时给原因与可复制的手动命令', text.slice(0, 500))
+    check(!findButton(tree, '安装/更新 DSH 插件'), '没有安装通道时不给安装主按钮')
+  }
+  {
+    const pendingDoc = baseStatus()
+    const partial = {
+      ok: true, state: 'partial', message: '部分插件没装成功：dsh-rsi-observatory',
+      actions: [{ name: 'dsh-rsi-observatory', action: 'install', route: 'cli', ok: false, exit_code: 1,
+        restart: 'none', restart_reason: '', output_tail: 'pnpm 拉取失败' }],
+      failed: ['dsh-rsi-observatory'], deferred: [], blocked: [], verify_failed: [], verify_error: '',
+      restart: { need_restart: [], refresh_only: [], unknown: [], message: '' },
+      status: pendingDoc,
+    }
+    const { runtime, main } = await bootClient({
+      'ascend-kb-sync-show': () => showPayload(),
+      'ascend-plugins-status': () => pendingDoc,
+      'ascend-plugins-apply': () => partial,
+    })
+    let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    clickButton(tree, '安装/更新 DSH 插件')
+    tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+    const text = textOf(tree)
+    check(text.indexOf('部分插件没装成功：dsh-rsi-observatory') >= 0, '部分失败时提示失败包名', text.slice(0, 500))
+    check(text.indexOf('pnpm 拉取失败') >= 0, '失败详情自动展开显示原因')
+    check(text.indexOf('dsh-rsi-observatory：未装') >= 0, '失败时七个包明细自动展开')
+  }
+}
+
+section('[知识库 · 客户端] 同步成功后重新检查插件状态')
+{
+  let statusCalls = 0
+  const { runtime, main } = await bootClient({
+    'ascend-kb-sync-show': () => showPayload(),
+    'ascend-plugins-status': () => {
+      statusCalls += 1
+      return { ok: true, state: 'ok', profile: 'web', channel: 'cli', total: 7, ready: 5, pending_count: 2,
+        summary: '5/7 已就绪，2 个待装', can_apply: true, apply_block_reason: '', packages: [], blocked: [],
+        restart_pending: { active: false, packages: [], written_at_ms: null, message: '' } }
+    },
+    'ascend-kb-sync-merge': () => ({
+      ok: true, merged: true, merged_rev: '9f8e7d', previous_rev: '1a2b3c', behind: 12,
+      surface: { knowledge: 0, panel: 2, reference: 0, routing: 0, methodology: 0, other: 0 },
+      rescued: [], blocking_paths: [],
+    }),
+  })
+  let tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  const before = statusCalls
+  clickButton(tree, '立即同步')
+  tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
+  check(statusCalls > before, '同步成功后重新检查插件状态', String(statusCalls) + ' / ' + String(before))
+  check(textOf(tree).indexOf('面板代码也会更新：刷新页面加载界面改动，宿主半有改动需重启 DSH') >= 0,
+    '同步成功提示按刷新/重启分档说明', textOf(tree).slice(0, 400))
+  check(textOf(tree).indexOf('有 2 个 DSH 插件待更新，见下方插件块') >= 0,
+    '同步成功且插件有变化时，提示条追加待更新提示', textOf(tree).slice(0, 500))
+}
+
 // ── 宿主半：用假 ctx 装 lib/index.js，直接走 RPC ────────────────────────────
 function makeShell(plan) {
   const commands = []
@@ -1911,9 +2059,25 @@ function defaultPlan(overrides) {
       identity: { remote: 'gitcode', url: 'git@gitcode.com:org/repo.git', explicit: true, resolved: true },
       sha256: 'c'.repeat(64),
     })),
+    'plugins_sync --status': () => okStdout(JSON.stringify({
+      state: 'ok', reason: '', detail: '', profile: 'web', channel: 'cli', total: 7, ready: 7,
+      pending_count: 0, summary: '已装 7/7，全部最新', can_apply: false, apply_block_reason: '',
+      packages: [], blocked: [],
+      restart_pending: { active: false, packages: [], written_at_ms: null, message: '' },
+    })),
+    'plugins_sync --apply': () => okStdout(JSON.stringify({
+      state: 'done', message: '已完成。', reason: '', detail: '', profile: 'web', channel: 'cli',
+      before_summary: '', actions: [], failed: [], deferred: [], blocked: [], verify_failed: [], verify_error: '',
+      restart: { need_restart: [], refresh_only: [], unknown: [], message: '' },
+      status: { state: 'ok', profile: 'web', total: 7, ready: 7, pending_count: 0,
+        summary: '已装 7/7，全部最新', can_apply: false, apply_block_reason: '', packages: [], blocked: [],
+        restart_pending: { active: false, packages: [], written_at_ms: null, message: '' } },
+    })),
   }, overrides || {})
   return (command) => {
     // `pr_status --list-targets` 也带 --json，先判更长的那个。
+    if (/plugins_sync\.py --status/.test(command)) return map['plugins_sync --status'](command)
+    if (/plugins_sync\.py --apply/.test(command)) return map['plugins_sync --apply'](command)
     if (/pr_status\.py --list-targets/.test(command)) return map['pr_status --list-targets'](command)
     if (/pr_status\.py --set-sync/.test(command)) return map['pr_status --set-sync'](command)
     if (/pr_status\.py --set-identity/.test(command)) return map['pr_status --set-identity'](command)
@@ -1923,6 +2087,25 @@ function defaultPlan(overrides) {
     if (/kb_sync\.py --merge/.test(command)) return map['kb_sync --merge'](command)
     return failStdout(1, 'unexpected command: ' + command)
   }
+}
+
+section('[知识库 · host] DSH 插件状态与更新端点')
+{
+  const host = await bootHost(defaultPlan())
+  const st = valueOf(await host.call('ascend-plugins-status', { sessionId: 's1' }))
+  check(st && st.ok === true && st.state === 'ok' && st.summary === '已装 7/7，全部最新',
+    '状态端点转出插件状态', JSON.stringify(st))
+  const statusCmd = host.shell.commands.filter(c => c.includes('plugins_sync.py')).pop() || ''
+  check(/plugins_sync\.py --status --json --host-start-ms \d+/.test(statusCmd),
+    '状态端点走 --status --json 并带宿主启动时间', statusCmd)
+  const ap = valueOf(await host.call('ascend-plugins-apply', { sessionId: 's1' }))
+  check(ap && ap.ok === true && ap.state === 'done', '更新端点转出执行结果', JSON.stringify(ap))
+  const applyCmd = host.shell.commands.filter(c => c.includes('plugins_sync.py')).pop() || ''
+  check(/plugins_sync\.py --apply --json --mark-restart --host-start-ms \d+/.test(applyCmd),
+    '更新端点走 --apply --json --mark-restart 并带宿主启动时间', applyCmd)
+  const failHost = await bootHost(defaultPlan({ 'plugins_sync --status': () => failStdout(1, 'boom') }))
+  const bad = valueOf(await failHost.call('ascend-plugins-status', { sessionId: 's1' }))
+  check(bad && bad.ok === false && bad.code === 'E_SCRIPT', '插件状态脚本报错按统一失败信封返回', JSON.stringify(bad))
 }
 
 section('[知识库 · host] 正常读取')

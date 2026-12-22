@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:03b1746a90e6)
-//   dsh-plugins/ev-panel/panel-host.js  (sha256:b79f95a1e57d)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:c32af896c133)
+//   dsh-plugins/ev-panel/panel-host.js  (sha256:301b2c934416)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
 // 面板源码是动态插件方言（文件是函数体，靠沙箱提供的 harness 通信）；这里原文嵌入常驻
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:03b1746a90e6) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:c32af896c133) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -158,7 +158,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.30'
+    const PANEL_VERSION = '0.11.31'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -4280,12 +4280,12 @@ return {
     id: 'ev-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ev-panel/panel-host.js (sha256:b79f95a1e57d) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-host.js (sha256:301b2c934416) 原文开始 ----
 // ev-panel host —— 自演进看板数据服务（EV 卡 / 容量 / 归因聚合 / timeline）
 // 用法：cordis_define kind:new → code.host 用本文件全文；code.client 用 panel-client.js 全文。
 // host 侧通过 shell 跑 scripts/ev_board_data.py 汇总 JSON（确定性逻辑在脚本，遵循原则二）。
-// 同一张 RPC 分发表也承载整页「Ascend Sleuth」知识库子页的三条端点
-// （`ascend-kb-sync-*`）：它们与自演进同属全库读数，数据同样全由脚本产出。
+// 同一张 RPC 分发表也承载整页「Ascend Sleuth」知识库子页的端点
+// （`ascend-kb-sync-*` 与 `ascend-plugins-*`）：它们与自演进同属全库读数，数据同样全由脚本产出。
 return {
   apply(ctx) {
     // **没有 fs 守卫**：本插件不读数据文件——数据全由 `shell` 跑 Python 脚本产出
@@ -4556,6 +4556,17 @@ return {
     // 配置写 `.local/settings.json`，经 `pr_status.py --set-sync` 落盘。
     const KB_SYNC_SCRIPT = 'scripts/kb_sync.py'
     const PR_STATUS_SCRIPT = 'scripts/pr_status.py'
+    const PLUGINS_SYNC_SCRIPT = 'scripts/plugins_sync.py'
+    // 宿主进程启动时间（毫秒）：待重启标记写得比它晚，才算本进程还没重启过。
+    // 动态沙箱里没有 process 时退回 0（标记一直有效，宁可不自动清）。
+    const HOST_START_MS = (() => {
+      try {
+        if (typeof process !== 'undefined' && typeof process.uptime === 'function') {
+          return Date.now() - Math.round(process.uptime() * 1000)
+        }
+      } catch (e) { /* 退回 0 */ }
+      return 0
+    })()
 
     // 仓库根：判据取 `scripts/pr_status.py`（本机已有），**不拿 kb_sync.py 当判据**——
     // 同步脚本还没落地时仍要能列出远端、并给出「脚本缺失」的降级，而不是把整页报成
@@ -5131,6 +5142,32 @@ return {
       }
     })
 
+    // DSH 插件状态与一键更新：判定与执行都在 scripts/plugins_sync.py（install.py 也调它）。
+    // 状态只读；apply 会写 DSH profile（插件登记）并在明确需要重启时写 .local/ 待重启标记。
+    async function runPluginsSync(sessionId, mode) {
+      const isApply = mode === 'apply'
+      const argv = (isApply ? '--apply --json --mark-restart' : '--status --json')
+        + ' --host-start-ms ' + String(HOST_START_MS)
+      const r = await runSyncScript(sessionId, PLUGINS_SYNC_SCRIPT, argv, isApply ? 180000 : 30000)
+      if (!r.ok) {
+        return { ok: false, code: r.code, message: r.message, cwd: r.cwd || null, detail: r.detail || '' }
+      }
+      const doc = syncDocOf(r) || {}
+      const env = syncEnvelopeError(doc)
+      if (env) return { ok: false, code: env.code, message: env.message, cwd: r.cwd || null, detail: '' }
+      return Object.assign({ ok: true, cwd: r.cwd || null }, doc)
+    }
+
+    const pluginsStatusDisposer = harness.handle('ascend-plugins-status', async (args) => {
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      return runPluginsSync(sessionId, 'status')
+    })
+
+    const pluginsApplyDisposer = harness.handle('ascend-plugins-apply', async (args) => {
+      const sessionId = args && args.sessionId ? String(args.sessionId) : null
+      return runPluginsSync(sessionId, 'apply')
+    })
+
     return () => {
       if (handleDisposer) handleDisposer()
       if (sampleActionDisposer) sampleActionDisposer()
@@ -5140,6 +5177,8 @@ return {
       if (kbMergeDisposer) kbMergeDisposer()
       if (kbSaveDisposer) kbSaveDisposer()
       if (kbIdentityDisposer) kbIdentityDisposer()
+      if (pluginsStatusDisposer) pluginsStatusDisposer()
+      if (pluginsApplyDisposer) pluginsApplyDisposer()
     }
   },
 }

@@ -8,7 +8,9 @@
 // 两个子页的组件不在这里。两个面板 apply 时把视图登记进 `SLEUTH_VIEWS`（常驻包的生成器在
 // 包里建这个对象）；动态热加载路径没有它，面板会退回 `conversation.view`，这一页也就不挂载。
 //
-// 只读边界不变：只渲染 RPC 读到的数据 + 给可复制指令，不做决策、不写仓库。
+// 只读边界：渲染 RPC 读到的数据 + 给可复制指令，不在浏览器里碰文件或命令。
+// 唯一写动作是知识库页的「安装/更新 DSH 插件」：经 host 的 ascend-plugins-apply 调
+// scripts/plugins_sync.py（写当前 DSH profile 的插件登记与待重启标记）。
 
 return {
   apply(ctx) {
@@ -129,6 +131,26 @@ return {
       .sleu-kb-bspin{width:10px;height:10px;margin-top:5px;flex:0 0 auto;box-sizing:border-box;
         border:1.5px solid currentColor;border-right-color:transparent;border-radius:var(--r-pill);
         animation:sleu-kb-rot .9s linear infinite}
+      /* DSH 插件块：同步区下方常驻一行状态 + 按钮，明细可展开。 */
+      .sleu-kb-plugins{margin-top:12px;padding:12px 14px;border:1px solid var(--hair);
+        border-radius:var(--r-md);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--elev-1)}
+      .sleu-kb-plugins-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+      .sleu-kb-plugins-t{font-size:var(--t-md);font-weight:700;color:var(--dsw-alias-label-primary)}
+      .sleu-kb-plugins-sum{font-size:var(--t-sm);color:var(--dsw-alias-label-secondary);line-height:var(--lh-base)}
+      .sleu-kb-plugins-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:9px}
+      .sleu-kb-plugins-fold{appearance:none;border:0;background:none;padding:0;font:inherit;
+        font-size:var(--t-tiny);color:var(--dsw-alias-label-secondary);cursor:pointer}
+      .sleu-kb-plugins-fold:hover{color:var(--c-blue)}
+      .sleu-kb-plugins-list{margin:8px 0 0;padding-left:18px;font-size:var(--t-sm);
+        line-height:var(--lh-base);color:var(--dsw-alias-label-primary)}
+      .sleu-kb-plugins-list li{margin-top:4px}
+      .sleu-kb-plugins-msg{margin-top:8px;font-size:var(--t-sm);line-height:var(--lh-base);
+        color:var(--dsw-alias-label-secondary)}
+      .sleu-kb-plugins-msg.is-ok{color:var(--c-green)}
+      .sleu-kb-plugins-msg.is-warn{color:var(--c-amber)}
+      .sleu-kb-plugins-msg.is-err{color:var(--c-red)}
+      .sleu-kb-plugins-pending{margin-top:8px;padding:8px 10px;border-radius:var(--r-sm);
+        background:var(--tint-amber);color:var(--c-amber);font-size:var(--t-sm);line-height:var(--lh-base)}
       /* 加载中：页面结构照常出，只有读数是占位条。占位条沿用两个面板的 .sleu-skel（同一套微光），
          这里只定对齐，不另起一套动效。 */
       .sleu-kb-bar{display:inline-block;vertical-align:middle}
@@ -271,8 +293,9 @@ return {
 
     // ── 知识库子页 ────────────────────────────────────────────────────────────
     //
-    // 读数全部由 host 的 `ascend-kb-sync-*` 端点给：脚本产出，面板不读文件、不碰 git。
-    // 打开本页只跑 `--show`（读本机状态，不 fetch 远端）；点「立即同步」才跑 `--merge`。
+    // 读数全部由 host 的 `ascend-kb-sync-*` 与 `ascend-plugins-*` 端点给：脚本产出，面板不读文件、不碰 git。
+    // 打开本页只跑 `--show` / `--status`（读本机状态，不 fetch 远端）；点「立即同步」才跑 `--merge`，
+    // 点「安装/更新 DSH 插件」才跑 `--apply`。
     // 失败按原因给一句中文（无远端 / 超时 / 非检出 / 工作区不干净……），内部错误码不上屏。
     const KB_SETTINGS_PATH = '.local/settings.json'
     const KB_REASON = {
@@ -453,9 +476,9 @@ return {
         text += '（' + inner.join('，') + '）'
       }
       text += '。知识立即生效；流程文件下次会话生效。'
-      // 面板代码也是这份检出的一部分：同步带进来时，正在运行的旧面板要重启 DSH 才换。
-      // 从插件页装的那一份不是仓库副本，重启不会换版本，要先重装。
-      if (r.surface && Number(r.surface.panel) > 0) text += '面板代码也更新了：重启 DSH 后生效；从插件页装的要先重装再重启。'
+      // 面板代码也是这份检出的一部分：界面改动刷新页面就能加载，宿主半有没有改静态分不出，
+      // 所以按实际情况提示；从插件页装的那一份不是仓库副本，要先重装。
+      if (r.surface && Number(r.surface.panel) > 0) text += '面板代码也会更新：刷新页面加载界面改动，宿主半有改动需重启 DSH；从插件页装的要先重装。'
       // 合并前归档掉的本机文件：回执里说清数量与目录，读者知道去哪找。
       if (Array.isArray(r.rescued) && r.rescued.length) {
         text += '已归档 ' + r.rescued.length + ' 个本地未入库信号到 ' + r.archive_dir + '。'
@@ -540,6 +563,13 @@ return {
       const [flash, setFlash] = React.useState(null)
       const [identityEdit, setIdentityEdit] = React.useState(false)
       const [identityPick, setIdentityPick] = React.useState('')
+      // DSH 插件块：状态由 host 的 ascend-plugins-status 给，安装/更新走 ascend-plugins-apply。
+      const [plugins, setPlugins] = React.useState(null)
+      const [pluginsLoading, setPluginsLoading] = React.useState(true)
+      const [pluginsError, setPluginsError] = React.useState(null)
+      const [pluginsBusy, setPluginsBusy] = React.useState('')
+      const [pluginsFlash, setPluginsFlash] = React.useState(null)
+      const [pluginsOpen, setPluginsOpen] = React.useState(false)
 
       // 重读请求的序号：只有最后发出的那一条能结束加载中。两条重读叠在一起（换会话时上一条
       // 还没回）时，先回来的那条不能提前放开锁，也不能把旧读数写回页面。
@@ -650,12 +680,112 @@ return {
       const identityIssue = sameRepoMismatch || identityUnresolved
       const syncRemoteForIdentity = (data && data.remote) || (draft && draft.remote) || ''
 
+      const pluginsSeq = React.useState(() => ({ n: 0 }))[0]
+      const loadPlugins = React.useCallback(() => {
+        const id = ++pluginsSeq.n
+        setPluginsLoading(true)
+        return host.call('ascend-plugins-status', { sessionId })
+          .then((r) => {
+            if (id !== pluginsSeq.n) return null
+            setPluginsLoading(false)
+            if (!r || r.ok !== true || typeof r.state !== 'string') {
+              if (r && r.ok !== true) setPluginsError(String(r.message || r.error || '插件状态端点返回失败'))
+              else setPluginsError(null)
+              setPlugins(null)
+              return null
+            }
+            setPluginsError(null)
+            setPlugins(r)
+            return r
+          })
+          .catch((e) => {
+            if (id !== pluginsSeq.n) return null
+            setPluginsLoading(false)
+            setPluginsError(String((e && e.message) || e))
+            return null
+          })
+      }, [sessionId, pluginsSeq])
+      React.useEffect(() => { loadPlugins() }, [loadPlugins])
+
+      function doApplyPlugins() {
+        if (pluginsBusy || locked) return
+        setPluginsBusy('apply')
+        setPluginsFlash(null)
+        host.call('ascend-plugins-apply', { sessionId })
+          .then((r) => {
+            setPluginsBusy('')
+            if (!r || r.ok !== true) {
+              const why = String((r && (r.message || r.error)) || '插件安装端点返回失败')
+              setPluginsFlash({ kind: 'err', text: '安装/更新失败：' + why + '。',
+                hint: '也可以在终端执行 python3 scripts/install.py --no-update --no-doctor',
+                cmd: 'python3 scripts/install.py --no-update --no-doctor' })
+              return
+            }
+            if (typeof r.state !== 'string') {
+              setPluginsFlash({ kind: 'err', text: '插件安装端点返回了不认识的格式。' })
+              return
+            }
+            if (r.status && typeof r.status === 'object') {
+              setPlugins(r.status); setPluginsError(null); setPluginsLoading(false)
+            } else {
+              loadPlugins()
+            }
+            if (r.state === 'no-node' || r.state === 'no-dsh' || r.state === 'status-failed' || r.state === 'no-channel') {
+              setPluginsFlash({ kind: 'warn', text: (r.message || r.reason || '这台机器暂时不能安装 DSH 插件') + '。',
+                hint: '也可以在终端执行 python3 scripts/install.py --no-update --no-doctor',
+                cmd: r.state === 'no-channel' ? 'python3 scripts/install.py --no-update --no-doctor' : '' })
+              return
+            }
+            if (r.state === 'noop') {
+              setPluginsFlash({ kind: 'ok', text: r.message || 'DSH 插件已是最新。' })
+              return
+            }
+            if (r.state === 'partial') {
+              setPluginsOpen(true)
+              const detail = (Array.isArray(r.actions) ? r.actions : [])
+                .filter(a => a && !a.ok && a.output_tail)
+                .map(a => String(a.name) + '：' + String(a.output_tail).split('\n').slice(-3).join(' / '))
+                .join('\n')
+              setPluginsFlash({ kind: 'err', text: (r.message || '部分插件没装成功') + '。', detail: detail,
+                hint: '也可以在终端执行 python3 scripts/install.py --no-update --no-doctor',
+                cmd: 'python3 scripts/install.py --no-update --no-doctor' })
+              return
+            }
+            const restart = r.restart && typeof r.restart === 'object' ? r.restart : {}
+            const need = Array.isArray(restart.need_restart) ? restart.need_restart : []
+            const msg = restart.message
+              ? ((r.message ? String(r.message) + ' ' : '') + String(restart.message))
+              : String(r.message || '插件已更新。')
+            const deferredCount = Array.isArray(r.deferred) ? r.deferred.length : 0
+            setPluginsFlash({ kind: (need.length || deferredCount) ? 'warn' : 'ok', text: msg })
+          })
+          .catch((e) => {
+            setPluginsBusy('')
+            setPluginsFlash({ kind: 'err', text: '安装/更新失败：调用不到插件端点。',
+              detail: String((e && e.message) || e) })
+          })
+      }
+
       function doMerge() {
         if (busy) return
         setBusy('merge')
         setFlash(null)
         host.call('ascend-kb-sync-merge', { sessionId })
-          .then((r) => { setBusy(''); setFlash(kbMergeFlash(r)); load(true, { force: true }) })
+          .then((r) => {
+            setBusy('')
+            const baseFlash = kbMergeFlash(r)
+            setFlash(baseFlash)
+            load(true, { force: true })
+            loadPlugins().then((pluginStatus) => {
+              const pending = pluginStatus && pluginStatus.state === 'ok'
+                ? Number(pluginStatus.pending_count || 0) : 0
+              if (pending > 0 && r && r.ok === true && r.merged === true) {
+                setFlash(Object.assign({}, baseFlash, {
+                  text: String(baseFlash.text || '') + '有 ' + pending + ' 个 DSH 插件待更新，见下方插件块。',
+                }))
+              }
+            })
+          })
           .catch((e) => {
             setBusy('')
             setFlash({ kind: 'err', text: '同步失败：调用不到同步端点。', detail: String((e && e.message) || e) })
@@ -900,7 +1030,7 @@ return {
               ? '本次合并会带进：' + incoming.join('、') + '。'
               : '本次合并会把 knowledge/、references/ 与 skills/ 一起更新。')
             + (knowledgeish ? '知识立即生效，流程文件下次会话生效。' : '')
-            + (panelIncoming ? '面板代码也会更新：重启 DSH 后生效；从插件页装的要先重装。' : '')
+            + (panelIncoming ? '面板代码也会更新：刷新页面加载界面改动，宿主半有改动需重启 DSH；从插件页装的要先重装。' : '')
             + collisionNote,
         }
       } else {
@@ -1054,6 +1184,57 @@ return {
           }, checkChoices.map(n => React.createElement('option', { key: 'm-' + n, value: String(n) }, n + ' 分钟')))),
       )
 
+      const pluginsOk = !!(plugins && plugins.state === 'ok')
+      const pluginPendingCount = pluginsOk ? Number(plugins.pending_count || 0) : 0
+      const pluginCanApply = pluginsOk && plugins.can_apply === true && !locked && !pluginsBusy && !pluginsLoading
+      let pluginsSummary = ''
+      if (pluginsLoading) pluginsSummary = '正在检查插件状态…'
+      else if (pluginsError) pluginsSummary = '插件状态查询失败：' + pluginsError
+      else if (!plugins) pluginsSummary = '插件状态尚未检查'
+      else if (plugins.state === 'no-node') pluginsSummary = '无法检查：' + (plugins.reason || '本机没有 Node')
+      else if (plugins.state === 'no-dsh') pluginsSummary = '无法检查：' + (plugins.reason || '找不到 DSH profile')
+      else if (plugins.state === 'status-failed') pluginsSummary = '无法检查：' + (plugins.reason || '现状快检失败')
+      else if (plugins.state === 'ok') pluginsSummary = plugins.summary || '已检查'
+      else pluginsSummary = plugins.reason || '插件状态未就绪'
+      const pluginsCard = React.createElement('div', { className: 'sleu-kb-plugins', 'aria-label': 'DSH 插件' },
+        React.createElement('div', { className: 'sleu-kb-plugins-head' },
+          React.createElement('div', { className: 'sleu-kb-plugins-t' }, 'DSH 插件'),
+          React.createElement('div', { className: 'sleu-kb-plugins-sum' }, pluginsSummary)),
+        React.createElement('div', { className: 'sleu-kb-plugins-row' },
+          pluginsOk && pluginPendingCount > 0 && pluginCanApply
+            ? React.createElement('button', { type: 'button', style: KB_BTN_PRIMARY,
+                disabled: !pluginCanApply, onClick: doApplyPlugins },
+              pluginsBusy === 'apply' ? '安装中' : '安装/更新 DSH 插件')
+            : React.createElement('button', { type: 'button', style: KB_BTN,
+                disabled: locked || pluginsLoading || !!pluginsBusy,
+                onClick: () => { setPluginsFlash(null); loadPlugins() } },
+              pluginsBusy === 'apply' ? '处理中' : (pluginsLoading ? '检查中' : '重新检查')),
+          pluginsOk && Array.isArray(plugins.packages) && plugins.packages.length
+            ? React.createElement('button', { type: 'button', className: 'sleu-kb-plugins-fold',
+                'aria-expanded': pluginsOpen ? 'true' : 'false', onClick: () => setPluginsOpen(!pluginsOpen) },
+              (pluginsOpen ? '▾ ' : '▸ ') + '七个包明细')
+            : null),
+        pluginsOk && pluginPendingCount > 0 && !plugins.can_apply
+          ? React.createElement('div', { className: 'sleu-kb-plugins-msg is-warn' },
+            (plugins.apply_block_reason ? plugins.apply_block_reason + '；' : '')
+            + '当前不能直接安装：在终端执行 python3 scripts/install.py --no-update --no-doctor，或在 DSH 会话里调用 /preload-panel。')
+          : null,
+        pluginsOk && pluginsOpen && Array.isArray(plugins.packages)
+          ? React.createElement('ul', { className: 'sleu-kb-plugins-list' },
+            plugins.packages.map(p => React.createElement('li', { key: 'pkg-' + p.name }, p.text || p.name)))
+          : null,
+        pluginsOk && plugins.restart_pending && plugins.restart_pending.active
+          ? React.createElement('div', { className: 'sleu-kb-plugins-pending' },
+            plugins.restart_pending.message || '已安装或更新插件，需完全退出并重开 DSH Desktop 生效。')
+          : null,
+        pluginsFlash
+          ? React.createElement('div', { className: 'sleu-kb-plugins-msg is-' + (pluginsFlash.kind === 'err' ? 'err' : (pluginsFlash.kind === 'warn' ? 'warn' : 'ok')) },
+            pluginsFlash.text,
+            pluginsFlash.hint ? React.createElement('div', null, pluginsFlash.hint) : null,
+            pluginsFlash.cmd ? React.createElement('code', { className: 'sleu-kb-cmd' }, pluginsFlash.cmd) : null,
+            pluginsFlash.detail ? React.createElement('div', null, pluginsFlash.detail) : null)
+          : null)
+
       // 页脚常驻的归属仓一行：读事实；「修改」在同排展开远端下拉，写入走新端点。
       // 与同步源不一致时这行用警示色，但不再复制一条带按钮的提示（同源分歧的提示只留一条）。
       let identityText = readFailed ? '归属仓：读不到（这次读取失败）' : '归属仓：读不到'
@@ -1140,6 +1321,7 @@ return {
         statusNode,
         sourceCard,
         switches,
+        pluginsCard,
         identityRow,
         React.createElement('div', { className: 'sleu-kb-foot' },
           React.createElement('span', null, '配置'),
