@@ -54,7 +54,7 @@ cd ascend-sleuth
 python3 scripts/install.py
 ```
 
-`scripts/install.py` 做四件事：有需要时先 `git pull --ff-only`（工作区有改动就只提示、不拉），跑 `scripts/enable_agent_skills.py` 建链接并复核，跑 `scripts/doctor.py` 体检，最后打印下一步。它不装任何 Python 包：缺依赖时把体检给出的修复命令打出来，装不装由你决定。重跑同一条命令就是更新。
+`scripts/install.py` 做五件事：有需要时先 `git pull --ff-only`（工作区有改动就只提示、不拉），跑 `scripts/enable_agent_skills.py` 建链接并复核，检测到 DSH Desktop 时自动装好七个默认插件（按现状快检补缺、换装落后快照；`--no-plugins` 跳过，检测不到或装不了时只提示），跑 `scripts/doctor.py` 体检，最后打印下一步。它不装任何 Python 包：缺依赖时把体检给出的修复命令打出来，装不装由你决定。重跑同一条命令就是更新，也会顺带更新已装的 DSH 插件。
 
 skills 是项目级的，不是全局安装：安装器只在检出目录里建链接，agent 只有在这个目录里开的会话才看得到它们。装完要把 agent 切到这个目录：命令行型先 `cd` 进去再启动，编辑器型与 DSH Desktop 把这个文件夹作为工程打开。在会话里调用 `/<name>`。安装器收尾会打印这个目录的绝对路径，以及每家已接好的 agent 怎么打开它。
 
@@ -90,11 +90,13 @@ agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命�
 
 推荐用官方的 [DeepSeek Harness Desktop](https://www.deepseek.com/harness/)：诊断、知识库与演进状态在同一界面，日常操作都在这里完成。
 
-在 DSH 会话里调用 `/preload-panel`，面板插件随之装入，重启 DSH 生效。装好后界面多了三处：
+安装器检测到 DSH Desktop 且能定位当前 profile 时会自动装好七个默认插件。profile 是 DSH 存放插件与设置的目录。七个默认插件是面板包、诊断状态条、诊断画布、实验台、自动收尾、vllm-kb 接入与 Async Trace。装完或更新后完全退出并重开 DSH Desktop 才加载。装好后界面多了三处：
 
 - 会话里的「诊断」tab：当前会话的轨迹、证据与沉淀状态。
 - 左侧栏「Ascend Sleuth」整页：知识库、指标、自演进。
 - 输入框上方的诊断状态条（copilot 插件）：本会话的诊断进度、在等什么与下一步动作。
+
+自动安装这一步跳过时（DSH 还没建 profile、本机没有 Node，或找不到命令行与运行中实例的地址），安装器的「下一步」会给出原因与补救。在 DSH 会话里调用 `/preload-panel` 可按现状检查并补装；面板 tab 不出现时也用它排障。
 
 ### 在其他项目中试用
 

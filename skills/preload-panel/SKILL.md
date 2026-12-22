@@ -1,14 +1,14 @@
 ---
 name: preload-panel
 description: >
-  在 DSH 里首次装载 ascend-sleuth 面板包，或「装了但 tab 不出现」时用：
-  跑一条只读快检，按它报的选路装包、验证、排障。日常同步代码后不用调；agent 直接 read 本文件、不走 skill 工具。
+  在 DSH 里手动装载 ascend-sleuth 面板包（安装器自动装被跳过或需要重装时），或「装了但 tab 不出现」时用：
+  跑一条只读快检，按它报的选路装包、验证、排障。安装器自动装与日常同步代码后都不用调；agent 直接 read 本文件、不走 skill 工具。
 disable-model-invocation: true
 ---
 
 # Preload Panel
 
-> **本地执行说明**：本 skill 标记 `disable-model-invocation`（只在首次装载或排障时用，日常会话不为它付常驻面）——skill 工具加载会报 "not available for model invocation"，这是预期。用户明确要求装面板或问「tab 怎么不出现」时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/preload-panel` 直接触发。
+> **本地执行说明**：本 skill 标记 `disable-model-invocation`，只在手动装载或排障时用，日常会话不为它付常驻面。skill 工具加载会报 "not available for model invocation"，这是预期。`scripts/install.py` 在检测到 DSH Desktop 时会自动按路由三（自带命令行）或路由四（运行中实例接口）装七个默认包。只有安装器跳过、要手动重装或排障时才需要读本文件。用户明确要求装面板或问「tab 怎么不出现」时，agent 直接 `read` 本文件按流程走即可；或用户输入 `/preload-panel` 直接触发。
 
 DSH 会话中加载可视化面板、诊断状态条、诊断画布与实验台。常驻包把界面分成五处：会话里一个「诊断」tab
 （`conversation.view`，读这一单）；全库读数在整页「Ascend Sleuth」（`main` 的 keyed 条目 +

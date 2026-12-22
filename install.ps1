@@ -3,7 +3,7 @@
   ascend-sleuth 安装壳：把仓拿到手，然后转调仓内 scripts/install.py。
 
 .DESCRIPTION
-  真正的安装逻辑（使能 skills、体检、更新）都在 scripts/install.py 里，这里不重复。
+  真正的安装逻辑（使能 skills、装 DSH 插件、体检、更新）都在 scripts/install.py 里，这里不重复。
   默认装到 $HOME\ascend-sleuth（不带点，资源管理器里看得见）。目录已经是检出时不重新 clone，直接跑安装（等于更新）；
   目录存在但不是检出时报错退出，不动里面任何东西。
 
@@ -20,7 +20,8 @@ param(
     [string]$Repo = $(if ($env:SLEUTH_INSTALL_REPO) { $env:SLEUTH_INSTALL_REPO } else { 'https://github.com/pillumina/ascend-sleuth.git' }),
     [string]$Ref = $(if ($env:SLEUTH_INSTALL_REF) { $env:SLEUTH_INSTALL_REF } else { '' }),
     [switch]$NoUpdate,
-    [switch]$NoDoctor
+    [switch]$NoDoctor,
+    [switch]$NoPlugins
 )
 
 $ErrorActionPreference = 'Stop'
@@ -75,6 +76,7 @@ if (-not $pyExe) {
 $rest = @()
 if ($NoUpdate) { $rest += '--no-update' }
 if ($NoDoctor) { $rest += '--no-doctor' }
+if ($NoPlugins) { $rest += '--no-plugins' }
 
 & $pyExe @pyPre $installPy @rest
 exit $LASTEXITCODE
