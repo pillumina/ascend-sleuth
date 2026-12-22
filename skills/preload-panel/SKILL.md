@@ -350,6 +350,11 @@ node scripts/verify_panel_desktop.js --profile <profile>
 换装后要重启。link 安装下它比的是同一份磁盘版本，判不出 host 半新旧；结论按安装方式给。
 `--all` 决定处理哪几个包；不加时只处理面板包。
 
+**知识库页的一键更新**：Ascend Sleuth 整页 → 知识库页的「DSH 插件」块调 `scripts/plugins_sync.py`
+（与安装器同一份判定），显示七个包的汇总状态与逐包明细；有新增或落后包时给「安装/更新 DSH 插件」按钮。
+它按现有证据区分需完全退出并重开 DSH、刷新页面即可、判不出三档，并只在明确需要重启时保留待重启标记。
+旧面板包要先按下面的人工步骤更新一次，才有这个块。
+
 **开发者改面板源码**：先 bump `dsh-plugins/dsh-sleuth-panels/package.json` 的 version，再跑
 `node scripts/build_panel_bundle.js` 重建产物（版本号在构建时注入 `lib/client.js` 的
 `PANEL_VERSION`），同一提交提交。不 bump 时，快照安装不会替换老版本。

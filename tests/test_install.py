@@ -316,117 +316,112 @@ class DescribePluginStatusTest(unittest.TestCase):
 
 
 class RunPluginStepTest(unittest.TestCase):
-    """跳过与失败的分界：没条件装不算失败，尝试了却失败或复核不过才算发现。"""
+    """install.py 对共享结果的呈现：跳过与失败的分界、下一步怎么写。"""
 
-    def _report(self, package, cli_command=None, web=None):
-        return {
-            "profile": "web",
-            "cli": {"command": cli_command, "prefixArgs": []},
-            "webTarget": web,
-            "packages": [package],
+    def _status(self, packages=None, **over):
+        base = {"state": "ok", "packages": packages or [], "profile": "web",
+                "summary": "已装 7/7，全部最新",
+                "restart_pending": {"active": False, "packages": [], "message": ""}}
+        base.update(over)
+        return base
+
+    def _result(self, state, **over):
+        base = {
+            "state": state, "message": "", "reason": "", "detail": "", "profile": "web", "channel": "cli",
+            "actions": [], "failed": [], "deferred": [], "blocked": [], "verify_failed": [],
+            "verify_error": "", "restart": {"need_restart": [], "refresh_only": [], "unknown": [], "message": ""},
+            "status": self._status(),
         }
+        base.update(over)
+        return base
 
-    def _missing(self, name="dsh-sleuth-panels"):
-        return {
-            "name": name, "error": None, "dependency": None, "override": None,
-            "bundle": False, "generation": None, "kind": "未登记", "installedVersion": None,
-            "repo": {"name": name, "dir": f"/repo/{name}", "version": "1.0.0", "missing": []},
-        }
-
-    def _installed_link(self, name="dsh-sleuth-panels"):
-        return {
-            "name": name, "error": None, "dependency": "link:" + str(install.REPO_DIR),
-            "override": None, "bundle": True, "generation": None, "kind": "link",
-            "installedVersion": None,
-            "repo": {"name": name, "dir": f"/repo/{name}", "version": "1.0.0", "missing": []},
-        }
-
-    def _run(self, node="/usr/bin/node", **patches):
+    def _run(self, result, node="/usr/bin/node", no_plugins=False):
         import contextlib
         import io
         buf = io.StringIO()
-        with contextlib.redirect_stdout(buf), mock.patch("shutil.which", return_value=node):
-            patcher = mock.patch.multiple(install, **patches) if patches else contextlib.nullcontext()
-            with patcher:
-                outcome = install.run_plugin_step(False)
-        return outcome, buf.getvalue()
+        patcher = mock.patch.object(install, "apply_plugins", return_value=result) if not no_plugins else contextlib.nullcontext()
+        with contextlib.redirect_stdout(buf), mock.patch("shutil.which", return_value=node), patcher as applied:
+            outcome = install.run_plugin_step(no_plugins)
+        return outcome, buf.getvalue(), applied
 
     def test_no_plugins_flag_skips_quietly(self):
-        import contextlib
-        import io
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            outcome = install.run_plugin_step(True)
+        outcome, text, applied = self._run(None, no_plugins=True)
         self.assertEqual([], outcome["findings"])
         self.assertEqual([], outcome["next_steps"])
-        self.assertIn("--no-plugins", buf.getvalue())
+        self.assertIn("--no-plugins", text)
+        self.assertIsNone(applied)
 
-    def test_missing_node_is_a_skip_not_a_finding(self):
-        outcome, text = self._run(node=None)
+    def test_no_node_is_a_skip_not_a_finding(self):
+        result = self._result("no-node", message="本机没有 Node（插件检查脚本要用它）")
+        outcome, text, _ = self._run(result, node=None)
         self.assertEqual([], outcome["findings"])
         self.assertTrue(any("Node" in line for line in outcome["next_steps"]))
         self.assertIn("没有 Node", text)
 
     def test_undetectable_dsh_is_a_skip_not_a_finding(self):
-        outcome, _ = self._run(**{
-            "read_plugin_status": mock.Mock(return_value=(2, None, "定不到当前 profile")),
-        })
+        result = self._result("no-dsh", reason="定不到当前 profile",
+                              detail="定不到当前 profile（/x/profiles 下有：a、b）")
+        outcome, text, _ = self._run(result)
         self.assertEqual([], outcome["findings"])
         joined = "\n".join(outcome["next_steps"])
         self.assertIn("profile", joined)
         self.assertIn("/preload-panel", joined)
+        self.assertIn("定不到当前 profile", text)
 
     def test_no_channel_is_a_skip_with_remedy(self):
-        report = self._report(self._missing())
-        outcome, _ = self._run(**{
-            "read_plugin_status": mock.Mock(return_value=(0, report, "")),
-        })
-        self.assertEqual([], outcome["findings"])
+        pkg = {"name": "dsh-sleuth-panels", "state": "install", "text": "dsh-sleuth-panels：未装", "kind": "未登记"}
+        result = self._result("no-channel", message="找不到 DSH 命令行，也没有运行中实例的地址与 token",
+                              status=self._status([pkg]))
+        outcome, _, _ = self._run(result)
         joined = "\n".join(outcome["next_steps"])
+        self.assertEqual([], outcome["findings"])
         self.assertIn("/preload-panel", joined)
         self.assertIn("插件", joined)
 
-    def test_successful_cli_install_rechecks_and_asks_for_restart(self):
-        before = self._report(self._missing(), cli_command="/opt/dsh")
-        after = self._report(self._installed_link(), cli_command="/opt/dsh")
-        runner = mock.Mock(return_value=(0, "added"))
-        outcome, text = self._run(**{
-            "read_plugin_status": mock.Mock(side_effect=[(0, before, ""), (0, after, "")]),
-            "execute_plugin_task": runner,
-        })
+    def test_done_prints_actions_recheck_and_next_step(self):
+        pkg = {"name": "dsh-sleuth-panels", "state": "keep", "kind": "link",
+               "text": "dsh-sleuth-panels：link 安装（指向本仓，仓库 1.0.0）"}
+        action = {"name": "dsh-sleuth-panels", "action": "install", "route": "cli", "ok": True,
+                  "exit_code": 0, "restart": "unknown", "restart_reason": "没有可用的探活地址，无法确认新插件是否已加载",
+                  "output_tail": "added"}
+        result = self._result(
+            "done", message="已完成；刷新页面看是否生效，没变再完全退出并重开 DSH Desktop。",
+            actions=[action], status=self._status([pkg]),
+            restart={"need_restart": [], "refresh_only": [], "unknown": ["dsh-sleuth-panels"],
+                     "message": "刷新页面看是否生效，没变再完全退出并重开 DSH Desktop：dsh-sleuth-panels"},
+        )
+        outcome, text, _ = self._run(result)
         self.assertEqual([], outcome["findings"])
-        self.assertEqual(1, runner.call_count)
-        task = runner.call_args[0][0]
-        self.assertEqual(install.CHANNEL_CLI, task["route"])
-        self.assertEqual("add", task["args"][-2])
-        self.assertTrue(any("重启 DSH" in line for line in outcome["next_steps"]))
+        self.assertTrue(any("DSH Desktop" in line for line in outcome["next_steps"]))
         self.assertIn("装完复核", text)
+        self.assertIn("安装通道", text)
+        self.assertIn("dsh-sleuth-panels：cli 通道安装 / 更新", text)
 
     def test_failed_install_is_a_finding(self):
-        before = self._report(self._missing(), cli_command="/opt/dsh")
-        runner = mock.Mock(return_value=(1, "pnpm 拉取失败"))
-        outcome, _ = self._run(**{
-            "read_plugin_status": mock.Mock(side_effect=[(0, before, ""), (0, before, "")]),
-            "execute_plugin_task": runner,
-        })
+        result = self._result("partial", message="部分插件没装成功：dsh-sleuth-panels",
+                              failed=["dsh-sleuth-panels"])
+        outcome, _, _ = self._run(result)
         self.assertTrue(any("安装失败" in line for line in outcome["findings"]))
         self.assertTrue(any("dsh-sleuth-panels" in line for line in outcome["findings"]))
 
-    def test_stale_snapshot_with_cli_only_is_deferred_not_failed(self):
-        stale = {
-            "name": "dsh-sleuth-panels", "error": None, "dependency": "0.9.0", "override": None,
-            "bundle": True, "generation": "0.9.0", "kind": "快照", "installedVersion": "0.9.0",
-            "repo": {"name": "dsh-sleuth-panels", "dir": "/repo/dsh-sleuth-panels", "version": "1.0.0", "missing": []},
-        }
-        report = self._report(stale, cli_command="/opt/dsh")
-        runner = mock.Mock()
-        outcome, _ = self._run(**{
-            "read_plugin_status": mock.Mock(return_value=(0, report, "")),
-            "execute_plugin_task": runner,
-        })
+    def test_verify_failed_is_a_finding(self):
+        result = self._result("partial", message="部分插件没装成功：dsh-sleuth-panels",
+                              verify_failed=["dsh-sleuth-panels"])
+        outcome, _, _ = self._run(result)
+        self.assertTrue(any("复核未通过" in line for line in outcome["findings"]))
+
+    def test_deferred_snapshot_is_a_hint_not_failure(self):
+        result = self._result("done", deferred=[{"name": "dsh-sleuth-panels", "reason": "版本落后"}], actions=[])
+        outcome, _, _ = self._run(result)
         self.assertEqual([], outcome["findings"])
-        self.assertEqual(0, runner.call_count)
         self.assertTrue(any("运行中的 DSH" in line for line in outcome["next_steps"]))
+
+    def test_noop_with_link_packages_mentions_refresh_and_restart_condition(self):
+        pkg = {"name": "dsh-sleuth-panels", "state": "keep", "kind": "link", "text": "..."}
+        result = self._result("noop", message="DSH 插件已是最新，无需安装或更新", status=self._status([pkg]))
+        outcome, _, _ = self._run(result)
+        self.assertEqual([], outcome["findings"])
+        self.assertTrue(any("link 安装" in line and "DSH Desktop" in line for line in outcome["next_steps"]))
 
 
 class SummarizePluginFindingsTest(unittest.TestCase):
