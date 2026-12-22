@@ -4636,7 +4636,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     }
     expect('能从 ev-panel host 源文件抽出 resolveCwd / resolvePython / runScript',
       !!grabEv('resolveCwd') && !!grabEv('resolvePython') && !!grabEv('runScript'))
-    const evFnSrc = [grabEv('sessionCwds'), grabEv('looksLikeBoardRoot'), grabEv('resolveCwd'), 'let pythonCmd', grabEv('looksLikeSpawnFailure'), grabEv('policyNote'), grabEv('readPolicy'), grabEv('resolvePython'), grabEv('runScript')].join('\n')
+    const evFnSrc = [grabEv('sessionCwds'), grabEv('looksLikeBoardRoot'), grabEv('resolveCwd'), 'let pythonCmd', grabEv('looksLikeSpawnFailure'), grabEv('policyNote'), grabEv('readPolicy'), grabEv('resolvePython'), grabEv('scriptEnv'), grabEv('runScript')].join('\n')
     const buildEv = async (shell, sessions, sandboxPolicySvc, fsSvc) => {
       const factory = new Function('shell', 'sessions', 'sandboxPolicySvc', 'fsSvc',
         'return (async () => {\n' + evFnSrc + '\nreturn { runScript }\n})()')

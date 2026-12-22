@@ -131,6 +131,80 @@ function dshHomeCandidates() {
   return unique(list)
 }
 
+// 桌面版 0.3.x 启动时把 profile 目录作为参数传给 Electron（如 /Users/x/.dsh/profiles/desktop）。
+// 这是比旧 harness.log 更新、更准的「当前 profile 在哪」证据：老版本留下的
+// <userData>/dsh-desktop/harness/profiles 可能还在磁盘上，单按目录存在会认错。
+let runningProfileCache
+let runningProfileComputed = false
+
+function profileDirFromToken(token) {
+  const raw = String(token || '').replace(/^['"]|['"]$/g, '')
+  const match = /^(.*)[\\/]profiles[\\/]([^\\/]+)[\\/]?$/.exec(raw)
+  if (match === null) return null
+  const profile = match[2]
+  if (!isValidProfileName(profile)) return null
+  const home = path.resolve(match[1])
+  if (!isDirectory(path.join(home, 'profiles', profile))) return null
+  return { home, profile }
+}
+
+function profileFromCommandLine(text) {
+  const s = String(text || '')
+  const patterns = [
+    /(?:^|\s)(\/[^\s]*\/profiles\/[^\s/]+)(?=\s|$)/g,
+    /(?:^|\s)"?([A-Za-z]:\\[^\s"]*\\profiles\\[^\s"\\]+)"?(?=\s|$)/g,
+  ]
+  for (const pattern of patterns) {
+    let match
+    while ((match = pattern.exec(s)) !== null) {
+      const found = profileDirFromToken(match[1])
+      if (found !== null) return found
+    }
+  }
+  return null
+}
+
+function detectRunningProfileDir() {
+  if (runningProfileComputed) return runningProfileCache
+  runningProfileComputed = true
+  let found = null
+  try {
+    if (process.platform === 'win32') {
+      const probe = spawnSync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*profiles*') } | Select-Object -First 5 -ExpandProperty CommandLine",
+      ], { encoding: 'utf8', timeout: WINDOWS_PROBE_TIMEOUT_MS, windowsHide: true })
+      for (const line of String(probe.stdout || '').split(/\r?\n/)) {
+        found = profileFromCommandLine(line)
+        if (found !== null) break
+      }
+    } else {
+      const probe = spawnSync('ps', ['-axo', 'command='], { encoding: 'utf8', timeout: 5000 })
+      const lines = String(probe.stdout || '').split(/\r?\n/)
+      const preferred = lines.filter((line) => /dsh-desktop-host|DeepSeek Harness\.app|dsh-desktop/i.test(line))
+      for (const line of preferred.concat(lines)) {
+        found = profileFromCommandLine(line)
+        if (found !== null) break
+      }
+    }
+  } catch (e) {
+    found = null
+  }
+  runningProfileCache = found
+  return found
+}
+
+function latestProfileMtime(home) {
+  let latest = -1
+  for (const name of listProfiles(home)) {
+    try {
+      const t = fs.statSync(path.join(home, 'profiles', name, 'package.json')).mtimeMs
+      if (t > latest) latest = t
+    } catch (e) { /* 没有 package.json 的目录不计 */ }
+  }
+  return latest
+}
+
 function resolveDshHome(explicit) {
   const tried = []
   if (explicit) {
@@ -139,12 +213,34 @@ function resolveDshHome(explicit) {
     if (isDirectory(path.join(home, 'profiles'))) return { home, source: '命令行', tried }
     return { home: null, source: null, tried }
   }
-  for (const home of dshHomeCandidates()) {
-    const source = home === process.env.DSH_HOME ? 'DSH_HOME' : '默认位置'
+  const envHome = process.env.DSH_HOME ? path.resolve(process.env.DSH_HOME) : null
+  const existing = []
+  for (const rawHome of dshHomeCandidates()) {
+    const home = path.resolve(rawHome)
     tried.push(home)
-    if (isDirectory(path.join(home, 'profiles'))) return { home, source, tried }
+    if (!isDirectory(path.join(home, 'profiles'))) continue
+    if (existing.some((entry) => entry.home === home)) continue
+    existing.push({ home, source: envHome !== null && home === envHome ? 'DSH_HOME' : '默认位置' })
   }
-  return { home: null, source: null, tried }
+  if (envHome !== null) {
+    const fromEnv = existing.find((entry) => entry.source === 'DSH_HOME')
+    if (fromEnv !== undefined) return { home: fromEnv.home, source: 'DSH_HOME', tried }
+  }
+  const running = detectRunningProfileDir()
+  if (running !== null && isDirectory(path.join(running.home, 'profiles'))) {
+    if (!tried.includes(running.home)) tried.push(running.home)
+    return { home: running.home, source: '运行中的 DSH 进程', tried }
+  }
+  if (existing.length === 0) return { home: null, source: null, tried }
+  if (existing.length === 1) return { home: existing[0].home, source: existing[0].source, tried }
+  // 多个旧目录同时存在且没有运行中的进程：取 profile 的 package.json 最近改过的那一份。
+  let best = existing[0]
+  let bestTime = -1
+  for (const entry of existing) {
+    const time = latestProfileMtime(entry.home)
+    if (time > bestTime) { bestTime = time; best = entry }
+  }
+  return { home: best.home, source: '最近使用的 profile', tried }
 }
 
 // ── 当前 profile ─────────────────────────────────────────────────────────────
@@ -218,20 +314,25 @@ function isValidProfileName(name) {
 }
 
 function resolveActiveProfile(home, explicit) {
-  if (explicit) return { profile: explicit, source: '命令行', candidates: listProfiles(home) }
+  const candidates = listProfiles(home)
+  if (explicit) return { profile: explicit, source: '命令行', candidates }
   if (isValidProfileName(process.env.DSH_PROFILE)) {
-    return { profile: process.env.DSH_PROFILE, source: 'DSH_PROFILE', candidates: listProfiles(home) }
+    return { profile: process.env.DSH_PROFILE, source: 'DSH_PROFILE', candidates }
   }
   if (process.env.DSH_PROFILE_DIR && isValidProfileName(path.basename(process.env.DSH_PROFILE_DIR))) {
-    return { profile: path.basename(process.env.DSH_PROFILE_DIR), source: 'DSH_PROFILE_DIR', candidates: listProfiles(home) }
+    return { profile: path.basename(process.env.DSH_PROFILE_DIR), source: 'DSH_PROFILE_DIR', candidates }
   }
-  const fromLog = profileFromLog(home)
-  if (fromLog !== null) return { profile: fromLog.profile, source: fromLog.source, candidates: listProfiles(home) }
-  const candidates = listProfiles(home)
+  const running = detectRunningProfileDir()
+  if (running !== null && path.resolve(running.home) === path.resolve(home)
+    && candidates.includes(running.profile)) {
+    return { profile: running.profile, source: '运行中的 DSH 进程', candidates }
+  }
   if (candidates.length === 1) return { profile: candidates[0], source: 'profiles 目录（只有一份）', candidates }
   for (const preferred of ['desktop', 'web', 'dsh-desktop']) {
     if (candidates.includes(preferred)) return { profile: preferred, source: 'profiles 目录（按名字取）', candidates }
   }
+  const fromLog = profileFromLog(home)
+  if (fromLog !== null) return { profile: fromLog.profile, source: fromLog.source, candidates }
   return { profile: null, source: null, candidates }
 }
 
@@ -480,6 +581,9 @@ module.exports = {
   isValidProfileName,
   listProfiles,
   resolveDshCli,
+  profileDirFromToken,
+  profileFromCommandLine,
+  detectRunningProfileDir,
   cliRelativeDir,
   cliFromInstallDir,
   normalizeCliFile,

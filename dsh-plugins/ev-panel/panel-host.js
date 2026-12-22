@@ -33,6 +33,24 @@ return {
         return ''
       }
     })()
+    // 桌面版启动参数里带真实的 profile 目录（如 /Users/x/.dsh/profiles/desktop）。
+    // 子脚本拿它当 DSH_HOME/DSH_PROFILE：旧 harness.log 和旧 userData 目录都可能过期。
+    function scriptEnv() {
+      const env = { PYTHONIOENCODING: 'utf-8' }
+      try {
+        if (typeof process !== 'undefined' && Array.isArray(process.argv)) {
+          for (const arg of process.argv) {
+            const m = /^(.*)[\\/]profiles[\\/]([^\\/]+)[\\/]?$/.exec(String(arg))
+            if (m && /^[A-Za-z0-9._-]+$/.test(m[2]) && m[2] !== '.' && m[2] !== '..') {
+              env.DSH_HOME = m[1]
+              env.DSH_PROFILE = m[2]
+              break
+            }
+          }
+        }
+      } catch (e) { /* 动态沙箱里没有 process 时只传编码 */ }
+      return env
+    }
 
     function sessionCwds() {
       if (!sessions || typeof sessions.list !== 'function') return []
@@ -182,7 +200,7 @@ return {
           workdir: cwd,
           stdoutMaxBytes: 4 * 1024 * 1024, // EV 卡聚合 JSON 随库增长（实测 89KB），防截断
           // 面板按 UTF-8 读 stdout；钉住子进程编码，防脚本侧漏掉 UTF-8 输出（Windows GBK 管道）
-          env: { PYTHONIOENCODING: 'utf-8' },
+          env: scriptEnv(),
           // 只读脚本 → 跟随会话档位（与诊断面板同一规则：写死 workspace-write 会在受限令牌
           // runner 起不来子进程的机器上把看板一起堵死）
           ...(policy ? { sandboxPolicy: policy } : {}),
@@ -370,7 +388,7 @@ return {
           workdir: cwd,
           timeoutMs: timeoutMs || 20000,
           stdoutMaxBytes: 4 * 1024 * 1024,
-          env: { PYTHONIOENCODING: 'utf-8' },
+          env: scriptEnv(),
           ...(policy ? { sandboxPolicy: policy } : {}),
         }))
       } catch (e) {

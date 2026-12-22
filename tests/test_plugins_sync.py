@@ -4,6 +4,7 @@
 只测模块函数并用桩替换子进程 / 探活；不碰本机真实 DSH profile，不写真实仓库 .local。
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -322,6 +323,73 @@ class ApplyPluginsTest(unittest.TestCase):
         self.assertEqual("unknown", result["actions"][0]["restart"])
         self.assertEqual(["dsh-sleuth-panels"], result["restart"]["unknown"])
         self.assertIn("刷新页面", result["message"])
+
+
+
+class WebTargetNormalizeTest(unittest.TestCase):
+    def test_unreachable_web_target_is_dropped(self):
+        report = _report([], cli_command=None, web={"base": "http://127.0.0.1:43129"})
+        with mock.patch.object(plugins_sync, "address_reachable", return_value=False):
+            out = plugins_sync.normalize_web_target(report)
+        self.assertIsNone(out["webTarget"])
+        self.assertEqual("http://127.0.0.1:43129", out["webTargetStaleBase"])
+        self.assertIsNotNone(report["webTarget"])
+
+    def test_reachable_web_target_is_kept(self):
+        report = _report([], cli_command=None, web={"base": "http://127.0.0.1:64041"})
+        with mock.patch.object(plugins_sync, "address_reachable", return_value=True):
+            out = plugins_sync.normalize_web_target(report)
+        self.assertIsNotNone(out["webTarget"])
+        self.assertNotIn("webTargetStaleBase", out)
+
+    def test_read_plugin_status_normalizes_web_target(self):
+        report = _report([], cli_command=None, web={"base": "http://127.0.0.1:43129"})
+        proc = mock.Mock(returncode=0, stdout=json.dumps(report), stderr="")
+        with mock.patch.object(plugins_sync.subprocess, "run", return_value=proc), \
+                mock.patch.object(plugins_sync, "address_reachable", return_value=False):
+            rc, out, detail = plugins_sync.read_plugin_status("node", Path("/repo"))
+        self.assertEqual(0, rc)
+        self.assertEqual("", detail)
+        self.assertIsNone(out["webTarget"])
+        self.assertEqual("http://127.0.0.1:43129", out["webTargetStaleBase"])
+
+
+class CliEnvTest(unittest.TestCase):
+    def test_cli_task_carries_dsh_home_from_report(self):
+        report = _report([_pkg("a")], cli_command="/opt/dsh")
+        report["dshHome"] = "/Users/x/.dsh"
+        plan = plugins_sync.plan_plugins(report, Path("/repo"))
+        tasks, _, _ = plugins_sync.build_plugin_tasks(plan, report, plugins_sync.CHANNEL_CLI, "node")
+        self.assertEqual({"DSH_HOME": "/Users/x/.dsh"}, tasks[0]["env"])
+
+    def test_execute_task_merges_env_for_child(self):
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen["env"] = kwargs.get("env") or {}
+            return mock.Mock(returncode=0, stdout="ok", stderr="")
+
+        with mock.patch.object(plugins_sync.subprocess, "run", side_effect=fake_run):
+            code, text = plugins_sync.execute_plugin_task(
+                {"command": "dsh", "args": ["plugin"], "shell": False,
+                 "env": {"DSH_HOME": "/Users/x/.dsh"}},
+                Path("/repo"),
+            )
+        self.assertEqual(0, code)
+        self.assertEqual("ok", text)
+        self.assertEqual("/Users/x/.dsh", seen["env"].get("DSH_HOME"))
+        self.assertIn("PATH", seen["env"])
+
+    def test_apply_passes_dsh_home_to_cli_task(self):
+        report = _report([_pkg("dsh-sleuth-panels")], web=None)
+        report["dshHome"] = "/Users/x/.dsh"
+        after = _report([_pkg("dsh-sleuth-panels", kind="link", bundle=True,
+                             dependency="link:/repo")], web=None)
+        runner = mock.Mock(return_value=(0, "added"))
+        with mock.patch.object(plugins_sync, "read_plugin_status", side_effect=[(0, report, ""), (0, after, ""), ]):
+            plugins_sync.apply_plugins(Path("/repo"), "node", runner=runner)
+        task = runner.call_args[0][0]
+        self.assertEqual({"DSH_HOME": "/Users/x/.dsh"}, task["env"])
 
 
 if __name__ == "__main__":
