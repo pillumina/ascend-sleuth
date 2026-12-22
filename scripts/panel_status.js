@@ -29,6 +29,8 @@ const {
   resolveDshHome,
   resolveActiveProfile,
   resolveDshCli,
+  profileDirFromToken,
+  profileFromCommandLine,
   cliFromInstallDir,
   isValidProfileName,
   packageStatus,
@@ -246,6 +248,17 @@ function selftest() {
     fs.mkdirSync(path.join(stage, 'logs'), { recursive: true })
     const logFile = path.join(stage, 'logs', 'harness.log')
     fs.writeFileSync(logFile, 'dsh web: http://127.0.0.1:41001/?token=selftest-token\n', 'utf8')
+
+    const parsedDir = profileDirFromToken(path.join(dshHome, 'profiles', 'desktop'))
+    judge('进程参数：能解析 <home>/profiles/<名字> 目录',
+      parsedDir !== null && parsedDir.home === path.resolve(dshHome) && parsedDir.profile === 'desktop')
+    judge('进程参数：非法 profile 名不当 profile 目录',
+      profileDirFromToken(path.join(dshHome, 'profiles', '..')) === null)
+    const fromCmd = profileFromCommandLine(
+      '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness --expose-internals cli.js '
+      + path.join(dshHome, 'profiles', 'desktop') + ' /Applications/DeepSeek Harness.app/Contents/Resources')
+    judge('进程参数：能从启动命令行里认出真实的 DSH_HOME 与 profile',
+      fromCmd !== null && fromCmd.home === path.resolve(dshHome) && fromCmd.profile === 'desktop')
 
     const same = Object.assign({}, isolated, { DSH_HOME: dshHome, DSH_WEB_URL: 'http://127.0.0.1:41001' })
     judge('日志地址：与本会话实例一致时取到', defaultLogPath(same) === logFile)

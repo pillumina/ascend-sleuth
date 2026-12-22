@@ -198,6 +198,9 @@ def build_plugin_tasks(
                     "plugin", "--profile", str(report.get("profile")), "add", str(package_dir),
                 ],
                 "shell": needs_cmd_shell(cli["command"]),
+                # 命令行默认用 ~/.dsh 当 DSH_HOME；桌面版可能用别的 home，必须显式带上
+                # 快检查到的那个，否则会装进另一份 profile（实测踩过）。
+                "env": {"DSH_HOME": str(report["dshHome"])} if report.get("dshHome") else {},
             })
         elif action == PLUGIN_INSTALL or report.get("webTarget"):
             if action not in (PLUGIN_INSTALL, PLUGIN_SYNC, PLUGIN_ENABLE):
@@ -252,6 +255,31 @@ def render_plugin_status(report: dict, repo_dir: Path) -> list[str]:
     return [describe_package_status(status, repo_dir) for status in report.get("packages") or []]
 
 
+def address_reachable(base: str | None, timeout: float = 1.5) -> bool:
+    """日志地址是否还有服务在听：收到任何 HTTP 响应都算可达，连不上不算。"""
+    if not isinstance(base, str) or base == "":
+        return False
+    try:
+        request = urllib.request.Request(str(base).rstrip("/") + "/", method="GET")
+        with urllib.request.urlopen(request, timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+def normalize_web_target(report: dict) -> dict:
+    """丢掉已连不上的日志地址：旧日志里的 dsh web 行会让面板去连早已关闭的端口。"""
+    web = report.get("webTarget")
+    if isinstance(web, dict) and web.get("base") and not address_reachable(web.get("base")):
+        out = dict(report)
+        out["webTarget"] = None
+        out["webTargetStaleBase"] = str(web.get("base"))
+        return out
+    return report
+
+
 def read_plugin_status(node_exe: str, repo_dir: Path | None = None) -> tuple[int, dict | None, str]:
     """跑一次只读快检，返回 (退出码, 报告或 None, 失败说明)。"""
     cwd = str(repo_dir or REPO_DIR)
@@ -275,22 +303,26 @@ def read_plugin_status(node_exe: str, repo_dir: Path | None = None) -> tuple[int
         return -1, None, "快检输出不是 JSON"
     if not isinstance(report, dict):
         return -1, None, "快检输出不是对象"
-    return 0, report, ""
+    return 0, normalize_web_target(report), ""
 
 
 def execute_plugin_task(task: dict, repo_dir: Path | None = None, timeout: int = 600) -> tuple[int, str]:
     """跑一个插件任务，返回 (退出码, 合并后的输出)；起不来或超时都按失败返回，不抛。"""
     cwd = str(repo_dir or REPO_DIR)
+    env = os.environ.copy()
+    for key, value in (task.get("env") or {}).items():
+        if value is not None:
+            env[str(key)] = str(value)
     try:
         if task.get("shell"):
             line = subprocess.list2cmdline([task["command"], *task["args"]])
             proc = subprocess.run(
-                line, shell=True, cwd=cwd,
+                line, shell=True, cwd=cwd, env=env,
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
         else:
             proc = subprocess.run(
-                [task["command"], *task["args"]], cwd=cwd,
+                [task["command"], *task["args"]], cwd=cwd, env=env,
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
     except subprocess.TimeoutExpired:
