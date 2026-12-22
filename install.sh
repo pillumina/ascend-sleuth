@@ -15,13 +15,14 @@ set -eu
 
 usage() {
   cat <<'EOF'
-用法：sh install.sh [--dir <目录>] [--repo <git 地址>] [--ref <分支或标签>] [--no-update] [--no-doctor]
+用法：sh install.sh [--dir <目录>] [--repo <git 地址>] [--ref <分支或标签>] [--no-update] [--no-doctor] [--no-plugins]
 
   --dir        装到哪里，默认 ~/ascend-sleuth（也可用环境变量 SLEUTH_INSTALL_DIR）
   --repo       仓地址，默认上游（也可用 SLEUTH_INSTALL_REPO）；团队 fork 填自己的
   --ref        要检出的分支或标签，默认远端默认分支（也可用 SLEUTH_INSTALL_REF）
-  --no-update  不 git pull，只做使能与体检（转给 scripts/install.py）
+  --no-update  不 git pull，只做使能、装 DSH 插件与体检（转给 scripts/install.py）
   --no-doctor  跳过体检（转给 scripts/install.py）
+  --no-plugins 跳过 DSH 插件这一步（转给 scripts/install.py）
 EOF
 }
 
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do
     --dir) [ $# -ge 2 ] && [ -n "$2" ] || { echo "--dir 缺少取值（看 --help）" >&2; exit 2; }; DIR="$2"; shift 2 ;;
     --repo) [ $# -ge 2 ] && [ -n "$2" ] || { echo "--repo 缺少取值（看 --help）" >&2; exit 2; }; REPO_URL="$2"; shift 2 ;;
     --ref) [ $# -ge 2 ] && [ -n "$2" ] || { echo "--ref 缺少取值（看 --help）" >&2; exit 2; }; REF="$2"; shift 2 ;;
-    --no-update|--no-doctor) PASSTHROUGH="${PASSTHROUGH} $1"; shift ;;
+    --no-update|--no-doctor|--no-plugins) PASSTHROUGH="${PASSTHROUGH} $1"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "不认识的参数：${1}（看 --help）" >&2; exit 2 ;;
   esac
