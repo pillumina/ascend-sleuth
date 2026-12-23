@@ -119,8 +119,11 @@ cold_never_looked_up:
 - bf16-intermediate-precision
 - camera-fault-patterns
 - cann-hdk
+- cann-package-replaceable-components-and-install-rules
+- cann-package-split-bisect
 - cann-runtime-error-codes
 - cann-source-location
+- cann-stack-version-bisect
 - cannsim-sim-profiling
 - cluster-compare-diagnosis
 - compile-exec-fault-patterns
@@ -313,6 +316,7 @@ cold_never_looked_up:
 - vllm-eager-cudagraph-conflict
 - vllm-env-snapshot
 - vllm-infer-precision-ablation-matrix
+- vllm-infer-precision-precheck-funnel
 - vllm-infer-precision-triage
 - vllm-kb-manual-doc
 - vllm-kb-screenshot-ocr

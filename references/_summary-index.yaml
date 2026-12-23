@@ -5,7 +5,7 @@
 #   一次 grep 命中即整条；先按 applies_to 收窄，再在命中的行上按组件/工具词挑，每轮 ≤5 条。
 #   整读等于注入全库背景（索引随词条数增长），别整读。
 # applies_to.categories 缺省 = 不限定问题类别（照常加载）；有值则按本轮 category 收窄。
-# 词条数：166
+# 词条数：167
 # 不写生成日期：日期进 git 会让每次重建都改同一行，并发合并时必撞（口径同 build_index.py）。
 entries:
 - {id: a2-910b-topology, type: platform-fact, title: A2（910B）产品形态与组网, summary: 单机 8×910B，节点内 HCCS 全互联；节点间 RoCE v2（Spine+Leaf）；服务器内也可用 HCCL_INTRA_ROCE_ENABLE 走 RoCE, applies_to: {platforms: [A2-910B], categories: [interrupt, performance]}}
@@ -71,6 +71,7 @@ entries:
 - {id: autofuse-fusion-enable-and-diagnostics, type: tool, title: AutoFuse 自动融合的使能与未融合原因判读（torch.compile 的 ascendc 后端 + autofused_ 产物 + Fallback 原因 + DFX 融合图）, summary: Autofuse 自动融合的启用方式与诊断：怎么确认融合生效、不生效时看哪些编译期信息。, applies_to: {platforms: [A2-910B, A3-910C, A5-950, cross], categories: [performance, precision]}}
 - {id: batch-consistency-and-determinism-switches, type: software-fact, title: 计算确定性开关（ACL_OPT_DETERMINISTIC 1 与 3 / torch 侧两个入口 / 逐比特一致与 batch 一致性的区别 / 版本门槛）, summary: 批一致性与确定性的开关面：哪些开关影响逐次可复现性、各自代价是什么。, applies_to: {platforms: [cross], categories: [precision]}}
 - {id: bf16-intermediate-precision, type: software-fact, title: BF16 中间计算的精度处理（升 FP32 计算 / 等价重结合会改变 BF16 舍入位置）, summary: BF16 的尾数只有 8 位，两类精度事故有明确机制：①**中间结果在 BF16 上直接计算**会累积舍入误差（修法是 BF16 load → FP32 compute → BF16 store，来源实例最大偏差 0.0078125）；, applies_to: {platforms: [cross], categories: [precision]}}
+- {id: cann-package-replaceable-components-and-install-rules, type: software-fact, title: CANN 安装包拆包与子组件替换规则（ops 仅 6 个可替换组件、仅 --full 生效、同一 install-path 组合）, summary: CANN 子包与子组件安装/替换的硬规则：ops 只有 6 个可独立替换组件、tk/nnal 只能整包换、替换必须 --full、所有包同一 install-path。, applies_to: {platforms: [cross], categories: [precision, performance, interrupt]}}
 - {id: cann-source-location, type: software-fact, title: CANN 源码位置（gitcode 的 cann 组织：82 仓、匿名可枚举的清单 API、仓与层的对应、版本号即 CANN 发布号）, summary: CANN 源码仓的定位与结构（各仓职责、共用发布号），以及为什么 tag 能解析不构成定位证据。, applies_to: {platforms: [cross]}}
 - {id: cannsim-sim-profiling, type: tool, title: cannsim 仿真观测（SoC 级指令流水 cycle Trace + bit 级精度仿真，非上板采集；单卡/仅 AI Core 计算算子/仅 950PR）, summary: cannsim 仿真观测：SoC 级指令流水 cycle trace 与 bit 级仿真的读法与适用场景。, applies_to: {platforms: [A5-950], categories: [performance]}}
 - {id: crosscore-vs-mutex, type: software-fact, title: CrossCore 与核内 Mutex 的分工（跨核交接 vs 核内槽复用，不可互替、方向不对称）, summary: 1C2V Mix 核里有**两套互不替代**的同步机制：CrossCore 只传递「数据就绪」与「槽位可复用」两类状态、**不搬运数值**，负责 AIC/AIV 共享资源的所有权；, applies_to: {platforms: [A5-950], categories: [interrupt, performance]}}

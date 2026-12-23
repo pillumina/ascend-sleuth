@@ -6,7 +6,7 @@
 #   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：
 #   references/_procedure-index.yaml
 #
-# 本片流程条数：17    本片加载成本：约 2527 token
+# 本片流程条数：19    本片加载成本：约 2787 token
 entries:
 - id: ascend-hardware-detect-triage
   title: 硬件与压力检测判读（asys diagnose 四模式 → Pass/Warn/Fail → [ERROR] AML 错误码前缀分流 → 电压恢复）
@@ -34,6 +34,26 @@ entries:
   platforms:
   - A5-950
   file: references/methodologies/ascend950-host-bound-a5-affinity-and-tqe.yaml
+- id: cann-package-split-bisect
+  title: CANN 拆包二分定位（good/bad 基线 → toolkit/nnal/ops 子包二分 → ops 六组件二分）
+  summary: CANN 版本或环境差异但不知落在哪个子包时看：用 good/bad 两套安装包建基线，先二分 toolkit/nnal/ops，再二分 ops 可替换组件。
+  categories:
+  - precision
+  - performance
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/cann-package-split-bisect.yaml
+- id: cann-stack-version-bisect
+  title: CANN / torch_npu / vllm-ascend 三维度版本二分（首尾确认区间 → 二分首个问题版本）
+  summary: 推理回归与版本相关时看：按 CANN 安装包、torch_npu wheel、vllm-ascend commit 建候选序列，先测首尾确认区间，再二分首个问题版本。
+  categories:
+  - precision
+  - performance
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/cann-stack-version-bisect.yaml
 - id: cpu-binding-inspection-procedure
   title: Host 绑核体检与改动流程（采集只读快照 → 规则体检 → 保守方案与回滚 → 改动前后对照）
   summary: 绑核体检的执行流程：只读快照 → 质量降级 → 规则体检 → 保守方案与回滚 → 改动前后对照。

@@ -6,7 +6,7 @@
 #   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：
 #   references/_procedure-index.yaml
 #
-# 本片流程条数：21    本片加载成本：约 3297 token
+# 本片流程条数：24    本片加载成本：约 3683 token
 entries:
 - id: ascend-determinism-triage
   title: 确定性失效排查路径（开关被重置 / 算子内部竞争 / batch invariance 三路分流）
@@ -59,6 +59,26 @@ entries:
   platforms:
   - cross
   file: references/methodologies/ascend-train-precision-triage.yaml
+- id: cann-package-split-bisect
+  title: CANN 拆包二分定位（good/bad 基线 → toolkit/nnal/ops 子包二分 → ops 六组件二分）
+  summary: CANN 版本或环境差异但不知落在哪个子包时看：用 good/bad 两套安装包建基线，先二分 toolkit/nnal/ops，再二分 ops 可替换组件。
+  categories:
+  - precision
+  - performance
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/cann-package-split-bisect.yaml
+- id: cann-stack-version-bisect
+  title: CANN / torch_npu / vllm-ascend 三维度版本二分（首尾确认区间 → 二分首个问题版本）
+  summary: 推理回归与版本相关时看：按 CANN 安装包、torch_npu wheel、vllm-ascend commit 建候选序列，先测首尾确认区间，再二分首个问题版本。
+  categories:
+  - precision
+  - performance
+  - interrupt
+  platforms:
+  - cross
+  file: references/methodologies/cann-stack-version-bisect.yaml
 - id: long-vector-accumulation-error
   title: 长向量线性累加的浮点误差（O(n·ε) → 二分累加 / 迭代 rsqrt）
   summary: 行内/序列求和用线性累加时，float32 的相对误差界是 O(n·ε)（ε≈1.2e-7 = 2^-23）——n=8192 时误差上界约 1e-3，足以让归一化/量化结果在边界处偏移 1 个 quant level 并逐层累积。修法是二分累加（缩短累加链深度，误差界降到 O(log n·ε)）与用乘加链迭代替代硬件 Div/Sqrt；代价约 1%
@@ -172,6 +192,14 @@ entries:
   platforms:
   - cross
   file: references/methodologies/vllm-infer-precision-ablation-matrix.yaml
+- id: vllm-infer-precision-precheck-funnel
+  title: vLLM 推理精度预检分诊（E1–E3 入口分诊 → L0–L6 预检漏斗 → 怀疑算子报告与 Dump 分流）
+  summary: vLLM-Ascend 推理精度问题进入 msprobe dump 前看：E1/E2/E3 入口分诊、L0–L6 逐层排除顺序、随机性算子误报与输入口径核对。
+  categories:
+  - precision
+  platforms:
+  - cross
+  file: references/methodologies/vllm-infer-precision-precheck-funnel.yaml
 - id: vllm-infer-precision-triage
   title: vLLM 推理精度定位五步路径（前置对齐 → 首差异 token → dump → compare → 单算子确认）
   summary: vLLM 推理精度定位五步路径（单 case 可复现场景）：问题场景与标杆场景对齐（配置/超参/三方库/输入）并固定采样随机性（temperature=0）与算子确定性 → 打印输出 token_id 序列定位**首个差异 token**（把"整句不对"缩到"第 N 个 token 起不对"）→ 两侧使能 msprobe dump（推荐 mix+statistics）→ msprobe comp…
